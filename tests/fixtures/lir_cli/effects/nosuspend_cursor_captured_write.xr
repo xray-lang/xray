@@ -1,0 +1,8 @@
+fn values() -> Iterator<rune> { yield 'x' }
+
+nosuspend fn captured(text: string) -> bool {
+    var cursor = text.runes()
+    const replace = fn() { cursor = values() }
+    replace()
+    return cursor.hasNext()
+}

@@ -225,6 +225,10 @@ def main() -> None:
             ("nosuspend_await", b":3:30: error: a nosuspend function must not suspend: the closure at line 3, which may suspend"),
             ("nosuspend_iterator_parameter_nth", b"`nth`, which may suspend"),
             ("nosuspend_generator_nth", b"`nth`, which may suspend"),
+            ("nosuspend_cursor_rebound_generator", b"`rebound`, which may suspend"),
+            ("nosuspend_cursor_captured_write", b"`captured`, which may suspend"),
+            ("nosuspend_cursor_ref_write", b"`lent`, which may suspend"),
+            ("nosuspend_cursor_module_slot", b"`stored`, which may suspend"),
             ("nosuspend_string_runes_timer", b"`nth` -> `sleep` -> `__sleep`, which may suspend"),
             ("nosuspend_fixed_callable", b":2:39: error: a nosuspend function must not suspend: the closure at line 2 -> parameter `callback` of the closure at line 2, which calls a function value that may suspend"),
             ("nosuspend_chain", b"`entry` -> `bridge` -> `leaf`, which may suspend"),
@@ -305,7 +309,7 @@ def main() -> None:
 
         for name in ("nosuspend_decl_fixed_bounds", "nosuspend_decl_default_values",
                      "nosuspend_decl_cfn_explicit", "nosuspend_decl_requirement_pure",
-                     "nosuspend_string_runes_nth"):
+                     "nosuspend_string_runes_nth", "nosuspend_string_cursor"):
             source = effects / (name + ".xr")
             checked = run(name + "-check", [binary, "check", source], 0)
             require(name, checked, 0, b"")
@@ -315,7 +319,8 @@ def main() -> None:
         for name, output in (("nosuspend_decl_fixed_bounds", b"7\n"),
                              ("nosuspend_decl_cfn_explicit", b"8\n"),
                              ("nosuspend_decl_requirement_pure", b"42\n43\n"),
-                             ("nosuspend_string_runes_nth", "雪\n😀\n".encode("utf-8"))):
+                             ("nosuspend_string_runes_nth", "雪\n😀\n".encode("utf-8")),
+                             ("nosuspend_string_cursor", "3 0\né 雪\na b\n😀\n".encode("utf-8"))):
             source = effects / (name + ".xr")
             executable = work / (name + (".exe" if os.name == "nt" else ""))
             interpreted = run(name + "-vm", [binary, "run", source], 0)

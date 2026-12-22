@@ -1,0 +1,9 @@
+var buf: Array<i64> = [1, 2, 3]
+fn values() -> Iterator<rune> { yield 'x' }
+fn main() {
+    var view: Slice<i64> = buf[:]
+    var cursor = values()
+    const more = cursor.hasNext()
+    print(len(view), more)
+}
+main()

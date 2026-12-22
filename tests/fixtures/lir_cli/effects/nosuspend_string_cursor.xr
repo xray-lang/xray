@@ -1,0 +1,29 @@
+nosuspend fn count(text: string) -> i64 {
+    var cursor = text.runes()
+    var total = 0
+    while (cursor.hasNext()) {
+        if (cursor.next() != ' ') { total++ }
+    }
+    return total
+}
+
+nosuspend fn first(text: string, fallback: string) -> rune {
+    var cursor = text.runes()
+    if (!cursor.hasNext()) { cursor = fallback.runes() }
+    return cursor.next()
+}
+
+nosuspend fn choose(left: string, right: string, useLeft: bool) -> rune {
+    const cursor = useLeft ? left.runes() : right.runes()
+    return cursor.next()
+}
+
+nosuspend fn at(text: string, index: i64) -> rune {
+    var cursor = text.runes()
+    return cursor.nth(index)
+}
+
+print(count("雪 a😀"), count(""))
+print(string(first("", "é")), string(first("雪", "é")))
+print(string(choose("a", "b", true)), string(choose("a", "b", false)))
+print(string(at("雪😀", 1)))

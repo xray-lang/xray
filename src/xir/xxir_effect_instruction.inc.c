@@ -94,9 +94,12 @@ static void effect_instruction_facts(EffectCheckBuild *build, uint32_t function,
     const EffectCheckFunction *row = &roots->function[function];
     for (uint32_t i = 0; i < body->instruction_count && effect_check_poll(build); ++i) {
         XrXirFunctionEffects effect = {0};
-        effect_seed_instruction(build->module->types, body, i, &effect);
-        facts[i] = (uint8_t)((effect.suspend == XR_XIR_EFFECT_MAY ? XIR_INSTRUCTION_SUSPENDS : 0) |
-            (xr_xir_op_creates_task(body->instructions[i].op) ? XIR_INSTRUCTION_SPAWNS : 0));
+        const XrXirInstruction *op = &body->instructions[i];
+        effect_seed_opcode(op->op, &effect);
+        bool suspends = effect.suspend == XR_XIR_EFFECT_MAY || (effect_iterator_pull(op->op) &&
+            effect_checked_suspend_mask(roots, row->first + op->args[0]));
+        facts[i] = (uint8_t)((suspends ? XIR_INSTRUCTION_SUSPENDS : 0) |
+            (xr_xir_op_creates_task(op->op) ? XIR_INSTRUCTION_SPAWNS : 0));
     }
     for (uint32_t c = roots->node[row->root].calls; c != UINT32_MAX && effect_check_poll(build); c = roots->call[c].next) {
         EffectCallCause cause;
