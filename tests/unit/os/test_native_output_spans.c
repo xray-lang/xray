@@ -99,8 +99,10 @@ TEST(output_longer_than_one_write) {
     close(saved);
     close(null);
     (void)munmap(pages, length);
-    ASSERT_TRUE(!memcmp(&whole, &(XrtIoResult){0}, sizeof whole));
-    ASSERT_TRUE(!memcmp(&gathered, &(XrtIoResult){0}, sizeof gathered));
+    ASSERT_FALSE(whole.failed || whole.broken_pipe);
+    ASSERT_EQ_UINT(whole.code, 0);
+    ASSERT_FALSE(gathered.failed || gathered.broken_pipe);
+    ASSERT_EQ_UINT(gathered.code, 0);
 }
 #endif
 
