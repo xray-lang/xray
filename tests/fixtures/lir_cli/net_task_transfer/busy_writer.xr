@@ -6,7 +6,8 @@ fn send(conn: net.NetConn, size: i64) -> i64 {
     return net.writeBytes(conn, Array<u8>(size))
 }
 fn exchange() throws(net.NetError) {
-    const size = 8388608
+    // More than the two socket buffers can hold, so the first write waits.
+    const size = 33554432
     var listener = net.listen(0, 2, true)
     var peer = net.dial("127.0.0.1", net.port(listener))
     var conn = net.accept(listener)!
