@@ -1,0 +1,52 @@
+// A module-level Array takes every write that a local one takes, and a value
+// copied out of it before a write keeps what it read.
+struct Point {
+    x: i64
+    label: string
+}
+
+fn double(n: i64) -> i64 { return n * 2 }
+
+var tasks: Array<Task<i64>> = []
+var points: Array<Point> = []
+var rows: Array<Array<i64>> = []
+var names: Array<string> = []
+
+fn grow(n: i64) {
+    points.push(Point{x: n, label: "grown"})
+    rows.push([n, n + 1])
+}
+
+for (i in 0..4) { tasks.push(go double(i)) }
+if (len(tasks) == 4) { tasks.push(go double(10)) }
+print(len(tasks))
+
+const none = points
+points.push(Point{x: 1, label: "a"})
+const one = points
+points.push(Point{x: 2, label: "b"})
+points[0] = Point{x: 7, label: "c"}
+grow(3)
+print("${len(none)} ${len(one)} ${one[0].x}${one[0].label} ${len(points)}")
+for (p in points) { print("${p.x} ${p.label}") }
+
+rows.push([1])
+const before = rows
+rows[0] = [4, 5, 6]
+grow(8)
+print("${len(before)} ${len(before[0])} ${len(rows)} ${len(rows[0])} ${rows[2][1]}")
+
+// The value written is read from the array it goes into.
+points.push(points[0])
+points[1] = points[len(points) - 1]
+print("${points[1].x} ${points[3].label} ${len(points)}")
+
+names.push("x")
+names.push(names[0] + "y")
+print(names[1])
+
+fn count(n: i64) -> i64 {
+    for (i in 0..n) { points.push(Point{x: i, label: "n"}) }
+    return len(points)
+}
+print(count(20000))

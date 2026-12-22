@@ -28,6 +28,23 @@ static bool lower_array_read(LowerFunction *f, uint32_t b, XrLirValue receiver,
     return lower_build(f->owner, xr_lir_emit_value(f->owner->module, f->blocks[b], &read, output));
 }
 
+/* The module slot gives up ARRAY, a snapshot just read from it, so a write
+ * through a binding of that snapshot owns the storage alone instead of
+ * copying it. The caller stores the result back before any other code runs. */
+static bool lower_array_state_vacate(LowerFunction *f, uint32_t b, XrLirValue state, XrLirType element) {
+    Lower *c = f->owner;
+    XrLirInstruction empty = {.op = XR_LIR_CALL_INTRINSIC, .type = XR_LIR_ARRAY, .source = lower_source(c)};
+    XrLirValue args[2] = {state, {0}};
+    XrLirInstruction write = {.op = XR_LIR_STATE_WRITE, .type = XR_LIR_UNIT,
+        .operands = args, .operand_count = 2, .source = lower_source(c)};
+    XrLirInstruction drop = {.op = XR_LIR_ARRAY_DROP, .type = XR_LIR_UNIT,
+        .operands = &args[1], .operand_count = 1, .source = lower_source(c)};
+    return lower_build(c, xr_lir_array_operation(c->module, element, XR_LIR_ARRAY_OP_NEW, &empty.intrinsic)) &&
+        lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &empty, &args[1])) &&
+        lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &write)) &&
+        lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &drop));
+}
+
 /* Elide the snapshots only when the read and repeated value are private
  * to this uninterrupted write-back. The exact Class field is the binding. */
 static bool lower_class_byte_repeat(LowerFunction *f, uint32_t b, uint32_t first, bool *handled) {
@@ -282,15 +299,12 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
     XrLirValue state = {0};
     if (good && !constructor) {
         XrLirType type = lower_value_type(f, args[0]);
-        if (type == XR_LIR_STATE_REF && mutation) {
-            /* Local-channel rows require the existing explicit State replacement. */
-            bool inline_mutation = xr_lir_inline_array_mutation_element(c->module, element, operation) &&
-                (operation == XR_LIR_ARRAY_OP_SET ||
-                 !xr_lir_internal_local_channel_type(c->module, element));
-            if (xr_lir_array_collection_backing(c->module, element) ||
-                (xr_lir_nullable_array_row(c->module, element) && xr_lir_inline_array_ordinal(c->module, element)) ||
-                inline_mutation) state = args[0];
-        }
+        /* An element without a mutator through a borrowed slot is written in
+         * a local binding whose Array then replaces the slot. */
+        if (type == XR_LIR_STATE_REF && mutation && !xr_lir_internal_local_channel_type(c->module, element) &&
+            xr_lir_array_mutator(c->module, element, XR_LIR_ARRAY_REF, operation, &intrinsic) == XR_LIR_UNSUPPORTED &&
+            xr_lir_array_mutator(c->module, element, XR_LIR_ARRAY_CELL, operation, &intrinsic) == XR_LIR_OK)
+            state = args[0];
         if (!mutation) good = lower_array_read(f, b, args[0], &args[0]);
         else if (type == XR_LIR_STATE_REF && !state.id) good = lower_array_borrow(f, b, &args[0]);
         else if (cell != UINT32_MAX || state.id) {
@@ -310,6 +324,7 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
                     .operands = args, .operand_count = 1, .source = lower_source(c)};
                 good = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &drop));
             }
+            if (good && state.id) good = lower_array_state_vacate(f, b, state, element);
             args[0] = binding;
         } else if (type != XR_LIR_ARRAY_CELL && type != XR_LIR_ARRAY_REF)
             good = lower_unsupported(c, "Array mutation without a mutable binding");
@@ -320,16 +335,13 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
             xr_lir_array_operation(c->module, element, operation, &intrinsic);
         /* A missing intrinsic row is a capability gap. Finishing the partially
          * lowered block instead would diagnose a missing terminator. */
-        if (query == XR_LIR_UNSUPPORTED && element == XR_LIR_RUNE)
-            good = lower_unsupported(c, "Array<rune> operation");
-        else if (query == XR_LIR_UNSUPPORTED && operation == XR_LIR_ARRAY_OP_WITH_CAPACITY)
-            good = lower_unsupported(c, "Array.withCapacity for an inline element");
-        else if (query == XR_LIR_UNSUPPORTED && operation == XR_LIR_ARRAY_OP_REPEAT)
-            good = lower_unsupported(c, "Array repetition for this element");
-        else if (query == XR_LIR_UNSUPPORTED && operation == XR_LIR_ARRAY_OP_RESERVE)
-            good = lower_unsupported(c, "Array.reserve for this element");
-        else if (query == XR_LIR_UNSUPPORTED && operation == XR_LIR_ARRAY_OP_SET)
-            good = lower_unsupported(c, "indexed assignment for this Array element");
+        if (query == XR_LIR_UNSUPPORTED)
+            good = lower_unsupported(c, element == XR_LIR_RUNE ? "Array<rune> operation" :
+                operation == XR_LIR_ARRAY_OP_WITH_CAPACITY ? "Array.withCapacity for an inline element" :
+                operation == XR_LIR_ARRAY_OP_REPEAT ? "Array repetition for this element" :
+                operation == XR_LIR_ARRAY_OP_RESERVE ? "Array.reserve for this element" :
+                operation == XR_LIR_ARRAY_OP_SET ? "indexed assignment for this Array element" :
+                "this Array operation for this element");
         else good = lower_build(c, query);
     }
     XrLirInstruction call = {.op = XR_LIR_CALL_INTRINSIC, .type = lower_type(c, op->type),

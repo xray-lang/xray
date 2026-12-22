@@ -586,7 +586,27 @@ static void loop_invariant_values(void) {
     free(work); free(printed.bytes);
 }
 
+/* A write to a module Array whose element has no mutator through a borrowed
+ * slot goes through a local binding. The slot hands its reference over first:
+ * keeping it would make every push copy the whole Array. */
+static void module_slot_hands_over(void) {
+    static const char *const programs[] = {
+        "struct Pair {\n    a: i64\n    b: string\n}\nvar rows: Array<Pair> = []\n"
+        "fn work(n: i64) { rows.push(Pair{a: n, b: \"x\"}) }\nwork(1)\n",
+        "fn twice(n: i64) -> i64 { return n * 2 }\nvar rows: Array<Task<i64>> = []\n"
+        "fn work(n: i64) { rows.push(go twice(n)) }\nwork(1)\n"};
+    for (size_t n = 0; n < sizeof(programs) / sizeof(*programs); ++n) {
+        Text printed = held_program(programs[n]);
+        char *work = function_text(&printed, n ? "func @f3_work" : "func @f1_work");
+        const char *read = strstr(work, "state_read"), *empty = read ? strstr(read, "state_write") : NULL;
+        const char *update = empty ? strstr(empty + 1, "state_write") : NULL;
+        CHECK(update && !strstr(update + 1, "state_write"));
+        free(work); free(printed.bytes);
+    }
+}
+
 int main(void) {
+    module_slot_hands_over();
     loop_invariant_values();
     record_push_cases();
     consumed_string_map_formals();
