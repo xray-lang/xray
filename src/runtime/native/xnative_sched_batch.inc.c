@@ -21,6 +21,8 @@ typedef struct XrtBatch {
     _Atomic(uint32_t) next_block;
     _Atomic(bool) failed;
     XrtExecutionFailure failure;
+    /* Where the caller sleeps, or NULL while it does not. */
+    xr_cond_t *caller;
 } XrtBatch;
 
 typedef struct XrtBatchWork {
@@ -28,18 +30,22 @@ typedef struct XrtBatchWork {
     uint32_t lane;
 } XrtBatchWork;
 
-/* Batch links, lane claims, completion and failure ownership share the core lock. */
+/* Batch links, lane claims, completion and failure ownership share the core
+ * lock. A batch is listed while it has lanes that no thread claimed. */
+static void batch_unlist(XrtSchedCore *m, XrtBatch *batch) {
+    XrtBatch *before = NULL;
+    for (XrtBatch *at = m->batch_first; at != batch; at = at->next) before = at;
+    if (before) before->next = batch->next;
+    else m->batch_first = batch->next;
+    if (m->batch_last == batch) m->batch_last = before;
+    if (!m->batch_first) atomic_store_explicit(&m->batch_ready, false, memory_order_release);
+}
+
 static XrtBatchWork batch_claim(XrtSchedCore *m) {
     XrtBatch *batch = m->batch_first;
     if (!batch) return (XrtBatchWork){0};
     XrtBatchWork work = {batch, batch->claimed++};
-    if (batch->claimed == batch->lanes) {
-        m->batch_first = batch->next;
-        if (!m->batch_first) {
-            m->batch_last = NULL;
-            atomic_store_explicit(&m->batch_ready, false, memory_order_release);
-        }
-    }
+    if (batch->claimed == batch->lanes) batch_unlist(m, batch);
     return work;
 }
 
@@ -94,7 +100,7 @@ static void batch_run(XrtSchedCore *m, XrtBatchWork work) {
         work.batch->failure = failure;
         failure = (XrtExecutionFailure){0};
     }
-    if (!--work.batch->remaining && !m->hold.solo) sched_signal(m, &m->joined, true);
+    if (!--work.batch->remaining && work.batch->caller) sched_signal(m, work.batch->caller, false);
     xrt_core_unlock(m);
     xrt_execution_failure_drop(&failure);
 }
@@ -146,18 +152,25 @@ static XrtManagedStatus sched_batch(XrtScheduler *s, XrtBatch *batch,
     if (lanes > 1) sched_published(s);
     batch_run(m, (XrtBatchWork){.batch=batch});
 
-    /* A lane may itself be a joiner. Claim posted lanes before parking, so
-     * nested dispatch still has progress when every worker is joining. */
+    /* The caller's lane ended, so every block has started or a lane failed:
+     * the lanes nobody claimed have no work, and only the claimed ones are
+     * waited for. The caller never runs a lane of another batch meanwhile. That
+     * body may wait for something this thread does after its call, such as
+     * releasing a lock or reaching a barrier, and this thread could not come to
+     * it from inside the body. */
     xrt_core_lock(m);
-    while (batch->remaining) {
-        XrtBatchWork work = batch_claim(m);
-        if (!work.batch) {
-            sched_wait(m, &m->joined, 0);
-            continue;
-        }
-        xrt_core_unlock(m);
-        batch_run(m, work);
-        xrt_core_lock(m);
+    if (batch->claimed < batch->lanes) {
+        batch->remaining -= batch->lanes - batch->claimed;
+        batch->claimed = batch->lanes;
+        batch_unlist(m, batch);
+    }
+    if (batch->remaining) {
+        xr_cond_t done;
+        xr_cond_init(&done);
+        batch->caller = &done;
+        do sched_wait(m, &done, 0); while (batch->remaining);
+        /* The last lane signalled under the lock that this thread holds now. */
+        xr_cond_destroy(&done);
     }
     xrt_core_unlock(m);
     *failure = batch->failure;
