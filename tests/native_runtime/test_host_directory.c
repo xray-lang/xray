@@ -123,7 +123,7 @@ static void fatal_directory_calls(void) {
 }
 
 static bool directory_withdrawn;
-static bool directory_current(void *unused) {
+static bool host_directory_current(void *unused) {
     (void)unused;
     return !directory_withdrawn;
 }
@@ -145,7 +145,7 @@ static void withdrawn_calls(void *context) {
 static void withdrawn_directory_calls(void) {
     XrtValueRoot values = {0};
     XrtExecutionFailure failure = {0};
-    const XrtHostExecutionControl control = {directory_current, NULL};
+    const XrtHostExecutionControl control = {host_directory_current, NULL};
     directory_withdrawn = false;
     CHECK(xrt_run_embedded_owned_controlled(locations, &failure, withdrawn_calls, NULL,
         &values, &control) == XRT_EXECUTION_COMPLETED);

@@ -6,7 +6,7 @@
  *
  * xir_checkpoint_cases.h - Checkpoint suspension through Checked control summaries
  */
-typedef enum CheckpointSuspend { NEVER, MAY, UNKNOWN, CALLBACK } CheckpointSuspend;
+typedef enum CheckpointSuspend { NEVER, MAY, UNKNOWN, BY_CALLBACK } CheckpointSuspend;
 
 static void checkpoint_facts(const XrXirArtifact *artifact, bool from_source) {
     static const struct { const char *name; CheckpointSuspend suspend; } cases[] = {
@@ -20,7 +20,7 @@ static void checkpoint_facts(const XrXirArtifact *artifact, bool from_source) {
         {"_names",NEVER}, {"__dirOpen",NEVER}, {"__dirNext",NEVER}, {"__dirClose",NEVER}, {"probe",NEVER},
         {"__fileRead",NEVER}, {"__fileOpen",NEVER}, {"__getcwd",NEVER},
         /* The signature states the callback, whether the body calls it or not. */
-        {"invoke",CALLBACK}, {"ignore",CALLBACK}, {"dormant",MAY},
+        {"invoke",BY_CALLBACK}, {"ignore",BY_CALLBACK}, {"dormant",MAY},
         /* A mutable binding may hold any function of its type. */
         {"mutablePure",UNKNOWN}, {"mutablePoll",UNKNOWN},
         /* Only the source artifact knows a binding that was assigned again;
@@ -38,7 +38,7 @@ static void checkpoint_facts(const XrXirArtifact *artifact, bool from_source) {
         XrXirEffect suspend = cases[i].suspend == NEVER ? XR_XIR_EFFECT_NONE :
             cases[i].suspend == MAY ? XR_XIR_EFFECT_MAY : XR_XIR_EFFECT_UNKNOWN;
         bool matches = facts.suspend == suspend &&
-            facts.suspend_conditional == (cases[i].suspend == CALLBACK) &&
+            facts.suspend_conditional == (cases[i].suspend == BY_CALLBACK) &&
             facts.throws == (refuses ? XR_XIR_EFFECT_MAY : XR_XIR_EFFECT_NONE);
         if (!matches)
             fprintf(stderr, "checkpoint mismatch for %s: suspend %u conditional %u throws %u\n", cases[i].name,
