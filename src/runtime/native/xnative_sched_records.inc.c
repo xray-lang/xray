@@ -59,6 +59,7 @@ static XrtManagedStatus record_slab(XrtScheduler *s, XrtProc *p, XrtTask **out) 
     for (uint32_t at = XRT_TASK_SLAB_RECORDS; at-- > 0;) {
         XrtTask *t = xrt_task_slab_record(slab, at);
         atomic_init(&t->state, TASK_FREE);
+        atomic_init(&t->park, 0u);
         t->next = first;
         first = t;
     }

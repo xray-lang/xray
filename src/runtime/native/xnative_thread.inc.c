@@ -13,7 +13,8 @@
  *   which lets the monitor hand its processor to other runners, the body's
  *   own included, and sleeps on the core's joined condition. Every finished
  *   thread wakes all joiners under the scheduler lock, after DONE, and each
- *   joiner looks at its own thread again.
+ *   joiner looks at its own thread again. A fault wakes them too: the thread
+ *   may be one that could not start, and the execution is failing anyway.
  */
 
 /* Under the scheduler lock, after the thread published DONE. */
@@ -35,8 +36,13 @@ static XrtManagedStatus sched_thread_wait(XrtScheduler *s, XrtTaskHandle id, uin
     xrt_blocking_enter(&call);
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
-    while (atomic_load_explicit(&t->state, memory_order_acquire) != TASK_DONE) sched_wait(m, &m->joined, 0);
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    while (atomic_load_explicit(&t->state, memory_order_acquire) != TASK_DONE) {
+        status = atomic_load_explicit(&s->fault, memory_order_relaxed);
+        if (status != XRT_MANAGED_OK) break;
+        sched_wait(m, &m->joined, 0);
+    }
     xrt_core_unlock(m);
     xrt_blocking_leave(&call);
-    return XRT_MANAGED_OK;
+    return status;
 }

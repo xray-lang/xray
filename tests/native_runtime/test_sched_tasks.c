@@ -1838,6 +1838,8 @@ static XrtTaskStep blocking_peer_park(void *context, uint32_t role, const int64_
         .frame=context,.drop_frame=park_probe_drop};
 }
 
+#include "sched_record_cases.h"
+
 typedef struct BlockingPeerCase {
     XrtBlockingPolicy policy;
     bool slot;
@@ -2316,6 +2318,7 @@ static void scheduler_deaths(const XrtLocationOwner *locations) {
     VM_FATAL(xrt_run_embedded(locations,&failure,unobserved_task,NULL), VM_DIV_ZERO);
     VM_FATAL(xrt_run_embedded(locations,&failure,detached_during_wait,NULL), VM_DIV_ZERO);
     VM_FATAL(xrt_run_embedded(locations,&failure,panic_task,NULL), VM_DIV_ZERO);
+    VM_FATAL(xrt_run_embedded(locations,&failure,join_thread_that_cannot_start,NULL), VM_VALUE_FAILURE(8,"task.xr:4:2"));
     VM_FATAL(xrt_run_embedded(locations,&failure,observe_failure,NULL),
         "[Uncaught Panic] E0445: done\n    at task.xr:4:2\n");
     VM_FATAL(xrt_run_embedded_owned(locations,&failure,deny_alloc,NULL,&limited),
@@ -2435,6 +2438,8 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,main_callback_hosted_guest,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_callback_hosted,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(runs==3);
+    CHECK(xrt_run_embedded(locations, &failure, late_wakeup_of_reused_record, NULL) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations, &failure, pinned_result_beside_main, NULL) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations, &failure, blocking_peer_handoff, NULL) == XRT_EXECUTION_COMPLETED);
     BlockingPeerCase denied_handoffs[] = {
         {XRT_BLOCKING_PEER, false}, {XRT_BLOCKING_EAGER, false},

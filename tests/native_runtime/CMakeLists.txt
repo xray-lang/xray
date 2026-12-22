@@ -474,7 +474,14 @@ if(NOT WIN32)
     set_property(SOURCE "${sched_resolver_provider}" APPEND PROPERTY COMPILE_DEFINITIONS
         _POSIX_C_SOURCE=200809L)
 endif()
-add_executable(test_native_sched_tasks test_sched_tasks.c test_sched_resolver.c "${sched_resolver_provider}")
+set(sched_thread_provider "${PROJECT_SOURCE_DIR}/src/os/unix/thread_unix.c")
+if(WIN32)
+    set(sched_thread_provider "${PROJECT_SOURCE_DIR}/src/os/win/thread_win.c")
+endif()
+set_property(SOURCE "${sched_thread_provider}" PROPERTY COMPILE_DEFINITIONS
+    xr_thread_create_ex=xr_test_thread_create_ex)
+add_executable(test_native_sched_tasks test_sched_tasks.c test_sched_resolver.c "${sched_resolver_provider}"
+    "${sched_thread_provider}")
 target_link_libraries(test_native_sched_tasks PRIVATE xray_native_runtime)
 target_include_directories(test_native_sched_tasks PRIVATE "${PROJECT_SOURCE_DIR}/src")
 set_target_properties(test_native_sched_tasks PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)

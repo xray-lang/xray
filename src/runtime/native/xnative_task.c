@@ -92,11 +92,17 @@ static XrtTask *task_of(const XrtScheduler *s, XrtTaskHandle handle) {
     return handle;
 }
 /* Starts a record afresh for its next task, leaving the state to the
- * caller: a walk of the slabs may read it meanwhile. */
+ * caller: a walk of the slabs may read it meanwhile. The wakeup word keeps
+ * counting: an event of an earlier task can still be delivering its wakeup,
+ * whose epoch must name no registration of this one. */
 static void record_reset(XrtTask *t) {
     _Static_assert(offsetof(XrtTask, state) == 0 && offsetof(XrtTask, id) == sizeof(_Atomic(TaskState)),
         "only the state precedes the reset part of a record");
-    memset((char *)t + offsetof(XrtTask, id), 0, sizeof(XrtTask) - offsetof(XrtTask, id));
+    enum { PARK_END = offsetof(XrtTask, park) + sizeof(t->park) };
+    memset((char *)t + offsetof(XrtTask, id), 0, offsetof(XrtTask, park) - offsetof(XrtTask, id));
+    memset((char *)t + PARK_END, 0, sizeof(XrtTask) - PARK_END);
+    uint64_t word = atomic_load_explicit(&t->park, memory_order_relaxed);
+    atomic_store_explicit(&t->park, xrt_park_word(xrt_park_epoch(word), XRT_PARK_IDLE), memory_order_relaxed);
 }
 /* The record's cold block, made by the first use that needs it. Uses that
  * race to make it agree on one, and the loser frees its own. The block is
@@ -2631,7 +2637,8 @@ static void root_adopt(RootLoop *r) {
             t->park_revoke=s->root_revoke;
             t->park_context=s->root_revoke_context;
             t->state=TASK_PARKED;
-            atomic_store_explicit(&t->park,xrt_park_word(1u,t->step.cancel_masked ? XRT_PARK_PARKED_MASKED :
+            uint64_t epoch=xrt_park_epoch(atomic_load_explicit(&t->park,memory_order_relaxed))+1u;
+            atomic_store_explicit(&t->park,xrt_park_word(epoch,t->step.cancel_masked ? XRT_PARK_PARKED_MASKED :
                 XRT_PARK_PARKED),memory_order_release);
             sched_count_suspension(s);
             s->root_adopted=t;

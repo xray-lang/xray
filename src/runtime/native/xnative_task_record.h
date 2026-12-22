@@ -109,7 +109,7 @@ struct XrtTask {
     /* A promise changes it under the scheduler lock; a task's runner changes
      * it without, and so do the wakeups that queue it. A walk of the slabs
      * reads it at any time, so a reused record keeps it; everything after it
-     * starts afresh. */
+     * starts afresh, except the count in park. */
     _Atomic(TaskState) state;
     /* Numbers tasks in creation order for diagnostics only. */
     uint32_t id;

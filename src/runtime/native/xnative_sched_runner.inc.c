@@ -1163,6 +1163,18 @@ static void *sched_worker(void *context) {
 
 /* ---- pinned tasks --------------------------------------------------- */
 
+/* Under the lock, with its task done: drops the runner's reference while it
+ * holds a processor. The reference can be the last, and dropping the result
+ * then changes counts that are plain where one processor circulates. */
+static void sched_pinned_let_go(XrtScheduler *s, XrtRunner *self) {
+    if (!self->proc && !sched_reclaim_proc(s, self)) return;
+    XrtTask *t = self->pinned_task;
+    sched_pinned_unlink(s->core, self);
+    xrt_core_unlock(s->core);
+    xrt_sched_unpin(s, t);
+    xrt_core_lock(s->core);
+}
+
 /* Runs the steps of its one task while the task is ready, holding a
  * processor for them, and waits without one in between. A processor that
  * has other work or is wanted goes back after each step. */
@@ -1188,6 +1200,10 @@ static void sched_pinned_steps(void *context) {
         xrt_core_unlock(m);
         if (sched_run(s, self, t)) return;
         xrt_core_lock(m);
+        if (atomic_load_explicit(&t->state, memory_order_acquire) == TASK_DONE) {
+            sched_pinned_let_go(s, self);
+            break;
+        }
         if (self->proc && (!self->pinned_ready || sched_proc_wanted(m) || !queue_empty(&self->proc->queue)))
             (void)sched_give_proc(s, self);
     }
@@ -1240,12 +1256,16 @@ static void *sched_pinned(void *context) {
         self->pinned_ready = false;
         --m->pinned_ready;
     }
-    self->pinned_ended = true;
-    ++m->pinned_ended;
-    sched_monitor_request(m);
+    /* A closing or failed execution left no processor to drop the task under:
+     * the runner keeps the reference until sched_retire has joined it. */
+    self->pinned_task = t;
+    if (!t) {
+        self->pinned_ended = true;
+        ++m->pinned_ended;
+        sched_monitor_request(m);
+    }
     if (atomic_load_explicit(&m->entry_quiet, memory_order_seq_cst)) sched_kick_entry(m);
     xrt_core_unlock(m);
-    if (t) xrt_sched_unpin(s, t);
     xrt_stack_thread_end();
     return NULL;
 }
@@ -1345,6 +1365,7 @@ static void sched_monitor_pinned(XrtScheduler *s) {
         if (sched_pinned_launch(s, w)) continue;
         sched_pinned_discard(s, w);
         if (s->fault == XRT_MANAGED_OK) s->fault = XRT_MANAGED_LIMIT;
+        sched_signal(m, &m->joined, true);
         sched_kick_entry(m);
     }
     unsigned owed = m->starts_owed;
@@ -1754,8 +1775,10 @@ static void sched_retire(XrtScheduler *s, bool exiting) {
         XrtRunner *worker = m->workers;
         XR_CHECK(xr_thread_join(worker->thread, NULL) == 0, "retire every worker before its execution");
         m->workers = worker->next;
+        XrtTask *kept = worker->pinned_task;
         xr_cond_destroy(&worker->wake);
         xrt_managed_metadata_free(s->billing, worker, sizeof(*worker));
+        if (kept) xrt_sched_unpin(s, kept);
     }
     resolve_service_join(s);
     connect_service_join(s);
