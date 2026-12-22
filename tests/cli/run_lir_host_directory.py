@@ -11,7 +11,6 @@ import threading
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.lir_refusal import require_refusal
 from owned_case_workers import SpawnGate, run_ordered
 
 
@@ -61,7 +60,6 @@ def main() -> None:
         gate = SpawnGate()
         progress = threading.Lock()
         finished = {}
-        reports = []
         published = 0
 
         def run(command, cwd, label):
@@ -78,6 +76,7 @@ def main() -> None:
             "recovered_stale": f"{name}\n".encode(),
             "recovered_cleanup": f"{name}\n".encode(),
             "cleanup_late": f"{name}\n".encode(), "cleanup_pair": b"17\n",
+            "cleanup_partial": b"19\n",
             "cleanup_next": f"{name}\ntrue\n".encode(), "cleanup_next_non_tail": f"{name}\ntrue\n".encode(),
             "cleanup_loop": b"3\n0\n", "cleanup_loop_late_control": b"7\n3\n",
             "cleanup_loop_retired": b"2\n0\n",
@@ -122,10 +121,8 @@ def main() -> None:
             "cleanup_loop_optional_array_close_failure": fatal("OptionalArrayCloseFailure", "__dirClose(stale)"),
             "cleanup_loop_checked_append_close_failure": append_close,
         }
-        partial = point("CleanupPartial", "defer { __dirClose(second)")
         rejections = {
             "private_leaf": f"{fixtures / 'private_leaf.xr'}:1:1: error: import requires an exported declaration\n",
-            "cleanup_partial": f"{io_source}:{partial}: cleanup frontier, captures or exit order is invalid\n",
         }
 
         def execute(index, case):
@@ -154,13 +151,8 @@ def main() -> None:
                 build += ["--cc", args.compiler]
             built = run(build, native_dir, "build")
             if case in rejections:
-                if case == "private_leaf":
-                    assert vm == built and vm[0] == 1 and not vm[1] and not executable.exists(), (case, vm, built)
-                    assert vm[2] == rejections[case].encode(), (case, vm)
-                else:
-                    diagnostic = rejections[case].removeprefix(str(io_source)).encode()
-                    require_refusal(binary, "test_lir_cli_host_directory/" + case, source, diagnostic,
-                                    (vm, built), (executable,), stdlib=stdlib, report=reports.append)
+                assert vm == built and vm[0] == 1 and not vm[1] and not executable.exists(), (case, vm, built)
+                assert vm[2] == rejections[case].encode(), (case, vm)
             else:
                 assert built[0] == 0 and not built[2] and executable.is_file(), (case, built)
                 native = run([executable], native_dir, "run")
@@ -177,8 +169,6 @@ def main() -> None:
                     published += 1
 
         run_ordered((*successes, *faults, *rejections), execute, 2, gate, RecoveryRequired)
-        for report in sorted(reports):
-            print(report)
 
 
 if __name__ == "__main__":

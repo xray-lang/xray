@@ -5,13 +5,13 @@ enum ReadError { Refused { name: string }, Failed { name: string, action: string
 const rounds = Atomic<i64>(0)
 
 fn refusal(name: string, action: string) -> ReadError {
-    Task.checkCancelled()
+    Task.checkpoint()
     if (action == "open") { return ReadError.Refused { name: name } }
     return ReadError.Failed { name: name, action: action }
 }
 
 fn fetch(left: i64, size: i64) -> Array<u8>? {
-    Task.checkCancelled()
+    Task.checkpoint()
     rounds.fetchAdd(1)
     if (left < 0) { return null }
     if (left == 0) { return [] }
@@ -60,9 +60,10 @@ fn report(left: i64) {
 
 // The counting task never waits, so the cancelling one needs a worker of its
 // own.
+fn counted(left: i64) throws(ReadError) -> i64 { return count(left) }
 fn interrupt() {
     const before = rounds.load()
-    var task = go count(1000000000)
+    var task = go counted(1000000000)
     while (rounds.load() == before) { time.sleep(1) }
     task.cancel()
     print(task.awaitResult().ordinal)

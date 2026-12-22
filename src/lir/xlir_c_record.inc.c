@@ -66,7 +66,6 @@ static bool c_record_point(const XrLirInstructionView *v) {
         v->op == XR_LIR_HOST_ENVIRONMENT_EDIT || v->op == XR_LIR_HOST_CHDIR || v->op == XR_LIR_HOST_CHMOD ||
         v->op == XR_LIR_HOST_PIPE_OPEN ||
         v->op == XR_LIR_HOST_TOKEN_CLOSE ||
-        v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE || v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
         v->op == XR_LIR_CLASS_REFERENCE_CLEAR || v->op == XR_LIR_CLASS_SCALAR_WRITE || v->op == XR_LIR_CLASS_STRING_WRITE ||
         v->op == XR_LIR_CLASS_ARRAY_SHIFT_I64 || v->op == XR_LIR_CLASS_ARRAY_WRITE || v->op == XR_LIR_CLASS_ARRAY_PUSH ||
         v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES || v->op == XR_LIR_CLASS_ARRAY_SET ||
@@ -370,18 +369,6 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_host_directory(c, v, source);
         return;
     }
-    if (v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE) {
-        c_text(c, "    xrt_native_host_directory_cleanup_close(");
-        c_value(c, v->operands[0]);
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-        c_status_leave(c, "    ");
-        return;
-    }
-    if (v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL) {
-        c_format(c, "    xrt_native_host_directory_cleanup_poll(UINT32_C(%" PRIu32 "));\n", source);
-        c_status_leave(c, "    ");
-        return;
-    }
     if (v->op == XR_LIR_HOST_BYTES_QUERY) {
         c_host_bytes_query(c, v, source);
         return;
@@ -465,16 +452,10 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
     }
     if (v->op == XR_LIR_CLASS_ARRAY_SHIFT_I64) {
         const XrLirValueHome *object = &c->homes->values[v->operands[0]];
-        c_text(c, "    { XrtArrayI64Shift shift = {0};\n"
-            "      XrtManagedStatus status = xrt_native_class_array_field_shift_i64_checked(&(XrtNativeClassField){");
+        c_text(c, "    { XrtArrayI64Shift shift = xrt_native_class_array_field_shift_i64(&(XrtNativeClassField){");
         c_value(c, v->operands[0]);
         c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu64
-            ")}, &shift, UINT32_C(%" PRIu32 "));\n", object->type, v->bits, source);
-        c_format(c, "      if (status != XRT_MANAGED_OK || shift.cancelled) {\n"
-            "        if (status != XRT_MANAGED_OK) xrt_fatal_managed(%s, status, UINT32_C(%u));\n"
-            "        else xrt_native_task_cancel_fail(UINT32_C(%u));\n", c_exec(c), source, source);
-        c_leave_pending(c, "        ");
-        c_text(c, "      }\n      ");
+            ")}, UINT32_C(%" PRIu32 "));\n      ", object->type, v->bits, source);
         c_value(c, v->result);
         c_text(c, ".tag = shift.present; ");
         c_value(c, v->result);

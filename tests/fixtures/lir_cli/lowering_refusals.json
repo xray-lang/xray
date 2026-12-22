@@ -194,11 +194,6 @@
     "entry": "tests/fixtures/lir_cli/buffer_scoped/suspension.xr",
     "origin": "entry"
   },
-  "test_lir_cli_host_directory/cleanup_partial": {
-    "diagnostic": ":582:9: cleanup frontier, captures or exit order is invalid",
-    "entry": "tests/fixtures/lir_cli/host_directory/cleanup_partial.xr",
-    "origin": "io/io.xr"
-  },
   "test_lir_cli_json_scalar/invoke_move_array_reject": {
     "diagnostic": ":6:5: INVOKE is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/json_scalar/invoke_move_array_reject.xr",

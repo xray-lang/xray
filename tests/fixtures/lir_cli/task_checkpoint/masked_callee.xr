@@ -1,4 +1,4 @@
-nosuspend fn check() { Task.checkCancelled() }
+fn check() { Task.checkpoint() }
 
 const (gate, input) = Channel<i64>(1)
 const (ready, start) = Channel<i64>(1)
@@ -18,7 +18,7 @@ fn owner(n: i64) -> i64 {
 }
 fn worker(n: i64) -> i64 {
     print(owner(n))
-    Task.checkCancelled()
+    Task.checkpoint()
     print(99)
     return 0
 }

@@ -58,6 +58,9 @@ typedef struct XrtSleepWait {
 XRAY_API bool xrt_native_sleep_begin(int64_t milliseconds, XrtSleepWait *empty, uint32_t source_id);
 XRAY_API bool xrt_native_sleep_park_begin(int64_t milliseconds, XrtSleepWait *empty, uint32_t source_id);
 XRAY_API bool xrt_native_yield_begin(XrtSleepWait *empty, uint32_t source_id);
+/* Delivers a cancellation that is due, the task's own or its host's, and
+ * otherwise yields only once the running step has used up its turn. */
+XRAY_API bool xrt_native_checkpoint_begin(XrtSleepWait *empty, uint32_t source_id);
 XRAY_API bool xrt_native_sleep_finish(XrtSleepWait *, uint32_t source_id);
 XRAY_API void xrt_native_sleep_drop(XrtSleepWait *);
 XRAY_API void *xrt_native_sleep_spill(size_t frame_size, XrtSleepWait *, uint32_t source_id);
@@ -106,6 +109,7 @@ XRAY_API bool xrt_native_process_wait_checked(const struct XrtNativeClassField *
 XRAY_API bool xrt_native_sleep_guard_begin(int64_t, XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
 XRAY_API bool xrt_native_sleep_guard_park_begin(int64_t, XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
 XRAY_API bool xrt_native_yield_guard_begin(XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
+XRAY_API bool xrt_native_checkpoint_guard_begin(XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
 XRAY_API bool xrt_native_sleep_guard_resume(XrtSleepWait *, XrtTaskResult, XrtSleepFailure *, uint32_t source);
 /* Restore the saved cancellation on the active execution. */
 XRAY_API void xrt_native_sleep_fail(XrtSleepFailure failure);
@@ -401,10 +405,6 @@ XRAY_API bool xrt_native_task_cancel_masked(void);
 XRAY_API bool xrt_native_task_mask_cleanup(void);
 XRAY_API void xrt_native_task_restore_cleanup_mask(bool previous);
 XRAY_API XrtTaskStep xrt_native_task_end_cleanup_call(XrtTaskStep, bool previous_mask);
-/* Guarded explicit cancellation first latches the issuer, runs lexical
- * cleanups under the mask, then fails with the original uncaught cancellation. */
-XRAY_API bool xrt_native_task_begin_cancel_unwind(uint32_t source_id);
-XRAY_API void xrt_native_task_cancel_fail(uint32_t source_id);
 XRAY_API bool xrt_native_task_take_cancel(uint32_t source_id, XrtTaskResult *out);
 /* An error or cancellation becomes the execution's failure;
  * a value or a business error returns zero. */

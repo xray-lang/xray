@@ -183,8 +183,6 @@ XR_LIR_OP(ARITHMETIC_PANIC, "arithmetic_panic", 0)
 XR_LIR_OP(CLASS_STRING_WRITE, "class_string_write", 2)
 /* One certified cleanup callback closes its captured directory token. The
  * frontier owner observes cancellation after the complete normal exit. */
-XR_LIR_OP(HOST_DIRECTORY_CLEANUP_CLOSE, "host_directory_cleanup_close", 1)
-XR_LIR_OP(HOST_DIRECTORY_CLEANUP_POLL, "host_directory_cleanup_poll", 0)
 XR_LIR_OP(MANAGED_FAILURE, "managed_failure", -1)
 /* A held Array is a sole owner without alias between hold and unhold, so its
  * elements, length and capacity stay valid across the chain. Hold makes a
@@ -256,9 +254,8 @@ XR_LIR_OP(ERROR_IS, "error_is", 1)
 XR_LIR_OP(ERROR_NARROW, "error_narrow", 1)
 XR_LIR_OP(TASK_POLL, "task_poll", 1)
 XR_LIR_OP(TASK_CANCEL, "task_cancel", 1)
-XR_LIR_OP(TASK_CHECK_CANCELLED, "task_check_cancelled", 0)
-XR_LIR_OP(TASK_BEGIN_CANCEL_UNWIND, "task_begin_cancel_unwind", 0)
-XR_LIR_OP(TASK_RAISE_CANCEL, "task_raise_cancel", 0)
+XR_LIR_OP(TEST_BEGIN_DEADLINE_UNWIND, "test_begin_deadline_unwind", 0)
+XR_LIR_OP(TEST_RAISE_DEADLINE, "test_raise_deadline", 0)
 XR_LIR_OP(ATOMIC_NEW, "atomic_new", 1)
 XR_LIR_OP(ATOMIC_LOAD, "atomic_load", 1)
 XR_LIR_OP(ATOMIC_STORE, "atomic_store", 2)

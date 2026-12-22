@@ -120,11 +120,12 @@ static void call_alias_in_loop(void) {
 
 /* A call that can fail ends its block, so the copy lent to a callback is
  * dropped behind both edges. The loan still shares the owner's reference:
- * a retained copy would make every later write copy the whole value. */
+ * a retained copy would make every later write copy the whole value. The
+ * callbacks may suspend, which is what lets a cancellation end the call. */
 static void callback_loan_across_failure_edge(void) {
     Text printed = held_program(
-        "fn first(a: Array<i64>) -> i64 { return a[0] }\n"
-        "fn size(s: string) -> i64 { return len(s) }\n"
+        "fn first(a: Array<i64>) -> i64 { Task.checkpoint(); return a[0] }\n"
+        "fn size(s: string) -> i64 { Task.checkpoint(); return len(s) }\n"
         "fn via<T>(a: T, f: fn(T) -> i64) -> i64 { return f(a) }\n"
         "fn lend(a: Array<i64>) -> i64 { return via<Array<i64>>(a, first) }\n"
         "fn work(n: i64) -> i64 {\n"
@@ -140,7 +141,7 @@ static void callback_loan_across_failure_edge(void) {
         "    return s\n"
         "}\n"
         "print(work(10) + text(10) + lend([3]))\n");
-    static const char *const names[] = {"func @f3_lend(", "func @f4_work(", "func @f5_text("};
+    static const char *const names[] = {"func @f4_lend(", "func @f5_work(", "func @f6_text("};
     for (unsigned n = 0; n < sizeof(names) / sizeof(names[0]); ++n) {
         char *body = function_text(&printed, names[n]);
         CHECK(strstr(body, "fail_br ") && strstr(body, "_via$"));

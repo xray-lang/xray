@@ -85,13 +85,13 @@ XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push(const XrtClassFieldAccess
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_class_array_field_shift_i64(const XrtClassFieldAccess *access,
-    const XrtBackingTypes *types, XrtArrayI64Shift *result, uint32_t source) {
+    const XrtBackingTypes *types, XrtArrayI64Shift *result) {
     XrtClassArrayBinding binding;
     XrtManagedStatus status = xrt_class_array_binding(access, &binding);
     if (status != XRT_MANAGED_OK) return status;
     XRT_PROVEN(binding.kind == XRT_BACKING_ARRAY_I64 && !binding.element, "a shift names an Array<i64> field");
     const XrtPlace place = {.external=&binding.field, .nulls=XRT_PLACE_NONNULL};
-    return xrt_array_shift_i64_place(place, types, result, source);
+    return xrt_array_shift_i64_place(place, types, result);
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_class_array_field_repeat_bytes(const XrtClassFieldAccess *access,

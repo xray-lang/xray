@@ -61,6 +61,12 @@ XR_FUNC bool xrt_host_io_begin(const char *path, size_t length) {
     return xr_io_refusal() == XR_IO_DONE;
 }
 
+XR_FUNC bool xrt_host_io_withdrawn(XrOsIoStatus status) {
+    if (status != XR_OS_IO_CANCELLED) return false;
+    xr_io_refuse(XR_IO_WITHDRAWN);
+    return true;
+}
+
 XRAY_API int64_t xrt_io_refusal(uint32_t source_id) {
     (void)xrt_value_root_current(source_id);
     return xr_io_refusal();
@@ -72,7 +78,6 @@ XR_FUNC XrXirValueStatus xrt_host_io_failure(XrOsIoStatus status) {
     case XR_OS_IO_OVERFLOW: return XR_XIR_VALUE_OVERFLOW;
     case XR_OS_IO_OUT_OF_MEMORY: return XR_XIR_VALUE_OOM;
     case XR_OS_IO_MEMORY_LIMIT: return XR_XIR_VALUE_MEMORY_LIMIT;
-    case XR_OS_IO_CANCELLED: return XR_XIR_VALUE_CANCELLED;
     default: return XR_XIR_VALUE_IO;
     }
 }
@@ -178,11 +183,7 @@ static bool host_path_bool(XrtExec *exec, uint32_t callable, const XrtStringBack
 #else
     XR_CHECK(!local.handle, "POSIX path mutation owns no metadata handle");
 #endif
-    if (status == XR_OS_IO_OK && current && !current(policy.context)) status = XR_OS_IO_CANCELLED;
-    if (status == XR_OS_IO_CANCELLED) {
-        (void)xrt_fail_cancel(exec, source_id);
-        return false;
-    }
+    if (xrt_host_io_withdrawn(status)) return false;
     if (status != XR_OS_IO_OK) xrt_fatal_status(exec, xrt_host_io_failure(status), source_id);
     return result;
 }
@@ -213,7 +214,6 @@ static XrOsIoStatus host_mutation_path(const XrtStringBacking *text, HostPathReq
     status = mode ? xr_os_io_chmod(&policy, scratch, *mode, host_path_request_current, changed) :
         xr_os_io_chdir(&policy, scratch, host_path_request_current, changed);
     policy.free(policy.context, scratch);
-    if (status == XR_OS_IO_OK && !host_path_request_current(request)) return XR_OS_IO_CANCELLED;
     return status;
 }
 
@@ -238,10 +238,7 @@ static bool host_mutation_bound(const XrtManagedHeader *path, const XrtValuePlan
     bool changed = false;
     const XrOsIoStatus status = host_mutation_path((const XrtStringBacking *)text, &request, mode, &changed);
     xrt_managed_drop(text);
-    if (status == XR_OS_IO_CANCELLED) {
-        (void)xrt_fail_cancel(xrt_exec_current(), source);
-        return false;
-    }
+    if (xrt_host_io_withdrawn(status)) return false;
     if (status != XR_OS_IO_OK) xrt_fatal_status(xrt_exec_current(), xrt_host_io_failure(status), source);
     return changed;
 }

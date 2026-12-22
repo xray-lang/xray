@@ -1,4 +1,4 @@
-"""Check path mutations at both host cancellation boundaries."""
+"""Check that a withdrawn host refuses a path mutation before it is made."""
 import argparse
 import os
 from pathlib import Path
@@ -10,7 +10,6 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from test_lir_pipeline_eval import compile_command
-from xraytest.diagnostics import fixture_stderr
 from xraytest.toolchain import add_native_sanitizers
 
 
@@ -43,16 +42,6 @@ def build_native(args, work, source, stdlib):
     return target
 
 
-def cancelled_at(stdlib, operation):
-    """A cancelled mutation names the first host call inside its exported io function."""
-    lines = (stdlib / "io/io.xr").read_text(encoding="utf-8").splitlines()
-    name = "observeRmdir" if operation == "rmdir" else operation
-    start, = (number for number, line in enumerate(lines) if line.startswith(f"export fn {name}("))
-    number = next(number for number in range(start, len(lines)) if f"__{operation}(" in lines[number])
-    site = f"{number + 1}:{lines[number].index('__' + operation + '(') + 1}"
-    return fixture_stderr(f"[Uncaught Cancellation] at {{source}}:{site}-{site}\n", stdlib / "io/io.xr")
-
-
 def check_mutation(directory, driver, source, stdlib, operation, mode):
     directory.mkdir()
     leaf = directory / ("权限.txt" if operation == "chmod" else "leaf")
@@ -64,13 +53,9 @@ def check_mutation(directory, driver, source, stdlib, operation, mode):
         (directory / "源文件").write_bytes(b"original\0bytes")
     elif operation != "mkdir":
         leaf.write_bytes(b"original")
-    if mode == "run":
-        expected = (b"11\n22\n", b"")
-        status = 0
-    else:
-        expected = (b"11\n", cancelled_at(stdlib, operation))
-        status = 1
-    actual = invoke(directory, [driver, source, stdlib, mode, operation], status=status)
+    refusal = b"refused" if operation == "rmdir" else b"withdrawn by the host"
+    expected = (b"11\n" + (b"22" if mode == "run" else refusal) + b"\n", b"")
+    actual = invoke(directory, [driver, source, stdlib, mode, operation])
     assert actual == expected, (operation, mode, driver, actual)
     if operation == "chmod":
         permissions = leaf.stat()
@@ -103,7 +88,7 @@ def check_mutation(directory, driver, source, stdlib, operation, mode):
     elif operation == "rmdir":
         assert leaf.is_dir() and not list(leaf.iterdir()), (operation, mode, driver)
     else:
-        assert leaf.read_bytes() == (b"original" if mode == "before" else b"replacement"), (mode, driver)
+        assert leaf.read_bytes() == b"original", (mode, driver)
     return actual
 
 
@@ -134,14 +119,14 @@ def main():
             case = work / operation
             case.mkdir()
             native = build_native(args, case, source, stdlib)
-            modes = ("run", "before", "after")
+            modes = ("run", "before")
             if operation == "rename":
                 modes += ("destination",)
             for mode in modes:
                 vm = check_mutation(case / ("vm-" + mode), args.driver, source, stdlib, operation, mode)
                 compiled = check_mutation(case / ("native-" + mode), native, source, stdlib, operation, mode)
                 assert vm == compiled, (operation, mode, vm, compiled)
-            print(f"{operation}: RBC and emitted C agree on output and filesystem effects before and after cancellation")
+            print(f"{operation}: RBC and emitted C agree on output and filesystem effects")
 
 
 if __name__ == "__main__":

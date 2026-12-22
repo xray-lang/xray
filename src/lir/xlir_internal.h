@@ -124,7 +124,7 @@ typedef struct XrLirFunctionData {
     XrLirFunctionKind kind;
     XrLirExternKind extern_kind;
     bool defined, package_main_only, package_pinned, package_blocks;
-    bool may_error, may_cancel, may_suspend, sync_cancel, suspend_conditional;
+    bool may_error, may_suspend, suspend_conditional;
     XrLirType generator;
     uint32_t entry;
     XrLirBlockData *blocks;
@@ -334,7 +334,7 @@ static inline uint32_t xr_lir_internal_task_owner_slot(const XrLirFunctionData *
 /* Late String bindings and cancellable entry bindings use selected-path
  * retirement. An entry binding without recovery has frame lifetime. */
 static inline bool xr_lir_late_string_cell(const XrLirFunctionData *f, const XrLirValueData *value) {
-    return value->type == XR_LIR_STRING_CELL && value->block && (f->may_cancel || value->block != f->entry);
+    return value->type == XR_LIR_STRING_CELL && value->block && (f->may_suspend || value->block != f->entry);
 }
 /* A task parameter borrows its caller's owner, or the spawn arguments that
  * retain the handle for a worker, for the whole activation. */
@@ -688,24 +688,6 @@ static inline bool xr_lir_channel_blocking_status(XrLirOp op) {
 }
 XR_FUNC uint32_t xr_lir_internal_map_role(const XrLirModule *, const XrLirInstructionView *);
 
-/* Cancellation is delivered at suspension or an explicit poll. */
-static inline bool xr_lir_cancel_point(XrLirOp op, uint64_t bits) {
-    /* Only host operations encode a native callable in bits. Masked closes
-     * deliver revocation at their explicit poll after releasing the handle. */
-    switch (op) {
-    case XR_LIR_HOST_PATH_BOOL: case XR_LIR_HOST_PATH_CLASS:
-    case XR_LIR_HOST_TEXT_RESULT:
-    case XR_LIR_HOST_DIRECTORY: case XR_LIR_HOST_IDENTITY_QUERY:
-    case XR_LIR_HOST_LOAD_AVERAGE: case XR_LIR_HOST_PROCESS_SIGNAL:
-    case XR_LIR_HOST_ENVIRONMENT_EDIT:
-    case XR_LIR_HOST_CHDIR: case XR_LIR_HOST_CHMOD: case XR_LIR_HOST_PIPE_OPEN:
-    case XR_LIR_HOST_PROCESS_POLL: case XR_LIR_HOST_PROCESS_SPAWN:
-        return bits <= UINT32_MAX && xr_native_host_may_cancel((uint32_t)bits);
-    case XR_LIR_NET_LISTEN: case XR_LIR_HOST_DIRECTORY_CLEANUP_POLL:
-    case XR_LIR_TASK_CHECK_CANCELLED: return true;
-    default: return xr_lir_internal_suspend_point(op);
-    }
-}
 /* Whether one-based BLOCK only reads the status an INVOKE's error edge
  * delivers and forwards its formals to the handler on a business error. */
 static inline bool xr_lir_invoke_dispatch(const XrLirFunctionData *f, uint32_t block) {

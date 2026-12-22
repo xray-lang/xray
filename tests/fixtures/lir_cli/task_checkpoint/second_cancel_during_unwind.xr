@@ -1,14 +1,21 @@
-fn child(n: i64) -> i64 { return n + 2 }
+import time
+fn child(n: i64) -> i64 { time.sleep(86400000); return n + 2 }
+fn cancelChild(n: i64) -> i64 {
+    var t = go child(n)
+    t.cancel()
+    return await t
+}
 fn stop(n: i64) {
+    defer { print(6) }
     defer {
         print(4)
-        Task.checkCancelled()
-        const t = go child(n)
+        Task.checkpoint()
+        const t = go cancelChild(n)
         print(await t)
-        Task.checkCancelled()
+        Task.checkpoint()
         print(5)
     }
-    Task.checkCancelled()
+    Task.checkpoint()
     print(-1)
 }
 const (tx, rx) = Channel<i64>(0)

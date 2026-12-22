@@ -36,7 +36,7 @@ typedef struct XrtNativeAcceptCall {
 XR_FUNC XrtManagedStatus xrt_listener_bind(XrtBillingOwner *, XrtManagedLease, XrtManagedOps **);
 /* An opened listener lands in the true-empty output; a refused open leaves it
  * empty for None. */
-XR_FUNC XrtManagedStatus xrt_listener_open(XrtBoundClass, XrtListenerOptions, uint32_t source,
+XR_FUNC XrtManagedStatus xrt_listener_open(XrtBoundClass, XrtListenerOptions,
     XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_listener_close(XrtManagedHeader *, const XrtValuePlan *);
 XR_FUNC XrtManagedStatus xrt_listener_fd(const XrtManagedHeader *, const XrtValuePlan *, int64_t *);

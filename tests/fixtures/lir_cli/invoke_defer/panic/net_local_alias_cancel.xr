@@ -9,7 +9,7 @@ fn queue(listener: net.NetListener, done: Sender<i64>) {
     defer { print("released") }
     go closeListener(live, done)
     while (!proceed.load()) {}
-    Task.checkCancelled()
+    Task.checkpoint()
 }
 fn run() throws(net.NetError) {
     const listener = net.listen(0, 2, true)

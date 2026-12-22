@@ -191,10 +191,7 @@ XR_FUNC XrtHostProcessStart xrt_host_process_spawn(const XrtHostProcessRequest *
 }
 
 static int64_t process_publish(XrtHostProcessStart result, uint32_t source) {
-    if (result.status == XR_OS_IO_CANCELLED) {
-        (void)xrt_fail_cancel(xrt_exec_current(), source);
-        return 0;
-    }
+    if (result.status == XR_OS_IO_CANCELLED) return -(int64_t)XR_OS_PROCESS_REFUSED;
     if (result.status != XR_OS_IO_OK) xrt_fatal_status(xrt_exec_current(), xrt_host_io_failure(result.status), source);
     return result.refusal ? -(int64_t)result.refusal : result.token;
 }
@@ -282,13 +279,8 @@ XRAY_API int64_t xrt_native_process_spawn(const XrtNativeProcessArguments *input
 
 static XrOsIoStatus process_poll_claimed(XrtHostProcesses *list, XrtHostProcess *entry, int64_t token,
     XrOsProcessProgress *output) {
-    const XrtHostExecutionControl *control = xrt_execution_host_control();
     XrOsProcessProgress observed = {0};
-    XrOsIoStatus status = XR_OS_IO_CANCELLED;
-    if (!control || control->current(control->context)) {
-        status = xr_os_io_process_poll(&entry->child, &observed);
-        if (status == XR_OS_IO_OK && control && !control->current(control->context)) status = XR_OS_IO_CANCELLED;
-    }
+    const XrOsIoStatus status = xr_os_io_process_poll(&entry->child, &observed);
     process_release(list, entry, token);
     if (status == XR_OS_IO_OK) *output = observed;
     return status;
@@ -342,10 +334,6 @@ XRAY_API bool xrt_native_process_poll(int64_t token, int64_t *outcome, uint32_t 
         return true;
     }
     status = process_poll_claimed(list, claim.entry, token, &progress);
-    if (status == XR_OS_IO_CANCELLED) {
-        (void)xrt_fail_cancel(xrt_exec_current(), source);
-        return false;
-    }
     if (status == XR_OS_IO_OK && !progress.exited) return false;
     *outcome = status == XR_OS_IO_OK ? process_outcome(&progress) : -1;
     /* An observed exit ends the ownership, so finished children cost nothing
@@ -359,7 +347,6 @@ XRAY_API bool xrt_native_process_poll(int64_t token, int64_t *outcome, uint32_t 
 XRAY_API bool xrt_native_process_signal(int64_t token, int64_t signal, uint32_t source) {
     bool sent = false;
     const XrOsIoStatus status = xrt_host_process_kill(token, signal, &sent, source);
-    if (status == XR_OS_IO_CANCELLED) (void)xrt_fail_cancel(xrt_exec_current(), source);
     return status == XR_OS_IO_OK && sent;
 }
 

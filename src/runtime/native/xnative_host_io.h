@@ -16,6 +16,10 @@
 
 XR_FUNC XrOsIoPolicy xrt_host_io_policy(XrtBillingOwner *);
 XR_FUNC XrXirValueStatus xrt_host_io_failure(XrOsIoStatus);
+/* True when the host withdrew the request. The caller returns its ordinary
+ * refusal, with the reason recorded: a synchronous request never cancels its
+ * caller. A wrapper that may suspend delivers the cancellation instead. */
+XR_FUNC bool xrt_host_io_withdrawn(XrOsIoStatus);
 /* Starts one file request on this thread: forgets the last refusal, and
  * refuses a path no file system can name. The request records its own refusal
  * with xr_io_refuse, where xrt_io_refusal reads it. */

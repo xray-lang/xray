@@ -1,0 +1,2 @@
+nosuspend fn check() { Task.checkpoint() }
+check()

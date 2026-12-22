@@ -83,7 +83,6 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_INVOKE, XR_RBC_VALUE_INVOKE_RESULT, XR_RBC_VALUE_INVOKE_ERROR,
     XR_RBC_VALUE_RETURN_ERROR, XR_RBC_VALUE_PANIC_ERROR, XR_RBC_VALUE_UNCAUGHT_ERROR,
     XR_RBC_VALUE_CLASS_STRING_WRITE,
-    XR_RBC_VALUE_HOST_DIRECTORY_CLEANUP_CLOSE, XR_RBC_VALUE_HOST_DIRECTORY_CLEANUP_POLL,
     XR_RBC_VALUE_CHECKED_RESULT, XR_RBC_VALUE_CHECKED_ERROR,
     XR_RBC_VALUE_MANAGED_FAILURE,
     /* Held Arrays. HOLD moves source's owner into result's home and loads
@@ -144,8 +143,7 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_NET_RESOLVE,
     XR_RBC_VALUE_UNICODE_PROPERTY_ID, XR_RBC_VALUE_UNICODE_HAS_PROPERTY,
     XR_RBC_VALUE_CLASS_ARRAY_SET,
-    XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH, XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR,
-    XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64,
+    XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR,
     XR_RBC_VALUE_NET_CONNECT, XR_RBC_VALUE_NET_CONN_CODE,
     XR_RBC_VALUE_CLASS_ATOMIC_I64_RMW,
     XR_RBC_VALUE_CHECKED_DIRECT_CALL, XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS,
@@ -269,9 +267,6 @@ typedef struct XrRbcValueAccess {
      * index for the aggregate role. count stays the selected-edge flag. */
     /* CHECKED_STRING_RECV uses index for an optional timeout operand. */
     /* CLASS_ATOMIC_I64_RMW names the field in index, order in first, and subtraction in count. */
-    /* CHECKED_CLASS_ARRAY_PUSH uses first for the item's SSA ID and its
-     * replacement workspace, in that order. SHIFT uses only the workspace.
-     * window is the status register for both operations. */
     /* CHECKED_DIRECT_CALL names its exact callee in index. PUSH_STATUS
      * uses the ordinary Class Array push fields and an owner-free result. */
     /* GUARDED_UNIT_CALL borrows the Fn in source and its defer receiver in
@@ -284,8 +279,7 @@ XR_STATIC_ASSERT(sizeof(XrRbcValueAccess)==32,"ordinary typed access rows occupy
 enum { XR_RBC_SPAWN_MAIN = 1, XR_RBC_SPAWN_BACKGROUND = 2, XR_RBC_SPAWN_PINNED = 4, XR_RBC_SPAWN_THREAD = 8 };
 
 static inline bool rbc_value_checked_primitive(XrRbcValueOperation operation) {
-    return operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE || operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH ||
-        operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64 || operation == XR_RBC_VALUE_CHECKED_DIRECT_CALL ||
+    return operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE || operation == XR_RBC_VALUE_CHECKED_DIRECT_CALL ||
         operation == XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP ||
         operation == XR_RBC_VALUE_CHECKED_STRING_RECV || operation == XR_RBC_VALUE_SCOPE_AWAIT_RESULT;
 }
@@ -375,15 +369,6 @@ static inline bool rbc_value_boolean(const XrRbcValueCode *code, uint32_t value)
         ((code->boolean_values[value / 8u] >> (value % 8u)) & 1u);
 }
 
-static inline bool rbc_value_checked_class_edit(const XrRbcValueCode *code, XrRbcValueAccess access,
-    XrRbcValueAccess *edit) {
-    bool shift = access.operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64;
-    if (!shift && (!code->arguments || access.first >= code->argument_count)) return false;
-    *edit = (XrRbcValueAccess){.operation=shift ? access.operation : XR_RBC_VALUE_CLASS_ARRAY_PUSH,
-        .index=access.index,.source=access.source,.result=shift ? access.result : 0,
-        .other=shift ? 0 : code->arguments[access.first]};
-    return true;
-}
 /* The one-based module literal index a borrowed String literal reads. */
 static inline uint32_t rbc_value_literal_index(const XrRbcValueCode *code, uint32_t value) {
     return code->literals && value && value <= code->value_count ? code->literals[value] : 0;

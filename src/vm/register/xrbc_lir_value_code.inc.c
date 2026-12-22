@@ -110,10 +110,9 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
                 instruction.op == XR_LIR_HOST_PROCESS_SIGNAL ||
                 instruction.op == XR_LIR_HOST_PROCESS_SPAWN ||
                 instruction.op == XR_LIR_UNICODE_HAS_PROPERTY || instruction.op == XR_LIR_MEM_FENCE ||
-                instruction.op == XR_LIR_HOST_DIRECTORY || instruction.op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE ||
+                instruction.op == XR_LIR_HOST_DIRECTORY ||
                 instruction.op == XR_LIR_HOST_PIPE_OPEN || instruction.op == XR_LIR_HOST_TOKEN_CLOSE ||
                 instruction.op == XR_LIR_HOST_PIPE_READ || instruction.op == XR_LIR_HOST_PIPE_WRITE ||
-                instruction.op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
                 instruction.op == XR_LIR_CHECKED_TASK_AGGREGATE || instruction.op == XR_LIR_TASK_LOCAL_POP ||
                 instruction.op == XR_LIR_MANAGED_FAILURE || instruction.op == XR_LIR_SCOPE_AWAIT_RESULT ||
                 instruction.op == XR_LIR_PARALLEL_PLAN_LIMIT ||
@@ -318,7 +317,7 @@ static bool rbc_lir_value_invoke(RbcLirCompiler *c,const XrLirInstructionView *i
     /* The cancellation path forwards the error edge's owners without
      * constructing E. Its mark enters the dispatch block's status landing. */
     size_t mark=SIZE_MAX;
-    if (c->view.may_cancel && error.instruction_count) {
+    if (c->view.may_suspend && error.instruction_count) {
         XrLirInstructionView read;
         xr_lir_instruction_view(c->input,(XrLirBlock){c->input,c->function.id,failure.target},0,&read);
         if (read.op==XR_LIR_FAIL_STATUS) {
@@ -1143,12 +1142,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_HOST_DIRECTORY:
         access.operation = XR_RBC_VALUE_HOST_DIRECTORY;
         access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE:
-        access.operation = XR_RBC_VALUE_HOST_DIRECTORY_CLEANUP_CLOSE;
-        break;
-    case XR_LIR_HOST_DIRECTORY_CLEANUP_POLL:
-        access.operation = XR_RBC_VALUE_HOST_DIRECTORY_CLEANUP_POLL;
         break;
     case XR_LIR_CHECKED_STRING_RECV:
         *handled = true;

@@ -35,6 +35,7 @@ fn _phrase(reason: i64) -> string {
         23 => "file is not open for writing",
         24 => "file is too large",
         25 => "not a symbolic link",
+        26 => "withdrawn by the host",
         _ => "no progress"
     }
 }

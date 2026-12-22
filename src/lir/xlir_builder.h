@@ -44,9 +44,8 @@ typedef struct XrLirFunctionSpec {
     uint32_t task_error_literal; /* Nonzero for a worker with an owned error payload. */
     bool package_main_only, package_pinned, package_blocks;
     XrLirType generator; /* Element type of a generator body, or zero. */
-    /* Closed records suspension separately from host revocation and explicit
-     * Task.checkCancelled() polls. Business errors follow the declared type. */
-    bool may_suspend, sync_cancel, suspend_conditional;
+    /* Suspension includes cancellation. Business errors follow the declared type. */
+    bool may_suspend, suspend_conditional;
     /* Exact business error of each borrowed Task formal, or zero. */
     const XrLirType *task_parameter_errors;
 } XrLirFunctionSpec;

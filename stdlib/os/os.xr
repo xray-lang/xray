@@ -329,7 +329,10 @@ export class Process {
 
     // Waits for the end. Later calls return the same status.
     wait() -> ExitStatus {
-        while (!this._hasEnded()) { time.sleep(1) }
+        while (!this._hasEnded()) {
+            Task.checkpoint()
+            time.sleep(1)
+        }
         return _exitStatus(this._outcome)
     }
 
@@ -447,7 +450,10 @@ fn _collect(id: i64, output: i64, errors: i64, limit: i64) -> Output? {
     var outcome: i64? = null
     while (outcome == null) {
         outcome = __processPoll(id)
-        if (outcome == null) { time.sleep(1) }
+        if (outcome == null) {
+            Task.checkpoint()
+            time.sleep(1)
+        }
     }
     live = 0
     if (read == null || readErrors == null) { return null }

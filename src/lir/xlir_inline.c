@@ -292,7 +292,7 @@ static XrLirStatus inline_declarations(Inliner *c) {
             .package_main_only = v->package_main_only,
             .package_pinned = v->package_pinned,
             .package_blocks = v->package_blocks,
-            .generator = v->generator, .may_suspend = v->may_suspend, .sync_cancel = v->sync_cancel,
+            .generator = v->generator, .may_suspend = v->may_suspend,
             .suspend_conditional = v->suspend_conditional,
             .callable_parameters=v->callable_parameters, .callable_parameter_count=v->callable_parameter_count,
             .consumed_parameters=v->consumed_parameters, .consumed_parameter_count=v->consumed_parameter_count,
@@ -783,7 +783,7 @@ static void inline_prune(InlineBody *b) {
             XrLirInstructionView point = inline_view(b->owner, b->source, block, index);
             if (point.op == XR_LIR_CALL && point.callee) {
                 bool expanded = b->sites && b->sites[b->blocks[block].first + index];
-                b->blocks[block].pruned = expanded || !input->functions[point.callee - 1].may_cancel;
+                b->blocks[block].pruned = expanded || !input->functions[point.callee - 1].may_suspend;
                 b->blocks[block].normal_only = expanded ? !b->owner->info[point.callee].failure_edges :
                     b->blocks[block].pruned;
             }

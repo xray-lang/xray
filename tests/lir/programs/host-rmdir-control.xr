@@ -2,5 +2,4 @@ import { observeRmdir } from io
 import path
 
 print(11)
-assert(observeRmdir(path.from("leaf")))
-print(22)
+if (observeRmdir(path.from("leaf"))) { print(22) } else { print("refused") }

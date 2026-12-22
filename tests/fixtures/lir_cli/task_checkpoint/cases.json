@@ -1,5 +1,5 @@
 {
-  "ready_nosuspend": {
+  "ready": {
     "exit": 0,
     "stdout": "2\n1\n",
     "stderr": ""
@@ -25,16 +25,26 @@
     "stdout": "1\n2\n3\n7\n4\n9\n",
     "stderr": "[Uncaught Cancellation] at {source}:29:5-29:5\n"
   },
+  "nosuspend_returns": {
+    "exit": 1,
+    "stdout": "ready\n8\ntrue\n3.5\nfalse\n",
+    "stderr": "[Uncaught Cancellation] at {source}:54:5-54:5\n"
+  },
+  "payload_error": {
+    "exit": 0,
+    "stdout": "done\n0\ndone\n1\ndone\n1\n",
+    "stderr": ""
+  },
   "unwind_sync_defer": {
     "exit": 1,
     "stdout": "kept-8\n4\n8\n5\n1\n2\n3\n4\n7\n5\n",
-    "stderr": "[Uncaught Cancellation] at {source}:37:5-37:5\n"
+    "stderr": "[Uncaught Cancellation] at {source}:35:5-35:5\n"
   },
   "reject_argument": {
-    "source_error": ":1:6: error: Task.checkCancelled takes no arguments or type arguments"
+    "source_error": ":1:6: error: Task.checkpoint takes no arguments or type arguments"
   },
   "reject_type_argument": {
-    "source_error": ":1:6: error: Task.checkCancelled takes no arguments or type arguments"
+    "source_error": ":1:6: error: Task.checkpoint takes no arguments or type arguments"
   },
   "second_cancel_during_unwind": {
     "exit": 1,
@@ -83,6 +93,13 @@
     "exit": 1,
     "stdout": "true\n41\n",
     "stderr": "[Uncaught Cancellation] at {source}:41:1-41:1\n",
+    "set_env": {"XRAY_WORKERS": "2"},
+    "native_lowering_error": ":0:0: task continuation with managed or borrowed local storage"
+  },
+  "class_receiver_const": {
+    "exit": 1,
+    "stdout": "true\n41\n",
+    "stderr": "[Uncaught Cancellation] at {source}:40:1-40:1\n",
     "set_env": {"XRAY_WORKERS": "2"}
   },
   "yield_root_only": {
@@ -112,9 +129,7 @@
     "exit": 0,
     "stdout": "cleanup\n2\nroot\n",
     "stderr": "",
-    "set_env": {
-      "XRAY_WORKERS": "1"
-    }
+    "set_env": {"XRAY_WORKERS": "1"}
   },
   "yield_scoped": {
     "exit": 0,
@@ -127,6 +142,27 @@
     "stdout": "body\ncleanup starts\ncancel\ncleanup resumes\n0\n",
     "stderr": "",
     "set_env": {"XRAY_WORKERS": "1"}
+  },
+  "lets_timer_cancel": {
+    "exit": 0,
+    "stdout": "2\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "1"}
+  },
+  "lets_ready_task_run": {
+    "exit": 0,
+    "stdout": "done\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "1"}
+  },
+  "scoped": {
+    "exit": 0,
+    "stdout": "member\njoined\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "1"}
+  },
+  "refuses_nosuspend": {
+    "source_error": ":1:14: error: declared no_suspend function may suspend or call an unqualified callable. Reason check (suspending operation)"
   },
   "yield_refuses_nosuspend": {
     "source_error": ":1:14: error: declared no_suspend function may suspend or call an unqualified callable. Reason forbidden (suspending operation)"

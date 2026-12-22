@@ -2,5 +2,12 @@ import io
 import path
 
 print(11)
-try! io.remove(path.from("leaf"))
-print(22)
+try {
+    io.remove(path.from("leaf"))
+    print(22)
+} catch (e: io.IoError) {
+    match (e) {
+        io.IoError.Failed { path, action, reason } => print(reason),
+        _ => print("unexpected refusal"),
+    }
+}

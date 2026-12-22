@@ -10,18 +10,18 @@
  * Closed. Neither depends on the contents of another function's body.
  */
 
-static bool lir_cancel_point(const XrLirModule *m, const XrLirFunctionData *f,
+static bool lir_suspend_point(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirInstructionView *op) {
     if (op->op == XR_LIR_CALL)
         return op->callee && op->callee <= m->function_count &&
-            m->functions[op->callee - 1].may_cancel && !m->functions[op->callee - 1].may_error;
+            m->functions[op->callee - 1].may_suspend && !m->functions[op->callee - 1].may_error;
     if (op->op == XR_LIR_CALL_INDIRECT) {
         XrLirCallableType signature;
         return op->operand_count &&
             xr_lir_callable_type_view(m, f->values[op->operands[0] - 1].type, &signature) == XR_LIR_OK &&
-            !signature.throws && (f->sync_cancel || !(signature.flags & XR_LIR_CALLABLE_NO_SUSPEND));
+            !signature.throws && !(signature.flags & XR_LIR_CALLABLE_NO_SUSPEND);
     }
-    return xr_lir_cancel_point(op->op, op->bits);
+    return xr_lir_internal_suspend_point(op->op);
 }
 
 static XrLirStatus lir_fail_facts(const XrLirModule *m, XrLirDiagnostic *d) {
@@ -46,9 +46,9 @@ static XrLirStatus lir_fail_facts(const XrLirModule *m, XrLirDiagnostic *d) {
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
                 const XrLirInstructionView *op = &block->instructions[i].view;
                 const char *message = NULL;
-                if (op->op == XR_LIR_FAIL_STATUS && (!f->may_cancel ||
-                    (i && !lir_cancel_point(m, f, &block->instructions[i - 1].view))))
-                    message = "failure edge requires a cancellable operation";
+                if (op->op == XR_LIR_FAIL_STATUS && (!f->may_suspend ||
+                    (i && !lir_suspend_point(m, f, &block->instructions[i - 1].view))))
+                    message = "failure edge requires a suspending operation";
                 else if (op->op == XR_LIR_FUNCTION_REF && op->callee && op->callee <= m->function_count &&
                     m->functions[op->callee - 1].may_suspend &&
                     xr_lir_callable_type_view(m, op->type, &signature) == XR_LIR_OK &&

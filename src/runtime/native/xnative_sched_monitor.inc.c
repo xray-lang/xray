@@ -291,7 +291,7 @@ static void sched_report_cancels(XrtScheduler *s, const struct XrtCancelWatch *r
             SCHED_CANCEL_REPORT_NS / 1000000u);
         if (length > 0 && (size_t)length < sizeof(message)) (void)xrt_io_write(2, message, (size_t)length);
         report_task_source(s, reports[at].source, ", started at ");
-        static const char hint[] = "; call Task.checkCancelled() in its loop\n";
+        static const char hint[] = "; call Task.checkpoint() in its loop\n";
         (void)xrt_io_write(2, hint, sizeof(hint) - 1u);
     }
 }

@@ -770,12 +770,12 @@ add_test(NAME test_lir_cli_task_scope
         --output ${PROJECT_BINARY_DIR}/lir-cli-task-scope)
 set_tests_properties(test_lir_cli_task_scope PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
 
-add_test(NAME test_lir_cli_task_check_cancelled
+add_test(NAME test_lir_cli_task_checkpoint
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
-        --fixtures tests/fixtures/lir_cli/task_check_cancelled --compiler "${CMAKE_C_COMPILER}"
-        --output ${PROJECT_BINARY_DIR}/lir-cli-task-check-cancelled)
-set_tests_properties(test_lir_cli_task_check_cancelled PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;coroutine;concurrency")
+        --fixtures tests/fixtures/lir_cli/task_checkpoint --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-task-checkpoint)
+set_tests_properties(test_lir_cli_task_checkpoint PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;coroutine;concurrency")
 
 add_test(NAME test_lir_cli_g11_observation
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py

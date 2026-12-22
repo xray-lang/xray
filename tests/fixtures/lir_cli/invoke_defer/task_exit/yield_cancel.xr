@@ -14,7 +14,7 @@ fn step(ready: Sender<i64>, n: i64) -> i64 {
     defer {
         print("cleanup", name)
         Coro.yield()
-        Task.checkCancelled()
+        Task.checkpoint()
         print("resumed", name)
     }
     ready.send(1)

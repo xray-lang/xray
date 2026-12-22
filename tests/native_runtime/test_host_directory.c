@@ -6,6 +6,7 @@
  *
  * test_host_directory.c - Directory ownership through execution retirement
  */
+#include "base/xio_refusal.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_host_directory.h"
 #include "runtime/native/xnative_host_nullable.h"
@@ -30,7 +31,7 @@ static bool empty_name(const XrtHostDirectoryName *name) {
 
 #if defined(XR_OS_WINDOWS) || defined(XR_OS_LINUX) || defined(XR_OS_MACOS)
 #include "../vm/vm_death.h"
-enum { NEXT_SOURCE = 1, CLOSE_SOURCE, POLL_SOURCE };
+enum { NEXT_SOURCE = 1, CLOSE_SOURCE };
 
 static size_t directory_finalizers(void) {
     XrtBillingOwner *billing = NULL;
@@ -78,13 +79,13 @@ static void stale_next(void *context) {
     next_into(&call, destination);
 }
 
-static void repeated_cleanup_close(void *context) {
+static void repeated_close(void *context) {
     (void)context;
     int64_t token = 0;
     CHECK(xrt_host_directory_open(current_path, &token) == XR_OS_IO_OK && token > 0);
-    xrt_native_host_directory_cleanup_close(token, CLOSE_SOURCE);
+    (void)xrt_native_host_directory_close(token, CLOSE_SOURCE);
     CHECK(xrt_exec_current()->status == XRT_STATUS_OK && !directory_finalizers());
-    xrt_native_host_directory_cleanup_close(token, CLOSE_SOURCE);
+    (void)xrt_native_host_directory_close(token, CLOSE_SOURCE);
 }
 
 static void next_without_plan_memory(void *context) {
@@ -110,7 +111,7 @@ static void next_without_name_memory(void *context) {
 static void fatal_directory_calls(void) {
     static const struct { XrtSynchronousRoot invoke; const char *report; } cases[] = {
         {stale_next, VM_VALUE_FAILURE(1, "directory.xr:2:8")},
-        {repeated_cleanup_close, VM_VALUE_FAILURE(1, "directory.xr:5:9")},
+        {repeated_close, VM_VALUE_FAILURE(1, "directory.xr:5:9")},
         {next_without_plan_memory, VM_VALUE_FAILURE(3, "directory.xr:2:8")},
         {next_without_name_memory, VM_VALUE_FAILURE(3, "directory.xr:2:8")}
     };
@@ -127,39 +128,28 @@ static bool directory_current(void *unused) {
     return !directory_withdrawn;
 }
 
-/* A withdrawn request leaves an owned directory to its cleanup; the poll
- * after the cleanup delivers the cancellation. */
+/* A withdrawn read is refused with its reason and cancels nothing. Closing
+ * releases the cursor all the same. */
 static void withdrawn_calls(void *context) {
-    const bool cleanup = *(const bool *)context;
+    (void)context;
     XrtHostNullableOwner *destination = NULL;
     XrtNativeDirectoryNext call = receiving_frame(&destination);
     CHECK(xrt_host_directory_open(current_path, &call.token) == XR_OS_IO_OK && call.token > 0);
     directory_withdrawn = true;
-    if (cleanup) {
-        xrt_native_host_directory_cleanup_close(call.token, CLOSE_SOURCE);
-        CHECK(xrt_exec_current()->status == XRT_STATUS_OK && !directory_finalizers());
-        xrt_native_host_directory_cleanup_poll(POLL_SOURCE);
-    } else {
-        CHECK(!xrt_native_host_directory_next(&call, NEXT_SOURCE));
-        CHECK(directory_finalizers() == 1);
-    }
-    CHECK(xrt_exec_current()->status == XRT_STATUS_CANCEL);
+    CHECK(!xrt_native_host_directory_next(&call, NEXT_SOURCE));
+    CHECK(xrt_io_refusal(NEXT_SOURCE) == XR_IO_WITHDRAWN && directory_finalizers() == 1);
+    CHECK(xrt_native_host_directory_close(call.token, CLOSE_SOURCE) && !directory_finalizers());
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
 }
 
 static void withdrawn_directory_calls(void) {
-    for (unsigned trial = 0; trial < 2; ++trial) {
-        const bool cleanup = trial != 0;
-        XrtValueRoot values = {0};
-        XrtExecutionFailure failure = {0};
-        const XrtHostExecutionControl control = {directory_current, NULL};
-        directory_withdrawn = false;
-        CHECK(xrt_run_embedded_owned_controlled(locations, &failure, withdrawn_calls, (void *)&cleanup,
-            &values, &control) == XRT_EXECUTION_FAILURE);
-        CHECK(xrt_value_root_empty(&values) && failure.kind == XRT_FAILURE_VALUE &&
-            failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
-            failure.detail.value.source_id == (cleanup ? POLL_SOURCE : NEXT_SOURCE));
-        xrt_execution_failure_drop(&failure);
-    }
+    XrtValueRoot values = {0};
+    XrtExecutionFailure failure = {0};
+    const XrtHostExecutionControl control = {directory_current, NULL};
+    directory_withdrawn = false;
+    CHECK(xrt_run_embedded_owned_controlled(locations, &failure, withdrawn_calls, NULL,
+        &values, &control) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_value_root_empty(&values) && !failure.kind);
 }
 #endif
 
@@ -192,7 +182,7 @@ static BOOL WINAPI tracked_close(HANDLE handle) {
         busy_cleanup_token = 0;
         unsigned attempts = close_calls;
         bool closed = true;
-        CHECK(xrt_host_directory_cleanup_close(token, &closed) == XR_OS_IO_BAD_ARGUMENT && closed);
+        CHECK(xrt_host_directory_close(token, &closed) == XR_OS_IO_BAD_ARGUMENT && closed);
         CHECK(close_calls == attempts);
     }
     if (failed_handle) CHECK(failed_handle == handle);
@@ -255,7 +245,6 @@ static void invalid_token(int64_t token) {
     unsigned attempts = close_calls;
     unsigned queries = directory_queries;
     CHECK(xrt_host_directory_close(token, &closed) == XR_OS_IO_BAD_ARGUMENT && closed);
-    CHECK(xrt_host_directory_cleanup_close(token, &closed) == XR_OS_IO_BAD_ARGUMENT && closed);
     CHECK(xrt_host_directory_next(token, &name) == XR_OS_IO_BAD_ARGUMENT && empty_name(&name));
     CHECK(close_calls == attempts);
     CHECK(directory_queries == queries);
@@ -339,93 +328,35 @@ static void unpublished_cancel(void *context) {
     (void)xrt_fail_cancel(xrt_exec_current(), 0);
 }
 
-static void close_cancel(void *context) {
-    (void)context;
-    int64_t token = open_directory();
-    bool closed = false;
-    cancel_after_close = true;
-    CHECK(xrt_host_directory_close(token, &closed) == XR_OS_IO_CANCELLED && !closed);
-    CHECK(!live_handles);
-    CHECK(!directory_finalizers());
-    invalid_token(token);
-    (void)xrt_fail_cancel(xrt_exec_current(), 0);
-}
+typedef struct WithdrawnClose {
+    bool before;
+} WithdrawnClose;
 
-static void cancel_before_close(void *context) {
-    (void)context;
-    int64_t token = open_directory();
-    bool closed = false;
-    unsigned attempts = close_calls;
-    cancelled = true;
-    CHECK(xrt_host_directory_close(token, &closed) == XR_OS_IO_CANCELLED && !closed);
-    CHECK(live_handles == 1 && close_calls == attempts);
-    cancelled = false;
-    CHECK(xrt_host_directory_close(token, &closed) == XR_OS_IO_OK && closed);
-    CHECK(!live_handles && close_calls == attempts + 1);
-}
-
-typedef struct CleanupCancellation {
-    bool before_close;
-    unsigned polls_before_cleanup;
-} CleanupCancellation;
-
-static void cleanup_cancel(void *context) {
-    CleanupCancellation *test = context;
+/* A close is a release: neither an earlier withdrawal nor one during the
+ * close keeps the handle, and the control is not asked. */
+static void withdrawn_close(void *context) {
+    const WithdrawnClose *test = context;
     int64_t first = open_directory();
     int64_t second = open_directory();
     CHECK(first != second && live_handles == 2);
-    test->polls_before_cleanup = polls;
-    unsigned attempts = close_calls;
-    cancelled = test->before_close;
-    cancel_after_close = !test->before_close;
+    unsigned attempts = close_calls, previous_polls = polls;
+    cancelled = test->before;
+    cancel_after_close = !test->before;
     busy_cleanup_token = second;
-    xrt_native_host_directory_cleanup_close(second, 0);
-    CHECK(cancelled && !busy_cleanup_token && polls == test->polls_before_cleanup && live_handles == 1);
-    xrt_native_host_directory_cleanup_close(first, 0);
-    CHECK(polls == test->polls_before_cleanup && !live_handles && close_calls == attempts + 2);
-    xrt_native_host_directory_cleanup_poll(0);
-    CHECK(xrt_exec_current()->status == XRT_STATUS_CANCEL);
+    CHECK(xrt_native_host_directory_close(second, 0) && cancelled && !busy_cleanup_token && live_handles == 1);
+    CHECK(xrt_native_host_directory_close(first, 0) && !live_handles && close_calls == attempts + 2);
+    CHECK(polls == previous_polls && xrt_exec_current()->status == XRT_STATUS_OK);
+    invalid_token(first);
 }
 
-static void cleanup_os_refusal(void *context) {
+static void refused_close(void *context) {
     (void)context;
     int64_t token = open_directory();
     failed_closes = 1;
     unsigned attempts = close_calls, previous_polls = polls;
-    xrt_native_host_directory_cleanup_close(token, CLOSE_SOURCE);
+    CHECK(!xrt_native_host_directory_close(token, CLOSE_SOURCE));
     CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
     CHECK(live_handles == 1 && failed_handle && close_calls == attempts + 1 && polls == previous_polls);
-    xrt_native_host_directory_cleanup_poll(0);
-    CHECK(polls == previous_polls + 1 && close_calls == attempts + 1);
-}
-
-typedef struct CloseOrder {
-    bool add_on_poll;
-    int64_t added;
-} CloseOrder;
-
-static bool open_during_poll(void *context) {
-    CloseOrder *order = context;
-    if (order->add_on_poll) {
-        order->add_on_poll = false;
-        order->added = open_directory();
-    }
-    return true;
-}
-
-static void close_original_directory(void *context) {
-    CloseOrder *order = context;
-    int64_t original = open_directory();
-    order->add_on_poll = true;
-    bool closed = false;
-    CHECK(xrt_host_directory_close(original, &closed) == XR_OS_IO_OK && closed);
-    CHECK(order->added > original && live_handles == 1);
-
-    // The callback added a real directory before the original close began.
-    closed = false;
-    CHECK(xrt_host_directory_close(order->added, &closed) == XR_OS_IO_OK && closed);
-    CHECK(!live_handles);
-    invalid_token(original);
 }
 
 enum { directory_file_count = 72, directory_unicode_units = 120 };
@@ -635,37 +566,18 @@ static void exercises(void) {
     xrt_execution_failure_drop(&failure);
 
     cancel_after_open = cancelled = false;
-    CHECK(xrt_run_embedded_owned_controlled(locations, &failure, cancel_before_close, NULL,
-        &root, &control) == XRT_EXECUTION_COMPLETED);
-    CHECK(xrt_value_root_empty(&root));
-
-    unsigned attempts = close_calls;
-    CHECK(xrt_run_embedded_owned_controlled(locations, &failure, close_cancel, NULL, &root, &control) ==
-        XRT_EXECUTION_FAILURE);
-    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
-    CHECK(xrt_value_root_empty(&root) && !live_handles && close_calls == attempts + 1);
-    xrt_execution_failure_drop(&failure);
-    cancel_after_close = cancelled = false;
-
     for (unsigned moment = 0; moment < 2; ++moment) {
-        CleanupCancellation test = {.before_close=moment != 0};
-        CHECK(xrt_run_embedded_owned_controlled(locations, &failure, cleanup_cancel, &test,
-            &root, &control) == XRT_EXECUTION_FAILURE);
-        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
-        CHECK(polls == test.polls_before_cleanup + 1 && !live_handles && xrt_value_root_empty(&root));
-        xrt_execution_failure_drop(&failure);
+        WithdrawnClose test = {.before=moment != 0};
+        CHECK(xrt_run_embedded_owned_controlled(locations, &failure, withdrawn_close, &test,
+            &root, &control) == XRT_EXECUTION_COMPLETED);
+        CHECK(!live_handles && xrt_value_root_empty(&root));
         cancel_after_close = cancelled = false;
     }
-    attempts = close_calls;
-    CHECK(xrt_run_embedded_owned_controlled(locations, &failure, cleanup_os_refusal, NULL,
+    unsigned attempts = close_calls;
+    CHECK(xrt_run_embedded_owned_controlled(locations, &failure, refused_close, NULL,
         &root, &control) == XRT_EXECUTION_COMPLETED);
     CHECK(close_calls == attempts + 2 && !live_handles && !failed_handle && xrt_value_root_empty(&root));
 
-    CloseOrder order = {0};
-    const XrtHostExecutionControl reorder = {open_during_poll, &order};
-    CHECK(xrt_run_embedded_owned_controlled(locations, &failure, close_original_directory, &order,
-        &root, &reorder) == XRT_EXECUTION_COMPLETED);
-    CHECK(xrt_value_root_empty(&root));
     puts("Directory tokens: real cursor, foreign/stale refusal, cancellation and close-only retirement");
 }
 #elif defined(XR_OS_LINUX) || defined(XR_OS_MACOS)

@@ -6,5 +6,12 @@ class DestinationPath extends path.Path {
 }
 
 print(11)
-try! io.rename(path.from("源文件"), DestinationPath("leaf"))
-print(22)
+try {
+    io.rename(path.from("源文件"), DestinationPath("leaf"))
+    print(22)
+} catch (e: io.IoError) {
+    match (e) {
+        io.IoError.Failed { path, action, reason } => print(reason),
+        _ => print("unexpected refusal"),
+    }
+}

@@ -18,7 +18,7 @@ DEFAULT_FIXTURES = (
     "streams",
     "task_await",
     "task_background",
-    "task_check_cancelled",
+    "task_checkpoint",
     "task_errors",
     "task_handles",
     "task_pinned",

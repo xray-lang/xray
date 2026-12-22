@@ -26,7 +26,7 @@ typedef enum HostStatPhase {
 
 typedef enum HostStatMode {
     HOST_STAT_RUN,
-    HOST_STAT_CANCEL_STAGED,
+    HOST_STAT_WITHDRAW_STAGED,
     HOST_STAT_FAIL_ALLOCATION,
     HOST_PEER_RETRY
 } HostStatMode;
@@ -63,7 +63,7 @@ static bool request_current(void *context) {
         if (request->mode == HOST_STAT_FAIL_ALLOCATION)
             xrt_billing_owner_fail_after(request->billing, 0);
     }
-    return request->mode != HOST_STAT_CANCEL_STAGED || request->phase != HOST_STAT_STAGED;
+    return request->mode != HOST_STAT_WITHDRAW_STAGED || request->phase != HOST_STAT_STAGED;
 }
 
 /* Intercept only the hosted file observer. The scheduler and the pipe read
@@ -198,7 +198,7 @@ static XrXirValueStatus run_program(const char *path, const char *stdlib_path, H
 int main(int argc, char **argv) {
     CHECK(argc == 4);
     HostStatMode mode = HOST_STAT_RUN;
-    if (strcmp(argv[3], "cancel") == 0) mode = HOST_STAT_CANCEL_STAGED;
+    if (strcmp(argv[3], "withdraw") == 0) mode = HOST_STAT_WITHDRAW_STAGED;
     else if (strcmp(argv[3], "fail-allocation") == 0) mode = HOST_STAT_FAIL_ALLOCATION;
     else if (strcmp(argv[3], "retry-peer") == 0) mode = HOST_PEER_RETRY;
     else CHECK(strcmp(argv[3], "run") == 0);
@@ -208,13 +208,13 @@ int main(int argc, char **argv) {
     CHECK(!xrt_execution_host_control() && !xrt_value_root_active());
     CHECK(request.billing && xrt_billing_owner_stats(request.billing).blocks == 1);
     xrt_billing_owner_drop(request.billing);
-    /* Allocation failure must have terminated inside the guest. Only
-     * host revocation returns an unsuccessful execution to this driver. */
+    /* Allocation failure must have terminated inside the guest. A withdrawn
+     * query is an ordinary refusal, so every other execution completes. */
     CHECK(mode != HOST_STAT_FAIL_ALLOCATION);
-    CHECK(status == (mode == HOST_STAT_CANCEL_STAGED ? XR_XIR_VALUE_CANCELLED : XR_XIR_VALUE_OK));
+    CHECK(status == XR_XIR_VALUE_OK);
     if (mode != HOST_PEER_RETRY) {
         CHECK(request.phase >= HOST_STAT_SCRATCH_RELEASED);
         CHECK(mode == HOST_STAT_RUN || request.phase == HOST_STAT_STAGED);
     }
-    return status == XR_XIR_VALUE_OK ? 0 : 1;
+    return 0;
 }

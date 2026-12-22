@@ -148,7 +148,7 @@ XR_FUNC XrOsIoStatus xrt_host_directory_open(XrOsPathSpan path, int64_t *token) 
 #endif
 }
 
-static XrOsIoStatus directory_close(int64_t token, bool *closed, const XrtHostExecutionControl *control) {
+XR_FUNC XrOsIoStatus xrt_host_directory_close(int64_t token, bool *closed) {
     if (!closed || token <= 0) return XR_OS_IO_BAD_ARGUMENT;
     XrtBillingOwner *billing = NULL;
     XrtHostDirectories *list = xrt_native_values_directories(xrt_value_root_active(), &billing);
@@ -157,23 +157,10 @@ static XrOsIoStatus directory_close(int64_t token, bool *closed, const XrtHostEx
      * root's list stay live across those calls. */
     XrtHostDirectory *entry = directory_claim(list, token);
     if (!entry) return XR_OS_IO_BAD_ARGUMENT;
-    if (control && !control->current(control->context)) {
-        directory_release(list, entry);
-        return XR_OS_IO_CANCELLED;
-    }
     XrOsIoPolicy policy = xrt_host_io_policy(billing);
     DirectoryClose result = directory_close_owned(list, entry, billing, &policy);
-    if (control && !control->current(control->context)) return XR_OS_IO_CANCELLED;
     *closed = result.status == XR_OS_IO_OK;
     return XR_OS_IO_OK;
-}
-
-XR_FUNC XrOsIoStatus xrt_host_directory_close(int64_t token, bool *closed) {
-    return directory_close(token, closed, xrt_execution_host_control());
-}
-
-XR_FUNC XrOsIoStatus xrt_host_directory_cleanup_close(int64_t token, bool *closed) {
-    return directory_close(token, closed, NULL);
 }
 
 XR_FUNC XrOsIoStatus xrt_host_directory_next(int64_t token, XrtHostDirectoryName *output) {

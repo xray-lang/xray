@@ -1,21 +1,29 @@
 import io
 import path
 
+// The host may withdraw while the directory is read. This wrapper may
+// suspend, so the cancellation is delivered here.
+fn entries(name: string) -> i64 {
+    const listed = try? io.readDir(path.Path(name))
+    Task.checkpoint()
+    return len(listed!)
+}
+
 var state: i64 = 41
-assert(len(try! io.readDir(path.Path("test-action-empty"))) == 0)
+assert(entries("test-action-empty") == 0)
 print(17)
 
 @test
 fn selected_control() {
     state = state + 1
     print(state)
-    assert(len(try! io.readDir(path.Path("test-action-empty"))) == 0)
+    assert(entries("test-action-empty") == 0)
     print(99)
 }
 
 @after_each
 fn after_control() {
     assert(state == 42)
-    assert(len(try! io.readDir(path.Path("test-action-empty"))) == 0)
+    assert(entries("test-action-empty") == 0)
     print(43)
 }

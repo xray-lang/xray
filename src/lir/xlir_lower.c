@@ -178,7 +178,6 @@ static void lower_merge_control(const Lower *c, uint32_t function, XrLirFunction
     XrXirFunctionEffects effects = {0};
     spec->may_suspend |= xr_xir_compile_specialization_control(c->request->closed, function, &effects) != XR_XIR_OK ||
         effects.suspend != XR_XIR_EFFECT_NONE;
-    spec->sync_cancel |= effects.sync_cancel;
 }
 static bool lower_may_cancel(const Lower *, uint32_t);
 typedef struct LowerArrayCells {
@@ -1265,7 +1264,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_RECV: case XR_XIR_CHANNEL_RECV_OR: case XR_XIR_CHANNEL_SELECT:
         case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP:
         case XR_XIR_CONTEXT_CAPTURE: case XR_XIR_CONTEXT_SPREAD:
-        case XR_XIR_TASK_POLL: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_CHECK_CANCELLED: case XR_XIR_TASK_IS_MAIN:
+        case XR_XIR_TASK_POLL: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_IS_MAIN:
         case XR_XIR_SUSPEND:
         case XR_XIR_THREAD_JOIN: case XR_XIR_THREAD_DONE:
         case XR_XIR_TIMER_AFTER_MS: case XR_XIR_TASK_YIELD:
@@ -1732,8 +1731,6 @@ static bool lower_state_constructors(Lower *c) {
     return good && lower_script_local_uses(c) && (!c->state_layout.slot_count || lower_storage_closures(c));
 }
 
-static const XrXirInstruction *lower_directory_cleanup_call(const Lower *, uint32_t function);
-
 /* Reuse the bounded function worklist without changing the retained root set.
  * The second visit bit belongs only to this structural local-call walk. */
 static bool lower_local_pure(Lower *c, uint32_t selected) {
@@ -1756,9 +1753,7 @@ static bool lower_local_pure(Lower *c, uint32_t selected) {
                 const XrXirInstruction *op = &f->instructions[i];
                 if (op->op == XR_XIR_PRINT || op->op == XR_XIR_ASSERT_CONDITION || op->op == XR_XIR_CLOCK_NANOS ||
                     op->op == XR_XIR_INVOKE || op->op == XR_XIR_PANIC_ERROR || op->op == XR_XIR_THROW ||
-                    op->op == XR_XIR_UTC_OFFSET_AT || !lower_known(op) ||
-                    (op->op == XR_XIR_CLEANUP_REGISTER &&
-                     lower_directory_cleanup_call(c, (uint32_t)op->immediate)))
+                    op->op == XR_XIR_UTC_OFFSET_AT || !lower_known(op))
                     return lower_unsupported(c, "effect in local function closure");
                 if (op->op != XR_XIR_CALL)
                     continue;
@@ -2978,8 +2973,7 @@ static const XrXirInstruction *lower_cleanup_nil_return(const Lower *c, const Xr
     for (uint32_t frontier = block->frontier; frontier;) {
         uint32_t parent;
         if (!lower_lexical_defer_frontier(f, frontier) ||
-            xr_xir_cleanup_frontier(f, frontier, &parent) != XR_XIR_OK ||
-            lower_directory_cleanup_call(c, (uint32_t)f->instructions[frontier - 1].immediate)) return NULL;
+            xr_xir_cleanup_frontier(f, frontier, &parent) != XR_XIR_OK) return NULL;
         frontier = parent;
     }
     return none;
@@ -4063,7 +4057,6 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     uint8_t *scope_reference_uses = NULL, *scope_owner_uses = NULL;
     bool unit_cells_checked = false;
     bool good = true;
-    const XrXirInstruction *directory_close = lower_directory_cleanup_call(c, function);
     for (uint32_t at = 0; at < count && good; ++at) {
         uint32_t b = queue[at];
         c->block = b;
@@ -4103,13 +4096,6 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
                     }
                 }
                 if (reason) { good = lower_unsupported(c, reason); break; }
-                continue;
-            }
-            if (instruction == directory_close) {
-                if (!lower_call_point(c).path) {
-                    good = lower_unsupported(c, "directory cleanup call without an exact source");
-                    break;
-                }
                 continue;
             }
             if (!lower_admit_instruction(c, f, instruction, &unit_cells_checked)) {
@@ -4248,7 +4234,6 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
     spec.may_suspend = xr_xir_compile_specialization_control(c->request->closed, index, &declared) != XR_XIR_OK ||
         declared.suspend != XR_XIR_EFFECT_NONE;
     spec.suspend_conditional = declared.suspend_conditional;
-    spec.sync_cancel = declared.sync_cancel;
     if (c->worker_modes && c->worker_modes[index]) {
         spec.task_name_offset = (uint32_t)prefix;
         spec.task_name_length = f->name_length;
@@ -4331,8 +4316,7 @@ static bool lower_declare(Lower *c, uint32_t index) {
         const XrLirType parameter = XR_LIR_I64;
         const XrLirFunctionSpec spec = {.name=host.name, .name_length=strlen(host.name), .result=host.result,
             .parameters=host.parameter_count ? &parameter : NULL, .parameter_count=host.parameter_count,
-            .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=kind,
-            .sync_cancel=xr_native_host_may_cancel(c->source->declarations->functions[index].native_callable)};
+            .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=kind};
         return lower_build(c, xr_lir_declare_function(c->module, &spec, &c->functions[index]));
     }
     return lower_declare_function(c, index, NULL, 0, &c->functions[index]);
@@ -4401,16 +4385,6 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->define);
     xr_free(f->live);
 }
-/* A test session may attach a deadline to an explicit cancellation
- * check after lowering. Keep its probe and the matching cleanup exit
- * together so both backends can select the deadline at that point. */
-static bool lower_explicit_test_probe(const Lower *c) {
-    for (uint32_t i = 0; i < c->deadline_role_count; ++i)
-        if (c->deadline_roles[i].function == c->function)
-            return !c->deadline_roles[i].automatic_deadline;
-    return false;
-}
-
 static bool lower_automatic_test_deadline(const Lower *c, uint32_t function) {
     for (uint32_t i = 0; i < c->deadline_role_count; ++i)
         if (c->deadline_roles[i].automatic_deadline && c->deadline_roles[i].function == function)
@@ -5319,7 +5293,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrLirValue ms = {0};
         if (timed && !lower_value(f, op->args[0], &ms)) return false;
         XrLirInstruction sleep = {.op=XR_LIR_SLEEP, .type=XR_LIR_UNIT, .operands=timed ? &ms : NULL,
-            .operand_count=timed, .source=lower_source(c)};
+            .operand_count=timed, .bits=timed ? 0 : (uint64_t)op->immediate, .source=lower_source(c)};
         return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &sleep));
     }
     if (op->op == XR_XIR_CHANNEL_SELECT) {
@@ -6547,7 +6521,6 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
     Lower *c = f->owner;
     XR_DCHECK(f->reachable[b] && f->blocks[b].id, "only created reachable blocks receive bodies");
     const XrXirBlock *block = &f->source->blocks[b];
-    const XrXirInstruction *directory_close = lower_directory_cleanup_call(c, c->function);
     c->block = b;
     /* A nominal Map copied into the entry frame may fail before the
      * first source operation. Keep those pieces in the entry's own range. */
@@ -6626,7 +6599,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                 XrLirValue ms={0};
                 if (wrapper ? !lower_guarded_sleep_call(f,b,op,wrapper) :
                     ((op->op==XR_XIR_TIMER_AFTER_MS && !lower_value(f,op->args[0],&ms)) ||
-                        !lower_guarded_sleep_wait(f,b,ms,lower_source(c),true))) return false;
+                        !lower_guarded_sleep_wait(f,b,ms,op->op==XR_XIR_TASK_YIELD && op->immediate,lower_source(c),true))) return false;
                 if (f->lexical.count && !lower_lexical_events(f,b,f->lexical.after[i])) return false;
                 continue;
             }
@@ -6812,13 +6785,6 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                 return lower_unsupported(c,"yield across a cleanup frontier");
             XrLirInstruction yield = {.op=XR_LIR_TASK_YIELD,.type=XR_LIR_UNIT,.source=lower_source(c)};
             if (!lower_build(c,xr_lir_emit_effect(c->module,f->blocks[b],&yield))) return false;
-        } else if (!handled && op->op == XR_XIR_TASK_CHECK_CANCELLED) {
-            XrLirInstruction check = {.op=XR_LIR_TASK_CHECK_CANCELLED, .type=XR_LIR_UNIT, .source=lower_source(c)};
-            if (block->frontier && f->source->instructions[block->frontier - 1].op == XR_XIR_CLEANUP_REGISTER &&
-                (!lower_can_cancel(f) || !lower_lexical_defer_frontier(f->source, block->frontier) ||
-                    lower_explicit_test_probe(c))) {
-                if (!lower_cleanup_guard_edge(f,b,NULL)) return false;
-            } else if (!lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &check))) return false;
         } else if (!handled && op->op == XR_XIR_TASK_IS_MAIN) {
             XrLirInstruction query = {.op=XR_LIR_TASK_IS_MAIN, .type=XR_LIR_I1, .source=lower_call_point(c)};
             if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &query, &f->values[result]))) return false;
@@ -6836,12 +6802,6 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             XrLirInstruction cancel = {.op=XR_LIR_TASK_CANCEL, .type=XR_LIR_UNIT,
                 .operands=&task, .operand_count=1, .source=lower_source(c)};
             if (!lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &cancel))) return false;
-        } else if (!handled && op == directory_close) {
-            XrLirValue token = {0};
-            if (!lower_value(f, f->source->operands[op->args[0]], &token)) return false;
-            XrLirInstruction close = {.op=XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE, .type=XR_LIR_UNIT,
-                .operands=&token, .operand_count=1, .source=lower_call_point(c)};
-            if (!lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &close))) return false;
         } else if (!handled && op->op == XR_XIR_SCOPE_BEGIN) {
             bool checked = lower_scope_checked(f,block->frontier);
             XrLirInstruction begin = {.op = XR_LIR_SCOPE_BEGIN, .type = XR_LIR_TASK_GROUP, .source = lower_source(c),
@@ -6876,10 +6836,10 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
         /* A timer may be shortened to this action's remaining budget. Check
          * immediately on normal resume, before any more guest instructions. */
         if (f->deadline_checks && xr_lir_checked_sleep_wrapper(c->source, op)) {
-            XrLirInstruction poll = {.op=XR_LIR_TASK_BEGIN_CANCEL_UNWIND,.type=XR_LIR_I1,
-                .bits=XR_LIR_TEST_DEADLINE_GUARD,.source=lower_source(c)};
+            XrLirInstruction poll = {.op=XR_LIR_TEST_BEGIN_DEADLINE_UNWIND,.type=XR_LIR_I1,
+                .source=lower_source(c)};
             LowerGuardOwners owners = {0};
-            if (!lower_guard_split(f, b, &poll, XR_LIR_TASK_RAISE_CANCEL, &owners, false)) return false;
+            if (!lower_guard_split(f, b, &poll, XR_LIR_TEST_RAISE_DEADLINE, &owners, false)) return false;
         }
         if (f->array_values && f->array_values[result] != UINT32_MAX) {
             uint32_t cell = f->array_values[result];
@@ -7849,10 +7809,10 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
     if (!term)
         return false;
     if (f->deadline_checks && f->deadline_checks[b]) {
-        XrLirInstruction poll = {.op=XR_LIR_TASK_BEGIN_CANCEL_UNWIND,.type=XR_LIR_I1,
-            .bits=XR_LIR_TEST_DEADLINE_GUARD,.source=lower_source(c)};
+        XrLirInstruction poll = {.op=XR_LIR_TEST_BEGIN_DEADLINE_UNWIND,.type=XR_LIR_I1,
+            .source=lower_source(c)};
         LowerGuardOwners owners = {0}; /* Verification permits only scalar values before the guard. */
-        if (!lower_guard_split(f, b, &poll, XR_LIR_TASK_RAISE_CANCEL, &owners, false)) return false;
+        if (!lower_guard_split(f, b, &poll, XR_LIR_TEST_RAISE_DEADLINE, &owners, false)) return false;
     }
     /* In a recovered function an await's failure landing runs the cleanup. */
     if (!lower_can_cancel(f) &&
@@ -8029,7 +7989,7 @@ static bool lower_os_target_body(Lower *c, XrLirFunction function, uint32_t call
  * must retire it before propagating the status. */
 static bool lower_synthetic_status_projected(Lower *c, XrLirFunction function, XrLirBlock *block,
     XrLirType type, XrLirValue *result, XrLirSource source, XrLirValue *projected, uint32_t projections) {
-    if (!c->module->functions[function.id - 1].may_cancel)
+    if (!c->module->functions[function.id - 1].may_suspend)
         return lower_unsupported(c, "suspension in a synchronous helper");
     XR_CHECK(projections <= 2 && (!projections || projected), "a synthetic call projects at most two owners");
     XrLirBlock normal, failure;
@@ -8232,7 +8192,7 @@ static bool lower_net_storage_body(Lower *c, uint32_t index, uint32_t id) {
     return lower_build(c, xr_lir_emit_value(c->module, block, &project, &operands[0])) &&
         lower_build(c, returns_value ? xr_lir_emit_value(c->module, block, &call, &result) :
             xr_lir_emit_effect(c->module, block, &call)) &&
-        (!xr_lir_cancel_point(op, call.bits) || lower_synthetic_status_projected(c, function, &block,
+        (!xr_lir_internal_suspend_point(op) || lower_synthetic_status_projected(c, function, &block,
             result_type, &result, call.source, &operands[0], 1)) &&
         lower_build(c, xr_lir_emit_effect(c->module, block, &drop)) &&
         lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
@@ -8284,7 +8244,7 @@ static bool lower_net_body(Lower *c, uint32_t index, uint32_t id) {
     for (uint32_t i = 0; i < body->parameter_count; ++i)
         if (!lower_build(c, xr_lir_function_parameter(c->module, function, i, &operands[i]))) return false;
     return lower_build(c, xr_lir_emit_value(c->module, block, &call, &result)) &&
-        (!xr_lir_cancel_point(op, call.bits) || lower_synthetic_status(c, function, &block, call.type, &result, call.source)) &&
+        (!xr_lir_internal_suspend_point(op) || lower_synthetic_status(c, function, &block, call.type, &result, call.source)) &&
         lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
 
@@ -8315,7 +8275,7 @@ static bool lower_mem_body(Lower *c, uint32_t index, uint32_t id) {
         if (!lower_build(c, xr_lir_function_parameter(c->module, function, n, &arguments[n]))) return false;
     return lower_build(c, effect ? xr_lir_emit_effect(c->module, block, &call) :
         xr_lir_emit_value(c->module, block, &call, &result)) &&
-        (!xr_lir_cancel_point(operation, call.bits) ||
+        (!xr_lir_internal_suspend_point(operation) ||
             lower_synthetic_status(c, function, &block, call.type, &result, call.source)) &&
         lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
@@ -8395,7 +8355,7 @@ static bool lower_host_function(Lower *c, uint32_t index) {
         .operands=arguments, .operand_count=body->parameter_count,
         .bits=native};
     if (!lower_host_call(c,block,&call,arguments,fields,&paths,&result)) return false;
-    if (xr_lir_cancel_point(operation, call.bits) &&
+    if (xr_lir_internal_suspend_point(operation) &&
         !lower_synthetic_status_projected(c, function, &block, call.type, &result, call.source, arguments, paths))
         return false;
     if (!lower_host_release_paths(c, block, arguments, paths)) return false;
@@ -8475,7 +8435,7 @@ static bool lower_parallel_range_body(Lower *c, XrLirFunction function, XrLirOp 
         .operands=value ? &result : NULL, .operand_count=value ? 1u : 0u};
     if (!lower_build(c, value ? xr_lir_emit_value(c->module, block, &batch, &result) :
             xr_lir_emit_effect(c->module, block, &batch))) return false;
-    if (xr_lir_cancel_point(operation, batch.bits) &&
+    if (xr_lir_internal_suspend_point(operation) &&
         !lower_synthetic_status(c, function, &block, type, &result, batch.source)) return false;
     return lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }

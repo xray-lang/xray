@@ -117,16 +117,17 @@ static void listener_run(void *context) {
     CHECK(xrt_managed_frame_enter_layout(root, &listener_layout, &frame) == XRT_MANAGED_OK);
     const XrtListenerOptions options = {.backlog=8,.force_ipv4=true};
     xrt_billing_owner_fail_after(billing, 0);
-    CHECK(SLOT_INTO(frame, 0, xrt_listener_open(binding, options, 1, &slot_out)) == XRT_MANAGED_OOM && !probe->openings);
+    CHECK(SLOT_INTO(frame, 0, xrt_listener_open(binding, options, &slot_out)) == XRT_MANAGED_OOM && !probe->openings);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
 
     probe->armed = probe->stop_at != 0;
-    CHECK(SLOT_INTO(frame, 0, xrt_listener_open(binding, options, 1, &slot_out)) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, 0, xrt_listener_open(binding, options, &slot_out)) == XRT_MANAGED_OK);
     if (probe->armed) {
         XrtManagedHeader *unpublished = NULL;
-        CHECK(xrt_exec_current()->status == XRT_STATUS_CANCEL);
+        CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
         CHECK(xrt_managed_slot_borrow(frame, 0, &unpublished) == XRT_MANAGED_OK && !unpublished);
         CHECK(xrt_billing_finalizer_count(billing) == 0);
+        CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
         return;
     }
     CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
@@ -148,16 +149,13 @@ static void listener_run_probe(const XrtLocationOwner *locations, unsigned stop_
     XrtHostExecutionControl control = {.current=request_current,.context=&probe};
     CHECK(!active);
     active = &probe;
-    const XrtExecutionStatus expected = stop_at ? XRT_EXECUTION_FAILURE : XRT_EXECUTION_COMPLETED;
-    CHECK(xrt_run_embedded_owned_controlled(locations, &failure, listener_run, &probe, &values, &control) == expected);
+    CHECK(xrt_run_embedded_owned_controlled(locations, &failure, listener_run, &probe, &values, &control) ==
+        XRT_EXECUTION_COMPLETED);
     active = NULL;
     CHECK(xrt_value_root_empty(&values));
-    if (stop_at)
-        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
-    xrt_execution_failure_drop(&failure);
     xrt_value_image_drop(&probe.plans);
     CHECK(probe.polls == stop_at);
-    CHECK(probe.openings == (stop_at == 0 || stop_at == 3 ? 1u : 0u));
+    CHECK(probe.openings == (stop_at ? 0u : 1u));
     if (probe.port) {
         xr_socket_t descriptor = XR_INVALID_SOCKET;
         uint16_t port = 0;
@@ -429,7 +427,7 @@ static void accept_run(void *context) {
     bool ipv6 = false;
     do {
         const XrtListenerOptions options = {.backlog=8,.force_ipv4=!ipv6};
-        CHECK(SLOT_INTO(frame, 0, xrt_listener_open(binding, options, 1, &slot_out)) == XRT_MANAGED_OK);
+        CHECK(SLOT_INTO(frame, 0, xrt_listener_open(binding, options, &slot_out)) == XRT_MANAGED_OK);
         XrtManagedHeader *listener = NULL;
         CHECK(xrt_managed_slot_borrow(frame, 0, &listener) == XRT_MANAGED_OK && listener);
         int64_t port = 0;
@@ -466,7 +464,7 @@ static void accept_run(void *context) {
     } while (ipv6);
 
     const XrtListenerOptions options = {.backlog=8,.force_ipv4=true};
-    CHECK(SLOT_INTO(frame, 0, xrt_listener_open(binding, options, 1, &slot_out)) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, 0, xrt_listener_open(binding, options, &slot_out)) == XRT_MANAGED_OK);
     XrtManagedHeader *listener = NULL;
     int64_t port = 0;
     CHECK(xrt_managed_slot_borrow(frame, 0, &listener) == XRT_MANAGED_OK && listener);
@@ -680,7 +678,7 @@ static void accept_scheduler_case(AcceptTaskMode mode, size_t count, bool ipv6, 
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter_layout(root, &listener_layout, &frame) == XRT_MANAGED_OK);
     const XrtListenerOptions options = {.backlog=64,.force_ipv4=!ipv6};
-    CHECK(SLOT_INTO(frame, 0, xrt_listener_open(batch.binding, options, 1, &slot_out)) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, 0, xrt_listener_open(batch.binding, options, &slot_out)) == XRT_MANAGED_OK);
     CHECK(xrt_managed_slot_borrow(frame, 0, &batch.listener) == XRT_MANAGED_OK && batch.listener);
     int64_t port;
     CHECK(xrt_listener_port(batch.listener, batch.binding.plan, &port) == XRT_MANAGED_OK &&
@@ -814,7 +812,7 @@ static void published_resources_stay_in_execution(void *context) {
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter_layout(root, &listener_layout, &frame) == XRT_MANAGED_OK);
-    CHECK(SLOT_INTO(frame, 0, xrt_listener_open(listener, (XrtListenerOptions){.backlog=4,.force_ipv4=true}, 1,
+    CHECK(SLOT_INTO(frame, 0, xrt_listener_open(listener, (XrtListenerOptions){.backlog=4,.force_ipv4=true},
         &slot_out)) == XRT_MANAGED_OK);
     NetDomainProbe resources = {.listener_plan=listener.plan,.connection_plan=connection.plan,
         .origin_scheduler=xrt_execution_tasks(),.origin_values=xrt_value_root_current(1)};
@@ -898,7 +896,7 @@ XR_FUNC void test_published_listener(const XrtLocationOwner *locations) {
 }
 
 XR_FUNC void test_native_listener(const XrtLocationOwner *locations) {
-    for (unsigned stop_at = 0; stop_at <= 3; ++stop_at)
+    for (unsigned stop_at = 0; stop_at <= 1; ++stop_at)
         listener_run_probe(locations, stop_at);
     XrtExecutionFailure failure = {0};
     CHECK(xrt_run_embedded(locations, &failure, accept_run, NULL) == XRT_EXECUTION_COMPLETED);

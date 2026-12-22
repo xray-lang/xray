@@ -281,6 +281,12 @@ static void c_test_session_root(LirC *c, XrLirFunction function, uint32_t index)
     c_format(c, "static void xrl_test_root_%" PRIu32 "(void *context, XrtModuleState *state) {\n", index);
     c_text(c, "    (void)context;\n");
     if (!view.parameter_count) c_text(c, "    (void)state;\n");
+    if (c_task_step(c, function.id)) {
+        c_text(c, "    (void)xrt_native_task_drive_step(");
+        c_fresh_step_call(c, function.id);
+        c_text(c, view.parameter_count ? ", state), 0);\n}\n\n" : "), 0);\n}\n\n");
+        return;
+    }
     c_text(c, "    ");
     c_function_name(c, function.id);
     c_text(c, view.parameter_count ? "(state);\n}\n\n" : "();\n}\n\n");

@@ -1,0 +1,90 @@
+import io
+import path
+
+fn pollTask() { Task.checkpoint() }
+fn callPollTask() { pollTask() }
+fn cleanupPollTask() { defer { Task.checkpoint() } }
+fn indirectPollTask() {
+    const cb = pollTask
+    cb()
+}
+fn dormantPollTask() {
+    const cb = pollTask
+}
+fn listed(dir: path.Path) -> bool {
+    try { return len(io.readDir(dir)) >= 0 }
+    catch (e: io.IoError) { return false }
+}
+fn pollDir() -> bool { return listed(path.Path(".")) }
+nosuspend fn pure() -> bool { return true }
+fn invoke(cb: fn() -> bool) -> bool { return cb() }
+fn ignore(cb: fn() -> bool) -> bool { return false }
+fn dormant() -> bool { return ignore(pollDir) }
+fn indirect() -> bool { return invoke(pollDir) }
+
+fn knownPure() -> bool {
+    const cb = pure
+    return cb()
+}
+fn knownPoll() -> bool {
+    const cb = pollDir
+    return cb()
+}
+fn captured(dir: string) -> bool {
+    const cb = fn() -> bool { return listed(path.Path(dir)) }
+    return cb()
+}
+fn duringCleanup() { defer { print(pollDir()) } }
+fn fallback(value: bool = pollDir()) -> bool { return value }
+fn omitted() -> bool { return fallback() }
+fn supplied() -> bool { return fallback(false) }
+fn generic<T>(value: T) -> bool { return pollDir() }
+fn instantiated() -> bool { return generic(1) }
+
+fn overwritePure() -> bool {
+    var cb: fn() -> bool = pollDir
+    cb = pure
+    return cb()
+}
+fn overwritePoll() -> bool {
+    var cb: fn() -> bool = pure
+    cb = pollDir
+    return cb()
+}
+fn cleanupPure() {
+    const cb = pure
+    defer { print(cb()) }
+}
+fn cleanupPoll() {
+    const cb = pollDir
+    defer { print(cb()) }
+}
+fn referenceOnly() -> bool {
+    const cb = pollDir
+    return true
+}
+
+fn closedPure() -> bool {
+    const cb = pure
+    const t = fn() -> bool { return cb() }
+    return t()
+}
+fn mutablePure() {
+    var cb: fn() -> bool = pollDir
+    defer { print(cb()) }
+    cb = pure
+}
+fn mutablePoll() {
+    var cb: fn() -> bool = pure
+    defer { print(cb()) }
+    cb = pollDir
+}
+
+fn closedPoll() -> bool {
+    const cb = pollDir
+    const t = fn() -> bool { return cb() }
+    return t()
+}
+
+// A synchronous host call answers at once; only the wrapper checks.
+nosuspend fn probe() -> bool { return io.exists(path.Path(".")) }

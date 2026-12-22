@@ -153,7 +153,6 @@ static XrXirStatus interface_effects(ModuleInterface *interface, uint32_t functi
         return XR_XIR_UNSUPPORTED;
     interface_integer(hash, facts.control.suspend);
     interface_integer(hash, facts.control.throws);
-    interface_integer(hash, facts.control.sync_cancel);
     interface_integer(hash, facts.root.requires_root);
     interface_integer(hash, facts.root.unresolved);
     interface_integer(hash, facts.root.requires_pinned);

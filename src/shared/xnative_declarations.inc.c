@@ -421,14 +421,14 @@ static const XrNativeMemberDeclaration xr_native_task_members[] = {
     {6, "all", "(tasks: Array<Task<T, E>>) throws(E) -> Array<T>", "Array<T>", 14, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_ALL, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_task_parameters_5, 1, XR_NATIVE_TERM_ARRAY_ELEMENT},
     {7, "first", "(tasks: Array<Task<T, E>>) throws(E) -> T", "T", 15, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_FIRST, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_task_parameters_6, 1, XR_NATIVE_TERM_ELEMENT},
     {8, "timeout", "(task: Task<T, E>, milliseconds: i64) throws(E | Timeout) -> T", "T", 16, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_TIMEOUT, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_task_parameters_7, 2, XR_NATIVE_TERM_ELEMENT},
-    {9, "checkCancelled", "()", "()", 17, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_CHECK_CANCELLED, XR_NATIVE_ALLOCATION_NO_HEAP, "Never", XR_NATIVE_RESULT_OWNERSHIP_UNIT, NULL, 0, XR_NATIVE_TERM_UNIT},
+    {9, "checkpoint", "()", "()", 17, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_CHECKPOINT, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_UNIT, NULL, 0, XR_NATIVE_TERM_UNIT},
     {10, "isMain", "() -> bool", "bool", 18, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_IS_MAIN, XR_NATIVE_ALLOCATION_NO_HEAP, "Never", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_BOOL},
     {11, "yieldNow", "()", "()", 19, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_YIELD, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_UNIT, NULL, 0, XR_NATIVE_TERM_UNIT},
 };
 static const char *const xr_native_task_type_parameters[] = {"T", "E"};
 static const XrNativeTypeDeclaration xr_native_task = {
     5, XR_NATIVE_DECLARATION_IDENTITY, "Task", xr_native_task_type_parameters, 2,
-    "stdlib/types/coroutine.xr", "xray-native:prelude/Task", {{242, 208, 195, 41, 126, 14, 88, 152, 67, 92, 239, 197, 10, 133, 149, 28, 10, 104, 233, 7, 181, 40, 50, 140, 250, 7, 46, 186, 173, 47, 180, 238}},
+    "stdlib/types/coroutine.xr", "xray-native:prelude/Task", {{55, 239, 29, 86, 65, 208, 68, 25, 176, 196, 68, 42, 99, 122, 211, 171, 241, 150, 104, 252, 249, 1, 240, 21, 238, 4, 179, 84, 114, 65, 34, 202}},
     8, 7, xr_native_task_members, 11
 };
 static const XrNativeMemberDeclaration xr_native_thread_members[] = {

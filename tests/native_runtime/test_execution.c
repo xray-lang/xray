@@ -1313,22 +1313,22 @@ static void managed_host_chdir(void) {
     }
 
     XrtLocationOwner *where = locations("host-chdir-control.xr");
-    static const unsigned expected_polls[] = {1, 2, 3, 4, 4, 1, 0};
+    static const unsigned expected_polls[] = {1, 2, 3, 3, 1, 0};
     for (unsigned scenario = 0; scenario < sizeof(expected_polls) / sizeof(*expected_polls); ++scenario) {
-        if (vm_death_name && scenario < 5) continue;
+        if (vm_death_name && scenario < 4) continue;
         XrtValueRoot root = {0};
         XrtExecutionFailure failure = {0};
-        HostChdirProbe probe = {.directory=directory, .allowed=scenario, .fail_storage=scenario == 5,
-            .invalid_span=scenario == 6};
+        HostChdirProbe probe = {.directory=directory, .allowed=scenario, .fail_storage=scenario == 4,
+            .invalid_span=scenario == 5};
         const XrtHostExecutionControl control = {managed_chdir_current, &probe};
-        if (scenario == 5) {
+        if (scenario == 4) {
             VM_FATAL_ARG(xrt_run_embedded_owned_controlled(where, &failure, managed_chdir_root, &probe, &root,
                 &control), VALUE_AT(3, "host-chdir-control.xr"), directory);
             continue;
         }
         const XrtExecutionStatus run = xrt_run_embedded_owned_controlled(where, &failure,
             managed_chdir_root, &probe, &root, &control);
-        const bool committed = scenario == 3 || scenario == 4;
+        const bool committed = scenario == 3;
         FILE *observed = fopen(marker, "rb");
         CHECK((observed != NULL) == committed);
         if (observed) {
@@ -1339,13 +1339,9 @@ static void managed_host_chdir(void) {
             CHECK(chdir("..") == 0);
 #endif
         }
-        if (scenario == 4) CHECK(run == XRT_EXECUTION_COMPLETED && probe.changed);
-        else if (scenario == 6) CHECK(run == XRT_EXECUTION_COMPLETED && !probe.changed);
-        else {
-            XrXirValueStatus expected = XR_XIR_VALUE_CANCELLED;
-            CHECK(run == XRT_EXECUTION_FAILURE && !probe.changed && failure.kind == XRT_FAILURE_VALUE &&
-                failure.detail.value.status == expected && failure.detail.value.source_id == 1);
-        }
+        /* Before the change a withdrawal refuses it. Once made, it is reported. */
+        CHECK(run == XRT_EXECUTION_COMPLETED && probe.changed == committed);
+        CHECK(xr_io_refusal() == (scenario == 5 ? XR_IO_NUL_IN_PATH : committed ? XR_IO_DONE : XR_IO_WITHDRAWN));
         CHECK(probe.polls == expected_polls[scenario] && xrt_value_root_empty(&root));
         xrt_execution_failure_drop(&failure);
     }
@@ -1375,28 +1371,21 @@ static void system_query_root(void *context) {
     if (xrt_exec_current()->status == XRT_STATUS_OK) control->result = result;
 }
 
+/* A snapshot of the system stays readable after the host withdrew. */
 static void managed_host_system_query(int64_t (*query)(uint32_t), bool parent) {
     XrtLocationOwner *where = locations("system-query-control.xr");
-    for (unsigned scenario = 1; scenario <= 3; ++scenario) {
-        XrtValueRoot root = {0};
-        XrtExecutionFailure failure = {0};
-        SystemQueryControl call = {.query=query, .cancel_at=scenario == 3 ? UINT32_MAX : scenario, .result=-1};
-        const XrtHostExecutionControl control = {system_query_current, &call};
-        XrtExecutionStatus status = xrt_run_embedded_owned_controlled(where, &failure, system_query_root, &call,
-            &root, &control);
-        if (scenario == 3) {
-            CHECK(status == XRT_EXECUTION_COMPLETED && !failure.kind && call.result >= 0);
+    XrtValueRoot root = {0};
+    XrtExecutionFailure failure = {0};
+    SystemQueryControl call = {.query=query, .cancel_at=1, .result=-1};
+    const XrtHostExecutionControl control = {system_query_current, &call};
+    CHECK(xrt_run_embedded_owned_controlled(where, &failure, system_query_root, &call, &root, &control) ==
+        XRT_EXECUTION_COMPLETED);
+    CHECK(!failure.kind && call.result >= 0 && !call.polls && xrt_value_root_empty(&root));
 #if defined(XR_OS_POSIX)
-            if (parent) CHECK(call.result == (int64_t)getppid());
+    if (parent) CHECK(call.result == (int64_t)getppid());
+#else
+    (void)parent;
 #endif
-            CHECK(parent ? call.polls >= 3 : call.polls == 2);
-        } else {
-            CHECK(status == XRT_EXECUTION_FAILURE && call.result == -1 && failure.kind == XRT_FAILURE_VALUE &&
-                failure.detail.value.source_id == 1 && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
-            CHECK(call.polls == scenario);
-        }
-        CHECK(xrt_value_root_empty(&root));
-    }
     xrt_locations_release(where);
 }
 
@@ -1413,13 +1402,9 @@ static void managed_host_process_probe(void) {
         const XrtHostExecutionControl control = {system_query_current, &call};
         XrtExecutionStatus status = xrt_run_embedded_owned_controlled(where, &failure, system_query_root, &call,
             &root, &control);
-        if (scenario == 3) {
-            CHECK(status == XRT_EXECUTION_COMPLETED && !failure.kind && call.result == 1 && call.polls >= 2);
-        } else {
-            CHECK(status == XRT_EXECUTION_FAILURE && call.result == -1 && failure.kind == XRT_FAILURE_VALUE &&
-                failure.detail.value.source_id == 1 && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
-            CHECK(call.polls == scenario);
-        }
+        CHECK(status == XRT_EXECUTION_COMPLETED && !failure.kind);
+        if (scenario == 3) CHECK(call.result == 1 && call.polls >= 2);
+        else CHECK(!call.result && call.polls == scenario);
         CHECK(xrt_value_root_empty(&root));
     }
     xrt_locations_release(where);
@@ -1437,7 +1422,7 @@ static bool load_average_current(void *context) {
     LoadAverageProbe *probe = context;
     if (!probe->check_request) return true;
     ++probe->polls;
-    return probe->scenario == 0 || probe->scenario == 3 || probe->polls < probe->scenario;
+    return probe->scenario != 1;
 }
 
 /* Store a lookup the way generated code does: owner and tag after return. */
@@ -1485,7 +1470,7 @@ static void load_average_value(void *context) {
     CHECK(!probe->before);
 #endif
     probe->check_request = true;
-    if (probe->scenario == 3) xrt_billing_owner_fail_after(probe->billing, 0);
+    if (probe->scenario == 2) xrt_billing_owner_fail_after(probe->billing, 0);
     made = xrt_native_os_loadavg(&image, 2, 1);
     if (xrt_exec_current()->status != XRT_STATUS_OK) {
         CHECK(!made);
@@ -1507,7 +1492,8 @@ static void load_average_retirement(void *context) {
 
 static void managed_host_load_average(void) {
     XrtLocationOwner *where = locations("load-average-control.xr");
-    for (unsigned scenario = 0; scenario <= 3; ++scenario) {
+    /* An ordinary request, a withdrawn one, and one without storage. */
+    for (unsigned scenario = 0; scenario <= 2; ++scenario) {
         XrtValueRoot root = {0};
         XrtExecutionFailure failure = {0};
         LoadAverageProbe probe = {.scenario=scenario};
@@ -1516,7 +1502,7 @@ static void managed_host_load_average(void) {
         const XrtHostExecutionControl control = {load_average_current, &probe};
         const XrtTestRetirementHook retiring = {load_average_retirement, &probe};
 #if defined(XR_OS_LINUX) || defined(XR_OS_MACOS)
-        if (scenario == 3) {
+        if (scenario == 2) {
             VM_FATAL(xrt_run_embedded_test_action(where, &failure, load_average_value, &probe, &root,
                 xr_os_io_file_metadata_close, &retiring, &control, (XrtTestActionOptions){0}),
                 VALUE_AT(3, "load-average-control.xr"));
@@ -1528,15 +1514,8 @@ static void managed_host_load_average(void) {
 #endif
         XrtExecutionStatus status = xrt_run_embedded_test_action(where, &failure, load_average_value, &probe,
             &root, xr_os_io_file_metadata_close, &retiring, &control, (XrtTestActionOptions){0});
-        bool succeeded = scenario == 0 || (scenario == 3 && !probe.available);
-        CHECK(probe.published == succeeded && probe.retired && xrt_value_root_empty(&root));
-        if (succeeded) CHECK(status == XRT_EXECUTION_COMPLETED && !failure.kind && probe.polls == 2);
-        else {
-            CHECK(status == XRT_EXECUTION_FAILURE && failure.kind == XRT_FAILURE_VALUE &&
-                failure.detail.value.source_id == 1);
-            CHECK(failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
-            CHECK(probe.polls == (scenario == 2 ? 2u : 1u));
-        }
+        CHECK(status == XRT_EXECUTION_COMPLETED && !failure.kind && !probe.polls);
+        CHECK(probe.published && probe.retired && xrt_value_root_empty(&root));
         CHECK(xrt_billing_owner_stats(probe.billing).blocks == 1);
         xrt_billing_owner_drop(probe.billing);
         xrt_execution_failure_drop(&failure);
@@ -2386,7 +2365,7 @@ static void host_environment_edit_root(void *context) {
     xrt_billing_owner_fail_after(billing, call->fail_after);
 #endif
     call->result = xrt_native_host_environment_edit(call->callable, name, value, 1);
-    CHECK(call->result == (xrt_exec_current()->status == XRT_STATUS_OK));
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
     if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
 }
 
@@ -2427,12 +2406,7 @@ static void managed_host_environment_edit(const char *key, XrtBillingOwner *bill
             const XrtExecutionStatus status = xrt_run_embedded_owned_controlled(owner, &failure,
                 host_environment_edit_root, &call, &execution, &control);
             CHECK(xrt_value_root_empty(&execution) && lookup.polls == scenarios[i].polls);
-            if (scenarios[i].fault == XR_XIR_VALUE_OK)
-                CHECK(status == XRT_EXECUTION_COMPLETED && call.result);
-            else
-                CHECK(status == XRT_EXECUTION_FAILURE && !call.result && failure.kind == XRT_FAILURE_VALUE &&
-                    failure.detail.value.status == scenarios[i].fault && failure.detail.value.source_id == 1);
-            xrt_execution_failure_drop(&failure);
+            CHECK(status == XRT_EXECUTION_COMPLETED && call.result == (scenarios[i].fault == XR_XIR_VALUE_OK));
         }
         char *observed = NULL;
         const XrOsIoStatus lookup_status = xr_os_io_environment_get(&policy, key, &observed);
@@ -3734,19 +3708,17 @@ static void controlled_pipe_open(void *context) {
     if (request->check == PIPE_OPEN_DIRECT) {
         const XrtHostPipeOpenResult result = xrt_host_pipe_open(1);
         CHECK(!result.read_token && !result.write_token && result.source == 1);
-        CHECK(xrt_host_pipe_open_failed(&result));
+        const bool withdrawn = request->expected == XR_XIR_VALUE_CANCELLED;
+        CHECK((result.host == XR_OS_IO_CANCELLED) == withdrawn && result.managed == XRT_MANAGED_OK &&
+            (withdrawn || result.host == XR_OS_IO_OUT_OF_MEMORY || result.host == XR_OS_IO_MEMORY_LIMIT));
     } else CHECK(!xrt_native_pipe_open(&request->read, &request->write, 1));
-    XrtExec *exec = xrt_exec_current();
-    CHECK(exec->status == XRT_STATUS_CANCEL);
-    CHECK(xrt_unwind_begin(exec));
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
     CHECK(xrt_native_pipe_close(prior_read, 0) && xrt_native_pipe_close(prior_write, 0));
     CHECK(!xrt_native_pipe_close(prior_read, 0) && !xrt_native_pipe_close(prior_write, 0));
     const XrtBillingStats after = xrt_billing_owner_stats(prior_billing);
     CHECK(after.bytes == before.bytes + request->reserved_bytes &&
         after.blocks == before.blocks + (request->reserved != NULL));
     request->retired_prior = true;
-    xrt_unwind_end(exec);
-    CHECK(exec->status == XRT_STATUS_CANCEL);
 }
 
 static void managed_host_pipe_open_failure(bool retire_prior, PipeOpenCheck check) {
@@ -3766,7 +3738,7 @@ static void managed_host_pipe_open_failure(bool retire_prior, PipeOpenCheck chec
         XrtHostExecutionControl control = {.context=&request, .current=pipe_open_current};
         XrtValueRoot root = {.byte_limit=request.expected == XR_XIR_VALUE_MEMORY_LIMIT ? 8u * 1024u * 1024u : 0};
         XrtExecutionFailure failure = {0};
-        if (!request.cancel_at) {
+        if (!request.cancel_at && !(retire_prior && check == PIPE_OPEN_DIRECT)) {
             char argument[8];
             snprintf(argument, sizeof(argument), "%u%u%u", retire_prior ? 1u : 0u, (unsigned)check, (unsigned)stage);
             if (!vm_death_name || !strcmp(vm_death_argument, argument)) {
@@ -3777,14 +3749,15 @@ static void managed_host_pipe_open_failure(bool retire_prior, PipeOpenCheck chec
             continue;
         }
         CHECK(xrt_run_embedded_owned_controlled(owner, &failure, controlled_pipe_open,
-            &request, &root, request.cancel_at ? &control : NULL) == XRT_EXECUTION_FAILURE);
-        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.source_id == 1 &&
-            failure.detail.value.status == stages[stage].status);
+            &request, &root, request.cancel_at ? &control : NULL) == XRT_EXECUTION_COMPLETED && !failure.kind);
         CHECK(request.read == -13 && request.write == -17 && request.polls == stages[stage].cancel_at);
         CHECK(request.retired_prior == retire_prior);
         CHECK(xrt_value_root_empty(&root));
-        CHECK(!request.billing);
-        xrt_execution_failure_drop(&failure);
+        CHECK(!request.billing == (request.expected != XR_XIR_VALUE_MEMORY_LIMIT));
+        if (request.billing) {
+            xrt_managed_metadata_free(request.billing, request.reserved, request.reserved_bytes);
+            xrt_billing_owner_drop(request.billing);
+        }
     }
     xrt_locations_release(owner);
 }
@@ -3805,14 +3778,14 @@ static XrtTaskStep cancel_pipe_open_after_prior_pair(void *context, uint32_t wor
     CHECK(running);
     if (!managed_ok(xrt_sched_cancel(scheduler, running, 1))) return (XrtTaskStep){.failed=true};
     PipeCancelObservation *observation = context;
-    /* Synchronous open may be revoked by its host. A task request remains
+    /* A synchronous open cancels nothing. A task request remains
      * pending across both publication and retirement until the checkpoint. */
     int64_t read = -13, write = -17;
     if (observation->native) {
         CHECK(xrt_native_pipe_open(&read, &write, 0));
     } else {
         const XrtHostPipeOpenResult result = xrt_host_pipe_open(0);
-        CHECK(!xrt_host_pipe_open_failed(&result));
+        CHECK(result.host == XR_OS_IO_OK && result.managed == XRT_MANAGED_OK);
         read = result.read_token;
         write = result.write_token;
     }

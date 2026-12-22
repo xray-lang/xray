@@ -15,11 +15,11 @@ const innerHeld = Atomic<bool>(false)
 const started = Atomic<bool>(false)
 const proceed = Atomic<bool>(false)
 
-nosuspend fn checkCancel() {
+// Nothing cancels a synchronous callback: it returns, and the task leaves at
+// its own checkpoint after the gate has opened again.
+nosuspend fn outlastRequest() {
     started.store(true, Ordering.Release)
     while (!proceed.load(Ordering.Acquire)) {}
-    Task.checkCancelled()
-    print(-1)
 }
 
 fn panicWorker(held: Atomic<bool>, number: i64) {
@@ -32,7 +32,9 @@ fn panicWorker(held: Atomic<bool>, number: i64) {
 
 fn cancelWorker(held: Atomic<bool>) {
     const gate = Gate(held)
-    gate.run(checkCancel)
+    gate.run(outlastRequest)
+    Task.checkpoint()
+    print(-1)
 }
 
 fn run() {

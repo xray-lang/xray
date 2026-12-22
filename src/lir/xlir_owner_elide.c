@@ -363,7 +363,7 @@ static bool elide_outlives(const Elide *c, uint32_t source) {
 
 static XrLirStatus elide_flow(Elide *c) {
     const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
-    if (!f->may_cancel || f->has_cleanups || f->cleanup_owner || f->block_count < 2) return XR_LIR_OK;
+    if (!f->may_suspend || f->has_cleanups || f->cleanup_owner || f->block_count < 2) return XR_LIR_OK;
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrLirBlockData *block = &f->blocks[b];
         for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {

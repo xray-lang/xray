@@ -78,7 +78,6 @@ def main():
     args.work.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="timed-", dir=args.work.resolve()))
     programs = args.source_root / "tests/lir/programs"
-    run_pair(args, work / "explicit", programs / "test-role-deadline-controlled.xr", "explicit", b":11:9-11:9")
     run_pair(args, work / "automatic", programs / "test-role-deadline-automatic.xr", "automatic", b":5:5-7:6")
     acyclic = work / "acyclic.xr"
     acyclic.write_bytes(b'''@test(timeout: 50)

@@ -424,7 +424,7 @@ int main(int argc, char **argv) {
     CHECK(WaitForSingleObject(probe.child, 0) == WAIT_OBJECT_0 && CloseHandle(probe.child));
     probe.child = NULL;
     probe.revoke = probe.spawn_polls;
-    run_case("cancel before publication", held_child, &probe, &control);
+    run_case("withdraw before the start", held_child, &probe, &control);
     CHECK(!probe.child);
     probe.kill = true;
     run_case("signal and retirement", held_child, &probe, &control);

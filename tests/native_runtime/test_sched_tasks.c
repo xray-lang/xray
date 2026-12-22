@@ -1664,7 +1664,7 @@ static void cancel_report(void *unused) {
     fclose(captured);
     const char *line = strstr(text, "[Warning] task #");
     CHECK(length && line && strstr(line, " (spinner) still runs 100 ms after its cancellation, started at ") &&
-        strstr(line, "; call Task.checkCancelled() in its loop\n") && !strstr(line + 1, "[Warning]"));
+        strstr(line, "; call Task.checkpoint() in its loop\n") && !strstr(line + 1, "[Warning]"));
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
 }
 

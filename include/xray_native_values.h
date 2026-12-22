@@ -176,8 +176,7 @@ XRAY_API void xrt_native_class_array_field_push(const XrtNativeClassField *,
     int64_t item, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_repeat_bytes(const XrtNativeClassField *,
     int64_t distance, int64_t count, uint32_t source);
-XRAY_API XrtManagedStatus xrt_native_class_array_field_shift_i64_checked(const XrtNativeClassField *,
-    XrtArrayI64Shift *, uint32_t source);
+XRAY_API XrtArrayI64Shift xrt_native_class_array_field_shift_i64(const XrtNativeClassField *, uint32_t source_id);
 XRAY_API XrtManagedStatus xrt_native_class_array_field_push_checked(const XrtNativeClassField *, int64_t item);
 XRAY_API void xrt_native_class_array_field_push_string(const XrtNativeClassField *,
     const XrtStringBacking *item, uint32_t source_id);
@@ -282,8 +281,6 @@ typedef struct XrtNativeDirectoryNext {
 XRAY_API int64_t xrt_native_host_directory_open(const XrtManagedHeader *path, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_host_directory_next(const XrtNativeDirectoryNext *, uint32_t source_id);
 XRAY_API bool xrt_native_host_directory_close(int64_t token, uint32_t source_id);
-XRAY_API void xrt_native_host_directory_cleanup_close(int64_t token, uint32_t source_id);
-XRAY_API void xrt_native_host_directory_cleanup_poll(uint32_t source_id);
 /* String producers return one new complete owner for the caller to store.
  * Inputs are borrowed until return only. */
 XRAY_API XrtManagedHeader *xrt_native_string_create(const char *bytes, size_t length, uint32_t source_id);

@@ -1,0 +1,13 @@
+// The root computes on the only worker until another task has run.
+const done = Atomic<bool>(false)
+
+fn finish() { done.store(true, Ordering.Release) }
+
+fn run() {
+    var task = go finish()
+    while (!done.load(Ordering.Acquire)) { Task.checkpoint() }
+    await task
+    print("done")
+}
+
+run()

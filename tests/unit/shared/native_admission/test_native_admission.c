@@ -26,8 +26,8 @@ static void complete_declarations(void) {
             CHECK(!strcmp(declaration->members[0].name,"cancel"));
             CHECK(!strcmp(declaration->members[1].name,"poll"));
             CHECK(!strcmp(declaration->members[2].name,"awaitResult"));
-            const XrNativeMemberDeclaration *check = xr_native_declaration_member(declaration, "checkCancelled");
-            CHECK(check && check->operation == XR_NATIVE_OPERATION_TASK_CHECK_CANCELLED);
+            const XrNativeMemberDeclaration *check = xr_native_declaration_member(declaration, "checkpoint");
+            CHECK(check && check->operation == XR_NATIVE_OPERATION_TASK_CHECKPOINT);
             CHECK(check->is_static && check->is_public && check->is_method && check->lowered);
             CHECK(!check->parameters && !check->parameter_count && check->result == XR_NATIVE_TERM_UNIT);
             const XrNativeMemberDeclaration *yield = xr_native_declaration_member(declaration, "yieldNow");

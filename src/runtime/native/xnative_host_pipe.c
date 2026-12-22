@@ -167,20 +167,18 @@ XR_FUNC XrtHostPipeOpenResult xrt_host_pipe_open(uint32_t source) {
     return (XrtHostPipeOpenResult){.read_token=token,.write_token=token + 1};
 }
 
-XR_FUNC bool xrt_host_pipe_open_failed(const XrtHostPipeOpenResult *result) {
+static void pipe_open_require(const XrtHostPipeOpenResult *result) {
     if (result->managed != XRT_MANAGED_OK)
         xrt_fatal_managed(xrt_exec_current(), result->managed, result->source);
-    if (result->host == XR_OS_IO_CANCELLED)
-        return xrt_fail_cancel(xrt_exec_current(), result->source) == XRT_STATUS_CANCEL;
-    if (result->host != XR_OS_IO_OK)
+    if (result->host != XR_OS_IO_OK && result->host != XR_OS_IO_CANCELLED)
         xrt_fatal_status(xrt_exec_current(), xrt_host_io_failure(result->host), result->source);
-    return false;
 }
 
 XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, uint32_t source) {
     XR_CHECK(read_token && write_token && read_token != write_token, "pipe output fields must be distinct");
     XrtHostPipeOpenResult result = xrt_host_pipe_open(source);
-    if (xrt_host_pipe_open_failed(&result) || !result.read_token) return false;
+    pipe_open_require(&result);
+    if (!result.read_token) return false;
     *read_token = result.read_token;
     *write_token = result.write_token;
     return true;

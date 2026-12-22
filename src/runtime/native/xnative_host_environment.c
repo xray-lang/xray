@@ -127,10 +127,7 @@ XRAY_API bool xrt_native_host_environment_edit(uint32_t callable, const XrtManag
     bool applied = false;
     const XrOsIoStatus host = xr_os_io_environment_set(&policy, key->bytes, text ? text->bytes : NULL,
         host_environment_current, &applied);
-    if (host == XR_OS_IO_CANCELLED) {
-        (void)xrt_fail_cancel(xrt_exec_current(), source);
-        return false;
-    }
+    if (xrt_host_io_withdrawn(host)) return false;
     if (host != XR_OS_IO_OK) xrt_fatal_status(xrt_exec_current(), xrt_host_io_failure(host), source);
     return applied;
 }

@@ -222,6 +222,18 @@ XRAY_API bool xrt_native_yield_begin(XrtSleepWait *empty, uint32_t source) {
     yield_begin(empty, source);
     return false;
 }
+static bool checkpoint_begin(XrtSleepWait *empty, bool masked, uint32_t source) {
+    const XrtHostExecutionControl *host = masked ? NULL : xrt_execution_host_control();
+    if (host && !host->current(host->context))
+        return xrt_fail_cancel(xrt_exec_current(), source) != XRT_STATUS_OK;
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    if (scheduler && xrt_sched_turn_spent(scheduler)) yield_begin(empty, source);
+    return false;
+}
+XRAY_API bool xrt_native_checkpoint_begin(XrtSleepWait *empty, uint32_t source) {
+    return xrt_native_task_checkpoint_status(source) ||
+        checkpoint_begin(empty, xrt_native_task_cancel_masked(), source);
+}
 
 XRAY_API void *xrt_native_sleep_spill(size_t size, XrtSleepWait *token, uint32_t source) {
     XRT_PROVEN(token && token->ready &&
@@ -241,7 +253,7 @@ typedef struct GuardedSleep {
     XrtTaskResult dependency;
     int64_t milliseconds;
     uint32_t source;
-    bool masked, resume, direct, yield;
+    bool masked, resume, direct, yield, checkpoint;
 } GuardedSleep;
 
 static void run_guarded_sleep(void *context) {
@@ -252,7 +264,8 @@ static void run_guarded_sleep(void *context) {
         (void)xrt_native_sleep_finish(call->wait,call->source);
     } else {
         if (!call->masked && xrt_native_task_checkpoint_status(call->source)) return;
-        if (call->yield) yield_begin(call->wait, call->source);
+        if (call->checkpoint) (void)checkpoint_begin(call->wait, call->masked, call->source);
+        else if (call->yield) yield_begin(call->wait, call->source);
         else (void)sleep_begin(xrt_exec_current(), call->milliseconds, call->wait, call->source, call->direct);
     }
 }
@@ -285,6 +298,11 @@ XRAY_API bool xrt_native_sleep_guard_park_begin(int64_t ms, XrtSleepWait *wait,
 XRAY_API bool xrt_native_yield_guard_begin(XrtSleepWait *wait, XrtSleepFailure *out,
     bool masked, uint32_t source) {
     GuardedSleep call = {.wait=wait,.source=source,.masked=masked,.yield=true};
+    return sleep_guard(&call, out);
+}
+XRAY_API bool xrt_native_checkpoint_guard_begin(XrtSleepWait *wait, XrtSleepFailure *out,
+    bool masked, uint32_t source) {
+    GuardedSleep call = {.wait=wait,.source=source,.masked=masked,.checkpoint=true};
     return sleep_guard(&call, out);
 }
 XRAY_API bool xrt_native_sleep_guard_resume(XrtSleepWait *wait,XrtTaskResult dependency,XrtSleepFailure *out,uint32_t source) {

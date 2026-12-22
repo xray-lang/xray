@@ -807,6 +807,20 @@ static XR_AINLINE void sched_step_mark(XrtRunner *self) {
         memory_order_relaxed);
 }
 
+/* A turn starts at the first checkpoint of a step, so that a step without one
+ * pays nothing for it, and starts again after each yield. */
+XR_FUNC bool xrt_sched_turn_spent(XrtScheduler *s) {
+    XrtRunner *self = s->core ? sched_runner(s) : NULL;
+    if (!self) return false;
+    uint64_t now = xr_time_monotonic_ns();
+    uint32_t step = atomic_load_explicit(&self->steps, memory_order_relaxed);
+    if (self->turn_since && self->turn_step == step && now - self->turn_since < SCHED_TURN_NS) return false;
+    bool spent = self->turn_since && self->turn_step == step;
+    self->turn_step = step;
+    self->turn_since = now;
+    return spent;
+}
+
 static void sched_long_ended(XrtScheduler *s, XrtRunner *self);
 
 /* A step the monitor marked long returns its processor to the overflow. */

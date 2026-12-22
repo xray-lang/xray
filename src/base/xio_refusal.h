@@ -45,7 +45,8 @@ typedef enum XrIoRefusal {
     XR_IO_NOT_READABLE = 22,
     XR_IO_NOT_WRITABLE = 23,
     XR_IO_FILE_TOO_LARGE = 24,
-    XR_IO_NOT_A_LINK = 25
+    XR_IO_NOT_A_LINK = 25,
+    XR_IO_WITHDRAWN = 26
 } XrIoRefusal;
 
 /* Added to the system's own number for a cause with no name above. */

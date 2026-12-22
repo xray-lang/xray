@@ -99,7 +99,7 @@ static XrLirStatus rebuild_declarations(Rebuild *c, uint32_t count) {
             .package_main_only = view.package_main_only,
             .package_pinned = view.package_pinned,
             .package_blocks = view.package_blocks,
-            .generator = view.generator, .may_suspend = view.may_suspend, .sync_cancel = view.sync_cancel,
+            .generator = view.generator, .may_suspend = view.may_suspend,
             .suspend_conditional = view.suspend_conditional,
             .callable_parameters=view.callable_parameters, .callable_parameter_count=view.callable_parameter_count,
             .consumed_parameters=view.consumed_parameters, .consumed_parameter_count=view.consumed_parameter_count,

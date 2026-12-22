@@ -303,18 +303,16 @@ static XrtManagedStatus array_shift_read(XrtManagedHeader *value, void *context)
 }
 
 /* The binding holds the Array through the shift. The remaining rows move to
- * a replacement built in its own pending allocation; a cancellation latched
- * before publication leaves the binding unchanged. */
+ * a replacement built in its own pending allocation. */
 XR_FUNCDEF XrtManagedStatus xrt_array_shift_i64_place(XrtPlace place, const XrtBackingTypes *types,
-    XrtArrayI64Shift *output, uint32_t source) {
+    XrtArrayI64Shift *output) {
     XRT_PROVEN(types && types->arrays[XRT_BACKING_ARRAY_I64] && output, "a shift names its family and output");
     XrtPlaceUpdate binding = {0};
     XrtManagedStatus status = xrt_place_update_begin(place, &binding);
     if (status != XRT_MANAGED_OK) return status;
     ArrayShiftI64 shift = {0};
     status = array_shift_read(xrt_place_update_owner(&binding), &shift);
-    if (status == XRT_MANAGED_OK) shift.result.cancelled = xrt_native_task_begin_cancel_unwind(source);
-    if (status == XRT_MANAGED_OK && shift.result.present && !shift.result.cancelled) {
+    if (status == XRT_MANAGED_OK && shift.result.present) {
         XrtManagedPending pending = {0};
         XrtManagedHeader *made = NULL;
         size_t remaining = shift.source->length - 1;
@@ -326,17 +324,10 @@ XR_FUNCDEF XrtManagedStatus xrt_array_shift_i64_place(XrtPlace place, const XrtB
             tail->length = remaining;
             status = array_finish(&pending, XRT_MANAGED_OK, &made);
         }
-        if (status == XRT_MANAGED_OK) {
-            /* Latch cancellation without unwinding the held binding. The
-             * verified failure edge runs the caller's cleanup after retirement. */
-            shift.result.cancelled = xrt_native_task_begin_cancel_unwind(source);
-            if (!shift.result.cancelled) xrt_place_update_publish(&binding, made);
-            else xrt_managed_drop(made);
-        }
+        if (status == XRT_MANAGED_OK) xrt_place_update_publish(&binding, made);
     }
     xrt_place_update_end(&binding);
-    if (status == XRT_MANAGED_OK)
-        *output = shift.result.cancelled ? (XrtArrayI64Shift){.cancelled=true} : shift.result;
+    if (status == XRT_MANAGED_OK) *output = shift.result;
     return status;
 }
 

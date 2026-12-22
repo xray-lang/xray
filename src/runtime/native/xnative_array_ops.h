@@ -51,7 +51,7 @@ XR_FUNC XrtManagedStatus xrt_array_backing_repeat_bytes_create(const XrtBackingT
 /* Reads the head and builds its tail while the binding is held. Neither the
  * field nor the result is published if allocation or cancellation wins. */
 XR_FUNC XrtManagedStatus xrt_array_shift_i64_place(XrtPlace,
-    const XrtBackingTypes *, XrtArrayI64Shift *, uint32_t source);
+    const XrtBackingTypes *, XrtArrayI64Shift *);
 
 /* Scalar results are copied. A String result is only a synchronous borrow of
  * its source tail owner; an independent binding must retain it explicitly.

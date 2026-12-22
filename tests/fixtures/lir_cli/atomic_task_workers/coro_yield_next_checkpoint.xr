@@ -2,7 +2,7 @@ fn step(armed: Atomic<bool>, proceed: Atomic<bool>) -> i64 {
     Coro.yield()
     armed.store(true, Ordering.Release)
     while (!proceed.load(Ordering.Acquire)) {}
-    Task.checkCancelled()
+    Task.checkpoint()
     print("unexpected")
     return 0
 }

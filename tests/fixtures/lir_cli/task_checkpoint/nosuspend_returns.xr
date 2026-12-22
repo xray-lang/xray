@@ -1,0 +1,58 @@
+// A request that is already pending does not end a function that cannot
+// suspend. Removing a row and adding to a shared float finish first.
+final class Queue {
+    private const _held: Atomic<bool>
+    private _items: Array<i64>
+
+    init(items: Array<i64>) {
+        this._held = Atomic<bool>(false)
+        this._items = items
+    }
+
+    held() -> bool { return this._held.load(Ordering.Acquire) }
+
+    private lock() { this._held.store(true, Ordering.Release) }
+
+    take() -> (i64?, bool) {
+        this.lock()
+        defer { this._held.store(false, Ordering.Release) }
+        var value = this._items.shift()
+        if (value == null) { return (null, false) }
+        return (value, true)
+    }
+}
+
+const (gate, input) = Channel<i64>(1)
+const (ready, start) = Channel<i64>(1)
+const total = Atomic<f64>(1.5)
+
+nosuspend fn drain() {
+    const queue = Queue([8])
+    var (value, found) = queue.take()
+    print(value)
+    print(found)
+    total.fetchAdd(2.0, Ordering.Relaxed)
+    print(total.load(Ordering.Relaxed))
+    print(queue.held())
+}
+fn waitInCleanup() {
+    defer {
+        ready.send(1)
+        input.recvOr(-1)
+    }
+    print("ready")
+}
+fn worker() {
+    waitInCleanup()
+    drain()
+    Task.checkpoint()
+    print("missed")
+}
+fn example() {
+    var task = go worker()
+    start.recv()
+    task.cancel()
+    gate.send(1)
+    await task
+}
+example()

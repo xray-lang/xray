@@ -401,7 +401,6 @@ static XrXirStatus effect_checked_control_project(const XrXirCompileContext *mem
         uint8_t previous = selected == UINT32_MAX ? 0 : effect_checked_suspend_mask(roots, selected);
         if (selected == UINT32_MAX || ((mask & 2) && !(previous & 2)) || (!previous && mask))
             summary->source_nodes[f] = call.output;
-        summary->facts[f].sync_cancel |= roots->node[call.output].sync_cancel;
         if (roots->node[call.output].task_creation) summary->task_creation[f] = XR_XIR_EFFECT_MAY;
     }
     for (uint32_t f = 0; status == XR_XIR_OK && f < summary->functions; ++f) {
@@ -411,8 +410,7 @@ static XrXirStatus effect_checked_control_project(const XrXirCompileContext *mem
         uint8_t mask = effect_checked_suspend_mask(roots, node);
         summary->facts[f] = (XrXirFunctionEffects){mask & 2 ? XR_XIR_EFFECT_MAY :
             mask & 1 ? XR_XIR_EFFECT_UNKNOWN : XR_XIR_EFFECT_NONE, (XrXirEffect)function->throws,
-            mask && !(effect_check_suspend_bits(roots, node)[0] & 3u),
-            summary->facts[f].sync_cancel || roots->node[node].sync_cancel};
+            mask && !(effect_check_suspend_bits(roots, node)[0] & 3u)};
         if (roots->node[node].task_creation) summary->task_creation[f] = XR_XIR_EFFECT_MAY;
         if (!mask) continue;
         uint32_t bit = mask & 2 ? 1 : 0;

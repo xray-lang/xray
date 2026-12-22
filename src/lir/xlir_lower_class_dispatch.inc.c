@@ -15,7 +15,7 @@ static bool lower_class_dispatch_return(Lower *c, XrLirBlock block, XrLirValue *
         lower_build(c, xr_lir_emit_value(c->module, block, &call, &returned));
     /* Dispatch borrows its formals. Only a successfully adopted receiver
      * needs retiring on both outcomes of the selected method. */
-    if (good && c->module->functions[callee.id - 1].may_cancel)
+    if (good && c->module->functions[callee.id - 1].may_suspend)
         good = lower_synthetic_status_projected(c, dispatch, &block, result, &returned, source,
             arguments, actual != expected);
     if (good && actual != expected) {
@@ -58,8 +58,7 @@ static bool lower_class_dispatch(LowerFunction *f, const LowerClassCall *method,
         char name[64];
         int length = snprintf(name, sizeof(name), "class_dispatch_%u_%u", c->function, c->instruction);
         XrLirFunctionSpec spec = {.name=name,.name_length=(size_t)length,.parameters=types,
-            .parameter_count=count,.result=result,.kind=XR_LIR_FUNCTION_DEFINITION,.may_suspend=base->may_suspend,
-            .sync_cancel=base->sync_cancel};
+            .parameter_count=count,.result=result,.kind=XR_LIR_FUNCTION_DEFINITION,.may_suspend=base->may_suspend};
         for (uint32_t i = 0; i < method->override_count; ++i)
             lower_merge_control(c, method->overrides[i], &spec);
         *selected = (XrLirFunction){0};

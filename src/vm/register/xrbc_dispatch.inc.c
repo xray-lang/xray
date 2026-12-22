@@ -880,7 +880,8 @@ XR_RBC_CASE(SLEEP) {
         if (xrt_native_sleep_finish(&stack->sleep, source)) return rbc_failure_pending;
     } else {
         if (XR_RBC_B()) {
-            if (xrt_native_yield_begin(&stack->sleep, source)) return rbc_failure_pending;
+            if (XR_RBC_C() ? xrt_native_checkpoint_begin(&stack->sleep, source) :
+                    xrt_native_yield_begin(&stack->sleep, source)) return rbc_failure_pending;
         } else {
             int64_t milliseconds;
             memcpy(&milliseconds, &XR_RBC_REG(XR_RBC_A()), sizeof(milliseconds));
@@ -914,7 +915,9 @@ XR_RBC_CASE(SLEEP_GUARD) {
         stack->guarded_dependency = (XrtTaskResult){0};
     } else {
         bool masked = rbc_task_cancel_masked(module, stack);
-        if (XR_RBC_C()) failed = xrt_native_yield_guard_begin(&stack->sleep, &failure, masked, source);
+        if (XR_RBC_C()) failed = XR_RBC_C() == 1 ?
+            xrt_native_yield_guard_begin(&stack->sleep, &failure, masked, source) :
+            xrt_native_checkpoint_guard_begin(&stack->sleep, &failure, masked, source);
         else {
             int64_t milliseconds;
             memcpy(&milliseconds, &XR_RBC_REG(XR_RBC_B()), sizeof(milliseconds));
@@ -944,10 +947,6 @@ XR_RBC_CASE(SLEEP_RAISE) {
     xrt_native_sleep_fail(failure);
     return rbc_failure_pending;
 }
-XR_RBC_CASE(TASK_BEGIN_CANCEL_UNWIND) {
-    XR_RBC_REG(XR_RBC_A()) = !rbc_task_cancel_masked(module, stack) && xrt_native_task_begin_cancel_unwind(XR_RBC_SOURCE());
-    XR_RBC_NEXT();
-}
 XR_RBC_CASE(TEST_BEGIN_DEADLINE_UNWIND)
 XR_RBC_CASE(TEST_RAISE_DEADLINE) {
     /* The selected error boundary invokes the test body exactly once. */
@@ -965,14 +964,6 @@ XR_RBC_CASE(CHANNEL_SEND_RAISE) {
     if (!stack->values || !stack->values->top || stack->values->top->depth != stack->depth) return XR_RBC_INVALID;
     xrt_native_channel_send_fail(stack->values->top->send_failure);
     return rbc_failure_pending;
-}
-XR_RBC_CASE(TASK_RAISE_CANCEL) {
-    xrt_native_task_cancel_fail(XR_RBC_SOURCE());
-    return rbc_failure_pending;
-}
-XR_RBC_CASE(TASK_CHECK_CANCELLED) {
-    if (rbc_cancel_point(module, stack, XR_RBC_SOURCE())) return rbc_failure_pending;
-    XR_RBC_NEXT();
 }
 XR_RBC_CASE(TASK_MASK_CLEANUP) {
     (void)xrt_native_task_mask_cleanup();

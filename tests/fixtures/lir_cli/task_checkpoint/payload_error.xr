@@ -1,0 +1,18 @@
+// A task that waited before it failed hands over an error with owned fields.
+enum ReadError { Refused { name: string }, Failed { name: string, action: string } }
+
+fn count(left: i64) throws(ReadError) -> i64 {
+    defer { print("done") }
+    Task.yieldNow()
+    if (left == 0) { throw ReadError.Refused { name: "b" } }
+    Task.checkpoint()
+    if (left < 0) { throw ReadError.Failed { name: "c", action: "read" } }
+    return left * 2
+}
+fn report(left: i64) {
+    var task = go count(left)
+    print(task.awaitResult().ordinal)
+}
+report(3)
+report(0)
+report(-1)

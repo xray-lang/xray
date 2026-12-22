@@ -66,13 +66,12 @@ def main():
         for driver in (args.driver, native):
             ordinary = invoke(work, [driver, source, stdlib, 'run'])
             assert ordinary == (b'11\n7\n22\n', b''), (driver, ordinary)
-            cancelled = invoke(work, [driver, source, stdlib, 'cancel'], expected=1)
-            assert cancelled == (b'11\n', b'[Uncaught Cancellation] at unknown source\n'), (driver, cancelled)
-        print('RBC and emitted C agree on file size and cancellation before class publication')
+            refused = invoke(work, [driver, source, stdlib, 'withdraw'])
+            assert refused == (b'11\nwithdrawn by the host\n', b''), (driver, refused)
+        print('RBC and emitted C agree on file size and on a refusal before class publication')
 
-    # Revocation can cross a nosuspend function value and its direct caller.
-    # A cancelled host primitive must skip the read result, then unwind each
-    # caller in the same order as the successful control.
+    # A withdrawal cancels no synchronous caller: the query answers with its
+    # ordinary refusal, and every caller returns in the usual order.
     callback = tests / 'programs' / 'host-stat-callback.xr'
     with tempfile.TemporaryDirectory(prefix='stat-callback-', dir=args.work) as directory:
         work = Path(directory).resolve()
@@ -81,8 +80,8 @@ def main():
         for driver in (args.driver, native):
             ordinary = invoke(work, [driver, callback, stdlib, 'run'])
             assert ordinary == (b'11\n14\n15\n16\n7\n22\n', b''), (driver, ordinary)
-            cancelled = invoke(work, [driver, callback, stdlib, 'cancel'], expected=1)
-            assert cancelled == (b'11\n14\n15\n16\n', b'[Uncaught Cancellation] at unknown source\n'), (driver, cancelled)
+            refused = invoke(work, [driver, callback, stdlib, 'withdraw'])
+            assert refused == (b'11\n14\n15\n16\n0\n22\n', b''), (driver, refused)
 
     # Allocation failure terminates immediately. Successful runs still
     # require the captured values in LIFO order.

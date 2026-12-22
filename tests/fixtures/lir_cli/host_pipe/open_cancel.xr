@@ -28,7 +28,7 @@ fn worker() {
     const snapshot = try! os.environment()
     assert(snapshot["XRAY_WORKERS"] == "1")
     print("pipe published and retired")
-    Task.checkCancelled()
+    Task.checkpoint()
     print("missed cancellation")
 }
 

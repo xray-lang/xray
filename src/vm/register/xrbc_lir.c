@@ -724,7 +724,6 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_NET_CONN_SET_DEADLINE || i->op == XR_LIR_NET_CONN_SHUTDOWN ||
         i->op == XR_LIR_HOST_PIPE_OPEN || i->op == XR_LIR_HOST_TOKEN_CLOSE ||
         i->op == XR_LIR_HOST_PIPE_READ || i->op == XR_LIR_HOST_PIPE_WRITE ||
-        i->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE || i->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
         xr_lir_checked_managed(i->op) ||
         xr_lir_atomic_op(i->op) || xr_lir_generator_op(i->op) ||
         xr_lir_channel_stream(i->op) ||
@@ -743,7 +742,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_CONTEXT_CAPTURE || i->op == XR_LIR_CONTEXT_SPREAD ||
         i->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || i->op == XR_LIR_TASK_GUARDED_I64 || i->op == XR_LIR_TASK_AWAIT_RAISE ||
         xr_lir_task_timeout(i->op) ||
-        i->op == XR_LIR_TASK_WAIT_RESULT || i->op == XR_LIR_TASK_AWAIT || i->op == XR_LIR_TASK_TRACK || i->op == XR_LIR_TASK_POLL || i->op == XR_LIR_TASK_CANCEL || i->op == XR_LIR_TASK_CHECK_CANCELLED || i->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || i->op == XR_LIR_TASK_RAISE_CANCEL || i->op == XR_LIR_TASK_RELEASE || i->op == XR_LIR_TASK_IS_MAIN ||
+        i->op == XR_LIR_TASK_WAIT_RESULT || i->op == XR_LIR_TASK_AWAIT || i->op == XR_LIR_TASK_TRACK || i->op == XR_LIR_TASK_POLL || i->op == XR_LIR_TASK_CANCEL || i->op == XR_LIR_TEST_BEGIN_DEADLINE_UNWIND || i->op == XR_LIR_TEST_RAISE_DEADLINE || i->op == XR_LIR_TASK_RELEASE || i->op == XR_LIR_TASK_IS_MAIN ||
         i->op == XR_LIR_THREAD_JOIN || i->op == XR_LIR_THREAD_DONE ||
         i->op == XR_LIR_TASK_UNWIND_RELEASE || i->op == XR_LIR_MANAGED_FAILURE) return true;
     if (xr_lir_parallel_op(i->op) || rbc_lir_captured_cell_point(input, function, i)) return true;
@@ -1620,14 +1619,14 @@ static bool rbc_lir_landing_status(RbcLirCompiler *c, uint32_t value) {
  * forwards the edge's arguments and reads the status into the target's
  * first parameter. */
 static bool rbc_lir_await_mark(RbcLirCompiler *c, const XrLirInstructionView *i) {
-    if (!xr_lir_failure_landed(i) && !(c->view.may_cancel && xr_lir_await_error(i))) return true;
-    if (!c->view.may_cancel || c->cancel_mark != SIZE_MAX)
+    if (!xr_lir_failure_landed(i) && !(c->view.may_suspend && xr_lir_await_error(i))) return true;
+    if (!c->view.may_suspend || c->cancel_mark != SIZE_MAX)
         return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "landed await outside one marked failure point");
     c->cancel_mark = c->code_count + 1;
     return rbc_lir_emit(c, XR_RBC_CANCEL_MARK, 0, 0, 0, 0) && rbc_lir_emit(c, XR_RBC_JMP, 0, 0, 0, 0);
 }
 static bool rbc_lir_await_landing(RbcLirCompiler *c, const XrLirInstructionView *i) {
-    bool dispatch = c->view.may_cancel && xr_lir_await_error(i);
+    bool dispatch = c->view.may_suspend && xr_lir_await_error(i);
     if (!xr_lir_failure_landed(i) && !dispatch) return true;
     size_t mark = c->cancel_mark;
     c->cancel_mark = SIZE_MAX;
@@ -1838,13 +1837,8 @@ static bool rbc_lir_held_emit(RbcLirCompiler *c, const XrLirInstructionView *i, 
     }
 }
 
-static bool rbc_lir_deadline_guard(const RbcLirCompiler *c, const XrLirInstructionView *i) {
-    return c->deadline_root && (!c->input->functions[c->function.id - 1].test_deadline_guarded ||
-        xr_lir_test_deadline_guard(i->op, i->bits));
-}
-
 static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i) {
-    if (xr_lir_test_deadline_guard(i->op, i->bits) && !c->deadline_root)
+    if (xr_lir_test_deadline_guard(i->op) && !c->deadline_root)
         return rbc_lir_fail(c, XR_RBC_COMPILE_UNSUPPORTED, "test deadline guard requires a selected deadline");
     uint32_t result = i->result ? c->slots[i->result] : 0;
     switch (i->op) {
@@ -1864,7 +1858,7 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
             rbc_lir_await_landing(c, i);
     case XR_LIR_SCOPE_JOIN:
         /* Block order need not place a channel operation before its join. */
-        if (c->view.may_cancel) {
+        if (c->view.may_suspend) {
             if (!c->scope_joins) {
                 size_t count = (size_t)c->view.value_count + 1;
                 if (!count || count > SIZE_MAX / sizeof(*c->scope_joins))
@@ -1928,24 +1922,22 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     }
     case XR_LIR_SLEEP:
         return rbc_lir_emit(c, XR_RBC_SLEEP, i->operand_count ? c->slots[i->operands[0]] : 0,
-            !i->operand_count, 0, 0);
+            !i->operand_count, !i->operand_count && i->bits, 0);
     case XR_LIR_TASK_YIELD:
         return rbc_lir_emit(c,XR_RBC_TASK_YIELD,0,0,0,0);
     case XR_LIR_SLEEP_GUARD:
         c->guarded_sleep = true;
         return rbc_lir_emit(c, XR_RBC_SLEEP_GUARD, result, i->operand_count ? c->slots[i->operands[0]] : 0,
-            !i->operand_count, 0);
+            i->operand_count ? 0 : 1 + (uint32_t)i->bits, 0);
     case XR_LIR_SLEEP_RAISE:
         return rbc_lir_emit(c, XR_RBC_SLEEP_RAISE, 0, 0, 0, 0);
-    case XR_LIR_TASK_BEGIN_CANCEL_UNWIND:
-        return rbc_lir_emit(c, rbc_lir_deadline_guard(c, i) ? XR_RBC_TEST_BEGIN_DEADLINE_UNWIND : XR_RBC_TASK_BEGIN_CANCEL_UNWIND,
+    case XR_LIR_TEST_BEGIN_DEADLINE_UNWIND:
+        return rbc_lir_emit(c, XR_RBC_TEST_BEGIN_DEADLINE_UNWIND,
             result, 0, 0, 0);
     case XR_LIR_CHANNEL_SEND_RAISE:
         return rbc_lir_emit(c, XR_RBC_CHANNEL_SEND_RAISE, 0, 0, 0, 0);
-    case XR_LIR_TASK_RAISE_CANCEL:
-        return rbc_lir_emit(c, rbc_lir_deadline_guard(c, i) ? XR_RBC_TEST_RAISE_DEADLINE : XR_RBC_TASK_RAISE_CANCEL, 0, 0, 0, 0);
-    case XR_LIR_TASK_CHECK_CANCELLED:
-        return rbc_lir_emit(c, XR_RBC_TASK_CHECK_CANCELLED, 0, 0, 0, 0);
+    case XR_LIR_TEST_RAISE_DEADLINE:
+        return rbc_lir_emit(c, XR_RBC_TEST_RAISE_DEADLINE, 0, 0, 0, 0);
     case XR_LIR_REPLACED_ERROR_LEAVE:
         return rbc_lir_emit(c, XR_RBC_REPLACED_ERROR_LEAVE, 0, 0, 0, 0);
     case XR_LIR_TASK_IS_MAIN:
@@ -2605,7 +2597,7 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
     c->blocks = xr_malloc(count * sizeof(*c->blocks));
     if (!c->blocks)
         return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot allocate block offsets");
-    if (c->view.may_cancel) {
+    if (c->view.may_suspend) {
         if (count > SIZE_MAX / sizeof(*c->dispatches))
             return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "block table exceeds address space");
         c->dispatches = xr_malloc(count * sizeof(*c->dispatches));
@@ -2644,7 +2636,7 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
             c->diagnostic->instruction = n + 1;
             rbc_lir_error(c->diagnostic, XR_RBC_COMPILE_OK, "", i.source);
             bool close = false, cleanup = rbc_lir_cleanup_call(c, &i), marked = false;
-            if (c->view.may_cancel && n + 1 < bv.instruction_count) {
+            if (c->view.may_suspend && n + 1 < bv.instruction_count) {
                 XrLirInstructionView status;
                 xr_lir_instruction_view(c->input, block, n + 1, &status);
                 if (status.op == XR_LIR_FAIL_STATUS) {
@@ -2659,7 +2651,7 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
             }
             /* An endpoint read or send in a task scope lands at the join,
              * which takes the pending failure as the body's. */
-            uint32_t group = c->view.may_cancel && xr_lir_scope_channel_point(&i) ?
+            uint32_t group = c->view.may_suspend && xr_lir_scope_channel_point(&i) ?
                 xr_lir_internal_block_group(c->input, c->function.id, block.id - 1) : 0;
             if (group) {
                 if (c->cancel_mark != SIZE_MAX)
@@ -2767,7 +2759,7 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         .environments=c->environments, .environment_count=(uint32_t)c->environment_count,
         .environment_size=c->environment_size,
         .cleanup_only=c->view.cleanup_owner!=0, .unit_result=c->view.result==XR_LIR_UNIT, .bool_result=c->view.result==XR_LIR_I1,
-        .may_cancel=c->view.may_cancel,
+        .may_cancel=c->view.may_suspend,
         .generator_element=c->view.generator == XR_LIR_RUNE ? XRT_VALUE_RUNE :
             c->view.generator == XR_LIR_I64 ? XRT_VALUE_I64 : XRT_VALUE_UNIT,
         .aggregate_result_type=rbc_lir_aggregate_type(c->input, c->view.result) ?

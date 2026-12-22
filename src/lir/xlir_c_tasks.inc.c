@@ -134,9 +134,9 @@ static bool c_task_points(XrLirOp op) {
         op == XR_LIR_HOST_PIPE_READ ||
         op == XR_LIR_HOST_PIPE_WRITE || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP ||
         op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
-        op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED || op == XR_LIR_TASK_IS_MAIN ||
+        op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_IS_MAIN ||
         op == XR_LIR_THREAD_JOIN || op == XR_LIR_THREAD_DONE ||
-        op == XR_LIR_CHANNEL_SEND_RAISE || op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || op == XR_LIR_TASK_RAISE_CANCEL ||
+        op == XR_LIR_CHANNEL_SEND_RAISE || op == XR_LIR_TEST_BEGIN_DEADLINE_UNWIND || op == XR_LIR_TEST_RAISE_DEADLINE ||
         op == XR_LIR_TASK_RELEASE || op == XR_LIR_TASK_UNWIND_RELEASE ||
         op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || op == XR_LIR_TASK_GUARDED_I64 || op == XR_LIR_TASK_AWAIT_RAISE ||
         xr_lir_task_timeout(op) ||
@@ -442,30 +442,21 @@ static bool c_unit_step_site(const LirC *c, const XrLirFunctionData *f, const Xr
         c_callable_can_step(c, f->values[v->operands[0] - 1].type);
 }
 
-/* A selected deadline root may drive its verified timer leaf directly.
- * No other action, helper, or initializer may schedule work in a session. */
-static bool c_test_timer_steps(const LirC *c) {
-    bool timer = false;
+/* A session drives each action to its end before the next begins, so an
+ * action may wait but not start, join or exchange with another task. */
+static bool c_test_session_waits(const LirC *c) {
     for (uint32_t n = 0; n < c->closure_count; ++n) {
-        uint32_t id = c->closure[n];
-        const XrLirFunctionData *f = &c->request->module->functions[id - 1];
-        bool selected = xr_lir_test_deadlines_include(c->test_deadlines, id);
+        const XrLirFunctionData *f = &c->request->module->functions[c->closure[n] - 1];
         for (uint32_t b = 0; b < f->block_count; ++b) {
             const XrLirBlockData *block = &f->blocks[b];
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
-                const XrLirInstructionView *v = &block->instructions[i].view;
-                if (v->callee && c_task_step(c, v->callee)) {
-                    if (!selected || !f->test_deadline_guarded || v->op != XR_LIR_CALL) return false;
-                    timer = true;
-                }
-                if (!c_task_points(v->op)) continue;
-                if (selected && (v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || v->op == XR_LIR_TASK_RAISE_CANCEL) &&
-                    (!f->test_deadline_guarded || xr_lir_test_deadline_guard(v->op, v->bits))) continue;
-                if (v->op != XR_LIR_SLEEP || !v->operand_count) return false;
+                XrLirOp op = block->instructions[i].view.op;
+                if (c_task_points(op) && op != XR_LIR_SLEEP && op != XR_LIR_SLEEP_GUARD && op != XR_LIR_SLEEP_RAISE &&
+                    !xr_lir_test_deadline_guard(op)) return false;
             }
         }
     }
-    return timer;
+    return true;
 }
 
 /* Root adapters may drive an unfinished step. A synchronous helper with a
@@ -473,8 +464,8 @@ static bool c_test_timer_steps(const LirC *c) {
  * sites need a separate continuation of their own. */
 static void c_task_calls(LirC *c) {
     if (!c->tasks) return;
-    if (c->test_action_count && !c_test_timer_steps(c)) {
-        c_error(c, XR_LIR_C_UNSUPPORTED, "task scheduling in native test sessions");
+    if (c->test_action_count && !c_test_session_waits(c)) {
+        c_error(c, XR_LIR_C_UNSUPPORTED, "tasks in native test sessions");
         return;
     }
     c_task_transfer_types(c);
@@ -1103,7 +1094,8 @@ static void c_task_frame(LirC *c) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation parameter type"); return;
         }
     if ((f->error && !(c->seen[c->function.id - 1] & LIR_C_TIMEOUT_ROOT_STEP) &&
-            !xr_lir_fieldless_error(c->request->module, f->error, NULL) && !c_direct_payload_error_step(c, c->function.id)) ||
+            !f->task_error_literal && !xr_lir_fieldless_error(c->request->module, f->error, NULL) &&
+            !c_direct_payload_error_step(c, c->function.id)) ||
         (!xr_lir_task_continuation_result(f->result, f->array_result) &&
             !direct_result && !xr_lir_nullable_bytes(c->request->module, f->result) &&
             xr_lir_class_storage(c->request->module, f->result) != XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
@@ -1638,7 +1630,7 @@ static void c_task_worker(LirC *c, bool may_suspend) {
     if (typed) c_text(c, separated ? ", &worker_error" : "&worker_error");
     if (owner_kind) {
         c_text(c, ");\n");
-        if (c->view.may_cancel)
+        if (c->view.may_suspend)
             c_format(c, "    if (xrt_exec_current()->status != XRT_STATUS_OK) {\n"
                 "        (void)xrt_managed_frame_leave(root, landing); %s\n    }\n", failed);
         c_text(c, "    XrtManagedHeader *value = NULL;\n");
@@ -1652,7 +1644,7 @@ static void c_task_worker(LirC *c, bool may_suspend) {
         return;
     }
     c_text(c, ");\n");
-    if (c->view.may_cancel)
+    if (c->view.may_suspend)
         c_format(c, "    if (xrt_exec_current()->status != XRT_STATUS_OK) %s\n", failed);
     if (aggregate) {
         c_format(c, "    return (XrtTaskResult){.kind=XRT_TASK_AGGREGATE, .managed="
@@ -2533,7 +2525,7 @@ static void c_sleep_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         c_value(c, v->operands[0]);
         c_text(c, ", ");
     } else {
-        c_text(c, "xrt_native_yield_begin(");
+        c_text(c, v->bits ? "xrt_native_checkpoint_begin(" : "xrt_native_yield_begin(");
     }
     c_format(c, "&pending, %" PRIu32 ")) {\n", site);
     c_leave_pending(c, "        ");
@@ -3108,7 +3100,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             c_value(c,v->operands[0]);
             c_text(c, ", ");
         } else {
-            c_text(c, "xrt_native_yield_guard_begin(");
+            c_text(c, v->bits ? "xrt_native_checkpoint_guard_begin(" : "xrt_native_yield_guard_begin(");
         }
         c_format(c,"&pending, &xrl_sleep_failure, xrt_native_task_cancel_masked(), %u);\n",site);
         c_status_leave(c, "      ");
@@ -3362,22 +3354,13 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         }
         return;
     }
-    if (v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND) {
-        const char *probe = c_test_deadline_guard(c, v)
-            ? "xrt_test_action_deadline_begin_unwind" : "xrt_native_task_begin_cancel_unwind";
-        c_format(c, "    v%" PRIu32 " = %s(%" PRIu32 ");\n", v->result, probe, site);
+    if (v->op == XR_LIR_TEST_BEGIN_DEADLINE_UNWIND) {
+        c_format(c, "    v%" PRIu32 " = xrt_test_action_deadline_begin_unwind(%" PRIu32 ");\n", v->result, site);
         return;
     }
-    if (v->op == XR_LIR_TASK_RAISE_CANCEL) {
-        if (c_test_deadline_guard(c, v))
-            c_format(c, "    (void)xrt_test_action_deadline_fail(%s);\n", c_exec(c));
-        else
-            c_format(c, "    xrt_native_task_cancel_fail(%" PRIu32 ");\n", site);
+    if (v->op == XR_LIR_TEST_RAISE_DEADLINE) {
+        c_format(c, "    (void)xrt_test_action_deadline_fail(%s);\n", c_exec(c));
         c_leave_pending(c, "    ");
-        return;
-    }
-    if (v->op == XR_LIR_TASK_CHECK_CANCELLED) {
-        c_checkpoint(c, "    ", site);
         return;
     }
     if (v->op == XR_LIR_TASK_IS_MAIN) {

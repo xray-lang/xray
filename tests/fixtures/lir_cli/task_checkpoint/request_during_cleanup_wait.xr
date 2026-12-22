@@ -15,7 +15,7 @@ fn receive() {
 }
 fn stop() {
     defer { print(4) }
-    Task.checkCancelled()
+    Task.checkpoint()
     print(-1)
 }
 fn runner() -> i64 {

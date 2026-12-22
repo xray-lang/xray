@@ -7,7 +7,7 @@ final class Gate {
         defer { this._busy.store(false, Ordering.Release) }
         defer { print("closing") }
         while (!proceed.load(Ordering.Acquire)) {}
-        Task.checkCancelled()
+        Task.checkpoint()
         return 42 / divisor
     }
 }

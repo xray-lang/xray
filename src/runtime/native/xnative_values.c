@@ -1210,10 +1210,6 @@ XRAY_API int64_t xrt_native_net_conn_last_code(const XrtValueImage *image, uint3
     return code;
 }
 
-static void native_host_cancel(XrtExec *exec, uint32_t source) {
-    (void)xrt_fail_cancel(exec, source);
-}
-
 static XR_NORET void native_host_fatal(XrtExec *exec, XrOsIoStatus status, uint32_t source) {
     xrt_fatal_value(exec, (XrtValueFailure){.status=xrt_host_io_failure(status), .source_id=source});
 }
@@ -1221,8 +1217,7 @@ static XR_NORET void native_host_fatal(XrtExec *exec, XrOsIoStatus status, uint3
 static XrtManagedHeader *native_host_file_opened(XrtHostFileOpen opened, XrtManagedHeader *made, uint32_t source) {
     XrtExec *exec = xrt_exec_current();
     if (opened.managed != XRT_MANAGED_OK) xrt_fatal_managed(exec, opened.managed, source);
-    else if (opened.host == XR_OS_IO_CANCELLED) native_host_cancel(exec, source);
-    else if (opened.host != XR_OS_IO_OK)
+    else if (opened.host != XR_OS_IO_OK && !xrt_host_io_withdrawn(opened.host))
         native_host_fatal(exec, opened.host, source);
     return made;
 }
@@ -1366,8 +1361,7 @@ XRAY_API XrtManagedHeader *xrt_native_net_listen(const XrtNativeListenerCall *ca
     XRT_PROVEN(binding.plan == element, "a listener returns its admitted optional class");
     XrtListenerOptions options = {.port=call->port,.backlog=call->backlog,.force_ipv4=call->force_ipv4};
     XrtManagedHeader *made = NULL;
-    XrtManagedStatus status = xrt_listener_open(binding, options, source, &made);
-    if (exec->status != XRT_STATUS_OK) return NULL;
+    XrtManagedStatus status = xrt_listener_open(binding, options, &made);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
     return made;
 }
@@ -1592,8 +1586,7 @@ XRAY_API XrtManagedHeader *xrt_native_host_file_open_read(uint32_t callable, con
     XrtManagedHeader *made = NULL;
     if (native_class_id == XR_NATIVE_DECLARATION_FILE_STAT) {
         XrtHostStatResult stat = xrt_host_stat_result(binding, call->path, source, &made);
-        if (stat.host == XR_OS_IO_CANCELLED) native_host_cancel(exec, source);
-        else if (stat.host != XR_OS_IO_OK)
+        if (stat.host != XR_OS_IO_OK && !xrt_host_io_withdrawn(stat.host))
             native_host_fatal(exec, stat.host, source);
         else if (stat.managed != XRT_MANAGED_OK) xrt_fatal_managed(exec, stat.managed, source);
         return made;
@@ -1623,8 +1616,7 @@ XRAY_API XrtManagedHeader *xrt_native_host_file_read(uint32_t callable, const Xr
     XrtManagedHeader *made = NULL;
     XrtHostFileRead read = xrt_host_file_read(binding, call->file, types, call->max_bytes, source, &made);
     if (read.managed != XRT_MANAGED_OK) xrt_fatal_managed(exec, read.managed, source);
-    else if (read.host == XR_OS_IO_CANCELLED) native_host_cancel(exec, source);
-    else if (read.host != XR_OS_IO_OK)
+    else if (read.host != XR_OS_IO_OK && !xrt_host_io_withdrawn(read.host))
         native_host_fatal(exec, read.host, source);
     return made;
 }
@@ -1636,18 +1628,9 @@ XRAY_API XrtManagedHeader *xrt_native_os_loadavg(const XrtValueImage *image, uin
     XRT_PROVEN(xrt_value_plan_view(optional, &element) ==
         XRT_MANAGED_OK && element.kind == XRT_VALUE_ARRAY_F64, "load average yields an optional f64 Array");
 
-    const XrtHostExecutionControl *control = xrt_execution_host_control();
-    if (control && !control->current(control->context)) {
-        native_host_cancel(exec, source);
-        return NULL;
-    }
     XrOsLoadAverages reading;
     XrOsIoStatus host = xr_os_io_loadavg(&reading);
-    if (host != XR_OS_IO_OK) {
-        if (host == XR_OS_IO_CANCELLED) native_host_cancel(exec, source);
-        else native_host_fatal(exec, host, source);
-        return NULL;
-    }
+    if (host != XR_OS_IO_OK) native_host_fatal(exec, host, source);
     XrtManagedHeader *made = NULL;
     if (reading.available) {
         const XrtBackingTypes *types = NULL;
@@ -1656,11 +1639,6 @@ XRAY_API XrtManagedHeader *xrt_native_os_loadavg(const XrtValueImage *image, uin
         if (status == XRT_MANAGED_OK)
             status = xrt_array_backing_f64_create(types, reading.values, count, count, &made);
         if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
-    }
-    if (control && !control->current(control->context)) {
-        xrt_managed_drop(made);
-        native_host_cancel(exec, source);
-        return NULL;
     }
     return made;
 }
@@ -1705,9 +1683,7 @@ XRAY_API bool xrt_os_identity(uint32_t callable, uint32_t source, int64_t *paylo
     XrOsIoStatus status = callable == XR_NATIVE_CALLABLE_OS_UID ?
         xr_os_io_uid(&identity) : xr_os_io_gid(&identity);
     if (status != XR_OS_IO_OK) {
-        if (status == XR_OS_IO_CANCELLED) native_host_cancel(xrt_exec_current(), source);
-        else native_host_fatal(xrt_exec_current(), status, source);
-        return false;
+        native_host_fatal(xrt_exec_current(), status, source);
     }
     *payload = identity.present ? identity.value : 0;
     return identity.present;
@@ -1717,11 +1693,7 @@ XRAY_API int64_t xrt_os_total_memory(uint32_t source) {
     (void)xrt_value_root_current(source);
     int64_t bytes;
     XrOsIoStatus status = xr_os_io_total_memory(&bytes);
-    if (status != XR_OS_IO_OK) {
-        if (status == XR_OS_IO_CANCELLED) native_host_cancel(xrt_exec_current(), source);
-        else native_host_fatal(xrt_exec_current(), status, source);
-        return 0;
-    }
+    if (status != XR_OS_IO_OK) native_host_fatal(xrt_exec_current(), status, source);
     return bytes;
 }
 
@@ -1775,23 +1747,11 @@ static int64_t native_system_query(uint32_t source, bool parent_process) {
 #endif
     NativeSystemCall call = {0};
     XrOsSystemOwner *owner = native_system_owner(&call, owns_handle, source);
-    const XrtHostExecutionControl *control = xrt_execution_host_control();
     int64_t result = 0;
-    XrOsIoStatus status;
-    if (parent_process) {
-        status = xr_os_io_ppid(owner, control ? control->context : NULL,
-            control ? control->current : NULL, &result);
-    } else {
-        status = !control || control->current(control->context) ?
-            xr_os_io_free_memory(owner, &result) : XR_OS_IO_CANCELLED;
-    }
+    XrOsIoStatus status = parent_process ? xr_os_io_ppid(owner, NULL, NULL, &result) :
+        xr_os_io_free_memory(owner, &result);
     native_system_owner_finish(&call, status);
-    if (status == XR_OS_IO_OK && control && !control->current(control->context)) status = XR_OS_IO_CANCELLED;
-    if (status != XR_OS_IO_OK) {
-        if (status == XR_OS_IO_CANCELLED) native_host_cancel(xrt_exec_current(), source);
-        else native_host_fatal(xrt_exec_current(), status, source);
-        return 0;
-    }
+    if (status != XR_OS_IO_OK) native_host_fatal(xrt_exec_current(), status, source);
     return result;
 }
 
@@ -1820,8 +1780,7 @@ XRAY_API bool xrt_os_kill(int64_t pid, int64_t signal, uint32_t source) {
         control ? control->current : NULL, &result);
     native_system_owner_finish(&call, status);
     if (status != XR_OS_IO_OK) {
-        if (status == XR_OS_IO_CANCELLED) native_host_cancel(xrt_exec_current(), source);
-        else native_host_fatal(xrt_exec_current(), status, source);
+        if (!xrt_host_io_withdrawn(status)) native_host_fatal(xrt_exec_current(), status, source);
         return false;
     }
     return result;
@@ -1831,11 +1790,7 @@ XRAY_API double xrt_os_uptime(uint32_t source) {
     (void)xrt_value_root_current(source);
     double seconds;
     XrOsIoStatus status = xr_os_io_uptime(&seconds);
-    if (status != XR_OS_IO_OK) {
-        if (status == XR_OS_IO_CANCELLED) native_host_cancel(xrt_exec_current(), source);
-        else native_host_fatal(xrt_exec_current(), status, source);
-        return 0.0;
-    }
+    if (status != XR_OS_IO_OK) native_host_fatal(xrt_exec_current(), status, source);
     return seconds;
 }
 
@@ -1845,8 +1800,7 @@ XRAY_API int64_t xrt_native_host_directory_open(const XrtManagedHeader *path, ui
     int64_t token = 0;
     XrOsIoStatus status = xrt_host_directory_open((XrOsPathSpan){text->bytes, text->length}, &token);
     if (status != XR_OS_IO_OK) {
-        if (status == XR_OS_IO_CANCELLED) native_host_cancel(xrt_exec_current(), source);
-        else native_host_fatal(xrt_exec_current(), status, source);
+        if (!xrt_host_io_withdrawn(status)) native_host_fatal(xrt_exec_current(), status, source);
         return 0;
     }
     return token;
@@ -1879,10 +1833,7 @@ XRAY_API XrtManagedHeader *xrt_native_host_directory_next(const XrtNativeDirecto
     /* A refused read is an empty entry with the reason recorded; the end of
      * the directory is one without. */
     if (host == XR_OS_IO_END || host == XR_OS_IO_IO) return NULL;
-    if (host == XR_OS_IO_CANCELLED) {
-        native_host_cancel(exec, source);
-        return NULL;
-    }
+    if (xrt_host_io_withdrawn(host)) return NULL;
     if (host != XR_OS_IO_OK) native_host_fatal(exec, host, source);
     status = xrt_string_backing_create(types, name.text.bytes, name.text.length, 0, &made);
     xrt_host_directory_name_drop(&name);
@@ -1893,23 +1844,8 @@ XRAY_API XrtManagedHeader *xrt_native_host_directory_next(const XrtNativeDirecto
 XRAY_API bool xrt_native_host_directory_close(int64_t token, uint32_t source) {
     bool closed = false;
     XrOsIoStatus status = xrt_host_directory_close(token, &closed);
-    if (status != XR_OS_IO_OK) {
-        if (status == XR_OS_IO_CANCELLED) native_host_cancel(xrt_exec_current(), source);
-        else native_host_fatal(xrt_exec_current(), status, source);
-        return false;
-    }
-    return closed;
-}
-
-XRAY_API void xrt_native_host_directory_cleanup_close(int64_t token, uint32_t source) {
-    bool closed = false;
-    XrOsIoStatus status = xrt_host_directory_cleanup_close(token, &closed);
     if (status != XR_OS_IO_OK) native_host_fatal(xrt_exec_current(), status, source);
-}
-
-XRAY_API void xrt_native_host_directory_cleanup_poll(uint32_t source) {
-    const XrtHostExecutionControl *control = xrt_execution_host_control();
-    if (control && !control->current(control->context)) native_host_cancel(xrt_exec_current(), source);
+    return closed;
 }
 
 XRAY_API XrtManagedHeader *xrt_native_host_file_standard(uint32_t callable,
@@ -1930,8 +1866,7 @@ XRAY_API bool xrt_native_host_file_flush(uint32_t callable, const XrtValueImage 
     XrtBoundClass binding = native_class(exec, image, type, source);
     bool flushed = false;
     XrOsIoStatus status = xrt_host_file_flush(binding, owner, &flushed, source);
-    if (status == XR_OS_IO_CANCELLED) native_host_cancel(exec, source);
-    else if (status != XR_OS_IO_OK)
+    if (status != XR_OS_IO_OK && !xrt_host_io_withdrawn(status))
         native_host_fatal(exec, status, source);
     return flushed;
 }
@@ -1954,8 +1889,7 @@ XRAY_API int64_t xrt_native_host_file_write(uint32_t callable, const XrtNativeFi
     int64_t count = 0;
     XrtHostFileWriteInput input = {call->file, call->data, call->offset};
     XrOsIoStatus status = xrt_host_file_write(binding, xr_native_host_shape(callable), input, &count, source);
-    if (status == XR_OS_IO_CANCELLED) native_host_cancel(exec, source);
-    else if (status != XR_OS_IO_OK)
+    if (status != XR_OS_IO_OK && !xrt_host_io_withdrawn(status))
         native_host_fatal(exec, status, source);
     return count;
 }
@@ -2773,12 +2707,15 @@ static XrtManagedStatus native_class_array_push(XrtValueRoot *owner, const XrtNa
     XrtManagedStatus status = native_class_array_edit(owner, field, &access, &types);
     return status == XRT_MANAGED_OK ? xrt_class_array_field_push(&access, types, item) : status;
 }
-XRAY_API XrtManagedStatus xrt_native_class_array_field_shift_i64_checked(const XrtNativeClassField *field,
-    XrtArrayI64Shift *output, uint32_t source) {
+XRAY_API XrtArrayI64Shift xrt_native_class_array_field_shift_i64(const XrtNativeClassField *field,
+    uint32_t source) {
+    XrtArrayI64Shift taken = {0};
     XrtClassFieldAccess access = {0};
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = native_class_array_edit(xrt_value_root_active(), field, &access, &types);
-    return status == XRT_MANAGED_OK ? xrt_class_array_field_shift_i64(&access, types, output, source) : status;
+    if (status == XRT_MANAGED_OK) status = xrt_class_array_field_shift_i64(&access, types, &taken);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
+    return taken;
 }
 XRAY_API XrtManagedStatus xrt_native_class_array_field_push_checked(const XrtNativeClassField *field,
     int64_t item) {
@@ -3194,11 +3131,7 @@ XRAY_API XrtManagedHeader *xrt_native_host_string_create(uint32_t callable, uint
     XrOsIoPolicy policy = xrt_host_io_policy(values->billing);
     char *text = NULL;
     XrOsIoStatus host = xr_os_io_hostname(&policy, &text);
-    if (host != XR_OS_IO_OK) {
-        if (host == XR_OS_IO_CANCELLED) native_host_cancel(exec, source);
-        else native_host_fatal(exec, host, source);
-        return NULL;
-    }
+    if (host != XR_OS_IO_OK) native_host_fatal(exec, host, source);
     XR_CHECK(text, "the successful host query owns a terminated String");
     /* The String descriptor is published with the backing family on first use. */
     const XrtBackingTypes *types = NULL;

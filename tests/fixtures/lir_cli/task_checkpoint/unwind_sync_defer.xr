@@ -1,13 +1,11 @@
 fn stop(n: i64) {
     defer {
         print(4)
-        Task.checkCancelled()
         print(n)
-        Task.checkCancelled()
         print(5)
     }
     const text = "kept-" + string(n)
-    Task.checkCancelled()
+    Task.checkpoint()
     print(text)
 }
 const (tx, rx) = Channel<i64>(0)

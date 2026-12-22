@@ -2,7 +2,7 @@ import time
 
 fn waiting(ready: Sender<i64>) -> i64 {
     defer {
-        Task.checkCancelled()
+        Task.checkpoint()
         print("masked")
     }
     ready.send(1)

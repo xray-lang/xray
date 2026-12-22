@@ -12,7 +12,7 @@ fn example() {
         print(await t)
         print(5)
     }
-    Task.checkCancelled()
+    Task.checkpoint()
     print(1)
 }
 example()

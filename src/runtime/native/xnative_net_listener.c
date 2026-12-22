@@ -185,12 +185,11 @@ XR_FUNC XrtManagedStatus xrt_listener_set_deadline(XrtManagedHeader *header, con
     return XRT_MANAGED_OK;
 }
 
-/* Observe cancellation without overriding a lexical cleanup mask. The
- * caller retires any unpublished owner before publishing the captured cause. */
-static bool listener_cancelled(uint32_t source, XrtTaskResult *task) {
+/* Opening is synchronous: a withdrawn host refuses it, and a cancelled task
+ * learns of its request where it next may suspend. */
+static bool listener_withdrawn(void) {
     const XrtHostExecutionControl *host = xrt_execution_host_control();
-    return (xrt_sched_cancel_due(xrt_execution_tasks()) && xrt_native_task_take_cancel(source, task)) ||
-        (host && !host->current(host->context));
+    return host && !host->current(host->context);
 }
 
 static XrtManagedStatus listener_prepare(XrtBoundClass binding, XrtManagedHeader **owner) {
@@ -219,7 +218,7 @@ static bool listener_open_socket(XrtManagedHeader *owner, XrtListenerOptions opt
     return true;
 }
 
-XR_FUNC XrtManagedStatus xrt_listener_open(XrtBoundClass binding, XrtListenerOptions options, uint32_t source,
+XR_FUNC XrtManagedStatus xrt_listener_open(XrtBoundClass binding, XrtListenerOptions options,
     XrtManagedHeader **empty) {
     XrtValueRoot *values = xrt_value_root_active();
     XRT_PROVEN(empty && !*empty && values && xrt_native_values_existing_root(values) &&
@@ -230,27 +229,14 @@ XR_FUNC XrtManagedStatus xrt_listener_open(XrtBoundClass binding, XrtListenerOpt
     if (status != XRT_MANAGED_OK) return status;
     XRT_PROVEN(billing == binding.ops->billing, "a listener class belongs to its own execution");
     XrtManagedHeader *owner = NULL;
-    XrtTaskResult cancellation = {0};
-    bool cancelled = listener_cancelled(source, &cancellation);
-    bool opened = false;
-    if (!cancelled && options.port >= 0 && options.port <= UINT16_MAX && options.backlog > 0) {
+    if (options.port >= 0 && options.port <= UINT16_MAX && options.backlog > 0) {
         status = listener_prepare(binding, &owner);
-        if (status == XRT_MANAGED_OK && !(cancelled = listener_cancelled(source, &cancellation))) {
-            opened = listener_open_socket(owner, options);
-            cancelled = listener_cancelled(source, &cancellation);
+        if (status == XRT_MANAGED_OK && !listener_withdrawn() && listener_open_socket(owner, options)) {
+            *empty = owner;
+            owner = NULL;
         }
     }
-    if (status == XRT_MANAGED_OK && !cancelled && opened) {
-        *empty = owner;
-        owner = NULL;
-    }
     xrt_managed_drop(owner);
-    if (cancelled) {
-        if (cancellation.kind == XRT_TASK_CANCELLED)
-            (void)xrt_native_task_result_status(cancellation, source);
-        else
-            (void)xrt_fail_cancel(xrt_exec_current(), source);
-    }
     return status;
 }
 

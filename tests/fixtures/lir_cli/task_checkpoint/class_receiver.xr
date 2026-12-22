@@ -16,14 +16,14 @@ final class Gate {
         var cleanupValue = -1
         defer {
             this._busy.store(false, Ordering.Release)
-            Task.checkCancelled()
+            Task.checkpoint()
             this._cleanupValue.store(cleanupValue, Ordering.Release)
             if (!this._busy.load(Ordering.Acquire)) { print(this._cleanupValue.load(Ordering.Acquire)) }
         }
         cleanupValue = 41
         this._started.store(true, Ordering.Release)
         while (!this._proceed.load(Ordering.Acquire)) {}
-        Task.checkCancelled()
+        Task.checkpoint()
         print(99)
     }
 }

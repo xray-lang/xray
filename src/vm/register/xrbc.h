@@ -138,14 +138,11 @@
     X(TASK_AWAIT, ABC) \
     X(TASK_RELEASE, A) \
     X(TASK_UNWIND_RELEASE, A) \
-    X(SLEEP, AB) \
+    X(SLEEP, ABC) \
     X(SCOPE_BEGIN, AB) \
     X(SCOPE_MEMBER, AB) \
     X(SCOPE_JOIN, A) \
     X(TASK_CANCEL, A) \
-    X(TASK_CHECK_CANCELLED, NONE) \
-    X(TASK_BEGIN_CANCEL_UNWIND, A) \
-    X(TASK_RAISE_CANCEL, NONE) \
     X(CHANNEL_SEND_RAISE, NONE) \
     X(SLEEP_GUARD, ABC) \
     X(SLEEP_RAISE, NONE) \
@@ -319,7 +316,7 @@ static inline bool xr_rbc_op_is_held(uint32_t op) {
 }
 
 static inline bool xr_rbc_op_is_exit(uint32_t op) {
-    return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_ARITHMETIC_PANIC || op == XR_RBC_TASK_RAISE_CANCEL ||
+    return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_ARITHMETIC_PANIC ||
         op == XR_RBC_CHANNEL_SEND_RAISE || op == XR_RBC_SLEEP_RAISE || op == XR_RBC_TASK_AWAIT_RAISE || op == XR_RBC_TASK_AWAIT_RAISE_BORROWED ||
         op == XR_RBC_SCOPE_RAISE_DRAINED || op == XR_RBC_SCOPE_RAISE_OPEN ||
         op == XR_RBC_TEST_RAISE_DEADLINE ||

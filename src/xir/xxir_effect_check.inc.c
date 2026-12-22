@@ -81,7 +81,7 @@ typedef struct EffectCheckNode {
     bool cell, escaping, weaken, erased, callable_opaque, callable_input, storable_value, module_cell;
     uint32_t suspend_reason[2], suspend_call[2], suspend_parameter[2], suspend_instruction[2], suspend_distance[2], suspend_order[2];
     uint8_t cell_use, origin, bound, closed, suspend_bound, root_seed, suspend_seed;
-    bool task_creation, sync_cancel, sync_cancel_capture, restricted, conversion, type_bound, refined_type_bound;
+    bool task_creation, restricted, conversion, type_bound, refined_type_bound;
     uint8_t refined_conversion;
     bool queued, deferred, cell_parameter, spawn, tuple, capture_contents, access_denied, value_upper, contents_value;
     /* A call through a value stays open until every target is linked. */
@@ -152,7 +152,7 @@ typedef struct EffectCheckCall {
     uint32_t target, first, count, next, instruction, output;
     uint32_t environment;
     uint32_t type_first, type_count;
-    uint32_t suspend_actuals, sync_cancel_actuals;
+    uint32_t suspend_actuals;
     uint32_t protected_callback; /* One-based, closed direct function identity. */
     XrXirType json_parse_result;
     uint8_t protocol;
@@ -847,7 +847,7 @@ static bool effect_check_call_record(EffectCheckBuild *build, uint32_t output, E
     call.output = output;
     call.class_ref_argument = call.protocol == 1 &&
         effect_check_class_ref_argument(effect_check_types_read(build), roots->node[output].type);
-    call.suspend_actuals = call.sync_cancel_actuals = UINT32_MAX;
+    call.suspend_actuals = UINT32_MAX;
     call.suspend_projected = false;
     roots->call[index] = call;
     if (roots->node[output].last_call == UINT32_MAX) roots->node[output].calls = index;
@@ -1262,10 +1262,6 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
     if (op->op == XR_XIR_LOCAL_UNINIT) return true;
     bool callable = effect_check_callable_result(build->module->types, op->type);
     switch (op->op) {
-    case XR_XIR_TASK_CHECK_CANCELLED:
-        /* An explicit checkpoint can cancel a nosuspend body without parking. */
-        build->roots->node[row.root].sync_cancel = true;
-        return true;
     case XR_XIR_GO: case XR_XIR_SCOPED_GO: case XR_XIR_GO_MAIN: case XR_XIR_SCOPED_GO_MAIN:
     case XR_XIR_GO_BACKGROUND: case XR_XIR_GO_MAIN_BACKGROUND:
     case XR_XIR_GO_PINNED: case XR_XIR_SCOPED_GO_PINNED: case XR_XIR_GO_PINNED_BACKGROUND: {
@@ -1523,7 +1519,6 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
         if (error == XR_XIR_UNIT) return XR_XIR_BAD_TYPE;
         build->roots->function[f].throws = error == XR_XIR_NEVER ? XR_XIR_EFFECT_NONE : XR_XIR_EFFECT_MAY;
         row.default_callback = build->roots->function[f].default_callback;
-        if (xr_native_host_may_cancel(row.native_callable)) build->roots->node[row.root].sync_cancel = true;
         if (identity && identity->functions && (xir_os_native_suspends(identity->functions[f].native_callable) ||
             xir_net_native_suspends(identity->functions[f].native_callable)))
             effect_check_suspend_seed(build->roots, row.root, 2, UINT32_MAX);
@@ -2403,49 +2398,6 @@ static void effect_check_call_precision(EffectCheckedRoots *roots, uint32_t node
             roots->call[c].fixed_effects = true;
 }
 
-/* Callable parameters may reach synchronous cancellation points. A
- * captured reference can be narrower when every binding is known. Cleanup
- * Cells are projected at exit, because a later write can change the target. */
-static void effect_check_indirect_sync_cancel(EffectCheckedRoots *roots, const EffectCheckPending *pending) {
-    if (pending->linked) return;
-    const EffectCheckFunction *owner = &roots->function[pending->function];
-    EffectCheckNode *receiver = &roots->node[pending->receiver];
-    if (pending->receiver - owner->first < owner->capture_count &&
-        pending->remainder == XIR_EXECUTION_REMAINDER_PARAMETER) {
-        if (owner->cleanup) {
-            receiver->sync_cancel_capture = true;
-            return;
-        }
-        if (receiver->bindings != UINT32_MAX) {
-            for (uint32_t b = receiver->bindings; b != UINT32_MAX; b = roots->binding[b].next) {
-                const EffectCheckNode *value = &roots->node[roots->binding[b].source];
-                if (value->aliases != UINT32_MAX || value->calls == UINT32_MAX ||
-                    roots->call[value->calls].protocol != 1) {
-                    roots->node[pending->node].sync_cancel = true;
-                    return;
-                }
-            }
-            receiver->sync_cancel_capture = true;
-            return;
-        }
-    }
-    if (owner->cleanup && receiver->aliases != UINT32_MAX &&
-        pending->remainder == XIR_EXECUTION_REMAINDER_OPAQUE) {
-        uint32_t source = UINT32_MAX;
-        for (uint32_t a = receiver->aliases; a != UINT32_MAX; a = roots->alias[a].next) {
-            if (!roots->alias[a].suspension) continue;
-            if (source != UINT32_MAX) {source = UINT32_MAX; break;}
-            source = roots->alias[a].source;
-        }
-        if (source != UINT32_MAX && source - owner->contents < owner->capture_count &&
-            roots->node[source].capture_contents) {
-            roots->node[source].sync_cancel_capture = true;
-            return;
-        }
-    }
-    roots->node[pending->node].sync_cancel = true;
-}
-
 /* Physical candidates were linked before HIR consumed the graph. Precision is
  * selected only afterward, without changing the actual execution relation. */
 static XrXirStatus effect_check_effect_projection(EffectCheckBuild *build) {
@@ -2475,7 +2427,6 @@ static XrXirStatus effect_check_effect_projection(EffectCheckBuild *build) {
         build->status = xir_execution_resolve_effect_site(roots, &site,
             effect_check_precise_capture, &resolve, &complete, &remainder);
         if (build->status != XR_XIR_OK) return build->status;
-        effect_check_indirect_sync_cancel(roots, pending);
         if (!complete || resolve.foreign) roots->node[pending->node].access_open = true;
         if ((!complete || resolve.foreign) && pending->result != UINT32_MAX)
             effect_check_derived_seed(roots, pending->result,
@@ -2673,7 +2624,6 @@ static XrXirStatus effect_check_link(EffectCheckBuild *build) {
                 !effect_check_suspend_arguments(build, pending->node, signature,
                     pending->argument_first, pending->argument_count)) goto done;
         } else if (pending->kind == EFFECT_CHECK_REQUIREMENT) {
-            roots->node[pending->node].sync_cancel = true;
             const XrXirInterfaceTable *table = effect_check_types_read(build)->interfaces;
             signature = xr_xir_callable_signature(effect_check_types_read(build),
                 table->declarations[pending->selector].methods[pending->member].signature);
@@ -2682,7 +2632,6 @@ static XrXirStatus effect_check_link(EffectCheckBuild *build) {
                 effect_check_suspend_seed(roots, pending->node, 1, pending->instruction);
         } else {
             signature = xr_xir_callable_signature(effect_check_types_read(build), pending->result_type);
-            if (signature) roots->node[pending->node].sync_cancel = true;
             if (signature && !(signature->flags & XR_XIR_CALLABLE_NO_SUSPEND))
                 effect_check_suspend_seed(roots, pending->node, 1, pending->instruction);
         }
@@ -2839,17 +2788,11 @@ static bool effect_check_package_dispatch_merge(EffectCheckedRoots *roots, uint3
 }
 
 static bool effect_check_control_merge(EffectCheckedRoots *roots, uint32_t target,
-    uint32_t source, bool application) {
+    uint32_t source) {
     EffectCheckNode *to = &roots->node[target];
     const EffectCheckNode *from = &roots->node[source];
     bool changed = from->task_creation && !to->task_creation;
     to->task_creation |= from->task_creation;
-    /* Non-escaping parameters participate in suspension even when unused.
-     * Host withdrawal follows execution, not a bare argument binding. */
-    if (application && from->sync_cancel && !to->sync_cancel) {
-        to->sync_cancel = true;
-        changed = true;
-    }
     return changed;
 }
 
@@ -2870,26 +2813,8 @@ static bool effect_check_suspend_merge(EffectCheckedRoots *roots, uint32_t targe
     for (uint32_t bit = 0; bit < 2; ++bit)
         if (from[0] & (UINT64_C(1) << bit))
             changed |= effect_check_suspend_reason(roots, target, source, call, parameter, instruction, bit);
-    changed |= effect_check_control_merge(roots, target, source, parameter == UINT32_MAX);
+    changed |= effect_check_control_merge(roots, target, source);
     return changed;
-}
-
-static bool effect_check_cleanup_sync_cancel(const EffectCheckedRoots *roots,
-    const EffectCheckFunction *callee, const EffectCheckCall *call) {
-    for (uint32_t p = 0; p < call->count; ++p) {
-        bool contents = roots->node[callee->contents + p].sync_cancel_capture;
-        if (!contents && !roots->node[callee->first + p].sync_cancel_capture) continue;
-        uint32_t term = contents ? callee->parameters + p : p;
-        bool known = false;
-        for (uint32_t a = call->sync_cancel_actuals; a != UINT32_MAX; a = roots->suspend_actual[a].next) {
-            EffectCheckSuspendActual actual = roots->suspend_actual[a];
-            if (actual.parameter != term) continue;
-            known = true;
-            if (roots->node[actual.source].sync_cancel) return true;
-        }
-        if (!known) return true;
-    }
-    return false;
 }
 
 static bool effect_check_suspend_apply(EffectCheckedRoots *roots, uint32_t output, uint32_t index) {
@@ -2897,12 +2822,8 @@ static bool effect_check_suspend_apply(EffectCheckedRoots *roots, uint32_t outpu
     const EffectCheckFunction *callee = &roots->function[roots->node[call.target].function];
     if (call.protocol == EFFECT_CALL_WORKER_SPAWN || call.protocol == EFFECT_CALL_MAIN_SPAWN ||
         (call.target == callee->result && !call.default_result)) return false;
-    if (call.fixed_effects) return effect_check_control_merge(roots, output, call.target, true);
+    if (call.fixed_effects) return effect_check_control_merge(roots, output, call.target);
     bool changed = effect_check_suspend_merge(roots, output, call.target, index, UINT32_MAX, UINT32_MAX, false);
-    if (call.protocol == 4 && !roots->node[output].sync_cancel && effect_check_cleanup_sync_cancel(roots, callee, &call)) {
-        roots->node[output].sync_cancel = true;
-        changed = true;
-    }
     const uint64_t *from = effect_check_suspend_bits(roots, call.target);
     for (uint32_t w = 0; w < callee->words; ++w) {
         uint64_t terms = from[w];
@@ -2977,11 +2898,6 @@ static bool effect_check_evaluate(EffectCheckedRoots *roots, uint32_t node) {
     for (uint32_t b = roots->node[node].bindings; b != UINT32_MAX; b = roots->binding[b].next) {
         uint32_t source = roots->binding[b].source;
         uint8_t actual = roots->node[source].closed;
-        if (roots->node[node].sync_cancel_capture && !roots->function[roots->node[node].function].cleanup &&
-            roots->node[source].sync_cancel && !roots->node[node].sync_cancel) {
-            roots->node[node].sync_cancel = true;
-            changed = true;
-        }
         mask |= actual;
         if (roots->node[node].capture_contents) {
             uint64_t before = effect_check_bits(roots, node)[0];

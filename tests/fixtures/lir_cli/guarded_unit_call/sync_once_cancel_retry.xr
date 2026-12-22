@@ -12,7 +12,7 @@ fn owner() {
         while (!abandon.load(Ordering.Acquire)) {
             Task.yieldNow()
         }
-        Task.checkCancelled()
+        Task.checkpoint()
         assert(false, "cancelled owner returned")
     })
 }

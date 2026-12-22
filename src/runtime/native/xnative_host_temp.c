@@ -177,7 +177,6 @@ XR_FUNC XrtHostTempResult xrt_execution_temp_result(XrtExec *exec,
     /* On an unresolved rollback the process still owns the directory handle.
      * A host must never receive it as a recoverable guest outcome. */
     if (retry) xrt_fatal_temp(exec, source_id);
-    if (result.host == XR_OS_IO_CANCELLED) (void)xrt_fail_cancel(exec, source_id);
     return result;
 }
 
@@ -186,13 +185,11 @@ XR_FUNC XrtStatus xrt_execution_temp_path(XrtExec *exec, const XrtManagedHeader 
     const XrtHostExecutionControl *control = xrt_execution_host_control();
     XrtHostTempResult result = xrt_execution_temp_result(exec, root, directory, path,
         control ? control->current : NULL, control ? control->context : NULL, source, empty);
-    /* A cancelled publication already installed its cancellation record. */
-    if (exec->status != XRT_STATUS_OK) return exec->status;
     if (result.managed != XRT_MANAGED_OK) xrt_fatal_managed(exec, result.managed, source);
     /* A missing receiver and a transport allocation failure cannot promise
      * an empty optional. Only an ordinary host refusal yields None. */
     if (result.host == XR_OS_IO_UNSUPPORTED) xrt_fatal_status(exec, XR_XIR_VALUE_UNSUPPORTED, source);
-    if (result.host != XR_OS_IO_OK)
+    if (result.host != XR_OS_IO_OK && !xrt_host_io_withdrawn(result.host))
         xrt_fatal_status(exec, xrt_host_io_failure(result.host), source);
     return XRT_STATUS_OK;
 }

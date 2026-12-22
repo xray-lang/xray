@@ -1,0 +1,21 @@
+// One worker, and a computation that never waits: its checkpoints let the timer
+// run that ends the sleep, and then deliver the request.
+import time
+
+fn compute() -> i64 {
+    var rounds = 0
+    while (true) {
+        rounds = rounds + 1
+        Task.checkpoint()
+    }
+    return rounds
+}
+
+fn run() {
+    var job = go compute()
+    time.sleep(5)
+    job.cancel()
+    print(job.awaitResult().ordinal)
+}
+
+run()

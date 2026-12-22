@@ -42,6 +42,9 @@ enum { SCHED_MONITOR_DEEP = 1u, SCHED_MONITOR_CALLS = 2u, SCHED_MONITOR_PARKED =
  * while work waits and no processor is free, the monitor puts one more
  * processor into circulation for it, at most one per base processor. */
 #define SCHED_LONG_NS UINT64_C(10000000)
+/* How long a step that passes checkpoints keeps its processor before one of
+ * them yields it to the timers and tasks that wait. */
+#define SCHED_TURN_NS UINT64_C(1000000)
 /* A core whose processor count follows the CPU limit has the monitor read
  * the limit again this often. */
 #define SCHED_QUOTA_NS UINT64_C(1000000000)
@@ -180,6 +183,9 @@ typedef struct XrtRunner {
     /* Only this runner's thread uses these. stole counts the tasks its last
      * theft took, 0 once a search found nothing. */
     bool spinning, entry;
+    /* The step whose turn the last checkpoint measured, and since when. */
+    uint32_t turn_step;
+    uint64_t turn_since;
     /* Under the lock: a worker that gave its processor back from its own
      * loop and has yet to wait as a spare. */
     bool parking;

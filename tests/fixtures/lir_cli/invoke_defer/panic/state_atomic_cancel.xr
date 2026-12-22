@@ -7,7 +7,7 @@ fn play(wire: Sender<string>) {
     print(active.load())
     ready.store(true)
     while (!leave.load()) {}
-    Task.checkCancelled()
+    Task.checkpoint()
     print("completed")
 }
 const (tx, rx) = Channel<string>(1)

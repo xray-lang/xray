@@ -253,6 +253,8 @@ XR_FUNC XrtTaskWait xrt_channel_park_wait(XrtParkRevoke, const void *context, ui
 XR_FUNC void xrt_sched_put(XrtScheduler *, XrtTask *, bool next);
 /* Wakes the entry thread for the root's own wakeup or an unobserved panic. */
 XR_FUNC void xrt_sched_wake_root(XrtScheduler *);
+/* True when the current step ran for a whole turn since its first checkpoint. */
+XR_FUNC bool xrt_sched_turn_spent(XrtScheduler *);
 static inline void xrt_sched_enqueue(XrtScheduler *s, XrtTask *t) {
     xrt_sched_put(s, t, false);
 }

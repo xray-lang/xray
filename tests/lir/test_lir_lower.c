@@ -663,7 +663,7 @@ static void dynamic_division_owners(const char *text, unsigned minimum_owners) {
                 if (v.op == XR_LIR_DIV || v.op == XR_LIR_REM) {
                     CHECK(v.type == XR_LIR_I64 && v.source.path && v.source.line && v.source.column);
                     ++operations;
-                    CHECK(!view.may_cancel && !v.edge_count && i + 1 < bv.instruction_count);
+                    CHECK(!view.may_suspend && !v.edge_count && i + 1 < bv.instruction_count);
                     owners += synchronous_owners(output.module, block, i, bv.instruction_count);
                 }
             }
@@ -715,7 +715,7 @@ static void call_edges(const char *text, unsigned expected, unsigned expected_ow
                 XrLirFunctionView callee;
                 OK(xr_lir_function_view(output.module, (XrLirFunction){output.module, v.callee}, &callee));
                 if (callee.kind != XR_LIR_FUNCTION_DEFINITION) continue;
-                CHECK(!view.may_cancel && !callee.may_cancel && !v.edge_count);
+                CHECK(!view.may_suspend && !callee.may_suspend && !v.edge_count);
                 owners += synchronous_owners(output.module, block, i, bv.instruction_count);
                 ++calls;
             }
@@ -750,10 +750,10 @@ static void invoke_dispatches(const char *text, unsigned expected, unsigned expe
             OK(xr_lir_block_view(output.module, block, &bv));
             OK(xr_lir_instruction_view(output.module, block, bv.instruction_count - 1, &term));
             if (term.op != XR_LIR_INVOKE) continue;
-            CHECK(!view.may_cancel && term.edge_count == 2);
+            CHECK(!view.may_suspend && term.edge_count == 2);
             XrLirFunctionView callee;
             OK(xr_lir_function_view(output.module, (XrLirFunction){output.module, term.callee}, &callee));
-            CHECK(callee.may_error && !callee.may_cancel && callee.error);
+            CHECK(callee.may_error && !callee.may_suspend && callee.error);
             XrLirBlock target = {output.module, function.id, term.edges[1].target};
             XrLirBlockView tv;
             XrLirInstructionView first;
@@ -794,7 +794,7 @@ static void await_assertion_dispatch(void) {
             XrLirBlockData *block = &f->blocks[b];
             XrLirInstructionView *term = &block->instructions[block->instruction_count - 1].view;
             if (term->op != XR_LIR_TASK_AWAIT) continue;
-            CHECK(f->may_cancel && xr_lir_await_error(term) && xr_lir_invoke_dispatch(f, term->edges[1].target));
+            CHECK(f->may_suspend && xr_lir_await_error(term) && xr_lir_invoke_dispatch(f, term->edges[1].target));
             XrLirBlockData *dispatch = &f->blocks[term->edges[1].target - 1];
             CHECK(dispatch->instruction_count == 2 && dispatch->parameter_count == 1);
             XrLirInstructionView *read = &dispatch->instructions[0].view;
@@ -1864,7 +1864,7 @@ static void direct_empty_array_contract(void) {
         for (uint32_t id = 1; id <= module->function_count; ++id) {
             XrLirFunctionData *body = &module->functions[id - 1];
             if (body->parameter_count != 2) continue;
-            CHECK(!body->may_cancel);
+            CHECK(!body->may_suspend);
             for (uint32_t b = 0; b < body->block_count; ++b) {
                 XrLirBlockData *block = &body->blocks[b];
                 XrLirInstructionView *ctor = NULL, *cleanup = NULL, *drop = NULL;
@@ -2282,10 +2282,10 @@ static void throwing_callable_source(void) {
     xr_lir_lowered_free(&output);
 }
 
-static void synchronous_cancel_checkpoint(void) {
+static void cancel_checkpoint(void) {
     XrLirLowered output = lower_checked_text(
-        "nosuspend fn checkpoint() { Task.checkCancelled() }\n"
-        "nosuspend fn caller() { checkpoint() }\n"
+        "fn checkpoint() { Task.checkpoint() }\n"
+        "fn caller() { checkpoint() }\n"
         "caller()\n");
     unsigned polls = 0, calls = 0;
     for (uint32_t f = 0; f < output.module->function_count; ++f) {
@@ -2294,10 +2294,10 @@ static void synchronous_cancel_checkpoint(void) {
             const XrLirBlockData *block = &body->blocks[b];
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
                 const XrLirInstructionView *op = &block->instructions[i].view;
-                if (op->op == XR_LIR_TASK_CHECK_CANCELLED) ++polls;
+                if (op->op == XR_LIR_SLEEP && op->bits == 1 && !op->operand_count) ++polls;
                 else if (op->op == XR_LIR_CALL && op->source.line == 2) ++calls;
                 else continue;
-                CHECK(body->sync_cancel && body->may_cancel && !body->may_suspend && !body->may_error);
+                CHECK(body->may_suspend && !body->may_error);
                 CHECK(i + 3 == block->instruction_count);
                 const XrLirInstructionView *read = &block->instructions[i + 1].view;
                 const XrLirInstructionView *branch = &block->instructions[i + 2].view;
@@ -2313,7 +2313,7 @@ static void synchronous_cancel_checkpoint(void) {
 
 int main(int argc, char **argv) {
     CHECK(argc == 3);
-    synchronous_cancel_checkpoint();
+    cancel_checkpoint();
     cold_task_scope();
     task_scope_guarded_operations();
     cleanup_task_observation();

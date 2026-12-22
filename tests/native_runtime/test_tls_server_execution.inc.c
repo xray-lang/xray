@@ -14,7 +14,7 @@ static XrtManagedHeader *managed_server_accept(XrtManagedRoot *root, XrtBoundCla
         .payload_alignment=_Alignof(TlsServerSlots),.owned_offsets=owned};
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter_layout(root, &layout, &frame) == XRT_MANAGED_OK);
-    CHECK(SLOT_INTO(frame, 0, xrt_listener_open(listener, (XrtListenerOptions){.backlog=8,.force_ipv4=true}, 1,
+    CHECK(SLOT_INTO(frame, 0, xrt_listener_open(listener, (XrtListenerOptions){.backlog=8,.force_ipv4=true},
         &slot_out)) == XRT_MANAGED_OK);
     XrtManagedHeader *listener_owner = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &listener_owner) == XRT_MANAGED_OK && listener_owner);

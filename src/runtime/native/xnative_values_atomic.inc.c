@@ -113,6 +113,7 @@ XRAY_API uint64_t xrt_native_atomic_f64_swap(XrtManagedHeader *owner, uint64_t b
 }
 XRAY_API bool xrt_native_atomic_f64_attempt(XrtManagedHeader *owner, uint64_t *observed, uint64_t operand,
     bool subtract, uint32_t order, uint32_t source) {
+    (void)source;
     XRT_PROVEN(!(!observed || order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_F64)),
         "atomic operands are proven by the verifier");
     XrIeeeFormat format;
@@ -121,10 +122,8 @@ XRAY_API bool xrt_native_atomic_f64_attempt(XrtManagedHeader *owner, uint64_t *o
     xr_ieee_decode(64,*observed,&left);
     xr_ieee_decode(64,operand,&right);
     uint64_t desired = xr_ieee_add_parts(&format,left,right,subtract);
-    if (atomic_compare_exchange_strong_explicit(&((NativeAtomicCell *)owner)->bits,observed,desired,
-        xr_atomic_success_order(order),xr_atomic_failure_order(order))) return true;
-    (void)xrt_native_task_checkpoint_status(source);
-    return false;
+    return atomic_compare_exchange_strong_explicit(&((NativeAtomicCell *)owner)->bits,observed,desired,
+        xr_atomic_success_order(order),xr_atomic_failure_order(order));
 }
 XRAY_API XrtManagedHeader *xrt_native_atomic_bool_new(bool value, uint32_t source) {
     return native_atomic_new(xrt_exec_current(), (AtomicInitial){XRT_VALUE_ATOMIC_BOOL,value},source);

@@ -340,7 +340,7 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
     bool class_push=a.operation==XR_RBC_VALUE_CLASS_ARRAY_PUSH, class_write=a.operation==XR_RBC_VALUE_CLASS_ARRAY_WRITE;
     bool class_repeat=a.operation==XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES;
     bool class_set = a.operation == XR_RBC_VALUE_CLASS_ARRAY_SET;
-    bool shift = a.operation == XR_RBC_VALUE_CLASS_ARRAY_SHIFT_I64 || a.operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64;
+    bool shift = a.operation == XR_RBC_VALUE_CLASS_ARRAY_SHIFT_I64;
     bool clear = a.operation == XR_RBC_VALUE_CLASS_REFERENCE_CLEAR;
     bool scalar_write=a.operation==XR_RBC_VALUE_CLASS_SCALAR_WRITE, string_write=a.operation==XR_RBC_VALUE_CLASS_STRING_WRITE;
     bool sum_new=a.operation==XR_RBC_VALUE_SUM_NEW, sum_tag=a.operation==XR_RBC_VALUE_SUM_TAG;

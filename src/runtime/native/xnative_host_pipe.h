@@ -39,11 +39,10 @@ typedef struct XrtHostPipeOpenResult {
     int64_t read_token, write_token;
 } XrtHostPipeOpenResult;
 
-/* Zero tokens with successful statuses are an ordinary refusal. A failed
- * rollback remains owned by the resource Root. The caller may retire its
- * own resources before reporting the saved failure at its original source. */
+/* Zero tokens with successful statuses, or with a cancelled host status when
+ * the host withdrew, are an ordinary refusal. A failed rollback remains owned
+ * by the resource Root. */
 XR_FUNC XrtHostPipeOpenResult xrt_host_pipe_open(uint32_t source_id);
-XR_FUNC bool xrt_host_pipe_open_failed(const XrtHostPipeOpenResult *);
 
 struct XrtValueRoot;
 /* Stage stable C-only aliases in stdin, stdout, stderr order. Authenticate

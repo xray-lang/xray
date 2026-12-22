@@ -129,7 +129,7 @@ static void managed_realpath_projection(void) {
         {.raw="\\\\?\\Volume{1234}\\file", .expected="\\\\?\\Volume{1234}\\file"},
         {.raw=NULL},
         {.host_status=XR_OS_IO_IO, .failure=XR_XIR_VALUE_IO},
-        {.host_status=XR_OS_IO_CANCELLED, .failure=XR_XIR_VALUE_CANCELLED},
+        {.host_status=XR_OS_IO_CANCELLED},
         {.raw="\\\\?\\C:\\file", .fail_projection=true, .failure=XR_XIR_VALUE_OOM},
     };
     XrtLocationOwner *owner = locations("realpath.xr");

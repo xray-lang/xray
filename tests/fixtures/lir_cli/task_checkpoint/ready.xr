@@ -1,4 +1,4 @@
-nosuspend fn check() { Task.checkCancelled() }
+fn check() { Task.checkpoint() }
 fn child() -> i64 { return 1 }
 fn example() {
     const t = go child()

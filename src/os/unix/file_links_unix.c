@@ -47,7 +47,6 @@ XR_FUNC XrOsIoStatus xr_os_io_path_symlink(const XrOsIoPolicy *policy,
         if (!changed) io_status(&io,io_errno_refused(errno));
     }
     io_free(&io,name);io_free(&io,target);
-    if (io.status==XR_OS_IO_OK) (void)file_links_current(policy,current,&io);
     if (io.status==XR_OS_IO_OK) *output=changed;
     return io.status;
 }

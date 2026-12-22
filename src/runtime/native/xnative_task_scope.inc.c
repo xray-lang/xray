@@ -69,27 +69,6 @@ XRAY_API XrtTaskStep xrt_native_task_end_cleanup_call(XrtTaskStep step, bool pre
     return step;
 }
 
-XRAY_API bool xrt_native_task_begin_cancel_unwind(uint32_t source) {
-    XrtScheduler *s = xrt_execution_tasks();
-    XrtTaskResult reason = {0};
-    if (!s || xrt_sched_cancel_masked(s)) return false;
-    xrt_sched_lock(s);
-    bool taken = xrt_native_task_take_cancel(source, &reason);
-    if (taken) {
-        XrtTask *t = xrt_task_current(s);
-        t->unwinding_cancel = true;
-        t->cancel_source = reason.source_id;
-    }
-    xrt_sched_unlock(s);
-    return taken;
-}
-XRAY_API void xrt_native_task_cancel_fail(uint32_t source) {
-    const XrtTask *t = xrt_task_current(xrt_execution_tasks());
-    XRT_PROVEN(t && t->unwinding_cancel, "only a task unwinding its cancellation raises it again");
-    (void)t;
-    XrtExec *exec = xrt_exec_current();
-    (void)xrt_task_result_fail(exec, (XrtTaskResult){.kind=XRT_TASK_CANCELLED}, source);
-}
 XRAY_API uint8_t xrt_native_task_checkpoint_status(uint32_t source) {
     XrtScheduler *s = xrt_execution_tasks();
     return xrt_sched_cancel_due(s) ? (uint8_t)xrt_sched_checkpoint(xrt_exec_current(), s, source) : 0;

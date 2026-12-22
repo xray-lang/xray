@@ -91,7 +91,7 @@ typedef struct LirC {
      * leaving it, so every owner stays in place across the suspension. */
     bool task_parks_frame, task_parks_aggregates, resolver, connector, tls_handshakes, pipe_transfers;
     bool track_live_values, task_services;
-    bool tasks, channels, atomics, explicit_checkpoint, guarded_await, task_arrays, task_timeouts, iterators;
+    bool tasks, channels, atomics, guarded_await, task_arrays, task_timeouts, iterators;
     /* The entry reaches go(main) or a foreign function that must run on the
      * main thread, so its root stays on the entry thread. */
     bool root_pinned;
@@ -487,6 +487,7 @@ static void c_parameter(LirC *c, uint32_t p) {
 static void c_status_leave(LirC *c, const char *indent);
 #include "xlir_c_nullable.inc.c"
 static bool c_task_step(const LirC *c, uint32_t id);
+static void c_fresh_step_call(LirC *c, uint32_t callee);
 /* A step called directly that left with a failure passes it on. */
 static void c_child_failed(LirC *c) {
     c_text(c, "      if (child.failed) {\n");
@@ -798,16 +799,10 @@ static void c_task_nullable_receive(LirC *c, const char *result, bool borrowed, 
     c_format(c, "xrt_native_task_receive_nullable_bytes(%s, %s, %u);\n", result, borrowed ? "true" : "false", site);
 }
 #include "../xir/xxir_prelude_identity.h"
-static bool c_test_deadline_guard(const LirC *c, const XrLirInstructionView *v) {
-    if (!xr_lir_test_deadlines_include(c->test_deadlines, c->function.id) ||
-        (v->op != XR_LIR_TASK_BEGIN_CANCEL_UNWIND && v->op != XR_LIR_TASK_RAISE_CANCEL)) return false;
-    const XrLirFunctionData *body = &c->request->module->functions[c->function.id - 1];
-    return !body->test_deadline_guarded || xr_lir_test_deadline_guard(v->op, v->bits);
-}
 
 #include "xlir_c_tasks.inc.c"
 static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
-    if (xr_lir_test_deadline_guard(v->op, v->bits) && !c_test_deadline_guard(c, v)) {
+    if (xr_lir_test_deadline_guard(v->op) && !xr_lir_test_deadlines_include(c->test_deadlines, c->function.id)) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "automatic deadline guard requires its selected test action");
         return;
     }
@@ -845,7 +840,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         uint32_t registering = m->functions[role - 1].cleanup_registration;
         /* The join owns every body failure until the member drain ends.
          * Only its verified landing can run the enclosing cleanups. */
-        bool guarded = v->op == XR_LIR_SCOPE_BEGIN ? v->bits == XR_LIR_SCOPE_CHECKED || f->may_cancel :
+        bool guarded = v->op == XR_LIR_SCOPE_BEGIN ? v->bits == XR_LIR_SCOPE_CHECKED || f->may_suspend :
             (xr_lir_await_landed(v) || xr_lir_await_error(v));
         if ((f->blocks[registering - 1].cleanup->frontier && !guarded) || f->cleanup_owner) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "native task scope with outer cleanup obligations");
@@ -934,8 +929,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             c_visit(c, v->callee);
             if (v->type == XR_LIR_UNIT) c->seen[v->callee - 1] |= LIR_C_UNIT_FIELD_TARGET;
         }
-        c->host_directory |= v->op == XR_LIR_HOST_DIRECTORY || v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE ||
-            v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL;
+        c->host_directory |= v->op == XR_LIR_HOST_DIRECTORY;
         return;
     }
     if (c_sum_point(v)) {
@@ -1219,7 +1213,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_ERROR_SNAPSHOT: case XR_LIR_TASK_ERROR_EXACT:
         case XR_LIR_TASK_LOCAL_LOOKUP: case XR_LIR_TASK_LOCAL_PUSH: case XR_LIR_TASK_LOCAL_POP:
         case XR_LIR_CONTEXT_CAPTURE: case XR_LIR_CONTEXT_SPREAD:
-        case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_TASK_POLL: case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_TRACK: case XR_LIR_TASK_CANCEL: case XR_LIR_TASK_CHECK_CANCELLED: case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: case XR_LIR_TASK_RAISE_CANCEL: case XR_LIR_TASK_RELEASE: case XR_LIR_TASK_UNWIND_RELEASE: case XR_LIR_TASK_IS_MAIN:
+        case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_TASK_POLL: case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_TRACK: case XR_LIR_TASK_CANCEL: case XR_LIR_TEST_BEGIN_DEADLINE_UNWIND: case XR_LIR_TEST_RAISE_DEADLINE: case XR_LIR_TASK_RELEASE: case XR_LIR_TASK_UNWIND_RELEASE: case XR_LIR_TASK_IS_MAIN:
         case XR_LIR_THREAD_JOIN: case XR_LIR_THREAD_DONE:
             if (v->op == XR_LIR_ERROR_IS || v->op == XR_LIR_ERROR_NARROW ||
                 v->op == XR_LIR_ERROR_SNAPSHOT || (v->op == XR_LIR_TASK_ERROR_EXACT && v->bits)) {
@@ -1227,8 +1221,6 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c->used_literals[(uint32_t)v->bits - 1] |= C_LITERAL_ERROR_METADATA;
             }
             if (xr_lir_task_timeout(v->op)) c->task_timeouts = true;
-            if (v->op == XR_LIR_TASK_CHECK_CANCELLED || v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND)
-                c->explicit_checkpoint = true;
             if (v->op == XR_LIR_CHANNEL_SELECT) {
                 c->channels = true;
                 c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
@@ -1275,7 +1267,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c->seen[c->function.id - 1] |= LIR_C_CHANNEL_WAIT | LIR_C_TASK_BODY;
             }
             c->runtime = true;
-            c->tasks |= !c_test_deadline_guard(c, v);
+            c->tasks |= !xr_lir_test_deadline_guard(v->op);
             if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) {
                 c_visit(c, v->callee);
                 c->seen[v->callee - 1] |= (v->bits & XR_LIR_GO_MAY_SUSPEND) ? LIR_C_STEP_WORKER : LIR_C_TASK_WORKER;
@@ -1322,14 +1314,14 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
 /* A generic callee may suspend in other uses while this caller supplies
  * synchronous arguments. Only their common cancellation path needs a check. */
 static bool c_call_may_cancel(LirC *c, const XrLirInstructionView *v) {
-    if (!c->view.may_cancel) return false;
+    if (!c->view.may_suspend) return false;
     if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) {
         XrLirCallableType signature;
         XR_CHECK(c_callable_type(c, c_value_type(c, v->operands[0]), &signature),
             "an indirect call retains its verified callable type");
-        return c->view.sync_cancel || !(signature.flags & XR_LIR_CALLABLE_NO_SUSPEND);
+        return !(signature.flags & XR_LIR_CALLABLE_NO_SUSPEND);
     }
-    return c->request->module->functions[v->callee - 1].may_cancel;
+    return c->request->module->functions[v->callee - 1].may_suspend;
 }
 static void c_admit(LirC *c) {
     uint32_t count = xr_lir_function_count(c->request->module);
@@ -2982,7 +2974,7 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
 }
 
 static void c_instruction(LirC *c, const XrLirInstructionView *v) {
-    c->leave_edge = xr_lir_cancel_point(v->op, v->bits) ? c_failure_status(c) : 0;
+    c->leave_edge = xr_lir_internal_suspend_point(v->op) ? c_failure_status(c) : 0;
     if (!c_request_poll(c))
         return;
     if (v->op == XR_LIR_PARALLEL_PLAN_LIMIT) {
@@ -3269,6 +3261,20 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_direct_error_return(c, v->operands[0]);
             return;
         }
+        /* A spawned step has no caller to land a payload in. Its task takes a
+         * copy, as it does from a worker that never waits. */
+        const uint32_t literal = c->view.task_error_literal;
+        if (literal) {
+            c_format(c, "    (void)xrt_native_worker_error_take(%s, &xrl_value_image, "
+                "xrl_error_metadata%u, sizeof(xrl_error_metadata%u), &", c_exec(c), literal, literal);
+            c_value(c, v->operands[0]);
+            c_text(c, ", sizeof(");
+            c_value(c, v->operands[0]);
+            c_text(c, "));\n");
+            c_values_leave(c, 0);
+            c_text(c, "    return (XrtTaskStep){.failed=true};\n");
+            return;
+        }
         uint32_t variants = 0;
         if (!xr_lir_fieldless_error(c->request->module, c->view.error, &variants)) {
             c_error(c, XR_LIR_C_INVALID_LIR, "step error lost its fieldless error");
@@ -3527,8 +3533,6 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_CALL: {
             XrLirFunctionView callee;
             xr_lir_function_view(c->request->module, (XrLirFunction){c->request->module, v->callee}, &callee);
-            bool masked = callee.cleanup_owner && c->explicit_checkpoint;
-            if (masked) c_text(c, "    { bool xrl_parent_mask = xrt_native_task_mask_cleanup();\n");
             c_consumed_arguments_begin(c, &callee, v);
             c_text(c, "    ");
             if (v->result)
@@ -3564,7 +3568,6 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             }
             c_text(c, ");\n");
             c_consumed_arguments_end(c, &callee);
-            if (masked) c_text(c, "    xrt_native_task_restore_cleanup_mask(xrl_parent_mask); }\n");
             if (c_call_may_cancel(c, v)) {
                 if (callee.kind == XR_LIR_FUNCTION_DEFINITION && c_root_driver(c, c->function.id) &&
                     c_root_driver(c, v->callee)) c_root_driven(c, "    ");

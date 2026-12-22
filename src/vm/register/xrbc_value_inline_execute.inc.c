@@ -160,12 +160,12 @@ static XrtManagedStatus rbc_value_sum_widen(const XrRbcModule *module,XrRbcStack
     return rbc_value_sum_store(module,stack,activation,access.result,type,snapshot);
 }
 static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcStack *stack,
-    RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source,bool *cancelled) {
+    RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     bool class_new=access.operation==XR_RBC_VALUE_CLASS_NEW, class_field=access.operation==XR_RBC_VALUE_CLASS_FIELD;
     bool class_push=access.operation==XR_RBC_VALUE_CLASS_ARRAY_PUSH, class_write=access.operation==XR_RBC_VALUE_CLASS_ARRAY_WRITE;
     bool class_repeat=access.operation==XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES;
     bool class_set = access.operation == XR_RBC_VALUE_CLASS_ARRAY_SET;
-    bool shift = access.operation == XR_RBC_VALUE_CLASS_ARRAY_SHIFT_I64 || access.operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64;
+    bool shift = access.operation == XR_RBC_VALUE_CLASS_ARRAY_SHIFT_I64;
     bool scalar_write=access.operation==XR_RBC_VALUE_CLASS_SCALAR_WRITE;
     bool clear = access.operation == XR_RBC_VALUE_CLASS_REFERENCE_CLEAR;
     bool string_write=access.operation==XR_RBC_VALUE_CLASS_STRING_WRITE;
@@ -323,21 +323,18 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
                 RbcValuePayload output;
                 status = rbc_value_payload(module, stack, (RbcValueOrigin){activation, access.result}, &output);
                 if (status != XRT_MANAGED_OK) return status;
-                if (!cancelled || !output.address || output.lanes || output.size != option->size ||
+                if (!output.address || output.lanes || output.size != option->size ||
                     option->nullable_tag >= output.size || option->nullable_payload > output.size ||
                     sizeof(int64_t) > output.size - option->nullable_payload) return XRT_MANAGED_ARGUMENT;
                 const XrtBackingTypes *types = NULL;
                 status = xrt_native_values_backings(xrt_value_root_current(source), &types);
                 if (status != XRT_MANAGED_OK) return status;
                 XrtArrayI64Shift taken = {0};
-                status = xrt_class_array_field_shift_i64(&field_access, types, &taken, source);
+                status = xrt_class_array_field_shift_i64(&field_access, types, &taken);
                 if (status != XRT_MANAGED_OK) return status;
-                *cancelled = taken.cancelled;
-                if (!taken.cancelled) {
-                    memset(output.address, 0, output.size);
-                    output.address[option->nullable_tag] = taken.present;
-                    memcpy(output.address + option->nullable_payload, &taken.value, sizeof(taken.value));
-                }
+                memset(output.address, 0, output.size);
+                output.address[option->nullable_tag] = taken.present;
+                memcpy(output.address + option->nullable_payload, &taken.value, sizeof(taken.value));
                 return XRT_MANAGED_OK;
             }
             if (class_push || class_repeat || class_set) {

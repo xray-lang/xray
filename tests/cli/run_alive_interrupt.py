@@ -23,7 +23,7 @@ CASES = {
                   "  task 1 (busy) started at {source}:10:1-10:1: running\n"),
 }
 WARNING = ("[Warning] task #1 (busy) still runs 100 ms after its cancellation, started at {source}:10:1; "
-           "call Task.checkCancelled() in its loop\n")
+           "call Task.checkpoint() in its loop\n")
 
 
 def drain(stream, buffer, until, deadline):

@@ -238,10 +238,8 @@ static inline bool xr_lir_guard_released_on_failure(XrLirOp op) {
     return xr_lir_guarded_call(op) || op == XR_LIR_GUARDED_CLASS_SLOT_READ || op == XR_LIR_GUARDED_CLASS_SLOT_WRITE;
 }
 
-enum { XR_LIR_TEST_DEADLINE_GUARD = 1 };
-static inline bool xr_lir_test_deadline_guard(XrLirOp op, uint64_t bits) {
-    return bits == XR_LIR_TEST_DEADLINE_GUARD &&
-        (op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || op == XR_LIR_TASK_RAISE_CANCEL);
+static inline bool xr_lir_test_deadline_guard(XrLirOp op) {
+    return op == XR_LIR_TEST_BEGIN_DEADLINE_UNWIND || op == XR_LIR_TEST_RAISE_DEADLINE;
 }
 
 /* A merge forwards at most this many receivers. */
@@ -409,9 +407,9 @@ typedef struct XrLirFunctionView {
      * only through its Iterator: GENERATOR_NEW binds its arguments and each
      * pull resumes it until its next GENERATOR_YIELD or its return. */
     XrLirType generator;
-    /* Business errors follow the declaration. Host revocation and explicit
-     * Task.checkCancelled() polls set sync_cancel independently of suspension. */
-    bool may_error, may_cancel, may_suspend, sync_cancel, suspend_conditional;
+    /* Business errors follow the declaration. Cancellation is delivered only
+     * where a task may suspend. */
+    bool may_error, may_suspend, suspend_conditional;
 } XrLirFunctionView;
 /* The Xray name of a function: its symbol without the identity prefix that
  * lowering adds and without the suffix of a consuming specialization. A name the
@@ -468,10 +466,9 @@ static inline bool xr_lir_task_timeout(XrLirOp op) {
 }
 
 /* MANAGED_FAILURE interpretations are shared with register bytecode.
- * SHIFT and DIRECT are bytecode modes only. */
+ * DIRECT is a bytecode mode only. */
 enum {
-    XR_LIR_MANAGED_STATUS = 0, XR_LIR_MANAGED_SHIFT = 1, XR_LIR_MANAGED_DIRECT = 2,
-    XR_LIR_MANAGED_NULL_UNWRAP = 3, XR_LIR_MANAGED_STRING_RECV = 4,
+    XR_LIR_MANAGED_STATUS, XR_LIR_MANAGED_DIRECT, XR_LIR_MANAGED_NULL_UNWRAP, XR_LIR_MANAGED_STRING_RECV,
     XR_LIR_MANAGED_MODE_COUNT
 };
 

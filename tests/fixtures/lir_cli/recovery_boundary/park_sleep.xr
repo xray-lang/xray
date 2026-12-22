@@ -11,7 +11,7 @@ fn waiting(ready: Sender<i64>) -> i64 {
         print("cleanup")
         const task = go child(40)
         print(await task)
-        Task.checkCancelled()
+        Task.checkpoint()
         print("restored")
     }
     time.sleep(10000)
