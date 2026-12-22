@@ -16,6 +16,7 @@ import acceptance_host as host
 
 NOW = ("tests/aot/filetests/link/runtime_time_symbol.xr", "tests/fixtures/canonical_run/time_now.xr")
 TEMP = "tests/fixtures/lir_cli/host_environment/temp_root.xr"
+CWD = "tests/fixtures/lir_cli/host_environment/lost_directory.xr"
 LOAD = "tests/fixtures/lir_cli/target_platform/loadavg.xr"
 PID = "tests/fixtures/lir_cli/target_platform/self_pid.xr"
 SYSTEM = "tests/fixtures/lir_cli/target_platform/system_scalar.xr"
@@ -34,7 +35,8 @@ OTHER = "310   clock_gettime(CLOCK_MONOTONIC, {tv_sec=8, tv_nsec=166666}) = 0\n"
 SYSTEM_TRACE = info(free=62) + info(free=61) + info(free=60, uptime=102) + PARENT
 OUTPUTS = {
     NOW[0]: b"1700000000000\n", NOW[1]: b"1700000000001\n",
-    PID: b"201\n", TEMP: "/tmp/路径 1\n".encode(),
+    PID: b"201\n", TEMP: "/tmp/路径 1/cwd/tmp\n".encode(),
+    CWD: "/tmp/路径 1/cwd\n".encode(),
     SYSTEM: b"262144\n62464\n102.0\n201\n",
     LOAD: b"true\n3\n0.25\n1.0\n1.25\n",
     CLOCKS: b"8000166666\n8000167\n8001\n1700000000000\n1032999999\n-1859000\n",
@@ -43,7 +45,7 @@ OUTPUTS = {
 
 def observation(key):
     first, last = dict(observer_pid=101), dict(observer_pid=101)
-    data = dict(pid=201, parent_pid=101, platform="linux", tmpdir="/tmp/路径 1",
+    data = dict(pid=201, parent_pid=101, platform="linux", tmpdir="/tmp/路径 1/cwd/tmp",
                 wall_start_ns=1_700_000_000_000_999_999, wall_end_ns=1_700_000_000_001_000_000,
                 start_ns=8_000_166_666, end_ns=8_001_000_001, before=first, after=last)
     if key == SYSTEM:
@@ -88,6 +90,12 @@ class HostOutputs(unittest.TestCase):
         self.assertFalse(host.matches(TEMP, b"/tmp\n", observation(TEMP)))
         for path in ("", "/tmp/\0", "/tmp\nother", "/tmp/\r"):
             self.assertFalse(host.matches(TEMP, path.encode() + b"\n", dict(observation(TEMP), tmpdir=path)))
+        for path in ("", "tmp", "/tmp", "/tmp/\0/tmp", "/a\nb/tmp"):
+            root = path.rpartition("/")[0]
+            self.assertFalse(host.matches(CWD, root.encode() + b"\n", dict(observation(CWD), tmpdir=path)), path)
+        self.assertFalse(host.matches(CWD, OUTPUTS[TEMP], observation(CWD)))
+        self.assertTrue(host.matches(CWD, b"C:\\w\\cwd\n",
+                                     dict(observation(CWD), platform="win32", tmpdir="C:\\w\\cwd\\tmp")))
 
     def test_wall_clock_uses_floor_of_both_boundaries(self):
         for key in NOW:

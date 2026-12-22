@@ -11,6 +11,7 @@ from typing import NamedTuple
 
 _NOW = ("tests/aot/filetests/link/runtime_time_symbol.xr", "tests/fixtures/canonical_run/time_now.xr")
 _TEMP = "tests/fixtures/lir_cli/host_environment/temp_root.xr"
+_CWD = "tests/fixtures/lir_cli/host_environment/lost_directory.xr"
 _LOAD = "tests/fixtures/lir_cli/target_platform/loadavg.xr"
 _PID = "tests/fixtures/lir_cli/target_platform/self_pid.xr"
 _SYSTEM = "tests/fixtures/lir_cli/target_platform/system_scalar.xr"
@@ -20,6 +21,7 @@ PROGRAMS = {
     _NOW[0]: "10f86f2842204e997eea7223930c45f3eecbf4005454bea3e5319d792eb27484",
     _NOW[1]: "10f86f2842204e997eea7223930c45f3eecbf4005454bea3e5319d792eb27484",
     _TEMP: "7299da75f287673633b841c282b89dedd5ff58c3e1c8c827fa483f3e0c08dfc4",
+    _CWD: "182a2df8ccbb6d9096507868bc3d6769e2425bacab48fc7a170fcafe32a55078",
     _LOAD: "c685264f6fec748e6deabc8df840ed8d75d9eafdd1f27c7c0f8e747dc705cce3",
     _PID: "50050a4464cb8a5339f5684630abad56cb6bccb1777661df082793165f5154c5",
     _SYSTEM: "18d6c185b203a7bf437c59525c7fbdac2f3ba5de355a09db45b14c5b43d0a413",
@@ -221,6 +223,10 @@ def matches(key: str, stdout: bytes, evidence: dict) -> bool:
             root = evidence["tmpdir"]
             return (isinstance(root, str) and bool(root) and not any(c in root for c in "\0\r\n")
                     and stdout == root.encode("utf-8") + b"\n")
+        if key == _CWD:
+            # The runner puts its temporary directory in the working directory.
+            root, _, name = evidence["tmpdir"].rpartition("\\" if platform == "win32" else "/")
+            return bool(root and name) and not any(c in root for c in "\0\r\n") and stdout == root.encode("utf-8") + b"\n"
         if key in _NOW:
             return _wall(_integers(stdout, 1)[0], evidence)
         if key == _LOAD:
@@ -229,6 +235,6 @@ def matches(key: str, stdout: bytes, evidence: dict) -> bool:
             return _system(stdout, evidence, first, last)
         if platform == "linux" and key == _CLOCKS:
             return _clocks(stdout, evidence, first, last)
-    except (KeyError, ValueError, TypeError, OverflowError):
+    except (AttributeError, KeyError, ValueError, TypeError, OverflowError):
         return False
     return False

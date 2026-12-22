@@ -43,6 +43,7 @@ tests/benchmarks/stdlib/regex/engine_workload.xr text eol=lf
 tests/fixtures/parallel_order/function_value_in_callback.xr text eol=lf
 tests/fixtures/parallel_order/options_from_binding.xr text eol=lf
 tests/fixtures/canonical_run/time_now.xr text eol=lf
+tests/fixtures/lir_cli/host_environment/lost_directory.xr text eol=lf
 tests/fixtures/lir_cli/host_environment/temp_root.xr text eol=lf
 tests/fixtures/lir_cli/target_platform/loadavg.xr text eol=lf
 tests/fixtures/lir_cli/target_platform/self_pid.xr text eol=lf
