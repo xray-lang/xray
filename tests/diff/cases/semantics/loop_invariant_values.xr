@@ -1,0 +1,93 @@
+// A value a loop never assigns keeps its identity through every edge, and a
+// value the loop does assign keeps each round's own copy.
+struct Grid {
+    cells: [i64; 4]
+    side: i64
+}
+
+fn invariant(n: i64) -> i64 {
+    var a = [7; 8]
+    a[1] = 8
+    var sum = 0
+    for (var i = 0; i < n; i++) { sum += a[i & 7] }
+    return sum
+}
+
+fn assigned(n: i64) -> i64 {
+    var a = [0; 8]
+    var before = a
+    for (var i = 0; i < n; i++) {
+        before = a
+        a[i & 7] = a[i & 7] + i
+    }
+    return a[1] * 100 + before[(n - 1) & 7]
+}
+
+fn swapped(n: i64) -> i64 {
+    var a = [1, 2]
+    var b = [3, 4]
+    for (var i = 0; i < n; i++) {
+        const t = a
+        a = b
+        b = t
+    }
+    return a[0] * 10 + b[1]
+}
+
+fn nested(n: i64) -> i64 {
+    var g = Grid{cells: [1, 2, 3, 4], side: 5}
+    const scale = n + 1
+    var sum = 0
+    for (var i = 0; i < n; i++) {
+        for (var j = 0; j < 3; j++) {
+            if (j == 1) { continue }
+            if (i == 2 && j == 2) { break }
+            sum += g.cells[(i + j) & 3] * scale + g.side
+        }
+        if (i == 3) { g.side = 6 }
+    }
+    return sum
+}
+
+fn chosen(flag: bool, n: i64) -> i64 {
+    var a = [1, 2, 3]
+    var b = [4, 5, 6]
+    var c = a
+    if (flag) { c = b }
+    var sum = 0
+    for (var i = 0; i < n; i++) { sum += c[i % 3] + a[i % 3] }
+    return sum
+}
+
+fn paused(n: i64) -> i64 {
+    var a = [1, 2, 3, 4]
+    const base = a[3] + n
+    var sum = 0
+    for (var i = 0; i < n; i++) {
+        Task.checkpoint()
+        sum += a[i & 3] + base
+    }
+    return sum
+}
+
+fn cleaned(n: i64) -> i64 {
+    var a = [1, 2, 3, 4]
+    var sum = 0
+    for (var i = 0; i < n; i++) {
+        defer { sum += a[i & 3] }
+        if (i % 2 == 0) { continue }
+        sum += 10
+    }
+    return sum
+}
+
+print(invariant(20))
+print(assigned(20))
+print(swapped(5))
+print(nested(6))
+print(chosen(true, 7))
+print(chosen(false, 7))
+print(paused(9))
+print(cleaned(9))
+const task = go paused(5)
+print(await task)

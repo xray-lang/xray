@@ -21,14 +21,14 @@ module {
     br ^b1(%1, %2)
   ^b1(%3: i64, %4: i64):
     %5 = icmp lt i64 %3, %0
-    condbr %5, ^b2(%3, %4), ^b3(%4)
-  ^b2(%6: i64, %7: i64):
-    %8 = add i64 %7, %6
-    %9 = const i64 1
-    %10 = add i64 %6, %9
-    br ^b1(%10, %8)
-  ^b3(%11: i64):
-    ret %11
+    condbr %5, ^b2(), ^b3()
+  ^b2:
+    %6 = add i64 %4, %3
+    %7 = const i64 1
+    %8 = add i64 %3, %7
+    br ^b1(%8, %6)
+  ^b3:
+    ret %4
   }
   func @"f2_$entry"() -> i64 {
     entry ^b0

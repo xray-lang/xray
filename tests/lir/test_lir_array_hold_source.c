@@ -545,7 +545,49 @@ static void record_push_cases(void) {
     free(printed.bytes);
 }
 
+/* How often a type appears in the block heads of one printed body. */
+static size_t block_parameters(const char *body, const char *type) {
+    size_t count = 0;
+    for (const char *at = strstr(body, "\n  ^b"); at; at = strstr(at + 1, "\n  ^b")) {
+        const char *end = strchr(at + 1, '\n');
+        CHECK(end);
+        size_t width = strlen(type);
+        for (const char *c = at; c + width <= end; ++c) count += !strncmp(c, type, width);
+    }
+    return count;
+}
+/* A binding a loop never assigns is one value, so no edge carries it: a fixed
+ * array would otherwise be copied whole on every round. The binding the loop
+ * assigns still arrives through the loop head. */
+static void loop_invariant_values(void) {
+    Text printed = held_program(
+        "fn work(n: i64) -> i64 {\n"
+        "    var a = [7; 64]\n"
+        "    a[1] = 8\n"
+        "    var step = n + 1\n"
+        "    var sum = 0\n"
+        "    for (var i = 0; i < n; i++) {\n"
+        "        for (var j = 0; j < 3; j++) { if (j == 1) { sum += a[i & 63] } else { sum += step } }\n"
+        "    }\n"
+        "    return sum\n"
+        "}\nprint(work(10))\n");
+    char *work = function_text(&printed, "func @f1_work");
+    CHECK(block_parameters(work, "[i64;64]") == 0);
+    CHECK(block_parameters(work, "i64") > 0);
+    free(work); free(printed.bytes);
+    printed = held_program(
+        "fn work(n: i64) -> i64 {\n"
+        "    var a = [7; 64]\n"
+        "    for (var i = 0; i < n; i++) { a[i & 63] = i }\n"
+        "    return a[3]\n"
+        "}\nprint(work(10))\n");
+    work = function_text(&printed, "func @f1_work");
+    CHECK(block_parameters(work, "[i64;64]") > 0);
+    free(work); free(printed.bytes);
+}
+
 int main(void) {
+    loop_invariant_values();
     record_push_cases();
     consumed_string_map_formals();
     landing_formals();

@@ -40,6 +40,10 @@ typedef struct XrLirCopyPlan {
     /* A retirement-only parameter and its explicit edge argument are
      * removed together. The projection must also remove its final drop. */
     bool (*omit_parameter)(void *, uint32_t parameter);
+    /* A nonzero result names the dominating value that every edge gives this
+     * block parameter. The parameter and its edge arguments are removed, and
+     * the copy reads that value instead. It is never itself removed. */
+    uint32_t (*share_parameter)(void *, uint32_t parameter);
 } XrLirCopyPlan;
 
 /* Emits one non-terminal instruction into the receiving block. Operands are

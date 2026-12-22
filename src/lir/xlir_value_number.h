@@ -15,7 +15,9 @@
  * operands shares its result, two products of one factor that are added or
  * subtracted become one product, and pure integer results nothing reads any
  * more disappear. A checked held read can also repeat across its unique
- * success edge. Only pure arithmetic may intervene between reads.
+ * success edge. Only pure arithmetic may intervene between reads. A block
+ * parameter without an owner whose every edge passes one value, or the
+ * parameter itself around a loop, disappears and its readers use that value.
  * Functions with cleanup blocks are copied unchanged. Output must be empty;
  * failure preserves input and any occupied output. */
 XR_FUNC XrLirStatus xr_lir_value_number(const XrLirModule *input, XrLirModule **output);

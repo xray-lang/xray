@@ -15,6 +15,10 @@
  *   may write the held elements, and the earlier read already proved the
  *   index in bounds. Pure results without readers then disappear; reads keep
  *   their bounds trap and are never removed.
+ *   Lowering passes every live binding along each edge, so a binding a loop
+ *   never assigns arrives as a parameter that only ever holds one value.
+ *   That value dominates the block, and naming it directly spares the copy,
+ *   which for a fixed array is the whole array on every round.
  */
 #include "xlir_value_number.h"
 #include "xlir_internal.h"
@@ -24,6 +28,7 @@
 #include <string.h>
 
 enum { NUMBER_KEEP, NUMBER_ALIAS, NUMBER_COMBINE, NUMBER_DEAD, NUMBER_NORMAL };
+enum { PARAMETER_OTHER, PARAMETER_OPEN, PARAMETER_SHARED, PARAMETER_STATUS };
 
 typedef struct NumberKey {
     uint32_t op, type, predicate, left, right, generation;
@@ -48,6 +53,8 @@ typedef struct {
     uint32_t *factor;       // combined value -> the shared factor
     uint64_t *product;      // combined value -> the combined constant
     uint32_t *work;         // removal worklist
+    uint32_t *meet;         // block parameter -> the one value its edges pass so far
+    uint8_t *shares;        // value -> PARAMETER_*
     NumberEntry *table;
     size_t table_capacity;
     uint32_t operand;       // projection scratch for an omitted instruction
@@ -60,7 +67,7 @@ static void number_end(void *context) {
     Number *c = context;
     xr_free(c->entries); xr_free(c->first); xr_free(c->action); xr_free(c->rep); xr_free(c->uses);
     xr_free(c->def_block); xr_free(c->def_ordinal); xr_free(c->factor); xr_free(c->product);
-    xr_free(c->work); xr_free(c->table);
+    xr_free(c->work); xr_free(c->table); xr_free(c->meet); xr_free(c->shares);
     *c = (Number){0};
 }
 static XrLirInstructionView number_view(const Number *c, uint32_t block, uint32_t ordinal) {
@@ -167,8 +174,111 @@ static XrLirStatus number_allocate(Number *c) {
     c->product = number_storage(values, sizeof(*c->product));
     c->work = number_storage(values, sizeof(*c->work));
     c->table = number_storage(c->table_capacity, sizeof(*c->table));
+    c->meet = number_storage(values, sizeof(*c->meet));
+    c->shares = number_storage(values, sizeof(*c->shares));
     return c->action && c->rep && c->uses && c->def_block && c->def_ordinal && c->factor && c->product &&
-        c->work && c->table ? XR_LIR_OK : XR_LIR_OUT_OF_MEMORY;
+        c->work && c->table && c->meet && c->shares ? XR_LIR_OK : XR_LIR_OUT_OF_MEMORY;
+}
+
+/* The final representative of a value; the path to it is shortened. */
+static uint32_t number_root(Number *c, uint32_t value) {
+    uint32_t root = value;
+    while (c->rep[root] != root) root = c->rep[root];
+    while (c->rep[value] != root) {
+        uint32_t next = c->rep[value];
+        c->rep[value] = root;
+        value = next;
+    }
+    return root;
+}
+/* Only values without an owner may lose a name: an owned parameter also
+ * says which block releases it. Pointers keep their explicit flow. */
+static bool number_shareable(const Number *c, XrLirType type) {
+    if (number_integer(type) || type == XR_LIR_F32 || type == XR_LIR_F64 || type == XR_LIR_RUNE) return true;
+    XrLirTypeView view;
+    XrLirTypeLayout layout;
+    return xr_lir_type_view(c->input, type, &view) == XR_LIR_OK &&
+        (view.kind == XR_LIR_TYPE_FIXED_ARRAY || xr_lir_inline_aggregate_type(c->input, type)) &&
+        xr_lir_type_layout(c->input, type, &layout) == XR_LIR_OK && layout.size && !layout.managed;
+}
+/* A failure landing receives its status as a formal, and so does every pad
+ * the status passes through on its way out. These flows stay explicit. */
+static void number_statuses(Number *c) {
+    const XrLirFunctionData *data = &c->input->functions[c->function.id - 1];
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (uint32_t b = 1; b <= c->view.block_count; ++b) {
+            XrLirInstructionView term = number_view(c, b, number_count(c, b) - 1);
+            for (uint32_t e = 0; e < term.edge_count; ++e) {
+                const uint32_t *parameters = data->blocks[term.edges[e].target - 1].parameters;
+                uint32_t first = xr_lir_edge_parameter_offset(&term, e);
+                if (first && (e || xr_lir_failure_landed(&term))) c->shares[parameters[0]] = PARAMETER_STATUS;
+                for (uint32_t a = 0; a < term.edges[e].argument_count; ++a) {
+                    if (c->shares[term.edges[e].arguments[a]] != PARAMETER_STATUS ||
+                        c->shares[parameters[first + a]] == PARAMETER_STATUS) continue;
+                    c->shares[parameters[first + a]] = PARAMETER_STATUS;
+                    changed = true;
+                }
+            }
+        }
+    }
+}
+/* One round reads every edge once. A parameter that sees a second value
+ * stays open, because a later round may prove both are the same one; nested
+ * loops need one round per level. */
+static bool number_share_round(Number *c) {
+    const XrLirFunctionData *data = &c->input->functions[c->function.id - 1];
+    memset(c->meet, 0, ((size_t)c->view.value_count + 1) * sizeof(*c->meet));
+    for (uint32_t b = 1; b <= c->view.block_count; ++b) {
+        XrLirInstructionView term = number_view(c, b, number_count(c, b) - 1);
+        for (uint32_t e = 0; e < term.edge_count; ++e) {
+            XrLirEdgeView edge = term.edges[e];
+            const uint32_t *parameters = data->blocks[edge.target - 1].parameters;
+            uint32_t first = xr_lir_edge_parameter_offset(&term, e);
+            /* The terminator itself defines the leading parameters. */
+            for (uint32_t p = 0; p < first; ++p)
+                if (c->shares[parameters[p]] == PARAMETER_OPEN) c->shares[parameters[p]] = PARAMETER_OTHER;
+            for (uint32_t a = 0; a < edge.argument_count; ++a) {
+                uint32_t parameter = parameters[first + a];
+                if (c->shares[parameter] != PARAMETER_OPEN) continue;
+                uint32_t value = number_root(c, edge.arguments[a]);
+                if (value == parameter) continue;
+                if (!c->meet[parameter]) c->meet[parameter] = value;
+                else if (c->meet[parameter] != value) c->meet[parameter] = UINT32_MAX;
+            }
+        }
+    }
+    bool changed = false;
+    for (uint32_t b = 1; b <= c->view.block_count; ++b) {
+        const XrLirBlockData *block = &data->blocks[b - 1];
+        for (uint32_t p = 0; p < block->parameter_count; ++p) {
+            uint32_t parameter = block->parameters[p], value = c->meet[parameter];
+            if (c->shares[parameter] != PARAMETER_OPEN || !value || value == UINT32_MAX) continue;
+            value = number_root(c, value);
+            if (value == parameter) continue;
+            c->rep[parameter] = value;
+            c->shares[parameter] = PARAMETER_SHARED;
+            changed = true;
+        }
+    }
+    return changed;
+}
+static void number_share(Number *c) {
+    const XrLirFunctionData *data = &c->input->functions[c->function.id - 1];
+    bool any = false;
+    for (uint32_t b = 1; b <= c->view.block_count; ++b) {
+        const XrLirBlockData *block = &data->blocks[b - 1];
+        for (uint32_t p = 0; p < block->parameter_count; ++p) {
+            uint32_t parameter = block->parameters[p];
+            if (!number_shareable(c, data->values[parameter - 1].type)) continue;
+            c->shares[parameter] = PARAMETER_OPEN;
+            any = true;
+        }
+    }
+    if (!any) return;
+    number_statuses(c);
+    while (number_share_round(c)) {}
 }
 
 static void number_block(Number *c, uint32_t block) {
@@ -265,8 +375,13 @@ static void number_count_uses(Number *c) {
             if (action == NUMBER_NORMAL) { v.operand_count = 0; v.edge_count = 1; }
             else if (action != NUMBER_KEEP) continue;
             for (uint32_t a = 0; a < v.operand_count; ++a) ++c->uses[number_rep(c, v.operands[a])];
-            for (uint32_t e = 0; e < v.edge_count; ++e)
-                for (uint32_t a = 0; a < v.edges[e].argument_count; ++a) ++c->uses[number_rep(c, v.edges[e].arguments[a])];
+            for (uint32_t e = 0; e < v.edge_count; ++e) {
+                const uint32_t *parameters = c->input->functions[c->function.id - 1].blocks[v.edges[e].target - 1].parameters;
+                uint32_t first = xr_lir_edge_parameter_offset(&v, e);
+                for (uint32_t a = 0; a < v.edges[e].argument_count; ++a)
+                    if (c->shares[parameters[first + a]] != PARAMETER_SHARED)
+                        ++c->uses[number_rep(c, v.edges[e].arguments[a])];
+            }
         }
     }
 }
@@ -317,24 +432,17 @@ static XrLirStatus number_begin(void *context, const XrLirModule *input, XrLirFu
             if (v.result && v.result <= c->view.value_count) {
                 c->def_block[v.result] = b;
                 c->def_ordinal[v.result] = n;
+                if (v.op == XR_LIR_FAIL_DOUBLE) c->shares[v.result] = PARAMETER_STATUS;
             }
         }
     }
+    number_share(c);
     for (uint32_t b = 1; b <= c->view.block_count; ++b) number_block(c, b);
-    if (c->entries) {
+    if (c->entries)
         for (uint32_t b = 1; b <= c->view.block_count; ++b) number_repeat(c, b);
-        /* Blocks need not be numbered in dominance order. Resolve chains
-         * of repeated reads before counting the remaining uses. */
-        for (uint32_t v = 1; v <= c->view.value_count; ++v) {
-            uint32_t root = v;
-            while (c->rep[root] != root) root = c->rep[root];
-            for (uint32_t a = v; c->rep[a] != root;) {
-                uint32_t next = c->rep[a];
-                c->rep[a] = root;
-                a = next;
-            }
-        }
-    }
+    /* Blocks need not be numbered in dominance order. Resolve chains of
+     * shared parameters and repeated reads before counting the uses. */
+    for (uint32_t v = 1; v <= c->view.value_count; ++v) number_root(c, v);
     for (uint32_t b = 1; b <= c->view.block_count; ++b) number_combine(c, b);
     number_count_uses(c);
     number_remove_unused(c);
@@ -385,9 +493,14 @@ static bool number_held(void *context, uint32_t block, uint32_t parameter) {
     return parameter && parameter <= data->value_count && data->values[parameter - 1].held;
 }
 
+static uint32_t number_shared(void *context, uint32_t parameter) {
+    const Number *c = context;
+    return !c->skip && c->shares[parameter] == PARAMETER_SHARED ? c->rep[parameter] : 0;
+}
+
 XR_FUNC XrLirStatus xr_lir_value_number(const XrLirModule *input, XrLirModule **output) {
     Number c = {0};
     const XrLirCopyPlan plan = {&c, number_begin, number_keep, number_project, number_end, number_around,
-        number_held, NULL, NULL};
+        number_held, NULL, NULL, number_shared};
     return xr_lir_internal_copy(input, output, &plan);
 }
