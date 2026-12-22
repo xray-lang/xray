@@ -296,7 +296,12 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
     /* A binding update builds its replacement in its own pending backing and
      * needs the Frame only when its binding lives there. */
     if ((shape->operation != XR_LIR_ARRAY_OP_GET || element == XR_LIR_STRING) &&
-        ((home && home->owner_count) || c->homes->owned_frame_needed)) c_values_ensure(c,source);
+        ((home && home->owner_count) || c->homes->owned_frame_needed)) {
+        c_values_ensure(c, source);
+        /* This guard runs before the operation on every path through the
+         * block. A resumed task can start after it. */
+        if (!c->leave_edge && !c_task_step(c, c->function.id)) c->frame_ready = true;
+    }
     if (shape->operation == XR_LIR_ARRAY_OP_WITH_CAPACITY) {
         c_frame_home_store(c,home->first_owner);
         c_format(c,"xrt_native_array_with_capacity(%s, ",kind);

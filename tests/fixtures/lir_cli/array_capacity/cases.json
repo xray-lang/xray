@@ -1,4 +1,13 @@
 {
+  "owner_return": {
+    "exit": 0,
+    "stdout": "17\n41\n42\n59\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_array_repeat(": 3,
+      "if (!xrl_frame) {": 3
+    }
+  },
   "capacity_context": {
     "exit": 0,
     "stdout": "1 0 true\n2 0 owned\ntrue 3\n",
