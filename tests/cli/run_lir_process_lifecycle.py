@@ -137,23 +137,23 @@ main()
 LIFETIME_OUTPUT = "parent exit 6\ndetached true\nowned true\n"
 
 # The limit falls inside a chunk, and every retained byte must be the one that
-# the child wrote at that position.
-CAPTURE = SHOW + """
+# the child wrote at that position. The program saves them and we compare: a
+# loop over a million elements measures the build, not the capture.
+CAPTURE_LIMIT = 1000003
+CAPTURE = "import io\nimport { Path } from path\n" + SHOW + """
 fn main() throws(os.ProcessError) {
-    const limit = 1000003
+    const limit = @limit@
     const result = os.run(@python@, [@helper@, "bytes", "-"], maxOutputBytes: limit)
-    var wrong = 0
-    for (var i = 0; i < len(result.stdout); i++) {
-        if ((result.stdout[i] as i64) != i % 256) { wrong += 1 }
-    }
-    print("${len(result.stdout)} ${result.stdoutTruncated} ${wrong}")
+    const kept = result.stdout
+    try! io.writeFileBytes(Path(@captured@), kept[:])
+    print("${len(kept)} ${result.stdoutTruncated} ${kept[limit - 1]}")
     print("${result.stderr} ${result.stderrTruncated} ${show(result.status())}")
     const shell = os.runShell(@command@, maxOutputBytes: 0)
     print("${len(shell.stdout)} ${shell.stdoutTruncated} ${len(shell.stderr)} ${shell.status().isSuccess()}")
 }
 main()
 """
-CAPTURE_OUTPUT = "1000003 true 0\n[0, 255] false exit 4\n0 true 0 false\n"
+CAPTURE_OUTPUT = "1000003 true 66\n[0, 255] false exit 4\n0 true 0 false\n"
 
 # Every kind of input reaches the child as it is, over three pipes at once.
 ARGV = "import { Path } from path\n" + SHOW + """
@@ -253,7 +253,7 @@ def main() -> int:
         def check(name, source, expected, after=lambda product: None):
             """Compile once per product, because the marks differ."""
             for product in ("vm", "native"):
-                marks = {key: work / f"{product}-{key}" for key in ("survivor", "detached", "owned")}
+                marks = {key: work / f"{product}-{key}" for key in ("survivor", "detached", "owned", "captured")}
                 values = {"shell": SHELL, "missing": str(work / "missing"), "plain": str(plain),
                           "directory": str(work), "python": sys.executable, "helper": str(helper),
                           "command": subprocess.list2cmdline([sys.executable, str(helper), "bytes", "-"]),
@@ -284,10 +284,14 @@ def main() -> int:
             time.sleep(0.7)
             assert not marks["owned"].exists(), "an abandoned child outlived its program"
 
+        def check_captured(marks):
+            wanted = (bytes(range(256)) * (CAPTURE_LIMIT // 256 + 1))[:CAPTURE_LIMIT]
+            assert marks["captured"].read_bytes() == wanted, "the capture differs from what the child wrote"
+
         check("many", MANY, MANY_OUTPUT)
         check("refused", REFUSED, REFUSED_OUTPUT.replace("@unrunnable@", UNRUNNABLE).replace("@nul@", NUL))
         check("lifetime", LIFETIME, LIFETIME_OUTPUT, check_marks)
-        check("capture", CAPTURE, CAPTURE_OUTPUT)
+        check("capture", CAPTURE.replace("@limit@", str(CAPTURE_LIMIT)), CAPTURE_OUTPUT, check_captured)
         check("argv", ARGV, ARGV_OUTPUT)
     return 0
 
