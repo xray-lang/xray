@@ -1,0 +1,39 @@
+// Many keys, rebound at several depths, read from the task that provides them,
+// from its children and through a snapshot taken before any task has run.
+const A = ContextKey<i64>(1)
+const B = ContextKey<string>("b")
+const C = ContextKey<i64>(3)
+const D = ContextKey<string>("d")
+const E = ContextKey<i64>(5)
+const F = ContextKey<string>("f")
+
+fn seen() -> string {
+    return "${A.get()} ${B.get()} ${C.get()} ${D.get()} ${E.get()} ${F.get()}"
+}
+
+fn nest(depth: i64) -> string {
+    if (depth == 0) { return seen() }
+    provide (A: depth, D: "d${depth}") {
+        if (depth % 2 == 0) {
+            provide (E: depth * 10) { return nest(depth - 1) }
+        }
+        return nest(depth - 1)
+    }
+}
+
+print(seen())
+provide (B: "outer") {
+    // The snapshot is the first use of anything a task owns.
+    const snapshot = Context.current()
+    provide (B: "inner", C: 30) {
+        print(seen())
+        const child = go nest(5)
+        print(await child)
+        provide (...snapshot) { print(seen()) }
+        provide (...snapshot, F: "last") { print(seen()) }
+        print(seen())
+    }
+    print(nest(40))
+    print(seen())
+}
+print(seen())
