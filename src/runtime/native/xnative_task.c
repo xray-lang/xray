@@ -84,7 +84,6 @@ static XrtManagedStatus prepare(XrtScheduler *s) {
     s->values_shared = status == XRT_MANAGED_OK;
     return status;
 }
-#include "xnative_task_binding.inc.c"
 /* A handle is the record's address, and its holder keeps the record alive,
  * so naming the task needs no table. */
 static XrtTask *task_of(const XrtScheduler *s, XrtTaskHandle handle) {
@@ -127,6 +126,7 @@ static XrtManagedStatus task_cold(XrtScheduler *s, XrtTask *t, XrtTaskCold **out
 static XrtTaskCold *task_cold_existing(const XrtTask *t) {
     return atomic_load_explicit(&((XrtTask *)t)->cold, memory_order_acquire);
 }
+#include "xnative_task_binding.inc.c"
 /* Makes the entry live: the start's function, context and drop, with an
  * owned start's context copied into the start storage when it asks. */
 static void entry_set(XrtTask *t, const TaskStart *start, void *spill) {
@@ -447,13 +447,13 @@ static void record_clear(XrtScheduler *s,XrtTask *t) {
     if (t->held) xrt_channel_held_free(s,t->held);
     task_drop_frame_root(t);
     if (entered && xrt_task_managed_kind(t->step.result.kind)) xrt_managed_drop(t->step.result.managed);
+    binding_task_clear(s,t);
     XrtTaskCold *cold=task_cold_existing(t);
     if (cold) {
         xrt_execution_failure_drop(&cold->failure);
         atomic_store_explicit(&t->cold,NULL,memory_order_relaxed);
         xrt_sched_meta_free(s,cold,sizeof(*cold));
     }
-    binding_clear(s,&t->bindings);
 }
 static void report_task_source(const XrtScheduler *s, uint32_t source, const char *prefix) {
     if (!s->sources || !source || source > s->sources->count) return;
@@ -1119,7 +1119,7 @@ static void finish_watchers(XrtScheduler *s,XrtTask *t) {
     scheduler_trace_complete(s,t);
 #endif
     /* A root continuation hands the root's bindings back. */
-    if (!t->root_continuation) binding_clear(s,&t->bindings);
+    if (!t->root_continuation) binding_task_clear(s,t);
     watch_notify_all(s,t,true);
     if (task_scope(t)) scope_member_finished(s,t);
     if (t->thread) sched_thread_finished(s);
@@ -2143,7 +2143,8 @@ XR_FUNC void xrt_sched_dispose(XrtScheduler *s) {
         xrt_metadata_parked_free_aligned(s->billing,slab,XRT_TASK_SLAB_BYTES,_Alignof(XrtTaskSlab));
         slab=next;
     }
-    binding_clear(s,&s->root_bindings);
+    binding_provides_clear(s,&s->root_provides);
+    binding_clear(&s->root_bindings);
     scope_dispose_all(s);
     if (s->root_held) xrt_channel_held_free(s,s->root_held);
     xr_free(s->deadlock);

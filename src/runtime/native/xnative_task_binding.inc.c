@@ -4,212 +4,250 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xnative_task_binding.inc.c - Immutable bindings owned by this scheduler's tasks
+ * xnative_task_binding.inc.c - The values that provide binds for a task
  *
- * Only the owning task moves its head. Node counts are atomic, since
- * children spawned on any runner and Context snapshots share the older
- * nodes. A node frees itself into the billing it was charged to, so a
- * snapshot may outlive the task that captured it.
+ * KEY CONCEPT:
+ *   A task's bindings are an immutable map from key identity to value. A
+ *   provide makes a new map that shares most of the old one and remembers
+ *   the old one for its end, so a child or a Context keeps the bindings it
+ *   saw by owning one map, and a lookup never walks the enclosing provides.
+ *
+ *   The map is a trie of entries, each with one key and four branches, that
+ *   a key descends by successive digits of its mixed address. The mix is a
+ *   bijection on 64 bits, so two keys part within 32 digits: no lookup
+ *   takes more steps than that, however many keys are bound, and a few keys
+ *   take one or two.
+ *
+ * Entry counts are atomic, since children on any runner and Contexts share
+ * them. An entry frees itself into the billing it was charged to, so a map
+ * may outlive the task that made it.
  */
+#define BINDING_DIGIT_BITS 2u
+#define BINDING_BRANCHES (1u << BINDING_DIGIT_BITS)
 struct XrtTaskBinding {
-    XrtTaskBinding *previous;
-    /* A spread of an empty snapshot pushes one node with neither. */
-    XrtManagedHeader *key, *box;
     _Atomic(size_t) owners;
-    XrtTaskHandle task;
+    XrtManagedHeader *key, *box;
+    XrtTaskBinding *branches[BINDING_BRANCHES];
     XrtBillingOwner *billing;
-    /* The nodes one pop removes: one for a provided key, every node of a
-     * spread on the topmost of them. */
-    uint32_t span;
+};
+/* A provide in force: its end restores the map that was there before. Only
+ * the task that provided reaches it. */
+struct XrtTaskProvide {
+    XrtTaskProvide *outer;
+    XrtTaskBinding *restored;
 };
 static XrtTaskBinding **binding_head(XrtScheduler *scheduler, XrtTask *task) {
     return task ? &task->bindings : &scheduler->root_bindings;
 }
-/* The task that may pop a node it pushed. The root continuation pops what
- * the root pushed before its first wait, so both push as the root. */
-static XrtTask *binding_owner(XrtTask *task) {
-    return task && !task->root_continuation ? task : NULL;
+static uint64_t binding_digits(const XrtManagedHeader *key) {
+    return (uint64_t)(uintptr_t)key * UINT64_C(0x9e3779b97f4a7c15);
 }
-static XrtTaskBinding *binding_retain(XrtTaskBinding *binding) {
-    /* Every owner occupies a distinct pointer slot in the scheduler or in a live node. */
-    if (binding) atomic_fetch_add_explicit(&binding->owners,1u,memory_order_relaxed);
-    return binding;
+static unsigned binding_digit(uint64_t *digits) {
+    unsigned digit=(unsigned)(*digits >> (64u-BINDING_DIGIT_BITS));
+    *digits <<= BINDING_DIGIT_BITS;
+    return digit;
 }
-static void binding_release(XrtTaskBinding *binding) {
-    while (binding && atomic_fetch_sub_explicit(&binding->owners,1u,memory_order_acq_rel) == 1u) {
-        XrtTaskBinding *previous=binding->previous;
-        if (binding->box) xrt_managed_drop(binding->box);
-        if (binding->key) xrt_managed_drop(binding->key);
-        xrt_managed_metadata_free(binding->billing,binding,sizeof(*binding));
-        binding=previous;
-    }
+static XrtTaskBinding *binding_retain(XrtTaskBinding *map) {
+    /* Every owner occupies a distinct pointer slot in the scheduler or in a live entry. */
+    if (map) atomic_fetch_add_explicit(&map->owners,1u,memory_order_relaxed);
+    return map;
 }
-static void binding_clear(XrtScheduler *scheduler,XrtTaskBinding **head) {
-    (void)scheduler;
-    XrtTaskBinding *binding=*head;
+/* Recursion here and below is as deep as the trie: at most 32 entries. */
+static void binding_release(XrtTaskBinding *map) {
+    if (!map || atomic_fetch_sub_explicit(&map->owners,1u,memory_order_acq_rel) != 1u) return;
+    for (unsigned i=0;i<BINDING_BRANCHES;++i) binding_release(map->branches[i]);
+    if (map->box) xrt_managed_drop(map->box);
+    if (map->key) xrt_managed_drop(map->key);
+    xrt_managed_metadata_free(map->billing,map,sizeof(*map));
+}
+static void binding_clear(XrtTaskBinding **head) {
+    XrtTaskBinding *map=*head;
     *head=NULL;
-    binding_release(binding);
+    binding_release(map);
 }
-/* Shares every key and value of a chain before a child on another OS thread
- * may read or drop them. With several workers each push already did. */
-static XrtManagedStatus binding_publish(XrtScheduler *scheduler,XrtTaskBinding *binding) {
-    if (!binding || scheduler->requested_workers > 1) return XRT_MANAGED_OK;
-    XrtManagedPublication publication={.billing=scheduler->billing};
-    for (;binding;binding=binding->previous) {
-        (void)xrt_managed_publication_add(&publication,binding->key);
-        (void)xrt_managed_publication_add(&publication,binding->box);
+static void binding_provides_clear(XrtScheduler *scheduler,XrtTaskProvide **innermost) {
+    while (*innermost) {
+        XrtTaskProvide *provide=*innermost;
+        *innermost=provide->outer;
+        binding_release(provide->restored);
+        xrt_managed_metadata_free(scheduler->billing,provide,sizeof(*provide));
     }
-    return xrt_managed_publication_commit(&publication);
 }
-XR_FUNC void xrt_task_context_retain(int64_t chain) {
-    XrtTaskBinding *binding=NULL;
-    memcpy(&binding,&(uintptr_t){(uintptr_t)chain},sizeof(binding));
-    (void)binding_retain(binding);
+/* What a task bound or inherited, once it will run no more. */
+static void binding_task_clear(XrtScheduler *scheduler,XrtTask *task) {
+    XrtTaskCold *cold=task_cold_existing(task);
+    if (cold) binding_provides_clear(scheduler,&cold->provides);
+    binding_clear(&task->bindings);
 }
-XR_FUNC void xrt_task_context_release(int64_t chain) {
-    XrtTaskBinding *binding=NULL;
-    memcpy(&binding,&(uintptr_t){(uintptr_t)chain},sizeof(binding));
-    binding_release(binding);
-}
-XR_FUNC XrtManagedStatus xrt_task_context_owners(int64_t chain,XrtManagedOwnerVisitor visit,void *context) {
-    XrtTaskBinding *binding=NULL;
-    memcpy(&binding,&(uintptr_t){(uintptr_t)chain},sizeof(binding));
-    XrtManagedStatus status=XRT_MANAGED_OK;
-    for (;binding && status==XRT_MANAGED_OK;binding=binding->previous) {
-        if (binding->key) status=visit(context,&binding->key);
-        if (binding->box && status==XRT_MANAGED_OK) status=visit(context,&binding->box);
-    }
+static XrtManagedStatus binding_visit(XrtTaskBinding *map,XrtManagedOwnerVisitor visit,void *context) {
+    if (!map) return XRT_MANAGED_OK;
+    XrtManagedStatus status=visit(context,&map->key);
+    if (status==XRT_MANAGED_OK) status=visit(context,&map->box);
+    for (unsigned i=0;i<BINDING_BRANCHES && status==XRT_MANAGED_OK;++i)
+        status=binding_visit(map->branches[i],visit,context);
     return status;
 }
-/* The current task's chain, borrowed: a Context retains it when made. */
+static XrtManagedStatus binding_publish_owner(void *publication,XrtManagedHeader **owner) {
+    (void)xrt_managed_publication_add(publication,*owner);
+    return XRT_MANAGED_OK;
+}
+/* Shares every key and value of a map before a child on another OS thread
+ * may read or drop them. With several workers each provide already did. */
+static XrtManagedStatus binding_publish(XrtScheduler *scheduler,XrtTaskBinding *map) {
+    if (!map || scheduler->requested_workers > 1) return XRT_MANAGED_OK;
+    XrtManagedPublication publication={.billing=scheduler->billing};
+    (void)binding_visit(map,binding_publish_owner,&publication);
+    return xrt_managed_publication_commit(&publication);
+}
+/* Makes the map that binds one more key, or binds it again: new entries on
+ * the way to the key, and every other branch shared. */
+static XrtManagedStatus binding_with(XrtScheduler *scheduler,XrtTaskBinding *map,
+    XrtManagedHeader *key,XrtManagedHeader *box,XrtTaskBinding **out) {
+    XrtTaskBinding *made=NULL,**slot=&made;
+    uint64_t digits=binding_digits(key);
+    for (;;) {
+        bool here=!map || map->key==key;
+        void *storage=NULL;
+        XrtManagedStatus status=xrt_managed_metadata_allocate(scheduler->billing,sizeof(XrtTaskBinding),&storage);
+        if (status!=XRT_MANAGED_OK) {
+            binding_release(made);
+            return status;
+        }
+        XrtTaskBinding *entry=storage;
+        *entry=(XrtTaskBinding){.owners=1u,.billing=scheduler->billing};
+        *slot=entry;
+        XrtManagedHeader *bound_key=here ? key : map->key,*bound_box=here ? box : map->box;
+        if (xrt_managed_retain(bound_key)) entry->key=bound_key;
+        if (entry->key && xrt_managed_retain(bound_box)) entry->box=bound_box;
+        if (!entry->box) {
+            binding_release(made);
+            return XRT_MANAGED_REFCOUNT;
+        }
+        unsigned next=here ? BINDING_BRANCHES : binding_digit(&digits);
+        for (unsigned i=0;map && i<BINDING_BRANCHES;++i)
+            if (i!=next) entry->branches[i]=binding_retain(map->branches[i]);
+        if (here) break;
+        slot=&entry->branches[next];
+        map=map->branches[next];
+    }
+    *out=made;
+    return XRT_MANAGED_OK;
+}
+static XrtTaskBinding *binding_snapshot(int64_t context) {
+    XrtTaskBinding *map=NULL;
+    memcpy(&map,&(uintptr_t){(uintptr_t)context},sizeof(map));
+    return map;
+}
+XR_FUNC void xrt_task_context_retain(int64_t context) {
+    (void)binding_retain(binding_snapshot(context));
+}
+XR_FUNC void xrt_task_context_release(int64_t context) {
+    binding_release(binding_snapshot(context));
+}
+XR_FUNC XrtManagedStatus xrt_task_context_owners(int64_t context,XrtManagedOwnerVisitor visit,void *visitor_context) {
+    return binding_visit(binding_snapshot(context),visit,visitor_context);
+}
+/* The current task's map, borrowed: a Context retains it when made. */
 XR_FUNC int64_t xrt_sched_context_capture(XrtScheduler *scheduler) {
-    XrtTaskBinding *binding=scheduler?*binding_head(scheduler,xrt_task_current(scheduler)):NULL;
-    return (int64_t)(uintptr_t)binding;
+    XrtTaskBinding *map=scheduler?*binding_head(scheduler,xrt_task_current(scheduler)):NULL;
+    return (int64_t)(uintptr_t)map;
 }
 XR_FUNC XrtManagedHeader *xrt_sched_binding_lookup(XrtScheduler *scheduler,XrtManagedHeader *key) {
-    for (XrtTaskBinding *p=scheduler?*binding_head(scheduler,xrt_task_current(scheduler)):NULL;p;p=p->previous)
-        if (p->key==key) return p->box;
+    uint64_t digits=binding_digits(key);
+    for (const XrtTaskBinding *map=scheduler?*binding_head(scheduler,xrt_task_current(scheduler)):NULL;map;
+         map=map->branches[binding_digit(&digits)])
+        if (map->key==key) return map->box;
     return key;
+}
+/* The provides that the running code may end. The root continuation ends
+ * what the root provided before its first wait, so both use the root's. */
+static XrtManagedStatus binding_provides(XrtScheduler *scheduler,XrtTaskProvide ***out) {
+    XrtTask *task=xrt_task_current(scheduler);
+    XrtTaskCold *cold=NULL;
+    if (!task || task->root_continuation) {
+        *out=&scheduler->root_provides;
+        return XRT_MANAGED_OK;
+    }
+    XrtManagedStatus status=task_cold(scheduler,task,&cold);
+    if (status==XRT_MANAGED_OK) *out=&cold->provides;
+    return status;
+}
+/* Puts a map in force until the matching pop. Owns the map either way. */
+static XrtManagedStatus binding_enter(XrtScheduler *scheduler,XrtTaskBinding *map) {
+    XrtTaskProvide **innermost=NULL;
+    void *storage=NULL;
+    XrtManagedStatus status=binding_provides(scheduler,&innermost);
+    if (status==XRT_MANAGED_OK)
+        status=xrt_managed_metadata_allocate(scheduler->billing,sizeof(XrtTaskProvide),&storage);
+    if (status!=XRT_MANAGED_OK) {
+        binding_release(map);
+        return status;
+    }
+    XrtTaskBinding **head=binding_head(scheduler,xrt_task_current(scheduler));
+    XrtTaskProvide *provide=storage;
+    *provide=(XrtTaskProvide){*innermost,*head};
+    *innermost=provide;
+    *head=map;
+    return XRT_MANAGED_OK;
 }
 XR_FUNC XrtManagedStatus xrt_sched_binding_push(XrtScheduler *scheduler,XrtManagedHeader *key,XrtManagedHeader *box) {
     XRT_PROVEN(key && box && key->ops==box->ops, "a binding boxes a value of its key's type");
     XrtManagedStatus status=prepare(scheduler);
     if (status!=XRT_MANAGED_OK) return status;
-    void *storage=NULL;
-    status=xrt_managed_metadata_allocate(scheduler->billing,sizeof(XrtTaskBinding),&storage);
+    XrtTaskBinding *map=NULL;
+    status=binding_with(scheduler,*binding_head(scheduler,xrt_task_current(scheduler)),key,box,&map);
     if (status!=XRT_MANAGED_OK) return status;
-    if (!xrt_managed_retain(key)) status=XRT_MANAGED_REFCOUNT;
-    else if (!xrt_managed_retain(box)) {
-        xrt_managed_drop(key);
-        status=XRT_MANAGED_REFCOUNT;
-    }
-    if (status!=XRT_MANAGED_OK) {
-        xrt_managed_metadata_free(scheduler->billing,storage,sizeof(XrtTaskBinding));
-        return status;
-    }
     if (scheduler->requested_workers > 1) {
         XrtManagedPublication publication = {.billing=scheduler->billing};
         (void)xrt_managed_publication_add(&publication,key);
         (void)xrt_managed_publication_add(&publication,box);
         status = xrt_managed_publication_commit(&publication);
         if (status != XRT_MANAGED_OK) {
-            xrt_managed_drop(box);
-            xrt_managed_drop(key);
-            xrt_managed_metadata_free(scheduler->billing,storage,sizeof(XrtTaskBinding));
+            binding_release(map);
             return status;
         }
     }
-    XrtTask *task=xrt_task_current(scheduler);
-    XrtTaskBinding **head=binding_head(scheduler,task);
-    XrtTaskBinding *binding=storage;
-    *binding=(XrtTaskBinding){*head,key,box,1,binding_owner(task),scheduler->billing,1};
-    *head=binding;
-    return XRT_MANAGED_OK;
+    return binding_enter(scheduler,map);
 }
-/* Pushes the innermost node of each key a snapshot binds, as one group that
- * one pop removes. Keys are told apart by identity, as lookup does. */
-XR_FUNC XrtManagedStatus xrt_sched_binding_spread(XrtScheduler *scheduler,int64_t chain) {
-    XrtTaskBinding *snapshot=NULL;
-    memcpy(&snapshot,&(uintptr_t){(uintptr_t)chain},sizeof(snapshot));
+/* Adds the bindings of one map to another, which it owns and replaces. */
+static XrtManagedStatus binding_merge(XrtScheduler *scheduler,XrtTaskBinding **map,const XrtTaskBinding *added) {
+    if (!added) return XRT_MANAGED_OK;
+    XrtTaskBinding *next=NULL;
+    XrtManagedStatus status=binding_with(scheduler,*map,added->key,added->box,&next);
+    if (status!=XRT_MANAGED_OK) return status;
+    binding_release(*map);
+    *map=next;
+    for (unsigned i=0;i<BINDING_BRANCHES && status==XRT_MANAGED_OK;++i)
+        status=binding_merge(scheduler,map,added->branches[i]);
+    return status;
+}
+/* Binds every key of a Context as one provide. */
+XR_FUNC XrtManagedStatus xrt_sched_binding_spread(XrtScheduler *scheduler,int64_t context) {
+    XrtTaskBinding *added=binding_snapshot(context);
     XrtManagedStatus status=prepare(scheduler);
     if (status!=XRT_MANAGED_OK) return status;
-    size_t length=0;
-    for (XrtTaskBinding *p=snapshot;p;p=p->previous)
-        if (p->key && ++length > UINT32_MAX) return XRT_MANAGED_OVERFLOW;
-    /* Picked nodes, then an open-addressed set of their keys twice as wide. */
-    size_t width=1;
-    while (width < 2u*length) width*=2u;
-    size_t slots=length+width,bytes=0;
-    void *storage=NULL;
-    if (length && (slots < length || slots > SIZE_MAX/sizeof(void *))) return XRT_MANAGED_OVERFLOW;
-    if (length) bytes=slots*sizeof(void *);
-    if (bytes) {
-        status=xrt_managed_metadata_allocate(scheduler->billing,bytes,&storage);
-        if (status!=XRT_MANAGED_OK) return status;
-        memset(storage,0,bytes);
-    }
-    XrtTaskBinding **picked=storage;
-    XrtManagedHeader **seen=storage ? (XrtManagedHeader **)(picked+length) : NULL;
-    size_t count=0;
-    for (XrtTaskBinding *p=snapshot;p;p=p->previous) {
-        if (!p->key) continue;
-        size_t at=((uintptr_t)p->key>>4)&(width-1u);
-        while (seen[at] && seen[at]!=p->key) at=(at+1u)&(width-1u);
-        if (seen[at]) continue;
-        seen[at]=p->key;
-        picked[count++]=p;
-    }
-    /* Every node is made before any is linked, so a failure changes nothing. */
-    size_t made=count ? count : 1u;
-    XrtTaskBinding *top=NULL;
-    for (size_t i=0;i<made && status==XRT_MANAGED_OK;++i) {
-        void *node=NULL;
-        status=xrt_managed_metadata_allocate(scheduler->billing,sizeof(XrtTaskBinding),&node);
-        if (status!=XRT_MANAGED_OK) break;
-        XrtTaskBinding *binding=node;
-        *binding=(XrtTaskBinding){top,NULL,NULL,1,0,scheduler->billing,0};
-        top=binding;
-    }
+    XrtTaskBinding *current=*binding_head(scheduler,xrt_task_current(scheduler));
+    /* A task that has bound nothing else, or nothing since the capture,
+     * shares the whole map. */
+    bool whole=!current || current==added;
+    XrtTaskBinding *map=binding_retain(whole ? added : current);
+    if (!whole) status=binding_merge(scheduler,&map,added);
     if (status!=XRT_MANAGED_OK) {
-        while (top) {
-            XrtTaskBinding *previous=top->previous;
-            xrt_managed_metadata_free(scheduler->billing,top,sizeof(*top));
-            top=previous;
-        }
-        if (bytes) xrt_managed_metadata_free(scheduler->billing,storage,bytes);
+        binding_release(map);
         return status;
     }
-    XrtTask *task=xrt_task_current(scheduler);
-    XrtTaskBinding **head=binding_head(scheduler,task),*bottom=top;
-    size_t index=0;
-    for (XrtTaskBinding *p=top;p;p=p->previous,++index) {
-        if (count) {
-            /* Nodes of the snapshot hold their key and value: retaining them cannot fail. */
-            bool kept=xrt_managed_retain(picked[index]->key);
-            kept=xrt_managed_retain(picked[index]->box) && kept;
-            XR_CHECK(kept,"a snapshot node keeps its key and value alive");
-            p->key=picked[index]->key;
-            p->box=picked[index]->box;
-        }
-        p->task=binding_owner(task);
-        bottom=p;
-    }
-    bottom->previous=*head;
-    top->span=(uint32_t)made;
-    *head=top;
-    if (bytes) xrt_managed_metadata_free(scheduler->billing,storage,bytes);
-    return XRT_MANAGED_OK;
+    return binding_enter(scheduler,map);
 }
 XR_FUNC XrtManagedStatus xrt_sched_binding_pop(XrtScheduler *scheduler) {
     XRT_PROVEN(scheduler, "bindings pop inside an execution");
-    XrtTask *task=xrt_task_current(scheduler);
-    XrtTaskBinding **head=binding_head(scheduler,task),*binding=*head,*last=binding;
-    XRT_PROVEN(binding && binding->task==binding_owner(task) && binding->span, "a binding pops where it was pushed");
-    for (uint32_t i=1;i<binding->span;++i) {
-        last=last->previous;
-        XRT_PROVEN(last && last->task==binding->task && !last->span, "a binding span covers only its own pushes");
-    }
-    *head=binding_retain(last->previous);
-    binding_release(binding);
+    XrtTaskProvide **innermost=NULL;
+    XrtManagedStatus status=binding_provides(scheduler,&innermost);
+    XRT_PROVEN(status==XRT_MANAGED_OK && *innermost, "a provide ends in the task that began it");
+    XrtTaskProvide *provide=*innermost;
+    XrtTaskBinding **head=binding_head(scheduler,xrt_task_current(scheduler)),*map=*head;
+    *innermost=provide->outer;
+    *head=provide->restored;
+    xrt_managed_metadata_free(scheduler->billing,provide,sizeof(*provide));
+    binding_release(map);
     return XRT_MANAGED_OK;
 }

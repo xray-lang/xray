@@ -99,7 +99,7 @@ typedef struct XrtValuePlanSpec {
     bool json_scalar;
     uint32_t net_wrapper_storage;
     bool task_local_key; /* Sealed canonical key with a verified immutable leaf. */
-    bool context_snapshot; /* Sealed Context class whose i64 field owns a binding chain. */
+    bool context_snapshot; /* Sealed Context class whose i64 field owns a task's bindings. */
     bool io_path; /* Canonical Path class received by the exclusive directory leaf. */
     bool record_scalar_optionals; /* Inline value row with at least one scalar optional field. */
     bool record_json_fields; /* Inline value row with at least one authenticated JSON.Value field. */
@@ -373,7 +373,7 @@ XR_FUNC XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *,
  * returned through the true-empty output, which stays empty on failure. */
 XR_FUNC XrtManagedStatus xrt_class_create(XrtManagedOps *, const void *row, XrtManagedHeader **empty);
 XR_FUNC bool xrt_class_shared_backing(const XrtManagedHeader *);
-/* The chain a Context owns, if the owner is one. */
+/* The bindings a Context owns, if the owner is one. */
 XR_FUNC bool xrt_class_context_chain(const XrtManagedHeader *, int64_t *chain);
 XR_FUNC uint32_t xrt_class_net_backing_storage(const XrtManagedHeader *);
 XR_FUNC bool xrt_class_backing_matches(const XrtManagedHeader *, const XrtValuePlan *expected);

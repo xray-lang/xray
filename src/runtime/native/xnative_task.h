@@ -24,6 +24,7 @@ typedef struct XrtTask XrtTask;
  * task's next checkpoint, so a value a wait already took is never lost. */
 typedef bool (*XrtParkRevoke)(void *context);
 typedef struct XrtTaskBinding XrtTaskBinding;
+typedef struct XrtTaskProvide XrtTaskProvide;
 /* A driving thread supplies this activation across task entries and recovery.
  * The execution's queues may outlive a dispatch or move to a different worker. */
 typedef struct XrtTaskDispatch {
@@ -89,6 +90,7 @@ struct XrtScheduler {
     uint64_t main_published, main_claimed;
     XrtTaskScope *scopes;
     XrtTaskBinding *root_bindings;
+    XrtTaskProvide *root_provides;
     /* Published once under the scheduler lock; any runner may read them. */
     struct XrtTaskArrayDomain *_Atomic task_arrays[3];
     /* An external finalizer transfers the last owner's pin to this list.
@@ -305,18 +307,18 @@ XR_FUNC XrtTaskStep xrt_task_guarded_unit_start_caller(XrtTaskStep (*start)(void
     size_t frame_size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty,
     XrtManagedHeader *cell, uint32_t source, bool scalar);
 XR_FUNC bool xrt_sched_frames_held(XrtScheduler *);
-/* Lookup borrows the matching box, or the default key until the next chain edit. */
+/* Lookup borrows the matching box, or the default key until the next push, spread or pop. */
 XR_FUNC XrtManagedHeader *xrt_sched_binding_lookup(XrtScheduler *,XrtManagedHeader *key);
 XR_FUNC XrtManagedStatus xrt_sched_binding_push(XrtScheduler *,XrtManagedHeader *key,XrtManagedHeader *box);
 XR_FUNC XrtManagedStatus xrt_sched_binding_pop(XrtScheduler *);
-/* A Context holds a chain head as an integer: captured borrowed, retained
- * when the Context is made, released when it is dropped. A spread pushes
- * the snapshot's keys as one group that one pop removes. */
+/* A Context holds a task's map of bindings as an integer: captured borrowed,
+ * retained when the Context is made, released when it is dropped. A spread
+ * binds the snapshot's keys as one group that one pop removes. */
 XR_FUNC int64_t xrt_sched_context_capture(XrtScheduler *);
-XR_FUNC XrtManagedStatus xrt_sched_binding_spread(XrtScheduler *,int64_t chain);
-XR_FUNC void xrt_task_context_retain(int64_t chain);
-XR_FUNC void xrt_task_context_release(int64_t chain);
-XR_FUNC XrtManagedStatus xrt_task_context_owners(int64_t chain,XrtManagedOwnerVisitor visit,void *context);
+XR_FUNC XrtManagedStatus xrt_sched_binding_spread(XrtScheduler *,int64_t context);
+XR_FUNC void xrt_task_context_retain(int64_t context);
+XR_FUNC void xrt_task_context_release(int64_t context);
+XR_FUNC XrtManagedStatus xrt_task_context_owners(int64_t context,XrtManagedOwnerVisitor visit,void *visitor_context);
 /* The scheduler of the execution bound on this thread, or NULL. */
 XR_DATA XR_THREAD_LOCAL XrtScheduler *xrt_bound_tasks;
 static inline XrtScheduler *xrt_execution_tasks(void) {
