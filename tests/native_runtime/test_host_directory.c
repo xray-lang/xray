@@ -289,8 +289,8 @@ static void open_refusal(void *context) {
     CHECK(!live_handles);
     static const char bad[] = {'a', '\0', 'b'};
     token = -1;
-    CHECK(xrt_host_directory_open((XrOsPathSpan){bad, sizeof(bad)}, &token) == XR_OS_IO_BAD_ARGUMENT);
-    CHECK(token == -1 && !live_handles);
+    CHECK(xrt_host_directory_open((XrOsPathSpan){bad, sizeof(bad)}, &token) == XR_OS_IO_OK && !token);
+    CHECK(xr_io_refusal() == XR_IO_NUL_IN_PATH && !live_handles);
 }
 
 static void quota(void *context) {

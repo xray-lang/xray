@@ -96,9 +96,14 @@ static int temp_managed_operation(TempManagedWitness *witness) {
     const XrtManagedHeader *published = made;
     CHECK(result.present == (witness->mode == TEMP_MANAGED_CREATE) && result.present == (made != NULL));
     XrtManagedStatus managed = witness->mode == TEMP_MANAGED_OOM ? XRT_MANAGED_OOM : XRT_MANAGED_OK;
-    const XrOsIoStatus expected[] = {XR_OS_IO_OK, XR_OS_IO_OK, XR_OS_IO_OK, XR_OS_IO_BAD_ARGUMENT, XR_OS_IO_OUT_OF_MEMORY,
-        XR_OS_IO_CANCELLED, XR_OS_IO_CANCELLED, XR_OS_IO_IO, XR_OS_IO_CANCELLED, XR_OS_IO_UNSUPPORTED};
+    const XrOsIoStatus expected[] = {XR_OS_IO_OK, XR_OS_IO_OK, XR_OS_IO_OK, XR_OS_IO_OK, XR_OS_IO_OUT_OF_MEMORY,
+        XR_OS_IO_CANCELLED, XR_OS_IO_CANCELLED, XR_OS_IO_IO, XR_OS_IO_CANCELLED, XR_OS_IO_OK};
     CHECK(result.managed == managed && result.host == expected[witness->mode]);
+    /* An ordinary refusal leaves both statuses OK and records its reason. */
+    const int64_t refusals[TEMP_MANAGED_UNSUPPORTED + 1] = {[TEMP_MANAGED_MISSING]=XR_IO_NOT_FOUND,
+        [TEMP_MANAGED_COLLISION]=XR_IO_ALREADY_EXISTS, [TEMP_MANAGED_NUL]=XR_IO_NUL_IN_PATH,
+        [TEMP_MANAGED_UNSUPPORTED]=XR_IO_NOT_SUPPORTED};
+    CHECK(xr_io_refusal() == refusals[witness->mode]);
     CHECK(result.rollback == (repeat ? XR_OS_IO_IO : XR_OS_IO_OK));
     CHECK((witness->retry != NULL) == repeat);
     if (witness->mode == TEMP_MANAGED_MISSING || witness->mode == TEMP_MANAGED_COLLISION) {
@@ -115,7 +120,7 @@ static int temp_managed_operation(TempManagedWitness *witness) {
         CHECK(!GetHandleInformation(temp_parent, &flags) && !GetHandleInformation(temp_child, &flags));
 #endif
     } else CHECK(*tag == 1 && !published);
-    if (result.host != XR_OS_IO_OK && !witness->retry) {
+    if (!result.present && !witness->retry) {
         const XrtBillingStats after = xrt_billing_owner_stats(billing);
         CHECK(after.blocks == before.blocks && after.bytes == before.bytes);
     }

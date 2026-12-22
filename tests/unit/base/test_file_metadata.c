@@ -258,10 +258,12 @@ static int verify_failures(void) {
     CHECK(xr_os_io_file_metadata(&policy, paths.utf8, strlen(paths.utf8), test_current, &owner, &output) ==
         XR_OS_IO_CANCELLED && !memcmp(&output, &sentinel, sizeof(output)) && !metadata_memory.live && !kernel_handles);
     cancel_after_open = false;
-    reset_memory(); information_failure = true;
+    /* A query that fails without naming an error is still a refusal. */
+    reset_memory(); information_failure = true; xr_io_refuse(XR_IO_DONE);
     CHECK(xr_os_io_file_metadata(&policy, paths.utf8, strlen(paths.utf8), NULL, &owner, &output) ==
-        XR_OS_IO_IO && !memcmp(&output, &sentinel, sizeof(output)) && !metadata_memory.live && !kernel_handles);
-    information_failure = false;
+        XR_OS_IO_OK && !output.present && xr_io_refusal() == XR_IO_SYSTEM_ERROR &&
+        !owner.handle && !metadata_memory.live && !kernel_handles);
+    information_failure = false; memcpy(&output, &sentinel, sizeof(output));
     reset_memory(); close_failures = 1;
     CHECK(xr_os_io_file_metadata(&policy, paths.utf8, strlen(paths.utf8), NULL, &owner, &output) ==
         XR_OS_IO_IO && !memcmp(&output, &sentinel, sizeof(output)) && !metadata_memory.live && kernel_handles == 1 && owner.handle);

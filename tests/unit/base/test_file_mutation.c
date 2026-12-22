@@ -127,9 +127,9 @@ static int mutation_timestamps_and_faults(void) {
     CHECK(xr_os_io_path_utime_now(&policy, mutation_span(paths.utf8), test_current, &owner, &changed) ==
         XR_OS_IO_CANCELLED && !changed && !owner.handle && !metadata_memory.live && !kernel_handles && mutation_time_writes == writes);
     cancel_after_open = false;
-    reset_memory(); fail_time_protocol = true;
+    reset_memory(); fail_time_protocol = true; changed = true; xr_io_refuse(XR_IO_DONE);
     CHECK(xr_os_io_path_utime_now(&policy, mutation_span(paths.utf8), NULL, &owner, &changed) ==
-        XR_OS_IO_IO && !changed && !owner.handle && !kernel_handles);
+        XR_OS_IO_OK && !changed && xr_io_refusal() == XR_IO_SYSTEM_ERROR && !owner.handle && !kernel_handles);
     fail_time_protocol = false;
     reset_memory(); close_failures = 1; writes = mutation_time_writes;
     CHECK(xr_os_io_path_utime_now(&policy, mutation_span(paths.utf8), NULL, &owner, &changed) ==
