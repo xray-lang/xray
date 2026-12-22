@@ -18,13 +18,14 @@
 #include "base/xhash.h"
 #include "shared/xr_value_format_core.h"
 
-/* The typed factory initializes the cache before exposing its pending bytes. */
+/* The typed factory initializes the caches before exposing its pending bytes. */
 static inline XrtManagedStatus xrt_string_backing_prepare(XrtManagedOps *ops, size_t extent,
     XrtManagedPending *pending, XrtStringBacking **output) {
     XrtManagedStatus status = xrt_managed_prepare(ops, extent, pending);
     if (status == XRT_MANAGED_OK) {
         XrtStringBacking *text = (XrtStringBacking *)pending->value;
         atomic_init(&text->cached_hash, 0);
+        atomic_init(&text->cached_boundary, 0);
         *output = text;
     }
     return status;

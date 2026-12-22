@@ -143,6 +143,38 @@ XR_TEXT_KERNEL_FUNCTION size_t xr_text_scalar_count(const uint8_t *bytes, size_t
     return count;
 }
 
+/* Number of bytes in one eight-byte word that begin a scalar. */
+XR_TEXT_KERNEL_FUNCTION size_t xr_text_word_scalars(const uint8_t *bytes) {
+    uint64_t word;
+    memcpy(&word, bytes, sizeof(word));
+    uint64_t tails = (word >> 7) & ~(word >> 6) & UINT64_C(0x0101010101010101);
+    return 8u - (size_t)((tails * UINT64_C(0x0101010101010101)) >> 56);
+}
+
+/* Offset of the scalar `count` places after the one at `offset`, or `size`
+ * past the last one. The bytes are admitted UTF-8 and `offset` is a boundary. */
+XR_TEXT_KERNEL_FUNCTION size_t xr_text_scalar_forward(const uint8_t *bytes, size_t size, size_t offset, size_t count) {
+    while (count >= 8u && size - offset >= 8u) {
+        count -= xr_text_word_scalars(bytes + offset);
+        offset += 8u;
+    }
+    for (; offset < size; ++offset)
+        if ((bytes[offset] & UINT8_C(0xC0)) != UINT8_C(0x80) && !count--) break;
+    return offset;
+}
+
+/* Offset of the scalar `count` places before the boundary `offset`. The last
+ * scalar is always found byte by byte, so the result begins a scalar. */
+XR_TEXT_KERNEL_FUNCTION size_t xr_text_scalar_backward(const uint8_t *bytes, size_t offset, size_t count) {
+    while (count > 8u && offset >= 8u) {
+        offset -= 8u;
+        count -= xr_text_word_scalars(bytes + offset);
+    }
+    while (count && offset)
+        if ((bytes[--offset] & UINT8_C(0xC0)) != UINT8_C(0x80)) --count;
+    return offset;
+}
+
 /* Convert a half-open scalar range in already-admitted UTF-8 to byte offsets.
  * Offsets avoid pointer arithmetic on an empty NULL-backed string. Outputs
  * remain zero on failure; allocation and publication belong to the caller. */

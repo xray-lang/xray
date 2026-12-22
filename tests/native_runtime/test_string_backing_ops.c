@@ -253,6 +253,55 @@ static void derived_alias_chain(void) {
     fixture_done(&f);
     puts("String slice, repeat, replacement and aliased publication passed");
 }
+/* A long mixed-width text is read in several orders. Every read records or
+ * uses a boundary, and an append in place keeps the recorded one. */
+static void recorded_boundaries(void) {
+    static const uint32_t runes[] = {'a', 0xe9, 0x4e2d, 0x1f642};
+    static const char *const encoded[] = {"a", "\xc3\xa9", "\xe4\xb8\xad", "\xf0\x9f\x99\x82"};
+    enum { TEXT_RUNES = 600 };
+    Fixture f; fixture_init(&f, SIZE_MAX);
+    char bytes[TEXT_RUNES * 4 + 1] = {0};
+    size_t offsets[TEXT_RUNES + 1], size = 0;
+    for (size_t i = 0; i < TEXT_RUNES; ++i) {
+        offsets[i] = size;
+        size_t width = strlen(encoded[i % 4]);
+        memcpy(bytes + size, encoded[i % 4], width);
+        size += width;
+    }
+    offsets[TEXT_RUNES] = size;
+    OK(SLOT_INTO(f.frame, 0, xrt_string_backing_create(&f.types, bytes, size, size + 16, &slot_out)));
+    XrtStringBacking *text = string(&f, 0), *mark = make(&f, 1, "\xe4\xb8\xad!");
+    CHECK(!atomic_load(&text->cached_boundary));
+    size_t position = 0;
+    for (size_t step = 0; step < 4 * TEXT_RUNES; ++step) {
+        /* Forward, backward, then two strides that jump across the text. */
+        size_t index = step / TEXT_RUNES == 0 ? step : step / TEXT_RUNES == 1 ? 2 * TEXT_RUNES - 1 - step :
+            (position = (position + (step / TEXT_RUNES == 2 ? 37 : 311)) % TEXT_RUNES);
+        size_t end = index + step % 40 > TEXT_RUNES ? TEXT_RUNES : index + step % 40;
+        uint32_t rune = 0;
+        OK(xrt_string_backing_rune_at(text, (int64_t)index, &rune)); CHECK(rune == runes[index % 4]);
+        OK(SLOT_INTO(f.frame, 2, xrt_string_backing_slice_create(&f.types, text, (int64_t)index, (int64_t)end, &slot_out)));
+        const XrtStringBacking *part = string(&f, 2);
+        CHECK(part->runes == end - index && part->length == offsets[end] - offsets[index]);
+        CHECK(!memcmp(part->bytes, bytes + offsets[index], part->length));
+        uint64_t cached = atomic_load(&text->cached_boundary);
+        CHECK((cached >> 32) <= TEXT_RUNES && (uint32_t)cached == offsets[cached >> 32]);
+    }
+    uint64_t kept = atomic_load(&text->cached_boundary);
+    CHECK(kept);
+    bool appended = false;
+    atomic_store(&text->managed.references, -1);
+    OK(xrt_string_backing_try_append_exclusive(text, mark, &appended)); CHECK(appended);
+    CHECK(atomic_load(&text->cached_boundary) == kept);
+    OK(SLOT_INTO(f.frame, 2, xrt_string_backing_slice_create(&f.types, text, TEXT_RUNES - 1, TEXT_RUNES + 2, &slot_out)));
+    text_is(string(&f, 2), "\xf0\x9f\x99\x82\xe4\xb8\xad!", 8, 3);
+    int64_t found = 0;
+    OK(xrt_string_backing_index_of(text, mark, 0, &found)); CHECK(found == TEXT_RUNES);
+    CHECK(atomic_load(&text->cached_boundary) == ((uint64_t)TEXT_RUNES << 32 | offsets[TEXT_RUNES]));
+    OK(xrt_string_backing_index_of(text, mark, found + 1, &found)); CHECK(found == -1);
+    fixture_done(&f);
+    puts("String reads from recorded scalar boundaries passed");
+}
 static void exclusive_append(void) {
     Fixture f; fixture_init(&f, SIZE_MAX);
     OK(SLOT_INTO(f.frame, 0, xrt_string_backing_create(&f.types, "\xc3\xa9", 2, 17, &slot_out)));
@@ -693,6 +742,7 @@ static void binding_append_growth_and_callbacks(void) {
 int main(void) {
     read_unicode();
     derived_alias_chain();
+    recorded_boundaries();
     exclusive_append();
     formatted_values();
     pod_display_values();

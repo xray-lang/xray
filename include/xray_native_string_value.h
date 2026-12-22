@@ -26,6 +26,9 @@ struct XrtStringBacking {
     XrtManagedHeader managed;
     size_t length, runes, capacity;
     _Atomic(uint64_t) cached_hash;
+    /* One known scalar boundary: its ordinal above its byte offset, 32 bits
+     * each. Strings only grow at the end, so a boundary stays valid. */
+    _Atomic(uint64_t) cached_boundary;
     char bytes[];
 };
 #if defined(_MSC_VER)
@@ -65,7 +68,8 @@ static inline void xrt_string_bytes_put(unsigned char *to, size_t room, const ui
 }
 _Static_assert(sizeof(size_t) == 8 && offsetof(XrtStringBacking, length) == 16 &&
     offsetof(XrtStringBacking, runes) == 24 && offsetof(XrtStringBacking, capacity) == 32 &&
-    offsetof(XrtStringBacking, cached_hash) == 40 && offsetof(XrtStringBacking, bytes) == 48 &&
-    sizeof(XrtStringBacking) == 48, "String backing has a fixed forty-eight-byte prefix");
+    offsetof(XrtStringBacking, cached_hash) == 40 && offsetof(XrtStringBacking, cached_boundary) == 48 &&
+    offsetof(XrtStringBacking, bytes) == 56 && sizeof(XrtStringBacking) == 56,
+    "String backing has a fixed fifty-six-byte prefix");
 #endif
 #endif // XRAY_NATIVE_STRING_VALUE_H

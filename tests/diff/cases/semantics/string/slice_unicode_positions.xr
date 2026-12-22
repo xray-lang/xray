@@ -1,0 +1,28 @@
+// Reads by position agree with the text in any order, before and after the
+// text grows in place.
+fn check(s: string, pieces: Array<string>) -> i64 {
+    var wrong = 0
+    const n = len(pieces)
+    for (var i = 0; i < n; i++) { if (s.slice(i, i + 1) != pieces[i]) { wrong += 1 } }
+    for (var i = n - 1; i >= 0; i--) { if (s.slice(i, i + 1) != pieces[i]) { wrong += 1 } }
+    var at = 0
+    for (var step = 0; step < n; step++) {
+        at = (at + 37) % n
+        if (s.slice(at, at + 1) != pieces[at]) { wrong += 1 }
+    }
+    return wrong
+}
+
+const marks = ["a", "é", "中", "🙂", "z"]
+var s = ""
+var pieces: Array<string> = []
+for (var round = 0; round < 3; round++) {
+    for (var i = 0; i < 101; i++) {
+        const mark = marks[(i * 7 + round) % 5]
+        s += mark
+        pieces.push(mark)
+    }
+    print(len(s), check(s, pieces))
+}
+print(s.slice(150, 160), s.slice(290))
+print(s.indexOf("🙂", 200), s.indexOf("🙂z", 150), s.lastIndexOf("中"))
