@@ -1539,9 +1539,8 @@ static bool root_reclaim(XrtScheduler *s,XrtTask *t) {
  * is committed last: from then on another runner may resume the task, so
  * the start context and the previous frame are dropped before. They are not
  * on the common path, where a step keeps its frame or has none. */
-static void step_end(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
+static XR_AINLINE void step_end_as(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next,bool entering) {
     XrtTask *previous_dependency=t->dependency;
-    bool entering=!t->entered;
     void *previous_frame=entering ? NULL : t->step.frame;
     XrtTaskFrameDrop previous_drop=entering ? NULL : t->step.drop_frame;
     if (previous_drop && previous_frame==next->frame && previous_drop==next->drop_frame) previous_drop=NULL;
@@ -1588,6 +1587,15 @@ static void step_end(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
         if (fault==XRT_MANAGED_OK) finish_step(s,t);
     }
     if (XR_UNLIKELY(fault!=XRT_MANAGED_OK)) step_fault(s,fault);
+}
+/* Only a first step carries the spent entry, so later steps do not pay for
+ * its copy. */
+static XR_NOINLINE void step_end_first(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
+    step_end_as(s,t,next,true);
+}
+static void step_end(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
+    if (t->entered) step_end_as(s,t,next,false);
+    else step_end_first(s,t,next);
 }
 /* Steps run without a landing pad of their own; the driving loop holds one. */
 static XrtTask *claim_ready(XrtTask **first, XrtTask **last) {
@@ -1646,10 +1654,7 @@ static bool run_one(XrtScheduler *s, XrtTask *t) {
     t->budget = XRT_TASK_BUDGET;
     /* A step borrows the dispatch context until it returns or transfers a failure. */
     XrtExec *exec = dispatch_exec(dispatch);
-    struct XrtReplacedError *const outer_replaced = exec->replaced;
-    struct XrtUnwind *const outer_unwinding = exec->unwinding;
-    exec->replaced = NULL;
-    exec->unwinding = NULL;
+    XRT_PROVEN(!exec->replaced && !exec->unwinding, "a driver holds no cleanup chain between task steps");
     if (XR_UNLIKELY(t->cleanup_parked)) task_cleanup_unpark(t, exec);
 #if XR_SCHEDULER_TRACE
     scheduler_trace_start(scheduler_trace_row(s, t->id), false);
@@ -1661,10 +1666,10 @@ static bool run_one(XrtScheduler *s, XrtTask *t) {
         "ordinary task steps do not nest the scheduler drive");
     XR_CHECK(!xrt_sched_lock_depth(s), "a step starts outside every scheduler operation");
     XrtTaskStep next=invoke(t);
-    if (XR_UNLIKELY(exec->status != XRT_STATUS_OK)) return true;
+    /* No branch hint here: with one, clang moves the rest of every step into
+     * a cold section. */
+    if (exec->status != XRT_STATUS_OK) return true;
     if (XR_UNLIKELY(exec->replaced || exec->unwinding)) step_settle_cleanup(t, exec, next.wait_for != NULL);
-    exec->replaced = outer_replaced;
-    exec->unwinding = outer_unwinding;
     if (t->own_frame_root) XR_CHECK(dispatch_bind_frames(dispatch, dispatch->idle_frames) == &t->frame_root,
         "a task step restores its native frame binding");
     dispatch->task = NULL;

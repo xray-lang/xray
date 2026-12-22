@@ -292,6 +292,45 @@ static void main_host_timer(void *unused) {
     main_host_probe_destroy(&probe);
 }
 
+/* Cleanup code can drain the host. The tasks it runs, whether they finish or
+ * end cancelled, neither see nor end the cancellation being cleaned up. */
+static XrtTaskStep main_host_cleanup_start(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)args;
+    MainHostProbe *probe = context;
+    XrtExec *exec = xrt_exec_current();
+    CHECK(!count && !exec->unwinding && !exec->replaced);
+    ++probe->started;
+    if (role) CHECK(xrt_fail_cancel(exec, 0) == XRT_STATUS_CANCEL);
+    return (XrtTaskStep){.failed=role != 0,.result.value=44};
+}
+
+static void main_host_keeps_cleanup(void *unused) {
+    (void)unused;
+    MainHostProbe probe = {0};
+    main_host_probe_init(&probe);
+    XrtTaskHandle tasks[2] = {0};
+    for (uint32_t role = 0; role < 2; ++role)
+        CHECK(xrt_sched_spawn_main_at(xrt_execution_tasks(),main_host_cleanup_start,&probe,role,NULL,0,1,NULL,0,NULL,
+            tasks+role) == XRT_MANAGED_OK);
+    main_host_probe_install(&probe);
+    main_host_probe_posts(&probe,1);
+    XrtExec *exec = xrt_exec_current();
+    CHECK(xrt_fail_cancel(exec, 1) == XRT_STATUS_CANCEL && xrt_unwind_begin(exec));
+    struct XrtUnwind *const outer = exec->unwinding;
+    CHECK(!xrt_main_drain(UINT64_MAX) && probe.started == 2);
+    CHECK(exec->status == XRT_STATUS_OK && exec->unwinding == outer);
+    xrt_unwind_end(exec);
+    CHECK(exec->status == XRT_STATUS_CANCEL && !exec->unwinding);
+    XrtExecutionFailure cancelled = {0};
+    xrt_exec_take(exec, &cancelled);
+    CHECK(cancelled.kind == XRT_FAILURE_VALUE && cancelled.detail.value.source_id == 1);
+    xrt_execution_failure_drop(&cancelled);
+    CHECK(xrt_main_uninstall() == XRT_STATUS_OK);
+    CHECK(xrt_native_task_await(tasks[0],1).value == 44);
+    for (uint32_t role = 0; role < 2; ++role) xrt_native_task_release(tasks[role],1);
+    main_host_probe_destroy(&probe);
+}
+
 static void main_host_cancel(void *unused) {
     (void)unused;
     CHECK(xrt_fail_cancel(xrt_exec_current(), 1) == XRT_STATUS_CANCEL);

@@ -117,7 +117,20 @@ static void main_host_dispatch(void *context) {
     if (s->main_first && sched_claimable(s)) (void)xrt_sched_timer_run(s);
     XrtTask *t = s->main_first ? claim_main_ready(s) : NULL;
     xrt_core_unlock(m);
-    if (t) (void)run_one(s, t);
+    if (!t) return;
+    /* A host drains inside the caller's execution, whose cleanup can already
+     * be unwinding. The task neither sees nor ends those chains. */
+    XrtExec *exec = xrt_exec_boundary();
+    struct XrtReplacedError *const outer_replaced = exec->replaced;
+    struct XrtUnwind *const outer_unwinding = exec->unwinding;
+    exec->replaced = NULL;
+    exec->unwinding = NULL;
+    if (run_one(s, t)) {
+        xrt_replaced_errors_drop(exec, NULL);
+        xrt_unwinds_drop(exec, NULL);
+    }
+    exec->replaced = outer_replaced;
+    exec->unwinding = outer_unwinding;
 }
 
 typedef struct XrtMainDrain {
