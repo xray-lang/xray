@@ -132,7 +132,7 @@ canonical `mem.ptr/mutPtr/addr/load/store`、允许保留的 compile-error 负�
 - 正例复跑 shared-derived readonly direct/import/re-export/returned function-value 参数，以及 owned move-to-shared 基础回归。
 - 负例固定 `in` 参数、const view、shared binding、shared-derived Slice direct/param/function-value/import/re-export/returned callee，以及 active Slice borrow 下的 move/freeze 都会被拒绝。
 
-CTest `byte_receiver_effect_audit` 只在 Bash 可用的平台启用，避免 204/203 对齐证据退回到散落命令列表。
+CTest `byte_receiver_effect_audit` 在所有平台运行。
 
 ### `check_source_unknown_convergence.py`
 
