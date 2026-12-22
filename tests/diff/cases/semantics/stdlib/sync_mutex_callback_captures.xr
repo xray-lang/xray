@@ -1,0 +1,21 @@
+// A callback run under a lock keeps the values it captured while the caller
+// waits for the lock.
+import sync
+const m = sync.Mutex<i64>(3)
+const texts = sync.Mutex<string>("a")
+fn both(x: i64, s: string) -> string {
+    const n = m.lock(fn(v) { return v + x })
+    const t = texts.replace(fn(v) { return v + s })
+    return "${n} ${t}"
+}
+fn main() {
+    print(both(5, "b" + "c"))
+    print(both(6, "d"))
+}
+main()
+
+// The lock can also come in as a parameter.
+fn via(lock: sync.Mutex<i64>, x: i64) -> i64 {
+    return lock.lock(fn(v) { return v + x })
+}
+print(via(m, 1))

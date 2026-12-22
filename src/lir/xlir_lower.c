@@ -3097,19 +3097,22 @@ static bool lower_buffer_pointer_admit(Lower *c, const XrXirFunction *f, const X
 }
 
 /* A resumable activation can park its owned frame. Keep the concrete
- * environment there when a root-independent local callback may be called
- * after the creator yields. Immutable i64 captures have no borrowed leaves. */
-static bool lower_resumable_sendable_environment(const Lower *c, const XrXirInstruction *reference) {
+ * environment there when a local callback may be called after the creator
+ * yields. Scalars and Strings captured by value have no borrowed leaves. */
+static bool lower_resumable_environment(Lower *c, const XrXirInstruction *reference) {
     const XrXirTypeNode *type = xr_xir_type_node(c->source->types, reference->type);
-    if (!type || type->kind != XR_XIR_TYPE_CALLABLE || !(type->flags & XR_XIR_CALLABLE_SENDABLE) ||
-        (type->flags & XR_XIR_CALLABLE_C_ABI) || lower_hidden_state(c, (uint32_t)reference->immediate))
+    if (!type || type->kind != XR_XIR_TYPE_CALLABLE || (type->flags & XR_XIR_CALLABLE_C_ABI) ||
+        (!reference->args[1] && !(type->flags & XR_XIR_CALLABLE_SENDABLE)) || lower_hidden_state(c, (uint32_t)reference->immediate))
         return false;
     XrXirFunctionEffects effect;
     if (xr_xir_compile_specialization_control(c->request->closed, c->function, &effect) != XR_XIR_OK ||
         effect.suspend == XR_XIR_EFFECT_NONE) return false;
     const XrXirFunction *body = &c->source->functions[c->function];
-    for (uint32_t p = 0; p < reference->args[1]; ++p)
-        if (xr_xir_operand_type(body, body->operands[reference->args[0] + p]) != XR_XIR_I64) return false;
+    for (uint32_t p = 0; p < reference->args[1]; ++p) {
+        XrLirType capture = lower_type(c, xr_xir_operand_type(body, body->operands[reference->args[0] + p]));
+        if (capture != XR_LIR_I64 && capture != XR_LIR_I1 && capture != XR_LIR_U8 && capture != XR_LIR_U64 &&
+            capture != XR_LIR_F64 && capture != XR_LIR_STRING) return false;
+    }
     return true;
 }
 
@@ -3578,7 +3581,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             return lower_unsupported(c, "function capture operand range");
         const XrXirFunction *target = &c->source->functions[callee];
         bool owned = placement == XIR_CLOSURE_OWNED || lower_capture_owns_atomic(c, op) ||
-            lower_resumable_sendable_environment(c, op);
+            lower_resumable_environment(c, op);
         /* Borrow State only for the ordinary activation. Checked suspension
          * facts include the actual callbacks at calls in the creator. */
         if (lower_hidden_state(c, callee) && !lower_empty_error(target->error_type)) {
@@ -5687,7 +5690,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         if (good && xr_xir_compile_closure_placement(c->request->closed, c->function, result, &placement) != XR_XIR_OK)
             good = lower_unsupported(c, "function environment placement disappeared during emission");
         if (good && (placement == XIR_CLOSURE_OWNED || lower_capture_owns_atomic(c, op) ||
-            lower_resumable_sendable_environment(c, op)))
+            lower_resumable_environment(c, op)))
             reference.bits = XR_LIR_CLOSURE_OWNED;
         if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &reference, &f->values[result]));
         xr_free(captures);
