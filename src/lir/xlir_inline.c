@@ -90,6 +90,9 @@ typedef struct {
     const XrLirValue *caller_values;
     XrLirValue *threads, *consumed, *exit;
     uint32_t *formal_thread;
+    /* A synchronous caller proved its callbacks synchronous. Nothing in the
+     * clone can suspend, so no clone block keeps a cancellation landing. */
+    bool synchronous;
 } InlineBody;
 
 static void *inline_storage(uint64_t count, size_t size) {
@@ -416,7 +419,7 @@ static XrLirStatus inline_plan(InlineBody *b) {
             uint64_t threads = b->owner->managed ?
                 inline_threads(b->owner, b->source, block + 1, n, NULL, &releasable) : 0;
             /* A callee's failure landing must be able to release the caller's owners. */
-            if (callee->failure_edges && !releasable) continue;
+            if (callee->failure_edges && b->view.may_suspend && !releasable) continue;
             uint64_t values = callee->view.value_count - callee->view.parameter_count +
                 blocks * threads + (b->owner->managed ? callee->view.parameter_count : 0);
             if (blocks > 32 - added_blocks || values > 256 - added_values ||
@@ -635,12 +638,13 @@ static XrLirStatus inline_copy(InlineBody *b, XrLirBlock cursor,
     if (v->result) return xr_lir_emit_value(b->owner->output, cursor, &copy, &b->values[v->result]);
     return xr_lir_emit_effect(b->owner->output, cursor, &copy);
 }
+static void inline_prune(InlineBody *b);
 static XrLirStatus inline_site(InlineBody *caller, XrLirBlock *cursor,
     const XrLirInstructionView *call, uint32_t block, uint32_t index) {
     Inliner *c = caller->owner;
     const InlineFunction *info = &c->info[call->callee];
     InlineBody clone = {.owner = c, .source = call->callee, .caller = caller->source, .destination = caller->destination,
-        .view = info->view, .scratch = info->scratch};
+        .view = info->view, .scratch = info->scratch, .synchronous = !caller->view.may_suspend};
     uint32_t *threads = NULL;
     XrLirValue *outgoing = NULL, *landing = NULL;
     XrLirType *types = NULL;
@@ -665,6 +669,7 @@ static XrLirStatus inline_site(InlineBody *caller, XrLirBlock *cursor,
         }
     }
     XrLirStatus status = inline_body_storage(&clone, false);
+    if (status == XR_LIR_OK && clone.synchronous) inline_prune(&clone);
     if (status == XR_LIR_OK) {
         clone.exit = inline_storage((uint64_t)tail + 1, sizeof(*clone.exit));
         if (!clone.exit) status = XR_LIR_OUT_OF_MEMORY;
@@ -765,7 +770,8 @@ static XrLirStatus inline_cleanup_roles(InlineBody *body) {
 }
 
 /* An expanded call no longer tests a status after the clone returns.
- * Its failed exits can still need the caller's landing. */
+ * Its failed exits can still need the caller's landing. A clone in a
+ * synchronous caller tests no status at all. */
 static void inline_prune(InlineBody *b) {
     const XrLirModule *input = b->owner->input;
     /* Walk the edges the copy will actually emit. A landing can have
@@ -781,7 +787,9 @@ static void inline_prune(InlineBody *b) {
         if (term.op == XR_LIR_FAIL_BR && view.instruction_count >= 3) {
             uint32_t index = view.instruction_count - 3;
             XrLirInstructionView point = inline_view(b->owner, b->source, block, index);
-            if (point.op == XR_LIR_CALL && point.callee) {
+            if (b->synchronous) {
+                b->blocks[block].pruned = b->blocks[block].normal_only = true;
+            } else if (point.op == XR_LIR_CALL && point.callee) {
                 bool expanded = b->sites && b->sites[b->blocks[block].first + index];
                 b->blocks[block].pruned = expanded || !input->functions[point.callee - 1].may_suspend;
                 b->blocks[block].normal_only = expanded ? !b->owner->info[point.callee].failure_edges :

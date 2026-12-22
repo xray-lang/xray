@@ -1015,6 +1015,48 @@ static void inlining_keeps_scalar_ref_callees(void) {
     source_fixture_free(&fixture);
 }
 
+/* A higher-order callee keeps a landing for a callback that may suspend. A
+ * caller that proved its callback synchronous has no failed exit, so its clone
+ * drops the landing; a suspending caller keeps it. Both calls in a loop still
+ * expand, also when the closure captures and is built again every round. */
+static void inlining_follows_callback_suspension(void) {
+    static const char *const callers[] = {
+        "fn run(n: i64) -> i64 {\n"
+        "    var total = 0\n"
+        "    for (i in 0..n) { total = total + apply(10, (x: i64) => x + i) }\n"
+        "    return total\n"
+        "}\n"
+        "print(run(4))\n",
+        "const (sender, receiver) = Channel<i64>(8)\n"
+        "fn run(n: i64) -> i64 {\n"
+        "    var total = 0\n"
+        "    for (i in 0..n) { total = total + apply(10, (x: i64) => {\n"
+        "        sender.send(x)\n"
+        "        return x + 1\n"
+        "    }) }\n"
+        "    return total\n"
+        "}\n"
+        "print(run(4))\n"};
+    for (size_t n = 0; n < sizeof(callers) / sizeof(callers[0]); ++n) {
+        char text[1024];
+        int size = snprintf(text, sizeof(text),
+            "fn apply(x: i64, f: fn(i64) -> i64) -> i64 { return f(x) }\n%s", callers[n]);
+        CHECK(size > 0 && (size_t)size < sizeof(text));
+        SourceFixture fixture = source_fixture(text);
+        XrLirLowered output = {0};
+        XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
+        OK(xr_lir_lower_program_checked(&request, &output, NULL));
+        XrLirModule *inlined = NULL;
+        OK(xr_lir_inline_managed(output.module, &inlined));
+        CHECK(inlined);
+        OK(xr_lir_verify(inlined, NULL));
+        CHECK(module_call_count(inlined) + 1 == module_call_count(output.module));
+        xr_lir_module_destroy(inlined);
+        xr_lir_lowered_free(&output);
+        source_fixture_free(&fixture);
+    }
+}
+
 static void swapped_backedge(void) {
     XrLirLowered output =
         lower_text("fn swap(n:i64)->i64{var a=1\nvar b=2\nvar i=0\nwhile(i<n){const "
@@ -2348,6 +2390,7 @@ int main(int argc, char **argv) {
     swapped_backedge();
     inlining_keeps_startup_shape();
     inlining_keeps_scalar_ref_callees();
+    inlining_follows_callback_suspension();
     fixed_division(argv[1]);
     call_failure_edges();
     invoke_failure_dispatch();
