@@ -24,7 +24,7 @@ def verify(text):
     # paths must relinquish their live owners before the common frame exit.
     for start, operation in ((sending, body[sending:receiving]), (receiving, body[receiving:])):
         # The operation's own answer selects the edge; only a failed one reads the status.
-        edge = re.search(r"(v\d+) = answer\.tag == XRT_CHANNEL_ANSWER_FAILED \? [^;]*->status : 0;"
+        edge = re.search(r"(v\d+) = xrl_i64_answer\.tag == XRT_CHANNEL_ANSWER_FAILED \? [^;]*->status : 0;"
                          r"[^}]*\}\s+if \(\1 == 0\).*?\} else \{.*?goto (bb\d+);", operation, re.S)
         if not edge:
             raise AssertionError("a channel operation must select its cancellation edge")

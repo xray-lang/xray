@@ -336,6 +336,38 @@ static bool c_step_implicit_result_arg(const LirC *c, uint32_t id) {
 
 /* The direct result destination is an ABI argument even if Xray has no
  * source parameters. A scheduler callback still takes only frame/result. */
+static const char *c_channel_family(XrLirType endpoint) {
+    if (endpoint == XR_LIR_RECEIVER_ARRAY_U8) return "array_u8";
+    return endpoint == XR_LIR_SENDER_STRING || endpoint == XR_LIR_RECEIVER_STRING ? "string" : "i64";
+}
+
+/* The wait and the answer of every channel operation in a body. A wait inside
+ * a loop is entered again by a jump, and GCC takes the address of a variable
+ * of the block for a pointer that outlived it. */
+static void c_channel_state(LirC *c) {
+    const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
+    bool i64 = false, string = false, bytes = false;
+    for (uint32_t b = 0; b < f->block_count; ++b) {
+        for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
+            const XrLirInstructionView *v = &f->blocks[b].instructions[i].view;
+            /* A checked wait declares its own state. */
+            if (!c_channel_wait(v->op) || xr_lir_channel_wait_guard(v->op) || v->op == XR_LIR_CHECKED_STRING_RECV)
+                continue;
+            switch (c_value_type(c, v->operands[0])) {
+            case XR_LIR_RECEIVER_ARRAY_U8: bytes = true; break;
+            case XR_LIR_SENDER_STRING:
+            case XR_LIR_RECEIVER_STRING: string = true; break;
+            default: i64 = true; break;
+            }
+        }
+    }
+    /* A send in a scope waits for its children and uses neither. */
+    if (i64) c_text(c, "    XrtChannelI64Result xrl_i64_answer;\n    (void)&xrl_i64_answer;\n");
+    if (string) c_text(c, "    XrtChannelStringResult xrl_string_answer;\n    (void)&xrl_string_answer;\n");
+    if (bytes) c_text(c, "    XrtChannelArrayU8Result xrl_array_u8_answer;\n    (void)&xrl_array_u8_answer;\n");
+    if (i64 || string || bytes) c_text(c, "    XrtChannelI64Wait xrl_channel_pending;\n    (void)&xrl_channel_pending;\n");
+}
+
 static bool c_step_restores(const LirC *c) {
     return c->view.parameter_count || c_step_implicit_result_arg(c, c->function.id);
 }
@@ -1431,6 +1463,7 @@ static void c_task_dispatch(LirC *c) {
     /* Channel waits pass the scheduler; the frame keeps it across suspensions. */
     if (c->seen[c->function.id - 1] & LIR_C_CHANNEL_WAIT)
         c_text(c, "    XrtScheduler *xrl_tasks = frame ? frame->tasks : NULL;\n    (void)xrl_tasks;\n");
+    c_channel_state(c);
     c_text(c, "    if (frame) {\n");
     for (uint32_t id=0; id<f->value_count; ++id) {
         if (f->values[id].type != XR_LIR_TASK_GROUP) continue;
@@ -1959,7 +1992,7 @@ static void c_task_restore_wait(LirC *c, uint32_t site, bool managed, const char
  * back below are plain loads, so they may follow the take. */
 static void c_channel_restore_frame(LirC *c, uint32_t site) {
     c_format(c, "xrl_resume%" PRIu32 ": ;\n    { XrtManagedFrameLocations homes = {0};\n"
-        "      answer = xrt_native_channel_i64_resume_status(&frame->wait, dependency, frame->root, &frame->owned, &homes, %" PRIu32 ");\n",
+        "      xrl_i64_answer = xrt_native_channel_i64_resume_status(&frame->wait, dependency, frame->root, &frame->owned, &homes, %" PRIu32 ");\n",
         c->task_pc, site);
     c_text(c, "      if (homes.frame) { xrl_root = frame->root; xrl_frame = homes.frame; xrl_payload = homes.payload;");
     if (c->binding_forwarding) c_text(c, " xrl_frame_locations = homes;");
@@ -1995,10 +2028,10 @@ static void c_task_restore_frame_values(LirC *c) {
 
 /* A pending native leaf transfers its token into this activation. Only
  * the scheduler resumes it. A token-aware spill rolls back on allocation failure. */
-static void c_task_park_leaf(LirC *c, uint32_t site, const char *member, const char *spill, const char *masked,
-    bool scheduler) {
-    c_format(c, "        if (!frame) frame = %s(sizeof(*frame), &pending, %" PRIu32 ");\n", spill, site);
-    c_format(c,"        frame->%s = pending;\n",member);
+static void c_task_park_leaf(LirC *c, uint32_t site, const char *pending, const char *member, const char *spill,
+    const char *masked, bool scheduler) {
+    c_format(c, "        if (!frame) frame = %s(sizeof(*frame), &%s, %" PRIu32 ");\n", spill, pending, site);
+    c_format(c, "        frame->%s = %s;\n", member, pending);
     if (scheduler) c_text(c, "        frame->tasks = xrl_tasks;\n");
     if (c->task_parks_frame) c_task_save_frame(c, site);
     else c_task_save(c, site);
@@ -2505,7 +2538,7 @@ static void c_sleep_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     c_format(c, "&pending, %" PRIu32 ")) {\n", site);
     c_leave_pending(c, "        ");
     c_format(c, "      }\n      if (!pending.ready) goto xrl_sleep_done%" PRIu32 ";\n", c->task_pc);
-    c_task_park_leaf(c, site, "sleep", "xrt_native_sleep_spill", "xrt_native_task_cancel_masked()", false);
+    c_task_park_leaf(c, site, "pending", "sleep", "xrt_native_sleep_spill", "xrt_native_task_cancel_masked()", false);
     c_task_restore_wait(c, site, c->task_parks_frame, "xrt_native_sleep_drop(&frame->sleep);");
     c_format(c, "      if (xrt_native_sleep_finish(&frame->sleep, %" PRIu32 ")) {\n", site);
     c_leave_pending(c, "        ");
@@ -2513,7 +2546,7 @@ static void c_sleep_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
 }
 
 static void c_channel_leave_failed(LirC *c, bool scalar) {
-    if (scalar) c_text(c, "      if (answer.tag == XRT_CHANNEL_ANSWER_FAILED) {\n");
+    if (scalar) c_text(c, "      if (xrl_i64_answer.tag == XRT_CHANNEL_ANSWER_FAILED) {\n");
     else c_format(c, "      if (%s->status != XRT_STATUS_OK) {\n", c_exec(c));
     c_leave_pending(c, "        ");
     c_text(c, "      }\n");
@@ -2526,25 +2559,24 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
     bool text = endpoint == XR_LIR_SENDER_STRING || endpoint == XR_LIR_RECEIVER_STRING;
     bool bytes = endpoint == XR_LIR_RECEIVER_ARRAY_U8;
     bool owned = text || bytes, scalar = c_channel_i64_answer(c, v);
-    const char *family = bytes ? "array_u8" : text ? "string" : "i64";
+    const char *family = c_channel_family(endpoint);
     /* The operation leaves its failure in the status: a failure edge reads
      * it, and without one the step leaves with it. A scalar answer names the
      * failure, so the common case needs no execution context. */
     uint32_t failure = c_failure_status(c);
     if (owned && !send) c_values_ensure(c, site);
-    c_format(c, "    { XrtChannelI64Wait pending; %s answer;\n      pending = (XrtChannelI64Wait){0};\n",
-        bytes ? "XrtChannelArrayU8Result" : text ? "XrtChannelStringResult" : "XrtChannelI64Result");
+    c_text(c, "    { xrl_channel_pending = (XrtChannelI64Wait){0};\n");
     if (!timed) c_text(c, "      if (!xrl_tasks) xrl_tasks = xrt_native_task_scheduler();\n");
-    c_format(c, "      answer = xrt_native_channel_%s_%s%s_begin_status(%s", family, send ? "send" : "recv",
+    c_format(c, "      xrl_%s_answer = xrt_native_channel_%s_%s%s_begin_status(%s", family, family, send ? "send" : "recv",
         timed ? "_timeout" : "", timed ? "" : "xrl_tasks, ");
     c_value(c, v->operands[0]);
     if (send) { c_text(c, ", "); c_value(c, v->operands[1]); }
     if (timed) { c_text(c, ", "); c_value(c, v->operands[v->operand_count - 1]); }
-    c_format(c, ", &pending, %" PRIu32 ");\n", site);
+    c_format(c, ", &xrl_channel_pending, %" PRIu32 ");\n", site);
     if (!failure) c_channel_leave_failed(c, scalar);
-    c_text(c, "      if (pending.ready) {\n");
+    c_text(c, "      if (xrl_channel_pending.ready) {\n");
     bool checked = c_channel_checked(v->op);
-    c_task_park_leaf(c, site, "wait", "xrt_native_channel_i64_spill",
+    c_task_park_leaf(c, site, "xrl_channel_pending", "wait", "xrt_native_channel_i64_spill",
         checked ? "frame->wait.masked" : "xrt_native_task_cancel_masked()", true);
     c_format(c, "      }\n      goto xrl_channel_ready%" PRIu32 ";\n", c->task_pc);
     if (checked && c->task_parks_frame && !owned) {
@@ -2552,29 +2584,29 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
         if (!failure) c_channel_leave_failed(c, scalar);
     } else {
         c_task_restore_wait(c, site, c->task_parks_frame, "xrt_native_channel_i64_wait_drop(&frame->wait);");
-        c_format(c, "      answer = xrt_native_channel_%s_%sfinish_status(&frame->wait, %" PRIu32 ");\n",
-            family, timed ? "timed_" : "", site);
+        c_format(c, "      xrl_%s_answer = xrt_native_channel_%s_%sfinish_status(&frame->wait, %" PRIu32 ");\n",
+            family, family, timed ? "timed_" : "", site);
         if (!failure) c_channel_leave_failed(c, scalar);
     }
     c_format(c, "xrl_channel_ready%" PRIu32 ": ;\n", c->task_pc);
     if (scalar && failure)
-        c_format(c, "      v%" PRIu32 " = answer.tag == XRT_CHANNEL_ANSWER_FAILED ? %s->status : 0;\n", failure, c_exec(c));
+        c_format(c, "      v%" PRIu32 " = xrl_i64_answer.tag == XRT_CHANNEL_ANSWER_FAILED ? %s->status : 0;\n", failure, c_exec(c));
     if (v->op == XR_LIR_CHANNEL_RECV_OR) {
-        c_format(c, "      v%" PRIu32 " = answer.tag == 3 ? ", v->result);
+        c_format(c, "      v%" PRIu32 " = xrl_i64_answer.tag == 3 ? ", v->result);
         c_value(c, v->operands[1]);
-        c_text(c, " : answer.value;\n");
+        c_text(c, " : xrl_i64_answer.value;\n");
     } else if (send && timed) {
-        c_format(c, "      v%" PRIu32 " = (%s){0}; v%" PRIu32 ".tag = (uint8_t)answer.tag;\n",
-            v->result, c_type(c, v->type), v->result);
-    } else if (text && send) c_format(c, "      (void)answer; v%" PRIu32 " = 0;\n", v->result);
+        c_format(c, "      v%" PRIu32 " = (%s){0}; v%" PRIu32 ".tag = (uint8_t)xrl_%s_answer.tag;\n",
+            v->result, c_type(c, v->type), v->result, family);
+    } else if (text && send) c_format(c, "      (void)xrl_string_answer; v%" PRIu32 " = 0;\n", v->result);
     else if (owned) {
         c_text(c, "      "); c_value(c, v->result);
         c_format(c, " = (%s){0};\n      ", c_type(c, v->type)); c_value(c, v->result);
-        c_text(c, ".tag = (uint8_t)answer.tag;\n      "); c_value(c, v->result);
-        c_text(c, ".payload.variant0.f0 = answer.value;\n");
-    } else if (send) c_format(c, "      v%" PRIu32 " = answer.value;\n", v->result);
-    else c_format(c, "      v%" PRIu32 " = (%s){0};\n      v%" PRIu32 ".tag = (uint8_t)answer.tag;\n"
-        "      v%" PRIu32 ".payload.variant0.f0 = answer.value;\n", v->result, c_type(c, v->type), v->result, v->result);
+        c_format(c, ".tag = (uint8_t)xrl_%s_answer.tag;\n      ", family); c_value(c, v->result);
+        c_format(c, ".payload.variant0.f0 = xrl_%s_answer.value;\n", family);
+    } else if (send) c_format(c, "      v%" PRIu32 " = xrl_i64_answer.value;\n", v->result);
+    else c_format(c, "      v%" PRIu32 " = (%s){0};\n      v%" PRIu32 ".tag = (uint8_t)xrl_i64_answer.tag;\n"
+        "      v%" PRIu32 ".payload.variant0.f0 = xrl_i64_answer.value;\n", v->result, c_type(c, v->type), v->result, v->result);
     c_text(c, "    }\n");
 }
 
@@ -2909,7 +2941,7 @@ static void c_checked_string_recv(LirC *c, const XrLirInstructionView *v, uint32
         c_value(c, v->operands[1]);
     }
     c_format(c, ", &pending, &answer, &xrl_send_failure, %u);\n      if (pending.ready) {\n", site);
-    c_task_park_leaf(c, site, "wait", "xrt_native_channel_i64_spill", "xrt_native_task_cancel_masked()", true);
+    c_task_park_leaf(c, site, "pending", "wait", "xrt_native_channel_i64_spill", "xrt_native_task_cancel_masked()", true);
     c_format(c, "      }\n      goto xrl_channel_ready%u;\nxrl_resume%u: ;\n", c->task_pc, c->task_pc);
     if (c->task_parks_frame) c_task_resume_homes(c);
     else c_task_restore_values(c, site);
@@ -3108,7 +3140,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_value(c, v->operands[0]);
         if (!receive) { c_text(c, ", "); c_value(c, v->operands[1]); }
         c_format(c, ", &pending, &xrl_send_failure, %u);\n      if (pending.ready) {\n", site);
-        c_task_park_leaf(c, site, "wait", "xrt_native_channel_i64_spill", "xrt_native_task_cancel_masked()", true);
+        c_task_park_leaf(c, site, "pending", "wait", "xrt_native_channel_i64_spill", "xrt_native_task_cancel_masked()", true);
         c_format(c, "      }\n      goto xrl_channel_ready%u;\nxrl_resume%u: ;\n", c->task_pc, c->task_pc);
         if (c->task_parks_frame) c_task_resume_homes(c);
         else c_task_restore_values(c, site);
