@@ -27,7 +27,7 @@ typedef struct OverflowSite {
     struct OverflowSite *next;
     uint32_t operation, line, column, end_line, end_column;
     size_t path_length;
-    char text[]; /* The complete line; the path comes first. */
+    const char *text; /* The complete line, in the same allocation; the path comes first. */
 } OverflowSite;
 
 enum { OVERFLOW_BUCKETS = 256, OVERFLOW_DETAIL = 160 };
@@ -93,9 +93,9 @@ static OverflowSite *overflow_site(int64_t code, int64_t left, int64_t right, co
     XR_CHECK(written >= 0 && (size_t)written < sizeof(position), "a source position fits its text");
     OverflowSite *site = xr_malloc(sizeof(*site) + at->path_length + (size_t)written + length + 1);
     if (!site) return NULL;
+    char *text = (char *)(site + 1);
     *site = (OverflowSite){.operation = xrt_overflow_operation(code), .line = at->line, .column = at->column,
-        .end_line = at->end_line, .end_column = at->end_column, .path_length = at->path_length};
-    char *text = site->text;
+        .end_line = at->end_line, .end_column = at->end_column, .path_length = at->path_length, .text = text};
     if (at->path_length) memcpy(text, at->path, at->path_length);
     memcpy(text + at->path_length, position, (size_t)written);
     memcpy(text + at->path_length + (size_t)written, detail, length + 1);
