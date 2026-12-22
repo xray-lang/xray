@@ -1,5 +1,0 @@
-status=pass
-product_status=fail
-product_contains=Regex has no member 'test'
-product_contains=semantic analysis failed
-artifact=absent

@@ -60,7 +60,7 @@ class AreaTableTests(unittest.TestCase):
         self.assertTrue(row("tests/vm/example.cmake").everything)
         self.assertTrue(row("tests/unit/example/CMakeLists.txt").everything)
         self.assertIn("regression_corpus", row("tests/regression/10_stdlib/x.xr").tests)
-        self.assertIn("aot_filetests", row("tests/aot/filetests/cgen/x.xr").tests)
+        self.assertFalse(row("tests/aot/filetests/cgen/x.xr").tests)
         docs = row("README.md")
         self.assertFalse(docs.labels or docs.tests or docs.product or docs.everything)
         fallback = row("tests/brand_new_area/case.xr")

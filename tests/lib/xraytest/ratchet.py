@@ -1,8 +1,6 @@
 """The only-shrink baseline ratchet, defined once.
 
-Three files today (baseline_failures.txt, known_failures.txt,
-filetests_known_failures.txt) encode the same policy in three shell
-reimplementations. The policy:
+Every baseline file of expected failures follows one policy:
 
   - a failure NOT in the baseline fails the run (a real regression);
   - a baseline entry that now PASSES fails the run (the line must be deleted,

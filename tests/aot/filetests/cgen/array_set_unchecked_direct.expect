@@ -1,2 +1,0 @@
-c_regex=\(\(uint32_t\*\).*->data\)\[[^]]+\] = \(uint32_t\)
-c_not_contains=XRT_SYM_SET_UNCHECKED

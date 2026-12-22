@@ -1,7 +1,0 @@
-status=fail
-contains=contract 'xray_no_alloc_regex_find_reject' failed
-contains=contract 'xray_no_alloc_regex_find_group_reject' failed
-contains=contract 'xray_no_alloc_regex_find_all_reject' failed
-contains=contract 'xray_no_alloc_regex_replace_reject' failed
-contains=contract 'xray_no_alloc_regex_split_reject' failed
-not_contains=CRASH

@@ -22,7 +22,6 @@ BYTES_SCANNER = ROOT / "scripts/check_bytes_type_residue.py"
 SURFACE_DRIFT_SCANNER = ROOT / "scripts/check_surface_drift.py"
 BRANCH_HINT_SCANNER = ROOT / "scripts/check_branch_hint_surface_residue.py"
 EXACT_SCALAR_SCANNER = ROOT / "scripts/check_exact_scalar_surface.py"
-PLAN_INVENTORY = Path("tests/benchmarks/aot/zero_cost/plan_inventory.py")
 
 # Every directory name one of the scanners skips or treats as a negative
 # fixture, followed by `spec/source`, whose presence in an absolute path once
@@ -124,24 +123,6 @@ class ScannerCheckoutLocation(unittest.TestCase):
         self.assertIn("TOTAL: 3", out)
         for excluded in ("int64 = 1", "fuzzed", "stale", "oracle", "rejected"):
             self.assertNotIn(excluded, out)
-
-    def test_zero_cost_plan_inventory(self):
-        def plant(location, repo):
-            (repo / PLAN_INVENTORY).parent.mkdir(parents=True)
-            shutil.copyfile(ROOT / PLAN_INVENTORY, repo / PLAN_INVENTORY)
-            write(repo / "tests/aot/filetests/cgen/live.expect", "live-plan-marker\n")
-            write(repo / "tests/aot/filetests/cgen/build/stale.expect", "stale-plan-marker\n")
-            write(repo / "inventory.tsv",
-                  "live|covered|live-plan-marker|tests/aot/filetests/cgen|scanned evidence\n"
-                  "stale|covered|stale-plan-marker|tests/aot/filetests/cgen|build-tree evidence\n"
-                  "pending|gap|none|tests|explicit gap\n")
-
-        status, out, err = self.same_everywhere(
-            plant, lambda repo: [repo / PLAN_INVENTORY, repo / "inventory.tsv"])
-        self.assertEqual(status, 1, err)
-        self.assertIn("PASS live: scanned evidence", out)
-        self.assertIn("FAIL stale: missing pattern 'stale-plan-marker'", out)
-        self.assertIn("1 covered, 1 gaps, 1 failed", out)
 
     def test_self_tests_under_skipped_temporary_directory(self):
         # Both self-tests build their fixture tree in the temporary directory

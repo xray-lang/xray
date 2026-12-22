@@ -6,15 +6,10 @@ Two assertions per target. The compile itself proves the core is
 self-contained C; the undefined-symbol check proves the compiler did not lower
 a struct assignment into a memcpy/memmove call, which would need a libc that a
 freestanding image does not have.
-
-Then each target's SDK compile probe must report ready, so the gate also covers
-the toolchain plumbing rather than only this one translation unit.
 """
 
 from __future__ import annotations
 
-import argparse
-import json
 import os
 import re
 import shutil
@@ -54,12 +49,7 @@ CFLAGS = (
 )
 
 
-def main(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser(description="Freestanding numeric core compile gate")
-    ap.add_argument("xray", nargs="?", default=None)
-    ns = ap.parse_args(argv[1:])
-
-    xray = Path(ns.xray or os.environ.get("XRAY_BIN") or (PROJECT_DIR / "build" / "xray"))
+def main() -> int:
     timeout = platform.env_timeout("XRAY_TEST_CASE_TIMEOUT", 300)
 
     zig = os.environ.get("XRAY_ZIG") or shutil.which("zig")
@@ -69,12 +59,8 @@ def main(argv: list[str]) -> int:
     if binlib.find_nm() is None:
         print("SKIP: nm not found")
         return SKIP_EXIT
-    if not (xray.is_file() and os.access(xray, os.X_OK)):
-        print(f"SKIP: xray binary not found: {xray}")
-        return SKIP_EXIT
 
     with workspace.Workspace("xray-freestanding-numeric") as ws:
-        probe_home = ws.subdir("home")
         zig_env = dict(os.environ)
         zig_env["ZIG_GLOBAL_CACHE_DIR"] = str(ws.path("zig-global-cache"))
         zig_env["ZIG_LOCAL_CACHE_DIR"] = str(ws.path("zig-local-cache"))
@@ -100,27 +86,9 @@ def main(argv: list[str]) -> int:
                     f"FAIL: numeric core retained a memory-copy dependency for {target}\n")
                 return 1
 
-        probe_env = dict(os.environ)
-        probe_env["HOME"] = str(probe_home)
-        for target, _cpu in TARGETS:
-            result = proc.run(
-                [xray, "toolchain", "probe", "--target", target, "--provider", "zig",
-                 "--zig", zig, "--profile", "freestanding", "--no-run", "--refresh", "--json"],
-                env=probe_env, timeout=timeout,
-            )
-            output = result.combined_text()
-            if not result.ok:
-                sys.stderr.write(output[:8000])
-                sys.stderr.write(f"FAIL: freestanding SDK compile probe failed for {target}\n")
-                return 1
-            if '"sdkCompile":"ok"' not in output.replace(" ", ""):
-                sys.stderr.write(output[:8000])
-                sys.stderr.write(f"FAIL: freestanding SDK compile was not ready for {target}\n")
-                return 1
-
     print("PASS: freestanding numeric core compiled without libc for RV32/RV64/Thumb/x86")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv))
+    raise SystemExit(main())

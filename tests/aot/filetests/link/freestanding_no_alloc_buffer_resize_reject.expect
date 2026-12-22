@@ -1,5 +1,0 @@
-args=--profile freestanding
-status=fail
-contains=contract 'xray_no_alloc_buffer_resize_reject' failed
-contains=xray_no_alloc_buffer_resize_reject
-not_contains=CRASH

@@ -12,7 +12,6 @@ owned_patterns = [
   "stdlib/stdlib_boundary.toml",
   "stdlib/stdlib_module_intake.toml",
   "scripts/check_stdlib_boundary.py",
-  "scripts/check_stdlib_aot_helper_residue.py",
   "scripts/check_stdlib_module_merge.py",
   "scripts/gen_api_inventory.py",
   "scripts/gen_language_docs.py",

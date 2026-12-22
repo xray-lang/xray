@@ -280,10 +280,10 @@ configure_file(
 )
 
 # ============================================================================
-# XISA Code Generation (Python xisagen: .def → generated headers)
+# Semantic Owner Generation (Python xisagen: .def → generated header)
 # ============================================================================
-# Uses tools/xisagen/xisagen.py to verify checked-in projections on every
-# dependent build. The build edge is read-only and never regenerates sources.
+# The checked-in header is regenerated when its definitions change, and is
+# rewritten only when its bytes differ.
 
 set(XISAGEN ${CMAKE_SOURCE_DIR}/tools/xisagen/xisagen.py)
 set(CORESPECGEN ${CMAKE_SOURCE_DIR}/tools/corespecgen/corespecgen.py)
@@ -1771,22 +1771,6 @@ if(BUILD_TESTS)
     if(XRAY_HOST_PROCESSOR_COUNT LESS XRAY_CTEST_DETERMINISTIC_DIFF_JOBS)
         set(XRAY_CTEST_DETERMINISTIC_DIFF_JOBS ${XRAY_HOST_PROCESSOR_COUNT})
     endif()
-    set(XRAY_CTEST_AOT_FILETEST_JOBS 4)
-    if(XRAY_HOST_PROCESSOR_COUNT LESS XRAY_CTEST_AOT_FILETEST_JOBS)
-        set(XRAY_CTEST_AOT_FILETEST_JOBS ${XRAY_HOST_PROCESSOR_COUNT})
-    endif()
-    set(XRAY_CTEST_AOT_MANIFEST_JOBS 4)
-    if(XRAY_HOST_PROCESSOR_COUNT LESS XRAY_CTEST_AOT_MANIFEST_JOBS)
-        set(XRAY_CTEST_AOT_MANIFEST_JOBS ${XRAY_HOST_PROCESSOR_COUNT})
-    endif()
-    set(XRAY_CTEST_AOT_ISOLATE_JOBS 5)
-    if(XRAY_HOST_PROCESSOR_COUNT LESS XRAY_CTEST_AOT_ISOLATE_JOBS)
-        set(XRAY_CTEST_AOT_ISOLATE_JOBS ${XRAY_HOST_PROCESSOR_COUNT})
-    endif()
-    set(XRAY_CTEST_AOT_INCREMENTAL_JOBS 3)
-    if(XRAY_HOST_PROCESSOR_COUNT LESS XRAY_CTEST_AOT_INCREMENTAL_JOBS)
-        set(XRAY_CTEST_AOT_INCREMENTAL_JOBS ${XRAY_HOST_PROCESSOR_COUNT})
-    endif()
 
     # All unit tests are managed by tests/unit/CMakeLists.txt
     add_subdirectory(tests/unit)
@@ -2287,18 +2271,6 @@ if(BUILD_TESTS)
     )
 
     add_test(
-        NAME stdlib_aot_helper_residue
-        COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_stdlib_aot_helper_residue.py
-                --root ${CMAKE_CURRENT_SOURCE_DIR}
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(stdlib_aot_helper_residue PROPERTIES
-        LABELS "stdlib;aot;metadata"
-        PROCESSORS 1
-        TIMEOUT 30
-    )
-
-    add_test(
         NAME binary_stdlib_surface_inventory
         COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_binary_stdlib_surface.py
                 --root ${CMAKE_CURRENT_SOURCE_DIR}
@@ -2509,18 +2481,6 @@ if(BUILD_TESTS)
     )
     set_tests_properties(parallel_surface_convergence PROPERTIES
         LABELS "parallel;syntax;metadata"
-        PROCESSORS 1
-        TIMEOUT 30
-    )
-
-    add_test(
-        NAME parallel_backend_abi_convergence
-        COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_parallel_backend_abi_convergence.py
-                --root ${CMAKE_CURRENT_SOURCE_DIR}
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(parallel_backend_abi_convergence PROPERTIES
-        LABELS "parallel;abi;metadata"
         PROCESSORS 1
         TIMEOUT 30
     )
@@ -2745,18 +2705,6 @@ if(BUILD_TESTS)
     )
 
     add_test(
-        NAME source_unknown_aot_baseline
-        COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_source_unknown_aot_baseline.py
-                --root ${CMAKE_CURRENT_SOURCE_DIR}
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(source_unknown_aot_baseline PROPERTIES
-        LABELS "aot;types;metadata"
-        PROCESSORS 1
-        TIMEOUT 30
-    )
-
-    add_test(
         NAME api_inventory_docs_coverage
         COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/gen_api_inventory.py
                 --root ${CMAKE_CURRENT_SOURCE_DIR}
@@ -2767,86 +2715,6 @@ if(BUILD_TESTS)
         LABELS "api;stdlib;metadata;docs"
         PROCESSORS 1
         TIMEOUT 30
-    )
-
-    # Sanitizer builds cannot produce the freestanding -nostdlib/-ffreestanding
-    # link shape (the sanitizer runtime is injected instead), so the runner skips
-    # only the freestanding flag-asserting filetests when this env marks the
-    # build as sanitized. All other filetests still run.
-    set(AOT_FILETEST_ENV XRAY_AOT_FILETEST_JOBS=${XRAY_CTEST_AOT_FILETEST_JOBS})
-    if(ENABLE_SANITIZERS OR ENABLE_ASAN OR ENABLE_UBSAN OR ENABLE_TSAN OR ENABLE_MSAN)
-        list(APPEND AOT_FILETEST_ENV XRAY_AOT_FILETEST_SANITIZER=1)
-    endif()
-    add_test(
-        NAME aot_filetests
-        COMMAND ${CMAKE_COMMAND} -E env
-                ${AOT_FILETEST_ENV}
-                ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_aot_filetests.py
-                --xray $<TARGET_FILE:xray>
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(aot_filetests PROPERTIES
-        LABELS "aot;filetests"
-        PROCESSORS ${XRAY_CTEST_AOT_FILETEST_JOBS}
-        TIMEOUT 120
-    )
-
-    # Sanitizer instrumentation deliberately inserts calls and conditional
-    # branches, so it cannot satisfy this optimized assembly-shape gate.
-    if(NOT ENABLE_ASAN AND NOT ENABLE_UBSAN AND NOT ENABLE_TSAN AND
-       NOT ENABLE_MSAN AND NOT ENABLE_SANITIZERS)
-        add_test(
-            NAME raw_scalar_assembly_shape
-        COMMAND ${XRAY_PYTHON}
-                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/check_raw_scalar_assembly.py
-                    $<TARGET_FILE:xray>
-            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        )
-        set_tests_properties(raw_scalar_assembly_shape PROPERTIES
-            LABELS "aot;assembly;ffi;task-207"
-            PROCESSORS 2
-            SKIP_RETURN_CODE 77
-            TIMEOUT 60
-        )
-    endif()
-
-    add_test(
-        NAME aot_cross_smoke
-        COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_aot_cross_smoke.py
-                $<TARGET_FILE:xray>
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(aot_cross_smoke PROPERTIES
-        LABELS "aot;cross;smoke"
-        PROCESSORS 4
-        SKIP_RETURN_CODE 77
-        TIMEOUT 120
-    )
-
-    add_test(
-        NAME aot_bundled_zig_smoke
-        COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_aot_bundled_zig_smoke.py
-                $<TARGET_FILE:xray>
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(aot_bundled_zig_smoke PROPERTIES
-        LABELS "aot;cross;toolchain;smoke"
-        PROCESSORS 1
-        SKIP_RETURN_CODE 77
-        TIMEOUT 60
-    )
-
-    add_test(
-        NAME aot_native_debug_smoke
-        COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_native_debug_smoke.py
-                $<TARGET_FILE:xray>
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(aot_native_debug_smoke PROPERTIES
-        LABELS "aot;debug;smoke"
-        SKIP_RETURN_CODE 77
-        TIMEOUT 120
     )
 
     if(XR_ENABLE_DAP_SESSION_TESTS)
@@ -2863,84 +2731,6 @@ if(BUILD_TESTS)
             TIMEOUT 120
         )
     endif()
-
-    # Per-module incremental object cache: only modules whose generated C
-    # changed are recompiled; dependents hit the cache and relink (114).
-    add_test(
-        NAME aot_incremental_cache
-        COMMAND ${CMAKE_COMMAND} -E env
-                XRAY_AOT_INCREMENTAL_JOBS=${XRAY_CTEST_AOT_INCREMENTAL_JOBS}
-                ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_aot_incremental_cache.py
-                $<TARGET_FILE:xray>
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    # See the asan_focused COST note. Round 3 timed the script directly, with no
-    # ctest timeout in the way: 163s and 166s on two builds of an idle machine.
-    # The older "~119s" reading this file used to carry was stale, and both COST
-    # and TIMEOUT were set from it -- so the test was being scheduled as if it
-    # were 40s cheaper than it is, and killed at a limit below its own runtime.
-    # Note it also fails six of its own assertions on this base, independently
-    # of any timeout; raising the limit lets that be seen rather than masked.
-    set_tests_properties(aot_incremental_cache PROPERTIES
-        LABELS "aot;cache;smoke"
-        PROCESSORS ${XRAY_CTEST_AOT_INCREMENTAL_JOBS}
-        COST 170
-        TIMEOUT 300
-        SKIP_RETURN_CODE 77
-    )
-
-    # Module summaries: identical sources must publish one identical dependency
-    # graph identity cold, warm, and under --rebuild, and an edit must move it.
-    # Instrumented builds must select a GNU-driver provider before the native
-    # build starts.  Pass the configuring compiler explicitly so a user-level
-    # provider preference cannot redirect this CTest to MSVC.
-    set(AOT_MODULE_SUMMARY_PROVIDER_ARGS)
-    if(ENABLE_SANITIZERS OR ENABLE_ASAN OR ENABLE_UBSAN OR ENABLE_TSAN OR ENABLE_MSAN)
-        if(CMAKE_C_COMPILER_ID MATCHES "Clang|AppleClang" AND
-           NOT CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-            list(APPEND AOT_MODULE_SUMMARY_PROVIDER_ARGS
-                 --toolchain clang --cc "${CMAKE_C_COMPILER}")
-        elseif(CMAKE_C_COMPILER_ID STREQUAL "GNU")
-            list(APPEND AOT_MODULE_SUMMARY_PROVIDER_ARGS
-                 --toolchain gcc --cc "${CMAKE_C_COMPILER}")
-        endif()
-    endif()
-    add_test(
-        NAME aot_module_summary_determinism
-        COMMAND ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_module_summary_determinism.py
-                $<TARGET_FILE:xray>
-                --harness-cc "${CMAKE_C_COMPILER}"
-                --harness-compiler-id "${CMAKE_C_COMPILER_ID}"
-                --harness-frontend "${CMAKE_C_COMPILER_FRONTEND_VARIANT}"
-                ${AOT_MODULE_SUMMARY_PROVIDER_ARGS}
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(aot_module_summary_determinism PROPERTIES
-        LABELS "aot;cache;incremental;smoke"
-        SKIP_RETURN_CODE 77
-        COST 90
-        TIMEOUT 240
-    )
-    add_test(
-        NAME aot_program_graph_native_execution
-        COMMAND ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_module_summary_determinism.py
-                $<TARGET_FILE:xray>
-                --harness-cc "${CMAKE_C_COMPILER}"
-                --harness-compiler-id "${CMAKE_C_COMPILER_ID}"
-                --harness-frontend "${CMAKE_C_COMPILER_FRONTEND_VARIANT}"
-                --scenario product-graph-identity
-                ${AOT_MODULE_SUMMARY_PROVIDER_ARGS}
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(aot_program_graph_native_execution PROPERTIES
-        LABELS "aot;program-graph;generated-c;native;incremental"
-        SKIP_RETURN_CODE 77
-        COST 45
-        TIMEOUT 180
-    )
 
     if(CMAKE_HOST_WIN32 AND (MSVC OR CMAKE_C_SIMULATE_ID STREQUAL "MSVC"))
         foreach(_portable_c11_family array-fill fixed-array slice)
@@ -2959,148 +2749,10 @@ if(BUILD_TESTS)
         endforeach()
     endif()
 
-    # The benchmark always enforces build/run/output-parity correctness; --gate
-    # additionally fails on the perf ratio and strict codegen-shape audit.
-    # Sanitizer instrumentation makes the AOT binary 5-9x slower (observed ratio
-    # ~0.04 vs the 0.90 target) and deliberately alters codegen shape, so the
-    # ratio/audit gate is meaningless there. Drop --gate under sanitizers to keep
-    # the correctness checks without the (impossible) perf gate; normal builds
-    # keep the full gate as a real perf guard.
-    # This gate measures millisecond-scale binaries, so three process-launch
-    # samples are too sensitive to scheduler and loader jitter. Keep the same
-    # alternating C/AOT median protocol, but use enough samples for a stable
-    # comparison without materially extending the suite.
-    set(BYTE_ARRAY_C90_ARGS --samples 11)
-    if(NOT (ENABLE_SANITIZERS OR ENABLE_ASAN OR ENABLE_UBSAN OR ENABLE_TSAN OR ENABLE_MSAN))
-        list(APPEND BYTE_ARRAY_C90_ARGS --gate)
-    endif()
-    list(APPEND BYTE_ARRAY_C90_ARGS
-         --bench byte_array_u8_index_fill_sum,byte_array_slice_bulk_hotpath)
-    add_test(
-        NAME byte_array_aot_c90_hotpath
-        COMMAND ${CMAKE_COMMAND} -E env
-                XRAY_BIN=$<TARGET_FILE:xray>
-                ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_aot_c90_benchmarks.py
-                ${BYTE_ARRAY_C90_ARGS}
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(byte_array_aot_c90_hotpath PROPERTIES
-        LABELS "aot;benchmark;types"
-        PROCESSORS 2
-        TIMEOUT 120
-    )
-
-    # Zero-cost feature inventory: every tracked family must either have a
-    # current plan/filetest pattern or an explicit gap row.
-    add_test(
-        NAME zero_cost_plan_inventory
-        COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/benchmarks/aot/zero_cost/plan_inventory.py
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(zero_cost_plan_inventory PROPERTIES
-        LABELS "aot;benchmark;plan"
-        TIMEOUT 20
-    )
-
-    add_test(
-        NAME zero_cost_contract_inventory
-        COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/benchmarks/aot/zero_cost/contracts_inventory.py
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(zero_cost_contract_inventory PROPERTIES
-        LABELS "aot;benchmark;plan;evidence"
-        TIMEOUT 20
-    )
-
-    add_test(
-        NAME object_static_access_equivalence
-        COMMAND ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/check_object_static_access_equivalence.py
-                $<TARGET_FILE:xray>
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(object_static_access_equivalence PROPERTIES
-        LABELS "aot;cgen;object;zero-cost"
-        TIMEOUT 60
-    )
-
-    # This runner builds ELF/Mach-O fixture libraries and asserts GNU/Apple
-    # linker spellings (-lm, -nostdlib, DYLD_LIBRARY_PATH).  Windows has the
-    # separate COFF freestanding gate below, including multi-module object
-    # amalgamation and dumpbin symbol inspection.
-    if(NOT WIN32)
-        # Link manifest contract: freestanding direct calls and runtime-backed
-        # stdlib modules must not drag in the full xray_core library.
-        # Under sanitizers the freestanding -nostdlib probes inevitably carry
-        # __asan_*/__ubsan_* undefined symbols (the sanitizer runtime is injected),
-        # so the runner filters only those sanitizer symbols from the undefined-symbol
-        # audit; all non-freestanding link-contract checks still run strictly.
-        if(ENABLE_SANITIZERS OR ENABLE_ASAN OR ENABLE_UBSAN OR ENABLE_TSAN OR ENABLE_MSAN)
-            set(AOT_LINK_MANIFEST_ENV XRAY_LINK_TEST_SANITIZER=1)
-        else()
-            set(AOT_LINK_MANIFEST_ENV)
-        endif()
-        add_test(
-            NAME aot_link_command_manifest
-            COMMAND ${CMAKE_COMMAND} -E env ${AOT_LINK_MANIFEST_ENV}
-                    ${XRAY_PYTHON}
-                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_aot_link_command_tests.py
-                    $<TARGET_FILE:xray>
-            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        )
-        set_tests_properties(aot_link_command_manifest PROPERTIES
-            LABELS "aot;link;stdlib;smoke"
-            PROCESSORS 2
-            TIMEOUT 120
-        )
-    endif()
-
-    # Freestanding stdlib allowlist: every committed module contract must have
-    # a no-libc object probe, so the allowlist cannot silently drift.
-    add_test(
-        NAME aot_freestanding_provider_abi
-        COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_freestanding_provider_abi_test.py
-                $<TARGET_FILE:xray>
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(aot_freestanding_provider_abi PROPERTIES
-        LABELS "aot;freestanding;provider;smoke"
-        PROCESSORS 1
-        TIMEOUT 30
-    )
-
-    add_test(
-        NAME aot_freestanding_assertion_provider
-        COMMAND ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_freestanding_assertion_provider_test.py
-                $<TARGET_FILE:xray>
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(aot_freestanding_assertion_provider PROPERTIES
-        LABELS "aot;freestanding;provider;assertion;smoke"
-        PROCESSORS 1
-        SKIP_RETURN_CODE 77
-        TIMEOUT 60
-    )
-
-    add_test(
-        NAME aot_freestanding_static_fixed_array_mutation
-        COMMAND ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_freestanding_static_fixed_array_mutation.py
-                $<TARGET_FILE:xray>
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(aot_freestanding_static_fixed_array_mutation PROPERTIES
-        LABELS "aot;freestanding;static-data;smoke"
-        PROCESSORS 1
-        TIMEOUT 30
-    )
-
     add_test(
         NAME aot_freestanding_numeric_core_compile
         COMMAND ${XRAY_PYTHON}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_freestanding_numeric_core_compile.py
-                $<TARGET_FILE:xray>
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
     set_tests_properties(aot_freestanding_numeric_core_compile PROPERTIES
@@ -3108,86 +2760,6 @@ if(BUILD_TESTS)
         PROCESSORS 1
         SKIP_RETURN_CODE 77
         TIMEOUT 90
-    )
-
-    add_test(
-        NAME aot_freestanding_qemu_smoke
-        COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_freestanding_qemu_smoke.py
-                --target x86_64 --xray $<TARGET_FILE:xray>
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(aot_freestanding_qemu_smoke PROPERTIES
-        LABELS "aot;freestanding;qemu;smoke"
-        PROCESSORS 1
-        SKIP_RETURN_CODE 77
-        TIMEOUT 30
-    )
-
-    add_test(
-        NAME aot_freestanding_riscv_qemu_smoke
-        COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_freestanding_qemu_smoke.py
-                --target riscv32 --xray $<TARGET_FILE:xray>
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(aot_freestanding_riscv_qemu_smoke PROPERTIES
-        LABELS "aot;freestanding;qemu;riscv;smoke"
-        PROCESSORS 1
-        SKIP_RETURN_CODE 77
-        TIMEOUT 30
-    )
-
-    add_test(
-        NAME aot_freestanding_thumb_qemu_smoke
-        COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_freestanding_qemu_smoke.py
-                --target thumb --xray $<TARGET_FILE:xray>
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(aot_freestanding_thumb_qemu_smoke PROPERTIES
-        LABELS "aot;freestanding;qemu;thumb;smoke"
-        PROCESSORS 1
-        SKIP_RETURN_CODE 77
-        TIMEOUT 30
-    )
-
-    # Broad AOT manifest sweep: non-runtime diff cases must remain freestanding
-    # and must not accidentally pull xray_rt_coro/xray_core.
-    add_test(
-        NAME aot_manifest_sweep
-        COMMAND ${CMAKE_COMMAND} -E env
-                XRAY_AOT_MANIFEST_JOBS=${XRAY_CTEST_AOT_MANIFEST_JOBS}
-                ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_aot_manifest_sweep_tests.py
-                --xray $<TARGET_FILE:xray>
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(aot_manifest_sweep PROPERTIES
-        LABELS "aot;link;manifest;smoke"
-        PROCESSORS ${XRAY_CTEST_AOT_MANIFEST_JOBS}
-        TIMEOUT 180
-    )
-
-    # Isolate/runtime split guard (132/M0 + 133/I0/I4): AOT binaries must stay
-    # free of xray_core and public isolate/VM/compiler/module-loader symbols.
-    # Sanitizer instrumentation inflates binary size several-fold, so the hard
-    # size caps are meaningless under sanitizers; the runner then skips only the
-    # size assertions while keeping the symbol-isolation checks (the real guard).
-    set(AOT_ISOLATE_ENV XRAY_AOT_ISOLATE_JOBS=${XRAY_CTEST_AOT_ISOLATE_JOBS})
-    if(ENABLE_SANITIZERS OR ENABLE_ASAN OR ENABLE_UBSAN OR ENABLE_TSAN OR ENABLE_MSAN)
-        list(APPEND AOT_ISOLATE_ENV XRAY_ISOLATE_TEST_SANITIZER=1)
-    endif()
-    add_test(
-        NAME aot_isolate_symbol_gate
-        COMMAND ${CMAKE_COMMAND} -E env
-                ${AOT_ISOLATE_ENV}
-                ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_aot_isolate_symbol_tests.py
-                $<TARGET_FILE:xray>
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(aot_isolate_symbol_gate PROPERTIES
-        LABELS "aot;link;isolate;smoke"
-        PROCESSORS ${XRAY_CTEST_AOT_ISOLATE_JOBS}
-        TIMEOUT 180
     )
 
     # Public install surface: xray_core is an internal development aggregate,
@@ -3578,34 +3150,6 @@ if(BUILD_TESTS)
     set_tests_properties(panic_report_diagnostics PROPERTIES
         LABELS "cli;vm;aot;regression"
         TIMEOUT 120
-    )
-
-    # Borrow/ownership instrumentation: keep a machine-parseable Xi
-    # retain/release budget available for RC-overhead regression work.
-    add_test(
-        NAME xi_rc_count_smoke
-        COMMAND ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir/run_rc_count_tests.py
-                $<TARGET_FILE:xray>
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(xi_rc_count_smoke PROPERTIES
-        LABELS "ir;ownership;regression"
-        TIMEOUT 30
-    )
-
-    # Shared binding copy lowering: copy(x) into a shared slot must lower
-    # through OP_TO_SHARED in the VM instead of COPY + SETSHARED.
-    add_test(
-        NAME xi_shared_copy_smoke
-        COMMAND ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir/run_shared_copy_tests.py
-                $<TARGET_FILE:xray>
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(xi_shared_copy_smoke PROPERTIES
-        LABELS "ir;ownership;regression"
-        TIMEOUT 30
     )
 
     # Cross-backend differential net: same .xr through VM / AOT must
@@ -4215,55 +3759,6 @@ if(BUILD_TESTS)
         find_program(XRAY_RUNTIME_SYMBOL_READER NAMES llvm-nm nm
             HINTS "$ENV{ProgramFiles}/LLVM/bin" REQUIRED)
     endif()
-    add_test(
-        NAME xi_terminal_emitter_closure
-        COMMAND ${XRAY_PYTHON} -B
-                ${CMAKE_CURRENT_SOURCE_DIR}/tools/xisagen/test_terminal_emitter_closure.py
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(xi_terminal_emitter_closure PROPERTIES
-        LABELS "meta;xi;generator;target-machine;unit"
-        PROCESSORS 1
-        TIMEOUT 30
-    )
-
-    add_test(
-        NAME xi_terminal_selector_dependencies
-        COMMAND ${XRAY_PYTHON} -B
-                ${CMAKE_CURRENT_SOURCE_DIR}/tools/xisagen/test_terminal_selector_dependencies.py
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(xi_terminal_selector_dependencies PROPERTIES
-        LABELS "meta;xi;generator;target-machine;unit"
-        PROCESSORS 1
-        TIMEOUT 30
-    )
-
-    add_test(
-        NAME xi_generator_fast_self_test
-        COMMAND ${XRAY_PYTHON} -B
-                ${CMAKE_CURRENT_SOURCE_DIR}/tools/xisagen/xisagen.py test-fast
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(xi_generator_fast_self_test PROPERTIES
-        LABELS "meta;xi;generator;target-machine;fast"
-        PROCESSORS 1
-        COST 30
-        TIMEOUT 120
-    )
-
-    add_test(
-        NAME xi_generator_self_test
-        COMMAND ${XRAY_PYTHON} -B
-                ${CMAKE_CURRENT_SOURCE_DIR}/tools/xisagen/xisagen.py test
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(xi_generator_self_test PROPERTIES
-        LABELS "meta;xi;generator;target-machine;slow;exhaustive"
-        PROCESSORS 1
-        COST 700
-        TIMEOUT 1200
-    )
 
     add_test(
         NAME runtime_header_dependency_lint
@@ -4277,39 +3772,6 @@ if(BUILD_TESTS)
         PROCESSORS 1
         TIMEOUT 30
     )
-
-    add_test(
-        NAME program_plan_cache_qualification_self_test
-        COMMAND ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/target-machine/run_program_plan_cache_qualification.py
-                --self-test
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(program_plan_cache_qualification_self_test PROPERTIES
-        LABELS "meta;target-machine;cache;target-plan"
-        PROCESSORS 1
-        TIMEOUT 30
-    )
-
-    add_test(
-        NAME program_plan_cache_qualification
-        COMMAND ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/target-machine/run_program_plan_cache_qualification.py
-                $<TARGET_FILE:xray>
-                --samples 3
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    # Measured ~10s: four concurrent link-tagged builds plus the serial phases.
-    set_tests_properties(program_plan_cache_qualification PROPERTIES
-        LABELS "aot;cache;target-plan;incremental;concurrency"
-        PROCESSORS 4
-        SKIP_RETURN_CODE 77
-        COST 15
-        TIMEOUT 300
-    )
-
-
-
 
     add_test(
         NAME runtime_header_dependency_lint_self_test

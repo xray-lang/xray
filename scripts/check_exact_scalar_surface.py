@@ -105,7 +105,6 @@ PUBLIC_TEXT_FILES = (
 SCRIPT_SOURCE_OWNERS = (
     Path("scripts/add_type_annotations.py"),
     Path("scripts/check_binary_stdlib_kat_baseline.py"),
-    Path("scripts/check_source_unknown_aot_baseline.py"),
 )
 
 HOST_SOURCE_ROOTS = ("src", "stdlib", "tests")
@@ -423,11 +422,6 @@ def _check_public_owners(root: Path, errors: list[str]) -> None:
         for line_no, line in enumerate(text.splitlines(), 1):
             if PUBLIC_BINDING_RE.search(line):
                 errors.append(f"{_relative(path, root)}:{line_no}: legacy scalar public binding revived")
-    # The C emitter keeps no generated ABI table, so the ABI identity is owned
-    # by its definition source alone.
-    abi_source = root / "xisa/aot/abi.def"
-    if not abi_source.is_file() or re.search(r"\(define-aot-abi\s+(?:int|float)\b", _read(abi_source)):
-        errors.append("xisa/aot/abi.def: legacy scalar ABI identity remains")
     for rel in PUBLIC_TEXT_FILES:
         path = root / rel
         if not path.is_file():
@@ -640,7 +634,6 @@ def self_test() -> int:
                'ASSERT(strstr(doc_text, "Array<u8> byte bulk methods") != NULL);\n'
                'ASSERT(strstr(doc_text, "Array<byte>") == NULL);\n'
                'ASSERT(strstr(doc_text, "Slice<byte>") == NULL);\n')
-        _write(root / "xisa/aot/abi.def", "(define-aot-abi i64)\n(define-aot-abi f64)\n")
         # The tree's copy of this checker names every removed token; it is
         # exempt by its place in the tree even when another copy is running.
         _write(root / CHECKER, Path(__file__).read_text(encoding="utf-8"))

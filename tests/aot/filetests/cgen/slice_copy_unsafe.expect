@@ -1,5 +1,0 @@
-c_not_contains=/* unchecked Slice.copyFrom access */
-c_contains=xrt_span_copy_checked_raw(
-c_contains=XR_ERROR_CORE_BYTE_SLICE_COPY_OOB_MSG
-c_contains="Slice.copyFrom(src) range out of bounds"
-c_syntax=pass

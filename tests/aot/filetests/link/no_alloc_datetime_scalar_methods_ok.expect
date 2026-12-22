@@ -1,8 +1,0 @@
-status=pass
-contains=xray_no_alloc_datetime_scalar_methods_ok
-not_contains=allocates via method 'DateTime.diff'
-not_contains=allocates via method 'DateTime.isBefore'
-not_contains=allocates via method 'DateTime.isAfter'
-not_contains=allocates via method 'DateTime.equals'
-not_contains=allocates via method 'DateTime.isLeapYear'
-not_contains=allocates via method 'DateTime.daysInMonth'

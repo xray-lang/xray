@@ -63,5 +63,5 @@ owner, and both directions gate. A failure outside the baseline fails the run,
 and a baselined case that starts passing fails it too, so a fix deletes its
 line in the change that fixed it. They live next to the suites they gate:
 `tests/regression/baseline_failures.txt`, `tests/diff/known_failures*.txt`,
-`tests/aot/filetests_known_failures.txt`, `tests/vm/parallel_vm_known_failures.txt`,
+`tests/vm/parallel_vm_known_failures.txt`,
 `tests/unreachable_case_allowlist.txt`.

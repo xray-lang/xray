@@ -115,7 +115,6 @@ EXTERN_GATE_REQUIRED_FILES = {
     Path("tests/diff/cases/semantics/ffi/extern_scalar_descriptor_matrix.xr"),
     Path("tests/diff/cases/semantics/ffi/extern_used_dylib_unused_symbol_isolation.xr"),
     Path("tests/aot/filetests/link/ffi_no_arg_prototype.xr"),
-    Path("tests/aot/filetests/link/ffi_scalar_descriptor_matrix.expect"),
     Path("tests/aot/filetests/link/ffi_scalar_descriptor_matrix.xr"),
     Path("tests/aot/filetests/link/ffi_unused_dylib_pruned.xr"),
     Path("tests/aot/filetests/link/ffi_used_dylib_unused_symbol_isolation.xr"),
@@ -155,9 +154,7 @@ MEM_GATE_REQUIRED_FILES = {
     Path("tests/diff/cases/semantics/stdlib/mem_from_address_shared_core.xr"),
     Path("tests/diff/cases/semantics/stdlib/buffer_asbytes_write_rejected_shared_core.xr"),
     Path("tests/aot/filetests/cgen/mem_addr_rawptr_shape.xr"),
-    Path("tests/aot/filetests/cgen/mem_addr_rawptr_shape.expect"),
     Path("tests/aot/filetests/cgen/mem_load_store_rawptr_shape.xr"),
-    Path("tests/aot/filetests/cgen/mem_load_store_rawptr_shape.expect"),
 }
 
 MEM_GATE_REQUIRED_MANIFEST_ENTRIES = {

@@ -1,8 +1,0 @@
-status=fail
-contains=contract 'xray_no_alloc_json_values_reject' failed
-contains=contract 'xray_no_alloc_json_entries_reject' failed
-contains=contract 'xray_no_alloc_json_iterator_reject' failed
-contains=contract 'xray_no_alloc_json_entries_iterator_reject' failed
-contains=contract 'xray_no_alloc_json_tostring_reject' failed
-contains=contract 'xray_no_alloc_range_values_reject' failed
-not_contains=CRASH

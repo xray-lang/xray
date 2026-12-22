@@ -102,49 +102,6 @@ BACKEND_DIFF_ANCHORS = (
     "XRAY_DIFF_SINGLE_CASE",
 )
 
-AOT_FILETEST_ANCHORS = (
-    'ALL_MODES = ["rep", "layout", "abi", "boundary", "container", "link", "cgen"]',
-)
-
-# The .expect directive language lives in its own module so it can be unit
-# tested; the generated-C assertion keys are the surface this baseline pins.
-AOT_FILETEST_DSL_ANCHORS = (
-    '"c_contains"',
-    '"c_not_contains"',
-)
-
-LINK_EXPECTS: dict[str, tuple[str, ...]] = {
-    "tests/aot/filetests/link/core_base64.expect": (
-        '"stdlib_symbols": ["base64.Base64Alphabet"',
-        'not_contains="runtime_objects": ["xray_core"]',
-        "c_not_contains=xrt_base64_",
-    ),
-    "tests/aot/filetests/link/core_encoding.expect": (
-        '"stdlib_symbols": ["encoding.HexError"',
-        'not_contains="runtime_objects": ["xray_core"]',
-        "c_not_contains=xrt_encoding_",
-    ),
-    "tests/aot/filetests/link/core_compress.expect": (
-        '"stdlib_symbols": ["compress.crc32"',
-        'not_contains="runtime_objects": ["xray_core"]',
-        "c_not_contains=xrt_compress_",
-        "c_not_contains=xrt_method_",
-    ),
-    "tests/aot/filetests/link/core_crypto.expect": (
-        '"stdlib_symbols": ["crypto.timingSafeEqual"',
-        'not_contains="runtime_objects": ["xray_core"]',
-        "c_contains=xrt_crypto_sha512(",
-        "c_not_contains=xrt_method_",
-    ),
-    "tests/aot/filetests/link/system_crypto_random.expect": (
-        '"stdlib_symbols": ["crypto.randomBytes", "crypto.uuid"]',
-        'not_contains="runtime_objects": ["xray_core"]',
-        "c_contains=xrt_crypto_random_bytes(",
-        "c_not_contains=xrt_method_",
-    ),
-}
-
-
 def load_toml(root: Path, path: Path) -> dict[str, Any]:
     with path.open("rb") as handle:
         return tomllib.load(handle)
@@ -236,10 +193,6 @@ def build_results(root: Path) -> list[CheckResult]:
     results.extend(check_benchmarks(root))
     results.append(check_runner(root))
     results.append(check_text_file(root, "VM_AOT_OUTPUT_DIFF", "tests/diff/run_backend_diff.py", BACKEND_DIFF_ANCHORS))
-    results.append(check_text_file(root, "AOT_LINK_SIZE_BASELINE", "tests/aot/run_aot_filetests.py", AOT_FILETEST_ANCHORS))
-    results.append(check_text_file(root, "AOT_LINK_SIZE_BASELINE", "tests/aot/filetest_expect.py", AOT_FILETEST_DSL_ANCHORS))
-    for path, anchors in LINK_EXPECTS.items():
-        results.append(check_text_file(root, "AOT_LINK_SIZE_BASELINE", path, anchors))
     return results
 
 

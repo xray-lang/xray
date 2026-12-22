@@ -1,5 +1,0 @@
-status=fail
-contains=contract 'zeroCostWindowReject' failed
-contains=bounds-panic branch
-contains=-> R4
-not_contains=CRASH

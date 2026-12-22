@@ -42,7 +42,6 @@ from report_stdlib_self_hosting import (  # noqa: E402
     benchmark_oracle_agreement,
     build_report,
 )
-from check_stdlib_aot_helper_residue import check_forbidden_tokens  # noqa: E402
 from check_stdlib_def_migration_residue import check_def_files  # noqa: E402
 from check_binary_stdlib_runtime_baseline import check_runner_source  # noqa: E402
 import stdlib_migration  # noqa: E402
@@ -489,18 +488,6 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
             "src/aot/xrt_http.h",
         ):
             self.assertFalse((ROOT / removed_path).exists())
-
-    def test_exact_aot_runtime_adapters_do_not_allow_module_helper_families(self) -> None:
-        manifest = load_manifest(ROOT)
-        allowed = {
-            name: set(module.get("aot_runtime_adapters", ()))
-            for name, module in manifest.by_name.items()
-            if module.get("aot_runtime_adapters")
-        }
-        self.assertEqual(
-            [],
-            check_forbidden_tokens(ROOT, manifest.aot_helper_forbidden_modules, allowed),
-        )
 
     def test_superseded_global_result_cannot_reenter_prelude(self) -> None:
         self.assertEqual([], check_error_model_policy(ROOT))

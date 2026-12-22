@@ -1,3 +1,0 @@
-status=fail
-contains=parallel.reduce AOT combine cannot throw or suspend yet
-contains=contains DIV

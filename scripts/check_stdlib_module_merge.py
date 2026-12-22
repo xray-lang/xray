@@ -400,7 +400,6 @@ def run_source_checks(root: Path, modules: list[str], require_complete: bool) ->
         ),
         (
             "stdlib AOT helper residue",
-            [python, "scripts/check_stdlib_aot_helper_residue.py", "--root", str(root)],
         ),
     ]
     for label, command in steps:

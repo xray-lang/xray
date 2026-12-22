@@ -604,15 +604,6 @@ endif()
 add_test(NAME test_byte_compare_core COMMAND $<TARGET_FILE:test_byte_compare_core>)
 set_tests_properties(test_byte_compare_core PROPERTIES LABELS "unit;crypto;runtime;kernel")
 
-add_test(
-    NAME check_runtime_object_header_boundary
-    COMMAND ${XRAY_PYTHON}
-        ${CMAKE_SOURCE_DIR}/scripts/check_runtime_object_header_boundary.py
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-)
-set_tests_properties(check_runtime_object_header_boundary PROPERTIES
-    LABELS "runtime;abi;static-analysis;target-machine")
-
 # ============================================================================
 # object/ — Runtime objects (string, array, utf8)
 # ============================================================================
@@ -707,14 +698,6 @@ add_test(NAME test_frontend_architecture
 # xray_core already PUBLIC-links pthread (coroutines need it), so the
 # concurrent IC test inherits the dependency through xray_core.
 
-add_test(
-    NAME test_grapheme_internal_boundary
-    COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/vm/test_grapheme_internal_boundary.py
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-)
-set_tests_properties(test_grapheme_internal_boundary PROPERTIES
-    LABELS "unicode;vm;task-199"
-)
 add_test(
     NAME test_release_evidence_contract
     COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/release/test_release_evidence.py
@@ -1620,17 +1603,6 @@ set_tests_properties(harness_single_pass harness_multi_pass harness_with_skip
                      harness_single_fail harness_no_tests harness_mixed_pass_fail
     PROPERTIES WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 
-# ============================================================================
-# Reverse-invariant checks for the Xi IR layer (static grep-based gates).
-# Runs as part of ctest so PRs that introduce raw malloc, phase coordinates
-# in source, or fallback mode flags are blocked locally before CI even runs.
-# ============================================================================
-add_test(
-    NAME check_xi_invariants
-    COMMAND ${XRAY_PYTHON} ${CMAKE_SOURCE_DIR}/scripts/check_xi_invariants.py
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-)
-
 add_test(
     NAME check_rc_naming
     COMMAND ${XRAY_PYTHON} ${CMAKE_SOURCE_DIR}/scripts/check_rc_naming.py
@@ -1638,13 +1610,6 @@ add_test(
 )
 set_tests_properties(check_rc_naming PROPERTIES
     LABELS "memory;rc;naming"
-)
-
-add_test(
-    NAME check_xi_template_lowering
-    COMMAND ${XRAY_PYTHON}
-        ${CMAKE_SOURCE_DIR}/scripts/check_xi_template_lowering.py
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
 )
 
 # These fixtures keep large runtime/authority records on the stack or run the

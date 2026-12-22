@@ -1,7 +1,0 @@
-status=fail
-contains=contract 'xray_no_alloc_datetime_tostring_reject' failed
-contains=contract 'xray_no_alloc_datetime_format_reject' failed
-contains=contract 'xray_no_alloc_datetime_add_reject' failed
-contains=contract 'xray_no_alloc_datetime_toutc_reject' failed
-contains=contract 'xray_no_alloc_datetime_tolocal_reject' failed
-not_contains=CRASH

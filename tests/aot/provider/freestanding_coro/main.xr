@@ -1,5 +1,0 @@
-fn worker() -> i64 {
-    return 1
-}
-
-await go worker()

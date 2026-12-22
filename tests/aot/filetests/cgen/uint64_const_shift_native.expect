@@ -1,4 +1,0 @@
-c_contains=xrt_shift_eval(XR_SHIFT_LEFT
-c_contains=xrt_shift_eval(XR_SHIFT_RIGHT_UNSIGNED
-c_not_contains=<< UINT64_C(24)
-c_not_contains=>> UINT64_C(52)

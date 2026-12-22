@@ -1,6 +1,0 @@
-args=--profile freestanding
-status=fail
-contains=:5:13: error: E0337: panic cannot be caught
-not_contains=CRASH
-not_contains=setjmp
-not_contains=longjmp

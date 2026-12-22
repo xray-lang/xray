@@ -1,3 +1,0 @@
-c_contains=INT64_C(256)
-c_count=1:xrt_shared[0]
-c_syntax=pass

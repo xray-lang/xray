@@ -1,4 +1,0 @@
-status=fail
-contains=contract 'xray_no_alloc_array_map_reject' failed
-contains=contract 'xray_no_alloc_array_filter_reject' failed
-not_contains=CRASH

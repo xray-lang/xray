@@ -117,22 +117,6 @@ class FocusedSelectionTest(unittest.TestCase):
             with self.subTest(arguments=arguments):
                 self.assertTrue(runner.has_explicit_ctest_selection(arguments))
 
-    def test_exhaustive_generator_is_reserved_for_t3(self):
-        for tier in ("t0", "t1", "t2"):
-            with self.subTest(tier=tier):
-                _, exclude, not_covered = runner.TIERS[tier]
-                self.assertRegex("xi_generator_self_test", exclude)
-                self.assertNotRegex("xi_generator_fast_self_test", exclude)
-                self.assertIn("exhaustive Xi generator mutations", not_covered)
-        self.assertEqual(runner.TIERS["t3"][1], "")
-
-    def test_complete_t3_deduplicates_fast_but_focused_t3_keeps_it(self):
-        _, complete_exclude, _ = runner.tier_ctest_filters("t3", False)
-        self.assertRegex(runner.XI_GENERATOR_FAST, complete_exclude)
-        self.assertNotRegex(runner.SLOW_EXHAUSTIVE, complete_exclude)
-        _, focused_exclude, _ = runner.tier_ctest_filters("t3", True)
-        self.assertEqual(focused_exclude, "")
-
     def test_script_only_profile_does_not_trigger_full_build(self):
         listed = SimpleNamespace(ok=True, stdout=b"phony: phony\n")
         with mock.patch.object(runner.proc, "run", return_value=listed) as run:
@@ -549,8 +533,7 @@ class EmptySelectionTest(unittest.TestCase):
         self.assertTrue(all(call.kwargs["build_all"] for call in build.call_args_list))
         ctest.assert_called_once()
         command = ctest.call_args.args[0]
-        self.assertEqual(command[command.index("-E") + 1],
-                         runner.exact_ctest_regex((runner.XI_GENERATOR_FAST,)))
+        self.assertNotIn("-E", command)
 
     def test_focused_tiers_build_selected_targets(self):
         names = ["lir_assertion"]

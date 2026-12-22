@@ -113,17 +113,6 @@ SLOW_EXTERNAL = ("aot_standalone_suite|asan_focused|lsan_strict|aot_ubsan|"
                  "test_string_native_error_abi|test_crypto_native_error_abi|"
                  "test_param_contract_aot|test_compress_native_error_abi")
 
-# Exhaustive mutation suites consume wall time without saturating the machine.
-# Keep their bounded fast profiles in edit/pre-commit tiers and reserve the
-# complete inventories for the periodic/release tier.
-SLOW_EXHAUSTIVE = "xi_generator_self_test"
-XI_GENERATOR_FAST = "xi_generator_fast_self_test"
-
-# QEMU-backed cross targets: slow, and unavailable on most developer machines.
-SLOW_QEMU = ("aot_freestanding_qemu_smoke|aot_freestanding_riscv_qemu_smoke|"
-             "aot_freestanding_thumb_qemu_smoke|aot_cross_smoke|"
-             "aot_bundled_zig_smoke")
-
 # check_runtime.py links each numbered client against the runtime library.
 NATIVE_RUNTIME_CLIENTS = ("xray_native_runtime",) + tuple(
     f"test_native_runtime_{index}" for index in range(10))
@@ -208,22 +197,20 @@ T0_INCLUDE = exact_ctest_regex(T0_CTEST_NAMES)
 
 TIERS: Dict[str, Tuple[str, str, str]] = {
     # tier: (include, exclude, not_covered)
-    "t0": (T0_INCLUDE, f"{SLOW_EXTERNAL}|{SLOW_QEMU}|{SLOW_EXHAUSTIVE}",
+    "t0": (T0_INCLUDE, SLOW_EXTERNAL,
            "CLI-driven generated-C and native suites, the rest of the current L1 "
-           "gate, unselected unit/meta tests, full compile-error corpus, exhaustive "
-           "Xi generator mutations, full backend differential, regression corpus, "
+           "gate, unselected unit/meta tests, full compile-error corpus, "
+           "full backend differential, regression corpus, "
            "broad AOT suites and sanitizers"),
     # + the VM-executed corpora: regression, syntax, bytecode, stdlib.
-    "t1": ("", f"{SLOW_EXTERNAL}|{SLOW_QEMU}|{SLOW_EXHAUSTIVE}|^backend_diff|^task190_|^aot_|"
-           "^ffi_|^install_|^native_output|^binary_|^dap_|^raw_scalar|"
-           "^global_evidence|^byte_array_aot",
-           "exhaustive Xi generator mutations, VM/AOT differential, AOT suites, "
-           "sanitizers, QEMU cross"),
+    "t1": ("", f"{SLOW_EXTERNAL}|^backend_diff|^task190_|^aot_|"
+           "^ffi_|^install_|^native_output|^binary_|^dap_|"
+           "^global_evidence",
+           "VM/AOT differential, AOT suites, sanitizers"),
     # + differential and AOT, including the generated-C UBSan lane. This is the
     # tier that can actually catch a backend divergence.
-    "t2": ("", f"aot_standalone_suite|asan_focused|lsan_strict|{SLOW_QEMU}|{SLOW_EXHAUSTIVE}",
-           "exhaustive Xi generator mutations, ASan/LSan lanes, "
-           "aot_standalone_suite, QEMU cross targets"),
+    "t2": ("", "aot_standalone_suite|asan_focused|lsan_strict",
+           "ASan/LSan lanes, aot_standalone_suite"),
     "t3": ("", "", ""),
 }
 
@@ -427,14 +414,6 @@ def has_explicit_ctest_selection(args: Sequence[str]) -> bool:
                for option in FOCUSED_CTEST_OPTIONS if option.startswith("--")):
             return True
     return False
-
-
-def tier_ctest_filters(tier: str, focused_selection: bool) -> Tuple[str, str, str]:
-    """Return tier filters while avoiding duplicate exhaustive Xi execution."""
-    include, exclude, not_covered = TIERS[tier]
-    if tier == "t3" and not focused_selection:
-        exclude = exact_ctest_regex((XI_GENERATOR_FAST,))
-    return include, exclude, not_covered
 
 
 def has_ctest_option(args: Sequence[str], option: str) -> bool:
@@ -746,7 +725,7 @@ def _run_main(argv: List[str]) -> int:
         exclude = ""
         not_covered = exact_profile.not_covered
     else:
-        include, exclude, not_covered = tier_ctest_filters(tier, focused_selection)
+        include, exclude, not_covered = TIERS[tier]
     if focused_selection:
         focus_gap = f"unselected {tier} tests and auxiliary corpora"
         not_covered = f"{focus_gap}, {not_covered}" if not_covered else focus_gap

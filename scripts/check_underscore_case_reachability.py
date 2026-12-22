@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Every `_`-prefixed test module must still have someone that imports it.
 
-All five test discoverers -- run_backend_diff.py, run_regression_tests.py,
-run_aot_tests.py, run_aot_filetests.py and run_aot_manifest_sweep_tests.py --
-skip any .xr file whose name begins with an underscore. That convention is
+All three test discoverers -- run_backend_diff.py, run_regression_tests.py and
+run_aot_tests.py -- skip any .xr file whose name begins with an underscore. That convention is
 deliberate: those files are library halves of multi-module cases, and running
 one on its own would prove nothing. The consequence is that an underscore file
 is never compiled because a suite selected it; it is compiled only as a side

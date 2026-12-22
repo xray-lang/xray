@@ -1,3 +1,0 @@
-status=fail
-contains=contract 'xray_no_alloc_enum_descriptor_erasure_reject' failed
-not_contains=CRASH

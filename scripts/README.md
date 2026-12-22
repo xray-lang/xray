@@ -16,7 +16,6 @@
 | `scripts/check_binary_public_native_readiness.py` | binary/L2 readiness 切片的 native-provider 边界：provider-backed crypto 与 L2 io/os/net；source-only cluster/http2/compress 不属于此门禁 | `--root <repo>`；可选 `--json` | provider 清单、private payload、契约、VM/AOT 证据或零 public-native 边界漂移=1 | < 2s |
 | `scripts/check_binary_stdlib_kat_baseline.py` | 200：base64/compress/crypto KAT、AOT link-command 与现有 stdlib bench 入口覆盖检查 | `--root <repo>`；可选 `--json` | 关键 fixture 或 anchor 缺失=1 | < 1s |
 | `scripts/check_parallel_surface_convergence.py` | 193：旧 `parallel for/range/reduce/collect/local/final` 语法与旧 AST/parser/spec/demo/API-doc 表面不得回流 | `--root <repo>` | 任一旧表面残留=1 | < 2s |
-| `scripts/check_parallel_backend_abi_convergence.py` | 193：parallel backend ABI/descriptor 命名收敛，旧 AOT-private/global-pool 名称不得回流 | `--root <repo>` | ABI 缺失或旧名残留=1 | < 2s |
 | `scripts/check_query_surface_residue.py` | 192：`len` / container membership / `typeOf` / `typeName` 查询表面 residue 分类 inventory，区分 public alias 与内部 lowering/runtime 名 | `--root <repo>`；可选 `--json`、`--fail-on-public` | 默认输出 inventory；CTest `query_surface_residue` 阻止 public query alias 回流 | < 2s |
 | `scripts/check_structural_object_json_map_boundary.py` | 静态结构对象、`JSON.Value` 与 Map-backed `JSON.Object` 边界 residue inventory | `--root <repo>`；可选 `--json`、`--fail-on-legacy` | CTest 以 `--fail-on-legacy` 阻止旧 `Json` 表面、row metadata、动态结构对象路径与第二套 JSON object storage 回流 | < 2s |
 | `scripts/check_bytes_type_residue.py` | 204：`Bytes/ByteSpan/ByteView` 删除 residue 分类 inventory，区分 public 表面与 internal legacy 命名 | `--root <repo>`；可选 `--json`、`--fail-on-public`、`--fail-on-internal-legacy` | 默认只输出 inventory=0；CTest `bytes_type_residue` 阻止 public 与 internal legacy 残余回流 | < 2s |
@@ -24,7 +23,6 @@
 | `scripts/run_byte_u8_canonical_audit.py` | 204/239：`byte`/`u8` 规范化为同一 U8 identity 的 final audit，串联语言正例、LSP canonical docs 与 global evidence/cache type-key | env: `XRAY_BIN`, `XRAY_TEST_LSP_DOCUMENT`, `XRAY_TEST_XGLOBAL_SUMMARY` | 任一子门禁失败=1；CTest `byte_u8_canonical_audit` 固定可复跑组合证据 | < 120s |
 | `scripts/run_byte_receiver_effect_audit.py` | 204：`Array<u8>` / `Slice<u8>` receiver effect 与 203 local/owned/const/shared provenance 对齐 audit | env: `XRAY_BIN` | 任一正例或负例漂移=1；CTest `byte_receiver_effect_audit` 固定可复跑组合证据 | < 120s |
 | `scripts/check_source_unknown_convergence.py` | 202：source `unknown` 删除与 typed erasure 边界收敛前的 source/runtime/analyzer/IR/AOT/Task residue 分类 inventory | `--root <repo>`；可选 `--json` | 默认只输出 inventory=0，为 P0 固定基线 | < 2s |
-| `scripts/check_source_unknown_aot_baseline.py` | 202：Task、ThreadLocal、Json encode 与 HTTP handler 的 AOT baseline fixture/expect 覆盖检查 | `--root <repo>`；可选 `--json` | baseline fixture 或关键断言缺失=1 | < 1s |
 | `scripts/check_error_effect_convergence.py` | 205/216：unchecked error-effect graph、typed throw bit 与 backend 重推导分类 inventory | `--root <repo>`；可选 `--json`、`--max-category NAME=N` | 默认输出 inventory；CTest 固定 `THROW_BIT_RECOMPUTE=0`，阻止 backend/CGen 重推导 typed bit | < 2s |
 | `scripts/check_param_mode_convergence.py` | 232：READ/REF/MOVE 参数表面与单一 `XrParamNode` AST 的 fail-closed 收敛门禁 | `--root <repo>`；可选 `--json` | 旧 `in/out` 声明/调用、旧 enum 或并行声明 AST 回流时失败 | < 2s |
 | `scripts/numeric_type_spelling.py` | 239：token-aware 数值类型迁移与 inventory；跳过 comment/string/rune/template | `check|rewrite <roots...>` | `check` 有旧源码 token 时失败；`rewrite` 输出逐拼写计数和内容 hash | < 5s |
@@ -85,14 +83,6 @@ stdlib benchmark入口。该脚本只固定现有 KAT/AOT/bench 入口覆盖，�
 ### `check_parallel_surface_convergence.py`
 
 扫描 active `.xr` 用户源码、active `spec/`/`demos`/API docs 文本、前端/IR 源码和 `tests/aot/coro` 迁移桶。除保留的 compile-error 负例外，旧 `parallel for/range/reduce/collect` 语法、旧 parallel `local/final` grammar、`TK_PARALLEL`、`AST_PARALLEL_*`、`XI_PAR_COLLECT` 等旧表面一律失败。当前 public API docs 还会拒绝 `worker_id`、`worker id`、`lane arrays`、`lanes[...]` 这类手写 worker-id/lane-array 推荐示例，避免重新把 executor 内部身份暴露给用户。`docs/` 是历史任务文档 symlink，脚本只扫描其中的 `spec/`、`language/`、`knowledge/`、`rules/` 等当前 public API 子树。该脚本接入 CTest 的 `parallel_surface_convergence`。
-
-### `check_parallel_backend_abi_convergence.py`
-
-扫描 `src/`、`stdlib/`、`tests/`、active `spec/`、`demos/` 与 API docs 中的 parallel backend 相关源码、cgen fixtures 和当前公开说明。旧
-`xr_aot_parallel*`、`XrAotPar*`、`XR_AOT_PAR*`、`XrParallelPool`、`xr_parallel_pool_*`、
-`parallel_pool` 命名一律失败；同时要求 VM 仍通过 `OP_PAR_FOR/MAP/REDUCE` dispatch，AOT
-header/runtime/cgen fixtures 仍使用 `xr_parallel_*` 与 `XrParallel*` descriptor ABI。该脚本接入
-CTest 的 `parallel_backend_abi_convergence`。
 
 ### `check_query_surface_residue.py`
 
@@ -170,13 +160,6 @@ CTest `byte_receiver_effect_audit` 只在 Bash 可用的平台启用，避免 20
 `STDLIB_DYNAMIC_UNKNOWN_API` 和 `PUBLIC_SPEC_UNKNOWN_RESIDUE`。默认模式只打印 inventory
 并返回 0，便于 P0 固定 source `unknown`、runtime unknown singleton、type_any / dynamic slot
 fallback、TaskResult/TaskOutcome erased payload 与 active spec residue；后续 202 P1-P7 可按类别逐步增加 fail gate。
-
-### `check_source_unknown_aot_baseline.py`
-
-检查 202 P0 要求的四类 AOT baseline 是否都有当前 filetest 和关键 expect 断言：Task、ThreadLocal、
-Json encode 与 HTTP handler。该脚本只证明 baseline 覆盖存在，不宣称这些边界已完成最终 typed
-contract；ThreadLocal 与 HTTP handler 当前仍作为后续替换目标被固定在 baseline 中。该脚本接入 CTest
-的 `source_unknown_aot_baseline`。
 
 ### `check_error_effect_convergence.py`
 

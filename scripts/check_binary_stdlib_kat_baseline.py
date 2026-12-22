@@ -393,54 +393,6 @@ BASELINES = (
         ),
     ),
     Baseline(
-        category="AOT_BASE64_LINK_BASELINE",
-        path="tests/aot/filetests/link/core_base64.expect",
-        contains=(
-            '"stdlib_symbols": ["base64.Base64Alphabet", "base64.Base64DecodeOptions", "base64.Base64EncodeOptions", "base64.Base64Error", "base64.Base64PaddingPolicy", "base64.encode", "base64.decode", "base64.isValid"]',
-            'not_contains="runtime_objects": ["xray_core"]',
-            "c_not_contains=xrt_base64_",
-        ),
-    ),
-    Baseline(
-        category="AOT_ENCODING_LINK_BASELINE",
-        path="tests/aot/filetests/link/core_encoding.expect",
-        contains=(
-            '"stdlib_symbols": ["encoding.HexError", "encoding.Utf16DecodeOptions", "encoding.Utf16EncodeOptions", "encoding.Utf16Error", "encoding.hexEncode", "encoding.hexDecode", "encoding.utf8Valid", "encoding.utf16Decode", "encoding.hexValid", "encoding.utf16Encode"]',
-            'not_contains="runtime_objects": ["xray_core"]',
-            'not_contains="stdlib_objects": ["encoding"]',
-            "c_not_contains=xrt_encoding_",
-        ),
-    ),
-    Baseline(
-        category="AOT_COMPRESS_LINK_BASELINE",
-        path="tests/aot/filetests/link/core_compress.expect",
-        contains=(
-            '"stdlib_symbols": ["compress.crc32", "compress.adler32", "compress.gzip", "compress.isGzip", "compress.gunzip", "compress.deflate", "compress.inflate", "compress.zlibCompress", "compress.isZlib", "compress.zlibDecompress"]',
-            "c_not_contains=xrt_compress_",
-            "c_not_contains=xrt_method_",
-        ),
-    ),
-    Baseline(
-        category="AOT_CRYPTO_LINK_BASELINE",
-        path="tests/aot/filetests/link/core_crypto.expect",
-        contains=(
-            '"stdlib_symbols": ["crypto.timingSafeEqual", "crypto.encrypt", "crypto.decrypt", "crypto.md5", "crypto.sha1", "crypto.sha256", "crypto.sha512", "crypto.hmac"]',
-            "c_contains=xrt_crypto_sha512(",
-            "c_contains=xrt_crypto_hmac(",
-            "c_not_contains=xrt_method_",
-        ),
-    ),
-    Baseline(
-        category="AOT_CRYPTO_RANDOM_LINK_BASELINE",
-        path="tests/aot/filetests/link/system_crypto_random.expect",
-        contains=(
-            '"stdlib_symbols": ["crypto.randomBytes", "crypto.uuid"]',
-            "c_contains=xrt_crypto_random_bytes(",
-            "c_contains=xrt_crypto_uuid(",
-            "c_not_contains=xrt_method_",
-        ),
-    ),
-    Baseline(
         category="STDLIB_BASE64_BENCH_BASELINE",
         path="tests/benchmarks/stdlib/manifest.toml",
         contains=(

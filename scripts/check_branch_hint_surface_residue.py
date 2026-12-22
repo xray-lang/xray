@@ -56,7 +56,6 @@ SOURCE_DISPATCH_RE = re.compile(
 )
 RETIRED_BOUND_FIXTURES = (
     Path("tests/aot/filetests/cgen/branch_likely_hints.xr"),
-    Path("tests/aot/filetests/cgen/branch_likely_hints.expect"),
 )
 
 # Generated C carries no branch hints; the compiler's own hints are the only

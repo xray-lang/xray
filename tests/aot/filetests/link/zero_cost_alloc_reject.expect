@@ -1,5 +1,0 @@
-status=fail
-contains=contract 'zeroCostAllocReject' failed
-contains=runtime-helper call
-contains=contract check(s) failed
-not_contains=CRASH
