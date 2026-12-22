@@ -3894,6 +3894,13 @@ static void c_emit(LirC *c, XrLirType root_result) {
      * form (C11 7.1.4), so the C compiler sees fixed-size copies as loads and
      * stores before it vectorizes a loop. Generated code bounds every copy. */
     c_text(c, "#undef memcpy\n\n");
+    /* Two MSVC optimizer warnings describe correct generated code, however
+     * strictly it is compiled. C4723: dividing a float by zero has an IEEE
+     * result, and integer divisors are checked before the division. C4702:
+     * once an inlined call makes a failure certain, the ordinary path after
+     * it is unreachable. The state at a function's opening brace counts. */
+    c_text(c, "#if defined(_MSC_VER) && !defined(__clang__)\n"
+        "#pragma warning(disable : 4702 4723)\n#endif\n\n");
     if (c->host_path_pair)
         c_text(c, "extern bool xrt_native_host_path_pair_bool(uint32_t, "
             "const XrtStringBacking *, const XrtStringBacking *, uint32_t);\n\n");

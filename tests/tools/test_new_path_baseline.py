@@ -801,7 +801,7 @@ class StringBaselineTests(unittest.TestCase):
                 expected.insert(expected.index("/O2") + 1, crt_flag)
                 if clang:
                     expected = [flag for flag in expected if flag not in
-                                ("/fp:precise", "/experimental:c11atomics", "/wd4723", "/wd4702")]
+                                ("/fp:precise", "/experimental:c11atomics")]
                 else:
                     expected.remove("/clang:-ffp-contract=off")
                 self.assertEqual(flags(compile_command), [flag for flag in expected if flag != "/I"][:-1] + ["/I", "/Fo"])
