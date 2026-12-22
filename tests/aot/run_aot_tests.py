@@ -107,7 +107,8 @@ class CaseVerdict:
 
 def rel_case_name(path: Path) -> str:
     try:
-        return str(path.resolve().relative_to(SCRIPT_DIR))
+        # The table of known failures names cases with slashes on every host.
+        return path.resolve().relative_to(SCRIPT_DIR).as_posix()
     except ValueError:
         return path.name
 
