@@ -1,0 +1,43 @@
+// A deadline set on a datagram socket that has passed stops the next send and
+// the next receive, as it does on a stream. A zero call timeout still allows
+// one attempt.
+import net
+import time
+
+var port = 39531
+fn bindFree() -> net.NetConn {
+    for (_ in 0..200) {
+        try {
+            return net.udpBind(port, "127.0.0.1")
+        } catch (e) {
+            port += 7
+        }
+    }
+    return try! net.udpBind(port, "127.0.0.1")
+}
+
+fn main() {
+    const receiver = bindFree()
+    const sender = try! net.udpBind(0, "127.0.0.1")
+    const payload: Array<u8> = [1, 2, 3]
+    var buffer = Array<u8>(8)
+    time.sleep(5)
+
+    print(net.setWriteDeadline(sender, 1))
+    print(try! net.sendTo(sender, payload, "127.0.0.1", port))
+    print(net.lastError(sender)! == net.NetError.Timeout)
+    print(net.setWriteDeadline(sender, 0))
+    print(try! net.sendTo(sender, payload, "127.0.0.1", port, 0))
+    print(net.recvFrom(receiver, ref buffer, 5000)!.n)
+
+    print(try! net.sendTo(sender, payload, "127.0.0.1", port))
+    print(net.setReadDeadline(receiver, 1))
+    print(net.recvFrom(receiver, ref buffer, 5000) == null)
+    print(net.lastError(receiver)! == net.NetError.Timeout)
+    print(net.setReadDeadline(receiver, time.monotonic() + 5000))
+    print(net.recvFrom(receiver, ref buffer, 5000)!.n)
+
+    net.close(sender)
+    net.close(receiver)
+}
+main()

@@ -44,6 +44,9 @@ typedef union XrtNativeScalarMapper {
     uint64_t (*u64)(uintptr_t, int64_t);
     double (*f64)(uintptr_t, int64_t);
 } XrtNativeScalarMapper;
+#ifdef __cplusplus
+extern "C" {
+#endif
 /* The admitted Array kind selects the exact mapper signature and tail layout.
  * The binding stays unpublished until every lane has retired. A failure
  * records its status in the submitting execution and returns no Array. */
@@ -61,6 +64,9 @@ XRAY_API XrtManagedHeader *xrt_native_parallel_map_string(int64_t start,
 XRAY_API void xrt_native_parallel_map_into_scalar(const XrtPlace *output,
     XrtBackingArrayKind, int64_t start, int64_t count,
     int64_t workers, XrtNativeScalarMapper, uintptr_t environment, uint32_t source_id);
+#ifdef __cplusplus
+}
+#endif
 typedef struct XrtArrayItem {
     XrtBackingArrayKind kind;
     /* Bool and u8 share the byte lane. Only 0 and 1 are Bool values. */

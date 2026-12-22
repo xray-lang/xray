@@ -200,7 +200,9 @@ XR_FUNC XrOsAcceptResult xr_os_accept_try(const XrOsAcceptSource *source, xr_mut
     xr_socket_t peer = xr_os_exec_accept(source->descriptor);
     if (peer == XR_INVALID_SOCKET) {
         const int error = errno;
-        if (error == EINTR || error == EAGAIN || error == EWOULDBLOCK || error == ECONNABORTED)
+        /* The last three report a peer that gave up while it was queued. */
+        if (error == EINTR || error == EAGAIN || error == EWOULDBLOCK || error == ECONNABORTED ||
+            error == ECONNRESET || error == EPROTO)
             return (XrOsAcceptResult){XR_ACCEPT_PENDING, 0};
         return (XrOsAcceptResult){XR_ACCEPT_IO, error};
     }

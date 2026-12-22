@@ -9,6 +9,9 @@
 
 #include "xray_native_task.h"
 #include "xray_native_values.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 struct XrtHostPipeTransfer;
 typedef struct XrtPipeWait {
@@ -29,4 +32,7 @@ XRAY_API void xrt_native_pipe_resume(XrtPipeWait *, XrtTaskResult wake);
 XRAY_API XrtManagedHeader *xrt_native_pipe_read_finish(XrtPipeWait *, uint32_t source);
 XRAY_API int64_t xrt_native_pipe_write_finish(XrtPipeWait *, uint32_t source);
 XRAY_API void xrt_native_pipe_drop(XrtPipeWait *);
+#ifdef __cplusplus
+}
+#endif
 #endif

@@ -9,6 +9,7 @@
  */
 
 #include "../os_pipe.h"
+#include "../os_exec_fd.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -68,14 +69,14 @@ int xr_pipe_create(XrPipe *out, const XrPipeOptions *options) {
     out->write = XR_PIPE_INVALID;
 
     int fds[2];
-    if (pipe(fds) != 0) {
+    if (!xr_os_exec_pipe(fds, false)) {
         return -1;
     }
 
     bool read_inheritable = options && options->read_inheritable;
     bool write_inheritable = options && options->write_inheritable;
-    if (set_inheritable(fds[0], read_inheritable) != 0 ||
-        set_inheritable(fds[1], write_inheritable) != 0) {
+    if ((read_inheritable && set_inheritable(fds[0], true) != 0) ||
+        (write_inheritable && set_inheritable(fds[1], true) != 0)) {
         int error = errno;
         close(fds[0]);
         close(fds[1]);

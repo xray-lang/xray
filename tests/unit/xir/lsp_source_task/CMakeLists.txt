@@ -33,7 +33,7 @@ if(WIN32)
     target_link_libraries(${target} PRIVATE bcrypt)
 else()
     target_sources(${target} PRIVATE "${PROJECT_SOURCE_DIR}/src/os/unix/thread_unix.c"
-        "${PROJECT_SOURCE_DIR}/src/os/unix/pipe_unix.c" "${PROJECT_SOURCE_DIR}/src/os/unix/fd_unix.c"
+        "${PROJECT_SOURCE_DIR}/src/os/unix/pipe_unix.c" "${PROJECT_SOURCE_DIR}/src/os/unix/exec_fd_unix.c" "${PROJECT_SOURCE_DIR}/src/os/unix/fd_unix.c"
         "${PROJECT_SOURCE_DIR}/src/os/unix/time_unix.c")
 endif()
 target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/src"

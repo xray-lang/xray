@@ -18,6 +18,11 @@
 #include "os/os_native_output.h"
 #include <stdint.h>
 #include <string.h>
+#ifndef XR_OS_WINDOWS
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 
 enum { LINE_MAX_BYTES = 64 };
 
@@ -77,11 +82,36 @@ TEST(spans_all_empty) {
     ASSERT_EQ_UINT(xrt_io_spans_skip(spans, 0, 0), 0);
 }
 
+#ifndef XR_OS_WINDOWS
+/* Darwin fails a single write or gathered write of more than INT_MAX bytes,
+ * so such an output needs several. The pages are never touched. */
+TEST(output_longer_than_one_write) {
+    const size_t length = ((size_t)1 << 31) + 4096;
+    void *pages = mmap(NULL, length, PROT_READ, MAP_PRIVATE | MAP_ANON, -1, 0);
+    ASSERT_TRUE(pages != MAP_FAILED);
+    ASSERT_EQ_INT(fflush(stdout), 0);
+    int saved = dup(STDOUT_FILENO), null = open("/dev/null", O_WRONLY);
+    ASSERT_TRUE(saved >= 0 && null >= 0 && dup2(null, STDOUT_FILENO) == STDOUT_FILENO);
+    XrtIoResult whole = xrt_io_write(1, pages, length);
+    XrtIoSpan spans[] = {{"", 0}, {pages, length - 1}, {pages, 1}, {pages, length}};
+    XrtIoResult gathered = xrt_io_write_spans(1, spans, 4);
+    (void)dup2(saved, STDOUT_FILENO);
+    close(saved);
+    close(null);
+    (void)munmap(pages, length);
+    ASSERT_TRUE(!memcmp(&whole, &(XrtIoResult){0}, sizeof whole));
+    ASSERT_TRUE(!memcmp(&gathered, &(XrtIoResult){0}, sizeof gathered));
+}
+#endif
+
 TEST_MAIN_BEGIN()
 
 RUN_TEST_SUITE("Native output - gathered write resumption");
 RUN_TEST(spans_every_write_size);
 RUN_TEST(spans_skip_reports_first_unwritten_span);
 RUN_TEST(spans_all_empty);
+#ifndef XR_OS_WINDOWS
+RUN_TEST(output_longer_than_one_write);
+#endif
 
 TEST_MAIN_END()
