@@ -1,0 +1,26 @@
+import regex
+
+// Character classes and literals work on whole code points, never on UTF-8 bytes.
+fn show(pattern: string, text: string) {
+    const re = try! regex.compile(pattern)
+    var line = pattern + ":"
+    for (m in regex.findAll(re, text)) { line += " [" + m.text + "]" }
+    print(line)
+}
+
+show("[^a]", "aé中🙂a")
+show("[^a]+", "aé中🙂a")
+show("[^é]", "éxèé")
+show("[^\\x00-\\x7F]+", "ab中文cd é")
+show("[é中]", "xéy中z")
+show("[α-ω]+", "abc αβγ ΔΕ")
+show("[^α-ω]+", "αβ中γ")
+show("[a-z🙀-🙃]+", "ab🙂c🚀d")
+show("é+", "eéééx")
+show("中?文", "文 中文 中中文")
+show("(?i)[a-cé]+", "xABcéz")
+show("[^0-9 ]+", "12 中a 3")
+show("\\D+", "12é中34")
+show("\\W+", "ab é中,c")
+show(".", "é🙂")
+show("[^\\n]+", "é\n🙂x")
