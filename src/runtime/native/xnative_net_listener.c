@@ -32,8 +32,10 @@ typedef struct XrtListener {
 
 static void listener_close_source(XrtListener *owner, XrOsAcceptSource source) {
     if (source.descriptor != XR_INVALID_SOCKET) {
-        xr_os_accept_source_close(source);
+        /* The close frees the port, and another task may bind it again and then
+         * read the live handle count. */
         xrt_billing_finalizer_unregister(owner->header.ops->billing);
+        xr_os_accept_source_close(source);
     }
 }
 

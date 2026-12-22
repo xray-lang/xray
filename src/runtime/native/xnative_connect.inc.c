@@ -92,8 +92,9 @@ static void net_descriptor_drop(void *context) {
     XrtNetDescriptor *socket = context;
     if (!socket || atomic_fetch_sub_explicit(&socket->references, 1, memory_order_acq_rel) != 1) return;
     if (socket->descriptor != XR_INVALID_SOCKET) {
-        xr_os_connect_close(&socket->descriptor);
+        /* The peer sees the close at once and may read the live handle count. */
         xrt_billing_finalizer_unregister(socket->billing);
+        xr_os_connect_close(&socket->descriptor);
     }
     XrtBillingOwner *billing = socket->billing;
     xrt_managed_metadata_free(billing, socket, sizeof(*socket));
@@ -182,8 +183,8 @@ static void connect_socket_close(XrtConnectSocket *owner) {
     xrt_net_ready_cancel(owner->secure_io_wait);
     xr_lock_release(&owner->transport_lock);
     if (descriptor != XR_INVALID_SOCKET) {
-        xr_os_connect_close(&descriptor);
         xrt_billing_finalizer_unregister(owner->header.ops->billing);
+        xr_os_connect_close(&descriptor);
     }
     net_descriptor_drop(shared);
     xrt_managed_drop(encrypted);
@@ -556,8 +557,8 @@ XR_FUNC bool xrt_connect_upgrade_live(const XrtConnectUpgrade *upgrade) {
 
 static void connect_upgrade_retire(XrtConnectUpgrade *upgrade) {
     XrtManagedHeader *connection = upgrade->connection;
-    xr_os_connect_close(&upgrade->descriptor);
     if (upgrade->charged) xrt_billing_finalizer_unregister(connection->ops->billing);
+    xr_os_connect_close(&upgrade->descriptor);
     *upgrade = (XrtConnectUpgrade){0};
     xrt_managed_drop(connection);
 }

@@ -46,8 +46,8 @@ static void tls_stream_discharge(XrtTlsStream *stream) {
 static void tls_stream_drop(XrtManagedHeader *header, void *unused) {
     (void)unused;
     XrtTlsStream *stream = (XrtTlsStream *)header;
-    xr_os_tls_client_drop(&stream->client);
     tls_stream_discharge(stream);
+    xr_os_tls_client_drop(&stream->client);
 }
 
 static const XrtRuntimeTypeSpec tls_stream_type = {
@@ -371,8 +371,8 @@ XR_FUNC XrOsTlsStatus xrt_tls_stream_cancel(XrtTlsStream *stream) {
 
 XR_FUNC void xrt_tls_stream_close_transport(XrtTlsStream *stream) {
     if (!stream) return;
-    xr_os_tls_client_close_transport(stream->client);
     tls_stream_discharge(stream);
+    xr_os_tls_client_close_transport(stream->client);
 }
 
 XR_FUNC bool xrt_tls_stream_record(const XrtTlsStream *stream, const uint8_t **bytes, size_t *length) {
