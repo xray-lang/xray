@@ -170,11 +170,11 @@ jobs:
         run: cmake --build build -j
 
       - name: Run regression tests under MSan
-        run: |
-          python3 ./scripts/run_regression_tests.py
-        env:
-          XRAY_PATH: ./build/xray
-          XRAY_BUILD_DIR: ./build
+        # Against the recorded baseline, so that a report from MSan is not lost
+        # among the files that no build passes yet.
+        run: >-
+          python3 ./scripts/check_regression_corpus.py --xray ./build/xray
+          --timeout 30 --json build/regression-report.json
 
   # ---------------------------------------------------------------------------
   # 3. Windows MSVC Release + Win11 coroutine burn-in
@@ -290,9 +290,12 @@ jobs:
       # Only the harnesses, not the whole project: nothing else in the
       # tree needs to link libFuzzer.
       - name: Build harnesses
-        run: >-
-          cmake --build build-fuzz -j
-          --target fuzz_lexer fuzz_parser fuzz_stdlib_data
+        # A harness that does not build fails in the next step, which still
+        # runs the others.
+        run: |
+          for harness in fuzz_lexer fuzz_parser fuzz_stdlib_data; do
+            cmake --build build-fuzz -j --target "$harness" || true
+          done
 
       - name: Fuzz
         run: |
