@@ -283,24 +283,24 @@ fn sha512Bytes(data: Array<u8>) -> Array<u8> {
             var y = w[t - 2]
             var s0 = rotr64(x, 1) ^ rotr64(x, 8) ^ (x >> 7)
             var s1 = rotr64(y, 19) ^ rotr64(y, 61) ^ (y >> 6)
-            w[t] = w[t - 16] + s0 + w[t - 7] + s1
+            w[t] = w[t - 16].wrappingAdd(s0).wrappingAdd(w[t - 7]).wrappingAdd(s1)
         }
         var a = h[0]; var b = h[1]; var c = h[2]; var d = h[3]
         var e = h[4]; var fv = h[5]; var g = h[6]; var hh = h[7]
         for (var t = 0; t < 80; t++) {
             var S1 = rotr64(e, 14) ^ rotr64(e, 18) ^ rotr64(e, 41)
             var ch = (e & fv) ^ ((~e) & g)
-            var t1 = hh + S1 + ch + K512[t] + w[t]
+            var t1 = hh.wrappingAdd(S1).wrappingAdd(ch).wrappingAdd(K512[t]).wrappingAdd(w[t])
             var S0 = rotr64(a, 28) ^ rotr64(a, 34) ^ rotr64(a, 39)
             var maj = (a & b) ^ (a & c) ^ (b & c)
-            var t2 = S0 + maj
+            var t2 = S0.wrappingAdd(maj)
             hh = g; g = fv; fv = e
-            e = d + t1
+            e = d.wrappingAdd(t1)
             d = c; c = b; b = a
-            a = t1 + t2
+            a = t1.wrappingAdd(t2)
         }
-        h[0] = h[0] + a; h[1] = h[1] + b; h[2] = h[2] + c; h[3] = h[3] + d
-        h[4] = h[4] + e; h[5] = h[5] + fv; h[6] = h[6] + g; h[7] = h[7] + hh
+        h[0] = h[0].wrappingAdd(a); h[1] = h[1].wrappingAdd(b); h[2] = h[2].wrappingAdd(c); h[3] = h[3].wrappingAdd(d)
+        h[4] = h[4].wrappingAdd(e); h[5] = h[5].wrappingAdd(fv); h[6] = h[6].wrappingAdd(g); h[7] = h[7].wrappingAdd(hh)
         block = block + 128
     }
     var out: Array<u8> = []

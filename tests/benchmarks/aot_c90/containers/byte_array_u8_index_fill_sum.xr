@@ -4,7 +4,7 @@ fn run(n: i64, rounds: i64) -> i64 {
 
     var i = 0
     while (i < limit) {
-        bytes[i] = (i * 3 + 1) as u8
+        bytes[i] = ((i * 3 + 1) & 255) as u8
         i = i + 1
     }
 

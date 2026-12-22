@@ -7,7 +7,7 @@ print(math.lerp(-1e308, 1e308, 0.5), math.lerp(-1.0, 1.0, 1.0), math.lerp(3.0, 3
 // A fixed generator keeps the pairs the same on both back ends.
 var state: u64 = 0x9e3779b97f4a7c15
 fn next() -> f64 {
-    state = state * 6364136223846793005 + 1442695040888963407
+    state = state.wrappingMul(6364136223846793005).wrappingAdd(1442695040888963407)
     return (state >> 11) as f64 / 9007199254740992.0
 }
 
