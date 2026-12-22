@@ -516,7 +516,7 @@ static XrXirStatus json_record_collection_reader_verify(const XrXirCompileContex
         XrXirStatus status = xir_receive_step(control, &progress);
         if (status != XR_XIR_OK) return status;
         const XrXirBlock *block = &body->blocks[b];
-        if (!json_class_reader_end(body, b) || block->first != next || block->frontier) return XR_XIR_BAD_STRUCTURE;
+        if (!json_class_reader_end(body, b) || block->first != next || block->unwind) return XR_XIR_BAD_STRUCTURE;
         next += block->count;
     }
     XrXirType optional = map ? xr_xir_nullable_element(types, body->result) : XR_XIR_UNIT;

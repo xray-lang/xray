@@ -14,9 +14,8 @@
 #include "xxir_value_place.h"
 typedef struct VmState {
     uint32_t instruction, destination, invoke, panic;
-    uint32_t frontier, exit_target, exit_block, landing;
     XrXirType expected;
-    bool initialized, waiting, cleanup_waiting, leaving;
+    bool initialized, waiting;
     XrXirValue *arguments;
     XrXirValuePathStep *path_steps;
 } VmState;

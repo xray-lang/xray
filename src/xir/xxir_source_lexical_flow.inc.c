@@ -26,37 +26,36 @@ static XrXirStatus source_lexical_flow_edge(void *opaque,const XirInstructionFlo
     bool error=edge->kind==XIR_INSTRUCTION_FLOW_TARGET &&
         (((op->op==XR_XIR_INVOKE || op->op==XR_XIR_INVOKE_INDIRECT ||
            op->op==XR_XIR_INVOKE_DEFAULT || op->op==XR_XIR_INVOKE_JSON_PARSE) && edge->ordinal==1) ||
-         op->op==XR_XIR_CLEANUP_ERROR || op->op==XR_XIR_THROW);
-    uint32_t value=error && (op->op==XR_XIR_CLEANUP_ERROR || op->op==XR_XIR_THROW) ?
-        op->args[0] : UINT32_MAX;
+         op->op==XR_XIR_THROW);
+    uint32_t value=error && op->op==XR_XIR_THROW ? op->args[0] : UINT32_MAX;
+    /* The jump of an exit, or the jump out of the cleanup that it runs. */
+    bool crosses=body->lexical_instructions[edge->source].crosses;
     while (flow->throw_index<body->throw_count &&
         body->debug_throws[flow->throw_index].instruction<edge->source) ++flow->throw_index;
     if (flow->throw_index<body->throw_count &&
         body->debug_throws[flow->throw_index].instruction==edge->source) {
         error=true;value=body->debug_throws[flow->throw_index].operand;
     }
-    if (!error) return XR_XIR_OK;
+    if (!error && !crosses) return XR_XIR_OK;
     if (flow->count==UINT32_MAX) return XR_XIR_BUDGET;
     if (flow->events) {
         const SourceLexicalInstruction source=body->lexical_instructions[edge->source];
-        if (source.scope>=flow->maps->scope_count || flow->maps->scopes[source.scope]==UINT32_MAX)
-            return XR_XIR_BAD_STRUCTURE;
-        uint32_t scope=flow->maps->scopes[source.scope],target=UINT32_MAX,frontier=0;
+        uint32_t scope=source_lexical_scope_at(flow->maps,body,source.scope),target=UINT32_MAX;
         if (edge->target_block!=UINT32_MAX) {
             if (edge->target>=function->instruction_count) return XR_XIR_BAD_STRUCTURE;
             uint32_t actual=body->lexical_instructions[edge->target].scope;
-            if (actual>=flow->maps->scope_count || flow->maps->scopes[actual]==UINT32_MAX)
-                return XR_XIR_BAD_STRUCTURE;
-            target=source_lexical_common_scope(flow->directory,scope,flow->maps->scopes[actual]);
-            frontier=function->blocks[edge->target_block].frontier;
+            actual=source_lexical_scope_at(flow->maps,body,actual);
+            if (scope==UINT32_MAX || actual==UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
+            target=source_lexical_common_scope(flow->directory,scope,actual);
         }
+        if (scope==UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
         flow->events[flow->count]=(XirLexicalEvent){
             .block=edge->source_block,.instruction=edge->source,.ordinal=edge->ordinal,
             .scope=scope,.target=target,.binding=UINT32_MAX,.value=value,
-            .frontier=function->blocks[edge->source_block].frontier,.target_frontier=frontier,
             .statement=source.statement,.parent_statement=source.parent_statement,
-            .position=XIR_LEXICAL_ERROR_EDGE,
-            .kind=XIR_LEXICAL_THROW};
+            .position=crosses ? XIR_LEXICAL_BEFORE : XIR_LEXICAL_ERROR_EDGE,
+            .kind=crosses ? XIR_LEXICAL_BREAK : XIR_LEXICAL_THROW};
+        if (crosses) flow->events[flow->count].value=UINT32_MAX;
     }
     ++flow->count;
     return XR_XIR_OK;

@@ -28,7 +28,7 @@ static XrXirStatus comptime_provider_verify(const XrXirCompileContext *context,
     const XrXirFunction *body=&module->functions[provider];
     const XrXirFunctionIdentity *a=&module->declarations->functions[helper],*b=&module->declarations->functions[provider];
     if (a->module!=b->module || a->nominal_owner!=b->nominal_owner || a->method_kind!=b->method_kind ||
-        b->exported || b->member_access || b->cleanup_owner || b->test_role || b->promises ||
+        b->exported || b->member_access || b->test_role || b->promises ||
         body->parameter_count || body->parameters || body->block_count!=1 || !body->blocks ||
         !body->instruction_count || !body->instructions || module->generics[provider].parameter_count ||
         module->generics[provider].argument_count || provider==module->declarations->entry_function)
@@ -68,7 +68,7 @@ XR_FUNC XrXirStatus xir_comptime_verify(const XrXirCompileContext *context,
         const XrXirFunction *caller=&module->functions[site->caller],*helper=&module->functions[site->helper];
         const XrXirFunctionIdentity *caller_id=&module->declarations->functions[site->caller],*helper_id=&module->declarations->functions[site->helper];
         if (site->instruction>=caller->instruction_count || !module->generics[site->helper].parameter_count || helper->parameter_count ||
-            helper_id->exported || helper_id->cleanup_owner || helper_id->test_role || helper_id->member_access || helper_id->promises ||
+            helper_id->exported || helper_id->test_role || helper_id->member_access || helper_id->promises ||
             caller_id->module!=helper_id->module || caller_id->nominal_owner!=helper_id->nominal_owner ||
             helper_id->method_kind!=(uint32_t)(helper_id->nominal_owner?XR_XIR_MEMBER_HELPER:XR_XIR_NON_MEMBER)) return XR_XIR_BAD_STRUCTURE;
         const XrXirInstruction *op=&caller->instructions[site->instruction];

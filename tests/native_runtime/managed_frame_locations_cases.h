@@ -131,7 +131,7 @@ static void suspend_frame_locations(void) {
     OK(xrt_managed_frame_leave(first,above));
     CHECK(!owned && !fixture.audit.count);
     xrt_billing_owner_fail_after(fixture.billing,0);
-    OK(xrt_managed_frame_suspend(first,view.frame,&owned));
+    OK(xrt_managed_frame_park(first,view.frame,&owned));
     CHECK(owned==view.frame);
     OK(xrt_managed_root_drain(first));
     xrt_managed_frame_resume(second,&owned,&resumed);
@@ -139,7 +139,7 @@ static void suspend_frame_locations(void) {
         resumed.slots==view.slots && *(uint64_t *)resumed.payload==42);
     OK(xrt_managed_slot_borrow(resumed.frame,0,&borrow));
     CHECK(borrow==original);
-    OK(xrt_managed_frame_suspend(second,resumed.frame,&owned));
+    OK(xrt_managed_frame_park(second,resumed.frame,&owned));
     OK(xrt_managed_root_destroy(&first));
     OK(xrt_managed_root_destroy(&second));
     CHECK(!fixture.audit.count);
@@ -148,7 +148,7 @@ static void suspend_frame_locations(void) {
     same_storage(baseline,xrt_billing_owner_stats(fixture.billing));
     fixture_finish(&fixture);
 }
-/* Park is the leaf-wait detach: the same ownership transfer as suspend. */
+/* A parked frame can also return to the root it left. */
 static void park_frame_locations(void) {
     Fixture fixture; fixture_init(&fixture);
     XrtBillingStats baseline=xrt_billing_owner_stats(fixture.billing);

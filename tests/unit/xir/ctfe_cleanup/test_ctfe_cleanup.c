@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * test_ctfe_cleanup.c - Real cleanup frames on independently received Checked data
+ * test_ctfe_cleanup.c - Cleanup blocks on independently received Checked data
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,42 +40,19 @@ static void observed_free(void *pointer) {if(pointer){CHECK(live);--live;}xr_fre
 /* Observe unchanged evaluator call sites, never a production hook. Canonical
  * Source, CLI and installed consumers are verified against their own archives. */
 static XrCompileResourceStatus probe_calloc(XrCompileResources *,size_t,size_t,void **,const char *);
-static void probe_free(void *,const char *);
 static XrXirValueStatus probe_erase(const XrXirValue *,XrXirValueAdmission *,XrXirValue *,const char *);
 #define xr_compile_resources_calloc(r,n,s,o) probe_calloc(r,n,s,o,__func__)
-#define xr_compile_resources_free(p) probe_free(p,__func__)
 #define xr_xir_error_erase(v,a,o) probe_erase(v,a,o,__func__)
 #include "xir/xxir_ctfe.c"
 #undef xr_compile_resources_calloc
-#undef xr_compile_resources_free
 #undef xr_xir_error_erase
 
-typedef struct ProbeFrame {void *memory;size_t size,ordinal;} ProbeFrame;
-static ProbeFrame frames[32];
-static size_t frame_count,frame_ordinal,cleanup_ordinal,cleanup_bytes;
-static size_t erased_requests,erase_allocations;
-static uint32_t cleanup_function;
+static size_t frame_count,erased_requests,erase_allocations;
 static bool calibrating;
 static XrCompileResourceStatus probe_calloc(XrCompileResources *resources,size_t count,size_t size,void **output,const char *caller) {
-    bool frame=calibrating && !strcmp(caller,"ctfe_call_frame_new");
-    if(frame)++frame_ordinal;
     XrCompileResourceStatus status=xr_compile_resources_calloc(resources,count,size,output);
-    if(frame && status==XR_COMPILE_RESOURCE_OK) {
-        CHECK(frame_count<sizeof(frames)/sizeof(frames[0]));frames[frame_count++]=(ProbeFrame){*output,size,frame_ordinal};
-    }
+    if(calibrating && status==XR_COMPILE_RESOURCE_OK && !strcmp(caller,"ctfe_call_frame_new"))++frame_count;
     return status;
-}
-static void probe_free(void *memory,const char *caller) {
-    if(memory && calibrating && !strcmp(caller,"ctfe_call_frame_free")) {
-        const CtfeCallFrame *frame=memory;
-        if(frame->cleanup && frame->function==cleanup_function) {
-            CHECK(frame->parent && frame->execution->artifact->module.declarations->functions[frame->function].cleanup_owner==frame->parent->function+1);
-            CHECK(!cleanup_ordinal);
-            for(size_t i=0;i<frame_count;++i)if(frames[i].memory==memory) {cleanup_ordinal=frames[i].ordinal;cleanup_bytes=frames[i].size;}
-            CHECK(cleanup_ordinal && cleanup_bytes==frame->bytes);
-        }
-    }
-    xr_compile_resources_free(memory);
 }
 static bool old_error(const XrXirValue *value) {
     XrXirEnumBorrow concrete={0};
@@ -170,7 +147,7 @@ static void failures(const XrXirCompileContext *context,const XrXirArtifact *art
     }
 }
 /* Refuse every physical allocation in the real request, including the
- * cleanup frame, the two owned error graphs and the final string. Repeat
+ * cleanup's own string, the two owned error graphs and the final string. Repeat
  * the same request on the same owner after each failure. */
 static void allocation_failures(const XrXirCompileContext *context,const XrXirArtifact *artifact,
     const uint8_t identity[32],const char *name,XrXirCtfeStatus expected) {
@@ -196,17 +173,25 @@ static void allocation_failures(const XrXirCompileContext *context,const XrXirAr
     }
     fprintf(stderr,"CTFE %s: %zu allocation failures, no publication, same-owner retries\n",name,sites);
 }
+/* The cleanup runs in the frame that throws: the request opens one frame each
+ * for the root and its two callees, and the pending error is delivered whole. */
 static void observe_cleanup(const XrXirArtifact *artifact,const uint8_t identity[32]) {
     const XrXirModule *module=xr_xir_compile_artifact_module(artifact);
-    XrXirCtfeCallRequest parent=selected(artifact,identity,"oldBusiness");const XrXirFunction *body=&module->functions[parent.evaluation.function];
-    cleanup_function=UINT32_MAX;
-    for(uint32_t i=0;i<body->instruction_count;++i)if(body->instructions[i].op==XR_XIR_CLEANUP_REGISTER) {
-        CHECK(cleanup_function==UINT32_MAX);cleanup_function=(uint32_t)body->instructions[i].immediate;
+    const XrXirFunction *body=&module->functions[selected(artifact,identity,"oldBusiness").evaluation.function];
+    const XrXirLiteral *literals=module->declarations->literals;
+    uint32_t cleanup=UINT32_MAX,thrown=UINT32_MAX;
+    for(uint32_t b=0;b<body->block_count;++b)for(uint32_t i=0;i<body->blocks[b].count;++i) {
+        const XrXirInstruction *op=&body->instructions[body->blocks[b].first+i];
+        if(op->op==XR_XIR_THROW) {CHECK(thrown==UINT32_MAX);thrown=b;}
+        if(op->op==XR_XIR_CONST_STRING && literals[op->immediate].length==9 &&
+            !memcmp(literals[op->immediate].bytes,"old graph",9)) {CHECK(cleanup==UINT32_MAX);cleanup=b;}
     }
-    CHECK(cleanup_function!=UINT32_MAX);calibrating=true;
+    CHECK(cleanup!=UINT32_MAX && thrown!=UINT32_MAX && cleanup!=thrown);
+    const XrXirInstruction *leave=&body->instructions[body->blocks[cleanup].first+body->blocks[cleanup].count-1];
+    CHECK(leave->op==XR_XIR_JUMP && leave->targets[0]==thrown);calibrating=true;
     XrXirCtfeCallRequest request=selected(artifact,identity,"ctfeBothMessage");XrXirValue output={0};
     CHECK(xr_xir_compile_ctfe_calls(&request,&output)==XR_XIR_CTFE_OK);calibrating=false;
-    CHECK(cleanup_ordinal && cleanup_bytes && erased_requests);check_output(&output,XR_XIR_CTFE_OK);
+    CHECK(frame_count==3 && erased_requests);check_output(&output,XR_XIR_CTFE_OK);
     xr_xir_value_drop(&output);
     fprintf(stderr,"Owned Error delivery through cleanup: %zu erasures, %zu allocation requests\n",erased_requests,erase_allocations);
 }

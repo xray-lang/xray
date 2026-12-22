@@ -209,13 +209,16 @@ enum {
     XR_LIR_GO_PINNED = 8,
     XR_LIR_GO_THREAD = 16
 };
-enum { XR_LIR_SCOPE_CHECKED = 1, XR_LIR_SCOPE_RESULT_SLOTS = 2 };
-/* TASK_AWAIT_RAISE on a borrowed task parameter leaves the handle with its owner. */
-enum { XR_LIR_AWAIT_BORROWED = 1 };
 /* A TASK_AWAIT or TASK_WAIT_RESULT marked LANDED, in a recovered function,
  * lands its failure on one more edge after its ordinary ones, whose target
- * receives the status first. It never consumes its operand. */
-enum { XR_LIR_AWAIT_CONSUME = 1, XR_LIR_AWAIT_LANDED = 2 };
+ * receives the status first. It never consumes its operand. A SCOPE_JOIN
+ * never lands: a request that arrives while a group is joined is delivered
+ * at the next wait after it. One marked ABANDON cancels the members that still run before it waits. One
+ * marked CANCELLED does the same for the cancellation set aside before it,
+ * which goes on over the first edge. The second edge, of a group whose members
+ * throw, is taken when the group itself had cancelled the member its body
+ * waited for: that cancellation ends here and the group's error leaves. */
+enum { XR_LIR_AWAIT_CONSUME = 1, XR_LIR_AWAIT_LANDED = 2, XR_LIR_AWAIT_ABANDON = 4, XR_LIR_AWAIT_CANCELLED = 8 };
 /* NULLABLE_UNWRAP bits: the producer proves the value present, so the
  * unwrap is no failure point; the backends still check it. */
 enum { XR_LIR_UNWRAP_PRESENT = 1 };
@@ -228,33 +231,14 @@ typedef enum XrLirOp {
 #undef XR_LIR_OP
     XR_LIR_OP_COUNT
 } XrLirOp;
-static inline bool xr_lir_guarded_call(XrLirOp op) {
-    return op == XR_LIR_GUARDED_UNIT_CALL || op == XR_LIR_GUARDED_I64_CALL;
-}
-
-/* These operations perform the registered release themselves on failure.
- * Only their successful continuation still carries the logical claim. */
-static inline bool xr_lir_guard_released_on_failure(XrLirOp op) {
-    return xr_lir_guarded_call(op) || op == XR_LIR_GUARDED_CLASS_SLOT_READ || op == XR_LIR_GUARDED_CLASS_SLOT_WRITE;
-}
-
 static inline bool xr_lir_test_deadline_guard(XrLirOp op) {
-    return op == XR_LIR_TEST_BEGIN_DEADLINE_UNWIND || op == XR_LIR_TEST_RAISE_DEADLINE;
+    return op == XR_LIR_TEST_DEADLINE;
 }
 
 /* A merge forwards at most this many receivers. */
 #define XR_LIR_STREAM_SOURCES 64u
 static inline bool xr_lir_channel_stream(XrLirOp op) {
     return op == XR_LIR_CHANNEL_PRODUCE || op == XR_LIR_CHANNEL_MERGE;
-}
-/* A Class RMW stores the field above the low word and its order below
- * this dispatch bit. An ordinary Atomic operation keeps its existing bits. */
-#define XR_LIR_CLASS_RMW_SUBTRACT (UINT32_C(1) << 31)
-static inline bool xr_lir_class_rmw_subtract(uint64_t bits) {
-    return ((uint32_t)bits & XR_LIR_CLASS_RMW_SUBTRACT) != 0;
-}
-static inline uint32_t xr_lir_class_rmw_order(uint64_t bits) {
-    return (uint32_t)bits & ~XR_LIR_CLASS_RMW_SUBTRACT;
 }
 static inline bool xr_lir_buffer_pointer_op(XrLirOp op) {
     return op >= XR_LIR_BUFFER_PTR_READONLY && op <= XR_LIR_BUFFER_PTR_MOVE;
@@ -395,7 +379,6 @@ typedef struct XrLirFunctionView {
     uint32_t scope_count;
     XrLirType error;
     uint32_t initializer_module; /* One-based module ordinal for a typed initializer. */
-    uint32_t cleanup_owner;
     /* Sorted formals whose caller transfers one owned reference to this body. */
     const uint32_t *consumed_parameters;
     uint32_t consumed_parameter_count;
@@ -460,33 +443,8 @@ typedef struct XrLirInstructionView {
     XrLirSource source;
 } XrLirInstructionView;
 
-/* This verified helper is a complete nonallocating lexical cleanup. */
-XR_FUNC bool xr_lir_class_guard_cleanup(const XrLirModule *, uint32_t function, bool allow_counted, XrLirInstructionView *);
-
 static inline bool xr_lir_task_timeout(XrLirOp op) {
     return op == XR_LIR_TASK_TIMEOUT_UNIT || op == XR_LIR_TASK_TIMEOUT_I64 || op == XR_LIR_TASK_TIMEOUT_ERROR;
-}
-
-/* MANAGED_FAILURE interpretations are shared with register bytecode.
- * DIRECT is a bytecode mode only. */
-enum {
-    XR_LIR_MANAGED_STATUS, XR_LIR_MANAGED_DIRECT, XR_LIR_MANAGED_NULL_UNWRAP, XR_LIR_MANAGED_STRING_RECV,
-    XR_LIR_MANAGED_MODE_COUNT
-};
-
-static inline uint32_t xr_lir_managed_failure_mode(XrLirOp op) {
-    if (op == XR_LIR_CHECKED_STRING_RECV) return XR_LIR_MANAGED_STRING_RECV;
-    if (op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP) return XR_LIR_MANAGED_NULL_UNWRAP;
-    return XR_LIR_MANAGED_STATUS;
-}
-
-static inline bool xr_lir_checked_managed(XrLirOp op) {
-    return op == XR_LIR_CHECKED_TASK_AGGREGATE ||
-        op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP ||
-        op == XR_LIR_CHECKED_STRING_RECV || op == XR_LIR_SCOPE_AWAIT_RESULT;
-}
-static inline bool xr_lir_channel_wait_guard(XrLirOp op) {
-    return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_RECV_DISCARD_GUARD;
 }
 
 /* The operand types PRINT formats itself. Every other printable value is
@@ -504,30 +462,26 @@ static inline bool xr_lir_typed_invoke(XrLirOp op) {
  * An ordinary forwarded argument starts after that value. An await's second
  * edge receives the awaited worker's business error. */
 static inline bool xr_lir_await_landed(const XrLirInstructionView *term) {
-    return (term->op == XR_LIR_TASK_AWAIT || term->op == XR_LIR_TASK_WAIT_RESULT || term->op == XR_LIR_SCOPE_JOIN) &&
-        term->bits == XR_LIR_AWAIT_LANDED;
+    return (term->op == XR_LIR_TASK_AWAIT || term->op == XR_LIR_TASK_WAIT_RESULT) &&
+        (term->bits & XR_LIR_AWAIT_LANDED);
 }
 /* A throwing worker already uses both edges. In a recovered function
  * its second edge dispatches on the pending status before reading E. */
 static inline bool xr_lir_await_error(const XrLirInstructionView *term) {
     return (term->op == XR_LIR_TASK_AWAIT || term->op == XR_LIR_SCOPE_JOIN) &&
-        term->edge_count == 2 && !term->bits;
+        term->edge_count == 2 && !(term->bits & ~(uint64_t)(XR_LIR_AWAIT_ABANDON | XR_LIR_AWAIT_CANCELLED));
 }
-/* A terminator whose last edge is its failure landing: a landed await, a
- * try assertion that panics where a panic handler or cleanup code is active,
- * or the failure exit of a timed task scope in such a function, which has
- * drained its group or never opened it. The landing's first parameter
+/* A terminator whose last edge is its failure landing: a landed await, or a
+ * try assertion with an edge of its own. The landing's first parameter
  * receives the status. */
 static inline bool xr_lir_failure_landed(const XrLirInstructionView *term) {
-    return xr_lir_await_landed(term) || ((term->op == XR_LIR_PANIC_ERROR || term->op == XR_LIR_SCOPE_RAISE_DRAINED ||
-        term->op == XR_LIR_SCOPE_RAISE_OPEN) && term->edge_count == 1);
+    return xr_lir_await_landed(term) || (term->op == XR_LIR_PANIC_ERROR && term->edge_count == 1);
 }
 static inline uint32_t xr_lir_edge_parameter_offset(const XrLirInstructionView *term,
     uint32_t edge) {
     return (term->op == XR_LIR_TASK_AWAIT && (edge || term->type != XR_LIR_UNIT)) ||
         (xr_lir_failure_landed(term) && edge + 1 == term->edge_count) ||
         (term->op == XR_LIR_SCOPE_JOIN && edge) ||
-        (xr_lir_checked_managed(term->op) && (edge || term->type != XR_LIR_UNIT)) ||
         (xr_lir_typed_invoke(term->op) && (edge || term->type != XR_LIR_UNIT)) ||
         (term->op == XR_LIR_FAIL_BR && edge);
 }

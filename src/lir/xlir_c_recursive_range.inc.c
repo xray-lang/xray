@@ -78,7 +78,7 @@ static bool c_recursive_range(const XrLirFunctionData *f, uint32_t id, LirCRecur
         if (!path) continue;
         range->blocks |= UINT32_C(1) << (block - 1);
         const XrLirBlockData *body = &f->blocks[block - 1];
-        if (body->parameter_count || body->cleanup || !body->instruction_count) return false;
+        if (body->parameter_count || !body->instruction_count) return false;
         if (block == range->base_guard && path != C_RANGE_BASE) return false;
         for (uint32_t i = 0; i + 1 < body->instruction_count; ++i) {
             const XrLirInstructionView *v = &body->instructions[i].view;

@@ -1,0 +1,14 @@
+import time
+const LIMIT = 64
+fn slow() -> i64 { time.sleep(1); return LIMIT }
+class G implements Sendable {
+    const n: Atomic<i64>
+    init() { this.n = Atomic<i64>(0) }
+    lock() { slow() }
+    run() {
+        defer { this.lock() }
+        time.sleep(1)
+    }
+}
+fn main() { const g = G(); g.run(); print(g.n.load()) }
+main()

@@ -52,36 +52,6 @@ XRAY_API XrtChannelArrayU8Result xrt_native_channel_array_u8_finish_status(XrtCh
 /* A successful string receive transfers one managed owner to the caller.
  * Pending string waits use the same registration and cancellation token. */
 typedef struct XrtChannelStringResult { uint32_t tag; XrtManagedHeader *value; } XrtChannelStringResult;
-/* Only cancellation can reach a channel cleanup landing. */
-typedef enum XrtChannelSendFailureKind {
-    XRT_SEND_OK, XRT_SEND_CANCELLED
-} XrtChannelSendFailureKind;
-typedef struct XrtChannelSendFailure {
-    XrtChannelSendFailureKind kind;
-    uint32_t source;
-    XrtTaskHandle cancel_scope;
-} XrtChannelSendFailure;
-XRAY_API bool xrt_native_channel_string_send_guard(XrtManagedHeader *sender, XrtManagedHeader *value,
-    XrtChannelI64Wait *empty, XrtChannelSendFailure *failure, uint32_t source);
-XRAY_API bool xrt_native_channel_string_send_guard_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
-    XrtChannelSendFailure *failure, uint32_t source);
-XRAY_API bool xrt_native_channel_i64_send_guard(XrtManagedHeader *sender, int64_t value,
-    XrtChannelI64Wait *empty, XrtChannelSendFailure *failure, uint32_t source);
-XRAY_API bool xrt_native_channel_i64_send_guard_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
-    XrtChannelSendFailure *failure, uint32_t source);
-XRAY_API bool xrt_native_channel_i64_recv_discard_guard(XrtManagedHeader *receiver,
-    XrtChannelI64Wait *empty, XrtChannelSendFailure *failure, uint32_t source);
-XRAY_API bool xrt_native_channel_string_recv_discard_guard(XrtManagedHeader *receiver,
-    XrtChannelI64Wait *empty, XrtChannelSendFailure *failure, uint32_t source);
-XRAY_API bool xrt_native_channel_string_recv_guard(XrtManagedHeader *receiver, XrtChannelI64Wait *empty,
-    XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source);
-XRAY_API bool xrt_native_channel_string_recv_guard_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
-    XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source);
-XRAY_API bool xrt_native_channel_string_recv_timeout_guard(XrtManagedHeader *receiver, int64_t ms,
-    XrtChannelI64Wait *empty, XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source);
-XRAY_API bool xrt_native_channel_string_recv_timeout_guard_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
-    XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source);
-XRAY_API void xrt_native_channel_send_fail(XrtChannelSendFailure failure);
 XRAY_API XrtChannelStringResult xrt_native_channel_string_send_begin_status(XrtScheduler *, XrtManagedHeader *,
     XrtManagedHeader *, XrtChannelI64Wait *empty, uint32_t source);
 XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_begin_status(XrtScheduler *, XrtManagedHeader *,
@@ -113,17 +83,6 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_finish_status(XrtChannelI64W
  * the wait and leaves the failure pending after the frame is linked. */
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_resume_status(XrtChannelI64Wait *, XrtTaskResult dependency,
     XrtManagedRoot *root, XrtManagedFrame **parked, XrtManagedFrameLocations *homes, uint32_t source_id);
-/* A lexical scope owns an abrupt channel outcome until all its members
- * have finished. On failure the wait is empty and the body must leave. */
-XRAY_API bool xrt_native_scope_string_send(XrtTaskScope *, XrtManagedHeader *, XrtManagedHeader *,
-    XrtChannelI64Wait *, uint32_t source);
-XRAY_API bool xrt_native_scope_string_send_resume(XrtTaskScope *, XrtChannelI64Wait *,
-    XrtTaskResult dependency, uint32_t source);
-XRAY_API bool xrt_native_scope_send(XrtTaskScope *, XrtManagedHeader *, int64_t,
-    XrtChannelI64Wait *, uint32_t source_id);
-XRAY_API bool xrt_native_scope_send_resume(XrtTaskScope *, XrtChannelI64Wait *,
-    XrtTaskResult dependency, uint32_t source_id);
-XRAY_API bool xrt_native_scope_close(XrtTaskScope *, XrtManagedHeader *, uint32_t source_id);
 /* Timed operations report Timeout (2) or Closed (3) as regular outcomes.
  * Failure stays pending on the execution. */
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_timeout_begin_status(XrtManagedHeader *, int64_t value,

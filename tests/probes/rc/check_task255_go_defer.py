@@ -71,7 +71,7 @@ def main() -> int:
         ("tests/compile_errors/concurrency/linked_go_block_form_removed.xr",
          "linked concurrency syntax was removed"),
         ("tests/compile_errors/ownership/180_defer_cleanup_blocks_move.xr",
-         "cannot move 'buf': a cleanup in this block reads it"),
+         "'buf' used after move, on at least one path (moved at line 6)"),
     )
     for relative, expected in negative_cases:
         require_rejected(xray, root, relative, expected)

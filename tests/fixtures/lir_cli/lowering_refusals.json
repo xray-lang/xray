@@ -19,11 +19,6 @@
     "entry": "tests/lir/programs/value-ref-capture-reject.xr",
     "origin": "entry"
   },
-  "lir_value_ref_defer_reject/value-ref-defer-reject": {
-    "diagnostic": ":4:4: by-value ref parameter of a function with a defer is not supported by LIR lowering yet",
-    "entry": "tests/lir/programs/value-ref-defer-reject.xr",
-    "origin": "entry"
-  },
   "lir_value_ref_suspends_reject/value-ref-suspends-reject": {
     "diagnostic": ":5:4: by-value ref parameter of a function that may be cancelled is not supported by LIR lowering yet",
     "entry": "tests/lir/programs/value-ref-suspends-reject.xr",
@@ -50,9 +45,9 @@
     "origin": "entry"
   },
   "smoke/demos/06-networking/http_server.xr": {
-    "diagnostic": ":41:11: checked class Invoke contract is not supported by LIR lowering yet",
+    "diagnostic": ":994:21: go worker argument type is not supported by LIR lowering yet",
     "entry": "demos/06-networking/http_server.xr",
-    "origin": "entry"
+    "origin": "http/http.xr"
   },
   "test_declared_closure_named_arguments/2": {
     "diagnostic": ":1:78: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
@@ -249,19 +244,9 @@
     "entry": "{work}/demos/07-advanced/testing.xr",
     "origin": "entry"
   },
-  "test_scheduler_stress/invoke_defer/suspending/dynamic_call": {
-    "diagnostic": ":9:5: cleanup capture is not a scalar or live scalar binding is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/invoke_defer/suspending/dynamic_call.xr",
-    "origin": "entry"
-  },
   "test_scheduler_stress/invoke_defer/suspending/indirect_callable": {
-    "diagnostic": ":4:5: cleanup capture is not a scalar or live scalar binding is not supported by LIR lowering yet",
+    "diagnostic": ":12:4: owned mutable function binding extent is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/invoke_defer/suspending/indirect_callable.xr",
-    "origin": "entry"
-  },
-  "test_scheduler_stress/invoke_defer/suspending/suspend_indirect": {
-    "diagnostic": ":6:5: cleanup capture is not a scalar or live scalar binding is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/invoke_defer/suspending/suspend_indirect.xr",
     "origin": "entry"
   }
 }

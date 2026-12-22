@@ -8,6 +8,10 @@ final class Counter {
             other._value.store(value, Ordering.Release)
         }
     }
+
+    value() -> i64 { return this._value.load(Ordering.Acquire) }
 }
 const counter = Counter()
-counter.copyLater(counter, 7)
+const other = Counter()
+counter.copyLater(other, 7)
+print(other.value())

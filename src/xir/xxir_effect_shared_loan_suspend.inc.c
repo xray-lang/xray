@@ -4,11 +4,14 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_effect_shared_loan_suspend.inc.c - Check shared loans at suspension points
+ * xxir_effect_shared_loan_suspend.inc.c - Check what a suspension point leaves behind
  *
  * KEY CONCEPT:
  *   Call-site effects, live demand, and storage roots are independent facts.
+ *   A cancelled wait also enters the unwind tree of its block, which reads
+ *   values as that wait left them.
  */
+#include "xxir_initialization.h"
 #include "xxir_view_liveness_internal.h"
 #include "xxir_view_roots_internal.h"
 
@@ -17,48 +20,8 @@ typedef struct EffectSharedLoan {
     XirEffectInput input;
     XirViewRootResolver *resolver;
     XrXirDiagnostic *diagnostic;
-    uint8_t *suspends;
+    uint8_t *facts;
 } EffectSharedLoan;
-
-/* Direct invocations can substitute a nonsuspending callback even when the
- * callee's open declaration may suspend. Read the target equation and apply
- * its actual arguments without merging any other site in the caller. */
-static bool effect_shared_loan_call_may_suspend(const EffectCheckedRoots *roots,
-    const EffectCheckCall *call) {
-    const EffectCheckFunction *callee = &roots->function[roots->node[call->target].function];
-    if (call->target != callee->root || call->fixed_effects ||
-        call->protocol == EFFECT_CALL_WORKER_SPAWN || call->protocol == EFFECT_CALL_MAIN_SPAWN) return false;
-    const uint64_t *terms = effect_check_suspend_bits(roots, call->target);
-    if (terms[0] & 3u) return true;
-    for (uint64_t term = 0; term < (uint64_t)callee->parameters * 2; ++term) {
-        if (!(terms[(term + 2) / 64] & (UINT64_C(1) << ((term + 2) % 64)))) continue;
-        uint32_t parameter = (uint32_t)(term % callee->parameters);
-        bool contents = term >= callee->parameters;
-        if (parameter >= call->count) {
-            if (call->protocol == 1 && roots->node[(contents ? callee->contents : callee->first) + parameter].suspend_bound)
-                return true;
-            continue;
-        }
-        if (call->suspend_projected) {
-            bool substituted = false;
-            for (uint32_t a = call->suspend_actuals; a != UINT32_MAX; a = roots->suspend_actual[a].next) {
-                const EffectCheckSuspendActual *actual = &roots->suspend_actual[a];
-                if (actual->parameter != term) continue;
-                substituted = true;
-                if (actual->formula ? effect_checked_suspend_mask(roots, actual->source) != 0 :
-                    (effect_check_suspend_bits(roots, actual->source)[0] & 3u) != 0) return true;
-            }
-            if (substituted) continue;
-        }
-        uint32_t argument = roots->argument[call->first + parameter];
-        if (contents) {
-            const EffectCheckFunction *caller = &roots->function[roots->node[argument].function];
-            argument = caller->contents + argument - caller->first;
-        }
-        if (effect_checked_suspend_mask(roots, argument)) return true;
-    }
-    return false;
-}
 
 static XrXirStatus effect_shared_loan_root(void *user, const XrXirCompileContext *context,
     const XrXirViewRootEvent *event) {
@@ -101,7 +64,7 @@ static XrXirStatus effect_shared_loan_live(void *user, const XrXirCompileContext
     const XrXirViewLiveEvent *event) {
     (void)context;
     EffectSharedLoan *check = user;
-    if (event->kind != XR_XIR_VIEW_LIVE_INSTRUCTION || !check->suspends[event->instruction]) return XR_XIR_OK;
+    if (event->kind != XR_XIR_VIEW_LIVE_INSTRUCTION || !(check->facts[event->instruction] & XIR_INSTRUCTION_SUSPENDS)) return XR_XIR_OK;
     const XrXirFunction *body = &check->input.module->functions[event->function];
     for (uint32_t p = 0; p < event->before.count; ++p) {
         if (!effect_check_poll(check->build)) return check->build->status;
@@ -114,13 +77,39 @@ static XrXirStatus effect_shared_loan_live(void *user, const XrXirCompileContext
     return XR_XIR_OK;
 }
 
+/* A cleanup that a cancelled wait runs may read only what every such wait
+ * leaves in place. Before the effects were closed a call that never waits
+ * looked like one that does, so this could not be decided earlier. A timed
+ * test can also stop at the jump that closes a loop. */
+static XrXirStatus effect_unwind_values(EffectSharedLoan *check, uint32_t function) {
+    const XrXirFunction *body = &check->input.module->functions[function];
+    for (uint32_t i = 0; i < body->instruction_count && effect_check_poll(check->build); ++i) {
+        const XrXirInstruction *op = &body->instructions[i];
+        check->facts[i] &= XIR_INSTRUCTION_SUSPENDS | XIR_INSTRUCTION_OPEN;
+        if (!check->facts[i] || xr_xir_instruction_may_cancel(op)) continue;
+        /* A block would not name its unwind tree for any other operation. */
+        if (op->op != XR_XIR_SCOPE_BEGIN && op->op != XR_XIR_SCOPE_JOIN) return XR_XIR_BAD_STRUCTURE;
+        check->facts[i] = 0;
+    }
+    bool timed = xr_xir_function_timed_test(check->input.module->declarations, function);
+    for (uint32_t b = 0; timed && b < body->block_count; ++b) {
+        uint32_t end = body->blocks[b].first + body->blocks[b].count - 1;
+        if (body->blocks[b].unwind && body->instructions[end].op == XR_XIR_JUMP)
+            check->facts[end] = XIR_INSTRUCTION_SUSPENDS;
+    }
+    return check->build->status != XR_XIR_OK ? check->build->status :
+        xir_compile_unwind_values_check(check->build->memory, check->input.module, function, check->facts, check->diagnostic);
+}
+
 static XrXirStatus effect_shared_loan_function(EffectSharedLoan *check, uint32_t function) {
     EffectCheckBuild *build = check->build;
     const EffectCheckedRoots *roots = build->roots;
     const XrXirFunction *body = &check->input.module->functions[function];
     uint32_t node = roots->function[function].root;
-    if (!body->instruction_count || !effect_checked_suspend_mask(roots, node)) return XR_XIR_OK;
-    bool has_view = false, has_ref = false;
+    if (!body->instruction_count || (!effect_checked_suspend_mask(roots, node) &&
+        !xr_xir_function_timed_test(check->input.module->declarations, function))) return XR_XIR_OK;
+    bool has_view = false, has_ref = false, unwinds = false;
+    for (uint32_t b = 0; b < body->block_count; ++b) unwinds |= body->blocks[b].unwind != 0;
     for (uint32_t p = 0; p < body->parameter_count && effect_check_poll(build); ++p)
         has_view |= effect_module_view_type(check->input.module->types, body->parameters[p]);
     for (uint32_t i = 0; i < body->instruction_count && effect_check_poll(build); ++i) {
@@ -131,24 +120,17 @@ static XrXirStatus effect_shared_loan_function(EffectSharedLoan *check, uint32_t
                 has_ref |= effect_module_loan_operand(check->input.module->types, body,
                     body->operands[op->args[0] + a]);
     }
-    if (build->status != XR_XIR_OK || (!has_view && !has_ref)) return build->status;
+    if (build->status != XR_XIR_OK || (!has_view && !has_ref && !unwinds)) return build->status;
     if (body->instruction_count > build->memory->limits.frame_bytes) return XR_XIR_BUDGET;
     XrXirStatus status = XR_XIR_OK;
-    check->suspends = xir_compile_calloc(build->memory, body->instruction_count, 1, &status);
-    if (!check->suspends) return status;
-    for (uint32_t c = roots->node[node].calls; c != UINT32_MAX && effect_check_poll(build); c = roots->call[c].next) {
-        const EffectCheckCall *call = &roots->call[c];
-        if (call->instruction < body->instruction_count && effect_shared_loan_call_may_suspend(roots, call))
-            check->suspends[call->instruction] = 1;
-    }
+    check->facts = xir_compile_calloc(build->memory, body->instruction_count, 1, &status);
+    if (!check->facts) return status;
+    effect_instruction_facts(build, function, check->facts);
     for (uint32_t b = 0; status == XR_XIR_OK && b < body->block_count && effect_check_poll(build); ++b) {
         const XrXirBlock *block = &body->blocks[b];
         for (uint32_t i = block->first; status == XR_XIR_OK && i < block->first + block->count && effect_check_poll(build); ++i) {
             const XrXirInstruction *op = &body->instructions[i];
-            XrXirFunctionEffects effect = {0};
-            effect_seed_instruction(check->input.module->types, body, i, &effect);
-            check->suspends[i] |= effect.suspend == XR_XIR_EFFECT_MAY;
-            if (!check->suspends[i] || !effect_module_borrow_op(op->op)) continue;
+            if (!(check->facts[i] & XIR_INSTRUCTION_SUSPENDS) || !effect_module_borrow_op(op->op)) continue;
             for (uint32_t a = 0; status == XR_XIR_OK && a < op->args[1]; ++a) {
                 uint32_t value = body->operands[op->args[0] + a];
                 if (effect_module_loan_operand(check->input.module->types, body, value))
@@ -160,8 +142,9 @@ static XrXirStatus effect_shared_loan_function(EffectSharedLoan *check, uint32_t
     if (status == XR_XIR_OK && has_view)
         status = xir_compile_view_liveness_function_verified(build->memory, check->input.module,
             function, effect_shared_loan_live, check, NULL, build->control);
-    xr_compile_resources_free(check->suspends);
-    check->suspends = NULL;
+    if (status == XR_XIR_OK && unwinds) status = effect_unwind_values(check, function);
+    xr_compile_resources_free(check->facts);
+    check->facts = NULL;
     return status;
 }
 

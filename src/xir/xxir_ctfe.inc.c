@@ -56,7 +56,7 @@ static bool ctfe_result_value(const XrXirValue *value, XrXirType type, const XrX
  * their actual predecessor scans and copies inside scalar_edge. */
 static bool ctfe_error_operation(XrXirOp op) {
     return op==XR_XIR_INVOKE || op==XR_XIR_INVOKE_INDIRECT || op==XR_XIR_INVOKE_RESULT || op==XR_XIR_INVOKE_ERROR ||
-        op==XR_XIR_INVOKE_DISCARD || op==XR_XIR_THROW || op==XR_XIR_CLEANUP_ERROR || op==XR_XIR_ERROR_ERASE ||
+        op==XR_XIR_INVOKE_DISCARD || op==XR_XIR_THROW || op==XR_XIR_ERROR_ERASE ||
         op==XR_XIR_ERROR_IS || op==XR_XIR_ERROR_NARROW;
 }
 static bool ctfe_panic_operation(XrXirOp op) {
@@ -66,10 +66,9 @@ static bool ctfe_opcode_admitted(XrXirOp op) {
     switch (op) {
     case XR_XIR_ASSERT_CONDITION: case XR_XIR_PANIC_ERROR: case XR_XIR_MATCH_FAIL: return true;
     case XR_XIR_CONST_FLOAT: case XR_XIR_CONST_RUNE: case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT: return true;
-    case XR_XIR_THROW: case XR_XIR_CLEANUP_ERROR: case XR_XIR_ERROR_ERASE: case XR_XIR_ERROR_IS: case XR_XIR_ERROR_NARROW:
+    case XR_XIR_THROW: case XR_XIR_ERROR_ERASE: case XR_XIR_ERROR_IS: case XR_XIR_ERROR_NARROW:
     case XR_XIR_INVOKE_RESULT: case XR_XIR_INVOKE_ERROR: case XR_XIR_INVOKE_DISCARD:
-    case XR_XIR_FUNCTION_REF: case XR_XIR_FUNCTION_WEAKEN:
-    case XR_XIR_CLEANUP_REGISTER: case XR_XIR_CLEANUP_LEAVE: return true;
+    case XR_XIR_FUNCTION_REF: case XR_XIR_FUNCTION_WEAKEN: return true;
     case XR_XIR_SCALAR_COPY: case XR_XIR_CONVERT_NUMBER:
     case XR_XIR_RUNE_IS_LETTER:
     case XR_XIR_RUNE_IS_NUMBER:
@@ -116,12 +115,15 @@ static bool ctfe_opcode_admitted(XrXirOp op) {
     case XR_XIR_GE_INT: return true;
     case XR_XIR_JUMP: case XR_XIR_PHI: return true;
     case XR_XIR_BRANCH: case XR_XIR_RETURN: return true;
+    case XR_XIR_CLEANUP_ENTER: case XR_XIR_CLEANUP_ENTER_ERROR: case XR_XIR_CLEANUP_EXIT:
+    case XR_XIR_CLEANUP_ABANDON: case XR_XIR_UNWIND: return true;
     default: return false;
     }
 }
 /* Local writes produce Unit but keep ordinary fallthrough control flow. */
 static bool ctfe_unit_result(XrXirOp op) {
-    return op == XR_XIR_VIEW_END || op == XR_XIR_VIEW_CLEANUP || op == XR_XIR_CLASS_SET || op == XR_XIR_ASSERT_CONDITION || op == XR_XIR_PANIC_ERROR || op == XR_XIR_MATCH_FAIL || op == XR_XIR_THROW || op == XR_XIR_CLEANUP_ERROR || op == XR_XIR_INVOKE_DISCARD || op == XR_XIR_CLEANUP_REGISTER || op == XR_XIR_CLEANUP_LEAVE || op == XR_XIR_STRUCT_SET || op == XR_XIR_RANGE_CHECK || op == XR_XIR_INDEX_CHECK || op == XR_XIR_PLACE_WRITE || op == XR_XIR_ARRAY_SET || op == XR_XIR_ARRAY_PUSH || op == XR_XIR_JUMP || op == XR_XIR_BRANCH || op == XR_XIR_RETURN ||
+    return op == XR_XIR_CLEANUP_EXIT || op == XR_XIR_CLEANUP_ABANDON || op == XR_XIR_UNWIND ||
+        op == XR_XIR_VIEW_END || op == XR_XIR_VIEW_CLEANUP || op == XR_XIR_CLASS_SET || op == XR_XIR_ASSERT_CONDITION || op == XR_XIR_PANIC_ERROR || op == XR_XIR_MATCH_FAIL || op == XR_XIR_THROW || op == XR_XIR_INVOKE_DISCARD || op == XR_XIR_STRUCT_SET || op == XR_XIR_RANGE_CHECK || op == XR_XIR_INDEX_CHECK || op == XR_XIR_PLACE_WRITE || op == XR_XIR_ARRAY_SET || op == XR_XIR_ARRAY_PUSH || op == XR_XIR_JUMP || op == XR_XIR_BRANCH || op == XR_XIR_RETURN ||
         op == XR_XIR_SCALAR_LOCAL_WRITE || op == XR_XIR_CELL_WRITE || op == XR_XIR_CELL_LOCAL_WRITE || op == XR_XIR_CELL_STRING_APPEND || op == XR_XIR_OWNED_LOCAL_WRITE;
 }
 static XrXirCtfeStatus ctfe_admit(const XrXirArtifact *artifact, uint32_t selected) {
@@ -133,9 +135,8 @@ static XrXirCtfeStatus ctfe_admit(const XrXirArtifact *artifact, uint32_t select
     if (identity->method_kind==XR_XIR_MATERIALIZER) return XR_XIR_CTFE_NOT_SUPPORTED;
     XrXirCtfeStatus owner=ctfe_nominal_owner_admit(artifact,identity->nominal_owner);
     if (owner!=XR_XIR_CTFE_OK) return owner==XR_XIR_CTFE_NOT_SUPPORTED?XR_XIR_CTFE_NOT_LEAF:owner;
-    if (identity->cleanup_owner ||
-        (module->generics && (module->generics[selected].parameter_count ||
-        module->generics[selected].argument_count)) )
+    if (module->generics && (module->generics[selected].parameter_count ||
+        module->generics[selected].argument_count))
         return XR_XIR_CTFE_NOT_LEAF;
     XrXirCtfeStatus admitted=ctfe_body_type_admit(artifact,body->result,false,NULL);
     if (admitted!=XR_XIR_CTFE_OK) return admitted==XR_XIR_CTFE_NOT_SUPPORTED?XR_XIR_CTFE_NOT_LEAF:admitted;
@@ -149,11 +150,6 @@ static XrXirCtfeStatus ctfe_admit(const XrXirArtifact *artifact, uint32_t select
         admitted=ctfe_body_type_admit(artifact,body->parameters[p],true,NULL);
         if (admitted!=XR_XIR_CTFE_OK) return admitted==XR_XIR_CTFE_NOT_SUPPORTED?XR_XIR_CTFE_NOT_LEAF:admitted;
     }
-    for (uint32_t b = 0; b < body->block_count; ++b) {
-
-        const XrXirBlock *block = &body->blocks[b];
-        if (block->frontier) return XR_XIR_CTFE_NOT_LEAF;
-    }
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
 
         const XrXirInstruction *op = &body->instructions[i];
@@ -161,7 +157,7 @@ static XrXirCtfeStatus ctfe_admit(const XrXirArtifact *artifact, uint32_t select
             const XrNativeIntrinsicDeclaration *call = xr_xir_intrinsic(op->immediate);
             if (!call || !call->ctfe) return XR_XIR_CTFE_NOT_LEAF;
         }
-        if (ctfe_class_operation(op->op) || ctfe_error_operation(op->op) || ctfe_panic_operation(op->op) || op->op==XR_XIR_CELL_PROJECT || op->op==XR_XIR_CLEANUP_REGISTER || op->op==XR_XIR_CLEANUP_LEAVE || op->op==XR_XIR_FUNCTION_REF || op->op==XR_XIR_FUNCTION_WEAKEN || op->op==XR_XIR_CALL_INDIRECT ||
+        if (ctfe_class_operation(op->op) || ctfe_error_operation(op->op) || ctfe_panic_operation(op->op) || op->op==XR_XIR_CELL_PROJECT || op->op==XR_XIR_FUNCTION_REF || op->op==XR_XIR_FUNCTION_WEAKEN || op->op==XR_XIR_CALL_INDIRECT ||
             !ctfe_opcode_admitted(op->op) || ctfe_view_opcode(op->op)) return XR_XIR_CTFE_NOT_LEAF;
         admitted=ctfe_tuple_instruction_admit(artifact,body,op,NULL);
         if (admitted!=XR_XIR_CTFE_OK) return admitted==XR_XIR_CTFE_NOT_SUPPORTED?XR_XIR_CTFE_NOT_LEAF:admitted;

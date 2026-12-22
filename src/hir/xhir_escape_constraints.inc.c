@@ -295,7 +295,7 @@ static bool lifetime_apply(HirLifetimeConstraints *run, HirLifetimeClause clause
     /* Capturing an identity does not enter its body. Entry-dependent clauses
      * remain on the callee and are instantiated by real or opaque entries.
      * Definition-level restriction and storage-scope clauses still apply. */
-    if (app.kind == XIR_EXECUTION_CALL && (app.protocol == 1 || app.protocol == 4)) {
+    if (app.kind == XIR_EXECUTION_CALL && app.protocol == 1) {
         if (entry) return true;
     }
     /* A projected wrapper entry can follow internal writes. Its prior Cell

@@ -48,19 +48,6 @@ static XirExecutionSite execution_pending_site(const EffectCheckedRoots *roots, 
         .protocol = 2, .unresolved = true};
 }
 
-static XirExecutionSite execution_cleanup_site(const EffectCheckedRoots *roots, uint32_t index) {
-    const EffectCheckCleanupUse *use = &roots->cleanup_use[index];
-    XirExecutionSite site = execution_call_site(roots, use->registration);
-    site.kind = XIR_EXECUTION_CLEANUP_USE;
-    site.index = index;
-    site.instruction = use->instruction;
-    site.block = use->block;
-    site.order = use->order;
-    site.port = use->port;
-    site.registration = use->registration;
-    return site;
-}
-
 XR_FUNC XrXirStatus xir_execution_site(const XirExecutionOwner *owner,
     XirExecutionSiteKind kind, uint32_t index, XirExecutionSite *output) {
     const EffectCheckedRoots *roots = owner;
@@ -71,9 +58,6 @@ XR_FUNC XrXirStatus xir_execution_site(const XirExecutionOwner *owner,
     } else if (kind == XIR_EXECUTION_PENDING) {
         if (index >= roots->pending_count) return XR_XIR_BAD_STRUCTURE;
         *output = execution_pending_site(roots, index);
-    } else if (kind == XIR_EXECUTION_CLEANUP_USE) {
-        if (index >= roots->cleanup_uses) return XR_XIR_BAD_STRUCTURE;
-        *output = execution_cleanup_site(roots, index);
     } else return XR_XIR_BAD_STRUCTURE;
     return XR_XIR_OK;
 }
@@ -88,11 +72,6 @@ XR_FUNC XrXirStatus xir_execution_visit_calls(const XirExecutionOwner *owner,
         const EffectCheckFunction *callee = &roots->function[roots->node[call->target].function];
         if (call->protocol != 2 || call->output != caller->root || call->target != callee->root) continue;
         XirExecutionSite site = execution_call_site(roots, c);
-        XrXirStatus status = visit(context, &site);
-        if (status != XR_XIR_OK) return status;
-    }
-    for (uint32_t c = 0; c < roots->cleanup_uses; ++c) {
-        XirExecutionSite site = execution_cleanup_site(roots, c);
         XrXirStatus status = visit(context, &site);
         if (status != XR_XIR_OK) return status;
     }
@@ -114,9 +93,8 @@ XR_FUNC XrXirStatus xir_execution_visit_captures(const XirExecutionOwner *owner,
     for (uint32_t c = 0; c < roots->calls; ++c) {
         const EffectCheckCall *call = &roots->call[c];
         const EffectCheckFunction *callee = &roots->function[roots->node[call->target].function];
-        if ((call->protocol != 1 && call->protocol != 4) || call->target != callee->root) continue;
+        if (call->protocol != 1 || call->target != callee->root) continue;
         XirExecutionSite site = execution_call_site(roots, c);
-        if (call->protocol == 4) site.registration = c;
         XrXirStatus status = visit(context, &site);
         if (status != XR_XIR_OK) return status;
     }
@@ -164,12 +142,8 @@ XR_FUNC XrXirStatus xir_execution_parameter(const XirExecutionOwner *owner,
     if (input) {
         XrXirStatus status = execution_input_parameter(roots, site, &target, &parameter);
         if (status != XR_XIR_OK) return status;
-    } else if (site->kind == XIR_EXECUTION_CALL || site->kind == XIR_EXECUTION_CLEANUP_USE) {
+    } else if (site->kind == XIR_EXECUTION_CALL) {
         uint32_t call = site->index;
-        if (site->kind == XIR_EXECUTION_CLEANUP_USE) {
-            if (call >= roots->cleanup_uses) return XR_XIR_BAD_STRUCTURE;
-            call = roots->cleanup_use[call].registration;
-        }
         if (call >= roots->calls) return XR_XIR_BAD_STRUCTURE;
         target = roots->node[roots->call[call].target].function;
     } else if (site->kind == XIR_EXECUTION_PENDING || site->kind == XIR_EXECUTION_CALLBACK_ENTRY) {
@@ -236,12 +210,8 @@ XR_FUNC XrXirStatus xir_execution_argument(const XirExecutionOwner *owner,
     uint32_t first, count, caller;
     uint32_t formal_ordinal = parameter;
     uint32_t environment = site->environment;
-    if (site->kind == XIR_EXECUTION_CALL || site->kind == XIR_EXECUTION_CLEANUP_USE) {
+    if (site->kind == XIR_EXECUTION_CALL) {
         uint32_t index = site->index;
-        if (site->kind == XIR_EXECUTION_CLEANUP_USE) {
-            if (index >= roots->cleanup_uses) return XR_XIR_BAD_STRUCTURE;
-            index = roots->cleanup_use[index].registration;
-        }
         if (index >= roots->calls) return XR_XIR_BAD_STRUCTURE;
         const EffectCheckCall *call = &roots->call[index];
         first = call->first; count = call->count;

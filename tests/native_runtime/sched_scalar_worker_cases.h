@@ -94,7 +94,7 @@ static void scalar_scope_handoff(void *unused) {
 
     void *frame = NULL;
     XrtTaskResult result = {0};
-    XrtTaskHandle join = xrt_native_scope_poll(scope, &frame, &result, 1);
+    XrtTaskHandle join = xrt_native_scope_poll(scope, XRT_SCOPE_NORMAL, &frame, &result, 1);
     /* Once both members run they meet at once, possibly before this poll. */
     CHECK(!join == !frame);
     if (join) CHECK(xrt_sched_await(scheduler, join, &result) == XRT_MANAGED_OK);

@@ -150,7 +150,7 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
     lir_print_text(p, xr_lir_op_name(v->op));
     if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO || v->op == XR_LIR_CALL ||
         v->op == XR_LIR_INVOKE ||
-        xr_lir_guarded_call(v->op) || v->op == XR_LIR_GUARDED_CLASS_SLOT_READ || v->op == XR_LIR_GUARDED_CLASS_SLOT_WRITE || v->op == XR_LIR_CLASS_I64_REF_CALL) {
+        v->op == XR_LIR_CLASS_I64_REF_CALL) {
         if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) {
             if (v->bits & XR_LIR_GO_MAIN) lir_print_text(p, " main");
             if (v->bits & XR_LIR_GO_PINNED) lir_print_text(p, " pinned");
@@ -178,7 +178,8 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
         lir_print_format(p, " slot %" PRIu64 " ", v->bits);
         lir_print_value(p, v->operands[0]);
     } else if (v->op == XR_LIR_TASK_WAIT_RESULT || v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_SCOPE_JOIN) {
-        lir_print_text(p, v->op == XR_LIR_TASK_AWAIT && v->bits == XR_LIR_AWAIT_CONSUME ? " consume " : " ");
+        lir_print_text(p, v->op == XR_LIR_TASK_AWAIT && v->bits == XR_LIR_AWAIT_CONSUME ? " consume " :
+            v->bits & XR_LIR_AWAIT_ABANDON ? " abandon " : v->bits & XR_LIR_AWAIT_CANCELLED ? " cancelled " : " ");
         lir_print_value(p, v->operands[0]);
         lir_print_text(p, " resume ");
         lir_print_edge(p, &v->edges[0]);
@@ -197,14 +198,6 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
                 lir_print_text(p, ", ");
             lir_print_edge(p, &v->edges[e]);
         }
-    } else if (v->op == XR_LIR_FAIL_DOUBLE && v->bits) {
-        lir_print_text(p, " ");
-        lir_print_value(p, v->operands[0]);
-        lir_print_text(p, ", ");
-        lir_print_value(p, v->operands[1]);
-        lir_print_format(p, ", metadata #%" PRIu64, v->bits);
-    } else if (v->op == XR_LIR_ARITHMETIC_PANIC) {
-        lir_print_format(p, " E%04" PRIu64, v->bits);
     } else if (v->op == XR_LIR_RET || v->op == XR_LIR_RETURN_ERROR ||
                v->op == XR_LIR_PANIC_ERROR || v->op == XR_LIR_UNCAUGHT_ERROR || v->op == XR_LIR_REPLACED_ERROR_ENTER) {
         if (v->operand_count) {

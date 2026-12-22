@@ -37,7 +37,7 @@ static bool interface_function(const CheckedMathInterface *view, uint32_t index)
     XrXirBuiltinType result;
     if (!interface_name((XrXirLiteral){function->name, function->name_length}) ||
         !function->block_count || identity->method_kind != XR_XIR_NON_MEMBER ||
-        identity->nominal_owner || identity->native_callable || identity->cleanup_owner ||
+        identity->nominal_owner || identity->native_callable ||
         identity->capture_owner || identity->capture_count || identity->test_role || identity->test_timeout_milliseconds ||
         (identity->promises & ~(XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_REST)) ||
         (module->generics && module->generics[index].parameter_count) ||
@@ -64,7 +64,7 @@ static bool interface_initializer(CheckedMathInterface *view) {
     if (initializer->parameter_count || initializer->result != XR_XIR_UNIT ||
         (initializer->error_type != XR_XIR_NEVER && initializer->error_type != XR_XIR_ERROR) || initializer->operand_count ||
         initializer->block_count != 1 || initializer->blocks[0].first ||
-        initializer->blocks[0].frontier || initializer->blocks[0].count != initializer->instruction_count) return false;
+        initializer->blocks[0].unwind || initializer->blocks[0].count != initializer->instruction_count) return false;
 
     for (uint32_t i = 0; i < initializer->instruction_count; ++i) {
         const XrXirInstruction *operation = &initializer->instructions[i];

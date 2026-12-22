@@ -134,8 +134,8 @@ static bool source_instance_literals_finish(SourceContext *ctx) {
         return source_fail(ctx,NULL,XR_XIR_BUDGET,"instance literal function inventory exhausted");
     if (!source_receive_step(ctx,&progress)) return false;
     ctx->materialization_begin=ctx->function_count+ctx->instance_constants->count;
-    SourceComptimeScope saved=source_comptime_scope(ctx);bool ok=true;
+    SourceEmissionScope saved=source_emission_scope(ctx);bool ok=true;
     for (uint32_t i=0;i<ctx->instance_constants->count;++i)
         if (!source_instance_literal(ctx,i)) { ok=false;break; }
-    source_comptime_restore(ctx,&saved);return ok;
+    source_emission_restore(ctx,&saved);return ok;
 }

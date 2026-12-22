@@ -162,21 +162,6 @@ XR_FUNC XrtManagedHeader *xrt_native_json_scalar_display_create(const XrtValueIm
     const void *bytes, uint32_t source_id);
 XR_FUNC XrtManagedStatus xrt_json_display_create(const XrtValueImage *, uint32_t, const XrtValuePlan *,
     const void *, XrtManagedHeader **empty);
-/* The caller keeps the outer owner live. Both selected fields are immutable
- * class locations and no backing, owner slot or activation is allocated. */
-XR_FUNC XrtManagedStatus xrt_class_atomic_i64_rmw(const XrtManagedHeader *, const XrtValuePlan *,
-    uint32_t field, int64_t operand, bool subtract, uint32_t order, uint32_t source, int64_t *previous);
-XR_FUNC XrtManagedStatus xrt_class_atomic_release_borrow(const XrtManagedHeader *,
-    const XrtValuePlan *, uint32_t nested, uint32_t field, bool counted, XrtManagedHeader **empty);
-XR_FUNC XrtManagedStatus xrt_class_atomic_release(const XrtManagedHeader *,
-    const XrtValuePlan *, uint32_t nested, uint32_t field, bool counted, uint32_t source);
-XR_FUNC XrtManagedStatus xrt_class_protected_slot_borrow(const XrtManagedHeader *, const XrtValuePlan *,
-    uint32_t field, XrtManagedHeader **slot);
-XR_FUNC XrtManagedStatus xrt_guarded_slot_owner_read(const XrtManagedHeader *, const XrtValuePlan *, uint32_t field, uint32_t release_field,
-    uint32_t nested, bool counted, uint32_t source, XrtValueKind, XrtManagedHeader **empty);
-XR_FUNC XrtManagedStatus xrt_guarded_slot_read(const XrtManagedHeader *, const XrtValuePlan *, uint32_t field,
-    uint32_t release_field, uint32_t nested, bool counted, uint32_t source, int64_t *output);
-XR_FUNC void xrt_atomic_guard_release(XrtManagedHeader *, uint32_t source);
 XR_FUNC bool xrt_native_atomic_matches(const XrtManagedHeader *, XrtValueKind);
 /* The scheduler calls this before publishing a retained scalar cell. */
 XR_FUNC void xrt_native_atomic_i64_publish(XrtManagedHeader *);

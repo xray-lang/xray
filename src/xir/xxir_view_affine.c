@@ -15,6 +15,7 @@
 #include "xxir_types.h"
 #include "xxir_native_callable.h"
 #include "xxir_operand_roles.h"
+#include "xxir_instruction_flow.h"
 #include "xxir_compile_memory.h"
 #include "xxir_view_loan_transport_internal.h"
 #include "xxir_receive_control.h"
@@ -117,10 +118,9 @@ static XrXirStatus affine_allocate(AffineCheck *a) {
 static XrXirStatus affine_reachable(AffineCheck *a) {
     uint32_t head=0,tail=1;a->queue[0]=0;a->reachable[0]=1;
     while (head<tail) {
-        uint32_t b=a->queue[head++];const XrXirBlock *block=&a->function->blocks[b];
-        const XrXirInstruction *term=&a->function->instructions[block->first+block->count-1];
-        for (uint32_t e=0;e<affine_rules[term->op].edges;++e) {
-            uint32_t target=term->targets[e];
+        uint32_t targets[3],count=xr_xir_block_successors(a->function,a->queue[head++],targets);
+        for (uint32_t e=0;e<count;++e) {
+            uint32_t target=targets[e];
             if (!a->reachable[target]) {a->reachable[target]=1;a->queue[tail++]=target;}
         }
     }
@@ -230,12 +230,21 @@ static XrXirStatus affine_instruction(AffineCheck *a,uint32_t i,bool check,XrXir
     if (result!=UINT32_MAX) affine_set(a->current,result,true);
     return XR_XIR_OK;
 }
-static XrXirStatus affine_transfer(AffineCheck *a,uint32_t b,bool check,XrXirDiagnostic *pending) {
+/* A cancelled wait enters the unwind tree with what its operation had not
+ * consumed yet. The tree keeps only the owners every such point still has. */
+static void affine_unwind(AffineCheck *a,const XrXirBlock *block,uint32_t instruction,bool *changed) {
+    if (!xr_xir_instruction_unwinds(a->function,block,instruction)) return;
+    for (uint32_t w=0;w<a->words;++w) {
+        uint64_t *input=&a->inputs[(size_t)(block->unwind-1)*a->words+w],meet=*input&a->current[w];
+        if (*input!=meet) {*input=meet;*changed=true;}
+    }
+}
+static XrXirStatus affine_transfer(AffineCheck *a,uint32_t b,bool check,XrXirDiagnostic *pending,bool *changed) {
     a->location.block=b;
     XrXirStatus status=affine_copy(a,a->current,a->inputs+(size_t)b*a->words);
     const XrXirBlock *block=&a->function->blocks[b];
     for (uint32_t i=block->first;i<block->first+block->count && status==XR_XIR_OK;++i) {
-
+        if (!check) affine_unwind(a,block,i,changed);
         status=affine_instruction(a,i,check,pending);
     }
     return status;
@@ -289,13 +298,13 @@ static XrXirStatus affine_function(AffineCheck *a,XrXirDiagnostic *pending) {
         for (uint32_t b=0;b<a->function->block_count && status==XR_XIR_OK;++b) {
 
             if (!a->reachable[b]) continue;
-            status=affine_transfer(a,b,false,NULL);
+            status=affine_transfer(a,b,false,NULL,&changed);
             if (status==XR_XIR_OK) status=affine_edges(a,b,false,&changed);
         }
     }
     for (uint32_t b=0;b<a->function->block_count && status==XR_XIR_OK;++b) {
 
-        status=affine_transfer(a,b,true,pending);
+        status=affine_transfer(a,b,true,pending,NULL);
         if (status==XR_XIR_OK && a->reachable[b]) status=affine_edges(a,b,true,&changed);
     }
     return status;

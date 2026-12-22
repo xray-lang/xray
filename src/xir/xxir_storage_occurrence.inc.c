@@ -285,11 +285,11 @@ static bool storage_occurrence_edge(StorageOccurrenceQuery *query, StorageOccurr
     if (!value.contents) {
         return storage_occurrence_push(query, value);
     }
-    if (storage_new_place(op.op) && value.value == output)
+    if (storage_completes(edge.kind) && storage_new_place(op.op) && value.value == output)
         return storage_occurrence_source(
             query, (StorageRead) {op.source, 0, edge.source, XIR_STORAGE_BEFORE, false},
             value.historical);
-    if (storage_write(op.op)) {
+    if (storage_completes(edge.kind) && storage_write(op.op)) {
         StorageAddress address;
         if (!storage_address(flow, query->function, op.destination, &address))
             return false;

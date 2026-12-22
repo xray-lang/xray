@@ -183,6 +183,9 @@ def validate(rows, expected):
             correct = origin == source
         elif item["entry"].startswith("{work}/"):
             correct = origin == source.parent / "stdlib" / item["origin"]
+        elif key.startswith("smoke/"):
+            # The smoke programs use the library of the checkout itself.
+            correct = origin == item["root"] / "stdlib" / item["origin"]
         else:
             # The directory and pipe harnesses each create a private standard
             # library under a new child of their registered output directory.

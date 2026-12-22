@@ -118,8 +118,9 @@ static bool lower_view_cell_demand(LowerFunction *f, LowerViewCellGraph *graph, 
     while (head < tail) {
         uint32_t b = f->stack[head++]; const XrXirInstruction *term = lower_term(f->owner, f->source, b);
         if (!term) return false;
-    for (uint32_t e = 0; e < lower_edge_count(f->owner,f->source,term); ++e) {
-            uint32_t target = term->targets[e];
+        uint32_t edges = lower_edge_count(f->owner, f->source, term), unwind = lower_unwind_target(f, b);
+        for (uint32_t e = 0; e < edges + (unwind != 0); ++e) {
+            uint32_t target = e < edges ? term->targets[e] : unwind - 1;
             if (target != source_block && !graph->without[target]) { graph->without[target] = 1; f->stack[tail++] = target; }
         }
     }

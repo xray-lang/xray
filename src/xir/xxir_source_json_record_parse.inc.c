@@ -574,7 +574,7 @@ static bool source_json_parse_optional_record(SourceContext *ctx, AstNode *node,
     const XrXirFunction *function = &ctx->functions[predicate->index];
     const XrXirFunctionIdentity *identity = &ctx->identities[predicate->index];
     if (identity->module + 1 != ctx->json_parse_module || identity->nominal_owner ||
-        identity->native_callable || identity->capture_owner || identity->cleanup_owner ||
+        identity->native_callable || identity->capture_owner || 
         (identity->promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST)) ||
         ctx->generics[predicate->index].parameter_count || function->parameter_count != 1 ||
         !function->parameters || function->parameters[0] != XR_XIR_STRING || function->result != XR_XIR_BOOL ||

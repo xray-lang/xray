@@ -155,7 +155,7 @@ static XrXirStatus effect_contract_vector(
 }
 
 static bool effect_contract_context_op(XrXirOp op) {
-    return op == XR_XIR_CALL || op == XR_XIR_CALL_DEFAULT || op == XR_XIR_CLEANUP_REGISTER ||
+    return op == XR_XIR_CALL || op == XR_XIR_CALL_DEFAULT ||
         op == XR_XIR_CALL_REQUIREMENT || op == XR_XIR_CALL_INDIRECT || xr_xir_op_is_call_invoke(op) ||
         op == XR_XIR_ITERATOR_HAS_NEXT || op == XR_XIR_ITERATOR_NEXT || op == XR_XIR_ITERATOR_NTH;
 }
@@ -453,36 +453,6 @@ static XrXirStatus effect_contract_requirement_bound(const XrXirCompileContext *
         signature->parameters[parameter-1].type,declared);
 }
 
-/* Cleanup captures have a real lexical registration instead of a public
- * call-binding family. Final source correspondence reconstructs this same edge. */
-static XrXirStatus effect_contract_cleanup_candidate(const XrXirCompileContext *context,
-    const XrXirModule *module, uint32_t caller, uint32_t instruction, uint32_t parameter) {
-    const XrXirProvenance *p=module->provenance;
-    const XrXirModule *source=&p->source->module;
-    const XrXirOrigin *origin=&p->origins[caller];
-    const XrXirFunction *function=&module->functions[caller];
-    const XrXirInstruction *op=&function->instructions[instruction];
-    const XrXirInstruction *before=&source->functions[origin->function].instructions[instruction];
-    uint32_t target=(uint32_t)op->immediate;
-    const XrXirOrigin *selected=&p->origins[target];
-    if (before->op!=XR_XIR_CLEANUP_REGISTER || op->op!=XR_XIR_CLEANUP_REGISTER ||
-        before->immediate<0 || (uint64_t)before->immediate>=source->function_count ||
-        selected->function!=(uint32_t)before->immediate || !source->declarations ||
-        !module->declarations || !source->declarations->functions || !module->declarations->functions ||
-        source->declarations->functions[selected->function].cleanup_owner!=origin->function+1 ||
-        module->declarations->functions[target].cleanup_owner!=caller+1 ||
-        parameter>=module->functions[target].parameter_count) return XR_XIR_BAD_STRUCTURE;
-    uint32_t value=function->operands[op->args[0]+parameter];
-    if (value>=(uint64_t)function->parameter_count+function->instruction_count) return XR_XIR_BAD_VALUE;
-    XirEffectCallableBound original={source->types,module->types,selected->arguments,
-        selected->argument_count,source->functions[selected->function].parameters[parameter],
-        module->functions[target].parameters[parameter]};
-    XrXirStatus status=xir_effect_callable_bound_matches(context,&original);
-    XirEffectCallableBound candidate={module->types,module->types,NULL,0,
-        module->functions[target].parameters[parameter],xr_xir_operand_type(function,value)};
-    return status==XR_XIR_OK ? xir_effect_callable_bound_matches(context,&candidate) : status;
-}
-
 /* Structural admission retains an authentic precise COPY at a canonical
  * instance bound. Final source correspondence independently decides that bound. */
 static XrXirStatus effect_contract_instance_candidate(const XrXirCompileContext *context,
@@ -500,8 +470,6 @@ static XrXirStatus effect_contract_instance_candidate(const XrXirCompileContext 
         !function->operands || op->immediate<0 || (uint64_t)op->immediate>=module->function_count)
         return XR_XIR_BAD_STRUCTURE;
     XrXirOp before=original->instructions[instruction].op;
-    if (before==XR_XIR_CLEANUP_REGISTER)
-        return effect_contract_cleanup_candidate(context,module,caller,instruction,parameter);
     uint32_t family=before==XR_XIR_CALL || before==XR_XIR_INVOKE || before==XR_XIR_GENERATOR_NEW ? XR_XIR_EFFECT_BINDING_DIRECT :
         before==XR_XIR_FUNCTION_REF ? XR_XIR_EFFECT_BINDING_CAPTURE :
         before==XR_XIR_CALL_DEFAULT || before==XR_XIR_INVOKE_DEFAULT ? XR_XIR_EFFECT_BINDING_DEFAULT :

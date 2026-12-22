@@ -55,15 +55,11 @@ static uint32_t lower_moved_ref_count(const Lower *c, const XrXirFunction *f) {
 static const char *lower_moved_ref_refusal(const Lower *c, uint32_t function, uint32_t p) {
     const XrXirFunction *f = &c->source->functions[function];
     const XrXirFunctionIdentity *identity = &c->source->declarations->functions[function];
-    if (p < identity->capture_count || identity->cleanup_owner) return "captured binding without a reference carrier";
+    if (p < identity->capture_count) return "captured binding without a reference carrier";
     if (!f->block_count || c->initializer_owner[function] != UINT32_MAX || lower_generator_body(c, function))
         return "function parameter type";
     if (lower_function_error(c, function)) return "by-value ref parameter of a throwing function";
     if (lower_may_cancel(c, function)) return "by-value ref parameter of a function that may be cancelled";
-    /* A cleanup must stay the last operation before a return, so no value can
-     * be assembled after it. */
-    for (uint32_t i = 0; i < f->instruction_count; ++i)
-        if (f->instructions[i].op == XR_XIR_CLEANUP_REGISTER) return "by-value ref parameter of a function with a defer";
     if (f->result == XR_XIR_UNIT && lower_moved_ref_count(c, f) == 1) return NULL;
     return xr_lir_tuple_field_type(c->module, lower_moved_ref(c, f->parameters[p]),
             lower_moved_ref_array(c, f->parameters[p])) &&

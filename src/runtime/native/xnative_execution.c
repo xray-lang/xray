@@ -53,7 +53,6 @@ typedef struct XrtRootResultGuard {
 typedef struct XrtTestActionDeadline {
     uint64_t started_ns, duration_ns;
     uint32_t source_id;
-    XrtExecutionFailure pending; /* Empty until a timeout or clock failure wins. */
 } XrtTestActionDeadline;
 
 typedef struct XrtExecutionBinding {
@@ -356,7 +355,6 @@ static void execution_cleanup_pair(XrtExecutionFailure *original, XrtExecutionFa
     original->kind = XRT_FAILURE_CLEANUP_DOUBLE;
     original->cleanup.kind = cleanup->kind;
     original->cleanup.detail = cleanup->detail;
-    original->cleanup.replaced = cleanup->replaced;
     original->cleanup.temp_source = cleanup->temp_source;
     *cleanup = (XrtExecutionFailure){0};
 }
@@ -434,13 +432,18 @@ XRAY_API void xrt_unwind_end(XrtExec *exec) {
     exec->status = entry->status;
     xr_free(entry);
 }
+XR_FUNC const XrtExecutionFailure *xrt_unwind_failure(const XrtExec *exec) {
+    XR_CHECK(exec->unwinding, "an unwinding scope ends under the cancellation its landing set aside");
+    return &exec->unwinding->failure;
+}
+XR_FUNC void xrt_unwind_drop(XrtExec *exec) {
+    XrtUnwind *entry = exec->unwinding;
+    exec->unwinding = entry->previous;
+    xrt_execution_failure_drop(&entry->failure);
+    xr_free(entry);
+}
 XR_FUNC void xrt_unwinds_drop(XrtExec *exec, struct XrtUnwind *kept) {
-    while (exec->unwinding && exec->unwinding != kept) {
-        XrtUnwind *entry = exec->unwinding;
-        exec->unwinding = entry->previous;
-        xrt_execution_failure_drop(&entry->failure);
-        xr_free(entry);
-    }
+    while (exec->unwinding && exec->unwinding != kept) xrt_unwind_drop(exec);
 }
 XR_FUNC void xrt_execution_observe_fatal(XrtFatalObserver observer, void *context) {
     XR_CHECK(current_execution && observer, "a fatal observer joins an active context");
@@ -1084,9 +1087,9 @@ XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *source, XrtEx
     if (!source || !empty || empty == source) return false;
     if (source->kind == XRT_FAILURE_CLEANUP_DOUBLE) {
         const XrtExecutionFailure first = {.kind=source->original_kind, .detail=source->detail,
-            .temp_source=source->temp_source, .replaced=source->replaced};
+            .temp_source=source->temp_source};
         const XrtExecutionFailure second = {.kind=source->cleanup.kind, .detail=source->cleanup.detail,
-            .temp_source=source->cleanup.temp_source, .replaced=source->cleanup.replaced};
+            .temp_source=source->cleanup.temp_source};
         XrtExecutionFailure copied = {0};
         if (!xrt_execution_failure_copy(&first, empty)) return false;
         if (!xrt_execution_failure_copy(&second, &copied)) {
@@ -1097,7 +1100,6 @@ XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *source, XrtEx
         empty->kind = XRT_FAILURE_CLEANUP_DOUBLE;
         empty->cleanup.kind = copied.kind;
         empty->cleanup.detail = copied.detail;
-        empty->cleanup.replaced = copied.replaced;
         empty->cleanup.temp_source = copied.temp_source;
         return true;
     }
@@ -1111,12 +1113,6 @@ XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *source, XrtEx
         deadlock = xr_malloc(sizeof(*deadlock));
         if (!deadlock) return false;
         *deadlock = *source->detail.deadlock;
-    }
-    if (!error_snapshot_retain(source->replaced)) {
-        if (source->kind == XRT_FAILURE_MESSAGE_PANIC) xrt_managed_drop(source->detail.message.message);
-        error_snapshot_drop(error);
-        xr_free(deadlock);
-        return false;
     }
     *empty = *source;
     if (deadlock) empty->detail.deadlock = deadlock;
@@ -1136,7 +1132,6 @@ static void error_snapshot_drop(XrtErrorSnapshot *error) {
 }
 
 XR_FUNC bool xrt_execution_failure_sendable(const XrtExecutionFailure *failure) {
-    if (failure->replaced && !failure->replaced->sendable) return false;
     if (failure->kind != XRT_FAILURE_UNCAUGHT_ERROR) return true;
     const XrtErrorSnapshot *error = failure->detail.error;
     return error && error->payload && error->sendable;
@@ -1147,26 +1142,21 @@ XR_FUNC bool xrt_execution_failure_sendable(const XrtExecutionFailure *failure) 
  * construction and reads never visit or promote the active owner slots. */
 XR_FUNC XrtManagedStatus xrt_error_owners(const XrtExecutionFailure *failure, XrtManagedOwnerVisitor visit,
     void *context) {
-    XRT_PROVEN(failure && failure->kind == XRT_FAILURE_UNCAUGHT_ERROR && !failure->replaced,
+    XRT_PROVEN(failure && failure->kind == XRT_FAILURE_UNCAUGHT_ERROR,
         "an erased task error owns one business error");
     if (!xrt_execution_failure_sendable(failure)) return XRT_MANAGED_TRANSFER;
     const XrtErrorSnapshot *error = failure->detail.error;
     return error->plan ? xrt_value_owners_traverse(error->plan, error->payload, visit, context) : XRT_MANAGED_OK;
 }
 
-/* Keep publication atomic even when both the panic message and a
- * displaced error have owners. */
 XR_FUNC XrtManagedStatus xrt_execution_failure_publish(const XrtExecutionFailure *failure,
     XrtBillingOwner *billing) {
-    const XrtErrorSnapshot *error = failure->replaced;
     if (!xrt_execution_failure_sendable(failure)) return XRT_MANAGED_TRANSFER;
     XrtManagedPublication graph = {.billing=billing};
     if (failure->kind == XRT_FAILURE_MESSAGE_PANIC)
         (void)xrt_managed_publication_add(&graph, failure->detail.message.message);
     if (failure->kind == XRT_FAILURE_UNCAUGHT_ERROR && failure->detail.error->plan)
         (void)xrt_value_prepare_publication(failure->detail.error->plan, failure->detail.error->payload, &graph);
-    if (graph.status == XRT_MANAGED_OK && error && error->plan)
-        (void)xrt_value_prepare_publication(error->plan, error->payload, &graph);
     return xrt_managed_publication_commit(&graph);
 }
 
@@ -1175,12 +1165,8 @@ static XrtManagedStatus error_snapshot_thaw(XrtErrorSnapshot *error) {
 }
 
 /* At the final root boundary runtime literals must be copied before the
- * execution's backing storage retires. A nested Error? snapshot carries
- * its owning payload as detail.error, not as the panic's replacement. */
-static XrtManagedStatus failure_part_thaw(XrtExecutionFailureKind kind, XrtExecutionFailureDetail *detail,
-    XrtErrorSnapshot *replaced) {
-    XrtManagedStatus status = error_snapshot_thaw(replaced);
-    if (status != XRT_MANAGED_OK) return status;
+ * execution's backing storage retires. */
+static XrtManagedStatus failure_part_thaw(XrtExecutionFailureKind kind, XrtExecutionFailureDetail *detail) {
     if (kind == XRT_FAILURE_UNCAUGHT_ERROR) return error_snapshot_thaw(detail->error);
     if (kind == XRT_FAILURE_MESSAGE_PANIC) return xrt_managed_thaw(&detail->message.message);
     return XRT_MANAGED_OK;
@@ -1188,10 +1174,9 @@ static XrtManagedStatus failure_part_thaw(XrtExecutionFailureKind kind, XrtExecu
 
 XR_FUNC XrtManagedStatus xrt_execution_failure_thaw(XrtExecutionFailure *failure) {
     bool both = failure->kind == XRT_FAILURE_CLEANUP_DOUBLE;
-    XrtManagedStatus status = failure_part_thaw(both ? failure->original_kind : failure->kind,
-        &failure->detail, failure->replaced);
+    XrtManagedStatus status = failure_part_thaw(both ? failure->original_kind : failure->kind, &failure->detail);
     if (status != XRT_MANAGED_OK || !both) return status;
-    return failure_part_thaw(failure->cleanup.kind, &failure->cleanup.detail, failure->cleanup.replaced);
+    return failure_part_thaw(failure->cleanup.kind, &failure->cleanup.detail);
 }
 
 /* A business error whose propagation is running cleanup code. A panic in
@@ -1228,30 +1213,6 @@ XR_FUNC void xrt_cleanup_unpark(const void *task, XrtExec *exec) {
     exec->replaced = chain->replaced;
     exec->unwinding = chain->unwinding;
     *chain = (XrtParkedCleanup){0};
-}
-XR_FUNC XrtStatus xrt_fail_replace_typed_error(XrtExec *exec, const XrtValueImage *image,
-    const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size,
-    const XrtErrorClassPlans *plans) {
-    XrtExecutionBinding *binding = exec_binding(exec);
-    XR_CHECK(binding && binding->failure && exec->status == XRT_STATUS_CANCEL,
-        "only cancellation can leave a cleanup with a status");
-    XrtErrorClassPlans native = {image, native_error_class_plan, xrt_native_error_sum_plan};
-    XrtErrorSnapshot *snapshot = NULL;
-    XrtManagedStatus status = error_snapshot_create(binding->strings, NULL, image, metadata, metadata_size,
-        error, error_size, plans ? plans : &native, true, NULL, &snapshot);
-    if (status != XRT_MANAGED_OK) {
-        XrtExecutionFailure displaced = {0};
-        xrt_exec_take(exec, &displaced);
-        xrt_execution_failure_drop(&displaced);
-        xrt_fatal_managed(exec, status, 0);
-    }
-    error_snapshot_drop(binding->failure->replaced);
-    binding->failure->replaced = snapshot;
-    return exec->status;
-}
-XRAY_API XrtStatus xrt_fail_replace_error(XrtExec *exec, const XrtValueImage *image,
-    const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size) {
-    return xrt_fail_replace_typed_error(exec, image, metadata, metadata_size, error, error_size, NULL);
 }
 
 XRAY_API uint32_t xrt_native_task_error_ordinal(const XrtManagedHeader *owner, uint32_t variants, uint32_t source) {
@@ -1324,15 +1285,13 @@ XR_FUNC void xrt_execution_failure_drop(XrtExecutionFailure *failure) {
     if (!failure) return;
     const bool double_fault = failure->kind == XRT_FAILURE_CLEANUP_DOUBLE;
     XrtExecutionFailure cleanup = double_fault ? (XrtExecutionFailure){.kind=failure->cleanup.kind,
-        .detail=failure->cleanup.detail, .temp_source=failure->cleanup.temp_source,
-        .replaced=failure->cleanup.replaced} : (XrtExecutionFailure){0};
+        .detail=failure->cleanup.detail, .temp_source=failure->cleanup.temp_source} : (XrtExecutionFailure){0};
     const XrtExecutionFailureKind original = double_fault ? failure->original_kind : failure->kind;
     XrtManagedHeader *message = original == XRT_FAILURE_MESSAGE_PANIC ? failure->detail.message.message : NULL;
     XrtErrorSnapshot *error = NULL;
     if (original == XRT_FAILURE_TRY_ASSERT) error = failure->detail.assertion;
     if (original == XRT_FAILURE_UNCAUGHT_ERROR) error = failure->detail.error;
     XrtDeadlockReport *deadlock = original == XRT_FAILURE_DEADLOCK ? failure->detail.deadlock : NULL;
-    error_snapshot_drop(failure->replaced);
     *failure = (XrtExecutionFailure){0};
     if (double_fault) xrt_execution_failure_drop(&cleanup);
     xr_free(deadlock);
@@ -1428,7 +1387,7 @@ static uint64_t test_deadline_elapsed(const XrtTestActionDeadline *deadline, uin
 
 XR_FUNC int64_t xrt_test_action_deadline_delay(int64_t milliseconds, uint32_t source_id) {
     const XrtTestActionDeadline *deadline = current_test_deadline();
-    if (!deadline || !deadline->started_ns || deadline->pending.kind ||
+    if (!deadline || !deadline->started_ns ||
         xrt_sched_cancel_masked(current_execution->tasks)) return milliseconds;
     uint64_t elapsed = test_deadline_elapsed(deadline, source_id, xr_time_monotonic_ns());
     if (elapsed >= deadline->duration_ns) return 0;
@@ -1437,48 +1396,34 @@ XR_FUNC int64_t xrt_test_action_deadline_delay(int64_t milliseconds, uint32_t so
     return milliseconds > (int64_t)remaining ? (int64_t)remaining : milliseconds;
 }
 
-static void test_deadline_observe(XrtTestActionDeadline *deadline, uint32_t source_id, uint64_t now) {
-    if (test_deadline_elapsed(deadline, source_id, now) >= deadline->duration_ns) {
-        deadline->pending = (XrtExecutionFailure){.kind=XRT_FAILURE_TEST_TIMEOUT,
-            .detail.test_timeout_source=source_id};
-    }
+static XrtStatus test_deadline_observe(XrtExec *exec, XrtTestActionDeadline *deadline, uint32_t source_id) {
+    if (test_deadline_elapsed(deadline, source_id, xr_time_monotonic_ns()) < deadline->duration_ns)
+        return XRT_STATUS_OK;
+    deadline->started_ns = 0;
+    return xrt_fail_publish(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_TEST_TIMEOUT,
+        .detail.test_timeout_source=source_id});
 }
 
-XR_FUNC bool xrt_test_action_deadline_begin_unwind(uint32_t source_id) {
+XR_FUNC XrtStatus xrt_test_action_deadline_check(XrtExec *exec, uint32_t source_id) {
     XrtTestActionDeadline *deadline = current_test_deadline();
-    if (!deadline || !deadline->started_ns || deadline->pending.kind ||
-        xrt_sched_cancel_masked(current_execution->tasks)) return false;
+    if (!deadline || !deadline->started_ns || xrt_sched_cancel_masked(current_execution->tasks))
+        return XRT_STATUS_OK;
     XR_CHECK(source_id <= current_execution->map.count, "a deadline check uses an active source location");
-    test_deadline_observe(deadline, source_id ? source_id : deadline->source_id, xr_time_monotonic_ns());
-    return deadline->pending.kind != 0;
-}
-
-XR_FUNC XrtStatus xrt_test_action_deadline_fail(XrtExec *exec) {
-    XrtTestActionDeadline *deadline = current_test_deadline();
-    XR_CHECK(deadline && deadline->started_ns &&
-        deadline->pending.kind == XRT_FAILURE_TEST_TIMEOUT,
-        "a test deadline publishes a latched cause after unwinding");
-    return xrt_fail_rethrow_take(exec, &deadline->pending);
+    return test_deadline_observe(exec, deadline, source_id ? source_id : deadline->source_id);
 }
 
 static void test_deadline_start(XrtTestActionDeadline *deadline) {
     uint64_t now = xr_time_monotonic_ns();
-    if (!now || now > INT64_MAX) test_deadline_observe(deadline, deadline->source_id, now);
+    (void)test_deadline_elapsed(deadline, deadline->source_id, now);
     deadline->started_ns = now;
 }
 
-/* A failure already recorded by the action keeps precedence; a latched
- * deadline is then discarded with the action's own failure. */
+/* An action that returned after its deadline still timed out. */
 static XrtStatus test_deadline_finish(XrtExec *exec, XrtTestActionDeadline *deadline) {
-    if (!deadline->pending.kind)
-        test_deadline_observe(deadline, deadline->source_id, xr_time_monotonic_ns());
+    XrtStatus status = deadline->started_ns ? test_deadline_observe(exec, deadline, deadline->source_id) :
+        XRT_STATUS_OK;
     deadline->started_ns = 0;
-    if (!deadline->pending.kind) return XRT_STATUS_OK;
-    if (exec->status != XRT_STATUS_OK) {
-        xrt_execution_failure_drop(&deadline->pending);
-        return exec->status;
-    }
-    return xrt_fail_rethrow_take(exec, &deadline->pending);
+    return status;
 }
 
 static void drop_guarded_result(const XrtExecutionHooks *hooks) {
@@ -2266,9 +2211,7 @@ static XR_NORET void panic_fatal(XrtExecutionBinding *binding, const XrtExec *ex
     }
     const XrValueFormatSink sink = {(void *)report, panic_write};
     uint32_t code = panic_format(&binding->map, binding->failure, &sink);
-    const XrtErrorSnapshot *replaced = binding->failure->replaced ? binding->failure->replaced :
-        exec->replaced ? exec->replaced->error : NULL;
-    if (replaced && !xrt_replaced_error_format(replaced, &sink)) {
+    if (exec->replaced && !xrt_replaced_error_format(exec->replaced->error, &sink)) {
         static const char fallback[] = "XR_RUN_6005: cannot render the replaced error\n";
         (void)xrt_io_write(2, fallback, sizeof(fallback) - 1);
         if (report && report->diagnostic) code = 0;
@@ -2381,7 +2324,6 @@ static XR_NORET void native_failure_exit(const XrtSourceMap *map, XrtExecutionFa
         _Exit(1);
     }
     panic_format(map, failure, &(XrValueFormatSink){NULL, panic_write});
-    if (failure->replaced) (void)xrt_replaced_error_format(failure->replaced, &(XrValueFormatSink){NULL, panic_write});
     xrt_execution_failure_drop(failure);
     _Exit(1);
 }

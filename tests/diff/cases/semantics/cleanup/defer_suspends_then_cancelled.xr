@@ -1,0 +1,58 @@
+// anchor: defer-suspends-then-cancelled
+// A cleanup hides a cancellation request, even while it waits. The request
+// stays pending and ends the first wait after the cleanup.
+import time
+
+enum Fault { Bad }
+
+fn after_normal_exit(ready: Sender<i64>, resume: Receiver<i64>) {
+    defer { print("outer") }
+    {
+        defer {
+            ready.send(1)
+            resume.recv()
+            print("inner", Task.isCancelled())
+        }
+        print("body")
+    }
+    print("after", Task.isCancelled())
+    time.sleep(10000)
+    print("not reached")
+}
+
+fn after_error_exit(ready: Sender<i64>, resume: Receiver<i64>) {
+    defer { print("outer") }
+    try {
+        defer {
+            ready.send(1)
+            resume.recv()
+            print("inner", Task.isCancelled())
+        }
+        throw Fault.Bad
+    } catch (e) {
+        print("caught", typeName(e), Task.isCancelled())
+    }
+    time.sleep(10000)
+    print("not reached")
+}
+
+fn worker(kind: i64, ready: Sender<i64>, resume: Receiver<i64>) {
+    if (kind == 0) { after_normal_exit(ready, resume) }
+    else { after_error_exit(ready, resume) }
+}
+
+fn cancel_inside_cleanup(kind: i64) {
+    const (readyTx, ready) = Channel<i64>(0)
+    const (resumeTx, resume) = Channel<i64>(0)
+    var task = go worker(kind, readyTx, resume)
+    ready.recv()
+    task.cancel()
+    resumeTx.send(1)
+    match (task.awaitResult()) {
+        TaskResult.Cancelled => print("cancelled"),
+        _ => print("completed"),
+    }
+}
+
+cancel_inside_cleanup(0)
+cancel_inside_cleanup(1)

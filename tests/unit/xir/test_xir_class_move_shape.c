@@ -108,7 +108,7 @@ static uint32_t class_move_function(const XrXirModule *module,const char *name) 
         if(function->name_length!=length || memcmp(function->name,name,length))continue;
         const XrXirFunctionIdentity *identity=module->declarations->functions+f;
         CHECK(found==UINT32_MAX && identity->exported && !identity->nominal_owner &&
-            !identity->cleanup_owner && identity->method_kind==XR_XIR_NON_MEMBER);
+            identity->method_kind==XR_XIR_NON_MEMBER);
         found=f;
     }
     CHECK(found!=UINT32_MAX);return found;

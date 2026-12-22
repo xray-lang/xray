@@ -827,6 +827,31 @@ static void map_capture_facts(const XrXirSourceResult *result,const char *path) 
     }
     CHECK(bindings==1 && views==1 && queries==1);
 }
+/* Every way out of the loop runs its own close, and no path runs two. */
+static void iterator_closed_once(const XrXirFunction *body) {
+    uint32_t closed[64]={0},queue[64],head=0,tail=0;
+    CHECK(body->block_count && body->block_count<=64);
+    /* A row holds one plus the closes in front of its block. */
+    closed[0]=1;queue[tail++]=0;
+    while(head<tail) {
+        uint32_t b=queue[head++],count=closed[b];
+        const XrXirBlock *block=&body->blocks[b];
+        for(uint32_t i=block->first;i<block->first+block->count;++i)
+            if(body->instructions[i].op==XR_XIR_ITERATOR_CLOSE) ++count;
+        const XrXirInstruction *end=&body->instructions[block->first+block->count-1];
+        if(end->op==XR_XIR_RETURN || end->op==XR_XIR_THROW || end->op==XR_XIR_UNWIND) CHECK(count==2);
+        /* No block that can wait closes the iterator itself. */
+        CHECK(!block->unwind || count==closed[b]);
+        uint32_t targets[]={end->targets[0],end->targets[1],block->unwind?block->unwind-1:0};
+        for(uint32_t e=0;e<3;++e) {
+            uint32_t target=targets[e];
+            if(!target) continue;
+            CHECK(target<body->block_count && (!closed[target] || closed[target]==count));
+            if(!closed[target]) {closed[target]=count;queue[tail++]=target;}
+        }
+    }
+    CHECK(tail==body->block_count);
+}
 static void string_iteration_facts(const XrXirSourceResult *result,const char *path) {
     const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
     const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(result->snapshot);
@@ -836,7 +861,7 @@ static void string_iteration_facts(const XrXirSourceResult *result,const char *p
         const XrXirFunction *body=&module->functions[f];
         for(uint32_t i=0;i<body->instruction_count;++i) {
             const XrXirInstruction *op=&body->instructions[i];
-            if(op->op==XR_XIR_STRING_RUNES) ++created;
+            if(op->op==XR_XIR_STRING_RUNES) {++created;iterator_closed_once(body);}
             if(op->op==XR_XIR_ITERATOR_NEXT) ++pulled;
             if(op->op==XR_XIR_INVOKE_RESULT && op->type==XR_XIR_RUNE) {
                 CHECK((uint64_t)op->immediate<i && body->instructions[op->immediate].op==XR_XIR_ITERATOR_NEXT);
@@ -859,7 +884,8 @@ static void string_iteration_facts(const XrXirSourceResult *result,const char *p
     }
     CHECK(created==1);
     CHECK(pulled==1 && results==1);
-    CHECK(closed==1);
+    /* The loop exit, the error edges of HAS_NEXT and NEXT, and a cancelled wait. */
+    CHECK(closed==4);
     CHECK(references==1);
 }
 static void class_array_view_facts(const XrXirSourceResult *result,const char *path) {

@@ -11,7 +11,7 @@
 /* Seventeen ordinary Strings exceed the publication's local capacity.
  * The last String belongs to the outgoing literal set. */
 enum { REPLACED_FIELDS = 18 };
-enum WorkerSource { REPLACED, WORKER_BORROW, WORKER_TAKE };
+enum WorkerSource { WORKER_BORROW, WORKER_TAKE };
 typedef struct ReplacedProbe {
     enum WorkerSource source;
     XrtBillingOwner *billing;
@@ -124,49 +124,42 @@ static void replaced_producer(void *context) {
     }
     XrtManagedHeader *owners[REPLACED_FIELDS];
     memcpy(owners, fields, sizeof(fields));
-    if (probe->source == REPLACED) {
-        CHECK(xrt_fail_cancel(exec, 1) == XRT_STATUS_CANCEL);
-        CHECK(xrt_fail_replace_error(exec, &image, probe->metadata, probe->used, fields, sizeof(fields))
-            == XRT_STATUS_CANCEL);
-    } else {
-        uint8_t metadata[sizeof(probe->metadata)];
-        memcpy(metadata, probe->metadata, probe->used);
-        if (probe->source == WORKER_BORROW) {
-            const XrtErrorClassPlans plans = {&image, NULL, xrt_native_error_sum_plan};
-            XrtManagedHeader *saved = xrt_error_snapshot(&image, metadata, probe->used, fields, sizeof(fields), 1, &plans);
+    uint8_t metadata[sizeof(probe->metadata)];
+    memcpy(metadata, probe->metadata, probe->used);
+    if (probe->source == WORKER_BORROW) {
+        const XrtErrorClassPlans plans = {&image, NULL, xrt_native_error_sum_plan};
+        XrtManagedHeader *saved = xrt_error_snapshot(&image, metadata, probe->used, fields, sizeof(fields), 1, &plans);
 #if defined(XR_NATIVE_VALUE_ALLOCATIONS)
-            XrtBillingStats held = xrt_billing_owner_stats(probe->billing);
-            xrt_billing_owner_fail_after(probe->billing, 0);
-            CHECK(xrt_managed_publish(probe->billing, saved) == XRT_MANAGED_OOM);
-            xrt_billing_owner_fail_after(probe->billing, SIZE_MAX);
-            CHECK(xrt_billing_owner_stats(probe->billing).blocks == held.blocks);
+        XrtBillingStats held = xrt_billing_owner_stats(probe->billing);
+        xrt_billing_owner_fail_after(probe->billing, 0);
+        CHECK(xrt_managed_publish(probe->billing, saved) == XRT_MANAGED_OOM);
+        xrt_billing_owner_fail_after(probe->billing, SIZE_MAX);
+        CHECK(xrt_billing_owner_stats(probe->billing).blocks == held.blocks);
 #endif
-            CHECK(xr_signed_rc_read(&saved->references) == 1);
-            for (unsigned i=0; i < REPLACED_FIELDS - 1; ++i) CHECK(xr_signed_rc_read(&owners[i]->references) == 2);
-            CHECK(xrt_managed_thaw(&saved) == XRT_MANAGED_OK);
-            const uint8_t *payload = xrt_native_error_payload(saved, metadata, probe->used, sizeof(fields), 1);
-            const XrtStringBacking *copy = NULL;
-            CHECK(payload);
-            memcpy(&copy, payload + slots[REPLACED_FIELDS - 1].offset, sizeof(copy));
-            CHECK(copy && !xr_signed_rc_immortal(&copy->managed.references) &&
-                xr_signed_rc_immortal(&fields[REPLACED_FIELDS - 1]->references));
-            CHECK(copy->length == 5 && !memcmp(copy->bytes, "key\xc3\xa9", 5));
-            xrt_managed_drop(saved);
-            for (unsigned i=0; i < REPLACED_FIELDS - 1; ++i) CHECK(xr_signed_rc_read(&owners[i]->references) == 1);
-            CHECK(xrt_fail_worker_error(exec, &image, metadata, probe->used, fields, sizeof(fields), &plans)
-                == XRT_STATUS_ERROR);
-            CHECK(!memcmp(fields, owners, sizeof(fields)));
-        } else {
-            CHECK(xrt_native_worker_error_take(exec, &image, metadata, probe->used, fields, sizeof(fields))
-                == XRT_STATUS_ERROR);
-            for (unsigned i = 0; i < REPLACED_FIELDS; ++i) CHECK(!fields[i]);
-        }
-        memset(metadata, 0, sizeof(metadata));
+        CHECK(xr_signed_rc_read(&saved->references) == 1);
+        for (unsigned i=0; i < REPLACED_FIELDS - 1; ++i) CHECK(xr_signed_rc_read(&owners[i]->references) == 2);
+        CHECK(xrt_managed_thaw(&saved) == XRT_MANAGED_OK);
+        const uint8_t *payload = xrt_native_error_payload(saved, metadata, probe->used, sizeof(fields), 1);
+        const XrtStringBacking *copy = NULL;
+        CHECK(payload);
+        memcpy(&copy, payload + slots[REPLACED_FIELDS - 1].offset, sizeof(copy));
+        CHECK(copy && !xr_signed_rc_immortal(&copy->managed.references) &&
+            xr_signed_rc_immortal(&fields[REPLACED_FIELDS - 1]->references));
+        CHECK(copy->length == 5 && !memcmp(copy->bytes, "key\xc3\xa9", 5));
+        xrt_managed_drop(saved);
+        for (unsigned i=0; i < REPLACED_FIELDS - 1; ++i) CHECK(xr_signed_rc_read(&owners[i]->references) == 1);
+        CHECK(xrt_fail_worker_error(exec, &image, metadata, probe->used, fields, sizeof(fields), &plans)
+            == XRT_STATUS_ERROR);
+        CHECK(!memcmp(fields, owners, sizeof(fields)));
+    } else {
+        CHECK(xrt_native_worker_error_take(exec, &image, metadata, probe->used, fields, sizeof(fields))
+            == XRT_STATUS_ERROR);
+        for (unsigned i = 0; i < REPLACED_FIELDS; ++i) CHECK(!fields[i]);
     }
+    memset(metadata, 0, sizeof(metadata));
     XrtExecutionFailure pending = {0};
     xrt_exec_take(exec, &pending);
-    if (probe->source == REPLACED) CHECK(pending.kind == XRT_FAILURE_VALUE && pending.replaced);
-    else CHECK(pending.kind == XRT_FAILURE_UNCAUGHT_ERROR && pending.detail.error && !pending.replaced);
+    CHECK(pending.kind == XRT_FAILURE_UNCAUGHT_ERROR && pending.detail.error);
     if (probe->source != WORKER_TAKE)
         for (unsigned i = 0; i < REPLACED_FIELDS; ++i) xrt_managed_drop(fields[i]);
 #if defined(XR_NATIVE_VALUE_ALLOCATIONS)
@@ -179,22 +172,13 @@ static void replaced_producer(void *context) {
 #endif
     CHECK(xrt_execution_failure_publish(&pending, probe->billing) == XRT_MANAGED_OK);
     for (unsigned i = 0; i < REPLACED_FIELDS - 1; ++i) CHECK(xr_signed_rc_read(&owners[i]->references) == -1);
-    CHECK(xrt_fail_rethrow_take(exec, &pending) == (probe->source == REPLACED ? XRT_STATUS_CANCEL : XRT_STATUS_ERROR));
+    CHECK(xrt_fail_rethrow_take(exec, &pending) == XRT_STATUS_ERROR);
 }
 static void replaced_receiver(void *context) {
     ReplacedProbe *probe = context;
     XrtManagedHeader *saved = NULL;
-    XrtExecutionFailure error = {0};
-    if (probe->source == REPLACED) {
-        error = (XrtExecutionFailure){.kind=XRT_FAILURE_UNCAUGHT_ERROR, .detail.error=probe->failure.replaced};
-        probe->failure.replaced = NULL;
-        xrt_execution_failure_drop(&probe->failure);
-    } else {
-        error = probe->failure;
-        probe->failure = (XrtExecutionFailure){0};
-    }
-    CHECK(xrt_failure_snapshot(xrt_execution_tasks()->values, xrt_task_failure_result(&error), &saved) == XRT_MANAGED_OK);
-    xrt_execution_failure_drop(&error);
+    CHECK(xrt_failure_snapshot(xrt_execution_tasks()->values, xrt_task_failure_result(&probe->failure), &saved) == XRT_MANAGED_OK);
+    xrt_execution_failure_drop(&probe->failure);
     CHECK(saved);
     const uint8_t *data = xrt_native_error_payload(saved, probe->metadata, probe->used, REPLACED_FIELDS * sizeof(void *), 1);
     CHECK(data);
@@ -377,7 +361,6 @@ static void managed_replaced_error(void) {
         if (probe.saturated) {
             VM_FATAL(xrt_run_embedded_owned(map, &probe.failure, replaced_producer, &probe, &root),
                 VM_VALUE_FAILURE(5,"unknown source"));
-            CHECK(xrt_value_root_drain(&root) == XR_OS_IO_OK);
         } else {
             static const char expected[] = "[Uncaught Panic] E0434: cleanup\n[Replaced Error] E.V("
                 "\"ab\0c\", \"ab\0c\", \"ab\0c\", \"ab\0c\", \"ab\0c\", \"ab\0c\", \"ab\0c\", \"ab\0c\", \"ab\0c\", "
@@ -386,14 +369,8 @@ static void managed_replaced_error(void) {
                 (void)xrt_run_embedded_owned(map, &probe.failure, replaced_producer, &probe, &root);
                 exit(2);
             }
-            if (!vm_death_name) {
-                CHECK(xrt_run_embedded_owned(map, &probe.failure, replaced_producer, &probe, &root) == XRT_EXECUTION_FAILURE);
-                CHECK(probe.failure.kind == XRT_FAILURE_VALUE && probe.failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
-                CHECK(xrt_value_root_empty(&root));
-                XrtExecutionFailure failure = {0};
-                CHECK(xrt_run_embedded(map, &failure, replaced_receiver, &probe) == XRT_EXECUTION_COMPLETED && probe.received);
-            } else CHECK(xrt_value_root_drain(&root) == XR_OS_IO_OK);
         }
+        CHECK(xrt_value_root_drain(&root) == XR_OS_IO_OK);
         CHECK(xrt_billing_owner_stats(probe.billing).blocks == 1);
         xrt_billing_owner_drop(probe.billing);
     }

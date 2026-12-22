@@ -7,10 +7,9 @@
  * xxir_ctfe_error_flow.inc.c - Explicit error continuations on compiler frames
  *
  * KEY CONCEPT:
- *   An error snapshot outlives the throwing child and its cleanup. Parent
+ *   An error snapshot outlives the throwing child. Parent
  *   authority is restored before delivering the authentic retained enum.
  */
-enum { CTFE_EXIT_NONE,CTFE_EXIT_RETURN,CTFE_EXIT_ERROR,CTFE_EXIT_LOCAL_ERROR };
 static XrXirCtfeStatus ctfe_frame_edge(CtfeCallExecution *execution,CtfeCallFrame *frame,uint32_t target) {
     const XrXirFunction *body=frame->run.function;
     if (target>=body->block_count) return XR_XIR_CTFE_BAD_ARTIFACT;
@@ -47,26 +46,22 @@ static XrXirCtfeStatus ctfe_invoke_deliver(CtfeCallExecution *execution,CtfeCall
     if (status==XR_XIR_CTFE_OK && produced) ++parent->state.instruction;
     xr_xir_value_drop(&erased);return status;
 }
-static XrXirCtfeStatus ctfe_error_begin(CtfeCallExecution *execution,const XrXirValue *value,uint8_t kind) {
+static XrXirCtfeStatus ctfe_error_begin(CtfeCallExecution *execution,const XrXirValue *value) {
     CtfeCallFrame *frame=execution->top;XrXirValue concrete={0};
     const XrXirModule *module=frame->run.module;
     bool native=module->declarations->functions[frame->function].native_callable!=0;
-    if (native && (kind!=CTFE_EXIT_ERROR || xir_native_callable_verify(module,frame->function)!=XR_XIR_OK))
+    if (native && xir_native_callable_verify(module,frame->function)!=XR_XIR_OK)
         return XR_XIR_CTFE_BAD_ARTIFACT;
     XrXirCtfeStatus status=ctfe_error_concrete(&frame->run,value,&concrete);
     if (status==XR_XIR_CTFE_OK) status=ctfe_value_graph_admit(&frame->run,&execution->owned,&concrete);
     if (status!=XR_XIR_CTFE_OK) return status;
     status=ctfe_value_status(xr_xir_value_copy(&concrete,&frame->returned));if (status!=XR_XIR_CTFE_OK) return status;
-    frame->exit_kind=kind;frame->state.leaving=true;
-    if (native) {frame->state.exit_target=0;frame->state.exit_block=0;return XR_XIR_CTFE_OK;}
-    const XrXirInstruction *op=&frame->run.function->instructions[frame->state.instruction];
-    frame->state.exit_target=kind==CTFE_EXIT_ERROR?0:(uint32_t)op->immediate;frame->state.exit_block=op->targets[0];
-    return XR_XIR_CTFE_OK;
+    frame->failed=true;return XR_XIR_CTFE_OK;
 }
 static XrXirCtfeStatus ctfe_error_unwind(CtfeCallExecution *execution,bool *done) {
     CtfeCallFrame *frame=execution->top,*parent=frame->parent;
     if (!parent) { *done=true;return XR_XIR_CTFE_UNCAUGHT_ERROR; }
-    if (frame->cleanup || parent->exit_kind) return XR_XIR_CTFE_BAD_ARTIFACT;
+    if (parent->failed) return XR_XIR_CTFE_BAD_ARTIFACT;
     bool invoked=frame->invoked;XrXirValue held=frame->returned;frame->returned=(XrXirValue){0};
     execution->top=parent;--execution->depth;execution->live_bytes-=frame->bytes;ctfe_call_frame_free(frame);
     execution->owned.activation=parent;execution->owned.authority=(XrXirCellAuthority){execution,parent,parent->epoch};
@@ -75,8 +70,7 @@ static XrXirCtfeStatus ctfe_error_unwind(CtfeCallExecution *execution,bool *done
     XrXirCtfeStatus status=XR_XIR_CTFE_OK;
     if (invoked) status=ctfe_invoke_deliver(execution,parent,&held,true);
     else {
-        parent->returned=held;held=(XrXirValue){0};parent->exit_kind=CTFE_EXIT_ERROR;
-        parent->state.leaving=true;parent->state.exit_target=0;
+        parent->returned=held;held=(XrXirValue){0};parent->failed=true;
     }
     xr_xir_value_drop(&held);return status;
 }

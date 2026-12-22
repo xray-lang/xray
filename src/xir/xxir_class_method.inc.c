@@ -32,7 +32,7 @@ static XrXirStatus class_method_entry(const XirClassMethodRead *input,uint32_t e
     const XrXirNominalTable *table=types->nominals;
     if(!identity->nominal_owner || identity->nominal_owner>table->count ||
         identity->method_kind!=XR_XIR_READ_METHOD || identity->member_access!=XR_XIR_MEMBER_PUBLIC ||
-        identity->cleanup_owner || identity->native_callable || identity->test_role ||
+        identity->native_callable || identity->test_role ||
         (identity->promises&(XR_XIR_FUNCTION_GENERATOR|XR_XIR_FUNCTION_REST)) ||
         !out->parameter_count || !out->parameters ||
         (out->consume_parameter_count && (!out->consume_parameters || !out->consume_parameters[0])))return XR_XIR_BAD_TYPE;

@@ -64,22 +64,15 @@ static void lower_count_operand_uses(const Lower *c,const XrXirFunction *f,uint8
 /* The sealed Checked graph verifies the predecessor set of every PHI and
  * gives each INVOKE landing block exactly one predecessor. */
 static const XrXirInstruction *lower_forwarded_error_call(const XrXirFunction *f,
-    uint32_t block,uint32_t value,uint32_t join,XrXirOp exit_op) {
+    uint32_t block,uint32_t value,uint32_t join) {
     const XrXirBlock *landing=&f->blocks[block];
     const XrXirInstruction *marker=&f->instructions[landing->first];
     const XrXirInstruction *exit=lower_invoke_landing_exit(f,landing);
-    if (!exit || exit->op!=exit_op ||
+    if (!exit || exit->op!=XR_XIR_JUMP ||
         marker->op!=XR_XIR_INVOKE_ERROR || marker->type!=XR_XIR_ERROR ||
         marker->immediate<0 || (uint64_t)marker->immediate>=f->instruction_count ||
         value!=f->parameter_count+landing->first ||
         exit->targets[0]!=join) return NULL;
-    if (exit_op==XR_XIR_CLEANUP_ERROR) {
-        if (!landing->frontier || exit->immediate || exit->args[0]!=value) return NULL;
-    } else if (landing->frontier != f->blocks[join].frontier) {
-        /* An ordinary jump keeps control in the landing's scope, so it reaches
-         * only a handler inside that same scope. */
-        return NULL;
-    }
     const XrXirInstruction *call=&f->instructions[marker->immediate];
     return (call->op == XR_XIR_INVOKE || call->op == XR_XIR_INVOKE_INDIRECT ||
         call->op == XR_XIR_TASK_TIMEOUT || call->op == XR_XIR_TASK_AWAIT) &&
@@ -99,17 +92,14 @@ static bool lower_optional_error_shape(const Lower *c,const XrXirFunction *f,
     const uint8_t *uses,uint32_t block) {
     const XrXirBlock *join=&f->blocks[block];
     const XrXirInstruction *phi=&f->instructions[join->first];
-    /* A cleanup body is verified as code under a frontier is: its landings
-     * hand the error on, so the join stays. */
-    if (join->count!=3 || join->frontier || uses[join->first] ||
-        c->source->declarations->functions[c->function].cleanup_owner ||
+    if (join->count!=3 || uses[join->first] ||
         phi[1].op!=XR_XIR_NULLABLE_NONE || !xr_xir_type_is_nullable(c->source->types,phi[1].type) ||
         phi[2].op!=XR_XIR_JUMP ||
         !lower_optional_result_join(f,block,phi+1))
         return false;
     for (uint32_t a=0; a<phi->args[1]; a+=2) {
         const uint32_t *input=f->operands+phi->args[0]+a;
-        if (!lower_forwarded_error_call(f,input[0],input[1],block,XR_XIR_JUMP) ||
+        if (!lower_forwarded_error_call(f,input[0],input[1],block) ||
             uses[f->blocks[input[0]].first]!=1) return false;
     }
     return phi->args[1]!=0;

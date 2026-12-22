@@ -413,8 +413,7 @@ static XrLirStatus number_begin(void *context, const XrLirModule *input, XrLirFu
     c->input = input;
     c->function = function;
     xr_lir_function_view(input, function, &c->view);
-    const XrLirFunctionData *data = &input->functions[function.id - 1];
-    c->skip = data->has_cleanups || c->view.cleanup_owner || !c->view.block_count;
+    c->skip = !c->view.block_count;
     if (c->skip) return XR_LIR_OK;
     XrLirStatus status = number_allocate(c);
     if (status != XR_LIR_OK) return status;
@@ -432,7 +431,6 @@ static XrLirStatus number_begin(void *context, const XrLirModule *input, XrLirFu
             if (v.result && v.result <= c->view.value_count) {
                 c->def_block[v.result] = b;
                 c->def_ordinal[v.result] = n;
-                if (v.op == XR_LIR_FAIL_DOUBLE) c->shares[v.result] = PARAMETER_STATUS;
             }
         }
     }

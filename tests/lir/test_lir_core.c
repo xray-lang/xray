@@ -535,17 +535,24 @@ static void invoke_forwards_local_owner_operands(void) {
     }
 }
 
-static void invoke_must_forward_its_received_error(void) {
-    enum { PROPAGATE, FORGED_PROPAGATION, CATCH, FORGED_CATCH, CASE_COUNT };
+/* An error edge enters a block of its own, whose first parameter is the
+ * error. What follows is ordinary code: it may copy a cleanup, branch, pass
+ * the error on or leave with another one. Only a second way into that block,
+ * or into the block of the normal result, is rejected. */
+static void invoke_error_landing_is_ordinary_code(void) {
+    enum { PROPAGATE, REPLACED, CATCH, FOREIGN_CATCH, CLEANUP_COPIES, SHARED_LANDING, SHARED_NORMAL, CASE_COUNT };
     for (unsigned mode=PROPAGATE;mode<CASE_COUNT;++mode) {
         XrLirModule *module=NULL;
         OK(xr_lir_module_create(NULL,&module));
-        XrLirType error=try_error_type(module,"Failure");
-        XrLirFunction leaf={0},caller={0};
+        XrLirType error=try_error_type(module,"Failure"),flag=XR_LIR_I1;
+        XrLirFunction leaf={0},caller={0},cleanup=test_function(module,"cleanup",NULL,0,XR_LIR_UNIT);
+        XrLirBlock body=test_block(module,cleanup,NULL,0);
+        OK(xr_lir_set_entry(module,cleanup,body));
+        test_return(module,body,(XrLirValue){0});
         XrLirFunctionSpec spec={.name="leaf",.name_length=4,.result=XR_LIR_UNIT,.error=error};
         OK(xr_lir_declare_function(module,&spec,&leaf));
         OK(xr_lir_define_function(module,leaf));
-        XrLirBlock body=test_block(module,leaf,NULL,0);
+        body=test_block(module,leaf,NULL,0);
         OK(xr_lir_set_entry(module,leaf,body));
         XrLirValue payload=test_constant(module,body,XR_LIR_I64,23),value={0};
         XrLirInstruction create={.op=XR_LIR_SUM_NEW,.type=error,.bits=1,.operands=&payload,.operand_count=1};
@@ -555,654 +562,207 @@ static void invoke_must_forward_its_received_error(void) {
 
         spec.name="caller";
         spec.name_length=6;
+        spec.parameters=&flag;
+        spec.parameter_count=1;
         OK(xr_lir_declare_function(module,&spec,&caller));
         OK(xr_lir_define_function(module,caller));
         XrLirBlock call=test_block(module,caller,NULL,0);
         XrLirBlock success=test_block(module,caller,NULL,0);
-        XrLirBlock error_edge=test_block(module,caller,&error,1);
+        XrLirBlock landing=test_block(module,caller,&error,1);
         OK(xr_lir_set_entry(module,caller,call));
-        XrLirValue forged={0};
-        if (mode==FORGED_CATCH)
-            OK(xr_lir_emit_value(module,call,&(XrLirInstruction){.op=XR_LIR_SUM_NEW,.type=error},&forged));
-        XrLirInstruction invoke={.op=XR_LIR_INVOKE,.type=XR_LIR_UNIT,.callee=leaf,
-            .edges={{.target=success},{.target=error_edge}},.edge_count=2};
-        OK(xr_lir_set_terminator(module,call,&invoke));
-        test_return(module,success,(XrLirValue){0});
-        OK(xr_lir_block_parameter(module,error_edge,0,&value));
-        if (mode==FORGED_PROPAGATION)
-            OK(xr_lir_emit_value(module,error_edge,&(XrLirInstruction){.op=XR_LIR_SUM_NEW,.type=error},&value));
-        if (mode==CATCH || mode==FORGED_CATCH) {
-            XrLirBlock handler=test_block(module,caller,&error,1);
-            XrLirValue argument=mode==FORGED_CATCH ? forged : value;
-            test_branch(module,error_edge,handler,&argument,1);
+        XrLirValue other={0},choice={0};
+        OK(xr_lir_function_parameter(module,caller,0,&choice));
+        XrLirInstruction another={.op=XR_LIR_SUM_NEW,.type=error};
+        OK(xr_lir_emit_value(module,call,&another,&other));
+        OK(xr_lir_set_terminator(module,call,&(XrLirInstruction){.op=XR_LIR_INVOKE,.type=XR_LIR_UNIT,.callee=leaf,
+            .edges={{.target=success},{.target=landing}},.edge_count=2}));
+        if (mode==SHARED_LANDING) test_branch(module,success,landing,&other,1);
+        else test_return(module,success,(XrLirValue){0});
+        OK(xr_lir_block_parameter(module,landing,0,&value));
+        XrLirBlock handler={0};
+        switch (mode) {
+        case CATCH: case FOREIGN_CATCH:
+            handler=test_block(module,caller,&error,1);
+            test_branch(module,landing,handler,mode==CATCH ? &value : &other,1);
             OK(xr_lir_block_parameter(module,handler,0,&value));
             OK(xr_lir_set_terminator(module,handler,&failed));
-        } else {
-            OK(xr_lir_set_terminator(module,error_edge,&failed));
+            break;
+        case CLEANUP_COPIES: {
+            XrLirInstruction run={.op=XR_LIR_CALL,.type=XR_LIR_UNIT,.callee=cleanup};
+            XrLirBlock arms[]={test_block(module,caller,NULL,0),test_block(module,caller,NULL,0)};
+            OK(xr_lir_emit_effect(module,landing,&run));
+            test_print(module,landing,test_constant(module,landing,XR_LIR_I64,42));
+            OK(xr_lir_set_terminator(module,landing,&(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,
+                .operands=&choice,.operand_count=1,.edges={{.target=arms[0]},{.target=arms[1]}},.edge_count=2}));
+            OK(xr_lir_emit_effect(module,arms[0],&run));
+            for (unsigned arm=0;arm<2;++arm) OK(xr_lir_set_terminator(module,arms[arm],&failed));
+            break;
+        }
+        case SHARED_NORMAL: test_branch(module,landing,success,NULL,0); break;
+        case REPLACED: OK(xr_lir_emit_value(module,landing,&another,&value)); /* fall through */
+        default: OK(xr_lir_set_terminator(module,landing,&failed)); break;
         }
         XrLirDiagnostic diagnostic={0};
         XrLirStatus result=xr_lir_module_finish(module,&diagnostic);
-        if (mode==FORGED_PROPAGATION || mode==FORGED_CATCH)
-            CHECK(result==XR_LIR_VERIFY_ERROR && strstr(diagnostic.message,"dedicated normal and error successors"));
-        else
-            CHECK(result==XR_LIR_OK);
+        bool shared=mode==SHARED_LANDING || mode==SHARED_NORMAL;
+        if ((result==XR_LIR_OK)==shared) fprintf(stderr,"error landing %u: %s\n",mode,diagnostic.message);
+        if (shared) CHECK(result==XR_LIR_VERIFY_ERROR && strstr(diagnostic.message,"successors"));
+        else CHECK(result==XR_LIR_OK);
         xr_lir_module_destroy(module);
     }
 }
 
-static void cleanup_requires_a_registered_exit(void) {
-    enum { EXACT, SKIPPED, FORGED_CAPTURE, WRONG_OWNER, PANIC_BEFORE_EXIT, CASE_COUNT };
-    for (unsigned mode = EXACT; mode < CASE_COUNT; ++mode) {
-        XrLirModule *module = NULL;
-        OK(xr_lir_module_create(NULL, &module));
-        XrLirFunction owner = test_function(module, "owner", NULL, 0, XR_LIR_UNIT), cleanup = {0};
-        XrLirType scalar = XR_LIR_I64;
-        XrLirFunctionSpec spec = {.name = "cleanup", .name_length = 7, .parameters = &scalar,
-            .parameter_count = 1, .result = XR_LIR_UNIT, .cleanup_owner = owner.id};
-        OK(xr_lir_declare_function(module, &spec, &cleanup));
-        OK(xr_lir_define_function(module, cleanup));
-        XrLirBlock body = test_block(module, cleanup, NULL, 0);
-        OK(xr_lir_set_entry(module, cleanup, body));
-        test_return(module, body, (XrLirValue){0});
-
-        XrLirBlock registration = test_block(module, owner, NULL, 0);
-        XrLirBlock active = test_block(module, owner, NULL, 0);
-        OK(xr_lir_set_entry(module, owner, registration));
-        XrLirValue capture = test_constant(module, registration, scalar, 17);
-        XrLirValue saved = capture;
-        if (mode == FORGED_CAPTURE) saved = test_constant(module, registration, scalar, 99);
-        OK(xr_lir_internal_cleanup_block(module, registration, 0, cleanup.id, &capture, 1));
-        test_branch(module, registration, active, NULL, 0);
-        OK(xr_lir_internal_cleanup_block(module, active, cleanup.id, 0, NULL, 0));
-        XrLirInstruction run = {.op = XR_LIR_CALL, .type = XR_LIR_UNIT, .callee = cleanup,
-            .operands = &saved, .operand_count = 1};
-        if (mode == WRONG_OWNER) {
-            XrLirFunction other = test_function(module, "other", NULL, 0, XR_LIR_UNIT);
-            XrLirBlock outsider = test_block(module, other, NULL, 0);
-            saved = test_constant(module, outsider, scalar, 17);
-            CHECK(xr_lir_emit_effect(module, outsider, &run) == XR_LIR_VERIFY_ERROR);
-        } else {
-            if (mode == PANIC_BEFORE_EXIT) {
-                XrLirValue zero = test_constant(module, active, scalar, 0), unused = {0};
-                XrLirValue operands[] = {capture, zero};
-                XrLirInstruction divide = {.op = XR_LIR_DIV, .type = scalar,
-                    .operands = operands, .operand_count = 2,
-                    .source = {"cleanup.xr", 10, 2, 1, 2, 7}};
-                OK(xr_lir_emit_value(module, active, &divide, &unused));
-            }
-            if (mode != SKIPPED) OK(xr_lir_emit_effect(module, active, &run));
-            test_return(module, active, (XrLirValue){0});
-            XrLirDiagnostic diagnostic = {0};
-            XrLirStatus status = xr_lir_module_finish(module, &diagnostic);
-            if (mode == EXACT || mode == PANIC_BEFORE_EXIT) {
-                CHECK(status == XR_LIR_OK);
-                XrLirModule *rebuilt = NULL;
-                OK(xr_lir_rebuild(module, &rebuilt));
-                OK(xr_lir_verify(rebuilt, NULL));
-                xr_lir_module_destroy(rebuilt);
-                XrLirModule *inlined = NULL;
-                OK(xr_lir_inline(module, &inlined));
-                XrLirFunction inlined_cleanup = {0};
-                XrLirFunctionView view = {0};
-                OK(xr_lir_function_at(inlined, cleanup.id - 1, &inlined_cleanup));
-                OK(xr_lir_function_view(inlined, inlined_cleanup, &view));
-                CHECK(view.cleanup_owner == owner.id);
-                OK(xr_lir_verify(inlined, NULL));
-                xr_lir_module_destroy(inlined);
-            } else {
-                CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "cleanup frontier"));
-            }
-        }
-        xr_lir_module_destroy(module);
-    }
-}
-
-static void cleanup_closes_its_forwarded_endpoint(void) {
-    const XrLirType endpoints[] = {XR_LIR_SENDER_STRING, XR_LIR_SENDER_STRING};
-    for (uint32_t selected = 0; selected < 2; ++selected) {
-        XrLirModule *m = NULL;
-        OK(xr_lir_module_create(NULL, &m));
-        XrLirFunction owner = test_function(m, "owner", endpoints, 2, XR_LIR_UNIT);
-        XrLirFunction cleanup = {0};
-        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="close", .name_length=5,
-            .parameters=endpoints, .parameter_count=1, .result=XR_LIR_UNIT, .cleanup_owner=owner.id}, &cleanup));
-        OK(xr_lir_define_function(m, cleanup));
-        XrLirBlock entry = test_block(m, owner, NULL, 0);
-        XrLirBlock active = test_block(m, owner, endpoints, 2);
-        XrLirBlock body = test_block(m, cleanup, NULL, 0);
-        OK(xr_lir_set_entry(m, owner, entry));
-        OK(xr_lir_set_entry(m, cleanup, body));
-        XrLirValue owners[2], moved[2], endpoint;
-        for (uint32_t p = 0; p < 2; ++p) {
-            OK(xr_lir_function_parameter(m, owner, p, &endpoint));
-            OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_VALUE_RETAIN,
-                .type=endpoints[p], .operands=&endpoint, .operand_count=1}, &owners[p]));
-            OK(xr_lir_block_parameter(m, active, p, &moved[p]));
-        }
-        OK(xr_lir_internal_cleanup_block(m, entry, 0, cleanup.id, owners, 1));
-        test_branch(m, entry, active, owners, 2);
-        OK(xr_lir_internal_cleanup_block(m, active, cleanup.id, 0, NULL, 0));
-        OK(xr_lir_emit_effect(m, active, &(XrLirInstruction){.op=XR_LIR_CALL, .type=XR_LIR_UNIT,
-            .callee=cleanup, .operands=&moved[selected], .operand_count=1}));
-        for (uint32_t p = 0; p < 2; ++p)
-            OK(xr_lir_emit_effect(m, active, &(XrLirInstruction){.op=XR_LIR_VALUE_DROP,
-                .type=XR_LIR_UNIT, .operands=&moved[p], .operand_count=1}));
-        test_return(m, active, (XrLirValue){0});
-        OK(xr_lir_function_parameter(m, cleanup, 0, &endpoint));
-        OK(xr_lir_emit_effect(m, body, &(XrLirInstruction){.op=XR_LIR_CHANNEL_CLOSE,
-            .type=XR_LIR_UNIT, .operands=&endpoint, .operand_count=1}));
-        test_return(m, body, (XrLirValue){0});
-        XrLirDiagnostic diagnostic = {0};
-        XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
-        if (selected) {
-            CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "cleanup frontier"));
-        } else {
-            CHECK(status == XR_LIR_OK);
-        }
-        xr_lir_module_destroy(m);
-    }
-}
-
-static void cleanup_proves_each_forwarded_owner(void) {
-    const XrLirType types[] = {XR_LIR_STRING, XR_LIR_STRING, XR_LIR_I1};
-    for (uint32_t swap = 0; swap < 2; ++swap) {
-        XrLirModule *m = NULL;
-        OK(xr_lir_module_create(NULL, &m));
-        XrLirFunction owner = test_function(m, "owner", types, 3, XR_LIR_UNIT);
-        XrLirFunction cleanup = {0};
-        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="use", .name_length=3,
-            .parameters=types, .parameter_count=1, .result=XR_LIR_UNIT, .cleanup_owner=owner.id}, &cleanup));
-        OK(xr_lir_define_function(m, cleanup));
-        XrLirBlock entry = test_block(m, owner, NULL, 0);
-        XrLirBlock active = test_block(m, owner, types, 2);
-        XrLirBlock join = test_block(m, owner, types, 2);
-        XrLirBlock body = test_block(m, cleanup, NULL, 0);
-        OK(xr_lir_set_entry(m, owner, entry));
-        OK(xr_lir_set_entry(m, cleanup, body));
-        XrLirValue owners[2], moved[2], joined[2], choose;
-        OK(xr_lir_function_parameter(m, owner, 2, &choose));
-        for (uint32_t p = 0; p < 2; ++p) {
-            XrLirValue input;
-            OK(xr_lir_function_parameter(m, owner, p, &input));
-            OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_STRING_RETAIN,
-                .type=XR_LIR_STRING, .operands=&input, .operand_count=1}, &owners[p]));
-            OK(xr_lir_block_parameter(m, active, p, &moved[p]));
-            OK(xr_lir_block_parameter(m, join, p, &joined[p]));
-        }
-        OK(xr_lir_internal_cleanup_block(m, entry, 0, cleanup.id, owners, 1));
-        test_branch(m, entry, active, owners, 2);
-        OK(xr_lir_internal_cleanup_block(m, active, cleanup.id, 0, NULL, 0));
-        XrLirValue other[2] = {moved[swap], moved[1 - swap]};
-        OK(xr_lir_set_terminator(m, active, &(XrLirInstruction){.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT,
-            .operands=&choose, .operand_count=1, .edges={{join,moved,2}, {join,other,2}}, .edge_count=2}));
-        OK(xr_lir_internal_cleanup_block(m, join, cleanup.id, 0, NULL, 0));
-        OK(xr_lir_emit_effect(m, join, &(XrLirInstruction){.op=XR_LIR_CALL, .type=XR_LIR_UNIT,
-            .callee=cleanup, .operands=joined, .operand_count=1}));
-        for (uint32_t p = 0; p < 2; ++p)
-            OK(xr_lir_emit_effect(m, join, &(XrLirInstruction){.op=XR_LIR_STRING_DROP,
-                .type=XR_LIR_UNIT, .operands=&joined[p], .operand_count=1}));
-        test_return(m, join, (XrLirValue){0});
-        test_return(m, body, (XrLirValue){0});
-        XrLirDiagnostic diagnostic = {0};
-        XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
-        if (swap) CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "cleanup frontier"));
-        else CHECK(status == XR_LIR_OK);
-        xr_lir_module_destroy(m);
-    }
-}
-
-static void cleanup_proves_transitive_calls(void) {
-    enum { STRAIGHT_LINE, RECURSIVE, CHECKPOINT, MASKED_CHECKPOINT };
-    for (unsigned mode = STRAIGHT_LINE; mode <= MASKED_CHECKPOINT; ++mode) {
+/* The declared suspension of a callee reaches every synchronous caller. */
+static void synchronous_calls_are_proved_transitively(void) {
+    enum { STRAIGHT_LINE, RECURSIVE, SUSPENDING, CASE_COUNT };
+    for (unsigned mode = STRAIGHT_LINE; mode < CASE_COUNT; ++mode) {
         XrLirModule *module = NULL;
         OK(xr_lir_module_create(NULL, &module));
         XrLirFunction owner = test_function(module, "owner", NULL, 0, XR_LIR_UNIT);
         XrLirFunction helper, leaf;
         XrLirFunctionSpec spec = {.name="helper", .name_length=6, .result=XR_LIR_UNIT,
-            .may_suspend=mode == CHECKPOINT};
+            .may_suspend=mode == SUSPENDING};
         OK(xr_lir_declare_function(module, &spec, &helper));
         OK(xr_lir_define_function(module, helper));
         spec.name="leaf";
         spec.name_length=4;
         OK(xr_lir_declare_function(module, &spec, &leaf));
         OK(xr_lir_define_function(module, leaf));
-        XrLirFunction cleanup = {0};
-        OK(xr_lir_declare_function(module, &(XrLirFunctionSpec){.name="cleanup", .name_length=7,
-            .result=XR_LIR_UNIT, .cleanup_owner=owner.id}, &cleanup));
-        OK(xr_lir_define_function(module, cleanup));
-        XrLirBlock registration = test_block(module, owner, NULL, 0);
-        XrLirBlock active = test_block(module, owner, NULL, 0);
-        OK(xr_lir_set_entry(module, owner, registration));
-        OK(xr_lir_internal_cleanup_block(module, registration, 0, cleanup.id, NULL, 0));
-        test_branch(module, registration, active, NULL, 0);
-        OK(xr_lir_internal_cleanup_block(module, active, cleanup.id, 0, NULL, 0));
-        XrLirBlock cleanup_body = test_block(module, cleanup, NULL, 0);
-        OK(xr_lir_set_entry(module, cleanup, cleanup_body));
-        XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_UNIT, .callee=helper};
-        OK(xr_lir_emit_effect(module, mode == MASKED_CHECKPOINT ? cleanup_body : active, &call));
-        test_return(module, cleanup_body, (XrLirValue){0});
-        call.callee = cleanup;
-        OK(xr_lir_emit_effect(module, active, &call));
-        test_return(module, active, (XrLirValue){0});
-
-        XrLirBlock helper_body = test_block(module, helper, NULL, 0);
-        OK(xr_lir_set_entry(module, helper, helper_body));
-        call.callee = leaf;
-        OK(xr_lir_emit_effect(module, helper_body, &call));
-        test_return(module, helper_body, (XrLirValue){0});
-        XrLirBlock leaf_body = test_block(module, leaf, NULL, 0);
-        OK(xr_lir_set_entry(module, leaf, leaf_body));
-        if (mode == RECURSIVE) {
-            call.callee = helper;
-            OK(xr_lir_emit_effect(module, leaf_body, &call));
-        } else if (mode == CHECKPOINT || mode == MASKED_CHECKPOINT) {
-            OK(xr_lir_emit_effect(module, leaf_body, &(XrLirInstruction){.op=XR_LIR_SLEEP,.bits=1,
-                .type=XR_LIR_UNIT, .source={"test.xr", 7, 1, 1, 1, 2}}));
+        XrLirFunction callers[] = {owner, helper, leaf};
+        XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_UNIT};
+        for (unsigned f = 0; f < 3; ++f) {
+            XrLirBlock body = test_block(module, callers[f], NULL, 0);
+            OK(xr_lir_set_entry(module, callers[f], body));
+            call.callee = f == 0 ? helper : f == 1 ? leaf : helper;
+            if (f < 2 || mode == RECURSIVE) OK(xr_lir_emit_effect(module, body, &call));
+            else if (mode == SUSPENDING) OK(xr_lir_emit_effect(module, body, &(XrLirInstruction){.op=XR_LIR_SLEEP,
+                .bits=1, .type=XR_LIR_UNIT, .source={"test.xr", 7, 1, 1, 1, 2}}));
+            test_return(module, body, (XrLirValue){0});
         }
-        test_return(module, leaf_body, (XrLirValue){0});
         XrLirDiagnostic diagnostic = {0};
         XrLirStatus status = xr_lir_module_finish(module, &diagnostic);
-        if (mode != CHECKPOINT) CHECK(status == XR_LIR_OK);
+        if (mode != SUSPENDING) CHECK(status == XR_LIR_OK);
         else CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "synchronous function calls a suspending target"));
         xr_lir_module_destroy(module);
     }
 }
 
-static void synchronous_cleanup_rejects_yield(void) {
-    XrLirModule *m = NULL;
-    OK(xr_lir_module_create(NULL, &m));
-    XrLirFunction owner = test_function(m, "owner", NULL, 0, XR_LIR_UNIT), cleanup = {0};
-    OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="cleanup", .name_length=7,
-        .result=XR_LIR_UNIT, .cleanup_owner=owner.id}, &cleanup));
-    OK(xr_lir_define_function(m, cleanup));
-    XrLirBlock body = test_block(m, cleanup, NULL, 0);
-    OK(xr_lir_set_entry(m, cleanup, body));
-    CHECK(xr_lir_emit_effect(m, body, &(XrLirInstruction){.op=XR_LIR_TASK_YIELD,
-        .type=XR_LIR_UNIT}) == XR_LIR_VERIFY_ERROR);
-    xr_lir_module_destroy(m);
+/* One cleanup body reads its owner: a scalar projection and an effect. */
+static void cleanup_copy(XrLirModule *m, XrLirBlock block, XrLirValue text) {
+    XrLirValue length = {0};
+    OK(xr_lir_emit_value(m, block, &(XrLirInstruction){.op=XR_LIR_STRING_LEN, .type=XR_LIR_I64,
+        .operands=&text, .operand_count=1}, &length));
+    test_print(m, block, length);
 }
 
-static void cleanup_suffix_precedes_retirement(void) {
-    enum { CLEAN, EARLY_DROP, RETURN_HELD, RETURN_ORIGINAL, EARLY_RETAIN };
-    for (unsigned mode = CLEAN; mode <= EARLY_RETAIN; ++mode) {
-        bool returning = mode >= RETURN_HELD;
+/* Every exit holds its own copies of the cleanups it leaves, in front of its
+ * releases. A copy reads owners that are still live, and each exit releases
+ * them once. */
+static void cleanup_copies_use_live_owners(void) {
+    enum { CLEAN, RETURN_HELD, EARLY_DROP, MISSING_DROP, DOUBLE_DROP, RETURN_DROPPED, CASE_COUNT };
+    for (unsigned mode = CLEAN; mode < CASE_COUNT; ++mode) {
+        bool returning = mode == RETURN_HELD || mode == RETURN_DROPPED;
         XrLirModule *module = NULL;
         OK(xr_lir_module_create(NULL, &module));
-        XrLirFunction owner = test_function(module, "owner", NULL, 0, returning ? XR_LIR_STRING : XR_LIR_UNIT);
-        XrLirFunction cleanup[2] = {{0}};
-        const char *names[] = {"outer", "inner"};
-        for (uint32_t n = 0; n < 2; ++n) {
-            XrLirFunctionSpec spec = {.name = names[n], .name_length = 5, .result = XR_LIR_UNIT,
-                .cleanup_owner = owner.id};
-            OK(xr_lir_declare_function(module, &spec, &cleanup[n]));
-            OK(xr_lir_define_function(module, cleanup[n]));
-            XrLirBlock body = test_block(module, cleanup[n], NULL, 0);
-            OK(xr_lir_set_entry(module, cleanup[n], body));
-            test_return(module, body, (XrLirValue){0});
-        }
-        XrLirType string = XR_LIR_STRING;
-        XrLirBlock outer = test_block(module, owner, NULL, 0);
-        XrLirBlock inner = test_block(module, owner, &string, 1);
-        XrLirBlock active = test_block(module, owner, &string, 1);
-        OK(xr_lir_set_entry(module, owner, outer));
+        XrLirType flag = XR_LIR_I1, string = XR_LIR_STRING;
+        XrLirFunction owner = test_function(module, "owner", &flag, 1, returning ? XR_LIR_STRING : XR_LIR_UNIT);
+        XrLirBlock entry = test_block(module, owner, NULL, 0);
+        XrLirBlock exits[] = {test_block(module, owner, &string, 1), test_block(module, owner, &string, 1)};
+        OK(xr_lir_set_entry(module, owner, entry));
         XrLirLiteral literal = {0};
-        OK(xr_lir_add_literal(module, (const uint8_t *)"owner", 5, &literal));
-        XrLirValue value = {0};
-        OK(xr_lir_emit_value(module, outer, &(XrLirInstruction){.op = XR_LIR_STRING_LITERAL,
-            .type = string, .bits = literal.id}, &value));
-        OK(xr_lir_internal_cleanup_block(module, outer, 0, cleanup[0].id, NULL, 0));
-        test_branch(module, outer, inner, &value, 1);
-        OK(xr_lir_block_parameter(module, inner, 0, &value));
-        OK(xr_lir_internal_cleanup_block(module, inner, cleanup[0].id, cleanup[1].id, NULL, 0));
-        test_branch(module, inner, active, &value, 1);
-        OK(xr_lir_block_parameter(module, active, 0, &value));
-        OK(xr_lir_internal_cleanup_block(module, active, cleanup[1].id, 0, NULL, 0));
-        XrLirInstruction drop = {.op = XR_LIR_STRING_DROP, .type = XR_LIR_UNIT,
-            .operands = &value, .operand_count = 1};
-        XrLirInstruction run = {.op = XR_LIR_CALL, .type = XR_LIR_UNIT, .callee = cleanup[1]};
-        OK(xr_lir_emit_effect(module, active, &run));
-        if (mode == EARLY_DROP) OK(xr_lir_emit_effect(module, active, &drop));
-        XrLirValue held = {0};
-        XrLirInstruction retain = {.op=XR_LIR_STRING_RETAIN, .type=string, .operands=&value, .operand_count=1};
-        if (mode == EARLY_RETAIN) OK(xr_lir_emit_value(module, active, &retain, &held));
-        run.callee = cleanup[0];
-        OK(xr_lir_emit_effect(module, active, &run));
-        if (returning && mode != EARLY_RETAIN) OK(xr_lir_emit_value(module, active, &retain, &held));
-        if (mode == RETURN_ORIGINAL) drop.operands = &held;
-        if (mode != EARLY_DROP) OK(xr_lir_emit_effect(module, active, &drop));
-        test_return(module, active, mode == RETURN_ORIGINAL ? value : held);
+        OK(xr_lir_add_literal(module, "owner", 5, &literal));
+        XrLirValue value = {0}, choice = {0};
+        OK(xr_lir_emit_value(module, entry, &(XrLirInstruction){.op=XR_LIR_STRING_LITERAL,
+            .type=string, .bits=literal.id}, &value));
+        OK(xr_lir_function_parameter(module, owner, 0, &choice));
+        OK(xr_lir_set_terminator(module, entry, &(XrLirInstruction){.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT,
+            .operands=&choice, .operand_count=1, .edges={{exits[0], &value, 1}, {exits[1], &value, 1}}, .edge_count=2}));
+        for (unsigned e = 0; e < 2; ++e) {
+            OK(xr_lir_block_parameter(module, exits[e], 0, &value));
+            XrLirInstruction drop = {.op=XR_LIR_STRING_DROP, .type=XR_LIR_UNIT, .operands=&value, .operand_count=1};
+            cleanup_copy(module, exits[e], value);
+            if (e && mode == EARLY_DROP) OK(xr_lir_emit_effect(module, exits[e], &drop));
+            cleanup_copy(module, exits[e], value);
+            XrLirValue held = {0};
+            if (mode == RETURN_HELD) OK(xr_lir_emit_value(module, exits[e], &(XrLirInstruction){
+                .op=XR_LIR_STRING_RETAIN, .type=string, .operands=&value, .operand_count=1}, &held));
+            if (!e || (mode != EARLY_DROP && mode != MISSING_DROP)) OK(xr_lir_emit_effect(module, exits[e], &drop));
+            if (e && mode == DOUBLE_DROP) OK(xr_lir_emit_effect(module, exits[e], &drop));
+            test_return(module, exits[e], mode == RETURN_DROPPED ? value : held);
+        }
         XrLirDiagnostic diagnostic = {0};
         XrLirStatus status = xr_lir_module_finish(module, &diagnostic);
-        if (mode == EARLY_DROP || mode == EARLY_RETAIN || mode == RETURN_ORIGINAL) {
-            CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "cleanup frontier"));
-        } else {
-            CHECK(status == XR_LIR_OK);
-        }
+        if (mode == CLEAN || mode == RETURN_HELD) CHECK(status == XR_LIR_OK);
+        else CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "Managed"));
         xr_lir_module_destroy(module);
     }
 }
 
-static void suspension_landing_requires_the_original_failure(bool sleep) {
-    enum { EXACT, REVERSED, SKIPPED_CLEANUP, EXTRA_EFFECT, WRONG_LOCATION, WRONG_OPERATION };
-    for (unsigned fault = EXACT; fault <= WRONG_OPERATION; ++fault) {
+/* A cancelled wait enters a landing with the status. The cleanup copy runs
+ * there inside the unwind, the owners that the wait kept are released, and
+ * the function leaves with that same status. */
+static void cancelled_wait_runs_its_cleanup(bool sleep) {
+    enum { EXACT, RELEASED_EARLY, OWNER_KEPT, FOREIGN_STATUS, CASE_COUNT };
+    static const char *const expected[CASE_COUNT] = {[RELEASED_EARLY] = "Managed", [OWNER_KEPT] = "Managed",
+        [FOREIGN_STATUS] = "failure status"};
+    for (unsigned mode = EXACT; mode < CASE_COUNT; ++mode) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
-        XrLirType types[] = {XR_LIR_SENDER_STRING, XR_LIR_STRING};
-        if (sleep) types[0]=XR_LIR_I64;
-        XrLirFunction owner = test_function(m,"wait",types,sleep ? 1 : 2,XR_LIR_UNIT), cleanup = {0};
-        XrLirFunctionSpec spec = {.name="cleanup",.name_length=7,.result=XR_LIR_UNIT,.cleanup_owner=owner.id};
-        OK(xr_lir_declare_function(m,&spec,&cleanup));
-        OK(xr_lir_define_function(m,cleanup));
-        XrLirBlock body = test_block(m,cleanup,NULL,0);
-        OK(xr_lir_set_entry(m,cleanup,body));
-        test_return(m,body,(XrLirValue){0});
+        XrLirType types[] = {XR_LIR_SENDER_STRING, XR_LIR_STRING}, string = XR_LIR_STRING;
+        XrLirType landing_types[] = {XR_LIR_U8, XR_LIR_STRING};
+        XrLirFunction f = {0};
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="wait", .name_length=4, .parameters=types,
+            .parameter_count=2, .result=XR_LIR_UNIT, .may_suspend=true}, &f));
+        OK(xr_lir_define_function(m, f));
+        XrLirBlock entry = test_block(m, f, NULL, 0), normal = test_block(m, f, &string, 1);
+        XrLirBlock landing = test_block(m, f, landing_types, 2);
+        OK(xr_lir_set_entry(m, f, entry));
+        XrLirLiteral literal = {0};
+        OK(xr_lir_add_literal(m, "kept", 4, &literal));
+        XrLirValue args[2], text = {0}, sent = {0}, status = {0};
+        OK(xr_lir_function_parameter(m, f, 0, &args[0]));
+        OK(xr_lir_function_parameter(m, f, 1, &args[1]));
+        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_STRING_LITERAL, .type=string,
+            .bits=literal.id}, &text));
+        if (sleep) OK(xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op=XR_LIR_SLEEP, .bits=1, .type=XR_LIR_UNIT}));
+        else OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_CHANNEL_SEND, .type=XR_LIR_I64,
+            .operands=args, .operand_count=2}, &sent));
+        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_FAIL_STATUS, .type=XR_LIR_U8}, &status));
+        OK(xr_lir_set_terminator(m, entry, &(XrLirInstruction){.op=XR_LIR_FAIL_BR, .type=XR_LIR_UNIT,
+            .operands=&status, .operand_count=1, .edges={{normal, &text, 1}, {landing, &text, 1}}, .edge_count=2}));
 
-        XrLirBlock entry = test_block(m,owner,NULL,0), check = test_block(m,owner,NULL,0);
-        XrLirBlock failed = test_block(m,owner,NULL,0), normal = test_block(m,owner,NULL,0);
-        OK(xr_lir_set_entry(m,owner,entry));
-        OK(xr_lir_internal_cleanup_block(m,entry,0,cleanup.id,NULL,0));
-        test_branch(m,entry,check,NULL,0);
-        OK(xr_lir_internal_cleanup_block(m,check,cleanup.id,0,NULL,0));
-        OK(xr_lir_internal_cleanup_block(m,failed,cleanup.id,0,NULL,0));
-        OK(xr_lir_internal_cleanup_block(m,normal,cleanup.id,0,NULL,0));
-        XrLirValue args[2], pending = {0};
-        OK(xr_lir_function_parameter(m,owner,0,&args[0]));
-        if (!sleep) OK(xr_lir_function_parameter(m,owner,1,&args[1]));
-        XrLirSource site = {.path="send.xr",.path_length=7,.line=2,.column=3,.end_line=2,.end_column=3};
-        XrLirInstruction guard = {.op=sleep ? XR_LIR_SLEEP_GUARD : XR_LIR_CHANNEL_SEND_GUARD,.type=XR_LIR_I1,
-            .operands=args,.operand_count=sleep ? 1u : 2u,.source=site};
-        OK(xr_lir_emit_value(m,check,&guard,&pending));
-        XrLirInstruction branch = {.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.operands=&pending,.operand_count=1,
-            .edges={{.target=fault == REVERSED ? normal : failed},{.target=fault == REVERSED ? failed : normal}},
-            .edge_count=2,.source=site};
-        OK(xr_lir_set_terminator(m,check,&branch));
-        XrLirInstruction call = {.op=XR_LIR_CALL,.callee=cleanup,.type=XR_LIR_UNIT};
-        OK(xr_lir_emit_effect(m,normal,&call));
-        test_return(m,normal,(XrLirValue){0});
-        if (fault == EXTRA_EFFECT) (void)test_constant(m,failed,XR_LIR_I64,17);
-        if (fault != SKIPPED_CLEANUP) OK(xr_lir_emit_effect(m,failed,&call));
-        if (fault == WRONG_LOCATION) {
-            ++site.line;
-            ++site.end_line;
+        XrLirInstruction drop = {.op=XR_LIR_STRING_DROP, .type=XR_LIR_UNIT, .operands=&text, .operand_count=1};
+        OK(xr_lir_block_parameter(m, normal, 0, &text));
+        cleanup_copy(m, normal, text);
+        if (mode == FOREIGN_STATUS) {
+            XrLirValue forged[] = {test_constant(m, normal, XR_LIR_U8, 2), text};
+            test_branch(m, normal, landing, forged, 2);
+        } else {
+            OK(xr_lir_emit_effect(m, normal, &drop));
+            test_return(m, normal, (XrLirValue){0});
         }
-        XrLirInstruction raise = {.op=(sleep != (fault==WRONG_OPERATION)) ? XR_LIR_SLEEP_RAISE : XR_LIR_CHANNEL_SEND_RAISE,.type=XR_LIR_UNIT,.source=site};
-        OK(xr_lir_set_terminator(m,failed,&raise));
+        OK(xr_lir_block_parameter(m, landing, 0, &status));
+        OK(xr_lir_block_parameter(m, landing, 1, &text));
+        OK(xr_lir_emit_effect(m, landing, &(XrLirInstruction){.op=XR_LIR_UNWIND_BEGIN, .type=XR_LIR_UNIT}));
+        if (mode == RELEASED_EARLY) OK(xr_lir_emit_effect(m, landing, &drop));
+        cleanup_copy(m, landing, text);
+        OK(xr_lir_emit_effect(m, landing, &(XrLirInstruction){.op=XR_LIR_UNWIND_END, .type=XR_LIR_UNIT}));
+        if (mode != RELEASED_EARLY && mode != OWNER_KEPT) OK(xr_lir_emit_effect(m, landing, &drop));
+        OK(xr_lir_set_terminator(m, landing, &(XrLirInstruction){.op=XR_LIR_FAIL_RETURN, .type=XR_LIR_UNIT,
+            .operands=&status, .operand_count=1}));
         XrLirDiagnostic diagnostic = {0};
-        CHECK(xr_lir_module_finish(m,&diagnostic) == (fault == EXACT ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
+        XrLirStatus finished = xr_lir_module_finish(m, &diagnostic);
+        if (mode == EXACT) CHECK(finished == XR_LIR_OK);
+        else CHECK(finished == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, expected[mode]));
         xr_lir_module_destroy(m);
     }
 }
 
-static void cleanup_invoke_checks_the_complete_callee(void) {
-    enum { EXACT, DIVIDE_IN_CALLEE, EFFECT_ON_FAILURE, CATCH, REPLACED_CATCH, REPEATED_CATCH_ERROR, MODE_COUNT };
-    for (unsigned mode = EXACT; mode < MODE_COUNT; ++mode) {
-        bool catches = mode >= CATCH;
-        XrLirModule *module = NULL;
-        OK(xr_lir_module_create(NULL, &module));
-        XrLirType error = try_error_type(module, "Failure"), scalar = XR_LIR_I64;
-        XrLirFunction leaf = {0}, owner = {0}, cleanup = {0};
-        XrLirFunctionSpec typed = {.name = "leaf", .name_length = 4, .result = scalar, .error = error};
-        OK(xr_lir_declare_function(module, &typed, &leaf));
-        OK(xr_lir_define_function(module, leaf));
-        XrLirBlock body = test_block(module, leaf, NULL, 0);
-        OK(xr_lir_set_entry(module, leaf, body));
-        XrLirValue result = test_constant(module, body, scalar, 17);
-        if (mode == DIVIDE_IN_CALLEE) {
-            XrLirValue args[] = {result, test_constant(module, body, scalar, 0)};
-            OK(xr_lir_emit_value(module, body, &(XrLirInstruction){.op = XR_LIR_DIV, .type = scalar,
-                .operands = args, .operand_count = 2, .source = {"cleanup.xr", 10, 2, 1, 2, 7}}, &result));
-        }
-        test_return(module, body, result);
-        typed.name = "owner";
-        typed.name_length = 5;
-        if (catches) typed.error = 0;
-        OK(xr_lir_declare_function(module, &typed, &owner));
-        OK(xr_lir_define_function(module, owner));
-        OK(xr_lir_declare_function(module, &(XrLirFunctionSpec){.name = "cleanup", .name_length = 7,
-            .result = XR_LIR_UNIT, .cleanup_owner = owner.id}, &cleanup));
-        OK(xr_lir_define_function(module, cleanup));
-        body = test_block(module, cleanup, NULL, 0);
-        OK(xr_lir_set_entry(module, cleanup, body));
-        test_return(module, body, (XrLirValue){0});
-
-        XrLirBlock registration = test_block(module, owner, NULL, 0);
-        XrLirBlock call = test_block(module, owner, NULL, 0);
-        XrLirBlock normal = test_block(module, owner, &scalar, 1);
-        XrLirBlock failed = test_block(module, owner, &error, 1);
-        XrLirBlock handler = {0};
-        XrLirValue other = {0};
-        XrLirType handler_types[] = {error, error};
-        if (catches) handler = test_block(module, owner, handler_types, mode == REPEATED_CATCH_ERROR ? 2 : 1);
-        OK(xr_lir_set_entry(module, owner, registration));
-        if (mode == REPLACED_CATCH)
-            OK(xr_lir_emit_value(module, registration, &(XrLirInstruction){
-                .op = XR_LIR_SUM_NEW, .type = error}, &other));
-        OK(xr_lir_internal_cleanup_block(module, registration, 0, cleanup.id, NULL, 0));
-        test_branch(module, registration, call, NULL, 0);
-        OK(xr_lir_internal_cleanup_block(module, call, cleanup.id, 0, NULL, 0));
-        OK(xr_lir_set_terminator(module, call, &(XrLirInstruction){.op = XR_LIR_INVOKE, .type = scalar,
-            .callee = leaf, .edges = {{.target = normal}, {.target = failed}}, .edge_count = 2}));
-        XrLirBlock exits[] = {normal, failed};
-        for (uint32_t e = 0; e < 2; ++e) {
-            OK(xr_lir_internal_cleanup_block(module, exits[e], cleanup.id, 0, NULL, 0));
-            if (e && mode == EFFECT_ON_FAILURE) {
-                XrLirValue extra = test_constant(module, failed, scalar, 42);
-                OK(xr_lir_emit_effect(module, failed, &(XrLirInstruction){.op = XR_LIR_PRINT,
-                    .type = XR_LIR_UNIT, .operands = &extra, .operand_count = 1}));
-            }
-            OK(xr_lir_emit_effect(module, exits[e], &(XrLirInstruction){.op = XR_LIR_CALL,
-                .type = XR_LIR_UNIT, .callee = cleanup}));
-            OK(xr_lir_block_parameter(module, exits[e], 0, &result));
-            if (e && catches) {
-                XrLirValue received[] = {mode == REPLACED_CATCH ? other : result, result};
-                test_branch(module, exits[e], handler, received, mode == REPEATED_CATCH_ERROR ? 2 : 1);
-                continue;
-            }
-            OK(xr_lir_set_terminator(module, exits[e], &(XrLirInstruction){
-                .op = e ? XR_LIR_RETURN_ERROR : XR_LIR_RET, .type = XR_LIR_UNIT,
-                .operands = &result, .operand_count = 1}));
-        }
-        if (catches) test_return(module, handler, test_constant(module, handler, scalar, 23));
-        XrLirDiagnostic diagnostic = {0};
-        XrLirStatus status = xr_lir_module_finish(module, &diagnostic);
-        if (mode == EFFECT_ON_FAILURE || mode == REPEATED_CATCH_ERROR)
-            CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "cleanup frontier"));
-        else if (mode == REPLACED_CATCH)
-            CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "dedicated normal and error successors"));
-        else CHECK(status == XR_LIR_OK);
-        xr_lir_module_destroy(module);
-    }
-}
-
-/* A callee under an active cleanup may divide only by a proved nonzero
- * divisor: a nonzero constant, or a value that the division's sole entry edge
- * has tested against zero. */
-static void cleanup_invoke_accepts_a_guarded_divisor(void) {
-    enum { EQ_FALSE_EDGE, NE_TRUE_EDGE, CONSTANT, EQ_TRUE_EDGE, MERGED, MODE_COUNT };
-    for (unsigned mode = EQ_FALSE_EDGE; mode < MODE_COUNT; ++mode) {
-        XrLirModule *module = NULL;
-        OK(xr_lir_module_create(NULL, &module));
-        XrLirType error = try_error_type(module, "Failure"), scalar = XR_LIR_I64;
-        XrLirType pair[] = {scalar, scalar};
-        XrLirFunction leaf = {0}, owner = {0}, cleanup = {0};
-        XrLirFunctionSpec typed = {.name = "leaf", .name_length = 4, .parameters = pair, .parameter_count = 2,
-            .result = scalar, .error = error};
-        OK(xr_lir_declare_function(module, &typed, &leaf));
-        OK(xr_lir_define_function(module, leaf));
-        XrLirBlock entry = test_block(module, leaf, NULL, 0);
-        XrLirBlock zero = test_block(module, leaf, NULL, 0);
-        XrLirBlock divide = test_block(module, leaf, NULL, 0);
-        OK(xr_lir_set_entry(module, leaf, entry));
-        XrLirValue a = {0}, b = {0};
-        OK(xr_lir_function_parameter(module, leaf, 0, &a));
-        OK(xr_lir_function_parameter(module, leaf, 1, &b));
-        XrLirValue nothing = test_constant(module, entry, scalar, 0);
-        XrLirValue test = test_binary(module, entry, XR_LIR_ICMP, b, nothing,
-            mode == NE_TRUE_EDGE ? XR_LIR_NE : XR_LIR_EQ);
-        bool divide_on_true = mode == NE_TRUE_EDGE || mode == CONSTANT || mode == EQ_TRUE_EDGE;
-        OK(xr_lir_set_terminator(module, entry, &(XrLirInstruction){.op = XR_LIR_CONDBR, .type = XR_LIR_UNIT,
-            .operands = &test, .operand_count = 1, .edge_count = 2,
-            .edges = {{.target = divide_on_true ? divide : zero}, {.target = divide_on_true ? zero : divide}}}));
-        if (mode == MERGED) test_branch(module, zero, divide, NULL, 0);
-        else test_return(module, zero, test_constant(module, zero, scalar, 0));
-        XrLirValue divisor = mode == CONSTANT ? test_constant(module, divide, scalar, 3) : b;
-        test_return(module, divide, test_binary(module, divide, XR_LIR_DIV, a, divisor, XR_LIR_PREDICATE_NONE));
-
-        typed = (XrLirFunctionSpec){.name = "owner", .name_length = 5, .result = scalar, .error = error};
-        OK(xr_lir_declare_function(module, &typed, &owner));
-        OK(xr_lir_define_function(module, owner));
-        OK(xr_lir_declare_function(module, &(XrLirFunctionSpec){.name = "cleanup", .name_length = 7,
-            .result = XR_LIR_UNIT, .cleanup_owner = owner.id}, &cleanup));
-        OK(xr_lir_define_function(module, cleanup));
-        XrLirBlock body = test_block(module, cleanup, NULL, 0);
-        OK(xr_lir_set_entry(module, cleanup, body));
-        test_return(module, body, (XrLirValue){0});
-        XrLirBlock registration = test_block(module, owner, NULL, 0);
-        XrLirBlock call = test_block(module, owner, NULL, 0);
-        XrLirBlock normal = test_block(module, owner, &scalar, 1);
-        XrLirBlock failed = test_block(module, owner, &error, 1);
-        OK(xr_lir_set_entry(module, owner, registration));
-        OK(xr_lir_internal_cleanup_block(module, registration, 0, cleanup.id, NULL, 0));
-        test_branch(module, registration, call, NULL, 0);
-        OK(xr_lir_internal_cleanup_block(module, call, cleanup.id, 0, NULL, 0));
-        XrLirValue arguments[2] = {test_constant(module, call, scalar, 10), {0}};
-        arguments[1] = test_constant(module, call, scalar, 2);
-        OK(xr_lir_set_terminator(module, call, &(XrLirInstruction){.op = XR_LIR_INVOKE, .type = scalar,
-            .callee = leaf, .operands = arguments, .operand_count = 2,
-            .edges = {{.target = normal}, {.target = failed}}, .edge_count = 2}));
-        XrLirBlock exits[] = {normal, failed};
-        for (uint32_t e = 0; e < 2; ++e) {
-            XrLirValue received = {0};
-            OK(xr_lir_internal_cleanup_block(module, exits[e], cleanup.id, 0, NULL, 0));
-            OK(xr_lir_emit_effect(module, exits[e], &(XrLirInstruction){.op = XR_LIR_CALL,
-                .type = XR_LIR_UNIT, .callee = cleanup}));
-            OK(xr_lir_block_parameter(module, exits[e], 0, &received));
-            OK(xr_lir_set_terminator(module, exits[e], &(XrLirInstruction){
-                .op = e ? XR_LIR_RETURN_ERROR : XR_LIR_RET, .type = XR_LIR_UNIT,
-                .operands = &received, .operand_count = 1}));
-        }
-        XrLirDiagnostic diagnostic = {0};
-        XrLirStatus status = xr_lir_module_finish(module, &diagnostic);
-        CHECK(status == XR_LIR_OK);
-        xr_lir_module_destroy(module);
-    }
-}
-
-static void cleanup_arithmetic_rejects_panic_landing(void) {
-    enum { EXACT, WRONG_DIVISOR, WRONG_CODE, WRONG_SPAN, MISSING_CLEANUP,
-        EXTRA_PREDECESSOR, REGISTER_ON_PANIC, NO_FRONTIER, CASE_COUNT };
-    const XrLirType parameters[] = {XR_LIR_I64, XR_LIR_I64};
-    const XrLirSource source = {"cleanup.xr", 10, 12, 7, 12, 13};
-    for (unsigned mode = EXACT; mode < CASE_COUNT; ++mode) {
-        XrLirModule *module = NULL;
-        OK(xr_lir_module_create(NULL, &module));
-        XrLirFunction owner = test_function(module, "owner", parameters, 2, XR_LIR_I64);
-        XrLirBlock entry = test_block(module, owner, NULL, 0);
-        OK(xr_lir_set_entry(module, owner, entry));
-        XrLirInstruction panic = {.op = XR_LIR_ARITHMETIC_PANIC, .type = XR_LIR_UNIT,
-            .bits = mode == WRONG_CODE ? 421 : 420, .source = source};
-        if (mode == NO_FRONTIER) {
-            OK(xr_lir_set_terminator(module, entry, &panic));
-            XrLirDiagnostic diagnostic = {0};
-            CHECK(xr_lir_module_finish(module, &diagnostic) == XR_LIR_VERIFY_ERROR &&
-                strstr(diagnostic.message, "active cleanup frontier"));
-            xr_lir_module_destroy(module);
-            continue;
-        }
-        XrLirFunction cleanup = {0};
-        XrLirFunctionSpec spec = {.name = "cleanup", .name_length = 7,
-            .result = XR_LIR_UNIT, .cleanup_owner = owner.id};
-        OK(xr_lir_declare_function(module, &spec, &cleanup));
-        OK(xr_lir_define_function(module, cleanup));
-        XrLirBlock cleanup_entry = test_block(module, cleanup, NULL, 0);
-        OK(xr_lir_set_entry(module, cleanup, cleanup_entry));
-        test_return(module, cleanup_entry, (XrLirValue){0});
-        XrLirBlock check = test_block(module, owner, NULL, 0);
-        XrLirBlock nonzero = test_block(module, owner, NULL, 0);
-        XrLirBlock zero = test_block(module, owner, NULL, 0);
-        XrLirValue operands[2] = {{0}}, result = {0}, condition = {0};
-        OK(xr_lir_function_parameter(module, owner, 0, &operands[0]));
-        OK(xr_lir_function_parameter(module, owner, 1, &operands[1]));
-        if (mode == EXTRA_PREDECESSOR) {
-            XrLirBlock split = test_block(module, owner, NULL, 0);
-            OK(xr_lir_internal_cleanup_block(module, split, cleanup.id, 0, NULL, 0));
-            OK(xr_lir_internal_cleanup_block(module, entry, 0, cleanup.id, NULL, 0));
-            test_branch(module, entry, split, NULL, 0);
-            XrLirValue choose = test_constant(module, split, XR_LIR_I1, 1);
-            XrLirInstruction branch = {.op = XR_LIR_CONDBR, .type = XR_LIR_UNIT, .operands = &choose,
-                .operand_count = 1, .edge_count = 2, .edges = {{.target = check}, {.target = nonzero}}};
-            OK(xr_lir_set_terminator(module, split, &branch));
-        } else {
-            OK(xr_lir_internal_cleanup_block(module, entry, 0, cleanup.id, NULL, 0));
-            test_branch(module, entry, check, NULL, 0);
-        }
-        uint32_t registration = 0;
-        if (mode == REGISTER_ON_PANIC) {
-            XrLirFunction later = {0};
-            spec.name = "later"; spec.name_length = 5;
-            OK(xr_lir_declare_function(module, &spec, &later));
-            OK(xr_lir_define_function(module, later));
-            XrLirBlock body = test_block(module, later, NULL, 0);
-            OK(xr_lir_set_entry(module, later, body));
-            test_return(module, body, (XrLirValue){0});
-            registration = later.id;
-        }
-        OK(xr_lir_internal_cleanup_block(module, check, cleanup.id, 0, NULL, 0));
-        OK(xr_lir_internal_cleanup_block(module, nonzero, cleanup.id, 0, NULL, 0));
-        OK(xr_lir_internal_cleanup_block(module, zero, cleanup.id, registration, NULL, 0));
-        XrLirValue tested[] = {operands[mode == WRONG_DIVISOR ? 0 : 1],
-            test_constant(module, check, XR_LIR_I64, 0)};
-        XrLirInstruction compare = {.op = XR_LIR_ICMP, .type = XR_LIR_I1, .predicate = XR_LIR_NE,
-            .operands = tested, .operand_count = 2, .source = source};
-        OK(xr_lir_emit_value(module, check, &compare, &condition));
-        XrLirInstruction branch = {.op = XR_LIR_CONDBR, .type = XR_LIR_UNIT, .operands = &condition,
-            .operand_count = 1, .edge_count = 2, .edges = {{.target = nonzero}, {.target = zero}}, .source = source};
-        OK(xr_lir_set_terminator(module, check, &branch));
-        XrLirInstruction divide = {.op = XR_LIR_DIV, .type = XR_LIR_I64,
-            .operands = operands, .operand_count = 2, .source = source};
-        OK(xr_lir_emit_value(module, nonzero, &divide, &result));
-        XrLirInstruction run = {.op = XR_LIR_CALL, .type = XR_LIR_UNIT, .callee = cleanup};
-        OK(xr_lir_emit_effect(module, nonzero, &run));
-        test_return(module, nonzero, result);
-        if (mode == EXACT) {
-            OK(xr_lir_emit_value(module, zero, &divide, &result));
-            OK(xr_lir_emit_effect(module, zero, &run));
-            test_return(module, zero, result);
-        } else {
-            if (mode != MISSING_CLEANUP) OK(xr_lir_emit_effect(module, zero, &run));
-            if (mode == WRONG_SPAN) --panic.source.column;
-            OK(xr_lir_set_terminator(module, zero, &panic));
-        }
-        XrLirDiagnostic diagnostic = {0};
-        XrLirStatus status = xr_lir_module_finish(module, &diagnostic);
-        if (mode == EXACT) {
-            CHECK(status == XR_LIR_OK);
-            XrLirModule *copy = NULL;
-            XrLirStatus (*const rebuild[])(const XrLirModule *, XrLirModule **) = {
-                xr_lir_rebuild, xr_lir_inline, xr_lir_sccp};
-            for (unsigned i = 0; i < sizeof(rebuild) / sizeof(*rebuild); ++i) {
-                OK(rebuild[i](module, &copy));
-                OK(xr_lir_verify(copy, NULL));
-                const XrLirBlockData *landing = &copy->functions[owner.id - 1].blocks[zero.id - 1];
-                CHECK(landing->instruction_count == 3);
-                const XrLirInstructionView *point = &landing->instructions[0].view;
-                CHECK(point->op == XR_LIR_DIV && !point->edge_count &&
-                    point->source.line == source.line && point->source.column == source.column);
-                CHECK(landing->instructions[1].view.op == XR_LIR_CALL &&
-                    landing->instructions[2].view.op == XR_LIR_RET);
-                xr_lir_module_destroy(copy);
-                copy = NULL;
-            }
-        } else {
-            CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "cleanup frontier"));
-        }
-        xr_lir_module_destroy(module);
-    }
-}
-
-static void cleanup_callback_assertion_is_terminal(void) {
-    enum { DIRECT_ASSERTION, NESTED_RETURN, NESTED_ASSERTION, MODE_COUNT };
-    for (unsigned mode = DIRECT_ASSERTION; mode < MODE_COUNT; ++mode) {
+/* A fatal report names an error that a call really delivered: the first
+ * parameter of its landing, or of a block that only received it from there. */
+static void fatal_report_names_the_delivered_error(void) {
+    enum { DIRECT, PASSED_ON, REPLACED, REPLACED_ON_EDGE, SECOND_ENTRY, NOT_DELIVERED, CASE_COUNT };
+    for (unsigned mode = DIRECT; mode < CASE_COUNT; ++mode) {
         XrLirModule *module = NULL;
         OK(xr_lir_module_create(NULL, &module));
         XrLirType error = try_error_type(module, "Failure");
@@ -1210,74 +770,51 @@ static void cleanup_callback_assertion_is_terminal(void) {
         OK(xr_lir_declare_function(module, &(XrLirFunctionSpec){.name = "leaf", .name_length = 4,
             .result = XR_LIR_UNIT, .error = error}, &leaf));
         OK(xr_lir_define_function(module, leaf));
-        XrLirBlock leaf_entry = test_block(module, leaf, NULL, 0);
-        OK(xr_lir_set_entry(module, leaf, leaf_entry));
-        test_return(module, leaf_entry, (XrLirValue){0});
+        XrLirBlock body = test_block(module, leaf, NULL, 0);
+        OK(xr_lir_set_entry(module, leaf, body));
+        test_return(module, body, (XrLirValue){0});
 
-        XrLirFunction owner = test_function(module, "owner", NULL, 0, XR_LIR_UNIT);
-        XrLirFunction caller = owner, inner = {0};
-        if (mode != DIRECT_ASSERTION) {
-            OK(xr_lir_declare_function(module, &(XrLirFunctionSpec){.name = "callback", .name_length = 8,
-                .result = XR_LIR_UNIT, .cleanup_owner = owner.id}, &caller));
-            OK(xr_lir_define_function(module, caller));
-            XrLirBlock register_callback = test_block(module, owner, NULL, 0);
-            XrLirBlock run_callback = test_block(module, owner, NULL, 0);
-            OK(xr_lir_set_entry(module, owner, register_callback));
-            OK(xr_lir_internal_cleanup_block(module, register_callback, 0, caller.id, NULL, 0));
-            test_branch(module, register_callback, run_callback, NULL, 0);
-            OK(xr_lir_internal_cleanup_block(module, run_callback, caller.id, 0, NULL, 0));
-            OK(xr_lir_emit_effect(module, run_callback, &(XrLirInstruction){.op = XR_LIR_CALL,
-                .type = XR_LIR_UNIT, .callee = caller}));
-            test_return(module, run_callback, (XrLirValue){0});
-        }
-        OK(xr_lir_declare_function(module, &(XrLirFunctionSpec){.name = "inner", .name_length = 5,
-            .result = XR_LIR_UNIT, .cleanup_owner = caller.id}, &inner));
-        OK(xr_lir_define_function(module, inner));
-        XrLirBlock inner_entry = test_block(module, inner, NULL, 0);
-        OK(xr_lir_set_entry(module, inner, inner_entry));
-        test_return(module, inner_entry, (XrLirValue){0});
-
-        XrLirBlock registration = test_block(module, caller, NULL, 0);
-        XrLirBlock active = test_block(module, caller, NULL, 0);
-        OK(xr_lir_set_entry(module, caller, registration));
-        OK(xr_lir_internal_cleanup_block(module, registration, 0, inner.id, NULL, 0));
-        test_branch(module, registration, active, NULL, 0);
-        OK(xr_lir_internal_cleanup_block(module, active, inner.id, 0, NULL, 0));
-        XrLirInstruction cleanup = {.op = XR_LIR_CALL, .type = XR_LIR_UNIT, .callee = inner};
-        if (mode == NESTED_RETURN) {
-            OK(xr_lir_emit_effect(module, active, &cleanup));
-            test_return(module, active, (XrLirValue){0});
+        XrLirFunction caller = test_function(module, "caller", NULL, 0, XR_LIR_UNIT);
+        XrLirBlock call = test_block(module, caller, NULL, 0), report = {0};
+        OK(xr_lir_set_entry(module, caller, call));
+        XrLirInstruction create = {.op = XR_LIR_SUM_NEW, .type = error};
+        XrLirValue forged = {0}, received = {0};
+        OK(xr_lir_emit_value(module, call, &create, &forged));
+        if (mode == NOT_DELIVERED) {
+            report = test_block(module, caller, &error, 1);
+            test_branch(module, call, report, &forged, 1);
         } else {
-            XrLirBlock normal = test_block(module, caller, NULL, 0);
-            XrLirBlock failed = test_block(module, caller, &error, 1);
-            OK(xr_lir_set_terminator(module, active, &(XrLirInstruction){.op = XR_LIR_INVOKE,
-                .type = XR_LIR_UNIT, .callee = leaf,
-                .edges = {{.target = normal}, {.target = failed}}, .edge_count = 2}));
-            OK(xr_lir_internal_cleanup_block(module, normal, inner.id, 0, NULL, 0));
-            OK(xr_lir_internal_cleanup_block(module, failed, inner.id, 0, NULL, 0));
-            OK(xr_lir_emit_effect(module, normal, &cleanup));
-            if (mode == NESTED_ASSERTION) OK(xr_lir_emit_effect(module, failed, &cleanup));
-            test_return(module, normal, (XrLirValue){0});
-            XrLirValue error_value = {0};
-            XrLirLiteral metadata = {0};
-            OK(xr_lir_block_parameter(module, failed, 0, &error_value));
-            OK(xr_lir_error_literal(module, error, &metadata));
-            OK(xr_lir_set_terminator(module, failed, &(XrLirInstruction){.op = XR_LIR_PANIC_ERROR,
-                .type = XR_LIR_UNIT, .operands = &error_value, .operand_count = 1, .bits = metadata.id,
-                .source = {"cleanup.xr", 10, 2, 5, 2, 10}}));
+            XrLirBlock normal = test_block(module, caller, NULL, 0), landing = test_block(module, caller, &error, 1);
+            OK(xr_lir_set_terminator(module, call, &(XrLirInstruction){.op = XR_LIR_INVOKE,
+                .type = XR_LIR_UNIT, .callee = leaf, .edges = {{.target = normal}, {.target = landing}}, .edge_count = 2}));
+            report = landing;
+            OK(xr_lir_block_parameter(module, landing, 0, &received));
+            if (mode == PASSED_ON || mode == REPLACED_ON_EDGE || mode == SECOND_ENTRY) {
+                report = test_block(module, caller, &error, 1);
+                test_branch(module, landing, report, mode == REPLACED_ON_EDGE ? &forged : &received, 1);
+            }
+            if (mode == SECOND_ENTRY) test_branch(module, normal, report, &forged, 1);
+            else test_return(module, normal, (XrLirValue){0});
         }
+        OK(xr_lir_block_parameter(module, report, 0, &received));
+        if (mode == REPLACED) OK(xr_lir_emit_value(module, report, &create, &received));
+        XrLirLiteral metadata = {0};
+        OK(xr_lir_error_literal(module, error, &metadata));
+        OK(xr_lir_set_terminator(module, report, &(XrLirInstruction){.op = XR_LIR_PANIC_ERROR,
+            .type = XR_LIR_UNIT, .operands = &received, .operand_count = 1, .bits = metadata.id,
+            .source = {"report.xr", 9, 2, 5, 2, 10}}));
         XrLirDiagnostic diagnostic = {0};
         XrLirStatus status = xr_lir_module_finish(module, &diagnostic);
-        if (mode == NESTED_ASSERTION) {
-            CHECK(status == XR_LIR_VERIFY_ERROR && diagnostic.function == caller.id &&
-                strstr(diagnostic.message, "cleanup frontier"));
-        } else CHECK(status == XR_LIR_OK);
+        if (mode == DIRECT || mode == PASSED_ON) CHECK(status == XR_LIR_OK);
+        else CHECK(status == XR_LIR_VERIFY_ERROR && diagnostic.function == caller.id && strstr(diagnostic.message, "error"));
         xr_lir_module_destroy(module);
     }
 }
 
-static void discarded_invoke_error_cannot_be_observed(void) {
-    enum { UNUSED, READ_IN_SUCCESSOR, FORWARD_IN_SUCCESSOR, CASE_COUNT };
+/* A received error is an ordinary value of its landing: code that the
+ * landing dominates may read it, and nothing else. */
+static void invoke_error_is_read_below_its_landing(void) {
+    enum { UNUSED, READ_IN_SUCCESSOR, FORWARD_IN_SUCCESSOR, READ_AFTER_JOIN, CASE_COUNT };
     for (unsigned mode=UNUSED; mode<CASE_COUNT; ++mode) {
         XrLirModule *m=NULL;
         OK(xr_lir_module_create(NULL,&m));
@@ -1302,14 +839,18 @@ static void discarded_invoke_error_cannot_be_observed(void) {
         OK(xr_lir_set_entry(m,caller,call));
         OK(xr_lir_set_terminator(m,call,&(XrLirInstruction){.op=XR_LIR_INVOKE,.type=XR_LIR_UNIT,
             .callee=leaf,.edges={{.target=success},{.target=failed}},.edge_count=2}));
-        test_return(m,success,(XrLirValue){0});
+        XrLirInstruction nothing={.op=XR_LIR_NULLABLE_NONE,.type=optional};
         XrLirValue captured={0},none={0};
+        if (mode==READ_AFTER_JOIN) {
+            OK(xr_lir_emit_value(m,success,&nothing,&none));
+            test_branch(m,success,join,&none,1);
+        } else test_return(m,success,(XrLirValue){0});
         OK(xr_lir_block_parameter(m,failed,0,&captured));
         test_branch(m,failed,absent,NULL,0);
-        OK(xr_lir_emit_value(m,absent,&(XrLirInstruction){.op=XR_LIR_NULLABLE_NONE,.type=optional},&none));
+        OK(xr_lir_emit_value(m,absent,&nothing,&none));
         XrLirValue values[]={none,captured};
         test_branch(m,absent,join,values,mode==FORWARD_IN_SUCCESSOR ? 2u : 1u);
-        if (mode==READ_IN_SUCCESSOR) {
+        if (mode==READ_IN_SUCCESSOR || mode==READ_AFTER_JOIN) {
             XrLirValue tag={0};
             OK(xr_lir_emit_value(m,join,&(XrLirInstruction){.op=XR_LIR_SUM_TAG,.type=XR_LIR_I64,
                 .operands=&captured,.operand_count=1},&tag));
@@ -1317,15 +858,15 @@ static void discarded_invoke_error_cannot_be_observed(void) {
         test_return(m,join,(XrLirValue){0});
         XrLirDiagnostic diagnostic={0};
         XrLirStatus status=xr_lir_module_finish(m,&diagnostic);
-        if (mode==UNUSED) CHECK(status==XR_LIR_OK);
-        else CHECK(status==XR_LIR_VERIFY_ERROR && strstr(diagnostic.message,"dedicated normal and error successors"));
+        if (mode!=READ_AFTER_JOIN) CHECK(status==XR_LIR_OK);
+        else CHECK(status==XR_LIR_VERIFY_ERROR && strstr(diagnostic.message,"dominate"));
         xr_lir_module_destroy(m);
     }
 }
 
 /* An error union is identified by its members, and SUM_WIDEN is the only way
- * into it: a member or smaller union enters, and a landing may widen what it
- * received but never forge an error of its own. */
+ * into it: a member or smaller union enters. A landing widens the error it
+ * received, or another one, before it leaves with the union. */
 static void error_union_widening(void) {
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
@@ -1350,7 +891,7 @@ static void error_union_widening(void) {
     CHECK(!xr_lir_sum_widen_variant(m, third, pair, 0, &variant) && !xr_lir_sum_widen_variant(m, triple, pair, 2, &variant));
     xr_lir_module_destroy(m);
 
-    enum { THROWN, NOT_MEMBER, FORWARDED, FORGED, SHARED, CATCH_WIDENED, CATCH_FORGED, MODES };
+    enum { THROWN, NOT_MEMBER, FORWARDED, REPLACED, READ_FIRST, CATCH_WIDENED, CATCH_REPLACED, NOT_WIDENED, MODES };
     for (unsigned mode = THROWN; mode < MODES; ++mode) {
         m = NULL;
         OK(xr_lir_module_create(NULL, &m));
@@ -1391,32 +932,35 @@ static void error_union_widening(void) {
         XrLirBlock landing = test_block(m, caller, &second, 1);
         OK(xr_lir_set_entry(m, caller, call));
         XrLirValue foreign = {0};
-        if (mode == CATCH_FORGED)
+        if (mode == CATCH_REPLACED)
             OK(xr_lir_emit_value(m, call, &(XrLirInstruction){.op=XR_LIR_SUM_NEW, .type=second}, &foreign));
         OK(xr_lir_set_terminator(m, call, &(XrLirInstruction){.op=XR_LIR_INVOKE, .type=XR_LIR_UNIT, .callee=leaf,
             .edges={{.target=success}, {.target=landing}}, .edge_count=2}));
         test_return(m, success, (XrLirValue){0});
         XrLirValue received = {0}, source = {0}, tag = {0};
         OK(xr_lir_block_parameter(m, landing, 0, &received));
-        source = mode == CATCH_FORGED ? foreign : received;
-        if (mode == FORGED) OK(xr_lir_emit_value(m, landing, &(XrLirInstruction){.op=XR_LIR_SUM_NEW, .type=second}, &source));
+        if (mode == NOT_WIDENED) {
+            CHECK(xr_lir_set_terminator(m, landing, &(XrLirInstruction){.op=XR_LIR_RETURN_ERROR, .type=XR_LIR_UNIT,
+                .operands=&received, .operand_count=1}) == XR_LIR_VERIFY_ERROR);
+            xr_lir_module_destroy(m);
+            continue;
+        }
+        source = mode == CATCH_REPLACED ? foreign : received;
+        if (mode == REPLACED) OK(xr_lir_emit_value(m, landing, &(XrLirInstruction){.op=XR_LIR_SUM_NEW, .type=second}, &source));
         OK(xr_lir_emit_value(m, landing, &(XrLirInstruction){.op=XR_LIR_SUM_WIDEN, .type=pair, .operands=&source,
             .operand_count=1}, &widened));
-        if (mode == SHARED)
+        if (mode == READ_FIRST)
             OK(xr_lir_emit_value(m, landing, &(XrLirInstruction){.op=XR_LIR_SUM_TAG, .type=XR_LIR_I64,
                 .operands=&widened, .operand_count=1}, &tag));
         XrLirBlock outgoing = landing;
-        if (mode == CATCH_WIDENED || mode == CATCH_FORGED) {
+        if (mode == CATCH_WIDENED || mode == CATCH_REPLACED) {
             outgoing = test_block(m, caller, &pair, 1);
             test_branch(m, landing, outgoing, &widened, 1);
             OK(xr_lir_block_parameter(m, outgoing, 0, &widened));
         }
         OK(xr_lir_set_terminator(m, outgoing, &(XrLirInstruction){.op=XR_LIR_RETURN_ERROR, .type=XR_LIR_UNIT,
             .operands=&widened, .operand_count=1}));
-        XrLirDiagnostic diagnostic = {0};
-        XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
-        if (mode == FORWARDED || mode == CATCH_WIDENED) CHECK(status == XR_LIR_OK);
-        else CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "dedicated normal and error successors"));
+        OK(xr_lir_module_finish(m, NULL));
         xr_lir_module_destroy(m);
     }
     puts("error unions are identified by members and entered only by widening");
@@ -1473,8 +1017,7 @@ static void discarded_managed_error_is_released_once(void) {
         XrLirDiagnostic diagnostic = {0};
         XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
         if (mode == RELEASED) CHECK(status == XR_LIR_OK);
-        else CHECK(status == XR_LIR_VERIFY_ERROR &&
-            strstr(diagnostic.message, "dedicated normal and error successors"));
+        else CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "Managed"));
         xr_lir_module_destroy(m);
     }
     puts("discarded managed errors are released once in their landing");
@@ -2683,11 +2226,10 @@ static void task_owner_branches(void) {
 }
 
 /* A Task parameter borrows its caller's owner: the callee may await it and
- * pass it on, but never retires it, and only a raise that leaves the handle
- * with that owner may take it. */
+ * pass it on, but never retires it. */
 static void task_owner_borrowed(void) {
-    enum { AWAIT, PASS, RELEASE, RAISE_BORROWED, RAISE_UNMARKED, RAISE_LOCAL_MARKED };
-    for (unsigned variant = AWAIT; variant <= RAISE_LOCAL_MARKED; ++variant) {
+    enum { AWAIT, PASS, RELEASE };
+    for (unsigned variant = AWAIT; variant <= RELEASE; ++variant) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
         XrLirFunction worker = test_function(m, "worker", NULL, 0, XR_LIR_I64);
@@ -2700,17 +2242,6 @@ static void task_owner_borrowed(void) {
         OK(xr_lir_set_entry(m, reader, entry));
         XrLirValue task;
         OK(xr_lir_function_parameter(m, reader, 0, &task));
-        if (variant == RAISE_LOCAL_MARKED) {
-            XrLirInstruction spawn = {.op=XR_LIR_GO, .type=XR_LIR_TASK_I64, .callee=worker};
-            OK(xr_lir_emit_value(m, entry, &spawn, &task));
-        }
-        if (variant >= RAISE_BORROWED) {
-            XrLirInstruction raise = {.op=XR_LIR_TASK_AWAIT_RAISE, .type=XR_LIR_UNIT, .operands=&task,
-                .operand_count=1, .bits=variant == RAISE_UNMARKED ? 0u : (uint32_t)XR_LIR_AWAIT_BORROWED};
-            CHECK(xr_lir_set_terminator(m, entry, &raise) == (variant == RAISE_BORROWED ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
-            xr_lir_module_destroy(m);
-            continue;
-        }
         XrLirValue result;
         if (variant == PASS) {
             XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_I64, .callee=reader, .operands=&task, .operand_count=1};
@@ -2734,6 +2265,407 @@ static void task_owner_borrowed(void) {
         if (variant == RELEASE) {
             CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "borrowed task handle cannot be retired or stored"));
         } else CHECK(status == XR_LIR_OK);
+        xr_lir_module_destroy(m);
+    }
+}
+
+static XrLirValue group_open(XrLirModule *m, XrLirBlock block) {
+    XrLirValue group = {0};
+    OK(xr_lir_emit_value(m, block, &(XrLirInstruction){.op=XR_LIR_SCOPE_BEGIN, .type=XR_LIR_TASK_GROUP}, &group));
+    return group;
+}
+static XrLirValue group_spawn(XrLirModule *m, XrLirBlock block, XrLirValue group, XrLirFunction member) {
+    XrLirValue task = {0};
+    OK(xr_lir_emit_value(m, block, &(XrLirInstruction){.op=XR_LIR_SCOPED_GO, .type=XR_LIR_TASK_I64,
+        .callee=member, .operands=&group, .operand_count=1}, &task));
+    return task;
+}
+static void group_join(XrLirModule *m, XrLirBlock block, XrLirValue group, XrLirBlock next) {
+    OK(xr_lir_set_terminator(m, block, &(XrLirInstruction){.op=XR_LIR_SCOPE_JOIN, .type=XR_LIR_UNIT,
+        .operands=&group, .operand_count=1, .edges={{.target=next}}, .edge_count=1}));
+}
+static void group_choose(XrLirModule *m, XrLirBlock block, XrLirValue choice, XrLirBlock yes, XrLirBlock no) {
+    OK(xr_lir_set_terminator(m, block, &(XrLirInstruction){.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT,
+        .operands=&choice, .operand_count=1, .edges={{.target=yes}, {.target=no}}, .edge_count=2}));
+}
+static void task_release(XrLirModule *m, XrLirBlock block, XrLirValue task) {
+    OK(xr_lir_emit_effect(m, block, &(XrLirInstruction){.op=XR_LIR_TASK_RELEASE, .type=XR_LIR_UNIT,
+        .operands=&task, .operand_count=1}));
+}
+static XrLirFunction group_member(XrLirModule *m) {
+    XrLirFunction member = test_function(m, "member", NULL, 0, XR_LIR_I64);
+    XrLirBlock body = test_block(m, member, NULL, 0);
+    OK(xr_lir_set_entry(m, member, body));
+    test_return(m, body, test_constant(m, body, XR_LIR_I64, 1));
+    return member;
+}
+
+static XrLirFunction group_throwing_member(XrLirModule *m, XrLirType error) {
+    XrLirFunction member = {0};
+    OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="member", .name_length=6,
+        .result=XR_LIR_I64, .error=error}, &member));
+    OK(xr_lir_define_function(m, member));
+    XrLirBlock body = test_block(m, member, NULL, 0);
+    OK(xr_lir_set_entry(m, member, body));
+    XrLirValue thrown = {0};
+    OK(xr_lir_emit_value(m, body, &(XrLirInstruction){.op=XR_LIR_SUM_NEW, .type=error}, &thrown));
+    OK(xr_lir_set_terminator(m, body, &(XrLirInstruction){.op=XR_LIR_RETURN_ERROR, .type=XR_LIR_UNIT,
+        .operands=&thrown, .operand_count=1}));
+    return member;
+}
+
+/* A task group belongs to the function that opened it. It is live from its
+ * SCOPE_BEGIN until exactly one SCOPE_JOIN on every path that leaves the
+ * scope. The code in between is ordinary, and a member's handle is an
+ * ordinary task owner. */
+static void task_groups_are_joined_once(void) {
+    enum { JOINED, MEMBER_AWAITED, ORDINARY_CODE, NESTED, JOINED_ON_EACH_EXIT, REOPENED, ACCEPTED,
+        JOINED_TWICE = ACCEPTED, MEMBER_AFTER_JOIN, RETURNED_LIVE, INNER_LEFT_LIVE, DISAGREE,
+        LIVE_BACKEDGE, MEMBER_LEAKED, VARIANTS };
+    static const char *const expected[VARIANTS] = {
+        [JOINED_TWICE] = "task group", [MEMBER_AFTER_JOIN] = "task group", [RETURNED_LIVE] = "live",
+        [INNER_LEFT_LIVE] = "live", [DISAGREE] = "disagree", [LIVE_BACKEDGE] = "disagree",
+        [MEMBER_LEAKED] = "live"};
+    for (unsigned variant = JOINED; variant < VARIANTS; ++variant) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirFunction member = group_member(m);
+        XrLirType flag = XR_LIR_I1, integer = XR_LIR_I64;
+        XrLirFunction root = test_function(m, "root", &flag, 1, XR_LIR_UNIT);
+        XrLirBlock entry = test_block(m, root, NULL, 0), scope = test_block(m, root, NULL, 0);
+        XrLirBlock done = test_block(m, root, NULL, 0), next;
+        OK(xr_lir_set_entry(m, root, entry));
+        test_branch(m, entry, scope, NULL, 0);
+        XrLirValue choice;
+        OK(xr_lir_function_parameter(m, root, 0, &choice));
+        XrLirValue group = group_open(m, scope), task = group_spawn(m, scope, group, member);
+        if (variant != MEMBER_LEAKED && variant != MEMBER_AWAITED) task_release(m, scope, task);
+        switch (variant) {
+        case MEMBER_AWAITED:
+            next = test_block(m, root, &integer, 1);
+            OK(xr_lir_set_terminator(m, scope, &(XrLirInstruction){.op=XR_LIR_TASK_AWAIT, .type=integer,
+                .operands=&task, .operand_count=1, .edges={{.target=next}}, .edge_count=1}));
+            task_release(m, next, task);
+            group_join(m, next, group, done);
+            break;
+        case ORDINARY_CODE: {
+            XrLirBlock arms[] = {test_block(m, root, NULL, 0), test_block(m, root, NULL, 0)};
+            next = test_block(m, root, NULL, 0);
+            test_print(m, scope, test_constant(m, scope, integer, 7));
+            OK(xr_lir_emit_effect(m, scope, &(XrLirInstruction){.op=XR_LIR_TASK_YIELD, .type=XR_LIR_UNIT}));
+            group_choose(m, scope, choice, arms[0], arms[1]);
+            task_release(m, arms[0], group_spawn(m, arms[0], group, member));
+            for (unsigned arm = 0; arm < 2; ++arm) test_branch(m, arms[arm], next, NULL, 0);
+            group_join(m, next, group, done);
+            break;
+        }
+        case NESTED: case INNER_LEFT_LIVE: {
+            XrLirValue inner = group_open(m, scope);
+            task_release(m, scope, group_spawn(m, scope, inner, member));
+            next = scope;
+            if (variant == NESTED) {
+                next = test_block(m, root, NULL, 0);
+                group_join(m, scope, inner, next);
+                task_release(m, next, group_spawn(m, next, group, member));
+            }
+            group_join(m, next, group, done);
+            break;
+        }
+        case JOINED_ON_EACH_EXIT: case DISAGREE: {
+            XrLirBlock left = test_block(m, root, NULL, 0);
+            next = test_block(m, root, NULL, 0);
+            group_choose(m, scope, choice, left, next);
+            group_join(m, left, group, done);
+            if (variant == JOINED_ON_EACH_EXIT) group_join(m, next, group, done);
+            else test_branch(m, next, done, NULL, 0);
+            break;
+        }
+        case LIVE_BACKEDGE:
+            next = test_block(m, root, NULL, 0);
+            group_choose(m, scope, choice, scope, next);
+            group_join(m, next, group, done);
+            break;
+        case JOINED_TWICE: case MEMBER_AFTER_JOIN: case REOPENED:
+            next = test_block(m, root, NULL, 0);
+            group_join(m, scope, group, next);
+            if (variant == JOINED_TWICE) group_join(m, next, group, done);
+            else if (variant == REOPENED) group_choose(m, next, choice, scope, done);
+            else {
+                task_release(m, next, group_spawn(m, next, group, member));
+                test_branch(m, next, done, NULL, 0);
+            }
+            break;
+        case RETURNED_LIVE: test_branch(m, scope, done, NULL, 0); break;
+        default: group_join(m, scope, group, done); break;
+        }
+        test_return(m, done, (XrLirValue){0});
+        XrLirDiagnostic diagnostic = {0};
+        XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
+        if (variant < ACCEPTED ? status != XR_LIR_OK : !strstr(diagnostic.message, expected[variant]))
+            fprintf(stderr, "task group %u: status %d: %s\n", variant, (int)status, diagnostic.message);
+        if (variant < ACCEPTED) {
+            CHECK(status == XR_LIR_OK);
+            XrLirModule *copy = NULL;
+            OK(xr_lir_rebuild(m, &copy));
+            OK(xr_lir_verify(copy, NULL));
+            xr_lir_module_destroy(copy);
+        } else CHECK(status == XR_LIR_VERIFY_ERROR && diagnostic.function == root.id &&
+            strstr(diagnostic.message, expected[variant]));
+        xr_lir_module_destroy(m);
+    }
+}
+
+/* A join waits for its members to the end, and a cancellation that arrives
+ * meanwhile stays pending. So a join has no landing: one edge for its result,
+ * and a second one only for the error of a member. An abandoning join takes
+ * the same edges, a join for a cancellation set aside has no other option, and
+ * SCOPE_BEGIN takes none at all. */
+static void task_group_instruction_shapes(void) {
+    enum { PLAIN, ABANDONED, MEMBER_ERROR, MEMBER_ERROR_ABANDONED, ACCEPTED,
+        UNKNOWN_OPTION = ACCEPTED, CONSUMING_JOIN, LANDED, LANDED_ABANDONED, LANDED_MEMBER_ERROR, LANDED_WITHOUT_EDGE,
+        CANCELLED_LANDED, CANCELLED_ABANDONED, UNDECLARED_LANDING, NO_ERROR_EDGE, ANOTHER_ERROR,
+        BEGIN_OPTION, BACKGROUND_MEMBER, GROUP_PARAMETER, VARIANTS };
+    static const uint64_t options[VARIANTS] = {[ABANDONED] = XR_LIR_AWAIT_ABANDON,
+        [MEMBER_ERROR_ABANDONED] = XR_LIR_AWAIT_ABANDON,
+        [UNKNOWN_OPTION] = 16, [CONSUMING_JOIN] = XR_LIR_AWAIT_CONSUME, [LANDED] = XR_LIR_AWAIT_LANDED,
+        [LANDED_ABANDONED] = XR_LIR_AWAIT_LANDED | XR_LIR_AWAIT_ABANDON, [LANDED_MEMBER_ERROR] = XR_LIR_AWAIT_LANDED,
+        [LANDED_WITHOUT_EDGE] = XR_LIR_AWAIT_LANDED,
+        [CANCELLED_LANDED] = XR_LIR_AWAIT_CANCELLED | XR_LIR_AWAIT_LANDED,
+        [CANCELLED_ABANDONED] = XR_LIR_AWAIT_CANCELLED | XR_LIR_AWAIT_ABANDON};
+    for (unsigned variant = PLAIN; variant < VARIANTS; ++variant) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        bool throws = variant == MEMBER_ERROR || variant == MEMBER_ERROR_ABANDONED || variant == LANDED_MEMBER_ERROR ||
+            variant == NO_ERROR_EDGE || variant == ANOTHER_ERROR;
+        bool landed = variant == LANDED || variant == LANDED_ABANDONED || variant == CANCELLED_LANDED ||
+            variant == UNDECLARED_LANDING;
+        XrLirType error = callable_fieldless_error(m, "Failure"), other = callable_fieldless_error(m, "Other");
+        XrLirType status_type = XR_LIR_U8, group_type = XR_LIR_TASK_GROUP;
+        XrLirFunction member = throws ? group_throwing_member(m, error) : group_member(m), root = {0};
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="root", .name_length=4, .result=XR_LIR_UNIT,
+            .error=throws ? error : 0, .may_suspend=true}, &root));
+        OK(xr_lir_define_function(m, root));
+        XrLirBlock entry = test_block(m, root, NULL, 0), done = test_block(m, root, NULL, 0);
+        OK(xr_lir_set_entry(m, root, entry));
+        XrLirInstruction begin = {.op=XR_LIR_SCOPE_BEGIN, .type=group_type, .bits=1};
+        XrLirValue group = {0}, task = {0}, received = {0};
+        XrLirBlock failed = {0};
+        XrLirStatus built = XR_LIR_OK;
+        if (variant == BEGIN_OPTION) built = xr_lir_emit_value(m, entry, &begin, &group);
+        else if (variant == GROUP_PARAMETER) built = xr_lir_add_block(m, root, &group_type, 1, &failed);
+        else group = group_open(m, entry);
+        if (variant == BACKGROUND_MEMBER) built = xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_SCOPED_GO,
+            .type=XR_LIR_TASK_I64, .callee=member, .operands=&group, .operand_count=1, .bits=XR_LIR_GO_BACKGROUND}, &task);
+        if (variant >= BEGIN_OPTION) {
+            CHECK(built != XR_LIR_OK);
+            xr_lir_module_destroy(m);
+            continue;
+        }
+        task_release(m, entry, group_spawn(m, entry, group, member));
+        XrLirInstruction join = {.op=XR_LIR_SCOPE_JOIN, .type=XR_LIR_UNIT, .operands=&group, .operand_count=1,
+            .bits=options[variant], .edges={{.target=done}}, .edge_count=1};
+        if (throws) failed = test_block(m, root, variant == ANOTHER_ERROR ? &other : &error, 1);
+        if (landed) failed = test_block(m, root, &status_type, 1);
+        if (landed || (throws && variant != NO_ERROR_EDGE)) join.edges[join.edge_count++].target = failed;
+        built = xr_lir_set_terminator(m, entry, &join);
+        if (variant >= ACCEPTED) {
+            if (built != XR_LIR_VERIFY_ERROR) fprintf(stderr, "task group join %u: accepted\n", variant);
+            CHECK(built == XR_LIR_VERIFY_ERROR);
+            xr_lir_module_destroy(m);
+            continue;
+        }
+        OK(built);
+        test_return(m, done, (XrLirValue){0});
+        if (throws) {
+            OK(xr_lir_block_parameter(m, failed, 0, &received));
+            OK(xr_lir_set_terminator(m, failed, &(XrLirInstruction){.op=XR_LIR_RETURN_ERROR,
+                .type=XR_LIR_UNIT, .operands=&received, .operand_count=1}));
+        }
+        XrLirDiagnostic diagnostic = {0};
+        built = xr_lir_module_finish(m, &diagnostic);
+        if (built != XR_LIR_OK) fprintf(stderr, "task group join %u: %s\n", variant, diagnostic.message);
+        CHECK(built == XR_LIR_OK);
+        xr_lir_module_destroy(m);
+    }
+}
+
+/* A failure path may release its tasks in any of its blocks: one that leaves
+ * the function, or one that hands the status on to the next. */
+static void unwind_release_stays_on_the_failure_path(void) {
+    enum { HANDED_ON, WITHOUT_STATUS, VARIANTS };
+    for (unsigned variant = HANDED_ON; variant < VARIANTS; ++variant) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirFunction worker = group_member(m), root = {0};
+        XrLirType status_type = XR_LIR_U8;
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="root", .name_length=4, .result=XR_LIR_UNIT,
+            .may_suspend=true}, &root));
+        OK(xr_lir_define_function(m, root));
+        XrLirBlock entry = test_block(m, root, NULL, 0), normal = test_block(m, root, NULL, 0);
+        XrLirBlock done = test_block(m, root, NULL, 0), path[3];
+        for (unsigned n = 0; n < 3; ++n) path[n] = test_block(m, root, &status_type, 1);
+        OK(xr_lir_set_entry(m, root, entry));
+        XrLirValue task = {0}, status = {0};
+        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_GO, .type=XR_LIR_TASK_I64, .callee=worker}, &task));
+        OK(xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op=XR_LIR_SLEEP, .bits=1, .type=XR_LIR_UNIT}));
+        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_FAIL_STATUS, .type=status_type}, &status));
+        OK(xr_lir_set_terminator(m, entry, &(XrLirInstruction){.op=XR_LIR_FAIL_BR, .type=XR_LIR_UNIT,
+            .operands=&status, .operand_count=1, .edges={{.target=normal}, {.target=path[0]}}, .edge_count=2}));
+        XrLirInstruction release = {.op=XR_LIR_TASK_UNWIND_RELEASE, .type=XR_LIR_UNIT, .operands=&task, .operand_count=1};
+        if (variant == WITHOUT_STATUS) OK(xr_lir_emit_effect(m, normal, &release));
+        else task_release(m, normal, task);
+        test_branch(m, normal, done, NULL, 0);
+        test_return(m, done, (XrLirValue){0});
+        for (unsigned n = 0; n < 3; ++n) {
+            OK(xr_lir_block_parameter(m, path[n], 0, &status));
+            if (n == 1) OK(xr_lir_emit_effect(m, path[n], &release));
+            if (n < 2) test_branch(m, path[n], path[n + 1], &status, 1);
+            else OK(xr_lir_set_terminator(m, path[n], &(XrLirInstruction){.op=XR_LIR_FAIL_RETURN, .type=XR_LIR_UNIT,
+                .operands=&status, .operand_count=1}));
+        }
+        XrLirDiagnostic diagnostic = {0};
+        XrLirStatus built = xr_lir_module_finish(m, &diagnostic);
+        if ((built == XR_LIR_OK) != (variant == HANDED_ON))
+            fprintf(stderr, "unwind release %u: status %d: %s\n", variant, (int)built, diagnostic.message);
+        CHECK(variant == HANDED_ON ? built == XR_LIR_OK :
+            built == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "guarded failure exit"));
+        xr_lir_module_destroy(m);
+    }
+}
+
+static void unwind_step(XrLirModule *m, XrLirBlock block, XrLirOp op) {
+    OK(xr_lir_emit_effect(m, block, &(XrLirInstruction){.op=op, .type=XR_LIR_UNIT}));
+}
+/* Every path of a landing sets its cancellation aside before cleanup code
+ * ends it, and holds none where the function ends. A group joined for that
+ * cancellation keeps it on the first edge. The second edge carries a member's
+ * error, and there the join has ended the cancellation itself. */
+static void cancellation_set_aside_is_balanced(void) {
+    enum { CONTINUED, NESTED, ACROSS_BLOCKS, GROUP_JOINED, GROUP_ERROR, ACCEPTED,
+        CONTINUED_OUTSIDE = ACCEPTED, ENDED_TWICE, GROUP_OUTSIDE, GROUP_ERROR_ENDED, LEFT_OPEN, GROUP_LEFT_OPEN,
+        ENDED_ON_ONE_ARM, VARIANTS };
+    static const char *const expected[VARIANTS] = {
+        [CONTINUED_OUTSIDE] = "no cancellation", [ENDED_TWICE] = "no cancellation", [GROUP_OUTSIDE] = "no cancellation",
+        [GROUP_ERROR_ENDED] = "no cancellation", [LEFT_OPEN] = "function ends", [GROUP_LEFT_OPEN] = "function ends",
+        [ENDED_ON_ONE_ARM] = "disagrees"};
+    for (unsigned variant = CONTINUED; variant < VARIANTS; ++variant) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        bool throws = variant == GROUP_ERROR || variant == GROUP_ERROR_ENDED;
+        bool grouped = throws || variant == GROUP_JOINED || variant == GROUP_OUTSIDE || variant == GROUP_LEFT_OPEN;
+        XrLirType error = callable_fieldless_error(m, "Failure"), status_type = XR_LIR_U8, flag = XR_LIR_I1;
+        XrLirFunction member = throws ? group_throwing_member(m, error) : group_member(m), root = {0};
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="root", .name_length=4, .result=XR_LIR_UNIT,
+            .parameters=&flag, .parameter_count=1, .error=throws ? error : 0, .may_suspend=true}, &root));
+        OK(xr_lir_define_function(m, root));
+        XrLirBlock entry = test_block(m, root, NULL, 0), normal = test_block(m, root, NULL, 0);
+        XrLirBlock landing = test_block(m, root, &status_type, 1), last = landing;
+        OK(xr_lir_set_entry(m, root, entry));
+        XrLirValue group = {0}, choice = {0}, status = {0}, received = {0};
+        OK(xr_lir_function_parameter(m, root, 0, &choice));
+        OK(xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op=XR_LIR_SLEEP, .bits=1, .type=XR_LIR_UNIT}));
+        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_FAIL_STATUS, .type=status_type}, &status));
+        OK(xr_lir_set_terminator(m, entry, &(XrLirInstruction){.op=XR_LIR_FAIL_BR, .type=XR_LIR_UNIT,
+            .operands=&status, .operand_count=1, .edges={{.target=normal}, {.target=landing}}, .edge_count=2}));
+        test_return(m, normal, (XrLirValue){0});
+        OK(xr_lir_block_parameter(m, landing, 0, &status));
+        if (variant != CONTINUED_OUTSIDE && variant != GROUP_OUTSIDE) unwind_step(m, landing, XR_LIR_UNWIND_BEGIN);
+        if (variant == CONTINUED || variant == CONTINUED_OUTSIDE) unwind_step(m, landing, XR_LIR_UNWIND_CONTINUE);
+        if (variant == NESTED) {
+            unwind_step(m, landing, XR_LIR_UNWIND_BEGIN);
+            unwind_step(m, landing, XR_LIR_UNWIND_END);
+        }
+        if (variant == ENDED_TWICE) unwind_step(m, landing, XR_LIR_UNWIND_END);
+        if (variant == ACROSS_BLOCKS || variant == ENDED_ON_ONE_ARM) {
+            XrLirBlock arms[] = {test_block(m, root, NULL, 0), test_block(m, root, NULL, 0)};
+            last = test_block(m, root, NULL, 0);
+            group_choose(m, landing, choice, arms[0], arms[1]);
+            if (variant == ENDED_ON_ONE_ARM) unwind_step(m, arms[0], XR_LIR_UNWIND_END);
+            for (unsigned arm = 0; arm < 2; ++arm) test_branch(m, arms[arm], last, NULL, 0);
+        }
+        if (grouped) {
+            /* The cleanup code ends a scope here. */
+            group = group_open(m, landing);
+            task_release(m, landing, group_spawn(m, landing, group, member));
+            last = test_block(m, root, NULL, 0);
+            XrLirInstruction join = {.op=XR_LIR_SCOPE_JOIN, .type=XR_LIR_UNIT, .operands=&group, .operand_count=1,
+                .bits=XR_LIR_AWAIT_CANCELLED, .edges={{.target=last}}, .edge_count=throws ? 2 : 1};
+            if (throws) join.edges[1].target = test_block(m, root, &error, 1);
+            OK(xr_lir_set_terminator(m, landing, &join));
+            if (throws) {
+                OK(xr_lir_block_parameter(m, join.edges[1].target, 0, &received));
+                if (variant == GROUP_ERROR_ENDED) unwind_step(m, join.edges[1].target, XR_LIR_UNWIND_END);
+                OK(xr_lir_set_terminator(m, join.edges[1].target, &(XrLirInstruction){.op=XR_LIR_RETURN_ERROR,
+                    .type=XR_LIR_UNIT, .operands=&received, .operand_count=1}));
+            }
+        }
+        if (variant != LEFT_OPEN && variant != GROUP_LEFT_OPEN && variant != CONTINUED_OUTSIDE && variant != GROUP_OUTSIDE)
+            unwind_step(m, last, XR_LIR_UNWIND_END);
+        OK(xr_lir_set_terminator(m, last, &(XrLirInstruction){.op=XR_LIR_FAIL_RETURN, .type=XR_LIR_UNIT,
+            .operands=&status, .operand_count=1}));
+        XrLirDiagnostic diagnostic = {0};
+        XrLirStatus finished = xr_lir_module_finish(m, &diagnostic);
+        if (variant < ACCEPTED ? finished != XR_LIR_OK : !strstr(diagnostic.message, expected[variant]))
+            fprintf(stderr, "unwinding %u: status %d: %s\n", variant, (int)finished, diagnostic.message);
+        if (variant < ACCEPTED) CHECK(finished == XR_LIR_OK);
+        else CHECK(finished == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, expected[variant]));
+        xr_lir_module_destroy(m);
+    }
+}
+
+/* UNMASK takes back what one MASK yielded, not any other bool. */
+static void cancel_unmask_reads_a_mask(void) {
+    enum { MASKED, CONSTANT, PARAMETER, VARIANTS };
+    for (unsigned variant = MASKED; variant < VARIANTS; ++variant) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirType flag = XR_LIR_I1;
+        XrLirFunction f = test_function(m, "masked", &flag, 1, XR_LIR_UNIT);
+        XrLirBlock entry = test_block(m, f, NULL, 0);
+        OK(xr_lir_set_entry(m, f, entry));
+        XrLirValue mask = {0};
+        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_CANCEL_MASK, .type=flag}, &mask));
+        if (variant == CONSTANT) mask = test_constant(m, entry, flag, 1);
+        if (variant == PARAMETER) OK(xr_lir_function_parameter(m, f, 0, &mask));
+        XrLirStatus status = xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op=XR_LIR_CANCEL_UNMASK,
+            .type=XR_LIR_UNIT, .operands=&mask, .operand_count=1});
+        if (variant == MASKED) {
+            OK(status);
+            test_return(m, entry, (XrLirValue){0});
+            OK(xr_lir_module_finish(m, NULL));
+        } else CHECK(status == XR_LIR_VERIFY_ERROR);
+        xr_lir_module_destroy(m);
+    }
+}
+
+/* An Iterator is an ordinary owner. A loop closes it and then drops it. */
+static void iterator_is_dropped_once(void) {
+    enum { CLOSED, KEPT, DROPPED_TWICE, USED_AFTER_DROP, CLOSED_AFTER_DROP, VARIANTS };
+    for (unsigned variant = CLOSED; variant < VARIANTS; ++variant) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirType string = XR_LIR_STRING;
+        XrLirFunction f = test_function(m, "each", &string, 1, XR_LIR_UNIT);
+        XrLirBlock entry = test_block(m, f, NULL, 0);
+        OK(xr_lir_set_entry(m, f, entry));
+        XrLirValue text, runes = {0}, more = {0};
+        OK(xr_lir_function_parameter(m, f, 0, &text));
+        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_STRING_RUNES, .type=XR_LIR_ITERATOR_RUNE,
+            .operands=&text, .operand_count=1}, &runes));
+        XrLirInstruction test = {.op=XR_LIR_ITERATOR_HAS_NEXT, .type=XR_LIR_I1, .operands=&runes, .operand_count=1};
+        XrLirInstruction close = {.op=XR_LIR_ITERATOR_CLOSE, .type=XR_LIR_UNIT, .operands=&runes, .operand_count=1};
+        XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT, .operands=&runes, .operand_count=1};
+        OK(xr_lir_emit_value(m, entry, &test, &more));
+        if (variant != CLOSED_AFTER_DROP) OK(xr_lir_emit_effect(m, entry, &close));
+        if (variant != KEPT) OK(xr_lir_emit_effect(m, entry, &drop));
+        if (variant == DROPPED_TWICE) OK(xr_lir_emit_effect(m, entry, &drop));
+        if (variant == USED_AFTER_DROP) OK(xr_lir_emit_value(m, entry, &test, &more));
+        if (variant == CLOSED_AFTER_DROP) OK(xr_lir_emit_effect(m, entry, &close));
+        test_return(m, entry, (XrLirValue){0});
+        XrLirDiagnostic diagnostic = {0};
+        XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
+        if (variant == CLOSED) CHECK(status == XR_LIR_OK);
+        else CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "Managed"));
         xr_lir_module_destroy(m);
     }
 }
@@ -3135,51 +3067,6 @@ static void callable_failure_bit(void) {
     }
 }
 
-/* A cleanup body that fails while its frame leaves is a double fault: the
- * status it delivers escalates through FAIL_DOUBLE before anything reads it.
- * Returning that status unchanged is rejected. */
-static void failing_cleanup_escalates(void) {
-    XrLirModule *m = NULL;
-    OK(xr_lir_module_create(NULL, &m));
-    XrLirFunction owner, cleanup = {0};
-    OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="owner",.name_length=5,
-        .result=XR_LIR_UNIT,.may_suspend=true}, &owner));
-    OK(xr_lir_define_function(m, owner));
-    XrLirType scalar = XR_LIR_I64;
-    XrLirFunctionSpec spec = {.name = "cleanup", .name_length = 7, .parameters = &scalar,
-        .parameter_count = 1, .result = XR_LIR_UNIT, .cleanup_owner = owner.id, .may_suspend = true};
-    OK(xr_lir_declare_function(m, &spec, &cleanup));
-    OK(xr_lir_define_function(m, cleanup));
-    XrLirBlock body = test_block(m, cleanup, NULL, 0);
-    OK(xr_lir_set_entry(m, cleanup, body));
-    XrLirValue divisor;
-    OK(xr_lir_function_parameter(m, cleanup, 0, &divisor));
-    test_binary(m, body, XR_LIR_DIV, divisor, divisor, 0);
-    test_return(m, body, (XrLirValue){0});
-    XrLirType status_type = XR_LIR_U8;
-    XrLirBlock entry = test_block(m, owner, NULL, 0), done = test_block(m, owner, NULL, 0);
-    XrLirBlock landing = test_block(m, owner, &status_type, 1);
-    OK(xr_lir_set_entry(m, owner, entry));
-    XrLirValue argument = test_constant(m, entry, scalar, 3);
-    XrLirInstruction run = {.op = XR_LIR_CALL, .type = XR_LIR_UNIT, .callee = cleanup,
-        .operands = &argument, .operand_count = 1};
-    OK(xr_lir_emit_effect(m, entry, &run));
-    XrLirInstruction read = {.op = XR_LIR_FAIL_STATUS, .type = XR_LIR_U8};
-    XrLirValue status, delivered;
-    OK(xr_lir_emit_value(m, entry, &read, &status));
-    XrLirInstruction branch = {.op = XR_LIR_FAIL_BR, .type = XR_LIR_UNIT, .operands = &status, .operand_count = 1,
-        .edges = {{done, NULL, 0}, {landing, NULL, 0}}, .edge_count = 2};
-    OK(xr_lir_set_terminator(m, entry, &branch));
-    test_return(m, done, (XrLirValue){0});
-    OK(xr_lir_block_parameter(m, landing, 0, &delivered));
-    XrLirInstruction leave = {.op = XR_LIR_FAIL_RETURN, .type = XR_LIR_UNIT, .operands = &delivered, .operand_count = 1};
-    OK(xr_lir_set_terminator(m, landing, &leave));
-    XrLirDiagnostic diagnostic = {0};
-    CHECK(xr_lir_module_finish(m, &diagnostic) == XR_LIR_VERIFY_ERROR &&
-        strstr(diagnostic.message, "escalate through FAIL_DOUBLE"));
-    xr_lir_module_destroy(m);
-}
-
 int main(void) {
     function_failure_facts();
     failure_edges();
@@ -3187,10 +3074,15 @@ int main(void) {
     managed_cell_failure_edges(true);
     identity_cell_failure_edges();
     callable_failure_bit();
-    failing_cleanup_escalates();
     task_owner_protocol();
     task_owner_branches();
     task_owner_borrowed();
+    task_groups_are_joined_once();
+    task_group_instruction_shapes();
+    unwind_release_stays_on_the_failure_path();
+    cancellation_set_aside_is_balanced();
+    cancel_unmask_reads_a_mask();
+    iterator_is_dropped_once();
     range_catalog_receivers();
     callable_type_owners();
     throwing_callable_type_identity();
@@ -3231,7 +3123,7 @@ int main(void) {
     nullable_class_field_clear_shape();
     task_observation_preserves_nominal_error();
     invoke_rejects_forged_error();
-    invoke_must_forward_its_received_error();
+    invoke_error_landing_is_ordinary_code();
     invoke_forwards_local_owner_operands();
     scalar_union_invoke_shape();
     sum_payload_ownership();
@@ -3239,20 +3131,13 @@ int main(void) {
     test_startup_error_contract();
     discarded_managed_error_is_released_once();
     error_union_widening();
-    cleanup_requires_a_registered_exit();
-    cleanup_closes_its_forwarded_endpoint();
-    cleanup_proves_each_forwarded_owner();
-    cleanup_proves_transitive_calls();
-    synchronous_cleanup_rejects_yield();
-    cleanup_suffix_precedes_retirement();
-    suspension_landing_requires_the_original_failure(false);
-    suspension_landing_requires_the_original_failure(true);
-    cleanup_invoke_checks_the_complete_callee();
-    cleanup_invoke_accepts_a_guarded_divisor();
-    cleanup_arithmetic_rejects_panic_landing();
-    cleanup_callback_assertion_is_terminal();
+    synchronous_calls_are_proved_transitively();
+    cleanup_copies_use_live_owners();
+    cancelled_wait_runs_its_cleanup(false);
+    cancelled_wait_runs_its_cleanup(true);
+    fatal_report_names_the_delivered_error();
     startup_error_requires_an_initialized_origin();
-    discarded_invoke_error_cannot_be_observed();
+    invoke_error_is_read_below_its_landing();
     definition_prevalidation_rejections();
     graph_edges();
     owned_inputs_and_growth();

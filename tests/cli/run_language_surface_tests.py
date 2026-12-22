@@ -18,6 +18,7 @@ With --exports, exported_cases.json supplies the invocation and both streams
 for each standalone fixture. A nonempty stderr requires a fatal exit. A case
 with "lowering_refusal" names the exact diagnostic both back ends still stop
 at; the first build that gets past it fails until the entry is deleted.
+"native_refusal" is the same for a diagnostic of the native back end alone.
 The expectations are written from the language rules, not captured from a run.
 """
 import argparse
@@ -80,7 +81,8 @@ class LanguageSurface(unittest.TestCase):
                 self.check_refusal(program, case["lowering_refusal"])
                 return
             stderr = fixture_stderr(case["stderr"], location)
-            self.check_program(program, case["stdout"].encode("utf-8"), stderr or None)
+            self.check_program(program, case["stdout"].encode("utf-8"), stderr or None,
+                               case.get("native_refusal"))
 
     def check_refusal(self, program, refusal):
         filename, separator, detail = refusal.partition(":")

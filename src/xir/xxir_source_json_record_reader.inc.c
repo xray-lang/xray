@@ -8,7 +8,7 @@ static bool source_json_record_reader_body(SourceContext *ctx, AstNode *site, ui
         if (!call) return false;
         *call = (AstNode){.type=AST_CALL_EXPR,.line=site->line,.column=site->column};
     }
-    SourceComptimeScope saved = source_comptime_scope(ctx);
+    SourceEmissionScope saved = source_emission_scope(ctx);
     SourceTaskScope *task_scope = ctx->task_scope;
     XrXirSourceDebugPoint debug_point = ctx->debug_point;
     uint32_t fresh_iterator = ctx->fresh_iterator;
@@ -69,7 +69,7 @@ static bool source_json_record_reader_body(SourceContext *ctx, AstNode *site, ui
             .args={result.id}}, NULL);
     ctx->returned = true;
     if (ok) ok = finish_body(ctx);
-    source_comptime_restore(ctx, &saved);
+    source_emission_restore(ctx, &saved);
     ctx->task_scope = task_scope;
     ctx->debug_point = debug_point;
     ctx->fresh_iterator = fresh_iterator;
@@ -375,7 +375,7 @@ static bool source_json_prepare_reader(SourceContext *ctx, const XrXirDeclaratio
         !source_module_dependency(ctx, candidate->module, types_module)) return false;
     if ((modes & SOURCE_JSON_REST_READ) && (!ctx->json_rest_module ||
         !source_module_dependency(ctx, candidate->module, ctx->json_rest_module - 1))) return false;
-    SourceComptimeScope saved = source_comptime_scope(ctx);
+    SourceEmissionScope saved = source_emission_scope(ctx);
     ctx->function = caller;
     ctx->module = candidate->module;
     uint32_t reader;
@@ -387,7 +387,7 @@ static bool source_json_prepare_reader(SourceContext *ctx, const XrXirDeclaratio
         candidate->result, XR_XIR_JSON_DECODE_OBJECT, &reader)) &&
         (!(modes & SOURCE_JSON_VALUE_READ) || source_json_record_reader_for(ctx, site,
         candidate->result, XR_XIR_JSON_DECODE_VALUE, &reader));
-    source_comptime_restore(ctx, &saved);
+    source_emission_restore(ctx, &saved);
     return ok;
 }
 
@@ -395,14 +395,14 @@ static bool source_json_prepare_reader(SourceContext *ctx, const XrXirDeclaratio
  * canonical JSON parser's module. */
 static bool source_json_prepare_scalar_tree(SourceContext *ctx, AstNode *site, uint32_t caller, XrXirType result,
     unsigned modes) {
-    SourceComptimeScope saved = source_comptime_scope(ctx);
+    SourceEmissionScope saved = source_emission_scope(ctx);
     ctx->function = caller;
     ctx->module = ctx->json_parse_module - 1;
     uint32_t reader;
     bool ok = (!(modes & SOURCE_JSON_LEXICAL_READ) || source_json_record_reader_for(ctx, site, result, XR_XIR_INVOKE_JSON_PARSE, &reader)) &&
         (!(modes & SOURCE_JSON_OBJECT_READ) || source_json_record_reader_for(ctx, site, result, XR_XIR_JSON_DECODE_OBJECT, &reader)) &&
         (!(modes & SOURCE_JSON_VALUE_READ) || source_json_record_reader_for(ctx, site, result, XR_XIR_JSON_DECODE_VALUE, &reader));
-    source_comptime_restore(ctx, &saved);
+    source_emission_restore(ctx, &saved);
     return ok;
 }
 

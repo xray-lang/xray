@@ -98,7 +98,7 @@ static bool lir_frame_environment_lingers(const XrLirFunctionData *f, uint32_t v
                 if (!used) continue;
                 switch (v->op) {
                 case XR_LIR_CALL: case XR_LIR_INVOKE: case XR_LIR_CALL_INDIRECT: case XR_LIR_INVOKE_INDIRECT:
-                case XR_LIR_GUARDED_UNIT_CALL: case XR_LIR_GUARDED_I64_CALL: case XR_LIR_PROTECTED_I64_CALL:
+                case XR_LIR_PROTECTED_I64_CALL:
                     continue;
                 case XR_LIR_FUNCTION_REF:
                     if (v->bits != XR_LIR_CLOSURE_FRAME) return true;

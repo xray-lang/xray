@@ -1,0 +1,9 @@
+fn work() -> i64 {
+    var ok: i64? = 3
+    defer {
+        print(ok ?? 0)
+    }
+    return 1
+}
+
+print(work())

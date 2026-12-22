@@ -107,7 +107,7 @@ static XrXirStatus implementation_built(const XrXirCompileContext *context, XrXi
         {"init",4,NULL,0,XR_XIR_UNIT,&one,1,&init,1,NULL,0},
         {"measure",7,&receiver,1,XR_XIR_I64,&two,1,measure,2,NULL,0}};
     XrXirSourceModule source_module = {"alpha",5,NULL,0,1, 0,XR_XIR_MODULE_FRESH_STORAGE};
-    XrXirFunctionIdentity identities[] = {{0},{0},{0,1,1,0,0,0,XR_XIR_READ_METHOD, 0, 0}};
+    XrXirFunctionIdentity identities[] = {{0},{0},{.exported=1,.nominal_owner=1,.method_kind=XR_XIR_READ_METHOD}};
     XrXirImplementationBinding binding = {{0,&argument,1},0,2};
     XrXirImplementation implementation = {0,{0,&argument,1},&binding,1};
     XrXirImplementationTable table = {&implementation,1};
@@ -144,7 +144,7 @@ static XrXirStatus generic_error_built(const XrXirCompileContext *context, XrXir
         {"make",4,&parameter,1,(XrXirType)256,&two,1,make,2,&operand,1},
         {"initB",5,NULL,0,XR_XIR_UNIT,&one,1,&init,1,NULL,0}};
     XrXirSourceModule modules[] = {{"alpha",5,NULL,0,0, 0,XR_XIR_MODULE_FRESH_STORAGE},{"beta",4,&dependency,1,3, 0,XR_XIR_MODULE_FRESH_STORAGE}};
-    XrXirFunctionIdentity identities[] = {{0,0,0,0, 0, 0, XR_XIR_NON_MEMBER, 0, 0},{1,1,0,0, 0, 0, XR_XIR_NON_MEMBER, 0, 0},{0,1,0,0, 0, 0, XR_XIR_NON_MEMBER, 0, 0},{1,0,0,0, 0, 0, XR_XIR_NON_MEMBER, 0, 0}};
+    XrXirFunctionIdentity identities[] = {{0},{.module=1,.exported=1},{.exported=1},{.module=1}};
     XrXirDeclarations declarations = {.modules=modules, .module_count=2, .functions=identities, .slots=NULL, .slot_count=0, .literals=NULL, .literal_count=0, .root_module=1, .entry_function=1, .implementations=NULL, .map_literals=NULL, .map_literal_count=0};
     XrXirGeneric generics[] = {{0},{NULL,0,&concrete,1, NULL},{&function_constraint,1,NULL,0, NULL},{0}};
     XrXirModule built = {XR_XIR_BUILT,functions,4,&declarations,generics,&types,NULL, XR_XIR_PROGRAM, NULL};

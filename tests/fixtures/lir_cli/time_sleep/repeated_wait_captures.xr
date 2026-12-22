@@ -1,0 +1,18 @@
+// Each task parameter is captured by the first wait. Later waits find both held.
+import time
+fn poll(flag: Atomic<bool>, rounds: Atomic<i64>) -> i64 {
+    while (!flag.load(Ordering.Acquire)) {
+        rounds.fetchAdd(1, Ordering.AcquireRelease)
+        time.sleep(1)
+    }
+    return rounds.load(Ordering.Acquire)
+}
+fn main_logic() {
+    const flag = Atomic<bool>(false)
+    const rounds = Atomic<i64>(0)
+    const task = go poll(flag, rounds)
+    while (rounds.load(Ordering.Acquire) < 3) { Task.yieldNow() }
+    flag.store(true, Ordering.Release)
+    print(await task >= 3)
+}
+main_logic()

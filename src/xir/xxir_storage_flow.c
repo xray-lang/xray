@@ -439,6 +439,11 @@ static bool storage_predecessor(XirStorageFlow *flow, uint32_t function, uint32_
     return true;
 }
 
+/* An operation that a panic or a cancellation ends has written nothing. */
+static bool storage_completes(XirInstructionFlowKind kind) {
+    return kind != XIR_INSTRUCTION_FLOW_PANIC && kind != XIR_INSTRUCTION_FLOW_UNWIND;
+}
+
 typedef struct StorageConnect { XirStorageFlow *flow; uint32_t function; } StorageConnect;
 static XrXirStatus storage_successor(void *opaque, const XirInstructionFlowEdge *edge) {
     StorageConnect *connect = opaque;
@@ -474,13 +479,11 @@ static bool storage_write(XrXirOp op) {
 static bool storage_execution(XrXirOp op) {
     return op == XR_XIR_CALL || op == XR_XIR_CALL_DEFAULT || op == XR_XIR_CALL_INDIRECT ||
         op == XR_XIR_CALL_REQUIREMENT || xr_xir_op_is_call_invoke(op) ||
-        op == XR_XIR_CLEANUP_LEAVE || op == XR_XIR_CLEANUP_ERROR ||
         op == XR_XIR_RETURN || op == XR_XIR_THROW;
 }
 
-static bool storage_cleanup_exit(XrXirOp op) {
-    return op == XR_XIR_CLEANUP_LEAVE || op == XR_XIR_CLEANUP_ERROR ||
-        op == XR_XIR_RETURN || op == XR_XIR_THROW;
+static bool storage_function_exit(XrXirOp op) {
+    return op == XR_XIR_RETURN || op == XR_XIR_THROW;
 }
 
 static bool storage_unmodeled_resume(XrXirOp op) {
@@ -739,7 +742,7 @@ static bool storage_history_transfer(XirStorageFlow *flow, uint32_t function, St
     StorageFunction *row = &flow->rows[function];
     StorageOperation op = row->operations[edge.source];
     XirStorageFlowBank bank = storage_bank(state);
-    bool allocation = edge.kind != XIR_INSTRUCTION_FLOW_PANIC && storage_new_place(op.op) &&
+    bool allocation = storage_completes(edge.kind) && storage_new_place(op.op) &&
         state.handle == row->body->parameter_count + edge.source;
     if (allocation) {
         uint32_t recent = storage_bank_state(flow,function,edge.source,state.handle,bank);
@@ -772,13 +775,13 @@ static bool storage_transfer(XirStorageFlow *flow, uint32_t function, StorageSta
         state.handle == body->parameter_count + edge.source && storage_entry_scalar_load(flow, function, state.handle))
         return storage_unknown(flow, function, state.value, storage_payload(flow, function, state.handle));
     XirStorageFlowBank bank = storage_bank(state);
-    if (bank == XIR_STORAGE_EXPOSURE && edge.kind != XIR_INSTRUCTION_FLOW_PANIC && storage_base_kind(state) != 5) {
+    if (bank == XIR_STORAGE_EXPOSURE && storage_completes(edge.kind) && storage_base_kind(state) != 5) {
         uint32_t source = storage_point(flow, function, edge.source, state.handle,
             storage_kind(5, bank), 0);
         return source != UINT32_MAX && storage_state_relation(flow, function, state, source);
     }
     bool preserve = true;
-    if (edge.kind != XIR_INSTRUCTION_FLOW_PANIC && storage_new_place(op->op) &&
+    if (storage_completes(edge.kind) && storage_new_place(op->op) &&
         state.handle == body->parameter_count + edge.source) {
         preserve = false;
         if (bank == XIR_STORAGE_EXPOSURE) return true;
@@ -786,7 +789,7 @@ static bool storage_transfer(XirStorageFlow *flow, uint32_t function, StorageSta
             return storage_unknown(flow, function, state.value, storage_payload(flow, function, state.handle));
         if (storage_payload(flow, function, state.handle) != XR_XIR_UNIT &&
             !storage_relation(flow, function, op->source, state.value)) return false;
-    } else if (bank == XIR_STORAGE_CONTENTS && edge.kind != XIR_INSTRUCTION_FLOW_PANIC && storage_write(op->op)) {
+    } else if (bank == XIR_STORAGE_CONTENTS && storage_completes(edge.kind) && storage_write(op->op)) {
         StorageAddress address;
         if (!storage_address(flow, function, op->destination, &address)) return false;
         for (uint32_t a = 0; a < address.count; ++a) {
@@ -796,7 +799,7 @@ static bool storage_transfer(XirStorageFlow *flow, uint32_t function, StorageSta
             preserve = address.count != 1;
             break;
         }
-    } else if (bank == XIR_STORAGE_CONTENTS && edge.kind != XIR_INSTRUCTION_FLOW_PANIC &&
+    } else if (bank == XIR_STORAGE_CONTENTS && storage_completes(edge.kind) &&
         (op->op == XR_XIR_CELL_TAKE || op->op == XR_XIR_VALUE_TAKE) &&
         storage_is_handle(flow, function, op->destination)) {
         StorageAddress address;
@@ -810,13 +813,13 @@ static bool storage_transfer(XirStorageFlow *flow, uint32_t function, StorageSta
     }
     if (!preserve) return true;
     uint32_t source;
-    if (edge.kind == XIR_INSTRUCTION_FLOW_PANIC)
+    if (!storage_completes(edge.kind))
         source = storage_execution(op->op) ?
             storage_point(flow, function, edge.source, state.handle, storage_kind(4, bank), UINT32_MAX) :
             storage_bank_state(flow, function, edge.source, state.handle, bank);
     else if (storage_execution(op->op))
         source = storage_point(flow, function, edge.source, state.handle,
-            storage_kind(edge.ordinal || op->op == XR_XIR_CLEANUP_ERROR || op->op == XR_XIR_THROW ? 2 : 1, bank), UINT32_MAX);
+            storage_kind(edge.ordinal || op->op == XR_XIR_THROW ? 2 : 1, bank), UINT32_MAX);
     else source = storage_bank_state(flow, function, edge.source, state.handle, bank);
     return source != UINT32_MAX && storage_state_relation(flow, function, state, source);
 }
@@ -946,7 +949,7 @@ static bool storage_site_index_grow(XirStorageFlow *flow) {
 }
 
 static bool storage_environment_site(const XirExecutionSite *site) {
-    return site->kind != XIR_EXECUTION_CLEANUP_USE && (site->protocol == 1 || site->protocol == 4);
+    return site->protocol == 1;
 }
 
 static XrXirStatus storage_import_site(void *opaque, const XirExecutionSite *site) {
@@ -954,11 +957,8 @@ static XrXirStatus storage_import_site(void *opaque, const XirExecutionSite *sit
     if (!storage_step(flow)) return flow->status;
     if (site->function >= flow->view.function_count) return flow->status = XR_XIR_BAD_STRUCTURE;
     const XrXirFunction *body = flow->rows[site->function].body;
-    bool cleanup = site->kind == XIR_EXECUTION_CLEANUP_USE ||
-        (site->kind == XIR_EXECUTION_CALLBACK_ENTRY && site->parent_kind == XIR_EXECUTION_CLEANUP_USE);
     if (site->order >= flow->rows[site->function].point_count) return flow->status = XR_XIR_BAD_STRUCTURE;
-    if (site->instruction >= body->instruction_count || (cleanup &&
-        (site->block >= body->block_count || (unsigned)site->port > XIR_EXECUTION_ERROR)))
+    if (site->instruction >= body->instruction_count)
         return flow->status = XR_XIR_BAD_STRUCTURE;
     if (!flow->site_index_capacity || flow->site_count >= flow->site_index_capacity / 2)
         if (!storage_site_index_grow(flow)) return flow->status;
@@ -1009,11 +1009,7 @@ static uint32_t storage_call_input_bank(XirStorageFlow *flow, const XirExecution
     StorageAddress address;
     if (!storage_address(flow, site->function, handle, &address)) return UINT32_MAX;
     uint32_t root = address.count == 1 ? flow->rows[site->function].address_values[address.first] : handle;
-    if (site->kind != XIR_EXECUTION_CLEANUP_USE &&
-        !(site->kind == XIR_EXECUTION_CALLBACK_ENTRY && site->parent_kind == XIR_EXECUTION_CLEANUP_USE))
-        return storage_bank_state(flow, site->function, site->instruction, root, bank);
-    return storage_point(flow, site->function, site->instruction, root,
-        storage_kind((uint32_t)site->port + 1, bank), site->order);
+    return storage_bank_state(flow, site->function, site->instruction, root, bank);
 }
 
 static uint32_t storage_call_input(XirStorageFlow *flow, const XirExecutionSite *site, uint32_t handle) {
@@ -1211,20 +1207,14 @@ static uint32_t storage_state_sites(const XirStorageFlow *flow, uint32_t functio
 
 static XirExecutionPort storage_activation(const XirStorageFlow *flow, uint32_t function, StorageState state) {
     XrXirOp op = flow->rows[function].operations[state.point].op;
-    return op == XR_XIR_CLEANUP_ERROR || op == XR_XIR_THROW ? XIR_EXECUTION_ERROR : XIR_EXECUTION_NORMAL;
-}
-
-static bool storage_site_port(const XirStorageFlow *flow, uint32_t function,
-    const XirExecutionSite *site, StorageState state) {
-    return site->kind != XIR_EXECUTION_CLEANUP_USE || site->port == storage_activation(flow, function, state);
+    return op == XR_XIR_THROW ? XIR_EXECUTION_ERROR : XIR_EXECUTION_NORMAL;
 }
 
 static uint32_t storage_stage_count(const XirStorageFlow *flow, uint32_t function, StorageState state) {
-    bool cleanup = storage_cleanup_exit(flow->rows[function].operations[state.point].op);
-    uint32_t count = cleanup ? 0 : 1;
+    uint32_t count = storage_function_exit(flow->rows[function].operations[state.point].op) ? 0 : 1;
     for (uint32_t s = storage_state_sites(flow, function, state); s != UINT32_MAX; s = flow->sites[s].next) {
         XirExecutionSite site = flow->sites[s].site;
-        if (storage_site_port(flow, function, &site, state) && site.order >= count) count = site.order + 1;
+        if (site.order >= count) count = site.order + 1;
     }
     return count;
 }
@@ -1417,7 +1407,7 @@ static bool storage_process_stage(XirStorageFlow *flow, uint32_t function, uint3
     XirStorageFlowBank bank = storage_bank(state);
     if (!kind || kind == 5 || state.generation == flow->generation) return true;
     uint32_t generation = flow->generation;
-    bool cleanup_panic = kind == 4 && storage_cleanup_exit(flow->rows[function].operations[state.point].op);
+    bool exit_panic = kind == 4 && storage_function_exit(flow->rows[function].operations[state.point].op);
     StorageAddress address;
     if (!storage_address(flow, function, state.handle, &address)) return false;
     if (address.count > 1) {
@@ -1432,9 +1422,7 @@ static bool storage_process_stage(XirStorageFlow *flow, uint32_t function, uint3
     if (state.order == UINT32_MAX) {
         uint32_t count = storage_stage_count(flow, function, state);
         if (kind == 4) {
-            /* A cleanup failure observes the completed prefix and the failing
-             * invocation only. No subsequent cleanup can observe this state. */
-            if (!cleanup_panic) {
+            if (!exit_panic) {
                 uint32_t prefix = (uint32_t)storage_activation(flow, function, state) + 1;
                 uint32_t source = storage_point(flow, function, state.point, state.handle, storage_kind(prefix, bank), 0);
                 if (source == UINT32_MAX || !storage_state_relation(flow, function, state, source)) return false;
@@ -1459,7 +1447,7 @@ static bool storage_process_stage(XirStorageFlow *flow, uint32_t function, uint3
         if (input == UINT32_MAX) return false;
         for (uint32_t s = storage_state_sites(flow, function, state); s != UINT32_MAX; s = flow->sites[s].next) {
             StorageExecution record = flow->sites[s];
-            if (!storage_site_port(flow, function, &record.site, state) || record.site.order != state.order - 1) continue;
+            if (record.site.order != state.order - 1) continue;
             if (record.applications[0] == UINT32_MAX) {
                 flow->rows[function].states[state_index].observes_origins = true;
                 if (!storage_apply_opaque(flow, &record.site, function, state, input)) return false;
@@ -1467,12 +1455,6 @@ static bool storage_process_stage(XirStorageFlow *flow, uint32_t function, uint3
                 XirExecutionPort outcome = kind == 4 ? XIR_EXECUTION_PANIC :
                     kind == 2 ? XIR_EXECUTION_ERROR : XIR_EXECUTION_NORMAL;
                 if (!storage_apply_known(flow, s, function, state, input, outcome)) return false;
-                if (record.site.kind == XIR_EXECUTION_CLEANUP_USE && kind != 4) {
-                    if (outcome != XIR_EXECUTION_NORMAL &&
-                        !storage_apply_known(flow, s, function, state, input, XIR_EXECUTION_NORMAL)) return false;
-                    if (outcome != XIR_EXECUTION_ERROR &&
-                        !storage_apply_known(flow, s, function, state, input, XIR_EXECUTION_ERROR)) return false;
-                }
             }
         }
     }
@@ -1555,7 +1537,7 @@ static bool storage_prepare_function(XirStorageFlow *flow, uint32_t function) {
     const XrXirDeclarations *declarations = flow->module->declarations;
     if (declarations && declarations->functions && body->block_count == 1 && body->instruction_count) {
         const XrXirFunctionIdentity *id = &declarations->functions[function];
-        row->local_leaf = !id->native_callable && !id->capture_owner && !id->capture_count && !id->cleanup_owner &&
+        row->local_leaf = !id->native_callable && !id->capture_owner && !id->capture_count &&
             !(id->promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_PACKAGE_C)) &&
             (id->method_kind == XR_XIR_NON_MEMBER || id->method_kind == XR_XIR_CONSTRUCTOR);
     }
@@ -1778,8 +1760,7 @@ XR_FUNC XrXirStatus xir_storage_flow_observe(XirStorageFlow *flow, uint32_t func
     }
     row->operations[instruction] = record; row->blocks[instruction] = row->current_block;
     if (xr_xir_instruction_has_panic_port(op->op) && !storage_write(op->op) &&
-        (!storage_execution(op->op) ||
-         (storage_cleanup_exit(op->op) && body->blocks[row->current_block].frontier)))
+        !storage_execution(op->op))
         row->panic_independent = true;
     if (row->first_environment_effect == body->instruction_count && !storage_preserves_entry_environment(op->op))
         row->first_environment_effect = instruction;
@@ -1788,25 +1769,14 @@ XR_FUNC XrXirStatus xir_storage_flow_observe(XirStorageFlow *flow, uint32_t func
     if (storage_execution(op->op) && !storage_record_call(flow, function, instruction)) return flow->status;
     StorageConnect connect = {flow, function};
     XirInstructionFlowPoint point = {body, op, instruction, row->current_block};
-    flow->status = xr_xir_instruction_flow_point(&point, XIR_INSTRUCTION_FLOW_ALL, storage_successor, &connect);
+    flow->status = xr_xir_instruction_flow_point(&point, XIR_INSTRUCTION_FLOW_ALL | XIR_INSTRUCTION_FLOW_UNWIND,
+        storage_successor, &connect);
     if (flow->status != XR_XIR_OK) return flow->status;
     if (op->op == XR_XIR_RETURN && !storage_predecessor(flow, function, instruction,
         body->instruction_count, XIR_INSTRUCTION_FLOW_NEXT, 0)) return flow->status;
     if (op->op == XR_XIR_THROW && !storage_predecessor(flow, function, instruction,
         body->instruction_count + 1, XIR_INSTRUCTION_FLOW_NEXT, 0)) return flow->status;
-    bool may_panic = xr_xir_instruction_has_panic_port(op->op);
-    if (storage_cleanup_exit(op->op)) {
-        uint32_t frontier = body->blocks[row->current_block].frontier;
-        uint32_t target = 0;
-        if (op->op == XR_XIR_CLEANUP_LEAVE || op->op == XR_XIR_CLEANUP_ERROR) {
-            if (op->immediate < 0 || (uint64_t)op->immediate > body->instruction_count)
-                return flow->status = XR_XIR_BAD_STRUCTURE;
-            target = (uint32_t)op->immediate;
-        }
-        if (frontier < target || frontier > body->instruction_count)
-            return flow->status = XR_XIR_BAD_STRUCTURE;
-        may_panic = frontier != target;
-    }
+    bool may_panic = xr_xir_instruction_has_panic_port(op->op) && !storage_function_exit(op->op);
     if (may_panic && !storage_predecessor(flow, function, instruction,
         body->instruction_count + 2, XIR_INSTRUCTION_FLOW_PANIC, 0)) return flow->status;
     if (!storage_observe_identity(flow, function, instruction, op) ||

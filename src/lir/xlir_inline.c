@@ -30,7 +30,6 @@ typedef struct {
     uint64_t instructions, scratch;
     uint32_t index, low, component, component_size;
     bool active, self, returns, eligible, cell_storage, managed_owners, borrow_scope, error_edges, failure_edges;
-    bool cleanup_related;
     /* The verifier fixes this function's block shape: the startup entry ends
      * every block in invoke, uncaught_error or ret, a test error boundary is
      * one invoke with its two exits, and a strict UTF-8 decoder starts with
@@ -141,7 +140,6 @@ static XrLirStatus inline_graph_storage(Inliner *c) {
         InlineFunction *info = &c->info[f + 1];
         xr_lir_function_view(c->input, (XrLirFunction){c->input, f + 1}, &info->view);
         const XrLirFunctionData *source = &c->input->functions[f];
-        info->cleanup_related = source->has_cleanups || source->cleanup_owner;
         info->fixed_shape = startup.id == f + 1 || source->test_error_boundary || source->test_deadline_guarded ||
             source->strict_utf8;
         for (uint32_t v = 1; v <= info->view.value_count; ++v) {
@@ -165,8 +163,6 @@ static XrLirStatus inline_graph_storage(Inliner *c) {
         info->first = c->edge_count;
         for (uint32_t b = 0; b < info->view.block_count; ++b) {
             XrLirBlockView block = inline_block_view(c, f + 1, b + 1);
-            const XrLirCleanupBlock *cleanup = source->blocks[b].cleanup;
-            if (cleanup && cleanup->capture_count > info->scratch) info->scratch = cleanup->capture_count;
             info->instructions += block.instruction_count;
             for (uint32_t n = 0; n < block.instruction_count; ++n) {
                 XrLirInstructionView v = inline_view(c, f + 1, b + 1, n);
@@ -251,7 +247,7 @@ static void inline_components(Inliner *c) {
         bool owners = c->managed ? info->cells_or_refs || info->slices || info->entry_parameters :
             info->managed_owners;
         info->eligible = info->view.kind == XR_LIR_FUNCTION_DEFINITION && info->returns && !info->scalar_refs &&
-            !info->view.error && !info->error_edges && !info->cleanup_related &&
+            !info->view.error && !info->error_edges &&
             !info->self && !info->cell_storage && !owners && !info->borrow_scope &&
             c->info[info->component].component_size == 1 &&
             info->view.block_count <= 16 && info->view.value_count <= 128 &&
@@ -299,8 +295,7 @@ static XrLirStatus inline_declarations(Inliner *c) {
             .suspend_conditional = v->suspend_conditional,
             .callable_parameters=v->callable_parameters, .callable_parameter_count=v->callable_parameter_count,
             .consumed_parameters=v->consumed_parameters, .consumed_parameter_count=v->consumed_parameter_count,
-            .initializer_module=v->initializer_module,
-            .cleanup_owner=v->cleanup_owner ? c->functions[v->cleanup_owner].id : 0};
+            .initializer_module=v->initializer_module};
         XrLirStatus status = xr_lir_declare_function(c->output, &spec, &c->functions[f + 1]);
         if (status == XR_LIR_OK) {
             XrLirFunctionData *output = &c->output->functions[c->functions[f + 1].id - 1];
@@ -766,23 +761,6 @@ static XrLirStatus inline_site(InlineBody *caller, XrLirBlock *cursor,
     xr_free(threads); xr_free(outgoing); xr_free(landing); xr_free(types);
     return status;
 }
-static XrLirStatus inline_cleanup_roles(InlineBody *body) {
-    Inliner *c = body->owner;
-    const XrLirFunctionData *source = &c->input->functions[body->source - 1];
-    if (!source->has_cleanups) return XR_LIR_OK;
-    for (uint32_t n = 0; n < source->block_count; ++n) {
-        const XrLirCleanupBlock *cleanup = source->blocks[n].cleanup;
-        if (!cleanup || body->blocks[n + 1].dropped) continue;
-        XrLirStatus status = inline_arguments(body, cleanup->captures, cleanup->capture_count, 0);
-        if (status != XR_LIR_OK) return status;
-        uint32_t frontier = cleanup->frontier ? c->functions[cleanup->frontier].id : 0;
-        uint32_t registration = cleanup->registration ? c->functions[cleanup->registration].id : 0;
-        status = xr_lir_internal_cleanup_block(c->output, body->blocks[n + 1].entry,
-            frontier, registration, body->arguments, cleanup->capture_count);
-        if (status != XR_LIR_OK) return status;
-    }
-    return XR_LIR_OK;
-}
 
 /* An expanded call no longer tests a status after the clone returns.
  * Its failed exits can still need the caller's landing. A clone in a
@@ -828,8 +806,7 @@ static void inline_prune(InlineBody *b) {
 static XrLirStatus inline_definition(Inliner *c, uint32_t id) {
     InlineBody body = {.owner = c, .source = id, .destination = c->functions[id],
         .view = c->info[id].view, .scratch = c->info[id].scratch};
-    /* Preserve the registration blocks and their capture dominance. */
-    XrLirStatus status = inline_body_storage(&body, !c->info[id].cleanup_related);
+    XrLirStatus status = inline_body_storage(&body, true);
     if (status == XR_LIR_OK) inline_prune(&body);
     if (status == XR_LIR_OK) status = xr_lir_define_function(c->output, body.destination);
     for (uint32_t p = 0; p < body.view.parameter_count && status == XR_LIR_OK; ++p) {
@@ -851,7 +828,6 @@ static XrLirStatus inline_definition(Inliner *c, uint32_t id) {
     if (status == XR_LIR_OK)
         status = lir_slice_copy_cleanup_finish(&body.cleanups, c->output,
             body.destination, body.values, body.view.value_count);
-    if (status == XR_LIR_OK) status = inline_cleanup_roles(&body);
     inline_body_free(&body);
     return status;
 }
@@ -862,7 +838,7 @@ static XrLirStatus inline_definition(Inliner *c, uint32_t id) {
 static bool inline_candidates(const Inliner *c) {
     for (uint32_t f = 1; f <= c->count; ++f) {
         const InlineFunction *caller = &c->info[f];
-        if (caller->view.kind != XR_LIR_FUNCTION_DEFINITION || caller->cleanup_related || !caller->count ||
+        if (caller->view.kind != XR_LIR_FUNCTION_DEFINITION || !caller->count ||
             caller->view.block_count == 1 || inline_caller_blocked(c, caller)) continue;
         for (size_t e = caller->first; e < caller->first + caller->count; ++e)
             if (c->info[c->edges[e]].eligible) return true;

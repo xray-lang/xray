@@ -80,8 +80,7 @@ static bool c_i64_ref_point(LirC *c, const XrLirInstructionView *v) {
 }
 static bool c_callable_point(LirC *c, const XrLirInstructionView *v) {
     return v->op == XR_LIR_FUNCTION_REF || v->op == XR_LIR_CALL_INDIRECT ||
-        v->op == XR_LIR_INVOKE_INDIRECT || v->op == XR_LIR_PROTECTED_I64_CALL || v->op == XR_LIR_GUARDED_CLASS_SLOT_WRITE || xr_lir_guarded_call(v->op) ||
-        v->op == XR_LIR_FUNCTION_WEAKEN || v->op == XR_LIR_FUNCTION_SCOPE_ENTER ||
+        v->op == XR_LIR_INVOKE_INDIRECT || v->op == XR_LIR_PROTECTED_I64_CALL || v->op == XR_LIR_FUNCTION_WEAKEN || v->op == XR_LIR_FUNCTION_SCOPE_ENTER ||
         v->op == XR_LIR_FUNCTION_SCOPE_LEAVE || v->op == XR_LIR_FUNCTION_BIND ||
         (v->op == XR_LIR_CELL_NEW && v->type == XR_LIR_I64_CELL) ||
         ((v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE) &&
@@ -210,14 +209,13 @@ static bool c_callable_admit(LirC *c, const XrLirInstructionView *v) {
         c->callable_used[v->callee - 1] = 1;
         c_visit(c, v->callee);
     } else if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT ||
-        v->op == XR_LIR_PROTECTED_I64_CALL || v->op == XR_LIR_GUARDED_CLASS_SLOT_WRITE || xr_lir_guarded_call(v->op)) {
+        v->op == XR_LIR_PROTECTED_I64_CALL) {
         XrLirCallableType signature;
         if (!c_callable_type(c,c_value_type(c,v->operands[0]),&signature)) {
             c_error(c,XR_LIR_C_INVALID_LIR,"indirect call has no verified value signature"); return false;
         }
         if (!c_callable_signature_admit(c,signature)) return false;
-        if (v->op == XR_LIR_PROTECTED_I64_CALL || v->op == XR_LIR_GUARDED_CLASS_SLOT_WRITE || xr_lir_guarded_call(v->op)) c->runtime = true;
-        if (v->op == XR_LIR_GUARDED_I64_CALL && v->type == XR_LIR_I1) c->guarded_predicate = true;
+        if (v->op == XR_LIR_PROTECTED_I64_CALL) c->runtime = true;
     }
     return c_request_poll(c);
 }
@@ -260,15 +258,6 @@ static const char *c_callable_entry_result(LirC *c, XrLirCallableType signature,
 }
 static void c_callable_types(LirC *c) {
     if (!c->callables) return;
-    /* Preserve the ordinary predicate ABI. The existing guard invokes its
-     * signed-word entry synchronously and never keeps the adapter context. */
-    if (c->guarded_predicate) {
-        c_format(c, "typedef struct XrlPredicate { %s (*entry)(uintptr_t, int64_t); uintptr_t environment; } XrlPredicate;\n",
-            c_type(c, XR_LIR_I1));
-        c_text(c, "static int64_t xrl_predicate_word(uintptr_t context, int64_t value) {\n"
-            "    const XrlPredicate *predicate = (const XrlPredicate *)context;\n"
-            "    return predicate->entry(predicate->environment, value);\n}\n");
-    }
     /* Moving the pending path out of a thunk keeps its hot path small enough to
      * inline into the caller's loop. GCC and clang need the hint; MSVC also wants
      * the scalar result returned without building a task step. */
@@ -419,12 +408,12 @@ static void c_callable_scalar_operand(LirC *c, const XrLirFunctionData *f, uint3
     else c_format(c,"s%" PRIu32,id);
 }
 
-/* Only a straight-line, cleanup-free chain of modular scalar operations may
+/* Only a straight-line chain of modular scalar operations may
  * return without materializing a step. A NULL emitter only checks eligibility.
  * The small-function limit bounds this traversal even on a CFG backedge. */
 static bool c_callable_scalar_path(LirC *c, const XrLirFunctionData *f, uint32_t block,
     uint32_t captures) {
-    if (f->has_cleanups || f->consumed_parameter_count ||
+    if (f->consumed_parameter_count ||
         (f->result != XR_LIR_I64 && f->result != XR_LIR_U64)) return false;
     for (uint32_t p=0; p<f->parameter_count; ++p) {
         if (f->parameters[p] != p+1 ||
@@ -432,7 +421,7 @@ static bool c_callable_scalar_path(LirC *c, const XrLirFunctionData *f, uint32_t
     }
     for (uint32_t traversed=0; traversed<f->block_count; ++traversed) {
         const XrLirBlockData *b=&f->blocks[block-1];
-        if (b->parameter_count || b->cleanup) return false;
+        if (b->parameter_count) return false;
         for (uint32_t i=0; i<b->instruction_count; ++i) {
             const XrLirInstructionView *v=&b->instructions[i].view;
             if (v->op == XR_LIR_BR) {
@@ -710,22 +699,6 @@ static void c_callable_invocation(LirC *c, const XrLirInstructionView *v, uint32
     if (step && !c_string_step_signature(signature)) c_text(c, xr_lir_class_callback_signature(c->request->module, &signature) ?
         ", &xrl_immediate, &xrl_pending" : ", &cold");
 }
-/* Both native callable entries use the same checked lexical release. */
-static void c_guarded_unit_release(LirC *c, const XrLirInstructionView *v, uint32_t source) {
-    XrLirInstructionView cleanup;
-    if (!xr_lir_class_guard_cleanup(c->request->module, v->callee, v->result != 0, &cleanup)) {
-        c_error(c, XR_LIR_C_INVALID_LIR, "guarded callback lost its registered release");
-        return;
-    }
-    const XrLirValueHome *receiver = &c->homes->values[v->operands[1]];
-    c_text(c, ", &(XrtNativeClassField){");
-    c_value(c, v->operands[1]);
-    c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")}, "
-        "UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")", receiver->type,
-        (uint32_t)cleanup.bits, (uint32_t)(cleanup.bits >> 32), source);
-    if (v->result) c_text(c, cleanup.op == XR_LIR_CLEANUP_CLASS_READ_RELEASE ? ", true" : ", false");
-}
-
 static void c_state_uninitialized(LirC *, uint32_t);
 static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (c_i64_ref_point(c,v)) {
@@ -758,52 +731,16 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         } else if (v->operand_count) c_format(c, "(uintptr_t)&xrl_env_%" PRIu32, v->result);
         else c_text(c, "0");
         c_text(c,", NULL};\n");
-    } else if (v->op == XR_LIR_PROTECTED_I64_CALL || v->op == XR_LIR_GUARDED_CLASS_SLOT_WRITE) {
+    } else if (v->op == XR_LIR_PROTECTED_I64_CALL) {
         c->leave_edge = c_failure_status(c);
-        if (v->op == XR_LIR_GUARDED_CLASS_SLOT_WRITE) {
-            XrLirInstructionView release;
-            if (!xr_lir_class_guard_cleanup(c->request->module, v->callee, false, &release)) {
-                c_error(c, XR_LIR_C_INVALID_LIR, "protected edit lost its active writer release");
-                return;
-            }
-            c_format(c, "    v%" PRIu32 " = xrt_native_guarded_slot_write(&(XrtNativeClassField){", v->result);
-            c_value(c, v->operands[1]);
-            c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")}, UINT32_C(%" PRIu32
-                "), UINT32_C(%" PRIu32 ")", c->homes->values[v->operands[1]].type, (uint32_t)v->bits,
-                (uint32_t)release.bits, (uint32_t)(release.bits >> 32));
-        } else {
-            c_format(c, "    v%" PRIu32 " = xrt_native_protected_i64_call(", v->result);
-            c_value(c, v->operands[1]);
-        }
+        c_format(c, "    v%" PRIu32 " = xrt_native_protected_i64_call(", v->result);
+        c_value(c, v->operands[1]);
         c_text(c, ", ((const XrlFnEntry *)");
         c_value(c, v->operands[0]);
         c_format(c, ".entry)->s%" PRIu32 ", ", c_value_type(c, v->operands[0]));
         c_value(c, v->operands[0]);
         c_format(c, ".environment, UINT32_C(%" PRIu32 "))%s;\n", source, v->type == XR_LIR_I1 ? " != 0" : "");
         c_status_leave(c, "    ");
-    } else if (xr_lir_guarded_call(v->op)) {
-        /* A failure leaves on the call's failure edge, if it has one. */
-        c->leave_edge = c_failure_status(c);
-        if (v->type == XR_LIR_I1)
-            c_format(c, "    v%" PRIu32 " = 0 != xrt_native_guarded_i64_call(xrl_predicate_word, "
-                "(uintptr_t)&(XrlPredicate){((const XrlFnEntry *)", v->result);
-        else if (v->result) c_format(c, "    v%" PRIu32 " = xrt_native_guarded_i64_call(((const XrlFnEntry *)", v->result);
-        else c_text(c, "    if (xrt_native_guarded_unit_call(((const XrlFnEntry *)");
-        c_value(c, v->operands[0]);
-        c_format(c, ".entry)->s%" PRIu32 ", ", c_value_type(c, v->operands[0]));
-        c_value(c, v->operands[0]);
-        c_text(c, v->type == XR_LIR_I1 ? ".environment}" : ".environment");
-        if (v->result) { c_text(c, ", "); c_value(c, v->operands[2]); }
-        c_guarded_unit_release(c, v, source);
-        if (v->result) {
-            /* The value call records a failure in the execution context. */
-            c_text(c, ");\n");
-            c_status_leave(c, "    ");
-        } else {
-            c_text(c, ")) {\n");
-            c_leave_pending(c, "        ");
-            c_text(c, "    }\n");
-        }
     } else if (v->op == XR_LIR_CALL_INDIRECT) {
         bool owned = v->result && c_values_owned_type(c,v->type);
         if (owned) c_values_ensure(c,source);

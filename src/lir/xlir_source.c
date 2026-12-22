@@ -278,7 +278,7 @@ static uint32_t source_math_archive_binding(const XrXirSourceResult *source,
         const XrXirFunctionIdentity *identity = &declarations->functions[i];
         if (!identity->exported || identity->module >= declarations->module_count ||
             identity->method_kind != XR_XIR_NON_MEMBER || identity->native_callable ||
-            identity->capture_owner || identity->cleanup_owner ||
+            identity->capture_owner ||
             function->name_length != sizeof(name) - 1 ||
             memcmp(function->name, name, sizeof(name) - 1)) continue;
         const XrXirSourceModule *owner = &declarations->modules[identity->module];

@@ -1,0 +1,33 @@
+import time
+
+class Log {
+    name: string
+    init(name: string) { this.name = name }
+    say(text: string) { print(this.name + " " + text) }
+}
+
+fn work(started: Sender<i64>) {
+    const log = Log("task")
+    var parts = ["a"]
+    defer { log.say("last " + len(parts).toString()) }
+    parts.push("b")
+    for (i in 0..3) {
+        const text = "turn " + i.toString()
+        defer {
+            time.sleep(1)
+            log.say(text)
+        }
+        started.send(i)
+        time.sleep(60000)
+    }
+}
+
+fn main() {
+    const (tx, rx) = Channel<i64>(1)
+    var task = go work(tx)
+    print(rx.recvOr(-1))
+    task.cancel()
+    Task.first([task])
+    print("unreachable")
+}
+main()

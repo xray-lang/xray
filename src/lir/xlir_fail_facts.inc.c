@@ -46,7 +46,8 @@ static XrLirStatus lir_fail_facts(const XrLirModule *m, XrLirDiagnostic *d) {
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
                 const XrLirInstructionView *op = &block->instructions[i].view;
                 const char *message = NULL;
-                if (op->op == XR_LIR_FAIL_STATUS && (!f->may_suspend ||
+                bool expires = i && block->instructions[i - 1].view.op == XR_LIR_TEST_DEADLINE;
+                if (op->op == XR_LIR_FAIL_STATUS && !expires && (!f->may_suspend ||
                     (i && !lir_suspend_point(m, f, &block->instructions[i - 1].view))))
                     message = "failure edge requires a suspending operation";
                 else if (op->op == XR_LIR_FUNCTION_REF && op->callee && op->callee <= m->function_count &&
@@ -68,13 +69,11 @@ static XrLirStatus lir_fail_facts(const XrLirModule *m, XrLirDiagnostic *d) {
     return XR_LIR_OK;
 }
 
-/* Whether VALUE is a failure status: a FAIL_DOUBLE result, or a block
- * parameter every incoming edge fills with a status. The status a failure
+/* Whether VALUE is a failure status: a block parameter every incoming edge fills with a status. The status a failure
  * edge delivers seeds the greatest fixpoint over u8 block parameters. */
 static XrLirStatus lir_fail_statuses(const XrLirFunctionData *f, uint8_t *status) {
     for (uint32_t value = 0; value < f->value_count; ++value) {
-        const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, value + 1);
-        status[value] = definition ? definition->op == XR_LIR_FAIL_DOUBLE :
+        status[value] = !xr_lir_internal_value_definition(f, value + 1) &&
             f->values[value].block && f->values[value].type == XR_LIR_U8;
     }
     for (bool changed = true; changed;) {
@@ -105,24 +104,6 @@ static XrLirStatus lir_fail_statuses(const XrLirFunctionData *f, uint8_t *status
     return XR_LIR_OK;
 }
 
-static bool lir_fail_reads(const XrLirFunctionData *f, uint32_t value, uint32_t *uses, bool *other) {
-    *uses = 0;
-    *other = false;
-    for (uint32_t b = 0; b < f->block_count; ++b)
-        for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
-            const XrLirInstructionView *op = &f->blocks[b].instructions[i].view;
-            for (uint32_t a = 0; a < op->operand_count; ++a)
-                if (op->operands[a] == value) {
-                    ++*uses;
-                    if (op->op != XR_LIR_FAIL_DOUBLE || a != 1) *other = true;
-                }
-            for (uint32_t e = 0; e < op->edge_count; ++e)
-                for (uint32_t a = 0; a < op->edges[e].argument_count; ++a)
-                    if (op->edges[e].arguments[a] == value) { ++*uses; *other = true; }
-        }
-    return *uses != 0;
-}
-
 /* A status read at entry must belong to the unique error predecessor. */
 static bool lir_fail_invoke_entry(const XrLirFunctionData *f, uint32_t b) {
     uint32_t entries = 0;
@@ -141,17 +122,15 @@ static bool lir_fail_invoke_entry(const XrLirFunctionData *f, uint32_t b) {
 }
 
 /* The local shape of failure edges: each status sits between its failure
- * point and the FAIL_BR that alone reads it; FAIL_RETURN and FAIL_DOUBLE
- * read only statuses that came from failure edges; and the status of a
- * failing cleanup body escalates through FAIL_DOUBLE. */
-static XrLirStatus lir_fail_shape(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function,
-    XrLirDiagnostic *d) {
+ * point and the FAIL_BR that alone reads it, and FAIL_RETURN reads only a
+ * status that came from a failure edge. */
+static XrLirStatus lir_fail_shape(const XrLirFunctionData *f, uint32_t function, XrLirDiagnostic *d) {
     bool any = false;
     for (uint32_t b = 0; b < f->block_count && !any; ++b)
         for (uint32_t i = 0; i < f->blocks[b].instruction_count && !any; ++i) {
             XrLirOp op = f->blocks[b].instructions[i].view.op;
             any = op == XR_LIR_HELD_DROP ||
-                op == XR_LIR_FAIL_STATUS || op == XR_LIR_FAIL_BR || op == XR_LIR_FAIL_RETURN || op == XR_LIR_FAIL_DOUBLE;
+                op == XR_LIR_FAIL_STATUS || op == XR_LIR_FAIL_BR || op == XR_LIR_FAIL_RETURN;
         }
     if (!any) return XR_LIR_OK;
     for (uint32_t b = 0; b < f->block_count; ++b) {
@@ -207,7 +186,6 @@ static XrLirStatus lir_fail_shape(const XrLirModule *m, const XrLirFunctionData 
         const XrLirBlockData *block = &f->blocks[b];
         for (uint32_t i = 0; i < block->instruction_count && result == XR_LIR_OK; ++i) {
             const XrLirInstructionView *op = &block->instructions[i].view;
-            bool valid = true;
             /* A failure may arrive through a Cell cleanup pad. In both
              * forms its first formal carries the delivered status, and the
              * retired view must be another formal of that landing. */
@@ -221,35 +199,55 @@ static XrLirStatus lir_fail_shape(const XrLirModule *m, const XrLirFunctionData 
                     break;
                 }
             }
-            if (op->op == XR_LIR_FAIL_RETURN) valid = status[op->operands[0] - 1] != 0;
-            /* The exit a cleanup body fails in is a normal exit (0) or a
-             * business error's propagation (1), so the escalated status is
-             * the body's own failure. An exit that is already failing runs
-             * its cleanup code between UNWIND_BEGIN and UNWIND_END, where
-             * the runtime ends the process for a second failure. */
-            if (op->op == XR_LIR_FAIL_DOUBLE) {
-                const XrLirInstructionView *outer = xr_lir_internal_value_definition(f, op->operands[0]);
-                valid = status[op->operands[1] - 1] &&
-                    (op->bits || (outer && outer->op == XR_LIR_CONST && !outer->bits));
-            }
-            if (!valid) {
+            if (op->op == XR_LIR_FAIL_RETURN && !status[op->operands[0] - 1])
                 result = xr_lir_internal_error(d, "failure status does not come from a failure edge",
-                    function, b + 1, i + 1, &op->source);
-                break;
-            }
-            if (op->op != XR_LIR_FAIL_BR) continue;
-            /* A cleanup body that fails while its frame leaves is a double fault. */
-            if (block->instruction_count < 3) continue;
-            const XrLirInstructionView *point = &block->instructions[block->instruction_count - 3].view;
-            if (point->op != XR_LIR_CALL || !point->callee || point->callee > m->function_count ||
-                !m->functions[point->callee - 1].cleanup_owner) continue;
-            uint32_t delivered = f->blocks[op->edges[1].target - 1].parameters[0], uses;
-            bool other;
-            if (!lir_fail_reads(f, delivered, &uses, &other) || other)
-                result = xr_lir_internal_error(d, "a failing cleanup must escalate through FAIL_DOUBLE",
                     function, b + 1, i + 1, &op->source);
         }
     }
     xr_free(status);
+    return result;
+}
+
+/* Every path sets a cancellation aside before cleanup code ends it, brings
+ * the same number of them to a join and holds none where the function ends. A
+ * group joined for a cancellation also ends it on the way to its error. */
+static XrLirStatus lir_unwind_depths(const XrLirFunctionData *f, uint32_t function, const LirGraph *g,
+    XrLirDiagnostic *d) {
+    bool any = false;
+    for (uint32_t b = 0; b < f->block_count && !any; ++b)
+        for (uint32_t i = 0; i < f->blocks[b].instruction_count && !any; ++i) {
+            const XrLirInstructionView *op = &f->blocks[b].instructions[i].view;
+            any = op->op == XR_LIR_UNWIND_BEGIN || op->op == XR_LIR_UNWIND_CONTINUE || op->op == XR_LIR_UNWIND_END ||
+                (op->op == XR_LIR_SCOPE_JOIN && (op->bits & XR_LIR_AWAIT_CANCELLED));
+        }
+    if (!any) return XR_LIR_OK;
+    /* The depth a block starts with, plus one once an edge has reached it. */
+    uint32_t *rows = xr_calloc(g->count, sizeof(*rows));
+    if (!rows) return lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "cannot own the unwind depths");
+    rows[g->entry] = 1;
+    XrLirStatus result = XR_LIR_OK;
+    for (uint32_t n = 0; n < g->count && result == XR_LIR_OK; ++n) {
+        uint32_t b = g->order[n], depth = rows[b] - 1;
+        XR_DCHECK(rows[b], "each reachable block has a preceding path in reverse postorder");
+        const XrLirBlockData *block = &f->blocks[b];
+        for (uint32_t i = 0; i < block->instruction_count && result == XR_LIR_OK; ++i) {
+            const XrLirInstructionView *op = &block->instructions[i].view;
+            const char *error = NULL;
+            bool joined = op->op == XR_LIR_SCOPE_JOIN && (op->bits & XR_LIR_AWAIT_CANCELLED);
+            if ((op->op == XR_LIR_UNWIND_CONTINUE || op->op == XR_LIR_UNWIND_END || joined) && !depth)
+                error = "unwinding has no cancellation set aside";
+            else if ((xr_lir_function_exit(op->op) || op->op == XR_LIR_FAIL_RETURN) && depth)
+                error = "function ends with a cancellation set aside";
+            depth += op->op == XR_LIR_UNWIND_BEGIN;
+            depth -= op->op == XR_LIR_UNWIND_END && !error;
+            for (uint32_t e = 0; e < op->edge_count && !error; ++e) {
+                uint32_t *target = &rows[op->edges[e].target - 1], arrives = depth + 1 - (joined && e);
+                if (*target && *target != arrives) error = "unwinding disagrees at join";
+                *target = arrives;
+            }
+            if (error) result = xr_lir_internal_error(d, error, function, b + 1, i + 1, &op->source);
+        }
+    }
+    xr_free(rows);
     return result;
 }

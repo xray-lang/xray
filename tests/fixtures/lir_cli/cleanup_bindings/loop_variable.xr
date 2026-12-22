@@ -1,0 +1,8 @@
+fn work() {
+    for (i in 0..2) {
+        var v = i
+        defer { print(v) }
+        v = v + 10
+    }
+}
+work()

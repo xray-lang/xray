@@ -54,7 +54,14 @@ static XrXirStatus view_root_local_predecessors(ViewRootLocal *l,uint32_t block)
         for (uint32_t e=0;e<view_root_local_edges[end->op];++e) normal|=end->targets[e]==block;
         if (normal) {
             uint32_t ignored=0;found=true;
-            XrXirStatus status=view_root_intern(c,&l->tasks,(ViewOriginPair){b,0},&ignored);
+            XrXirStatus status=view_root_intern(c,&l->tasks,(ViewOriginPair){b,source->first+source->count},&ignored);
+            if (status!=XR_XIR_OK) return status;
+        }
+        if (source->unwind==block+1u) for (uint32_t i=source->first;i<source->first+source->count;++i) {
+            if (!xr_xir_instruction_unwinds(l->body,source,i)) continue;
+            /* A wait that is cancelled has run nothing from its operation on. */
+            uint32_t ignored=0;found=true;
+            XrXirStatus status=view_root_intern(c,&l->tasks,(ViewOriginPair){b,i},&ignored);
             if (status!=XR_XIR_OK) return status;
         }
     }
@@ -79,8 +86,8 @@ static XrXirStatus view_root_local_at(ViewRootQuery *q,ViewOriginPair site,uint3
     if (status==XR_XIR_OK && !closed) status=view_root_local_predecessors(&l,block);
     for (uint32_t i=0;i<l.tasks.count && status==XR_XIR_OK;++i) {
         /* Parent root interning may grow independently of this copied task. */
-        ViewOriginPair task=l.tasks.pairs[i];const XrXirBlock *span=body->blocks+task.first;
-        status=view_root_local_scan(&l,task.first,span->first+span->count,&closed);
+        ViewOriginPair task=l.tasks.pairs[i];
+        status=view_root_local_scan(&l,task.first,task.second,&closed);
         if (status==XR_XIR_OK && !closed) status=view_root_local_predecessors(&l,task.first);
     }
     view_root_set_drop(c,&l.tasks);

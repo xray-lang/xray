@@ -25,7 +25,7 @@ static bool borrow_return_owner(const XrXirModule *m,uint32_t f,uint32_t *nomina
     const XrXirFunctionIdentity *id=&m->declarations->functions[f];
     const XrXirFunction *body=&m->functions[f];
     if (!id->nominal_owner || id->nominal_owner>m->types->nominals->count ||
-        id->method_kind!=XR_XIR_READ_METHOD || id->native_callable || id->cleanup_owner ||
+        id->method_kind!=XR_XIR_READ_METHOD || id->native_callable || 
         id->test_role || (id->promises&(XR_XIR_FUNCTION_GENERATOR|XR_XIR_FUNCTION_REST)) ||
         body->parameter_count!=1 || !body->parameters || body->error_type!=XR_XIR_NEVER ||
         (m->generics && (m->generics[f].parameter_count || m->generics[f].argument_count))) return false;

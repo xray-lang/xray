@@ -1,0 +1,25 @@
+class Res {
+    name: string
+
+    init(name: string) {
+        this.name = name
+    }
+
+    close() {
+        print("close " + this.name)
+    }
+}
+
+fn work() -> i64 {
+    var r = Res("A")
+    defer {
+        r.close()
+    }
+    var total = 0
+    for (i in 0..3) {
+        total = total + i
+    }
+    return total
+}
+
+print(work())

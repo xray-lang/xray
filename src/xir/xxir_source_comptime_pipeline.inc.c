@@ -55,7 +55,7 @@ static bool source_comptime_helper(SourceContext *ctx,const XrXirArtifact *close
             !source_span_same(ctx,site->syntax,body->name,original->name,body->name_length)) continue;
         if (found!=UINT32_MAX || body->parameter_count ||
             module->declarations->functions[f].nominal_owner!=identity->nominal_owner ||
-            module->declarations->functions[f].method_kind!=identity->method_kind || module->declarations->functions[f].cleanup_owner)
+            module->declarations->functions[f].method_kind!=identity->method_kind)
             return source_fail(ctx,site->syntax,XR_XIR_BAD_STRUCTURE,"comptime helper changed its actual identity or signature");
         if (!source_comptime_type_matches(ctx,site->syntax,module->types,body->result,original->result)) return false;
         found=f;

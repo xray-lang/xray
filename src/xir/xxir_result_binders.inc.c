@@ -37,7 +37,7 @@ static bool result_throw_recipe(const XrXirModule *m, uint32_t f) {
     for (uint32_t b = 0; b < 4; ++b) {
         const XrXirBlock *a = &function->blocks[b];
         if (a->first != blocks[b].first || a->count != blocks[b].count ||
-            a->frontier != blocks[b].frontier) return false;
+            a->unwind != blocks[b].unwind) return false;
     }
     const XrXirInstruction instructions[] = {
         {XR_XIR_JUMP,XR_XIR_UNIT,{0},{1,0},0,{0}},
@@ -58,7 +58,7 @@ static bool result_default_recipe(const XrXirModule *m, uint32_t f) {
         function->parameter_count || function->parameters ||
         function->operand_count || function->operands || function->block_count != 1 || !function->blocks ||
         function->blocks[0].first || function->blocks[0].count != 2 ||
-        function->blocks[0].frontier || function->instruction_count != 2 || !function->instructions) return false;
+        function->blocks[0].unwind || function->instruction_count != 2 || !function->instructions) return false;
     const XrXirInstruction *literal = &function->instructions[0];
     if (!result_instruction(&function->instructions[1],(XrXirInstruction){XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}})) return false;
     for (uint32_t d = 0; d < m->defaults->count; ++d) {

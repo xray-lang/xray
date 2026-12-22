@@ -61,7 +61,7 @@ static XrXirStatus result_signature_access(const XrXirModule *module, uint32_t c
     const XrXirFunctionIdentity *id = &scope->functions[row];
     if (module->functions[row].result != type || id->exported != 1 || id->module == caller ||
         id->module == owner || id->module >= scope->module_count || id->nominal_owner ||
-        id->method_kind != XR_XIR_NON_MEMBER || id->cleanup_owner || id->capture_owner ||
+        id->method_kind != XR_XIR_NON_MEMBER || id->capture_owner ||
         id->test_role || id->member_access != XR_XIR_MEMBER_PUBLIC) return XR_XIR_BAD_TYPE;
     status = result_import_edge(search, &scope->modules[caller], id->module);
     if (status != XR_XIR_OK) return status;

@@ -1,0 +1,25 @@
+class Log {
+    name: string
+    init(name: string) { this.name = name }
+    say(text: string) { print(this.name + " " + text) }
+}
+
+fn work(stop: i64) -> i64 {
+    const outer = Log("outer")
+    var seen = 0
+    defer {
+        defer { outer.say("inner cleanup") }
+        outer.say("seen " + seen.toString())
+    }
+    for (i in 0..4) {
+        const step = Log("step")
+        defer { step.say(i.toString()) }
+        seen += 1
+        if (i == 0) { continue }
+        if (i == stop) { break }
+        if (i > stop) { return i }
+    }
+    return seen * 100
+}
+print(work(2))
+print(work(0))

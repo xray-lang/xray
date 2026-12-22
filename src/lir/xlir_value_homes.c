@@ -663,7 +663,7 @@ static bool lir_home_chain_type(const LirHomeBuilder *builder, const XrLirValueD
     const XrLirModule *module = builder->compiler.input;
     XrLirType type = value->type;
     if (xr_lir_identity_free_owner(type, value->array_element) || xr_lir_channel_endpoint(type) ||
-        xr_lir_map_value_type(module, type)) return true;
+        xr_lir_iterator_handle(type) || xr_lir_map_value_type(module, type)) return true;
     if (type == XR_LIR_ARRAY) return xr_lir_invoke_array_owner_element(module, value->array_element);
     XrLirTypeView shape;
     if (type < XR_LIR_TYPE_COUNT || xr_lir_type_view(module, type, &shape) != XR_LIR_OK ||
@@ -722,7 +722,7 @@ static bool lir_home_container_chain_start(const XrLirModule *module, const XrLi
     case XR_LIR_CALL: case XR_LIR_VALUE_RETAIN: case XR_LIR_RECORD_FIELD:
     case XR_LIR_RECORD_NEW: case XR_LIR_ARRAY_REF_READ: case XR_LIR_MAP_REF_READ:
     case XR_LIR_CLASS_FIELD: case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
-    case XR_LIR_NULLABLE_UNWRAP:
+    case XR_LIR_NULLABLE_UNWRAP: case XR_LIR_GENERATOR_NEW: case XR_LIR_STRING_RUNES:
         return !xr_lir_channel_endpoint(definition->type);
     case XR_LIR_CELL_READ:
         /* A read produces an independent snapshot, unless the verified
@@ -1038,7 +1038,7 @@ XR_FUNCDEF uint32_t xr_lir_landing_formal(const XrLirModule *module, uint32_t fu
     const XrLirFunctionData *f = &module->functions[function - 1];
     if (!f->defined || f->kind != XR_LIR_FUNCTION_DEFINITION || f->error ||
         (f->result != XR_LIR_ARRAY && f->result != XR_LIR_STRING && f->result != XR_LIR_MAP_STRING_I64) ||
-        !f->consumed_parameter_count || f->has_cleanups || f->closure.callable || f->test_error_boundary ||
+        !f->consumed_parameter_count || f->closure.callable || f->test_error_boundary ||
         f->value_count == UINT32_MAX) return 0;
     bool *scratch = members ? members : xr_calloc((size_t)f->value_count + 1, sizeof(*scratch));
     if (!scratch) return 0;

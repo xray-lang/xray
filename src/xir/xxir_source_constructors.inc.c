@@ -103,7 +103,7 @@ static bool source_constructor_return(SourceContext *ctx, AstNode *node) {
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "constructor return must be implicit or bare");
     SourceFunction *body = &ctx->bodies[ctx->function];
     if (body->frontier) {
-        if (!source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CLEANUP_LEAVE, XR_XIR_UNIT, {0}, {body->block_count}, 0, {0}}, NULL)) return false;
+        if (!source_leave(ctx, body->block_count, 0)) return false;
         body->frontier = 0;
         if (!begin_block(ctx)) return false;
     }
@@ -177,8 +177,9 @@ static bool source_constructor_declare(SourceContext *ctx, SourceName *owner, As
     XrXirNominalDeclaration *declaration = (XrXirNominalDeclaration *)&ctx->nominals.declarations[owner->index];
     if (declaration->kind == XR_XIR_NOMINAL_STRUCT) declaration->flags |= XR_XIR_NOMINAL_MODULE_LITERAL;
     uint32_t access = method->is_private ? XR_XIR_MEMBER_PRIVATE : method->is_protected ? XR_XIR_MEMBER_PROTECTED : XR_XIR_MEMBER_PUBLIC;
-    ctx->identities[index] = (XrXirFunctionIdentity) {owner->module, access ? 0 : declaration->exported, owner->index + 1, access, 0,
-        declaration->kind == XR_XIR_NOMINAL_CLASS ? XR_XIR_FUNCTION_NO_SUSPEND : 0, XR_XIR_CONSTRUCTOR, 0, 0, 0, 0, 0, 0};
+    ctx->identities[index] = (XrXirFunctionIdentity) {.module = owner->module, .exported = access ? 0 : declaration->exported,
+        .nominal_owner = owner->index + 1, .member_access = access,
+        .promises = declaration->kind == XR_XIR_NOMINAL_CLASS ? XR_XIR_FUNCTION_NO_SUSPEND : 0, .method_kind = XR_XIR_CONSTRUCTOR};
     SourceFunction *body = &ctx->bodies[index]; body->node = node; body->module = owner->module;
     if(!source_method_parameter_scope(ctx,node,&body->parameter_scope))return false;
     if (!source_nominal_function_scope(ctx,index,owner)) return false;

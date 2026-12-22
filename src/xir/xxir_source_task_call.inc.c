@@ -270,7 +270,7 @@ static bool source_task_invoke(SourceContext *ctx, AstNode *node, XrXirInstructi
         return false;
     if (body->error_context) {
         if (!source_error_edge(ctx, caught) || !source_handler_site(ctx,origin,caught.id)) return false;
-    } else if (!source_recipe_append(ctx, (XrXirInstruction) {XR_XIR_THROW, XR_XIR_UNIT, {caught.id, 0}, {0}, 0, {0}}, NULL))
+    } else if (!source_error_leaves(ctx, caught))
         return false;
     body->recipes[origin].instruction.targets[0]=body->block_count;
     if (!begin_block(ctx)) return false;

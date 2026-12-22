@@ -464,13 +464,16 @@ static void consumed_string_map_formals(void) {
 
 /* A last read of the sole Array field takes its own reference before
  * retiring the old record. The hold must test sharing after that drop.
- * Keep the original retirement when a sibling field, cleanup, or other
- * operation prevents this local proof. */
-/* The exit and the failure pads can print between two successful parts
- * of the edit. Read only the actual normal path from projection to backedge. */
-static char *record_edit_path(const char *grow) {
+ * Keep the original retirement when a sibling field or another operation
+ * prevents this local proof. */
+/* The exit, which reads the field as well, and the failure pads can print
+ * before or between the parts of the edit. Read only the actual normal path
+ * from the projection the push edits to the backedge. */
+static char *record_edit_path(const char *grow, const char *push) {
     Text path = {0};
-    const char *at = strstr(grow, "record_field");
+    const char *at = NULL;
+    for (const char *field = strstr(grow, "record_field"); field && field < push; field = strstr(field + 1, "record_field"))
+        at = field;
     CHECK(at);
     for (size_t limit = occurrences(grow, "\n  ^b"); limit; --limit) {
         const char *end = strstr(at, "\n  ^b");
@@ -499,7 +502,7 @@ static void record_push_order(const char *text, bool early) {
     char *grow = function_text(&printed, "func @f1_grow");
     const char *push = strstr(grow, "array_held_push");
     CHECK(push && !strstr(push + 1, "array_held_push"));
-    char *field = record_edit_path(grow);
+    char *field = record_edit_path(grow, push);
     push = strstr(field, "array_held_push");
     CHECK(push && field < push);
     const char *hold = strstr(field, "array_hold ");
@@ -530,19 +533,10 @@ static void record_push_cases(void) {
     record_push_order("struct Bag { items:Array<i64>; other:Array<i64> }\n"
         "fn grow(n:i64) { var b = Bag{items: [], other: [7]}\nvar i = 0\n"
         "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items), b.other[0]) }\ngrow(10)\n", false);
-    /* A registered cleanup keeps the complete unprojected Cell round trip. */
-    Text printed = held_program("struct Bag { items: Array<i64> }\n"
+    /* A cleanup is ordinary code behind the loop and keeps the early release. */
+    record_push_order("struct Bag { items: Array<i64> }\n"
         "fn grow(n:i64) { var b = Bag{items: []}\nvar i = 0\n"
-        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items))\ndefer { print(n) } }\ngrow(10)\n");
-    char *grow = function_text(&printed, "func @f1_grow");
-    char *field = record_edit_path(grow);
-    CHECK(field && !strstr(grow, "array_held_push"));
-    const char *retired = strstr(field, "array_cell_drop");
-    const char *drop = strstr(field, "value_drop ");
-    CHECK(retired && drop && retired < drop);
-    free(field);
-    free(grow);
-    free(printed.bytes);
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items))\ndefer { print(n) } }\ngrow(10)\n", true);
 }
 
 /* How often a type appears in the block heads of one printed body. */

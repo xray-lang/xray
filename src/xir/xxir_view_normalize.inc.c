@@ -134,11 +134,9 @@ static bool view_relocate_value(const XirViewRelocation *r,uint32_t *value) {
     *value=r->values[*value];
     return *value<(uint64_t)r->destination->parameter_count+r->destination->instruction_count;
 }
-static bool view_relocate_instruction(const XirViewRelocation *r,uint32_t *instruction,bool frontier) {
-    if (frontier && !*instruction) return true;
-    uint32_t index=*instruction-(frontier?1u:0u);
-    if (index>=r->source->instruction_count) return false;
-    *instruction=r->values[r->source->parameter_count+index]-r->source->parameter_count+(frontier?1u:0u);
+static bool view_relocate_instruction(const XirViewRelocation *r,uint32_t *instruction) {
+    if (*instruction>=r->source->instruction_count) return false;
+    *instruction=r->values[r->source->parameter_count+*instruction]-r->source->parameter_count;
     return true;
 }
 XR_FUNC XrXirStatus xir_compile_view_relocate(const XrXirCompileContext *context,const XirViewRelocation *r) {
@@ -169,11 +167,9 @@ XR_FUNC XrXirStatus xir_compile_view_relocate(const XrXirCompileContext *context
             if (op->immediate<0 || (uint64_t)op->immediate>UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
             uint32_t value=(uint32_t)op->immediate;if (!view_relocate_value(r,&value)) return XR_XIR_BAD_STRUCTURE;
             op->immediate=value;
-        } else if (op->op==XR_XIR_INVOKE_RESULT || op->op==XR_XIR_INVOKE_ERROR || op->op==XR_XIR_INVOKE_DISCARD ||
-            op->op==XR_XIR_CLEANUP_LEAVE || op->op==XR_XIR_CLEANUP_ERROR) {
-            bool frontier=op->op==XR_XIR_CLEANUP_LEAVE || op->op==XR_XIR_CLEANUP_ERROR;
+        } else if (op->op==XR_XIR_INVOKE_RESULT || op->op==XR_XIR_INVOKE_ERROR || op->op==XR_XIR_INVOKE_DISCARD) {
             if (op->immediate<0 || (uint64_t)op->immediate>UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
-            uint32_t value=(uint32_t)op->immediate;if (!view_relocate_instruction(r,&value,frontier)) return XR_XIR_BAD_STRUCTURE;
+            uint32_t value=(uint32_t)op->immediate;if (!view_relocate_instruction(r,&value)) return XR_XIR_BAD_STRUCTURE;
             op->immediate=value;
         }
     }
@@ -181,7 +177,6 @@ XR_FUNC XrXirStatus xir_compile_view_relocate(const XrXirCompileContext *context
 
         XrXirBlock *block=(XrXirBlock *)d->blocks+b;const XrXirBlock *old=s->blocks+b;
         block->first=r->boundaries[old->first];block->count=r->boundaries[old->first+old->count]-block->first;
-        if (!view_relocate_instruction(r,&block->frontier,true)) return XR_XIR_BAD_STRUCTURE;
     }
     return XR_XIR_OK;
 }

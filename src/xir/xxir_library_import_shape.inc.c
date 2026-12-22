@@ -113,6 +113,7 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
     case XR_XIR_CONCAT_STRING:
     case XR_XIR_STRING_COPY_BYTES: case XR_XIR_STRING_REPLACE:
     case XR_XIR_WRITE_STREAM:
+    case XR_XIR_CLEANUP_ENTER: case XR_XIR_CLEANUP_ENTER_ERROR: case XR_XIR_CLEANUP_EXIT: case XR_XIR_CLEANUP_ABANDON: case XR_XIR_UNWIND:
     case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP:
     case XR_XIR_CONTEXT_CAPTURE: case XR_XIR_CONTEXT_SPREAD:
     case XR_XIR_TASK_QUERY:
@@ -419,7 +420,7 @@ static XrXirStatus library_catalog_shape(const XrXirModule *m,
         XrXirStatus status = library_catalog_generic(m,generic);
         if (status != XR_XIR_OK) return status;
         if((fn->result!=XR_XIR_UNIT&&!library_catalog_type(m,generic,fn->result)) ||
-            d->functions[f].cleanup_owner ||
+            
             (!d->functions[f].nominal_owner && d->functions[f].method_kind!=XR_XIR_NON_MEMBER) ||
             (d->functions[f].nominal_owner && d->functions[f].method_kind!=XR_XIR_CONSTRUCTOR &&
              d->functions[f].method_kind!=XR_XIR_MEMBER_HELPER &&

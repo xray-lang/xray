@@ -246,7 +246,7 @@ static bool source_catch_dispatch(SourceContext *ctx,const SourceCatchDispatch *
         if (body->error_context) {
             if (!source_error_edge(ctx,error)) return false;
             route->propagation_edge=body->error_context->edges;
-        } else if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_THROW,XR_XIR_UNIT,{error.id},{0},0,{0}},NULL)) return false;
+        } else if (!source_error_leaves(ctx,error)) return false;
     }
     return true;
 }

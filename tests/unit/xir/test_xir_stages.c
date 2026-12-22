@@ -1008,7 +1008,7 @@ static void error_filter_guards(void) {
             {"entry", 5, NULL, 0, XR_XIR_I64, &entry_block, 1, entry_ops, 2, NULL, 0,.error_type=XR_XIR_NEVER}, function};
         uint32_t dependency = 0;
         XrXirSourceModule modules[] = {{"alpha", 5, NULL, 0, 0, 0,XR_XIR_MODULE_FRESH_STORAGE}, {"root", 4, &dependency, 1, 1, 0,XR_XIR_MODULE_FRESH_STORAGE}};
-        XrXirFunctionIdentity identities[] = {{0, 0, 0, 0, 0, 0, XR_XIR_NON_MEMBER, 0, 0,.native_callable=0}, {1, 0, 0, 0, 0, 0, XR_XIR_NON_MEMBER, 0, 0,.native_callable=0}, {1, 0, 0, 0, 0, 0, XR_XIR_NON_MEMBER, 0, 0,.native_callable=0}, {1, 0, 0, 0, 0, 0, XR_XIR_NON_MEMBER, 0, 0,.native_callable=0}};
+        XrXirFunctionIdentity identities[] = {{0}, {.module=1}, {.module=1}, {.module=1}};
         XrXirDeclarations declarations = {.modules=modules, .module_count=2, .functions=identities, .slots=NULL, .slot_count=0, .literals=NULL, .literal_count=0, .root_module=1, .entry_function=2, .implementations=NULL, .map_literals=NULL, .map_literal_count=0};
         XrXirModule module = {XR_XIR_BUILT, functions, 4, &declarations, NULL, &types, NULL, XR_XIR_PROGRAM, NULL};
         if (mode == 1) ops[2].args[0] = 1;
@@ -1050,7 +1050,7 @@ static void split_block_packets(const XrXirArtifact *checked) {
     XrXirArtifact *decoded = NULL;
     CHECK(xr_xir_compile_checked_write(checked, &packet, NULL) == XR_XIR_OK);
     CHECK(xr_xir_compile_checked_read(&stage_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
-    CHECK(xr_xir_compile_artifact_module(decoded)->functions[0].blocks[1].frontier == 0);
+    CHECK(xr_xir_compile_artifact_module(decoded)->functions[0].blocks[1].unwind == 0);
     xr_xir_compile_artifact_free(decoded); decoded = NULL;
     const XrXirModule *module = xr_xir_compile_artifact_module(checked);
     CHECK(module->function_count == 1);
@@ -1093,7 +1093,7 @@ static void split_block_packets(const XrXirArtifact *checked) {
     CHECK(!memcmp(packet.bytes + error_offset, word, sizeof(word)));
     for (uint32_t b = 0; b < function->block_count; ++b) {
         const XrXirBlock *block = &function->blocks[b];
-        uint32_t fields[] = {block->first, block->count, block->frontier};
+        uint32_t fields[] = {block->first, block->count, block->unwind};
         for (unsigned field = 0; field < 3; ++field) {
             stage_packet_word(word, fields[field]);
             CHECK(!memcmp(packet.bytes + blocks + b * 12 + field * 4, word, sizeof(word)));
@@ -1107,8 +1107,9 @@ static void split_block_packets(const XrXirArtifact *checked) {
     CHECK(!memcmp(packet.bytes + copied, word, sizeof(word)));
     stage_packet_word(word, function->instructions[6].args[0]);
     CHECK(!memcmp(packet.bytes + copied + 8, word, sizeof(word)));
+    /* An unwind word is one plus a block: one is the entry, four names none. */
     const struct { size_t offset; uint8_t value; } attacks[] = {
-        {blocks + 8, 2}, {blocks + 12 + 8, 1}, {blocks + 24 + 8, 2},
+        {blocks + 8, 1}, {blocks + 12 + 8, 4}, {blocks + 24 + 8, 1},
         {blocks + 12, 2}, {blocks + 24 + 4, 3}, {branch + 20, 3}, {divide, XR_XIR_COPY}, {copied + 8, 3}};
     for (size_t i = 0; i < sizeof(attacks) / sizeof(attacks[0]); ++i) {
         uint8_t saved = packet.bytes[attacks[i].offset];
@@ -1131,7 +1132,7 @@ static void split_block_packets(const XrXirArtifact *checked) {
         uint8_t *row = legacy + blocks + b * 16;
         memcpy(row, packet.bytes + blocks + b * 12, 8);
         stage_packet_word(row + 8, 0);
-        stage_packet_word(row + 12, function->blocks[b].frontier);
+        stage_packet_word(row + 12, function->blocks[b].unwind);
     }
     memcpy(legacy + blocks + 48, packet.bytes + blocks + 36, packet.length - blocks - 36);
     split_block_reject(legacy, length);
@@ -1160,7 +1161,7 @@ static void split_block_structure(void) {
             {XR_XIR_RETURN, XR_XIR_UNIT, {6}, {0}, 0, {0}}};
         XrXirFunction function = {"split", 5, NULL, 0, XR_XIR_I64, blocks, 3, ops, 8, NULL, 0,.error_type=XR_XIR_NEVER};
         XrXirModule module = {XR_XIR_BUILT, &function, 1, NULL, NULL, NULL, NULL, XR_XIR_PROGRAM, NULL};
-        if (mode >= 1 && mode <= 3) blocks[mode - 1].frontier = 1;
+        if (mode >= 1 && mode <= 3) blocks[mode - 1].unwind = mode == 2 ? 1 : 4;
         if (mode == 4) ops[2].targets[0] = 3;
         if (mode == 5) ops[4].type = XR_XIR_BOOL;
         if (mode == 6) ops[5] = ops[6];
@@ -1171,7 +1172,7 @@ static void split_block_structure(void) {
         CHECK(mode ? status != XR_XIR_OK && !checked : status == XR_XIR_OK);
         if (!mode) {
             CHECK(xr_xir_compile_lower(checked, &fixture_target, NULL, &lowered, NULL) == XR_XIR_OK);
-            CHECK(xr_xir_compile_artifact_module(lowered)->functions[0].blocks[1].frontier == 0);
+            CHECK(xr_xir_compile_artifact_module(lowered)->functions[0].blocks[1].unwind == 0);
             split_block_packets(checked);
             xr_xir_compile_artifact_free(lowered);
             xr_xir_compile_artifact_free(checked);

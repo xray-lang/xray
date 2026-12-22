@@ -116,7 +116,7 @@ static bool storage_call_no_panic(XirStorageFlow *flow, const XirExecutionSite *
         }
         for (uint32_t c = 0; c < row->call_count && storage_step(flow); ++c) {
             uint32_t point = row->calls[c];
-            if (storage_cleanup_exit(row->operations[point].op)) continue;
+            if (storage_function_exit(row->operations[point].op)) continue;
             if (row->operations[point].op != XR_XIR_CALL) goto done;
             bool found = false;
             for (uint32_t s = row->site_heads[point]; s != UINT32_MAX; s = flow->sites[s].next) {

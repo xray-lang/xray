@@ -1,0 +1,12 @@
+final class Gate {
+    private _busy: Atomic<bool>
+    init() { this._busy = Atomic<bool>(true) }
+    tryOther(other: Gate) {
+        defer { other._busy.store(false, Ordering.Release) }
+    }
+    busy() -> bool { return this._busy.load(Ordering.Acquire) }
+}
+const gate = Gate()
+const other = Gate()
+gate.tryOther(other)
+print(other.busy())

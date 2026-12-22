@@ -163,10 +163,6 @@ static void finish_sleep(void *context) {
 static void spill_sleep(void *context) {
     (void)xrt_native_sleep_spill(64, context, 1);
 }
-static void raise_guarded_sleep(void *context) {
-    xrt_native_sleep_fail(*(XrtSleepFailure *)context);
-}
-
 typedef struct SleepWinnerProbe {
     Clock *clock;
     XrtTaskHandle task;
@@ -178,8 +174,7 @@ static XrtTaskStep late_cancel_worker(void *context,uint32_t worker,const int64_
     SleepWinnerProbe *probe=context;
     XrtScheduler *scheduler=xrt_execution_tasks();
     XrtSleepWait token={0};
-    XrtSleepFailure saved={0};
-    CHECK(!xrt_native_sleep_guard_begin(2,&token,&saved,false,0) && token.ready);
+    CHECK(!xrt_native_sleep_begin(2,&token,1) && token.ready);
     probe->clock->now+=2*MS;
     xrt_sched_timer_step(scheduler,false);
     bool ready=false;
@@ -187,46 +182,39 @@ static XrtTaskStep late_cancel_worker(void *context,uint32_t worker,const int64_
     OK(xrt_sched_poll(scheduler,token.ready,&ready,&result));
     CHECK(ready && result.kind==XRT_TASK_VALUE);
     OK(xrt_sched_cancel(scheduler,probe->task,1));
-    CHECK(!xrt_native_sleep_guard_resume(&token,result,&saved,0) && !token.operation);
+    CHECK(!xrt_native_sleep_finish(&token,1) && !token.operation);
     /* The winning timer leaves a later request for the next unmasked check. */
-    CHECK(!xrt_native_sleep_guard_begin(0,&token,&saved,true,0));
-    CHECK(xrt_native_sleep_guard_begin(0,&token,&saved,false,0));
-    CHECK(saved.cancelled && saved.source == 1);
+    bool mask=xrt_native_task_mask_cleanup();
+    CHECK(!xrt_native_task_checkpoint_status(1));
+    xrt_native_task_restore_cleanup_mask(mask);
+    CHECK(xrt_native_task_checkpoint_status(1)==XRT_STATUS_CANCEL);
+    XrtExecutionFailure failure={0};
+    xrt_exec_take(xrt_exec_current(),&failure);
+    CHECK(failure.kind==XRT_FAILURE_VALUE && failure.detail.value.status==XR_XIR_VALUE_CANCELLED &&
+        failure.detail.value.source_id==1);
+    xrt_execution_failure_drop(&failure);
     return (XrtTaskStep){.result={.value=42}};
 }
 
-static void guarded_sleep_outcomes(Clock *clock,XrtScheduler *scheduler) {
-    /* The issuing scope is only compared, so any distinct address names it. */
-    static char issuer_storage;
-    XrtTaskHandle issuer = (XrtTaskHandle)(void *)&issuer_storage;
+static void sleep_outcomes(Clock *clock,XrtScheduler *scheduler) {
     const XrtBillingStats before=xrt_billing_owner_stats(scheduler->billing);
     const size_t cached=xrt_sched_meta_held(scheduler);
     XrtSleepWait token={0};
-    XrtSleepFailure saved={0};
     XrtTaskResult result={0};
-    XrtExecutionFailure failure={0};
-    CHECK(!xrt_native_sleep_guard_begin(0,&token,&saved,false,0) && !token.ready);
-    CHECK(!xrt_native_sleep_guard_begin(-1,&token,&saved,false,1) && !token.ready);
+    CHECK(!xrt_native_sleep_begin(0,&token,1) && !token.ready);
+    CHECK(!xrt_native_sleep_begin(-1,&token,1) && !token.ready);
 
-    CHECK(!xrt_native_sleep_guard_begin(8,&token,&saved,false,0) && token.ready);
-    CHECK(xrt_native_sleep_guard_resume(&token,(XrtTaskResult){.kind=XRT_TASK_CANCELLED,.source_id=1,.cancel_scope=issuer},&saved,0));
-    CHECK(!token.ready && !xrt_sched_timer_pending(scheduler));
-    CHECK(!xrt_execution_task_guard(raise_guarded_sleep,&saved,&failure));
-    CHECK(failure.kind==XRT_FAILURE_VALUE && failure.detail.value.status==XR_XIR_VALUE_CANCELLED &&
-        failure.detail.value.source_id==1 && failure.detail.value.cancel_scope==issuer);
-    xrt_execution_failure_drop(&failure);
-
-    CHECK(!xrt_native_sleep_guard_begin(8,&token,&saved,true,1) && token.ready);
+    CHECK(!xrt_native_sleep_begin(8,&token,1) && token.ready);
     xrt_billing_owner_fail_after(scheduler->billing,0);
     VM_FATAL(xrt_native_sleep_spill(64,&token,1), SLEEP_OOM);
     xrt_native_sleep_drop(&token);
     xrt_billing_owner_fail_after(scheduler->billing,SIZE_MAX);
     CHECK(!token.ready && !xrt_sched_timer_pending(scheduler));
 
-    CHECK(!xrt_native_sleep_guard_begin(8,&token,&saved,false,1) && token.ready);
+    CHECK(!xrt_native_sleep_begin(8,&token,1) && token.ready);
     clock->stopped=true;
     OK(xrt_sched_await(scheduler,token.ready,&result));
-    VM_FATAL(xrt_native_sleep_guard_resume(&token,result,&saved,1), SLEEP_CLOCK);
+    VM_FATAL(xrt_native_sleep_finish(&token,1), SLEEP_CLOCK);
     xrt_native_sleep_drop(&token);
     clock->stopped=false;
     CHECK(!token.ready && !xrt_sched_live(scheduler) && !xrt_sched_timer_pending(scheduler));
@@ -244,7 +232,6 @@ static void parked_sleep_outcomes(Clock *clock, XrtScheduler *scheduler) {
     size_t cached = xrt_sched_meta_held(scheduler);
     size_t live = xrt_sched_live(scheduler);
     XrtSleepWait token = {0};
-    XrtSleepFailure saved = {0};
     XrtTaskResult result = {0};
     uint64_t start = clock->now;
     CHECK(!xrt_sched_has_runnable(scheduler));
@@ -268,7 +255,7 @@ static void parked_sleep_outcomes(Clock *clock, XrtScheduler *scheduler) {
     xrt_native_sleep_finish(&token, 1);
     CHECK(!token.ready && clock->now == start + 2 * MS && !xrt_sched_has_runnable(scheduler));
 
-    CHECK(!xrt_native_sleep_guard_park_begin(8, &token, &saved, true, 1));
+    CHECK(!xrt_native_sleep_park_begin(8, &token, 1));
     xrt_billing_owner_fail_after(scheduler->billing, 0);
     VM_FATAL(xrt_native_sleep_spill(64,&token,1), SLEEP_OOM);
     xrt_native_sleep_drop(&token);
@@ -276,7 +263,7 @@ static void parked_sleep_outcomes(Clock *clock, XrtScheduler *scheduler) {
     CHECK(!token.ready && !xrt_sched_timer_pending(scheduler));
 
     clock->now = 0;
-    VM_FATAL(xrt_native_sleep_guard_park_begin(8, &token, &saved, false, 1), SLEEP_CLOCK);
+    VM_FATAL(xrt_native_sleep_park_begin(8, &token, 1), SLEEP_CLOCK);
     clock->now = start + 2 * MS;
     xrt_native_sleep_park_begin(2, &token, 1);
     OK(xrt_sched_await(scheduler, token.ready, &result));
@@ -331,7 +318,7 @@ static void sleep_contract(void *context) {
     CHECK(!xrt_sched_live(scheduler) && !token.ready && !xrt_sched_timer_pending(scheduler));
     CHECK(after.bytes - xrt_sched_meta_held(scheduler) == before.bytes - cached &&
         after.blocks == before.blocks);
-    guarded_sleep_outcomes(clock,scheduler);
+    sleep_outcomes(clock,scheduler);
     parked_sleep_outcomes(clock,scheduler);
     start_sleep(&token);
     clock->stopped = true;

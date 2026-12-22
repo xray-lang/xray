@@ -195,11 +195,23 @@ typedef struct SourceInstructionRecipe {
     SourceRootValue root;
     XrXirSourceDebugPoint debug;
     uint32_t lexical_scope, lexical_statement, lexical_parent_statement;
+    /* One plus the frontier that this exit returns to, or zero. The cleanups
+     * registered above it are copied in front of the target at emission. */
+    uint32_t leave;
+    bool crosses; /* This jump ends every scope that its target is not in. */
+    /* One plus the error value that this exit carries to a handler, or zero. */
+    uint32_t error;
 } SourceInstructionRecipe;
 typedef struct SourceLexicalInstruction {
     uint32_t scope,statement,parent_statement;
+    bool crosses;
 } SourceLexicalInstruction;
-typedef struct SourceBlockRecipe { XrXirBlock block; uint32_t owner, identity, runtime; } SourceBlockRecipe;
+typedef struct SourceBlockRecipe {
+    XrXirBlock block;
+    uint32_t frontier, owner, identity, runtime;
+    struct SourceCleanupCopy *copy; /* The copied cleanup that this block is part of. */
+    bool unwinding; /* Leads from one cleanup of a cancelled wait to the next. */
+} SourceBlockRecipe;
 typedef struct SourceRecipeStorage { struct SourceRecipeStorage *next; } SourceRecipeStorage;
 typedef struct SourceThrowRecipe {
     struct SourceThrowRecipe *next;
@@ -229,6 +241,7 @@ typedef struct SourcePendingError {
     uint32_t argument_count;
     bool asserted;
     SourceTryRegion *try_region;
+    bool cleanup;
 } SourcePendingError;
 typedef enum SourceInitializerState {
     SOURCE_INITIALIZER_UNPREPARED,
@@ -258,6 +271,32 @@ typedef struct SourceLexicalEvent {
     XirLexicalEvent event;
     uint32_t offset;
 } SourceLexicalEvent;
+
+/* A registered cleanup and the blocks built from its body. The blocks and
+ * recipes are contiguous. `exit` ends the body, or is UINT32_MAX when control
+ * never reaches its end. */
+typedef struct SourceCleanup {
+    struct SourceCleanup *next;
+    uint32_t marker, parent;
+    uint32_t first_block, block_count, first, count, exit;
+    uint32_t scope; /* The lexical scope that registered it. */
+    /* Where its first copy starts, or UINT32_MAX when no exit runs it. */
+    uint32_t copy_block, copy_first;
+    uint32_t unit_return; /* The block that returns nothing behind it. */
+    /* The copied cleanup that registered it, or NULL for the function itself. */
+    struct SourceCleanupCopy *within;
+    /* A task scope does not run its template for a cancelled wait. This block
+     * joins the group instead, and that jump follows a join without an error.
+     * UINT32_MAX for every other cleanup and when nothing in the scope waits. */
+    uint32_t unwind_join, unwind_jump;
+    uint32_t unwind; /* Where a cancelled wait behind it continues, once known. */
+} SourceCleanup;
+
+/* A copied cleanup owns its scopes, bindings and full expressions. Their
+ * identities carry this bit and index the tables of their function. */
+#define SOURCE_LEXICAL_COPY UINT32_C(0x80000000)
+typedef struct SourceScopeCopy { uint32_t original, parent; } SourceScopeCopy;
+typedef struct SourceBindingCopy { uint32_t original, scope, value; } SourceBindingCopy;
 
 typedef struct SourceLexicalTemporary {
     /* Each enclosing emitter saves its own pair across nested expression
@@ -291,6 +330,12 @@ typedef struct SourceFunction {
     uint32_t type_capacity;
     SourceBlockRecipe *blocks;
     uint32_t block_count, block_capacity, frontier, lexical_depth;
+    SourceCleanup *cleanups;
+    uint32_t cleanup_depth; /* Nonzero while a cleanup body is being built. */
+    SourceScopeCopy *scope_copies;
+    SourceBindingCopy *binding_copies;
+    uint32_t scope_copy_count, scope_copy_capacity, binding_copy_count, binding_copy_capacity;
+    uint32_t statement_copies;
     SourceBlockReference current_block;
     SourceInstructionRecipe *recipes;
     SourceRecipeStorage *recipe_storage;
@@ -347,7 +392,7 @@ typedef struct SourceTaskScope {
     XrXirType body_error;
     XrXirType child_error;
     uint32_t begin,mode;
-    uint32_t frontier;
+    uint32_t frontier, outer; /* With this scope's cleanup, and without it. */
     SourceErrorContext *error_context;
 } SourceTaskScope;
 struct SourceErrorEdge {
@@ -1117,7 +1162,7 @@ static bool begin_block(SourceContext *ctx) {
         if (!source_copy_bytes(ctx, NULL, blocks, body->blocks, body->block_count * sizeof(*blocks))) return false;
         body->blocks = blocks; body->block_capacity = capacity;
     }
-    body->blocks[body->block_count] = (SourceBlockRecipe){{.first=body->count,.frontier=body->frontier},ctx->function,body->block_count,body->block_count};
+    body->blocks[body->block_count] = (SourceBlockRecipe){{.first=body->count},body->frontier,ctx->function,body->block_count,body->block_count,NULL,false};
     body->current_block=(SourceBlockReference){ctx->function,body->block_count};
     ++body->block_count;
     --ctx->remaining_blocks; ctx->returned = false; return true;
@@ -1161,7 +1206,7 @@ static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, Source
         ctx->debug_function == ctx->function ? ctx->debug_point
                                              : (XrXirSourceDebugPoint) {.flags = 0},
         lexical_scope.index,
-        body->lexical_temporary.statement, body->lexical_temporary.parent_statement};
+        body->lexical_temporary.statement, body->lexical_temporary.parent_statement, 0, false, 0};
     body->recipes[body->count].debug.environment=environment;
     if (ctx->debug_function==ctx->function && ctx->debug_entry && (op.op!=XR_XIR_JUMP || ctx->debug_jump_entry)) {
         body->recipes[body->count].debug.flags=XR_XIR_SOURCE_DEBUG_ENTRY;
@@ -1181,6 +1226,18 @@ static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, Source
             body->recipes[input - parameters].root.peer = construct ? own : op.args[0];
     }
     ++body->count; ++body->blocks[body->current_block.identity].block.count; --ctx->remaining_instructions;
+    return true;
+}
+/* End the block by an exit to TARGET that first runs the cleanups registered
+ * above FRONTIER. */
+static bool source_leave(SourceContext *ctx, uint32_t target, uint32_t frontier) {
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    if (!source_recipe_append(ctx, (XrXirInstruction){.op=XR_XIR_JUMP, .type=XR_XIR_UNIT, .targets={target}}, NULL))
+        return false;
+    if (body->frontier != frontier) {
+        body->recipes[body->count - 1].leave = frontier + 1;
+        body->recipes[body->count - 1].crosses = true;
+    }
     return true;
 }
 #include "xxir_source_typed_body.inc.c"
@@ -1287,7 +1344,6 @@ static bool source_declaration_exported(SourceContext *ctx, const SourceName *na
         return name->index < ctx->function_count && ctx->identities &&
             ctx->identities[name->index].exported != 0 &&
             !ctx->identities[name->index].nominal_owner &&
-            !ctx->identities[name->index].cleanup_owner &&
             ctx->identities[name->index].method_kind == XR_XIR_NON_MEMBER;
     case SOURCE_NOMINAL:
         return name->index < ctx->nominals.count && ctx->nominals.declarations &&
@@ -3038,7 +3094,7 @@ static bool source_explicit_reference(SourceContext *ctx, AstNode *node, SourceE
 static bool source_comptime_expression(SourceContext *ctx,AstNode *node,SourceExpectedType expected,SourceValue *value);
 static bool source_closure(SourceContext *ctx, AstNode *node, SourceExpectedType expected, SourceValue *value);
 static bool source_defer(SourceContext *ctx, AstNode *node);
-static bool source_register_cleanup(SourceContext *,AstNode *,AstNode *,bool);
+static bool source_provide_cleanup(SourceContext *,AstNode *);
 static bool source_task_scope(SourceContext *ctx,AstNode *node);
 static bool source_task_scope_transfer(SourceContext *ctx,AstNode *node,uint32_t frontier);
 static bool source_select(SourceContext *ctx,AstNode *node);
@@ -3614,22 +3670,22 @@ static bool source_loop_exit(SourceContext *ctx, AstNode *node) {
     bool stop = node->type == AST_BREAK_STMT;
     const char *label = source_loop_exit_label(node);
     SourceLoop *loop = source_loop_target(ctx, node, ctx->loop, label);
-    if (!loop) return source_loop_exit_failure(ctx, node, ctx->identities[ctx->function].cleanup_owner != 0, label);
+    if (!loop) return source_loop_exit_failure(ctx, node, ctx->bodies[ctx->function].cleanup_depth != 0, label);
     uint32_t target = loop->frontier;
     if(!source_task_scope_transfer(ctx,node,target))return false;
     SourcePatch **head = stop ? &loop->breaks : &loop->continues;
     SourcePatch *patch = source_alloc(ctx, 1, sizeof(*patch)); if (!patch) return false;
     *patch = (SourcePatch) {*head, ctx->bodies[ctx->function].count}; *head = patch;
     ctx->returned = true;
-    bool leaving = ctx->bodies[ctx->function].frontier != target;
+    if (ctx->bodies[ctx->function].frontier != target) return source_leave(ctx, 0, target);
     XirLexicalEvent event = {.kind=stop ? XIR_LEXICAL_BREAK : XIR_LEXICAL_CONTINUE,
         .scope=ctx->bodies[ctx->function].typed_scope.index,
         .target=loop->lexical_scope.index, .binding=UINT32_MAX, .value=UINT32_MAX,
-        .target_frontier=target, .statement=ctx->debug_point.statement};
-    if (!source_lexical_event(ctx, event)) return false;
-    return source_recipe_record(ctx, (XrXirInstruction) {leaving ? XR_XIR_CLEANUP_LEAVE : XR_XIR_JUMP,
-        XR_XIR_UNIT, {0}, {0}, leaving ? target : 0, {0}}, NULL);
+        .statement=ctx->debug_point.statement};
+    return source_lexical_event(ctx, event) &&
+        source_recipe_record(ctx, (XrXirInstruction) {.op=XR_XIR_JUMP, .type=XR_XIR_UNIT}, NULL);
 }
+#include "xxir_source_cleanup.inc.c"
 #include "xxir_source_iteration.inc.c"
 #include "xxir_source_json_record_array.inc.c"
 #include "xxir_source_json_record_decode.inc.c"
@@ -4366,19 +4422,6 @@ static bool source_capture_parameters(SourceContext *ctx, AstNode *node, const S
             if(!source_hir_value_declared(ctx,node,symbol,(SourceValue){.id=UINT32_MAX,.type=XR_XIR_UNIT,.place={0}}))return false;
             continue;
         }
-        if (p->source->construction && ctx->identities[ctx->function].cleanup_owner) {
-            symbol->construction = true; body->constructor_captured = true; body->constructor_shared = true;
-            uint32_t count = xr_xir_type_node(&ctx->types, symbol->type)->nominal.field_count;
-            body->constructor_places = count ? source_alloc(ctx, count, sizeof(*body->constructor_places)) : NULL;
-            if (count && !body->constructor_places) return false;
-            if (count) body->root_capture_names[p->index] = p->source->name;
-            for (uint32_t f = 0; f < count; ++f) {
-                body->constructor_places[f] = p->index + f;
-                if (!source_constructor_storage_type(ctx, symbol->type, f, &body->parameters[p->index + f])) return false;
-            }
-            XrHirBodyBinding binding={0};if(!source_hir_binding_register(ctx,symbol,&binding))return false;
-            continue;
-        }
         body->root_capture_names[p->index] = p->source->name;
         body->root_captures[p->index] = p->source->inferred && !p->source->construction;
         XrXirType type = symbol->type;
@@ -4396,7 +4439,6 @@ static bool source_capture_parameters(SourceContext *ctx, AstNode *node, const S
     return true;
 }
 #include "xxir_source_closure_parameters.inc.c"
-#include "xxir_source_cleanup.inc.c"
 /* Inside its own body a nested declaration is the closure value rebuilt from the
  * body's captures, so recursion needs no extra capture and no cell. */
 static bool source_closure_self(SourceContext *ctx, AstNode *node, const SourceCaptureScan *scan,
@@ -4603,7 +4645,7 @@ static bool source_initialization_prepare(SourceContext *ctx,uint32_t function) 
     if (ctx->bodies[function].initializer_state==SOURCE_INITIALIZER_PREPARING)
         return source_fail(ctx,ctx->bodies[function].node,XR_XIR_BAD_TYPE,
             "initialization error contract is not ready for this callable");
-    SourceComptimeScope saved=source_comptime_scope(ctx);
+    SourceEmissionScope saved=source_emission_scope(ctx);
     XrXirSourceDebugPoint debug_point=ctx->debug_point;
     uint32_t debug_function=ctx->debug_function;
     bool debug_entry=ctx->debug_entry,debug_jump_entry=ctx->debug_jump_entry,ok=false;
@@ -4631,7 +4673,7 @@ static bool source_initialization_prepare(SourceContext *ctx,uint32_t function) 
     if (!finish_body(ctx)) goto done;
     ctx->bodies[function].initializer_state=SOURCE_INITIALIZER_PREPARED;ok=true;
 done:
-    source_comptime_restore(ctx,&saved);ctx->debug_point=debug_point;ctx->debug_function=debug_function;
+    source_emission_restore(ctx,&saved);ctx->debug_point=debug_point;ctx->debug_function=debug_function;
     ctx->debug_entry=debug_entry;ctx->debug_jump_entry=debug_jump_entry;return ok;
 }
 static bool source_json_parse_readers(SourceContext *ctx) {

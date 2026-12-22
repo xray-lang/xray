@@ -224,7 +224,7 @@ static const SourceName *source_json_array_reader(SourceContext *ctx, const char
         const XrXirFunction *reader = &ctx->functions[scanner->index];
         const XrXirFunctionIdentity *identity = &ctx->identities[scanner->index];
         if (identity->module + 1 == ctx->json_parse_module && !identity->nominal_owner && !identity->native_callable &&
-            !identity->capture_owner && !identity->cleanup_owner && !identity->promises &&
+            !identity->capture_owner && !identity->promises &&
             !ctx->generics[scanner->index].parameter_count && reader->parameter_count == 1 && reader->parameters &&
             reader->parameters[0] == input && reader->result == output && !reader->consume_parameter_count &&
             !reader->escaping_parameter_count && reader->error_type == error)
@@ -296,7 +296,7 @@ static bool source_json_parse_scalar_map_array(SourceContext *ctx, AstNode *node
     const XrXirFunction *declaration = &ctx->functions[id];
     const XrXirFunctionIdentity *identity = &ctx->identities[id];
     if (identity->module + 1 != ctx->json_parse_module || identity->nominal_owner || identity->native_callable ||
-        identity->capture_owner || identity->cleanup_owner || identity->promises || ctx->generics[id].parameter_count ||
+        identity->capture_owner || identity->promises || ctx->generics[id].parameter_count ||
         declaration->parameter_count != 3 || !declaration->parameters || declaration->parameters[0] != bytes_type ||
         declaration->parameters[1] != index_type || declaration->parameters[2] != XR_XIR_I64 ||
         declaration->consume_parameter_count || declaration->escaping_parameter_count ||

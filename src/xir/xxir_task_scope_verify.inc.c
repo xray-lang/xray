@@ -50,9 +50,11 @@ static XrXirStatus task_scope_shape(const XrXirFunction *function,const XrXirIns
             !xr_xir_error_bound_accepts(module->types,child->result,group->result))return XR_XIR_BAD_TYPE;
     }
     if(op->op==XR_XIR_SCOPE_BEGIN&&op->immediate!=0&&op->immediate!=2)return XR_XIR_BAD_STRUCTURE;
-    if(op->op==XR_XIR_SCOPE_JOIN&&op->immediate!=0&&op->immediate!=1)return XR_XIR_BAD_STRUCTURE;
+    if(op->op==XR_XIR_SCOPE_JOIN&&(op->immediate<0||op->immediate>2))return XR_XIR_BAD_STRUCTURE;
     return XR_XIR_OK;
 }
+/* A block has two states: its whole code ran, or a cancelled wait in it ended
+ * early. A join that is interrupted has not taken its group. */
 typedef struct TaskScopeScratch {uint32_t *queue;unsigned char *seen;uint32_t states;} TaskScopeScratch;
 static XrXirStatus task_scope_between(const Graph *graph,const XrXirFunction *function,
     const uint32_t points[3],TaskScopeScratch *scratch,XrCompileRequestControl *control) {
@@ -64,9 +66,10 @@ static XrXirStatus task_scope_between(const Graph *graph,const XrXirFunction *fu
     uint32_t front=0,count=1;scratch->queue[0]=scratch->states;bool reached=false;
     while(front<count) {
         XrXirStatus status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
-        uint32_t state=scratch->queue[front++],block=state==scratch->states?graph->owner[use]:state;
+        uint32_t state=scratch->queue[front++],blocks=function->block_count;
+        uint32_t block=state==scratch->states?graph->owner[use]:state%blocks;
         const XrXirBlock *range=function->blocks+block;
-        uint32_t end=state==scratch->states?use:range->first+range->count;
+        uint32_t end=state==scratch->states?use:range->first+range->count-(state>=blocks);
         bool found=false;
         for(uint32_t i=end;i>range->first;) {
             --i;status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
@@ -86,7 +89,7 @@ static XrXirStatus task_scope_between(const Graph *graph,const XrXirFunction *fu
         bool predecessor=false;
         for(uint32_t edge=graph->head[block];edge!=UINT32_MAX;edge=graph->next[edge]) {
             status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
-            uint32_t incoming=graph->predecessor[edge];predecessor=true;
+            uint32_t incoming=graph->predecessor[edge]+(edge<graph->unwind_edges?0:blocks);predecessor=true;
             if(scratch->seen[incoming])continue;
             scratch->seen[incoming]=1;scratch->queue[count++]=incoming;
         }
@@ -94,41 +97,38 @@ static XrXirStatus task_scope_between(const Graph *graph,const XrXirFunction *fu
     }
     return reached?XR_XIR_OK:XR_XIR_BAD_VALUE;
 }
-/* A typed error cannot escape through an untyped normal control transfer.
- * Reuse the same backward CFG witness, accepting any real join of this group. */
-static XrXirStatus task_scope_exit_closed(const Graph *graph,const XrXirFunction *function,
-    VerifyContext *context,uint32_t instruction,TaskScopeScratch *scratch) {
-    const XrXirInstruction *op=function->instructions+instruction;
-    if(op->op!=XR_XIR_RETURN&&op->op!=XR_XIR_CLEANUP_LEAVE&&op->op!=XR_XIR_CLEANUP_ERROR)return XR_XIR_OK;
-    uint32_t frontier=function->blocks[graph->owner[instruction]].frontier,steps=0;
-    while(frontier) {
-        XrXirStatus status=xir_receive_step(context->control,&steps);if(status!=XR_XIR_OK)return status;
-        if(frontier>function->instruction_count||function->instructions[frontier-1].op!=XR_XIR_CLEANUP_REGISTER)
-            return XR_XIR_BAD_STRUCTURE;
-        if(op->op==XR_XIR_RETURN||(uint64_t)op->immediate<frontier)
-            for(uint32_t root=0;root<function->instruction_count;++root) {
-                status=xir_receive_step(context->control,&steps);if(status!=XR_XIR_OK)return status;
-                const XrXirInstruction *begin=function->instructions+root;
-                if(begin->op!=XR_XIR_SCOPE_BEGIN||function->blocks[graph->owner[root]].frontier!=frontier)continue;
-                const XrXirTypeNode *type=xr_xir_type_node(context->module->types,begin->type);
-                if(!type||type->kind!=XR_XIR_TYPE_TASK)return XR_XIR_BAD_TYPE;
-                if(type->result==XR_XIR_NEVER)continue;
-                if(op->op==XR_XIR_CLEANUP_ERROR) {
-                    uint32_t target=op->targets[0];
-                    if(target>=function->block_count||!function->blocks[target].count)return XR_XIR_BAD_STRUCTURE;
-                    const XrXirInstruction *landing=function->instructions+function->blocks[target].first;
-                    if(landing->op!=XR_XIR_INVOKE_ERROR||landing->type!=XR_XIR_ERROR||
-                        landing->immediate!=instruction)return XR_XIR_BAD_TYPE;
-                    continue;
-                }
-                status=task_scope_between(graph,function,(uint32_t[]){root,UINT32_MAX,instruction},scratch,context->control);
-                if(status!=XR_XIR_OK)return status;
+/* A group outlives no exit of its function: every way out of the scope first
+ * reaches a join of this group, whichever way that join ends. A wait without
+ * an unwind tree is a way out as well. */
+static XrXirStatus task_scope_closed(const XrXirFunction *function,uint32_t root,uint32_t block,
+    TaskScopeScratch *scratch,VerifyContext *context) {
+    uint32_t steps=0,front=0,count=0,from=root+1;
+    for(uint32_t i=0;i<scratch->states;++i)scratch->seen[i]=0;
+    for(;;) {
+        const XrXirBlock *range=function->blocks+block;
+        bool joined=false,unwinds=false;
+        for(uint32_t i=from;i<range->first+range->count&&!joined;++i) {
+            XrXirStatus status=xir_receive_step(context->control,&steps);if(status!=XR_XIR_OK)return status;
+            const XrXirInstruction *op=function->instructions+i;
+            unwinds|=xr_xir_instruction_unwinds(function,range,i);
+            if(i==root||op->op==XR_XIR_RETURN||op->op==XR_XIR_THROW||op->op==XR_XIR_UNWIND||
+                (!range->unwind&&xr_xir_instruction_may_cancel(op))) {
+                context->location.instruction=i;context->location.block=block;return XR_XIR_BAD_TYPE;
             }
-        uint32_t parent=function->blocks[graph->owner[frontier-1]].frontier;
-        if(parent>=frontier)return XR_XIR_BAD_STRUCTURE;
-        frontier=parent;
+            if(op->op!=XR_XIR_SCOPE_JOIN)continue;
+            uint32_t origin=UINT32_MAX;
+            status=task_scope_origin(function,op->args[0],context->control,&origin);if(status!=XR_XIR_OK)return status;
+            joined=origin==root;
+        }
+        uint32_t targets[3],edges=xr_xir_block_successors(function,block,targets);
+        for(uint32_t e=0;e<edges;++e) {
+            bool cancelled=range->unwind&&e==edges-1;
+            if(scratch->seen[targets[e]]||(cancelled?!unwinds:joined))continue;
+            scratch->seen[targets[e]]=1;scratch->queue[count++]=targets[e];
+        }
+        if(front==count)return XR_XIR_OK;
+        block=scratch->queue[front++];from=function->blocks[block].first;
     }
-    return XR_XIR_OK;
 }
 static XrXirStatus task_scope_uses(const Graph *graph,const XrXirFunction *function,VerifyContext *context) {
     bool present=false;uint32_t progress=0;XrCompileRequestControl *control=context->control;
@@ -138,8 +138,8 @@ static XrXirStatus task_scope_uses(const Graph *graph,const XrXirFunction *funct
         present|=function->instructions[i].op==XR_XIR_SCOPE_BEGIN;
     }
     if(!present)return XR_XIR_OK;
-    if(function->block_count==UINT32_MAX)return XR_XIR_OVERFLOW;
-    uint32_t states=function->block_count;
+    if(function->block_count>=UINT32_MAX/2)return XR_XIR_OVERFLOW;
+    uint32_t states=function->block_count*2;
     if((uint64_t)states+1>SIZE_MAX/(sizeof(uint32_t)+1))return XR_XIR_OVERFLOW;
     size_t bytes=((size_t)states+1)*(sizeof(uint32_t)+1);
     if(context->graph_capacity>context->remaining.limits.frame_bytes||
@@ -152,27 +152,8 @@ static XrXirStatus task_scope_uses(const Graph *graph,const XrXirFunction *funct
         const XrXirInstruction *op=function->instructions+i;
         context->location.instruction=i;context->location.block=graph->owner[i];
         status=xir_receive_step(control,&progress);if(status!=XR_XIR_OK)break;
-        status=task_scope_exit_closed(graph,function,context,i,&scratch);if(status!=XR_XIR_OK)break;
         if(op->op==XR_XIR_SCOPE_BEGIN) {
-            uint32_t frontier=function->blocks[graph->owner[i]].frontier;
-            if(!frontier||frontier>function->instruction_count)return xr_compile_resources_free(memory),XR_XIR_BAD_STRUCTURE;
-            const XrXirInstruction *registration=function->instructions+frontier-1;
-            if(registration->op!=XR_XIR_CLEANUP_REGISTER||registration->args[1]||registration->immediate<0||
-                (uint64_t)registration->immediate>=context->module->function_count||!context->module->declarations)
-                return xr_compile_resources_free(memory),XR_XIR_BAD_STRUCTURE;
-            uint32_t helper=(uint32_t)registration->immediate;
-            const XrXirFunction *cleanup=context->module->functions+helper;
-            const XrXirFunctionIdentity *identity=context->module->declarations->functions+helper;
-            if(identity->cleanup_owner!=context->location.function+1||cleanup->parameter_count||
-                cleanup->result!=XR_XIR_UNIT||cleanup->error_type!=XR_XIR_NEVER||cleanup->instruction_count!=1||
-                cleanup->instructions[0].op!=XR_XIR_RETURN||cleanup->instructions[0].args[0])
-                return xr_compile_resources_free(memory),XR_XIR_BAD_STRUCTURE;
-            for(uint32_t p=0;p<i;++p) {
-                status=xir_receive_step(control,&progress);if(status!=XR_XIR_OK)break;
-                if(function->instructions[p].op==XR_XIR_SCOPE_BEGIN&&
-                    function->blocks[graph->owner[p]].frontier==frontier)
-                    return xr_compile_resources_free(memory),XR_XIR_BAD_STRUCTURE;
-            }
+            status=task_scope_closed(function,i,graph->owner[i],&scratch,context);if(status!=XR_XIR_OK)break;
         }
         uint32_t count=operand_count(function,op,context->module);
         for(uint32_t a=0;status==XR_XIR_OK&&a<count;++a) {
@@ -184,18 +165,6 @@ static XrXirStatus task_scope_uses(const Graph *graph,const XrXirFunction *funct
             if(a||!(xr_xir_op_is_scoped_spawn(op->op)||op->op==XR_XIR_SCOPE_JOIN||op->op==XR_XIR_COPY||op->op==XR_XIR_OWNED_RETAIN)) {
                 status=XR_XIR_BAD_TYPE;break;
             }
-            uint32_t frontier=function->blocks[graph->owner[i]].frontier;
-            uint32_t owner=function->blocks[graph->owner[root]].frontier;
-            while(frontier!=owner&&frontier) {
-                status=xir_receive_step(control,&progress);if(status!=XR_XIR_OK)break;
-                if(frontier>function->instruction_count||function->instructions[frontier-1].op!=XR_XIR_CLEANUP_REGISTER) {
-                    status=XR_XIR_BAD_STRUCTURE;break;
-                }
-                uint32_t parent=function->blocks[graph->owner[frontier-1]].frontier;
-                if(parent>=frontier){status=XR_XIR_BAD_STRUCTURE;break;}frontier=parent;
-            }
-            if(status!=XR_XIR_OK)break;
-            if(frontier!=owner){status=XR_XIR_BAD_VALUE;break;}
             uint32_t use=i;
             for(;;) {
                 status=xir_receive_step(control,&progress);if(status!=XR_XIR_OK)break;

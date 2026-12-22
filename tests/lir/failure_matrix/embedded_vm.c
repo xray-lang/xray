@@ -17,7 +17,7 @@ XR_FUNC int cmd_run(const XrCliInvocation *inv) {
     XrSourceAuthority *authority = NULL;
     XrLirLowered lowered = {0};
     XrRbcProgram *program = NULL;
-    int result = xr_cli_lir_compile_with_report(path, &resources, &lowered, NULL, &authority);
+    int result = xr_cli_lir_compile_with_report(path, NULL, &resources, &lowered, NULL, &authority);
     if (result == XR_CLI_EXIT_OK && (xr_cli_lir_package_function_count(lowered.module) ||
         xr_rbc_compile(lowered.module, lowered.entry, &program, NULL) != XR_RBC_COMPILE_OK))
         result = XR_CLI_EXIT_INTERNAL;

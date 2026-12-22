@@ -116,7 +116,6 @@
     X(OWNER_BINDING_MOVE, ABX) \
     X(OWNER_CALL, ABX) \
     X(OWNER_RETURN, ABX) \
-    X(ARITHMETIC_PANIC, ABX) \
     X(ZEXT, ABS8) \
     X(SEXT, ABS8) \
     X(SPILL_ARG, ABX) \
@@ -139,32 +138,15 @@
     X(TASK_RELEASE, A) \
     X(TASK_UNWIND_RELEASE, A) \
     X(SLEEP, ABC) \
-    X(SCOPE_BEGIN, AB) \
+    X(SCOPE_BEGIN, A) \
     X(SCOPE_MEMBER, AB) \
-    X(SCOPE_JOIN, A) \
+    X(SCOPE_JOIN, AB) \
     X(TASK_CANCEL, A) \
-    X(CHANNEL_SEND_RAISE, NONE) \
-    X(SLEEP_GUARD, ABC) \
-    X(SLEEP_RAISE, NONE) \
     X(TASK_SPAWN_MAIN, ABX) \
     X(TASK_QUERY, AB) \
     X(PACKAGE_CALL_I64, ABX) \
-    X(TASK_AWAIT_DISCARD_GUARD, AB) \
-    X(TASK_AWAIT_RAISE, A) \
-    X(SCOPE_DRAIN_SLEEP, A) \
-    X(SCOPE_DRAIN_SUBMIT, A) \
-    X(SCOPE_JOIN_CHECK, AB) \
-    X(SCOPE_FINISH_OK, A) \
-    X(SCOPE_OPEN_FAILED, AB) \
-    X(SCOPE_SUBMIT_FAILED, AB) \
-    X(SCOPE_OPEN_STATUS, AB) \
-    X(SCOPE_RAISE_OPEN, AB) \
-    X(SCOPE_RAISE_DRAINED, A) \
     X(TASK_TIMEOUT_UNIT, ABC) \
-    X(TASK_MASK_CLEANUP, NONE) \
-    X(TASK_RESTORE_CLEANUP, NONE) \
-    X(SCOPE_JOIN_ERROR, AB) \
-    X(TASK_AWAIT_RAISE_BORROWED, A) \
+    X(SCOPE_JOIN_ERROR, ABC) \
     X(TASK_SPAWN_BACKGROUND, ABX) \
     X(TASK_SPAWN_MAIN_BACKGROUND, ABX) \
     X(TASK_SPAWN_PINNED, ABX) \
@@ -174,21 +156,19 @@
     X(RUNE_FROM_I64, AB) \
     X(TASK_YIELD, NONE) \
     X(TASK_TRACK, AB) \
-    X(TEST_BEGIN_DEADLINE_UNWIND, A) \
-    X(TEST_RAISE_DEADLINE, NONE) \
+    X(TEST_DEADLINE, NONE) \
     X(RUNE_IS_WHITESPACE, AB) \
     X(REPLACED_ERROR_LEAVE, NONE) \
     X(CANCEL_MARK, NONE) \
     X(CANCEL_CLEAR, NONE) \
+    X(CANCEL_MASK, A) \
+    X(CANCEL_UNMASK, A) \
     X(FAIL_STATUS, A) \
     X(FAIL_RETURN, NONE) \
     X(UNWIND_BEGIN, NONE) \
+    X(UNWIND_CONTINUE, NONE) \
     X(UNWIND_END, NONE) \
-    X(TASK_GUARDED_I64, AB) \
     X(CONTEXT_CAPTURE, A) \
-    X(SCOPE_WATCH_UNIT, AB) \
-    X(SCOPE_AWAIT_UNIT, AB) \
-    X(SCOPE_WATCH_RESULT, ABC) \
     X(F32_TO_F64, AB)                                                                              \
     X(F32_NEG, AB)                                                                                 \
     X(F32_ADD, ABC)                                                                                \
@@ -316,15 +296,7 @@ static inline bool xr_rbc_op_is_held(uint32_t op) {
 }
 
 static inline bool xr_rbc_op_is_exit(uint32_t op) {
-    return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_ARITHMETIC_PANIC ||
-        op == XR_RBC_CHANNEL_SEND_RAISE || op == XR_RBC_SLEEP_RAISE || op == XR_RBC_TASK_AWAIT_RAISE || op == XR_RBC_TASK_AWAIT_RAISE_BORROWED ||
-        op == XR_RBC_SCOPE_RAISE_DRAINED || op == XR_RBC_SCOPE_RAISE_OPEN ||
-        op == XR_RBC_TEST_RAISE_DEADLINE ||
-        op == XR_RBC_FAIL_RETURN;
-}
-
-static inline bool xr_rbc_arithmetic_panic_code(uint64_t code) {
-    return code == 420 || code == 421;
+    return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_FAIL_RETURN;
 }
 
 /* A comparison owns the branch pair that follows it, so every pass that walks
@@ -339,10 +311,10 @@ static inline bool xr_rbc_op_is_comparison(uint32_t op) {
         (op >= XR_RBC_LTI && op <= XR_RBC_EQI);
 }
 
-/* CANCEL_MARK and UNWIND_BEGIN own the JMP that follows them as a
- * comparison does: either continues after that JMP or at its target. */
+/* CANCEL_MARK owns the JMP that follows it as a comparison does: it
+ * continues after that JMP or at its target. */
 static inline bool xr_rbc_op_is_branch(uint32_t op) {
-    return xr_rbc_op_is_comparison(op) || op == XR_RBC_CANCEL_MARK || op == XR_RBC_UNWIND_BEGIN;
+    return xr_rbc_op_is_comparison(op) || op == XR_RBC_CANCEL_MARK;
 }
 
 /* The immediate comparisons read one register and one encoded bound; the
@@ -367,6 +339,9 @@ typedef enum XrRbcAwaitMode {
 static inline bool xr_rbc_consuming_await(uint32_t mode) {
     return mode == XR_RBC_AWAIT_OWNED_I64 || mode == XR_RBC_AWAIT_OWNED_UNIT || mode == XR_RBC_AWAIT_OWNED_BYTES;
 }
+
+/* B of SCOPE_JOIN and C of SCOPE_JOIN_ERROR: how the path leaves its group. */
+typedef enum XrRbcScopeExit { XR_RBC_EXIT_NORMAL, XR_RBC_EXIT_EARLY, XR_RBC_EXIT_CANCELLED } XrRbcScopeExit;
 
 typedef enum XrRbcRegisterKind {
     XR_RBC_BITS, XR_RBC_STRING, XR_RBC_STRING_CELL, XR_RBC_CALL_WINDOW,
@@ -529,8 +504,6 @@ typedef struct {
     const struct XrRbcCallableValue *captures;
     uint32_t capture_count;
     bool state_capture, scoped_class_ref;
-    /* The sealed code owner authenticates compiler-generated cleanup bodies. */
-    bool cleanup_only;
     const XrRbcEnvironment *environments;
     uint32_t environment_count, environment_size;
     /* Unit workers complete without defining a result register in their waiter. */
@@ -743,7 +716,15 @@ typedef struct XrRbcOutcome XrRbcOutcome;
 // its paired JMP. Execution normally skips the JMP. CANCEL_CLEAR retires a
 // completed operation's mark along the success path. FAIL_STATUS writes the
 // pending status to A. FAIL_RETURN leaves the frame with that status pending.
-// UNWIND_BEGIN sets the status aside while cleanup runs. UNWIND_END restores it.
+// UNWIND_BEGIN sets the status aside while cleanup runs, UNWIND_CONTINUE drops
+// a second one that landed there, and UNWIND_END restores the first. They nest.
+// CANCEL_MASK writes the task's mask to A and sets it; CANCEL_UNMASK restores A.
+// SCOPE_BEGIN opens the task group of A, and SCOPE_MEMBER A,B adds the task of
+// the spawn right before it. SCOPE_JOIN A cancels the members unless the exit is
+// normal, waits for them and closes the group, innermost first. SCOPE_JOIN_ERROR
+// also writes to B one plus the variant ordinal of a member's first business
+// error, or zero. After a cancelled exit an error ends the cancellation without
+// UNWIND_END.
 // PRINT reserves A as zero and writes one line of scalar registers. Bx selects
 // its shape in the constant pool: the operand count N (at least one), then N
 // descriptors, each a register in the low byte and its XrRbcPrintKind in the

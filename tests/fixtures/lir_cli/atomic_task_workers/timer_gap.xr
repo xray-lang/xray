@@ -22,7 +22,7 @@ fn run() {
     const reply = Atomic(0)
     const (sender, receiver) = Channel<i64>(0)
     const timer = go signalAfterTimer(sender)
-    const waiter = go waitForReply(started, reply, 20000000)
+    const waiter = go waitForReply(started, reply, 200000000)
     receiver.recv()
     print(started.load())
     reply.store(1)

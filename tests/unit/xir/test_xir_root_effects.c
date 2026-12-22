@@ -877,54 +877,59 @@ static void suspension_dependency_reclosure(void) {
     puts("suspension reclosure rebuilds recursive components after appending an argument dependency PASS");
 }
 
-typedef struct ExecutionCleanupOracle {
-    uint32_t normal, captures;
-} ExecutionCleanupOracle;
-static XrXirStatus execution_cleanup_oracle(void *context, const XirExecutionSite *site) {
-    ExecutionCleanupOracle *oracle = context;
-    CHECK(site->kind == XIR_EXECUTION_CLEANUP_USE && site->protocol == 4 && site->function == 0);
-    CHECK(site->registration != UINT32_MAX);
-    CHECK(site->port == XIR_EXECUTION_NORMAL && oracle->normal < 2);
-    CHECK(site->instruction == 2 && site->block == 2 && site->order == oracle->normal);
-    CHECK(site->declaration == 2 - site->order);
-    ++oracle->normal;
+typedef struct ExecutionSiteOracle {
+    uint32_t calls, captures;
+} ExecutionSiteOracle;
+static XrXirStatus execution_call_oracle(void *context, const XirExecutionSite *site) {
+    ExecutionSiteOracle *oracle = context;
+    CHECK(site->kind == XIR_EXECUTION_CALL && site->protocol == 2 && site->function == 0);
+    CHECK(site->port == XIR_EXECUTION_NORMAL && oracle->calls < 2);
+    CHECK(site->block == oracle->calls + 1 && site->instruction == 3 + 2 * oracle->calls);
+    CHECK(site->declaration == 2 - oracle->calls);
+    ++oracle->calls;
     return XR_XIR_OK;
 }
 static XrXirStatus execution_capture_oracle(void *context, const XirExecutionSite *site) {
-    ExecutionCleanupOracle *oracle = context;
-    CHECK(site->kind == XIR_EXECUTION_CALL && site->protocol == 4);
+    ExecutionSiteOracle *oracle = context;
+    CHECK(site->kind == XIR_EXECUTION_CALL && site->protocol == 1);
     CHECK(site->instruction < 2 && site->declaration == site->instruction + 1);
     ++oracle->captures;
     return XR_XIR_OK;
 }
-static void execution_cleanup_order(void) {
+/* Two cleanup copies follow the body, the newest first. Each is a call site of
+ * its own block; the closures the body made earlier are capture sites. */
+static void execution_site_order(void) {
     EffectMark baseline = effect_mark();
+    XrXirType fn = XR_XIR_CONSTRUCTED_TYPE_BASE;
+    XrXirTypeNode node = {.kind = XR_XIR_TYPE_CALLABLE, .result = XR_XIR_UNIT, .element = XR_XIR_NEVER,
+        .flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED};
+    XrXirTypes types = {.nodes = &node, .count = 1};
     XrXirInstruction parent[] = {
-        {.op = XR_XIR_CLEANUP_REGISTER, .immediate = 1, .targets = {1}},
-        {.op = XR_XIR_CLEANUP_REGISTER, .immediate = 2, .targets = {2}},
-        {.op = XR_XIR_CLEANUP_LEAVE, .targets = {3}},
+        {.op = XR_XIR_FUNCTION_REF, .type = fn, .immediate = 1},
+        {.op = XR_XIR_FUNCTION_REF, .type = fn, .immediate = 2},
+        {.op = XR_XIR_JUMP, .targets = {1}},
+        {.op = XR_XIR_CALL, .immediate = 2},
+        {.op = XR_XIR_JUMP, .targets = {2}},
+        {.op = XR_XIR_CALL, .immediate = 1},
         {.op = XR_XIR_RETURN}
     };
     XrXirInstruction leaf = {.op = XR_XIR_RETURN};
-    XrXirBlock blocks[] = {{.first = 0, .count = 1}, {.first = 1, .count = 1, .frontier = 1},
-        {.first = 2, .count = 1, .frontier = 2}, {.first = 3, .count = 1}};
+    XrXirBlock blocks[] = {{.count = 3}, {.first = 3, .count = 2}, {.first = 5, .count = 2}};
     XrXirBlock leaf_block = {.count = 1};
     XrXirFunction functions[] = {
-        {.instructions = parent, .instruction_count = 4, .blocks = blocks, .block_count = 4, .error_type = XR_XIR_NEVER},
+        {.instructions = parent, .instruction_count = 7, .blocks = blocks, .block_count = 3, .error_type = XR_XIR_NEVER},
         {.instructions = &leaf, .instruction_count = 1, .blocks = &leaf_block, .block_count = 1, .error_type = XR_XIR_NEVER},
         {.instructions = &leaf, .instruction_count = 1, .blocks = &leaf_block, .block_count = 1, .error_type = XR_XIR_NEVER}
     };
-    XrXirModule module = {.stage = XR_XIR_CHECKED, .functions = functions, .function_count = 3};
+    XrXirModule module = {.stage = XR_XIR_CHECKED, .types = &types, .functions = functions, .function_count = 3};
     EffectCheckedRoots *roots = NULL;
     attempts = 0;
     CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, NULL, &roots, true, NULL) == XR_XIR_OK);
     size_t sites = attempts;
-    ExecutionCleanupOracle oracle = {0};
-    CHECK(xir_execution_visit_calls(roots, execution_cleanup_oracle, &oracle) == XR_XIR_OK);
+    ExecutionSiteOracle oracle = {0};
+    CHECK(xir_execution_visit_calls(roots, execution_call_oracle, &oracle) == XR_XIR_OK);
     CHECK(xir_execution_visit_captures(roots, execution_capture_oracle, &oracle) == XR_XIR_OK);
-    CHECK(oracle.normal == 2 && oracle.captures == 2);
-    XirExecutionSite site = {0};
-    CHECK(xir_execution_site(roots, XIR_EXECUTION_CLEANUP_USE, 0, &site) == XR_XIR_OK);
+    CHECK(oracle.calls == 2 && oracle.captures == 2);
     effect_checked_roots_free(roots);
     effect_mark_check(baseline);
     for (size_t point = 0; point < sites; ++point) {
@@ -938,9 +943,9 @@ static void execution_cleanup_order(void) {
     CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, NULL, &roots, false, NULL) == XR_XIR_OK);
     CHECK(roots->storage);
     for (uint32_t n = 0; n < roots->nodes; ++n) CHECK(roots->node[n].component == UINT32_MAX);
-    oracle = (ExecutionCleanupOracle){0};
-    CHECK(xir_execution_visit_calls(roots, execution_cleanup_oracle, &oracle) == XR_XIR_OK);
-    CHECK(oracle.normal == 2);
+    oracle = (ExecutionSiteOracle){0};
+    CHECK(xir_execution_visit_calls(roots, execution_call_oracle, &oracle) == XR_XIR_OK);
+    CHECK(oracle.calls == 2);
     XirStorageFlowView storage = {0};
     CHECK(xir_storage_flow_seal(roots->storage, &storage) == XR_XIR_OK && storage.function_count == 3);
     EffectCheckBuild close = {.memory = &effect_context, .roots = roots};
@@ -948,7 +953,7 @@ static void execution_cleanup_order(void) {
     for (uint32_t n = 0; n < roots->nodes; ++n) CHECK(roots->node[n].component != UINT32_MAX);
     effect_checked_roots_free(roots);
     effect_mark_check(baseline);
-    printf("ordered cleanup uses on actual exits retain registration identities and %zu failure boundaries PASS\n", sites);
+    printf("call and capture sites keep source order, open and closed roots and %zu failure boundaries PASS\n", sites);
 }
 
 static void execution_origin_namespaces(void) {
@@ -1624,6 +1629,7 @@ static void execution_callable_result_upper(void) {
 }
 
 #include "xir_storage_environment_cases.h"
+#include "xir_task_binding_cases.h"
 #include "xir_view_loan_transport_cases.h"
 
 static void root_unbound_contents_causes(void) {
@@ -1817,12 +1823,13 @@ int main(int argc, char **argv) {
         {suspension_parameter_equations,true},
         {suspension_reason_order,true},
         {suspension_dependency_reclosure,true},
-        {execution_cleanup_order,false},
+        {execution_site_order,false},
         {execution_origin_namespaces,false},
         {restriction_owner_relocation,false},
         {stored_lifetime_ownership,false},
         {task_transfer_ownership,false},
         {scoped_task_transfer_ownership,false},
+        {task_binding_exits,false},
         {c_callable_parameter_equations,true},
         {point_request_failure,false},
         {execution_instance_parameters,false},

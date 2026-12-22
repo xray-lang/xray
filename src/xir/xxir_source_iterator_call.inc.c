@@ -9,7 +9,7 @@
 static bool source_iterator_consume(SourceContext *ctx,AstNode *node,SourceValue receiver,
     SourceValue index,XrXirOp operation,SourceValue *value) {
     XrXirType element=operation==XR_XIR_ITERATOR_HAS_NEXT ? XR_XIR_BOOL :
-        operation==XR_XIR_ITERATOR_CLOSE ? XR_XIR_UNIT : xr_xir_iterator_element(&ctx->types,receiver.type);
+        xr_xir_iterator_element(&ctx->types,receiver.type);
     if (operation!=XR_XIR_ITERATOR_CLOSE) {
         const XrXirTypeNode *iterator=xr_xir_type_node(&ctx->types,receiver.type);
         if (!iterator || iterator->result==XR_XIR_UNIT)
@@ -23,15 +23,24 @@ static bool source_iterator_consume(SourceContext *ctx,AstNode *node,SourceValue
     XrXirInstruction op = {operation,XR_XIR_UNIT,
         {receiver.id, operation==XR_XIR_ITERATOR_NTH ? index.id : 0}, {error + 1, error}, 0, {0}};
     if (!source_recipe_append(ctx, op, NULL) || !begin_block(ctx)) return false;
+    if (operation == XR_XIR_ITERATOR_CLOSE) {
+        /* Nothing leaves a cleanup, so both ends of a close meet behind it. */
+        *value = (SourceValue){.id=UINT32_MAX, .type=XR_XIR_UNIT,.place={0}};
+        XrXirInstruction next = {.op=XR_XIR_JUMP,.type=XR_XIR_UNIT,.targets={error + 2}};
+        return source_recipe_append(ctx, (XrXirInstruction) {XR_XIR_INVOKE_ERROR, XR_XIR_ERROR, {0}, {0}, origin, {0}}, NULL) &&
+            source_recipe_append(ctx, next, NULL) && begin_block(ctx) &&
+            source_recipe_append(ctx, next, NULL) && begin_block(ctx);
+    }
     SourceValue caught;
     if (!source_recipe_append(ctx, (XrXirInstruction) {XR_XIR_INVOKE_ERROR, XR_XIR_ERROR, {0}, {0}, origin, {0}}, &caught))
         return false;
     if (body->error_context) {
         if (!source_error_edge(ctx, caught)) return false;
-    } else if (!source_recipe_append(ctx, (XrXirInstruction) {XR_XIR_THROW, XR_XIR_UNIT, {caught.id, 0}, {0}, 0, {0}}, NULL))
+    } else if (!source_error_leaves(ctx, caught))
         return false;
+    /* The way to a handler can take more than one block. */
+    body->recipes[origin].instruction.targets[0] = body->block_count;
     if (!begin_block(ctx)) return false;
-    if (element == XR_XIR_UNIT) { *value = (SourceValue){.id=UINT32_MAX, .type=XR_XIR_UNIT,.place={0}}; return true; }
     return source_recipe_append(ctx,
         (XrXirInstruction) {XR_XIR_INVOKE_RESULT, element, {0}, {0}, origin, {0}}, value);
 }

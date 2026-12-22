@@ -61,8 +61,6 @@ typedef struct XrXirImplementationTable XrXirImplementationTable;
 
 typedef struct XrXirFunctionIdentity {
     uint32_t module, exported, nominal_owner, member_access;
-    /* Zero for ordinary functions; otherwise one plus the lexical owner index. */
-    uint32_t cleanup_owner;
     uint32_t promises;
     uint32_t method_kind;
     uint32_t test_role, test_timeout_milliseconds;
@@ -165,6 +163,11 @@ typedef struct XrXirDeclarations {
 
 XR_FUNC bool xr_xir_imports_type(const XrXirDeclarations *scope,uint32_t caller,
     uint32_t owner,XrXirBindingFamily family,uint32_t declaration);
+
+/* The runtime ends this test at its deadline wherever the test has got to. */
+static inline bool xr_xir_function_timed_test(const XrXirDeclarations *declarations, uint32_t function) {
+    return declarations && declarations->functions && declarations->functions[function].test_timeout_milliseconds;
+}
 
 /* The receiving validator proves strict ordering before any lookup. */
 static inline const XrXirParameterNames *xr_xir_parameter_names_find(

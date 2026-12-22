@@ -77,17 +77,16 @@ static XrXirStatus implementation_semantic_status(ImplementationSemanticFixture 
     CHECK(stage_stats(&budget).held_bytes == stage_owner_baseline.held_bytes && interface_live == stage_owner_count); return status;
 }
 static void implementation_semantic_bindings(void) {
-    for (unsigned attack = 0; attack < 10; ++attack) {
+    for (unsigned attack = 0; attack < 9; ++attack) {
         ImplementationSemanticFixture f; implementation_semantic_fixture(&f);
         if (attack==1) f.identities[0].method_kind = XR_XIR_STATIC_METHOD;
         if (attack==2) f.identities[0].nominal_owner = 2;
         if (attack==3) f.identities[0].member_access = XR_XIR_MEMBER_PRIVATE;
-        if (attack==4) f.identities[0].cleanup_owner = 1;
-        if (attack==5) f.functions[0].result = XR_XIR_BOOL;
-        if (attack==6) f.bindings[0].member = 1;
-        if (attack==7) f.bindings[0].function = 1;
-        if (attack==8) f.records[0].bindings = NULL;
-        if (attack==9) f.identities[0].exported = 0;
+        if (attack==4) f.functions[0].result = XR_XIR_BOOL;
+        if (attack==5) f.bindings[0].member = 1;
+        if (attack==6) f.bindings[0].function = 1;
+        if (attack==7) f.records[0].bindings = NULL;
+        if (attack==8) f.identities[0].exported = 0;
         XrXirStatus status = implementation_semantic_status(&f);
         if ((status==XR_XIR_OK)!=(attack==0))
             fprintf(stderr,"implementation binding attack%u status%u\n",attack,(unsigned)status);

@@ -49,11 +49,12 @@ static bool source_unsafe_expression(SourceContext *ctx,AstNode *node,
         ok=tail?source_plan_expression(ctx,part->as.expr_stmt,expected,value):statement(ctx,part,false);
     }
     --ctx->bodies[function].unsafe_depth;--ctx->bodies[function].lexical_depth;--ctx->depth;
-    ctx->locals=locals;ctx->scope=scope;source_hir_scope_leave(ctx,typed);
+    ctx->locals=locals;ctx->scope=scope;
     if (ok && !ctx->returned && ctx->bodies[function].frontier!=frontier) {
-        ok=source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_CLEANUP_LEAVE,
-            .targets={ctx->bodies[function].block_count,0},.immediate=frontier},NULL);
-        ctx->bodies[function].frontier=frontier;if (ok) ok=begin_block(ctx);
-    } else ctx->bodies[function].frontier=frontier;
+        ok=source_leave(ctx,ctx->bodies[function].block_count,frontier);
+        ctx->bodies[function].typed_scope=typed;ctx->bodies[function].frontier=frontier;
+        return ok && begin_block(ctx);
+    }
+    source_hir_scope_leave(ctx,typed);ctx->bodies[function].frontier=frontier;
     return ok;
 }

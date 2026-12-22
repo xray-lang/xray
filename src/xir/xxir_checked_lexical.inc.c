@@ -29,12 +29,12 @@ static void checked_lexical_bindings(CheckedCursor *c, XirLexicalFunction *funct
 
 static void checked_lexical_events(CheckedCursor *c, XirLexicalFunction *function) {
     uint32_t count=checked_u32(c,function->event_count);
-    XirLexicalEvent *events=checked_array(c,function->events,count,sizeof(*events),52);
+    XirLexicalEvent *events=checked_array(c,function->events,count,sizeof(*events),44);
     if (c->reading) { function->events=events; function->event_count=events ? count : 0; }
     for (uint32_t e=0;e<count && c->status==XR_XIR_OK;++e) {
         XirLexicalEvent row=events[e];
         uint32_t *fields[]={&row.block,&row.instruction,&row.ordinal,&row.scope,&row.target,
-            &row.binding,&row.value,&row.frontier,&row.target_frontier,&row.statement,&row.parent_statement};
+            &row.binding,&row.value,&row.statement,&row.parent_statement};
         for (uint32_t n=0;n<sizeof(fields)/sizeof(fields[0]);++n) *fields[n]=checked_u32(c,*fields[n]);
         row.position=(XirLexicalPositionKind)checked_u32(c,(uint32_t)row.position);
         row.kind=(XirLexicalEventKind)checked_u32(c,(uint32_t)row.kind);

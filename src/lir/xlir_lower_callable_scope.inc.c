@@ -83,12 +83,12 @@ static bool lower_lexical_storage(LowerFunction *f) {
  * active scope as its own block returns the error. */
 static bool lower_lexical_invoke_exit(const XrXirFunction *body, const XirLexicalEvent *event) {
     if (event->position != XIR_LEXICAL_ERROR_EDGE || event->kind != XIR_LEXICAL_THROW ||
-        event->ordinal != 1 || event->scope != event->target || event->frontier || event->target_frontier)
+        event->ordinal != 1 || event->scope != event->target)
         return false;
     const XrXirInstruction *invoke = &body->instructions[event->instruction];
     if ((invoke->op != XR_XIR_INVOKE && invoke->op != XR_XIR_INVOKE_INDIRECT) || invoke->targets[1] >= body->block_count) return false;
     const XrXirBlock *failure = &body->blocks[invoke->targets[1]];
-    if (failure->count != 2 || failure->frontier) return false;
+    if (failure->count != 2) return false;
     const XrXirInstruction *error = &body->instructions[failure->first], *exit = error + 1;
     return error->op == XR_XIR_INVOKE_ERROR && error->immediate == event->instruction &&
         (exit->op == XR_XIR_PANIC_ERROR || exit->op == XR_XIR_THROW) &&
@@ -99,7 +99,7 @@ static bool lower_lexical_invoke_exit(const XrXirFunction *body, const XirLexica
  * caller, so it leaves every scope the way a return does. */
 static bool lower_lexical_throw_exit(const XrXirFunction *body, const XirLexicalEvent *event) {
     return event->position == XIR_LEXICAL_ERROR_EDGE && event->kind == XIR_LEXICAL_THROW &&
-        event->target == UINT32_MAX && !event->frontier && !event->target_frontier &&
+        event->target == UINT32_MAX &&
         body->instructions[event->instruction].op == XR_XIR_THROW;
 }
 static bool lower_lexical_index(LowerFunction *f) {
@@ -138,6 +138,57 @@ static bool lower_lexical_index(LowerFunction *f) {
         }
     }
     return true;
+}
+/* The scope that is active where control enters block B of a tree. No event
+ * marks that entry, so the first transition behind it tells: it names the
+ * scope that it opens inside of the current one, or the one it leaves. */
+static uint32_t lower_lexical_events_scope(const LowerLexical *lexical, uint32_t head) {
+    for (uint32_t n = head; n != UINT32_MAX; n = lexical->next[n]) {
+        const XirLexicalEvent *event = &lexical->source.events[n];
+        switch (event->kind) {
+        case XIR_LEXICAL_ENTER: return lexical->parents[event->scope + 1];
+        case XIR_LEXICAL_TEMP_BEGIN: return lexical->parents[lower_temporary_scope(lexical, event->statement)];
+        case XIR_LEXICAL_TEMP_END: return lower_temporary_scope(lexical, event->statement);
+        case XIR_LEXICAL_LEAVE: case XIR_LEXICAL_BREAK: case XIR_LEXICAL_CONTINUE: case XIR_LEXICAL_RETURN:
+            return event->scope + 1;
+        default: break;
+        }
+    }
+    return UINT32_MAX;
+}
+static uint32_t lower_lexical_tree_scope(LowerFunction *f, uint32_t b) {
+    const LowerLexical *lexical = &f->lexical;
+    for (uint32_t steps = 0; steps <= f->source->block_count; ++steps) {
+        const XrXirBlock *block = &f->source->blocks[b];
+        uint32_t scope = lower_lexical_events_scope(lexical, lexical->entries[b]);
+        for (uint32_t i = block->first; i < block->first + block->count && scope == UINT32_MAX; ++i) {
+            scope = lower_lexical_events_scope(lexical, lexical->before[i]);
+            if (scope == UINT32_MAX) scope = lower_lexical_events_scope(lexical, lexical->after[i]);
+        }
+        if (scope != UINT32_MAX) return scope;
+        const XrXirInstruction *term = lower_term(f->owner, f->source, b);
+        if (term->op == XR_XIR_UNWIND) return 0;
+        if (!lower_edge_count(f->owner, f->source, term)) break;
+        b = term->targets[0];
+    }
+    return UINT32_MAX;
+}
+static bool lower_lexical_trees(LowerFunction *f) {
+    for (uint32_t b = 0; b < f->source->block_count; ++b) {
+        uint32_t target = f->reachable[b] ? lower_unwind_target(f, b) : 0;
+        if (!target || f->lexical.incoming[target - 1] != UINT32_MAX) continue;
+        uint32_t scope = lower_lexical_tree_scope(f, target - 1);
+        if (scope == UINT32_MAX) return lower_error(f->owner, XR_LIR_VERIFY_ERROR, "cancellation cleanup without a lexical extent"), false;
+        f->lexical.incoming[target - 1] = scope;
+    }
+    return true;
+}
+/* The end of a tree leaves the function, and so does a jump to it. */
+static bool lower_lexical_unwinds(const LowerFunction *f, uint32_t b) {
+    const XrXirBlock *block = &f->source->blocks[b];
+    const XrXirInstruction *term = &f->source->instructions[block->first + block->count - 1];
+    if (term->op == XR_XIR_JUMP) term = &f->source->instructions[f->source->blocks[term->targets[0]].first];
+    return term->op == XR_XIR_UNWIND;
 }
 static bool lower_lexical_inventory(LowerFunction *f) {
     LowerLexical *lexical = &f->lexical;
@@ -182,7 +233,7 @@ static bool lower_lexical_inventory(LowerFunction *f) {
     for (uint32_t n = 1; n < lexical->temporary_count; ++n)
         if (lexical->temporaries[n - 1].statement == lexical->temporaries[n].statement)
             return lower_unsupported(f->owner, "full expression has multiple declaration entries");
-    return lower_lexical_storage(f) && lower_lexical_index(f);
+    return lower_lexical_storage(f) && lower_lexical_index(f) && lower_lexical_trees(f);
 }
 static bool lower_lexical_enter(LowerFunction *f, uint32_t b, uint32_t scope) {
     LowerLexical *lexical = &f->lexical;
@@ -224,9 +275,6 @@ static bool lower_lexical_unwind_to(LowerFunction *f, XrLirBlock failure, uint32
     for (uint32_t scope = from; scope != target; scope = f->lexical.parents[scope])
         if (!lower_lexical_leave_at(f, failure, scope, NULL)) return false;
     return true;
-}
-static bool lower_lexical_unwind(LowerFunction *f, XrLirBlock failure) {
-    return lower_lexical_unwind_to(f, failure, f->lexical.current, 0);
 }
 static bool lower_lexical_bind(LowerFunction *f, uint32_t b, const XirLexicalEvent *event) {
     LowerLexical *lexical = &f->lexical;
@@ -277,8 +325,8 @@ static bool lower_lexical_event(LowerFunction *f, uint32_t b, const XirLexicalEv
             return lower_lexical_leave(f, b, NULL);
         case XIR_LEXICAL_BIND: return lower_lexical_bind(f, b, event);
         case XIR_LEXICAL_RETURN: case XIR_LEXICAL_BREAK: case XIR_LEXICAL_CONTINUE:
-            if (lexical->term_target[b] != UINT32_MAX || event->frontier || event->target_frontier)
-                return lower_unsupported(f->owner, "function owner transfer requires an unsupported cleanup");
+            if (lexical->term_target[b] != UINT32_MAX)
+                return lower_error(f->owner, XR_LIR_VERIFY_ERROR, "function owner transfer has two targets"), false;
             lexical->term_target[b] = event->target == UINT32_MAX ? 0 : event->target + 1;
             return true;
         case XIR_LEXICAL_REPLACE: case XIR_LEXICAL_TAKE:
@@ -325,6 +373,7 @@ static bool lower_lexical_finish_body(LowerFunction *f, uint32_t b) {
         return lower_unsupported(f->owner, "function extent continues beyond its terminator");
     if (!lower_lexical_events(f, b, lexical->before[i])) return false;
     lexical->term_scope[b] = lexical->current;
+    if (lower_lexical_unwinds(f, b)) lexical->term_target[b] = 0;
     uint32_t target = lexical->term_target[b];
     if (target != UINT32_MAX) {
         if (!lower_lexical_contains(lexical, target, lexical->current))

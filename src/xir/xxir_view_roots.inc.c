@@ -6,6 +6,7 @@
  *
  * xxir_view_roots.inc.c - Concrete Cell paths and explicit unresolved roots
  */
+#include "xxir_instruction_flow.h"
 #include "xxir_view_root_graph.inc.c"
 static XrXirStatus view_root_emit(ViewRootQuery *q,ViewOriginPair site,ViewOriginPair context,
     XrXirViewRootKind kind) {

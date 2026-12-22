@@ -244,6 +244,28 @@ typedef struct SourceContext {
     SourceDecimalQuery i64_parse, f64_parse, bool_parse;
     SourceHashDeclarations map_declarations, set_declarations;
 } SourceContext;
+typedef struct SourceEmissionScope {
+    uint32_t function,module,depth,alternatives;
+    SourceName *locals,*scope;
+    SourceFact *facts;
+    SourceEpoch *epochs;
+    SourceExpressionPlan *active,*argument;
+    SourceLoop *loop;
+    SourceTypeScope types;
+    bool returned;
+} SourceEmissionScope;
+static SourceEmissionScope source_emission_scope(const SourceContext *ctx) {
+    return (SourceEmissionScope){ctx->function,ctx->module,ctx->depth,ctx->flow_alternatives,
+        ctx->locals,ctx->scope,ctx->facts,ctx->epochs,ctx->active_expression,ctx->effect_argument,
+        ctx->loop,ctx->type_scope,ctx->returned};
+}
+static void source_emission_restore(SourceContext *ctx,const SourceEmissionScope *scope) {
+    ctx->function=scope->function;ctx->module=scope->module;ctx->depth=scope->depth;
+    ctx->flow_alternatives=scope->alternatives;ctx->locals=scope->locals;ctx->scope=scope->scope;
+    ctx->facts=scope->facts;ctx->epochs=scope->epochs;ctx->active_expression=scope->active;
+    ctx->effect_argument=scope->argument;ctx->loop=scope->loop;ctx->type_scope=scope->types;
+    ctx->returned=scope->returned;
+}
 static const XrHirInterfaceView *source_interface_value(const SourceContext *ctx,XrXirType type) {
     if(!ctx->interface_values)return NULL;
     const XrXirTypeNode *node=xr_xir_type_node(&ctx->types,type);

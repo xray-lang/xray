@@ -20,7 +20,7 @@ static XrXirCtfeStatus ctfe_native_callable_step(CtfeCallExecution *execution,
     const XrXirModule *module=&execution->artifact->module;
     if (xir_native_callable_verify(module,frame->function)!=XR_XIR_OK ||
         !module->declarations->functions[frame->function].native_callable ||
-        frame->cleanup || frame->state.leaving || frame->returned.type ||
+        frame->failed || frame->returned.type ||
         frame->returned.reserved || frame->returned.payload) return XR_XIR_CTFE_BAD_ARTIFACT;
     uint32_t native_id=module->declarations->functions[frame->function].native_callable;
     if(xir_math_native_id(native_id))return ctfe_math_native_step(execution,action,native_id);
@@ -50,7 +50,7 @@ static XrXirCtfeStatus ctfe_native_callable_step(CtfeCallExecution *execution,
     }
     if (status==XR_XIR_CTFE_OK) status=ctfe_control_poll(state->control);
     if (status==XR_XIR_CTFE_OK && thrown) {
-        status=ctfe_error_begin(execution,&result,CTFE_EXIT_ERROR);
+        status=ctfe_error_begin(execution,&result);
         action->kind=XIR_SCALAR_CONTINUE;
     } else if (status==XR_XIR_CTFE_OK) {
         frame->returned=result;result=(XrXirValue){0};

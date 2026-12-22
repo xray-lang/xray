@@ -50,7 +50,8 @@ static void default_binding_case(unsigned mode,bool generic) {
  switch(mode){
  case 0:expected=XR_XIR_OK;break;
  case 1:ids[3].exported=1;break;
- case 2:ids[3].cleanup_owner=3;break;
+ case 2:module.types=&types;entry[0].op=XR_XIR_FUNCTION_REF;entry[0].type=(XrXirType)256;
+  entry[0].immediate=3;entry[0].targets[0]=0;break;
  case 3:ids[3].promises=XR_XIR_FUNCTION_NO_SUSPEND;break;
  case 4:bindings[0].function=0;break;
  case 5:bindings[0].function=1;break;
@@ -67,10 +68,6 @@ static void default_binding_case(unsigned mode,bool generic) {
  case 16:hc[0].markers=XR_XIR_CONSTRAINT_SENDABLE;expected=XR_XIR_BAD_TYPE;break;
  case 17:generics[3].parameter_count=1;expected=XR_XIR_BAD_TYPE;break;
  case 18:functions[3].result=XR_XIR_BOOL;expected=XR_XIR_BAD_TYPE;break;
- case 22:module.types=&types;entry[0].op=XR_XIR_FUNCTION_REF;entry[0].type=(XrXirType)256;
-  entry[0].immediate=3;entry[0].targets[0]=0;break;
- case 23:entry[0].op=XR_XIR_CLEANUP_REGISTER;entry[0].type=XR_XIR_UNIT;
-  entry[0].immediate=3;entry[0].targets[0]=0;break;
  case 19:case 20:case 21:
   helper[0]=(XrXirInstruction){XR_XIR_SUSPEND,XR_XIR_UNIT,{0},{0},0,{0}};
   helper[1]=(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},41,{0}};
@@ -137,7 +134,7 @@ static void default_binding_case(unsigned mode,bool generic) {
  xr_xir_compile_artifact_free(lowered);lowered=NULL;xr_xir_compile_artifact_free(again);again=NULL;xr_xir_compile_artifact_free(special);special=NULL;xr_xir_compile_artifact_free(checked);checked=NULL;
 }
 static void default_binding_cases(void) {
-    for(unsigned i=0;i<24;++i) {
+    for(unsigned i=0;i<22;++i) {
         if(i!=16 && i!=17) default_binding_case(i,false);
         default_binding_case(i,true);
     }

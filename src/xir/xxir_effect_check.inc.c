@@ -12,6 +12,7 @@
  *   Recursive components close before callers consume their summaries.
  */
 #include "../base/xhash.h"
+#include "xxir_instruction_flow.h"
 #include "xxir_stringable_internal.h"
 #include "xxir_implementation_verify.h"
 #include "xxir_view_types_internal.h"
@@ -50,13 +51,13 @@ enum { EFFECT_CHECK_SHAPE_UNKNOWN, EFFECT_CHECK_SHAPE_REJECTED, EFFECT_CHECK_SHA
 typedef struct EffectCheckFunction {
     uint32_t first, values, contents, parameters, words, root, result, result_contents, last, module, generic_parameters;
     uint32_t declaration, type_first, type_count, pending_first, pending_count;
-    uint32_t native_callable, capture_count, cleanup_first, cleanup_count;
+    uint32_t native_callable, capture_count;
     /* One-based links in the same ROOT owner; zero means no relation. */
     uint32_t callback_loans;
     uint32_t callback_loan_revision, callback_loan_seen;
     uint64_t *bits, *suspend_bits;
     uint8_t throws, protected_slot_formal, scalar_ref_body;
-    bool default_callback, cleanup;
+    bool default_callback;
 } EffectCheckFunction;
 
 typedef struct EffectCheckCallbackLoan {
@@ -77,7 +78,7 @@ typedef struct EffectCheckNode {
     uint32_t component, reason[EFFECT_ROOT_FACTS], parameter_seed, suspend_parameter_seed, suspend_seed_instruction[2];
     uint32_t package_dispatch_seed, package_dispatch;
     XrXirType type;
-    uint32_t block, mode, cleanup_call, cleanup_parent;
+    uint32_t block, mode;
     bool cell, escaping, weaken, erased, callable_opaque, callable_input, storable_value, module_cell;
     uint32_t suspend_reason[2], suspend_call[2], suspend_parameter[2], suspend_instruction[2], suspend_distance[2], suspend_order[2];
     uint8_t cell_use, origin, bound, closed, suspend_bound, root_seed, suspend_seed;
@@ -86,6 +87,7 @@ typedef struct EffectCheckNode {
     bool queued, deferred, cell_parameter, spawn, tuple, capture_contents, access_denied, value_upper, contents_value;
     /* A call through a value stays open until every target is linked. */
     bool access_open;
+    bool unwinding; /* The instruction runs only after a wait was cancelled. */
     /* ACCESS, ORIGIN and WRITE module terms; see xxir_effect_module_access.inc.c. */
     uint32_t module_seeds, module_sets[3];
 } EffectCheckNode;
@@ -152,27 +154,12 @@ typedef struct EffectCheckCall {
     uint32_t target, first, count, next, instruction, output;
     uint32_t environment;
     uint32_t type_first, type_count;
-    uint32_t suspend_actuals;
     uint32_t protected_callback; /* One-based, closed direct function identity. */
     XrXirType json_parse_result;
     uint8_t protocol;
-    bool has_environment, default_result, fixed_effects, suspend_projected, class_ref_argument;
+    bool has_environment, default_result, fixed_effects, class_ref_argument;
 } EffectCheckCall;
 
-typedef struct EffectCheckSuspendActual {
-    uint32_t source, parameter, next;
-    bool formula;
-} EffectCheckSuspendActual;
-
-typedef struct EffectCheckCleanupExit {
-    uint32_t instruction, block, from, to;
-    XirExecutionPort port;
-} EffectCheckCleanupExit;
-
-typedef struct EffectCheckCleanupUse {
-    uint32_t function, instruction, block, order, registration;
-    XirExecutionPort port;
-} EffectCheckCleanupUse;
 
 typedef struct EffectCheckOriginEdge {
     uint32_t function, value, application, next;
@@ -218,8 +205,6 @@ typedef struct EffectCheckedRoots {
     uint32_t templates, function_capacity, node_capacity, terminal_capacity;
     uint32_t bindings, binding_capacity;
     uint32_t elements, element_capacity;
-    uint32_t cleanup_exits, cleanup_exit_capacity, cleanup_uses, cleanup_use_capacity;
-    uint32_t suspend_actuals, suspend_actual_capacity;
     uint32_t stringable_interface, stringable_integer, stringable_string;
     EffectCheckJsonReader *json_record_readers;
     uint32_t json_record_reader_count, json_record_arguments[2];
@@ -234,9 +219,6 @@ typedef struct EffectCheckedRoots {
     EffectCheckBinding *binding;
     EffectCheckElement *element;
     EffectCheckCall *call;
-    EffectCheckCleanupExit *cleanup_exit;
-    EffectCheckCleanupUse *cleanup_use;
-    EffectCheckSuspendActual *suspend_actual;
     uint32_t *argument;
     uint32_t *module_offsets, *module_functions;
     EffectCheckPending *pending;
@@ -329,9 +311,6 @@ static void effect_checked_roots_free(EffectCheckedRoots *roots) {
     xr_compile_resources_free(roots->call);
     xr_compile_resources_free(roots->json_record_readers);
     xr_compile_resources_free(roots->json_bound_readers);
-    xr_compile_resources_free(roots->cleanup_exit);
-    xr_compile_resources_free(roots->cleanup_use);
-    xr_compile_resources_free(roots->suspend_actual);
     xr_compile_resources_free(roots->argument);
     xr_compile_resources_free(roots->module_offsets);
     xr_compile_resources_free(roots->module_functions);
@@ -368,8 +347,18 @@ static uint64_t *effect_check_suspend_bits(const EffectCheckedRoots *roots, uint
     return function->suspend_bits + (size_t)(node - function->first) * function->words;
 }
 
+/* The cleanups of a cancelled wait run in a function that has suspended
+ * already. What they do themselves therefore cannot make it suspend, and the
+ * values that such a cleanup reads need not be possible at all. */
+static bool effect_check_after_suspension(const EffectCheckedRoots *roots, uint32_t node, uint32_t instruction) {
+    const EffectCheckFunction *function = &roots->function[roots->node[node].function];
+    return node == function->root && instruction != UINT32_MAX &&
+        roots->node[function->first + function->parameters + instruction].unwinding;
+}
+
 static void effect_check_suspend_derived_seed(EffectCheckedRoots *roots, uint32_t node,
     uint8_t mask, uint32_t instruction) {
+    if (effect_check_after_suspension(roots, node, instruction)) return;
     effect_check_suspend_bits(roots, node)[0] |= mask;
     for (uint32_t bit = 0; bit < 2; ++bit) {
         if (!(mask & (1u << bit)) || (roots->node[node].suspend_distance[bit] == 0 &&
@@ -383,6 +372,7 @@ static void effect_check_suspend_derived_seed(EffectCheckedRoots *roots, uint32_
 
 static void effect_check_suspend_seed(EffectCheckedRoots *roots, uint32_t node,
     uint8_t mask, uint32_t instruction) {
+    if (effect_check_after_suspension(roots, node, instruction)) return;
     effect_check_suspend_derived_seed(roots,node,mask,instruction);
     for (uint32_t bit = 0; bit < 2; ++bit)
         if ((mask & (1u << bit)) && (!(roots->node[node].suspend_seed & (1u << bit)) ||
@@ -436,24 +426,25 @@ static bool effect_check_alias(EffectCheckBuild *build, uint32_t target, uint32_
     roots->alias[index] = (EffectCheckAlias){
         .source=source, .next=roots->node[target].aliases, .instruction=UINT32_MAX,
         .suspension=!root, .root=true, .callable_origin=true,
-        .module_transfer=!root ? 3u : roots->node[source].cell ? 4u :
-            roots->node[source].cleanup_call != UINT32_MAX ? 1u : 0u};
+        .module_transfer=!root ? 3u : roots->node[source].cell ? 4u : 0u};
     roots->node[target].aliases = index;
     return effect_check_dependency(build, source, target);
 }
 
-static bool effect_check_suspend_alias(EffectCheckBuild *build, uint32_t target, uint32_t source) {
+static bool effect_check_suspend_alias(EffectCheckBuild *build, uint32_t target, uint32_t source,
+    uint32_t instruction) {
     if (!effect_check_alias(build, target, source)) return false;
     EffectCheckAlias *alias = &build->roots->alias[build->roots->node[target].aliases];
     alias->root = false;
     alias->suspension = true;
+    alias->instruction = instruction;
     return true;
 }
 
 static const XrXirTypes *effect_check_types_read(const EffectCheckBuild *build);
 
 static bool effect_check_suspend_arguments(EffectCheckBuild *build, uint32_t node,
-    const XrXirTypeNode *signature, uint32_t first, uint32_t count) {
+    const XrXirTypeNode *signature, uint32_t first, uint32_t count, uint32_t instruction) {
     if (!signature || count > signature->parameter_count) {
         build->status = XR_XIR_BAD_TYPE;
         return false;
@@ -462,7 +453,7 @@ static bool effect_check_suspend_arguments(EffectCheckBuild *build, uint32_t nod
         const XrXirCallableParameter *parameter = &signature->parameters[p];
         if (!parameter->escaping && xr_xir_type_is_callable(effect_check_types_read(build), parameter->type) &&
             !xr_xir_type_is_c_callable(effect_check_types_read(build), parameter->type) &&
-            !effect_check_suspend_alias(build, node, build->roots->argument[first + p])) return false;
+            !effect_check_suspend_alias(build, node, build->roots->argument[first + p], instruction)) return false;
     }
     return true;
 }
@@ -475,7 +466,7 @@ static bool effect_check_suspend_requirement(EffectCheckBuild *build,
         return false;
     }
     return effect_check_suspend_arguments(build, pending->node, signature,
-        pending->argument_first + 1, pending->argument_count - 1);
+        pending->argument_first + 1, pending->argument_count - 1, pending->instruction);
 }
 
 static bool effect_check_element(EffectCheckBuild *build, uint32_t target, uint32_t field, uint32_t source) {
@@ -526,7 +517,7 @@ static EffectCheckNode effect_check_empty_node(uint32_t function) {
     return (EffectCheckNode){.function = function, .dependencies = UINT32_MAX,
         .consumers = UINT32_MAX, .aliases = UINT32_MAX, .calls = UINT32_MAX, .last_call = UINT32_MAX,
         .bindings = UINT32_MAX, .elements = UINT32_MAX, .component = UINT32_MAX,
-        .reason = {UINT32_MAX, UINT32_MAX, UINT32_MAX}, .block = UINT32_MAX, .cleanup_call = UINT32_MAX,
+        .reason = {UINT32_MAX, UINT32_MAX, UINT32_MAX}, .block = UINT32_MAX,
         .suspend_reason = {UINT32_MAX, UINT32_MAX}, .suspend_call = {UINT32_MAX, UINT32_MAX},
         .suspend_parameter = {UINT32_MAX, UINT32_MAX}, .suspend_instruction = {UINT32_MAX, UINT32_MAX},
         .suspend_seed_instruction = {UINT32_MAX, UINT32_MAX},
@@ -599,7 +590,6 @@ static XrXirStatus effect_check_allocate(EffectCheckBuild *build) {
             function->module = identity->module;
             function->native_callable = identity->native_callable;
             function->capture_count = identity->capture_count;
-            function->cleanup = identity->cleanup_owner != 0;
         }
         if (build->module->generics)
             function->generic_parameters = build->module->generics[f].parameter_count;
@@ -847,8 +837,6 @@ static bool effect_check_call_record(EffectCheckBuild *build, uint32_t output, E
     call.output = output;
     call.class_ref_argument = call.protocol == 1 &&
         effect_check_class_ref_argument(effect_check_types_read(build), roots->node[output].type);
-    call.suspend_actuals = UINT32_MAX;
-    call.suspend_projected = false;
     roots->call[index] = call;
     if (roots->node[output].last_call == UINT32_MAX) roots->node[output].calls = index;
     else roots->call[roots->node[output].last_call].next = index;
@@ -873,7 +861,6 @@ static bool effect_check_call_record(EffectCheckBuild *build, uint32_t output, E
     return true;
 }
 
-#include "xxir_execution_collect.inc.c"
 
 static bool effect_check_argument(EffectCheckBuild *build, uint32_t value) {
     EffectCheckedRoots *roots = build->roots;
@@ -899,7 +886,8 @@ typedef enum EffectCheckCallOutput {
 
 /* A failed lock attempt can return None without calling the formal. Scan
  * every branch: each application must take the immediate protected loan and
- * no other operand may use the formal. SSA has already been checked. */
+ * no other operand may use the formal. What else the body does counts on its
+ * own and does not weaken this. SSA has already been checked. */
 static bool effect_check_protected_formal(EffectCheckBuild *build, uint32_t target) {
     EffectCheckFunction *row = &build->roots->function[target];
     if (row->protected_slot_formal != EFFECT_CHECK_SHAPE_UNKNOWN) return row->protected_slot_formal == EFFECT_CHECK_SHAPE_VERIFIED;
@@ -910,18 +898,9 @@ static bool effect_check_protected_formal(EffectCheckBuild *build, uint32_t targ
     for (uint32_t i = 0; i < f->instruction_count; ++i) {
         if (!effect_check_poll(build)) return false;
         const XrXirInstruction *op = &f->instructions[i];
-        switch (op->op) {
-        case XR_XIR_CONST_BOOL: case XR_XIR_ENUM_NEW: case XR_XIR_ATOMIC_COMPARE_EXCHANGE:
-        case XR_XIR_TUPLE_FIELD: case XR_XIR_EQUAL: case XR_XIR_BRANCH: case XR_XIR_JUMP:
-        case XR_XIR_NULLABLE_NONE: case XR_XIR_NULLABLE_SOME:
-        case XR_XIR_CALL: case XR_XIR_CLEANUP_REGISTER: case XR_XIR_CLASS_GET:
-        case XR_XIR_PROTECTED_SLOT_REF: case XR_XIR_RETURN: break;
-        case XR_XIR_CALL_INDIRECT:
-            if (op->immediate != 1) return false;
-            break;
-        default: return false;
-        }
-        if (op->op == XR_XIR_CALL_INDIRECT) {
+        /* The callee of an indirect call is not one of its operands. */
+        if ((op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT) && op->immediate == 1) {
+            if (op->op == XR_XIR_INVOKE_INDIRECT) return false;
             if (!i || f->instructions[i - 1].op != XR_XIR_PROTECTED_SLOT_REF ||
                 op->args[1] != 1 || op->args[0] >= f->operand_count ||
                 f->operands[op->args[0]] != f->parameter_count + i - 1) return false;
@@ -952,7 +931,7 @@ static bool effect_check_scalar_ref_body(EffectCheckBuild *build, uint32_t targe
         declarations->modules[row->module].initializer == target ||
         (declarations->functions[target].promises & XR_XIR_FUNCTION_PACKAGE_C_FLAGS)) return false;
     if (!f->instruction_count || row->generic_parameters || row->native_callable ||
-        row->capture_count || row->cleanup) return false;
+        row->capture_count) return false;
     for (uint32_t i = 0; i < f->instruction_count; ++i) {
         if (!effect_check_poll(build)) return false;
         const XrXirInstruction *op = &f->instructions[i];
@@ -1031,8 +1010,7 @@ static bool effect_check_call(EffectCheckBuild *build, uint32_t output,
         return false;
     }
     uint32_t first = roots->arguments;
-    uint8_t protocol = op->op == XR_XIR_FUNCTION_REF || op->op == XR_XIR_GENERATOR_NEW ? 1u :
-        op->op == XR_XIR_CLEANUP_REGISTER ? 4u : 2u;
+    uint8_t protocol = op->op == XR_XIR_FUNCTION_REF || op->op == XR_XIR_GENERATOR_NEW ? 1u : 2u;
     for (uint32_t p = 0; p < argument_count; ++p) {
         uint32_t operand = function->operands[operand_first + p];
         uint32_t value = effect_check_value(build, caller, operand);
@@ -1179,8 +1157,7 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
         return false;
     }
     if (control.suspend == XR_XIR_EFFECT_MAY) effect_check_suspend_seed(build->roots, row.root, 2, i);
-    if (xr_xir_op_is_spawn(op->op) || op->op == XR_XIR_TASK_TIMEOUT || op->op == XR_XIR_CHANNEL_PRODUCE ||
-        op->op == XR_XIR_CHANNEL_MERGE) build->roots->node[row.root].task_creation = true;
+    if (xr_xir_op_creates_task(op->op)) build->roots->node[row.root].task_creation = true;
     if (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT)
         build->roots->node[row.root].access_open=true;
     else if (!effect_default_access_local(function,op) && !effect_default_access_value(build->module->types,function,op) &&
@@ -1358,21 +1335,9 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
         }
         return true;
     }
-    case XR_XIR_CALL: case XR_XIR_INVOKE: case XR_XIR_CLEANUP_REGISTER:
+    case XR_XIR_CALL: case XR_XIR_INVOKE:
         if (op->immediate < 0 || (uint64_t)op->immediate >= build->roots->functions) return false;
-        if (!effect_check_call(build, op->op == XR_XIR_CLEANUP_REGISTER ? value : row.root,
-            (uint32_t)op->immediate, op, i, EFFECT_CHECK_OUTPUT_ROOT)) return false;
-        if (op->op == XR_XIR_CLEANUP_REGISTER) {
-            build->roots->node[value].cleanup_call = build->roots->node[value].last_call;
-            if (!effect_check_alias(build, row.root, value)) return false;
-            /* Registered cleanup executes before its owner's exit completes.
-             * This edge carries the applied capture-dependent suspend effect
-             * as well as the cleanup's existing root-access dependency. */
-            build->roots->alias[build->roots->node[row.root].aliases].suspension = true;
-            uint32_t block = build->roots->node[value].block;
-            if (block >= function->block_count) return false;
-            build->roots->node[value].cleanup_parent = function->blocks[block].frontier;
-        }
+        if (!effect_check_call(build, row.root, (uint32_t)op->immediate, op, i, EFFECT_CHECK_OUTPUT_ROOT)) return false;
         if ((callable || effect_module_view_type(build->module->types, op->type)) &&
             !effect_check_call(build, value, (uint32_t)op->immediate, op, i, EFFECT_CHECK_OUTPUT_VALUE)) return false;
         return !effect_check_array_result(build->module->types, op->type) ||
@@ -1500,6 +1465,43 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
     return true;
 }
 
+/* Marks the instructions that run only behind a cancelled wait. A timed test
+ * reaches them at its deadline too, and need not have suspended before. */
+static bool effect_check_unwinding(EffectCheckBuild *build, uint32_t f) {
+    const XrXirFunction *body = &build->module->functions[f];
+    bool unwinds = false;
+    for (uint32_t b = 0; b < body->block_count; ++b) unwinds |= body->blocks[b].unwind != 0;
+    if (!unwinds || xr_xir_function_timed_test(build->module->declarations, f)) return true;
+    uint32_t *order = xir_compile_alloc(build->memory, (size_t)body->block_count * sizeof(*order), &build->status);
+    uint8_t *reached = xir_compile_calloc(build->memory, body->block_count, 1, &build->status);
+    uint32_t count = 0, ordinary = 0;
+    if (order && reached) {
+        reached[0] = 1;
+        order[count++] = 0;
+    }
+    for (int unwinding = 0; unwinding < 2; ++unwinding) {
+        for (uint32_t at = 0; at < count && effect_check_poll(build); ++at) {
+            uint32_t targets[3], edges = xr_xir_block_successors(body, order[at], targets);
+            if (!unwinding && body->blocks[order[at]].unwind) --edges;
+            for (uint32_t e = 0; e < edges; ++e) {
+                if (reached[targets[e]]) continue;
+                reached[targets[e]] = 1;
+                order[count++] = targets[e];
+            }
+        }
+        if (!unwinding) ordinary = count;
+    }
+    const EffectCheckFunction *row = &build->roots->function[f];
+    for (uint32_t at = ordinary; at < count; ++at) {
+        const XrXirBlock *block = &body->blocks[order[at]];
+        for (uint32_t i = 0; i < block->count; ++i)
+            build->roots->node[row->first + row->parameters + block->first + i].unwinding = true;
+    }
+    xr_compile_resources_free(reached);
+    xr_compile_resources_free(order);
+    return build->status == XR_XIR_OK;
+}
+
 static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
     for (uint32_t f = 0; f < build->roots->functions; ++f) {
         const XrXirFunction *body = &build->module->functions[f];
@@ -1615,6 +1617,7 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
             (declarations->functions[f].promises & XR_XIR_FUNCTION_PACKAGE_C_PINNED))
             effect_check_seed(build->roots, row.root, EFFECT_ROOT_PINNED,
                 (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_NATIVE, UINT32_MAX, UINT32_MAX, UINT32_MAX, 0});
+        if (!effect_check_unwinding(build, f)) return build->status;
         uint32_t block = 0;
         for (uint32_t i = 0; i < body->instruction_count; ++i) {
             if (!effect_check_poll(build)) return build->status;
@@ -1637,7 +1640,6 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
             effect_check_seed(build->roots, row.result_contents, bound,
                 (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_INDIRECT, UINT32_MAX, UINT32_MAX, UINT32_MAX, 0});
         }
-        if (!effect_check_cleanup_exits(build, f)) return build->status;
         build->roots->function[f].pending_count = build->roots->pending_count -
             build->roots->function[f].pending_first;
     }
@@ -1899,8 +1901,6 @@ static bool effect_check_instance_equations(EffectCheckBuild *build, uint32_t fu
             call.first = first;
             if (!effect_check_substitute_arguments(build, function, call.type_first,
                     call.type_count, &call.type_first) || !effect_check_call_record(build, output, call)) return false;
-            if (call.protocol == 4 && call.instruction < row.values - row.parameters)
-                roots->node[row.first + row.parameters + call.instruction].cleanup_call = roots->node[output].last_call;
         }
         if (json_dispatch != UINT32_MAX && !json_selected) {
             /* A consumer's record reader can use that consumer's effects.
@@ -2318,12 +2318,11 @@ static bool effect_check_capture_bindings(EffectCheckBuild *build) {
     EffectCheckedRoots *roots = build->roots;
     for (uint32_t c = 0; c < roots->calls; ++c) {
         EffectCheckCall call = roots->call[c];
-        if (call.protocol != 1 && call.protocol != 4) continue;
+        if (call.protocol != 1) continue;
         /* Both authenticated capture prefixes preserve the actual Cell
          * identity and the union of its writes throughout its lifetime. */
         EffectCheckFunction callee = roots->function[roots->node[call.target].function];
         for (uint32_t p = 0; p < call.count; ++p) {
-            if (call.protocol == 4 && p >= callee.capture_count) continue;
             uint32_t source = roots->argument[call.first + p], target = callee.first + p;
             if (!effect_check_binding(build, target, source)) return false;
             if (!roots->node[target].cell_parameter) continue;
@@ -2452,7 +2451,7 @@ static XrXirStatus effect_check_effect_projection(EffectCheckBuild *build) {
         if (!pending->opaque_effects) {
             pending->opaque_alias_first = roots->aliases;
             if (!effect_check_suspend_arguments(build, pending->node, signature,
-                pending->argument_first, pending->argument_count)) return build->status;
+                pending->argument_first, pending->argument_count, pending->instruction)) return build->status;
             pending->opaque_alias_count = roots->aliases-pending->opaque_alias_first;
             pending->opaque_effects = true;
         }
@@ -2620,9 +2619,9 @@ static XrXirStatus effect_check_link(EffectCheckBuild *build) {
         const XrXirTypeNode *signature = NULL;
         if (pending->kind == EFFECT_CHECK_HIGHER_ORDER) {
             signature = xr_xir_callable_signature(effect_check_types_read(build), pending->receiver_type);
-            if (!effect_check_suspend_alias(build, pending->node, pending->receiver) ||
+            if (!effect_check_suspend_alias(build, pending->node, pending->receiver, pending->instruction) ||
                 !effect_check_suspend_arguments(build, pending->node, signature,
-                    pending->argument_first, pending->argument_count)) goto done;
+                    pending->argument_first, pending->argument_count, pending->instruction)) goto done;
         } else if (pending->kind == EFFECT_CHECK_REQUIREMENT) {
             const XrXirInterfaceTable *table = effect_check_types_read(build)->interfaces;
             signature = xr_xir_callable_signature(effect_check_types_read(build),
@@ -2798,6 +2797,9 @@ static bool effect_check_control_merge(EffectCheckedRoots *roots, uint32_t targe
 
 static bool effect_check_suspend_merge(EffectCheckedRoots *roots, uint32_t target,
     uint32_t source, uint32_t call, uint32_t parameter, uint32_t instruction, bool formula) {
+    if (effect_check_after_suspension(roots, target,
+        call != UINT32_MAX ? roots->call[call].instruction : instruction))
+        return effect_check_control_merge(roots, target, source);
     const EffectCheckFunction *function = &roots->function[roots->node[target].function];
     uint64_t *to = effect_check_suspend_bits(roots, target);
     const uint64_t *from = effect_check_suspend_bits(roots, source);
@@ -2836,17 +2838,6 @@ static bool effect_check_suspend_apply(EffectCheckedRoots *roots, uint32_t outpu
             uint32_t parameter = (uint32_t)(term % callee->parameters);
             bool contents = term >= callee->parameters;
             if (parameter < call.count) {
-                if (call.suspend_projected) {
-                    bool substituted = false;
-                    for (uint32_t a = call.suspend_actuals; a != UINT32_MAX; a = roots->suspend_actual[a].next) {
-                        EffectCheckSuspendActual actual = roots->suspend_actual[a];
-                        if (actual.parameter != term) continue;
-                        substituted = true;
-                        changed |= effect_check_suspend_merge(roots, output, actual.source,
-                            index, parameter, UINT32_MAX, actual.formula);
-                    }
-                    if (substituted) continue;
-                }
                 uint32_t source = roots->argument[call.first + parameter];
                 if (contents) {
                     const EffectCheckFunction *caller = &roots->function[roots->node[source].function];
@@ -2893,7 +2884,6 @@ static bool effect_check_evaluate(EffectCheckedRoots *roots, uint32_t node) {
         if (!roots->alias[a].root) continue;
         const EffectCheckNode *source = &roots->node[roots->alias[a].source];
         mask |= source->closed;
-        if (node == root && source->cleanup_call != UINT32_MAX) access_denied |= source->access_denied;
     }
     for (uint32_t b = roots->node[node].bindings; b != UINT32_MAX; b = roots->binding[b].next) {
         uint32_t source = roots->binding[b].source;
@@ -2909,8 +2899,7 @@ static bool effect_check_evaluate(EffectCheckedRoots *roots, uint32_t node) {
     for (uint32_t c = roots->node[node].calls; c != UINT32_MAX; c = roots->call[c].next) {
         EffectCheckCall call = roots->call[c];
         EffectCheckFunction callee = roots->function[roots->node[call.target].function];
-        if (call.target==callee.root && ((node==root && (call.protocol==2 || call.protocol==4)) ||
-            (call.protocol==4 && roots->node[node].cleanup_call==c)))
+        if (call.target==callee.root && node==root && call.protocol==2)
             access_denied |= roots->node[call.target].access_denied;
         if (call.fixed_effects) continue;
         const uint64_t *bits = effect_check_bits(roots, call.target);
@@ -3101,7 +3090,6 @@ static XrXirStatus effect_checked_roots_link_take(const XrXirCompileContext *mem
         headers[f].operand_count = 0;
     }
     if (build.status == XR_XIR_OK) build.status = effect_check_link(&build);
-    if (build.status == XR_XIR_OK) build.status = effect_check_cleanup_uses(&build);
     if (build.status == XR_XIR_OK && roots->storage) {
         bool changed = true, final = false;
         while (changed && build.status == XR_XIR_OK) {
@@ -3198,7 +3186,7 @@ static XrXirStatus effect_checked_formula_contexts(const XrXirCompileContext *me
         for (uint32_t c = row->calls; c != UINT32_MAX; c = roots->call[c].next) {
             EffectCheckCall call = roots->call[c];
             if (!roots->node[call.target].deferred) continue;
-            if ((call.protocol == 2 || call.protocol == 4 || call.protocol == EFFECT_CALL_MAIN_SPAWN) &&
+            if ((call.protocol == 2 || call.protocol == EFFECT_CALL_MAIN_SPAWN) &&
                 call.instruction < instructions)
                 contexts[call.instruction] = 1;
             else *unknown = true;
@@ -3352,8 +3340,7 @@ static XrXirStatus effect_checked_first_cause(const EffectCheckedRoots *roots, u
                     for (uint32_t c = roots->node[current].calls; c != UINT32_MAX; c = roots->call[c].next) {
                         const EffectCheckCall *call = &roots->call[c];
                         if (call->target != reason) continue;
-                        first = (XrXirRootEffectWitness){call->protocol == 4 ? XR_XIR_ROOT_CAUSE_CLEANUP :
-                            XR_XIR_ROOT_CAUSE_CALL, call->instruction,
+                        first = (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_CALL, call->instruction,
                             roots->function[roots->node[reason].function].declaration, UINT32_MAX, 0};
                         break;
                     }

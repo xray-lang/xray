@@ -44,12 +44,6 @@ static bool source_view_lexical(SourceContext *ctx, const XirViewNormalization *
                     map->boundaries[event->instruction+1]<=map->boundaries[event->instruction]) return false;
                 event->instruction=map->boundaries[event->instruction+1]-1;
             } else if (!source_view_instruction(ctx,map,parameters,&event->instruction)) return false;
-            uint32_t *frontiers[]={&event->frontier,&event->target_frontier};
-            for (uint32_t n=0;n<2;++n) if (*frontiers[n]) {
-                uint32_t instruction=*frontiers[n]-1;
-                if (!source_view_instruction(ctx,map,parameters,&instruction)) return false;
-                *frontiers[n]=instruction+1;
-            }
         }
         row->bindings=bindings;
         row->events=events;

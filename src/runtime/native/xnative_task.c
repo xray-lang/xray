@@ -2389,14 +2389,6 @@ static XrtStatus task_await_fail(XrtExec *exec, XrtTaskHandle id, XrtTaskResult 
     xrt_fatal_managed(exec, status, source);
 }
 
-XRAY_API void xrt_native_task_await_fail(XrtTaskHandle id, XrtTaskResult result, uint32_t source) {
-    (void)task_await_fail(xrt_exec_current(), id, result, source);
-}
-XRAY_API void xrt_native_task_await_fail_borrowed(XrtTaskResult result, uint32_t source) {
-    XrtStatus status = xrt_task_result_fail(xrt_exec_current(), result, source);
-    XRT_PROVEN(status != XRT_STATUS_OK, "a failing borrowed await holds a failed, panicked or cancelled result");
-    (void)status;
-}
 static uint8_t task_await_complete_owned(XrtTaskHandle id, XrtTaskResult result, XrtTaskResultKind expected,
     uint32_t source) {
     if (result.failure || result.kind == XRT_TASK_CANCELLED)

@@ -30,12 +30,9 @@ static bool lower_consuming_candidate(Lower *c, uint32_t index) {
     const XrXirFunctionIdentity *identity = &c->source->declarations->functions[index];
     if (!c->active[index] || !f->block_count || lower_core_assertion(c, index) ||
         index + 1 == c->math_lerp_source || lower_function_error(c, index) ||
-        c->initializer_owner[index] != UINT32_MAX || identity->cleanup_owner || identity->capture_count ||
+        c->initializer_owner[index] != UINT32_MAX || identity->capture_count ||
         (c->closure_types && c->closure_types[index]))
         return false;
-    /* Cleanup frontiers and panic handlers keep their established owner plans. */
-    for (uint32_t b = 0; b < f->block_count; ++b)
-        if (f->blocks[b].frontier) return false;
     return true;
 }
 static bool lower_consumable_formal(Lower *c, uint32_t index, uint32_t p) {

@@ -63,7 +63,7 @@ static XrXirStatus view_live_allocate(ViewLive *a) {
     if (!a->count) return XR_XIR_OK;
     a->words=a->count/64u+(a->count%64u!=0);
     uint64_t cells=((uint64_t)f->block_count*2u+3u)*a->words;
-    uint64_t bytes=(total+a->count)*sizeof(uint32_t)+(uint64_t)f->block_count*(6u*sizeof(uint32_t)+2u);
+    uint64_t bytes=(total+a->count)*sizeof(uint32_t)+(uint64_t)f->block_count*(8u*sizeof(uint32_t)+2u);
     if (bytes>SIZE_MAX || bytes>a->context->limits.frame_bytes ||
         cells>(a->context->limits.frame_bytes-bytes)/sizeof(uint64_t) || cells>SIZE_MAX/sizeof(uint64_t))
         return XR_XIR_BUDGET;
@@ -73,7 +73,7 @@ static XrXirStatus view_live_allocate(ViewLive *a) {
     XrXirStatus status=XR_XIR_OK;
     a->indices=xir_compile_alloc(a->context,(size_t)total*sizeof(*a->indices),&status);
     a->values=xir_compile_alloc(a->context,(size_t)a->count*sizeof(*a->values),&status);
-    a->graph=xir_type_copy_zero(a->context,f->block_count,6u*sizeof(*a->graph),&status,a->control);
+    a->graph=xir_type_copy_zero(a->context,f->block_count,8u*sizeof(*a->graph),&status,a->control);
     a->reachable=xir_type_copy_zero(a->context,f->block_count,1,&status,a->control);
     a->queued=xir_type_copy_zero(a->context,f->block_count,1,&status,a->control);
     a->storage=xir_type_copy_zero(a->context,(size_t)cells,sizeof(*a->storage),&status,a->control);
@@ -86,7 +86,7 @@ static XrXirStatus view_live_allocate(ViewLive *a) {
     }
     XR_CHECK(count==a->count,"borrowed demand inventory is immutable during analysis");
     a->queue=a->graph;a->heads=a->queue+f->block_count;
-    a->predecessors=a->heads+f->block_count;a->next=a->predecessors+(size_t)f->block_count*2u;
+    a->predecessors=a->heads+f->block_count;a->next=a->predecessors+(size_t)f->block_count*3u;
     a->inputs=a->storage;a->outputs=a->inputs+(size_t)f->block_count*a->words;
     a->current=a->outputs+(size_t)f->block_count*a->words;a->edge=a->current+a->words;a->after=a->edge+a->words;
     return XR_XIR_OK;
@@ -146,10 +146,10 @@ static XrXirStatus view_live_graph(ViewLive *a) {
     while (a->pending) {
         XrXirStatus status=xir_receive_step(a->control,&a->progress);if (status!=XR_XIR_OK) return status;
         uint32_t b=a->queue[a->head++];if (a->head==f->block_count) a->head=0;
-        --a->pending;a->queued[b]=0;const XrXirBlock *block=&f->blocks[b];
-        const XrXirInstruction *term=&f->instructions[block->first+block->count-1u];
-        for (uint32_t e=0;e<affine_rules[term->op].edges;++e) {
-            uint32_t target=term->targets[e];
+        --a->pending;a->queued[b]=0;
+        uint32_t targets[3],count=xr_xir_block_successors(f,b,targets);
+        for (uint32_t e=0;e<count;++e) {
+            uint32_t target=targets[e];
             if (target>=f->block_count) return XR_XIR_BAD_STRUCTURE;
             uint32_t edge=a->edges++;a->predecessors[edge]=b;a->next[edge]=a->heads[target];a->heads[target]=edge;
             if (!a->reachable[target]) {a->reachable[target]=1;view_live_enqueue(a,target);}
@@ -227,6 +227,13 @@ static XrXirStatus view_live_output(ViewLive *a,uint32_t b) {
     }
     return view_live_row(a,a->outputs+(size_t)b*a->words,a->current,false);
 }
+/* Steps backwards over one instruction. What the unwind tree of the block
+ * reads is live in front of every point that can enter it. */
+static XrXirStatus view_live_point(ViewLive *a,const XrXirBlock *block,uint32_t i) {
+    XrXirStatus status=view_live_instruction(a,i);
+    if (status!=XR_XIR_OK || !xr_xir_instruction_unwinds(a->function,block,i)) return status;
+    return view_live_row(a,a->current,a->inputs+(size_t)(block->unwind-1u)*a->words,true);
+}
 static XrXirStatus view_live_solve(ViewLive *a) {
     const XrXirFunction *f=a->function;
     while (a->pending) {
@@ -236,7 +243,7 @@ static XrXirStatus view_live_solve(ViewLive *a) {
         XrXirStatus status=view_live_output(a,b);if (status!=XR_XIR_OK) return status;
         const XrXirBlock *block=&f->blocks[b];
         for (uint32_t i=block->first+block->count;i>block->first;--i) {
-            status=view_live_instruction(a,i-1u);if (status!=XR_XIR_OK) return status;
+            status=view_live_point(a,block,i-1u);if (status!=XR_XIR_OK) return status;
         }
         bool changed=false;
         for (uint32_t w=0;w<a->words;++w) {
@@ -274,7 +281,7 @@ static XrXirStatus view_live_visit(ViewLive *a) {
         const XrXirBlock *block=&f->blocks[b];
         for (uint32_t i=block->first+block->count;i>block->first;--i) {
             status=view_live_row(a,a->after,a->current,false);
-            if (status==XR_XIR_OK) status=view_live_instruction(a,i-1u);
+            if (status==XR_XIR_OK) status=view_live_point(a,block,i-1u);
             if (status!=XR_XIR_OK) return status;
             event=(XrXirViewLiveEvent){.kind=XR_XIR_VIEW_LIVE_INSTRUCTION,.instruction=i-1u,.target=UINT32_MAX,
                 .before={.bits=a->current},.after={.bits=a->after}};

@@ -47,6 +47,7 @@
 #include "xxir_type_scratch_internal.h"
 #include "xxir_implementation_verify.h"
 #include "../base/xmalloc.h"
+#include "xxir_instruction_flow.h"
 #include <limits.h>
 
 typedef enum ResultRule {
@@ -96,6 +97,8 @@ typedef struct Graph {
     uint64_t *dominators;
     uint64_t *meet;
     uint32_t words;
+    /* Edges from here on enter an unwind tree instead of ending a block. */
+    uint32_t unwind_edges;
 } Graph;
 
 static bool spend_count(uint32_t *remaining, uint32_t amount) {
@@ -221,10 +224,6 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
     if (bound_helper && ((op->op!=XR_XIR_CALL && op->op!=XR_XIR_INVOKE) ||
         !default_authorized))
         return XR_XIR_BAD_STRUCTURE;
-    bool registration = op->op == XR_XIR_CLEANUP_REGISTER;
-    if ((registration && !module->declarations) || (module->declarations &&
-        module->declarations->functions[op->immediate].cleanup_owner != (registration ? caller_id + 1 : 0)))
-        return XR_XIR_BAD_STRUCTURE;
     if (module->declarations && module->declarations->functions[op->immediate].capture_owner) {
         uint32_t owner=module->declarations->functions[op->immediate].capture_owner-1, current=caller_id;
         while (current!=owner) {
@@ -240,15 +239,6 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
         return XR_XIR_BAD_STRUCTURE;
     XrXirStatus generic_status = xir_compile_generic_call_with_reader(remaining, module, construction, caller_id, op, context->control);
     if (generic_status != XR_XIR_OK) return generic_status;
-    if (registration && module->generics) {
-        const XrXirGeneric *owner = &module->generics[caller_id];
-        if (op->type_arguments[1] != owner->parameter_count) return XR_XIR_BAD_TYPE;
-        for (uint32_t a = 0; a < owner->parameter_count; ++a) {
-
-            if (owner->arguments[op->type_arguments[0] + a] != (XrXirType)(XR_XIR_TYPE_PARAMETER_BASE + a))
-                return XR_XIR_BAD_TYPE;
-        }
-    }
     XrXirType result = op->type;
     if (xr_xir_op_is_spawn(op->op)) {
         generic_status = task_go_shape(module, op);
@@ -348,15 +338,6 @@ static bool function_in_prelude(const XrXirModule *module,uint32_t function) {
     return view->name && view->name_length==sizeof(XIR_PRELUDE_CANONICAL)-1 &&
         !memcmp(view->name,XIR_PRELUDE_CANONICAL,view->name_length);
 }
-/* A binding push and its lexical cleanup registration are adjacent. Without
- * this pair an external Checked body could lose a restore on early transfer. */
-static bool task_binding_cleanup(const XrXirModule *module,const XrXirInstruction *registration) {
-    if(registration->op!=XR_XIR_CLEANUP_REGISTER || registration->immediate<0 ||
-        (uint64_t)registration->immediate>=module->function_count) return false;
-    const XrXirFunction *body=&module->functions[registration->immediate];
-    return body->instruction_count==2 && body->instructions && body->instructions[0].op==XR_XIR_TASK_LOCAL_POP &&
-        body->instructions[1].op==XR_XIR_RETURN && !body->parameter_count && body->result==XR_XIR_UNIT;
-}
 static XrXirStatus instruction_shape(const XrXirFunction *function,
                                     const XrXirInstruction *op,XrXirStage stage,VerifyContext *context) {
     const XrXirModule *module=context->module;
@@ -368,17 +349,6 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
     const XrXirBlock *block=&function->blocks[context->location.block];
     if((op->op==XR_XIR_CONTEXT_CAPTURE || (op->op==XR_XIR_CLASS_NEW && xir_context_type(module->types,op->type))) &&
         !function_in_prelude(module,context->location.function)) return XR_XIR_BAD_STRUCTURE;
-    bool binding_push=op->op==XR_XIR_TASK_LOCAL_PUSH || op->op==XR_XIR_CONTEXT_SPREAD;
-    if(binding_push && (instruction_index+1>=block->first+block->count ||
-        !task_binding_cleanup(context->module,&function->instructions[instruction_index+1]))) return XR_XIR_BAD_STRUCTURE;
-    if(task_binding_cleanup(context->module,op) && (instruction_index==block->first ||
-        (function->instructions[instruction_index-1].op!=XR_XIR_TASK_LOCAL_PUSH &&
-         function->instructions[instruction_index-1].op!=XR_XIR_CONTEXT_SPREAD)))
-        return XR_XIR_BAD_STRUCTURE;
-    if(op->op==XR_XIR_TASK_LOCAL_POP && (!context->module->declarations ||
-        !context->module->declarations->functions[context->location.function].cleanup_owner ||
-        instruction_index || function->instruction_count!=2 || function->instructions[1].op!=XR_XIR_RETURN ||
-        function->parameter_count || function->result!=XR_XIR_UNIT)) return XR_XIR_BAD_STRUCTURE;
     if(op->op==XR_XIR_CELL_TAKE||op->op==XR_XIR_VALUE_TAKE||op->op==XR_XIR_CELL_NEW_TAKE||op->op==XR_XIR_CELL_WRITE_TAKE) {
         if(op->immediate||op->targets[0]||op->targets[1]||op->type_arguments[0]||op->type_arguments[1])
             return XR_XIR_BAD_STRUCTURE;
@@ -562,7 +532,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
             return XR_XIR_BAD_STRUCTURE;
     } else if (op->op == XR_XIR_VIEW_NEW || op->op==XR_XIR_VIEW_REBORROW) {
         if (op->immediate!=0 && op->immediate!=1) return XR_XIR_BAD_STRUCTURE;
-    } else if (op->op == XR_XIR_CELL_STRING_APPEND || op->op==XR_XIR_STRING_REPLACE ||
+    } else if (op->op == XR_XIR_CELL_STRING_APPEND || op->op==XR_XIR_STRING_REPLACE || op->op == XR_XIR_CLEANUP_ENTER ||
                op->op == XR_XIR_TASK_YIELD || op->op == XR_XIR_TASK_QUERY) {
         if (op->immediate != 0 && op->immediate != 1) return XR_XIR_BAD_STRUCTURE;
     } else if (xr_xir_op_can_overflow(op->op)) {
@@ -570,9 +540,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
         if (kind < XR_XIR_WRITTEN_NONE || kind > XR_XIR_WRITTEN_NEGATION ||
             (kind == XR_XIR_WRITTEN_NEGATION && op->op != XR_XIR_SUB_INT) ||
             (kind == XR_XIR_WRITTEN_NONE && op->immediate)) return XR_XIR_BAD_STRUCTURE;
-    } else if (op->op == XR_XIR_CLEANUP_LEAVE || op->op == XR_XIR_CLEANUP_ERROR) {
-        if (op->immediate < 0 || (uint64_t)op->immediate > function->instruction_count) return XR_XIR_BAD_STRUCTURE;
-    } else if (op->op != XR_XIR_CONST_INT && op->op != XR_XIR_CLEANUP_REGISTER && op->op != XR_XIR_CALL && op->op != XR_XIR_CALL_INTRINSIC &&
+    } else if (op->op != XR_XIR_CONST_INT && op->op != XR_XIR_CALL && op->op != XR_XIR_CALL_INTRINSIC &&
                op->op != XR_XIR_FUNCTION_REF && op->op!=XR_XIR_CLASS_METHOD_REF && !xr_xir_op_is_spawn(op->op) && op->op!=XR_XIR_SCOPE_BEGIN && op->op!=XR_XIR_SCOPE_JOIN && op->op!=XR_XIR_CHANNEL_SELECT && op->op != XR_XIR_GENERATOR_NEW && op->op != XR_XIR_INVOKE && op->op != XR_XIR_INVOKE_INDIRECT &&
                op->op != XR_XIR_INVOKE_RESULT && op->op != XR_XIR_INVOKE_ERROR && op->op != XR_XIR_INVOKE_DISCARD && op->op != XR_XIR_CALL_INDIRECT &&
                op->op != XR_XIR_CONST_STRING && op->op != XR_XIR_MAP_LITERAL && op->op != XR_XIR_SLOT_LOAD &&
@@ -740,7 +708,8 @@ static XrXirStatus function_shape(const XrXirFunction *function, XrXirStage stag
         context->location.block = b;
         const XrXirBlock *block = &function->blocks[b];
         if (!block->count || block->first != end ||
-            block->count > function->instruction_count - end)
+            block->count > function->instruction_count - end ||
+            block->unwind == 1 || block->unwind > function->block_count || block->unwind == b + 1)
             return XR_XIR_BAD_STRUCTURE;
         end += block->count;
         for (uint32_t i = block->first; i < end; ++i) {
@@ -783,9 +752,9 @@ static XrXirStatus graph_allocate(Graph *graph, const XrXirFunction *function,
     uint64_t blocks = function->block_count;
     graph->words = (uint32_t) ((blocks + 63) / 64);
     uint64_t bytes = (uint64_t) function->instruction_count * sizeof(uint32_t) +
-        blocks * (6 * sizeof(uint32_t) + sizeof(uint8_t)) +
+        blocks * (8 * sizeof(uint32_t) + sizeof(uint8_t)) +
         (blocks + 1) * graph->words * sizeof(uint64_t);
-    if (bytes > SIZE_MAX || blocks > UINT32_MAX / 2)
+    if (bytes > SIZE_MAX || blocks > UINT32_MAX / 3)
         return XR_XIR_BUDGET;
     /* Wider arrays come first for alignment. A new function gets no facts
      * from its predecessor, even when their storage has the same shape. */
@@ -805,8 +774,8 @@ static XrXirStatus graph_allocate(Graph *graph, const XrXirFunction *function,
     graph->queue = graph->owner + function->instruction_count;
     graph->head = graph->queue + blocks;
     graph->predecessor = graph->head + blocks;
-    graph->next = graph->predecessor + blocks * 2;
-    graph->reachable = (uint8_t *) (graph->next + blocks * 2);
+    graph->next = graph->predecessor + blocks * 3;
+    graph->reachable = (uint8_t *) (graph->next + blocks * 3);
     /* Only these bytes are read before current graph construction writes them.
      * Every owner, edge, nonentry dominator and meet row is assigned in full.
      * The entry queue slot and all words of its dominator row start afresh. */
@@ -839,14 +808,21 @@ static XrXirStatus graph_connect(Graph *graph, const XrXirFunction *function) {
             graph->head[target] = edge++;
         }
     }
+    graph->unwind_edges = edge;
+    for (uint32_t b = 0; b < function->block_count; ++b) {
+        if (!function->blocks[b].unwind) continue;
+        uint32_t target = function->blocks[b].unwind - 1;
+        graph->predecessor[edge] = b;
+        graph->next[edge] = graph->head[target];
+        graph->head[target] = edge++;
+    }
     uint32_t front = 0, count = 1;
     graph->reachable[0] = 1;
     while (front < count) {
 
-        uint32_t block = graph->queue[front++];
-        const XrXirInstruction *op = terminator(function, block);
-        for (uint32_t i = 0; i < op_rules[op->op].edges; ++i) {
-            uint32_t target = op->targets[i];
+        uint32_t block = graph->queue[front++], targets[3];
+        for (uint32_t i = xr_xir_block_successors(function, block, targets); i--;) {
+            uint32_t target = targets[i];
             if (target && !graph->reachable[target]) {
                 graph->reachable[target] = 1;
                 graph->queue[count++] = target;
@@ -875,11 +851,10 @@ static XrXirStatus graph_reverse_postorder(Graph *graph, const XrXirFunction *fu
         if (top > write) return XR_XIR_BAD_STRUCTURE;
         uint32_t block = graph->queue[top - 1];
         if (block >= function->block_count) return XR_XIR_BAD_STRUCTURE;
-        const XrXirInstruction *op = terminator(function, block);
-        uint32_t target = 0;
-        for (uint32_t i = 0; i < op_rules[op->op].edges; ++i) {
+        uint32_t target = 0, targets[3], count = xr_xir_block_successors(function, block, targets);
+        for (uint32_t i = 0; i < count; ++i) {
 
-            target = op->targets[i];
+            target = targets[i];
             if (target >= function->block_count) return XR_XIR_BAD_STRUCTURE;
             if (target && graph->reachable[target] == 1) break;
             target = 0;
@@ -925,9 +900,13 @@ static XrXirStatus graph_dominators(Graph *graph, const XrXirFunction *function)
                 graph->meet[w] = UINT64_MAX;
             for (uint32_t edge = graph->head[b]; edge != UINT32_MAX; edge = graph->next[edge]) {
 
-                size_t offset = (size_t) graph->predecessor[edge] * graph->words;
+                /* A wait can stop anywhere in its block, so an unwind tree
+                 * sees only what the blocks in front of that one defined. */
+                uint32_t from = graph->predecessor[edge];
+                uint64_t own = edge < graph->unwind_edges ? 0 : UINT64_C(1) << (from % 64);
+                size_t offset = (size_t) from * graph->words;
                 for (uint32_t w = 0; w < graph->words; ++w)
-                    graph->meet[w] &= graph->dominators[offset + w];
+                    graph->meet[w] &= graph->dominators[offset + w] & ~(w == from / 64 ? own : 0);
             }
             graph->meet[b / 64] |= UINT64_C(1) << (b % 64);
             size_t offset = (size_t) b * graph->words;
@@ -990,6 +969,7 @@ static XrXirStatus phi_uses(const Graph *graph, const XrXirFunction *function,
     uint32_t block = graph->owner[index], predecessors = 0, previous = UINT32_MAX;
     for (uint32_t edge = graph->head[block]; edge != UINT32_MAX; edge = graph->next[edge]) {
 
+        if (edge >= graph->unwind_edges) return XR_XIR_BAD_STRUCTURE;
         uint32_t from = graph->predecessor[edge];
         if (from != previous) ++predecessors;
         previous = from;
@@ -1202,7 +1182,7 @@ static XrXirStatus class_uses(const Graph *graph, const XrXirFunction *function,
 /* Binding admission checks the exact actual; cold transport adds no execution. */
 static bool callable_binding_operation(XrXirOp op) {
     return op==XR_XIR_CALL || op==XR_XIR_INVOKE || op==XR_XIR_GENERATOR_NEW ||
-        op==XR_XIR_FUNCTION_REF || op==XR_XIR_CLEANUP_REGISTER;
+        op==XR_XIR_FUNCTION_REF;
 }
 
 static XrXirStatus graph_specialized_uses(const Graph *graph,const XrXirFunction *function,
@@ -1461,7 +1441,9 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         if (op->op == XR_XIR_CONVERT_NUMBER ? !xr_xir_type_is_number(expected) : !xr_xir_float_bits(expected))
             return XR_XIR_BAD_TYPE;
     }
-    if (op->op == XR_XIR_THROW || op->op == XR_XIR_CLEANUP_ERROR || op->op == XR_XIR_ERROR_ERASE || op->op == XR_XIR_PANIC_ERROR) {
+    if (op->op == XR_XIR_CLEANUP_EXIT || op->op == XR_XIR_CLEANUP_ABANDON) expected = XR_XIR_BOOL;
+    if (op->op == XR_XIR_THROW || op->op == XR_XIR_ERROR_ERASE || op->op == XR_XIR_PANIC_ERROR ||
+        op->op == XR_XIR_CLEANUP_ENTER_ERROR) {
         if (op->op == XR_XIR_ERROR_ERASE && op->type != XR_XIR_ERROR) return XR_XIR_BAD_TYPE;
         expected = xr_xir_operand_type(function, op->args[0]);
         if (op->op==XR_XIR_PANIC_ERROR && expected!=XR_XIR_ERROR) return XR_XIR_BAD_TYPE;
@@ -1636,7 +1618,7 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
 
 #include "xxir_initialization.inc.c"
 #include "xxir_move_flow.inc.c"
-#include "xxir_cleanup_frontier.inc.c"
+#include "xxir_task_binding_verify.inc.c"
 static XrXirStatus verify_function(const XrXirFunction *function, XrXirStage stage,
                                  VerifyContext *context, bool signature_constraints_proved) {
     XrXirStatus status = function_shape(function, stage, context, signature_constraints_proved);
@@ -1656,15 +1638,15 @@ static XrXirStatus verify_function(const XrXirFunction *function, XrXirStage sta
     if (status == XR_XIR_OK)
         status = invoke_edges(&graph, function, context);
     if (status == XR_XIR_OK)
-        status = cleanup_frontiers(&graph, function, context);
+        status = task_exit_balance(function, context);
     if (status == XR_XIR_OK)
         status = graph_uses(&graph, function, context);
     if (status == XR_XIR_OK)
         status = task_scope_uses(&graph,function,context);
     if (status == XR_XIR_OK)
-        status = move_check(function,context);
+        status = move_check(function,NULL,context);
     if (status == XR_XIR_OK)
-        status = initialization_check(function, NULL, context);
+        status = initialization_check(function, NULL, NULL, context);
     return status;
 }
 

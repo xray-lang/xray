@@ -469,7 +469,6 @@ XR_FUNC XrXirStatus xir_storage_flow_expose_value_when(XirStorageFlow *flow, con
 typedef struct StorageCallFootprint {
     XirStorageFlow *flow;
     uint32_t function, value;
-    const XirExecutionSite *cleanup;
 } StorageCallFootprint;
 
 static XrXirStatus storage_call_footprint_capture(void *opaque, const XirStorageCapture *capture) {
@@ -482,12 +481,6 @@ static XrXirStatus storage_call_footprint_capture(void *opaque, const XirStorage
         if (capture->identity.function != point->function ||
             capture->identity.environment != XIR_EXECUTION_CURRENT_ENVIRONMENT ||
             !storage_is_handle(point->flow, point->function, capture->identity.value)) return XR_XIR_BAD_STRUCTURE;
-        if (point->cleanup) {
-            if (capture->age != XIR_STORAGE_RECENT)
-                return storage_reference_pending(point->flow, XIR_EXECUTION_REMAINDER_OPAQUE);
-            contents = storage_call_input(point->flow, point->cleanup, capture->identity.value);
-            if (contents == UINT32_MAX) return point->flow->status;
-        }
         if (!storage_relation_bank(point->flow, point->function, capture->identity.value,
             point->value, XIR_STORAGE_FOOTPRINT)) return point->flow->status;
     }
@@ -502,36 +495,7 @@ static XrXirStatus storage_call_footprint(XirStorageFlow *flow, const XirExecuti
         xr_xir_type_is_c_callable(xir_execution_types(flow->execution), type)) return XR_XIR_BAD_STRUCTURE;
     XirStorageValuePoint use = {site->function, site->instruction,
         {actual.function, actual.value, actual.environment}, XIR_STORAGE_BEFORE};
-    if (site->kind == XIR_EXECUTION_CLEANUP_USE) {
-        XirStorageReference reference = {actual.function, actual.value, actual.environment};
-        if (actual.cell) {
-            if (actual.caller_handle == UINT32_MAX)
-                return storage_reference_pending(flow, XIR_EXECUTION_REMAINDER_OPAQUE);
-            if (actual.caller_handle >= flow->view.functions[site->function].physical_values ||
-                !storage_is_handle(flow, site->function, actual.caller_handle)) return XR_XIR_BAD_STRUCTURE;
-            uint32_t contents = storage_call_input(flow, site, actual.caller_handle);
-            if (contents == UINT32_MAX) return flow->status;
-            reference = (XirStorageReference){site->function, contents, XIR_EXECUTION_CURRENT_ENVIRONMENT};
-        } else if (actual.function != site->function ||
-            actual.environment != XIR_EXECUTION_CURRENT_ENVIRONMENT) {
-            return storage_reference_pending(flow, XIR_EXECUTION_REMAINDER_OPAQUE);
-        }
-        /* The exit's ordered contents version distinguishes earlier defers
-         * at the same block exit. Closed environments need no new proxy. */
-        XrXirStatus status = storage_closed_value_environment(flow, reference);
-        if (status == XR_XIR_OK) {
-            if (actual.cell && !storage_relation_bank(flow, site->function, actual.caller_handle,
-                reference.value, XIR_STORAGE_FOOTPRINT)) return flow->status;
-            *output = reference.value;
-            return XR_XIR_OK;
-        }
-        if (status != XR_XIR_UNRESOLVED) return status;
-        /* A caller-held callable can have a symbolic footprint. Project it
-         * through the true exit argument, as for an ordinary call. Concrete
-         * captured Cells are read at this cleanup's port and LIFO order. */
-        use.reference = reference;
-        use.point = site->port == XIR_EXECUTION_ERROR ? XIR_STORAGE_ERROR : XIR_STORAGE_NORMAL;
-    } else if (actual.cell) {
+    if (actual.cell) {
         if (actual.caller_handle == UINT32_MAX) return storage_reference_pending(flow, XIR_EXECUTION_REMAINDER_OPAQUE);
         if (actual.caller_handle >= flow->view.functions[site->function].physical_values ||
             !storage_is_handle(flow,site->function,actual.caller_handle)) return XR_XIR_BAD_STRUCTURE;
@@ -544,8 +508,7 @@ static XrXirStatus storage_call_footprint(XirStorageFlow *flow, const XirExecuti
     if (status != XR_XIR_OK) return status;
     if (actual.cell && !storage_relation_bank(flow, site->function, actual.caller_handle,
         proxy.value, XIR_STORAGE_FOOTPRINT)) return flow->status;
-    StorageCallFootprint point = {flow, site->function, proxy.value,
-        site->kind == XIR_EXECUTION_CLEANUP_USE ? site : NULL};
+    StorageCallFootprint point = {flow, site->function, proxy.value};
     status = xir_storage_flow_visit_value_captures(flow, &use, XIR_STORAGE_QUERY_CONTENTS,
         &(XirStorageCaptureObservers){.context=&point, .capture=storage_call_footprint_capture});
     if (status == XR_XIR_OK) *output = proxy.value;

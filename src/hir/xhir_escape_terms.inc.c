@@ -365,7 +365,7 @@ static XrXirDiagnosticReason restriction_callback_reason(const HirRestrictionSol
 
 static XrXirStatus restriction_callback_entry(void *context, const XirExecutionSite *site) {
     HirRestrictionSolver *solver = context;
-    if (site->invocation_contract && site->parent_kind != XIR_EXECUTION_CLEANUP_USE) {
+    if (site->invocation_contract) {
         HirEscape *owner = &solver->builder->graph;
         if (site->receiver_function != site->function || site->function >= owner->module->function_count ||
             site->receiver_value >= owner->functions[site->function].physical_values) return XR_XIR_BAD_STRUCTURE;

@@ -95,39 +95,24 @@ typedef struct XrtTaskResult {
     /* When present, borrowed for the lifetime of the observed task handle. */
     const struct XrtExecutionFailure *failure;
 } XrtTaskResult;
-/* Preserve cancellation across lexical cleanup of a sleep or yield. */
-typedef struct XrtSleepFailure {
-    bool cancelled;
-    uint32_t source;
-    XrtTaskHandle scope;
-} XrtSleepFailure;
-struct XrtNativeClassField;
-/* A false turn parks on sleep.ready or leaves a verified failure pending
- * for the caller's lexical cleanup. The receiver is borrowed during a turn. */
-XRAY_API bool xrt_native_process_wait_checked(const struct XrtNativeClassField *, XrtSleepWait *,
-    XrtTaskResult, int64_t *result, uint32_t source);
-XRAY_API bool xrt_native_sleep_guard_begin(int64_t, XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
-XRAY_API bool xrt_native_sleep_guard_park_begin(int64_t, XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
-XRAY_API bool xrt_native_yield_guard_begin(XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
-XRAY_API bool xrt_native_checkpoint_guard_begin(XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
-XRAY_API bool xrt_native_sleep_guard_resume(XrtSleepWait *, XrtTaskResult, XrtSleepFailure *, uint32_t source);
-/* Restore the saved cancellation on the active execution. */
-XRAY_API void xrt_native_sleep_fail(XrtSleepFailure failure);
-
 /* Encode an unsigned return in the scalar step payload without narrowing an
  * out-of-range value. Conversion back to uint64_t recovers the same number. */
 static inline int64_t xrt_task_scalar_from_u64(uint64_t value) {
     return value <= INT64_MAX ? (int64_t)value : -1 - (int64_t)(UINT64_MAX - value);
 }
 typedef struct XrtTaskScope XrtTaskScope;
+/* How the body left. Only a normal exit lets its members run to their end;
+ * every other one cancels them first. */
 typedef enum XrtScopeExit {
-    XRT_SCOPE_NORMAL, XRT_SCOPE_TRANSFER, XRT_SCOPE_PARENT_CANCEL, XRT_SCOPE_MEMBER_CANCEL
+    XRT_SCOPE_NORMAL,
+    XRT_SCOPE_TRANSFER,      /* return, break, continue or an error of the body */
+    XRT_SCOPE_PARENT_CANCEL, /* a cancellation */
+    XRT_SCOPE_MEMBER_CANCEL  /* a cancellation this scope sent to a member the body awaited */
 } XrtScopeExit;
 /* A lexical ordinary scope owns direct members independently of their language
  * handles. Register each immediately after spawn, before dispatching any work.
  * Leave after body cleanups and local drops. Its borrowed join handle remains
  * valid until drop, and may itself park the caller. Drop on all exit paths. */
-XRAY_API XrtTaskScope *xrt_native_scope_open(uint32_t source_id);
 XRAY_API XrtTaskHandle xrt_native_scope_leave(XrtTaskScope *, XrtScopeExit, XrtTaskResult body, uint32_t source_id);
 XRAY_API void xrt_native_scope_drop(XrtTaskScope *);
 typedef struct XrtTaskStep XrtTaskStep;
@@ -170,17 +155,11 @@ typedef XrtTaskStep (*XrtNativeTaskStart)(const int64_t *arguments, uint32_t arg
 
 typedef XrtTaskStep (*XrtNativeTaskOwnedStart)(void *context);
 
-/* Reserve the caller's first suspend frame before accepting a child. A failed
- * submission records the failure and returns 0; later submissions
- * in that block also return 0. Poll transfers the reserved frame only when
- * pending. Finish drops the scope before delivering its original failure. */
+/* Reserve the caller's first suspend frame before accepting a child, and
+ * record the cancellation mask of the code around the scope. Opening and
+ * submitting end the program when they fail, so a submission always returns
+ * a live handle, which the body owns like that of any other spawn. */
 XRAY_API XrtTaskScope *xrt_native_scope_open_reserved(size_t frame_size, uint32_t source_id);
-XRAY_API XrtManagedStatus xrt_native_scope_open_checked(size_t frame_size, XrtTaskScope **);
-XRAY_API void xrt_native_scope_drop_unopened(XrtTaskScope *);
-XRAY_API void xrt_native_scope_open_fail(XrtManagedStatus, uint32_t source_id);
-/* A guarded operation transfers its first abrupt exit to the lexical group.
- * Its caller releases the live body bindings before polling the drain. */
-XRAY_API bool xrt_native_scope_guard(XrtTaskScope *, void (*operation)(void *), void *context);
 XRAY_API XrtTaskHandle xrt_native_scope_submit(XrtTaskScope *, XrtNativeTaskWorker, XrtNativeTaskStart,
     const int64_t *, uint32_t count, uint32_t source_id);
 XRAY_API XrtTaskHandle xrt_native_scope_submit_main(XrtTaskScope *, XrtNativeTaskWorker, XrtNativeTaskStart,
@@ -188,30 +167,25 @@ XRAY_API XrtTaskHandle xrt_native_scope_submit_main(XrtTaskScope *, XrtNativeTas
 /* Only verified closed scalar workers may execute on another worker. */
 XRAY_API XrtTaskHandle xrt_native_scope_submit_scalar(XrtTaskScope *, XrtNativeTaskWorker,
     const int64_t *, uint32_t count, uint32_t source_id);
-XRAY_API bool xrt_native_scope_status(XrtTaskScope *, XrtManagedStatus, uint32_t source_id);
-XRAY_API bool xrt_native_scope_body_failed(const XrtTaskScope *);
-/* The checked scope takes a submitted Unit task's local owner. */
-XRAY_API void xrt_native_scope_watch_unit(XrtTaskScope *, XrtTaskHandle);
-XRAY_API XrtTaskHandle xrt_native_scope_await_unit(XrtTaskScope *, XrtTaskResult *, uint32_t source_id);
-XRAY_API bool xrt_native_scope_finish_i64(XrtTaskScope *, uint32_t slot, XrtTaskResult, int64_t *, uint32_t source_id);
-XRAY_API bool xrt_native_scope_finish_unit(XrtTaskScope *, XrtTaskResult, uint32_t source_id);
-/* An awaited result uses the group's own handle until the verified destination
- * has either published its owner or transferred the original failure. */
-enum { XRT_SCOPE_RESULT_SLOTS = 2 };
-XRAY_API void xrt_native_scope_watch_result(XrtTaskScope *, uint32_t slot, XrtTaskHandle);
-XRAY_API XrtTaskHandle xrt_native_scope_await_result(XrtTaskScope *, uint32_t slot, XrtTaskResult *, uint32_t source_id);
-/* Borrow the reserved storage to protect worker formals before the first
- * member can start. The group drops these owners unless a suspension takes it. */
-XRAY_API void *xrt_native_scope_reserved(XrtTaskScope *, XrtTaskFrameDrop);
-XRAY_API void *xrt_native_scope_take_frame(XrtTaskScope *);
-XRAY_API void xrt_native_scope_sleep_failure(XrtTaskScope *, XrtSleepFailure);
-XRAY_API XrtTaskHandle xrt_native_scope_join_handle(XrtTaskScope *, uint32_t source_id);
-XRAY_API XrtTaskHandle xrt_native_scope_poll(XrtTaskScope *, void **frame, XrtTaskResult *, uint32_t source_id);
-/* Finish the join and leave its failure pending for the caller's landing. */
+/* End the scope once on the path that leaves its body and return the join
+ * to wait for, masked against cancellation. Poll returns 0 with the ready
+ * result instead, and otherwise hands the reserved frame to an empty *frame.
+ * exit is NORMAL at the end of the body, TRANSFER on an early exit, and
+ * PARENT_CANCEL while xrt_unwind_begin holds the cancellation that left the
+ * body: the scope then tells by itself whether that was its own. */
+XRAY_API XrtTaskHandle xrt_native_scope_join_handle(XrtTaskScope *, XrtScopeExit, uint32_t source_id);
+XRAY_API XrtTaskHandle xrt_native_scope_poll(XrtTaskScope *, XrtScopeExit, void **frame, XrtTaskResult *,
+    uint32_t source_id);
+/* After a PARENT_CANCEL join: true drops the scope, and the cancellation set
+ * aside goes on outwards through xrt_unwind_end. False means that the scope
+ * itself cancelled the member the body awaited, because another member had
+ * failed. The cancellation ends here and is dropped, and the caller goes on
+ * as after any other join: finish with the result, which is that member's
+ * error, without xrt_unwind_end. */
+XRAY_API bool xrt_native_scope_unwinds(XrtTaskScope *);
+/* Drop the scope, restore the mask of the code around it and leave the
+ * result's failure pending for the caller's landing. */
 XRAY_API uint8_t xrt_native_scope_finish_status(XrtTaskScope *, XrtTaskResult, uint32_t source_id);
-/* Finishes a drained scope; a failure stays pending in the execution. */
-XRAY_API void xrt_native_scope_finish_ready(XrtTaskScope *, uint32_t source_id);
-XRAY_API void xrt_native_scope_drained_fail(XrtTaskScope *, uint32_t source_id);
 
 /* Spawn returns one owned reference. Arguments are copied at submission.
  * Every additional language owner retains and releases its own reference.
@@ -329,10 +303,6 @@ XRAY_API XrtManagedHeader *xrt_native_task_copy_managed(XrtTaskResult, XrtTaskRe
  * result is recorded on the execution and leaves the home alone. */
 XRAY_API XrtManagedHeader *xrt_native_task_receive_nullable_bytes(XrtTaskResult, bool borrowed,
     uint32_t source_id);
-/* Publishes an awaited byte Array result, or NULL for None, and retires the
- * observation. False keeps the failure in the group for its drain. */
-XRAY_API bool xrt_native_scope_finish_bytes(XrtTaskScope *, uint32_t slot, XrtTaskResult,
-    XrtManagedHeader **empty, uint32_t source_id);
 /* Allocate a zeroed continuation in the current execution. An empty output
  * remains empty on failure so its caller can finish lexical cleanup. */
 XRAY_API XrtManagedStatus xrt_native_task_frame_allocate_checked(size_t size, void **empty);
@@ -363,21 +333,6 @@ XRAY_API XrtTaskStep xrt_native_task_spill_caller(XrtTaskStep callee, size_t fra
  * both unused reservations without running the uninitialised frame's drop. */
 XRAY_API XrtTaskStep xrt_native_task_start_caller(XrtTaskStep (*start)(void *), void *context,
     size_t frame_size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty, uint32_t source_id);
-/* Run a verified Unit callback under the registered immutable Atomic release.
- * A pending step carries that exact owner across turns. Abrupt exit runs the
- * release after dropping the child. Ready success leaves the lexical cleanup
- * to the caller. The initial callback only borrows its context during start. */
-struct XrtNativeClassField;
-XRAY_API XrtTaskStep xrt_native_guarded_unit_step(XrtTaskStep (*start)(void *), void *context,
-    const struct XrtNativeClassField *release, uint32_t nested, uint32_t source_id);
-/* Protect the same release while reserving the caller and attach only the
- * guarded child to the chain. Failure to capture drops the whole chain. */
-XRAY_API XrtTaskStep xrt_native_guarded_unit_start_caller(XrtTaskStep (*start)(void *), void *context,
-    size_t frame_size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty,
-    const struct XrtNativeClassField *release, uint32_t nested, uint32_t source_id);
-XRAY_API XrtTaskStep xrt_native_guarded_i64_start_caller(XrtTaskStep (*start)(void *), void *context,
-    size_t frame_size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty,
-    const struct XrtNativeClassField *release, uint32_t nested, uint32_t source_id, bool counted);
 /* Blocks the calling thread, without suspending its task, until the body of
  * a Thread returns; the caller's processor serves other tasks meanwhile. It
  * records the body's failure in the current status, or returns a separate
@@ -390,7 +345,6 @@ XRAY_API bool xrt_native_thread_done(XrtTaskHandle, uint32_t source_id);
  * cancellable wait can also deliver the waiter's own cancellation. */
 XRAY_API XrtManagedStatus xrt_native_task_probe(XrtTaskHandle, bool cancellable,
     bool *ready, XrtTaskResult *output, uint32_t source_id);
-XRAY_API void xrt_native_task_await_fail(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
 /* A first turn owns its own temporary storage. Move all occupied slots to
  * the continuation on suspension, or retire them on a failed return. */
 XRAY_API XrtManagedStatus xrt_native_task_local_owners_reserve(XrtTaskLocalOwners *,
@@ -401,13 +355,13 @@ XRAY_API XrtTaskHandle xrt_native_task_local_owner_take(XrtTaskLocalOwners *, ui
 XRAY_API void xrt_native_task_local_owners_drop(XrtTaskLocalOwners *);
 XRAY_API uint8_t xrt_native_task_await_complete_owned(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
 XRAY_API uint8_t xrt_native_task_await_complete_bytes(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
-/* Fail with an awaited failure through a borrowed handle, which stays with its owner. */
-XRAY_API void xrt_native_task_await_fail_borrowed(XrtTaskResult, uint32_t source_id);
 /* Consume a pending request at a language cancellation checkpoint. */
 XRAY_API bool xrt_native_task_cancel_masked(void);
 XRAY_API bool xrt_native_task_mask_cleanup(void);
 XRAY_API void xrt_native_task_restore_cleanup_mask(bool previous);
-XRAY_API XrtTaskStep xrt_native_task_end_cleanup_call(XrtTaskStep, bool previous_mask);
+/* A function that parks inside its cleanup leaves the mask of its caller,
+ * which is saved after it. Returns the mask that the function parks with. */
+XRAY_API bool xrt_native_task_park_mask(bool caller);
 XRAY_API bool xrt_native_task_take_cancel(uint32_t source_id, XrtTaskResult *out);
 /* An error or cancellation becomes the execution's failure;
  * a value or a business error returns zero. */

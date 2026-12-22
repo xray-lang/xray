@@ -24,7 +24,7 @@ static XrXirStatus source_debug_throw_validate(SourceQueryCopy *copy,
             (t && site->instruction<=function->throw_sites[t-1].instruction) ||
             !function->points[site->instruction].statement) return XR_XIR_BAD_STRUCTURE;
         const XrXirInstruction *op=&body->instructions[site->instruction];
-        if ((op->op!=XR_XIR_THROW && op->op!=XR_XIR_JUMP && op->op!=XR_XIR_CLEANUP_ERROR) ||
+        if ((op->op!=XR_XIR_THROW && op->op!=XR_XIR_JUMP) ||
             (op->op!=XR_XIR_JUMP && op->args[0]!=site->operand)) return XR_XIR_BAD_STRUCTURE;
         XrXirProofContext proof={module,{XR_XIR_CONTEXT_FUNCTION,f,0}};
         XrXirStatus status=xr_xir_compile_type_markers_prove(&copy->snapshot->context,&proof,

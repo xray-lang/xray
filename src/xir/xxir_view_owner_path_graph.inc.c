@@ -47,11 +47,9 @@ static XrXirStatus owner_path_choices(ViewOwnerPath *p) {
 }
 static XrXirStatus owner_path_edge(ViewOwnerPath *p,uint32_t b,uint32_t edge,bool filtered,
     uint32_t *target,bool *present) {
-    AffineCheck *a=&p->may.affine;const XrXirBlock *block=a->function->blocks+b;
-    const XrXirInstruction *term=a->function->instructions+block->first+block->count-1u;*present=false;
-
-    if (edge>=affine_rules[term->op].edges) return XR_XIR_OK;
-    *target=term->targets[edge];*present=true;
+    uint32_t targets[3];*present=false;
+    if (edge>=xr_xir_block_successors(p->may.affine.function,b,targets)) return XR_XIR_OK;
+    *target=targets[edge];*present=true;
     if (filtered) for (uint32_t i=0;i<p->count;++i) {
 
         if (p->points[i].block==*target && p->points[i].predecessor!=b) *present=false;
@@ -64,7 +62,7 @@ static XrXirStatus owner_path_walk(ViewOwnerPath *p,uint32_t start,uint32_t stop
     memset(a->reachable,0,blocks);a->reachable[start]=1;a->queue[0]=start;uint32_t head=0,tail=1;
     while (head<tail) {
         uint32_t b=a->queue[head++];if (b==stop) continue;
-        for (uint32_t e=0;e<2;++e) {
+        for (uint32_t e=0;e<3;++e) {
             uint32_t target=0;bool present=false;XrXirStatus status=owner_path_edge(p,b,e,filtered,&target,&present);
             if (status != XR_XIR_OK)
                 return status;

@@ -58,6 +58,19 @@ fn lexicalPlanned(value: i64) -> i64 { return match (value) { 0 => 1, _ => value
 fn lexicalEmpty() {}
 fn lexicalUnit() { const local = lexicalEmpty() }
 
+fn lexicalSiblings(seed: i64) {
+    { const left = seed + 1; defer { print(left) }; lexicalEmpty() }
+    { const right = seed + 2; defer { print(right) }; lexicalEmpty() }
+}
+
+fn lexicalMembers(waits: bool) {
+    if (waits) {
+        scope { go lexicalEmpty(); scope { go lexicalEmpty(); Coro.yield() } }
+    } else {
+        scope { go lexicalEmpty(); { defer { print(waits) }; print(1) } }
+    }
+}
+
 fn lexicalBorrow(value: ref i64) -> i64 { const old = value; value = value + 1; return old }
 fn lexicalMove(value: move Array<i64>) -> i64 { const local = copy value; return local[0] }
 

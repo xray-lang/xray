@@ -134,6 +134,224 @@ static void test_task_group_words(void) {
     emit(code, 7, XR_RBC_MOV, 2, 2, 0);
     fixture.functions[0].parameter_count = 1;
     reject_prepare(&fixture.module, 0, &bits, 1); /* caller cannot forge a group capability */
+    fixture.functions[0].parameter_count = 0;
+
+    /* An early exit joins too, after it cancelled the members. */
+    emit(code, 4, XR_RBC_SCOPE_JOIN, 0, 1, 0);
+    immediate(code, 5, XR_RBC_LOADI, 2, 7);
+    CHECK(execute(&fixture.module, 0, NULL, 0, &bits) == XR_RBC_OK && bits == 7);
+    code[4] = XR_RBC_SCOPE_JOIN | (3u << 16); /* an unknown kind of exit */
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    fixture.functions[0].may_cancel = true;
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    emit(code, 4, XR_RBC_SCOPE_JOIN, 0, XR_RBC_EXIT_CANCELLED, 0); /* no cancellation is set aside */
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    fixture.functions[0].may_cancel = false; /* and here none can arrive */
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    code[4] = XR_RBC_SCOPE_JOIN | (1u << 24);
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    emit(code, 4, XR_RBC_SCOPE_JOIN, 0, 1, 0);
+    code[0] = XR_RBC_SCOPE_BEGIN | (1u << 16); /* opening a group has no option */
+    reject_prepare(&fixture.module, 0, NULL, 0);
+}
+
+/* A scope inside a scope opens a group of its own. Each group has one join,
+ * the inner one first. */
+static void test_nested_task_group_words(void) {
+    TaskWordFixture fixture;
+    make_task_words(&fixture, true);
+    uint32_t code[10];
+    XrRbcRegisterKind kinds[] = {XR_RBC_TASK_GROUP, XR_RBC_TASK_GROUP, XR_RBC_TASK_I64, XR_RBC_BITS, XR_RBC_CALL_WINDOW};
+    fixture.functions[0] = (XrRbcFunction){.code=code, .code_count=10, .register_count=5,
+        .register_kinds=kinds, .register_kind_count=5};
+    emit(code, 0, XR_RBC_SCOPE_BEGIN, 0, 0, 0);
+    emit(code, 1, XR_RBC_SCOPE_BEGIN, 1, 0, 0);
+    immediate(code, 2, XR_RBC_LOADI, 4, 42);
+    immediate(code, 3, XR_RBC_TASK_SPAWN, 2, 1);
+    emit(code, 4, XR_RBC_SCOPE_MEMBER, 1, 2, 0);
+    emit(code, 5, XR_RBC_SCOPE_JOIN, 1, 0, 0);
+    emit(code, 6, XR_RBC_TASK_AWAIT, 3, 2, 0);
+    emit(code, 7, XR_RBC_TASK_RELEASE, 2, 0, 0);
+    emit(code, 8, XR_RBC_SCOPE_JOIN, 0, 0, 0);
+    emit(code, 9, XR_RBC_RET, 3, 0, 0);
+    uint64_t bits = 0;
+    CHECK(execute(&fixture.module, 0, NULL, 0, &bits) == XR_RBC_OK && bits == 42);
+
+    emit(code, 8, XR_RBC_SCOPE_JOIN, 1, 0, 0); /* the inner group twice, the outer one never */
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    emit(code, 8, XR_RBC_MOV, 3, 3, 0); /* returning with a live outer group */
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    emit(code, 5, XR_RBC_SCOPE_JOIN, 0, 0, 0); /* the outer group before the inner one */
+    emit(code, 8, XR_RBC_SCOPE_JOIN, 1, 0, 0);
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    emit(code, 5, XR_RBC_SCOPE_JOIN, 1, 0, 0);
+    emit(code, 8, XR_RBC_SCOPE_JOIN, 0, 0, 0);
+    emit(code, 4, XR_RBC_SCOPE_MEMBER, 0, 2, 0); /* a member of the group around the innermost */
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    emit(code, 4, XR_RBC_SCOPE_MEMBER, 1, 2, 0);
+    emit(code, 1, XR_RBC_SCOPE_BEGIN, 0, 0, 0); /* opening over a live group */
+    reject_prepare(&fixture.module, 0, NULL, 0);
+}
+
+/* A mask nests: each one remembers what was there before it. */
+static void test_cancel_mask_words(void) {
+    uint32_t code[5];
+    const XrRbcRegisterKind kinds[] = {XR_RBC_BITS, XR_RBC_BITS, XR_RBC_TASK_I64};
+    XrRbcFunction function = {.code=code, .code_count=5, .register_count=3, .register_kinds=kinds,
+        .register_kind_count=3, .may_cancel=true};
+    XrRbcModule module = {.functions=&function, .function_count=1};
+    emit(code, 0, XR_RBC_CANCEL_MASK, 0, 0, 0);
+    emit(code, 1, XR_RBC_CANCEL_MASK, 1, 0, 0);
+    emit(code, 2, XR_RBC_CANCEL_UNMASK, 1, 0, 0);
+    emit(code, 3, XR_RBC_CANCEL_UNMASK, 0, 0, 0);
+    uint64_t bits = 9;
+    for (uint32_t mask = 0; mask < 2; ++mask) {
+        emit(code, 4, XR_RBC_RET, mask, 0, 0);
+        CHECK(execute(&module, 0, NULL, 0, &bits) == XR_RBC_OK && bits == mask);
+    }
+    function.may_cancel = false;
+    reject_prepare(&module, 0, NULL, 0);
+    function.may_cancel = true;
+    for (uint32_t op = XR_RBC_CANCEL_MASK; op <= XR_RBC_CANCEL_UNMASK; ++op) {
+        emit(code, 0, op, 2, 0, 0); /* a Task handle is not a mask */
+        reject_prepare(&module, 0, NULL, 0);
+    }
+}
+
+/* A function that waits for a task it cancelled itself. The wait ends as
+ * cancelled whether that task ever ran or not, so nothing here depends on
+ * time. The landing joins the group of the function, then runs a cleanup that
+ * is cancelled the same way, and the next one behind it. */
+enum { WAIT_LANDING = 15, WAIT_ABORTED = 24, WAIT_NEXT = 25, WAIT_END = 26, WAIT_WORDS = 29 };
+typedef struct CancelledWait {
+    uint32_t code[WAIT_WORDS], worker[2];
+    uint64_t constants[2];
+    XrRbcRegisterKind kinds[5];
+    XrRbcFunction functions[2];
+    XrRbcModule module;
+} CancelledWait;
+
+static void make_cancelled_wait(CancelledWait *w) {
+    enum { CANCELLED, MEMBER, GROUP, BITS, WINDOW };
+    *w = (CancelledWait){.constants={1, BITS | (uint64_t)XR_RBC_PRINT_I64 << 8},
+        .kinds={XR_RBC_TASK_I64, XR_RBC_TASK_I64, XR_RBC_TASK_GROUP, XR_RBC_BITS, XR_RBC_CALL_WINDOW}};
+    uint32_t *code = w->code;
+    immediate(code, 0, XR_RBC_LOADI, WINDOW, 30000);
+    immediate(code, 1, XR_RBC_TASK_SPAWN, CANCELLED, 1);
+    emit(code, 2, XR_RBC_TASK_CANCEL, CANCELLED, 0, 0);
+    emit(code, 3, XR_RBC_SCOPE_BEGIN, GROUP, 0, 0);
+    immediate(code, 4, XR_RBC_LOADI, WINDOW, 30000);
+    immediate(code, 5, XR_RBC_TASK_SPAWN, MEMBER, 1);
+    emit(code, 6, XR_RBC_SCOPE_MEMBER, GROUP, MEMBER, 0);
+    emit(code, 7, XR_RBC_TASK_RELEASE, MEMBER, 0, 0);
+    emit(code, 8, XR_RBC_CANCEL_MARK, 0, 0, 0);
+    CHECK(xr_rbc_jump(code + 9, 9, WAIT_LANDING, WAIT_WORDS));
+    emit(code, 10, XR_RBC_TASK_AWAIT, BITS, CANCELLED, 0);
+    emit(code, 11, XR_RBC_CANCEL_CLEAR, 0, 0, 0);
+    emit(code, 12, XR_RBC_SCOPE_JOIN, GROUP, XR_RBC_EXIT_NORMAL, 0);
+    emit(code, 13, XR_RBC_TASK_RELEASE, CANCELLED, 0, 0);
+    emit(code, 14, XR_RBC_RET, BITS, 0, 0);
+
+    emit(code, WAIT_LANDING, XR_RBC_UNWIND_BEGIN, 0, 0, 0);
+    emit(code, 16, XR_RBC_SCOPE_JOIN, GROUP, XR_RBC_EXIT_CANCELLED, 0);
+    immediate(code, 17, XR_RBC_LOADI, BITS, 7);
+    emit(code, 18, XR_RBC_CANCEL_MARK, 0, 0, 0);
+    CHECK(xr_rbc_jump(code + 19, 19, WAIT_ABORTED, WAIT_WORDS));
+    emit(code, 20, XR_RBC_TASK_AWAIT, BITS, CANCELLED, 0);
+    emit(code, 21, XR_RBC_CANCEL_CLEAR, 0, 0, 0);
+    immediate(code, 22, XR_RBC_PRINT, 0, 0); /* never: the rest of the first cleanup */
+    CHECK(xr_rbc_jump(code + 23, 23, WAIT_NEXT, WAIT_WORDS));
+    emit(code, WAIT_ABORTED, XR_RBC_UNWIND_CONTINUE, 0, 0, 0);
+    immediate(code, WAIT_NEXT, XR_RBC_PRINT, 0, 0);
+    emit(code, WAIT_END, XR_RBC_UNWIND_END, 0, 0, 0);
+    emit(code, 27, XR_RBC_TASK_RELEASE, CANCELLED, 0, 0);
+    emit(code, 28, XR_RBC_FAIL_RETURN, 0, 0, 0);
+    emit(w->worker, 0, XR_RBC_SLEEP, 0, 0, 0);
+    emit(w->worker, 1, XR_RBC_RET, 0, 0, 0);
+    w->functions[0] = (XrRbcFunction){.code=code, .code_count=WAIT_WORDS, .constants=w->constants,
+        .constant_count=2, .register_count=5, .register_kinds=w->kinds, .register_kind_count=5, .may_cancel=true};
+    w->functions[1] = (XrRbcFunction){.code=w->worker, .code_count=2, .register_count=1, .parameter_count=1};
+    w->module = (XrRbcModule){.functions=w->functions, .function_count=2};
+}
+
+static void count_line(void *context, bool acquire) {
+    *(unsigned *)context += acquire;
+}
+
+/* Runs the program, which ends as cancelled, and returns how many lines it wrote. */
+static unsigned cancelled_wait_lines(const XrRbcModule *module) {
+    XrtLocationOwner *locations = NULL;
+    CHECK(xrt_locations_create(NULL, 0, &locations) == XRT_LOCATION_OK);
+    XrRbcExecution *execution = NULL;
+    CHECK(xr_rbc_module_prepare(module, 0, NULL, 0, locations, &execution) == XR_RBC_OK);
+    unsigned lines = 0;
+    xrt_stdout_set_guard(count_line, &lines);
+    XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
+    xrt_stdout_set_guard(NULL, NULL);
+    XrXirValueStatus fault = XR_XIR_VALUE_OK;
+    uint32_t source = 0;
+    const XrtLocationOwner *owner = NULL;
+    CHECK(outcome && xr_rbc_outcome_status(outcome) == XR_RBC_VALUE_FAILURE &&
+        xr_rbc_outcome_value_failure(outcome, &fault, &source, &owner) && fault == XR_XIR_VALUE_CANCELLED);
+    xr_rbc_execution_free(&execution);
+    xr_rbc_outcome_free(&outcome);
+    xrt_locations_release(locations);
+    return lines;
+}
+
+static void test_cancelled_wait_words(void) {
+    const uint32_t nothing = XR_RBC_JMP; /* to the next word */
+    CancelledWait wait;
+    for (unsigned rest = 0; rest < 2; ++rest) {
+        make_cancelled_wait(&wait);
+        if (!rest) wait.code[22] = nothing;
+        CHECK(cancelled_wait_lines(&wait.module) == 1);
+    }
+
+    const struct { uint32_t at, word; } refused[] = {
+        {WAIT_LANDING, nothing}, /* a cancelled join, and an end, with no cancellation set aside */
+        {WAIT_END, nothing}, /* leaving with one set aside */
+        {27, XR_RBC_UNWIND_END}, /* ending it twice */
+        {13, XR_RBC_UNWIND_END}, /* ending one on the path that was not cancelled */
+        {13, XR_RBC_UNWIND_CONTINUE},
+        {WAIT_ABORTED, XR_RBC_UNWIND_BEGIN}, /* two depths meet behind the first cleanup */
+        {WAIT_ABORTED, XR_RBC_UNWIND_END},
+        {16, nothing}, /* the group is still open */
+    };
+    for (size_t n = 0; n < sizeof(refused) / sizeof(refused[0]); ++n) {
+        make_cancelled_wait(&wait);
+        wait.code[refused[n].at] = refused[n].word;
+        reject_prepare(&wait.module, 0, NULL, 0);
+    }
+    /* A join cannot be cancelled, so it has no landing, whether that landing
+     * would find the group open or already joined. */
+    for (unsigned joined = 0; joined < 2; ++joined) {
+        make_cancelled_wait(&wait);
+        wait.code[8] = wait.code[9] = nothing;
+        emit(wait.code, 10, XR_RBC_CANCEL_MARK, 0, 0, 0);
+        CHECK(xr_rbc_jump(wait.code + 11, 11, WAIT_LANDING, WAIT_WORDS));
+        if (joined) wait.code[16] = nothing;
+        reject_prepare(&wait.module, 0, NULL, 0);
+    }
+    /* The group ends before the cancellation it was open under. */
+    make_cancelled_wait(&wait);
+    uint32_t join = wait.code[16];
+    wait.code[16] = wait.code[WAIT_END];
+    wait.code[WAIT_END] = join;
+    reject_prepare(&wait.module, 0, NULL, 0);
+
+    /* The same rules hold where the function owns nothing at all. */
+    for (uint32_t op = XR_RBC_UNWIND_BEGIN; op <= XR_RBC_UNWIND_END; ++op) {
+        uint32_t code[2];
+        emit(code, 0, op, 0, 0, 0);
+        emit(code, 1, XR_RBC_RET0, 0, 0, 0);
+        XrRbcFunction plain = {.code=code, .code_count=2, .register_count=1, .unit_result=true, .may_cancel=true};
+        XrRbcModule module = {.functions=&plain, .function_count=1};
+        reject_prepare(&module, 0, NULL, 0);
+        code[0] = nothing;
+        uint64_t bits = 0;
+        CHECK(execute(&module, 0, NULL, 0, &bits) == XR_RBC_OK);
+    }
 }
 
 static void test_loop_task_group_words(void) {
@@ -254,12 +472,8 @@ static void test_encoding(void) {
         {XR_RBC_JMP, 0, 0, 0, XR_RBC_JUMP_MAX + 1},
         {XR_RBC_JMP, 0, 0, 0, XR_RBC_JUMP_MIN - 1},
         {XR_RBC_RET0, 1, 0, 0, 0},
-        {XR_RBC_ARITHMETIC_PANIC, 1, 0, 0, 420},
-        {XR_RBC_ARITHMETIC_PANIC, 0, 1, 0, 420},
-        {XR_RBC_ARITHMETIC_PANIC, 0, 0, 1, 420},
-        {XR_RBC_ARITHMETIC_PANIC, 0, 0, 0, 419},
-        {XR_RBC_ARITHMETIC_PANIC, 0, 0, 0, 422},
-        {XR_RBC_ARITHMETIC_PANIC, 0, 0, 0, 65536 + 420},
+        {XR_RBC_SCOPE_BEGIN, 0, 1, 0, 0},
+        {XR_RBC_SCOPE_JOIN, 0, 0, 1, 0},
         {XR_RBC_MOV, 0, 0, 1, 0},
         {XR_RBC_FLEK, 255, 0, 0, 0},
         {XR_RBC_FLEK, 0, 255, 0, 0},
@@ -989,10 +1203,6 @@ static void test_prepare_unreachable(void) {
         /* Only sealed compiler code holds a checkpoint. */
         XR_RBC_SLEEP | (1u << 16) | (1u << 24), XR_RBC_SLEEP | (2u << 16),
         XR_RBC_CANCEL_CLEAR,
-        /* Only sealed compiler code can split cancellation delivery across a cleanup. */
-        XR_RBC_CHANNEL_SEND_RAISE,
-        XR_RBC_TASK_MASK_CLEANUP, XR_RBC_TASK_RESTORE_CLEANUP,
-        XR_RBC_SLEEP_GUARD, XR_RBC_SLEEP_RAISE,
         255, XR_RBC_MOV | (3u << 8), XR_RBC_MOV | (3u << 16), XR_RBC_MOV | (1u << 24),
         XR_RBC_ADD | (3u << 8), XR_RBC_ADD | (3u << 16), XR_RBC_ADD | (3u << 24),
         XR_RBC_NEG | (3u << 16), XR_RBC_LOADI | (3u << 8), XR_RBC_LOADK | (1u << 16),
@@ -1174,53 +1384,6 @@ static void test_rune_predicate_panic(void) {
             xr_rbc_execution_free(&execution);
         }
     }
-    xrt_locations_release(owner);
-}
-
-static void test_arithmetic_panic_terminator(void) {
-    uint32_t code;
-    uint32_t source_id = 2;
-    XrRbcFunction function = {
-        .code = &code, .code_count = 1, .register_count = 1,
-        .source_ids = &source_id, .source_id_count = 1,
-    };
-    XrRbcModule module = {.functions = &function, .function_count = 1};
-    const XrtSourceLocation sources[] = {
-        {"other.xr", 8, 1, 1, 0, 0},
-        {"panic.xr", 8, 27, 9, 27, 14},
-    };
-    XrtLocationOwner *owner = NULL;
-    CHECK(xrt_locations_create(sources, 2, &owner) == XRT_LOCATION_OK);
-    for (uint32_t fault = 420; fault <= 421; ++fault) {
-        CHECK(xr_rbc_encode(&code, (XrRbcOperands){XR_RBC_ARITHMETIC_PANIC, 0, 0, 0, fault}));
-        CHECK(code == ((fault << 16) | XR_RBC_ARITHMETIC_PANIC));
-        XrRbcExecution *execution = NULL;
-        CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, owner, &execution) == XR_RBC_OK);
-        const XrtSourceLocation *loc = xrt_locations_get(owner, source_id);
-        CHECK(loc && loc->path_length == 8 && !memcmp(loc->path, "panic.xr", 8));
-        CHECK(loc->line == 27 && loc->column == 9 && loc->end_line == 27 && loc->end_column == 14);
-        VM_FATAL(xr_rbc_execution_run(execution), fault == 420 ? VM_DIV_ZERO : VM_REM_ZERO);
-        xr_rbc_execution_free(&execution);
-    }
-    const uint32_t invalid_words[] = {
-        (420u << 16) | (1u << 8) | XR_RBC_ARITHMETIC_PANIC,
-        (419u << 16) | XR_RBC_ARITHMETIC_PANIC,
-        (422u << 16) | XR_RBC_ARITHMETIC_PANIC,
-    };
-    for (size_t i = 0; i < sizeof(invalid_words) / sizeof(invalid_words[0]); ++i) {
-        code = invalid_words[i];
-        CHECK(xr_rbc_module_admit(&module, owner) == XR_RBC_INVALID);
-    }
-    immediate(&code, 0, XR_RBC_ARITHMETIC_PANIC, 0, 420);
-    source_id = 0;
-    CHECK(xr_rbc_module_admit(&module, owner) == XR_RBC_INVALID);
-    source_id = 3;
-    CHECK(xr_rbc_module_admit(&module, owner) == XR_RBC_INVALID);
-    source_id = 2;
-    function.source_id_count = 0;
-    CHECK(xr_rbc_module_admit(&module, owner) == XR_RBC_INVALID);
-    function.source_ids = NULL;
-    CHECK(xr_rbc_module_admit(&module, owner) == XR_RBC_INVALID);
     xrt_locations_release(owner);
 }
 
@@ -1874,7 +2037,6 @@ int main(int argc, char **argv) {
         VM_REPLAY(test_rejections());
         VM_REPLAY(test_unknown_arithmetic_panic());
         VM_REPLAY(test_rune_predicate_panic());
-        VM_REPLAY(test_arithmetic_panic_terminator());
         return 2;
     }
     if (argc == 2 && strcmp(argv[1], "--print") == 0) {
@@ -1920,7 +2082,10 @@ int main(int argc, char **argv) {
     test_sleep_word();
     test_bool_task_words();
     test_task_group_words();
+    test_cancel_mask_words();
+    test_cancelled_wait_words();
     test_loop_task_group_words();
+    test_nested_task_group_words();
     test_unit_task_words();
     test_worker_wait_chain();
     test_arithmetic();
@@ -1933,7 +2098,6 @@ int main(int argc, char **argv) {
     test_source_maps();
     test_unknown_arithmetic_panic();
     test_rune_predicate_panic();
-    test_arithmetic_panic_terminator();
     test_workloads(argc == 2 && strcmp(argv[1], "--timing") == 0);
     printf("register_vm: passed (%s)\n", xr_rbc_dispatch_name());
     return 0;

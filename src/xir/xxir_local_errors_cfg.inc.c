@@ -50,7 +50,11 @@ static XrXirStatus local_error_block(LocalErrorCfg *cfg,uint32_t b) {
         block->count>cfg->head.instruction_count-block->first) return XR_XIR_BAD_STRUCTURE;
     if (cfg->stride) memcpy(cfg->row,cfg->states+(size_t)b*cfg->stride,cfg->stride*sizeof(uint64_t));
     for (uint32_t i=block->first;i<block->first+block->count;++i) {
-        XrXirStatus status=local_error_instruction(cfg,i);if (status!=XR_XIR_OK) return status;
+        XrXirStatus status=XR_XIR_OK;
+        /* The unwind tree of a task scope can still deliver a member's error. */
+        if (xr_xir_instruction_unwinds(&cfg->head,block,i)) status=local_error_edge(cfg,block->unwind-1,NULL,false);
+        if (status==XR_XIR_OK) status=local_error_instruction(cfg,i);
+        if (status!=XR_XIR_OK) return status;
     }
     return xr_xir_instruction_flow_visit(&cfg->head, block->first + block->count - 1, b,
         XIR_INSTRUCTION_FLOW_ALL, local_error_successor, cfg);

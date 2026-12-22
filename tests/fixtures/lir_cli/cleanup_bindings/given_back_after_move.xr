@@ -1,0 +1,11 @@
+fn plain(n: i64) -> Array<i64> { return [n, n] }
+fn take(a: move Array<i64>) -> i64 { return len(a) }
+
+fn work(n: i64) -> i64 {
+    var a = [1, 2, 3]
+    defer { print(len(a)) }
+    const k = take(move a)
+    a = plain(n)
+    return k + len(a)
+}
+print(work(1))

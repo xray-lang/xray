@@ -107,7 +107,7 @@ static void packet_free(void *p) {
 #include "xir_struct_ops_fixture.h"
 #include "xir_struct_set_fixture.h"
 #include "xir_enum_checked_fixture.h"
-#include "xir_cleanup_role_fixture.h"
+#include "xir_nested_instance_fixture.h"
 static XrXirArtifact *array_packet_fixture(const XrXirCompileContext *context) {
     XirArrayMetadataFixture f; xir_array_metadata_init(&f);
     XrXirArtifact *checked = NULL;
@@ -116,7 +116,7 @@ static XrXirArtifact *array_packet_fixture(const XrXirCompileContext *context) {
 }
 static void packet_failures(unsigned kind) {
     consumer_context=consumer_context_default();
-    XrXirArtifact *checked = kind >= 20 ? cleanup_role_fixture(suite_context) : kind == 19 ? enum_checked_fixture(suite_context) : kind >= 17 ? nominal_expression_fixture(suite_context) : kind == 16 ? struct_set_checked(suite_context, 0) : kind == 15 ? struct_ops_checked(suite_context, 0) : kind == 14 ? nominal_chain_fixture(suite_context, 3, 2) : kind >= 9 ? nominal_checked_fixture(suite_context, kind >= 12 ? 3 : kind == 11 ? 2 : kind == 10 ? 1 : 0) : kind == 8 ? array_generic_fixture(suite_context) : kind == 7 ? array_packet_fixture(suite_context) :
+    XrXirArtifact *checked = kind >= 20 ? nested_instance_fixture(suite_context) : kind == 19 ? enum_checked_fixture(suite_context) : kind >= 17 ? nominal_expression_fixture(suite_context) : kind == 16 ? struct_set_checked(suite_context, 0) : kind == 15 ? struct_ops_checked(suite_context, 0) : kind == 14 ? nominal_chain_fixture(suite_context, 3, 2) : kind >= 9 ? nominal_checked_fixture(suite_context, kind >= 12 ? 3 : kind == 11 ? 2 : kind == 10 ? 1 : 0) : kind == 8 ? array_generic_fixture(suite_context) : kind == 7 ? array_packet_fixture(suite_context) :
         kind == 6 ? constructed_fixture(suite_context) : kind == 5 ? generic_callable_fixture(suite_context) : kind == 4 ? function_ir_fixture(suite_context) : kind == 3 ? callable_fixture(suite_context) : kind == 2 ? local_fixture(suite_context) : kind == 1 ? generic_fixture(suite_context) : checked_fixture(suite_context);
     if (kind == 13 || kind == 18 || kind == 21) {
         XrXirArtifact *closed = NULL;

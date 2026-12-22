@@ -163,10 +163,6 @@ static void lir_function_free(XrLirFunctionData *f) {
             lir_instruction_free(&block->instructions[i]);
         xr_free(block->parameters);
         xr_free(block->instructions);
-        if (block->cleanup) {
-            xr_free(block->cleanup->captures);
-            xr_free(block->cleanup);
-        }
     }
     xr_free(f->blocks);
     xr_free(f->values);
@@ -451,16 +447,13 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
     if (spec->initializer_module && (!spec->error || spec->result != XR_LIR_UNIT ||
         spec->parameter_count > 1 || (spec->parameter_count && spec->parameters[0] != XR_LIR_STATE)))
         return false;
-    if (spec->cleanup_owner && (spec->cleanup_owner > m->function_count ||
-        spec->kind != XR_LIR_FUNCTION_DEFINITION || spec->result != XR_LIR_UNIT ||
-        spec->error || spec->initializer_module || spec->callable_parameter_count)) return false;
     if (!xr_lir_internal_callable_parameters_valid(m, spec->parameters, spec->parameter_count,
         spec->callable_parameters, spec->callable_parameter_count, true)) return false;
     if (!xr_lir_internal_task_parameters_valid(m, spec->parameters, spec->task_parameter_errors,
         spec->parameter_count, spec->kind == XR_LIR_FUNCTION_DEFINITION && !spec->error &&
-            !spec->initializer_module && !spec->cleanup_owner && !spec->generator)) return false;
+            !spec->initializer_module && !spec->generator)) return false;
     if (spec->consumed_parameter_count && (!spec->consumed_parameters || spec->kind != XR_LIR_FUNCTION_DEFINITION ||
-        spec->error || spec->initializer_module || spec->cleanup_owner)) return false;
+        spec->error || spec->initializer_module)) return false;
     for (uint32_t i = 0; i < spec->consumed_parameter_count; ++i) {
         uint32_t p = spec->consumed_parameters[i];
         if (p >= spec->parameter_count || (i && p <= spec->consumed_parameters[i - 1]) ||
@@ -471,7 +464,7 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
             spec->parameters[p] == XR_LIR_MAP_JSON_CELL ||
             (xr_lir_class_ref_payload(m, spec->parameters[p]) &&
                 (spec->kind != XR_LIR_FUNCTION_DEFINITION || spec->error || spec->generator ||
-                 spec->cleanup_owner || spec->initializer_module)) ||
+                 spec->initializer_module)) ||
             xr_lir_local_map_binding_payload(m, spec->parameters[p]) || (spec->parameters[p] == XR_LIR_STATE &&
             (spec->kind != XR_LIR_FUNCTION_DEFINITION || p != spec->parameter_count - 1))) return false;
     if (spec->kind == XR_LIR_FUNCTION_DEFINITION)
@@ -508,7 +501,6 @@ static bool lir_signature_copy(XrLirModule *m, const XrLirFunctionSpec *spec,
     f->result = spec->result;
     f->error = spec->error;
     f->initializer_module = spec->initializer_module;
-    f->cleanup_owner = spec->cleanup_owner;
     f->kind = spec->kind;
     f->extern_kind = spec->extern_kind;
     f->package_main_only = spec->package_main_only;
@@ -737,27 +729,6 @@ static uint32_t *lir_copy_values(XrLirModule *m, uint32_t function, const XrLirV
     return ids;
 }
 
-XR_FUNC XrLirStatus xr_lir_internal_cleanup_block(XrLirModule *m, XrLirBlock handle, uint32_t frontier,
-    uint32_t registration, const XrLirValue *captures, uint32_t count) {
-    XrLirFunctionData *f = lir_block_function(m, handle);
-    if (!f || m->finished || f->blocks[handle.id - 1].cleanup || (!frontier && !registration) ||
-        (!registration && count) || frontier > m->function_count || registration > m->function_count)
-        return XR_LIR_INVALID_ARGUMENT;
-    XrLirFunctionData *registered = registration ? &m->functions[registration - 1] : NULL;
-    if ((frontier && m->functions[frontier - 1].cleanup_owner != handle.function) ||
-        (registered && (registered->cleanup_owner != handle.function || registered->cleanup_registration ||
-            registered->parameter_count != count || registration == frontier))) return XR_LIR_INVALID_ARGUMENT;
-    uint32_t *values = lir_copy_values(m, handle.function, captures, count);
-    if (count && !values) return m->failure;
-    XrLirCleanupBlock *cleanup = lir_allocate(m, 1, sizeof(*cleanup));
-    if (!cleanup) { xr_free(values); return m->failure; }
-    *cleanup = (XrLirCleanupBlock){frontier, registration, values, count};
-    f->blocks[handle.id - 1].cleanup = cleanup;
-    f->has_cleanups = true;
-    if (registered) registered->cleanup_registration = handle.id;
-    return XR_LIR_OK;
-}
-
 static bool lir_source_copy(XrLirModule *m, XrLirSource source, XrLirSource *output) {
     if (!source.path && !source.path_length && !source.line && !source.column && !source.end_line &&
         !source.end_column)
@@ -795,7 +766,7 @@ static bool lir_instruction_copy(XrLirModule *m, uint32_t function, const XrLirI
     }
     if (input->op == XR_LIR_GO || input->op == XR_LIR_SCOPED_GO || input->op == XR_LIR_CALL || input->op == XR_LIR_INVOKE ||
         input->op == XR_LIR_FUNCTION_REF || input->op == XR_LIR_GENERATOR_NEW ||
-        xr_lir_guarded_call(input->op) || input->op == XR_LIR_GUARDED_CLASS_SLOT_READ || input->op == XR_LIR_GUARDED_CLASS_SLOT_WRITE || input->op == XR_LIR_CLASS_I64_REF_CALL) {
+        input->op == XR_LIR_CLASS_I64_REF_CALL) {
         if (!lir_function(m, input->callee)) {
             lir_fail(m, XR_LIR_INVALID_ARGUMENT);
             return false;
@@ -1113,7 +1084,7 @@ XR_FUNC XrLirStatus xr_lir_function_view(const XrLirModule *m, XrLirFunction han
                                 f->value_count, f->entry,           f->result,
                                 f->kind,        f->extern_kind,
                                 f->callable_parameters, f->callable_parameter_count, f->scope_count, f->error,
-                                f->initializer_module, f->cleanup_owner,
+                                f->initializer_module,
                                 f->consumed_parameters, f->consumed_parameter_count, f->task_name_offset,
                                 f->task_name_length, f->task_error_literal, f->package_main_only, f->package_pinned, f->package_blocks,
                                 f->generator, f->may_error, f->may_suspend, f->suspend_conditional};

@@ -206,7 +206,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "demos/06-networking/http_server.xr:41:11: checked class Invoke contract is not supported by LIR lowering yet"
+        "first_diagnostic": "stdlib/http/http.xr:994:21: go worker argument type is not supported by LIR lowering yet"
       }
     },
     {
@@ -846,7 +846,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "demos/06-networking/http_server.xr:41:11: checked class Invoke contract is not supported by LIR lowering yet"
+        "first_diagnostic": "stdlib/http/http.xr:994:21: go worker argument type is not supported by LIR lowering yet"
       }
     },
     {

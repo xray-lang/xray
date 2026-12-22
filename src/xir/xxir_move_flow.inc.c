@@ -197,19 +197,6 @@ static XrXirStatus move_availability(InitializationGraph *graph,uint32_t value,b
         if(cell&&captured_unavailable&&(op->op==XR_XIR_CALL_INDIRECT||op->op==XR_XIR_INVOKE_INDIRECT)&&
             aliases[(uint32_t)op->immediate])
             return move_captured(graph,move_reaching(graph,n,value,cell,aliases,move,context->module),node,context);
-        if(cell&&op->op==XR_XIR_CELL_TAKE&&(aliases[op->args[0]]&1)) {
-            uint32_t frontier=function->blocks[node->block].frontier;
-            while(frontier) {
-                const XrXirInstruction *cleanup=&function->instructions[frontier-1];
-                for(uint32_t p=0;p<cleanup->args[1];++p)
-                    if(aliases[function->operands[cleanup->args[0]+p]]) {
-                        context->location.reason=XR_XIR_DIAGNOSTIC_MOVE_DEFER_CAPTURE;
-                        context->location.related=frontier;
-                        return XR_XIR_BAD_VALUE;
-                    }
-                frontier=function->blocks[graph->nodes[frontier-1].block].frontier;
-            }
-        }
         uint32_t count=operand_count(function,op,context->module);
         for(uint32_t a=0;a<count;++a) {
             if(op->op==XR_XIR_PHI) {
@@ -244,8 +231,8 @@ static XrXirStatus move_availability(InitializationGraph *graph,uint32_t value,b
     context->location.related=0;
     return XR_XIR_OK;
 }
-static XrXirStatus move_check(const XrXirFunction *function,VerifyContext *context) {
-    InitializationGraph graph={0};uint8_t *aliases=NULL;XrXirStatus status=XR_XIR_OK;
+static XrXirStatus move_check(const XrXirFunction *function,const uint8_t *waits,VerifyContext *context) {
+    InitializationGraph graph={.waits=waits};uint8_t *aliases=NULL;XrXirStatus status=XR_XIR_OK;
     uint32_t values=function->parameter_count+function->instruction_count;
     for(uint32_t i=0;i<function->instruction_count&&status==XR_XIR_OK;++i) {
         const XrXirInstruction *op=&function->instructions[i];uint32_t count=operand_count(function,op,context->module);
@@ -267,4 +254,17 @@ static XrXirStatus move_check(const XrXirFunction *function,VerifyContext *conte
         }
     }
     xr_compile_resources_free(aliases);initialization_free(&graph);return status;
+}
+XR_FUNC XrXirStatus xir_compile_unwind_values_check(const XrXirCompileContext *compile_context, const XrXirModule *module,
+    uint32_t function, const uint8_t *waits, XrXirDiagnostic *diagnostic) {
+    if (!xir_compile_context_valid(compile_context) || !module || function>=module->function_count || !waits)
+        return XR_XIR_BAD_STRUCTURE;
+    VerifyContext context={.remaining=*compile_context,.location={XR_XIR_OK,function,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0},
+        .module=module,.scratch={compile_context->resources,NULL},.pending={compile_context->resources,NULL,0}};
+    XrXirStatus status=move_check(&module->functions[function],waits,&context);
+    if (status==XR_XIR_OK) status=initialization_check(&module->functions[function],NULL,waits,&context);
+    if (status!=XR_XIR_OK && diagnostic) { *diagnostic=context.location;diagnostic->status=status; }
+    xir_type_scratch_free(&context.pending);
+    xr_xir_constraint_scratch_free(&context.scratch);
+    return status;
 }

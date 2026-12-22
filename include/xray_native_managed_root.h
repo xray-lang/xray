@@ -104,10 +104,6 @@ XRAY_API XrtManagedStatus xrt_managed_frame_enter_locations(XrtManagedRoot *,
  * Neither transfer allocates. Discard consumes a detached frame and retires
  * its values exactly once. The execution keeps value-home plans alive until
  * either the resumed frame leaves or the detached owner is discarded. */
-XRAY_API XrtManagedStatus xrt_managed_frame_suspend(XrtManagedRoot *, XrtManagedFrame *,
-    XrtManagedFrame **empty);
-/* Generated continuations detach at a leaf wait, between complete
- * instructions. Park is suspend for that boundary. */
 XRAY_API XrtManagedStatus xrt_managed_frame_park(XrtManagedRoot *, XrtManagedFrame *,
     XrtManagedFrame **empty);
 /* Retain changed frame captures before detaching the active homes. A failure

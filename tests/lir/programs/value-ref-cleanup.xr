@@ -1,0 +1,53 @@
+// A ref parameter that a cleanup writes. The caller receives the value as the
+// last cleanup leaves it, and the result as it was before the first one ran.
+struct Point {
+    x: i64
+    name: string
+}
+
+fn step(p: ref Point) -> i64 {
+    defer { print("done", p.x) }
+    p.x = p.x + 1
+    return p.x
+}
+
+fn exits(p: ref Point, way: i64) -> i64 {
+    defer { p.x = p.x * 10 }
+    if (way == 0) { return p.x }
+    defer { p.name = p.name + "${way}" }
+    p.x = p.x + way
+    if (way == 1) { return p.x }
+    p.x = p.x + way
+    return len(p.name)
+}
+
+fn loops(p: ref Point, n: i64) {
+    for (i in 0..n) {
+        defer { p.x = p.x + 1 }
+        if (i == 1) { continue }
+        if (i == 3) { return }
+        p.name = p.name + "."
+    }
+}
+
+fn append(items: ref Array<i64>) -> i64 {
+    defer { items.push(len(items)) }
+    items.push(7)
+    return len(items)
+}
+
+fn run() {
+    var point = Point{x: 0, name: "p"}
+    const before = point
+    print(step(ref point), point.x)
+    for (way in 0..3) {
+        const result = exits(ref point, way)
+        print(way, result, point.x, point.name)
+    }
+    loops(ref point, 9)
+    print(point.x, point.name, before.x, before.name)
+    var items: Array<i64> = []
+    const shared = items
+    print(append(ref items), items[0], items[1], len(items), len(shared))
+}
+run()

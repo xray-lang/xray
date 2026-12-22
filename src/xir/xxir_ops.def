@@ -101,9 +101,6 @@ XR_XIR_OP(INVOKE_RESULT,7,VALUE,0,0,0)
 XR_XIR_OP(INVOKE_ERROR,7,VALUE,0,0,0)
 XR_XIR_OP(ERROR_IS,7,BOOL,1,0,0)
 XR_XIR_OP(ERROR_NARROW,7,VALUE,1,0,0)
-XR_XIR_OP(CLEANUP_REGISTER,7,UNIT,0,1,1)
-XR_XIR_OP(CLEANUP_LEAVE,7,UNIT,0,1,1)
-XR_XIR_OP(CLEANUP_ERROR,7,UNIT,1,1,1)
 XR_XIR_OP(CELL_LOCAL_WRITE,7,UNIT,2,0,0)
 XR_XIR_OP(FIELD_PLACE,7,VALUE,1,0,0)
 XR_XIR_OP(INDEX_PLACE,7,VALUE,2,0,0)
@@ -310,8 +307,8 @@ XR_XIR_OP(VIEW_MOVE,7,OWNED,1,0,0)
 /* Borrow the running task's binding chain as an i64 for the prelude Context
  * constructor, which retains it. Only Context.current() spells it. */
 XR_XIR_OP(CONTEXT_CAPTURE,7,I64,0,0,0)
-/* Bind every key of a Context operand as one group. Like TASK_LOCAL_PUSH it is
- * followed by the registration of a cleanup whose TASK_LOCAL_POP removes it. */
+/* Bind every key of a Context operand as one group. Like the binding
+ * of a TASK_LOCAL_PUSH, a TASK_LOCAL_POP on every way out removes it. */
 XR_XIR_OP(CONTEXT_SPREAD,7,UNIT,1,0,0)
 /* The owning Sync module creates an opaque, synchronized slot from a Sendable value. */
 XR_XIR_OP(PROTECTED_SLOT_NEW,7,OWNED,1,0,0)
@@ -320,3 +317,17 @@ XR_XIR_OP(PROTECTED_SLOT_REF,7,VALUE,1,0,0)
 XR_XIR_OP(RUNE_IS_LETTER,7,BOOL,1,0,0)
 XR_XIR_OP(RUNE_IS_NUMBER,7,BOOL,1,0,0)
 XR_XIR_OP(RUNE_IS_ALPHANUMERIC,7,BOOL,1,0,0)
+
+/* A copy of a cleanup runs with cancellation held back. An entry
+ * yields whether it already was, which the end of the same copy takes back.
+ * Immediate 0 enters a copy on an ordinary exit and 1 a copy that a cancelled
+ * wait runs. The error form enters a copy that an error passes through. Only an
+ * ordinary exit goes without them, when the body has no wait and creates no
+ * task. */
+XR_XIR_OP(CLEANUP_ENTER,7,BOOL,0,0,0)
+XR_XIR_OP(CLEANUP_ENTER_ERROR,7,BOOL,1,0,0)
+XR_XIR_OP(CLEANUP_EXIT,7,UNIT,1,0,0)
+/* The body itself was cancelled. What the copy ran for gives way to that. */
+XR_XIR_OP(CLEANUP_ABANDON,7,UNIT,1,0,0)
+/* Every cleanup of a cancelled wait has run; the function ends cancelled. */
+XR_XIR_OP(UNWIND,7,UNIT,0,0,1)

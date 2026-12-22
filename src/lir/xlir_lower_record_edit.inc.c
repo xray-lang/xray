@@ -151,7 +151,7 @@ static bool lower_record_publish(LowerFunction *f, uint32_t block, const XrXirIn
 static bool lower_record_array_push(LowerFunction *f, uint32_t block, XrLirType element,
     XrLirArrayOperation operation, XrLirValue *array, XrLirValue *updated) {
     Lower *c = f->owner;
-    if (!f->has_frontier && operation == XR_LIR_ARRAY_OP_PUSH && xr_lir_array_holdable(element))
+    if (operation == XR_LIR_ARRAY_OP_PUSH && xr_lir_array_holdable(element))
         return lower_array_held_write(f, block, array, 2, true, updated);
     uint32_t intrinsic = 0;
     if (!lower_build(c, xr_lir_array_mutator(c->module, element, XR_LIR_ARRAY_CELL,
@@ -219,7 +219,7 @@ static bool lower_record_edit_instruction(LowerFunction *f, uint32_t block, uint
     if (!lower_value(f, op->args[1], &value)) return false;
     if (pushing) {
         records[depth + 1] = value;
-        if (depth == 1 && !reference.id && element == XR_LIR_I64 && !f->has_frontier) {
+        if (depth == 1 && !reference.id && element == XR_LIR_I64) {
             XrLirType parent = lower_type(c, root->type);
             const XrLirRecordField *fields;
             uint32_t count;

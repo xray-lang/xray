@@ -52,7 +52,7 @@ static bool lower_class_byte_repeat(LowerFunction *f, uint32_t b, uint32_t first
     const XrXirBlock *block = &body->blocks[b];
     const XrXirInstruction *read = &body->instructions[first];
     *handled = false;
-    if (read->op != XR_XIR_PLACE_READ || block->frontier ||
+    if (read->op != XR_XIR_PLACE_READ ||
         block->first + block->count - first <= 3) return true;
     const XrXirInstruction *repeat = read + 1, *write = repeat + 1;
     if (repeat->op != XR_XIR_BYTE_ARRAY_REPEAT || write->op != XR_XIR_PLACE_WRITE ||
@@ -129,13 +129,10 @@ static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t
     bool read = op->op == XR_XIR_PLACE_READ;
     const XrXirInstruction *field = whole ? op : lower_place_definition(f->source,op->args[0]);
     XrLirValue args[2];
-    if (shift && !lower_cleanup_class_array_edit(c, f->source, f->source->blocks[b].frontier, op))
-        return lower_unsupported(c, "Class Array shift without its exact owning receiver and no-allocation cleanup");
-    bool borrow_receiver = whole && f->source->blocks[b].frontier &&
-        lower_cleanup_class_i64_field(c, f->source, op);
-    bool receiver = borrow_receiver ? lower_build(c, xr_lir_function_parameter(c->module, f->function, 0, &args[0])) :
-        lower_value(f, root ? root->args[0] : op->args[0], &args[0]);
-    if (!receiver || (!read && !shift && !lower_value(f, op->args[1], &args[1]))) return false;
+    if (shift && (intermediate || lower_array_element(c, field->type) != XR_LIR_I64))
+        return lower_unsupported(c, "Class Array shift outside a direct Array<i64> field");
+    if (!lower_value(f, root ? root->args[0] : op->args[0], &args[0]) ||
+        (!read && !shift && !lower_value(f, op->args[1], &args[1]))) return false;
     /* Bind the object root once. Resolve the current child only at the
      * consumer, after the Checked RHS and before the guarded leaf operation. */
     XrLirValue child = {0};
@@ -157,7 +154,6 @@ static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t
     XrLirInstruction lowered = {.op=operation,.type=read ? lower_type(c, field->type) : shift ? lower_type(c, op->type) : XR_LIR_UNIT,
         .operands=args,.operand_count=read || shift ? 1u : 2u,.bits=(uint64_t)field->immediate,.source=lower_source(c)};
     if (shift) {
-        if (child.id || !lower_build(c, xr_lir_function_parameter(c->module, f->function, 0, &args[0]))) return false;
         lowered.op = XR_LIR_CLASS_ARRAY_SHIFT_I64;
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &lowered,
             &f->values[f->source->parameter_count + i]));

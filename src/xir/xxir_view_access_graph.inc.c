@@ -98,10 +98,9 @@ static XrXirStatus view_access_function_new(ViewAccess *a,uint32_t function) {
 
         memset(a->seen,0,(size_t)blocks);uint32_t head=0,tail=1;a->queue[0]=start;a->seen[start]=1;
         while (head<tail && !a->repeated[start]) {
-            uint32_t b=a->queue[head++];const XrXirBlock *block=a->body->blocks+b;
-            const XrXirInstruction *term=a->body->instructions+block->first+block->count-1u;
-            for (uint32_t e=0;e<view_access_rules[term->op].edges;++e) {
-                uint32_t target=term->targets[e];
+            uint32_t targets[3],count=xr_xir_block_successors(a->body,a->queue[head++],targets);
+            for (uint32_t e=0;e<count;++e) {
+                uint32_t target=targets[e];
                 if (target==start) {a->repeated[start]=1;break;}
                 if (!a->seen[target]) {
                     XR_CHECK(tail<blocks,"each reachable block enters the finite queue once");

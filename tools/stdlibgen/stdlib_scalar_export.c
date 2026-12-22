@@ -97,7 +97,7 @@ static bool scalar_abi(const XrXirArtifact *artifact, uint32_t selected, const S
     return body->result == XR_XIR_F64 &&
         (body->error_type == XR_XIR_NEVER || body->error_type == XR_XIR_UNIT) &&
         body->block_count && !body->consume_parameter_count && !body->escaping_parameter_count &&
-        !identity->native_callable && !identity->cleanup_owner && !identity->capture_owner &&
+        !identity->native_callable && !identity->capture_owner &&
         (!view->generics || !view->generics[selected].parameter_count);
 }
 

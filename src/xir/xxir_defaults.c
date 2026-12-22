@@ -118,11 +118,11 @@ XR_FUNC XrXirStatus xr_xir_compile_defaults_verify(const XrXirCompileContext *co
             --fixed;
         }
         if (a->ordinal>=fixed || !f->parameters || h->parameter_count || h->parameters ||
-            fi->cleanup_owner || (fi->method_kind==XR_XIR_MEMBER_HELPER&&!fi->capture_owner) ||
+            (fi->method_kind==XR_XIR_MEMBER_HELPER&&!fi->capture_owner) ||
             a->ordinal<fi->capture_count ||
             (fi->method_kind==XR_XIR_READ_METHOD && !a->ordinal) ||
             hi->module!=fi->module || hi->nominal_owner!=fi->nominal_owner ||
-            hi->member_access!=fi->member_access || hi->exported || hi->cleanup_owner || hi->promises ||
+            hi->member_access!=fi->member_access || hi->exported || hi->promises ||
             hi->method_kind!=(uint32_t)(hi->nominal_owner?XR_XIR_MEMBER_HELPER:XR_XIR_NON_MEMBER) ||
             (m->linkage_kind==XR_XIR_PROGRAM && (a->function==d->entry_function || a->owner==d->entry_function))) return XR_XIR_BAD_STRUCTURE;
         if (i && (t->records[i-1].owner>a->owner ||
@@ -228,7 +228,7 @@ XR_FUNC XrXirStatus xir_compile_default_call_origin(const XrXirCompileContext *c
             b->nominal_owner!=a->nominal_owner || b->member_access!=a->member_access ||
             b->method_kind!=a->method_kind) return XR_XIR_BAD_STRUCTURE;
     }
-    if (after->functions[target].exported || after->functions[target].cleanup_owner)
+    if (after->functions[target].exported)
         return XR_XIR_BAD_STRUCTURE;
     const XrXirGeneric zero={0};
     const XrXirGeneric *generic=source->generics?&source->generics[from->function]:&zero;

@@ -29,10 +29,6 @@ XRAY_API XrtManagedStatus xrt_native_task_first_checked(XrtManagedHeader *array,
 /* Collect the i64 values in input order, preserving duplicate rows. */
 XRAY_API XrtManagedStatus xrt_native_task_all_i64_checked(XrtManagedHeader *array,
     uint32_t source, XrtTaskHandle *empty);
-/* Form a temporary task array and begin its observation. The observer owns
- * the array only as long as it needs to inspect pending inputs. */
-XRAY_API XrtManagedStatus xrt_native_task_array_aggregate_checked(XrtValueKind kind, bool first,
-    const XrtTaskHandle *items, size_t count, uint32_t source, XrtTaskHandle *empty);
 #ifdef __cplusplus
 }
 #endif

@@ -385,7 +385,7 @@ static void execution_cases(void *context) {
     terminal_cases(f); dropped_and_rollback(f); facade_select_cases(f); worker_argument_cases(f); mixed_worker_arguments(f);
 }
 void channel_i64_suspend_cases(const XrtChannelTypes *types, XrtValuePlan *element, int argc, char **argv) {
-    if (vm_death_child(argc,argv) && !strcmp(vm_death_name,"guarded_string_clock_failure")) return;
+    if (vm_death_child(argc,argv) && !strcmp(vm_death_name,"string_clock_failure")) return;
     Fixture fixture = {.types=types, .element=element};
     XrtSourceLocation loc = {.path="wait.xr", .path_length=7, .line=1, .column=1};
     XrtLocationOwner *locations = NULL;

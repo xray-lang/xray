@@ -57,8 +57,7 @@ static bool entry_footprint_map(const XrXirModule *, uint32_t, XirStorageRelocat
 typedef struct EntryCleanupPreparation {
     EffectLifetimePreparation lifetime;
     const XrXirModule *module;
-    uint32_t parent, composed;
-    bool panic_places;
+    bool composed, panic_places;
 } EntryCleanupPreparation;
 
 static XrXirStatus entry_cleanup_observe(void *context, const XrXirModule *module,
@@ -71,32 +70,30 @@ static XrXirStatus entry_cleanup_points(void *context, const XirExecutionOwner *
     XirStorageFlow *flow, bool final, bool *ready) {
     EntryCleanupPreparation *prepare = context;
     uint32_t targets[] = {root_find(prepare->module,"forward_i64"),root_find(prepare->module,"write_i64")};
-    while (prepare->composed < 2) {
+    if (!prepare->composed) {
         XirStorageFlowView view = {0};
         XrXirStatus status = xir_storage_flow_view(flow,&view);
         if (status != XR_XIR_OK) return status;
-        uint32_t source = UINT32_MAX;
-        for (uint32_t a = 0; a < view.application_count; ++a) {
-            XirStorageApplication app = view.applications[a];
-            if (app.context_only || app.kind != XIR_EXECUTION_CALL || app.protocol != 2 ||
-                app.declaration != targets[prepare->composed] ||
-                app.environment != XIR_EXECUTION_CURRENT_ENVIRONMENT) continue;
-            if (prepare->composed) {
-                if (app.caller_instance == view.applications[prepare->parent].target) {source=a; break;}
-            } else for (uint32_t b = 0; b < view.application_count; ++b) {
-                XirStorageApplication caller = view.applications[b];
-                if (caller.context_only || caller.kind != XIR_EXECUTION_CLEANUP_USE ||
-                    caller.target != app.caller_instance) continue;
-                source=a; prepare->parent=b; break;
+        /* The cleanup copy forwards its owner's cell to a second writer. */
+        uint32_t calls[] = {UINT32_MAX,UINT32_MAX};
+        for (uint32_t t = 0; t < 2; ++t)
+            for (uint32_t a = 0; calls[t] == UINT32_MAX && a < view.application_count; ++a) {
+                XirStorageApplication app = view.applications[a];
+                if (app.context_only || app.kind != XIR_EXECUTION_CALL || app.protocol != 2 ||
+                    app.declaration != targets[t] ||
+                    app.environment != XIR_EXECUTION_CURRENT_ENVIRONMENT) continue;
+                if (!t || (calls[0] != UINT32_MAX && app.caller_instance == view.applications[calls[0]].target)) calls[t]=a;
             }
-            if (source != UINT32_MAX) break;
+        if (calls[1] != UINT32_MAX) {
+            uint32_t environment = UINT32_MAX;
+            CHECK(view.applications[calls[0]].function == root_find(prepare->module,"cleanupMutable"));
+            status = xir_storage_flow_compose_environment(flow,calls[1],calls[0],&environment);
+            if (status != XR_XIR_OK) return status;
+            CHECK(environment != UINT32_MAX);
+            prepare->composed = true;
         }
-        if (source == UINT32_MAX) break;
-        status = xir_storage_flow_compose_environment(flow,source,prepare->parent,&prepare->parent);
-        if (status != XR_XIR_OK) return status;
-        ++prepare->composed;
     }
-    if (prepare->composed == 2 && !prepare->panic_places) {
+    if (prepare->composed && !prepare->panic_places) {
         uint32_t callers[] = {root_find(prepare->module,"plainWriter"),root_find(prepare->module,"projectedWriter")};
         for (uint32_t c = 0; c < 2; ++c) {
             const XrXirFunction *body = &prepare->module->functions[callers[c]];
@@ -122,7 +119,7 @@ static XrXirStatus entry_cleanup_points(void *context, const XirExecutionOwner *
         }
         prepare->panic_places = true;
     }
-    if (final) CHECK(prepare->composed == 2 && prepare->panic_places);
+    if (final) CHECK(prepare->composed && prepare->panic_places);
     return effect_lifetime_points(&prepare->lifetime,execution,flow,final,ready);
 }
 
@@ -137,7 +134,7 @@ static XrXirStatus entry_cleanup_case(const XrXirArtifact *artifact, bool qualif
     XrXirEffects *effects = NULL;
     XrXirDiagnostic diagnostic = {0};
     XirEffectInput input = {module,artifact->construction,NULL};
-    EntryCleanupPreparation prepare = {.module=module,.parent=UINT32_MAX,.lifetime={.failure=
+    EntryCleanupPreparation prepare = {.module=module,.lifetime={.failure=
         {XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0}}};
     XrXirStatus status = qualified ? xr_hir_escape_builder_new(&effect_context,module,NULL,NULL,
         &prepare.lifetime.builder) : XR_XIR_OK;
@@ -145,32 +142,19 @@ static XrXirStatus entry_cleanup_case(const XrXirArtifact *artifact, bool qualif
         XrXirRootRefiner refiner = {.context=&prepare,.observe=entry_cleanup_observe,
             .points=entry_cleanup_points,.prepare=entry_cleanup_finish};
         status = effect_infer(&effect_context,input,&refiner,&effects,&diagnostic);
-        if (status == XR_XIR_OK) CHECK(prepare.composed == 2);
+        if (status == XR_XIR_OK) CHECK(prepare.composed);
     } else if (status == XR_XIR_OK)
         status = xir_effects_infer_lifetimes_input(&effect_context,input,&effects,&diagnostic);
     xr_hir_escape_builder_free(prepare.lifetime.builder);
-    uint32_t cleanups = 0, projected = 0;
-    for (uint32_t f = 0; status == XR_XIR_OK && f < module->function_count; ++f) {
-        if (!module->declarations->functions[f].cleanup_owner) continue;
-        ++cleanups;
+    if (status == XR_XIR_OK) {
+        /* The callback a cleanup runs is the one its owner bound, so the owner
+         * neither waits nor throws whatever the callback's type allows. */
         XrXirEffect task = XR_XIR_EFFECT_UNKNOWN;
-        XrXirEffectFacts facts = xir_effects_declaration_read(&effect_context,effects,f,&task);
+        XrXirEffectFacts facts = xir_effects_declaration_read(&effect_context,effects,
+            root_find(module,qualified ? "cleanupMutable" : "cleanupReceiver"),&task);
         CHECK(facts.status == XR_XIR_OK && facts.control.suspend == XR_XIR_EFFECT_NONE &&
             facts.control.throws == XR_XIR_EFFECT_NONE && task == XR_XIR_EFFECT_NONE);
-        const EffectCheckedRoots *roots = effects->checked_roots;
-        const EffectControlSummary *control = effect_roots_read(effects)->control_summary;
-        uint32_t node = control->source_nodes[f];
-        CHECK(node < roots->nodes && node != roots->function[f].root);
-        uint32_t call = roots->node[node].cleanup_call;
-        CHECK(call < roots->calls && roots->call[call].protocol == 4 &&
-            roots->call[call].target == roots->function[f].root && roots->call[call].output == node);
-        CHECK(roots->call[call].suspend_projected);
-        for (uint32_t a = roots->call[call].suspend_actuals; a != UINT32_MAX; a = roots->suspend_actual[a].next) {
-            CHECK(a < roots->suspend_actuals && roots->suspend_actual[a].source < roots->nodes);
-            ++projected;
-        }
     }
-    if (status == XR_XIR_OK) CHECK(cleanups == (qualified ? 2u : 1u) && projected);
     XirStorageRelocation map = {0};
     if (status == XR_XIR_OK && qualified) {
         XirStorageFlowView before = {0};
@@ -243,21 +227,19 @@ static void entry_cleanup_ownership(void) {
     EffectMark baseline = effect_mark();
     XrXirArtifact *artifact = root_source("cleanup_receiver_footprints.xr",XR_XIR_OK);
     const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
+    const XrXirFunction *owner = &module->functions[root_find(module,"cleanupReceiver")];
     bool checked = false;
-    for (uint32_t f = 0; f < module->function_count && !checked; ++f) {
-        for (uint32_t i = 0; i < module->functions[f].instruction_count; ++i) {
-            XrXirInstruction *op = (XrXirInstruction *)module->functions[f].instructions + i;
-            if (op->op != XR_XIR_CLEANUP_REGISTER) continue;
-            XrXirInstruction original = *op;
-            op->op = XR_XIR_OP_COUNT;
-            CHECK(xr_xir_compile_verify_v2(&effect_context,module,artifact->construction,NULL) == XR_XIR_BAD_STRUCTURE);
-            *op = original;
-            op->immediate = module->function_count;
-            CHECK(xr_xir_compile_verify_v2(&effect_context,module,artifact->construction,NULL) == XR_XIR_BAD_STRUCTURE);
-            *op = original;
-            checked = true;
-            break;
-        }
+    for (uint32_t i = 0; i < owner->instruction_count && !checked; ++i) {
+        XrXirInstruction *op = (XrXirInstruction *)owner->instructions + i;
+        if (op->op != XR_XIR_CALL || op->immediate != root_find(module,"invoke")) continue;
+        XrXirInstruction original = *op;
+        op->op = XR_XIR_OP_COUNT;
+        CHECK(xr_xir_compile_verify_v2(&effect_context,module,artifact->construction,NULL) == XR_XIR_BAD_STRUCTURE);
+        *op = original;
+        op->immediate = module->function_count;
+        CHECK(xr_xir_compile_verify_v2(&effect_context,module,artifact->construction,NULL) == XR_XIR_BAD_STRUCTURE);
+        *op = original;
+        checked = true;
     }
     CHECK(checked);
     xr_xir_compile_artifact_free(artifact);

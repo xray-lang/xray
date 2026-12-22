@@ -51,7 +51,7 @@ static bool json_codec_function(const XrXirModule *module, uint32_t function, ui
     const XrXirFunction *body = &module->functions[function];
     return identity->module == owner && identity->exported == 1 && !identity->nominal_owner &&
         !identity->native_callable && !identity->capture_owner && !identity->capture_count &&
-        !identity->cleanup_owner && !identity->method_kind && !identity->test_role &&
+        !identity->method_kind && !identity->test_role &&
         !(identity->promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST |
             XR_XIR_FUNCTION_PACKAGE_C_FLAGS)) &&
         !body->consume_parameter_count && !body->escaping_parameter_count &&
@@ -100,7 +100,7 @@ XR_FUNC uint32_t xir_json_rest_forwarder_parameter(const XrXirModule *module, ui
     if (!xr_xir_type_is_parameter(record) ||
         (body->error_type != XR_XIR_NEVER && !json_codec_enum(module->types, body->error_type, "ParseError")) ||
         (!ordinary && !instance) ||
-        identity->native_callable || identity->capture_owner || identity->cleanup_owner || identity->promises)
+        identity->native_callable || identity->capture_owner || identity->promises)
         return UINT32_MAX;
     uint32_t parameter = record - XR_XIR_TYPE_PARAMETER_BASE;
     if (parameter >= generic->parameter_count || !generic->constraints ||
@@ -266,7 +266,7 @@ XR_FUNC XrXirStatus xir_json_class_constructor_signature(const XrXirModule *modu
         memcmp(nominal->module.bytes, owner->name, owner->name_length) ||
         identity->nominal_owner != node->nominal.declaration + 1 || identity->method_kind != XR_XIR_CONSTRUCTOR ||
         identity->member_access != XR_XIR_MEMBER_PUBLIC || identity->native_callable ||
-        identity->capture_owner || identity->capture_count || identity->cleanup_owner || identity->test_role ||
+        identity->capture_owner || identity->capture_count || identity->test_role ||
         (identity->module != caller_module && (!identity->exported ||
             !xr_xir_module_imports(declarations, caller_module, identity->module))) ||
         !json_codec_text((XrXirLiteral){function->name, function->name_length}, "init")) {
@@ -382,7 +382,7 @@ static uint32_t json_class_forwarder_parameter(const XrXirModule *module, uint32
     const XrXirConstraint *constraint = &module->generics[forwarder].constraints[slot];
     const XrXirFunctionIdentity *identity = &module->declarations->functions[forwarder];
     if (constraint->markers != XR_XIR_CONSTRAINT_JSON_DECODABLE || constraint->interface_count ||
-        identity->nominal_owner || identity->capture_owner || identity->cleanup_owner || identity->native_callable ||
+        identity->nominal_owner || identity->capture_owner || identity->native_callable ||
         (identity->promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST))) return UINT32_MAX;
     return slot;
 }
@@ -1122,7 +1122,7 @@ static XrXirStatus json_class_reader_region(const XrXirCompileContext *context, 
         if (blocks[b].join && b < first) first = b;
         const XrXirBlock *block = &body->blocks[b];
         const XrXirInstruction *end = json_class_reader_end(body, b);
-        if (!end || block->first != next || block->frontier ||
+        if (!end || block->first != next || block->unwind ||
             (end->op == XR_XIR_INVOKE && !json_class_reader_error_exit(body, b, end))) return XR_XIR_BAD_TYPE;
         next = block->first + block->count;
         status = xr_xir_instruction_flow_visit(body, next - 1, b,
@@ -1233,7 +1233,7 @@ static XrXirStatus json_class_reader_result(const XrXirCompileContext *context,
         if (parameters > region.fields) region.fields = parameters;
     }
     if (region.calls > 1) {
-        if (!region.first_block || terminal->frontier) return XR_XIR_BAD_TYPE;
+        if (!region.first_block || terminal->unwind) return XR_XIR_BAD_TYPE;
         return json_class_reader_nested(context, proof, construction, type, &region, control);
     }
 
@@ -1447,7 +1447,7 @@ static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, c
     for (uint32_t b = 0; b < body->block_count; ++b) {
         XrXirStatus status = xir_receive_step(control, &progress);
         if (status != XR_XIR_OK) return status;
-        if (body->blocks[b].frontier) return XR_XIR_BAD_TYPE;
+        if (body->blocks[b].unwind) return XR_XIR_BAD_TYPE;
     }
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
         XrXirStatus status = xir_receive_step(control, &progress);
@@ -1548,7 +1548,7 @@ XR_FUNC XrXirStatus xir_json_record_readers_verify(const XrXirCompileContext *co
         bool map_result = materialized_map && xir_json_record_map_element(module->types, materialized_map) == row->result;
         if (identity->module != row->module || identity->exported || identity->nominal_owner ||
             identity->member_access || identity->native_callable || identity->capture_owner ||
-            identity->capture_count || identity->cleanup_owner || identity->method_kind || identity->test_role ||
+            identity->capture_count || identity->method_kind || identity->test_role ||
             identity->promises || module->generics[row->function].parameter_count ||
             body->consume_parameter_count || body->escaping_parameter_count || body->parameter_count != 2 ||
             !body->parameters || body->parameters[1] != parser->parameters[1] ||

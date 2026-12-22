@@ -158,7 +158,7 @@ static void stage_refusals(void) {
         stage_expect(&f,expected);
     }
     static const XrXirOp uses[]={XR_XIR_CALL,XR_XIR_FUNCTION_REF,XR_XIR_GO,XR_XIR_SCOPED_GO,
-        XR_XIR_GENERATOR_NEW,XR_XIR_CLEANUP_REGISTER,XR_XIR_CLASS_METHOD_REF};
+        XR_XIR_GENERATOR_NEW,XR_XIR_CLASS_METHOD_REF};
     for(uint32_t i=0;i<sizeof(uses)/sizeof(*uses);++i) {
         StageFixture f;stage_fixture(&f);f.instructions[STAGE_OTHER][0]=(XrXirInstruction){
             .op=uses[i],.type=(XrXirType)STAGE_BASE_TUPLE,.args={0,1},.immediate=BASE_HELPER};

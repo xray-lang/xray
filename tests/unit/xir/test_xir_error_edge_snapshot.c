@@ -63,10 +63,9 @@ static void ee_release(XrXirCompileContext *c, uint64_t baseline) {
     *c=(XrXirCompileContext){0};CHECK(!live && !live_bytes);
 }
 
-static void ee_golden(const XrXirEffects *effects,EdgeCase mode,bool snapshot) {
-    (void)snapshot;
+static void ee_golden(const XrXirEffects *effects,EdgeCase mode) {
     const EffectFinalOutcomes *facts=effect_final_outcomes(effects);
-    CHECK(facts && effects->count==(mode==EE_CLEANUP || mode==EE_CLEANUP_ERROR?4u:3u));
+    CHECK(facts && effects->count==3);
     CHECK(facts->functions[0].throws==XR_XIR_EFFECT_NONE && facts->functions[1].throws==XR_XIR_EFFECT_MAY);
     CHECK(facts->functions[2].throws==(mode==EE_TEMPORARY?XR_XIR_EFFECT_NONE:XR_XIR_EFFECT_MAY));
     CHECK(facts->functions[1].suspend==XR_XIR_EFFECT_NONE && facts->root[0].requires_root &&
@@ -84,7 +83,7 @@ static XrXirStatus ee_whole(const XrXirCompileContext *c, EdgeCase mode, bool sn
         status=xr_xir_compile_effects_analyze(checked,&e);
     } else CHECK(!checked);
     xr_xir_compile_artifact_free(checked);checked=NULL;memset(&f,0xCE,sizeof(f));
-    if (status==XR_XIR_OK) ee_golden(e,mode,snapshot);else CHECK(!e);
+    if (status==XR_XIR_OK) ee_golden(e,mode);else CHECK(!e);
     xr_xir_compile_effects_free(e);return status;
 }
 static void ee_cases(void) {

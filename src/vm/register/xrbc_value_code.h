@@ -83,8 +83,6 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_INVOKE, XR_RBC_VALUE_INVOKE_RESULT, XR_RBC_VALUE_INVOKE_ERROR,
     XR_RBC_VALUE_RETURN_ERROR, XR_RBC_VALUE_PANIC_ERROR, XR_RBC_VALUE_UNCAUGHT_ERROR,
     XR_RBC_VALUE_CLASS_STRING_WRITE,
-    XR_RBC_VALUE_CHECKED_RESULT, XR_RBC_VALUE_CHECKED_ERROR,
-    XR_RBC_VALUE_MANAGED_FAILURE,
     /* Held Arrays. HOLD moves source's owner into result's home and loads
      * the view register named by window; index 1 marks a chain that writes.
      * UNHOLD moves source's owner into result's home and ends the view
@@ -111,9 +109,8 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_ATOMIC_TOGGLE, XR_RBC_VALUE_ATOMIC_COMPARE_EXCHANGE,
     XR_RBC_VALUE_TASK_STRING_RESULT, XR_RBC_VALUE_TASK_POLL,
     XR_RBC_VALUE_TASK_ARRAY_RESULT,
-    XR_RBC_VALUE_CHANNEL_SEND_GUARD,
     XR_RBC_VALUE_TASK_LOCAL_LOOKUP, XR_RBC_VALUE_TASK_LOCAL_PUSH, XR_RBC_VALUE_TASK_LOCAL_POP,
-    XR_RBC_VALUE_CHANNEL_RECV_DISCARD_GUARD, XR_RBC_VALUE_CHECKED_TASK_AGGREGATE, XR_RBC_VALUE_TASK_TIMEOUT_I64, XR_RBC_VALUE_TASK_TIMEOUT_ERROR,
+    XR_RBC_VALUE_TASK_TIMEOUT_I64, XR_RBC_VALUE_TASK_TIMEOUT_ERROR,
     /* A completed task's business error: result receives the error, window
      * a nonzero status when there is one. */
     XR_RBC_VALUE_TASK_ERROR,
@@ -143,11 +140,7 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_NET_RESOLVE,
     XR_RBC_VALUE_UNICODE_PROPERTY_ID, XR_RBC_VALUE_UNICODE_HAS_PROPERTY,
     XR_RBC_VALUE_CLASS_ARRAY_SET,
-    XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR,
     XR_RBC_VALUE_NET_CONNECT, XR_RBC_VALUE_NET_CONN_CODE,
-    XR_RBC_VALUE_CLASS_ATOMIC_I64_RMW,
-    XR_RBC_VALUE_CHECKED_DIRECT_CALL, XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS,
-    XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP,
     XR_RBC_VALUE_NET_CONN_CLOSE,
     XR_RBC_VALUE_NET_LISTEN, XR_RBC_VALUE_NET_LISTENER_PORT, XR_RBC_VALUE_NET_LISTENER_CLOSE,
     XR_RBC_VALUE_HOST_LOAD_AVERAGE,
@@ -161,7 +154,6 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_BUFFER_PTR_LOAD, XR_RBC_VALUE_BUFFER_PTR_STORE,
     XR_RBC_VALUE_BUFFER_PTR_COPY, XR_RBC_VALUE_BUFFER_PTR_MOVE,
     XR_RBC_VALUE_MEM_FENCE, XR_RBC_VALUE_HOST_PIPE_READ, XR_RBC_VALUE_HOST_PIPE_WRITE,
-    XR_RBC_VALUE_GUARDED_UNIT_CALL,
     /* Net TLS borrows source storage and other hostname, reads the deadline
      * from window and borrows the one ALPN byte array in the argument span. */
     XR_RBC_VALUE_NET_TLS_HANDSHAKE,
@@ -185,26 +177,21 @@ typedef enum XrRbcValueOperation {
     /* source is the business error whose propagation runs the cleanup code
      * up to REPLACED_ERROR_LEAVE; index is its error metadata literal. */
     XR_RBC_VALUE_REPLACED_ERROR,
-    /* Snapshot source only at the failed cleanup's landing, returning
-     * the status of the pending failure in result. */
-    XR_RBC_VALUE_FAIL_REPLACE,
     /* The activation leaves with its failure still pending; the landing
      * released its owners. */
     XR_RBC_VALUE_FAIL_RETURN,
     XR_RBC_VALUE_NET_LISTENER_CODE, XR_RBC_VALUE_NET_STREAM_READ_OWNED, XR_RBC_VALUE_NET_WRITE,
     XR_RBC_VALUE_NET_CONN_SHUTDOWN, XR_RBC_VALUE_NET_READ_INTO,
     XR_RBC_VALUE_NET_SOCKET_FD,
-    XR_RBC_VALUE_CHECKED_STRING_RECV, XR_RBC_VALUE_NET_TLS_PROTOCOL,
+    XR_RBC_VALUE_NET_TLS_PROTOCOL,
     XR_RBC_VALUE_HOST_PROCESS_SPAWN, XR_RBC_VALUE_NET_SOCKET_ERRNO, XR_RBC_VALUE_NET_UDP_BIND,
-    XR_RBC_VALUE_TASK_BYTES_RESULT, XR_RBC_VALUE_SCOPE_AWAIT_RESULT,
+    XR_RBC_VALUE_TASK_BYTES_RESULT,
     XR_RBC_VALUE_NET_UDP_MULTICAST_BIND, XR_RBC_VALUE_NET_UDP_SEND,
     XR_RBC_VALUE_NET_UDP_PEER_HOST, XR_RBC_VALUE_NET_UDP_PEER_PORT,
     XR_RBC_VALUE_CLASS_REFERENCE_CLEAR, XR_RBC_VALUE_NET_TLS_SERVER_CONTEXT,
-    XR_RBC_VALUE_CLASS_I64_REF_CALL, XR_RBC_VALUE_GUARDED_I64_CALL,
-    XR_RBC_VALUE_CLEANUP_CLASS_READ_RELEASE, XR_RBC_VALUE_GUARDED_I64_READ_CALL,
+    XR_RBC_VALUE_CLASS_I64_REF_CALL,
     XR_RBC_VALUE_PROTECTED_SLOT_NEW, XR_RBC_VALUE_PROTECTED_SLOT_READ,
-    XR_RBC_VALUE_GUARDED_CLASS_SLOT_READ, XR_RBC_VALUE_PROTECTED_I64_CALL,
-    XR_RBC_VALUE_GUARDED_CLASS_SLOT_WRITE,
+    XR_RBC_VALUE_PROTECTED_I64_CALL,
     /* Bind every key of the Context in source as one group; TASK_LOCAL_POP removes it. */
     XR_RBC_VALUE_CONTEXT_SPREAD
 } XrRbcValueOperation;
@@ -262,27 +249,10 @@ typedef struct XrRbcValueAccess {
      * XR_RBC_SPAWN_BACKGROUND for a background task and XR_RBC_SPAWN_PINNED
      * for a task on a thread of its own. XR_RBC_SPAWN_THREAD, always with
      * XR_RBC_SPAWN_PINNED, starts the body of a Thread handle. */
-    /* The common checked receivers use index to name their producing access. */
-    /* CHECKED_TASK_AGGREGATE uses first/source for the complete item span and
-     * index for the aggregate role. count stays the selected-edge flag. */
-    /* CHECKED_STRING_RECV uses index for an optional timeout operand. */
-    /* CLASS_ATOMIC_I64_RMW names the field in index, order in first, and subtraction in count. */
-    /* CHECKED_DIRECT_CALL names its exact callee in index. PUSH_STATUS
-     * uses the ordinary Class Array push fields and an owner-free result. */
-    /* GUARDED_UNIT_CALL borrows the Fn in source and its defer receiver in
-     * other. Index is the Fn signature, first is the field, and count is the
-     * optional one-based containing field. GUARDED_I64_CALL adds its scalar result
-     * and uses window as the checked index of its single language argument. */
     uint32_t index, first, count, window;
 } XrRbcValueAccess;
 XR_STATIC_ASSERT(sizeof(XrRbcValueAccess)==32,"ordinary typed access rows occupy thirty-two bytes");
 enum { XR_RBC_SPAWN_MAIN = 1, XR_RBC_SPAWN_BACKGROUND = 2, XR_RBC_SPAWN_PINNED = 4, XR_RBC_SPAWN_THREAD = 8 };
-
-static inline bool rbc_value_checked_primitive(XrRbcValueOperation operation) {
-    return operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE || operation == XR_RBC_VALUE_CHECKED_DIRECT_CALL ||
-        operation == XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP ||
-        operation == XR_RBC_VALUE_CHECKED_STRING_RECV || operation == XR_RBC_VALUE_SCOPE_AWAIT_RESULT;
-}
 
 /* A read operand of an owner word, resolved once at emission: the payload
  * offset and Frame slot of a plain local owner; with offset UINT32_MAX, the

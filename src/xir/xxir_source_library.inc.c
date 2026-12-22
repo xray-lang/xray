@@ -641,7 +641,7 @@ static bool source_library_function(SourceContext *ctx, const XrXirModule *libra
          * being public here never publishes a module-level function alias. */
         return true;
     }
-    if (ctx->identities[target].nominal_owner || ctx->identities[target].cleanup_owner ||
+    if (ctx->identities[target].nominal_owner || 
         ctx->identities[target].method_kind != XR_XIR_NON_MEMBER)
         return source_fail(ctx,NULL,XR_XIR_BAD_STAGE,"library member cannot be installed as a top-level function");
     if (library->linkage_kind==XR_XIR_LIBRARY) {

@@ -76,11 +76,11 @@ typedef enum XirLexicalEventKind {
  * no binding/value or a target outside this function. statement uses the
  * Source full-expression identity plus one; zero means no temporary owner.
  * parent_statement names that expression's enclosing temporary, or zero.
- * Edge ordinals and frontiers retain the ordinary CFG/cleanup coordinates. */
+ * Edge ordinals retain the ordinary CFG coordinates. */
 typedef struct XirLexicalEvent {
     uint32_t block, instruction, ordinal;
     uint32_t scope, target, binding, value;
-    uint32_t frontier, target_frontier, statement, parent_statement;
+    uint32_t statement, parent_statement;
     XirLexicalPositionKind position;
     XirLexicalEventKind kind;
 } XirLexicalEvent;

@@ -23,7 +23,7 @@ def run_pair(args, work, source, mode, expected_location, *, stdout=b"91\n41\n")
     elif expected_location is None:
         assert vm == (0, b"", b""), (vm, work)
         text = generated.read_bytes()
-        probe = re.search(rb"xrt_test_action_deadline_begin_unwind\((\d+)\)", text)
+        probe = re.search(rb"xrt_test_action_deadline_check\(.*, (\d+)\);", text)
         assert probe, work
         rows = text.split(b"static const XrtSourceLocation xrl_locations[] = {", 1)[1].split(b"};", 1)[0]
         locations = [line for line in rows.splitlines() if line.lstrip().startswith(b"{")]

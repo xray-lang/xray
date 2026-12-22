@@ -19,6 +19,7 @@ static bool effect_default_access_local(const XrXirFunction *function,
             xr_xir_operand_type(function,op->args[1])==type && op->type==XR_XIR_BOOL &&
             (op->immediate==0 || op->immediate==1);
     }
+    case XR_XIR_CLEANUP_ENTER: case XR_XIR_CLEANUP_ENTER_ERROR: case XR_XIR_CLEANUP_EXIT: case XR_XIR_CLEANUP_ABANDON: case XR_XIR_UNWIND:
     case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP:
     case XR_XIR_CONTEXT_CAPTURE: case XR_XIR_CONTEXT_SPREAD:
     case XR_XIR_TASK_QUERY: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_POLL:
@@ -36,7 +37,6 @@ static bool effect_default_access_local(const XrXirFunction *function,
     case XR_XIR_CALL: case XR_XIR_INVOKE: case XR_XIR_INVOKE_JSON_PARSE: case XR_XIR_JSON_DECODE_SCALAR:
     case XR_XIR_JSON_DECODE_OBJECT: case XR_XIR_JSON_DECODE_VALUE: case XR_XIR_JSON_PARSE_WITH_REST:
     case XR_XIR_CALL_DEFAULT: case XR_XIR_INVOKE_DEFAULT:
-    case XR_XIR_CLEANUP_REGISTER: case XR_XIR_CLEANUP_LEAVE: case XR_XIR_CLEANUP_ERROR:
     case XR_XIR_INVOKE_RESULT: case XR_XIR_INVOKE_ERROR: case XR_XIR_INVOKE_DISCARD:
     case XR_XIR_JUMP: case XR_XIR_BRANCH: case XR_XIR_RETURN: case XR_XIR_THROW:
     case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_READ: case XR_XIR_LOCAL_WRITE: case XR_XIR_LOCAL_UNINIT:

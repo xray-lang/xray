@@ -54,9 +54,9 @@ static void c_channel_select_instruction(LirC *c, const XrLirInstructionView *v,
     c_format(c, "      }\n      frame->selection = pending;\nxrl_select_park%" PRIu32 ": ;\n", c->task_pc);
     if (managed) c_task_save_frame(c, site);
     else c_task_save(c, site);
-    c_format(c, "      return (XrtTaskStep){.wait_for=frame->selection.ready, .resume=%s%" PRIu32
-        ", .frame=frame, .drop_frame=xrl_task_drop%" PRIu32 ", .cancel_masked=xrt_native_task_cancel_masked(),"
-        " .wait_source=%" PRIu32 "};\n", c_step_resume_symbol(c), c->function.id,
+    c_task_park(c, "      ", "xrt_native_task_cancel_masked()");
+    c_format(c, ".wait_for=frame->selection.ready, .resume=%s%" PRIu32
+        ", .frame=frame, .drop_frame=xrl_task_drop%" PRIu32 ", .wait_source=%" PRIu32 "};\n", c_step_resume_symbol(c), c->function.id,
         c->function.id, site);
     c_task_restore_wait(c, site, managed, "xrt_native_channel_i64_select_drop(&frame->selection);");
     c_format(c, "      answer = xrt_native_channel_i64_select_resume(&frame->selection, %" PRIu32 ");\n", site);

@@ -205,15 +205,16 @@ def check_lowering_gap(case, result, stage, binary, source, root, work, receipt)
     key = "smoke/" + case["path"]
     fixture = lir_refusal.additional_refusals()[key]
     diagnostic = case["gap"]["first_diagnostic"]
+    origin = case["path"] if fixture["origin"] == "entry" else "stdlib/" + fixture["origin"]
     if (stage != ("build" if case["mode"] == "build-run" else "run")
             or case["exit_code"] != 1 or case["gap"].get("stage") is not None
             or source != root / fixture["entry"] or fixture["entry"] != case["path"]
-            or fixture["origin"] != "entry" or diagnostic != case["path"] + fixture["diagnostic"]):
+            or diagnostic != origin + fixture["diagnostic"]):
         return "fail", "lowering gap changed its program, stage or diagnostic"
     try:
         lir_refusal.require_refusal(binary, key, source, fixture["diagnostic"].encode(), [result],
                                      (work / "program", work / "program.exe", work / "program.c"),
-                                     report=receipt.append)
+                                     stdlib=root / "stdlib", report=receipt.append)
     except (AssertionError, OSError, ValueError) as error:
         return "fail", str(error)
     return "gap", case["gap"]["feature"] + ": " + diagnostic

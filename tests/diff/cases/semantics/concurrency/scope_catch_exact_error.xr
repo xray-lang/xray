@@ -1,0 +1,56 @@
+// anchor: scope-catch-exact-error
+// An untyped catch around a scope has the exact type of the errors that can
+// reach it, so its match is exhaustive without a default arm.
+enum BodyFault { Low, High }
+enum ChildFault { Lost }
+
+fn add(total: Atomic<i64>, value: i64) { total.fetchAdd(value) }
+fn check(value: i64) throws(BodyFault) -> i64 {
+    if (value < 0) { throw BodyFault.Low }
+    if (value > 9) { throw BodyFault.High }
+    return value
+}
+fn lose() throws(ChildFault) { throw ChildFault.Lost }
+
+// No member can throw: only the body reaches the catch.
+fn body_error(value: i64) -> string {
+    const total = Atomic<i64>(0)
+    try {
+        scope {
+            go add(total, 1)
+            check(value)
+        }
+    } catch (e) {
+        return match (e) { BodyFault.Low => "low", BodyFault.High => "high" }
+    }
+    return "ok " + string(total.load())
+}
+
+// The body always leaves by its own error, so the normal join and the member
+// error it could deliver are never reached.
+fn body_always_throws(value: i64) -> string {
+    const total = Atomic<i64>(0)
+    try {
+        scope {
+            go add(total, 1)
+            if (value < 0) { throw BodyFault.Low }
+            throw BodyFault.High
+        }
+    } catch (e) {
+        return match (e) { BodyFault.Low => "low", BodyFault.High => "high" }
+    }
+}
+
+// The body cannot throw: only the member reaches the catch.
+fn member_error() -> string {
+    try {
+        scope { go lose() }
+    } catch (e) {
+        return match (e) { ChildFault.Lost => "lost" }
+    }
+    return "ok"
+}
+
+print(body_error(5), body_error(-5), body_error(50))
+print(body_always_throws(-1), body_always_throws(1))
+print(member_error())

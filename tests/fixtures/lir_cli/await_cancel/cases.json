@@ -12,14 +12,12 @@
   "scope_failure": {
     "exit": 0,
     "stdout": "child-cleanup\nhelper-cleanup\nbody-cleanup\nscope-error\nalive\n",
-    "stderr": "",
-    "lowering_error": ":22:9: task scope with nested cleanup registration is not supported by LIR lowering yet"
+    "stderr": ""
   },
   "scope_independent": {
     "exit": 1,
     "stdout": "child-cleanup\nbody-cleanup\nroot-cleanup\n",
-    "stderr": "[Uncaught Cancellation]\n",
-    "lowering_error": ":14:9: task scope with nested cleanup registration is not supported by LIR lowering yet"
+    "stderr": "[Uncaught Cancellation] at {source}:18:13-18:13\n"
   },
   "all_cancel": {"exit": 1, "stdout": "child-cleanup\nroot-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:15:5-15:5\n"},
   "first_cancel": {"exit": 1, "stdout": "child-cleanup\nroot-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:15:5-15:5\n"},

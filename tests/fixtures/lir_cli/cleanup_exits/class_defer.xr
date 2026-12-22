@@ -1,0 +1,21 @@
+class Res {
+    name: string
+
+    init(name: string) {
+        this.name = name
+    }
+
+    close() {
+        print("close " + this.name)
+    }
+}
+
+fn work() {
+    var r = Res("A")
+    defer {
+        r.close()
+    }
+    print("work")
+}
+
+work()

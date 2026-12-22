@@ -114,7 +114,7 @@ static bool source_generator_named_factories(SourceContext *ctx) {
             if(name->kind!=SOURCE_FUNCTION || name->checked_library || name->module!=m ||
                 !name->node || name->node->type!=AST_FUNCTION_DECL ||
                 !(ctx->identities[name->index].promises&XR_XIR_FUNCTION_GENERATOR))continue;
-            if(ctx->identities[name->index].nominal_owner || ctx->identities[name->index].cleanup_owner ||
+            if(ctx->identities[name->index].nominal_owner || 
                 ctx->identities[name->index].method_kind!=XR_XIR_NON_MEMBER)
                 return source_fail(ctx,name->node,XR_XIR_BAD_STRUCTURE,"named generator has no ordinary declaration owner");
             ctx->module=m;

@@ -21,4 +21,9 @@ typedef struct XrXirInitializationRegion {
 /* Requires structurally checked executable input and compiler-owned regions.
  * The function index names the executable owner; diagnostics are output only. */
 XR_FUNC XrXirStatus xr_xir_compile_initialization_check(const XrXirCompileContext *compile_context, const XrXirModule *module, uint32_t function, const XrXirInitializationRegion *regions, XrXirDiagnostic *diagnostic);
+/* Requires a module that passed structural verification. WAITS holds one byte
+ * for each instruction of the function where a cancelled task can stop. Checks
+ * that no unwind tree reads a value that one of those points has moved away or
+ * not yet initialized. */
+XR_FUNC XrXirStatus xir_compile_unwind_values_check(const XrXirCompileContext *compile_context, const XrXirModule *module, uint32_t function, const uint8_t *waits, XrXirDiagnostic *diagnostic);
 #endif // XXIR_INITIALIZATION_H

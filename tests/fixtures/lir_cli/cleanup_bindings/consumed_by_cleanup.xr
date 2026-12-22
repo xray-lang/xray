@@ -1,0 +1,17 @@
+enum E { Bad }
+
+class Res {
+    name: string
+    init(name: string) { this.name = name }
+}
+fn close(r: move Res) { print("close " + r.name) }
+
+fn work(n: i64) throws(E) -> i64 {
+    var r = Res("A")
+    defer { close(move r) }
+    if (n > 1) { throw E.Bad }
+    print("work " + r.name)
+    return n
+}
+print(work(1))
+try { print(work(2)) } catch (e: E) { print("caught") }

@@ -12,8 +12,10 @@
 #include "xxir_view_owner_path_graph.inc.c"
 
 static XrXirStatus owner_path_edges(ViewOwnerPath *p,uint32_t b,bool *changed) {
-    AffineCheck *a=&p->may.affine;
-    for (uint32_t e=0;e<2;++e) {
+    AffineCheck *a=&p->may.affine;const XrXirBlock *block=a->function->blocks+b;
+    /* The transfer of the block has already filled its unwind tree. */
+    uint32_t edges=affine_rules[a->function->instructions[block->first+block->count-1u].op].edges;
+    for (uint32_t e=0;e<edges;++e) {
         uint32_t target=0;bool present=false;XrXirStatus status=owner_path_edge(p,b,e,true,&target,&present);
         if (status != XR_XIR_OK)
             return status;
@@ -46,7 +48,7 @@ static XrXirStatus owner_path_phase(ViewOwnerPath *p,uint32_t start,uint32_t sto
             if (!a->reachable[b] || b == stop)
                 continue;
             a->location.block = b;
-            status=view_may_transfer(&p->may,b,false);
+            status=view_may_transfer(&p->may,b,false,&changed);
             if (status == XR_XIR_OK)
                 status = owner_path_edges(p, b, &changed);
             if (status != XR_XIR_OK)

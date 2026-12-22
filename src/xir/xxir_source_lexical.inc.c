@@ -10,12 +10,28 @@ typedef struct SourceLexicalMaps {
     uint32_t *scopes, *bindings;
     uint32_t scope_count, binding_count;
 } SourceLexicalMaps;
-#include "xxir_source_lexical_flow.inc.c"
-#include "xxir_source_lexical_need.inc.c"
-
 static bool source_lexical_local_rows(const SourceFunction *body) {
     return body->lexical_required && !body->checked_library && !body->lexical_unresolved;
 }
+/* The rows of copied scopes and bindings follow the declared ones. */
+static uint32_t source_lexical_scope_at(const SourceLexicalMaps *maps, const SourceFunction *body,
+    uint32_t scope) {
+    if (scope & SOURCE_LEXICAL_COPY) {
+        uint32_t copy=scope&~SOURCE_LEXICAL_COPY;
+        return copy<body->scope_copy_count ? body->lexical.scope_count-body->scope_copy_count+copy : UINT32_MAX;
+    }
+    return scope<maps->scope_count ? maps->scopes[scope] : UINT32_MAX;
+}
+static uint32_t source_lexical_binding_at(const SourceLexicalMaps *maps, const SourceFunction *body,
+    uint32_t binding) {
+    if (binding & SOURCE_LEXICAL_COPY) {
+        uint32_t copy=binding&~SOURCE_LEXICAL_COPY;
+        return copy<body->binding_copy_count ? body->lexical.binding_count-body->binding_copy_count+copy : UINT32_MAX;
+    }
+    return binding<maps->binding_count ? maps->bindings[binding] : UINT32_MAX;
+}
+#include "xxir_source_lexical_flow.inc.c"
+#include "xxir_source_lexical_need.inc.c"
 
 static bool source_lexical_scopes(SourceContext *ctx, XirLexicalFunction *functions,
     SourceLexicalMaps *maps) {
@@ -31,6 +47,10 @@ static bool source_lexical_scopes(SourceContext *ctx, XirLexicalFunction *functi
     }
     for (uint32_t f=0;f<ctx->function_count;++f) {
         XirLexicalFunction *row=&functions[f];
+        if (source_lexical_local_rows(&ctx->bodies[f])) {
+            if (ctx->bodies[f].scope_copy_count>UINT32_MAX-row->scope_count) return false;
+            row->scope_count+=ctx->bodies[f].scope_copy_count;
+        }
         if (row->scope_count && source_lexical_local_rows(&ctx->bodies[f])) {
             row->scopes=source_alloc(ctx,row->scope_count,sizeof(*row->scopes));
             if (!row->scopes) return false;
@@ -48,6 +68,20 @@ static bool source_lexical_scopes(SourceContext *ctx, XirLexicalFunction *functi
         if (row->scopes) ((XirLexicalScope *)row->scopes)[at]=(XirLexicalScope){
             parent.owner ? maps->scopes[parent.index] : UINT32_MAX,origin.node};
         maps->scopes[s]=at;
+    }
+    for (uint32_t f=0;f<ctx->function_count;++f) {
+        SourceFunction *body=&ctx->bodies[f];
+        XirLexicalFunction *row=&functions[f];
+        if (!body->scope_copy_count || !source_lexical_local_rows(body)) continue;
+        uint32_t first=row->scope_count;
+        row->scope_count+=body->scope_copy_count;
+        body->lexical.scope_count=row->scope_count;
+        for (uint32_t c=0;c<body->scope_copy_count;++c) {
+            uint32_t original=source_lexical_scope_at(maps,body,body->scope_copies[c].original);
+            uint32_t parent=source_lexical_scope_at(maps,body,body->scope_copies[c].parent);
+            if (original>=first+c || parent>=first+c) return false;
+            ((XirLexicalScope *)row->scopes)[first+c]=(XirLexicalScope){parent,row->scopes[original].node};
+        }
     }
     return true;
 }
@@ -92,6 +126,10 @@ static bool source_lexical_bindings(SourceContext *ctx, XirLexicalFunction *func
     }
     for (uint32_t f=0;f<ctx->function_count;++f) {
         XirLexicalFunction *row=&functions[f];
+        if (source_lexical_local_rows(&ctx->bodies[f])) {
+            if (ctx->bodies[f].binding_copy_count>UINT32_MAX-row->binding_count) return false;
+            row->binding_count+=ctx->bodies[f].binding_copy_count;
+        }
         if (row->binding_count && source_lexical_local_rows(&ctx->bodies[f])) {
             row->bindings=source_alloc(ctx,row->binding_count,sizeof(*row->bindings));
             if (!row->bindings) return false;
@@ -117,6 +155,26 @@ static bool source_lexical_bindings(SourceContext *ctx, XirLexicalFunction *func
         if (!source_lexical_binding_types(ctx,function,&actual,NULL)) return false;
         if (row->bindings) ((XirLexicalBinding *)row->bindings)[at]=actual;
         maps->bindings[b]=at;
+    }
+    for (uint32_t f=0;f<ctx->function_count;++f) {
+        SourceFunction *body=&ctx->bodies[f];
+        XirLexicalFunction *row=&functions[f];
+        if (!body->binding_copy_count || !source_lexical_local_rows(body)) continue;
+        uint32_t first=row->binding_count;
+        row->binding_count+=body->binding_copy_count;
+        body->lexical.binding_count=row->binding_count;
+        for (uint32_t c=0;c<body->binding_copy_count;++c) {
+            const SourceBindingCopy copy=body->binding_copies[c];
+            uint32_t original=source_lexical_binding_at(maps,body,copy.original);
+            uint32_t scope=source_lexical_scope_at(maps,body,copy.scope);
+            if (original>=first+c || scope==UINT32_MAX) return false;
+            XirLexicalBinding actual=row->bindings[original];
+            actual.scope=scope;
+            actual.order=first+c;
+            actual.value=copy.value;
+            if (!source_lexical_binding_types(ctx,&ctx->functions[f],&actual,NULL)) return false;
+            ((XirLexicalBinding *)row->bindings)[first+c]=actual;
+        }
     }
     return true;
 }
@@ -145,15 +203,15 @@ static bool source_lexical_events(SourceContext *ctx, uint32_t f,
     if (status!=XR_XIR_OK) return false;
     for (SourceLexicalEvent *record=body->lexical_events;record;record=record->next) {
         XirLexicalEvent event=record->event;
-        if (event.scope>=maps->scope_count || maps->scopes[event.scope]==UINT32_MAX) return false;
-        event.scope=maps->scopes[event.scope];
+        event.scope=source_lexical_scope_at(maps,body,event.scope);
+        if (event.scope==UINT32_MAX) return false;
         if (event.target!=UINT32_MAX) {
-            if (event.target>=maps->scope_count || maps->scopes[event.target]==UINT32_MAX) return false;
-            event.target=maps->scopes[event.target];
+            event.target=source_lexical_scope_at(maps,body,event.target);
+            if (event.target==UINT32_MAX) return false;
         }
         if (event.binding!=UINT32_MAX) {
-            if (event.binding>=maps->binding_count || maps->bindings[event.binding]==UINT32_MAX) return false;
-            event.binding=maps->bindings[event.binding];
+            event.binding=source_lexical_binding_at(maps,body,event.binding);
+            if (event.binding==UINT32_MAX) return false;
         }
         events[--count]=event;
     }

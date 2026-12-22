@@ -145,6 +145,10 @@ static bool source_local_accept(SourceContext *ctx, AstNode *node, XrXirType err
     if (!source_local_escape(ctx,node,error,handlers,asserted,&error)) return false;
     if (error==XR_XIR_NEVER) return true;
     SourceFunction *body=&ctx->bodies[ctx->function];
+    /* A cleanup has no error channel, whatever its function declares. */
+    if (body->cleanup_depth)
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,
+            "E0387: defer must handle every business error inside its own body");
     const XrXirTypeNode *iterator=xr_xir_type_node(&ctx->types,ctx->functions[ctx->function].result);
     XrXirType declared=ctx->functions[ctx->function].error_type;
     bool generator=(ctx->identities[ctx->function].promises & XR_XIR_FUNCTION_GENERATOR)!=0;
@@ -162,9 +166,6 @@ static bool source_local_accept(SourceContext *ctx, AstNode *node, XrXirType err
         return true;
     }
     if (!xr_xir_error_bound_accepts(&ctx->types,error,declared)) {
-        if (ctx->identities[ctx->function].cleanup_owner)
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,
-                "E0387: defer must handle every business error inside its own body");
         return source_error_bound_failure(ctx,node,error,declared);
     }
     return true;
@@ -316,7 +317,8 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
             if (!site) return false;
             *site=(SourcePendingError){body->pending_errors,body->local_handler,node,target,
                 arguments,count,
-                body->error_context && body->error_context->asserted,body->active_try};
+                body->error_context && body->error_context->asserted,body->active_try,
+                body->cleanup_depth!=0};
             body->pending_errors=site;
             /* An initializer dependency can be recursive. Its bound is open
              * here until the initializer graph has reached a fixed point. */
@@ -469,8 +471,11 @@ static bool source_local_errors_finish(SourceContext *ctx) {
             if (!source_request_poll(ctx,site->node) ||
                 !source_local_declared_error(ctx,site->target,site->arguments,site->argument_count,&error)) goto done;
             source_try_region_error(site->try_region,error);
-            if (!ctx->bodies[f].infer_initializer &&
-                !source_local_accept(ctx,site->node,error,site->handler,site->asserted)) goto done;
+            if (!site->cleanup && ctx->bodies[f].infer_initializer) continue;
+            ctx->bodies[f].cleanup_depth=site->cleanup;
+            bool accepted=source_local_accept(ctx,site->node,error,site->handler,site->asserted);
+            ctx->bodies[f].cleanup_depth=0;
+            if (!accepted) goto done;
         }
         for (SourceTryRegion *region=ctx->bodies[f].try_regions;region;region=region->next) {
             if (!source_request_poll(ctx,region->node)) goto done;

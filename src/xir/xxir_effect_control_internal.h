@@ -24,8 +24,17 @@ typedef struct XirSuspendCauseStep {
     bool terminal, parameter_dependency, suspending;
 } XirSuspendCauseStep;
 typedef XrXirStatus (*XirSuspendCauseVisitor)(void *, const XirSuspendCauseStep *);
-/* Consumers borrow the immutable numeric owner only during this call. */
+/* Consumers borrow the immutable numeric owner only during this call. The trace
+ * starts at one call of the function, or at its nearest cause when INSTRUCTION
+ * is UINT32_MAX. An instruction that is not a known suspending call has none. */
 XR_FUNC XrXirStatus xir_effects_suspend_trace(const struct XrXirEffects *effects,
-    uint32_t function, XirSuspendCauseVisitor visit, void *context, XrCompileRequestControl *control);
+    uint32_t function, uint32_t instruction, XirSuspendCauseVisitor visit, void *context, XrCompileRequestControl *control);
+
+/* What one instruction may do to its task. */
+typedef enum XirInstructionEffect {
+    XIR_INSTRUCTION_SUSPENDS = 1,
+    XIR_INSTRUCTION_OPEN = 2, /* It may suspend, because not every target is known. */
+    XIR_INSTRUCTION_SPAWNS = 4
+} XirInstructionEffect;
 
 #endif // XXIR_EFFECT_CONTROL_INTERNAL_H

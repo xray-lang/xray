@@ -361,7 +361,7 @@ fn returns_with_cleanup() {
     assert vm == (0, b"44\n45\nTEST returns_with_cleanup PASS\noriginal catalog: 1 PASS, 0 SKIP\n", b""), vm
     plan = catalog(vm_report, SOURCE.as_posix(), raw, (1, 0, 0))
     assert [(row["name"], row["timeout"]) for row in plan["entries"]] == [("returns_with_cleanup", 5000)], plan
-    assert generated.read_bytes().count(b" = xrt_test_action_deadline_begin_unwind(") == 2, generated
+    assert generated.read_bytes().count(b"xrt_test_action_deadline_check(") == 2, generated
     binary = native_executable(args, work, generated, "suite")
     native_report = work / "native.json"
     native = invoke(work, "suite-native", [binary, native_report])

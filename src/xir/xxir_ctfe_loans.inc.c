@@ -44,9 +44,6 @@ static void ctfe_call_frame_free(CtfeCallFrame *frame) {
 static XrXirCtfeStatus ctfe_call_loans_prepare(CtfeCallExecution *execution,CtfeCallFrame *frame,uint32_t captures) {
     const XrXirModule *module=&execution->artifact->module;CtfeOwnedState *state=&execution->owned;
     const XrXirFunction *body=&module->functions[frame->function];
-    uint32_t owner=module->declarations->functions[frame->function].cleanup_owner;
-    if (frame->cleanup!=!!owner || (frame->cleanup && (!frame->parent || owner!=frame->parent->function+1 ||
-        !frame->parent->state.leaving || !frame->parent->state.cleanup_waiting))) return XR_XIR_CTFE_BAD_ARTIFACT;
     for (uint32_t p=0;p<body->parameter_count;++p) {
         if (!xr_xir_type_is_cell(module->types,body->parameters[p])) continue;
         XrXirCtfeStatus paid=ctfe_value_type_admit(&frame->run,state,body->parameters[p]);if (paid!=XR_XIR_CTFE_OK) return paid;
@@ -58,8 +55,7 @@ static XrXirCtfeStatus ctfe_call_loans_prepare(CtfeCallExecution *execution,Ctfe
             if (p>=captures || projected || !xr_xir_cell_unborrowed(&value)) return XR_XIR_CTFE_NOT_SUPPORTED;
             continue;
         }
-        if (p<captures || (frame->cleanup?role!=XR_XIR_CELL_PROOF_LEXICAL_CLEANUP:
-            role!=XR_XIR_CELL_PROOF_SCOPED_REF)) return XR_XIR_CTFE_NOT_SUPPORTED;
+        if (p<captures || role!=XR_XIR_CELL_PROOF_SCOPED_REF) return XR_XIR_CTFE_NOT_SUPPORTED;
         for (uint32_t prior=0;prior<p;++prior) {
             if (!xr_xir_type_is_cell(module->types,body->parameters[prior])) continue;
             paid=ctfe_value_type_admit(&frame->run,state,body->parameters[p]);if (paid!=XR_XIR_CTFE_OK) return paid;

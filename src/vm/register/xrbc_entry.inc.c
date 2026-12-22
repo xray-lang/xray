@@ -59,10 +59,6 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
     case XR_RBC_LOADK: case XR_RBC_LOADI: case XR_RBC_RELOAD:
         writes = true;
         break;
-    case XR_RBC_SLEEP_GUARD:
-        if (!c) xr_rbc_entry_read(state, b);
-        writes = true;
-        break;
     case XR_RBC_MOV: case XR_RBC_NEG: case XR_RBC_FNEG: case XR_RBC_F32_TO_F64:
     case XR_RBC_F32_NEG:
     case XR_RBC_I64_TO_F32: case XR_RBC_U64_TO_F32: case XR_RBC_U64_TO_F64:
@@ -133,22 +129,20 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
         xr_rbc_entry_read(state, a);
         writes = true;
         break;
-    case XR_RBC_TEST_BEGIN_DEADLINE_UNWIND: case XR_RBC_TASK_QUERY:
-    case XR_RBC_FAIL_STATUS:
+    case XR_RBC_TASK_QUERY:
+    case XR_RBC_FAIL_STATUS: case XR_RBC_CANCEL_MASK:
     case XR_RBC_CONTEXT_CAPTURE:
         writes = true; break;
     case XR_RBC_TASK_TIMEOUT_UNIT:
         xr_rbc_entry_read(state,b); xr_rbc_entry_read(state,c); writes = true; break;
-    case XR_RBC_TASK_AWAIT_DISCARD_GUARD: case XR_RBC_TASK_GUARDED_I64: case XR_RBC_THREAD_DONE:
+    case XR_RBC_THREAD_DONE:
         xr_rbc_entry_read(state, b); writes = true; break;
-    case XR_RBC_TASK_AWAIT_RAISE: case XR_RBC_TASK_AWAIT_RAISE_BORROWED: xr_rbc_entry_read(state, a); break;
-    case XR_RBC_TASK_TRACK: xr_rbc_entry_read(state, a); break;
-    case XR_RBC_TASK_YIELD: case XR_RBC_SLEEP_RAISE: case XR_RBC_CHANNEL_SEND_RAISE:
-    case XR_RBC_TASK_MASK_CLEANUP: case XR_RBC_TASK_RESTORE_CLEANUP: case XR_RBC_TEST_RAISE_DEADLINE:
+    case XR_RBC_TASK_TRACK: case XR_RBC_CANCEL_UNMASK: xr_rbc_entry_read(state, a); break;
+    case XR_RBC_TASK_YIELD: case XR_RBC_TEST_DEADLINE:
     case XR_RBC_REPLACED_ERROR_LEAVE:
     case XR_RBC_CANCEL_MARK: case XR_RBC_CANCEL_CLEAR: case XR_RBC_FAIL_RETURN:
-    case XR_RBC_UNWIND_BEGIN: case XR_RBC_UNWIND_END:
-    case XR_RBC_JMP: case XR_RBC_RET0: case XR_RBC_ARITHMETIC_PANIC:
+    case XR_RBC_UNWIND_BEGIN: case XR_RBC_UNWIND_CONTINUE: case XR_RBC_UNWIND_END:
+    case XR_RBC_JMP: case XR_RBC_RET0:
         break;
     case XR_RBC_PRINT: {
         const uint64_t *shape = function->constants + (word >> 16);
@@ -164,8 +158,8 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
 
 /* Only authenticated scalar code whose complete instruction stream can run
  * without runtime state, a fault, allocation or suspension may leave the
- * scheduler owner. Unseal, call, value, spill and cleanup paths keep their
- * ordinary activation and dynamic admission rules. */
+ * scheduler owner. Unseal, call, value and spill paths keep their ordinary
+ * activation and dynamic admission rules. */
 static bool rbc_private_scalar_op(XrRbcOp op) {
     switch (op) {
     case XR_RBC_MOV: case XR_RBC_LOADK: case XR_RBC_LOADI:
@@ -188,7 +182,7 @@ static bool xr_rbc_entries(const XrRbcModule *module, XrRbcEntry *entries) {
     for (size_t f = 0; f < module->function_count; ++f) {
         const XrRbcFunction *function = &module->functions[f];
         bool scalar=sealed && !xr_rbc_module_value_code(module,(uint32_t)f) && function->result_kind==XR_RBC_BITS &&
-            !function->unit_result && !function->cleanup_only && !function->capture_count && !function->state_capture &&
+            !function->unit_result && !function->capture_count && !function->state_capture &&
             !function->cell_count && !function->spill_count && !function->environment_count &&
             !function->aggregate_parameter_count && !function->aggregate_result_type;
         for (uint32_t r=0;scalar && function->register_kinds && r<function->register_count;++r)

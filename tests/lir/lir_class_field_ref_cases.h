@@ -22,13 +22,10 @@ static void class_field_ref_admission(const char *programs) {
                 if (call.type == XR_LIR_UNIT) {
                     CHECK(!call.result);
                     XrLirFunctionData *target = &lowered.module->functions[call.callee - 1];
-                    CHECK(!target->error && !target->cleanup_owner && !target->closure.callable);
+                    CHECK(!target->error && !target->closure.callable);
                     target->error = XR_LIR_I64;
                     CHECK(xr_lir_internal_instruction_check(lowered.module, f + 1, &call, NULL) == XR_LIR_VERIFY_ERROR);
                     target->error = 0;
-                    target->cleanup_owner = f + 1;
-                    CHECK(xr_lir_internal_instruction_check(lowered.module, f + 1, &call, NULL) == XR_LIR_VERIFY_ERROR);
-                    target->cleanup_owner = 0;
                     target->closure.callable = XR_LIR_I64;
                     CHECK(xr_lir_internal_instruction_check(lowered.module, f + 1, &call, NULL) == XR_LIR_VERIFY_ERROR);
                     target->closure.callable = 0;

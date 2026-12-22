@@ -85,7 +85,7 @@ static bool rbc_value_callable_pod(const XrRbcModule *module, const XrRbcValueCo
 static bool rbc_callable_pod_formals(const XrRbcModule *module, const XrRbcValueCode *code,
     const XrRbcFunction *function, XrRbcCallableType type) {
     if (function->capture_count || function->state_capture || function->spill_parameter_count ||
-        function->generator_element || function->cleanup_only || !function->aggregate_parameters ||
+        function->generator_element || !function->aggregate_parameters ||
         function->parameter_count > type.parameter_count ||
         function->aggregate_parameter_count != type.parameter_count - function->parameter_count ||
         function->aggregate_parameter_count > function->aggregate_value_count ||

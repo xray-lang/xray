@@ -1,0 +1,32 @@
+// anchor: scope-body-catches-call-error
+// A call that throws without suspending is handled inside the scope body. The
+// scope continues, starts its next task and joins every member.
+enum Fault { Low, High }
+
+fn check(value: i64) throws(Fault) -> i64 {
+    if (value < 0) { throw Fault.Low }
+    if (value > 9) { throw Fault.High }
+    return value
+}
+
+fn add(total: Atomic<i64>, value: i64) { total.fetchAdd(value) }
+
+fn run(value: i64) -> i64 {
+    const total = Atomic<i64>(0)
+    var seen = 0
+    scope {
+        defer { print("body done", seen) }
+        go add(total, 100)
+        try {
+            seen = check(value)
+        } catch (e) {
+            seen = match (e) { Fault.Low => -1, Fault.High => -2 }
+        }
+        go add(total, 20)
+    }
+    return total.load() + seen
+}
+
+print(run(5))
+print(run(-5))
+print(run(50))

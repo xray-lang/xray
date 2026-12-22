@@ -169,7 +169,7 @@ static XrXirStatus hashable_method(const XrXirCompileContext *work,const XirMeta
     const XrXirFunctionIdentity *id=&d->declarations->functions[index];
     if(id->nominal_owner!=node->nominal.declaration+1 || id->method_kind!=XR_XIR_READ_METHOD ||
         id->member_access==XR_XIR_MEMBER_PRIVATE || id->member_access>XR_XIR_MEMBER_PROTECTED ||
-        id->native_callable || id->cleanup_owner ||
+        id->native_callable || 
         id->capture_owner || id->capture_count || id->test_role ||
         (id->promises&(XR_XIR_FUNCTION_GENERATOR|XR_XIR_FUNCTION_REST|XR_XIR_FUNCTION_UNSAFE)) ||
         id->module>=d->declarations->module_count)return XR_XIR_BAD_TYPE;

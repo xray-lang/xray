@@ -350,7 +350,7 @@ static bool rbc_owned_capture_slot(const XrtValueImage *image, uint32_t environm
 }
 static bool rbc_scoped_class_ref_target(const XrRbcModule *module, const XrRbcFunction *target) {
     if (!xr_rbc_module_code_owner(module) || !target->callable || target->callable > module->callable_type_count ||
-        target->state_capture || !target->unit_result || target->generator_element || target->cleanup_only ||
+        target->state_capture || !target->unit_result || target->generator_element ||
         target->capture_count >= target->parameter_count || target->parameter_count - target->capture_count != 1)
         return false;
     XrRbcCallableType type = module->callable_types[target->callable - 1];
@@ -525,7 +525,7 @@ static bool rbc_callable_metadata_valid(const XrRbcModule *m) {
             uint32_t formal = f->capture_count + p;
             if (value.kind == XR_RBC_CALLABLE_I64_REF) {
                 if (!xr_rbc_module_code_owner(m) || f->capture_count || f->state_capture || f->generator_element ||
-                    f->cleanup_only || f->unit_result || f->bool_result != (type.result.type == XR_POD_BOOL) ||
+                    f->unit_result || f->bool_result != (type.result.type == XR_POD_BOOL) ||
                     rbc_register_kind(f, formal) != XR_RBC_BITS ||
                     !typed || typed->parameter_count != 1 || !typed->parameters ||
                     !rbc_value_i64_ref(m, typed, typed->parameters[0]) || !rbc_field_ref_leaf(m, f, typed) ||

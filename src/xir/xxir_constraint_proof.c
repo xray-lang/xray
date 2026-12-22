@@ -939,7 +939,7 @@ static XrXirStatus proof_conformance_seed(ConstraintProof *proof) {
     uint32_t count = nominal->parameter_count+method->own_parameter_count;
     const XrXirFunctionIdentity *identity = &module->declarations->functions[binding->function];
     if (identity->nominal_owner != record->nominal_declaration+1 || identity->method_kind != XR_XIR_READ_METHOD ||
-        identity->member_access != XR_XIR_MEMBER_PUBLIC || identity->cleanup_owner ||
+        identity->member_access != XR_XIR_MEMBER_PUBLIC || 
         (module->generics ? module->generics[binding->function].parameter_count : 0) != count) return XR_XIR_BAD_TYPE;
     XrXirInterfaceClosureRoots roots = {interfaces,module->types,&binding->requirement,1,nominal->parameter_count};
     XrXirStatus status = xir_interface_closure_read_build(proof->budget, &roots, &proof->seed_closure,proof->read);

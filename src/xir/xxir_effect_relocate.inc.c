@@ -49,13 +49,6 @@ static uint32_t effect_relocation_instruction(EffectRelocation *relocation,
     return map->values[source->parameters + instruction] - source->parameters;
 }
 
-static uint32_t effect_relocation_frontier(EffectRelocation *relocation,
-    uint32_t function, uint32_t frontier) {
-    if (!frontier) return 0;
-    uint32_t instruction = effect_relocation_instruction(relocation, function, frontier - 1);
-    return instruction == UINT32_MAX ? 0 : instruction + 1;
-}
-
 static uint32_t effect_relocation_value(EffectRelocation *relocation,
     uint32_t function, uint32_t value) {
     const EffectCheckFunction *old = &relocation->source->function[function];
@@ -238,7 +231,6 @@ static XrXirStatus effect_relocation_nodes(EffectRelocation *relocation) {
             if (relocation->status != XR_XIR_OK) return relocation->status;
             EffectCheckNode node = roots->node[n];
             if (node.component != UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
-            node.cleanup_parent = effect_relocation_frontier(relocation, f, node.cleanup_parent);
             for (uint32_t bit = 0; bit < 2; ++bit) {
                 node.suspend_reason[bit] = effect_relocation_node(relocation, node.suspend_reason[bit]);
                 node.suspend_instruction[bit] = effect_relocation_instruction(relocation, f, node.suspend_instruction[bit]);
@@ -316,8 +308,6 @@ static XrXirStatus effect_relocation_edges(EffectRelocation *relocation) {
         roots->element[e].source = effect_relocation_node(relocation, roots->element[e].source);
     for (uint32_t a = 0; a < roots->arguments; ++a)
         roots->argument[a] = effect_relocation_node(relocation, roots->argument[a]);
-    for (uint32_t a = 0; a < roots->suspend_actuals; ++a)
-        roots->suspend_actual[a].source = effect_relocation_node(relocation, roots->suspend_actual[a].source);
     for (uint32_t c = 0; c < roots->calls; ++c) {
         if (!effect_relocation_step(relocation)) return relocation->status;
         EffectCheckCall *call = &roots->call[c];
@@ -332,19 +322,6 @@ static XrXirStatus effect_relocation_edges(EffectRelocation *relocation) {
         pending->node = effect_relocation_node(relocation, pending->node);
         pending->receiver = effect_relocation_node(relocation, pending->receiver);
         pending->result = effect_relocation_node(relocation, pending->result);
-    }
-    for (uint32_t f = 0; f < roots->templates; ++f) {
-        EffectCheckFunction function = roots->function[f];
-        for (uint32_t e = 0; e < function.cleanup_count; ++e) {
-            EffectCheckCleanupExit *exit = &roots->cleanup_exit[function.cleanup_first + e];
-            exit->instruction = effect_relocation_instruction(relocation, f, exit->instruction);
-            exit->from = effect_relocation_frontier(relocation, f, exit->from);
-            exit->to = effect_relocation_frontier(relocation, f, exit->to);
-        }
-    }
-    for (uint32_t u = 0; u < roots->cleanup_uses; ++u) {
-        EffectCheckCleanupUse *use = &roots->cleanup_use[u];
-        use->instruction = effect_relocation_instruction(relocation, use->function, use->instruction);
     }
     return relocation->status;
 }

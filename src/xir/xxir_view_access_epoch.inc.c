@@ -129,7 +129,10 @@ static XrXirStatus view_access_root_flow_block(ViewAccess *a,ViewAccessRootFlow 
     const XrXirBlock *body=a->body->blocks+block;
     uint8_t state=a->seen[block]&3u;
     for (uint32_t i=body->first;i-body->first<body->count;++i) {
-
+        if (xr_xir_instruction_unwinds(a->body,body,i)) {
+            XrXirStatus status=view_access_root_flow_push(a,q,body->unwind-1u,state);
+            if (status!=XR_XIR_OK) return status;
+        }
         if (i==q->observer) q->observed|=state;
         if (i==q->target) state=1u;
         if (i==q->value) state=2u;

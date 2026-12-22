@@ -522,7 +522,7 @@ XR_FUNC XrXirStatus xr_hir_body_json_record_arguments(XrHirBody *body, XrHirBody
         const XrXirFunctionIdentity *identity = &identities[expansion];
         if (!xir_json_scalar_tree_leaf(body->types, expected_result) ||
             identity->module != identities[original].module || !identity->exported || identity->nominal_owner ||
-            identity->native_callable || identity->capture_owner || identity->cleanup_owner || identity->promises ||
+            identity->native_callable || identity->capture_owner || identity->promises ||
             target->name_length != sizeof(array_scanner) - 1 ||
             memcmp(target->name, array_scanner, sizeof(array_scanner) - 1) ||
             xr_xir_array_element(body->types, target->result) != XR_XIR_STRING) return XR_XIR_BAD_STRUCTURE;
@@ -534,7 +534,7 @@ XR_FUNC XrXirStatus xr_hir_body_json_record_arguments(XrHirBody *body, XrHirBody
         static const char reader_prefix[] = "$jsonRecordReader";
         const XrXirFunctionIdentity *identity = &identities[expansion];
         if (identity->module != public->declaration.origin.module || identity->exported ||
-            identity->nominal_owner || identity->capture_owner || identity->cleanup_owner || identity->native_callable ||
+            identity->nominal_owner || identity->capture_owner || identity->native_callable ||
             identity->promises || !target->parameters || !origin->parameters ||
             target->parameter_count != 2 || origin->parameter_count != 2 ||
             target->parameters[0] != XR_XIR_STRING || target->parameters[1] != origin->parameters[1] ||
@@ -608,7 +608,7 @@ XR_FUNC XrXirStatus xr_hir_body_json_record_collection_arguments(XrHirBody *body
         if (!target->name || target->name_length != strlen(names[i]) ||
             memcmp(target->name, names[i], target->name_length) || target->error_type != functions[targets[0]].error_type ||
             identity->module != identities[targets[0]].module || !identity->exported || identity->nominal_owner ||
-            identity->native_callable || identity->capture_owner || identity->cleanup_owner) return XR_XIR_BAD_STRUCTURE;
+            identity->native_callable || identity->capture_owner) return XR_XIR_BAD_STRUCTURE;
     }
 
     uint32_t bound = public->first_argument, actual = outer->first_argument;

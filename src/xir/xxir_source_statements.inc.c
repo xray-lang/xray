@@ -88,7 +88,7 @@ static bool source_provide_keys(SourceContext *ctx, AstNode *node) {
             .args={bindings[i].key.id,bindings[i].box.id}};
         if (bindings[i].spread)
             push=(XrXirInstruction){.op=XR_XIR_CONTEXT_SPREAD,.type=XR_XIR_UNIT,.args={bindings[i].box.id,0}};
-        if(!source_recipe_record(ctx,push,NULL) || !source_register_cleanup(ctx,node,block->body,true)) return false;
+        if(!source_recipe_record(ctx,push,NULL) || !source_provide_cleanup(ctx,node)) return false;
     }
     return true;
 }
@@ -162,7 +162,7 @@ static bool source_statement_body(SourceContext *ctx, AstNode *node, bool top) {
     case AST_THROW_STMT: return source_throw(ctx,node);
     case AST_YIELD_STMT: return source_generator_yield(ctx,node,top);
     case AST_RETURN_STMT: {
-        if (ctx->identities[ctx->function].cleanup_owner)
+        if (ctx->bodies[ctx->function].cleanup_depth)
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "E0395: defer cannot return from its owning function");
         if (source_constructor_active(ctx)) return source_constructor_return(ctx, node);
         if (top || !ctx->bodies[ctx->function].node || node->as.return_stmt.value_count > 1)
@@ -194,10 +194,12 @@ static bool source_statement_body(SourceContext *ctx, AstNode *node, bool top) {
             ok = statement(ctx, node->as.block.statements[i], false);
         --ctx->depth; --body->lexical_depth; ctx->locals=saved;ctx->scope=scope;
         if (ok && !ctx->returned && body->frontier != entry) {
-            ok = source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CLEANUP_LEAVE, XR_XIR_UNIT, {0}, {body->block_count}, entry, {0}}, NULL);
+            ok = source_leave(ctx, body->block_count, entry);
+            body->typed_scope = typed_scope;
             body->frontier = entry;
-            if (ok) ok = begin_block(ctx);
-        } else body->frontier = entry;
+            return ok && begin_block(ctx);
+        }
+        body->frontier = entry;
         source_hir_scope_leave(ctx,typed_scope);
         return ok;
     }

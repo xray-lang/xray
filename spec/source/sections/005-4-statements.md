@@ -368,14 +368,15 @@ fn late_binding_and_copy() {
 **语义**：
 - `defer` 仅接受块；调用表达式、赋值、裸值及其他非块正文都是语法错误。
 - 块体在退出时执行，并读取届时的局部绑定值（late binding）。需要注册时值时，必须先用 `copy value` 或普通值绑定创建显式副本，再在块中读取该副本。
-- cleanup 块读取的可移动 owner 会形成持续到所属块退出的词法 loan；在此之前 `move` 或返回该 owner 报 `E0382`。普通重绑定/修改仍然允许。
+- cleanup 块读取退出时的绑定，所以它读取的变量在每条运行该块的退出路径上都必须有值。变量被 `move` 后，若有任何一条退出路径（包括业务错误和取消）在重新赋值前离开，报 `E0396`；离开前必定重新赋值的写法合法。普通重绑定和修改始终允许。`return` 先求出返回值再运行 cleanup，所以返回该变量合法，cleanup 也不会改变已经求出的返回值。
 - `defer` 绑定到包含它的**最近真实块** `{ ... }`。函数体本身也是块，因此写在函数体顶层的 `defer` 仍在函数退出前执行。
 - **LIFO**：同一块内多个 `defer` 按声明的逆序执行。
 - 所属块正常结束、执行循环转移或返回、传播业务错误或取消展开时执行。panic 不运行 `defer`（§8.2.1）。
 - 循环体内的 `defer` 每轮迭代结束时执行，不会堆积到函数尾。
 - `defer` 是 Xray 唯一的确定性清理机制（取代其他语言的 `finally`）：它绑定词法块退出边，而不是整个函数的单一栈尾。
 - **`defer` 体不得让业务错误逃逸**：cleanup 块的静态错误类型必须为 `Never`，否则报 `E0387`；业务错误须在 `defer` 体内捕获处理，或通过不抛错的 API 完成清理。业务错误没有运行时兜底路径。完整规则见 §8.3.1；清理期间独立的 panic 规则见 §8.2.5。
-- cleanup 块不得直接或传递地挂起、创建任务、`return` 外层函数，或 `break` / `continue` 到块外目标；动态未知调用在产生调度或派生副作用前由运行时 fail-closed。
+- cleanup 块不得 `return` 外层函数，也不得 `break` / `continue` 到块外目标（`E0395`）。
+- cleanup 块可以挂起，也可以创建任务；它执行期间屏蔽新的取消请求（§10.4）。生成器函数的 cleanup 块例外：不得直接或传递地挂起或创建任务（`E0392`）。
 - cleanup 块可包含本地分支、循环、本地 `try` / `catch` 和嵌套 `defer`；嵌套 cleanup 同样按 LIFO 执行。
 
 ### 4.10 内置打印函数
@@ -801,14 +802,15 @@ fn late_binding_and_copy() {
 **Semantics**:
 - `defer` accepts only a block. A call expression, assignment, bare value, or any other non-block body is a syntax error.
 - The body runs at block exit and reads the local bindings that exist then (late binding). Code that needs a registration-time value must first create an explicit copy with `copy value` or an ordinary value binding and read that copy from the block.
-- A movable owner read by a cleanup block is under a lexical loan until the owning block exits. Moving or returning it earlier reports `E0382`; ordinary rebinding and mutation remain legal.
+- A cleanup block reads the bindings of the exit, so every variable that it reads must hold a value on each exit path that runs it. After such a variable is moved, a path that leaves the block before it is assigned again reports `E0396`; business errors and cancellation count as such paths. Assigning it again before every exit is legal. Ordinary rebinding and mutation are always legal. `return` computes its value before the cleanup runs, so returning the variable is legal and the cleanup does not change the value already computed.
 - A `defer` belongs to the nearest enclosing real block `{ ... }`. A function body is a block, so a top-level function-body `defer` still runs before the function exits.
 - **LIFO**: multiple `defer` statements in the same block run in reverse declaration order.
 - A `defer` runs on fallthrough, loop transfer, return, business-error propagation and cancellation unwinding. Panic runs no `defer` (§8.2.1).
 - A `defer` inside a loop body runs at the end of each iteration, not at the end of the function.
 - `defer` is Xray's only deterministic-cleanup mechanism (replacing other languages' `finally`): it is bound to lexical block exits, not to a single function tail.
 - **No business error may escape a `defer` body**: the cleanup block's static error type must be `Never`, otherwise `E0387` is reported; business errors must be caught inside the `defer` body, or cleanup must use a non-throwing API. Business errors have no runtime fallback path. Full rules are in §8.3.1; the independent rules for panic during cleanup are in §8.2.5.
-- A cleanup block must not directly or transitively suspend, create a task, return from the owning function, or break/continue to a target outside the block. A dynamically unknown call fails closed before any scheduling or task-spawn side effect.
+- A cleanup block must not return from the owning function or break/continue to a target outside the block (`E0395`).
+- A cleanup block may suspend and may create tasks; new cancellation requests are masked while it runs (§10.4). The cleanup block of a generator function is the exception: it must not directly or transitively suspend or create a task (`E0392`).
 - A cleanup block may contain local branches, loops, local `try` / `catch`, and nested `defer`; nested cleanup also runs LIFO.
 
 ### 4.10 Built-in Print Functions

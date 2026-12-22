@@ -1,4 +1,4 @@
 {
   "line": 7,
-  "message": "declared no_suspend function may suspend or call an unqualified callable. Reason probe via invoke parameter `callback` -> probe (unqualified callable)"
+  "message": "declared no_suspend function may suspend or call an unqualified callable. Reason probe via invoke parameter `callback` -> suspending (suspending operation)"
 }

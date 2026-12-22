@@ -107,8 +107,8 @@ static bool deadline_expectation(const XrLirModule *m, const XrLirFunctionData *
     const XrLirInstructionView *invoke) {
     const XrLirFunctionData *leaf = &m->functions[invoke->callee - 1];
     if (invoke->op != XR_LIR_INVOKE || !body->test_deadline_guarded || leaf->may_suspend ||
-        leaf->error != body->error || leaf->result != XR_LIR_UNIT || leaf->cleanup_owner ||
-        leaf->has_cleanups || leaf->test_deadline_guarded || leaf->test_error_boundary) return false;
+        leaf->error != body->error || leaf->result != XR_LIR_UNIT ||
+        leaf->test_deadline_guarded || leaf->test_error_boundary) return false;
     bool failure = false;
     for (uint32_t b = 0; b < leaf->block_count; ++b) {
         const XrLirBlockData *block = &leaf->blocks[b];
@@ -138,8 +138,8 @@ static bool deadline_timer(const XrLirModule *m, const XrLirFunctionData *body,
     const XrLirInstructionView *call = &caller->instructions[position].view;
     const XrLirFunctionData *leaf = &m->functions[call->callee - 1];
     if (call->op != XR_LIR_CALL || !body->test_deadline_guarded || !body->may_suspend ||
-        !leaf->may_suspend || leaf->error || leaf->result != XR_LIR_UNIT || leaf->cleanup_owner ||
-        leaf->has_cleanups || leaf->test_deadline_guarded || leaf->test_error_boundary ||
+        !leaf->may_suspend || leaf->error || leaf->result != XR_LIR_UNIT ||
+        leaf->test_deadline_guarded || leaf->test_error_boundary ||
         leaf->parameter_count != 1 || leaf->parameter_types[0] != XR_LIR_I64) return false;
     const XrLirBlockData *resume = caller;
     uint32_t next = position + 1;
@@ -150,7 +150,7 @@ static bool deadline_timer(const XrLirModule *m, const XrLirFunctionData *body,
     }
     if (next >= resume->instruction_count) return false;
     const XrLirInstructionView *poll = &resume->instructions[next].view;
-    if (poll->op != XR_LIR_TEST_BEGIN_DEADLINE_UNWIND) return false;
+    if (poll->op != XR_LIR_TEST_DEADLINE) return false;
     bool timer = false;
     for (uint32_t b = 0; b < leaf->block_count; ++b) {
         const XrLirBlockData *block = &leaf->blocks[b];
@@ -173,15 +173,14 @@ static bool deadline_timer(const XrLirModule *m, const XrLirFunctionData *body,
     return timer;
 }
 
-/* A deadline projection may replace only a verified cleanup guard in an
- * action that cannot also be called, bound or started by guest code. */
+/* A deadline projection may replace only a verified guard in an action that cannot also be called, bound or started by guest code. */
 XR_FUNC bool xr_lir_test_deadline_root_guarded(const XrLirModule *input, uint32_t deadline) {
     if (!input || !deadline || deadline > input->function_count) return false;
     if (!input->functions[deadline - 1].test_deadline_guarded) return false;
     bool guarded = false, invoked = false;
     for (uint32_t f = 0; f < input->function_count; ++f) {
         const XrLirFunctionData *function = &input->functions[f];
-        bool body = f + 1 == deadline, cleanup = function->cleanup_owner == deadline;
+        bool body = f + 1 == deadline;
         for (uint32_t b = 0; b < function->block_count; ++b) {
             const XrLirBlockData *block = &function->blocks[b];
             if (body && function->may_suspend) {
@@ -195,18 +194,17 @@ XR_FUNC bool xr_lir_test_deadline_root_guarded(const XrLirModule *input, uint32_
                     if (invoked || !function->test_error_boundary || v->op != XR_LIR_INVOKE) return false;
                     invoked = true;
                 }
-                if (!body && !cleanup) continue;
+                if (!body) continue;
                 if (xr_lir_internal_suspend_point(v->op)) return false;
                 if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO ||
                     v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) return false;
                 if (v->callee) {
                     if (v->callee > input->function_count) return false;
                     const XrLirFunctionData *callee = &input->functions[v->callee - 1];
-                    if (callee->kind != XR_LIR_FUNCTION_EXTERNAL && callee->cleanup_owner != deadline &&
-                        !(body && (deadline_expectation(input, function, v) ||
-                            deadline_timer(input, function, block, n)))) return false;
+                    if (callee->kind != XR_LIR_FUNCTION_EXTERNAL && !deadline_expectation(input, function, v) &&
+                        !deadline_timer(input, function, block, n)) return false;
                 }
-                guarded |= body && v->op == XR_LIR_TEST_BEGIN_DEADLINE_UNWIND;
+                guarded |= v->op == XR_LIR_TEST_DEADLINE;
             }
         }
     }

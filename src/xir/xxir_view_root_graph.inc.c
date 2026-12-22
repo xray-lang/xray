@@ -69,7 +69,7 @@ static XrXirStatus view_root_find(ViewRootCheck *c,ViewOriginPair key,bool *foun
 static XrXirStatus view_root_target(ViewRootCheck *c,uint32_t f,const XrXirInstruction *op,
     uint32_t *target,uint32_t *prefix) {
     *target=UINT32_MAX;*prefix=0;
-    if (op->op==XR_XIR_CALL || op->op==XR_XIR_INVOKE || op->op==XR_XIR_FUNCTION_REF || op->op==XR_XIR_CLEANUP_REGISTER) {
+    if (op->op==XR_XIR_CALL || op->op==XR_XIR_INVOKE || op->op==XR_XIR_FUNCTION_REF) {
         *target=(uint32_t)op->immediate;return XR_XIR_OK;
     }
     if (op->op!=XR_XIR_CALL_INDIRECT && op->op!=XR_XIR_INVOKE_INDIRECT) return XR_XIR_OK;

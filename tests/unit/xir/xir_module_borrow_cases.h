@@ -174,39 +174,38 @@ static void module_borrow_projected_capture(void) {
     }
 }
 
-static void module_borrow_cleanup_capture(void) {
+static void module_borrow_cleanup_access(void) {
     for (uint32_t conflict=0;conflict<2;++conflict) {
         ModuleBorrowFixture fixture;
         module_borrow_fixture(&fixture,true);
         uint32_t actual=0;
-        XrXirInstruction cleanup[]={
-            {.op=XR_XIR_CALL,.type=XR_XIR_I64,.args={0,1},.immediate=1},
-            {.op=XR_XIR_RETURN}};
+        /* The cleanup copy between the body and its return reads module binding zero. */
         XrXirInstruction invoke[]={
             {.op=XR_XIR_SLOT_LOAD,.type=fixture.parameter,.immediate=conflict?0:1},
-            {.op=XR_XIR_CLEANUP_REGISTER,.args={0,1},.targets={1},.immediate=3},
             {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=7},
-            {.op=XR_XIR_RETURN,.args={2}}};
-        XrXirBlock blocks[]={{.count=2},{.first=2,.count=2,.frontier=2},{.count=2}};
+            {.op=XR_XIR_JUMP,.targets={1}},
+            {.op=XR_XIR_CALL,.type=XR_XIR_I64,.args={0,1},.immediate=1},
+            {.op=XR_XIR_JUMP,.targets={2}},
+            {.op=XR_XIR_RETURN,.args={1}}};
+        XrXirBlock blocks[]={{.count=3},{.first=3,.count=2},{.first=5,.count=1}};
         XrXirFunction functions[]={fixture.functions[0],fixture.functions[1],
             {.name="invoke",.name_length=6,.error_type=XR_XIR_NEVER,.result=XR_XIR_I64,
-                .instructions=invoke,.instruction_count=4,.blocks=blocks,.block_count=2,.operands=&actual,.operand_count=1},
-            {.name="cleanup",.name_length=7,.error_type=XR_XIR_NEVER,.parameters=&fixture.parameter,.parameter_count=1,
-                .instructions=cleanup,.instruction_count=2,.blocks=blocks+2,.block_count=1,.operands=&actual,.operand_count=1}};
-        XrXirFunctionIdentity identities[4]={{0},{0},{0},{.cleanup_owner=3,.capture_owner=3,.capture_count=1}};
+                .instructions=invoke,.instruction_count=6,.blocks=blocks,.block_count=3,.operands=&actual,.operand_count=1}};
+        XrXirFunctionIdentity identities[3]={{0}};
         fixture.declarations.functions=identities;
         fixture.module.functions=functions;
-        fixture.module.function_count=4;
+        fixture.module.function_count=3;
         XrXirConstruction *construction=NULL;
         XrXirArtifact *artifact=NULL;
         XrXirDiagnostic diagnostic={0};
         CHECK(xir_fixture_module_construction(&effect_context,&fixture.module,&construction)==XR_XIR_OK);
         XrXirStatus status=xr_xir_compile_check_v2(&effect_context,&fixture.module,construction,&artifact,&diagnostic);
         if (status!=(conflict?XR_XIR_BAD_TYPE:XR_XIR_OK))
-            fprintf(stderr,"cleanup module capture conflict%u status%u reason%u f%u i%u\n",conflict,status,
+            fprintf(stderr,"cleanup module access conflict%u status%u reason%u f%u i%u\n",conflict,status,
                 diagnostic.reason,diagnostic.function,diagnostic.instruction);
         CHECK(status==(conflict?XR_XIR_BAD_TYPE:XR_XIR_OK));
-        if (conflict) CHECK(!artifact && diagnostic.reason==XR_XIR_DIAGNOSTIC_MODULE_BORROW_ACCESS);
+        if (conflict) CHECK(!artifact && diagnostic.reason==XR_XIR_DIAGNOSTIC_MODULE_BORROW_ACCESS &&
+            diagnostic.function==2 && diagnostic.instruction==3);
         else CHECK(artifact);
         xr_xir_compile_artifact_free(artifact);
         xr_xir_compile_construction_free(construction);
@@ -353,6 +352,6 @@ static void module_borrow_owner_cases(void) {
     module_borrow_sparse_growth();
     module_borrow_captured_origin();
     module_borrow_projected_capture();
-    module_borrow_cleanup_capture();
+    module_borrow_cleanup_access();
 }
 #endif

@@ -66,17 +66,12 @@ typedef struct XrLirValueData {
 typedef struct XrLirInstructionData {
     XrLirInstructionView view;
 } XrLirInstructionData;
-typedef struct XrLirCleanupBlock {
-    uint32_t frontier, registration;
-    uint32_t *captures, capture_count;
-} XrLirCleanupBlock;
 typedef struct XrLirBlockData {
     uint32_t *parameters;
     uint32_t parameter_count;
     XrLirInstructionData *instructions;
     uint32_t instruction_count, instruction_capacity;
     bool terminated;
-    XrLirCleanupBlock *cleanup;
 } XrLirBlockData;
 
 static inline bool xr_lir_function_exit(XrLirOp op) {
@@ -116,8 +111,7 @@ typedef struct XrLirFunctionData {
     XrLirType array_result;
     XrLirType error;
     uint32_t initializer_module;
-    uint32_t cleanup_owner, cleanup_registration;
-    bool has_cleanups, strict_utf8, test_error_boundary, test_deadline_guarded, field_ref_target;
+    bool strict_utf8, test_error_boundary, test_deadline_guarded, field_ref_target;
     XrLirClosureTarget closure;
     XrLirFunctionCallableParameter *callable_parameters;
     uint32_t callable_parameter_count;
@@ -214,37 +208,6 @@ struct XrLirModule {
     XrLirSliceFacts *slice_facts;
 };
 
-/* These body operations report failure to the task group and immediately
- * transfer to its join. No endpoint result exists on the abrupt path. */
-static inline bool xr_lir_scope_channel_point(const XrLirInstructionView *v) {
-    return v->op == XR_LIR_CHANNEL_SEND || (v->op == XR_LIR_STATE_READ && xr_lir_channel_endpoint(v->type));
-}
-
-/* The task group block B of FUNCTION runs inside, or 0. A verified
- * frontier's registering branch identifies its private capability; the
- * normal cleanup successor shares the role, but has already consumed it. */
-static inline uint32_t xr_lir_internal_block_group(const XrLirModule *m, uint32_t function, uint32_t b) {
-    const XrLirFunctionData *f = &m->functions[function - 1];
-    const XrLirBlockData *block = &f->blocks[b];
-    if (!block->cleanup || !block->cleanup->frontier) return 0;
-    const XrLirInstructionView *first = &block->instructions[0].view;
-    if (first->op == XR_LIR_CALL && first->callee == block->cleanup->frontier) return 0;
-    if (first->op == XR_LIR_SCOPE_OPEN_STATUS || first->op == XR_LIR_SCOPE_DRAIN_SLEEP ||
-        first->op == XR_LIR_SCOPE_DRAIN_SUBMIT || first->op == XR_LIR_SCOPE_FINISH_OK) return 0;
-    const XrLirFunctionData *helper = &m->functions[block->cleanup->frontier - 1];
-    if (helper->cleanup_owner != function || !helper->cleanup_registration) return 0;
-    const XrLirBlockData *origin = &f->blocks[helper->cleanup_registration - 1];
-    const XrLirInstructionView *branch = &origin->instructions[origin->instruction_count - 1].view;
-    if (branch->op != XR_LIR_BR) return 0;
-    const XrLirInstructionView *begin = &f->blocks[branch->edges[0].target - 1].instructions[0].view;
-    return begin->op == XR_LIR_SCOPE_BEGIN ? begin->result : 0;
-}
-
-/* Only the source Lower or a verified rebuild supplies this static role and
- * the actual SSA captures from its registration point. */
-XR_FUNC XrLirStatus xr_lir_internal_cleanup_block(XrLirModule *, XrLirBlock, uint32_t frontier,
-    uint32_t registration, const XrLirValue *captures, uint32_t count);
-
 /* Only Lower receives these numeric contracts from the exact completed Source
  * artifact. Rebuilding copies them with actual function relocation; neither
  * backend supplies summaries or treats absent terms as an empty WRITE set. */
@@ -297,14 +260,11 @@ static inline bool xr_lir_internal_suspend_point(XrLirOp op) {
         op == XR_LIR_NET_TCP_READ_OWNED || op == XR_LIR_NET_STREAM_READ_OWNED || op == XR_LIR_NET_WRITE || op == XR_LIR_NET_UDP_SEND ||
         op == XR_LIR_NET_READ_INTO ||
         op == XR_LIR_HOST_PIPE_READ || op == XR_LIR_HOST_PIPE_WRITE ||
-        op == XR_LIR_GENERATOR_YIELD || xr_lir_channel_wait_guard(op) || op == XR_LIR_CHANNEL_SEND ||
-        op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHECKED_STRING_RECV ||
-        op == XR_LIR_CHANNEL_RECV_OR || op == XR_LIR_CHANNEL_SEND_TIMEOUT ||
-        op == XR_LIR_CHANNEL_RECV_TIMEOUT || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP ||
+        op == XR_LIR_GENERATOR_YIELD || op == XR_LIR_CHANNEL_SEND ||
+        op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR || op == XR_LIR_CHANNEL_SEND_TIMEOUT ||
+        op == XR_LIR_CHANNEL_RECV_TIMEOUT || op == XR_LIR_SLEEP ||
         op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
-        op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || xr_lir_task_timeout(op) || op == XR_LIR_SCOPE_DRAIN_SLEEP ||
-        op == XR_LIR_SCOPE_JOIN_CHECK || op == XR_LIR_SCOPE_DRAIN_SUBMIT || op == XR_LIR_SCOPE_AWAIT_UNIT ||
-        op == XR_LIR_SCOPE_AWAIT_RESULT;
+        xr_lir_task_timeout(op);
 }
 
 static inline const XrLirInstructionView *xr_lir_internal_value_definition(

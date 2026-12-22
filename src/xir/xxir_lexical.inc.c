@@ -94,7 +94,6 @@ static bool lexical_binding_coordinates_equal(const XirLexicalBinding *a,
 static bool lexical_event_equal(const XirLexicalEvent *a, const XirLexicalEvent *b) {
     return a->block==b->block && a->instruction==b->instruction && a->ordinal==b->ordinal &&
         a->scope==b->scope && a->target==b->target && a->binding==b->binding && a->value==b->value &&
-        a->frontier==b->frontier && a->target_frontier==b->target_frontier &&
         a->statement==b->statement && a->parent_statement==b->parent_statement &&
         a->position==b->position && a->kind==b->kind;
 }
@@ -169,9 +168,7 @@ typedef struct LexicalOutcome {
 static XrXirStatus lexical_outcome_edge(void *opaque,const XirInstructionFlowEdge *edge) {
     LexicalOutcome *outcome=opaque;
     const XirLexicalEvent *event=outcome->event;
-    uint32_t frontier=edge->target_block==UINT32_MAX ? 0 :
-        outcome->function->blocks[edge->target_block].frontier;
-    if (edge->ordinal==event->ordinal && frontier==event->target_frontier &&
+    if (edge->ordinal==event->ordinal &&
         (edge->target_block==UINT32_MAX)==(event->target==UINT32_MAX))
         outcome->found=true;
     return XR_XIR_OK;
@@ -183,7 +180,7 @@ static bool lexical_event_outcome(const XrXirFunction *function,const XirLexical
     bool invoke=xr_xir_op_is_call_invoke(op->op);
     if (event->position==XIR_LEXICAL_ERROR_EDGE &&
         (invoke ? event->ordinal!=1 :
-         (op->op!=XR_XIR_CLEANUP_ERROR && op->op!=XR_XIR_JUMP && op->op!=XR_XIR_THROW) ||
+         (op->op!=XR_XIR_JUMP && op->op!=XR_XIR_THROW) ||
             event->ordinal!=0)) return false;
     if (event->position==XIR_LEXICAL_NORMAL_EDGE && invoke && event->ordinal!=0) return false;
     if (event->position==XIR_LEXICAL_ERROR_EDGE ? event->kind!=XIR_LEXICAL_THROW :
@@ -194,7 +191,7 @@ static bool lexical_event_outcome(const XrXirFunction *function,const XirLexical
         XIR_INSTRUCTION_FLOW_TARGET,lexical_outcome_edge,&outcome);
     if (status!=XR_XIR_OK) return false;
     if (op->op==XR_XIR_THROW && event->position==XIR_LEXICAL_ERROR_EDGE &&
-        !event->ordinal && !event->target_frontier && event->target==UINT32_MAX) outcome.found=true;
+        !event->ordinal && event->target==UINT32_MAX) outcome.found=true;
     return outcome.found;
 }
 
@@ -205,18 +202,14 @@ static bool lexical_event_valid(const XrXirFunction *function,
         (event->binding != UINT32_MAX && event->binding >= directory->binding_count) ||
         event->block >= function->block_count || !function->blocks ||
         (uint32_t)event->position > XIR_LEXICAL_ERROR_EDGE ||
-        (uint32_t)event->kind > XIR_LEXICAL_TEMP_END || event->frontier > function->instruction_count ||
-        event->target_frontier > function->instruction_count) return false;
+        (uint32_t)event->kind > XIR_LEXICAL_TEMP_END) return false;
     const XrXirBlock *block = &function->blocks[event->block];
     if (event->instruction < block->first || event->instruction - block->first >= block->count)
         return false;
     if (event->position == XIR_LEXICAL_BLOCK_ENTRY && event->instruction != block->first)
         return false;
     if (event->position < XIR_LEXICAL_NORMAL_EDGE && event->ordinal) return false;
-    if (event->frontier!=block->frontier || !function->instructions) return false;
-    if ((event->frontier && function->instructions[event->frontier-1].op!=XR_XIR_CLEANUP_REGISTER) ||
-        (event->target_frontier && function->instructions[event->target_frontier-1].op!=XR_XIR_CLEANUP_REGISTER))
-        return false;
+    if (!function->instructions) return false;
     if (event->position>=XIR_LEXICAL_NORMAL_EDGE && !lexical_event_outcome(function,event)) return false;
     XrXirType ignored;
     if (event->value != UINT32_MAX && !lexical_value_type(function, event->value, &ignored)) return false;
@@ -246,7 +239,7 @@ static bool lexical_event_valid(const XrXirFunction *function,
         (event->position>=XIR_LEXICAL_NORMAL_EDGE || op->op!=XR_XIR_RETURN ||
          event->value!=(function->result==XR_XIR_UNIT ? UINT32_MAX : op->args[0]))) return false;
     if ((event->kind==XIR_LEXICAL_BREAK || event->kind==XIR_LEXICAL_CONTINUE) &&
-        op->op!=XR_XIR_JUMP && op->op!=XR_XIR_CLEANUP_LEAVE) return false;
+        op->op!=XR_XIR_JUMP) return false;
     return true;
 }
 

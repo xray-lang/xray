@@ -301,7 +301,7 @@ static inline XrXirType xir_native_callable_error(const XrXirTypes *types,uint32
 }
 static inline bool xir_native_callable_identity(const XrXirFunctionIdentity *id) {
     return id && id->native_callable && !id->exported && !id->nominal_owner && !id->member_access &&
-        !id->cleanup_owner && !id->method_kind && !id->test_role && !id->test_timeout_milliseconds && !id->test_panic_code &&
+        !id->method_kind && !id->test_role && !id->test_timeout_milliseconds && !id->test_panic_code &&
         id->promises==((xir_os_native_suspends(id->native_callable) ||
             xir_net_native_suspends(id->native_callable))?0:XR_XIR_FUNCTION_NO_SUSPEND);
 }

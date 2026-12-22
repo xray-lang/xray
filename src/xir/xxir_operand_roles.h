@@ -32,6 +32,10 @@ static inline bool xr_xir_op_is_spawn(XrXirOp op) {
     return op == XR_XIR_GO || op == XR_XIR_GO_MAIN || op == XR_XIR_GO_PINNED || xr_xir_op_is_background_spawn(op) ||
         xr_xir_op_is_scoped_spawn(op);
 }
+static inline bool xr_xir_op_creates_task(XrXirOp op) {
+    return xr_xir_op_is_spawn(op) || op == XR_XIR_TASK_TIMEOUT || op == XR_XIR_CHANNEL_PRODUCE ||
+        op == XR_XIR_CHANNEL_MERGE;
+}
 static inline bool xr_xir_slot_is_unit(const XrXirSlot *slots, uint32_t count,
                                       const XrXirInstruction *op) {
     return slots && op && op->immediate >= 0 && (uint64_t)op->immediate < count &&
@@ -119,7 +123,7 @@ static inline bool xr_xir_op_is_call_invoke(XrXirOp op) {
 
 static inline bool xr_xir_op_references_function(XrXirOp op) {
     return op == XR_XIR_CALL || op == XR_XIR_INVOKE || op == XR_XIR_FUNCTION_REF ||
-        op == XR_XIR_CLEANUP_REGISTER || xr_xir_op_is_spawn(op) || op == XR_XIR_GENERATOR_NEW;
+        xr_xir_op_is_spawn(op) || op == XR_XIR_GENERATOR_NEW;
 }
 /* A scoped spawn's first value belongs to its lexical owner, not the worker.
  * Callers still validate the complete operand table and actual group proof. */
@@ -141,7 +145,7 @@ static inline bool xr_xir_function_has_go_role(const XrXirModule *module, uint32
     const XrXirDeclarations *d = module->declarations;
     if (!d || function >= module->function_count) return false;
     const XrXirFunctionIdentity *identity = &d->functions[function];
-    return !identity->cleanup_owner && !identity->test_role &&
+    return !identity->test_role &&
         function != d->modules[identity->module].initializer;
 }
 /* The shared cell is reached through an ordinary owned value, never a place. */

@@ -25,7 +25,7 @@ static void count_output(void *context, bool acquire) {
     OutputProbe *probe = context;
     if (!acquire || ++probe->calls != 1 || !probe->delay_first) return;
     /* Let the budget expire on a real host monotonic clock before the
-     * acyclic body reaches its return and unwinds its registered cleanup. */
+     * acyclic body reaches its return and the cleanup in front of it. */
     uint64_t start = xr_time_monotonic_ns(), now = start;
     CHECK(start != 0);
     while (now - start < UINT64_C(100000000)) {

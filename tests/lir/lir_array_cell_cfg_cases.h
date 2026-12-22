@@ -8,9 +8,10 @@
  */
 #include "lir/xlir_internal.h"
 
-static void byte_cell_invoke_landing(void) {
-    enum { VALID, DOUBLE_RETIRE, WRONG_ELEMENT };
-    for (unsigned mode = VALID; mode <= WRONG_ELEMENT; ++mode) {
+/* Each edge of a call retires a Cell of its caller once, whatever it holds. */
+static void array_cell_invoke_landing(void) {
+    enum { BYTES, INTEGERS, DOUBLE_RETIRE, MODES };
+    for (unsigned mode = BYTES; mode < MODES; ++mode) {
         XrLirModule *m = NULL;
         OK(xr_lir_array_module_create(NULL, &m));
         XrLirType error = XR_LIR_TYPE_INVALID;
@@ -39,7 +40,7 @@ static void byte_cell_invoke_landing(void) {
         OK(xr_lir_add_block(m, caller, &error, 1, &panic));
         OK(xr_lir_set_entry(m, caller, call));
         uint32_t constructor = 0;
-        XrLirType element = mode == WRONG_ELEMENT ? XR_LIR_I64 : XR_LIR_U8;
+        XrLirType element = mode == INTEGERS ? XR_LIR_I64 : XR_LIR_U8;
         OK(xr_lir_array_operation(m, element, XR_LIR_ARRAY_OP_NEW, &constructor));
         XrLirValue array = {0}, cell = {0}, received = {0}, forwarded = {0};
         OK(xr_lir_emit_value(m, call, &(XrLirInstruction){.op = XR_LIR_CALL_INTRINSIC,
@@ -67,14 +68,14 @@ static void byte_cell_invoke_landing(void) {
             .source = {"frame.xr", 8, 2, 1, 2, 4}}));
         XrLirDiagnostic diagnostic = {0};
         XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
-        CHECK(status == (mode == VALID ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
+        CHECK(status == (mode == DOUBLE_RETIRE ? XR_LIR_VERIFY_ERROR : XR_LIR_OK));
         if (mode == DOUBLE_RETIRE) CHECK(strstr(diagnostic.message, "use follows release"));
         xr_lir_module_destroy(m);
     }
 }
 
 static void array_cell_cfg(void) {
-    byte_cell_invoke_landing();
+    array_cell_invoke_landing();
     for (unsigned scenario = 0; scenario < 6; ++scenario) {
         XrLirModule *module = NULL;
         OK(xr_lir_array_module_create(NULL, &module));

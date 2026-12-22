@@ -103,7 +103,7 @@ static XrLirStatus rebuild_declarations(Rebuild *c, uint32_t count) {
             .suspend_conditional = view.suspend_conditional,
             .callable_parameters=view.callable_parameters, .callable_parameter_count=view.callable_parameter_count,
             .consumed_parameters=view.consumed_parameters, .consumed_parameter_count=view.consumed_parameter_count,
-            .initializer_module=view.initializer_module, .cleanup_owner=view.cleanup_owner};
+            .initializer_module=view.initializer_module};
         XrLirStatus status = xr_lir_declare_function(c->output, &spec, &c->functions[function.id]);
         if (status == XR_LIR_OK) {
             XrLirFunctionData *output = &c->output->functions[c->functions[function.id].id - 1];
@@ -151,14 +151,11 @@ static XrLirStatus rebuild_function_storage(Rebuild *c) {
     if (!c->blocks || !c->stack || !c->values || (c->view.value_count && !c->types))
         return XR_LIR_OUT_OF_MEMORY;
     uint64_t maximum = 0;
-    const XrLirFunctionData *source = &c->input->functions[c->source.id - 1];
     for (uint32_t b = 0; b < c->view.block_count; ++b) {
         XrLirBlock block;
         XrLirBlockView view;
         xr_lir_block_at(c->input, c->source, b, &block);
         xr_lir_block_view(c->input, block, &view);
-        const XrLirCleanupBlock *cleanup = source->blocks[b].cleanup;
-        if (cleanup && cleanup->capture_count > maximum) maximum = cleanup->capture_count;
         for (uint32_t n = 0; n < view.instruction_count; ++n) {
             XrLirInstructionView instruction;
             xr_lir_instruction_view(c->input, block, n, &instruction);
@@ -187,7 +184,9 @@ static XrLirStatus rebuild_shared_parameters(Rebuild *c, const XrLirBlockView *v
     for (uint32_t p = 0; p < view->parameter_count; ++p) {
         uint32_t value = rebuild_share_parameter(c, view->parameters[p]);
         if (!value) continue;
-        if (value > c->view.value_count || !c->values[value].id) return XR_LIR_VERIFY_ERROR;
+        if (value > c->view.value_count) return XR_LIR_VERIFY_ERROR;
+        /* The plan may have removed the value, which means that nothing reads
+         * it under either name. A reader left behind fails on the empty name. */
         c->values[view->parameters[p]] = c->values[value];
     }
     return XR_LIR_OK;
@@ -343,7 +342,8 @@ static XrLirStatus rebuild_body(Rebuild *c) {
                 if (terminal && c->plan && c->plan->fuse && c->plan->fuse(c->plan->context, current.id)) {
                     XrLirStatus status = rebuild_project(c, current, n, &instruction);
                     if (status != XR_LIR_OK) return status;
-                    if (instruction.op != XR_LIR_FAIL_BR || !instruction.edge_count) return XR_LIR_VERIFY_ERROR;
+                    if ((instruction.op != XR_LIR_FAIL_BR && instruction.op != XR_LIR_BR) || !instruction.edge_count)
+                        return XR_LIR_VERIFY_ERROR;
                     XrLirEdgeView edge = instruction.edges[0];
                     XrLirBlockView next;
                     if (!edge.target || edge.target > c->view.block_count || c->blocks[edge.target].emitted)
@@ -408,22 +408,6 @@ static XrLirStatus rebuild_cleanups(Rebuild *c) {
     return lir_slice_copy_cleanup_finish(&c->cleanups, c->output, c->functions[c->source.id], c->values, c->view.value_count);
 }
 
-static XrLirStatus rebuild_cleanup_roles(Rebuild *c, const XrLirFunctionData *source) {
-    if (!source->has_cleanups) return XR_LIR_OK;
-    for (uint32_t b = 0; b < source->block_count; ++b) {
-        const XrLirCleanupBlock *cleanup = source->blocks[b].cleanup;
-        if (!cleanup) continue;
-        XrLirStatus status = rebuild_arguments(c, cleanup->captures, cleanup->capture_count, 0);
-        if (status != XR_LIR_OK) return status;
-        uint32_t frontier = cleanup->frontier ? c->functions[cleanup->frontier].id : 0;
-        uint32_t registration = cleanup->registration ? c->functions[cleanup->registration].id : 0;
-        status = xr_lir_internal_cleanup_block(c->output, c->blocks[b + 1].handle,
-            frontier, registration, c->arguments, cleanup->capture_count);
-        if (status != XR_LIR_OK) return status;
-    }
-    return XR_LIR_OK;
-}
-
 XR_FUNC XrLirStatus xr_lir_copy_emit(XrLirCopyEmitter *emitter, XrLirOp op, XrLirType type, uint64_t bits,
     const uint32_t *operands, uint32_t count, uint32_t bind) {
     Rebuild *c = emitter ? emitter->rebuild : NULL;
@@ -459,16 +443,12 @@ XR_FUNC XrLirStatus xr_lir_internal_copy(const XrLirModule *input, XrLirModule *
         xr_lir_function_view(input, c.source, &c.view);
         if (c.view.kind == XR_LIR_FUNCTION_EXTERNAL) continue;
         const XrLirFunctionData *source = &input->functions[f];
-        /* Instruction and block transforms cannot rewrite registration
-         * frontiers. Keep the proved cleanup functions and remap their SSA. */
-        c.plan = source->has_cleanups || source->cleanup_owner || source->strict_utf8 ||
-            source->test_error_boundary ? NULL : plan;
+        c.plan = source->strict_utf8 || source->test_error_boundary ? NULL : plan;
         if (c.plan) status = c.plan->begin(c.plan->context, input, c.source);
         if (status == XR_LIR_OK) status = rebuild_function_storage(&c);
         if (status == XR_LIR_OK) status = rebuild_parameters(&c);
         if (status == XR_LIR_OK) status = rebuild_body(&c);
         if (status == XR_LIR_OK) status = rebuild_cleanups(&c);
-        if (status == XR_LIR_OK) status = rebuild_cleanup_roles(&c, source);
         rebuild_function_free(&c);
         if (c.plan) c.plan->end(c.plan->context);
     }

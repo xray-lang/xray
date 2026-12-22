@@ -26,28 +26,6 @@ static const XrXirValue *source_closed_operand(SourceContext *ctx, AstNode *node
     }
     return NULL;
 }
-typedef struct SourceComptimeScope {
-    uint32_t function,module,depth,alternatives;
-    SourceName *locals,*scope;
-    SourceFact *facts;
-    SourceEpoch *epochs;
-    SourceExpressionPlan *active,*argument;
-    SourceLoop *loop;
-    SourceTypeScope types;
-    bool returned;
-} SourceComptimeScope;
-static SourceComptimeScope source_comptime_scope(const SourceContext *ctx) {
-    return (SourceComptimeScope){ctx->function,ctx->module,ctx->depth,ctx->flow_alternatives,
-        ctx->locals,ctx->scope,ctx->facts,ctx->epochs,ctx->active_expression,ctx->effect_argument,
-        ctx->loop,ctx->type_scope,ctx->returned};
-}
-static void source_comptime_restore(SourceContext *ctx,const SourceComptimeScope *scope) {
-    ctx->function=scope->function;ctx->module=scope->module;ctx->depth=scope->depth;
-    ctx->flow_alternatives=scope->alternatives;ctx->locals=scope->locals;ctx->scope=scope->scope;
-    ctx->facts=scope->facts;ctx->epochs=scope->epochs;ctx->active_expression=scope->active;
-    ctx->effect_argument=scope->argument;ctx->loop=scope->loop;ctx->type_scope=scope->types;
-    ctx->returned=scope->returned;
-}
 static bool source_comptime_failure(SourceContext *ctx,AstNode *node,XrXirCtfeStatus status);
 static XrXirStatus source_comptime_value_status(XrXirValueStatus status) {
     return status==XR_XIR_VALUE_OK?XR_XIR_OK:
@@ -104,7 +82,7 @@ static bool source_comptime_thunk(SourceContext *ctx,AstNode *node,SourceExpecte
     if (ctx->function_count>=ctx->function_capacity || ctx->comptime_count>=ctx->comptime_capacity)
         return source_fail(ctx,node,XR_XIR_BUDGET,"comptime function inventory exhausted");
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-    SourceComptimeScope saved=source_comptime_scope(ctx);
+    SourceEmissionScope saved=source_emission_scope(ctx);
     uint32_t f=ctx->function_count++;
     char *name=source_alloc(ctx,32,1);
     if (!name || source_format(ctx,name,32,"$comptime%u",f)!=XR_DIAG_OK)
@@ -140,7 +118,7 @@ static bool source_comptime_thunk(SourceContext *ctx,AstNode *node,SourceExpecte
         ctx->generics[f].constraints=NULL;ctx->generics[f].parameter_count=0;ctx->generics[f].parameter_kinds=NULL;
     }
     if (ok) ok=source_query_parameters(ctx,declaration.declaration);
-    source_comptime_restore(ctx,&saved);
+    source_emission_restore(ctx,&saved);
     if (ok) *output=f;
     return ok;
 }

@@ -199,7 +199,7 @@ static bool cell_proof_inventory_parameter(CellProofBuild *build,uint32_t f,
  * this shared instruction inventory; no shape temporary or permission is passed. */
 static bool cell_proof_inventory_calls(CellProofBuild *build,uint32_t f,XrXirOp opcode) {
     if (opcode!=XR_XIR_FUNCTION_REF && opcode!=XR_XIR_CLASS_METHOD_REF && opcode!=XR_XIR_CALL &&
-        opcode!=XR_XIR_INVOKE && opcode!=XR_XIR_GENERATOR_NEW && opcode!=XR_XIR_CLEANUP_REGISTER) return true;
+        opcode!=XR_XIR_INVOKE && opcode!=XR_XIR_GENERATOR_NEW) return true;
     if (!((build)->status == XR_XIR_OK)) return false;
     build->proof->functions[f].role_calls=1;return true;
 }
@@ -415,7 +415,7 @@ static bool cell_proof_inventory(CellProofBuild *build) {
 
 #include "xxir_cell_method_roles.inc.c"
 static bool cell_proof_role_opcode(XrXirOp op) {
-    return op==XR_XIR_FUNCTION_REF || op==XR_XIR_CLASS_METHOD_REF || op==XR_XIR_GENERATOR_NEW || op==XR_XIR_CALL || op==XR_XIR_INVOKE || op==XR_XIR_CLEANUP_REGISTER;
+    return op==XR_XIR_FUNCTION_REF || op==XR_XIR_CLASS_METHOD_REF || op==XR_XIR_GENERATOR_NEW || op==XR_XIR_CALL || op==XR_XIR_INVOKE;
 }
 static bool cell_proof_role_row(CellProofBuild *build,uint32_t f,uint32_t i,const XrXirInstruction *op) {
     XrXirCellProvenance *proof=build->proof;const XirMetadataDomain *module=&build->body->domain;
@@ -425,17 +425,13 @@ static bool cell_proof_role_row(CellProofBuild *build,uint32_t f,uint32_t i,cons
     if (target >= module->function_count) return cell_proof_error(build,f,i,XR_XIR_BAD_STRUCTURE);
     CellProofFunction *callee = &proof->functions[target];
     if (op->args[1] > callee->parameters) return cell_proof_error(build,f,i,XR_XIR_BAD_STRUCTURE);
-    if (op->op == XR_XIR_CLEANUP_REGISTER && (!module->declarations ||
-        module->declarations->functions[target].cleanup_owner != f+1))
-        return cell_proof_error(build,f,i,XR_XIR_BAD_STRUCTURE);
     if (!((build)->status == XR_XIR_OK)) return false;
     uint32_t captures = module->declarations ? module->declarations->functions[target].capture_count : 0;
     if (captures > callee->parameters) return cell_proof_error(build,f,i,XR_XIR_BAD_STRUCTURE);
     for (uint32_t p = 0; p < op->args[1]; ++p)
         if (cell_proof_tracking(proof,target,p) == 1) {
             uint8_t use = (op->op == XR_XIR_FUNCTION_REF || op->op == XR_XIR_GENERATOR_NEW ||
-                ((op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE) && p < captures)) ? 1u :
-                op->op == XR_XIR_CLEANUP_REGISTER ? 4u : 2u;
+                ((op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE) && p < captures)) ? 1u : 2u;
             build->uses[callee->begin+p] |= use;
         }
     if (op->op == XR_XIR_FUNCTION_REF) {
@@ -459,7 +455,7 @@ static bool cell_proof_role_row(CellProofBuild *build,uint32_t f,uint32_t i,cons
     return true;
 }
 /* Only real field invariance merges role-free reads. A zero-actual call still
- * checks its target and cleanup declaration. REF suffixes always replay. */
+ * checks its target. REF suffixes always replay. */
 static bool cell_proof_roles_range(CellProofBuild *build,uint32_t f,
     const XrXirCellProofRun *run,bool *handled) {
     *handled=false;
@@ -472,7 +468,7 @@ static bool cell_proof_roles_range(CellProofBuild *build,uint32_t f,
     *handled=true;return true;
 }
 
-/* Only actual references assign a capture or lexical-cleanup role. */
+/* Only actual references assign a capture role. */
 static bool cell_proof_roles(CellProofBuild *build) {
     XrXirCellProvenance *proof = build->proof;
     const XirMetadataDomain *module = &build->body->domain;
@@ -520,9 +516,7 @@ static bool cell_proof_roles(CellProofBuild *build) {
             uint32_t id = function->begin+p;
             if (cell_proof_tracking(proof,f,p) != 1) continue;
             uint8_t use = build->uses[id];
-            if ((use & 4u) && (use & 3u)) return cell_proof_error(build,f,UINT32_MAX,XR_XIR_BAD_TYPE);
             proof->roles[id] = (use & 1u) ? XR_XIR_CELL_PROOF_OWNED_CAPTURE :
-                (use & 4u) ? XR_XIR_CELL_PROOF_LEXICAL_CLEANUP :
                 (use & 2u) ? XR_XIR_CELL_PROOF_SCOPED_REF : XR_XIR_CELL_PROOF_UNKNOWN;
             if ((!(use & 1u) || (use & 2u)) && !cell_proof_seed(build,id,XR_XIR_CELL_ORIGIN_SCOPED)) return false;
         }
@@ -608,7 +602,7 @@ static bool cell_proof_project_root(CellProofBuild *build,uint32_t f,uint32_t va
 }
 
 /* The existing uses byte records exact projected OBJECT_PLACE membership.
- * Bit8 cannot overlap parameter capture/scoped/cleanup uses1/2/4. */
+ * Bit8 cannot overlap parameter capture/scoped uses1/2. */
 static bool cell_proof_class_collect(CellProofBuild *build) {
     if (!build->proof->project_count) return true;
     for (uint32_t f=0;f<build->body->domain.function_count;++f) {
@@ -939,9 +933,9 @@ static bool cell_proof_view_root(CellProofBuild *build,uint32_t f,uint32_t i,uin
         if (parameter>=function->parameters) return cell_proof_error(build,f,i,XR_XIR_BAD_STRUCTURE);
         uint8_t role=proof->roles[function->begin+parameter];
         /* A scoped origin bit alone includes unbound definition parameters.
-         * Only actual call/reference or lexical-cleanup edges bind a scope. */
+         * Only actual call or reference edges bind a scope. */
         if (role==XR_XIR_CELL_PROOF_UNKNOWN) return cell_proof_error(build,f,i,XR_XIR_UNRESOLVED);
-        if (role!=XR_XIR_CELL_PROOF_SCOPED_REF && role!=XR_XIR_CELL_PROOF_LEXICAL_CLEANUP &&
+        if (role!=XR_XIR_CELL_PROOF_SCOPED_REF &&
             role!=XR_XIR_CELL_PROOF_SCOPED_CAPTURE)
             return cell_proof_error(build,f,i,XR_XIR_BAD_STRUCTURE);
     }
@@ -964,7 +958,7 @@ static bool cell_proof_sink(CellProofBuild *build, uint32_t f, uint32_t i,
         op->op == XR_XIR_CELL_PLACE || op->op == XR_XIR_CELL_LOCAL_WRITE) && !ordinal) return true;
     if (op->op == XR_XIR_LOCAL_WRITE || op->op == XR_XIR_OWNED_LOCAL_WRITE) return true;
     if (op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE ||
-        op->op == XR_XIR_FUNCTION_REF || op->op == XR_XIR_GENERATOR_NEW || op->op == XR_XIR_CLEANUP_REGISTER) {
+        op->op == XR_XIR_FUNCTION_REF || op->op == XR_XIR_GENERATOR_NEW) {
         uint32_t target = (uint32_t)op->immediate;
         uint8_t role = proof->roles[proof->functions[target].begin+ordinal];
         if (op->op == XR_XIR_FUNCTION_REF || op->op == XR_XIR_GENERATOR_NEW)
@@ -972,8 +966,6 @@ static bool cell_proof_sink(CellProofBuild *build, uint32_t f, uint32_t i,
                 (role == XR_XIR_CELL_PROOF_SCOPED_CAPTURE &&
                  !(origin & ~(XR_XIR_CELL_ORIGIN_OWNED | XR_XIR_CELL_ORIGIN_SCOPED))) ||
                 cell_proof_error(build,f,i,XR_XIR_BAD_VALUE);
-        if (op->op == XR_XIR_CLEANUP_REGISTER)
-            return role == XR_XIR_CELL_PROOF_LEXICAL_CLEANUP || cell_proof_error(build,f,i,XR_XIR_BAD_VALUE);
         bool capture = build->body->domain.declarations &&
             ordinal < build->body->domain.declarations->functions[target].capture_count;
         return role == XR_XIR_CELL_PROOF_SCOPED_REF || role == XR_XIR_CELL_PROOF_SCOPED_CAPTURE ||

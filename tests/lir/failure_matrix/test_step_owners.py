@@ -9,6 +9,15 @@ from programs import program
 from run import ROOT, proc
 
 
+def landing_text(body, label):
+    """A landing's text up to the shared exit. Its cleanup may go on in more blocks."""
+    blocks = dict(re.findall(r"^(bb\d+): ;\n(.*?)(?=^(?:bb\d+|xrl_pending):)", body, re.M | re.S))
+    path = [label]
+    for name in path:
+        path += [target for target in dict.fromkeys(re.findall(r"goto (bb\d+);", blocks[name])) if target not in path]
+    return "".join(blocks[name] for name in path)
+
+
 def verify(text):
     candidates = re.findall(r"^static XrtTaskStep (xrl_f\d+)\([^\n]+\) \{\n(.*?)^\}", text, re.M | re.S)
     (name, body), = [(name, body) for name, body in candidates if "xrt_native_channel_new(" in body]
@@ -28,11 +37,10 @@ def verify(text):
                          r"[^}]*\}\s+if \(\1 == 0\).*?\} else \{.*?goto (bb\d+);", operation, re.S)
         if not edge:
             raise AssertionError("a channel operation must select its cancellation edge")
-        landing = body.split(edge.group(2) + ": ;", 1)[1]
-        block = re.split(r"^(?:bb\d+|xrl_pending):", landing, 1, flags=re.M)[0]
-        if not re.search(r"xrl_drop_\d+\(.*?goto xrl_pending;", block, re.S):
+        landing = landing_text(body, edge.group(2))
+        if not re.search(r"xrl_drop_\d+\(.*?goto xrl_pending;", landing, re.S):
             raise AssertionError("a cancelled operation must release the channel before the shared exit")
-        if start == receiving and not re.search(r"xrt_unwind_begin\(.*?xrt_unwind_end\(", block, re.S):
+        if start == receiving and not re.search(r"xrt_unwind_begin\(.*?xrt_unwind_end\(", landing, re.S):
             raise AssertionError("the receive cancellation must run deferred cleanup")
     failed = "return (XrtTaskStep){.failed=true};"
     if body.count(failed) != 1 or body.count("xrl_pending: ;") != 1:

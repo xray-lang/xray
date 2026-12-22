@@ -67,7 +67,7 @@ static bool source_parameter_names_finish(SourceContext *ctx) {
         bool declared=node && (node->type==AST_FUNCTION_DECL || node->type==AST_METHOD_DECL);
         if(!body.call_parameter_namespace && (!declared || body.default_expression ||
             identity.method_kind==XR_XIR_MEMBER_HELPER || identity.method_kind==XR_XIR_MATERIALIZER ||
-            identity.method_kind==XR_XIR_CONSTRUCTOR_FIELDS || identity.cleanup_owner))continue;
+            identity.method_kind==XR_XIR_CONSTRUCTOR_FIELDS))continue;
         uint32_t offset=identity.capture_count+(identity.method_kind==XR_XIR_READ_METHOD?1u:0u);
         uint32_t physical=ctx->functions[f].parameter_count;
         if(offset>physical)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"declaration namespace prefix exceeds physical arity");

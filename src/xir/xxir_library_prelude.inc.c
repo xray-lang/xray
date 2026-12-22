@@ -268,7 +268,7 @@ static XrXirStatus library_prelude_body(const XrXirModule *module,
     for(uint32_t b=0;b<block_count;++b) {
 
         const XrXirBlock *actual=&body->blocks[b];
-        if(actual->first!=blocks[b].first || actual->count!=blocks[b].count || actual->frontier)
+        if(actual->first!=blocks[b].first || actual->count!=blocks[b].count || actual->unwind)
             return XR_XIR_BAD_STRUCTURE;
     }
     for(uint32_t i=0;i<count;++i) {
@@ -365,7 +365,7 @@ static XrXirStatus library_range_function(const XrXirModule *module,
     if((*seen&role) || identity->nominal_owner!=declaration+1 ||
         identity->exported!=1 || identity->member_access ||
         identity->method_kind!=(uint32_t)(init?XR_XIR_CONSTRUCTOR:XR_XIR_READ_METHOD) ||
-        identity->promises!=(init?XR_XIR_FUNCTION_NO_SUSPEND:0u) || identity->cleanup_owner ||
+        identity->promises!=(init?XR_XIR_FUNCTION_NO_SUSPEND:0u) || 
         identity->test_role || identity->test_timeout_milliseconds || identity->test_panic_code || identity->capture_owner ||
         identity->capture_count || identity->native_callable || body->error_type!=XR_XIR_NEVER ||
         body->consume_parameter_count || body->escaping_parameter_count ||
@@ -463,7 +463,7 @@ static XrXirStatus library_task_local_method(const XrXirModule *module,uint32_t 
     if(status!=XR_XIR_OK) return status;
     if(!named || (*seen&role) || (!init && id->method_kind!=XR_XIR_READ_METHOD) ||
         id->exported!=1 || id->member_access || id->promises!=(init?XR_XIR_FUNCTION_NO_SUSPEND:0u) ||
-        id->cleanup_owner || id->test_role || id->test_timeout_milliseconds || id->test_panic_code || id->capture_owner ||
+        id->test_role || id->test_timeout_milliseconds || id->test_panic_code || id->capture_owner ||
         id->capture_count || id->native_callable || body->error_type!=XR_XIR_NEVER || body->parameter_count!=1 ||
         (init?body->parameters[0]:body->result)!=XR_XIR_TYPE_PARAMETER_BASE) return XR_XIR_BAD_STRUCTURE;
     XrXirType key=init?body->result:body->parameters[0];
@@ -509,7 +509,7 @@ static XrXirStatus library_context_method(const XrXirModule *module,uint32_t fun
     if(status!=XR_XIR_OK) return status;
     if(!named || (*seen&role) || (!init && id->method_kind!=XR_XIR_STATIC_METHOD) ||
         id->exported!=(init?0u:1u) || id->member_access!=(init?1u:0u) ||
-        id->promises!=(init?XR_XIR_FUNCTION_NO_SUSPEND:0u) || id->cleanup_owner || id->test_role ||
+        id->promises!=(init?XR_XIR_FUNCTION_NO_SUSPEND:0u) || id->test_role ||
         id->test_timeout_milliseconds || id->test_panic_code || id->capture_owner || id->capture_count || id->native_callable ||
         body->error_type!=XR_XIR_NEVER || body->parameter_count!=(init?1u:0u) ||
         (init && body->parameters[0]!=XR_XIR_I64)) return XR_XIR_BAD_STRUCTURE;
@@ -524,7 +524,7 @@ static XrXirStatus library_context_method(const XrXirModule *module,uint32_t fun
     }
     const XrXirInstruction *ops=body->instructions;
     if(body->instruction_count!=3 || !ops || body->block_count!=1 || !body->blocks || body->blocks[0].first ||
-        body->blocks[0].count!=3 || body->blocks[0].frontier ||
+        body->blocks[0].count!=3 || body->blocks[0].unwind ||
         body->operand_count!=1 || !body->operands || body->operands[0]) return XR_XIR_BAD_STRUCTURE;
     for(uint32_t i=0;i<3;++i)
         if(ops[i].targets[0] || ops[i].targets[1] || ops[i].type_arguments[0] || ops[i].type_arguments[1])

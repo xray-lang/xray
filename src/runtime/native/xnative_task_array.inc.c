@@ -219,19 +219,6 @@ XRAY_API XrtManagedStatus xrt_native_task_array_create_checked(
     if (status != XRT_MANAGED_OK) xrt_managed_abort(&pending);
     return status;
 }
-XRAY_API XrtManagedStatus xrt_native_task_array_aggregate_checked(XrtValueKind kind, bool first,
-    const XrtTaskHandle *items, size_t count, uint32_t source, XrtTaskHandle *empty) {
-    XRT_PROVEN(empty && !*empty && xrt_value_kind_is_task_array(kind) && (!count || items) &&
-        (first || kind == XRT_VALUE_ARRAY_TASK_I64), "a Task aggregate names its rows, kind and an empty output");
-    XrtManagedHeader *owner = NULL;
-    XrtManagedStatus status = xrt_native_task_array_create_checked(kind, items, count, &owner);
-    if (status == XRT_MANAGED_OK) {
-        status = first ? xrt_native_task_first_checked(owner, source, empty) :
-            xrt_native_task_all_i64_checked(owner, source, empty);
-    }
-    xrt_managed_drop(owner);
-    return status;
-}
 typedef struct TaskArrayEdit {
     XrtScheduler *scheduler;
     const XrtArrayBacking *source;

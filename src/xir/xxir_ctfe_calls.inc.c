@@ -24,9 +24,10 @@ typedef struct CtfeCallFrame {
     CtfeCellLoan *loans;
     struct CtfeViewBinding *views;
     struct CtfeCallExecution *execution;
-    uint32_t loan_count,loan_capacity,cleanup_parent;
-    bool loans_committed,cleanup,invoked;
-    uint8_t exit_kind;
+    uint32_t loan_count,loan_capacity;
+    bool loans_committed,invoked;
+    /* The function ends with this error. */
+    bool failed;
     XrXirValue returned;
     VmState state;
     ScalarRun run;
@@ -67,8 +68,6 @@ static XrXirCtfeStatus ctfe_call_body_admit(const XrXirArtifact *artifact,uint32
     }
     for (uint32_t a=0;a<body->parameter_count;++a) {
 
-        if (identity->cleanup_owner && ctfe_slice_u8_type(module->types,body->parameters[a]))
-            return XR_XIR_CTFE_NOT_SUPPORTED;
         admitted=ctfe_body_type_admit(artifact,body->parameters[a],true,summaries);
         if (admitted!=XR_XIR_CTFE_OK) return admitted;
     }
@@ -87,7 +86,7 @@ static XrXirCtfeStatus ctfe_call_body_admit(const XrXirArtifact *artifact,uint32
             if (op->immediate<0 || (uint64_t)op->immediate>=module->function_count) return XR_XIR_CTFE_BAD_ARTIFACT;
             const XrXirFunction *callee=&module->functions[(uint32_t)op->immediate];
             if (op->args[0]>body->operand_count || op->args[1]>body->operand_count-op->args[0]) return XR_XIR_CTFE_BAD_ARTIFACT;
-            if ((op->op==XR_XIR_CALL || op->op==XR_XIR_INVOKE || op->op==XR_XIR_CLEANUP_REGISTER) &&
+            if ((op->op==XR_XIR_CALL || op->op==XR_XIR_INVOKE) &&
                 (op->type!=callee->result || op->args[1]!=callee->parameter_count)) return XR_XIR_CTFE_BAD_ARTIFACT;
         } else if (op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_INVOKE_INDIRECT) {
 
@@ -119,8 +118,7 @@ static XrXirCtfeStatus ctfe_call_cells_admit(const XrXirArtifact *artifact,uint3
             if (status!=XR_XIR_CTFE_OK) return status;
         }
         XrXirCellProofRole role=xr_xir_cell_provenance_role(*proof,function,p);
-        if (role!=XR_XIR_CELL_PROOF_OWNED_CAPTURE && role!=XR_XIR_CELL_PROOF_SCOPED_REF &&
-            role!=XR_XIR_CELL_PROOF_LEXICAL_CLEANUP) return XR_XIR_CTFE_NOT_SUPPORTED;
+        if (role!=XR_XIR_CELL_PROOF_OWNED_CAPTURE && role!=XR_XIR_CELL_PROOF_SCOPED_REF) return XR_XIR_CTFE_NOT_SUPPORTED;
     }
     return XR_XIR_CTFE_OK;
 }
@@ -179,8 +177,7 @@ static XrXirCtfeStatus ctfe_call_prepare_received(const XrXirCtfeCallRequest *re
     if (artifact->evaluation_only && input->function!=artifact->module.provenance->evaluation.callee)
         return XR_XIR_CTFE_BAD_ARGUMENT;
     if (artifact->module.declarations && artifact->module.declarations->functions &&
-        (artifact->module.declarations->functions[input->function].cleanup_owner ||
-         artifact->module.declarations->functions[input->function].method_kind==XR_XIR_MATERIALIZER)) return XR_XIR_CTFE_NOT_SUPPORTED;
+        artifact->module.declarations->functions[input->function].method_kind==XR_XIR_MATERIALIZER) return XR_XIR_CTFE_NOT_SUPPORTED;
     const XrXirCompileContext *context=&artifact->context;
 
     const XrXirTarget *target=xr_xir_compile_artifact_target(artifact);
@@ -260,7 +257,7 @@ static void ctfe_call_frames_free(CtfeCallExecution *execution) {
 }
 
 static XrXirCtfeStatus ctfe_call_enter(CtfeCallExecution *execution,
-    const XrXirInstruction *op,bool cleanup) {
+    const XrXirInstruction *op) {
     CtfeCallFrame *parent=execution->top;
     const XrXirArtifact *artifact=execution->artifact;
     const XrXirFunction *body=&artifact->module.functions[parent->function];
@@ -274,13 +271,13 @@ static XrXirCtfeStatus ctfe_call_enter(CtfeCallExecution *execution,
     const XrXirFunction *target=&artifact->module.functions[callee];
     const XrXirFunctionLayout *target_layout=&artifact->layouts[callee];
     if (captures>target->parameter_count || op->args[1]!=target->parameter_count-captures) return XR_XIR_CTFE_BAD_ARTIFACT;
-    if (artifact->module.declarations->functions[callee].native_callable && (captures || cleanup))
+    if (artifact->module.declarations->functions[callee].native_callable && captures)
         return XR_XIR_CTFE_NOT_SUPPORTED;
     CtfeCallFrame *child=NULL;
     XrXirCtfeStatus status=ctfe_call_frame_new(execution,callee,
-        cleanup?UINT32_MAX:body->parameter_count+parent->state.instruction,&child);
+        body->parameter_count+parent->state.instruction,&child);
     if (status!=XR_XIR_CTFE_OK) return status;
-    child->cleanup=cleanup;child->invoked=op->op==XR_XIR_INVOKE || op->op==XR_XIR_INVOKE_INDIRECT;uint64_t spare=execution->owned.frame_spare;
+    child->invoked=op->op==XR_XIR_INVOKE || op->op==XR_XIR_INVOKE_INDIRECT;uint64_t spare=execution->owned.frame_spare;
     execution->owned.frame_spare-=child->bytes;
     for (uint32_t p=0;p<target->parameter_count;++p) {
 
@@ -312,7 +309,7 @@ static XrXirCtfeStatus ctfe_call_enter(CtfeCallExecution *execution,
     if (status!=XR_XIR_CTFE_OK) { execution->owned.frame_spare=spare;ctfe_call_frame_free(child);return status; }
 
     execution->owned.frame_spare=spare;ctfe_call_loans_commit(execution,child);
-    if (!cleanup && !child->invoked)
+    if (!child->invoked)
         ++parent->state.instruction;
     execution->top = child;
     ++execution->depth;
@@ -339,17 +336,13 @@ static XrXirCtfeStatus ctfe_call_return(CtfeCallExecution *execution,
     const XrXirFunction *caller=&artifact->module.functions[parent->function];
     const XrXirFunctionLayout *layout=&artifact->layouts[parent->function];
 
-    if (!frame->cleanup && !frame->invoked && (frame->return_value>=layout->slot_count || (uint32_t)xr_xir_operand_type(caller,frame->return_value)!=value->type))
+    if (!frame->invoked && (frame->return_value>=layout->slot_count || (uint32_t)xr_xir_operand_type(caller,frame->return_value)!=value->type))
         return XR_XIR_CTFE_BAD_ARTIFACT;
 
-    if (frame->cleanup) {
-        if (value->type!=XR_XIR_UNIT || !parent->state.cleanup_waiting) return XR_XIR_CTFE_BAD_ARTIFACT;
-        parent->state.frontier=frame->cleanup_parent;parent->state.cleanup_waiting=false;
-    }
     if (frame->invoked) {
         XrXirCtfeStatus status=ctfe_invoke_deliver(execution,parent,value,false);if (status!=XR_XIR_CTFE_OK) return status;
     }
-    if (!frame->cleanup && !frame->invoked && value->type!=XR_XIR_UNIT) {
+    if (!frame->invoked && value->type!=XR_XIR_UNIT) {
         XrXirCtfeStatus status=ctfe_argument_store(&parent->run,layout->offsets[frame->return_value],
             value,&execution->owned,false);
         if (status!=XR_XIR_CTFE_OK) return status;
@@ -359,7 +352,6 @@ static XrXirCtfeStatus ctfe_call_return(CtfeCallExecution *execution,
 }
 
 #include "xxir_ctfe_native_callable.inc.c"
-#include "xxir_ctfe_cleanup.inc.c"
 #include "xxir_ctfe_dispatch.inc.c"
 
 static XrXirCtfeStatus ctfe_call_execute(CtfeCallExecution *execution,XrXirValue *output) {
@@ -367,7 +359,6 @@ static XrXirCtfeStatus ctfe_call_execute(CtfeCallExecution *execution,XrXirValue
     for (;;) {
         CtfeCallFrame *frame=execution->top;
         const XrXirFunction *body=&artifact->module.functions[frame->function];
-        ScalarRun *run=&frame->run;
         if (!(execution->steps & 63u)) {
             XrXirCtfeStatus controlled=ctfe_control_poll(execution->request->evaluation.control);
             if (controlled!=XR_XIR_CTFE_OK) return controlled;
@@ -381,8 +372,8 @@ static XrXirCtfeStatus ctfe_call_execute(CtfeCallExecution *execution,XrXirValue
         execution->owned.frame_spare=execution->request->evaluation.limits.frame_bytes-execution->live_bytes-execution->loan_bytes;
     execution->owned.loan_base=execution->loan_bytes;
         execution->owned.authority=(XrXirCellAuthority){execution,frame,frame->epoch};execution->owned.activation=frame;
-        if (frame->state.leaving) {
-            bool done=false;XrXirCtfeStatus status=ctfe_cleanup_continue(execution,output,&done);
+        if (frame->failed) {
+            bool done=false;XrXirCtfeStatus status=ctfe_error_unwind(execution,&done);
             if (status != XR_XIR_CTFE_OK || done)
                 return status;
             continue;
@@ -393,13 +384,6 @@ static XrXirCtfeStatus ctfe_call_execute(CtfeCallExecution *execution,XrXirValue
          * retires compiler frames and loans without running guest cleanup. */
         if (stepped!=XR_XIR_CTFE_OK) return stepped;
         if (action.kind==XIR_SCALAR_RETURN) {
-            if (frame->state.frontier) {
-                XrXirCtfeStatus status=ctfe_value_graph_admit(run,&execution->owned,&action.value);
-                if (status!=XR_XIR_CTFE_OK) return status;
-                status=ctfe_value_status(xr_xir_value_copy(&action.value,&frame->returned));
-                if (status!=XR_XIR_CTFE_OK) return status;
-                frame->exit_kind=CTFE_EXIT_RETURN;frame->state.leaving=true;frame->state.exit_target=0;continue;
-            }
             bool outer=!frame->parent;
             XrXirCtfeStatus status=ctfe_call_return(execution,&action.value,output);
             if (status!=XR_XIR_CTFE_OK || outer) return status;

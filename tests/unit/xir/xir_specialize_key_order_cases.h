@@ -87,7 +87,6 @@ static void spec_key_origins(const XrXirModule *source, const XrXirModule *insta
         CHECK(origin->argument_count == SPEC_KEY_WIDTH && !origin->effect_argument_count && !origin->effect_arguments);
         CHECK(origin->arguments[0] == first[rank] && origin->arguments[SPEC_KEY_WIDTH - 1] == last[rank]);
         for (uint32_t a = 1; a + 1 < SPEC_KEY_WIDTH; ++a) CHECK(origin->arguments[a] == XR_XIR_I64);
-        CHECK(!instance->declarations->functions[id].cleanup_owner);
         if (calls == SPEC_KEY_CALLS) {
             twin_id = id;
             for (uint32_t k = 0; k < SPEC_KEY_UNIQUE; ++k) CHECK(twin_id != ids[k]);

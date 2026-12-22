@@ -163,7 +163,7 @@ static void checked_function(CheckedCursor *c, XrXirFunction *f) {
     for (uint32_t i = 0; i < f->block_count && c->status == XR_XIR_OK; ++i) {
         XrXirBlock b = blocks[i];
         b.first = checked_u32(c, b.first); b.count = checked_u32(c, b.count);
-        b.frontier = checked_u32(c, b.frontier);
+        b.unwind = checked_u32(c, b.unwind);
         if (c->reading) blocks[i] = b;
     }
     f->instruction_count = checked_count(c, f->instruction_count, &c->structural.instructions, 40);
@@ -257,14 +257,13 @@ static void checked_declarations(CheckedCursor *c, XrXirDeclarations *d, uint32_
         m.storage = checked_u32(c,m.storage);
         if (c->reading) modules[i] = m;
     }
-    XrXirFunctionIdentity *identities = checked_array(c, d->functions, functions, sizeof(*identities), 52);
+    XrXirFunctionIdentity *identities = checked_array(c, d->functions, functions, sizeof(*identities), 48);
     d->functions = identities;
     for (uint32_t i = 0; i < functions && c->status == XR_XIR_OK; ++i) {
         XrXirFunctionIdentity id = identities[i];
         id.module = checked_u32(c, id.module); id.exported = checked_u32(c, id.exported);
         id.nominal_owner = checked_u32(c, id.nominal_owner);
         id.member_access = checked_u32(c, id.member_access);
-        id.cleanup_owner = checked_u32(c, id.cleanup_owner);
         id.promises = checked_u32(c, id.promises);
         id.method_kind = checked_u32(c, id.method_kind);
         id.test_role = checked_u32(c, id.test_role);

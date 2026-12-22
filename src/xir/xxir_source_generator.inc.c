@@ -45,7 +45,7 @@ static bool source_generator_declaration(SourceContext *ctx,AstNode *node,uint32
     if (!scan.found) return true;
     if (function->error_type!=XR_XIR_NEVER)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"generator errors belong in the returned Iterator type, not a function throws clause");
-    if (identity->test_role || identity->cleanup_owner)
+    if (identity->test_role)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"generator cannot be a test or cleanup body");
     for (uint32_t p=0;p<function->parameter_count;++p) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
@@ -57,7 +57,7 @@ static bool source_generator_declaration(SourceContext *ctx,AstNode *node,uint32
 }
 static bool source_generator_yield(SourceContext *ctx,AstNode *node,bool top) {
     if (top || !(ctx->identities[ctx->function].promises & XR_XIR_FUNCTION_GENERATOR) ||
-        ctx->identities[ctx->function].cleanup_owner)
+        ctx->bodies[ctx->function].cleanup_depth)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"yield requires its own Iterator-result generator body");
     XrXirType element=xr_xir_iterator_element(&ctx->types,ctx->functions[ctx->function].result);
     SourceValue value={0};

@@ -91,8 +91,6 @@ XR_FUNC XrtStatus xrt_fail_worker_error(XrtExec *, const struct XrtValueImage *,
     const XrtErrorClassPlans *);
 XR_FUNC void xrt_execution_replaced_error_enter(const struct XrtValueImage *,
     const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size, const XrtErrorClassPlans *);
-XR_FUNC XrtStatus xrt_fail_replace_typed_error(XrtExec *, const struct XrtValueImage *,
-    const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size, const XrtErrorClassPlans *);
 typedef struct XrtValueFailure {
     XrXirValueStatus status;
     uint32_t source_id;
@@ -158,8 +156,6 @@ typedef struct XrtExecutionFailure {
     uint32_t temp_source;
     XrtExecutionFailureKind kind;
     XrtExecutionFailureDetail detail;
-    /* A panic raised while propagating an Error owns its displaced value. */
-    XrtErrorSnapshot *replaced;
     /* A double fault keeps the original kind with detail above. It takes the
      * cleanup cause inline, even when both failures are out of memory. */
     XrtExecutionFailureKind original_kind;
@@ -167,7 +163,6 @@ typedef struct XrtExecutionFailure {
         uint32_t temp_source;
         XrtExecutionFailureKind kind;
         XrtExecutionFailureDetail detail;
-        XrtErrorSnapshot *replaced;
     } cleanup;
 } XrtExecutionFailure;
 /* Only a declared error or cancellation can occupy the pending status slot. */
@@ -443,6 +438,10 @@ typedef struct XrtReplacedError XrtReplacedError;
 /* Drops the errors in flight above kept, which a failed step left behind. */
 XR_FUNC void xrt_replaced_errors_drop(XrtExec *, XrtReplacedError *kept);
 XR_FUNC void xrt_unwinds_drop(XrtExec *, struct XrtUnwind *kept);
+/* The cancellation the innermost landing set aside. */
+XR_FUNC const XrtExecutionFailure *xrt_unwind_failure(const XrtExec *);
+/* Drops that cancellation, which ends at the boundary the cleanup reached. */
+XR_FUNC void xrt_unwind_drop(XrtExec *);
 /* A task suspended in cleanup code owns both chains until its next step. */
 XR_FUNC void xrt_cleanup_park(const void *task, XrtExec *);
 XR_FUNC void xrt_cleanup_unpark(const void *task, XrtExec *);

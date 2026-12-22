@@ -217,7 +217,7 @@ static bool source_root_prepare(SourceContext *ctx) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             if (ctx->bodies[f].root_values && !source_root_value_bottom(ctx,f,i)) return false;
             const XrXirInstruction *op = &ctx->functions[f].instructions[i];
-            if ((op->op == XR_XIR_FUNCTION_REF || op->op==XR_XIR_CLEANUP_REGISTER) && op->args[1]) {
+            if (op->op == XR_XIR_FUNCTION_REF && op->args[1]) {
                 if (count == UINT32_MAX) return source_fail(ctx,NULL,XR_XIR_BUDGET,"capture flow count exhausted");
                 ++count;
             }
@@ -238,9 +238,8 @@ static bool source_root_prepare(SourceContext *ctx) {
         for (uint32_t i = 0; i < ctx->functions[f].instruction_count; ++i) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             const XrXirInstruction *op = &ctx->functions[f].instructions[i];
-            if ((op->op != XR_XIR_FUNCTION_REF && op->op!=XR_XIR_CLEANUP_REGISTER) || !op->args[1]) continue;
-            if (op->immediate<0 || (uint64_t)op->immediate>=ctx->function_count ||
-                (op->op==XR_XIR_CLEANUP_REGISTER && ctx->identities[op->immediate].cleanup_owner!=f+1))
+            if (op->op != XR_XIR_FUNCTION_REF || !op->args[1]) continue;
+            if (op->immediate<0 || (uint64_t)op->immediate>=ctx->function_count)
                 return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"capture edge lost its lexical owner");
             uint32_t target = (uint32_t)op->immediate;
             flow->captures[at] = (SourceRootCaptureEdge){f,i,flow->capture_heads[target]};

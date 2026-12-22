@@ -45,7 +45,7 @@ XR_FUNC bool xr_lir_class_callback_signature(const XrLirModule *module, const Xr
 XR_FUNC bool xr_lir_scoped_class_ref_target(const XrLirModule *m, const XrLirFunctionData *f) {
     XrLirCallableType signature;
     if (!f->closure.scoped_class_ref || !f->closure.callable || f->closure.state_capture || f->scope_count || f->generator ||
-        f->initializer_module || f->cleanup_owner || f->error || f->result != XR_LIR_UNIT ||
+        f->initializer_module || f->error || f->result != XR_LIR_UNIT ||
         f->parameter_count != f->closure.capture_count + 1 ||
         xr_lir_callable_type_view(m, f->closure.callable, &signature) != XR_LIR_OK || signature.throws ||
         (signature.flags & (XR_LIR_CALLABLE_C_ABI | XR_LIR_CALLABLE_NO_SUSPEND)) || signature.parameter_count != 1 ||

@@ -1,0 +1,32 @@
+{
+  "loop_variable": {
+    "exit": 0,
+    "stdout": "10\n11\n",
+    "stderr": ""
+  },
+  "given_back_after_move": {
+    "exit": 0,
+    "stdout": "2\n5\n",
+    "stderr": ""
+  },
+  "consumed_by_cleanup": {
+    "exit": 0,
+    "stdout": "work A\nclose A\n1\nclose A\ncaught\n",
+    "stderr": ""
+  },
+  "method_reads_module_constant": {
+    "exit": 0,
+    "stdout": "0\n",
+    "stderr": ""
+  },
+  "nested_and_leaving": {
+    "exit": 0,
+    "stdout": "step 0\nstep 1\nstep 2\nouter seen 3\nouter inner cleanup\n300\nstep 0\nstep 1\nouter seen 2\nouter inner cleanup\n1\n",
+    "stderr": ""
+  },
+  "cancelled_wait": {
+    "exit": 1,
+    "stdout": "0\ntask turn 0\ntask last 2\n",
+    "stderr": "[Uncaught Cancellation] at {source}:29:5-29:5\n"
+  }
+}

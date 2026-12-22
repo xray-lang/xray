@@ -54,7 +54,7 @@ static XrXirStatus nominal_initializer_target(const XrXirCompileContext *context
     const XrXirFunctionIdentity *identity = &d->functions[function];
     const XrXirFunction *body = &m->functions[function];
     if (identity->module >= d->module_count || identity->nominal_owner != declaration+1 ||
-        identity->cleanup_owner || identity->test_role || identity->member_access ||
+        identity->test_role || identity->member_access ||
         identity->method_kind != (uint32_t)(field ? XR_XIR_MEMBER_HELPER : XR_XIR_CONSTRUCTOR) ||
         body->parameter_count || body->parameters) return XR_XIR_BAD_STRUCTURE;
     uint32_t visible = owner->exported && (!field ||

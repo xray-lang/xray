@@ -17,7 +17,7 @@
 
 typedef struct EffectCheckedRoots XirExecutionOwner;
 typedef enum XirExecutionSiteKind {
-    XIR_EXECUTION_CALL, XIR_EXECUTION_PENDING, XIR_EXECUTION_CLEANUP_USE, XIR_EXECUTION_FORMAL,
+    XIR_EXECUTION_CALL, XIR_EXECUTION_PENDING, XIR_EXECUTION_FORMAL,
     XIR_EXECUTION_STORABLE, XIR_EXECUTION_CAPTURE_INPUT, XIR_EXECUTION_CALLBACK_ENTRY,
     XIR_EXECUTION_CONTENTS_INPUT
 } XirExecutionSiteKind;
@@ -144,7 +144,7 @@ typedef XrXirStatus (*XirExecutionVisitor)(void *, const XirExecutionSite *);
  * retains the numeric generic instance identity, while declaration names the
  * admitted body. A site's kind/index stays stable while new edges are linked.
  * Known edges and an unresolved remainder may coexist at one real callsite.
- * Cleanup uses have increasing order in actual LIFO execution order. Panic
+ * Panic
  * sequences may name a whole block with instruction UINT32_MAX; their input
  * is the join of the block's before-instruction states. */
 XR_FUNC XrXirStatus xir_execution_site(const XirExecutionOwner *,

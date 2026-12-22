@@ -568,11 +568,11 @@ static void c_values_landing_types(LirC *c) {
  * publishing any destination, including an exchange on a backedge. */
 static bool c_local_owner_slots(LirC *c) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
-    if (f->has_cleanups || f->cleanup_owner || c->homes->landing_parameter || c->binding_forwarding ||
+    if (c->homes->landing_parameter || c->binding_forwarding ||
         c->view.error || c_task_step(c, c->function.id) ||
         (c_values_owned_type(c, c->view.result) && !(c->seen[c->function.id - 1] & LIR_C_OWNER_RETURN)) ||
         c_slice_type(c, c->view.result) ||
-        (c->seen[c->function.id - 1] & (LIR_C_EAGER_RESULT_FRAME | LIR_C_FUNCTION_STRING_BINDING))) return false;
+        (c->seen[c->function.id - 1] & LIR_C_FUNCTION_STRING_BINDING)) return false;
     for (size_t i = 0; i < c->homes->transfer_count && c_request_poll(c); ++i) {
         const XrLirHomeTransfer *t = &c->homes->transfers[i];
         if (t->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_MOVE || t->source_workspace || t->target_workspace ||
@@ -595,7 +595,7 @@ static bool c_local_owner_slots(LirC *c) {
             switch (v->op) {
             /* Scalar faults resume in this activation. The failure edge
              * releases the same local owners as a failing scalar call. */
-            case XR_LIR_DIV: case XR_LIR_REM: case XR_LIR_ARITHMETIC_PANIC:
+            case XR_LIR_DIV: case XR_LIR_REM:
             case XR_LIR_FDIV: case XR_LIR_FTOI: case XR_LIR_FCAST:
             case XR_LIR_RUNE_FROM_I64: case XR_LIR_RUNE_ORDINAL:
             case XR_LIR_RUNE_IS_LETTER: case XR_LIR_RUNE_IS_WHITESPACE:
@@ -641,13 +641,11 @@ static bool c_local_owner_slots(LirC *c) {
                  * consumed arguments move before entry, and failure resumes
                  * in this same C activation with the other owners intact. */
                 const XrLirFunctionData *callee = &c->request->module->functions[v->callee - 1];
-                if (callee->kind != XR_LIR_FUNCTION_DEFINITION || callee->error || callee->cleanup_owner ||
+                if (callee->kind != XR_LIR_FUNCTION_DEFINITION || callee->error ||
                     !c_export_type(callee->result) || c_task_call_site(c, v) || c_compact_task(c, v->callee))
                     return false;
                 break;
             }
-            case XR_LIR_FAIL_DOUBLE:
-                return false;
             default:
                 if (!c_export_instruction(v->op)) return false;
                 break;
@@ -677,29 +675,15 @@ static void c_values_helpers(LirC *c) {
         if (!(c->seen[c->function.id - 1] & LIR_C_OWNER_RETURN) && !c_task_step(c, c->function.id) &&
             (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result))) c_value_returns(c, c->homes);
         if (!c->homes->owned_frame_needed) continue;
-        /* A fused error return consumes the source home directly. There
-         * is no transfer into a block parameter on that edge. */
-        void *scratch = NULL;
-        const uint32_t *errors = NULL;
-        if (c->view.error && c->homes->edge_count) {
-            if (!c_resource(c, xr_compile_resources_calloc(c->request->resources,
-                    c->view.block_count, 2 * sizeof(uint32_t), &scratch))) {
-                xr_compile_resources_free(scratch);
-                break;
-            }
-            errors = c_error_landings(c, scratch, false);
-        }
         LirCEdgeEvents events = {0}; c_edge_events_prepare(c, c->homes, &events);
         for (size_t e = 0; e < c->homes->edge_count && c_request_poll(c); ++e) {
             const XrLirHomeEdge *edge = &c->homes->edges[e];
-            if (errors && errors[edge->block - 1]) continue;
             if (c_value_edge_owners(c, c->homes, &events, edge) || c_value_edge_dynamic_count(c->homes, edge)) {
                 c_value_edge(c, c->homes, &events, edge);
                 c_values_scalar_publication(c, edge);
             }
         }
         xr_compile_resources_free(events.index);
-        xr_compile_resources_free(scratch);
     }
     c->homes = NULL;
 }

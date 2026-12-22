@@ -136,17 +136,16 @@ class LoweringGapTests(unittest.TestCase):
         cases = json.loads((self.root / "tests/smoke/cases.json").read_bytes())["cases"]
         self.cases = [case for case in cases if case["path"] == self.path]
         self.assertEqual([case["mode"] for case in self.cases], ["check", "build-run"])
-        suffix = self.cases[0]["gap"]["first_diagnostic"].removeprefix(self.path)
-        self.ordinary = (str(self.source) + suffix + "\n").encode()
+        origin, _, detail = self.cases[0]["gap"]["first_diagnostic"].partition(":")
+        self.ordinary = f"{self.root / origin}:{detail}\n".encode()
         self.configure("ON")
         self.abort = smoke.lir_refusal.lowering_exit(self.binary)
 
         def line(file, text):
             lines = (self.root / "src/lir" / file).read_text(encoding="utf-8").splitlines()
-            index, = [i for i, value in enumerate(lines, 1) if text in value]
-            return index
+            return next(i for i, value in enumerate(lines, 1) if text in value)
 
-        site = line("xlir_lower.c", 'lower_unsupported(c, "checked class Invoke contract")')
+        site = line("xlir_lower.c", 'lower_unsupported(c, "go worker argument type")')
         fatal = line("xlir_source.c", 'XR_CHECK(false, "lowering must implement every accepted program")')
         self.error = (b"compiler defect: Checked program rejected by LIR\nprogram: " +
                       str(self.source).encode() + b"\n" + self.ordinary +
@@ -201,7 +200,7 @@ class LoweringGapTests(unittest.TestCase):
                     result(self.abort, b"", self.error, timed_out=True), result(self.abort, b"x", self.error),
                     result(self.abort, b"", self.error + b"extra\n"),
                     result(self.abort, b"", self.error.replace(b"program: ", b"program: other")),
-                    result(self.abort, b"", self.error.replace(b":41:11:", b":41:12:")),
+                    result(self.abort, b"", self.error.replace(b":994:21:", b":994:22:")),
                     result(self.abort, b"", self.error.replace(b"site: xlir_lower", b"site: xlir_missing")),
                     result(self.abort, b"", self.error.replace(b"Check failed", b"other"))):
             self.assertEqual(self.execute(self.cases[0], bad)["status"], "fail")

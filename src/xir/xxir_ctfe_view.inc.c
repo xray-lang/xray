@@ -28,7 +28,7 @@ static bool ctfe_view_current(const CtfeViewAccessContext *context) {
     const CtfeCallExecution *execution=context->execution;
     const CtfeCallFrame *frame=context->frame;
     if (!execution || !frame || execution->top!=frame || frame->execution!=execution ||
-        execution->owned.activation!=frame || !frame->epoch || frame->state.leaving) return false;
+        execution->owned.activation!=frame || !frame->epoch || frame->failed) return false;
     const XrXirCellAuthority *authority=&execution->owned.authority;
     return authority->activation==execution && authority->frame==frame && authority->epoch==frame->epoch &&
         context->admission && context->admission->domain==execution->owned.domain &&
@@ -159,7 +159,7 @@ static XrXirCtfeStatus ctfe_view_argument(CtfeCallExecution *execution,CtfeCallF
         child->epoch==execution->top->epoch || parameter>=child->run.function->parameter_count)
         return XR_XIR_CTFE_BAD_ARTIFACT;
     XrXirType type=child->run.function->parameters[parameter];
-    if (!ctfe_slice_u8_type(child->run.module->types,type) || child->cleanup)
+    if (!ctfe_slice_u8_type(child->run.module->types,type))
         return XR_XIR_CTFE_NOT_SUPPORTED;
     uint32_t offset=child->run.layout->offsets[parameter];
     if (!source || source->type!=(uint32_t)type || !xr_xir_value_argument(source,admission.arena,type) ||

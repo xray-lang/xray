@@ -181,7 +181,6 @@ XR_FUNC XrLirType xr_lir_class_ref_payload(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_host_path_class(const XrLirModule *, XrLirType);
 XR_FUNC uint32_t xr_lir_class_storage(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_class_protected_slot_field(const XrLirModule *, XrLirType receiver, uint64_t field);
-XR_FUNC bool xr_lir_class_release_shape(const XrLirModule *, XrLirType receiver, uint64_t path, bool counted);
 /* Zero means a root class. This fact grants no implicit upcast or dispatch. */
 XR_FUNC XrLirType xr_lir_class_parent(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_boxed_type(const XrLirModule *, XrLirType);

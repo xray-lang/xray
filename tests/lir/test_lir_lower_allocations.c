@@ -250,46 +250,6 @@ static void malformed_checked_inputs(void) {
     source_fixture_free(&fixture);
 }
 
-static void cleanup_registration_failures(void) {
-    SourceFixture fixture = source_fixture("print(1)\n");
-    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
-    XrXirFunction bodies[2] = {0};
-    XrXirFunctionIdentity identities[2] = {0};
-    XrXirDeclarations declarations = {.functions=identities};
-    XrXirModule module = {.functions=bodies, .function_count=2, .declarations=&declarations};
-    identities[1].cleanup_owner = 1;
-    enum { BAD_TARGET, BAD_RANGE, NO_TABLE, WRONG_ARITY, NOT_REGISTERED, CYCLE, OUTSIDE, VALID };
-    for (unsigned mode = BAD_TARGET; mode <= VALID; ++mode) {
-        XrXirBlock block = {.count=1, .frontier=mode == CYCLE ? 1u : 0u};
-        XrXirInstruction op = {.op=mode == NOT_REGISTERED ? XR_XIR_RETURN : XR_XIR_CLEANUP_REGISTER,
-            .immediate=mode == BAD_TARGET ? -1 : 1};
-        if (mode == BAD_RANGE) op.args[0] = UINT32_MAX;
-        if (mode == NO_TABLE || mode == WRONG_ARITY) op.args[1] = 1;
-        uint32_t operand = 0;
-        bodies[0] = (XrXirFunction){.blocks=&block, .block_count=1, .instructions=&op, .instruction_count=1,
-            .operands=mode == NO_TABLE ? NULL : &operand, .operand_count=1};
-        XrLirLowerFailure failure = {0};
-        Lower lower = {.request=&request, .source=&module, .failure=&failure};
-        LowerFunction function = {.owner=&lower, .source=bodies};
-        if (mode <= WRONG_ARITY) {
-            CHECK(!lower_cleanup_admit(&lower, bodies, &op));
-        } else {
-            uint32_t start = mode == OUTSIDE ? 2u : 1u;
-            CHECK(lower_cleanup_retire_iterators(&function, (XrLirBlock){0}, start, 0) == (mode == VALID));
-        }
-        if (mode == VALID) OK(lower.status);
-        else {
-            if (lower.status != XR_LIR_VERIFY_ERROR)
-                fprintf(stderr, "cleanup case %u: %s\n", mode, failure.diagnostic.message);
-            CHECK(lower.status == XR_LIR_VERIFY_ERROR && failure.diagnostic.status == lower.status);
-            CHECK(failure.diagnostic.instruction == 1 && failure.diagnostic.message[0]);
-        }
-        xr_lir_lower_failure_free(&failure);
-        CHECK(!lower_live && !lower_bytes);
-    }
-    source_fixture_free(&fixture);
-}
-
 static void diagnostic_copy_failure(void) {
     SourceFixture fixture = source_fixture(
         "fn answer()->i64{const values=Set<f64>()\nreturn len(values)}\nprint(answer())\n");
@@ -612,7 +572,6 @@ static void record_lower_failures(void) {
 int main(void) {
     module_order_failures();
     malformed_checked_inputs();
-    cleanup_registration_failures();
     check_projections("fn inc(n:i64)->i64{return n+1}\nprint(inc(41))\n", 0);
     check_projections("fn id(s:string)->string{return s}\nprint(id(\"ok\"))\n", 1);
     check_projections("fn at(a:Array<i64>)->i64{return a[0]}\nprint(at([42]))\n", 1);

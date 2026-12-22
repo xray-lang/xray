@@ -100,17 +100,12 @@ static void environment_escaped_drop(EnvironmentCall *call, unsigned *retired) {
     xrt_managed_drop(call->escaped[0].owner); CHECK(!*retired);
     xrt_managed_drop(call->escaped[1].owner); CHECK(*retired == 1);
 }
-static XrtTaskStep environment_unexpected_worker(void *arguments) {
-    (void)arguments;
-    return (XrtTaskStep){0};
-}
-
 static void environment_submit_swapped(void *context) {
     EnvironmentCall *call = context;
     XrtFunction swapped = call->escaped[1];
     swapped.entry = call->escaped[0].entry;
     const XrtTaskArgument argument = {.kind=XRT_TASK_ARGUMENT_FUNCTION, .as.function=&swapped};
-    if (!xrt_native_task_spawn_arguments_status(environment_unexpected_worker, &argument, 1, 1, NULL, 0)) return;
+    if (!xrt_native_task_spawn_arguments_status(unexpected_worker, &argument, 1, 1, NULL, 0)) return;
     ++call->after;
 }
 
@@ -119,7 +114,7 @@ static void environment_submit_swapped(void *context) {
 static void environment_forward_plain(void *context) {
     EnvironmentCall *call = context;
     const XrtTaskArgument argument = {.kind=XRT_TASK_ARGUMENT_FORWARDED_FUNCTION, .as.function=&call->escaped[1]};
-    if (!xrt_native_task_spawn_arguments_status(environment_unexpected_worker, &argument, 1, 1, NULL, 0)) return;
+    if (!xrt_native_task_spawn_arguments_status(unexpected_worker, &argument, 1, 1, NULL, 0)) return;
     ++call->after;
 }
 

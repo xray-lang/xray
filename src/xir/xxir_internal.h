@@ -252,6 +252,9 @@ XR_FUNC bool xir_effects_declaration_open_dispatch(const XrXirEffects *effects, 
     uint32_t *origin, uint32_t *instruction);
 XR_FUNC XrXirEffectFacts xir_effects_declaration_read(const XrXirCompileContext *,
     const XrXirEffects *, uint32_t, XrXirEffect *);
+/* Sets one row of XirInstructionEffect bits for each instruction. */
+XR_FUNC XrXirStatus xir_effects_instructions_read(const XrXirCompileContext *context, XirEffectInput input,
+    const XrXirEffects *effects, uint32_t function, uint8_t *facts);
 XR_FUNC XrXirStatus xir_compile_task_transfer_verified(const XrXirCompileContext *,
     const XrXirModule *, uint32_t, bool transfer);
 
@@ -331,7 +334,7 @@ typedef struct XirCtfeFrameScope {
 
 static inline bool xir_ctfe_references_entry(XrXirOp op) {
     return op == XR_XIR_CALL || op == XR_XIR_INVOKE ||
-        op == XR_XIR_FUNCTION_REF || op == XR_XIR_CLEANUP_REGISTER;
+        op == XR_XIR_FUNCTION_REF;
 }
 
 XR_FUNC XrXirStatus xir_ctfe_layout_build(XrXirArtifact *artifact, XirCtfeFrameScope *scope,

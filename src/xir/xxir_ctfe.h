@@ -79,9 +79,8 @@ XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_leaf(const XrXirCtfeRequest *request
     XrXirValue *output);
 /* Direct calls execute only a fully checked admitted-value reachable closure,
  * including frame-owned locals and private Cells on the compiler memory owner.
- * Internal ref/lexical cleanup parameters require fresh producer roles and
- * authentic frame loans. Static cleanup targets join the complete closure;
- * frontiers retire after child return and pending returns retain snapshots.
+ * Internal ref parameters require fresh producer roles and authentic frame
+ * loans.
  * Numeric/CFG execution uses the common kernel. Depth
  * and live activation bytes bound the whole stack; steps are never reset
  * on a callee or refunded on return. Admission includes unused reachable body
@@ -96,7 +95,7 @@ XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_leaf(const XrXirCtfeRequest *request
  * The compiler retires all job-owned resources and reports a diagnostic.
  * Internal enum Error values use
  * authentic Value erasure/matching and explicit invoke/error continuations.
- * An uncaught error follows applicable cleanup before UNCAUGHT_ERROR; compiler
+ * An uncaught error ends with UNCAUGHT_ERROR; compiler
  * resource failures never enter language catch. Scoped projections use
  * existing authorized Cell paths and exact parent loans; selectors, child
  * preparation and common receiving scratch share the remaining frame quota.

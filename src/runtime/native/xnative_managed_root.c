@@ -429,17 +429,14 @@ XRAY_API XrtManagedStatus xrt_managed_frame_enter_locations(XrtManagedRoot *root
     if (status == XRT_MANAGED_OK) *output = xrt_managed_frame_locations(frame);
     return status;
 }
-static void frame_detach(XrtManagedRoot *root, XrtManagedFrame *frame, XrtManagedFrame **empty) {
-    root->top = frame->previous;
-    frame->root = NULL;
-    frame->previous = NULL;
-    *empty = frame;
-}
 XRAY_API XrtManagedStatus xrt_managed_frame_park(XrtManagedRoot *root, XrtManagedFrame *frame,
     XrtManagedFrame **empty) {
     XRT_PROVEN(root && frame && empty && !*empty && frame->root == root && root->top == frame,
         "only the Root's top frame detaches into an empty owner");
-    frame_detach(root, frame, empty);
+    root->top = frame->previous;
+    frame->root = NULL;
+    frame->previous = NULL;
+    *empty = frame;
     return XRT_MANAGED_OK;
 }
 XRAY_API XrtManagedStatus xrt_managed_frame_park_captures(XrtManagedRoot *root, XrtManagedFrame *active,
@@ -466,13 +463,6 @@ XRAY_API XrtManagedStatus xrt_managed_frame_park_captures(XrtManagedRoot *root, 
         XrtManagedFrameCapture capture = captures[i];
         if (capture.next != capture.previous && capture.previous) xrt_managed_drop(capture.previous);
     }
-    return XRT_MANAGED_OK;
-}
-XRAY_API XrtManagedStatus xrt_managed_frame_suspend(XrtManagedRoot *root, XrtManagedFrame *frame,
-    XrtManagedFrame **empty) {
-    XRT_PROVEN(root && frame && empty && !*empty && frame->root == root && root->top == frame,
-        "only the Root's top frame detaches into an empty owner");
-    frame_detach(root, frame, empty);
     return XRT_MANAGED_OK;
 }
 XRAY_API void xrt_managed_frame_resume(XrtManagedRoot *root, XrtManagedFrame **owned,

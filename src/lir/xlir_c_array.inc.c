@@ -38,8 +38,7 @@ static void c_array_admit_shapes(LirC *c) {
 static bool c_array_point(LirC *c, const XrLirInstructionView *v) {
     if (xr_lir_held_chain_op(v->op)) return true;
     XrLirArrayIntrinsic shape = {0};
-    return v->op == XR_LIR_MANAGED_FAILURE ||
-        c_array_intrinsic(c, v, &shape) || v->op == XR_LIR_ARRAY_RETAIN || v->op == XR_LIR_PARAMETER_ADOPT ||
+    return c_array_intrinsic(c, v, &shape) || v->op == XR_LIR_ARRAY_RETAIN || v->op == XR_LIR_PARAMETER_ADOPT ||
         v->op == XR_LIR_ARRAY_BORROW || v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_REF_WRITE ||
         (v->op == XR_LIR_CELL_NEW && v->type == XR_LIR_ARRAY_CELL) ||
         (v->op == XR_LIR_CELL_READ && v->type == XR_LIR_ARRAY) ||
@@ -413,42 +412,9 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
     }
 }
 
-static void c_checked_managed_frame(LirC *c) {
-    bool locations = c->binding_forwarding;
-    c_text(c, "    { XrtManagedStatus xrl_checked_status = XRT_MANAGED_OK;\n"
-        "      if (!xrl_frame) {\n"
-        "        xrl_checked_status = xrt_native_managed_root_checked(&xrl_root);\n"
-        "        if (xrl_checked_status == XRT_MANAGED_OK) {\n");
-    if (locations) {
-        c_format(c, "          xrl_checked_status = xrt_managed_frame_enter_locations(xrl_root, &xrl_frame_%" PRIu32
-            ", &xrl_frame_locations);\n", c->function.id);
-        c_text(c, "          if (xrl_checked_status == XRT_MANAGED_OK) {\n"
-            "            xrl_frame = xrl_frame_locations.frame; xrl_payload = xrl_frame_locations.payload;\n"
-            "          }\n");
-    } else
-        c_format(c, "          xrl_checked_status = xrt_managed_frame_enter_payload(xrl_root, &xrl_frame_%" PRIu32
-            ", &xrl_frame, &xrl_payload);\n", c->function.id);
-    c_text(c, "        }\n      }\n      if (xrl_checked_status == XRT_MANAGED_OK)\n");
-}
-
 static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (xr_lir_held_chain_op(v->op)) {
         c_held_instruction(c, v, source);
-        return;
-    }
-    if (v->op == XR_LIR_MANAGED_FAILURE) {
-        if (v->bits == XR_LIR_MANAGED_STRING_RECV) {
-            c_text(c, "    xrt_native_channel_send_fail(xrl_send_failure);\n");
-            c_leave_pending(c, "    ");
-            return;
-        }
-        if (v->bits == XR_LIR_MANAGED_NULL_UNWRAP) {
-            c_format(c, "    xrt_fatal_null_unwrap(%s, UINT32_C(%" PRIu32 "));\n", c_exec(c), source);
-            return;
-        }
-        c_format(c, "    xrt_fatal_managed(%s, (XrtManagedStatus)", c_exec(c));
-        c_value(c, v->operands[0]);
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         return;
     }
     XrLirArrayIntrinsic shape={0};

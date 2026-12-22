@@ -389,13 +389,13 @@ static XrXirStatus declarations_verify(const XrXirCompileContext *compile_contex
             (d->functions[i].test_panic_code &&
              (d->functions[i].test_role != XR_XIR_TEST_ROLE_TEST ||
               d->functions[i].test_timeout_milliseconds || d->functions[i].test_panic_code > 9999)) ||
-            (d->functions[i].test_role && (d->functions[i].nominal_owner || d->functions[i].cleanup_owner)) ||
+            (d->functions[i].test_role && d->functions[i].nominal_owner) ||
             (!!d->functions[i].nominal_owner != (d->functions[i].method_kind != XR_XIR_NON_MEMBER)) ||
             (d->functions[i].promises & ~(XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_GENERATOR |
                 XR_XIR_FUNCTION_REST | XR_XIR_FUNCTION_OVERRIDE | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND |
                 XR_XIR_FUNCTION_UNSAFE | XR_XIR_FUNCTION_PACKAGE_C_FLAGS)) ||
             ((d->functions[i].promises & XR_XIR_FUNCTION_UNSAFE) &&
-             (d->functions[i].cleanup_owner || d->functions[i].capture_owner || d->functions[i].native_callable ||
+             (d->functions[i].capture_owner || d->functions[i].native_callable ||
               d->functions[i].test_role ||
               (d->functions[i].method_kind != XR_XIR_NON_MEMBER &&
                d->functions[i].method_kind != XR_XIR_READ_METHOD &&
@@ -408,19 +408,19 @@ static XrXirStatus declarations_verify(const XrXirCompileContext *compile_contex
               kind != XR_XIR_PROGRAM || d->functions[i].module != d->root_module ||
               d->functions[i].native_callable || d->functions[i].method_kind ||
               d->functions[i].nominal_owner || d->functions[i].test_role ||
-              d->functions[i].capture_owner || d->functions[i].cleanup_owner)) ||
+              d->functions[i].capture_owner)) ||
             ((d->functions[i].promises & XR_XIR_FUNCTION_DECLARED_NO_SUSPEND) &&
-             (!(d->functions[i].promises & XR_XIR_FUNCTION_NO_SUSPEND) || d->functions[i].cleanup_owner ||
+             (!(d->functions[i].promises & XR_XIR_FUNCTION_NO_SUSPEND) ||
               d->functions[i].native_callable ||
               (d->functions[i].method_kind != XR_XIR_NON_MEMBER &&
                d->functions[i].method_kind != XR_XIR_READ_METHOD &&
                d->functions[i].method_kind != XR_XIR_STATIC_METHOD))) ||
             ((d->functions[i].promises & XR_XIR_FUNCTION_REST) &&
              ((d->functions[i].method_kind != XR_XIR_NON_MEMBER && d->functions[i].method_kind != XR_XIR_MEMBER_HELPER) ||
-              d->functions[i].cleanup_owner || d->functions[i].native_callable ||
+              d->functions[i].native_callable ||
               d->functions[i].test_role)) ||
             ((d->functions[i].promises & XR_XIR_FUNCTION_GENERATOR) &&
-             (d->functions[i].cleanup_owner || d->functions[i].test_role ||
+             (d->functions[i].test_role ||
               (d->functions[i].promises & XR_XIR_FUNCTION_NO_SUSPEND)))) return XR_XIR_BAD_STRUCTURE;
     if (kind == XR_XIR_PROGRAM && (d->functions[d->entry_function].module != d->root_module ||
         d->functions[d->entry_function].nominal_owner || d->functions[d->entry_function].test_role ||
@@ -447,22 +447,10 @@ static XrXirStatus declarations_verify(const XrXirCompileContext *compile_contex
                 (identity->method_kind != XR_XIR_NON_MEMBER && identity->method_kind != XR_XIR_MEMBER_HELPER))
                 return XR_XIR_BAD_STRUCTURE;
             const XrXirFunctionIdentity *parent = &d->functions[identity->capture_owner - 1];
-            if (identity->module != parent->module || identity->nominal_owner != parent->nominal_owner ||
-                (identity->cleanup_owner && identity->cleanup_owner != identity->capture_owner))
+            if (identity->module != parent->module || identity->nominal_owner != parent->nominal_owner)
                 return XR_XIR_BAD_STRUCTURE;
             for (uint32_t m = 0; m < d->module_count; ++m)
                 if (d->modules[m].initializer == i) return XR_XIR_BAD_STRUCTURE;
-        }
-        if (identity->cleanup_owner) {
-            if (identity->cleanup_owner > i || identity->exported || i == d->entry_function)
-                return XR_XIR_BAD_STRUCTURE;
-            const XrXirFunctionIdentity *parent = &d->functions[identity->cleanup_owner - 1];
-            if (identity->module != parent->module || identity->nominal_owner != parent->nominal_owner ||
-                identity->member_access != parent->member_access) return XR_XIR_BAD_STRUCTURE;
-            for (uint32_t m = 0; m < d->module_count; ++m) {
-
-                if (d->modules[m].initializer == i) return XR_XIR_BAD_STRUCTURE;
-            }
         }
         uint32_t owner = d->functions[i].nominal_owner;
         uint32_t access = d->functions[i].member_access;

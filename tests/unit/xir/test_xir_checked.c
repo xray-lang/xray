@@ -122,7 +122,7 @@ static size_t packet_lexical_size(const XrXirCheckedPacket *packet,const XirLexi
         bytes=packet_span(packet,bytes,3,4);
         bytes=packet_span(packet,bytes,row->scope_count,8);
         bytes=packet_span(packet,bytes,row->binding_count,56);
-        bytes=packet_span(packet,bytes,row->event_count,52);
+        bytes=packet_span(packet,bytes,row->event_count,44);
     }
     return bytes;
 }
@@ -135,7 +135,7 @@ static size_t packet_lexical(const XrXirCheckedPacket *packet,size_t at,const Xi
         CHECK(packet32(packet,at)==row->binding_count);
         at=packet_span(packet,at+4,row->binding_count,56);
         CHECK(packet32(packet,at)==row->event_count);
-        at=packet_span(packet,at+4,row->event_count,52);
+        at=packet_span(packet,at+4,row->event_count,44);
     }
     return at;
 }
@@ -166,7 +166,7 @@ static size_t packet_slots(const XrXirCheckedPacket *packet) {
         at=packet_span(packet,at+4,packet32(packet,at),4);
         at=packet_span(packet,at,3,4);
     }
-    return packet_span(packet,at,functions,52);
+    return packet_span(packet,at,functions,48);
 }
 static size_t packet_find_fields(const XrXirCheckedPacket *packet,const uint32_t *fields,size_t count) {
     uint8_t expected[256];CHECK(count && count<=sizeof(expected)/4);
@@ -195,7 +195,7 @@ static void declaration_attacks(XrXirCheckedPacket *packet) {
     size_t identities = at, slot_data = packet_slots(packet);
     size_t literal_data = slot_data + (size_t) slots * 12;
     const size_t offsets[] = {declarations, declarations + 12, declarations + 16,
-        dependencies + 4, initializer, identities + 4 * 52 + 4, slot_data, literal_data + 4, identities + 4 * 52 + 8};
+        dependencies + 4, initializer, identities + 4 * 48 + 4, slot_data, literal_data + 4, identities + 4 * 48 + 8};
     const uint32_t values[] = {UINT32_MAX, 1, 0, 1, 3, 0, 1, UINT32_MAX, 1};
     for (unsigned i = 0; i < sizeof(offsets) / sizeof(offsets[0]); ++i) {
         CHECK(offsets[i] + 4 <= packet->length);
@@ -274,8 +274,9 @@ static void byte_order(void) {
     }
     put32(packet.bytes+instruction+40,XR_XIR_THROW);digest_packet(&packet);rejected(packet.bytes,packet.length);
     memcpy(packet.bytes+row,original,sizeof(original));digest_packet(&packet);
-    for(uint32_t frontier=1;frontier<=2;++frontier) {
-        put32(packet.bytes+row+37,frontier);digest_packet(&packet);rejected(packet.bytes,packet.length);
+    /* A cancelled wait enters neither the entry block nor a missing one. */
+    for(uint32_t unwind=1;unwind<=2;++unwind) {
+        put32(packet.bytes+row+37,unwind);digest_packet(&packet);rejected(packet.bytes,packet.length);
         memcpy(packet.bytes+row,original,sizeof(original));digest_packet(&packet);
     }
     /* Reinsert a fourth word into the block row and sign the larger
@@ -578,14 +579,14 @@ static void nonescape_bound_prefix(void) {
     }
     CHECK(found);xr_xir_compile_artifact_free(closed);closed=NULL;
     xr_xir_compile_artifact_free(checked);checked=NULL;
-    uint8_t identity[52]={0};put32(identity+40,1);put32(identity+44,1);
+    uint8_t identity[48]={0};put32(identity+36,1);put32(identity+40,1);
     size_t at=0;unsigned matches=0;
     for(size_t p=64;p+sizeof(identity)<=packet.length;++p)
         if(!memcmp(packet.bytes+p,identity,sizeof(identity))){at=p;++matches;}
     CHECK(matches==1);
-    put32(packet.bytes+at+44,2);digest_packet(&packet);rejected(packet.bytes,packet.length);
-    put32(packet.bytes+at+44,1);put32(packet.bytes+at+40,2);digest_packet(&packet);rejected(packet.bytes,packet.length);
-    put32(packet.bytes+at+40,1);digest_packet(&packet);
+    put32(packet.bytes+at+40,2);digest_packet(&packet);rejected(packet.bytes,packet.length);
+    put32(packet.bytes+at+40,1);put32(packet.bytes+at+36,2);digest_packet(&packet);rejected(packet.bytes,packet.length);
+    put32(packet.bytes+at+36,1);digest_packet(&packet);
     CHECK(xr_xir_compile_checked_read(suite_context,packet.bytes,packet.length,&decoded,NULL)==XR_XIR_OK && decoded);
     xr_xir_compile_artifact_free(decoded);xr_xir_compile_checked_packet_free(&packet);
 
@@ -1573,8 +1574,8 @@ static void match_fault_shape(void) {
     }
 }
 #include "xir_invoke_checked_cases.h"
-#include "xir_cleanup_role_cases.h"
-#include "xir_cleanup_frontier_cases.h"
+#include "xir_nested_instance_cases.h"
+#include "xir_task_scope_exit_cases.h"
 #include "xir_path_checked_cases.h"
 #include "xir_interface_checked_cases.h"
 #include "xir_constraint_packet_cases.h"
@@ -1624,10 +1625,9 @@ int main(int argc,char **argv) {
     consumer_context=consumer_context_default();
     path_array_checked_cases(); path_field_checked_cases(); path_ancestor_checked_cases();
     consumer_context=consumer_context_default();
-    cleanup_role_cases();
+    nested_instance_cases();
     consumer_context=consumer_context_default();
-    cleanup_frontier_cases();
-    cleanup_error_frontier();
+    task_scope_exit_cases();
     consumer_context=consumer_context_default();
     invoke_checked_cases();
     consumer_context=consumer_context_default();

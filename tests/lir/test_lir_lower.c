@@ -14,7 +14,6 @@
 #include "xir/xxir_type_description.h"
 #include "base/xmalloc.h"
 #include "lir/xlir_lower.h"
-#include "lir/xlir_scope_plan.h"
 #include "xir/xxir_checked.h"
 #include "lir/xlir_source.h"
 #include "lir/xlir_test_plan.h"
@@ -1652,101 +1651,56 @@ static void assertion_declaration_and_scope_sources(const char *programs) {
         xr_lir_lowered_free(&output);
     }
 }
-static void guarded_callback_admission(const char *programs, const char *fixture) {
-    char *text = read_file(programs, fixture, "xr");
-    XrLirLowered lowered = lower_checked_text(text);
-    xr_free(text);
-    XrLirInstructionView *guard = NULL;
-    uint32_t caller = 0;
-    for (uint32_t f = 0; f < lowered.module->function_count; ++f) {
-        XrLirFunctionData *function = &lowered.module->functions[f];
-        for (uint32_t b = 0; b < function->block_count; ++b)
-            for (uint32_t i = 0; i < function->blocks[b].instruction_count; ++i) {
-                XrLirInstructionView *candidate = &function->blocks[b].instructions[i].view;
-                if (xr_lir_guarded_call(candidate->op)) {
-                    CHECK(!guard);
-                    guard = candidate;
-                    caller = f + 1;
-                }
-            }
+/* Follow every path of an acyclic body from this block. Each one leaves behind
+ * the cleanups it opened, innermost first, and runs none of them twice. */
+static void cleanup_paths(const XrLirFunctionData *body, uint32_t id, unsigned ran, unsigned depth, unsigned *exits) {
+    CHECK(depth < body->block_count);
+    const XrLirBlockData *block = &body->blocks[id - 1];
+    for (uint32_t i = 0; i < block->instruction_count; ++i) {
+        const XrLirInstructionView *op = &block->instructions[i].view;
+        if (op->op != XR_LIR_PRINT) continue;
+        CHECK(ran < 2 && op->operand_count == 1 && op->operands[0] == body->parameters[1 - ran]);
+        ++ran;
     }
-    CHECK(guard && guard->callee != caller);
-    uint32_t original = guard->callee;
-    XrLirInstructionView *release = &lowered.module->functions[original - 1].blocks[0].instructions[0].view;
-    XrLirOp expected = release->op;
-    CHECK(expected == XR_LIR_CLEANUP_CLASS_READ_RELEASE || expected == XR_LIR_CLEANUP_CLASS_BOOL_CLEAR);
-    release->op = expected == XR_LIR_CLEANUP_CLASS_READ_RELEASE ?
-        XR_LIR_CLEANUP_CLASS_BOOL_CLEAR : XR_LIR_CLEANUP_CLASS_READ_RELEASE;
-    CHECK(xr_lir_verify(lowered.module, NULL) == XR_LIR_VERIFY_ERROR);
-    release->op = expected;
-    guard->callee = caller;
-    CHECK(xr_lir_verify(lowered.module, NULL) == XR_LIR_VERIFY_ERROR);
-    guard->callee = original;
-    if (guard->op == XR_LIR_GUARDED_I64_CALL) {
-        XrLirType result = guard->type;
-        guard->type = result == XR_LIR_I1 ? XR_LIR_I64 : XR_LIR_I1;
-        CHECK(xr_lir_verify(lowered.module, NULL) == XR_LIR_VERIFY_ERROR);
-        guard->type = result;
+    const XrLirInstructionView *term = &block->instructions[block->instruction_count - 1].view;
+    for (uint32_t e = 0; e < term->edge_count; ++e) cleanup_paths(body, term->edges[e].target, ran, depth + 1, exits);
+    if (term->edge_count) return;
+    CHECK(ran == 2);
+    if (term->op == XR_LIR_RET) ++exits[0];
+    else if (term->op == XR_LIR_RETURN_ERROR) ++exits[1];
+    else {
+        CHECK(term->op == XR_LIR_FAIL_RETURN);
+        ++exits[2];
     }
-    OK(xr_lir_verify(lowered.module, NULL));
+}
 
-    XrRbcProgram *program = NULL;
-    CHECK(xr_rbc_compile(lowered.module, lowered.entry, &program, NULL) == XR_RBC_COMPILE_OK);
-    xr_lir_lowered_free(&lowered);
-    const XrRbcModule *module = xr_rbc_program_view(program);
-    const XrRbcCodeOwner *producer = xr_rbc_module_code_owner(module);
-    CHECK(producer && producer->value_codes);
-    XrRbcValueCode **codes = xr_malloc(module->function_count * sizeof(*codes));
-    CHECK(codes);
-    memcpy(codes, producer->value_codes, module->function_count * sizeof(*codes));
-    bool tested = false;
-    for (uint32_t f = 0; f < module->function_count; ++f) {
-        const XrRbcValueCode *code = codes[f];
-        const XrRbcFunction *function = &module->functions[f];
-        for (size_t pc = 0; code && pc < function->code_count; ++pc) {
-            uint32_t word = function->code[pc], index = word >> 16;
-            if (xr_rbc_word_op(word) != XR_RBC_VALUE_ACCESS || index >= code->access_count ||
-                (code->accesses[index].operation != XR_RBC_VALUE_GUARDED_UNIT_CALL &&
-                 code->accesses[index].operation != XR_RBC_VALUE_GUARDED_I64_CALL &&
-                 code->accesses[index].operation != XR_RBC_VALUE_GUARDED_I64_READ_CALL)) continue;
-            CHECK(!tested && xr_rbc_value_instruction_valid(module, function, pc));
-            XrRbcValueAccess *accesses = xr_malloc(code->access_count * sizeof(*accesses));
-            CHECK(accesses);
-            memcpy(accesses, code->accesses, code->access_count * sizeof(*accesses));
-            XrRbcValueCode candidate = *code;
-            candidate.accesses = accesses;
-            XrRbcModule view = *module;
-            XrRbcCodeOwner owner = *producer;
-            owner.module = &view;
-            owner.value_codes = codes;
-            codes[f] = &candidate;
-            view.code_lease.owner = &owner;
-            CHECK(xr_rbc_value_instruction_valid(&view, function, pc));
-            if (accesses[index].operation != XR_RBC_VALUE_GUARDED_UNIT_CALL) {
-                accesses[index].operation = expected == XR_LIR_CLEANUP_CLASS_READ_RELEASE ?
-                    XR_RBC_VALUE_GUARDED_I64_CALL : XR_RBC_VALUE_GUARDED_I64_READ_CALL;
-                CHECK(!xr_rbc_value_instruction_valid(&view, function, pc));
-                accesses[index] = code->accesses[index];
-                accesses[index].window = UINT32_MAX;
-                CHECK(!xr_rbc_value_instruction_valid(&view, function, pc));
-                accesses[index] = code->accesses[index];
-                accesses[index].result = accesses[index].other;
-                CHECK(!xr_rbc_value_instruction_valid(&view, function, pc));
-                accesses[index] = code->accesses[index];
-            }
-            accesses[index].first = UINT32_MAX;
-            CHECK(!xr_rbc_value_instruction_valid(&view, function, pc));
-            accesses[index] = code->accesses[index];
-            accesses[index].other = accesses[index].source;
-            CHECK(!xr_rbc_value_instruction_valid(&view, function, pc));
-            codes[f] = producer->value_codes[f];
-            xr_free(accesses);
-            tested = true;
-        }
+/* A return, a business error and a cancelled call each leave the function.
+ * No path from the entry may skip a cleanup or change their order. */
+static void cleanup_runs_on_every_exit(void) {
+    XrLirLowered output = lower_checked_text(
+        "enum Failure { Bad }\n"
+        "fn pause() { Task.yieldNow() }\n"
+        "fn reject(n: i64) throws(Failure) { Task.yieldNow(); if (n > 9) { throw Failure.Bad } }\n"
+        "fn work(first: i64, second: i64) throws(Failure) {\n"
+        "    defer { print(first) }\n"
+        "    defer { print(second) }\n"
+        "    if (first == second) { return }\n"
+        "    pause()\n"
+        "    reject(second)\n"
+        "}\n"
+        "try! work(1, 2)\n");
+    unsigned found = 0;
+    for (uint32_t f = 0; f < output.module->function_count; ++f) {
+        const XrLirFunctionData *body = &output.module->functions[f];
+        if (body->parameter_count != 2) continue;
+        ++found;
+        CHECK(body->may_suspend && body->may_error);
+        unsigned exits[3] = {0};
+        cleanup_paths(body, body->entry, 0, 0, exits);
+        CHECK(exits[0] == 2 && exits[1] == 1 && exits[2] == 2);
     }
-    CHECK(tested);
-    xr_free(codes);
-    xr_rbc_program_destroy(program);
+    CHECK(found == 1);
+    xr_lir_lowered_free(&output);
 }
 
 static uint32_t class_method_checked_function(const XrXirModule *module, const char *name) {
@@ -1897,21 +1851,20 @@ static void direct_empty_array_contract(void) {
         OK(xr_lir_array_operation(module, XR_LIR_I64, XR_LIR_ARRAY_OP_NEW, &wrong));
         CHECK(wrong != family);
 
-        /* Allocation is direct. Only the normal continuation can use and
-         * release its result or invoke the registered cleanup. */
+        /* Allocation is direct. The body cannot fail, so it has one exit, and
+         * that exit releases the array and holds the only copy of the cleanup. */
         unsigned found = 0;
         for (uint32_t id = 1; id <= module->function_count; ++id) {
             XrLirFunctionData *body = &module->functions[id - 1];
             if (body->parameter_count != 2) continue;
             CHECK(!body->may_suspend);
+            XrLirInstructionView *ctor = NULL, *drop = NULL;
+            unsigned uses = 0, cleanups = 0;
             for (uint32_t b = 0; b < body->block_count; ++b) {
                 XrLirBlockData *block = &body->blocks[b];
-                XrLirInstructionView *ctor = NULL, *cleanup = NULL, *drop = NULL;
-                unsigned uses = 0;
                 for (uint32_t i = 0; i < block->instruction_count; ++i) {
                     XrLirInstructionView *op = &block->instructions[i].view;
-                    CHECK(op->op != XR_LIR_FAIL_STATUS && op->op != XR_LIR_FAIL_BR &&
-                        op->op != XR_LIR_FAIL_RETURN && op->op != XR_LIR_MANAGED_FAILURE);
+                    CHECK(op->op != XR_LIR_FAIL_STATUS && op->op != XR_LIR_FAIL_BR && op->op != XR_LIR_FAIL_RETURN);
                     if (op->op == XR_LIR_CALL_INTRINSIC && !op->operand_count) {
                         CHECK(!ctor && op->intrinsic == family && !op->edge_count && op->type == XR_LIR_ARRAY);
                         CHECK(op->source.line == 3 && op->source.path && op->source.column && op->result);
@@ -1919,33 +1872,28 @@ static void direct_empty_array_contract(void) {
                     } else if (op->op == XR_LIR_CALL_INTRINSIC && ctor) {
                         CHECK(!drop && op->operand_count == 1 && op->operands[0] == ctor->result);
                         ++uses;
-                    } else if (op->op == XR_LIR_CALL && module->functions[op->callee - 1].cleanup_owner == id) {
-                        CHECK(ctor && !cleanup && op->operand_count == 1 && op->operands[0] == body->parameters[0]);
-                        cleanup = op;
+                    } else if (op->op == XR_LIR_PRINT && op->operands[0] == body->parameters[0]) {
+                        CHECK(ctor && uses == 1);
+                        ++cleanups;
                     } else if (op->op == XR_LIR_ARRAY_DROP) {
                         CHECK(ctor && !drop && op->operand_count == 1 && op->operands[0] == ctor->result);
                         drop = op;
                     }
                 }
-                if (!ctor) continue;
-                CHECK(uses == 1 && drop && cleanup);
-                ++found;
-
-                const uint32_t *saved = cleanup->operands;
-                cleanup->operands = &body->parameters[1];
-                CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
-                cleanup->operands = saved;
-                ctor->intrinsic = wrong;
-                CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
-                ctor->intrinsic = family;
-                saved = drop->operands;
-                drop->operands = body->parameters;
-                CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
-                drop->operands = saved;
-                ctor->edge_count = 1;
-                CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
-                ctor->edge_count = 0;
             }
+            CHECK(ctor && uses == 1 && drop && cleanups == 1);
+            ++found;
+
+            ctor->intrinsic = wrong;
+            CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
+            ctor->intrinsic = family;
+            const uint32_t *saved = drop->operands;
+            drop->operands = body->parameters;
+            CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
+            drop->operands = saved;
+            ctor->edge_count = 1;
+            CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
+            ctor->edge_count = 0;
         }
         CHECK(found == 1);
         OK(xr_lir_verify(module, NULL));
@@ -2085,16 +2033,16 @@ static void test_selected_role_timeout(const char *fixtures) {
     xr_compile_resources_release(resources);
 }
 
+/* A cleanup may start tasks and wait for them. Its only copy is in work. */
 static void cleanup_task_observation(void) {
     XrLirLowered output = lower_text("fn child(n:i64)->i64{return n}\n"
         "fn work(){defer {var a=go child(1); var b=go child(2);"
         "print(a.awaitResult().ordinal); print(b.awaitResult().ordinal)}}\n"
         "work()\n");
     XrLirInstructionView *polls[2] = {0}, *waits[2] = {0};
-    unsigned count = 0, wait_count = 0;
+    unsigned count = 0, wait_count = 0, releases = 0;
     for (uint32_t i = 0; i < output.module->function_count; ++i) {
         XrLirFunctionData *f = &output.module->functions[i];
-        if (!f->cleanup_owner) continue;
         for (uint32_t b = 0; b < f->block_count; ++b) {
             XrLirBlockData *block = &f->blocks[b];
             for (uint32_t n = 0; n < block->instruction_count; ++n) {
@@ -2105,24 +2053,30 @@ static void cleanup_task_observation(void) {
         }
     }
     CHECK(count == 2 && wait_count == 2 && polls[0]->operands[0] != polls[1]->operands[0]);
-    /* Both handles are live and have the same type. Only the handle whose
-     * wait just completed is guaranteed to have a result. */
-    for (unsigned i = 0; i < 2; ++i) {
-        CHECK(polls[i]->operands[0] == waits[i]->operands[0]);
-        XrLirInstructionView *sites[] = {polls[i], waits[i]};
-        for (unsigned n = 0; n < 2; ++n) {
-            const uint32_t *saved = sites[n]->operands;
-            sites[n]->operands = polls[1 - i]->operands;
-            XrLirDiagnostic issue = {0};
-            CHECK(xr_lir_verify(output.module, &issue) == XR_LIR_VERIFY_ERROR &&
-                strstr(issue.message, "cleanup frontier"));
-            sites[n]->operands = saved;
-            OK(xr_lir_verify(output.module, NULL));
-        }
+    /* Both handles are live and have the same type. Each result is read from
+     * the handle whose wait just completed. */
+    for (unsigned i = 0; i < 2; ++i) CHECK(polls[i]->operands[0] == waits[i]->operands[0]);
+    /* The copy owns the handles it made. No exit may leave one behind. */
+    for (uint32_t i = 0; i < output.module->function_count; ++i) {
+        XrLirFunctionData *f = &output.module->functions[i];
+        for (uint32_t b = 0; b < f->block_count; ++b)
+            for (uint32_t n = 0; n < f->blocks[b].instruction_count; ++n) {
+                XrLirInstructionView *v = &f->blocks[b].instructions[n].view;
+                if (v->op != XR_LIR_TASK_RELEASE) continue;
+                ++releases;
+                v->op = XR_LIR_TASK_CANCEL;
+                CHECK(xr_lir_verify(output.module, NULL) == XR_LIR_VERIFY_ERROR);
+                v->op = XR_LIR_TASK_RELEASE;
+            }
     }
+    CHECK(releases >= 2);
+    OK(xr_lir_verify(output.module, NULL));
     xr_lir_lowered_free(&output);
 }
 
+/* Two groups of one function, one of them filled by a loop. A member belongs
+ * to a live group, a group has one join at its end, and each handle one
+ * release. */
 static void task_scope_raw_ownership(void) {
     XrLirLowered output = lower_text("fn child(){}\n"
         "fn run(n:i64){scope {go child()}; scope {for(i in 0..n){go child()}}}\nrun(2)");
@@ -2135,8 +2089,12 @@ static void task_scope_raw_ownership(void) {
             for (uint32_t n = 0; n < block->instruction_count; ++n) {
                 XrLirInstructionView *v = &block->instructions[n].view;
                 if (v->op == XR_LIR_SCOPED_GO) { CHECK(spawned < 2); members[spawned++] = v; }
-                if (v->op == XR_LIR_TASK_RELEASE && spawned == 2) loop_release = v;
-                if (v->op == XR_LIR_SCOPE_JOIN) { CHECK(joined < 2); joins[joined++] = v; }
+                if (v->op == XR_LIR_TASK_RELEASE && spawned == 2 && v->operands[0] == members[1]->result)
+                    loop_release = v;
+                /* A cancelled wait of the body would join on a path of its own. */
+                if (v->op != XR_LIR_SCOPE_JOIN || v->bits & XR_LIR_AWAIT_CANCELLED) continue;
+                CHECK(joined < 2);
+                joins[joined++] = v;
             }
         }
     }
@@ -2146,7 +2104,7 @@ static void task_scope_raw_ownership(void) {
     members[1]->operands = members[0]->operands;
     CHECK(xr_lir_verify(output.module, &issue) == XR_LIR_VERIFY_ERROR);
     members[1]->operands = own;
-    CHECK(loop_release && loop_release->operands[0] == members[1]->result);
+    CHECK(loop_release);
     loop_release->op = XR_LIR_TASK_CANCEL;
     CHECK(xr_lir_verify(output.module, &issue) == XR_LIR_VERIFY_ERROR);
     loop_release->op = XR_LIR_TASK_RELEASE;
@@ -2156,36 +2114,64 @@ static void task_scope_raw_ownership(void) {
     joins[1]->op = XR_LIR_BR;
     joins[1]->operand_count = 0;
     joins[1]->operands = NULL;
+    joins[1]->bits = 0;
+    joins[1]->edge_count = 1;
     CHECK(xr_lir_verify(output.module, &issue) == XR_LIR_VERIFY_ERROR);
     *joins[1] = join;
     OK(xr_lir_verify(output.module, NULL));
     xr_lir_lowered_free(&output);
 }
 
-static void task_scope_guarded_operations(void) {
-    XrLirLowered output = lower_text("fn child(rx: Receiver<i64>) { rx.recv() }\n"
-        "fn run(){ const (tx,rx)=Channel<i64>(0); scope {go child(rx);"
-        "for(i in 0..2){tx.send(i+1)};tx.close()} }\nrun()");
-    XrLirInstructionView *addition = NULL;
-    for (uint32_t i=0; i<output.module->function_count && !addition; ++i) {
-        XrLirFunctionData *f = &output.module->functions[i];
-        for (uint32_t b=0; b<f->block_count && !addition; ++b) {
-            XrLirBlockData *block = &f->blocks[b];
-            if (!block->cleanup || !block->cleanup->frontier) continue;
-            for (uint32_t n=0; n<block->instruction_count; ++n)
-                if (block->instructions[n].view.op == XR_LIR_ADD) addition = &block->instructions[n].view;
+/* A scope holds ordinary code and may be left in several ways. Its end joins
+ * the group, and every earlier exit abandons the group before it leaves. A
+ * wait of the body that is cancelled leaves through a join of its own. */
+static void task_scope_exits(void) {
+    static const struct { const char *text; unsigned joined, abandoned, cancelled; } cases[] = {
+        {"fn child(){}\nfn run(){scope(isolated){go child()}}\nrun()", 1, 0, 0},
+        {"fn child(){}\nfn run(){scope{defer {print(7)};go child()}}\nrun()", 1, 0, 0},
+        {"fn child(){}\nfn run(flag:bool){scope{if(flag){go child()}}}\nrun(true)", 1, 0, 0},
+        {"fn child(){}\nfn run(){scope{go child();return}}\nrun()", 0, 1, 0},
+        {"fn child(){}\nfn run(flag:bool){scope{go child();if(flag){return}};print(5)}\nrun(true)", 1, 1, 0},
+        {"fn child(rx: Receiver<i64>) { rx.recv() }\nfn run(){ const (tx,rx)=Channel<i64>(0); scope {go child(rx);"
+         "for(i in 0..2){tx.send(i+1)};tx.close()} }\nrun()", 1, 0, 1},
+        /* The join carries the first member error as the variant's ordinal. */
+        {"enum Failure{Bad}\nfn child() throws(Failure){throw Failure.Bad}\n"
+         "fn run() throws(Failure){scope{go child()}}\ntry! run()", 1, 0, 0}
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        XrLirLowered output = lower_text(cases[i].text);
+        unsigned joined = 0, abandoned = 0, cancelled = 0;
+        for (uint32_t f = 0; f < output.module->function_count; ++f) {
+            const XrLirFunctionData *body = &output.module->functions[f];
+            for (uint32_t b = 0; b < body->block_count; ++b)
+                for (uint32_t n = 0; n < body->blocks[b].instruction_count; ++n) {
+                    const XrLirInstructionView *op = &body->blocks[b].instructions[n].view;
+                    if (op->op != XR_LIR_SCOPE_JOIN) continue;
+                    CHECK(!(op->bits & XR_LIR_AWAIT_LANDED));
+                    ++*(op->bits & XR_LIR_AWAIT_ABANDON ? &abandoned : op->bits & XR_LIR_AWAIT_CANCELLED ? &cancelled : &joined);
+                }
+            if (i != 1 || !joined) continue;
+            /* The scope's own cleanup runs in front of the join. */
+            const XrLirInstructionView *term = NULL;
+            unsigned printed = 0;
+            for (uint32_t id = body->entry, steps = 0; steps < body->block_count; ++steps, id = term->edges[0].target) {
+                const XrLirBlockData *block = &body->blocks[id - 1];
+                for (uint32_t n = 0; n < block->instruction_count; ++n)
+                    printed += block->instructions[n].view.op == XR_LIR_PRINT;
+                term = &block->instructions[block->instruction_count - 1].view;
+                if (term->op == XR_LIR_SCOPE_JOIN) break;
+                CHECK(term->op == XR_LIR_BR);
+            }
+            CHECK(term->op == XR_LIR_SCOPE_JOIN && printed == 1);
+            break;
         }
+        if (joined != cases[i].joined || abandoned != cases[i].abandoned || cancelled < cases[i].cancelled)
+            fprintf(stderr, "task scope %zu: %u joined, %u abandoned, %u cancelled\n", i, joined, abandoned, cancelled);
+        CHECK(joined == cases[i].joined && abandoned == cases[i].abandoned && cancelled >= cases[i].cancelled);
+        xr_lir_lowered_free(&output);
     }
-    CHECK(addition);
-    /* A raw edit can preserve the scalar signature and be accepted in a
-     * generic cleanup while escaping the verified Checked scope family. */
-    addition->op = XR_LIR_MUL;
-    XrLirDiagnostic issue = {0};
-    CHECK(xr_lir_verify(output.module,&issue) == XR_LIR_VERIFY_ERROR);
-    CHECK(strstr(issue.message, "guarded exit"));
-    addition->op = XR_LIR_ADD;
-    OK(xr_lir_verify(output.module,NULL));
-    xr_lir_lowered_free(&output);
+    rejected("enum Failure{Bad{code:i64}}\nfn child() throws(Failure){throw Failure.Bad{code:1}}\n"
+        "fn run() throws(Failure){scope{go child()}}\ntry! run()", "task scope whose error carries fields");
 }
 
 static void cold_task_scope(void) {
@@ -2206,32 +2192,29 @@ static void cold_task_scope(void) {
     unsigned scopes = 0;
     for (uint32_t i = 0; i < module->function_count; ++i) {
         const XrXirFunction *f = &module->functions[i];
-        for (uint32_t b = 0; b < f->block_count; ++b) {
-            const XrXirBlock *block = &f->blocks[b];
-            if (f->instructions[block->first].op != XR_XIR_SCOPE_BEGIN) continue;
-            ++scopes;
-            XrLirScopePlan plan = {0};
-            CHECK(!xr_lir_scope_plan(module, f, b, &plan));
-            CHECK(plan.member_count == 2 && plan.frontier == block->frontier);
-            const XrXirInstruction *join = &f->instructions[f->blocks[plan.join_block].first];
-            CHECK(join->op == XR_XIR_SCOPE_JOIN && join->args[0] == plan.group);
-            CHECK(join->targets[0] == plan.normal_block && join->targets[1] == plan.error_block);
-            CHECK(f->instructions[f->blocks[plan.normal_block].first].op == XR_XIR_CLEANUP_LEAVE);
-            CHECK(f->instructions[f->blocks[plan.error_block].first].op == XR_XIR_INVOKE_ERROR);
-            uint32_t previous = 0;
-            for (uint32_t n = block->first; n < block->first + block->count; ++n) {
-                const XrXirInstruction *op = &f->instructions[n];
-                if (op->op != XR_XIR_SCOPED_GO) continue;
-                CHECK(op->args[1] == 2 && f->operands[op->args[0]] == plan.group);
+        uint32_t group = UINT32_MAX, previous = 0, joins = 0;
+        for (uint32_t n = 0; n < f->instruction_count; ++n) {
+            const XrXirInstruction *op = &f->instructions[n];
+            if (op->op == XR_XIR_SCOPE_BEGIN) {
+                CHECK(group == UINT32_MAX);
+                group = f->parameter_count + n;
+                ++scopes;
+            } else if (op->op == XR_XIR_SCOPED_GO) {
+                CHECK(op->args[1] == 2 && f->operands[op->args[0]] == group);
                 uint32_t actual = f->operands[op->args[0] + 1] - f->parameter_count;
                 CHECK(f->instructions[actual].op == XR_XIR_CONST_INT &&
                     f->instructions[actual].immediate == ++previous);
                 CHECK(op->immediate >= 0 && (uint64_t)op->immediate < module->function_count);
                 const XrXirFunction *worker = &module->functions[op->immediate];
                 CHECK(worker->name_length == 5 && !memcmp(worker->name, "child", 5));
+            } else if (op->op == XR_XIR_SCOPE_JOIN) {
+                /* No exit leaves this scope early and its body has no wait that
+                 * a cancellation could end, so only its end joins it. */
+                CHECK(op->args[0] == group && !op->immediate && op->targets[0] != op->targets[1]);
+                ++joins;
             }
-            CHECK(previous == 2);
         }
+        CHECK(group == UINT32_MAX ? !previous && !joins : previous == 2 && joins == 1);
     }
     CHECK(scopes == 1);
     XrLirLowerRequest request = {closed, fixture.source.snapshot, false, false};
@@ -2246,25 +2229,13 @@ static void cold_task_scope(void) {
     const char *drop = first ? strstr(first, "task_release ") : NULL;
     const char *second = drop ? strstr(drop, "scoped_go ") : NULL;
     const char *join = second ? strstr(second, "scope_join ") : NULL;
-    CHECK(join && strstr(join, " resume ") && strstr(join, "_$scope_exit"));
+    CHECK(join && strstr(join, " resume ") && !strstr(printed.bytes, "scope_join abandon"));
     CHECK(!strstr(printed.bytes, "task_await "));
     xr_lir_lowered_free(&output);
     xr_lir_lower_failure_free(&failure);
     xr_xir_compile_artifact_free(closed);
     xr_compile_resources_release(receiver.resources);
     source_fixture_free(&fixture);
-    rejected("fn child(){}\nfn run(){scope(isolated){go child()}}\nrun()", "isolated task scope");
-    rejected("fn child(){}\nfn run(){scope{defer {print(7)};go child()}}\nrun()",
-        "task scope with nested cleanup registration");
-    rejected("fn child(){}\nfn run(){scope{go child();return}}\nrun()", "task scope with an early exit");
-    XrLirLowered conditional = lower_text("fn child(){}\nfn run(flag:bool){scope{if(flag){go child()}}}\nrun(true)");
-    xr_lir_lowered_free(&conditional);
-    /* The join carries the first member error as the variant's ordinal. */
-    XrLirLowered failing = lower_text("enum Failure{Bad}\nfn child() throws(Failure){throw Failure.Bad}\n"
-        "fn run() throws(Failure){scope{go child()}}\ntry! run()");
-    xr_lir_lowered_free(&failing);
-    rejected("enum Failure{Bad{code:i64}}\nfn child() throws(Failure){throw Failure.Bad{code:1}}\n"
-        "fn run() throws(Failure){scope{go child()}}\ntry! run()", "task scope whose error carries fields");
 }
 
 static void throwing_callable_source(void) {
@@ -2354,17 +2325,13 @@ int main(int argc, char **argv) {
     CHECK(argc == 3);
     cancel_checkpoint();
     cold_task_scope();
-    task_scope_guarded_operations();
+    task_scope_exits();
+    cleanup_runs_on_every_exit();
     cleanup_task_observation();
     task_scope_raw_ownership();
     callable_source();
     throwing_callable_source();
     assertion_declaration_and_scope_sources(argv[1]);
-    guarded_callback_admission(argv[1], "../../fixtures/lir_cli/guarded_unit_call/bool_read_callback");
-    guarded_callback_admission(argv[1], "../../fixtures/lir_cli/guarded_unit_call/read_claim");
-    guarded_callback_admission(argv[1], "../../fixtures/lir_cli/guarded_unit_call/scalar_read_callback");
-    guarded_callback_admission(argv[1], "../../fixtures/lir_cli/guarded_unit_call/resource_failure");
-    guarded_callback_admission(argv[1], "guarded-wait-release");
     class_field_ref_admission(argv[1]);
     class_layout_sources();
     class_method_local_control();

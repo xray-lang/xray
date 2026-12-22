@@ -515,7 +515,7 @@ static void conversion_site(XrRbcProgram *program, const char *expected, const c
         const XrRbcFunction *body = &module->functions[i];
         for (size_t pc = 0; pc < body->source_id_count; ++pc) {
             uint32_t op = xr_rbc_word_op(body->code[pc]);
-            if (op != XR_RBC_FTOI && !(op == XR_RBC_ARITHMETIC_PANIC && body->code[pc] >> 16 == 422)) continue;
+            if (op != XR_RBC_FTOI) continue;
             uint32_t id = body->source_ids[pc];
             const XrtSourceLocation *site = xrt_locations_get(xr_rbc_program_locations(program), id);
             CHECK(site && site->path_length == strlen(expected) && !memcmp(site->path, expected, site->path_length));

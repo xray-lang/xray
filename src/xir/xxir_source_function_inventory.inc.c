@@ -69,17 +69,11 @@ static bool count_closures(AstNode *node, void *pointer) {
     if (!((scan->ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (!source_error_syntax(scan->ctx, node)) return false;
     /* A module-level declaration is a direct child of the program node, at depth one. */
-    bool closure = node->type == AST_FUNCTION_EXPR || node->type == AST_DEFER_STMT || node->type == AST_SCOPE_BLOCK ||
+    bool closure = node->type == AST_FUNCTION_EXPR ||
         (node->type == AST_FUNCTION_DECL && scan->depth > 1);
     if (scan->depth == 128 || (closure && scan->count == scan->ctx->compile.limits.functions))
         return source_fail(scan->ctx,node,XR_XIR_BUDGET,"closure declaration budget exhausted");
     if (closure) ++scan->count;
-    if(node->type==AST_PROVIDE_BLOCK) {
-        int count=node->as.provide_block.count;
-        if(count<1 || (uint32_t)count>scan->ctx->compile.limits.functions-scan->count)
-            return source_fail(scan->ctx,node,XR_XIR_BUDGET,"task binding cleanup declaration budget exhausted");
-        scan->count+=(uint32_t)count;
-    }
     bool function=node->type==AST_FUNCTION_EXPR || node->type==AST_FUNCTION_DECL || node->type==AST_METHOD_DECL;
     bool outer_yield=scan->yielded;if(function) scan->yielded=false;
     if(node->type==AST_YIELD_STMT) scan->yielded=true;
@@ -88,7 +82,7 @@ static bool count_closures(AstNode *node, void *pointer) {
             return source_fail(scan->ctx,node,XR_XIR_BUDGET,"comptime helper capacity exhausted");
         ++scan->comptime;
     }
-    if (node->type == AST_MEMBER_ACCESS || node->type == AST_FOR_IN_STMT) {
+    if (node->type == AST_MEMBER_ACCESS) {
         if (scan->helpers == UINT32_MAX)
             return source_fail(scan->ctx,node,XR_XIR_BUDGET,"synthetic helper capacity exhausted");
         ++scan->helpers;
@@ -126,7 +120,7 @@ static bool count_closures(AstNode *node, void *pointer) {
  * Closures in it are rejected because their declarations are counted ahead of lowering and must each be lowered. */
 static bool source_unreachable_statement(SourceContext *ctx, AstNode *node) {
     SourceClosureCount scan = {.ctx=ctx,.depth=2,.loop=ctx->loop,
-        .in_cleanup=ctx->identities[ctx->function].cleanup_owner != 0,.validate_loop_labels=true};
+        .in_cleanup=ctx->bodies[ctx->function].cleanup_depth != 0,.validate_loop_labels=true};
     if (!count_closures(node, &scan)) return false;
     if (scan.count || scan.comptime) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "closures or comptime in unreachable statements are not admitted");
     return true;

@@ -44,54 +44,6 @@ static bool lower_iterator_pull(XrXirOp op) {
         op == XR_XIR_ITERATOR_NTH || op == XR_XIR_ITERATOR_CLOSE;
 }
 
-/* The for-in cleanup helper: close its single Iterator parameter and return. */
-static bool lower_iterator_cleanup_helper(const Lower *c, uint32_t function) {
-    if (function >= c->source->function_count || !c->source->declarations->functions[function].cleanup_owner)
-        return false;
-    const XrXirFunction *body = &c->source->functions[function];
-    if (body->parameter_count != 1 || body->result != XR_XIR_UNIT ||
-        !lower_iterator_type(c, body->parameters[0]) || !body->instruction_count)
-        return false;
-    for (uint32_t i = 0; i < body->instruction_count; ++i) {
-        const XrXirInstruction *op = &body->instructions[i];
-        switch (op->op) {
-        case XR_XIR_ITERATOR_CLOSE:
-            if (op->args[0] != 0) return false;
-            break;
-        case XR_XIR_INVOKE_ERROR: case XR_XIR_THROW: case XR_XIR_RETURN: break;
-        default: return false;
-        }
-    }
-    return true;
-}
-
-/* The Iterator a for-in registration captures moves into that registration:
- * every block under it borrows the handle, and leaving the region closes and
- * then releases it. */
-static bool lower_region_capture(const LowerFunction *f, uint32_t block, uint32_t value) {
-    const XrXirFunction *source = f->source;
-    for (uint32_t frontier = source->blocks[block].frontier; frontier;) {
-        uint32_t parent = 0;
-        if (xr_xir_cleanup_frontier(source, frontier, &parent) != XR_XIR_OK) return false;
-        const XrXirInstruction *registration = &source->instructions[frontier - 1];
-        if (registration->op == XR_XIR_CLEANUP_REGISTER && registration->immediate >= 0 &&
-            registration->args[1] == 1 && source->operands[registration->args[0]] == value &&
-            lower_iterator_cleanup_helper(f->owner, (uint32_t)registration->immediate)) return true;
-        frontier = parent;
-    }
-    return false;
-}
-
-/* The block that registers a for-in cleanup hands its Iterator to it. */
-static bool lower_registered_capture(const LowerFunction *f, uint32_t block, XrLirValue value) {
-    const XrXirBlock *source = &f->source->blocks[block];
-    if (!source->count) return false;
-    const XrXirInstruction *term = &f->source->instructions[source->first + source->count - 1];
-    if (term->op != XR_XIR_CLEANUP_REGISTER || term->immediate < 0 || term->args[1] != 1 ||
-        !lower_iterator_cleanup_helper(f->owner, (uint32_t)term->immediate)) return false;
-    return f->values[f->source->operands[term->args[0]]].id == value.id;
-}
-
 /* The body reaches no wait of its own: no waiting operation, no call of a
  * function that may suspend, and no call through an unknown target. */
 static const char *lower_generator_waits(Lower *c, const XrXirFunction *body) {
@@ -123,6 +75,17 @@ static const char *lower_generator_waits(Lower *c, const XrXirFunction *body) {
     return NULL;
 }
 
+/* Whether a close at some yield has code to run. Closing discards the parked
+ * frame, so such a body would lose that code. */
+static bool lower_generator_cleanup(const XrXirFunction *body) {
+    for (uint32_t b = 0; b < body->block_count; ++b) {
+        const XrXirBlock *block = &body->blocks[b];
+        for (uint32_t i = block->first; block->unwind && i < block->first + block->count; ++i)
+            if (body->instructions[i].op == XR_XIR_GENERATOR_YIELD) return true;
+    }
+    return false;
+}
+
 static bool lower_generator_admit(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
     switch (op->op) {
     case XR_XIR_GENERATOR_NEW: {
@@ -145,9 +108,7 @@ static bool lower_generator_admit(Lower *c, const XrXirFunction *f, const XrXirI
         }
         if (body->parameter_count > XR_LIR_GENERATOR_ARGUMENTS)
             return lower_unsupported(c, "generator parameter count");
-        for (uint32_t i = 0; i < body->instruction_count; ++i)
-            if (body->instructions[i].op == XR_XIR_CLEANUP_REGISTER)
-                return lower_unsupported(c, "generator body that registers cleanup");
+        if (lower_generator_cleanup(body)) return lower_unsupported(c, "generator body that registers cleanup");
         const char *waits = lower_generator_waits(c, body);
         if (waits) return lower_unsupported(c, waits);
         return lower_mark(c, producer);
@@ -246,6 +207,18 @@ static bool lower_generator_park_owners(LowerFunction *f, uint32_t block, uint32
     return true;
 }
 
+/* Continues block B in a new block that receives the same live owners. */
+static bool lower_forward_branch(LowerFunction *f, uint32_t b, LowerGuardOwners *owners) {
+    Lower *c = f->owner;
+    XrLirBlock entry = f->blocks[b], next = {0};
+    bool good = lower_build(c, xr_lir_add_block(c->module, f->function, owners->types, owners->count, &next)) &&
+        lower_fail_shapes(f, next, owners->values, owners->count, 0);
+    XrLirInstruction branch = {.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edge_count=1,
+        .edges={{next, owners->values, owners->count}},.source=lower_source(c)};
+    return good && lower_build(c, xr_lir_set_terminator(c->module, entry, &branch)) &&
+        lower_forward_owners(f, b, next, owners);
+}
+
 /* A failure to park leaves the owners in the running frame. On success
  * only a resume executes the normal successor. Close discards the frame. */
 static bool lower_generator_yield(LowerFunction *f, uint32_t b, const XrXirInstruction *op) {
@@ -264,7 +237,7 @@ static bool lower_generator_yield(LowerFunction *f, uint32_t b, const XrXirInstr
     bool good = lower_generator_park_owners(f, b, (uint32_t)(op - f->source->instructions), entry, site, &owners) &&
         lower_build(c, xr_lir_emit_value(c->module, entry, &park, &closing));
     if (good) good = lower_can_cancel(f) ? lower_fail_split(f, b, 0, &owners) :
-        lower_forward_branch(f, b, 0, &owners);
+        lower_forward_branch(f, b, &owners);
     xr_free(owners.values);
     xr_free(owners.types);
     xr_free(owners.forward);

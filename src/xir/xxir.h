@@ -113,8 +113,8 @@ typedef struct XrXirInstruction {
 typedef struct XrXirBlock {
     uint32_t first;
     uint32_t count;
-    /* Zero or one plus the active CLEANUP_REGISTER instruction index. */
-    uint32_t frontier;
+    /* Zero, or one plus the block that a cancelled wait in this block enters. */
+    uint32_t unwind;
 } XrXirBlock;
 
 /* Value IDs are parameters followed by instruction indices. Terminators occupy
@@ -308,7 +308,7 @@ typedef struct XrXirModule {
 
 
 typedef enum XrXirDiagnosticReason {
-    XR_XIR_DIAGNOSTIC_NONE, XR_XIR_DIAGNOSTIC_CLEANUP_THROW, XR_XIR_DIAGNOSTIC_CLEANUP_SUSPEND,
+    XR_XIR_DIAGNOSTIC_NONE, XR_XIR_DIAGNOSTIC_CLEANUP_SUSPEND,
     XR_XIR_DIAGNOSTIC_UNINITIALIZED_READ, XR_XIR_DIAGNOSTIC_READONLY_WRITE,
     XR_XIR_DIAGNOSTIC_NO_SUSPEND,
     XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED, XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED,
@@ -328,7 +328,7 @@ typedef enum XrXirDiagnosticReason {
     XR_XIR_DIAGNOSTIC_PARALLEL_EFFECT,
     XR_XIR_DIAGNOSTIC_PARALLEL_CAPTURE,
     XR_XIR_DIAGNOSTIC_PARALLEL_COMBINE, XR_XIR_DIAGNOSTIC_CALLABLE_CAPTURE,
-    XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE, XR_XIR_DIAGNOSTIC_MOVE_TWICE, XR_XIR_DIAGNOSTIC_MOVE_DEFER_CAPTURE,
+    XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE, XR_XIR_DIAGNOSTIC_MOVE_TWICE,
     XR_XIR_DIAGNOSTIC_MOVE_CAPTURED
 } XrXirDiagnosticReason;
 

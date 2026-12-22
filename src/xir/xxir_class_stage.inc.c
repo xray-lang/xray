@@ -19,7 +19,7 @@ XR_FUNC XrXirStatus xir_compile_class_stage_signature(const XrXirModule *module,
     const XrXirNominalTable *table=module->types->nominals;
     if(identity->method_kind!=XR_XIR_CONSTRUCTOR_FIELDS || !identity->nominal_owner ||
         identity->nominal_owner>table->count || identity->member_access!=XR_XIR_MEMBER_PRIVATE ||
-        identity->exported || identity->cleanup_owner || identity->native_callable || identity->test_role ||
+        identity->exported || identity->native_callable || identity->test_role ||
         identity->promises!=XR_XIR_FUNCTION_NO_SUSPEND)return XR_XIR_BAD_TYPE;
     uint32_t owner=identity->nominal_owner-1;
     uint32_t kind=table->declarations?table->declarations[owner].kind:table->identities[owner].kind;

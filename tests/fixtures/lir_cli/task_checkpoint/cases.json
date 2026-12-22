@@ -98,8 +98,7 @@
     "exit": 1,
     "stdout": "true\n41\n",
     "stderr": "[Uncaught Cancellation] at {source}:41:1-41:1\n",
-    "set_env": {"XRAY_WORKERS": "2"},
-    "native_lowering_error": ":0:0: task continuation with managed or borrowed local storage"
+    "set_env": {"XRAY_WORKERS": "2"}
   },
   "class_receiver_const": {
     "exit": 1,

@@ -1,0 +1,66 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * https://www.xray-lang.org
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ *
+ * xxir_effect_cell_read.inc.c - The functions a read of a Cell can yield
+ *
+ * KEY CONCEPT:
+ *   The equations join every function that a Cell ever holds. A cleanup reads
+ *   the variables it shares with its function at one exit, and calls only what
+ *   they hold there. A read whose reaching functions are all known therefore
+ *   suspends as these do; any other read keeps the join.
+ */
+typedef struct EffectCellRead {
+    EffectCheckBuild *build;
+    uint32_t node, first; /* FIRST is the oldest alias this walk has added. */
+    bool complete;
+} EffectCellRead;
+
+static XrXirStatus effect_cell_read_origin(void *opaque, const XirExecutionSite *site) {
+    EffectCellRead *read = opaque;
+    EffectCheckedRoots *roots = read->build->roots;
+    if (site->kind != XIR_EXECUTION_CALL || site->protocol != 1 || site->index >= roots->calls)
+        return XR_XIR_BAD_STRUCTURE;
+    EffectCheckCall reference = roots->call[site->index];
+    if (roots->node[reference.output].function != roots->node[read->node].function ||
+        (reference.count && site->capture_environment != XIR_EXECUTION_CURRENT_ENVIRONMENT)) {
+        read->complete = false;
+        return XR_XIR_OK;
+    }
+    for (uint32_t a = roots->node[read->node].aliases; a != UINT32_MAX && a >= read->first; a = roots->alias[a].next)
+        if (roots->alias[a].source == reference.output) return XR_XIR_OK;
+    if (!effect_check_suspend_alias(read->build, read->node, reference.output, UINT32_MAX)) return read->build->status;
+    roots->alias[roots->node[read->node].aliases].suspension = false;
+    return XR_XIR_OK;
+}
+
+static XrXirStatus effect_cell_reads_project(EffectCheckBuild *build) {
+    EffectCheckedRoots *roots = build->roots;
+    if (!roots->storage) return XR_XIR_OK;
+    bool projected = false;
+    for (uint32_t f = 0; f < roots->functions; ++f) {
+        EffectCheckFunction row = roots->function[f];
+        const XrXirFunction *body = &build->module->functions[row.declaration];
+        for (uint32_t i = 0; i < body->instruction_count; ++i) {
+            if (!effect_check_poll(build)) return build->status;
+            XrXirOp op = body->instructions[i].op;
+            uint32_t value = row.parameters + i, remainder = 0;
+            if ((op != XR_XIR_CELL_READ && op != XR_XIR_CELL_TAKE) ||
+                !xr_xir_type_is_callable(effect_check_types_read(build), roots->node[row.first + value].type)) continue;
+            EffectCellRead read = {build, row.first + value, roots->aliases, true};
+            bool complete = false;
+            XrXirStatus status = execution_visit_origins(roots, f, value, XIR_EXECUTION_CURRENT_ENVIRONMENT,
+                effect_cell_read_origin, &read, &complete, &remainder,
+                (ExecutionOriginRequest){.kind = EXECUTION_ORIGINS_EFFECTS});
+            if (status != XR_XIR_OK) return status;
+            if (!complete || !read.complete) continue;
+            for (uint32_t a = roots->node[read.node].aliases; a != UINT32_MAX; a = roots->alias[a].next)
+                roots->alias[a].suspension = a >= read.first;
+            projected = true;
+        }
+    }
+    if (projected) effect_suspend_reset(roots);
+    return XR_XIR_OK;
+}

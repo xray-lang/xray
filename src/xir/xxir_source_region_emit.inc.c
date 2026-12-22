@@ -12,6 +12,8 @@
  */
 #include "xxir_operand_roles.h"
 static bool source_hir_default_projection(SourceContext *,SourceValue,XrHirBodyProjection *);
+static bool begin_block(SourceContext *);
+static bool source_recipe_append(SourceContext *,XrXirInstruction,SourceValue *);
 typedef struct SourceRecipeRole { uint8_t values, edges; } SourceRecipeRole;
 static const SourceRecipeRole source_recipe_roles[XR_XIR_OP_COUNT]={
     {0,0},
@@ -25,6 +27,7 @@ static bool source_region_id(const uint32_t *map,uint32_t count,uint32_t id,uint
 }
 #include "xxir_source_throw_map.inc.c"
 #include "xxir_source_handler_map.inc.c"
+#include "xxir_source_cleanup_expand.inc.c"
 /* Dead catch bindings have no runtime predecessor. Their sentinel is retained
  * only in the private initialization snapshot; executable sealing never accepts
  * it. Control edges and recipe definitions always require real identities. */
@@ -48,6 +51,7 @@ _Static_assert(_Alignof(SourceMemory)>=_Alignof(XrXirInstruction) &&
     _Alignof(SourceMemory)>=_Alignof(XrXirSourceDebugPoint) &&
     sizeof(SourceMemory)%_Alignof(XrXirInstruction)==0,
     "source arena must align instruction storage");
+typedef struct SourceRegionSize { uint32_t count, block_count, operand_count; } SourceRegionSize;
 typedef struct SourceRegionOutput {
     XrXirInstruction *instructions;
     XrXirBlock *blocks;
@@ -56,28 +60,28 @@ typedef struct SourceRegionOutput {
     SourceLexicalInstruction *lexical_instructions;
 } SourceRegionOutput;
 static bool source_region_output_allocate(SourceContext *ctx,
-    const SourceFunction *body,SourceRegionOutput *output) {
+    SourceRegionSize body,SourceRegionOutput *output) {
     /* All published arrays share one arena owner and retain distinct views. */
     size_t output_bytes=0,instruction_offset=0,block_offset=0,operand_offset=0,point_offset=0,scope_offset=0;
-    if (!source_region_span(&output_bytes,body->count,sizeof(XrXirInstruction),
+    if (!source_region_span(&output_bytes,body.count,sizeof(XrXirInstruction),
             _Alignof(XrXirInstruction),&instruction_offset) ||
-        !source_region_span(&output_bytes,body->block_count,sizeof(XrXirBlock),
+        !source_region_span(&output_bytes,body.block_count,sizeof(XrXirBlock),
             _Alignof(XrXirBlock),&block_offset) ||
-        !source_region_span(&output_bytes,body->operand_count,sizeof(uint32_t),
+        !source_region_span(&output_bytes,body.operand_count,sizeof(uint32_t),
             _Alignof(uint32_t),&operand_offset) ||
-        !source_region_span(&output_bytes,body->count,sizeof(XrXirSourceDebugPoint),
+        !source_region_span(&output_bytes,body.count,sizeof(XrXirSourceDebugPoint),
             _Alignof(XrXirSourceDebugPoint),&point_offset) ||
-        !source_region_span(&output_bytes,body->count,sizeof(SourceLexicalInstruction),
+        !source_region_span(&output_bytes,body.count,sizeof(SourceLexicalInstruction),
             _Alignof(SourceLexicalInstruction),&scope_offset)) {
         return source_fail(ctx,NULL,XR_XIR_BUDGET,"source region output size exhausted");
     }
     unsigned char *storage=output_bytes ? source_alloc(ctx,1,output_bytes) : NULL;
     if (output_bytes && !storage) return false;
-    output->instructions=body->count ? (XrXirInstruction *)(storage+instruction_offset) : NULL;
-    output->blocks=body->block_count ? (XrXirBlock *)(storage+block_offset) : NULL;
-    output->operands=body->operand_count ? (uint32_t *)(storage+operand_offset) : NULL;
-    output->points=body->count ? (XrXirSourceDebugPoint *)(storage+point_offset) : NULL;
-    output->lexical_instructions=body->count ? (SourceLexicalInstruction *)(storage+scope_offset) : NULL;
+    output->instructions=body.count ? (XrXirInstruction *)(storage+instruction_offset) : NULL;
+    output->blocks=body.block_count ? (XrXirBlock *)(storage+block_offset) : NULL;
+    output->operands=body.operand_count ? (uint32_t *)(storage+operand_offset) : NULL;
+    output->points=body.count ? (XrXirSourceDebugPoint *)(storage+point_offset) : NULL;
+    output->lexical_instructions=body.count ? (SourceLexicalInstruction *)(storage+scope_offset) : NULL;
     return true;
 }
 #include "xxir_source_region_seal.inc.c"
@@ -86,7 +90,19 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,bool sea
     uint32_t parameters=ctx->functions[ctx->function].parameter_count;
     if (body->region_sealed || body->count>UINT32_MAX-parameters)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"source region is not open");
-    if (!source_region_expressions(ctx,seal)) return false;
+    if (!source_region_expressions(ctx,seal) || !source_cleanup_expand(ctx,seal)) return false;
+    /* A template has been copied to every exit that runs it and is not code. */
+    uint32_t live_blocks=0,live_count=0,live_operands=0;
+    for (uint32_t b=0;b<body->block_count;++b) {
+        SourceBlockRecipe *recipe=&body->blocks[b];
+        if (source_cleanup_in_template(body,b)) {recipe->runtime=UINT32_MAX;continue;}
+        if (body->cleanups) recipe->runtime=live_blocks;
+        ++live_blocks;live_count+=recipe->block.count;
+        for (uint32_t i=0;i<recipe->block.count;++i) {
+            const XrXirInstruction *op=&body->recipes[recipe->block.first+i].instruction;
+            if (xr_xir_op_uses_operand_table(op->op)) live_operands+=op->args[1];
+        }
+    }
     uint32_t value_count=parameters+body->count;
     uint64_t cells=(uint64_t)value_count+(uint64_t)body->block_count*2;
     if (cells>SIZE_MAX/sizeof(uint32_t))
@@ -106,8 +122,9 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,bool sea
     for (uint32_t b=0;b<body->block_count;++b) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
         SourceBlockRecipe *recipe=&body->blocks[b];
+        if (recipe->runtime==UINT32_MAX) continue;
         if (recipe->owner!=ctx->function || recipe->identity>=body->block_count ||
-            recipe->runtime>=body->block_count || blocks[recipe->identity]!=UINT32_MAX || layout[recipe->runtime]!=UINT32_MAX) goto invalid;
+            recipe->runtime>=live_blocks || blocks[recipe->identity]!=UINT32_MAX || layout[recipe->runtime]!=UINT32_MAX) goto invalid;
         blocks[recipe->identity]=recipe->runtime;layout[recipe->runtime]=b;
     }
     uint32_t original_end=0;
@@ -123,7 +140,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,bool sea
     }
     if (original_end!=body->operand_count) goto invalid;
     uint32_t emitted=0;
-    for (uint32_t b=0;b<body->block_count;++b) {
+    for (uint32_t b=0;b<live_blocks;++b) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
         XrXirBlock block=body->blocks[layout[b]].block;
         if (block.first>body->count || block.count>body->count-block.first || block.count>body->count-emitted) goto invalid;
@@ -134,31 +151,40 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,bool sea
             map[recipe->value]=parameters+emitted++;
         }
     }
-    if (emitted!=body->count) goto invalid;
+    if (emitted!=live_count) goto invalid;
+    if (body->cleanups) {
+        for (uint32_t i=0;i<body->count;++i) if (map[parameters+i]==UINT32_MAX) {
+            uint32_t live=source_cleanup_live_recipe(body,i);
+            if (live!=UINT32_MAX) map[parameters+i]=map[parameters+live];
+        }
+        for (uint32_t b=0;b<body->block_count;++b) if (blocks[b]==UINT32_MAX) {
+            uint32_t live=source_cleanup_live_block(body,b);
+            if (live!=UINT32_MAX) blocks[b]=blocks[live];
+        }
+    }
     SourceRegionOutput views={0};
-    if (!source_region_output_allocate(ctx,body,&views)) goto done;
+    if (!source_region_output_allocate(ctx,(SourceRegionSize){live_count,live_blocks,live_operands},&views)) goto done;
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
     XrXirInstruction *instructions=views.instructions;
     XrXirBlock *emitted_blocks=views.blocks;
     uint32_t *operands=views.operands;
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
-    if (body->operand_count) memcpy(operands,body->operands,body->operand_count*sizeof(*operands));
     emitted=0;
-    for (uint32_t b=0;b<body->block_count;++b) {
+    for (uint32_t b=0;b<live_blocks;++b) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
         XrXirBlock block=body->blocks[layout[b]].block;
         if (block.first>body->count || block.count>body->count-block.first) goto invalid;
-        if (block.frontier) {
-            uint32_t value;
-            if (block.frontier-1>=body->count || !source_region_id(map,value_count,body->recipes[block.frontier-1].value,&value)) goto invalid;
-            block.frontier=value-parameters+1;
+        block.first=emitted;emitted+=block.count;
+        if (block.unwind) {
+            if (!source_region_id(blocks,body->block_count,block.unwind-1,&block.unwind)) goto invalid;
+            ++block.unwind;
         }
-        block.first=emitted;emitted+=block.count;emitted_blocks[b]=block;
+        emitted_blocks[b]=block;
     }
-    SourceRootValue *root_values = seal && body->count ? source_alloc(ctx,body->count,sizeof(*root_values)) : NULL;
-    if (seal && body->count && !root_values) goto done;
+    SourceRootValue *root_values = seal && live_count ? source_alloc(ctx,live_count,sizeof(*root_values)) : NULL;
+    if (seal && live_count && !root_values) goto done;
     uint32_t operand_end=0;emitted=0;
-    for (uint32_t b=0;b<body->block_count;++b) {
+    for (uint32_t b=0;b<live_blocks;++b) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
       XrXirBlock block=body->blocks[layout[b]].block;
       for (uint32_t i=block.first;i<block.first+block.count;++i) {
@@ -168,7 +194,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,bool sea
         SourceRecipeRole role=source_recipe_roles[op.op];
         if (xr_xir_op_uses_operand_table(op.op)) {
             if (op.args[0]>body->operand_count || op.args[1]>body->operand_count-op.args[0] ||
-                op.args[1]>body->operand_count-operand_end) goto invalid;
+                op.args[1]>live_operands-operand_end) goto invalid;
             uint32_t original=op.args[0];op.args[0]=op.args[1] ? operand_end : 0;
             for (uint32_t a=0;a<op.args[1];++a) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
@@ -179,7 +205,9 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,bool sea
             }
             operand_end+=op.args[1];
         } else {
-            uint32_t count=op.op==XR_XIR_RETURN ? output->result!=XR_XIR_UNIT : role.values;
+            uint32_t count=op.op==XR_XIR_RETURN ? output->result!=XR_XIR_UNIT :
+                op.op==XR_XIR_GENERATOR_YIELD ?
+                    xr_xir_iterator_element(&ctx->types,ctx->functions[ctx->function].result)!=XR_XIR_UNIT : role.values;
             if (op.op==XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(&ctx->types,op.type)) count=0;
             if (op.op==XR_XIR_SLOT_INIT || op.op==XR_XIR_SLOT_STORE)
                 count=xr_xir_slot_payload_operands(ctx->slots,ctx->slot_count,&op);
@@ -202,14 +230,18 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,bool sea
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
             if (!source_region_id(blocks,body->block_count,op.targets[e],&op.targets[e])) goto invalid;
         }
-        if (op.op==XR_XIR_INVOKE_RESULT || op.op==XR_XIR_INVOKE_ERROR || op.op==XR_XIR_INVOKE_DISCARD ||
-            ((op.op==XR_XIR_CLEANUP_LEAVE || op.op==XR_XIR_CLEANUP_ERROR) && op.immediate)) {
-            bool frontier=op.op==XR_XIR_CLEANUP_LEAVE || op.op==XR_XIR_CLEANUP_ERROR;
+        if (op.op==XR_XIR_INVOKE_RESULT || op.op==XR_XIR_INVOKE_ERROR || op.op==XR_XIR_INVOKE_DISCARD) {
             uint32_t value;
-            if (op.immediate<0 || (uint64_t)op.immediate>UINT32_MAX) goto invalid;
-            uint32_t index=(uint32_t)op.immediate-(frontier ? 1u : 0u);
-            if (index>=body->count || !source_region_id(map,value_count,body->recipes[index].value,&value)) goto invalid;
-            op.immediate=value-parameters+(frontier ? 1u : 0u);
+            if (op.immediate<0 || (uint64_t)op.immediate>=body->count ||
+                !source_region_id(map,value_count,body->recipes[op.immediate].value,&value)) goto invalid;
+            op.immediate=value-parameters;
+        }
+        /* An indirect call names its callee by value, not by function. */
+        if (op.op==XR_XIR_CALL_INDIRECT || op.op==XR_XIR_INVOKE_INDIRECT) {
+            uint32_t callee;
+            if (op.immediate<0 || (uint64_t)op.immediate>UINT32_MAX ||
+                !source_region_id(map,value_count,(uint32_t)op.immediate,&callee)) goto invalid;
+            op.immediate=callee;
         }
         if (root_values) {
             root_values[emitted] = body->recipes[i].root;
@@ -219,14 +251,14 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,bool sea
         views.points[emitted]=body->recipes[i].debug;
         views.lexical_instructions[emitted] = (SourceLexicalInstruction){
             body->recipes[i].lexical_scope,body->recipes[i].lexical_statement,
-            body->recipes[i].lexical_parent_statement};
+            body->recipes[i].lexical_parent_statement,body->recipes[i].crosses};
         instructions[emitted++]=op;
       }
     }
-    if (operand_end!=body->operand_count) goto invalid;
-    output->instructions=instructions;output->instruction_count=body->count;
-    output->blocks=emitted_blocks;output->block_count=body->block_count;
-    output->operands=operands;output->operand_count=body->operand_count;
+    if (operand_end!=live_operands) goto invalid;
+    output->instructions=instructions;output->instruction_count=live_count;
+    output->blocks=emitted_blocks;output->block_count=live_blocks;
+    output->operands=operands;output->operand_count=live_operands;
     if (seal) {
         body->lexical_instructions = views.lexical_instructions;
         for (SourceLexicalEvent *record=body->lexical_events;record;record=record->next) {
@@ -247,17 +279,22 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,bool sea
                 event->position=XIR_LEXICAL_AFTER;
             }
             if (event->value!=UINT32_MAX && !source_region_id(map,value_count,event->value,&event->value)) goto invalid;
-            uint32_t *frontiers[]={&event->frontier,&event->target_frontier};
-            for (uint32_t a=0;a<2;++a) if (*frontiers[a]) {
-                uint32_t value;
-                if (*frontiers[a]>body->count ||
-                    !source_region_id(map,value_count,parameters+*frontiers[a]-1,&value)) goto invalid;
-                *frontiers[a]=value-parameters+1;
-            }
+        }
+        for (uint32_t b=0;b<body->binding_copy_count;++b) {
+            uint32_t *value=&body->binding_copies[b].value;
+            if (*value!=UINT32_MAX && !source_region_id(map,value_count,*value,value)) goto invalid;
         }
     }
     if(seal)for(SourceHirProjection *use=body->typed_projections;use;use=use->next) {
         uint32_t value=UINT32_MAX,block=UINT32_MAX,recipe=UINT32_MAX;
+        /* No exit runs this cleanup, so its code has no emitted identity. */
+        if(body->cleanups && ((use->instruction && use->recipe<value_count && map[use->recipe]==UINT32_MAX) ||
+            (use->has_value && use->value<value_count && map[use->value]==UINT32_MAX) ||
+            (use->block<body->block_count && blocks[use->block]==UINT32_MAX))) {
+            XrXirStatus retired=xr_hir_body_retire(ctx->typed_body,use->use);
+            if(retired!=XR_XIR_OK){source_fail(ctx,NULL,retired,"typed cleanup use has no owner");goto done;}
+            continue;
+        }
         if(use->has_value&&!source_region_id(map,value_count,use->value,&value))goto invalid;
         if(use->instruction&&!source_region_id(map,value_count,use->recipe,&recipe))goto invalid;
         if(use->block!=UINT32_MAX&&!source_region_id(blocks,body->block_count,use->block,&block))goto invalid;
@@ -301,6 +338,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,bool sea
             source_fail(ctx,NULL,status,reason?reason:"typed projection has no current owner");goto done;
         }
     }
+    if (seal && body->cleanups && !source_region_type_arguments(ctx,instructions,live_count)) goto done;
     if (seal && !source_region_seal(ctx,map,value_count,root_values,views.points)) goto done;
     ok=true;goto done;
 invalid:

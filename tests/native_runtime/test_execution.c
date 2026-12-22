@@ -67,7 +67,6 @@
 #include "../vm/vm_death.h"
 #define CHECK(c) do { if (!(c)) { fprintf(stderr,"%d: %s\n",__LINE__,#c); exit(2); } } while (0)
 #define VALUE_AT(status, file) VM_VALUE_FAILURE(status, file ":7:9-8:11")
-#define GUARD_FAILURE(status) VALUE_AT(status, "guarded-unit-allocation.xr")
 #if defined(XR_OS_WINDOWS)
 #define BAD_OUTPUT " [win32=6]\n"
 #else
@@ -258,278 +257,9 @@ static void frame_boundary_guard(void) {
     xrt_locations_release(map);
 }
 
-typedef struct NativeUnitGuardProbe {
-    XrtNativeClassField release;
-    unsigned completed;
-} NativeUnitGuardProbe;
-
-static void native_unit_guard_child(uintptr_t environment) {
-    NativeUnitGuardProbe *probe = (NativeUnitGuardProbe *)environment;
-    XrtManagedRoot *root = test_root();
-    if (!root) return;
-    XrtManagedFrame *frame = NULL;
-    if (!managed_ok(xrt_managed_frame_enter(root, 1, &frame))) return;
-    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
-    ++probe->completed;
-}
-
-static void native_unit_guard_call(void *data) {
-    NativeUnitGuardProbe *probe = data;
-    xrt_native_guarded_unit_call(native_unit_guard_child, (uintptr_t)probe, &probe->release, 0, 1);
-}
-
-typedef enum GuardedStepMode {
-    GUARDED_READY, GUARDED_FIRST_PANIC, GUARDED_RESUME_PANIC,
-    GUARDED_CANCEL, GUARDED_ABANDON, GUARDED_OWNER_RETIRED
-} GuardedStepMode;
-
-typedef struct GuardedStepProbe {
-    XrtNativeClassField release;
-    XrtManagedHeader *held;
-    GuardedStepMode mode;
-    unsigned starts, resumes, drops;
-    XrtTaskStep pending;
-} GuardedStepProbe;
-
-typedef struct GuardedStepFrame {
-    GuardedStepProbe *probe;
-    XrtTaskHandle dependency;
-    XrtSleepWait sleep;
-} GuardedStepFrame;
-
-static void guarded_step_leaf_drop(void *data) {
-    GuardedStepFrame *frame = data;
-    CHECK(xrt_native_atomic_bool_load(frame->probe->held, XR_ORDER_ACQUIRE, 1));
-    if (frame->dependency) xrt_native_task_release(frame->dependency, 1);
-    xrt_native_sleep_drop(&frame->sleep);
-    ++frame->probe->drops;
-    xrt_native_task_frame_free(frame);
-}
-
-static XrtTaskStep guarded_step_leaf_resume(void *data, XrtTaskResult result) {
-    GuardedStepFrame *frame = data;
-    GuardedStepProbe *probe = frame->probe;
-    CHECK(xrt_native_atomic_bool_load(probe->held, XR_ORDER_ACQUIRE, 1));
-    ++probe->resumes;
-    if (xrt_native_task_result_status(result, 1)) return (XrtTaskStep){.failed=true};
-    if (probe->resumes == 1)
-        return (XrtTaskStep){.wait_for=XRT_TASK_YIELD, .resume=guarded_step_leaf_resume,
-            .frame=frame, .drop_frame=guarded_step_leaf_drop, .wait_source=1};
-    if (probe->mode == GUARDED_RESUME_PANIC) {
-        XrtManagedFrame *managed = NULL;
-        XrtManagedRoot *active = test_root();
-        if (!active) return (XrtTaskStep){.failed=true};
-        if (!managed_ok(xrt_managed_frame_enter(active, 1, &managed))) return (XrtTaskStep){.failed=true};
-        slot_keep(managed, 0, xrt_native_atomic_bool_new(true, 1));
-        xrt_fatal_typed(xrt_exec_current(), 421, 1);
-    }
-    return (XrtTaskStep){.result.kind=XRT_TASK_VALUE};
-}
-
-static XrtTaskResult guarded_step_cancelled_worker(const int64_t *unused, uint32_t count) {
-    (void)unused;
-    CHECK(!count);
-    CHECK(xrt_native_task_checkpoint_status(1) == XRT_STATUS_CANCEL);
-    return (XrtTaskResult){0};
-}
-
-static XrtTaskStep guarded_step_leaf_start(void *data) {
-    GuardedStepProbe *probe = data;
-    ++probe->starts;
-    CHECK(xrt_native_atomic_bool_load(probe->held, XR_ORDER_ACQUIRE, 1));
-    if (probe->mode == GUARDED_FIRST_PANIC) {
-        xrt_fatal_typed(xrt_exec_current(), 420, 1);
-    }
-    void *storage = NULL;
-    CHECK(xrt_native_task_frame_allocate_checked(sizeof(GuardedStepFrame), &storage) == XRT_MANAGED_OK);
-    GuardedStepFrame *frame = storage;
-    frame->probe = probe;
-    XrtTaskHandle wait = XRT_TASK_YIELD;
-    if (probe->mode == GUARDED_CANCEL) {
-        frame->dependency = xrt_native_task_spawn_status(guarded_step_cancelled_worker, NULL, 0, 1, NULL, 0);
-        CHECK(frame->dependency && xrt_exec_current()->status == XRT_STATUS_OK);
-        xrt_native_task_cancel(frame->dependency, 1);
-        wait = frame->dependency;
-    } else if (probe->mode == GUARDED_ABANDON || probe->mode == GUARDED_OWNER_RETIRED) {
-        xrt_native_sleep_begin(3600000, &frame->sleep, 1);
-        wait = frame->sleep.ready;
-    }
-    return (XrtTaskStep){.wait_for=wait, .resume=guarded_step_leaf_resume,
-        .frame=frame, .drop_frame=guarded_step_leaf_drop, .wait_source=1};
-}
-
-static void guarded_step_call(void *data) {
-    GuardedStepProbe *probe = data;
-    probe->pending = xrt_native_guarded_unit_step(guarded_step_leaf_start, probe, &probe->release, 0, 1);
-}
-
-static void guarded_step_drive(void *data) {
-    GuardedStepProbe *probe = data;
-    (void)xrt_native_task_drive_step(probe->pending, 1);
-}
-
-typedef struct GuardedCallerProbe {
-    GuardedStepProbe child;
-    unsigned returns, drops;
-    void *saved;
-} GuardedCallerProbe;
-
-typedef struct GuardedCallerFrame {
-    XrtTaskCaller caller;
-    GuardedCallerProbe *probe;
-} GuardedCallerFrame;
-
-static void guarded_caller_drop(void *data) {
-    GuardedCallerFrame *frame = data;
-    ++frame->probe->drops;
-    xrt_native_task_frame_free(frame);
-}
-
-static XrtTaskStep guarded_caller_return(void *data, XrtTaskResult result) {
-    GuardedCallerFrame *frame = data;
-    GuardedCallerProbe *probe = frame->probe;
-    CHECK(probe->child.drops == 1);
-    CHECK(xrt_native_atomic_bool_load(probe->child.held, XR_ORDER_ACQUIRE, 1) ==
-        (result.kind == XRT_TASK_VALUE));
-    ++probe->returns;
-    if (xrt_native_task_result_status(result, 1)) return (XrtTaskStep){.failed=true};
-    const XrtNativeClassField *release = &probe->child.release;
-    xrt_native_cleanup_class_bool_clear(release->instance, release->image, release->type, 0, release->field, 1);
-    uint64_t previous = 0;
-    CHECK(xrt_native_atomic_compare_exchange(probe->child.held, XRT_VALUE_ATOMIC_BOOL, &previous, 1,
-        XR_ORDER_ACQUIRE_RELEASE, 1));
-    return (XrtTaskStep){.result.kind=XRT_TASK_VALUE};
-}
-
-static void guarded_caller_start(void *data) {
-    GuardedCallerProbe *probe = data;
-    probe->child.pending = xrt_native_guarded_unit_start_caller(guarded_step_leaf_start, &probe->child,
-        sizeof(GuardedCallerFrame), guarded_caller_return, guarded_caller_drop, &probe->saved,
-        &probe->child.release, 0, 1);
-    /* A first step that failed leaves its failure pending, as a step does. */
-    if (probe->child.pending.failed) return;
-    CHECK(probe->saved && probe->child.pending.wait_for);
-    GuardedCallerFrame *frame = probe->saved;
-    frame->probe = probe;
-}
-
-static void guarded_caller_refuse_publication(void *data) {
-    GuardedCallerProbe *probe = data;
-    guarded_caller_start(probe);
-    CHECK(!probe->child.pending.failed && probe->child.pending.drop_frame);
-    probe->child.pending.drop_frame(probe->child.pending.frame);
-    probe->child.pending = (XrtTaskStep){0};
-    CHECK(probe->child.starts == 1 && probe->child.drops == 1 && probe->drops == 1 && !probe->returns);
-    CHECK(!xrt_native_atomic_bool_load(probe->child.held, XR_ORDER_ACQUIRE, 1));
-    xrt_fatal_typed(xrt_exec_current(), 422, 1);
-}
-
-static void native_guarded_caller_checks(XrtNativeClassField release, XrtManagedHeader *held, XrtBillingOwner *billing) {
-    XrtScheduler *scheduler = xrt_execution_tasks();
-    scheduler->requested_workers = 1;
-    XrtExecutionFailure failure = {0};
-    for (size_t allowed = 0; allowed < 3; ++allowed) {
-        GuardedCallerProbe probe = {.child={.release=release, .held=held}};
-        xrt_native_atomic_bool_store(held, true, XR_ORDER_RELEASE, 1);
-        xrt_billing_owner_fail_after(billing, allowed);
-        VM_FATAL(xrt_execution_task_guard(guarded_caller_start, &probe, &failure), GUARD_FAILURE(3));
-        xrt_billing_owner_fail_after(billing, SIZE_MAX);
-        CHECK(!probe.child.starts && !probe.saved && !xrt_sched_frames_held(scheduler));
-    }
-
-    GuardedCallerProbe probe = {.child={.release=release, .held=held, .mode=GUARDED_ABANDON}};
-    xrt_native_atomic_bool_store(held, true, XR_ORDER_RELEASE, 1);
-    VM_FATAL(xrt_execution_task_guard(guarded_caller_refuse_publication, &probe, &failure), VM_OUT_OF_RANGE);
-    CHECK(!xrt_sched_frames_held(scheduler) && !xrt_sched_live(scheduler));
-
-    for (unsigned mode = GUARDED_READY; mode <= GUARDED_RESUME_PANIC; ++mode) {
-        probe = (GuardedCallerProbe){.child={.release=release, .held=held, .mode=(GuardedStepMode)mode}};
-        xrt_native_atomic_bool_store(held, true, XR_ORDER_RELEASE, 1);
-        if (mode == GUARDED_FIRST_PANIC) {
-            VM_FATAL(xrt_execution_task_guard(guarded_caller_start, &probe, &failure), VM_DIV_ZERO);
-            continue;
-        }
-        if (mode == GUARDED_RESUME_PANIC) {
-            if (vm_death_enter(__func__, __LINE__, 1, "-", VM_REM_ZERO)) {
-                CHECK(xrt_execution_task_guard(guarded_caller_start, &probe, &failure));
-                (void)xrt_execution_task_guard(guarded_step_drive, &probe.child, &failure);
-                exit(2);
-            }
-            continue;
-        }
-        CHECK(xrt_execution_task_guard(guarded_caller_start, &probe, &failure));
-        CHECK(xrt_execution_task_guard(guarded_step_drive, &probe.child, &failure));
-        CHECK(probe.child.drops == 1 && probe.drops == 1 && probe.returns == 1);
-        CHECK(xrt_native_atomic_bool_load(held, XR_ORDER_ACQUIRE, 1));
-        CHECK(!xrt_sched_frames_held(scheduler) && !xrt_sched_live(scheduler));
-        xrt_execution_failure_drop(&failure);
-    }
-}
-
-static void native_guarded_steps(XrtNativeClassField release, XrtManagedHeader *held,
-    XrtBillingOwner *billing, XrtManagedFrame *receiver_frame) {
-    XrtScheduler *scheduler = xrt_execution_tasks();
-    scheduler->requested_workers = 1;
-    GuardedStepProbe probe = {.release=release, .held=held};
-    XrtExecutionFailure failure = {0};
-    xrt_native_atomic_bool_store(held, true, XR_ORDER_RELEASE, 1);
-    xrt_billing_owner_fail_after(billing, 0);
-    VM_FATAL(xrt_execution_task_guard(guarded_step_call, &probe, &failure), GUARD_FAILURE(3));
-    xrt_billing_owner_fail_after(billing, SIZE_MAX);
-    CHECK(!probe.starts);
-
-    xrt_native_atomic_bool_store(held, true, XR_ORDER_RELEASE, 1);
-    probe.release.field = 1;
-    VM_FATAL(xrt_execution_task_guard(guarded_step_call, &probe, &failure), GUARD_FAILURE(6));
-    CHECK(xrt_native_atomic_bool_load(held, XR_ORDER_ACQUIRE, 1) && !probe.starts);
-
-    for (unsigned mode = GUARDED_READY; mode <= GUARDED_OWNER_RETIRED; ++mode) {
-        probe = (GuardedStepProbe){.release=release, .held=held, .mode=(GuardedStepMode)mode};
-        xrt_native_atomic_bool_store(held, true, XR_ORDER_RELEASE, 1);
-        if (mode == GUARDED_FIRST_PANIC) {
-            VM_FATAL(xrt_execution_task_guard(guarded_step_call, &probe, &failure), VM_DIV_ZERO);
-            continue;
-        }
-        if (mode == GUARDED_RESUME_PANIC) {
-            if (vm_death_enter(__func__, __LINE__, 1, "-", VM_REM_ZERO)) {
-                CHECK(xrt_execution_task_guard(guarded_step_call, &probe, &failure));
-                (void)xrt_execution_task_guard(guarded_step_drive, &probe, &failure);
-                exit(2);
-            }
-            continue;
-        }
-        bool started = xrt_execution_task_guard(guarded_step_call, &probe, &failure);
-        CHECK(probe.starts == 1 && started);
-        if (started) {
-            CHECK(probe.pending.wait_for && xrt_native_atomic_bool_load(held, XR_ORDER_ACQUIRE, 1));
-            if (mode == GUARDED_ABANDON || mode == GUARDED_OWNER_RETIRED) {
-                if (mode == GUARDED_OWNER_RETIRED) {
-                    XrtManagedHeader *instance = NULL, *observer = NULL;
-                    if (!managed_ok(xrt_managed_slot_take(receiver_frame, 1, &instance))) return;
-                    if (!managed_ok(xrt_managed_slot_take(receiver_frame, 0, &observer))) return;
-                    xrt_managed_drop(instance);
-                    xrt_managed_drop(observer);
-                }
-                probe.pending.drop_frame(probe.pending.frame);
-            } else {
-                bool returned = xrt_execution_task_guard(guarded_step_drive, &probe, &failure);
-                CHECK(returned == (mode == GUARDED_READY));
-            }
-        }
-        if (mode == GUARDED_READY) {
-            CHECK(probe.resumes == 2 && xrt_native_atomic_bool_load(held, XR_ORDER_ACQUIRE, 1));
-            xrt_native_cleanup_class_bool_clear(release.instance, release.image, release.type, 0, release.field, 1);
-        } else if (mode == GUARDED_CANCEL) {
-            CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
-            CHECK(probe.resumes == 1);
-        }
-        xrt_execution_failure_drop(&failure);
-        CHECK(probe.drops == (started ? 1u : 0u));
-        if (mode != GUARDED_OWNER_RETIRED)
-            CHECK(!xrt_native_atomic_bool_load(held, XR_ORDER_ACQUIRE, 1));
-        CHECK(!xrt_sched_frames_held(scheduler) && !xrt_sched_live(scheduler));
-        CHECK(xrt_managed_frame_boundary(test_root()) == receiver_frame);
-    }
+static XrtTaskStep unexpected_worker(void *arguments) {
+    (void)arguments;
+    return (XrtTaskStep){0};
 }
 
 typedef struct ProtectedEditTrial {
@@ -559,89 +289,40 @@ static void protected_edit_trial(void *data) {
     (void)xrt_native_protected_i64_call(trial->slot, protected_edit, (uintptr_t)trial, 1);
 }
 
-typedef struct GuardedSlotEditTrial {
-    XrtNativeClassField field;
-    ProtectedEditTrial edit;
-} GuardedSlotEditTrial;
-
-static void guarded_slot_edit_trial(void *context) {
-    GuardedSlotEditTrial *trial = context;
-    (void)xrt_native_guarded_slot_write(&trial->field, 1, 0, protected_edit, (uintptr_t)&trial->edit, 1);
-}
-
-#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
-static void malformed_scope_result(void) {
-    XrtScheduler *scheduler = xrt_execution_tasks();
-    XrtTaskScope *scope = xrt_native_scope_open(1);
-    XrtTaskHandle task = 0;
-    CHECK(scope && xrt_sched_promise(scheduler, &task) == XRT_MANAGED_OK);
-    CHECK(xrt_sched_resolve(scheduler, task, (XrtTaskResult){.kind=XRT_TASK_NULLABLE_ARRAY_U8}) == XRT_MANAGED_OK);
-    xrt_native_scope_watch_unit(scope, task);
-    XrtTaskResult result = {0};
-    CHECK(!xrt_native_scope_await_unit(scope, &result, 1));
-    (void)xrt_native_scope_finish_unit(scope, result, 1);
-}
-#endif
-
-static void guarded_slot_snapshot(void) {
-    enum { SLOT_TYPE = 2, WRAPPER_TYPE = 5, WRITER_TYPE = 8 };
-    static const size_t owned[] = {0, sizeof(void *)};
-    static const XrtValueImageSlot fields[] = {{.type=SLOT_TYPE,.name_length=4},
-        {.type=3,.offset=sizeof(void *),.name_offset=4,.name_length=5},
-        {.type=SLOT_TYPE,.name_length=4},{.type=6,.offset=sizeof(void *),.name_offset=9,.name_length=4}};
+static void protected_slots(void) {
+    enum { SLOT_TYPE = 2 };
+    static const size_t owned[] = {0};
     static const XrtValueImageType types[] = {
         {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1},
         {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=1,
-            .class_storage=XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE},
-        {.kind=XRT_VALUE_ATOMIC_I64,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1},
-        {.kind=XRT_VALUE_RECORD,.size=2*sizeof(void *),.alignment=alignof(void *),.owned_count=2,.field_count=2},
-        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=4},
-        {.kind=XRT_VALUE_ATOMIC_BOOL,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1},
-        {.kind=XRT_VALUE_RECORD,.size=2*sizeof(void *),.alignment=alignof(void *),.owned_count=2,.first_field=2,.field_count=2},
-        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=7}
+            .class_storage=XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE}
     };
-    static const XrtValueImage image = {.types=types,.type_count=8,.slots=fields,.slot_count=4,
-        .owned_offsets=owned,.owned_count=2,.names="slotcountheld",.name_bytes=13};
+    static const XrtValueImage image = {.types=types,.type_count=2,.owned_offsets=owned,.owned_count=1};
     XrtManagedFrame *frame = NULL;
-    if (!managed_ok(xrt_managed_frame_enter(xrt_native_managed_root(1), 5, &frame))) return;
+    if (!managed_ok(xrt_managed_frame_enter(xrt_native_managed_root(1), 3, &frame))) return;
     slot_keep(frame, 0, xrt_native_protected_i64_create(&image, SLOT_TYPE, 41, 1));
     slot_keep(frame, 1, xrt_native_atomic_i64_new(2, 1));
-    XrtManagedHeader *payload[2] = {0}, *wrapper = NULL;
-    if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &payload[0]))) return;
-    if (!managed_ok(xrt_managed_slot_borrow(frame, 1, &payload[1]))) return;
+    XrtManagedHeader *atomic = NULL;
+    ProtectedEditTrial trial = {0};
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &trial.slot))) return;
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 1, &atomic))) return;
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
-    REJECT_PROVEN("a successful scalar scope observation has a value", malformed_scope_result());
     XrtTaskArgument malformed = {.kind=XRT_TASK_ARGUMENT_BOOL, .as.scalar=2};
     REJECT_PROVEN("a Bool task argument has a canonical representation",
-        xrt_native_task_spawn_arguments_status(guarded_step_leaf_start, &malformed, 1, 1, NULL, 0));
+        xrt_native_task_spawn_arguments_status(unexpected_worker, &malformed, 1, 1, NULL, 0));
 #endif
     REJECT_PROVEN("an Atomic i64 update names a verified operation",
-        xrt_native_atomic_i64_rmw(payload[1], 1, (XrtAtomicI64Rmw)99, XR_ORDER_SEQ_CST, 1));
-    slot_keep(frame, 2, xrt_native_class_create(&image, WRAPPER_TYPE, payload, 1));
-    if (!managed_ok(xrt_managed_slot_borrow(frame, 2, &wrapper))) return;
-    const XrtValuePlan *plan = NULL;
-    if (!managed_ok(xrt_native_values_bound_class_plan(xrt_value_root_current(1), &image, WRAPPER_TYPE, &plan))) return;
+        xrt_native_atomic_i64_rmw(atomic, 1, (XrtAtomicI64Rmw)99, XR_ORDER_SEQ_CST, 1));
     XrtProtectedI64Write writer = {0};
-    if (!managed_ok(xrt_protected_i64_begin_write(payload[0], &writer))) return;
-    int64_t result = 17;
-    CHECK(xrt_guarded_slot_read(wrapper, plan, 0, 1, 0, true, 1, &result) == XRT_MANAGED_ARGUMENT);
-    CHECK(result == 17 && xrt_native_atomic_i64_load(payload[1], XR_ORDER_ACQUIRE, 1) == 1);
+    if (!managed_ok(xrt_protected_i64_begin_write(trial.slot, &writer))) return;
+    VM_FATAL(xrt_native_protected_i64_read(trial.slot, 1), VALUE_AT(1, "protected-slot.xr"));
     *writer.value = 42;
     xrt_protected_i64_end_write(&writer);
-    CHECK(xrt_native_guarded_slot_read(&(XrtNativeClassField){wrapper, &image, WRAPPER_TYPE, 0}, 1, 0, true, 1) == 42);
-    CHECK(xrt_native_atomic_i64_load(payload[1], XR_ORDER_ACQUIRE, 1) == 1);
-    XrtManagedHeader *rejected = NULL;
-    CHECK(xrt_guarded_slot_owner_read(wrapper, plan, 0, 1, 0, true, 1, XRT_VALUE_STRING, &rejected) ==
-        XRT_MANAGED_ARGUMENT && !rejected);
-    CHECK(xrt_native_atomic_i64_load(payload[1], XR_ORDER_ACQUIRE, 1) == 0);
-    XrtManagedHeader *unchanged = NULL;
-    if (!managed_ok(xrt_managed_slot_borrow(frame, 4, &unchanged))) return;
-    CHECK(!unchanged);
-    ProtectedEditTrial trial = {.slot=payload[0]};
+    CHECK(xrt_native_protected_i64_read(trial.slot, 1) == 42);
     XrtExecutionFailure failure = {0};
     XrtProtectedI64Read reader = {0};
     if (!managed_ok(xrt_protected_i64_begin_read(trial.slot, &reader))) return;
-    VM_FATAL(xrt_execution_task_guard(protected_edit_trial, &trial, &failure), GUARD_FAILURE(1));
+    VM_FATAL(xrt_execution_task_guard(protected_edit_trial, &trial, &failure), VALUE_AT(1, "protected-slot.xr"));
     CHECK(!trial.entries);
     xrt_protected_i64_end_read(&reader);
     CHECK(xrt_native_protected_i64_call(trial.slot, protected_edit, (uintptr_t)&trial, 1) == 54);
@@ -653,51 +334,23 @@ static void guarded_slot_snapshot(void) {
     xrt_execution_failure_drop(&failure);
     CHECK(xrt_native_protected_i64_read(trial.slot, 1) == 46);
 
-    XrtManagedHeader *pair[] = {payload[0], NULL}, *writer_owner = NULL;
-    slot_keep(frame, 3, xrt_native_atomic_bool_new(true, 1));
-    if (!managed_ok(xrt_managed_slot_borrow(frame, 3, &pair[1]))) return;
-    slot_keep(frame, 4, xrt_native_class_create(&image, WRITER_TYPE, pair, 1));
-    if (!managed_ok(xrt_managed_slot_borrow(frame, 4, &writer_owner))) return;
-    GuardedSlotEditTrial scoped = {.field={writer_owner, &image, WRITER_TYPE, 0}, .edit={.slot=payload[0]}};
-    CHECK(xrt_native_guarded_slot_write(&scoped.field, 1, 0, protected_edit, (uintptr_t)&scoped.edit, 1) == 58);
-    CHECK(xrt_native_atomic_bool_load(pair[1], XR_ORDER_ACQUIRE, 1));
-    scoped.edit.panic = true;
-    VM_FATAL(xrt_execution_task_guard(guarded_slot_edit_trial, &scoped, &failure), VM_DIV_ZERO);
-    scoped.edit.cancel = true;
-    CHECK(!xrt_execution_task_guard(guarded_slot_edit_trial, &scoped, &failure) && scoped.edit.entries == 2);
-    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
-    xrt_execution_failure_drop(&failure);
-    CHECK(!xrt_native_atomic_bool_load(pair[1], XR_ORDER_ACQUIRE, 1));
-    CHECK(xrt_native_protected_i64_read(payload[0], 1) == 50);
-    xrt_native_atomic_bool_store(pair[1], true, XR_ORDER_RELEASE, 1);
-    if (!managed_ok(xrt_protected_i64_begin_read(payload[0], &reader))) return;
-    VM_FATAL(xrt_execution_task_guard(guarded_slot_edit_trial, &scoped, &failure), GUARD_FAILURE(1));
-    CHECK(scoped.edit.entries == 2 && *reader.value == 50);
-    xrt_native_atomic_bool_store(pair[1], false, XR_ORDER_RELEASE, 1);
-    xrt_protected_i64_end_read(&reader);
-
     if (!slot_text(frame, 0, "held", 4)) return;
-    XrtManagedHeader *text = NULL;
+    XrtManagedHeader *text = NULL, *slot = NULL;
     if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &text))) return;
-    slot_keep(frame, 3, xrt_native_protected_owner_create(&image, SLOT_TYPE, XRT_VALUE_STRING, text, 1));
-    payload[0] = NULL;
-    if (!managed_ok(xrt_managed_slot_borrow(frame, 3, &payload[0]))) return;
-    slot_keep(frame, 2, xrt_native_class_create(&image, WRAPPER_TYPE, payload, 1));
-    wrapper = NULL;
-    if (!managed_ok(xrt_managed_slot_borrow(frame, 2, &wrapper))) return;
-    xrt_native_atomic_i64_store(payload[1], 1, XR_ORDER_RELEASE, 1);
+    slot_keep(frame, 1, xrt_native_protected_owner_create(&image, SLOT_TYPE, XRT_VALUE_STRING, text, 1));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 1, &slot))) return;
+    VM_FATAL(xrt_native_protected_owner_read(slot, XRT_VALUE_ARRAY_U8, 1), VALUE_AT(1, "protected-slot.xr"));
     int32_t held = xr_signed_rc_read(&text->references);
-    slot_keep(frame, 4, xrt_native_guarded_slot_owner_read(XRT_VALUE_STRING,
-        &(XrtNativeClassField){wrapper, &image, WRAPPER_TYPE, 0}, 1, 0, true, 1));
+    slot_keep(frame, 2, xrt_native_protected_owner_read(slot, XRT_VALUE_STRING, 1));
     XrtManagedHeader *snapshot = NULL;
-    if (!managed_ok(xrt_managed_slot_borrow(frame, 4, &snapshot))) return;
-    CHECK(snapshot == text && xr_signed_rc_read(&text->references) == held - 1 &&
-        xrt_native_atomic_i64_load(payload[1], XR_ORDER_ACQUIRE, 1) == 1);
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 2, &snapshot))) return;
+    /* Protected storage shares its value, and a shared count grows downwards. */
+    CHECK(snapshot == text && xr_signed_rc_read(&text->references) == held - 1);
     if (!managed_ok(xrt_managed_frame_leave(xrt_native_managed_root(1), frame))) return;
 }
 
-static void native_unit_guard_root(void *data) {
-    guarded_slot_snapshot();
+static void class_storage_root(void *data) {
+    protected_slots();
     static const size_t owned[] = {0};
     static const XrtValueImageSlot field[] = {{.type=1,.name_length=4}};
     static const XrtValueImageType types[] = {
@@ -746,53 +399,17 @@ static void native_unit_guard_root(void *data) {
     XrtManagedFrameLocations restored = {0};
     xrt_managed_frame_resume(root, &parked, &restored);
     CHECK(restored.frame == frame && !parked);
-    NativeUnitGuardProbe probe = {.release={instance, &image, 3, 0}};
-    const XrtBillingStats before = xrt_billing_owner_stats(billing);
-    XrtExecutionFailure failure = {0};
-    xrt_billing_owner_fail_after(billing, 0);
-    VM_FATAL(xrt_execution_task_guard(native_unit_guard_call, &probe, &failure), GUARD_FAILURE(3));
-    xrt_billing_owner_fail_after(billing, SIZE_MAX);
-    CHECK(!probe.completed);
-    CHECK(xrt_managed_frame_boundary(root) == frame);
-    XrtBillingStats after = xrt_billing_owner_stats(billing);
-    CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
-
-    xrt_native_atomic_bool_store(held, true, XR_ORDER_RELEASE, 1);
-    CHECK(xrt_execution_task_guard(native_unit_guard_call, &probe, &failure) && probe.completed == 1);
-    CHECK(xrt_native_atomic_bool_load(held, XR_ORDER_ACQUIRE, 1));
-    xrt_native_cleanup_class_bool_clear(instance, &image, 3, 0, 0, 1);
-    CHECK(!xrt_native_atomic_bool_load(held, XR_ORDER_ACQUIRE, 1));
-    CHECK(xrt_managed_frame_boundary(root) == frame);
-    after = xrt_billing_owner_stats(billing);
-    CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
-    native_guarded_caller_checks(probe.release, held, billing);
-    native_guarded_steps(probe.release, held, billing, frame);
-
-    /* A failure after parking must terminate inside the resumed step. */
-    XrtManagedHeader *busy = NULL, *lock = NULL;
-    slot_keep(frame, 0, xrt_native_atomic_bool_new(true, 1));
-    if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &busy))) return;
-    slot_keep(frame, 1, xrt_native_class_create(&image, 3, &busy, 1));
-    if (!managed_ok(xrt_managed_slot_borrow(frame, 1, &lock))) return;
-    GuardedCallerProbe suspended = {.child={.release={lock, &image, 3, 0}, .held=busy,
-        .mode=GUARDED_RESUME_PANIC}};
-    if (vm_death_enter(__func__, __LINE__, 1, "-", VM_REM_ZERO)) {
-        CHECK(xrt_execution_task_guard(guarded_caller_start, &suspended, &failure));
-        (void)xrt_execution_task_guard(guarded_step_drive, &suspended.child, &failure);
-        exit(2);
-    }
-    xrt_native_cleanup_class_bool_clear(lock, &image, 3, 0, 0, 1);
     if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
 }
 
-static void native_unit_guard_resource_failure(void) {
-    XrtLocationOwner *map = locations("guarded-unit-allocation.xr");
+static void class_storage(void) {
+    XrtLocationOwner *map = locations("protected-slot.xr");
     XrtValueRoot owner = {0};
     XrtBillingOwner *billing = NULL;
     if (!managed_ok(xrt_native_values_prepare(&owner, &billing))) return;
     CHECK(xrt_billing_owner_retain(billing));
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded_owned(map, &failure, native_unit_guard_root, billing, &owner) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded_owned(map, &failure, class_storage_root, billing, &owner) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&owner) && xrt_billing_owner_stats(billing).blocks == 1);
     xrt_billing_owner_drop(billing);
     xrt_locations_release(map);
@@ -805,7 +422,7 @@ typedef struct DeadlineCase {
 
 static void no_deadline(void *context) {
     (void)context;
-    CHECK(!xrt_test_action_deadline_begin_unwind(1));
+    CHECK(xrt_test_action_deadline_check(xrt_exec_current(), 1) == XRT_STATUS_OK);
 }
 
 static void late_return(void *context) {
@@ -832,7 +449,7 @@ static void late_cancel(void *context) {
 
 static XrtTaskResult deadline_worker(const int64_t *args, uint32_t count) {
     (void)args;
-    CHECK(!count && !xrt_test_action_deadline_begin_unwind(1));
+    CHECK(!count && xrt_test_action_deadline_check(xrt_exec_current(), 1) == XRT_STATUS_OK);
     return (XrtTaskResult){.value=42};
 }
 
@@ -854,18 +471,21 @@ static void deadline_cleanup(void *context) {
     xrt_native_task_release(worker, 1);
 
     bool previous = xrt_native_task_mask_cleanup();
-    CHECK(!xrt_test_action_deadline_begin_unwind(1));
+    CHECK(xrt_test_action_deadline_check(xrt_exec_current(), 1) == XRT_STATUS_OK);
     xrt_native_task_restore_cleanup_mask(previous);
-    CHECK(xrt_test_action_deadline_begin_unwind(1));
-    CHECK(!xrt_test_action_deadline_begin_unwind(0));
+    CHECK(xrt_test_action_deadline_check(xrt_exec_current(), 1) == XRT_STATUS_CANCEL);
+    /* The failure is set aside while cleanup runs, which has no deadline. */
+    CHECK(xrt_unwind_begin(xrt_exec_current()));
+    CHECK(xrt_test_action_deadline_check(xrt_exec_current(), 0) == XRT_STATUS_OK);
     if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
     ++test->cleanup;
-    CHECK(xrt_test_action_deadline_fail(xrt_exec_current()) != XRT_STATUS_OK);
+    xrt_unwind_end(xrt_exec_current());
+    CHECK(xrt_exec_current()->status == XRT_STATUS_CANCEL);
 }
 
 static void deadline_retirement(void *context) {
     DeadlineCase *test = context;
-    CHECK(!xrt_test_action_deadline_begin_unwind(1));
+    CHECK(xrt_test_action_deadline_check(xrt_exec_current(), 1) == XRT_STATUS_OK);
     ++test->retirements;
 }
 
@@ -3856,9 +3476,7 @@ int main(int argc, char **argv) {
 #endif
     if (vm_death_child(argc, argv)) {
         if (!strcmp(vm_death_name, "boundary_root")) frame_boundary_guard();
-        if (!strcmp(vm_death_name, "guarded_slot_snapshot") || !strcmp(vm_death_name, "native_unit_guard_root") ||
-            !strcmp(vm_death_name, "native_guarded_caller_checks") || !strcmp(vm_death_name, "native_guarded_steps"))
-            native_unit_guard_resource_failure();
+        if (!strcmp(vm_death_name, "protected_slots")) class_storage();
         if (!strcmp(vm_death_name, "synchronous_root")) synchronous_guards();
         if (!strcmp(vm_death_name, "host_bytes_queries") ||
             !strcmp(vm_death_name, "managed_host_environment_edit")) managed_host_environment();
@@ -3912,25 +3530,17 @@ int main(int argc, char **argv) {
 #endif
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     if (argc == 2 && rejection_probe(argv[1])) {
-        native_unit_guard_resource_failure();
+        class_storage();
         REJECT_PROVEN("a process launch uses String paths and arrays of String",
             xrt_native_process_spawn(&(XrtNativeProcessArguments){0}, 1));
         REJECT_PROVEN("a temporary creation has both output addresses",
             xrt_host_temp_publish(NULL, false, NULL, NULL, NULL, 1, NULL, NULL));
-        REJECT_PROVEN("a guarded String receive has a result",
-            xrt_native_channel_string_recv_guard(NULL, NULL, NULL, NULL, 1));
-        REJECT_PROVEN("a guarded String receive has a result",
-            xrt_native_channel_string_recv_guard_resume(NULL, (XrtTaskResult){0}, NULL, NULL, 1));
-        REJECT_PROVEN("a guarded String receive has a result",
-            xrt_native_channel_string_recv_timeout_guard(NULL, 0, NULL, NULL, NULL, 1));
-        REJECT_PROVEN("a guarded String receive has a result",
-            xrt_native_channel_string_recv_timeout_guard_resume(NULL, (XrtTaskResult){0}, NULL, NULL, 1));
         REJECT_PROVEN("a local class loan names a plain class and its destination",
             xrt_native_local_class_ref(NULL, 0, (XrtPlace){0}, &(XrtScopedFrameSlot){0}));
         REJECT_PROVEN("a local class loan has binding and place addresses",
             xrt_native_local_class_ref_place(NULL, NULL, NULL));
         REJECT_PROVEN("a class operation has its field descriptor and destination",
-            xrt_native_class_atomic_i64_rmw(NULL, 1, false, XR_ORDER_SEQ_CST, 1));
+            xrt_native_class_reference_field_clear(NULL, 1));
         REJECT_PROVEN("a parallel range has its callbacks",
             xrt_native_parallel_plan_i64(NULL, 0, 0, 0, 0, 0, NULL, 0, 1));
         XrtManagedHeader *made = NULL;
@@ -3956,7 +3566,7 @@ int main(int argc, char **argv) {
     }
 #endif
     frame_boundary_guard();
-    native_unit_guard_resource_failure();
+    class_storage();
     test_action_deadline();
     failure_classes();
     managed_scopes();

@@ -20,7 +20,7 @@ static void lexical_packet_boundaries(XrXirCheckedPacket *packet,const XirLexica
     for (uint32_t f=0;f<program->function_count;++f) {
         const XirLexicalFunction *row=&program->functions[f];
         bytes+=12u+8u*(uint64_t)row->scope_count+56u*(uint64_t)row->binding_count+
-            52u*(uint64_t)row->event_count;
+            44u*(uint64_t)row->event_count;
     }
     CHECK(bytes<=packet->length);
     size_t at=packet->length-(size_t)bytes,first=SIZE_MAX;
@@ -31,10 +31,10 @@ static void lexical_packet_boundaries(XrXirCheckedPacket *packet,const XirLexica
         CHECK(lexical_packet_u32(packet,at)==row->binding_count);at+=4+56u*(size_t)row->binding_count;
         CHECK(lexical_packet_u32(packet,at)==row->event_count);at+=4;
         if (first==SIZE_MAX && row->event_count) first=at;
-        at+=52u*(size_t)row->event_count;
+        at+=44u*(size_t)row->event_count;
     }
     CHECK(at==packet->length && first!=SIZE_MAX);
-    const size_t offsets[]={first+8,first+44};
+    const size_t offsets[]={first+8,first+36};
     const uint32_t replacements[]={UINT32_MAX,UINT32_MAX};
     EffectMark retained=effect_mark();
     for (unsigned n=0;n<2;++n) {
@@ -46,7 +46,68 @@ static void lexical_packet_boundaries(XrXirCheckedPacket *packet,const XirLexica
         lexical_packet_put(packet,offsets[n],saved);lexical_packet_digest(packet);
     }
 }
+/* Both cleanups of these fixtures end by printing the value they captured. A
+ * copy that an error or a cancellation passes through is then marked as left. */
+static bool lexical_leaves_cleanup(const XrXirFunction *function,uint32_t jump) {
+    if (function->instructions[jump].op!=XR_XIR_JUMP) return false;
+    uint32_t last=jump;
+    if (last && function->instructions[last-1].op==XR_XIR_CLEANUP_EXIT) --last;
+    return last && function->instructions[last-1].op==XR_XIR_PRINT;
+}
+static bool lexical_behind_cleanup(const XrXirFunction *function,uint32_t block) {
+    uint32_t entries=0,cleanups=0;
+    for (uint32_t i=0;i<function->instruction_count;++i) {
+        const XrXirInstruction *op=&function->instructions[i];
+        if (op->targets[0]!=block || op->op!=XR_XIR_JUMP) continue;
+        ++entries;cleanups+=lexical_leaves_cleanup(function,i);
+    }
+    return entries && entries==cleanups;
+}
+/* The trees of two sibling scopes share one end. The jump out of each leaves
+ * for the scope of the whole body, not for the scope of the other tree. */
+static void lexical_sibling_trees(const XrXirArtifact *artifact) {
+    const XrXirModule *module=xr_xir_compile_artifact_module(artifact);
+    uint32_t f=root_find(module,"lexicalSiblings"),ends=0,leaves=0;
+    const XrXirFunction *function=&module->functions[f];
+    XirLexicalFunction directory={0};
+    CHECK(xr_xir_compile_lexical_function(artifact,f,&directory)==XR_XIR_OK);
+    for (uint32_t i=0;i<function->instruction_count;++i) ends+=function->instructions[i].op==XR_XIR_UNWIND;
+    for (uint32_t e=0;e<directory.event_count;++e) {
+        XirLexicalEvent event=directory.events[e];
+        if (event.kind!=XIR_LEXICAL_BREAK) continue;
+        const XrXirBlock *next=&function->blocks[function->instructions[event.instruction].targets[0]];
+        if (function->instructions[next->first].op!=XR_XIR_UNWIND) continue;
+        CHECK(event.scope!=event.target && directory.scopes[event.target].parent==UINT32_MAX);
+        ++leaves;
+    }
+    CHECK(ends==1 && leaves==2);
+}
+/* No cancellation ends the join of a task scope. A scope joins once more for a
+ * cancelled wait only when it or a scope in it has a wait. */
+static void lexical_scope_joins(const XrXirArtifact *artifact) {
+    const XrXirModule *module=xr_xir_compile_artifact_module(artifact);
+    const XrXirFunction *function=&module->functions[root_find(module,"lexicalMembers")];
+    uint32_t begins=0,joins[3]={0},covered=0;
+    for (uint32_t b=0;b<function->block_count;++b) {
+        const XrXirBlock *block=&function->blocks[b];
+        bool waits=false;
+        for (uint32_t i=block->first;i<block->first+block->count;++i) {
+            const XrXirInstruction *op=&function->instructions[i];
+            waits|=op->op==XR_XIR_SUSPEND;
+            begins+=op->op==XR_XIR_SCOPE_BEGIN;
+            if (op->op==XR_XIR_SCOPE_JOIN) ++joins[op->immediate];
+        }
+        CHECK(waits==(block->unwind!=0));
+        if (!block->unwind) continue;
+        const XrXirInstruction *join=&function->instructions[function->blocks[block->unwind-1].first];
+        CHECK(join->op==XR_XIR_SCOPE_JOIN && join->immediate==2);
+        ++covered;
+    }
+    CHECK(begins==3 && joins[0]==3 && joins[2]==2 && covered==1);
+}
 static void lexical_source_expectations(const XrXirArtifact *artifact) {
+    lexical_scope_joins(artifact);
+    lexical_sibling_trees(artifact);
     const XrXirModule *module=xr_xir_compile_artifact_module(artifact);
     const char *names[]={"lexicalBlocks","lexicalLoop","lexicalCleanup","lexicalGeneric",
         "lexicalFactory","lexicalFnExtents","lexicalView","lexicalError"};
@@ -71,7 +132,9 @@ static void lexical_source_expectations(const XrXirArtifact *artifact) {
             XrXirOp operation=function->instructions[event.instruction].op;
             if (event.kind==XIR_LEXICAL_RETURN) CHECK(operation==XR_XIR_RETURN);
             if (event.kind==XIR_LEXICAL_BREAK || event.kind==XIR_LEXICAL_CONTINUE)
-                CHECK(operation==XR_XIR_JUMP || operation==XR_XIR_CLEANUP_LEAVE);
+                CHECK(operation==XR_XIR_JUMP);
+            if (event.kind==XIR_LEXICAL_RETURN && (n==2 || n==7))
+                CHECK(lexical_behind_cleanup(function,event.block));
             returned|=event.kind==XIR_LEXICAL_RETURN && event.target==UINT32_MAX &&
                 function->instructions[event.instruction].op==XR_XIR_RETURN;
             inner|=event.kind==XIR_LEXICAL_ENTER && event.scope>1;
@@ -80,12 +143,9 @@ static void lexical_source_expectations(const XrXirArtifact *artifact) {
             leave|=event.kind==XIR_LEXICAL_LEAVE;
             stopped|=event.kind==XIR_LEXICAL_BREAK;
             continued|=event.kind==XIR_LEXICAL_CONTINUE;
-            if (event.kind==XIR_LEXICAL_LEAVE && event.position==XIR_LEXICAL_BLOCK_ENTRY) {
-                for (uint32_t i=0;i<function->instruction_count;++i) {
-                    const XrXirInstruction *op=&function->instructions[i];
-                    post_cleanup|=op->op==XR_XIR_CLEANUP_LEAVE && op->targets[0]==event.block;
-                }
-            }
+            /* The jump out of the inner cleanup is what leaves the inner scope. */
+            post_cleanup|=event.kind==XIR_LEXICAL_BREAK && event.target!=event.scope &&
+                event.position==XIR_LEXICAL_BEFORE && lexical_leaves_cleanup(function,event.instruction);
         }
         CHECK(parameter && returned && begin && end);
         if (n<3) CHECK(inner && leave);
@@ -126,7 +186,9 @@ static void lexical_source_expectations(const XrXirArtifact *artifact) {
                 if (event->kind!=XIR_LEXICAL_THROW) continue;
                 CHECK(event->position==XIR_LEXICAL_ERROR_EDGE);
                 XrXirOp origin=function->instructions[event->instruction].op;
-                external|=event->target==UINT32_MAX && origin==XR_XIR_THROW && event->frontier!=0;
+                if (event->target==UINT32_MAX && origin==XR_XIR_THROW) {
+                    CHECK(lexical_behind_cleanup(function,event->block));external=true;
+                }
                 handler|=event->target!=UINT32_MAX && origin==XR_XIR_INVOKE && event->ordinal==1;
             }
             CHECK(external && handler);

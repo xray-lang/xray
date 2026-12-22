@@ -429,9 +429,10 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
             uint32_t index = (*next)++; ctx->function = index;
             uint32_t access = method->is_private ? XR_XIR_MEMBER_PRIVATE :
                 method->is_protected ? XR_XIR_MEMBER_PROTECTED : XR_XIR_MEMBER_PUBLIC;
-            ctx->identities[index] = (XrXirFunctionIdentity) {owner->module,
-                access ? 0 : ctx->nominals.declarations[d].exported, d + 1, access, 0,
-                method->is_override?XR_XIR_FUNCTION_OVERRIDE:0, method->is_static ? XR_XIR_STATIC_METHOD : XR_XIR_READ_METHOD, 0, 0, 0, 0, 0, 0};
+            ctx->identities[index] = (XrXirFunctionIdentity) {.module = owner->module,
+                .exported = access ? 0 : ctx->nominals.declarations[d].exported, .nominal_owner = d + 1, .member_access = access,
+                .promises = method->is_override ? XR_XIR_FUNCTION_OVERRIDE : 0,
+                .method_kind = method->is_static ? XR_XIR_STATIC_METHOD : XR_XIR_READ_METHOD};
             if (xr_function_is_nosuspend(method->modifiers))
                 ctx->identities[index].promises |= XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND;
             if (xr_function_is_unsafe(method->modifiers)) ctx->identities[index].promises |= XR_XIR_FUNCTION_UNSAFE;

@@ -58,7 +58,7 @@ static bool source_materialization_finish(SourceContext *ctx) {
     if (!ctx->comptime_input && !ctx->instance_constants && !ctx->literal_definition) return true;
     if (ctx->function_count!=ctx->materialization_begin)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"ordinary constant function inventory changed");
-    SourceComptimeScope saved=source_comptime_scope(ctx);bool ok=true;
+    SourceEmissionScope saved=source_emission_scope(ctx);bool ok=true;
     for (SourceMaterialization *request=ctx->materializations;request;request=request->next) {
         if (!source_materialization_birth(ctx,request)) { ok=false;break; }
         ctx->locals=ctx->scope=NULL;ctx->facts=NULL;ctx->epochs=NULL;ctx->depth=0;
@@ -72,7 +72,7 @@ static bool source_materialization_finish(SourceContext *ctx) {
     }
     if (ok && ctx->function_count-ctx->materialization_begin!=ctx->materialization_count)
         ok=source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"constant materializer coverage changed");
-    source_comptime_restore(ctx,&saved);return ok;
+    source_emission_restore(ctx,&saved);return ok;
 }
 static bool source_materialization_sort(SourceContext *ctx,XrXirMaterializationBinding **rows,uint32_t count) {
     if (count<2) return true;

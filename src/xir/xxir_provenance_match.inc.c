@@ -357,30 +357,17 @@ static XrXirStatus provenance_functions_match(ProvenanceMatch *c) {
                 identity->test_panic_code != actual->test_panic_code ||
                 identity->native_callable != actual->native_callable || identity->capture_count != actual->capture_count)
                 return XR_XIR_BAD_STRUCTURE;
-            uint32_t declared_owners[] = {identity->cleanup_owner, identity->capture_owner};
-            uint32_t actual_owners[] = {actual->cleanup_owner, actual->capture_owner};
-            for (uint32_t o = 0; o < 2; ++o) {
-                if (!!declared_owners[o] != !!actual_owners[o]) return XR_XIR_BAD_STRUCTURE;
-                if (!declared_owners[o]) continue;
-                if (actual_owners[o] > f) return XR_XIR_BAD_STRUCTURE;
-                const XrXirOrigin *parent = &c->origins[actual_owners[o] - 1];
-                if (parent->function != declared_owners[o] - 1) return XR_XIR_BAD_STRUCTURE;
-                /* Cleanup bodies inherit their owner's substitutions. Captured
-                 * functions use the type arguments on their own reference. */
-                if (o) continue;
-                if (parent->argument_count != origin->argument_count) return XR_XIR_BAD_STRUCTURE;
-                for (uint32_t a = 0; a < origin->argument_count; ++a) {
-
-
-                    if (parent->arguments[a] != origin->arguments[a]) return XR_XIR_BAD_TYPE;
-                }
-            }
+            /* Captured functions use the type arguments on their own reference. */
+            if (!!identity->capture_owner != !!actual->capture_owner || actual->capture_owner > f ||
+                (identity->capture_owner &&
+                 c->origins[actual->capture_owner - 1].function != identity->capture_owner - 1))
+                return XR_XIR_BAD_STRUCTURE;
         }
 
 
         for (uint32_t b = 0; b < from->block_count; ++b)
             if (from->blocks[b].first != to->blocks[b].first || from->blocks[b].count != to->blocks[b].count ||
-                from->blocks[b].frontier != to->blocks[b].frontier)
+                from->blocks[b].unwind != to->blocks[b].unwind)
                 return XR_XIR_BAD_STRUCTURE;
         for (uint32_t o = 0; o < operand_count; ++o)
             if (from->operands[o] != to->operands[o]) return XR_XIR_BAD_STRUCTURE;
@@ -671,9 +658,6 @@ static XrXirStatus provenance_origin_hash(ProvenanceMatch *c,uint32_t f,uint32_t
     hash=(hash^origin->function)*UINT32_C(16777619);
     hash=(hash^origin->argument_count)*UINT32_C(16777619);
     hash=(hash^origin->effect_argument_count)*UINT32_C(16777619);
-    uint32_t cleanup=c->destination->declarations?
-        c->destination->declarations->functions[f].cleanup_owner:0;
-    hash=(hash^cleanup)*UINT32_C(16777619);
     uint32_t captures=c->destination->declarations?
         c->destination->declarations->functions[f].capture_owner:0;
     hash=(hash^captures)*UINT32_C(16777619);
@@ -697,10 +681,8 @@ static XrXirStatus provenance_origin_equal(ProvenanceMatch *c,uint32_t f,uint32_
     if (a->function!=b->function || a->argument_count!=b->argument_count ||
         a->effect_argument_count!=b->effect_argument_count ||
         (c->destination->declarations &&
-            (c->destination->declarations->functions[f].cleanup_owner!=
-             c->destination->declarations->functions[prior].cleanup_owner ||
-             c->destination->declarations->functions[f].capture_owner!=
-             c->destination->declarations->functions[prior].capture_owner))) return XR_XIR_OK;
+            c->destination->declarations->functions[f].capture_owner!=
+            c->destination->declarations->functions[prior].capture_owner)) return XR_XIR_OK;
     for (uint32_t v=0;v<a->argument_count;++v) {
 
         if (a->arguments[v]!=b->arguments[v]) return XR_XIR_OK;
@@ -806,9 +788,7 @@ static XrXirStatus provenance_reachable(ProvenanceMatch *c) {
         bool is_default=false;
         status=provenance_ordinary_default(origin,&is_default);
         if (status!=XR_XIR_OK) goto done;
-        bool cleanup=c->source->declarations &&
-            c->source->declarations->functions[origin->function].cleanup_owner;
-        if (is_default && !cleanup) {
+        if (is_default) {
             if (roots[origin->function]) { status = XR_XIR_BAD_STRUCTURE; goto done; }
             roots[origin->function] = 1; seen[f] = 1; queue[tail++] = f;
         }
@@ -816,8 +796,7 @@ static XrXirStatus provenance_reachable(ProvenanceMatch *c) {
         if (status!=XR_XIR_OK) goto done;
     }
     for (uint32_t f = 0; f < c->source->function_count; ++f) {
-        bool cleanup=c->source->declarations && c->source->declarations->functions[f].cleanup_owner;
-        if (!cleanup && (!c->source->generics || !c->source->generics[f].parameter_count) && !roots[f]) {
+        if ((!c->source->generics || !c->source->generics[f].parameter_count) && !roots[f]) {
             status = XR_XIR_BAD_STRUCTURE; goto done;
         }
     }

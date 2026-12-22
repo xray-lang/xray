@@ -20,43 +20,41 @@ typedef struct EdgeFixture {
     XrXirNominalTable nominals;
     XrXirTypeNode nodes[2];
     XrXirTypes types;
-    XrXirType parameters[2], cleanup_parameter;
-    XrXirInstruction init, subject[EE_MAX_OPS], thrower[2], cleanup[3];
-    XrXirBlock one, blocks[EE_BLOCKS], throw_block, cleanup_block;
-    XrXirFunction functions[4];
+    XrXirType parameters[2];
+    XrXirInstruction init, subject[EE_MAX_OPS], thrower[2];
+    XrXirBlock one, blocks[EE_BLOCKS], throw_block;
+    XrXirFunction functions[3];
     uint32_t operands[8];
     XrXirSourceModule source;
-    XrXirFunctionIdentity identities[4];
+    XrXirFunctionIdentity identities[3];
     XrXirDeclarations declarations;
     XrXirModule module;
 } EdgeFixture;
-static void ee_cleanup_fixture(EdgeFixture *f, EdgeCase mode, bool snapshot) {
-    f->cleanup_parameter=(XrXirType)EE_CELL;
-    f->cleanup[0]=(XrXirInstruction){.op=XR_XIR_ENUM_NEW,.type=(XrXirType)EE_ENUM,.immediate=1};
-    f->cleanup[1]=(XrXirInstruction){.op=XR_XIR_CELL_WRITE,.args={0,1}};
-    f->cleanup[2]=f->init;f->cleanup_block=(XrXirBlock){.count=3};
-    f->functions[3]=(XrXirFunction){.name="cleanup",.name_length=7,
-        .parameters=&f->cleanup_parameter,.parameter_count=1,.result=XR_XIR_UNIT,.error_type=XR_XIR_NEVER,
-        .blocks=&f->cleanup_block,.block_count=1,.instructions=f->cleanup,.instruction_count=3};
-    f->identities[3].cleanup_owner=2;f->module.function_count=4;
-    f->subject[4]=(XrXirInstruction){.op=XR_XIR_CLEANUP_REGISTER,.args={0,1},.targets={1},.immediate=3};
-    f->operands[0]=3;f->functions[1].operands=f->operands;f->functions[1].operand_count=1;
-    f->subject[5]=(XrXirInstruction){.op=XR_XIR_CLEANUP_LEAVE,.targets={2}};
-    f->subject[6]=(XrXirInstruction){.op=XR_XIR_CELL_READ,.type=(XrXirType)EE_ENUM,.args={3}};
-    f->subject[7]=(XrXirInstruction){.op=XR_XIR_THROW,.args={snapshot?5u:8u}};
-    f->blocks[0]=(XrXirBlock){.count=5};f->blocks[1]=(XrXirBlock){.first=5,.count=1,.frontier=5};
-    f->blocks[2]=(XrXirBlock){.first=6,.count=2};
-    f->functions[1].block_count=3;f->functions[1].instruction_count=8;
-    if (mode==EE_CLEANUP_ERROR) {
-        /* Carry the pre-cleanup Error through the exit while cleanup mutates
-         * the Cell. Both the snapshot and a fresh read can be rethrown. */
-        f->functions[1].error_type=XR_XIR_ERROR;
-        f->subject[5]=(XrXirInstruction){.op=XR_XIR_CLEANUP_ERROR,.args={5},.targets={2}};
-        f->subject[6]=(XrXirInstruction){.op=XR_XIR_INVOKE_ERROR,.type=XR_XIR_ERROR,.immediate=5};
-        f->subject[7]=(XrXirInstruction){.op=XR_XIR_CELL_READ,.type=(XrXirType)EE_ENUM,.args={3}};
-        f->subject[8]=(XrXirInstruction){.op=XR_XIR_THROW,.args={snapshot?8u:9u}};
-        f->blocks[2].count=3;f->functions[1].instruction_count=9;
-    }
+/* A cleanup runs in its own block between the exit and its continuation. */
+static void ee_cleanup_fixture(EdgeFixture *f, bool snapshot) {
+    f->subject[5]=(XrXirInstruction){.op=XR_XIR_ENUM_NEW,.type=(XrXirType)EE_ENUM,.immediate=1};
+    f->subject[6]=(XrXirInstruction){.op=XR_XIR_CELL_WRITE,.args={3,7}};
+    f->subject[7]=(XrXirInstruction){.op=XR_XIR_JUMP,.targets={2}};
+    f->subject[8]=(XrXirInstruction){.op=XR_XIR_CELL_READ,.type=(XrXirType)EE_ENUM,.args={3}};
+    f->subject[9]=(XrXirInstruction){.op=XR_XIR_THROW,.args={snapshot?5u:10u}};
+    f->blocks[1]=(XrXirBlock){.first=5,.count=3};f->blocks[2]=(XrXirBlock){.first=8,.count=2};
+    f->functions[1].block_count=3;f->functions[1].instruction_count=10;
+}
+/* The caught Error crosses the cleanup as an ordinary value while the cleanup
+ * mutates the Cell. Both that value and a fresh read can be rethrown. */
+static void ee_cleanup_error_fixture(EdgeFixture *f, bool snapshot) {
+    f->functions[1].error_type=XR_XIR_ERROR;
+    f->subject[4]=(XrXirInstruction){.op=XR_XIR_INVOKE,.targets={1,2},.immediate=2};
+    f->subject[6]=(XrXirInstruction){.op=XR_XIR_INVOKE_ERROR,.type=XR_XIR_ERROR,.immediate=4};
+    f->subject[7]=(XrXirInstruction){.op=XR_XIR_JUMP,.targets={3}};
+    f->subject[8]=(XrXirInstruction){.op=XR_XIR_ENUM_NEW,.type=(XrXirType)EE_ENUM,.immediate=1};
+    f->subject[9]=(XrXirInstruction){.op=XR_XIR_CELL_WRITE,.args={3,10}};
+    f->subject[10]=(XrXirInstruction){.op=XR_XIR_JUMP,.targets={4}};
+    f->subject[11]=(XrXirInstruction){.op=XR_XIR_CELL_READ,.type=(XrXirType)EE_ENUM,.args={3}};
+    f->subject[12]=(XrXirInstruction){.op=XR_XIR_THROW,.args={snapshot?8u:13u}};
+    f->blocks[2]=(XrXirBlock){.first=6,.count=2};f->blocks[3]=(XrXirBlock){.first=8,.count=3};
+    f->blocks[4]=(XrXirBlock){.first=11,.count=2};
+    f->functions[1].block_count=5;f->functions[1].instruction_count=13;
 }
 static void ee_phi_fixture(EdgeFixture *f) {
     f->subject[0]=(XrXirInstruction){.op=XR_XIR_ENUM_NEW,.type=(XrXirType)EE_ENUM};
@@ -158,7 +156,8 @@ static void ee_fixture(EdgeFixture *f, EdgeCase mode, bool snapshot) {
         f->subject[9]=(XrXirInstruction){.op=XR_XIR_THROW,.args={snapshot?5u:10u}};
         f->blocks[1].count=5;f->functions[1].instruction_count=10;
     }
-    if (mode==EE_CLEANUP || mode==EE_CLEANUP_ERROR) ee_cleanup_fixture(f,mode,snapshot);
+    if (mode==EE_CLEANUP) ee_cleanup_fixture(f,snapshot);
+    if (mode==EE_CLEANUP_ERROR) ee_cleanup_error_fixture(f,snapshot);
     if (mode==EE_PHI) ee_phi_fixture(f);
     if (mode==EE_BULK) ee_bulk_fixture(f);
 }

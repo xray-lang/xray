@@ -1263,7 +1263,7 @@ XR_FUNC XrLirStatus xr_lir_local_map_binding_type(XrLirModule *m, XrLirType map,
         NULL, (LirNominalType){0}, NULL, output);
 }
 
-static XrLirType lir_class_cleanup_field(const XrLirModule *m, XrLirType type, uint32_t index) {
+static XrLirType lir_class_fixed_field(const XrLirModule *m, XrLirType type, uint32_t index) {
     XrLirType payload;
     const XrLirRecordField *fields;
     uint32_t count;
@@ -1274,16 +1274,8 @@ static XrLirType lir_class_cleanup_field(const XrLirModule *m, XrLirType type, u
 }
 
 XR_FUNC bool xr_lir_class_protected_slot_field(const XrLirModule *m, XrLirType receiver, uint64_t field) {
-    return field <= UINT32_MAX && xr_lir_class_storage(m, lir_class_cleanup_field(m, receiver, (uint32_t)field)) ==
+    return field <= UINT32_MAX && xr_lir_class_storage(m, lir_class_fixed_field(m, receiver, (uint32_t)field)) ==
         XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
-}
-
-XR_FUNC bool xr_lir_class_release_shape(const XrLirModule *m, XrLirType receiver, uint64_t path, bool counted) {
-    /* The cleanup borrows each constructor-installed handle without a
-     * replacement guard, so both fields must be immutable. */
-    uint32_t nested = (uint32_t)(path >> 32);
-    if (nested) receiver = lir_class_cleanup_field(m, receiver, nested - 1);
-    return lir_class_cleanup_field(m, receiver, (uint32_t)path) == (XrLirType)(counted ? XR_LIR_ATOMIC_I64 : XR_LIR_ATOMIC_BOOL);
 }
 
 XR_FUNC bool xr_lir_block_owner_type(const XrLirModule *m, XrLirType type) {

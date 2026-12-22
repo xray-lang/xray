@@ -55,7 +55,9 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "string_across_leaving_call": {
-    "lowering_error": ":11:9: managed state across invoke successor is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "cleanup\ncaught\n",
+    "stderr": ""
   },
   "string_payload_call_inside": {
     "exit": 0,
@@ -73,6 +75,8 @@
     "stderr": ""
   },
   "class_crossing_call_inside": {
-    "lowering_error": ":17:15: managed state across invoke successor is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "0\ncleanup\n3\ncaught\ncleanup\n0\n",
+    "stderr": ""
   }
 }

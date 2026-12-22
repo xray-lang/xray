@@ -622,18 +622,27 @@ static void source_effect_explain(void *context, const XrXirModule *module,
     if (ctx->diagnostic.status != XR_XIR_OK ||
         (location->reason != XR_XIR_DIAGNOSTIC_NO_SUSPEND && !cleanup) ||
         location->function >= module->function_count) return;
-    uint32_t function = location->function;
+    uint32_t function = location->function, instruction = cleanup ? location->related - 1 : UINT32_MAX;
     if (cleanup) {
         bool parameter = false;
-        XrXirStatus status = xir_effects_suspend_trace(effects, function, source_suspend_has_parameter, &parameter, ctx->request);
+        XrXirStatus status = xir_effects_suspend_trace(effects, function, instruction, source_suspend_has_parameter, &parameter, ctx->request);
         if (status != XR_XIR_OK || !parameter) return;
     }
     ctx->module = ctx->bodies[function].module;
     source_fail(ctx, ctx->bodies[function].node, location->status, cleanup ?
         "E0392: defer may suspend or create a task. Reason " :
         "declared no_suspend function may suspend or call an unqualified callable. Reason ");
+    uint32_t entered = cleanup ? location->instruction : location->related - 1;
+    if (entered != UINT32_MAX && ctx->bodies[function].debug_points) {
+        XrXirSourceRange range = ctx->bodies[function].debug_points[entered].range;
+        if (range.line > 0) {
+            ctx->diagnostic.module = range.module;
+            ctx->diagnostic.line = range.line;
+            ctx->diagnostic.column = range.column;
+        }
+    }
     SourceSuspendExplanation walk = {ctx, module, strlen(ctx->diagnostic.message), UINT32_MAX, false};
-    XrXirStatus status = xir_effects_suspend_trace(effects, function, source_suspend_explain_step, &walk, ctx->request);
+    XrXirStatus status = xir_effects_suspend_trace(effects, function, instruction, source_suspend_explain_step, &walk, ctx->request);
     if (status != XR_XIR_OK) {
         ctx->diagnostic.status = status;
         memcpy(ctx->diagnostic.message, "invalid numeric suspension cause", sizeof("invalid numeric suspension cause"));
@@ -674,10 +683,6 @@ static const char *source_move_cause(SourceContext *ctx, XrXirDiagnostic locatio
             (line > 0 ? source_format(ctx, buffer, size,
                 "E0396: %s used after move, on at least one path (moved at line %d)", name ? subject : "value", line) :
              source_format(ctx, buffer, size, "E0396: %s used after move, on at least one path", name ? subject : "value")) :
-        location.reason == XR_XIR_DIAGNOSTIC_MOVE_DEFER_CAPTURE ?
-            (line > 0 ? source_format(ctx, buffer, size,
-                "E0382: cannot move %s: a cleanup in this block reads it (defer at line %d)", subject, line) :
-             source_format(ctx, buffer, size, "E0382: cannot move %s: a cleanup in this block reads it", subject)) :
         (line > 0 ? source_format(ctx, buffer, size,
             "E0382: cannot move %s: a live closure capture still uses it at line %d", subject, line) :
          source_format(ctx, buffer, size, "E0382: cannot move %s: a live closure capture still uses it", subject));
@@ -688,7 +693,7 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
     if (source_type_check_failure(ctx, location, status)) return;
     char message[128] = {0}, related[192] = {0};
     const char *moved = location.reason == XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE ||
-        location.reason == XR_XIR_DIAGNOSTIC_MOVE_DEFER_CAPTURE || location.reason == XR_XIR_DIAGNOSTIC_MOVE_CAPTURED ?
+        location.reason == XR_XIR_DIAGNOSTIC_MOVE_CAPTURED ?
         source_move_cause(ctx, location, related, sizeof(related)) : NULL;
     /* A whole-missing set of coordinates told a reader nothing, so name it
      * plainly and keep the status, which still identifies the check family. */
@@ -733,8 +738,6 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         "dispatch may cross a package and requires a nosuspend method declaration" :
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND ?
         "declared no_suspend function may suspend or call an unqualified callable" :
-        location.reason == XR_XIR_DIAGNOSTIC_CLEANUP_THROW ?
-        "E0387: an error can escape the defer body" :
         location.reason == XR_XIR_DIAGNOSTIC_CLEANUP_SUSPEND ?
         "E0392: defer may suspend or create a task" :
         location.reason == XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE && moved ? moved :
@@ -742,9 +745,6 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         "E0396: value used after move, on at least one path" :
         location.reason == XR_XIR_DIAGNOSTIC_MOVE_TWICE ?
         "E0396: one call moves the same value twice" :
-        location.reason == XR_XIR_DIAGNOSTIC_MOVE_DEFER_CAPTURE && moved ? moved :
-        location.reason == XR_XIR_DIAGNOSTIC_MOVE_DEFER_CAPTURE ?
-        "E0382: cannot move this variable: a cleanup in this block reads it" :
         location.reason == XR_XIR_DIAGNOSTIC_MOVE_CAPTURED && moved ? moved :
         location.reason == XR_XIR_DIAGNOSTIC_MOVE_CAPTURED ?
         "E0382: cannot move this variable: a live closure capture still uses it" :
@@ -789,10 +789,11 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_CAPTURE ||
         location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND ||
         location.reason == XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND ||
-        location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH;
+        location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH ||
+        location.reason == XR_XIR_DIAGNOSTIC_CLEANUP_SUSPEND;
     bool view_location=location.reason==XR_XIR_DIAGNOSTIC_VIEW_UNAVAILABLE ||
         location.reason==XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE || location.reason==XR_XIR_DIAGNOSTIC_MOVE_TWICE ||
-        location.reason==XR_XIR_DIAGNOSTIC_MOVE_DEFER_CAPTURE || location.reason==XR_XIR_DIAGNOSTIC_MOVE_CAPTURED;
+        location.reason==XR_XIR_DIAGNOSTIC_MOVE_CAPTURED;
     if ((task_transfer || callable_location || view_location) &&
         location.function<ctx->function_count &&
         location.instruction<ctx->functions[location.function].instruction_count &&

@@ -38,7 +38,6 @@ typedef struct XrLirFunctionSpec {
     uint32_t consumed_parameter_count;
     XrLirType error;
     uint32_t initializer_module; /* One-based module ordinal for a typed initializer. */
-    uint32_t cleanup_owner; /* One-based function ID of the sole registering body. */
     /* Span of the source worker name within the owned symbol. */
     uint32_t task_name_offset, task_name_length;
     uint32_t task_error_literal; /* Nonzero for a worker with an owned error payload. */

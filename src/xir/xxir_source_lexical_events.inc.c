@@ -26,11 +26,6 @@ static bool source_lexical_event(SourceContext *ctx, XirLexicalEvent event) {
         event.parent_statement = body->lexical_temporary.parent_statement;
     }
     event.block = body->block_count ? body->current_block.identity : 0;
-    event.frontier = body->frontier;
-    if (event.kind==XIR_LEXICAL_ENTER || event.kind==XIR_LEXICAL_LEAVE ||
-        event.kind==XIR_LEXICAL_BIND || event.kind==XIR_LEXICAL_REPLACE || event.kind==XIR_LEXICAL_TAKE ||
-        event.kind==XIR_LEXICAL_TEMP_BEGIN || event.kind==XIR_LEXICAL_TEMP_END)
-        event.target_frontier=body->frontier;
     *record = (SourceLexicalEvent){body->lexical_events, event,
         body->block_count ? body->blocks[event.block].block.count : 0};
     body->lexical_events = record;

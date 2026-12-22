@@ -87,7 +87,6 @@ def run_refusal(args, source, message):
                   "recursive-array-class-backedge": "lir_recursive_array_class_backedge",
                   "payloaded-enum-tuple-reject": "lir_payloaded_enum_tuple_reject",
                   "value-ref-capture-reject": "lir_value_ref_capture_reject",
-                  "value-ref-defer-reject": "lir_value_ref_defer_reject",
                   "value-ref-suspends-reject": "lir_value_ref_suspends_reject",
                   "value-ref-throws-reject": "lir_value_ref_throws_reject"}
         key = groups[source.stem] + "/" + source.stem

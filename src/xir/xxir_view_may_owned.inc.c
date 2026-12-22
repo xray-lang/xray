@@ -58,7 +58,7 @@ static XrXirStatus view_may_emit(ViewMayOwner *m,XrXirViewOwnerEvent *event) {
     event->before.count=event->after.count=a->count;event->before.words=event->after.words=a->words;
     return m->visitor(m->user,a->context,event);
 }
-static XrXirStatus view_may_transfer(ViewMayOwner *m,uint32_t b,bool emit) {
+static XrXirStatus view_may_transfer(ViewMayOwner *m,uint32_t b,bool emit,bool *changed) {
     AffineCheck *a=&m->affine;a->location.block=b;a->location.instruction=UINT32_MAX;
     XrXirStatus status=affine_copy(a,a->current,a->inputs+(size_t)b*a->words);
     if (status!=XR_XIR_OK) return status;
@@ -69,7 +69,11 @@ static XrXirStatus view_may_transfer(ViewMayOwner *m,uint32_t b,bool emit) {
     }
     const XrXirBlock *block=a->function->blocks+b;
     for (uint32_t i=block->first;i<block->first+block->count;++i) {
-
+        /* A cancelled wait may leave any owner that its operation could see. */
+        if (!emit && xr_xir_instruction_unwinds(a->function,block,i)) for (uint32_t w=0;w<a->words;++w) {
+            uint64_t *input=a->inputs+(size_t)(block->unwind-1)*a->words+w,meet=*input|a->current[w];
+            if (*input!=meet) {*input=meet;*changed=true;}
+        }
         if (emit) {status=affine_copy(a,m->before,a->current);if (status!=XR_XIR_OK) return status;}
         status=affine_instruction(a,i,false,NULL);if (status!=XR_XIR_OK) return status;
         if (emit) {
@@ -110,7 +114,7 @@ static XrXirStatus view_may_function(ViewMayOwner *m,uint32_t flag_bytes) {
         for (uint32_t b=0;b<a->function->block_count;++b) {
 
             if (!a->reachable[b]) continue;
-            status=view_may_transfer(m,b,false);
+            status=view_may_transfer(m,b,false,&changed);
             if (status==XR_XIR_OK) status=view_may_edges(m,b,false,&changed);
             if (status!=XR_XIR_OK) return status;
         }
@@ -119,7 +123,7 @@ static XrXirStatus view_may_function(ViewMayOwner *m,uint32_t flag_bytes) {
     for (uint32_t b=0;b<a->function->block_count;++b) {
 
         if (!a->reachable[b]) continue;
-        status=view_may_transfer(m,b,true);
+        status=view_may_transfer(m,b,true,NULL);
         if (status==XR_XIR_OK) status=view_may_edges(m,b,true,NULL);
         if (status!=XR_XIR_OK) return status;
     }

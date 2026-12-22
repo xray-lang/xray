@@ -456,203 +456,18 @@ XRAY_API void *xrt_native_channel_i64_spill(size_t size, XrtChannelI64Wait *wait
 
 #include "xnative_channel_i64_select.inc.c"
 
-typedef struct ScopeChannelCall {
-    XrtManagedHeader *endpoint, *text;
-    bool string, timed;
-    XrtChannelI64Wait *wait;
-    XrtChannelStringResult *answer;
-    XrtTaskResult dependency;
-    int64_t value;
-    uint32_t source;
-} ScopeChannelCall;
-
-static void scope_channel_send(void *context) {
-    ScopeChannelCall *call = context;
-    if (call->string) {
-        (void)xrt_native_channel_string_send_begin_status(xrt_execution_tasks(), call->endpoint, call->text, call->wait,
-            call->source);
-        return;
-    }
-    if (xrt_native_task_checkpoint_status(call->source)) return;
-    (void)xrt_native_channel_i64_send_begin_status(xrt_execution_tasks(), call->endpoint, call->value, call->wait,
-        call->source);
-}
-static void scope_channel_recv(void *context) {
-    ScopeChannelCall *call = context;
-    if (call->string) {
-        if (call->timed && xrt_native_task_checkpoint_status(call->source)) return;
-        XrtChannelStringResult result = call->timed ?
-            xrt_native_channel_string_recv_timeout_begin_status(call->endpoint, call->value, call->wait, call->source) :
-            xrt_native_channel_string_recv_begin_status(xrt_execution_tasks(), call->endpoint, call->wait, call->source);
-        if (call->answer) *call->answer = result;
-        else xrt_managed_drop(result.value);
-        return;
-    }
-    if (xrt_native_task_checkpoint_status(call->source)) return;
-    (void)xrt_native_channel_i64_recv_begin_status(xrt_execution_tasks(), call->endpoint, call->wait, call->source);
-}
-static void scope_channel_resume(void *context) {
-    ScopeChannelCall *call = context;
-    /* A failed dependency stays pending for the guard to take. */
-    if (xrt_native_task_result_status(call->dependency, call->source)) return;
-    if (call->string) {
-        XrtChannelStringResult result = call->timed ?
-            xrt_native_channel_string_timed_finish_status(call->wait, call->source) :
-            xrt_native_channel_string_finish_status(call->wait, call->source);
-        if (call->answer) *call->answer = result;
-        else xrt_managed_drop(result.value);
-    } else (void)xrt_native_channel_i64_finish_status(call->wait, call->source);
-}
-/* The channel and scheduler settle ownership before any lexical cleanup.
- * Only cancellation may be saved across that cleanup. */
-static bool channel_send_guard(void (*operation)(void *), ScopeChannelCall *call, XrtChannelSendFailure *out) {
-    XRT_PROVEN(out, "a guarded send has a failure slot");
-    *out = (XrtChannelSendFailure){0};
-    XrtExecutionFailure failure = {0};
-    if (xrt_execution_task_guard(operation, call, &failure)) return false;
-    xrt_native_channel_i64_wait_drop(call->wait);
-    if (failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED) {
-        *out = (XrtChannelSendFailure){.kind=XRT_SEND_CANCELLED, .source=failure.detail.value.source_id,
-            .cancel_scope=failure.detail.value.cancel_scope};
-    } else {
-        (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
-    }
-    return true;
-}
-XRAY_API bool xrt_native_channel_string_send_guard(XrtManagedHeader *sender, XrtManagedHeader *value,
-    XrtChannelI64Wait *wait, XrtChannelSendFailure *failure, uint32_t source) {
-    ScopeChannelCall call = {.endpoint=sender, .string=true, .text=value, .wait=wait, .source=source};
-    return channel_send_guard(scope_channel_send, &call, failure);
-}
-XRAY_API bool xrt_native_channel_string_send_guard_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
-    XrtChannelSendFailure *failure, uint32_t source) {
-    ScopeChannelCall call = {.string=true, .wait=wait, .dependency=dependency, .source=source};
-    return channel_send_guard(scope_channel_resume, &call, failure);
-}
-XRAY_API bool xrt_native_channel_i64_send_guard(XrtManagedHeader *sender, int64_t value,
-    XrtChannelI64Wait *wait, XrtChannelSendFailure *failure, uint32_t source) {
-    ScopeChannelCall call = {.endpoint=sender, .value=value, .wait=wait, .source=source};
-    return channel_send_guard(scope_channel_send, &call, failure);
-}
-XRAY_API bool xrt_native_channel_i64_send_guard_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
-    XrtChannelSendFailure *failure, uint32_t source) {
-    ScopeChannelCall call = {.wait=wait, .dependency=dependency, .source=source};
-    return channel_send_guard(scope_channel_resume, &call, failure);
-}
-XRAY_API bool xrt_native_channel_i64_recv_discard_guard(XrtManagedHeader *receiver,
-    XrtChannelI64Wait *empty, XrtChannelSendFailure *failure, uint32_t source) {
-    ScopeChannelCall call = {.endpoint=receiver, .wait=empty, .source=source};
-    return channel_send_guard(scope_channel_recv, &call, failure);
-}
-XRAY_API bool xrt_native_channel_string_recv_discard_guard(XrtManagedHeader *receiver,
-    XrtChannelI64Wait *empty, XrtChannelSendFailure *failure, uint32_t source) {
-    ScopeChannelCall call = {.endpoint=receiver, .string=true, .wait=empty, .source=source};
-    return channel_send_guard(scope_channel_recv, &call, failure);
-}
-XRAY_API bool xrt_native_channel_string_recv_guard(XrtManagedHeader *receiver, XrtChannelI64Wait *empty,
-    XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source) {
-    XRT_PROVEN(answer, "a guarded String receive has a result");
-    *answer = (XrtChannelStringResult){0};
-    ScopeChannelCall call = {.endpoint=receiver, .string=true, .wait=empty, .answer=answer, .source=source};
-    return channel_send_guard(scope_channel_recv, &call, failure);
-}
-XRAY_API bool xrt_native_channel_string_recv_guard_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
-    XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source) {
-    XRT_PROVEN(answer, "a guarded String receive has a result");
-    *answer = (XrtChannelStringResult){0};
-    ScopeChannelCall call = {.string=true, .wait=wait, .answer=answer, .dependency=dependency, .source=source};
-    return channel_send_guard(scope_channel_resume, &call, failure);
-}
-XRAY_API bool xrt_native_channel_string_recv_timeout_guard(XrtManagedHeader *receiver, int64_t ms,
-    XrtChannelI64Wait *empty, XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source) {
-    XRT_PROVEN(answer, "a guarded String receive has a result");
-    *answer = (XrtChannelStringResult){0};
-    ScopeChannelCall call = {.endpoint=receiver, .string=true, .timed=true, .wait=empty,
-        .answer=answer, .value=ms, .source=source};
-    return channel_send_guard(scope_channel_recv, &call, failure);
-}
-XRAY_API bool xrt_native_channel_string_recv_timeout_guard_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
-    XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source) {
-    XRT_PROVEN(answer, "a guarded String receive has a result");
-    *answer = (XrtChannelStringResult){0};
-    ScopeChannelCall call = {.string=true, .timed=true, .wait=wait, .answer=answer, .dependency=dependency, .source=source};
-    return channel_send_guard(scope_channel_resume, &call, failure);
-}
-XRAY_API void xrt_native_channel_send_fail(XrtChannelSendFailure failure) {
-    XrtExec *exec = xrt_exec_current();
-    XRT_PROVEN(failure.kind == XRT_SEND_CANCELLED, "a saved channel failure is a cancellation");
-    (void)xrt_fail_cancel_value(exec, (XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
-        .source_id=failure.source, .cancel_scope=failure.cancel_scope});
-}
-static void scope_channel_close(void *context) {
-    ScopeChannelCall *call = context;
-    xrt_native_channel_close(call->endpoint, call->source);
-}
-XRAY_API bool xrt_native_scope_send(XrtTaskScope *scope, XrtManagedHeader *tx, int64_t value,
-    XrtChannelI64Wait *wait, uint32_t source) {
-    ScopeChannelCall call = {.endpoint=tx, .wait=wait, .value=value, .source=source};
-    if (xrt_native_scope_guard(scope, scope_channel_send, &call)) return true;
-    xrt_native_channel_i64_wait_drop(wait);
-    return false;
-}
-XRAY_API bool xrt_native_scope_string_send(XrtTaskScope *scope, XrtManagedHeader *tx, XrtManagedHeader *value,
-    XrtChannelI64Wait *wait, uint32_t source) {
-    ScopeChannelCall call = {.endpoint=tx, .string=true, .text=value, .wait=wait, .source=source};
-    if (xrt_native_scope_guard(scope, scope_channel_send, &call)) return true;
-    xrt_native_channel_i64_wait_drop(wait);
-    return false;
-}
-XRAY_API bool xrt_native_scope_string_send_resume(XrtTaskScope *scope, XrtChannelI64Wait *wait,
-    XrtTaskResult dependency, uint32_t source) {
-    ScopeChannelCall call = {.string=true, .wait=wait, .dependency=dependency, .source=source};
-    if (xrt_native_scope_guard(scope, scope_channel_resume, &call)) return true;
-    xrt_native_channel_i64_wait_drop(wait);
-    return false;
-}
-XRAY_API bool xrt_native_scope_send_resume(XrtTaskScope *scope, XrtChannelI64Wait *wait,
-    XrtTaskResult dependency, uint32_t source) {
-    ScopeChannelCall call = {.wait=wait, .dependency=dependency, .source=source};
-    if (xrt_native_scope_guard(scope, scope_channel_resume, &call)) return true;
-    xrt_native_channel_i64_wait_drop(wait);
-    return false;
-}
-XRAY_API bool xrt_native_scope_close(XrtTaskScope *scope, XrtManagedHeader *endpoint, uint32_t source) {
-    ScopeChannelCall call = {.endpoint=endpoint, .source=source};
-    return xrt_native_scope_guard(scope, scope_channel_close, &call);
-}
-
-typedef struct ScopeArgumentSubmission {
-    XrtTaskScope *scope;
-    XrtNativeTaskOwnedStart worker;
-    const XrtTaskArgument *arguments;
-    uint32_t count, source;
-    XrtTaskHandle child;
-    bool affinity_main;
-} ScopeArgumentSubmission;
-
 XRAY_API void xrt_native_task_drop_managed_argument(void *context) { xrt_managed_drop(context); }
-static void scope_spawn_endpoint(void *context) {
-    ScopeArgumentSubmission *call = context;
-    XrtManagedHeader *endpoint = call->arguments->as.endpoint;
-    uint32_t source = call->source & ~XRT_TASK_SITE_MARKS;
-    if (!xrt_managed_retain(endpoint)) {
-        xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
-        return;
-    }
-    XrtScheduler *s = xrt_execution_tasks();
-    XrtManagedStatus status = call->affinity_main ?
-        xrt_sched_spawn_main_owned(s,call->worker,endpoint,xrt_native_task_drop_managed_argument,0,call->source,NULL,0,
-            call->scope,&call->child) :
-        xrt_sched_spawn_owned(s,call->worker,endpoint,xrt_native_task_drop_managed_argument,0,call->source,NULL,0,
-            call->scope,&call->child);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-}
 static XrtTaskHandle scope_submit_endpoint(XrtTaskScope *scope, XrtNativeTaskOwnedStart worker,
-    XrtManagedHeader *endpoint, uint32_t source, bool affinity_main) {
-    XrtTaskArgument arg = {.as.endpoint=endpoint};
-    ScopeArgumentSubmission call = {.scope=scope,.worker=worker,.arguments=&arg,.count=1,.source=source,
-        .affinity_main=affinity_main};
-    return xrt_native_scope_guard(scope,scope_spawn_endpoint,&call) ? call.child : 0;
+    XrtManagedHeader *endpoint, uint32_t site, bool affinity_main) {
+    uint32_t source = site & ~XRT_TASK_SITE_MARKS;
+    if (!xrt_managed_retain(endpoint)) xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
+    XrtScheduler *s = xrt_execution_tasks();
+    XrtTaskHandle child = 0;
+    XrtManagedStatus status = affinity_main ?
+        xrt_sched_spawn_main_owned(s,worker,endpoint,xrt_native_task_drop_managed_argument,0,site,NULL,0,scope,&child) :
+        xrt_sched_spawn_owned(s,worker,endpoint,xrt_native_task_drop_managed_argument,0,site,NULL,0,scope,&child);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
+    return child;
 }
 XRAY_API XrtTaskHandle xrt_native_scope_submit_endpoint(XrtTaskScope *scope, XrtNativeTaskOwnedStart worker,
     XrtManagedHeader *endpoint, uint32_t source) {
@@ -663,23 +478,11 @@ XRAY_API XrtTaskHandle xrt_native_scope_submit_main_endpoint(XrtTaskScope *scope
     return scope_submit_endpoint(scope,worker,endpoint,source,true);
 }
 
-static void scope_spawn_arguments(void *context) {
-    ScopeArgumentSubmission *call = context;
-    call->child = spawn_arguments_entry(call->worker,call->arguments,call->count,call->source,NULL,0,
-        call->affinity_main ? ARGUMENT_MAIN : ARGUMENT_WORKER,call->scope);
-}
-
-static XrtTaskHandle scope_submit_arguments(XrtTaskScope *scope, XrtNativeTaskOwnedStart worker,
-    const XrtTaskArgument *arguments, uint32_t count, uint32_t source, bool affinity_main) {
-    ScopeArgumentSubmission call = {.scope=scope,.worker=worker,.arguments=arguments,.count=count,.source=source,
-        .affinity_main=affinity_main};
-    return xrt_native_scope_guard(scope,scope_spawn_arguments,&call) ? call.child : 0;
-}
 XRAY_API XrtTaskHandle xrt_native_scope_submit_arguments(XrtTaskScope *scope, XrtNativeTaskOwnedStart worker,
     const XrtTaskArgument *arguments, uint32_t count, uint32_t source) {
-    return scope_submit_arguments(scope,worker,arguments,count,source,false);
+    return spawn_arguments_entry(worker,arguments,count,source,NULL,0,ARGUMENT_WORKER,scope);
 }
 XRAY_API XrtTaskHandle xrt_native_scope_submit_main_arguments(XrtTaskScope *scope, XrtNativeTaskOwnedStart worker,
     const XrtTaskArgument *arguments, uint32_t count, uint32_t source) {
-    return scope_submit_arguments(scope,worker,arguments,count,source,true);
+    return spawn_arguments_entry(worker,arguments,count,source,NULL,0,ARGUMENT_MAIN,scope);
 }

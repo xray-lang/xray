@@ -376,7 +376,7 @@ panic 发生在业务错误传播途中执行的 `defer` 里时（§8.2.5），�
 
 `defer` 在所属块正常结束、`break`、`continue`、`return`、业务错误传播或取消展开时执行。panic 不触发清理。语法见 §4.9。
 
-cleanup 块在退出时读取外部绑定。被读取的可移动 owner 在块退出前不得被 `move` 或返回，否则报 `E0382`；需要注册时值时必须先创建显式副本。这个 owner-lifetime 规则与下述错误通道规则相互独立。
+cleanup 块在退出时读取外部绑定。被读取的变量在每条运行该块的退出路径上都必须有值：`move` 之后未重新赋值就离开，报 `E0396`（§4.9）。需要注册时值时必须先创建显式副本。这条规则与下述错误通道规则相互独立。
 
 <!-- xr-source:example 009-8-error-handling-example-019 -->
 ```xray @fragment
@@ -399,9 +399,9 @@ fn fetch(url: string) throws(IoErr | FetchErr) -> string {
 - `defer` 覆盖正常结束、`break`、`continue`、`return`、业务错误传播和取消展开。
 - 循环体中的 `defer` 每轮迭代退出时执行
 - `defer` 体不得让业务错误逃逸（见 §8.3.1）
-- `defer` 体不得直接或传递地挂起或创建任务（`E0392`）；动态未知调用在侧效前以 `E0444` 失败关闭
+- `defer` 体可以挂起，取消展开时也是如此；它执行期间屏蔽新的取消。生成器函数的 `defer` 体例外：不得直接或传递地挂起或创建任务（`E0392`）
 - `return` 及跳出 cleanup 边界的 `break` / `continue` 非法（`E0395`）；cleanup 内部循环的本地跳转合法
-- 每个注册点降低为程序点相关的静态 cleanup frontier；不生成闭包、回调对象或动态 defer 栈
+- 编译器在每个离开所在块的出口就地展开 `defer` 体；不生成闭包、回调对象或动态 defer 栈
 
 #### 8.3.1 `defer` 与错误
 
@@ -1054,7 +1054,7 @@ A panic during `defer` terminates the process immediately, without further clean
 
 `defer` runs on block fallthrough, `break`, `continue`, `return`, business-error propagation and cancellation unwinding. A panic triggers no cleanup. See §4.9 for syntax.
 
-A cleanup block reads its outer bindings at exit. A movable owner read by the block may not be moved or returned before the block exits (`E0382`); code that needs a registration-time value must create an explicit copy first. This owner-lifetime rule is independent of the error-channel rules below.
+A cleanup block reads its outer bindings at exit. Each variable that it reads must hold a value on every exit path that runs it: leaving after a move of the variable without assigning it again reports `E0396` (§4.9). Code that needs a registration-time value must create an explicit copy first. This rule is independent of the error-channel rules below.
 
 <!-- xr-source:example 009-8-error-handling-example-019 -->
 ```xray @fragment
@@ -1077,9 +1077,9 @@ fn fetch(url: string) throws(IoErr | FetchErr) -> string {
 - `defer` covers fallthrough, `break`, `continue`, `return`, business-error propagation and cancellation unwinding.
 - A `defer` in a loop body runs as each iteration exits
 - No business error may escape a `defer` body (see §8.3.1)
-- A `defer` body must not directly or transitively suspend or create a task (`E0392`); an unresolved dynamic call fails closed with `E0444` before the side effect
+- A `defer` body may suspend, also while a cancelled task unwinds; cancellation is masked while it runs. The `defer` body of a generator function is the exception: it must not directly or transitively suspend or create a task (`E0392`)
 - `return` and any `break` / `continue` that crosses the cleanup boundary are illegal (`E0395`); a local jump within a cleanup-owned loop is legal
-- Each registration point lowers to a program-point-sensitive static cleanup frontier; no closure, callback object, or dynamic defer stack is generated
+- The compiler expands a `defer` body in place at every exit of its block; no closure, callback object, or dynamic defer stack is generated
 
 #### 8.3.1 `defer` and errors
 

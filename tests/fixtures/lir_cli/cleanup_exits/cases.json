@@ -29,9 +29,19 @@
     "stdout": "bye\nn=3\n",
     "stderr": ""
   },
+  "class_defer": {
+    "exit": 0,
+    "stdout": "work\nclose A\n",
+    "stderr": ""
+  },
   "class_hand": {
     "exit": 0,
     "stdout": "work\nclose A\n",
+    "stderr": ""
+  },
+  "class_in_method_defer": {
+    "exit": 0,
+    "stdout": "close\n1\n",
     "stderr": ""
   },
   "class_in_method_hand": {
@@ -39,14 +49,29 @@
     "stdout": "close\n1\n",
     "stderr": ""
   },
+  "class_loop_defer": {
+    "exit": 0,
+    "stdout": "close A\n3\n",
+    "stderr": ""
+  },
   "class_loop_hand": {
     "exit": 0,
     "stdout": "close A\n3\n",
     "stderr": ""
   },
+  "class_method_result_defer": {
+    "exit": 0,
+    "stdout": "close\n2\n",
+    "stderr": ""
+  },
   "class_method_result_hand": {
     "exit": 0,
     "stdout": "close\n2\n",
+    "stderr": ""
+  },
+  "f64_rebound_defer": {
+    "exit": 0,
+    "stdout": "1.5\n1\n",
     "stderr": ""
   },
   "f64_rebound_hand": {
@@ -84,6 +109,11 @@
     "stdout": "bye\n1\n",
     "stderr": ""
   },
+  "nullable_capture_defer": {
+    "exit": 0,
+    "stdout": "3\n1\n",
+    "stderr": ""
+  },
   "nullable_capture_hand": {
     "exit": 0,
     "stdout": "3\n1\n",
@@ -119,9 +149,19 @@
     "stdout": "2\n2\n2\ncaught\n",
     "stderr": ""
   },
+  "throw_class_defer": {
+    "exit": 0,
+    "stdout": "close A\n2\nclose A\ncaught\n",
+    "stderr": ""
+  },
   "throw_class_hand": {
     "exit": 0,
     "stdout": "close A\n2\nclose A\ncaught\n",
+    "stderr": ""
+  },
+  "throw_class_string_result_defer": {
+    "exit": 0,
+    "stdout": "close A\nv=2\nclose A\ncaught\n",
     "stderr": ""
   },
   "throw_class_string_result_hand": {

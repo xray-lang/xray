@@ -106,7 +106,7 @@ XR_FUNC XrXirStatus xir_literal_type_names(const XrXirCompileContext *context,
         return XR_XIR_OK;
     const XrXirFunction *body=&module->functions[function];
     const XrXirFunctionIdentity *id=&module->declarations->functions[function];
-    if (id->exported || id->member_access || id->cleanup_owner || id->test_role || id->promises ||
+    if (id->exported || id->member_access || id->test_role || id->promises ||
         body->parameter_count || body->parameters || body->result==XR_XIR_UNIT ||
         body->block_count!=1 || !body->blocks || !body->instruction_count || !body->instructions ||
         function==module->declarations->entry_function ||
@@ -148,7 +148,7 @@ static XrXirStatus materialization_target(const XrXirCompileContext *context,
     const XrXirFunction *body=&module->functions[binding->function];
     const XrXirFunctionIdentity *id=&module->declarations->functions[binding->function];
     if (id->method_kind!=XR_XIR_MATERIALIZER || id->nominal_owner!=binding->nominal+1 ||
-        id->exported || id->member_access || id->cleanup_owner || id->test_role || id->promises ||
+        id->exported || id->member_access || id->test_role || id->promises ||
         body->parameter_count || body->parameters || body->block_count!=1 || !body->blocks ||
         !body->instruction_count || !body->instructions) return XR_XIR_BAD_STRUCTURE;
     if (module->generics && (module->generics[binding->function].parameter_count ||

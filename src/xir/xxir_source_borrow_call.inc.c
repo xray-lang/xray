@@ -121,7 +121,7 @@ static bool source_loan_alias(XrXirOp op) {
 
 /* Operands bound to the target's leading capture parameters. */
 static uint32_t source_loan_capture_target(const SourceLoanCheck *check, const XrXirInstruction *op) {
-    if (op->op != XR_XIR_FUNCTION_REF && op->op != XR_XIR_CLEANUP_REGISTER) return UINT32_MAX;
+    if (op->op != XR_XIR_FUNCTION_REF) return UINT32_MAX;
     if (op->immediate < 0 || (uint64_t)op->immediate >= check->module.function_count) return UINT32_MAX;
     return (uint32_t)op->immediate;
 }

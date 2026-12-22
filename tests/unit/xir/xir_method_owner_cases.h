@@ -34,8 +34,8 @@ static void method_owner_cases(void) {
         {"init",4,NULL,0,XR_XIR_UNIT,&init_block,1,&init,1,NULL,0,.error_type=XR_XIR_NEVER},
         {"read",4,&receiver,1,XR_XIR_I64,&block,1,member_code,2,NULL,0,.error_type=XR_XIR_NEVER}};
     XrXirGeneric generic[3] = {{0},{0},{constraints,2,NULL,0, NULL}};
-    XrXirFunctionIdentity identities[3] = {{0,1,0,0,0,0,XR_XIR_NON_MEMBER, 0, 0,.native_callable=0},
-        {0,0,0,0,0,0,XR_XIR_NON_MEMBER, 0, 0,.native_callable=0},{0,0,1,XR_XIR_MEMBER_PRIVATE,0,0,XR_XIR_READ_METHOD, 0, 0,.native_callable=0}};
+    XrXirFunctionIdentity identities[3] = {{.exported=1},
+        {0},{.nominal_owner=1,.member_access=XR_XIR_MEMBER_PRIVATE,.method_kind=XR_XIR_READ_METHOD}};
     XrXirSourceModule source = {"alpha",5,NULL,0,1, 0,XR_XIR_MODULE_FRESH_STORAGE};
     XrXirDeclarations declarations = {.modules=&source, .module_count=1, .functions=identities, .slots=NULL, .slot_count=0, .literals=NULL, .literal_count=0, .root_module=0, .entry_function=0, .implementations=NULL, .map_literals=NULL, .map_literal_count=0};
     XrXirModule module = {XR_XIR_BUILT,functions,3,&declarations,generic,&types,NULL, XR_XIR_PROGRAM, NULL};

@@ -28,30 +28,28 @@ static bool source_error_edge(SourceContext *ctx, SourceValue value) {
     SourceErrorEdge *edge = source_alloc(ctx,1,sizeof(*edge));
     if (!edge || !handler || handler->count >= UINT32_MAX/2)
         return source_fail(ctx,NULL,XR_XIR_BUDGET,"error continuation budget exhausted");
-    bool leaving = body->frontier != handler->frontier;
-    bool crosses_scope = false;
-    for (SourceTaskScope *scope=ctx->task_scope; scope; scope=scope->parent) {
-        if (!source_request_poll(ctx,NULL)) return false;
-        if (scope->function==ctx->function && scope->frontier>handler->frontier &&
-            scope->frontier<=body->frontier) {
-            crosses_scope=true;
-            break;
-        }
-    }
-    uint32_t producer=body->count;
-    if(!source_recipe_append(ctx,(XrXirInstruction){leaving ? XR_XIR_CLEANUP_ERROR : XR_XIR_JUMP,
-        XR_XIR_UNIT,{leaving ? value.id : 0},{0},leaving ? handler->frontier : 0,{0}},NULL))return false;
-    uint32_t source=value.id;
-    if (crosses_scope) {
-        body->recipes[producer].instruction.targets[0]=body->block_count;
+    uint32_t producer=body->count,source=value.id;
+    /* The cleanups go between the two blocks. They cannot replace the error,
+     * so the handler receives the value that was thrown. */
+    if (!source_leave(ctx,body->block_count,handler->frontier)) return false;
+    body->recipes[producer].error=value.id+1;
+    if (body->recipes[producer].leave) {
         uint32_t frontier=body->frontier;body->frontier=handler->frontier;
         bool ok=begin_block(ctx);body->frontier=frontier;if(!ok)return false;
-        if(!source_recipe_append(ctx,(XrXirInstruction){XR_XIR_INVOKE_ERROR,
-            XR_XIR_ERROR,{0},{0},producer,{0}},&value))return false;
-        if(!source_recipe_append(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{0},0,{0}},NULL))return false;
+        if(!source_recipe_append(ctx,(XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT},NULL))return false;
+        body->recipes[producer+1].crosses=true;
     }
     *edge=(SourceErrorEdge){handler->edges,body->current_block.identity,body->count-1,value,UINT32_MAX,source,producer};
     handler->edges=edge;++handler->count;return true;
+}
+/* Ends the block for an error that no clause of this function takes. A cleanup
+ * lets no error out, so there the block cannot run. It must not end the
+ * function, because the exit that runs the cleanup continues behind it. */
+static bool source_error_leaves(SourceContext *ctx, SourceValue error) {
+    XrXirInstruction end = {.op=XR_XIR_THROW,.type=XR_XIR_UNIT,.args={error.id}};
+    if (ctx->bodies[ctx->function].cleanup_depth)
+        end = (XrXirInstruction){.op=XR_XIR_MATCH_FAIL,.type=XR_XIR_UNIT};
+    return source_recipe_append(ctx, end, NULL);
 }
 static bool source_call_recipe_append(SourceContext *ctx,XrXirInstruction op,SourceValue *result) {
     if (!source_recipe_append(ctx,op,result)) return false;

@@ -71,7 +71,7 @@ static XrXirStatus implementation_read_owner(const XrXirModule *module, uint32_t
     const XrXirFunctionIdentity *identity = &declarations->functions[function];
     const XrXirNominalDeclaration *owner = &table->declarations[nominal];
     if (identity->nominal_owner != nominal+1 || identity->method_kind != XR_XIR_READ_METHOD ||
-        identity->member_access != XR_XIR_MEMBER_PUBLIC || identity->cleanup_owner ||
+        identity->member_access != XR_XIR_MEMBER_PUBLIC || 
         identity->exported != owner->exported)
         return XR_XIR_BAD_TYPE;
     if (identity->module >= declarations->module_count) return XR_XIR_BAD_STRUCTURE;

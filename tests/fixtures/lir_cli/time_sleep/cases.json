@@ -33,6 +33,15 @@
     "stdout": "3\n2\n",
     "stderr": ""
   },
+  "repeated_wait_captures": {
+    "exit": 0,
+    "stdout": "true\n",
+    "stderr": "",
+    "c_count": {
+      "captures[0].previous == captures[0].next && captures[1].previous == captures[1].next ?": 1,
+      "xrt_native_task_park_captures(": 1
+    }
+  },
   "bounds": {
     "exit": 0,
     "stdout": "0\n2\n2\n2\ntimed out\n2\ntimed out\n2\ntimed out\n2\n9\n9\n",

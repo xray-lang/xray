@@ -282,7 +282,7 @@ static void check_stats(XrtBillingOwner *billing, XrtBillingStats before) {
     CHECK(before.bytes == after.bytes && before.blocks == after.blocks);
 }
 
-static void guarded_string_clock_failure(Fixture *f) {
+static void string_clock_failure(Fixture *f) {
     size_t owned = 0;
     XrtValuePlanSpec spec = {.kind=XRT_VALUE_STRING,.size=sizeof(XrtManagedHeader *),
         .alignment=_Alignof(XrtManagedHeader *),.owned_count=1,.owned_offsets=&owned};
@@ -296,15 +296,14 @@ static void guarded_string_clock_failure(Fixture *f) {
         if (!vm_death_enter(__func__, __LINE__, rewind + 1, "-",
             "xray: host clock monotonic read failed at timer.xr:1:1\n")) continue;
         XrtChannelI64Wait wait = {0};
-        XrtChannelStringResult answer;
-        XrtChannelSendFailure failure;
         f->now = rewind ? good : 0;
-        bool failed = xrt_native_channel_string_recv_timeout_guard(pair.receiver, 9, &wait, &answer, &failure, 1);
-        CHECK(!failed && wait.ready);
+        (void)xrt_native_channel_string_recv_timeout_begin_status(pair.receiver, 9, &wait, 1);
+        CHECK(xrt_exec_current()->status == XRT_STATUS_OK && wait.ready);
         if (rewind) f->now -= MS;
         XrtTaskResult ready = {0};
         OK(xrt_sched_await(f->scheduler, wait.ready, &ready));
-        (void)xrt_native_channel_string_recv_timeout_guard_resume(&wait, ready, &answer, &failure, 1);
+        CHECK(!xrt_native_task_result_status(ready, 1));
+        (void)xrt_native_channel_string_timed_finish_status(&wait, 1);
         CHECK(false);
     }
     f->now = good;
@@ -342,7 +341,7 @@ static void virtual_cases(void *context) {
     f->scheduler = xrt_execution_tasks(); f->now = 10 * MS;
     OK(xrt_sched_timer_clock(f->scheduler, (XrtTimerClock){simulated_now, simulated_sleep, f}));
     test_operations(f); facade_channel_timeout(f); test_select(f); facade_positive_wait_budget(f);
-    facade_wakeup_retry(f); test_clock_failure(f); guarded_string_clock_failure(f); test_reuse_and_shutdown(f);
+    facade_wakeup_retry(f); test_clock_failure(f); string_clock_failure(f); test_reuse_and_shutdown(f);
 }
 typedef struct TimedFrame {
     Fixture *fixture;
@@ -388,7 +387,7 @@ static void real_wait(void *context) {
     pair_drop(f);
 }
 void channel_timeout_cases(const XrtChannelTypes *types, XrtValuePlan *element, int argc, char **argv) {
-    if (vm_death_child(argc,argv) && strcmp(vm_death_name,"guarded_string_clock_failure")) return;
+    if (vm_death_child(argc,argv) && strcmp(vm_death_name,"string_clock_failure")) return;
     Fixture fixture = {.types=types, .element=element};
     XrtSourceLocation location = {.path="timer.xr", .path_length=8, .line=1, .column=1};
     XrtLocationOwner *locations = NULL;

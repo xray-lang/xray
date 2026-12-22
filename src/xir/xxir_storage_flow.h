@@ -224,7 +224,6 @@ XR_FUNC XrXirStatus xir_storage_flow_environment(const XirStorageFlow *,
  * identity independently of contents. Queries may append numeric aux values. */
 XR_FUNC XrXirStatus xir_storage_flow_contents(XirStorageFlow *, uint32_t function,
     uint32_t instruction, uint32_t handle, uint32_t *value);
-/* NORMAL after RETURN includes its actual LIFO cleanup effects. */
 XR_FUNC XrXirStatus xir_storage_flow_contents_at(XirStorageFlow *, uint32_t function,
     uint32_t instruction, uint32_t handle, XirStoragePointKind, uint32_t *value);
 /* HIR supplies publication events. These transport exposure through the same

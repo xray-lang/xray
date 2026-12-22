@@ -1,0 +1,24 @@
+class Res {
+    private _open: bool
+
+    init() {
+        this._open = true
+    }
+
+    close() {
+        this._open = false
+        print("close")
+    }
+}
+
+class User {
+    run() -> i64 {
+        const r = Res()
+        defer {
+            r.close()
+        }
+        return 1
+    }
+}
+
+print(User().run())

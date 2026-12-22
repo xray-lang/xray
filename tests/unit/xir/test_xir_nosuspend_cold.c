@@ -92,7 +92,7 @@ static void assert_promises(const XrXirModule *module) {
 
 static bool wire_identity(const uint8_t *bytes, const XrXirFunctionIdentity *identity) {
     const uint32_t expected[] = {identity->module, identity->exported, identity->nominal_owner,
-        identity->member_access, identity->cleanup_owner, identity->promises, identity->method_kind,
+        identity->member_access, identity->promises, identity->method_kind,
         identity->test_role, identity->test_timeout_milliseconds, identity->native_callable,
         identity->capture_owner, identity->capture_count, identity->test_panic_code};
     for (size_t n = 0; n < sizeof(expected) / sizeof(*expected); ++n)
@@ -101,7 +101,7 @@ static bool wire_identity(const uint8_t *bytes, const XrXirFunctionIdentity *ide
 }
 
 static size_t identity_table(const XrXirCheckedPacket *packet, const XrXirModule *module) {
-    const size_t row = 52;
+    const size_t row = 48;
     CHECK(packet->length >= 64 && module->function_count <= (packet->length - 64) / row);
     size_t found = 0;
     for (size_t n = 64; n <= packet->length - row * module->function_count; ++n) {
@@ -119,11 +119,11 @@ static size_t identity_table(const XrXirCheckedPacket *packet, const XrXirModule
 static void reject_short_identities(const XrXirCompileContext *receiving, XrXirCheckedPacket *packet,
     size_t table, uint32_t functions) {
     /* A forged current header and digest cannot authorize rows lacking the diagnostic field. */
-    CHECK(functions && table <= packet->length && functions <= (packet->length - table) / 52);
+    CHECK(functions && table <= packet->length && functions <= (packet->length - table) / 48);
     uint8_t *rows = packet->bytes + table;
-    for (size_t i = 0; i < functions; ++i) memmove(rows + 48 * i, rows + 52 * i, 48);
-    size_t end = (size_t)functions * 52;
-    memmove(rows + (size_t)functions * 48, rows + end, packet->length - table - end);
+    for (size_t i = 0; i < functions; ++i) memmove(rows + 44 * i, rows + 48 * i, 44);
+    size_t end = (size_t)functions * 48;
+    memmove(rows + (size_t)functions * 44, rows + end, packet->length - table - end);
     packet->length -= (size_t)functions * 4;
     CHECK(packet->length >= 64 && packet->length <= UINT32_MAX);
     write_u32(packet->bytes + 24, (uint32_t)packet->length - 64);
@@ -131,6 +131,113 @@ static void reject_short_identities(const XrXirCompileContext *receiving, XrXirC
     XrXirArtifact *rejected = NULL;
     XrXirStatus status = xr_xir_compile_checked_read(receiving, packet->bytes, packet->length, &rejected, NULL);
     CHECK(status == XR_XIR_BAD_STRUCTURE && !rejected);
+}
+
+/* A generator may be given up where nothing can wait, so none of its cleanups
+ * suspends or creates a task. Every exit has its own copy of a cleanup; the one
+ * diagnostic names the innermost defer statement. A cancelled wait also leaves
+ * a function, so a value that it consumed is gone for the cleanup behind it.
+ * So does the deadline of a test, wherever a loop closes. A function that
+ * promises not to suspend runs its cleanups without a cancellation, so only the
+ * values that a cleanup finds at a real exit count for that promise. */
+static void cleanup_waits(const char *root, const XrModuleIdentityAuthority *authority) {
+#define CHILD "fn child() -> i64 { return 1 }\n"
+#define VALUES "fn values() -> Iterator<i64> {\n"
+#define RUN "fn run(cb: fn()) { cb() }\n"
+#define OPEN "export class Res { size() -> i64 { return 1 } }\n"
+#define SLOW "class Slow extends Res { override size() -> i64 { Coro.yield(); return 2 } }\n"
+#define KINDS "fn slow() -> i64 { Coro.yield(); return 9 }\nfn quick() -> i64 { return 7 }\n" \
+    "fn call(cb: fn() -> i64) -> i64 { return cb() }\n"
+#define TIMED "fn take(d: move Array<i64>) {}\n@test(timeout: 9)\nfn work() {\n"
+#define PLAIN "fn take(d: move Array<i64>) {}\n\nfn work() {\n"
+#define DATA " var data = [1]\n defer { print(len(data)) }\n"
+#define E0392 "E0392: defer may suspend or create a task"
+#define E0396 "E0396: 'data' used after move, on at least one path (moved at line 4)"
+#define E0396_TIMED "E0396: 'data' used after move, on at least one path (moved at line 6)"
+#define PROMISE "declared no_suspend function may suspend or call an unqualified callable. " \
+    "Reason probe -> slow (suspending operation)"
+    static const struct {
+        const char *text;
+        int line, column;
+        const char *message; /* NULL for a program that is accepted. */
+    } cases[] = {
+        {VALUES " defer { Coro.yield() }\n yield 1\n yield 2\n}\n", 2, 2, E0392},
+        {VALUES " { defer { Coro.yield() }; print(1) }\n yield 1\n}\n", 2, 4, E0392},
+        {VALUES " var n = 0\n defer { Coro.yield() }\n while (true) { n = n + 1; yield n }\n}\n", 3, 2, E0392},
+        {"enum Bad { No }\nfn values() -> Iterator<i64, Bad> {\n yield 1\n { defer { Coro.yield() }; throw Bad.No }\n}\n",
+            4, 4, E0392},
+        {CHILD VALUES " defer {\n  defer { const task = go child() }\n }\n yield 1\n}\n", 4, 3, E0392},
+        {CHILD VALUES " { defer { const task = go child() }; print(1) }\n yield 1\n}\n", 3, 4, E0392},
+        {"fn pause() { Coro.yield() }\n" VALUES " defer { print(1) }\n defer { pause() }\n yield 1\n}\n", 4, 2, E0392},
+        {CHILD "fn start() { const task = go child() }\n" VALUES " defer { start() }\n yield 1\n}\n", 4, 2, E0392},
+        {CHILD RUN VALUES " defer { run(fn() { const task = go child() }) }\n yield 1\n}\n", 4, 2, E0392},
+        {RUN VALUES " defer { run(fn() { Coro.yield() }) }\n Coro.yield()\n yield 1\n}\n", 3, 2,
+            E0392 ". Reason $generator_function2 via run parameter `cb` -> $closure3 (suspending operation)"},
+        {"fn values(cb: escaping fn()) -> Iterator<i64> {\n defer { cb() }\n yield 1\n}\n", 2, 2, E0392},
+        {"fn values(cbs: Array<fn()>) -> Iterator<i64> {\n defer { cbs[0]() }\n yield 1\n}\n", 2, 2, E0392},
+        {"interface Closer { close() }\nfn values<T: Closer>(c: T) -> Iterator<i64> {\n defer { c.close() }\n yield 1\n}\n",
+            3, 2, E0392},
+        {OPEN SLOW "fn values(r: Res) -> Iterator<i64> {\n defer { print(r.size()) }\n yield 1\n}\n", 4, 2, E0392},
+        {"fn work(cb: fn(move Array<i64>)) {\n var data = [1]\n defer { print(len(data)) }\n cb(move data)\n"
+            " data = [2]\n}\n", 3, 10, E0396},
+        {TIMED DATA " take(move data)\n for (i in 0..3) { print(i) }\n data = [2]\n}\n", 5, 10, E0396_TIMED},
+        {KINDS "nosuspend fn probe() {\n var cb = quick\n defer { print(cb()) }\n cb = slow\n}\n", 6, 2, PROMISE},
+        {KINDS "nosuspend fn probe(flag: bool) {\n var cb = quick\n defer { print(cb()) }\n"
+            " defer { if (flag) { cb = slow; assert(false, \"stop\") }; cb = quick }\n}\n", 0, 0, NULL},
+        {KINDS "nosuspend fn probe(flag: bool) {\n var cb = quick\n defer { print(call(cb)) }\n"
+            " defer { if (flag) { cb = slow; assert(false, \"stop\") }; cb = quick }\n}\n", 0, 0, NULL},
+        {KINDS "nosuspend fn probe() -> i64 {\n var cb = slow\n cb = quick\n return call(cb)\n}\n", 0, 0, NULL},
+        {KINDS "nosuspend fn probe() -> i64 {\n var cb = slow\n cb = quick\n return cb()\n}\n", 0, 0, NULL},
+        {PLAIN DATA " take(move data)\n for (i in 0..3) { print(i) }\n data = [2]\n}\n", 0, 0, NULL},
+        {TIMED DATA " for (i in 0..3) { take(move data); data = [2] }\n}\n", 0, 0, NULL},
+        {OPEN "fn work(r: Res) {\n defer { print(r.size()) }\n Coro.yield()\n}\n", 0, 0, NULL},
+        {OPEN "fn values(r: Res) -> Iterator<i64> {\n defer { print(r.size()) }\n yield 1\n}\n", 0, 0, NULL},
+        {"fn values(cb: escaping nosuspend fn()) -> Iterator<i64> {\n defer { cb() }\n yield 1\n}\n", 0, 0, NULL},
+        {RUN VALUES " defer { run(fn() { print(1) }) }\n Coro.yield()\n yield 1\n}\n", 0, 0, NULL},
+        {CHILD VALUES " scope { go child(); Coro.yield() }\n yield 1\n}\n", 0, 0, NULL},
+        {CHILD "enum Bad { No }\nfn values(n: i64) -> Iterator<i64, Bad> {\n"
+            " scope { go child(); if (n > 0) { throw Bad.No } }\n yield 1\n}\n", 0, 0, NULL},
+        {CHILD "fn work() { defer { const task = go child() }; Coro.yield() }\n", 0, 0, NULL},
+        {VALUES " const wait = fn() { defer { Coro.yield() }; print(1) }\n yield 1\n}\n", 0, 0, NULL},
+        {"fn work(cb: nosuspend fn(move Array<i64>)) {\n var data = [1]\n defer { print(len(data)) }\n"
+            " cb(move data)\n data = [2]\n}\n", 0, 0, NULL}
+    };
+#undef CHILD
+#undef VALUES
+#undef RUN
+#undef OPEN
+#undef SLOW
+#undef KINDS
+#undef TIMED
+#undef PLAIN
+#undef DATA
+#undef E0392
+#undef E0396
+#undef E0396_TIMED
+#undef PROMISE
+    XrXirCompileContext compile = context_new(), receiving = context_new();
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
+        XrXirSourceResult result = {0};
+        XrXirSourceDiagnostic diagnostic = {0};
+        XrXirStatus status = check_text(&compile, root, authority, "cleanup.xr", cases[i].text, XR_XIR_PROGRAM,
+            NULL, &result, &diagnostic);
+        const char *expected = cases[i].message ? cases[i].message : "";
+        if (diagnostic.line != cases[i].line || diagnostic.column != cases[i].column || strcmp(diagnostic.message, expected))
+            fprintf(stderr, "cleanup %zu: %u %d:%d %s\n", i, (unsigned)status, diagnostic.line, diagnostic.column,
+                diagnostic.message);
+        CHECK(diagnostic.line == cases[i].line && diagnostic.column == cases[i].column);
+        CHECK(!strcmp(diagnostic.message, expected) && (status == XR_XIR_OK) == !cases[i].message);
+        if (status != XR_XIR_OK) continue;
+        XrXirCheckedPacket packet = {0};
+        XrXirArtifact *checked = NULL;
+        CHECK(xr_xir_compile_checked_write(result.checked, &packet, NULL) == XR_XIR_OK);
+        CHECK(xr_xir_compile_checked_read(&receiving, packet.bytes, packet.length, &checked, NULL) == XR_XIR_OK);
+        xr_xir_compile_artifact_free(checked);
+        xr_xir_compile_checked_packet_free(&packet);
+        xr_xir_compile_source_result_free(&result);
+    }
+    xr_compile_resources_release(receiving.resources);
+    xr_compile_resources_release(compile.resources);
 }
 
 static void expectation_signatures(const char *root, const XrModuleIdentityAuthority *authority) {
@@ -219,6 +326,76 @@ static void expectation_signatures(const char *root, const XrModuleIdentityAutho
     xr_xir_compile_source_result_free(&result);
     xr_compile_resources_release(compile.resources);
 }
+/* A test with a deadline can stop where a loop closes, so whatever is open
+ * there has an unwind tree. The same loop in another function has none, and a
+ * packet cannot trade the one for the other. The deadline is no suspension: the
+ * first of these tests keeps its promise. */
+static void timed_test_trees(const char *root, const XrModuleIdentityAuthority *authority) {
+#define LOOP " var n = 0\n defer { print(n) }\n while (n < 9) { n = n + 1 }\n}\n"
+#define CHILDREN "{\n for (i in 0..3) { scope { go child(); print(i) } }\n}\n"
+    static const char source[] = "fn child() -> i64 { return 1 }\n"
+        "@test(timeout: 17)\nnosuspend fn cleans() {\n" LOOP "@test\nfn plainly() {\n" LOOP
+        "@test(timeout: 17)\nfn joins() " CHILDREN "@test\nfn together() " CHILDREN
+        "@test(timeout: 17)\nfn nothing() { while (true) { print(1) } }\n";
+#undef LOOP
+#undef CHILDREN
+    static const struct { const char *name; bool timed, open; XrXirOp entry; } tests[] = {
+        {"cleans", true, true, XR_XIR_CLEANUP_ENTER}, {"plainly", false, true, XR_XIR_CLEANUP_ENTER},
+        {"joins", true, true, XR_XIR_SCOPE_JOIN}, {"together", false, true, XR_XIR_SCOPE_JOIN},
+        {"nothing", true, false, XR_XIR_UNWIND}};
+    enum { TESTS = sizeof(tests) / sizeof(*tests) };
+    XrXirCompileContext compile = context_new();
+    XrXirSourceResult result = {0};
+    XrXirSourceDiagnostic diagnostic = {0};
+    XrXirStatus status = check_text(&compile, root, authority, "timed.xr", source, XR_XIR_PROGRAM,
+        NULL, &result, &diagnostic);
+    if (status != XR_XIR_OK) fprintf(stderr, "timed tests %u: %s\n", (unsigned)status, diagnostic.message);
+    CHECK(status == XR_XIR_OK);
+    const XrXirModule *module = xr_xir_compile_artifact_module(result.checked);
+    uint32_t found[TESTS] = {0}, seen = 0;
+    for (uint32_t f = 0; f < module->function_count; ++f) {
+        const XrXirFunction *function = &module->functions[f];
+        for (uint32_t t = 0; t < TESTS; ++t) {
+            if (function->name_length != strlen(tests[t].name) ||
+                memcmp(function->name, tests[t].name, function->name_length)) continue;
+            found[t] = f;
+            ++seen;
+            uint32_t trees = 0, ends = 0;
+            for (uint32_t i = 0; i < function->instruction_count; ++i)
+                ends += function->instructions[i].op == XR_XIR_UNWIND;
+            for (uint32_t b = 0; b < function->block_count; ++b) {
+                const XrXirBlock *block = &function->blocks[b];
+                if (!block->unwind) continue;
+                XrXirOp entry = function->instructions[function->blocks[block->unwind - 1].first].op;
+                trees += entry == tests[t].entry;
+                CHECK(entry == tests[t].entry || entry == XR_XIR_CLEANUP_ABANDON);
+            }
+            CHECK((trees != 0) == (tests[t].timed && tests[t].open) && ends == (trees != 0));
+        }
+    }
+    CHECK(seen == TESTS);
+    XrXirCheckedPacket packet = {0};
+    XrXirArtifact *checked = NULL;
+    CHECK(xr_xir_compile_checked_write(result.checked, &packet, NULL) == XR_XIR_OK);
+    size_t timeouts = identity_table(&packet, module) + 28;
+    for (uint32_t t = 0; t < TESTS; ++t) {
+        uint8_t *field = packet.bytes + timeouts + 48u * found[t];
+        write_u32(field, tests[t].timed ? 0 : 17);
+        update_packet_digest(packet.bytes, packet.length);
+        status = xr_xir_compile_checked_read(&compile, packet.bytes, packet.length, &checked, NULL);
+        /* Only the frontend knows of a cleanup that has not begun. */
+        bool refused = tests[t].open && (tests[t].timed || tests[t].entry == XR_XIR_SCOPE_JOIN);
+        XrXirStatus expected = refused ? XR_XIR_BAD_STRUCTURE : XR_XIR_OK;
+        if (status != expected) fprintf(stderr, "timed test %s: %u\n", tests[t].name, (unsigned)status);
+        CHECK(status == expected);
+        xr_xir_compile_artifact_free(checked);
+        checked = NULL;
+        write_u32(field, tests[t].timed ? 17 : 0);
+    }
+    xr_xir_compile_checked_packet_free(&packet);
+    xr_xir_compile_source_result_free(&result);
+    xr_compile_resources_release(compile.resources);
+}
 static void cold_test_options(const char *root, const XrModuleIdentityAuthority *authority) {
     static const char source[] =
         "@test(panics: \"E0430\")\nfn bounds() { defer { print(9) } }\n"
@@ -241,7 +418,7 @@ static void cold_test_options(const char *root, const XrModuleIdentityAuthority 
     if (status != XR_XIR_OK) fprintf(stderr, "test metadata %u: %s\n", (unsigned)status, diagnostic.message);
     CHECK(status == XR_XIR_OK);
     const XrXirModule *module = xr_xir_compile_artifact_module(result.checked);
-    uint32_t bounds = UINT32_MAX, timed = UINT32_MAX, skip = UINT32_MAX, hook = UINT32_MAX, cleanups = 0;
+    uint32_t bounds = UINT32_MAX, timed = UINT32_MAX, skip = UINT32_MAX, hook = UINT32_MAX;
     for (uint32_t f = 0; f < module->function_count; ++f) {
         const XrXirFunctionIdentity *id = &module->declarations->functions[f];
         if (id->test_panic_code) {
@@ -254,19 +431,20 @@ static void cold_test_options(const char *root, const XrModuleIdentityAuthority 
         } else if (id->test_role == XR_XIR_TEST_ROLE_SKIP) skip = f;
         else if (id->test_role == XR_XIR_TEST_ROLE_BEFORE_EACH) hook = f;
         else CHECK(!id->test_role);
-        if (id->cleanup_owner) {
-            CHECK(!id->test_role && !id->test_panic_code && !id->test_timeout_milliseconds);
-            ++cleanups;
-        }
     }
-    CHECK(bounds != UINT32_MAX && timed != UINT32_MAX && skip != UINT32_MAX && hook != UINT32_MAX && cleanups);
+    CHECK(bounds != UINT32_MAX && timed != UINT32_MAX && skip != UINT32_MAX && hook != UINT32_MAX);
+    /* The initializer, the entry and the five declarations: a deferred body adds no function. */
+    uint32_t own = 0;
+    for (uint32_t f = 0; f < module->function_count; ++f)
+        own += module->declarations->functions[f].module == module->declarations->root_module;
+    CHECK(own == 7);
     XrXirCheckedPacket packet = {0};
     CHECK(xr_xir_compile_checked_write(result.checked, &packet, NULL) == XR_XIR_OK);
-    size_t codes = identity_table(&packet, module) + 48;
+    size_t codes = identity_table(&packet, module) + 44;
     xr_xir_compile_source_result_free(&result);
     xr_compile_resources_release(producer.resources);
     XrXirArtifact *checked = NULL;
-    const size_t offsets[] = {codes + 52u * bounds, codes + 52u * timed, codes + 52u * skip, codes + 52u * hook};
+    const size_t offsets[] = {codes + 48u * bounds, codes + 48u * timed, codes + 48u * skip, codes + 48u * hook};
     XrCompileResourceStats before = {0}, after = {0};
     CHECK(xr_compile_resources_stats(receiving.resources, &before) == XR_COMPILE_RESOURCE_OK);
     for (size_t i = 0; i < sizeof(offsets) / sizeof(offsets[0]); ++i) {
@@ -282,7 +460,7 @@ static void cold_test_options(const char *root, const XrModuleIdentityAuthority 
     }
     update_packet_digest(packet.bytes, packet.length);
     CHECK(xr_xir_compile_checked_read(&receiving, packet.bytes, packet.length, &checked, NULL) == XR_XIR_OK);
-    reject_short_identities(&receiving, &packet, codes - 48, xr_xir_compile_artifact_module(checked)->function_count);
+    reject_short_identities(&receiving, &packet, codes - 44, xr_xir_compile_artifact_module(checked)->function_count);
     memset(packet.bytes, 0xa5, packet.length);
     xr_xir_compile_checked_packet_free(&packet);
     module = xr_xir_compile_artifact_module(checked);
@@ -340,20 +518,20 @@ static void forged_implementation(const char *root, const XrModuleIdentityAuthor
     CHECK(xr_xir_compile_checked_write(result.checked, &packet, NULL) == XR_XIR_OK);
     const XrXirModule *module = xr_xir_compile_artifact_module(result.checked);
     uint32_t base = method(module, false), child = method(module, true);
-    size_t promises = identity_table(&packet, module) + 20;
+    size_t promises = identity_table(&packet, module) + 16;
     xr_xir_compile_source_result_free(&result);
     XrXirArtifact *checked = NULL;
     CHECK(xr_xir_compile_checked_read(receiving, packet.bytes, packet.length, &checked, NULL) == XR_XIR_OK && checked);
     xr_xir_compile_artifact_free(checked);
-    CHECK(read_u32(packet.bytes + promises + 52u * base) == 0 &&
-        read_u32(packet.bytes + promises + 52u * child) == XR_XIR_FUNCTION_OVERRIDE);
-    write_u32(packet.bytes + promises + 52u * base, XR_XIR_FUNCTION_DECLARED_NO_SUSPEND);
+    CHECK(read_u32(packet.bytes + promises + 48u * base) == 0 &&
+        read_u32(packet.bytes + promises + 48u * child) == XR_XIR_FUNCTION_OVERRIDE);
+    write_u32(packet.bytes + promises + 48u * base, XR_XIR_FUNCTION_DECLARED_NO_SUSPEND);
     update_packet_digest(packet.bytes, packet.length);
     expect_refused(receiving, &packet, authority, path, XR_XIR_BAD_STRUCTURE,
         XR_XIR_DIAGNOSTIC_NONE, UINT32_MAX);
-    write_u32(packet.bytes + promises + 52u * base,
+    write_u32(packet.bytes + promises + 48u * base,
         XR_XIR_FUNCTION_DECLARED_NO_SUSPEND | XR_XIR_FUNCTION_NO_SUSPEND);
-    write_u32(packet.bytes + promises + 52u * child,
+    write_u32(packet.bytes + promises + 48u * child,
         XR_XIR_FUNCTION_OVERRIDE | XR_XIR_FUNCTION_NO_SUSPEND);
     update_packet_digest(packet.bytes, packet.length);
     expect_refused(receiving, &packet, authority, path, XR_XIR_BAD_TYPE,
@@ -436,6 +614,8 @@ int main(int argc, char **argv) {
         "print(use(Child(41)))\n";
     XrModuleIdentityAuthority script = {XR_MODULE_IDENTITY_SCRIPT, NULL, root};
     expectation_signatures(root, &script);
+    cleanup_waits(root, &script);
+    timed_test_trees(root, &script);
     cold_test_options(root, &script);
     puts("Expected panic and timeout metadata survive producer retirement and reject forged roles PASS");
     cold_catalog(root, &script, "provider.xr", script_consumer);

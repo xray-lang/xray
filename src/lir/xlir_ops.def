@@ -177,13 +177,8 @@ XR_LIR_OP(BIT_OR, "bit_or", 2)
 XR_LIR_OP(BIT_XOR, "bit_xor", 2)
 XR_LIR_OP(SHL, "shl", 2)
 XR_LIR_OP(SHR, "shr", 2)
-/* A proved zero divisor has drained its active synchronous cleanup frontier. */
-XR_LIR_OP(ARITHMETIC_PANIC, "arithmetic_panic", 0)
 /* Replaces one mutable String or Nullable<String> class field by ordinal. */
 XR_LIR_OP(CLASS_STRING_WRITE, "class_string_write", 2)
-/* One certified cleanup callback closes its captured directory token. The
- * frontier owner observes cancellation after the complete normal exit. */
-XR_LIR_OP(MANAGED_FAILURE, "managed_failure", -1)
 /* A held Array is a sole owner without alias between hold and unhold, so its
  * elements, length and capacity stay valid across the chain. Hold makes a
  * mutable owner unique first; unhold stores the length back. */
@@ -236,17 +231,8 @@ XR_LIR_OP(CHANNEL_RECV_TIMEOUT, "channel_recv_timeout", 2)
 /* A group owns a separate membership reference to each scheduled child.
  * JOIN consumes the lexical group after its single drain (including failures). */
 XR_LIR_OP(SCOPE_BEGIN, "scope_begin", 0)
-XR_LIR_OP(SCOPE_OPEN_FAILED, "scope_open_failed", 1)
-XR_LIR_OP(SCOPE_OPEN_STATUS, "scope_open_status", 1)
-XR_LIR_OP(SCOPE_SUBMIT_FAILED, "scope_submit_failed", 1)
-XR_LIR_OP(SCOPE_RAISE_OPEN, "scope_raise_open", 2)
 XR_LIR_OP(SCOPED_GO, "scoped_go", -1)
 XR_LIR_OP(SCOPE_JOIN, "scope_join", 1)
-XR_LIR_OP(SCOPE_DRAIN_SLEEP, "scope_drain_sleep", 1)
-XR_LIR_OP(SCOPE_DRAIN_SUBMIT, "scope_drain_submit", 1)
-XR_LIR_OP(SCOPE_JOIN_CHECK, "scope_join_check", 1)
-XR_LIR_OP(SCOPE_FINISH_OK, "scope_finish_ok", 1)
-XR_LIR_OP(SCOPE_RAISE_DRAINED, "scope_raise_drained", 1)
 XR_LIR_OP(TASK_WAIT_RESULT, "task_wait_result", 1)
 XR_LIR_OP(TASK_ERROR_EXACT, "task_error_exact", 1)
 XR_LIR_OP(ERROR_SNAPSHOT, "error_snapshot", 1)
@@ -254,8 +240,7 @@ XR_LIR_OP(ERROR_IS, "error_is", 1)
 XR_LIR_OP(ERROR_NARROW, "error_narrow", 1)
 XR_LIR_OP(TASK_POLL, "task_poll", 1)
 XR_LIR_OP(TASK_CANCEL, "task_cancel", 1)
-XR_LIR_OP(TEST_BEGIN_DEADLINE_UNWIND, "test_begin_deadline_unwind", 0)
-XR_LIR_OP(TEST_RAISE_DEADLINE, "test_raise_deadline", 0)
+XR_LIR_OP(TEST_DEADLINE, "test_deadline", 0)
 XR_LIR_OP(ATOMIC_NEW, "atomic_new", 1)
 XR_LIR_OP(ATOMIC_LOAD, "atomic_load", 1)
 XR_LIR_OP(ATOMIC_STORE, "atomic_store", 2)
@@ -264,19 +249,10 @@ XR_LIR_OP(ATOMIC_FETCH_SUB, "atomic_fetch_sub", 2)
 XR_LIR_OP(ATOMIC_SWAP, "atomic_swap", 2)
 XR_LIR_OP(ATOMIC_TOGGLE, "atomic_toggle", 1)
 XR_LIR_OP(ATOMIC_COMPARE_EXCHANGE, "atomic_compare_exchange", 3)
-XR_LIR_OP(CHANNEL_SEND_GUARD, "channel_send_guard", 2)
-XR_LIR_OP(CHANNEL_SEND_RAISE, "channel_send_raise", 0)
 XR_LIR_OP(TASK_LOCAL_LOOKUP, "task_local_lookup", 1)
 XR_LIR_OP(TASK_LOCAL_PUSH, "task_local_push", 2)
 XR_LIR_OP(TASK_LOCAL_POP, "task_local_pop", 0)
-XR_LIR_OP(SLEEP_GUARD, "sleep_guard", -1)
-XR_LIR_OP(SLEEP_RAISE, "sleep_raise", 0)
-/* Borrow literal inputs. Only the normal edge receives a new task owner. */
-XR_LIR_OP(CHECKED_TASK_AGGREGATE, "checked_task_aggregate", -1)
 XR_LIR_OP(TASK_QUERY, "task_query", 0)
-XR_LIR_OP(CHANNEL_RECV_DISCARD_GUARD, "channel_recv_discard_guard", 1)
-XR_LIR_OP(TASK_AWAIT_DISCARD_GUARD, "task_await_discard_guard", 1)
-XR_LIR_OP(TASK_AWAIT_RAISE, "task_await_raise", 1)
 XR_LIR_OP(TASK_TIMEOUT_UNIT, "task_timeout_unit", 2)
 XR_LIR_OP(TASK_TIMEOUT_I64, "task_timeout_i64", 2)
 XR_LIR_OP(TASK_TIMEOUT_ERROR, "task_timeout_error", 2)
@@ -322,17 +298,8 @@ XR_LIR_OP(NET_RESOLVE, "net_resolve", 1)
 XR_LIR_OP(UNICODE_PROPERTY_ID, "unicode_property_id", 1)
 XR_LIR_OP(UNICODE_HAS_PROPERTY, "unicode_has_property", 2)
 XR_LIR_OP(CLASS_ARRAY_SET, "class_array_set", 3)
-/* Certified cleanup body. Borrow its first Class formal and clear the
- * immutable Atomic<Boolean> field with Release. High bits name an optional
- * enclosing immutable Class field, one-based. */
-XR_LIR_OP(CLEANUP_CLASS_BOOL_CLEAR, "cleanup_class_bool_clear", 1)
 XR_LIR_OP(NET_CONNECT, "net_connect", 3)
 XR_LIR_OP(NET_CONN_CODE, "net_conn_code", 1)
-/* Borrow the first Class formal for an i64 read-modify-write. The high
- * bits name its atomic field, the low word names the operation and order. */
-XR_LIR_OP(CLASS_ATOMIC_I64_RMW, "class_atomic_i64_rmw", 2)
-/* An inline i64 optional either produces its scalar or enters a null landing. */
-XR_LIR_OP(CHECKED_NULLABLE_I64_UNWRAP, "checked_nullable_i64_unwrap", 1)
 XR_LIR_OP(NET_CONN_CLOSE, "net_conn_close", 1)
 XR_LIR_OP(NET_LISTEN, "net_listen", 3)
 XR_LIR_OP(NET_LISTENER_PORT, "net_listener_port", 1)
@@ -365,8 +332,6 @@ XR_LIR_OP(BUFFER_PTR_MOVE, "buffer_ptr_move", 3)
 XR_LIR_OP(MEM_FENCE, "mem_fence", 1)
 XR_LIR_OP(HOST_PIPE_READ, "host_pipe_read", 2)
 XR_LIR_OP(HOST_PIPE_WRITE, "host_pipe_write", 2)
-/* Borrow a synchronous Unit callable and the receiver of one verified release defer. */
-XR_LIR_OP(GUARDED_UNIT_CALL, "guarded_unit_call", 2)
 XR_LIR_OP(NET_CONN_SET_DEADLINE, "net_conn_set_deadline", 3)
 XR_LIR_OP(NET_CONN_IS_TLS, "net_conn_is_tls", 1)
 XR_LIR_OP(RUNE_IS_WHITESPACE, "rune_is_whitespace", 1)
@@ -396,22 +361,21 @@ XR_LIR_OP(FAIL_STATUS, "fail_status", 0)
 XR_LIR_OP(FAIL_BR, "fail_br", 1)
 /* Leaves the function with a failure status received from a failure edge. */
 XR_LIR_OP(FAIL_RETURN, "fail_return", 1)
-/* The status after a cleanup fails on a normal or business exit. A normal
- * exit passes constant zero, a business exit its original Error and that
- * Error's metadata literal in bits. An already failing exit is arbitrated
- * by UNWIND_BEGIN/END. */
-XR_LIR_OP(FAIL_DOUBLE, "fail_double", 2)
 /* A business error's propagation runs the cleanup code between enter and
  * leave. A panic there replaces it, and the report of the panic names it.
  * Enter borrows the error; bits names its error metadata literal. */
 XR_LIR_OP(REPLACED_ERROR_ENTER, "replaced_error_enter", 1)
 XR_LIR_OP(REPLACED_ERROR_LEAVE, "replaced_error_leave", 0)
-/* Park the status while running the cleanup calls of its landing. */
+/* Cleanup code that can wait runs with cancellation held back. MASK yields
+ * whether it already was, which UNMASK takes back at the end of that code. */
+XR_LIR_OP(CANCEL_MASK, "cancel_mask", 0)
+XR_LIR_OP(CANCEL_UNMASK, "cancel_unmask", 1)
+/* A failure landing sets its cancellation aside while it runs cleanup code
+ * and delivers it again behind that code. CONTINUE drops a second
+ * cancellation, which reached the cleanup code itself. */
 XR_LIR_OP(UNWIND_BEGIN, "unwind_begin", 0)
+XR_LIR_OP(UNWIND_CONTINUE, "unwind_continue", 0)
 XR_LIR_OP(UNWIND_END, "unwind_end", 0)
-/* The Int result of the task whose discard guard this block's entry passed:
- * the guard proved it completed without failure, so the read cannot fail. */
-XR_LIR_OP(TASK_GUARDED_I64, "task_guarded_i64", 1)
 /* Borrow the running task's binding chain as an i64; the Context made from
  * it retains it. Bind every key of a Context as one group that one
  * TASK_LOCAL_POP removes. */
@@ -424,17 +388,10 @@ XR_LIR_OP(NET_CONN_SHUTDOWN, "net_conn_shutdown", 2)
 XR_LIR_OP(NET_READ_INTO, "net_read_into", 3)
 XR_LIR_OP(NET_SOCKET_FD, "net_socket_fd", 1)
 XR_LIR_OP(HOST_PROCESS_POLL, "host_process_poll", 1)
-/* The optional second operand is the original relative timeout in milliseconds. */
-XR_LIR_OP(CHECKED_STRING_RECV, "checked_string_recv", -1)
 XR_LIR_OP(NET_TLS_PROTOCOL, "net_tls_protocol", 1)
 XR_LIR_OP(HOST_PROCESS_SPAWN, "host_process_spawn", 9)
 XR_LIR_OP(NET_SOCKET_ERRNO, "net_socket_errno", 1)
 XR_LIR_OP(NET_UDP_BIND, "net_udp_bind", 2)
-/* Transfer the submitted Unit owner into its group's single explicit observation. */
-XR_LIR_OP(SCOPE_WATCH_UNIT, "scope_watch_unit", 2)
-XR_LIR_OP(SCOPE_AWAIT_UNIT, "scope_await_unit", 1)
-XR_LIR_OP(SCOPE_WATCH_RESULT, "scope_watch_result", 2)
-XR_LIR_OP(SCOPE_AWAIT_RESULT, "scope_await_result", 1)
 XR_LIR_OP(NET_UDP_MULTICAST_BIND, "net_udp_multicast_bind", 4)
 XR_LIR_OP(NET_UDP_SEND, "net_udp_send", 5)
 XR_LIR_OP(NET_UDP_PEER_HOST, "net_udp_peer_host", 1)
@@ -443,13 +400,9 @@ XR_LIR_OP(CLASS_REFERENCE_CLEAR, "class_reference_clear", 1)
 XR_LIR_OP(CLASS_CELL_DROP, "class_cell_drop", 1)
 XR_LIR_OP(NET_TLS_SERVER_CONTEXT, "net_tls_server_context", 5)
 XR_LIR_OP(CLASS_I64_REF_CALL, "class_i64_ref_call", 1)
-XR_LIR_OP(GUARDED_I64_CALL, "guarded_i64_call", 3)
-XR_LIR_OP(CLEANUP_CLASS_READ_RELEASE, "cleanup_class_read_release", 1)
 XR_LIR_OP(PROTECTED_SLOT_NEW, "protected_slot_new", 1)
 XR_LIR_OP(PROTECTED_SLOT_READ, "protected_slot_read", 1)
 XR_LIR_OP(PROTECTED_I64_CALL, "protected_i64_call", 2)
-XR_LIR_OP(GUARDED_CLASS_SLOT_WRITE, "guarded_class_slot_write", 2)
-XR_LIR_OP(GUARDED_CLASS_SLOT_READ, "guarded_class_slot_read", 1)
 XR_LIR_OP(HOST_FILE_STANDARD, "host_file_standard", 1)
 XR_LIR_OP(HOST_FILE_FLUSH, "host_file_flush", 1)
 XR_LIR_OP(RUNE_IS_LETTER, "rune_is_letter", 1)

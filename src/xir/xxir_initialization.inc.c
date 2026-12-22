@@ -9,7 +9,6 @@
  * KEY CONCEPT:
  *   Detached entries inherit a checkpoint without adding executable control flow.
  */
-#include "xxir_instruction_flow.h"
 typedef struct InitializationNode {
     const XrXirFunction *function;
     const XrXirInstruction *op;
@@ -27,6 +26,9 @@ typedef struct InitializationGraph {
     InitializationNode *nodes;
     InitializationEdge *edges;
     uint32_t view_count, node_count, edge_count;
+    /* One byte for each instruction where a cancelled wait can end, or NULL
+     * while calls that can wait are not told apart from calls that cannot. */
+    const uint8_t *waits;
 } InitializationGraph;
 
 static void initialization_free(InitializationGraph *graph) {
@@ -48,7 +50,7 @@ static XrXirStatus initialization_allocate(InitializationGraph *graph, const XrX
         ++views; nodes += (uint64_t)r->function.instruction_count-r->first_instruction+1;
         if (views>UINT32_MAX || nodes>UINT32_MAX) return XR_XIR_BUDGET;
     }
-    uint64_t edges = nodes*2+views;
+    uint64_t edges = nodes*3+views;
     uint64_t bytes = views*sizeof(*graph->views)+nodes*sizeof(*graph->nodes)+edges*sizeof(*graph->edges);
     if (views>UINT32_MAX || nodes>UINT32_MAX || edges>UINT32_MAX || bytes>SIZE_MAX ||
         !(bytes <= SIZE_MAX)) return XR_XIR_BUDGET;
@@ -98,6 +100,9 @@ static XrXirStatus initialization_connect(InitializationGraph *graph) {
             XrXirStatus status = xr_xir_instruction_flow_visit(function, i, owner,
                 XIR_INSTRUCTION_FLOW_ALL, initialization_successor, &connect);
             if (status != XR_XIR_OK) return status;
+            /* A wait that ends early has not made its result. */
+            if (graph->waits && graph->waits[i] && function->blocks[owner].unwind)
+                initialization_edge(graph, node, function->blocks[function->blocks[owner].unwind-1].first, false);
         }
         if (!view->region) continue;
         const InitializationView *parent=NULL;
@@ -178,8 +183,8 @@ static XrXirStatus initialization_reads(const InitializationGraph *graph, uint32
     return XR_XIR_OK;
 }
 static XrXirStatus initialization_check(const XrXirFunction *function,
-    const XrXirInitializationRegion *regions, VerifyContext *context) {
-    InitializationGraph graph={0}; XrXirStatus status=XR_XIR_OK;
+    const XrXirInitializationRegion *regions, const uint8_t *waits, VerifyContext *context) {
+    InitializationGraph graph={.waits=waits}; XrXirStatus status=XR_XIR_OK;
     for (uint32_t i=0;i<function->instruction_count && status==XR_XIR_OK;++i) {
 
         if (function->instructions[i].op!=XR_XIR_LOCAL_UNINIT) continue;
@@ -200,7 +205,7 @@ XrXirStatus xr_xir_compile_initialization_check(const XrXirCompileContext *compi
     if (diagnostic) *diagnostic=(XrXirDiagnostic){XR_XIR_BAD_STRUCTURE,function,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     if (!module || !module->functions || function>=module->function_count || !remaining) return XR_XIR_BAD_STRUCTURE;
     VerifyContext context={*remaining,{XR_XIR_OK,function,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0},module,{remaining->resources,NULL},{remaining->resources,NULL,0},NULL,0,false,NULL,NULL,{0},{0}};
-    XrXirStatus status=initialization_check(&module->functions[function],regions,&context);
+    XrXirStatus status=initialization_check(&module->functions[function],regions,NULL,&context);
     *remaining=context.remaining;
     context.location.status=status;
     if (diagnostic) *diagnostic=context.location;

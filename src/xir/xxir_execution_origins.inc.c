@@ -271,7 +271,7 @@ static bool execution_origin_incoming(ExecutionOriginWalk *walk, const EffectChe
             XirStorageApplication app = storage->applications[a];
             if (app.context_only) continue;
             if (app.kind == XIR_EXECUTION_CALLBACK_ENTRY || app.outcome != XIR_EXECUTION_NORMAL ||
-                (app.protocol != 2 && app.kind != XIR_EXECUTION_CLEANUP_USE)) continue;
+                app.protocol != 2) continue;
             if (app.target >= roots->functions) {walk->status = XR_XIR_BAD_STRUCTURE; return false;}
             entries->next_application[a] = entries->incoming[app.target]; entries->incoming[app.target] = a;
         }
