@@ -24,7 +24,7 @@ def vectors(source):
     rows = re.findall(r'^XIR_FLOAT_FORMAT\(64, UINT64_C\(0x([0-9a-f]{16})\), "([^"]+)"\)',
                       data.decode('ascii'), re.M)
     assert len(rows) == 290
-    return '\n'.join('{UINT64_C(0x' + bits + '),' + json.dumps(text) + '},' for bits, text in rows)
+    return ''.join('{UINT64_C(0x' + bits + '),' + json.dumps(text) + '},\n' for bits, text in rows)
 
 
 def adapter(public=False, cpp=False):

@@ -37,6 +37,8 @@ def main() -> int:
         poison_digest = hashlib.sha256(poison.read_bytes()).hexdigest()
         env = dict(os.environ, XRAY_STDLIB_PATH=str(stdlib), NO_COLOR='1')
         hidden = dict(env, PATH=str(output / 'no-C-provider'))
+        # Without a PATH the sanitizer runtime reports that it finds no symbolizer.
+        hidden['ASAN_OPTIONS'] = ':'.join(filter(None, (env.get('ASAN_OPTIONS'), 'symbolize=0')))
         cases = [
             ('nominal', 'import "std/io/output" as Lib\nenum User { Ready, Done }\n'
              'fn emit<T>(value:T)->T { Lib.writeStdout("A\\0B"); return value }\n'

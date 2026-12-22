@@ -59,8 +59,8 @@ def main():
     vectors = Path(__file__).with_name('f64_negate_vectors.def').read_text(encoding='ascii')
     rows = re.findall(r'XR_FNEG\(([0-9a-f]{16}), ([0-9a-f]{16})\)', vectors)
     assert len(rows) == 21
-    (work / 'vectors.h').write_text('\n'.join(
-        '{UINT64_C(0x' + source + '),UINT64_C(0x' + expected + ')},' for source, expected in rows),
+    (work / 'vectors.h').write_text(''.join(
+        '{UINT64_C(0x' + source + '),UINT64_C(0x' + expected + ')},\n' for source, expected in rows),
         encoding='ascii')
     (work / 'adapter.c').write_text(r'''#include <stdint.h>
 #include <inttypes.h>

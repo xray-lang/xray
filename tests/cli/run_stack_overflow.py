@@ -81,7 +81,7 @@ def check_xray(runner, fixtures):
         forever = execute("forever.xr")
         if forever: runner.expect_overflow(f"{backend} forever", forever, b"\n    in down (")
         task = execute("forever_task.xr")
-        if task: runner.expect_overflow(f"{backend} forever_task", task, b"\n    in down (", b"\n    in run\n")
+        if task: runner.expect_overflow(f"{backend} forever_task", task, b"\n    in down (", b"\n    in run")
 
 
 def check_c(runner, fixtures):

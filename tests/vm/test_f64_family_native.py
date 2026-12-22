@@ -166,8 +166,8 @@ def main():
     assert len(rows) == 6432
     rows = [x for x in rows if x[0] == '64'];assert len(rows) == 3216
     operations = {'ADD': 0, 'SUBTRACT': 1, 'MULTIPLY': 2, 'DIVIDE': 3}
-    arithmetic = '\n'.join('{' + str(operations[op]) + ',' + ','.join(
-        'UINT64_C(0x' + value + ')' for value in (left, right, expected)) + '},'
+    arithmetic = ''.join('{' + str(operations[op]) + ',' + ','.join(
+        'UINT64_C(0x' + value + ')' for value in (left, right, expected)) + '},\n'
         for _, op, left, right, expected in rows)
     generated_arithmetic = (work / 'arithmetic.c').read_text(encoding="utf-8")
     assert re.search(r'v[0-9]+ = (?:v|p)[0-9]+ \* (?:v|p)[0-9]+;', generated_arithmetic)
@@ -175,7 +175,7 @@ def main():
     assert 'xrt_f64_multiply(' not in generated_arithmetic and 'xrt_f64_subtract(' not in generated_arithmetic
     values = re.findall(r'XR_F64_VALUE\(([0-9a-f]{16}), (-?\d+)\)',
         Path(__file__).with_name('f64_compare_values.def').read_text(encoding="utf-8"));assert len(values) == 26
-    order = '\n'.join('{UINT64_C(0x' + bits + '),' + rank + '},' for bits, rank in values)
+    order = ''.join('{UINT64_C(0x' + bits + '),' + rank + '},\n' for bits, rank in values)
 
     def flags(cpp=False):
         if args.kind == 'msvc':

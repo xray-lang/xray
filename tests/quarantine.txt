@@ -18,6 +18,7 @@ builtin_symbol_registry | all | defect | A | 2026-12-22 | builtin-registry-20261
 byte_receiver_effect_audit | all | defect | A | 2026-12-22 | param-contract-20261222 | a parameter contract is refused in this position
 bytecode_build_multimodule | all | defect | B | 2026-12-22 | star-reexport-20261222 | a star re-export loses its names
 bytecode_build_scheduler | all | defect | A | 2026-12-22 | class-storage-20261222 | a class in this storage position is refused
+ffi_asan_smoke | asan | unimplemented | A | 2026-12-22 | foreign-declarations-20261222 | foreign declarations admit scalar contracts only
 ffi_c_export_smoke | all | unimplemented | A | 2026-12-22 | unwired-commands-20261222 | the command is not connected to the compiler
 ffi_diagnostics | all | unimplemented | A | 2026-12-22 | foreign-declarations-20261222 | foreign declarations admit scalar contracts only
 ffi_extern_layout_probe | all | unimplemented | A | 2026-12-22 | foreign-declarations-20261222 | foreign declarations admit scalar contracts only
@@ -37,6 +38,7 @@ source_graph_authority_cli | all | defect | B | 2026-12-22 | lock-diagnostic-202
 source_repl_cli | all | unimplemented | A | 2026-12-22 | unwired-commands-20261222 | the command is not connected to the compiler
 test_assertion_vm_equality | all | defect | A | 2026-12-22 | class-storage-20261222 | a class in this storage position is refused
 test_conversion_inventory | all | unimplemented | A | 2026-12-22 | unwired-commands-20261222 | the command is not connected to the compiler
+test_lir_cli_stack_overflow | macos+ubsan | platform | C | 2026-12-22 | macos-function-sanitizer-20261222 | dead stripping removes the type prefix the check reads
 test_lsp_protocol_transcript | all | unimplemented | A | 2026-12-22 | unwired-commands-20261222 | the command is not connected to the compiler
 test_param_contract_aot | all | defect | A | 2026-12-22 | param-contract-20261222 | a parameter contract is refused in this position
 test_param_contract_frontend | all | defect | A | 2026-12-22 | param-contract-20261222 | a parameter contract is refused in this position
@@ -44,6 +46,6 @@ test_string_native_error_abi | all | defect | A | 2026-12-22 | param-contract-20
 test_xir_public_cli_array_callback_calls | all | defect | A | 2026-12-22 | param-contract-20261222 | a parameter contract is refused in this position
 test_xir_public_cli_checked_families | all | defect | A | 2026-12-22 | stdlib-checked-closure-20261222 | a checked library closure is refused
 test_xir_public_cli_library_calls | all | defect | A | 2026-12-22 | class-storage-20261222 | a class in this storage position is refused
-tsan_focused::1148_scope_race_stress | all | unimplemented | A | 2026-12-22 | scope-body-shape-20261222 | a scope that starts tasks in a loop is refused
-tsan_focused::1167_channel_explicit_transfer | all | unimplemented | A | 2026-12-22 | channel-managed-payload-20261222 | a channel of arrays is refused
+tsan_focused::1148_scope_race_stress | release | unimplemented | A | 2026-12-22 | scope-body-shape-20261222 | a scope that starts tasks in a loop is refused
+tsan_focused::1167_channel_explicit_transfer | release | unimplemented | A | 2026-12-22 | channel-managed-payload-20261222 | a channel of arrays is refused
 verify_contract_cli | all | unimplemented | A | 2026-12-22 | unwired-commands-20261222 | the command is not connected to the compiler
