@@ -1278,9 +1278,10 @@ static bool lir_home_positions(LirHomeBuilder *b, const XrLirHomeEvent *const *s
                 uint32_t value = instruction.operands[1];
                 const XrLirHomeBinding *binding = &b->homes->bindings[value];
                 XrtValuePlanSpec spec;
-                if (binding->kind != XR_LIR_HOME_BINDING_LOCAL || binding->first_owner == SIZE_MAX ||
+                if ((binding->kind != XR_LIR_HOME_BINDING_PARAMETER &&
+                        (binding->kind != XR_LIR_HOME_BINDING_LOCAL || binding->first_owner == SIZE_MAX)) ||
                     !lir_home_binding_spec(b, binding->type, &spec) || spec.kind != XRT_VALUE_ARRAY_U8)
-                    return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "Net readInto lost its local byte Array home");
+                    return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "Net readInto lost its byte Array binding");
                 /* The wait owns the scratch Array. Only the local binding
                  * needs a home across suspension. */
             }

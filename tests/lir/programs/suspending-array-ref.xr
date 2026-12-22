@@ -1,0 +1,69 @@
+// A suspending function keeps the place of a ref Array parameter across its
+// waits. The caller's Array stays in the caller's parked activation, also
+// when the caller never reads it again, and every push lands there.
+import time
+
+enum FillError { full { length: i64 } }
+
+fn fill(buffer: ref Array<u8>, count: i64) -> i64 {
+    for (i in 0..count) {
+        time.sleep(1)
+        buffer.push(((i + 1) & 255) as u8)
+    }
+    return len(buffer)
+}
+
+fn relay(buffer: ref Array<u8>) -> i64 {
+    const first = fill(ref buffer, 2)
+    buffer.push(100)
+    return first + fill(ref buffer, 3)
+}
+
+fn last() -> i64 {
+    var bytes: Array<u8> = [9, 9, 9]
+    return relay(ref bytes)
+}
+
+fn shared() -> string {
+    var bytes: Array<u8> = [7]
+    const before = bytes
+    const n = fill(ref bytes, 2)
+    return "${n} ${len(before)} ${len(bytes)} ${bytes[2]}"
+}
+
+fn checked(buffer: ref Array<u8>, limit: i64) throws(FillError) -> i64 {
+    while (true) {
+        time.sleep(1)
+        if (len(buffer) >= limit) { throw FillError.full { length: len(buffer) } }
+        buffer.push(1)
+    }
+    return 0
+}
+
+fn caught() -> i64 {
+    var bytes: Array<u8> = []
+    try { return checked(ref bytes, 3) }
+    catch (e) { return len(bytes) * 10 }
+}
+
+fn words(list: ref Array<string>) -> i64 {
+    list.push("a${len(list)}")
+    time.sleep(1)
+    list.push("b${len(list)}")
+    return len(list)
+}
+
+fn names() -> string {
+    var list: Array<string> = []
+    for (i in 0..3) { words(ref list) }
+    return list.join(" ")
+}
+
+print(last())
+print(shared())
+print(caught())
+print(names())
+const a = go last()
+const b = go shared()
+print(await a)
+print(await b)

@@ -8,7 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 
-from test_lir_cli_net_connect import proc, run_product
+from test_lir_cli_net_connect import run_product
 from test_lir_cli_net_tcp_read import confirm_binary
 
 
@@ -32,7 +32,7 @@ export fn verifyRead(port: i64) {
     while (count > 0) {
         assert(len(buffer) == count && buffer.capacity == capacity)
         for (byte in buffer) { print(byte) }
-        count = readInto(conn, ref buffer)
+        count = forward(conn, ref buffer)
     }
     assert(count == 0 && len(buffer) == 0 && buffer.capacity == capacity && __connIoCode(conn) == 0)
     assert(len(snapshot) == 8 && snapshot[0] == 9 as u8 && snapshot[7] == 9 as u8)
@@ -53,14 +53,11 @@ export fn copyTo(input: i64, output: i64) {
     __closeConn(dst)
 }
 
-fn unauthorized(conn: NetConn, buffer: ref Array<u8>) -> i64 {
-    return readInto(conn, ref buffer)
-}
-
-export fn forbidden() {
-    const conn = NetConn(__connectFd("127.0.0.1", 1, time.monotonic() + 1000))
-    var buffer = Array<u8>(8)
-    print(unauthorized(conn, ref buffer))
+fn forward(conn: NetConn, buffer: ref Array<u8>) -> i64 {
+    assert(__connIoCode(conn) == 0)
+    const count = readInto(conn, ref buffer)
+    assert(count == len(buffer))
+    return count
 }
 """
 
@@ -146,12 +143,6 @@ def main():
         for workers in ("1", "4"):
             options = dict(env, XRAY_WORKERS=workers)
             assert paired_peer(xray, workspace, options, False) == paired_peer(xray, workspace, options, True)
-        refused = workspace / "forbidden.xr"
-        refused.write_text("import net\nnet.forbidden()\n", encoding="utf-8", newline="\n")
-        for operation in ("run", "build"):
-            result = proc.run([xray, operation, refused], cwd=workspace, env=env, timeout=30)
-            assert not result.ok and not result.timed_out and result.stdout == b"", result
-            assert b"Net readInto requires a caller-owned local Array<u8> binding" in result.stderr, result
 
 
 if __name__ == "__main__":

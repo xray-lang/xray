@@ -1920,7 +1920,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         if (!owner || f >= owner->function_count || !owner->value_homes || !owner->value_codes ||
             owner->value_homes[f] != homes || owner->value_codes[f] != code ||
             (a.index != XR_NATIVE_CALLABLE_NET_READ_INTO && a.index != XR_NATIVE_CALLABLE_NET_UDP_RECEIVE) ||
-            a.count || a.first || !homes || !binding || binding->kind != XR_LIR_HOME_BINDING_LOCAL ||
+            a.count || a.first || !homes || !binding ||
+            (binding->kind != XR_LIR_HOME_BINDING_LOCAL && binding->kind != XR_LIR_HOME_BINDING_PARAMETER) ||
             !rbc_value_binding_valid(module, code, function, a.other) ||
             rbc_value_kind(module, code, a.other) != XRT_VALUE_ARRAY_U8 ||
             !rbc_value_inline(module, code, a.source, false) ||

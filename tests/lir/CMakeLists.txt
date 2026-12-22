@@ -539,6 +539,15 @@ add_test(NAME lir_sum_types COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/sum-types" ${lir_c_native_options})
 set_tests_properties(lir_sum_types PROPERTIES LABELS "unit;lir;native" TIMEOUT 180)
+add_test(NAME lir_suspending_array_ref COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"
+    --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
+    --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
+    --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
+    --program tests/lir/programs/suspending-array-ref.xr
+    --expect "14,3 1 3 2,30,a0 b1 a2 b3 a4 b5,14,3 1 3 2"
+    --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
+    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/suspending-array-ref" ${lir_c_native_options})
+set_tests_properties(lir_suspending_array_ref PROPERTIES LABELS "unit;lir;vm;native;coroutine;ownership" TIMEOUT 180)
 add_test(NAME lir_sum_solo COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"
     --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"

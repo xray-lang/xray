@@ -6,10 +6,12 @@
 #include "xnative_place.h"
 #include <string.h>
 
+/* The slot belongs to the reading activation or to a caller parked under it. */
 static bool net_read_into_local(XrtPlace place) {
     XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_active());
-    return root && place.frame && !place.external && place.nulls == XRT_PLACE_NONNULL &&
-        xrt_managed_frame_root(place.frame) == root;
+    if (!root || !place.frame || place.external || place.nulls != XRT_PLACE_NONNULL) return false;
+    XrtManagedRoot *owner = xrt_managed_frame_root(place.frame);
+    return !owner || owner == root;
 }
 
 XRAY_API XrtManagedStatus xrt_net_read_into_prepare(XrtNetReadInto *into, XrtPlace place, int64_t maximum) {

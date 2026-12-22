@@ -1961,84 +1961,8 @@ static XrLirArrayOperation lower_task_aggregate(const Lower *c, const XrXirInstr
     if (native == XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN) return XR_LIR_ARRAY_OP_TASK_FIRST;
     return lower_type(c,op->type) == XR_LIR_TASK_ARRAY_I64 ? XR_LIR_ARRAY_OP_TASK_ALL_I64 : XR_LIR_ARRAY_OP_INVALID;
 }
-/* A source wrapper with a ref parameter cannot own the caller's parked Cell.
- * Bypass its frame only for this exact forwarding body in the standard module. */
-static bool lower_net_read_into_wrapper(const XrXirModule *module, uint32_t index) {
-    const XrXirFunctionIdentity *identity = &module->declarations->functions[index];
-    const XrXirFunction *function = &module->functions[index];
-    const XrXirSourceModule *owner = &module->declarations->modules[identity->module];
-    static const char canonical[] = "stdlib-module-v1:module=3:net:path=10:net/net.xr";
-    if (!identity->exported || identity->native_callable || identity->nominal_owner ||
-        identity->capture_owner ||
-        owner->name_length != sizeof(canonical) - 1 || memcmp(owner->name, canonical, sizeof(canonical) - 1) ||
-        function->name_length != 8 || memcmp(function->name, "readInto", 8) ||
-        function->block_count != 1 || function->instruction_count != 2 ||
-        function->parameter_count != 3 || function->result != XR_XIR_I64 ||
-        function->error_type != XR_XIR_NEVER)
-        return false;
-    const XrXirInstruction *call = &function->instructions[0];
-    const XrXirInstruction *ret = &function->instructions[1];
-    if (call->op != XR_XIR_CALL || call->immediate < 0 || (uint64_t)call->immediate >= module->function_count ||
-        call->args[0] != 0 || call->args[1] != 3 || function->operand_count != 3 ||
-        function->operands[0] != 0 || function->operands[1] != 1 || function->operands[2] != 2 ||
-        ret->op != XR_XIR_RETURN || ret->args[0] != 3)
-        return false;
-    const uint32_t target = (uint32_t)call->immediate;
-    const XrXirFunctionIdentity *callee = &module->declarations->functions[target];
-    return callee->module == identity->module && callee->native_callable == XR_NATIVE_CALLABLE_NET_READ_INTO &&
-        xir_native_callable_verify(module, target) == XR_XIR_OK;
-}
-
-/* A forwarding receive computes its deadline, borrows the caller's own Cell
- * for one datagram, then calls ordinary source code to construct its result.
- * Preserve all three checked calls and their order at the borrow site. */
-typedef struct LowerUdpWrapper {
-    uint32_t deadline;
-    uint32_t result;
-} LowerUdpWrapper;
-
-static bool lower_udp_receive_wrapper(const Lower *c, uint32_t index, LowerUdpWrapper *out) {
-    const XrXirModule *m = c->source;
-    const XrXirFunction *f = &m->functions[index];
-    const XrXirFunctionIdentity *id = &m->declarations->functions[index];
-    const XrXirSourceModule *owner = &m->declarations->modules[id->module];
-    static const char canonical[] = "stdlib-module-v1:module=3:net:path=10:net/net.xr";
-    if (!id->exported || id->native_callable || id->nominal_owner || id->capture_owner ||
-        owner->name_length != sizeof(canonical) - 1 || memcmp(owner->name, canonical, sizeof(canonical) - 1) ||
-        f->name_length != 8 || memcmp(f->name, "recvFrom", 8) || f->parameter_count != 3 ||
-        f->error_type != XR_XIR_NEVER || f->block_count != 1 || f->instruction_count != 4 ||
-        f->operand_count != 6)
-        return false;
-    const XrXirInstruction *op = f->instructions;
-    static const uint32_t args[] = {2, 0, 1, 3, 0, 4};
-    if (memcmp(f->operands, args, sizeof(args)) ||
-        op[0].args[0] != 0 || op[0].args[1] != 1 ||
-        op[1].args[0] != 1 || op[1].args[1] != 3 ||
-        op[2].args[0] != 4 || op[2].args[1] != 2 ||
-        op[3].op != XR_XIR_RETURN || op[3].args[0] != 5)
-        return false;
-    for (uint32_t i = 0; i < 3; ++i) {
-        if (op[i].op != XR_XIR_CALL || op[i].immediate < 0 || (uint64_t)op[i].immediate >= m->function_count)
-            return false;
-        const uint32_t callee = (uint32_t)op[i].immediate;
-        const XrXirFunctionIdentity *target = &m->declarations->functions[callee];
-        if (target->module != id->module || (i != 1 &&
-                (target->native_callable || target->nominal_owner || target->capture_owner ||
-                 m->functions[callee].error_type != XR_XIR_NEVER)))
-            return false;
-    }
-    const uint32_t leaf = (uint32_t)op[1].immediate;
-    if (m->declarations->functions[leaf].native_callable != XR_NATIVE_CALLABLE_NET_UDP_RECEIVE ||
-        xir_native_callable_verify(m, leaf) != XR_XIR_OK) return false;
-    *out = (LowerUdpWrapper){(uint32_t)op[0].immediate, (uint32_t)op[2].immediate};
-    return true;
-}
-
 static uint32_t lower_net_wait_target(const Lower *c, uint32_t function) {
     uint32_t id = c->source->declarations->functions[function].native_callable;
-    LowerUdpWrapper wrapper;
-    if (!id && lower_udp_receive_wrapper(c, function, &wrapper)) return XR_NATIVE_CALLABLE_NET_UDP_RECEIVE;
-    if (!id && lower_net_read_into_wrapper(c->source, function)) return XR_NATIVE_CALLABLE_NET_READ_INTO;
     return (id == XR_NATIVE_CALLABLE_NET_ACCEPT || id == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||
             id == XR_NATIVE_CALLABLE_NET_TLS_SERVER_HANDSHAKE_CONTEXT ||
             xir_net_owned_read(id) || xir_net_write(id) || xir_net_udp_send(id) || xir_net_read_into(id)) &&
@@ -3371,12 +3295,9 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
                 return lower_unsupported(c, "Net wait call argument shape");
             if (into) {
                 const uint32_t buffer = f->operands[op->args[0] + 1];
-                if (buffer < f->parameter_count || f->instructions[buffer - f->parameter_count].op != XR_XIR_CELL_NEW)
-                    return lower_unsupported(c, "Net readInto requires a caller-owned local Array<u8> binding");
+                if (buffer >= f->parameter_count && f->instructions[buffer - f->parameter_count].op != XR_XIR_CELL_NEW)
+                    return lower_unsupported(c, "Net readInto requires a local or ref Array<u8> binding");
             }
-            LowerUdpWrapper forwarding;
-            if (net_wait == XR_NATIVE_CALLABLE_NET_UDP_RECEIVE && lower_udp_receive_wrapper(c, callee, &forwarding) &&
-                (!lower_mark(c, forwarding.deadline) || !lower_mark(c, forwarding.result))) return false;
             if (handshake || read || write || into) c->arrays = true;
             if (write && !lower_receive_type(c, c->source->functions[callee].parameters[1])) return false;
             return lower_receive_type(c, wrapper->nominal.fields[0]) && lower_receive_type(c, op->type);
@@ -5634,32 +5555,6 @@ static bool lower_net_wait(LowerFunction *f, uint32_t b, uint32_t i, uint32_t na
         !lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &project, &operands[0]))) return false;
     for (uint32_t p = 1; p < op->args[1]; ++p)
         if (!lower_value(f, inputs[server && p == 1 ? 0 : p], &operands[p])) return false;
-    LowerUdpWrapper forwarding;
-    if (native == XR_NATIVE_CALLABLE_NET_UDP_RECEIVE && lower_udp_receive_wrapper(c, (uint32_t)op->immediate, &forwarding)) {
-        const uint32_t deadline_state = lower_hidden_state(c, forwarding.deadline);
-        const uint32_t result_state = lower_hidden_state(c, forwarding.result);
-        if ((deadline_state || result_state) && !f->state.id)
-            return lower_unsupported(c, "UDP wrapper requires its caller's execution capability");
-        XrLirValue before[] = {operands[2], f->state};
-        XrLirInstruction deadline = {.op=XR_LIR_CALL,.type=XR_LIR_I64,.callee=c->functions[forwarding.deadline],
-            .operands=before,.operand_count=1 + deadline_state,.source=source};
-        XrLirValue limit = {0}, count = {0};
-        if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &deadline, &limit))) return false;
-        /* Only the actual wait can deliver cancellation. */
-        bool landed = lower_can_cancel(f);
-        if (lower_may_cancel(c, forwarding.deadline) &&
-            !lower_fail_edge_forward(f, b, 0, operands, wait.operand_count)) return false;
-        operands[2] = limit;
-        wait.type = XR_LIR_I64;
-        if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &wait, &count))) return false;
-        if (landed && (!lower_fail_edge(f, b, 0) || !lower_value(f, inputs[0], &owner))) return false;
-        XrLirValue pair[] = {owner, count, f->state};
-        XrLirInstruction result = {.op=XR_LIR_CALL,.type=lower_type(c, op->type),.callee=c->functions[forwarding.result],
-            .operands=pair,.operand_count=2 + result_state,.source=source};
-        XrLirValue *value = &f->values[f->source->parameter_count + i];
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &result, value)) &&
-            (!lower_may_cancel(c, forwarding.result) || lower_fail_edge(f, b, value->id));
-    }
     return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &wait,
         &f->values[f->source->parameter_count + i]));
 }

@@ -968,6 +968,25 @@ static const char *c_task_parameter_owner(LirC *c, uint32_t id) {
         c_task_nullable_parameter(c, id) ? ".payload" : NULL;
 }
 
+static uint32_t c_task_local_borrow(LirC *c, uint32_t id, XrLirType type);
+/* The value that WAIT still needs when it completes, although no later
+ * instruction may name it: a fallback, a joined scope, the place a native read publishes
+ * to, or the cell behind the place of a suspending callee's ref Array
+ * formal. The last names a slot of the activation that owns the cell; a
+ * place outside every activation would be the address of a turn's record. */
+static uint32_t c_task_held_operand(LirC *c, const XrLirInstructionView *wait, uint32_t argument) {
+    uint32_t id = wait->operands[argument];
+    if (wait->op == XR_LIR_CHANNEL_RECV_OR) return argument == 1 ? id : 0;
+    if (wait->op == XR_LIR_SCOPE_JOIN) return argument == 0 ? id : 0;
+    if (c_value_type(c, id) != XR_LIR_ARRAY_REF) return 0;
+    if (wait->op == XR_LIR_NET_READ_INTO) return id;
+    if (!c_task_call_site(c, wait)) return 0;
+    uint32_t cell = c_task_local_borrow(c, id, XR_LIR_ARRAY_REF);
+    if (!cell && (!c->homes || !c->homes->bindings || c->homes->bindings[id].kind != XR_LIR_HOME_BINDING_PARAMETER))
+        c_error(c, XR_LIR_C_UNSUPPORTED, "suspending call borrows an Array outside every activation");
+    return cell;
+}
+
 /* An SSA result and a successor's block parameters are defined after the
  * boundary. Edge arguments, including await's carried owners, are read on
  * departure. Compute the live set at the exact resume PC for branched CFGs. */
@@ -1007,8 +1026,10 @@ static bool c_task_branch_spills(LirC *c, const XrLirFunctionData *f, uint32_t s
                 }
                 if (v->result) c_task_live_operand(current, v->result, false);
                 if (c_task_boundary(c, v)) {
-                    if (v->op == XR_LIR_CHANNEL_RECV_OR) c_task_live_operand(current, v->operands[1], true);
-                    if (v->op == XR_LIR_SCOPE_JOIN) c_task_live_operand(current, v->operands[0], true);
+                    for (uint32_t a = 0; a < v->operand_count; ++a) {
+                        uint32_t held = c_task_held_operand(c, v, a);
+                        if (held) c_task_live_operand(current, held, true);
+                    }
                     --pc;
                     memcpy(c->task_spills + (size_t)pc * width, current, width);
                 }
@@ -1037,7 +1058,7 @@ static bool c_task_branch_spills(LirC *c, const XrLirFunctionData *f, uint32_t s
 }
 
 /* Rebuild a local borrow from its cell after reattaching this activation.
- * A parameter or State place may belong to another frame and cannot be saved. */
+ * A State place is the address of a record of this turn and cannot be saved. */
 static uint32_t c_task_local_borrow(LirC *c, uint32_t id, XrLirType type) {
     if (!c->homes || !c->homes->bindings ||
         c->homes->bindings[id].kind != XR_LIR_HOME_BINDING_CELL_BORROW) return 0;
@@ -1161,8 +1182,10 @@ static void c_task_frame(LirC *c) {
             result_calls |= c_direct_step_result_call(c, v) || c_indirect_class_step(c, f, v);
             staged_calls |= c_step_staged_call(c, v);
             if (c_task_boundary(c, v)) ++epoch;
-            if (v->op == XR_LIR_CHANNEL_RECV_OR) c_task_use(c, v->operands[1], epoch);
-            if (v->op == XR_LIR_SCOPE_JOIN) c_task_use(c, v->operands[0], epoch);
+            for (uint32_t a = 0; a < v->operand_count; ++a) {
+                uint32_t held = c_task_held_operand(c, v, a);
+                if (held) c_task_use(c, held, epoch);
+            }
             if (v->result) c->task_live[v->result].birth = epoch;
             for (uint32_t e = 0; e < v->edge_count; ++e) {
                 if (v->edge_count != 1 || v->edges[e].target != b + 2) branched = true;
@@ -1303,11 +1326,14 @@ static void c_task_frame(LirC *c) {
         bool local_row = !c->task_live[id].spilled && !definition && f->values[id - 1].parameter &&
             c_step_value_formal(c, type) && c->homes &&
             !c->homes->values[id].parameter && !c->homes->values[id].landing;
-        /* A continuation only reconstructs places from its own frame. */
-        bool active_ref = !c->task_live[id].spilled &&
+        /* An incoming Array place names a slot of a caller's activation,
+         * which stays parked at the same address until this step ends. */
+        bool caller_place = type == XR_LIR_ARRAY_REF && binding == XR_LIR_HOME_BINDING_PARAMETER;
+        /* A continuation reconstructs every other place from its own frame. */
+        bool active_ref = caller_place || (!c->task_live[id].spilled &&
             (((type == XR_LIR_ARRAY_REF || type == XR_LIR_STRING_REF) &&
               (binding == XR_LIR_HOME_BINDING_PARAMETER || binding == XR_LIR_HOME_BINDING_CELL_BORROW)) ||
-             c_task_local_borrow(c, id, type));
+             c_task_local_borrow(c, id, type)));
         /* The caller owns an incoming value. After a suspension only one
          * whose owners this frame can retain is still live. */
         bool entry_value = c_task_value_parameter(c, id) && (!c->task_live[id].spilled ||
@@ -2229,6 +2255,12 @@ static void c_task_park_handle(LirC *c, const char *wait, uint32_t site) {
 }
 
 /* Reserve the caller chain before handing the live connection to a provider. */
+static void c_net_read_place(LirC *c, uint32_t value) {
+    const XrLirHomeBinding *binding = &c->homes->bindings[value];
+    if (binding->kind == XR_LIR_HOME_BINDING_PARAMETER) c_value(c, value);
+    else c_format(c, "(XrtPlace){.frame=xrl_frame,.slot=%zu,.nulls=XRT_PLACE_NONNULL}", binding->first_owner);
+}
+
 static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     const bool into = v->op == XR_LIR_NET_READ_INTO;
     const bool udp_receive = into && v->bits == XR_NATIVE_CALLABLE_NET_UDP_RECEIVE;
@@ -2256,7 +2288,8 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
         secure_dispatch ? "frame->stream_read.ready" : plain ? "frame->tcp_read.ready" :
         read ? "frame->tls_read.ready" : "frame->tls_handshake.ready";
     const XrLirHomeBinding *binding = into ? &c->homes->bindings[v->operands[1]] : NULL;
-    if (into && (binding->kind != XR_LIR_HOME_BINDING_LOCAL ||
+    const bool lent = into && binding->kind == XR_LIR_HOME_BINDING_PARAMETER;
+    if (into && !lent && (binding->kind != XR_LIR_HOME_BINDING_LOCAL ||
         binding->first_owner >= c->homes->frame.slot_count ||
         binding->offset != c->homes->frame.owned_offsets[binding->first_owner] ||
         binding->first_owner == c->homes->values[v->operands[0]].first_owner)) {
@@ -2304,8 +2337,9 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
     c_task_held_views(c, false);
     c_text(c, "      XrtManagedStatus status = XRT_MANAGED_OK;\n");
     if (into) {
-        c_format(c, "      status = xrt_net_read_into_prepare(&frame->read_into, "
-            "(XrtPlace){.frame=xrl_frame,.slot=%zu,.nulls=XRT_PLACE_NONNULL}, ", binding->first_owner);
+        c_text(c, "      status = xrt_net_read_into_prepare(&frame->read_into, ");
+        c_net_read_place(c, v->operands[1]);
+        c_text(c, ", ");
         if (udp_receive) c_text(c, "INT64_MAX");
         else c_value(c, v->operands[2]);
         c_text(c, ");\n");
@@ -2362,9 +2396,9 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
     if (into) {
         c_text(c, "    ");
         c_value(c, v->result);
-        c_format(c, " = xrt_native_net_%s_into_finish(&frame->%s, &frame->read_into, "
-            "(XrtPlace){.frame=xrl_frame,.slot=%zu,.nulls=XRT_PLACE_NONNULL}, %u);\n",
-            operation, operation, binding->first_owner, site);
+        c_format(c, " = xrt_native_net_%s_into_finish(&frame->%s, &frame->read_into, ", operation, operation);
+        c_net_read_place(c, v->operands[1]);
+        c_format(c, ", %u);\n", site);
         if (!c_failure_status(c)) c_status_leave(c, "    ");
         return;
     }

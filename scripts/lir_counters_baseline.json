@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "counts": {
-    "lower_unsupported_calls": 380,
+    "lower_unsupported_calls": 379,
     "lir_operations": 299,
-    "stdlib_name_comparisons": 15,
+    "stdlib_name_comparisons": 13,
     "other_unsupported_sites": 49
   },
   "reviewed_comparisons": [
@@ -30,9 +30,6 @@
     "src/lir/xlir_c_tasks.inc.c strcmp(prefix,\"xrl_owned_start\")",
     "src/lir/xlir_cell_verify.inc.c memcmp(out,flow.current,flow.count)",
     "src/lir/xlir_error_metadata.inc.c memcmp(metadata->expected+metadata->count,data,length)",
-    "src/lir/xlir_lower.c memcmp(f->operands,args,sizeof(args))",
-    "src/lir/xlir_lower.c memcmp(owner->name,canonical,sizeof(canonical)-1) \"stdlib-module-v1:module=3:net:path=10:net/net.xr\"",
-    "src/lir/xlir_lower.c memcmp(owner->name,canonical,sizeof(canonical)-1) \"stdlib-module-v1:module=3:net:path=10:net/net.xr\"",
     "src/lir/xlir_lower_record_types.inc.c memcmp(description.module.bytes,XR_NATIVE_BUFFER_STORAGE_MODULE,description.module.length)",
     "src/lir/xlir_record_identity.inc.c memcmp(a,b,length)",
     "src/lir/xlir_record_identity.inc.c memcmp(a->module,b->module,a->module_length)",

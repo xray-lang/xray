@@ -546,7 +546,8 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_construct(XrtManagedOps *ops, size_t byt
 }
 XR_FUNCDEF XrtManagedStatus xrt_managed_slot_location(XrtManagedFrame *frame, size_t index,
     XrtManagedSlotLocation *output) {
-    XRT_PROVEN(output && SLOT_ACTIVE(frame, index), "a slot location names a slot of an active frame");
+    /* A parked caller lends its slots to the step it is waiting for. */
+    XRT_PROVEN(output && frame && index < frame->slot_count, "a slot location names a slot of a live frame");
     XrtManagedSlot *slot = &xrt_managed_frame_slots(frame)[index];
     *output = (XrtManagedSlotLocation){frame_owner(frame, slot), NULL, NULL};
     return XRT_MANAGED_OK;

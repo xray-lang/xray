@@ -3637,9 +3637,12 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     {
         const bool into = access.operation == XR_RBC_VALUE_NET_READ_INTO;
         const bool udp = into && access.index == XR_NATIVE_CALLABLE_NET_UDP_RECEIVE;
-        const XrLirHomeBinding *cell = into ? rbc_value_binding(activation->code, access.other) : NULL;
-        const XrtPlace place = into ? (XrtPlace){.frame=activation->frame,.slot=cell->first_owner,
-            .nulls=XRT_PLACE_NONNULL} : (XrtPlace){0};
+        XrtExternalOwner external;
+        XrtPlace place = {0};
+        if (into) {
+            status = rbc_value_binding_place(module, stack, rbc_value_origin(activation, access.other), &external, &place, source);
+            if (status != XRT_MANAGED_OK) break;
+        }
         bool pending = udp ? stack->udp_receive.operation != NULL : stack->tcp_read.request != NULL;
 #ifdef XR_PRODUCT_NET_TLS
         const bool stream = access.operation == XR_RBC_VALUE_NET_STREAM_READ_OWNED || (into && !udp);

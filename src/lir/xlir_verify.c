@@ -559,12 +559,15 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
                 b == XR_LIR_ARRAY && f->values[v->operands[1] - 1].array_element == XR_LIR_U8;
         case XR_LIR_NET_READ_INTO: {
+            /* The caller's own cell, or the place it was given for one. */
             const XrLirValueData *cell = &f->values[v->operands[1] - 1];
             const XrLirInstructionView *origin = xr_lir_internal_value_definition(f, v->operands[1]);
             return v->type == XR_LIR_I64 && (v->bits == XR_NATIVE_CALLABLE_NET_READ_INTO || v->bits == XR_NATIVE_CALLABLE_NET_UDP_RECEIVE) &&
                 v->source.path && v->source.line && v->source.column &&
                 xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
-                b == XR_LIR_ARRAY_CELL && cell->array_element == XR_LIR_U8 && origin && origin->op == XR_LIR_CELL_NEW &&
+                cell->array_element == XR_LIR_U8 &&
+                (b == XR_LIR_ARRAY_REF ? cell->parameter && !cell->block :
+                    b == XR_LIR_ARRAY_CELL && origin && origin->op == XR_LIR_CELL_NEW) &&
                 f->values[v->operands[2] - 1].type == XR_LIR_I64;
         }
         case XR_LIR_NET_TCP_READ_OWNED: case XR_LIR_NET_TLS_READ_OWNED: case XR_LIR_NET_STREAM_READ_OWNED: {
