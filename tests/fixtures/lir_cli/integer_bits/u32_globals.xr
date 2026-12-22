@@ -10,3 +10,4 @@ assign(current + 1)
 print(readCurrent())
 assign('🙂'.toUInt32())
 print(readCurrent())
+// overflow-checks: off

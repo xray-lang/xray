@@ -59,3 +59,4 @@ fn test_int_wrapping_matches_operators() {
     expectEqual(max.wrappingMul(2), max * 2)
     expectEqual((4611686018427387904).wrappingMul(4), 0)
 }
+// overflow-checks: off

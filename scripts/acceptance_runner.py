@@ -16,6 +16,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests/lib"))
 from xraytest import platform, scheduler
+from xraytest.overflow import overflow_checks
 from xray_process import run_child
 import acceptance_inputs as inputs
 import acceptance_refusals as refusals
@@ -235,7 +236,7 @@ def _test_report(record: dict, report: Path, source: Path, root: Path, key: str)
 
 
 def _run(root: Path, row: dict, binary: Path, stdlib: Path, timeout: float, scratch: Path | None,
-         stages: tuple[str, ...], jobs: int) -> dict:
+         stages: tuple[str, ...], jobs: int, checked: bool = False) -> dict:
     key = row["id"]
     result = {field: value for field, value in row.items() if field not in {"text", "test"}}
     result["has_tests"] = row["test"]
@@ -293,6 +294,8 @@ def _run(root: Path, row: dict, binary: Path, stdlib: Path, timeout: float, scra
         if row["test"] or row["group"] in REGRESSION:
             report = work / "tests.json"
             command = [binary, "test", source, "--jobs", "1", "--quiet", "--report", report]
+            if checked:
+                command.insert(2, overflow_checks(Path(source)))
             result["test"] = run("test", command, data=data)
             _test_report(result["test"], report, source, root, key)
         verify_input()
@@ -317,10 +320,10 @@ def run_regression_tests(root: Path, programs: list[dict], xray: Path, *, jobs: 
     """Run only the test stage for a standalone regression assertion check."""
     if any(row["group"] not in REGRESSION for row in programs):
         raise ValueError("non-regression input to the test stage")
-    return _schedule(root, programs, xray, ("test",), jobs, timeout, None, None, None)
+    return _schedule(root, programs, xray, ("test",), jobs, timeout, None, None, None, checked=True)
 
 
-def _schedule(root, programs, xray, stages, jobs, timeout, scratch, stdlib, on_done) -> list[dict]:
+def _schedule(root, programs, xray, stages, jobs, timeout, scratch, stdlib, on_done, *, checked=False) -> list[dict]:
     if type(jobs) is not int or not 1 <= jobs <= 16 or not 0 < timeout <= 30:
         raise ValueError("expected 1..16 jobs and a timeout up to 30 seconds")
     root, xray = root.resolve(strict=True), xray.resolve(strict=True)
@@ -331,7 +334,7 @@ def _schedule(root, programs, xray, stages, jobs, timeout, scratch, stdlib, on_d
     # A per-tag semaphore still allows unrelated link jobs to compete with a timed observation.
     observations, tasks = [], []
     for key, row in rows.items():
-        measure = partial(_run, root, row, xray, library, timeout, scratch, stages, jobs)
+        measure = partial(_run, root, row, xray, library, timeout, scratch, stages, jobs, checked)
         task = scheduler.Task(key, measure, scheduler.RUN if row.get("exclusive") else scheduler.LINK)
         batch = observations if semantics.reviewed(row) else tasks
         batch.append(task)

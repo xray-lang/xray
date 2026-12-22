@@ -12,3 +12,4 @@ print(byteCall(x => x + 125))
 print(shortCall(x => x + 32765))
 print(f(x => x + 2147483645))
 print(unsignedCall(x => x + 65533))
+// overflow-checks: off

@@ -16,3 +16,4 @@ fn test_uint64_unsigned_format_and_compare() {
     expectEqual(high <= all, true)
     expectEqual(high < zero, false)
 }
+// overflow-checks: off

@@ -19,3 +19,4 @@ fn mix64(seq: u64) -> u64 {
 print(hash32(123456))
 print(compound32(123456, 789))
 print(mix64(123456))
+// overflow-checks: off

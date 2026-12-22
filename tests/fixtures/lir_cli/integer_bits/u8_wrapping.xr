@@ -42,3 +42,4 @@ while (count < 300) {
 print(total)
 print(-5 as u8)
 print(300 as u8)
+// overflow-checks: off

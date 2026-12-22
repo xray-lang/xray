@@ -7,3 +7,4 @@ fn f(w: i64, n: i8) {
     print(wide_count, negated, kept, literal)
 }
 f(1, -3)
+// overflow-checks: off

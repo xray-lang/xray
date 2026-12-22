@@ -41,3 +41,4 @@ print(max * 2)
 print(min.abs())
 print(min.toString())
 print(min.toHex())
+// overflow-checks: off

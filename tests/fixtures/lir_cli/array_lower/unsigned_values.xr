@@ -27,3 +27,4 @@ print(narrow(256) as i64)
 print(narrow(-256) as i64)
 const selected=choose(false,words,old_words)
 print(selected[0] as i64)
+// overflow-checks: off

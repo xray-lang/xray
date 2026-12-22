@@ -5,3 +5,4 @@ fn scale() -> i64 { return 4 }
 const SIZE = (comptime scale()) * BASE
 print(SIZE)
 print((0, "field")[SLOT])
+// overflow-checks: off

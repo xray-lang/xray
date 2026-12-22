@@ -279,7 +279,7 @@ class RunnerCommandTest(unittest.TestCase):
                         self.assertNotIn("delete these entries", log.getvalue())
                         self.assertIn("ERROR (vm:", log.getvalue())
 
-    def test_vm_command_is_the_plain_run(self):
+    def test_vm_command_is_the_checked_run(self):
         with tempfile.TemporaryDirectory(prefix="xt_backend_diff_command_vm.") as tmp:
             root = Path(tmp)
             case = root / "case.xr"
@@ -291,7 +291,21 @@ class RunnerCommandTest(unittest.TestCase):
         self.assertEqual(backend.rc, 0)
         self.assertEqual(
             run.call_args.args[0],
-            [Path(sys.executable), "run", case],
+            [Path(sys.executable), "run", "--overflow-checks=panic", case],
+        )
+
+    def test_a_case_about_wrapping_runs_without_overflow_checks(self):
+        with tempfile.TemporaryDirectory(prefix="xt_backend_diff_command_wrap.") as tmp:
+            root = Path(tmp)
+            case = root / "case.xr"
+            case.write_text("print(1)\n// overflow-checks: off\n", encoding="utf-8")
+            result = rbd.proc.ProcResult((), 0, b"1\n", b"", False)
+            with mock.patch.object(rbd.proc, "run", return_value=result) as run:
+                rbd.run_backend(self._config(root), "vm", case, [], b"")
+
+        self.assertEqual(
+            run.call_args.args[0],
+            [Path(sys.executable), "run", "--overflow-checks=off", case],
         )
 
     def test_vm_command_passes_program_arguments_after_the_case(self):
@@ -305,10 +319,10 @@ class RunnerCommandTest(unittest.TestCase):
 
         self.assertEqual(
             run.call_args.args[0],
-            [Path(sys.executable), "run", case, "a", "b"],
+            [Path(sys.executable), "run", "--overflow-checks=panic", case, "a", "b"],
         )
 
-    def test_aot_build_command_is_the_ordinary_build(self):
+    def test_aot_build_command_is_the_checked_build(self):
         with tempfile.TemporaryDirectory(prefix="xt_backend_diff_command_aot.") as tmp:
             root = Path(tmp)
             case = root / "case.xr"
@@ -332,6 +346,7 @@ class RunnerCommandTest(unittest.TestCase):
                 Path(sys.executable),
                 "build",
                 "--native",
+                "--overflow-checks=panic",
                 case,
                 "-o",
                 calls[0][0][-1],

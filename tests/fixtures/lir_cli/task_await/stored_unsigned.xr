@@ -26,3 +26,4 @@ fn trial() {
     print(high(5))
 }
 trial()
+// overflow-checks: off

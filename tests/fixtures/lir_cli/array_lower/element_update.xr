@@ -18,3 +18,4 @@ show(6)
 show(5)
 show(4)
 show(0)
+// overflow-checks: off

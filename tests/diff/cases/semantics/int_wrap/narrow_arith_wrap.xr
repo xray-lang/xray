@@ -63,3 +63,4 @@ print(muli32(100000, 100000))          // 1410065408
 
 print(shlu8(128, 1))                   // 0
 print(shru8(128, 1))                   // 64
+// overflow-checks: off

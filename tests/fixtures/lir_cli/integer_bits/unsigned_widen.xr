@@ -18,3 +18,4 @@ print(from32(to32(32768)), optional(65535))
 print(readHigh())
 verifyBits(32769, 3, 1)
 verifyBits(32769, 3, 16)
+// overflow-checks: off

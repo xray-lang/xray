@@ -9,3 +9,4 @@ word(2147483647, 2)
 half(65535, 65535)
 half(60000, 60000)
 print(mixed(127, 32767), mixed(-128, -32768))
+// overflow-checks: off

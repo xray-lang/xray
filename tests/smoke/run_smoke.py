@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest import lir_refusal, proc
 from xraytest.native_suite import native_suite_command
+from xraytest.overflow import overflow_checks
 from xraytest.toolchain import add_native_sanitizers
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from xray_progress import SINGLE_WORKER_BYTE_CASES, fixed_metrics
@@ -239,7 +240,7 @@ def report_refusals(cases, rows, report=print):
 
 def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
             logs: Path, timeout: float, suites: SuiteCommands | None = None,
-            crypto_suites: CryptoCommands | None = None) -> dict:
+            crypto_suites: CryptoCommands | None = None, checked: bool = False) -> dict:
     source = root / spec.path
     if spec.text is not None:
         source = work / "source.xr"
@@ -247,6 +248,7 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
     source_sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
     commands = []
+    checks = [overflow_checks(source)] if checked else []
 
     def invoke(stage: str, command: list, *, cwd=root, workers: int | None = None) -> proc.ProcResult:
         started_command = time.monotonic()
@@ -265,7 +267,7 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
     if case["mode"] == "build-run":
         executable = work / ("program.exe" if os.name == "nt" else "program")
         stage = "build"
-        result = invoke(stage, [binary, "build", source, "-o", executable])
+        result = invoke(stage, [binary, "build", *checks, source, "-o", executable])
         if result.ok and executable.is_file():
             stage = "run"
             program = [executable]
@@ -277,7 +279,7 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
     else:
         # Historical check labels remain part of the fixed denominator only.
         stage = "run"
-        program = [binary, stage, source]
+        program = [binary, stage, *checks, source]
         result = invoke(stage, program)
     byte_receipt = None
     if stage == "run" and spec.path in SINGLE_WORKER_BYTE_CASES:
@@ -297,7 +299,7 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
         if result.stdout != original_stdout or result.stderr:
             return dict(failure, reason="initializer changed before the known suite gap")
         stage = gap_stage
-        result = invoke(stage, [binary, "test", source])
+        result = invoke(stage, [binary, "test", *checks, source])
     diagnostic = first_diagnostic(result.stderr, root, source, label)
     expected = expected_traces(case, root) or expected_channels(case, root) or rooted_file(root, case["stdout"]).read_bytes()
     receipt = []
@@ -355,6 +357,8 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--timeout", type=float, default=30)
+    parser.add_argument("--overflow-checks", action="store_true",
+                        help="End a program at an integer overflow; its compiler must know the option")
     parser.add_argument("--suite-vm", type=Path, required=True)
     parser.add_argument("--compiler", type=Path, required=True)
     parser.add_argument("--kind", choices=("msvc", "gnu"), required=True)
@@ -407,7 +411,7 @@ def main() -> int:
         logs.mkdir()
         with tempfile.TemporaryDirectory(prefix="case-", dir=output) as directory:
             row = execute(case, sources[case["path"]], binary, root, Path(directory), logs,
-                          args.timeout, suites, crypto_suites)
+                          args.timeout, suites, crypto_suites, args.overflow_checks)
         results.append(row)
         print(f"{row['status'].upper()} {row['id']}: {row['reason']}", flush=True)
     for row in verify_pairs(cases, results) + report_refusals(cases, results):

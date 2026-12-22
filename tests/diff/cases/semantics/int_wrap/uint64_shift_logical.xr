@@ -47,3 +47,4 @@ print(u8top >> 7)                     // 1
 // 常量折叠路径（两操作数均编译期常量）
 var cfold: u64 = ((hi << 32) >> 62)
 print(cfold)                          // 2
+// overflow-checks: off
