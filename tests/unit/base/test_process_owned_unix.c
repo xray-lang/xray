@@ -232,7 +232,8 @@ static void test_release(void) {
         CHECK(close(output[1]) == 0 && !xr_os_io_process_pid(&owner));
         CHECK(xr_os_io_process_start(&owner, &refusal) == XR_OS_IO_OK && !refusal);
         const int64_t pid = xr_os_io_process_pid(&owner);
-        CHECK(pid > 1 && kill((pid_t)pid, 0) == 0);
+        /* Nobody holds the status of a detached child, so it may be gone. */
+        CHECK(pid > 1 && (detached || kill((pid_t)pid, 0) == 0));
         bool closed = false;
         if (detached) {
             XrOsProcessProgress progress = {0};

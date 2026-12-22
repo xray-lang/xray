@@ -1,0 +1,17 @@
+// A body that rewrites a parameter is lowered twice; both copies share the
+// dispatch helper of its polymorphic call.
+class Animal {
+    speak() -> string { return "generic" }
+}
+class Dog extends Animal {
+    override speak() -> string { return "bark" }
+}
+
+fn describe(tag: string, a: Animal) -> string {
+    var t = tag
+    print(a.speak())
+    return t
+}
+
+print(describe("x" + "y", Dog()))
+print(describe("p" + "q", Animal()))

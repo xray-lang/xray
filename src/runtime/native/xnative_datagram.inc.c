@@ -15,7 +15,8 @@ struct XrtDatagram {
     size_t length;
     XrtManagedStatus status;
     XrtDatagramResult result;
-    bool receive, complete, attempted;
+    bool receive, complete;
+    bool attempted; /* The deadline applies to the next attempt. */
 };
 
 static XrtManagedStatus datagram_begin(XrtDatagram **empty, XrtNetPoller *poller,
@@ -56,10 +57,15 @@ static XrtManagedStatus datagram_begin(XrtDatagram **empty, XrtNetPoller *poller
         io->socket = owner->shared_descriptor;
         if (receive) {
             owner->datagram_reader = &io->watch;
-            if (owner->deadlines.read_ms && owner->deadlines.read_ms < io->deadline)
-                io->deadline = owner->deadlines.read_ms;
         } else {
             io->destination = *destination;
+        }
+        /* The call's own timeout allows one attempt. A deadline set on the
+         * socket does not: once it has passed, nothing is transferred. */
+        const uint64_t bound = receive ? owner->deadlines.read_ms : owner->deadlines.write_ms;
+        if (bound && bound < io->deadline) {
+            io->deadline = bound;
+            io->attempted = true;
         }
         io->watch.next = owner->datagrams;
         owner->datagrams = &io->watch;

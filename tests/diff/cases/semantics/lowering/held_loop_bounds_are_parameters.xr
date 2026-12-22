@@ -1,0 +1,17 @@
+// Both loops are bounded by parameters, which no block of the function defines.
+fn fill(n: i64, m: i64) -> i64 {
+    var a: Array<i64> = []
+    var k = 0
+    while (k < 100) { a.push(0); k = k + 1 }
+    var j = 0
+    while (j < n) {
+        var i = 0
+        while (i < m) {
+            a[i] = a[i] + 1
+            i = i + 1
+        }
+        j = j + 1
+    }
+    return a[0]
+}
+print(fill(10, 100))

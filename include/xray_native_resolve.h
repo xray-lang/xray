@@ -8,6 +8,9 @@
 
 #include "xray_native_managed_root.h"
 #include "xray_native_task.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 struct XrtResolveRequest;
 struct XrtStringBacking;
@@ -25,4 +28,7 @@ XRAY_API XrtManagedStatus xrt_native_resolve_begin(const struct XrtStringBacking
 XRAY_API XrtManagedStatus xrt_native_resolve_finish(XrtResolveWait *, XrtManagedHeader **empty);
 XRAY_API void xrt_native_resolve_drop(XrtResolveWait *);
 
+#ifdef __cplusplus
+}
+#endif
 #endif

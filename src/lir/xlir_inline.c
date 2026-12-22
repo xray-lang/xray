@@ -340,6 +340,28 @@ static XrLirOp inline_thread_release(const XrLirModule *m, const XrLirValueData 
     return xr_lir_internal_failure_release(m, value->type);
 }
 
+static bool inline_used_after(const XrLirBlockData *data, uint32_t at, uint32_t id) {
+    for (uint32_t n = at + 1; n < data->instruction_count; ++n) {
+        const XrLirInstructionView *v = &data->instructions[n].view;
+        for (uint32_t a = 0; a < v->operand_count; ++a) if (v->operands[a] == id) return true;
+        for (uint32_t e = 0; e < v->edge_count; ++e)
+            for (uint32_t a = 0; a < v->edges[e].argument_count; ++a)
+                if (v->edges[e].arguments[a] == id) return true;
+    }
+    return false;
+}
+/* Whether the block uses a sum after the call whose String it took before
+ * the call. What is left of such a sum is dropped in the same block and
+ * cannot travel through the blocks of an expansion. */
+static bool inline_splits_taken_sum(const Inliner *c, uint32_t function, uint32_t block, uint32_t call) {
+    const XrLirBlockData *data = &c->input->functions[function - 1].blocks[block - 1];
+    for (uint32_t n = 0; n < call; ++n) {
+        const XrLirInstructionView *v = &data->instructions[n].view;
+        if (v->op == XR_LIR_SUM_TAKE && inline_used_after(data, call, v->operands[0])) return true;
+    }
+    return false;
+}
+
 /* Owners the caller still holds after a call at ordinal call of its block:
  * block parameters and earlier results that a later instruction or an edge of
  * the same block uses. Each block owns its own managed values, so these must
@@ -356,15 +378,7 @@ static uint32_t inline_threads(const Inliner *c, uint32_t function, uint32_t blo
         uint32_t id = k < data->parameter_count ? data->parameters[k] :
             data->instructions[k - data->parameter_count].view.result;
         if (!id || !xr_lir_block_owner_type(c->input, f->values[id - 1].type)) continue;
-        bool used = false;
-        for (uint32_t n = call + 1; n < data->instruction_count && !used; ++n) {
-            const XrLirInstructionView *v = &data->instructions[n].view;
-            for (uint32_t a = 0; a < v->operand_count && !used; ++a) used = v->operands[a] == id;
-            for (uint32_t e = 0; e < v->edge_count && !used; ++e)
-                for (uint32_t a = 0; a < v->edges[e].argument_count && !used; ++a)
-                    used = v->edges[e].arguments[a] == id;
-        }
-        if (!used) continue;
+        if (!inline_used_after(data, call, id)) continue;
         if (releasable && inline_thread_release(c->input, &f->values[id - 1]) == XR_LIR_OP_INVALID)
             *releasable = false;
         if (output) output[count] = id;
@@ -418,6 +432,7 @@ static XrLirStatus inline_plan(InlineBody *b) {
             bool releasable = true;
             uint64_t threads = b->owner->managed ?
                 inline_threads(b->owner, b->source, block + 1, n, NULL, &releasable) : 0;
+            if (b->owner->managed && inline_splits_taken_sum(b->owner, b->source, block + 1, n)) continue;
             /* A callee's failure landing must be able to release the caller's owners. */
             if (callee->failure_edges && b->view.may_suspend && !releasable) continue;
             uint64_t values = callee->view.value_count - callee->view.parameter_count +

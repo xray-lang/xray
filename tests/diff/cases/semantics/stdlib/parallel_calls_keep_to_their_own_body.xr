@@ -1,0 +1,35 @@
+// The body of one parallel call waits at a barrier for a thread that is still
+// inside another call. That thread reaches the barrier after its own call, so
+// it must not run the waiting body while it waits for its own lanes.
+import parallel
+import sys
+
+const gate = try! sys.OsBarrier(2)
+const met = Atomic<i64>(0)
+const sink = Atomic<i64>(0)
+
+fn spin(rounds: i64) -> i64 {
+    var x = rounds
+    for (i in 0..rounds) { x = x ^ (x << 1) + i }
+    return x
+}
+
+fn first(rounds: i64) -> i64 {
+    for (_ in 0..rounds) {
+        try! parallel.forEach(0..2, (i) => { sink.fetchAdd(spin(200 + i * 2000) & 1) }, parallel.Options(2))
+        gate.wait()
+        met.fetchAdd(1)
+    }
+    return rounds
+}
+
+fn second(rounds: i64) -> i64 {
+    for (_ in 0..rounds) {
+        try! parallel.forEach(0..2, (i) => { if (i == 0) { gate.wait() } }, parallel.Options(2))
+    }
+    return rounds
+}
+
+const a = go first(400)
+const b = go second(400)
+print(await a + await b, met.load())

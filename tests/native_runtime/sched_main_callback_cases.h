@@ -198,9 +198,10 @@ static void main_callback_hosted(void *unused) {
     XrtExecutionFailure failure = {0};
     CHECK(!xrt_execution_task_guard(main_callback_uninstall,NULL,&failure));
     CHECK(probe.invoked == 3 && probe.c_returns == 4 && probe.loop.quits == 1);
-    main_callback_probe_finish(&probe,&failure);
+    /* The worker may still be inside its wait on the loop's lock. */
     CHECK(xrt_native_task_await(worker,1).value == 42);
     xrt_native_task_release(worker,1);
+    main_callback_probe_finish(&probe,&failure);
 }
 
 static XrtTaskStep main_callback_guest(void *context, uint32_t role, const int64_t *args, uint32_t count) {

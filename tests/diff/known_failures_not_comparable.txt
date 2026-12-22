@@ -64,7 +64,6 @@ tests/diff/cases/semantics/collections/stringbuilder_scalar_known_append_shared_
 tests/diff/cases/semantics/collections/type_names_shared_core.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/collections/value_format_truncation_shared_core.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/concurrency/atomic_rawptr.xr  # error: this function declaration syntax is not yet supported by the compiler
-tests/diff/cases/semantics/concurrency/condvar_compose.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/concurrency/mutex_cross_coroutine.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/concurrency/mutex_generic_compose.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/concurrency/once_compose.xr  # error: struct declaration contract is not admitted

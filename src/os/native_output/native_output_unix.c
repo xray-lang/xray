@@ -49,13 +49,17 @@ XR_FUNCDEF XrtIoResult xrt_io_flush_stdout(void) {
     return pipe_end(&guard, result);
 }
 
+/* Darwin refuses a write of more than INT_MAX bytes. */
+#define IO_WRITE_MAX ((size_t)1 << 30)
+
 XR_FUNCDEF XrtIoResult xrt_io_write(unsigned stream, const char *bytes, size_t length) {
     XrOsPipeGuard guard;
     int code = xr_os_pipe_guard_begin(&guard);
     if (code) return io_error(code);
     XrtIoResult result = {0};
     while (length) {
-        ssize_t written = write(stream == 1 ? STDOUT_FILENO : STDERR_FILENO, bytes, length);
+        size_t request = length < IO_WRITE_MAX ? length : IO_WRITE_MAX;
+        ssize_t written = write(stream == 1 ? STDOUT_FILENO : STDERR_FILENO, bytes, request);
         if (written < 0) {
             if (errno == EINTR) continue;
             result = io_error(errno);
@@ -78,9 +82,13 @@ XR_FUNCDEF XrtIoResult xrt_io_write_spans(unsigned stream, XrtIoSpan *spans, siz
     size_t at = xrt_io_spans_skip(spans, count, 0);
     while (at < count) {
         struct iovec vectors[IO_SPAN_BATCH];
-        size_t batch = count - at < IO_SPAN_BATCH ? count - at : IO_SPAN_BATCH;
-        for (size_t i = 0; i < batch; ++i)
-            vectors[i] = (struct iovec){(void *)(uintptr_t)spans[at + i].bytes, spans[at + i].length};
+        size_t batch = 0;
+        for (size_t left = IO_WRITE_MAX; left && batch < IO_SPAN_BATCH && at + batch < count; ++batch) {
+            const XrtIoSpan span = spans[at + batch];
+            size_t length = span.length < left ? span.length : left;
+            vectors[batch] = (struct iovec){(void *)(uintptr_t)span.bytes, length};
+            left -= length;
+        }
         ssize_t written = writev(stream == 1 ? STDOUT_FILENO : STDERR_FILENO, vectors, (int)batch);
         if (written < 0) {
             if (errno == EINTR) continue;

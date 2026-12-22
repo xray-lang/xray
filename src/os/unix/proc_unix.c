@@ -76,15 +76,28 @@ static XrOsProcStatus proc_spawn_options_valid(const XrProcSpawnOptions *o) {
     return XR_PROC_OK;
 }
 
+/* In a parent without standard streams a pipe end can itself be descriptor 0,
+ * 1 or 2. Such a source first moves above them: another stream's dup2 would
+ * otherwise replace it, and a dup2 onto itself keeps close-on-exec set. */
 static int proc_dup_stdio(const XrProcSpawnOptions *options) {
     if (!options)
         return 0;
-    if (options->has_stdin && dup2((int) options->stdin_read, STDIN_FILENO) < 0)
-        return -1;
-    if (options->has_stdout && dup2((int) options->stdout_write, STDOUT_FILENO) < 0)
-        return -1;
-    if (options->has_stderr && dup2((int) options->stderr_write, STDERR_FILENO) < 0)
-        return -1;
+    int sources[3] = {
+        options->has_stdin ? (int) options->stdin_read : -1,
+        options->has_stdout ? (int) options->stdout_write : -1,
+        options->has_stderr ? (int) options->stderr_write : -1,
+    };
+    for (int i = 0; i < 3; ++i) {
+        if (sources[i] < 0 || sources[i] > STDERR_FILENO)
+            continue;
+        sources[i] = fcntl(sources[i], F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+        if (sources[i] < 0)
+            return -1;
+    }
+    for (int i = 0; i < 3; ++i) {
+        if (sources[i] >= 0 && dup2(sources[i], i) < 0)
+            return -1;
+    }
     return 0;
 }
 

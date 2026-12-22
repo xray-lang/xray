@@ -516,7 +516,7 @@ else()
     set(XRAY_PROVIDER_TEST_HOST_SOURCES
         ${CMAKE_SOURCE_DIR}/src/os/unix/time_unix.c
         ${CMAKE_SOURCE_DIR}/src/os/unix/random_unix.c
-        ${CMAKE_SOURCE_DIR}/src/os/unix/pipe_unix.c)
+        ${CMAKE_SOURCE_DIR}/src/os/unix/pipe_unix.c ${CMAKE_SOURCE_DIR}/src/os/unix/exec_fd_unix.c)
 endif()
 
 add_executable(test_time_utc_offset runtime/test_time_utc_offset.c)
@@ -766,7 +766,12 @@ include(${PROJECT_SOURCE_DIR}/tests/cli/csv_errors.cmake)
 
 add_xray_unit_test(test_fs_atomic os/test_fs_atomic.c)
 add_xray_unit_test(test_lock os/test_lock.c)
-add_xray_unit_test(test_native_output_spans os/test_native_output_spans.c)
+if(WIN32)
+    add_xray_unit_test(test_native_output_spans os/test_native_output_spans.c)
+else()
+    add_xray_unit_test(test_native_output_spans os/test_native_output_spans.c
+        ${CMAKE_SOURCE_DIR}/src/os/native_output/native_output_unix.c)
+endif()
 set_tests_properties(test_native_output_spans PROPERTIES LABELS "native-runtime")
 # The CPU limit query lives with the production thread wrapper.
 if(WIN32)

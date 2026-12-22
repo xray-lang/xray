@@ -9,6 +9,9 @@
 #include "xray_native_connect.h"
 #include "xray_native_task.h"
 #include "xray_native_value_image.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 struct XrtNativeTlsRequest;
 typedef struct XrtNativeTlsWait {
@@ -117,4 +120,7 @@ XRAY_API void xrt_native_net_stream_write_resume(XrtNativeStreamWriteWait *, Xrt
 XRAY_API int64_t xrt_native_net_stream_write_finish(XrtNativeStreamWriteWait *, uint32_t source);
 XRAY_API void xrt_native_net_stream_write_drop(XrtNativeStreamWriteWait *);
 
+#ifdef __cplusplus
+}
+#endif
 #endif

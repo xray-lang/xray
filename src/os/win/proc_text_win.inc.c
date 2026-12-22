@@ -135,6 +135,12 @@ static bool proc_exact_program(const wchar_t *path) {
     }
     return exact;
 }
+/* The name of a NAME=value entry. A per-drive entry such as =C:=C:\dir has a
+ * name that starts with the separator. */
+static size_t proc_name_length(const wchar_t *entry, size_t length) {
+    for (size_t i = 1; i < length; ++i) if (entry[i] == L'=') return i;
+    return length;
+}
 static wchar_t *proc_environment(ProcBuild *b, const XrProcSpawnOptions *o) {
     LPWCH inherited = NULL; wchar_t **entries = NULL, *block = NULL;
     size_t count = 0, cap = o->env_count, bytes = 2 * sizeof(wchar_t);
@@ -200,7 +206,10 @@ static wchar_t *proc_environment(ProcBuild *b, const XrProcSpawnOptions *o) {
             size_t previous;
             if (!proc_wlength(b, entries[j - 1], &previous)) goto done;
             if (n >= INT_MAX || previous >= INT_MAX) { b->status = XR_PROC_BUDGET; goto done; }
-            int order = CompareStringOrdinal(entries[j - 1], (int)previous, entries[j], (int)n, TRUE);
+            /* The block is sorted by name. The separator would sort after
+             * characters such as a parenthesis. */
+            int order = CompareStringOrdinal(entries[j - 1], (int)proc_name_length(entries[j - 1], previous),
+                entries[j], (int)proc_name_length(entries[j], n), TRUE);
             if (!order) { b->status = proc_build_last_error(b); goto done; }
             if (order != CSTR_GREATER_THAN) break;
 

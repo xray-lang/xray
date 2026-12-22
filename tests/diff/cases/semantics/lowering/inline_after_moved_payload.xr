@@ -1,0 +1,18 @@
+// A call that could be expanded stands between moving the text out of a sum
+// and dropping what is left of the sum.
+enum E { Named { key: string }, Empty }
+
+fn bump(x: i64) -> i64 { return x + 1 }
+
+fn run(n: i64) -> i64 {
+    var total = 0
+    for (var i = 0; i < n; i++) {
+        var e = E.Named { key: "ab" + "c" }
+        total += match (e) {
+            E.Named { key: s } => bump(i) + len(s),
+            E.Empty => 0,
+        }
+    }
+    return total
+}
+print(run(3))

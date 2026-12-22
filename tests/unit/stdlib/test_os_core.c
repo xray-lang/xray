@@ -23,6 +23,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 #ifndef XR_OS_WINDOWS
+#include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
 #endif
@@ -227,6 +228,55 @@ TEST(os_proc_child_starts_with_default_sigpipe) {
     ASSERT_EQ_INT(xr_proc_wait(child, &code), 0);
     ASSERT_EQ_INT(code, -1);
 }
+
+/* In a parent that closed its standard streams the pipes for a child can be
+ * descriptors 0 and 1 themselves. The child still gets each of them as the
+ * stream it was named for, here in swapped places. */
+TEST(os_proc_child_streams_may_use_standard_descriptors) {
+    int saved[2] = {fcntl(0, F_DUPFD_CLOEXEC, 20), fcntl(1, F_DUPFD_CLOEXEC, 20)};
+    int input[2], output[2];
+    ASSERT_EQ_INT(fflush(stdout), 0);
+    ASSERT_EQ_INT(pipe(input), 0);
+    ASSERT_EQ_INT(pipe(output), 0);
+    for (int i = 0; i < 2; ++i) {
+        int high = fcntl(input[i], F_DUPFD_CLOEXEC, 30);
+        close(input[i]);
+        input[i] = high;
+        high = fcntl(output[i], F_DUPFD_CLOEXEC, 30);
+        close(output[i]);
+        output[i] = high;
+    }
+    bool placed = dup2(output[1], 0) == 0 && dup2(input[0], 1) == 1 &&
+        fcntl(0, F_SETFD, FD_CLOEXEC) == 0 && fcntl(1, F_SETFD, FD_CLOEXEC) == 0;
+    close(output[1]);
+    close(input[0]);
+
+    const char *argv[] = {"cat", NULL};
+    XrProcId child = XR_PROC_INVALID;
+    XrProcSpawnOptions options = {0};
+    options.memory = xr_proc_system_memory();
+    options.has_stdin = options.has_stdout = true;
+    options.stdin_read = 1;
+    options.stdout_write = 0;
+    XrOsProcStatus status = placed ? xr_proc_spawn("cat", argv, &options, &child) : XR_PROC_IO;
+    (void)dup2(saved[0], 0);
+    (void)dup2(saved[1], 1);
+    close(saved[0]);
+    close(saved[1]);
+    ASSERT_EQ_INT(status, XR_PROC_OK);
+
+    ASSERT_EQ_INT(write(input[1], "through", 7), 7);
+    close(input[1]);
+    char text[16] = {0};
+    size_t used = 0;
+    for (ssize_t got; used < sizeof(text) - 1 && (got = read(output[0], text + used, sizeof(text) - 1 - used)) > 0;)
+        used += (size_t)got;
+    close(output[0]);
+    int code = -1;
+    ASSERT_EQ_INT(xr_proc_wait(child, &code), 0);
+    ASSERT_EQ_INT(code, 0);
+    ASSERT_STR_EQ(text, "through");
+}
 #endif
 
 TEST(os_proc_new_group_spawn_survives_contention) {
@@ -296,6 +346,7 @@ RUN_TEST(os_proc_try_wait_reaps_finished_child);
 #ifndef XR_OS_WINDOWS
 RUN_TEST(os_proc_effective_account_text);
 RUN_TEST(os_proc_child_starts_with_default_sigpipe);
+RUN_TEST(os_proc_child_streams_may_use_standard_descriptors);
 RUN_TEST(os_proc_new_group_spawn_survives_contention);
 #endif
 

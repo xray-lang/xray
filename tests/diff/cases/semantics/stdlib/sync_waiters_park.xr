@@ -1,0 +1,210 @@
+// Waiters of the sync primitives park and are woken. Each part leaves more
+// waiters than one parked, so a wake up has to reach all that can go ahead.
+import sync
+import time
+
+fn hold(lock: sync.Semaphore, inside: Atomic<i64>, most: Atomic<i64>, turns: i64) {
+    for (var i = 0; i < turns; i++) {
+        lock.acquire()
+        const now = inside.fetchAdd(1) + 1
+        if (now > most.load()) { most.store(now) }
+        if (i % 8 == 0) { Task.yieldNow() }
+        inside.fetchSub(1)
+        lock.release()
+    }
+}
+
+fn exclusion() {
+    const lock = sync.Semaphore(1)
+    const inside = Atomic<i64>(0)
+    const most = Atomic<i64>(0)
+    const t0 = go hold(lock, inside, most, 400)
+    const t1 = go hold(lock, inside, most, 400)
+    const t2 = go hold(lock, inside, most, 400)
+    const t3 = go hold(lock, inside, most, 400)
+    const t4 = go hold(lock, inside, most, 400)
+    const t5 = go hold(lock, inside, most, 400)
+    await t0
+    await t1
+    await t2
+    await t3
+    await t4
+    await t5
+    print("exclusion", most.load(), lock.available())
+}
+
+fn take(permits: sync.Semaphore, taken: Atomic<i64>) {
+    if (permits.acquire()) { taken.fetchAdd(1) }
+}
+
+// One release of many permits wakes that many waiters, and a cancelled waiter
+// does not keep a permit from the others.
+fn permits() {
+    const gate = sync.Semaphore(0)
+    const taken = Atomic<i64>(0)
+    const a = go take(gate, taken)
+    var b = go take(gate, taken)
+    const c = go take(gate, taken)
+    const d = go take(gate, taken)
+    time.sleep(5)
+    b.cancel()
+    print("cancelled", b.awaitResult().ordinal)
+    gate.release(3)
+    await a
+    await c
+    await d
+    print("permits", taken.load(), gate.available())
+    const e = go take(gate, taken)
+    const f = go take(gate, taken)
+    time.sleep(5)
+    gate.close()
+    await e
+    await f
+    print("closed", taken.load())
+}
+
+fn follow(events: sync.EventCount, rounds: i64, seen: Atomic<i64>) {
+    var last = 0
+    while (last < rounds) { last = events.wait(last) }
+    seen.fetchAdd(last)
+}
+
+fn epochs() {
+    const events = sync.EventCount(0)
+    const seen = Atomic<i64>(0)
+    const t0 = go follow(events, 300, seen)
+    const t1 = go follow(events, 300, seen)
+    const t2 = go follow(events, 300, seen)
+    const t3 = go follow(events, 300, seen)
+    for (var i = 0; i < 300; i++) {
+        events.advance()
+        if (i % 3 == 0) { Task.yieldNow() }
+    }
+    await t0
+    await t1
+    await t2
+    await t3
+    print("epochs", seen.load(), events.epoch())
+}
+
+fn meet(barrier: sync.Barrier, arrivals: Atomic<i64>, early: Atomic<i64>, rounds: i64) {
+    for (var i = 1; i <= rounds; i++) {
+        arrivals.fetchAdd(1)
+        barrier.wait()
+        if (arrivals.load() < i * 5) { early.fetchAdd(1) }
+    }
+}
+
+fn rounds() {
+    const barrier = sync.Barrier(5)
+    const arrivals = Atomic<i64>(0)
+    const early = Atomic<i64>(0)
+    const t0 = go meet(barrier, arrivals, early, 200)
+    const t1 = go meet(barrier, arrivals, early, 200)
+    const t2 = go meet(barrier, arrivals, early, 200)
+    const t3 = go meet(barrier, arrivals, early, 200)
+    const t4 = go meet(barrier, arrivals, early, 200)
+    await t0
+    await t1
+    await t2
+    await t3
+    await t4
+    print("rounds", arrivals.load(), early.load())
+}
+
+fn await_zero(latch: sync.CountdownLatch, passed: Atomic<i64>) {
+    if (latch.wait()) { passed.fetchAdd(1) }
+}
+
+fn latches() {
+    const latch = sync.CountdownLatch(2)
+    const passed = Atomic<i64>(0)
+    const a = go await_zero(latch, passed)
+    const b = go await_zero(latch, passed)
+    const c = go await_zero(latch, passed)
+    time.sleep(5)
+    latch.done()
+    print("counting", passed.load())
+    latch.done()
+    await a
+    await b
+    await c
+    print("zero", passed.load(), latch.reset(1))
+    const d = go await_zero(latch, passed)
+    time.sleep(5)
+    latch.close()
+    await d
+    print("ended", passed.load(), latch.remaining())
+}
+
+const runs = Atomic<i64>(0)
+
+fn once_body(once: sync.Once, late: Atomic<i64>) {
+    once.call(() => {
+        time.sleep(3)
+        runs.fetchAdd(1)
+    })
+    if (runs.load() != 1) { late.fetchAdd(1) }
+}
+
+fn single() {
+    const once = sync.Once()
+    const late = Atomic<i64>(0)
+    const t0 = go once_body(once, late)
+    const t1 = go once_body(once, late)
+    const t2 = go once_body(once, late)
+    await t0
+    await t1
+    await t2
+    print("once", runs.load(), late.load())
+}
+
+fn consume(cv: sync.Condvar, stock: Atomic<i64>, used: Atomic<i64>, count: i64) {
+    for (var i = 0; i < count; i++) {
+        cv.lock()
+        while (stock.load() == 0) { cv.wait() }
+        stock.store(stock.load() - 1)
+        cv.unlock()
+        used.fetchAdd(1)
+    }
+}
+
+const cv = sync.Condvar()
+const never = Atomic<i64>(0)
+
+fn starve() {
+    cv.lock()
+    defer { cv.unlock() }
+    while (never.load() == 0) { cv.wait() }
+}
+
+// A cancelled wait still ends with one unlock, so the lock stays exclusive.
+fn conditions() {
+    const stock = Atomic<i64>(0)
+    const used = Atomic<i64>(0)
+    var idle = go starve()
+    time.sleep(5)
+    idle.cancel()
+    print("starved", idle.awaitResult().ordinal)
+    const t0 = go consume(cv, stock, used, 200)
+    const t1 = go consume(cv, stock, used, 200)
+    const t2 = go consume(cv, stock, used, 200)
+    for (var i = 0; i < 600; i++) {
+        cv.lock()
+        stock.store(stock.load() + 1)
+        cv.signal()
+        cv.unlock()
+    }
+    await t0
+    await t1
+    await t2
+    print("conditions", used.load(), stock.load())
+}
+
+exclusion()
+permits()
+epochs()
+rounds()
+latches()
+single()
+conditions()

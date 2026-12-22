@@ -29,7 +29,9 @@ static bool lower_class_dispatch_return(Lower *c, XrLirBlock block, XrLirValue *
     return good && lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
 
-static bool lower_class_dispatch(LowerFunction *f, const LowerClassCall *method,
+/* One call site has one helper. A body can be lowered twice, for example when
+ * it rewrites a parameter, and both copies call the helper of the site. */
+static bool lower_class_dispatch(LowerFunction *f, LowerClassCall *method,
     const XrXirInstruction *op, XrLirFunction *selected, uint32_t *hidden) {
     Lower *c = f->owner;
     const XrLirFunctionData *base = &c->module->functions[selected->id - 1];
@@ -95,6 +97,7 @@ static bool lower_class_dispatch(LowerFunction *f, const LowerClassCall *method,
         good = lower_class_dispatch_return(c, next, arguments, receiver, method->callee - 1, parameters, result, source);
     xr_free(arguments);
     xr_free(types);
+    if (good) method->dispatch = selected->id;
     return good;
 }
 
@@ -141,7 +144,6 @@ static bool lower_prepare_class_dispatch(Lower *c) {
             if (selected.id == c->functions[method->callee - 1].id) continue;
             if (selected.id <= previous || !lower_class_dispatch_fits(c,selected,explicit_count + 1,hidden))
                 return lower_unsupported(c, "class dispatch helper has no receiving function");
-            method->dispatch = selected.id;
         }
     }
     return true;

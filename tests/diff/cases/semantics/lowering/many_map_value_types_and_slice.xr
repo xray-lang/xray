@@ -1,0 +1,920 @@
+// Each Map value type adds operations. Many of them must not collide with the
+// operations of Slice.
+struct R0 { v: i64 }
+struct R1 { v: i64 }
+struct R2 { v: i64 }
+struct R3 { v: i64 }
+struct R4 { v: i64 }
+struct R5 { v: i64 }
+struct R6 { v: i64 }
+struct R7 { v: i64 }
+struct R8 { v: i64 }
+struct R9 { v: i64 }
+struct R10 { v: i64 }
+struct R11 { v: i64 }
+struct R12 { v: i64 }
+struct R13 { v: i64 }
+struct R14 { v: i64 }
+struct R15 { v: i64 }
+struct R16 { v: i64 }
+struct R17 { v: i64 }
+struct R18 { v: i64 }
+struct R19 { v: i64 }
+struct R20 { v: i64 }
+struct R21 { v: i64 }
+struct R22 { v: i64 }
+struct R23 { v: i64 }
+struct R24 { v: i64 }
+struct R25 { v: i64 }
+struct R26 { v: i64 }
+struct R27 { v: i64 }
+struct R28 { v: i64 }
+struct R29 { v: i64 }
+struct R30 { v: i64 }
+struct R31 { v: i64 }
+struct R32 { v: i64 }
+struct R33 { v: i64 }
+struct R34 { v: i64 }
+struct R35 { v: i64 }
+struct R36 { v: i64 }
+struct R37 { v: i64 }
+struct R38 { v: i64 }
+struct R39 { v: i64 }
+struct R40 { v: i64 }
+struct R41 { v: i64 }
+struct R42 { v: i64 }
+struct R43 { v: i64 }
+struct R44 { v: i64 }
+struct R45 { v: i64 }
+struct R46 { v: i64 }
+struct R47 { v: i64 }
+struct R48 { v: i64 }
+struct R49 { v: i64 }
+struct R50 { v: i64 }
+struct R51 { v: i64 }
+struct R52 { v: i64 }
+struct R53 { v: i64 }
+struct R54 { v: i64 }
+struct R55 { v: i64 }
+struct R56 { v: i64 }
+struct R57 { v: i64 }
+struct R58 { v: i64 }
+struct R59 { v: i64 }
+struct R60 { v: i64 }
+struct R61 { v: i64 }
+struct R62 { v: i64 }
+struct R63 { v: i64 }
+struct R64 { v: i64 }
+struct R65 { v: i64 }
+struct R66 { v: i64 }
+struct R67 { v: i64 }
+struct R68 { v: i64 }
+struct R69 { v: i64 }
+struct R70 { v: i64 }
+struct R71 { v: i64 }
+struct R72 { v: i64 }
+struct R73 { v: i64 }
+struct R74 { v: i64 }
+struct R75 { v: i64 }
+struct R76 { v: i64 }
+struct R77 { v: i64 }
+struct R78 { v: i64 }
+struct R79 { v: i64 }
+struct R80 { v: i64 }
+struct R81 { v: i64 }
+struct R82 { v: i64 }
+struct R83 { v: i64 }
+struct R84 { v: i64 }
+struct R85 { v: i64 }
+struct R86 { v: i64 }
+struct R87 { v: i64 }
+struct R88 { v: i64 }
+struct R89 { v: i64 }
+struct R90 { v: i64 }
+struct R91 { v: i64 }
+struct R92 { v: i64 }
+struct R93 { v: i64 }
+struct R94 { v: i64 }
+struct R95 { v: i64 }
+struct R96 { v: i64 }
+struct R97 { v: i64 }
+struct R98 { v: i64 }
+struct R99 { v: i64 }
+struct R100 { v: i64 }
+struct R101 { v: i64 }
+struct R102 { v: i64 }
+struct R103 { v: i64 }
+struct R104 { v: i64 }
+struct R105 { v: i64 }
+struct R106 { v: i64 }
+struct R107 { v: i64 }
+struct R108 { v: i64 }
+struct R109 { v: i64 }
+struct R110 { v: i64 }
+struct R111 { v: i64 }
+struct R112 { v: i64 }
+struct R113 { v: i64 }
+struct R114 { v: i64 }
+struct R115 { v: i64 }
+struct R116 { v: i64 }
+struct R117 { v: i64 }
+struct R118 { v: i64 }
+struct R119 { v: i64 }
+struct R120 { v: i64 }
+struct R121 { v: i64 }
+struct R122 { v: i64 }
+struct R123 { v: i64 }
+struct R124 { v: i64 }
+struct R125 { v: i64 }
+struct R126 { v: i64 }
+struct R127 { v: i64 }
+struct R128 { v: i64 }
+struct R129 { v: i64 }
+fn m0() -> i64 {
+    var t = Map<string, R0>()
+    t.set("a", R0{v: 0})
+    return t["a"].v
+}
+fn m1() -> i64 {
+    var t = Map<string, R1>()
+    t.set("a", R1{v: 1})
+    return t["a"].v
+}
+fn m2() -> i64 {
+    var t = Map<string, R2>()
+    t.set("a", R2{v: 2})
+    return t["a"].v
+}
+fn m3() -> i64 {
+    var t = Map<string, R3>()
+    t.set("a", R3{v: 3})
+    return t["a"].v
+}
+fn m4() -> i64 {
+    var t = Map<string, R4>()
+    t.set("a", R4{v: 4})
+    return t["a"].v
+}
+fn m5() -> i64 {
+    var t = Map<string, R5>()
+    t.set("a", R5{v: 5})
+    return t["a"].v
+}
+fn m6() -> i64 {
+    var t = Map<string, R6>()
+    t.set("a", R6{v: 6})
+    return t["a"].v
+}
+fn m7() -> i64 {
+    var t = Map<string, R7>()
+    t.set("a", R7{v: 7})
+    return t["a"].v
+}
+fn m8() -> i64 {
+    var t = Map<string, R8>()
+    t.set("a", R8{v: 8})
+    return t["a"].v
+}
+fn m9() -> i64 {
+    var t = Map<string, R9>()
+    t.set("a", R9{v: 9})
+    return t["a"].v
+}
+fn m10() -> i64 {
+    var t = Map<string, R10>()
+    t.set("a", R10{v: 10})
+    return t["a"].v
+}
+fn m11() -> i64 {
+    var t = Map<string, R11>()
+    t.set("a", R11{v: 11})
+    return t["a"].v
+}
+fn m12() -> i64 {
+    var t = Map<string, R12>()
+    t.set("a", R12{v: 12})
+    return t["a"].v
+}
+fn m13() -> i64 {
+    var t = Map<string, R13>()
+    t.set("a", R13{v: 13})
+    return t["a"].v
+}
+fn m14() -> i64 {
+    var t = Map<string, R14>()
+    t.set("a", R14{v: 14})
+    return t["a"].v
+}
+fn m15() -> i64 {
+    var t = Map<string, R15>()
+    t.set("a", R15{v: 15})
+    return t["a"].v
+}
+fn m16() -> i64 {
+    var t = Map<string, R16>()
+    t.set("a", R16{v: 16})
+    return t["a"].v
+}
+fn m17() -> i64 {
+    var t = Map<string, R17>()
+    t.set("a", R17{v: 17})
+    return t["a"].v
+}
+fn m18() -> i64 {
+    var t = Map<string, R18>()
+    t.set("a", R18{v: 18})
+    return t["a"].v
+}
+fn m19() -> i64 {
+    var t = Map<string, R19>()
+    t.set("a", R19{v: 19})
+    return t["a"].v
+}
+fn m20() -> i64 {
+    var t = Map<string, R20>()
+    t.set("a", R20{v: 20})
+    return t["a"].v
+}
+fn m21() -> i64 {
+    var t = Map<string, R21>()
+    t.set("a", R21{v: 21})
+    return t["a"].v
+}
+fn m22() -> i64 {
+    var t = Map<string, R22>()
+    t.set("a", R22{v: 22})
+    return t["a"].v
+}
+fn m23() -> i64 {
+    var t = Map<string, R23>()
+    t.set("a", R23{v: 23})
+    return t["a"].v
+}
+fn m24() -> i64 {
+    var t = Map<string, R24>()
+    t.set("a", R24{v: 24})
+    return t["a"].v
+}
+fn m25() -> i64 {
+    var t = Map<string, R25>()
+    t.set("a", R25{v: 25})
+    return t["a"].v
+}
+fn m26() -> i64 {
+    var t = Map<string, R26>()
+    t.set("a", R26{v: 26})
+    return t["a"].v
+}
+fn m27() -> i64 {
+    var t = Map<string, R27>()
+    t.set("a", R27{v: 27})
+    return t["a"].v
+}
+fn m28() -> i64 {
+    var t = Map<string, R28>()
+    t.set("a", R28{v: 28})
+    return t["a"].v
+}
+fn m29() -> i64 {
+    var t = Map<string, R29>()
+    t.set("a", R29{v: 29})
+    return t["a"].v
+}
+fn m30() -> i64 {
+    var t = Map<string, R30>()
+    t.set("a", R30{v: 30})
+    return t["a"].v
+}
+fn m31() -> i64 {
+    var t = Map<string, R31>()
+    t.set("a", R31{v: 31})
+    return t["a"].v
+}
+fn m32() -> i64 {
+    var t = Map<string, R32>()
+    t.set("a", R32{v: 32})
+    return t["a"].v
+}
+fn m33() -> i64 {
+    var t = Map<string, R33>()
+    t.set("a", R33{v: 33})
+    return t["a"].v
+}
+fn m34() -> i64 {
+    var t = Map<string, R34>()
+    t.set("a", R34{v: 34})
+    return t["a"].v
+}
+fn m35() -> i64 {
+    var t = Map<string, R35>()
+    t.set("a", R35{v: 35})
+    return t["a"].v
+}
+fn m36() -> i64 {
+    var t = Map<string, R36>()
+    t.set("a", R36{v: 36})
+    return t["a"].v
+}
+fn m37() -> i64 {
+    var t = Map<string, R37>()
+    t.set("a", R37{v: 37})
+    return t["a"].v
+}
+fn m38() -> i64 {
+    var t = Map<string, R38>()
+    t.set("a", R38{v: 38})
+    return t["a"].v
+}
+fn m39() -> i64 {
+    var t = Map<string, R39>()
+    t.set("a", R39{v: 39})
+    return t["a"].v
+}
+fn m40() -> i64 {
+    var t = Map<string, R40>()
+    t.set("a", R40{v: 40})
+    return t["a"].v
+}
+fn m41() -> i64 {
+    var t = Map<string, R41>()
+    t.set("a", R41{v: 41})
+    return t["a"].v
+}
+fn m42() -> i64 {
+    var t = Map<string, R42>()
+    t.set("a", R42{v: 42})
+    return t["a"].v
+}
+fn m43() -> i64 {
+    var t = Map<string, R43>()
+    t.set("a", R43{v: 43})
+    return t["a"].v
+}
+fn m44() -> i64 {
+    var t = Map<string, R44>()
+    t.set("a", R44{v: 44})
+    return t["a"].v
+}
+fn m45() -> i64 {
+    var t = Map<string, R45>()
+    t.set("a", R45{v: 45})
+    return t["a"].v
+}
+fn m46() -> i64 {
+    var t = Map<string, R46>()
+    t.set("a", R46{v: 46})
+    return t["a"].v
+}
+fn m47() -> i64 {
+    var t = Map<string, R47>()
+    t.set("a", R47{v: 47})
+    return t["a"].v
+}
+fn m48() -> i64 {
+    var t = Map<string, R48>()
+    t.set("a", R48{v: 48})
+    return t["a"].v
+}
+fn m49() -> i64 {
+    var t = Map<string, R49>()
+    t.set("a", R49{v: 49})
+    return t["a"].v
+}
+fn m50() -> i64 {
+    var t = Map<string, R50>()
+    t.set("a", R50{v: 50})
+    return t["a"].v
+}
+fn m51() -> i64 {
+    var t = Map<string, R51>()
+    t.set("a", R51{v: 51})
+    return t["a"].v
+}
+fn m52() -> i64 {
+    var t = Map<string, R52>()
+    t.set("a", R52{v: 52})
+    return t["a"].v
+}
+fn m53() -> i64 {
+    var t = Map<string, R53>()
+    t.set("a", R53{v: 53})
+    return t["a"].v
+}
+fn m54() -> i64 {
+    var t = Map<string, R54>()
+    t.set("a", R54{v: 54})
+    return t["a"].v
+}
+fn m55() -> i64 {
+    var t = Map<string, R55>()
+    t.set("a", R55{v: 55})
+    return t["a"].v
+}
+fn m56() -> i64 {
+    var t = Map<string, R56>()
+    t.set("a", R56{v: 56})
+    return t["a"].v
+}
+fn m57() -> i64 {
+    var t = Map<string, R57>()
+    t.set("a", R57{v: 57})
+    return t["a"].v
+}
+fn m58() -> i64 {
+    var t = Map<string, R58>()
+    t.set("a", R58{v: 58})
+    return t["a"].v
+}
+fn m59() -> i64 {
+    var t = Map<string, R59>()
+    t.set("a", R59{v: 59})
+    return t["a"].v
+}
+fn m60() -> i64 {
+    var t = Map<string, R60>()
+    t.set("a", R60{v: 60})
+    return t["a"].v
+}
+fn m61() -> i64 {
+    var t = Map<string, R61>()
+    t.set("a", R61{v: 61})
+    return t["a"].v
+}
+fn m62() -> i64 {
+    var t = Map<string, R62>()
+    t.set("a", R62{v: 62})
+    return t["a"].v
+}
+fn m63() -> i64 {
+    var t = Map<string, R63>()
+    t.set("a", R63{v: 63})
+    return t["a"].v
+}
+fn m64() -> i64 {
+    var t = Map<string, R64>()
+    t.set("a", R64{v: 64})
+    return t["a"].v
+}
+fn m65() -> i64 {
+    var t = Map<string, R65>()
+    t.set("a", R65{v: 65})
+    return t["a"].v
+}
+fn m66() -> i64 {
+    var t = Map<string, R66>()
+    t.set("a", R66{v: 66})
+    return t["a"].v
+}
+fn m67() -> i64 {
+    var t = Map<string, R67>()
+    t.set("a", R67{v: 67})
+    return t["a"].v
+}
+fn m68() -> i64 {
+    var t = Map<string, R68>()
+    t.set("a", R68{v: 68})
+    return t["a"].v
+}
+fn m69() -> i64 {
+    var t = Map<string, R69>()
+    t.set("a", R69{v: 69})
+    return t["a"].v
+}
+fn m70() -> i64 {
+    var t = Map<string, R70>()
+    t.set("a", R70{v: 70})
+    return t["a"].v
+}
+fn m71() -> i64 {
+    var t = Map<string, R71>()
+    t.set("a", R71{v: 71})
+    return t["a"].v
+}
+fn m72() -> i64 {
+    var t = Map<string, R72>()
+    t.set("a", R72{v: 72})
+    return t["a"].v
+}
+fn m73() -> i64 {
+    var t = Map<string, R73>()
+    t.set("a", R73{v: 73})
+    return t["a"].v
+}
+fn m74() -> i64 {
+    var t = Map<string, R74>()
+    t.set("a", R74{v: 74})
+    return t["a"].v
+}
+fn m75() -> i64 {
+    var t = Map<string, R75>()
+    t.set("a", R75{v: 75})
+    return t["a"].v
+}
+fn m76() -> i64 {
+    var t = Map<string, R76>()
+    t.set("a", R76{v: 76})
+    return t["a"].v
+}
+fn m77() -> i64 {
+    var t = Map<string, R77>()
+    t.set("a", R77{v: 77})
+    return t["a"].v
+}
+fn m78() -> i64 {
+    var t = Map<string, R78>()
+    t.set("a", R78{v: 78})
+    return t["a"].v
+}
+fn m79() -> i64 {
+    var t = Map<string, R79>()
+    t.set("a", R79{v: 79})
+    return t["a"].v
+}
+fn m80() -> i64 {
+    var t = Map<string, R80>()
+    t.set("a", R80{v: 80})
+    return t["a"].v
+}
+fn m81() -> i64 {
+    var t = Map<string, R81>()
+    t.set("a", R81{v: 81})
+    return t["a"].v
+}
+fn m82() -> i64 {
+    var t = Map<string, R82>()
+    t.set("a", R82{v: 82})
+    return t["a"].v
+}
+fn m83() -> i64 {
+    var t = Map<string, R83>()
+    t.set("a", R83{v: 83})
+    return t["a"].v
+}
+fn m84() -> i64 {
+    var t = Map<string, R84>()
+    t.set("a", R84{v: 84})
+    return t["a"].v
+}
+fn m85() -> i64 {
+    var t = Map<string, R85>()
+    t.set("a", R85{v: 85})
+    return t["a"].v
+}
+fn m86() -> i64 {
+    var t = Map<string, R86>()
+    t.set("a", R86{v: 86})
+    return t["a"].v
+}
+fn m87() -> i64 {
+    var t = Map<string, R87>()
+    t.set("a", R87{v: 87})
+    return t["a"].v
+}
+fn m88() -> i64 {
+    var t = Map<string, R88>()
+    t.set("a", R88{v: 88})
+    return t["a"].v
+}
+fn m89() -> i64 {
+    var t = Map<string, R89>()
+    t.set("a", R89{v: 89})
+    return t["a"].v
+}
+fn m90() -> i64 {
+    var t = Map<string, R90>()
+    t.set("a", R90{v: 90})
+    return t["a"].v
+}
+fn m91() -> i64 {
+    var t = Map<string, R91>()
+    t.set("a", R91{v: 91})
+    return t["a"].v
+}
+fn m92() -> i64 {
+    var t = Map<string, R92>()
+    t.set("a", R92{v: 92})
+    return t["a"].v
+}
+fn m93() -> i64 {
+    var t = Map<string, R93>()
+    t.set("a", R93{v: 93})
+    return t["a"].v
+}
+fn m94() -> i64 {
+    var t = Map<string, R94>()
+    t.set("a", R94{v: 94})
+    return t["a"].v
+}
+fn m95() -> i64 {
+    var t = Map<string, R95>()
+    t.set("a", R95{v: 95})
+    return t["a"].v
+}
+fn m96() -> i64 {
+    var t = Map<string, R96>()
+    t.set("a", R96{v: 96})
+    return t["a"].v
+}
+fn m97() -> i64 {
+    var t = Map<string, R97>()
+    t.set("a", R97{v: 97})
+    return t["a"].v
+}
+fn m98() -> i64 {
+    var t = Map<string, R98>()
+    t.set("a", R98{v: 98})
+    return t["a"].v
+}
+fn m99() -> i64 {
+    var t = Map<string, R99>()
+    t.set("a", R99{v: 99})
+    return t["a"].v
+}
+fn m100() -> i64 {
+    var t = Map<string, R100>()
+    t.set("a", R100{v: 100})
+    return t["a"].v
+}
+fn m101() -> i64 {
+    var t = Map<string, R101>()
+    t.set("a", R101{v: 101})
+    return t["a"].v
+}
+fn m102() -> i64 {
+    var t = Map<string, R102>()
+    t.set("a", R102{v: 102})
+    return t["a"].v
+}
+fn m103() -> i64 {
+    var t = Map<string, R103>()
+    t.set("a", R103{v: 103})
+    return t["a"].v
+}
+fn m104() -> i64 {
+    var t = Map<string, R104>()
+    t.set("a", R104{v: 104})
+    return t["a"].v
+}
+fn m105() -> i64 {
+    var t = Map<string, R105>()
+    t.set("a", R105{v: 105})
+    return t["a"].v
+}
+fn m106() -> i64 {
+    var t = Map<string, R106>()
+    t.set("a", R106{v: 106})
+    return t["a"].v
+}
+fn m107() -> i64 {
+    var t = Map<string, R107>()
+    t.set("a", R107{v: 107})
+    return t["a"].v
+}
+fn m108() -> i64 {
+    var t = Map<string, R108>()
+    t.set("a", R108{v: 108})
+    return t["a"].v
+}
+fn m109() -> i64 {
+    var t = Map<string, R109>()
+    t.set("a", R109{v: 109})
+    return t["a"].v
+}
+fn m110() -> i64 {
+    var t = Map<string, R110>()
+    t.set("a", R110{v: 110})
+    return t["a"].v
+}
+fn m111() -> i64 {
+    var t = Map<string, R111>()
+    t.set("a", R111{v: 111})
+    return t["a"].v
+}
+fn m112() -> i64 {
+    var t = Map<string, R112>()
+    t.set("a", R112{v: 112})
+    return t["a"].v
+}
+fn m113() -> i64 {
+    var t = Map<string, R113>()
+    t.set("a", R113{v: 113})
+    return t["a"].v
+}
+fn m114() -> i64 {
+    var t = Map<string, R114>()
+    t.set("a", R114{v: 114})
+    return t["a"].v
+}
+fn m115() -> i64 {
+    var t = Map<string, R115>()
+    t.set("a", R115{v: 115})
+    return t["a"].v
+}
+fn m116() -> i64 {
+    var t = Map<string, R116>()
+    t.set("a", R116{v: 116})
+    return t["a"].v
+}
+fn m117() -> i64 {
+    var t = Map<string, R117>()
+    t.set("a", R117{v: 117})
+    return t["a"].v
+}
+fn m118() -> i64 {
+    var t = Map<string, R118>()
+    t.set("a", R118{v: 118})
+    return t["a"].v
+}
+fn m119() -> i64 {
+    var t = Map<string, R119>()
+    t.set("a", R119{v: 119})
+    return t["a"].v
+}
+fn m120() -> i64 {
+    var t = Map<string, R120>()
+    t.set("a", R120{v: 120})
+    return t["a"].v
+}
+fn m121() -> i64 {
+    var t = Map<string, R121>()
+    t.set("a", R121{v: 121})
+    return t["a"].v
+}
+fn m122() -> i64 {
+    var t = Map<string, R122>()
+    t.set("a", R122{v: 122})
+    return t["a"].v
+}
+fn m123() -> i64 {
+    var t = Map<string, R123>()
+    t.set("a", R123{v: 123})
+    return t["a"].v
+}
+fn m124() -> i64 {
+    var t = Map<string, R124>()
+    t.set("a", R124{v: 124})
+    return t["a"].v
+}
+fn m125() -> i64 {
+    var t = Map<string, R125>()
+    t.set("a", R125{v: 125})
+    return t["a"].v
+}
+fn m126() -> i64 {
+    var t = Map<string, R126>()
+    t.set("a", R126{v: 126})
+    return t["a"].v
+}
+fn m127() -> i64 {
+    var t = Map<string, R127>()
+    t.set("a", R127{v: 127})
+    return t["a"].v
+}
+fn m128() -> i64 {
+    var t = Map<string, R128>()
+    t.set("a", R128{v: 128})
+    return t["a"].v
+}
+fn m129() -> i64 {
+    var t = Map<string, R129>()
+    t.set("a", R129{v: 129})
+    return t["a"].v
+}
+fn run() -> i64 {
+    var total = 0
+    total += m0()
+    total += m1()
+    total += m2()
+    total += m3()
+    total += m4()
+    total += m5()
+    total += m6()
+    total += m7()
+    total += m8()
+    total += m9()
+    total += m10()
+    total += m11()
+    total += m12()
+    total += m13()
+    total += m14()
+    total += m15()
+    total += m16()
+    total += m17()
+    total += m18()
+    total += m19()
+    total += m20()
+    total += m21()
+    total += m22()
+    total += m23()
+    total += m24()
+    total += m25()
+    total += m26()
+    total += m27()
+    total += m28()
+    total += m29()
+    total += m30()
+    total += m31()
+    total += m32()
+    total += m33()
+    total += m34()
+    total += m35()
+    total += m36()
+    total += m37()
+    total += m38()
+    total += m39()
+    total += m40()
+    total += m41()
+    total += m42()
+    total += m43()
+    total += m44()
+    total += m45()
+    total += m46()
+    total += m47()
+    total += m48()
+    total += m49()
+    total += m50()
+    total += m51()
+    total += m52()
+    total += m53()
+    total += m54()
+    total += m55()
+    total += m56()
+    total += m57()
+    total += m58()
+    total += m59()
+    total += m60()
+    total += m61()
+    total += m62()
+    total += m63()
+    total += m64()
+    total += m65()
+    total += m66()
+    total += m67()
+    total += m68()
+    total += m69()
+    total += m70()
+    total += m71()
+    total += m72()
+    total += m73()
+    total += m74()
+    total += m75()
+    total += m76()
+    total += m77()
+    total += m78()
+    total += m79()
+    total += m80()
+    total += m81()
+    total += m82()
+    total += m83()
+    total += m84()
+    total += m85()
+    total += m86()
+    total += m87()
+    total += m88()
+    total += m89()
+    total += m90()
+    total += m91()
+    total += m92()
+    total += m93()
+    total += m94()
+    total += m95()
+    total += m96()
+    total += m97()
+    total += m98()
+    total += m99()
+    total += m100()
+    total += m101()
+    total += m102()
+    total += m103()
+    total += m104()
+    total += m105()
+    total += m106()
+    total += m107()
+    total += m108()
+    total += m109()
+    total += m110()
+    total += m111()
+    total += m112()
+    total += m113()
+    total += m114()
+    total += m115()
+    total += m116()
+    total += m117()
+    total += m118()
+    total += m119()
+    total += m120()
+    total += m121()
+    total += m122()
+    total += m123()
+    total += m124()
+    total += m125()
+    total += m126()
+    total += m127()
+    total += m128()
+    total += m129()
+    var a = [1, 2, 3, 4]
+    var s: Slice<i64> = a[0:2]
+    total += s[1]
+    return total
+}
+print(run())

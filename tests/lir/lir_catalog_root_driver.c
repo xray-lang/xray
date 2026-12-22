@@ -351,7 +351,7 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
         object || produce_object ? sizeof(cold_object_paths) / sizeof(*cold_object_paths) :
         encode || produce_encode ? sizeof(cold_encode_paths) / sizeof(*cold_encode_paths) -
             !(generic_encode || produce_generic_encode) - !(record_encode || produce_record_encode) :
-        parse_family ? parse_path_count - 1 + (generic_path || produce_generic_path) :
+        parse_family ? (size_t)(parse_path_count - 1 + (generic_path || produce_generic_path)) :
         json ? (required_reader ? dynamic_count : dynamic_count - 1) : 1;
     CatalogPath forwarder_paths[parse_path_count + 2];
     if (class_forwarder) {

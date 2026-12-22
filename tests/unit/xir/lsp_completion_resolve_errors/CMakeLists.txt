@@ -35,7 +35,7 @@ foreach(target test_lsp_completion_resolve_errors test_lsp_completion_resolve_er
         target_sources(${target} PRIVATE "${PROJECT_SOURCE_DIR}/src/os/win/pipe_win.c"
             "${PROJECT_SOURCE_DIR}/src/os/win/fd_win.c" "${PROJECT_SOURCE_DIR}/src/os/win/time_win.c")
     else()
-        target_sources(${target} PRIVATE "${PROJECT_SOURCE_DIR}/src/os/unix/pipe_unix.c"
+        target_sources(${target} PRIVATE "${PROJECT_SOURCE_DIR}/src/os/unix/pipe_unix.c" "${PROJECT_SOURCE_DIR}/src/os/unix/exec_fd_unix.c"
             "${PROJECT_SOURCE_DIR}/src/os/unix/fd_unix.c" "${PROJECT_SOURCE_DIR}/src/os/unix/time_unix.c")
     endif()
     if(MSVC)

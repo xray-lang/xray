@@ -10,6 +10,9 @@
 #include "xray_native_place.h"
 #include "xray_native_task.h"
 #include "xray_native_value_image.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 struct XrtConnectRequest;
 struct XrtStringBacking;
@@ -207,4 +210,7 @@ XRAY_API XrtManagedStatus xrt_native_net_accept_park(const XrtAcceptWait *,
 XRAY_API XrtManagedStatus xrt_native_net_accept_finish(XrtAcceptWait *, XrtManagedHeader **empty);
 XRAY_API void xrt_native_accept_drop(XrtAcceptWait *);
 
+#ifdef __cplusplus
+}
+#endif
 #endif
