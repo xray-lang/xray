@@ -1073,7 +1073,8 @@ static void spawn_status_handles(void *context) {
     xrt_native_task_release(owned,1);
     xrt_native_task_release(main_task,1);
     CHECK(worker.started==1 && worker.released==1 && main_argument.started==1 && main_argument.released==1);
-    CHECK(!xrt_sched_live(xrt_execution_tasks()));
+    /* A runner lets go of its task a moment after the waiter sees it done. */
+    CHECK(sched_settles(xrt_execution_tasks()) && !xrt_sched_live(xrt_execution_tasks()));
 }
 static void submit_argument(void *context) {
     OwnedArgument *argument=context;
@@ -1171,14 +1172,22 @@ static bool watched(XrtScheduler *s) {
 typedef struct MainTaskProbe {
     uint64_t owner;
     XrtTaskHandle ordinary;
-    unsigned visits;
+    _Atomic(unsigned) visits;
 } MainTaskProbe;
 
 static XrtTaskStep main_probe_background(void *context, uint32_t role, const int64_t *args, uint32_t count) {
     (void)role; (void)args;
     MainTaskProbe *probe = context;
-    CHECK(!count && !xrt_native_task_is_main() && xr_thread_current_id() != probe->owner && probe->visits == 1);
-    ++probe->visits;
+    CHECK(!count && !xrt_native_task_is_main() && xr_thread_current_id() != probe->owner);
+    /* This task runs beside the main domain, so it waits for the main task
+     * to be the one that suspends. */
+    const uint64_t start = xr_time_monotonic_ns();
+    while (!xrt_sched_suspensions(xrt_execution_tasks())) {
+        CHECK(xr_time_monotonic_ns() - start < blocking_probe_deadline_ns);
+        xr_thread_sleep_ms(1);
+    }
+    CHECK(atomic_load(&probe->visits) == 1);
+    atomic_fetch_add(&probe->visits, 1u);
     return (XrtTaskStep){.result.value=41};
 }
 
@@ -1927,17 +1936,19 @@ static void ordinary_worker_allocation_failure(void *context) {
 
 static XrtTaskStep main_probe_resume(void *context, XrtTaskResult dependency) {
     MainTaskProbe *probe = context;
-    CHECK(xrt_native_task_is_main() && xr_thread_current_id() == probe->owner && probe->visits == 2);
+    CHECK(xrt_native_task_is_main() && xr_thread_current_id() == probe->owner &&
+        atomic_load(&probe->visits) == 2);
     CHECK(dependency.kind == XRT_TASK_VALUE && dependency.value == 41);
-    ++probe->visits;
+    atomic_fetch_add(&probe->visits, 1u);
     return (XrtTaskStep){.result.value=42};
 }
 
 static XrtTaskStep main_probe_start(void *context, uint32_t role, const int64_t *args, uint32_t count) {
     (void)role; (void)args;
     MainTaskProbe *probe = context;
-    CHECK(!count && xrt_native_task_is_main() && xr_thread_current_id() == probe->owner && !probe->visits);
-    ++probe->visits;
+    CHECK(!count && xrt_native_task_is_main() && xr_thread_current_id() == probe->owner &&
+        !atomic_load(&probe->visits));
+    atomic_fetch_add(&probe->visits, 1u);
     return (XrtTaskStep){.wait_for=probe->ordinary,.resume=main_probe_resume,.frame=probe,.drop_frame=keep_main_probe};
 }
 
@@ -1959,8 +1970,8 @@ static void main_task_routes(void *context) {
     XrtTaskHandle main = 0;
     CHECK(xrt_sched_spawn(s,main_probe_background,&probe,0,NULL,0,&probe.ordinary) == XRT_MANAGED_OK);
     CHECK(xrt_sched_spawn_main_at(s,main_probe_start,&probe,0,NULL,0,1,"main",4,NULL,&main) == XRT_MANAGED_OK);
-    CHECK(xrt_native_task_await(main,1).value == 42 && probe.visits == 3);
-    CHECK(xrt_sched_suspensions(s) == 1 && xrt_native_task_is_main() && !xrt_sched_has_runnable(s));
+    CHECK(xrt_native_task_await(main,1).value == 42 && atomic_load(&probe.visits) == 3);
+    CHECK(xrt_sched_suspensions(s) == 1 && xrt_native_task_is_main() && sched_settles(s));
     xrt_native_task_release(main,1);
     xrt_native_task_release(probe.ordinary,1);
 }

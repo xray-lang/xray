@@ -18,7 +18,7 @@ typedef struct MainHostProbe {
     XrtManagedHeader *result, *witness;
     unsigned tasks, posts, quits, started, resumed;
     bool hold_post, release_post, start_uninstall, uninstalled, host_returned;
-    bool hold_worker, worker_waiting, release_worker;
+    bool drained, hold_worker, worker_waiting, release_worker;
 } MainHostProbe;
 
 static void host_probe_wait(MainHostProbe *probe, uint64_t start) {
@@ -123,14 +123,17 @@ static XrtTaskStep main_host_probe_worker(void *context, uint32_t role, const in
     MainHostProbe *probe = context;
     CHECK(!count && xr_thread_current_id() != probe->owner && !xrt_native_task_is_main());
     CHECK(!xrt_main_drain(UINT64_MAX));
+    uint64_t start = xr_time_monotonic_ns();
+    xr_mutex_lock(&probe->lock);
+    /* This task runs beside the main domain. The drain that started it ends
+     * first, so the tasks it wakes need a post of their own. */
+    while (!probe->drained) host_probe_wait(probe,start);
     if (probe->hold_worker) {
-        uint64_t start = xr_time_monotonic_ns();
-        xr_mutex_lock(&probe->lock);
         probe->worker_waiting = true;
         xr_cond_broadcast(&probe->change);
         while (!probe->release_worker) host_probe_wait(probe,start);
-        xr_mutex_unlock(&probe->lock);
     }
+    xr_mutex_unlock(&probe->lock);
     CHECK(xrt_sched_resolve(xrt_execution_tasks(),probe->promise,(XrtTaskResult){.value=41}) == XRT_MANAGED_OK);
     return (XrtTaskStep){.result.value=1};
 }
@@ -162,6 +165,10 @@ static void main_host_probe_begin(MainHostProbe *probe, XrtTaskHandle *tasks) {
     main_host_probe_install(probe);
     main_host_probe_posts(probe,1);
     CHECK(!xrt_main_drain(UINT64_MAX) && probe->started == probe->tasks);
+    xr_mutex_lock(&probe->lock);
+    probe->drained = true;
+    xr_cond_broadcast(&probe->change);
+    xr_mutex_unlock(&probe->lock);
 }
 
 static void main_host_probe_busy(MainHostProbe *probe) {
@@ -169,8 +176,8 @@ static void main_host_probe_busy(MainHostProbe *probe) {
     xr_mutex_lock(&probe->lock);
     while (!probe->worker_waiting) host_probe_wait(probe,start);
     xr_mutex_unlock(&probe->lock);
-    /* Nothing main is ready while the worker holds the only processor, so
-     * the turn returns at once and needs no successor. */
+    /* Nothing main is ready while the worker holds the promise back, so the
+     * turn returns at once and needs no successor. */
     CHECK(!xrt_main_drain(UINT64_C(2000000)) && !probe->resumed);
     xr_mutex_lock(&probe->lock);
     probe->release_worker = true;
