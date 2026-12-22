@@ -29,53 +29,28 @@ static bool lir_record_argument_valid(const XrLirModule *m, XrLirRecordArgument 
     return m->types[type - XR_LIR_TYPE_COUNT].shape.kind != XR_LIR_TYPE_CELL;
 }
 
+/* The types whose physical payload the runtime defines. */
+static bool lir_native_type(uint32_t native_id) {
+    switch (native_id) {
+    case XR_NATIVE_DECLARATION_FILE_STAT:
+    case XR_NATIVE_DECLARATION_FILE_STORAGE: case XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE:
+    case XR_NATIVE_DECLARATION_NET_CONN_STORAGE: case XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE:
+    case XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE:
+    case XR_NATIVE_DECLARATION_BUFFER_STORAGE: case XR_NATIVE_DECLARATION_BUFFER_MUT_PTR:
+    case XR_NATIVE_DECLARATION_BUFFER_PTR: return true;
+    default: return false;
+    }
+}
+
 static bool lir_record_identity_valid(const XrLirModule *m, const XrLirRecordIdentity *identity, uint32_t earlier) {
     if (!identity || !lir_record_text_valid(identity->module, identity->module_length) ||
         !lir_record_text_valid(identity->name, identity->name_length) || identity->exported > 1 ||
         (identity->flags & ~(XR_LIR_RECORD_MODULE_LITERAL | XR_LIR_RECORD_ALIGN_MASK)) ||
         (xr_lir_record_alignment(identity->flags) > XR_ALIGNMENT_LIMIT) ||
         ((identity->argument_count != 0) != (identity->arguments != NULL))) return false;
-    if (identity->native_id) {
-        const char *module = "stdlib-module-v1:module=2:io:path=8:io/io.xr";
-        const char *name;
-        switch (identity->native_id) {
-        case XR_NATIVE_DECLARATION_BUFFER_STORAGE:
-            module = XR_NATIVE_BUFFER_STORAGE_MODULE;
-            name = XR_NATIVE_BUFFER_STORAGE_NAME;
-            break;
-        case XR_NATIVE_DECLARATION_BUFFER_MUT_PTR:
-            module = XR_NATIVE_BUFFER_STORAGE_MODULE;
-            name = XR_NATIVE_BUFFER_MUT_PTR_NAME;
-            break;
-        case XR_NATIVE_DECLARATION_BUFFER_PTR:
-            module = XR_NATIVE_BUFFER_STORAGE_MODULE;
-            name = XR_NATIVE_BUFFER_PTR_NAME;
-            break;
-        case XR_NATIVE_DECLARATION_FILE_STORAGE: name = "__FileStorage"; break;
-        case XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE:
-            module = XR_NATIVE_PROTECTED_SLOT_MODULE;
-            name = XR_NATIVE_PROTECTED_SLOT_NAME;
-            break;
-        case XR_NATIVE_DECLARATION_FILE_STAT: name = "__FileStat"; break;
-        case XR_NATIVE_DECLARATION_NET_CONN_STORAGE:
-            module = "stdlib-module-v1:module=3:net:path=10:net/net.xr";
-            name = "__NetConnStorage";
-            break;
-        case XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE:
-            module = "stdlib-module-v1:module=3:net:path=10:net/net.xr";
-            name = "__NetListenerStorage";
-            break;
-        case XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE:
-            module = "stdlib-module-v1:module=3:net:path=10:net/net.xr";
-            name = "__TlsContextStorage";
-            break;
-        default: return false;
-        }
-        if (identity->argument_count ||
-            identity->exported || identity->flags || identity->module_length != strlen(module) ||
-            identity->name_length != strlen(name) || memcmp(identity->module, module, identity->module_length) ||
-            memcmp(identity->name, name, identity->name_length)) return false;
-    }
+    if ((uint32_t)identity->role >= XR_LIR_TYPE_ROLE_COUNT) return false;
+    if (identity->native_id && (!lir_native_type(identity->native_id) || identity->role ||
+        identity->argument_count || identity->exported || identity->flags)) return false;
     for (uint32_t a = 0; a < identity->argument_count; ++a)
         if (!lir_record_argument_valid(m, identity->arguments[a], earlier)) return false;
     return true;
@@ -114,7 +89,7 @@ XR_FUNC bool xr_lir_internal_name_bytes_equal(const char *a, const char *b, size
 #include "xlir_declarations.inc.c"
 
 static bool lir_record_identity_equal(const XrLirRecordIdentity *a, const XrLirRecordIdentity *b) {
-    if (!lir_record_declaration_equal(a, b) || a->argument_count != b->argument_count) return false;
+    if (!lir_record_declaration_equal(a, b) || a->argument_count != b->argument_count || a->role != b->role) return false;
     for (uint32_t p = 0; p < a->argument_count; ++p)
         if (a->arguments[p].type != b->arguments[p].type ||
             a->arguments[p].array_element != b->arguments[p].array_element) return false;
@@ -143,6 +118,7 @@ static bool lir_record_declaration_consistent(const XrLirTypeData *first, const 
                                               const XrLirRecordField *fields, uint32_t count) {
     return first->record.argument_count == identity->argument_count &&
         first->record.exported == identity->exported && first->record.native_id == identity->native_id &&
+        first->record.role == identity->role &&
         first->record.flags == identity->flags && first->shape.count == count &&
         lir_record_schema_equal(first->fields, fields, count, false);
 }

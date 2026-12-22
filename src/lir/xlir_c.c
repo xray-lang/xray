@@ -589,7 +589,7 @@ static bool c_runtime_call(LirC *c, const XrLirInstructionView *v) {
     XrLirFunctionView view;
     xr_lir_function_view(c->request->module, callee, &view);
     return view.kind == XR_LIR_FUNCTION_EXTERNAL &&
-        view.extern_kind != XR_LIR_EXTERN_STDLIB_MATH_LERP;
+        view.extern_kind != XR_LIR_EXTERN_LIBRARY_F64_TERNARY;
 }
 /* One runtime entry per registered external kind. Every entry also receives
  * the trailing source-location id the call emitter appends; a kind without an
@@ -796,7 +796,6 @@ static void c_task_nullable_receive(LirC *c, const char *result, bool borrowed, 
     c_nullable_home_open(c);
     c_format(c, "xrt_native_task_receive_nullable_bytes(%s, %s, %u);\n", result, borrowed ? "true" : "false", site);
 }
-#include "../xir/xxir_prelude_identity.h"
 
 #include "xlir_c_tasks.inc.c"
 static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
@@ -1315,9 +1314,9 @@ static void c_admit(LirC *c) {
             return;
         }
         if (c->view.kind == XR_LIR_FUNCTION_EXTERNAL) {
-            if (c->view.extern_kind == XR_LIR_EXTERN_STDLIB_MATH_LERP) {
+            if (c->view.extern_kind == XR_LIR_EXTERN_LIBRARY_F64_TERNARY) {
 #if !defined(XR_LIR_C_HAS_STDLIB_MATH)
-                c_error(c, XR_LIR_C_UNSUPPORTED, "Math archive is unavailable for this build");
+                c_error(c, XR_LIR_C_UNSUPPORTED, "compiled library functions are unavailable for this build");
 #endif
                 continue;
             }
@@ -3356,13 +3355,13 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_text(c, "    ");
             if (v->result)
                 c_format(c, "v%" PRIu32 " = ", v->result);
-            const bool math_lerp = callee.kind == XR_LIR_FUNCTION_EXTERNAL &&
-                callee.extern_kind == XR_LIR_EXTERN_STDLIB_MATH_LERP;
-            const bool runtime = callee.kind == XR_LIR_FUNCTION_EXTERNAL && !math_lerp;
+            const bool library = callee.kind == XR_LIR_FUNCTION_EXTERNAL &&
+                callee.extern_kind == XR_LIR_EXTERN_LIBRARY_F64_TERNARY;
+            const bool runtime = callee.kind == XR_LIR_FUNCTION_EXTERNAL && !library;
             const bool package = callee.kind == XR_LIR_FUNCTION_EXTERNAL &&
                 callee.extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64;
             if (package) c_text(c, callee.package_blocks ? "xrt_package_call_blocking_i64" : "xrt_package_call_i64");
-            else if (math_lerp) c_text(c, "xray_stdlib_math_lerp");
+            else if (library) c_text(c, callee.name);
             else if (runtime) {
                 const char *name = c_external_name(callee.extern_kind);
                 if (!name) {
@@ -3746,8 +3745,8 @@ static void c_emit(LirC *c, XrLirType root_result) {
         if (!c_request_poll(c))
             return;
         if (c->view.kind == XR_LIR_FUNCTION_EXTERNAL) {
-            if (c->view.extern_kind == XR_LIR_EXTERN_STDLIB_MATH_LERP)
-                c_text(c, "extern double xray_stdlib_math_lerp(double, double, double);\n");
+            if (c->view.extern_kind == XR_LIR_EXTERN_LIBRARY_F64_TERNARY)
+                c_format(c, "extern double %s(double, double, double);\n", c->view.name);
             if (c->view.extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64)
                 c_format(c, "extern int64_t xrp_call_%" PRIu32 "(int64_t);\n", c->function.id);
             continue;

@@ -56,7 +56,9 @@
 #include "../xir/xxir_view_roots_internal.h"
 #include "../xir/xxir_construction_internal.h"
 #include "../xir/xxir_target.h"
+#include "../xir/xxir_task_local_type.h"
 #include "../xir/xxir_task_result.h"
+#include "../xir/xxir_task_timeout_type.h"
 #include "../shared/xnative_host_leaf.h"
 #include "../base/xchecks.h"
 #include "../base/xhash.h"
@@ -147,7 +149,7 @@ typedef struct Lower {
     XrLirFunction *consuming;
     uint8_t **consumed;
     XrLirFunction *nullable_equal; /* Indexed by the checked nullable type's constructed ordinal. */
-    XrLirFunction math_lerp;
+    XrLirFunction library_call;
     XrLirFunction math_externals[XR_LIR_EXTERN_MATH_RANDOM_INT + 1];
     XrXirType json_scalar_array_element[XR_XIR_JSON_ARM_COUNT];
     XrLirFunction json_scalar_array[XR_XIR_JSON_ARM_COUNT];
@@ -155,7 +157,7 @@ typedef struct Lower {
     XrLirFunction json_scalar_map[XR_XIR_JSON_ARM_COUNT];
     LowerJsonEncoder *json_branch_encoders;
     XrLirFunction overflow_check;
-    uint32_t math_lerp_source;
+    XrLirLibraryEntry library;
     const XrLirTestBinding *deadline_roles;
     uint32_t deadline_role_count;
     uint8_t *active;
@@ -716,6 +718,16 @@ static XrXirType lower_nested_array_element(const Lower *c, XrXirType type) {
     XrXirType inner = xir_json_nested_scalar_array_element(c->source->types, type);
     return inner ? inner : xr_xir_nested_array_element_for_leaf(c->source->types, type, XR_XIR_U8);
 }
+/* The declared types the runtime itself acts on. */
+static XrLirTypeRole lower_type_role(const Lower *c, XrXirType type) {
+    const XrXirTypes *types = c->source->types;
+    uint32_t field;
+    return xir_io_path_field(types, type, &field) ? XR_LIR_TYPE_ROLE_PATH :
+        xir_context_type(types, type) ? XR_LIR_TYPE_ROLE_CONTEXT :
+        xir_task_local_key_type(types, type) ? XR_LIR_TYPE_ROLE_TASK_LOCAL_KEY :
+        xir_task_timeout_type(types, type) ? XR_LIR_TYPE_ROLE_TIMEOUT :
+        xir_test_failure_type(types, type) ? XR_LIR_TYPE_ROLE_TEST_FAILURE : XR_LIR_TYPE_ROLE_NONE;
+}
 #include "xlir_lower_record_types.inc.c"
 
 /* A missing Array carrier can have a finite source type but no value plan:
@@ -923,7 +935,8 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
     } else if (good && named) {
         XrLirRecordIdentity identity={.module=description.module.bytes,.module_length=description.module.length,
             .name=description.name.bytes,.name_length=description.name.length,
-            .exported=description.definition ? description.definition->exported : description.identity->exported};
+            .exported=description.definition ? description.definition->exported : description.identity->exported,
+            .role=lower_type_role(c, type)};
         if (recursive_array) {
             good = lower_build(c, xr_lir_internal_recursive_array_sum(c->module, &identity, fields, physical_fields,
                 variants, description.variant_count, &c->constructed_types[index]));
@@ -993,10 +1006,10 @@ static bool lower_receive_array_collection(Lower *c, XrXirType inner) {
 
 /* Only admitted payloads and signatures receive physical type identities.
  * An unused source descriptor cannot change the retained program's frontier. */
-static bool lower_receive_buffer_carrier(Lower *c, uint32_t storage, const char *name, size_t length, XrLirType *type) {
-    const XrLirRecordIdentity identity = {.module=XR_NATIVE_BUFFER_STORAGE_MODULE,
-        .module_length=sizeof(XR_NATIVE_BUFFER_STORAGE_MODULE) - 1,.name=name,.name_length=(uint32_t)length,
-        .native_id=storage};
+static bool lower_receive_buffer_carrier(Lower *c, uint32_t storage, const char *name, XrLirType *type) {
+    static const char owner[] = "builtin:buffer";
+    const XrLirRecordIdentity identity = {.module=owner,.module_length=sizeof(owner) - 1,
+        .name=name,.name_length=(uint32_t)strlen(name),.native_id=storage};
     return *type || lower_build(c, xr_lir_internal_named_class_type(c->module,
         &identity, NULL, 0, XR_LIR_TYPE_INVALID, type));
 }
@@ -1014,7 +1027,7 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
         return c->json_scalar || lower_build(c, xr_lir_internal_json_scalar_type(c->module, &c->json_scalar));
     if (type == XR_XIR_BUFFER_STORAGE)
         return lower_receive_buffer_carrier(c, XR_NATIVE_DECLARATION_BUFFER_STORAGE,
-            XR_NATIVE_BUFFER_STORAGE_NAME, sizeof(XR_NATIVE_BUFFER_STORAGE_NAME) - 1, &c->buffer_storage);
+            "Storage", &c->buffer_storage);
     if (lower_json_map_type(c, type)) return lower_receive_json_map(c);
     XrXirType nested = lower_nested_array_element(c, type);
     if (nested) return lower_receive_array_collection(c, nested);
@@ -1048,10 +1061,10 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
     if (node && node->kind == XR_XIR_TYPE_MUT_PTR && node->element == XR_XIR_U8)
         return lower_receive_buffer_carrier(c, XR_NATIVE_DECLARATION_BUFFER_MUT_PTR,
-            XR_NATIVE_BUFFER_MUT_PTR_NAME, sizeof(XR_NATIVE_BUFFER_MUT_PTR_NAME) - 1, &c->buffer_pointer);
+            "MutPtr", &c->buffer_pointer);
     if (node && node->kind == XR_XIR_TYPE_PTR && node->element == XR_XIR_U8)
         return lower_receive_buffer_carrier(c, XR_NATIVE_DECLARATION_BUFFER_PTR,
-            XR_NATIVE_BUFFER_PTR_NAME, sizeof(XR_NATIVE_BUFFER_PTR_NAME) - 1, &c->readonly_pointer);
+            "Ptr", &c->readonly_pointer);
     if (node && node->kind == XR_XIR_TYPE_UNION) return lower_receive_error_union(c, type, node);
     if (node && node->kind == XR_XIR_TYPE_DATA_UNION) {
         /* A Class-identity data union is physically one nominal class handle.
@@ -5725,9 +5738,8 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         .operand_count = count,
         .source = lower_source(c),
         .callee = indirect ? (XrLirFunction){0} : selected};
-    if (op->op == XR_XIR_CALL && c->math_lerp.id && !hidden &&
-        callee_index + 1 == c->math_lerp_source)
-        call.callee = c->math_lerp;
+    if (op->op == XR_XIR_CALL && c->library_call.id && !hidden && callee_index == c->library.function)
+        call.callee = c->library_call;
     if (op->op == XR_XIR_CALL && lower_core_assertion(c, (uint32_t)op->immediate)) {
         call.op = XR_LIR_ASSERT_CONDITION;
         call.callee = (XrLirFunction){0};
@@ -7718,7 +7730,7 @@ static bool lower_host_function(Lower *c, uint32_t index) {
     return lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
 
-static bool lower_math_lerp_callable(Lower *c, XrLirFunction function) {
+static bool lower_library_callable(Lower *c, XrLirFunction function) {
     XrLirBlock block = {0};
     XrLirValue arguments[3] = {{0}}, result = {0};
     if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
@@ -7728,7 +7740,7 @@ static bool lower_math_lerp_callable(Lower *c, XrLirFunction function) {
     for (uint32_t p = 0; p < 3; ++p)
         if (!lower_build(c, xr_lir_function_parameter(c->module, function, p, &arguments[p])))
             return false;
-    XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_F64, .callee=c->math_lerp,
+    XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_F64, .callee=c->library_call,
         .operands=arguments, .operand_count=3, .source=lower_source(c)};
     XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&result, .operand_count=1};
     return lower_build(c, xr_lir_emit_value(c->module, block, &call, &result)) &&
@@ -7800,8 +7812,8 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
     c->block = 0;
     c->instruction = UINT32_MAX;
     if (!lower_constructor_fields_supported(c, index)) return false;
-    if (c->math_lerp.id && index + 1 == c->math_lerp_source)
-        return lower_math_lerp_callable(c, c->functions[index]);
+    if (c->library_call.id && index == c->library.function)
+        return lower_library_callable(c, c->functions[index]);
     if (lower_package_c_i64(c, index)) return true;
     static const char parallel_range[] = "_runRangeBatch";
     static const char parallel_map[] = "_runMapBatch";
@@ -8426,7 +8438,7 @@ static bool lower_test_role(Lower *c, uint32_t function, XrXirTestRole role, boo
 }
 
 static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t selected, LowerRootKind root_kind,
-                               XrLirTestBinding *roles, uint32_t role_count, uint32_t math_lerp,
+                               XrLirTestBinding *roles, uint32_t role_count, XrLirLibraryEntry library,
                                XrLirLowered *output, XrLirLowerFailure *failure) {
     if (!request || !request->closed || !request->snapshot || !output || output->module ||
         output->entry.module || output->entry.id || (failure && failure->owned_path))
@@ -8436,15 +8448,15 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     Lower c = {.request = request,
                .source = xr_xir_compile_artifact_module(request->closed),
                .failure = failure,
-               .math_lerp_source = math_lerp,
+               .library = library,
                .instruction = UINT32_MAX};
     const XrXirModule *source = c.source;
     if (!source || source->stage != XR_XIR_CHECKED || source->linkage_kind != XR_XIR_PROGRAM ||
         !source->declarations)
         return lower_error(&c, XR_LIR_INVALID_ARGUMENT,
                            "source-backed Closed Checked program required");
-    if (math_lerp > source->function_count)
-        return lower_error(&c, XR_LIR_INVALID_ARGUMENT, "invalid Closed Math archive binding");
+    if (library.symbol && library.function >= source->function_count)
+        return lower_error(&c, XR_LIR_INVALID_ARGUMENT, "invalid compiled library function");
     bool local = root_kind == LOWER_ROOT_LOCAL;
     bool exporting = root_kind == LOWER_ROOT_STDLIB_EXPORT;
     c.allow_class_calls = !local && !exporting && xir_effect_evidence_is_instance(source);
@@ -8547,13 +8559,12 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
             .extern_kind=(XrLirExternKind)(XR_LIR_EXTERN_CLOCK_REALTIME + kind)};
         good = lower_build(&c, xr_lir_declare_function(c.module, &spec, &c.clocks[kind]));
     }
-    if (good && math_lerp && c.active[math_lerp - 1]) {
-        static const char symbol[] = "xray_stdlib_math_lerp";
+    if (good && library.symbol && c.active[library.function]) {
         static const XrLirType parameters[] = {XR_LIR_F64, XR_LIR_F64, XR_LIR_F64};
-        const XrLirFunctionSpec spec = {.name=symbol, .name_length=sizeof(symbol) - 1,
+        const XrLirFunctionSpec spec = {.name=library.symbol, .name_length=strlen(library.symbol),
             .parameters=parameters, .parameter_count=3, .result=XR_LIR_F64,
-            .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=XR_LIR_EXTERN_STDLIB_MATH_LERP};
-        good = lower_build(&c, xr_lir_declare_function(c.module, &spec, &c.math_lerp));
+            .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=XR_LIR_EXTERN_LIBRARY_F64_TERNARY};
+        good = lower_build(&c, xr_lir_declare_function(c.module, &spec, &c.library_call));
     }
     if (good && request->overflow_checks != XR_OVERFLOW_CHECKS_OFF) {
         const XrLirHostExternal host = xr_lir_host_external(XR_LIR_EXTERN_OVERFLOW_CHECK);
@@ -8673,30 +8684,30 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
 
 XR_FUNC XrLirStatus xr_lir_lower_program_checked(const XrLirLowerRequest *request,
                                                  XrLirLowered *output, XrLirLowerFailure *failure) {
-    return xr_lir_lower_program_with_archive(request, 0, output, failure);
+    return xr_lir_lower_program_with_archive(request, (XrLirLibraryEntry){0}, output, failure);
 }
 
 XR_FUNC XrLirStatus xr_lir_lower_program_with_archive(const XrLirLowerRequest *request,
-    uint32_t math_lerp, XrLirLowered *output, XrLirLowerFailure *failure) {
-    return lower_checked(request, 0, LOWER_ROOT_PROGRAM, NULL, 0, math_lerp, output, failure);
+    XrLirLibraryEntry library, XrLirLowered *output, XrLirLowerFailure *failure) {
+    return lower_checked(request, 0, LOWER_ROOT_PROGRAM, NULL, 0, library, output, failure);
 }
 
 XR_FUNC XrLirStatus xr_lir_lower_test_checked(const XrLirLowerRequest *request, uint32_t selected,
                                               XrLirLowered *output, XrLirLowerFailure *failure) {
-    return lower_checked(request, selected, LOWER_ROOT_TEST, NULL, 0, 0, output, failure);
+    return lower_checked(request, selected, LOWER_ROOT_TEST, NULL, 0, (XrLirLibraryEntry){0}, output, failure);
 }
 
 XR_FUNC XrLirStatus xr_lir_lower_test_plan_checked(const XrLirLowerRequest *request,
     XrLirTestBinding *roles, uint32_t count, XrLirLowered *output, XrLirLowerFailure *failure) {
-    return lower_checked(request, 0, LOWER_ROOT_TEST_PLAN, roles, count, 0, output, failure);
+    return lower_checked(request, 0, LOWER_ROOT_TEST_PLAN, roles, count, (XrLirLibraryEntry){0}, output, failure);
 }
 
 XR_FUNC XrLirStatus xr_lir_lower_local_checked(const XrLirLowerRequest *request, uint32_t selected,
                                                XrLirLowered *output, XrLirLowerFailure *failure) {
-    return lower_checked(request, selected, LOWER_ROOT_LOCAL, NULL, 0, 0, output, failure);
+    return lower_checked(request, selected, LOWER_ROOT_LOCAL, NULL, 0, (XrLirLibraryEntry){0}, output, failure);
 }
 
 XR_FUNC XrLirStatus xr_lir_lower_stdlib_export_checked(const XrLirLowerRequest *request,
     uint32_t selected, XrLirLowered *output, XrLirLowerFailure *failure) {
-    return lower_checked(request, selected, LOWER_ROOT_STDLIB_EXPORT, NULL, 0, 0, output, failure);
+    return lower_checked(request, selected, LOWER_ROOT_STDLIB_EXPORT, NULL, 0, (XrLirLibraryEntry){0}, output, failure);
 }

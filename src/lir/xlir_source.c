@@ -227,85 +227,85 @@ static bool source_math_interface_matches(const XrXirArtifact *checked, uint32_t
         facts.root.unresolved == exported->root.unresolved && facts.root.requires_pinned == exported->root.requires_pinned;
 }
 
-/* The archive's fingerprint covers the source of one module. Use the
- * Checked declaration owner before consulting that snapshot's bytes. Name or
- * signature alone cannot identify code supplied by the installed archive. */
-static uint32_t source_math_archive_binding(const XrXirSourceResult *source,
-    const XrXirArtifact *closed, const XrXirBuiltinStdlibModule *archive) {
-    static const char name[] = "lerp";
+/* Find the function that the archive supplies as compiled code; NULL when the
+ * source must be compiled. The archive's fingerprint covers the source of one
+ * module. Use the Checked declaration owner before consulting that snapshot's
+ * bytes. Name or signature alone cannot identify the archive's code. */
+static const char *source_library_entry(const XrXirSourceResult *source, const XrXirArtifact *closed,
+    const XrXirBuiltinStdlibModule *archive, uint32_t *selected) {
     const XrXirTarget *target = xr_xir_compile_artifact_target(source->checked);
     if (!archive || !target || !xr_xir_target_equal(&archive->producer_target, target) ||
-        !archive->bindings || !archive->functions || !archive->canonical.bytes || !archive->canonical.length) return 0;
+        !archive->bindings || !archive->functions || !archive->canonical.bytes || !archive->canonical.length) return NULL;
     const XrXirBuiltinFunction *exported = NULL;
+    const char *symbol = NULL;
     for (uint32_t i = 0; i < archive->binding_count; ++i) {
         const XrXirBuiltinScalarBinding *binding = &archive->bindings[i];
         if (binding->abi != XR_XIR_BUILTIN_F64_TERNARY || !binding->entry.ternary ||
             binding->function_row >= archive->function_count)
             continue;
-        const XrXirBuiltinFunction *row = &archive->functions[binding->function_row];
-        if (!row->name.bytes || row->name.length != sizeof(name) - 1 || memcmp(row->name.bytes, name, sizeof(name) - 1))
-            continue;
-        if (exported) return 0;
-        exported = row;
+        if (exported) return NULL;
+        exported = &archive->functions[binding->function_row];
+        symbol = binding->symbol;
     }
-    if (!exported || exported->parameter_count != 3 || !exported->parameters || exported->result.array ||
-        exported->result.scalar != XR_XIR_F64 || exported->error != XR_XIR_NEVER) return 0;
+    if (!exported || !symbol || !exported->name.bytes || exported->parameter_count != 3 || !exported->parameters || exported->result.array ||
+        exported->result.scalar != XR_XIR_F64 || exported->error != XR_XIR_NEVER) return NULL;
     for (uint32_t i = 0; i < exported->parameter_count; ++i) {
         const XrXirBuiltinParameter *parameter = &exported->parameters[i];
         if (parameter->type.array || parameter->type.scalar != XR_XIR_F64 ||
-            parameter->mode != XR_PARAM_READ) return 0;
+            parameter->mode != XR_PARAM_READ) return NULL;
     }
 
     const XrXirModule *checked = xr_xir_compile_artifact_module(source->checked);
     const XrXirDeclarations *declarations = checked->declarations;
     const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(source->snapshot);
-    if (!declarations || !view) return 0;
+    if (!declarations || !view) return NULL;
     const XrXirSourceQueryModule *module = NULL;
     for (uint32_t i = 0; i < view->module_count; ++i) {
         const XrXirSourceQueryModule *candidate = &view->modules[i];
         if (!candidate->identity || strlen(candidate->identity) != archive->canonical.length ||
             memcmp(candidate->identity, archive->canonical.bytes, archive->canonical.length))
             continue;
-        if (module) return 0;
+        if (module) return NULL;
         module = candidate;
     }
     if (!module || memcmp(module->fingerprint.bytes, archive->source_fingerprint.bytes,
-                          sizeof(module->fingerprint.bytes))) return 0;
+                          sizeof(module->fingerprint.bytes))) return NULL;
 
-    uint32_t checked_lerp = UINT32_MAX;
+    uint32_t ordinal = UINT32_MAX;
     for (uint32_t i = 0; i < checked->function_count; ++i) {
         const XrXirFunction *function = &checked->functions[i];
         const XrXirFunctionIdentity *identity = &declarations->functions[i];
         if (!identity->exported || identity->module >= declarations->module_count ||
             identity->method_kind != XR_XIR_NON_MEMBER || identity->native_callable ||
             identity->capture_owner ||
-            function->name_length != sizeof(name) - 1 ||
-            memcmp(function->name, name, sizeof(name) - 1)) continue;
+            function->name_length != exported->name.length ||
+            memcmp(function->name, exported->name.bytes, function->name_length)) continue;
         const XrXirSourceModule *owner = &declarations->modules[identity->module];
         if (owner->name_length != archive->canonical.length ||
             memcmp(owner->name, archive->canonical.bytes, archive->canonical.length)) continue;
-        if (checked_lerp != UINT32_MAX ||
+        if (ordinal != UINT32_MAX ||
             !xr_xir_builtin_dependencies_compiled(declarations, identity->module, view) ||
             function->parameter_count != 3 || function->result != XR_XIR_F64 ||
             function->error_type != XR_XIR_NEVER || function->consume_parameter_count ||
             function->escaping_parameter_count ||
-            (checked->generics && checked->generics[i].parameter_count)) return 0;
+            (checked->generics && checked->generics[i].parameter_count)) return NULL;
         for (uint32_t p = 0; p < function->parameter_count; ++p)
-            if (function->parameters[p] != XR_XIR_F64) return 0;
-        checked_lerp = i;
+            if (function->parameters[p] != XR_XIR_F64) return NULL;
+        ordinal = i;
     }
-    if (checked_lerp == UINT32_MAX || !source_math_interface_matches(source->checked, checked_lerp, exported)) return 0;
+    if (ordinal == UINT32_MAX || !source_math_interface_matches(source->checked, ordinal, exported)) return NULL;
     const XrXirModule *specialized = xr_xir_compile_artifact_module(closed);
-    uint32_t selected = 0;
+    bool found = false;
     for (uint32_t i = 0; i < specialized->function_count; ++i) {
         uint32_t origin;
         if (xr_xir_compile_specialization_origin(closed, i, &origin) == XR_XIR_OK &&
-            origin == checked_lerp) {
-            if (selected) return 0;
-            selected = i + 1;
+            origin == ordinal) {
+            if (found) return NULL;
+            found = true;
+            *selected = i;
         }
     }
-    return selected;
+    return found ? symbol : NULL;
 }
 
 static void source_suspend_report(const XrXirArtifact *closed, XrLirSuspendReport *output) {
@@ -453,10 +453,12 @@ static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const
     else if (test_name)
         lower_status = xr_lir_lower_test_checked(&lower_request, test.closed_function, &lowered, &failure->lower);
     else
-        lower_status = xr_lir_lower_program_with_archive(&lower_request,
-            /* The archive was compiled without checks. */
-            source_math_archive_binding(&source, closed, request->overflow_checks ? NULL : archive),
-            &lowered, &failure->lower);
+    {
+        XrLirLibraryEntry entry = {0};
+        /* The archive was compiled without checks. */
+        entry.symbol = source_library_entry(&source, closed, request->overflow_checks ? NULL : archive, &entry.function);
+        lower_status = xr_lir_lower_program_with_archive(&lower_request, entry, &lowered, &failure->lower);
+    }
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     if (lower_status != XR_LIR_OK && lower_status != XR_LIR_OUT_OF_MEMORY)
         source_report_refusal(request->entry_path, closed, &failure->lower);

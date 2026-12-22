@@ -995,16 +995,13 @@ static void protected_slot_operations(XrLirModule *module, XrLirType slot_type) 
 
 static void opaque_storage_layout(uint32_t native_id, const char *owner, const char *name) {
     const XrLirRecordField field = {.name="field",.name_length=5,.type=XR_LIR_I64};
-    enum { VALID, RECORD_WITH_FIELD, CLASS_WITH_FIELD, EXPORTED, FOREIGN };
-    for (int example = VALID; example <= FOREIGN; ++example) {
+    enum { VALID, RECORD_WITH_FIELD, CLASS_WITH_FIELD, EXPORTED, WITH_ROLE };
+    for (int example = VALID; example <= WITH_ROLE; ++example) {
         XrLirModule *module = NULL;
         LIR(xr_lir_module_create(NULL, &module));
         XrLirRecordIdentity identity = {.module=owner,.module_length=(uint32_t)strlen(owner),.name=name,
             .name_length=(uint32_t)strlen(name),.native_id=native_id};
-        if (example == FOREIGN) {
-            identity.module = "project";
-            identity.module_length = 7;
-        }
+        if (example == WITH_ROLE) identity.role = XR_LIR_TYPE_ROLE_PATH;
         identity.exported = example == EXPORTED;
         XrLirType type = XR_LIR_TYPE_INVALID;
         XrLirStatus status;

@@ -52,6 +52,7 @@ typedef enum XrXirBuiltinScalarAbi {
 typedef struct XrXirBuiltinScalarBinding {
     uint32_t function_row;
     XrXirBuiltinScalarAbi abi;
+    const char *symbol; /* The C name of the entry, for generated code. */
     union {
         double (*unary)(double);
         double (*ternary)(double, double, double);

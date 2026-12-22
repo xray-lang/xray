@@ -323,11 +323,13 @@ XR_FUNC XrLirStatus xr_lir_literal_view(const XrLirModule *m, XrLirLiteral liter
     *length = m->literals[literal.id - 1].length;return XR_LIR_OK;
 }
 
-XR_FUNC bool xr_lir_math_lerp_external_signature(const char *name, size_t length,
+XR_FUNC bool xr_lir_library_external_signature(const char *name, size_t length,
     const XrLirType *parameters, uint32_t count, XrLirType result) {
-    static const char symbol[] = "xray_stdlib_math_lerp";
-    return name && length == sizeof(symbol) - 1 && !memcmp(name, symbol, sizeof(symbol) - 1) &&
-        parameters && count == 3 && result == XR_LIR_F64 &&
+    if (!name || !length) return false;
+    for (size_t i = 0; i < length; ++i)
+        if (name[i] != '_' && !(name[i] >= 'a' && name[i] <= 'z') && !(name[i] >= 'A' && name[i] <= 'Z') &&
+            !(i && name[i] >= '0' && name[i] <= '9')) return false;
+    return parameters && count == 3 && result == XR_LIR_F64 &&
         parameters[0] == XR_LIR_F64 && parameters[1] == XR_LIR_F64 && parameters[2] == XR_LIR_F64;
 }
 
@@ -474,8 +476,8 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
         return xr_lir_assertion_entry_signature(spec->parameters, spec->parameter_count, spec->result);
     if (spec->extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64)
         return spec->parameter_count == 1 && spec->parameters[0] == XR_LIR_I64 && spec->result == XR_LIR_I64;
-    if (spec->extern_kind == XR_LIR_EXTERN_STDLIB_MATH_LERP)
-        return xr_lir_math_lerp_external_signature(spec->name, spec->name_length,
+    if (spec->extern_kind == XR_LIR_EXTERN_LIBRARY_F64_TERNARY)
+        return xr_lir_library_external_signature(spec->name, spec->name_length,
             spec->parameters, spec->parameter_count, spec->result);
     XrLirMathExternal math = xr_lir_math_external(spec->extern_kind);
     if (math.name) return xr_lir_math_external_signature(math, spec->name, spec->name_length,

@@ -275,8 +275,8 @@ static void write_interface_bindings(FILE *file, const CheckedMathInterface *vie
     for (uint32_t i = 0; i < MATH_SCALAR_EXPORT_COUNT; ++i) {
         const ScalarExport *spec = &scalar_exports[i];
         bool unary = spec->abi == XR_XIR_BUILTIN_F64_UNARY;
-        fprintf(file, "    {%u, %s, {.%s = %s}},\n", view->binding_rows[i],
-            unary ? "XR_XIR_BUILTIN_F64_UNARY" : "XR_XIR_BUILTIN_F64_TERNARY",
+        fprintf(file, "    {%u, %s, \"%s\", {.%s = %s}},\n", view->binding_rows[i],
+            unary ? "XR_XIR_BUILTIN_F64_UNARY" : "XR_XIR_BUILTIN_F64_TERNARY", spec->symbol,
             unary ? "unary" : "ternary", spec->symbol);
     }
     fputs("};\n", file);

@@ -197,7 +197,7 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
         .name=description->name.bytes, .name_length=description->name.length, .arguments=arguments,
         .argument_count=argument_count, .exported=description->definition ? description->definition->exported : description->identity->exported,
         .flags=class_type ? 0 : lower_record_flags(description),
-        .native_id=storage};
+        .native_id=storage, .role=lower_type_role(c, type)};
     XrLirType physical = XR_LIR_TYPE_INVALID;
     if (good && class_type) {
         XrLirType parent = base ? lower_type(c, base) : XR_LIR_TYPE_INVALID;
@@ -317,9 +317,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 continue;
             }
             if (class_field && dependency == XR_XIR_BUFFER_STORAGE) {
-                if (!xir_mem_buffer_type(c->source->types, frame->type) ||
-                    description.module.length != sizeof(XR_NATIVE_BUFFER_STORAGE_MODULE) - 1 ||
-                    memcmp(description.module.bytes, XR_NATIVE_BUFFER_STORAGE_MODULE, description.module.length))
+                if (!xir_mem_buffer_type(c->source->types, frame->type))
                     good = lower_unsupported(c, "Buffer storage requires its owning Checked declaration");
                 else good = lower_receive_type(c, dependency);
                 continue;

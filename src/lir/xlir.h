@@ -280,7 +280,7 @@ typedef enum XrLirExternKind {
     XR_LIR_EXTERN_CLOCK_MONOTONIC,
     XR_LIR_EXTERN_UTC_OFFSET_AT,
     XR_LIR_EXTERN_ASSERT_CONDITION,
-    XR_LIR_EXTERN_STDLIB_MATH_LERP,
+    XR_LIR_EXTERN_LIBRARY_F64_TERNARY,
 #define XR_MATH_LIR_EXTERN(tag, name, arity) XR_LIR_EXTERN_MATH_##tag,
     XR_MATH_HOST_OPERATIONS(XR_MATH_LIR_EXTERN)
 #undef XR_MATH_LIR_EXTERN
@@ -323,8 +323,8 @@ XR_FUNC XrLirMathExternal xr_lir_math_external(XrLirExternKind kind);
 XR_FUNC bool xr_lir_math_external_signature(XrLirMathExternal, const char *, size_t,
     const XrLirType *, uint32_t, XrLirType);
 
-/* The linked scalar leaf has a single admitted symbol and signature. */
-XR_FUNC bool xr_lir_math_lerp_external_signature(const char *, size_t,
+/* A linked library function is named by its C symbol and takes three f64. */
+XR_FUNC bool xr_lir_library_external_signature(const char *, size_t,
     const XrLirType *, uint32_t, XrLirType);
 
 /* Handles are valid only while their module is alive. Zero IDs are invalid. */

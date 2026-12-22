@@ -13,7 +13,6 @@
 #include "xlir_map.h"
 #include "xlir_pod.h"
 #include "shared/xr_json_arms.h"
-#include "../xir/xxir_prelude_identity.h"
 #include "../xir/xxir_task_result.h"
 #include "xlir_callable_types.inc.c"
 #include "xlir_record_identity.inc.c"
@@ -22,7 +21,7 @@ enum { LIR_SUM_PAYLOADLESS_ENUM = 1u << 1, LIR_SUM_ERROR_UNION = 1u << 2,
     LIR_SUM_JSON_SCALAR = 1u << 3, LIR_SUM_RECURSIVE_ARRAY = 1u << 4, LIR_SUM_TASK_RESULT = 1u << 8 };
 
 static const XrLirRecordIdentity lir_task_result_identity = {
-    .module = XIR_PRELUDE_CANONICAL, .module_length = sizeof(XIR_PRELUDE_CANONICAL) - 1,
+    .module = "builtin:task", .module_length = sizeof("builtin:task") - 1,
     .name = "TaskResult", .name_length = sizeof("TaskResult") - 1, .flags = LIR_SUM_TASK_RESULT};
 
 static bool lir_fixed_shape(XrLirTypeView shape) {
@@ -1110,77 +1109,50 @@ XR_FUNC bool xr_lir_class_payload(const XrLirModule *m, XrLirType type, XrLirTyp
     return true;
 }
 
-#include "../xir/xxir_path_prelude.h"
+/* The only field of a class with ROLE. Such a class has no base class and no
+ * native storage; the role fixes the field, so anything else has no carrier. */
+static const XrLirRecordField *lir_role_field(const XrLirModule *m, XrLirType type, XrLirTypeRole role,
+    XrLirRecordIdentity *identity) {
+    XrLirType payload;
+    const XrLirRecordField *fields = NULL;
+    uint32_t count = 0;
+    return type >= XR_LIR_TYPE_COUNT && xr_lir_class_payload(m, type, &payload) && !xr_lir_class_parent(m, type) &&
+        !xr_lir_class_storage(m, type) && xr_lir_record_identity(m, payload, identity) == XR_LIR_OK &&
+        identity->role == role && xr_lir_aggregate_fields(m, payload, &fields, &count) == XR_LIR_OK && count == 1 ?
+        fields : NULL;
+}
+
 XR_FUNC bool xr_lir_host_path_class(const XrLirModule *m, XrLirType type) {
-    XrLirType payload;
-    if (!xr_lir_class_payload(m, type, &payload) || xr_lir_class_parent(m, type) ||
-        xr_lir_class_storage(m, type)) return false;
     XrLirRecordIdentity identity;
-    const XrLirRecordField *fields = NULL;
-    uint32_t count = 0;
-    char logical[64], canonical[160];
-    return xr_lir_record_identity(m, payload, &identity) == XR_LIR_OK && identity.exported &&
-        !identity.native_id && !identity.argument_count && identity.name_length == sizeof("Path") - 1 &&
-        !memcmp(identity.name, "Path", identity.name_length) && xir_path_prelude_coordinates(logical, canonical) &&
-        identity.module_length == strlen(canonical) && !memcmp(identity.module, canonical, identity.module_length) &&
-        xr_lir_aggregate_fields(m, payload, &fields, &count) == XR_LIR_OK && count == 1 &&
-        fields[0].type == XR_LIR_STRING && fields[0].flags == XR_LIR_RECORD_MUTABLE &&
-        fields[0].name_length == sizeof("raw") - 1 && !memcmp(fields[0].name, "raw", fields[0].name_length);
+    const XrLirRecordField *text = lir_role_field(m, type, XR_LIR_TYPE_ROLE_PATH, &identity);
+    return text && text->type == XR_LIR_STRING && text->flags == XR_LIR_RECORD_MUTABLE;
 }
 
+/* The socket a class wraps in its single private field, or 0. Only the module
+ * that declares a native storage can name it, so the field alone identifies
+ * the wrapper. */
 XR_FUNC uint32_t xr_lir_net_argument_storage(const XrLirModule *m, XrLirType type) {
-    static const char module[] = "stdlib-module-v1:module=3:net:path=10:net/net.xr";
-    XrLirType payload;
-    XrLirRecordIdentity id;
-    const XrLirRecordField *fields = NULL;
-    uint32_t count = 0;
-    if (!xr_lir_class_payload(m, type, &payload) || xr_lir_class_parent(m, type) ||
-        xr_lir_class_storage(m, type) || xr_lir_record_identity(m, payload, &id) != XR_LIR_OK ||
-        !id.exported || id.native_id || id.flags || id.argument_count || id.module_length != sizeof(module)-1 ||
-        memcmp(id.module, module, sizeof(module)-1) ||
-        xr_lir_aggregate_fields(m, payload, &fields, &count) != XR_LIR_OK || count != 1) return false;
-    if (fields[0].flags != XR_LIR_RECORD_PRIVATE || fields[0].name_length != sizeof("_storage")-1 ||
-        memcmp(fields[0].name, "_storage", sizeof("_storage")-1)) return 0;
-    uint32_t storage = xr_lir_class_storage(m, fields[0].type);
-    if (storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE && id.name_length == sizeof("NetListener")-1 &&
-        !memcmp(id.name, "NetListener", id.name_length)) return storage;
-    if (storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE && id.name_length == sizeof("NetConn")-1 &&
-        !memcmp(id.name, "NetConn", id.name_length)) return storage;
-    return 0;
+    XrLirRecordIdentity identity;
+    const XrLirRecordField *handle = lir_role_field(m, type, XR_LIR_TYPE_ROLE_NONE, &identity);
+    if (!handle || !identity.exported || identity.argument_count || handle->flags != XR_LIR_RECORD_PRIVATE) return 0;
+    uint32_t storage = xr_lir_class_storage(m, handle->type);
+    return storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ||
+        storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE ? storage : 0;
 }
 
-/* Physical task arguments share only the canonical private, immutable leaf. */
+/* A key task arguments may share: its private leaf is the default value. */
 XR_FUNC bool xr_lir_task_key_argument(const XrLirModule *m,XrLirType type) {
-    XrLirType payload;
-    if (type<XR_LIR_TYPE_COUNT || !xr_lir_class_payload(m,type,&payload) || xr_lir_class_parent(m,type)) return false;
     XrLirRecordIdentity identity;
-    const XrLirRecordField *fields=NULL;
-    uint32_t count=0;
-    if (xr_lir_record_identity(m,payload,&identity)!=XR_LIR_OK || !identity.exported || identity.native_id ||
-        identity.argument_count!=1 || identity.name_length!=sizeof("ContextKey")-1 ||
-        memcmp(identity.name,"ContextKey",identity.name_length) || identity.module_length!=sizeof(XIR_PRELUDE_CANONICAL)-1 ||
-        memcmp(identity.module,XIR_PRELUDE_CANONICAL,identity.module_length) ||
-        xr_lir_aggregate_fields(m,payload,&fields,&count)!=XR_LIR_OK || count!=1) return false;
-    const XrLirRecordField *field=fields;
-    return field->flags==XR_LIR_RECORD_PRIVATE && field->name_length==sizeof("_default")-1 &&
-        !memcmp(field->name,"_default",field->name_length) && field->type==identity.arguments[0].type &&
-        ((field->type>=XR_LIR_I1 && field->type<=XR_LIR_F64) || field->type==XR_LIR_STRING);
+    const XrLirRecordField *leaf = lir_role_field(m, type, XR_LIR_TYPE_ROLE_TASK_LOCAL_KEY, &identity);
+    return leaf && identity.argument_count == 1 && leaf->flags == XR_LIR_RECORD_PRIVATE &&
+        leaf->type == identity.arguments[0].type &&
+        ((leaf->type >= XR_LIR_I1 && leaf->type <= XR_LIR_F64) || leaf->type == XR_LIR_STRING);
 }
-/* The prelude Context: no parent, no storage, one private i64 field _chain. */
+/* A Context keeps the head of its binding chain in one private i64. */
 XR_FUNC bool xr_lir_context_class(const XrLirModule *m,XrLirType type) {
-    XrLirType payload;
-    if (type<XR_LIR_TYPE_COUNT || !xr_lir_class_payload(m,type,&payload) || xr_lir_class_parent(m,type) ||
-        xr_lir_class_storage(m,type)) return false;
     XrLirRecordIdentity identity;
-    const XrLirRecordField *fields=NULL;
-    uint32_t count=0;
-    if (xr_lir_record_identity(m,payload,&identity)!=XR_LIR_OK || !identity.exported || identity.native_id ||
-        identity.argument_count || identity.name_length!=sizeof("Context")-1 ||
-        memcmp(identity.name,"Context",identity.name_length) || identity.module_length!=sizeof(XIR_PRELUDE_CANONICAL)-1 ||
-        memcmp(identity.module,XIR_PRELUDE_CANONICAL,identity.module_length) ||
-        xr_lir_aggregate_fields(m,payload,&fields,&count)!=XR_LIR_OK || count!=1) return false;
-    return fields->flags==XR_LIR_RECORD_PRIVATE && fields->type==XR_LIR_I64 &&
-        fields->name_length==sizeof("_chain")-1 && !memcmp(fields->name,"_chain",fields->name_length);
+    const XrLirRecordField *chain = lir_role_field(m, type, XR_LIR_TYPE_ROLE_CONTEXT, &identity);
+    return chain && chain->type == XR_LIR_I64 && chain->flags == XR_LIR_RECORD_PRIVATE;
 }
 /* An Atomic or a channel endpoint in a field is a handle that tasks may share;
  * the field itself is as fixed as the others. */

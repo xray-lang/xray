@@ -93,6 +93,18 @@ static inline uint32_t xr_lir_sum_tag_size(uint32_t variant_count) {
         variant_count <= 65536 ? 2 : 4;
 }
 
+/* What the runtime itself does with a declared type. The Checked declaration
+ * decides, and lowering carries the fact: no rule reads it from a name. */
+typedef enum XrLirTypeRole {
+    XR_LIR_TYPE_ROLE_NONE,
+    XR_LIR_TYPE_ROLE_PATH,           /* Names a file for a host operation. */
+    XR_LIR_TYPE_ROLE_CONTEXT,        /* Owns a snapshot of task-local bindings. */
+    XR_LIR_TYPE_ROLE_TASK_LOCAL_KEY, /* Selects one task-local binding. */
+    XR_LIR_TYPE_ROLE_TIMEOUT,        /* The error of an expired wait. */
+    XR_LIR_TYPE_ROLE_TEST_FAILURE,   /* The error of a failed test. */
+    XR_LIR_TYPE_ROLE_COUNT
+} XrLirTypeRole;
+
 /* Actual nominal arguments remain distinct even when they do not occupy a
  * field. Byte spans and argument arrays are copied into the receiving module. */
 typedef struct XrLirRecordIdentity {
@@ -101,6 +113,7 @@ typedef struct XrLirRecordIdentity {
     const XrLirRecordArgument *arguments;
     uint32_t argument_count, exported, flags;
     uint32_t native_id;
+    XrLirTypeRole role;
 } XrLirRecordIdentity;
 
 /* Finished-module inventory. An unreadable module returns zero. Constructed

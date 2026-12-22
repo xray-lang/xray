@@ -17,8 +17,6 @@
 #include "xlir_pod.h"
 #include "xlir_ownership.h"
 #include "xlir_cell.h"
-#include "../xir/xxir_prelude_identity.h"
-#include "../xir/xxir_test_failure.h"
 #include "../xir/xxir_task_result.h"
 #include "../base/xchecks.h"
 #include "shared/xr_atomic_order.h"
@@ -62,41 +60,22 @@ XR_FUNC XrLirType xr_lir_internal_task_error_projection(const XrLirModule *m, co
     return XR_LIR_TYPE_INVALID;
 }
 
+/* The error of a failed test: a message and the line and column of the check. */
 static bool lir_test_failure(const XrLirModule *m, XrLirType type) {
     XrLirRecordIdentity id;
     const XrLirRecordField *fields;
     const XrLirSumVariant *variants;
     uint32_t field_count, variant_count;
-    if (!xr_lir_error_sum_identity(m, type, &id) ||
-        !xr_lir_sum_variants(m, type, &fields, &field_count, &variants, &variant_count) ||
-        variant_count != 1 || !variants || field_count != XIR_TEST_FAILURE_FIELDS || !fields) return false;
-    /* Project the stored payload into the same declaration checked at prelude admission. */
-    XrXirNominalField payload[XIR_TEST_FAILURE_FIELDS];
-    for (uint32_t i = 0; i < field_count; ++i) {
-        if (fields[i].array_element || (fields[i].type != XR_LIR_STRING && fields[i].type != XR_LIR_I64))
-            return false;
-        payload[i] = (XrXirNominalField){.name={fields[i].name, fields[i].name_length},
-            .flags=fields[i].flags, .type=fields[i].type == XR_LIR_STRING ? XR_XIR_STRING : XR_XIR_I64};
-    }
-    XrXirNominalVariant variant = {.name={variants->name, variants->name_length},
-        .field_begin=variants->field_begin, .field_count=variants->field_count};
-    return xir_test_failure_declaration(&(XrXirNominalDeclaration){
-        .module={id.module, id.module_length}, .name={id.name, id.name_length},
-        .kind=XR_XIR_NOMINAL_ENUM, .exported=id.exported, .parameter_count=id.argument_count,
-        .flags=id.flags, .native={.native_id=id.native_id}, .variants=&variant, .variant_count=variant_count,
-        .fields=payload, .field_count=field_count});
+    return xr_lir_error_sum_identity(m, type, &id) && id.role == XR_LIR_TYPE_ROLE_TEST_FAILURE &&
+        xr_lir_sum_variants(m, type, &fields, &field_count, &variants, &variant_count) &&
+        variant_count == 1 && field_count == 3 && fields[0].type == XR_LIR_STRING &&
+        fields[1].type == XR_LIR_I64 && fields[2].type == XR_LIR_I64;
 }
 
 XR_FUNC bool xr_lir_prelude_timeout(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *row=xr_lir_internal_constructed_data(m,type);
-    if (!row || row->shape.kind!=XR_LIR_TYPE_SUM || row->variant_count!=1 ||
-        row->variants[0].field_count) return false;
-    const XrLirRecordIdentity *identity=&row->record;
-    const XrLirSumVariant *variant=&row->variants[0];
-    return identity->exported && !identity->argument_count && identity->module_length==sizeof(XIR_PRELUDE_CANONICAL)-1 &&
-        !memcmp(identity->module,XIR_PRELUDE_CANONICAL,identity->module_length) &&
-        identity->name_length==sizeof("Timeout")-1 && !memcmp(identity->name,"Timeout",identity->name_length) &&
-        variant->name_length==sizeof("Timeout")-1 && !memcmp(variant->name,"Timeout",variant->name_length);
+    return row && row->shape.kind==XR_LIR_TYPE_SUM && row->record.role==XR_LIR_TYPE_ROLE_TIMEOUT &&
+        row->variant_count==1 && !row->variants[0].field_count;
 }
 
 XR_FUNC bool xr_lir_timeout_union(const XrLirModule *m,XrLirType type,uint32_t *business_arm) {
@@ -2727,8 +2706,8 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
             return xr_lir_assertion_entry_signature(f->parameter_types, f->parameter_count, f->result);
         if (f->extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64)
             return f->parameter_count == 1 && f->parameter_types[0] == XR_LIR_I64 && f->result == XR_LIR_I64;
-        if (f->extern_kind == XR_LIR_EXTERN_STDLIB_MATH_LERP)
-            return xr_lir_math_lerp_external_signature(f->name, f->name_length,
+        if (f->extern_kind == XR_LIR_EXTERN_LIBRARY_F64_TERNARY)
+            return xr_lir_library_external_signature(f->name, f->name_length,
                 f->parameter_types, f->parameter_count, f->result);
         XrLirMathExternal math = xr_lir_math_external(f->extern_kind);
         if (math.name) return xr_lir_math_external_signature(math, f->name, f->name_length,

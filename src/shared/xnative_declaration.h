@@ -51,10 +51,6 @@ typedef enum XrNativeDeclarationId { XR_NATIVE_DECLARATION_ARRAY = 1, XR_NATIVE_
     XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE = 31 } XrNativeDeclarationId;
 #define XR_NATIVE_PROTECTED_SLOT_MODULE "stdlib-module-v1:module=4:sync:path=12:sync/sync.xr"
 #define XR_NATIVE_PROTECTED_SLOT_NAME "__ProtectedSlotStorage"
-#define XR_NATIVE_BUFFER_STORAGE_MODULE "stdlib-module-v1:module=3:mem:path=10:mem/mem.xr"
-#define XR_NATIVE_BUFFER_STORAGE_NAME "__BufferStorage"
-#define XR_NATIVE_BUFFER_MUT_PTR_NAME "__BufferMutPtr"
-#define XR_NATIVE_BUFFER_PTR_NAME "__BufferPtr"
 typedef enum XrNativeTypeTerm {
     XR_NATIVE_TERM_UNADMITTED, XR_NATIVE_TERM_UNIT, XR_NATIVE_TERM_I64,
     XR_NATIVE_TERM_ELEMENT, XR_NATIVE_TERM_STRING, XR_NATIVE_TERM_BOOL,

@@ -1566,12 +1566,12 @@ static const XrLirType math_lerp_parameters[] = {XR_LIR_F64, XR_LIR_F64, XR_LIR_
 static XrLirFunctionSpec math_lerp_spec(void) {
     return (XrLirFunctionSpec){.name = math_lerp_symbol, .name_length = sizeof(math_lerp_symbol) - 1,
         .parameters = math_lerp_parameters, .parameter_count = 3, .result = XR_LIR_F64,
-        .kind = XR_LIR_FUNCTION_EXTERNAL, .extern_kind = XR_LIR_EXTERN_STDLIB_MATH_LERP};
+        .kind = XR_LIR_FUNCTION_EXTERNAL, .extern_kind = XR_LIR_EXTERN_LIBRARY_F64_TERNARY};
 }
 
 static void test_reject_math_lerp_signature(void) {
     static const XrLirType wrong_parameters[] = {XR_LIR_F64, XR_LIR_I64, XR_LIR_F64};
-    static const char wrong_symbol[] = "xray_stdlib_math_abs";
+    static const char wrong_symbol[] = "xray stdlib";
     XrLirFunctionSpec wrong_name = math_lerp_spec();
     wrong_name.name = wrong_symbol;
     wrong_name.name_length = sizeof(wrong_symbol) - 1;

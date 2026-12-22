@@ -60,11 +60,16 @@ typedef struct XrLirTestBinding {
  * actual reads retain their original control-flow positions. */
 XR_FUNC XrLirStatus xr_lir_lower_program_checked(const XrLirLowerRequest *, XrLirLowered *,
                                                  XrLirLowerFailure *);
-/* The source compiler proves the optional one-based Closed ordinal of the
- * archived Math leaf. Function values retain their ordinary callable identity
- * and forward to the archive through a typed body. */
+/* A Closed function whose compiled code the program links under SYMBOL; no
+ * symbol means none. The source compiler proves the match. Function values
+ * retain their ordinary callable identity and forward to the linked code
+ * through a typed body. */
+typedef struct XrLirLibraryEntry {
+    uint32_t function;
+    const char *symbol;
+} XrLirLibraryEntry;
 XR_FUNC XrLirStatus xr_lir_lower_program_with_archive(const XrLirLowerRequest *,
-    uint32_t math_lerp, XrLirLowered *, XrLirLowerFailure *);
+    XrLirLibraryEntry, XrLirLowered *, XrLirLowerFailure *);
 /* Run the ordinary module initializers before one verified root @test. The
  * selected ordinal is from this Closed artifact. Each startup owns fresh state. */
 XR_FUNC XrLirStatus xr_lir_lower_test_checked(const XrLirLowerRequest *, uint32_t closed_function,

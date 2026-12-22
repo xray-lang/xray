@@ -29,7 +29,7 @@ static bool lower_consuming_candidate(Lower *c, uint32_t index) {
     const XrXirFunction *f = &c->source->functions[index];
     const XrXirFunctionIdentity *identity = &c->source->declarations->functions[index];
     if (!c->active[index] || !f->block_count || lower_core_assertion(c, index) ||
-        index + 1 == c->math_lerp_source || lower_function_error(c, index) ||
+        (c->library.symbol && index == c->library.function) || lower_function_error(c, index) ||
         c->initializer_owner[index] != UINT32_MAX || identity->capture_count ||
         (c->closure_types && c->closure_types[index]))
         return false;

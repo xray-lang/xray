@@ -8,7 +8,6 @@
  */
 #include "lir_test_programs.h"
 #include "lir/xlir_internal.h"
-#include "xir/xxir_prelude_identity.h"
 #include "lir/xlir_verify.h"
 #include "lir/xlir_rebuild.h"
 #include "lir/xlir_inline.h"
@@ -25,19 +24,19 @@
 /* Build each error through the type interner. The type must be valid as an
  * ordinary error even when it cannot authorize a test call from startup. */
 static void test_startup_error_contract(void) {
-    enum { CANONICAL, OTHER_VARIANT, OTHER_FIELD, OTHER_TYPE, OTHER_MODULE, MODES };
+    enum { CANONICAL, NO_ROLE, OTHER_ROLE, OTHER_FIELD, MODES };
     for (unsigned mode = CANONICAL; mode < MODES; ++mode) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
-        const char *module = mode == OTHER_MODULE ? "fixture" : XIR_PRELUDE_CANONICAL;
-        XrLirRecordIdentity identity = {.module=module, .module_length=(uint32_t)strlen(module),
-            .name="TestFailure", .name_length=11, .exported=1};
-        XrLirSumVariant variant = {.name=mode == OTHER_VARIANT ? "Passed" : "Failed",
-            .name_length=6, .field_count=3};
+        XrLirRecordIdentity identity = {.module="fixture", .module_length=7,
+            .name="Report", .name_length=6, .exported=1,
+            .role=mode == NO_ROLE ? XR_LIR_TYPE_ROLE_NONE : mode == OTHER_ROLE ? XR_LIR_TYPE_ROLE_TIMEOUT :
+                XR_LIR_TYPE_ROLE_TEST_FAILURE};
+        XrLirSumVariant variant = {.name="Failed", .name_length=6, .field_count=3};
         XrLirRecordField fields[] = {
             {.name="message", .name_length=7, .type=XR_LIR_STRING},
-            {.name=mode == OTHER_FIELD ? "file" : "line", .name_length=4, .type=XR_LIR_I64},
-            {.name="column", .name_length=6, .type=mode == OTHER_TYPE ? XR_LIR_U64 : XR_LIR_I64}
+            {.name="line", .name_length=4, .type=XR_LIR_I64},
+            {.name="column", .name_length=6, .type=mode == OTHER_FIELD ? XR_LIR_U64 : XR_LIR_I64}
         };
         XrLirType error = 0;
         OK(xr_lir_error_sum_type(m, &identity, fields, 3, &variant, 1, &error));

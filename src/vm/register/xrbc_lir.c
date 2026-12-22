@@ -980,7 +980,8 @@ static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *m
                             continue;
                         }
                         if (callee.kind == XR_LIR_FUNCTION_EXTERNAL &&
-                            callee.extern_kind == XR_LIR_EXTERN_STDLIB_MATH_LERP && i.op == XR_LIR_CALL &&
+                            callee.extern_kind == XR_LIR_EXTERN_LIBRARY_F64_TERNARY && i.op == XR_LIR_CALL &&
+                            !strcmp(callee.name, "xray_stdlib_math_lerp") &&
                             xr_rbc_native_shape(XR_RBC_NATIVE_MATH_LERP).window_inputs) {
                             mapping[i.callee - 1] = RBC_LIR_NATIVE_BASE + XR_RBC_NATIVE_MATH_LERP;
                             continue;
