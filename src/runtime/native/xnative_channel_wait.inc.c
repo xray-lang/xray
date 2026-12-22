@@ -813,11 +813,17 @@ XR_FUNC XrtChannelI64Result xrt_channel_i64_finish_wait(XrtExec *exec, XrtChanne
     return timed ? channel_i64_timed_outcome(exec, sending, outcome, value, source) :
         xrt_channel_i64_outcome(exec, sending, outcome, value, source);
 }
+/* The answer of an untimed operation as generated code reads it. */
+static XR_AINLINE XrtChannelI64Result channel_i64_answer(const XrtExec *exec, XrtChannelI64Result result) {
+    return exec->status == XRT_STATUS_OK ? result : (XrtChannelI64Result){.tag=XRT_CHANNEL_ANSWER_FAILED};
+}
 static XR_NOINLINE XrtChannelI64Result channel_i64_begin_status(XrtScheduler *s, XrtManagedHeader *endpoint,
     bool sending, int64_t value, XrtChannelI64Wait *empty, ChannelI64Begin step, uint32_t source) {
     XrtExec *exec = xrt_exec_current();
-    if (step == CHANNEL_I64_ADMIT) return channel_i64_admit(exec, s, endpoint, sending, value, empty, source);
-    return channel_i64_begin_rest(exec, s, (ChannelEndpoint *)endpoint, sending, value, empty, source);
+    XrtChannelI64Result result = step == CHANNEL_I64_ADMIT ?
+        channel_i64_admit(exec, s, endpoint, sending, value, empty, source) :
+        channel_i64_begin_rest(exec, s, (ChannelEndpoint *)endpoint, sending, value, empty, source);
+    return channel_i64_answer(exec, result);
 }
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_begin_status(XrtScheduler *s, XrtManagedHeader *sender,
     int64_t value, XrtChannelI64Wait *empty, uint32_t source) {
@@ -834,7 +840,8 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_begin_status(XrtSchedul
     return channel_i64_begin_status(s, receiver, false, 0, empty, begun.step, source);
 }
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_finish_status(XrtChannelI64Wait *wait, uint32_t source) {
-    return xrt_channel_i64_finish_wait(xrt_exec_current(), wait, false, source);
+    XrtExec *exec = xrt_exec_current();
+    return channel_i64_answer(exec, xrt_channel_i64_finish_wait(exec, wait, false, source));
 }
 /* A timed operation that blocked on its try: the task or root parks on its
  * held waiter as the untimed operation does, and the deadline is armed
@@ -944,13 +951,12 @@ static XR_NOINLINE XrtChannelI64Result channel_i64_resume_parked(XrtChannelI64Wa
         *wait = (XrtChannelI64Wait){0};
         result = xrt_channel_i64_outcome(exec, sending, outcome, value, source);
     }
-    return result;
+    return channel_i64_answer(exec, result);
 }
 static XR_NOINLINE XrtChannelI64Result channel_i64_resume_outcome(bool sending, XrtChannelResult outcome,
     int64_t value, uint32_t source) {
     XrtExec *exec = xrt_exec_current();
-    XrtChannelI64Result result = xrt_channel_i64_outcome(exec, sending, outcome, value, source);
-    return result;
+    return channel_i64_answer(exec, xrt_channel_i64_outcome(exec, sending, outcome, value, source));
 }
 /* A failed dependency leaves its failure in the status: the step continues
  * to its landing with the wait dropped and its frame linked. */
@@ -961,7 +967,7 @@ static XR_NOINLINE XrtChannelI64Result channel_i64_resume_failed_status(XrtChann
     xrt_native_channel_i64_wait_drop(wait);
     if (*parked) xrt_managed_frame_attach(root, parked, homes);
     (void)xrt_task_result_fail(exec, dependency, source);
-    return (XrtChannelI64Result){0};
+    return channel_i64_answer(exec, (XrtChannelI64Result){0});
 }
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_resume_status(XrtChannelI64Wait *wait, XrtTaskResult dependency,
     XrtManagedRoot *root, XrtManagedFrame **parked, XrtManagedFrameLocations *homes, uint32_t source) {

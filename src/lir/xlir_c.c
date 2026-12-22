@@ -214,6 +214,7 @@ static void c_local_owners(LirC *, bool);
 static void c_values_replace_arguments(LirC *, uint32_t);
 static void c_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static uint32_t c_failure_status(const LirC *);
+static bool c_channel_i64_answer(LirC *, const XrLirInstructionView *);
 static void c_leave_pending(LirC *c, const char *indent);
 static void c_managed_leave(LirC *, const char *, uint32_t);
 static const char *c_exec(LirC *);
@@ -1712,7 +1713,7 @@ static void c_signature(LirC *c, bool definition) {
         c_text(c, definition ? ") {\n" : ");\n");
         if (definition) {
             c_text(c, "    (void)saved; (void)dependency;\n"
-                "    XrtExec *const xrl_exec = xrt_exec_current(); (void)xrl_exec;\n");
+                "    XrtExec *xrl_exec = NULL; (void)xrl_exec;\n");
             for (uint32_t p = 0; p < count; ++p) {
                 if (typed) {
                     const char *type = c_type(c,c->view.parameter_types[p]);
@@ -2115,8 +2116,11 @@ static void c_conditional(LirC *c, const XrLirInstructionView *v) {
 
 /* Every activation a step enters ends before the step goes on, so one read of
  * the context serves the whole body. */
+/* A step stays on one thread and in one context until it returns, so it
+ * looks the context up at most once. Most resumed steps never need it. */
 static const char *c_exec(LirC *c) {
-    return c_task_step(c, c->function.id) && !c_compact_task(c, c->function.id) ? "xrl_exec" : "xrt_exec_current()";
+    return c_task_step(c, c->function.id) && !c_compact_task(c, c->function.id) ?
+        "(xrl_exec ? xrl_exec : (xrl_exec = xrt_exec_current()))" : "xrt_exec_current()";
 }
 /* The status value of the cancellation edge after this instruction, or 0. */
 static uint32_t c_failure_status(const LirC *c) {
@@ -3635,7 +3639,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_FAIL_STATUS:
             /* An Invoke's declared error lives in its output slot. A nonzero
-             * execution status on this edge denotes cancellation. */
+             * execution status on this edge denotes cancellation. An i64
+             * channel wait has already stored it from its answer. */
+            if (c->instruction > 1 && !c_compact_task(c, c->function.id) && c_channel_i64_answer(c,
+                    &c->request->module->functions[c->function.id - 1].blocks[c->block - 1].instructions[c->instruction - 2].view))
+                break;
             c_format(c, "    v%" PRIu32 " = %s->status;\n", v->result, c_exec(c));
             break;
         case XR_LIR_FAIL_BR:
@@ -3933,11 +3941,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
         }
         if (roles & LIR_C_TASK_WORKER) c_task_worker(c, false);
         if (roles & LIR_C_STEP_WORKER) c_task_worker(c, true);
-        if ((roles & LIR_C_TASK_BODY) && (c->view.parameter_count || c_step_implicit_result_arg(c, c->function.id)))
-            c_format(c, "static XrtTaskStep xrl_restore%" PRIu32 "(void *frame, XrtTaskResult result) {\n"
-                "    return xrl_f%" PRIu32 "(frame, result, NULL%s);\n}\n", c->function.id, c->function.id,
-                c->view.parameter_count && c->view.parameter_types[c->view.parameter_count - 1] == XR_LIR_STATE &&
-                (c->view.parameter_count > 1 || c_step_implicit_result_arg(c, c->function.id)) ? ", NULL" : "");
+        if ((roles & LIR_C_TASK_BODY) && !(roles & LIR_C_TASK_SPLIT) && c_step_restores(c)) c_step_restore(c, "xrl_f");
     }
     c_callable_entries(c);
     c_source_map(c);

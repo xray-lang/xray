@@ -35,6 +35,10 @@ typedef struct XrtChannelI64Result {
     uint64_t tag;
     int64_t value;
 } XrtChannelI64Result;
+/* The tag of an untimed i64 operation that left a failure in the status.
+ * Any other tag means the status is still clear, so a step reads the
+ * execution context only after a failure. */
+#define XRT_CHANNEL_ANSWER_FAILED UINT64_C(255)
 
 /* An owned byte array is present only on Recv.Value. The wait token uses
  * the same spill and drop contract as the other blocking channel forms. */

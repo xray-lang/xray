@@ -43,9 +43,16 @@ static void c_source_map(LirC *c) {
             continue;
         if (!named)
             c_text(c, "static const XrtFunctionName xrl_functions[] = {\n");
-        c_source_name(c, NULL, id, &view);
-        ++named;
         uint32_t roles = c->seen[id - 1];
+        /* Each entry of a split body holds the body. */
+        if (roles & LIR_C_TASK_SPLIT) {
+            c->function = (XrLirFunction){c->request->module, id};
+            c->view = view;
+            c_source_name(c, "xrl_new", id, &view);
+            c_source_name(c, c_step_resume_symbol(c), id, &view);
+            ++named;
+        } else c_source_name(c, NULL, id, &view);
+        ++named;
         const char *worker = roles & LIR_C_TASK_WORKER ? c_task_worker_prefix(c, &view, false) : NULL;
         const char *step = roles & LIR_C_STEP_WORKER ? c_task_worker_prefix(c, &view, true) : NULL;
         if (worker) {

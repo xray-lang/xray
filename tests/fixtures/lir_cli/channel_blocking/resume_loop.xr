@@ -1,0 +1,24 @@
+fn sendAll(out: Sender<i64>, count: i64) -> i64 {
+    for (i in 0..count) {
+        out.send(11 + i)
+    }
+    out.close()
+    return count
+}
+
+fn collect(count: i64) {
+    const (out, input) = Channel<i64>(0)
+    const writer = go sendAll(out, count)
+    var total = 0
+    for (i in 0..count) {
+        const next = input.recvOr(-1)
+        assert(next == i + 11)
+        total += next
+    }
+    print(total)
+    print(input.recvOr(-5))
+    print(await writer)
+}
+
+collect(0)
+collect(9)

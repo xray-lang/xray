@@ -1,4 +1,15 @@
 {
+  "resume_loop": {
+    "exit": 0,
+    "stdout": "0\n-5\n0\n135\n-5\n9\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "1"},
+    "c_count": {
+      "static XrtTaskStep xrl_new": 2,
+      "static XrtTaskStep xrl_restore": 2,
+      "return xrl_f": 0
+    }
+  },
   "recovered_capacity": {
     "exit": 0,
     "stdout": "42\nretired 1\n",

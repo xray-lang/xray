@@ -104,6 +104,13 @@ static bool c_channel_checked(XrLirOp op) {
     return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR;
 }
 
+/* An untimed i64 operation tells a failure apart in its answer. */
+static bool c_channel_i64_answer(LirC *c, const XrLirInstructionView *v) {
+    if (v->op != XR_LIR_CHANNEL_SEND && v->op != XR_LIR_CHANNEL_RECV && v->op != XR_LIR_CHANNEL_RECV_OR) return false;
+    XrLirType endpoint = c_value_type(c, v->operands[0]);
+    return endpoint != XR_LIR_SENDER_STRING && endpoint != XR_LIR_RECEIVER_STRING && endpoint != XR_LIR_RECEIVER_ARRAY_U8;
+}
+
 static void c_tls_server_input_drop(LirC *c) {
     c_text(c, "    xrt_managed_drop(frame->tls_server_input.connection);\n"
         "    xrt_managed_drop((XrtManagedHeader *)frame->tls_server_input.context);\n");
@@ -329,8 +336,20 @@ static bool c_step_implicit_result_arg(const LirC *c, uint32_t id) {
 
 /* The direct result destination is an ABI argument even if Xray has no
  * source parameters. A scheduler callback still takes only frame/result. */
+static bool c_step_restores(const LirC *c) {
+    return c->view.parameter_count || c_step_implicit_result_arg(c, c->function.id);
+}
 static const char *c_step_resume_symbol(const LirC *c) {
-    return c->view.parameter_count || c_step_implicit_result_arg(c, c->function.id) ? "xrl_restore" : "xrl_f";
+    return c_step_restores(c) ? "xrl_restore" : "xrl_f";
+}
+/* The scheduler callback of a step with arguments: it resumes TARGET, which
+ * reads them from the frame. */
+static void c_step_restore(LirC *c, const char *target) {
+    uint32_t id = c->function.id, count = c->view.parameter_count;
+    c_format(c, "static XrtTaskStep xrl_restore%" PRIu32 "(void *frame, XrtTaskResult result) {\n"
+        "    return %s%" PRIu32 "(frame, result, NULL%s);\n}\n", id, target, id,
+        count && c->view.parameter_types[count - 1] == XR_LIR_STATE &&
+        (count > 1 || c_step_implicit_result_arg(c, id)) ? ", NULL" : "");
 }
 
 static bool c_step_invoke_callee(const LirC *c, uint32_t callee) {
@@ -693,8 +712,9 @@ static void c_step_body_macro(LirC *c) {
         "#else\n#define XRL_STEP_BODY static inline\n#endif\n");
 }
 
-/* The resume entry, and for a split body its fresh entry, around the one
- * inlined body. The scheduler and recursive resumes keep the ordinary ABI. */
+/* The entries around the one inlined body. A split body has a fresh entry and
+ * a resume entry, each holding the body itself; any other keeps one entry of
+ * the ordinary ABI for both. */
 static void c_task_step_entries(LirC *c, const char *arguments, const char *passed, uint32_t state) {
     uint32_t id = c->function.id;
     bool split = (c->seen[id - 1] & LIR_C_TASK_SPLIT) != 0;
@@ -705,7 +725,8 @@ static void c_task_step_entries(LirC *c, const char *arguments, const char *pass
     }
     c_format(c, "%s XrtTaskStep xrl_step_body%" PRIu32 "(void *, XrtTaskResult%s%s);\n",
         split ? "XRL_STEP_BODY" : c_callable_step_body(c), id, arguments, state != UINT32_MAX ? ", XrtModuleState *" : "");
-    c_format(c, "static XrtTaskStep xrl_f%" PRIu32 "(void *saved, XrtTaskResult dependency%s%s) {\n"
+    if (split && c_step_restores(c)) c_step_restore(c, "xrl_step_body");
+    else c_format(c, "static XrtTaskStep xrl_f%" PRIu32 "(void *saved, XrtTaskResult dependency%s%s) {\n"
         "    return xrl_step_body%" PRIu32 "(saved, dependency%s%s);\n}\n", id, arguments, extra, id, passed, forward);
     if (split)
         c_format(c, "static XrtTaskStep xrl_new%" PRIu32 "(XrtTaskResult dependency%s%s) {\n"
@@ -2491,6 +2512,12 @@ static void c_sleep_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     c_format(c, "      }\nxrl_sleep_done%" PRIu32 ": ;\n    }\n", c->task_pc);
 }
 
+static void c_channel_leave_failed(LirC *c, bool scalar) {
+    if (scalar) c_text(c, "      if (answer.tag == XRT_CHANNEL_ANSWER_FAILED) {\n");
+    else c_format(c, "      if (%s->status != XRT_STATUS_OK) {\n", c_exec(c));
+    c_leave_pending(c, "        ");
+    c_text(c, "      }\n");
+}
 static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     bool send = v->op == XR_LIR_CHANNEL_SEND || v->op == XR_LIR_CHANNEL_SEND_TIMEOUT;
     bool timed = v->op == XR_LIR_CHANNEL_SEND_TIMEOUT || v->op == XR_LIR_CHANNEL_RECV_TIMEOUT;
@@ -2498,10 +2525,11 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
     XrLirType endpoint = c_value_type(c, v->operands[0]);
     bool text = endpoint == XR_LIR_SENDER_STRING || endpoint == XR_LIR_RECEIVER_STRING;
     bool bytes = endpoint == XR_LIR_RECEIVER_ARRAY_U8;
-    bool owned = text || bytes;
+    bool owned = text || bytes, scalar = c_channel_i64_answer(c, v);
     const char *family = bytes ? "array_u8" : text ? "string" : "i64";
     /* The operation leaves its failure in the status: a failure edge reads
-     * it, and without one the step leaves with it. */
+     * it, and without one the step leaves with it. A scalar answer names the
+     * failure, so the common case needs no execution context. */
     uint32_t failure = c_failure_status(c);
     if (owned && !send) c_values_ensure(c, site);
     c_format(c, "    { XrtChannelI64Wait pending; %s answer;\n      pending = (XrtChannelI64Wait){0};\n",
@@ -2513,11 +2541,7 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
     if (send) { c_text(c, ", "); c_value(c, v->operands[1]); }
     if (timed) { c_text(c, ", "); c_value(c, v->operands[v->operand_count - 1]); }
     c_format(c, ", &pending, %" PRIu32 ");\n", site);
-    if (!failure) {
-        c_format(c, "      if (%s->status != XRT_STATUS_OK) {\n", c_exec(c));
-        c_leave_pending(c, "        ");
-        c_text(c, "      }\n");
-    }
+    if (!failure) c_channel_leave_failed(c, scalar);
     c_text(c, "      if (pending.ready) {\n");
     bool checked = c_channel_checked(v->op);
     c_task_park_leaf(c, site, "wait", "xrt_native_channel_i64_spill",
@@ -2525,22 +2549,16 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
     c_format(c, "      }\n      goto xrl_channel_ready%" PRIu32 ";\n", c->task_pc);
     if (checked && c->task_parks_frame && !owned) {
         c_channel_restore_frame(c, site);
-        if (!failure) {
-            c_format(c, "      if (%s->status != XRT_STATUS_OK) {\n", c_exec(c));
-            c_leave_pending(c, "        ");
-            c_text(c, "      }\n");
-        }
+        if (!failure) c_channel_leave_failed(c, scalar);
     } else {
         c_task_restore_wait(c, site, c->task_parks_frame, "xrt_native_channel_i64_wait_drop(&frame->wait);");
         c_format(c, "      answer = xrt_native_channel_%s_%sfinish_status(&frame->wait, %" PRIu32 ");\n",
             family, timed ? "timed_" : "", site);
-        if (!failure) {
-            c_format(c, "      if (%s->status != XRT_STATUS_OK) {\n", c_exec(c));
-            c_leave_pending(c, "        ");
-            c_text(c, "      }\n");
-        }
+        if (!failure) c_channel_leave_failed(c, scalar);
     }
     c_format(c, "xrl_channel_ready%" PRIu32 ": ;\n", c->task_pc);
+    if (scalar && failure)
+        c_format(c, "      v%" PRIu32 " = answer.tag == XRT_CHANNEL_ANSWER_FAILED ? %s->status : 0;\n", failure, c_exec(c));
     if (v->op == XR_LIR_CHANNEL_RECV_OR) {
         c_format(c, "      v%" PRIu32 " = answer.tag == 3 ? ", v->result);
         c_value(c, v->operands[1]);
