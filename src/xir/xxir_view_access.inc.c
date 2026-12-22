@@ -245,27 +245,50 @@ static bool view_reach_step(ViewReach *r) {
     return true;
 }
 static bool view_reach_type_apart(ViewReach *r, XrXirType type, uint32_t depth);
-static bool view_reach_fields_apart(ViewReach *r, const XrXirNominalDeclaration *d, uint32_t depth) {
+/* A Lowered table keeps the declared facts as identities and the member types
+ * in each type node. A declaration without a node has no value in the program. */
+static XrXirNominalIdentity view_reach_nominal(const XrXirNominalTable *table, uint32_t declaration) {
+    if (table->identities) return table->identities[declaration];
+    const XrXirNominalDeclaration *d = &table->declarations[declaration];
+    return (XrXirNominalIdentity){.exported = d->exported, .arity = d->parameter_count,
+        .field_count = d->field_count, .kind = d->kind, .flags = d->flags, .native = d->native,
+        .parent = d->parent};
+}
+static bool view_reach_fields_apart(ViewReach *r, const XrXirNominalIdentity *d, uint32_t declaration,
+    uint32_t depth) {
     /* An open file is a host handle; it keeps no storage of the program. */
     if (d->native.native_id == XR_NATIVE_DECLARATION_FILE_STORAGE) return true;
-    if (d->native.native_id || d->parameter_count || d->kind > XR_XIR_NOMINAL_CLASS ||
-        (d->field_count && !d->fields)) return false;
-    for (uint32_t f = 0; f < d->field_count; ++f)
-        if (!view_reach_type_apart(r, d->fields[f].type, depth + 1)) return false;
+    if (d->native.native_id || d->arity || d->kind > XR_XIR_NOMINAL_CLASS) return false;
+    const XrXirNominalDeclaration *declared = r->types->nominals->declarations;
+    if (declared) {
+        const XrXirNominalField *fields = declared[declaration].fields;
+        if (d->field_count && !fields) return false;
+        for (uint32_t f = 0; f < d->field_count; ++f)
+            if (!view_reach_type_apart(r, fields[f].type, depth + 1)) return false;
+        return true;
+    }
+    for (uint32_t n = 0; n < r->types->count; ++n) {
+        const XrXirTypeNode *node = &r->types->nodes[n];
+        if (node->kind != XR_XIR_TYPE_NOMINAL || node->nominal.declaration != declaration) continue;
+        if (node->nominal.field_count && !node->nominal.fields) return false;
+        for (uint32_t f = 0; f < node->nominal.field_count; ++f)
+            if (!view_reach_type_apart(r, node->nominal.fields[f], depth + 1)) return false;
+        return true;
+    }
     return true;
 }
 static bool view_reach_descends(ViewReach *r, uint32_t candidate, uint32_t ancestor, bool *descends) {
     if (!view_reach_step(r)) return false;
     const XrXirNominalTable *table = r->types->nominals;
     *descends = false;
-    uint32_t parent = table->declarations[candidate].parent;
+    uint32_t parent = view_reach_nominal(table, candidate).parent;
     for (uint32_t step = 0; parent && step < VIEW_REACH_LIMIT; ++step) {
         if (parent > table->count || !view_reach_step(r)) return false;
         if (parent - 1u == ancestor) {
             *descends = true;
             return true;
         }
-        parent = table->declarations[parent - 1u].parent;
+        parent = view_reach_nominal(table, parent - 1u).parent;
     }
     return !parent;
 }
@@ -277,12 +300,12 @@ static bool view_reach_declaration_apart(ViewReach *r, uint32_t declaration, uin
     if (r->visited_count == VIEW_REACH_LIMIT) return false;
     r->visited[r->visited_count++] = declaration;
     XR_DCHECK(r->visited_count <= VIEW_REACH_LIMIT, "Reach proof keeps its fixed visit bound");
-    const XrXirNominalDeclaration *d = &table->declarations[declaration];
-    if (!view_reach_fields_apart(r, d, depth)) return false;
-    if (d->kind != XR_XIR_NOMINAL_CLASS) return true;
-    if (r->open_world && d->exported && !(d->flags & XR_XIR_NOMINAL_FINAL)) return false;
+    const XrXirNominalIdentity d = view_reach_nominal(table, declaration);
+    if (!view_reach_fields_apart(r, &d, declaration, depth)) return false;
+    if (d.kind != XR_XIR_NOMINAL_CLASS) return true;
+    if (r->open_world && d.exported && !(d.flags & XR_XIR_NOMINAL_FINAL)) return false;
     /* A class value carries every ancestor field and may be any descendant. */
-    if (d->parent && !view_reach_declaration_apart(r, d->parent - 1u, depth + 1)) return false;
+    if (d.parent && !view_reach_declaration_apart(r, d.parent - 1u, depth + 1)) return false;
     for (uint32_t e = 0; e < table->count; ++e) {
         bool descends;
         if (!view_reach_descends(r, e, declaration, &descends) ||
@@ -300,7 +323,7 @@ static bool view_reach_type_apart(ViewReach *r, XrXirType type, uint32_t depth) 
     switch (node->kind) {
         case XR_XIR_TYPE_NOMINAL: {
             const XrXirNominalTable *table = r->types->nominals;
-            if (node->nominal.argument_count || node->parameter_span || !table || !table->declarations)
+            if (node->nominal.argument_count || node->parameter_span || !table || (!table->declarations && !table->identities))
                 return false;
             return view_reach_declaration_apart(r, node->nominal.declaration, depth + 1);
         }

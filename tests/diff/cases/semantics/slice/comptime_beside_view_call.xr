@@ -1,0 +1,31 @@
+// A program that passes an object while a view is live still evaluates its
+// constants at compile time: the object's declared fields cannot reach the
+// viewed bytes, before and after layout is fixed.
+class Label {
+    text: string
+    size: i64
+    init(text: string, size: i64) {
+        this.text = text
+        this.size = size
+    }
+}
+
+class Wide extends Label {
+    extra: i64
+    init(text: string, size: i64, extra: i64) {
+        super(text, size)
+        this.extra = extra
+    }
+}
+
+fn width(label: Label) -> i64 { return label.size }
+
+fn both(label: Label, data: Slice<u8>) -> i64 {
+    return width(label) + len(data)
+}
+
+const answer = comptime (6 * 7)
+const text = "de"
+print(answer)
+print(both(Label("abc", 3), text.bytes()))
+print(both(Wide("abcd", 4, 1), text.bytes()))
