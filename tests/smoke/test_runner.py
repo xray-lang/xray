@@ -3,6 +3,7 @@ import hashlib
 import json
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import patch
 
@@ -188,11 +189,11 @@ class LoweringGapTests(unittest.TestCase):
                     self.assertFalse(reports)
                     continue
                 self.assertEqual(len(reports), 1)
-                log = self.work / "LastTest.log"
-                log.write_text(reports[0] + "\n", encoding="utf-8")
+                case = ET.Element("testcase", name="smoke")
+                ET.SubElement(case, "system-out").text = "before\n" + reports[0] + "\nafter\n"
                 registry = {"tests": [{"name": "smoke", "command": ["--root", str(self.root)]}]}
                 expected = audit.expected_reports(registry, {"smoke"})
-                audit.validate(list(audit.read_reports(log)), expected)
+                audit.validate(list(audit.read_reports([case, ET.Element("testcase", name="silent")])), expected)
 
     def test_refusal_cannot_hide_other_exits_output_or_a_published_executable(self):
         actual = result(self.abort, b"", self.error)

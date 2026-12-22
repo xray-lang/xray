@@ -147,12 +147,13 @@ def expected_reports(registry, selected):
     return expected
 
 
-def read_reports(log):
-    # LastTest.log retains the complete output of successful cases even if
-    # CTest truncates a long JUnit system-out field.
-    for line in log.read_bytes().splitlines():
-        if line.startswith(b"LIR refusal "):
-            yield json.loads(line.removeprefix(b"LIR refusal "))
+def read_reports(cases):
+    """Read the output that this run recorded for each test. LastTest.log is
+    shared: a test that lists the tests of its own build tree replaces it."""
+    for case in cases:
+        for line in (case.findtext("system-out") or "").splitlines():
+            if line.startswith("LIR refusal "):
+                yield json.loads(line.removeprefix("LIR refusal "))
 
 
 def validate(rows, expected):
@@ -201,11 +202,12 @@ def report(build, evidence):
     if not paranoid_build(build / "xray"):
         raise ValueError("Refusal reporting requires a paranoid build")
     registry = json.loads((evidence / "ctest-list.stdout").read_text(encoding="utf-8"))
-    names = [item.attrib["name"] for item in ET.parse(evidence / "current.xml").iter("testcase")]
+    cases = list(ET.parse(evidence / "current.xml").iter("testcase"))
+    names = [case.attrib["name"] for case in cases]
     if not names or len(names) != len(set(names)):
         raise ValueError("Expected a nonempty current shard with unique test names")
     expected = expected_reports(registry, set(names))
-    records = sorted(read_reports(build / "Testing/Temporary/LastTest.log"), key=lambda item: item["key"])
+    records = sorted(read_reports(cases), key=lambda item: item["key"])
     (evidence / "lowering-refusals.json").write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")
     for record in records:
         print(json.dumps(record))

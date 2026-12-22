@@ -107,10 +107,12 @@ def main() -> None:
     omitted = "^(" + "|".join(map(re.escape, sorted(set(names) - set(required)))) + ")$"
     junit = args.evidence / "current.xml"
     # CTest exits 8 while any known failure remains; the table decides. The
-    # failing cases of a suite are read from its whole output.
+    # failing cases of a suite and the refusals of the passing ones are read
+    # from their whole output.
     run("current-tests", ["ctest", "--test-dir", args.build, "--output-on-failure",
                           "--no-tests=error", "-j", args.jobs, "-E", omitted,
                           "--test-output-size-failed", 1 << 24,
+                          "--test-output-size-passed", 1 << 24,
                           "--output-junit", junit], accepted=(0, 8))
     cases = list(ET.parse(junit).getroot().iter("testcase"))
     require(sorted(case.attrib["name"] for case in cases) == required,

@@ -1151,6 +1151,7 @@ jobs:
           mkdir runtime-evidence
           ctest --test-dir build-tsan --show-only=json-v1 > runtime-evidence/ctest-list.stdout
           ctest --test-dir build-tsan --output-on-failure --no-tests=error -j 4 \
+            --test-output-size-failed 16777216 --test-output-size-passed 16777216 \
             -L 'concurrency|native-runtime' --output-junit "$PWD/runtime-evidence/current.xml"
       - name: Verify each reported runtime lowering failure
         if: always() && (steps.runtime_labels.outcome == 'success' || steps.runtime_labels.outcome == 'failure')
