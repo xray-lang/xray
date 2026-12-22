@@ -26,7 +26,7 @@ export class TomlDateTime {
         }
         var dot = s.indexOf(".")
         if (dot >= 0) { s = s.slice(0, dot) }
-        return s.replace("T", " ").replace("t", " ")
+        return try! (try! s.replace("T", " ")).replace("t", " ")
     }
 
     toISOString() -> string {

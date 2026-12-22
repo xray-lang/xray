@@ -90,7 +90,7 @@ order: 015
 | `slice(start, end?)` | 按 rune ordinal 取得独立 string；须满足 `0 <= start <= end <= len(receiver)`，省略 end 使用 receiver 的长度；非法范围 panic E0433，消息为 `string slice range is invalid` |
 | `sliceBytes(start, end)` | 按 byte offset 切片；边界非法时抛 `StringSliceError.InvalidByteRange` |
 | `split(sep)` | 返回拥有式 `Array<string>`；保留首尾与连续空项，空分隔符抛 `StringPatternError.EmptyPattern` |
-| `replace(from, to)` / `replaceAll(from, to)` | 替换 |
+| `replace(from, to)` / `replaceAll(from, to)` | 返回替换首个 / 全部不重叠匹配后的独立 string；未命中时内容不变，空的 `from` 抛 `StringPatternError.EmptyPattern` |
 | `repeat(n)` | 重复 |
 | `startsWith(s)` / `endsWith(s)` | 前缀/后缀判断 |
 | `toString()` | 返回自身 |
@@ -489,7 +489,7 @@ Both methods prepare a private owned candidate: reverse reverses the element ord
 | `slice(start, end?)` | independent rune-ordinal slice; requires `0 <= start <= end <= len(receiver)`, with omitted end using the receiver length; an invalid range panics with E0433 and message `string slice range is invalid` |
 | `sliceBytes(start, end)` | slice by byte offset; invalid boundaries throw `StringSliceError.InvalidByteRange` |
 | `split(sep)` | Return owned `Array<string>`, preserving leading/trailing/adjacent empty fields; an empty separator throws `StringPatternError.EmptyPattern` |
-| `replace(from, to)` / `replaceAll(from, to)` | replacement |
+| `replace(from, to)` / `replaceAll(from, to)` | Return an owned string with the first / every non-overlapping match replaced; the content is unchanged without a match, and an empty `from` throws `StringPatternError.EmptyPattern` |
 | `repeat(n)` | repeat |
 | `startsWith(s)` / `endsWith(s)` | prefix/suffix check |
 | `toString()` | return self |

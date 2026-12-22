@@ -4570,7 +4570,7 @@ static bool source_closure(SourceContext *ctx, AstNode *node, SourceExpectedType
 #include "xxir_source_pattern_array_tail.inc.c"
 #include "xxir_source_string_owned.inc.c"
 #include "xxir_source_string_runes.inc.c"
-#include "xxir_source_string_split.inc.c"
+#include "xxir_source_string_pattern.inc.c"
 #include "xxir_source_hash_foreach.inc.c"
 #include "xxir_source_set_construct.inc.c"
 #include "xxir_source_core_throws.inc.c"

@@ -190,9 +190,10 @@ static bool source_prelude_scan(AstNode *node,void *pointer) {
     }
     if (node->type==AST_RANGE || node->type==AST_AWAIT_EXPR || node->type==AST_PROVIDE_BLOCK) scan->needed=true;
     if (node->type==AST_MEMBER_ACCESS &&
-        (source_text_same(scan->ctx,node,node->as.member_access.name,"fromUtf8") ||
-         source_text_same(scan->ctx,node,node->as.member_access.name,"split")))
+        source_text_same(scan->ctx,node,node->as.member_access.name,"fromUtf8"))
         scan->needed=true;
+    if (node->type==AST_MEMBER_ACCESS) for (uint32_t p=0;p<SOURCE_STRING_PATTERNS;++p)
+        if (source_text_same(scan->ctx,node,node->as.member_access.name,source_string_patterns[p].name)) scan->needed=true;
     ++scan->depth;
     bool ok;
     if (node->type==AST_FOR_IN_STMT && node->as.for_in_stmt.collection &&

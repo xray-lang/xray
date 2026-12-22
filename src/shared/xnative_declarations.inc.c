@@ -180,8 +180,8 @@ static const XrNativeMemberDeclaration xr_native_string_members[] = {
     {9, "sliceBytes", "(start: i64, end: i64) -> string", "string", 25, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, xr_native_string_parameters_8, 2, XR_NATIVE_TERM_STRING},
     {10, "toString", "() -> string", "string", 27, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_STRING_TO_STRING, XR_NATIVE_ALLOCATION_NO_HEAP, "retain", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_STRING},
     {11, "split", "(separator: string) throws(StringPatternError) -> Array<string>", "Array < string >", 29, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_STRING_SPLIT, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_string_parameters_10, 1, XR_NATIVE_TERM_ARRAY_STRING},
-    {12, "replace", "(search: string, replacement: string) -> string", "string", 31, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_STRING_REPLACE, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_string_parameters_11, 2, XR_NATIVE_TERM_STRING},
-    {13, "replaceAll", "(search: string, replacement: string) -> string", "string", 33, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_STRING_REPLACE_ALL, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_string_parameters_12, 2, XR_NATIVE_TERM_STRING},
+    {12, "replace", "(search: string, replacement: string) throws(StringPatternError) -> string", "string", 31, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_STRING_REPLACE, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_string_parameters_11, 2, XR_NATIVE_TERM_STRING},
+    {13, "replaceAll", "(search: string, replacement: string) throws(StringPatternError) -> string", "string", 33, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_STRING_REPLACE_ALL, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_string_parameters_12, 2, XR_NATIVE_TERM_STRING},
     {14, "repeat", "(count: i64) -> string", "string", 35, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_STRING_REPEAT, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_string_parameters_13, 1, XR_NATIVE_TERM_STRING},
     {15, "startsWith", "(search: string) -> bool", "bool", 37, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_STRING_STARTS_WITH, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_string_parameters_14, 1, XR_NATIVE_TERM_BOOL},
     {16, "endsWith", "(search: string) -> bool", "bool", 39, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_STRING_ENDS_WITH, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_string_parameters_15, 1, XR_NATIVE_TERM_BOOL},
@@ -191,7 +191,7 @@ static const XrNativeMemberDeclaration xr_native_string_members[] = {
 };
 static const XrNativeTypeDeclaration xr_native_string = {
     2, XR_NATIVE_DECLARATION_VALUE, "string", NULL, 0,
-    "stdlib/types/string.xr", "xray-native:prelude/string", {{52, 143, 45, 64, 180, 189, 85, 151, 91, 80, 73, 23, 128, 143, 119, 91, 96, 178, 130, 219, 214, 66, 2, 73, 86, 207, 129, 58, 231, 31, 213, 88}},
+    "stdlib/types/string.xr", "xray-native:prelude/string", {{166, 179, 78, 193, 212, 187, 221, 98, 148, 182, 4, 46, 147, 253, 71, 37, 67, 190, 86, 87, 113, 106, 97, 24, 161, 243, 16, 127, 63, 0, 230, 65}},
     9, 8, xr_native_string_members, 19
 };
 

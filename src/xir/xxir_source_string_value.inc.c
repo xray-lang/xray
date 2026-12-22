@@ -38,30 +38,16 @@ static bool source_string_value_reference(SourceContext *ctx,AstNode *node,
     }
     return source_query_target_token_reference(ctx,node,declaration,XR_XIR_SOURCE_CALL);
 }
-static bool source_string_value_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
+static bool source_string_copy_bytes_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
     const XrNativeMemberDeclaration *member,SourceValue *value) {
     const CallExprNode *call=&node->as.call_expr;
-    bool copy=member->operation==XR_NATIVE_OPERATION_STRING_COPY_BYTES;
-    uint32_t count=copy?0:2;
     if(receiver.type!=XR_XIR_STRING || !member->is_public || !member->is_method || member->is_static ||
-        member->receiver!=XR_NATIVE_RECEIVER_READ || member->parameter_count!=count ||
-        member->result!=(copy?XR_NATIVE_TERM_ARRAY_U8:XR_NATIVE_TERM_STRING) ||
-        call->type_arg_count || call->default_arg_count || call->arg_count!=(int)count ||
-        (count && (!call->arguments || !member->parameters)))
+        member->receiver!=XR_NATIVE_RECEIVER_READ || member->parameter_count ||
+        member->result!=XR_NATIVE_TERM_ARRAY_U8 ||
+        call->type_arg_count || call->default_arg_count || call->arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"owned string operation requires its exact ordinary declaration");
-    SourceValue arguments[3]={receiver};
-    for(uint32_t p=0;p<count;++p) {
-        if(member->parameters[p].type!=XR_NATIVE_TERM_STRING || member->parameters[p].optional ||
-            (call->arg_accesses && call->arg_accesses[p]!=XR_CALL_ARG_PLAIN))
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"string replacement requires ordinary READ String arguments");
-        if(!source_plan_expression(ctx,call->arguments[p],(SourceExpectedType){true,XR_XIR_STRING,false,false},arguments+p+1)) return false;
-        if(arguments[p+1].type!=XR_XIR_STRING)
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"string replacement requires String arguments");
-    }
-    XrXirType result=XR_XIR_STRING;
-    if(copy && !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_U8},&result)) return false;
-    if(!source_string_value_reference(ctx,call->callee,member,result)) return false;
-    if(copy) return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_STRING_COPY_BYTES,result,{receiver.id},{0},0,{0}},value);
-    return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_STRING_REPLACE,XR_XIR_STRING,{0},{0},
-        member->operation==XR_NATIVE_OPERATION_STRING_REPLACE_ALL?1:0,{0}},arguments,3,value);
+    XrXirType result;
+    return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_U8},&result) &&
+        source_string_value_reference(ctx,call->callee,member,result) &&
+        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_STRING_COPY_BYTES,result,{receiver.id},{0},0,{0}},value);
 }

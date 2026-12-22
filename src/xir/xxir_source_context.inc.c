@@ -9,6 +9,22 @@
  * KEY CONCEPT:
  *   Actual receiving maps outlive the temporary checker before storage admission.
  */
+/* split, replace and replaceAll each own one throwing helper per module. */
+enum { SOURCE_STRING_PATTERNS = 3 };
+typedef struct SourceStringPattern {
+    const char *name, *helper, *signature;
+    XrNativeOperation operation;
+    XrNativeTypeTerm result;
+    uint32_t parameters;
+} SourceStringPattern;
+static const SourceStringPattern source_string_patterns[SOURCE_STRING_PATTERNS]={
+    {"split","$string_split%u","(text: string, separator: string) throws(StringPatternError) -> Array<string>",
+        XR_NATIVE_OPERATION_STRING_SPLIT,XR_NATIVE_TERM_ARRAY_STRING,2},
+    {"replace","$string_replace%u","(text: string, search: string, replacement: string) throws(StringPatternError) -> string",
+        XR_NATIVE_OPERATION_STRING_REPLACE,XR_NATIVE_TERM_STRING,3},
+    {"replaceAll","$string_replace_all%u","(text: string, search: string, replacement: string) throws(StringPatternError) -> string",
+        XR_NATIVE_OPERATION_STRING_REPLACE_ALL,XR_NATIVE_TERM_STRING,3},
+};
 typedef struct SourceReexport {
     struct SourceReexport *next;
     AstNode *node;
@@ -179,7 +195,7 @@ typedef struct SourceContext {
     SourceFunctionValue *function_values;
     uint32_t *binding_reads, *binding_writes, *binding_pushes;
     SourceName *assertion, *expect, *expect_equal, *expect_throws;
-    uint32_t *string_split_producers;
+    uint32_t *string_pattern_producers[SOURCE_STRING_PATTERNS];
     uint32_t first_closure, next_closure, closure_limit, function_capacity;
     uint32_t next_nested_default,nested_default_count;
     uint32_t function, module, depth;

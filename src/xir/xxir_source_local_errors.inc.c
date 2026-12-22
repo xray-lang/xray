@@ -348,7 +348,8 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
     if (ctx->identities[target].promises & XR_XIR_FUNCTION_GENERATOR) return true;
     bool has_body = (callee->node && ((callee->node->type==AST_FUNCTION_DECL && callee->node->as.function_decl.body) ||
         (callee->node->type==AST_METHOD_DECL && callee->node->as.method_decl.body))) ||
-        (callee->checked_library && ctx->functions[target].block_count);
+        (callee->checked_library && ctx->functions[target].block_count) ||
+        callee->block_count; /* A generated helper is complete before its first call. */
     if (!has_body) {
         XrXirDeclarations declarations;
         XrXirModule module = source_module_view(ctx, &declarations);

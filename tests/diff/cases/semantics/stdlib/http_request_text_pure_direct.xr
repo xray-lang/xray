@@ -13,7 +13,7 @@ fn line(label: string, value: string?) {
     if (value == null) {
         print("null")
     } else {
-        print(value!.replaceAll("\r\n", "|"))
+        print(try! value!.replaceAll("\r\n", "|"))
     }
 }
 

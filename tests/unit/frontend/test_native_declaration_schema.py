@@ -266,7 +266,8 @@ class NativeDeclarations(unittest.TestCase):
             self.assertEqual(member.allocation, 'may_heap' if member.name in {'repeat','copyBytes','replace','replaceAll','slice','fromUtf8','fromRune','join','split','runes'} else 'no_heap')
             self.assertEqual(member.failures, {'indexOf':'bounds,limit','lastIndexOf':'limit','toString':'retain','repeat':'allocation,retain,limit','copyBytes':'allocation,retain,limit','replace':'allocation,retain,limit','replaceAll':'allocation,retain,limit','slice':'bounds,allocation,retain,limit','fromRune':'allocation,retain,limit','join':'allocation,retain,limit','fromUtf8':'utf8,allocation,retain,limit','split':'allocation,retain,limit','runes':'allocation,retain,limit'}.get(member.name,'none'))
             self.assertEqual(member.static, member.name in {'fromUtf8', 'fromRune', 'join'})
-            self.assertEqual(member.error, {'fromUtf8':'Utf8Error','split':'StringPatternError'}.get(member.name,'Never'))
+            self.assertEqual(member.error, {'fromUtf8':'Utf8Error','split':'StringPatternError',
+                                            'replace':'StringPatternError','replaceAll':'StringPatternError'}.get(member.name,'Never'))
         self.assertNotIn('xr_native_def_string[]', embed.render(ROOT / 'stdlib/types'))
         for before, after in [('struct string', 'class string'), ('id=2', 'id=1'),
                               ('struct string {', 'struct string<T> {'),
@@ -303,7 +304,12 @@ class NativeDeclarations(unittest.TestCase):
                               ('throws(Utf8Error)', 'throws(StringPatternError)'),
                               ('runes() -> Iterator<rune>', 'runes() -> Iterator<i64>'),
                               ('split(separator: string)', 'split(separator: i64)'),
-                              ('throws(StringPatternError)', 'throws(Utf8Error)')]:
+                              ('split(separator: string) throws(StringPatternError)',
+                               'split(separator: string) throws(Utf8Error)'),
+                              ('replace(search: string, replacement: string) throws(StringPatternError)',
+                               'replace(search: string, replacement: string)'),
+                              ('replaceAll(search: string, replacement: string) throws(StringPatternError)',
+                               'replaceAll(search: string, replacement: string) throws(Utf8Error)')]:
             with self.subTest(before=before), self.assertRaises(ValueError):
                 schema.parse_source(source.replace(before, after), self.prelude)
 

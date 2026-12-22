@@ -41,7 +41,7 @@ print(text.padEnd("x", 3))
 print(text.padEnd("abc", 5, ""))
 print(text.padStart("好", 6, "."))
 print("hello world".replace("world", "xray"))
-print("hello".replace("", "x"))
+try { print("hello".replace("", "x")) } catch (e: StringPatternError) { print(e) }
 print("aaaa".replace("aa", "X"))
 print("aaaa".replaceAll("aa", "X"))
 print("abc".replaceAll("b", ""))

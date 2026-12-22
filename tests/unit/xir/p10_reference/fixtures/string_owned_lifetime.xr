@@ -1,4 +1,4 @@
-fn makeText() -> string { return "é\0é".replaceAll("é", "🙂") }
+fn makeText() -> string { return try! "é\0é".replaceAll("é", "🙂") }
 fn makeBytes() -> Array<u8> { return "A\0é🙂".copyBytes() }
 export fn retainedText() -> string { return makeText() }
 export fn retainedBytes() -> Array<u8> { return makeBytes() }

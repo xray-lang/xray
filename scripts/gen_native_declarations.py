@@ -496,7 +496,8 @@ def parse_source(source, prelude):
         if member.operation == 'STRING_JOIN' and tokens(member.signature) != tokens('(parts: Array<string>, separator?: string) -> string'):
             raise ValueError('string.join requires its declared parameter names and types')
         if member.error != ('Utf8Error' if member.operation == 'STRING_FROM_UTF8' else
-                            'StringPatternError' if member.operation == 'STRING_SPLIT' else 'Never'):
+                            'StringPatternError' if member.operation in ('STRING_SPLIT', 'STRING_REPLACE', 'STRING_REPLACE_ALL')
+                            else 'Never'):
             raise ValueError('native operation error type disagrees with its declaration')
         expected_method = member.operation != 'ARRAY_CAPACITY'
         if shape != expected or member.static != expected_static or member.method != expected_method or optional != expected_optional or any(p[4] for p in member.parameters):
