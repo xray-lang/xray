@@ -127,12 +127,12 @@ static void wait_notify(XrtChannelWait *w) {
 }
 
 /* A waiter the peer completes is released on the peer's runner, and so is
- * a selection it keeps alive. With several processors the endpoint such a
- * waiter holds therefore takes a shared count first. A held waiter is
- * recycled by its own parker and needs none. */
+ * a selection it keeps alive. The endpoint such a waiter holds therefore
+ * takes a shared count first. A held waiter is recycled by its own parker
+ * and needs none. */
 static XrtManagedStatus endpoint_share(ChannelEndpoint *end) {
     const XrtScheduler *s = xrt_execution_tasks();
-    if (!s || s->requested_workers < 2) return XRT_MANAGED_OK;
+    if (!s) return XRT_MANAGED_OK;
     return xrt_managed_publish(end->queue->billing, &end->header);
 }
 

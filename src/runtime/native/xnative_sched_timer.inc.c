@@ -11,7 +11,7 @@
  *   of the processor its arming thread holds, so arming and cancelling take
  *   only that wheel's spin lock. Any runner may run a wheel that has fallen
  *   due: its holder at its scheduling points, an idle runner for every
- *   processor. A run unlinks due entries under the wheel lock and notifies
+ *   processor, and a pinned thread, while its task waits, for its own. A run unlinks due entries under the wheel lock and notifies
  *   them once it has let the lock go. An entry armed under the scheduler
  *   lock is notified under it, so its owner, which frees it under that
  *   lock, never frees it between the unlink and the notification. An entry
@@ -150,8 +150,29 @@ static bool timer_good_time(uint64_t now, uint64_t previous) {
     return now && now <= INT64_MAX && now >= previous;
 }
 
-static XrtTimerWheel *timer_wheel_at(const XrtScheduler *s, unsigned at) {
-    return atomic_load_explicit(&s->core->wheels[at], memory_order_acquire);
+/* Walks the wheels that exist, from a zeroed walk: those of the base and
+ * overflow processors, then those of the dedicated ones. */
+typedef struct TimerWalk {
+    unsigned at;
+    bool listed;
+    XrtProc *dedicated;
+} TimerWalk;
+static XR_AINLINE XrtTimerWheel *timer_wheel_next(const XrtScheduler *s, TimerWalk *walk) {
+    const XrtSchedCore *m = s->core;
+    while (walk->at < m->proc_total) {
+        XrtTimerWheel *w = atomic_load_explicit(&m->wheels[walk->at++], memory_order_acquire);
+        if (w) return w;
+    }
+    if (!walk->listed) {
+        walk->listed = true;
+        walk->dedicated = atomic_load_explicit(&m->dedicated, memory_order_acquire);
+    }
+    while (walk->dedicated) {
+        XrtTimerWheel *w = atomic_load_explicit(&walk->dedicated->wheel, memory_order_acquire);
+        walk->dedicated = walk->dedicated->next_dedicated;
+        if (w) return w;
+    }
+    return NULL;
 }
 
 /* The wheel of the processor this thread holds, or of processor 0 for a
@@ -162,8 +183,8 @@ static XrtManagedStatus timer_wheel(XrtScheduler *s, XrtTimerWheel **out) {
     XrtRunner *self = sched_runner(s);
     XrtProc *p = self ? self->proc : NULL;
     if (!p || (atomic_load_explicit(&self->calls, memory_order_relaxed) & 1u)) p = &m->procs[0];
-    unsigned at = (unsigned)(p - m->procs);
-    XrtTimerWheel *w = timer_wheel_at(s, at);
+    XrtTimerWheel *_Atomic *slot = p->dedicated ? &p->wheel : &m->wheels[p - m->procs];
+    XrtTimerWheel *w = atomic_load_explicit(slot, memory_order_acquire);
     if (XR_LIKELY(w)) {
         *out = w;
         return XRT_MANAGED_OK;
@@ -180,7 +201,7 @@ static XrtManagedStatus timer_wheel(XrtScheduler *s, XrtTimerWheel **out) {
     atomic_init(&w->last_ns, 0);
     w->draining = -1;
     XrtTimerWheel *expected = NULL;
-    if (!atomic_compare_exchange_strong_explicit(&m->wheels[at], &expected, w, memory_order_acq_rel,
+    if (!atomic_compare_exchange_strong_explicit(slot, &expected, w, memory_order_acq_rel,
             memory_order_acquire)) {
         xrt_managed_metadata_free(s->billing, w, sizeof(*w));
         w = expected;
@@ -192,8 +213,8 @@ static XrtManagedStatus timer_wheel(XrtScheduler *s, XrtTimerWheel **out) {
 XR_FUNC XrtManagedStatus xrt_sched_timer_clock(XrtScheduler *s, XrtTimerClock clock) {
     XRT_PROVEN(s && s->core && !s->disposing && clock.read_ns && clock.sleep_ns,
         "a timer clock is installed on a live scheduler");
-    for (unsigned at = 0; at < s->core->proc_total; ++at)
-        XRT_PROVEN(!timer_wheel_at(s, at), "a timer clock is installed before any timer is armed");
+    TimerWalk walk = {0};
+    XRT_PROVEN(!timer_wheel_next(s, &walk), "a timer clock is installed before any timer is armed");
     s->timer_clock = clock;
     return XRT_MANAGED_OK;
 }
@@ -379,15 +400,14 @@ static bool wheel_run(XrtScheduler *s, XrtTimerWheel *w, bool clock_failed) {
 
 XR_FUNC bool xrt_sched_timer_pending(const XrtScheduler *s) {
     if (!s || !s->core) return false;
-    for (unsigned at = 0; at < s->core->proc_total; ++at) {
-        const XrtTimerWheel *w = timer_wheel_at(s, at);
-        if (w && atomic_load_explicit(&w->count, memory_order_relaxed)) return true;
-    }
+    TimerWalk walk = {0};
+    for (const XrtTimerWheel *w; (w = timer_wheel_next(s, &walk));)
+        if (atomic_load_explicit(&w->count, memory_order_relaxed)) return true;
     return false;
 }
 
 static bool wheel_due(const XrtTimerWheel *w, uint64_t now) {
-    return w && atomic_load_explicit(&w->count, memory_order_relaxed) &&
+    return atomic_load_explicit(&w->count, memory_order_relaxed) &&
         (!timer_good_time(now, atomic_load_explicit(&w->last_ns, memory_order_relaxed)) ||
          atomic_load_explicit(&w->due, memory_order_acquire) <= now / TIMER_TICK_NS);
 }
@@ -396,19 +416,18 @@ XR_FUNC bool xrt_sched_timer_run(XrtScheduler *s) {
     if (!xrt_sched_timer_pending(s)) return false;
     uint64_t now = timer_clock_read(s);
     bool notified = false;
-    for (unsigned at = 0; at < s->core->proc_total; ++at) {
-        XrtTimerWheel *w = timer_wheel_at(s, at);
+    TimerWalk walk = {0};
+    for (XrtTimerWheel *w; (w = timer_wheel_next(s, &walk));)
         if (wheel_due(w, now)) notified |= wheel_run(s, w, false);
-    }
     return notified;
 }
 
 XR_FUNC uint64_t xrt_sched_timer_next_system_wake(const XrtScheduler *s, uint64_t now) {
     if (!xrt_sched_timer_pending(s) || s->timer_clock.read_ns) return 0;
     uint64_t best = UINT64_MAX;
-    for (unsigned at = 0; at < s->core->proc_total; ++at) {
-        const XrtTimerWheel *w = timer_wheel_at(s, at);
-        if (!w || !atomic_load_explicit(&w->count, memory_order_relaxed)) continue;
+    TimerWalk walk = {0};
+    for (const XrtTimerWheel *w; (w = timer_wheel_next(s, &walk));) {
+        if (!atomic_load_explicit(&w->count, memory_order_relaxed)) continue;
         if (!timer_good_time(now, atomic_load_explicit(&w->last_ns, memory_order_relaxed))) return 0;
         uint64_t due = atomic_load_explicit(&w->due, memory_order_acquire);
         if (due < best) best = due;
@@ -422,9 +441,9 @@ XR_FUNC void xrt_sched_timer_step(XrtScheduler *s, bool idle) {
     bool failed = false;
     if (idle) {
         uint64_t next = UINT64_MAX;
-        for (unsigned at = 0; at < s->core->proc_total; ++at) {
-            const XrtTimerWheel *w = timer_wheel_at(s, at);
-            if (!w || !atomic_load_explicit(&w->count, memory_order_relaxed)) continue;
+        TimerWalk walk = {0};
+        for (const XrtTimerWheel *w; (w = timer_wheel_next(s, &walk));) {
+            if (!atomic_load_explicit(&w->count, memory_order_relaxed)) continue;
             uint64_t due = atomic_load_explicit(&w->due, memory_order_acquire);
             if (due < next) next = due;
         }
@@ -436,26 +455,47 @@ XR_FUNC void xrt_sched_timer_step(XrtScheduler *s, bool idle) {
             failed = !timer_good_time(later, now) || later == now;
         }
     }
-    for (unsigned at = 0; at < s->core->proc_total; ++at) {
-        XrtTimerWheel *w = timer_wheel_at(s, at);
-        if (w && atomic_load_explicit(&w->count, memory_order_relaxed)) (void)wheel_run(s, w, failed);
-    }
+    TimerWalk walk = {0};
+    for (XrtTimerWheel *w; (w = timer_wheel_next(s, &walk));)
+        if (atomic_load_explicit(&w->count, memory_order_relaxed)) (void)wheel_run(s, w, failed);
+}
+
+/* On a pinned runner's thread between its steps: runs the wheel of its
+ * dedicated processor if it is due, and tells how long the thread may sleep
+ * before the wheel needs it again, 0 for as long as nothing wakes it. The
+ * timers of the other processors are not its concern. A fake clock has no
+ * system wake; the entry advances it. */
+static uint64_t sched_dedicated_wait_ns(XrtScheduler *s, const XrtProc *p) {
+    XrtTimerWheel *w = atomic_load_explicit(&p->wheel, memory_order_acquire);
+    if (!w || !atomic_load_explicit(&w->count, memory_order_relaxed) || s->timer_clock.read_ns ||
+        !sched_claimable(s)) return 0;
+    uint64_t now = xr_time_monotonic_ns();
+    if (wheel_due(w, now)) (void)wheel_run(s, w, false);
+    if (!atomic_load_explicit(&w->count, memory_order_relaxed)) return 0;
+    uint64_t due = atomic_load_explicit(&w->due, memory_order_acquire);
+    if (due > UINT64_MAX / TIMER_TICK_NS || !now) return SCHED_TIMER_POLL_NS;
+    return due * TIMER_TICK_NS > now ? due * TIMER_TICK_NS - now : 1;
 }
 
 /* Every runner has left: each entry hears of the shutdown and each wheel
  * goes back to the budget. */
+static void timer_wheel_dispose(XrtScheduler *s, XrtTimerWheel *_Atomic *slot) {
+    XrtTimerWheel *w = atomic_load_explicit(slot, memory_order_acquire);
+    if (!w) return;
+    XrtTimerEntry *chain = NULL, **tail = &chain;
+    xr_lock_acquire(&w->guard);
+    wheel_take_all(w, &tail);
+    wheel_publish(w);
+    xr_lock_release(&w->guard);
+    timer_deliver(chain, XRT_TIMER_SHUTDOWN);
+    atomic_store_explicit(slot, NULL, memory_order_relaxed);
+    xrt_managed_metadata_free(s->billing, w, sizeof(*w));
+}
+
 XR_FUNC void xrt_sched_timer_dispose(XrtScheduler *s) {
     if (!s || !s->core) return;
-    for (unsigned at = 0; at < s->core->proc_total; ++at) {
-        XrtTimerWheel *w = timer_wheel_at(s, at);
-        if (!w) continue;
-        XrtTimerEntry *chain = NULL, **tail = &chain;
-        xr_lock_acquire(&w->guard);
-        wheel_take_all(w, &tail);
-        wheel_publish(w);
-        xr_lock_release(&w->guard);
-        timer_deliver(chain, XRT_TIMER_SHUTDOWN);
-        atomic_store_explicit(&s->core->wheels[at], NULL, memory_order_relaxed);
-        xrt_managed_metadata_free(s->billing, w, sizeof(*w));
-    }
+    XrtSchedCore *m = s->core;
+    for (unsigned at = 0; at < m->proc_total; ++at) timer_wheel_dispose(s, &m->wheels[at]);
+    for (XrtProc *p = atomic_load_explicit(&m->dedicated, memory_order_acquire); p; p = p->next_dedicated)
+        timer_wheel_dispose(s, &p->wheel);
 }

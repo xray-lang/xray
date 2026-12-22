@@ -187,7 +187,7 @@ static inline XrtStatus xrt_fail_cancel(XrtExec *exec, uint32_t source_id) {
 XR_FUNC void xrt_execution_failure_drop(XrtExecutionFailure *);
 XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *, XrtExecutionFailure *empty);
 XR_FUNC bool xrt_execution_failure_sendable(const XrtExecutionFailure *);
-XR_FUNC XrtManagedStatus xrt_execution_failure_publish(const XrtExecutionFailure *, XrtBillingOwner *, bool parallel);
+XR_FUNC XrtManagedStatus xrt_execution_failure_publish(const XrtExecutionFailure *, XrtBillingOwner *);
 XR_FUNC XrtManagedStatus xrt_error_owners(const XrtExecutionFailure *, XrtManagedOwnerVisitor, void *);
 XR_FUNC XrtManagedStatus xrt_execution_failure_thaw(XrtExecutionFailure *);
 /* Move the context's pending failure into empty and clear its status, for a

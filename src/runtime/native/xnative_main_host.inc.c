@@ -9,8 +9,8 @@
  * KEY CONCEPT:
  *   While a foreign loop owns the entry thread, the entry holds no
  *   processor. Main-domain work makes the loop post a drain; each drain
- *   takes a processor back, runs main-domain tasks for its budget and lends
- *   the processor out again. A post is made by whichever thread made the
+ *   takes the entry's dedicated processor, runs main-domain tasks for its
+ *   budget and puts the processor aside again. A post is made by whichever thread made the
  *   work ready, after it has let the scheduler lock go, so the loop may take
  *   its own locks inside the post.
  */
@@ -72,6 +72,14 @@ static void main_park_failure(XrtMainFailure *slot, XrtExecutionFailure *owned) 
     }
 }
 
+/* Under the lock: the foreign loop gets the entry thread back, which then
+ * watches no timer. One it armed is another runner's to run. */
+static void main_host_yield(XrtScheduler *s) {
+    XrtRunner *self = &s->core->entry;
+    if (self->proc) (void)sched_give_proc(s, self);
+    if (xrt_sched_timer_pending(s)) sched_wakep(s);
+}
+
 XRAY_API XrtStatus xrt_main_install(const XrtHostLoop *loop) {
     XrtScheduler *s = xrt_execution_tasks();
     uint64_t thread = xr_thread_current_id();
@@ -89,9 +97,16 @@ XRAY_API XrtStatus xrt_main_install(const XrtHostLoop *loop) {
     *host = (XrtMainHost){.loop=*loop};
     xr_cond_init(&host->change);
     xrt_core_lock(m);
+    status = sched_main_dedicate(s);
+    if (status != XRT_MANAGED_OK) {
+        xrt_core_unlock(m);
+        xr_cond_destroy(&host->change);
+        xrt_managed_metadata_free(s->billing, host, sizeof(*host));
+        xrt_fatal_managed(xrt_exec_current(), status, 0);
+    }
     s->main_thread = thread;
     m->host = host;
-    if (m->entry.proc) (void)sched_give_proc(s, &m->entry);
+    main_host_yield(s);
     main_host_offer(s);
     xrt_core_unlock(m);
     return XRT_STATUS_OK;
@@ -203,7 +218,7 @@ XRAY_API bool xrt_main_drain(uint64_t budget_ns) {
     bool completed = !host->failure.pending;
     bool remains = completed && s->main_first;
     s->root_cancel_mask = false;
-    if (self->proc) (void)sched_give_proc(s, self);
+    main_host_yield(s);
     host->draining = false;
     host->quitting = !completed;
     XrtHostLoop loop = host->loop;

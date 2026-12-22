@@ -1,0 +1,41 @@
+import time
+
+// The same for pinned tasks: each one's thread runs as soon as its task is
+// ready, whatever the ordinary processors compute.
+fn compute(done: Atomic<i64>) -> i64 {
+    const begun = time.nanos()
+    while (done.load(Ordering.Relaxed) < 2) {
+        if (time.nanos() - begun > 4000000000) {
+            return 0
+        }
+    }
+    return 1
+}
+
+fn sleeper(done: Atomic<i64>) {
+    for (_ in 0..20) {
+        time.sleep(1)
+    }
+    done.fetchAdd(1, Ordering.Relaxed)
+}
+
+fn round(jobs: i64) -> i64 {
+    const done = Atomic(0)
+    var running: Array<Task<i64>> = []
+    const a = go(pinned) sleeper(done)
+    for (_ in 0..jobs) {
+        running.push(go compute(done))
+    }
+    const b = go(pinned) sleeper(done)
+    await a
+    await b
+    var stopped = 0
+    for (task in running) {
+        stopped += await task
+    }
+    return stopped
+}
+
+for (jobs in [1, 4, 12]) {
+    print(round(jobs))
+}

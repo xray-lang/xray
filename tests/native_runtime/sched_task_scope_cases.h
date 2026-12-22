@@ -135,7 +135,7 @@ static void scope_owned_body_failure(XrtScheduler *s, bool saturate) {
     CHECK(result.failure && result.failure->replaced && result.source_id == 1);
     const XrtStringBacking *message = (const XrtStringBacking *)payload;
     CHECK(message->length == 11 && !memcmp(message->bytes,"scope error",11));
-    CHECK(xr_signed_rc_read(&message->managed.references) == 1);
+    CHECK(xr_signed_rc_read(&message->managed.references) == -1);
     xrt_native_task_release(join,1);
     CHECK(!xrt_sched_live(s) && !s->scopes);
 }

@@ -182,15 +182,13 @@ static XrtManagedStatus pump_spawn(XrtScheduler *scheduler, XrtManagedHeader *so
         return XRT_MANAGED_REFCOUNT;
     }
     pump->sender = sender;
-    if (scheduler->requested_workers > 1) {
-        XrtManagedPublication publication = {.billing=scheduler->billing};
-        (void)xrt_managed_publication_add(&publication, source);
-        (void)xrt_managed_publication_add(&publication, sender);
-        status = xrt_managed_publication_commit(&publication);
-        if (status != XRT_MANAGED_OK) {
-            pump_free(pump);
-            return status;
-        }
+    XrtManagedPublication publication = {.billing=scheduler->billing};
+    (void)xrt_managed_publication_add(&publication, source);
+    (void)xrt_managed_publication_add(&publication, sender);
+    status = xrt_managed_publication_commit(&publication);
+    if (status != XRT_MANAGED_OK) {
+        pump_free(pump);
+        return status;
     }
     const char *name = iterator ? PUMP_NAME : FORWARD_NAME;
     uint32_t length = (uint32_t)(iterator ? sizeof(PUMP_NAME) : sizeof(FORWARD_NAME)) - 1u;

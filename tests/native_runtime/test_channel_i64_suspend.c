@@ -367,8 +367,8 @@ static void mixed_worker_arguments(Fixture *f) {
     CHECK(xr_signed_rc_read(&f->pair.receiver->references) == 1);
     CHECK_ALLOCATION_SITES(billing, 8,
         attempt.child = xrt_native_task_spawn_arguments_status(run_mixed,attempt.arguments,5,1,NULL,0));
-    CHECK(attempt.child && xr_signed_rc_read(&f->pair.sender->references) == 3);
-    CHECK(xr_signed_rc_read(&f->pair.receiver->references) == 2);
+    CHECK(attempt.child && xr_signed_rc_read(&f->pair.sender->references) == -3);
+    CHECK(xr_signed_rc_read(&f->pair.receiver->references) == -2);
     for (unsigned i = 0; i < 5; ++i) attempt.arguments[i] = (XrtTaskArgument){0};
     drop_pair(f);
     XrtTaskResult result = {0};

@@ -198,7 +198,7 @@ static void task_array_release_local_result(void *context) {
     TaskForeignRelease release = {.task=xrt_native_task_spawn_status(complete_string, NULL, 0, 1, NULL, 0)};
     XrtTaskResult result = xrt_native_task_await(release.task, 1);
     CHECK(result.kind == XRT_TASK_STRING && xrt_managed_retain(result.string));
-    CHECK(xr_signed_rc_read(&result.string->references) == 2);
+    CHECK(xr_signed_rc_read(&result.string->references) == -2);
 
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
@@ -212,9 +212,9 @@ static void task_array_release_local_result(void *context) {
     xr_thread_t thread = {0};
     CHECK(xr_thread_create(&thread, task_array_release_foreign, &release));
     CHECK(xr_thread_join(thread, NULL) == 0);
-    CHECK(xr_signed_rc_read(&result.string->references) == 2);
+    CHECK(xr_signed_rc_read(&result.string->references) == -2);
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK && !xrt_sched_live(s));
-    CHECK(xr_signed_rc_read(&result.string->references) == 1);
+    CHECK(xr_signed_rc_read(&result.string->references) == -1);
     xrt_managed_drop(result.string);
 }
 

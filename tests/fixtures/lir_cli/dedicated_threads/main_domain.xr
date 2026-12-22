@@ -1,0 +1,42 @@
+import time
+
+// Computations that never yield fill every ordinary processor, fewer,
+// as many or more of them than there are. A main-domain task still wakes
+// from each sleep at once: it never waits for one of their steps to end.
+// Each computation runs until the task has finished, or gives up long
+// after that and reports it.
+fn compute(done: Atomic<i64>) -> i64 {
+    const begun = time.nanos()
+    while (done.load(Ordering.Relaxed) == 0) {
+        if (time.nanos() - begun > 4000000000) {
+            return 0
+        }
+    }
+    return 1
+}
+
+fn sleeper(done: Atomic<i64>) {
+    for (_ in 0..20) {
+        time.sleep(1)
+    }
+    done.store(1, Ordering.Relaxed)
+}
+
+fn round(jobs: i64) -> i64 {
+    const done = Atomic(0)
+    var running: Array<Task<i64>> = []
+    for (_ in 0..jobs) {
+        running.push(go compute(done))
+    }
+    const s = go(main) sleeper(done)
+    await s
+    var stopped = 0
+    for (task in running) {
+        stopped += await task
+    }
+    return stopped
+}
+
+for (jobs in [1, 4, 12]) {
+    print(round(jobs))
+}

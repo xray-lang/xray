@@ -57,7 +57,8 @@ XR_FUNC void xrt_blocking_enter(void *context) {
     XR_DCHECK(!(calls & 1u), "foreign calls on one runner do not nest");
     atomic_store_explicit(&self->calls, calls + 1u, memory_order_release);
     runner_ledger_sync(self);
-    if (!eager) return;
+    /* Nothing waits for a dedicated processor. */
+    if (!eager || runner_dedicated(self)) return;
     /* Pairs with the fence of a producer that finds every runner busy:
      * either this sees its work or it sees SCHED_MONITOR_CALLS, which a
      * monitor that sampled before the call opened did not set. Work in this
@@ -335,7 +336,8 @@ static uint64_t sched_monitor_long(XrtScheduler *s, bool halted) {
             w->long_counted = true;
             ++m->long_steps;
         }
-        if (halted) continue;
+        /* A dedicated processor holds no ordinary work up. */
+        if (halted || runner_dedicated(w)) continue;
         bool queued = !queue_empty(&w->proc->queue);
         if (atomic_load_explicit(&m->idle, memory_order_relaxed)) {
             if (queued) sched_wakep(s);
@@ -365,7 +367,7 @@ static bool sched_monitor_tick(XrtScheduler *s, uint64_t *hint, bool *any_open) 
     unsigned retaken = 0;
     for (XrtRunner *w = &m->entry; w; w = w == &m->entry ? m->workers : w->next) {
         uint32_t calls = atomic_load_explicit(&w->calls, memory_order_acquire);
-        bool open = (calls & 1u) && !(calls & SCHED_CALL_RETAKEN);
+        bool open = (calls & 1u) && !(calls & SCHED_CALL_RETAKEN) && !runner_dedicated(w);
         bool demand = open && (wanted || (busy && (visible || (!halted && !queue_empty(&w->proc->queue)))));
         if (demand && calls == w->seen && sched_retake_call(m, w, &calls)) {
             ++retaken;

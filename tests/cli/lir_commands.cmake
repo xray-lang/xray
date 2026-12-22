@@ -898,6 +898,16 @@ add_test(NAME test_lir_cli_main_timer_turn
 set_tests_properties(test_lir_cli_main_timer_turn PROPERTIES TIMEOUT 180 COST 60 PROCESSORS 2
     LABELS "cli;lir;native;coroutine;concurrency")
 
+# The main domain and each pinned task run at once whatever ordinary tasks
+# compute, with fewer, as many and more of those than there are workers.
+add_test(NAME test_lir_cli_dedicated_threads
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/dedicated_threads --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-dedicated-threads)
+set_tests_properties(test_lir_cli_dedicated_threads PROPERTIES TIMEOUT 240 COST 60 PROCESSORS 4
+    LABELS "cli;lir;native;coroutine;concurrency")
+
 # Workers read a top-level const array of a Sendable element type, alone
 # and from several workers at once, on one and four workers.
 add_test(NAME test_lir_cli_go_module_const

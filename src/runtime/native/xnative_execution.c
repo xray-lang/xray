@@ -1154,12 +1154,11 @@ XR_FUNC XrtManagedStatus xrt_error_owners(const XrtExecutionFailure *failure, Xr
 }
 
 /* Keep publication atomic even when both the panic message and a
- * displaced error have owners. A local worker also needs the type proof. */
+ * displaced error have owners. */
 XR_FUNC XrtManagedStatus xrt_execution_failure_publish(const XrtExecutionFailure *failure,
-    XrtBillingOwner *billing, bool parallel) {
+    XrtBillingOwner *billing) {
     const XrtErrorSnapshot *error = failure->replaced;
     if (!xrt_execution_failure_sendable(failure)) return XRT_MANAGED_TRANSFER;
-    if (!parallel) return XRT_MANAGED_OK;
     XrtManagedPublication graph = {.billing=billing};
     if (failure->kind == XRT_FAILURE_MESSAGE_PANIC)
         (void)xrt_managed_publication_add(&graph, failure->detail.message.message);

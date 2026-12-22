@@ -54,7 +54,7 @@ XRAY_API XrtStatus xrt_main_reentrant_call(XrtSynchronousRoot foreign_call, void
 }
 
 /* An event from the installed loop, outside any drain, takes the entry's
- * processor back for the callback; a returning thread may go first. */
+ * processor for the callback. */
 static bool main_callback_acquire(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
     if (!m) return false;
@@ -74,7 +74,7 @@ static bool main_callback_acquire(XrtScheduler *s) {
 static void main_callback_release(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
-    if (m->entry.proc) (void)sched_give_proc(s, &m->entry);
+    main_host_yield(s);
     m->host->draining = false;
     main_host_offer(s);
     xrt_core_unlock(m);

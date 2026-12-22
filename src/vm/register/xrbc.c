@@ -1234,7 +1234,6 @@ typedef struct RbcTaskArguments {
     XrtScheduler *scheduler;
     XrtBillingOwner *billing;
     uint32_t count, worker, source, references, error_type;
-    bool publishes_net_handle;
     size_t bytes;
 } RbcTaskArguments;
 
@@ -3021,7 +3020,6 @@ static XrtManagedStatus rbc_capture_arguments(XrRbcStack *stack, RbcValueActivat
                 rbc_task_args_drop(args);
                 return status;
             }
-            if (net_storage) args->publishes_net_handle = true;
             arg->owner = (XrtManagedHeader *)header;
             arg->place = (XrtExternalOwner){.owner=&arg->owner, .busy=&arg->busy, .preflight=rbc_argument_readonly};
         } else {
@@ -3055,15 +3053,13 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivat
     RbcTaskArguments *args = NULL;
     status = rbc_capture_arguments(stack, activation, access, source, &args);
     if (status != XRT_MANAGED_OK) return status;
-    if (args->publishes_net_handle || stack->scheduler->requested_workers > 1) {
-        XrtManagedPublication publication = {.billing=args->billing};
-        for (uint32_t p = 0; p < args->count; ++p)
-            (void)xrt_managed_publication_add(&publication, rbc_task_args(args)[p].owner);
-        status = xrt_managed_publication_commit(&publication);
-        if (status != XRT_MANAGED_OK) {
-            rbc_task_args_drop(args);
-            return status;
-        }
+    XrtManagedPublication publication = {.billing=args->billing};
+    for (uint32_t p = 0; p < args->count; ++p)
+        (void)xrt_managed_publication_add(&publication, rbc_task_args(args)[p].owner);
+    status = xrt_managed_publication_commit(&publication);
+    if (status != XRT_MANAGED_OK) {
+        rbc_task_args_drop(args);
+        return status;
     }
     const XrRbcFunction *callee = &stack->task_owner->module->functions[access.index];
     const char *name = callee->task_name_length ? callee->task_name : NULL;

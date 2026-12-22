@@ -39,6 +39,12 @@
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); abort(); } } while (0)
 #define OK(c) CHECK((c) == XRT_MANAGED_OK)
+/* How many owners a value has, whether its count is still local or already
+ * shared, which binding it does. */
+static int32_t owner_count(const XrtManagedHeader *owner) {
+    int32_t references = xr_signed_rc_read(&owner->references);
+    return references < 0 ? -references : references;
+}
 
 enum { ROW_I64 = 1, ROW_BASE_PAYLOAD = 2, ROW_BASE = 3,
     ROW_DERIVED_PAYLOAD = 4, ROW_DERIVED = 5,
@@ -458,8 +464,8 @@ static void suspended_binding_lifetime(XrtBillingOwner *billing,XrtManagedHeader
     XrtScheduler scheduler={.values=&values,.billing=billing};
     OK(xrt_sched_init(&scheduler));
     SuspendedBindingProbe probe={.binding={&scheduler,key,box}};
-    const int32_t key_owners=xr_signed_rc_read(&key->references);
-    const int32_t box_owners=xr_signed_rc_read(&box->references);
+    const int32_t key_owners=owner_count(key);
+    const int32_t box_owners=owner_count(box);
     const XrtBillingStats before=xrt_billing_owner_stats(billing);
     XrtTaskHandle child=0,sentinel=0;
     XrtTaskResult result={0};
@@ -474,11 +480,11 @@ static void suspended_binding_lifetime(XrtBillingOwner *billing,XrtManagedHeader
         OK(xrt_sched_cancel(&scheduler,child,91));
         OK(xrt_sched_await(&scheduler,child,&result));
         CHECK(result.kind==XRT_TASK_CANCELLED && result.source_id==91 && probe.resumed==1 && probe.dropped==1);
-        CHECK(xr_signed_rc_read(&key->references)==key_owners && xr_signed_rc_read(&box->references)==box_owners);
+        CHECK(owner_count(key)==key_owners && owner_count(box)==box_owners);
     }
     xrt_sched_dispose(&scheduler);
-    CHECK(probe.dropped==1 && xr_signed_rc_read(&key->references)==key_owners &&
-          xr_signed_rc_read(&box->references)==box_owners);
+    CHECK(probe.dropped==1 && owner_count(key)==key_owners &&
+          owner_count(box)==box_owners);
     const XrtBillingStats after=xrt_billing_owner_stats(billing);
     CHECK(after.bytes==before.bytes && after.blocks==before.blocks);
 }
@@ -487,20 +493,20 @@ static void task_binding_ownership(XrtBillingOwner *billing,XrtManagedHeader *ke
     XrtScheduler scheduler={.values=&values,.billing=billing};
     OK(xrt_sched_init(&scheduler));
     const XrtBillingStats before=xrt_billing_owner_stats(billing);
-    const int32_t key_owners=xr_signed_rc_read(&key->references);
-    const int32_t outer_owners=xr_signed_rc_read(&outer->references);
+    const int32_t key_owners=owner_count(key);
+    const int32_t outer_owners=owner_count(outer);
     CHECK(xrt_sched_binding_lookup(NULL,key)==key);
     xrt_billing_owner_fail_after(billing,0);
     CHECK(xrt_sched_binding_push(&scheduler,key,outer)==XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(billing,SIZE_MAX);
-    atomic_store(&key->references,INT32_MAX);
+    const int32_t key_count=atomic_exchange(&key->references,INT32_MAX);
     CHECK(xrt_sched_binding_push(&scheduler,key,outer)==XRT_MANAGED_REFCOUNT);
-    atomic_store(&key->references,key_owners);
-    CHECK(xr_signed_rc_read(&outer->references)==outer_owners);
-    atomic_store(&outer->references,INT32_MAX);
+    atomic_store(&key->references,key_count);
+    CHECK(owner_count(outer)==outer_owners);
+    const int32_t outer_count=atomic_exchange(&outer->references,INT32_MAX);
     CHECK(xrt_sched_binding_push(&scheduler,key,outer)==XRT_MANAGED_REFCOUNT);
-    CHECK(xr_signed_rc_read(&key->references)==key_owners);
-    atomic_store(&outer->references,outer_owners);
+    CHECK(owner_count(key)==key_owners);
+    atomic_store(&outer->references,outer_count);
     CHECK(xrt_sched_binding_lookup(&scheduler,key)==key);
     OK(xrt_sched_binding_push(&scheduler,key,outer));
     TaskBindingProbe probe={&scheduler,key,outer};
@@ -511,10 +517,10 @@ static void task_binding_ownership(XrtBillingOwner *billing,XrtManagedHeader *ke
     XrtTaskResult result={0};
     OK(xrt_sched_await(&scheduler,child,&result));
     CHECK(result.value==7);
-    CHECK(xr_signed_rc_read(&key->references)==key_owners && xr_signed_rc_read(&outer->references)==outer_owners);
+    CHECK(owner_count(key)==key_owners && owner_count(outer)==outer_owners);
     OK(xrt_sched_release(&scheduler,child));
     xrt_sched_dispose(&scheduler);
-    CHECK(xr_signed_rc_read(&key->references)==key_owners && xr_signed_rc_read(&outer->references)==outer_owners);
+    CHECK(owner_count(key)==key_owners && owner_count(outer)==outer_owners);
     const XrtBillingStats after=xrt_billing_owner_stats(billing);
     CHECK(after.bytes==before.bytes && after.blocks==before.blocks);
 }
@@ -580,7 +586,7 @@ static void task_binding_map(XrtBillingOwner *billing,XrtManagedOps *ops) {
     xrt_sched_dispose(&scheduler);
     xrt_task_context_release(snapshot);
     for (uint32_t i=0;i<MAP_KEYS;++i) {
-        CHECK(xr_signed_rc_read(&keys[i]->references)==1);
+        CHECK(owner_count(keys[i])==1);
         xrt_managed_drop(keys[i]);
     }
     const XrtBillingStats after=xrt_billing_owner_stats(billing);
@@ -843,7 +849,7 @@ static void inline_class_append(void) {
     OK(xrt_array_backing_inline_nested_set(binding, array_ops, 0, first));
     OK(xrt_array_backing_inline_nested_set(binding, array_ops, 0, first));
     check_inline_class_row(old, base.plan, 0, first);
-    CHECK(xr_signed_rc_read(&first->references) == 2 && xr_signed_rc_read(&subclass->references) == 1);
+    CHECK(owner_count(first) == 2 && xr_signed_rc_read(&subclass->references) == 1);
 
     OK(xrt_array_backing_inline_class_append(binding, array_ops, base.plan, subclass));
     CHECK(slot_owner(frame, ARRAY) == &old->managed && old->length == 3 && old->capacity == 4);

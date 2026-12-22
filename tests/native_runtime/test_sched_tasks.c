@@ -899,7 +899,7 @@ static void array_result_promise(void *context) {
     CHECK(xrt_native_task_probe(promise, false, &ready, &observed, 1) == XRT_MANAGED_OK && ready);
     slot_keep(frame, 2, xrt_native_task_copy_managed(observed, XRT_TASK_ARRAY_I64, 1));
     xrt_native_task_release(promise, 1);
-    CHECK(xr_signed_rc_read(&observed.managed->references) == (context ? -2 : 2));
+    CHECK(xr_signed_rc_read(&observed.managed->references) == -2);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
     CHECK(!xrt_sched_live(scheduler));
 }
@@ -957,10 +957,9 @@ static void string_task_array_owners(void *context) {
     CHECK(xrt_managed_retain(a.string));
     xrt_native_task_release(first,1);
     xrt_native_task_release(second,1);
-    /* One owner remains. A result made on another processor was published,
-     * and a published count is negative. */
-    int32_t owners = xr_signed_rc_read(&a.string->references);
-    CHECK(xrt_sched_live(xrt_execution_tasks()) == 0 && (owners == 1 || owners == -1));
+    /* One owner remains. A result is published, and a published count is
+     * negative. */
+    CHECK(xrt_sched_live(xrt_execution_tasks()) == 0 && xr_signed_rc_read(&a.string->references) == -1);
     xrt_managed_drop(a.string);
 }
 typedef struct StringObserver {
@@ -1000,10 +999,10 @@ static void string_observations(void *context) {
     xrt_native_task_release(b, 1);
     xrt_native_task_release(task, 1);
     CHECK(first_waiter.copy == first.string && second_waiter.copy == first.string);
-    CHECK(atomic_load_explicit(&first.string->references, memory_order_relaxed) == 3);
+    CHECK(atomic_load_explicit(&first.string->references, memory_order_relaxed) == -3);
     xrt_managed_drop(first_waiter.copy);
     xrt_managed_drop(second_waiter.copy);
-    CHECK(atomic_load_explicit(&first.string->references, memory_order_relaxed) == 1);
+    CHECK(atomic_load_explicit(&first.string->references, memory_order_relaxed) == -1);
     xrt_managed_drop(first.string);
 }
 
@@ -1966,10 +1965,13 @@ static void main_task_routes(void *context) {
     xrt_native_task_release(probe.ordinary,1);
 }
 
+/* Main-domain tasks run on the entry while the only ordinary processor's
+ * holder is stuck in a foreign call and no other thread can be made; the
+ * task queued behind that call runs once one can. */
 typedef struct MainPressureProbe {
     BlockingProbe waiting;
-    unsigned turns;
-    bool entered;
+    atomic_uint turns;
+    atomic_bool entered;
 } MainPressureProbe;
 
 static XrtTaskStep main_pressure_worker(void *context, uint32_t role, const int64_t *args, uint32_t count) {
@@ -1979,23 +1981,24 @@ static XrtTaskStep main_pressure_worker(void *context, uint32_t role, const int6
     if (!role) {
         XrtBlockingCall call = {.operation="probe_wait",.source_id=1};
         uint64_t thread = xr_thread_current_id();
-        probe->entered = true;
+        while (!atomic_load(&probe->turns)) xr_thread_sleep_ms(1);
         xrt_billing_owner_fail_after(probe->waiting.scheduler->billing,0);
         xrt_blocking_enter(&call);
         CHECK(call.core);
+        atomic_store(&probe->entered,true);
         blocking_probe_wait(&probe->waiting,BLOCKING_FIRST,thread);
         xrt_blocking_leave(&call);
         CHECK(xr_thread_current_id() == thread);
     }
-    CHECK(probe->turns == 3);
+    CHECK(atomic_load(&probe->turns) == 3);
     return (XrtTaskStep){.result.value=(int64_t)role+1};
 }
 
 static XrtTaskStep main_pressure_turn(void *context, uint32_t role, const int64_t *args, uint32_t count) {
     (void)args;
     MainPressureProbe *probe = context;
-    CHECK(!count && xrt_native_task_is_main() && role == probe->turns++);
-    CHECK(probe->entered == (role != 0));
+    CHECK(!count && xrt_native_task_is_main() && role == atomic_fetch_add(&probe->turns,1));
+    while (role && !atomic_load(&probe->entered)) xr_thread_sleep_ms(1);
     if (role == 2) {
         xrt_billing_owner_fail_after(probe->waiting.scheduler->billing,SIZE_MAX);
         xr_mutex_lock(&probe->waiting.lock);
@@ -2020,7 +2023,7 @@ static void main_task_worker_allocation_failure(void *context) {
         CHECK(xrt_sched_spawn(s,main_pressure_worker,&probe,i,NULL,0,&workers[i]) == XRT_MANAGED_OK);
     for (uint32_t i = 0; i < 3; ++i)
         CHECK(xrt_sched_spawn_main_at(s,main_pressure_turn,&probe,i,NULL,0,1,NULL,0,NULL,&main[i]) == XRT_MANAGED_OK);
-    CHECK(xrt_native_task_await(workers[1],1).value == 2 && probe.turns == 3);
+    CHECK(xrt_native_task_await(workers[1],1).value == 2 && atomic_load(&probe.turns) == 3);
     CHECK(xrt_native_task_await(workers[0],1).value == 1);
     for (uint32_t i = 0; i < 2; ++i) xrt_native_task_release(workers[i],1);
     for (uint32_t i = 0; i < 3; ++i) xrt_native_task_release(main[i],1);

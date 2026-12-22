@@ -68,9 +68,8 @@ _Static_assert(sizeof(XrtTaskFrame) % _Alignof(XrMaxAlignment) == 0,
 
 static void sched_ready(XrtScheduler *, XrtTask *);
 static void sched_submit(XrtScheduler *, XrtTask *);
-/* The processors the core was created with, which xrt_sched_init fixes. */
-static unsigned sched_processors(const XrtScheduler *);
 static void sched_count_suspension(XrtScheduler *);
+static XrtManagedStatus sched_main_dedicate(XrtScheduler *);
 static XrtManagedStatus record_take(XrtScheduler *, XrtTask **);
 static void record_put(XrtScheduler *, XrtTask *);
 /* A scheduler gets its billing owner on first use. */
@@ -79,7 +78,7 @@ static XrtManagedStatus prepare(XrtScheduler *s) {
     XR_CHECK(s->core, "xrt_sched_init precedes every use of a scheduler");
     if (s->fault != XRT_MANAGED_OK) return s->fault;
     XrtManagedStatus status = s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values,&s->billing);
-    if (status != XRT_MANAGED_OK || s->values_shared || sched_processors(s) < 2) return status;
+    if (status != XRT_MANAGED_OK || s->values_shared) return status;
     status = xrt_native_values_share(s->values);
     s->values_shared = status == XRT_MANAGED_OK;
     return status;
@@ -227,11 +226,6 @@ static XrtManagedStatus submit(XrtScheduler *s, TaskStart start, const int64_t *
     }
     XrtManagedStatus status=prepare(s);
     if (status!=XRT_MANAGED_OK) return status;
-    /* A child on another OS thread than its parent, a pinned task or a
-     * Thread or a child of one, inherits the parent's bindings shared. */
-    if (!event && (pinned || (current && current->pinned)))
-        status=binding_publish(s,*binding_head(s,current));
-    if (status!=XRT_MANAGED_OK) return status;
     /* An ordinary child needs no scheduler lock: its record, number, live
      * shard, bindings and run queue each have their own. A scoped, main or
      * background child, a promise, and every submission while tracing take
@@ -241,10 +235,11 @@ static XrtManagedStatus submit(XrtScheduler *s, TaskStart start, const int64_t *
         return submit_record(s,start,arguments,count,empty,route,0,NULL,current,NULL);
 #endif
     xrt_sched_lock(s);
+    if (main_thread) status = sched_main_dedicate(s);
     XRT_PROVEN(!scope || scope_admits(s,scope), "a child joins only an open scope of its own scheduler");
     /* The runner exists before the record: once queued, the task is its. */
     struct XrtRunner *runner = NULL;
-    if (start.pinned) status = sched_pinned_open(s,&runner);
+    if (status == XRT_MANAGED_OK && start.pinned) status = sched_pinned_open(s,&runner);
     if (status == XRT_MANAGED_OK)
         status = submit_record(s,start,arguments,count,empty,route,main_thread,scope,current,runner);
     if (runner && status != XRT_MANAGED_OK) sched_pinned_abandon(s,runner);
@@ -357,7 +352,7 @@ static XrtManagedStatus spawn_owned(XrtScheduler *s, XrtNativeTaskOwnedStart wor
         .name=name,.name_length=name_length};
     XRT_PROVEN(worker && drop, "an owned spawn names its entry and the drop of its context");
     XrtManagedStatus status = XRT_MANAGED_OK;
-    if (s && s->requested_workers > 1 && drop == xrt_native_task_drop_managed_argument) {
+    if (s && drop == xrt_native_task_drop_managed_argument) {
         status = prepare(s);
         if (status == XRT_MANAGED_OK) status = xrt_managed_publish(s->billing, context);
     }
@@ -1247,8 +1242,7 @@ static XrtManagedStatus promise_copy_result(XrtScheduler *s, XrtTask *t, XrtTask
 }
 static XrtManagedStatus task_result_publish(const XrtScheduler *s, const XrtTaskResult *result) {
     if (result->failure)
-        return xrt_execution_failure_publish(result->failure, s->billing, s->requested_workers >= 2);
-    if (s->requested_workers < 2) return XRT_MANAGED_OK;
+        return xrt_execution_failure_publish(result->failure, s->billing);
     if (xrt_task_managed_kind(result->kind)) return xrt_managed_publish(s->billing, result->managed);
     return XRT_MANAGED_OK;
 }

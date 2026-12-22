@@ -53,7 +53,8 @@ static void main_widget_handler(void *context) {
     XrtManagedHeader *live = NULL;
     CHECK(xrt_managed_frame_boundary(probe->root) == probe->driver);
     CHECK(xrt_managed_slot_borrow(probe->driver,0,&live) == XRT_MANAGED_OK && live == probe->driver_value);
-    if (probe->hosted) CHECK(probe->worker_left);
+    /* The callback runs although the only ordinary processor is taken. */
+    if (probe->hosted) CHECK(probe->host_entered && !probe->worker_left);
     ++probe->invoked;
     XrtScheduler *scheduler = xrt_execution_tasks();
     XrtExec *exec = xrt_exec_current();
@@ -157,18 +158,11 @@ static XrtTaskStep main_callback_worker(void *context, uint32_t role, const int6
     return (XrtTaskStep){.result.value=42};
 }
 
-static void *main_callback_release_worker(void *context) {
-    MainCallbackProbe *probe = context;
-    uint64_t start = xr_time_monotonic_ns();
-    xr_mutex_lock(&probe->loop.lock);
-    while (!probe->host_entered) host_probe_wait(&probe->loop,start);
-    xr_mutex_unlock(&probe->loop.lock);
-    xr_thread_sleep_ms(20);
+static void main_callback_release_worker(MainCallbackProbe *probe) {
     xr_mutex_lock(&probe->loop.lock);
     probe->loop.release_worker = true;
     xr_cond_broadcast(&probe->loop.change);
     xr_mutex_unlock(&probe->loop.lock);
-    return NULL;
 }
 
 static void fake_widget_loop(MainCallbackProbe *probe) {
@@ -176,7 +170,6 @@ static void fake_widget_loop(MainCallbackProbe *probe) {
     xr_mutex_lock(&probe->loop.lock);
     while (!probe->loop.worker_waiting) host_probe_wait(&probe->loop,start);
     probe->host_entered = true;
-    xr_cond_broadcast(&probe->loop.change);
     xr_mutex_unlock(&probe->loop.lock);
     CHECK(fake_widget_emit(probe,5) == 6);
     CHECK(fake_widget_emit(probe,7) == -99);
@@ -199,11 +192,9 @@ static void main_callback_hosted(void *unused) {
     main_callback_probe_begin(&probe);
     XrtTaskHandle worker = 0;
     CHECK(xrt_sched_spawn(xrt_execution_tasks(),main_callback_worker,&probe,0,NULL,0,&worker) == XRT_MANAGED_OK);
-    xr_thread_t observer = {0};
-    CHECK(xr_thread_create(&observer,main_callback_release_worker,&probe));
     main_host_probe_install(&probe.loop);
     fake_widget_loop(&probe);
-    CHECK(xr_thread_join(observer,NULL) == 0);
+    main_callback_release_worker(&probe);
     XrtExecutionFailure failure = {0};
     CHECK(!xrt_execution_task_guard(main_callback_uninstall,NULL,&failure));
     CHECK(probe.invoked == 3 && probe.c_returns == 4 && probe.loop.quits == 1);

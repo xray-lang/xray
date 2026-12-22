@@ -49,12 +49,10 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_endpoint_i64_status(XrtNativeTaskOw
     }
     ChannelWorkerArguments *box = storage;
     *box = (ChannelWorkerArguments){.arguments=*borrowed, .billing=scheduler->billing};
-    if (scheduler->requested_workers > 1) {
-        status = xrt_managed_publish(scheduler->billing, box->arguments.endpoint);
-        if (status != XRT_MANAGED_OK) {
-            drop_channel_worker_arguments(box);
-            xrt_fatal_managed(xrt_exec_current(), status, source);
-        }
+    status = xrt_managed_publish(scheduler->billing, box->arguments.endpoint);
+    if (status != XRT_MANAGED_OK) {
+        drop_channel_worker_arguments(box);
+        xrt_fatal_managed(xrt_exec_current(), status, source);
     }
     return xrt_native_task_spawn_owned_status(worker, box, drop_channel_worker_arguments, site,NULL,0);
 }
@@ -215,13 +213,10 @@ static XrtTaskHandle spawn_arguments(XrtExec *exec, XrtNativeTaskOwnedStart work
     *owner = (ChannelTaskArguments){.scheduler=s,.bytes=held ? 0u : (uint32_t)bytes};
     XrtTaskArgument *values = (XrtTaskArgument *)(owner + 1);
     XrtFunction *bindings = (XrtFunction *)(values + count);
-    bool publishes_net_handle = false;
     for (uint32_t i = 0; i < count; ++i) {
         XrtTaskArgument value = borrowed[i];
         XRT_PROVEN(value.kind != XRT_TASK_ARGUMENT_BOOL || (uint64_t)value.as.scalar <= 1u,
             "a Bool task argument has a canonical representation");
-        if (value.kind == XRT_TASK_ARGUMENT_NET_LISTENER || value.kind == XRT_TASK_ARGUMENT_NET_CONN)
-            publishes_net_handle = true;
         if (value.kind == XRT_TASK_ARGUMENT_TASK) {
             status = xrt_sched_retain(s, value.as.task);
             if (status != XRT_MANAGED_OK) {
@@ -257,23 +252,21 @@ static XrtTaskHandle spawn_arguments(XrtExec *exec, XrtNativeTaskOwnedStart work
         owner->atomic = true;
         /* Another runner may start the step at once; the atomics it shares
          * with this one leave the local band before it can. */
-        if (s->requested_workers > 1) xrt_atomic_task_publish_arguments(values);
+        xrt_atomic_task_publish_arguments(values);
         XrtTaskHandle task = 0;
         status = xrt_sched_spawn_atomic_owned(s,enter_atomic_task,values,drop_task_arguments,site,name,name_length,
             &task);
         if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
         return task;
     }
-    if (publishes_net_handle || s->requested_workers > 1) {
-        XrtManagedPublication publication = {.billing=s->billing};
-        for (uint32_t i = 0; i < count; ++i)
-            if (!task_argument_scalar(values[i].kind) && values[i].kind != XRT_TASK_ARGUMENT_TASK)
-                (void)xrt_managed_publication_add(&publication, task_argument_owner(&values[i]));
-        status = xrt_managed_publication_commit(&publication);
-        if (status != XRT_MANAGED_OK) {
-            drop_task_arguments(values);
-            xrt_fatal_managed(exec, status, source);
-        }
+    XrtManagedPublication publication = {.billing=s->billing};
+    for (uint32_t i = 0; i < count; ++i)
+        if (!task_argument_scalar(values[i].kind) && values[i].kind != XRT_TASK_ARGUMENT_TASK)
+            (void)xrt_managed_publication_add(&publication, task_argument_owner(&values[i]));
+    status = xrt_managed_publication_commit(&publication);
+    if (status != XRT_MANAGED_OK) {
+        drop_task_arguments(values);
+        xrt_fatal_managed(exec, status, source);
     }
     XrtTaskHandle task = 0;
     if (held) {

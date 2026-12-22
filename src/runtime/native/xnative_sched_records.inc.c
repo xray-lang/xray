@@ -137,9 +137,7 @@ static void record_put(XrtScheduler *s, XrtTask *t) {
 }
 /* A core about to be made again returns its caches to the shared list. */
 static void record_caches_drain(XrtScheduler *s) {
-    XrtSchedCore *m = s->core;
-    for (unsigned at = 0; at < m->proc_total; ++at) {
-        XrtProc *p = &m->procs[at];
+    for (XrtProc *p = NULL; (p = sched_proc_next(s->core, p));) {
         XrtTask *first = p->records;
         if (!first) continue;
         XrtTask *last = first;
@@ -161,18 +159,16 @@ XR_FUNC size_t xrt_sched_live(XrtScheduler *s) {
     xr_lock_acquire(&s->records_locked);
     size_t live = s->record_count - s->free_count;
     xr_lock_release(&s->records_locked);
-    XrtSchedCore *m = s->core;
-    for (unsigned at = 0; at < m->proc_total; ++at)
-        live -= atomic_load_explicit(&m->procs[at].record_count, memory_order_relaxed);
+    for (XrtProc *p = NULL; (p = sched_proc_next(s->core, p));)
+        live -= atomic_load_explicit(&p->record_count, memory_order_relaxed);
     return live;
 }
 
 /* Single-threaded, before the processors go: the scheduler's own list
  * takes their frames. */
 static void frames_adopt(XrtScheduler *s) {
-    XrtSchedCore *m = s->core;
-    for (unsigned at = 0; at < m->proc_total; ++at) {
-        XrtFrameList *list = &m->procs[at].frames;
+    for (XrtProc *p = NULL; (p = sched_proc_next(s->core, p));) {
+        XrtFrameList *list = &p->frames;
         while (list->first) {
             XrtTaskFrame *frame = list->first;
             list->first = frame->info.next;
@@ -201,8 +197,8 @@ static bool frames_listed(XrtFrameList *list) {
 XR_FUNC bool xrt_sched_frames_held(XrtScheduler *s) {
     if (!s || !s->core) return false;
     if (frames_listed(&s->frames)) return true;
-    for (unsigned at = 0; at < s->core->proc_total; ++at)
-        if (frames_listed(&s->core->procs[at].frames)) return true;
+    for (XrtProc *p = NULL; (p = sched_proc_next(s->core, p));)
+        if (frames_listed(&p->frames)) return true;
     return false;
 }
 
@@ -286,9 +282,7 @@ XR_FUNC void xrt_sched_meta_free(XrtScheduler *s, void *block, size_t size) {
  * this thread: cached blocks go back to the billing owner and each
  * processor's ledger settles. */
 static void meta_drain(XrtScheduler *s) {
-    XrtSchedCore *m = s->core;
-    for (unsigned at = 0; at < m->proc_total; ++at) {
-        XrtProc *p = &m->procs[at];
+    for (XrtProc *p = NULL; (p = sched_proc_next(s->core, p));) {
         for (unsigned c = 0; c < SCHED_META_CLASSES; ++c) {
             size_t bytes = ((size_t)c + 1u) * SCHED_META_CLASS_BYTES;
             while (p->meta[c]) {
@@ -307,8 +301,7 @@ XR_FUNC size_t xrt_sched_meta_held(XrtScheduler *s) {
     XrtSchedCore *m = s ? s->core : NULL;
     if (!m) return 0;
     size_t held = 0;
-    for (unsigned at = 0; at < m->proc_total; ++at) {
-        const XrtProc *p = &m->procs[at];
+    for (XrtProc *p = NULL; (p = sched_proc_next(m, p));) {
         held += p->ledger.credit;
         for (unsigned c = 0; c < SCHED_META_CLASSES; ++c)
             held += (size_t)p->meta_count[c] * ((size_t)c + 1u) * SCHED_META_CLASS_BYTES;

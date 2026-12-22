@@ -172,12 +172,12 @@ static void replaced_producer(void *context) {
 #if defined(XR_NATIVE_VALUE_ALLOCATIONS)
     XrtBillingStats before = xrt_billing_owner_stats(probe->billing);
     xrt_billing_owner_fail_after(probe->billing, 0);
-    CHECK(xrt_execution_failure_publish(&pending, probe->billing, true) == XRT_MANAGED_OOM);
+    CHECK(xrt_execution_failure_publish(&pending, probe->billing) == XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(probe->billing, SIZE_MAX);
     CHECK(xrt_billing_owner_stats(probe->billing).blocks == before.blocks);
     for (unsigned i = 0; i < REPLACED_FIELDS - 1; ++i) CHECK(xr_signed_rc_read(&owners[i]->references) == 1);
 #endif
-    CHECK(xrt_execution_failure_publish(&pending, probe->billing, true) == XRT_MANAGED_OK);
+    CHECK(xrt_execution_failure_publish(&pending, probe->billing) == XRT_MANAGED_OK);
     for (unsigned i = 0; i < REPLACED_FIELDS - 1; ++i) CHECK(xr_signed_rc_read(&owners[i]->references) == -1);
     CHECK(xrt_fail_rethrow_take(exec, &pending) == (probe->source == REPLACED ? XRT_STATUS_CANCEL : XRT_STATUS_ERROR));
 }
@@ -305,12 +305,11 @@ static void worker_class_producer(void *context) {
         xrt_exec_take(exec, &pending);
         CHECK(pending.kind == XRT_FAILURE_UNCAUGHT_ERROR && pending.detail.error);
         if (!n) {
-            CHECK(xrt_execution_failure_publish(&pending, base->billing, false) == XRT_MANAGED_TRANSFER);
-            CHECK(xrt_execution_failure_publish(&pending, base->billing, true) == XRT_MANAGED_TRANSFER);
+            CHECK(xrt_execution_failure_publish(&pending, base->billing) == XRT_MANAGED_TRANSFER);
             xrt_execution_failure_drop(&pending);
             CHECK(xr_signed_rc_read(&object->references) == 1);
         } else {
-            CHECK(xrt_execution_failure_publish(&pending, base->billing, true) == XRT_MANAGED_OK);
+            CHECK(xrt_execution_failure_publish(&pending, base->billing) == XRT_MANAGED_OK);
             CHECK(xr_signed_rc_read(&object->references) == -1);
             CHECK(xrt_fail_rethrow_take(exec, &pending) == XRT_STATUS_ERROR);
         }

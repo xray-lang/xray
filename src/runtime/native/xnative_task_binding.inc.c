@@ -87,18 +87,6 @@ static XrtManagedStatus binding_visit(XrtTaskBinding *map,XrtManagedOwnerVisitor
         status=binding_visit(map->branches[i],visit,context);
     return status;
 }
-static XrtManagedStatus binding_publish_owner(void *publication,XrtManagedHeader **owner) {
-    (void)xrt_managed_publication_add(publication,*owner);
-    return XRT_MANAGED_OK;
-}
-/* Shares every key and value of a map before a child on another OS thread
- * may read or drop them. With several workers each provide already did. */
-static XrtManagedStatus binding_publish(XrtScheduler *scheduler,XrtTaskBinding *map) {
-    if (!map || scheduler->requested_workers > 1) return XRT_MANAGED_OK;
-    XrtManagedPublication publication={.billing=scheduler->billing};
-    (void)binding_visit(map,binding_publish_owner,&publication);
-    return xrt_managed_publication_commit(&publication);
-}
 /* Makes the map that binds one more key, or binds it again: new entries on
  * the way to the key, and every other branch shared. */
 static XrtManagedStatus binding_with(XrtScheduler *scheduler,XrtTaskBinding *map,
@@ -197,15 +185,13 @@ XR_FUNC XrtManagedStatus xrt_sched_binding_push(XrtScheduler *scheduler,XrtManag
     XrtTaskBinding *map=NULL;
     status=binding_with(scheduler,*binding_head(scheduler,xrt_task_current(scheduler)),key,box,&map);
     if (status!=XRT_MANAGED_OK) return status;
-    if (scheduler->requested_workers > 1) {
-        XrtManagedPublication publication = {.billing=scheduler->billing};
-        (void)xrt_managed_publication_add(&publication,key);
-        (void)xrt_managed_publication_add(&publication,box);
-        status = xrt_managed_publication_commit(&publication);
-        if (status != XRT_MANAGED_OK) {
-            binding_release(map);
-            return status;
-        }
+    XrtManagedPublication publication = {.billing=scheduler->billing};
+    (void)xrt_managed_publication_add(&publication,key);
+    (void)xrt_managed_publication_add(&publication,box);
+    status = xrt_managed_publication_commit(&publication);
+    if (status != XRT_MANAGED_OK) {
+        binding_release(map);
+        return status;
     }
     return binding_enter(scheduler,map);
 }

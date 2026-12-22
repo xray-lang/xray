@@ -94,10 +94,10 @@ static XrtTaskStep shared_result_task(void *context) {
 }
 static void shared_result_drop(void *context) { (void)context; }
 
-/* With one processor a value counts without atomics. The thread of a pinned
- * task holds the last reference to the task as it ends here. The result it
- * then drops counts a String that the main thread counts too, so the drop
- * must not run beside the main thread. */
+/* The thread of a pinned task holds the last reference to the task as it
+ * ends here. The result it then drops counts a String that the main thread
+ * counts at the same time, also with one worker: a result is shared before
+ * its task is done. */
 static void pinned_result_beside_main(void *context) {
     (void)context;
     XrtScheduler *s = xrt_execution_tasks();
@@ -123,7 +123,7 @@ static void pinned_result_beside_main(void *context) {
             xrt_managed_drop(test.text);
         }
         uint64_t start = xr_time_monotonic_ns();
-        while (xr_signed_rc_read(&test.text->references) != 1) {
+        while (xr_signed_rc_read(&test.text->references) != -1) {
             CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
             xrt_blocking_enter(&call);
             xr_thread_sleep_ms(1);

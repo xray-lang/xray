@@ -22,11 +22,15 @@
  *   again; meanwhile another thread runs the queued tasks. A root that
  *   never needs the entry thread becomes an ordinary task, its root
  *   continuation, at its first wait; any other root stays on the entry
- *   thread. With one processor and no
- *   foreign loop the entry runs every task; otherwise it runs only the root
- *   and main-domain tasks and lends its processor out whenever it has none
- *   of those to run. A pinned task has a thread of its own, which takes a
- *   processor for its steps and gives it back while the task waits. No
+ *   thread. With one processor and no main domain the entry runs every
+ *   task; otherwise it runs only the root and main-domain tasks and lends
+ *   its processor out whenever it has none of those to run.
+ *   Work that can run on one thread only never waits for another task's
+ *   step to end. The entry of a program that uses its main domain, and the
+ *   thread of each pinned task, therefore hold a processor made for them
+ *   alone: a dedicated one, beyond the N, which no other thread takes. It
+ *   carries no ordinary task, so its holder queues those in the shared
+ *   queue. It counts as live only while its thread runs. No
  *   thread starts on a pinned thread, whose foreign code may have changed
  *   what a new thread inherits: the monitor starts it instead.
  */
@@ -115,12 +119,18 @@ typedef struct XrtRunQueue {
 } XrtRunQueue;
 
 typedef struct XrtProc {
+    /* Unused on a dedicated processor. */
     XrtRunQueue queue;
     /* Keeps the holder's fields below off the ring's last line, which
      * thieves read, and, at the end, off the next processor's head, which
      * thieves write. */
     uint8_t queue_end[XRT_LINE_BYTES];
     struct XrtProc *next_free;
+    /* Set on a dedicated processor, with the next one of the core's list
+     * and its timer wheel, which the base processors keep apart. */
+    bool dedicated;
+    struct XrtProc *next_dedicated;
+    XrtTimerWheel *_Atomic wheel;
     /* Suspensions counted while a thread held this processor; only the
      * holder writes it. */
     _Atomic(uint64_t) suspensions;
@@ -150,6 +160,10 @@ typedef struct XrtRunner {
      * gives away the processor of a call it retakes; the runner drops its
      * stale pointer when the call returns. */
     XrtProc *proc;
+    /* The dedicated processor of this thread, taken and put back at once
+     * and never waited for: a pinned runner's, or the entry's once the
+     * program uses its main domain. */
+    XrtProc *own;
     /* The ledger of proc while this thread runs with it outside a foreign
      * call, else none; the thread's billing source names this field. */
     XrtBillingLedger *ledger;
@@ -259,6 +273,13 @@ struct XrtSchedCore {
     /* Each processor's timer wheel, made by its first timer; kept apart
      * from the processors, whose lines their holders write. */
     XrtTimerWheel *_Atomic *wheels;
+    /* Every dedicated processor made, read anywhere and only added to: its
+     * records, frames and timers stay valid until the core goes. Under the
+     * lock: those whose thread has ended, for the next one to use, and how
+     * many are held by a running thread. proc_live counts the latter too. */
+    XrtProc *_Atomic dedicated;
+    XrtProc *dedicated_spare;
+    unsigned dedicated_live;
     /* Processors no thread holds, under the lock; the count is a hint. */
     XrtProc *free_procs;
     _Atomic(unsigned) free_count;
@@ -340,6 +361,19 @@ static void external_wait_end(XrtScheduler *s, XrtTaskPark *registered, bool wak
     --m->external_waits;
     if (wake && xrt_sched_unpark(s, park)) return;
     if (!m->external_waits && atomic_load_explicit(&m->entry_quiet, memory_order_seq_cst)) sched_kick_entry(m);
+}
+
+/* Walks every processor from NULL: the base and overflow ones, then the
+ * dedicated ones. */
+static XR_AINLINE XrtProc *sched_proc_next(const XrtSchedCore *m, XrtProc *p) {
+    if (p && p->dedicated) return p->next_dedicated;
+    XrtProc *next = p ? p + 1 : m->procs;
+    return next < m->procs + m->proc_total ? next : atomic_load_explicit(&m->dedicated, memory_order_acquire);
+}
+
+/* The runner holds its dedicated processor. */
+static XR_AINLINE bool runner_dedicated(const XrtRunner *self) {
+    return self->own && self->proc == self->own;
 }
 
 static XR_THREAD_LOCAL XrtRunner *runner_self;

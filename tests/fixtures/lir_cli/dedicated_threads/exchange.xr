@@ -1,0 +1,54 @@
+import time
+
+// The main domain and a pinned task exchange messages while computations
+// fill the ordinary processors: neither thread needs one of them, and
+// the strings they hand over are counted by both at once.
+fn compute(done: Atomic<i64>) -> i64 {
+    const begun = time.nanos()
+    while (done.load(Ordering.Relaxed) == 0) {
+        if (time.nanos() - begun > 4000000000) {
+            return 0
+        }
+    }
+    return 1
+}
+
+fn echo(requests: Receiver<string>, replies: Sender<string>) {
+    for (text in requests) {
+        replies.send(text + "!")
+    }
+    replies.close()
+}
+
+fn talk(requests: Sender<string>, replies: Receiver<string>, done: Atomic<i64>) -> i64 {
+    var total = 0
+    var text = "a"
+    for (_ in 0..200) {
+        requests.send(text)
+        text = match (replies.recv()) {
+            Recv.Value { value } => value,
+            _ => "closed",
+        }
+        total += 1
+    }
+    requests.close()
+    done.store(1, Ordering.Relaxed)
+    return total
+}
+
+const done = Atomic(0)
+var running: Array<Task<i64>> = []
+for (_ in 0..12) {
+    running.push(go compute(done))
+}
+const (requests, incoming) = Channel<string>(0)
+const (outgoing, replies) = Channel<string>(0)
+const e = go(pinned) echo(incoming, outgoing)
+const t = go(main) talk(requests, replies, done)
+print(await t)
+await e
+var stopped = 0
+for (task in running) {
+    stopped += await task
+}
+print(stopped)

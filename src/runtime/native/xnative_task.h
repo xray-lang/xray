@@ -175,10 +175,10 @@ struct XrtScheduler {
      * into or out of circulation. Without cpu_limit the count is fixed. */
     uint8_t worker_capacity;
     XrOsCpuLimit (*cpu_limit)(void);
-    /* With several processors, the fixed value plans every runner reads are
-     * built by the first spawn, while the spawning activity is still the only
-     * one running guest code, and never rebuilt. A program that spawns
-     * nothing never pays for them. */
+    /* The fixed value plans every runner reads are built by the first
+     * spawn, while the spawning activity is still the only one running
+     * guest code, and never rebuilt. A program that spawns nothing never
+     * pays for them. */
     bool values_shared;
     /* Mixed into each runner's victim order, so that stress runs can vary
      * the steal pattern. Zero keeps the default order. */

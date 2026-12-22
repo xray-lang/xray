@@ -125,24 +125,23 @@ typedef struct WaitedEndpoints {
     uint8_t workers;
 } WaitedEndpoints;
 /* A waiter or selection that the peer completes may be released on the
- * peer's runner. With several processors its endpoint is shared before the
- * waiter holds it; with one, the endpoint keeps its local count. */
+ * peer's runner, so its endpoint is shared before the waiter holds it,
+ * however many processors circulate. */
 static void waited_endpoint_counts(void *context) {
     WaitedEndpoints *w = context;
     XrtScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = w->workers;
     OK(xrt_sched_init(scheduler));
-    bool shared = w->workers > 1;
     CHECK(xr_signed_rc_read(&w->pair.receiver->references) > 0 && xr_signed_rc_read(&w->pair.sender->references) > 0);
     XrtChannelWait *wait = NULL;
     OK(xrt_channel_wait_recv(w->pair.receiver, w->element, (XrtChannelWake){0}, &wait));
-    CHECK((xr_signed_rc_read(&w->pair.receiver->references) < 0) == shared);
+    CHECK(xr_signed_rc_read(&w->pair.receiver->references) < 0);
     CHECK(xr_signed_rc_read(&w->pair.sender->references) > 0);
     int64_t message = 5;
     XrtChannelArm arm = {XRT_CHANNEL_ARM_SEND, w->pair.sender, w->element, &message};
     XrtChannelSelection *selection = NULL;
     OK(xrt_channel_select_new(w->types->billing, &arm, 1, XRT_CHANNEL_WAIT, &selection));
-    CHECK((xr_signed_rc_read(&w->pair.sender->references) < 0) == shared);
+    CHECK(xr_signed_rc_read(&w->pair.sender->references) < 0);
     xrt_channel_select_drop(selection);
     OK(xrt_channel_close(w->pair.sender));
     bool ready = false;
