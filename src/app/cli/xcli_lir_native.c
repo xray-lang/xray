@@ -510,9 +510,6 @@ XR_FUNC int xr_cli_lir_native(XrCompileResources *resources, const XrCliNativeOp
         return XR_CLI_EXIT_FAIL;
     }
 #endif
-#if XR_OS_WINDOWS && (XRT_NATIVE_ASAN || XRT_NATIVE_UBSAN)
-    if (!request.compiler) request.compiler = XRT_NATIVE_BUILD_COMPILER;
-#endif
     XrCompileState *preference_state = NULL;
     XrCliToolchainConfig *preferences = NULL;
     XrCliToolchainChoice choice = {0};
@@ -539,8 +536,8 @@ XR_FUNC int xr_cli_lir_native(XrCompileResources *resources, const XrCliNativeOp
         goto cleanup;
     }
     request.compiler = choice.compiler;
-#if !XR_OS_WINDOWS && (XRT_NATIVE_ASAN || XRT_NATIVE_UBSAN || \
-    (defined(XR_BUILD_TSAN) && XR_BUILD_TSAN) || (defined(XR_BUILD_MSAN) && XR_BUILD_MSAN))
+#if XRT_NATIVE_ASAN || XRT_NATIVE_UBSAN || \
+    (defined(XR_BUILD_TSAN) && XR_BUILD_TSAN) || (defined(XR_BUILD_MSAN) && XR_BUILD_MSAN)
     /* Instrumented runtime archives use the configured compiler by default.
      * Explicit provider and compiler preferences keep their selected driver. */
     if (!request.compiler && choice.selector == XR_TOOLCHAIN_SELECTOR_AUTO)

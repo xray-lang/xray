@@ -253,23 +253,23 @@ XR_FUNC void xr_cli_toolchain_config_free(XrCliToolchainConfig *owner) {
 }
 
 XR_FUNC XrCliToolchainConfigStatus xr_cli_toolchain_choose(
-    const XrCliToolchainConfigView *preferences, const char *target,
+    const XrCliToolchainConfigView *preferences, const char *host,
     const char *provider, const char *compiler, XrCliToolchainChoice *output) {
-    if (!preferences || !target || !output || (preferences->count && !preferences->preferences))
+    if (!preferences || !host || !output || (preferences->count && !preferences->preferences))
         return XR_CLI_TOOLCHAIN_CONFIG_INVALID;
     const XrCliToolchainPreference *preference = NULL;
     for (size_t i = 0; i < preferences->count; ++i) {
-        if (!strcmp(preferences->preferences[i].target, target)) {
-            preference = &preferences->preferences[i];
-            break;
-        }
+        const XrCliToolchainPreference *stored = &preferences->preferences[i];
+        bool exact = !strcmp(stored->target, host);
+        if (exact || !strcmp(stored->target, "native")) preference = stored;
+        if (exact) break;
     }
     XrCliToolchainChoice choice = {XR_TOOLCHAIN_SELECTOR_AUTO, compiler};
     if (provider) {
         char error[256];
         if (!xtc_selector_parse(provider, &choice.selector, error, sizeof(error)))
             return XR_CLI_TOOLCHAIN_CONFIG_INVALID;
-    } else if (preference && !compiler) choice.selector = preference->selector;
+    } else if (preference) choice.selector = preference->selector;
     if (!choice.compiler && preference && (choice.selector == preference->selector ||
         (choice.selector == XR_TOOLCHAIN_SELECTOR_AUTO && preference->selector == XR_TOOLCHAIN_SELECTOR_MSVC)))
         choice.compiler = preference->compiler;

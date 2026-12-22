@@ -58,7 +58,7 @@ if(WIN32)
     endforeach()
     add_test(NAME cli_toolchain_public COMMAND "${XRAY_PYTHON}" -X utf8
         "${CMAKE_CURRENT_LIST_DIR}/test_cli_toolchain_public.py" $<TARGET_FILE:xray>
-        "${XIR_INVOCATION_MSVC}" "${CMAKE_CURRENT_BINARY_DIR}/toolchain-public")
+        "${CMAKE_C_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}/toolchain-public")
     set_tests_properties(cli_toolchain_public PROPERTIES TIMEOUT 300
         LABELS "unit;cli;toolchain;ownership;generated-c")
     foreach(target test_cli_toolchain_update test_cli_toolchain_update_injected)
@@ -100,9 +100,9 @@ if(WIN32)
         LABELS "unit;cli;toolchain;ownership")
     set_tests_properties(cli_toolchain_update_resources PROPERTIES TIMEOUT 600 COST 60 RUN_SERIAL TRUE
         LABELS "unit;cli;toolchain;ownership;budget;compiler-faults")
-    add_test(NAME cli_toolchain_config_native COMMAND "${XRAY_PYTHON}" -X utf8
-        "${CMAKE_CURRENT_LIST_DIR}/test_cli_toolchain_config_native.py" $<TARGET_FILE:xray>
-        "${XIR_INVOCATION_MSVC}" "${CMAKE_CURRENT_BINARY_DIR}/toolchain-config-native")
-    set_tests_properties(cli_toolchain_config_native PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE
-        LABELS "unit;cli;toolchain;generated-c")
 endif()
+add_test(NAME cli_toolchain_config_native COMMAND "${XRAY_PYTHON}" -X utf8
+    "${CMAKE_CURRENT_LIST_DIR}/test_cli_toolchain_config_native.py" $<TARGET_FILE:xray>
+    "${CMAKE_C_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}/toolchain-config-native" "${XRAY_HOST_TARGET_ABI}")
+set_tests_properties(cli_toolchain_config_native PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE
+    LABELS "unit;cli;toolchain;generated-c")

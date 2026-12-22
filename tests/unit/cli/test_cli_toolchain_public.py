@@ -6,7 +6,9 @@ import subprocess
 import sys
 import tempfile
 
-exe, compiler, parent = (Path(x).resolve() for x in sys.argv[1:4])
+exe, compiler, parent = map(Path, sys.argv[1:4])
+assert compiler.is_absolute() and compiler.is_file(), compiler
+parent = parent.resolve()
 parent.mkdir(parents=True, exist_ok=True)
 records = []
 with tempfile.TemporaryDirectory(prefix="public-偏好-", dir=parent) as directory:
