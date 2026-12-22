@@ -1496,6 +1496,8 @@ if(BUILD_TESTS)
         COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_xray_slot.py)
     add_test(NAME current_build_verifier
         COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_verify_current_build.py)
+    add_test(NAME platform_sources
+        COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_platform_sources.py)
     add_test(NAME meta_ownership_scope
         COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_meta_ownership_scope.py)
     add_test(NAME child_process_cleanup
@@ -1511,6 +1513,7 @@ if(BUILD_TESTS)
         LABELS "tooling;fast" TIMEOUT 180 RUN_SERIAL TRUE)
     set_tests_properties(meta_ownership_scope PROPERTIES LABELS "metadata;memory;fast" TIMEOUT 10)
     set_tests_properties(current_build_verifier PROPERTIES LABELS "tooling;fast" TIMEOUT 30)
+    set_tests_properties(platform_sources PROPERTIES LABELS "tooling;fast" TIMEOUT 30)
     set_tests_properties(child_process_cleanup PROPERTIES LABELS "tooling;fast" TIMEOUT 30)
     set_tests_properties(commit_message_rules PROPERTIES LABELS "tooling;fast" TIMEOUT 30)
     # Source scanners skip directories by name; this pins that a checkout under
@@ -3022,6 +3025,7 @@ if(BUILD_TESTS)
     # party can see a mistake made there. The seed is fixed: a change of verdict
     # comes from the change under test. Run the script with another seed and a
     # larger count to search for new defects.
+    math(EXPR random_program_timeout "60 * ${XR_TEST_TIMEOUT_SCALE}")
     add_test(
         NAME random_program_diff
         COMMAND ${CMAKE_COMMAND} -E env
@@ -3029,7 +3033,7 @@ if(BUILD_TESTS)
                 ${XRAY_PYTHON}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/diff/fuzz_backend_diff.py
                 --xray $<TARGET_FILE:xray>
-                --seed 1 --count 300 --jobs ${XRAY_CTEST_DIFF_JOBS}
+                --seed 1 --count 300 --jobs ${XRAY_CTEST_DIFF_JOBS} --timeout ${random_program_timeout}
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
     add_test(
@@ -3806,7 +3810,7 @@ if(BUILD_TESTS)
         NAME backend_diff_liveness
         COMMAND ${XRAY_PYTHON}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/diff/run_liveness_diff.py
-                $<TARGET_FILE:xray>
+                $<TARGET_FILE:xray> --budget-scale ${XR_TEST_TIMEOUT_SCALE}
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
     set_tests_properties(backend_diff_liveness PROPERTIES

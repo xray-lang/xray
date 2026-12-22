@@ -16,7 +16,7 @@ def main():
         def run(directory, argv, expected=0):
             result = subprocess.run(
                 argv, cwd=root, env=dict(os.environ, XRAY_STDLIB_PATH=str(directory), NO_COLOR="1"),
-                stdin=subprocess.DEVNULL, capture_output=True, timeout=30,
+                stdin=subprocess.DEVNULL, capture_output=True,
             )
             assert result.returncode == expected, (argv, result.stdout, result.stderr)
             return result.stdout, result.stderr

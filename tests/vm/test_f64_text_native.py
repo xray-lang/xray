@@ -81,10 +81,10 @@ static void invoke(void *data){
 '''
     if public:
         text += (' { XrtManagedHeader *made=xrt_native_string_f64_create(xrt_exec_boundary(),row->bits,0);\n'
-                 '   if(!made)abort(); xrt_managed_home_store(home,made); }\n')
+                 '   if(!made)abort();\n   xrt_managed_home_store(home,made); }\n')
     else:
         text += (' { XrtManagedHeader *made=f64_text_get()(row->bits);\n'
-                 '   if(!made)abort(); xrt_managed_home_store(home,made); }\n')
+                 '   if(!made)abort();\n   xrt_managed_home_store(home,made); }\n')
     text += (' XrtManagedHeader *value=*home;\n'
              f' if(!value || !f64_text_matches(value,row->text,{0 if public else 1}))abort();\n'
              ' xrt_managed_home_clear(home);\n'

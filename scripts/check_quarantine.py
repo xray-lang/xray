@@ -28,11 +28,14 @@ def registered_tests(build: Path) -> "set[str]":
     return {test["name"] for test in json.loads(listing.stdout)["tests"]}
 
 
-def check(build: Path, junit: "Path | None", ledger: "Path | None" = None) -> "list[str]":
+def check(build: Path, junit: "Path | None", ledger: "Path | None" = None,
+          registered: "set[str] | None" = None) -> "list[str]":
+    """Listing the tests replaces CTest's log of the last run. A caller that
+    still needs that log passes the names it already has."""
     text = TABLE.read_text(encoding="utf-8")
     entries = quarantine.parse(text)
     results = quarantine.read_junit(junit) if junit else {}
-    problems = quarantine.compare(entries, results, registered_tests(build),
+    problems = quarantine.compare(entries, results, registered or registered_tests(build),
                                   quarantine.host_name(), quarantine.build_name(build))
     if ledger:
         known = set(re.findall(r'<a id="([^"]+)">', ledger.read_text(encoding="utf-8")))

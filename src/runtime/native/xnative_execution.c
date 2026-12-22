@@ -36,7 +36,6 @@
 #include "shared/xr_time_offset.h"
 #include "shared/xr_value_format_core.h"
 #include "shared/xr_float_to_decimal.h"
-#include "shared/xr_range_core.h"
 #include "shared/xr_text_kernel.h"
 #include <inttypes.h>
 #include <limits.h>
@@ -2392,8 +2391,7 @@ XRT_API_NORET void xrt_fatal_null_unwrap(XrtExec *exec, uint32_t source_id) {
 
 /* A fill range outside 0 <= start <= end <= length is a numeric range panic,
  * as in compile-time evaluation. It names no index: none was accessed. */
-XRAY_API void xrt_require_range(int64_t start, int64_t end, int64_t length, uint32_t source_id) {
-    if (XR_LIKELY(xr_range_valid(start, end, length))) return;
+XRT_API_NORET void xrt_fatal_range(int64_t length, uint32_t source_id) {
     if (length < 0) xrt_fatal_value(xrt_exec_current(), (XrtValueFailure){.status=XR_XIR_VALUE_BOUNDS,.source_id=source_id});
     xrt_fatal_arithmetic(xrt_exec_current(), XR_ERR_OVERFLOW, source_id);
 }

@@ -118,7 +118,7 @@ def main() -> None:
     skipped = [case.attrib["name"] for case in cases if case.find("skipped") is not None]
     if skipped:
         print("Skipped on this host: " + ", ".join(skipped), flush=True)
-    problems = check_quarantine.check(args.build, junit)
+    problems = check_quarantine.check(args.build, junit, registered=set(names))
     for problem in problems:
         print("DIFFERENCE " + problem, flush=True)
     report_failures(junit, problems)

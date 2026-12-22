@@ -1877,6 +1877,10 @@ int main(int argc, char **argv) {
         VM_REPLAY(test_arithmetic_panic_terminator());
         return 2;
     }
+    if (argc == 2 && strcmp(argv[1], "--print") == 0) {
+        test_print_word();
+        return 0;
+    }
     test_raw_callable_contracts();
     test_raw_range_checks();
     test_raw_fixed_calls();
@@ -1907,10 +1911,6 @@ int main(int argc, char **argv) {
     test_f32_widening();
     test_spill_branches();
     test_spills();
-    if (argc == 2 && strcmp(argv[1], "--print") == 0) {
-        test_print_word();
-        return 0;
-    }
     test_offset_window();
     test_stdlib_math_lerp();
     test_print_validation();

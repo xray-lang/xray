@@ -2,8 +2,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #else
-#define _POSIX_C_SOURCE 200809L
-#include <time.h>
+#include <poll.h>
 #endif
 #include <stddef.h>
 #include <stdint.h>
@@ -44,9 +43,7 @@ int64_t hold(int64_t ms) {
 #if defined(_WIN32)
     Sleep((DWORD)ms);
 #else
-    struct timespec delay = {(time_t)(ms / 1000), (long)(ms % 1000) * 1000000L};
-    while (nanosleep(&delay, &delay) != 0) {
-    }
+    (void)poll(NULL, 0, (int)ms);
 #endif
     return ms;
 }

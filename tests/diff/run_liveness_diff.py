@@ -48,6 +48,7 @@ Usage: run_liveness_diff.py [xray]
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import os
 import sys
 from dataclasses import dataclass
@@ -388,9 +389,15 @@ def main(argv: "list[str] | None" = None) -> int:
     parser.add_argument(
         "--list", action="store_true",
         help="list the cases and their sidecar fields, then exit")
+    parser.add_argument(
+        "--budget-scale", type=float, default=1.0, metavar="N",
+        help="multiply every budget by N, for instrumented builds")
     args = parser.parse_args(argv)
+    if not args.budget_scale >= 1:
+        parser.error("--budget-scale only relaxes a budget")
 
     cases, errors = collect_cases(CASE_DIR)
+    cases = [dataclasses.replace(case, budget=case.budget * args.budget_scale) for case in cases]
     if args.list:
         return list_cases(cases, errors)
 

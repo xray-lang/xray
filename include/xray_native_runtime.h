@@ -285,8 +285,12 @@ XRAY_API bool xrt_native_rune_is_whitespace(XrtExec *exec, uint64_t value, uint3
 XRAY_API bool xrt_native_rune_is_letter(XrtExec *exec, uint64_t value, uint32_t source_id);
 XRAY_API bool xrt_native_rune_is_number(XrtExec *exec, uint64_t value, uint32_t source_id);
 XRAY_API bool xrt_native_rune_is_alphanumeric(XrtExec *exec, uint64_t value, uint32_t source_id);
-/* An invalid half-open range reports the offending endpoint as E0430. */
-XRAY_API void xrt_require_range(int64_t start, int64_t end, int64_t length, uint32_t source_id);
+/* Refuses a half-open range that leaves its container. */
+XRT_API_NORET void xrt_fatal_range(int64_t length, uint32_t source_id);
+/* Inline, so a C compiler knows the bounds that hold after the check. */
+static inline void xrt_require_range(int64_t start, int64_t end, int64_t length, uint32_t source_id) {
+    if (start < 0 || end < start || length < end) xrt_fatal_range(length, source_id);
+}
 /* C exit flushes streams and invokes atexit callbacks without unwinding
  * the guest stack. An embedded execution returns a fatal refusal instead. */
 XRT_API_NORET void xrt_fatal_process_exit(XrtExec *, int64_t code);

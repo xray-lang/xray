@@ -30,7 +30,7 @@ def main():
     work = Path(tempfile.mkdtemp(prefix='managed-public-', dir=args.work)).resolve()
     runtime_sources = [source / 'src/base/xtarget_data_layout.c']
     runtime_sources.extend(source / 'src/runtime/native' / (name + '.c')
-                           for name in ('xnative_managed', 'xnative_managed_root', 'xnative_place'))
+                           for name in ('xnative_managed', 'xnative_managed_root', 'xnative_place', 'xnative_status'))
 
     def compile_file(path, name, private=False, cpp=False):
         obj = work / (name + ('.obj' if args.kind == 'msvc' else '.o'))
