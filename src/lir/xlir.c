@@ -377,6 +377,7 @@ XR_FUNC XrLirHostExternal xr_lir_host_external(XrLirExternKind kind) {
     case XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS: return (XrLirHostExternal){"xrt_runtime_live_objects", XR_LIR_I64, 0};
     case XR_LIR_EXTERN_RUNTIME_SHARED_BYTES: return (XrLirHostExternal){"xrt_runtime_shared_bytes", XR_LIR_I64, 0};
     case XR_LIR_EXTERN_SYS_THREAD_PAUSE: return (XrLirHostExternal){"xrt_sys_thread_pause", XR_LIR_UNIT, 1};
+    case XR_LIR_EXTERN_SYS_SWAP_HELD_LOCK: return (XrLirHostExternal){"xrt_sys_swap_held_lock", XR_LIR_I64, 1};
     default: return (XrLirHostExternal){0};
     }
 }

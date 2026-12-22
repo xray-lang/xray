@@ -1,0 +1,61 @@
+// What a thread may do while it holds an OS lock, and that the rule ends with
+// the callback.
+import parallel
+import sys
+
+const a = sys.OsMutex()
+const b = sys.OsMutex()
+const rw = sys.OsRwLock()
+const once = sys.OsOnce()
+const barrier = try! sys.OsBarrier(1)
+const cv = sys.OsCondvar()
+const four = parallel.Options(4)
+const ran = Atomic<i64>(0)
+const refused = Atomic<i64>(0)
+
+nosuspend fn count() { ran.fetchAdd(1) }
+
+// One wait after another, each with nothing held.
+a.withLock(count)
+b.withLock(count)
+rw.read(count)
+rw.write(count)
+once.call(count)
+once.call(count)
+barrier.wait()
+print(ran.load())
+
+// An attempt never waits, so it may come inside any lock. The mutex is the only
+// lock again after it, and a wait may let go of it.
+a.withLock(() => {
+    print(b.tryWithLock(count), a.tryWithLock(count))
+    print(cv.waitFor(a, 1))
+})
+rw.write(() => { print(a.tryWithLock(count)) })
+a.withLock(count)
+print(ran.load())
+
+// The lanes of a parallel call may try the lock of their caller, never get it,
+// and leave the threads they ran on free to take locks.
+a.withLock(() => {
+    try! parallel.forEach(0..64, (i) => {
+        if (!a.tryWithLock(count)) { refused.fetchAdd(1) }
+    }, four)
+    print(cv.waitFor(a, 1))
+})
+print(ran.load(), refused.load())
+try! parallel.forEach(0..64, (i) => { a.withLock(count) }, four)
+print(ran.load())
+
+// Work started under a lock may need it. It goes on once the lock is free.
+fn take() -> i64 {
+    a.withLock(count)
+    return 1
+}
+var later: Array<Task<i64>> = []
+a.withLock(() => {
+    for (i in 0..4) { later.push(go take()) }
+})
+var done = 0
+for (t in later) { done = done + await t }
+print(done, ran.load())

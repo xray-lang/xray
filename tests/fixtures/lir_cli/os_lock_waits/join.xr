@@ -1,0 +1,23 @@
+// A thread may need the lock that its joiner holds. The refusal does not
+// depend on whether the thread has ended.
+import os
+import sys
+
+const m = sys.OsMutex()
+
+const ended = Atomic<bool>(false)
+const quick = (try! os.env("OS_LOCK_CASE") ?? "") == "finished"
+
+fn work() -> i64 {
+    if (!quick) { m.withLock(() => {}) }
+    ended.store(true)
+    return 1
+}
+
+m.withLock(() => {
+    const t = sys.Thread.spawn(work())
+    while (quick && !(ended.load() && t.done)) { sys.threadYield() }
+    print("start")
+    t.join()
+})
+print("not refused")

@@ -24,7 +24,7 @@ static bool lower_thread_instruction(LowerFunction *f, uint32_t block, uint32_t 
     bool join = op->op == XR_XIR_THREAD_JOIN;
     XrLirInstruction read = {.op = join ? XR_LIR_THREAD_JOIN : XR_LIR_THREAD_DONE,
         .type = join ? lower_type(c, op->type) : XR_LIR_I1, .operands = &thread, .operand_count = 1,
-        .source = lower_call_point(c)};
+        .source = lower_source_at(c, true)};
     if (!lower_build(c, read.type == XR_LIR_UNIT ? xr_lir_emit_effect(c->module, f->blocks[block], &read) :
         xr_lir_emit_value(c->module, f->blocks[block], &read, &f->values[result]))) return false;
     if (!lower_fail_runtime(f, block)) return false;

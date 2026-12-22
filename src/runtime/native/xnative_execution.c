@@ -79,6 +79,7 @@ typedef struct XrtExecutionBinding {
 
 static XR_THREAD_LOCAL XrtExecutionBinding *current_execution;
 XR_DATADEF XR_THREAD_LOCAL XrtScheduler *xrt_bound_tasks;
+XR_DATADEF XR_THREAD_LOCAL int64_t xrt_held_lock;
 static XR_THREAD_LOCAL XrtExec *bound_exec;
 
 XRAY_API void xrt_standalone_guard_result(XrtManagedHeader **empty) {
@@ -2185,7 +2186,12 @@ static uint32_t panic_format(const XrtSourceMap *map, const XrtExecutionFailure 
     default:
         XR_CHECK(failure->kind == XRT_FAILURE_TYPED_PANIC, "Native failure has a known physical carrier");
         code = failure->detail.panic.code;
-        written = xrt_typed_panic_format(&failure->detail.panic, sink);
+        /* A failed assertion names its site, also when its text is static. */
+        written = code == XR_ERR_ASSERTION_FAILED ?
+            xrt_message_panic_format(code, failure->detail.panic.static_message,
+                strlen(failure->detail.panic.static_message),
+                panic_source(map, failure->detail.panic.source_id), sink) :
+            xrt_typed_panic_format(&failure->detail.panic, sink);
         break;
     }
     if (!written) {
@@ -2401,7 +2407,8 @@ XR_FUNC XR_NORET void xrt_fatal_static(XrtExec *exec, uint32_t code, const char 
     XR_CHECK(binding && source_id <= binding->map.count &&
         (code == 420 || code == 421 || code == 422 || code == 431 || code == XR_ERR_ITERATOR_EXHAUSTED ||
          code == XR_ERR_STRING_SLICE_RANGE || code == XR_ERR_CORO_CHANNEL_CLOSED || code == XR_ERR_CORO_DEADLOCK ||
-         code == XR_ERR_MOD_UNINITIALIZED || (code == XR_ERR_INDEX_OUT_OF_BOUNDS && message)),
+         code == XR_ERR_MOD_UNINITIALIZED ||
+         (message && (code == XR_ERR_INDEX_OUT_OF_BOUNDS || code == XR_ERR_ASSERTION_FAILED))),
         "Typed panic requires an active execution, admitted code and source id");
     execution_fatal(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_TYPED_PANIC,
         .detail.panic=(XrtArithmeticPanic){.code=code, .source_id=source_id, .static_message=message}});
@@ -2455,6 +2462,12 @@ XRAY_API void xrt_sys_thread_pause(int64_t microseconds, uint32_t source_id) {
     (void)source_id;
     if (microseconds > 0) xr_time_sleep_ns((uint64_t)(microseconds < 1000000 ? microseconds : 1000000) * 1000u);
     else xr_thread_yield();
+}
+XRAY_API int64_t xrt_sys_swap_held_lock(int64_t lock, uint32_t source_id) {
+    (void)source_id;
+    const int64_t before = xrt_held_lock;
+    xrt_held_lock = lock;
+    return before;
 }
 
 XRAY_API void xrt_native_mem_fence(int64_t ordering) {

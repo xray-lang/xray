@@ -1429,6 +1429,16 @@ deletion_trigger = "when signal delivery is a scheduler surface -- a channel or 
 
 [[leaf]]
 module = "sys"
+symbol = "__swapHeldLock"
+class = "runtime_leaf"
+abi = "none; exchanges a thread-local word that the scheduler lends to the lanes of a parallel call. The C11 _Thread_local ABI is the compiler's"
+ownership = "none"
+effect = "nothrow"
+provider = "src/runtime/native/xnative_execution.c xrt_sys_swap_held_lock"
+deletion_trigger = "when a thread-local value is an ordinary language feature that a parallel call can lend to its lanes"
+
+[[leaf]]
+module = "sys"
 symbol = "__threadLocalAlive"
 class = "runtime_leaf"
 abi = "none; a lookup in the runtime's live-id table under a spinlock, whose backoff uses sched_yield(3) or Sleep(0)"

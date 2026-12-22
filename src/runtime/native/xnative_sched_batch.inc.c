@@ -16,6 +16,8 @@ typedef struct XrtBatch {
     void *context;
     uint64_t count;
     uint32_t blocks, lanes, claimed, remaining;
+    /* The dispatching thread holds an OS lock until the batch returns. */
+    bool held;
     /* The next unstarted block, and whether a lane has failed: lanes read
      * both without the core lock between blocks. */
     _Atomic(uint32_t) next_block;
@@ -29,17 +31,16 @@ typedef struct XrtBatchWork {
 } XrtBatchWork;
 
 /* Batch links, lane claims, completion and failure ownership share the core lock. */
-static XrtBatchWork batch_claim(XrtSchedCore *m) {
-    XrtBatch *batch = m->batch_first;
-    if (!batch) return (XrtBatchWork){0};
+static XrtBatchWork batch_claim(XrtSchedCore *m, XrtBatch *batch) {
+    if (!batch || batch->claimed == batch->lanes) return (XrtBatchWork){0};
     XrtBatchWork work = {batch, batch->claimed++};
-    if (batch->claimed == batch->lanes) {
-        m->batch_first = batch->next;
-        if (!m->batch_first) {
-            m->batch_last = NULL;
-            atomic_store_explicit(&m->batch_ready, false, memory_order_release);
-        }
-    }
+    if (batch->claimed < batch->lanes) return work;
+    XrtBatch *before = NULL;
+    for (XrtBatch *at = m->batch_first; at != batch; at = at->next) before = at;
+    if (before) before->next = batch->next;
+    else m->batch_first = batch->next;
+    if (m->batch_last == batch) m->batch_last = before;
+    if (!m->batch_first) atomic_store_explicit(&m->batch_ready, false, memory_order_release);
     return work;
 }
 
@@ -83,7 +84,13 @@ static void batch_run(XrtSchedCore *m, XrtBatchWork work) {
     struct XrtUnwind *const outer_unwinding = exec->unwinding;
     exec->replaced = NULL;
     exec->unwinding = NULL;
+    /* Every lane runs under the lock its dispatcher holds, on whichever thread
+     * it lands, so what a lane may wait for does not depend on the thread. */
+    const int64_t outer_held = xrt_held_lock;
+    XR_DCHECK(work.batch->held || !outer_held, "a thread that holds an OS lock runs only its own lanes");
+    if (work.batch->held) xrt_held_lock = XRT_HELD_LOCK_OTHER;
     batch_guard(batch_run_lane, &work, &failure);
+    xrt_held_lock = outer_held;
     if (failure.kind) atomic_store_explicit(&work.batch->failed, true, memory_order_release);
     xrt_replaced_errors_drop(exec, NULL);
     xrt_unwinds_drop(exec, NULL);
@@ -103,7 +110,7 @@ static XR_AINLINE bool sched_batch_work(XrtScheduler *s, XrtRunner *self) {
     XrtSchedCore *m = s->core;
     if (XR_LIKELY(!atomic_load_explicit(&m->batch_ready, memory_order_acquire))) return false;
     xrt_core_lock(m);
-    XrtBatchWork work = batch_claim(m);
+    XrtBatchWork work = batch_claim(m, m->batch_first);
     xrt_core_unlock(m);
     if (!work.batch) return false;
     (void)sched_found(s, self, NULL);
@@ -136,6 +143,7 @@ static XrtManagedStatus sched_batch(XrtScheduler *s, XrtBatch *batch,
     batch->lanes = lanes;
     batch->claimed = 1;
     batch->remaining = lanes;
+    batch->held = xrt_held_lock != 0;
     if (lanes > 1) {
         if (m->batch_last) m->batch_last->next = batch;
         else m->batch_first = batch;
@@ -147,10 +155,13 @@ static XrtManagedStatus sched_batch(XrtScheduler *s, XrtBatch *batch,
     batch_run(m, (XrtBatchWork){.batch=batch});
 
     /* A lane may itself be a joiner. Claim posted lanes before parking, so
-     * nested dispatch still has progress when every worker is joining. */
+     * nested dispatch still has progress when every worker is joining. A lane
+     * of another batch may wait for the lock this thread holds, so a holder
+     * claims its own lanes only. That is still progress: each lane waits for
+     * nothing but the batches it dispatched itself. */
     xrt_core_lock(m);
     while (batch->remaining) {
-        XrtBatchWork work = batch_claim(m);
+        XrtBatchWork work = batch_claim(m, batch->held ? batch : m->batch_first);
         if (!work.batch) {
             sched_wait(m, &m->joined, 0);
             continue;

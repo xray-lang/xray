@@ -321,6 +321,9 @@ XR_FUNC void xrt_task_context_release(int64_t context);
 XR_FUNC XrtManagedStatus xrt_task_context_owners(int64_t context,XrtManagedOwnerVisitor visit,void *visitor_context);
 /* The scheduler of the execution bound on this thread, or NULL. */
 XR_DATA XR_THREAD_LOCAL XrtScheduler *xrt_bound_tasks;
+/* The word xrt_sys_swap_held_lock exchanges. The sys module keeps it. A batch
+ * lends it to its lanes, and joining a Thread is refused while it is set. */
+XR_DATA XR_THREAD_LOCAL int64_t xrt_held_lock;
 static inline XrtScheduler *xrt_execution_tasks(void) {
     return xrt_bound_tasks;
 }

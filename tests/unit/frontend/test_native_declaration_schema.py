@@ -852,19 +852,22 @@ class ThreadTokenCallableSchemaTests(unittest.TestCase):
 
     def test_exact_thread_token_contracts_are_runtime_only(self):
         lines, rows = schema.render_sys_thread_tokens(self.declarations)
-        self.assertEqual(len(rows), 2)
+        self.assertEqual(len(rows), 3)
         self.assertIn('XR_NATIVE_CALLABLE_SYS_THREAD_LOCAL_ID, NULL,', rows[0])
         self.assertIn('XR_NATIVE_CALLABLE_SYS_THREAD_LOCAL_ALIVE, NULL,', rows[1])
+        self.assertIn('XR_NATIVE_CALLABLE_SYS_SWAP_HELD_LOCK, NULL,', rows[2])
         text = '\n'.join(lines)
         self.assertIn('"__threadLocalId", "(): i64", "i64"', text)
         self.assertIn('"__threadLocalAlive", "(id: i64): bool", "bool"', text)
+        self.assertIn('"__swapHeldLock", "(lock: i64): i64", "i64"', text)
         self.assertIn('{"id", "i64", XR_NATIVE_TERM_I64, false, false, false}', text)
-        self.assertEqual(text.count('XR_NATIVE_ALLOCATION_UNKNOWN'), 2)
+        self.assertIn('{"lock", "i64", XR_NATIVE_TERM_I64, false, false, false}', text)
+        self.assertEqual(text.count('XR_NATIVE_ALLOCATION_UNKNOWN'), 3)
         for row in rows:
             self.assertIn('NULL, false, "sys", "stdlib/defs/core.def", FINGERPRINT', row)
 
     def test_missing_duplicate_and_complete_metadata_changes_are_rejected(self):
-        for name in ('__threadLocalId', '__threadLocalAlive'):
+        for name in ('__threadLocalId', '__threadLocalAlive', '__swapHeldLock'):
             row = next(item for item in self.declarations if item.module == 'sys' and item.name == name)
             for changed in ([item for item in self.declarations if item is not row], self.declarations + [row]):
                 with self.subTest(name=name), self.assertRaises(ValueError):

@@ -5144,6 +5144,7 @@ A panic represents a **program bug or runtime invariant violation**, not busines
 - Null reference dereference
 - Runtime type assertion failure
 - Reading a value of the current module before its initializer ran (`E0505`, §11.6)
+- Waiting for another thread while holding an OS lock (`E0445`, §10.9)
 
 A panic terminates the process at the fault in every task, test and embedding host. It does not unwind the stack, run pending `defer` blocks or release live owners. Hosts that need isolation run the program in a child process. Static checking rejects `catch panic` (`E0337`).
 
@@ -6241,6 +6242,15 @@ Copyable Sendable values crossing tasks preserve logical copies. Noncopyable Sen
 | `sys.OsCondvar` / `sys.OsBarrier` / `sys.OsOnce` | Waiting and one-time execution that block an OS thread |
 
 Mutex and RwLock callbacks are nonescaping by default. A writing callback's `ref T` refers to the actual locked value and cannot be stored or escape. After exclusive locking, the value follows the exclusive demotion or COW rules of §16.3.1, with reachable objects re-promoted before unlock. Reading callbacks use the ordinary READ value contract. Coroutine-domain callbacks may suspend, and waiting leaves the worker available. Cancellation releases the lock through cleanup, completed modifications remain, and locking introduces no poisoning state. A callback of a `sys.Os*` lock cannot suspend. These locks hold no data, and a waiter keeps its OS thread. The lock is released when the callback returns; there is no separate lock or unlock operation. Current entry-point qualification is specified in §17.
+
+A thread that holds an OS lock must not wait for another thread, because the two could wait for each other and neither would go on. The callbacks of `OsMutex` and `OsRwLock`, the reading one included, and the callback of `OsOnce.call` hold a lock. So does the body of a `parallel` call made inside such a callback, on every thread that runs it. While a lock is held, these operations panic (`E0445`), whether or not they would have to wait this time:
+
+- Taking any OS lock with `withLock`, `read` or `write`, including the one already held
+- `OsOnce.call`, even after its callback has ended
+- `OsBarrier.wait`
+- `Thread<T>.join()`, even after the thread has ended
+
+`tryWithLock` does not wait and is allowed anywhere. `OsCondvar.wait` and `waitFor` let go of the mutex they name while they wait. That mutex must therefore be the only OS lock the thread holds, and they panic in the same way when it is not.
 
 #### `Atomic<T>` — lock-free atomic type
 

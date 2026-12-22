@@ -1,0 +1,58 @@
+// A thread that holds an OS lock is refused every wait for another thread.
+// OS_LOCK_CASE names the one that this run tries.
+import os
+import parallel
+import sys
+
+const a = sys.OsMutex()
+const b = sys.OsMutex()
+const rw = sys.OsRwLock()
+const once = sys.OsOnce()
+const barrier = try! sys.OsBarrier(1)
+const cv = sys.OsCondvar()
+const four = parallel.Options(4)
+
+nosuspend fn nothing() {}
+fn lockAfterTry() { a.tryWithLock(() => { b.withLock(nothing) }) }
+
+fn attempt(name: string) {
+    match (name) {
+        "lock_again" => { a.withLock(() => { a.withLock(nothing) }) },
+        "lock_another" => { a.withLock(() => { b.withLock(nothing) }) },
+        "lock_after_try" => { lockAfterTry() },
+        "lock_after_nested_try" => {
+            a.withLock(() => {
+                b.tryWithLock(nothing)
+                b.withLock(nothing)
+            })
+        },
+        "lock_in_read" => { rw.read(() => { a.withLock(nothing) }) },
+        "read_in_read" => { rw.read(() => { rw.read(nothing) }) },
+        "write_in_lock" => { a.withLock(() => { rw.write(nothing) }) },
+        "once_in_lock" => { a.withLock(() => { once.call(nothing) }) },
+        "finished_once_in_lock" => {
+            once.call(nothing)
+            a.withLock(() => { once.call(nothing) })
+        },
+        "lock_in_once" => { once.call(() => { a.withLock(nothing) }) },
+        "once_in_itself" => { once.call(() => { once.call(nothing) }) },
+        "barrier_in_lock" => { a.withLock(() => { barrier.wait() }) },
+        "wait_without_lock" => { cv.wait(a) },
+        "wait_for_other_lock" => { a.withLock(() => { cv.waitFor(b, 1) }) },
+        "wait_with_two_locks" => { a.withLock(() => { b.tryWithLock(() => { cv.waitFor(a, 1) }) }) },
+        "lock_in_lane" => {
+            a.withLock(() => { try! parallel.forEach(0..64, (i) => { a.withLock(nothing) }, four) })
+        },
+        "lock_in_only_lane" => {
+            a.withLock(() => { try! parallel.forEach(0..1, (i) => { b.withLock(nothing) }, four) })
+        },
+        "wait_in_lane" => {
+            a.withLock(() => { try! parallel.forEach(0..64, (i) => { cv.waitFor(a, 1) }, four) })
+        },
+        _ => { print("unknown case", name) },
+    }
+}
+
+print("start")
+attempt((try! os.env("OS_LOCK_CASE") ?? ""))
+print("not refused")
