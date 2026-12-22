@@ -46,12 +46,12 @@ TEST(generated_modules_use_real_stdlib_names) {
 }
 
 TEST(generated_constants_preserve_kind_and_signature) {
-    const XlspModuleInfo *path = xlsp_stdlib_find_module("path");
-    ASSERT(path != NULL);
-    const XlspSymbolInfo *sep = xlsp_stdlib_find_symbol(path, "sep");
-    ASSERT(sep != NULL);
-    ASSERT(sep->kind == XLSP_SYM_CONSTANT);
-    ASSERT_STR_EQ(sep->signature, "string");
+    const XlspModuleInfo *os = xlsp_stdlib_find_module("os");
+    ASSERT(os != NULL);
+    const XlspSymbolInfo *eol = xlsp_stdlib_find_symbol(os, "eol");
+    ASSERT(eol != NULL);
+    ASSERT(eol->kind == XLSP_SYM_CONSTANT);
+    ASSERT_STR_EQ(eol->signature, "string");
 }
 
 TEST(generated_encoding_types_track_pure_module_exports) {

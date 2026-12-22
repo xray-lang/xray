@@ -1,0 +1,22 @@
+// The program ends while background tasks take ready Strings and yield with
+// one in hand. Cancellation finds them there and teardown frees every String.
+fn drain(rx: Receiver<string>) {
+    var total = 0
+    while (true) {
+        select { v from rx => { total += len(v) } }
+    }
+}
+fn poll(rx: Receiver<string>) {
+    var total = 0
+    while (true) {
+        match (rx.recvTimeout(60000)) {
+            Recv.Value { value } => { total += len(value) },
+            _ => { total -= 1 }
+        }
+    }
+}
+const (tx, rx) = Channel<string>(4096)
+for (var i = 0; i < 4096; i++) { tx.send("value " + string(i)) }
+go(background) drain(rx)
+go(background) poll(rx)
+print("done")

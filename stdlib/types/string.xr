@@ -28,9 +28,9 @@ struct string {
     // @native-operation STRING_SPLIT allocation=may_heap failures=allocation,retain,limit ownership=owned
     split(separator: string) throws(StringPatternError) -> Array<string>
     // @native-operation STRING_REPLACE allocation=may_heap failures=allocation,retain,limit ownership=owned
-    replace(search: string, replacement: string) -> string
+    replace(search: string, replacement: string) throws(StringPatternError) -> string
     // @native-operation STRING_REPLACE_ALL allocation=may_heap failures=allocation,retain,limit ownership=owned
-    replaceAll(search: string, replacement: string) -> string
+    replaceAll(search: string, replacement: string) throws(StringPatternError) -> string
     // @native-operation STRING_REPEAT allocation=may_heap failures=allocation,retain,limit ownership=owned
     repeat(count: i64) -> string
     // @native-operation STRING_STARTS_WITH allocation=no_heap failures=none ownership=owned

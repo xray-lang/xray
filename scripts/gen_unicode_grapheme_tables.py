@@ -350,7 +350,7 @@ def generated_files(unicode_dir: Path, output_dir: Path) -> list[GeneratedFile]:
     page_to_block, blocks = deduplicate_pages(properties)
     return [
         GeneratedFile(
-            output_dir / "xr_unicode_grapheme_data.inc",
+            output_dir / "xr_unicode_grapheme_data.inc.c",
             render_data(properties, page_to_block, blocks),
         ),
         GeneratedFile(

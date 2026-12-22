@@ -173,8 +173,24 @@ static XrLirStatus rebuild_function_storage(Rebuild *c) {
     return maximum && !c->arguments ? XR_LIR_OUT_OF_MEMORY : XR_LIR_OK;
 }
 
+static uint32_t rebuild_share_parameter(const Rebuild *c, uint32_t parameter) {
+    return c->plan && c->plan->share_parameter ? c->plan->share_parameter(c->plan->context, parameter) : 0;
+}
 static bool rebuild_omit_parameter(const Rebuild *c, uint32_t parameter) {
-    return c->plan && c->plan->omit_parameter && c->plan->omit_parameter(c->plan->context, parameter);
+    return (c->plan && c->plan->omit_parameter && c->plan->omit_parameter(c->plan->context, parameter)) ||
+        rebuild_share_parameter(c, parameter);
+}
+/* A block's dominators are emitted before it, so a value its removed
+ * parameters share already exists when the block starts. */
+static XrLirStatus rebuild_shared_parameters(Rebuild *c, const XrLirBlockView *view) {
+    if (!c->plan || !c->plan->share_parameter) return XR_LIR_OK;
+    for (uint32_t p = 0; p < view->parameter_count; ++p) {
+        uint32_t value = rebuild_share_parameter(c, view->parameters[p]);
+        if (!value) continue;
+        if (value > c->view.value_count || !c->values[value].id) return XR_LIR_VERIFY_ERROR;
+        c->values[view->parameters[p]] = c->values[value];
+    }
+    return XR_LIR_OK;
 }
 
 static XrLirStatus rebuild_parameters(Rebuild *c) {
@@ -251,7 +267,7 @@ static XrLirStatus rebuild_instruction(Rebuild *c, XrLirBlock block,
         if (!edge.target || edge.target > c->view.block_count ||
             !c->blocks[edge.target].handle.id) return XR_LIR_VERIFY_ERROR;
         uint32_t count = edge.argument_count;
-        if (c->plan && c->plan->omit_parameter) {
+        if (c->plan && (c->plan->omit_parameter || c->plan->share_parameter)) {
             const XrLirBlockData *target = &c->input->functions[c->source.id - 1].blocks[edge.target - 1];
             uint32_t first = xr_lir_edge_parameter_offset(source, e);
             if (first > target->parameter_count || count != target->parameter_count - first)
@@ -320,6 +336,8 @@ static XrLirStatus rebuild_body(Rebuild *c) {
             bool around = c->plan && c->plan->around;
             XrLirBlock current = block;
             XrLirBlockView body = view;
+            XrLirStatus shared = rebuild_shared_parameters(c, &body);
+            if (shared != XR_LIR_OK) return shared;
             for (uint32_t n = 0; n < body.instruction_count; ++n) {
                 bool terminal = n + 1 == body.instruction_count;
                 if (terminal && c->plan && c->plan->fuse && c->plan->fuse(c->plan->context, current.id)) {

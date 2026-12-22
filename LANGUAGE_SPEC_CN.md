@@ -6764,24 +6764,24 @@ fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }
 | 函数 | 签名 | 说明 |
 |--|--|--|
 | `x as T` | `numeric -> T` | 在 12 个 exact scalar 类型间做显式数值转换；`T` 必须是 `i8` / `i16` / `i32` / `i64` / `u8` / `u16` / `u32` / `u64` / `f32` / `f64` / `isize` / `usize` |
-| `i64.parse(s)` | `(string) -> i64` | 严格解析十进制整数；失败抛异常 |
+| `i64.parse(s)` | `(string) throws(NumberParseError) -> i64` | 严格解析十进制整数；失败抛出 `NumberParseError` |
 | `i64.tryParse(s)` | `(string) -> i64?` | 严格解析十进制整数；失败返回 `null` |
-| `f64.parse(s)` | `(string) -> f64` | 严格解析十进制浮点数；失败抛异常 |
+| `f64.parse(s)` | `(string) throws(NumberParseError) -> f64` | 严格解析十进制浮点数；失败抛出 `NumberParseError` |
 | `f64.tryParse(s)` | `(string) -> f64?` | 严格解析十进制浮点数；失败返回 `null` |
-| `bool.parse(s)` | `(string) -> bool` | 严格解析布尔文本；失败抛异常 |
+| `bool.parse(s)` | `(string) throws(NumberParseError) -> bool` | 严格解析布尔文本；失败抛出 `NumberParseError` |
 | `bool.tryParse(s)` | `(string) -> bool?` | 严格解析布尔文本；失败返回 `null` |
 | `string(x)` | `(value) -> string` | 转为字符串；`rune` 转为单 scalar 字符串 |
 | `rune(n)` | `(i64) -> rune` | 从 i64 构造 Unicode scalar；负数、surrogate 或越界值触发范围 panic E0422 |
 | `chr(n)` | `(i64) -> string` | Unicode 码点转单 scalar 字符串 |
 | `copy x` | `(position) -> logical copy` | 显式逻辑复制，源位置不变；普通值默认使用 COW，身份值复制引用，不可复制值拒绝。借用视图须按 §2.4 物化独立 owner `Array<T>`，不能复制借用权限 |
 
-`i64.parse` / `i64.tryParse` / `f64.parse` / `f64.tryParse` 都解析整个字符串：允许首尾空白与前导符号，其余必须符合十进制文法；`f64` 额外接受小数部分和指数，整数与小数部分合计有一位数字即可（`.5` 与 `1.` 都能解析）。尾部残留、十六进制、`inf` / `nan` 以及越界整数都解析失败。`parse` 用 typed error channel 报错，`tryParse` 返回 `null`。数值之间的转换只能写成显式 `as`，文本解析不经过数值 cast。
+`i64.parse` / `i64.tryParse` / `f64.parse` / `f64.tryParse` 都解析整个字符串：允许首尾空白与前导符号，其余必须符合十进制文法；`f64` 额外接受小数部分和指数，整数与小数部分合计有一位数字即可（`.5` 与 `1.` 都能解析）。尾部残留、十六进制、`inf` / `nan` 以及越界整数都解析失败。`parse` 抛出 `NumberParseError`：文本不符合文法时是 `InvalidSyntax`，整数文法正确但超出 `i64` 范围时是 `OutOfRange`；`f64.parse` 只会抛出 `InvalidSyntax`。`tryParse` 对两种情况都返回 `null`。数值之间的转换只能写成显式 `as`，文本解析不经过数值 cast。
 
 `bool.parse` / `bool.tryParse` 同样解析整个字符串：允许首尾的空格、制表符、换行与回车，区分大小写，只接受 `true` 与 `false`；其余文本（包括 `TRUE`、`1` 和空串）解析失败。布尔文本没有数值范围，因此不产生 `OutOfRange`。语言不提供 `bool(x)` 真值转换：判断真假写显式比较（`n != 0`、`len(s) != 0`、`x != null`、`flag ?? false`），文本转布尔只经过这两个解析函数。
 
 `f64` 文本解析复用字面量的同一精确整数转换核，以 nearest / ties-to-even 一次舍入到 binary64；渐进下溢保留负零，合法十进制幅度溢出产生带符号无穷。文法仍拒绝 `inf` / `nan` 拼写，不依赖 libc、locale 或宿主浮点舍入环境。运行时文本的首尾 ASCII 空白与无下划线文法分别验证，字面量的数字间下划线规则不授予文本解析。
 
-当前 XIR 的 `i64.tryParse`、`f64.tryParse` 与 `bool.tryParse` 由各自受治理的静态声明准入；普通 Source、显式 comptime、VM 与生成 C11 共享同一精确转换和 Nullable Value 构造。语法无效构造拥有式 None，成功构造拥有式 Some；两者都可能分配。分配、retain 或有限 work 失败保持真实失败身份，不折叠成 `null`，失败不发布部分输出。声明在词法遮蔽检查后绑定；方法拼写不自行授予 native 权限。`i64.parse`／`f64.parse`／`bool.parse` 三行是目标表面，三者都要经 typed error channel 抛错，而该通道尚未接入 XIR，所以当前被拒绝；此项准入不代表其他数值转换或完整 JSON 已实现。
+当前 XIR 的 `i64.tryParse`、`f64.tryParse` 与 `bool.tryParse` 由各自受治理的静态声明准入；普通 Source、显式 comptime、VM 与生成 C11 共享同一精确转换和 Nullable Value 构造。语法无效构造拥有式 None，成功构造拥有式 Some；两者都可能分配。分配、retain 或有限 work 失败保持真实失败身份，不折叠成 `null`，失败不发布部分输出。声明在词法遮蔽检查后绑定；方法拼写不自行授予 native 权限。`i64.parse`、`f64.parse` 与 `bool.parse` 是建立在对应 `tryParse` 之上的抛错函数，错误按普通调用的规则处理或声明；此项准入不代表其他数值转换或完整 JSON 已实现。
 
 ### 13.3 类型检查
 
@@ -6923,7 +6923,7 @@ BigInt 使用 `123n` 字面量或 `i64.toBigInt()`；JSON 使用 `JSON.parse<T>`
 | `slice(start, end?)` | 按 rune ordinal 取得独立 string；须满足 `0 <= start <= end <= len(receiver)`，省略 end 使用 receiver 的长度；非法范围 panic E0433，消息为 `string slice range is invalid` |
 | `sliceBytes(start, end)` | 按 byte offset 切片；边界非法时抛 `StringSliceError.InvalidByteRange` |
 | `split(sep)` | 返回拥有式 `Array<string>`；保留首尾与连续空项，空分隔符抛 `StringPatternError.EmptyPattern` |
-| `replace(from, to)` / `replaceAll(from, to)` | 替换 |
+| `replace(from, to)` / `replaceAll(from, to)` | 返回替换首个 / 全部不重叠匹配后的独立 string；未命中时内容不变，空的 `from` 抛 `StringPatternError.EmptyPattern` |
 | `repeat(n)` | 重复 |
 | `startsWith(s)` / `endsWith(s)` | 前缀/后缀判断 |
 | `toString()` | 返回自身 |
@@ -7249,11 +7249,11 @@ print(len(empty))           // 0
 | 模块 | 主题 | 关键 API |
 |--|--|--|
 | `io` | 文件 IO + 文件系统 | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` `File` `BufReader` `BufWriter` `IoError` |
-| `path` | 路径操作 | `join` `dirname` `basename` `extname` `normalize` `hasRoot` `isAbsolute` `resolve` `relative` `parse` `format` |
+| `path` | 路径操作 | `join` `dirname` `basename` `extname` `normalize` `hasRoot` `isAbsolute` `resolve` `relative` `parse` `format` `separator` `isSeparator` `splitList` `joinList` |
 | `os` | 操作系统接口、环境与子进程 | `platform()` `arch()` `eol` `args()` `argsBytes()` `env()` `envBytes()` `environment()` `setEnv()` `unsetEnv()` `exit()` `pid()` `parentPid()` `cwd()` `homeDir()` `tempDir()` `hostname()` `username()` `cpuCount()` `run()` `runShell()` `start()` `startDetached()` `pipe()` `kill()` |
 
 > xray **没有**独立的 `fs` 模块，文件系统操作在 `io` 中；进程参数、环境变量和子进程在 `os` 中（见 §16.5）；改变工作目录使用 `io.chdir`。
-> `os.platform()` / `os.arch()` 报告程序的目标平台；`os.eol` 和 `path.sep` 由平台派生。
+> `os.platform()` / `os.arch()` 报告程序的目标平台；`os.eol` 和 `path.separator()` 由平台派生。
 
 #### 15.1.1 文件操作的失败
 
@@ -7394,7 +7394,7 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 ### 15.14 路径域与文件系统定位
 
-默认`Path`及`path.*`采用执行宿主规则；构造及`toString`保留原文本。`sep`／`delimiter`仍是运行时初始化的字符串常量。`hasRoot`表示存在根，`isAbsolute`表示无需cwd的完整定位；Windows的`C:child`及单根`\child`并非完整绝对路径。`join`保留点段，`normalize`才词法整理；`relative`返回`Path?`，不同根或关系不确定时为null。默认`resolve`只做词法绝对化，可查询真实cwd／per-drive上下文，不要求目标存在；`io.realpath`查询真实对象，`readlink`保留链接目标文本。
+默认`Path`及`path.*`采用执行宿主规则；构造及`toString`保留原文本。`separator()`返回写路径时用的分隔符，`isSeparator(c)`判断读路径时遇到的分隔符，Windows同时接受两种斜杠。`splitList`与`joinList`读写`PATH`一类的搜索路径列表：Windows用分号分隔，双引号括起的部分可以含分号，POSIX用冒号分隔；`joinList`在没有能原样读回的写法时返回null。`path.posix`与`path.windows`两个模块另有固定的`sep`、`delimiter`常量。`hasRoot`表示存在根，`isAbsolute`表示无需cwd的完整定位；Windows的`C:child`及单根`\child`并非完整绝对路径。`join`保留点段，`normalize`才词法整理；`relative`返回`Path?`，不同根或关系不确定时为null。默认`resolve`只做词法绝对化，可查询真实cwd／per-drive上下文，不要求目标存在；`io.realpath`查询真实对象，`readlink`保留链接目标文本。
 
 quoted导入`"std/path/posix"`／`"std/path/windows"`提供独立`PosixPath`／`WindowsPath`及各自Info，不能隐式传给IO。两者的纯`resolve(base,...parts)`要求明确的fully-qualified base，并返回可空结果，不读宿主cwd。普通Windows同时识别两种分隔；verbatim仅扫描反斜杠，device扫描两者；两类namespace的normalize保持原文本。根分类不能把残缺UNC、share或保留前缀当作完整路径；relative不以跨卷绝对fallback冒充相对结果。
 

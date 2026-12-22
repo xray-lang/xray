@@ -41,13 +41,11 @@ class AsanEntryPointTest(unittest.TestCase):
             self.assertEqual(
                 asan_runner.main(["run_asan_focused.py", "--help"]), 0)
         self.assertIn("usage: run_asan_focused.py", output.getvalue())
-        self.assertIn("xir-decimal", output.getvalue())
         lock.assert_not_called()
         run.assert_not_called()
 
-    def test_full_profile_rejects_a_partial_build_inventory(self):
+    def test_a_partial_build_inventory_is_rejected(self):
         with mock.patch.dict(os.environ, {
-                "XR_ASAN_PROFILE": "full",
                 "XR_ASAN_BUILD_TARGETS": "test_xr_program",
              }, clear=True), \
              mock.patch.object(asan_runner.sanitizer, "configure") as configure:
@@ -80,7 +78,6 @@ class AsanEntryPointTest(unittest.TestCase):
             return ok
 
         with mock.patch.dict(os.environ, {
-                "XR_ASAN_PROFILE": "full",
                 "XR_ASAN_BUILD_DIR": "build-asan",
              }, clear=True), \
              mock.patch.object(asan_runner, "PROJECT_DIR", root), \
@@ -101,7 +98,7 @@ class AsanEntryPointTest(unittest.TestCase):
              mock.patch.object(asan_runner, "compile_workload", return_value=True):
             return asan_runner._run_main(["run_asan_focused.py"])
 
-    def test_full_profile_always_builds_before_post_check_and_ctest(self):
+    def test_lane_always_builds_before_post_check_and_ctest(self):
         with tempfile.TemporaryDirectory(prefix="xt_asan_entry.") as temp:
             events: list[str] = []
             self.assertEqual(self._run_full(Path(temp), events), 0)
@@ -122,35 +119,6 @@ class AsanEntryPointTest(unittest.TestCase):
         self.assertIn("unrecognized arguments: --typo", output.getvalue())
         lock.assert_not_called()
         run.assert_not_called()
-
-    def test_exact_execution_requires_shared_junit_set(self):
-        messages = []
-
-        def log(message, *, error=False):
-            messages.append((message, error))
-
-        with tempfile.TemporaryDirectory(prefix="xt_asan_junit.") as directory:
-            report = Path(directory) / "ctest.xml"
-            for profile_name, (expected, _) in asan_runner.EXACT_PROFILES.items():
-                with self.subTest(profile=profile_name):
-                    cases = "".join(f"<testcase name='{name}'/>" for name in expected)
-                    report.write_text(f"<testsuite>{cases}</testsuite>", encoding="utf-8")
-                    self.assertTrue(asan_runner.verify_exact_execution(
-                        report, expected, profile_name, log
-                    ))
-                    names = list(expected)
-                    cases = "".join(
-                        f"<testcase name='{name}'/>"
-                        for name in [*names[:-1], "same_count_wrong_test"]
-                    )
-                    report.write_text(f"<testsuite>{cases}</testsuite>", encoding="utf-8")
-                    self.assertFalse(asan_runner.verify_exact_execution(
-                        report, expected, profile_name, log
-                    ))
-        self.assertTrue(any("was not executed" in message and error
-                            for message, error in messages))
-        self.assertTrue(any("unexpected" in message and error
-                            for message, error in messages))
 
 
 class CacheInspectionTest(unittest.TestCase):
@@ -598,13 +566,6 @@ class ReuseGuardTest(unittest.TestCase):
 
 
 class BuildSpecTest(unittest.TestCase):
-    def test_asan_pins_source_stdlib_bootstrap(self):
-        # Compiler checks must not silently inherit a bytecode bootstrap from
-        # a previously configured build directory.
-        root = Path(__file__).resolve().parents[3]
-        text = (root / "scripts" / "run_asan_focused.py").read_text(encoding="utf-8")
-        self.assertIn("XR_STDLIB_FROM_FILE=ON", text)
-
     def test_asan_pins_supported_windows_crt_identity(self):
         root = Path(__file__).resolve().parents[3]
         text = (root / "scripts" / "run_asan_focused.py").read_text(encoding="utf-8")

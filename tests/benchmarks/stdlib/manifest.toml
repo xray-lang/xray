@@ -6,7 +6,7 @@ governed_suites = [
   "stdlib/csv", "stdlib/datetime", "stdlib/encoding", "stdlib/http", "stdlib/io",
   "stdlib/log", "stdlib/math", "stdlib/mem", "stdlib/net", "stdlib/os", "stdlib/parallel",
   "stdlib/path", "stdlib/regex", "stdlib/runtime",
-  "stdlib/sync", "stdlib/sys", "stdlib/test_yield", "stdlib/text", "stdlib/time",
+  "stdlib/sync", "stdlib/sys", "stdlib/text", "stdlib/time",
   "stdlib/toml", "stdlib/url", "stdlib/ws", "stdlib/xml", "stdlib/yaml",
 ]
 
@@ -166,10 +166,6 @@ vm_budget_ratio = 60.0
 # (tempdir/mkdir/symlink/realpath/removeAll) has high wall-time variance under
 # load; per 221 §4 a widened budget is allowed with a recorded reason, and true
 # perf tightening is deferred to the 196 §7 P1-P5 analysis.
-#
-# test_yield requires building xray with -DXR_BUILD_TEST_MODULES=ON; its AOT
-# benchmark executes through the internal provider. Runtime control-plane
-# benchmarks execute on both backends through the provider-owned current heap.
 
 [[benchmark]]
 id = "probe.shapes.contract"
@@ -363,19 +359,6 @@ module = "sys"
 suite = "stdlib/sys"
 kind = "tiny_helper"
 source = "tests/diff/cases/semantics/stdlib/sys_thread_utils_direct.xr"
-warmup = 1
-iterations = 5
-quick_iterations = 2
-metrics = ["wall_ns"]
-compare = ["vm", "aot"]
-vm_budget_ratio = 20.0
-
-[[benchmark]]
-id = "test_yield.sync.contract"
-module = "test_yield"
-suite = "stdlib/test_yield"
-kind = "tiny_helper"
-source = "tests/benchmarks/stdlib/test_yield/test_yield_sync_calls.xr"
 warmup = 1
 iterations = 5
 quick_iterations = 2

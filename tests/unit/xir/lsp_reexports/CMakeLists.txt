@@ -1,5 +1,4 @@
 include("${CMAKE_CURRENT_LIST_DIR}/../lsp_imports/CMakeLists.txt")
-include("${CMAKE_CURRENT_LIST_DIR}/../lsp_links/CMakeLists.txt")
 if(TEST test_lsp_reexport_imports_normal)
     return()
 endif()

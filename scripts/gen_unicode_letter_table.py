@@ -69,7 +69,7 @@ def main() -> int:
     digest = verify_inputs(UNICODE_DIR)["UnicodeData.txt"]
     for name, categories in (("letter", {"Lu", "Ll", "Lt", "Lm", "Lo"}), ("number", {"Nd", "Nl", "No"})):
         source = render(name, categories, digest)
-        output = OUTPUT_DIR / f"xr_unicode_{name}_data.inc"
+        output = OUTPUT_DIR / f"xr_unicode_{name}_data.inc.c"
         if output.is_file() and output.read_text(encoding="utf-8") == source:
             continue
         if check:

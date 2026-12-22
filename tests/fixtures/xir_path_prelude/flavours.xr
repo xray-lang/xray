@@ -90,12 +90,12 @@ export fn check() -> i64 {
     const valueL03=logical.from("C:x")
     assert(valueL03!=null)
     assert(valueL03!.toString()=="C:x")
-    if (path.sep=="\\") {
+    if (path.separator()=="\\") {
         // L04
         const valueL04=logical.toNative(path.from("C:\\root"),logical.from("C:x")!)
         assert(valueL04==null)
     }
-    if (path.sep=="/") {
+    if (path.separator()=="/") {
         // L05
         const valueL05=logical.toNative(path.from("/root"),logical.from("C:x")!)
         assert(valueL05!=null)
@@ -131,7 +131,7 @@ export fn check() -> i64 {
     assert(logical.toNative(path.from("relative"),logical.from("a")!)==null)
     assert(logical.join(logical.from("a")!,logical.from("")!).toString()=="a")
     assert(logical.join(logical.from("")!,logical.from("")!).toString()=="")
-    if(path.sep=="\\"){
+    if(path.separator()=="\\"){
         assert(logical.toNative(path.from("C:\\root"),logical.from("C:x")!)==null)
         assert(logical.toNative(path.from("C:\\root"),logical.from("con")!)==null)
         assert(logical.toNative(path.from("C:\\root"),logical.from("NuL.txt")!)==null)
@@ -148,6 +148,6 @@ export fn check() -> i64 {
         assert(logical.toNative(path.from("C:\\root"),logical.from("a/中")!)!.toString()=="C:\\root\\a\\中")
     }else{assert(logical.toNative(path.from("/root"),logical.from("a/中")!)!.toString()=="/root/a/中")}
     assert(logical.toNative(path.from("/root\u0000other"),logical.from("a")!)==null)
-    if(path.sep=="\\"){assert(logical.toNative(path.from("C:\\root\u0000other"),logical.from("a")!)==null)}
+    if(path.separator()=="\\"){assert(logical.toNative(path.from("C:\\root\u0000other"),logical.from("a")!)==null)}
     return 42
 }

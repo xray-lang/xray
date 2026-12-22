@@ -1608,11 +1608,11 @@ fn _exchange(conn: NetConn, requestTarget: Target, method: string, names: Array<
     while (true) {
         ex.pushBody(body)
         if (len(ex.outbox) > 0) {
-            var count = net.writeBytes(conn, ex.outbox)
-            if (count != len(ex.outbox)) {
+            const pending = ex.outbox
+            ex.outbox = Array<u8>()
+            if (net.writeBytes(conn, pending) != len(pending)) {
                 throw Http2Error.ConnectionFailed { target: "write failed" }
             }
-            ex.outbox = Array<u8>()
         }
         if (ex.state == StreamState.Closed ||
             ex.state == StreamState.HalfClosedRemote) {
@@ -1635,7 +1635,8 @@ fn _exchange(conn: NetConn, requestTarget: Target, method: string, names: Array<
         } catch (err: Http2Error) {
             // A frame error terminates the exchange before its next flush.
             // Send any queued GOAWAY or reset within the original deadline.
-            if (len(ex.outbox) > 0) { net.writeBytes(conn, ex.outbox) }
+            const pending = ex.outbox
+            if (len(pending) > 0) { net.writeBytes(conn, pending) }
             throw err
         }
         frames = frames + 1

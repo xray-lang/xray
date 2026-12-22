@@ -24,9 +24,7 @@ CALL_NEGATIVE = Path("tests/compile_errors/type/retired_scalar_builtins_removed.
 CALL_EXPECTED = Path(str(CALL_NEGATIVE) + ".expected")
 MODULE_NEGATIVE = Path("tests/fixtures/removed_compiler_surface/strconv_module_removed.xr")
 MODULE_EXPECTED = Path(str(MODULE_NEGATIVE) + ".expected")
-NUMBER_PARSE_REGISTRY = Path("src/base/xnumber_parse_error.h")
 NUMBER_PARSE_PRELUDE = Path("stdlib/prelude/builtin_symbols.def")
-BUILTIN_ENUM_REGISTRY = Path("src/base/xbuiltin_enum.h")
 NUMBER_PARSE_SOURCE = Path("stdlib/types/i64.xr")
 # The compiler admits prelude enums through this generated source projection;
 # the VM and generated C carry members by ordinal and keep no per-enum member
@@ -98,12 +96,11 @@ PUBLIC_SIGNATURE_RE = re.compile(
 PUBLIC_TEXT_FILES = (
     Path("LANGUAGE_SPEC.md"), Path("LANGUAGE_SPEC_CN.md"),
     Path("src/app/mcp/xmcp_knowledge_generated.c"),
-    Path("src/app/lsp/xlsp_stdlib_generated.inc"),
+    Path("src/app/lsp/xlsp_stdlib_generated.inc.c"),
     Path("src/shared/xnative_declarations.inc.c"),
     Path("stdlib/defs/core.def"),
 )
 SCRIPT_SOURCE_OWNERS = (
-    Path("scripts/add_type_annotations.py"),
     Path("scripts/check_binary_stdlib_kat_baseline.py"),
 )
 
@@ -265,9 +262,7 @@ def _check_registry(root: Path, errors: list[str]) -> None:
 
 def _check_number_parse_error_projections(root: Path, errors: list[str]) -> None:
     paths = (
-        NUMBER_PARSE_REGISTRY,
         NUMBER_PARSE_PRELUDE,
-        BUILTIN_ENUM_REGISTRY,
         NUMBER_PARSE_SOURCE,
         NUMBER_PARSE_GENERATED,
     )
@@ -280,18 +275,6 @@ def _check_number_parse_error_projections(root: Path, errors: list[str]) -> None
             texts[rel] = _read(path)
     if len(texts) != len(paths):
         return
-
-    registry = texts[NUMBER_PARSE_REGISTRY]
-    required_registry_rows = (
-        '#define XR_NUMBER_PARSE_ERROR_LAYOUT_ID UINT32_C(3802613823)',
-        '#define XR_NUMBER_PARSE_ERROR_NAME "NumberParseError"',
-        '#define XR_NUMBER_PARSE_ERROR_NOMINAL_OWNER "prelude"',
-        '#define XR_NUMBER_PARSE_ERROR_INVALID_SYNTAX_NAME "InvalidSyntax"',
-        '#define XR_NUMBER_PARSE_ERROR_OUT_OF_RANGE_NAME "OutOfRange"',
-    )
-    for row in required_registry_rows:
-        if registry.count(row) != 1:
-            errors.append(f"{NUMBER_PARSE_REGISTRY.as_posix()}: frozen registry row drifted: {row}")
 
     source_enum = re.compile(
         r"enum\s+NumberParseError\s*\{\s*InvalidSyntax\s*,\s*OutOfRange\s*\}", re.DOTALL
@@ -311,13 +294,6 @@ def _check_number_parse_error_projections(root: Path, errors: list[str]) -> None
         elif len(source_enum.findall(projection)) != 1:
             errors.append(f"{rel.as_posix()}: NumberParseError source projection drifted")
 
-    registry = texts[BUILTIN_ENUM_REGISTRY]
-    for token in ('#include "../../stdlib/prelude/builtin_symbols.def"',
-                  "XR_GLOBAL_VAR_##slot", "XR_ENUM_PAYLOAD_##payload"):
-        if token not in registry:
-            errors.append(f"{BUILTIN_ENUM_REGISTRY.as_posix()}: missing shared enum projection {token}")
-    # A second layout id or member table anywhere in the tree is rejected by
-    # the token scan, so the registry header stays the single declaration owner.
 
 def _check_fixtures(root: Path, errors: list[str]) -> None:
     expected = {
@@ -363,8 +339,7 @@ def _check_removed_paths_and_tokens(root: Path, errors: list[str]) -> None:
         if text is None:
             continue
         for line_no, line in enumerate(text.splitlines(), 1):
-            if ("3802613823" in line and
-                    path.resolve() != (root / NUMBER_PARSE_REGISTRY).resolve()):
+            if "3802613823" in line:
                 errors.append(
                     f"{_relative(path, root)}:{line_no}: "
                     "duplicate NumberParseError layout authority"
@@ -582,24 +557,13 @@ def self_test() -> int:
         ) + "\n"
         _write(root / REGISTRY, rows)
         _write(root / REGISTRY_HEADER, "xr_exact_scalar_registry_validate\n")
-        number_parse_registry = (
-            '#define XR_NUMBER_PARSE_ERROR_LAYOUT_ID UINT32_C(3802613823)\n'
-            '#define XR_NUMBER_PARSE_ERROR_NAME "NumberParseError"\n'
-            '#define XR_NUMBER_PARSE_ERROR_NOMINAL_OWNER "prelude"\n'
-            '#define XR_NUMBER_PARSE_ERROR_INVALID_SYNTAX_NAME "InvalidSyntax"\n'
-            '#define XR_NUMBER_PARSE_ERROR_OUT_OF_RANGE_NAME "OutOfRange"\n'
-        )
         number_parse_enum = "enum NumberParseError { InvalidSyntax, OutOfRange }\n"
         number_parse_prelude = (
             'XR_BUILTIN_ENUM("NumberParseError", 0, NUMBER_PARSE_ERROR,\n'
             '  XR_BUILTIN_ENUM_VARIANT("InvalidSyntax", NONE)\n'
             '  XR_BUILTIN_ENUM_VARIANT("OutOfRange", NONE))\n'
         )
-        _write(root / NUMBER_PARSE_REGISTRY, number_parse_registry)
         _write(root / NUMBER_PARSE_PRELUDE, number_parse_prelude)
-        builtin_enum_registry = ('#include "../../stdlib/prelude/builtin_symbols.def"\n'
-                                 'XR_GLOBAL_VAR_##slot XR_ENUM_PAYLOAD_##payload\n')
-        _write(root / BUILTIN_ENUM_REGISTRY, builtin_enum_registry)
         _write(root / NUMBER_PARSE_SOURCE, number_parse_enum)
         # The generated projection stores the prelude source as one C string.
         prelude_projection = (
@@ -751,20 +715,6 @@ def self_test() -> int:
             print("NumberParseError order mutation did not fail closed", file=sys.stderr)
             return 1
         _write(root / NUMBER_PARSE_SOURCE, number_parse_enum)
-        _write(root / BUILTIN_ENUM_REGISTRY, builtin_enum_registry.replace(
-            'XR_GLOBAL_VAR_##slot', '0'))
-        errors, _ = verify(root)
-        if not any("missing shared enum projection" in error for error in errors):
-            print("builtin enum slot projection mutation did not fail closed", file=sys.stderr)
-            return 1
-        _write(root / BUILTIN_ENUM_REGISTRY, builtin_enum_registry)
-        _write(root / NUMBER_PARSE_REGISTRY,
-               number_parse_registry.replace("3802613823", "3802613822"))
-        errors, _ = verify(root)
-        if not any("frozen registry row drifted" in error for error in errors):
-            print("NumberParseError layout mutation did not fail closed", file=sys.stderr)
-            return 1
-        _write(root / NUMBER_PARSE_REGISTRY, number_parse_registry)
         _write(root / "src/frontend/parser/residue.c", "int token = TK_INT;\n")
         errors, _ = verify(root)
         if not any("TK_INT" in error for error in errors):

@@ -1,0 +1,24 @@
+// A receive with a deadline that finds a value ready spends the same budget.
+var count = 0
+fn observe() -> i64 { return count }
+fn consume(rx: Receiver<i64>, n: i64) {
+    const probe = go(main) observe()
+    var sum = 0
+    for (var i = 0; i < n; i++) {
+        match (rx.recvTimeout(1000)) {
+            Recv.Value { value } => { sum += value },
+            _ => { sum -= 1 }
+        }
+        count++
+    }
+    print(await probe)
+    print(sum)
+}
+fn run(n: i64) {
+    const (tx, rx) = Channel<i64>(n)
+    for (var i = 0; i < n; i++) { tx.send(i) }
+    const task = go(main) consume(rx, n)
+    await task
+}
+const j = go(main) run(4096)
+await j

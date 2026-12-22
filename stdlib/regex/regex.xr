@@ -197,6 +197,15 @@ fn rxAdvance(t: RxAst) -> i64 {
     return c
 }
 
+// Finish a scalar whose first byte `lead` was just consumed. The pattern is a
+// string, so its bytes are always valid UTF-8.
+fn rxScalar(t: RxAst, lead: i64) -> i64 {
+    if (lead < 128) { return lead }
+    var decoded = rxDecodeUtf8(t.src, t.meta[RXM_POS] - 1)
+    t.meta[RXM_POS] = t.meta[RXM_POS] - 1 + (decoded & 255)
+    return decoded >> 8
+}
+
 fn rxEat(t: RxAst, b: i64) -> bool {
     if (rxPeek(t) == b) {
         t.meta[RXM_POS] = t.meta[RXM_POS] + 1
@@ -224,10 +233,8 @@ fn rxSlice(t: RxAst, lo: i64, to: i64) -> string {
     return try! string.fromUtf8(b[:])
 }
 
-// ---------- predefined classes (REF-regex-semantics.md §3, byte-exact) ----------
-// The asymmetry is deliberate and copied: \D is expressed by expansion while
-// \W and \S use the negated bit. Byte semantics agree but the AST shapes
-// differ, so the two take different optimisation paths.
+// ---------- predefined classes ----------
+// The listed characters are ASCII. \D, \W and \S match every other scalar.
 fn rxPushRange(r: ref Array<i64>, lo: i64, hi: i64) {
     r.push(lo)
     r.push(hi)
@@ -235,14 +242,11 @@ fn rxPushRange(r: ref Array<i64>, lo: i64, hi: i64) {
 
 fn rxPredefClass(t: RxAst, kind: i64) -> i64 {
     var r: Array<i64> = []
-    if (kind == 100) {                       // \d
+    if (kind == 100 || kind == 68) {         // \d \D
         rxPushRange(ref r, 48, 57)
-        return rxAddClass(t, r, 0)
-    }
-    if (kind == 68) {                        // \D  (expanded, not negated)
-        rxPushRange(ref r, 0, 47)
-        rxPushRange(ref r, 58, 255)
-        return rxAddClass(t, r, 0)
+        var negD = 0
+        if (kind == 68) { negD = 1 }
+        return rxAddClass(t, r, negD)
     }
     if (kind == 119 || kind == 87) {         // \w \W
         rxPushRange(ref r, 97, 122)
@@ -297,7 +301,7 @@ fn rxClassEscape(t: RxAst) -> i64 {
         t.meta[RXM_POS] = t.meta[RXM_POS] + 2
         return h1 * 16 + h2
     }
-    return c
+    return rxScalar(t, c)
 }
 
 fn rxParseClass(t: RxAst) -> i64 {
@@ -322,7 +326,7 @@ fn rxParseClass(t: RxAst) -> i64 {
             lo = rxClassEscape(t)
             if (rxErr(t) != 0) { return -1 }
         } else {
-            lo = rxAdvance(t)
+            lo = rxScalar(t, rxAdvance(t))
         }
         var hi = lo
         // a-z range, but a '-' just before ']' is a literal
@@ -334,7 +338,7 @@ fn rxParseClass(t: RxAst) -> i64 {
                 hi = rxClassEscape(t)
                 if (rxErr(t) != 0) { return -1 }
             } else {
-                hi = rxAdvance(t)
+                hi = rxScalar(t, rxAdvance(t))
             }
             if (hi < lo) {
                 return rxFail(t, RXE_BAD_CLASS, t.meta[RXM_POS],
@@ -420,7 +424,7 @@ fn rxParseEscape(t: RxAst) -> i64 {
     if (c >= 49 && c <= 57) {
         return rxFail(t, RXE_UNSUPPORTED, t.meta[RXM_POS] - 1, "backreferences are not supported")
     }
-    return rxNode(t, AN_LITERAL, c, 0, 0, 0)
+    return rxNode(t, AN_LITERAL, rxScalar(t, c), 0, 0, 0)
 }
 
 // ---------- group: ( ... ) ----------
@@ -543,7 +547,7 @@ fn rxParseAtom(t: RxAst, depth: i64) -> i64 {
         return rxFail(t, RXE_BAD_REPEAT, t.meta[RXM_POS], "quantifier has nothing to repeat")
     }
     t.meta[RXM_POS] = t.meta[RXM_POS] + 1
-    return rxNode(t, AN_LITERAL, c, 0, 0, 0)
+    return rxNode(t, AN_LITERAL, rxScalar(t, c), 0, 0, 0)
 }
 
 // ---------- quantifier ----------
@@ -754,6 +758,8 @@ const UNI_STRIDE: i64 = 3
 // topped out at 8192 (compile.c:37-39). One number, one answer.
 const RX_MAX_INSTS: i64 = 10000
 
+const RX_MAX_SCALAR: i64 = 1114111
+
 // Compiler scratch. Same trick as the parser: mutable state in arrays.
 class RxC {
     inst: Array<i64> = Array<i64>()
@@ -815,44 +821,140 @@ fn rxExpandCase(ranges: ref Array<i64>, lo: i64, hi: i64) {
     }
 }
 
-// Mine 15 (KEPT): [^...] complements over bytes 0..255, so [^a] also matches
-// UTF-8 continuation bytes. Wrong for multi-byte characters, preserved because
-// changing it needs unicode set arithmetic and is its own piece of work.
-fn rxComplement(src: Array<i64>) -> Array<i64> {
-    var mark: Array<i64> = Array<i64>(256, 0)
-    var i = 0
-    while (i < len(src)) {
-        var lo = src[i]
-        var hi = src[i + 1]
-        if (lo < 0) { lo = 0 }
-        if (hi > 255) { hi = 255 }
-        var b = lo
-        while (b <= hi) {
-            mark[b] = 1
-            b = b + 1
-        }
-        i = i + 2
-    }
+// Sort the ranges and join the ones that overlap or touch, so that every
+// scalar belongs to one range and one instruction chain.
+fn rxNormalize(src: Array<i64>) -> Array<i64> {
     var out: Array<i64> = Array<i64>()
-    var runStart = -1
-    var k = 0
-    while (k < 256) {
-        if (mark[k] == 0) {
-            if (runStart < 0) { runStart = k }
-        } else {
-            if (runStart >= 0) {
-                out.push(runStart)
-                out.push(k - 1)
-                runStart = -1
+    var first = 0
+    while (true) {
+        // the range that starts lowest at or after `first`
+        var lo = -1
+        var hi = -1
+        var i = 0
+        while (i < len(src)) {
+            if (src[i + 1] >= first) {
+                var start = src[i]
+                if (start < first) { start = first }
+                if (lo < 0 || start < lo) {
+                    lo = start
+                    hi = src[i + 1]
+                }
+            }
+            i = i + 2
+        }
+        if (lo < 0) { break }
+        var grown = true
+        while (grown) {
+            grown = false
+            var k = 0
+            while (k < len(src)) {
+                if (src[k] <= hi + 1 && src[k + 1] > hi) {
+                    hi = src[k + 1]
+                    grown = true
+                }
+                k = k + 2
             }
         }
-        k = k + 1
-    }
-    if (runStart >= 0) {
-        out.push(runStart)
-        out.push(255)
+        out.push(lo)
+        out.push(hi)
+        first = hi + 1
     }
     return out
+}
+
+// Every scalar outside the normalized ranges.
+fn rxComplement(src: Array<i64>) -> Array<i64> {
+    var out: Array<i64> = Array<i64>()
+    var next = 0
+    var i = 0
+    while (i < len(src)) {
+        if (src[i] > next) {
+            out.push(next)
+            out.push(src[i] - 1)
+        }
+        next = src[i + 1] + 1
+        i = i + 2
+    }
+    if (next <= RX_MAX_SCALAR) {
+        out.push(next)
+        out.push(RX_MAX_SCALAR)
+    }
+    return out
+}
+
+// Byte `index` of the `width`-byte encoding of `cp`.
+fn rxEncodedByte(cp: i64, width: i64, index: i64) -> i64 {
+    var shift = (width - 1 - index) * 6
+    var bits = cp >> shift
+    if (index > 0) { return 128 | (bits & 63) }
+    if (width == 1) { return bits }
+    if (width == 2) { return 192 | bits }
+    if (width == 3) { return 224 | bits }
+    return 240 | bits
+}
+
+// Compile scalars lo..hi, all encoded in `width` bytes, into byte tests. Each
+// instruction still consumes one byte. A range whose tail bytes do not span
+// 80-BF is split until every piece is one test per byte.
+fn rxCompEncoded(c: RxC, lo: i64, hi: i64, width: i64, next: i64) -> i64 {
+    var tail = width - 1
+    while (tail > 0) {
+        var mask = (1 << (6 * tail)) - 1
+        if ((lo >> (6 * tail)) != (hi >> (6 * tail))) {
+            if ((lo & mask) != 0) {
+                var cut = lo | mask
+                var low = rxCompEncoded(c, lo, cut, width, next)
+                var high = rxCompEncoded(c, cut + 1, hi, width, next)
+                return rxEmit(c, OP_ALT, low, high, 0)
+            }
+            if ((hi & mask) != mask) {
+                var cut = hi - (hi & mask)
+                var low = rxCompEncoded(c, lo, cut - 1, width, next)
+                var high = rxCompEncoded(c, cut, hi, width, next)
+                return rxEmit(c, OP_ALT, low, high, 0)
+            }
+        }
+        tail = tail - 1
+    }
+    var target = next
+    var index = width - 1
+    while (index >= 0) {
+        var first = rxEncodedByte(lo, width, index)
+        var to = rxEncodedByte(hi, width, index)
+        if (index > 0 && first == 128 && to == 191) {
+            target = rxEmit(c, OP_CONT, target, -1, 0)
+        } else {
+            target = rxEmitRange(c, first, to, target)
+        }
+        index = index - 1
+    }
+    return target
+}
+
+// Compile one scalar range, split where the encoded width changes.
+fn rxCompScalars(c: RxC, lo: i64, hi: i64, next: i64) -> i64 {
+    var chain = -1
+    var first = lo
+    while (first <= hi) {
+        var width = 1
+        var last = 127
+        if (first > 65535) {
+            width = 4
+            last = RX_MAX_SCALAR
+        } else if (first > 2047) {
+            width = 3
+            last = 65535
+        } else if (first > 127) {
+            width = 2
+            last = 2047
+        }
+        if (last > hi) { last = hi }
+        var piece = rxCompEncoded(c, first, last, width, next)
+        if (chain < 0) { chain = piece }
+        else { chain = rxEmit(c, OP_ALT, chain, piece, 0) }
+        first = last + 1
+    }
+    return chain
 }
 
 // `.` expanded into the UTF-8 byte structure, so one instruction consumes one
@@ -898,7 +1000,7 @@ fn rxCompUni(c: RxC, uniIdx: i64, next: i64) -> i64 {
     return rxEmit(c, OP_UNICODE_RANGE, next, k1, uniIdx)
 }
 
-// Compile a character class into an ALT chain of byte tests.
+// Compile a character class into an ALT chain, one branch per scalar range.
 fn rxCompClass(t: RxAst, c: RxC, ci: i64, flags: i64, next: i64) -> i64 {
     var raw: Array<i64> = Array<i64>()
     var k = 0
@@ -913,17 +1015,17 @@ fn rxCompClass(t: RxAst, c: RxC, ci: i64, flags: i64, next: i64) -> i64 {
         }
         k = k + 1
     }
-    var eff = raw
-    if (t.clsNeg[ci] == 1) { eff = rxComplement(raw) }
+    var eff = rxNormalize(raw)
+    if (t.clsNeg[ci] == 1) { eff = rxComplement(eff) }
     if (len(eff) == 0) { return rxEmit(c, OP_FAIL, -1, -1, 0) }
     // build the chain back to front so each ALT can point at a known target
-    var n = len(eff) / 2
-    var chain = rxEmitRange(c, eff[(n - 1) * 2], eff[(n - 1) * 2 + 1], next)
-    var j = n - 2
+    var j = len(eff) - 2
+    var chain = rxCompScalars(c, eff[j], eff[j + 1], next)
+    j = j - 2
     while (j >= 0) {
-        var r = rxEmitRange(c, eff[j * 2], eff[j * 2 + 1], next)
+        var r = rxCompScalars(c, eff[j], eff[j + 1], next)
         chain = rxEmit(c, OP_ALT, r, chain, 0)
-        j = j - 1
+        j = j - 2
     }
     return chain
 }
@@ -949,7 +1051,7 @@ fn rxComp(t: RxAst, c: RxC, node: i64, flags: i64, next: i64) -> i64 {
                 return rxEmit(c, OP_ALT, i1, i2, 0)
             }
         }
-        return rxEmit(c, OP_BYTE, next, -1, ch)
+        return rxCompScalars(c, ch, ch, next)
     }
 
     if (op == AN_ANY) {

@@ -25,6 +25,8 @@ struct XrtChannelSelection {
     _Atomic(SelectionPhase) phase;
     uint64_t entropy;
     XrtChannelWinner foreign_winner;
+    /* The owner's own winner while its budget yield is parked. */
+    XrtChannelWinner decided;
     bool polled;
 };
 
@@ -633,6 +635,24 @@ static bool select_revoke(void *context) {
     return revoked;
 }
 
+/* The select is decided and its wakeup due, so nothing is left to revoke. */
+static bool select_decided_revoke(void *context) {
+    (void)context;
+    return false;
+}
+XR_FUNC bool xrt_channel_select_yield(XrtScheduler *sched, XrtChannelSelection *s, XrtChannelWinner winner) {
+    XrtTask *t = xrt_task_current(sched);
+    if (!t || s->fallback == XRT_CHANNEL_OTHERWISE || --t->budget) return false;
+    t->budget = XRT_TASK_BUDGET;
+    XrtTaskPark park = {0};
+    if (sched->disposing || xrt_sched_park_arm(sched, select_decided_revoke, s, &park) != XRT_MANAGED_OK) return false;
+    s->decided = winner;
+    t->yielded = true;
+    xrt_sched_unpark(sched, park);
+    return true;
+}
+XR_FUNC XrtChannelWinner xrt_channel_select_decided(const XrtChannelSelection *s) { return s->decided; }
+
 XR_FUNC XrtTaskWait xrt_channel_park_wait(XrtParkRevoke revoke, const void *context, uint32_t *origin) {
     *origin = 0;
     if (revoke == held_revoke) {
@@ -645,7 +665,7 @@ XR_FUNC XrtTaskWait xrt_channel_park_wait(XrtParkRevoke revoke, const void *cont
         *origin = wait->endpoint->queue->origin;
         return XRT_WAIT_RECEIVE;
     }
-    return revoke == select_revoke ? XRT_WAIT_SELECT : XRT_WAIT_PARKED;
+    return revoke == select_revoke || revoke == select_decided_revoke ? XRT_WAIT_SELECT : XRT_WAIT_PARKED;
 }
 
 XR_FUNC XrtManagedStatus xrt_channel_select_park(XrtScheduler *sched, XrtChannelSelection *s,

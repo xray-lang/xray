@@ -24,7 +24,7 @@ def vectors(source):
     rows = re.findall(r'^XIR_FLOAT_FORMAT\(64, UINT64_C\(0x([0-9a-f]{16})\), "([^"]+)"\)',
                       data.decode('ascii'), re.M)
     assert len(rows) == 290
-    return '\n'.join('{UINT64_C(0x' + bits + '),' + json.dumps(text) + '},' for bits, text in rows)
+    return ''.join('{UINT64_C(0x' + bits + '),' + json.dumps(text) + '},\n' for bits, text in rows)
 
 
 def adapter(public=False, cpp=False):
@@ -185,10 +185,6 @@ def main():
             flags = ['/nologo', *mode, '/W4', '/WX', '/utf-8', crt, '/O2',
                      '/I' + str(args.include), '/I' + str(work)]
             flags += _f64_options(args.compiler, args.kind)
-            if 'clang' not in args.compiler.name.lower():
-                # This input deliberately produces IEEE infinities and NaN by
-                # dividing by zero. Keep every other warning fatal.
-                flags += ['/wd4723']
             flags += ['/clang:-fno-lto'] if 'clang' in args.compiler.name.lower() else ['/GL-']
             if cpp: flags += ['/EHsc']
             return flags + sanitizer_flags

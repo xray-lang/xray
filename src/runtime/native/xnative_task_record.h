@@ -99,6 +99,8 @@ typedef struct XrtTaskCold {
      * scope's members. */
     XrtTaskScope *scope;
     XrtTask *member_next, **member_link;
+    /* The provides in force, innermost first, for the running task alone. */
+    XrtTaskProvide *provides;
 } XrtTaskCold;
 /* A task's record holds what a parked task needs: its state, scheduling
  * links, wakeup word and continuation, and the site that diagnostics name.

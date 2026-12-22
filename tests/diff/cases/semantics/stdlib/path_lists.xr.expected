@@ -1,0 +1,18 @@
+0  -> 
+2 [C:\bin][D:\tools] -> C:\bin;D:\tools
+3 [C:\bin][D:\a;b][E:\中文] -> C:\bin;"D:\a;b";E:\中文
+2 [C:\program; files][x] -> "C:\program; files";x
+3 [][a][] -> ;a;
+1 [] -> ""
+1 [C:\open;end] -> "C:\open;end"
+true
+0 
+2 [/bin][/usr/bin]
+4 [/bin][][x][]
+2 [/a;b]["c]
+true
+true
+2 b
+true
+false
+true

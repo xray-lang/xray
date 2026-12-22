@@ -238,7 +238,9 @@ fn test_replace() {
     var s = "hello world"
     expectEqual(s.replace("world", "xray"), "hello xray")
     expectEqual(s.replace("xyz", "abc"), "hello world")
-    expectEqual(s.replace("", "x"), "hello world")
+    var rejected = false
+    try { s.replace("", "x") } catch (e: StringPatternError) { rejected = true }
+    expectEqual(rejected, true)
     expectEqual("hello".replace("l", "L"), "heLlo")
     expectEqual("hello".replace("l", ""), "helo")
 }
@@ -249,7 +251,9 @@ fn test_replace_all() {
     expectEqual(s.replaceAll("-", "_"), "a_b_c_d")
     expectEqual("aaaa".replaceAll("aa", "X"), "XX")
     expectEqual("abc".replaceAll("b", ""), "ac")
-    expectEqual("abc".replaceAll("", "x"), "abc")
+    var rejected = false
+    try { "abc".replaceAll("", "x") } catch (e: StringPatternError) { rejected = true }
+    expectEqual(rejected, true)
 }
 
 // ===== repeat =====

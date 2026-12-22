@@ -41,8 +41,6 @@ PUBLIC_BINDING_PATTERNS = (
     # a compiler-owned call, so any quoted hint name in it is a revived builtin.
     (Path("src/shared/xr_core_intrinsic.def"),
      re.compile(r'["\'](?:likely|unlikely)["\']')),
-    (Path("src/app/lsp/xlsp_keywords.c"),
-     re.compile(r'["\'](?:likely|unlikely)["\']')),
     (Path("scripts/gen_api_inventory.py"),
      re.compile(r'["\'](?:likely|unlikely)["\']\s*:')),
 )

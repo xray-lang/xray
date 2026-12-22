@@ -271,7 +271,6 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
                 "regex",
                 "runtime",
                 "sys",
-                "test_yield",
                 "time",
             },
             set(binders),
@@ -285,8 +284,6 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
 
     def test_no_module_is_loaded_by_a_c_factory(self) -> None:
         """The loader is generic: no module may have a C factory written for it."""
-        loader = (ROOT / "src/module/xmodule.c").read_text(encoding="utf-8")
-        self.assertNotIn("xr_native_module_create_", loader)
         self.assertFalse(list(ROOT.glob("stdlib/*/*.c*")) and [
             path
             for path in ROOT.glob("stdlib/**/*.c")
@@ -324,20 +321,6 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "duplicate VM binding rows disagree"):
             stdlibgen.unique_vm_binding_entries([original, divergent])
 
-    def test_native_ref_projection_follows_signature_mode(self) -> None:
-        stdlibgen = load_stdlibgen(ROOT)
-        entries = stdlibgen.parse_defs(ROOT)
-        original = next(entry for entry in entries if entry.symbol == "crypto.__fillRandomBytes")
-        for name in (original.name, "__differentMutation"):
-            entry = dataclasses.replace(original, name=name)
-            generated = stdlibgen.emit_aot_methods([entry], [], [], [])
-            self.assertIn('"v", "r",', generated)
-            read_entry = dataclasses.replace(entry, signature="(bytes: Array<u8>): ()")
-            self.assertIn('"v", ".",', stdlibgen.emit_aot_methods([read_entry], [], [], []))
-            wrong_abi = dataclasses.replace(entry, arg_spec="s")
-            with self.assertRaisesRegex(SystemExit, "ref provider arguments require tagged storage"):
-                stdlibgen.emit_aot_methods([wrong_abi], [], [], [])
-
     def test_provider_requires_its_canonical_source_module(self) -> None:
         stdlibgen = load_stdlibgen(ROOT)
         entries = stdlibgen.parse_defs(ROOT)
@@ -362,12 +345,10 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
     def test_regex_object_and_literal_policy_are_source_owned(self) -> None:
         source = (ROOT / "stdlib/regex/regex.xr").read_text(encoding="utf-8")
         definitions = (ROOT / "stdlib/defs/core.def").read_text(encoding="utf-8")
-        canonicalizer = (ROOT / "src/frontend/canonical/xcanon.c").read_text(encoding="utf-8")
         self.assertIn("export final class Regex {", source)
         self.assertIn("init(pattern: string, flags: string", source)
         self.assertIn("fn rxParseFlags(", source)
         self.assertIn("this.prog = Array<i64>()", source)
-        self.assertIn('xr_ast_new_expr(ctx->session, "regex", "Regex"', canonicalizer)
         self.assertNotIn("class Regex {", definitions)
         self.assertNotIn("fn __regexNew {", definitions)
         self.assertNotIn("fn __regexParseFlags {", definitions)
@@ -440,7 +421,7 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
             "net.dial(host, port, net.DialOptions(remaining, true, protocols))",
             "net.negotiatedProtocol(live) != H2_ALPN",
             "net.setDeadline(live, deadline)",
-            "net.writeBytes(conn, ex.outbox)",
+            "net.writeBytes(conn, pending)",
             "net.readInto(conn, ref chunk, DEFAULT_MAX_FRAME_SIZE)",
             "net.close(conn)",
             "throw Http2Error.TlsUnavailable",

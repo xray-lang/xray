@@ -53,13 +53,11 @@ class FocusedSelectionTest(unittest.TestCase):
     def test_only_owned_exact_profiles_remain(self):
         self.assertEqual(set(runner.EXACT_PROFILES), {"infra"})
 
-    def test_requested_build_dir_matches_fast_tree_selection(self):
-        with mock.patch.dict(runner.os.environ, {}, clear=True), mock.patch.object(
-                runner.platform, "IS_WINDOWS", True):
+    def test_requested_build_dir_defaults_to_build_and_follows_the_environment(self):
+        with mock.patch.dict(runner.os.environ, {}, clear=True):
             self.assertEqual(runner.requested_build_dir().name, "build")
-        with mock.patch.dict(runner.os.environ, {"XR_FAST": "1"}, clear=True), \
-                mock.patch.object(runner.platform, "IS_WINDOWS", True):
-            self.assertEqual(runner.requested_build_dir().name, "build-fast-clang")
+        with mock.patch.dict(runner.os.environ, {"XR_BUILD_DIR": "other"}, clear=True):
+            self.assertEqual(runner.requested_build_dir().name, "other")
 
     def test_busy_build_tree_fails_before_runner_work(self):
         lease = mock.Mock()
@@ -203,8 +201,8 @@ class ProductionBuildPreflightTest(unittest.TestCase):
                 self.write_cache(omitted=(name,))
                 self.assertIn(f"missing CMake cache entry: {name}",
                               runner.production_build_identity_errors(self.build))
-        self.write_cache(duplicate="XR_STDLIB_FROM_FILE")
-        self.assertIn("duplicate CMake cache entry: XR_STDLIB_FROM_FILE",
+        self.write_cache(duplicate="CMAKE_BUILD_TYPE")
+        self.assertIn("duplicate CMake cache entry: CMAKE_BUILD_TYPE",
                       runner.production_build_identity_errors(self.build))
 
     def test_every_nonproduction_identity_dimension_is_rejected(self):
@@ -213,7 +211,6 @@ class ProductionBuildPreflightTest(unittest.TestCase):
             "relative source root": {"CMAKE_HOME_DIRECTORY": "."},
             "generator": {"CMAKE_GENERATOR": "Visual Studio 17 2022"},
             "build type": {"CMAKE_BUILD_TYPE": "Debug"},
-            "source stdlib": {"XR_STDLIB_FROM_FILE": "ON"},
             "ASan": {"ENABLE_ASAN": "ON"},
             "UBSan": {"ENABLE_UBSAN": "ON"},
             "TSan": {"ENABLE_TSAN": "ON"},
@@ -243,23 +240,6 @@ class ProductionBuildPreflightTest(unittest.TestCase):
                 refresh.assert_not_called()
                 build.assert_not_called()
                 ctest.assert_not_called()
-                execute.assert_not_called()
-
-    def test_product_tiers_reject_fast_configuration(self):
-        for tier in ("t2", "t3"):
-            with self.subTest(tier=tier), ExitStack() as stack:
-                stack.enter_context(mock.patch.dict(
-                    runner.os.environ, {"XR_FAST": "1"}, clear=True))
-                stack.enter_context(mock.patch.object(
-                    runner.sanitizer, "activate_windows_msvc_environment",
-                    return_value=True))
-                refresh = stack.enter_context(mock.patch.object(
-                    runner, "refresh_cmake_manifest"))
-                build = stack.enter_context(mock.patch.object(runner, "build_selected"))
-                execute = stack.enter_context(mock.patch.object(runner.subprocess, "call"))
-                self.assertEqual(runner._run_main(["t.py", tier]), 1)
-                refresh.assert_not_called()
-                build.assert_not_called()
                 execute.assert_not_called()
 
 

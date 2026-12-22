@@ -119,6 +119,12 @@ class Verdicts(unittest.TestCase):
                        if TRIGGER.search(generate(f"{SEED}:{i}:0").xray()))
         self.assertLess(len(shown), smallest)
 
+    def test_an_internal_check_reports_its_refusal(self):
+        errors = (b"compiler defect: Checked program rejected by LIR\nprogram: a.xr\n"
+                  b"a.xr:4:39: no lowering for value 7\nfunction: f (4), block: 1, instruction: 2\n")
+        self.assertEqual(lane.Harness.classify(-6, b"", errors), lane.Outcome("refused", "no lowering for value N"))
+        self.assertEqual(lane.Harness.classify(-6, b"", b"assertion failed\n").kind, "crash")
+
     def test_a_different_panic_is_a_failure(self):
         harness = lane.Outcome
         expected = harness("panic", "E0420", b"1\n")

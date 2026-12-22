@@ -6,14 +6,6 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_subdirectory(framework)
 include(${CMAKE_CURRENT_SOURCE_DIR}/core/identity_sha256.cmake)
 
-# Literal semantic vectors are derived independently of compiler libraries.
-add_test(NAME test_program_identity_vectors
-    COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/program/derive_identity_vectors.py
-        --output ${CMAKE_CURRENT_BINARY_DIR}/program-identity-vectors.json)
-
-set_tests_properties(test_program_identity_vectors PROPERTIES
-    LABELS "unit;semantic;program-identity;self-test")
-
 # ============================================================================
 # Macro for adding independent syntax and shared-kernel tests
 # ============================================================================
@@ -76,7 +68,6 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/cli/check_owner.cmake)
 
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/base/windows_path_owner.cmake)
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/cgen_bytes_owner.cmake)
 
 
 macro(add_xray_unit_test name source)
@@ -179,6 +170,25 @@ add_test(NAME lir_counters
         --report ${CMAKE_BINARY_DIR}/lir-counters.json)
 set_tests_properties(lir_counters PROPERTIES LABELS "unit;lir;regression" TIMEOUT 30)
 add_xray_python_unit_test(test_tsan_focused_runner test_tsan_focused.py)
+foreach(XRAY_LIBRARY_TEST aot_tests binary build_limits cache cli_failure_reports compile_error_runner platform_toolchain proc progress_timeout python_floor ratchet sanitizer scheduler test_profile workspace_report)
+    add_xray_python_unit_test(xraytest_${XRAY_LIBRARY_TEST} test_${XRAY_LIBRARY_TEST}.py)
+endforeach()
+if(WIN32)
+    add_xray_python_unit_test(xraytest_windows_owned_job test_windows_owned_job.py)
+endif()
+foreach(XRAY_SCRIPT_TEST test_path_prelude_projection release/test_stage_windows_gnu_runtime
+        stdlib/test_stdlib_full_xray_tooling stdlib/test_stdlib_legacy_oracle
+        stdlib/test_stdlib_source_provider_bridge)
+    get_filename_component(XRAY_SCRIPT_TEST_NAME ${XRAY_SCRIPT_TEST} NAME)
+    add_test(NAME ${XRAY_SCRIPT_TEST_NAME}
+        COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/${XRAY_SCRIPT_TEST}.py)
+    set_tests_properties(${XRAY_SCRIPT_TEST_NAME} PROPERTIES LABELS "unit;self-test" TIMEOUT 60)
+endforeach()
+add_executable(test_module_fingerprint_owner module/test_module_fingerprint_owner.c
+    ${CMAKE_SOURCE_DIR}/src/module/xmodule_fingerprint.c ${CMAKE_SOURCE_DIR}/src/base/xsha256.c)
+target_include_directories(test_module_fingerprint_owner PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test_module_fingerprint_owner COMMAND test_module_fingerprint_owner)
+set_tests_properties(test_module_fingerprint_owner PROPERTIES LABELS "unit;module")
 add_xray_python_unit_test(test_canonical_program_test_profile
     test_canonical_program_test_profile.py)
 
@@ -493,15 +503,6 @@ add_xray_unit_test(test_obj_header mem/test_obj_header.c)
 # The runtime half of `weak`, tested before any language
 # surface exists for it (W1 read-promotes, W5 definite clearing point).
 
-# The whole-heap traversal is validated against
-# heap->object_count before any cycle logic runs on top of it. The body is
-# compiled out unless XR_ENABLE_CYCLE_DETECTOR is on, so the test is a no-op
-# in a default build rather than a missing target.
-
-# The shared-domain scan (system-heap registry, dual-band trial
-# deletion, channel/task edges) plus per-domain metering. Same no-op-by-default
-# shape as the traversal test above.
-
 # These contract tests build only the low-level runtime modules. The focused
 # validation loop stays independent of the full compiler archive. Ownership
 # audit instrumentation is intentionally absent from release product archives.
@@ -742,31 +743,6 @@ set_source_files_properties(${XR_LEAF_PRODUCT_NATIVE_SOURCE}
 # artifact schema changes. It is intentionally excluded from normal builds and
 # is not a dependency of the runtime-only consumer below.
 
-# The manifest keeps this gate in exact expected-unsupported mode until both
-# backend owners explicitly activate their probe protocol.  Once active, the
-# same CTest invokes these existing executables and compares all four executor
-# records with the frozen Reference oracle. The AOT generated-C mode owns a
-# real strict-C11 compile and host-run; emitting or scanning C alone cannot
-# produce a qualifying record.
-
-add_test(NAME xr_program_allocation_native_self_test
-    COMMAND ${XRAY_PYTHON} -m unittest discover
-        -s ${CMAKE_SOURCE_DIR}/tests/lib/tests -p test_program_allocation_native.py)
-set_tests_properties(xr_program_allocation_native_self_test PROPERTIES
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-    LABELS "unit;aot;generated-c;allocation;self-test")
-
-add_test(NAME xr_program_coroutine_graph_native_self_test
-    COMMAND ${XRAY_PYTHON} -m unittest discover
-        -s ${CMAKE_SOURCE_DIR}/tests/lib/tests -p test_program_coroutine_graph_native.py)
-set_tests_properties(xr_program_coroutine_graph_native_self_test PROPERTIES
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-    LABELS "unit;aot;generated-c;coroutine;self-test")
-
-
-
-include(xir/atomic_native20.cmake)
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/array_generated.cmake)
 
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/xir/fixed_bytes.cmake)
@@ -787,22 +763,6 @@ include(${PROJECT_SOURCE_DIR}/tests/cli/csv_errors.cmake)
 # plus one exact XTP, which no single-module fixture can stand in for. The
 # writer is a CLI mode of the closure test rather than one of its cases, so it
 # produces the artifacts without running them.
-
-set(XR_XTP_FUZZ_EVIDENCE_SANITIZER release)
-if(ENABLE_SANITIZERS OR (ENABLE_ASAN AND ENABLE_UBSAN))
-    set(XR_XTP_FUZZ_EVIDENCE_SANITIZER asan-ubsan)
-elseif(ENABLE_TSAN)
-    set(XR_XTP_FUZZ_EVIDENCE_SANITIZER tsan)
-endif()
-add_test(
-    NAME test_xtp_fuzz_evidence_runner
-    COMMAND ${XRAY_PYTHON}
-        ${CMAKE_SOURCE_DIR}/tests/fuzz/test_run_xtp_fuzz_evidence.py
-)
-set_tests_properties(test_xtp_fuzz_evidence_runner PROPERTIES
-    LABELS "target-machine;vm;typed-plan;loader;fuzz"
-    PROCESSORS 1
-    TIMEOUT 30)
 
 add_xray_unit_test(test_fs_atomic os/test_fs_atomic.c)
 add_xray_unit_test(test_lock os/test_lock.c)
@@ -1290,83 +1250,38 @@ set_tests_properties(test_crypto_native_error_abi PROPERTIES
 )
 
 # ============================================================================
-# lsp/ — Language Server Protocol (conditional)
+# lsp/ — Language Server Protocol
 # ============================================================================
 
-if(XR_BUILD_LSP)
-    add_executable(test_lsp_json
-        lsp/test_lsp_json.c
-        ${CMAKE_SOURCE_DIR}/src/base/xjson.c
-        ${CMAKE_SOURCE_DIR}/src/base/xutf8.c
-    )
-    target_include_directories(test_lsp_json PRIVATE
-        ${CMAKE_SOURCE_DIR}/src/base
-    )
-    add_test(NAME test_lsp_json COMMAND test_lsp_json)
+add_executable(test_lsp_json
+    lsp/test_lsp_json.c
+    ${CMAKE_SOURCE_DIR}/src/base/xjson.c
+    ${CMAKE_SOURCE_DIR}/src/base/xutf8.c
+)
+target_include_directories(test_lsp_json PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/base
+)
+add_test(NAME test_lsp_json COMMAND test_lsp_json)
 
-    add_executable(test_lsp_stdlib
-        lsp/test_lsp_stdlib.c
-        ${CMAKE_SOURCE_DIR}/src/app/lsp/xlsp_stdlib.c
-    )
-    target_include_directories(test_lsp_stdlib PRIVATE
-        ${XRAY_COMMON_INCLUDES}
-        ${CMAKE_SOURCE_DIR}/src/app/lsp
-    )
-    add_test(NAME test_lsp_stdlib COMMAND test_lsp_stdlib)
-    add_test(NAME test_lsp_stdlib_generator COMMAND ${XRAY_PYTHON} -B -X utf8
-        ${CMAKE_CURRENT_SOURCE_DIR}/lsp/test_gen_stdlib_types.py)
-    set_tests_properties(test_lsp_stdlib_generator PROPERTIES LABELS "unit;lsp;metadata" TIMEOUT 30)
+add_executable(test_lsp_stdlib
+    lsp/test_lsp_stdlib.c
+    ${CMAKE_SOURCE_DIR}/src/app/lsp/xlsp_stdlib.c
+)
+target_include_directories(test_lsp_stdlib PRIVATE
+    ${XRAY_COMMON_INCLUDES}
+    ${CMAKE_SOURCE_DIR}/src/app/lsp
+)
+add_test(NAME test_lsp_stdlib COMMAND test_lsp_stdlib)
+add_test(NAME test_lsp_stdlib_generator COMMAND ${XRAY_PYTHON} -B -X utf8
+    ${CMAKE_CURRENT_SOURCE_DIR}/lsp/test_gen_stdlib_types.py)
+set_tests_properties(test_lsp_stdlib_generator PROPERTIES LABELS "unit;lsp;metadata" TIMEOUT 30)
 
-    file(GLOB LSP_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/app/lsp/*.c)
-    list(FILTER LSP_SOURCES EXCLUDE REGEX "\\.inc\\.c$")
-    list(REMOVE_ITEM LSP_SOURCES
-        ${CMAKE_SOURCE_DIR}/src/app/lsp/xlsp_main.c
-        ${CMAKE_SOURCE_DIR}/src/app/lsp/xlsp_source_query.c
-        ${CMAKE_SOURCE_DIR}/src/app/lsp/xlsp_source_navigation.c
-        ${CMAKE_SOURCE_DIR}/src/app/lsp/xlsp_source_workspace.c
-        ${CMAKE_SOURCE_DIR}/src/app/lsp/xlsp_source_request.c
-        ${CMAKE_SOURCE_DIR}/src/app/lsp/xlsp_source_code_lens.c
-        ${CMAKE_SOURCE_DIR}/src/app/lsp/xlsp_source_syntax.c
-        ${CMAKE_SOURCE_DIR}/src/app/lsp/xlsp_source_buffer.c
-        ${CMAKE_SOURCE_DIR}/src/app/lsp/xlsp_source_open.c
-        ${CMAKE_SOURCE_DIR}/src/app/lsp/xlsp_document_store.c)
-    # Module-graph authority is shared with CLI source commands and is not part
-    # of xray_core. Production xray already links these sources; full-source
-    # LSP unit binaries must name them as well.
-    list(APPEND LSP_SOURCES
-        ${CMAKE_SOURCE_DIR}/src/app/cli/xcli_fs.c
-        ${CMAKE_SOURCE_DIR}/src/app/cli/xcli_output.c)
-
-    # The full-source LSP tests exercise the same Windows CRT-pipe adapters as
-    # the production server; keep them enabled on every host.
-
-    add_test(NAME test_lsp_protocol_transcript
-        COMMAND ${XRAY_PYTHON}
-            ${CMAKE_SOURCE_DIR}/tests/lsp/test_protocol_transcript.py
-            --xray $<TARGET_FILE:xray>
-    )
-    set_tests_properties(test_lsp_protocol_transcript PROPERTIES TIMEOUT 20)
-
-endif()
-
-# ============================================================================
-# dap/ — Debug Adapter Protocol (conditional)
-# ============================================================================
-
-if(XR_ENABLE_DAP_SESSION_TESTS)
-    add_subdirectory(dap/current)
-    add_executable(test_dap_server
-        dap/test_dap_server.c
-        ${CMAKE_SOURCE_DIR}/src/base/xjson.c
-        ${CMAKE_SOURCE_DIR}/src/base/xutf8.c
-    )
-    target_include_directories(test_dap_server PRIVATE
-        ${CMAKE_SOURCE_DIR}/src/base
-        ${CMAKE_SOURCE_DIR}/src/app/dap
-    )
-    add_test(NAME test_dap_server COMMAND test_dap_server)
-
-endif()
+add_test(NAME test_lsp_protocol_transcript
+    COMMAND ${XRAY_PYTHON}
+        ${CMAKE_SOURCE_DIR}/tests/lsp/test_protocol_transcript.py
+        --xray $<TARGET_FILE:xray>
+)
+set_tests_properties(test_lsp_protocol_transcript PROPERTIES TIMEOUT 20)
 
 # ============================================================================
 # mcp/ — MCP protocol, tools, resources, prompts
@@ -1588,9 +1503,6 @@ cmake_language(DEFER CALL xray_prepend_windows_asan_runtime_to_directory_tests)
 # All production consumers still use the same fresh core. Only these two
 # exact owners receive the test allocator; no production test-mode branch.
 
-add_test(NAME test_callable52_wire_encoder
-    COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/plan/derive_callable52_wire.py)
-
 # Exercise the original publication obligation against actual Source owners.
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/xir/channel_endpoints.cmake)
@@ -1616,7 +1528,6 @@ include(module/module_graph_logical_source.cmake)
 
 
 
-include(xir/source_shadow_function.cmake)
 
 
 
@@ -1749,8 +1660,6 @@ if(WIN32)
     add_subdirectory(xir/lsp_selection)
     add_subdirectory(xir/lsp_format)
     add_subdirectory(xir/lsp_imports)
-    add_subdirectory(xir/lsp_links)
-    add_subdirectory(xir/lsp_rename)
 endif()
 
 add_executable(test_lsp_document_store xir/test_lsp_document_store.c)
@@ -1796,8 +1705,6 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/xir/source_dependencies.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/xir/json_syntax.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/xir/json_parse_error.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/module/json_dependencies.cmake")
-include("${CMAKE_CURRENT_LIST_DIR}/xir/json_scalar_object.cmake")
-include("${CMAKE_CURRENT_LIST_DIR}/xir/json_integer_object.cmake")
 
 
 
@@ -1869,27 +1776,17 @@ add_subdirectory(frontend/nosuspend_type)
 
 include("${CMAKE_CURRENT_LIST_DIR}/xir/lsp_document_position/CMakeLists.txt")
 include(xir/lsp_reexports/CMakeLists.txt)
-include(xir/source_calls/CMakeLists.txt)
-include(xir/lsp_calls/CMakeLists.txt)
-include(xir/lsp_scope/CMakeLists.txt)
-include(xir/source_types/CMakeLists.txt)
 include(xir/lsp_types/CMakeLists.txt)
 include(xir/lsp_alias_spans/CMakeLists.txt)
 
-include(xir/source_cancel/CMakeLists.txt)
 include(xir/lsp_source_task/CMakeLists.txt)
 include(xir/lsp_json_clone/CMakeLists.txt)
 
 include(xir/lsp_hierarchy_task/CMakeLists.txt)
 
-include(xir/lsp_semantic_task/CMakeLists.txt)
-include(xir/lsp_links_task/CMakeLists.txt)
-include(xir/lsp_navigation_admission/CMakeLists.txt)
 
 include(xir/lsp_call_syntax/CMakeLists.txt)
 
-include(xir/lsp_signature_task/CMakeLists.txt)
-include(xir/lsp_parameter_task/CMakeLists.txt)
 
 include(xir/lsp_envelope/CMakeLists.txt)
 
@@ -1908,8 +1805,6 @@ include("${CMAKE_CURRENT_LIST_DIR}/xir/lsp_rename_task/CMakeLists.txt")
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/xir/lsp_parse_diagnostics/CMakeLists.txt")
 
-include("${CMAKE_CURRENT_SOURCE_DIR}/xir/lsp_diagnostic_publication/CMakeLists.txt")
-include("${CMAKE_CURRENT_SOURCE_DIR}/xir/lsp_document_owner/CMakeLists.txt")
 
 include("${CMAKE_CURRENT_LIST_DIR}/xir/lsp_completion_resolve/CMakeLists.txt")
 
@@ -1922,7 +1817,6 @@ add_subdirectory(xir/p11_array_observe)
 add_subdirectory(xir/p11_ref_closure_source)
 add_subdirectory(xir/p11_struct_observe)
 add_subdirectory(xir/p11_materialization)
-add_subdirectory(xir/p11_import)
 add_subdirectory(xir/parameter_names)
 add_subdirectory(xir/enum_key_domain)
 add_subdirectory(xir/data_union)

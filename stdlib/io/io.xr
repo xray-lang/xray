@@ -425,7 +425,7 @@ fn _requireDir(path: Path) throws(Failure) {
 // change what ".." means behind a link.
 export fn mkdirp(path: Path) throws(Failure) {
     const raw = path.raw
-    const windows = pathutil.sep == "\\"
+    const windows = pathutil.separator() == "\\"
     const prefix = pathlex.root(raw, windows)
     if (!prefix.valid || prefix.end == len(raw)) {
         _requireDir(path)
@@ -446,7 +446,7 @@ export fn mkdirp(path: Path) throws(Failure) {
 // can take the name in between. The os module decides where.
 fn _tempRoot() -> string {
     const root = os.tempDir().raw
-    const windows = pathutil.sep == "\\"
+    const windows = pathutil.separator() == "\\"
     const prefix = pathlex.root(root, windows)
     var end = len(root)
     while (end > prefix.end && pathlex.separator(root.slice(end - 1, end), windows, prefix.verbatim)) {

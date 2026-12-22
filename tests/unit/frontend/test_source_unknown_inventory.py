@@ -125,7 +125,6 @@ class SourceUnknownInventoryTest(unittest.TestCase):
             "src/xir/xxir_source.c",
             "src/shared/xnative_declarations.inc.c",
             "src/shared/xprelude_source.inc.c",
-            "src/module/xprelude_runtime.c",
             "stdlib/prelude/builtin_symbols.def",
             "stdlib/types/coroutine.xr",
             "scripts/gen_api_inventory.py",

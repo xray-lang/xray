@@ -1,0 +1,46 @@
+// Search path lists: which spellings each platform reads, and that writing the
+// entries back reads the same, or is refused.
+import path
+import "std/path/posix" as posix
+import "std/path/windows" as windows
+
+fn windowsList(text: string) {
+    const entries = windows.splitList(text)
+    var shown: Array<string> = []
+    for (entry in entries) { shown.push("[" + entry.raw + "]") }
+    const written = windows.joinList(entries)!
+    const again = windows.splitList(written)
+    assert(len(again) == len(entries))
+    for (i in 0..len(entries)) { assert(again[i].raw == entries[i].raw) }
+    print("${len(entries)} ${shown.join("")} -> ${written}")
+}
+
+fn posixList(text: string) {
+    const entries = posix.splitList(text)
+    var shown: Array<string> = []
+    for (entry in entries) { shown.push("[" + entry.raw + "]") }
+    assert(posix.joinList(entries)! == text)
+    print("${len(entries)} ${shown.join("")}")
+}
+
+windowsList("")
+windowsList("C:\\bin;D:\\tools")
+windowsList("C:\\bin;\"D:\\a;b\";E:\\中文")
+windowsList("C:\\pro\"gram; f\"iles;x")
+windowsList(";a;")
+windowsList("\"\"")
+windowsList("\"C:\\open;end")
+print(windows.joinList([windows.from("a\"b")]) == null)
+
+posixList("")
+posixList("/bin:/usr/bin")
+posixList("/bin::x:")
+posixList("/a;b:\"c")
+print(posix.joinList([posix.from("a:b")]) == null)
+print(posix.joinList([posix.from("")]) == null)
+
+const native = path.splitList(path.joinList([path.from("a"), path.from("b")])!)
+print("${len(native)} ${native[1].raw}")
+print(path.isSeparator('/'))
+print(path.isSeparator('x'))
+for (c in path.separator()) { print(path.isSeparator(c)) }

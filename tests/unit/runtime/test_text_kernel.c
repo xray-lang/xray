@@ -343,6 +343,29 @@ static void test_f64_display(void) {
     }
 }
 
+/* Every pair of boundaries is reached from the other in both directions, over
+ * texts long enough to mix whole words with single bytes at each alignment. */
+static void test_scalar_seek(void) {
+    static const uint8_t pattern[] = {
+        0x41, 0xc3, 0xa9, 0xe4, 0xb8, 0xad, 0xf0, 0x9f, 0x99, 0x82, 0x00, 0x65, 0xcc, 0x81,
+    };
+    uint8_t bytes[14 * 7 + 40];
+    for (size_t shift = 0; shift < 9; ++shift) {
+        size_t size = shift, count = 0, boundaries[sizeof(bytes) + 1];
+        memset(bytes, 'a', sizeof(bytes));
+        for (size_t repeat = 0; repeat < 7; ++repeat, size += sizeof(pattern)) memcpy(bytes + size, pattern, sizeof(pattern));
+        size += 31 - shift;
+        for (size_t offset = 0; offset < size; ++offset)
+            if ((bytes[offset] & 0xc0) != 0x80) boundaries[count++] = offset;
+        boundaries[count] = size;
+        for (size_t from = 0; from <= count; ++from)
+            for (size_t to = 0; to <= count; ++to)
+                REQUIRE((to < from ? xr_text_scalar_backward(bytes, boundaries[from], from - to) :
+                    xr_text_scalar_forward(bytes, size, boundaries[from], to - from)) == boundaries[to]);
+    }
+    REQUIRE(xr_text_scalar_forward(bytes, 0u, 0u, 0u) == 0u && xr_text_scalar_backward(bytes, 0u, 0u) == 0u);
+}
+
 static void test_scalar_ranges(void) {
     /* A, e-acute, CJK, supplementary emoji, NUL, e, combining acute. */
     static const uint8_t bytes[] = {
@@ -379,6 +402,7 @@ static void test_scalar_ranges(void) {
 }
 
 int main(void) {
+    test_scalar_seek();
     test_scalar_ranges();
     test_utf8_admission();
     test_rune_admission_and_encoding();

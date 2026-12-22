@@ -75,12 +75,36 @@ static XrtManagedStatus search_extent(const XrtStringBacking *text, const XrtStr
         return XRT_MANAGED_OVERFLOW;
     return XRT_MANAGED_OK;
 }
-static size_t scalar_offset(const XrtStringBacking *text, size_t index) {
-    if (text->length == text->runes || index == text->runes) return index == text->runes ? text->length : index;
-    size_t offset = 0;
-    bool found = xr_string_core_utf8_rune_at(text->bytes, text->length, index, NULL, &offset);
-    XR_CHECK(found, "an admitted scalar index has a byte boundary");
+/* A scalar ordinal and the byte offset where that scalar begins. */
+typedef struct ScalarBoundary { size_t scalar, offset; } ScalarBoundary;
+/* A boundary closer than this to a known one is cheaper to find again than to
+ * publish to other readers of the String. */
+enum { SCALAR_BOUNDARY_STEP = 32 };
+static void scalar_boundary_record(const XrtStringBacking *text, ScalarBoundary at) {
+    if (text->length > UINT32_MAX) return;
+    atomic_store_explicit(&((XrtStringBacking *)text)->cached_boundary, (uint64_t)at.scalar << 32 | at.offset, memory_order_relaxed);
+}
+/* Finds a scalar from the nearest boundary among the start, the end, the last
+ * recorded one and `known`. Reading a String front to back or back to front
+ * therefore visits each byte once in all, not once for every read. */
+static size_t scalar_offset_near(const XrtStringBacking *text, size_t index, ScalarBoundary known) {
+    if (text->length == text->runes) return index;
+    uint64_t cached = atomic_load_explicit(&((XrtStringBacking *)text)->cached_boundary, memory_order_relaxed);
+    ScalarBoundary choices[] = {{0, 0}, {text->runes, text->length}, {(size_t)(cached >> 32), (size_t)(uint32_t)cached}, known};
+    ScalarBoundary from = choices[0];
+    size_t distance = index;
+    for (size_t i = 1; i < sizeof(choices) / sizeof(choices[0]); ++i) {
+        size_t away = choices[i].scalar > index ? choices[i].scalar - index : index - choices[i].scalar;
+        if (away < distance) { distance = away; from = choices[i]; }
+    }
+    const uint8_t *bytes = (const uint8_t *)text->bytes;
+    size_t offset = from.scalar > index ? xr_text_scalar_backward(bytes, from.offset, distance) :
+        xr_text_scalar_forward(bytes, text->length, from.offset, distance);
+    if (distance >= SCALAR_BOUNDARY_STEP) scalar_boundary_record(text, (ScalarBoundary){index, offset});
     return offset;
+}
+static size_t scalar_offset(const XrtStringBacking *text, size_t index) {
+    return scalar_offset_near(text, index, (ScalarBoundary){0, 0});
 }
 XR_FUNCDEF XrtManagedStatus xrt_string_backing_counts(const XrtStringBacking *text, size_t *bytes, size_t *runes) {
     XRT_PROVEN(text && bytes && runes, "String counts have a source and destinations");
@@ -118,7 +142,11 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_index_of(const XrtStringBacking *
     if (!search->length) { *output = start; return XRT_MANAGED_OK; }
     size_t offset = scalar_offset(text, (size_t)start);
     ptrdiff_t found = xr_string_core_index_of(text->bytes + offset, text->length - offset, search->bytes, search->length);
-    *output = found < 0 ? -1 : start + (int64_t)xr_text_scalar_count((const uint8_t *)text->bytes + offset, (size_t)found);
+    if (found < 0) { *output = -1; return XRT_MANAGED_OK; }
+    size_t skipped = xr_text_scalar_count((const uint8_t *)text->bytes + offset, (size_t)found);
+    if (text->length != text->runes && skipped >= SCALAR_BOUNDARY_STEP)
+        scalar_boundary_record(text, (ScalarBoundary){(size_t)start + skipped, offset + (size_t)found});
+    *output = start + (int64_t)skipped;
     return XRT_MANAGED_OK;
 }
 XR_FUNCDEF XrtManagedStatus xrt_string_backing_last_index_of(const XrtStringBacking *text,
@@ -134,8 +162,9 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_rune_at(const XrtStringBacking *t
     XRT_PROVEN(text && output, "a rune read has a source and destination");
     if (index < 0 || (uint64_t)index >= text->runes) return XRT_MANAGED_BOUNDS;
     uint32_t rune = 0;
-    bool found = xr_string_core_utf8_rune_at(text->bytes, text->length, (size_t)index, &rune, NULL);
-    XR_CHECK(found, "a cached admitted scalar exists");
+    size_t offset = scalar_offset(text, (size_t)index);
+    XR_CHECK(offset < text->length, "an admitted scalar index has a byte boundary");
+    (void)xr_string_core_utf8_decode(text->bytes + offset, text->length - offset, &rune);
     *output = rune;
     return XRT_MANAGED_OK;
 }
@@ -164,7 +193,8 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_slice_create(
     const XrtBackingTypes *types, const XrtStringBacking *text, int64_t start, int64_t end, XrtManagedHeader **empty) {
     XRT_PROVEN(text && types && types->string, "a String slice has bound types and a source");
     if (start < 0 || end < start || (uint64_t)end > text->runes) return XRT_MANAGED_BOUNDS;
-    size_t first = scalar_offset(text, (size_t)start), last = scalar_offset(text, (size_t)end);
+    size_t first = scalar_offset(text, (size_t)start);
+    size_t last = scalar_offset_near(text, (size_t)end, (ScalarBoundary){(size_t)start, first});
     return string_bytes_create(types, text->bytes + first, last - first, (size_t)(end - start), empty);
 }
 XR_FUNCDEF XrtManagedStatus xrt_string_backing_repeat_create(
@@ -323,6 +353,7 @@ static XrtManagedStatus string_append_grow(XrtManagedHeader **growable, const Xr
     XrtStringBacking *value = (XrtStringBacking *)storage;
     /* A newly allocated or resized object has no readers until publication. */
     atomic_init(&value->cached_hash, 0);
+    if (!resized) atomic_init(&value->cached_boundary, 0);
     XR_CHECK(value->capacity == capacity, "String growth charges its actual complete capacity");
     if (!resized && prefix) memcpy(value->bytes, left->bytes, prefix);
     if (right->length) memcpy(value->bytes + prefix, right->bytes, right->length);

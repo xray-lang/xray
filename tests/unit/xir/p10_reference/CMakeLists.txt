@@ -301,6 +301,5 @@ foreach(storage_kind IN ITEMS array array-const)
 
 endforeach()
 
-include("${CMAKE_CURRENT_LIST_DIR}/string_builder_source.cmake")
 
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/library_inventory")

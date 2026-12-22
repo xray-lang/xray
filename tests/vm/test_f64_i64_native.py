@@ -176,8 +176,8 @@ def main():
             language = ['/std:c++17'] if cpp else native_c11_options(args.compiler, driver=args.kind)
             values = ['/nologo',*language,'/W4','/WX','/utf-8',crt,'/O2']
             values += ['/clang:-fno-lto'] if 'clang' in args.compiler.name.lower() else ['/GL-']
-            # Match the CLI's IEEE contract, including literal division by zero.
-            values += ['/clang:-ffp-contract=off'] if 'clang' in args.compiler.name.lower() else ['/fp:precise','/wd4723']
+            # Match the CLI's IEEE contract.
+            values += ['/clang:-ffp-contract=off'] if 'clang' in args.compiler.name.lower() else ['/fp:precise']
             if cpp:values += ['/EHsc']
             return values + sanitizer_flags
         return ['-std=c++17' if cpp else '-std=c11','-Wall','-Wextra','-Werror','-pedantic','-O2','-fno-lto',

@@ -1076,9 +1076,10 @@ static void swapped_backedge(void) {
             OK(xr_lir_block_at(output.module, function, b, &block));
             OK(xr_lir_block_view(output.module, block, &bv));
             OK(xr_lir_instruction_view(output.module, block, bv.instruction_count - 1, &term));
-            if (term.op != XR_LIR_BR || term.edges[0].target >= block.id || bv.parameter_count != 3)
+            if (term.op != XR_LIR_BR || term.edges[0].target >= block.id)
                 continue;
-            CHECK(!checked && term.edges[0].argument_count == 3);
+            OK(xr_lir_block_view(output.module, (XrLirBlock){output.module, function.id, term.edges[0].target}, &bv));
+            CHECK(!checked && bv.parameter_count == 3 && term.edges[0].argument_count == 3);
             CHECK(term.edges[0].arguments[0] == bv.parameters[1]);
             CHECK(term.edges[0].arguments[1] == bv.parameters[0]);
             CHECK(term.edges[0].arguments[2] != bv.parameters[2]);

@@ -8,7 +8,7 @@ name: Nightly
 #                           scenarios that exposed STATUS_HEAP_CORRUPTION
 #                           on Win11 in May 2026
 #   - fuzz-smoke          : short coverage-guided libFuzzer runs of the
-#                           four tests/fuzz harnesses
+#                           tests/fuzz harnesses
 #
 # Nightly failures are actionable signals. The Linux MSan lane remains
 # informational because GitHub-hosted Ubuntu runners do not provide an
@@ -218,15 +218,10 @@ jobs:
           path: tests/tmp/win11_coro/failures.log
 
   # ---------------------------------------------------------------------------
-  # 4. libFuzzer smoke (lexer / parser / stdlib data / XTP decoder)
+  # 4. libFuzzer smoke (lexer / parser / stdlib data)
   #
-  # The four harnesses in tests/fuzz have shipped with a documented build recipe
-  # and a 45-file seed corpus for some time, and nothing has ever run them:
-  # grepping .github/ for "fuzz" matched no workflow line before this job. Only
-  # fuzz_xtp_decode had any automation at all, and only in its FUZZ_STANDALONE
-  # shape -- tests/unit registers it as the ctest test_xtp_fuzz_entry, which
-  # walks a fixed 26-entry mutation matrix and never invokes libFuzzer. The
-  # coverage-guided form of all four is new here.
+  # tests/fuzz ships three harnesses with a seed corpus; this job is the only
+  # place that runs them.
   #
   # This job depends on the global instrumentation that ENABLE_FUZZING now turns
   # on (see the ENABLE_FUZZING block in CMakeLists.txt). Previously the
@@ -292,12 +287,12 @@ jobs:
           -DCMAKE_C_COMPILER=clang
           -DCMAKE_CXX_COMPILER=clang++
 
-      # Only the four harnesses, not the whole project: nothing else in the
+      # Only the harnesses, not the whole project: nothing else in the
       # tree needs to link libFuzzer.
       - name: Build harnesses
         run: >-
           cmake --build build-fuzz -j
-          --target fuzz_lexer fuzz_parser fuzz_stdlib_data fuzz_xtp_decode
+          --target fuzz_lexer fuzz_parser fuzz_stdlib_data
 
       - name: Fuzz
         run: |
@@ -340,19 +335,10 @@ jobs:
           }
 
           # Every harness runs even after one fails, so a first red night
-          # reports all four results instead of only the earliest crash.
+          # reports every result instead of only the earliest crash.
           run_one fuzz_lexer       lexer       4096 60
           run_one fuzz_parser      parser      4096 60
           run_one fuzz_stdlib_data stdlib_data 4096 60
-          # fuzz_xtp_decode builds a full valid XTP artifact and runs two decode
-          # paths per input, so -max_len is 256x larger and each execution costs
-          # vastly more: measured at ~2 exec/s locally, against ~280 exec/s for
-          # fuzz_parser. 120s buys it a few hundred executions, so treat this
-          # one as an exercise of the decode paths rather than as search -- the
-          # deterministic coverage comes from the test_xtp_fuzz_entry ctest.
-          # Doubling the time here would not change that; persisting a corpus
-          # across nights is what would.
-          run_one fuzz_xtp_decode  xtp         1048576 120
 
           {
             echo "### libFuzzer smoke"
@@ -363,7 +349,7 @@ jobs:
 
           exit "$status"
 
-      # always(), not failure(): the fuzz step runs all four harnesses and only
+      # always(), not failure(): the fuzz step runs every harness and only
       # reports at the end, and libFuzzer can leave useful artifacts (slow-unit,
       # oom) on runs that still exit 0. if-no-files-found=ignore keeps a clean
       # night from warning.

@@ -15,9 +15,9 @@ static bool source_string_bytes_call(SourceContext *ctx,AstNode *node,SourceValu
     const XrNativeMemberDeclaration *member,SourceValue *value);
 static bool source_string_value_reference(SourceContext *ctx,AstNode *node,
     const XrNativeMemberDeclaration *member,XrXirType result);
-static bool source_string_split_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
+static bool source_string_pattern_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
     const XrNativeMemberDeclaration *member,SourceValue *output);
-static bool source_string_value_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
+static bool source_string_copy_bytes_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
     const XrNativeMemberDeclaration *member,SourceValue *value);
 static bool source_string_declaration(SourceContext *ctx) {
     if (ctx->string_declaration) return true;
@@ -216,13 +216,13 @@ static bool source_string_call(SourceContext *ctx, AstNode *node, SourceValue re
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (member && member->operation==XR_NATIVE_OPERATION_STRING_RUNES)
         return source_string_runes_call(ctx,node,receiver,member,value);
-    if (member && member->operation==XR_NATIVE_OPERATION_STRING_SPLIT)
-        return source_string_split_call(ctx,node,receiver,member,value);
+    if (member && (member->operation==XR_NATIVE_OPERATION_STRING_SPLIT ||
+        member->operation==XR_NATIVE_OPERATION_STRING_REPLACE || member->operation==XR_NATIVE_OPERATION_STRING_REPLACE_ALL))
+        return source_string_pattern_call(ctx,node,receiver,member,value);
     if (member && member==xr_native_declaration_member(native,"bytes"))
         return source_string_bytes_call(ctx,node,receiver,member,value);
-    if (member && (member->operation==XR_NATIVE_OPERATION_STRING_COPY_BYTES ||
-        member->operation==XR_NATIVE_OPERATION_STRING_REPLACE || member->operation==XR_NATIVE_OPERATION_STRING_REPLACE_ALL))
-        return source_string_value_call(ctx,node,receiver,member,value);
+    if (member && member->operation==XR_NATIVE_OPERATION_STRING_COPY_BYTES)
+        return source_string_copy_bytes_call(ctx,node,receiver,member,value);
     if (member && (member->operation==XR_NATIVE_OPERATION_STRING_TO_STRING ||
         member->operation==XR_NATIVE_OPERATION_STRING_REPEAT))
         return source_string_owned_call(ctx,node,receiver,member,value);

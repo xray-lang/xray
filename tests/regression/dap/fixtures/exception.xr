@@ -1,7 +1,0 @@
-// DAP test fixture: exception breakpoint test
-
-enum DapErr { Test { message: string } }
-
-var x = 1
-throw DapErr.Test { message: "test error" }
-print("should not reach here")

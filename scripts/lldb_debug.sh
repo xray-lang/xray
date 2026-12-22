@@ -9,7 +9,7 @@
 #   1. Configures lldb signal handling properly
 #   2. Supports --bt mode for quick crash diagnosis
 
-BUILD=${XRAY_BUILD:-build-release}
+BUILD=${XRAY_BUILD:-build}
 XRAY="$BUILD/xray"
 
 if [ ! -f "$XRAY" ]; then

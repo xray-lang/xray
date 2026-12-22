@@ -22,7 +22,6 @@ subset, while claiming the same lane name. It also had no reference from
 CMakeLists or CI: dead code that could only rot.
 
 Environment overrides:
-    XR_ASAN_PROFILE       full (default), xir, or xir-decimal
     XR_ASAN_JOBS          parallel build/test jobs (default: all cores)
     XR_ASAN_BUILD_DIR     ASan build directory (default: build-asan)
     XR_ASAN_CTEST_REGEX   unit test name regex (default: ^test_)
@@ -50,8 +49,7 @@ def _bootstrap() -> None:
 
 
 _bootstrap()
-from xraytest import buildlock, platform, proc, sanitizer, workspace  # noqa: E402
-import canonical_program_test_profile as canonical_profile  # noqa: E402
+from xraytest import buildlock, platform, proc, sanitizer  # noqa: E402
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 LANE = "asan_focused"
@@ -79,97 +77,11 @@ ASAN_OPTIONS = ("detect_leaks=0:abort_on_error=1:symbolize=1:"
                 "strict_string_checks=1:detect_stack_use_after_return=1")
 UBSAN_OPTIONS = "print_stacktrace=1:halt_on_error=1"
 
-XIR_TESTS = (
-    "test_xir_stages",
-    "test_xir_effects",
-    "test_xir_effects_source",
-    "test_xir_allocations",
-    "test_xir_execution",
-    "test_xir_emit",
-    "test_xir_native",
-    "test_xir_calls",
-    "test_xir_emit_calls",
-    "test_xir_call_native",
-    "test_xir_values",
-    "test_xir_value_allocations",
-    "test_xir_emit_strings",
-    "test_xir_string_native",
-    "test_xir_string_vm",
-    "test_xir_instances",
-    "test_xir_emit_program",
-    "test_xir_program_vm",
-    "test_xir_program_correspondence",
-    "test_xir_program_native",
-    "test_xir_emit_output",
-    "test_xir_output_vm",
-    "test_xir_output_native",
-    "test_xir_output_status",
-    "test_xir_source",
-    "test_xir_source_native",
-    "test_xir_source_admission",
-    "test_xir_source_allocations",
-    "test_xir_source_mixed",
-    "test_xir_checked",
-    "test_xir_checked_allocations",
-    "test_xir_packet_vm",
-    "test_xir_generics",
-    "test_xir_source_generics",
-    "test_xir_source_query",
-    "test_xir_source_arrays",
-    "test_xir_array_packet_vm",
-    "test_xir_source_floats",
-    "test_xir_float_packet_vm",
-    "test_xir_source_float_native",
-    "test_xir_source_float_mixed",
-    "test_xir_locals",
-    "test_xir_local_native",
-    "test_xir_panic_source",
-    "test_xir_panic_native",
-    "test_xir_panic_mixed",
-    "test_xir_panic_carrier",
-    "test_xir_assert_condition",
-    "test_xir_assert_condition_native",
-    "test_xir_assert_panics",
-    "test_xir_assert_panics_native",
-    "test_xir_equal_values",
-    "test_xir_assert_equal",
-    "test_xir_assert_equal_native",
-)
-
-XIR_CTESTS = XIR_TESTS + (
-    "test_xir_panic_carrier_fatal",
-    "test_xir_panic_carrier_wire_vector",
-    "test_xir_assert_condition_wire_vector",
-    "test_xir_assert_panics_allocations",
-    "test_xir_assert_panics_wire_vector",
-    "test_xir_binder_wire_vectors",
-    "test_xir_assert_equal_allocations",
-    "test_xir_assert_equal_existing_fixture",
-    "test_xir_equal_builtin_probe",
-    "test_xir_assert_equal_wire_vector",
-    "test_xir_equal_wire_migration",
-)
-
-EXACT_PROFILES = {
-    "xir": (XIR_CTESTS, XIR_TESTS),
-}
-
-EXACT_PROFILES["xir-decimal"] = tuple(
-    items + ("test_parser", "test_parser_recoverable", "test_mono",
-             "test_formatter_strings", "test_fmt_roundtrip")
-    for items in EXACT_PROFILES["xir"]
-)
-
 USAGE = """usage: run_asan_focused.py [-h|--help]
 
-Run the configured ASan+UBSan lane. Select its bounded profile and build tree
-with XR_ASAN_PROFILE and XR_ASAN_BUILD_DIR; all execution settings are explicit
+Run the ASan+UBSan lane. Select its build tree with XR_ASAN_BUILD_DIR; all execution settings are explicit
 environment variables documented in this module's header.
 
-XR_ASAN_PROFILE choices:
-    xir                   partial XIR preflight
-    xir-decimal           partial XIR and decimal frontend preflight
-    full                  complete qualifying lane (default)
 """
 
 
@@ -202,65 +114,20 @@ def compile_workload(log, xray: Path, main: Path, label: str,
         out.unlink(missing_ok=True)
 
 
-def verify_exact_execution(report: Path, expected_names: tuple[str, ...], profile_name: str,
-                           log) -> bool:
-    """Prove a sanitizer preflight ran its shared exact CTest set."""
-    try:
-        executed = canonical_profile.executed_ctest_names(report)
-    except canonical_profile.InventoryError as error:
-        log(f"{profile_name} execution inventory invalid: {error}", error=True)
-        return False
-    actual = set(executed)
-    expected = set(expected_names)
-    if actual == expected and len(executed) == len(expected_names):
-        return True
-    for name in sorted(expected - actual):
-        log(f"{profile_name} test was not executed: {name}", error=True)
-    for name in sorted(actual - expected):
-        log(f"unexpected {profile_name} test executed: {name}", error=True)
-    return False
-
-
 def _run_main(argv: list[str]) -> int:
     log = sanitizer.LaneLog(LANE)
-    profile = os.environ.get("XR_ASAN_PROFILE", "full")
-    exact_profile = EXACT_PROFILES.get(profile)
-    if profile != "full" and exact_profile is None:
-        log(f"unknown XR_ASAN_PROFILE={profile!r}", error=True)
-        return 1
     jobs = sanitizer.default_jobs("XR_ASAN_JOBS")
     build_dir = PROJECT_DIR / os.environ.get("XR_ASAN_BUILD_DIR", "build-asan")
     timeout = platform.env_timeout("XR_ASAN_TIMEOUT", 3600)
-    build_targets: tuple[str, ...] = ()
 
     ctest_regex = os.environ.get("XR_ASAN_CTEST_REGEX", "^test_")
     ctest_exclude = os.environ.get("XR_ASAN_CTEST_EXCLUDE", DEFAULT_CTEST_EXCLUDE)
     serial_regex = os.environ.get("XR_ASAN_CTEST_SERIAL_REGEX", DEFAULT_SERIAL_REGEX)
     diff_regex = os.environ.get("XR_ASAN_DIFF_REGEX", DEFAULT_DIFF_REGEX)
 
-    exact_tests: tuple[str, ...] = ()
-    if exact_profile is not None:
-        exact_tests, build_targets = exact_profile
-        conflicting = tuple(
-            name
-            for name in (
-                "XR_ASAN_BUILD_TARGETS",
-                "XR_ASAN_CTEST_REGEX",
-                "XR_ASAN_CTEST_EXCLUDE",
-                "XR_ASAN_CTEST_SERIAL_REGEX",
-                "XR_ASAN_DIFF_REGEX",
-            )
-            if name in os.environ
-        )
-        if conflicting:
-            log(f"{profile} profile owns its exact inventory; remove overrides: " +
-                ", ".join(conflicting), error=True)
-            return 1
-        ctest_regex = canonical_profile.ctest_regex(exact_tests)
-        ctest_exclude = ""
-    elif "XR_ASAN_BUILD_TARGETS" in os.environ:
+    if "XR_ASAN_BUILD_TARGETS" in os.environ:
         log(
-            "full profile owns the complete build inventory; "
+            "this lane builds everything; "
             "XR_ASAN_BUILD_TARGETS is not allowed",
             error=True,
         )
@@ -280,15 +147,8 @@ def _run_main(argv: list[str]) -> int:
     os.environ["XRAY_STDLIB_PATH"] = str(PROJECT_DIR / "stdlib")
 
     log(f"ROOT={PROJECT_DIR}")
-    log(f"profile={profile} build dir={build_dir.name} jobs={jobs}")
-    if exact_profile is not None:
-        log("PARTIAL preflight: this does not qualify the full asan_focused lane")
-    if build_targets:
-        log(f"build targets={' '.join(build_targets)}")
+    log(f"build dir={build_dir.name} jobs={jobs}")
 
-    # Load the stdlib from source: compiler checks must not depend on completing
-    # the separate embedded-bytecode bootstrap. Pin the option so cache reuse
-    # cannot silently change the compiler being measured.
     c_compiler = "clang-cl" if platform.IS_WINDOWS else "clang"
     cxx_compiler = "clang-cl" if platform.IS_WINDOWS else "clang++"
     resolved_c_compiler = Path(sanitizer.resolve_compiler_command(c_compiler)).as_posix()
@@ -298,7 +158,6 @@ def _run_main(argv: list[str]) -> int:
         sanitizer_flags=(
             "ENABLE_ASAN=ON",
             "ENABLE_UBSAN=ON",
-            "XR_STDLIB_FROM_FILE=ON",
         ),
         # clang-cl's ASan runtime interposes the release UCRT allocator.  A
         # Debug-profile build that links ucrtbased.dll instead reports false
@@ -308,11 +167,9 @@ def _run_main(argv: list[str]) -> int:
         extra_cache=("CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL",),
         c_compiler=c_compiler,
         cxx_compiler=cxx_compiler,
-        targets=build_targets,
         verify_cache_contains=(
             "ENABLE_ASAN=ON",
             "ENABLE_UBSAN=ON",
-            "XR_STDLIB_FROM_FILE=ON",
             "CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL",
             f"CMAKE_C_COMPILER={resolved_c_compiler}",
             f"CMAKE_CXX_COMPILER={resolved_cxx_compiler}",
@@ -327,10 +184,7 @@ def _run_main(argv: list[str]) -> int:
     xray = build_dir / platform.exe_name("xray")
     if not sanitizer.configure(spec, PROJECT_DIR, jobs, timeout, log):
         return 1
-    if exact_profile is not None:
-        log(f"incrementally building exact {profile} sanitizer targets")
-    else:
-        log("incrementally building the complete ASan/UBSan tree")
+    log("incrementally building the complete ASan/UBSan tree")
     # Ninja, not the CLI timestamp, owns target-level dependency freshness.
     # Invoking it on every run is cheap when current and cannot omit changed
     # tests, scripts, generated inputs, or deleted dependencies from the gate.
@@ -341,50 +195,16 @@ def _run_main(argv: list[str]) -> int:
     if problem:
         log(problem, error=True)
         return 1
-    if profile == "full" and not (xray.is_file() and os.access(xray, os.X_OK)):
+    if not (xray.is_file() and os.access(xray, os.X_OK)):
         log(f"ASan xray binary not found at {xray}", error=True)
         return 1
 
-    if exact_profile is not None:
-        listing = proc.run(["ctest", "-N", "-R", canonical_profile.ctest_regex(exact_tests)],
-                           cwd=build_dir)
-        if not listing.ok:
-            log(f"could not enumerate {profile} preflight tests", error=True)
-            sanitizer.write_console(sys.stderr, listing.combined_text())
-            return 1
-        registered = set(canonical_profile.listed_ctest_names(
-            listing.stdout.decode("utf-8", "replace")))
-        expected = set(exact_tests)
-        if registered != expected:
-            for name in sorted(expected - registered):
-                log(f"{profile} preflight test missing: {name}", error=True)
-            for name in sorted(registered - expected):
-                log(f"unexpected {profile} preflight test: {name}", error=True)
-            return 1
-
     log(f"running unit tests (regex: {ctest_regex}, exclude: {ctest_exclude})")
-    if exact_profile is not None:
-        with workspace.Workspace("xray_asan_ctest_evidence") as evidence:
-            report = evidence.path("ctest.xml")
-            result = sanitizer.ctest(
-                build_dir, include=ctest_regex, exclude=ctest_exclude,
-                jobs=jobs, timeout_each=300, timeout=timeout, junit=report
-            )
-            if not result.ok:
-                sanitizer.write_console(sys.stdout, result.combined_text())
-                return 1
-            if not verify_exact_execution(report, exact_tests, profile, log):
-                return 1
-    else:
-        result = sanitizer.ctest(build_dir, include=ctest_regex, exclude=ctest_exclude,
-                                 jobs=jobs, timeout_each=300, timeout=timeout)
-        if not result.ok:
-            sanitizer.write_console(sys.stdout, result.combined_text())
-            return 1
-
-    if exact_profile is not None:
-        log(f"PASS ({len(exact_tests)} exact preflight tests; full lane not run)")
-        return 0
+    result = sanitizer.ctest(build_dir, include=ctest_regex, exclude=ctest_exclude,
+                             jobs=jobs, timeout_each=300, timeout=timeout)
+    if not result.ok:
+        sanitizer.write_console(sys.stdout, result.combined_text())
+        return 1
 
     log(f"running subprocess-sensitive unit tests serially (regex: {serial_regex})")
     if sanitizer.ctest_has_match(build_dir, serial_regex):

@@ -60,8 +60,9 @@ class NativeDeclarations(unittest.TestCase):
         header, members = schema.parse_source(source, self.prelude)
         self.assertEqual(header[:3], (12, 'i64', ()))
         executable = [m for m in members if m.operation != 'NONE']
-        self.assertEqual(len(executable), 24)
+        self.assertEqual(len(executable), 25)
         self.assertEqual(next(m for m in members if m.name == 'tryParse').operation, 'I64_TRY_PARSE')
+        self.assertEqual([(m.operation, m.error) for m in members if m.name == 'parse'], [('I64_PARSE', 'NumberParseError')])
         self.assertTrue({m.name for m in members}.isdisjoint({'toF64', 'sqrt', 'pow'}))
         self.assertEqual(next(m for m in members if m.name == 'toBigInt').operation, 'NONE')
         for changed in [source.replace('wrappingAdd(other: i64)', 'wrappingAdd(other: f64)'),
@@ -144,7 +145,7 @@ class NativeDeclarations(unittest.TestCase):
         header, members = schema.parse_source(source, self.prelude)
         self.assertEqual(header[:3], (13, 'f64', ()))
         admitted = [m for m in members if m.operation != 'NONE']
-        self.assertEqual({m.name for m in admitted}, {'tryParse', 'toString'})
+        self.assertEqual({m.name for m in admitted}, {'parse', 'tryParse', 'toString'})
         member = next(m for m in admitted if m.operation == 'F64_TRY_PARSE')
         self.assertEqual((member.name, member.operation, member.static, member.lowered,
                           member.allocation, member.failures, member.ownership),
@@ -266,7 +267,8 @@ class NativeDeclarations(unittest.TestCase):
             self.assertEqual(member.allocation, 'may_heap' if member.name in {'repeat','copyBytes','replace','replaceAll','slice','fromUtf8','fromRune','join','split','runes'} else 'no_heap')
             self.assertEqual(member.failures, {'indexOf':'bounds,limit','lastIndexOf':'limit','toString':'retain','repeat':'allocation,retain,limit','copyBytes':'allocation,retain,limit','replace':'allocation,retain,limit','replaceAll':'allocation,retain,limit','slice':'bounds,allocation,retain,limit','fromRune':'allocation,retain,limit','join':'allocation,retain,limit','fromUtf8':'utf8,allocation,retain,limit','split':'allocation,retain,limit','runes':'allocation,retain,limit'}.get(member.name,'none'))
             self.assertEqual(member.static, member.name in {'fromUtf8', 'fromRune', 'join'})
-            self.assertEqual(member.error, {'fromUtf8':'Utf8Error','split':'StringPatternError'}.get(member.name,'Never'))
+            self.assertEqual(member.error, {'fromUtf8':'Utf8Error','split':'StringPatternError',
+                                            'replace':'StringPatternError','replaceAll':'StringPatternError'}.get(member.name,'Never'))
         self.assertNotIn('xr_native_def_string[]', embed.render(ROOT / 'stdlib/types'))
         for before, after in [('struct string', 'class string'), ('id=2', 'id=1'),
                               ('struct string {', 'struct string<T> {'),
@@ -303,7 +305,12 @@ class NativeDeclarations(unittest.TestCase):
                               ('throws(Utf8Error)', 'throws(StringPatternError)'),
                               ('runes() -> Iterator<rune>', 'runes() -> Iterator<i64>'),
                               ('split(separator: string)', 'split(separator: i64)'),
-                              ('throws(StringPatternError)', 'throws(Utf8Error)')]:
+                              ('split(separator: string) throws(StringPatternError)',
+                               'split(separator: string) throws(Utf8Error)'),
+                              ('replace(search: string, replacement: string) throws(StringPatternError)',
+                               'replace(search: string, replacement: string)'),
+                              ('replaceAll(search: string, replacement: string) throws(StringPatternError)',
+                               'replaceAll(search: string, replacement: string) throws(Utf8Error)')]:
             with self.subTest(before=before), self.assertRaises(ValueError):
                 schema.parse_source(source.replace(before, after), self.prelude)
 
@@ -480,7 +487,7 @@ class StringBuilder {
                     self.assertNotEqual(target.stat().st_mtime_ns, expected[relative][1], relative)
 
     def test_scalar_complete_contracts_and_fail_closed_mutations(self):
-        for stem, identity, total, admitted in [('f64',13,4,2),('bool',14,2,2),('rune',15,6,6)]:
+        for stem, identity, total, admitted in [('f64',13,4,3),('bool',14,3,3),('rune',15,6,6)]:
             source = (ROOT / 'stdlib/types' / (stem+'.xr')).read_text(encoding='utf-8')
             header, members = schema.parse_source(source, self.prelude)
             self.assertEqual((identity,stem,()),header[:3])
@@ -491,6 +498,8 @@ class StringBuilder {
             ('f64','FLOAT_TO_STRING allocation=may_heap','FLOAT_TO_STRING allocation=no_heap'),
             ('f64','FLOAT_TO_STRING','UNKNOWN_OPERATION'),
             ('bool','toString() -> string','toString() -> bool'),
+            ('f64',' throws(NumberParseError)',''),
+            ('bool','throws(NumberParseError)','throws(Utf8Error)'),
             ('rune','toUInt32() -> u32','toUInt32() -> i64'),
             ('rune','toString() -> string','ref toString() -> string'),
             ('rune','isWhitespace() -> bool','isWhitespace() -> i64'),
@@ -1043,17 +1052,11 @@ class OsProcessLeafDeclarations(unittest.TestCase):
         self.assertEqual(owners, {('os', 'internal')})
 
     def test_process_leaves_have_no_legacy_provider(self):
-        from stdlibgen import unique_vm_binding_entries, emit_aot_methods, emit_driver_metadata, emit_provider_aot_sources, parse_def_metadata
+        from stdlibgen import unique_vm_binding_entries
         bound = unique_vm_binding_entries(self.declarations)
         for row in self.declarations:
             if row.name in self.leaves:
                 self.assertNotIn(row, bound)
-        entries, constants, _, _, enums, _, native_classes, *_ = parse_def_metadata(ROOT)
-        without = [row for row in entries if row.name not in self.leaves]
-        self.assertEqual(emit_aot_methods(entries, constants, enums, native_classes),
-                         emit_aot_methods(without, constants, enums, native_classes))
-        self.assertEqual(emit_driver_metadata(entries, constants), emit_driver_metadata(without, constants))
-        self.assertEqual(emit_provider_aot_sources(entries), emit_provider_aot_sources(without))
 
     def test_complete_contract_is_required(self):
         for name in self.leaves:
@@ -1118,7 +1121,7 @@ class PathCurrentDirectoryDeclarations(unittest.TestCase):
         cls.declarations = parse_defs(ROOT)
 
     def test_owned_path_query_has_no_legacy_provider(self):
-        from stdlibgen import unique_vm_binding_entries, emit_aot_methods, emit_driver_metadata, emit_provider_aot_sources, parse_def_metadata
+        from stdlibgen import unique_vm_binding_entries
         lines, rows = schema.render_path_host_facts(self.declarations)
         getcwd, = [row for row in rows if 'XR_NATIVE_CALLABLE_PATH_GETCWD,' in row]
         self.assertIn('&xr_native_path_getcwd,', getcwd)
@@ -1126,12 +1129,6 @@ class PathCurrentDirectoryDeclarations(unittest.TestCase):
         self.assertIn('XR_NATIVE_TERM_STRING', declaration)
         row = next(r for r in self.declarations if r.module == 'path' and r.name == '__getcwd')
         self.assertNotIn(row, unique_vm_binding_entries(self.declarations))
-        entries, constants, _, _, enums, _, native_classes, *_ = parse_def_metadata(ROOT)
-        without = [r for r in entries if not (r.module == 'path' and r.name == '__getcwd')]
-        self.assertEqual(emit_aot_methods(entries, constants, enums, native_classes),
-                         emit_aot_methods(without, constants, enums, native_classes))
-        self.assertEqual(emit_driver_metadata(entries, constants), emit_driver_metadata(without, constants))
-        self.assertEqual(emit_provider_aot_sources(entries), emit_provider_aot_sources(without))
 
     def test_exact_path_query_mutations_are_rejected(self):
         row = next(r for r in self.declarations if r.module == 'path' and r.name == '__getcwd')

@@ -174,7 +174,7 @@ SKIP_DIR_NAMES = {
 }
 GENERATED_METADATA_FILES = {
     Path("src/frontend/analyzer/xanalyzer_builtins_generated.h"),
-    Path("src/app/lsp/xlsp_stdlib_generated.inc"),
+    Path("src/app/lsp/xlsp_stdlib_generated.inc.c"),
     Path("src/app/mcp/xmcp_knowledge_generated.c"),
 }
 NATIVE_PROVIDER_DIR_PREFIXES = (

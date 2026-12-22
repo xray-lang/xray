@@ -72,7 +72,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         members = [entry for entry in entries if entry["kind"] != "type"]
         self.assertEqual(len(members), 4)
         admitted = [entry for entry in members if entry["xir_admitted"]]
-        self.assertEqual(len(admitted), 2)
+        self.assertEqual(len(admitted), 3)
         member = next(m for m in admitted if m["operation"] == "F64_TRY_PARSE")
         self.assertEqual((member["name"], member["kind"], member["operation"],
                           member["allocation"], member["ownership"]),
@@ -265,7 +265,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         entries = inventory.collect_native_types(ROOT)
         cases = (("Map", 10, 13, "struct"), ("Set", 11, 15, "struct"),
                  ("i64", 12, 26, "class"), ("f64", 13, 4, "class"),
-                 ("bool", 14, 2, "class"), ("rune", 15, 6, "class"))
+                 ("bool", 14, 3, "class"), ("rune", 15, 6, "class"))
         for name, identity, member_count, kind in cases:
             with self.subTest(name=name):
                 rows = [row for row in entries if row["namespace"] == name]

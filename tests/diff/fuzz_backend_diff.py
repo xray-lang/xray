@@ -66,6 +66,8 @@ NOT_REDUCED = ("twin-error", "timeout")
 PANIC = re.compile(rb"\[Uncaught Panic\] (E\d{4})")
 POSITION = re.compile(r"^.*?\.xr:(\d+):(\d+)(-\d+:\d+)?: ")
 C_ERROR = re.compile(r"\berror(?: C\d+)?: (.*)")
+# A build with internal checks aborts where a release build reports the refusal.
+REJECTED = re.compile(rb"compiler defect: Checked program rejected by LIR\r?\nprogram: [^\n]*\n([^\n]*)\n")
 
 
 @dataclass(frozen=True)
@@ -208,7 +210,10 @@ class Harness:
             return Outcome("timeout")
         if status == 0:
             return Outcome("ok", errors.decode("utf-8", "replace").strip(), output)
-        if status < 0 or status > 128:
+        rejected = REJECTED.match(errors)
+        if rejected:
+            errors = rejected.group(1)
+        elif status < 0 or status > 128:
             return Outcome("crash", f"status {status}", output)
         panic = PANIC.search(errors)
         if panic:

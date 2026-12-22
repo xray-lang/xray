@@ -11,7 +11,7 @@ export final class ContextKey<T: Sendable> implements Sendable {
 }
 
 // A snapshot of the bindings a task sees, made by Context.current() and
-// applied by provide (...context). The field owns the captured binding chain.
+// applied by provide (...context). The field owns the captured bindings.
 export final class Context implements Sendable {
     private const _chain: i64
 

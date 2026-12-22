@@ -428,6 +428,6 @@ static void elide_project(void *context, uint32_t block, uint32_t ordinal,
 
 XR_FUNC XrLirStatus xr_lir_owner_elide(const XrLirModule *input, XrLirModule **output) {
     Elide c = {0};
-    const XrLirCopyPlan plan = {&c, elide_begin, elide_keep, elide_project, elide_end, NULL, NULL, NULL, elide_omit_parameter};
+    const XrLirCopyPlan plan = {&c, elide_begin, elide_keep, elide_project, elide_end, NULL, NULL, NULL, elide_omit_parameter, NULL};
     return xr_lir_internal_copy(input, output, &plan);
 }

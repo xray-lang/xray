@@ -85,12 +85,10 @@ static const XrCliOptionSpec deps_options[] = {
     {"list", 'l', XR_CLI_VALUE_NONE, false, false, NULL, "Simple list format"},
     XR_CLI_OPT_END};
 
-#ifdef XR_HAS_DAP
 static const XrCliOptionSpec dap_options[] = {
     {"stdio",0,XR_CLI_VALUE_NONE,false,false,NULL,"Serve current DAP on stdin/stdout"},
     {"port",0,XR_CLI_VALUE_INT,false,false,"PORT","Serve current DAP on loopback TCP (0 chooses a port)"},
     XR_CLI_OPT_END};
-#endif
 static const XrCliOptionSpec empty_options[] = {XR_CLI_OPT_END};
 static const XrCliOptionSpec toolchain_options[] = {
     {"provider", 0, XR_CLI_VALUE_STRING, false, false, "PROVIDER", "Probe provider selector"},
@@ -143,9 +141,7 @@ static XrCliCommandSpec cli_commands[] = {
      test_options, 0, -1, false, false, NULL, NULL, 0},
     {"check", "Syntax check", NULL, check_options, 0, -1, false, false, NULL, NULL, 0},
     {"fmt", "Format source code", NULL, fmt_options, 0, -1, false, false, NULL, NULL, 0},
-#ifdef XR_HAS_DAP
     {"dap","Temporarily unavailable",NULL,dap_options,0,0,false,false,NULL,NULL,0},
-#endif
     /* Artifact commands */
     {"build", "Compile to a native binary", NULL, build_options, 1, 1, false, false, NULL, NULL, 0},
 

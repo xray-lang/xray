@@ -100,7 +100,8 @@ class TombstoneGateTest(unittest.TestCase):
 
     def test_no_ceiling_allows_any_size(self):
         self._write("a", "b", "c")
-        self.assertEqual(runner.tombstone_gate(self.path, [], None), 0)
+        verdicts = [_verdict(name, Status.FAIL.value, "x") for name in "abc"]
+        self.assertEqual(runner.tombstone_gate(self.path, verdicts, None), 0)
 
     def test_skipped_tombstone_is_not_declared_resolved(self):
         # A tombstoned case that did not run has not been shown to pass.

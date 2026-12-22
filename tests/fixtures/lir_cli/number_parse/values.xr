@@ -1,0 +1,14 @@
+// Each text goes through the three parse functions. A failure names its reason:
+// only integer text that fits the grammar can be out of range.
+fn show(text: string) {
+    try { print("i64", i64.parse(text)) } catch (e: NumberParseError) { print("i64", e, "[" + text + "]") }
+    try { print("f64", f64.parse(text)) } catch (e: NumberParseError) { print("f64", e) }
+    try { print("bool", bool.parse(text)) } catch (e: NumberParseError) { print("bool", e) }
+}
+fn both(a: string, b: string) throws(NumberParseError) -> i64 { return i64.parse(a) + i64.parse(b) }
+const texts = ["42", " -7\n", "+9223372036854775807", "9223372036854775808", "-9223372036854775808", "-9223372036854775809",
+    "99999999999999999999999999", "99999999999999999999.0", "1e30", "1E3", "", " ", "+", "0x10", "12abc", "true", " false ", "TRUE", "1.5", "nan"]
+for (t in texts) { show(t) }
+print(try! both("1", "2"))
+try { print(both("1", "x")) } catch (e) { print("caught", e) }
+print(try! i64.parse("5") * 2)

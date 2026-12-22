@@ -155,7 +155,7 @@ static void atomic_channel_pair(void) {
     OK(xrt_module_begin(state, 0));
     XrtManagedHeader *values[] = {pair.sender, pair.receiver};
     XrtModuleRef *tx = NULL, *rx = NULL;
-    OK(xrt_module_initialize_channel_i64_pair(state, 0, values, sizeof(values)));
+    OK(xrt_module_initialize_channel_pair(state, 0, values, sizeof(values)));
     OK(xrt_module_ready(state, 0));
     xrt_managed_drop(pair.sender);
     xrt_managed_drop(pair.receiver);

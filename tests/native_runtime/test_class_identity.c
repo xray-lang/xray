@@ -519,6 +519,74 @@ static void task_binding_ownership(XrtBillingOwner *billing,XrtManagedHeader *ke
     CHECK(after.bytes==before.bytes && after.blocks==before.blocks);
 }
 
+/* Follows random pushes, spreads and pops with plain arrays of the bound
+ * values. Each change first fails at every allocation it makes, and a failed
+ * change must leave every binding as it was. */
+enum { MAP_KEYS = 40, MAP_DEPTH = 24, MAP_STEPS = 600 };
+typedef struct {
+    XrtManagedHeader *bound[MAP_DEPTH + 1][MAP_KEYS];
+    uint32_t depth;
+} BindingModel;
+static void check_binding_model(XrtScheduler *scheduler,XrtManagedHeader **keys,const BindingModel *model) {
+    for (uint32_t i=0;i<MAP_KEYS;++i) {
+        XrtManagedHeader *expected=model->bound[model->depth][i];
+        CHECK(xrt_sched_binding_lookup(scheduler,keys[i])==(expected ? expected : keys[i]));
+    }
+}
+static void task_binding_map(XrtBillingOwner *billing,XrtManagedOps *ops) {
+    const XrtBillingStats empty=xrt_billing_owner_stats(billing);
+    XrtManagedHeader *keys[MAP_KEYS]={0};
+    for (int64_t i=0;i<MAP_KEYS;++i) {
+        const Payload value={i};
+        OK(xrt_class_create(ops,&value,&keys[i]));
+    }
+    XrtValueRoot values={0};
+    XrtScheduler scheduler={.values=&values,.billing=billing};
+    OK(xrt_sched_init(&scheduler));
+    BindingModel model={0};
+    XrtManagedHeader *kept[MAP_KEYS]={0};
+    int64_t snapshot=0;
+    uint32_t random=1;
+    for (uint32_t step=0;step<MAP_STEPS;++step) {
+        random=random*1664525u+1013904223u;
+        uint32_t choice=(random>>24)%8u,key=(random>>8)%MAP_KEYS,box=(random>>16)%MAP_KEYS;
+        if (choice<3u && model.depth) {
+            OK(xrt_sched_binding_pop(&scheduler));
+            --model.depth;
+        } else if (choice==3u) {
+            xrt_task_context_release(snapshot);
+            snapshot=xrt_sched_context_capture(&scheduler);
+            xrt_task_context_retain(snapshot);
+            memcpy(kept,model.bound[model.depth],sizeof(kept));
+        } else if (model.depth<MAP_DEPTH) {
+            bool spread=choice==4u;
+            XrtManagedStatus status=XRT_MANAGED_OOM;
+            for (size_t allowed=0;status==XRT_MANAGED_OOM;++allowed) {
+                xrt_billing_owner_fail_after(billing,allowed);
+                status=spread ? xrt_sched_binding_spread(&scheduler,snapshot) :
+                    xrt_sched_binding_push(&scheduler,keys[key],keys[box]);
+                xrt_billing_owner_fail_after(billing,SIZE_MAX);
+                if (status==XRT_MANAGED_OOM) check_binding_model(&scheduler,keys,&model);
+            }
+            OK(status);
+            memcpy(model.bound[model.depth+1],model.bound[model.depth],sizeof(model.bound[0]));
+            ++model.depth;
+            if (!spread) model.bound[model.depth][key]=keys[box];
+            for (uint32_t i=0;spread && i<MAP_KEYS;++i) if (kept[i]) model.bound[model.depth][i]=kept[i];
+        }
+        check_binding_model(&scheduler,keys,&model);
+    }
+    /* What is still provided goes with the scheduler, the snapshot after it. */
+    xrt_sched_dispose(&scheduler);
+    xrt_task_context_release(snapshot);
+    for (uint32_t i=0;i<MAP_KEYS;++i) {
+        CHECK(xr_signed_rc_read(&keys[i]->references)==1);
+        xrt_managed_drop(keys[i]);
+    }
+    const XrtBillingStats after=xrt_billing_owner_stats(billing);
+    CHECK(after.bytes==empty.bytes && after.blocks==empty.blocks);
+}
+
 /* Binding identical image bytes twice creates two independent nominal classes. */
 static void worker_key_image_identity(XrtBillingOwner *billing,XrtManagedFrame *frame) {
     XrtValueImageType types[3]={rows[0],rows[1],rows[2]};
@@ -752,6 +820,7 @@ static void inline_class_append(void) {
     XrtManagedHeader *second = slot_owner(frame, SECOND);
     XrtManagedHeader *subclass = slot_owner(frame, DERIVED);
     task_binding_ownership(billing,first,second);
+    task_binding_map(billing,base.ops);
     suspended_binding_lifetime(billing,first,second,false);
     suspended_binding_lifetime(billing,first,second,true);
     CHECK(!xrt_class_backing_matches(subclass, base.plan));

@@ -230,7 +230,7 @@ if ($SkipBuildTools) {
     # them straight to the VS installer. ARM64 host needs x86.x64 cross
     # tools to emit real x64 binaries. installPath is left at the
     # default ("C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools")
-    # so win_build.sh's hard-coded vcvars path stays valid.
+    # so win_pd_test.sh's hard-coded vcvars path stays valid.
     $vsArgs = @(
         '--override',
         '--quiet --wait --norestart --nocache ' +
@@ -286,5 +286,5 @@ Write-Host @"
 
 3. First sync + build:
 
-       ./scripts/win_build.sh
+       ./scripts/win_pd_test.sh
 "@

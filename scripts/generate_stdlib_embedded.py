@@ -103,27 +103,15 @@ def derive_binder_modules(root: Path) -> set[str]:
 
 
 def source_descriptors(
-    entries: list[tuple[str, Path, bytes]], native_only: list[str], binder_modules: set[str]
-) -> list[tuple[str, str | None, bool]]:
-    source_names = {name for name, _path, _data in entries}
-    overlap = source_names & set(native_only)
-    if overlap:
-        raise RuntimeError(
-            "modules declared native-only also have a canonical source: "
-            + ", ".join(sorted(overlap))
-        )
-
-    if len(native_only) != len(set(native_only)):
-        raise RuntimeError("duplicate native-only stdlib module")
+    entries: list[tuple[str, Path, bytes]], binder_modules: set[str]
+) -> list[tuple[str, str, bool]]:
     descriptors = sorted(
-        [(name, f"xr_stdlib_src_{c_ident(name)}_{idx}") for idx, (name, _p, _d) in enumerate(entries)]
-        + [(name, None) for name in native_only]
-    )
+        (name, f"xr_stdlib_src_{c_ident(name)}_{idx}") for idx, (name, _p, _d) in enumerate(entries))
     return [(name, source, name in binder_modules) for name, source in descriptors]
 
 
 def emit_sources(root: Path, entries: list[tuple[str, Path, bytes]],
-                 descriptors: list[tuple[str, str | None, bool]],
+                 descriptors: list[tuple[str, str, bool]],
                  submodules: list[tuple[str, bytes]]) -> str:
     out = ["/* Auto-generated source metadata. Do not edit by hand. */", ""]
     logical_sources = []
@@ -153,7 +141,7 @@ def emit_sources(root: Path, entries: list[tuple[str, Path, bytes]],
     out.extend(["};", ""])
     out.append("static const XrStdlibSourceDescriptor xr_stdlib_source_descriptors[] = {")
     for name, source_symbol, bound in descriptors:
-        out.append(f'    {{"{name}", {source_symbol or "NULL"}, {str(bound).lower()}}},')
+        out.append(f'    {{"{name}", {source_symbol}, {str(bound).lower()}}},')
     out.append("};")
     out.append("")
     out.append(
@@ -164,24 +152,7 @@ def emit_sources(root: Path, entries: list[tuple[str, Path, bytes]],
     return "\n".join(out)
 
 
-def emit_runtime_bindings(descriptors: list[tuple[str, str | None, bool]]) -> str:
-    out = ["/* Auto-generated runtime bindings. Do not edit by hand. */", ""]
-    names = [name for name, _source, bound in descriptors if bound]
-    for name in names:
-        out.append(f"XR_FUNC bool xr_stdlib_vm_bind_{c_ident(name)}_generated("
-                   "struct XrVMRuntime *isolate, struct XrModule *module);")
-    out.append("static const XrEmbeddedStdlibNativeBinding xr_stdlib_native_bindings[] = {")
-    if not names:
-        out.append("    {NULL, NULL},")
-    for name in names:
-        out.append(f'    {{"{name}", xr_stdlib_vm_bind_{c_ident(name)}_generated}},')
-    out.extend(["};", f"static const size_t xr_stdlib_native_binding_count = {len(names)};", ""])
-    return "\n".join(out)
-
-
-def write_if_changed(path: Path | None, content: str) -> bool:
-    if path is None:
-        return False
+def write_if_changed(path: Path, content: str) -> bool:
     if path.is_file() and path.read_text(encoding="utf-8") == content:
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -208,9 +179,9 @@ def self_test() -> int:
         canonical_source.write_text("export fn ready() -> bool { return true }\n", encoding="utf-8")
         noncanonical_source.write_text("fn helper() {}\n", encoding="utf-8")
         selected = [("demo", canonical_source, canonical_source.read_bytes())]
-        rows = source_descriptors(selected, ["native", "empty"], {"demo", "native", "not-selected"})
-        assert rows == [("demo", "xr_stdlib_src_demo_0", True),
-                        ("empty", None, False), ("native", None, True)]
+        rows = source_descriptors(selected, {"demo", "not-selected"})
+        assert rows == [("demo", "xr_stdlib_src_demo_0", True)]
+        assert source_descriptors(selected, set()) == [("demo", "xr_stdlib_src_demo_0", False)]
         submodules = collect_submodules(root, [noncanonical_source], {"demo"})
         assert submodules == [("demo/helper.xr", noncanonical_source.read_bytes())]
         source_text = emit_sources(root, selected, rows, submodules)
@@ -224,20 +195,7 @@ def self_test() -> int:
                 pass
             else:
                 raise AssertionError("invalid embedded submodule accepted")
-        runtime_text = emit_runtime_bindings(rows)
         assert 'XrStdlibSourceDescriptor' in source_text
-        assert 'xr_stdlib_vm_bind_' not in source_text
-        assert '{"empty", NULL, false}' in source_text
-        assert 'xr_stdlib_vm_bind_demo_generated' in runtime_text
-        assert 'xr_stdlib_vm_bind_native_generated' in runtime_text
-        assert 'not_selected' not in runtime_text and 'xr_stdlib_src_' not in runtime_text
-        for invalid in (["demo"], ["native", "native"]):
-            try:
-                source_descriptors(selected, invalid, {"demo", "native"})
-            except RuntimeError:
-                pass
-            else:
-                raise AssertionError("ambiguous source/native descriptor accepted")
         for label, sources in (
             ("duplicate", [canonical_source, canonical_source]),
             ("non-canonical", [noncanonical_source]),
@@ -272,12 +230,7 @@ def main() -> int:
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--root", type=Path)
     parser.add_argument("--source-output", type=Path)
-    parser.add_argument("--runtime-output", type=Path)
     parser.add_argument("--submodule-source", action="append", type=Path, default=[])
-    # Modules this build can load that have no .xr source of their own. The
-    # build owns this list because it owns which module TUs are compiled, and a
-    # binder that was not compiled must not be named by the descriptor table.
-    parser.add_argument("--native-only-module", action="append", default=[])
     parser.add_argument("sources", nargs="*", type=Path)
     args = parser.parse_args()
 
@@ -290,6 +243,8 @@ def main() -> int:
         return self_test()
     if args.root is None:
         parser.error("--root is required")
+    if args.source_output is None:
+        parser.error("--source-output is required")
     if not args.sources:
         parser.error("at least one stdlib source is required")
 
@@ -297,19 +252,14 @@ def main() -> int:
     entries = collect_entries(root, args.sources)
 
     try:
-        descriptors = source_descriptors(entries, args.native_only_module, derive_binder_modules(root))
+        descriptors = source_descriptors(entries, derive_binder_modules(root))
         submodules = collect_submodules(root, args.submodule_source, {name for name, _, _ in entries})
         source_text = emit_sources(root, entries, descriptors, submodules)
-        runtime_text = emit_runtime_bindings(descriptors)
     except (RuntimeError, ValueError) as exc:
         print(f"generate_stdlib_embedded.py: {exc}", file=sys.stderr)
         return 1
 
     write_if_changed(args.source_output, source_text)
-    write_if_changed(args.runtime_output, runtime_text)
-    if not args.source_output and not args.runtime_output:
-        print("generate_stdlib_embedded.py: no output path provided", file=sys.stderr)
-        return 1
     return 0
 
 

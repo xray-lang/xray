@@ -3,16 +3,10 @@
 import "std/path/_lexical" as lexical
 
 const _windows: bool=__isWindows()
-fn _separator() -> string {
-    if (_windows) { return "\\" }
-    return "/"
-}
-fn _delimiter() -> string {
-    if (_windows) { return ";" }
-    return ":"
-}
-export const sep: string=_separator()
-export const delimiter: string=_delimiter()
+
+// The separator to write in a new path. Reading one accepts isSeparator.
+export fn separator() -> string { return _windows ? "\\" : "/" }
+export fn isSeparator(c: rune) -> bool { return c == '/' || (_windows && c == '\\') }
 
 export class Path {
     raw: string
@@ -38,6 +32,16 @@ fn _strings(parts: Array<Path>) -> Array<string> {
 }
 
 export fn from(raw: string) -> Path { return Path(raw) }
+
+// The entries of a search path such as PATH. joinList returns null when the
+// entries have no spelling that splitList would read back.
+export fn splitList(text: string) -> Array<Path> {
+    var out: Array<Path> = []
+    for (entry in lexical.splitList(text, _windows)) { out.push(Path(entry)) }
+    return out
+}
+export fn joinList(paths: Array<Path>) -> string? { return lexical.joinList(_strings(paths), _windows) }
+
 export fn hasRoot(p: Path) -> bool { return lexical.root(p.raw,_windows).rooted }
 export fn isAbsolute(p: Path) -> bool { return lexical.root(p.raw,_windows).absolute }
 export fn joinAll(parts: Array<Path>) -> Path { return Path(lexical.joinAll(_strings(parts),_windows)) }

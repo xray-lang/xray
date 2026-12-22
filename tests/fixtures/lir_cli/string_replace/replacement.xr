@@ -9,7 +9,7 @@ const owned = "a" + "/b/c"
 print(owned.replaceAll("/", ":"))
 print(owned)
 print("".replace("a", "b"))
-print("xxx".replace("", "-"))
-print("xxx".replaceAll("", "-"))
+try { print("xxx".replace("", "-")) } catch (e: StringPatternError) { print(e) }
+try { print("xxx".replaceAll("", "-")) } catch (e: StringPatternError) { print(e) }
 print("aaaa".replaceAll("aa", "b"))
 print("abc".replace("abc", "x"))

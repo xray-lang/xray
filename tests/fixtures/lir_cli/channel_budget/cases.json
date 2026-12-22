@@ -106,5 +106,194 @@
     "exit": 0,
     "stdout_utf8": "127\n4096\n",
     "stderr_utf8": ""
+  },
+  "recv_timeout_w1": {
+    "source": "recv_timeout.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n8386560\n",
+    "stderr_utf8": ""
+  },
+  "recv_timeout_w2": {
+    "source": "recv_timeout.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n8386560\n",
+    "stderr_utf8": ""
+  },
+  "recv_timeout_w4": {
+    "source": "recv_timeout.xr",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n8386560\n",
+    "stderr_utf8": ""
+  },
+  "recv_string_timeout_w1": {
+    "source": "recv_string_timeout.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n12288\n",
+    "stderr_utf8": ""
+  },
+  "recv_string_timeout_w2": {
+    "source": "recv_string_timeout.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n12288\n",
+    "stderr_utf8": ""
+  },
+  "recv_string_timeout_w4": {
+    "source": "recv_string_timeout.xr",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n12288\n",
+    "stderr_utf8": ""
+  },
+  "select_i64_w1": {
+    "source": "select_i64.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n8386560\n",
+    "stderr_utf8": ""
+  },
+  "select_i64_w2": {
+    "source": "select_i64.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n8386560\n",
+    "stderr_utf8": ""
+  },
+  "select_i64_w4": {
+    "source": "select_i64.xr",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n8386560\n",
+    "stderr_utf8": ""
+  },
+  "select_after_w1": {
+    "source": "select_after.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n8386560\n",
+    "stderr_utf8": ""
+  },
+  "select_after_w2": {
+    "source": "select_after.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n8386560\n",
+    "stderr_utf8": ""
+  },
+  "select_after_w4": {
+    "source": "select_after.xr",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n8386560\n",
+    "stderr_utf8": ""
+  },
+  "select_string_w1": {
+    "source": "select_string.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n12288\n",
+    "stderr_utf8": ""
+  },
+  "select_string_w2": {
+    "source": "select_string.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n12288\n",
+    "stderr_utf8": ""
+  },
+  "select_string_w4": {
+    "source": "select_string.xr",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n12288\n",
+    "stderr_utf8": ""
+  },
+  "recv_bytes_w1": {
+    "source": "recv_bytes.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n3072\n",
+    "stderr_utf8": ""
+  },
+  "recv_bytes_w2": {
+    "source": "recv_bytes.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n3072\n",
+    "stderr_utf8": ""
+  },
+  "recv_bytes_w4": {
+    "source": "recv_bytes.xr",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n3072\n",
+    "stderr_utf8": ""
+  },
+  "exit_while_yielding_w1": {
+    "source": "exit_while_yielding.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 0,
+    "stdout_utf8": "done\n",
+    "stderr_utf8": ""
+  },
+  "exit_while_yielding_w2": {
+    "source": "exit_while_yielding.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 0,
+    "stdout_utf8": "done\n",
+    "stderr_utf8": ""
+  },
+  "exit_while_yielding_w4": {
+    "source": "exit_while_yielding.xr",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    },
+    "exit": 0,
+    "stdout_utf8": "done\n",
+    "stderr_utf8": ""
   }
 }

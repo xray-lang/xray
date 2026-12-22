@@ -1,0 +1,21 @@
+// A String received by a select outlives the yield.
+var count = 0
+fn observe() -> i64 { return count }
+fn consume(rx: Receiver<string>, n: i64) {
+    const probe = go(main) observe()
+    var sum = 0
+    for (var i = 0; i < n; i++) {
+        select { v from rx => { sum += len(v) } }
+        count++
+    }
+    print(await probe)
+    print(sum)
+}
+fn run(n: i64) {
+    const (tx, rx) = Channel<string>(n)
+    for (var i = 0; i < n; i++) { tx.send("ab" + string(i % 10)) }
+    const task = go(main) consume(rx, n)
+    await task
+}
+const j = go(main) run(4096)
+await j

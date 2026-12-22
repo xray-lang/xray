@@ -17,7 +17,7 @@
 
 ### 2.1 默认path
 
-保留12个函数及PathInfo现有五字段：`from`、`isAbsolute`、`joinAll`、`join`、`dirname`、`basename`、`extname`、`normalize`、`relative`、`resolve`、`parse`、`format`。新增`hasRoot(p: Path) -> bool`；`isAbsolute`精确定义为fully-qualified，不依赖当前目录即可定位。`relative(fromPath: Path, toPath: Path) -> Path?`原子改为可空结果：不能形成相对定位时返回null，调用方显式处理，不保留绝对路径伪装相对结果。`sep`、`delimiter`仍是导出const，按执行宿主初始化：Windows为反斜杠及分号，POSIX为斜杠及冒号；交叉编译不以编译器运行宿主替代执行宿主。host-flavour入口不能被Source生成或CTFE按编译机折叠；模块按现役NoSuspend全局初始化承载真实const。初始化后的flavour读取与cwd／fullpath上下文查询分别计数，绝对输入的零上下文查询不把初始化算作cwd查询。纯POSIX／Windows模块不得调用任何host入口。
+保留12个函数及PathInfo现有五字段：`from`、`isAbsolute`、`joinAll`、`join`、`dirname`、`basename`、`extname`、`normalize`、`relative`、`resolve`、`parse`、`format`。新增`hasRoot(p: Path) -> bool`；`isAbsolute`精确定义为fully-qualified，不依赖当前目录即可定位。`relative(fromPath: Path, toPath: Path) -> Path?`原子改为可空结果：不能形成相对定位时返回null，调用方显式处理，不保留绝对路径伪装相对结果。`separator()`与`isSeparator(c)`按执行宿主回答，`splitList`、`joinList`按执行宿主读写搜索路径列表；默认模块不导出`sep`、`delimiter`常量，它们只在固定语义的两个模块里。交叉编译不以编译器运行宿主替代执行宿主。host-flavour入口不能被Source生成或CTFE按编译机折叠；模块按现役NoSuspend全局初始化承载真实const。初始化后的flavour读取与cwd／fullpath上下文查询分别计数，绝对输入的零上下文查询不把初始化算作cwd查询。纯POSIX／Windows模块不得调用任何host入口。
 
 `Path(raw)`／`from(raw)`保留原始文本，`toString`精确返回，不自动归一、改大小写、去扩展前缀或检查存在。Path是定位文本，不等于已验证文件。现有UTF8／UTF16、NUL及IO失败合同保持，不在本任务扩为任意OS字节字符串。
 

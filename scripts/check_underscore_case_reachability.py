@@ -98,8 +98,6 @@ COMPOSED_CASES = (
     "tests/fixtures/xir_library_strings",
     "tests/lir/programs/test-suite-catalog.xr",
     "tests/unit/module/json_dependencies",
-    "tests/unit/xir/fixtures/ordinary_live_limit_original",
-    "tests/unit/xir/fixtures/ordinary_live_limit_ready",
     "tests/unit/xir/json_dynamic_document",
     "tests/unit/xir/json_float_encoding",
     "tests/unit/xir/json_numbers",

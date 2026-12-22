@@ -539,7 +539,7 @@ static void failures_and_pending(void) {
     XrtManagedPending staged={0}; XrtManagedHeader *foreign=NULL;
     OK(xrt_managed_prepare(f.types.string,sizeof(XrtStringBacking)+2,&staged));
     XrtStringBacking *text=(XrtStringBacking *)staged.value;
-    atomic_init(&text->cached_hash,0);
+    atomic_init(&text->cached_hash,0); atomic_init(&text->cached_boundary,0);
     text->length=text->runes=1; memcpy(text->bytes,"p",2);
     OK(xrt_managed_commit(&staged,&foreign)); XrtManagedHeader *published=foreign;
     OK(xrt_managed_slot_replace(f.frame,4,&foreign)); CHECK(borrow(&f,4)==published); foreign=published;

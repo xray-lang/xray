@@ -16,7 +16,7 @@ static inline bool xlsp_source_path_equal(const char *a,const char *b) {
     if(!a||!b)return false;
     for(;;++a,++b) {
         char ac=*a,bc=*b;
-#if defined(_WIN32)
+#if defined(XR_OS_WINDOWS)
         if(ac=='\\')ac='/';
         if(bc=='\\')bc='/';
 #endif

@@ -10,7 +10,7 @@
  * This is no longer the standard library's compressor. compress.xr states
  * deflate, inflate and both containers in Xray, so nothing in the language
  * reaches this file. What still does is the runtime itself: the package client
- * unpacks a .tar.gz before handing it to tar (src/module/xpkg_client.c), and
+ * unpacks a .tar.gz before handing it to tar, and
  * the AOT runtime links the same coder for programs that were compiled ahead
  * of time. It lives beside xr_compress_core.h, whose allocate-and-retry
  * templates call straight into it, rather than under stdlib/, because a

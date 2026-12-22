@@ -633,7 +633,7 @@ def string_native_commands(toolchain, source, executable):
         if toolchain["clang_cl"]:
             flags.append("/clang:-ffp-contract=off")
         else:
-            flags += ["/fp:precise", "/experimental:c11atomics", "/wd4723", "/wd4702"]
+            flags += ["/fp:precise", "/experimental:c11atomics"]
         crt = WINDOWS_CRT_LIBRARIES[toolchain["crt"]]
         libraries = [crt[0], "oldnames.lib", crt[1], crt[2], *WINDOWS_SYSTEM_LIBRARIES]
         return ([compiler, *flags, "/c", "/I" + toolchain["include"], str(source), "/Fo" + str(obj)],

@@ -6,14 +6,12 @@
  * Licensed under the MIT License
  *
  * xr_sync_core.h - Single semantic source for standalone sync primitives
- * shared by the VM stdlib binding and the AOT direct-call helper.
+ * shared by the compile-time evaluator and the native runtime.
  *
- * Self-contained (only xr_atomic_compat.h) so the AOT prelude can adopt it while
- * keeping the zero-runtime-symbol contract (consumed via a static-inline
- * wrapper in src/aot/xrt_mem.h).
+ * Self-contained: it depends only on xr_atomic_compat.h.
  *
- * Ordering codes mirror the prelude `Ordering` enum ordinals
- * (see module/xprelude_runtime.c): 0 Relaxed, 1 Acquire, 2 Release,
+ * Ordering codes mirror the prelude `Ordering` enum ordinals:
+ * 0 Relaxed, 1 Acquire, 2 Release,
  * 3 AcquireRelease, 4 SeqCst.
  */
 

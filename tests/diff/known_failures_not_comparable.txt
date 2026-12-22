@@ -102,7 +102,6 @@ tests/diff/cases/semantics/exception/match_non_exhaustive_panic_shape.xr  # MATC
 tests/diff/cases/semantics/exception/nested_defer.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
 tests/diff/cases/semantics/exception/panic_exception_shape_load.xr  # error: indirect call has no generic declaration parameters
 tests/diff/cases/semantics/exception/pattern_catch.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
-tests/diff/cases/semantics/exception/string_number_conversion_panic_shape.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/exception/try_catch.xr  # error: match scrutinee family is not admitted
 tests/diff/cases/semantics/exception/uncaught_top_level_error.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
 tests/diff/cases/semantics/ffi/cfn_bsearch.xr  # error: this function declaration syntax is not yet supported by the compiler

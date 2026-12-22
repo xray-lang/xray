@@ -412,13 +412,30 @@ XR_FUNC XrtManagedStatus xrt_channel_array_u8_recv_begin(XrtScheduler *scheduler
     if (status != XRT_MANAGED_OK) return status;
     status = byte_receive_check_owner(end->queue);
     if (status != XRT_MANAGED_OK) return status;
-    status = xrt_channel_try_recv(receiver, plan, empty, result);
-    if (status != XRT_MANAGED_OK || *result != XRT_CHANNEL_EMPTY) return status;
+    /* The receive that spends the last of the budget completes through a
+     * waiter that wakes at once, so the task goes to the back of the queue. */
+    XrtTask *t = xrt_task_current(scheduler);
+    bool yields = t && t->budget <= 1u;
+    if (!yields) {
+        status = xrt_channel_try_recv(receiver, plan, empty, result);
+        if (status != XRT_MANAGED_OK) return status;
+        if (*result != XRT_CHANNEL_EMPTY) {
+            if (t) --t->budget;
+            return XRT_MANAGED_OK;
+        }
+    } else t->budget = XRT_TASK_BUDGET;
 
     XrtChannelWait *operation = NULL;
     status = wait_new(end, plan, NULL, (XrtChannelWake){0}, scheduler, &operation);
     if (status != XRT_MANAGED_OK) return status;
-    if (((ChannelParkedReceive *)operation)->park.epoch) {
+    ChannelParkedReceive *receive = (ChannelParkedReceive *)operation;
+    if (yields && !receive->park.epoch && !scheduler->disposing &&
+        xrt_sched_park_arm(scheduler, parked_receive_revoke, operation, &receive->park) == XRT_MANAGED_OK) {
+        operation->wake = (ChannelWaitWake){.ready=parked_receive_ready, .context=receive};
+        t->yielded = true;
+        xrt_sched_unpark(scheduler, receive->park);
+    }
+    if (receive->park.epoch) {
         *wait = (XrtChannelI64Wait){.operation=operation, .ready=XRT_TASK_PARKED,
             .masked=xrt_sched_cancel_masked(scheduler)};
         return XRT_MANAGED_OK;
@@ -842,6 +859,14 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_begin_status(XrtSchedul
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_finish_status(XrtChannelI64Wait *wait, uint32_t source) {
     XrtExec *exec = xrt_exec_current();
     return channel_i64_answer(exec, xrt_channel_i64_finish_wait(exec, wait, false, source));
+}
+/* Counts a timed operation that completed on its try. Returns true with
+ * empty filled when the budget ran out: the outcome then waits in the task's
+ * held waiter, which owns a received word, for the timed finish. */
+XR_FUNC bool xrt_channel_timed_yield(XrtScheduler *s, XrtManagedHeader *endpoint, bool sending, int64_t word,
+    XrtChannelResult outcome, XrtChannelI64Wait *empty) {
+    XrtTask *t = xrt_task_current(s);
+    return t && !--t->budget && channel_budget_yield(s, t, channel_endpoint(endpoint), sending, word, outcome, empty);
 }
 /* A timed operation that blocked on its try: the task or root parks on its
  * held waiter as the untimed operation does, and the deadline is armed

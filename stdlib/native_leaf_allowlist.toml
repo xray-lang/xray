@@ -222,7 +222,7 @@ class = "host_abi_leaf"
 abi = "write(2), retried on EINTR, or one io_uring WRITE submission on Linux; fwrite(3) for handles 1 and 2. Win32 CRT _write"
 ownership = "none"
 effect = "suspends"
-provider = "kernel plus the Xray runtime's io_uring completion path on the VM (src/os/netpoll/netpoll_iouring.c); plain write(2) on the AOT side, which has no coroutine to park. One write, reporting what the stream accepted; the drain loop, the no-progress-is-failure rule and the failed-close rule are in stdlib/io/io.xr. The uring submission passes offset -1 so the descriptor's own file position advances, which is what lets an appending handle keep appending"
+provider = "Both engines call src/runtime/native/xnative_host_file.c xrt_host_file_write: one write, reporting what the stream accepted; the drain loop, the no-progress-is-failure rule and the failed-close rule are in stdlib/io/io.xr"
 deletion_trigger = "when Xray source can issue the write(2) call itself. Two smaller boundaries are already gone: the retry loop and the close rule moved to io.xr with this leaf, so what remains is one syscall and the coroutine parking around it"
 
 [[leaf]]
@@ -532,7 +532,7 @@ class = "machine_intrinsic_leaf"
 abi = "none external; a volatile load of 1, 2, 4 or 8 bytes in native byte order, which is a code-generation guarantee rather than a call"
 ownership = "none"
 effect = "nothrow"
-provider = "the compiler on AOT, where src/aot/xrt_mem.h dereferences *(volatile uintN_t *). The VM uses memcpy instead, which produces the same bytes for a single access but is not a volatile access, and tolerates a misaligned address the AOT path would fault on. Neither side checks alignment or rejects a size outside {1,2,4,8}"
+provider = "XIR admits the call in src/xir/xxir_source_mem.inc.c; neither LIR backend lowers it yet, so a program that uses it is refused at compile time"
 deletion_trigger = "when Xray can mark a load as one the optimiser may not elide or reorder -- the whole point of the leaf is a guarantee about what the compiler will not do, which no ordinary Xray expression can carry. The alignment difference has to be settled at the same time"
 
 [[leaf]]
@@ -542,18 +542,15 @@ class = "machine_intrinsic_leaf"
 abi = "none external; a volatile store of 1, 2, 4 or 8 bytes in native byte order, which is a code-generation guarantee rather than a call"
 ownership = "none"
 effect = "nothrow"
-provider = "the compiler on AOT (*(volatile uintN_t *) = v in src/aot/xrt_mem.h); the VM uses memcpy, with the same non-volatile and misalignment differences as mem.__volatileLoad"
+provider = "XIR admits the call in src/xir/xxir_source_mem.inc.c; neither LIR backend lowers it yet, so a program that uses it is refused at compile time"
 deletion_trigger = "when Xray can mark a store as one the optimiser may not elide or reorder, with the alignment difference between the two backends settled at the same time"
 
 # ============================================================================
 # net -- sockets, DNS and TLS
 # ============================================================================
 #
-# The VM half (src/io/xnet_provider.c) and the AOT half (src/aot/xrt_net.h) are two
-# independent implementations. They share only the header-only socket shims in
-# `src/os/os_net.h` and, under a coroutine, one netpoll instance. Where a leaf
-# reaches different syscalls or offers a capability on one backend only, the
-# provider field records it; TLS is the largest such split.
+# Both back ends call the same native runtime, src/runtime/native/xnative_net_*.c
+# and xnative_tls_*.c, which sit on the socket shims in `src/os/os_net.h`.
 #
 # A third of this module's leaves cross no host ABI at all: they read a field
 # of a runtime-owned socket handle, or a per-worker thread-local. Those are
@@ -587,7 +584,7 @@ class = "host_abi_leaf"
 abi = "close(2) (Win32 closesocket), Xray netpoll deregistration, and OpenSSL SSL_shutdown(3)/SSL_free(3) when the private storage owns a TLS transport"
 ownership = "none"
 effect = "nothrow"
-provider = "the netconn_body_destroy hook in src/io/xnet_handle.c on the VM and the XRT_ARC_KIND_NET_CONN builtin destructor on AOT; net.NetConn in net.xr is the only public owner of this private handle"
+provider = "the socket record's drop code in src/runtime/native/xnative_connect.inc.c, shared by both engines; net.NetConn in net.xr is the only public owner of this private handle"
 deletion_trigger = "when a generic opaque-provider resource can bind socket, netpoll and TLS teardown to verified structural drop code; the public source class must remain independent of any user destructor syntax"
 
 [[leaf]]
@@ -597,7 +594,7 @@ class = "host_abi_leaf"
 abi = "close(2) (Win32 closesocket) plus Xray netpoll deregistration when the private storage is reclaimed"
 ownership = "none"
 effect = "nothrow"
-provider = "the netlistener_body_destroy hook in src/io/xnet_handle.c on the VM and the XRT_ARC_KIND_NET_LISTENER builtin destructor on AOT; net.NetListener in net.xr is the only public owner of this private handle"
+provider = "the listener record's drop code in src/runtime/native/xnative_net_listener.c, shared by both engines; net.NetListener in net.xr is the only public owner of this private handle"
 deletion_trigger = "when a generic opaque-provider resource can bind listener and netpoll teardown to verified structural drop code; the public source class must remain independent of any user destructor syntax"
 
 [[leaf]]
@@ -607,7 +604,7 @@ class = "host_abi_leaf"
 abi = "accept(2) -- on the Linux io_uring path with SOCK_NONBLOCK, i.e. accept4(2) semantics -- plus fcntl(2) F_SETFL and setsockopt(2) TCP_NODELAY on the accepted descriptor"
 ownership = "fresh"
 effect = "suspends"
-provider = "kernel accept(2); the wait is the Xray netpoll (kqueue/epoll/io_uring/IOCP-AFD) on the VM and, under a coroutine, on AOT too. VM src/io/xnet_provider.c -> src/coro/xsocket.c xr_socket_accept_try; AOT src/aot/xrt_net.h xrt_net_accept_try under a coroutine and a select(2) wait otherwise"
+provider = "kernel accept(2); the wait parks the task on the runtime's readiness poller. Both engines call src/runtime/native/xnative_net_listener.c xrt_listener_accept_step"
 deletion_trigger = "when Xray source can issue the accept(2) call itself and register the resulting descriptor with the netpoll; the descriptor's non-blocking and TCP_NODELAY setup would move to net.xr at the same time"
 
 [[leaf]]
@@ -617,7 +614,7 @@ class = "host_abi_leaf"
 abi = "close(2) (Win32 closesocket), preceded on the AOT side by shutdown(2) SHUT_RDWR; netpoll deregistration is epoll_ctl(2) EPOLL_CTL_DEL or kevent(2) EV_DELETE; on the VM a TLS connection first runs OpenSSL SSL_shutdown(3) and SSL_free(3)"
 ownership = "none"
 effect = "nothrow"
-provider = "libc close plus Xray netpoll deregistration, plus OpenSSL for a TLS connection on the VM. VM src/io/xnet_provider.c -> src/io/xnet_handle.c; AOT src/aot/xrt_net.h -> xr_aot_netpoll_close_fd in src/coro/xaot_runtime.c"
+provider = "libc close plus readiness deregistration, plus OpenSSL for a TLS connection. Both engines call src/runtime/native/xnative_connect.inc.c xrt_connect_socket_close"
 deletion_trigger = "when the runtime offers a typed socket handle whose release Xray source can express, so the descriptor close, the netpoll deregistration and the TLS teardown stop having to happen together inside one C call"
 
 [[leaf]]
@@ -627,7 +624,7 @@ class = "host_abi_leaf"
 abi = "close(2) (Win32 closesocket), preceded on the AOT side by shutdown(2) SHUT_RDWR; netpoll deregistration is epoll_ctl(2) EPOLL_CTL_DEL or kevent(2) EV_DELETE"
 ownership = "none"
 effect = "nothrow"
-provider = "libc close plus Xray netpoll deregistration. VM src/io/xnet_provider.c -> src/io/xnet_handle.c; AOT src/aot/xrt_net.h -> xr_aot_netpoll_close_fd in src/coro/xaot_runtime.c"
+provider = "libc close plus readiness deregistration. Both engines call src/runtime/native/xnative_net_listener.c xrt_listener_close"
 deletion_trigger = "when the runtime offers a typed listener handle whose release Xray source can express, so descriptor close and netpoll deregistration stop having to happen together inside one C call"
 
 [[leaf]]
@@ -637,7 +634,7 @@ class = "host_abi_leaf"
 abi = "socket(2), fcntl(2) F_SETFL, setsockopt(2) TCP_NODELAY, non-blocking connect(2), then getsockopt(2) SO_ERROR for the verdict; the io_uring path uses IORING_OP_CONNECT and reads the verdict from the completion instead"
 ownership = "fresh"
 effect = "suspends"
-provider = "kernel connect(2); the writability wait is the Xray netpoll on the VM and select(2) on the non-coroutine AOT path. The address differs: VM resolves through src/io/xdns.c, AOT through its own inet_pton(3) wrapper in src/aot/xrt_net.h"
+provider = "kernel connect(2); the writability wait parks the task on the runtime's readiness poller. Both engines call src/runtime/native/xnative_connect.inc.c, which takes an address literal; net.xr resolves names first"
 deletion_trigger = "when Xray source can issue the connect(2) call itself and await writability through the netpoll; the SO_ERROR round trip is the connect verdict and cannot be split off first"
 
 [[leaf]]
@@ -647,7 +644,7 @@ class = "runtime_leaf"
 abi = "none; reads the transport-kind field of a runtime-owned connection handle"
 ownership = "none"
 effect = "nothrow"
-provider = "the Xray runtime's own object memory. VM src/io/xnet_provider.c net_conn_is_tls; AOT src/aot/xrt_net.h xrt_net_is_tls"
+provider = "the runtime's own socket record. Both engines call src/runtime/native/xnative_connect.inc.c xrt_connect_socket_is_tls"
 deletion_trigger = "when the connection handle representation is declared in Xray, so the TLS transport tag is an ordinary field read"
 
 [[leaf]]
@@ -657,7 +654,7 @@ class = "runtime_leaf"
 abi = "none; reads the descriptor field of a runtime-owned socket handle, answering -1 once the handle is closed"
 ownership = "none"
 effect = "nothrow"
-provider = "the Xray runtime's own connection-storage memory. VM src/io/xnet_provider.c net_fd_handle; AOT src/aot/xrt_net.h xrt_net_fd. Semantically equivalent"
+provider = "the runtime's own socket record. Both engines call src/runtime/native/xnative_connect.inc.c xrt_connect_socket_fd"
 deletion_trigger = "when the socket handle's representation is declared in Xray rather than owned by the runtime, so reading its descriptor is a field access instead of a native call"
 
 [[leaf]]
@@ -667,7 +664,7 @@ class = "runtime_leaf"
 abi = "none; reads the descriptor field of a runtime-owned listener handle, answering -1 once the handle is closed"
 ownership = "none"
 effect = "nothrow"
-provider = "the Xray runtime's own listener-storage memory. VM src/io/xnet_provider.c net_fd_handle; AOT src/aot/xrt_net.h xrt_net_fd. Semantically equivalent"
+provider = "the runtime's own listener record. Both engines call src/runtime/native/xnative_net_listener.c xrt_listener_fd"
 deletion_trigger = "when the listener handle's representation is declared in Xray rather than owned by the runtime, so reading its descriptor is a field access instead of a native call"
 
 [[leaf]]
@@ -677,7 +674,7 @@ class = "build_identity_leaf"
 abi = "none; reports whether a TLS provider was linked into this build"
 ownership = "none"
 effect = "nothrow"
-provider = "build configuration. The VM answers from XR_ENABLE_TLS in src/io/xnet_provider.c; the standalone AOT runtime links no TLS engine and src/aot/xrt_net.h returns false unconditionally"
+provider = "build configuration: whether the runtime was built with the OpenSSL provider in src/os/os_net_tls_openssl.c"
 deletion_trigger = "when the TLS provider is present in every supported build, so the question has one answer and net.xr can stop asking it -- or when build configuration becomes readable from Xray source"
 
 [[leaf]]
@@ -687,7 +684,7 @@ class = "security_provider_leaf"
 abi = "OpenSSL SSL_get0_alpn_selected(3); the VM copies the provider-owned byte view into an Xray string"
 ownership = "fresh"
 effect = "nothrow"
-provider = "OpenSSL's negotiated TLS session state. VM src/io/xnet_provider.c returns the exact length-bearing ALPN protocol selected for a NetConn; standalone AOT has no TLS provider and src/aot/xrt_net.h returns null"
+provider = "OpenSSL's negotiated session state. Both engines call src/runtime/native/xnative_tls_native.c xrt_net_tls_protocol, which returns the exact ALPN bytes selected for a NetConn"
 deletion_trigger = "never while the TLS engine owns session negotiation state; this is the generic provider query used by any ALPN-based protocol"
 
 [[leaf]]
@@ -747,7 +744,7 @@ class = "runtime_leaf"
 abi = "none; reads the errno snapshot cached on the handle at the point of failure, not the live errno"
 ownership = "none"
 effect = "nothrow"
-provider = "the Xray runtime's own connection-storage memory. VM src/io/xnet_provider.c net_last_errno; AOT src/aot/xrt_net.h xrt_net_last_errno"
+provider = "the runtime's own socket record. Both engines call src/runtime/native/xnative_connect.inc.c xrt_connect_socket_last_errno"
 deletion_trigger = "when a failing net leaf returns the platform errno in its own result, so it does not have to be snapshotted onto the handle for a later call"
 
 [[leaf]]
@@ -757,7 +754,7 @@ class = "runtime_leaf"
 abi = "none; reads the errno snapshot cached on the listener at the point of failure, not the live errno"
 ownership = "none"
 effect = "nothrow"
-provider = "the Xray runtime's own listener-storage memory. VM src/io/xnet_provider.c net_last_errno; AOT src/aot/xrt_net.h xrt_net_last_errno"
+provider = "the runtime's own listener record. Both engines call src/runtime/native/xnative_net_listener.c xrt_listener_last_errno"
 deletion_trigger = "when a failing listener leaf returns the platform errno in its own result, so it does not have to be snapshotted onto the handle for a later call"
 
 [[leaf]]
@@ -767,7 +764,7 @@ class = "host_abi_leaf"
 abi = "socket(2), setsockopt(2) SO_REUSEADDR, setsockopt(2) IPV6_V6ONLY=0 for dual stack, bind(2), listen(2), fcntl(2) F_SETFL, and getsockname(2) to read back a kernel-assigned port"
 ownership = "fresh"
 effect = "nothrow"
-provider = "kernel socket/bind/listen. VM src/io/xnet_provider.c delegates platform setup to the generic xr_socket_listen helper in src/coro/xsocket.c; AOT uses xrt_net_listen_fd in src/aot/xrt_net.h. Equivalent behaviour, two implementations"
+provider = "kernel socket/bind/listen. Both engines call src/runtime/native/xnative_net_listener.c xrt_listener_open over src/os/os_net_listener.c"
 deletion_trigger = "when Xray source can issue the socket(2)/bind(2)/listen(2) sequence itself; the sequence is one atomic setup from the caller's point of view and cannot be usefully split first"
 
 [[leaf]]
@@ -777,7 +774,7 @@ class = "runtime_leaf"
 abi = "none; reads the bound-port field of a runtime-owned listener handle"
 ownership = "none"
 effect = "nothrow"
-provider = "the Xray runtime's own object memory. VM src/io/xnet_provider.c net_listener_port; AOT src/aot/xrt_net.h xrt_net_listener_port"
+provider = "the runtime's own listener record. Both engines call src/runtime/native/xnative_net_listener.c xrt_listener_port"
 deletion_trigger = "when the listener handle representation is declared in Xray, so the port cached after bind is an ordinary field read"
 
 [[leaf]]
@@ -797,7 +794,7 @@ class = "host_abi_leaf"
 abi = "getaddrinfo(3) and freeaddrinfo(3), with an inet_pton(3) fast path for literal addresses and inet_ntop(3) on the way out"
 ownership = "fresh"
 effect = "suspends"
-provider = "the platform resolver. The VM wraps it in the runtime's per-runtime DNS LRU cache and offloads the blocking call to the async thread pool so the coroutine parks (src/io/xdns.c); AOT calls getaddrinfo synchronously with no cache and no offload"
+provider = "the platform resolver, getaddrinfo(3) in src/os/os_net_resolve.c, called on a blocking worker by src/runtime/native/xnative_task.c so the task parks"
 deletion_trigger = "when Xray source can issue the getaddrinfo(3) call itself, and the cache and the thread-pool offload are expressed once rather than existing on one backend only"
 
 [[leaf]]
@@ -817,7 +814,7 @@ class = "runtime_leaf"
 abi = "none; writes the selected read, write, or both deadline fields on the connection handle"
 ownership = "none"
 effect = "nothrow"
-provider = "the Xray runtime's own object memory. VM src/io/xnet_provider.c net_set_deadline_direction; AOT src/aot/xrt_net.h xrt_net_set_deadline_direction"
+provider = "the runtime's own socket record. Both engines call src/runtime/native/xnative_connect.inc.c xrt_connect_socket_set_deadline"
 deletion_trigger = "when the socket handle's representation is declared in Xray, so setting a deadline is a field assignment rather than a native call"
 
 [[leaf]]
@@ -827,7 +824,7 @@ class = "host_abi_leaf"
 abi = "shutdown(2) with SHUT_RD, SHUT_WR, or SHUT_RDWR selected by the primitive direction argument"
 ownership = "none"
 effect = "nothrow"
-provider = "kernel shutdown(2). VM src/io/xnet_provider.c net_shutdown_direction records errno on the handle; AOT src/aot/xrt_net.h xrt_net_shutdown_direction returns only a bool"
+provider = "kernel shutdown(2). Both engines call src/runtime/native/xnative_connect.inc.c xrt_connect_socket_shutdown, which records the error on the handle"
 deletion_trigger = "when Xray source can issue shutdown(2) itself; the public direction-specific API is already source-owned and this is the single remaining syscall boundary"
 
 [[leaf]]
@@ -837,7 +834,7 @@ class = "security_provider_leaf"
 abi = "OpenSSL SSL_CTX_set_alpn_protos(3), SSL_new(3), SSL_set_fd(3), SSL_set_tlsext_host_name(3) for SNI, SSL_connect(3) (the client-side SSL_do_handshake), SSL_get_error(3), and SSL_shutdown(3)/SSL_free(3) plus close(2) on failure"
 ownership = "none"
 effect = "suspends"
-provider = "OpenSSL, on the VM only (src/io/xnet_provider.c configures the Xray-encoded ALPN offer before src/io/xtls_provider.c xr_tls_conn_handshake_try; WANT_READ/WANT_WRITE park the coroutine on the netpoll). The standalone AOT runtime links no TLS engine and src/aot/xrt_net.h closes the connection and returns NETERR_TLS"
+provider = "OpenSSL. Both engines call src/runtime/native/xnative_tls_native.c xrt_net_tls_handshake_begin with the ALPN offer net.xr encoded; WANT_READ/WANT_WRITE park the task on the readiness poller"
 deletion_trigger = "never on the security grounds alone: a TLS handshake reimplemented in Xray would move certificate validation and the record layer out of an audited provider. The leaf changes only when the provider changes, and it can narrow once both backends link the same one"
 
 [[leaf]]
@@ -867,7 +864,7 @@ class = "host_abi_leaf"
 abi = "socket(2) SOCK_DGRAM, inet_pton(3), bind(2) and fcntl(2) F_SETFL"
 ownership = "fresh"
 effect = "nothrow"
-provider = "kernel socket/bind. VM src/io/xnet_provider.c net_udp_bind_handle; AOT src/aot/xrt_net.h xrt_net_udp_bind. Equivalent behaviour, two implementations"
+provider = "kernel socket/bind. Both engines call src/runtime/native/xnative_connect.inc.c xrt_net_udp_bind"
 deletion_trigger = "when Xray source can issue the socket(2)/bind(2) pair itself; the setup is atomic from the caller's point of view and has no smaller form"
 
 [[leaf]]
@@ -877,7 +874,7 @@ class = "host_abi_leaf"
 abi = "socket(2) AF_INET/SOCK_DGRAM, bind(2), setsockopt(2) IP_ADD_MEMBERSHIP / IP_MULTICAST_TTL / IP_MULTICAST_LOOP"
 ownership = "fresh"
 effect = "nothrow"
-provider = "kernel multicast socket setup. VM src/io/xnet_provider.c net_udp_multicast_bind_handle and AOT src/aot/xrt_net.h xrt_net_udp_multicast_bind perform the same generic socket construction; net.xr owns IPv4 multicast address validation and option ranges"
+provider = "kernel multicast socket setup. Both engines call src/runtime/native/xnative_connect.inc.c xrt_net_udp_multicast_bind; net.xr owns IPv4 multicast address validation and option ranges"
 deletion_trigger = "when Xray source can issue the multicast socket setup calls itself; the leaf is generic net host ABI and contains no cluster protocol policy"
 
 [[leaf]]
@@ -897,7 +894,7 @@ class = "runtime_leaf"
 abi = "none; reads the sender-port field on the handle. The ntohs(3) that produced it ran inside net.__udpRecvInto, not here"
 ownership = "none"
 effect = "nothrow"
-provider = "the Xray runtime's own object memory. VM src/io/xnet_provider.c net_udp_from_port; AOT src/aot/xrt_net.h xrt_net_udp_from_port"
+provider = "the runtime's own socket record. Both engines call src/runtime/native/xnative_connect.inc.c xrt_connect_socket_udp_peer"
 deletion_trigger = "when net.__udpRecvInto returns the sender port in its own result, so it does not have to be parked on the handle for a second call to collect"
 
 [[leaf]]
@@ -907,7 +904,7 @@ class = "host_abi_leaf"
 abi = "recvfrom(2), then inet_ntop(3) and ntohs(3) to record the sender"
 ownership = "none"
 effect = "suspends"
-provider = "kernel recvfrom; the readability wait is the Xray netpoll on the VM and select(2) on AOT. VM src/io/xnet_provider.c net_udp_recv_step; AOT src/aot/xrt_net.h xrt_net_udp_recv_into"
+provider = "kernel recvfrom; the readability wait parks the task on the readiness poller. Both engines call src/runtime/native/xnative_net_read.c xrt_net_udp_receive_into_begin"
 deletion_trigger = "when Xray source can issue the recvfrom(2) call itself and await readability through the netpoll; the sender formatting would move to net.xr with it"
 
 [[leaf]]
@@ -917,7 +914,7 @@ class = "host_abi_leaf"
 abi = "sendto(2)"
 ownership = "none"
 effect = "suspends"
-provider = "kernel sendto; the writability wait is the Xray netpoll on the VM and select(2) on AOT. The destination address differs: VM goes through src/io/xdns.c (literals only), AOT through its own inet_pton(3) wrapper"
+provider = "kernel sendto; the writability wait parks the task on the readiness poller. Both engines call src/runtime/native/xnative_net_write.c xrt_net_udp_send_begin, which takes an address literal"
 deletion_trigger = "when Xray source can issue the sendto(2) call itself and await writability through the netpoll"
 
 [[leaf]]
@@ -1745,3 +1742,43 @@ ownership = "none"
 effect = "nothrow"
 provider = "the kernel's entropy pool. src/runtime/native/xnative_float.c xrt_math_random_int serves both engines, with the bounds handled in src/shared/xr_math_core.h"
 deletion_trigger = "when Xray source can ask the operating system for entropy itself, together with math.__random -- these two describe one entropy source and neither can leave alone"
+
+[[leaf]]
+module = "net"
+symbol = "__connIoCode"
+class = "runtime_leaf"
+abi = "none; reads the portable error code recorded on the handle at the point of failure"
+ownership = "none"
+effect = "nothrow"
+provider = "the runtime's own socket record. Both engines call src/runtime/native/xnative_connect.inc.c xrt_connect_socket_last_code"
+deletion_trigger = "when a failing net leaf returns its portable error code in its own result, so it does not have to be recorded on the handle for a later call"
+
+[[leaf]]
+module = "net"
+symbol = "__streamReadOwned"
+class = "host_abi_leaf"
+abi = "Read up to the requested number of bytes under a deadline through the current TCP or TLS transport into an owned optional byte array."
+ownership = "fresh"
+effect = "nothrow,suspends"
+provider = "xrt_net_stream_read_begin and xrt_net_stream_read_collect in src/runtime/native/xnative_tls_native.c own the pending receive and publish its byte array"
+deletion_trigger = "when Xray source can issue the read itself and choose the transport"
+
+[[leaf]]
+module = "net"
+symbol = "__tcpWrite"
+class = "host_abi_leaf"
+abi = "send(2) until the whole array is written, parking on writability, with exclusive use of the transport"
+ownership = "none"
+effect = "nothrow,suspends"
+provider = "xrt_net_tcp_write_begin in src/runtime/native/xnative_net_write.c and the drain loop in src/runtime/native/xnative_tcp_write.inc.c"
+deletion_trigger = "when Xray source can issue one send and hold the transport across a wait"
+
+[[leaf]]
+module = "sync"
+symbol = "__ProtectedSlotStorage"
+class = "runtime_leaf"
+abi = "none; one value cell whose readers and writers are checked by the runtime"
+ownership = "none"
+effect = "nothrow"
+provider = "src/runtime/native/xnative_protected_slot.inc.c, shared by both engines; stdlib/sync/sync.xr is the only owner of this private storage"
+deletion_trigger = "when Xray source can declare a cell that tasks share under a lock it proves it holds"
