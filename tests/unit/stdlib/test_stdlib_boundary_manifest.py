@@ -421,7 +421,7 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
             "net.dial(host, port, net.DialOptions(remaining, true, protocols))",
             "net.negotiatedProtocol(live) != H2_ALPN",
             "net.setDeadline(live, deadline)",
-            "net.writeBytes(conn, ex.outbox)",
+            "net.writeBytes(conn, pending)",
             "net.readInto(conn, ref chunk, DEFAULT_MAX_FRAME_SIZE)",
             "net.close(conn)",
             "throw Http2Error.TlsUnavailable",
