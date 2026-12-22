@@ -26,3 +26,4 @@ fn trial() {
     print(invoke(effects, 11))
 }
 trial()
+// overflow-checks: off

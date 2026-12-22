@@ -23,7 +23,7 @@ static bool build_options_supported(const XrCliInvocation *inv) {
         if (!inv->options.present[i]) continue;
         const char *name = inv->options.spec[i].long_name;
         if (!strcmp(name, "output") || !strcmp(name, "c-only") ||
-            !strcmp(name, "native") || !strcmp(name, "verbose")) continue;
+            !strcmp(name, "native") || !strcmp(name, "verbose") || !strcmp(name, "overflow-checks")) continue;
         if (!c_only && !strcmp(name, "cc")) continue;
         fprintf(stderr, "unsupported build option --%s\n", name);
         return false;
@@ -48,6 +48,8 @@ XR_FUNC int cmd_build(const XrCliInvocation *inv) {
         return XR_CLI_EXIT_FAIL;
     }
     if (!build_options_supported(inv)) return XR_CLI_EXIT_FAIL;
+    const char *overflow = NULL;
+    if (!xr_cli_overflow_option(inv, "build", &overflow)) return XR_CLI_EXIT_USAGE;
     bool c_only = xr_cli_opt_bool(&inv->options, "c-only");
 #if XR_OS_WINDOWS
     const char *default_output = c_only ? "app.c" : "app.exe";
@@ -61,7 +63,8 @@ XR_FUNC int cmd_build(const XrCliInvocation *inv) {
     XrLirSuspendReport report = {0};
     bool verbose = xr_cli_opt_bool(&inv->options, "verbose") || (inv->ctx && inv->ctx->verbose);
     XrSourceAuthority *authority = NULL;
-    int result = xr_cli_lir_compile_with_report(input, &resources, &lowered, verbose ? &report : NULL, &authority);
+    int result = xr_cli_lir_compile_with_report(input, overflow, &resources, &lowered,
+        verbose ? &report : NULL, &authority);
     if (report.collected) {
         uint32_t potential = report.may_suspend + report.unresolved + report.unavailable;
         fprintf(stderr, "Closed function suspension (source facts): potentially_suspending=%u/%u "

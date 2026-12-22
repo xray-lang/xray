@@ -1113,6 +1113,12 @@ XR_RBC_CASE(CALLN) {
     }
     case XR_RBC_NATIVE_SYS_THREAD_PAUSE:
         xrt_sys_thread_pause(xr_rbc_signed(XR_RBC_REG(XR_RBC_A() + 1)), (uint32_t)id); break;
+    case XR_RBC_NATIVE_OVERFLOW_CHECK: {
+        uint32_t base = XR_RBC_A();
+        xrt_overflow_check(xr_rbc_signed(XR_RBC_REG(base + 1)), xr_rbc_signed(XR_RBC_REG(base + 2)),
+            xr_rbc_signed(XR_RBC_REG(base + 3)), (uint32_t)id);
+        break;
+    }
     case XR_RBC_NATIVE_SYS_SWAP_HELD_LOCK:
         XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_sys_swap_held_lock(
             xr_rbc_signed(XR_RBC_REG(XR_RBC_A() + 1)), (uint32_t)id);

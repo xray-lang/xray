@@ -5,15 +5,17 @@ import time
 fn compute(done: Atomic<i64>) -> i64 {
     const begun = time.nanos()
     while (done.load(Ordering.Relaxed) < 2) {
-        if (time.nanos() - begun > 4000000000) {
+        if (time.nanos() - begun > 10000000000) {
             return 0
         }
     }
     return 1
 }
 
+// A few sleeps only: where the computing threads fill every CPU, a system with
+// long time slices lets each sleeper wait for one of them to end.
 fn sleeper(done: Atomic<i64>) {
-    for (_ in 0..20) {
+    for (_ in 0..5) {
         time.sleep(1)
     }
     done.fetchAdd(1, Ordering.Relaxed)

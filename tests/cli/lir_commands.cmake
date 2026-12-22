@@ -20,6 +20,12 @@ add_test(NAME test_lir_cli_commands
 set_tests_properties(test_lir_cli_commands PROPERTIES
     TIMEOUT 180 PROCESSORS 1 RUN_SERIAL TRUE LABELS "cli;lir;native;ownership")
 
+add_test(NAME test_lir_cli_overflow_checks
+    COMMAND ${XRAY_PYTHON} -B -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_overflow_checks.py
+        $<TARGET_FILE:xray> ${PROJECT_BINARY_DIR})
+set_tests_properties(test_lir_cli_overflow_checks PROPERTIES TIMEOUT 300 PROCESSORS 1
+    LABELS "cli;lir;vm;native;numeric")
+
 add_test(NAME test_lir_cli_throws_cleanup
     COMMAND ${XRAY_PYTHON} -B -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/test_throws_cleanup.py
         $<TARGET_FILE:xray> ${PROJECT_BINARY_DIR})
@@ -886,6 +892,23 @@ add_test(NAME test_lir_cli_move_reports
         --fixtures tests/fixtures/lir_cli/move_reports --compiler "${CMAKE_C_COMPILER}"
         --output ${PROJECT_BINARY_DIR}/lir-cli-move-reports)
 set_tests_properties(test_lir_cli_move_reports PROPERTIES TIMEOUT 180 LABELS "cli;lir;native;ownership")
+
+# A cleanup registered with defer prints what the same cleanup prints when it
+# is written out before every exit.
+add_test(NAME test_lir_cli_cleanup_exits
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/cleanup_exits --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-cleanup-exits)
+set_tests_properties(test_lir_cli_cleanup_exits PROPERTIES TIMEOUT 180 LABELS "cli;lir;native;ownership")
+
+# A value handed to a move parameter belongs to the callee.
+add_test(NAME test_lir_cli_move_handover
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/move_handover --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-move-handover)
+set_tests_properties(test_lir_cli_move_handover PROPERTIES TIMEOUT 180 LABELS "cli;lir;native;ownership;concurrency")
 
 # Main-domain timers run before the next main-domain task and at every root
 # yield, so a sleeper is not held behind a main-domain task that keeps

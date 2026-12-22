@@ -1472,13 +1472,16 @@ AstNode *xr_parse_unary(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     XR_DCHECK(parser != NULL, "parse_unary: NULL parser");
     XrTokenType operator_type = parser->previous.type;
-    int line = parser->previous.line;
+    int line = parser->previous.line, column = parser->previous.column;
 
     AstNode *operand = xr_parse_precedence(parser, PREC_UNARY);
     if (!xr_parser_healthy(parser)) return NULL;
     switch (operator_type) {
-        case TK_MINUS:
-            return xr_ast_unary(parser->compiler_session, AST_UNARY_NEG, operand, line);
+        case TK_MINUS: {
+            AstNode *node = xr_ast_unary(parser->compiler_session, AST_UNARY_NEG, operand, line);
+            if (node) node->column = column;
+            return node;
+        }
         case TK_NOT:
             return xr_ast_unary(parser->compiler_session, AST_UNARY_NOT, operand, line);
         case TK_TILDE:
@@ -1947,7 +1950,7 @@ AstNode *xr_parse_force_unwrap(Parser *parser, AstNode *operand) {
 AstNode *xr_parse_as_cast(Parser *parser, AstNode *left) {
     if (!xr_parser_healthy(parser)) return NULL;
     XR_DCHECK(parser != NULL, "parse_as_cast: NULL parser");
-    int line = parser->previous.line;
+    int line = parser->previous.line, column = parser->previous.column;
     XrTypeRef *target_type = xr_parse_type_annotation(parser);
     if (!xr_parser_healthy(parser)) return NULL;
     if (!target_type) {
@@ -1960,7 +1963,9 @@ AstNode *xr_parse_as_cast(Parser *parser, AstNode *left) {
     // Check for safe cast: as Type? (XrTypeRef uses XR_TREF_OPTIONAL kind)
     bool is_safe = xr_tref_is_nullable(target_type);
     if (!xr_parser_healthy(parser)) return NULL;
-    return xr_ast_as_expr(parser->compiler_session, left, target_type, is_safe, line);
+    AstNode *node = xr_ast_as_expr(parser->compiler_session, left, target_type, is_safe, line);
+    if (node) node->column = column;
+    return node;
 }
 
 // Parse optional chain: obj?.prop, obj?.method(), func?.()

@@ -151,8 +151,10 @@ class Semantics(unittest.TestCase):
         rows = [program("ordinary.xr"), *reviewed, program("listener.xr", exclusive=True)]
         finished = []
 
-        def measure(root, row, binary, library, timeout, scratch, stages, jobs):
+        def measure(root, row, binary, library, timeout, scratch, stages, jobs, checked):
             self.assertEqual(jobs, 2)
+            # An older compiler of the same run may not know the overflow option.
+            self.assertFalse(checked)
             self.assertEqual((timeout, stages), (30, runner.STAGES))
             return row
 

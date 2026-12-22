@@ -55,6 +55,17 @@ static bool source_error_edge(SourceContext *ctx, SourceValue value) {
 }
 static bool source_call_recipe_append(SourceContext *ctx,XrXirInstruction op,SourceValue *result) {
     if (!source_recipe_append(ctx,op,result)) return false;
+    if (xr_xir_op_can_overflow(op.op) && op.immediate!=XR_XIR_WRITTEN_NONE && ctx->active_expression) {
+        XrXirSourceDebugPoint *point=&ctx->bodies[ctx->function].recipes[ctx->bodies[ctx->function].count-1].debug;
+        const AstNode *written=ctx->active_expression->syntax;
+        if (written && written->line>0 && written->column>0) {
+            /* A default value belongs to no statement. */
+            if (!point->statement) point->range.module=ctx->module;
+            point->call_line=written->line;
+            point->call_column=written->column;
+        }
+        return true;
+    }
     if ((op.op!=XR_XIR_CALL && op.op!=XR_XIR_INVOKE && op.op!=XR_XIR_CALL_INDIRECT &&
          op.op!=XR_XIR_INVOKE_INDIRECT) || !ctx->active_expression) return true;
     SourceFunction *body=&ctx->bodies[ctx->function];

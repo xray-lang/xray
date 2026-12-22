@@ -18,3 +18,4 @@ fn main() {
 }
 
 main()
+// overflow-checks: off

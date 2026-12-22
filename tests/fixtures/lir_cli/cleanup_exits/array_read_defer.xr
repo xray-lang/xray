@@ -1,0 +1,9 @@
+fn work() -> i64 {
+    defer {
+        print("bye")
+    }
+    const xs = [1, 2, 3]
+    return xs[1]
+}
+
+print(work())

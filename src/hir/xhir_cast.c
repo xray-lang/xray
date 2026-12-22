@@ -76,5 +76,7 @@ XR_FUNC XrHirCastLiteralContext xr_hir_cast_literal_context(const XrHirCastTarge
 }
 XR_FUNC XrXirInstruction xr_hir_cast_instruction(const XrHirCast *node,uint32_t operand) {
     XR_CHECK(node && (node->kind==XR_HIR_CAST_NUMBER || node->kind==XR_HIR_CAST_TO_TEXT),"only numeric and text casts produce an instruction");
-    return (XrXirInstruction){node->kind==XR_HIR_CAST_NUMBER?XR_XIR_CONVERT_NUMBER:XR_XIR_TO_STRING,node->target,{operand,0},{0},0,{0}};
+    bool number=node->kind==XR_HIR_CAST_NUMBER;
+    return (XrXirInstruction){number?XR_XIR_CONVERT_NUMBER:XR_XIR_TO_STRING,node->target,{operand,0},{0},
+        number?XR_XIR_WRITTEN_OPERATOR:XR_XIR_WRITTEN_NONE,{0}};
 }

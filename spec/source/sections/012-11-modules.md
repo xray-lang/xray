@@ -43,6 +43,8 @@ main = "src/main.xr"
 local_utils = { path = "../local_utils" }
 ```
 
+`[package]` 之前的顶层键 `overflow-checks` 可取 `"off"`、`"report"` 或 `"panic"`，决定这个项目的[溢出检查](#231-整数类型)。
+
 ### 11.3 `import` 语法
 
 `import` 声明**只能出现在模块顶层**。在函数、类或任何嵌套作用域内使用 `import` 会产生编译错误。
@@ -238,6 +240,8 @@ main = "src/main.xr"
 [dependencies]
 local_utils = { path = "../local_utils" }
 ```
+
+The top-level key `overflow-checks`, written before `[package]`, is `"off"`, `"report"` or `"panic"` and selects the project's [overflow checks](#231-integer-types).
 
 ### 11.3 `import` Syntax
 

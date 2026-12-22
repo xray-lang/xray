@@ -24,7 +24,7 @@
     "stderr": ""
   },
   "invalid_rotation_width": {
-    "source_error": ":1:0: error: expression cannot satisfy its declared type"
+    "source_error": ":1:45: error: expression cannot satisfy its declared type"
   },
   "invalid_rotated_result": {
     "source_error": ":1:33: error: expression cannot satisfy its declared type"

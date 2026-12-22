@@ -3,6 +3,7 @@
  * A call or runtime operand keeps the surrounding expression on the normal path.
  * Explicit comptime sites receive their literal in the ordinary checked replay. */
 static const XrXirValue *source_closed_operand(SourceContext *, AstNode *);
+static bool source_binary_emit(SourceContext *, const XrHirBinary *, SourceValue, SourceValue, SourceValue *);
 static bool source_constant_tree(SourceContext *ctx, AstNode *node, unsigned depth) {
     if (!node || !source_request_poll(ctx, node)) return false;
     if (depth >= 128)
@@ -49,6 +50,21 @@ static bool source_constant_int(SourceContext *ctx, XrXirType type, uint64_t bit
     return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=type,.immediate=value}, out);
 }
 
+static bool source_constant_overflows(const XrXirInstruction *written, XrXirType left, XrXirType right,
+    uint64_t a, uint64_t b) {
+    int64_t code = xr_xir_overflow_code(written, left, right, false);
+    return code >= 0 && xrt_overflow_found(code, xr_integer_signed_from_bits(a), xr_integer_signed_from_bits(b));
+}
+/* The operator just emitted has been evaluated; only a checked build needs it. */
+static bool source_constant_evaluated(SourceContext *ctx) {
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    XrXirInstruction *written = &body->recipes[body->count - 1].instruction;
+    if (!xr_xir_op_can_overflow(written->op) || written->immediate == XR_XIR_WRITTEN_NONE)
+        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "evaluated operator lost its instruction");
+    written->immediate |= XR_XIR_WRITTEN_EVALUATED;
+    return true;
+}
+
 static bool source_constant_binary(SourceContext *ctx, AstNode *node, const XrHirBinary *binary,
     SourceValue left, SourceValue right, SourceValue *out, bool *folded) {
     *folded = false;
@@ -86,6 +102,11 @@ static bool source_constant_binary(SourceContext *ctx, AstNode *node, const XrHi
     if (status != XR_XIR_RUN_OK)
         return source_fail(ctx, node, XR_XIR_BAD_VALUE, status == XR_XIR_RUN_DIVIDE_BY_ZERO ?
             "division by zero in constant initializer" : "invalid integer operation in constant initializer");
+    XrXirInstruction written = {.op=binary->operation, .type=binary->result, .immediate=XR_XIR_WRITTEN_OPERATOR};
+    if (source_constant_overflows(&written, left.type, right.type, a.bits, b.bits)) {
+        SourceValue unused;
+        if (!source_binary_emit(ctx, binary, left, right, &unused) || !source_constant_evaluated(ctx)) return false;
+    }
     *folded = true;
     return source_constant_int(ctx, binary->result, (uint64_t)result, out);
 }

@@ -50,5 +50,6 @@ XR_FUNC XrXirInstruction xr_hir_unary_seed_instruction(const XrHirUnary *node) {
 XR_FUNC XrXirInstruction xr_hir_unary_instruction(const XrHirUnary *node,uint32_t operand,uint32_t seed) {
     XR_CHECK(node && node->operation!=XR_XIR_INVALID,"unary HIR must be fully typed before lowering");
     return (XrXirInstruction){node->operation,node->type,
-        {node->has_seed?seed:operand,node->has_seed?operand:0},{0},0,{0}};
+        {node->has_seed?seed:operand,node->has_seed?operand:0},{0},
+        node->operation==XR_XIR_SUB_INT?XR_XIR_WRITTEN_NEGATION:XR_XIR_WRITTEN_NONE,{0}};
 }

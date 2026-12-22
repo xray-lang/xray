@@ -894,7 +894,9 @@ The `E` in `throws(E)` must be an error enum, a generic parameter constrained by
 - Arithmetic uses two's-complement wrap-around semantics (no debug/release distinction). Operations on the same integer type keep that type and wrap at its width (`u8 + u8 -> u8`); different widths with the same signedness use the unique wider type. There is no implicit promotion across signedness, between fixed-width integers and `isize`/`usize`, or between integers and floats; shift results keep the left operand's type.
 - Values with static type `u8`..`u64` are interpreted as unsigned by `print`, `string(x)`, template strings, string concatenation, and ordering comparisons; for example, a static `u64` bit pattern of `0xffff_ffff_ffff_ffff` formats as `18446744073709551615` and compares greater than `0`.
 - Integer division truncates toward zero; a nonzero remainder has the dividend's sign. A zero divisor faults. For every signed integer type, `MIN / -1` wraps to that type's `MIN`, and `MIN % -1` is zero.
-- `i64.checkedAdd` / `checkedSub` / `checkedMul` return `null` on overflow; `saturating*` clamps to the `i64` boundary; `wrapping*` explicitly performs the default two's-complement wrap.
+- Every fixed-width integer type has four families of explicit methods whose argument has the receiver's type: `wrapping*` explicitly performs the default two's-complement wrap; `checked*` returns `null` on overflow; `saturating*` clamps to the boundary of that type; `overflowing*` returns the wrapped value and whether it overflowed. See §14.1 for the signatures.
+- **Overflow checks** are a build setting. The default is `off`, and the semantics above never change. `--overflow-checks=off|report|panic` applies to `xray run`, `xray build` and `xray test`, and takes precedence over the top-level `overflow-checks` key of `xray.toml`. `report` writes one line to standard error the first time each source position overflows, with the position, the operation, its operands and the result actually used; it changes no computed result, standard output or exit status. `panic` ends the program with `E0422` at the first overflow and reports the same text. Standard library code follows the same setting.
+- The checks cover operators written in the source and their compound assignments: a result of `+`, `-`, `*`, negation or `MIN / -1` outside the result type; an integer `as` to a narrower type that cannot hold the value; and a `<<` or `>>` count that is negative or not smaller than the width of the left operand. Bits shifted out by `<<`, an `as` to the same or a greater width, and the explicit overflow methods are not checked. An overflow in a module-level constant initializer is reported when that module initializes.
 - An already-typed expression cannot be implicitly narrowed, change signedness, or cross a target-dependent width at assignment. Such conversions require an explicit `as`. Explicit integer conversion reduces modulo the target width and interprets the resulting two's-complement bit pattern as the target type.
 - Machine representation is implementation-defined. Exact integer static types preserve width and signedness. Current qualification of dynamic containers and type families is specified in §17.
 
@@ -6511,6 +6513,8 @@ main = "src/main.xr"
 local_utils = { path = "../local_utils" }
 ```
 
+The top-level key `overflow-checks`, written before `[package]`, is `"off"`, `"report"` or `"panic"` and selects the project's [overflow checks](#231-integer-types).
+
 ### 11.3 `import` Syntax
 
 `import` declarations **must appear at the module top level**. Using `import` inside a function, class, or any nested scope is a compile error.
@@ -6916,14 +6920,17 @@ This section summarizes the methods, signatures, and behavior of each built-in t
 | `toBigInt()` | `() -> BigInt` | convert to BigInt |
 | `toHex()` | `() -> string` | hexadecimal string |
 | `max(other)` / `min(other)` | `(i64) -> i64` | binary max/min |
-| `checkedAdd(other)` / `checkedSub(other)` / `checkedMul(other)` | `(i64) -> i64?` | returns `null` on overflow |
-| `saturatingAdd(other)` / `saturatingSub(other)` / `saturatingMul(other)` | `(i64) -> i64` | clamps overflow to the `i64` boundary |
-| `wrappingAdd(other)` / `wrappingSub(other)` / `wrappingMul(other)` | `(i64) -> i64` | explicit two's-complement wrap |
+| `checkedAdd(other)` / `checkedSub(other)` / `checkedMul(other)` | `(Self) -> Self?` | returns `null` on overflow |
+| `saturatingAdd(other)` / `saturatingSub(other)` / `saturatingMul(other)` | `(Self) -> Self` | clamps overflow to the boundary of the type |
+| `wrappingAdd(other)` / `wrappingSub(other)` / `wrappingMul(other)` | `(Self) -> Self` | explicit two's-complement wrap |
+| `overflowingAdd(other)` / `overflowingSub(other)` / `overflowingMul(other)` | `(Self) -> (Self, bool)` | the wrapped value, and whether it overflowed |
 | `addOverflows(other)` / `subOverflows(other)` / `mulOverflows(other)` | `(i64) -> bool` | reports signed overflow only (use `checked*` for the value) |
 | `popcount()` | `() -> i64` | number of set bits in the two's-complement representation |
 | `leadingZeros()` / `trailingZeros()` | `() -> i64` | leading/trailing zero bit count (`0` yields `64`) |
 | `byteswap()` | `() -> i64` | reverses the byte order |
 | `rotateLeft(n)` / `rotateRight(n)` | `(i64) -> i64` | bit rotation (`n` taken modulo 64) |
+
+`Self` in the table is the type of the receiver. These methods exist on `i8`..`i64` and `u8`..`u64`, and the argument must have the receiver's type; write `as` first where it does not.
 
 `abs()` follows integer wrap semantics: `(-9223372036854775807 - 1).abs()` returns itself. `toHex()` keeps a sign prefix for negative values, for example `-0x8000000000000000`. Bit-manipulation methods and overflow predicates have the same semantics in VM and AOT builds.
 

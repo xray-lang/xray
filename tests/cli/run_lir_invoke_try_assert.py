@@ -16,6 +16,7 @@ from xraytest import proc
 from xraytest.artifacts import complete_native_artifacts
 from xraytest.build_limits import native_build_seconds
 from xraytest.diagnostics import fixture_stderr, stdlib_site
+from xraytest.overflow import overflow_checks
 
 
 def main() -> None:
@@ -115,7 +116,7 @@ def main() -> None:
         return result
 
     def build_native(label, source, executable):
-        command = [binary, "build", source, "-o", executable]
+        command = [binary, "build", overflow_checks(source), source, "-o", executable]
         if args.compiler:
             command += ["--cc", args.compiler]
         return run(label + "-build", command, timeout=build_seconds)
@@ -169,11 +170,13 @@ def main() -> None:
                 encoding="utf-8")
             if setup.returncode:
                 failures.append((first_name, "host fixture setup", command, setup.stderr))
+        checks = overflow_checks(source)
         checked = run(label + "-check", [binary, "check", source])
         vm_results = {
-            name: run_fixture(name + "-vm", [binary, "run", source], case)
+            name: run_fixture(name + "-vm", [binary, "run", checks, source], case)
             for name, case in variants
         }
+        # The emitted C is the one of a release build, which has no overflow checks.
         emitted = run(label + "-c", [binary, "build", "-c", source, "-o", generated], timeout=build_seconds)
         if not variant_sources and "source_error" in first_case:
             expected = (source.name + first_case["source_error"]).encode("utf-8")
@@ -217,7 +220,7 @@ def main() -> None:
             if vm != expected:
                 failures.append((name, "VM result", vm, expected))
             if "trace" in case:
-                traced = run_fixture(name + "-vm-trace", [binary, "run", source], case, trace=True)
+                traced = run_fixture(name + "-vm-trace", [binary, "run", checks, source], case, trace=True)
                 frames = "".join(f"    at {source}:{line}:{column}\n" for line, column in case["trace"])
                 trace_stderr = expected[2] + ("Stack trace:\n" + frames).encode("utf-8")
                 trace_expected = (expected[0], expected[1], trace_stderr)

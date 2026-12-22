@@ -32,3 +32,4 @@ fn show(code: i64) {
 }
 
 show(128512)
+// overflow-checks: off

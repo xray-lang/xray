@@ -8,3 +8,4 @@ print(minv - 1)
 
 var big: i64 = 9223372036854775807
 print(big * 2)
+// overflow-checks: off

@@ -63,7 +63,9 @@ typedef struct XrXirSourceDebugBinding {
 typedef struct XrXirSourceDebugPoint {
     XrXirSourceRange range;
     uint32_t statement, flags, environment;
-    int call_line, call_column; /* Callee of a call expression directly within the statement. */
+    /* The callee of a call expression directly within the statement, or the
+     * operator token of integer arithmetic that the source wrote. */
+    int call_line, call_column;
 } XrXirSourceDebugPoint;
 
 /* A source throw may lower to a local error jump. The operand is observed

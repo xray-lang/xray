@@ -53,3 +53,4 @@ print(zero_lt(high))
 print(all_gt(all, high))
 print(branch_gt(high))
 print(branch_le(high, all))
+// overflow-checks: off

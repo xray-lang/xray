@@ -15,3 +15,4 @@ from16(-1)
 from32(2147483776)
 from64(18446744073709551615)
 print((2147483648 as i32) as i64)
+// overflow-checks: off

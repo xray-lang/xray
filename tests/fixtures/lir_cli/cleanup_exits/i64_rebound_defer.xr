@@ -1,0 +1,10 @@
+fn work() -> i64 {
+    var n = 1
+    defer {
+        print(n)
+    }
+    n = 2
+    return 1
+}
+
+print(work())

@@ -36,3 +36,4 @@ const top: i32 = 2000000000
 const negated_top: i64 = -top * 3
 print(negated_top)
 main(top, 2000000000, true, 2000000000)
+// overflow-checks: off

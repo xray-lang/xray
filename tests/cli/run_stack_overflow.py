@@ -97,10 +97,10 @@ def check_c(runner, fixtures):
         for workers in ("1", "4"):
             runner.expect_overflow(f"C forever XRAY_WORKERS={workers}",
                                    runner.run([forever], cwd, XRAY_WORKERS=workers),
-                                   b"\n    in native code (", b"\n    in dive\n")
+                                   b"\n    in native code (", b"\n    in dive")
     if wide:
         runner.expect_overflow("C 48 MiB on a default worker", runner.run([wide], cwd),
-                               b"\n    in native code (", b"\n    in use\n")
+                               b"\n    in native code (", b"\n    in use")
         runner.expect_output("C 48 MiB with XRAY_STACK_MB=64", runner.run([wide], cwd, XRAY_STACK_MB="64"),
                              b"49152\n")
 

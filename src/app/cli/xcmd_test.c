@@ -50,6 +50,7 @@
 typedef struct TestOptions {
     const char *filter;
     const char *child;
+    const char *overflow; /* A mode name, or NULL when the project decides. */
     FILE *panic_receipt;
     bool quiet, verbose, fail_fast;
 } TestOptions;
@@ -384,6 +385,7 @@ static TestReportStatus test_isolated(TestFile *file, const XrLirTestPlanRole *r
             (void)snprintf(journal, sizeof(journal), "%" PRIdPTR, spec.shared_file);
             spec.argv[4] = journal;
             spec.argv[5] = parent;
+            spec.argv[6] = options->overflow;
             status = xtc_process_prepare(resources, &spec, &process);
             if (status == XTC_PROCESS_OK) {
                 receipt_end = test_journal_reserve_panic(&file->journal);
@@ -498,7 +500,7 @@ static bool test_run_file(const char *path, const TestOptions *options, TestResu
     TestFile file = {.path = path, .journal = {.stream = journal},
         .report = {.owner = report, .error = {.resources = resources}}};
     XrCliTestCompileFailure cause = {.resources = resources};
-    int compiled = xr_cli_lir_compile_test_plan(path, (XrLirTestSelection){
+    int compiled = xr_cli_lir_compile_test_plan(path, options->overflow, (XrLirTestSelection){
         .substring=options->filter, .panic_name=options->child},
         options->quiet, &file.plan, &cause);
     if (compiled != XR_CLI_EXIT_OK) {
@@ -549,10 +551,11 @@ static bool test_child_begin(const char *supervisor) {
     return end != supervisor && !*end && xr_proc_follow_parent((XrProcId)parent, XR_CLI_EXIT_INTERNAL);
 }
 
-XR_FUNC int xr_cli_test_child(const char *path, const char *name, const char *journal, const char *supervisor) {
+XR_FUNC int xr_cli_test_child(const char *path, const char *name, const char *journal, const char *supervisor,
+    const char *overflow) {
     TestReport report = {0};
     TestResults counts = {0};
-    TestOptions options = {.child=name};
+    TestOptions options = {.child=name, .overflow=overflow};
     if (!test_child_begin(supervisor) || !test_report_allocate(&report)) return XR_CLI_EXIT_INTERNAL;
     options.panic_receipt = test_journal_open_panic(journal);
     if (!options.panic_receipt) {
@@ -586,10 +589,13 @@ XR_FUNC int cmd_test(const XrCliInvocation *inv) {
         xr_cli_error("test", "sandbox execution is temporarily unavailable");
         return XR_CLI_EXIT_FAIL;
     }
+    const char *overflow = NULL;
+    if (!xr_cli_overflow_option(inv, "test", &overflow)) return XR_CLI_EXIT_USAGE;
     const char *report_path = xr_cli_opt_string(&inv->options, "report", NULL);
     bool quiet = xr_cli_opt_present(&inv->options, "quiet");
     TestOptions options = {
         .filter = xr_cli_opt_string(&inv->options, "filter", NULL),
+        .overflow = overflow,
         .quiet = quiet || report_path,
         .verbose = xr_cli_opt_present(&inv->options, "verbose") && !quiet,
         .fail_fast = xr_cli_opt_present(&inv->options, "fail-fast"),

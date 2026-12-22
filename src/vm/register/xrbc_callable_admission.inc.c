@@ -528,7 +528,7 @@ static bool rbc_callable_metadata_valid(const XrRbcModule *m) {
                     f->cleanup_only || f->unit_result || f->bool_result != (type.result.type == XR_POD_BOOL) ||
                     rbc_register_kind(f, formal) != XR_RBC_BITS ||
                     !typed || typed->parameter_count != 1 || !typed->parameters ||
-                    !rbc_value_i64_ref(m, typed, typed->parameters[0]) || !rbc_field_ref_leaf(f, typed) ||
+                    !rbc_value_i64_ref(m, typed, typed->parameters[0]) || !rbc_field_ref_leaf(m, f, typed) ||
                     !rbc_callable_image_value(m, typed->homes->result_type, type.result)) return false;
                 continue;
             }

@@ -54,6 +54,7 @@ def _bootstrap() -> None:
 
 _bootstrap()
 from xraytest import backend_cases, cache, diagnostics, platform, proc, progress, ratchet, scheduler  # noqa: E402
+from xraytest.overflow import overflow_checks  # noqa: E402
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = SCRIPT_DIR.parent.parent
@@ -139,7 +140,7 @@ def case_cache_name(rel: str, case_key: str) -> str:
     import hashlib
 
     stem = safe_name(Path(rel).stem)[:32] or "case"
-    digest = hashlib.sha256(f"{rel}\0{case_key}".encode()).hexdigest()[:24]
+    digest = hashlib.sha256(f"{rel}\0{case_key}\0checked".encode()).hexdigest()[:24]
     return f"{stem}-{digest}"
 
 
@@ -322,7 +323,7 @@ def build_case_binary(
         except OSError:
             pass
         env = os.environ.copy()
-        cmd = [config.xray, "build", "--native", case, "-o", tmp]
+        cmd = [config.xray, "build", "--native", overflow_checks(case), case, "-o", tmp]
         result = proc.run(cmd, env=env, timeout=config.case_timeout)
         # build stdout+stderr merged into one log, matching the shell runner's
         # STDOUT=STDERR capture used for failure excerpts.
@@ -345,7 +346,7 @@ def run_backend(
     config: RunnerConfig, kind: str, case: Path, args: list[str], stdin_bytes: bytes
 ) -> BackendResult:
     if kind == "vm":
-        cmd = [config.xray, "run", case, *args]
+        cmd = [config.xray, "run", overflow_checks(case), case, *args]
         buildlog = b""
     elif kind in BINARY_BACKENDS:
         rel = rel_path(case)
@@ -417,7 +418,7 @@ def run_case(config: RunnerConfig, order: int, case: Path) -> CaseResult:
             with tempfile.TemporaryDirectory(prefix="xray-diff-reject-") as temp_dir:
                 out_c = Path(temp_dir) / "rejected.c"
                 rejected = proc.run(
-                    [config.xray, "build", "--native", "-c", "-o", out_c, case],
+                    [config.xray, "build", "--native", "-c", overflow_checks(case), "-o", out_c, case],
                     timeout=config.case_timeout,
                 )
             diagnostic = rejected.stdout + rejected.stderr

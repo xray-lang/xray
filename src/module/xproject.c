@@ -93,6 +93,9 @@ XR_FUNC XrManifestStatus xr_project_load_owned(const XrOsIoPolicy *policy,
             project->license=project_string(&ctx,section,"license");
         }
     }
+    XrTomlValue *checks=manifest_get(&ctx,document,"overflow-checks");
+    if (checks && (checks->type!=XR_TOML_STRING || !xr_overflow_checks_parse(checks->as.string,&project->overflow_checks)))
+        manifest_error(&ctx,"overflow-checks must be \"off\", \"report\" or \"panic\"");
     XrTomlValue *dependencies=manifest_get_type(&ctx,document,"dependencies",XR_TOML_TABLE);
     if (dependencies) for (int i=0;i<dependencies->as.table.count;++i) {
         if (!((&ctx)->status == XR_MANIFEST_OK)) break;

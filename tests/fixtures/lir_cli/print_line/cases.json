@@ -18,7 +18,7 @@
     "source_error": ":4:5: error: value has no admitted builtin display"
   },
   "function_display_cast": {
-    "source_error": ":2:0: error: value has no admitted string conversion"
+    "source_error": ":2:16: error: value has no admitted string conversion"
   },
   "unit": {
     "exit": 0,

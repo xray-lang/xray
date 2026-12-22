@@ -122,6 +122,10 @@ XR_FUNC int xr_cli_opt_int(const XrCliOptionMap *map, const char *name, int defa
 /* Get boolean flag value (false if not provided). */
 XR_FUNC bool xr_cli_opt_bool(const XrCliOptionMap *map, const char *name);
 
+/* The command's overflow-checks choice, NULL when the project decides. False
+ * reports an unknown mode under the command's name. */
+XR_FUNC bool xr_cli_overflow_option(const XrCliInvocation *, const char *command, const char **mode);
+
 /* ========== Command Registry ========== */
 
 /* Get the top-level command table (NULL-terminated). */

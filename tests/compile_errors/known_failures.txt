@@ -590,8 +590,6 @@ wrong-diagnostic type/generic_value_struct_annotation_unrelated.xr
 wrong-diagnostic type/grapheme_iterator_slice_return_rejected.xr
 wrong-diagnostic type/grapheme_method_slice_return_rejected.xr
 wrong-diagnostic type/i64_positive_literal_overflow.xr
-wrong-diagnostic type/int_fixed_width_checked_unsupported.xr
-wrong-diagnostic type/int_fixed_width_saturating_unsupported.xr
 wrong-diagnostic type/is_target_not_runtime_testable.xr
 wrong-diagnostic type/is_union_target_rejected.xr
 wrong-diagnostic type/map_index_key_type_mismatch.xr

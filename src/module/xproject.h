@@ -21,6 +21,7 @@
 #include "../base/xforward_decl.h"
 #include "../base/xdefs.h"
 #include "xmodule_identity.h"
+#include "../shared/xr_overflow_checks.h"
 #include "xnative_package.h"
 
 /* ========== Dependency Declaration ========== */
@@ -71,6 +72,7 @@ typedef struct XrProject {
     XrHashMap *dependencies;
     XrHashMap *targets;
     XrNativePackagePlan *native_plan;
+    XrOverflowChecks overflow_checks;
     bool initialized;
 } XrProject;
 

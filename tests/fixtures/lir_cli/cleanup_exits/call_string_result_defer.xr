@@ -1,0 +1,12 @@
+fn label(n: i64) -> string {
+    return "n=" + n.toString()
+}
+
+fn work() -> string {
+    defer {
+        print("bye")
+    }
+    return label(3)
+}
+
+print(work())

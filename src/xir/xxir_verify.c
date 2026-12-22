@@ -565,6 +565,11 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
     } else if (op->op == XR_XIR_CELL_STRING_APPEND || op->op==XR_XIR_STRING_REPLACE ||
                op->op == XR_XIR_TASK_YIELD || op->op == XR_XIR_TASK_QUERY) {
         if (op->immediate != 0 && op->immediate != 1) return XR_XIR_BAD_STRUCTURE;
+    } else if (xr_xir_op_can_overflow(op->op)) {
+        const int64_t kind = op->immediate & ~(int64_t)XR_XIR_WRITTEN_EVALUATED;
+        if (kind < XR_XIR_WRITTEN_NONE || kind > XR_XIR_WRITTEN_NEGATION ||
+            (kind == XR_XIR_WRITTEN_NEGATION && op->op != XR_XIR_SUB_INT) ||
+            (kind == XR_XIR_WRITTEN_NONE && op->immediate)) return XR_XIR_BAD_STRUCTURE;
     } else if (op->op == XR_XIR_CLEANUP_LEAVE || op->op == XR_XIR_CLEANUP_ERROR) {
         if (op->immediate < 0 || (uint64_t)op->immediate > function->instruction_count) return XR_XIR_BAD_STRUCTURE;
     } else if (op->op != XR_XIR_CONST_INT && op->op != XR_XIR_CLEANUP_REGISTER && op->op != XR_XIR_CALL && op->op != XR_XIR_CALL_INTRINSIC &&

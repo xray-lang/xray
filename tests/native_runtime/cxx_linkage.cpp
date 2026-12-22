@@ -11,6 +11,7 @@
  */
 #include "xray_native_array.h"
 #include "xray_native_connect.h"
+#include "xray_native_overflow.h"
 #include "xray_native_net_tls.h"
 #include "xray_native_pipe.h"
 #include "xray_native_resolve.h"
@@ -50,6 +51,9 @@ int main() {
     every = linked(xrt_native_array_display) && every;
     every = linked(xrt_native_array_update_place) && every;
     every = linked(xrt_native_array_held_update_owner) && every;
+
+    // xray_native_overflow.h
+    every = linked(xrt_overflow_report) && every;
 
     // xray_native_connect.h
     every = linked(xrt_native_net_connect_begin) && every;

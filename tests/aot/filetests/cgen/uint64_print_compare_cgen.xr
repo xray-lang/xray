@@ -11,3 +11,4 @@ print(string(high))
 print(high as string)
 print("u=" + string(high) + ":" + string(all))
 print(gt_zero(high))
+// overflow-checks: off

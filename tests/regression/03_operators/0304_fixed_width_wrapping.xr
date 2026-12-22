@@ -115,3 +115,4 @@ fn test_plain_int_families_unchanged() {
 }
 
 print("=== fixed-width wrapping tests completed ===")
+// overflow-checks: off

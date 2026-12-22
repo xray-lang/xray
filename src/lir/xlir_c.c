@@ -89,7 +89,7 @@ typedef struct LirC {
     size_t task_row_bytes;
     /* Leaf waits of this task body detach its managed frame instead of
      * leaving it, so every owner stays in place across the suspension. */
-    bool task_parks_frame, task_parks_aggregates, resolver, connector, tls_handshakes, pipe_transfers;
+    bool task_parks_frame, task_parks_aggregates, resolver, connector, tls_handshakes, pipe_transfers, overflow_checks;
     bool track_live_values, task_services;
     bool tasks, channels, atomics, guarded_await, task_arrays, task_timeouts, iterators;
     /* The entry reaches go(main) or a foreign function that must run on the
@@ -1388,6 +1388,7 @@ static void c_admit(LirC *c) {
             if (c->view.extern_kind == XR_LIR_EXTERN_RUNTIME_LIVE_BYTES ||
                 c->view.extern_kind == XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS)
                 c->track_live_values = true;
+            c->overflow_checks |= c->view.extern_kind == XR_LIR_EXTERN_OVERFLOW_CHECK;
             c->runtime = true;
             continue;
         }
@@ -3870,6 +3871,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
     }
     if (c->resolver) c_text(c, "#include \"xray_native_resolve.h\"\n");
     if (c->connector) c_text(c, "#include \"xray_native_connect.h\"\n");
+    if (c->overflow_checks) c_text(c, "#include \"xray_native_overflow.h\"\n");
     if (c->tls_handshakes) c_text(c, "#include \"xray_native_net_tls.h\"\n");
     if (c->pipe_transfers) c_text(c, "#include \"xray_native_pipe.h\"\n");
     if (c->iterators) {

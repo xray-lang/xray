@@ -1,0 +1,7 @@
+// The argument of an explicit overflow method has the type of the receiver.
+fn main() {
+    const small: u8 = 200
+    const wide: i64 = 100
+    print(small.wrappingAdd(wide))
+}
+main()

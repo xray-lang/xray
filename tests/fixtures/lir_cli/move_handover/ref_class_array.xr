@@ -1,0 +1,19 @@
+class P {
+    x: i64
+
+    init(x: i64) {
+        this.x = x
+    }
+}
+
+fn add(list: ref Array<P>, v: i64) {
+    list.push(P(v))
+}
+
+fn work() -> i64 {
+    var ps: Array<P> = []
+    add(ref ps, 3)
+    return len(ps)
+}
+
+print(work())

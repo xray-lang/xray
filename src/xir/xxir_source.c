@@ -9,6 +9,7 @@
  * KEY CONCEPT:
  *   Source names are resolved before lowering and never rediscovered at runtime.
  */
+#include "xxir_overflow.h"
 #include "xxir_source.h"
 #include "xxir_test_failure.h"
 #include "xxir_json_codec_selection.h"
@@ -2826,6 +2827,14 @@ static bool source_arithmetic(SourceContext *ctx, AstNode *node, SourceExpectedT
                     return source_fail(ctx, node, XR_XIR_BAD_VALUE, "invalid constant floating-point negation");
                 return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_FLOAT,.type=right.type,.immediate=result}, value);
             }
+            XrXirInstruction written = {.op=XR_XIR_SUB_INT, .type=right.type, .immediate=XR_XIR_WRITTEN_NEGATION};
+            if (key.kind == XR_XIR_KEY_SCALAR && node->type == AST_UNARY_NEG &&
+                source_constant_overflows(&written, right.type, right.type, 0, key.bits)) {
+                SourceValue zero, unused;
+                if (!source_recipe_record(ctx,xr_hir_unary_seed_instruction(&typed),&zero) ||
+                    !source_recipe_record(ctx,xr_hir_unary_instruction(&typed,right.id,zero.id),&unused) ||
+                    !source_constant_evaluated(ctx)) return false;
+            }
             if (key.kind == XR_XIR_KEY_SCALAR)
                 return source_constant_int(ctx, right.type, node->type == AST_UNARY_NEG ?
                     UINT64_C(0) - key.bits : ~key.bits, value);
@@ -3476,7 +3485,7 @@ static bool source_increment(SourceContext *ctx, AstNode *node) {
     SourceValue old, one, result;
     if (!source_binding_read(ctx, symbol, &old) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONST_INT, qualification.logical, {0}, {0}, 1, {0}}, &one) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {node->type == AST_INC ? XR_XIR_ADD_INT : XR_XIR_SUB_INT, qualification.logical, {old.id, one.id}, {0}, 0, {0}}, &result)) return false;
+        !source_recipe_record(ctx, (XrXirInstruction) {node->type == AST_INC ? XR_XIR_ADD_INT : XR_XIR_SUB_INT, qualification.logical, {old.id, one.id}, {0}, XR_XIR_WRITTEN_OPERATOR, {0}}, &result)) return false;
     return source_binding_write(ctx, symbol, result);
 }
 static bool source_step(SourceContext *ctx, AstNode *node) {

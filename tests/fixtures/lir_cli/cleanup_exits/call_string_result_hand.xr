@@ -1,0 +1,11 @@
+fn label(n: i64) -> string {
+    return "n=" + n.toString()
+}
+
+fn work() -> string {
+    const result = label(3)
+    print("bye")
+    return result
+}
+
+print(work())

@@ -113,5 +113,6 @@ XR_FUNC XrXirStatus xr_hir_binary_check(const XrHirConversionContext *context,
 }
 XR_FUNC XrXirInstruction xr_hir_binary_instruction(const XrHirBinary *node,uint32_t left,uint32_t right) {
     XR_CHECK(node && node->operation!=XR_XIR_INVALID,"binary HIR must be fully typed before lowering");
-    return (XrXirInstruction){node->operation,node->result,{left,right},{0},node->immediate,{0}};
+    int64_t immediate=xr_xir_op_can_overflow(node->operation)?XR_XIR_WRITTEN_OPERATOR:node->immediate;
+    return (XrXirInstruction){node->operation,node->result,{left,right},{0},immediate,{0}};
 }

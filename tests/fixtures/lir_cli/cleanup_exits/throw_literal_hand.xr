@@ -1,0 +1,45 @@
+enum E {
+    Bad
+}
+
+class Res {
+    name: string
+
+    init(name: string) {
+        this.name = name
+    }
+
+    close() {
+        print("close " + this.name)
+    }
+}
+
+fn step(n: i64) throws(E) -> i64 {
+    if (n > 1) {
+        throw E.Bad
+    }
+    return n + 1
+}
+
+fn work(n: i64) throws(E) -> i64 {
+    var v = 0
+    try {
+        v = step(n)
+    } catch (e: E) {
+        print("bye")
+        throw e
+    }
+    print("bye")
+    return v
+}
+
+try {
+    print(work(1))
+} catch (e: E) {
+    print("caught")
+}
+try {
+    print(work(2))
+} catch (e: E) {
+    print("caught")
+}

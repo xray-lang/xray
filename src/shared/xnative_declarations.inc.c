@@ -208,45 +208,54 @@ static const XrNativeParameter xr_native_i64_parameters_7[] = {
     {"other", "i64", XR_NATIVE_TERM_I64, false, false, false},
 };
 static const XrNativeParameter xr_native_i64_parameters_8[] = {
-    {"other", "i64", XR_NATIVE_TERM_I64, false, false, false},
+    {"other", "Self", XR_NATIVE_TERM_SELF, false, false, false},
 };
 static const XrNativeParameter xr_native_i64_parameters_9[] = {
-    {"other", "i64", XR_NATIVE_TERM_I64, false, false, false},
+    {"other", "Self", XR_NATIVE_TERM_SELF, false, false, false},
 };
 static const XrNativeParameter xr_native_i64_parameters_10[] = {
-    {"other", "i64", XR_NATIVE_TERM_I64, false, false, false},
+    {"other", "Self", XR_NATIVE_TERM_SELF, false, false, false},
 };
 static const XrNativeParameter xr_native_i64_parameters_11[] = {
-    {"other", "i64", XR_NATIVE_TERM_I64, false, false, false},
+    {"other", "Self", XR_NATIVE_TERM_SELF, false, false, false},
 };
 static const XrNativeParameter xr_native_i64_parameters_12[] = {
-    {"other", "i64", XR_NATIVE_TERM_I64, false, false, false},
+    {"other", "Self", XR_NATIVE_TERM_SELF, false, false, false},
 };
 static const XrNativeParameter xr_native_i64_parameters_13[] = {
-    {"other", "i64", XR_NATIVE_TERM_I64, false, false, false},
+    {"other", "Self", XR_NATIVE_TERM_SELF, false, false, false},
 };
 static const XrNativeParameter xr_native_i64_parameters_14[] = {
-    {"other", "i64", XR_NATIVE_TERM_I64, false, false, false},
+    {"other", "Self", XR_NATIVE_TERM_SELF, false, false, false},
 };
 static const XrNativeParameter xr_native_i64_parameters_15[] = {
-    {"other", "i64", XR_NATIVE_TERM_I64, false, false, false},
+    {"other", "Self", XR_NATIVE_TERM_SELF, false, false, false},
 };
 static const XrNativeParameter xr_native_i64_parameters_16[] = {
-    {"other", "i64", XR_NATIVE_TERM_I64, false, false, false},
+    {"other", "Self", XR_NATIVE_TERM_SELF, false, false, false},
 };
 static const XrNativeParameter xr_native_i64_parameters_17[] = {
-    {"other", "i64", XR_NATIVE_TERM_I64, false, false, false},
+    {"other", "Self", XR_NATIVE_TERM_SELF, false, false, false},
 };
 static const XrNativeParameter xr_native_i64_parameters_18[] = {
-    {"other", "i64", XR_NATIVE_TERM_I64, false, false, false},
+    {"other", "Self", XR_NATIVE_TERM_SELF, false, false, false},
 };
 static const XrNativeParameter xr_native_i64_parameters_19[] = {
+    {"other", "Self", XR_NATIVE_TERM_SELF, false, false, false},
+};
+static const XrNativeParameter xr_native_i64_parameters_20[] = {
     {"other", "i64", XR_NATIVE_TERM_I64, false, false, false},
 };
-static const XrNativeParameter xr_native_i64_parameters_24[] = {
+static const XrNativeParameter xr_native_i64_parameters_21[] = {
+    {"other", "i64", XR_NATIVE_TERM_I64, false, false, false},
+};
+static const XrNativeParameter xr_native_i64_parameters_22[] = {
+    {"other", "i64", XR_NATIVE_TERM_I64, false, false, false},
+};
+static const XrNativeParameter xr_native_i64_parameters_27[] = {
     {"n", "i64", XR_NATIVE_TERM_I64, false, false, false},
 };
-static const XrNativeParameter xr_native_i64_parameters_25[] = {
+static const XrNativeParameter xr_native_i64_parameters_28[] = {
     {"n", "i64", XR_NATIVE_TERM_I64, false, false, false},
 };
 static const XrNativeMemberDeclaration xr_native_i64_members[] = {
@@ -258,29 +267,32 @@ static const XrNativeMemberDeclaration xr_native_i64_members[] = {
     {6, "toHex", "() -> string", "string", 20, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_TO_HEX, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_STRING},
     {7, "max", "(other: i64) -> i64", "i64", 22, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_MAX, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_6, 1, XR_NATIVE_TERM_I64},
     {8, "min", "(other: i64) -> i64", "i64", 24, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_MIN, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_7, 1, XR_NATIVE_TERM_I64},
-    {9, "checkedAdd", "(other: i64) -> i64?", "i64 ?", 26, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_CHECKED_ADD, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_8, 1, XR_NATIVE_TERM_NULLABLE_I64},
-    {10, "checkedSub", "(other: i64) -> i64?", "i64 ?", 28, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_CHECKED_SUB, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_9, 1, XR_NATIVE_TERM_NULLABLE_I64},
-    {11, "checkedMul", "(other: i64) -> i64?", "i64 ?", 30, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_CHECKED_MUL, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_10, 1, XR_NATIVE_TERM_NULLABLE_I64},
-    {12, "saturatingAdd", "(other: i64) -> i64", "i64", 32, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_SATURATING_ADD, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_11, 1, XR_NATIVE_TERM_I64},
-    {13, "saturatingSub", "(other: i64) -> i64", "i64", 34, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_SATURATING_SUB, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_12, 1, XR_NATIVE_TERM_I64},
-    {14, "saturatingMul", "(other: i64) -> i64", "i64", 36, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_SATURATING_MUL, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_13, 1, XR_NATIVE_TERM_I64},
-    {15, "wrappingAdd", "(other: i64) -> i64", "i64", 38, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_WRAPPING_ADD, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_14, 1, XR_NATIVE_TERM_I64},
-    {16, "wrappingSub", "(other: i64) -> i64", "i64", 40, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_WRAPPING_SUB, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_15, 1, XR_NATIVE_TERM_I64},
-    {17, "wrappingMul", "(other: i64) -> i64", "i64", 42, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_WRAPPING_MUL, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_16, 1, XR_NATIVE_TERM_I64},
-    {18, "addOverflows", "(other: i64) -> bool", "bool", 44, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_ADD_OVERFLOWS, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_17, 1, XR_NATIVE_TERM_BOOL},
-    {19, "subOverflows", "(other: i64) -> bool", "bool", 46, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_SUB_OVERFLOWS, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_18, 1, XR_NATIVE_TERM_BOOL},
-    {20, "mulOverflows", "(other: i64) -> bool", "bool", 48, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_MUL_OVERFLOWS, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_19, 1, XR_NATIVE_TERM_BOOL},
-    {21, "popcount", "() -> i64", "i64", 50, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_POPCOUNT, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64},
-    {22, "leadingZeros", "() -> i64", "i64", 52, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_LEADING_ZEROS, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64},
-    {23, "trailingZeros", "() -> i64", "i64", 54, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_TRAILING_ZEROS, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64},
-    {24, "byteswap", "() -> i64", "i64", 56, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_BYTESWAP, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64},
-    {25, "rotateLeft", "(n: i64) -> i64", "i64", 58, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_ROTATE_LEFT, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_24, 1, XR_NATIVE_TERM_I64},
-    {26, "rotateRight", "(n: i64) -> i64", "i64", 60, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_ROTATE_RIGHT, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_25, 1, XR_NATIVE_TERM_I64},
+    {9, "checkedAdd", "(other: Self) -> Self?", "Self ?", 26, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_CHECKED_ADD, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_8, 1, XR_NATIVE_TERM_NULLABLE_SELF},
+    {10, "checkedSub", "(other: Self) -> Self?", "Self ?", 28, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_CHECKED_SUB, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_9, 1, XR_NATIVE_TERM_NULLABLE_SELF},
+    {11, "checkedMul", "(other: Self) -> Self?", "Self ?", 30, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_CHECKED_MUL, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_10, 1, XR_NATIVE_TERM_NULLABLE_SELF},
+    {12, "saturatingAdd", "(other: Self) -> Self", "Self", 32, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_SATURATING_ADD, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_11, 1, XR_NATIVE_TERM_SELF},
+    {13, "saturatingSub", "(other: Self) -> Self", "Self", 34, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_SATURATING_SUB, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_12, 1, XR_NATIVE_TERM_SELF},
+    {14, "saturatingMul", "(other: Self) -> Self", "Self", 36, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_SATURATING_MUL, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_13, 1, XR_NATIVE_TERM_SELF},
+    {15, "wrappingAdd", "(other: Self) -> Self", "Self", 38, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_WRAPPING_ADD, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_14, 1, XR_NATIVE_TERM_SELF},
+    {16, "wrappingSub", "(other: Self) -> Self", "Self", 40, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_WRAPPING_SUB, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_15, 1, XR_NATIVE_TERM_SELF},
+    {17, "wrappingMul", "(other: Self) -> Self", "Self", 42, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_WRAPPING_MUL, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_16, 1, XR_NATIVE_TERM_SELF},
+    {18, "overflowingAdd", "(other: Self) -> (Self, bool)", "( Self , bool )", 44, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_OVERFLOWING_ADD, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_17, 1, XR_NATIVE_TERM_SELF_OVERFLOW},
+    {19, "overflowingSub", "(other: Self) -> (Self, bool)", "( Self , bool )", 46, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_OVERFLOWING_SUB, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_18, 1, XR_NATIVE_TERM_SELF_OVERFLOW},
+    {20, "overflowingMul", "(other: Self) -> (Self, bool)", "( Self , bool )", 48, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_OVERFLOWING_MUL, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_19, 1, XR_NATIVE_TERM_SELF_OVERFLOW},
+    {21, "addOverflows", "(other: i64) -> bool", "bool", 50, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_ADD_OVERFLOWS, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_20, 1, XR_NATIVE_TERM_BOOL},
+    {22, "subOverflows", "(other: i64) -> bool", "bool", 52, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_SUB_OVERFLOWS, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_21, 1, XR_NATIVE_TERM_BOOL},
+    {23, "mulOverflows", "(other: i64) -> bool", "bool", 54, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_MUL_OVERFLOWS, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_22, 1, XR_NATIVE_TERM_BOOL},
+    {24, "popcount", "() -> i64", "i64", 56, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_POPCOUNT, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64},
+    {25, "leadingZeros", "() -> i64", "i64", 58, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_LEADING_ZEROS, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64},
+    {26, "trailingZeros", "() -> i64", "i64", 60, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_TRAILING_ZEROS, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64},
+    {27, "byteswap", "() -> i64", "i64", 62, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_BYTESWAP, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64},
+    {28, "rotateLeft", "(n: i64) -> i64", "i64", 64, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_ROTATE_LEFT, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_27, 1, XR_NATIVE_TERM_I64},
+    {29, "rotateRight", "(n: i64) -> i64", "i64", 66, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_INTEGER_ROTATE_RIGHT, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_i64_parameters_28, 1, XR_NATIVE_TERM_I64},
 };
 static const XrNativeTypeDeclaration xr_native_i64 = {
     12, XR_NATIVE_DECLARATION_VALUE, "i64", NULL, 0,
-    "stdlib/types/i64.xr", "xray-native:prelude/i64", {{164, 96, 13, 37, 235, 83, 73, 174, 67, 36, 159, 133, 181, 16, 85, 229, 136, 45, 165, 221, 47, 91, 0, 210, 9, 251, 19, 95, 75, 135, 30, 233}},
-    7, 7, xr_native_i64_members, 26
+    "stdlib/types/i64.xr", "xray-native:prelude/i64", {{120, 19, 2, 68, 90, 206, 117, 25, 57, 4, 115, 82, 247, 176, 83, 215, 133, 100, 234, 170, 165, 204, 62, 129, 240, 12, 68, 5, 104, 241, 175, 164}},
+    7, 7, xr_native_i64_members, 29
 };
 
 static const XrNativeParameter xr_native_f64_parameters_0[] = {

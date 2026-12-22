@@ -14,13 +14,14 @@
 #define XLIR_LOWER_H
 #include "xlir.h"
 #include "xir/xxir_declarations.h"
+#include "shared/xr_overflow_checks.h"
 
 typedef struct XrXirArtifact XrXirArtifact;
 typedef struct XrXirSourceSnapshot XrXirSourceSnapshot;
 typedef struct XrLirLowerRequest {
     const XrXirArtifact *closed;
     const XrXirSourceSnapshot *snapshot;
-    bool overflow_checks;
+    XrOverflowChecks overflow_checks;
     /* Expand small direct calls after holding, including managed ones. The
      * products set it; a request that inspects call shapes leaves it off. */
     bool inline_calls;

@@ -18,3 +18,4 @@ fn g(x: f64, y: u32, z: u8) {
     print(-x * (1 + 2), x * -(1.5 + 2), id(y) * (1 + 2), id(z) < (1 + 2), small, real)
 }
 g(2.5, 7, 2)
+// overflow-checks: off

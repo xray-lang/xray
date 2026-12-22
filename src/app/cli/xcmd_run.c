@@ -99,11 +99,13 @@ XR_FUNC int cmd_run(const XrCliInvocation *inv) {
         xr_cli_error("run", "sandbox execution is temporarily unavailable");
         return XR_CLI_EXIT_FAIL;
     }
+    const char *overflow = NULL;
+    if (!xr_cli_overflow_option(inv, "run", &overflow)) return XR_CLI_EXIT_USAGE;
     XrCompileResources *resources = NULL;
     XrLirLowered lowered = {0};
     XrSourceAuthority *authority = NULL;
     const XrNativePackagePlan *package = NULL;
-    int result = xr_cli_lir_compile_with_report(input, &resources, &lowered, NULL, &authority);
+    int result = xr_cli_lir_compile_with_report(input, overflow, &resources, &lowered, NULL, &authority);
     if (result == XR_CLI_EXIT_OK && !run_native_package_allowed(authority, resources, lowered.module, input, &package))
         result = XR_CLI_EXIT_FAIL;
     XrRbcProgram *program = NULL;
