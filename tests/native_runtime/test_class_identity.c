@@ -770,12 +770,14 @@ static void optional_class_field_clear(void) {
     OK(xrt_managed_publish(billing, &backing->header));
     /* A published snapshot never reads or writes the confined mutation guard. */
     backing->guards[0] = true;
-    CHECK(xrt_class_reference_field_clear(&published) == XRT_MANAGED_ARGUMENT);
     OK(optional_class_snapshot(&published, snapshot));
     CHECK(snapshot->present && snapshot->owner == shared.owner && backing->payload.field.owner == shared.owner);
     CHECK(backing->guards[0] && backing->payload.stamp == stamp);
     backing->guards[0] = false;
     CHECK(audit.observed == 1 && !audit.watched);
+    /* The execution that owns a published object still writes its fields. */
+    OK(xrt_class_reference_field_clear(&published));
+    CHECK(!backing->payload.field.present && !backing->payload.field.owner && backing->payload.stamp == stamp);
     OK(xrt_managed_root_destroy(&root));
     xrt_managed_ops_drop(ops);
     xrt_value_plan_drop(derived_type);

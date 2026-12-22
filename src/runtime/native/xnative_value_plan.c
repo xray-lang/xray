@@ -1618,7 +1618,7 @@ XR_FUNCDEF XrtManagedStatus xrt_class_i64_borrow_begin(const XrtClassFieldAccess
     if (status != XRT_MANAGED_OK) return status;
     XrtManagedHeader *owner = access->instance;
     if (!(slot->flags & XRT_VALUE_FIELD_MUTABLE) || slot->type->view.kind != XRT_VALUE_I64 ||
-        class_backing_plan(owner)->view.class_storage || xr_signed_rc_read(&owner->references) <= 0)
+        class_backing_plan(owner)->view.class_storage)
         return XRT_MANAGED_ARGUMENT;
     unsigned char *fields = (unsigned char *)access->instance + class_payload_offset(row);
     if (!xrt_managed_retain(owner)) return XRT_MANAGED_REFCOUNT;
@@ -1860,7 +1860,6 @@ XR_FUNCDEF XrtManagedStatus xrt_class_reference_field_clear(const XrtClassFieldA
     ClassOwnerField field;
     XrtManagedStatus status = class_owner_field(access, true, true, &field);
     if (status != XRT_MANAGED_OK) return status;
-    if (xr_signed_rc_read(&access->instance->references) <= 0) return XRT_MANAGED_ARGUMENT;
     status = xrt_managed_domain_enter(field.location);
     if (status != XRT_MANAGED_OK) return status;
     XrtManagedHeader *old = *field.location.owner;

@@ -1,0 +1,41 @@
+// A module constant object is written, cleared and lent like a local one.
+class Leaf {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+class Node {
+    next: Leaf?
+    name: string
+    note: string?
+    count: i64
+    ratio: f64
+    flag: bool
+    items: Array<i64>
+    init(next: Leaf? = null) {
+        this.next = next
+        this.name = "n"
+        this.note = "x"
+        this.count = 1
+        this.ratio = 1.5
+        this.flag = false
+        this.items = [1]
+    }
+}
+fn bump(x: ref i64) { x += 1 }
+fn grow(x: ref Array<i64>) { x.push(9) }
+const a = Node(Leaf(7))
+fn clear() {
+    a.next = null
+    a.note = null
+}
+print(a.next == null, a.note == null)
+a.next = null
+bump(ref a.count)
+bump(ref a.count)
+a.count += 4
+a.name = "m"
+a.flag = true
+clear()
+print(a.next == null, a.note == null, a.count, a.name, a.ratio, a.flag, a.items)
+a.note = "back"
+print(a.note!)

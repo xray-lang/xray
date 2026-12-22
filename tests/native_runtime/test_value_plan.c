@@ -1198,8 +1198,15 @@ static void scalar_field_exclusivity(void) {
     edit.access.instance = NULL;
     OK(xrt_managed_slot_borrow(f.frame, 0, &edit.access.instance));
     OK(xrt_managed_publish(f.billing, edit.access.instance));
-    STATUS(xrt_class_edit_i64_field(&edit.access, edit_scalar_field, &edit), XRT_MANAGED_ARGUMENT);
-    CHECK(edit.calls == 2);
+    /* The execution that owns a published object still lends its fields. */
+    XrtClassI64Borrow lent = {0};
+    OK(xrt_class_i64_borrow_begin(&edit.access, &lent));
+    *lent.field += 5;
+    xrt_class_i64_borrow_end(&lent);
+    const XrtValuePlan *lent_type = NULL;
+    const void *lent_bytes = NULL;
+    OK(xrt_class_field_borrow(edit.access.instance, plan, 0, &lent_type, &lent_bytes));
+    CHECK(*(const int64_t *)lent_bytes == values[0] + 5 && edit.calls == 2);
     xrt_managed_ops_drop(ops);
     xrt_value_plan_drop(plan);
     xrt_value_plan_drop(row);
