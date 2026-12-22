@@ -1,0 +1,32 @@
+{
+  "one_branch": {
+    "exit": 0,
+    "stdout": "2\n2\n2\n0\n",
+    "stderr": ""
+  },
+  "var_array": {
+    "exit": 0,
+    "stdout": "2\n",
+    "stderr": ""
+  },
+  "var_class": {
+    "exit": 0,
+    "stdout": "3\n",
+    "stderr": ""
+  },
+  "var_string_array": {
+    "exit": 0,
+    "stdout": "2\n",
+    "stderr": ""
+  },
+  "ref_class_array": {
+    "exit": 0,
+    "stdout": "1\n",
+    "stderr": ""
+  },
+  "sender_shared_with_task": {
+    "exit": 0,
+    "stdout": "7\n",
+    "stderr": ""
+  }
+}

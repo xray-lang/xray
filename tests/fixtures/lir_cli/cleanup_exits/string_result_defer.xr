@@ -1,0 +1,12 @@
+fn work() -> string {
+    defer {
+        print("bye")
+    }
+    var out = ""
+    for (i in 0..3) {
+        out = out + "x"
+    }
+    return out
+}
+
+print(work())

@@ -1,0 +1,8 @@
+fn work(names: Array<string>) -> i64 {
+    defer {
+        print(len(names))
+    }
+    return 1
+}
+
+print(work(["a"]))

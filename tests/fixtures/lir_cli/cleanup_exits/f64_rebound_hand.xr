@@ -1,0 +1,9 @@
+fn work() -> i64 {
+    var n = 0.5
+    n = 1.5
+    const result = 1
+    print(n)
+    return result
+}
+
+print(work())

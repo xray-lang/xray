@@ -1,0 +1,7 @@
+fn work(label: string) -> i64 {
+    const result = 1
+    print(label)
+    return result
+}
+
+print(work("x"))

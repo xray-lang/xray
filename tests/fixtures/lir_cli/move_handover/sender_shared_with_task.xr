@@ -1,0 +1,13 @@
+fn producer(out: Sender<i64>) {
+    out.send(7)
+}
+
+fn consume() {
+    const (tx, rx) = Channel<i64>(1)
+    go producer(tx)
+    for (item in rx) {
+        print(item)
+    }
+}
+
+consume()

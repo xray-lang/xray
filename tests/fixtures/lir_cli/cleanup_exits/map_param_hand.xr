@@ -1,0 +1,7 @@
+fn work(m: Map<string, i64>) -> i64 {
+    const result = m["a"] ?? 0
+    print("bye")
+    return result
+}
+
+print(work({ "a": 1 }))

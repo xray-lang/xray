@@ -1,0 +1,8 @@
+fn work(label: string) -> i64 {
+    defer {
+        print(label)
+    }
+    return 1
+}
+
+print(work("x"))

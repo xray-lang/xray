@@ -1,0 +1,7 @@
+# Handing a value over
+
+Each program gives a value it already owns to a `move` parameter, a task or a channel. The names give the kind of binding, `var` or `const`, and the type.
+
+The expected output follows from the language rules: the callee owns the value, a value moved on one path is still released on the other, and a channel closes when its last sender is gone.
+
+Two programs are controls that move nothing. `ref_class_array` lends an Array of objects for writing. `sender_shared_with_task` keeps a sender in the parent task and shares it with the child.

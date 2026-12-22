@@ -1,0 +1,25 @@
+class Res {
+    id: i64
+
+    init(id: i64) {
+        this.id = id
+    }
+
+    bump() -> i64 {
+        this.id = this.id + 1
+        return this.id
+    }
+
+    close() {
+        print("close")
+    }
+}
+
+fn work() -> i64 {
+    const r = Res(1)
+    const result = r.bump()
+    r.close()
+    return result
+}
+
+print(work())

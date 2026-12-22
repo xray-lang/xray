@@ -1,0 +1,11 @@
+fn work() -> string {
+    var out = ""
+    for (i in 0..3) {
+        out = out + "x"
+    }
+    const result = out
+    print("bye")
+    return result
+}
+
+print(work())

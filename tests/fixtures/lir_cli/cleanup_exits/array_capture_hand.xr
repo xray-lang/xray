@@ -1,0 +1,7 @@
+fn work(names: Array<string>) -> i64 {
+    const result = 1
+    print(len(names))
+    return result
+}
+
+print(work(["a"]))

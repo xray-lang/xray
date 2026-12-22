@@ -1,0 +1,8 @@
+fn work() -> i64 {
+    var ok: i64? = 3
+    const result = 1
+    print(ok ?? 0)
+    return result
+}
+
+print(work())

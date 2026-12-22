@@ -1,0 +1,12 @@
+fn work() -> i64 {
+    defer {
+        print("bye")
+    }
+    var total = 0
+    for (i in 0..3) {
+        total = total + i
+    }
+    return total
+}
+
+print(work())
