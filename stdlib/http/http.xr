@@ -793,7 +793,7 @@ fn _serverResponseFor(value: JSON.Value) throws(JSON.EncodeError) -> _StaticResp
     return _prepareTextResponse(200, document, "application/json; charset=utf-8", null)!
 }
 
-fn _serverResponseHead(response: HttpResponse, keepAlive: bool) -> string? {
+fn _serverResponseHead(response: HttpResponse, bodyLength: i64, keepAlive: bool) -> string? {
     if (response.status < 100 || response.status > 999) { return null }
     var reason = response.reason
     if (len(reason) == 0) { reason = _statusReason(response.status) }
@@ -818,16 +818,19 @@ fn _serverResponseHead(response: HttpResponse, keepAlive: bool) -> string? {
         _appendHeader(ref out, name, pairs[i][1])
     }
     if (!hasContentType) { _appendHeader(ref out, "Content-Type", "application/octet-stream") }
-    _appendHeader(ref out, "Content-Length", string(len(response.body)))
+    _appendHeader(ref out, "Content-Length", string(bodyLength))
     _appendHeader(ref out, "Connection", keepAlive ? "keep-alive" : "close")
     out += "\r\n"
     return out
 }
 
 fn _serverWriteHttpResponse(conn: NetConn, response: HttpResponse, keepAlive: bool) -> bool {
-    var head = _serverResponseHead(response, keepAlive)
+    // The head promises a length, so one body is taken before the first write.
+    // The handler may still hold the response and replace the field meanwhile.
+    const body = response.body
+    var head = _serverResponseHead(response, len(body), keepAlive)
     if (head == null || !_serverWriteAll(conn, head!)) { return false }
-    if (len(response.body) > 0 && net.writeBytes(conn, response.body) != len(response.body)) {
+    if (len(body) > 0 && net.writeBytes(conn, body) != len(body)) {
         return false
     }
     return keepAlive
