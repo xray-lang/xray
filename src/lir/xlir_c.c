@@ -591,18 +591,6 @@ static bool c_runtime_call(LirC *c, const XrLirInstructionView *v) {
     return view.kind == XR_LIR_FUNCTION_EXTERNAL &&
         view.extern_kind != XR_LIR_EXTERN_LIBRARY_F64_TERNARY;
 }
-/* One runtime entry per registered external kind. Every entry also receives
- * the trailing source-location id the call emitter appends; a kind without an
- * entry must fail the emission instead of borrowing another entry's name. */
-static const char *c_external_name(XrLirExternKind kind) {
-    switch (kind) {
-    case XR_LIR_EXTERN_ASSERT_CONDITION: return "xrt_assert_check";
-    default: {
-        const char *host_name = xr_lir_host_external(kind).name;
-        return host_name ? host_name : xr_lir_math_external(kind).name;
-    }
-    }
-}
 static bool c_display_point(LirC *, const XrLirInstructionView *);
 static bool c_string_binding_point(LirC *c, const XrLirInstructionView *v) {
     uint32_t role = xr_lir_string_role(c->request->module, v);
@@ -1320,9 +1308,8 @@ static void c_admit(LirC *c) {
 #endif
                 continue;
             }
-            if (c->view.extern_kind == XR_LIR_EXTERN_RUNTIME_LIVE_BYTES ||
-                c->view.extern_kind == XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS)
-                c->track_live_values = true;
+            const XrNativeEntry *native = xr_native_entry(c->view.native_entry);
+            c->track_live_values |= native && (native->flags & XR_NATIVE_ENTRY_COUNTS_VALUES) != 0;
             c->overflow_checks |= c->view.extern_kind == XR_LIR_EXTERN_OVERFLOW_CHECK;
             c->runtime = true;
             continue;
@@ -3363,12 +3350,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             if (package) c_text(c, callee.package_blocks ? "xrt_package_call_blocking_i64" : "xrt_package_call_i64");
             else if (library) c_text(c, callee.name);
             else if (runtime) {
-                const char *name = c_external_name(callee.extern_kind);
-                if (!name) {
-                    c_error(c, XR_LIR_C_UNSUPPORTED, "external function kind has no runtime entry");
-                    return;
-                }
-                c_text(c, name);
+                /* A runtime entry also receives the source-location number. */
+                c_text(c, callee.extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION ? "xrt_assert_check" : callee.name);
             } else c_function_name(c, v->callee);
             c_text(c, "(");
             if (runtime && callee.extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION) c_format(c, "%s, ", c_exec(c));

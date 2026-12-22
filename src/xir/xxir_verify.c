@@ -527,9 +527,6 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
         if (!xr_xir_float_constant_payload_valid(op->type, op->immediate)) return XR_XIR_BAD_TYPE;
     } else if (op->op == XR_XIR_OUTPUT || op->op == XR_XIR_WRITE_STREAM) {
         if (op->immediate != 1 && op->immediate != 2) return XR_XIR_BAD_STRUCTURE;
-    } else if (op->op == XR_XIR_CLOCK_NANOS) {
-        if (op->immediate < XR_XIR_CLOCK_REALTIME || op->immediate > XR_XIR_CLOCK_MONOTONIC)
-            return XR_XIR_BAD_STRUCTURE;
     } else if (op->op == XR_XIR_VIEW_NEW || op->op==XR_XIR_VIEW_REBORROW) {
         if (op->immediate!=0 && op->immediate!=1) return XR_XIR_BAD_STRUCTURE;
     } else if (op->op == XR_XIR_CELL_STRING_APPEND || op->op==XR_XIR_STRING_REPLACE || op->op == XR_XIR_CLEANUP_ENTER ||

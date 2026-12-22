@@ -1,0 +1,4 @@
+@native("xrt_os_cpu_count")
+fn cpuCount() -> i64
+
+print(cpuCount())

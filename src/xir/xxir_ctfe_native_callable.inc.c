@@ -23,7 +23,9 @@ static XrXirCtfeStatus ctfe_native_callable_step(CtfeCallExecution *execution,
         frame->failed || frame->returned.type ||
         frame->returned.reserved || frame->returned.payload) return XR_XIR_CTFE_BAD_ARTIFACT;
     uint32_t native_id=module->declarations->functions[frame->function].native_callable;
-    if(xir_math_native_id(native_id))return ctfe_math_native_step(execution,action,native_id);
+    const XrNativeEntry *entry=xr_native_entry(native_id);
+    if(entry && !(entry->flags&XR_NATIVE_ENTRY_CTFE))return XR_XIR_CTFE_NOT_SUPPORTED;
+    if(entry)return ctfe_math_native_step(execution,action,entry);
     if (xir_mem_native_id(native_id) || native_id==XR_NATIVE_CALLABLE_CRYPTO_FILL_RANDOM ||
         native_id==XR_NATIVE_CALLABLE_CRYPTO_TIMING_EQUAL || native_id==XR_NATIVE_CALLABLE_TASK_ALL_BEGIN ||
         native_id==XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN || xir_sys_native_id(native_id) || xir_io_native_id(native_id) ||

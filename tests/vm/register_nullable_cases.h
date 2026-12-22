@@ -25,7 +25,7 @@ static void test_raw_nullable_boundaries(void) {
         if (scenario == 8) { f.function.code = f.code + 1; f.function.code_count = 2; }
         if (scenario == 9) f.types[0].physical.size = UINT32_MAX;
         if (scenario == 10) f.accesses[0] = (XrRbcAggregateAccess){
-            .operation=XR_RBC_NULLABLE_IDENTITY, .slot=XR_NATIVE_CALLABLE_OS_GETPID};
+            .operation=XR_RBC_NULLABLE_IDENTITY, .slot=XR_NATIVE_CALLABLE_OS_HOSTNAME};
         if (scenario == 11) f.accesses[1] = (XrRbcAggregateAccess){
             .operation=XR_RBC_NULLABLE_IDENTITY, .slot=XR_NATIVE_CALLABLE_OS_UID, .destination=1};
         if (scenario == 12) f.accesses[0] = (XrRbcAggregateAccess){

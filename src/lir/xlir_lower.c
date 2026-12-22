@@ -144,13 +144,12 @@ typedef struct Lower {
     LowerOptionalErrorBlock **optional_errors;
     LowerCatchPlan *catch_errors;
     XrLirType owned_i64_cell, owned_map_cell, json_scalar, json_map, buffer_storage, buffer_pointer, readonly_pointer;
-    XrLirFunction *functions, clocks[4];
+    XrLirFunction *functions;
     /* Per Checked function: consuming twin and LOWER_FORMAL_* per formal. */
     XrLirFunction *consuming;
     uint8_t **consumed;
     XrLirFunction *nullable_equal; /* Indexed by the checked nullable type's constructed ordinal. */
     XrLirFunction library_call;
-    XrLirFunction math_externals[XR_LIR_EXTERN_MATH_RANDOM_INT + 1];
     XrXirType json_scalar_array_element[XR_XIR_JSON_ARM_COUNT];
     XrLirFunction json_scalar_array[XR_XIR_JSON_ARM_COUNT];
     XrLirType json_scalar_map_type[XR_XIR_JSON_ARM_COUNT];
@@ -174,7 +173,6 @@ typedef struct Lower {
     uint8_t *state_required, *worker_modes;
     bool arrays, views, displays, string_appends, ranges, scalar_bindings, maps;
     bool strict_utf8, lossy_utf8;
-    uint8_t clock_kinds;
 } Lower;
 
 static void lower_merge_control(const Lower *c, uint32_t function, XrLirFunctionSpec *spec) {
@@ -1203,7 +1201,6 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_RANGE_CHECK:
         case XR_XIR_ASSERT_CONDITION:
         case XR_XIR_TUPLE_NEW: case XR_XIR_TUPLE_FIELD: case XR_XIR_SLOT_GROUP_INIT:
-        case XR_XIR_CLOCK_NANOS: case XR_XIR_UTC_OFFSET_AT:
         case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW: case XR_XIR_VIEW_LEN:
         case XR_XIR_VIEW_GET: case XR_XIR_VIEW_SET: case XR_XIR_VIEW_COPY: case XR_XIR_VIEW_END:
         case XR_XIR_VIEW_CLEANUP: case XR_XIR_VIEW_MOVE:
@@ -1771,9 +1768,12 @@ static bool lower_local_pure(Lower *c, uint32_t selected) {
                  ++i) {
                 c->instruction = i;
                 const XrXirInstruction *op = &f->instructions[i];
-                if (op->op == XR_XIR_PRINT || op->op == XR_XIR_ASSERT_CONDITION || op->op == XR_XIR_CLOCK_NANOS ||
+                const XrNativeEntry *native = op->op == XR_XIR_CALL && op->immediate >= 0 &&
+                    (uint64_t) op->immediate < c->source->function_count ?
+                    xr_native_entry(c->source->declarations->functions[op->immediate].native_callable) : NULL;
+                if (op->op == XR_XIR_PRINT || op->op == XR_XIR_ASSERT_CONDITION ||
                     op->op == XR_XIR_INVOKE || op->op == XR_XIR_PANIC_ERROR || op->op == XR_XIR_THROW ||
-                    op->op == XR_XIR_UTC_OFFSET_AT || !lower_known(op))
+                    (native && !(native->flags & XR_NATIVE_ENTRY_CTFE)) || !lower_known(op))
                     return lower_unsupported(c, "effect in local function closure");
                 if (op->op != XR_XIR_CALL)
                     continue;
@@ -3184,16 +3184,6 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             return lower_unsupported(c, "numeric conversion between these exact types");
         }
     }
-    if (op->op == XR_XIR_CLOCK_NANOS) {
-        if (op->immediate < 1 || op->immediate > 3)
-            return lower_unsupported(c, "clock kind");
-        c->clock_kinds |= (uint8_t)(1u << (op->immediate - 1));
-        return true;
-    }
-    if (op->op == XR_XIR_UTC_OFFSET_AT) {
-        c->clock_kinds |= 8u;
-        return true;
-    }
     if (op->op == XR_XIR_ENUM_GET && op->type == XR_XIR_ERROR) {
         XrXirType error = lower_task_result_error(c, f, op);
         return (error && lower_receive_type(c, xr_xir_operand_type(f, op->args[0])) && lower_receive_type(c, error)) ||
@@ -3359,36 +3349,15 @@ static uint32_t lower_os_query(const Lower *c, uint32_t function) {
     const XrXirModule *source = c->source;
     const XrXirFunction *body = &source->functions[function];
     uint32_t id = source->declarations->functions[function].native_callable;
-    if (body->block_count || (id != XR_NATIVE_CALLABLE_OS_PLATFORM &&
-        id != XR_NATIVE_CALLABLE_OS_ARCH && id != XR_NATIVE_CALLABLE_OS_CPU_COUNT)) return 0;
+    if (body->block_count || (id != XR_NATIVE_CALLABLE_OS_PLATFORM && id != XR_NATIVE_CALLABLE_OS_ARCH)) return 0;
     return xir_os_native_signature(id, source->types, body->parameters, body->parameter_count,
                body->result, body->error_type) &&
         xir_os_native_scope(source->declarations, function, source->function_count) ? id : 0;
 }
 
-static XrLirExternKind lower_host_external(const Lower *c, uint32_t function) {
-    uint32_t id = c->source->declarations->functions[function].native_callable;
-    if (!(id == XR_NATIVE_CALLABLE_SYS_THREAD_PAUSE || id == XR_NATIVE_CALLABLE_SYS_SWAP_HELD_LOCK ||
-        id == XR_NATIVE_CALLABLE_OS_TOTAL_MEMORY ||
-        id == XR_NATIVE_CALLABLE_OS_FREE_MEMORY || id == XR_NATIVE_CALLABLE_OS_UPTIME ||
-        id == XR_NATIVE_CALLABLE_OS_GETPID || id == XR_NATIVE_CALLABLE_OS_PPID ||
-        id == XR_NATIVE_CALLABLE_IO_REFUSAL || xir_runtime_native_id(id)) ||
-        xir_native_callable_verify(c->source, function) != XR_XIR_OK) return XR_LIR_EXTERN_NONE;
-    switch (id) {
-    case XR_NATIVE_CALLABLE_OS_TOTAL_MEMORY: return XR_LIR_EXTERN_OS_TOTAL_MEMORY;
-    case XR_NATIVE_CALLABLE_OS_FREE_MEMORY: return XR_LIR_EXTERN_OS_FREE_MEMORY;
-    case XR_NATIVE_CALLABLE_OS_GETPID: return XR_LIR_EXTERN_OS_GETPID;
-    case XR_NATIVE_CALLABLE_OS_PPID: return XR_LIR_EXTERN_OS_PPID;
-    case XR_NATIVE_CALLABLE_IO_REFUSAL: return XR_LIR_EXTERN_IO_REFUSAL;
-    case XR_NATIVE_CALLABLE_OS_UPTIME: return XR_LIR_EXTERN_OS_UPTIME;
-    case XR_NATIVE_CALLABLE_SYS_THREAD_PAUSE: return XR_LIR_EXTERN_SYS_THREAD_PAUSE;
-    case XR_NATIVE_CALLABLE_SYS_SWAP_HELD_LOCK: return XR_LIR_EXTERN_SYS_SWAP_HELD_LOCK;
-    case XR_NATIVE_CALLABLE_RUNTIME_LIVE_HANDLES: return XR_LIR_EXTERN_RUNTIME_LIVE_HANDLES;
-    case XR_NATIVE_CALLABLE_RUNTIME_LIVE_BYTES: return XR_LIR_EXTERN_RUNTIME_LIVE_BYTES;
-    case XR_NATIVE_CALLABLE_RUNTIME_LIVE_OBJECTS: return XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS;
-    case XR_NATIVE_CALLABLE_RUNTIME_SHARED_LIVE_BYTES: return XR_LIR_EXTERN_RUNTIME_SHARED_BYTES;
-    default: return XR_LIR_EXTERN_NONE;
-    }
+static const XrNativeEntry *lower_native_entry(const Lower *c, uint32_t function) {
+    const XrNativeEntry *entry = xr_native_entry(c->source->declarations->functions[function].native_callable);
+    return entry && xir_native_callable_verify(c->source, function) == XR_XIR_OK ? entry : NULL;
 }
 
 static XrNativeHostShape lower_host_abi(const Lower *c, uint32_t function, uint32_t fields[2]) {
@@ -3477,7 +3446,6 @@ static bool lower_host_release_paths(Lower *c, XrLirBlock block, XrLirValue *arg
     return true;
 }
 
-#include "xlir_math_lower.inc.c"
 
 static bool lower_crypto_random_bytes(const Lower *c, uint32_t function) {
     const XrXirModule *source = c->source;
@@ -3681,8 +3649,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         uint32_t fields[2];
         return lower_package_c_i64(c, function) || lower_crypto_random_bytes(c, function) ||
             net || lower_mem_native(c, function) || lower_unicode_operation(c, function) != XR_LIR_OP_INVALID ||
-            lower_math_native_id(c, function) ||
-            lower_os_query(c, function) || lower_host_external(c, function) ||
+            lower_os_query(c, function) || lower_native_entry(c, function) ||
             lower_host_abi(c, function, fields) != XR_NATIVE_HOST_NONE ||
             lower_unsupported(c, "function without a scalar body");
     }
@@ -3927,14 +3894,16 @@ static bool lower_declare(Lower *c, uint32_t index) {
             .package_blocks = (promises & XR_XIR_FUNCTION_PACKAGE_C_BLOCKS) != 0};
         return lower_build(c, xr_lir_declare_function(c->module, &spec, &c->functions[index]));
     }
-    XrLirExternKind kind = lower_host_external(c, index);
-    if (lower_os_query(c, index) == XR_NATIVE_CALLABLE_OS_CPU_COUNT) kind = XR_LIR_EXTERN_OS_CPU_COUNT;
-    if (kind != XR_LIR_EXTERN_NONE) {
-        XrLirHostExternal host = xr_lir_host_external(kind);
-        const XrLirType parameter = XR_LIR_I64;
-        const XrLirFunctionSpec spec = {.name=host.name, .name_length=strlen(host.name), .result=host.result,
-            .parameters=host.parameter_count ? &parameter : NULL, .parameter_count=host.parameter_count,
-            .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=kind};
+    const XrNativeEntry *native = lower_native_entry(c, index);
+    if (native) {
+        const XrXirFunction *function = &c->source->functions[index];
+        XrLirType parameters[XR_NATIVE_ENTRY_PARAMETERS];
+        for (uint32_t p = 0; p < native->parameter_count; ++p) parameters[p] = lower_type(c, function->parameters[p]);
+        const XrLirFunctionSpec spec = {.name = native->symbol, .name_length = strlen(native->symbol),
+            .parameters = native->parameter_count ? parameters : NULL, .parameter_count = native->parameter_count,
+            .result = lower_type(c, function->result), .kind = XR_LIR_FUNCTION_EXTERNAL,
+            .extern_kind = XR_LIR_EXTERN_NATIVE,
+            .native_entry = c->source->declarations->functions[index].native_callable};
         return lower_build(c, xr_lir_declare_function(c->module, &spec, &c->functions[index]));
     }
     return lower_declare_function(c, index, NULL, 0, &c->functions[index]);
@@ -5260,15 +5229,6 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     if (op->op == XR_XIR_FIXED_ARRAY_NEW || op->op == XR_XIR_FIXED_ARRAY_GET ||
         op->op == XR_XIR_FIXED_ARRAY_LEN || op->op == XR_XIR_FIXED_ARRAY_UPDATE)
         return lower_fixed_instruction(f, b, i);
-    if (op->op == XR_XIR_CLOCK_NANOS || op->op == XR_XIR_UTC_OFFSET_AT) {
-        bool offset = op->op == XR_XIR_UTC_OFFSET_AT;
-        XrLirValue seconds = {0};
-        if (offset && !lower_value(f, op->args[0], &seconds)) return false;
-        XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_I64,
-            .callee=c->clocks[offset ? 3 : op->immediate - 1], .operands=offset ? &seconds : NULL,
-            .operand_count=offset, .source=lower_source(c)};
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call, &f->values[result]));
-    }
     if (op->op == XR_XIR_CONST_STRING) {
         const XrXirLiteral *input = &c->source->declarations->literals[op->immediate];
         XrLirLiteral literal = {0};
@@ -7655,16 +7615,12 @@ static bool lower_host_function(Lower *c, uint32_t index) {
     if (lower_crypto_timing_equal(c,index)) return lower_crypto_timing_equal_body(c,c->functions[index]);
     if (lower_crypto_random_bytes(c, index)) return lower_crypto_random_bytes_body(c, c->functions[index]);
     if (xir_strict_utf8_callable(c->source, index)) return lower_strict_utf8_body(c, index);
+    if (lower_native_entry(c, index)) return true;
     uint32_t os_query = lower_os_query(c, index);
-    if (os_query == XR_NATIVE_CALLABLE_OS_CPU_COUNT || lower_host_external(c, index)) return true;
     if (os_query) return lower_os_target_body(c, c->functions[index], os_query);
 
     XrLirOp unicode = lower_unicode_operation(c, index);
     if (unicode != XR_LIR_OP_INVALID) return lower_unicode_body(c, index, unicode);
-    uint32_t math = lower_math_native_id(c, index);
-    XrLirExternKind math_external = lower_math_external_kind(math);
-    if (math_external) return lower_math_external_body(c, c->functions[index], math_external);
-    if (math) return lower_math_abs_body(c, c->functions[index]);
     uint32_t fields[2] = {0};
     XrNativeHostShape shape = lower_host_abi(c, index, fields);
     XrLirOp operation;
@@ -8549,16 +8505,6 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         good = lower_build(&c, xr_lir_array_catalog_install(c.module));
     if (good && c.state_layout.slot_count)
         good = lower_build(&c, xr_lir_set_state_layout(c.module, &c.state_layout));
-    static const char *clock_names[] = {"xrt_clock_realtime_nanos",
-        "xrt_clock_process_cpu_nanos", "xrt_clock_monotonic_nanos", "xrt_clock_utc_offset_at"};
-    for (uint32_t kind=0; kind<4 && good; ++kind) if (c.clock_kinds & (1u << kind)) {
-        const XrLirType seconds = XR_LIR_I64;
-        XrLirFunctionSpec spec = {.name=clock_names[kind], .name_length=strlen(clock_names[kind]),
-            .parameters=kind == 3 ? &seconds : NULL, .parameter_count=kind == 3 ? 1u : 0u,
-            .result=XR_LIR_I64, .kind=XR_LIR_FUNCTION_EXTERNAL,
-            .extern_kind=(XrLirExternKind)(XR_LIR_EXTERN_CLOCK_REALTIME + kind)};
-        good = lower_build(&c, xr_lir_declare_function(c.module, &spec, &c.clocks[kind]));
-    }
     if (good && library.symbol && c.active[library.function]) {
         static const XrLirType parameters[] = {XR_LIR_F64, XR_LIR_F64, XR_LIR_F64};
         const XrLirFunctionSpec spec = {.name=library.symbol, .name_length=strlen(library.symbol),
@@ -8567,10 +8513,9 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         good = lower_build(&c, xr_lir_declare_function(c.module, &spec, &c.library_call));
     }
     if (good && request->overflow_checks != XR_OVERFLOW_CHECKS_OFF) {
-        const XrLirHostExternal host = xr_lir_host_external(XR_LIR_EXTERN_OVERFLOW_CHECK);
         static const XrLirType parameters[] = {XR_LIR_I64, XR_LIR_I64, XR_LIR_I64};
-        const XrLirFunctionSpec spec = {.name=host.name, .name_length=strlen(host.name),
-            .parameters=parameters, .parameter_count=host.parameter_count, .result=host.result,
+        const XrLirFunctionSpec spec = {.name="xrt_overflow_check", .name_length=sizeof("xrt_overflow_check") - 1,
+            .parameters=parameters, .parameter_count=3, .result=XR_LIR_UNIT,
             .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=XR_LIR_EXTERN_OVERFLOW_CHECK};
         good = lower_build(&c, xr_lir_declare_function(c.module, &spec, &c.overflow_check));
     }
@@ -8595,8 +8540,6 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         if (!c.active[f]) continue;
         const XrXirFunction *function = &source->functions[f];
         LowerFunction context = {.owner=&c, .source=function};
-        XrLirExternKind math_kind = lower_math_external_kind(lower_math_native_id(&c, f));
-        if (math_kind != XR_LIR_EXTERN_NONE) good = lower_math_declare_external(&c, math_kind);
         for (uint32_t i = 0; good && i < function->instruction_count; ++i) {
             const XrXirInstruction *op = &function->instructions[i];
             XrXirType optional = lower_nullable_equality_type(&context, op);

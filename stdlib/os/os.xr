@@ -5,6 +5,19 @@ import { Path } from path
 import { IoError } from "std/io/_error"
 import "std/io/_host" as host
 
+@native("xrt_os_cpu_count")
+fn __cpuCount() -> i64
+@native("xrt_os_total_memory")
+fn __totalMemory() -> i64
+@native("xrt_os_free_memory")
+fn __freeMemory() -> i64
+@native("xrt_os_uptime")
+fn __uptime() -> f64
+@native("xrt_os_getpid")
+fn __getpid() -> i64
+@native("xrt_os_ppid")
+fn __ppid() -> i64
+
 export enum Platform { MacOS, Linux, Windows, Other }
 
 fn _hostPlatform() -> Platform {

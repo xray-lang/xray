@@ -50,8 +50,7 @@ static const XirIoNativeContract xir_io_file_contracts[]={
     {XR_NATIVE_CALLABLE_IO_FILE_WRITE_STR,3,0,"__fileWriteStr","(file: __FileStorage, data: string, offset: i64): i64"},
     {XR_NATIVE_CALLABLE_IO_FILE_FLUSH,1,0,"__fileFlush","(file: __FileStorage): bool"},
     {XR_NATIVE_CALLABLE_IO_FILE_CLOSE,1,0,"__fileClose","(file: __FileStorage): bool"},
-    {XR_NATIVE_CALLABLE_IO_FILE_STANDARD,1,0,"__fileStandard","(stream: i64): __FileStorage"},
-    {XR_NATIVE_CALLABLE_IO_REFUSAL,0,0,"__ioRefusal","(): i64"}
+    {XR_NATIVE_CALLABLE_IO_FILE_STANDARD,1,0,"__fileStandard","(stream: i64): __FileStorage"}
 };
 /* Exact result and parameter terms for the descriptor leaves, in contract order. */
 typedef struct XirIoFileTerms {
@@ -67,8 +66,7 @@ static const XirIoFileTerms xir_io_file_terms[]={
     {XR_NATIVE_CALLABLE_IO_FILE_WRITE_STR,XR_NATIVE_TERM_I64,{XR_NATIVE_TERM_FILE_STORAGE,XR_NATIVE_TERM_STRING,XR_NATIVE_TERM_I64},"i64"},
     {XR_NATIVE_CALLABLE_IO_FILE_FLUSH,XR_NATIVE_TERM_BOOL,{XR_NATIVE_TERM_FILE_STORAGE},"bool"},
     {XR_NATIVE_CALLABLE_IO_FILE_CLOSE,XR_NATIVE_TERM_BOOL,{XR_NATIVE_TERM_FILE_STORAGE},"bool"},
-    {XR_NATIVE_CALLABLE_IO_FILE_STANDARD,XR_NATIVE_TERM_FILE_STORAGE,{XR_NATIVE_TERM_I64},"__FileStorage"},
-    {XR_NATIVE_CALLABLE_IO_REFUSAL,XR_NATIVE_TERM_I64,{XR_NATIVE_TERM_UNADMITTED},"i64"}
+    {XR_NATIVE_CALLABLE_IO_FILE_STANDARD,XR_NATIVE_TERM_FILE_STORAGE,{XR_NATIVE_TERM_I64},"__FileStorage"}
 };
 static inline const XirIoFileTerms *xir_io_file_terms_of(uint32_t id) {
     for(uint32_t n=0;n<sizeof(xir_io_file_terms)/sizeof(*xir_io_file_terms);++n)
@@ -218,11 +216,9 @@ static inline bool xir_io_native_signature(uint32_t id,const XrXirTypes *types,
     }
     return true;
 }
-/* io/_host.xr owns what the io and os modules share: the reason of a refused
- * request and the working directory. Every other leaf belongs to io/io.xr. */
-static inline bool xir_io_host_leaf(uint32_t id) {
-    return id==XR_NATIVE_CALLABLE_IO_REFUSAL || id==XR_NATIVE_CALLABLE_IO_CHDIR;
-}
+/* io/_host.xr owns the working directory, which the io and os modules share.
+ * Every other leaf belongs to io/io.xr. */
+static inline bool xir_io_host_leaf(uint32_t id) { return id==XR_NATIVE_CALLABLE_IO_CHDIR; }
 static inline bool xir_io_native_module_scope(const XrXirDeclarations *scope,uint32_t function,uint32_t count) {
     if(!scope || !scope->functions || !scope->modules || function>=count)return false;
     const char *identity=xir_io_host_leaf(scope->functions[function].native_callable)?

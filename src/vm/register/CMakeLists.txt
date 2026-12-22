@@ -5,7 +5,7 @@ add_library(xray_register_vm STATIC
     ${PROJECT_SOURCE_DIR}/src/vm/register/xrbc_value_homes.c
     ${PROJECT_SOURCE_DIR}/src/vm/register/xrbc_encode.c)
 target_include_directories(xray_register_vm PUBLIC ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(xray_register_vm PUBLIC xray_native_runtime)
+target_link_libraries(xray_register_vm PUBLIC xray_native_runtime xray_native_registry)
 if(MSVC)
     if(CMAKE_C_COMPILER_ID MATCHES "Clang")
         target_compile_options(xray_register_vm PRIVATE /clang:-ffp-contract=off)

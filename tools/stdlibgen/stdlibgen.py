@@ -56,8 +56,6 @@ from pathlib import Path
 from provider_declarations import (ProviderDeclaration, admission_reasons, declaration_inventory,
                                    parse_provider_declaration)
 from provider_types import resolve_native_types
-from provider_codegen import (emit_provider_aot_sources, emit_provider_bindings,
-                              emit_provider_descriptors, emit_provider_keys)
 
 
 def resolve_visibility(props: dict[str, object], default: str, context: str) -> str:

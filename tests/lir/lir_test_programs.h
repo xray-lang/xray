@@ -88,7 +88,8 @@ static inline XrLirFunction test_clock_declaration(XrLirModule *m) {
                               .name_length = sizeof("xrt_clock_monotonic_nanos") - 1,
                               .result = XR_LIR_I64,
                               .kind = XR_LIR_FUNCTION_EXTERNAL,
-                              .extern_kind = XR_LIR_EXTERN_CLOCK_MONOTONIC};
+                              .extern_kind = XR_LIR_EXTERN_NATIVE,
+                              .native_entry = xr_native_entry_find("xrt_clock_monotonic_nanos")};
     XrLirFunction result = {0};
     OK(xr_lir_declare_function(m, &spec, &result));
     return result;

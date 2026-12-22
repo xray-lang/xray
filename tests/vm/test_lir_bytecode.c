@@ -1632,12 +1632,7 @@ static void test_owned_diagnostic_and_rejection(void) {
     OK(xr_lir_module_finish(m, NULL));
     CHECK(xr_rbc_compile(m, root, &program, &diagnostic) == XR_RBC_COMPILE_OK);
     const XrRbcModule *module = xr_rbc_program_view(program);
-    CHECK(module->native_count == XR_RBC_NATIVE_COUNT - 2 &&
-        module->natives[0] == XR_RBC_NATIVE_CLOCK_REALTIME);
-    for (size_t n = 0; n < module->native_count; ++n) {
-        CHECK(module->natives[n] != XR_RBC_NATIVE_RUNTIME_LIVE_BYTES);
-        CHECK(module->natives[n] != XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS);
-    }
+    CHECK(module->native_count == 1 && module->natives[0] == xr_native_entry_find("xrt_clock_monotonic_nanos"));
     xr_lir_module_destroy(m);
     xr_rbc_program_destroy(program);
     program = NULL;

@@ -12,6 +12,11 @@ export enum BarrierError {
     InvalidBarrierParties
 }
 
+@native("xrt_sys_thread_pause")
+fn __threadPause(microseconds: i64)
+@native("xrt_sys_swap_held_lock")
+fn __swapHeldLock(lock: i64) -> i64
+
 const _YIELD_ROUNDS: i64 = 64
 const _LONGEST_PAUSE: i64 = 1000
 

@@ -9,6 +9,15 @@
 // counters, so every execution mode reads the same storage. Each reading is
 // independent: work on another task may run between two of them.
 
+@native("xrt_runtime_live_bytes", counts_values)
+fn __liveBytes() -> i64
+@native("xrt_runtime_live_objects", counts_values)
+fn __liveObjects() -> i64
+@native("xrt_runtime_live_handles")
+fn __liveHandles() -> i64
+@native("xrt_runtime_shared_bytes")
+fn __sharedLiveBytes() -> i64
+
 // Bytes held by the live values of this execution, all of its tasks included.
 // A program that reads this or liveObjects counts every allocation and release.
 export fn liveBytes() -> i64 {

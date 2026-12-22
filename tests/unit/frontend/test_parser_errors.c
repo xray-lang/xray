@@ -199,7 +199,9 @@ int main(void) {
         "var text = \"${re\"${not_interpolated}\"}\"",
         "var text = \"${re\"${\"}\"",
         "var text = \"${re\"\\\"}\"",
-        "var r = re\"中😀+\\p{L}\""
+        "var r = re\"中😀+\\p{L}\"",
+        "@native(\"xrt_scale\")\nfn scale(value: f64, by: i64) -> f64\nfn next() {}",
+        "@native(\"xrt_count\", ctfe, counts_values)\nfn count()"
     };
     for (size_t i = 0; i < sizeof(sources)/sizeof(sources[0]); ++i) roundtrip(session,sources[i]);
     xr_compile_session_free(session);

@@ -717,28 +717,28 @@ static const XrNativeMemberDeclaration xr_native_file_stat_members[] = {
 };
 static const XrNativeTypeDeclaration xr_native_file_stat = {
     XR_NATIVE_DECLARATION_FILE_STAT, XR_NATIVE_DECLARATION_IDENTITY, "__FileStat", NULL, 0,
-    "stdlib/defs/core.def", "xray.native-type.v1/io/__FileStat", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}, 0, 0,
+    "stdlib/defs/core.def", "xray.native-type.v1/io/__FileStat", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}, 0, 0,
     xr_native_file_stat_members, 12
 };
 static const XrNativeTypeDeclaration xr_native_net_conn_storage = {
     XR_NATIVE_DECLARATION_NET_CONN_STORAGE, XR_NATIVE_DECLARATION_STORAGE, "__NetConnStorage", NULL, 0,
-    "stdlib/defs/core.def", "xray.native-type.v1/net/__NetConnStorage", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}, 0, 0, NULL, 0
+    "stdlib/defs/core.def", "xray.native-type.v1/net/__NetConnStorage", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}, 0, 0, NULL, 0
 };
 static const XrNativeTypeDeclaration xr_native_net_listener_storage = {
     XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE, XR_NATIVE_DECLARATION_STORAGE, "__NetListenerStorage", NULL, 0,
-    "stdlib/defs/core.def", "xray.native-type.v1/net/__NetListenerStorage", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}, 0, 0, NULL, 0
+    "stdlib/defs/core.def", "xray.native-type.v1/net/__NetListenerStorage", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}, 0, 0, NULL, 0
 };
 static const XrNativeTypeDeclaration xr_native_tls_context_storage = {
     XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE, XR_NATIVE_DECLARATION_STORAGE, "__TlsContextStorage", NULL, 0,
-    "stdlib/defs/core.def", "xray.native-type.v1/net/__TlsContextStorage", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}, 0, 0, NULL, 0
+    "stdlib/defs/core.def", "xray.native-type.v1/net/__TlsContextStorage", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}, 0, 0, NULL, 0
 };
 static const XrNativeTypeDeclaration xr_native_file_storage = {
     XR_NATIVE_DECLARATION_FILE_STORAGE, XR_NATIVE_DECLARATION_STORAGE, "__FileStorage", NULL, 0,
-    "stdlib/defs/core.def", "xray.native-type.v1/io/__FileStorage", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}, 0, 0, NULL, 0
+    "stdlib/defs/core.def", "xray.native-type.v1/io/__FileStorage", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}, 0, 0, NULL, 0
 };
 static const XrNativeTypeDeclaration xr_native_protected_slot_storage = {
     XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE, XR_NATIVE_DECLARATION_STORAGE, "__ProtectedSlotStorage", NULL, 0,
-    "stdlib/defs/core.def", "xray.native-type.v1/sync/__ProtectedSlotStorage", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}, 0, 0, NULL, 0
+    "stdlib/defs/core.def", "xray.native-type.v1/sync/__ProtectedSlotStorage", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}, 0, 0, NULL, 0
 };
 static const XrInternalStorageType xr_internal_storage_types[] = {
     {"mem", "__BufferStorage", 0, XR_INTERNAL_STORAGE_BUFFER},
@@ -938,208 +938,6 @@ static const XrNativeMemberDeclaration xr_native_crypto_1 = {
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP,
     "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_crypto_1_parameters, 2, XR_NATIVE_TERM_BOOL
 };
-static const XrNativeParameter xr_native_math_0_parameters[] = {
-    {"x", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_0 = {
-    1, "__abs", "(x: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_0_parameters, 1, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_math_1_parameters[] = {
-    {"x", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_1 = {
-    2, "__sqrt", "(x: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_1_parameters, 1, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_math_2_parameters[] = {
-    {"base", "f64", XR_NATIVE_TERM_F64, false, false, false},
-    {"exp", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_2 = {
-    3, "__pow", "(base: f64, exp: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_2_parameters, 2, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_math_3_parameters[] = {
-    {"x", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_3 = {
-    4, "__sin", "(x: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_3_parameters, 1, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_math_4_parameters[] = {
-    {"x", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_4 = {
-    5, "__cos", "(x: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_4_parameters, 1, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_math_5_parameters[] = {
-    {"x", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_5 = {
-    6, "__tan", "(x: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_5_parameters, 1, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_math_6_parameters[] = {
-    {"x", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_6 = {
-    7, "__asin", "(x: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_6_parameters, 1, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_math_7_parameters[] = {
-    {"x", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_7 = {
-    8, "__acos", "(x: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_7_parameters, 1, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_math_8_parameters[] = {
-    {"x", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_8 = {
-    9, "__atan", "(x: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_8_parameters, 1, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_math_9_parameters[] = {
-    {"y", "f64", XR_NATIVE_TERM_F64, false, false, false},
-    {"x", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_9 = {
-    10, "__atan2", "(y: f64, x: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_9_parameters, 2, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_math_10_parameters[] = {
-    {"x", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_10 = {
-    11, "__log", "(x: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_10_parameters, 1, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_math_11_parameters[] = {
-    {"x", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_11 = {
-    12, "__log10", "(x: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_11_parameters, 1, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_math_12_parameters[] = {
-    {"x", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_12 = {
-    13, "__log2", "(x: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_12_parameters, 1, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_math_13_parameters[] = {
-    {"x", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_13 = {
-    14, "__exp", "(x: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_13_parameters, 1, XR_NATIVE_TERM_F64
-};
-static const XrNativeMemberDeclaration xr_native_math_14 = {
-    15, "__random", "(): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_math_15_parameters[] = {
-    {"min", "i64", XR_NATIVE_TERM_I64, false, false, false},
-    {"max", "i64", XR_NATIVE_TERM_I64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_15 = {
-    16, "__randomInt", "(min: i64, max: i64): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_15_parameters, 2, XR_NATIVE_TERM_I64
-};
-static const XrNativeParameter xr_native_math_16_parameters[] = {
-    {"x", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_16 = {
-    17, "__sinh", "(x: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_16_parameters, 1, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_math_17_parameters[] = {
-    {"x", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_17 = {
-    18, "__cosh", "(x: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_17_parameters, 1, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_math_18_parameters[] = {
-    {"x", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_18 = {
-    19, "__tanh", "(x: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_18_parameters, 1, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_math_19_parameters[] = {
-    {"x", "f64", XR_NATIVE_TERM_F64, false, false, false},
-    {"y", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_19 = {
-    20, "__hypot", "(x: f64, y: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_19_parameters, 2, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_math_20_parameters[] = {
-    {"x", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_20 = {
-    21, "__cbrt", "(x: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_20_parameters, 1, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_math_21_parameters[] = {
-    {"x", "f64", XR_NATIVE_TERM_F64, false, false, false},
-    {"y", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_21 = {
-    22, "__fmod", "(x: f64, y: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_21_parameters, 2, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_math_22_parameters[] = {
-    {"x", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_22 = {
-    23, "__log1p", "(x: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_22_parameters, 1, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_math_23_parameters[] = {
-    {"x", "f64", XR_NATIVE_TERM_F64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_math_23 = {
-    24, "__expm1", "(x: f64): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_math_23_parameters, 1, XR_NATIVE_TERM_F64
-};
-static const XrNativeParameter xr_native_sys_thread_pause_parameters[] = {
-    {"microseconds", "i64", XR_NATIVE_TERM_I64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_sys_thread_pause = {
-    1, "__threadPause", "(microseconds: i64): ()", "()", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_sys_thread_pause_parameters, 1, XR_NATIVE_TERM_UNIT
-};
 static const XrNativeParameter xr_native_sys_on_signal_parameters[] = {
     {"signal", "i64", XR_NATIVE_TERM_I64, false, false, false},
     {"handler", "escaping fn(): ()", XR_NATIVE_TERM_UNIT_CALLBACK, false, false, true},
@@ -1161,14 +959,6 @@ static const XrNativeMemberDeclaration xr_native_sys_thread_local_alive = {
     5, "__threadLocalAlive", "(id: i64): bool", "bool", 0, 0, XR_NATIVE_RECEIVER_READ,
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
     "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_sys_thread_local_alive_parameters, 1, XR_NATIVE_TERM_BOOL
-};
-static const XrNativeParameter xr_native_sys_swap_held_lock_parameters[] = {
-    {"lock", "i64", XR_NATIVE_TERM_I64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_sys_swap_held_lock = {
-    10, "__swapHeldLock", "(lock: i64): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_sys_swap_held_lock_parameters, 1, XR_NATIVE_TERM_I64
 };
 static const XrNativeParameter xr_native_net_resolve_parameters[] = {
     {"host", "string", XR_NATIVE_TERM_STRING, false, false, false},
@@ -1572,13 +1362,8 @@ static const XrNativeMemberDeclaration xr_native_os_exit = {
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
     "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_os_exit_parameters, 1, XR_NATIVE_TERM_UNIT
 };
-static const XrNativeMemberDeclaration xr_native_os_getpid = {
-    8, "__getpid", "(): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP,
-    "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64
-};
 static const XrNativeMemberDeclaration xr_native_os_hostname = {
-    7, "__hostname", "(): string", "string", 0, 0, XR_NATIVE_RECEIVER_READ,
+    6, "__hostname", "(): string", "string", 0, 0, XR_NATIVE_RECEIVER_READ,
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
     "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_STRING
 };
@@ -1687,11 +1472,6 @@ static const XrNativeMemberDeclaration xr_native_os_process_abandon = {
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
     "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_os_process_abandon_parameters, 1, XR_NATIVE_TERM_BOOL
 };
-static const XrNativeMemberDeclaration xr_native_os_cpu_count = {
-    13, "__cpuCount", "(): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64
-};
 static const XrNativeParameter xr_native_sys_pin_to_cpu_parameters[] = {
     {"cpu", "i64", XR_NATIVE_TERM_I64, false, false, false},
 };
@@ -1710,37 +1490,17 @@ static const XrNativeMemberDeclaration xr_native_os_gid = {
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
     "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_NULLABLE_I64
 };
-static const XrNativeMemberDeclaration xr_native_os_ppid = {
-    16, "__ppid", "(): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64
-};
 static const XrNativeParameter xr_native_os_kill_parameters[] = {
     {"pid", "i64", XR_NATIVE_TERM_I64, false, false, false},
     {"signal", "i64", XR_NATIVE_TERM_I64, false, false, false},
 };
 static const XrNativeMemberDeclaration xr_native_os_kill = {
-    17, "__kill", "(pid: i64, signal: i64): bool", "bool", 0, 0, XR_NATIVE_RECEIVER_READ,
+    16, "__kill", "(pid: i64, signal: i64): bool", "bool", 0, 0, XR_NATIVE_RECEIVER_READ,
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
     "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_os_kill_parameters, 2, XR_NATIVE_TERM_BOOL
 };
-static const XrNativeMemberDeclaration xr_native_os_total_memory = {
-    18, "__totalMemory", "(): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64
-};
-static const XrNativeMemberDeclaration xr_native_os_free_memory = {
-    19, "__freeMemory", "(): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64
-};
-static const XrNativeMemberDeclaration xr_native_os_uptime = {
-    20, "__uptime", "(): f64", "f64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_F64
-};
 static const XrNativeMemberDeclaration xr_native_os_loadavg = {
-    21, "__loadavg", "(): Array<f64>?", "Array<f64>?", 0, 0, XR_NATIVE_RECEIVER_READ,
+    17, "__loadavg", "(): Array<f64>?", "Array<f64>?", 0, 0, XR_NATIVE_RECEIVER_READ,
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
     "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_NULLABLE_ARRAY_F64
 };
@@ -1945,31 +1705,6 @@ static const XrNativeMemberDeclaration xr_native_io_file_standard = {
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
     "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_io_file_standard_parameters, 1, XR_NATIVE_TERM_FILE_STORAGE
 };
-static const XrNativeMemberDeclaration xr_native_io_refusal = {
-    9, "__ioRefusal", "(): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64
-};
-static const XrNativeMemberDeclaration xr_native_runtime_live_bytes = {
-    1, "__liveBytes", "(): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64
-};
-static const XrNativeMemberDeclaration xr_native_runtime_live_objects = {
-    2, "__liveObjects", "(): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64
-};
-static const XrNativeMemberDeclaration xr_native_runtime_live_handles = {
-    3, "__liveHandles", "(): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64
-};
-static const XrNativeMemberDeclaration xr_native_runtime_shared_live_bytes = {
-    4, "__sharedLiveBytes", "(): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP,
-    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64
-};
 static const XrNativeMemberDeclaration xr_native_path_getcwd = {
     1, "__getcwd", "(): string", "string", 0, 0, XR_NATIVE_RECEIVER_READ,
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
@@ -2010,162 +1745,125 @@ static const XrNativeCallableDeclaration xr_native_callables[] = {
     {XR_NATIVE_CALLABLE_STRING_FROM_UTF8_LOSSY, &xr_native_string, &xr_native_string_members[1], NULL, false, NULL, NULL, {{0}}},
     {XR_NATIVE_CALLABLE_TASK_ALL_BEGIN, &xr_native_task, &xr_native_task_members[3], NULL, false, NULL, NULL, {{0}}},
     {XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN, &xr_native_task, &xr_native_task_members[4], NULL, false, NULL, NULL, {{0}}},
-    {XR_NATIVE_CALLABLE_UNICODE_PROPERTY_ID, NULL, &xr_native_unicode_property, NULL, true, "regex", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_UNICODE_HAS_PROPERTY, NULL, &xr_native_unicode_has_property, NULL, true, "regex", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {4, NULL, &xr_native_buffer_0, NULL, false, "mem", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {5, NULL, &xr_native_buffer_1, NULL, false, "mem", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {6, NULL, &xr_native_buffer_2, NULL, false, "mem", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {7, NULL, &xr_native_buffer_3, NULL, false, "mem", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {10, NULL, &xr_native_buffer_4, NULL, false, "mem", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {11, NULL, &xr_native_buffer_5, NULL, false, "mem", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {12, NULL, &xr_native_buffer_6, NULL, false, "mem", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {13, NULL, &xr_native_buffer_7, NULL, false, "mem", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {14, NULL, &xr_native_buffer_8, NULL, false, "mem", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {15, NULL, &xr_native_buffer_9, NULL, false, "mem", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {16, NULL, &xr_native_buffer_10, NULL, false, "mem", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {17, NULL, &xr_native_buffer_11, NULL, false, "mem", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {18, NULL, &xr_native_buffer_12, NULL, false, "mem", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {19, NULL, &xr_native_buffer_13, NULL, false, "mem", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {20, NULL, &xr_native_buffer_14, NULL, false, "mem", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {21, NULL, &xr_native_buffer_15, NULL, false, "mem", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {22, NULL, &xr_native_buffer_16, NULL, false, "mem", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {23, NULL, &xr_native_buffer_17, NULL, false, "mem", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {24, NULL, &xr_native_buffer_18, NULL, false, "mem", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {8, NULL, &xr_native_crypto_0, NULL, false, "crypto", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {9, NULL, &xr_native_crypto_1, NULL, false, "crypto", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {27, NULL, &xr_native_math_0, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {31, NULL, &xr_native_math_1, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {32, NULL, &xr_native_math_2, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {33, NULL, &xr_native_math_3, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {34, NULL, &xr_native_math_4, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {35, NULL, &xr_native_math_5, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {36, NULL, &xr_native_math_6, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {37, NULL, &xr_native_math_7, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {38, NULL, &xr_native_math_8, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {39, NULL, &xr_native_math_9, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {40, NULL, &xr_native_math_10, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {41, NULL, &xr_native_math_11, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {42, NULL, &xr_native_math_12, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {43, NULL, &xr_native_math_13, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {44, NULL, &xr_native_math_14, NULL, false, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {45, NULL, &xr_native_math_15, NULL, false, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {46, NULL, &xr_native_math_16, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {47, NULL, &xr_native_math_17, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {48, NULL, &xr_native_math_18, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {49, NULL, &xr_native_math_19, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {50, NULL, &xr_native_math_20, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {52, NULL, &xr_native_math_21, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {53, NULL, &xr_native_math_22, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {54, NULL, &xr_native_math_23, NULL, true, "math", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_SYS_THREAD_PAUSE, NULL, &xr_native_sys_thread_pause, NULL, false, "sys", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_SYS_ON_SIGNAL, NULL, &xr_native_sys_on_signal, NULL, false, "sys", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_SYS_THREAD_LOCAL_ID, NULL, &xr_native_sys_thread_local_id, NULL, false, "sys", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_SYS_THREAD_LOCAL_ALIVE, NULL, &xr_native_sys_thread_local_alive, NULL, false, "sys", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_SYS_SWAP_HELD_LOCK, NULL, &xr_native_sys_swap_held_lock, NULL, false, "sys", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_RESOLVE_ALL, NULL, &xr_native_net_resolve, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_CONNECT_FD, NULL, &xr_native_net_connect_fd, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE, NULL, &xr_native_net_conn_last_code, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_CONN_IO_CODE, NULL, &xr_native_net_conn_io_code, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_CONN_ERRNO, NULL, &xr_native_net_conn_errno, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_LISTENER_ERRNO, NULL, &xr_native_net_listener_errno, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_CONN_CLOSE, NULL, &xr_native_net_conn_close, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_LISTEN_FD, NULL, &xr_native_net_listen_fd, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_UDP_BIND, NULL, &xr_native_net_udp_bind, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_UDP_MULTICAST_BIND, NULL, &xr_native_net_udp_multicast_bind, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_UDP_RECEIVE, NULL, &xr_native_net_udp_receive, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_UDP_PEER_HOST, NULL, &xr_native_net_udp_peer_host, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_UDP_PEER_PORT, NULL, &xr_native_net_udp_peer_port, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_UDP_SEND, NULL, &xr_native_net_udp_send, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_LISTENER_PORT, NULL, &xr_native_net_listener_port, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_CONN_FD, NULL, &xr_native_net_conn_fd, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_LISTENER_FD, NULL, &xr_native_net_listener_fd, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_LISTENER_LAST_CODE, NULL, &xr_native_net_listener_last_code, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE, NULL, &xr_native_net_listener_close, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_ACCEPT, NULL, &xr_native_net_accept, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE, NULL, &xr_native_net_accept_deadline, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE, NULL, &xr_native_net_conn_set_deadline, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_HAS_TLS, NULL, &xr_native_net_has_tls, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_CONN_IS_TLS, NULL, &xr_native_net_conn_is_tls, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_TLS_CLIENT_CONTEXT, NULL, &xr_native_net_tls_client_context, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_TLS_SERVER_CONTEXT, NULL, &xr_native_net_tls_server_context, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_TLS_CLIENT_HANDSHAKE_CONTEXT, NULL, &xr_native_net_tls_client_handshake_context, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_TLS_SERVER_HANDSHAKE_CONTEXT, NULL, &xr_native_net_tls_server_handshake_context, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE, NULL, &xr_native_net_tls_handshake, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_TCP_READ_OWNED, NULL, &xr_native_net_tcp_read_owned, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED, NULL, &xr_native_net_tls_read_owned, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_STREAM_READ_OWNED, NULL, &xr_native_net_stream_read_owned, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_TCP_WRITE, NULL, &xr_native_net_tcp_write, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_STREAM_WRITE, NULL, &xr_native_net_stream_write, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_CONN_SHUTDOWN, NULL, &xr_native_net_conn_shutdown, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_READ_INTO, NULL, &xr_native_net_read_into, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL, NULL, &xr_native_net_tls_protocol, NULL, false, "net", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_SYS_DYLIB_OPEN, NULL, &xr_native_sys_dylib_open, NULL, false, "sys", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_SYS_DYLIB_SYMBOL, NULL, &xr_native_sys_dylib_symbol, NULL, false, "sys", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_SYS_DYLIB_CLOSE, NULL, &xr_native_sys_dylib_close, NULL, false, "sys", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_SYS_DYLIB_LAST_ERROR, NULL, &xr_native_sys_dylib_last_error, NULL, false, "sys", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_PLATFORM, NULL, &xr_native_os_platform, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_ARCH, NULL, &xr_native_os_arch, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_SETENV, NULL, &xr_native_os_setenv, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_UNSETENV, NULL, &xr_native_os_unsetenv, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_EXIT, NULL, &xr_native_os_exit, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_GETPID, NULL, &xr_native_os_getpid, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_HOSTNAME, NULL, &xr_native_os_hostname, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_ENV_VALUE, NULL, &xr_native_os_env_value, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_ENVIRONMENT_BLOCK, NULL, &xr_native_os_environment_block, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_WORKING_DIRECTORY, NULL, &xr_native_os_working_directory, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_ACCOUNT_NAME, NULL, &xr_native_os_account_name, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_ACCOUNT_HOME, NULL, &xr_native_os_account_home, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_ARGUMENT_BLOCK, NULL, &xr_native_os_argument_block, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_PIPE_OPEN, NULL, &xr_native_os_pipe_open, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_PIPE_READ, NULL, &xr_native_os_pipe_read, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_PIPE_WRITE, NULL, &xr_native_os_pipe_write, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_PIPE_CLOSE, NULL, &xr_native_os_pipe_close, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_PROCESS_SPAWN, NULL, &xr_native_os_process_spawn, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_PROCESS_POLL, NULL, &xr_native_os_process_poll, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_PROCESS_SIGNAL, NULL, &xr_native_os_process_signal, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_PROCESS_ABANDON, NULL, &xr_native_os_process_abandon, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_CPU_COUNT, NULL, &xr_native_os_cpu_count, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_SYS_PIN_TO_CPU, NULL, &xr_native_sys_pin_to_cpu, NULL, false, "sys", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_UID, NULL, &xr_native_os_uid, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_GID, NULL, &xr_native_os_gid, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_PPID, NULL, &xr_native_os_ppid, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_KILL, NULL, &xr_native_os_kill, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_TOTAL_MEMORY, NULL, &xr_native_os_total_memory, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_FREE_MEMORY, NULL, &xr_native_os_free_memory, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_UPTIME, NULL, &xr_native_os_uptime, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_OS_LOADAVG, NULL, &xr_native_os_loadavg, NULL, false, "os", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_CHMOD, NULL, &xr_native_io_chmod, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_CHDIR, NULL, &xr_native_io_chdir, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_STAT, NULL, &xr_native_io_stat, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_MKDIR, NULL, &xr_native_io_mkdir, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_RMDIR, NULL, &xr_native_io_rmdir, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_REMOVE, NULL, &xr_native_io_remove, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_RENAME, NULL, &xr_native_io_rename, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_UTIME_NOW, NULL, &xr_native_io_utime_now, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_SYMLINK, NULL, &xr_native_io_symlink, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_READLINK, NULL, &xr_native_io_readlink, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_REALPATH, NULL, &xr_native_io_realpath, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR, NULL, &xr_native_io_make_temp_dir, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_MAKE_TEMP_FILE, NULL, &xr_native_io_make_temp_file, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_DIR_OPEN, NULL, &xr_native_io_dir_open, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_DIR_NEXT, NULL, &xr_native_io_dir_next, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_DIR_CLOSE, NULL, &xr_native_io_dir_close, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_FILE_OPEN, NULL, &xr_native_io_file_open, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_FILE_OPEN_WRITE, NULL, &xr_native_io_file_open_write, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_FILE_READ, NULL, &xr_native_io_file_read, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_FILE_WRITE, NULL, &xr_native_io_file_write, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_FILE_WRITE_STR, NULL, &xr_native_io_file_write_str, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_FILE_FLUSH, NULL, &xr_native_io_file_flush, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_FILE_CLOSE, NULL, &xr_native_io_file_close, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_FILE_STANDARD, NULL, &xr_native_io_file_standard, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_IO_REFUSAL, NULL, &xr_native_io_refusal, NULL, false, "io", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_RUNTIME_LIVE_BYTES, NULL, &xr_native_runtime_live_bytes, NULL, false, "runtime", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_RUNTIME_LIVE_OBJECTS, NULL, &xr_native_runtime_live_objects, NULL, false, "runtime", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_RUNTIME_LIVE_HANDLES, NULL, &xr_native_runtime_live_handles, NULL, false, "runtime", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_RUNTIME_SHARED_LIVE_BYTES, NULL, &xr_native_runtime_shared_live_bytes, NULL, false, "runtime", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_PATH_GETCWD, NULL, &xr_native_path_getcwd, NULL, false, "path", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_PATH_IS_WINDOWS, NULL, &xr_native_path_is_windows, NULL, false, "path", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}},
-    {XR_NATIVE_CALLABLE_PATH_FULLPATH, NULL, &xr_native_path_fullpath, NULL, false, "path", "stdlib/defs/core.def", {{56,237,77,225,20,198,45,144,224,106,172,17,89,104,136,135,33,240,47,208,55,148,160,146,153,66,89,157,215,37,98,0}}}
+    {XR_NATIVE_CALLABLE_UNICODE_PROPERTY_ID, NULL, &xr_native_unicode_property, NULL, true, "regex", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_UNICODE_HAS_PROPERTY, NULL, &xr_native_unicode_has_property, NULL, true, "regex", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {4, NULL, &xr_native_buffer_0, NULL, false, "mem", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {5, NULL, &xr_native_buffer_1, NULL, false, "mem", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {6, NULL, &xr_native_buffer_2, NULL, false, "mem", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {7, NULL, &xr_native_buffer_3, NULL, false, "mem", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {10, NULL, &xr_native_buffer_4, NULL, false, "mem", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {11, NULL, &xr_native_buffer_5, NULL, false, "mem", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {12, NULL, &xr_native_buffer_6, NULL, false, "mem", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {13, NULL, &xr_native_buffer_7, NULL, false, "mem", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {14, NULL, &xr_native_buffer_8, NULL, false, "mem", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {15, NULL, &xr_native_buffer_9, NULL, false, "mem", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {16, NULL, &xr_native_buffer_10, NULL, false, "mem", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {17, NULL, &xr_native_buffer_11, NULL, false, "mem", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {18, NULL, &xr_native_buffer_12, NULL, false, "mem", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {19, NULL, &xr_native_buffer_13, NULL, false, "mem", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {20, NULL, &xr_native_buffer_14, NULL, false, "mem", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {21, NULL, &xr_native_buffer_15, NULL, false, "mem", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {22, NULL, &xr_native_buffer_16, NULL, false, "mem", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {23, NULL, &xr_native_buffer_17, NULL, false, "mem", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {24, NULL, &xr_native_buffer_18, NULL, false, "mem", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {8, NULL, &xr_native_crypto_0, NULL, false, "crypto", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {9, NULL, &xr_native_crypto_1, NULL, false, "crypto", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_SYS_ON_SIGNAL, NULL, &xr_native_sys_on_signal, NULL, false, "sys", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_SYS_THREAD_LOCAL_ID, NULL, &xr_native_sys_thread_local_id, NULL, false, "sys", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_SYS_THREAD_LOCAL_ALIVE, NULL, &xr_native_sys_thread_local_alive, NULL, false, "sys", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_RESOLVE_ALL, NULL, &xr_native_net_resolve, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_CONNECT_FD, NULL, &xr_native_net_connect_fd, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE, NULL, &xr_native_net_conn_last_code, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_CONN_IO_CODE, NULL, &xr_native_net_conn_io_code, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_CONN_ERRNO, NULL, &xr_native_net_conn_errno, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_LISTENER_ERRNO, NULL, &xr_native_net_listener_errno, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_CONN_CLOSE, NULL, &xr_native_net_conn_close, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_LISTEN_FD, NULL, &xr_native_net_listen_fd, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_UDP_BIND, NULL, &xr_native_net_udp_bind, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_UDP_MULTICAST_BIND, NULL, &xr_native_net_udp_multicast_bind, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_UDP_RECEIVE, NULL, &xr_native_net_udp_receive, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_UDP_PEER_HOST, NULL, &xr_native_net_udp_peer_host, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_UDP_PEER_PORT, NULL, &xr_native_net_udp_peer_port, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_UDP_SEND, NULL, &xr_native_net_udp_send, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_LISTENER_PORT, NULL, &xr_native_net_listener_port, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_CONN_FD, NULL, &xr_native_net_conn_fd, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_LISTENER_FD, NULL, &xr_native_net_listener_fd, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_LISTENER_LAST_CODE, NULL, &xr_native_net_listener_last_code, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE, NULL, &xr_native_net_listener_close, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_ACCEPT, NULL, &xr_native_net_accept, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE, NULL, &xr_native_net_accept_deadline, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE, NULL, &xr_native_net_conn_set_deadline, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_HAS_TLS, NULL, &xr_native_net_has_tls, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_CONN_IS_TLS, NULL, &xr_native_net_conn_is_tls, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_TLS_CLIENT_CONTEXT, NULL, &xr_native_net_tls_client_context, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_TLS_SERVER_CONTEXT, NULL, &xr_native_net_tls_server_context, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_TLS_CLIENT_HANDSHAKE_CONTEXT, NULL, &xr_native_net_tls_client_handshake_context, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_TLS_SERVER_HANDSHAKE_CONTEXT, NULL, &xr_native_net_tls_server_handshake_context, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE, NULL, &xr_native_net_tls_handshake, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_TCP_READ_OWNED, NULL, &xr_native_net_tcp_read_owned, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED, NULL, &xr_native_net_tls_read_owned, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_STREAM_READ_OWNED, NULL, &xr_native_net_stream_read_owned, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_TCP_WRITE, NULL, &xr_native_net_tcp_write, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_STREAM_WRITE, NULL, &xr_native_net_stream_write, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_CONN_SHUTDOWN, NULL, &xr_native_net_conn_shutdown, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_READ_INTO, NULL, &xr_native_net_read_into, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL, NULL, &xr_native_net_tls_protocol, NULL, false, "net", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_SYS_DYLIB_OPEN, NULL, &xr_native_sys_dylib_open, NULL, false, "sys", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_SYS_DYLIB_SYMBOL, NULL, &xr_native_sys_dylib_symbol, NULL, false, "sys", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_SYS_DYLIB_CLOSE, NULL, &xr_native_sys_dylib_close, NULL, false, "sys", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_SYS_DYLIB_LAST_ERROR, NULL, &xr_native_sys_dylib_last_error, NULL, false, "sys", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_PLATFORM, NULL, &xr_native_os_platform, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_ARCH, NULL, &xr_native_os_arch, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_SETENV, NULL, &xr_native_os_setenv, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_UNSETENV, NULL, &xr_native_os_unsetenv, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_EXIT, NULL, &xr_native_os_exit, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_HOSTNAME, NULL, &xr_native_os_hostname, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_ENV_VALUE, NULL, &xr_native_os_env_value, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_ENVIRONMENT_BLOCK, NULL, &xr_native_os_environment_block, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_WORKING_DIRECTORY, NULL, &xr_native_os_working_directory, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_ACCOUNT_NAME, NULL, &xr_native_os_account_name, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_ACCOUNT_HOME, NULL, &xr_native_os_account_home, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_ARGUMENT_BLOCK, NULL, &xr_native_os_argument_block, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_PIPE_OPEN, NULL, &xr_native_os_pipe_open, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_PIPE_READ, NULL, &xr_native_os_pipe_read, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_PIPE_WRITE, NULL, &xr_native_os_pipe_write, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_PIPE_CLOSE, NULL, &xr_native_os_pipe_close, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_PROCESS_SPAWN, NULL, &xr_native_os_process_spawn, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_PROCESS_POLL, NULL, &xr_native_os_process_poll, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_PROCESS_SIGNAL, NULL, &xr_native_os_process_signal, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_PROCESS_ABANDON, NULL, &xr_native_os_process_abandon, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_SYS_PIN_TO_CPU, NULL, &xr_native_sys_pin_to_cpu, NULL, false, "sys", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_UID, NULL, &xr_native_os_uid, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_GID, NULL, &xr_native_os_gid, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_KILL, NULL, &xr_native_os_kill, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_OS_LOADAVG, NULL, &xr_native_os_loadavg, NULL, false, "os", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_CHMOD, NULL, &xr_native_io_chmod, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_CHDIR, NULL, &xr_native_io_chdir, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_STAT, NULL, &xr_native_io_stat, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_MKDIR, NULL, &xr_native_io_mkdir, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_RMDIR, NULL, &xr_native_io_rmdir, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_REMOVE, NULL, &xr_native_io_remove, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_RENAME, NULL, &xr_native_io_rename, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_UTIME_NOW, NULL, &xr_native_io_utime_now, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_SYMLINK, NULL, &xr_native_io_symlink, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_READLINK, NULL, &xr_native_io_readlink, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_REALPATH, NULL, &xr_native_io_realpath, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR, NULL, &xr_native_io_make_temp_dir, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_MAKE_TEMP_FILE, NULL, &xr_native_io_make_temp_file, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_DIR_OPEN, NULL, &xr_native_io_dir_open, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_DIR_NEXT, NULL, &xr_native_io_dir_next, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_DIR_CLOSE, NULL, &xr_native_io_dir_close, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_FILE_OPEN, NULL, &xr_native_io_file_open, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_FILE_OPEN_WRITE, NULL, &xr_native_io_file_open_write, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_FILE_READ, NULL, &xr_native_io_file_read, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_FILE_WRITE, NULL, &xr_native_io_file_write, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_FILE_WRITE_STR, NULL, &xr_native_io_file_write_str, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_FILE_FLUSH, NULL, &xr_native_io_file_flush, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_FILE_CLOSE, NULL, &xr_native_io_file_close, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_IO_FILE_STANDARD, NULL, &xr_native_io_file_standard, NULL, false, "io", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_PATH_GETCWD, NULL, &xr_native_path_getcwd, NULL, false, "path", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_PATH_IS_WINDOWS, NULL, &xr_native_path_is_windows, NULL, false, "path", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}},
+    {XR_NATIVE_CALLABLE_PATH_FULLPATH, NULL, &xr_native_path_fullpath, NULL, false, "path", "stdlib/defs/core.def", {{5,149,98,176,77,32,113,194,40,10,59,78,225,22,7,39,252,76,133,62,191,61,96,88,20,12,81,47,205,200,25,197}}}
 };
 static const XrNativeTargetFact xr_native_target_facts[] = {
     {XR_NATIVE_CALLABLE_PATH_IS_WINDOWS, XR_TARGET_QUERY_OPERATING_SYSTEM, XR_TARGET_QUERY_VALUE_OS_WINDOWS},

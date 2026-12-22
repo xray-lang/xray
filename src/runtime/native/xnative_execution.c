@@ -2381,6 +2381,8 @@ XRAY_API uint64_t xrt_native_rune_from_i64(XrtExec *exec, int64_t value, uint32_
 XR_FUNC XR_NORET void xrt_fatal_timer_clock(XrtExec *exec, uint32_t source_id) {
     clock_fatal(exec, 3, source_id, XRT_CLOCK_READ_FAILED);
 }
+/* Nanoseconds of one system clock. A failed read and a reading beyond
+ * INT64_MAX end the program. Process CPU time may be zero. */
 static int64_t clock_read(XrtExec *exec, uint32_t kind, uint32_t source_id) {
     const XrtExecutionBinding *binding = exec_binding(exec);
     XR_CHECK(binding && kind >= 1 && kind <= 3 && source_id <= binding->map.count,
@@ -2400,6 +2402,7 @@ XRAY_API int64_t xrt_clock_process_cpu_nanos(uint32_t source_id) {
 XRAY_API int64_t xrt_clock_monotonic_nanos(uint32_t source_id) {
     return clock_read(xrt_exec_current(), 3, source_id);
 }
+/* Gives up the OS thread without yielding its Xray task. */
 XRAY_API void xrt_sys_thread_pause(int64_t microseconds, uint32_t source_id) {
     (void)source_id;
     if (microseconds > 0) xr_time_sleep_ns((uint64_t)(microseconds < 1000000 ? microseconds : 1000000) * 1000u);

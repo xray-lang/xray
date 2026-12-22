@@ -18,6 +18,7 @@
 #include "xfmt_literal.h"
 #include "../parser/xattribute_registry.h"
 #include "../types/xtype_names.h"
+#include "../../shared/xnative_registry.h"
 #include "../../shared/xr_derive_flags.h"
 #include <string.h>
 
@@ -56,6 +57,13 @@ static void xfmt_emit_attribute(XrFmtContext *ctx, const XrAttribute *attr) {
                 xfmt_emit_escaped_inline_string(ctx, attr->str_arg, (int) xfmt_length(ctx, attr->str_arg));
                 xfmt_write_char(ctx, ')');
             }
+            break;
+        case ATTR_NATIVE:
+            xfmt_write_str(ctx, "@native(");
+            xfmt_emit_escaped_inline_string(ctx, attr->str_arg, (int) xfmt_length(ctx, attr->str_arg));
+            if (attr->native_flags & XR_NATIVE_ENTRY_CTFE) xfmt_write_str(ctx, ", ctfe");
+            if (attr->native_flags & XR_NATIVE_ENTRY_COUNTS_VALUES) xfmt_write_str(ctx, ", counts_values");
+            xfmt_write_char(ctx, ')');
             break;
         case ATTR_DERIVE: {
             bool first = true;
@@ -206,7 +214,7 @@ static bool xfmt_emit_function_modifiers(XrFmtContext *ctx, const XrFunctionModi
 XR_FUNC void xfmt_emit_function_decl(XrFmtContext *ctx, AstNode *node) {
     if (!xfmt_healthy(ctx)) return;
     FunctionDeclNode *fn = &node->as.function_decl;
-    if (fn->is_extern) {
+    if (fn->is_extern && !fn->native) {
         xfmt_write_indent(ctx);
         if (fn->extern_flags & XR_EXTERN_UNSAFE_BLOCK) xfmt_write_str(ctx, "unsafe ");
         xfmt_write_str(ctx, "extern ");
@@ -254,7 +262,7 @@ XR_FUNC void xfmt_emit_function_decl(XrFmtContext *ctx, AstNode *node) {
         xfmt_emit_block(ctx, fn->body);
     }
     xfmt_write_newline(ctx);
-    if (fn->is_extern) {
+    if (fn->is_extern && !fn->native) {
         ctx->indent_level--;
         xfmt_write_indent(ctx);
         xfmt_write_char(ctx, '}');

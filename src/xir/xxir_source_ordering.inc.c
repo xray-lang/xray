@@ -168,7 +168,8 @@ static bool source_prelude_scan(AstNode *node,void *pointer) {
     if (!((scan->ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (scan->depth==128) return source_fail(scan->ctx,node,XR_XIR_BUDGET,"native source discovery depth exhausted");
     if (scan->kind==SOURCE_DISCOVER_PRELUDE) {
-        if (node->type==AST_FUNCTION_DECL && node->as.function_decl.attr_count) scan->needed=true;
+        if (node->type==AST_FUNCTION_DECL && node->as.function_decl.attr_count && !node->as.function_decl.native)
+            scan->needed=true;
         if (node->type==AST_VARIABLE) {
             const char *name=node->as.variable.name;
             const XrCoreIntrinsicDesc *intrinsic=xr_core_intrinsic_by_source_name(name,source_text_size(scan->ctx,name));

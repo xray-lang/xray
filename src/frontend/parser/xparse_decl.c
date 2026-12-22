@@ -20,6 +20,7 @@
 #include "../../base/xarena.h"
 #include "../../base/xutf8.h"
 #include "../../shared/xerror_codes.h"
+#include "../../shared/xnative_registry.h"
 #include "xtype_scope.h"
 #include "../xdiag_fmt.h"
 #include "../lexer/xquoted_literal.h"
@@ -285,6 +286,30 @@ static uint32_t test_panic_code(Parser *parser) {
     return code;
 }
 
+/* The arguments of @native("c_symbol", option...). */
+static bool native_attribute_arguments(Parser *parser, XrAttribute *attr) {
+    xr_parser_consume(parser, TK_LPAREN, "expected '(' after @native");
+    if (!xr_parser_healthy(parser)) return false;
+    xr_parser_consume(parser, TK_LITERAL_STRING, "@native requires the name of its C function");
+    if (!xr_parser_healthy(parser)) return false;
+    attr->str_arg = xr_attr_string_arg(parser);
+    while (xr_parser_healthy(parser) && xr_parser_match(parser, TK_COMMA)) {
+        uint32_t flag = xr_parser_check_name(parser, "ctfe") ? XR_NATIVE_ENTRY_CTFE :
+            xr_parser_check_name(parser, "counts_values") ? XR_NATIVE_ENTRY_COUNTS_VALUES : 0;
+        if (!flag || (attr->native_flags & flag))
+            xr_parser_error_at_current(parser, "@native options are ctfe and counts_values, each at most once");
+        else xr_parser_advance(parser);
+        attr->native_flags |= flag;
+    }
+    if (xr_parser_healthy(parser)) xr_parser_consume(parser, TK_RPAREN, "expected ')' to close @native");
+    return xr_parser_healthy(parser);
+}
+
+static const char *attribute_spelling(AttributeKind kind) {
+    const XrPublicAttributeInfo *info = xr_public_attribute_by_kind(kind);
+    return info ? info->spelling : kind == ATTR_NATIVE ? "native" : "unknown";
+}
+
 // Parse a single declaration attribute.
 XrAttribute *xr_parse_single_attribute(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
@@ -307,6 +332,11 @@ XrAttribute *xr_parse_single_attribute(Parser *parser) {
     attr->panic_code = 0;
     attr->str_arg = NULL;
     attr->derive_flags = 0;
+    attr->native_flags = 0;
+    if (name_token.length == 6 && xr_parser_compare_bytes(parser, name_token.start, "native", 6) == 0) {
+        attr->kind = ATTR_NATIVE;
+        return native_attribute_arguments(parser, attr) ? attr : NULL;
+    }
     const XrPublicAttributeInfo *info =
         xr_public_attribute_by_name(name_token.start, (size_t) name_token.length);
     if (!xr_parser_healthy(parser)) return NULL;
@@ -482,7 +512,7 @@ static bool validate_attribute_target(Parser *parser, XrAttribute **attrs, int c
         if (!xr_parser_healthy(parser)) return false;
         char message[160];
         xr_parser_format(parser, message, sizeof(message), "@%s cannot annotate this declaration; targets: %s",
-                 info ? info->spelling : "unknown", info ? info->targets : "none");
+                 attribute_spelling(attr->kind), info ? info->targets : "function");
         do {
             xr_parser_error(parser, message);
             if (!xr_parser_healthy(parser)) return false;
@@ -520,11 +550,9 @@ bool xr_parser_reject_duplicate_assertion_attrs(Parser *parser, XrAttribute **at
         has_noinline = has_noinline || attrs[i]->kind == ATTR_NOINLINE;
         for (int j = 0; xr_parser_healthy(parser) && (j < i); j++) {
             if (attrs[j] && attrs[j]->kind == attrs[i]->kind) {
-                const XrPublicAttributeInfo *info = xr_public_attribute_by_kind(attrs[i]->kind);
-                if (!xr_parser_healthy(parser)) return false;
                 char msg[96];
                 xr_parser_format(parser, msg, sizeof(msg), "duplicate @%s attribute",
-                         info ? info->spelling : "unknown");
+                         attribute_spelling(attrs[i]->kind));
                 do {
                     xr_parser_error(parser, msg);
                     if (!xr_parser_healthy(parser)) return false;
@@ -551,11 +579,9 @@ bool xr_parser_reject_invalid_assertion_attrs(Parser *parser, XrAttribute **attr
         if (!attrs[i])
             continue;
         if (!target_is_fn || attrs[i]->kind == ATTR_DERIVE) {
-            const XrPublicAttributeInfo *info = xr_public_attribute_by_kind(attrs[i]->kind);
-            if (!xr_parser_healthy(parser)) return false;
             char msg[96];
             xr_parser_format(parser, msg, sizeof(msg), "@%s cannot annotate this declaration",
-                     info ? info->spelling : "unknown");
+                     attribute_spelling(attrs[i]->kind));
             do {
                 xr_parser_error(parser, msg);
                 if (!xr_parser_healthy(parser)) return false;
@@ -571,10 +597,11 @@ bool xr_parser_validate_member_attr(Parser *parser, XrAttribute *attr) {
     if (!xr_parser_healthy(parser)) return false;
     if (!attr)
         return true;
-    if (attr->kind != ATTR_DERIVE)
+    if (attr->kind != ATTR_DERIVE && attr->kind != ATTR_NATIVE)
         return true;
     do {
-        xr_parser_error(parser, "@derive cannot annotate a method");
+        xr_parser_error(parser, attr->kind == ATTR_DERIVE ? "@derive cannot annotate a method" :
+            "@native cannot annotate a method");
         if (!xr_parser_healthy(parser)) return false;
     } while (0);
     return false;
@@ -717,10 +744,21 @@ static AstNode *xr_parse_attributed_declaration(Parser *parser) {
             } while (0);
             return NULL;
         }
+        const XrAttribute *native = NULL;
+        for (int i = 0; i < attr_count; i++)
+            if (attributes[i]->kind == ATTR_NATIVE) native = attributes[i];
+        parser->parsing_extern_fn = native != NULL;
         AstNode *func = xr_parse_function_declaration(parser);
+        parser->parsing_extern_fn = false;
         if (!xr_parser_healthy(parser)) return NULL;
         if (!func)
             return NULL;
+        if (native && xr_parser_check(parser, TK_LBRACE) && parser->current.line == parser->previous.line) {
+            xr_parser_error_at_current(parser, "a @native function has no body");
+            return NULL;
+        }
+        func->as.function_decl.is_extern = native != NULL;
+        func->as.function_decl.native = native;
         func->as.function_decl.attributes = attributes;
         func->as.function_decl.attr_count = attr_count;
         func->as.function_decl.modifiers = xr_parser_keep_modifiers(parser, &modifiers);

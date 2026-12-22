@@ -148,7 +148,7 @@ static bool native_inputs_open(XrCompileResources *resources, NativeInputs *inpu
         "xray_native_array.h", "xray_native_map.h", "xray_native_pod.h",
         "xray_native_managed.h", "xray_native_managed_root.h",
         "xray_native_place.h", "xray_native_value_image.h", "xray_native_values.h",
-        "xray_native_string_value.h", "xray_export.h"};
+        "xray_native_string_value.h", "xray_native_entries.h", "xray_export.h"};
     for (size_t i = 0; okay && i < sizeof(headers) / sizeof(headers[0]); ++i) {
         okay = xr_path_join_owned(&policy, inputs->include, headers[i], &header) == XR_OS_IO_OK &&
             xr_os_io_is_file(&policy, header, &exists) == XR_OS_IO_OK && exists;

@@ -40,6 +40,7 @@ add_library(compile_owner_core STATIC
     "${XR_ROOT}/src/xir/xxir_type_layout.c"
     "${XR_ROOT}/src/xir/xxir_type_inference.c"
     "${XR_ROOT}/src/shared/xnative_declaration.c"
+    "${XR_ROOT}/src/shared/xnative_registry.c"
     "${XR_ROOT}/src/base/xsha256.c"
 )
 target_compile_definitions(compile_owner_core PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)

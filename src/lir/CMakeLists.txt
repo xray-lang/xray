@@ -3,6 +3,7 @@ add_library(xray_lir STATIC xlir.c xlir_verify.c xlir_print.c xlir_rebuild.c xli
     xlir_owner_elide.c xlir_block_join.c xlir_array_hold.c xlir_test_plan.c)
 add_dependencies(xray_lir gen-native-type-defs gen-target-query-registry)
 target_include_directories(xray_lir PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(xray_lir PUBLIC xray_native_registry)
 target_include_directories(xray_lir PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_compile_features(xray_lir PUBLIC c_std_11)
 set_target_properties(xray_lir PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)

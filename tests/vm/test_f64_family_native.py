@@ -235,7 +235,8 @@ def main():
                   expected=b'14\n' if mode == 'relations' else b'')
     closure = work / 'moved-build-closure';(closure / 'include').mkdir(parents=True);(closure / 'lib').mkdir()
     copied = []
-    for path in [args.include / 'xray_native_runtime.h', args.include / 'xray_export.h', *args.runtime_archives]:
+    headers = [args.include / name for name in ('xray_native_runtime.h', 'xray_native_entries.h', 'xray_export.h')]
+    for path in [*headers, *args.runtime_archives]:
         target = closure / ('include' if path.suffix == '.h' else 'lib') / path.name
         shutil.copy2(path, target);assert path.read_bytes() == target.read_bytes()
         copied.append({'source': str(path), 'path': str(target), 'sha256': hashlib.sha256(target.read_bytes()).hexdigest()})

@@ -18,7 +18,7 @@
 #define XRBC_H
 
 #include "base/xdefs.h"
-#include "shared/xr_math_host_ops.h"
+#include "shared/xnative_registry.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_module_state.h"
 #include "xray_native_values.h"
@@ -535,35 +535,16 @@ static inline uint64_t xr_rbc_print_descriptor(XrRbcPrintKind kind, uint32_t slo
     return (uint64_t)kind << 8 | (uint8_t)slot;
 }
 
-// The native set is closed. Dispatch calls each typed function directly;
-// no native function pointer or pointer into a movable frame is stored.
-typedef enum XrRbcNativeKind {
-    XR_RBC_NATIVE_CLOCK_REALTIME,
-    XR_RBC_NATIVE_CLOCK_CPU,
-    XR_RBC_NATIVE_CLOCK_MONOTONIC,
-    XR_RBC_NATIVE_UTC_OFFSET_AT,
-    XR_RBC_NATIVE_MATH_LERP,
-#define XR_MATH_RBC_NATIVE(tag, name, arity) XR_RBC_NATIVE_MATH_##tag,
-    XR_MATH_HOST_OPERATIONS(XR_MATH_RBC_NATIVE)
-#undef XR_MATH_RBC_NATIVE
-    XR_RBC_NATIVE_MATH_RANDOM,
-    XR_RBC_NATIVE_MATH_RANDOM_INT,
-    XR_RBC_NATIVE_OS_CPU_COUNT,
-    XR_RBC_NATIVE_RUNTIME_LIVE_HANDLES,
-    XR_RBC_NATIVE_RUNTIME_LIVE_BYTES,
-    XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS,
-    XR_RBC_NATIVE_RUNTIME_SHARED_BYTES,
-    XR_RBC_NATIVE_SYS_THREAD_PAUSE,
-    XR_RBC_NATIVE_OS_TOTAL_MEMORY,
-    XR_RBC_NATIVE_OS_UPTIME,
-    XR_RBC_NATIVE_OS_FREE_MEMORY,
-    XR_RBC_NATIVE_OS_PPID,
-    XR_RBC_NATIVE_OS_GETPID,
-    XR_RBC_NATIVE_IO_REFUSAL,
-    XR_RBC_NATIVE_OVERFLOW_CHECK,
-    XR_RBC_NATIVE_SYS_SWAP_HELD_LOCK,
-    XR_RBC_NATIVE_COUNT
-} XrRbcNativeKind;
+// The number of a native registry entry, or one of the two operations the
+// interpreter calls itself. No function pointer or pointer into a movable
+// frame is stored.
+typedef uint32_t XrRbcNativeKind;
+enum {
+    XR_RBC_NATIVE_MATH_LERP = 1,
+    XR_RBC_NATIVE_OVERFLOW_CHECK = 2,
+    XR_RBC_NATIVE_LIMIT = XR_NATIVE_ENTRY_FIRST + XR_NATIVE_ENTRY_LIMIT,
+    XR_RBC_NATIVE_DIRECTORY = XR_NATIVE_ENTRY_LIMIT + 2
+};
 
 typedef struct {
     const char *bytes;

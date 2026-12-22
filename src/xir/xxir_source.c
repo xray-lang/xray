@@ -1401,20 +1401,14 @@ static uint32_t stream_primitive(SourceContext *ctx, const char *name) {
     if (source_text_same(ctx, NULL, name, "__writeStderr")) return 2;
     return 0;
 }
-/* The five host time leaves are private to the standard time module, selected by
- * its exact stdlib authority and logical path, never by a user spelling. Codes 1-3
- * are the clock kinds; 4 is the UTC offset query; 5 is the suspending timer. */
-static uint32_t host_time_primitive(SourceContext *ctx, const char *name) {
+/* The suspending timer is private to the standard time module, selected by its
+ * exact stdlib authority and logical path, never by a user spelling. */
+static bool sleep_primitive(SourceContext *ctx, const char *name) {
     const XrModuleSpec *spec = &ctx->graph->specs[ctx->module];
     if (spec->authority.kind != XR_MODULE_IDENTITY_STDLIB || !spec->authority.namespace_id ||
         !source_text_same(ctx, NULL, spec->authority.namespace_id, "time") || !spec->logical_path ||
-        !source_text_same(ctx, NULL, spec->logical_path, "time/time.xr")) return 0;
-    if (source_text_same(ctx, NULL, name, "__realtimeNanos")) return XR_XIR_CLOCK_REALTIME;
-    if (source_text_same(ctx, NULL, name, "__cpuNanos")) return XR_XIR_CLOCK_CPU;
-    if (source_text_same(ctx, NULL, name, "__monotonicNanos")) return XR_XIR_CLOCK_MONOTONIC;
-    if (source_text_same(ctx, NULL, name, "__utcOffsetAt")) return 4;
-    if (source_text_same(ctx, NULL, name, "__sleep")) return 5;
-    return 0;
+        !source_text_same(ctx, NULL, spec->logical_path, "time/time.xr")) return false;
+    return source_text_same(ctx, NULL, name, "__sleep");
 }
 typedef struct SourceTypeArguments {
     XrTypeRef **refs;
@@ -2288,7 +2282,8 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
     }
     SourceName *target = NULL, *binding = NULL;
     bool print = false;
-    uint32_t stream = 0, host_time = 0;
+    uint32_t stream = 0;
+    bool sleep = false;
     AstNode *callee = call->callee;
     SourceValue receiver = {0}, indirect = {0};
     bool indirect_ready = false;
@@ -2354,7 +2349,7 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             if (source_text_same(ctx,NULL,name,"Set"))
                 return source_set_construct(ctx,node,result_context,value);
             print = source_text_same(ctx, NULL, name, "print"); stream = stream_primitive(ctx, name);
-            host_time = host_time_primitive(ctx, name);
+            sleep = sleep_primitive(ctx, name);
         }
         if (target && target->kind == SOURCE_IMPORT) target = imported_declaration(ctx, target, target->imported);
     } else if (callee->type == AST_MEMBER_ACCESS) {
@@ -2535,7 +2530,7 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             source_direct_call_signature(ctx,node,target->index,&prepared,reference_before) &&
             source_hir_call_group(ctx,prepared.signature,call_op,prepared.values,value);
     }
-    if (!print && !stream && !host_time && (!target || target->kind != SOURCE_FUNCTION)) {
+    if (!print && !stream && !sleep && (!target || target->kind != SOURCE_FUNCTION)) {
         /* Task and Thread are started by their constructs, never constructed. */
         bool named = call->type_arg_count && callee->type == AST_VARIABLE;
         if (named && source_text_same(ctx, callee, callee->as.variable.name, "Thread"))
@@ -2546,7 +2541,7 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
         if (!indirect_ready && !expression(ctx, callee, &indirect)) return false;
         return source_indirect_call(ctx,node,indirect,value);
     }
-    if ((print || stream || host_time) && call->type_arg_count)
+    if ((print || stream || sleep) && call->type_arg_count)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "primitive does not admit explicit type arguments");
     XrXirInstruction op = {0};
     uint32_t argument_count = (uint32_t)call->arg_count;
@@ -2557,7 +2552,7 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "argument mode does not match the callable parameter");
         XrXirType expected = XR_XIR_UNIT;
         if (stream) expected = XR_XIR_STRING;
-        if (host_time > (uint32_t) XR_XIR_CLOCK_MONOTONIC) expected = XR_XIR_I64;
+        if (sleep) expected = XR_XIR_I64;
         if (!source_plan_expression(ctx, call->arguments[i], (SourceExpectedType){expected != XR_XIR_UNIT,expected, false, false}, &args[i])) return false;
         if (!print && args[i].type == XR_XIR_UNIT) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "unit argument is not admitted");
     }
@@ -2565,13 +2560,10 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
         if (call->arg_count != 1 || args[0].type != XR_XIR_STRING)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "stream write requires one string");
         op = (XrXirInstruction) {XR_XIR_WRITE_STREAM, XR_XIR_BOOL, {args[0].id, 0}, {0, 0}, stream, {0}};
-    } else if (host_time) {
-        bool clock = host_time <= (uint32_t) XR_XIR_CLOCK_MONOTONIC;
-        if (call->arg_count != (clock ? 0 : 1) || (!clock && args[0].type != XR_XIR_I64))
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "host time primitive argument mismatch");
-        op = clock ? (XrXirInstruction) {XR_XIR_CLOCK_NANOS, XR_XIR_I64, {0, 0}, {0, 0}, host_time, {0}} :
-            host_time == 4 ? (XrXirInstruction) {XR_XIR_UTC_OFFSET_AT, XR_XIR_I64, {args[0].id, 0}, {0, 0}, 0, {0}} :
-            (XrXirInstruction) {XR_XIR_TIMER_AFTER_MS, XR_XIR_UNIT, {args[0].id, 0}, {0, 0}, 0, {0}};
+    } else if (sleep) {
+        if (call->arg_count != 1 || args[0].type != XR_XIR_I64)
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "sleep requires one i64");
+        op = (XrXirInstruction) {XR_XIR_TIMER_AFTER_MS, XR_XIR_UNIT, {args[0].id, 0}, {0, 0}, 0, {0}};
     } else if (print) {
         for (int i = 0; i < call->arg_count; ++i) {
             if (args[i].type == XR_XIR_UNIT) {
@@ -3742,6 +3734,7 @@ static bool source_test_role(SourceContext *ctx, AstNode *node, XrXirFunctionIde
         case ATTR_AFTER_ALL: identity->test_role = XR_XIR_TEST_ROLE_AFTER_ALL; break;
         case ATTR_BEFORE_EACH: identity->test_role = XR_XIR_TEST_ROLE_BEFORE_EACH; break;
         case ATTR_AFTER_EACH: identity->test_role = XR_XIR_TEST_ROLE_AFTER_EACH; break;
+        case ATTR_NATIVE: continue;
         default: return source_fail_feature(ctx, node, XR_XIR_BAD_STRUCTURE, "this function attribute");
         }
         if (attribute->timeout < 0 || (attribute->kind != ATTR_TEST_TIMEOUT && attribute->timeout))
@@ -3790,6 +3783,23 @@ static bool source_package_c_declaration(SourceContext *ctx, AstNode *node, XrXi
     return true;
 }
 
+/* The generated registry already holds every declaration of the library. */
+static bool source_native_declaration(SourceContext *ctx, AstNode *node, XrXirFunctionIdentity *identity) {
+    const FunctionDeclNode *decl = &node->as.function_decl;
+    if (ctx->graph->specs[ctx->module].authority.kind != XR_MODULE_IDENTITY_STDLIB)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "@native declares only functions of the standard library");
+    if (node->is_exported || decl->attr_count != 1 || decl->type_param_count ||
+        decl->required_count != decl->param_count || decl->throws_clause.syntax != XR_THROWS_OMITTED ||
+        xr_function_is_unsafe(decl->modifiers) || xr_function_is_nosuspend(decl->modifiers))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE,
+            "a @native function is private and has no other attribute, modifier or default value");
+    identity->native_callable = xr_native_entry_find(decl->native->str_arg);
+    identity->promises |= XR_XIR_FUNCTION_NO_SUSPEND;
+    const XrNativeEntry *entry = xr_native_entry(identity->native_callable);
+    return (entry && entry->flags == decl->native->native_flags) || source_fail(ctx, node, XR_XIR_BAD_TYPE,
+        "@native declaration differs from the generated native registry");
+}
+
 static bool declare_function(SourceContext *ctx, AstNode *node, uint32_t index) {
     FunctionDeclNode *decl = &node->as.function_decl;
     if (decl->type_param_count < 0 || decl->type_param_count > 65536 || decl->borrow_origin_count ||
@@ -3799,7 +3809,8 @@ static bool declare_function(SourceContext *ctx, AstNode *node, uint32_t index) 
     if (xr_function_is_nosuspend(decl->modifiers))
         identity.promises |= XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND;
     if (xr_function_is_unsafe(decl->modifiers)) identity.promises |= XR_XIR_FUNCTION_UNSAFE;
-    if (decl->is_extern && !source_package_c_declaration(ctx, node, &identity)) return false;
+    if (decl->is_extern && !(decl->native ? source_native_declaration(ctx, node, &identity) :
+        source_package_c_declaration(ctx, node, &identity))) return false;
     if (!source_test_role(ctx, node, &identity)) return false;
     if (identity.test_role && (identity.promises & XR_XIR_FUNCTION_UNSAFE))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "test functions and hooks cannot be unsafe");
@@ -3878,7 +3889,10 @@ static bool declare_function(SourceContext *ctx, AstNode *node, uint32_t index) 
          * caller's binding through it, exactly as a captured mutable variable does. */
         if (by_reference && !source_ref_parameter_type(ctx, param, body->parameters[i], &body->parameters[i])) return false;
     }
-    if (decl->is_extern && (function->result != XR_XIR_I64 || function->error_type != XR_XIR_NEVER ||
+    if (decl->native && !xir_native_callable_types(identity.native_callable, &ctx->types, body->parameters,
+        function->parameter_count, function->result, function->error_type))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "@native declaration differs from the generated native registry");
+    if (decl->is_extern && !decl->native && (function->result != XR_XIR_I64 || function->error_type != XR_XIR_NEVER ||
         function->parameters[0] != XR_XIR_I64))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "foreign declaration requires the C signature fn(value: i64) -> i64");
     if (!source_move_parameters(ctx,index,decl->params,(uint32_t)decl->param_count,0) ||
@@ -3904,13 +3918,11 @@ static bool source_resolved_identity(SourceContext *ctx, const XrModuleSpec *spe
 
 #include "xxir_source_unicode.inc.c"
 #include "xxir_source_crypto.inc.c"
-#include "xxir_source_math.inc.c"
 #include "xxir_source_sys.inc.c"
 #include "xxir_source_net.inc.c"
 #include "xxir_source_path_native.inc.c"
 #include "xxir_source_os.inc.c"
 #include "xxir_source_io.inc.c"
-#include "xxir_source_runtime.inc.c"
 #include "xxir_source_internal_storage.inc.c"
 static bool collect_declarations(SourceContext *ctx) {
     uint32_t count = (uint32_t) ctx->graph->spec_count, functions = count + (ctx->linkage_kind == XR_XIR_PROGRAM), slots = 0, nominals = 0, interfaces = 0;
@@ -4047,13 +4059,6 @@ static bool collect_declarations(SourceContext *ctx) {
     }
     for(uint32_t m=0;m<count;++m) {
         if(!source_request_poll(ctx,NULL))return false;
-        if(!source_math_module(ctx,m) || source_owned_checked(&ctx->graph->specs[m]))continue;
-        uint32_t natives=XIR_MATH_NATIVE_COUNT;
-        if(natives>UINT32_MAX-capacity)return source_fail(ctx,NULL,XR_XIR_OVERFLOW,"math native callable capacity overflow");
-        capacity+=natives;
-    }
-    for(uint32_t m=0;m<count;++m) {
-        if(!source_request_poll(ctx,NULL))return false;
         if(!source_sys_module(ctx,m) || source_owned_checked(&ctx->graph->specs[m]))continue;
         uint32_t natives=(uint32_t)(sizeof(xir_sys_native_ids)/sizeof(*xir_sys_native_ids));
         if(natives>UINT32_MAX-capacity)return source_fail(ctx,NULL,XR_XIR_OVERFLOW,"sys native callable capacity overflow");
@@ -4172,8 +4177,8 @@ static bool collect_declarations(SourceContext *ctx) {
             if (p->kind == SOURCE_IMPORT && !source_import_selectors(ctx,p)) return false;
     }
     return source_unicode_declare(ctx) && source_crypto_declare(ctx) && source_mem_declare(ctx) &&
-        source_math_declare(ctx) && source_sys_declare(ctx) && source_net_declare(ctx) && source_os_declare(ctx) && source_io_declare(ctx) &&
-        source_runtime_declare(ctx) && source_path_native_declare(ctx);
+        source_sys_declare(ctx) && source_net_declare(ctx) && source_os_declare(ctx) && source_io_declare(ctx) &&
+        source_path_native_declare(ctx);
 }
 static bool source_parameter_promise(SourceContext *ctx, uint32_t function, uint32_t parameter) {
     SourceFunction *body = &ctx->bodies[function];

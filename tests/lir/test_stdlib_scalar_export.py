@@ -168,14 +168,14 @@ def bundle_cases(args, root):
     stock = (args.stdlib / "math/math.xr").read_text(encoding="utf-8")
     prior = [path.read_bytes() for path in pending]
 
-    math_source.write_text(stock.replace("return __abs(x)", "return true"), encoding="utf-8")
+    math_source.write_text(stock.replace("return nan\n", "return true\n"), encoding="utf-8")
     failure = run([args.producer, stdlib, "--bundle", *pending], cwd=root, expected_exit=1)
     assert len(re.findall(rb"math[\\/]math\.xr:\d+:\d+:", failure.stderr)) == 1
     assert b"cannot check standard library source" in failure.stderr
     assert [path.read_bytes() for path in pending] == prior
 
-    wrong = stock.replace("export fn abs(x: f64) -> f64 {\n    return __abs(x)",
-                          "export fn abs(x: i64) -> f64 {\n    return 17.0")
+    declaration = "export fn abs(x: f64) -> f64 {\n"
+    wrong = stock.replace(declaration, declaration.replace("x: f64", "x: i64") + "    return 17.0\n")
     assert wrong != stock
     math_source.write_text(wrong, encoding="utf-8")
     failure = run([args.producer, stdlib, "--bundle", *pending], cwd=root, expected_exit=1)

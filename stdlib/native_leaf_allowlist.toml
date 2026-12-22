@@ -87,16 +87,6 @@ deletion_trigger = "When general host handle projection can preserve standard-st
 
 [[leaf]]
 module = "io"
-symbol = "__ioRefusal"
-class = "runtime_leaf"
-abi = "none; the reason the runtime recorded while it served the last file request"
-ownership = "none"
-effect = "nothrow"
-provider = "src/runtime/native/xnative_host_path.c xrt_io_refusal, which reads the thread's record in src/base/xio_refusal.c. The operating-system layer writes it wherever a request is refused; the numbers are src/base/xio_refusal.h"
-deletion_trigger = "when a leaf can declare the error it throws, so the reason returns with the request that was refused"
-
-[[leaf]]
-module = "io"
 symbol = "__FileStorage"
 class = "runtime_leaf"
 abi = "Private host-storage type carrying a file handle with managed cleanup."
@@ -1010,16 +1000,6 @@ deletion_trigger = "when Xray source declares its own entry point and receives t
 
 [[leaf]]
 module = "os"
-symbol = "__cpuCount"
-class = "host_abi_leaf"
-abi = "sysconf(3) _SC_NPROCESSORS_ONLN; Win32 GetSystemInfo"
-ownership = "none"
-effect = "nothrow"
-provider = "src/runtime/native/xnative_execution.c xrt_os_cpu_count over src/os/os_thread.h. It returns the raw host count; os.xr alone normalizes non-positive answers to one"
-deletion_trigger = "when Xray source can issue the sysconf(3) call itself; normalization already lives in os.xr and the leaf is otherwise minimal"
-
-[[leaf]]
-module = "os"
 symbol = "__envValue"
 class = "host_abi_leaf"
 abi = "getenv(3); Win32 GetEnvironmentVariableW"
@@ -1047,26 +1027,6 @@ ownership = "none"
 effect = "nothrow"
 provider = "src/runtime/native/xnative_execution.c xrt_fatal_process_exit, which calls exit(3): C streams are flushed and atexit handlers run, but no pending defer does"
 deletion_trigger = "when Xray source can terminate the process itself; process exit runs the C library's atexit handlers and flushes its streams, which no Xray-side construct currently stands for"
-
-[[leaf]]
-module = "os"
-symbol = "__freeMemory"
-class = "host_abi_leaf"
-abi = "macOS mach_host_self() plus host_statistics64(HOST_VM_INFO64), a Mach trap rather than a POSIX call; Linux sysinfo(2); Win32 GlobalMemoryStatusEx"
-ownership = "none"
-effect = "nothrow"
-provider = "src/runtime/native/xnative_values.c xrt_os_free_memory over xr_os_io_free_memory, one implementation per host system"
-deletion_trigger = "when Xray source can issue the per-platform memory query itself; there is no smaller boundary, since each platform answers this through a different mechanism"
-
-[[leaf]]
-module = "os"
-symbol = "__getpid"
-class = "host_abi_leaf"
-abi = "getpid(2); Win32 GetCurrentProcessId"
-ownership = "none"
-effect = "nothrow"
-provider = "src/runtime/native/xnative_values.c xrt_os_getpid"
-deletion_trigger = "when Xray source can issue the getpid(2) call itself; the leaf is already the minimal form of this boundary"
 
 [[leaf]]
 module = "os"
@@ -1120,16 +1080,6 @@ deletion_trigger = "when the compiler exposes the target platform to Xray source
 
 [[leaf]]
 module = "os"
-symbol = "__ppid"
-class = "host_abi_leaf"
-abi = "getppid(2); Win32 CreateToolhelp32Snapshot plus Process32First/Process32Next and GetCurrentProcessId"
-ownership = "none"
-effect = "nothrow"
-provider = "src/runtime/native/xnative_values.c xrt_os_ppid over the host parent query, one implementation per host system"
-deletion_trigger = "when Xray source can issue the getppid(2) call itself; on Windows the snapshot walk would additionally have to become expressible, since there is no direct call for it"
-
-[[leaf]]
-module = "os"
 symbol = "__setenv"
 class = "host_abi_leaf"
 abi = "setenv(3) with overwrite=1; Win32 SetEnvironmentVariableW"
@@ -1137,16 +1087,6 @@ ownership = "none"
 effect = "nothrow"
 provider = "src/runtime/native/xnative_host_environment.c xrt_native_host_environment_edit over xr_os_io_environment_set. Reads and edits share one name rule and, on POSIX, one lock"
 deletion_trigger = "when Xray source can write the process environment itself"
-
-[[leaf]]
-module = "os"
-symbol = "__totalMemory"
-class = "host_abi_leaf"
-abi = "macOS sysctlbyname(3) \"hw.memsize\"; Linux sysinfo(2); Win32 GlobalMemoryStatusEx"
-ownership = "none"
-effect = "nothrow"
-provider = "src/runtime/native/xnative_values.c over xr_os_io_total_memory, one implementation per host system"
-deletion_trigger = "when Xray source can issue the per-platform memory query itself; each platform answers this through a different mechanism, so there is no smaller shared boundary"
 
 [[leaf]]
 module = "os"
@@ -1167,16 +1107,6 @@ ownership = "none"
 effect = "nothrow"
 provider = "src/runtime/native/xnative_host_environment.c xrt_native_host_environment_edit, the same entry as os.__setenv"
 deletion_trigger = "when Xray source can write the process environment itself"
-
-[[leaf]]
-module = "os"
-symbol = "__uptime"
-class = "host_abi_leaf"
-abi = "macOS sysctlbyname(3) \"kern.boottime\" with gettimeofday(2); Linux sysinfo(2); Win32 GetTickCount64"
-ownership = "none"
-effect = "nothrow"
-provider = "src/runtime/native/xnative_values.c xrt_os_uptime over xr_os_io_uptime"
-deletion_trigger = "when Xray source can issue the boot-time query itself; the boot-time-to-uptime subtraction could move to os.xr first, but only once the leaf reports the boot instant rather than the difference"
 
 [[leaf]]
 module = "os"
@@ -1310,62 +1240,12 @@ deletion_trigger = "rewriting it would fork a shared definition: several hundred
 # `xrt_runtime_*` reader directly and the register VM dispatches to the same
 # reader, so both backends answer from one implementation.
 
-[[leaf]]
-module = "runtime"
-symbol = "__liveBytes"
-class = "runtime_leaf"
-abi = "none; reads a live-byte counter"
-ownership = "none"
-effect = "nothrow"
-provider = "src/runtime/native/xnative_values.c xrt_runtime_live_bytes. It reads the live-value counters of the current execution's billing owner, which both backends keep only for a program that references __liveBytes or __liveObjects"
-deletion_trigger = "when an execution's counters are readable from Xray source, which needs the runtime to expose the execution as a value rather than as ambient state"
-
-[[leaf]]
-module = "runtime"
-symbol = "__liveObjects"
-class = "runtime_leaf"
-abi = "none; reads a live-object counter"
-ownership = "none"
-effect = "nothrow"
-provider = "src/runtime/native/xnative_values.c xrt_runtime_live_objects. It reads the same billing-owner counters as __liveBytes"
-deletion_trigger = "when an execution's counters are readable from Xray source, which needs the runtime to expose the execution as a value rather than as ambient state"
-
-[[leaf]]
-module = "runtime"
-symbol = "__liveHandles"
-class = "runtime_leaf"
-abi = "none; reads an open-handle counter"
-ownership = "none"
-effect = "nothrow"
-provider = "src/runtime/native/xnative_values.c xrt_runtime_live_handles. It reads the open host resources of the billing owner that all work of the execution shares, and answers 0 before the first owned resource"
-deletion_trigger = "when an execution's counters are readable from Xray source, which needs the runtime to expose the execution as a value rather than as ambient state"
-
-[[leaf]]
-module = "runtime"
-symbol = "__sharedLiveBytes"
-class = "runtime_leaf"
-abi = "none; a relaxed atomic load of a process-wide counter"
-ownership = "none"
-effect = "nothrow"
-provider = "src/runtime/native/xnative_values.c xrt_runtime_shared_bytes, which loads the process-wide counter that src/runtime/native/xnative_managed.c keeps for channels, atomic cells and once gates"
-deletion_trigger = "when the shared synchronization counter is readable from Xray source; it is process-wide state with no execution-local form, so it needs a runtime surface of its own"
-
 # ============================================================================
 # sys -- threads, signals and dynamic libraries
 # ============================================================================
 #
 # As with os, both backends share one runtime entry per leaf. A leaf without a
 # provider is declared in sys.xr but has no lowering yet.
-
-[[leaf]]
-module = "sys"
-symbol = "__threadPause"
-class = "host_abi_leaf"
-abi = "sched_yield(2) or nanosleep(2); Win32 SwitchToThread or Sleep"
-ownership = "none"
-effect = "nothrow"
-provider = "the host OS scheduler through src/os/os_thread.h"
-deletion_trigger = "none while yielding an OS thread remains a host operation"
 
 [[leaf]]
 module = "sys"
@@ -1429,16 +1309,6 @@ deletion_trigger = "when signal delivery is a scheduler surface -- a channel or 
 
 [[leaf]]
 module = "sys"
-symbol = "__swapHeldLock"
-class = "runtime_leaf"
-abi = "none; exchanges a thread-local word that the scheduler lends to the lanes of a parallel call. The C11 _Thread_local ABI is the compiler's"
-ownership = "none"
-effect = "nothrow"
-provider = "src/runtime/native/xnative_execution.c xrt_sys_swap_held_lock"
-deletion_trigger = "when a thread-local value is an ordinary language feature that a parallel call can lend to its lanes"
-
-[[leaf]]
-module = "sys"
 symbol = "__threadLocalAlive"
 class = "runtime_leaf"
 abi = "none; a lookup in the runtime's live-id table under a spinlock, whose backoff uses sched_yield(3) or Sleep(0)"
@@ -1472,286 +1342,6 @@ ownership = "none"
 effect = "nothrow,suspends"
 provider = "the runtime timer wheel in src/runtime/native/xnative_sleep.c, which applies the one rule of every wait: a delay already past is due at once, and there is no other limit"
 deletion_trigger = "none while source-level sleep requires scheduler integration"
-
-[[leaf]]
-module = "time"
-symbol = "__cpuNanos"
-class = "host_abi_leaf"
-abi = "clock_gettime(2) CLOCK_PROCESS_CPUTIME_ID, falling back to clock(3) where that clock id is absent; Win32 GetProcessTimes"
-ownership = "none"
-effect = "nothrow"
-provider = "kernel clock via libc: src/runtime/native/xnative_execution.c xrt_clock_process_cpu_nanos -> src/os/os_time.h xr_time_process_cpu_ns"
-deletion_trigger = "when Xray source can issue the clock_gettime(2) call itself; the leaf answers the raw counter and applies no policy, so nothing has to move to time.xr first"
-
-[[leaf]]
-module = "time"
-symbol = "__monotonicNanos"
-class = "host_abi_leaf"
-abi = "clock_gettime(2) CLOCK_MONOTONIC; Win32 QueryPerformanceCounter"
-ownership = "none"
-effect = "nothrow"
-provider = "kernel clock via libc: src/runtime/native/xnative_execution.c xrt_clock_monotonic_nanos -> src/os/os_time.h xr_time_monotonic_ns"
-deletion_trigger = "when Xray source can issue the clock_gettime(2) call itself; the leaf answers nanoseconds and applies no policy"
-
-[[leaf]]
-module = "time"
-symbol = "__realtimeNanos"
-class = "host_abi_leaf"
-abi = "clock_gettime(2) CLOCK_REALTIME; Win32 GetSystemTimePreciseAsFileTime"
-ownership = "none"
-effect = "nothrow"
-provider = "kernel clock via libc: src/runtime/native/xnative_execution.c xrt_clock_realtime_nanos -> src/os/os_time.h xr_time_realtime_ns"
-deletion_trigger = "when Xray source can issue the clock_gettime(2) call itself; the leaf answers nanoseconds and applies no policy, so the epoch and unit choices already live in time.xr"
-
-[[leaf]]
-module = "time"
-symbol = "__utcOffsetAt"
-class = "host_abi_leaf"
-abi = "localtime_r(3) and gmtime_r(3), then calendar arithmetic over the two broken-down times; Win32 localtime_s and gmtime_s"
-ownership = "none"
-effect = "nothrow"
-provider = "libc, reading the process-global time-zone state that tzset(3) installs. src/runtime/native/xnative_execution.c xrt_clock_utc_offset_at -> src/shared/xr_time_offset.h xr_time_utc_offset_at"
-deletion_trigger = "when Xray gains a time-zone database surface, so the local-minus-UTC delta can be computed in time.xr instead of through the C library's process-global TZ state"
-
-[[leaf]]
-module = "math"
-symbol = "__abs"
-class = "machine_intrinsic_leaf"
-abi = "fabs(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "no host call. src/lir/xlir_math_lower.inc.c writes the body in LIR, which both engines execute"
-deletion_trigger = "when Xray arithmetic can state the magnitude of a double to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__acos"
-class = "machine_intrinsic_leaf"
-abi = "acos(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
-deletion_trigger = "when Xray arithmetic can state the inverse cosine to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__asin"
-class = "machine_intrinsic_leaf"
-abi = "asin(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
-deletion_trigger = "when Xray arithmetic can state the inverse sine to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__atan"
-class = "machine_intrinsic_leaf"
-abi = "atan(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
-deletion_trigger = "when Xray arithmetic can state the inverse tangent to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__atan2"
-class = "machine_intrinsic_leaf"
-abi = "atan2(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
-deletion_trigger = "when Xray arithmetic can state the inverse tangent of a quotient, with the quadrant taken from both signs to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__cbrt"
-class = "machine_intrinsic_leaf"
-abi = "cbrt(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
-deletion_trigger = "when Xray arithmetic can state the real cube root, exact for negative inputs where pow(x, 1.0/3.0) is not to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__cos"
-class = "machine_intrinsic_leaf"
-abi = "cos(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
-deletion_trigger = "when Xray arithmetic can state the cosine, with argument reduction over a correctly rounded pi to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__cosh"
-class = "machine_intrinsic_leaf"
-abi = "cosh(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
-deletion_trigger = "when Xray arithmetic can state the hyperbolic cosine to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__exp"
-class = "machine_intrinsic_leaf"
-abi = "exp(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
-deletion_trigger = "when Xray arithmetic can state the base-e exponential to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__expm1"
-class = "machine_intrinsic_leaf"
-abi = "expm1(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
-deletion_trigger = "when Xray arithmetic can state exp(x) - 1 without the cancellation that subtracting 1 afterwards causes near zero to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__fmod"
-class = "machine_intrinsic_leaf"
-abi = "fmod(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
-deletion_trigger = "when Xray arithmetic can state the exact floating-point remainder of a division to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__hypot"
-class = "machine_intrinsic_leaf"
-abi = "hypot(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
-deletion_trigger = "when Xray arithmetic can state the Euclidean distance without the intermediate overflow that squaring causes to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__log"
-class = "machine_intrinsic_leaf"
-abi = "log(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
-deletion_trigger = "when Xray arithmetic can state the natural logarithm to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__log10"
-class = "machine_intrinsic_leaf"
-abi = "log10(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
-deletion_trigger = "when Xray arithmetic can state the base-10 logarithm, more accurate than dividing by log(10) to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__log1p"
-class = "machine_intrinsic_leaf"
-abi = "log1p(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
-deletion_trigger = "when Xray arithmetic can state log(1 + x) without the cancellation that adding 1 first causes near zero to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__log2"
-class = "machine_intrinsic_leaf"
-abi = "log2(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
-deletion_trigger = "when Xray arithmetic can state the base-2 logarithm, more accurate than dividing by log(2) to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__pow"
-class = "machine_intrinsic_leaf"
-abi = "pow(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
-deletion_trigger = "when Xray arithmetic can state exponentiation, including the many special cases IEEE-754 fixes for zero, one and infinity operands to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__sin"
-class = "machine_intrinsic_leaf"
-abi = "sin(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
-deletion_trigger = "when Xray arithmetic can state the sine, with argument reduction over a correctly rounded pi to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__sinh"
-class = "machine_intrinsic_leaf"
-abi = "sinh(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
-deletion_trigger = "when Xray arithmetic can state the hyperbolic sine to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__sqrt"
-class = "machine_intrinsic_leaf"
-abi = "sqrt(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
-deletion_trigger = "when Xray arithmetic can state the correctly rounded square root, which IEEE-754 requires to be exact to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__tan"
-class = "machine_intrinsic_leaf"
-abi = "tan(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
-deletion_trigger = "when Xray arithmetic can state the tangent, with argument reduction over a correctly rounded pi to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__tanh"
-class = "machine_intrinsic_leaf"
-abi = "tanh(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
-deletion_trigger = "when Xray arithmetic can state the hyperbolic tangent to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__random"
-class = "host_abi_leaf"
-abi = "getentropy(2) / getrandom(2); Win32 BCryptGenRandom, reached through src/os/os_random.h xr_random_bytes"
-ownership = "none"
-effect = "nothrow"
-provider = "the kernel's entropy pool. src/runtime/native/xnative_float.c xrt_math_random draws the bytes for both engines and src/shared/xr_math_core.h xr_math_core_random_f64 turns them into a double"
-deletion_trigger = "when Xray source can ask the operating system for entropy itself. A deterministic generator written in Xray would not replace this leaf, it would be a different function: the boundary here is the kernel's entropy pool, not the arithmetic that shapes it"
-
-[[leaf]]
-module = "math"
-symbol = "__randomInt"
-class = "host_abi_leaf"
-abi = "the same entropy source as math.__random; the rejection sampling that makes the range uniform is in src/shared/xr_math_core.h xr_math_core_random_i64"
-ownership = "none"
-effect = "nothrow"
-provider = "the kernel's entropy pool. src/runtime/native/xnative_float.c xrt_math_random_int serves both engines, with the bounds handled in src/shared/xr_math_core.h"
-deletion_trigger = "when Xray source can ask the operating system for entropy itself, together with math.__random -- these two describe one entropy source and neither can leave alone"
 
 [[leaf]]
 module = "net"

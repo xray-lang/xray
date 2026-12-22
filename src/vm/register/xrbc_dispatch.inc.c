@@ -862,100 +862,23 @@ XR_RBC_CASE(CALL) {
 XR_RBC_CASE(CALLN) {
     uint32_t target = instruction >> 16;
     XrRbcNativeKind kind = module->natives[target];
-    XrRbcNativeShape shape = xr_rbc_native_shape(kind);
-    if (!shape.window_inputs) return XR_RBC_INVALID;
-    uint64_t id = XR_RBC_REG(XR_RBC_A() + shape.window_inputs);
-    if (id > UINT32_MAX || id > xrt_locations_count(stack->call_locations))
-        return XR_RBC_INVALID;
+    uint32_t base = XR_RBC_A();
+    uint64_t locations = xrt_locations_count(stack->call_locations);
+    if (XR_LIKELY(kind >= XR_NATIVE_ENTRY_FIRST)) {
+        if (XR_UNLIKELY(!rbc_call_native_entry(kind, &XR_RBC_SLOT(base), locations))) return XR_RBC_INVALID;
+        XR_RBC_NEXT();
+    }
+    if (XR_UNLIKELY(XR_RBC_REG(base + 4) > locations)) return XR_RBC_INVALID;
     switch (kind) {
-    case XR_RBC_NATIVE_CLOCK_REALTIME:
-    case XR_RBC_NATIVE_CLOCK_CPU:
-    case XR_RBC_NATIVE_CLOCK_MONOTONIC:
-    case XR_RBC_NATIVE_UTC_OFFSET_AT: {
-        uint32_t site = (uint32_t)id;
-        int64_t result = kind == XR_RBC_NATIVE_CLOCK_REALTIME ? xrt_clock_realtime_nanos(site) :
-            kind == XR_RBC_NATIVE_CLOCK_CPU ? xrt_clock_process_cpu_nanos(site) :
-            kind == XR_RBC_NATIVE_CLOCK_MONOTONIC ? xrt_clock_monotonic_nanos(site) :
-            xrt_clock_utc_offset_at(xr_rbc_signed(XR_RBC_REG(XR_RBC_A() + 1)), site);
-        if (XR_UNLIKELY(xrt_exec_current()->status != XRT_STATUS_OK)) return rbc_failure_pending;
-        XR_RBC_REG(XR_RBC_A()) = (uint64_t)result;
-        break;
-    }
-    case XR_RBC_NATIVE_SYS_THREAD_PAUSE:
-        xrt_sys_thread_pause(xr_rbc_signed(XR_RBC_REG(XR_RBC_A() + 1)), (uint32_t)id); break;
-    case XR_RBC_NATIVE_OVERFLOW_CHECK: {
-        uint32_t base = XR_RBC_A();
+    case XR_RBC_NATIVE_OVERFLOW_CHECK:
         xrt_overflow_check(xr_rbc_signed(XR_RBC_REG(base + 1)), xr_rbc_signed(XR_RBC_REG(base + 2)),
-            xr_rbc_signed(XR_RBC_REG(base + 3)), (uint32_t)id);
+            xr_rbc_signed(XR_RBC_REG(base + 3)), (uint32_t)XR_RBC_REG(base + 4));
         break;
-    }
-    case XR_RBC_NATIVE_SYS_SWAP_HELD_LOCK:
-        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_sys_swap_held_lock(
-            xr_rbc_signed(XR_RBC_REG(XR_RBC_A() + 1)), (uint32_t)id);
-        break;
-    case XR_RBC_NATIVE_OS_CPU_COUNT:
-        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_os_cpu_count((uint32_t)id); break;
-    case XR_RBC_NATIVE_OS_GETPID:
-        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_os_getpid((uint32_t)id); break;
-    case XR_RBC_NATIVE_IO_REFUSAL:
-        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_io_refusal((uint32_t)id); break;
-    case XR_RBC_NATIVE_OS_TOTAL_MEMORY:
-    case XR_RBC_NATIVE_OS_FREE_MEMORY:
-    case XR_RBC_NATIVE_OS_PPID:
-    case XR_RBC_NATIVE_OS_UPTIME: {
-        uint32_t site = (uint32_t)id;
-        uint64_t result = kind == XR_RBC_NATIVE_OS_TOTAL_MEMORY ? (uint64_t)xrt_os_total_memory(site) :
-            kind == XR_RBC_NATIVE_OS_FREE_MEMORY ? (uint64_t)xrt_os_free_memory(site) :
-            kind == XR_RBC_NATIVE_OS_PPID ? (uint64_t)xrt_os_ppid(site) : xr_rbc_float_bits(xrt_os_uptime(site));
-        if (XR_UNLIKELY(xrt_exec_current()->status != XRT_STATUS_OK)) return rbc_failure_pending;
-        XR_RBC_REG(XR_RBC_A()) = result;
-        break;
-    }
-    case XR_RBC_NATIVE_RUNTIME_LIVE_HANDLES:
-        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_runtime_live_handles((uint32_t)id); break;
-    case XR_RBC_NATIVE_RUNTIME_LIVE_BYTES:
-    case XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS: {
-        int64_t count = kind == XR_RBC_NATIVE_RUNTIME_LIVE_BYTES ?
-            xrt_runtime_live_bytes((uint32_t)id) : xrt_runtime_live_objects((uint32_t)id);
-        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
-        XR_RBC_REG(XR_RBC_A()) = (uint64_t)count;
-        break;
-    }
-    case XR_RBC_NATIVE_RUNTIME_SHARED_BYTES:
-        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_runtime_shared_bytes((uint32_t)id); break;
-#define XR_MATH_RBC_INVOKE_1(name, base) \
-    xrt_f64_##name(xr_rbc_float(XR_RBC_REG((base) + 1)), (uint32_t)id)
-#define XR_MATH_RBC_INVOKE_2(name, base) \
-    xrt_f64_##name(xr_rbc_float(XR_RBC_REG((base) + 1)), xr_rbc_float(XR_RBC_REG((base) + 2)), (uint32_t)id)
-#define XR_MATH_RBC_INVOKE(tag, name, arity) \
-    case XR_RBC_NATIVE_MATH_##tag: { \
-        uint32_t base = XR_RBC_A(); \
-        XR_RBC_REG(base) = xr_rbc_float_bits(XR_MATH_RBC_INVOKE_##arity(name, base)); \
-        break; \
-    }
-    XR_MATH_HOST_OPERATIONS(XR_MATH_RBC_INVOKE)
-#undef XR_MATH_RBC_INVOKE
-#undef XR_MATH_RBC_INVOKE_2
-#undef XR_MATH_RBC_INVOKE_1
-    case XR_RBC_NATIVE_MATH_RANDOM:
-        XR_RBC_REG(XR_RBC_A()) = xr_rbc_float_bits(xrt_math_random((uint32_t)id));
-        break;
-    case XR_RBC_NATIVE_MATH_RANDOM_INT: {
-        uint32_t base = XR_RBC_A();
-        int64_t minimum = xr_rbc_signed(XR_RBC_REG(base + 1));
-        int64_t maximum = xr_rbc_signed(XR_RBC_REG(base + 2));
-        XR_RBC_REG(base) = (uint64_t)xrt_math_random_int(minimum, maximum, (uint32_t)id);
-        break;
-    }
 #if defined(XR_RBC_LINKED_MATH_LERP)
-    case XR_RBC_NATIVE_MATH_LERP: {
-        uint32_t base = XR_RBC_A();
-        double a = xr_rbc_float(XR_RBC_REG(base + 1));
-        double b = xr_rbc_float(XR_RBC_REG(base + 2));
-        double t = xr_rbc_float(XR_RBC_REG(base + 3));
-        XR_RBC_REG(base) = xr_rbc_float_bits(xray_stdlib_math_lerp(a, b, t));
+    case XR_RBC_NATIVE_MATH_LERP:
+        XR_RBC_REG(base) = xr_rbc_float_bits(xray_stdlib_math_lerp(xr_rbc_float(XR_RBC_REG(base + 1)),
+            xr_rbc_float(XR_RBC_REG(base + 2)), xr_rbc_float(XR_RBC_REG(base + 3))));
         break;
-    }
 #endif
     default: return XR_RBC_INVALID;
     }

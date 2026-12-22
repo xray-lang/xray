@@ -65,14 +65,14 @@ typedef struct XrRbcCodeImage {
     XrRbcCallableEntry *callable_entries;
     uint32_t *type_callables;
     bool *uncaught_error_roots, *deadline_roots;
-    XrRbcNativeKind natives[XR_RBC_NATIVE_COUNT];
+    XrRbcNativeKind natives[XR_RBC_NATIVE_DIRECTORY];
 } XrRbcCodeImage;
 XR_STATIC_ASSERT(offsetof(XrRbcCodeImage, code) == 0, "the real code owner is the enclosing allocation prefix");
 
 struct XrRbcProgram {
     XrRbcModule module;
     XrtLocationOwner *locations;
-    XrRbcNativeKind natives[XR_RBC_NATIVE_COUNT];
+    XrRbcNativeKind natives[XR_RBC_NATIVE_DIRECTORY];
     /* Entry parameter types the host arguments are checked against. Owned,
      * because an entry may take more parameters than one register window. */
     XrLirType *parameters;
@@ -91,46 +91,14 @@ struct XrRbcProgram {
 };
 
 #define RBC_LIR_ASSERT_ENTRY (UINT32_MAX - 2)
-#define RBC_LIR_NATIVE_BASE (RBC_LIR_ASSERT_ENTRY - XR_RBC_NATIVE_COUNT)
+#define RBC_LIR_NATIVE_BASE (RBC_LIR_ASSERT_ENTRY - XR_RBC_NATIVE_LIMIT)
 #define RBC_LIR_PACKAGE_BASE (RBC_LIR_NATIVE_BASE - 65536u)
-XR_STATIC_ASSERT(RBC_LIR_NATIVE_BASE + XR_RBC_NATIVE_COUNT <= RBC_LIR_ASSERT_ENTRY,
+XR_STATIC_ASSERT(RBC_LIR_NATIVE_BASE + XR_RBC_NATIVE_LIMIT <= RBC_LIR_ASSERT_ENTRY,
     "native mappings do not overlap the special call entries");
 XR_STATIC_ASSERT(RBC_LIR_PACKAGE_BASE > 65536u, "package bindings do not overlap physical functions");
 
-static XrRbcNativeKind rbc_lir_math_native(XrLirExternKind kind) {
-    switch (kind) {
-#define XR_MATH_RBC_EXTERN(tag, name, arity) \
-    case XR_LIR_EXTERN_MATH_##tag: return XR_RBC_NATIVE_MATH_##tag;
-    XR_MATH_HOST_OPERATIONS(XR_MATH_RBC_EXTERN)
-#undef XR_MATH_RBC_EXTERN
-    case XR_LIR_EXTERN_MATH_RANDOM: return XR_RBC_NATIVE_MATH_RANDOM;
-    case XR_LIR_EXTERN_MATH_RANDOM_INT: return XR_RBC_NATIVE_MATH_RANDOM_INT;
-    default: return XR_RBC_NATIVE_COUNT;
-    }
-}
-
-static XrRbcNativeKind rbc_lir_scalar_host_native(XrLirExternKind kind) {
-    switch (kind) {
-    case XR_LIR_EXTERN_OS_CPU_COUNT: return XR_RBC_NATIVE_OS_CPU_COUNT;
-    case XR_LIR_EXTERN_OS_TOTAL_MEMORY: return XR_RBC_NATIVE_OS_TOTAL_MEMORY;
-    case XR_LIR_EXTERN_OS_FREE_MEMORY: return XR_RBC_NATIVE_OS_FREE_MEMORY;
-    case XR_LIR_EXTERN_OS_GETPID: return XR_RBC_NATIVE_OS_GETPID;
-    case XR_LIR_EXTERN_OS_PPID: return XR_RBC_NATIVE_OS_PPID;
-    case XR_LIR_EXTERN_IO_REFUSAL: return XR_RBC_NATIVE_IO_REFUSAL;
-    case XR_LIR_EXTERN_OS_UPTIME: return XR_RBC_NATIVE_OS_UPTIME;
-    case XR_LIR_EXTERN_SYS_THREAD_PAUSE: return XR_RBC_NATIVE_SYS_THREAD_PAUSE;
-    case XR_LIR_EXTERN_OVERFLOW_CHECK: return XR_RBC_NATIVE_OVERFLOW_CHECK;
-    case XR_LIR_EXTERN_SYS_SWAP_HELD_LOCK: return XR_RBC_NATIVE_SYS_SWAP_HELD_LOCK;
-    case XR_LIR_EXTERN_RUNTIME_LIVE_HANDLES: return XR_RBC_NATIVE_RUNTIME_LIVE_HANDLES;
-    case XR_LIR_EXTERN_RUNTIME_LIVE_BYTES: return XR_RBC_NATIVE_RUNTIME_LIVE_BYTES;
-    case XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS: return XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS;
-    case XR_LIR_EXTERN_RUNTIME_SHARED_BYTES: return XR_RBC_NATIVE_RUNTIME_SHARED_BYTES;
-    default: return XR_RBC_NATIVE_COUNT;
-    }
-}
-
 static bool rbc_lir_native(uint32_t mapping) {
-    return mapping >= RBC_LIR_NATIVE_BASE && mapping < RBC_LIR_NATIVE_BASE + XR_RBC_NATIVE_COUNT;
+    return mapping >= RBC_LIR_NATIVE_BASE && mapping < RBC_LIR_NATIVE_BASE + XR_RBC_NATIVE_LIMIT;
 }
 static bool rbc_lir_package(uint32_t mapping) {
     return mapping >= RBC_LIR_PACKAGE_BASE && mapping < RBC_LIR_NATIVE_BASE;
@@ -979,36 +947,18 @@ static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *m
                             mapping[i.callee - 1] = RBC_LIR_ASSERT_ENTRY;
                             continue;
                         }
-                        if (callee.kind == XR_LIR_FUNCTION_EXTERNAL &&
-                            callee.extern_kind == XR_LIR_EXTERN_LIBRARY_F64_TERNARY && i.op == XR_LIR_CALL &&
-                            !strcmp(callee.name, "xray_stdlib_math_lerp") &&
-                            xr_rbc_native_shape(XR_RBC_NATIVE_MATH_LERP).window_inputs) {
-                            mapping[i.callee - 1] = RBC_LIR_NATIVE_BASE + XR_RBC_NATIVE_MATH_LERP;
-                            continue;
-                        }
-                        XrRbcNativeKind native = rbc_lir_scalar_host_native(callee.extern_kind);
-                        if (callee.kind == XR_LIR_FUNCTION_EXTERNAL && i.op == XR_LIR_CALL &&
-                            native != XR_RBC_NATIVE_COUNT) {
-                            mapping[i.callee - 1] = RBC_LIR_NATIVE_BASE + native;
-                            continue;
-                        }
-                        XrRbcNativeKind math = rbc_lir_math_native(callee.extern_kind);
-                        if (callee.kind == XR_LIR_FUNCTION_EXTERNAL && i.op == XR_LIR_CALL &&
-                            math != XR_RBC_NATIVE_COUNT) {
-                            mapping[i.callee - 1] = RBC_LIR_NATIVE_BASE + math;
-                            continue;
-                        }
-                        if (callee.kind != XR_LIR_FUNCTION_EXTERNAL ||
-                            (callee.extern_kind < XR_LIR_EXTERN_CLOCK_REALTIME ||
-                             callee.extern_kind > XR_LIR_EXTERN_UTC_OFFSET_AT)) {
+                        XrRbcNativeKind native = callee.extern_kind == XR_LIR_EXTERN_NATIVE ? callee.native_entry :
+                            callee.extern_kind == XR_LIR_EXTERN_OVERFLOW_CHECK ? XR_RBC_NATIVE_OVERFLOW_CHECK :
+                            callee.extern_kind == XR_LIR_EXTERN_LIBRARY_F64_TERNARY &&
+                                !strcmp(callee.name, "xray_stdlib_math_lerp") ? XR_RBC_NATIVE_MATH_LERP : 0;
+                        if (i.op != XR_LIR_CALL || !xr_rbc_native_shape(native).window_inputs) {
                             rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
                                 callee.extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64 ?
                                     "package C call has no verified VM binding" : "native call has no registered runtime leaf",
                                 i.source);
                             goto rejected;
                         }
-                        mapping[i.callee - 1] = RBC_LIR_NATIVE_BASE +
-                            XR_RBC_NATIVE_CLOCK_REALTIME + callee.extern_kind - XR_LIR_EXTERN_CLOCK_REALTIME;
+                        mapping[i.callee - 1] = RBC_LIR_NATIVE_BASE + native;
                         continue;
                     }
                     if (*count == 65536) {
@@ -1299,7 +1249,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
                 uint32_t mapped=c->functions[i.callee-1];
                 if (rbc_lir_package(mapped)) continue;
                 uint32_t physical=rbc_lir_native(mapped)?
-                    xr_rbc_native_shape((XrRbcNativeKind)(mapped - RBC_LIR_NATIVE_BASE)).window_inputs :
+                    xr_rbc_native_shape(mapped - RBC_LIR_NATIVE_BASE).window_inputs :
                     rbc_lir_window_arguments(rbc_lir_scalar_arguments(c->input, &i));
                 if(physical==UINT32_MAX)
                     return rbc_lir_fail(c,XR_RBC_COMPILE_LIMIT,"call window exceeds index space");
@@ -1326,7 +1276,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
                 uint32_t mapped = c->functions[i.callee - 1];
                 if (rbc_lir_package(mapped)) continue;
                 uint32_t physical = rbc_lir_native(mapped) ?
-                    xr_rbc_native_shape((XrRbcNativeKind)(mapped - RBC_LIR_NATIVE_BASE)).window_inputs :
+                    xr_rbc_native_shape(mapped - RBC_LIR_NATIVE_BASE).window_inputs :
                     rbc_lir_window_arguments(rbc_lir_scalar_arguments(c->input, &i));
                 if (window < physical + 1) window = physical + 1;
             }
@@ -2041,7 +1991,7 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
             return rbc_lir_emit(c, XR_RBC_MOV, result, c->slots[i->operands[0]], 0, 0) &&
                 rbc_lir_emit(c, XR_RBC_PACKAGE_CALL_I64, result, 0, 0, mapped - RBC_LIR_PACKAGE_BASE);
         if (rbc_lir_native(mapped)) {
-            XrRbcNativeKind kind = (XrRbcNativeKind)(mapped - RBC_LIR_NATIVE_BASE);
+            XrRbcNativeKind kind = mapped - RBC_LIR_NATIVE_BASE;
             const XrRbcProgram *program = c->literals->program;
             uint32_t target = 0;
             while (target < program->module.native_count && program->natives[target] != kind)
@@ -3301,22 +3251,12 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
     }
     status = rbc_lir_locations(input, ids, count, p, d);
     if (status != XR_RBC_COMPILE_OK) goto done;
-    bool has_native = false, track_live_values = false;
     for (size_t i = 0; i < all; ++i) {
         if (!rbc_lir_native(mapping[i])) continue;
-        has_native = true;
-        if (xr_rbc_native_tracks_values((XrRbcNativeKind)(mapping[i] - RBC_LIR_NATIVE_BASE))) {
-            track_live_values = true;
-            break;
-        }
-    }
-    if (has_native) {
-        for (uint32_t index = 0; index < XR_RBC_NATIVE_COUNT; ++index) {
-            XrRbcNativeKind kind = (XrRbcNativeKind)index;
-            if (xr_rbc_native_shape(kind).window_inputs &&
-                (track_live_values || !xr_rbc_native_tracks_values(kind)))
-                p->natives[p->module.native_count++] = kind;
-        }
+        XrRbcNativeKind kind = mapping[i] - RBC_LIR_NATIVE_BASE;
+        size_t n = 0;
+        while (n < p->module.native_count && p->natives[n] != kind) ++n;
+        if (n == p->module.native_count) p->natives[p->module.native_count++] = kind;
         p->module.natives = p->natives;
     }
     status = XR_RBC_COMPILE_OUT_OF_MEMORY;

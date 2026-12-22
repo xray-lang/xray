@@ -247,6 +247,7 @@ typedef enum {
     ATTR_DERIVE,        // @derive(...) — opt-in generated capability metadata
     ATTR_INLINE,        // @inline — request native call-boundary expansion
     ATTR_NOINLINE,      // @noinline — preserve a native function boundary
+    ATTR_NATIVE,        // @native("c_symbol") — library function implemented in C; not a public attribute
 } AttributeKind;
 
 // Destructuring pattern types (flat only, no nesting)

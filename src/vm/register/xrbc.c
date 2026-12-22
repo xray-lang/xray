@@ -967,6 +967,7 @@ static int64_t xr_rbc_signed(uint64_t bits) {
     // Avoid implementation-defined unsigned-to-signed conversion.
     return bits <= INT64_MAX ? (int64_t) bits : -1 - (int64_t) ~bits;
 }
+#include "xrbc_native_entries.inc.c"
 
 static uint64_t xr_rbc_shift_right(uint64_t bits, uint64_t amount) {
     unsigned shift = (unsigned) (amount & 63);

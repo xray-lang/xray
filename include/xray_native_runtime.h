@@ -15,6 +15,7 @@
 #define XRAY_NATIVE_RUNTIME_H
 
 #include "xray_export.h"
+#include "xray_native_entries.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -132,29 +133,6 @@ XRAY_API int32_t xrt_f64_compare(uint64_t left, uint64_t right);
 // with numeric conversion panic 422.
 XRAY_API uint64_t xrt_i64_to_f64(int64_t value);
 XRAY_API int64_t xrt_f64_to_i64(XrtExec *exec, uint64_t bits, uint32_t source_id);
-XRAY_API double xrt_f64_sin(double value, uint32_t source_id);
-XRAY_API double xrt_f64_cos(double value, uint32_t source_id);
-XRAY_API double xrt_f64_sqrt(double value, uint32_t source_id);
-XRAY_API double xrt_f64_hypot(double left, double right, uint32_t source_id);
-XRAY_API double xrt_f64_pow(double left, double right, uint32_t source_id);
-XRAY_API double xrt_f64_tan(double value, uint32_t source_id);
-XRAY_API double xrt_f64_asin(double value, uint32_t source_id);
-XRAY_API double xrt_f64_acos(double value, uint32_t source_id);
-XRAY_API double xrt_f64_atan(double value, uint32_t source_id);
-XRAY_API double xrt_f64_atan2(double left, double right, uint32_t source_id);
-XRAY_API double xrt_f64_log(double value, uint32_t source_id);
-XRAY_API double xrt_f64_log10(double value, uint32_t source_id);
-XRAY_API double xrt_f64_log2(double value, uint32_t source_id);
-XRAY_API double xrt_f64_exp(double value, uint32_t source_id);
-XRAY_API double xrt_f64_sinh(double value, uint32_t source_id);
-XRAY_API double xrt_f64_cosh(double value, uint32_t source_id);
-XRAY_API double xrt_f64_tanh(double value, uint32_t source_id);
-XRAY_API double xrt_math_random(uint32_t source_id);
-XRAY_API int64_t xrt_math_random_int(int64_t minimum, int64_t maximum, uint32_t source_id);
-XRAY_API double xrt_f64_cbrt(double value, uint32_t source_id);
-XRAY_API double xrt_f64_fmod(double left, double right, uint32_t source_id);
-XRAY_API double xrt_f64_log1p(double value, uint32_t source_id);
-XRAY_API double xrt_f64_expm1(double value, uint32_t source_id);
 
 // Define this strong external symbol once in the standalone program. The
 // descriptor, locations and path bytes remain immutable and image-owned.
@@ -209,44 +187,13 @@ XRAY_API size_t xrt_print_text_f64(char *out, uint64_t bits);
 XRAY_API size_t xrt_print_text_rune(char *out, uint64_t rune, uint32_t source_location_id);
 
 
-// Read the selected system clock in nanoseconds under an active synchronous
-// execution. Source zero is unknown; nonzero IDs belong to its prepared map.
-// Realtime/monotonic read failures and any reading beyond INT64_MAX end the
-// current execution as a host-clock failure, independently of output or panic.
-// All three clock operations leave the failure on the current execution
-// and return zero. Check the status before publishing the result. Process
-// CPU time may legitimately be zero. These calls do not allocate or suspend.
-XRAY_API int64_t xrt_clock_realtime_nanos(uint32_t source_id);
-XRAY_API int64_t xrt_clock_process_cpu_nanos(uint32_t source_id);
-XRAY_API int64_t xrt_clock_monotonic_nanos(uint32_t source_id);
-// Seconds east of UTC at this exact Unix timestamp in seconds. A timestamp
-// outside the host calendar range is a numeric range panic.
-XRAY_API int64_t xrt_clock_utc_offset_at(int64_t seconds, uint32_t source_id);
-XRAY_API int64_t xrt_os_cpu_count(uint32_t source_id);
 XRAY_API void xrt_native_mem_fence(int64_t ordering);
 /* Query a governed real identity. The payload is zeroed when it is absent. */
 XRAY_API bool xrt_os_identity(uint32_t callable, uint32_t source_id, int64_t *payload);
-XRAY_API int64_t xrt_os_total_memory(uint32_t source_id);
-XRAY_API int64_t xrt_os_free_memory(uint32_t source_id);
-XRAY_API int64_t xrt_os_getpid(uint32_t source_id);
-XRAY_API int64_t xrt_os_ppid(uint32_t source_id);
-/* Why this thread's last file request was refused, zero when it was done. The
- * numbers are XrIoRefusal. */
-XRAY_API int64_t xrt_io_refusal(uint32_t source_id);
 XRAY_API bool xrt_os_kill(int64_t pid, int64_t signal, uint32_t source_id);
-XRAY_API double xrt_os_uptime(uint32_t source_id);
-/* Relinquish the current OS thread without yielding its Xray task. */
-XRAY_API void xrt_sys_thread_pause(int64_t microseconds, uint32_t source_id);
-/* Exchange the word that says which OS lock this thread holds: 0 for none, the
- * number of a mutex while that is the only one, or XRT_HELD_LOCK_OTHER. */
+/* xrt_sys_swap_held_lock exchanges the word that says which OS lock this thread
+ * holds: 0 for none, the number of a mutex while that is the only one, or this. */
 #define XRT_HELD_LOCK_OTHER INT64_C(-1)
-XRAY_API int64_t xrt_sys_swap_held_lock(int64_t lock, uint32_t source_id);
-/* Read actual registered host release obligations. */
-XRAY_API int64_t xrt_runtime_live_handles(uint32_t source_id);
-XRAY_API int64_t xrt_runtime_live_bytes(uint32_t source_id);
-XRAY_API int64_t xrt_runtime_live_objects(uint32_t source_id);
-/* Read process-wide live backing bytes owned by shared synchronization objects. */
-XRAY_API int64_t xrt_runtime_shared_bytes(uint32_t source_id);
 
 
 /* Open both endpoints together. The active root owns their OS handles.

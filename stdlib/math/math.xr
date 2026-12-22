@@ -21,6 +21,53 @@ export const MAX_F64: f64 = 1.79769313486231570815e+308
 export const INF: f64 = 1.0 / 0.0
 export const NAN: f64 = 0.0 / 0.0
 
+@native("xrt_f64_sqrt", ctfe)
+fn __sqrt(x: f64) -> f64
+@native("xrt_f64_pow", ctfe)
+fn __pow(base: f64, exp: f64) -> f64
+@native("xrt_f64_sin", ctfe)
+fn __sin(x: f64) -> f64
+@native("xrt_f64_cos", ctfe)
+fn __cos(x: f64) -> f64
+@native("xrt_f64_tan", ctfe)
+fn __tan(x: f64) -> f64
+@native("xrt_f64_asin", ctfe)
+fn __asin(x: f64) -> f64
+@native("xrt_f64_acos", ctfe)
+fn __acos(x: f64) -> f64
+@native("xrt_f64_atan", ctfe)
+fn __atan(x: f64) -> f64
+@native("xrt_f64_atan2", ctfe)
+fn __atan2(y: f64, x: f64) -> f64
+@native("xrt_f64_log", ctfe)
+fn __log(x: f64) -> f64
+@native("xrt_f64_log10", ctfe)
+fn __log10(x: f64) -> f64
+@native("xrt_f64_log2", ctfe)
+fn __log2(x: f64) -> f64
+@native("xrt_f64_exp", ctfe)
+fn __exp(x: f64) -> f64
+@native("xrt_f64_sinh", ctfe)
+fn __sinh(x: f64) -> f64
+@native("xrt_f64_cosh", ctfe)
+fn __cosh(x: f64) -> f64
+@native("xrt_f64_tanh", ctfe)
+fn __tanh(x: f64) -> f64
+@native("xrt_f64_hypot", ctfe)
+fn __hypot(x: f64, y: f64) -> f64
+@native("xrt_f64_cbrt", ctfe)
+fn __cbrt(x: f64) -> f64
+@native("xrt_f64_fmod", ctfe)
+fn __fmod(x: f64, y: f64) -> f64
+@native("xrt_f64_log1p", ctfe)
+fn __log1p(x: f64) -> f64
+@native("xrt_f64_expm1", ctfe)
+fn __expm1(x: f64) -> f64
+@native("xrt_math_random")
+fn __random() -> f64
+@native("xrt_math_random_int")
+fn __randomInt(min: i64, max: i64) -> i64
+
 export fn sqrt(x: f64) -> f64 {
     return __sqrt(x)
 }
@@ -29,8 +76,19 @@ export fn pow(base: f64, exp: f64) -> f64 {
     return __pow(base, exp)
 }
 
+// A NaN and both zeros lose their sign, like every other value.
 export fn abs(x: f64) -> f64 {
-    return __abs(x)
+    if (x > 0.0) {
+        return x
+    }
+    if (x < 0.0) {
+        return -x
+    }
+    if (x == 0.0) {
+        return 0.0
+    }
+    const nan = 0.0 / 0.0
+    return nan
 }
 
 // trunc, floor, ceil and round return infinities, NaN and the sign of zero

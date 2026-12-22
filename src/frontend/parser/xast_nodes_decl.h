@@ -87,7 +87,8 @@ typedef struct FunctionDeclNode {
     int borrow_origin_count;
     AstNode *body;
     bool is_generator;
-    bool is_extern;          // bodyless declaration from an extern "C" block
+    bool is_extern;          // bodyless declaration: an extern "C" block member, or a native one
+    const XrAttribute *native;  // @native attribute of a library function implemented in C
     const char *extern_abi;  // dedicated ABI metadata; never an attribute
     uint32_t extern_flags;
     XrAttribute **attributes;

@@ -166,7 +166,7 @@ static void source_failure(bool offset) {
     if (!offset) readings[2] = 0;
     expect_range = offset;
     VM_FATAL_ARG(xr_rbc_execution_run(execution), offset ? VM_OUT_OF_RANGE :
-        "xray: host clock monotonic read failed at <embedded stdlib>/time/time.xr:39:5-39:5\n",
+        "xray: host clock monotonic read failed at <embedded stdlib>/time/time.xr:49:12-49:12\n",
         offset ? "offset" : "nanos");
     expect_range = false;
     xr_rbc_execution_free(&execution);

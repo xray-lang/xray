@@ -18,6 +18,16 @@ const NANOS_PER_MICRO: i64 = 1000
 const MICROS_PER_MILLI: i64 = 1000
 const MILLIS_PER_SECOND: i64 = 1000
 
+@native("xrt_clock_realtime_nanos")
+fn __realtimeNanos() -> i64
+@native("xrt_clock_monotonic_nanos")
+fn __monotonicNanos() -> i64
+@native("xrt_clock_process_cpu_nanos")
+fn __cpuNanos() -> i64
+// Seconds east of UTC at this Unix timestamp in seconds.
+@native("xrt_clock_utc_offset_at")
+fn __utcOffsetAt(seconds: i64) -> i64
+
 // Wall time since the Unix epoch. It can step when the host is adjusted.
 export fn now() -> i64 {
     return __realtimeNanos() / NANOS_PER_MILLI

@@ -15,13 +15,12 @@
 #include "xxir_crypto_auth.h"
 #include "xxir_mem_native.h"
 #include "xxir_task_aggregate_auth.h"
-#include "xxir_math_native.h"
 #include "xxir_sys_native.h"
 #include "xxir_os_native.h"
 #include "xxir_io_native.h"
-#include "xxir_runtime_native.h"
 #include "xxir_path_native.h"
 #include "../shared/xnative_declaration.h"
+#include "../shared/xnative_registry.h"
 
 static inline bool xir_native_nominal_identity(const XrXirTypes *types,XrXirType type,uint32_t id) {
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
@@ -124,8 +123,34 @@ static inline bool xir_net_native_suspends(uint32_t id) {
         xir_net_udp_send(id) || xir_net_read_into(id);
 }
 
+static inline XrXirType xir_native_value_type(XrNativeValue value) {
+    return value == XR_NATIVE_VALUE_UNIT ? XR_XIR_UNIT : value == XR_NATIVE_VALUE_BOOL ? XR_XIR_BOOL :
+        value == XR_NATIVE_VALUE_I64 ? XR_XIR_I64 : XR_XIR_F64;
+}
+static inline bool xir_native_entry_types(const XrNativeEntry *entry, const XrXirType *parameters,
+    uint32_t count, XrXirType result, XrXirType error) {
+    if (count != entry->parameter_count || (count && !parameters) || error != XR_XIR_NEVER ||
+        result != xir_native_value_type(entry->result)) return false;
+    for (uint32_t p = 0; p < count; ++p)
+        if (parameters[p] != xir_native_value_type(entry->parameters[p])) return false;
+    return true;
+}
+/* Only the module and the function that carry the declaration own its number. */
+static inline bool xir_native_entry_declared(const XrXirModule *module, uint32_t index, const XrNativeEntry *entry) {
+    const XrXirDeclarations *declarations = module->declarations;
+    uint32_t owner = declarations->functions[index].module;
+    if (!declarations->modules || owner >= declarations->module_count) return false;
+    const XrXirSourceModule *source = &declarations->modules[owner];
+    const XrXirFunction *function = &module->functions[index];
+    return source->name && !source->lexical_scope && source->name_length == strlen(entry->module) &&
+        !memcmp(source->name, entry->module, source->name_length) &&
+        function->name && function->name_length == strlen(entry->name) &&
+        !memcmp(function->name, entry->name, function->name_length);
+}
 static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types,
     const XrXirType *parameters,uint32_t count,XrXirType result,XrXirType error) {
+    const XrNativeEntry *entry = xr_native_entry(id);
+    if (entry) return xir_native_entry_types(entry, parameters, count, result, error);
     const XrNativeCallableDeclaration *canonical=xr_native_callable_by_id(id);
     if (xir_net_native_id(id)) {
         if (!canonical || canonical->owner || canonical->error_e_type || canonical->ctfe ||
@@ -217,10 +242,8 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
     if(xir_sys_native_id(id))return xir_sys_native_signature(id,types,parameters,count,result,error);
     if(xir_io_native_id(id))return xir_io_native_signature(id,types,parameters,count,result,error);
     if(xir_os_native_id(id))return xir_os_native_signature(id,types,parameters,count,result,error);
-    if(xir_math_native_id(id))return xir_math_native_signature(id,parameters,count,result,error);
     if(xir_task_aggregate_native(id))return xir_task_aggregate_signature(id,types,parameters,count,result,error);
     if (xir_mem_native_id(id)) return xir_mem_native_signature(id,types,parameters,count,result,error);
-    if (xir_runtime_native_id(id)) return xir_runtime_native_signature(id,types,parameters,count,result,error);
     if (id==XR_NATIVE_CALLABLE_CRYPTO_FILL_RANDOM || id==XR_NATIVE_CALLABLE_CRYPTO_TIMING_EQUAL) {
         bool fill=id==XR_NATIVE_CALLABLE_CRYPTO_FILL_RANDOM;uint32_t required=fill?1u:2u;
         if (!canonical || canonical->owner || canonical->error_e_type || canonical->ctfe ||
@@ -330,14 +353,8 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
         if(!owner->name || owner->name_length!=sizeof(net)-1 || owner->lexical_scope ||
             memcmp(owner->name,net,sizeof(net)-1))return XR_XIR_BAD_TYPE;
     }
-    if (xir_runtime_native_id(id->native_callable)) {
-        static const char runtime[] = "stdlib-module-v1:module=7:runtime:path=18:runtime/runtime.xr";
-        const XrXirDeclarations *declarations = module->declarations;
-        if (!declarations->modules || id->module >= declarations->module_count) return XR_XIR_BAD_TYPE;
-        const XrXirSourceModule *owner = &declarations->modules[id->module];
-        if (!owner->name || owner->name_length != sizeof(runtime) - 1 || owner->lexical_scope ||
-            memcmp(owner->name, runtime, sizeof(runtime) - 1)) return XR_XIR_BAD_TYPE;
-    }
+    const XrNativeEntry *entry = xr_native_entry(id->native_callable);
+    if (entry && !xir_native_entry_declared(module, index, entry)) return XR_XIR_BAD_TYPE;
     if (xir_unicode_native_id(id->native_callable) && !xir_unicode_native_scope(module->declarations, id->module))
         return XR_XIR_BAD_TYPE;
     const XrXirFunction *function=&module->functions[index];
@@ -360,8 +377,6 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
         !xir_sys_native_scope(module->declarations,index,module->function_count))return XR_XIR_BAD_TYPE;
     if(xir_os_native_id(id->native_callable) &&
         !xir_os_native_scope(module->declarations,index,module->function_count))return XR_XIR_BAD_TYPE;
-    if(xir_math_native_id(id->native_callable) &&
-        !xir_math_native_scope(module->declarations,index,module->function_count))return XR_XIR_BAD_TYPE;
     if (xir_mem_native_id(id->native_callable) && !xir_buffer_storage_scope(module->declarations,index))
         return XR_XIR_BAD_TYPE;
     if (id->native_callable==XR_NATIVE_CALLABLE_BUFFER_SLICE_MUT_BEGIN &&
@@ -375,8 +390,8 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
         function->operands || function->operand_count || function->consume_parameter_count ||
         function->consume_parameters || index==module->declarations->entry_function)
         return XR_XIR_BAD_STRUCTURE;
-    const XrNativeCallableDeclaration *native=xr_native_callable_by_id(id->native_callable);
-    if(!native || !native->member || (native->member->parameter_count && !native->member->parameters))
+    const XrNativeCallableDeclaration *native=entry ? NULL : xr_native_callable_by_id(id->native_callable);
+    if(!entry && (!native || !native->member || (native->member->parameter_count && !native->member->parameters)))
         return XR_XIR_BAD_TYPE;
     if ((id->native_callable == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||
             xir_net_tls_context_create(id->native_callable) || xir_net_tls_context_handshake(id->native_callable) ||
@@ -398,7 +413,7 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
         (!function->name || function->name_length != strlen(native->member->name) ||
             memcmp(function->name, native->member->name, function->name_length))) return XR_XIR_BAD_TYPE;
     uint32_t escaping_count=0;
-    for(uint32_t p=0;p<native->member->parameter_count;++p) {
+    for(uint32_t p=0;native && p<native->member->parameter_count;++p) {
         if(!native->member->parameters[p].escaping)continue;
         if(!function->escaping_parameters || escaping_count>=function->escaping_parameter_count ||
             function->escaping_parameters[escaping_count]!=p)return XR_XIR_BAD_TYPE;

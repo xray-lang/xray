@@ -2,6 +2,7 @@
 """Semantic declarations never inherit facts from a provider ABI or symbol."""
 
 from dataclasses import replace
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -13,20 +14,22 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools/stdlibgen"))
 from provider_declarations import (PROPERTIES, admission_reasons,
                                    declaration_inventory, parse_provider_declaration)
+from provider_types import logical_type, native_resource_id, resolve_native_types
+from stdlibgen import parse_defs
 
 
 def properties():
     return {
-        "provider_contract": "xray.runtime.provider.v1/clock",
-        "provider_operation": "xray.runtime.provider-operation.v1/clock/realtime-nanos",
+        "provider_contract": "xray.runtime.provider.v1/sample",
+        "provider_operation": "xray.runtime.provider-operation.v1/sample/probe",
         "provider_parameter_modes": "", "provider_parameter_owners": "",
         "provider_result_owner": "trivial", "provider_error": "none", "provider_panic": "none",
         "provider_suspend": "never", "provider_refusal": "trap",
         "provider_resources": "[]", "provider_effects": "reads-clock",
         "provider_threads": "any", "provider_reentry": "allowed",
         "provider_callbacks": "none", "provider_platforms": "linux,macos,windows",
-        "provider_profiles": "hosted", "provider_adapter": "i64-nullary-u64",
-        "provider_host_header": "os/os_time.h", "provider_host_symbol": "xr_time_realtime_ns",
+        "provider_profiles": "hosted", "provider_adapter": "typed",
+        "provider_host_header": "os/sample.h", "provider_host_symbol": "xr_sample_probe",
     }
 
 
@@ -37,17 +40,14 @@ def parse(props=None, parameters=(), result="i64"):
 
 class ProviderDeclarationTests(unittest.TestCase):
     def test_repository_inventory_has_every_private_leaf(self):
-        from stdlibgen import parse_defs
         inventory = declaration_inventory(parse_defs(ROOT))
-        self.assertEqual(161, inventory["leaf_count"])
+        self.assertEqual(120, inventory["leaf_count"])
         private_symbols = {row["symbol"] for row in inventory["leaves"]}
         self.assertTrue({"os.__pipeOpen", "os.__processSpawn"} <= private_symbols)
         self.assertFalse({"sys.__pipeOpen", "sys.__processSpawn"} & private_symbols)
         expected_symbols = {
             "crypto.__fillRandomBytes", "mem.__alloc", "mem.__allocAligned",
-            "mem.__allocZeroed", "mem.__bufferLength", "os.__getpid",
-            "time.__cpuNanos",
-            "time.__monotonicNanos", "time.__realtimeNanos", "time.__utcOffsetAt",
+            "mem.__allocZeroed", "mem.__bufferLength",
         }
         self.assertEqual(expected_symbols, {
             row["symbol"] for row in inventory["leaves"] if row["declared"]
@@ -87,15 +87,12 @@ class ProviderDeclarationTests(unittest.TestCase):
         changed = replace(declaration.logical, effects=("reads-process",))
         self.assertNotEqual(declaration.logical.declaration_sha256(), changed.declaration_sha256())
 
-    def test_signature_mismatch_is_not_repaired_from_the_host_symbol(self):
-        declaration = parse(result="bool")
-        self.assertIn("declared-signature-does-not-match-explicit-host-adapter",
-                      admission_reasons(declaration))
+    def test_every_parameter_needs_its_mode_and_owner(self):
         with self.assertRaisesRegex(SystemExit, "every logical parameter"):
             parse(parameters=("i64",))
 
     def test_typed_ownership_is_recursive_and_not_inferred_from_host(self):
-        props = {**properties(), "provider_adapter": "typed", "provider_result_owner": "owned",
+        props = {**properties(), "provider_result_owner": "owned",
                  "provider_parameter_modes": "in", "provider_parameter_owners": "borrow"}
         declaration = parse(props, ("(i64, string)?",), "resource<mem.__BufferStorage>")
         self.assertFalse(admission_reasons(declaration))
@@ -113,7 +110,6 @@ class ProviderDeclarationTests(unittest.TestCase):
                       admission_reasons(replace(declaration, logical=too_large)))
 
     def test_explicit_provider_error_contract_publishes_analyzer_fact(self):
-        from stdlibgen import parse_defs
         props = {"signature": "(): i64", "doc": "probe", "vm": "sample_probe",
                  "argc": 0, "arg_spec": "", "visibility": "internal", **properties()}
         with tempfile.TemporaryDirectory(prefix="xray-provider-error.") as tmp:
@@ -179,7 +175,7 @@ class ProviderDeclarationTests(unittest.TestCase):
         rows = [entry("__available", parse()), entry("__missing", None),
                 entry("__future", parse({**properties(), "provider_adapter": "future-adapter",
                                          "provider_operation":
-                                         "xray.runtime.provider-operation.v1/clock/future"}))]
+                                         "xray.runtime.provider-operation.v1/sample/future"}))]
         inventory = declaration_inventory(rows)
         self.assertEqual(3, inventory["leaf_count"])
         states = {row["symbol"]: (row["declared"], row["admitted"])
@@ -192,6 +188,55 @@ class ProviderDeclarationTests(unittest.TestCase):
         rows.append(entry("__duplicate", parse()))
         with self.assertRaisesRegex(SystemExit, "duplicate provider operation identity"):
             declaration_inventory(rows)
+
+    def test_storage_identity_and_recursive_wire_have_independent_framing(self):
+        framed = (b"xray-stdlib-resource-v1\0\x03\0\0\0\0\0\0\0mem"
+                  b"\x0f\0\0\0\0\0\0\0__BufferStorage")
+        identity = hashlib.sha256(framed).digest()[:16]
+        self.assertEqual(identity, native_resource_id("mem", "__BufferStorage"))
+        self.assertNotEqual(identity, native_resource_id("other", "__BufferStorage"))
+        encoded, affine = logical_type("(i64, (bool, resource<mem.__BufferStorage>)?)")
+        self.assertEqual(b"\x05\x02\x03\x06\x05\x02\x02\x07" + identity, encoded)
+        self.assertTrue(affine)
+        self.assertEqual((b"\x06\x05\x02\x03\x02", False), logical_type("(i64, bool)?"))
+
+    def test_byte_array_type_is_distinct_and_affine(self):
+        self.assertEqual((b"\x08", True), logical_type("Array<u8>"))
+        self.assertEqual((b"\x05\x02\x08\x06\x08", True), logical_type("(Array<u8>, Array<u8>?)"))
+        self.assertNotEqual(logical_type("string"), logical_type("Array<u8>"))
+        for spelling in ("Array<i64>", "Array<u16>", "Array<bool>", "ref Array<u8>"):
+            with self.subTest(spelling=spelling), self.assertRaises(ValueError):
+                logical_type(spelling)
+
+    def test_storage_declarations_have_exact_ownership_and_error_authority(self):
+        storage = {entry.name: entry for entry in parse_defs(ROOT)
+                   if entry.module == "mem" and entry.provider_declaration}
+        self.assertEqual({"__alloc", "__allocZeroed", "__allocAligned", "__bufferLength"},
+                         set(storage))
+        for name, entry in storage.items():
+            declaration = entry.provider_declaration
+            self.assertEqual("nothrow", entry.effect)
+            self.assertEqual("typed", declaration.host.adapter)
+            self.assertEqual("none", declaration.logical.error)
+            if name == "__bufferLength":
+                self.assertEqual("borrow", declaration.logical.parameters[0].owner)
+                self.assertEqual("resource<mem.__BufferStorage>",
+                                 declaration.logical.parameters[0].type)
+                self.assertEqual("trivial", declaration.logical.result_owner)
+            else:
+                self.assertEqual("owned", declaration.logical.result_owner)
+                self.assertEqual("resource<mem.__BufferStorage>", declaration.logical.result_type)
+                self.assertEqual(2 if name == "__allocAligned" else 1,
+                                 len(declaration.logical.parameters))
+
+    def test_recursive_types_fail_closed_at_transport_boundaries(self):
+        for spelling in ("unknown", "resource<mem.Missing", "(i64,)", "(i64,,bool)",
+                         "i64" + "?" * 33, "(" + ",".join(["i64"] * 63) + ")"):
+            with self.subTest(spelling=spelling), self.assertRaises(ValueError):
+                logical_type(spelling)
+        self.assertEqual("(resource<mem.__BufferStorage>, Missing)?",
+                         resolve_native_types("(__BufferStorage, Missing)?", "mem",
+                                              {"__BufferStorage"}))
 
 
 if __name__ == "__main__":

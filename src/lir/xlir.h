@@ -15,7 +15,7 @@
 #define XLIR_H
 
 #include "../base/xdefs.h"
-#include "../shared/xr_math_host_ops.h"
+#include "../shared/xnative_registry.h"
 #include <stdbool.h>
 #include <string.h>
 
@@ -275,57 +275,17 @@ typedef enum XrLirFunctionKind {
 } XrLirFunctionKind;
 typedef enum XrLirExternKind {
     XR_LIR_EXTERN_NONE,
-    XR_LIR_EXTERN_CLOCK_REALTIME,
-    XR_LIR_EXTERN_CLOCK_CPU,
-    XR_LIR_EXTERN_CLOCK_MONOTONIC,
-    XR_LIR_EXTERN_UTC_OFFSET_AT,
+    /* A host function of the native registry; native_entry holds its number. */
+    XR_LIR_EXTERN_NATIVE,
     XR_LIR_EXTERN_ASSERT_CONDITION,
-    XR_LIR_EXTERN_LIBRARY_F64_TERNARY,
-#define XR_MATH_LIR_EXTERN(tag, name, arity) XR_LIR_EXTERN_MATH_##tag,
-    XR_MATH_HOST_OPERATIONS(XR_MATH_LIR_EXTERN)
-#undef XR_MATH_LIR_EXTERN
-    XR_LIR_EXTERN_MATH_RANDOM,
-    XR_LIR_EXTERN_MATH_RANDOM_INT,
-    XR_LIR_EXTERN_PACKAGE_C_I64,
-    XR_LIR_EXTERN_OS_CPU_COUNT,
-    XR_LIR_EXTERN_RUNTIME_LIVE_HANDLES,
-    XR_LIR_EXTERN_RUNTIME_LIVE_BYTES,
-    XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS,
-    XR_LIR_EXTERN_RUNTIME_SHARED_BYTES,
-    XR_LIR_EXTERN_SYS_THREAD_PAUSE,
-    XR_LIR_EXTERN_OS_TOTAL_MEMORY,
-    XR_LIR_EXTERN_OS_UPTIME,
-    XR_LIR_EXTERN_OS_FREE_MEMORY,
-    XR_LIR_EXTERN_OS_PPID,
-    XR_LIR_EXTERN_OS_GETPID,
-    XR_LIR_EXTERN_IO_REFUSAL,
     XR_LIR_EXTERN_OVERFLOW_CHECK,
-    XR_LIR_EXTERN_SYS_SWAP_HELD_LOCK
+    /* A linked library function, named by its C symbol. */
+    XR_LIR_EXTERN_LIBRARY_F64_TERNARY,
+    XR_LIR_EXTERN_PACKAGE_C_I64
 } XrLirExternKind;
 
-typedef struct XrLirMathExternal {
-    const char *name;
-    uint32_t parameter_count;
-    XrLirType parameter_type;
-    XrLirType result_type;
-} XrLirMathExternal;
-
-typedef struct XrLirHostExternal {
-    const char *name;
-    XrLirType result;
-    uint32_t parameter_count;
-} XrLirHostExternal;
-
-XR_FUNC XrLirHostExternal xr_lir_host_external(XrLirExternKind kind);
-XR_FUNC bool xr_lir_host_external_signature(XrLirHostExternal, const char *, size_t,
-    const XrLirType *, uint32_t, XrLirType);
-XR_FUNC XrLirMathExternal xr_lir_math_external(XrLirExternKind kind);
-XR_FUNC bool xr_lir_math_external_signature(XrLirMathExternal, const char *, size_t,
-    const XrLirType *, uint32_t, XrLirType);
-
-/* A linked library function is named by its C symbol and takes three f64. */
-XR_FUNC bool xr_lir_library_external_signature(const char *, size_t,
-    const XrLirType *, uint32_t, XrLirType);
+XR_FUNC bool xr_lir_external_signature(XrLirExternKind kind, uint32_t native_entry, const char *name,
+    size_t length, const XrLirType *parameters, uint32_t count, XrLirType result);
 
 /* Handles are valid only while their module is alive. Zero IDs are invalid. */
 typedef struct XrLirFunction {
@@ -374,6 +334,7 @@ typedef struct XrLirFunctionView {
     XrLirType result;
     XrLirFunctionKind kind;
     XrLirExternKind extern_kind;
+    uint32_t native_entry;
     const struct XrLirFunctionCallableParameter *callable_parameters;
     uint32_t callable_parameter_count;
     uint32_t scope_count;

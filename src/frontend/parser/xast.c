@@ -731,6 +731,7 @@ AstNode *xr_ast_function_decl(XrCompilerSession *session, const char *name, XrPa
 
     node->as.function_decl.return_type = NULL;
     node->as.function_decl.is_generator = false;
+    node->as.function_decl.native = NULL;
 
     // Initialize attribute list to empty
     node->as.function_decl.attributes = NULL;

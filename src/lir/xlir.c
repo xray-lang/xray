@@ -323,71 +323,39 @@ XR_FUNC XrLirStatus xr_lir_literal_view(const XrLirModule *m, XrLirLiteral liter
     *length = m->literals[literal.id - 1].length;return XR_LIR_OK;
 }
 
-XR_FUNC bool xr_lir_library_external_signature(const char *name, size_t length,
-    const XrLirType *parameters, uint32_t count, XrLirType result) {
-    if (!name || !length) return false;
-    for (size_t i = 0; i < length; ++i)
-        if (name[i] != '_' && !(name[i] >= 'a' && name[i] <= 'z') && !(name[i] >= 'A' && name[i] <= 'Z') &&
-            !(i && name[i] >= '0' && name[i] <= '9')) return false;
-    return parameters && count == 3 && result == XR_LIR_F64 &&
-        parameters[0] == XR_LIR_F64 && parameters[1] == XR_LIR_F64 && parameters[2] == XR_LIR_F64;
+static XrLirType lir_native_value_type(XrNativeValue value) {
+    return value == XR_NATIVE_VALUE_UNIT ? XR_LIR_UNIT : value == XR_NATIVE_VALUE_BOOL ? XR_LIR_I1 :
+        value == XR_NATIVE_VALUE_I64 ? XR_LIR_I64 : XR_LIR_F64;
 }
-
-XR_FUNC XrLirMathExternal xr_lir_math_external(XrLirExternKind kind) {
+XR_FUNC bool xr_lir_external_signature(XrLirExternKind kind, uint32_t native_entry, const char *name,
+    size_t length, const XrLirType *parameters, uint32_t count, XrLirType result) {
+    static const char overflow_check[] = "xrt_overflow_check";
+    if (!name || !length || (count && !parameters) || (kind != XR_LIR_EXTERN_NATIVE && native_entry)) return false;
     switch (kind) {
-#define XR_MATH_LIR_SHAPE(tag, name, arity) \
-    case XR_LIR_EXTERN_MATH_##tag: return (XrLirMathExternal){"xrt_f64_" #name, arity, XR_LIR_F64, XR_LIR_F64};
-    XR_MATH_HOST_OPERATIONS(XR_MATH_LIR_SHAPE)
-#undef XR_MATH_LIR_SHAPE
-    case XR_LIR_EXTERN_MATH_RANDOM:
-        return (XrLirMathExternal){"xrt_math_random", 0, XR_LIR_TYPE_INVALID, XR_LIR_F64};
-    case XR_LIR_EXTERN_MATH_RANDOM_INT:
-        return (XrLirMathExternal){"xrt_math_random_int", 2, XR_LIR_I64, XR_LIR_I64};
-    default: return (XrLirMathExternal){0};
+    case XR_LIR_EXTERN_NATIVE: {
+        const XrNativeEntry *entry = xr_native_entry(native_entry);
+        if (!entry || length != strlen(entry->symbol) || memcmp(name, entry->symbol, length) ||
+            count != entry->parameter_count || result != lir_native_value_type(entry->result)) return false;
+        for (uint32_t p = 0; p < count; ++p)
+            if (parameters[p] != lir_native_value_type(entry->parameters[p])) return false;
+        return true;
     }
-}
-
-XR_FUNC bool xr_lir_math_external_signature(XrLirMathExternal shape, const char *name, size_t length,
-    const XrLirType *parameters, uint32_t count, XrLirType result) {
-    if (!shape.name || !name || length != strlen(shape.name) || memcmp(name, shape.name, length) ||
-        count != shape.parameter_count || result != shape.result_type || (count && !parameters))
-        return false;
-    for (uint32_t p = 0; p < count; ++p)
-        if (parameters[p] != shape.parameter_type) return false;
-    return true;
-}
-
-XR_FUNC XrLirHostExternal xr_lir_host_external(XrLirExternKind kind) {
-    switch (kind) {
-    case XR_LIR_EXTERN_CLOCK_REALTIME: return (XrLirHostExternal){"xrt_clock_realtime_nanos", XR_LIR_I64, 0};
-    case XR_LIR_EXTERN_CLOCK_CPU: return (XrLirHostExternal){"xrt_clock_process_cpu_nanos", XR_LIR_I64, 0};
-    case XR_LIR_EXTERN_CLOCK_MONOTONIC: return (XrLirHostExternal){"xrt_clock_monotonic_nanos", XR_LIR_I64, 0};
-    case XR_LIR_EXTERN_UTC_OFFSET_AT: return (XrLirHostExternal){"xrt_clock_utc_offset_at", XR_LIR_I64, 1};
-    case XR_LIR_EXTERN_OS_CPU_COUNT: return (XrLirHostExternal){"xrt_os_cpu_count", XR_LIR_I64, 0};
-    case XR_LIR_EXTERN_OS_TOTAL_MEMORY: return (XrLirHostExternal){"xrt_os_total_memory", XR_LIR_I64, 0};
-    case XR_LIR_EXTERN_OS_FREE_MEMORY: return (XrLirHostExternal){"xrt_os_free_memory", XR_LIR_I64, 0};
-    case XR_LIR_EXTERN_OS_GETPID: return (XrLirHostExternal){"xrt_os_getpid", XR_LIR_I64, 0};
-    case XR_LIR_EXTERN_OS_PPID: return (XrLirHostExternal){"xrt_os_ppid", XR_LIR_I64, 0};
-    case XR_LIR_EXTERN_IO_REFUSAL: return (XrLirHostExternal){"xrt_io_refusal", XR_LIR_I64, 0};
-    case XR_LIR_EXTERN_OS_UPTIME: return (XrLirHostExternal){"xrt_os_uptime", XR_LIR_F64, 0};
-    case XR_LIR_EXTERN_RUNTIME_LIVE_HANDLES: return (XrLirHostExternal){"xrt_runtime_live_handles", XR_LIR_I64, 0};
-    case XR_LIR_EXTERN_RUNTIME_LIVE_BYTES: return (XrLirHostExternal){"xrt_runtime_live_bytes", XR_LIR_I64, 0};
-    case XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS: return (XrLirHostExternal){"xrt_runtime_live_objects", XR_LIR_I64, 0};
-    case XR_LIR_EXTERN_RUNTIME_SHARED_BYTES: return (XrLirHostExternal){"xrt_runtime_shared_bytes", XR_LIR_I64, 0};
-    case XR_LIR_EXTERN_SYS_THREAD_PAUSE: return (XrLirHostExternal){"xrt_sys_thread_pause", XR_LIR_UNIT, 1};
-    case XR_LIR_EXTERN_OVERFLOW_CHECK: return (XrLirHostExternal){"xrt_overflow_check", XR_LIR_UNIT, 3};
-    case XR_LIR_EXTERN_SYS_SWAP_HELD_LOCK: return (XrLirHostExternal){"xrt_sys_swap_held_lock", XR_LIR_I64, 1};
-    default: return (XrLirHostExternal){0};
+    case XR_LIR_EXTERN_ASSERT_CONDITION:
+        return xr_lir_assertion_entry_signature(parameters, count, result);
+    case XR_LIR_EXTERN_OVERFLOW_CHECK:
+        return length == sizeof(overflow_check) - 1 && !memcmp(name, overflow_check, length) && count == 3 &&
+            result == XR_LIR_UNIT && parameters[0] == XR_LIR_I64 && parameters[1] == XR_LIR_I64 &&
+            parameters[2] == XR_LIR_I64;
+    case XR_LIR_EXTERN_LIBRARY_F64_TERNARY:
+        for (size_t i = 0; i < length; ++i)
+            if (name[i] != '_' && !(name[i] >= 'a' && name[i] <= 'z') && !(name[i] >= 'A' && name[i] <= 'Z') &&
+                !(i && name[i] >= '0' && name[i] <= '9')) return false;
+        return count == 3 && result == XR_LIR_F64 &&
+            parameters[0] == XR_LIR_F64 && parameters[1] == XR_LIR_F64 && parameters[2] == XR_LIR_F64;
+    case XR_LIR_EXTERN_PACKAGE_C_I64:
+        return count == 1 && parameters[0] == XR_LIR_I64 && result == XR_LIR_I64;
+    default: return false;
     }
-}
-
-XR_FUNC bool xr_lir_host_external_signature(XrLirHostExternal shape, const char *name, size_t length,
-    const XrLirType *parameters, uint32_t count, XrLirType result) {
-    if (!shape.name || !name || length != strlen(shape.name) || memcmp(name, shape.name, length) ||
-        count != shape.parameter_count || result != shape.result || (count && !parameters)) return false;
-    for (uint32_t p = 0; p < count; ++p)
-        if (parameters[p] != XR_LIR_I64) return false;
-    return true;
 }
 
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *m, XrLirType type) {
@@ -470,22 +438,9 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
             xr_lir_local_map_binding_payload(m, spec->parameters[p]) || (spec->parameters[p] == XR_LIR_STATE &&
             (spec->kind != XR_LIR_FUNCTION_DEFINITION || p != spec->parameter_count - 1))) return false;
     if (spec->kind == XR_LIR_FUNCTION_DEFINITION)
-        return spec->extern_kind == XR_LIR_EXTERN_NONE;
-    if (spec->kind != XR_LIR_FUNCTION_EXTERNAL) return false;
-    if (spec->extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION)
-        return xr_lir_assertion_entry_signature(spec->parameters, spec->parameter_count, spec->result);
-    if (spec->extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64)
-        return spec->parameter_count == 1 && spec->parameters[0] == XR_LIR_I64 && spec->result == XR_LIR_I64;
-    if (spec->extern_kind == XR_LIR_EXTERN_LIBRARY_F64_TERNARY)
-        return xr_lir_library_external_signature(spec->name, spec->name_length,
-            spec->parameters, spec->parameter_count, spec->result);
-    XrLirMathExternal math = xr_lir_math_external(spec->extern_kind);
-    if (math.name) return xr_lir_math_external_signature(math, spec->name, spec->name_length,
-        spec->parameters, spec->parameter_count, spec->result);
-    XrLirHostExternal host = xr_lir_host_external(spec->extern_kind);
-    if (host.name) return xr_lir_host_external_signature(host, spec->name, spec->name_length,
-        spec->parameters, spec->parameter_count, spec->result);
-    return false;
+        return spec->extern_kind == XR_LIR_EXTERN_NONE && !spec->native_entry;
+    return spec->kind == XR_LIR_FUNCTION_EXTERNAL && xr_lir_external_signature(spec->extern_kind,
+        spec->native_entry, spec->name, spec->name_length, spec->parameters, spec->parameter_count, spec->result);
 }
 
 static bool lir_signature_copy(XrLirModule *m, const XrLirFunctionSpec *spec,
@@ -505,6 +460,7 @@ static bool lir_signature_copy(XrLirModule *m, const XrLirFunctionSpec *spec,
     f->initializer_module = spec->initializer_module;
     f->kind = spec->kind;
     f->extern_kind = spec->extern_kind;
+    f->native_entry = spec->native_entry;
     f->package_main_only = spec->package_main_only;
     f->package_pinned = spec->package_pinned;
     f->package_blocks = spec->package_blocks;
@@ -1084,7 +1040,7 @@ XR_FUNC XrLirStatus xr_lir_function_view(const XrLirModule *m, XrLirFunction han
     *out = (XrLirFunctionView) {f->name,        f->name_length,     f->parameter_types,
                                 f->parameters,  f->parameter_count, f->block_count,
                                 f->value_count, f->entry,           f->result,
-                                f->kind,        f->extern_kind,
+                                f->kind,        f->extern_kind,     f->native_entry,
                                 f->callable_parameters, f->callable_parameter_count, f->scope_count, f->error,
                                 f->initializer_module,
                                 f->consumed_parameters, f->consumed_parameter_count, f->task_name_offset,

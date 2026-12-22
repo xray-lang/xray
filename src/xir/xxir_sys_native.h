@@ -23,17 +23,13 @@ static inline bool xir_sys_thread_token_id(uint32_t id) {
     return id==XR_NATIVE_CALLABLE_SYS_THREAD_LOCAL_ID || id==XR_NATIVE_CALLABLE_SYS_THREAD_LOCAL_ALIVE;
 }
 static inline bool xir_sys_direct_native_id(uint32_t id) {
-    return id==XR_NATIVE_CALLABLE_SYS_ON_SIGNAL || id==XR_NATIVE_CALLABLE_SYS_SWAP_HELD_LOCK ||
-        xir_sys_thread_token_id(id) || xir_sys_dylib_id(id);
+    return id==XR_NATIVE_CALLABLE_SYS_ON_SIGNAL || xir_sys_thread_token_id(id) || xir_sys_dylib_id(id);
 }
 static inline bool xir_sys_native_id(uint32_t id) {
-    return id==XR_NATIVE_CALLABLE_SYS_THREAD_PAUSE || id==XR_NATIVE_CALLABLE_SYS_PIN_TO_CPU ||
-        xir_sys_direct_native_id(id);
+    return id==XR_NATIVE_CALLABLE_SYS_PIN_TO_CPU || xir_sys_direct_native_id(id);
 }
-static const uint32_t xir_sys_native_ids[]={XR_NATIVE_CALLABLE_SYS_THREAD_PAUSE,
-    XR_NATIVE_CALLABLE_SYS_PIN_TO_CPU,XR_NATIVE_CALLABLE_SYS_ON_SIGNAL,
+static const uint32_t xir_sys_native_ids[]={XR_NATIVE_CALLABLE_SYS_PIN_TO_CPU,XR_NATIVE_CALLABLE_SYS_ON_SIGNAL,
     XR_NATIVE_CALLABLE_SYS_THREAD_LOCAL_ID,XR_NATIVE_CALLABLE_SYS_THREAD_LOCAL_ALIVE,
-    XR_NATIVE_CALLABLE_SYS_SWAP_HELD_LOCK,
     XR_NATIVE_CALLABLE_SYS_DYLIB_OPEN,XR_NATIVE_CALLABLE_SYS_DYLIB_SYMBOL,XR_NATIVE_CALLABLE_SYS_DYLIB_CLOSE,
     XR_NATIVE_CALLABLE_SYS_DYLIB_LAST_ERROR};
 /* The declared text of a leaf that is not a dynamic-library operation, and the
@@ -45,8 +41,6 @@ typedef struct XirSysContract {
 } XirSysContract;
 static inline XirSysContract xir_sys_contract(uint32_t id) {
     switch(id) {
-    case XR_NATIVE_CALLABLE_SYS_THREAD_PAUSE:return (XirSysContract){"__threadPause",
-        "(microseconds: i64): ()","microseconds","()",XR_NATIVE_TERM_UNIT,XR_XIR_UNIT};
     case XR_NATIVE_CALLABLE_SYS_PIN_TO_CPU:return (XirSysContract){"__pinToCpu",
         "(cpu: i64): bool","cpu","bool",XR_NATIVE_TERM_BOOL,XR_XIR_BOOL};
     case XR_NATIVE_CALLABLE_SYS_ON_SIGNAL:return (XirSysContract){"__onSignal",
@@ -55,8 +49,6 @@ static inline XirSysContract xir_sys_contract(uint32_t id) {
         "(): i64",NULL,"i64",XR_NATIVE_TERM_I64,XR_XIR_I64};
     case XR_NATIVE_CALLABLE_SYS_THREAD_LOCAL_ALIVE:return (XirSysContract){"__threadLocalAlive",
         "(id: i64): bool","id","bool",XR_NATIVE_TERM_BOOL,XR_XIR_BOOL};
-    case XR_NATIVE_CALLABLE_SYS_SWAP_HELD_LOCK:return (XirSysContract){"__swapHeldLock",
-        "(lock: i64): i64","lock","i64",XR_NATIVE_TERM_I64,XR_XIR_I64};
     default:return (XirSysContract){0};
     }
 }

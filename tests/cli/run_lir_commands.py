@@ -207,6 +207,7 @@ def main() -> None:
         rejected_effects = (
             ("nominal_stringable_requires_witness", b"value has no admitted builtin display"),
             ("nominal_stringable_no_suspend", b"declared no_suspend function may suspend"),
+            ("native_declaration_rejected", b"@native declares only functions of the standard library"),
             ("cfn_reject_argument", b"CFn requires one function type"),
             ("cfn_reject_rest", b"variadic C callback type"),
             ("cfn_reject_throwing_type", b"CFn callbacks must not throw business errors"),

@@ -587,7 +587,7 @@ static void sig_attributes(SigBuf *s, XrAttribute **attrs, int count) {
             continue;
         }
         sig_add(s, " (k%u,t%d,d%u,%s)", (unsigned) (a ? a->kind : 0), a ? a->timeout : 0,
-                (unsigned) (a ? a->derive_flags : 0), a && a->str_arg ? a->str_arg : "");
+                (unsigned) (a ? a->derive_flags | a->native_flags : 0), a && a->str_arg ? a->str_arg : "");
     }
 }
 

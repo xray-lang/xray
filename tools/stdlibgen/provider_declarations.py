@@ -243,42 +243,28 @@ def admission_reasons(declaration: ProviderDeclaration) -> tuple[str, ...]:
     if (logical.error != "none" or logical.panic != "none" or logical.suspend != "never"
             or logical.callbacks != "none"):
         reasons.append("typed-error-panic-suspend-or-callback-binding-not-implemented")
-    typed = host.adapter == "typed"
+    if host.adapter != "typed":
+        reasons.append("host-adapter-not-implemented")
     mutable_borrow = any(parameter.mode == "ref" for parameter in logical.parameters)
-    if typed:
-        try:
-            parameter_types = [logical_type(parameter.type) for parameter in logical.parameters]
-            result_type = logical_type(logical.result_type)
-            if len(parameter_types) > 8 or sum(len(row[0]) for row in parameter_types) + len(result_type[0]) + 1 > 64:
-                reasons.append("logical-signature-exceeds-transport-bound")
-            if (logical.result_owner != ("owned" if result_type[1] else "trivial")
-                    or "Array<" in logical.result_type
-                    or (mutable_borrow and logical.result_type != "()")) or any(
-                    not ((parameter.mode == "ref" and shape[0] == b"\x08" and parameter.owner == "borrow")
-                         or (parameter.mode == "in" and "Array<" not in parameter.type
-                             and parameter.owner == ("borrow" if shape[1] else "trivial")))
-                    for parameter, shape in zip(logical.parameters, parameter_types)):
-                reasons.append("typed-signature-ownership-mismatch")
-        except ValueError:
-            reasons.append("logical-type-not-implemented")
-    elif logical.result_owner != "trivial" or any(
-            parameter.mode != "in" or parameter.owner != "trivial"
-            for parameter in logical.parameters):
-        reasons.append("managed-or-reference-parameter-binding-not-implemented")
-    if logical.threads != "any" or logical.reentry != ("forbidden" if typed and mutable_borrow else "allowed"):
+    try:
+        parameter_types = [logical_type(parameter.type) for parameter in logical.parameters]
+        result_type = logical_type(logical.result_type)
+        if len(parameter_types) > 8 or sum(len(row[0]) for row in parameter_types) + len(result_type[0]) + 1 > 64:
+            reasons.append("logical-signature-exceeds-transport-bound")
+        if (logical.result_owner != ("owned" if result_type[1] else "trivial")
+                or "Array<" in logical.result_type
+                or (mutable_borrow and logical.result_type != "()")) or any(
+                not ((parameter.mode == "ref" and shape[0] == b"\x08" and parameter.owner == "borrow")
+                     or (parameter.mode == "in" and "Array<" not in parameter.type
+                         and parameter.owner == ("borrow" if shape[1] else "trivial")))
+                for parameter, shape in zip(logical.parameters, parameter_types)):
+            reasons.append("typed-signature-ownership-mismatch")
+    except ValueError:
+        reasons.append("logical-type-not-implemented")
+    if logical.threads != "any" or logical.reentry != ("forbidden" if mutable_borrow else "allowed"):
         reasons.append("instance-affine-or-nonreentrant-binding-not-implemented")
     if logical.profiles != ("hosted",):
         reasons.append("non-hosted-leaf-binding-not-implemented")
-    shapes = {
-        "i64-nullary-u64": ((), "i64"),
-        "i64-nullary-i64": ((), "i64"),
-        "i64-unary-status-out": (("i64",), "i64"),
-    }
-    actual = (tuple(parameter.type for parameter in logical.parameters), logical.result_type)
-    if not typed and host.adapter not in shapes:
-        reasons.append("host-adapter-not-implemented")
-    elif not typed and actual != shapes[host.adapter]:
-        reasons.append("declared-signature-does-not-match-explicit-host-adapter")
     if logical.resources:
         reasons.append("resource-transition-binding-not-implemented")
     return tuple(reasons)

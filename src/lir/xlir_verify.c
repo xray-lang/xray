@@ -2702,22 +2702,10 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
     if (f->package_main_only && f->package_pinned) return false;
     if (f->kind == XR_LIR_FUNCTION_EXTERNAL) {
         if (f->defined || f->block_count || f->entry) return false;
-        if (f->extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION)
-            return xr_lir_assertion_entry_signature(f->parameter_types, f->parameter_count, f->result);
-        if (f->extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64)
-            return f->parameter_count == 1 && f->parameter_types[0] == XR_LIR_I64 && f->result == XR_LIR_I64;
-        if (f->extern_kind == XR_LIR_EXTERN_LIBRARY_F64_TERNARY)
-            return xr_lir_library_external_signature(f->name, f->name_length,
-                f->parameter_types, f->parameter_count, f->result);
-        XrLirMathExternal math = xr_lir_math_external(f->extern_kind);
-        if (math.name) return xr_lir_math_external_signature(math, f->name, f->name_length,
+        return xr_lir_external_signature(f->extern_kind, f->native_entry, f->name, f->name_length,
             f->parameter_types, f->parameter_count, f->result);
-        XrLirHostExternal host = xr_lir_host_external(f->extern_kind);
-        if (host.name) return xr_lir_host_external_signature(host, f->name, f->name_length,
-            f->parameter_types, f->parameter_count, f->result);
-        return false;
     }
-    return f->kind == XR_LIR_FUNCTION_DEFINITION && f->extern_kind == XR_LIR_EXTERN_NONE &&
+    return f->kind == XR_LIR_FUNCTION_DEFINITION && f->extern_kind == XR_LIR_EXTERN_NONE && !f->native_entry &&
            f->defined && f->entry && f->entry <= f->block_count && f->blocks &&
            f->block_count <= f->block_capacity && !f->blocks[f->entry - 1].parameter_count;
 }

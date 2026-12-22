@@ -69,8 +69,8 @@ exploratory run and cannot establish sanitizer evidence.
   Channel, and receives cancellation at the native sleep boundary. Normal
   and caught error probes return status 0. Cancellation returns status 2.
   A fatal probe must leave the callback without a return receipt.
-* vm_native calls os.uptime. The VM dispatches XR_RBC_NATIVE_OS_UPTIME and
-  generated C calls xrt_os_uptime. A test provider below that function
+* vm_native calls os.uptime. The VM and generated C both call xrt_os_uptime
+  through its native registry entry. A test provider below that function
   injects fatal failures. For the error probe it returns a scalar sentinel
   which the throwing wrapper translates to Failure.Bad. The scalar provider
   cannot report cancellation, so the cancellation probe calls time.sleep.

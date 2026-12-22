@@ -46,19 +46,13 @@ static const XirOsContract xir_os_contracts[] = {
     XIR_OS_QUERY(ENVIRONMENT_BLOCK, "__environmentBlock", NULLABLE_ARRAY_U8),
     XIR_OS_QUERY(ARGUMENT_BLOCK, "__argumentBlock", NULLABLE_ARRAY_U8),
     XIR_OS_LEAF(EXIT, "__exit", UNIT, XIR_OS_PARAMETER("code", I64)),
-    XIR_OS_QUERY(GETPID, "__getpid", I64),
     XIR_OS_QUERY(WORKING_DIRECTORY, "__workingDirectory", NULLABLE_ARRAY_U8),
     XIR_OS_QUERY(HOSTNAME, "__hostname", STRING),
     XIR_OS_QUERY(ACCOUNT_NAME, "__accountName", NULLABLE_ARRAY_U8),
     XIR_OS_QUERY(ACCOUNT_HOME, "__accountHome", NULLABLE_ARRAY_U8),
-    XIR_OS_QUERY(CPU_COUNT, "__cpuCount", I64),
     XIR_OS_QUERY(UID, "__uid", NULLABLE_I64),
     XIR_OS_QUERY(GID, "__gid", NULLABLE_I64),
-    XIR_OS_QUERY(PPID, "__ppid", I64),
     XIR_OS_LEAF(KILL, "__kill", BOOL, XIR_OS_PARAMETER("pid", I64), XIR_OS_PARAMETER("signal", I64)),
-    XIR_OS_QUERY(TOTAL_MEMORY, "__totalMemory", I64),
-    XIR_OS_QUERY(FREE_MEMORY, "__freeMemory", I64),
-    XIR_OS_QUERY(UPTIME, "__uptime", F64),
     XIR_OS_QUERY(LOADAVG, "__loadavg", NULLABLE_ARRAY_F64),
     XIR_OS_QUERY(PIPE_OPEN, "__pipeOpen", NULLABLE_I64_PAIR),
     XIR_OS_LEAF(PIPE_READ, "__pipeRead", NULLABLE_ARRAY_U8, XIR_OS_PARAMETER("handle", I64),
@@ -174,14 +168,13 @@ static inline bool xir_os_native_signature(uint32_t id, const XrXirTypes *types,
         strcmp(native->namespace_id, "os") || !native->source_path ||
         strcmp(native->source_path, "stdlib/defs/core.def") || !native->member) return false;
     const XrNativeMemberDeclaration *member = native->member;
-    const bool no_heap = id == XR_NATIVE_CALLABLE_OS_GETPID;
     if (!member->name || strcmp(member->name, contract->name) ||
         !xir_os_signature_text(contract, member->signature) ||
         !member->result_text || strcmp(member->result_text, xir_os_term_text(contract->result)) ||
         member->is_public || member->is_method || member->is_static || member->lowered ||
         member->receiver != XR_NATIVE_RECEIVER_READ || member->operation != XR_NATIVE_OPERATION_NONE ||
-        member->allocation != (no_heap ? XR_NATIVE_ALLOCATION_NO_HEAP : XR_NATIVE_ALLOCATION_UNKNOWN) ||
-        !member->failures || strcmp(member->failures, no_heap ? "none" : "") ||
+        member->allocation != XR_NATIVE_ALLOCATION_UNKNOWN ||
+        !member->failures || *member->failures ||
         member->ownership != XR_NATIVE_RESULT_OWNERSHIP_OWNED || member->result != contract->result ||
         member->parameter_count != contract->parameter_count || count != contract->parameter_count ||
         !!parameters != !!count || !!member->parameters != !!count || error != XR_XIR_NEVER) return false;

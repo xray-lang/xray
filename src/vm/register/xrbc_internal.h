@@ -38,49 +38,22 @@ typedef struct XrRbcNativeShape {
     bool requires_typed_window;
 } XrRbcNativeShape;
 
-static inline bool xr_rbc_native_tracks_values(XrRbcNativeKind kind) {
-    return kind == XR_RBC_NATIVE_RUNTIME_LIVE_BYTES || kind == XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS;
-}
 static inline bool xr_rbc_module_tracks_live_values(const XrRbcModule *module) {
     for (size_t n = 0; n < module->native_count; ++n) {
-        if (xr_rbc_native_tracks_values(module->natives[n])) return true;
+        const XrNativeEntry *entry = xr_native_entry(module->natives[n]);
+        if (entry && (entry->flags & XR_NATIVE_ENTRY_COUNTS_VALUES)) return true;
     }
     return false;
 }
 static inline XrRbcNativeShape xr_rbc_native_shape(XrRbcNativeKind kind) {
-    static const XrRbcNativeShape shapes[XR_RBC_NATIVE_COUNT] = {
-        [XR_RBC_NATIVE_CLOCK_REALTIME] = {.window_inputs = 1, .writes_result = true},
-        [XR_RBC_NATIVE_CLOCK_CPU] = {.window_inputs = 1, .writes_result = true},
-        [XR_RBC_NATIVE_CLOCK_MONOTONIC] = {.window_inputs = 1, .writes_result = true},
-        [XR_RBC_NATIVE_UTC_OFFSET_AT] = {.window_inputs = 2, .writes_result = true},
-        [XR_RBC_NATIVE_OS_CPU_COUNT] = {.window_inputs = 1, .writes_result = true},
-        [XR_RBC_NATIVE_OS_TOTAL_MEMORY] = {.window_inputs = 1, .writes_result = true},
-        [XR_RBC_NATIVE_OS_FREE_MEMORY] = {.window_inputs = 1, .writes_result = true},
-        [XR_RBC_NATIVE_OS_GETPID] = {.window_inputs = 1, .writes_result = true},
-        [XR_RBC_NATIVE_OS_PPID] = {.window_inputs = 1, .writes_result = true},
-        [XR_RBC_NATIVE_IO_REFUSAL] = {.window_inputs = 1, .writes_result = true},
-        [XR_RBC_NATIVE_OS_UPTIME] = {.window_inputs = 1, .writes_result = true},
-        [XR_RBC_NATIVE_SYS_THREAD_PAUSE] = {.window_inputs = 2},
-        [XR_RBC_NATIVE_OVERFLOW_CHECK] = {.window_inputs = 4},
-        [XR_RBC_NATIVE_SYS_SWAP_HELD_LOCK] = {.window_inputs = 2, .writes_result = true},
-        [XR_RBC_NATIVE_RUNTIME_LIVE_HANDLES] = {.window_inputs = 1, .writes_result = true},
-        [XR_RBC_NATIVE_RUNTIME_LIVE_BYTES] = {.window_inputs = 1, .writes_result = true},
-        [XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS] = {.window_inputs = 1, .writes_result = true},
-        [XR_RBC_NATIVE_RUNTIME_SHARED_BYTES] = {.window_inputs = 1, .writes_result = true},
-#define XR_MATH_RBC_SHAPE(tag, name, arity) \
-        [XR_RBC_NATIVE_MATH_##tag] = {.window_inputs = (arity) + 1, .writes_result = true, .requires_typed_window = true},
-        XR_MATH_HOST_OPERATIONS(XR_MATH_RBC_SHAPE)
-#undef XR_MATH_RBC_SHAPE
-        [XR_RBC_NATIVE_MATH_RANDOM] = {.window_inputs = 1, .writes_result = true,
-            .requires_typed_window = true},
-        [XR_RBC_NATIVE_MATH_RANDOM_INT] = {.window_inputs = 3, .writes_result = true,
-            .requires_typed_window = true},
+    const XrNativeEntry *entry = xr_native_entry(kind);
+    if (entry) return (XrRbcNativeShape){.window_inputs = (uint8_t)(entry->parameter_count + 1),
+        .writes_result = entry->result != XR_NATIVE_VALUE_UNIT};
 #if defined(XR_RBC_LINKED_MATH_LERP)
-        [XR_RBC_NATIVE_MATH_LERP] = {.window_inputs = 4, .writes_result = true,
-            .requires_typed_window = true},
+    if (kind == XR_RBC_NATIVE_MATH_LERP)
+        return (XrRbcNativeShape){.window_inputs = 4, .writes_result = true, .requires_typed_window = true};
 #endif
-    };
-    return (unsigned)kind < XR_RBC_NATIVE_COUNT ? shapes[kind] : (XrRbcNativeShape){0};
+    return kind == XR_RBC_NATIVE_OVERFLOW_CHECK ? (XrRbcNativeShape){.window_inputs = 4} : (XrRbcNativeShape){0};
 }
 
 enum { XR_RBC_FUNCTION_LANES = sizeof(XrtFunction) / sizeof(uint64_t) };

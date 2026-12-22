@@ -9,6 +9,7 @@ import re
 import sys
 from pathlib import Path
 
+from gen_native_declarations import native_declarations
 from stdlib_manifest import (
     MANIFEST_PATH,
     VALID_LAYERS,
@@ -78,6 +79,7 @@ def check_manifest(root: Path) -> list[str]:
     if len(names) != len(set(names)):
         errors.append(f"{MANIFEST_PATH}: module names must be unique")
     native_entry_binders = native_entry_binder_modules(root)
+    declared_natives = {module.split(":")[2] for _, module, *_ in native_declarations(root)}
     canonical_sources = source_modules(root)
     loadable = loadable_modules(root)
     if set(names) != loadable:
@@ -113,7 +115,8 @@ def check_manifest(root: Path) -> list[str]:
         if value and not (root / str(value)).is_file():
             errors.append(f"module {name}: semantic_source does not exist: {value}")
         has_binder = name in native_entry_binders
-        if has_binder and name in canonical_sources and not module.get("private_native_sources"):
+        has_native = has_binder or name in declared_natives
+        if has_native and name in canonical_sources and not module.get("private_native_sources"):
             errors.append(
                 f"module {name}: a module with an Xray source reaches its native entries through "
                 f"private C sources, which it must declare"
@@ -128,7 +131,7 @@ def check_manifest(root: Path) -> list[str]:
                 f"module {name}: {', '.join(loader_declarations)} declared but stdlibgen emits "
                 f"no binder for this module"
             )
-        if name in canonical_sources and not has_binder:
+        if name in canonical_sources and not has_native:
             for field in (
                 "public_native",
                 "manual_public_native",

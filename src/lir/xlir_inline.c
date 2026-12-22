@@ -287,7 +287,7 @@ static XrLirStatus inline_declarations(Inliner *c) {
             .task_error_literal=v->task_error_literal,
             .parameters = v->parameter_types, .parameter_count = v->parameter_count,
             .task_parameter_errors = c->input->functions[f].task_parameter_errors,
-            .result = v->result, .kind = v->kind, .extern_kind = v->extern_kind, .error = v->error,
+            .result = v->result, .kind = v->kind, .extern_kind = v->extern_kind, .native_entry = v->native_entry, .error = v->error,
             .package_main_only = v->package_main_only,
             .package_pinned = v->package_pinned,
             .package_blocks = v->package_blocks,

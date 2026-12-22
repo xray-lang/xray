@@ -40,6 +40,9 @@ fn _phrase(reason: i64) -> string {
     }
 }
 
+@native("xrt_io_refusal")
+fn __ioRefusal() -> i64
+
 // Why the last request was refused. Read it before the next request.
 export fn refusal() -> i64 { return __ioRefusal() }
 

@@ -33,11 +33,6 @@ typedef enum XrXirRunStatus {
     XR_XIR_RUN_NULL_UNWRAP, XR_XIR_RUN_ATOMIC_ARGUMENT, XR_XIR_RUN_UNSUPPORTED
 } XrXirRunStatus;
 
-/* Host clocks readable by the time primitives; the values are fixed operand encodings. */
-typedef enum XrXirClockKind {
-    XR_XIR_CLOCK_REALTIME = 1, XR_XIR_CLOCK_CPU, XR_XIR_CLOCK_MONOTONIC
-} XrXirClockKind;
-
 typedef struct XrXirRunContext {
     uint64_t steps;
     uint64_t frame_limit;

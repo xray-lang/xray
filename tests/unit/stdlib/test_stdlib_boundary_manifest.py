@@ -264,12 +264,10 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
             {
                 "crypto",
                 "io",
-                "math",
                 "mem",
                 "net",
                 "os",
                 "regex",
-                "runtime",
                 "sys",
                 "time",
             },
@@ -325,16 +323,16 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
         stdlibgen = load_stdlibgen(ROOT)
         entries = stdlibgen.parse_defs(ROOT)
         stdlibgen.validate_provider_source_owners(ROOT, entries)
-        process = next(entry for entry in entries if entry.symbol == "os.__getpid")
+        length = next(entry for entry in entries if entry.symbol == "mem.__bufferLength")
         with tempfile.TemporaryDirectory(prefix="xray-provider-source.") as tmp:
             root = Path(tmp)
             with self.assertRaisesRegex(SystemExit, "requires canonical source module"):
-                stdlibgen.validate_provider_source_owners(root, [process])
-            source = root / "stdlib/os/os.xr"
+                stdlibgen.validate_provider_source_owners(root, [length])
+            source = root / "stdlib/mem/mem.xr"
             source.parent.mkdir(parents=True)
-            source.write_text("export fn getpid() -> i64 { return __getpid() }\n", encoding="utf-8")
-            stdlibgen.validate_provider_source_owners(root, [process])
-            foreign = dataclasses.replace(process, module="unrelated")
+            source.write_text("fn size(storage: __BufferStorage) -> i64 { return __bufferLength(storage) }\n", encoding="utf-8")
+            stdlibgen.validate_provider_source_owners(root, [length])
+            foreign = dataclasses.replace(length, module="unrelated")
             with self.assertRaisesRegex(SystemExit, "requires canonical source module"):
                 stdlibgen.validate_provider_source_owners(root, [foreign])
 
@@ -402,7 +400,7 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
 
         # One entry at a time crosses the host; order and recursion do not.
         self.assertIn("names.sort()", source)
-        for native in ("__dirOpen", "__dirNext", "__dirClose", "__ioRefusal"):
+        for native in ("__dirOpen", "__dirNext", "__dirClose"):
             self.assertEqual(1, definitions.count(f"  fn {native} {{"))
         for retired in ("__cwd", "__readDir", "lastError"):
             self.assertNotIn(retired, source)

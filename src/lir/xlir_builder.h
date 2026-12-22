@@ -28,6 +28,7 @@ typedef struct XrLirFunctionSpec {
     XrLirType result;
     XrLirFunctionKind kind;
     XrLirExternKind extern_kind;
+    uint32_t native_entry;
     /* Sorted invocation contracts for function-valued formals. NULL selects
      * readonly synchronous borrows. These rows never authorize code targets. */
     const XrLirFunctionCallableParameter *callable_parameters;

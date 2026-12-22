@@ -22,6 +22,7 @@
 #include "frontend/parser/xast_types.h"
 #include "frontend/parser/xast_nodes.h"
 #include "frontend/parser/xtype_ref.h"
+#include "shared/xnative_registry.h"
 #include "toolchain/xcompiler_session.h"
 
 /* ========== Test Infrastructure ========== */
@@ -1276,6 +1277,33 @@ TEST(parser_catch_headers_are_parenthesized) {
     teardown();
 }
 
+TEST(parser_reads_native_declarations) {
+    setup();
+    AstNode *program = parse_program(X_session, "@native(\"xrt_count\", ctfe)\nfn count(value: i64) -> i64\nfn next() {}");
+    ASSERT_NOT_NULL(program);
+    ASSERT_EQ(program->as.program.count, 2);
+    const FunctionDeclNode *count = &program->as.program.statements[0]->as.function_decl;
+    ASSERT_TRUE(count->is_extern && count->native && !count->body);
+    ASSERT_STR_EQ(count->native->str_arg, "xrt_count");
+    ASSERT_EQ(count->native->native_flags, XR_NATIVE_ENTRY_CTFE);
+    const FunctionDeclNode *next = &program->as.program.statements[1]->as.function_decl;
+    ASSERT_TRUE(!next->is_extern && !next->native && next->body);
+
+    const char *rejected[] = {
+        "@native\nfn count()",
+        "@native()\nfn count()",
+        "@native(count)\nfn count()",
+        "@native(\"xrt_count\", pure)\nfn count()",
+        "@native(\"xrt_count\", ctfe, ctfe)\nfn count()",
+        "@native(\"xrt_count\")\nfn count() {}",
+        "@native(\"xrt_count\")\nconst count = 1",
+        "class C { @native(\"xrt_count\") count() {} }",
+    };
+    for (size_t i = 0; i < sizeof(rejected) / sizeof(rejected[0]); i++)
+        ASSERT_NULL(parse_program(X_session, rejected[i]));
+    teardown();
+}
+
 TEST(parser_rejects_positional_enum_payload_surface) {
     setup();
     ASSERT_NULL(parse_program(X_session,
@@ -1969,6 +1997,7 @@ int main(void) {
     RUN_TEST(parser_enum_record_payload_surface);
     RUN_TEST(parser_preserves_forbidden_catch_location);
     RUN_TEST(parser_catch_headers_are_parenthesized);
+    RUN_TEST(parser_reads_native_declarations);
     RUN_TEST(parser_rejects_positional_enum_payload_surface);
 
     // Calls

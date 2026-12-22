@@ -61,9 +61,8 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
     def test_private_provider_inventory_keeps_source_denominator(self) -> None:
         data = inventory.build_inventory(ROOT)
         private = [row for row in data["items"] if row.get("internal")]
-        expected = {"crypto": 2, "io": 38, "math": 24, "mem": 19,
-                    "net": 37, "os": 30, "path": 3, "regex": 2, "runtime": 4,
-                    "sys": 10, "time": 5}
+        expected = {"crypto": 2, "io": 37, "mem": 19, "net": 37, "os": 24,
+                    "path": 3, "regex": 2, "sys": 8, "time": 1}
         self.assertEqual(sum(expected.values()), len(private))
         self.assertEqual(expected, {module: sum(row["namespace"] == module for row in private)
                                     for module in sorted(expected)})
@@ -83,7 +82,6 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
             "os.__pipeOpen": "(): (i64, i64)?",
             "os.__pipeClose": "(handle: i64): bool",
             "os.__processPoll": "(id: i64): i64?",
-            "sys.__threadPause": "(microseconds: i64): ()",
         }
         for qualified, signature in signatures.items():
             with self.subTest(qualified=qualified):

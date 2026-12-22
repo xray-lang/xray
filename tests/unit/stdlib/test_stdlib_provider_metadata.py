@@ -17,13 +17,7 @@ from provider_declarations import admission_reasons, declaration_inventory
 from stdlibgen import parse_def_metadata, parse_defs  # noqa: E402
 
 
-CLOCK_CONTRACT = "xray.runtime.provider.v1/clock"
-CLOCK_OPERATIONS = {
-    "xray.runtime.provider-operation.v1/clock/realtime-nanos",
-    "xray.runtime.provider-operation.v1/clock/monotonic-nanos",
-    "xray.runtime.provider-operation.v1/clock/process-cpu-nanos",
-    "xray.runtime.provider-operation.v1/clock/utc-offset-seconds-at",
-}
+CONTRACT = "xray.runtime.provider.v1/sample"
 
 
 def provider_def(extra: str = "", signature: str = "(): i64", argc: int = 0) -> str:
@@ -35,11 +29,9 @@ def provider_def(extra: str = "", signature: str = "(): i64", argc: int = 0) -> 
         "provider_resources": [], "provider_effects": "reads-clock",
         "provider_threads": "any", "provider_reentry": "allowed",
         "provider_callbacks": "none", "provider_platforms": "linux,macos,windows",
-        "provider_profiles": "hosted", "provider_adapter": "i64-nullary-u64",
-        "provider_host_header": "os/os_time.h", "provider_host_symbol": "sample_probe",
+        "provider_profiles": "hosted", "provider_adapter": "typed",
+        "provider_host_header": "os/sample.h", "provider_host_symbol": "sample_probe",
     }
-    if signature.endswith(": i64") and argc == 1:
-        descriptor["provider_adapter"] = "i64-unary-status-out"
     descriptor_text = "".join(f"    {key}: {json.dumps(value)}\n"
                                for key, value in descriptor.items())
     return (
@@ -56,9 +48,9 @@ def provider_def(extra: str = "", signature: str = "(): i64", argc: int = 0) -> 
         '    aot_kind: "method"\n'
         '    ret: "value"\n'
         '    visibility: "internal"\n'
-        f'    provider_contract: "{CLOCK_CONTRACT}"\n'
+        f'    provider_contract: "{CONTRACT}"\n'
         '    provider_operation: '
-        '"xray.runtime.provider-operation.v1/clock/realtime-nanos"\n'
+        '"xray.runtime.provider-operation.v1/sample/probe"\n'
         f"{descriptor_text}"
         f"{extra}"
         "  }\n"
@@ -82,33 +74,25 @@ class ProviderMetadataTests(unittest.TestCase):
 
     def test_repository_provider_metadata_is_exact(self) -> None:
         entries = [entry for entry in parse_defs(ROOT) if entry.provider_declaration]
-        self.assertEqual(10, len(entries))
+        self.assertEqual(5, len(entries))
         self.assertEqual({"mem.__alloc", "mem.__allocZeroed", "mem.__allocAligned", "mem.__bufferLength"},
                          {entry.symbol for entry in entries if entry.module == "mem"})
         entropy = next(entry for entry in entries if entry.symbol == "crypto.__fillRandomBytes")
         self.assertEqual("Array<u8>", entropy.provider_declaration.logical.parameters[0].type)
         self.assertEqual("ref", entropy.provider_declaration.logical.parameters[0].mode)
-        clock_entries = [
-            entry for entry in entries if entry.provider_declaration.contract == CLOCK_CONTRACT
-        ]
-        self.assertEqual(4, len(clock_entries))
-        self.assertEqual(CLOCK_OPERATIONS, {entry.provider_declaration.operation for entry in clock_entries})
         self.assertTrue(all(entry.visibility == "internal" for entry in entries))
         self.assertTrue(all(entry.effect == "nothrow" for entry in entries))
         self.assertTrue(all(entry.provider_declaration is not None for entry in entries))
-        process = next(entry for entry in entries if entry.symbol == "os.__getpid")
-        self.assertEqual("xray.runtime.provider.v1/process", process.provider_declaration.contract)
-        self.assertEqual("i64-nullary-i64", process.provider_declaration.host.adapter)
         self.assertFalse({"os", "sys"} & {entry.module for entry in entries if "ipe" in entry.name})
 
     def test_nullary_and_unary_i64_leaves_are_accepted(self) -> None:
-        self.assertEqual(CLOCK_CONTRACT, self.parse(provider_def())[0].provider_declaration.contract)
+        self.assertEqual(CONTRACT, self.parse(provider_def())[0].provider_declaration.contract)
         unary = provider_def(signature="(seconds: i64): i64", argc=1)
         self.assertEqual(1, len(self.parse(unary)))
 
     def test_contract_and_operation_must_be_paired(self) -> None:
         body = provider_def().replace(
-            f'    provider_contract: "{CLOCK_CONTRACT}"\n', ""
+            f'    provider_contract: "{CONTRACT}"\n', ""
         )
         with self.assertRaisesRegex(SystemExit, "missing explicit provider facts"):
             self.parse(body)
@@ -118,11 +102,11 @@ class ProviderMetadataTests(unittest.TestCase):
             self.parse(provider_def(extra='    provider_threads: "instance-affine"\n'))
 
     def test_identity_must_be_canonical_and_same_family(self) -> None:
-        malformed = provider_def().replace(CLOCK_CONTRACT, "clock")
+        malformed = provider_def().replace(CONTRACT, "clock")
         with self.assertRaisesRegex(SystemExit, "malformed or cross-family"):
             self.parse(malformed)
         cross_family = provider_def().replace(
-            "provider-operation.v1/clock/", "provider-operation.v1/io/"
+            "provider-operation.v1/sample/", "provider-operation.v1/io/"
         )
         with self.assertRaisesRegex(SystemExit, "malformed or cross-family"):
             self.parse(cross_family)
@@ -146,15 +130,13 @@ class ProviderMetadataTests(unittest.TestCase):
         self.assertFalse(admission_reasons(entry.provider_declaration))
 
     def test_unadmitted_signatures_still_appear_in_inventory(self) -> None:
-        for signature, argc in [("(): bool", 0), ("(value: bool): i64", 1),
-                                 ("(a: i64, b: i64): i64", 2)]:
+        for signature, argc in [("(value: Range): i64", 1), ("(a: i64, b: Array<i64>): i64", 2)]:
             with self.subTest(signature=signature):
                 entries = self.parse(provider_def(signature=signature, argc=argc))
                 row, = declaration_inventory(entries)["leaves"]
                 self.assertTrue(row["declared"])
                 self.assertFalse(row["admitted"])
-                self.assertIn("declared-signature-does-not-match-explicit-host-adapter",
-                              row["blocking_reasons"])
+                self.assertIn("logical-type-not-implemented", row["blocking_reasons"])
 
 
 if __name__ == "__main__":

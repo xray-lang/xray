@@ -309,7 +309,6 @@ add_custom_command(OUTPUT ${XRAY_GEN_STDLIB_METADATA_DEPS}
     DEPENDS ${STDLIBGEN} ${GEN_STDLIB_TYPES}
         ${CMAKE_SOURCE_DIR}/tools/stdlibgen/provider_declarations.py
         ${CMAKE_SOURCE_DIR}/tools/stdlibgen/provider_types.py
-        ${CMAKE_SOURCE_DIR}/tools/stdlibgen/provider_codegen.py
         ${XRAY_STDLIB_DEF_FILES} ${XRAY_STDLIB_METADATA_SOURCES}
     COMMENT "Projecting current standard-library tooling metadata")
 add_custom_target(gen-stdlib-metadata DEPENDS ${XRAY_GEN_STDLIB_METADATA_DEPS})
@@ -317,14 +316,16 @@ add_custom_command(
     OUTPUT ${CMAKE_SOURCE_DIR}/src/shared/xnative_declarations.inc.c
            ${CMAKE_SOURCE_DIR}/src/shared/xnative_host_leaves.inc.h
            ${CMAKE_SOURCE_DIR}/src/shared/xprelude_source.inc.c
+           ${CMAKE_SOURCE_DIR}/src/shared/xnative_registry.inc.c
+           ${CMAKE_SOURCE_DIR}/include/xray_native_entries.h
+           ${CMAKE_SOURCE_DIR}/src/vm/register/xrbc_native_entries.inc.c
     COMMAND ${XRAY_PYTHON} ${CMAKE_SOURCE_DIR}/scripts/gen_native_declarations.py
             --root ${CMAKE_SOURCE_DIR}
     DEPENDS ${CMAKE_SOURCE_DIR}/scripts/gen_native_declarations.py
-            ${XRAY_STDLIB_DEF_FILES}
+            ${XRAY_STDLIB_DEF_FILES} ${XRAY_STDLIB_METADATA_SOURCES}
             ${CMAKE_SOURCE_DIR}/tools/stdlibgen/stdlibgen.py
             ${CMAKE_SOURCE_DIR}/tools/stdlibgen/provider_declarations.py
             ${CMAKE_SOURCE_DIR}/tools/stdlibgen/provider_types.py
-            ${CMAKE_SOURCE_DIR}/tools/stdlibgen/provider_codegen.py
             ${CMAKE_SOURCE_DIR}/stdlib/types/array.xr
             ${CMAKE_SOURCE_DIR}/stdlib/types/string.xr
             ${CMAKE_SOURCE_DIR}/stdlib/types/atomic.xr
@@ -347,7 +348,10 @@ add_custom_command(
 add_custom_target(gen-native-type-defs DEPENDS
     ${CMAKE_SOURCE_DIR}/src/shared/xnative_declarations.inc.c
     ${CMAKE_SOURCE_DIR}/src/shared/xnative_host_leaves.inc.h
-    ${CMAKE_SOURCE_DIR}/src/shared/xprelude_source.inc.c)
+    ${CMAKE_SOURCE_DIR}/src/shared/xprelude_source.inc.c
+    ${CMAKE_SOURCE_DIR}/src/shared/xnative_registry.inc.c
+    ${CMAKE_SOURCE_DIR}/include/xray_native_entries.h
+    ${CMAKE_SOURCE_DIR}/src/vm/register/xrbc_native_entries.inc.c)
 # CoreSpec is the target-neutral semantic registry introduced by Task 295.
 # Checked-in projections make reviews explicit; this build edge only verifies
 # that the registry, KAT oracle and C metadata are an exact deterministic set.
@@ -958,8 +962,7 @@ set(XRAY_STDLIB_EMBED_GENERATOR
 set(XRAY_STDLIB_EMBED_GENERATOR_MODULES
     "${CMAKE_CURRENT_SOURCE_DIR}/tools/stdlibgen/stdlibgen.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/tools/stdlibgen/provider_declarations.py"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tools/stdlibgen/provider_types.py"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tools/stdlibgen/provider_codegen.py")
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/stdlibgen/provider_types.py")
 add_custom_command(
     OUTPUT
         ${XRAY_STDLIB_EMBEDDED_SOURCE_INC}
@@ -1468,7 +1471,7 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/xray_native_link_pat
 install(FILES include/xray_native_runtime.h include/xray_native_state.h include/xray_native_array.h include/xray_native_array_slice.h
     include/xray_native_window.h
     include/xray_native_map.h include/xray_native_set.h
-    include/xray_native_pod.h include/xray_string_cursor.h include/xray_export.h
+    include/xray_native_pod.h include/xray_string_cursor.h include/xray_export.h include/xray_native_entries.h
     include/xray_native_managed.h include/xray_native_managed_root.h include/xray_native_place.h
     include/xray_native_value_image.h include/xray_native_values.h include/xray_native_string_value.h
     include/xray_native_function.h include/xray_native_task.h include/xray_native_task_array.h include/xray_native_channel.h
@@ -1939,17 +1942,6 @@ if(BUILD_TESTS)
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/stdlib/test_provider_declarations.py
     )
     set_tests_properties(test_provider_declarations PROPERTIES
-        LABELS "stdlib;metadata;provider;canonical-program;task-293;unit"
-        PROCESSORS 1
-        TIMEOUT 30
-    )
-
-    add_test(
-        NAME test_provider_codegen
-        COMMAND ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/stdlib/test_provider_codegen.py
-    )
-    set_tests_properties(test_provider_codegen PROPERTIES
         LABELS "stdlib;metadata;provider;canonical-program;task-293;unit"
         PROCESSORS 1
         TIMEOUT 30
