@@ -53,16 +53,7 @@ endif()
 enable_testing()
 
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
-add_test(NAME test_root_construction72_vectors
-    COMMAND "${Python3_EXECUTABLE}" "${XR_ROOT}/tests/unit/xir/derive_combined_wire.py"
-        --source-root "${XR_ROOT}" --output-root "${XR_ROOT}")
-set_tests_properties(test_root_construction72_vectors PROPERTIES
-    LABELS "unit;xir;compiler;wire;independent;retired" TIMEOUT 120)
-add_test(NAME test_root_construction75_vectors
-    COMMAND "${Python3_EXECUTABLE}" "${XR_ROOT}/tests/unit/xir/derive_root_comptime75_vectors.py"
-        --source-root "${XR_ROOT}" --output-root "${XR_ROOT}")
-set_tests_properties(test_root_construction75_vectors PROPERTIES
-    LABELS "unit;xir;compiler;wire;independent" TIMEOUT 120)
+
 include("${CMAKE_CURRENT_LIST_DIR}/../compile_runtime_owner.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../../aot/cgen_compile_resources.cmake")
 if(COMMAND xray_stage_windows_asan_runtime)

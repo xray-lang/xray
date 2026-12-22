@@ -1,2 +1,0 @@
-import {pure} from "./shared"
-export fn run()->i64{return await go pure(7)}

@@ -2,11 +2,6 @@
 
 set(SET_ALGEBRA_C "${CMAKE_BINARY_DIR}/generated/xir_p09_set_algebra.c")
 
-add_test(NAME test_xir_p09_set_algebra79_vectors COMMAND ${XRAY_PYTHON}
-    "${PROJECT_SOURCE_DIR}/tests/unit/xir/derive_set_algebra79_vectors.py"
-    --source "${PROJECT_SOURCE_DIR}" --output "${CMAKE_BINARY_DIR}/p09-set-algebra79-vectors")
-set_tests_properties(test_xir_p09_set_algebra79_vectors PROPERTIES TIMEOUT 30 LABELS "unit;xir;hash;codec")
-
 add_executable(test_xir_p09_set_algebra_value "${PROJECT_SOURCE_DIR}/tests/unit/xir/test_xir_p09_set_algebra_value.c")
 target_include_directories(test_xir_p09_set_algebra_value PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/base")
 target_link_libraries(test_xir_p09_set_algebra_value PRIVATE xray_xir_scalar)

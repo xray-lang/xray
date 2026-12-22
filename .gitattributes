@@ -73,9 +73,6 @@ src/shared/xprelude_source.inc.c text eol=lf
 *_gen.h  linguist-generated=true
 *_gen.c  linguist-generated=true
 
-# The preserved generated C is verified against its original byte digest.
-tests/unit/xir/test_declarations_owner/old_program27.c text eol=lf
-
 # Public output oracles bind LF bytes independently of the checkout host.
 tests/smoke/all_stdlib_imports.xr text eol=lf
 tests/fixtures/public_source_program/root.out text eol=lf
@@ -179,17 +176,14 @@ tests/diff/cases/**/*.stdin -text
 # Consumer fixtures and generated censuses are compared with exact original
 # constructor bytes.  Preserve LF on every host without weakening those checks.
 tests/unit/xir/product_consumers/fixtures/** text eol=lf
-tests/unit/xir/product_consumers/*_cases.cmake text eol=lf
 tests/unit/xir/product_consumers/source_product_*_constructors.c text eol=lf
 tests/unit/xir/product_consumers/legacy_responsibilities.json text eol=lf
-tests/unit/xir/shared_current_checked.h text eol=lf
 
 # The source fixture oracle and CTFE suffix bind the original LF bytes.
 tests/unit/xir/error_union/fixtures/error_union.xr text eol=lf
 tests/unit/xir/typed_await/fixtures/typed_await.xr text eol=lf
 
 # Owner-registry generation and checkout use the same canonical LF bytes.
-src/plan/semantic/xr_semantic_ops_gen.h text eol=lf
 src/shared/xr_semantic_owner_ids_gen.h text eol=lf
 
 # Preserve raw output oracle bytes, including NUL and explicit line endings.
@@ -222,9 +216,6 @@ tests/cli/fixtures/csv/* text eol=lf
 tests/fixtures/xir_rune_whitespace/*.chk -text
 tests/fixtures/xir_buffer_storage/*.xrc -text
 tests/fixtures/xir_move/*.chk -text
-
-# Emitter freshness compares the generator's canonical LF output byte for byte.
-src/xir/xxir_emit_literal_tables.inc.c text eol=lf
 
 # The original quoted literal oracle binds exact LF bytes.
 tests/smoke/expected/quoted_literals.txt text eol=lf

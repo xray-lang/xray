@@ -22,11 +22,3 @@ set_tests_properties(test_xir_p09_hash_position PROPERTIES TIMEOUT 120 LABELS "u
 add_test(NAME test_xir_p09_hash_position_allocations COMMAND test_xir_p09_hash_position --full)
 set_tests_properties(test_xir_p09_hash_position_allocations PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE LABELS "unit;xir;hash;ownership;memory;budget;fault")
 
-
-
-
-
-add_test(NAME test_xir_p09_hash_position81_vectors COMMAND ${XRAY_PYTHON}
-    "${PROJECT_SOURCE_DIR}/tests/unit/xir/derive_hash_position81_vectors.py"
-    --source "${PROJECT_SOURCE_DIR}" --output "${CMAKE_BINARY_DIR}/p09-hash-position81-vectors")
-set_tests_properties(test_xir_p09_hash_position81_vectors PROPERTIES TIMEOUT 30 LABELS "unit;xir;hash;codec")

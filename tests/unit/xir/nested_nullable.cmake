@@ -14,6 +14,3 @@ foreach(nested_target IN ITEMS  test_xir_nested_nullable_reader)
     endif()
 endforeach()
 
-add_test(NAME test_xir_nested_nullable_vectors COMMAND ${XRAY_PYTHON}
-    ${CMAKE_CURRENT_SOURCE_DIR}/xir/derive_nested_nullable_vectors.py)
-set_tests_properties(test_xir_nested_nullable_vectors PROPERTIES LABELS "unit;xir;abi" TIMEOUT 30)

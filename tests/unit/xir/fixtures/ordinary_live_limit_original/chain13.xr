@@ -1,2 +1,0 @@
-import "./chain14" as part
-export fn answer()->i64 { return part.answer() }

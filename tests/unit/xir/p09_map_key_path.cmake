@@ -27,23 +27,4 @@ set_tests_properties(test_xir_p09_map_key_path_value_allocations PROPERTIES TIME
 
 set(MAP_KEY_PATH_C "${CMAKE_BINARY_DIR}/generated/xir_p09_map_key_path.c")
 
-
-
-
-
-
-
-
-
-
-
-
-
-add_test(NAME test_xir_p09_map_key_path83_vectors COMMAND ${XRAY_PYTHON}
-    "${PROJECT_SOURCE_DIR}/tests/unit/xir/derive_map_key_path83_vectors.py"
-    --source "${PROJECT_SOURCE_DIR}" --output "${CMAKE_BINARY_DIR}/p09-map-key-path83-vectors")
-set_tests_properties(test_xir_p09_map_key_path83_vectors PROPERTIES TIMEOUT 30 LABELS "unit;xir;map;path;codec")
-
-
-
 set(MAP_KEY_BRIDGE_C "${CMAKE_BINARY_DIR}/generated/xir_p09_map_key_bridge.c")

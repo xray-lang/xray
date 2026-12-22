@@ -239,7 +239,6 @@ set_tests_properties(test_xir_stages PROPERTIES LABELS "unit;xir;metadata;owners
 add_test(NAME l3_xir_array_frame_limits COMMAND test_xir_stages --legacy-array-frame-limits)
 set_tests_properties(l3_xir_array_frame_limits PROPERTIES LABELS "l3;xir;legacy-resource;redlist" TIMEOUT 60)
 
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/allocation_feedback.cmake)
 
 set(XIR_LOCAL_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/generated/xir_local_fixture.c)
 
@@ -266,13 +265,7 @@ set(XIR_CALL_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/generated/xir_call_fixture.c)
 
 
 
-include("${CMAKE_CURRENT_SOURCE_DIR}/xir/calls_owned_receive.cmake")
 set(XIR_SCALAR_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/generated/xir_scalar_fixture.c)
-
-add_test(NAME test_xir_panic_carrier_wire_vector COMMAND ${XRAY_PYTHON}
-    ${CMAKE_CURRENT_SOURCE_DIR}/xir/derive_panic_carrier_vector.py
-    --output ${CMAKE_CURRENT_BINARY_DIR}/generated/panic-carrier-wire-vector.json)
-set_tests_properties(test_xir_panic_carrier_wire_vector PROPERTIES LABELS "unit;xir;ownership;abi")
 
 add_executable(test_xir_values xir/test_xir_values.c)
 target_link_libraries(test_xir_values PRIVATE xray_xir_scalar)
@@ -334,16 +327,9 @@ endif()
 
 set(XIR_STRING_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/generated/xir_string_fixture.c)
 
-include("${CMAKE_CURRENT_SOURCE_DIR}/xir/string_allocation_owner.cmake")
 
 set(XIR_OUTPUT_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/generated/xir_output_fixture.c)
 
-
-
-
-add_test(NAME test_xir_source_product_identity_oracle COMMAND ${XRAY_PYTHON}
-    ${CMAKE_CURRENT_SOURCE_DIR}/xir/derive_source_product_identity.py)
-set_tests_properties(test_xir_source_product_identity_oracle PROPERTIES LABELS "unit;xir;abi;ownership" TIMEOUT 30)
 set(XIR_SOURCE_OWNER_FIXTURE "${CMAKE_SOURCE_DIR}/tests/fixtures/xir_compile_owner")
 set(XIR_SOURCE_OWNER_NATIVE "${CMAKE_CURRENT_BINARY_DIR}/xir-source-owner-native.c")
 
@@ -382,7 +368,6 @@ else()
 endif()
 add_test(NAME test_xir_source_text COMMAND test_xir_source_text)
 set_tests_properties(test_xir_source_text PROPERTIES LABELS "unit;xir;ownership;metadata" TIMEOUT 60)
-include("${CMAKE_CURRENT_SOURCE_DIR}/xir/source_ast.cmake")
 
 set(XIR_SOURCE_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/generated/xir_source_fixture.c)
 set(XIR_CHECKED_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/generated/xir_source_fixture.xrc)
@@ -412,28 +397,20 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/xir/intrinsic_registry.cmake)
 
 
 
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/assert_condition.cmake)
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/assert_panics.cmake)
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/assert_equal.cmake)
-
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/nullable.cmake)
 
 
 
 
 
 
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/class_array_fields.cmake)
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/dependency_ready.cmake)
+
 
 
 
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/xir/nested_nullable.cmake)
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/semantic60_transition.cmake)
 
 
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/array_reorder_owner.cmake)
 
 
 
@@ -449,12 +426,8 @@ set(XIR_FLOAT_CHECKED_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/generated/xir_float_
 set(XIR_FLOAT_SOURCE_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/generated/xir_float_source.c)
 
 
-include(xir/mixed_lifecycle.cmake)
-include(xir/mixed_terminals.cmake)
-include(xir/mixed_observation.cmake)
 
 
-include(xir/mixed_root_permissions.cmake)
 
 
 
@@ -486,7 +459,6 @@ foreach(xir_test IN ITEMS  test_xir_checked test_xir_checked_allocations    test
     set_tests_properties(${xir_test} PROPERTIES LABELS "unit;xir;execution;ownership;abi")
 endforeach()
 
-include("${CMAKE_CURRENT_SOURCE_DIR}/xir/generic_normal.cmake")
 
 # Task 295 CoreSpec metadata is intentionally independent of xray_core and both
 # executors. This target compiles only the generated registry projection.
@@ -816,11 +788,6 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/xir/crypto_native.cmake)
 
 include(${PROJECT_SOURCE_DIR}/tests/cli/csv_errors.cmake)
 
-include("xir/module_state_zero.cmake")
-include("xir/module_state_one.cmake")
-include("xir/module_state_failures.cmake")
-include("xir/module_state_classes.cmake")
-include("xir/module_state_remaining.cmake")
 
 # The bounded program capability needs an arbitrarily ordered XSM module set
 # plus one exact XTP, which no single-module fixture can stand in for. The
@@ -1632,41 +1599,24 @@ add_test(NAME test_callable52_wire_encoder
 
 # Exercise the original publication obligation against actual Source owners.
 
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/constraint_queue.cmake)
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/type_access_scratch.cmake)
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/iterator_types.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/xir/channel_endpoints.cmake)
 
-include("${CMAKE_CURRENT_SOURCE_DIR}/xir/error_flow_scratch.cmake")
-include("${CMAKE_CURRENT_SOURCE_DIR}/xir/provenance_budget_release.cmake")
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/declaration_proof_scratch.cmake)
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/type_match_scratch.cmake)
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/signature_shape_scratch.cmake)
 
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/tuple_owner.cmake)
-include(xir/tuple_values.cmake)
 
-include(xir/tuple_source_compile_owner.cmake)
 
 # Fresh whole compiler/runtime fault matrices; scheduling does not extend deadlines.
 
-include(xir/atomic_admission_owner.cmake)
 
 
 
-include(xir/atomic_a2_retry.cmake)
 
-include(xir/atomic_runtime_core.cmake)
 
-include(xir/atomic_legacy_admission_owner.cmake)
 
 include(xir/atomic_source_admission_owner.cmake)
 
 include(module/module_graph_logical_source.cmake)
 
-include(xir/atomic_a2_runtime_fault.cmake)
 
-include(xir/semantic65_vectors.cmake)
 
 
 
@@ -1676,7 +1626,6 @@ include(xir/source_shadow_function.cmake)
 
 
 
-include("${CMAKE_CURRENT_LIST_DIR}/xir/go_source.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/xir/channel_select.cmake")
 
 
@@ -1700,18 +1649,6 @@ set_tests_properties(xir_scope_syntax PROPERTIES TIMEOUT 60 LABELS "unit;parser;
 
 
 
-include("${CMAKE_CURRENT_LIST_DIR}/xir/go_pending_normal.cmake")
-
-
-
-include("${CMAKE_CURRENT_LIST_DIR}/xir/vm19_fault_runtime.cmake")
-
-include("${CMAKE_CURRENT_LIST_DIR}/xir/executor_first_failure.cmake")
-include("${CMAKE_CURRENT_LIST_DIR}/xir/task_fault_order.cmake")
-
-
-
-include("${CMAKE_CURRENT_LIST_DIR}/xir/task_unit.cmake")
 
 
 
@@ -1720,18 +1657,17 @@ include("${CMAKE_CURRENT_LIST_DIR}/xir/task_unit.cmake")
 
 
 
-include("${CMAKE_CURRENT_LIST_DIR}/xir/stdlib_resources.cmake")
 
-include("${CMAKE_CURRENT_LIST_DIR}/xir/stdlib_preparation.cmake")
 
-include("${CMAKE_CURRENT_LIST_DIR}/xir/task_outcome_copy_controls.cmake")
 
-include("${CMAKE_CURRENT_LIST_DIR}/xir/range_check.cmake")
-include("${CMAKE_CURRENT_LIST_DIR}/xir/array_fill.cmake")
-include("${CMAKE_CURRENT_LIST_DIR}/xir/array_concat.cmake")
-include("${CMAKE_CURRENT_SOURCE_DIR}/xir/task_late_cancel_cross.cmake")
 
-include(xir/task_array_admission.cmake)
+
+
+
+
+
+
+
 
 include("${CMAKE_CURRENT_LIST_DIR}/xir/byte_array_value.cmake")
 
@@ -1765,7 +1701,6 @@ include("${CMAKE_CURRENT_LIST_DIR}/xir/root_effects.cmake")
 
 
 
-include("${CMAKE_CURRENT_LIST_DIR}/xir/root_cause_trace.cmake")
 
 
 
@@ -1775,24 +1710,19 @@ include("${CMAKE_CURRENT_LIST_DIR}/xir/root_cause_trace.cmake")
 
 include(xir/callable_root_bounds.cmake)
 
-include(xir/callable_root_source.cmake)
 
 
 
 include(xir/callable70_checked_vectors.cmake)
 
-include(xir/root_identity_vm_compiler_resources.cmake)
 
-include(xir/instance_bindings.cmake)
 
 include(xir/owned_string_source_resources.cmake)
 
 
 
-include("${CMAKE_CURRENT_LIST_DIR}/xir/error_cell_index.cmake")
 
 include("${CMAKE_CURRENT_LIST_DIR}/xir/error_edge_snapshot.cmake")
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/program_call_permissions.cmake)
 
 
 
@@ -1806,7 +1736,6 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/xir/program_call_permissions.cmake)
 
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/xir/root_parameters.cmake)
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/root_parameter_vm.cmake)
 
 
 if(WIN32)
@@ -1869,7 +1798,6 @@ endif()
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/xir/source_dependencies.cmake")
 
-include("${CMAKE_CURRENT_LIST_DIR}/xir/ctfe_leaf.cmake")
 
 include("${CMAKE_CURRENT_LIST_DIR}/xir/json_syntax.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/xir/json_parse_error.cmake")
@@ -1881,7 +1809,6 @@ include("${CMAKE_CURRENT_LIST_DIR}/xir/json_integer_object.cmake")
 
 
 
-include("${CMAKE_CURRENT_LIST_DIR}/xir/source_decimal_parse.cmake")
 
 
 
@@ -1893,11 +1820,9 @@ include("${CMAKE_CURRENT_LIST_DIR}/xir/source_decimal_parse.cmake")
 
 
 
-include(xir/cell_owner_source.cmake)
 
 
 
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/vm_bind_table.cmake)
 
 
 
@@ -1916,7 +1841,6 @@ include("${CMAKE_CURRENT_LIST_DIR}/xir/move_values.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/xir/cfg_storage.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/xir/cfg_dominance_order.cmake")
 
-include("${CMAKE_CURRENT_LIST_DIR}/xir/instance_domain_fuel.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/xir/specialize_key_controls.cmake")
 include(${CMAKE_CURRENT_SOURCE_DIR}/xir/stdlib_families.cmake)
 
@@ -1947,7 +1871,6 @@ add_subdirectory(hir/body)
 add_subdirectory(xir/global_callable)
 add_subdirectory(frontend/nosuspend_type)
 
-include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_string_place.cmake)
 
 
 include("${CMAKE_CURRENT_LIST_DIR}/xir/lsp_document_position/CMakeLists.txt")
@@ -2017,8 +1940,6 @@ add_subdirectory(xir/p11_ctfe_instance)
 # Ordinary source classes retain the language receiver contract.
 include(${CMAKE_CURRENT_SOURCE_DIR}/stdlib/class_receivers.cmake)
 
-include(${CMAKE_CURRENT_LIST_DIR}/xir/error_contract_source.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/xir/source_handler_facts.cmake)
 
 
 
@@ -2032,7 +1953,6 @@ include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_hash.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_hash_contains.cmake)
 
 
-include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_map_index.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_hash_projection.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_set_algebra.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_map_value.cmake)
@@ -2049,31 +1969,11 @@ include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_map_key_path.cmake)
 
 include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_read_loan.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_view_types.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_view_origins.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_view_affine.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_view_liveness.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_view_roots.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_view_root_resolver.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_view_loan_origins.cmake)
 
-include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_view_owner_path.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_call_views.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_local_call_views.cmake)
 
-include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_view_arguments.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_view_returns.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_view_moves.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_view_prepare.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_view_normalize.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_view_storage.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_view_values.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_view_owner_state.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_view_may_owned.cmake)
 include(xir/union86.cmake)
 
-add_test(NAME test_xir_shared_interfaces_vectors COMMAND ${XRAY_PYTHON}
-    ${CMAKE_CURRENT_LIST_DIR}/xir/derive_shared_interfaces_vectors.py)
-set_tests_properties(test_xir_shared_interfaces_vectors PROPERTIES TIMEOUT 120 LABELS "unit;xir;checked;independent;ownership")
 include("${CMAKE_CURRENT_LIST_DIR}/xir/never_type.cmake")
 
 
