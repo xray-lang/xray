@@ -1,4 +1,14 @@
 {
+  "lazy_owners": {
+    "exit": 0,
+    "stdout": "ready\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_iterator_rune_new((const": 1,
+      "xrt_native_generator_scalars_new(false,": 1,
+      "->status != XRT_STATUS_OK": 0
+    }
+  },
   "bool_params": {"exit": 0, "stdout": "20\n25\n0:1\n0:3\n2:1\n2:3\n", "stderr": ""},
   "consumer_panic": {"exit": 1, "stdout": "5\nresumed 0\n10\nresumed 1\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
   "early_exit": {"exit": 0, "stdout": "take 0\nafter 0\ntake 1\nafter 1\nafter 0\nafter 1\nafter 2\nafter 3\n4\nafter 0\nafter 1\nafter 2\nafter 3\nafter 4\nafter 5\nafter 6\nafter 7\nafter 8\nafter 9\nfinished\n-1\n", "stderr": ""},

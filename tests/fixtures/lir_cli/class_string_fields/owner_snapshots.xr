@@ -1,0 +1,34 @@
+final class Entry {
+    const name: string
+    init(name: string) { this.name = name }
+}
+
+final class Shelf {
+    item: Entry
+    spare: Entry?
+    label: string?
+    values: Array<i64>
+    init(item: Entry, name: string, values: Array<i64>) {
+        this.item = item
+        this.spare = item
+        this.label = name
+        this.values = values
+    }
+}
+
+fn snapshots(name: string) {
+    const shelf = Shelf(Entry(name), name, [17, 42])
+    const item = shelf.item
+    const spare = shelf.spare
+    const label = shelf.label
+    const before = shelf.values
+    shelf.spare = null
+    shelf.label = null
+    shelf.values[0] = 99
+    print(item.name)
+    print(spare!.name)
+    print(label!)
+    print(before[0])
+    print(shelf.values[0])
+}
+snapshots("kept")

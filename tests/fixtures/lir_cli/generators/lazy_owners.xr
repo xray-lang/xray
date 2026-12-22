@@ -1,0 +1,10 @@
+fn values(n: i64) -> Iterator<i64> {
+    print("resumed")
+    yield n
+}
+fn prepare(text: string) {
+    const runes = text.runes()
+    const numbers = values(42)
+    print("ready")
+}
+prepare("test")

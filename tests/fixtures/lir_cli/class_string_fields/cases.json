@@ -1,4 +1,18 @@
 {
+  "owner_snapshots": {
+    "exit": 0,
+    "stdout": "kept\nkept\nkept\n17\n99\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_class_create(&": 2,
+      "xrt_native_class_reference_field_copy(&": 1,
+      "xrt_native_class_optional_reference_copy(&": 1,
+      "xrt_native_class_string_field_copy(&": 1,
+      "xrt_native_class_array_field_copy(&": 2,
+      "->status != XRT_STATUS_OK": 0,
+      "xrl_pending:": 0
+    }
+  },
   "map_field": {
     "exit": 0,
     "stdout": "initial\ninitial\ntrue\nreplacement\nsnapshot\nsource\nsnapshot\n",
