@@ -27,6 +27,22 @@ static MulticastOption option(xr_socket_t descriptor, int name) {
     return value;
 }
 
+#ifdef XR_OS_MACOS
+/* macOS asks its user before a program may send to the local network, and an
+ * unattended host may have no route for a group. The loopback interface needs
+ * neither. Leaving the default interface proves that the bind had joined it. */
+static void move_to_loopback(xr_socket_t descriptor, const char *group) {
+    struct ip_mreq membership = {0};
+    CHECK(inet_pton(AF_INET, group, &membership.imr_multiaddr) == 1);
+    CHECK(setsockopt(descriptor, IPPROTO_IP, IP_DROP_MEMBERSHIP, &membership, sizeof(membership)) == 0);
+    CHECK(setsockopt(descriptor, IPPROTO_IP, IP_DROP_MEMBERSHIP, &membership, sizeof(membership)) != 0);
+    membership.imr_interface.s_addr = htonl(INADDR_LOOPBACK);
+    CHECK(setsockopt(descriptor, IPPROTO_IP, IP_ADD_MEMBERSHIP, &membership, sizeof(membership)) == 0);
+    CHECK(setsockopt(descriptor, IPPROTO_IP, IP_MULTICAST_IF, &membership.imr_interface,
+        sizeof(membership.imr_interface)) == 0);
+}
+#endif
+
 static bool send_loopback(const char *literal) {
     xr_socket_t reader = XR_INVALID_SOCKET, writer = XR_INVALID_SOCKET;
     if (!xr_os_udp_bind(0, literal, &reader)) return false;
@@ -152,10 +168,16 @@ int main(void) {
     CHECK(xr_os_udp_multicast_bind(group, port, 17, true, &reader));
     CHECK(option(reader, IP_MULTICAST_TTL) == 17 && option(reader, IP_MULTICAST_LOOP) == 1);
 
+#ifdef XR_OS_MACOS
+    move_to_loopback(reader, group);
+    move_to_loopback(writer, group);
+#endif
     CHECK(xr_os_udp_destination(group, port, &destination));
     const uint8_t packet[] = {0, 'u', 'd', 'p'};
     int error = 0;
-    CHECK(xr_os_udp_send(writer, &destination, packet, sizeof(packet), &error) == (ssize_t)sizeof(packet) && error == 0);
+    const ssize_t sent = xr_os_udp_send(writer, &destination, packet, sizeof(packet), &error);
+    if (sent != (ssize_t)sizeof(packet) || error) fprintf(stderr, "multicast send: error %d\n", error);
+    CHECK(sent == (ssize_t)sizeof(packet) && error == 0);
     char received[sizeof(packet)] = {0};
     CHECK(xr_recv_timeout(reader, received, sizeof(received), 1500) == (ssize_t)sizeof(received));
     CHECK(memcmp(received, packet, sizeof(received)) == 0);
