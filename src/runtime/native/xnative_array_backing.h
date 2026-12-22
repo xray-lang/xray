@@ -114,8 +114,6 @@ XR_FUNC XrtManagedStatus xrt_array_backing_growth_capacity(size_t prefix, size_t
  * same-kind COW candidate and does not modify the source or any of its owners. */
 XR_FUNC XrtManagedStatus xrt_array_backing_copy_create(
     const XrtBackingTypes *, XrtBackingArrayKind, const XrtArrayBacking *, size_t capacity, XrtManagedHeader **empty);
-XR_FUNC XrtManagedStatus xrt_array_backing_append_bytes_create(const XrtBackingTypes *,
-    const XrtManagedHeader *prefix, const XrtManagedHeader *suffix, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_array_backing_capacity(const XrtManagedHeader *, XrtBackingArrayKind, int64_t *);
 /* Produce one owned candidate in a true-empty output. The source remains live
  * and unchanged through both the reuse and allocation paths. */

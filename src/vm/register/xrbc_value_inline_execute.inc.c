@@ -376,6 +376,13 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
                     xrt_fatal_byte_repeat(status, source);
                     return status;
                 }
+                const XrLirValueHome *input = rbc_value_home(activation->code, access.other);
+                if (class_push && member->kind == XRT_VALUE_ARRAY_U8 && input && input->type) {
+                    const XrtManagedHeader *bytes = NULL;
+                    status = rbc_value_array_borrow(stack, activation, access.other, &bytes);
+                    return status == XRT_MANAGED_OK ?
+                        xrt_class_array_field_append_bytes(&field_access, types, bytes) : status;
+                }
                 if (member->kind==XRT_VALUE_ARRAY_STRING) {
                     const XrtStringBacking *item=NULL;
                     status=rbc_value_string_borrow(activation,access.other,&item);

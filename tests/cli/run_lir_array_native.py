@@ -45,7 +45,7 @@ def main() -> None:
              "class_recursive_read", "enum_dynamic_read_aggregate",
              "record_array_push", "record_array_last_read", "record_array_siblings", "reject_bool", "module_compact_arrays", "reject_bool_ref_replace", "array_record_owners", "array_recursive_sum_elements", "array_sum_elements", "array_sum_push",
              "array_enum_matrix", "array_enum_join",
-             "byte_copy_before_write", "byte_bulk_append", "byte_repeat_from", "byte_repeat_field", "panic_byte_repeat_field_range",
+             "byte_copy_before_write", "byte_bulk_append", "byte_append_in_place", "byte_repeat_from", "byte_repeat_field", "panic_byte_repeat_field_range",
              "class_byte_array_field", "record_byte_array_field", "class_readonly_scalar_array_field", "class_mutable_f64_array_field", "class_owned_class_field", "class_scalar_field", "class_i64_ref_call", "panic_class_i64_ref_call", "large", "large_string",
              "class_field_copy_ref_local", "class_unit_ref_call", "panic_class_unit_ref_call",
              "array_push", "byte_array_append_safe", "array_capacity_reserve", "panic_array_reserve_negative", "panic_array_with_capacity_negative", "array_borrowed_formal_binding", "buffered_writer_bytes",

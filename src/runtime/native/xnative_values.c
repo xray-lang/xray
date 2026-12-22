@@ -2736,6 +2736,15 @@ XRAY_API void xrt_native_class_array_field_repeat_bytes(const XrtNativeClassFiel
     xrt_fatal_byte_repeat(status, source);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
 }
+XRAY_API void xrt_native_class_array_field_append_bytes(const XrtNativeClassField *field,
+    const XrtManagedHeader *bytes, uint32_t source) {
+    XrtClassFieldAccess access = {0};
+    const XrtBackingTypes *types = NULL;
+    XrtManagedStatus status = native_class_array_edit(xrt_value_root_current(source), field, &access, &types);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_class_array_field_append_bytes(&access, types, bytes);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
+}
 XRAY_API void xrt_native_class_array_field_push_string(const XrtNativeClassField *field,
     const XrtStringBacking *item, uint32_t source) {
     XrtClassFieldAccess access = {0};
@@ -3336,16 +3345,6 @@ XRAY_API XrtManagedHeader *xrt_native_array_reserve(const XrtManagedHeader *arra
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id),&types);
     XrtManagedHeader *made = NULL;
     if (status == XRT_MANAGED_OK) status = xrt_array_backing_reserve_create(types,kind,array,capacity,&made);
-    native_status_failure(status, source_id);
-    return made;
-}
-XRAY_API XrtManagedHeader *xrt_native_array_append_bytes(
-    const XrtManagedHeader *prefix, const XrtManagedHeader *suffix, uint32_t source_id) {
-    const XrtBackingTypes *types = NULL;
-    XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
-    XrtManagedHeader *made = NULL;
-    if (status == XRT_MANAGED_OK)
-        status = xrt_array_backing_append_bytes_create(types, prefix, suffix, &made);
     native_status_failure(status, source_id);
     return made;
 }

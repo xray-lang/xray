@@ -46,7 +46,7 @@ static inline bool xr_lir_class_array_set_element_supported(XrLirType element) {
 
 static inline bool xr_lir_array_binding_update(XrLirArrayOperation operation) {
     return operation == XR_LIR_ARRAY_OP_SET || operation == XR_LIR_ARRAY_OP_PUSH ||
-        operation == XR_LIR_ARRAY_OP_RANDOM_BYTES;
+        operation == XR_LIR_ARRAY_OP_RANDOM_BYTES || operation == XR_LIR_ARRAY_OP_APPEND_BYTES;
 }
 
 typedef struct XrLirArrayIntrinsic {

@@ -178,6 +178,8 @@ XRAY_API void xrt_native_class_array_field_repeat_bytes(const XrtNativeClassFiel
     int64_t distance, int64_t count, uint32_t source);
 XRAY_API XrtArrayI64Shift xrt_native_class_array_field_shift_i64(const XrtNativeClassField *, uint32_t source_id);
 XRAY_API XrtManagedStatus xrt_native_class_array_field_push_checked(const XrtNativeClassField *, int64_t item);
+XRAY_API void xrt_native_class_array_field_append_bytes(const XrtNativeClassField *,
+    const XrtManagedHeader *bytes, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_push_string(const XrtNativeClassField *,
     const XrtStringBacking *item, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_push_row(const XrtNativeClassField *,

@@ -1,0 +1,80 @@
+import encoding
+
+// Every receiver below owns its Array alone, so a run of appends takes linear
+// time. Copying the receiver once per append would exceed the test's limit.
+const total = 262144
+const word: Array<u8> = [1, 2, 3, 4, 5, 6, 7, 8]
+var collected: Array<u8> = []
+
+final class Sink {
+    bytes: Array<u8>
+
+    init() { this.bytes = [] }
+
+    write(data: Slice<u8>) { this.bytes.appendFrom(data) }
+
+}
+
+final class Outer {
+    inner: Sink
+
+    init(inner: Sink) { this.inner = inner }
+
+    write(data: Slice<u8>) { this.inner.bytes.appendFrom(data) }
+}
+
+struct Packet {
+    tag: i64
+    body: Array<u8>
+}
+
+fn appendTo(target: ref Array<u8>, data: Slice<u8>) {
+    target.appendFrom(data)
+}
+
+fn hex(data: Array<u8>) -> string { return encoding.hexEncode(data[:]) }
+
+fn scale() {
+    var local: Array<u8> = []
+    var lent: Array<u8> = []
+    const sink = Sink()
+    for (_ in 0..total) {
+        local.appendFrom(word[:])
+        appendTo(ref lent, word[:])
+        sink.write(word[:])
+        collected.appendFrom(word[:])
+    }
+    print(len(local), len(lent), len(sink.bytes), len(collected))
+    print(local == lent, sink.bytes == collected, local[total * 8 - 1], collected[total * 8 - 2])
+}
+
+fn snapshots() {
+    const sink = Sink()
+    const outer = Outer(sink)
+    sink.write(word[0:2])
+    const before = sink.bytes
+    outer.write(word[2:4])
+    print(hex(before), hex(sink.bytes))
+
+    var packet = Packet{tag: 5, body: [1]}
+    const kept = packet
+    packet.body.appendFrom(word[6:8])
+    const body = packet.body
+    packet.body.appendFrom(body[:])
+    print(packet.tag, hex(kept.body), hex(packet.body))
+
+    var chained: Array<u8> = [1]
+    const first = chained.appendFrom(word[1:2])
+    const second = chained.appendFrom(chained[:])
+    chained.push(9)
+    print(hex(first), hex(second), hex(chained))
+
+    var branch: Array<u8> = []
+    for (i in 0..4) {
+        if (i % 2 == 0) { branch.appendFrom(word[i:i + 1]) } else { branch.push(0) }
+    }
+    print(hex(branch))
+}
+
+scale()
+snapshots()

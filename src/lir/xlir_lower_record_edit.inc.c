@@ -149,13 +149,13 @@ static bool lower_record_publish(LowerFunction *f, uint32_t block, const XrXirIn
 }
 
 static bool lower_record_array_push(LowerFunction *f, uint32_t block, XrLirType element,
-    XrLirValue *array, XrLirValue *updated) {
+    XrLirArrayOperation operation, XrLirValue *array, XrLirValue *updated) {
     Lower *c = f->owner;
-    if (!f->has_frontier && xr_lir_array_holdable(element))
+    if (!f->has_frontier && operation == XR_LIR_ARRAY_OP_PUSH && xr_lir_array_holdable(element))
         return lower_array_held_write(f, block, array, 2, true, updated);
     uint32_t intrinsic = 0;
     if (!lower_build(c, xr_lir_array_mutator(c->module, element, XR_LIR_ARRAY_CELL,
-        XR_LIR_ARRAY_OP_PUSH, &intrinsic))) return false;
+        operation, &intrinsic))) return false;
     XrLirInstruction cell = {.op=XR_LIR_CELL_NEW,.type=XR_LIR_ARRAY_CELL,
         .operand_count=1,.operands=array,.source=lower_source(c)};
     XrLirValue args[2] = {{0}};
@@ -183,7 +183,9 @@ static bool lower_record_edit_instruction(LowerFunction *f, uint32_t block, uint
         return true;
     }
     *handled = false;
-    bool pushing = op->op == XR_XIR_ARRAY_PUSH;
+    bool pushing = xr_xir_op_appends(op->op);
+    XrLirArrayOperation operation = op->op == XR_XIR_BYTE_ARRAY_APPEND ?
+        XR_LIR_ARRAY_OP_APPEND_BYTES : XR_LIR_ARRAY_OP_PUSH;
     if (!pushing && op->op != XR_XIR_PLACE_READ && op->op != XR_XIR_PLACE_WRITE) return true;
     const XrXirInstruction *path[LOWER_RECORD_PATH_LIMIT];
     uint32_t depth = 0;
@@ -229,7 +231,7 @@ static bool lower_record_edit_instruction(LowerFunction *f, uint32_t block, uint
                     lower_record_publish(f, block, root, reference, value);
             }
         }
-        if (!lower_record_array_push(f, block, element, leaf, &value)) return false;
+        if (!lower_record_array_push(f, block, element, operation, leaf, &value)) return false;
     }
     for (uint32_t n = 0; n < depth; ++n) {
         XrLirType parent = lower_type(c, n + 1 == depth ? root->type : path[n + 1]->type);

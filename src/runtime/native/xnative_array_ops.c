@@ -17,6 +17,7 @@
 #include "base/xchecks.h"
 #include "os/os_random.h"
 #include "shared/xr_byte_compare_core.h"
+#include "shared/xr_byte_array_append_core.h"
 #include "shared/xr_byte_array_repeat_core.h"
 #include "shared/xr_float_to_decimal.h"
 #include "shared/xr_text_kernel.h"
@@ -55,6 +56,14 @@ static XrtManagedStatus array_update_check(const XrtArrayBacking *array,
         if (count > INT32_MAX || array->length > (size_t)(INT32_MAX - count))
             return XRT_MANAGED_OVERFLOW;
         *length = array->length + (size_t)count;
+        return XRT_MANAGED_OK;
+    }
+    if (update->operation == XRT_ARRAY_UPDATE_APPEND_BYTES) {
+        XRT_PROVEN(update->index == 0 && xrt_backing_array_matches(update->item.value.bytes, XRT_BACKING_ARRAY_U8),
+            "a byte append joins two byte Arrays");
+        size_t count = ((const XrtArrayBacking *)update->item.value.bytes)->length;
+        if (count > (size_t)INT32_MAX || array->length > (size_t)INT32_MAX - count) return XRT_MANAGED_OVERFLOW;
+        *length = array->length + count;
         return XRT_MANAGED_OK;
     }
     if (update->operation == XRT_ARRAY_UPDATE_RANDOM_BYTES) {
@@ -110,6 +119,15 @@ static void array_repeat_bytes(XrtArrayBacking *array, size_t prefix, const XrtA
         update->index, update->item.value.i64, NULL, NULL);
     XR_CHECK(result.status == XR_BYTE_ARRAY_REPEAT_OK, "checked repeat range fits the backing");
 }
+/* Both byte extents fit the capacity. The source may be the Array itself. */
+static void array_append_bytes(XrtArrayBacking *array, size_t prefix, const XrtArrayUpdate *update) {
+    const XrtArrayBacking *source = (const XrtArrayBacking *)update->item.value.bytes;
+    XrByteArrayAppendView view = {array->elements, (int64_t)prefix, (int64_t)array->capacity,
+        XR_ELEM_U8, true, array};
+    XrByteArrayAppendResult result = xr_byte_array_append_core(&view, source->elements,
+        (int64_t)source->length, XR_ELEM_U8, source, NULL, NULL);
+    XR_CHECK(result.status == XR_BYTE_ARRAY_APPEND_OK, "checked append bytes fit the backing");
+}
 static XrtManagedStatus array_finish(XrtManagedPending *pending, XrtManagedStatus status, XrtManagedHeader **empty) {
     if (status == XRT_MANAGED_OK) status = xrt_managed_commit(pending, empty);
     if (status != XRT_MANAGED_OK) xrt_managed_abort(pending);
@@ -135,13 +153,14 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_try_update(XrtArrayBacking *array,
         }
         return XRT_MANAGED_OK;
     }
-    if (update->operation == XRT_ARRAY_UPDATE_REPEAT_BYTES) {
+    if (update->operation == XRT_ARRAY_UPDATE_REPEAT_BYTES || update->operation == XRT_ARRAY_UPDATE_APPEND_BYTES) {
         if (length == array->length) {
             *applied = true;
             return XRT_MANAGED_OK;
         }
         if (length <= array->capacity && xr_signed_rc_unique(&array->managed.references)) {
-            array_repeat_bytes(array, array->length, update);
+            if (update->operation == XRT_ARRAY_UPDATE_APPEND_BYTES) array_append_bytes(array, array->length, update);
+            else array_repeat_bytes(array, array->length, update);
             array->length = length;
             *applied = true;
         }
@@ -199,6 +218,7 @@ static XrtManagedStatus array_update_create(const XrtBackingTypes *types, const 
          * cross to the still-private replacement. */
         memcpy(array->elements, source->elements, source->length * stride);
         if (update->operation == XRT_ARRAY_UPDATE_REPEAT_BYTES) array_repeat_bytes(array, source->length, update);
+        else if (update->operation == XRT_ARRAY_UPDATE_APPEND_BYTES) array_append_bytes(array, source->length, update);
         else if (changed != SIZE_MAX) array_store_scalar(array->elements + changed * stride, &update->item);
     }
     if (status == XRT_MANAGED_OK) array->length = length;

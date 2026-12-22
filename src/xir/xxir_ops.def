@@ -228,7 +228,7 @@ XR_XIR_OP(FIXED_ARRAY_LEN,7,I64,1,0,0)
 XR_XIR_OP(CHANNEL_SELECT,7,OWNED,0,0,0)
 /* Class method selection requires the complete owned inheritance proof. */
 XR_XIR_OP(CLASS_METHOD_REF,7,VALUE,1,0,0)
-XR_XIR_OP(BYTE_ARRAY_APPEND,7,ARRAY,2,0,0)
+XR_XIR_OP(BYTE_ARRAY_APPEND,7,UNIT,2,0,0)
 XR_XIR_OP(BYTE_ARRAY_REPEAT,7,ARRAY,0,0,0)
 
 /* Static typed injection; no Storage-stage or executable carrier yet. */

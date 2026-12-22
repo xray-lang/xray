@@ -276,8 +276,9 @@ XR_FUNC bool xr_lir_internal_array_intrinsic_valid(const XrLirModule *m, const X
             entry->parameters[1] == XR_LIR_ARRAY && entry->result == XR_LIR_I1 &&
             element == XR_LIR_U8 && shape->parameter_elements[1] == XR_LIR_U8;
     case XR_LIR_ARRAY_OP_APPEND_BYTES:
-        return entry->parameter_count == 2 && entry->parameters[0] == XR_LIR_ARRAY &&
-            entry->parameters[1] == XR_LIR_ARRAY && entry->result == XR_LIR_ARRAY &&
+        return entry->parameter_count == 2 &&
+            (entry->parameters[0] == XR_LIR_ARRAY_CELL || entry->parameters[0] == XR_LIR_ARRAY_REF) &&
+            entry->parameters[1] == XR_LIR_ARRAY && entry->result == XR_LIR_UNIT &&
             element == XR_LIR_U8 && shape->parameter_elements[0] == XR_LIR_U8 &&
             shape->parameter_elements[1] == XR_LIR_U8;
     case XR_LIR_ARRAY_OP_REPEAT_BYTES:
@@ -306,7 +307,7 @@ XR_FUNC XrLirStatus xr_lir_set_array_intrinsic(XrLirModule *m,
     bool inline_array = family == UINT32_MAX;
     uint32_t *operation_id = input->operation == XR_LIR_ARRAY_OP_RANDOM_BYTES ? &m->array_ref_random_bytes :
         input->operation == XR_LIR_ARRAY_OP_TIMING_EQUAL ? &m->array_u8_timing_equal :
-        input->operation == XR_LIR_ARRAY_OP_APPEND_BYTES ? &m->array_u8_append_bytes :
+        input->operation == XR_LIR_ARRAY_OP_APPEND_BYTES ? &m->array_u8_append_bytes[reference] :
         input->operation == XR_LIR_ARRAY_OP_REPEAT_BYTES ? &m->array_u8_repeat_bytes :
         inline_array ? &m->types[element - XR_LIR_TYPE_COUNT].inline_array_operations[xr_lir_inline_array_slot(input->operation)] :
         reference ? &m->array_ref_operations[family][(uint32_t)input->operation - XR_LIR_ARRAY_OP_SET] :
@@ -340,7 +341,7 @@ XR_FUNC XrLirStatus xr_lir_array_operation(const XrLirModule *m, XrLirType eleme
         operation == XR_LIR_ARRAY_OP_REPEAT_BYTES) {
         if (element != XR_LIR_U8) return XR_LIR_UNSUPPORTED;
         *id = operation == XR_LIR_ARRAY_OP_TIMING_EQUAL ? m->array_u8_timing_equal :
-            operation == XR_LIR_ARRAY_OP_APPEND_BYTES ? m->array_u8_append_bytes : m->array_u8_repeat_bytes;
+            operation == XR_LIR_ARRAY_OP_APPEND_BYTES ? m->array_u8_append_bytes[0] : m->array_u8_repeat_bytes;
         return *id ? XR_LIR_OK : XR_LIR_UNSUPPORTED;
     }
     uint32_t family = xr_lir_internal_array_family(element);
@@ -360,9 +361,10 @@ XR_FUNC XrLirStatus xr_lir_array_mutator(const XrLirModule *m, XrLirType element
     if (!id || !m || m->failure != XR_LIR_OK || !xr_lir_internal_array_element(m, element) ||
         (receiver != XR_LIR_ARRAY_CELL && receiver != XR_LIR_ARRAY_REF) ||
         !xr_lir_array_binding_update(operation)) return XR_LIR_INVALID_ARGUMENT;
-    if (operation == XR_LIR_ARRAY_OP_RANDOM_BYTES) {
+    if (operation == XR_LIR_ARRAY_OP_RANDOM_BYTES ||
+        (operation == XR_LIR_ARRAY_OP_APPEND_BYTES && receiver == XR_LIR_ARRAY_REF)) {
         if (receiver != XR_LIR_ARRAY_REF || element != XR_LIR_U8) return XR_LIR_UNSUPPORTED;
-        *id = m->array_ref_random_bytes;
+        *id = operation == XR_LIR_ARRAY_OP_RANDOM_BYTES ? m->array_ref_random_bytes : m->array_u8_append_bytes[1];
         return *id ? XR_LIR_OK : XR_LIR_UNSUPPORTED;
     }
     if (receiver == XR_LIR_ARRAY_CELL) return xr_lir_array_operation(m, element, operation, id);
@@ -416,7 +418,8 @@ static void lir_array_catalog_signature(const XrLirModule *m, LirArrayCatalogRow
     case XR_LIR_ARRAY_OP_TIMING_EQUAL:
         arity = 2; parameters[1] = XR_LIR_ARRAY; shapes[1] = element; result = XR_LIR_I1; break;
     case XR_LIR_ARRAY_OP_APPEND_BYTES:
-        arity = 2; parameters[1] = XR_LIR_ARRAY; shapes[1] = element; result = XR_LIR_ARRAY; break;
+        arity = 2; parameters[0] = reference ? XR_LIR_ARRAY_REF : XR_LIR_ARRAY_CELL;
+        parameters[1] = XR_LIR_ARRAY; shapes[1] = element; break;
     case XR_LIR_ARRAY_OP_REPEAT_BYTES:
         arity = 3; parameters[1] = XR_LIR_I64; parameters[2] = XR_LIR_I64; result = XR_LIR_ARRAY; break;
     case XR_LIR_ARRAY_OP_RANDOM_BYTES:
@@ -507,12 +510,15 @@ static XrLirStatus lir_array_catalog(XrLirModule *m, const XrLirRegistry *extra)
     for (uint32_t i = 0; i < catalog; ++i) {
         while (used[next]) ++next;
         used[next] = 1;
-        if (i >= XR_LIR_ARRAY_CATALOG_COUNT - 4) {
+        if (i >= XR_LIR_ARRAY_CATALOG_COUNT - XR_LIR_ARRAY_BYTE_ROWS) {
             static const XrLirArrayOperation bytes[] = {XR_LIR_ARRAY_OP_COPY_STRING_BYTES,
-                XR_LIR_ARRAY_OP_RANDOM_BYTES, XR_LIR_ARRAY_OP_APPEND_BYTES, XR_LIR_ARRAY_OP_REPEAT_BYTES,
-                XR_LIR_ARRAY_OP_TIMING_EQUAL};
-            XrLirArrayOperation operation = bytes[i - (XR_LIR_ARRAY_CATALOG_COUNT - 4)];
-            lir_array_catalog_signature(m, &parts[i], &entries[count + i], next, XR_LIR_U8, operation, false);
+                XR_LIR_ARRAY_OP_RANDOM_BYTES, XR_LIR_ARRAY_OP_APPEND_BYTES, XR_LIR_ARRAY_OP_APPEND_BYTES,
+                XR_LIR_ARRAY_OP_REPEAT_BYTES, XR_LIR_ARRAY_OP_TIMING_EQUAL};
+            uint32_t byte_row = i - (XR_LIR_ARRAY_CATALOG_COUNT - XR_LIR_ARRAY_BYTE_ROWS);
+            XrLirArrayOperation operation = bytes[byte_row];
+            /* The second append row takes a borrowed reference. */
+            bool borrowed = operation == XR_LIR_ARRAY_OP_APPEND_BYTES && bytes[byte_row - 1] == operation;
+            lir_array_catalog_signature(m, &parts[i], &entries[count + i], next, XR_LIR_U8, operation, borrowed);
             continue;
         }
         bool reference = i >= base_catalog && i < reference_end;

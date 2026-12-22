@@ -120,6 +120,14 @@ static XrtManagedStatus class_array_field_update(const XrtClassFieldAccess *acce
         kind, types, update);
 }
 
+XR_FUNCDEF XrtManagedStatus xrt_class_array_field_append_bytes(const XrtClassFieldAccess *access,
+    const XrtBackingTypes *types, const XrtManagedHeader *bytes) {
+    const XrtArrayUpdate update = {
+        .operation=XRT_ARRAY_UPDATE_APPEND_BYTES, .item={.kind=XRT_BACKING_ARRAY_U8,.value.bytes=bytes}
+    };
+    return class_array_field_update(access, types, &update);
+}
+
 XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push_string(const XrtClassFieldAccess *access,
     const XrtBackingTypes *types, const XrtStringBacking *item) {
     const XrtArrayUpdate update = {

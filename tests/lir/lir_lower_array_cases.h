@@ -173,7 +173,8 @@ static void array_sources(void) {
             continue;
         }
         XrLirLowered output = lower_text(cases[i]);
-        CHECK(xr_lir_intrinsic_count(output.module) == 5 * (XR_LIR_ARRAY_OP_RESERVE + 3) + 4);
+        /* Five byte-only rows: string copy, random fill, repeat, and one append per receiver. */
+        CHECK(xr_lir_intrinsic_count(output.module) == 5 * (XR_LIR_ARRAY_OP_RESERVE + 3) + 5);
         XrLirModule *copy = NULL;
         OK(xr_lir_rebuild(output.module, &copy));
         xr_lir_lowered_free(&output);
@@ -197,6 +198,19 @@ static void array_sources(void) {
                               XR_LIR_ARRAY_OP_RANDOM_BYTES, &entropy) == XR_LIR_UNSUPPORTED && !entropy);
     CHECK(xr_lir_array_mutator(flow.module, XR_LIR_I64, XR_LIR_ARRAY_REF,
                               XR_LIR_ARRAY_OP_RANDOM_BYTES, &entropy) == XR_LIR_UNSUPPORTED && !entropy);
+    static const XrLirType receivers[] = {XR_LIR_ARRAY_CELL, XR_LIR_ARRAY_REF};
+    for (uint32_t i = 0; i < 2; ++i) {
+        uint32_t append = 0;
+        OK(xr_lir_array_mutator(flow.module, XR_LIR_U8, receivers[i], XR_LIR_ARRAY_OP_APPEND_BYTES, &append));
+        OK(xr_lir_intrinsic_view(flow.module, append, &signature));
+        OK(xr_lir_array_intrinsic_view(flow.module, append, &array));
+        CHECK(signature.parameter_count == 2 && signature.parameters[0] == receivers[i] &&
+              signature.parameters[1] == XR_LIR_ARRAY && signature.result == XR_LIR_UNIT);
+        CHECK(array.operation == XR_LIR_ARRAY_OP_APPEND_BYTES && array.parameter_elements[0] == XR_LIR_U8 &&
+              array.parameter_elements[1] == XR_LIR_U8);
+        CHECK(xr_lir_array_mutator(flow.module, XR_LIR_I64, receivers[i],
+                                  XR_LIR_ARRAY_OP_APPEND_BYTES, &append) == XR_LIR_UNSUPPORTED && !append);
+    }
     xr_lir_lowered_free(&flow);
     char large[8192];
     size_t used = (size_t)snprintf(large, sizeof(large), "const xs=[");

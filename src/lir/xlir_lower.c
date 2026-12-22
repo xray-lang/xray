@@ -4657,7 +4657,7 @@ static bool lower_liveness(LowerFunction *f) {
                 }
                 /* A field update reads the current record to preserve its siblings,
                  * even if the updated binding dies immediately after the edit. */
-                if (op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE || op->op == XR_XIR_ARRAY_PUSH) {
+                if (op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE || xr_xir_op_appends(op->op)) {
                     const XrXirInstruction *place = lower_place_definition(source, op->args[0]);
                     const XrXirInstruction *root = lower_record_field_place(c, source, place);
                     if (root && f->cell_for[root->args[0]] != UINT32_MAX) {

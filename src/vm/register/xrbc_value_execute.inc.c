@@ -1402,6 +1402,7 @@ static XrtManagedStatus rbc_value_string_append(RbcValueActivation *activation,
     return XRT_MANAGED_OK;
 }
 static XrtManagedStatus rbc_value_function_state(const XrRbcModule *,XrRbcStack *,RbcValueActivation *,XrRbcValueAccess);
+static XrtManagedStatus rbc_value_array_borrow(XrRbcStack *,RbcValueActivation *,uint32_t value,const XrtManagedHeader **header);
 static XrtManagedStatus rbc_value_state(const XrRbcModule *module,XrRbcStack *stack,RbcValueActivation *activation,
     XrRbcValueAccess access) {
     XrRbcRegister *operand=rbc_value_register(stack,activation,access.source);

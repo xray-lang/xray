@@ -32,8 +32,10 @@
 enum { XR_LIR_ARRAY_VALUE_FAMILIES = 5, XR_LIR_ARRAY_TASK_FAMILIES = 3,
     XR_LIR_ARRAY_FAMILY_COUNT = XR_LIR_ARRAY_VALUE_FAMILIES + XR_LIR_ARRAY_TASK_FAMILIES + 3 };
 /* One row per family for NEW..REPEAT, SET/PUSH, DISPLAY, CAPACITY/RESERVE and
- * WITH_CAPACITY, plus the U8 COPY_STRING_BYTES, RANDOM_BYTES, APPEND_BYTES and REPEAT_BYTES rows. */
-enum { XR_LIR_ARRAY_CATALOG_COUNT = XR_LIR_ARRAY_VALUE_FAMILIES * (XR_LIR_ARRAY_OP_RESERVE + 3) + 4 };
+ * WITH_CAPACITY, plus the U8 COPY_STRING_BYTES, RANDOM_BYTES and REPEAT_BYTES rows and
+ * one APPEND_BYTES row for each receiver. */
+enum { XR_LIR_ARRAY_BYTE_ROWS = 5,
+    XR_LIR_ARRAY_CATALOG_COUNT = XR_LIR_ARRAY_VALUE_FAMILIES * (XR_LIR_ARRAY_OP_RESERVE + 3) + XR_LIR_ARRAY_BYTE_ROWS };
 
 static inline bool xr_lir_writable_class_array_element_supported(XrLirType element) {
     return element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_F64 || element == XR_LIR_STRING;
@@ -195,7 +197,8 @@ struct XrLirModule {
     uint32_t inline_array_count;
     uint32_t array_operations[XR_LIR_ARRAY_FAMILY_COUNT][XR_LIR_ARRAY_OP_TASK_ALL_I64];
     uint32_t array_ref_operations[XR_LIR_ARRAY_FAMILY_COUNT][2];
-    uint32_t array_ref_random_bytes, array_u8_timing_equal, array_u8_append_bytes, array_u8_repeat_bytes;
+    uint32_t array_ref_random_bytes, array_u8_timing_equal, array_u8_repeat_bytes;
+    uint32_t array_u8_append_bytes[2]; /* Cell and reference receivers. */
     bool needs_array_timing_equal;
     bool needs_bool_array, needs_rune_array, needs_u32_array;
     bool task_array_families[XR_LIR_ARRAY_TASK_FAMILIES];

@@ -119,7 +119,7 @@ static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t
     }
     bool whole = op->op == XR_XIR_CLASS_SET;
     bool shift = op->op == XR_XIR_CLASS_ARRAY_SHIFT;
-    if (!whole && !shift && op->op != XR_XIR_PLACE_READ && op->op != XR_XIR_PLACE_WRITE && op->op != XR_XIR_ARRAY_PUSH) {
+    if (!whole && !shift && op->op != XR_XIR_PLACE_READ && op->op != XR_XIR_PLACE_WRITE && !xr_xir_op_appends(op->op)) {
         *handled = false;
         return true;
     }
@@ -146,11 +146,11 @@ static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t
         args[0] = child;
     }
     XrLirOp operation = read ? XR_LIR_CLASS_FIELD : XR_LIR_CLASS_ARRAY_WRITE;
-    if (op->op == XR_XIR_ARRAY_PUSH) operation = XR_LIR_CLASS_ARRAY_PUSH;
+    if (xr_xir_op_appends(op->op)) operation = XR_LIR_CLASS_ARRAY_PUSH;
     if (!read && !shift) {
         XrLirType type = lower_value_type(f, args[1]);
         if ((whole && xr_lir_class_scalar_field_supported(c->module, type)) ||
-            (op->op != XR_XIR_ARRAY_PUSH && xr_lir_writable_class_map(c->module, type)))
+            (!xr_xir_op_appends(op->op) && xr_lir_writable_class_map(c->module, type)))
             operation = XR_LIR_CLASS_SCALAR_WRITE;
         if (whole && xr_lir_class_string_field_supported(c->module, type)) operation = XR_LIR_CLASS_STRING_WRITE;
     }
@@ -294,7 +294,7 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
     if (!constructor)
         array = xr_xir_operand_type(f->source, grouped ? f->source->operands[op->args[0]] : op->args[0]);
     uint32_t intrinsic = 0;
-    bool mutation = operation == XR_LIR_ARRAY_OP_SET || operation == XR_LIR_ARRAY_OP_PUSH;
+    bool mutation = xr_lir_array_binding_update(operation);
     XrLirType element = lower_array_element(c, array);
     XrLirValue state = {0};
     if (good && !constructor) {
@@ -308,7 +308,8 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
         if (!mutation) good = lower_array_read(f, b, args[0], &args[0]);
         else if (type == XR_LIR_STATE_REF && !state.id) good = lower_array_borrow(f, b, &args[0]);
         else if (cell != UINT32_MAX || state.id) {
-            if (type == XR_LIR_ARRAY && cell != UINT32_MAX && xr_lir_array_holdable(element)) {
+            if (type == XR_LIR_ARRAY && cell != UINT32_MAX && xr_lir_array_holdable(element) &&
+                operation != XR_LIR_ARRAY_OP_APPEND_BYTES) {
                 good = lower_array_held_write(f, b, args, count, operation == XR_LIR_ARRAY_OP_PUSH,
                     &f->current[cell]);
                 xr_free(args);

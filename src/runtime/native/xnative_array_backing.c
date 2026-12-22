@@ -14,7 +14,6 @@
 #include "xnative_place.h"
 #include "xnative_status.h"
 #include "base/xchecks.h"
-#include "shared/xr_byte_array_append_core.h"
 #include "shared/xr_text_kernel.h"
 #include <stdalign.h>
 #include <string.h>
@@ -741,41 +740,6 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_copy_create(
     XRT_PROVEN(source && (kind != XRT_BACKING_ARRAY_RUNE || xrt_backing_array_matches(&source->managed, kind)),
         "a copy names a source of its family");
     return array_create(types, (ArrayInput){kind, NULL, source, source->length, capacity}, empty);
-}
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_append_bytes_create(const XrtBackingTypes *types,
-    const XrtManagedHeader *prefix, const XrtManagedHeader *suffix, XrtManagedHeader **empty) {
-    XRT_PROVEN(types && types->arrays[XRT_BACKING_ARRAY_U8] && empty && !*empty &&
-        xrt_backing_array_matches(prefix, XRT_BACKING_ARRAY_U8) &&
-        xrt_backing_array_matches(suffix, XRT_BACKING_ARRAY_U8), "byte appends join two byte Arrays");
-    const XrtArrayBacking *left = (const XrtArrayBacking *)prefix;
-    const XrtArrayBacking *right = (const XrtArrayBacking *)suffix;
-    XRT_PROVEN(left->length <= left->capacity && right->length <= right->capacity,
-        "live Arrays keep their lengths within capacity");
-    if (right->length > (size_t)INT32_MAX || left->length > (size_t)INT32_MAX - right->length)
-        return XRT_MANAGED_OVERFLOW;
-    if (!right->length) {
-        if (!xrt_managed_retain((XrtManagedHeader *)prefix)) return XRT_MANAGED_REFCOUNT;
-        *empty = (XrtManagedHeader *)prefix;
-        return XRT_MANAGED_OK;
-    }
-
-    size_t capacity = 0;
-    XrtManagedStatus status = xrt_array_backing_growth_capacity(sizeof(XrtArrayBacking),
-        left->capacity, left->length + right->length, 1, &capacity);
-    if (status != XRT_MANAGED_OK) return status;
-    XrtManagedPending pending = {0};
-    status = array_prepare(types->arrays[XRT_BACKING_ARRAY_U8],
-        array_bytes(sizeof(XrtArrayBacking), 1, capacity), capacity, &pending);
-    if (status != XRT_MANAGED_OK) return status;
-    XrtArrayBacking *candidate = (XrtArrayBacking *)pending.value;
-    if (left->length) memcpy(candidate->elements, left->elements, left->length);
-    XrByteArrayAppendView view = {candidate->elements, (int64_t)left->length,
-        (int64_t)capacity, XR_ELEM_U8, true, candidate};
-    XrByteArrayAppendResult appended = xr_byte_array_append_core(&view, right->elements,
-        (int64_t)right->length, XR_ELEM_U8, right, NULL, NULL);
-    XRT_PROVEN(appended.status == XR_BYTE_ARRAY_APPEND_OK, "a byte append fits the grown capacity");
-    (void)appended;
-    return array_finish(&pending, (size_t)view.length, XRT_MANAGED_OK, empty);
 }
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_capacity(const XrtManagedHeader *owner,
     XrtBackingArrayKind kind, int64_t *capacity) {

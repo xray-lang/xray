@@ -64,7 +64,7 @@ XRAY_API void xrt_native_parallel_map_into_scalar(const XrtPlace *output,
 typedef struct XrtArrayItem {
     XrtBackingArrayKind kind;
     /* Bool and u8 share the byte lane. Only 0 and 1 are Bool values. */
-    union { int64_t i64; XrtStringBacking *string; uint8_t u8; uint32_t u32; uint64_t u64, rune; double f64; } value;
+    union { int64_t i64; XrtStringBacking *string; const XrtManagedHeader *bytes; uint8_t u8; uint32_t u32; uint64_t u64, rune; double f64; } value;
 } XrtArrayItem;
 typedef enum XrtArrayUpdateKind {
     XRT_ARRAY_UPDATE_SET, XRT_ARRAY_UPDATE_PUSH,
@@ -76,7 +76,10 @@ typedef enum XrtArrayUpdateKind {
     XRT_ARRAY_UPDATE_UNSHARE,
     /* Append count bytes from distance behind the tail, with overlap. Use
      * index for distance, item.kind U8 and item.value.i64 for count. */
-    XRT_ARRAY_UPDATE_REPEAT_BYTES
+    XRT_ARRAY_UPDATE_REPEAT_BYTES,
+    /* Append every element of the Array<u8> in item.value.bytes. Use index
+     * zero and item.kind U8. The source is borrowed for the update. */
+    XRT_ARRAY_UPDATE_APPEND_BYTES
 } XrtArrayUpdateKind;
 typedef struct XrtArrayUpdate {
     XrtArrayUpdateKind operation;
@@ -172,7 +175,6 @@ XRAY_API int64_t xrt_native_array_capacity(const XrtManagedHeader *, XrtBackingA
  * only after receiving it. */
 XRAY_API XrtManagedHeader *xrt_native_array_reserve(const XrtManagedHeader *, XrtBackingArrayKind,
     int64_t capacity, uint32_t source_id);
-XRAY_API XrtManagedHeader *xrt_native_array_append_bytes(const XrtManagedHeader *prefix, const XrtManagedHeader *suffix, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_array_repeat_bytes(const XrtManagedHeader *, int64_t distance, int64_t count, uint32_t source_id);
 /* Both Arrays remain borrowed until return. Errors leave the result unchanged. */
 XRAY_API XrtManagedStatus xrt_native_array_equal(const XrtValueImage *, uint32_t type,

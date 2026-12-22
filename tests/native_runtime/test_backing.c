@@ -355,32 +355,51 @@ static void array_reserve_preserves_snapshots(void) {
     CHECK(capacity == 4 && xr_signed_rc_read(&first->managed.references) == 3);
     fixture_done(&fixture);
 }
-static void byte_append_preserves_snapshots(void) {
+static void byte_append_place_preserves_snapshots(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX);
     const uint8_t bytes[] = {0, 255, 3};
     const uint8_t doubled[] = {0, 255, 3, 0, 255, 3};
-    OK(SLOT_INTO(fixture.frame, 0, xrt_array_backing_u8_create(&fixture.types, bytes, 3, 3, &slot_out)));
-    OK(SLOT_INTO(fixture.frame, 1, xrt_array_backing_u8_create(&fixture.types, NULL, 0, 0, &slot_out)));
-    const XrtManagedHeader *prefix = borrow(&fixture, 0);
-    const XrtManagedHeader *empty = borrow(&fixture, 1);
+    const uint8_t tripled[] = {0, 255, 3, 0, 255, 3, 0, 255, 3};
+    OK(SLOT_INTO(fixture.frame, 0, xrt_array_backing_u8_create(&fixture.types, bytes, 3, 6, &slot_out)));
+    OK(SLOT_INTO(fixture.frame, 1, xrt_array_backing_u8_create(&fixture.types, bytes, 3, 3, &slot_out)));
+    const XrtManagedHeader *unique = borrow(&fixture, 0);
+    const XrtArrayBacking *array = (const XrtArrayBacking *)unique;
+    const XrtPlace place = {.frame=fixture.frame, .slot=0, .nulls=XRT_PLACE_NONNULL};
+    XrtArrayUpdate append = {.operation=XRT_ARRAY_UPDATE_APPEND_BYTES,
+        .item={.kind=XRT_BACKING_ARRAY_U8, .value.bytes=borrow(&fixture, 1)}};
 
-    OK(SLOT_INTO(fixture.frame, 2, xrt_array_backing_append_bytes_create(&fixture.types, prefix, empty, &slot_out)));
-    CHECK(borrow(&fixture, 2) == prefix);
-    XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
+    /* A unique receiver with room keeps its storage and allocates nothing. */
     xrt_billing_owner_fail_after(fixture.billing, 0);
-    CHECK(SLOT_INTO(fixture.frame, 2, xrt_array_backing_append_bytes_create(&fixture.types, prefix, prefix, &slot_out)) ==
-        XRT_MANAGED_OOM);
-    xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
-    CHECK(borrow(&fixture, 2) == prefix);
-    same_bill(fixture.billing, baseline);
+    OK(xrt_array_update_place(place, XRT_BACKING_ARRAY_U8, &fixture.types, &append));
+    CHECK(borrow(&fixture, 0) == unique && array->length == sizeof(doubled));
+    CHECK(memcmp(array->elements, doubled, sizeof(doubled)) == 0);
 
-    OK(SLOT_INTO(fixture.frame, 2, xrt_array_backing_append_bytes_create(&fixture.types, prefix, prefix, &slot_out)));
-    const XrtArrayBacking *source = (const XrtArrayBacking *)borrow(&fixture, 0);
-    const XrtArrayBacking *result = (const XrtArrayBacking *)borrow(&fixture, 2);
-    CHECK(source != result && source->length == sizeof(bytes) && result->length == sizeof(doubled));
-    CHECK(memcmp(source->elements, bytes, sizeof(bytes)) == 0);
-    CHECK(memcmp(result->elements, doubled, sizeof(doubled)) == 0);
+    /* A full receiver stays whole when its replacement cannot be allocated. */
+    CHECK(xrt_array_update_place(place, XRT_BACKING_ARRAY_U8, &fixture.types, &append) == XRT_MANAGED_OOM);
+    CHECK(borrow(&fixture, 0) == unique && array->length == sizeof(doubled));
+    xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
+
+    /* A shared receiver keeps its other owner's elements. */
+    OK(xrt_place_copy_borrowed((XrtPlace){.frame=fixture.frame,.slot=2,.nulls=XRT_PLACE_NONNULL}, unique));
+    OK(xrt_array_update_place(place, XRT_BACKING_ARRAY_U8, &fixture.types, &append));
+    const XrtArrayBacking *result = (const XrtArrayBacking *)borrow(&fixture, 0);
+    CHECK(result != array && result->length == sizeof(tripled) && result->capacity > result->length);
+    CHECK(memcmp(result->elements, tripled, sizeof(tripled)) == 0);
+    CHECK(borrow(&fixture, 2) == unique && array->length == sizeof(doubled) &&
+        memcmp(array->elements, doubled, sizeof(doubled)) == 0);
+
+    /* An Array may be its own source, and an empty source changes nothing. */
+    append.item.value.bytes = unique;
+    const XrtPlace other = {.frame=fixture.frame, .slot=2, .nulls=XRT_PLACE_NONNULL};
+    OK(xrt_array_update_place(other, XRT_BACKING_ARRAY_U8, &fixture.types, &append));
+    CHECK(((const XrtArrayBacking *)borrow(&fixture, 2))->length == 2 * sizeof(doubled));
+    OK(SLOT_INTO(fixture.frame, 1, xrt_array_backing_u8_create(&fixture.types, NULL, 0, 0, &slot_out)));
+    append.item.value.bytes = borrow(&fixture, 1);
+    xrt_billing_owner_fail_after(fixture.billing, 0);
+    OK(xrt_array_update_place(place, XRT_BACKING_ARRAY_U8, &fixture.types, &append));
+    CHECK((const XrtArrayBacking *)borrow(&fixture, 0) == result && result->length == sizeof(tripled));
+    xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
     fixture_done(&fixture);
 }
 static void byte_repeat_place_preserves_snapshots(void) {
@@ -2029,7 +2048,7 @@ int main(int argc, char **argv) {
     inline_array_rows();
     construction_failures();
     array_reserve_preserves_snapshots();
-    byte_append_preserves_snapshots();
+    byte_append_place_preserves_snapshots();
     byte_repeat_place_preserves_snapshots();
     pending_capacity();
     failed_array_retirement();

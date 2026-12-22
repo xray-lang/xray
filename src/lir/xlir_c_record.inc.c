@@ -161,8 +161,12 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
     bool string_item = item_type == XR_LIR_STRING;
     bool value_row = (push && xr_lir_recursive_array_sum_type(c->request->module, item_type)) ||
         ((push || set) && xr_lir_class_record_array_element(c->request->module, item_type));
-    bool row_item = push && (value_row || item_type == XR_LIR_ARRAY || xr_lir_class_payload(c->request->module, item_type, NULL));
+    bool byte_item = push && item_type == XR_LIR_ARRAY &&
+        c->request->module->functions[c->function.id - 1].values[v->operands[1] - 1].array_element == XR_LIR_U8;
+    bool row_item = push && !byte_item && (value_row || item_type == XR_LIR_ARRAY ||
+        xr_lir_class_payload(c->request->module, item_type, NULL));
     if (push) operation = string_item ? "push_string" : row_item ? "push_row" : "push";
+    if (byte_item) operation = "append_bytes";
     if (repeat) operation = "repeat_bytes";
     if (set) operation = value_row ? "set_record" : string_item ? "set_string" : "set_i64";
     if (item_type == XR_LIR_F64 && (push || set)) operation = set ? "set_f64" : "push_f64";
@@ -177,7 +181,8 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
     }
     if (!read) {
         c_text(c, string_item ? ", (const XrtStringBacking *)" :
-            value_row ? ", &" : row_item ? ", (const XrtManagedHeader *[]){(const XrtManagedHeader *)" : ", ");
+            value_row ? ", &" : byte_item ? ", (const XrtManagedHeader *)" :
+            row_item ? ", (const XrtManagedHeader *[]){(const XrtManagedHeader *)" : ", ");
         c_value(c, v->operands[item]);
         if (row_item && !value_row) c_text(c, "}");
     }

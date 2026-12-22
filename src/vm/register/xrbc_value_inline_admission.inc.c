@@ -472,6 +472,9 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
         if (shift) return member->kind == XRT_VALUE_ARRAY_I64 && !a.other &&
             rbc_value_optional_scalar(module, code, function, a.result, XRT_VALUE_I64, XR_POD_I64);
         if (inline_array) return rbc_value_inline_operand(module, code, function, a.other, member->element, false);
+        /* A whole byte Array pushed onto a byte Array appends its bytes. */
+        if (member->kind==XRT_VALUE_ARRAY_U8 && rbc_value_array(module,code,a.other,false))
+            return rbc_value_kind(module,code,a.other)==XRT_VALUE_ARRAY_U8;
         return member->kind==XRT_VALUE_ARRAY_STRING ? rbc_value_string_borrow_operand(module,code,a.other) :
             rbc_value_scalar(code,function,a.other,XR_RBC_BITS);
     }

@@ -30,7 +30,7 @@ static bool lower_array_place_consumer(XrXirOp op, uint32_t a) {
     /* Map edits require their original writable binding. Promoting it would
      * rebuild and retire a temporary Cell at each edit. */
     return a == 0 && (op == XR_XIR_ARRAY_GET || op == XR_XIR_ARRAY_LEN ||
-        op == XR_XIR_ARRAY_SET || op == XR_XIR_ARRAY_PUSH ||
+        op == XR_XIR_ARRAY_SET || xr_xir_op_appends(op) ||
         op == XR_XIR_PLACE_READ || op == XR_XIR_PLACE_WRITE || op == XR_XIR_MAP_GET ||
         op == XR_XIR_HASH_LEN || op == XR_XIR_HASH_CONTAINS ||
         op == XR_XIR_HASH_KEYS || op == XR_XIR_HASH_VALUES);
@@ -176,7 +176,7 @@ static void lower_array_flow_cell(LowerFunction *f, uint32_t value, XrXirType ty
 
 static uint32_t lower_class_place_use(const XrXirFunction *source, const XrXirInstruction *op,
     uint32_t operand, uint32_t value) {
-    if (operand || (op->op != XR_XIR_PLACE_READ && op->op != XR_XIR_PLACE_WRITE && op->op != XR_XIR_ARRAY_PUSH))
+    if (operand || (op->op != XR_XIR_PLACE_READ && op->op != XR_XIR_PLACE_WRITE && !xr_xir_op_appends(op->op)))
         return value;
     const XrXirInstruction *root = lower_class_place_root(source, value, NULL);
     return root ? root->args[0] : value;
@@ -359,7 +359,7 @@ static void lower_array_flow_liveness(LowerFunction *f, uint32_t b, uint32_t i) 
         if (cell == UINT32_MAX) return;
         size_t at = (size_t)b * f->cell_count + cell;
         if (op->op != XR_XIR_PLACE_WRITE && !f->define[at]) f->use[at] = 1;
-        if (op->op == XR_XIR_ARRAY_SET || op->op == XR_XIR_ARRAY_PUSH || op->op == XR_XIR_PLACE_WRITE)
+        if (op->op == XR_XIR_ARRAY_SET || xr_xir_op_appends(op->op) || op->op == XR_XIR_PLACE_WRITE)
             f->define[at] = 1;
     }
 }

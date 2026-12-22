@@ -90,6 +90,11 @@ static inline bool xr_xir_op_json_materialized_decode(XrXirOp op) {
     return op == XR_XIR_JSON_DECODE_OBJECT || op == XR_XIR_JSON_DECODE_VALUE;
 }
 
+/* These operations extend the Array their first operand's place names. */
+static inline bool xr_xir_op_appends(XrXirOp op) {
+    return op == XR_XIR_ARRAY_PUSH || op == XR_XIR_BYTE_ARRAY_APPEND;
+}
+
 /* Ordinals describe expanded semantic operands, including ARRAY_SET's table. */
 static inline XrXirOperandRole xr_xir_operand_role(XrXirOp op, uint32_t ordinal) {
     if (!ordinal && (op == XR_XIR_MAP_GET || op == XR_XIR_MAP_INDEX || op == XR_XIR_HASH_KEYS ||
@@ -102,7 +107,7 @@ static inline XrXirOperandRole xr_xir_operand_role(XrXirOp op, uint32_t ordinal)
         op == XR_XIR_HASH_DELETE || op == XR_XIR_HASH_CLEAR)) return XR_XIR_OPERAND_WRITE;
     if (!ordinal && (op == XR_XIR_ARRAY_GET || op == XR_XIR_ARRAY_LEN || op == XR_XIR_ARRAY_CAPACITY || op == XR_XIR_PLACE_READ ||
         op == XR_XIR_FIELD_PLACE || op == XR_XIR_INDEX_PLACE)) return XR_XIR_OPERAND_READ;
-    if (!ordinal && (op == XR_XIR_ARRAY_SET || op == XR_XIR_ARRAY_PUSH || op == XR_XIR_CLASS_ARRAY_SHIFT || op == XR_XIR_STRUCT_SET ||
+    if (!ordinal && (op == XR_XIR_ARRAY_SET || xr_xir_op_appends(op) || op == XR_XIR_CLASS_ARRAY_SHIFT || op == XR_XIR_STRUCT_SET ||
         op == XR_XIR_PLACE_WRITE || op == XR_XIR_CELL_PROJECT)) return XR_XIR_OPERAND_WRITE;
     return XR_XIR_OPERAND_VALUE;
 }
@@ -231,7 +236,7 @@ static inline bool xr_xir_op_uses_value_path(const XrXirFunction *function, cons
         XrXirPlaceKind kind = xr_xir_place_kind(function, id);
         return kind == XR_XIR_PLACE_FIELD || kind == XR_XIR_PLACE_INDEX;
     }
-    if (op->op != XR_XIR_ARRAY_GET && op->op != XR_XIR_ARRAY_SET && op->op != XR_XIR_ARRAY_PUSH &&
+    if (op->op != XR_XIR_ARRAY_GET && op->op != XR_XIR_ARRAY_SET && !xr_xir_op_appends(op->op) &&
         op->op != XR_XIR_ARRAY_LEN && op->op != XR_XIR_ARRAY_CAPACITY && op->op != XR_XIR_STRUCT_SET) return false;
     uint32_t id = xr_xir_op_uses_operand_table(op->op) ? function->operands[op->args[0]] : op->args[0];
     XrXirPlaceKind kind = xr_xir_place_kind(function, id);

@@ -7,7 +7,8 @@
  * xxir_source_byte_array.inc.c - Governed byte receiver recipes
  *
  * KEY CONCEPT:
- *   The result owns its candidate before the single checked destination publication.
+ *   An append edits the receiver place. A repeat builds its candidate before the
+ *   single checked destination publication.
  */
 static bool source_byte_array_call(SourceContext *ctx,AstNode *node,
     const XrNativeMemberDeclaration *member,SourceValue *value) {
@@ -33,14 +34,15 @@ static bool source_byte_array_call(SourceContext *ctx,AstNode *node,
             !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_VIEW_END,XR_XIR_UNIT,{temporary.id},{0},0,{0}},NULL))return false;
         args[0]=snapshot;
     }
-    if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,root.type,{root.id},{0},0,{0}},&current))return false;
     if (repeat) {
+        if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,root.type,{root.id},{0},0,{0}},&current))return false;
         SourceValue inputs[]={current,args[0],args[1]};
-        if (!source_recipe_group(ctx,(XrXirInstruction){XR_XIR_BYTE_ARRAY_REPEAT,root.type,{0},{0},0,{0}},inputs,3,&candidate))return false;
-    } else if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_BYTE_ARRAY_APPEND,root.type,
-        {current.id,args[0].id},{0},0,{0}},&candidate))return false;
-    if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{root.id,candidate.id},{0},0,{0}},NULL) ||
-        !source_array_member_reference(ctx,node,member) ||
+        if (!source_recipe_group(ctx,(XrXirInstruction){XR_XIR_BYTE_ARRAY_REPEAT,root.type,{0},{0},0,{0}},inputs,3,&candidate) ||
+            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{root.id,candidate.id},{0},0,{0}},NULL))return false;
+    } else if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_BYTE_ARRAY_APPEND,XR_XIR_UNIT,
+            {root.id,args[0].id},{0},0,{0}},NULL) ||
+        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,root.type,{root.id},{0},0,{0}},&candidate))return false;
+    if (!source_array_member_reference(ctx,node,member) ||
         !source_array_call_signature(ctx,node,&(SourceNativeCallShape){root.type,parameters,count},candidate.type))return false;
     *value=candidate;return true;
 }
