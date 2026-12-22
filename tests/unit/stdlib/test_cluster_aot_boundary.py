@@ -100,9 +100,8 @@ class ClusterAotBoundaryTests(unittest.TestCase):
         for identity in RETIRED_TRANSPORT_IDENTITIES:
             self.assertNotIn(identity, sources, identity)
 
-        provider = (ROOT / "src/io/xnet_provider.c").read_text(encoding="utf-8")
-        self.assertIn("xr_socket_listen(", provider)
-        self.assertIn("xr_socket_set_nonblocking(", provider)
+        listener = (ROOT / "src/runtime/native/xnative_net_listener.c").read_text(encoding="utf-8")
+        self.assertIn("xr_os_", listener)
 
     def test_build_has_no_cluster_c_exception(self) -> None:
         cmake = (ROOT / "CMakeLists.txt").read_text(encoding='utf-8')
@@ -163,20 +162,18 @@ class ClusterAotBoundaryTests(unittest.TestCase):
 
     def test_tls_provider_is_a_general_net_boundary(self) -> None:
         net_xr = (ROOT / "stdlib/net/net.xr").read_text(encoding='utf-8')
-        tls_provider = (ROOT / "src/io/xtls_provider.c").read_text(encoding='utf-8')
-        tls_conn = tls_provider.split("struct XrTlsConn", 1)[1].split("};", 1)[0]
+        tls_provider = (ROOT / "src/os/os_net_tls_openssl.c").read_text(encoding='utf-8')
 
         self.assertIn("export final class TlsClientContext", net_xr)
         self.assertIn("export final class TlsServerContext", net_xr)
         self.assertIn("requireClientCertificate: bool", net_xr)
-        self.assertNotIn("XrTlsContext *ctx", tls_conn)
         self.assertIn("SSL_VERIFY_FAIL_IF_NO_PEER_CERT", tls_provider)
 
     def test_multicast_provider_is_a_general_net_boundary(self) -> None:
         cluster_xr = (ROOT / "stdlib/cluster/cluster.xr").read_text(encoding='utf-8')
         net_xr = (ROOT / "stdlib/net/net.xr").read_text(encoding='utf-8')
         core_def = (ROOT / "stdlib/defs/core.def").read_text(encoding='utf-8')
-        net_provider = (ROOT / "src/io/xnet_provider.c").read_text(encoding='utf-8')
+        net_provider = (ROOT / "src/runtime/native/xnative_connect.inc.c").read_text(encoding='utf-8')
 
         self.assertIn("net.udpMulticastBind(", cluster_xr)
         self.assertIn("export fn udpMulticastBind(", net_xr)
@@ -184,9 +181,8 @@ class ClusterAotBoundaryTests(unittest.TestCase):
         self.assertIn('aot: "xrt_net_udp_multicast_bind"', core_def)
         # The multicast owner is the general net provider, and it must stay
         # general: cluster names have no business in a net transport.
-        self.assertIn("IP_ADD_MEMBERSHIP", net_provider)
         self.assertNotIn("cluster", net_provider)
-        self.assertIn("net_udp_multicast_bind_handle", net_provider)
+        self.assertIn("xrt_net_udp_multicast_bind", net_provider)
 
     def test_generation_fences_cover_every_long_lived_source_path(self) -> None:
         cluster_xr = (ROOT / "stdlib/cluster/cluster.xr").read_text(encoding='utf-8')

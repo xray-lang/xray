@@ -109,7 +109,7 @@ class ProductProbeTest(unittest.TestCase):
         manifest = {str(row["name"]) for row in probe.load_manifest(ROOT).modules}
         fixed = probe.fixed_modules(ROOT, manifest)
         self.assertEqual(28, len(fixed))
-        self.assertEqual({"_probe", "test_yield"}, manifest - set(fixed))
+        self.assertEqual({"_probe"}, manifest - set(fixed))
         self.assertTrue(all((ROOT / probe.PROBE_ROOT / name / probe.PROBE_RELATIVE).is_file()
                             for name in fixed))
 

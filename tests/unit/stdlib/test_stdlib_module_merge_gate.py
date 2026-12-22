@@ -42,7 +42,7 @@ class StdlibModuleMergeGateTest(unittest.TestCase):
             "stdlib/stdlib_boundary.toml",
             "spec/source/cards/stdlib/http.json",
             "src/app/mcp/xmcp_knowledge_generated.h",
-            "src/app/lsp/xlsp_stdlib_generated.inc",
+            "src/app/lsp/xlsp_stdlib_generated.inc.c",
             "tools/stdlibgen/stdlibgen.py",
         ]
         collisions = owned_collisions(self.intake, paths)
@@ -51,7 +51,7 @@ class StdlibModuleMergeGateTest(unittest.TestCase):
                 "stdlib/stdlib_boundary.toml",
                 "spec/source/cards/stdlib/http.json",
                 "src/app/mcp/xmcp_knowledge_generated.h",
-                "src/app/lsp/xlsp_stdlib_generated.inc",
+                "src/app/lsp/xlsp_stdlib_generated.inc.c",
                 "tools/stdlibgen/stdlibgen.py",
             ],
             [entry["path"] for entry in collisions],

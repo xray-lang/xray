@@ -71,7 +71,7 @@ static XrXirStatus lsp_uri_path(const XlspSourceSnapshot *s, LspSourceText *d) {
     if (status != XR_XIR_OK) return status;
     size_t used = 0;
     if (!local) {
-#if defined(_WIN32)
+#if defined(XR_OS_WINDOWS)
         d->path[used++] = '/'; d->path[used++] = '/';
         memcpy(d->path + used, d->uri + start, host_end - start); used += host_end - start;
 #else
@@ -91,7 +91,7 @@ static XrXirStatus lsp_uri_path(const XlspSourceSnapshot *s, LspSourceText *d) {
         }
         d->path[used++] = (char)c;
     }
-#if defined(_WIN32)
+#if defined(XR_OS_WINDOWS)
     if (local && used >= 3) {
         unsigned char drive = (unsigned char)d->path[1];
         if (d->path[0] == '/' && d->path[2] == ':' &&

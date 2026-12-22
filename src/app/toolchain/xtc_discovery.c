@@ -300,7 +300,7 @@ static bool xtc_windows_apply_msvc_environment(const XrProcessByteBuffer *output
                 int key_size = xr_win_utf16_to_utf8_required(line, wcslen(line));
                 int value_size = xr_win_utf16_to_utf8_required(value, wcslen(value));
                 char key[32];
-                char *utf8_value = value_size > 0 ? (char *) malloc((size_t) value_size) : NULL;
+                char *utf8_value = value_size > 0 ? (char *) malloc((size_t) value_size) : NULL;  // xr:allow-raw-alloc
                 bool mirrored = key_size > 0 && (size_t) key_size <= sizeof(key) && utf8_value &&
                                 xr_win_utf16_to_utf8(line, wcslen(line), key, sizeof(key)) != 0 &&
                                 xr_win_utf16_to_utf8(value, wcslen(value), utf8_value,

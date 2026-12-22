@@ -39,11 +39,7 @@ def derive():
     source_commit='650de5cd340206dcb0f71a7eaf70a758abcf02f6'
     storage_commit='f0e9360091d7c4dcb66a1fa1e32112498e6a9b78'
     outputs={}
-    families=['xir_assert_panics','xir_checked_range','xir_checked_scalar',
-              'xir_error_marker','xir_generic_method','xir_rune',
-              'comptime_binding','materialization']
-    names=[(name+'75_golden.h',name+'76_golden.h') for name in families]
-    names += [('compile_owner/checked_sizing75_golden.h','compile_owner/checked_sizing76_golden.h'),
+    names=[('compile_owner/checked_sizing75_golden.h','compile_owner/checked_sizing76_golden.h'),
               ('xir_defaults75_golden_bytes.h','xir_defaults76_golden_bytes.h'),
               ('xir_library_string75_goldens.h','xir_library_string76_goldens.h')]
     for old,new in names:

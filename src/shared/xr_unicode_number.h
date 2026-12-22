@@ -10,7 +10,7 @@
 #define XR_UNICODE_NUMBER_H
 
 #include "xr_unicode_letter.h"
-#include "xr_unicode_number_data.inc"
+#include "xr_unicode_number_data.inc.c"
 
 /* Source numeric literals retain their own decimal-digit grammar. */
 static inline bool xr_unicode_rune_is_number(uint32_t cp) {

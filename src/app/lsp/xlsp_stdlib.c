@@ -11,7 +11,7 @@
 #include "xlsp_stdlib.h"
 #include <string.h>
 
-#include "xlsp_stdlib_generated.inc"
+#include "xlsp_stdlib_generated.inc.c"
 
 const XlspModuleInfo *xlsp_stdlib_get_modules(int *count) {
     if (count)

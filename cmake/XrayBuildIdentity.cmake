@@ -51,8 +51,7 @@ endfunction()
 function(xray_bind_identity_consumers directory)
     set(_identity_sources
         "${CMAKE_SOURCE_DIR}/src/app/cli/xcli_help.c"
-        "${CMAKE_SOURCE_DIR}/src/app/cli/xcmd_toolchain.c"
-        "${CMAKE_SOURCE_DIR}/src/app/toolchain/xtc_probe.c")
+        "${CMAKE_SOURCE_DIR}/src/app/cli/xcmd_toolchain.c")
     if(CMAKE_HOST_WIN32)
         string(TOLOWER "${_identity_sources}" _identity_sources)
     endif()
@@ -66,7 +65,7 @@ function(xray_bind_identity_consumers directory)
         get_target_property(_source_dir "${_target}" SOURCE_DIR)
         foreach(_source IN LISTS _sources)
             if(_source MATCHES "\\$<")
-                if(_source MATCHES "(xcli_help|xcmd_toolchain|xtc_probe)\\.c")
+                if(_source MATCHES "(xcli_help|xcmd_toolchain)\\.c")
                     message(FATAL_ERROR "Identity source requires literal target membership: ${_target}")
                 endif()
                 continue()

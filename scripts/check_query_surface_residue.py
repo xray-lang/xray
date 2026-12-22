@@ -62,12 +62,7 @@ ALLOWED_REMOVED_TYPE_QUERY_FILES = {
 }
 
 PUBLIC_TYPE_QUERY_IMPLEMENTATION_FILES = {
-    Path("src/api/xrepl.c"),
-    Path("src/api/xrepl.h"),
-    Path("src/analysis/xglobal_producer.c"),
     Path("src/app/cli/xcmd_repl.c"),
-    Path("src/app/lsp/xlsp_analysis.c"),
-    Path("src/app/lsp/xlsp_keywords.c"),
     Path("scripts/gen_api_inventory.py"),
 }
 

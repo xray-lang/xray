@@ -20,7 +20,6 @@
 | `scripts/check_structural_object_json_map_boundary.py` | 静态结构对象、`JSON.Value` 与 Map-backed `JSON.Object` 边界 residue inventory | `--root <repo>`；可选 `--json`、`--fail-on-legacy` | CTest 以 `--fail-on-legacy` 阻止旧 `Json` 表面、row metadata、动态结构对象路径与第二套 JSON object storage 回流 | < 2s |
 | `scripts/check_bytes_type_residue.py` | 204：`Bytes/ByteSpan/ByteView` 删除 residue 分类 inventory，区分 public 表面与 internal legacy 命名 | `--root <repo>`；可选 `--json`、`--fail-on-public`、`--fail-on-internal-legacy` | 默认只输出 inventory=0；CTest `bytes_type_residue` 阻止 public 与 internal legacy 残余回流 | < 2s |
 | `scripts/check_byte_width_predicates.py` | 204：高层 analyzer/IR/AOT 不得重新用 `native_width == XR_NATIVE_U8` 或 `elem_name == "XR_ELEM_U8"` 选择 byte 语义 | `--root <repo>`；可选 `--json` | 未登记的直接 U8 width/string predicate=1；CTest `byte_width_predicate_audit` 固定共享 helper 边界 | < 2s |
-| `scripts/run_byte_u8_canonical_audit.py` | 204/239：`byte`/`u8` 规范化为同一 U8 identity 的 final audit，串联语言正例、LSP canonical docs 与 global evidence/cache type-key | env: `XRAY_BIN`, `XRAY_TEST_LSP_DOCUMENT`, `XRAY_TEST_XGLOBAL_SUMMARY` | 任一子门禁失败=1；CTest `byte_u8_canonical_audit` 固定可复跑组合证据 | < 120s |
 | `scripts/run_byte_receiver_effect_audit.py` | 204：`Array<u8>` / `Slice<u8>` receiver effect 与 203 local/owned/const/shared provenance 对齐 audit | env: `XRAY_BIN` | 任一正例或负例漂移=1；CTest `byte_receiver_effect_audit` 固定可复跑组合证据 | < 120s |
 | `scripts/check_source_unknown_convergence.py` | 202：source `unknown` 删除与 typed erasure 边界收敛前的 source/runtime/analyzer/IR/AOT/Task residue 分类 inventory | `--root <repo>`；可选 `--json` | 默认只输出 inventory=0，为 P0 固定基线 | < 2s |
 | `scripts/check_error_effect_convergence.py` | 205/216：unchecked error-effect graph、typed throw bit 与 backend 重推导分类 inventory | `--root <repo>`；可选 `--json`、`--max-category NAME=N` | 默认输出 inventory；CTest 固定 `THROW_BIT_RECOMPUTE=0`，阻止 backend/CGen 重推导 typed bit | < 2s |
@@ -29,12 +28,10 @@
 | `scripts/check_numeric_type_spelling_residue.py` | 239：shipping Xray token 与 spec/knowledge/LSP/MCP/API metadata 的旧长拼写 fail-closed gate | `--root <repo> --fail-on-public` | live public residue 非零时失败；内部 C ABI 和 `aot_const` payload 不误报 | < 5s |
 | `scripts/check_meta_ownership.py` | 218：编译器元级跨生命周期借用审计，分类 A `AST_PTR_INTO_IR`、B `PTR_ACROSS_GROWTH`、C `CGEN_BORROWED_NAME`（R-OWN-1..3） | `--root <repo>`；可选 `--json`、`--counts-json`、`--baseline <json>`、`--max-category NAME=N`、`--write-baseline <json>` | CTest `meta_ownership_inventory` 对三类均固定 `--max-category NAME=0`，发现回流即失败；standalone inventory 仍可用于审计 | < 2s |
 | `tools/corespecgen/corespecgen.py` | 295/W1：校验 `xisa/core` 唯一原子语义 registry，运行 host-independent arithmetic/control KAT oracle，并生成 C metadata、规范表与 consumer coverage inventory | `--root <repo>` 加且仅加一个 `--generate` / `--check` / `--self-test` | schema/ID tombstone/feature/type/effect/ownership/KAT/生成漂移任一错误=1；通过=0 | < 5s |
-| `tools/programgen/programgen.py` | 296/W2：校验 `xisa/program` 唯一 XrProgram wire schema，并生成 C 常量与可读格式规范 | `--root <repo>` 加且仅加一个 `--generate` / `--check` / `--self-test` | schema/section ID/encoding/budget/生成漂移任一错误=1；通过=0 | < 5s |
-| `scripts/check_xr_program_aot_native.py` | 300/301：执行 pure native-AOT fixture，并用已验证的跨平台工具读取规范化 defined-symbol inventory；Windows 依次探测 dumpbin、llvm-nm、nm，Linux/macOS 探测 nm、llvm-nm | `--executable <path> --expected-exit <logical-result>` | 结果不符、工具能力缺失、符号输出失败/空/畸形或发现 compiler/VM/backend residue=1；通过=0 | < 5s |
-| `scripts/t.py`、`scripts/canonical_program_test_profile.py` | t0–t3分层运行器。t0是精确的编辑后冒烟清单：in-process LIR、寄存器VM与native runtime内核，`skeleton_diff`等VM／native对照，CoreSpec与运行器自测，每项写明所需Ninja target；`infra`只跑运行器自测。`canonical_program_test_profile.py`提供tiered与ASan运行器共用的注册／JUnit执行证明规则。先刷新Ninja/CTest manifest，再精确构建所需target；缺项、重复项、额外项、跳过项或命令行过滤均fail closed。`XR_FAST=1`使用source stdlib；构建并发由`XR_JOBS`控制，CTest由`XR_CTEST_JOBS`控制且Windows默认上限8；同一build tree由文件锁串行化 | `python scripts/t.py t0`用于编辑后；`python scripts/t.py auto`按改动选层；更窄诊断使用`python scripts/t.py t0 -R '^test_name$'`；CI由`scripts/verify_current_build.py`运行全部登记测试并与`tests/quarantine.txt`比较；exact profile不接受shard | 任一清单、构建或执行证明失败=非0；`test_tiered_test_runner`在CTest下核对每个精确清单的测试已注册、target存在；t0 PASS不替代t1–t3、当前L1、完整backend differential或完整sanitizer | 当前t0为49项、43个构建目标；macOS arm64 Release、-j16实测：从空树构建这些target约15秒，热树整段约7秒，其中CTest约6.5秒，最长项`skeleton_diff`约6秒 |
-| `scripts/run_asan_focused.py` | 218 防线 2：默认`full`运行全部 C 单测、快速 backend-diff 子集、xxhash 与 bili-analysis-server AOT C发射；`xir`和`xir-decimal`是清单驱动的exact `PARTIAL` preflight，只增量构建相应目标，不运行diff/workload，也不冒充完整lane。构建使用source stdlib，`detect_leaks=0`（泄漏归lsan_strict） | env: `XR_ASAN_PROFILE`、`XR_ASAN_JOBS`、`XR_ASAN_BUILD_DIR`、`XR_BUILD_LOCK_TIMEOUT`；full另支持CTest、diff与workload覆盖参数；exact profile拒绝这些inventory覆盖 | full任一必需fixture/workload/测试失败=非0；exact profile的注册或JUnit执行集合漂移=非0 | 最近一次full为360/390，已知语义RED仍为30项 |
+| `scripts/t.py`、`scripts/canonical_program_test_profile.py` | t0–t3分层运行器。t0是精确的编辑后冒烟清单：in-process LIR、寄存器VM与native runtime内核，`skeleton_diff`等VM／native对照，CoreSpec与运行器自测，每项写明所需Ninja target；`infra`只跑运行器自测。`canonical_program_test_profile.py`提供tiered与ASan运行器共用的注册／JUnit执行证明规则。先刷新Ninja/CTest manifest，再精确构建所需target；缺项、重复项、额外项、跳过项或命令行过滤均fail closed。构建并发由`XR_JOBS`控制，CTest由`XR_CTEST_JOBS`控制且Windows默认上限8；同一build tree由文件锁串行化 | `python scripts/t.py t0`用于编辑后；`python scripts/t.py auto`按改动选层；更窄诊断使用`python scripts/t.py t0 -R '^test_name$'`；CI由`scripts/verify_current_build.py`运行全部登记测试并与`tests/quarantine.txt`比较；exact profile不接受shard | 任一清单、构建或执行证明失败=非0；`test_tiered_test_runner`在CTest下核对每个精确清单的测试已注册、target存在；t0 PASS不替代t1–t3、当前L1、完整backend differential或完整sanitizer | 当前t0为49项、43个构建目标；macOS arm64 Release、-j16实测：从空树构建这些target约15秒，热树整段约7秒，其中CTest约6.5秒，最长项`skeleton_diff`约6秒 |
+| `scripts/check_architecture.py` | 目录依赖方向、公共头无系统头、`XR_OS_*` 宏、原始分配、`.inc.c` 后缀与文件长度 | 无 | 任一违反=1 | < 5s |
+| `scripts/run_asan_focused.py` | 运行全部 C 单测、快速 backend-diff 子集、xxhash 与 bili-analysis-server 的 C 生成，编译器本身带 ASan+UBSan。`detect_leaks=0`（泄漏归 lsan_strict） | env: `XR_ASAN_JOBS`、`XR_ASAN_BUILD_DIR`、`XR_BUILD_LOCK_TIMEOUT`，以及 CTest、diff 与 workload 覆盖参数 | 任一必需 fixture/workload/测试失败=非0 | 数十分钟 |
 | `scripts/run_lsan_strict.py` | 218 防线 4：严格 LeakSanitizer lane——ASan+LSan（`detect_leaks=1`）跑单测面，配 `scripts/lsan.supp`。LSan 仅 Linux 支持，macOS 上明确跳过 | env: `XR_LSAN_JOBS`、`XR_LSAN_BUILD_DIR`、`XR_LSAN_CTEST_REGEX` | 非 Linux=0（跳过）；Linux 有泄漏=非0；普通非 sanitizer 构建的 CTest 常驻 `lsan_strict` | Linux CI 数分钟 |
-| `scripts/bench_cgen_verifier.py` | 218 防线 3：在真实 xxhash AOT C 发射中统计常开 W1–W4 verifier 的 CPU 时间占端到端编译 wall time 比例 | `--xray`、`--main`、`--samples`、`--max-percent` | 中位开销 `<1%` 为 0；达到或超过预算为 1；计时环境变量只观测、不能关闭 verifier | 默认 5 次，约 1min |
 ## 详细说明
 
 ### `run_mem_stress.py`
@@ -126,16 +123,6 @@ canonical `mem.ptr/mutPtr/addr/load/store`、允许保留的 compile-error 负�
 `xr_type_is_exact_u8`、`xr_type_is_u8_array`、`xr_type_is_u8_slice`、`xr_type_is_u8_contiguous`
 等共享 helper 或 receiver registry；脚本只允许数值宽度 lattice、bulk memset byte-pattern type-key
 和 class-field schema verifier 这类低层验证/编码点继续直写 U8。
-
-### `run_byte_u8_canonical_audit.py`
-
-串联 204/239 完成定义中 `byte` / `u8` canonical U8 identity 的三类证据：
-
-- `1409_byte_u8_canonical_identity.xr` 固定 scalar、`Array<T>`、`Slice<T>`、函数参数和 U8 条件方法互通。
-- `test_lsp_document` 固定 `Array<u8>` 源码拼写的 completion/hover docs canonicalize 到 `Array<u8>` / `Slice<u8>`。
-- `test_xglobal_summary` 固定 global evidence 和 cache materialization 里的 `Array<u8>` / `Array<u8>`、`Slice<u8>` / `Slice<u8>` type key 同一。
-
-CTest `byte_u8_canonical_audit` 只在 LSP 单测可用的平台启用，避免 final audit 退回到手工命令列表。
 
 ### `run_byte_receiver_effect_audit.py`
 

@@ -29,7 +29,7 @@ static inline const char *xlsp_uri_to_path(const char *uri) {
         return NULL;
     if (strncmp(uri, "file://", 7) == 0) {
         const char *path = uri + 7;
-#ifdef _WIN32
+#ifdef XR_OS_WINDOWS
         /* A standard Windows file URI is file:///C:/path. Win32 path APIs
          * accept C:/path, not the URI's leading slash. */
         if (path[0] == '/' &&

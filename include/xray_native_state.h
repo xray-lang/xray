@@ -107,9 +107,6 @@ XRAY_API XrtModuleStatus xrt_module_initialize_scalar_group(XrtModuleState *, ui
  * The receiving slot types determine the required endpoint element type. */
 XRAY_API XrtModuleStatus xrt_module_initialize_channel_pair(XrtModuleState *, uint32_t first,
     const void *values, size_t value_size);
-/* Compatibility entry point restricted to Sender<i64>, Receiver<i64>. */
-XRAY_API XrtModuleStatus xrt_module_initialize_channel_i64_pair(XrtModuleState *, uint32_t first,
-    const void *values, size_t value_size);
 XRAY_API XrtModuleStatus xrt_module_reference(XrtModuleState *, uint32_t slot, XrtModuleRef **);
 /* A worker may test immutable reference readiness while the owner initializes
  * other bindings. A successful check acquires the whole group. Mutable

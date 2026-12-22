@@ -1,6 +1,6 @@
 #include "xr_unicode_grapheme_data.h"
 
-#include "xr_unicode_grapheme_data.inc"
+#include "xr_unicode_grapheme_data.inc.c"
 
 uint8_t xr_unicode_grapheme_property_word(uint32_t code_point) {
     uint32_t page;

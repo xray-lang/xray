@@ -725,12 +725,6 @@ XRAY_API XrtModuleStatus xrt_module_initialize_channel_pair(XrtModuleState *stat
     module_commit_slots(state, first, 2, module);
     return XRT_MANAGED_OK;
 }
-XRAY_API XrtModuleStatus xrt_module_initialize_channel_i64_pair(XrtModuleState *state, uint32_t first,
-    const void *values, size_t value_size) {
-    XRT_PROVEN(state && first < state->layout->view.slot_count &&
-        module_slot_type(state, first)->spec.kind == XRT_VALUE_SENDER_I64, "an I64 channel pair starts with its Sender");
-    return xrt_module_initialize_channel_pair(state, first, values, value_size);
-}
 XRAY_API XrtModuleStatus xrt_module_reference(XrtModuleState *state, uint32_t slot, XrtModuleRef **out) {
     if (xrt_module_state_read_only(state)) {
         XRT_PROVEN(module_worker_slot(state, slot), "a worker only reaches immutable members");

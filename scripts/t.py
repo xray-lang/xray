@@ -49,11 +49,6 @@ Environment:
     XR_BUILD_LOCK_TIMEOUT seconds to wait for exclusive ownership of the build
                    tree (default: 600; 0 fails immediately)
     XR_NO_BUILD=1  skip the incremental build step
-    XR_FAST=1      t0/t1/exact preflights: build in build-fast (build-fast-clang on
-                   Windows), load stdlib source
-                   from disk, and omit the embedded-bytecode generation edge
-                   from the edit loop. t2/t3 gate embedded stdlib and reject
-                   the flag.
     XR_SHARDS=N    run only 1/N of the two big corpora (backend diff, AOT
                    filetests). OFF by default and deliberately so: t2 exists
                    precisely to catch a backend divergence, and a tier that
@@ -253,7 +248,6 @@ FOCUSED_CTEST_OPTIONS = {
 PRODUCTION_CACHE_VALUES = {
     "CMAKE_GENERATOR": "Ninja",
     "CMAKE_BUILD_TYPE": "Release",
-    "XR_STDLIB_FROM_FILE": "OFF",
     "ENABLE_ASAN": "OFF",
     "ENABLE_UBSAN": "OFF",
     "ENABLE_TSAN": "OFF",
@@ -476,14 +470,6 @@ def run_complete_ctest(build_dir: Path, args: Sequence[str], env: dict[str, str]
     return 1 if problems else 0
 
 
-def cache_contains_all(build_dir: Path, entries: Sequence[str]) -> bool:
-    cache = build_dir / "CMakeCache.txt"
-    if not cache.is_file():
-        return False
-    text = cache.read_bytes().decode("utf-8", errors="replace")
-    return all(entry in text for entry in entries)
-
-
 def production_build_identity_errors(build_dir: Path) -> Tuple[str, ...]:
     """Return every reason a tree cannot provide production t2/t3 evidence."""
     cache = build_dir / "CMakeCache.txt"
@@ -683,41 +669,6 @@ def _run_main(argv: List[str]) -> int:
     build_jobs = platform.env_int("XR_JOBS", default_jobs())
     ctest_jobs = platform.env_int("XR_CTEST_JOBS", default_ctest_jobs(build_jobs))
 
-    # XR_FAST removes the embedded-bytecode generation edge from the edit
-    # cycle. Source loading preserves the language/compiler checks while
-    # avoiding a bytecode rebuild during compiler bootstrap work.
-    # t2/t3 explicitly gate production configuration edges and reject the
-    # flag. Narrow exact profiles identify themselves as partial preflights.
-    if platform.env_flag("XR_FAST"):
-        if tier in ("t2", "t3"):
-            print(f"{RED}Error{NC}: XR_FAST=1 is not accepted by {tier}.")
-            print(f"       {tier} gates production stdlib bootstrap edges; a tree built")
-            print("       without them would report a pass that tier never established.")
-            return 1
-        fast_default = "build-fast-clang" if platform.IS_WINDOWS else "build-fast"
-        build_dir = Path(os.environ.get("XR_BUILD_DIR", fast_default))
-        fast_cache = (
-            "XR_STDLIB_FROM_FILE:BOOL=ON",
-        )
-        if not cache_contains_all(build_dir, fast_cache):
-            print(f"{BLUE}==>{NC} configuring {build_dir} (source stdlib)")
-            configure_args = [
-                "cmake", "-S", str(REPO_ROOT), "-B", str(build_dir), "-G", "Ninja",
-                "-DCMAKE_BUILD_TYPE=Release", "-DXR_STDLIB_FROM_FILE=ON",
-                "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
-            ]
-            if platform.IS_WINDOWS:
-                configure_args.extend((
-                    f"-DCMAKE_C_COMPILER={sanitizer.resolve_compiler_command('clang-cl')}",
-                    f"-DCMAKE_CXX_COMPILER={sanitizer.resolve_compiler_command('clang-cl')}",
-                ))
-            with timed_phase("fast-tree configure"):
-                configure = proc.run(configure_args)
-            if not configure.ok:
-                sys.stdout.write(configure.combined_text())
-                return 1
-        print(f"{YELLOW}XR_FAST{NC}: using {build_dir} with source stdlib")
-
     shards = platform.env_int("XR_SHARDS", 1)
     shard_index = platform.env_int("XR_SHARD_INDEX", 0)
     if shards < 1:
@@ -895,11 +846,7 @@ def _run_main(argv: List[str]) -> int:
 
 def requested_build_dir() -> Path:
     """Resolve the exact tree before configure so every writer shares a lock."""
-    if platform.env_flag("XR_FAST"):
-        default = "build-fast-clang" if platform.IS_WINDOWS else "build-fast"
-    else:
-        default = "build"
-    return Path(os.environ.get("XR_BUILD_DIR", default)).resolve()
+    return Path(os.environ.get("XR_BUILD_DIR", "build")).resolve()
 
 
 def main(argv: List[str]) -> int:

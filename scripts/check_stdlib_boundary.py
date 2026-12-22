@@ -234,7 +234,6 @@ def check_builtin_distribution(root: Path) -> list[str]:
     manifest = load_manifest(root)
     names = set(manifest.by_name)
     core_def = (root / "stdlib/defs/core.def").read_text(encoding="utf-8")
-    loader = (root / "src/module/xmodule.c").read_text(encoding="utf-8")
     cmake = (root / "CMakeLists.txt").read_text(encoding="utf-8")
     binders = native_entry_binder_modules(root)
     for name in sorted(expected):
@@ -281,7 +280,6 @@ def check_builtin_distribution(root: Path) -> list[str]:
     )
     checked = {
         "CMakeLists.txt": cmake,
-        "src/module/xmodule.c": loader,
         "stdlib/defs/core.def": core_def,
     }
     for label, text in checked.items():
@@ -541,11 +539,7 @@ def check_error_model_policy(root: Path) -> list[str]:
         return errors
 
     high_risk_sources = (
-        "src/base/xglobal_indices.h",
-        "src/base/xbuiltin_enum.h",
         "stdlib/prelude/builtin_symbols.def",
-        "src/module/xprelude_runtime.c",
-        "src/api/xisolate_runtime.c",
         "scripts/gen_api_inventory.py",
     )
     # The canonical registration surfaces must still exist; if one is renamed

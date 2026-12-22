@@ -64,7 +64,7 @@ cmake -S . -B build-fuzz -G Ninja \
   -DCMAKE_CXX_COMPILER=clang++
 
 # 构建 fuzzer
-cmake --build build-fuzz --target fuzz_lexer fuzz_parser fuzz_stdlib_data fuzz_xtp_decode
+cmake --build build-fuzz --target fuzz_lexer fuzz_parser fuzz_stdlib_data
 ```
 
 ## 运行

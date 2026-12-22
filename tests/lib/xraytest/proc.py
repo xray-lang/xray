@@ -145,7 +145,8 @@ def _linux_thread_states(pid: int) -> bytes:
         facts = []
         for name in ("comm", "wchan", "syscall"):
             try:
-                facts.append(f"{name}={(task / name).read_text(encoding="utf-8").strip()}")
+                value = (task / name).read_text(encoding="utf-8").strip()
+                facts.append(f"{name}={value}")
             except OSError:
                 facts.append(f"{name}=?")
         rows.append(f"thread {task.name}: {' '.join(facts)}\n")

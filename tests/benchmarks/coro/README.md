@@ -31,7 +31,6 @@
 | `dining_philosophers/` | 哲学家就餐 | 通道同步, 死锁避免 |
 | `starvation/` | 公平调度 | safepoint抢占验证 |
 | `cancel_storm/` | 大量取消 | cancel路径效率 |
-| `blocking_storm/` | 阻塞调用风暴 | handoff M 上限；需 `XR_BUILD_TEST_MODULES=ON` |
 
 ## 运行方式
 

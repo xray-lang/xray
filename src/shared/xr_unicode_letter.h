@@ -12,7 +12,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "xr_unicode_letter_data.inc"
+#include "xr_unicode_letter_data.inc.c"
 
 static inline bool xr_unicode_rune_is_letter(uint32_t cp) {
     if (cp < 128u) return (cp | 32u) - 97u < 26u;

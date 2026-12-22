@@ -31,8 +31,7 @@
 //       request completed and how, and that distinction is dropped.
 //
 //   Coroutine-side I/O does NOT go through this header — the
-//   netpoll backend (src/os/netpoll/netpoll_iocp.c) implements a
-//   correct \Device\Afd-based readiness translation and is the path
+//   native runtime has its own readiness poller, which is the path
 //   used by stdlib net / http / ws. The lightweight xpoll lives in
 //   the LSP / MCP / CLI transports, where the traffic is small and
 //   single-direction enough that the misreport has not surfaced as

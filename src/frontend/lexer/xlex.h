@@ -167,8 +167,7 @@ typedef enum {
     // None of the uppercase native type names are lexer keywords any
     // more. Array / BigInt / Channel / DateTime / Json / Map /
     // Range / Regex / Set all reach the parser as plain
-    // TK_NAME tokens and resolve through the prelude symbol table — see
-    // module/xprelude_runtime.h. Channel additionally gets a contextual
+    // TK_NAME tokens and resolve through the prelude symbol table. Channel additionally gets a contextual
     // intercept in xr_parse_variable so that `Channel(...)` still
     // produces a dedicated AST_CHANNEL_NEW node.
     TK_LAST_KEYWORD = TK_USIZE,

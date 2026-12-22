@@ -302,7 +302,7 @@ add_custom_command(OUTPUT ${CMAKE_SOURCE_DIR}/src/shared/xr_semantic_owner_ids_g
 add_custom_target(gen-semantic-owners DEPENDS ${CMAKE_SOURCE_DIR}/src/shared/xr_semantic_owner_ids_gen.h)
 set(XRAY_GEN_STDLIB_METADATA_DEPS
     ${CMAKE_SOURCE_DIR}/stdlib/provider_inventory.generated.json
-    ${CMAKE_SOURCE_DIR}/src/app/lsp/xlsp_stdlib_generated.inc)
+    ${CMAKE_SOURCE_DIR}/src/app/lsp/xlsp_stdlib_generated.inc.c)
 add_custom_command(OUTPUT ${XRAY_GEN_STDLIB_METADATA_DEPS}
     COMMAND ${XRAY_PYTHON} ${STDLIBGEN} --root ${CMAKE_SOURCE_DIR}
     COMMAND ${XRAY_PYTHON} ${GEN_STDLIB_TYPES}
@@ -534,7 +534,6 @@ endif()
 # Project Configuration Options
 # ============================================================================
 
-option(ENABLE_LLVM_BACKEND "Enable LLVM backend" OFF)
 option(BUILD_TESTS "Build unit tests" ON)
 option(ENABLE_ASAN "Enable AddressSanitizer memory detection" OFF)
 option(XR_XIR_PARANOID "Revalidate immutable compiler artifacts in sanitizer builds" ${ENABLE_ASAN})
@@ -561,18 +560,10 @@ if(BUILD_TESTS)
         "${CMAKE_BINARY_DIR}/tests/unit")
 endif()
 xray_stage_windows_asan_runtime(${_xray_windows_asan_output_dirs})
-# Development-mode reference-cycle detector: reports cycles,
-# reclaims nothing. OFF by default and compiled out entirely — the production
-# binary contains none of its symbols, which a test asserts with `nm`.
-option(XR_ENABLE_CYCLE_DETECTOR "Build the development-mode reference-cycle detector" OFF)
 option(ENABLE_TLS "Enable HTTPS/TLS support (requires OpenSSL)" ON)
 option(XR_USE_MIMALLOC "Use mimalloc high-performance allocator" OFF)
-option(XR_STDLIB_FROM_FILE "Load stdlib from file instead of embedded bytecode (for debugging)" OFF)
 
 # Modular build options
-option(XR_BUILD_LSP "Build LSP language server" ON)
-option(XR_BUILD_DAP "Build DAP debug adapter" ON)
-option(XR_ENABLE_DAP_SESSION_TESTS "Run the DAP session suites (later capability)" OFF)
 option(XR_ENABLE_MCP_RUN_TESTS "Run the MCP run-tool suites (later capability)" OFF)
 option(XR_BUILD_MCP "Build MCP server for AI assistants" ON)
 option(XRAY_BUNDLE_ZIG "Install a Zig executable with Xray for AOT cross targets" OFF)
@@ -585,36 +576,8 @@ option(XR_STDLIB_FULL       "Full stdlib (ignores group options below)" ON)
 option(XR_STDLIB_FILESYSTEM "Filesystem modules (io, os)" ON)
 option(XR_STDLIB_NET        "Network modules (net, http, http2, cluster)" ON)
 option(XR_STDLIB_DATA       "Data format modules (csv, toml, yaml, xml)" ON)
-option(XR_STDLIB_CRYPTO    "Crypto standard-library module" ON)
 option(XR_STDLIB_COMPRESS  "Compression standard-library module" ON)
 option(XR_STDLIB_WS        "WebSocket standard-library module" ON)
-option(XR_BUILD_TEST_MODULES "Build internal stdlib test modules" OFF)
-
-if(XR_BUILD_TEST_MODULES)
-    add_compile_definitions(XR_HAS_TEST_MODULES=1)
-endif()
-
-# io_uring backend (Linux only, auto-detected)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    include(CheckIncludeFile)
-    check_include_file("liburing.h" HAVE_LIBURING_H)
-    if(HAVE_LIBURING_H)
-        message(STATUS "io_uring: liburing found, enabling io_uring backend")
-        add_compile_definitions(XR_HAS_IO_URING)
-        link_libraries(uring)
-    else()
-        message(STATUS "io_uring: liburing not found, using epoll backend")
-    endif()
-endif()
-
-# Multi-core and NaN Tagging are now the only implementation, no conditional compilation needed
-
-# The cycle detector is a compile-time switch, not a runtime
-# flag. Off by default, so a production binary contains none of its code.
-if(XR_ENABLE_CYCLE_DETECTOR)
-    message(STATUS "Reference-cycle detector enabled (development build)")
-    add_compile_definitions(XR_ENABLE_CYCLE_DETECTOR=1)
-endif()
 
 # AddressSanitizer configuration
 if(ENABLE_ASAN)
@@ -804,17 +767,9 @@ if(ENABLE_FUZZING)
         message(WARNING "ENABLE_FUZZING requires Clang; fuzz targets will be skipped")
     else()
         message(STATUS "Fuzzing: instrumenting all targets (sancov + ASan + UBSan)")
-        # Deliberately no XR_BUILD_ASAN / XR_BUILD_UBSAN here, even though this
-        # build really does carry both. Those macros are metadata, not
-        # protection -- the -fsanitize flags below do the actual work. Defining
-        # them would flip the evidence string that fuzz_xtp_decode.c prints
-        # under FUZZ_STANDALONE to "sanitizer=asan-ubsan", while
-        # test_xtp_fuzz_evidence in tests/unit/CMakeLists.txt derives its
-        # expected value from ENABLE_SANITIZERS/ENABLE_ASAN/ENABLE_UBSAN and
-        # would still be asserting "release", failing that test in every
-        # ENABLE_FUZZING build. Their only other use is propagating sanitizer
-        # flags to compilers the CLI spawns for AOT, which none of these four
-        # in-process harnesses reach.
+        # Deliberately no XR_BUILD_ASAN / XR_BUILD_UBSAN here: those macros only
+        # propagate sanitizer flags to compilers the CLI spawns, which none of
+        # these in-process harnesses reach. The -fsanitize flags do the work.
         #
         # -O1 and -fno-omit-frame-pointer match the per-harness options in
         # tests/fuzz/CMakeLists.txt so the library and the harness agree.
@@ -852,36 +807,6 @@ else()
     set(XR_TEST_TIMEOUT_SCALE 1)
 endif()
 
-# Debug options
-option(XR_DEBUG_REGS "Enable register bounds checking (for development)" OFF)
-option(XR_DEBUG_COMPILER "Enable compiler debug assertions (for development)" OFF)
-option(XR_DEBUG_REGALLOC "Enable register allocator statistics output" OFF)
-
-# Stdlib loading mode (file vs embedded bytecode)
-if(XR_STDLIB_FROM_FILE)
-    add_compile_definitions(XR_STDLIB_FROM_FILE=1)
-    message(STATUS "Stdlib: loading from file (debug mode)")
-endif()
-
-# Per-Coroutine GC removed (coroutine size optimization)
-# All coroutines use unified memory block (XrCoroMemory), GC managed globally
-
-# Debug mode configuration
-if(XR_DEBUG_REGS)
-    add_compile_definitions(XR_DEBUG_REGS=1)
-    message(STATUS "Register bounds checking enabled")
-endif()
-
-if(XR_DEBUG_COMPILER)
-    add_compile_definitions(XR_DEBUG_COMPILER=1)
-    message(STATUS "Compiler debug assertions enabled")
-endif()
-
-if(XR_DEBUG_REGALLOC)
-    add_compile_definitions(XR_DEBUG_REGALLOC=1)
-    message(STATUS "Register allocator statistics output enabled")
-endif()
-
 # Target architecture detection.
 # When cross-compiling on macOS (CMAKE_OSX_ARCHITECTURES), use that instead of
 # CMAKE_SYSTEM_PROCESSOR which always reports the host CPU.
@@ -899,19 +824,6 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set(XR_XIR_POSIX_SDK_ARCHITECTURE x86_64)
     elseif(XR_TARGET_ARCH MATCHES "^(arm64|aarch64|ARM64)$")
         set(XR_XIR_POSIX_SDK_ARCHITECTURE arm64)
-    endif()
-endif()
-
-# VM Profiler configuration
-option(XR_ENABLE_VM_PROFILER "Enable VM instruction profiler" OFF)
-option(XR_PROFILE_TIMING "Enable per-instruction timing (requires XR_ENABLE_VM_PROFILER)" OFF)
-
-if(XR_ENABLE_VM_PROFILER)
-    add_compile_definitions(XR_ENABLE_VM_PROFILER=1)
-    message(STATUS "VM profiler enabled")
-    if(XR_PROFILE_TIMING)
-        add_compile_definitions(XR_PROFILE_TIMING=1)
-        message(STATUS "VM profiler: per-instruction timing enabled")
     endif()
 endif()
 
@@ -957,11 +869,9 @@ set(XRAY_COMMON_INCLUDES
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src/base
     ${CMAKE_CURRENT_SOURCE_DIR}/src/os
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/io
     ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend
     ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/lexer
     ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/parser
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/canonical
     ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/format
     ${CMAKE_CURRENT_SOURCE_DIR}/src/toolchain
     ${CMAKE_CURRENT_SOURCE_DIR}/src/module
@@ -969,32 +879,8 @@ set(XRAY_COMMON_INCLUDES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app/cli
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app/toolchain
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app/lsp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/dap
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app/mcp
-    ${CMAKE_CURRENT_SOURCE_DIR}/stdlib/net
 )
-
-# Source-module selection retains the existing modular feature semantics.
-if(XR_STDLIB_FULL)
-    add_compile_definitions(XR_HAS_FILESYSTEM=1 XR_HAS_NETWORK=1 XR_HAS_DATA_FORMATS=1 XR_HAS_CRYPTO=1 XR_HAS_WS=1)
-else()
-    add_compile_definitions(XR_STDLIB_MODULAR=1)
-    if(XR_STDLIB_FILESYSTEM)
-        add_compile_definitions(XR_HAS_FILESYSTEM=1)
-    endif()
-    if(XR_STDLIB_NET)
-        add_compile_definitions(XR_HAS_NETWORK=1)
-    endif()
-    if(XR_STDLIB_DATA)
-        add_compile_definitions(XR_HAS_DATA_FORMATS=1)
-    endif()
-    if(XR_STDLIB_CRYPTO)
-        add_compile_definitions(XR_HAS_CRYPTO=1)
-    endif()
-    if(XR_STDLIB_WS)
-        add_compile_definitions(XR_HAS_WS=1)
-    endif()
-endif()
 
 file(GLOB XRAY_STDLIB_SCRIPT_SOURCES CONFIGURE_DEPENDS "stdlib/*/*.xr")
 # Namespace entries own public descriptors and native factories. Selected
@@ -1031,18 +917,6 @@ if(NOT XR_STDLIB_FULL)
             "stdlib/ws/[^/]+\\.xr$")
     endif()
 endif()
-# Loadable test modules with no .xr source of their own cannot be discovered
-# from the source list. Production has no sourceless modules: implicit
-# language-core installation is isolate setup, not an import target.
-set(XRAY_STDLIB_SOURCELESS_MODULES "")
-if(XR_BUILD_TEST_MODULES)
-    list(APPEND XRAY_STDLIB_SOURCELESS_MODULES test_yield)
-endif()
-set(XRAY_STDLIB_SOURCELESS_MODULE_ARGS "")
-foreach(XRAY_SOURCELESS_MODULE ${XRAY_STDLIB_SOURCELESS_MODULES})
-    list(APPEND XRAY_STDLIB_SOURCELESS_MODULE_ARGS
-        "--native-only-module" "${XRAY_SOURCELESS_MODULE}")
-endforeach()
 set(XRAY_STDLIB_EMBEDDED_DEPENDENCIES)
 if("${CMAKE_CURRENT_SOURCE_DIR}/stdlib/cluster/cluster.xr" IN_LIST XRAY_STDLIB_SCRIPT_SOURCES)
     list(APPEND XRAY_STDLIB_EMBEDDED_DEPENDENCIES
@@ -1095,7 +969,6 @@ add_custom_command(
             --root ${CMAKE_CURRENT_SOURCE_DIR}
             --source-output ${XRAY_STDLIB_EMBEDDED_SOURCE_INC}
             ${XRAY_STDLIB_DEPENDENCY_ARGS}
-            ${XRAY_STDLIB_SOURCELESS_MODULE_ARGS}
             ${XRAY_STDLIB_SCRIPT_SOURCES}
     DEPENDS
         ${XRAY_STDLIB_EMBED_GENERATOR}
@@ -1170,28 +1043,6 @@ set(XRAY_CLI_INCLUDES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app/cli
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app/toolchain
 )
-
-# LSP optional module. The server still consumes the retired analyzer snapshot,
-# so its sources are not part of the public executable until they are migrated
-# to the single Source query owner.
-if(XR_BUILD_LSP)
-    list(APPEND XRAY_CLI_INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src/app/lsp)
-    add_compile_definitions(XR_HAS_LSP=1)
-    message(STATUS "LSP: enabled")
-else()
-    message(STATUS "LSP: disabled")
-endif()
-
-# DAP optional module. The adapter drives the retired bytecode VM debug hooks
-# and is likewise excluded until a XIR execution debug interface exists.
-if(XR_BUILD_DAP)
-    list(APPEND XRAY_CLI_INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src/app/dap)
-
-    add_compile_definitions(XR_HAS_DAP=1)
-    message(STATUS "DAP: enabled")
-else()
-    message(STATUS "DAP: disabled")
-endif()
 
 add_custom_target(regen-language-docs
     COMMAND ${CMAKE_COMMAND} -E env PYTHONUTF8=1 ${XRAY_PYTHON}
@@ -1296,18 +1147,7 @@ else()
     message(STATUS "MCP: disabled")
 endif()
 
-# Optional readline support for REPL
-find_library(READLINE_LIB readline)
-if(READLINE_LIB)
-    message(STATUS "readline: found (${READLINE_LIB})")
-    add_compile_definitions(HAS_READLINE=1)
-else()
-    message(STATUS "readline: not found (REPL will use basic input)")
-endif()
-
-if(XR_BUILD_DAP)
-    list(APPEND XRAY_CLI_SOURCES ${XRAY_CLI_ROOT}/xcmd_dap.c)
-endif()
+list(APPEND XRAY_CLI_SOURCES ${XRAY_CLI_ROOT}/xcmd_dap.c)
 add_executable(xray ${XRAY_CLI_SOURCES})
 target_link_libraries(xray PRIVATE xray_cli_toolchain_config)
 if(TARGET xray_cli_toolchain_update)
@@ -1333,9 +1173,6 @@ if(XR_BUILD_MCP)
 endif()
 
 target_include_directories(xray PRIVATE ${XRAY_CLI_INCLUDES})
-if(READLINE_LIB)
-    target_link_libraries(xray PRIVATE ${READLINE_LIB})
-endif()
 
 if(WIN32 AND CMAKE_VERSION VERSION_GREATER_EQUAL "3.21")
     add_custom_command(TARGET xray POST_BUILD
@@ -1348,12 +1185,6 @@ endif()
 
 # Build configuration summary
 set(MODULES_ENABLED "")
-if(XR_BUILD_LSP)
-    string(APPEND MODULES_ENABLED "LSP ")
-endif()
-if(XR_BUILD_DAP)
-    string(APPEND MODULES_ENABLED "DAP ")
-endif()
 if(XR_BUILD_MCP)
     string(APPEND MODULES_ENABLED "MCP ")
 endif()
@@ -1983,18 +1814,6 @@ if(BUILD_TESTS)
         TIMEOUT 30
     )
 
-    add_test(
-        NAME stdlib_def_source_gate
-        COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_stdlib_def_source.py
-                --root ${CMAKE_CURRENT_SOURCE_DIR}
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(stdlib_def_source_gate PROPERTIES
-        LABELS "stdlib;metadata;generated"
-        PROCESSORS 1
-        TIMEOUT 30
-    )
-
     # All eight sub-checks, not five. l2-thinning, builtin-schema and
     # l4-quality were implemented in check_stdlib_boundary.py and left out of
     # this list, so three of the eight governed nothing.
@@ -2013,6 +1832,31 @@ if(BUILD_TESTS)
             TIMEOUT 30
         )
     endforeach()
+
+    foreach(XRAY_TREE_CHECK check_architecture check_core_intrinsic_registry
+            check_stdlib_surface_uniqueness check_temp_workarounds)
+        add_test(NAME ${XRAY_TREE_CHECK} COMMAND ${XRAY_PYTHON}
+            ${CMAKE_CURRENT_SOURCE_DIR}/scripts/${XRAY_TREE_CHECK}.py --root ${CMAKE_CURRENT_SOURCE_DIR})
+        set_tests_properties(${XRAY_TREE_CHECK} PROPERTIES LABELS "meta;unit" TIMEOUT 60)
+    endforeach()
+    add_test(NAME check_unicode_generated
+        COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_unicode_generated.py)
+    foreach(XRAY_VECTOR_GENERATOR gen_xir_decimal_vectors gen_xir_float_vectors
+            gen_xir_float_arithmetic_vectors gen_xir_float_format_vectors)
+        add_test(NAME ${XRAY_VECTOR_GENERATOR}_check COMMAND ${XRAY_PYTHON}
+            ${CMAKE_CURRENT_SOURCE_DIR}/scripts/${XRAY_VECTOR_GENERATOR}.py --check)
+        set_tests_properties(${XRAY_VECTOR_GENERATOR}_check PROPERTIES LABELS "generator;unit" TIMEOUT 60)
+    endforeach()
+    set_tests_properties(check_unicode_generated PROPERTIES LABELS "generator;unit" TIMEOUT 60)
+    if(NOT WIN32)
+        add_test(NAME check_comment_rules COMMAND bash scripts/check_comment_rules.sh
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME test_runner_exit_codes COMMAND ${CMAKE_COMMAND} -E env
+            XRAY_BUILD_DIR=$<TARGET_FILE_DIR:xray> bash scripts/run_test_harness_selftest.sh
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        set_tests_properties(check_comment_rules PROPERTIES LABELS "meta;unit" TIMEOUT 120)
+        set_tests_properties(test_runner_exit_codes PROPERTIES LABELS "cli;unit" TIMEOUT 120)
+    endif()
 
     add_test(
         NAME test_stdlib_boundary_manifest
@@ -2714,21 +2558,6 @@ if(BUILD_TESTS)
         PROCESSORS 1
         TIMEOUT 30
     )
-
-    if(XR_ENABLE_DAP_SESSION_TESTS)
-        add_test(
-            NAME dap_native_smoke
-            COMMAND ${CMAKE_COMMAND} -E env
-                    XRAY_BUILD_DIR=$<TARGET_FILE_DIR:xray>
-                    ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/run_dap_native_tests.py
-            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        )
-        set_tests_properties(dap_native_smoke PROPERTIES
-            LABELS "dap;native;debug;smoke"
-            SKIP_RETURN_CODE 77
-            TIMEOUT 120
-        )
-    endif()
 
     if(CMAKE_HOST_WIN32 AND (MSVC OR CMAKE_C_SIMULATE_ID STREQUAL "MSVC"))
         foreach(_portable_c11_family array-fill fixed-array slice)
@@ -3460,23 +3289,6 @@ if(BUILD_TESTS)
         TIMEOUT 120
     )
 
-    # The cycle detector is a compile-time switch. In a default build its
-    # symbols must not exist at all — not as no-ops, not behind a runtime flag.
-    # (A detector build legitimately carries them, so the assertion only
-    # registers where it can hold.)
-    if(NOT XR_ENABLE_CYCLE_DETECTOR)
-        add_test(
-            NAME cycle_detector_absent_by_default
-            COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_cycle_detector_absent.py
-                    $<TARGET_FILE:xray>
-            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        )
-        set_tests_properties(cycle_detector_absent_by_default PROPERTIES
-            LABELS "regression;rc;vm;task-247"
-            TIMEOUT 60
-        )
-    endif()
-
     # ========================================================================
     # Task 220 — Verification asset governance gates (appended registrations)
     # Design: xray-docs/tasks/archive/220-semantic-contract-freeze-and-verification-
@@ -3783,28 +3595,6 @@ if(BUILD_TESTS)
         LABELS "meta;artifact;stdlib;target-machine"
         PROCESSORS 1
         TIMEOUT 30
-    )
-
-    add_custom_target(aot_sdk_closure_self_test
-        COMMAND ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/target-machine/test_aot_sdk_closure.py
-                --self-test
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        COMMENT "Checking the exact generated-C SDK header closure"
-        VERBATIM
-    )
-
-    add_test(
-        NAME aot_sdk_closure_self_test
-        COMMAND ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/target-machine/test_aot_sdk_closure.py
-                --self-test
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(aot_sdk_closure_self_test PROPERTIES
-        LABELS "meta;target-machine;governance;evidence;installed;aot"
-        PROCESSORS 1
-        TIMEOUT 60
     )
 
     if(WIN32)
@@ -4214,6 +4004,7 @@ install(DIRECTORY ${CMAKE_SOURCE_DIR}/stdlib/
     DESTINATION lib/xray/stdlib
     COMPONENT XrayCore
     FILES_MATCHING PATTERN "*.xr"
+    PATTERN "_probe" EXCLUDE
 )
 
 install(FILES

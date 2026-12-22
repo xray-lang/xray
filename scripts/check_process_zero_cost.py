@@ -57,8 +57,6 @@ def check(root: Path) -> list[str]:
         "src/app/toolchain/xtc_process.h",
         "src/app/toolchain/xtc_process.c",
         "src/app/toolchain/xtc_discovery.c",
-        "src/app/toolchain/xtc_probe.c",
-        "src/app/toolchain/xtc_shape_oracle.c",
         "src/app/cli/xcmd_self.c",
     )
     combined = "\n".join(read(root, path, errors) for path in process_paths)

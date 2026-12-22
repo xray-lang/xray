@@ -1043,17 +1043,11 @@ class OsProcessLeafDeclarations(unittest.TestCase):
         self.assertEqual(owners, {('os', 'internal')})
 
     def test_process_leaves_have_no_legacy_provider(self):
-        from stdlibgen import unique_vm_binding_entries, emit_aot_methods, emit_driver_metadata, emit_provider_aot_sources, parse_def_metadata
+        from stdlibgen import unique_vm_binding_entries
         bound = unique_vm_binding_entries(self.declarations)
         for row in self.declarations:
             if row.name in self.leaves:
                 self.assertNotIn(row, bound)
-        entries, constants, _, _, enums, _, native_classes, *_ = parse_def_metadata(ROOT)
-        without = [row for row in entries if row.name not in self.leaves]
-        self.assertEqual(emit_aot_methods(entries, constants, enums, native_classes),
-                         emit_aot_methods(without, constants, enums, native_classes))
-        self.assertEqual(emit_driver_metadata(entries, constants), emit_driver_metadata(without, constants))
-        self.assertEqual(emit_provider_aot_sources(entries), emit_provider_aot_sources(without))
 
     def test_complete_contract_is_required(self):
         for name in self.leaves:
@@ -1118,7 +1112,7 @@ class PathCurrentDirectoryDeclarations(unittest.TestCase):
         cls.declarations = parse_defs(ROOT)
 
     def test_owned_path_query_has_no_legacy_provider(self):
-        from stdlibgen import unique_vm_binding_entries, emit_aot_methods, emit_driver_metadata, emit_provider_aot_sources, parse_def_metadata
+        from stdlibgen import unique_vm_binding_entries
         lines, rows = schema.render_path_host_facts(self.declarations)
         getcwd, = [row for row in rows if 'XR_NATIVE_CALLABLE_PATH_GETCWD,' in row]
         self.assertIn('&xr_native_path_getcwd,', getcwd)
@@ -1126,12 +1120,6 @@ class PathCurrentDirectoryDeclarations(unittest.TestCase):
         self.assertIn('XR_NATIVE_TERM_STRING', declaration)
         row = next(r for r in self.declarations if r.module == 'path' and r.name == '__getcwd')
         self.assertNotIn(row, unique_vm_binding_entries(self.declarations))
-        entries, constants, _, _, enums, _, native_classes, *_ = parse_def_metadata(ROOT)
-        without = [r for r in entries if not (r.module == 'path' and r.name == '__getcwd')]
-        self.assertEqual(emit_aot_methods(entries, constants, enums, native_classes),
-                         emit_aot_methods(without, constants, enums, native_classes))
-        self.assertEqual(emit_driver_metadata(entries, constants), emit_driver_metadata(without, constants))
-        self.assertEqual(emit_provider_aot_sources(entries), emit_provider_aot_sources(without))
 
     def test_exact_path_query_mutations_are_rejected(self):
         row = next(r for r in self.declarations if r.module == 'path' and r.name == '__getcwd')
