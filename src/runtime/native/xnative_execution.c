@@ -450,8 +450,7 @@ XR_FUNC void xrt_execution_observe_fatal(XrtFatalObserver observer, void *contex
 
 XR_FUNC XR_NORET void xrt_fatal_value(XrtExec *exec, XrtValueFailure failure) {
     XrtExecutionBinding *binding = exec_binding(exec);
-    XR_CHECK(binding && failure.status != XR_XIR_VALUE_OK && failure.source_id <= binding->map.count &&
-        failure.directory_close_source_id <= binding->map.count,
+    XR_CHECK(binding && failure.status != XR_XIR_VALUE_OK && failure.source_id <= binding->map.count,
         "value failure retains the actual root status and source ids");
     XR_CHECK(failure.status != XR_XIR_VALUE_CANCELLED, "cancellation must reach its cleanup edge");
     execution_fatal(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,.detail.value=failure});
@@ -460,8 +459,8 @@ XR_FUNC XR_NORET void xrt_fatal_value(XrtExec *exec, XrtValueFailure failure) {
 XR_FUNCDEF XrtStatus xrt_fail_cancel_value(XrtExec *exec, XrtValueFailure failure) {
     XR_CHECK(failure.status == XR_XIR_VALUE_CANCELLED, "only cancellation can unwind a value operation");
     XrtExecutionBinding *binding = exec_binding(exec);
-    XR_CHECK(binding && failure.source_id <= binding->map.count &&
-        failure.directory_close_source_id <= binding->map.count, "cancellation retains its source ids");
+    XR_CHECK(binding && failure.source_id <= binding->map.count,
+        "cancellation retains its source id");
     return xrt_fail_publish(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,.detail.value=failure});
 }
 
@@ -2172,8 +2171,7 @@ static uint32_t panic_format(const XrtSourceMap *map, const XrtExecutionFailure 
         break;
     case XRT_FAILURE_VALUE:
         written = xrt_value_failure_format(failure->detail.value.status,
-            panic_source(map, failure->detail.value.source_id),
-            panic_source(map, failure->detail.value.directory_close_source_id), sink);
+            panic_source(map, failure->detail.value.source_id), sink);
         break;
     case XRT_FAILURE_TRY_ASSERT:
         code = XR_ERR_TRY_ASSERT_FAILED;
@@ -2310,8 +2308,7 @@ static bool cleanup_cause_format(const XrtSourceMap *map, XrtExecutionFailureKin
     XrtExecutionFailureDetail detail, uint32_t temp_source, const XrValueFormatSink *sink) {
     switch (kind) {
     case XRT_FAILURE_VALUE:
-        return xrt_value_failure_format(detail.value.status, execution_source(map,detail.value.source_id),
-            execution_source(map,detail.value.directory_close_source_id), sink);
+        return xrt_value_failure_format(detail.value.status, execution_source(map,detail.value.source_id), sink);
     case XRT_FAILURE_TYPED_PANIC:
         return xrt_typed_panic_format(&detail.panic, sink) &&
             cleanup_cause_location(*sink, execution_source(map, detail.panic.source_id));

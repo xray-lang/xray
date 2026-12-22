@@ -84,11 +84,8 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_RETURN_ERROR, XR_RBC_VALUE_PANIC_ERROR, XR_RBC_VALUE_UNCAUGHT_ERROR,
     XR_RBC_VALUE_CLASS_STRING_WRITE,
     XR_RBC_VALUE_HOST_DIRECTORY_CLEANUP_CLOSE, XR_RBC_VALUE_HOST_DIRECTORY_CLEANUP_POLL,
-    XR_RBC_VALUE_HOST_DIRECTORY_FRAME, XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED,
     XR_RBC_VALUE_CHECKED_RESULT, XR_RBC_VALUE_CHECKED_ERROR,
-    XR_RBC_VALUE_HOST_DIRECTORY_CLOSE_CHECKED, XR_RBC_VALUE_HOST_DIRECTORY_RETURN_GUARD,
-    XR_RBC_VALUE_HOST_DIRECTORY_FAIL,
-    XR_RBC_VALUE_CHECKED_EMPTY_ARRAY, XR_RBC_VALUE_MANAGED_FAILURE, XR_RBC_VALUE_CHECKED_ARRAY_PUSH,
+    XR_RBC_VALUE_MANAGED_FAILURE,
     /* Held Arrays. HOLD moves source's owner into result's home and loads
      * the view register named by window; index 1 marks a chain that writes.
      * UNHOLD moves source's owner into result's home and ends the view
@@ -267,8 +264,7 @@ typedef struct XrRbcValueAccess {
      * XR_RBC_SPAWN_BACKGROUND for a background task and XR_RBC_SPAWN_PINNED
      * for a task on a thread of its own. XR_RBC_SPAWN_THREAD, always with
      * XR_RBC_SPAWN_PINNED, starts the body of a Thread handle. */
-    /* CHECKED_EMPTY_ARRAY carries the exact Array image row in index. The
-     * common checked receivers use index to name their producing access. */
+    /* The common checked receivers use index to name their producing access. */
     /* CHECKED_TASK_AGGREGATE uses first/source for the complete item span and
      * index for the aggregate role. count stays the selected-edge flag. */
     /* CHECKED_STRING_RECV uses index for an optional timeout operand. */
@@ -287,15 +283,11 @@ typedef struct XrRbcValueAccess {
 XR_STATIC_ASSERT(sizeof(XrRbcValueAccess)==32,"ordinary typed access rows occupy thirty-two bytes");
 enum { XR_RBC_SPAWN_MAIN = 1, XR_RBC_SPAWN_BACKGROUND = 2, XR_RBC_SPAWN_PINNED = 4, XR_RBC_SPAWN_THREAD = 8 };
 
-static inline bool rbc_value_checked_managed(XrRbcValueOperation operation) {
-    return operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY ||
-        operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE || operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH ||
+static inline bool rbc_value_checked_primitive(XrRbcValueOperation operation) {
+    return operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE || operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH ||
         operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64 || operation == XR_RBC_VALUE_CHECKED_DIRECT_CALL ||
         operation == XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP ||
         operation == XR_RBC_VALUE_CHECKED_STRING_RECV || operation == XR_RBC_VALUE_SCOPE_AWAIT_RESULT;
-}
-static inline bool rbc_value_checked_primitive(XrRbcValueOperation operation) {
-    return operation == XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED || rbc_value_checked_managed(operation);
 }
 
 /* A read operand of an owner word, resolved once at emission: the payload
@@ -352,7 +344,6 @@ typedef struct XrRbcValueCode {
     uint32_t error_type; /* Exact one-based value image row for a business error. */
     uint32_t task_error_literal; /* One-based resolved metadata for a worker with an error payload. */
     uint32_t task_error_key; /* Nominal error type named by that literal. */
-    uint32_t directory_frame_source; /* Eager owned frame source before any guest cleanup registration. */
     bool error_unit, strict_utf8;
     /* Common String bindings need cold setup before any checked operand borrow.
      * The compiler projects this bit once; ordinary scalar functions never
@@ -688,7 +679,7 @@ static inline bool rbc_value_scalar_formal(const XrRbcValueCode *code, uint32_t 
 static inline bool rbc_value_call_word(const XrtValueImage *image, const XrRbcValueCode *code,
     const XrRbcValueCode *callee, XrRbcValueAccess access) {
     if (access.operation != XR_RBC_VALUE_CALL || access.source || access.other || !callee || !callee->locations ||
-        callee->error_type || callee->directory_frame_source || callee->parameter_count != access.count ||
+        callee->error_type || callee->parameter_count != access.count ||
         (access.count && (!callee->parameters || !code->arguments)) || access.first > code->argument_count ||
         access.count > code->argument_count - access.first) return false;
     const XrLirValueHomes *formals = callee->homes;

@@ -142,10 +142,6 @@ static bool lower_array_cells_inventory(LowerFunction *f) {
             id = 0;
             if (block->instruction_count) {
                 const XrLirInstructionView *term = &block->instructions[block->instruction_count - 1].view;
-                /* This split evaluates the Cell constructor only after the
-                 * allocation succeeds. Its failure block owns no Array Cell. */
-                if (term->op == XR_LIR_CHECKED_EMPTY_ARRAY)
-                    lower_array_cells_scan_body(cells, b, &function->blocks[term->edges[0].target - 1]);
                 if (term->op == XR_LIR_FAIL_BR && block->terminated) id = term->edges[0].target;
             }
         }
@@ -214,26 +210,6 @@ static bool lower_array_cells_invoke_retires(const LowerFunction *f, uint32_t b,
             (lower_array_cell_drop_edge(f, b, call, 0, owner) ||
              lower_array_cell_drop_edge(f, b, call, 1, owner))) return true;
     return false;
-}
-
-static bool lower_directory_cells(LowerFunction *f, uint32_t b, XrLirBlock failure, XrLirSource source) {
-    const LowerArrayCells *cells = &f->array_cells;
-    if (!cells->count) return true;
-    const XrXirInstruction *term = lower_term(f->owner, f->source, b);
-    if (!term) return false;
-    for (uint32_t n = cells->count; n; --n) {
-        uint32_t owner = n - 1;
-        size_t at = (size_t)b * cells->count + owner;
-        if (!cells->live[at] && !cells->define[at]) continue;
-        XrLirValue value = cells->owners[owner];
-        if (lower_value_type(f, value) != XR_LIR_ARRAY_CELL)
-            return lower_unsupported(f->owner, "checked directory read requires local Array cells");
-        XrLirBlock release = lower_array_cell_drop_edge(f, b, term, UINT32_MAX, owner) ? f->blocks[b] : failure;
-        XrLirInstruction drop = {.op=XR_LIR_ARRAY_CELL_DROP,.type=XR_LIR_UNIT,
-            .operands=&value,.operand_count=1,.source=source};
-        if (!lower_build(f->owner, xr_lir_emit_effect(f->owner->module, release, &drop))) return false;
-    }
-    return true;
 }
 
 static XrLirOp lower_cell_drop_op(const XrLirModule *m, XrLirType type) {

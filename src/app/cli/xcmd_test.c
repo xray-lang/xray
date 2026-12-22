@@ -225,9 +225,7 @@ static void test_report_outcome(XrRbcStatus status, XrRbcOutcome *outcome) {
     } else if (deadlock) {
         if (xrt_deadlock_format(deadlock, &sink)) return;
     } else if (xr_rbc_outcome_value_failure(outcome, &value, &source, &locations)) {
-        const XrtSourceLocation *site = xrt_locations_get(locations, source);
-        const XrtSourceLocation *close = xrt_locations_get(locations, xr_rbc_outcome_directory_close_source(outcome));
-        xrt_value_failure_report_with_directory_close(value, site, close);
+        xrt_value_failure_report(value, xrt_locations_get(locations, source));
         return;
     }
     fprintf(stderr, "register VM execution failed (%u)\n", (unsigned)status);
@@ -256,14 +254,11 @@ static bool test_report_action_message(TestReportBytes *out, XrRbcStatus status,
     if (deadlock) return xrt_deadlock_format(deadlock, &sink);
     if (xr_rbc_outcome_value_failure(outcome, &value, &source, &locations)) {
         const XrtSourceLocation *site = xrt_locations_get(locations, source);
-        const XrtSourceLocation *close = xrt_locations_get(locations, xr_rbc_outcome_directory_close_source(outcome));
         if (value == XR_XIR_VALUE_UNSUPPORTED ? !test_report_text(out, "XR_RUN_6021: this execution has no receiving binding") :
             !test_report_format(out, "XR_RUN_6002: value operation rejected (status %u%s)", (unsigned)value,
                 value == XR_XIR_VALUE_NOT_SENDABLE ? ", task failure contains a non-Sendable error" : ""))
             return false;
-        if (site && (!test_report_text(out, " at ") || !test_report_location(out, site))) return false;
-        return !close || (test_report_text(out, "\nnote: directory cleanup rejected its token at ") &&
-            test_report_location(out, close));
+        return !site || (test_report_text(out, " at ") && test_report_location(out, site));
     }
     return test_report_format(out, "register VM execution failed (%u)", (unsigned)status);
 }

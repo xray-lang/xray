@@ -518,7 +518,6 @@ static XrRbcStatus rbc_values_prepare(const XrRbcModule *module, XrRbcStack *sta
         return XR_RBC_INVALID;
     if (checked && code->string_binding_setup)
         return XR_RBC_INVALID;
-    if (code->directory_frame_source) source = code->directory_frame_source;
     XrtManagedStatus status = rbc_value_runtime(stack,source);
     if (status != XRT_MANAGED_OK) return rbc_value_preparation_failure(status,source,checked);
     XrRbcValueRuntime *runtime = stack->values;
@@ -1556,8 +1555,8 @@ static XrRbcStatus rbc_value_checked_direct_call(const XrRbcModule *module, XrRb
 /* An owner call whose callee has a retired activation enters it without the
  * generic preparation: the register frame is pushed, the activation keeps its
  * layout and part addresses, and only per-call state and formals restart.
- * Callees with aggregate or environment banks, inline payloads or a
- * directory frame take the generic entry. Neither path delivers formals
+ * Callees with aggregate or environment banks or inline payloads take
+ * the generic entry. Neither path delivers formals
  * until the Frame and any String binding setup are complete. */
 static XR_AINLINE XrRbcStatus rbc_value_owner_enter(const XrRbcModule *module, XrRbcStack *stack,
     uint32_t function, size_t base, uint32_t destination, size_t pc, uint32_t source, RbcValueActivation **child) {
@@ -1569,7 +1568,7 @@ static XR_AINLINE XrRbcStatus rbc_value_owner_enter(const XrRbcModule *module, X
     const XrLirValueHomes *homes = code ? code->homes : NULL;
     bool frame = homes && homes->owned_frame_needed;
     if (!activation || callee->aggregate_size || callee->environment_size ||
-        code->directory_frame_source || (frame && !runtime->root) || (homes && !frame && homes->frame.payload_size)) {
+        (frame && !runtime->root) || (homes && !frame && homes->frame.payload_size)) {
         XrRbcStatus entered = rbc_value_enter(module, stack, function, base, destination, pc, source);
         if (entered != XR_RBC_OK) return entered;
         *child = stack->values->top;
@@ -2459,93 +2458,7 @@ static XrRbcStatus rbc_value_report_managed_failure(XrRbcStack *stack, const XrR
         return rbc_failure_pending;
     }
     if (fault->bits > XRT_MANAGED_DUPLICATE_KEY) return XR_RBC_INVALID;
-    if (access.other) {
-        const XrRbcRegister *close = rbc_value_scalar_place(stack,frame,code,access.other);
-        if (!close) return XR_RBC_INVALID;
-        xrt_fatal_managed_with_directory(xrt_exec_current(), (XrtManagedStatus)fault->bits, source, close->bits);
-    }
     xrt_fatal_managed(xrt_exec_current(), (XrtManagedStatus)fault->bits,source);
-}
-
-static XrtManagedStatus rbc_value_checked_empty_array(const XrRbcModule *module, XrRbcStack *stack,
-    RbcValueActivation *activation, XrRbcValueAccess access) {
-    if (!activation->frame || !activation->owned_code) return XRT_MANAGED_ARGUMENT;
-    const XrLirValueHome *home = rbc_value_home(activation->code,access.result);
-    XrtValueKind kind = rbc_value_kind(module,activation->code,access.result);
-    XrtManagedStatus status;
-    XrtManagedHeader *made = NULL;
-    if (xrt_value_kind_is_task_array(kind)) {
-        status=xrt_native_task_array_create_checked(kind,NULL,0,&made);
-    } else if (kind == XRT_VALUE_ARRAY_INLINE) {
-        status = xrt_native_array_inline_empty_checked(activation->image,home->type,&made);
-    } else {
-        XrtBackingArrayKind family = xrt_backing_array_kind_from_value(kind);
-        status = xrt_native_array_empty_checked(family,&made);
-        if (status == XRT_MANAGED_OK) activation->backings_ready = true;
-    }
-    status = rbc_value_store_owner(activation,home->first_owner,status,made);
-    const XrRbcFrame *frame = &stack->frames[activation->depth - 1];
-    stack->slots[frame->base + access.window].bits = (uint64_t)status;
-    return XRT_MANAGED_OK;
-}
-
-static XrtManagedStatus rbc_value_checked_directory(const XrRbcModule *module, XrRbcStack *stack,
-    RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
-    if (!activation->frame || !activation->owned_code) return XRT_MANAGED_ARGUMENT;
-    XrRbcFrame *frame = &stack->frames[activation->depth - 1];
-    switch (access.operation) {
-    case XR_RBC_VALUE_HOST_DIRECTORY_FRAME:
-        return XRT_MANAGED_OK;
-    case XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED: {
-        const XrRbcRegister *operand = rbc_value_register(stack,activation,access.source);
-        if (!operand) return XRT_MANAGED_ARGUMENT;
-        int64_t token;
-        memcpy(&token, &operand->bits, sizeof(token));
-        const XrtNativeDirectoryNext call = rbc_value_directory_destination(activation,access.result,token);
-        XrtManagedHeader *made = NULL;
-        XrtNativeDirectoryStatus failed = xrt_native_host_directory_next_checked(&call,source,&made);
-        stack->slots[frame->base + access.window].bits = failed;
-        return failed ? XRT_MANAGED_OK :
-            rbc_value_store_nullable(activation, rbc_value_home(activation->code, access.result), XRT_MANAGED_OK, made);
-    }
-    case XR_RBC_VALUE_HOST_DIRECTORY_CLOSE_CHECKED: {
-        const XrRbcRegister *operand = rbc_value_register(stack,activation,access.source);
-        const XrRbcRegister *previous = access.other ? rbc_value_register(stack,activation,access.other) : NULL;
-        XrRbcRegister *output = rbc_value_register(stack,activation,access.result);
-        if (!operand || !output || (access.other && !previous)) return XRT_MANAGED_ARGUMENT;
-        int64_t token;
-        memcpy(&token, &operand->bits, sizeof(token));
-        output->bits = previous && previous->bits ? previous->bits :
-            xrt_native_host_directory_cleanup_close_checked(token,source);
-        return XRT_MANAGED_OK;
-    }
-    case XR_RBC_VALUE_HOST_DIRECTORY_RETURN_GUARD: {
-        const XrRbcRegister *previous = rbc_value_register(stack,activation,access.other);
-        if (!previous) return XRT_MANAGED_ARGUMENT;
-        XrtNativeDirectoryStatus fault = previous->bits;
-        if (!fault) fault = xrt_native_host_directory_cleanup_poll_checked(source);
-        if (!fault) return XRT_MANAGED_OK;
-        if (access.source) {
-            const XrLirHomeBinding *binding = rbc_value_binding(activation->code,access.source);
-            XrtManagedStatus retired = binding ? xrt_managed_slot_drop(activation->frame,binding->first_owner) :
-                rbc_value_inline_replace(module,stack,(RbcValueOrigin){activation,access.source},NULL);
-            if (retired != XRT_MANAGED_OK) return retired;
-        }
-        if (!xrt_directory_cancelled(fault)) xrt_fatal_directory(xrt_exec_current(), fault, 0);
-        (void)xrt_fail_directory(xrt_exec_current(), fault, 0);
-        return XRT_MANAGED_OK;
-    }
-    case XR_RBC_VALUE_HOST_DIRECTORY_FAIL: {
-        const XrRbcRegister *primary = rbc_value_register(stack,activation,access.source);
-        const XrRbcRegister *secondary = rbc_value_register(stack,activation,access.other);
-        if (!primary || !secondary) return XRT_MANAGED_ARGUMENT;
-        if (!xrt_directory_cancelled(primary->bits))
-            xrt_fatal_directory(xrt_exec_current(), primary->bits, secondary->bits);
-        (void)xrt_fail_directory(xrt_exec_current(), primary->bits, secondary->bits);
-        return XRT_MANAGED_OK;
-    }
-    default: return XRT_MANAGED_ARGUMENT;
-    }
 }
 
 static XrtManagedStatus rbc_value_host_file_read(XrRbcStack *stack, RbcValueActivation *activation,
@@ -3309,11 +3222,6 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         const XrRbcValueCode *code = xr_rbc_module_value_code(module,function);
         if (!code || index >= code->access_count) return XR_RBC_INVALID;
         XrRbcValueAccess operation = code->accesses[index];
-        /* An ordinary scalar call can enter a directory count. Only its
-         * authenticated entry marker may establish the owning activation. */
-        if (code->directory_frame_source &&
-            (operation.operation != XR_RBC_VALUE_HOST_DIRECTORY_FRAME || source != code->directory_frame_source ||
-             !pc || !rbc_directory_frame_entry(&module->functions[function],pc - 1))) return XR_RBC_INVALID;
         if (operation.operation == XR_RBC_VALUE_MANAGED_FAILURE)
             return rbc_value_report_managed_failure(stack,frame,code,operation,source);
         /* A Class clear is emitted into its owner's live activation. The
@@ -3324,7 +3232,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         /* Only this failure chain can run with no typed activation. Its
          * original status and all cleanup operands fit the scalar banks. */
         if (operation.operation == XR_RBC_VALUE_CHECKED_ERROR &&
-            rbc_value_checked_managed(code->accesses[operation.index].operation)) {
+            rbc_value_checked_primitive(code->accesses[operation.index].operation)) {
             if (rbc_value_checked_receive(stack,frame,code,operation) != XRT_MANAGED_OK) return XR_RBC_INVALID;
             frame->pc = pc;
             return XR_RBC_OK;
@@ -3332,7 +3240,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         XrtManagedStatus preparation = XRT_MANAGED_OK;
         /* The receive guard publishes only the cancellation of an active wait.
          * Frame preparation still uses the ordinary activation failure path. */
-        XrRbcStatus status = rbc_value_checked_managed(operation.operation) &&
+        XrRbcStatus status = rbc_value_checked_primitive(operation.operation) &&
             operation.operation != XR_RBC_VALUE_CHECKED_STRING_RECV ?
             rbc_values_prepare(module,stack,function,source,&preparation) :
             xr_rbc_values_begin(module,stack,function,source);
@@ -3596,8 +3504,6 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         "the Array and binding operations are five consecutive members");
     _Static_assert(XR_RBC_VALUE_NULLABLE_UNWRAP - XR_RBC_VALUE_RECORD_NEW == 7,
         "the inline record and nullable operations are eight consecutive members");
-    _Static_assert(XR_RBC_VALUE_HOST_DIRECTORY_FAIL - XR_RBC_VALUE_HOST_DIRECTORY_FRAME == 6,
-        "the checked directory operations are seven consecutive members");
     switch (access.operation) {
     case XR_RBC_VALUE_TASK_ERROR:
         status = rbc_value_task_error(module, stack, activation, access);
@@ -4644,32 +4550,11 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             cancelled ? XRT_ARRAY_I64_SHIFT_CANCELLED : (uint64_t)checked;
         break;
     }
-    case XR_RBC_VALUE_CHECKED_EMPTY_ARRAY:
-        status = rbc_value_checked_empty_array(module,stack,activation,access);
-        break;
     case XR_RBC_VALUE_CHECKED_TASK_AGGREGATE:
         status = rbc_value_checked_task_aggregate(module,stack,activation,access,source);
         break;
-    case XR_RBC_VALUE_CHECKED_ARRAY_PUSH: {
-        XrRbcRegister *output = rbc_value_register(stack,activation,access.result);
-        if (!output) status = XRT_MANAGED_ARGUMENT;
-        else {
-            access.operation = XR_RBC_VALUE_ARRAY;
-            access.result = 0;
-            output->bits = rbc_value_array_step(module,stack,activation,access,source);
-        }
-        break;
-    }
     case XR_RBC_VALUE_MANAGED_FAILURE:
         return rbc_value_report_managed_failure(stack,&stack->frames[activation->depth - 1],activation->code,access,source);
-    case XR_RBC_VALUE_HOST_DIRECTORY_FRAME:
-    case XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED:
-    case XR_RBC_VALUE_HOST_DIRECTORY_CLOSE_CHECKED:
-    case XR_RBC_VALUE_HOST_DIRECTORY_RETURN_GUARD:
-    case XR_RBC_VALUE_HOST_DIRECTORY_FAIL:
-        status = rbc_value_checked_directory(module,stack,activation,access,source);
-        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
-        break;
     case XR_RBC_VALUE_HOST_DIRECTORY_CLEANUP_CLOSE: {
         const XrRbcRegister *operand = rbc_value_register(stack, activation, access.source);
         if (!operand) status = XRT_MANAGED_ARGUMENT;

@@ -64,102 +64,6 @@ static XrLirValue block_parameter(XrLirModule *m, XrLirBlock b, uint32_t index) 
     return value;
 }
 
-static void test_directory_frame_after_entry_jump(void) {
-    const XrLirSource read = {"count.xr", 8, 12, 7, 12, 7};
-    const XrLirSource close = {"count.xr", 8, 9, 5, 9, 5};
-    const XrLirSource returned = {"count.xr", 8, 15, 9, 15, 9};
-    XrLirModule *m = NULL;
-    OK(xr_lir_module_create(NULL, &m));
-    XrLirType scalar = XR_LIR_I64, status = XR_LIR_U64, optional = XR_LIR_TYPE_INVALID;
-    OK(xr_lir_nullable_type(m, XR_LIR_STRING, &optional));
-    XrLirFunction caller = test_function(m, "caller", NULL, 0, scalar);
-    XrLirFunction count = test_function(m, "count", NULL, 0, scalar), cleanup = {0};
-    OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="cleanup",.name_length=7,
-        .parameters=&scalar,.parameter_count=1,.result=XR_LIR_UNIT,.cleanup_owner=count.id}, &cleanup));
-    OK(xr_lir_define_function(m, cleanup));
-    XrLirBlock body = test_block(m, cleanup, NULL, 0);
-    OK(xr_lir_set_entry(m, cleanup, body));
-    XrLirValue formal = parameter(m, cleanup, 0);
-    OK(xr_lir_emit_effect(m, body, &(XrLirInstruction){.op=XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE,
-        .type=XR_LIR_UNIT,.operands=&formal,.operand_count=1,.source=close}));
-    test_return(m, body, (XrLirValue){0});
-
-    XrLirBlock normal = test_block(m, count, &optional, 1);
-    XrLirBlock failure = test_block(m, count, &status, 1);
-    XrLirBlock active = test_block(m, count, NULL, 0), eof = test_block(m, count, NULL, 0);
-    XrLirBlock entry = test_block(m, count, NULL, 0);
-    OK(xr_lir_set_entry(m, count, entry));
-    OK(xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op=XR_LIR_HOST_DIRECTORY_FRAME,
-        .type=XR_LIR_UNIT,.source=read}));
-    XrLirValue token = test_constant(m, entry, scalar, 0);
-    OK(xr_lir_internal_cleanup_block(m, entry, 0, cleanup.id, &token, 1));
-    test_branch(m, entry, active, NULL, 0);
-    OK(xr_lir_internal_cleanup_block(m, active, cleanup.id, 0, NULL, 0));
-    OK(xr_lir_set_terminator(m, active, &(XrLirInstruction){.op=XR_LIR_HOST_DIRECTORY_NEXT_CHECKED,
-        .type=optional,.operands=&token,.operand_count=1,.edge_count=2,
-        .edges={{.target=normal},{.target=failure}},.source=read}));
-
-    OK(xr_lir_internal_cleanup_block(m, normal, cleanup.id, 0, NULL, 0));
-    XrLirValue name = block_parameter(m, normal, 0), some = {0};
-    OK(xr_lir_emit_value(m, normal, &(XrLirInstruction){.op=XR_LIR_NULLABLE_IS_SOME,
-        .type=XR_LIR_I1,.operands=&name,.operand_count=1,.source=read}, &some));
-    OK(xr_lir_emit_effect(m, normal, &(XrLirInstruction){.op=XR_LIR_VALUE_DROP,
-        .type=XR_LIR_UNIT,.operands=&name,.operand_count=1,.source=read}));
-    OK(xr_lir_set_terminator(m, normal, &(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,
-        .operands=&some,.operand_count=1,.edge_count=2,.edges={{.target=active},{.target=eof}}}));
-
-    XrLirInstruction retire = {.op=XR_LIR_HOST_DIRECTORY_CLOSE_CHECKED,.type=status,
-        .bits=cleanup.id,.operands=&token,.operand_count=1,.source=close};
-    OK(xr_lir_internal_cleanup_block(m, eof, cleanup.id, 0, NULL, 0));
-    XrLirValue closed = {0};
-    OK(xr_lir_emit_value(m, eof, &retire, &closed));
-    OK(xr_lir_emit_effect(m, eof, &(XrLirInstruction){.op=XR_LIR_HOST_DIRECTORY_RETURN_GUARD,
-        .type=XR_LIR_UNIT,.operands=&closed,.operand_count=1,.source=returned}));
-    OK(xr_lir_set_terminator(m, eof, &(XrLirInstruction){.op=XR_LIR_RET,
-        .type=XR_LIR_UNIT,.operands=&token,.operand_count=1,.source=returned}));
-    XrLirValue failed[2] = {block_parameter(m, failure, 0), {0}};
-    OK(xr_lir_emit_value(m, failure, &retire, &failed[1]));
-    OK(xr_lir_set_terminator(m, failure, &(XrLirInstruction){.op=XR_LIR_HOST_DIRECTORY_FAIL,
-        .type=XR_LIR_UNIT,.operands=failed,.operand_count=2,.source=read}));
-
-    XrLirBlock call = test_block(m, caller, NULL, 0);
-    OK(xr_lir_set_entry(m, caller, call));
-    XrLirValue value = {0};
-    OK(xr_lir_emit_value(m, call, &(XrLirInstruction){.op=XR_LIR_CALL,
-        .type=scalar,.callee=count}, &value));
-    test_return(m, call, value);
-    OK(xr_lir_module_finish(m, NULL));
-    XrRbcProgram *program = compile(m, caller);
-    xr_lir_module_destroy(m);
-
-    const XrRbcModule *module = xr_rbc_program_view(program);
-    const XrRbcFunction *count_code = NULL;
-    for (uint32_t n = 0; n < module->function_count; ++n) {
-        const XrRbcValueCode *values = xr_rbc_module_value_code(module, n);
-        if (values && values->directory_frame_source) count_code = &module->functions[n];
-    }
-    CHECK(count_code && xr_rbc_word_op(count_code->code[0]) == XR_RBC_JMP);
-    size_t marker = 1 + (count_code->code[0] >> 8);
-    CHECK(marker > 1 && xr_rbc_value_instruction_valid(module, count_code, marker));
-    uint32_t *words = (uint32_t *)(void *)count_code->code;
-    uint32_t original = words[0];
-    const uint32_t wrong_entries[] = {XR_RBC_RET0, XR_RBC_JMP,
-        XR_RBC_JMP | ((uint32_t)XR_RBC_JUMP_MAX << 8), XR_RBC_JMP | UINT32_C(0xfffffe00)};
-    for (size_t n = 0; n < sizeof(wrong_entries) / sizeof(*wrong_entries); ++n) {
-        words[0] = wrong_entries[n];
-        CHECK(!xr_rbc_value_instruction_valid(module, count_code, marker));
-    }
-    words[0] = original;
-    CHECK(xr_rbc_value_instruction_valid(module, count_code, marker));
-
-    XrRbcExecution *execution = NULL;
-    CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
-    VM_FATAL(xr_rbc_execution_run(execution), VM_VALUE_FAILURE(1, "count.xr:12:7-12:7")
-        "note: directory cleanup rejected its token at count.xr:9:5-9:5\n");
-    CHECK(xr_rbc_execution_free(&execution) == XR_OS_IO_OK);
-    xr_rbc_program_destroy(program);
-}
-
 static void test_inline_capacity_image_authority(void) {
     const size_t offset = 0;
     const XrtValueImageType types[] = {
@@ -2924,7 +2828,6 @@ int main(int argc, char **argv) {
     if (vm_death_child(argc, argv)) {
         if (!strcmp(vm_death_name, "test_native_error_snapshot")) { test_owned_try_assert(); return 2; }
         VM_REPLAY(test_mixed_task_boolean());
-        VM_REPLAY(test_directory_frame_after_entry_jump());
         VM_REPLAY(test_owned_try_assert());
         VM_REPLAY(test_nullable_invoke_result());
         VM_REPLAY(test_exact_aggregate_invoke_result(!strcmp(vm_death_argument, "recursive"), false));
@@ -2967,7 +2870,6 @@ int main(int argc, char **argv) {
     test_owned_arithmetic_panics();
     test_raw_typed_error_rejected();
     test_inline_capacity_image_authority();
-    test_directory_frame_after_entry_jump();
     test_cleanup_root_authority(false);
     test_cleanup_root_authority(true);
     test_owned_try_assert();

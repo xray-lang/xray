@@ -166,23 +166,9 @@ XR_FUNC bool xr_lir_internal_terminal(XrLirOp op) {
     return op == XR_LIR_BR || op == XR_LIR_CONDBR || op == XR_LIR_RET ||
         op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_SCOPE_JOIN || xr_lir_typed_invoke(op) || op == XR_LIR_RETURN_ERROR || op == XR_LIR_PANIC_ERROR ||
         op == XR_LIR_UNCAUGHT_ERROR || op == XR_LIR_ARITHMETIC_PANIC || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_CHANNEL_SEND_RAISE || op == XR_LIR_TASK_RAISE_CANCEL ||
-        op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || op == XR_LIR_HOST_DIRECTORY_FAIL ||
-        xr_lir_checked_managed(op) || op == XR_LIR_CHECKED_EMPTY_ARRAY || op == XR_LIR_MANAGED_FAILURE || op == XR_LIR_TASK_AWAIT_RAISE ||
+        xr_lir_checked_managed(op) || op == XR_LIR_MANAGED_FAILURE || op == XR_LIR_TASK_AWAIT_RAISE ||
         op == XR_LIR_SCOPE_RAISE_DRAINED || op == XR_LIR_SCOPE_RAISE_OPEN ||
         op == XR_LIR_FAIL_BR || op == XR_LIR_FAIL_RETURN;
-}
-
-static bool lir_directory_string_result(const XrLirModule *m, XrLirType type) {
-    XrLirTypeView shape;
-    return xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
-        shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_STRING;
-}
-static bool lir_directory_array_result(const XrLirModule *m, XrLirType type) {
-    return xr_lir_nullable_array_element(m, type) == XR_LIR_STRING;
-}
-
-static bool lir_directory_loop_result(const XrLirModule *m, XrLirType type) {
-    return type == XR_LIR_I64 || lir_directory_array_result(m, type);
 }
 
 XR_FUNC XrLirStatus xr_lir_internal_error(XrLirDiagnostic *d, const char *message,
@@ -1136,33 +1122,12 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 v->source.line && v->source.column &&
                 (v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE ? f->cleanup_owner && a == XR_LIR_I64 :
                     !f->cleanup_owner);
-        case XR_LIR_CHECKED_EMPTY_ARRAY: return v->type == XR_LIR_ARRAY;
-        case XR_LIR_CHECKED_ARRAY_PUSH:
-            return v->type == XR_LIR_U64 && a == XR_LIR_ARRAY_CELL && b == XR_LIR_STRING &&
-                f->values[v->operands[0] - 1].array_element == XR_LIR_STRING;
         case XR_LIR_CHECKED_NULLABLE_I64_UNWRAP:
             return v->type == XR_LIR_I64 && xr_lir_internal_optional_i64_field(m, a);
         case XR_LIR_MANAGED_FAILURE:
             return v->type == XR_LIR_UNIT && a == XR_LIR_U64 && v->bits < XR_LIR_MANAGED_MODE_COUNT &&
                 v->bits != XR_LIR_MANAGED_SHIFT && v->bits != XR_LIR_MANAGED_DIRECT &&
-                (v->operand_count == 1 || (!v->bits && v->operand_count == 2 && b == XR_LIR_U64));
-        case XR_LIR_HOST_DIRECTORY_FRAME: return v->type == XR_LIR_UNIT;
-        case XR_LIR_HOST_DIRECTORY_NEXT_CHECKED:
-            return a == XR_LIR_I64 && lir_directory_string_result(m, v->type) &&
-                (lir_directory_loop_result(m, f->result) || v->type == f->result);
-        case XR_LIR_HOST_DIRECTORY_CLOSE_CHECKED:
-            return v->type == XR_LIR_U64 && a == XR_LIR_I64 &&
-                (v->operand_count == 1 || (v->operand_count == 2 && b == XR_LIR_U64)) &&
-                v->bits && v->bits <= m->function_count;
-        case XR_LIR_HOST_DIRECTORY_RETURN_GUARD:
-            if (v->type != XR_LIR_UNIT) return false;
-            if (v->operand_count == 1) return lir_directory_loop_result(m, f->result) && a == XR_LIR_U64;
-            return v->operand_count == 2 && b == XR_LIR_U64 &&
-                (lir_directory_array_result(m, f->result) ?
-                    a == XR_LIR_ARRAY_CELL && f->values[v->operands[0] - 1].array_element == XR_LIR_STRING :
-                    a == f->result);
-        case XR_LIR_HOST_DIRECTORY_FAIL:
-            return v->type == XR_LIR_UNIT && a == XR_LIR_U64 && b == XR_LIR_U64;
+                v->operand_count == 1;
         case XR_LIR_HOST_FILE_STANDARD:
             return a == XR_LIR_I64 && xr_lir_class_storage(m, v->type) == XR_NATIVE_DECLARATION_FILE_STORAGE &&
                 v->bits <= UINT32_MAX && xr_native_host_shape((uint32_t)v->bits) == XR_NATIVE_HOST_FILE_STANDARD;
@@ -1283,13 +1248,8 @@ static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, co
     XrLirType invoke_error = callee ? callee->error : indirect.error_type;
     if (xr_lir_typed_invoke(v->op) && (!invoke_error || v->edges[0].target == v->edges[1].target))
         return false;
-    bool directory = v->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED;
-    bool allocation = v->op == XR_LIR_CHECKED_EMPTY_ARRAY;
     bool managed = xr_lir_checked_managed(v->op);
-    const XrLirArrayIntrinsic *array = allocation && v->bits <= UINT32_MAX
-        ? xr_lir_internal_array_intrinsic(m, (uint32_t)v->bits) : NULL;
-    if (allocation && (!array || array->operation != XR_LIR_ARRAY_OP_NEW)) return false;
-    if ((directory || allocation || managed) && v->edges[0].target == v->edges[1].target) return false;
+    if (managed && v->edges[0].target == v->edges[1].target) return false;
     bool failure = v->op == XR_LIR_FAIL_BR;
     if (failure && (v->edge_count != 2 || v->edges[0].target == v->edges[1].target)) return false;
     bool landed = xr_lir_failure_landed(v);
@@ -1332,13 +1292,6 @@ static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, co
                 if (!actual || actual > f->value_count || !formal || formal > f->value_count ||
                     f->values[actual - 1].type != f->values[formal - 1].type) return false;
             }
-            continue;
-        }
-        if (directory || allocation) {
-            uint32_t parameter = target->parameter_count == 1 && target->parameters ? target->parameters[0] : 0;
-            if (edge->argument_count || !parameter || parameter > f->value_count ||
-                f->values[parameter - 1].type != (e ? XR_LIR_U64 : v->type) ||
-                (allocation && !e && f->values[parameter - 1].array_element != array->result_element)) return false;
             continue;
         }
         if (managed) {
@@ -1595,8 +1548,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_HOST_TOKEN_CLOSE &&
         v->op != XR_LIR_HOST_PIPE_READ && v->op != XR_LIR_HOST_PIPE_WRITE &&
         v->op != XR_LIR_BUFFER_RESIZE &&
-        v->op != XR_LIR_HOST_DIRECTORY_CLOSE_CHECKED && v->op != XR_LIR_CHECKED_EMPTY_ARRAY &&
-        v->op != XR_LIR_CLASS_REFERENCE_CLEAR && v->op != XR_LIR_CLASS_I64_REF_CALL &&
+               v->op != XR_LIR_CLASS_REFERENCE_CLEAR && v->op != XR_LIR_CLASS_I64_REF_CALL &&
         v->op != XR_LIR_CLASS_SCALAR_WRITE && v->op != XR_LIR_CLASS_STRING_WRITE &&
         v->op != XR_LIR_CLASS_ARRAY_SHIFT_I64 && v->op != XR_LIR_CLASS_ARRAY_WRITE && v->op != XR_LIR_CLASS_ARRAY_PUSH && v->op != XR_LIR_CLASS_ARRAY_REPEAT_BYTES &&
         v->op != XR_LIR_CLASS_ARRAY_SET &&
@@ -1711,8 +1663,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (v->edge_count || !lir_stream_instruction(f, v)) goto invalid;
         return XR_LIR_OK;
     }
-    bool branching = v->op == XR_LIR_CONDBR || xr_lir_typed_invoke(v->op) ||
-        v->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || xr_lir_checked_managed(v->op) || v->op == XR_LIR_CHECKED_EMPTY_ARRAY;
+    bool branching = v->op == XR_LIR_CONDBR || xr_lir_typed_invoke(v->op) || xr_lir_checked_managed(v->op);
     uint32_t edges = (v->op == XR_LIR_BR || v->op == XR_LIR_TASK_WAIT_RESULT) ? 1 : branching ? 2 : 0;
     /* An await of a worker that may throw also leaves on its business error,
      * and so does the join of a group whose members may throw. */
@@ -1855,14 +1806,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             !v->source.path || !v->source.path_length || !v->source.line || !v->source.column) goto invalid;
         return XR_LIR_OK;
     }
-    if (v->op >= XR_LIR_HOST_DIRECTORY_FRAME && v->op <= XR_LIR_HOST_DIRECTORY_FAIL &&
-        (f->cleanup_owner || f->error ||
-         (!lir_directory_loop_result(m, f->result) && !lir_directory_string_result(m, f->result)) ||
-         !v->source.path || !v->source.path_length || !v->source.line || !v->source.column)) goto invalid;
-    if (v->op == XR_LIR_CHECKED_ARRAY_PUSH && !lir_directory_loop_result(m, f->result))
-        goto invalid;
-    if ((xr_lir_checked_managed(v->op) || v->op == XR_LIR_CHECKED_EMPTY_ARRAY || v->op == XR_LIR_CHECKED_ARRAY_PUSH ||
-         v->op == XR_LIR_MANAGED_FAILURE) &&
+    if ((xr_lir_checked_managed(v->op) || v->op == XR_LIR_MANAGED_FAILURE) &&
         (f->cleanup_owner || (f->error && !(v->op == XR_LIR_SCOPE_AWAIT_RESULT && v->type == XR_LIR_I64)) || !v->source.path || !v->source.path_length ||
          !v->source.line || !v->source.column)) goto invalid;
     if (v->op==XR_LIR_RETURN_ERROR || v->op==XR_LIR_PANIC_ERROR || v->op==XR_LIR_UNCAUGHT_ERROR) {
@@ -2372,18 +2316,14 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
                 (!f->has_cleanups || !block->cleanup || !block->cleanup->frontier))
                 return xr_lir_internal_error(d, "arithmetic panic requires an active cleanup frontier",
                     index + 1, b + 1, i + 1, &v->source);
-            if ((v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
-                 (v->op >= XR_LIR_HOST_DIRECTORY_FRAME && v->op <= XR_LIR_HOST_DIRECTORY_FAIL)) && !f->has_cleanups)
+            if (v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL && !f->has_cleanups)
                 return xr_lir_internal_error(d, "directory cancellation check requires a cleanup owner",
                     index + 1, b + 1, i + 1, &v->source);
-            if ((xr_lir_checked_managed(v->op) || v->op == XR_LIR_CHECKED_EMPTY_ARRAY || v->op == XR_LIR_MANAGED_FAILURE) && !f->has_cleanups)
+            if ((xr_lir_checked_managed(v->op) || v->op == XR_LIR_MANAGED_FAILURE) && !f->has_cleanups)
                 return xr_lir_internal_error(d, "checked allocation requires a cleanup owner",
                     index + 1, b + 1, i + 1, &v->source);
             if (v->callee > m->function_count)
                 return xr_lir_internal_error(d, "callee is outside its module",
-                    index + 1, b + 1, i + 1, &v->source);
-            if (v->op == XR_LIR_CHECKED_ARRAY_PUSH && (!block->cleanup || !block->cleanup->frontier))
-                return xr_lir_internal_error(d, "checked append requires an active cleanup frontier",
                     index + 1, b + 1, i + 1, &v->source);
             if ((v->op == XR_LIR_CLEANUP_CLASS_BOOL_CLEAR || v->op == XR_LIR_CLEANUP_CLASS_READ_RELEASE) &&
                 !xr_lir_class_guard_cleanup(m, index + 1, true, NULL))

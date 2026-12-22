@@ -96,9 +96,7 @@ XR_FUNC XrtStatus xrt_fail_replace_typed_error(XrtExec *, const struct XrtValueI
 typedef struct XrtValueFailure {
     XrXirValueStatus status;
     uint32_t source_id;
-    uint32_t directory_close_source_id;
     struct XrtTask *cancel_scope;
-    uint64_t directory_primary, directory_secondary;
 } XrtValueFailure;
 /* What a listed task was doing: waiting in one of the first six ways, queued
  * to run, running guest code, or inside a foreign call. A deadlock lists
@@ -405,8 +403,6 @@ XR_FUNC XR_NORET void xrt_fatal_timer_clock(XrtExec *, uint32_t source_id);
 XR_FUNC void xrt_execution_cleanup_failure_report(const XrtLocationOwner *, const XrtExecutionFailure *);
 XR_FUNC XR_NORET void xrt_clock_exit(const XrtSourceMap *map, XrtHostClockFailure failure);
 XR_FUNC void xrt_value_failure_report(XrXirValueStatus, const XrtSourceLocation *);
-XR_FUNC void xrt_value_failure_report_with_directory_close(XrXirValueStatus, const XrtSourceLocation *primary,
-    const XrtSourceLocation *close);
 XR_FUNC void xrt_null_unwrap_report(const XrtSourceLocation *);
 /* Both hosted backends render the same exact message bytes, with the source
  * presented separately for assertions rather than embedded in the message. */
@@ -440,8 +436,7 @@ XR_FUNC bool xrt_uncaught_error_format(const XrtErrorSnapshot *, const struct Xr
 XR_FUNC bool xrt_typed_panic_format(const XrtArithmeticPanic *, const struct XrValueFormatSink *);
 XR_FUNC bool xrt_message_panic_format(uint32_t code, const char *, size_t, const XrtSourceLocation *,
     const struct XrValueFormatSink *);
-XR_FUNC bool xrt_value_failure_format(XrXirValueStatus, const XrtSourceLocation *primary,
-    const XrtSourceLocation *close, const struct XrValueFormatSink *);
+XR_FUNC bool xrt_value_failure_format(XrXirValueStatus, const XrtSourceLocation *, const struct XrValueFormatSink *);
 XR_FUNC bool xrt_null_unwrap_format(const XrtSourceLocation *, const struct XrValueFormatSink *);
 XR_FUNC bool xrt_replaced_error_format(const XrtErrorSnapshot *, const struct XrValueFormatSink *);
 typedef struct XrtReplacedError XrtReplacedError;

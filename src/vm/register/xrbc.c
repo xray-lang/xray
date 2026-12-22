@@ -3414,10 +3414,6 @@ XR_FUNC bool xr_rbc_outcome_value_failure(const XrRbcOutcome *outcome,
     return true;
 }
 
-XR_FUNC uint32_t xr_rbc_outcome_directory_close_source(const XrRbcOutcome *outcome) {
-    return outcome && outcome->status == XR_RBC_VALUE_FAILURE ? outcome->failure.detail.value.directory_close_source_id : 0;
-}
-
 XR_FUNC const XrtErrorSnapshot *xr_rbc_outcome_uncaught_error(const XrRbcOutcome *outcome) {
     return outcome && outcome->status==XR_RBC_UNCAUGHT_ERROR ? outcome->failure.detail.error : NULL;
 }

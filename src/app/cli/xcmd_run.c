@@ -46,9 +46,7 @@ static int run_report(XrRbcOutcome *outcome, XrRbcStatus status) {
         XrXirValueStatus value_status;
         uint32_t source_id;
         if (xr_rbc_outcome_value_failure(outcome, &value_status, &source_id, &locations)) {
-            uint32_t close_id = xr_rbc_outcome_directory_close_source(outcome);
-            xrt_value_failure_report_with_directory_close(value_status,
-                xrt_locations_get(locations, source_id), xrt_locations_get(locations, close_id));
+            xrt_value_failure_report(value_status, xrt_locations_get(locations, source_id));
         } else fprintf(stderr, "register VM execution failed (%u)\n", (unsigned)status);
     }
     return XR_CLI_EXIT_FAIL;

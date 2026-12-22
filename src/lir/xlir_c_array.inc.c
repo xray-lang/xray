@@ -36,9 +36,9 @@ static void c_array_admit_shapes(LirC *c) {
     }
 }
 static bool c_array_point(LirC *c, const XrLirInstructionView *v) {
-    if (v->op == XR_LIR_CHECKED_ARRAY_PUSH || xr_lir_held_chain_op(v->op)) return true;
+    if (xr_lir_held_chain_op(v->op)) return true;
     XrLirArrayIntrinsic shape = {0};
-    return v->op == XR_LIR_CHECKED_EMPTY_ARRAY || v->op == XR_LIR_MANAGED_FAILURE ||
+    return v->op == XR_LIR_MANAGED_FAILURE ||
         c_array_intrinsic(c, v, &shape) || v->op == XR_LIR_ARRAY_RETAIN || v->op == XR_LIR_PARAMETER_ADOPT ||
         v->op == XR_LIR_ARRAY_BORROW || v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_REF_WRITE ||
         (v->op == XR_LIR_CELL_NEW && v->type == XR_LIR_ARRAY_CELL) ||
@@ -424,59 +424,9 @@ static void c_checked_managed_frame(LirC *c) {
     c_text(c, "        }\n      }\n      if (xrl_checked_status == XRT_MANAGED_OK)\n");
 }
 
-static void c_checked_empty_array(LirC *c, const XrLirInstructionView *instruction) {
-    const XrLirModule *module = c->request->module;
-    XrLirBlockView normal, failure;
-    xr_lir_block_view(module, (XrLirBlock){module,c->function.id,instruction->edges[0].target}, &normal);
-    xr_lir_block_view(module, (XrLirBlock){module,c->function.id,instruction->edges[1].target}, &failure);
-    XrLirArrayIntrinsic shape = {0};
-    if (xr_lir_array_intrinsic_view(module, (uint32_t)instruction->bits, &shape) != XR_LIR_OK ||
-        shape.operation != XR_LIR_ARRAY_OP_NEW) {
-        c_error(c, XR_LIR_C_INVALID_LIR, "checked empty Array has no exact constructor");
-        return;
-    }
-    const XrLirValueHome *home = &c->homes->values[normal.parameters[0]];
-    if (!c->homes->owned_frame_needed || home->owner_count != 1 || home->first_owner >= c->homes->frame.slot_count ||
-        (c->seen[c->function.id - 1] & LIR_C_FUNCTION_STRING_BINDING)) {
-        c_error(c, XR_LIR_C_INVALID_LIR, "checked empty Array has no private receiving home");
-        return;
-    }
-    const char *kind = c_array_kind(shape.result_element);
-    bool inline_element = xr_lir_inline_array_ordinal(module, shape.result_element) != 0;
-    if (!kind && !inline_element) {
-        c_error(c, XR_LIR_C_INVALID_LIR, "checked empty Array has no physical array family");
-        return;
-    }
-    c_checked_managed_frame(c);
-    c_text(c, "      { XrtManagedHeader *xrl_made = NULL;\n");
-    if (inline_element)
-        c_format(c, "        xrl_checked_status = xrt_native_array_inline_empty_checked(&xrl_value_image,"
-            " UINT32_C(%" PRIu32 "), &xrl_made);\n", home->type);
-    else
-        c_format(c, "        xrl_checked_status = xrt_native_array_empty_checked(%s, &xrl_made);\n", kind);
-    c_frame_home_store(c, home->first_owner);
-    c_text(c, "xrl_made); }\n");
-    c_format(c, "      if (xrl_checked_status != XRT_MANAGED_OK) { v%" PRIu32 " = (uint64_t)xrl_checked_status; goto bb%" PRIu32
-        "; }\n", failure.parameters[0], instruction->edges[1].target);
-   
-    c_format(c, "      goto bb%" PRIu32 ";\n    }\n", instruction->edges[0].target);
-}
-
 static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (xr_lir_held_chain_op(v->op)) {
         c_held_instruction(c, v, source);
-        return;
-    }
-    if (v->op == XR_LIR_CHECKED_EMPTY_ARRAY) {
-        c_checked_empty_array(c, v);
-        return;
-    }
-    if (v->op == XR_LIR_CHECKED_ARRAY_PUSH) {
-        c_format(c, "    v%" PRIu32 " = xrt_native_array_update_place_checked(", v->result);
-        c_value(c, v->operands[0]);
-        c_text(c, ", XRT_BACKING_ARRAY_STRING, &(XrtArrayUpdate){XRT_ARRAY_UPDATE_PUSH, 0, ");
-        c_array_item(c, XR_LIR_STRING, v->operands[1]);
-        c_text(c, "});\n");
         return;
     }
     if (v->op == XR_LIR_MANAGED_FAILURE) {
@@ -489,15 +439,9 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
             c_format(c, "    xrt_fatal_null_unwrap(%s, UINT32_C(%" PRIu32 "));\n", c_exec(c), source);
             return;
         }
-        c_format(c, "    %s(%s, (XrtManagedStatus)", v->operand_count == 2 ?
-            "xrt_fatal_managed_with_directory" : "xrt_fatal_managed", c_exec(c));
+        c_format(c, "    xrt_fatal_managed(%s, (XrtManagedStatus)", c_exec(c));
         c_value(c, v->operands[0]);
-        c_format(c, ", UINT32_C(%" PRIu32 ")", source);
-        if (v->operand_count == 2) {
-            c_text(c, ", ");
-            c_value(c, v->operands[1]);
-        }
-        c_text(c, ");\n");
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         return;
     }
     XrLirArrayIntrinsic shape={0};

@@ -67,7 +67,6 @@ static bool c_record_point(const XrLirInstructionView *v) {
         v->op == XR_LIR_HOST_PIPE_OPEN ||
         v->op == XR_LIR_HOST_TOKEN_CLOSE ||
         v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE || v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
-        (v->op >= XR_LIR_HOST_DIRECTORY_FRAME && v->op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
         v->op == XR_LIR_CLASS_REFERENCE_CLEAR || v->op == XR_LIR_CLASS_SCALAR_WRITE || v->op == XR_LIR_CLASS_STRING_WRITE ||
         v->op == XR_LIR_CLASS_ARRAY_SHIFT_I64 || v->op == XR_LIR_CLASS_ARRAY_WRITE || v->op == XR_LIR_CLASS_ARRAY_PUSH ||
         v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES || v->op == XR_LIR_CLASS_ARRAY_SET ||
@@ -268,16 +267,6 @@ static void c_host_text_result(LirC *c, const XrLirInstructionView *v, uint32_t 
     c_status_leave(c, "      ");
     c_nullable_home_close(c, v->result);
 }
-static void c_host_directory_destination(LirC *c, uint32_t destination, uint32_t token, uint32_t source) {
-    const XrLirValueHome *home = &c->homes->values[destination];
-    const XrtValueImage *image = xr_lir_value_image_view(c->value_image);
-    XR_CHECK(image->types[home->type - 1].kind == XRT_VALUE_NULLABLE, "verified directory next yields a Nullable");
-    c_format(c, "&(XrtNativeDirectoryNext){.image=&xrl_value_image, .result_type=UINT32_C(%" PRIu32 "), .token=",
-        home->type);
-    c_value(c, token);
-    c_format(c, "}, UINT32_C(%" PRIu32 ")", source);
-}
-
 static void c_host_directory(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (v->bits == XR_NATIVE_CALLABLE_IO_DIR_OPEN) {
         c_format(c, "    v%" PRIu32 " = xrt_native_host_directory_open((const XrtManagedHeader *)", v->result);
@@ -294,85 +283,18 @@ static void c_host_directory(LirC *c, const XrLirInstructionView *v, uint32_t so
         return;
     }
     XR_CHECK(v->bits == XR_NATIVE_CALLABLE_IO_DIR_NEXT, "verified directory operation has a known callable");
+    const XrLirValueHome *home = &c->homes->values[v->result];
+    const XrtValueImage *image = xr_lir_value_image_view(c->value_image);
+    XR_CHECK(image->types[home->type - 1].kind == XRT_VALUE_NULLABLE, "verified directory next yields a Nullable");
     c_values_ensure(c, source);
     c_nullable_home_open(c);
     c_text(c, "xrt_native_host_directory_next(");
-    c_host_directory_destination(c, v->result, v->operands[0], source);
-    c_text(c, ");\n");
+    c_format(c, "&(XrtNativeDirectoryNext){.image=&xrl_value_image, .result_type=UINT32_C(%" PRIu32 "), .token=",
+        home->type);
+    c_value(c, v->operands[0]);
+    c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
     c_status_leave(c, "      ");
     c_nullable_home_close(c, v->result);
-}
-
-static void c_checked_directory(LirC *c, const XrLirInstructionView *v, uint32_t source) {
-    switch (v->op) {
-    case XR_LIR_HOST_DIRECTORY_FRAME:
-        c_values_ensure(c, source);
-        return;
-    case XR_LIR_HOST_DIRECTORY_NEXT_CHECKED: {
-        const XrLirModule *m = c->request->module;
-        XrLirBlockView normal, failure;
-        xr_lir_block_view(m, (XrLirBlock){m, c->function.id, v->edges[0].target}, &normal);
-        xr_lir_block_view(m, (XrLirBlock){m, c->function.id, v->edges[1].target}, &failure);
-        /* Only success stores the name, or None at the end, in the home. */
-        c_format(c, "    { XrtManagedHeader *xrl_made = NULL;\n    v%" PRIu32 " = xrt_native_host_directory_next_checked(",
-            failure.parameters[0]);
-        c_host_directory_destination(c, normal.parameters[0], v->operands[0], source);
-        c_format(c, ", &xrl_made);\n    if (!v%" PRIu32 ") {\n", failure.parameters[0]);
-        c_nullable_home_close(c, normal.parameters[0]);
-        c_format(c, "    }\n    if (v%" PRIu32 ") goto bb%" PRIu32 ";\n    goto bb%" PRIu32 ";\n",
-            failure.parameters[0], v->edges[1].target, v->edges[0].target);
-        return;
-    }
-    case XR_LIR_HOST_DIRECTORY_CLOSE_CHECKED:
-        c_format(c, "    v%" PRIu32 " = ", v->result);
-        if (v->operand_count == 2) {
-            c_value(c, v->operands[1]);
-            c_text(c, " ? ");
-            c_value(c, v->operands[1]);
-            c_text(c, " : ");
-        }
-        c_text(c, "xrt_native_host_directory_cleanup_close_checked(");
-        c_value(c, v->operands[0]);
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-        return;
-    case XR_LIR_HOST_DIRECTORY_RETURN_GUARD:
-        c_text(c, "    { XrtNativeDirectoryStatus xrl_directory_status = ");
-        c_value(c, v->operands[v->operand_count - 1]);
-        c_format(c, ";\n        if (!xrl_directory_status) xrl_directory_status = "
-            "xrt_native_host_directory_cleanup_poll_checked(UINT32_C(%" PRIu32 "));\n"
-            "        if (xrl_directory_status) {\n", source);
-        if (v->operand_count == 2 && c->homes->bindings &&
-            c->homes->bindings[v->operands[0]].kind == XR_LIR_HOME_BINDING_LOCAL) {
-            size_t owner = c->homes->bindings[v->operands[0]].first_owner;
-            c_frame_owner_clear(c, "            ", owner);
-        } else if (v->operand_count == 2) {
-            c_values_replace_begin(c, v->operands[0], source);
-            c_text(c, "NULL");
-            c_values_replace_end(c, source);
-        }
-        c_format(c, "            if (!xrt_directory_cancelled(xrl_directory_status)) "
-            "xrt_fatal_directory(%s, xrl_directory_status, 0);\n"
-            "            (void)xrt_fail_directory(%s, xrl_directory_status, 0);\n", c_exec(c), c_exec(c));
-        c_leave_pending(c, "            ");
-        c_text(c, "        }\n    }\n");
-        return;
-    case XR_LIR_HOST_DIRECTORY_FAIL:
-        c_text(c, "    if (!xrt_directory_cancelled(");
-        c_value(c, v->operands[0]);
-        c_format(c, ")) xrt_fatal_directory(%s, ", c_exec(c));
-        c_value(c, v->operands[0]);
-        c_text(c, ", ");
-        c_value(c, v->operands[1]);
-        c_format(c, ");\n    (void)xrt_fail_directory(%s, ", c_exec(c));
-        c_value(c, v->operands[0]);
-        c_text(c, ", ");
-        c_value(c, v->operands[1]);
-        c_text(c, ");\n");
-        c_leave_pending(c, "    ");
-        return;
-    default:
-        XR_CHECK(false, "a checked directory step has a known operation");
-    }
 }
 
 /* A replaced value home is released first; its source is a distinct value. */
@@ -442,10 +364,6 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_value(c, v->operands[0]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         c_status_leave(c, "    ");
-        return;
-    }
-    if (v->op >= XR_LIR_HOST_DIRECTORY_FRAME && v->op <= XR_LIR_HOST_DIRECTORY_FAIL) {
-        c_checked_directory(c, v, source);
         return;
     }
     if (v->op == XR_LIR_HOST_DIRECTORY) {

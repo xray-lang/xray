@@ -284,24 +284,6 @@ XRAY_API XrtManagedHeader *xrt_native_host_directory_next(const XrtNativeDirecto
 XRAY_API bool xrt_native_host_directory_close(int64_t token, uint32_t source_id);
 XRAY_API void xrt_native_host_directory_cleanup_close(int64_t token, uint32_t source_id);
 XRAY_API void xrt_native_host_directory_cleanup_poll(uint32_t source_id);
-/* Generated cleanup paths transport these statuses without inspecting them.
- * Zero means success. Checked next requires a frame entered before cleanup
- * registration. Only success stores the name, or NULL at end-of-stream, in
- * the true-empty *empty; the caller then stores it in its Nullable home. */
-typedef uint64_t XrtNativeDirectoryStatus;
-XRAY_API XrtNativeDirectoryStatus xrt_native_host_directory_next_checked(const XrtNativeDirectoryNext *,
-    uint32_t source_id, XrtManagedHeader **empty);
-XRAY_API XrtNativeDirectoryStatus xrt_native_host_directory_cleanup_close_checked(int64_t token, uint32_t source_id);
-XRAY_API XrtNativeDirectoryStatus xrt_native_host_directory_cleanup_poll_checked(uint32_t source_id);
-/* A close failure can accompany a failed read. Only cancellation reaches
- * xrt_fail_directory, with the same source ids as the checked operations. */
-XRAY_API bool xrt_directory_cancelled(XrtNativeDirectoryStatus primary);
-XRT_API_NORET void xrt_fatal_directory(XrtExec *, XrtNativeDirectoryStatus primary,
-    XrtNativeDirectoryStatus secondary);
-XRAY_API XrtStatus xrt_fail_directory(XrtExec *, XrtNativeDirectoryStatus primary,
-    XrtNativeDirectoryStatus secondary);
-XRT_API_NORET void xrt_fatal_managed_with_directory(XrtExec *, XrtManagedStatus, uint32_t source_id,
-    XrtNativeDirectoryStatus close);
 /* String producers return one new complete owner for the caller to store.
  * Inputs are borrowed until return only. */
 XRAY_API XrtManagedHeader *xrt_native_string_create(const char *bytes, size_t length, uint32_t source_id);

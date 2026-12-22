@@ -220,11 +220,6 @@ typedef struct LowerViews {
     size_t *heads;
     size_t cleanup_count, cleanup_capacity, store_count, store_capacity;
 } LowerViews;
-typedef struct LowerDirectoryLoop {
-    const XrXirInstruction *call, *tag;
-    const XrXirInstruction *unwrap, *length, *allocation, *push;
-    uint32_t block, push_block;
-} LowerDirectoryLoop;
 
 typedef struct LowerTaskPredecessor {
     uint32_t first_forward, incoming;
@@ -272,9 +267,6 @@ typedef struct LowerFunction {
     LowerArrayCells array_cells;
     LowerLexical lexical;
     LowerViews views;
-    bool directory_scalar_frame;
-    LowerDirectoryLoop directory_loop;
-    const XrXirInstruction *directory_first_tail, *checked_empty_array;
 } LowerFunction;
 
 static bool lower_package_c_i64(const Lower *c, uint32_t index) {
@@ -296,7 +288,6 @@ static bool lower_iterator_cleanup_helper(const Lower *, uint32_t);
 static bool lower_region_capture(const LowerFunction *, uint32_t, uint32_t);
 static bool lower_registered_capture(const LowerFunction *, uint32_t, XrLirValue);
 static bool lower_generator_admit(Lower *, const XrXirFunction *, const XrXirInstruction *);
-static bool lower_directory_cells(LowerFunction *, uint32_t, XrLirBlock, XrLirSource);
 
 static XrLirType lower_constructed_type(const Lower *c, XrXirType type) {
     uint32_t id = (uint32_t)type;
@@ -3799,8 +3790,7 @@ static XrLirOp lower_inline_host_operation(uint32_t callable) {
     case XR_NATIVE_HOST_FILE_OPEN_WRITE: return XR_LIR_HOST_FILE_OPEN_WRITE;
     case XR_NATIVE_HOST_FILE_READ: return XR_LIR_HOST_FILE_READ;
     case XR_NATIVE_HOST_DIRECTORY:
-        /* Keep the Path projection in the open body. A checked directory
-         * loop admits its Path formal only before handle registration. */
+        /* Keep the Path projection in the open body. */
         return callable == XR_NATIVE_CALLABLE_IO_DIR_OPEN ? XR_LIR_OP_COUNT : XR_LIR_HOST_DIRECTORY;
     case XR_NATIVE_HOST_IDENTITY_QUERY: return XR_LIR_HOST_IDENTITY_QUERY;
     case XR_NATIVE_HOST_LOAD_AVERAGE: return XR_LIR_HOST_LOAD_AVERAGE;
@@ -4073,10 +4063,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     uint8_t *scope_reference_uses = NULL, *scope_owner_uses = NULL;
     bool unit_cells_checked = false;
     bool good = true;
-    bool cleanup_body = c->source->declarations->functions[function].cleanup_owner != 0;
     const XrXirInstruction *directory_close = lower_directory_cleanup_call(c, function);
-    const XrXirInstruction *directory_frame = cleanup_body ? NULL : lower_directory_tail_frame(c, f);
-    LowerDirectoryLoop directory_loop = cleanup_body ? (LowerDirectoryLoop){0} : lower_directory_loop(c, f);
     for (uint32_t at = 0; at < count && good; ++at) {
         uint32_t b = queue[at];
         c->block = b;
@@ -4086,7 +4073,6 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             break;
         }
         const XrXirBlock *block = &f->blocks[b];
-        const XrXirInstruction *directory_tail = directory_frame ? lower_directory_tail(c, f, b) : NULL;
         for (uint32_t i = block->first; i < block->first + block->count; ++i) {
             c->instruction = i;
             const XrXirInstruction *instruction = &f->instructions[i];
@@ -4119,14 +4105,13 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
                 if (reason) { good = lower_unsupported(c, reason); break; }
                 continue;
             }
-            if (instruction == directory_close || instruction == directory_tail || instruction == directory_loop.call) {
+            if (instruction == directory_close) {
                 if (!lower_call_point(c).path) {
                     good = lower_unsupported(c, "directory cleanup call without an exact source");
                     break;
                 }
                 continue;
             }
-            if (lower_directory_projected_value(directory_tail, directory_loop, instruction)) continue;
             if (!lower_admit_instruction(c, f, instruction, &unit_cells_checked)) {
                 good = false;
                 break;
@@ -4613,7 +4598,6 @@ static bool lower_cell_inventory(LowerFunction *f) {
     for (uint32_t b = 0; b < source->block_count; ++b)
         if (f->reachable[b]) {
             const XrXirBlock *block = &source->blocks[b];
-            const XrXirInstruction *tail = f->directory_first_tail ? lower_directory_tail(c, source, b) : NULL;
             for (uint32_t i = block->first; i < block->first + block->count; ++i) {
                 const XrXirInstruction *op = &source->instructions[i];
                 uint32_t id = source->parameter_count + i;
@@ -4634,8 +4618,7 @@ static bool lower_cell_inventory(LowerFunction *f) {
                 if (lower_state_new(op->op) && (lower_binding_storage(f, op) || lower_managed_storage(f, op)) &&
                     lower_module_cell(c, c->function, source->parameter_count + i) == UINT32_MAX)
                     f->managed_cells = true;
-                if (lower_state_new(op->op) && !lower_directory_projected_value(tail, f->directory_loop, op) &&
-                    !lower_binding_storage(f, op) && !lower_scope_observer_binding(f,source->blocks[b].frontier,i) &&
+                if (lower_state_new(op->op) && !lower_binding_storage(f, op) && !lower_scope_observer_binding(f,source->blocks[b].frontier,i) &&
                     !lower_managed_storage(f, op) &&
                     lower_module_cell(c, c->function, source->parameter_count + i) == UINT32_MAX &&
                     !lower_unit_cell_access(c, source, op)) {
@@ -4686,7 +4669,6 @@ static bool lower_liveness(LowerFunction *f) {
     for (uint32_t b = 0; b < source->block_count; ++b)
         if (f->reachable[b]) {
             const XrXirBlock *block = &source->blocks[b];
-            const XrXirInstruction *tail = f->directory_first_tail ? lower_directory_tail(c, source, b) : NULL;
             for (uint32_t i = block->first; i < block->first + block->count; ++i) {
                 const XrXirInstruction *op = &source->instructions[i];
                 if (lower_scope_observer_binding(f,block->frontier,i)) continue;
@@ -4718,8 +4700,7 @@ static bool lower_liveness(LowerFunction *f) {
                     else if (!f->define[at]) f->use[at] = 1;
                     continue;
                 }
-                if (lower_directory_projected_value(tail, f->directory_loop, op) ||
-                    lower_managed_storage(f, op) || lower_binding_storage(f, op)) continue;
+                if (lower_managed_storage(f, op) || lower_binding_storage(f, op)) continue;
                 if (lower_module_cell(c, c->function, lower_state_new(op->op)
                         ? source->parameter_count + i : op->args[0]) != UINT32_MAX) continue;
                 if (!lower_state_new(op->op) && !lower_state_read(op->op) &&
@@ -5057,14 +5038,6 @@ static XrLirOp lower_operation(const LowerFunction *f, const XrXirInstruction *o
     }
 }
 static bool lower_value(LowerFunction *f, uint32_t id, XrLirValue *out) {
-    if (f->directory_loop.unwrap && id == f->source->parameter_count +
-        (uint32_t)(f->directory_loop.call - f->source->instructions)) {
-        uint32_t cell = f->array_values ? f->array_values[id] : UINT32_MAX;
-        if (cell != UINT32_MAX && f->current[cell].id) {
-            *out = f->current[cell];
-            return true;
-        }
-    }
     if (id >= f->value_count || !f->values[id].id) {
         lower_error(f->owner, XR_LIR_VERIFY_ERROR,
                     "Checked value is unavailable during SSA construction");
@@ -6609,10 +6582,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
      * parameters first, so the split forwards the initialized Cell state. */
     if (!lower_lexical_block(f, b)) return false;
     uint32_t first = block->first + f->phis[b] + lower_optional_error_join(c,b);
-    const XrXirInstruction *directory_tail = f->directory_first_tail ? lower_directory_tail(c, f->source, b) : NULL;
-    const XrXirInstruction *array_return = f->directory_loop.call && block->frontier ?
-        lower_directory_array_return(c, f->source, block) : NULL;
-    const XrXirInstruction *nil_return = !array_return && !c->source->declarations->functions[c->function].cleanup_owner ?
+    const XrXirInstruction *nil_return = !c->source->declarations->functions[c->function].cleanup_owner ?
         lower_cleanup_nil_return(c, f->source, block) : NULL;
     for (uint32_t i = first; i < block->first + block->count - 1; ++i) {
         c->instruction = i;
@@ -6623,8 +6593,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             if (f->lexical.count && !lower_lexical_events(f, b, f->lexical.after[i])) return false;
             continue;
         }
-        if (lower_scope_observer_binding(f,block->frontier,i) || op == nil_return || lower_directory_projected_value(directory_tail, f->directory_loop, op)) continue;
-        if (op == array_return && !lower_directory_array_return_guard(f, b, op)) return false;
+        if (lower_scope_observer_binding(f,block->frontier,i) || op == nil_return) continue;
         uint32_t result = f->source->parameter_count + i;
         /* The fused checked form ends at MANAGED_FAILURE. Recovered
          * activations land the literal and the aggregate separately. */
@@ -7255,90 +7224,6 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
     xr_free((void *)forward.edges[0].arguments);
     xr_free(arguments);
     return good;
-}
-
-static bool lower_directory_loop_branch(LowerFunction *f, uint32_t b, const XrXirInstruction *term) {
-    Lower *c = f->owner;
-    XrLirSource source = lower_source(c);
-    XrLirBlock normal = {0};
-    XrLirValue result = {0}, present = {0};
-    uint32_t role = lower_cleanup_role(f, f->source->blocks[b].frontier);
-    if (!lower_directory_split(f, b, f->directory_loop.call, &normal, &result) ||
-        !lower_build(c, xr_lir_internal_cleanup_block(c->module, normal, role, 0, NULL, 0))) return false;
-    XrLirInstruction test = {.op=XR_LIR_NULLABLE_IS_SOME,.type=XR_LIR_I1,
-        .operands=&result,.operand_count=1,.source=source};
-    XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,
-        .operands=&result,.operand_count=1,.source=source};
-    XrLirInstruction branch = {.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,
-        .operands=&present,.operand_count=1,.edge_count=2,.source=source};
-    uint32_t invert = f->directory_loop.tag->immediate != 0;
-    bool forwards = f->directory_loop.unwrap != NULL;
-    if (forwards) {
-        uint32_t value = f->source->parameter_count + (uint32_t)(f->directory_loop.call - f->source->instructions);
-        uint32_t cell = f->array_values ? f->array_values[value] : UINT32_MAX;
-        if (cell == UINT32_MAX) return lower_unsupported(c, "directory name has no incoming owner");
-        f->states[(size_t)b * f->cell_count + cell] = result;
-    }
-    bool good = lower_build(c, xr_lir_emit_value(c->module, normal, &test, &present)) &&
-        (forwards || lower_build(c, xr_lir_emit_effect(c->module, normal, &drop))) &&
-        lower_edge(f, b, term->targets[0], &branch.edges[0]) &&
-        lower_edge(f, b, term->targets[1], &branch.edges[1]) &&
-        lower_selected_edges(f, b, &branch);
-    if (good && invert) {
-        XrLirEdge present_edge = branch.edges[1];
-        branch.edges[1] = branch.edges[0];
-        branch.edges[0] = present_edge;
-    }
-    if (good) good = lower_build(c, xr_lir_set_terminator(c->module, normal, &branch));
-    xr_free((void *)branch.edges[0].arguments);
-    xr_free((void *)branch.edges[1].arguments);
-    return good;
-}
-
-static bool lower_directory_push_branch(LowerFunction *f, uint32_t b, const XrXirInstruction *term) {
-    Lower *c = f->owner;
-    const XrXirInstruction *push = f->directory_loop.push;
-    uint32_t index = (uint32_t)(push - f->source->instructions);
-    XrLirValue inputs[2] = {f->values[f->source->parameter_count + index], {0}};
-    XrLirValue test = {0}, failed[2] = {inputs[0], {0}}, cell = {0};
-    XrLirBlock block = f->blocks[b], fail = {0};
-    uint32_t at = c->instruction;
-    c->instruction = index;
-    XrLirSource source = lower_source(c);
-    c->instruction = at;
-    XrLirInstruction forward = {.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edge_count=1,.source=source};
-    XrLirInstruction zero = {.op=XR_LIR_CONST,.type=XR_LIR_U64,.source=source};
-    XrLirInstruction compare = {.op=XR_LIR_ICMP,.type=XR_LIR_I1,
-        .operands=inputs,.operand_count=2,.predicate=XR_LIR_EQ,.source=source};
-    XrLirInstruction drop = {.op=XR_LIR_ARRAY_CELL_DROP,.type=XR_LIR_UNIT,
-        .operands=&cell,.operand_count=1,.source=source};
-    XrLirInstruction report = {.op=XR_LIR_MANAGED_FAILURE,.type=XR_LIR_UNIT,
-        .operands=failed,.operand_count=2,.source=source};
-    bool good = lower_value(f,push->args[0],&cell) &&
-        lower_edge(f,b,term->targets[0],&forward.edges[0]) && lower_selected_edges(f,b,&forward) &&
-        lower_managed_release_block(f,b,&forward) && lower_lexical_terminator(f,b,NULL) &&
-        lower_build(c,xr_lir_emit_value(c->module,block,&zero,&inputs[1])) &&
-        lower_build(c,xr_lir_emit_value(c->module,block,&compare,&test)) &&
-        lower_build(c,xr_lir_add_block(c->module,f->function,NULL,0,&fail)) &&
-        lower_directory_close_chain(f,fail,f->source->blocks[b].frontier,&failed[1]) &&
-        lower_build(c,xr_lir_emit_effect(c->module,fail,&drop)) &&
-        lower_build(c,xr_lir_set_terminator(c->module,fail,&report));
-    XrLirInstruction branch = {.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.operands=&test,.operand_count=1,
-        .edge_count=2,.edges={forward.edges[0],{.target=fail}},.source=source};
-    if (good) good = lower_build(c,xr_lir_set_terminator(c->module,block,&branch));
-    xr_free((void *)forward.edges[0].arguments);
-    return good;
-}
-
-static bool lower_directory_loop_exit(LowerFunction *f, uint32_t b, const XrLirInstruction *ret) {
-    Lower *c = f->owner;
-    XrLirValue status = {0};
-    if (!lower_directory_close_chain(f, f->blocks[b], f->source->blocks[b].frontier, &status) ||
-        !lower_managed_release_block(f, b, ret))
-        return false;
-    XrLirInstruction guard = {.op=XR_LIR_HOST_DIRECTORY_RETURN_GUARD,.type=XR_LIR_UNIT,
-        .operands=&status,.operand_count=1,.source=lower_source(c)};
-    return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &guard));
 }
 
 static bool lower_array_task_owner(const LowerFunction *f, const XrXirInstruction *op) {
@@ -7977,20 +7862,11 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         return lower_guarded_discard_await(f,b,term,true);
     if ((term->op == XR_XIR_SCOPE_JOIN && lower_scope_checked(f,block->frontier)) ||
         xr_lir_scope_observed_await(c->source,f->source,b,term)) return lower_guarded_scope_wait(f,b,term);
-    bool directory_closed = false;
     /* A registration commits only after every edge argument has been
      * prepared. Until then failures unwind the preceding frontier. */
     if (term->op != XR_XIR_CLEANUP_REGISTER && !lower_cleanup_block(f, b, term)) return false;
-    const XrXirInstruction *directory_tail = f->directory_first_tail ? lower_directory_tail(c, f->source, b) : NULL;
-    if (directory_tail) return lower_directory_next(f, b, directory_tail);
-    if (f->directory_loop.call && f->directory_loop.block == b)
-        return lower_directory_loop_branch(f, b, term);
-    if (f->directory_loop.push && f->directory_loop.push_block == b)
-        return lower_directory_push_branch(f,b,term);
-    bool directory_exit = f->directory_loop.call && block->frontier && term->op == XR_XIR_RETURN;
-    bool array_exit = directory_exit && lower_directory_array_return(c, f->source, block);
-    if (!directory_exit && !lower_cleanup_exit(f, b, term, &directory_closed)) return false;
-    if (!directory_exit && !directory_closed && !c->source->declarations->functions[c->function].cleanup_owner) {
+    if (!lower_cleanup_exit(f, b, term)) return false;
+    if (!c->source->declarations->functions[c->function].cleanup_owner) {
         const XrXirInstruction *none = lower_cleanup_nil_return(c, f->source, block);
         if (none) return lower_cleanup_finish_nil(f, b, none);
     }
@@ -8046,7 +7922,7 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
                 body->values[value.id - 1].parameter && body->values[value.id - 1].block == f->blocks[b].id &&
                 xr_lir_block_owner_type(c->module, body->values[value.id - 1].type) &&
                 !lower_registered_capture(f, b, value);
-            if (good && !transfer && !array_exit &&
+            if (good && !transfer &&
                 lower_managed_type(f->owner, lower_type(c, f->source->result)) &&
                 !lower_temp_path_return(f, block, term)) {
                 XrLirValue result = {0};
@@ -8102,15 +7978,9 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
     }
     if (good) good = lower_selected_edges(f, b, &instruction);
     if (good && term->op == XR_XIR_CLEANUP_REGISTER) good = lower_cleanup_block(f, b, term);
-    if (good) good = directory_exit && !array_exit ? lower_directory_loop_exit(f, b, &instruction) :
-        lower_managed_release_block(f, b, &instruction);
+    if (good) good = lower_managed_release_block(f, b, &instruction);
     if (good) good = lower_lexical_terminator(f, b,
         op == XR_LIR_RET && lower_callable_type(f, f->source->result) ? &value : NULL);
-    if (good && directory_closed) {
-        XrLirInstruction poll = {.op=XR_LIR_HOST_DIRECTORY_CLEANUP_POLL, .type=XR_LIR_UNIT,
-            .source=instruction.source};
-        good = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &poll));
-    }
     if (good)
         good = lower_build(c, xr_lir_set_terminator(c->module, f->blocks[b], &instruction));
     for (uint32_t e = 0; e < 2; ++e)
@@ -8673,13 +8543,8 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
         .consuming = consuming};
     if (lower_automatic_test_deadline(c, index))
         c->module->functions[f.function.id - 1].test_deadline_guarded = true;
-    f.directory_first_tail = lower_directory_tail_frame(c, f.source);
-    f.directory_loop = lower_directory_loop(c, f.source);
-    const XrXirInstruction *directory_source = f.directory_first_tail ? f.directory_first_tail : f.directory_loop.call;
-    if (f.directory_loop.allocation) f.checked_empty_array = f.directory_loop.allocation;
     f.local_uses = lower_local_uses(c, f.source);
-    bool good = f.local_uses && (!f.directory_loop.unwrap || lower_receive_type(c, f.directory_loop.call->type)) &&
-                lower_build(c, xr_lir_define_function(c->module, f.function)) && lower_order(&f) && lower_local_task_owners(&f) &&
+    bool good = f.local_uses && lower_build(c, xr_lir_define_function(c->module, f.function)) && lower_order(&f) && lower_local_task_owners(&f) &&
                 lower_cell_inventory(&f) && lower_lexical_inventory(&f) && lower_string_updates(&f) &&
                 lower_liveness(&f) && lower_blocks(&f);
     for (uint32_t p = 0; p < f.source->parameter_count && good; ++p)
@@ -8688,11 +8553,6 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
         good = lower_build(c, xr_lir_function_parameter(c->module, f.function,
             f.source->parameter_count, &f.state));
     if (good) good = lower_adopt_formals(&f);
-    if (good && directory_source) {
-        XrLirInstruction frame = {.op=XR_LIR_HOST_DIRECTORY_FRAME,.type=XR_LIR_UNIT,
-            .source=lower_directory_source(c, index, directory_source)};
-        good = lower_build(c, xr_lir_emit_effect(c->module, f.blocks[0], &frame));
-    }
     for (uint32_t n = 0; n < f.ordered && good; ++n) {
         uint32_t b = f.order[n];
         XrLirBlock entry = f.blocks[b];

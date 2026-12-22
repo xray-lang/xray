@@ -1107,7 +1107,7 @@ static XrLirBlock directory_status_edge(XrLirModule *m, XrLirFunction f, XrLirBl
 }
 
 static void directory_requires_masked_close_and_poll(void) {
-    enum { EXACT, OMITTED_POLL, UNLANDED_POLL, SPURIOUS_CLOSE_EDGE, OTHER_TOKEN, CASE_COUNT };
+    enum { EXACT, OMITTED_POLL, EARLY_POLL, UNLANDED_POLL, SPURIOUS_CLOSE_EDGE, OTHER_TOKEN, CASE_COUNT };
     for (unsigned mode = EXACT; mode < CASE_COUNT; ++mode) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
@@ -1135,12 +1135,14 @@ static void directory_requires_masked_close_and_poll(void) {
         OK(xr_lir_internal_cleanup_block(m, entry, 0, cleanup.id, &capture, 1));
         test_branch(m, entry, active, NULL, 0);
         OK(xr_lir_internal_cleanup_block(m, active, cleanup.id, 0, NULL, 0));
+        const XrLirInstruction poll = {.op=XR_LIR_HOST_DIRECTORY_CLEANUP_POLL,
+            .type=XR_LIR_UNIT,.source={"cleanup.xr",10,5,5,5,5}};
+        if (mode == EARLY_POLL) OK(xr_lir_emit_effect(m, active, &poll));
         OK(xr_lir_emit_effect(m, active, &(XrLirInstruction){.op=XR_LIR_CALL,
             .type=XR_LIR_UNIT,.callee=cleanup,.operands=&capture,.operand_count=1}));
         XrLirBlock done = active;
-        if (mode != OMITTED_POLL) {
-            OK(xr_lir_emit_effect(m, done, &(XrLirInstruction){.op=XR_LIR_HOST_DIRECTORY_CLEANUP_POLL,
-                .type=XR_LIR_UNIT,.source={"cleanup.xr",10,5,5,5,5}}));
+        if (mode != OMITTED_POLL && mode != EARLY_POLL) {
+            OK(xr_lir_emit_effect(m, done, &poll));
             if (mode != UNLANDED_POLL) done = directory_status_edge(m, owner, done, true);
         }
         test_return(m, done, (XrLirValue){0});
@@ -1149,225 +1151,6 @@ static void directory_requires_masked_close_and_poll(void) {
         if (status != (mode == EXACT ? XR_LIR_OK : XR_LIR_VERIFY_ERROR))
             fprintf(stderr, "directory mode %u: %d %s\n", mode, (int)status, d.message);
         CHECK(status == (mode == EXACT ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
-        xr_lir_module_destroy(m);
-    }
-}
-
-static void directory_cleanup_requires_a_complete_exit(void) {
-    enum { EXACT, OMITTED_POLL, EARLY_POLL, OTHER_TOKEN, MANAGED_EDGE, CASE_COUNT };
-    for (unsigned mode = EXACT; mode < CASE_COUNT; ++mode) {
-        XrLirModule *module = NULL;
-        OK(xr_lir_module_create(NULL, &module));
-        XrLirType scalar = XR_LIR_I64;
-        XrLirFunction owner = test_function(module, "owner", NULL, 0, XR_LIR_UNIT), cleanup = {0};
-        XrLirFunctionSpec spec = {.name="close", .name_length=5, .parameters=&scalar,
-            .parameter_count=1, .result=XR_LIR_UNIT, .cleanup_owner=owner.id};
-        OK(xr_lir_declare_function(module, &spec, &cleanup));
-        OK(xr_lir_define_function(module, cleanup));
-        XrLirBlock body = test_block(module, cleanup, NULL, 0);
-        OK(xr_lir_set_entry(module, cleanup, body));
-        XrLirValue token = {0};
-        OK(xr_lir_function_parameter(module, cleanup, 0, &token));
-        if (mode == OTHER_TOKEN) token = test_constant(module, body, scalar, 15);
-        XrLirInstruction close = {.op=XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE, .type=XR_LIR_UNIT,
-            .operands=&token, .operand_count=1, .source={"cleanup.xr", 10, 3, 9, 3, 9}};
-        OK(xr_lir_emit_effect(module, body, &close));
-        test_return(module, body, (XrLirValue){0});
-
-        XrLirBlock registration = test_block(module, owner, NULL, 0);
-        XrLirType string = XR_LIR_STRING;
-        bool managed = mode == MANAGED_EDGE;
-        XrLirBlock active = test_block(module, owner, managed ? &string : NULL, managed);
-        OK(xr_lir_set_entry(module, owner, registration));
-        XrLirValue capture = test_constant(module, registration, scalar, 17);
-        OK(xr_lir_internal_cleanup_block(module, registration, 0, cleanup.id, &capture, 1));
-        XrLirValue live = {0};
-        if (managed) {
-            XrLirLiteral literal = {0};
-            OK(xr_lir_add_literal(module, "held", 4, &literal));
-            XrLirInstruction construct = {.op=XR_LIR_STRING_LITERAL, .type=string, .bits=literal.id};
-            OK(xr_lir_emit_value(module, registration, &construct, &live));
-        }
-        test_branch(module, registration, active, managed ? &live : NULL, managed);
-        OK(xr_lir_internal_cleanup_block(module, active, cleanup.id, 0, NULL, 0));
-        XrLirInstruction run = {.op=XR_LIR_CALL, .type=XR_LIR_UNIT, .callee=cleanup,
-            .operands=&capture, .operand_count=1};
-        XrLirInstruction poll = {.op=XR_LIR_HOST_DIRECTORY_CLEANUP_POLL, .type=XR_LIR_UNIT,
-            .source={"cleanup.xr", 10, 5, 5, 5, 5}};
-        if (mode == EARLY_POLL) OK(xr_lir_emit_effect(module, active, &poll));
-        OK(xr_lir_emit_effect(module, active, &run));
-        if (mode != EARLY_POLL && mode != OMITTED_POLL) OK(xr_lir_emit_effect(module, active, &poll));
-        if (managed) {
-            XrLirBlock next = test_block(module, owner, &string, 1);
-            OK(xr_lir_block_parameter(module, active, 0, &live));
-            test_branch(module, active, next, &live, 1);
-            OK(xr_lir_block_parameter(module, next, 0, &live));
-            XrLirInstruction drop = {.op=XR_LIR_STRING_DROP, .type=XR_LIR_UNIT,
-                .operands=&live, .operand_count=1};
-            OK(xr_lir_emit_effect(module, next, &drop));
-            test_return(module, next, (XrLirValue){0});
-        } else test_return(module, active, (XrLirValue){0});
-        CHECK(xr_lir_module_finish(module, NULL) == (mode == EXACT ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
-        xr_lir_module_destroy(module);
-    }
-}
-
-static void directory_next_requires_exact_successors(void) {
-    enum { COMPLETE, NO_FRAME, WRONG_SOURCE, WRONG_CAPTURE, WRONG_PRIMARY, LOOP,
-        LOOP_NOT_RETIRED, LOOP_EXIT_WRONG_SOURCE, LOOP_SECOND_NEXT, LOOP_RETIRED_CELL, LOOP_LIVE_CELL,
-        LOOP_CELL_CLEANUP, LOOP_CELL_DOUBLE_DROP, LOOP_NAME, LOOP_NAME_ON_EOF };
-    const XrLirSource read = {"cleanup.xr", 10, 8, 12, 8, 12};
-    const XrLirSource close = {"cleanup.xr", 10, 5, 9, 5, 9};
-    const XrLirSource returned = {"cleanup.xr", 10, 8, 5, 8, 25};
-    for (unsigned fault = COMPLETE; fault <= LOOP_NAME_ON_EOF; ++fault) {
-        bool loop = fault >= LOOP;
-        bool live_cell = fault == LOOP_LIVE_CELL || fault == LOOP_CELL_CLEANUP || fault == LOOP_CELL_DOUBLE_DROP;
-        bool cell_test = fault == LOOP_RETIRED_CELL || live_cell;
-        XrLirModule *m = NULL;
-        if (cell_test) OK(xr_lir_array_module_create(NULL, &m));
-        else OK(xr_lir_module_create(NULL, &m));
-        XrLirType optional = XR_LIR_TYPE_INVALID, scalar = XR_LIR_I64, status = XR_LIR_U64;
-        OK(xr_lir_nullable_type(m, XR_LIR_STRING, &optional));
-        XrLirFunction owner = test_function(m, "owner", NULL, 0, loop ? scalar : optional), callback = {0};
-        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="callback",.name_length=8,
-            .parameters=&scalar,.parameter_count=1,.result=XR_LIR_UNIT,.cleanup_owner=owner.id}, &callback));
-        OK(xr_lir_define_function(m, callback));
-        XrLirBlock callback_body = test_block(m, callback, NULL, 0);
-        OK(xr_lir_set_entry(m, callback, callback_body));
-        XrLirValue formal = {0};
-        OK(xr_lir_function_parameter(m, callback, 0, &formal));
-        OK(xr_lir_emit_effect(m, callback_body, &(XrLirInstruction){.op=XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE,
-            .type=XR_LIR_UNIT,.operands=&formal,.operand_count=1,.source=close}));
-        test_return(m, callback_body, (XrLirValue){0});
-
-        XrLirBlock entry = test_block(m, owner, NULL, 0), active = test_block(m, owner, NULL, 0);
-        XrLirBlock normal = test_block(m, owner, &optional, 1), failure = test_block(m, owner, &status, 1);
-        OK(xr_lir_set_entry(m, owner, entry));
-        if (fault != NO_FRAME)
-            OK(xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op=XR_LIR_HOST_DIRECTORY_FRAME,
-                .type=XR_LIR_UNIT,.source=read}));
-        XrLirValue capture = {0}, wrong = {0};
-        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_CONST,.type=scalar,.bits=1}, &capture));
-        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_CONST,.type=scalar,.bits=2}, &wrong));
-        XrLirValue cell = {0};
-        XrLirInstruction drop = {.op=XR_LIR_ARRAY_CELL_DROP,.type=XR_LIR_UNIT,.operands=&cell,.operand_count=1};
-        if (cell_test) {
-            uint32_t intrinsic = 0;
-            XrLirValue array = {0};
-            OK(xr_lir_array_operation(m, XR_LIR_STRING, XR_LIR_ARRAY_OP_NEW, &intrinsic));
-            OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC,
-                .type=XR_LIR_ARRAY,.intrinsic=intrinsic}, &array));
-            OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_CELL_NEW,
-                .type=XR_LIR_ARRAY_CELL,.operands=&array,.operand_count=1}, &cell));
-            OK(xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op=XR_LIR_ARRAY_DROP,
-                .type=XR_LIR_UNIT,.operands=&array,.operand_count=1}));
-            if (fault == LOOP_RETIRED_CELL) OK(xr_lir_emit_effect(m, entry, &drop));
-        }
-        OK(xr_lir_internal_cleanup_block(m, entry, 0, callback.id, &capture, 1));
-        OK(xr_lir_set_terminator(m, entry, &(XrLirInstruction){.op=XR_LIR_BR,.type=XR_LIR_UNIT,
-            .edge_count=1,.edges={{.target=active}}}));
-        OK(xr_lir_internal_cleanup_block(m, active, callback.id, 0, NULL, 0));
-        OK(xr_lir_set_terminator(m, active, &(XrLirInstruction){.op=XR_LIR_HOST_DIRECTORY_NEXT_CHECKED,
-            .type=optional,.operands=&capture,.operand_count=1,.edge_count=2,
-            .edges={{.target=normal},{.target=failure}},.source=read}));
-        XrLirValue success[2] = {{0}}, failed[2] = {{0}};
-        OK(xr_lir_block_parameter(m, normal, 0, &success[0]));
-        OK(xr_lir_block_parameter(m, failure, 0, &failed[0]));
-        XrLirInstruction step = {.op=XR_LIR_HOST_DIRECTORY_CLOSE_CHECKED,.type=status,
-            .operands=fault == WRONG_CAPTURE ? &wrong : &capture,.operand_count=1,
-            .bits=callback.id,.source=fault == WRONG_SOURCE ? read : close};
-        OK(xr_lir_emit_value(m, failure, &step, &failed[1]));
-        if (loop) {
-            bool forwards = fault == LOOP_NAME || fault == LOOP_NAME_ON_EOF;
-            XrLirBlock eof = test_block(m, owner, forwards ? &optional : NULL, forwards);
-            OK(xr_lir_internal_cleanup_block(m, normal, callback.id, 0, NULL, 0));
-            OK(xr_lir_internal_cleanup_block(m, eof, callback.id, 0, NULL, 0));
-            XrLirValue tested = {0};
-            OK(xr_lir_emit_value(m, normal, &(XrLirInstruction){.op=XR_LIR_NULLABLE_IS_SOME,
-                .type=XR_LIR_I1,.operands=success,.operand_count=1,.source=read}, &tested));
-            if (fault != LOOP_NOT_RETIRED && !forwards)
-                OK(xr_lir_emit_effect(m, normal, &(XrLirInstruction){.op=XR_LIR_VALUE_DROP,
-                    .type=XR_LIR_UNIT,.operands=success,.operand_count=1,.source=read}));
-            XrLirBlock some = active;
-            if (forwards) {
-                some = test_block(m, owner, &optional, 1);
-                OK(xr_lir_internal_cleanup_block(m, some, callback.id, 0, NULL, 0));
-                XrLirBlock arms[] = {some, eof};
-                for (uint32_t arm = 0; arm < 2; ++arm) {
-                    XrLirValue received = {0};
-                    OK(xr_lir_block_parameter(m, arms[arm], 0, &received));
-                    if (arm == (uint32_t)(fault == LOOP_NAME_ON_EOF)) {
-                        XrLirValue name = {0}, length = {0};
-                        OK(xr_lir_emit_value(m, arms[arm], &(XrLirInstruction){.op=XR_LIR_NULLABLE_UNWRAP,
-                            .type=XR_LIR_STRING,.operands=&received,.operand_count=1,.source=read}, &name));
-                        OK(xr_lir_emit_value(m, arms[arm], &(XrLirInstruction){.op=XR_LIR_STRING_LEN,
-                            .type=XR_LIR_I64,.operands=&name,.operand_count=1,.source=read}, &length));
-                        OK(xr_lir_emit_effect(m, arms[arm], &(XrLirInstruction){.op=XR_LIR_STRING_DROP,
-                            .type=XR_LIR_UNIT,.operands=&name,.operand_count=1,.source=read}));
-                    }
-                    OK(xr_lir_emit_effect(m, arms[arm], &(XrLirInstruction){.op=XR_LIR_VALUE_DROP,
-                        .type=XR_LIR_UNIT,.operands=&received,.operand_count=1,.source=read}));
-                }
-                OK(xr_lir_set_terminator(m, some, &(XrLirInstruction){.op=XR_LIR_BR,.type=XR_LIR_UNIT,
-                    .edge_count=1,.edges={{.target=active}},.source=read}));
-            }
-            if (fault == LOOP_SECOND_NEXT) {
-                const XrLirSource second_read = {"cleanup.xr", 10, 9, 12, 9, 12};
-                some = test_block(m, owner, NULL, 0);
-                XrLirBlock second = test_block(m, owner, &optional, 1);
-                XrLirBlock second_failure = test_block(m, owner, &status, 1);
-                OK(xr_lir_internal_cleanup_block(m, some, callback.id, 0, NULL, 0));
-                OK(xr_lir_internal_cleanup_block(m, second, callback.id, 0, NULL, 0));
-                OK(xr_lir_set_terminator(m, some, &(XrLirInstruction){.op=XR_LIR_HOST_DIRECTORY_NEXT_CHECKED,
-                    .type=optional,.operands=&capture,.operand_count=1,.edge_count=2,
-                    .edges={{.target=second},{.target=second_failure}},.source=second_read}));
-                XrLirValue name = {0}, present = {0}, fault_status[2] = {{0}};
-                OK(xr_lir_block_parameter(m, second, 0, &name));
-                OK(xr_lir_emit_value(m, second, &(XrLirInstruction){.op=XR_LIR_NULLABLE_IS_SOME,
-                    .type=XR_LIR_I1,.operands=&name,.operand_count=1,.source=second_read}, &present));
-                OK(xr_lir_emit_effect(m, second, &(XrLirInstruction){.op=XR_LIR_VALUE_DROP,
-                    .type=XR_LIR_UNIT,.operands=&name,.operand_count=1,.source=second_read}));
-                OK(xr_lir_set_terminator(m, second, &(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,
-                    .operands=&present,.operand_count=1,.edge_count=2,.edges={{.target=active},{.target=eof}}}));
-                OK(xr_lir_block_parameter(m, second_failure, 0, &fault_status[0]));
-                OK(xr_lir_emit_value(m, second_failure, &step, &fault_status[1]));
-                OK(xr_lir_set_terminator(m, second_failure, &(XrLirInstruction){.op=XR_LIR_HOST_DIRECTORY_FAIL,
-                    .type=XR_LIR_UNIT,.operands=fault_status,.operand_count=2,.source=second_read}));
-            }
-            OK(xr_lir_set_terminator(m, normal, &(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,
-                .operands=&tested,.operand_count=1,.edge_count=2,
-                .edges={{some,forwards ? success : NULL,forwards},{eof,forwards ? success : NULL,forwards}}}));
-            if (fault == LOOP_EXIT_WRONG_SOURCE) step.source = read;
-            OK(xr_lir_emit_value(m, eof, &step, &success[1]));
-            if (live_cell) OK(xr_lir_emit_effect(m, eof, &drop));
-            OK(xr_lir_emit_effect(m, eof, &(XrLirInstruction){.op=XR_LIR_HOST_DIRECTORY_RETURN_GUARD,
-                .type=XR_LIR_UNIT,.operands=&success[1],.operand_count=1,.source=returned}));
-            OK(xr_lir_set_terminator(m, eof, &(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT,
-                .operands=&wrong,.operand_count=1,.source=returned}));
-        } else {
-            OK(xr_lir_emit_value(m, normal, &step, &success[1]));
-            OK(xr_lir_emit_effect(m, normal, &(XrLirInstruction){.op=XR_LIR_HOST_DIRECTORY_RETURN_GUARD,
-                .type=XR_LIR_UNIT,.operands=success,.operand_count=2,.source=returned}));
-            OK(xr_lir_set_terminator(m, normal, &(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT,
-                .operands=success,.operand_count=1,.source=returned}));
-        }
-        if (fault == WRONG_PRIMARY) failed[0] = failed[1];
-        if (fault == LOOP_CELL_CLEANUP || fault == LOOP_CELL_DOUBLE_DROP) OK(xr_lir_emit_effect(m, failure, &drop));
-        if (fault == LOOP_CELL_DOUBLE_DROP) OK(xr_lir_emit_effect(m, failure, &drop));
-        OK(xr_lir_set_terminator(m, failure, &(XrLirInstruction){.op=XR_LIR_HOST_DIRECTORY_FAIL,
-            .type=XR_LIR_UNIT,.operands=failed,.operand_count=2,.source=read}));
-
-        XrLirDiagnostic diagnostic = {0};
-        XrLirStatus verified = xr_lir_module_finish(m, &diagnostic);
-        if (fault == COMPLETE || fault == LOOP || fault == LOOP_RETIRED_CELL ||
-            fault == LOOP_CELL_CLEANUP || fault == LOOP_NAME)
-            CHECK(verified == XR_LIR_OK);
-        else if (fault == LOOP_LIVE_CELL) CHECK(verified == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message,
-            "directory exit requires retired Managed Cells"));
-        else if (fault == LOOP_CELL_DOUBLE_DROP) CHECK(verified == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message,
-            "Managed Cell use follows release or precedes initialization"));
-        else CHECK(verified == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message,
-            fault == LOOP_NOT_RETIRED ? "Managed owner is not released" : "cleanup frontier"));
         xr_lir_module_destroy(m);
     }
 }
@@ -3533,9 +3316,7 @@ int main(void) {
     suspension_landing_requires_the_original_failure(true);
     cleanup_invoke_checks_the_complete_callee();
     cleanup_invoke_accepts_a_guarded_divisor();
-    directory_cleanup_requires_a_complete_exit();
     directory_requires_masked_close_and_poll();
-    directory_next_requires_exact_successors();
     cleanup_arithmetic_rejects_panic_landing();
     cleanup_callback_assertion_is_terminal();
     startup_error_requires_an_initialized_origin();

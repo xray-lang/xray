@@ -114,8 +114,6 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
                 instruction.op == XR_LIR_HOST_PIPE_OPEN || instruction.op == XR_LIR_HOST_TOKEN_CLOSE ||
                 instruction.op == XR_LIR_HOST_PIPE_READ || instruction.op == XR_LIR_HOST_PIPE_WRITE ||
                 instruction.op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
-                (instruction.op >= XR_LIR_HOST_DIRECTORY_FRAME && instruction.op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
-                instruction.op == XR_LIR_CHECKED_EMPTY_ARRAY || instruction.op == XR_LIR_CHECKED_ARRAY_PUSH ||
                 instruction.op == XR_LIR_CHECKED_TASK_AGGREGATE || instruction.op == XR_LIR_TASK_LOCAL_POP ||
                 instruction.op == XR_LIR_MANAGED_FAILURE || instruction.op == XR_LIR_SCOPE_AWAIT_RESULT ||
                 instruction.op == XR_LIR_PARALLEL_PLAN_LIMIT ||
@@ -396,17 +394,6 @@ static bool rbc_lir_checked_primitive(RbcLirCompiler *c, const XrLirInstructionV
     access.result = result ? normal.parameters[0] : 0;
     access.other = failed_block.parameters[0];
     access.window = c->register_count - 1;
-    if (access.operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY) {
-        XrLirArrayIntrinsic constructor;
-        XrLirArrayShape shape;
-        XrLirValue array_value = {c->input, c->function.id, access.result};
-        if (i->bits > UINT32_MAX || !c->homes || !c->homes->values[access.result].type ||
-            xr_lir_array_intrinsic_view(c->input,(uint32_t)i->bits,&constructor)!=XR_LIR_OK ||
-            constructor.operation!=XR_LIR_ARRAY_OP_NEW ||
-            xr_lir_array_shape_view(c->input,array_value,&shape)!=XR_LIR_OK || shape.element!=constructor.result_element)
-            return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"checked empty Array requires its exact result home");
-        access.index = c->homes->values[access.result].type;
-    }
     bool forwards = i->edges[0].argument_count || i->edges[1].argument_count;
     access.count = forwards;
     XrRbcValueAccess failed = {.operation=XR_RBC_VALUE_CHECKED_ERROR,.index=origin,.result=access.other};
@@ -1163,10 +1150,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_HOST_DIRECTORY_CLEANUP_POLL:
         access.operation = XR_RBC_VALUE_HOST_DIRECTORY_CLEANUP_POLL;
         break;
-    case XR_LIR_HOST_DIRECTORY_FRAME:
-        access.operation = XR_RBC_VALUE_HOST_DIRECTORY_FRAME;
-        c->value_code->directory_frame_source = c->current_source_id;
-        break;
     case XR_LIR_CHECKED_STRING_RECV:
         *handled = true;
         access.operation = XR_RBC_VALUE_CHECKED_STRING_RECV;
@@ -1183,12 +1166,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.source = i->operand_count;
         return rbc_lir_value_arguments(c,i->operands,i->operand_count,&access.first) &&
             rbc_lir_checked_primitive(c,i,access);
-    case XR_LIR_HOST_DIRECTORY_NEXT_CHECKED:
-    case XR_LIR_CHECKED_EMPTY_ARRAY:
-        *handled = true;
-        access.operation = i->op == XR_LIR_CHECKED_EMPTY_ARRAY ?
-            XR_RBC_VALUE_CHECKED_EMPTY_ARRAY : XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED;
-        return rbc_lir_checked_primitive(c,i,access);
     case XR_LIR_SCOPE_AWAIT_RESULT:
         *handled = true;
         access.operation = XR_RBC_VALUE_SCOPE_AWAIT_RESULT;
@@ -1198,19 +1175,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_MANAGED_FAILURE:
         access.operation = XR_RBC_VALUE_MANAGED_FAILURE;
         access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_HOST_DIRECTORY_CLOSE_CHECKED:
-        access.operation = XR_RBC_VALUE_HOST_DIRECTORY_CLOSE_CHECKED;
-        break;
-    case XR_LIR_HOST_DIRECTORY_RETURN_GUARD:
-        access.operation = XR_RBC_VALUE_HOST_DIRECTORY_RETURN_GUARD;
-        if (i->operand_count == 1) {
-            access.other = access.source;
-            access.source = 0;
-        }
-        break;
-    case XR_LIR_HOST_DIRECTORY_FAIL:
-        access.operation = XR_RBC_VALUE_HOST_DIRECTORY_FAIL;
         break;
     case XR_LIR_HOST_FILE_WRITE:
         access.operation = XR_RBC_VALUE_HOST_FILE_WRITE;
@@ -1243,7 +1207,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             i->op==XR_LIR_CELL_READ ? XR_RBC_VALUE_BINDING_READ : XR_RBC_VALUE_BINDING_WRITE;
         break;
     }
-    case XR_LIR_CHECKED_ARRAY_PUSH:
     case XR_LIR_CALL_INTRINSIC: {
         uint32_t string_role=xr_lir_string_role(c->input,i);
         if (string_role && string_role!=XR_LIR_STRING_OP_APPEND_OWNED) {
@@ -1269,12 +1232,9 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             break;
         }
         XrLirArrayIntrinsic shape={0};
-        bool checked = i->op == XR_LIR_CHECKED_ARRAY_PUSH;
-        uint32_t map = checked ? 0 : rbc_lir_map_role(c->input,i);
-        if (checked) shape.operation = XR_LIR_ARRAY_OP_PUSH;
-        else if (!map && (xr_lir_array_intrinsic_view(c->input,i->intrinsic,&shape)!=XR_LIR_OK || !shape.id)) return true;
-        access.operation = checked ? XR_RBC_VALUE_CHECKED_ARRAY_PUSH :
-            map ? XR_RBC_VALUE_MAP : XR_RBC_VALUE_ARRAY;
+        uint32_t map = rbc_lir_map_role(c->input,i);
+        if (!map && (xr_lir_array_intrinsic_view(c->input,i->intrinsic,&shape)!=XR_LIR_OK || !shape.id)) return true;
+        access.operation = map ? XR_RBC_VALUE_MAP : XR_RBC_VALUE_ARRAY;
         access.index=map ? map : (uint32_t)shape.operation;
         access.source=access.other=0; access.count=i->operand_count; access.window=UINT32_MAX;
         if (!rbc_lir_value_arguments(c,i->operands,i->operand_count,&access.first)) return false;
@@ -1283,7 +1243,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             if (!map && shape.operation==XR_LIR_ARRAY_OP_RANDOM_BYTES) {
                 access.other=rbc_lir_callable_event(c,XR_LIR_OWNERSHIP_ARRAY_OPERATION,i->operands[0]);
                 if (!access.other) return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"random byte fill lost its common operation");
-            } else if (!map && !checked && !rbc_lir_array_local_metadata(c,&access,i->operands[0])) return false;
+            } else if (!map && !rbc_lir_array_local_metadata(c,&access,i->operands[0])) return false;
             if (map == XR_LIR_MAP_OP_SET || map == XR_LIR_MAP_OP_REMOVE) {
                 const XrtValueImage *image = xr_lir_value_image_view(c->literals->program->value_image);
                 access.source = rbc_local_map_binding_slot(image, c->homes, i->operands[0]);

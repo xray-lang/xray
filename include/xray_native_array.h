@@ -146,12 +146,6 @@ XRAY_API XrtManagedHeader *xrt_native_array_create(const XrtArrayInput *, uint32
  * A successful read borrows the row while the caller keeps the Array live. */
 XRAY_API XrtManagedHeader *xrt_native_array_inline_create(const XrtValueImage *, uint32_t type,
     const void *rows, size_t count, uint32_t source_id);
-/* Allocate the actual zero-capacity backing of the active execution into a
- * true-empty output. An error leaves the output empty and does not transfer
- * control. Inline arrays use the receiver's exact image binding. */
-XRAY_API XrtManagedStatus xrt_native_array_empty_checked(XrtBackingArrayKind kind, XrtManagedHeader **empty);
-XRAY_API XrtManagedStatus xrt_native_array_inline_empty_checked(const XrtValueImage *, uint32_t type,
-    XrtManagedHeader **empty);
 /* Append through a verified local binding in the active execution frame. */
 XRAY_API void xrt_native_array_inline_class_append(XrtPlace,
     const XrtValueImage *, uint32_t type, XrtManagedHeader *item, uint32_t source_id);
@@ -204,10 +198,6 @@ XRAY_API XrtManagedHeader *xrt_native_array_display(const XrtManagedHeader *, Xr
  * No source retain forces COW. */
 XRAY_API void xrt_native_array_update_place(XrtPlace, XrtBackingArrayKind binding_kind,
     const XrtArrayUpdate *, uint32_t source_id);
-/* Checked generated code receives the operation status before leaving an
- * active cleanup scope. The binding is a Frame slot of the active root. */
-XRAY_API XrtManagedStatus xrt_native_array_update_place_checked(XrtPlace, XrtBackingArrayKind binding_kind,
-    const XrtArrayUpdate *);
 /* Generated code completes a held write here when the owner is shared, the
  * index is out of bounds or a push needs capacity, and makes the owner of a
  * loop that writes on every iteration unshared before it starts. The caller

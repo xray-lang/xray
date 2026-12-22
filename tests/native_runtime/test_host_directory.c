@@ -30,7 +30,6 @@ static bool empty_name(const XrtHostDirectoryName *name) {
 
 #if defined(XR_OS_WINDOWS) || defined(XR_OS_LINUX) || defined(XR_OS_MACOS)
 #include "../vm/vm_death.h"
-#include <inttypes.h>
 enum { NEXT_SOURCE = 1, CLOSE_SOURCE, POLL_SOURCE };
 
 static size_t directory_finalizers(void) {
@@ -40,7 +39,7 @@ static size_t directory_finalizers(void) {
 }
 
 /* The Nullable home lives in a Frame so execution retirement releases it. */
-static XrtNativeDirectoryNext checked_receiving_frame(XrtHostNullableOwner **destination) {
+static XrtNativeDirectoryNext receiving_frame(XrtHostNullableOwner **destination) {
     static const size_t owned[] = {0, offsetof(XrtHostNullableOwner, owner)};
     static const XrtValueImageType types[] = {
         {.kind=XRT_VALUE_STRING,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1},
@@ -59,70 +58,108 @@ static XrtNativeDirectoryNext checked_receiving_frame(XrtHostNullableOwner **des
     return (XrtNativeDirectoryNext){&image, 2, 0};
 }
 
-/* Like generated code: only success stores the name, or None at the end. */
-static XrtNativeDirectoryStatus checked_next_into(const XrtNativeDirectoryNext *call,
-    XrtHostNullableOwner *destination) {
-    XrtManagedHeader *made = NULL;
-    XrtNativeDirectoryStatus status = xrt_native_host_directory_next_checked(call, NEXT_SOURCE, &made);
-    CHECK(!status || !made);
-    if (!status) {
-        xrt_managed_home_replace(&destination->owner, made);
-        destination->present = made != NULL;
-    }
-    return status;
+/* Like generated code: store the name, or None at the end. */
+static void next_into(const XrtNativeDirectoryNext *call, XrtHostNullableOwner *destination) {
+    XrtManagedHeader *made = xrt_native_host_directory_next(call, NEXT_SOURCE);
+    xrt_managed_home_replace(&destination->owner, made);
+    destination->present = made != NULL;
 }
 
-typedef struct CheckedFailure {
-    XrtNativeDirectoryStatus primary, secondary;
-} CheckedFailure;
+static XrtBillingOwner *execution_billing(void) {
+    XrtBillingOwner *billing = NULL;
+    CHECK(xrt_native_values_prepare(xrt_value_root_active(), &billing) == XRT_MANAGED_OK && billing);
+    return billing;
+}
 
-static void checked_invalid_read(void *context) {
-    CheckedFailure *test = context;
+static void stale_next(void *context) {
+    (void)context;
     XrtHostNullableOwner *destination = NULL;
-    XrtNativeDirectoryNext call = checked_receiving_frame(&destination);
-    int64_t alive = 0;
-    CHECK(xrt_host_directory_open(current_path, &alive) == XR_OS_IO_OK && alive > 0);
-    test->primary = checked_next_into(&call, destination);
-    CHECK(test->primary && !destination->present && !destination->owner);
-    CHECK(!xrt_native_host_directory_cleanup_close_checked(alive, CLOSE_SOURCE));
-    test->secondary = xrt_native_host_directory_cleanup_close_checked(alive, CLOSE_SOURCE);
-    CHECK(test->secondary);
-    CHECK(!xrt_directory_cancelled(test->primary));
+    XrtNativeDirectoryNext call = receiving_frame(&destination);
+    next_into(&call, destination);
 }
 
-/* Keep checked reads, rollback and frame retirement in the parent. Replay
- * the two exact checked statuses at the fatal sink in a fresh binding. */
-static void rejected_directory(void *context) {
-    const CheckedFailure *test = context;
-    xrt_fatal_directory(xrt_exec_current(), test->primary, test->secondary);
+static void repeated_cleanup_close(void *context) {
+    (void)context;
+    int64_t token = 0;
+    CHECK(xrt_host_directory_open(current_path, &token) == XR_OS_IO_OK && token > 0);
+    xrt_native_host_directory_cleanup_close(token, CLOSE_SOURCE);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK && !directory_finalizers());
+    xrt_native_host_directory_cleanup_close(token, CLOSE_SOURCE);
 }
 
-static void report_directory(CheckedFailure test, const char *expected) {
-    char packed[64];
-    int n = snprintf(packed, sizeof(packed), "%" PRIu64 "/%" PRIu64, test.primary, test.secondary);
-    CHECK(n > 0 && (size_t)n < sizeof(packed));
-    XrtExecutionFailure failure = {0};
-    VM_FATAL_ARG(xrt_run_embedded(locations, &failure, rejected_directory, &test), expected, packed);
+static void next_without_plan_memory(void *context) {
+    (void)context;
+    XrtHostNullableOwner *destination = NULL;
+    XrtNativeDirectoryNext call = receiving_frame(&destination);
+    CHECK(xrt_host_directory_open(current_path, &call.token) == XR_OS_IO_OK && call.token > 0);
+    xrt_billing_owner_fail_after(execution_billing(), 0);
+    next_into(&call, destination);
 }
 
-static void replay_directory(void) {
-    char *separator = NULL;
-    CheckedFailure test = {0};
-    test.primary = strtoull(vm_death_argument, &separator, 10);
-    CHECK(separator && *separator == '/');
-    test.secondary = strtoull(separator + 1, NULL, 10);
-    report_directory(test, "");
+static void next_without_name_memory(void *context) {
+    (void)context;
+    XrtHostNullableOwner *destination = NULL;
+    XrtNativeDirectoryNext call = receiving_frame(&destination);
+    CHECK(xrt_host_directory_open(current_path, &call.token) == XR_OS_IO_OK && call.token > 0);
+    next_into(&call, destination);
+    CHECK(destination->present == 1 && destination->owner);
+    xrt_billing_owner_fail_after(execution_billing(), 1); /* The provider allocates the name first. */
+    next_into(&call, destination);
 }
 
-static void exercise_checked_failures(void) {
-    XrtValueRoot values = {0};
-    XrtExecutionFailure failure = {0};
-    CheckedFailure test = {0};
-    CHECK(xrt_run_embedded_owned(locations, &failure, checked_invalid_read, &test, &values) == XRT_EXECUTION_COMPLETED);
-    CHECK(xrt_value_root_empty(&values) && !failure.kind);
-    CHECK((uint32_t)test.primary == NEXT_SOURCE && (uint32_t)test.secondary == CLOSE_SOURCE);
-    report_directory(test, VM_VALUE_FAILURE(1, "directory.xr:2:8")
-        "note: directory cleanup rejected its token at directory.xr:5:9\n");
+static void fatal_directory_calls(void) {
+    static const struct { XrtSynchronousRoot invoke; const char *report; } cases[] = {
+        {stale_next, VM_VALUE_FAILURE(1, "directory.xr:2:8")},
+        {repeated_cleanup_close, VM_VALUE_FAILURE(1, "directory.xr:5:9")},
+        {next_without_plan_memory, VM_VALUE_FAILURE(3, "directory.xr:2:8")},
+        {next_without_name_memory, VM_VALUE_FAILURE(3, "directory.xr:2:8")}
+    };
+    for (size_t n = 0; n < sizeof(cases) / sizeof(*cases); ++n) {
+        XrtValueRoot values = {0};
+        XrtExecutionFailure failure = {0};
+        VM_FATAL(xrt_run_embedded_owned(locations, &failure, cases[n].invoke, NULL, &values), cases[n].report);
+    }
+}
+
+static bool directory_withdrawn;
+static bool directory_current(void *unused) {
+    (void)unused;
+    return !directory_withdrawn;
+}
+
+/* A withdrawn request leaves an owned directory to its cleanup; the poll
+ * after the cleanup delivers the cancellation. */
+static void withdrawn_calls(void *context) {
+    const bool cleanup = *(const bool *)context;
+    XrtHostNullableOwner *destination = NULL;
+    XrtNativeDirectoryNext call = receiving_frame(&destination);
+    CHECK(xrt_host_directory_open(current_path, &call.token) == XR_OS_IO_OK && call.token > 0);
+    directory_withdrawn = true;
+    if (cleanup) {
+        xrt_native_host_directory_cleanup_close(call.token, CLOSE_SOURCE);
+        CHECK(xrt_exec_current()->status == XRT_STATUS_OK && !directory_finalizers());
+        xrt_native_host_directory_cleanup_poll(POLL_SOURCE);
+    } else {
+        CHECK(!xrt_native_host_directory_next(&call, NEXT_SOURCE));
+        CHECK(directory_finalizers() == 1);
+    }
+    CHECK(xrt_exec_current()->status == XRT_STATUS_CANCEL);
+}
+
+static void withdrawn_directory_calls(void) {
+    for (unsigned trial = 0; trial < 2; ++trial) {
+        const bool cleanup = trial != 0;
+        XrtValueRoot values = {0};
+        XrtExecutionFailure failure = {0};
+        const XrtHostExecutionControl control = {directory_current, NULL};
+        directory_withdrawn = false;
+        CHECK(xrt_run_embedded_owned_controlled(locations, &failure, withdrawn_calls, (void *)&cleanup,
+            &values, &control) == XRT_EXECUTION_FAILURE);
+        CHECK(xrt_value_root_empty(&values) && failure.kind == XRT_FAILURE_VALUE &&
+            failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
+            failure.detail.value.source_id == (cleanup ? POLL_SOURCE : NEXT_SOURCE));
+        xrt_execution_failure_drop(&failure);
+    }
 }
 #endif
 
@@ -355,7 +392,8 @@ static void cleanup_os_refusal(void *context) {
     int64_t token = open_directory();
     failed_closes = 1;
     unsigned attempts = close_calls, previous_polls = polls;
-    CHECK(!xrt_native_host_directory_cleanup_close_checked(token, CLOSE_SOURCE));
+    xrt_native_host_directory_cleanup_close(token, CLOSE_SOURCE);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
     CHECK(live_handles == 1 && failed_handle && close_calls == attempts + 1 && polls == previous_polls);
     xrt_native_host_directory_cleanup_poll(0);
     CHECK(polls == previous_polls + 1 && close_calls == attempts + 1);
@@ -490,146 +528,6 @@ static void next_allocation_failure(void *context) {
     CHECK(directory_queries == queries && live_handles == 1);
 }
 
-typedef struct CheckedRead {
-    const DirectoryNames *names;
-    XrtNativeDirectoryStatus failure;
-} CheckedRead;
-
-static XrtBillingOwner *checked_billing(void) {
-    XrtBillingOwner *billing = NULL;
-    CHECK(xrt_native_values_prepare(xrt_value_root_active(), &billing) == XRT_MANAGED_OK && billing);
-    return billing;
-}
-
-static void checked_read_prepare_failure(void *context) {
-    CheckedRead *test = context;
-    XrtHostNullableOwner *destination = NULL;
-    XrtNativeDirectoryNext call = checked_receiving_frame(&destination);
-    call.token = open_directory_path(test->names->path);
-    XrtBillingOwner *billing = checked_billing();
-    unsigned queries = directory_queries;
-    xrt_billing_owner_fail_after(billing, 0);
-    test->failure = checked_next_into(&call, destination);
-    xrt_billing_owner_fail_after(billing, SIZE_MAX);
-    CHECK(test->failure && directory_queries == queries && !destination->present && !destination->owner);
-    CHECK(!xrt_native_host_directory_cleanup_close_checked(call.token, CLOSE_SOURCE) && !live_handles);
-    CHECK(!xrt_directory_cancelled(test->failure));
-}
-
-static void checked_read_prepare_retry(void *context) {
-    const DirectoryNames *names = context;
-    XrtHostNullableOwner *destination = NULL;
-    XrtNativeDirectoryNext call = checked_receiving_frame(&destination);
-    call.token = open_directory_path(names->path);
-    XrtBillingOwner *billing = checked_billing();
-    XrtBillingStats before = xrt_billing_owner_stats(billing);
-    unsigned queries = directory_queries;
-    xrt_billing_owner_fail_after(billing, 1); /* Allocate the cache node, then fail to bind the image. */
-    CHECK(checked_next_into(&call, destination));
-    xrt_billing_owner_fail_after(billing, SIZE_MAX);
-    CHECK(directory_queries == queries && !destination->present && !destination->owner);
-    XrtBillingStats after = xrt_billing_owner_stats(billing);
-    CHECK(!checked_next_into(&call, destination) && destination->present && destination->owner);
-    CHECK(after.blocks == before.blocks && after.bytes == before.bytes);
-    CHECK(!xrt_native_host_directory_cleanup_close_checked(call.token, CLOSE_SOURCE) && !live_handles);
-}
-
-static void checked_read_backing_failure(void *context) {
-    CheckedRead *test = context;
-    XrtHostNullableOwner *destination = NULL;
-    XrtNativeDirectoryNext call = checked_receiving_frame(&destination);
-    call.token = open_directory_path(test->names->path);
-    CHECK(!checked_next_into(&call, destination) && destination->present == 1);
-    XrtManagedHeader *first = destination->owner;
-    CHECK(first);
-    XrtBillingOwner *billing = checked_billing();
-    XrtBillingStats before = xrt_billing_owner_stats(billing);
-    unsigned queries = directory_queries;
-    xrt_billing_owner_fail_after(billing, 1); /* The warm provider allocates the name first. */
-    test->failure = checked_next_into(&call, destination);
-    xrt_billing_owner_fail_after(billing, SIZE_MAX);
-    CHECK(test->failure && directory_queries == queries && destination->present == 1 && destination->owner == first);
-    XrtBillingStats after = xrt_billing_owner_stats(billing);
-    CHECK(after.blocks == before.blocks && after.bytes == before.bytes);
-    unsigned remaining = 0;
-    for (;;) {
-        CHECK(!checked_next_into(&call, destination));
-        if (!destination->present) break;
-        CHECK(destination->owner && ++remaining <= directory_file_count + 1);
-    }
-    CHECK(remaining == directory_file_count - 1 && !destination->owner); /* Two entries were consumed. */
-    CHECK(!xrt_native_host_directory_cleanup_close_checked(call.token, CLOSE_SOURCE) && !live_handles);
-    CHECK(!xrt_directory_cancelled(test->failure));
-}
-
-static void checked_read_close_failure(void *context) {
-    CheckedRead *test = context;
-    XrtHostNullableOwner *destination = NULL;
-    XrtNativeDirectoryNext call = checked_receiving_frame(&destination);
-    call.token = open_directory_path(test->names->path);
-    CHECK(!checked_next_into(&call, destination) && destination->present && destination->owner);
-    CHECK(!xrt_native_host_directory_cleanup_close_checked(call.token, CLOSE_SOURCE) && !live_handles);
-    test->failure = xrt_native_host_directory_cleanup_close_checked(call.token, CLOSE_SOURCE);
-    CHECK(test->failure);
-    xrt_managed_home_replace(&destination->owner, NULL);
-    destination->present = 0;
-    CHECK(!xrt_directory_cancelled(test->failure));
-}
-
-static void checked_read_poll_failure(void *context) {
-    CheckedRead *test = context;
-    XrtHostNullableOwner *destination = NULL;
-    XrtNativeDirectoryNext call = checked_receiving_frame(&destination);
-    int64_t first = open_directory_path(test->names->path);
-    call.token = open_directory_path(test->names->path);
-    CHECK(!checked_next_into(&call, destination) && destination->present && destination->owner);
-    unsigned before = polls;
-    cancel_after_close = true;
-    CHECK(!xrt_native_host_directory_cleanup_close_checked(call.token, CLOSE_SOURCE) && cancelled && live_handles == 1);
-    cancel_after_close = false;
-    CHECK(!xrt_native_host_directory_cleanup_close_checked(first, CLOSE_SOURCE) && !live_handles && polls == before);
-    test->failure = xrt_native_host_directory_cleanup_poll_checked(POLL_SOURCE);
-    CHECK(test->failure && polls == before + 1);
-    xrt_managed_home_replace(&destination->owner, NULL);
-    destination->present = 0;
-    CHECK(xrt_fail_directory(xrt_exec_current(), test->failure, 0) == XRT_STATUS_CANCEL);
-    CHECK(xrt_exec_current()->status == XRT_STATUS_CANCEL);
-}
-
-static void exercise_checked_reads(const DirectoryNames *names) {
-    static const struct { XrtSynchronousRoot invoke; XrXirValueStatus status; uint32_t source; } cases[] = {
-        {checked_read_prepare_failure, XR_XIR_VALUE_OOM, NEXT_SOURCE},
-        {checked_read_backing_failure, XR_XIR_VALUE_OOM, NEXT_SOURCE},
-        {checked_read_close_failure, XR_XIR_VALUE_BAD_ARGUMENT, CLOSE_SOURCE},
-        {checked_read_poll_failure, XR_XIR_VALUE_CANCELLED, POLL_SOURCE}
-    };
-    XrtNativeDirectoryStatus prepare_failure = 0;
-    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
-        XrtValueRoot values = {0};
-        XrtExecutionFailure failure = {0};
-        CheckedRead test = {.names=names};
-        const XrtHostExecutionControl control = {request_current, NULL};
-        XrtExecutionStatus outcome = xrt_run_embedded_owned_controlled(locations, &failure, cases[i].invoke,
-            &test, &values, &control);
-        CHECK(xrt_value_root_empty(&values) && !live_handles && test.failure &&
-            (uint32_t)test.failure == cases[i].source);
-        if (cases[i].status == XR_XIR_VALUE_CANCELLED) {
-            const XrtValueFailure *value = &failure.detail.value;
-            CHECK(outcome == XRT_EXECUTION_FAILURE && failure.kind == XRT_FAILURE_VALUE &&
-                value->status == cases[i].status && value->source_id == cases[i].source &&
-                value->directory_primary == test.failure && !value->directory_secondary);
-        } else {
-            CHECK(outcome == XRT_EXECUTION_COMPLETED && !failure.kind);
-            report_directory((CheckedFailure){test.failure, 0}, cases[i].status == XR_XIR_VALUE_OOM ?
-                VM_VALUE_FAILURE(3, "directory.xr:2:8") : VM_VALUE_FAILURE(1, "directory.xr:5:9"));
-        }
-        if (i == 0) prepare_failure = test.failure;
-        else CHECK(test.failure != prepare_failure);
-        cancelled = false;
-        xrt_execution_failure_drop(&failure);
-    }
-}
-
 static void directory_files(const wchar_t *root, const wchar_t *unicode, bool create) {
     for (unsigned index = 0; index <= directory_file_count; ++index) {
         wchar_t item[16];
@@ -686,10 +584,6 @@ static void exercise_next(void) {
     CHECK(xrt_run_embedded_owned(locations, &failure, next_allocation_failure, &names, &values) ==
         XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&values) && !live_handles);
-    CHECK(xrt_run_embedded_owned(locations, &failure, checked_read_prepare_retry, &names, &values) ==
-        XRT_EXECUTION_COMPLETED);
-    CHECK(xrt_value_root_empty(&values) && !live_handles);
-    exercise_checked_reads(&names);
     directory_files(root, unicode, false);
     CHECK(xrt_run_embedded_owned_controlled(locations, &failure, cancel_next_at_end, &names, &values, &control) ==
         XRT_EXECUTION_COMPLETED);
@@ -799,16 +693,17 @@ static void unix_directory(void *context) {
     CHECK(xrt_host_directory_next(token, &stale) == XR_OS_IO_BAD_ARGUMENT && empty_name(&stale));
     CHECK(xrt_host_directory_close(token, &closed) == XR_OS_IO_BAD_ARGUMENT && closed);
     XrtHostNullableOwner *destination = NULL;
-    XrtNativeDirectoryNext call = checked_receiving_frame(&destination);
+    XrtNativeDirectoryNext call = receiving_frame(&destination);
     CHECK(xrt_host_directory_open(current_path, &call.token) == XR_OS_IO_OK && call.token > token);
     CHECK(directory_finalizers() == 1);
-    CHECK(!checked_next_into(&call, destination) && destination->present && destination->owner);
+    next_into(&call, destination);
+    CHECK(destination->present && destination->owner);
     bool found = false;
     do {
         const XrtStringBacking *name = (const XrtStringBacking *)destination->owner;
         CHECK(name && name->length);
         found = found || (name->length == length && !memcmp(name->bytes, test->expected, length));
-        CHECK(!checked_next_into(&call, destination));
+        next_into(&call, destination);
     } while (destination->present);
     CHECK(found && !destination->owner);
     CHECK(!xrt_value_root_empty(xrt_value_root_active()));
@@ -836,8 +731,7 @@ int main(int argc, char **argv) {
     CHECK(xrt_locations_create(source, sizeof(source) / sizeof(source[0]), &locations) == XRT_LOCATION_OK);
 #if defined(XR_OS_WINDOWS) || defined(XR_OS_LINUX) || defined(XR_OS_MACOS)
     if (vm_death_child(argc, argv)) {
-        CHECK(!strcmp(vm_death_name, "report_directory"));
-        replay_directory();
+        VM_REPLAY(fatal_directory_calls());
         return 2;
     }
 #endif
@@ -868,7 +762,8 @@ int main(int argc, char **argv) {
     puts("Directory tokens: unsupported Unix open creates no owner");
 #endif
 #if defined(XR_OS_WINDOWS) || defined(XR_OS_LINUX) || defined(XR_OS_MACOS)
-    exercise_checked_failures();
+    fatal_directory_calls();
+    withdrawn_directory_calls();
 #endif
     xrt_locations_release(locations);
     return 0;

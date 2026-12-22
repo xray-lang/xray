@@ -146,7 +146,7 @@ static void observed_failure(XrtExec *exec, XrtManagedStatus status, uint32_t so
         const XrValueFormatSink sink={NULL,expected_write};
         REQUIRE(source && source<=xrt_standalone_source_map.count);
         REQUIRE(xrt_value_failure_format(XR_XIR_VALUE_REFCOUNT_LIMIT,
-            &xrt_standalone_source_map.locations[source-1],NULL,&sink));
+            &xrt_standalone_source_map.locations[source-1],&sink));
         REQUIRE(fflush(stdout)==0);
         xrt_fatal_managed(exec,status,source);
     }

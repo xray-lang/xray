@@ -1216,23 +1216,6 @@ static bool rbc_checked_append_body(const XrRbcFunction *f, const XrRbcValueCode
     return append;
 }
 
-static bool rbc_checked_array_home(const XrRbcModule *module, const XrRbcValueCode *code,
-    const XrRbcFunction *function, XrRbcValueAccess access) {
-    if (!rbc_value_array_access_valid(module,code,function,(XrRbcValueAccess){.operation=XR_RBC_VALUE_ARRAY,
-        .index=XR_LIR_ARRAY_OP_NEW,.result=access.result,.window=UINT32_MAX})) return false;
-    const XrLirValueHome *home = rbc_value_home(code,access.result);
-    const XrtManagedFrameSpec *frame = &code->homes->frame;
-    return access.index == home->type && home->first_owner < frame->slot_count && frame->owned_offsets &&
-        frame->owned_offsets[home->first_owner] == home->offset;
-}
-
-/* Block order need not match the semantic entry. The entry prefix may
- * contain only the compiler's direct jump to that initial instruction. */
-static bool rbc_directory_frame_entry(const XrRbcFunction *function, size_t pc) {
-    return !pc || (pc < function->code_count && pc - 1 <= XR_RBC_JUMP_MAX &&
-        xr_rbc_word_op(function->code[0]) == XR_RBC_JMP && (function->code[0] >> 8) == pc - 1);
-}
-
 /* Held Array owners keep fixed scalar elements in a local home with staging
  * for copy-on-hold and growth. The view register is a plain bits register;
  * the bytecode flow decides which view it holds at each word. */
@@ -1381,9 +1364,6 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     } else if (op != access_op && (owned || !fallback || op != XR_RBC_VALUE_ACCESS)) return false;
     if (op != XR_RBC_VALUE_ACCESS && !owned && !fallback) return false;
     bool receiver = a.operation == XR_RBC_VALUE_CHECKED_RESULT || a.operation == XR_RBC_VALUE_CHECKED_ERROR;
-    bool directory = (a.operation >= XR_RBC_VALUE_HOST_DIRECTORY_FRAME &&
-        a.operation <= XR_RBC_VALUE_HOST_DIRECTORY_FAIL && !receiver) ||
-        a.operation == XR_RBC_VALUE_CHECKED_ARRAY_PUSH;
     XrRbcValueOperation origin = receiver && a.index < code->access_count ?
         code->accesses[a.index].operation : a.operation;
     uint32_t observed = receiver && a.index < code->access_count ? code->accesses[a.index].result : a.result;
@@ -1396,15 +1376,13 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         code->accesses[a.index].operation : a.operation;
     bool class_edit = edited == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH ||
         edited == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64;
-    bool requires_frame = directory || ((receiver || checked) && !register_guard && !class_edit) ||
-        (a.operation == XR_RBC_VALUE_MANAGED_FAILURE && a.other);
-    if ((directory || receiver || checked || push_status || a.operation == XR_RBC_VALUE_MANAGED_FAILURE) &&
-        (!xr_rbc_module_code_owner(module) || (directory && !code->directory_frame_source) ||
+    bool requires_frame = (receiver || checked) && !register_guard && !class_edit;
+    if ((receiver || checked || push_status || a.operation == XR_RBC_VALUE_MANAGED_FAILURE) &&
+        (!xr_rbc_module_code_owner(module) ||
          (requires_frame && (!code->homes || !code->homes->owned_frame_needed)) || !function->source_ids ||
          function->source_id_count != function->code_count || !function->source_ids[pc])) return false;
     if (a.operation!=XR_RBC_VALUE_CALL && a.operation!=XR_RBC_VALUE_INVOKE &&
         a.operation!=XR_RBC_VALUE_INVOKE_INDIRECT && !rbc_value_checked_primitive(a.operation) && a.operation!=XR_RBC_VALUE_EDGE && a.operation!=XR_RBC_VALUE_ARRAY &&
-        a.operation!=XR_RBC_VALUE_CHECKED_ARRAY_PUSH &&
         a.operation!=XR_RBC_VALUE_MAP && a.operation!=XR_RBC_VALUE_SET && a.operation!=XR_RBC_VALUE_MAP_LITERAL && a.operation!=XR_RBC_VALUE_RECORD_NEW && a.operation!=XR_RBC_VALUE_CLASS_NEW &&
         a.operation!=XR_RBC_VALUE_BINDING_NEW && a.operation!=XR_RBC_VALUE_BINDING_WRITE &&
         a.operation!=XR_RBC_VALUE_STRING_APPEND_BINDING &&
@@ -2312,9 +2290,6 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             !a.result && !a.other && !a.index &&
             (a.operation == XR_RBC_VALUE_HOST_DIRECTORY_CLEANUP_CLOSE ?
                 rbc_value_scalar(code, function, a.source, XR_RBC_BITS) : !a.source);
-    case XR_RBC_VALUE_HOST_DIRECTORY_FRAME:
-        return rbc_directory_frame_entry(function,pc) && !a.index && !a.result && !a.source && !a.other &&
-            function->source_ids[pc] == code->directory_frame_source;
     case XR_RBC_VALUE_CHECKED_STRING_RECV:
         return !a.first && a.count <= 1 && a.window < function->register_count &&
             rbc_register_kind(function, a.window) == XR_RBC_CALL_WINDOW &&
@@ -2347,7 +2322,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             body->parameter_count != 1 || !body->parameters || target->parameter_count != 1 ||
             target->aggregate_size || target->environment_size || target->cell_count || target->spill_count ||
             target->aggregate_parameter_count || target->aggregate_result_type || target->generator_element ||
-            target->callable || target->unit_result || target->result_kind != XR_RBC_BITS || body->string_binding_setup || body->directory_frame_source ||
+            target->callable || target->unit_result || target->result_kind != XR_RBC_BITS || body->string_binding_setup ||
             !target->code_count || !target->code || !body->access_count || !body->accesses ||
             !target->source_ids || target->source_id_count != target->code_count) return false;
         const XrLirValueHome *formal = rbc_class_read_receiver(module, body, body->parameters[0]);
@@ -2395,15 +2370,6 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             if (!rbc_value_scalar(code,function,code->arguments[a.first + i],item)) return false;
         return rbc_checked_receivers(module,function,code,pc,(uint32_t)index,a);
     }
-    case XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED:
-    case XR_RBC_VALUE_CHECKED_EMPTY_ARRAY:
-        return !a.first && !a.count && a.window < function->register_count &&
-            rbc_register_kind(function,a.window) == XR_RBC_CALL_WINDOW &&
-            rbc_value_scalar(code,function,a.other,XR_RBC_BITS) &&
-            (a.operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY ? !a.source && rbc_checked_array_home(module,code,function,a) :
-                !a.index && rbc_value_scalar(code,function,a.source,XR_RBC_BITS) &&
-                rbc_value_host_nullable_backing(module,code,a.result,XRT_VALUE_STRING)) &&
-            rbc_checked_receivers(module,function,code,pc,(uint32_t)index,a);
     case XR_RBC_VALUE_CHECKED_RESULT: case XR_RBC_VALUE_CHECKED_ERROR: {
         bool failed = a.operation == XR_RBC_VALUE_CHECKED_ERROR;
         if (a.source || a.other || a.index >= code->access_count || code->accesses[a.index].count > 1) return false;
@@ -2415,57 +2381,11 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             a.result == (failed ? next.other : next.result) &&
             rbc_checked_receivers(module,function,code,pc-distance,a.index,next);
     }
-    case XR_RBC_VALUE_CHECKED_ARRAY_PUSH: {
-        if (!code->directory_frame_source || a.index != XR_LIR_ARRAY_OP_PUSH || a.count != 2 || a.other || a.source ||
-            !rbc_value_scalar(code,function,a.result,XR_RBC_BITS)) return false;
-        XrRbcValueAccess push = a;
-        push.operation = XR_RBC_VALUE_ARRAY;
-        push.result = 0;
-        if (!rbc_value_array_access_valid(module,code,function,push)) return false;
-        uint32_t receiver = code->arguments[a.first];
-        return rbc_value_binding(code,receiver)->kind == XR_LIR_HOME_BINDING_LOCAL &&
-            rbc_value_kind(module,code,receiver) == XRT_VALUE_ARRAY_STRING;
-    }
     case XR_RBC_VALUE_MANAGED_FAILURE: {
-        if (a.result || a.index >= XR_LIR_MANAGED_MODE_COUNT || (a.index && a.other) ||
+        if (a.result || a.index >= XR_LIR_MANAGED_MODE_COUNT || a.other ||
             !rbc_value_scalar(code,function,a.source,XR_RBC_BITS)) return false;
-        if (!a.other) return true;
-        if (!code->directory_frame_source || !pc || !rbc_value_scalar(code,function,a.other,XR_RBC_BITS))
-            return false;
-        uint32_t previous = function->code[pc - 1], close = previous >> 16;
-        if (pc > 1 && (previous & 65535u) == XR_RBC_VALUE_ACCESS && close < code->access_count &&
-            code->accesses[close].operation == XR_RBC_VALUE_BINDING_DROP) {
-            previous = function->code[pc - 2];
-            close = previous >> 16;
-        }
-        return xr_rbc_word_op(previous) == XR_RBC_VALUE_ACCESS && close < code->access_count &&
-            code->accesses[close].operation == XR_RBC_VALUE_HOST_DIRECTORY_CLOSE_CHECKED &&
-            code->accesses[close].result == a.other;
+        return true;
     }
-    case XR_RBC_VALUE_HOST_DIRECTORY_CLOSE_CHECKED:
-        return !a.index && rbc_value_scalar(code,function,a.result,XR_RBC_BITS) &&
-            rbc_value_scalar(code,function,a.source,XR_RBC_BITS) &&
-            (!a.other || rbc_value_scalar(code,function,a.other,XR_RBC_BITS));
-    case XR_RBC_VALUE_HOST_DIRECTORY_RETURN_GUARD: {
-        if (a.index || a.result || !rbc_value_scalar(code,function,a.other,XR_RBC_BITS)) return false;
-        const XrtValueImage *image = xr_rbc_module_value_image(module);
-        uint32_t result = rbc_result_value_type(code);
-        XrtValueKind kind = rbc_image_value_kind(image,result);
-        if (kind == XRT_VALUE_I64) return !a.source && function->result_kind == XR_RBC_BITS;
-        if (kind != XRT_VALUE_NULLABLE) return false;
-        XrtValueKind element = rbc_image_value_kind(image,image->types[result - 1].nullable_element);
-        if (element == XRT_VALUE_STRING)
-            return rbc_value_host_nullable_backing(module,code,a.source,XRT_VALUE_STRING);
-        if (element != XRT_VALUE_ARRAY_STRING) return false;
-        if (!a.source) return true;
-        const XrLirHomeBinding *binding = rbc_value_binding(code,a.source);
-        return binding && binding->kind == XR_LIR_HOME_BINDING_LOCAL &&
-            binding->first_owner < code->homes->frame.slot_count &&
-            rbc_value_kind(module,code,a.source) == XRT_VALUE_ARRAY_STRING;
-    }
-    case XR_RBC_VALUE_HOST_DIRECTORY_FAIL:
-        return !a.index && !a.result && rbc_value_scalar(code,function,a.source,XR_RBC_BITS) &&
-            rbc_value_scalar(code,function,a.other,XR_RBC_BITS);
     case XR_RBC_VALUE_HOST_FILE_STANDARD:
         return !a.other && xr_native_host_shape(a.index) == XR_NATIVE_HOST_FILE_STANDARD &&
             rbc_value_inline(module, code, a.result, true) && rbc_value_file_storage(module, code, a.result, false) &&
@@ -2785,6 +2705,6 @@ static bool xr_rbc_value_return_word(const XrRbcModule *module, const XrRbcFunct
         (word>>16)>=code->access_count) return false;
     XrRbcValueOperation op=code->accesses[word>>16].operation;
     return op==XR_RBC_VALUE_RETURN || op==XR_RBC_VALUE_RETURN_ERROR || op==XR_RBC_VALUE_PANIC_ERROR ||
-        op==XR_RBC_VALUE_UNCAUGHT_ERROR || op==XR_RBC_VALUE_HOST_DIRECTORY_FAIL || op==XR_RBC_VALUE_MANAGED_FAILURE ||
+        op==XR_RBC_VALUE_UNCAUGHT_ERROR || op==XR_RBC_VALUE_MANAGED_FAILURE ||
         op==XR_RBC_VALUE_FAIL_RETURN;
 }

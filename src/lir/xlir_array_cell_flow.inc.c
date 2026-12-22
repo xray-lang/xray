@@ -102,8 +102,7 @@ static bool lir_cfg_cell_use(const XrLirModule *m, const XrLirInstructionView *v
             v->op == XR_LIR_CALL || v->op == XR_LIR_CALL_INTRINSIC;
     if (v->op == XR_LIR_NET_READ_INTO) return argument == 1 && type == XR_LIR_ARRAY_CELL;
     return v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CALL ||
-        v->op == XR_LIR_CALL_INTRINSIC || v->op == XR_LIR_CHECKED_ARRAY_PUSH ||
-        v->op == XR_LIR_ARRAY_CELL_DROP || v->op == XR_LIR_ARRAY_BORROW || v->op == XR_LIR_MAP_CELL_DROP ||
+        v->op == XR_LIR_CALL_INTRINSIC || v->op == XR_LIR_ARRAY_CELL_DROP || v->op == XR_LIR_ARRAY_BORROW || v->op == XR_LIR_MAP_CELL_DROP ||
         v->op == XR_LIR_SET_CELL_DROP || v->op == XR_LIR_MAP_BORROW || v->op == XR_LIR_SET_BORROW ||
         v->op == XR_LIR_SET_ADD || v->op == XR_LIR_SET_REMOVE || v->op == XR_LIR_SET_CLEAR;
 }
@@ -134,7 +133,6 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
     lir_array_cell_input(flow, block);
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
         const XrLirInstructionView *v = &body->instructions[i].view;
-        uint32_t directory_owner = 0;
         for (uint32_t a = 0; a < v->operand_count; ++a) {
             uint32_t id = v->operands[a];
             const XrLirValueData *value = &f->values[id - 1];
@@ -145,12 +143,6 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
             if (owner && flow->current[owner - 1] != LIR_ARRAY_CELL_OWNED)
                 return xr_lir_internal_error(d, "Managed Cell use follows release or precedes initialization",
                     function, block + 1, i + 1, &v->source);
-            if (v->op == XR_LIR_HOST_DIRECTORY_RETURN_GUARD && a == 0 &&
-                type == XR_LIR_ARRAY_CELL && owner) {
-                /* The guard drops this one owner only on its terminating failure path. */
-                directory_owner = owner;
-                continue;
-            }
             if (!lir_cfg_cell_use(flow->module, v, a, value))
                 return xr_lir_internal_error(d, "Managed Cell handle cannot escape its activation",
                     function, block + 1, i + 1, &v->source);
@@ -187,11 +179,10 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
                     lir_cfg_reference(flow->module, f->values[v->edges[e].arguments[a] - 1].type))
                     return xr_lir_internal_error(d, "Managed Cell handle cannot transfer on an edge",
                         function, block + 1, i + 1, &v->source);
-        if (v->op == XR_LIR_HOST_DIRECTORY_FAIL || v->op == XR_LIR_HOST_DIRECTORY_RETURN_GUARD ||
-            v->op == XR_LIR_MANAGED_FAILURE)
+        if (v->op == XR_LIR_MANAGED_FAILURE)
             for (uint32_t c = 0; c < flow->count; ++c)
-                if (c + 1 != directory_owner && flow->current[c] != LIR_ARRAY_CELL_EMPTY)
-                    return xr_lir_internal_error(d, "directory exit requires retired Managed Cells",
+                if (flow->current[c] != LIR_ARRAY_CELL_EMPTY)
+                    return xr_lir_internal_error(d, "fatal exit requires retired Managed Cells",
                         function, block + 1, i + 1, &v->source);
         if (v->op == XR_LIR_RET)
             for (uint32_t c = 0; c < flow->count; ++c)

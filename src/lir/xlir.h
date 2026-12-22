@@ -527,8 +527,8 @@ static inline uint32_t xr_lir_edge_parameter_offset(const XrLirInstructionView *
     uint32_t edge) {
     return (term->op == XR_LIR_TASK_AWAIT && (edge || term->type != XR_LIR_UNIT)) ||
         (xr_lir_failure_landed(term) && edge + 1 == term->edge_count) ||
-        (term->op == XR_LIR_SCOPE_JOIN && edge) || term->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED ||
-        (xr_lir_checked_managed(term->op) && (edge || term->type != XR_LIR_UNIT)) || term->op == XR_LIR_CHECKED_EMPTY_ARRAY ||
+        (term->op == XR_LIR_SCOPE_JOIN && edge) ||
+        (xr_lir_checked_managed(term->op) && (edge || term->type != XR_LIR_UNIT)) ||
         (xr_lir_typed_invoke(term->op) && (edge || term->type != XR_LIR_UNIT)) ||
         (term->op == XR_LIR_FAIL_BR && edge);
 }

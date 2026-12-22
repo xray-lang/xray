@@ -99,7 +99,7 @@ XR_FUNC void xrt_temp_failure_report(const XrtSourceLocation *source) {
     (void)xrt_temp_failure_format(source, &stderr_sink);
 }
 XR_FUNC bool xrt_value_failure_format(XrXirValueStatus status, const XrtSourceLocation *source,
-    const XrtSourceLocation *close, const XrValueFormatSink *sink) {
+    const XrValueFormatSink *sink) {
     if (!sink) return false;
     XrtSourceMap map = {source, source ? 1u : 0u, NULL, 0};
     bool prefix = status == XR_XIR_VALUE_CANCELLED ? xr_value_format_text(*sink, "[Uncaught Cancellation] at ") :
@@ -109,19 +109,11 @@ XR_FUNC bool xrt_value_failure_format(XrXirValueStatus status, const XrtSourceLo
         diagnostic_number(*sink, (uint32_t)status) &&
         xr_value_format_text(*sink, status == XR_XIR_VALUE_NOT_SENDABLE ?
             ", task failure contains a non-Sendable error) at " : ") at ");
-    XrtSourceMap close_map = {close, close ? 1u : 0u, NULL, 0};
-    return prefix && diagnostic_location(*sink, &map, source ? 1u : 0u) && xr_value_format_text(*sink, "\n") &&
-        (!close || (xr_value_format_text(*sink, "note: directory cleanup rejected its token at ") &&
-            diagnostic_location(*sink, &close_map, 1) && xr_value_format_text(*sink, "\n")));
+    return prefix && diagnostic_location(*sink, &map, source ? 1u : 0u) && xr_value_format_text(*sink, "\n");
 }
 
 XR_FUNC void xrt_value_failure_report(XrXirValueStatus status, const XrtSourceLocation *source) {
-    (void)xrt_value_failure_format(status, source, NULL, &stderr_sink);
-}
-
-XR_FUNC void xrt_value_failure_report_with_directory_close(XrXirValueStatus status, const XrtSourceLocation *primary,
-    const XrtSourceLocation *close) {
-    (void)xrt_value_failure_format(status, primary, close, &stderr_sink);
+    (void)xrt_value_failure_format(status, source, &stderr_sink);
 }
 
 XR_FUNC bool xrt_null_unwrap_format(const XrtSourceLocation *source, const XrValueFormatSink *sink) {

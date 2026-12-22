@@ -3130,40 +3130,7 @@ static void state_literals_across_native_roots(void) {
     xrt_billing_owner_drop(billing);
 }
 
-static void checked_directory_name_append(XrtManagedRoot *root, XrtBillingOwner *billing,
-    const XrtBackingTypes *backings) {
-    enum { NAMES, NAME, SLOT_COUNT };
-    XrtManagedFrame *frame = NULL;
-    if (!managed_ok(xrt_managed_frame_enter(root, SLOT_COUNT, &frame))) return;
-    if (!managed_ok(SLOT_INTO(frame, NAMES, xrt_native_array_empty_checked(XRT_BACKING_ARRAY_STRING, &slot_out)))) return;
-    if (!managed_ok(SLOT_INTO(frame, NAME, xrt_string_backing_create(backings, "entry", 5, 0, &slot_out)))) return;
-    XrtManagedHeader *before = NULL, *borrowed_name = NULL;
-    if (!managed_ok(xrt_managed_slot_borrow(frame, NAMES, &before))) return;
-    if (!managed_ok(xrt_managed_slot_borrow(frame, NAME, &borrowed_name))) return;
-    XrtPlace binding = {.frame=frame,.slot=NAMES,.nulls=XRT_PLACE_NONNULL};
-    XrtArrayUpdate push = {.operation=XRT_ARRAY_UPDATE_PUSH,
-        .item={.kind=XRT_BACKING_ARRAY_STRING,.value.string=(XrtStringBacking *)borrowed_name}};
-    XrtBillingStats bill = xrt_billing_owner_stats(billing);
-    xrt_billing_owner_fail_after(billing, 0);
-    CHECK(xrt_native_array_update_place_checked(binding, XRT_BACKING_ARRAY_STRING, &push) ==
-        XRT_MANAGED_OOM);
-    xrt_billing_owner_fail_after(billing, SIZE_MAX);
-    XrtManagedHeader *same = NULL;
-    if (!managed_ok(xrt_managed_slot_borrow(frame, NAMES, &same))) return;
-    CHECK(same == before && !((const XrtArrayBacking *)same)->length);
-    CHECK(xrt_billing_owner_stats(billing).bytes == bill.bytes);
-    if (!managed_ok(xrt_native_array_update_place_checked(binding, XRT_BACKING_ARRAY_STRING, &push))) return;
-    XrtManagedHeader *array = NULL;
-    if (!managed_ok(xrt_managed_slot_borrow(frame, NAMES, &array))) return;
-    CHECK(((const XrtArrayBacking *)array)->length == 1);
-    XrtArrayItem item = {0};
-    xrt_native_array_get(array, XRT_BACKING_ARRAY_STRING, 0, &item, 1);
-    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
-    CHECK((XrtManagedHeader *)item.value.string == borrowed_name);
-    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
-}
-
-static void checked_array_equal_scratch(XrtBillingOwner *billing) {
+static void array_equal_scratch(XrtBillingOwner *billing) {
     static const size_t offsets[] = {0};
     static const XrtValueImageType types[] = {
         {.kind=XRT_VALUE_ARRAY_I64,.size=8,.alignment=8,.owned_count=1},
@@ -3178,7 +3145,7 @@ static void checked_array_equal_scratch(XrtBillingOwner *billing) {
     };
     static const XrtValueImage image = {.types=types,.type_count=9,.owned_offsets=offsets,.owned_count=1};
     XrtManagedHeader *owner = NULL;
-    if (!managed_ok(xrt_native_array_inline_empty_checked(&image, 9, &owner))) return;
+    owner = xrt_native_array_inline_create(&image, 9, NULL, 0, 1);
     XrtBillingStats before = xrt_billing_owner_stats(billing);
     bool equal = false;
     xrt_billing_owner_fail_after(billing, 0);
@@ -3191,7 +3158,7 @@ static void checked_array_equal_scratch(XrtBillingOwner *billing) {
     xrt_managed_drop(owner);
 }
 
-static void checked_empty_array_root(void *context) {
+static void empty_array_root(void *context) {
     XrtBillingOwner *billing = context;
     XrtManagedRoot *root = NULL;
     xrt_billing_owner_fail_after(billing, 0);
@@ -3208,10 +3175,10 @@ static void checked_empty_array_root(void *context) {
         XrtBillingStats before = xrt_billing_owner_stats(billing);
         XrtManagedHeader *owner = NULL;
         xrt_billing_owner_fail_after(billing, 0);
-        CHECK(xrt_native_array_empty_checked(kind, &owner) == XRT_MANAGED_OOM);
+        CHECK(xrt_array_backing_with_capacity_create(backings, kind, 0, &owner) == XRT_MANAGED_OOM);
         CHECK(!owner && xrt_billing_owner_stats(billing).bytes == before.bytes);
         xrt_billing_owner_fail_after(billing, SIZE_MAX);
-        if (!managed_ok(xrt_native_array_empty_checked(kind, &owner))) return;
+        if (!managed_ok(xrt_array_backing_with_capacity_create(backings, kind, 0, &owner))) return;
         CHECK(xrt_backing_array_matches(owner, kind));
         const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
         CHECK(!array->length && !array->capacity);
@@ -3228,63 +3195,30 @@ static void checked_empty_array_root(void *context) {
     };
     static const XrtValueImage image = {.types=types,.type_count=3,.slots=fields,.slot_count=1,
         .owned_offsets=offsets,.owned_count=1};
-    XrtBillingStats before = xrt_billing_owner_stats(billing);
-    xrt_billing_owner_fail_after(billing, 1);
-    XrtManagedHeader *owner = NULL;
-    CHECK(xrt_native_array_inline_empty_checked(&image, 3, &owner) == XRT_MANAGED_OOM);
-    CHECK(!owner && xrt_billing_owner_stats(billing).bytes == before.bytes);
-    xrt_billing_owner_fail_after(billing, SIZE_MAX);
-    if (!managed_ok(xrt_native_array_inline_empty_checked(&image, 3, &owner))) return;
+    XrtManagedHeader *owner = xrt_native_array_inline_create(&image, 3, NULL, 0, 1);
     CHECK(owner);
     const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
     CHECK(!array->length && !array->capacity);
     bool equal = true;
     CHECK(xrt_native_array_equal(&image, 3, owner, owner, &equal, 1) == XRT_MANAGED_ARGUMENT && equal);
     xrt_managed_drop(owner);
-    checked_array_equal_scratch(billing);
-    checked_directory_name_append(root, billing, backings);
+    array_equal_scratch(billing);
 }
 
-static void managed_checked_empty_arrays(void) {
+static void managed_empty_arrays(void) {
     XrtLocationOwner *source = locations("array-empty.xr");
     XrtExecutionFailure failure = {0};
     XrtValueRoot value_root = {0};
     XrtBillingOwner *billing = NULL;
     if (!managed_ok(xrt_native_values_prepare(&value_root, &billing))) return;
     CHECK(xrt_billing_owner_retain(billing));
-    CHECK(xrt_run_embedded_owned(source, &failure, checked_empty_array_root, billing, &value_root) ==
+    CHECK(xrt_run_embedded_owned(source, &failure, empty_array_root, billing, &value_root) ==
         XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&value_root) && !xrt_value_root_active());
     CHECK(xrt_billing_owner_stats(billing).blocks == 1);
     xrt_billing_owner_drop(billing);
     xrt_locations_release(source);
 }
-static void managed_directory_allocation_failure(void *context) {
-    const bool fail_close = *(const bool *)context;
-    XrtNativeDirectoryStatus closed = fail_close ? xrt_native_host_directory_cleanup_close_checked(0, 2) : 0;
-    CHECK((closed != 0) == fail_close);
-    xrt_fatal_managed_with_directory(xrt_exec_current(), XRT_MANAGED_OOM, 1, closed);
-}
-
-static void managed_directory_allocation_cleanup(void) {
-    const XrtSourceLocation positions[] = {
-        {"allocation.xr", sizeof("allocation.xr") - 1, 4, 9, 4, 28},
-        {"allocation.xr", sizeof("allocation.xr") - 1, 3, 13, 3, 13},
-    };
-    XrtLocationOwner *owner = NULL;
-    CHECK(xrt_locations_create(positions, 2, &owner) == XRT_LOCATION_OK);
-    for (unsigned trial = 0; trial < 2; ++trial) {
-        bool fail_close = trial != 0;
-        XrtValueRoot root = {0};
-        XrtExecutionFailure failure = {0};
-        VM_FATAL(xrt_run_embedded_owned(owner, &failure, managed_directory_allocation_failure,
-            &fail_close, &root), fail_close ? VM_VALUE_FAILURE(3,"allocation.xr:4:9-4:28")
-            "note: directory cleanup rejected its token at allocation.xr:3:13-3:13\n" :
-            VM_VALUE_FAILURE(3,"allocation.xr:4:9-4:28"));
-    }
-    xrt_locations_release(owner);
-}
-
 static void managed_host_pipe(void) {
     XrtValueRoot first = {0}, peer = {0};
     XrtValueBinding caller = xrt_value_root_bind((XrtValueBinding){.root=&first});
@@ -3931,10 +3865,10 @@ static void failure_classes(void) {
     xrt_locations_release(owner);
     const XrtSourceLocation site = {.path="host.xr",.path_length=7,.line=3,.column=5};
     FormatBuffer text = {0};
-    CHECK(xrt_value_failure_format(XR_XIR_VALUE_UNSUPPORTED, &site, NULL, &(XrValueFormatSink){&text, format_append}));
+    CHECK(xrt_value_failure_format(XR_XIR_VALUE_UNSUPPORTED, &site, &(XrValueFormatSink){&text, format_append}));
     CHECK(!strcmp(text.bytes, "XR_RUN_6021: this execution has no receiving binding at host.xr:3:5\n"));
     text = (FormatBuffer){0};
-    CHECK(xrt_value_failure_format(XR_XIR_VALUE_BAD_ARGUMENT, &site, NULL, &(XrValueFormatSink){&text, format_append}));
+    CHECK(xrt_value_failure_format(XR_XIR_VALUE_BAD_ARGUMENT, &site, &(XrValueFormatSink){&text, format_append}));
     CHECK(!strcmp(text.bytes, "XR_RUN_6002: value operation rejected (status 1) at host.xr:3:5\n"));
 }
 #if defined(XR_OS_WINDOWS)
@@ -3972,7 +3906,6 @@ int main(int argc, char **argv) {
         VM_REPLAY(managed_host_file());
         VM_REPLAY(managed_scopes());
         VM_REPLAY(managed_literals());
-        VM_REPLAY(managed_directory_allocation_cleanup());
         VM_REPLAY(managed_bound_pipe_read());
         VM_REPLAY(managed_bound_pipe_write(vm_death_argument[0] == '1'));
         VM_REPLAY(managed_host_pipe_open_failure(vm_death_argument[0] == '1',
@@ -4055,8 +3988,7 @@ int main(int argc, char **argv) {
     failure_classes();
     managed_scopes();
     managed_literals();
-    managed_checked_empty_arrays();
-    managed_directory_allocation_cleanup();
+    managed_empty_arrays();
     managed_host_path_scratch();
     managed_metadata_retirement();
     managed_test_session_close_only();

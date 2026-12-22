@@ -364,8 +364,7 @@ static bool rbc_lir_unsigned_operation(const XrLirModule *input, XrLirFunction f
     case XR_LIR_STATE_CONSTRUCT: case XR_LIR_STATE_INITIALIZE:
     case XR_LIR_CONST: case XR_LIR_CALL: case XR_LIR_INVOKE: case XR_LIR_CALL_INDIRECT: case XR_LIR_CALL_INTRINSIC:
     case XR_LIR_FUNCTION_REF: case XR_LIR_BR: case XR_LIR_RET:
-    case XR_LIR_HOST_DIRECTORY_CLOSE_CHECKED: case XR_LIR_HOST_DIRECTORY_RETURN_GUARD:
-    case XR_LIR_HOST_DIRECTORY_FAIL: case XR_LIR_MANAGED_FAILURE: case XR_LIR_CHECKED_ARRAY_PUSH:
+    case XR_LIR_MANAGED_FAILURE:
     case XR_LIR_ARRAY_HELD_GET: case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH:
     case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN: case XR_LIR_FAIL_DOUBLE: return true;
     case XR_LIR_RUNE_ORDINAL:
@@ -726,8 +725,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_HOST_PIPE_OPEN || i->op == XR_LIR_HOST_TOKEN_CLOSE ||
         i->op == XR_LIR_HOST_PIPE_READ || i->op == XR_LIR_HOST_PIPE_WRITE ||
         i->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE || i->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
-        (i->op >= XR_LIR_HOST_DIRECTORY_FRAME && i->op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
-        xr_lir_checked_managed(i->op) || i->op == XR_LIR_CHECKED_EMPTY_ARRAY || i->op == XR_LIR_CHECKED_ARRAY_PUSH ||
+        xr_lir_checked_managed(i->op) ||
         xr_lir_atomic_op(i->op) || xr_lir_generator_op(i->op) ||
         xr_lir_channel_stream(i->op) ||
         (i->op >= XR_LIR_CHANNEL_NEW && i->op <= XR_LIR_CHANNEL_CLOSE) ||
@@ -1330,7 +1328,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
                 if(c->temporary_arrays[a]<arrays[a])c->temporary_arrays[a]=(uint32_t)arrays[a];
             }
             if(i.op==XR_LIR_CONDBR)c->control_scratch=true;
-            if ((i.op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || i.op == XR_LIR_CHECKED_EMPTY_ARRAY || xr_lir_checked_managed(i.op)) && !window) window = 1;
+            if (xr_lir_checked_managed(i.op) && !window) window = 1;
             if ((i.op == XR_LIR_TASK_AWAIT || i.op == XR_LIR_INVOKE_INDIRECT) && !window) window = 1;
             if ((i.op == XR_LIR_GO || i.op == XR_LIR_CALL_INDIRECT) && window < i.operand_count) window = i.operand_count;
             if (i.op == XR_LIR_SCOPED_GO && window < i.operand_count - 1) window = i.operand_count - 1;
@@ -2405,7 +2403,7 @@ static size_t rbc_lir_successors(const RbcLirCompiler *c, size_t pc, size_t out[
     /* A value word that leaves the activation, as runtime admission counts it. */
     if (xr_rbc_op_is_exit(op) || leaving == XR_RBC_VALUE_RETURN || leaving == XR_RBC_VALUE_RETURN_ERROR ||
         leaving == XR_RBC_VALUE_PANIC_ERROR || leaving == XR_RBC_VALUE_UNCAUGHT_ERROR ||
-        leaving == XR_RBC_VALUE_HOST_DIRECTORY_FAIL || leaving == XR_RBC_VALUE_MANAGED_FAILURE ||
+        leaving == XR_RBC_VALUE_MANAGED_FAILURE ||
         leaving == XR_RBC_VALUE_FAIL_RETURN ||
         xr_rbc_aggregate_return_word(c->aggregate_accesses, c->aggregate_access_count, word)) return 0;
     XR_DCHECK(pc + 1 < c->code_count, "emitted fallthrough stays inside its function");
