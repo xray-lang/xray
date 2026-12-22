@@ -6112,7 +6112,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     uint32_t parameters = op->args[1] + (method ? 1u : 0u);
     XrLirFunction selected = direct ? c->functions[callee_index] : (XrLirFunction){0};
     uint32_t hidden = direct && !spawn ? lower_hidden_state(c,callee_index) : 0;
-    if (method && !lower_class_dispatch(f,method,op,&selected,&hidden)) return false;
+    if (method && !lower_class_dispatch(f, &c->class_calls[c->function].calls[i], op, &selected, &hidden)) return false;
     if (hidden > UINT32_MAX - parameters) return lower_unsupported(c, "module argument count");
     if (indirect && parameters == UINT32_MAX) return lower_unsupported(c, "indirect argument count");
     uint32_t count = parameters + hidden + indirect;

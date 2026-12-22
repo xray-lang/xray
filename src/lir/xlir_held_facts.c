@@ -31,7 +31,7 @@ typedef struct {
     XrLirFunction f;
     XrLirFunctionView view;
     XrLirCfg g;
-    uint32_t *def_block;    /* value -> defining block */
+    uint32_t *def_block;    /* value -> defining block, zero for a function parameter */
     uint32_t *def_ordinal;  /* value -> defining instruction + 1, zero for a parameter */
     uint32_t *same;         /* value -> parent among values that always hold one value */
     uint8_t *nonnegative;   /* value -> proven at least zero; optimistic until settled */
@@ -323,7 +323,8 @@ typedef struct {
 static bool held_invariant(Held *c, const HeldLift *l, uint32_t value, uint32_t depth) {
     if (depth > 64 || !value || value > c->view.value_count) return false;
     uint32_t b = c->def_block[value];
-    XR_DCHECK(b >= 1 && b <= c->view.block_count, "every value of a verified function has a defining block");
+    if (!b) return true; /* A function parameter has no block and never changes. */
+    XR_DCHECK(b <= c->view.block_count, "a defining block belongs to the function");
     if (!l->inside[b]) return true;
     if (!c->def_ordinal[value]) {
         uint32_t r = l->at[b];

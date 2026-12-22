@@ -264,12 +264,13 @@ static bool c_request_poll(LirC *c) {
     return !c->request->control ||
         c_resource(c, xr_compile_request_control_poll(c->request->control));
 }
-static void c_bytes(LirC *c, const char *bytes, size_t length) {
+/* Make room for length more bytes and the terminator. */
+static bool c_reserve(LirC *c, size_t length) {
     if (c->status != XR_LIR_C_OK)
-        return;
+        return false;
     if (length > SIZE_MAX - c->length - 1) {
         c_error(c, XR_LIR_C_OVERFLOW, "C text exceeds machine capacity");
-        return;
+        return false;
     }
     size_t required = c->length + length + 1;
     if (required > c->capacity) {
@@ -280,11 +281,16 @@ static void c_bytes(LirC *c, const char *bytes, size_t length) {
             grown = required;
         void *memory = c->text;
         if (!c_resource(c, xr_compile_resources_resize(c->request->resources, &memory, grown)))
-            return;
+            return false;
         c->text = memory;
         c->capacity = grown;
     }
     XR_DCHECK(c->capacity >= required, "owned text contains the appended bytes and terminator");
+    return true;
+}
+static void c_bytes(LirC *c, const char *bytes, size_t length) {
+    if (!c_reserve(c, length))
+        return;
     memcpy(c->text + c->length, bytes, length);
     c->length += length;
     c->text[c->length] = '\0';
@@ -297,15 +303,19 @@ static void c_format(LirC *c, const char *format, ...) {
     if (c->status != XR_LIR_C_OK)
         return;
     char buffer[256];
-    va_list arguments;
+    va_list arguments, again;
     va_start(arguments, format);
+    va_copy(again, arguments);
     int length = vsnprintf(buffer, sizeof(buffer), format, arguments);
     va_end(arguments);
-    if (length < 0 || (size_t) length >= sizeof(buffer)) {
-        c_error(c, XR_LIR_C_BUDGET, "C formatting capacity exceeded");
-        return;
+    XR_CHECK(length >= 0, "output formats have no failing conversion");
+    if ((size_t) length < sizeof(buffer)) {
+        c_bytes(c, buffer, (size_t) length);
+    } else if (c_reserve(c, (size_t) length)) {
+        (void) vsnprintf(c->text + c->length, (size_t) length + 1, format, again);
+        c->length += (size_t) length;
     }
-    c_bytes(c, buffer, (size_t) length);
+    va_end(again);
 }
 static bool c_managed_leaf(XrLirType type) {
     return xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ||
@@ -1414,13 +1424,15 @@ static void c_admit(LirC *c) {
     }
 
 }
+/* Source text as a C literal. An escaped & keeps a name or a path from
+ * spelling the address of an object of the output. */
 static void c_path(LirC *c, const XrLirSource *source) {
     c_text(c, "\"");
     for (size_t n = 0; n < source->path_length && c->status == XR_LIR_C_OK; ++n) {
         unsigned char byte = (unsigned char) source->path[n];
         if (byte == '"' || byte == '\\')
             c_format(c, "\\%c", byte);
-        else if (byte < 32 || byte >= 127)
+        else if (byte < 32 || byte >= 127 || byte == '&')
             c_format(c, "\\%03o", (unsigned) byte);
         else
             c_bytes(c, source->path + n, 1);

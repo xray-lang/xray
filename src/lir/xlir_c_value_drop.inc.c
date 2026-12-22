@@ -326,11 +326,12 @@ static void c_value_helpers_splice(LirC *c) {
 }
 /* The image is emitted before the code that may name it. Value homes used to
  * be its only readers in some outputs; when no code names it, the image and
- * the tables only it reads are removed so the output has no unused object. */
+ * the tables only it reads are removed so the output has no unused object.
+ * Code names it by address; literals hold source text with & escaped. */
 static void c_value_image_prune(LirC *c) {
     if (c->status != XR_LIR_C_OK || c->value_image_end <= c->value_image_begin) return;
     XR_CHECK(c->value_image_end <= c->length, "the image span lies inside the output");
-    if (strstr(c->text + c->value_image_end, "xrl_value_image")) return;
+    if (strstr(c->text + c->value_image_end, "&xrl_value_image")) return;
     size_t removed = c->value_image_end - c->value_image_begin;
     memmove(c->text + c->value_image_begin, c->text + c->value_image_end, c->length - c->value_image_end + 1);
     c->length -= removed;

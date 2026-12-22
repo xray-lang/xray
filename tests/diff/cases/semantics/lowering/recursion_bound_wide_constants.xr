@@ -1,0 +1,21 @@
+// The bound of a recursive call can need a C line with several long constants.
+import time
+
+fn walk(n: i64, k: i64) -> i64 {
+    if (n < 9000000000000000000) {
+        if (n == k) {
+            time.sleep(1)
+            return 1
+        }
+        return 2
+    }
+    const a = walk(n - 4500000000000000000, k)
+    const b = walk(n - 4400000000000000000, k)
+    return a + b
+}
+
+fn main_() {
+    const t = go walk(9000000000000000000, 5)
+    print(await t)
+}
+main_()
