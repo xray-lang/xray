@@ -610,7 +610,7 @@ static const XlspSymbolInfo g_xlsp_stdlib_sync_symbols[] = {
     {"Mutex", XLSP_SYM_CLASS, "type Mutex", "data guarded by a coroutine-aware lock; closure-scoped access", NULL, 0},
     {"RwLock", XLSP_SYM_CLASS, "type RwLock", "many readers XOR one writer. `_entry` serializes reader entry and", NULL, 0},
     {"Once", XLSP_SYM_CLASS, "type Once", "run a body exactly once across repeated calls, even under contention.", NULL, 0},
-    {"Barrier", XLSP_SYM_CLASS, "type Barrier", "N parties rendezvous; every party blocks until all have arrived.", NULL, 0},
+    {"Barrier", XLSP_SYM_CLASS, "type Barrier", "a reusable rendezvous of a fixed number of parties. Each round", NULL, 0},
     {"Condvar", XLSP_SYM_CLASS, "type Condvar", "a monitor condition variable. Callers hold the monitor lock, then", NULL, 0},
 };
 #define GEN_XLSP_STDLIB_SYNC_SYMBOL_COUNT 13

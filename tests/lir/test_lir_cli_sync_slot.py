@@ -10,6 +10,7 @@ from xraytest import proc
 
 
 PROBE = """
+import time
 final class _SlotProbe<T: Sendable> implements Sendable {
     private const storage: __ProtectedSlotStorage
     private const readers: Atomic<i64>

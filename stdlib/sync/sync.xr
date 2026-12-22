@@ -1,35 +1,54 @@
 // sync — source-owned synchronization and coordination primitives.
 //
-// Atomic operations are the only runtime primitive. Queueing, batching,
-// closure execution, close behavior, waiting and retry policy are expressed in
+// Atomic operations and channels are the only runtime primitives. Queueing,
+// batching, closure execution, close behavior and retry policy are expressed in
 // Xray so VM and AOT compile the same implementation.
+//
+// A wait first looks a few times and then parks its coroutine. Parked waiters
+// share a channel with one slot: a token in it means that the state changed. A
+// woken waiter looks at the state itself and passes the token on while another
+// waiter can go ahead, so one slot serves any number of waiters. No wake up is
+// lost, because a waiter registers before its last look and a change is
+// published before the look for registered waiters.
 
-import time
-
-class _SpinLock {
+// Guards sections of a few steps that never wait, so its holder is running.
+class _SpinLock implements Sendable {
     private const _held: Atomic<bool>
 
     init() { this._held = Atomic<bool>(false) }
 
     lock() {
         while (true) {
-            var (_, acquired) = this._held.compareExchange(
+            const (_, acquired) = this._held.compareExchange(
                 false, true, Ordering.AcquireRelease)
             if (acquired) { return }
-            time.sleep(1)
+            while (this._held.load(Ordering.Relaxed)) {}
         }
     }
 
     unlock() { this._held.store(false, Ordering.Release) }
 }
 
+// Permits go to whoever takes one first. A running coroutine can take a permit
+// ahead of parked waiters, so waiters are not served in order of arrival.
 export class Semaphore implements Sendable {
     private const _available: Atomic<i64>
     private const _closed: Atomic<bool>
+    private const _waiting: Atomic<i64>
+    // Set from the wake up of a waiter until that waiter took its look. The
+    // releases in between wake no one else, who would mostly find nothing.
+    private const _waking: Atomic<bool>
+    private const _wake: Sender<i64>
+    private const _woken: Receiver<i64>
 
     init(permits: i64) {
         this._available = Atomic<i64>(permits > 0 ? permits : 0)
         this._closed = Atomic<bool>(false)
+        this._waiting = Atomic<i64>(0)
+        this._waking = Atomic<bool>(false)
+        const (wake, woken) = Channel<i64>(1)
+        this._wake = wake
+        this._woken = woken
     }
 
     available() -> i64 { return this._available.load(Ordering.Acquire) }
@@ -37,12 +56,20 @@ export class Semaphore implements Sendable {
 
     release(count: i64 = 1) -> i64 {
         if (count <= 0 || this.isClosed()) { return this.available() }
-        return this._available.fetchAdd(count, Ordering.AcquireRelease) + count
+        const now = this._available.fetchAdd(count, Ordering.SeqCst) + count
+        if (this._waiting.load(Ordering.SeqCst) > 0) { this._wakeOne() }
+        return now
+    }
+
+    private _wakeOne() {
+        if (this._waking.load(Ordering.SeqCst)) { return }
+        const (_, first) = this._waking.compareExchange(false, true, Ordering.SeqCst)
+        if (first) { this._wake.trySend(1) }
     }
 
     tryAcquire() -> bool {
         while (!this.isClosed()) {
-            var current = this._available.load(Ordering.Acquire)
+            var current = this._available.load(Ordering.SeqCst)
             if (current <= 0) { return false }
             var (_, acquired) = this._available.compareExchange(
                 current, current - 1, Ordering.AcquireRelease)
@@ -52,23 +79,53 @@ export class Semaphore implements Sendable {
     }
 
     acquire() -> bool {
-        while (!this.isClosed()) {
-            if (this.tryAcquire()) { return true }
-            time.sleep(1)
+        if (this.tryAcquire() || this._spin()) { return true }
+        return this._park()
+    }
+
+    private _spin() -> bool {
+        const available = this._available
+        for (var spins = 0; spins < 32; spins++) {
+            if (available.load(Ordering.Relaxed) > 0 && this.tryAcquire()) { return true }
         }
         return false
     }
 
-    close() { this._closed.store(true, Ordering.Release) }
+    private _park() -> bool {
+        this._waiting.fetchAdd(1, Ordering.SeqCst)
+        defer { this._leave() }
+        while (!this.isClosed()) {
+            if (this.tryAcquire()) { return true }
+            this._woken.recv()
+            this._waking.store(false, Ordering.SeqCst)
+        }
+        return false
+    }
+
+    // A waiter leaves with a permit, at close, or cancelled. The permits that
+    // remain can serve another waiter.
+    private _leave() {
+        const others = this._waiting.fetchSub(1, Ordering.SeqCst) - 1
+        this._waking.store(false, Ordering.SeqCst)
+        if (others > 0 && this._available.load(Ordering.SeqCst) > 0) { this._wakeOne() }
+    }
+
+    close() {
+        this._closed.store(true, Ordering.SeqCst)
+        this._wake.close()
+    }
 }
 
 export class CountdownLatch implements Sendable {
     // Open counts are nonnegative. Closing complements the count so observers
     // keep the final value and a concurrent reset or done cannot change it.
     private const _state: Atomic<i64>
+    // Advances after the count reaches zero and after closing.
+    private const _ended: EventCount
 
     init(count: i64) {
         this._state = Atomic<i64>(count > 0 ? count : 0)
+        this._ended = EventCount(0)
     }
 
     remaining() -> i64 {
@@ -91,7 +148,10 @@ export class CountdownLatch implements Sendable {
             if (current == 0) { return 0 }
             const next = count < current ? current - count : 0
             const (_, changed) = this._state.compareExchange(current, next, Ordering.AcquireRelease)
-            if (changed) { return next }
+            if (changed) {
+                if (next == 0) { this._ended.advance() }
+                return next
+            }
         }
         return 0
     }
@@ -100,9 +160,10 @@ export class CountdownLatch implements Sendable {
 
     wait() -> bool {
         while (true) {
+            const ended = this._ended.epoch()
             const state = this._state.load(Ordering.Acquire)
             if (state <= 0) { return state == 0 }
-            time.sleep(1)
+            this._ended.wait(ended)
         }
         return false
     }
@@ -112,62 +173,127 @@ export class CountdownLatch implements Sendable {
             const current = this._state.load(Ordering.Acquire)
             if (current < 0) { return }
             const (_, changed) = this._state.compareExchange(current, ~current, Ordering.AcquireRelease)
-            if (changed) { return }
+            if (changed) {
+                this._ended.advance()
+                return
+            }
         }
     }
 }
 
+// Every change of the epoch wakes all waiters of the epoch before it.
 export class EventCount implements Sendable {
     private const _epoch: Atomic<i64>
     private const _closed: Atomic<bool>
-    private const _updating: Atomic<bool>
+    // Guards changes of the epoch together with the two counts of waiters.
+    private const _update: _SpinLock
+    // Parked waiters of the current epoch, and those whose epoch is over and
+    // that have not left yet. A token exists while any waiter is due.
+    private const _waiting: Atomic<i64>
+    private const _due: Atomic<i64>
+    private const _wake: Sender<i64>
+    private const _woken: Receiver<i64>
 
     init(epoch: i64) {
         this._epoch = Atomic<i64>(epoch)
         this._closed = Atomic<bool>(false)
-        this._updating = Atomic<bool>(false)
+        this._update = _SpinLock()
+        this._waiting = Atomic<i64>(0)
+        this._due = Atomic<i64>(0)
+        const (wake, woken) = Channel<i64>(1)
+        this._wake = wake
+        this._woken = woken
     }
 
     epoch() -> i64 { return this._epoch.load(Ordering.Acquire) }
     isClosed() -> bool { return this._closed.load(Ordering.Acquire) }
 
-    private _lockUpdate() {
-        while (true) {
-            const (_, acquired) = this._updating.compareExchange(false, true, Ordering.AcquireRelease)
-            if (acquired) { return }
-        }
-    }
-
     advance(step: i64 = 1) -> i64 {
         if (step <= 0) { return this.epoch() }
-        this._lockUpdate()
-        defer { this._updating.store(false, Ordering.Release) }
-        // Reading a closed epoch through the same atomic operation leaves it unchanged.
-        const delta = this._closed.load(Ordering.Acquire) ? 0 : step
-        return this._epoch.fetchAdd(delta, Ordering.AcquireRelease) + delta
+        this._update.lock()
+        if (this.isClosed()) {
+            const last = this.epoch()
+            this._update.unlock()
+            return last
+        }
+        const now = this._epoch.fetchAdd(step, Ordering.AcquireRelease) + step
+        this._endWaits()
+        this._update.unlock()
+        this._pass()
+        return now
+    }
+
+    private _endWaits() {
+        const waiting = this._waiting.load(Ordering.Relaxed)
+        if (waiting == 0) { return }
+        this._waiting.store(0, Ordering.Relaxed)
+        this._due.fetchAdd(waiting, Ordering.AcquireRelease)
+    }
+
+    private _pass() {
+        if (this._due.load(Ordering.Acquire) > 0) { this._wake.trySend(1) }
+    }
+
+    private _isOver(lastEpoch: i64) -> bool {
+        return this.isClosed() || this.epoch() != lastEpoch
     }
 
     wait(lastEpoch: i64, workerHint: i64 = -1) -> i64 {
-        while (!this.isClosed() && this.epoch() == lastEpoch) { time.sleep(1) }
+        for (var spins = 0; spins < 64; spins++) {
+            if (this._isOver(lastEpoch)) { return this.epoch() }
+        }
+        this._update.lock()
+        if (this._isOver(lastEpoch)) {
+            this._update.unlock()
+            return this.epoch()
+        }
+        this._waiting.fetchAdd(1, Ordering.AcquireRelease)
+        this._update.unlock()
+        this._park(lastEpoch)
         return this.epoch()
     }
 
+    private _park(lastEpoch: i64) {
+        defer { this._leave(lastEpoch) }
+        while (!this._isOver(lastEpoch)) {
+            this._woken.recv()
+            if (!this._isOver(lastEpoch)) {
+                // The token was meant for a waiter that is due and not parked yet.
+                this._pass()
+                Task.yieldNow()
+            }
+        }
+    }
+
+    // A cancelled waiter can leave before its epoch is over.
+    private _leave(lastEpoch: i64) {
+        this._update.lock()
+        if (this._isOver(lastEpoch)) { this._due.fetchSub(1, Ordering.AcquireRelease) }
+        else { this._waiting.fetchSub(1, Ordering.AcquireRelease) }
+        this._update.unlock()
+        this._pass()
+    }
+
     close() {
-        // Publish the closed snapshot after any epoch update already in flight.
-        this._lockUpdate()
-        defer { this._updating.store(false, Ordering.Release) }
+        this._update.lock()
         this._closed.store(true, Ordering.Release)
+        this._endWaits()
+        this._update.unlock()
+        this._wake.close()
     }
 }
 
 export class WorkQueue<T> {
     private const _lock: _SpinLock
+    // One permit for each item, until the queue closes.
+    private const _filled: Semaphore
     private _items: Array<T>
     private _shards: i64
     private _closed: Atomic<bool>
 
     init(shards: i64 = 1, capacity: i64 = 256) {
         this._lock = _SpinLock()
+        this._filled = Semaphore(0)
         this._items = Array<T>.withCapacity(capacity > 0 ? capacity : 1)
         this._shards = shards > 0 ? shards : 1
         this._closed = Atomic<bool>(false)
@@ -178,32 +304,39 @@ export class WorkQueue<T> {
     isClosed() -> bool { return this._closed.load(Ordering.Acquire) }
 
     push(value: T, shard: i64 = -1) -> bool {
-        if (this.isClosed()) { return false }
         this._lock.lock()
         defer { this._lock.unlock() }
         if (this.isClosed()) { return false }
         this._items.push(value)
+        this._filled.release()
         return true
     }
 
-    tryPop(workerId: i64 = -1) -> (T?, bool) {
+    private _take() -> (T?, bool) {
         this._lock.lock()
         defer { this._lock.unlock() }
         var value = this._items.shift()
         return (value, value != null)
     }
 
-    pop(workerId: i64 = -1) -> T? {
-        while (true) {
-            var (value, found) = this.tryPop(workerId)
-            if (found) { return value }
-            if (this.isClosed()) { return null }
-            time.sleep(1)
-        }
-        return null
+    tryPop(workerId: i64 = -1) -> (T?, bool) {
+        if (!this._filled.tryAcquire() && !this.isClosed()) { return (null, false) }
+        return this._take()
     }
 
-    close() { this._closed.store(true, Ordering.Release) }
+    pop(workerId: i64 = -1) -> T? {
+        this._filled.acquire()
+        var (value, _) = this._take()
+        return value
+    }
+
+    // Items pushed before the close can still be taken.
+    close() {
+        this._lock.lock()
+        this._closed.store(true, Ordering.Release)
+        this._lock.unlock()
+        this._filled.close()
+    }
 }
 
 export fn pushRange(queue: WorkQueue<i64>, start: i64, count: i64, shardStart: i64 = -1) -> i64 {
@@ -217,6 +350,8 @@ export fn pushRange(queue: WorkQueue<i64>, start: i64, count: i64, shardStart: i
 
 export class ResultGroup {
     private const _lock: _SpinLock
+    // One permit for each ready batch, until the group closes.
+    private const _filled: Semaphore
     private _batchSize: i64
     private _sum: i64
     private _count: i64
@@ -229,6 +364,7 @@ export class ResultGroup {
 
     init(batchSize: i64 = 1) {
         this._lock = _SpinLock()
+        this._filled = Semaphore(0)
         this._batchSize = batchSize > 0 ? batchSize : 1
         this._sum = 0
         this._count = 0
@@ -261,6 +397,7 @@ export class ResultGroup {
         this._readyCounts.push(this._count)
         this._sum = 0
         this._count = 0
+        this._filled.release()
     }
 
     flush() {
@@ -279,7 +416,7 @@ export class ResultGroup {
         return true
     }
 
-    tryRecv() -> (i64?, bool) {
+    private _take() -> (i64?, bool) {
         this._lock.lock()
         defer { this._lock.unlock() }
         var value = this._ready.shift()
@@ -289,21 +426,24 @@ export class ResultGroup {
         return (value, true)
     }
 
-    recv() -> i64? {
-        while (true) {
-            var (value, found) = this.tryRecv()
-            if (found) { return value }
-            if (this.isClosed()) { return null }
-            time.sleep(1)
-        }
-        return null
+    tryRecv() -> (i64?, bool) {
+        if (!this._filled.tryAcquire() && !this.isClosed()) { return (null, false) }
+        return this._take()
     }
 
+    recv() -> i64? {
+        this._filled.acquire()
+        var (value, _) = this._take()
+        return value
+    }
+
+    // Batches flushed before or by the close can still be received.
     close() {
         this._lock.lock()
         this._flushLocked()
         this._closed.store(true, Ordering.Release)
         this._lock.unlock()
+        this._filled.close()
     }
 }
 
@@ -314,7 +454,9 @@ export struct CachePadded<T> align(128) {
 }
 
 // Mutex<T> — data guarded by a coroutine-aware lock; closure-scoped access
-// guarantees paired lock/unlock even on early return or panic.
+// guarantees paired lock/unlock even on early return or panic. The lock goes to
+// whoever takes it first: a running coroutine can take it ahead of parked
+// waiters, and there is no order of arrival. Keep the closure short.
 export class Mutex<T: Sendable> {
     _sem: Semaphore
     value: T
@@ -409,22 +551,18 @@ export class RwLock<T: Sendable> {
 
 // Once — run a body exactly once across repeated calls, even under contention.
 export final class Once implements Sendable {
-    private const _busy: Atomic<bool>
+    private const _busy: Semaphore
     private const _done: Atomic<bool>
 
     init() {
-        this._busy = Atomic<bool>(false)
+        this._busy = Semaphore(1)
         this._done = Atomic<bool>(false)
     }
 
     call(body: fn()) {
         if (this._done.load(Ordering.Acquire)) { return }
-        while (true) {
-            const (_, acquired) = this._busy.compareExchange(false, true, Ordering.AcquireRelease)
-            if (acquired) { break }
-            time.sleep(1)
-        }
-        defer { this._busy.store(false, Ordering.Release) }
+        this._busy.acquire()
+        defer { this._busy.release() }
         if (!this._done.load(Ordering.Acquire)) {
             body()
             this._done.store(true, Ordering.Release)
@@ -432,89 +570,62 @@ export final class Once implements Sendable {
     }
 }
 
-// Barrier — N parties rendezvous; every party blocks until all have arrived.
-// Barrier — a reusable rendezvous of a fixed number of parties. Each round
-// has a generation: the last party to arrive resets the arrival count, then
-// advances the generation, which releases the parties of that round. A party
-// reads the generation before it counts itself, and a round cannot complete
-// before every one of its parties has counted, so it waits for the right
-// round. Returns true when the round completes.
+// Barrier — a reusable rendezvous of a fixed number of parties.
+// Each round has a generation: the last party to arrive resets the arrival
+// count, then advances the generation, which wakes the parties of that round. A
+// party reads the generation before it counts itself, and a round cannot
+// complete before every one of its parties has counted, so it waits for the
+// right round. Returns true when the round completes.
 export class Barrier implements Sendable {
     private const _parties: i64
     private const _arrived: Atomic<i64>
-    private const _generation: Atomic<i64>
+    private const _generation: EventCount
 
     init(parties: i64) {
         this._parties = parties > 0 ? parties : 1
         this._arrived = Atomic<i64>(0)
-        this._generation = Atomic<i64>(0)
+        this._generation = EventCount(0)
     }
 
     wait() -> bool {
-        const generation = this._generation.load(Ordering.Acquire)
+        const generation = this._generation.epoch()
         const arrived = this._arrived.fetchAdd(1, Ordering.AcquireRelease) + 1
         if (arrived == this._parties) {
             this._arrived.store(0, Ordering.Release)
-            this._generation.fetchAdd(1, Ordering.AcquireRelease)
+            this._generation.advance()
             return true
         }
-        while (this._generation.load(Ordering.Acquire) == generation) { time.sleep(1) }
+        this._generation.wait(generation)
         return true
     }
 }
 
 // Condvar — a monitor condition variable. Callers hold the monitor lock, then
-// re-check their predicate in a `while` loop around `wait()` (spurious wakeups
-// are within contract). Parking is on a counting `Semaphore`, which banks a
-// signal that races ahead of the matching `wait()` and so closes the classic
-// lost-wakeup window. Deliberately avoids `EventCount` (a worker-pool epoch
-// primitive that traps at VM shutdown when used as a general condvar).
-export class Condvar {
-    _mutex: Semaphore
-    _wlock: Atomic<bool>
-    _waiters: i64
-    _sem: Semaphore
+// re-check their predicate in a `while` loop around `wait()`: a signal can wake
+// more waiters than one. A waiter reads the epoch under the lock, so a signal
+// that follows a change made under the lock always reaches it.
+export class Condvar implements Sendable {
+    private const _mutex: Semaphore
+    private const _signals: EventCount
 
     init() {
         this._mutex = Semaphore(1)
-        this._wlock = Atomic<bool>(false)
-        this._waiters = 0
-        this._sem = Semaphore(0)
-    }
-    _lockWaiters() {
-        while (true) {
-            var (_, ok) = this._wlock.compareExchange(false, true, Ordering.AcquireRelease)
-            if (ok) { break }
-        }
+        this._signals = EventCount(0)
     }
 
     lock() { this._mutex.acquire() }
     unlock() { this._mutex.release() }
 
+    // Holds the lock again on return, and also when the wait is cancelled.
     wait() {
-        this._lockWaiters()
-        this._waiters = this._waiters + 1
-        this._wlock.store(false, Ordering.Release)
+        const seen = this._signals.epoch()
         this._mutex.release()
-        this._sem.acquire()
-        this._mutex.acquire()
+        defer { this.lock() }
+        this._signals.wait(seen)
     }
 
-    signal() {
-        this._lockWaiters()
-        var wake = this._waiters > 0
-        if (wake) { this._waiters = this._waiters - 1 }
-        this._wlock.store(false, Ordering.Release)
-        if (wake) { this._sem.release(1) }
-    }
-
-    broadcast() {
-        this._lockWaiters()
-        var n = this._waiters
-        this._waiters = 0
-        this._wlock.store(false, Ordering.Release)
-        if (n > 0) { this._sem.release(n) }
-    }
+    signal() { this._signals.advance() }
+    broadcast() { this._signals.advance() }
 }
 
 // fence — standalone memory fence in Ordering-enum form. The enum's backing
