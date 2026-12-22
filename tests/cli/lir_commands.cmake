@@ -1106,9 +1106,12 @@ if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
 
     xray_add_task_probe(test_native_checked_channel_rollback channel_select/guarded_channel_fault channel_checked_fault_probe.c)
     target_include_directories(test_native_checked_channel_rollback PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    # The bill and the armed failure belong to the whole execution: with more
+    # processors the root may allocate beside the refused constructor.
     foreach(fault IN ITEMS frame allocation projection)
         add_test(NAME test_native_checked_channel_${fault} COMMAND test_native_checked_channel_rollback ${fault})
         set_tests_properties(test_native_checked_channel_${fault} PROPERTIES TIMEOUT 30 LABELS "lir;native;channel;ownership"
+            ENVIRONMENT "XRAY_WORKERS=1"
             PASS_REGULAR_EXPRESSION "failure observed[^~]*XR_RUN_" FAIL_REGULAR_EXPRESSION "^[0-9]+: |\n[0-9]+: ")
     endforeach()
 
