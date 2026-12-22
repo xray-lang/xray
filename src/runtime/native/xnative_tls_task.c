@@ -221,8 +221,12 @@ XR_FUNC XrtManagedStatus xrt_tls_read_task_begin(XrtTlsReadTask *task, XrtNetPol
         stream = xrt_tls_stream_borrow(carrier);
         XRT_PROVEN(stream, "an encrypted connection carries a TLS stream");
         if (!xrt_tls_stream_claim(stream)) {
+            /* One operation at a time uses the stream; this one ends now. */
             xrt_managed_drop(carrier);
-            return XRT_MANAGED_CLOSED;
+            carrier = NULL;
+            stream = NULL;
+            status = xrt_connect_socket_record_invalid(connection, plan);
+            if (status != XRT_MANAGED_OK) return status;
         }
     }
     if (!xrt_managed_retain(connection)) {

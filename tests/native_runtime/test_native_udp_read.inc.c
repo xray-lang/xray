@@ -147,7 +147,10 @@ static void udp_read_loopback(void *context) {
     CHECK(!xrt_net_poller_matches(poller, scheduler, foreign));
     xrt_billing_owner_drop(foreign);
     XrtTcpRead *wrong_kind = NULL;
-    CHECK(xrt_tcp_read_begin(&wrong_kind, poller, probe->connection, probe->plan, 0) == XRT_MANAGED_CLOSED && !wrong_kind);
+    XrtTcpReadResult refused = {0};
+    CHECK(xrt_tcp_read_begin(&wrong_kind, poller, probe->connection, probe->plan, 0) == XRT_MANAGED_OK && wrong_kind);
+    CHECK(xrt_tcp_read_finish(&wrong_kind, &refused) == XRT_MANAGED_OK && !wrong_kind &&
+        refused.outcome == XRT_TCP_READ_INVALID && !refused.count);
     xrt_billing_owner_fail_after(binding.ops->billing, 0);
     CHECK(xrt_udp_receive_begin(&probe->read, poller, probe->connection, probe->plan, sizeof(probe->bytes), 0) == XRT_MANAGED_OOM && !probe->read);
     xrt_billing_owner_fail_after(binding.ops->billing, SIZE_MAX);

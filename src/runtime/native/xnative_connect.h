@@ -96,7 +96,10 @@ XR_FUNC void xrt_connect_secure_io_complete(XrtManagedHeader *, const XrtManaged
 typedef struct XrtTcpRead XrtTcpRead;
 typedef enum XrtTcpReadOutcome {
     XRT_TCP_READ_BYTES, XRT_TCP_READ_EOF, XRT_TCP_READ_TIMEOUT,
-    XRT_TCP_READ_CLOSED, XRT_TCP_READ_CANCELLED, XRT_TCP_READ_RESET, XRT_TCP_READ_IO
+    XRT_TCP_READ_CLOSED, XRT_TCP_READ_CANCELLED, XRT_TCP_READ_RESET, XRT_TCP_READ_IO,
+    /* Refused: another read is under way, or the connection is being or has
+     * been secured. */
+    XRT_TCP_READ_INVALID
 } XrtTcpReadOutcome;
 typedef struct XrtTcpReadResult {
     XrtTcpReadOutcome outcome;

@@ -168,8 +168,11 @@ static void write_tcp_loopback(void *context) {
         shutdown_test ? 0 : now + 8000) == XRT_MANAGED_OK);
     XrtTcpWrite *other = NULL;
     XrtConnectUpgrade upgrade = {0};
+    XrtTcpWriteResult refused = {.written = SIZE_MAX};
     CHECK(xrt_tcp_write_begin(&other, poller, probe->connection, probe->plan, probe->length, 0) ==
-        XRT_MANAGED_CLOSED && !other);
+        XRT_MANAGED_OK && other);
+    CHECK(xrt_tcp_write_finish(&other, &refused) == XRT_MANAGED_OK && !other &&
+        !refused.written && refused.code == XR_NETERR_INVALID);
     CHECK(xrt_connect_upgrade_begin(probe->connection, probe->plan, &upgrade) == XRT_MANAGED_CLOSED);
 
     TcpReadProbe reverse = {0};

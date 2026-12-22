@@ -1,0 +1,30 @@
+// A second write while another task writes the same connection fails with
+// Invalid. The first write goes on and delivers every byte.
+import net
+import time
+fn send(conn: net.NetConn, size: i64) -> i64 {
+    return net.writeBytes(conn, Array<u8>(size))
+}
+fn exchange() throws(net.NetError) {
+    const size = 8388608
+    var listener = net.listen(0, 2, true)
+    var peer = net.dial("127.0.0.1", net.port(listener))
+    var conn = net.accept(listener)!
+    net.close(listener)
+    var writer = go send(conn, size)
+    time.sleep(100)
+    print(net.writeBytes(conn, Array<u8>([1, 2, 3])))
+    const why = net.lastError(conn)
+    print(why != null && why! == net.NetError.Invalid)
+    var received = 0
+    while (received < size) {
+        const chunk = net.readBytes(peer, 1048576)
+        if (chunk == null) { break }
+        received += len(chunk!)
+    }
+    print(received == size)
+    print(await writer == size)
+    net.close(conn)
+    net.close(peer)
+}
+try! exchange()

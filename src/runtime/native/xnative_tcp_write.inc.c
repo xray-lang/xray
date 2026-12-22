@@ -34,10 +34,8 @@ XR_FUNC XrtManagedStatus xrt_tcp_write_begin_billed(XrtTcpWrite **empty, XrtNetP
 
     XrtConnectSocket *owner = (XrtConnectSocket *)header;
     xr_lock_acquire(&owner->transport_lock);
-    status = XRT_MANAGED_CLOSED;
     if (owner->transport == CONNECT_TCP && !owner->writer && !owner->write_shutdown) {
         XR_CHECK(!owner->writer && owner->descriptor != XR_INVALID_SOCKET, "a TCP connection owns one socket");
-        status = XRT_MANAGED_OK;
         if (!length) {
             connect_record(owner, XR_NETERR_NONE, 0);
             write->complete = true;
@@ -46,12 +44,20 @@ XR_FUNC XrtManagedStatus xrt_tcp_write_begin_billed(XrtTcpWrite **empty, XrtNetP
                 write->deadline = owner->deadlines.write_ms;
             status = connect_hold_descriptor(owner,&write->socket);
             if (status == XRT_MANAGED_OK) owner->writer = write;
-        } else status = XRT_MANAGED_ARGUMENT;
-    } else if (owner->transport == CONNECT_CLOSED || owner->write_shutdown) {
-        write->result.code = XR_NETERR_CLOSED;
+        } else {
+            /* The host refused the socket mode: the write fails like any
+             * other socket error and the connection keeps its socket. */
+            write->result.code = XR_NETERR_IO;
+            write->complete = true;
+            connect_record(owner, XR_NETERR_IO, 0);
+        }
+    } else {
+        /* Another write is under way, or the connection is being or has been
+         * secured, unless it is closed. */
+        write->result.code = owner->transport == CONNECT_CLOSED || owner->write_shutdown ?
+            XR_NETERR_CLOSED : XR_NETERR_INVALID;
         write->complete = true;
-        connect_record(owner, XR_NETERR_CLOSED, 0);
-        status = XRT_MANAGED_OK;
+        connect_record(owner, write->result.code, 0);
     }
     xr_lock_release(&owner->transport_lock);
 

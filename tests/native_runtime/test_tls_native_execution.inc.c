@@ -116,6 +116,19 @@ static void check_closed_tls_read(XrtNetPoller *poller, XrtManagedHeader *owner,
     xrt_tls_read_task_drop(&task);
 }
 
+/* A second operation on a stream in use ends at once and says so. */
+static void check_busy_tls_read(XrtNetPoller *poller, XrtManagedHeader *owner, const XrtValuePlan *plan) {
+    XrtTlsReadTask task = {0};
+    CHECK(xrt_tls_read_task_begin(&task, poller, owner, plan, 1, operation_deadline()) == XRT_MANAGED_OK);
+    CHECK(!xrt_tls_read_task_step(&task, (XrtTaskResult){0}, 1));
+    XrtTlsReadResult result = {0};
+    CHECK(xrt_tls_read_task_finish(&task, NULL, 0, &result) == XRT_MANAGED_OK);
+    CHECK(result.outcome == XR_OS_TLS_CLOSED && !result.count);
+    xrt_tls_read_task_drop(&task);
+    int64_t code = -1;
+    CHECK(xrt_connect_socket_last_code(owner, plan, &code) == XRT_MANAGED_OK && code == XR_NETERR_INVALID);
+}
+
 static void consume_tls_read(XrtNetPoller *poller, XrtManagedHeader *owner, const XrtValuePlan *plan,
     XrtBillingOwner *billing, const char *mode) {
     TlsReadProbe probe = {.mode=mode};
@@ -128,8 +141,7 @@ static void consume_tls_read(XrtNetPoller *poller, XrtManagedHeader *owner, cons
     if (timeout) deadline = xr_time_monotonic_ms() + 350;
     if (alias_close) deadline = UINT64_MAX;
     CHECK(xrt_tls_read_task_begin(&probe.operation, poller, owner, plan, sizeof(probe.bytes), deadline) == XRT_MANAGED_OK);
-    XrtTlsReadTask competing = {0};
-    CHECK(xrt_tls_read_task_begin(&competing, poller, owner, plan, 1, operation_deadline()) == XRT_MANAGED_CLOSED);
+    check_busy_tls_read(poller, owner, plan);
     if (!strcmp(mode, "managed-async-abandon-read")) {
         xrt_tls_read_task_drop(&probe.operation);
         CHECK(!xrt_billing_finalizer_count(billing));

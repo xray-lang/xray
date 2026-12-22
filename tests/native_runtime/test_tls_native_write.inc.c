@@ -105,8 +105,7 @@ static void consume_tls_write(XrtNetPoller *poller, XrtManagedHeader *owner,
         CHECK(xrt_connect_socket_set_deadline(owner, plan, (int64_t)(now + 700), 1, &changed) == XRT_MANAGED_OK && changed);
     CHECK(xrt_tls_write_task_begin(&probe.operation, poller, owner, plan, length, operation_deadline()) ==
         XRT_MANAGED_OK);
-    XrtTlsReadTask competing = {0};
-    CHECK(xrt_tls_read_task_begin(&competing, poller, owner, plan, 1, operation_deadline()) == XRT_MANAGED_CLOSED);
+    check_busy_tls_read(poller, owner, plan);
     CHECK(xrt_tls_write_task_finish(&probe.operation, &probe.result) == XRT_MANAGED_ARGUMENT);
     XrtScheduler *scheduler = xrt_execution_tasks();
     CHECK(xrt_sched_spawn(scheduler, start_tls_write, &probe, 0, NULL, 0, &probe.consumer) == XRT_MANAGED_OK);

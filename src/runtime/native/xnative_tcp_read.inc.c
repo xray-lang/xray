@@ -33,7 +33,6 @@ XR_FUNC XrtManagedStatus xrt_tcp_read_begin_billed(XrtTcpRead **empty, XrtNetPol
     }
     XrtConnectSocket *owner = (XrtConnectSocket *)header;
     xr_lock_acquire(&owner->transport_lock);
-    status = XRT_MANAGED_CLOSED;
     if (owner->transport == CONNECT_TCP && !owner->reader && !owner->read_shutdown) {
         XR_CHECK(!owner->reader && owner->descriptor != XR_INVALID_SOCKET, "a usable TCP connection owns one socket");
         /* Connect and accept hand over native-width sockets. Set nonblocking
@@ -52,12 +51,12 @@ XR_FUNC XrtManagedStatus xrt_tcp_read_begin_billed(XrtTcpRead **empty, XrtNetPol
             read->complete = true;
             connect_record(owner, XR_NETERR_IO, 0);
         }
-    } else if (owner->transport == CONNECT_CLOSED || owner->read_shutdown) {
+    } else {
+        const bool closed = owner->transport == CONNECT_CLOSED || owner->read_shutdown;
         read->connection = header;
-        read->result.outcome = XRT_TCP_READ_CLOSED;
+        read->result.outcome = closed ? XRT_TCP_READ_CLOSED : XRT_TCP_READ_INVALID;
         read->complete = true;
-        connect_record(owner, XR_NETERR_CLOSED, 0);
-        status = XRT_MANAGED_OK;
+        connect_record(owner, closed ? XR_NETERR_CLOSED : XR_NETERR_INVALID, 0);
     }
     xr_lock_release(&owner->transport_lock);
     if (status == XRT_MANAGED_OK) *empty = read;
@@ -90,6 +89,7 @@ static XrNetErrorKind tcp_read_last_code(XrtTcpReadOutcome outcome) {
     case XRT_TCP_READ_CANCELLED: return XR_NETERR_CANCELLED;
     case XRT_TCP_READ_RESET: return XR_NETERR_RESET;
     case XRT_TCP_READ_IO: return XR_NETERR_IO;
+    case XRT_TCP_READ_INVALID: return XR_NETERR_INVALID;
     default:
         XRT_PROVEN(false, "a TCP read reports a known outcome");
         XR_UNREACHABLE();

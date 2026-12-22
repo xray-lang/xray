@@ -151,5 +151,23 @@
       "XRAY_WORKERS": "4",
       "XRAY_SCHEDULER_SEED": "17"
     }
+  },
+  "busy_reader": {
+    "exit": 0,
+    "stdout": "true\ntrue\n-1\n2\n2\n3\n3\ntrue\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "busy_writer": {
+    "exit": 0,
+    "stdout": "-1\ntrue\ntrue\ntrue\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
   }
 }

@@ -616,8 +616,9 @@ static XrtManagedStatus connect_secure_acquire(XrtManagedHeader *header, const X
             if (deadline && stored && stored < *deadline) *deadline = stored;
             status = XRT_MANAGED_OK;
         } else status = XRT_MANAGED_REFCOUNT;
-    } else if (deadline && owner->transport == CONNECT_CLOSED && owner->established_tls) {
-        connect_record(owner, XR_NETERR_CLOSED, 0);
+    } else if (deadline) {
+        /* An operation without a carrier ends at once and reports why. */
+        connect_record(owner, owner->transport == CONNECT_CLOSED ? XR_NETERR_CLOSED : XR_NETERR_INVALID, 0);
         status = XRT_MANAGED_OK;
     }
     xr_lock_release(&owner->transport_lock);

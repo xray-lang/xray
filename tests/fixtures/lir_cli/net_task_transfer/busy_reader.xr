@@ -1,0 +1,32 @@
+// A second read while another task reads the same connection fails with
+// Invalid. The first read and the connection go on.
+import net
+import time
+fn receive(conn: net.NetConn) -> i64 {
+    var payload = Array<u8>(4)
+    return net.readInto(conn, ref payload, 4)
+}
+fn invalid(conn: net.NetConn) -> bool {
+    const why = net.lastError(conn)
+    return why != null && why! == net.NetError.Invalid
+}
+fn exchange() throws(net.NetError) {
+    var listener = net.listen(0, 2, true)
+    var peer = net.dial("127.0.0.1", net.port(listener))
+    var conn = net.accept(listener)!
+    net.close(listener)
+    var reader = go receive(conn)
+    time.sleep(100)
+    print(net.readBytes(conn, 16) == null)
+    print(invalid(conn))
+    var buffer = Array<u8>(4)
+    print(net.readInto(conn, ref buffer, 4))
+    print(net.writeBytes(conn, Array<u8>([1, 2])))
+    print(len(net.readBytes(peer, 16)!))
+    print(net.writeBytes(peer, Array<u8>([5, 6, 7])))
+    print(await reader)
+    print(net.lastError(conn) == null)
+    net.close(conn)
+    net.close(peer)
+}
+try! exchange()

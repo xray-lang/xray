@@ -176,7 +176,15 @@ static void read_tcp_loopback(void *context) {
     XrtTcpRead *conflict = NULL;
     XrtConnectUpgrade upgrade = {0};
     xr_socket_t borrowed = XR_INVALID_SOCKET;
-    CHECK(xrt_tcp_read_begin(&conflict, poller, probe->connection, plan, deadline) == XRT_MANAGED_CLOSED && !conflict);
+    XrtTcpReadResult refused_read = {0};
+    CHECK(xrt_tcp_read_begin(&conflict, poller, probe->connection, plan, deadline) == XRT_MANAGED_OK && conflict);
+    CHECK(!xrt_tcp_read_step(conflict, probe->bytes, sizeof(probe->bytes), (XrtTaskResult){0}, 1));
+    CHECK(xrt_tcp_read_finish(&conflict, &refused_read) == XRT_MANAGED_OK && !conflict);
+    CHECK(refused_read.outcome == XRT_TCP_READ_INVALID && !refused_read.count &&
+        !memcmp(probe->bytes, read_sentinel, sizeof(probe->bytes)));
+    int64_t refused_code = -1;
+    CHECK(xrt_connect_socket_last_code(probe->connection, plan, &refused_code) == XRT_MANAGED_OK &&
+        refused_code == XR_NETERR_INVALID);
     CHECK(xrt_connect_upgrade_begin(probe->connection, plan, &upgrade) == XRT_MANAGED_CLOSED);
     CHECK(!xrt_connect_socket_borrow(probe->connection, plan, &borrowed));
     if (probe->mode == READ_DATA) {
