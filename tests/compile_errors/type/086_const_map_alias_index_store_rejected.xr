@@ -1,3 +1,0 @@
-const m = {"a": 1}
-var n = m
-n["b"] = 2

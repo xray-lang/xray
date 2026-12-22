@@ -6,8 +6,8 @@ from itertools import permutations, product
 _EACH = "tests/aot/filetests/cgen/parallel_plan_for_each_state_intrinsic.xr"
 _MAP = "tests/aot/filetests/cgen/parallel_plan_map_state_intrinsic.xr"
 _REDUCE = "tests/aot/filetests/cgen/parallel_plan_reduce_state_intrinsic.xr"
-_CALLBACK = "tests/compile_errors/stdlib/parallel_callback_dynamic_function_value_rejected.xr"
-_REFERENCE = "tests/compile_errors/stdlib/parallel_reference_body_hard_fail.xr"
+_CALLBACK = "tests/fixtures/parallel_order/function_value_in_callback.xr"
+_REFERENCE = "tests/fixtures/parallel_order/options_from_binding.xr"
 
 PROGRAMS = {
     _EACH: "5d79e76af081e6843a7a9de95c7bb404b41c835532e10eb8274beef12c4cadca",

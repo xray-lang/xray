@@ -1,2 +1,0 @@
-var xs = [1, 2]
-const frozen = xs

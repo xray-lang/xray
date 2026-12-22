@@ -1,2 +1,0 @@
---> 2:14 E0352
-cannot pass borrowed 'ref' parameter 'data' to mutating method 'push'; pass an owned value or copy(data)

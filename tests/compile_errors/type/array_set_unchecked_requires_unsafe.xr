@@ -1,2 +1,0 @@
-var values = Array<i64>(2, 0)
-values.set(0, 1)

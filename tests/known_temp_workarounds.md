@@ -4,8 +4,7 @@
 >
 > Lives under `tests/` because `docs/` is intentionally untracked
 > (`.git/info/exclude`); this file is a CI-enforced engineering
-> contract, peer to `tests/known_failures.txt` and
-> `tests/baseline_silent_fallback.txt`.
+> contract, peer to `tests/quarantine.txt`.
 >
 > **Hard rules** (enforced by `scripts/check_temp_workarounds.py` in CI):
 > - Every `DEFENSIVE-TEMP[NNN]` tag in source code MUST have a row here.

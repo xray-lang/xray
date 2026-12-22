@@ -49,19 +49,23 @@ only between the two binaries. Install it with `brew install clang-format`,
 
 ## Test discipline
 
-Disabling a test is a decision that gets a name attached to it.
-`tests/known_failures.txt` lists individual disabled tests. Every active line
-carries `ISSUE=`, `ADDED=YYYY-MM-DD` and `OWNER=`, and the check fails once
-`ADDED` is more than 30 days old.
+No test is disabled. A test that fails for a known reason has one line in
+`tests/quarantine.txt`: its name, where it fails, whether the cause is a defect,
+a nondeterministic result, a platform or a missing feature, who owns it, the date,
+the ledger entry and the reason. `suite::test_case` names one case of a suite.
+
+A complete `scripts/t.py t1`, `t2` or `t3` compares its results with that table. A
+failure outside the table fails the run, and so does a listed test that passes,
+so a fix deletes its line in the same change.
 
 ```sh
-ctest --test-dir build --output-on-failure -R known_failures_freshness
+python3 scripts/check_quarantine.py --build build --junit report.xml
 ```
 
-The only-shrink ratchets work differently: no expiry, no
-owner, and both directions gate. A failure outside the baseline fails the run,
-and a baselined case that starts passing fails it too, so a fix deletes its
-line in the change that fixed it. They live next to the suites they gate:
-`tests/regression/baseline_failures.txt`, `tests/diff/known_failures*.txt`,
+Suites with many cases keep their own baselines, which gate in both directions
+too. They live next to the suites:
+`tests/regression/xir_passing.txt` and `xir_lost.txt`,
+`tests/diff/known_failures*.txt`, `tests/compile_errors/known_failures.txt`,
+`tests/aot/TOMBSTONES.tsv`,
 `tests/vm/parallel_vm_known_failures.txt`,
 `tests/unreachable_case_allowlist.txt`.

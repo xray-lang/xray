@@ -1,5 +1,0 @@
-fn main() {
-    const source: Array<i64> = [1, 2]
-    var moved = move source
-    print(len(moved))
-}

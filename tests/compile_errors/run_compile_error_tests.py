@@ -29,6 +29,11 @@ the position it should report; the run then reports it as a diagnostic-position
 gap instead of a pass, the same way `.expected-runtime` reports a compile-time
 gap. Fixing the compiler makes the gate demand the corrected position.
 
+known_failures.txt lists the cases that do not meet their expectation yet, each
+with what happens instead. The list may only shrink. A failure outside it, a
+listed case that passes and a listed case that fails in another way all fail the
+run; `--update` drops passing cases and refuses to add any.
+
 Cases are independent, so they run concurrently. Results are collected and
 reported in sorted (category, filename) order, so the report and the tallies
 are byte-for-byte deterministic regardless of completion order.
@@ -87,6 +92,11 @@ XR_DIAG_RE = re.compile(
 
 PASS, FAIL, RUNTIME, MISPLACED = "PASS", "FAIL", "RUNTIME", "MISPLACED"
 
+KNOWN_FAILURES = SCRIPT_DIR / "known_failures.txt"
+# How a case fails, from the most to the least serious.
+ACCEPTED, NO_DIAGNOSTIC, WRONG_DIAGNOSTIC = "accepted", "no-diagnostic", "wrong-diagnostic"
+OTHER = "invalid"
+
 
 class SelectionError(ValueError):
     """Raised when an exact compile-error selection is not trustworthy."""
@@ -98,6 +108,7 @@ class Result:
     filename: str
     verdict: str
     report: str
+    reason: str = ""
 
 
 def run_one_case(xray: Path, case: Path, timeout: float | None) -> Result:
@@ -131,12 +142,12 @@ def run_one_case(xray: Path, case: Path, timeout: float | None) -> Result:
 
     if result.returncode == 0:
         return Result(category, name, FAIL,
-                      f"  {RED}✗{NC} {name} - should have failed but succeeded\n")
+                      f"  {RED}✗{NC} {name} - should have failed but succeeded\n", ACCEPTED)
     if kind == "compile" and not XR_DIAG_RE.search(output):
         return Result(category, name, FAIL, (
             f"  {RED}✗{NC} {name} - exited non-zero with no compiler diagnostic "
             "(a run-time panic is not a compile error)\n"
-            f"    Output: {output}\n"))
+            f"    Output: {output}\n"), NO_DIAGNOSTIC)
 
     failures = match_assertions(assertions, parse_diagnostics(output), name)
     if failures:
@@ -144,7 +155,7 @@ def run_one_case(xray: Path, case: Path, timeout: float | None) -> Result:
         return Result(category, name, FAIL, (
             f"  {RED}✗{NC} {name} - diagnostics do not match the expected "
             f"assertions:{listed}\n"
-            f"    Output: {output}\n"))
+            f"    Output: {output}\n"), WRONG_DIAGNOSTIC)
 
     if kind == "runtime":
         return Result(category, name, RUNTIME,
@@ -161,6 +172,42 @@ def run_one_case(xray: Path, case: Path, timeout: float | None) -> Result:
 
     return Result(category, name, PASS,
                   f"  {GREEN}✓{NC} {name} - correctly rejected\n")
+
+
+def read_known_failures() -> dict[str, str]:
+    known = {}
+    for line in KNOWN_FAILURES.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        reason, _, case = line.partition(" ")
+        if reason not in (ACCEPTED, NO_DIAGNOSTIC, WRONG_DIAGNOSTIC) or not case or case in known:
+            raise SelectionError(f"invalid line in {KNOWN_FAILURES.name}: {line}")
+        known[case] = reason
+    return known
+
+
+def compare_known_failures(results: list[Result], known: dict[str, str]) -> list[str]:
+    """Return every difference between the listed and the observed failures."""
+    differences = []
+    observed = {f"{item.category}/{item.filename}": item for item in results}
+    for case, item in observed.items():
+        reason = (item.reason or OTHER) if item.verdict == FAIL else ""
+        listed = known.get(case, "")
+        if reason and not listed:
+            differences.append(f"new failure ({reason}): {case}")
+        elif listed and not reason:
+            differences.append(f"now passes: {case}")
+        elif reason != listed:
+            differences.append(f"{listed} became {reason}: {case}")
+    return differences
+
+
+def drop_passing(results: list[Result]) -> None:
+    passing = {f"{item.category}/{item.filename}" for item in results if item.verdict != FAIL}
+    lines = KNOWN_FAILURES.read_text(encoding="utf-8").splitlines(keepends=True)
+    KNOWN_FAILURES.write_text("".join(
+        line for line in lines if line.startswith("#") or line.rstrip("\n").partition(" ")[2] not in passing),
+        encoding="utf-8", newline="\n")
 
 
 def resolve_case(name: str) -> Path:
@@ -209,7 +256,11 @@ def main(argv: list[str]) -> int:
     parser.add_argument(
         "--case-list", action="append", default=[], type=Path, metavar="PATH",
         help="read exact category/name.xr selections from a UTF-8 file")
+    parser.add_argument("--update", action="store_true",
+                        help="drop the known failures that pass now")
     args = parser.parse_args(argv[1:])
+    if args.update and (args.case or args.case_list):
+        parser.error("--update needs the complete run")
 
     xray = Path(os.environ.get("XRAY")
                 or os.environ.get("XRAY_BIN")
@@ -299,7 +350,24 @@ def main(argv: list[str]) -> int:
         for line in misplaced_list:
             print(line)
 
-    return 1 if failed else 0
+    if selected:
+        return 1 if failed else 0
+    try:
+        known = read_known_failures()
+    except SelectionError as error:
+        print(f"Error: {error}")
+        return 1
+    differences = compare_known_failures(results, known)
+    if args.update:
+        drop_passing(results)
+        differences = [line for line in differences if not line.startswith("now passes")]
+    present = {f"{item.category}/{item.filename}" for item in results}
+    differences += [f"no such case: {case}" for case in sorted(set(known) - present)]
+    print("")
+    print(f"Known failures: {len(known)}; differences: {len(differences)}")
+    for line in differences:
+        print(f"  - {line}")
+    return 1 if differences else 0
 
 
 if __name__ == "__main__":

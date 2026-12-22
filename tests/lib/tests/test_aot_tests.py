@@ -88,12 +88,11 @@ class TombstoneGateTest(unittest.TestCase):
         self._write()
         self.assertEqual(runner.tombstone_gate(self.path, [_verdict("a", Status.PASS.value)], 10), 0)
 
-    def test_resolved_tombstone_reported_but_not_fatal_by_itself(self):
-        # A tombstoned case that now passes is reported for pruning; on its own
-        # it does not fail the gate (the shell gate behaved the same way).
+    def test_resolved_tombstone_fails(self):
+        # A stale line would hide the next failure of the same case.
         self._write("coro/alpha")
         verdicts = [_verdict("coro/alpha", Status.PASS.value)]
-        self.assertEqual(runner.tombstone_gate(self.path, verdicts, 10), 0)
+        self.assertEqual(runner.tombstone_gate(self.path, verdicts, 10), 1)
 
     def test_inventory_larger_than_ceiling_fails(self):
         self._write("a", "b", "c")

@@ -6,7 +6,7 @@ class ScoreBag {
         this.scores = scores
     }
 
-    ref put(name: string, score: i64) -> i64 {
+    put(name: string, score: i64) -> i64 {
         this.scores.set(name, score)
         return score
     }
@@ -19,7 +19,7 @@ class ScoreBag {
         return this.scores.containsKey(name)
     }
 
-    ref remove(name: string) -> bool {
+    remove(name: string) -> bool {
         return this.scores.delete(name)
     }
 }

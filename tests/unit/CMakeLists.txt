@@ -161,6 +161,7 @@ function(add_xray_python_unit_test name file)
 endfunction()
 
 add_xray_python_unit_test(test_build_tree_lock test_buildlock.py)
+add_xray_python_unit_test(test_quarantine test_quarantine.py)
 add_xray_python_unit_test(test_tiered_test_runner test_t_runner.py)
 # The runner's exact inventories must name tests and targets this tree really
 # registers; an unregistered name turns every exact run into a mismatch.

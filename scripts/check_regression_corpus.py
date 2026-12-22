@@ -12,6 +12,10 @@ records what passes and may only grow:
     that fixed it records it in the same commit (`--update` adds newly passing
     tests and refuses to write when any recorded test no longer passes).
 
+A test that passed once and is now blocked by a recorded compiler defect moves
+to the list of lost tests, which may only shrink. It must still exist and still
+fail; `--update` moves it back once it passes.
+
 Failing files stay in the denominator: they appear as failures in the report and
 are never filtered out. A file that fails as a whole is identified by
 `<path>::<file>`.
@@ -33,6 +37,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CORPUS = REPO_ROOT / "tests" / "regression"
 BASELINE = CORPUS / "xir_passing.txt"
+LOST = "xir_lost.txt"
 # Directories hold importable fixtures rather than standalone cases.
 FIXTURE_PARTS = ("fixtures", "modules", "reexport_test")
 HEADER = """\
@@ -106,6 +111,21 @@ def read_baseline(path: Path) -> list[str]:
             if line.strip() and not line.startswith("#")]
 
 
+def read_lost(path: Path) -> dict[str, str]:
+    """Map each lost test to the diagnostic that blocks it."""
+    lost = {}
+    if not path.is_file():
+        return lost
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        name, _, reason = line.partition(" | ")
+        if not reason.strip() or name in lost:
+            raise ValueError(f"lost test without a reason or listed twice: {name}")
+        lost[name] = reason.strip()
+    return lost
+
+
 def _results(core: dict, rows: list[dict], root: Path) -> tuple[dict, set[Path]]:
     from acceptance_runner import REGRESSION, regression_report
     programs = [p for p in core["programs"] if p["group"] in REGRESSION]
@@ -146,6 +166,21 @@ def check_results(core: dict, rows: list[dict], *, root: Path | None = None, bas
     print(f"corpus: {files} files, {len(passing)} tests pass, {len(failing)} fail or error")
     recorded = read_baseline(baseline)
     recorded_set = set(recorded)
+    lost_path = baseline.with_name(LOST)
+    try:
+        lost = read_lost(lost_path)
+    except ValueError as error:
+        print(f"FAIL: {error}")
+        return 1
+    stale = [name for name in sorted(lost)
+             if name in recorded_set
+             or (name not in passing and name not in failing
+                 and name.split("::")[0] + "::<file>" not in failing)]
+    if stale:
+        print(f"FAIL: {len(stale)} lost test(s) are recorded as passing or no longer exist:")
+        for name in stale:
+            print(f"  {name}")
+        return 1
     regressions = sorted(recorded_set - passing)
     fixed = sorted(passing - recorded_set)
 
@@ -163,6 +198,10 @@ def check_results(core: dict, rows: list[dict], *, root: Path | None = None, bas
     if update:
         baseline.write_text(HEADER + "".join(f"{name}\n" for name in sorted(passing)),
                             encoding="utf-8", newline="\n")
+        if lost.keys() & passing:
+            lines = lost_path.read_text(encoding="utf-8").splitlines(keepends=True)
+            lost_path.write_text("".join(line for line in lines if line.partition(" | ")[0] not in passing),
+                                 encoding="utf-8", newline="\n")
         print(f"baseline updated: {len(passing)} entries ({len(fixed)} added, none removed)")
         return 0
 
@@ -174,7 +213,7 @@ def check_results(core: dict, rows: list[dict], *, root: Path | None = None, bas
             print(f"  ... {len(fixed) - 60} more")
     if regressions or fixed:
         return 1
-    print("regression corpus matches its baseline")
+    print(f"regression corpus matches its baseline; {len(lost)} lost test(s) still fail")
     return 0
 
 

@@ -1,0 +1,49 @@
+# Registered tests that are known to fail.
+#
+#   test | where | kind | lane | date | ledger | reason
+#
+# test    a CTest name, or suite::case for one case of a suite
+# where   all, or macos, linux, windows, release, asan, ubsan, tsan joined by +
+# kind    defect, unimplemented, platform or nondeterministic
+# lane    A compiler and VM, B front end, C runtime, library and tools
+# ledger  the entry that tracks the defect
+#
+# A complete run must match this table. A failure outside it is a regression, and
+# a listed test that passes must lose its line. Only a nondeterministic test may
+# do either. The table may only shrink, except for a failure that a change exposes
+# in code it did not touch.
+bigint_bytecode_cli_roundtrip | all | defect | A | 2026-12-22 | bigint-literal-20261222 | a big integer literal has no runtime form
+bigint_literal_build_form_parity | all | defect | A | 2026-12-22 | bigint-literal-20261222 | a big integer literal has no runtime form
+builtin_symbol_registry | all | defect | A | 2026-12-22 | builtin-registry-20261222 | the registry and the compiler disagree
+byte_receiver_effect_audit | all | defect | A | 2026-12-22 | param-contract-20261222 | a parameter contract is refused in this position
+bytecode_build_multimodule | all | defect | B | 2026-12-22 | star-reexport-20261222 | a star re-export loses its names
+bytecode_build_scheduler | all | defect | A | 2026-12-22 | class-storage-20261222 | a class in this storage position is refused
+ffi_c_export_smoke | all | unimplemented | A | 2026-12-22 | unwired-commands-20261222 | the command is not connected to the compiler
+ffi_diagnostics | all | unimplemented | A | 2026-12-22 | foreign-declarations-20261222 | foreign declarations admit scalar contracts only
+ffi_extern_layout_probe | all | unimplemented | A | 2026-12-22 | foreign-declarations-20261222 | foreign declarations admit scalar contracts only
+http_static_route_full_parse | all | defect | A | 2026-12-22 | scope-error-payload-20261222 | a scope error with fields is refused
+l3_xir_array_frame_limits | all | defect | A | 2026-12-22 | unused-lowered-stage-20261222 | the stage under test has no caller in the product
+narrowing_conformance | all | defect | B | 2026-12-22 | narrowing-gaps-20261222 | two narrowing forms are refused
+native_output_boundary | all | unimplemented | A | 2026-12-22 | foreign-declarations-20261222 | foreign declarations admit scalar contracts only
+rc_probe_closure_capture | all | defect | A | 2026-12-22 | captured-transport-20261222 | a function value that captures by reference is refused
+regression_aot_execution_arena_l2 | all | defect | A | 2026-12-22 | class-storage-20261222 | a class in this storage position is refused
+regression_closure_capture_cell_reassign | all | defect | A | 2026-12-22 | captured-transport-20261222 | a function value that captures by reference is refused
+regression_construction_result_ownership | all | defect | A | 2026-12-22 | class-storage-20261222 | a class in this storage position is refused
+regression_cross_module_return_ownership_summary | all | defect | B | 2026-12-22 | star-reexport-20261222 | a star re-export loses its names
+regression_root_exec_heap_parity | all | defect | A | 2026-12-22 | class-storage-20261222 | a class in this storage position is refused
+regression_task255_go_defer_forms | all | defect | A | 2026-12-22 | cleanup-capture-20261222 | a cleanup block cannot capture a class binding
+removed_compiler_surface_checks | all | defect | B | 2026-12-22 | diagnostic-codes-20261222 | diagnostics carry no code and differ in text
+source_graph_authority_cli | all | defect | B | 2026-12-22 | lock-diagnostic-20261222 | a missing lock entry has no diagnostic of its own
+source_repl_cli | all | unimplemented | A | 2026-12-22 | unwired-commands-20261222 | the command is not connected to the compiler
+test_assertion_vm_equality | all | defect | A | 2026-12-22 | class-storage-20261222 | a class in this storage position is refused
+test_conversion_inventory | all | unimplemented | A | 2026-12-22 | unwired-commands-20261222 | the command is not connected to the compiler
+test_lsp_protocol_transcript | all | unimplemented | A | 2026-12-22 | unwired-commands-20261222 | the command is not connected to the compiler
+test_param_contract_aot | all | defect | A | 2026-12-22 | param-contract-20261222 | a parameter contract is refused in this position
+test_param_contract_frontend | all | defect | A | 2026-12-22 | param-contract-20261222 | a parameter contract is refused in this position
+test_string_native_error_abi | all | defect | A | 2026-12-22 | param-contract-20261222 | a parameter contract is refused in this position
+test_xir_public_cli_array_callback_calls | all | defect | A | 2026-12-22 | param-contract-20261222 | a parameter contract is refused in this position
+test_xir_public_cli_checked_families | all | defect | A | 2026-12-22 | stdlib-checked-closure-20261222 | a checked library closure is refused
+test_xir_public_cli_library_calls | all | defect | A | 2026-12-22 | class-storage-20261222 | a class in this storage position is refused
+tsan_focused::1148_scope_race_stress | all | unimplemented | A | 2026-12-22 | scope-body-shape-20261222 | a scope that starts tasks in a loop is refused
+tsan_focused::1167_channel_explicit_transfer | all | unimplemented | A | 2026-12-22 | channel-managed-payload-20261222 | a channel of arrays is refused
+verify_contract_cli | all | unimplemented | A | 2026-12-22 | unwired-commands-20261222 | the command is not connected to the compiler

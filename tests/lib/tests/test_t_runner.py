@@ -460,8 +460,18 @@ class ExactExecutionInventoryTest(unittest.TestCase):
 
 class EmptySelectionTest(unittest.TestCase):
     def run_selection(self, inventories, *, tier="t0", extra=(), no_build=False,
-                      ctest_code=0, expect_corpus=False):
+                      ctest_code=0, expect_corpus=False, failed=(), table=""):
         output = io.StringIO()
+        final = inventories[-1]
+
+        def execute(command, **_kwargs):
+            if "--output-junit" in command:
+                report = Path(command[command.index("--output-junit") + 1])
+                report.write_text("<testsuite>" + "".join(
+                    f"<testcase name='{name}'>{'<failure/>' if name in failed else ''}</testcase>"
+                    for name in final) + "</testsuite>", encoding="utf-8")
+            return ctest_code
+
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             stack.enter_context(redirect_stdout(output))
             environment = {"XR_BUILD_DIR": directory}
@@ -485,7 +495,13 @@ class EmptySelectionTest(unittest.TestCase):
             build = stack.enter_context(mock.patch.object(runner, "build_selected",
                                                          return_value=True))
             ctest = stack.enter_context(mock.patch.object(runner.subprocess, "call",
-                                                         return_value=ctest_code))
+                                                         side_effect=execute))
+            known = Path(directory, "quarantine.txt")
+            known.write_text(table, encoding="utf-8")
+            Path(directory, "CMakeCache.txt").write_text("", encoding="utf-8")
+            stack.enter_context(mock.patch.object(runner.check_quarantine, "TABLE", known))
+            stack.enter_context(mock.patch.object(runner.check_quarantine, "registered_tests",
+                                                 return_value=set(final)))
             corpus = stack.enter_context(mock.patch.object(
                 runner, "run_regression_corpus", return_value=True))
             process = stack.enter_context(mock.patch.object(runner.proc, "run"))
@@ -526,14 +542,30 @@ class EmptySelectionTest(unittest.TestCase):
         refreshed = initial + ["lir_assertion"]
         result, output, build, ctest = self.run_selection(
             [initial, initial, refreshed, refreshed], tier="t3", ctest_code=8,
-            expect_corpus=True)
-        self.assertEqual(result, 8, output)
+            failed=("lir_assertion",), expect_corpus=True)
+        self.assertEqual(result, 1, output)
+        self.assertIn("new failure: lir_assertion", output)
         self.assertEqual([call.args[1] for call in build.call_args_list],
                          [initial, refreshed])
         self.assertTrue(all(call.kwargs["build_all"] for call in build.call_args_list))
         ctest.assert_called_once()
         command = ctest.call_args.args[0]
         self.assertNotIn("-E", command)
+
+    def test_a_complete_tier_is_judged_by_the_known_failures(self):
+        names = ["alpha", "beta"]
+        row = "beta | all | defect | A | 2026-12-22 | some-entry | why\n"
+        for failed, table, verdict, message in (
+                (("beta",), row, 0, "exactly the table"),
+                (("alpha", "beta"), row, 1, "new failure: alpha"),
+                ((), row, 1, "now passes: beta"),
+                (("beta",), "beta | all\n", 1, "CTest report invalid")):
+            with self.subTest(failed=failed, table=table):
+                result, output, _, _ = self.run_selection(
+                    [names, names, names], tier="t2", ctest_code=8 if failed else 0,
+                    failed=failed, table=table, expect_corpus=True)
+                self.assertEqual(result, verdict, output)
+                self.assertIn(message, output)
 
     def test_focused_tiers_build_selected_targets(self):
         names = ["lir_assertion"]

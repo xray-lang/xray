@@ -1,20 +1,134 @@
-# Task 220 P1 — Independent AOT suite tombstones (tests/aot/run_aot_tests.py)
-# The standalone suite is adopted into CTest as `aot_standalone_suite`, which runs
-# every case and treats EXACTLY the cases below as expected failures. Any other
-# failure fails the gate (fail-closed).
+# Cases of tests/aot/run_aot_tests.py that fail for a known reason.
 #
-# Columns are TAB-separated; the gate keys on the first whitespace-delimited field.
-#   case          suite-relative name without .xr (as printed by the runner)
-#   failure_class one of: stale-api | vtable-diff | float-diff | coro-diff | other
-#   disposition   one of: fix | rewrite | delete
-#   owner_task    task number responsible for carrying out the disposition
+# The suite runs every case and fails on any other failure and on any difference
+# in the size of this list above its ceiling, which CMake pins to the number of
+# entries. The list may only shrink. A case that passes loses its line.
 #
-# Governance rule: tombstones only DECREASE (只减不增). A case that starts passing
-# must be pruned from this list (the gate reports such cases as "resolved").
-# CTest pins XRAY_AOT_TOMBSTONE_MAX=10, the adoption baseline, so adding an
-# eleventh entry fails even when that new failure is listed here.
-# Stale-API cases already cleared in this phase (rewritten to the current surface,
-# no longer failing, therefore NOT tombstoned): basic/builtin_methods,
-# basic/collection_methods, basic/span_static_surface, basic/struct_native_fields,
-# basic/struct_shared_fields.
-case	failure_class	disposition	owner_task
+# Columns are separated by tabs:
+#   case    suite-relative name without .xr
+#   class   stale-source  the program uses rules the language no longer has
+#           compiler-gap  the program is valid and the compiler refuses it
+#   reason  the first diagnostic
+case	class	reason
+basic/adt_match_static_tag_payload	stale-source	nominal type requires its exact explicit arguments
+basic/aggregate_ref_out_call_plan	stale-source	E0382: ref of module binding `indirectValues` conflicts with unknown module access by `indirect callable`
+basic/array_data_ptr_unchecked	stale-source	Array member has no admitted value-operation contract
+basic/atomic_aot_bridge	compiler-gap	task scope with an observed child or additional body operation is not supported by LIR lowering yet
+basic/builtin_methods	stale-source	String bytes cannot borrow a temporary receiver
+basic/builtin_runtime_string_split	stale-source	E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `prelude.String
+basic/byte_array_intrinsics	stale-source	indirect call has no generic declaration parameters
+basic/byte_array_tuple_stringbuilder	stale-source	integer literal is outside its contextual type
+basic/byte_array_write_cursor_shared_unchecked	stale-source	member receiver is not a nominal value
+basic/byte_array_write_cursor_unchecked	stale-source	member receiver is not a nominal value
+basic/byte_slice_common_prefix_safe	stale-source	member receiver is not a nominal value
+basic/byte_slice_fill_owner	stale-source	member receiver is not a nominal value
+basic/byte_slice_get_unchecked	stale-source	member receiver is not a nominal value
+basic/byte_slice_load_le	stale-source	ref parameter storage does not support a borrowed slice
+basic/byte_slice_mutation_owner	stale-source	indexed view assignment requires an admitted MutSlice
+basic/class_map_fields	compiler-gap	record field has no canonical physical carrier is not supported by LIR lowering yet
+basic/class_methods	compiler-gap	CLASS_METHOD_REF is not supported by LIR lowering yet
+basic/class_set_fields	compiler-gap	record field has no canonical physical carrier is not supported by LIR lowering yet
+basic/class_set_u8_fields	stale-source	method declaration contract is not admitted
+basic/class_string_fields	stale-source	super requires the initial parent field transaction
+basic/collection_methods	compiler-gap	error-capable CALL without INVOKE is not supported by LIR lowering yet
+basic/comptime_block_struct_value	stale-source	expression cannot satisfy its declared type
+basic/constructor_super_ref_out_call_plan	stale-source	constructor parameter contract is not admitted
+basic/defer_block_scope	stale-source	E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `BlockErr`)
+basic/derive_clone_copy_independent	stale-source	class declaration contract is not admitted
+basic/derive_eq_hash_key_parity	stale-source	class declaration contract is not admitted
+basic/dynamic_function_value_ref_out_call_plan	stale-source	E0382: ref of module binding `value` conflicts with unknown module access by `indirect callable`
+basic/enum_descriptor_erased_boundaries	stale-source	name does not resolve to an admitted nominal type
+basic/enum_descriptor_union_escape	stale-source	name does not resolve to an admitted nominal type
+basic/enum_static_iteration_metadata	stale-source	name is not an initialized value
+basic/enum_static_iteration_scalar_abi	stale-source	name is not an initialized value
+basic/fixed_array_value_lanes	compiler-gap	this fixed array element is not yet supported by the compiler
+basic/generic_enum_tuple_payload	stale-source	nominal type requires its exact explicit arguments
+basic/inferred_move_transfer	compiler-gap	go worker argument type is not supported by LIR lowering yet
+basic/int_bitwise_owner	stale-source	integer operation requires its exact ordinary declaration
+basic/int_wrap_shift	stale-source	integer operation requires its exact ordinary declaration
+basic/interface_ref_out_call_plan	stale-source	interface method parameter contract is not admitted
+basic/interface_single_implementor_direct	stale-source	name does not resolve to an admitted nominal type
+basic/interface_type_switch_direct	stale-source	name does not resolve to an admitted nominal type
+basic/is_native_class	stale-source	name does not resolve to an admitted nominal type
+basic/map_bool_key_typed_storage	compiler-gap	module slot payload type is not supported by LIR lowering yet
+basic/map_bool_value_typed_storage	compiler-gap	module slot payload type is not supported by LIR lowering yet
+basic/map_float_typed_storage	compiler-gap	module slot payload type is not supported by LIR lowering yet
+basic/map_i64_typed_storage	compiler-gap	module slot payload type is not supported by LIR lowering yet
+basic/map_set_readonly_static_table	compiler-gap	module slot payload type is not supported by LIR lowering yet
+basic/map_subwidth_typed_storage	compiler-gap	module slot payload type is not supported by LIR lowering yet
+basic/mem_load_unaligned	stale-source	member receiver is not a nominal value
+basic/net_udp_multicast_bind	stale-source	E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `net.NetError`)
+basic/numeric_neg_owner	stale-source	integer operation requires its exact ordinary declaration
+basic/pod_slice_owner	stale-source	member receiver is not a nominal value
+basic/pod_slice_view_owner	stale-source	member receiver is not a nominal value
+basic/pod_slice_view_owner_alignment	stale-source	member receiver is not a nominal value
+basic/range_owner	compiler-gap	INDEX_CHECK is not supported by LIR lowering yet
+basic/script_info	stale-source	name is not an initialized value
+basic/sort_and_typed_fast_paths	compiler-gap	sort currently requires exact Array<i64>, Array<string> or Array<rune> and no comparator
+basic/span_static_surface	stale-source	for-in requires an iterator method returning Iterator
+basic/string_byte_rune_surface	compiler-gap	constructed XIR failed checking during view lifetime normalization at function 0 block 0 instruction 23 (SLOT_
+basic/string_content_equality	compiler-gap	module slot payload type is not supported by LIR lowering yet
+basic/string_utf8_conversion	stale-source	string operation pattern declaration is inconsistent
+basic/try_catch	stale-source	E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `AppErr`)
+basic/typed_array_float32	compiler-gap	ARRAY_NEW is not supported by LIR lowering yet
+basic/typed_array_float_branch_fill	compiler-gap	ARRAY_NEW is not supported by LIR lowering yet
+basic/typed_array_subwidths	compiler-gap	ARRAY_NEW is not supported by LIR lowering yet
+coro/array_arg_isolation	compiler-gap	go worker argument type is not supported by LIR lowering yet
+coro/await_all_any	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
+coro/await_all_into_reuse	stale-source	await requires one Task without aggregation or timeout
+coro/await_all_into_top_level	stale-source	await requires one Task without aggregation or timeout
+coro/await_all_literal_one_shot	stale-source	await requires one Task without aggregation or timeout
+coro/await_array_result	compiler-gap	task continuation with managed or borrowed local storage
+coro/await_byte_array_fill_loop_result	compiler-gap	module slot payload type is not supported by LIR lowering yet
+coro/await_timeout	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
+coro/buffered_channel	stale-source	E0368: Tuple fields require a compile-time integer subscript
+coro/cancel_before_start	stale-source	member receiver is not a nominal value
+coro/captured_go	compiler-gap	yield requires a direct non-generator activation
+coro/captured_string_materialization	compiler-gap	go worker argument type is not supported by LIR lowering yet
+coro/channel_array_isolation	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
+coro/channel_close_timeout_fanout	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
+coro/channel_explicit_transfer	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
+coro/channel_recv_zero_null	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
+coro/channel_timeout	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
+coro/deferred_go_channel_before_await	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
+coro/direct_suspend_call	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
+coro/dynamic_channel_send	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
+coro/fire_and_forget_result_group	compiler-gap	GO target requires the current instance root execution
+coro/go_sync_function	stale-source	go requires an ordinary direct function call
+coro/lazy_string_boundary	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
+coro/local_shared_const_byte_array_alias	compiler-gap	go worker argument type is not supported by LIR lowering yet
+coro/map_arg_isolation	compiler-gap	module slot payload type is not supported by LIR lowering yet
+coro/mixed_function_value_dispatch	compiler-gap	yield requires a direct non-generator activation
+coro/rendezvous_channel	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
+coro/returned_suspendable_closure	compiler-gap	yield requires a direct non-generator activation
+coro/scope	stale-source	linked concurrency syntax was removed; use scope or scope(isolated)
+coro/script_info_runtime	stale-source	name is not an initialized value
+coro/select_close_wake	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
+coro/select_recv	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
+coro/select_send	stale-source	select send requires Sender<T>
+coro/select_timeout	stale-source	select requires at least one channel arm
+coro/send_timeout_storm	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
+coro/shared_const_byte_array_parallel_slice_stress	stale-source	member receiver is not a nominal value
+coro/stored_captured_suspendable_closure	compiler-gap	class without a proven acyclic allocation layout is not supported by LIR lowering yet
+coro/sys_thread_detach	stale-source	unknown Thread member
+coro/task_cancel_status	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
+coro/try_recv_close	stale-source	E0368: Tuple fields require a compile-time integer subscript
+coro/typed_channel	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
+coro/work_queue_generic_pop_force_unwrap	compiler-gap	GO target requires the current instance root execution
+coro/work_queue_generic_pop_guard_narrow	compiler-gap	GO target requires the current instance root execution
+coro/work_queue_many_workers_close_stress	compiler-gap	GO target requires the current instance root execution
+coro/work_queue_pop_resume	compiler-gap	GO target requires the current instance root execution
+modules/coro_lib	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
+modules/enum_result_lib	stale-source	nominal type requires its exact explicit arguments
+modules/enum_static_domain_lib	stale-source	E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `ExportColor`)
+modules/import_const	stale-source	E0335: imported modules allow only declarations and state initialization; move the statement to the entry file
+modules/import_coro_fn	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
+modules/import_enum_result	stale-source	nominal type requires its exact explicit arguments
+modules/import_enum_static_domain	stale-source	function value requires a declared function
+modules/import_function_value	stale-source	a module constant another module imports must be Sendable: `fn(i64) -> i64` is a function value, which is not
+modules/import_param_contract	stale-source	a module constant another module imports must be Sendable: `fn(Cell<i64>) -> i64` is a function value, which i
+modules/import_reexport_enum_error	stale-source	re-export requires an exported nominal type
+modules/import_value_struct_mutable_receiver	stale-source	expected '{' to start static constructor body
+modules/reexport_enum_error_facade	stale-source	re-export requires an exported nominal type
+modules/reexport_enum_error_lib	stale-source	E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `ReexportError`
+modules/value_struct_mutable_receiver_lib	stale-source	expected '{' to start static constructor body

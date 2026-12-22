@@ -1,0 +1,77 @@
+// Programs that need no refusal, because values copy and classes share identity.
+class Box {
+    value: i64
+    items: Array<i64>
+    init(value: i64) { this.value = value; this.items = [1, 0] }
+}
+
+fn snapshotThenWrite(target: ref Array<i64>, snapshot: Array<i64>) -> i64 {
+    target.push(1)
+    return len(snapshot)
+}
+
+fn readThenWrite(snapshot: i64, target: ref i64) { target = snapshot + 1 }
+
+fn copyOut(data: ref Array<i64>) -> Array<i64> { return data }
+
+fn writeThenRead(target: ref Box, other: Box) -> i64 {
+    target.value = 9
+    return other.value
+}
+
+fn append(items: ref Array<i64>) { items.push(3) }
+
+fn list() -> Array<i64> { return [1, 2, 3] }
+
+fn size() -> i64 { return 2 }
+
+// A const binding copies an array, and a later write to the source is not seen.
+fn constSnapshot() {
+    var source: Array<i64> = [1, 2]
+    const snapshot = source
+    source.push(3)
+    print(len(snapshot), len(source))
+    const fixed: Array<i64> = [4]
+    var alias = fixed
+    alias.push(5)
+    print(fixed, alias)
+}
+
+// One value may be written through ref and read by value in the same call.
+fn sameArgument() {
+    var values: Array<i64> = [0]
+    print(snapshotThenWrite(ref values, values), values)
+    var number = 1
+    readThenWrite(number, ref number)
+    print(number)
+    var copy1 = copyOut(ref values)
+    copy1.push(7)
+    print(values, copy1)
+}
+
+// A const binding fixes the reference, not the object.
+fn constObject() {
+    const box = Box(1)
+    box.value = 2
+    box.value += 3
+    var items = box.items
+    items[0] = 8
+    append(ref items)
+    print(box.value, box.items, items)
+    var first = Box(1)
+    var second = first
+    print(writeThenRead(ref first, second))
+}
+
+fn awaitTwice() {
+    var task = go list()
+    print(len(await task), len(await task))
+}
+
+constSnapshot()
+sameArgument()
+constObject()
+awaitTwice()
+const folded = comptime size()
+var data: JSON.Value? = null
+print(folded, data == null)

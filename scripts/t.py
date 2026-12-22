@@ -74,6 +74,7 @@ import re
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ElementTree
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -87,8 +88,9 @@ def _bootstrap() -> None:
 
 
 _bootstrap()
-from xraytest import buildlock, platform, proc, sanitizer, workspace  # noqa: E402
+from xraytest import buildlock, platform, proc, quarantine, sanitizer, workspace  # noqa: E402
 import canonical_program_test_profile as canonical_profile  # noqa: E402
+import check_quarantine  # noqa: E402
 
 # This script narrates around children that write straight to fd 1 (ctest, the
 # build). Block-buffered output would land after theirs and scramble the
@@ -441,6 +443,37 @@ def run_ctest(build_dir: Path, args: Sequence[str], env: dict[str, str],
             return code or 1
         print_exact_inventory("executed CTest names", executed)
         return code
+
+
+def run_complete_ctest(build_dir: Path, args: Sequence[str], env: dict[str, str],
+                       selected: Sequence[str]) -> int:
+    """Run a whole tier and judge it by the table of known failures.
+
+    CTest fails while any known failure remains, so its exit code cannot say
+    whether something new broke. The comparison can, in both directions.
+    """
+    with workspace.Workspace("xray_t_ctest_report") as folder:
+        given = [index for index, value in enumerate(args) if value == "--output-junit"]
+        report = (build_dir / args[given[-1] + 1] if given and given[-1] + 1 < len(args)
+                  else folder.path("ctest.xml"))
+        extra = [] if given else ["--output-junit", str(report)]
+        # The failing cases of a suite are read from its output, and CTest
+        # drops the end of an output over its limit.
+        subprocess.call(["ctest", *args, *extra, "--no-tests=error",
+                         "--test-output-size-failed", str(1 << 24)], cwd=str(build_dir), env=env)
+        try:
+            executed = tuple(quarantine.read_junit(report))
+            problems = check_quarantine.check(build_dir, report)
+        except (OSError, ElementTree.ParseError, quarantine.QuarantineError) as error:
+            print(f"{RED}CTest report invalid{NC}: {error}")
+            return 1
+    if not validate_exact_inventory("executed CTest", executed, selected):
+        return 1
+    print(f"{BLUE}==>{NC} known failures: "
+          + (f"{len(problems)} difference(s) from the table" if problems else "exactly the table"))
+    for problem in problems:
+        print(f"    {problem}")
+    return 1 if problems else 0
 
 
 def cache_contains_all(build_dir: Path, entries: Sequence[str]) -> bool:
@@ -819,7 +852,10 @@ def _run_main(argv: List[str]) -> int:
         not_covered = f"{not_covered}, {dropped}" if not_covered else dropped
 
     with timed_phase("ctest"):
-        code = run_ctest(build_dir, [*ctest_args, *extra], env, exact_expected)
+        if exact_expected or focused_selection:
+            code = run_ctest(build_dir, [*ctest_args, *extra], env, exact_expected)
+        else:
+            code = run_complete_ctest(build_dir, [*ctest_args, *extra], env, selected)
 
     if not focused_selection:
         if tier in ("t1", "t2", "t3") and not run_regression_corpus(build_dir):

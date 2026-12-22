@@ -64,6 +64,29 @@ class ExactSelectionTest(unittest.TestCase):
             self.assertIn("process tree was terminated", result.report)
             self.assertIn("partial diagnostic", result.report)
 
+    def test_known_failures_match_in_both_directions_and_by_reason(self):
+        def result(name, verdict, reason=""):
+            return runner.Result("type", name, verdict, "", reason)
+        known = {"type/a.xr": runner.ACCEPTED, "type/b.xr": runner.WRONG_DIAGNOSTIC}
+        a, b = result("a.xr", runner.FAIL, runner.ACCEPTED), result("b.xr", runner.FAIL, runner.WRONG_DIAGNOSTIC)
+        self.assertEqual(runner.compare_known_failures([a, b, result("c.xr", runner.PASS)], known), [])
+        self.assertEqual(runner.compare_known_failures(
+            [result("a.xr", runner.PASS), result("b.xr", runner.FAIL, runner.ACCEPTED),
+             result("c.xr", runner.FAIL)], known),
+            ["now passes: type/a.xr", "wrong-diagnostic became accepted: type/b.xr",
+             "new failure (invalid): type/c.xr"])
+
+    def test_known_failure_lines_are_strict(self):
+        with tempfile.TemporaryDirectory() as directory:
+            table = Path(directory) / "known.txt"
+            with mock.patch.object(runner, "KNOWN_FAILURES", table):
+                table.write_text("# comment\naccepted type/a.xr\n", encoding="utf-8")
+                self.assertEqual(runner.read_known_failures(), {"type/a.xr": "accepted"})
+                for line in ("odd type/a.xr", "accepted", "accepted type/a.xr\naccepted type/a.xr"):
+                    table.write_text(line + "\n", encoding="utf-8")
+                    with self.subTest(line=line), self.assertRaises(runner.SelectionError):
+                        runner.read_known_failures()
+
     def test_position_census_preserves_timeout_state_and_output(self):
         case = census.SCRIPT_DIR / "semantic" / "stuck.xr"
         timed_out = census.proc.ProcResult(

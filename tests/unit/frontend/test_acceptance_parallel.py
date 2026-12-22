@@ -16,8 +16,8 @@ PLANS = (
     "tests/aot/filetests/cgen/parallel_plan_reduce_state_intrinsic.xr",
 )
 MAP = "tests/aot/filetests/cgen/parallel_plan_map_state_intrinsic.xr"
-CALLBACK = "tests/compile_errors/stdlib/parallel_callback_dynamic_function_value_rejected.xr"
-REFERENCE = "tests/compile_errors/stdlib/parallel_reference_body_hard_fail.xr"
+CALLBACK = "tests/fixtures/parallel_order/function_value_in_callback.xr"
+REFERENCE = "tests/fixtures/parallel_order/options_from_binding.xr"
 
 
 class ParallelOutput(unittest.TestCase):

@@ -1,5 +1,5 @@
-// A container copy recursively duplicates native-layout class instances.
-// Mutating the copied instance must not affect the original object graph.
+// Copying an array gives independent elements. A class element is a reference,
+// so both arrays still name the same object, and only the array itself splits.
 class Box {
     value: i64
 
@@ -14,3 +14,5 @@ var cloned = copy source
 cloned[0].value = 2
 print(original.value)
 print(cloned[0].value)
+cloned.push(Box(3))
+print(len(source), len(cloned))

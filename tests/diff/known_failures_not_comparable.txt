@@ -13,7 +13,6 @@ tests/diff/cases/semantics/cleanup/defer_async_await.xr  # module slot payload t
 tests/diff/cases/semantics/cleanup/defer_block_scope_exits.xr  # INVOKE is not supported by LIR lowering yet
 tests/diff/cases/semantics/cleanup/defer_builtin_method_mix.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
 tests/diff/cases/semantics/cleanup/defer_error_absorbed_inside_body.xr  # error: match scrutinee family is not admitted
-tests/diff/cases/semantics/cleanup/defer_late_binding.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/cleanup/defer_receiver_late_binding.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
 tests/diff/cases/semantics/cleanup/resource_release_order.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
 tests/diff/cases/semantics/closure/shared_mutable_capture_cell.xr  # error: constructed XIR failed checking at function 0 block 4294967295 instruction 9 (status 10)
@@ -198,13 +197,8 @@ tests/diff/cases/semantics/ownership/auto_borrow_class_alias_return_downgrade.xr
 tests/diff/cases/semantics/ownership/auto_borrow_class_readonly_param.xr  # error: method declaration contract is not admitted
 tests/diff/cases/semantics/ownership/converged_capability_positive.xr  # error: value has no admitted builtin display
 tests/diff/cases/semantics/ownership/copy_deep_independent.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/ownership/copy_native_class_graph.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/ownership/copy_preserves_type.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/ownership/escaping_parameter_stored_into_field.xr  # error: constructed XIR failed checking at function 2 block 4294967295 instruction 2 (status 10)
-tests/diff/cases/semantics/ownership/in_alias_reassigned_copy_escape_allowed.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/ownership/in_closure_copy_capture_allowed.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/ownership/in_forward_function_param_copy_escape_allowed.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/ownership/in_function_param_copy_escape_allowed.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/ownership/in_function_param_method_copy_escape_allowed.xr  # error: method declaration contract is not admitted
 tests/diff/cases/semantics/ownership/in_go_copy_argument_allowed.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/ownership/in_method_wrapper_param_copy_escape_allowed.xr  # error: method declaration contract is not admitted
@@ -212,21 +206,16 @@ tests/diff/cases/semantics/ownership/in_readonly_user_method_names.xr  # error: 
 tests/diff/cases/semantics/ownership/in_ref_heap_borrows.xr  # error: constructor parameter needs a declaration type
 tests/diff/cases/semantics/ownership/move_into_go.xr  # CELL_TAKE is not supported by LIR lowering yet
 tests/diff/cases/semantics/ownership/shared_class_copy_go.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/ownership/shared_copy_to_shared.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/ownership/shared_freeze_go.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/ownership/stack_closure_cell_capture.xr  # FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
 tests/diff/cases/semantics/range_inclusive.xr  # error: value has no admitted builtin display
 tests/diff/cases/semantics/slice/array_expression_view.xr  # error: indexed view assignment requires an admitted MutSlice
-tests/diff/cases/semantics/slice/array_negative_both.xr  # copy(...) calls an undeclared function (copy is a prefix expression)
-tests/diff/cases/semantics/slice/array_negative_end.xr  # copy(...) calls an undeclared function (copy is a prefix expression)
-tests/diff/cases/semantics/slice/array_negative_start.xr  # copy(...) calls an undeclared function (copy is a prefix expression)
 tests/diff/cases/semantics/slice/ref_range_place.xr  # error: source declaration type structure is invalid
 tests/diff/cases/semantics/slice/slice_arg_to_tagged_factory.xr  # error: Array literal cannot satisfy a non-Array context
 tests/diff/cases/semantics/slice/slice_borrow_return_contracts.xr  # error: interface method contract is not admitted
 tests/diff/cases/semantics/slice/slice_reinterpret_value_struct.xr  # error: indirect call has no generic declaration parameters
 tests/diff/cases/semantics/slice/slice_single_source_return.xr  # error: projected view root has not completed Source admission
 tests/diff/cases/semantics/slice/slice_value_to_string.xr  # Slice<string> has no admitted builtin display
-tests/diff/cases/semantics/slice/string_byte_slice_view.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/slice/string_from_utf8_slice.xr  # error: E0330: throwing call requires try or a try body
 tests/diff/cases/semantics/stdlib/buffer_asbytes_write_rejected_shared_core.xr  # error: indexed view assignment requires an admitted MutSlice
 tests/diff/cases/semantics/stdlib/coro_typed_diagnostics_direct.xr  # error: name does not resolve to an admitted nominal type
@@ -276,9 +265,7 @@ tests/diff/cases/semantics/types/object_shape_test_and_narrow.xr  # error: E0352
 tests/diff/cases/semantics/types/union_as_conversion.xr  # error: numeric cast requires a concrete numeric operand
 tests/diff/cases/semantics/types/union_member_selection.xr  # error: value has no admitted builtin display
 tests/diff/cases/semantics/user_hashable_map_set_key.xr  # error: method declaration contract is not admitted
-tests/diff/cases/semantics/value_struct_param_copy.xr  # error: name is not an initialized value
 tests/regression/11_coroutine/1100_cancelled.xr  # error: this expression syntax is not yet supported by the compiler
-tests/regression/11_coroutine/1104_coroutine_combined.xr  # error: this expression syntax is not yet supported by the compiler
 tests/regression/11_coroutine/1106_select.xr  # error: Channel construction requires a contextual element type
 tests/regression/11_coroutine/1108_await_all.xr  # error: await requires one Task without aggregation or timeout
 tests/regression/11_coroutine/1109_await_any.xr  # error: await requires one Task without aggregation or timeout
@@ -310,7 +297,6 @@ tests/regression/11_coroutine/1143_syscall_handoff.xr  # error: E0331: escaping 
 tests/regression/11_coroutine/1144_coro_monitor.xr  # error: go requires an ordinary direct function call
 tests/regression/11_coroutine/1145_coro_error_patterns.xr  # error: member receiver is not a nominal value
 tests/regression/11_coroutine/1146_multicore_string_concat.xr  # error: await requires one Task without aggregation or timeout
-tests/regression/11_coroutine/1148_scope_race_stress.xr  # error: linked concurrency syntax was removed; use scope or scope(isolated)
 tests/regression/11_coroutine/1157_select_after_scope_cancel.xr  # error: linked concurrency syntax was removed; use scope or scope(isolated)
 tests/regression/11_coroutine/1157_work_queue_generic_class.xr  # error: declaration type obligations failed
 tests/regression/11_coroutine/1158_work_queue_native.xr  # error: struct declaration contract is not admitted
@@ -319,5 +305,4 @@ tests/regression/11_coroutine/1160_work_queue_close_fanout.xr  # error: struct d
 tests/regression/11_coroutine/1162_overlapping_await_any_waiters.xr  # error: await requires one Task without aggregation or timeout
 tests/regression/11_coroutine/1164_channel_recv_raw_match_nullable_payload.xr  # error: match arms need the same admitted type
 tests/regression/11_coroutine/1166_channel_map_deep_copy_stress.xr  # error: name is not an initialized value
-tests/regression/11_coroutine/1167_channel_explicit_transfer.xr  # error: blocking Channel operation requires its exact ordinary value arguments
 tests/regression/11_coroutine/1175_channel_tuple_scalar_transfer.xr  # error: match arms need the same admitted type

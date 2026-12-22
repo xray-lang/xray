@@ -1,3 +1,0 @@
-const xs = Array<i64>()
-var ys = xs
-ys.push(1)

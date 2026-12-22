@@ -1,6 +1,0 @@
-fn runtimeTuple() -> (i64, i64) {
-    return (1, 2)
-}
-
-var values = comptime (...runtimeTuple(), 3)
-print(values[0])

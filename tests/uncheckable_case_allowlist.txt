@@ -29,8 +29,7 @@ tests/aot/filetests/link/_freestanding_mutable_fixed_array_lib.xr
 # Both fail at line 57 with
 #   go argument transfer of type '<error>' requires explicit copy(...), move of
 #   a proven unique root, or a const/synchronized shared value
-# which is the same stale-against-the-current-go-argument-rule family that
-# tests/regression/baseline_failures.txt records for seven network cases.
+# because they predate the current rule for go arguments.
 # These two are `_`-prefixed manual benchmarks under tests/manual/, a directory
 # CMakeLists never references, so nothing has compiled them since the rule
 # changed and nothing reported it. They are also on

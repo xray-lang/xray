@@ -9,7 +9,7 @@ fn recv_value(r: Recv<i64>) -> i64 {
 }
 
 // 生产者：向 Channel 发送数据（使用类型注解）
-fn producer(ch: Channel<i64>) -> string {
+fn producer(ch: Sender<i64>) -> string {
     ch.trySend(1)
     ch.trySend(2)
     ch.trySend(3)
@@ -17,7 +17,7 @@ fn producer(ch: Channel<i64>) -> string {
 }
 
 // 消费者：从 Channel 接收数据（使用 Recv<T>）
-fn consumer(ch: Channel<i64>) -> i64 {
+fn consumer(ch: Receiver<i64>) -> i64 {
     var sum = 0
     sum = sum + recv_value(ch.tryRecv())
     sum = sum + recv_value(ch.tryRecv())
@@ -32,25 +32,25 @@ fn test_combined() {
     print("=== 协程综合测试 ===")
 
     // 1. 创建缓冲 Channel
-    const ch = Channel<i64>(5)
+    const (tx, rx) = Channel<i64>(5)
 
     // 2. defer 清理
     defer { cleanup() }
 
     // 3. go/await + Channel 参数传递
-    var prod_task = go producer(ch)
+    var prod_task = go producer(tx)
     var prod_result = await prod_task
     print(prod_result)  // "producer done"
 
-    var cons_task = go consumer(ch)
+    var cons_task = go consumer(rx)
     var sum = await cons_task
     print(sum)  // 6
 
-    // 4. cancelled 检查
-    print(cancelled())  // false
+    // 4. 取消检查
+    print(Task.isCancelled())  // false
 
     // 5. 关闭 Channel
-    ch.close()
+    tx.close()
 
     print("=== 测试完成 ===")
 }

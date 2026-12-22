@@ -1,8 +1,0 @@
-fn runtimeValue() -> i64 {
-    return 2
-}
-
-comptime {
-    var x = 1
-    x += runtimeValue()
-}

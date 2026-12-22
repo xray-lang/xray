@@ -1,6 +1,0 @@
-fn readSize() -> i64 {
-    return 1
-}
-
-const N = comptime readSize()
-print(N)

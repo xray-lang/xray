@@ -12,21 +12,21 @@ enum IoErr {
     PermissionDenied
 }
 
-fn might_fail(s: string) -> i64 {
+fn might_fail(s: string) throws(ParseErr) -> i64 {
     if (s == "") {
         throw ParseErr.Empty
     }
     return 42
 }
 
-fn openFile(path: string) -> string {
+fn openFile(path: string) throws(IoErr) -> string {
     if (path == "") {
         throw IoErr.NotFound
     }
     return "content"
 }
 
-fn readConfig() -> string {
+fn readConfig() throws(IoErr) -> string {
     const content = openFile("config.txt")
     return content
 }
@@ -62,7 +62,7 @@ fn readConfig() -> string {
 }
 
 @test fn enum_throw_multiple_types() {
-    fn riskyOp(mode: i64) -> string {
+    fn riskyOp(mode: i64) throws(ParseErr | IoErr) -> string {
         if (mode == 0) {
             throw ParseErr.Empty
         }

@@ -6,6 +6,7 @@ and verdict logic without claiming that ThreadSanitizer itself ran there.
 
 import io
 import json
+import re
 import tempfile
 import unittest
 from contextlib import ExitStack, redirect_stdout
@@ -285,6 +286,7 @@ class LaneVerdictTest(unittest.TestCase):
         code, output = self.run_lane()
         self.assertEqual(code, 0)
         self.assertIn("VERDICT: PASS", output)
+        self.assertNotIn("FAIL:", output)
 
     def test_source_failures_without_race_warnings_fail_the_lane(self):
         for failed in (
@@ -298,6 +300,8 @@ class LaneVerdictTest(unittest.TestCase):
                 self.assertIn("VERDICT: FAIL", output)
                 self.assertNotIn("VERDICT: PASS", output)
                 self.assertIn(failed.combined_text().strip(), output)
+                self.assertEqual(re.findall(r"^FAIL: (.*)$", output, re.M),
+                                 [f"{Path(tsan.CASES[0][1]).stem} (tsan_focused)"])
 
     def test_zero_executed_source_tests_fail_even_with_zero_exit(self):
         code, output = self.run_lane(empty_first_report=True)
@@ -309,11 +313,13 @@ class LaneVerdictTest(unittest.TestCase):
         code, output = self.run_lane(kernels_ok=False)
         self.assertEqual(code, 1)
         self.assertIn("VERDICT: FAIL (focused kernel CTest set failed)", output)
+        self.assertIn("FAIL: kernel_ctests (tsan_focused)\n", output)
 
     def test_closed_thread_failure_propagates(self):
         code, output = self.run_lane(closed_case=outcome(returncode=86))
         self.assertEqual(code, 1)
         self.assertIn("VERDICT: FAIL (closed thread allocations failed)", output)
+        self.assertIn("FAIL: closed_thread_allocations (tsan_focused)\n", output)
 
 
 if __name__ == "__main__":

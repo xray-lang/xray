@@ -304,6 +304,14 @@ def main(argv: list[str]) -> int:
                 reports.append(text)
 
         count = sum(t.count(TSAN_WARNING) for t in reports)
+        # One line per failed step, in the form the table of known failures reads.
+        steps = [(focused_failed, "kernel_ctests"), (not closed_result.ok, "closed_thread_allocations"),
+                 *((True, Path(case).stem) for case in failed_cases), (bool(count), "race_warnings")]
+        print("")
+        for failed, step in steps:
+            if failed:
+                print(f"FAIL: {step} ({LANE})")
+
         if count:
             print("")
             print(f"ThreadSanitizer reported {count} warning(s):")

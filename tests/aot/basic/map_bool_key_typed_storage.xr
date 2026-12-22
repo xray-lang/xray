@@ -25,7 +25,7 @@ class BoolKeyMapBag {
         this.values = values
     }
 
-    ref fill() -> i64 {
+    fill() -> i64 {
         this.values.set(true, 21)
         this.values.set(false, 34)
         return len(this.values)
@@ -46,7 +46,7 @@ class BoolKeyMapBag {
         return sum
     }
 
-    ref prune() -> i64 {
+    prune() -> i64 {
         if (this.values.delete(false)) {
             return len(this.values)
         }

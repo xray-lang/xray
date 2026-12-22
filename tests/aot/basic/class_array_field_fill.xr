@@ -6,7 +6,7 @@ class FillBag {
         this.values = values
     }
 
-    ref fill(n: i64) -> i64 {
+    fill(n: i64) -> i64 {
         var values: Array<i64> = []
         this.values = values
 

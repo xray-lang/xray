@@ -1,5 +1,0 @@
-fn main() {
-    var value = 42
-    var moved = move value
-    print(moved)
-}

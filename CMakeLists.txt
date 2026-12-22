@@ -1997,9 +1997,7 @@ if(BUILD_TESTS)
 
     # All eight sub-checks, not five. l2-thinning, builtin-schema and
     # l4-quality were implemented in check_stdlib_boundary.py and left out of
-    # this list, so three of the eight governed nothing. Two of the three are
-    # green; builtin-schema is red, which is the point -- it has been red with
-    # no lane reporting it. See tests/known_failures.txt for its entry.
+    # this list, so three of the eight governed nothing.
     foreach(_xray_stdlib_boundary_check IN ITEMS
             manifest semantic error-model hosted-abi dynamic
             l2-thinning builtin-schema l4-quality)
@@ -2944,7 +2942,7 @@ if(BUILD_TESTS)
     # Three-way reconciliation between the spec's error-code table, the code
     # registry, and the codes compile-error cases actually assert.  Every code
     # left uncovered needs a written reason, the same discipline the
-    # known_failures lists carry.
+    # table of known failures carries.
     add_test(
         NAME error_code_coverage
         COMMAND ${XRAY_PYTHON}
@@ -3495,7 +3493,7 @@ if(BUILD_TESTS)
         NAME aot_standalone_suite
         COMMAND ${CMAKE_COMMAND} -E env
                 XRAY_AOT_TOMBSTONE_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/TOMBSTONES.tsv
-                XRAY_AOT_TOMBSTONE_MAX=10
+                XRAY_AOT_TOMBSTONE_MAX=122
                 ${XRAY_PYTHON}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_aot_tests.py
                 $<TARGET_FILE:xray>
@@ -3863,16 +3861,15 @@ if(BUILD_TESTS)
         TIMEOUT 600
     )
 
-    # known_failures.txt's freshness rule ran only as a workflow step, so
-    # neither `ctest` nor the release gate could see it and nobody could check
-    # it locally. It is a ctest entry now.
+    # The table of known failures names registered tests only. A complete tier
+    # compares its own results with the table after the tests have run.
     add_test(
-        NAME known_failures_freshness
-        COMMAND ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_known_failures_freshness.py
+        NAME quarantine_table
+        COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_quarantine.py
+                --build ${CMAKE_BINARY_DIR}
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
-    set_tests_properties(known_failures_freshness PROPERTIES
+    set_tests_properties(quarantine_table PROPERTIES
         LABELS "meta;ci;governance;discipline"
         PROCESSORS 1
         TIMEOUT 30

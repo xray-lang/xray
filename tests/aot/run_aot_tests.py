@@ -313,8 +313,8 @@ def tombstone_gate(tomb_file: Path, verdicts: list[CaseVerdict],
                    max_allowed: "int | None") -> int:
     """Fail-closed gate: exactly the tombstoned cases may fail.
 
-    Any other failure fails the gate; a tombstoned case that now passes is
-    reported so the inventory can be pruned. The size ceiling catches an
+    Any other failure fails the gate, and so does a tombstoned case that now
+    passes: the change that fixed it deletes its line. The size ceiling catches an
     inventory that grows instead of shrinking.
     """
     from xraytest import ratchet
@@ -342,6 +342,7 @@ def tombstone_gate(tomb_file: Path, verdicts: list[CaseVerdict],
         print("Unexpected (non-tombstoned) failures:")
         for name in verdict.new_failures:
             print(f"  - {name}")
+    if not verdict.ok:
         print("=== GATE: FAIL ===")
         return 1
     print("=== GATE: PASS (only tombstoned cases failed) ===")

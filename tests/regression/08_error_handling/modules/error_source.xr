@@ -1,16 +1,16 @@
 // Helper module for cross-module error propagation tests.
 
-enum MathErr { DivByZero }
-enum ValidationErr { Empty, TooLong { length: i64 } }
+export enum MathErr { DivByZero }
+export enum ValidationErr { Empty, TooLong { length: i64 } }
 
-export fn safe_div(a: i64, b: i64) -> i64 {
+export fn safe_div(a: i64, b: i64) throws(MathErr) -> i64 {
     if (b == 0) {
         throw MathErr.DivByZero
     }
     return a / b
 }
 
-export fn validate(s: string) -> string {
+export fn validate(s: string) throws(ValidationErr) -> string {
     if (s == "") {
         throw ValidationErr.Empty
     }

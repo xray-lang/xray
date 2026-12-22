@@ -409,7 +409,7 @@
       "original_source": "tests/diff/cases/semantics/oop/hashable_contract.xr",
       "preserved_model_input_lf_sha256": "565be502da48d3e7ff398ecc3dc41e38938af86aba7e53a2c882931a12bb9d6a",
       "current_source": "tests/diff/cases/semantics/oop/hashable_contract.xr",
-      "current_source_lf_sha256": "7fcc8fc949694e0a97f4ece39aa55618d29ce56585447d13385c57dbe706c7b5",
+      "current_source_lf_sha256": "b73122e4c02aa71684f3fe54a0f9f873934c24caef14e58e35957df06930442d",
       "scope": "INDEPENDENT_VALUE_MODEL_ONLY_NOT_PRODUCT_QUALIFICATION"
     },
     {

@@ -3,7 +3,7 @@
 
 The table lives at tests/known_temp_workarounds.md rather than under docs/,
 because docs/ is intentionally untracked; this file is a CI-enforced
-engineering contract, peer to tests/known_failures.txt.
+engineering contract, peer to tests/quarantine.txt.
 
 The check runs in both directions, and both are mandatory -- a one-way check
 lets rot accumulate on the side it does not look at:

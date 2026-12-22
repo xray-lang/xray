@@ -94,6 +94,25 @@ class RegressionCorpusRatchet(unittest.TestCase):
         self.assertIn("test(s) pass but are not recorded", output)
         self.assertEqual(self.baseline.read_bytes(), self.original)
 
+    def test_lost_tests_must_exist_and_return_to_the_baseline_when_they_pass(self) -> None:
+        lost = self.corpus / gate.LOST
+        header = "# Lost tests.\n"
+        lost.write_text(header + "gone.xr::case | refused\nfile.xr::case | refused\n", encoding="utf-8")
+        stable = self.entry("case.xr", [{"name": "stable", "status": "passed"}])
+        failing = [stable, self.entry("gone.xr", [{"name": "case", "status": "failed", "message": "x"}]),
+                   self.entry("file.xr", [], "refused")]
+        self.assertEqual(self.invoke(failing, update=False)[0], 0)
+        self.assertEqual(self.invoke(failing[:2], update=False)[0], 1)
+        fixed = [stable, self.entry("gone.xr", [{"name": "case", "status": "passed"}]), failing[2]]
+        self.assertEqual(self.invoke(fixed, update=False)[0], 1)
+        self.assertEqual(self.invoke(fixed, update=True)[0], 0)
+        self.assertEqual(lost.read_text(encoding="utf-8"), header + "file.xr::case | refused\n")
+        self.assertEqual(gate.read_baseline(self.baseline), ["case.xr::stable", "gone.xr::case"])
+        self.assertEqual(self.invoke(fixed, update=False)[0], 0)
+        for text in ("case.xr::stable | refused\n", "file.xr::case\n", "file.xr::case | a\n" * 2):
+            lost.write_text(text, encoding="utf-8")
+            self.assertEqual(self.invoke(fixed, update=False)[0], 1, text)
+
     def test_full_results_and_public_report_preserve_zero_test_files(self):
         entries = [self.entry("case.xr", [{"name": "stable", "status": "passed"}]),
                    self.entry("none.xr", []), self.entry("broken.xr", [], "source error")]
