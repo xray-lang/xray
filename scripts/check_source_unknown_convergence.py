@@ -52,12 +52,14 @@ SKIP_DIR_NAMES = {
     "tmp",
 }
 
+# A name before a colon, a value passed to a call and the named argument
+# `unknown:` are ordinary identifiers; only a type position counts.
 SOURCE_UNKNOWN_TYPE_RE = re.compile(
-    r"(?:['`]?unknown['`]?\s+(?:type|in type position)|"
+    r"(?:['`]unknown['`]\s+(?:type|in type position)|"
     r"(?:type position|payload type|type name|public unknown|source unknown).*\bunknown\b|"
     r"\b(?:Array|Task|Channel|Slice|Map|Set)<[^>\n]*\bunknown\b|"
     r"\b(?:Success|Failed)\(unknown\)|"
-    r"(?::|->|<|\()\s*unknown\b)"
+    r"(?<!\bunknown)(?::|->|<|\bfn\()\s*unknown\b(?!\s*:))"
 )
 REMOVED_UNKNOWN_DIAGNOSTIC_RE = re.compile(r"'unknown' type has been removed")
 UNKNOWN_IDENTIFIER_GUARD_RE = re.compile(

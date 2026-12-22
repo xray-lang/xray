@@ -67,7 +67,18 @@ class SourceUnknownInventoryTest(unittest.TestCase):
         self.assertIn(check, (ROOT / path).read_text(encoding="utf-8"))
         self.assertEqual(["UNKNOWN_IDENTIFIER_ALLOWED_GUARD"], classify_line(path, check))
         self.assertIn("SOURCE_UNKNOWN_TYPE_SURFACE", classify_line(path, "var x: unknown = 7"))
-        self.assertIn("SOURCE_UNKNOWN_TYPE_SURFACE", classify_line("tests/other.xr", check))
+        self.assertNotIn("SOURCE_UNKNOWN_TYPE_SURFACE", classify_line("tests/other.xr", check))
+
+    def test_only_type_positions_name_the_removed_type(self) -> None:
+        name = "unk" "nown"
+        for line in (f"fn read(x: {name}) {{}}", f"fn read() -> {name} {{}}", f"var f: fn({name})",
+                     f"var a: Array<{name}> = []"):
+            with self.subTest(line=line):
+                self.assertIn("SOURCE_UNKNOWN_TYPE_SURFACE", classify_line("tests/other.xr", line))
+        for line in (f"JSON.parse<T>({name}: policy, text: text)", f"relay(text: text, {name}: {name})",
+                     f"dispatch({name})", f"// The table refuses {name} types."):
+            with self.subTest(line=line):
+                self.assertNotIn("SOURCE_UNKNOWN_TYPE_SURFACE", classify_line("tests/other.xr", line))
 
     def test_runtime_unknown_output_fixture_is_not_live_source_type_surface(self) -> None:
         categories = classify_line(

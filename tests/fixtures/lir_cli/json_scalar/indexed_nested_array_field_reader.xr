@@ -18,6 +18,6 @@ export struct Packet {
 
 export fn defaultsUsed() -> i64 { return defaults }
 
-export fn parsePacket(text: string, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject) -> JSON.WithRest<Packet> {
-    return JSON.parseWithRest<Packet>(nestedUnknownFields: unknown, text: text)
+export fn parsePacket(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) -> JSON.WithRest<Packet> {
+    return JSON.parseWithRest<Packet>(nestedUnknownFields: policy, text: text)
 }

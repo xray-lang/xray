@@ -33,7 +33,7 @@ with Lease(Path(root), kind, int(priority), timeout=15, payload={'label':label})
 class Slots(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="xray-slot-test-")
-        self.root = Path(self.temporary.name)
+        self.root = Path(self.temporary.name).resolve()
         self.children = []
         self.child_logs = []
         self.environment = dict(os.environ, PYTHONPATH=str(SCRIPTS))

@@ -9020,7 +9020,7 @@ Ordinary entries follow the header; the error-signature numbers below are regist
 | `E0324` | `XR_ERR_TYPE_INVALID_OPERAND` | invalid operand type |
 | `E0325` | `XR_ERR_MAP_LITERAL_DUPLICATE_KEY` | Two statically determined explicit Map literal keys are equivalent |
 | `E0326` | `XR_ERR_COLLECTION_LITERAL_TYPES` | A context-free collection literal has incompatible element, key or value types |
-| `E0327` | `XR_ERR_NAMED_ARGUMENT_BINDING` | Invalid named argument binding: unknown, duplicate, order, rest or indirect call |
+| `E0327` | `XR_ERR_NAMED_ARGUMENT_BINDING` | Invalid named argument binding (unknown name, duplicate, order, rest or indirect call) |
 | `E0328` | `XR_ERR_ANALYZE_UNION_AMBIGUOUS` | a numeric literal fits several union members of its own numeric family; annotate the value with one member type (see §2.6) |
 | `E0329` | `XR_ERR_ANALYZE_UNION_CONVERSION` | implicit conversion between union types, including subset to superset; rebuild it with `match` (see §2.6) |
 

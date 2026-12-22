@@ -19,7 +19,7 @@ class RegressionCorpusRatchet(unittest.TestCase):
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory(prefix="xray_corpus_ratchet_test_")
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = Path(temporary.name).resolve()
         self.corpus = self.root / "corpus"
         self.corpus.mkdir()
         self.baseline = self.corpus / "xir_passing.txt"

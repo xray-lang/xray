@@ -39,7 +39,7 @@ class ProviderDeclarationTests(unittest.TestCase):
     def test_repository_inventory_has_every_private_leaf(self):
         from stdlibgen import parse_defs
         inventory = declaration_inventory(parse_defs(ROOT))
-        self.assertEqual(163, inventory["leaf_count"])
+        self.assertEqual(160, inventory["leaf_count"])
         private_symbols = {row["symbol"] for row in inventory["leaves"]}
         self.assertTrue({"os.__pipeOpen", "os.__processSpawn"} <= private_symbols)
         self.assertFalse({"sys.__pipeOpen", "sys.__processSpawn"} & private_symbols)

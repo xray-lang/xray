@@ -29,14 +29,14 @@ class PureFunctionSignatures(unittest.TestCase):
                           "throws(Base64Error): Array<u8>",
             },
             "parallel": {
-                "forEach": "(range: Range, body: fn(i64), options?: Options) "
+                "forEach": "(range: Range, body: nosuspend fn(i64), options?: Options) "
                            "throws(ParallelError): ()",
-                "map": "(range: Range, body: fn(i64) -> T, options?: Options) "
+                "map": "(range: Range, body: nosuspend fn(i64) -> T, options?: Options) "
                        "throws(ParallelError): Array<T>",
-                "mapInto": "(range: Range, output: ref Array<T>, body: fn(i64) -> T, "
+                "mapInto": "(range: Range, output: ref Array<T>, body: nosuspend fn(i64) -> T, "
                            "options?: Options) throws(ParallelError): ()",
-                "reduce": "(range: Range, initial: A, body: fn(i64) -> A, "
-                          "combine: fn(A, A) -> A, options?: Options) "
+                "reduce": "(range: Range, initial: A, body: nosuspend fn(i64) -> A, "
+                          "combine: nosuspend fn(A, A) -> A, options?: Options) "
                           "throws(ParallelError): A",
             },
         }
