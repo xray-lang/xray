@@ -97,8 +97,6 @@ def check_boundary(
                 for pattern in entry.get("private_native_sources", ())
                 for path in root.glob(str(pattern))
             ]
-            if entry.get("def_migration_complete"):
-                failures.append("native-provider module cannot declare migration complete")
             if entry.get("aot_helper_forbidden"):
                 failures.append("native-provider module cannot forbid its provider helper")
             if not private_sources:

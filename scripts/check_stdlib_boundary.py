@@ -225,37 +225,17 @@ def def_native_classes(root: Path) -> dict[str, set[str]]:
 
 
 def check_builtin_distribution(root: Path) -> list[str]:
-    """Keep provider-backed and source-only modules in their exact boundaries.
+    """Keep the former official packages in the library, loaded from source.
 
-    ws and http2 left this set once their connection layers became pure Xray:
-    they now have no core.def binding blocks and, like http, are loaded from
-    source alone. cluster and compress follow the same source-only path.
+    None of them has a core.def binding block: what crypto needs from the host
+    it declares as native functions in its own source.
     """
     errors: list[str] = []
-    expected = {"crypto"}
-    source_only = {"cluster", "compress", "http2"}
+    source_only = {"cluster", "compress", "crypto", "http2"}
     manifest = load_manifest(root)
-    names = set(manifest.by_name)
     core_def = (root / "stdlib/defs/core.def").read_text(encoding="utf-8")
     cmake = (root / "CMakeLists.txt").read_text(encoding="utf-8")
     binders = native_entry_binder_modules(root)
-    for name in sorted(expected):
-        if name not in names:
-            errors.append(f"built-in standard module {name}: missing boundary entry")
-        module_dir = root / "stdlib" / name
-        if not module_dir.is_dir():
-            errors.append(f"built-in standard module {name}: missing stdlib/{name}")
-        if not re.search(rf"^module\s+{re.escape(name)}\s*\{{", core_def, re.M):
-            errors.append(f"built-in standard module {name}: binding block missing from core.def")
-        if name not in binders:
-            errors.append(
-                f"built-in standard module {name}: no generated native-entry binder, so nothing "
-                f"binds its core.def block"
-            )
-        entry = manifest.by_name.get(name, {})
-        if entry.get("perf_suite") != f"stdlib/{name}":
-            errors.append(f"built-in standard module {name}: perf_suite must be stdlib/{name}")
-
     for name in sorted(source_only):
         entry = manifest.by_name.get(name, {})
         if not entry:
@@ -279,7 +259,7 @@ def check_builtin_distribution(root: Path) -> list[str]:
         "packages/official",
         "XR_PACKAGE_",
         "XR_OFFICIAL_PACKAGE",
-        *(f"xray/{name}" for name in sorted(expected | source_only)),
+        *(f"xray/{name}" for name in sorted(source_only)),
     )
     checked = {
         "CMakeLists.txt": cmake,
@@ -294,7 +274,7 @@ def check_builtin_distribution(root: Path) -> list[str]:
     # bytes. Scan their complete contents without discarding undecodable data.
     package_import = re.compile((
         r"(?m)^\s*import\s+(?:\{[^}\n]+\}\s+from\s+)?"
-        rf"(?:[\"'])?xray/(?:{'|'.join(sorted(expected | source_only))})\b"
+        rf"(?:[\"'])?xray/(?:{'|'.join(sorted(source_only))})\b"
     ).encode("ascii"))
     for base in ("stdlib", "tests"):
         for path in sorted((root / base).rglob("*.xr")):

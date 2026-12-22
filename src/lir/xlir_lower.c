@@ -3456,21 +3456,6 @@ static bool lower_host_release_paths(Lower *c, XrLirBlock block, XrLirValue *arg
     return true;
 }
 
-
-static bool lower_crypto_random_bytes(const Lower *c, uint32_t function) {
-    const XrXirModule *source = c->source;
-    return !source->functions[function].block_count &&
-        source->declarations->functions[function].native_callable == XR_NATIVE_CALLABLE_CRYPTO_FILL_RANDOM &&
-        xir_native_callable_verify(source, function) == XR_XIR_OK;
-}
-
-static bool lower_crypto_timing_equal(const Lower *c, uint32_t function) {
-    const XrXirModule *source = c->source;
-    return !source->functions[function].block_count &&
-        source->declarations->functions[function].native_callable == XR_NATIVE_CALLABLE_CRYPTO_TIMING_EQUAL &&
-        xir_native_callable_verify(source, function) == XR_XIR_OK;
-}
-
 static uint32_t lower_net_native(const Lower *c, uint32_t function) {
     const XrXirModule *source = c->source;
     uint32_t id = source->declarations->functions[function].native_callable;
@@ -3643,14 +3628,8 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             c->strict_utf8 = true;
             return true;
         }
-        if (lower_crypto_timing_equal(c, function)) {
-            c->module->needs_array_timing_equal = true;
-            c->arrays = true;
-            return true;
-        }
         uint32_t fields[2];
-        return lower_package_c_i64(c, function) || lower_crypto_random_bytes(c, function) ||
-            net || lower_mem_native(c, function) ||
+        return lower_package_c_i64(c, function) || net || lower_mem_native(c, function) ||
             lower_os_query(c, function) || lower_native_entry(c, function) ||
             lower_host_abi(c, function, fields) != XR_NATIVE_HOST_NONE ||
             lower_unsupported(c, "function without a scalar body");
@@ -7429,39 +7408,6 @@ static bool lower_strict_utf8_body(Lower *c, uint32_t index) {
         lower_build(c, xr_lir_set_terminator(c->module, failure, &thrown));
 }
 
-static bool lower_crypto_random_bytes_body(Lower *c, XrLirFunction function) {
-    XrLirBlock block = {0};
-    XrLirValue reference = {0};
-    XrLirInstruction fill = {.op=XR_LIR_CALL_INTRINSIC, .type=XR_LIR_UNIT, .operands=&reference, .source=lower_source(c),
-        .operand_count=1};
-    XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT};
-    return lower_build(c, xr_lir_array_mutator(c->module, XR_LIR_U8, XR_LIR_ARRAY_REF,
-               XR_LIR_ARRAY_OP_RANDOM_BYTES, &fill.intrinsic)) &&
-        lower_build(c, xr_lir_define_function(c->module, function)) &&
-        lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) &&
-        lower_build(c, xr_lir_set_entry(c->module, function, block)) &&
-        lower_build(c, xr_lir_function_parameter(c->module, function, 0, &reference)) &&
-        lower_build(c, xr_lir_emit_effect(c->module, block, &fill)) &&
-        lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
-}
-
-static bool lower_crypto_timing_equal_body(Lower *c, XrLirFunction function) {
-    XrLirBlock block = {0};
-    XrLirValue arguments[2] = {{0}}, result = {0};
-    XrLirInstruction compare = {.op=XR_LIR_CALL_INTRINSIC, .type=XR_LIR_I1, .source=lower_source(c),
-        .operand_count=2, .operands=arguments};
-    XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operand_count=1, .operands=&result};
-    return lower_build(c, xr_lir_array_operation(c->module,XR_LIR_U8,
-               XR_LIR_ARRAY_OP_TIMING_EQUAL,&compare.intrinsic)) &&
-        lower_build(c, xr_lir_define_function(c->module,function)) &&
-        lower_build(c, xr_lir_add_block(c->module,function,NULL,0,&block)) &&
-        lower_build(c, xr_lir_set_entry(c->module,function,block)) &&
-        lower_build(c, xr_lir_function_parameter(c->module,function,0,&arguments[0])) &&
-        lower_build(c, xr_lir_function_parameter(c->module,function,1,&arguments[1])) &&
-        lower_build(c, xr_lir_emit_value(c->module,block,&compare,&result)) &&
-        lower_build(c, xr_lir_set_terminator(c->module,block,&ret));
-}
-
 static bool lower_net_storage_body(Lower *c, uint32_t index, uint32_t id) {
     const XrXirFunction *body = &c->source->functions[index];
     const XrXirTypeNode *wrapper = xr_xir_type_node(c->source->types, body->parameters[0]);
@@ -7611,8 +7557,6 @@ static bool lower_host_function(Lower *c, uint32_t index) {
     if (memory) return lower_mem_body(c, index, memory);
     uint32_t net = lower_net_native(c, index);
     if (net) return lower_net_body(c, index, net);
-    if (lower_crypto_timing_equal(c,index)) return lower_crypto_timing_equal_body(c,c->functions[index]);
-    if (lower_crypto_random_bytes(c, index)) return lower_crypto_random_bytes_body(c, c->functions[index]);
     if (xir_strict_utf8_callable(c->source, index)) return lower_strict_utf8_body(c, index);
     if (lower_native_entry(c, index)) return true;
     uint32_t os_query = lower_os_query(c, index);

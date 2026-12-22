@@ -915,28 +915,6 @@ static XrtManagedStatus rbc_process_spawn(const XrRbcModule *module, XrRbcStack 
     output->bits = (uint64_t)xrt_native_process_spawn(&input, source);
     return XRT_MANAGED_OK;
 }
-/* The entry reads its arguments from window[1] on and answers in window[0]. */
-static XrtManagedStatus rbc_value_native_call(XrRbcStack *stack, RbcValueActivation *activation,
-    XrRbcValueAccess access, uint32_t source) {
-    const XrNativeEntry *entry = xr_native_entry(access.index);
-    XrRbcRegister window[XR_NATIVE_ENTRY_PARAMETERS + 2] = {{0}};
-    for (uint32_t p = 0; p < access.count; ++p) {
-        const uint32_t value = activation->code->arguments[access.first + p];
-        if (entry->parameters[p] == XR_NATIVE_VALUE_STRING) {
-            const XrtStringBacking *text = NULL;
-            XrtManagedStatus status = rbc_value_string_borrow(activation, value, &text);
-            if (status != XRT_MANAGED_OK) return status;
-            window[p + 1].array = (XrtManagedHeader *)&text->managed;
-        } else window[p + 1] = *rbc_value_register(stack, activation, value);
-    }
-    window[access.count + 1].bits = source;
-    if (!rbc_call_native_entry(access.index, window, source)) return XRT_MANAGED_ARGUMENT;
-    if (entry->result >= XR_NATIVE_VALUE_STRING)
-        return rbc_value_store_owner(activation, rbc_value_home(activation->code, access.result)->first_owner,
-            XRT_MANAGED_OK, window[0].array);
-    if (entry->result != XR_NATIVE_VALUE_UNIT) *rbc_value_register(stack, activation, access.result) = window[0];
-    return XRT_MANAGED_OK;
-}
 #include "xrbc_value_slice_boundary.inc.c"
 static void rbc_value_publication(void *context) {
     RbcValueActivation *activation=context;
@@ -1460,6 +1438,33 @@ static XrtManagedStatus rbc_value_state(const XrRbcModule *module,XrRbcStack *st
         if (status==XRT_MANAGED_OK) result->state_ref=cache;
     }
     return status;
+}
+/* The entry reads its arguments from window[1] on and answers in window[0]. */
+static XrtManagedStatus rbc_value_native_call(XrRbcStack *stack, RbcValueActivation *activation,
+    XrRbcValueAccess access, uint32_t source) {
+    const XrNativeEntry *entry = xr_native_entry(access.index);
+    XrRbcRegister window[XR_NATIVE_ENTRY_PARAMETERS + 2] = {{0}};
+    for (uint32_t p = 0; p < access.count; ++p) {
+        const uint32_t value = activation->code->arguments[access.first + p];
+        if (entry->parameters[p] == XR_NATIVE_VALUE_STRING) {
+            const XrtStringBacking *text = NULL;
+            XrtManagedStatus status = rbc_value_string_borrow(activation, value, &text);
+            if (status != XRT_MANAGED_OK) return status;
+            window[p + 1].array = (XrtManagedHeader *)&text->managed;
+        } else if (entry->parameters[p] == XR_NATIVE_VALUE_BYTES) {
+            const XrtManagedHeader *array = NULL;
+            XrtManagedStatus status = rbc_value_array_borrow(stack, activation, value, &array);
+            if (status != XRT_MANAGED_OK) return status;
+            window[p + 1].array = (XrtManagedHeader *)array;
+        } else window[p + 1] = *rbc_value_register(stack, activation, value);
+    }
+    window[access.count + 1].bits = source;
+    if (!rbc_call_native_entry(access.index, window, source)) return XRT_MANAGED_ARGUMENT;
+    if (entry->result >= XR_NATIVE_VALUE_STRING)
+        return rbc_value_store_owner(activation, rbc_value_home(activation->code, access.result)->first_owner,
+            XRT_MANAGED_OK, window[0].array);
+    if (entry->result != XR_NATIVE_VALUE_UNIT) *rbc_value_register(stack, activation, access.result) = window[0];
+    return XRT_MANAGED_OK;
 }
 #include "xrbc_value_callable_execute.inc.c"
 static XrtManagedStatus rbc_parallel_range(const XrRbcModule *, XrRbcStack *, RbcValueActivation *,

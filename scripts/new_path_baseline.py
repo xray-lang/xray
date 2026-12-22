@@ -1289,6 +1289,10 @@ def regex_compile_scale(args, root):
     text = original.decode("utf-8")
     if "__unicodePropId" not in text or "__unicodeHasProp" not in text:
         raise ValueError("The regex Unicode leaves changed. Update the compile fixture explicitly.")
+    # A user module declares no native functions, so its copy gets ordinary ones.
+    text, dropped = re.subn(r"(?m)^@native\(.*\n?fn __unicode\w+\(.*\n", "", text)
+    if dropped != 2:
+        raise ValueError("The regex native declarations changed. Update the compile fixture explicitly.")
     text = text.replace("__unicodePropId", "benchmarkUnicodePropId")
     text = text.replace("__unicodeHasProp", "benchmarkUnicodeHasProp")
     text += ("\n// Ordinary leaves for compilation-only inputs.\n"

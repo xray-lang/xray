@@ -190,7 +190,6 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
         # bypass the generic loader's boundary inventory.
         self.assertEqual(
             {
-                "crypto",
                 "io",
                 "mem",
                 "net",

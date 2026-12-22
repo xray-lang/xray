@@ -74,9 +74,6 @@ typedef struct XrtArrayItem {
 } XrtArrayItem;
 typedef enum XrtArrayUpdateKind {
     XRT_ARRAY_UPDATE_SET, XRT_ARRAY_UPDATE_PUSH,
-    /* Fill the logical elements of Array<u8> from the system CSPRNG.
-     * Use index zero and item.kind U8. The item value is unused. */
-    XRT_ARRAY_UPDATE_RANDOM_BYTES,
     /* Leave the binding's backing unshared with its elements unchanged. Use
      * index zero and the Array's item kind. The item value is unused. */
     XRT_ARRAY_UPDATE_UNSHARE,
@@ -185,10 +182,6 @@ XRAY_API XrtManagedHeader *xrt_native_array_repeat_bytes(const XrtManagedHeader 
 /* Both Arrays remain borrowed until return. Errors leave the result unchanged. */
 XRAY_API XrtManagedStatus xrt_native_array_equal(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, const XrtManagedHeader *, bool *equal, uint32_t source_id);
-/* Borrow two admitted Array<u8> values and compare their logical byte spans.
- * Failure leaves the output unchanged. No allocation or binding change. */
-XRAY_API XrtManagedStatus xrt_native_array_timing_equal(const XrtManagedHeader *,
-    const XrtManagedHeader *, bool *);
 /* String GET returns a synchronous borrow. On failure all reads and
  * updates leave the status on the current execution. */
 XRAY_API void xrt_native_array_get(const XrtManagedHeader *, XrtBackingArrayKind,

@@ -1212,6 +1212,8 @@ static bool rbc_process_spawn_access(const XrRbcModule *module, const XrRbcValue
 static bool rbc_value_native(const XrRbcModule *module, const XrRbcValueCode *code,
     const XrRbcFunction *function, uint32_t value, XrNativeValue kind, bool result) {
     return kind == XR_NATIVE_VALUE_STRING ? rbc_value_string(module, code, value, result) :
+        kind == XR_NATIVE_VALUE_BYTES ? rbc_value_array(module, code, value, result) &&
+            rbc_value_kind(module, code, value) == XRT_VALUE_ARRAY_U8 :
         rbc_value_scalar(code, function, value, XR_RBC_BITS);
 }
 

@@ -12,7 +12,6 @@
 #include <string.h>
 #include "xxir_nominal.h"
 #include "xxir_buffer_storage_auth.h"
-#include "xxir_crypto_auth.h"
 #include "xxir_mem_native.h"
 #include "xxir_task_aggregate_auth.h"
 #include "xxir_sys_native.h"
@@ -122,16 +121,18 @@ static inline bool xir_net_native_suspends(uint32_t id) {
         xir_net_udp_send(id) || xir_net_read_into(id);
 }
 
-static inline XrXirType xir_native_value_type(XrNativeValue value) {
-    return value == XR_NATIVE_VALUE_UNIT ? XR_XIR_UNIT : value == XR_NATIVE_VALUE_BOOL ? XR_XIR_BOOL :
-        value == XR_NATIVE_VALUE_I64 ? XR_XIR_I64 : value == XR_NATIVE_VALUE_F64 ? XR_XIR_F64 : XR_XIR_STRING;
+static inline bool xir_native_value_is(const XrXirTypes *types, XrNativeValue value, XrXirType type) {
+    if (value == XR_NATIVE_VALUE_BYTES)
+        return xr_xir_type_is_array(types, type) && xr_xir_array_element(types, type) == XR_XIR_U8;
+    return type == (value == XR_NATIVE_VALUE_UNIT ? XR_XIR_UNIT : value == XR_NATIVE_VALUE_BOOL ? XR_XIR_BOOL :
+        value == XR_NATIVE_VALUE_I64 ? XR_XIR_I64 : value == XR_NATIVE_VALUE_F64 ? XR_XIR_F64 : XR_XIR_STRING);
 }
-static inline bool xir_native_entry_types(const XrNativeEntry *entry, const XrXirType *parameters,
-    uint32_t count, XrXirType result, XrXirType error) {
+static inline bool xir_native_entry_types(const XrNativeEntry *entry, const XrXirTypes *types,
+    const XrXirType *parameters, uint32_t count, XrXirType result, XrXirType error) {
     if (count != entry->parameter_count || (count && !parameters) || error != XR_XIR_NEVER ||
-        result != xir_native_value_type(entry->result)) return false;
+        !xir_native_value_is(types, entry->result, result)) return false;
     for (uint32_t p = 0; p < count; ++p)
-        if (parameters[p] != xir_native_value_type(entry->parameters[p])) return false;
+        if (!xir_native_value_is(types, entry->parameters[p], parameters[p])) return false;
     return true;
 }
 /* Only the module and the function that carry the declaration own its number. */
@@ -149,7 +150,7 @@ static inline bool xir_native_entry_declared(const XrXirModule *module, uint32_t
 static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types,
     const XrXirType *parameters,uint32_t count,XrXirType result,XrXirType error) {
     const XrNativeEntry *entry = xr_native_entry(id);
-    if (entry) return xir_native_entry_types(entry, parameters, count, result, error);
+    if (entry) return xir_native_entry_types(entry, types, parameters, count, result, error);
     const XrNativeCallableDeclaration *canonical=xr_native_callable_by_id(id);
     if (xir_net_native_id(id)) {
         if (!canonical || canonical->owner || canonical->error_e_type || canonical->ctfe ||
@@ -242,29 +243,6 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
     if(xir_os_native_id(id))return xir_os_native_signature(id,types,parameters,count,result,error);
     if(xir_task_aggregate_native(id))return xir_task_aggregate_signature(id,types,parameters,count,result,error);
     if (xir_mem_native_id(id)) return xir_mem_native_signature(id,types,parameters,count,result,error);
-    if (id==XR_NATIVE_CALLABLE_CRYPTO_FILL_RANDOM || id==XR_NATIVE_CALLABLE_CRYPTO_TIMING_EQUAL) {
-        bool fill=id==XR_NATIVE_CALLABLE_CRYPTO_FILL_RANDOM;uint32_t required=fill?1u:2u;
-        if (!canonical || canonical->owner || canonical->error_e_type || canonical->ctfe ||
-            !canonical->namespace_id || strcmp(canonical->namespace_id,"crypto") ||
-            !canonical->source_path || strcmp(canonical->source_path,"stdlib/defs/core.def") ||
-            !canonical->member || strcmp(canonical->member->name,fill?"__fillRandomBytes":"__timingSafeEqualBytes") ||
-            strcmp(canonical->member->signature,fill?"(bytes: ref Array<u8>): ()":"(a: Array<u8>, b: Array<u8>): bool") ||
-            canonical->member->is_method || canonical->member->is_static || canonical->member->is_public ||
-            canonical->member->parameter_count!=required || !canonical->member->parameters ||
-            canonical->member->allocation!=(fill?XR_NATIVE_ALLOCATION_UNKNOWN:XR_NATIVE_ALLOCATION_NO_HEAP) ||
-            canonical->member->ownership!=XR_NATIVE_RESULT_OWNERSHIP_OWNED ||
-            strcmp(canonical->member->failures,"none") ||
-            canonical->member->result!=(fill?XR_NATIVE_TERM_UNIT:XR_NATIVE_TERM_BOOL) ||
-            count!=required || !parameters || result!=(fill?XR_XIR_UNIT:XR_XIR_BOOL) || error!=XR_XIR_NEVER) return false;
-        for(uint32_t p=0;p<count;++p) {
-            XrXirType type=parameters[p];
-            if(fill) { if(!xr_xir_type_is_cell(types,type))return false;type=xr_xir_cell_element(types,type); }
-            if(!xr_xir_type_is_array(types,type) || xr_xir_array_element(types,type)!=XR_XIR_U8 ||
-                canonical->member->parameters[p].type!=XR_NATIVE_TERM_ARRAY_U8 ||
-                canonical->member->parameters[p].optional || canonical->member->parameters[p].variadic) return false;
-        }
-        return true;
-    }
     if (id==XR_NATIVE_CALLABLE_STRING_FROM_UTF8_LOSSY) {
         const XrXirTypeNode *bytes=count==1 && parameters ? xr_xir_type_node(types,parameters[0]) : NULL;
         return canonical && canonical->owner && canonical->owner->id==XR_NATIVE_DECLARATION_STRING &&
@@ -342,8 +320,6 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
     if (id->native_callable==XR_NATIVE_CALLABLE_BUFFER_SLICE_MUT_BEGIN &&
         (function->parameter_count!=3 || !function->parameters ||
             !xir_mem_buffer_ref_scope(module,index,function->parameters[2]))) return XR_XIR_BAD_TYPE;
-    if ((id->native_callable==XR_NATIVE_CALLABLE_CRYPTO_FILL_RANDOM || id->native_callable==XR_NATIVE_CALLABLE_CRYPTO_TIMING_EQUAL) &&
-        !xir_crypto_scope(module->declarations,index)) return XR_XIR_BAD_TYPE;
     if (!xir_native_callable_identity(id) ||
         (module->generics && (module->generics[index].parameter_count || module->generics[index].argument_count)) || function->blocks ||
         function->block_count || function->instructions || function->instruction_count ||

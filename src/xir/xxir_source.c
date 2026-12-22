@@ -3918,7 +3918,6 @@ static bool source_resolved_identity(SourceContext *ctx, const XrModuleSpec *spe
 #include "xxir_source_declaration_storage.inc.c"
 #include "xxir_source_entry.inc.c"
 
-#include "xxir_source_crypto.inc.c"
 #include "xxir_source_sys.inc.c"
 #include "xxir_source_net.inc.c"
 #include "xxir_source_os.inc.c"
@@ -4039,13 +4038,6 @@ static bool collect_declarations(SourceContext *ctx) {
     if (count>UINT32_MAX-capacity) return source_fail(ctx,NULL,XR_XIR_OVERFLOW,"string producer capacity overflow");
     capacity+=count;
     for (uint32_t m=0;m<count;++m) {
-        if (!(m%64) && !source_request_poll(ctx,NULL)) return false;
-        if (!source_crypto_module(ctx,m) || source_owned_checked(&ctx->graph->specs[m])) continue;
-        uint32_t natives=(uint32_t)(sizeof(source_crypto_callables)/sizeof(*source_crypto_callables));
-        if(natives>UINT32_MAX-capacity)return source_fail(ctx,NULL,XR_XIR_OVERFLOW,"crypto callable capacity overflow");
-        capacity+=natives;
-    }
-    for (uint32_t m=0;m<count;++m) {
         if (!(m%64u) && !source_request_poll(ctx,NULL)) return false;
         if (!source_mem_module(ctx,m) || source_owned_checked(&ctx->graph->specs[m])) continue;
         uint32_t natives=(uint32_t)(sizeof(source_mem_callables)/sizeof(*source_mem_callables));
@@ -4164,7 +4156,7 @@ static bool collect_declarations(SourceContext *ctx) {
         for (SourceName *p = ctx->names[m]; p; p = p->next)
             if (p->kind == SOURCE_IMPORT && !source_import_selectors(ctx,p)) return false;
     }
-    return source_crypto_declare(ctx) && source_mem_declare(ctx) && source_sys_declare(ctx) &&
+    return source_mem_declare(ctx) && source_sys_declare(ctx) &&
         source_net_declare(ctx) && source_os_declare(ctx) && source_io_declare(ctx);
 }
 static bool source_parameter_promise(SourceContext *ctx, uint32_t function, uint32_t parameter) {

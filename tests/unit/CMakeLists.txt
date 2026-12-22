@@ -755,7 +755,6 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/xir/fixed_bytes.cmake)
 
 
 
-include(${CMAKE_CURRENT_SOURCE_DIR}/xir/crypto_native.cmake)
 
 include(${PROJECT_SOURCE_DIR}/tests/cli/csv_errors.cmake)
 

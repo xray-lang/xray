@@ -24,7 +24,7 @@ typedef enum XrLirArrayOperation {
     XR_LIR_ARRAY_OP_SET, XR_LIR_ARRAY_OP_PUSH, XR_LIR_ARRAY_OP_REPEAT,
     XR_LIR_ARRAY_OP_DISPLAY, XR_LIR_ARRAY_OP_CAPACITY, XR_LIR_ARRAY_OP_RESERVE,
     XR_LIR_ARRAY_OP_COPY_STRING_BYTES, XR_LIR_ARRAY_OP_WITH_CAPACITY,
-    XR_LIR_ARRAY_OP_RANDOM_BYTES, XR_LIR_ARRAY_OP_TIMING_EQUAL, XR_LIR_ARRAY_OP_TASK_FIRST, XR_LIR_ARRAY_OP_TASK_ALL_I64,
+    XR_LIR_ARRAY_OP_TASK_FIRST, XR_LIR_ARRAY_OP_TASK_ALL_I64,
     XR_LIR_ARRAY_OP_APPEND_BYTES, XR_LIR_ARRAY_OP_REPEAT_BYTES,
     XR_LIR_ARRAY_OP_REPLACE_BATCH /* Ownership event for PARALLEL_MAP_INTO. */
 } XrLirArrayOperation;
@@ -46,7 +46,7 @@ static inline bool xr_lir_class_array_set_element_supported(XrLirType element) {
 
 static inline bool xr_lir_array_binding_update(XrLirArrayOperation operation) {
     return operation == XR_LIR_ARRAY_OP_SET || operation == XR_LIR_ARRAY_OP_PUSH ||
-        operation == XR_LIR_ARRAY_OP_RANDOM_BYTES || operation == XR_LIR_ARRAY_OP_APPEND_BYTES;
+        operation == XR_LIR_ARRAY_OP_APPEND_BYTES;
 }
 
 typedef struct XrLirArrayIntrinsic {
@@ -83,8 +83,7 @@ XR_FUNC XrLirStatus xr_lir_array_operation(const XrLirModule *, XrLirType elemen
     XrLirArrayOperation, uint32_t *id);
 /* SET and PUSH have exact ARRAY_CELL and ARRAY_REF receiver signatures.
  * The operation query above selects ARRAY_CELL. This query selects either
- * mutable binding representation without reading or copying its current value.
- * RANDOM_BYTES takes one exact Array<u8> reference. */
+ * mutable binding representation without reading or copying its current value. */
 XR_FUNC XrLirStatus xr_lir_array_mutator(const XrLirModule *, XrLirType element,
     XrLirType receiver, XrLirArrayOperation, uint32_t *id);
 

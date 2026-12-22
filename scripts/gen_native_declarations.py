@@ -1997,42 +1997,6 @@ def render_callables(root, decoder, lossy, declarations):
             '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_' + allocation + ',',
             '    ' + c_string('allocation,retain,limit' if allocation == 'MAY_HEAP' else 'none') + ', XR_NATIVE_RESULT_OWNERSHIP_' + ownership + ', ' + (symbol + '_parameters' if params else 'NULL') + ', ' + str(len(params)) + ', XR_NATIVE_TERM_' + terms[result_text], '};']
         buffer_rows.append('    {' + str(identity) + ', NULL, &' + symbol + ', NULL, false, "mem", "stdlib/defs/core.def", FINGERPRINT}')
-    crypto_contracts = (
-        ('__fillRandomBytes', '(bytes: ref Array<u8>): ()', '1', 'v'),
-        ('__timingSafeEqualBytes', '(a: Array<u8>, b: Array<u8>): bool', '2', 'vv'),
-    )
-    for ordinal, (name, signature, count, arguments) in enumerate(crypto_contracts):
-        rows = [row for row in declarations if row.module == 'crypto' and row.name == name]
-        if len(rows) != 1 or (rows[0].signature, rows[0].argc, rows[0].arg_spec,
-                rows[0].visibility, rows[0].effect, rows[0].allocation) != (
-                signature, count, arguments, 'internal', 'nothrow', '' if ordinal == 0 else 'no_heap'):
-            raise ValueError('Crypto callable differs from its complete source contract: ' + name)
-        provider = rows[0].provider_declaration
-        if ordinal == 0:
-            if not provider or (provider.contract, provider.operation,
-                    tuple((p.type, p.mode, p.owner) for p in provider.logical.parameters),
-                    provider.logical.result_type, provider.logical.result_owner,
-                    provider.logical.error, provider.logical.panic, provider.logical.suspend,
-                    provider.logical.refusal, provider.logical.resources, provider.logical.effects,
-                    provider.logical.threads, provider.logical.reentry, provider.logical.callbacks,
-                    provider.logical.platforms, provider.logical.profiles,
-                    provider.host.adapter, provider.host.header, provider.host.symbol) != (
-                    'xray.runtime.provider.v1/entropy', 'xray.runtime.provider-operation.v1/entropy/fill-bytes',
-                    (('Array<u8>', 'ref', 'borrow'),), '()', 'trivial', 'none', 'none', 'never',
-                    'trap', (), ('io',), 'any', 'forbidden', 'none', ('linux', 'macos', 'windows'),
-                    ('hosted',), 'typed', 'execution/xr_random_provider.h', 'xr_random_provider_fill'):
-                raise ValueError('Entropy provider contract differs from its typed receiver')
-        elif provider is not None:
-            raise ValueError('Timing comparison must remain a no-heap core operation')
-        symbol = 'xr_native_crypto_' + str(ordinal)
-        params = [('bytes', 'ref Array<u8>')] if ordinal == 0 else [('a', 'Array<u8>'), ('b', 'Array<u8>')]
-        buffer_lines += ['static const XrNativeParameter ' + symbol + '_parameters[] = {']
-        buffer_lines += ['    {' + c_string(n) + ', ' + c_string(t) + ', XR_NATIVE_TERM_ARRAY_U8, false, false, false},' for n, t in params]
-        buffer_lines += ['};', 'static const XrNativeMemberDeclaration ' + symbol + ' = {',
-            '    ' + str(ordinal + 1) + ', ' + c_string(name) + ', ' + c_string(signature) + ', ' + c_string('()' if ordinal == 0 else 'bool') + ', 0, 0, XR_NATIVE_RECEIVER_READ,',
-            '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_' + ('UNKNOWN' if ordinal == 0 else 'NO_HEAP') + ',',
-            '    "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, ' + symbol + '_parameters, ' + count + ', XR_NATIVE_TERM_' + ('UNIT' if ordinal == 0 else 'BOOL'), '};']
-        buffer_rows.append('    {' + str(ordinal + 8) + ', NULL, &' + symbol + ', NULL, false, "crypto", "stdlib/defs/core.def", FINGERPRINT}')
     signal_lines, signal_rows = render_sys_signal(declarations)
     buffer_lines += signal_lines
     buffer_rows += signal_rows
@@ -2091,6 +2055,7 @@ NATIVE_VALUES = {
     'f64': ('F64', 'double ', 'double ', 'xr_rbc_float(window[%d].bits)', '.bits = xr_rbc_float_bits(%s)'),
     'string': ('STRING', 'const struct XrtStringBacking *', 'struct XrtManagedHeader *',
                '(const XrtStringBacking *)window[%d].string', '.string = %s'),
+    'Array<u8>': ('BYTES', 'const struct XrtManagedHeader *', 'struct XrtManagedHeader *', 'window[%d].array', '.array = %s'),
 }
 NATIVE_FLAGS = {'ctfe': 'XR_NATIVE_ENTRY_CTFE', 'counts_values': 'XR_NATIVE_ENTRY_COUNTS_VALUES',
                 'target': 'XR_NATIVE_ENTRY_TARGET'}

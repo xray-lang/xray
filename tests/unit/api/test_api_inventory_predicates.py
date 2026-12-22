@@ -61,7 +61,7 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
     def test_private_provider_inventory_keeps_source_denominator(self) -> None:
         data = inventory.build_inventory(ROOT)
         private = [row for row in data["items"] if row.get("internal")]
-        expected = {"crypto": 2, "io": 37, "mem": 19, "net": 37, "os": 24,
+        expected = {"io": 37, "mem": 19, "net": 37, "os": 24,
                     "sys": 8, "time": 1}
         self.assertEqual(sum(expected.values()), len(private))
         self.assertEqual(expected, {module: sum(row["namespace"] == module for row in private)

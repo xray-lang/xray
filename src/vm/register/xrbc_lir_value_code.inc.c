@@ -1159,10 +1159,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         if (!rbc_lir_value_arguments(c,i->operands,i->operand_count,&access.first)) return false;
         if (map ? map==XR_LIR_MAP_OP_SET || map==XR_LIR_MAP_OP_REMOVE || map==XR_LIR_MAP_OP_CLEAR :
             xr_lir_array_binding_update(shape.operation)) {
-            if (!map && shape.operation==XR_LIR_ARRAY_OP_RANDOM_BYTES) {
-                access.other=rbc_lir_callable_event(c,XR_LIR_OWNERSHIP_ARRAY_OPERATION,i->operands[0]);
-                if (!access.other) return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"random byte fill lost its common operation");
-            } else if (!map && !rbc_lir_array_local_metadata(c,&access,i->operands[0])) return false;
+            if (!map && !rbc_lir_array_local_metadata(c,&access,i->operands[0])) return false;
             if (map == XR_LIR_MAP_OP_SET || map == XR_LIR_MAP_OP_REMOVE) {
                 const XrtValueImage *image = xr_lir_value_image_view(c->literals->program->value_image);
                 access.source = rbc_local_map_binding_slot(image, c->homes, i->operands[0]);

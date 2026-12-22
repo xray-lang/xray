@@ -278,14 +278,6 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
     }
     const char *kind=c_array_kind(element);
     if (!kind) { c_error(c,XR_LIR_C_UNSUPPORTED,"Array element has no target receiver"); return; }
-    if (shape->operation == XR_LIR_ARRAY_OP_TIMING_EQUAL) {
-        c_text(c,"    { bool equal = false; XrtManagedStatus status = xrt_native_array_timing_equal(");
-        c_value(c,v->operands[0]); c_text(c,", "); c_value(c,v->operands[1]); c_text(c,", &equal);\n");
-        c_format(c,"      if (status != XRT_MANAGED_OK) xrt_fatal_managed(%s, status, UINT32_C(%" PRIu32 "));\n",
-            c_exec(c), source);
-        c_format(c,"      v%" PRIu32 " = equal; }\n",v->result);
-        return;
-    }
     if (shape->operation == XR_LIR_ARRAY_OP_CAPACITY) {
         c_format(c,"    v%" PRIu32 " = xrt_native_array_capacity(",v->result); c_value(c,v->operands[0]);
         c_format(c,", %s, UINT32_C(%" PRIu32 "));\n",kind,source);
@@ -345,19 +337,6 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
         c_value(c,v->operands[0]); c_text(c,", "); c_value(c,v->operands[1]);
         c_format(c,", UINT32_C(%" PRIu32 ")));\n",source);
         return;
-    case XR_LIR_ARRAY_OP_RANDOM_BYTES: {
-        const XrLirHomeBinding *binding = &c->homes->bindings[v->operands[0]];
-        if (element != XR_LIR_U8 || !binding->type) {
-            c_error(c, XR_LIR_C_INVALID_LIR, "random byte fill lost its exact Array reference");
-            return;
-        }
-        c_text(c, "    xrt_native_array_update_place(");
-        c_value(c, v->operands[0]);
-        c_format(c, ", XRT_BACKING_ARRAY_U8, "
-            "&(XrtArrayUpdate){.operation=XRT_ARRAY_UPDATE_RANDOM_BYTES,.item={.kind=XRT_BACKING_ARRAY_U8}}, "
-            "UINT32_C(%" PRIu32 "));\n", source);
-        return;
-    }
     case XR_LIR_ARRAY_OP_SET: case XR_LIR_ARRAY_OP_PUSH: {
         const XrLirHomeBinding *binding=&c->homes->bindings[v->operands[0]];
         if (!binding->type) {

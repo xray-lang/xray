@@ -16,7 +16,7 @@ add_library(xray_native_runtime_objects OBJECT xnative_output.c xnative_location
     xnative_class_array.c xnative_host_path.c xnative_host_file.c xnative_host_file_publish.c
     xnative_host_environment.c xnative_host_stat.c
     xnative_host_temp.c xnative_host_links.c xnative_host_directory.c xnative_host_pipe.c xnative_host_process.c
-    xnative_net_listener.c xnative_buffer_storage.c xnative_unicode.c xnative_overflow.c
+    xnative_net_listener.c xnative_buffer_storage.c xnative_unicode.c xnative_crypto.c xnative_overflow.c
     "${PROJECT_SOURCE_DIR}/src/base/xio_refusal.c"
     "${PROJECT_SOURCE_DIR}/src/base/xunicode.c"
     "${PROJECT_SOURCE_DIR}/src/os/os_net_resolve.c"

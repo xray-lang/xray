@@ -9,6 +9,8 @@ extern "C" {
 #endif
 struct XrtManagedHeader;
 struct XrtStringBacking;
+XRAY_API struct XrtManagedHeader *xrt_crypto_random_bytes(int64_t count, uint32_t source_id);
+XRAY_API bool xrt_crypto_timing_equal(const struct XrtManagedHeader *a, const struct XrtManagedHeader *b, uint32_t source_id);
 XRAY_API int64_t xrt_io_refusal(uint32_t source_id);
 XRAY_API double xrt_f64_sqrt(double x, uint32_t source_id);
 XRAY_API double xrt_f64_pow(double base, double exp, uint32_t source_id);

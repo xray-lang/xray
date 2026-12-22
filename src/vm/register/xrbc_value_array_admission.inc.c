@@ -435,19 +435,6 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
         return a.count == 2 && rbc_value_scalar(code,function,args[1],XR_RBC_BITS) &&
             rbc_value_inline_operand(module,code,function,a.result,element,true);
     }
-    if (a.index==XR_LIR_ARRAY_OP_RANDOM_BYTES) {
-        if (a.result || a.count!=1 || kind!=XRT_VALUE_ARRAY_U8 ||
-            !rbc_value_binding_valid(module,code,function,args[0]) ||
-            rbc_value_binding(code,args[0])->kind==XR_LIR_HOME_BINDING_LOCAL) return false;
-        const XrRbcCodeOwner *owner=xr_rbc_module_code_owner(module);
-        size_t ordinal=(size_t)(function-module->functions);
-        if (!owner || ordinal>=owner->function_count || !owner->value_codes || owner->value_codes[ordinal]!=code ||
-            !owner->value_homes || owner->value_homes[ordinal]!=code->homes || a.window!=UINT32_MAX ||
-            !a.other || a.other>code->homes->event_count || !code->homes->events) return false;
-        const XrLirHomeEvent *event=&code->homes->events[a.other-1];
-        return event->kind==XR_LIR_OWNERSHIP_ARRAY_OPERATION && event->operation==XR_LIR_ARRAY_OP_RANDOM_BYTES &&
-            event->source==args[0] && event->block && event->instruction;
-    }
     if (a.index==XR_LIR_ARRAY_OP_SET || a.index==XR_LIR_ARRAY_OP_PUSH) {
         if (a.result || a.count!=(a.index==XR_LIR_ARRAY_OP_SET ? 3u : 2u) ||
             !rbc_value_binding_valid(module,code,function,args[0]) || a.window!=UINT32_MAX || a.other) return false;
@@ -475,10 +462,6 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
         return a.count==3 && kind==XRT_VALUE_ARRAY_U8 &&
             rbc_value_scalar(code,function,args[1],XR_RBC_BITS) && rbc_value_scalar(code,function,args[2],XR_RBC_BITS) &&
             rbc_value_kind(module,code,a.result)==kind && rbc_value_array(module,code,a.result,true);
-    if (a.index==XR_LIR_ARRAY_OP_TIMING_EQUAL)
-        return a.count==2 && kind==XRT_VALUE_ARRAY_U8 &&
-            rbc_value_kind(module,code,args[1])==XRT_VALUE_ARRAY_U8 &&
-            rbc_value_array(module,code,args[1],false) && rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
     if (a.index==XR_LIR_ARRAY_OP_LEN || a.index==XR_LIR_ARRAY_OP_CAPACITY)
         return a.count==1 && rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
     if (a.index==XR_LIR_ARRAY_OP_DISPLAY) return a.count==1 && rbc_value_string(module,code,a.result,true);

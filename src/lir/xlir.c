@@ -325,14 +325,23 @@ XR_FUNC XrLirStatus xr_lir_literal_view(const XrLirModule *m, XrLirLiteral liter
 
 static XrLirType lir_native_value_type(XrNativeValue value) {
     return value == XR_NATIVE_VALUE_UNIT ? XR_LIR_UNIT : value == XR_NATIVE_VALUE_BOOL ? XR_LIR_I1 :
-        value == XR_NATIVE_VALUE_I64 ? XR_LIR_I64 : value == XR_NATIVE_VALUE_F64 ? XR_LIR_F64 : XR_LIR_STRING;
+        value == XR_NATIVE_VALUE_I64 ? XR_LIR_I64 : value == XR_NATIVE_VALUE_F64 ? XR_LIR_F64 :
+        value == XR_NATIVE_VALUE_STRING ? XR_LIR_STRING : XR_LIR_ARRAY;
+}
+static XrLirType lir_native_value_element(XrNativeValue value) {
+    return value == XR_NATIVE_VALUE_BYTES ? XR_LIR_U8 : XR_LIR_TYPE_INVALID;
+}
+XrLirType xr_lir_internal_native_result_element(const XrLirInstructionView *v) {
+    const XrNativeEntry *entry = v->bits <= UINT32_MAX ? xr_native_entry((uint32_t)v->bits) : NULL;
+    return entry ? lir_native_value_element(entry->result) : XR_LIR_TYPE_INVALID;
 }
 bool xr_lir_internal_native_call(const XrLirFunctionData *f, const XrLirInstructionView *v) {
     const XrNativeEntry *entry = v->bits <= UINT32_MAX ? xr_native_entry((uint32_t)v->bits) : NULL;
     if (!entry || !xr_native_entry_managed(entry) || v->operand_count != entry->parameter_count ||
         v->type != lir_native_value_type(entry->result)) return false;
     for (uint32_t p = 0; p < v->operand_count; ++p)
-        if (f->values[v->operands[p] - 1].type != lir_native_value_type(entry->parameters[p])) return false;
+        if (f->values[v->operands[p] - 1].type != lir_native_value_type(entry->parameters[p]) ||
+            f->values[v->operands[p] - 1].array_element != lir_native_value_element(entry->parameters[p])) return false;
     return true;
 }
 XR_FUNC bool xr_lir_external_signature(XrLirExternKind kind, uint32_t native_entry, const char *name,
