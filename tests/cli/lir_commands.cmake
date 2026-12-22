@@ -65,7 +65,8 @@ set_tests_properties(test_stdlib_data_seed_replay PROPERTIES TIMEOUT 140 LABELS 
 add_test(NAME test_lir_cli_array_native
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_array_native.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
-        --output ${PROJECT_BINARY_DIR}/lir-cli-array-native)
+        --output ${PROJECT_BINARY_DIR}/lir-cli-array-native
+        --budget-scale ${XR_TEST_TIMEOUT_SCALE})
 set_tests_properties(test_lir_cli_array_native PROPERTIES
     TIMEOUT 180 PROCESSORS 2 RUN_SERIAL TRUE LABELS "cli;lir;native;ownership")
 if(WIN32)
