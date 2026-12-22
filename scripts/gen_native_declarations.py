@@ -155,6 +155,12 @@ def simple_term(term, binder):
         binder = binder[0] if binder else ''
     if term == ('tuple', ()):
         return 'UNIT'
+    if term == ('name', 'Self', ()):
+        return 'SELF'
+    if term == ('nullable', ('name', 'Self', ())):
+        return 'NULLABLE_SELF'
+    if term == ('tuple', (('name', 'Self', ()), ('name', 'bool', ()))):
+        return 'SELF_OVERFLOW'
     if term == ('name', 'i64', ()):
         return 'I64'
     if term == ('nullable', ('name', 'i64', ())):
@@ -414,9 +420,6 @@ def parse_source(source, prelude):
         contracts = {'I64_PARSE': ('parse', '(text: string) throws(NumberParseError) -> i64'),
                      'I64_TRY_PARSE': ('tryParse', '(text: string) -> i64?'),
                      'INTEGER_ABS': ('abs', '() -> i64'),
-                     'INTEGER_WRAPPING_ADD': ('wrappingAdd', '(other: i64) -> i64'),
-                     'INTEGER_WRAPPING_SUB': ('wrappingSub', '(other: i64) -> i64'),
-                     'INTEGER_WRAPPING_MUL': ('wrappingMul', '(other: i64) -> i64'),
                      'INTEGER_TO_STRING': ('toString', '() -> string'),
                      'INTEGER_TO_HEX': ('toHex', '() -> string'),
                      'INTEGER_MIN': ('min', '(other: i64) -> i64'),
@@ -427,9 +430,10 @@ def parse_source(source, prelude):
                      'INTEGER_BYTESWAP': ('byteswap', '() -> i64'),
                      'INTEGER_ROTATE_LEFT': ('rotateLeft', '(n: i64) -> i64'),
                      'INTEGER_ROTATE_RIGHT': ('rotateRight', '(n: i64) -> i64')}
-        for base, kind in [('checked', 'CHECKED'), ('saturating', 'SATURATING')]:
-            for suffix, op in [('Add', 'ADD'), ('Sub', 'SUB'), ('Mul', 'MUL')]:
-                contracts['INTEGER_' + kind + '_' + op] = (base + suffix, '(other: i64) -> i64' + ('?' if base == 'checked' else ''))
+        for base, result in [('wrapping', 'Self'), ('saturating', 'Self'), ('checked', 'Self?'),
+                             ('overflowing', '(Self, bool)')]:
+            for op in ('Add', 'Sub', 'Mul'):
+                contracts['INTEGER_' + base.upper() + '_' + op.upper()] = (base + op, '(other: Self) -> ' + result)
         for base, op in [('add', 'ADD'), ('sub', 'SUB'), ('mul', 'MUL')]:
             contracts['INTEGER_' + op + '_OVERFLOWS'] = (base + 'Overflows', '(other: i64) -> bool')
         used = set()

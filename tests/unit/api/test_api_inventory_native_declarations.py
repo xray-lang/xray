@@ -264,7 +264,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
     def test_combined_container_and_scalar_owners(self) -> None:
         entries = inventory.collect_native_types(ROOT)
         cases = (("Map", 10, 13, "struct"), ("Set", 11, 15, "struct"),
-                 ("i64", 12, 26, "class"), ("f64", 13, 4, "class"),
+                 ("i64", 12, 29, "class"), ("f64", 13, 4, "class"),
                  ("bool", 14, 3, "class"), ("rune", 15, 6, "class"))
         for name, identity, member_count, kind in cases:
             with self.subTest(name=name):

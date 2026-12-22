@@ -185,9 +185,16 @@ static XrXirStatus query_call_signature(SourceQueryCopy *copy,const XrXirSourceC
             owner==XR_NATIVE_DECLARATION_STRING&&signature->owner_type.type==XR_XIR_STRING;
         if(owner==XR_NATIVE_DECLARATION_INTEGER) {
             XrXirType type=signature->owner_type.type;
-            receiver=source_integer_bit_operation(native->operation)&&xr_xir_type_is_integer(type)&&
-                signature->result.type==(source_bits_preserve_type(native->operation)?type:XR_XIR_I64)&&
-                (!signature->parameter_count||signature->parameters[0].type==XR_XIR_I64);
+            XrXirType result=signature->result.type,argument=XR_XIR_I64;
+            if(source_integer_own_operation(native->operation)) {
+                argument=type;
+                receiver=native->result==XR_NATIVE_TERM_SELF?result==type:
+                    native->result==XR_NATIVE_TERM_NULLABLE_SELF?xr_xir_nullable_element(view->types,result)==type:
+                    source_overflowing_type_of(view->types,result,type);
+            } else receiver=source_integer_bit_operation(native->operation)&&
+                result==(source_bits_preserve_type(native->operation)?type:XR_XIR_I64);
+            receiver=receiver&&xr_xir_type_is_integer(type)&&
+                (!signature->parameter_count||signature->parameters[0].type==argument);
         }
         if(!signature->owner_type.known||!receiver||
             (!!signature->parameter_flags!=!!signature->parameter_count))return XR_XIR_BAD_TYPE;

@@ -86,7 +86,9 @@ typedef enum XrNativeTypeTerm {
     XR_NATIVE_TERM_NET_CONN, XR_NATIVE_TERM_NET_LISTENER,
     XR_NATIVE_TERM_NULLABLE_NET_LISTENER_STORAGE, XR_NATIVE_TERM_NULLABLE_NET_CONN_STORAGE,
     XR_NATIVE_TERM_ATOMIC_BOOL, XR_NATIVE_TERM_TLS_CONTEXT_STORAGE, XR_NATIVE_TERM_NULLABLE_TLS_CONTEXT_STORAGE,
-    XR_NATIVE_TERM_RUNE
+    XR_NATIVE_TERM_RUNE,
+    /* The type of the receiver, an optional of it, and it paired with a bool. */
+    XR_NATIVE_TERM_SELF, XR_NATIVE_TERM_NULLABLE_SELF, XR_NATIVE_TERM_SELF_OVERFLOW
 } XrNativeTypeTerm;
 /* RESULT_VARIABLE and the callback terms require an admitted recipe's exact
  * signature. They never grant authority to an arbitrary unparsed signature. */
@@ -207,6 +209,9 @@ typedef enum XrNativeOperation {
     XR_NATIVE_OPERATION_I64_PARSE,
     XR_NATIVE_OPERATION_F64_PARSE,
     XR_NATIVE_OPERATION_BOOL_PARSE,
+    XR_NATIVE_OPERATION_INTEGER_OVERFLOWING_ADD,
+    XR_NATIVE_OPERATION_INTEGER_OVERFLOWING_SUB,
+    XR_NATIVE_OPERATION_INTEGER_OVERFLOWING_MUL,
     XR_NATIVE_OPERATION_COUNT
 } XrNativeOperation;
 typedef enum XrNativeAllocation {

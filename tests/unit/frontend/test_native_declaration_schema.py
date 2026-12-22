@@ -60,12 +60,12 @@ class NativeDeclarations(unittest.TestCase):
         header, members = schema.parse_source(source, self.prelude)
         self.assertEqual(header[:3], (12, 'i64', ()))
         executable = [m for m in members if m.operation != 'NONE']
-        self.assertEqual(len(executable), 25)
+        self.assertEqual(len(executable), 28)
         self.assertEqual(next(m for m in members if m.name == 'tryParse').operation, 'I64_TRY_PARSE')
         self.assertEqual([(m.operation, m.error) for m in members if m.name == 'parse'], [('I64_PARSE', 'NumberParseError')])
         self.assertTrue({m.name for m in members}.isdisjoint({'toF64', 'sqrt', 'pow'}))
         self.assertEqual(next(m for m in members if m.name == 'toBigInt').operation, 'NONE')
-        for changed in [source.replace('wrappingAdd(other: i64)', 'wrappingAdd(other: f64)'),
+        for changed in [source.replace('wrappingAdd(other: Self)', 'wrappingAdd(other: i64)'),
                         source.replace('abs() -> i64', 'abs() -> f64'),
                         source.replace('INTEGER_CHECKED_ADD allocation=may_heap', 'INTEGER_CHECKED_ADD allocation=no_heap'),
                         source.replace('INTEGER_ABS allocation=no_heap failures=none', 'INTEGER_ABS allocation=no_heap failures=limit'),
