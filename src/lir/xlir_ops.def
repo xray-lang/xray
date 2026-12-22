@@ -273,7 +273,7 @@ XR_LIR_OP(SLEEP_GUARD, "sleep_guard", -1)
 XR_LIR_OP(SLEEP_RAISE, "sleep_raise", 0)
 /* Borrow literal inputs. Only the normal edge receives a new task owner. */
 XR_LIR_OP(CHECKED_TASK_AGGREGATE, "checked_task_aggregate", -1)
-XR_LIR_OP(TASK_IS_MAIN, "task_is_main", 0)
+XR_LIR_OP(TASK_QUERY, "task_query", 0)
 XR_LIR_OP(CHANNEL_RECV_DISCARD_GUARD, "channel_recv_discard_guard", 1)
 XR_LIR_OP(TASK_AWAIT_DISCARD_GUARD, "task_await_discard_guard", 1)
 XR_LIR_OP(TASK_AWAIT_RAISE, "task_await_raise", 1)

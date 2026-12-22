@@ -53,6 +53,13 @@ XRAY_API bool xrt_native_task_cancel_masked(void) {
     return xrt_sched_cancel_masked(s);
 }
 
+XRAY_API uint8_t xrt_native_task_is_cancelled(void) {
+    const XrtTask *t = xrt_task_current(xrt_execution_tasks());
+    if (t && atomic_load_explicit(&t->cancel_requested, memory_order_acquire)) return true;
+    const XrtHostExecutionControl *host = xrt_execution_host_control();
+    return host && !host->current(host->context);
+}
+
 XRAY_API bool xrt_native_task_mask_cleanup(void) {
     XrtScheduler *s = xrt_execution_tasks();
     bool previous = xrt_sched_cancel_masked(s);

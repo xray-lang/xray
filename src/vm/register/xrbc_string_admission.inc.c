@@ -526,7 +526,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             if ((!v.c && s->state[v.b] != RBC_BITS) || !rbc_bits_destination(s,v.a)) return false;
             s->state[v.a] = RBC_BITS;
             break;
-        case XR_RBC_TEST_BEGIN_DEADLINE_UNWIND: case XR_RBC_TASK_IS_MAIN:
+        case XR_RBC_TEST_BEGIN_DEADLINE_UNWIND: case XR_RBC_TASK_QUERY:
         case XR_RBC_CONTEXT_CAPTURE:
             if (!rbc_bits_destination(s,v.a)) return false;
             s->state[v.a] = RBC_BITS;

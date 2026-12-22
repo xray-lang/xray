@@ -713,6 +713,7 @@ def render_task_identity(root):
         'static first(tasks: Array<Task<T, E>>) throws(E) -> T',
         'static timeout(task: Task<T, E>, milliseconds: i64) throws(E | Timeout) -> T',
         'static checkpoint()',
+        'static isCancelled() -> bool',
         'static isMain() -> bool',
         'static yieldNow()',
     ]
@@ -772,14 +773,14 @@ def render_task_identity(root):
             str(not private).lower(), str(not private).lower(),
             'XR_NATIVE_OPERATION_'+{'cancel':'TASK_CANCEL', 'poll':'TASK_POLL', 'awaitResult':'TASK_AWAIT_RESULT',
                 'all':'TASK_ALL','first':'TASK_FIRST','timeout':'TASK_TIMEOUT','checkpoint':'TASK_CHECKPOINT',
-                'isMain':'TASK_IS_MAIN','yieldNow':'TASK_YIELD'}.get(name,'NONE'),
-            'XR_NATIVE_ALLOCATION_NO_HEAP' if name in ('cancel', 'isMain') else 'XR_NATIVE_ALLOCATION_MAY_HEAP',
-            '"Never"' if name in ('cancel', 'isMain') else '"allocation,retain,limit,unsupported"' if private else '"allocation,retain,limit"',
+                'isCancelled':'TASK_IS_CANCELLED','isMain':'TASK_IS_MAIN','yieldNow':'TASK_YIELD'}.get(name,'NONE'),
+            'XR_NATIVE_ALLOCATION_NO_HEAP' if name in ('cancel', 'isCancelled', 'isMain') else 'XR_NATIVE_ALLOCATION_MAY_HEAP',
+            '"Never"' if name in ('cancel', 'isCancelled', 'isMain') else '"allocation,retain,limit,unsupported"' if private else '"allocation,retain,limit"',
             'XR_NATIVE_RESULT_OWNERSHIP_UNIT' if name in ('cancel', 'checkpoint', 'yieldNow') else 'XR_NATIVE_RESULT_OWNERSHIP_OWNED',
             params, str(len(parameters)),
             'XR_NATIVE_TERM_'+{'cancel':'UNIT', 'poll':'NULLABLE_TASK_RESULT', 'awaitResult':'TASK_RESULT',
                 '__allBegin':'TASK_ARRAY','__firstBegin':'TASK_ELEMENT','all':'ARRAY_ELEMENT','first':'ELEMENT','timeout':'ELEMENT',
-                'checkpoint':'UNIT','isMain':'BOOL','yieldNow':'UNIT'}[name]]) + '},')
+                'checkpoint':'UNIT','isCancelled':'BOOL','isMain':'BOOL','yieldNow':'UNIT'}[name]]) + '},')
     number, raw = rows[task_header]
     digest = hashlib.sha256(source.encode('utf-8')).digest()
     output += ['};', 'static const char *const xr_native_task_type_parameters[] = {"T", "E"};',

@@ -133,7 +133,7 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
         xr_rbc_entry_read(state, a);
         writes = true;
         break;
-    case XR_RBC_TEST_BEGIN_DEADLINE_UNWIND: case XR_RBC_TASK_IS_MAIN:
+    case XR_RBC_TEST_BEGIN_DEADLINE_UNWIND: case XR_RBC_TASK_QUERY:
     case XR_RBC_FAIL_STATUS:
     case XR_RBC_CONTEXT_CAPTURE:
         writes = true; break;

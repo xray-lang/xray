@@ -35,6 +35,11 @@
     "stdout": "done\n0\ndone\n1\ndone\n1\n",
     "stderr": ""
   },
+  "is_cancelled": {
+    "exit": 1,
+    "stdout": "false\nfalse\ntrue\ntrue\n3\ntrue\n",
+    "stderr": "[Uncaught Cancellation] at {source}:35:5-35:5\n"
+  },
   "unwind_sync_defer": {
     "exit": 1,
     "stdout": "kept-8\n4\n8\n5\n1\n2\n3\n4\n7\n5\n",

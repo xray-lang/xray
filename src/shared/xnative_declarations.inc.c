@@ -422,14 +422,15 @@ static const XrNativeMemberDeclaration xr_native_task_members[] = {
     {7, "first", "(tasks: Array<Task<T, E>>) throws(E) -> T", "T", 15, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_FIRST, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_task_parameters_6, 1, XR_NATIVE_TERM_ELEMENT},
     {8, "timeout", "(task: Task<T, E>, milliseconds: i64) throws(E | Timeout) -> T", "T", 16, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_TIMEOUT, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_task_parameters_7, 2, XR_NATIVE_TERM_ELEMENT},
     {9, "checkpoint", "()", "()", 17, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_CHECKPOINT, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_UNIT, NULL, 0, XR_NATIVE_TERM_UNIT},
-    {10, "isMain", "() -> bool", "bool", 18, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_IS_MAIN, XR_NATIVE_ALLOCATION_NO_HEAP, "Never", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_BOOL},
-    {11, "yieldNow", "()", "()", 19, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_YIELD, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_UNIT, NULL, 0, XR_NATIVE_TERM_UNIT},
+    {10, "isCancelled", "() -> bool", "bool", 18, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_IS_CANCELLED, XR_NATIVE_ALLOCATION_NO_HEAP, "Never", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_BOOL},
+    {11, "isMain", "() -> bool", "bool", 19, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_IS_MAIN, XR_NATIVE_ALLOCATION_NO_HEAP, "Never", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_BOOL},
+    {12, "yieldNow", "()", "()", 20, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_YIELD, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_UNIT, NULL, 0, XR_NATIVE_TERM_UNIT},
 };
 static const char *const xr_native_task_type_parameters[] = {"T", "E"};
 static const XrNativeTypeDeclaration xr_native_task = {
     5, XR_NATIVE_DECLARATION_IDENTITY, "Task", xr_native_task_type_parameters, 2,
-    "stdlib/types/coroutine.xr", "xray-native:prelude/Task", {{55, 239, 29, 86, 65, 208, 68, 25, 176, 196, 68, 42, 99, 122, 211, 171, 241, 150, 104, 252, 249, 1, 240, 21, 238, 4, 179, 84, 114, 65, 34, 202}},
-    8, 7, xr_native_task_members, 11
+    "stdlib/types/coroutine.xr", "xray-native:prelude/Task", {{225, 208, 210, 19, 238, 3, 240, 218, 230, 106, 57, 72, 35, 122, 30, 197, 127, 174, 176, 94, 251, 238, 182, 7, 232, 170, 102, 94, 140, 235, 38, 115}},
+    8, 7, xr_native_task_members, 12
 };
 static const XrNativeMemberDeclaration xr_native_thread_members[] = {
     {1, "done", ": bool", "bool", 7, 5, XR_NATIVE_RECEIVER_READ, false, false, true, true, XR_NATIVE_OPERATION_THREAD_DONE, XR_NATIVE_ALLOCATION_NO_HEAP, "Never", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_BOOL},

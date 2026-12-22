@@ -1014,8 +1014,8 @@ XR_RBC_CASE(CONTEXT_CAPTURE) {
     XR_RBC_REG(XR_RBC_A()) = xrt_sched_context_capture(stack->scheduler);
     XR_RBC_NEXT();
 }
-XR_RBC_CASE(TASK_IS_MAIN) {
-    XR_RBC_REG(XR_RBC_A()) = xrt_native_task_is_main();
+XR_RBC_CASE(TASK_QUERY) {
+    XR_RBC_REG(XR_RBC_A()) = XR_RBC_B() ? xrt_native_task_is_cancelled() : xrt_native_task_is_main();
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(TASK_CANCEL) {

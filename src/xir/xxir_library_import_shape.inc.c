@@ -115,7 +115,7 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
     case XR_XIR_WRITE_STREAM:
     case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP:
     case XR_XIR_CONTEXT_CAPTURE: case XR_XIR_CONTEXT_SPREAD:
-    case XR_XIR_TASK_IS_MAIN:
+    case XR_XIR_TASK_QUERY:
     case XR_XIR_CLOCK_NANOS:
     case XR_XIR_UTC_OFFSET_AT:
     case XR_XIR_TIMER_AFTER_MS:

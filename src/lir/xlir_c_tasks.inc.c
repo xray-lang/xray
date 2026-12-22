@@ -134,7 +134,7 @@ static bool c_task_points(XrLirOp op) {
         op == XR_LIR_HOST_PIPE_READ ||
         op == XR_LIR_HOST_PIPE_WRITE || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP ||
         op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
-        op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_IS_MAIN ||
+        op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_QUERY ||
         op == XR_LIR_THREAD_JOIN || op == XR_LIR_THREAD_DONE ||
         op == XR_LIR_CHANNEL_SEND_RAISE || op == XR_LIR_TEST_BEGIN_DEADLINE_UNWIND || op == XR_LIR_TEST_RAISE_DEADLINE ||
         op == XR_LIR_TASK_RELEASE || op == XR_LIR_TASK_UNWIND_RELEASE ||
@@ -3363,8 +3363,9 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_leave_pending(c, "    ");
         return;
     }
-    if (v->op == XR_LIR_TASK_IS_MAIN) {
-        c_format(c, "    v%" PRIu32 " = xrt_native_task_is_main();\n", v->result);
+    if (v->op == XR_LIR_TASK_QUERY) {
+        c_format(c, "    v%" PRIu32 " = %s();\n", v->result,
+            v->bits ? "xrt_native_task_is_cancelled" : "xrt_native_task_is_main");
         return;
     }
     uint32_t arg = v->operands[0];

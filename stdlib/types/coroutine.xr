@@ -15,6 +15,7 @@ class Task<T: Sendable, E: Error & Sendable = Never> {
     static first(tasks: Array<Task<T, E>>) throws(E) -> T
     static timeout(task: Task<T, E>, milliseconds: i64) throws(E | Timeout) -> T
     static checkpoint()
+    static isCancelled() -> bool
     static isMain() -> bool
     static yieldNow()
 }

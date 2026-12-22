@@ -6050,6 +6050,8 @@ Task publication and repeated observation require copyable, Sendable T and E. Th
 
 A synchronous call is never cancelled: a `nosuspend` function always returns, and the request waits for the next suspension point of its caller. A `defer` and the functions it calls mask the current task’s cancellation request, including across suspension during cleanup.
 
+`Task.isCancelled()` returns whether the current task was asked to cancel or its host withdrew the execution. It neither suspends nor delivers the cancellation, so a `nosuspend` function may call it, and it still returns `true` while a `defer` masks the request.
+
 Loop backedges are not cancellation checkpoints. Long loops may check `Task.isCancelled()` and finish cooperatively, or call `Task.checkpoint()` to allow scheduling and cancellation; `Task.yieldNow()` yields every time. Runtime heartbeat or watchdog observations do not change these language-level checkpoints; a cancellation request does not guarantee preemption of a non-suspending native/FFI call.
 
 ### 10.5 Channel
@@ -6858,7 +6860,7 @@ print(x is i64)                 // true
 
 ### 13.4 Coroutines
 
-Coroutine launch and single-task waiting are syntax, not global functions: `go`, `await`. Waiting on several tasks uses the library functions `Task.all`, `Task.first`, `Task.firstSuccess` and `Task.timeout`; yielding and cancellation checks use `Task.yieldNow()` and `Task.isCancelled()` (§10.3, §10.4, §10.10). For sleeping, use `time.sleep(ms)`.
+Coroutine launch and single-task waiting are syntax, not global functions: `go`, `await`. Waiting on several tasks uses the library functions `Task.all`, `Task.first`, `Task.firstSuccess` and `Task.timeout`; yielding and cancellation checks use `Task.yieldNow()`, `Task.checkpoint()` and `Task.isCancelled()` (§10.3, §10.4, §10.10). For sleeping, use `time.sleep(ms)`.
 
 ### 13.5 Program invariants
 

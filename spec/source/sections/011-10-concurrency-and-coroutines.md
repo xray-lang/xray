@@ -195,6 +195,8 @@ var outcome = t.awaitResult()
 
 同步调用不会被取消：`nosuspend` 函数总是返回，请求保留到调用者的下一个挂起点。执行 `defer` 及其调用的函数时屏蔽当前任务的取消请求，即使清理跨越挂起点也如此。
 
+`Task.isCancelled()` 返回当前任务是否已收到取消请求，或宿主是否已撤销本次执行。它不挂起、不送达取消，可以在 `nosuspend` 函数中调用；请求被 `defer` 屏蔽时照常返回 `true`。
+
 循环后向跳转不是取消检查点。长循环可以通过 `Task.isCancelled()` 主动检查并收尾，或插入 `Task.checkpoint()` 提供调度与取消机会；`Task.yieldNow()` 每次都让出。运行时心跳或看门狗的观测不改变这些语言级检查点；取消请求也不保证能抢占不挂起的 native/FFI 调用。
 
 ### 10.5 Channel
@@ -796,6 +798,8 @@ Task publication and repeated observation require copyable, Sendable T and E. Th
 `Task.checkpoint()` is a suspension point for long computations and cannot be called in a `nosuspend` function. With a pending cancellation request it starts cancellation unwinding from the original request location, even when it does not yield. Otherwise it yields only after the current task has run for a while and returns immediately in every other case. When it yields is an implementation property.
 
 A synchronous call is never cancelled: a `nosuspend` function always returns, and the request waits for the next suspension point of its caller. A `defer` and the functions it calls mask the current task’s cancellation request, including across suspension during cleanup.
+
+`Task.isCancelled()` returns whether the current task was asked to cancel or its host withdrew the execution. It neither suspends nor delivers the cancellation, so a `nosuspend` function may call it, and it still returns `true` while a `defer` masks the request.
 
 Loop backedges are not cancellation checkpoints. Long loops may check `Task.isCancelled()` and finish cooperatively, or call `Task.checkpoint()` to allow scheduling and cancellation; `Task.yieldNow()` yields every time. Runtime heartbeat or watchdog observations do not change these language-level checkpoints; a cancellation request does not guarantee preemption of a non-suspending native/FFI call.
 

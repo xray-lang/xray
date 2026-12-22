@@ -1264,7 +1264,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_RECV: case XR_XIR_CHANNEL_RECV_OR: case XR_XIR_CHANNEL_SELECT:
         case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP:
         case XR_XIR_CONTEXT_CAPTURE: case XR_XIR_CONTEXT_SPREAD:
-        case XR_XIR_TASK_POLL: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_IS_MAIN:
+        case XR_XIR_TASK_POLL: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_QUERY:
         case XR_XIR_SUSPEND:
         case XR_XIR_THREAD_JOIN: case XR_XIR_THREAD_DONE:
         case XR_XIR_TIMER_AFTER_MS: case XR_XIR_TASK_YIELD:
@@ -6785,8 +6785,9 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                 return lower_unsupported(c,"yield across a cleanup frontier");
             XrLirInstruction yield = {.op=XR_LIR_TASK_YIELD,.type=XR_LIR_UNIT,.source=lower_source(c)};
             if (!lower_build(c,xr_lir_emit_effect(c->module,f->blocks[b],&yield))) return false;
-        } else if (!handled && op->op == XR_XIR_TASK_IS_MAIN) {
-            XrLirInstruction query = {.op=XR_LIR_TASK_IS_MAIN, .type=XR_LIR_I1, .source=lower_call_point(c)};
+        } else if (!handled && op->op == XR_XIR_TASK_QUERY) {
+            XrLirInstruction query = {.op=XR_LIR_TASK_QUERY, .type=XR_LIR_I1,
+                .bits=(uint64_t)op->immediate, .source=lower_call_point(c)};
             if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &query, &f->values[result]))) return false;
         } else if (!handled && op->op == XR_XIR_TASK_POLL) {
             XrLirValue task;

@@ -6001,6 +6001,8 @@ var outcome = t.awaitResult()
 
 同步调用不会被取消：`nosuspend` 函数总是返回，请求保留到调用者的下一个挂起点。执行 `defer` 及其调用的函数时屏蔽当前任务的取消请求，即使清理跨越挂起点也如此。
 
+`Task.isCancelled()` 返回当前任务是否已收到取消请求，或宿主是否已撤销本次执行。它不挂起、不送达取消，可以在 `nosuspend` 函数中调用；请求被 `defer` 屏蔽时照常返回 `true`。
+
 循环后向跳转不是取消检查点。长循环可以通过 `Task.isCancelled()` 主动检查并收尾，或插入 `Task.checkpoint()` 提供调度与取消机会；`Task.yieldNow()` 每次都让出。运行时心跳或看门狗的观测不改变这些语言级检查点；取消请求也不保证能抢占不挂起的 native/FFI 调用。
 
 ### 10.5 Channel
@@ -6808,7 +6810,7 @@ print(x is i64)                 // true
 
 ### 13.4 协程
 
-协程启动和单任务等待是语法而不是全局函数：`go`、`await`。等待多个任务使用 `Task.all`、`Task.first`、`Task.firstSuccess`、`Task.timeout` 库函数，让出与取消检查使用 `Task.yieldNow()`、`Task.isCancelled()`（§10.3、§10.4、§10.10）。休眠使用 `time.sleep(ms)`。
+协程启动和单任务等待是语法而不是全局函数：`go`、`await`。等待多个任务使用 `Task.all`、`Task.first`、`Task.firstSuccess`、`Task.timeout` 库函数，让出与取消检查使用 `Task.yieldNow()`、`Task.checkpoint()`、`Task.isCancelled()`（§10.3、§10.4、§10.10）。休眠使用 `time.sleep(ms)`。
 
 ### 13.5 程序不变式
 

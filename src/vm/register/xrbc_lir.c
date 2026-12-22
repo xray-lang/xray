@@ -742,7 +742,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_CONTEXT_CAPTURE || i->op == XR_LIR_CONTEXT_SPREAD ||
         i->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || i->op == XR_LIR_TASK_GUARDED_I64 || i->op == XR_LIR_TASK_AWAIT_RAISE ||
         xr_lir_task_timeout(i->op) ||
-        i->op == XR_LIR_TASK_WAIT_RESULT || i->op == XR_LIR_TASK_AWAIT || i->op == XR_LIR_TASK_TRACK || i->op == XR_LIR_TASK_POLL || i->op == XR_LIR_TASK_CANCEL || i->op == XR_LIR_TEST_BEGIN_DEADLINE_UNWIND || i->op == XR_LIR_TEST_RAISE_DEADLINE || i->op == XR_LIR_TASK_RELEASE || i->op == XR_LIR_TASK_IS_MAIN ||
+        i->op == XR_LIR_TASK_WAIT_RESULT || i->op == XR_LIR_TASK_AWAIT || i->op == XR_LIR_TASK_TRACK || i->op == XR_LIR_TASK_POLL || i->op == XR_LIR_TASK_CANCEL || i->op == XR_LIR_TEST_BEGIN_DEADLINE_UNWIND || i->op == XR_LIR_TEST_RAISE_DEADLINE || i->op == XR_LIR_TASK_RELEASE || i->op == XR_LIR_TASK_QUERY ||
         i->op == XR_LIR_THREAD_JOIN || i->op == XR_LIR_THREAD_DONE ||
         i->op == XR_LIR_TASK_UNWIND_RELEASE || i->op == XR_LIR_MANAGED_FAILURE) return true;
     if (xr_lir_parallel_op(i->op) || rbc_lir_captured_cell_point(input, function, i)) return true;
@@ -1940,8 +1940,8 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c, XR_RBC_TEST_RAISE_DEADLINE, 0, 0, 0, 0);
     case XR_LIR_REPLACED_ERROR_LEAVE:
         return rbc_lir_emit(c, XR_RBC_REPLACED_ERROR_LEAVE, 0, 0, 0, 0);
-    case XR_LIR_TASK_IS_MAIN:
-        return rbc_lir_emit(c, XR_RBC_TASK_IS_MAIN, result, 0, 0, 0);
+    case XR_LIR_TASK_QUERY:
+        return rbc_lir_emit(c, XR_RBC_TASK_QUERY, result, (uint32_t)i->bits, 0, 0);
     case XR_LIR_CONTEXT_CAPTURE:
         return rbc_lir_emit(c, XR_RBC_CONTEXT_CAPTURE, result, 0, 0, 0);
     case XR_LIR_THREAD_DONE: case XR_LIR_THREAD_JOIN:

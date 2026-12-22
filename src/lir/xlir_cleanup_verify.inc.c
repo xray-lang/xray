@@ -182,7 +182,7 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
         return xr_lir_class_payload(m, op->type, NULL);
     case XR_LIR_VALUE_RETAIN: case XR_LIR_PARAMETER_ADOPT:
         return xr_lir_class_payload(m, op->type, NULL);
-    case XR_LIR_TEST_BEGIN_DEADLINE_UNWIND: case XR_LIR_TASK_IS_MAIN: return true;
+    case XR_LIR_TEST_BEGIN_DEADLINE_UNWIND: case XR_LIR_TASK_QUERY: return true;
     case XR_LIR_REPLACED_ERROR_ENTER: case XR_LIR_REPLACED_ERROR_LEAVE:
         /* Recording the error in flight runs no guest code. */
         return true;

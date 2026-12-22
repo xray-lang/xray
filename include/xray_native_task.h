@@ -247,6 +247,9 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_owned_status(XrtNativeTaskOwnedStar
     XrtTaskFrameDrop, uint32_t source_id, const char *name, uint32_t name_length);
 /* Main-domain submissions keep the same ownership as the ordinary forms. */
 XRAY_API uint8_t xrt_native_task_is_main(void);
+/* True once the running task was asked to cancel or its host withdrew, also
+ * while a cleanup masks the delivery. */
+XRAY_API uint8_t xrt_native_task_is_cancelled(void);
 /* True inside a pinned task, whose steps all run on one thread. */
 XRAY_API uint8_t xrt_native_task_is_pinned(void);
 XRAY_API XrtTaskHandle xrt_native_task_spawn_main_status(XrtNativeTaskWorker, const int64_t *, uint32_t count,

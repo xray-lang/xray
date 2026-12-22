@@ -31,6 +31,9 @@ static bool source_task_aggregate_type(SourceContext *ctx,AstNode *node,SourceVa
         return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"Task.all requires the not yet admitted Array<Unit> representation");
     return (!all||source_array_element_type(ctx,element,&element))&&source_task_type(ctx,node,element,error,result);
 }
+static bool source_task_query(const XrNativeMemberDeclaration *member) {
+    return member->operation==XR_NATIVE_OPERATION_TASK_IS_MAIN || member->operation==XR_NATIVE_OPERATION_TASK_IS_CANCELLED;
+}
 static bool source_task_aggregate_reference(SourceContext *ctx,AstNode *node,
     const XrNativeMemberDeclaration *member) {
     uint32_t declaration=0;
@@ -55,7 +58,7 @@ static bool source_task_aggregate_reference(SourceContext *ctx,AstNode *node,
         if(!symbol.name||!signature||(member->parameter_count && !parameter))return false;
         if(member->operation==XR_NATIVE_OPERATION_TASK_CHECKPOINT || member->operation==XR_NATIVE_OPERATION_TASK_YIELD)
             result=XR_XIR_UNIT;
-        if(member->operation==XR_NATIVE_OPERATION_TASK_IS_MAIN) result=XR_XIR_BOOL;
+        if(source_task_query(member)) result=XR_XIR_BOOL;
         if (member->parameter_count) *parameter=(XrXirSourceType){timeout?task:array,ctx->task_declaration,true};
         if(timeout)parameter[1]=(XrXirSourceType){XR_XIR_I64,0,true};
         if(!source_query_declare(ctx,&symbol,XR_XIR_SOURCE_MEMBER,ctx->task_declaration,
@@ -115,13 +118,15 @@ static bool source_task_aggregate_call(SourceContext *ctx,AstNode *node,SourceVa
         return source_task_aggregate_reference(ctx,call->callee,member) &&
             source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_TASK_YIELD,.type=XR_XIR_UNIT,.immediate=checkpoint},output);
     }
-    if(member&&member->operation==XR_NATIVE_OPERATION_TASK_IS_MAIN) {
+    if(member&&source_task_query(member)) {
+        const bool cancelled=member->operation==XR_NATIVE_OPERATION_TASK_IS_CANCELLED;
         if(!member->is_public || !member->is_static || !member->is_method || !member->lowered ||
             member->result!=XR_NATIVE_TERM_BOOL || member->parameter_count || call->arg_count ||
             call->type_arg_count || call->default_arg_count)
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task.isMain takes no arguments or type arguments");
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,cancelled ?
+                "Task.isCancelled takes no arguments or type arguments" : "Task.isMain takes no arguments or type arguments");
         return source_task_aggregate_reference(ctx,call->callee,member) &&
-            source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_TASK_IS_MAIN,.type=XR_XIR_BOOL},output);
+            source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_TASK_QUERY,.type=XR_XIR_BOOL,.immediate=cancelled},output);
     }
     if(member&&member->operation==XR_NATIVE_OPERATION_TASK_TIMEOUT)
         return source_task_timeout_call(ctx,node,member,output);

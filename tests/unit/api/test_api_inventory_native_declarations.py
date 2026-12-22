@@ -318,6 +318,7 @@ class TaskReceiverInventoryTest(unittest.TestCase):
             "first": "(tasks: Array<Task<T, E>>) throws(E): T",
             "timeout": "(task: Task<T, E>, milliseconds: i64) throws(E | Timeout): T",
             "checkpoint": "(): ()",
+            "isCancelled": "(): bool",
             "isMain": "(): bool",
             "yieldNow": "(): ()",
         }

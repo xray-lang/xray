@@ -1553,7 +1553,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&
         v->op != XR_LIR_STRING_HOLD && v->op != XR_LIR_CHANNEL_SELECT && v->op != XR_LIR_TASK_AWAIT_RAISE &&
         v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_TASK_POLL && v->op != XR_LIR_TASK_TRACK &&
-        v->op != XR_LIR_SLEEP && v->op != XR_LIR_SLEEP_GUARD &&
+        v->op != XR_LIR_SLEEP && v->op != XR_LIR_SLEEP_GUARD && v->op != XR_LIR_TASK_QUERY &&
         !xr_lir_await_landed(v) && !(v->op == XR_LIR_NULLABLE_UNWRAP && v->bits == XR_LIR_UNWRAP_PRESENT) && v->bits)
         goto invalid;
     if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_GO &&
@@ -1880,8 +1880,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (!xr_lir_task_handle(task) || v->type != result || v->bits != borrowed || v->edge_count) goto invalid;
         return XR_LIR_OK;
     }
-    if (v->op == XR_LIR_TEST_BEGIN_DEADLINE_UNWIND || v->op == XR_LIR_TASK_IS_MAIN) {
-        if (v->type != XR_LIR_I1 || v->edge_count ||
+    if (v->op == XR_LIR_TEST_BEGIN_DEADLINE_UNWIND || v->op == XR_LIR_TASK_QUERY) {
+        if (v->type != XR_LIR_I1 || v->edge_count || v->bits > 1 ||
             (v->op == XR_LIR_TEST_BEGIN_DEADLINE_UNWIND && (!f->test_deadline_guarded || !v->source.path_length))) goto invalid;
         return XR_LIR_OK;
     }

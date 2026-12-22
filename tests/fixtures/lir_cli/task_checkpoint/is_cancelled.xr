@@ -1,0 +1,40 @@
+// The query reports a request without delivering it, also in a function
+// that cannot suspend and while a cleanup masks the request.
+const (gate, input) = Channel<i64>(1)
+const (ready, start) = Channel<i64>(1)
+
+nosuspend fn sumUntilCancelled(limit: i64) -> i64 {
+    var sum = 0
+    var i = 1
+    while (i <= limit) {
+        sum = sum + i
+        if (Task.isCancelled() && sum >= 3) { return sum }
+        i = i + 1
+    }
+    return sum
+}
+fn waitInCleanup() {
+    defer {
+        ready.send(1)
+        input.recvOr(-1)
+        print(Task.isCancelled())
+    }
+    print(Task.isCancelled())
+}
+fn worker() {
+    defer { print(Task.isCancelled()) }
+    waitInCleanup()
+    print(Task.isCancelled())
+    print(sumUntilCancelled(100))
+    Task.checkpoint()
+    print("missed")
+}
+fn example() {
+    var task = go worker()
+    start.recv()
+    task.cancel()
+    gate.send(1)
+    await task
+}
+print(Task.isCancelled())
+example()
