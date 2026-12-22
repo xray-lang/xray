@@ -268,9 +268,8 @@ XR_VALUE_FORMAT_FUNCTION int xr_value_format_try_assert(XrValueFormatReader read
 }
 
 XR_VALUE_FORMAT_FUNCTION int xr_value_format_uncaught(XrValueFormatReader reader, XrValueFormatNode node,
-                                            XrValueFormatSink sink, int in_go, int color) {
-    return xr_value_format_label(sink, in_go ? "[Uncaught Error in go coroutine]"
-                                            : "[Uncaught Error]", color) &&
+                                            XrValueFormatSink sink, int color) {
+    return xr_value_format_label(sink, "[Uncaught Error]", color) &&
            xr_value_format_text(sink, " ") &&
            xr_value_format_value(reader, node, sink, 0) && xr_value_format_text(sink, "\n");
 }

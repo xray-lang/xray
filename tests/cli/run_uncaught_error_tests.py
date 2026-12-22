@@ -1,19 +1,13 @@
 #!/usr/bin/env python3
-"""An uncaught value-return error prints a diagnostic to stderr.
+"""An error nobody handles prints a diagnostic to stderr.
 
-Two wordings, and they must stay byte-identical across the VM and AOT:
+    [Uncaught Error] <value>                  - the top-level program, exit 1
+    [Unobserved Error] <task> at <location>   - a discarded task, exit unchanged
 
-    [Uncaught Error] <value>                  - the top-level program
-    [Uncaught Error in go coroutine] <value>  - a dropped fire-and-forget `go`
-
-This is a content gate, not a parity gate. The VM/AOT differential net in
-tests/diff cannot catch a regression here. The top-level shape regressed once
-already -- an elided root (a program that spawns nothing) runs on the native
-stack with no main coroutine and never reached run_finalize() where the report
-lives. The `go` shape exits 0 on BOTH backends: the diagnostic is the only
-observable difference, and stderr comparison is off by default
-(XRAY_DIFF_STDERR=0), so a backend that prints nothing still "agrees". Only an
-assertion on the actual text keeps either failure from going silent.
+This is a content gate, not a parity gate. A discarded task exits 0 on both
+executors and the diagnostic is the only observable difference, so two
+executors that both print nothing would still agree. Only an assertion on the
+text keeps that failure from going silent.
 
 Usage: run_uncaught_error_tests.py [xray_binary]
 """
@@ -37,14 +31,14 @@ from xraytest import platform, proc, workspace  # noqa: E402
 PROJECT_DIR = Path(__file__).resolve().parents[2]
 
 TOP_ERR = '[Uncaught Error] TopErr.Failed("top-level")'
-GO_ERR = '[Uncaught Error in go coroutine] GoErr.Failed("in-go")'
+GO_ERR = '[Unobserved Error] task #1 (fail), result 0 at '
+GO_SITE = 'in_go.xr:8:1'
 
-# An elided root spawns nothing, so it runs on the native stack with no main
-# coroutine -- the shape that regressed. The scheduled variant (a `go` forces a
-# main coroutine) takes the other finalization path, so both stay covered.
+# The first root spawns nothing. The second starts a task, so its error leaves
+# through the scheduler; both paths must report it.
 ELIDED = '''enum TopErr { Failed { reason: string } }
 
-fn run() {
+fn run() throws(TopErr) {
     throw TopErr.Failed { reason: "top-level" }
 }
 
@@ -54,7 +48,7 @@ run()
 
 SCHEDULED = '''enum TopErr { Failed { reason: string } }
 
-fn run() {
+fn run() throws(TopErr) {
     throw TopErr.Failed { reason: "top-level" }
 }
 
@@ -65,50 +59,55 @@ run()
 
 CAUGHT = '''enum TopErr { Failed { reason: string } }
 
-fn run() {
+fn run() throws(TopErr) {
     throw TopErr.Failed { reason: "top-level" }
 }
 
 try { run() } catch (e) { print("caught") }
 '''
 
-# No Task handle and no enclosing scope, so nothing is left to observe the
-# error. Both backends must report it, and both exit 0 -- the spawning program
-# itself completed normally.
+# The handle is discarded, so nothing is left to observe the error. The program
+# itself completes normally and exits 0.
 IN_GO = '''enum GoErr { Failed { reason: string } }
 
+fn fail() throws(GoErr) {
+    throw GoErr.Failed { reason: "in-go" }
+}
+
 print("before")
-go fn() { throw GoErr.Failed { reason: "in-go" } }()
+_ = go fail()
 '''
 
-# The two shapes that must stay SILENT. Both reach the same finalization path
-# with the same error, and only the observer differs -- they are what keeps the
-# report from being written as an unconditional print.
+# The two shapes that must stay silent: only the observer differs, so they keep
+# the report from being written as an unconditional print.
 #   (a) a Task handle: the error is delivered to whoever awaits it.
 OBSERVED = '''enum GoErr { Failed { reason: string } }
 
-fn fail() -> i64 {
+fn fail() throws(GoErr) -> i64 {
     throw GoErr.Failed { reason: "observed" }
-    return 0
 }
 
 var task = go fail()
 match (task.awaitResult()) {
-    TaskResult.Failed { error: err } => print("caught"),
+    TaskResult.Error { error: err } => print("caught"),
     _ => print("unexpected"),
 }
 '''
 
-#   (b) a parent scope: the scope collects the terminal state at scope exit.
-SCOPED = '''enum GoErr { Failed { reason: string } }
+#   (b) a parent scope: the scope rethrows the error to its own caller.
+SCOPED = '''enum GoErr { Failed }
 
-fn fail() {
-    throw GoErr.Failed { reason: "scoped" }
+fn fail() throws(GoErr) {
+    throw GoErr.Failed
 }
 
-scope {
-    go fail()
+fn group() throws(GoErr) {
+    scope {
+        go fail()
+    }
 }
+
+try { group() } catch (e) { print("caught") }
 print("after")
 '''
 
@@ -182,7 +181,7 @@ def main(argv: list[str]) -> int:
                   GO_ERR, vm["in_go"])
         rec.check("vm awaited go coroutine stays silent", 0, "caught", "",
                   vm["observed"])
-        rec.check("vm scoped go coroutine stays silent", 0, "after", "",
+        rec.check("vm scoped go coroutine stays silent", 0, "caught\nafter", "",
                   vm["scoped"])
 
         # A compiler rejection is a failed case, never evidence of toolchain absence.
@@ -190,7 +189,7 @@ def main(argv: list[str]) -> int:
             ("elided", "elided root reports uncaught error", 1, "before", TOP_ERR),
             ("in_go", "dropped go coroutine reports uncaught error", 0, "before", GO_ERR),
             ("observed", "awaited go coroutine stays silent", 0, "caught", ""),
-            ("scoped", "scoped go coroutine stays silent", 0, "after", ""),
+            ("scoped", "scoped go coroutine stays silent", 0, "caught\nafter", ""),
         ):
             native = build_native(rec, xray, sources[name],
                                   ws.path(platform.exe_name(f"{name}_native")), timeout)
@@ -199,6 +198,10 @@ def main(argv: list[str]) -> int:
             executed = proc.run([native], timeout=timeout)
             rec.check(f"aot {label}", status, output, diagnostic, executed)
             if name == "in_go":
+                if vm[name].stderr.decode("utf-8", "replace").rstrip().endswith(GO_SITE):
+                    rec.ok("the report names the go site")
+                else:
+                    rec.bad(f"FAIL: the report does not end with {GO_SITE}: {vm[name].stderr!r}")
                 if vm[name].stderr == executed.stderr:
                     rec.ok("vm and aot stderr are byte-identical")
                 else:

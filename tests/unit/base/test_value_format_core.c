@@ -95,7 +95,7 @@ TEST(value_format_preserves_typed_error_payload) {
     XrValueFormatReader reader = {NULL, read_fixture, child_fixture};
     FormatCapture capture = {.capacity = sizeof(capture.bytes)};
     XrValueFormatSink sink = {&capture, capture_bytes};
-    ASSERT_TRUE(xr_value_format_uncaught(reader, (XrValueFormatNode) {&root, 0}, sink, 0, 0));
+    ASSERT_TRUE(xr_value_format_uncaught(reader, (XrValueFormatNode) {&root, 0}, sink, 0));
     ASSERT_STR_EQ(capture.bytes,
         "[Uncaught Error] Failure.Failed(-9223372036854775808, 18446744073709551615, true, "
         "\"detail\", Nested.Empty)\n");
@@ -104,7 +104,7 @@ TEST(value_format_preserves_typed_error_payload) {
     ASSERT_STR_EQ(capture.bytes, "...");
     capture.size = 0;
     capture.capacity = 8;
-    ASSERT_FALSE(xr_value_format_uncaught(reader, (XrValueFormatNode) {&root, 0}, sink, 0, 0));
+    ASSERT_FALSE(xr_value_format_uncaught(reader, (XrValueFormatNode) {&root, 0}, sink, 0));
     ASSERT_EQ_INT(capture.size, 0);
     ASSERT_FALSE(xr_value_format_value(reader, (XrValueFormatNode) {NULL, 0}, sink, 0));
 }
@@ -136,7 +136,7 @@ TEST(value_format_names_are_spans_and_style_only_colors_labels) {
     FormatCapture capture = {.capacity = sizeof(capture.bytes)};
     XrValueFormatReader reader = {NULL, read_fixture, child_fixture};
     XrValueFormatSink sink = {&capture, capture_bytes};
-    ASSERT_TRUE(xr_value_format_uncaught(reader, (XrValueFormatNode){&value, 0}, sink, 0, 1));
+    ASSERT_TRUE(xr_value_format_uncaught(reader, (XrValueFormatNode){&value, 0}, sink, 1));
     const char expected[] = "\033[1;31m[Uncaught Error]\033[0m AB.C\0Z\n";
     ASSERT_EQ_INT(capture.size, sizeof(expected) - 1);
     ASSERT_TRUE(!memcmp(capture.bytes, expected, sizeof(expected) - 1));

@@ -1,13 +1,13 @@
 import parallel
 
-const ch: Channel<i64> = Channel<i64>(8)
+const (sender, receiver) = Channel<i64>(8)
 const hits = Atomic<i64>(0)
 
 parallel.forEach(0..4, (i) => {
-    var sent = ch.trySend(i)
-    var received = ch.tryRecv()
+    var sent = sender.trySend(i)
+    var received = receiver.tryRecv()
     hits.add(1, Ordering.Relaxed)
 }, parallel.Options(2))
 
-ch.close()
+sender.close()
 print(hits.load(Ordering.Relaxed))

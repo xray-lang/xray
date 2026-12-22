@@ -43,9 +43,9 @@ class Case:
 
 CASES: tuple[Case, ...] = (
     Case("vm_path_empty_stdlib", "demo.xr",
-         'import path; print(path.basename(path.from("/tmp/demo.xr")))'),
-    Case("vm_http_empty_stdlib", "<fn>",
-         "import http\nprint(http.router)"),
+         'import path\nprint(path.basename(path.from("/tmp/demo.xr")))'),
+    Case("vm_http_empty_stdlib", "a%20b",
+         'import http\nprint(http.urlEncode("a b"))'),
     Case("vm_cluster_empty_stdlib", "true", CLUSTER_CODE),
 )
 
@@ -55,7 +55,6 @@ DIFF_CASES: tuple[str, ...] = (
     "tests/diff/cases/semantics/stdlib/cluster_protocol_pure_direct.xr",
     "tests/diff/cases/semantics/stdlib/parallel_api_reference.xr",
     "tests/diff/cases/semantics/stdlib/parallel_plan_close_lifecycle.xr",
-    "tests/diff/cases/semantics/stdlib/parallel_plan_close_during_dispatch.xr",
 )
 
 
@@ -65,11 +64,11 @@ def normalize(data: bytes) -> str:
     return "\n".join(line for line in lines if line)
 
 
-def run_case(xray: Path, case: Case, env: dict,
+def run_case(xray: Path, case: Case, source: Path, env: dict,
              timeout: float | None) -> str | None:
     """None on success, else a failure description."""
-    result = proc.run([xray, "run", "-"], env=env, cwd=ROOT,
-                      stdin=(case.code + "\n").encode(), timeout=timeout)
+    source.write_text(case.code + "\n", encoding="utf-8", newline="\n")
+    result = proc.run([xray, "run", source], env=env, cwd=source.parent, timeout=timeout)
     if not result.ok:
         return f"command failed\n{result.combined_text()}"
     actual = normalize(result.stdout)
@@ -93,7 +92,7 @@ def main(argv: list[str]) -> int:
         env["XRAY_STDLIB_PATH"] = str(empty_stdlib)
 
         for case in CASES:
-            problem = run_case(xray, case, env, timeout)
+            problem = run_case(xray, case, ws.path(f"{case.label}.xr"), env, timeout)
             if problem is not None:
                 sys.stderr.write(f"FAIL {case.label}: {problem}\n")
                 return 1

@@ -55,7 +55,7 @@ def main(argv: list[str]) -> int:
     rejected = proc.run([xray, "run", "-"], cwd=PROJECT_DIR, stdin=source,
                         timeout=timeout)
     if (rejected.returncode != 1 or rejected.stdout or rejected.stderr !=
-            b"XR_RUN_6011: canonical run requires a file-backed source authority\n"):
+            b"xray run: an exact .xr source path is required\n"):
         sys.stderr.write("FAIL run_stdin: expected file-authority rejection\n"
                          f"{rejected.combined_text()}\n")
         return 1

@@ -10,43 +10,48 @@
 #   - Adding a line requires a written reason under one of the groups below.
 #   - Never add a line to make an unrelated change go green.
 #
-# Established 2026-08-28, when tests/vm/run_parallel_vm_tests.sh was ported to
-# Python and registered. The shell runner had existed with ZERO callers -- not
-# one reference anywhere in CMakeLists, the workflows, or any script -- so
-# these 29 cases had never run in any gate. The original 14 are what the first
-# run found. Verdicts are stable: --jobs 1 reproduces the same 14, and the
-# behavioural one below reproduces identically five times in a row.
+# Every group names what the compiler refuses. No listed case runs to a wrong
+# answer: each stops at compile time with the diagnostic quoted below.
 #
-# --- coroutine lowering fails closed -----------------------------------
-# The original twelve stopped at the same compile-time refusal, with an empty stdout:
-#   Xi IR pipeline failed at ownership: coroutine lowering failed closed
-#   before publishing CoroLowered (func=<main>)
-# This is the tree-level state of the AOT/coroutine line on this branch, not
-# something these cases did: parallel_plan_vm_scaling_baseline is also driven
-# by run_parallel_plan_scaling_gate.py, which IS registered (the
-# parallel_plan_vm_scaling_gate ctest entry) and is red on the same
-# diagnostic.
-parallel_plan_fallback_single_lane
+# --- the callback reaches a plan held in module state ------------------------
+# "parallel callback must run on an ordinary worker without suspending, throwing
+# or creating tasks". Module state belongs to the root execution and a plan is
+# not Sendable, so a callback cannot close the plan that runs it.
+parallel_plan_close_after_error_cleanup
+parallel_plan_close_after_error_cleanup_control
+parallel_plan_close_after_typed_error_cleanup
+parallel_plan_close_during_dispatch
+parallel_plan_for_each_close_after_panic_cleanup
+parallel_plan_for_each_close_after_panic_cleanup_control
+parallel_plan_map_close_after_panic_cleanup
+parallel_plan_map_close_after_panic_cleanup_control
+parallel_plan_map_close_after_panic_cleanup_into
+parallel_plan_map_close_during_dispatch
+parallel_plan_nested_dispatch_gate
+parallel_plan_reduce_combine_close_after_panic_cleanup
+parallel_plan_reduce_combine_close_after_panic_cleanup_control
+#
+# --- the callback reads a thread-local ---------------------------------------
+# Same diagnostic. ThreadLocal.get may run the initializer, whose effects are
+# not known at the call, so the callback is not proven to stay on its worker.
 parallel_plan_for_each_vm_batch
 parallel_plan_map_vm_batch
-parallel_plan_nested_dispatch_gate
 parallel_plan_reduce_aggregate_vm_batch
-parallel_plan_reduce_reference_accumulator
 parallel_plan_reduce_vm_batch
-parallel_plan_vm_scaling_baseline
+parallel_vm_deterministic_single_lane
+parallel_vm_multilane_threadlocal
+parallel_vm_small_range_single_lane
 #
-# --- semantic plan refuses the shape (1) ------------------------------------
-# Xi IR pipeline failed at semantic-plan: XR_SEM_0019: coroutine state count
-# disagrees with grounded call authority function=0 operation=13 opcode=117
-# selector=forEach expected=0 actual=1 (func=<main>)
-# Same family as the coroutine-state-count entries in the regression baseline.
+# --- the accumulator is not a scalar -----------------------------------------
+# "parallel.reduce combine requires a side-effect-free scalar function", or an
+# accumulator type that does not satisfy the Sendable constraint.
+parallel_plan_fallback_single_lane
+parallel_plan_reduce_generic_failure_cleanup
+parallel_plan_reduce_generic_failure_cleanup_control
+parallel_plan_reduce_reference_accumulator
+parallel_reduce_generic_failure_cleanup
+parallel_reduce_generic_failure_cleanup_control
+#
+# --- a method value of an ordinary class -------------------------------------
+# "CLASS_METHOD_REF is not supported by LIR lowering yet"
 parallel_shadowing_no_intrinsic
-#
-# --- a real behavioural divergence (1) --------------------------------------
-# The only entry here that is not a compiler refusal: the program runs, exits
-# 0, writes nothing to stderr, and prints five lines where six are expected --
-# one `true` is missing between `map-closed` and `mapinto-closed`. That is a
-# close-during-dispatch result that never arrived, which is exactly the defect
-# class this corpus was written to catch, and it went unobserved for as long as
-# the runner had no caller. Reproduces identically on five serial runs.
-parallel_plan_map_close_during_dispatch

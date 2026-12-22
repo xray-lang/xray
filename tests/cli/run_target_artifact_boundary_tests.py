@@ -35,7 +35,7 @@ def require_source_boundary(
 ) -> None:
     require(result.returncode != 0, message, result.stdout)
     require(
-        "XR_RUN_6013: canonical run accepts only an exact '.xr' source path"
+        "xray run: an exact .xr source path is required"
         in result.stdout,
         f"{message} stops at the exact source boundary",
         result.stdout,
@@ -85,10 +85,7 @@ def main() -> int:
         malformed = run([str(binary), "run", str(malformed_source)])
         require(malformed.returncode != 0, "malformed .xr source is rejected", malformed.stdout)
         require(
-            malformed.stdout.startswith(
-                "XR_RUN_6001: source build failed "
-                "(stage=4 status=source-rejected): module graph build failed\n"
-            ),
+            malformed.stdout.endswith("malformed.xr:1:8: error: source text contains an embedded NUL\n"),
             "malformed .xr source fails in the shared source owner",
             malformed.stdout,
         )
@@ -107,7 +104,7 @@ def main() -> int:
             ("--trace", []),
             ("--workers", ["2"]),
         ):
-            retired = run([str(binary), "run", str(source), option, *values])
+            retired = run([str(binary), "run", option, *values, str(source)])
             require(retired.returncode != 0, f"retired option {option} is rejected", retired.stdout)
             require(
                 f"unknown option '{option}'" in retired.stdout,

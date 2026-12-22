@@ -2123,7 +2123,7 @@ XR_FUNC bool xrt_try_assert_format(const XrtTryAssertFailure *failure, const XrV
 }
 XR_FUNC bool xrt_uncaught_error_format(const XrtErrorSnapshot *failure, const XrValueFormatSink *sink) {
     XrValueFormatReader reader={failure,error_snapshot_read,error_snapshot_child};
-    return failure && sink && xr_value_format_uncaught(reader,(XrValueFormatNode){failure,0},*sink,0,0);
+    return failure && sink && xr_value_format_uncaught(reader,(XrValueFormatNode){failure,0},*sink,0);
 }
 XR_FUNC bool xrt_replaced_error_format(const XrtErrorSnapshot *error, const XrValueFormatSink *sink) {
     XrValueFormatReader reader={error,error_snapshot_read,error_snapshot_child};

@@ -49,7 +49,7 @@ def main() -> int:
     work = home / 'work'
     work.mkdir()
     relocated = home / 'bin' / binary.name
-    shutil.copyfile(binary, relocated)
+    shutil.copy(binary, relocated)
     hello = work / 'hello.xr'
     hello.write_bytes(b'print("hello")\n')
     candidates = [home / 'stdlib', home / 'lib' / 'xray' / 'stdlib', work / 'stdlib']
