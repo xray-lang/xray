@@ -1696,10 +1696,10 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
     SourceName *target,SourceExpectedType result_context,SourceValue *value) {
     /* A governed host fact answers its private callable from the declared
      * compilation target, so no body or runtime entry exists for the call. */
-    const XrNativeTargetFact *fact = xr_native_target_fact(ctx->identities[target->index].native_callable);
-    if (fact) {
+    const XrNativeEntry *fact = xr_native_entry(ctx->identities[target->index].native_callable);
+    if (fact && (fact->flags & XR_NATIVE_ENTRY_TARGET)) {
         bool matches = false;
-        if (!xr_target_fact_matches(&ctx->target, (XrTargetFact){fact->query, fact->value}, &matches))
+        if (!xr_target_fact_matches(&ctx->target, fact->target, &matches))
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "host fact has no admitted target query");
         AstNode *reference=node->type==AST_CALL_EXPR?node->as.call_expr.callee:node;
         if (!source_query_reference(ctx,reference,binding,target,XR_XIR_SOURCE_CALL)) return false;
@@ -3793,10 +3793,12 @@ static bool source_native_declaration(SourceContext *ctx, AstNode *node, XrXirFu
         xr_function_is_unsafe(decl->modifiers) || xr_function_is_nosuspend(decl->modifiers))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE,
             "a @native function is private and has no other attribute, modifier or default value");
-    identity->native_callable = xr_native_entry_find(decl->native->str_arg);
+    const XrXirSourceModule *module = &ctx->modules[ctx->module];
+    identity->native_callable = xr_native_entry_declaration(module->name, module->name_length, decl->name);
     identity->promises |= XR_XIR_FUNCTION_NO_SUSPEND;
     const XrNativeEntry *entry = xr_native_entry(identity->native_callable);
-    return (entry && entry->flags == decl->native->native_flags) || source_fail(ctx, node, XR_XIR_BAD_TYPE,
+    return (entry && entry->flags == decl->native->native_flags &&
+        source_text_same(ctx, node, decl->native->str_arg, entry->symbol)) || source_fail(ctx, node, XR_XIR_BAD_TYPE,
         "@native declaration differs from the generated native registry");
 }
 
@@ -3916,11 +3918,9 @@ static bool source_resolved_identity(SourceContext *ctx, const XrModuleSpec *spe
 #include "xxir_source_declaration_storage.inc.c"
 #include "xxir_source_entry.inc.c"
 
-#include "xxir_source_unicode.inc.c"
 #include "xxir_source_crypto.inc.c"
 #include "xxir_source_sys.inc.c"
 #include "xxir_source_net.inc.c"
-#include "xxir_source_path_native.inc.c"
 #include "xxir_source_os.inc.c"
 #include "xxir_source_io.inc.c"
 #include "xxir_source_internal_storage.inc.c"
@@ -4038,11 +4038,6 @@ static bool collect_declarations(SourceContext *ctx) {
     capacity+=count;
     if (count>UINT32_MAX-capacity) return source_fail(ctx,NULL,XR_XIR_OVERFLOW,"string producer capacity overflow");
     capacity+=count;
-    for (uint32_t m=0;m<count;++m) if (source_unicode_module(ctx,m) && !source_owned_checked(&ctx->graph->specs[m])) {
-        uint32_t natives=(uint32_t)(sizeof(source_unicode_callables)/sizeof(*source_unicode_callables));
-        if (natives>UINT32_MAX-capacity) return source_fail(ctx,NULL,XR_XIR_OVERFLOW,"native callable capacity overflow");
-        capacity+=natives;
-    }
     for (uint32_t m=0;m<count;++m) {
         if (!(m%64) && !source_request_poll(ctx,NULL)) return false;
         if (!source_crypto_module(ctx,m) || source_owned_checked(&ctx->graph->specs[m])) continue;
@@ -4076,13 +4071,6 @@ static bool collect_declarations(SourceContext *ctx) {
         if(!source_io_module(ctx,m) || source_owned_checked(&ctx->graph->specs[m]))continue;
         uint32_t natives=(uint32_t)(sizeof(xir_io_native_contracts)/sizeof(*xir_io_native_contracts));
         if(natives>UINT32_MAX-capacity)return source_fail(ctx,NULL,XR_XIR_OVERFLOW,"io native callable capacity overflow");
-        capacity+=natives;
-    }
-    for(uint32_t m=0;m<count;++m) {
-        if(!source_request_poll(ctx,NULL))return false;
-        if(!source_path_native_module(ctx,m)||source_owned_checked(&ctx->graph->specs[m]))continue;
-        uint32_t natives=(uint32_t)(sizeof(xir_path_native_ids)/sizeof(*xir_path_native_ids));
-        if(natives>UINT32_MAX-capacity)return source_fail(ctx,NULL,XR_XIR_OVERFLOW,"Path native callable capacity overflow");
         capacity+=natives;
     }
     for (uint32_t m = 0; m < count; ++m) {
@@ -4176,9 +4164,8 @@ static bool collect_declarations(SourceContext *ctx) {
         for (SourceName *p = ctx->names[m]; p; p = p->next)
             if (p->kind == SOURCE_IMPORT && !source_import_selectors(ctx,p)) return false;
     }
-    return source_unicode_declare(ctx) && source_crypto_declare(ctx) && source_mem_declare(ctx) &&
-        source_sys_declare(ctx) && source_net_declare(ctx) && source_os_declare(ctx) && source_io_declare(ctx) &&
-        source_path_native_declare(ctx);
+    return source_crypto_declare(ctx) && source_mem_declare(ctx) && source_sys_declare(ctx) &&
+        source_net_declare(ctx) && source_os_declare(ctx) && source_io_declare(ctx);
 }
 static bool source_parameter_promise(SourceContext *ctx, uint32_t function, uint32_t parameter) {
     SourceFunction *body = &ctx->bodies[function];

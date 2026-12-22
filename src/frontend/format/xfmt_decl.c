@@ -63,6 +63,7 @@ static void xfmt_emit_attribute(XrFmtContext *ctx, const XrAttribute *attr) {
             xfmt_emit_escaped_inline_string(ctx, attr->str_arg, (int) xfmt_length(ctx, attr->str_arg));
             if (attr->native_flags & XR_NATIVE_ENTRY_CTFE) xfmt_write_str(ctx, ", ctfe");
             if (attr->native_flags & XR_NATIVE_ENTRY_COUNTS_VALUES) xfmt_write_str(ctx, ", counts_values");
+            if (attr->native_flags & XR_NATIVE_ENTRY_TARGET) xfmt_write_str(ctx, ", target");
             xfmt_write_char(ctx, ')');
             break;
         case ATTR_DERIVE: {

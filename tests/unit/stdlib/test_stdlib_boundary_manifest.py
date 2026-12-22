@@ -56,13 +56,12 @@ _BENCHMARK_RUNNER_SPEC.loader.exec_module(benchmark_runner)
 
 
 class StdlibDefMigrationResidueTest(unittest.TestCase):
-    def test_live_private_path_host_facts_pass(self) -> None:
+    def test_live_definitions_pass(self) -> None:
         self.assertEqual([], check_def_files(ROOT))
 
     def test_migrated_residue_is_rejected(self) -> None:
         core_def = ROOT / "stdlib/defs/core.def"
         current = core_def.read_text(encoding="utf-8")
-        path_open = "module path {\n"
         public_function = (
             '  fn leaked {\n    signature: "(): bool"\n    doc: "Gate fixture"\n'
             '    vm: ""\n    argc: 0\n    visibility: "public"\n  }\n'
@@ -72,52 +71,27 @@ class StdlibDefMigrationResidueTest(unittest.TestCase):
             '    vm: ""\n    aot_const: "int64"\n    value: 1\n    visibility: "public"\n  }\n'
         )
         ungoverned = public_function.replace("leaked", "__extra").replace('"public"', '"internal"')
-        cwd = current[current.index("  fn __getcwd"):current.index("  fn __isWindows")]
         cases = {
             "public function": (
-                current.replace(path_open, path_open + public_function, 1),
+                current + "\nmodule path {\n" + public_function + "}\n",
                 "migrated module 'path' has public .def declaration 'leaked'",
             ),
             "public constant in another migrated module": (
                 current + "\nmodule text {\n" + public_constant + "}\n",
                 "migrated module 'text' has public .def declaration 'leaked'",
             ),
-            "wrong signature": (
-                current.replace('signature: "(): string"', 'signature: "(): bool"', 1),
-                "Path host fact differs from its complete source contract: __getcwd",
-            ),
-            "wrong target fact": (
-                current.replace('target_fact: "os.Windows"', 'target_fact: "os.Linux"', 1),
-                "Path host fact differs from its complete source contract: __isWindows",
-            ),
-            "extra internal function": (
-                current.replace(path_open, path_open + ungoverned, 1),
-                "Path has ungoverned .def function declarations: __extra",
-            ),
-            "same private signature in another module": (
-                current + "\nmodule text {\n" + cwd + "}\n",
-                "migrated module 'text' has ungoverned internal .def declaration '__getcwd'",
-            ),
-            "duplicate private declaration": (
-                current.replace(path_open, path_open + cwd, 1),
-                "Path host fact requires its sole governed declaration: __getcwd",
+            "internal function": (
+                current + "\nmodule path {\n" + ungoverned + "}\n",
+                "migrated module 'path' has ungoverned internal .def declaration '__extra'",
             ),
             "native class without host storage": (
-                current.replace(
-                    path_open,
-                    path_open + '  native_class __Extra {\n    visibility: "internal"\n'
-                    '    core_slot: "pathExtraClass"\n    native_body_expr: "xr_path_extra_body_desc()"\n  }\n',
-                    1,
-                ),
+                current + '\nmodule path {\n  native_class __Extra {\n    visibility: "internal"\n'
+                '    core_slot: "pathExtraClass"\n    native_body_expr: "xr_path_extra_body_desc()"\n  }\n}\n',
                 "migrated module 'path' has ungoverned internal .def declaration '__Extra'",
             ),
-            "class field cannot borrow the private callable identity": (
-                current.replace(
-                    path_open,
-                    path_open + '  class_field Audit.__getcwd {\n    visibility: "internal"\n  }\n',
-                    1,
-                ),
-                "migrated module 'path' has ungoverned internal .def declaration '__getcwd'",
+            "class field": (
+                current + '\nmodule path {\n  class_field Audit.__extra {\n    visibility: "internal"\n  }\n}\n',
+                "migrated module 'path' has ungoverned internal .def declaration '__extra'",
             ),
         }
         read_text = Path.read_text
@@ -129,43 +103,6 @@ class StdlibDefMigrationResidueTest(unittest.TestCase):
                     else read_text(path, *args, **kwargs)):
                     self.assertEqual([reason], check_def_files(ROOT))
 
-    def test_path_host_facts_need_all_rows_in_the_fingerprinted_file(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            shutil.copytree(ROOT / "stdlib", root / "stdlib")
-            shutil.copytree(ROOT / "tools/stdlibgen", root / "tools/stdlibgen")
-            core = root / "stdlib/defs/core.def"
-            other = root / "stdlib/defs/path_audit.def"
-            current = core.read_text(encoding="utf-8")
-            module_end = current.index("module time {")
-            path_block, remainder = current[:module_end], current[module_end:]
-            cwd_start, cwd_end = path_block.index("  fn __getcwd"), path_block.index("  fn __isWindows")
-            cwd = path_block[cwd_start:cwd_end]
-            expected_missing = "Path host fact requires its sole governed declaration: __getcwd"
-            expected_origin = (
-                "Path host fact __getcwd must originate in stdlib/defs/core.def, "
-                "found stdlib/defs/path_audit.def"
-            )
-            cases = {
-                "missing all rows": (remainder, "", expected_missing),
-                "all rows moved": (remainder, path_block, expected_origin),
-                "one row moved": (
-                    current.replace(cwd, "", 1), "module path {\n" + cwd + "}\n", expected_origin,
-                ),
-            }
-            for name, (core_text, other_text, diagnostic) in cases.items():
-                with self.subTest(name=name):
-                    core.write_text(core_text, encoding="utf-8")
-                    other.write_text(other_text, encoding="utf-8")
-                    self.assertEqual([diagnostic], check_def_files(root))
-
-            core.write_text(current, encoding="utf-8")
-            other.unlink()
-            (root / "stdlib/types/path_audit_schema.xr").write_text(
-                "// @compiler-module text\nenum AuditSourceOnly {\n    A\n}\n", encoding="utf-8",
-            )
-            self.assertEqual([], check_def_files(root))
-
     def test_def_blocks_cannot_continue_in_another_file(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -174,21 +111,12 @@ class StdlibDefMigrationResidueTest(unittest.TestCase):
             definitions = root / "stdlib/defs"
             core = definitions / "core.def"
             current = core.read_text(encoding="utf-8")
-            first_fn = current.index("  fn __getcwd")
-            close_fn = current.index("  }", first_fn)
-            next_fn = current.index("  fn __isWindows", close_fn)
-            cwd = current[first_fn:next_fn]
-            without_cwd = current[:first_fn] + current[next_fn:]
-            property_start = cwd.index("    return_ownership:")
+            opened = "module sample {\n  fn __first {\n    signature: \"(): bool\"\n"
+            closed = '    doc: "Gate fixture"\n    vm: ""\n    argc: 0\n    visibility: "internal"\n'
             cases = (
-                ("a_path_split.def", current[:close_fn], current[close_fn:], "a_path_split.def"),
-                ("a_path_split.def", current[:next_fn], current[next_fn:], "a_path_split.def"),
-                (
-                    "z_path_split.def",
-                    cwd[property_start:] + "}\n",
-                    without_cwd + "\nmodule path {\n" + cwd[:property_start],
-                    "core.def",
-                ),
+                ("a_split.def", opened + closed, "  }\n}\n" + current, "a_split.def"),
+                ("a_split.def", opened + closed + "  }\n", "}\n" + current, "a_split.def"),
+                ("z_split.def", closed + "  }\n}\n", current + "\n" + opened, "core.def"),
             )
             for extra_name, extra_text, core_text, incomplete in cases:
                 with self.subTest(incomplete=incomplete, extra=extra_name):
@@ -267,7 +195,6 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
                 "mem",
                 "net",
                 "os",
-                "regex",
                 "sys",
                 "time",
             },

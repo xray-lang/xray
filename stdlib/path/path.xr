@@ -2,6 +2,14 @@
 // exact text; lexical normalization never resolves links or proves containment.
 import "std/path/_lexical" as lexical
 
+@native("os.Windows", target)
+fn __isWindows() -> bool
+@native("xrt_path_working_directory")
+fn __workingDirectory() -> string
+// The absolute spelling of a locator that the drive or its directory decides.
+@native("xrt_path_from_drive")
+fn __fromDrive(raw: string) -> string
+
 const _windows: bool=__isWindows()
 
 // The separator to write in a new path. Reading one accepts isSeparator.
@@ -59,10 +67,10 @@ export fn resolve(...parts: Path) -> Path {
     const value=lexical.joinAll(_strings(parts),_windows)
     if (lexical.root(value,_windows).absolute) { return Path(lexical.normalize(value,_windows)) }
     if (_windows) {
-        if (len(value)==0) { return Path(__fullpath(".")) }
-        return Path(__fullpath(value))
+        if (len(value)==0) { return Path(__fromDrive(".")) }
+        return Path(__fromDrive(value))
     }
-    return Path(lexical.normalize(lexical.joinAll([__getcwd(),value],false),false))
+    return Path(lexical.normalize(lexical.joinAll([__workingDirectory(),value],false),false))
 }
 export fn parse(p: Path) -> PathInfo {
     const value=lexical.parse(p.raw,_windows)

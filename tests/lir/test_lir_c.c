@@ -9,6 +9,7 @@
 #include "lir/xlir_builder.h"
 #include "lir/xlir_c.h"
 #include "lir/xlir_verify.h"
+#include "native_entry_lookup.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -214,7 +215,7 @@ static void clock_output(void) {
     XrLirFunctionSpec spec = {.name = "xrt_clock_monotonic_nanos", .name_length = 25,
         .result = XR_LIR_I64, .kind = XR_LIR_FUNCTION_EXTERNAL,
         .extern_kind = XR_LIR_EXTERN_NATIVE,
-        .native_entry = xr_native_entry_find("xrt_clock_monotonic_nanos")};
+        .native_entry = native_entry_find("xrt_clock_monotonic_nanos")};
     OK(xr_lir_declare_function(module, &spec, &clock));
     XrLirInstruction call = {.op = XR_LIR_CALL, .type = XR_LIR_I64, .callee = clock};
     XrLirValue value;

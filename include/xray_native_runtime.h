@@ -76,8 +76,6 @@ XRAY_API XrtExec *xrt_exec_boundary(void);
 
 /* Read-only queries over the same Unicode data as the compiler. The name's
  * owning String remains live for this synchronous borrow. */
-XRAY_API int64_t xrt_native_unicode_property_id(const XrtStringBacking *name, uint32_t source_id);
-XRAY_API bool xrt_native_unicode_has_property(int64_t codepoint, int64_t property);
 
 /* The bridge has exactly the verified package scalar ABI. */
 XRAY_API int64_t xrt_package_call_i64(int64_t (*bridge)(int64_t), int64_t value, uint32_t source_id);

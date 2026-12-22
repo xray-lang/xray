@@ -264,8 +264,6 @@ typedef struct XrNativeTypeDeclaration {
 
 typedef enum XrNativeCallableId {
     XR_NATIVE_CALLABLE_STRING_FROM_UTF8 = 1,
-    XR_NATIVE_CALLABLE_UNICODE_PROPERTY_ID = 2,
-    XR_NATIVE_CALLABLE_UNICODE_HAS_PROPERTY = 3,
     XR_NATIVE_CALLABLE_BUFFER_ALLOCATE = 4,
     XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ZEROED = 5,
     XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ALIGNED = 6,
@@ -335,10 +333,7 @@ typedef enum XrNativeCallableId {
     XR_NATIVE_CALLABLE_SYS_DYLIB_SYMBOL = 105,
     XR_NATIVE_CALLABLE_SYS_DYLIB_CLOSE = 106,
     XR_NATIVE_CALLABLE_SYS_DYLIB_LAST_ERROR = 107,
-    XR_NATIVE_CALLABLE_PATH_GETCWD = 108,
     XR_NATIVE_CALLABLE_OS_PROCESS_ABANDON = 109,
-    XR_NATIVE_CALLABLE_PATH_IS_WINDOWS = 111,
-    XR_NATIVE_CALLABLE_PATH_FULLPATH = 112,
     XR_NATIVE_CALLABLE_IO_FILE_OPEN = 118,
     XR_NATIVE_CALLABLE_IO_FILE_OPEN_WRITE = 119,
     XR_NATIVE_CALLABLE_IO_FILE_READ = 120,
@@ -400,14 +395,6 @@ typedef struct XrNativeCallableDeclaration {
     XrFingerprint source_fingerprint;
 } XrNativeCallableDeclaration;
 XR_FUNC const XrNativeCallableDeclaration *xr_native_callable_by_id(uint32_t id);
-/* A governed host fact answers its private callable from the compilation
- * target instead of a body. The generated table names the exact query and
- * expected enum value for every such callable. */
-typedef struct XrNativeTargetFact {
-    uint32_t callable;
-    uint16_t query, value;
-} XrNativeTargetFact;
-XR_FUNC const XrNativeTargetFact *xr_native_target_fact(uint32_t callable);
 typedef enum XrNativeIntrinsicImplementation {
     XR_NATIVE_INTRINSIC_IMPLEMENTATION_NONE,
     XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_CONTAINS,

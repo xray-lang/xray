@@ -12,11 +12,14 @@
 #include "xnative_host_io.h"
 #include "xnative_class_array.h"
 #include "xnative_backing_types.h"
+#include "xnative_string_backing.h"
 #include "base/xchecks.h"
 #include "base/xmax_align.h"
 #include "os/os_file_links.h"
 #include "os/os_file_mutation.h"
 #include "os/os_fs.h"
+#include "os/xcwd_owned.h"
+#include "os/xfullpath_owned.h"
 #include "shared/xnative_host_leaf.h"
 #include "xray_native_values.h"
 #include <limits.h>
@@ -52,6 +55,44 @@ static void host_path_free(void *context, void *memory) {
 
 XR_FUNC XrOsIoPolicy xrt_host_io_policy(XrtBillingOwner *billing) {
     return (XrOsIoPolicy){billing, host_path_allocate, host_path_free};
+}
+
+XR_FUNC XrtHostValues xrt_host_values(uint32_t source_id) {
+    XrtValueRoot *execution = xrt_value_root_current(source_id);
+    XrtBillingOwner *billing = NULL;
+    XrtHostValues values = {0};
+    XrtManagedStatus status = xrt_native_values_prepare(execution, &billing);
+    if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(execution, &values.types);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source_id);
+    values.policy = xrt_host_io_policy(billing);
+    return values;
+}
+
+XR_FUNC XrtManagedHeader *xrt_host_text(const XrtHostValues *values, XrOsIoStatus host, char *text,
+    uint32_t source_id) {
+    if (host != XR_OS_IO_OK) xrt_fatal_status(xrt_exec_current(), xrt_host_io_failure(host), source_id);
+    XR_CHECK(text, "a successful host query owns its terminated text");
+    XrtManagedHeader *made = NULL;
+    XrtManagedStatus status = xrt_string_backing_create(values->types, text, strlen(text), 0, &made);
+    values->policy.free(values->policy.context, text);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source_id);
+    return made;
+}
+
+XRAY_API XrtManagedHeader *xrt_path_working_directory(uint32_t source_id) {
+    const XrtHostValues values = xrt_host_values(source_id);
+    char *text = NULL;
+    const XrOsIoStatus host = xr_os_io_getcwd_owned(&values.policy, &text);
+    return xrt_host_text(&values, host, text, source_id);
+}
+
+XRAY_API XrtManagedHeader *xrt_path_from_drive(const XrtStringBacking *raw, uint32_t source_id) {
+    XRT_PROVEN(raw && xrt_backing_string_matches(&raw->managed), "a locator is a String");
+    const XrtHostValues values = xrt_host_values(source_id);
+    char *text = NULL;
+    const XrOsIoStatus host = memchr(raw->bytes, 0, raw->length) ? XR_OS_IO_BAD_ARGUMENT :
+        xr_os_io_fullpath_owned(&values.policy, raw->bytes, NULL, &text);
+    return xrt_host_text(&values, host, text, source_id);
 }
 
 XR_FUNC bool xrt_host_io_begin(const char *path, size_t length) {

@@ -918,40 +918,6 @@ provider = "kernel write; the writability wait is the Xray netpoll on the VM and
 deletion_trigger = "when Xray source can issue the write(2) call itself and await writability through the netpoll, and the TLS branch has one implementation both backends share"
 
 # ============================================================================
-# path
-# ============================================================================
-
-[[leaf]]
-module = "path"
-symbol = "__getcwd"
-class = "host_abi_leaf"
-abi = "Read the process working directory into an owned string."
-ownership = "fresh"
-effect = "nothrow"
-provider = "The Path host-fact provider queries the platform working directory for relative resolution."
-deletion_trigger = "When a common governed directory provider can supply the same process-relative result to Path."
-
-[[leaf]]
-module = "path"
-symbol = "__isWindows"
-class = "build_identity_leaf"
-abi = "Return the target OS path-flavour flag."
-ownership = "none"
-effect = "nothrow"
-provider = "The checked declaration uses the os.Windows target fact for both backends."
-deletion_trigger = "When Path can consume that target fact directly from source."
-
-[[leaf]]
-module = "path"
-symbol = "__fullpath"
-class = "host_abi_leaf"
-abi = "Resolve a Windows locator against the host drive and current directory without requiring the file to exist."
-ownership = "fresh"
-effect = "nothrow"
-provider = "The Path host-fact provider obtains absolute locator text, including drive-relative paths."
-deletion_trigger = "When a general host path call exposes drive-relative resolution to source."
-
-# ============================================================================
 # os
 # ============================================================================
 #
@@ -1197,48 +1163,6 @@ ownership = "none"
 effect = "nothrow"
 provider = "src/runtime/native/xnative_host_process.c xrt_native_process_spawn over src/os/os_process_owned.h. The child belongs to the execution root until its exit is observed, and its token is the host PID"
 deletion_trigger = "when Xray source can run code between fork(2) and execve(2), where allocating or calling back into the runtime is not safe. Until then the sequence cannot be split"
-
-# ============================================================================
-# regex -- Unicode table ABI leaves
-# ============================================================================
-#
-# The engine is no longer here. Parsing, compilation, NFA simulation and the
-# whole top-level API moved to stdlib/regex/regex.xr; the C files that held
-# them (xregex.c, xregex_parse.c, xregex_compile.c, xregex_nfa.c, xregex_dfa.c)
-# are deleted, and so is the DFA, whose unsynchronised shared cache was a data
-# race on any Regex shared between coroutines.
-#
-# Regex construction, flag parsing and the compiled-program cache are source
-# declarations in regex.xr. Only Unicode table queries cross the native ABI.
-
-[[leaf]]
-module = "regex"
-symbol = "__unicodePropId"
-class = "native_engine_leaf"
-abi = "none; a table lookup by name"
-ownership = "none"
-effect = "nothrow"
-provider = "src/base/xunicode.c xr_unicode_property_lookup, over the property name table at :232-266"
-deletion_trigger = "rewriting it would fork a shared definition: the set of names \\p{...} accepts is unicode's, not regex's, and copying the table into regex.xr would give one question two answers. It goes when the unicode tables themselves are Xray"
-
-[[leaf]]
-module = "regex"
-symbol = "__unicodeHasProp"
-class = "native_engine_leaf"
-abi = "none; a binary search over a static range table"
-ownership = "none"
-effect = "nothrow"
-provider = "src/base/xunicode.c xr_unicode_is_property"
-deletion_trigger = "rewriting it would fork a shared definition: several hundred code-point ranges whose owner is the unicode tables. It goes with __unicodePropId, when those tables are Xray"
-
-# ============================================================================
-# runtime -- live-value and open-handle counters
-# ============================================================================
-#
-# None of these crosses a host ABI. They read counters the native runtime
-# maintains: LIR lowers each one to a host external, generated C calls the
-# `xrt_runtime_*` reader directly and the register VM dispatches to the same
-# reader, so both backends answer from one implementation.
 
 # ============================================================================
 # sys -- threads, signals and dynamic libraries

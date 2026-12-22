@@ -6,9 +6,8 @@
 // and dynamic construction cannot acquire separate representations or flag
 // parsers.
 //
-// Only two native leaves remain. __unicodePropId and __unicodeHasProp query
-// the runtime's canonical Unicode property tables; they contain no regex
-// object, cache, parser or matching policy.
+// The two native functions query the runtime's canonical Unicode property
+// tables; they contain no regex object, cache, parser or matching policy.
 //
 // The compiled program image, the AST and every constant below form one
 // layout that the parser, compiler and matcher in this file share; change
@@ -19,6 +18,12 @@
 // `ref` then makes recursion impossible because a borrowed ref cannot be
 // passed to another ref parameter (E0352). Array *elements* of a read
 // parameter are writable, so the parser stores its mutable state in arrays.
+
+// The number of a property name, or -1 when it is unknown.
+@native("xrt_unicode_property_id", ctfe)
+fn __unicodePropId(name: string) -> i64
+@native("xrt_unicode_has_property", ctfe)
+fn __unicodeHasProp(cp: i64, propId: i64) -> bool
 
 export final class Regex {
     pattern: string

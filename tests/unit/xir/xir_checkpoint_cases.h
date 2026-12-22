@@ -18,7 +18,7 @@ static void checkpoint_facts(const XrXirArtifact *artifact, bool from_source) {
         {"captured",MAY}, {"duringCleanup",MAY}, {"fallback",NEVER}, {"omitted",MAY},
         {"supplied",NEVER}, {"instantiated",MAY}, {"listed",MAY}, {"readDir",NEVER},
         {"_names",NEVER}, {"__dirOpen",NEVER}, {"__dirNext",NEVER}, {"__dirClose",NEVER}, {"probe",NEVER},
-        {"__fileRead",NEVER}, {"__fileOpen",NEVER}, {"__getcwd",NEVER},
+        {"__fileRead",NEVER}, {"__fileOpen",NEVER}, {"__workingDirectory",NEVER},
         /* The signature states the callback, whether the body calls it or not. */
         {"invoke",BY_CALLBACK}, {"ignore",BY_CALLBACK}, {"dormant",MAY},
         /* A mutable binding may hold any function of its type. */

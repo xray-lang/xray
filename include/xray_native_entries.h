@@ -7,6 +7,8 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+struct XrtManagedHeader;
+struct XrtStringBacking;
 XRAY_API int64_t xrt_io_refusal(uint32_t source_id);
 XRAY_API double xrt_f64_sqrt(double x, uint32_t source_id);
 XRAY_API double xrt_f64_pow(double base, double exp, uint32_t source_id);
@@ -37,6 +39,10 @@ XRAY_API int64_t xrt_os_free_memory(uint32_t source_id);
 XRAY_API double xrt_os_uptime(uint32_t source_id);
 XRAY_API int64_t xrt_os_getpid(uint32_t source_id);
 XRAY_API int64_t xrt_os_ppid(uint32_t source_id);
+XRAY_API struct XrtManagedHeader *xrt_path_working_directory(uint32_t source_id);
+XRAY_API struct XrtManagedHeader *xrt_path_from_drive(const struct XrtStringBacking *raw, uint32_t source_id);
+XRAY_API int64_t xrt_unicode_property_id(const struct XrtStringBacking *name, uint32_t source_id);
+XRAY_API bool xrt_unicode_has_property(int64_t cp, int64_t propId, uint32_t source_id);
 XRAY_API int64_t xrt_runtime_live_bytes(uint32_t source_id);
 XRAY_API int64_t xrt_runtime_live_objects(uint32_t source_id);
 XRAY_API int64_t xrt_runtime_live_handles(uint32_t source_id);

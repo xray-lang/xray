@@ -53,7 +53,7 @@ static void c_class_ref_instruction(LirC *c, const XrLirInstructionView *v, uint
 
 static bool c_record_point(const XrLirInstructionView *v) {
     if (v->op == XR_LIR_CLASS_I64_REF_CALL) return true;
-    return v->op == XR_LIR_RECORD_NEW || v->op == XR_LIR_RECORD_FIELD ||
+    return v->op == XR_LIR_CALL_NATIVE || v->op == XR_LIR_RECORD_NEW || v->op == XR_LIR_RECORD_FIELD ||
         v->op == XR_LIR_CLASS_NEW || v->op == XR_LIR_PROTECTED_SLOT_NEW || v->op == XR_LIR_PROTECTED_SLOT_READ ||
         v->op == XR_LIR_CLASS_FIELD ||
         v->op == XR_LIR_CLASS_ADOPT ||
@@ -333,6 +333,23 @@ static void c_process_spawn(LirC *c, const XrLirInstructionView *v, uint32_t sou
         v->result, source);
 }
 
+static void c_native_call(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    const XrNativeEntry *entry = xr_native_entry((uint32_t)v->bits);
+    const bool owned = entry->result >= XR_NATIVE_VALUE_STRING;
+    if (owned) {
+        c_values_ensure(c, source);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+    } else if (entry->result == XR_NATIVE_VALUE_UNIT) c_text(c, "    ");
+    else c_format(c, "    v%" PRIu32 " = ", v->result);
+    c_format(c, "%s(", entry->symbol);
+    for (uint32_t p = 0; p < v->operand_count; ++p) {
+        if (entry->parameters[p] == XR_NATIVE_VALUE_STRING) c_text(c, "(const XrtStringBacking *)");
+        c_value(c, v->operands[p]);
+        c_text(c, ", ");
+    }
+    c_format(c, "UINT32_C(%" PRIu32 "))%s;\n", source, owned ? ")" : "");
+}
+
 static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (v->op == XR_LIR_CLASS_I64_REF_CALL) {
         const XrLirValueHome *object = &c->homes->values[v->operands[0]];
@@ -411,6 +428,10 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_value(c, v->operands[1]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         c_status_leave(c, "    ");
+        return;
+    }
+    if (v->op == XR_LIR_CALL_NATIVE) {
+        c_native_call(c, v, source);
         return;
     }
     if (v->op == XR_LIR_HOST_PROCESS_SPAWN) {

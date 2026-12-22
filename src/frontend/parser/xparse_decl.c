@@ -295,9 +295,10 @@ static bool native_attribute_arguments(Parser *parser, XrAttribute *attr) {
     attr->str_arg = xr_attr_string_arg(parser);
     while (xr_parser_healthy(parser) && xr_parser_match(parser, TK_COMMA)) {
         uint32_t flag = xr_parser_check_name(parser, "ctfe") ? XR_NATIVE_ENTRY_CTFE :
-            xr_parser_check_name(parser, "counts_values") ? XR_NATIVE_ENTRY_COUNTS_VALUES : 0;
+            xr_parser_check_name(parser, "counts_values") ? XR_NATIVE_ENTRY_COUNTS_VALUES :
+            xr_parser_check_name(parser, "target") ? XR_NATIVE_ENTRY_TARGET : 0;
         if (!flag || (attr->native_flags & flag))
-            xr_parser_error_at_current(parser, "@native options are ctfe and counts_values, each at most once");
+            xr_parser_error_at_current(parser, "@native options are ctfe, counts_values and target, each at most once");
         else xr_parser_advance(parser);
         attr->native_flags |= flag;
     }

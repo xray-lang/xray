@@ -47,8 +47,8 @@ def main() -> None:
     generated = work / "program.c"
     assert run("emit", [binary, "build", "--c-only", source, "-o", generated])[0] == 0
     c_source = generated.read_bytes()
-    assert b"xrt_native_unicode_property_id(" in c_source
-    assert b"xrt_native_unicode_has_property(" in c_source
+    assert b"xrt_unicode_property_id(" in c_source
+    assert b"xrt_unicode_has_property(" in c_source
     executable = work / ("program.exe" if os.name == "nt" else "program")
     assert run("build", [binary, "build", "--cc", args.compiler.resolve(), source, "-o", executable])[0] == 0
     assert executable.is_file()

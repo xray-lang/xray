@@ -275,7 +275,7 @@ typedef enum XrLirFunctionKind {
 } XrLirFunctionKind;
 typedef enum XrLirExternKind {
     XR_LIR_EXTERN_NONE,
-    /* A host function of the native registry; native_entry holds its number. */
+    /* A scalar host function of the native registry; native_entry holds its number. */
     XR_LIR_EXTERN_NATIVE,
     XR_LIR_EXTERN_ASSERT_CONDITION,
     XR_LIR_EXTERN_OVERFLOW_CHECK,

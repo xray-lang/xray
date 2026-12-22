@@ -1208,6 +1208,13 @@ static bool rbc_process_spawn_access(const XrRbcModule *module, const XrRbcValue
         rbc_value_scalar(code, function, access.result, XR_RBC_BITS);
 }
 
+/* Whether a value has the kind a native declaration names for it. */
+static bool rbc_value_native(const XrRbcModule *module, const XrRbcValueCode *code,
+    const XrRbcFunction *function, uint32_t value, XrNativeValue kind, bool result) {
+    return kind == XR_NATIVE_VALUE_STRING ? rbc_value_string(module, code, value, result) :
+        rbc_value_scalar(code, function, value, XR_RBC_BITS);
+}
+
 XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     const XrRbcFunction *function, size_t pc) {
     if (!module || !function || !function->code || pc>=function->code_count) return false;
@@ -1250,7 +1257,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_NET_READ_INTO &&
         a.operation!=XR_RBC_VALUE_NET_LISTEN && a.operation!=XR_RBC_VALUE_NET_CONN_SET_DEADLINE &&
         a.operation!=XR_RBC_VALUE_NET_UDP_MULTICAST_BIND && a.operation!=XR_RBC_VALUE_NET_TLS_SERVER_CONTEXT &&
-        a.operation!=XR_RBC_VALUE_HOST_PROCESS_SPAWN &&
+        a.operation!=XR_RBC_VALUE_CALL_NATIVE && a.operation!=XR_RBC_VALUE_HOST_PROCESS_SPAWN &&
         a.operation!=XR_RBC_VALUE_BUFFER_PTR_STORE &&
         a.operation!=XR_RBC_VALUE_BUFFER_PTR_COPY && a.operation!=XR_RBC_VALUE_BUFFER_PTR_MOVE &&
         a.operation!=XR_RBC_VALUE_CLASS_ARRAY_PUSH && a.operation!=XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES &&
@@ -1664,12 +1671,16 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return a.index <= 2 && !a.first && !a.count && !a.window &&
             rbc_value_string(module,code,a.source,false) && rbc_value_string(module,code,a.other,false) &&
             rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
-    case XR_RBC_VALUE_UNICODE_PROPERTY_ID:
-        return owned && !a.other && !a.index &&
-            rbc_value_string(module, code, a.source, false) && rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
-    case XR_RBC_VALUE_UNICODE_HAS_PROPERTY:
-        return owned && !a.index && rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
-            rbc_value_scalar(code, function, a.other, XR_RBC_BITS) && rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
+    case XR_RBC_VALUE_CALL_NATIVE: {
+        const XrNativeEntry *entry = xr_native_entry(a.index);
+        if (!owned || !entry || !xr_native_entry_managed(entry) || a.source || a.other || a.window ||
+            a.count != entry->parameter_count || (!a.count && a.first) || a.first > code->argument_count ||
+            a.count > code->argument_count - a.first) return false;
+        for (uint32_t p = 0; p < a.count; ++p)
+            if (!rbc_value_native(module, code, function, code->arguments[a.first + p], entry->parameters[p], false)) return false;
+        return entry->result == XR_NATIVE_VALUE_UNIT ? !a.result :
+            rbc_value_native(module, code, function, a.result, entry->result, true);
+    }
     case XR_RBC_VALUE_HOST_PATH_BOOL: {
         uint32_t paths = xr_native_blocking_path_count(a.index);
         return paths == (a.other ? 2u : 1u) && rbc_value_string(module,code,a.source,false) &&

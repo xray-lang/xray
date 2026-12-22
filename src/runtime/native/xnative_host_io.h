@@ -16,6 +16,16 @@
 
 XR_FUNC XrOsIoPolicy xrt_host_io_policy(XrtBillingOwner *);
 XR_FUNC XrXirValueStatus xrt_host_io_failure(XrOsIoStatus);
+/* What an operation uses to make a managed value from host bytes. */
+struct XrtBackingTypes;
+typedef struct XrtHostValues {
+    const struct XrtBackingTypes *types;
+    XrOsIoPolicy policy;
+} XrtHostValues;
+XR_FUNC XrtHostValues xrt_host_values(uint32_t source_id);
+/* Takes the text that a host query answered and returns it as a String. A
+ * query that failed ends the program. */
+XR_FUNC XrtManagedHeader *xrt_host_text(const XrtHostValues *, XrOsIoStatus, char *text, uint32_t source_id);
 /* True when the host withdrew the request. The caller returns its ordinary
  * refusal, with the reason recorded: a synchronous request never cancels its
  * caller. A wrapper that may suspend delivers the cancellation instead. */

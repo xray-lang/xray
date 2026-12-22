@@ -138,7 +138,8 @@ typedef enum XrRbcValueOperation {
     /* source is the Class, other the distance, and first/count names the count operand. */
     XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES,
     XR_RBC_VALUE_NET_RESOLVE,
-    XR_RBC_VALUE_UNICODE_PROPERTY_ID, XR_RBC_VALUE_UNICODE_HAS_PROPERTY,
+    /* Calls the registry entry that index numbers with count arguments from first. */
+    XR_RBC_VALUE_CALL_NATIVE,
     XR_RBC_VALUE_CLASS_ARRAY_SET,
     XR_RBC_VALUE_NET_CONNECT, XR_RBC_VALUE_NET_CONN_CODE,
     XR_RBC_VALUE_NET_CONN_CLOSE,

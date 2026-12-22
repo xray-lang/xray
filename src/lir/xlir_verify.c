@@ -917,10 +917,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_STRING_TEST:
             return v->type == XR_LIR_I1 && v->operand_count == 2 && a == XR_LIR_STRING &&
                 b == XR_LIR_STRING && v->bits <= 2;
-        case XR_LIR_UNICODE_PROPERTY_ID:
-            return a == XR_LIR_STRING && v->type == XR_LIR_I64;
-        case XR_LIR_UNICODE_HAS_PROPERTY:
-            return a == XR_LIR_I64 && b == XR_LIR_I64 && v->type == XR_LIR_I1;
+        case XR_LIR_CALL_NATIVE:
+            return xr_lir_internal_native_call(f, v);
         case XR_LIR_ASSERT_CONDITION:
             return v->type == XR_LIR_UNIT && a == XR_LIR_I1 && b == XR_LIR_STRING;
         case XR_LIR_STRING_RETAIN:
@@ -1416,7 +1414,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_ERROR_IS && v->op != XR_LIR_ERROR_NARROW && v->op != XR_LIR_TASK_ERROR_EXACT &&
         v->op != XR_LIR_ERROR_SNAPSHOT &&
         v->op != XR_LIR_REPLACED_ERROR_ENTER && v->op != XR_LIR_SUM_NEW && v->op != XR_LIR_SUM_GET && v->op != XR_LIR_SUM_TAKE &&
-        v->op != XR_LIR_HOST_PATH_BOOL &&
+        v->op != XR_LIR_CALL_NATIVE && v->op != XR_LIR_HOST_PATH_BOOL &&
         v->op != XR_LIR_HOST_FILE_OPEN_WRITE && v->op != XR_LIR_HOST_FILE_CLOSE && v->op != XR_LIR_HOST_FILE_WRITE &&
         v->op != XR_LIR_HOST_FILE_STANDARD && v->op != XR_LIR_HOST_FILE_FLUSH &&
         v->op != XR_LIR_HOST_PATH_CLASS && v->op != XR_LIR_HOST_FILE_READ && v->op != XR_LIR_HOST_BYTES_QUERY &&

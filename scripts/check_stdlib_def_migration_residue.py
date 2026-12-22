@@ -7,7 +7,6 @@ import argparse
 import sys
 from pathlib import Path
 
-from gen_native_declarations import path_host_fact_declarations
 from stdlib_manifest import load_manifest, load_stdlibgen
 
 
@@ -31,22 +30,14 @@ def check_def_files(root: Path, migrated_modules: tuple[str, ...] | None = None)
     if public_errors:
         return public_errors
 
-    approved = []
-    if "path" in migrated:
-        try:
-            approved = [row for row, _, _, _ in path_host_fact_declarations(functions)]
-        except ValueError as error:
-            return [str(error)]
     # A host storage class names the runtime storage family behind a sealed
     # class the module's own source wraps. stdlibgen admits it only as an
     # internal, fieldless declaration, so it states nothing that the module's
     # .xr could declare instead: the .def row is the storage family's sole home.
-    approved.extend(entry for entry in migrated_declarations if getattr(entry, "host_storage", False))
-
     return [
         f"migrated module {entry.module!r} has ungoverned internal .def declaration {entry.name!r}"
         for entry in migrated_declarations
-        if entry not in approved
+        if not getattr(entry, "host_storage", False)
     ]
 
 

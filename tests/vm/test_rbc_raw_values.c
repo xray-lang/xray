@@ -285,7 +285,7 @@ static void ctfe_admission_and_panic(void) {
                                 {.code=output_call, .code_count=2, .register_count=3,
                                   .source_ids=source_ids, .source_id_count=2}};
     XrtLocationOwner *locations = ctfe_locations();
-    XrRbcNativeKind native = xr_native_entry_find("xrt_clock_utc_offset_at");
+    XrRbcNativeKind native = native_entry_find("xrt_clock_utc_offset_at");
     XrRbcModule ordinary = {.functions=functions, .function_count=2, .natives=&native, .native_count=1};
     uint64_t args[] = {(uint64_t)INT64_MIN, 0};
     XrRbcCtfeRequest request = {.functions=functions, .function_count=2, .arguments=args,

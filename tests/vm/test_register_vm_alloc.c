@@ -12,6 +12,7 @@
  */
 #include "vm_death.h"
 #include "register_vm_programs.h"
+#include "../lir/native_entry_lookup.h"
 #include "base/xmalloc.h"
 
 /* Root and started worker each have four separately movable VM banks. */
@@ -215,7 +216,7 @@ static void entry_initialization(void) {
     xr_rbc_execution_free(&execution);
     immediate(code,0,XR_RBC_LOADI,1,0);immediate(code,1,XR_RBC_LOADI,2,0);
     immediate(code,2,XR_RBC_CALLN,0,0);emit(code,3,XR_RBC_RET,0,0,0);
-    const XrRbcNativeKind native=xr_native_entry_find("xrt_sys_thread_pause");
+    const XrRbcNativeKind native=native_entry_find("xrt_sys_thread_pause");
     function=(XrRbcFunction){.code=code,.code_count=4,.register_count=3};
     module.natives=&native;module.native_count=1;
     XR_CHECK(xr_rbc_module_prepare(&module,0,NULL,0,owner,&execution)==XR_RBC_OK,"native entry prepared");

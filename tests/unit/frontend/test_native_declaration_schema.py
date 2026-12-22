@@ -2,6 +2,7 @@
 from pathlib import Path
 from dataclasses import replace
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -629,9 +630,9 @@ class NativeEntryDeclarations(unittest.TestCase):
                             '@native("xrt_a")\nfn __a(on: bool)\n')
         outputs = schema.render_registry(root)
         table = outputs['src/shared/xnative_registry.inc.c']
-        self.assertIn('{"xrt_b", "stdlib-module-v1:module=6:sample:path=16:sample/sample.xr", "__b",\n'
-                      '        XR_NATIVE_ENTRY_CTFE, XR_NATIVE_VALUE_F64, 2, '
-                      '{XR_NATIVE_VALUE_F64, XR_NATIVE_VALUE_F64}},', table)
+        self.assertIn('{.symbol="xrt_b", .module="stdlib-module-v1:module=6:sample:path=16:sample/sample.xr", .name="__b",\n'
+                      '        .flags=XR_NATIVE_ENTRY_CTFE, .result=XR_NATIVE_VALUE_F64, .parameter_count=2, '
+                      '.parameters={XR_NATIVE_VALUE_F64, XR_NATIVE_VALUE_F64}},', table)
         self.assertLess(table.index('"xrt_b"'), table.index('"xrt_a"'))
         header = outputs['include/xray_native_entries.h']
         self.assertIn('XRAY_API double xrt_b(double x, double y, uint32_t source_id);', header)
@@ -641,10 +642,34 @@ class NativeEntryDeclarations(unittest.TestCase):
         self.assertIn('    case 1025:\n        if (window[2].bits > locations) return false;\n'
                       '        xrt_a(window[1].bits != 0, (uint32_t)window[2].bits);\n', calls)
 
+    def test_a_managed_value_travels_as_its_backing(self):
+        outputs = schema.render_registry(self.library('@native("xrt_a")\nfn __a(name: string) -> string\n'))
+        self.assertIn('XRAY_API struct XrtManagedHeader *xrt_a(const struct XrtStringBacking *name, uint32_t source_id);',
+                      outputs['include/xray_native_entries.h'])
+        self.assertIn('        window[0].string = xrt_a((const XrtStringBacking *)window[1].string, '
+                      '(uint32_t)window[2].bits);\n', outputs['src/vm/register/xrbc_native_entries.inc.c'])
+
+    def test_a_target_fact_has_a_row_and_no_function(self):
+        root = self.library('@native("arch.Aarch64", target)\nfn __arm() -> bool\n')
+        registry = root / 'src/shared/xr_target_query_registry_gen.h'
+        registry.parent.mkdir(parents=True)
+        shutil.copy(ROOT / 'src/shared/xr_target_query_registry_gen.h', registry)
+        outputs = schema.render_registry(root)
+        self.assertIn('.flags=XR_NATIVE_ENTRY_TARGET, .result=XR_NATIVE_VALUE_BOOL, '
+                      '.target={XR_TARGET_QUERY_ARCHITECTURE, XR_TARGET_QUERY_VALUE_ARCH_AARCH64}},',
+                      outputs['src/shared/xnative_registry.inc.c'])
+        self.assertNotIn('uint32_t source_id', outputs['include/xray_native_entries.h'])
+        self.assertNotIn('case ', outputs['src/vm/register/xrbc_native_entries.inc.c'])
+        for text in ('@native("arch.Vax", target)\nfn __arm() -> bool\n', '@native("size.Aarch64", target)\nfn __arm() -> bool\n'):
+            root.joinpath('stdlib/sample/sample.xr').write_text(text, encoding='utf-8')
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                schema.render_registry(root)
+
     def test_a_declaration_outside_the_contract_is_rejected(self):
         accepted = '@native("xrt_a")\nfn __a(x: i64) -> i64\n'
         self.assertEqual(1, len(schema.native_declarations(self.library(accepted))))
-        for text in (accepted.replace('i64)', 'string)'), accepted.replace('-> i64', '-> string'),
+        for text in (accepted.replace('i64)', 'Path)'), accepted.replace('-> i64', '-> Path'),
+                     accepted.replace('"xrt_a"', '"os.Linux"'), accepted.replace('"xrt_a"', '"os.Linux", target'),
                      accepted.replace('x: i64', 'a: i64, b: i64, c: i64'), accepted.replace('x: i64', 'x: i64 = 1'),
                      accepted.replace('-> i64', '-> i64 { return x }'), accepted.replace('fn ', 'export fn '),
                      accepted.replace('fn ', '\nfn '), accepted.replace('"xrt_a"', '"xrt_a", pure'),
@@ -1039,40 +1064,6 @@ class SysDylibDeclarations(unittest.TestCase):
                 self.assertNotEqual(getattr(row, key), value)
                 with self.subTest(name=name, field=key), self.assertRaises(ValueError):
                     schema.render_sys_dylibs([replace(r, **{key: value}) if r is row else r for r in self.declarations])
-
-
-class PathCurrentDirectoryDeclarations(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        sys.path.insert(0, str(ROOT / 'tools/stdlibgen'))
-        from stdlibgen import parse_defs
-        cls.declarations = parse_defs(ROOT)
-
-    def test_owned_path_query_has_no_legacy_provider(self):
-        from stdlibgen import unique_vm_binding_entries
-        lines, rows = schema.render_path_host_facts(self.declarations)
-        getcwd, = [row for row in rows if 'XR_NATIVE_CALLABLE_PATH_GETCWD,' in row]
-        self.assertIn('&xr_native_path_getcwd,', getcwd)
-        declaration = '\n'.join(lines).split('xr_native_path_getcwd = {', 1)[1].split('};', 1)[0]
-        self.assertIn('XR_NATIVE_TERM_STRING', declaration)
-        row = next(r for r in self.declarations if r.module == 'path' and r.name == '__getcwd')
-        self.assertNotIn(row, unique_vm_binding_entries(self.declarations))
-
-    def test_exact_path_query_mutations_are_rejected(self):
-        row = next(r for r in self.declarations if r.module == 'path' and r.name == '__getcwd')
-        for changed in ([r for r in self.declarations if r is not row], self.declarations + [row]):
-            with self.assertRaises(ValueError):
-                schema.render_path_host_facts(changed)
-        changes = [('module', 'os'), ('name', '__other'), ('signature', '(): string?'), ('argc', '1'),
-            ('arg_spec', 's'), ('visibility', 'public'), ('effect', 'other'), ('allocation', 'no_heap'),
-            ('return_ownership', 'borrowed'), ('layer', 'core'), ('vm', 'os_getcwd'), ('aot', 'xrt_os_getcwd'),
-            ('aot_direct', True), ('aot_kind', 'method'), ('link_object', 'other'), ('vm_binding', 'yieldable'),
-            ('vm_ifdef', 'OTHER'), ('define', 'OTHER'), ('ret', 'i64'), ('semantic_intrinsic', True),
-            ('provider_declaration', object()), ('caps', ('task',)), ('suspension_kind', 'task')]
-        for key, value in changes:
-            self.assertNotEqual(getattr(row, key), value)
-            with self.subTest(field=key), self.assertRaises(ValueError):
-                schema.render_path_host_facts([replace(r, **{key: value}) if r is row else r for r in self.declarations])
 
 
 if __name__ == '__main__':

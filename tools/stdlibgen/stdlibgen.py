@@ -105,7 +105,6 @@ class StdlibEntry:
     caps: tuple[str, ...]
     suspension_kind: str = ""
     provider_declaration: ProviderDeclaration | None = None
-    target_fact: str = ""
     host_leaf: str = ""
     source_path: str = ""
 
@@ -1312,12 +1311,6 @@ def parse_def_metadata(
                     "must use the internal yieldable void(i64) runtime shape"
                 )
 
-            target_fact = str(props.get("target_fact", ""))
-            if target_fact and not re.fullmatch(r"(?:os|arch)\.[A-Za-z][A-Za-z0-9]*", target_fact):
-                raise SystemExit(
-                    f"{path}:{line_no}: {current_module}.{current_name} target_fact must name "
-                    "<os|arch>.<EnumMember>"
-                )
             host_leaf = str(props.get("host_leaf", ""))
             host_signatures = {
                 "host-bytes": {
@@ -1356,7 +1349,7 @@ def parse_def_metadata(
             }
             host_module = "os" if host_leaf in ("host-bytes", "owned-string-query") else "io"
             if host_leaf and (signature != (host_signatures.get(host_leaf) or {}).get(current_name) or current_module != host_module or
-                              visibility != "internal" or target_fact):
+                              visibility != "internal"):
                 raise SystemExit(f"{path}:{line_no}: invalid host leaf ABI for {current_module}.{current_name}")
             entries.append(
                 StdlibEntry(
@@ -1385,7 +1378,6 @@ def parse_def_metadata(
                     caps=caps,
                     provider_declaration=provider_declaration,
                     suspension_kind=suspension_kind,
-                    target_fact=target_fact,
                     host_leaf=host_leaf,
                     source_path=path.relative_to(root).as_posix(),
                 )

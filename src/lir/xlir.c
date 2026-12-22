@@ -325,7 +325,15 @@ XR_FUNC XrLirStatus xr_lir_literal_view(const XrLirModule *m, XrLirLiteral liter
 
 static XrLirType lir_native_value_type(XrNativeValue value) {
     return value == XR_NATIVE_VALUE_UNIT ? XR_LIR_UNIT : value == XR_NATIVE_VALUE_BOOL ? XR_LIR_I1 :
-        value == XR_NATIVE_VALUE_I64 ? XR_LIR_I64 : XR_LIR_F64;
+        value == XR_NATIVE_VALUE_I64 ? XR_LIR_I64 : value == XR_NATIVE_VALUE_F64 ? XR_LIR_F64 : XR_LIR_STRING;
+}
+bool xr_lir_internal_native_call(const XrLirFunctionData *f, const XrLirInstructionView *v) {
+    const XrNativeEntry *entry = v->bits <= UINT32_MAX ? xr_native_entry((uint32_t)v->bits) : NULL;
+    if (!entry || !xr_native_entry_managed(entry) || v->operand_count != entry->parameter_count ||
+        v->type != lir_native_value_type(entry->result)) return false;
+    for (uint32_t p = 0; p < v->operand_count; ++p)
+        if (f->values[v->operands[p] - 1].type != lir_native_value_type(entry->parameters[p])) return false;
+    return true;
 }
 XR_FUNC bool xr_lir_external_signature(XrLirExternKind kind, uint32_t native_entry, const char *name,
     size_t length, const XrLirType *parameters, uint32_t count, XrLirType result) {
@@ -335,7 +343,8 @@ XR_FUNC bool xr_lir_external_signature(XrLirExternKind kind, uint32_t native_ent
     case XR_LIR_EXTERN_NATIVE: {
         const XrNativeEntry *entry = xr_native_entry(native_entry);
         if (!entry || length != strlen(entry->symbol) || memcmp(name, entry->symbol, length) ||
-            count != entry->parameter_count || result != lir_native_value_type(entry->result)) return false;
+            count != entry->parameter_count || result != lir_native_value_type(entry->result) ||
+            xr_native_entry_managed(entry) || (entry->flags & XR_NATIVE_ENTRY_TARGET)) return false;
         for (uint32_t p = 0; p < count; ++p)
             if (parameters[p] != lir_native_value_type(entry->parameters[p])) return false;
         return true;

@@ -1,0 +1,8 @@
+// A relative locator is resolved against the working directory of the process.
+import path
+import { Path } from path
+
+const here = path.resolve(Path("a/../b"))
+print(path.isAbsolute(here))
+print(path.basename(here))
+print(path.relative(path.resolve(Path(".")), here)!.raw)

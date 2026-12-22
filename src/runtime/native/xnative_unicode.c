@@ -39,12 +39,13 @@ XRAY_API bool xrt_native_rune_is_alphanumeric(XrtExec *exec, uint64_t value, uin
     return xr_unicode_rune_is_alphanumeric((uint32_t)value);
 }
 
-XRAY_API int64_t xrt_native_unicode_property_id(const XrtStringBacking *name, uint32_t source_id) {
+XRAY_API int64_t xrt_unicode_property_id(const XrtStringBacking *name, uint32_t source_id) {
     XRT_PROVEN(xrt_backing_string_matches(name ? &name->managed : NULL), "a Unicode property is named by a String");
     (void)source_id;
     return xr_unicode_property_id(name->bytes, name->length);
 }
 
-XRAY_API bool xrt_native_unicode_has_property(int64_t codepoint, int64_t property) {
+XRAY_API bool xrt_unicode_has_property(int64_t codepoint, int64_t property, uint32_t source_id) {
+    (void)source_id;
     return xr_unicode_has_property(codepoint, property);
 }

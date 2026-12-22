@@ -18,7 +18,6 @@
 #include "xxir_sys_native.h"
 #include "xxir_os_native.h"
 #include "xxir_io_native.h"
-#include "xxir_path_native.h"
 #include "../shared/xnative_declaration.h"
 #include "../shared/xnative_registry.h"
 
@@ -125,7 +124,7 @@ static inline bool xir_net_native_suspends(uint32_t id) {
 
 static inline XrXirType xir_native_value_type(XrNativeValue value) {
     return value == XR_NATIVE_VALUE_UNIT ? XR_XIR_UNIT : value == XR_NATIVE_VALUE_BOOL ? XR_XIR_BOOL :
-        value == XR_NATIVE_VALUE_I64 ? XR_XIR_I64 : XR_XIR_F64;
+        value == XR_NATIVE_VALUE_I64 ? XR_XIR_I64 : value == XR_NATIVE_VALUE_F64 ? XR_XIR_F64 : XR_XIR_STRING;
 }
 static inline bool xir_native_entry_types(const XrNativeEntry *entry, const XrXirType *parameters,
     uint32_t count, XrXirType result, XrXirType error) {
@@ -238,7 +237,6 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
                 xr_xir_array_element(types, xr_xir_nullable_element(types, result)) == XR_XIR_U8;
         return count == 1 && canonical->member->result == XR_NATIVE_TERM_I64 && result == XR_XIR_I64;
     }
-    if(xir_path_native_id(id))return xir_path_native_signature(id,parameters,count,result,error);
     if(xir_sys_native_id(id))return xir_sys_native_signature(id,types,parameters,count,result,error);
     if(xir_io_native_id(id))return xir_io_native_signature(id,types,parameters,count,result,error);
     if(xir_os_native_id(id))return xir_os_native_signature(id,types,parameters,count,result,error);
@@ -266,28 +264,6 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
                 canonical->member->parameters[p].optional || canonical->member->parameters[p].variadic) return false;
         }
         return true;
-    }
-    if (id==XR_NATIVE_CALLABLE_UNICODE_HAS_PROPERTY) {
-        return canonical && !canonical->owner && !canonical->error_e_type && canonical->ctfe &&
-            canonical->namespace_id && !strcmp(canonical->namespace_id,"regex") &&
-            canonical->member && !canonical->member->is_method && !canonical->member->is_static &&
-            canonical->member->parameter_count==2 && canonical->member->parameters &&
-            canonical->member->parameters[0].type==XR_NATIVE_TERM_I64 &&
-            canonical->member->parameters[1].type==XR_NATIVE_TERM_I64 &&
-            canonical->member->result==XR_NATIVE_TERM_BOOL &&
-            canonical->member->allocation==XR_NATIVE_ALLOCATION_NO_HEAP &&
-            count==2 && parameters && parameters[0]==XR_XIR_I64 && parameters[1]==XR_XIR_I64 &&
-            result==XR_XIR_BOOL && error==XR_XIR_NEVER;
-    }
-    if (id==XR_NATIVE_CALLABLE_UNICODE_PROPERTY_ID) {
-        return canonical && !canonical->owner && !canonical->error_e_type && canonical->ctfe &&
-            canonical->namespace_id && !strcmp(canonical->namespace_id,"regex") &&
-            canonical->member && !canonical->member->is_method && !canonical->member->is_static &&
-            canonical->member->parameter_count==1 && canonical->member->parameters &&
-            canonical->member->parameters[0].type==XR_NATIVE_TERM_STRING &&
-            canonical->member->result==XR_NATIVE_TERM_I64 &&
-            canonical->member->allocation==XR_NATIVE_ALLOCATION_NO_HEAP &&
-            count==1 && parameters && parameters[0]==XR_XIR_STRING && result==XR_XIR_I64 && error==XR_XIR_NEVER;
     }
     if (id==XR_NATIVE_CALLABLE_STRING_FROM_UTF8_LOSSY) {
         const XrXirTypeNode *bytes=count==1 && parameters ? xr_xir_type_node(types,parameters[0]) : NULL;
@@ -328,18 +304,6 @@ static inline bool xir_native_callable_identity(const XrXirFunctionIdentity *id)
         id->promises==((xir_os_native_suspends(id->native_callable) ||
             xir_net_native_suspends(id->native_callable))?0:XR_XIR_FUNCTION_NO_SUSPEND);
 }
-static inline bool xir_unicode_native_id(uint32_t id) {
-    return id == XR_NATIVE_CALLABLE_UNICODE_PROPERTY_ID || id == XR_NATIVE_CALLABLE_UNICODE_HAS_PROPERTY;
-}
-
-static inline bool xir_unicode_native_scope(const XrXirDeclarations *declarations, uint32_t owner) {
-    static const char identity[] = "stdlib-module-v1:module=5:regex:path=14:regex/regex.xr";
-    if (!declarations->modules || owner >= declarations->module_count) return false;
-    const XrXirSourceModule *module = &declarations->modules[owner];
-    return module->name && module->name_length == sizeof(identity) - 1 && !module->lexical_scope &&
-        !memcmp(module->name, identity, sizeof(identity) - 1);
-}
-
 static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,uint32_t index) {
     if (!module || !module->declarations || !module->declarations->functions ||
         index>=module->function_count || !module->functions) return XR_XIR_BAD_STRUCTURE;
@@ -355,11 +319,7 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
     }
     const XrNativeEntry *entry = xr_native_entry(id->native_callable);
     if (entry && !xir_native_entry_declared(module, index, entry)) return XR_XIR_BAD_TYPE;
-    if (xir_unicode_native_id(id->native_callable) && !xir_unicode_native_scope(module->declarations, id->module))
-        return XR_XIR_BAD_TYPE;
     const XrXirFunction *function=&module->functions[index];
-    if(xir_path_native_id(id->native_callable)&&
-        !xir_path_native_scope(module->declarations,index,module->function_count))return XR_XIR_BAD_TYPE;
     if(xir_io_native_id(id->native_callable)) {
         const XirIoNativeContract *contract=xir_io_native_contract(id->native_callable);uint32_t field=0;
         if(function->parameter_count!=contract->count || (contract->count && !function->parameters) ||

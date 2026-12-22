@@ -14,6 +14,7 @@
 
 #include "vm_death.h"
 #include "register_vm_programs.h"
+#include "../lir/native_entry_lookup.h"
 #include "vm/register/xrbc_internal.h"
 #include "shared/xerror_codes.h"
 #include "vm/register/xrbc_lir.h"
@@ -1197,7 +1198,7 @@ static void test_prepare_unreachable(void) {
     XrRbcFunction functions[] = {
         {&root, 1, NULL, 0, 1, 0, NULL, 0, 0},
         {code, 4, &constant, 1, 3, 0, NULL, 0, 0}};
-    const XrRbcNativeKind native = xr_native_entry_find("xrt_clock_utc_offset_at");
+    const XrRbcNativeKind native = native_entry_find("xrt_clock_utc_offset_at");
     XrRbcModule module = {functions, 2, &native, 1, NULL, 0};
     const uint32_t invalid[] = {
         /* Only sealed compiler code holds a checkpoint. */
@@ -1316,7 +1317,7 @@ static void test_owned_execution(void) {
     module.native_count = 1;
     CHECK(xr_rbc_module_prepare(&module, 0, &argument, 1, owner, &execution) == XR_RBC_INVALID);
     CHECK(!execution);
-    const XrRbcNativeKind actual[] = {xr_native_entry_find("xrt_clock_utc_offset_at")};
+    const XrRbcNativeKind actual[] = {native_entry_find("xrt_clock_utc_offset_at")};
     module.natives = actual;
     function.parameter_count = function.register_count = 3;
     function.code_count = 2;
@@ -1400,7 +1401,7 @@ static void test_source_maps(void) {
         {caller, 5, NULL, 0, 3, 0, ids, 5, 0},
         {callee, 2, NULL, 0, 2, 2, callee_ids, 2, 0},
         {callee, 2, NULL, 0, 2, 2, callee_ids, 2, 0}};
-    XrRbcNativeKind native = xr_native_entry_find("xrt_clock_utc_offset_at");
+    XrRbcNativeKind native = native_entry_find("xrt_clock_utc_offset_at");
     XrRbcModule module = {functions, 3, &native, 1, NULL, 0};
     XrtSourceLocation location = {"raw.xr", 6, 7, 3, 7, 4};
     XrtLocationOwner *owner = NULL;
@@ -1550,13 +1551,13 @@ static void test_offset_window(void) {
     immediate(code,0,XR_RBC_LOADK,253,0);immediate(code,1,XR_RBC_LOADI,254,0);
     immediate(code,2,XR_RBC_CALLN,252,0);emit(code,3,XR_RBC_RET,252,0,0);
     XrRbcFunction f={code,4,&timestamp,1,255,0,NULL,0,0};
-    XrRbcNativeKind native=xr_native_entry_find("xrt_clock_utc_offset_at");
+    XrRbcNativeKind native=native_entry_find("xrt_clock_utc_offset_at");
     XrRbcModule module={&f,1,&native,1,NULL,0};int64_t expected=0;uint64_t result=UINT64_MAX;
     CHECK(xr_time_utc_offset_at((int64_t)timestamp,&expected));
     CHECK(execute(&module,0,NULL,0,&result)==XR_RBC_OK && result==(uint64_t)expected);
     immediate(code,2,XR_RBC_CALLN,253,0);reject_prepare(&module,0,NULL,0);
     immediate(code,2,XR_RBC_CALLN,252,0);native=(XrRbcNativeKind)UINT32_MAX;reject_prepare(&module,0,NULL,0);
-    native=xr_native_entry_find("xrt_clock_utc_offset_at");immediate(code,1,XR_RBC_LOADI,254,1);result=91;
+    native=native_entry_find("xrt_clock_utc_offset_at");immediate(code,1,XR_RBC_LOADI,254,1);result=91;
     CHECK(execute(&module,0,NULL,0,&result)==XR_RBC_INVALID && result==91);
 }
 

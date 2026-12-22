@@ -1864,7 +1864,7 @@ static void literal_ownership(void) {
 
 static XrLirType native_type(XrNativeValue value) {
     static const XrLirType types[] = {[XR_NATIVE_VALUE_UNIT] = XR_LIR_UNIT, [XR_NATIVE_VALUE_BOOL] = XR_LIR_I1,
-        [XR_NATIVE_VALUE_I64] = XR_LIR_I64, [XR_NATIVE_VALUE_F64] = XR_LIR_F64};
+        [XR_NATIVE_VALUE_I64] = XR_LIR_I64, [XR_NATIVE_VALUE_F64] = XR_LIR_F64, [XR_NATIVE_VALUE_STRING] = XR_LIR_STRING};
     return types[value];
 }
 /* A declaration must carry the exact symbol and types of its registry entry. */
@@ -1877,8 +1877,13 @@ static void native_signatures(void) {
         XrLirFunctionSpec spec = {.name=entry->symbol, .name_length=strlen(entry->symbol), .parameters=parameters,
             .parameter_count=entry->parameter_count, .result=native_type(entry->result),
             .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=XR_LIR_EXTERN_NATIVE, .native_entry=id};
-        CHECK(xr_native_entry_find(entry->symbol) == id);
         OK(xr_lir_module_create(NULL, &m));
+        if (xr_native_entry_managed(entry) || (entry->flags & XR_NATIVE_ENTRY_TARGET)) {
+            CHECK(xr_lir_declare_function(m, &spec, &f) == XR_LIR_INVALID_ARGUMENT);
+            xr_lir_module_destroy(m);
+            continue;
+        }
+        CHECK(native_entry_find(entry->symbol) == id);
         OK(xr_lir_declare_function(m, &spec, &f));
         OK(xr_lir_module_finish(m, NULL));
         OK(xr_lir_verify(m, NULL)); xr_lir_module_destroy(m); m = NULL;
@@ -1898,7 +1903,39 @@ static void native_signatures(void) {
         }
         xr_lir_module_destroy(m);
     }
-    CHECK(id > XR_NATIVE_ENTRY_FIRST && !xr_native_entry(0) && !xr_native_entry_find("xrt_overflow_check"));
+    CHECK(id > XR_NATIVE_ENTRY_FIRST && !xr_native_entry(0) && !native_entry_find("xrt_overflow_check"));
+}
+/* A call must match the registry entry it numbers, and only an entry with
+ * managed values is called this way. */
+static void native_calls(void) {
+    const uint32_t lookup = native_entry_find("xrt_unicode_property_id");
+    const struct { uint32_t id, count; XrLirType result; bool valid; } cases[] = {
+        {lookup, 1, XR_LIR_I64, true},
+        {native_entry_find("xrt_path_from_drive"), 1, XR_LIR_STRING, true},
+        {native_entry_find("xrt_path_working_directory"), 0, XR_LIR_STRING, true},
+        {lookup, 1, XR_LIR_F64, false}, {lookup, 2, XR_LIR_I64, false}, {lookup, 0, XR_LIR_I64, false},
+        {native_entry_find("xrt_os_getpid"), 0, XR_LIR_I64, false},
+        {native_entry_find("os.Windows"), 0, XR_LIR_I1, false}, {0, 1, XR_LIR_I64, false}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
+        XrLirModule *m = NULL; OK(xr_lir_module_create(NULL, &m));
+        XrLirType text[] = {XR_LIR_STRING, XR_LIR_STRING};
+        XrLirFunction f = test_function(m, "ask", text, 2, cases[i].result);
+        XrLirBlock entry = test_block(m, f, NULL, 0);
+        OK(xr_lir_set_entry(m, f, entry));
+        XrLirValue arguments[2], result;
+        OK(xr_lir_function_parameter(m, f, 0, &arguments[0]));
+        OK(xr_lir_function_parameter(m, f, 1, &arguments[1]));
+        XrLirInstruction call = {.op=XR_LIR_CALL_NATIVE, .type=cases[i].result, .bits=cases[i].id,
+            .operands=arguments, .operand_count=cases[i].count};
+        CHECK((xr_lir_emit_value(m, entry, &call, &result) == XR_LIR_OK) == cases[i].valid);
+        if (cases[i].valid) {
+            XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&result, .operand_count=1};
+            OK(xr_lir_set_terminator(m, entry, &ret));
+            OK(xr_lir_module_finish(m, NULL));
+            OK(xr_lir_verify(m, NULL));
+        }
+        xr_lir_module_destroy(m);
+    }
 }
 static void string_phi_owners(void) {
     for (unsigned attack = 0; attack < 7; ++attack) {
@@ -2705,7 +2742,7 @@ static void function_failure_facts(void) {
         XrLirFunctionSpec print_spec = {.name = "xrt_clock_utc_offset_at", .name_length = 23, .parameters = &type,
             .parameter_count = 1, .result = XR_LIR_I64, .kind = XR_LIR_FUNCTION_EXTERNAL,
             .extern_kind = XR_LIR_EXTERN_NATIVE,
-            .native_entry = xr_native_entry_find("xrt_clock_utc_offset_at"), .may_suspend = !quiet_print};
+            .native_entry = native_entry_find("xrt_clock_utc_offset_at"), .may_suspend = !quiet_print};
         XrLirFunction print = {0};
         OK(xr_lir_declare_function(m, &print_spec, &print));
         XrLirFunction leaf = fail_fact_function(m, "leaf", false);
@@ -3116,6 +3153,7 @@ int main(void) {
     string_loop_owners();
     string_phi_owners();
     native_signatures();
+    native_calls();
     queries();
     literal_ownership();
     builder_rejections();

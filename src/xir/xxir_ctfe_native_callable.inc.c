@@ -11,8 +11,7 @@
  *   to that frame until ordinary return or error delivery copies them onward.
  */
 #include "xxir_from_utf8_internal.h"
-#include "xxir_unicode_internal.h"
-#include "xxir_ctfe_math.inc.c"
+#include "xxir_ctfe_native_entry.inc.c"
 
 static XrXirCtfeStatus ctfe_native_callable_step(CtfeCallExecution *execution,
     XirScalarCoreAction *action) {
@@ -25,11 +24,11 @@ static XrXirCtfeStatus ctfe_native_callable_step(CtfeCallExecution *execution,
     uint32_t native_id=module->declarations->functions[frame->function].native_callable;
     const XrNativeEntry *entry=xr_native_entry(native_id);
     if(entry && !(entry->flags&XR_NATIVE_ENTRY_CTFE))return XR_XIR_CTFE_NOT_SUPPORTED;
-    if(entry)return ctfe_math_native_step(execution,action,entry);
+    if(entry)return ctfe_native_entry_step(execution,action,entry);
     if (xir_mem_native_id(native_id) || native_id==XR_NATIVE_CALLABLE_CRYPTO_FILL_RANDOM ||
         native_id==XR_NATIVE_CALLABLE_CRYPTO_TIMING_EQUAL || native_id==XR_NATIVE_CALLABLE_TASK_ALL_BEGIN ||
         native_id==XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN || xir_sys_native_id(native_id) || xir_io_native_id(native_id) ||
-        xir_os_native_id(native_id) || xir_path_native_id(native_id))
+        xir_os_native_id(native_id))
         return XR_XIR_CTFE_NOT_SUPPORTED;
     CtfeOwnedState *state=&execution->owned;
     XrXirCtfeStatus status=ctfe_control_poll(state->control);
@@ -39,11 +38,7 @@ static XrXirCtfeStatus ctfe_native_callable_step(CtfeCallExecution *execution,
     if (!ctfe_view_current(&context)) return XR_XIR_CTFE_BAD_ARTIFACT;
     XrXirValue argument=ctfe_nominal_operand(&frame->run,0),result={0};
     XrXirViewAccess access={&admission,ctfe_view_authorize,&context};
-    uint32_t id=module->declarations->functions[frame->function].native_callable;
-    XrXirValue second=id==XR_NATIVE_CALLABLE_UNICODE_HAS_PROPERTY ? ctfe_nominal_operand(&frame->run,1) : (XrXirValue){0};
-    XrXirValueStatus converted=id==XR_NATIVE_CALLABLE_UNICODE_PROPERTY_ID ?
-        xir_unicode_property_id(&argument,&result) : id==XR_NATIVE_CALLABLE_UNICODE_HAS_PROPERTY ?
-        xir_unicode_has_property(&argument,&second,&result) : xir_from_utf8(&argument,&access,&result);
+    XrXirValueStatus converted=xir_from_utf8(&argument,&access,&result);
     bool thrown=converted==XR_XIR_VALUE_BAD_UTF8;
     if (context.failure!=XR_XIR_CTFE_OK) status=context.failure;
     else {

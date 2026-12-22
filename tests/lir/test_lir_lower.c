@@ -7,6 +7,7 @@
  * test_lir_lower.c - Source-backed Cell promotion and fail-closed lowering
  */
 #include "lir_source_fixture.h"
+#include "native_entry_lookup.h"
 #include "xir/xxir_types.h"
 #include "xir/xxir_comptime_pending_internal.h"
 #include "xir/xxir_construction_internal.h"
@@ -1530,9 +1531,9 @@ static void clock_sources(const char *programs) {
         OK(xr_lir_function_at(output.module, i, &f)); OK(xr_lir_function_view(output.module, f, &v));
         if (v.extern_kind == XR_LIR_EXTERN_NATIVE) {
             CHECK(v.kind == XR_LIR_FUNCTION_EXTERNAL && v.result == XR_LIR_I64 && !v.parameter_count);
-            clocks |= v.native_entry == xr_native_entry_find("xrt_clock_realtime_nanos") ? 1u :
-                v.native_entry == xr_native_entry_find("xrt_clock_process_cpu_nanos") ? 2u :
-                v.native_entry == xr_native_entry_find("xrt_clock_monotonic_nanos") ? 4u : 8u;
+            clocks |= v.native_entry == native_entry_find("xrt_clock_realtime_nanos") ? 1u :
+                v.native_entry == native_entry_find("xrt_clock_process_cpu_nanos") ? 2u :
+                v.native_entry == native_entry_find("xrt_clock_monotonic_nanos") ? 4u : 8u;
         }
     }
     CHECK(clocks == 7); xr_lir_lowered_free(&output);
@@ -1549,7 +1550,7 @@ static void offset_sources(void) {
         XrLirFunction f;XrLirFunctionView v;
         OK(xr_lir_function_at(output.module,i,&f));OK(xr_lir_function_view(output.module,f,&v));
         if(v.extern_kind==XR_LIR_EXTERN_NATIVE) {
-            CHECK(v.native_entry==xr_native_entry_find("xrt_clock_utc_offset_at"));
+            CHECK(v.native_entry==native_entry_find("xrt_clock_utc_offset_at"));
             CHECK(v.kind==XR_LIR_FUNCTION_EXTERNAL && v.result==XR_LIR_I64 && v.parameter_count==1 && v.parameter_types[0]==XR_LIR_I64);
             ++offsets;
         }

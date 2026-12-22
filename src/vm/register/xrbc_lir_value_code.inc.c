@@ -109,7 +109,7 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
             if (rbc_lir_owned_spawn(c, &instruction) || instruction.op == XR_LIR_HOST_PROCESS_EXIT ||
                 instruction.op == XR_LIR_HOST_PROCESS_SIGNAL ||
                 instruction.op == XR_LIR_HOST_PROCESS_SPAWN ||
-                instruction.op == XR_LIR_UNICODE_HAS_PROPERTY || instruction.op == XR_LIR_MEM_FENCE ||
+                instruction.op == XR_LIR_CALL_NATIVE || instruction.op == XR_LIR_MEM_FENCE ||
                 instruction.op == XR_LIR_HOST_DIRECTORY ||
                 instruction.op == XR_LIR_HOST_PIPE_OPEN || instruction.op == XR_LIR_HOST_TOKEN_CLOSE ||
                 instruction.op == XR_LIR_HOST_PIPE_READ || instruction.op == XR_LIR_HOST_PIPE_WRITE ||
@@ -906,11 +906,12 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = XR_RBC_VALUE_NET_RESOLVE;
         access.index = (uint32_t)i->bits;
         break;
-    case XR_LIR_UNICODE_PROPERTY_ID:
-        access.operation = XR_RBC_VALUE_UNICODE_PROPERTY_ID;
-        break;
-    case XR_LIR_UNICODE_HAS_PROPERTY:
-        access.operation = XR_RBC_VALUE_UNICODE_HAS_PROPERTY;
+    case XR_LIR_CALL_NATIVE:
+        access.operation = XR_RBC_VALUE_CALL_NATIVE;
+        access.index = (uint32_t)i->bits;
+        access.source = access.other = 0;
+        access.count = i->operand_count;
+        if (access.count && !rbc_lir_value_arguments(c, i->operands, access.count, &access.first)) return false;
         break;
     case XR_LIR_BUFFER_ALLOC: case XR_LIR_BUFFER_LENGTH: case XR_LIR_BUFFER_BORROW_PTR:
         access.operation = i->op == XR_LIR_BUFFER_ALLOC ? XR_RBC_VALUE_BUFFER_ALLOC :

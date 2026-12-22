@@ -23,8 +23,15 @@ XR_FUNC const XrNativeEntry *xr_native_entry(uint32_t id) {
         &native_entries[id - XR_NATIVE_ENTRY_FIRST] : NULL;
 }
 
-XR_FUNC uint32_t xr_native_entry_find(const char *symbol) {
+XR_FUNC uint32_t xr_native_entry_declaration(const char *module, size_t module_length, const char *name) {
     for (uint32_t i = 0; i < NATIVE_ENTRY_COUNT; ++i)
-        if (!strcmp(native_entries[i].symbol, symbol)) return XR_NATIVE_ENTRY_FIRST + i;
+        if (strlen(native_entries[i].module) == module_length && !memcmp(native_entries[i].module, module, module_length) &&
+            !strcmp(native_entries[i].name, name)) return XR_NATIVE_ENTRY_FIRST + i;
     return 0;
+}
+
+XR_FUNC bool xr_native_entry_managed(const XrNativeEntry *entry) {
+    bool managed = entry->result >= XR_NATIVE_VALUE_STRING;
+    for (uint32_t p = 0; p < entry->parameter_count; ++p) managed |= entry->parameters[p] >= XR_NATIVE_VALUE_STRING;
+    return managed;
 }

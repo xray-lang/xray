@@ -1433,62 +1433,6 @@ def render_net_connect(declarations):
     return lines, rows
 
 
-def path_host_fact_declarations(declarations):
-    """Validate the complete Path host contract at its fingerprinted source."""
-    source_path = 'stdlib/defs/core.def'
-    contracts = (
-        ('__getcwd', 1, 'PATH_GETCWD', '(): string', '0', '', '', 'string', ''),
-        ('__isWindows', 2, 'PATH_IS_WINDOWS', '(): bool', '0', '', 'no_heap', 'bool', 'os.Windows'),
-        ('__fullpath', 3, 'PATH_FULLPATH', '(raw: string): string', '1', 's', '', 'string', ''),
-    )
-    path_rows = [row for row in declarations if row.module == 'path']
-    validated = []
-    for name, ordinal, identity, signature, count, arguments, allocation, result, target_fact in contracts:
-        candidates = [row for row in path_rows if row.name == name]
-        if len(candidates) != 1:
-            raise ValueError('Path host fact requires its sole governed declaration: ' + name)
-        row = candidates[0]
-        if row.source_path != source_path:
-            raise ValueError(f'Path host fact {name} must originate in {source_path}, found {row.source_path}')
-        if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
-                row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct, row.aot_kind,
-                row.link_object, row.vm_binding, row.vm_ifdef, row.define, row.ret,
-                row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind,
-                row.aot_enum, row.host_leaf, row.target_fact) != (
-                signature, count, arguments, 'internal', '', allocation, 'fresh' if result == 'string' else '',
-                'system', '', '', False, '', '', 'normal', '', '', 'value', False, None, (),
-                '', '', '', target_fact):
-            raise ValueError('Path host fact differs from its complete source contract: ' + name)
-        validated.append((row, ordinal, identity, result))
-    if len(path_rows) != len(validated):
-        known = {row.name for row, _, _, _ in validated}
-        extras = sorted(row.name for row in path_rows if row.name not in known)
-        raise ValueError('Path has ungoverned .def function declarations: ' + ', '.join(extras))
-    return validated
-
-
-def render_path_host_facts(declarations):
-    lines, rows = [], []
-    for row, ordinal, identity, result in path_host_fact_declarations(declarations):
-        name, signature, count, allocation = row.name, row.signature, row.argc, row.allocation
-        symbol = 'xr_native_path_' + ('is_windows' if name == '__isWindows' else name[2:])
-        if name == '__fullpath':
-            lines += ['static const XrNativeParameter ' + symbol + '_parameters[] = {',
-                      '    {"raw", "string", XR_NATIVE_TERM_STRING, false, false, false},', '};']
-        term = 'BOOL' if result == 'bool' else 'STRING'
-        operand = 'NULL, 0' if count == '0' else 'xr_native_path_fullpath_parameters, 1'
-        lines += [
-            'static const XrNativeMemberDeclaration ' + symbol + ' = {',
-            '    ' + str(ordinal) + ', ' + c_string(name) + ', ' + c_string(signature) + ', ' + c_string(result) + ', 0, 0, XR_NATIVE_RECEIVER_READ,',
-            '    false, false, false, false, XR_NATIVE_OPERATION_NONE, ' +
-                ('XR_NATIVE_ALLOCATION_NO_HEAP' if allocation == 'no_heap' else 'XR_NATIVE_ALLOCATION_UNKNOWN') + ',',
-            '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, ' + operand + ', XR_NATIVE_TERM_' + term + ',',
-            '};',
-        ]
-        rows += ['    {XR_NATIVE_CALLABLE_' + identity + ', NULL, &' + symbol + ', NULL, false, "path", ' + c_string(row.source_path) + ', FINGERPRINT}']
-    return lines, rows
-
-
 def render_sys_dylibs(declarations):
     contracts = (
         ('__dylibOpen', '(path: Path): i64', 'SYS_DYLIB_OPEN', 'I64', 'i64', (('path', 'Path', 'PATH'),), 'sys_dylib_open'),
@@ -1998,45 +1942,7 @@ def render_io_file_callables(declarations):
     return lines, rows
 
 
-def declared_target_queries(root):
-    """Every target fact names one target query and one of that query's members.
-
-    The registry is generated, so reading it keeps this validator in step with a
-    query or member that is added later instead of pinning one accepted tuple.
-    """
-    registry = root / 'src' / 'shared' / 'xr_target_query_registry_gen.h'
-    text = registry.read_text(encoding='utf-8')
-    tables = {}
-    for match in re.finditer(r'xr_target_query_(\w+)_members\[\]\s*=\s*\{(.*?)\};', text, re.S):
-        tables[match.group(1)] = set(re.findall(r'\{"(\w+)"', match.group(2)))
-    queries = {}
-    for match in re.finditer(
-            r'\{XR_TARGET_QUERY_\w+,\s*\d+u,\s*"(\w+)",\s*"\w+",\s*xr_target_query_(\w+)_members', text):
-        queries[match.group(1)] = tables.get(match.group(2), set())
-    if not queries:
-        raise ValueError('Target query registry carries no query descriptors')
-    return queries
-
-
-def render_unicode_callable(root, decoder, lossy, declarations):
-    target_facts = [(row.module, row.name, row.target_fact) for row in declarations if row.target_fact]
-    queries = declared_target_queries(root)
-    for _module, _name, fact in target_facts:
-        query, _, member = fact.partition('.')
-        if not member or member not in queries.get(query, ()):
-            raise ValueError('Declared target fact is not a target query value: ' + fact)
-    contracts = (
-        ('__unicodePropId', '(name: string): i64', '1', 's'),
-        ('__unicodeHasProp', '(cp: i64, propId: i64): bool', '2', 'vv'),
-    )
-    for name, signature, count, arguments in contracts:
-        rows = [row for row in declarations if row.module == 'regex' and row.name == name]
-        if len(rows) != 1:
-            raise ValueError('Unicode callable requires its sole governed declaration: ' + name)
-        row = rows[0]
-        if (row.signature, row.argc, row.arg_spec, row.layer, row.allocation) != (
-                signature, count, arguments, 'pure', 'no_heap'):
-            raise ValueError('Unicode callable disagrees with its typed contract: ' + name)
+def render_callables(root, decoder, lossy, declarations):
     buffer_contracts = (
         (4, '__alloc', '(n: i64): __BufferStorage'),
         (5, '__allocZeroed', '(n: i64): __BufferStorage'),
@@ -2163,48 +2069,44 @@ def render_unicode_callable(root, decoder, lossy, declarations):
     handle_lines, handle_rows = render_io_file_callables(declarations)
     buffer_lines += handle_lines
     buffer_rows += handle_rows
-    path_host_lines, path_host_rows = render_path_host_facts(declarations)
-    buffer_lines += path_host_lines
-    buffer_rows += path_host_rows
     digest = hashlib.sha256((root / 'stdlib/defs/core.def').read_text(encoding='utf-8').encode('utf-8')).digest()
     fingerprint = '{{' + ','.join(str(byte) for byte in digest) + '}}'
     return buffer_lines + [
-        'static const XrNativeParameter xr_native_unicode_property_parameters[] = {',
-        '    {"name", "string", XR_NATIVE_TERM_STRING, false, false, false},', '};',
-        'static const XrNativeParameter xr_native_unicode_has_property_parameters[] = {',
-        '    {"cp", "i64", XR_NATIVE_TERM_I64, false, false, false},',
-        '    {"propId", "i64", XR_NATIVE_TERM_I64, false, false, false},', '};',
-        'static const XrNativeMemberDeclaration xr_native_unicode_property = {',
-        '    1, "__unicodePropId", "(name: string): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,',
-        '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP,',
-        '    "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_unicode_property_parameters, 1, XR_NATIVE_TERM_I64', '};',
-        'static const XrNativeMemberDeclaration xr_native_unicode_has_property = {',
-        '    2, "__unicodeHasProp", "(cp: i64, propId: i64): bool", "bool", 0, 0, XR_NATIVE_RECEIVER_READ,',
-        '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP,',
-        '    "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_unicode_has_property_parameters, 2, XR_NATIVE_TERM_BOOL', '};',
         'static const XrNativeCallableDeclaration xr_native_callables[] = {',
         '    {XR_NATIVE_CALLABLE_STRING_FROM_UTF8, &xr_native_string, &xr_native_string_members[' + str(decoder) + '], &xr_native_utf8_error, false, NULL, NULL, {{0}}},',
         '    {XR_NATIVE_CALLABLE_STRING_FROM_UTF8_LOSSY, &xr_native_string, &xr_native_string_members[' + str(lossy) + '], NULL, false, NULL, NULL, {{0}}},',
         '    {XR_NATIVE_CALLABLE_TASK_ALL_BEGIN, &xr_native_task, &xr_native_task_members[3], NULL, false, NULL, NULL, {{0}}},',
         '    {XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN, &xr_native_task, &xr_native_task_members[4], NULL, false, NULL, NULL, {{0}}},',
-        '    {XR_NATIVE_CALLABLE_UNICODE_PROPERTY_ID, NULL, &xr_native_unicode_property, NULL, true, "regex", "stdlib/defs/core.def", ' + fingerprint + '},',
-        '    {XR_NATIVE_CALLABLE_UNICODE_HAS_PROPERTY, NULL, &xr_native_unicode_has_property, NULL, true, "regex", "stdlib/defs/core.def", ' + fingerprint + '},'] + [row.replace('FINGERPRINT', fingerprint) + (',' if i + 1 < len(buffer_rows) else '') for i, row in enumerate(buffer_rows)] + ['};',
-        'static const XrNativeTargetFact xr_native_target_facts[] = {',
-        '    {XR_NATIVE_CALLABLE_PATH_IS_WINDOWS, XR_TARGET_QUERY_OPERATING_SYSTEM, XR_TARGET_QUERY_VALUE_OS_WINDOWS},',
-        '};']
+    ] + [row.replace('FINGERPRINT', fingerprint) + (',' if i + 1 < len(buffer_rows) else '') for i, row in enumerate(buffer_rows)] + ['};']
 
 
 NATIVE_DECLARATION = re.compile(
-    r'@native\("(?P<symbol>[a-z][a-z0-9_]*)"(?P<flags>(?:, [a-z_]+)*)\)\n'
-    r'fn (?P<name>\w+)\((?P<parameters>[^()\n]*)\)(?: -> (?P<result>\w+))?\n')
+    r'@native\("(?P<symbol>[A-Za-z][A-Za-z0-9_.]*)"(?P<flags>(?:, [a-z_]+)*)\)\n'
+    r'fn (?P<name>\w+)\((?P<parameters>[^()\n]*)\)(?: -> (?P<result>[\w<>]+))?\n')
+# Source type: registry value, C parameter, C result, argument from the VM
+# window, result into the VM window.
 NATIVE_VALUES = {
-    # Source type: registry value, C type, VM argument, VM result.
-    'bool': ('BOOL', 'bool', 'window[%d].bits != 0', '%s'),
-    'i64': ('I64', 'int64_t', 'xr_rbc_signed(window[%d].bits)', '(uint64_t)%s'),
-    'f64': ('F64', 'double', 'xr_rbc_float(window[%d].bits)', 'xr_rbc_float_bits(%s)'),
+    'bool': ('BOOL', 'bool ', 'bool ', 'window[%d].bits != 0', '.bits = %s'),
+    'i64': ('I64', 'int64_t ', 'int64_t ', 'xr_rbc_signed(window[%d].bits)', '.bits = (uint64_t)%s'),
+    'f64': ('F64', 'double ', 'double ', 'xr_rbc_float(window[%d].bits)', '.bits = xr_rbc_float_bits(%s)'),
+    'string': ('STRING', 'const struct XrtStringBacking *', 'struct XrtManagedHeader *',
+               '(const XrtStringBacking *)window[%d].string', '.string = %s'),
 }
-NATIVE_FLAGS = {'ctfe': 'XR_NATIVE_ENTRY_CTFE', 'counts_values': 'XR_NATIVE_ENTRY_COUNTS_VALUES'}
+NATIVE_FLAGS = {'ctfe': 'XR_NATIVE_ENTRY_CTFE', 'counts_values': 'XR_NATIVE_ENTRY_COUNTS_VALUES',
+                'target': 'XR_NATIVE_ENTRY_TARGET'}
 NATIVE_FIRST = 1024
+NATIVE_PARAMETERS = 2
+
+
+def native_target_fact(root, symbol):
+    """The query and the value that a target fact such as os.Windows names."""
+    registry = (root / 'src/shared/xr_target_query_registry_gen.h').read_text(encoding='utf-8')
+    query, _, member = symbol.partition('.')
+    prefix = {'os': 'OPERATING_SYSTEM', 'arch': 'ARCHITECTURE'}.get(query)
+    value = re.search(r'\{"' + re.escape(member) + r'", (XR_TARGET_QUERY_VALUE_' + query.upper() + r'_\w+)\}', registry)
+    if not prefix or not value:
+        raise ValueError(f'{symbol} is not a target fact')
+    return f'XR_TARGET_QUERY_{prefix}, {value[1]}'
 
 
 def native_declarations(root):
@@ -2222,13 +2124,17 @@ def native_declarations(root):
             where = f'{relative}: {row["name"]}'
             parameters = [part.split(': ') for part in row['parameters'].split(', ')] if row['parameters'] else []
             flags = row['flags'].split(', ')[1:]
-            if any(len(part) != 2 or part[1] not in NATIVE_VALUES for part in parameters) or len(parameters) > 2 or \
-                    (row['result'] and row['result'] not in NATIVE_VALUES):
-                raise ValueError(where + ': a native operation takes at most two and returns one bool, i64 or f64')
+            if any(len(part) != 2 or part[1] not in NATIVE_VALUES for part in parameters) or \
+                    len(parameters) > NATIVE_PARAMETERS or (row['result'] and row['result'] not in NATIVE_VALUES):
+                raise ValueError(f'{where}: a native operation takes at most {NATIVE_PARAMETERS} and returns one of ' +
+                                 ', '.join(NATIVE_VALUES))
             if any(flag not in NATIVE_FLAGS for flag in flags) or len(set(flags)) != len(flags):
                 raise ValueError(where + ': unknown or repeated @native option')
-            if row['symbol'] in symbols:
-                raise ValueError(where + ': the C function already implements another declaration')
+            if 'target' in flags:
+                if flags != ['target'] or parameters or row['result'] != 'bool':
+                    raise ValueError(where + ': a target fact has no other option and no parameter, and returns bool')
+            elif not re.fullmatch('[a-z][a-z0-9_]*', row['symbol']) or row['symbol'] in symbols:
+                raise ValueError(where + ': the C function has another name style or already implements a declaration')
             symbols.add(row['symbol'])
             identity = f'stdlib-module-v1:module={len(module)}:{module}:path={len(relative)}:{relative}'
             found.append((row['symbol'], identity, row['name'], parameters, row['result'], flags))
@@ -2236,26 +2142,32 @@ def native_declarations(root):
 
 
 def render_registry(root):
-    """One table row, one C prototype and one VM call for every declaration."""
+    """One table row for every declaration; one C prototype and one VM call unless it is a target fact."""
     note = '/* Generated by gen_native_declarations.py from @native declarations; do not edit. */'
     table = [note, 'static const XrNativeEntry native_entries[] = {']
     header = [note, '#ifndef XRAY_NATIVE_ENTRIES_H', '#define XRAY_NATIVE_ENTRIES_H', '#include "xray_export.h"',
-              '#include <stdbool.h>', '#include <stdint.h>', '#ifdef __cplusplus', 'extern "C" {', '#endif']
+              '#include <stdbool.h>', '#include <stdint.h>', '#ifdef __cplusplus', 'extern "C" {', '#endif',
+              'struct XrtManagedHeader;', 'struct XrtStringBacking;']
     calls = [note, '/* A result replaces window[0]. The arguments follow it, then the source location. */',
              'static bool rbc_call_native_entry(uint32_t id, XrRbcRegister *window, uint64_t locations) {',
              '    switch (id) {']
     for number, (symbol, module, name, parameters, result, flags) in enumerate(native_declarations(root), NATIVE_FIRST):
-        kinds = ', '.join('XR_NATIVE_VALUE_' + NATIVE_VALUES[kind][0] for _, kind in parameters) or '0'
-        table += [f'    {{{c_string(symbol)}, {c_string(module)}, {c_string(name)},',
-                  f'        {" | ".join(NATIVE_FLAGS[flag] for flag in flags) or "0"}, '
-                  f'XR_NATIVE_VALUE_{NATIVE_VALUES[result][0] if result else "UNIT"}, {len(parameters)}, {{{kinds}}}}},']
-        formals = ''.join(f'{NATIVE_VALUES[kind][1]} {formal}, ' for formal, kind in parameters)
-        header.append(f'XRAY_API {NATIVE_VALUES[result][1] if result else "void"} {symbol}({formals}uint32_t source_id);')
+        table += [f'    {{.symbol={c_string(symbol)}, .module={c_string(module)}, .name={c_string(name)},',
+                  '        ' + (f'.flags={" | ".join(NATIVE_FLAGS[flag] for flag in flags)}, ' if flags else '') +
+                  f'.result=XR_NATIVE_VALUE_{NATIVE_VALUES[result][0] if result else "UNIT"}' +
+                  (f', .parameter_count={len(parameters)}, .parameters={{' +
+                   ', '.join('XR_NATIVE_VALUE_' + NATIVE_VALUES[kind][0] for _, kind in parameters) + '}'
+                   if parameters else '') +
+                  (f', .target={{{native_target_fact(root, symbol)}}}' if 'target' in flags else '') + '},']
+        if 'target' in flags:
+            continue
+        formals = ''.join(f'{NATIVE_VALUES[kind][1]}{formal}, ' for formal, kind in parameters)
+        header.append(f'XRAY_API {NATIVE_VALUES[result][2] if result else "void "}{symbol}({formals}uint32_t source_id);')
         location = f'window[{len(parameters) + 1}].bits'
-        actuals = ''.join(NATIVE_VALUES[kind][2] % at + ', ' for at, (_, kind) in enumerate(parameters, 1))
+        actuals = ''.join(NATIVE_VALUES[kind][3] % at + ', ' for at, (_, kind) in enumerate(parameters, 1))
         call = f'{symbol}({actuals}(uint32_t){location})'
         calls += [f'    case {number}:', f'        if ({location} > locations) return false;',
-                  '        ' + ('window[0].bits = ' + NATIVE_VALUES[result][3] % call if result else call) + ';',
+                  '        ' + ('window[0]' + NATIVE_VALUES[result][4] % call if result else call) + ';',
                   '        return true;']
     return {'src/shared/xnative_registry.inc.c': '\n'.join(table + ['};']) + '\n',
             'include/xray_native_entries.h': '\n'.join(header + ['#ifdef __cplusplus', '}', '#endif', '#endif']) + '\n',
@@ -2286,7 +2198,7 @@ def render(root):
     _, _, string_members = render_type(root, 'string')
     decoder = next(i for i, m in enumerate(string_members) if m.operation == 'STRING_FROM_UTF8')
     lossy = next(i for i, m in enumerate(string_members) if m.name == 'fromUtf8Lossy')
-    lines += render_unicode_callable(root, decoder, lossy, declarations)
+    lines += render_callables(root, decoder, lossy, declarations)
     return {'src/shared/xprelude_source.inc.c': render_prelude_source(root),
             'src/shared/xnative_host_leaves.inc.h': render_host_leaves(declarations, stat_fields),
             'src/shared/xnative_declarations.inc.c': '\n'.join(lines) + '\n',
