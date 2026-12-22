@@ -813,6 +813,9 @@ static bool source_native_thread_type(SourceContext *, XrTypeRef *, XrXirType *)
 #include "xxir_source_pointer_type.inc.c"
 static bool source_owned_checked(const XrModuleSpec *spec);
 #include "xxir_source_mem.inc.c"
+static XrXirType source_decimal_static_spelling(SourceContext *, const MemberAccessNode *);
+static XrXirType source_decimal_static_receiver(SourceContext *, const MemberAccessNode *);
+static bool source_decimal_static_call(SourceContext *, AstNode *, XrXirType, SourceValue *);
 #include "xxir_source_ordering.inc.c"
 typedef struct SourceSubstitution { const XrXirType *types; uint32_t count; } SourceSubstitution;
 static bool source_substitute(SourceContext *ctx, const SourceSubstitution *sub,
@@ -1518,7 +1521,6 @@ static bool source_string_runes_call(SourceContext *ctx,AstNode *node,SourceValu
 static bool source_literal_append(SourceContext *ctx, AstNode *node, const char *bytes,
     size_t length, uint32_t *literal);
 #include "xxir_source_integer_methods.inc.c"
-#include "xxir_source_decimal.inc.c"
 #include "xxir_source_scalar_methods.inc.c"
 static SourceName *source_constructor_receiver(SourceContext *ctx, AstNode *node);
 static bool source_constructor_field(SourceContext *ctx, AstNode *node, const char *name, SourceValue *value, AstNode *incoming);
@@ -4570,7 +4572,9 @@ static bool source_closure(SourceContext *ctx, AstNode *node, SourceExpectedType
 #include "xxir_source_pattern_array_tail.inc.c"
 #include "xxir_source_string_owned.inc.c"
 #include "xxir_source_string_runes.inc.c"
+#include "xxir_source_text_helper.inc.c"
 #include "xxir_source_string_pattern.inc.c"
+#include "xxir_source_decimal.inc.c"
 #include "xxir_source_hash_foreach.inc.c"
 #include "xxir_source_set_construct.inc.c"
 #include "xxir_source_core_throws.inc.c"

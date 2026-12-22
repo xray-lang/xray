@@ -1,0 +1,15 @@
+{
+  "values": {
+    "exit": 0,
+    "stdout": "i64 42\nf64 42.0\nbool NumberParseError.InvalidSyntax\ni64 -7\nf64 -7.0\nbool NumberParseError.InvalidSyntax\ni64 9223372036854775807\nf64 9.223372036854776e+18\nbool NumberParseError.InvalidSyntax\ni64 NumberParseError.OutOfRange [9223372036854775808]\nf64 9.223372036854776e+18\nbool NumberParseError.InvalidSyntax\ni64 -9223372036854775808\nf64 -9.223372036854776e+18\nbool NumberParseError.InvalidSyntax\ni64 NumberParseError.OutOfRange [-9223372036854775809]\nf64 -9.223372036854776e+18\nbool NumberParseError.InvalidSyntax\ni64 NumberParseError.OutOfRange [99999999999999999999999999]\nf64 1e+26\nbool NumberParseError.InvalidSyntax\ni64 NumberParseError.InvalidSyntax [99999999999999999999.0]\nf64 1e+20\nbool NumberParseError.InvalidSyntax\ni64 NumberParseError.InvalidSyntax [1e30]\nf64 1e+30\nbool NumberParseError.InvalidSyntax\ni64 NumberParseError.InvalidSyntax [1E3]\nf64 1000.0\nbool NumberParseError.InvalidSyntax\ni64 NumberParseError.InvalidSyntax []\nf64 NumberParseError.InvalidSyntax\nbool NumberParseError.InvalidSyntax\ni64 NumberParseError.InvalidSyntax [ ]\nf64 NumberParseError.InvalidSyntax\nbool NumberParseError.InvalidSyntax\ni64 NumberParseError.InvalidSyntax [+]\nf64 NumberParseError.InvalidSyntax\nbool NumberParseError.InvalidSyntax\ni64 NumberParseError.InvalidSyntax [0x10]\nf64 NumberParseError.InvalidSyntax\nbool NumberParseError.InvalidSyntax\ni64 NumberParseError.InvalidSyntax [12abc]\nf64 NumberParseError.InvalidSyntax\nbool NumberParseError.InvalidSyntax\ni64 NumberParseError.InvalidSyntax [true]\nf64 NumberParseError.InvalidSyntax\nbool true\ni64 NumberParseError.InvalidSyntax [ false ]\nf64 NumberParseError.InvalidSyntax\nbool false\ni64 NumberParseError.InvalidSyntax [TRUE]\nf64 NumberParseError.InvalidSyntax\nbool NumberParseError.InvalidSyntax\ni64 NumberParseError.InvalidSyntax [1.5]\nf64 1.5\nbool NumberParseError.InvalidSyntax\ni64 NumberParseError.InvalidSyntax [nan]\nf64 NumberParseError.InvalidSyntax\nbool NumberParseError.InvalidSyntax\n3\ncaught NumberParseError.InvalidSyntax\n10\n",
+    "stderr": ""
+  },
+  "module_constant": {
+    "exit": 0,
+    "stdout": "4096 0.25\n12 1 4096\n",
+    "stderr": ""
+  },
+  "reject_unhandled": {
+    "source_error": ":1:37: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `prelude.NumberParseError`)"
+  }
+}

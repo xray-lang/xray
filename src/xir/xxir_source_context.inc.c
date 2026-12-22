@@ -79,7 +79,8 @@ typedef struct SourceImportedParameterNames {
 } SourceImportedParameterNames;
 
 typedef struct SourceDecimalQuery {
-    uint32_t declaration, member;
+    uint32_t declaration, parse, try_parse;
+    uint32_t *producers; /* The throwing helper of each module. */
 } SourceDecimalQuery;
 /* Query arrays can move. Native member ordinals are local to their parent. */
 typedef struct SourceHashDeclarations {

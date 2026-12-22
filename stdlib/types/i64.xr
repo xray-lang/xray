@@ -5,8 +5,9 @@ enum NumberParseError {
 }
 // @native-type id=12
 class i64 {
+    // @native-operation I64_PARSE allocation=may_heap failures=allocation,retain,limit ownership=owned
     // @lowered
-    static parse(text: string) -> i64
+    static parse(text: string) throws(NumberParseError) -> i64
     // @native-operation I64_TRY_PARSE allocation=may_heap failures=allocation,retain,limit ownership=owned
     // @lowered
     static tryParse(text: string) -> i64?

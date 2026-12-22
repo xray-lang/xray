@@ -1,0 +1,15 @@
+// A parse of literal text folds at compile time, and one that runs later takes
+// the same path through a helper of its module.
+const LIMIT = comptime (try! i64.parse("4096"))
+const RATIO = comptime (try! f64.parse("2.5e-1"))
+fn option(text: string, fallback: i64) -> i64 {
+    try { return i64.parse(text) }
+    catch (e) {
+        return match (e) {
+            NumberParseError.InvalidSyntax => fallback,
+            NumberParseError.OutOfRange    => LIMIT,
+        }
+    }
+}
+print(LIMIT, RATIO)
+print(option("12", 1), option("twelve", 1), option("99999999999999999999", 1))

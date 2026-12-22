@@ -1,8 +1,9 @@
 // Built-in f64 type — implementation in src/runtime/value/xf64_methods.c
 // @native-type id=13
 class f64 {
+    // @native-operation F64_PARSE allocation=may_heap failures=allocation,retain,limit ownership=owned
     // @lowered
-    static parse(text: string) -> f64
+    static parse(text: string) throws(NumberParseError) -> f64
     // @native-operation F64_TRY_PARSE allocation=may_heap failures=allocation,retain,limit ownership=owned
     // @lowered
     static tryParse(text: string) -> f64?

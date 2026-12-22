@@ -79,64 +79,9 @@ static bool source_string_split_body(SourceContext *ctx,XrXirType result,XrXirTy
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{head},0,{0}},NULL))return false;
     ctx->returned=true;return finish_body(ctx);
 }
-static bool source_string_pattern_producer(SourceContext *ctx,AstNode *node,const SourceStringPattern *pattern,
-    XrXirType result,XrXirType error,uint32_t *output) {
-    uint32_t **producers=&ctx->string_pattern_producers[pattern-source_string_patterns],count=pattern->parameters;
-    uint32_t module=ctx->module;
-    if(module>=ctx->module_count || ctx->bodies[ctx->function].module!=module)
-        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"string pattern has no actual module owner");
-    if(!*producers) {
-        *producers=source_alloc(ctx,ctx->module_count,sizeof(**producers));
-        if(!*producers)return false;
-    }
-    if((*producers)[module]) {
-        uint32_t found=(*producers)[module]-1;
-        if(found>=ctx->function_count || ctx->identities[found].module!=module ||
-            ctx->functions[found].result!=result || ctx->functions[found].error_type!=error)
-            return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"string pattern helper changed its owned signature");
-        *output=found;return true;
-    }
-    uint32_t outer=ctx->function,index=ctx->function_count;
-    if(index>=ctx->function_capacity || index>=ctx->compile.limits.functions)
-        return source_fail(ctx,node,XR_XIR_BUDGET,"string pattern helper function capacity exhausted");
-    XrXirType *parameters=source_alloc(ctx,count,sizeof(*parameters));char *name=source_alloc(ctx,40,1);
-    if(!parameters || !name)return false;
-    for(uint32_t p=0;p<count;++p)parameters[p]=XR_XIR_STRING;
-    if(source_format(ctx,name,40,pattern->helper,index)!=XR_DIAG_OK)
-        return source_fail(ctx,node,XR_XIR_BUDGET,"string pattern helper name exhausted");
-    SourceName declaration={.name=name,.node=node};
-    if(!source_query_declare(ctx,&declaration,XR_XIR_SOURCE_FUNCTION,0,source_query_range(ctx,node,NULL)) ||
-        !source_query_syntax_role(ctx,declaration.declaration,XR_XIR_SOURCE_SYNTAX_NONE,0))return false;
-    SourceFunction *body=&ctx->bodies[index];body->node=node;body->module=module;
-    body->parameters=parameters;body->declaration=declaration.declaration;
-    ctx->functions[index]=(XrXirFunction){.name=name,.name_length=(uint32_t)source_text_size(ctx,name),
-        .parameters=parameters,.parameter_count=count,.result=result,.error_type=error};
-    ctx->generics[index]=(XrXirGeneric){0};
-    ctx->identities[index]=(XrXirFunctionIdentity){.module=module,.promises=XR_XIR_FUNCTION_NO_SUSPEND};
-    ++ctx->function_count;
-    bool returned=ctx->returned;SourceLoop *loop=ctx->loop;
-    SourceName *locals=ctx->locals,*scope=ctx->scope;SourceFact *facts=ctx->facts;SourceEpoch *epochs=ctx->epochs;
-    SourceTypeScope type_scope=ctx->type_scope;uint32_t alternatives=ctx->flow_alternatives,debug_function=ctx->debug_function;
-    XrXirSourceDebugPoint debug_point=ctx->debug_point;bool debug_entry=ctx->debug_entry,debug_jump=ctx->debug_jump_entry;
-    SourceExpressionPlan *expression=ctx->active_expression,*argument=ctx->effect_argument;
-    ctx->function=index;ctx->returned=false;ctx->loop=NULL;ctx->locals=ctx->scope=NULL;ctx->facts=NULL;ctx->epochs=NULL;
-    ctx->type_scope=(SourceTypeScope){0};ctx->flow_alternatives=0;ctx->debug_function=index;
-    ctx->debug_point=(XrXirSourceDebugPoint){0};ctx->debug_entry=ctx->debug_jump_entry=false;
-    ctx->active_expression=ctx->effect_argument=NULL;
-    bool ok=pattern->operation==XR_NATIVE_OPERATION_STRING_SPLIT?source_string_split_body(ctx,result,error):
-        source_string_replace_body(ctx,error,pattern->operation==XR_NATIVE_OPERATION_STRING_REPLACE_ALL);
-    ctx->function=outer;ctx->returned=returned;ctx->loop=loop;ctx->locals=locals;ctx->scope=scope;
-    ctx->facts=facts;ctx->epochs=epochs;ctx->type_scope=type_scope;ctx->flow_alternatives=alternatives;
-    ctx->debug_function=debug_function;ctx->debug_point=debug_point;ctx->debug_entry=debug_entry;ctx->debug_jump_entry=debug_jump;
-    ctx->active_expression=expression;ctx->effect_argument=argument;
-    if(!ok)return false;
-    XrXirSourceType *query_parameters=source_alloc(ctx,count,sizeof(*query_parameters));
-    const char *signature=source_owned_text(ctx,pattern->signature);
-    if(!query_parameters || !signature)return false;
-    for(uint32_t p=0;p<count;++p)query_parameters[p]=source_query_type(ctx,XR_XIR_STRING);
-    XrXirSourceDeclaration *record=(XrXirSourceDeclaration *)&ctx->query.declarations[declaration.declaration-1];
-    record->signature=signature;record->parameters=query_parameters;record->parameter_count=count;record->type=source_query_type(ctx,result);
-    (*producers)[module]=index+1;*output=index;return true;
+static bool source_string_pattern_body(SourceContext *ctx,const SourceTextHelper *helper) {
+    return helper->operation==XR_NATIVE_OPERATION_STRING_SPLIT?source_string_split_body(ctx,helper->result,helper->error):
+        source_string_replace_body(ctx,helper->error,helper->operation==XR_NATIVE_OPERATION_STRING_REPLACE_ALL);
 }
 static bool source_string_pattern_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
     const XrNativeMemberDeclaration *member,SourceValue *output) {
@@ -170,7 +115,11 @@ static bool source_string_pattern_call(SourceContext *ctx,AstNode *node,SourceVa
     XrXirType error_type=error->type,result=XR_XIR_STRING;uint32_t target;
     if((pattern->result==XR_NATIVE_TERM_ARRAY_STRING &&
             !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_STRING},&result)) ||
-        !source_string_pattern_producer(ctx,node,pattern,result,error_type,&target) ||
+        !source_text_helper(ctx,node,&(SourceTextHelper){
+            .producers=&ctx->string_pattern_producers[pattern-source_string_patterns],
+            .name=pattern->helper,.signature=pattern->signature,.parameters=pattern->parameters,
+            .operation=pattern->operation,.result=result,.error=error_type,
+            .body=source_string_pattern_body},&target) ||
         !source_string_value_reference(ctx,call->callee,member,result))return false;
     return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_CALL,result,{0},{0},target,{0}},arguments,count+1,output);
 }

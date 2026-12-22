@@ -2,7 +2,7 @@
 i64.InvalidSyntax
 overflow.OutOfRange
 1500.0
-inf.0
+inf
 f64.InvalidSyntax
 true
 true

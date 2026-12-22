@@ -1,0 +1,2 @@
+fn f(t: string) -> i64 { return i64.parse(t) }
+print(f("1"))

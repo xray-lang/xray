@@ -60,8 +60,9 @@ class NativeDeclarations(unittest.TestCase):
         header, members = schema.parse_source(source, self.prelude)
         self.assertEqual(header[:3], (12, 'i64', ()))
         executable = [m for m in members if m.operation != 'NONE']
-        self.assertEqual(len(executable), 24)
+        self.assertEqual(len(executable), 25)
         self.assertEqual(next(m for m in members if m.name == 'tryParse').operation, 'I64_TRY_PARSE')
+        self.assertEqual([(m.operation, m.error) for m in members if m.name == 'parse'], [('I64_PARSE', 'NumberParseError')])
         self.assertTrue({m.name for m in members}.isdisjoint({'toF64', 'sqrt', 'pow'}))
         self.assertEqual(next(m for m in members if m.name == 'toBigInt').operation, 'NONE')
         for changed in [source.replace('wrappingAdd(other: i64)', 'wrappingAdd(other: f64)'),
@@ -144,7 +145,7 @@ class NativeDeclarations(unittest.TestCase):
         header, members = schema.parse_source(source, self.prelude)
         self.assertEqual(header[:3], (13, 'f64', ()))
         admitted = [m for m in members if m.operation != 'NONE']
-        self.assertEqual({m.name for m in admitted}, {'tryParse', 'toString'})
+        self.assertEqual({m.name for m in admitted}, {'parse', 'tryParse', 'toString'})
         member = next(m for m in admitted if m.operation == 'F64_TRY_PARSE')
         self.assertEqual((member.name, member.operation, member.static, member.lowered,
                           member.allocation, member.failures, member.ownership),
@@ -486,7 +487,7 @@ class StringBuilder {
                     self.assertNotEqual(target.stat().st_mtime_ns, expected[relative][1], relative)
 
     def test_scalar_complete_contracts_and_fail_closed_mutations(self):
-        for stem, identity, total, admitted in [('f64',13,4,2),('bool',14,2,2),('rune',15,6,6)]:
+        for stem, identity, total, admitted in [('f64',13,4,3),('bool',14,3,3),('rune',15,6,6)]:
             source = (ROOT / 'stdlib/types' / (stem+'.xr')).read_text(encoding='utf-8')
             header, members = schema.parse_source(source, self.prelude)
             self.assertEqual((identity,stem,()),header[:3])
@@ -497,6 +498,8 @@ class StringBuilder {
             ('f64','FLOAT_TO_STRING allocation=may_heap','FLOAT_TO_STRING allocation=no_heap'),
             ('f64','FLOAT_TO_STRING','UNKNOWN_OPERATION'),
             ('bool','toString() -> string','toString() -> bool'),
+            ('f64',' throws(NumberParseError)',''),
+            ('bool','throws(NumberParseError)','throws(Utf8Error)'),
             ('rune','toUInt32() -> u32','toUInt32() -> i64'),
             ('rune','toString() -> string','ref toString() -> string'),
             ('rune','isWhitespace() -> bool','isWhitespace() -> i64'),

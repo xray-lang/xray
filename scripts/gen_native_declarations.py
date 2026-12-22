@@ -382,9 +382,11 @@ def parse_source(source, prelude):
         raise ValueError('incomplete native declaration')
     if header[0] in (13, 14, 15):
         contracts = {
-            13: {'F64_TRY_PARSE': ('tryParse', '(text: string) -> f64?', 'may_heap', 'allocation,retain,limit'),
+            13: {'F64_PARSE': ('parse', '(text: string) throws(NumberParseError) -> f64', 'may_heap', 'allocation,retain,limit'),
+                'F64_TRY_PARSE': ('tryParse', '(text: string) -> f64?', 'may_heap', 'allocation,retain,limit'),
                 'FLOAT_TO_STRING': ('toString', '() -> string', 'may_heap', 'allocation,retain,limit')},
             14: {'BOOL_TO_STRING': ('toString', '() -> string', 'may_heap', 'allocation,retain,limit'),
+                 'BOOL_PARSE': ('parse', '(text: string) throws(NumberParseError) -> bool', 'may_heap', 'allocation,retain,limit'),
                  'BOOL_TRY_PARSE': ('tryParse', '(text: string) -> bool?', 'may_heap', 'allocation,retain,limit')},
             15: {'RUNE_TO_U32': ('toUInt32', '() -> u32', 'no_heap', 'none'),
                 'RUNE_TO_STRING': ('toString', '() -> string', 'may_heap', 'allocation,retain,limit'),
@@ -398,7 +400,7 @@ def parse_source(source, prelude):
             if member.operation == 'NONE':
                 continue
             shape = (member.name, member.signature, member.allocation, member.failures)
-            static_parse = member.operation in ('F64_TRY_PARSE', 'BOOL_TRY_PARSE')
+            static_parse = member.operation in ('F64_PARSE', 'F64_TRY_PARSE', 'BOOL_PARSE', 'BOOL_TRY_PARSE')
             if (shape != contracts.get(member.operation) or member.receiver != 'READ' or
                     member.static != static_parse or not member.method or member.lowered != static_parse or
                     member.ownership != 'owned' or any(p[3] or p[4] for p in member.parameters) or
@@ -409,7 +411,8 @@ def parse_source(source, prelude):
             raise ValueError('scalar declaration omits an admitted recipe')
         return header, members
     if header[0] == 12:
-        contracts = {'I64_TRY_PARSE': ('tryParse', '(text: string) -> i64?'),
+        contracts = {'I64_PARSE': ('parse', '(text: string) throws(NumberParseError) -> i64'),
+                     'I64_TRY_PARSE': ('tryParse', '(text: string) -> i64?'),
                      'INTEGER_ABS': ('abs', '() -> i64'),
                      'INTEGER_WRAPPING_ADD': ('wrappingAdd', '(other: i64) -> i64'),
                      'INTEGER_WRAPPING_SUB': ('wrappingSub', '(other: i64) -> i64'),
@@ -434,7 +437,7 @@ def parse_source(source, prelude):
             if member.operation == 'NONE':
                 continue
             expected = contracts.get(member.operation)
-            static_parse = member.operation == 'I64_TRY_PARSE'
+            static_parse = member.operation in ('I64_PARSE', 'I64_TRY_PARSE')
             may_heap = (static_parse or member.operation in ('INTEGER_TO_STRING', 'INTEGER_TO_HEX') or
                         member.operation.startswith('INTEGER_CHECKED_'))
             if (expected != (member.name, member.signature) or member.receiver != 'READ' or
