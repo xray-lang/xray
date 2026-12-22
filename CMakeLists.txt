@@ -271,13 +271,15 @@ else()
 endif()
 message(STATUS "Python: ${XRAY_PYTHON} (${_xray_python_version})")
 
-# Generate xray_version.h from template (single source of truth)
+# Each build tree owns its version header: trees that share one source
+# checkout configure at the same time, and configuring leaves the checkout clean.
 configure_file(
     "${CMAKE_SOURCE_DIR}/include/xray_version.h.in"
-    "${CMAKE_SOURCE_DIR}/include/xray_version.h"
+    "${CMAKE_BINARY_DIR}/include/xray_version.h"
     @ONLY
     NEWLINE_STYLE LF
 )
+include_directories("${CMAKE_BINARY_DIR}/include")
 
 # ============================================================================
 # Semantic Owner Generation (Python xisagen: .def → generated header)

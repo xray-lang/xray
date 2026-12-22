@@ -103,7 +103,6 @@ PUBLIC_TEXT_FILES = (
     Path("stdlib/defs/core.def"),
 )
 SCRIPT_SOURCE_OWNERS = (
-    Path("scripts/add_type_annotations.py"),
     Path("scripts/check_binary_stdlib_kat_baseline.py"),
 )
 

@@ -51,10 +51,6 @@ tests/fixtures/lir_cli/target_platform/system_scalar.xr text eol=lf
 tests/fixtures/xir_time/clocks.xr text eol=lf
 tests/unicode/17.0.0/rune_iterator_baseline.xr text eol=lf
 
-# CMake rewrites this tracked version header with the same bytes on every host.
-include/xray_version.h text eol=lf
-include/xray_version.h.in text eol=lf
-
 # Native declaration identities hash canonical UTF-8 text. Keep their governed
 # source inputs and generated projections LF-only across checkout settings.
 stdlib/defs/*.def text eol=lf
@@ -74,101 +70,23 @@ src/shared/xprelude_source.inc.c text eol=lf
 *_gen.h  linguist-generated=true
 *_gen.c  linguist-generated=true
 
-# Public output oracles bind LF bytes independently of the checkout host.
+# Expected program output is compared byte for byte on every host. Exceptions
+# with their own line endings follow further down.
+*.expected text eol=lf
+*.out text eol=lf
+*.stdout text eol=lf
+*.stderr text eol=lf
+tests/unit/xir/p11_ctfe_reference/fixtures/*.stdout -text
+tests/unit/xir/p11_ctfe_reference/fixtures/*.stderr -text
 tests/smoke/all_stdlib_imports.xr text eol=lf
-tests/fixtures/public_source_program/root.out text eol=lf
-tests/fixtures/lir_cli/module_state_channel_pair.out text eol=lf
-tests/fixtures/lir_cli/module_state_string_sender_array_push.out text eol=lf
-tests/fixtures/lir_cli/module_state_mixed.out text eol=lf
-tests/fixtures/lir_cli/module_state_branch.out text eol=lf
-tests/fixtures/lir_cli/module_state_optional_group.out text eol=lf
-tests/fixtures/lir_cli/module_state_rune.out text eol=lf
-tests/fixtures/lir_cli/module_state_unit.out text eol=lf
-tests/fixtures/lir_cli/module_state_scalar_enum.out text eol=lf
-tests/fixtures/lir_cli/module_state_scalar_union.out text eol=lf
-tests/fixtures/lir_cli/module_state_scalar_reload.out text eol=lf
-tests/fixtures/lir_cli/module_state_initializers.out text eol=lf
-tests/fixtures/lir_cli/module_state_acyclic_class.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/*.out text eol=lf
-tests/fixtures/lir_cli/array_lower/mutable_byte_view.out text eol=lf
 tests/fixtures/lir_cli/array_capacity/capacity_*.xr text eol=lf
 tests/fixtures/lir_cli/array_lower/reject_*.xr text eol=lf
 tests/fixtures/lir_cli/class_method_calls/match_callback_return.xr text eol=lf
-tests/fixtures/lir_cli/array_lower/mutable_byte_view_formal.out text eol=lf
-tests/fixtures/lir_cli/array_lower/mutable_u32_view.out text eol=lf
-tests/fixtures/lir_cli/array_lower/mutable_u64_view.out text eol=lf
-tests/fixtures/lir_cli/array_lower/unsigned_u32_arithmetic.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/scalar_contract.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/scalar_array.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/scalar_callable.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/class_field.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/class_field_inherited.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/owned_string_aggregate.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/record_i64_array.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/record_string_array.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/recursive_container.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/recursive_array_append.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/recursive_map_local.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/object_iteration_snapshot.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_dynamic_parse.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_dynamic_stringify.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_string_array.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_numeric_arrays.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_bool_array_parse.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_bool_map_parse.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_float_map_parse.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_nullable_scalar_array_parse.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_class_array_parse.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_class_array_decode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_class_array_path.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/class-array-generic-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/lexical-class-array-fields-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/class-array-third-module-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/materialized-class-array-third-module-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/materialized-class-array-consumer.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_generic_bool_map_decode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_integer_map_parse.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_integer_map_record.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_bool_float_array_record.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_nullable_integer_map_parse.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_nullable_object_parse.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_nullable_value_parse.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_nullable_value_array_parse.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_nullable_scalars_parse.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_dynamic_generic_parse.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_value_array_parse.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_value_array_record.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_value_array_record_decode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_dynamic_record_parse.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_integer_array_record.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_string_array_record.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/decode_exact.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/invoke_owned_input.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/borrow_register_pressure.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/map_reads.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/map_state_and_call.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/map_state_edits.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/map_snapshots.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/map_records.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/invoke_owned_record.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/invoke_dynamic_result.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/joins.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/standalone_null.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/shadow_class.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_inspection.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/comptime_inspection.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/nullable_layers.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/partial_global.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/partial_string.out text eol=lf
-tests/fixtures/lir_cli/json_state/module_state.out text eol=lf
-tests/diff/cases/semantics/stdlib/compress_*_direct.xr.expected text eol=lf
 
 # Every backend-difference oracle and protocol sidecar is a byte payload, not
 # prose: the runner compares program stdout against these bytes exactly, so a
 # CRLF checkout would turn every oracle case into a false divergence between the
 # VM and the native binary.
-tests/diff/cases/**/*.xr.expected text eol=lf
-tests/stdlib/contracts/*/probes/current.xr.expected text eol=lf
 tests/diff/cases/**/*.args -text
 # HTTP header lines end in CRLF.
 tests/diff/cases/semantics/stdlib/http_request_head_pure_direct.xr.expected -text
@@ -196,15 +114,11 @@ tests/unit/xir/task_result/fixtures/task_result.expected.json text eol=lf
 
 # Tuple source and output witnesses bind the authored bytes on every host.
 tests/unit/hir/body/tuple_contracts.xr text eol=lf
-tests/unit/hir/body/tuple_contracts.out text eol=lf
 tests/unit/hir/body/nominal_contracts.xr text eol=lf
-tests/unit/hir/body/nominal_contracts.out text eol=lf
 tests/unit/hir/body/nominal_order.xr text eol=lf
-tests/unit/hir/body/nominal_order.out text eol=lf
 
 /tests/fixtures/xir_records/* text eol=lf
 /tests/smoke/expected/readme_record.txt text eol=lf
-
 
 # Public constant product fixtures keep exact Source and stdout bytes.
 tests/unit/xir/public_const_inputs/* text eol=lf
@@ -227,110 +141,9 @@ tests/fixtures/xir_class_inheritance/classes.expected.txt text eol=lf
 
 # Array Source and stdout witnesses keep their authored bytes across checkouts.
 tests/fixtures/lir_cli/array_lower/* text eol=lf
-tests/fixtures/lir_cli/module_state_class_array.out text eol=lf
-tests/fixtures/lir_cli/module_state_inherited_class.out text eol=lf
-tests/fixtures/lir_cli/module_state_class_nested_owners.out text eol=lf
-tests/fixtures/lir_cli/module_state_json_nested_arrays.out text eol=lf
-tests/fixtures/lir_cli/module_state_nullable_array_elements.out text eol=lf
-tests/fixtures/lir_cli/module_state_unit_enum.out text eol=lf
-tests/fixtures/lir_cli/module_state_enum_array.out text eol=lf
-tests/fixtures/lir_cli/module_state_array_borrow.out text eol=lf
-tests/fixtures/lir_cli/module_state_byte_sender_array.out text eol=lf
-tests/fixtures/lir_cli/module_state_unrelated_main_slot.out text eol=lf
-tests/fixtures/lir_cli/module_state_string_map.out text eol=lf
 
 # Named-call source and independent stdout witnesses use the same authored bytes.
 tests/fixtures/named_arguments/*.xr text eol=lf
-tests/fixtures/named_arguments/*.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/optional_business_error.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/invoke_borrowed_array.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_record_stringify.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_nullable_record_encode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_nullable_parse_merge.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/json_path_carrier.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_contains_path.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_get_path.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_require_path.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_nullable_path_targets.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_path_edit.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_array_path_edit.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_class_path_edit.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_class_object_path_edit.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_struct_path_edit.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_loop_path_edit.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/invoke_live_json_object.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_record_parse.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_record_decode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_derived_class_decode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_derived_class_parse.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_derived_class_parse_rest.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_nested_class_decode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_nullable_class_decode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_nested_class_parse.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_nullable_class_parse.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_nested_class_parse_rest.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_nullable_class_parse_rest.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_record_defaults_decode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_nullable_record_decode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_inline_json_record.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_record_path_get.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_record_path_require.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_merge_rest.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_parse_with_rest.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_json_field_defaults.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_typed_array_encode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_typed_integer_map_encode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_typed_array_decode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_float_array_decode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_bool_array_decode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_i64_map_decode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_tuple_encode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_rune_encode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_union_encode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/invoke_live_record.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/invoke_live_nullable_record.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_nested_record_parse.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_generic_record_parse.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/nested-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/struct-array-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/rest-generic-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/optional-generic-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/array-generic-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/nested-matrix-array-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/lexical-scalar-matrix-fields-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/lexical-record-third-module-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/nested-integer-generic-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/nested-scalar-generic-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/nested-integer-optional-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/nested-integer-materialized-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/nested-scalar-materialized-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/materialized-optional-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/materialized-imported-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/record-map-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/record-map-generic-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/record-map-generic-nullable-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/record-map-nested-lexical-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/record-map-optional-field-consumer.out text eol=lf
-tests/fixtures/lir_catalog_root/derived_class_forwarder/root-row-consumer.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_materialized_optional_record_map_field.out text eol=lf
-tests/fixtures/lir_catalog_root/cold_bool_map/consumer.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_materialized_nested_record_map_field.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_indexed_nested_record_map_field.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_indexed_bool_map_field.out text eol=lf
-tests/fixtures/lir_catalog_root/cold_f64_map/consumer.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_indexed_float_map_field.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_generic_json_array_union_encode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_materialized_nullable_class.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_generic_merge.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_generic_typed_array_union_encode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_generic_bool_map_union_encode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_generic_float_map_union_encode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_generic_text_integer_map_union_encode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_generic_named_record_map_union_encode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_generic_named_record_union_encode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_generic_nested_i64_union_encode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_generic_matrix_union_encode.out text eol=lf
-tests/fixtures/lir_cli/json_scalar/public_readonly_f64_map_class_generic_rest.out text eol=lf
 
 # Stack boundary tests compile the exact bytes audited by the package manifest.
 tests/fixtures/lir_cli/stack_depth/fixture.c text eol=lf
