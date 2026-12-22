@@ -1,23 +1,22 @@
 // A second write while another task writes the same connection fails with
 // Invalid. The first write goes on and delivers every byte.
 import net
-import time
 fn send(conn: net.NetConn, size: i64) -> i64 {
     return net.writeBytes(conn, Array<u8>(size))
 }
 fn exchange() throws(net.NetError) {
-    // More than the two socket buffers can hold, so the first write waits.
+    // Far more than the two socket buffers and one read can hold. Once the peer
+    // has read some of it, the first write has begun and cannot be complete.
     const size = 33554432
     var listener = net.listen(0, 2, true)
     var peer = net.dial("127.0.0.1", net.port(listener))
     var conn = net.accept(listener)!
     net.close(listener)
     var writer = go send(conn, size)
-    time.sleep(100)
+    var received = len(net.readBytes(peer, 1048576)!)
     print(net.writeBytes(conn, Array<u8>([1, 2, 3])))
     const why = net.lastError(conn)
     print(why != null && why! == net.NetError.Invalid)
-    var received = 0
     while (received < size) {
         const chunk = net.readBytes(peer, 1048576)
         if (chunk == null) { break }
