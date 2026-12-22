@@ -1,0 +1,17 @@
+iter 0
+blk 0
+iter 1
+blk 1
+iter 2
+blk 2
+iter 3
+blk 3
+loop-block-end
+call-iter 0
+call 0
+call-iter 1
+call 1
+call-iter 2
+call 2
+loop-call-end
+done

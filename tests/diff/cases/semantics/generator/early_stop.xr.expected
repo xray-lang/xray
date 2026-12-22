@@ -1,0 +1,33 @@
+-- drained
+enter
+produce 0
+take 0
+produce 1
+take 1
+produce 2
+take 2
+body-end
+-- break on first
+enter
+produce 0
+take 0
+-- break in the middle
+enter
+produce 0
+take 0
+produce 1
+take 1
+produce 2
+take 2
+-- never driven
+created
+-- restart
+enter
+produce 0
+produce 1
+body-end
+enter
+produce 0
+produce 1
+body-end
+sums 1 1

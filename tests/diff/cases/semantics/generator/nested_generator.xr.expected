@@ -1,0 +1,29 @@
+-- drained
+inner 0
+outer 0
+take 0
+inner 1
+outer 1
+take 2
+inner 2
+outer 2
+take 4
+inner-end
+outer-end
+sum 6
+-- outer abandoned
+inner 0
+outer 0
+take 0
+inner 1
+outer 1
+take 2
+-- three levels
+inner 0
+outer 0
+deep 1
+inner 1
+outer 1
+deep 3
+inner-end
+outer-end

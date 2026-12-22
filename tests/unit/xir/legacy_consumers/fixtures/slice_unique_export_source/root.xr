@@ -1,3 +1,0 @@
-export fn importedTail(data: Slice<u8>) -> Slice<u8> {
-    return data[2:]
-}

@@ -1,5 +1,0 @@
-// Shared ordinary layout declaration for the imported-layout fixture.
-export struct ImportedNativeSize {
-    length: usize
-    delta: isize
-}

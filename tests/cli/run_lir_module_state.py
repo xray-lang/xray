@@ -132,18 +132,14 @@ def main() -> None:
         assert vm.stdout == native.stdout == expected, (name, vm.stdout, native.stdout)
         assert vm.stderr == native.stderr == b"", (name, vm.stderr, native.stderr)
 
-    oracle_path = root / "tests/unit/xir/legacy_consumers/product_driver_cases.json"
-    oracle_rows = json.loads(oracle_path.read_text(encoding="utf-8"))["cases"]
-    oracle = next(row for row in oracle_rows if row["id"] == "complete_original_text_range_interpolation_display_shapes")
-    original = root / oracle["source"]
-    source_bytes = original.read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(source_bytes).hexdigest() == oracle["source_lf_sha256"]
-    frozen_output = work / ("enum_interpolation.exe" if os.name == "nt" else "enum_interpolation")
-    vm = run("module_enum_original_vm", [str(binary), "run", str(original)], oracle["expected_exit_code"])
-    run("module_enum_original_build", [str(binary), "build", "--native", str(original), "-o", str(frozen_output)], 0)
-    native = run("module_enum_original_native", [str(frozen_output)], oracle["expected_exit_code"])
-    assert vm.stdout == native.stdout == oracle["stdout_utf8"].encode("utf-8"), (vm.stdout, native.stdout)
-    assert vm.stderr == native.stderr == oracle["stderr_utf8"].encode("utf-8"), (vm.stderr, native.stderr)
+    original = root / "tests/diff/cases/semantics/string/interpolation_display_shapes.xr"
+    expected = original.with_name(original.name + ".expected").read_bytes()
+    executable = work / ("enum_interpolation.exe" if os.name == "nt" else "enum_interpolation")
+    vm = run("module_enum_original_vm", [str(binary), "run", str(original)], 0)
+    run("module_enum_original_build", [str(binary), "build", "--native", str(original), "-o", str(executable)], 0)
+    native = run("module_enum_original_native", [str(executable)], 0)
+    assert vm.stdout == native.stdout == expected, (vm.stdout, native.stdout)
+    assert vm.stderr == native.stderr == b"", (vm.stderr, native.stderr)
 
     order_fixtures = fixtures / "module_init_order"
     source = order_fixtures / "positive" / "main.xr"

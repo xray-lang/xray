@@ -1,0 +1,14 @@
+x=E.A(7)
+E.A(7)
+i=E.A(7)
+c=E.A(7)
+E.B
+b=E.B
+P.Pair(3, "hi")
+p=P.Pair(3, "hi")
+W.Wrap(E.A(9))
+w=W.Wrap(E.A(9))
+g=E.A(7)
+g=P.Pair(3, "hi")
+L=P.Pair(42, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+M=P.Pair(42, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")

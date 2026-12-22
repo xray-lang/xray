@@ -29,29 +29,12 @@ def main() -> None:
     fixtures = root / "tests/fixtures/lir_cli/assertions"
     cases = {path.name.removesuffix(".expect.json"): json.loads(path.read_text(encoding="utf-8"))
              for path in sorted(fixtures.glob("*.expect.json"))}
-    frozen_labels = {
-        "labelled_break": "execution_review_break_labeled_outer_induction_bound",
-        "labelled_continue": "execution_review_continue_labeled_outer",
-        "labelled_for_in": "execution_review_labeled_break_continue",
-    }
-    registry = root / "tests/unit/xir/legacy_consumers/product_driver_cases.json"
-    rows = {row["id"]: row for row in json.loads(registry.read_bytes())["cases"]}
-    for name, oracle_id in frozen_labels.items():
-        oracle = rows.get(oracle_id)
-        if oracle is None:
-            raise ValueError(f"Missing frozen oracle: {oracle_id}")
-        if oracle["entry"] != "run" or oracle["source_context"] != "original_absolute":
-            raise ValueError(f"Frozen oracle requires its original Source run entry: {oracle_id}")
-        if oracle["arguments"] or oracle["stdin_hex"] or oracle["companions"]:
-            raise ValueError(f"Frozen oracle requires a standalone input: {oracle_id}")
-        if oracle["expected_exit_code"] != 0 or oracle["stderr_utf8"]:
-            raise ValueError(f"Frozen oracle requires a successful run with empty stderr: {oracle_id}")
-        cases[name] = {
-            "source": oracle["source"],
-            "source_lf_sha256": oracle["source_lf_sha256"],
-            "exit": oracle["expected_exit_code"],
-            "stdout": oracle["stdout_utf8"],
-        }
+    for name, path in (("labelled_break", "semantics/optimizer/break_labeled_outer_induction_bound"),
+                       ("labelled_continue", "semantics/optimizer/continue_labeled_outer"),
+                       ("labelled_for_in", "control/labeled_break_continue")):
+        source = f"tests/diff/cases/{path}.xr"
+        cases[name] = {"source": source, "exit": 0,
+                       "stdout": (root / (source + ".expected")).read_text(encoding="utf-8")}
     if set(args.case) - set(cases):
         parser.error("unknown assertion case: " + ", ".join(sorted(set(args.case) - set(cases))))
     args.output.mkdir(parents=True, exist_ok=True)
@@ -104,10 +87,6 @@ def main() -> None:
         if args.case and name not in args.case:
             continue
         source = root / expected["source"] if "source" in expected else fixtures / (name + ".xr")
-        if "source_lf_sha256" in expected:
-            original = source.read_bytes().replace(b"\r\n", b"\n")
-            if hashlib.sha256(original).hexdigest() != expected["source_lf_sha256"]:
-                raise ValueError(f"Frozen Source hash differs from its oracle: {source}")
         if "reject" in expected or "first" in expected:
             reference = run(name + "-check", [binary, "check", source], 1)
             if "first" in expected:

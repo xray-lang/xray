@@ -1,0 +1,21 @@
+root
+7
+urn:x
+2
+A&B
+cdata
+<raw>
+text
+plain
+2
+comment
+ok
+0
+entry
+42
+body
+entry
+text
+<hello>&
+<msg>Hello&lt;World</msg>
+<entry id="42">body</entry>

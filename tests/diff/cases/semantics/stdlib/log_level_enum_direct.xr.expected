@@ -1,0 +1,16 @@
+LogLevel.Debug
+LogLevel.Info
+LogLevel.Warn
+LogLevel.Error
+LogLevel.Fatal
+LogFormat.Text
+LogFormat.JSON
+true
+false
+false
+false
+true
+true
+true
+LogLevel.Fatal
+2

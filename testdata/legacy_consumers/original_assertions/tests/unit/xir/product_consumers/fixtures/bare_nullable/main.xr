@@ -1,2 +1,0 @@
-fn probe(value: i64?) -> i64 { if (value) { return 1 }; return 0 }
-fn answer() -> i64 { return probe(null) }

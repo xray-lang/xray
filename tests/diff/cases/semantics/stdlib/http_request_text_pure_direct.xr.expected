@@ -1,0 +1,15 @@
+basic
+GET /api?q=1 HTTP/1.1|X-Test: ok|Host: example.com|User-Agent: xray-http/1.0|Accept: */*|Connection: keep-alive|Accept-Encoding: gzip, deflate||
+body
+POST /submit HTTP/1.1|Content-Type: text/plain|Host: example.com|User-Agent: xray-http/1.0|Accept: */*|Connection: keep-alive|Accept-Encoding: gzip, deflate|Content-Length: 5||hello
+custom-host
+GET / HTTP/1.1|Host: override.test|User-Agent: xray-http/1.0|Accept: */*|Connection: keep-alive|Accept-Encoding: gzip, deflate||
+true
+false
+false
+false
+true
+true
+true
+true
+true

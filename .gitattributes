@@ -187,6 +187,8 @@ tests/diff/cases/semantics/stdlib/compress_*_direct.xr.expected text eol=lf
 tests/diff/cases/**/*.xr.expected text eol=lf
 tests/stdlib/contracts/*/probes/current.xr.expected text eol=lf
 tests/diff/cases/**/*.args -text
+# HTTP header lines end in CRLF.
+tests/diff/cases/semantics/stdlib/http_request_head_pure_direct.xr.expected -text
 tests/diff/cases/**/*.stdin -text
 
 # Consumer fixtures and generated censuses are compared with exact original

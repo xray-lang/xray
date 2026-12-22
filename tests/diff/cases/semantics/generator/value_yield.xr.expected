@@ -1,0 +1,15 @@
+start 3
+yield 0
+take 0
+yield 1
+take 1
+yield 2
+take 2
+done 3
+sum 3
+start 5
+yield 0
+partial 0
+yield 1
+partial 1
+partial-sum 1

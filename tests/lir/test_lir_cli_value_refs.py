@@ -7,13 +7,13 @@ from tempfile import TemporaryDirectory
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest import proc
 
-FIXTURES = "tests/unit/xir/legacy_consumers/fixtures/"
+PORTED = "tests/diff/cases/ported/"
 PROGRAMS = {
     "tests/aot/basic/large_mutable_struct_stable_place.xr": b"155\n",
     "tests/aot/filetests/cgen/byte_array_set_unchecked_from_array_slot_direct.xr": b"0\n",
     "tests/diff/cases/semantics/oop/fixed_array_ref_whole_store.xr": b"11,22,33,44\n11,22,33,44\n",
-    FIXTURES + "execution_ports/repr_c_struct_aggregate_param/root.xr": b"42\n45\n37\n37\n26\n20\n",
-    FIXTURES + "module_struct_factory/root.xr": b"24\n23\n30\n",
+    PORTED + "repr_c_struct_aggregate_param.xr": b"42\n45\n37\n37\n26\n20\n",
+    PORTED + "module_struct_factory.xr": b"24\n23\n30\n",
 }
 
 

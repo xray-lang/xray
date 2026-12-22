@@ -1,0 +1,7 @@
+before-await 7
+after-await 8
+defer-after 8
+defer-builtin 7
+close conn 7
+80
+done

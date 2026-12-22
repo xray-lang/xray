@@ -1,5 +1,0 @@
-var m = {"a": 1}
-const frozen = m
-m["a"] = 9
-print(frozen["a"])
-print(m["a"])
