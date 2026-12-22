@@ -79,8 +79,10 @@ static XrtTaskStep start_into_probe(void *data, uint32_t role, const int64_t *ar
     return settle_into_probe(probe);
 }
 
-static int64_t receive_into_probe(XrtManagedRoot *root, XrtManagedFrame **frame,
-    XrtManagedHeader *owner, const XrtValuePlan *plan, int64_t maximum, void (*armed)(void *), void *peer) {
+/* A callee that was lent the binding publishes while its caller is still
+ * parked; a reader of its own binding publishes after it resumed. */
+static int64_t receive_into_probe(XrtManagedRoot *root, XrtManagedFrame **frame, XrtManagedHeader *owner,
+    const XrtValuePlan *plan, int64_t maximum, bool lent, void (*armed)(void *), void *peer) {
     XrtNetReadInto into = {0};
     XrtPlace place = {.frame=*frame,.slot=0,.nulls=XRT_PLACE_NONNULL};
     CHECK(xrt_net_read_into_prepare(&into, place, maximum) == XRT_MANAGED_OK);
@@ -96,13 +98,15 @@ static int64_t receive_into_probe(XrtManagedRoot *root, XrtManagedFrame **frame,
     CHECK(xrt_sched_await(scheduler, task, &completion) == XRT_MANAGED_OK && completion.kind == XRT_TASK_VALUE);
     CHECK(xrt_sched_release(scheduler, task) == XRT_MANAGED_OK);
     if (armed) CHECK(probe.parked);
-    CHECK(xrt_net_read_into_publish(&into, place, &probe.result) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_net_read_into_publish(&into, (XrtPlace){.frame=place.frame,.slot=0,.nulls=XRT_PLACE_NULLABLE},
+        &probe.result) == XRT_MANAGED_ARGUMENT);
+    xrt_billing_owner_fail_after(scheduler->billing, 0);
+    if (lent) CHECK(xrt_net_read_into_publish(&into, place, &probe.result) == XRT_MANAGED_OK);
     XrtManagedFrameLocations resumed = {0};
     xrt_managed_frame_resume(root, &detached, &resumed);
     CHECK(!detached);
     place.frame = *frame = resumed.frame;
-    xrt_billing_owner_fail_after(scheduler->billing, 0);
-    CHECK(xrt_net_read_into_publish(&into, place, &probe.result) == XRT_MANAGED_OK);
+    if (!lent) CHECK(xrt_net_read_into_publish(&into, place, &probe.result) == XRT_MANAGED_OK);
     xrt_billing_owner_fail_after(scheduler->billing, SIZE_MAX);
     const int64_t actual = probe.result.count;
     xrt_net_read_result_drop(&probe.result);
@@ -137,22 +141,23 @@ static void check_native_read_into(XrtManagedHeader *owner, const XrtValuePlan *
     CHECK(xrt_net_read_into_prepare(&refused, place, 3) == XRT_MANAGED_OOM && !refused.prepared &&
         !refused.original && !refused.pending);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
-    CHECK(receive_into_probe(root, &frame, owner, plan, 0, NULL, NULL) == -1);
+    CHECK(receive_into_probe(root, &frame, owner, plan, 0, false, NULL, NULL) == -1);
     int64_t code = 0;
     CHECK(xrt_connect_socket_last_code(owner, plan, &code) == XRT_MANAGED_OK && code == XR_NETERR_INVALID);
     bool set = false;
     CHECK(xrt_connect_socket_set_deadline(owner, plan, (int64_t)xr_time_monotonic_ms(), 0, &set) ==
         XRT_MANAGED_OK && set);
-    CHECK(receive_into_probe(root, &frame, owner, plan, 3, NULL, NULL) == -1);
+    CHECK(receive_into_probe(root, &frame, owner, plan, 3, true, NULL, NULL) == -1);
     CHECK(xrt_connect_socket_last_code(owner, plan, &code) == XRT_MANAGED_OK && code == XR_NETERR_TIMEOUT);
     CHECK(read_into_bytes(frame) == initial && initial->length == sizeof(before) &&
         !memcmp(initial->elements, before, sizeof(before)));
     CHECK(xrt_connect_socket_set_deadline(owner, plan, 0, 0, &set) == XRT_MANAGED_OK && set);
 
     size_t total = 0;
+    unsigned turn = 0;
     const XrtArrayBacking *reused = NULL;
     while (total < sizeof(into_payload)) {
-        int64_t count = receive_into_probe(root, &frame, owner, plan, 3, total ? NULL : armed, peer);
+        int64_t count = receive_into_probe(root, &frame, owner, plan, 3, turn++ < 2, total ? NULL : armed, peer);
         const XrtArrayBacking *current = read_into_bytes(frame);
         CHECK(count > 0 && count <= 3 && (uint64_t)count <= sizeof(into_payload) - total);
         CHECK(current != initial && current->capacity == sizeof(before) && current->length == (size_t)count &&
@@ -163,7 +168,7 @@ static void check_native_read_into(XrtManagedHeader *owner, const XrtValuePlan *
     }
     CHECK(initial->length == sizeof(before) && !memcmp(initial->elements, before, sizeof(before)));
     xrt_managed_drop(alias);
-    CHECK(receive_into_probe(root, &frame, owner, plan, 3, NULL, NULL) == 0);
+    CHECK(receive_into_probe(root, &frame, owner, plan, 3, true, NULL, NULL) == 0);
     CHECK(read_into_bytes(frame) == reused && reused->capacity == sizeof(before) && !reused->length);
     CHECK(xrt_connect_socket_last_code(owner, plan, &code) == XRT_MANAGED_OK && code == XR_NETERR_NONE);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
