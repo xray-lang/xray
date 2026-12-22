@@ -221,11 +221,13 @@ typedef enum EffectSeedProjection {
 static EffectSeedProjection effect_seed_opcode(XrXirOp op,XrXirFunctionEffects *effect) {
     switch (op) {
     case XR_XIR_TASK_TIMEOUT:
-    case XR_XIR_SCOPE_BEGIN: case XR_XIR_SCOPE_JOIN: case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_NTH: case XR_XIR_SUSPEND: case XR_XIR_TASK_YIELD: case XR_XIR_TIMER_AFTER_MS: case XR_XIR_TASK_AWAIT: case XR_XIR_TASK_AWAIT_RESULT: case XR_XIR_GENERATOR_YIELD:
+    case XR_XIR_SCOPE_BEGIN: case XR_XIR_SCOPE_JOIN: case XR_XIR_SUSPEND: case XR_XIR_TASK_YIELD: case XR_XIR_TIMER_AFTER_MS: case XR_XIR_TASK_AWAIT: case XR_XIR_TASK_AWAIT_RESULT: case XR_XIR_GENERATOR_YIELD:
     case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_RECV: case XR_XIR_CHANNEL_RECV_OR:
     case XR_XIR_CHANNEL_SEND_TIMEOUT: case XR_XIR_CHANNEL_RECV_TIMEOUT: case XR_XIR_CHANNEL_SELECT:
         effect->suspend = XR_XIR_EFFECT_MAY; return EFFECT_SEED_LOCAL;
-    /* Lifecycle drain performs scheduler work without a language suspension. */
+    /* A pull inherits its producer's suspension from the receiver value.
+     * Lifecycle drain performs scheduler work without a language suspension. */
+    case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_NTH:
     case XR_XIR_ITERATOR_CLOSE: case XR_XIR_GO: case XR_XIR_SCOPED_GO:
     case XR_XIR_GO_MAIN: case XR_XIR_SCOPED_GO_MAIN: case XR_XIR_GO_BACKGROUND: case XR_XIR_GO_MAIN_BACKGROUND:
     case XR_XIR_GO_PINNED: case XR_XIR_SCOPED_GO_PINNED: case XR_XIR_GO_PINNED_BACKGROUND:
@@ -308,25 +310,6 @@ static EffectSeedProjection effect_seed_opcode(XrXirOp op,XrXirFunctionEffects *
         return EFFECT_SEED_LOCAL;
     default: return EFFECT_SEED_INVALID;
     }
-}
-
-static EffectSeedProjection effect_seed_instruction(const XrXirTypes *types, const XrXirFunction *function,
-    uint32_t instruction, XrXirFunctionEffects *effect) {
-    const XrXirInstruction *op = &function->instructions[instruction];
-    EffectSeedProjection seed = effect_seed_opcode(op->op, effect);
-    if (op->op != XR_XIR_ITERATOR_NTH || op->args[0] < function->parameter_count) return seed;
-    uint32_t receiver = op->args[0] - function->parameter_count;
-    if (receiver >= instruction) return seed;
-    const XrXirInstruction *producer = &function->instructions[receiver];
-    if (producer->op != XR_XIR_STRING_RUNES || xr_xir_operand_type(function, producer->args[0]) != XR_XIR_STRING)
-        return seed;
-    const XrXirTypeNode *iterator = xr_xir_type_node(types, producer->type);
-    /* The built-in String cursor scans immutable UTF-8 directly. An iterator
-     * with the same element type can still resume an arbitrary producer. */
-    if (iterator && iterator->kind == XR_XIR_TYPE_ITERATOR &&
-        iterator->element == XR_XIR_RUNE && iterator->result == XR_XIR_NEVER)
-        effect->suspend = XR_XIR_EFFECT_NONE;
-    return seed;
 }
 
 #include "xxir_effect_summary.inc.c"

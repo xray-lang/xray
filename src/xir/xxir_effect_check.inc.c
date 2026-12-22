@@ -280,6 +280,8 @@ typedef struct EffectCheckBuild {
     uint32_t instance_index_capacity;
     uint32_t progress;
     XrXirStatus status;
+    /* The body being collected created a Cell of an Iterator. */
+    bool iterator_cells;
 } EffectCheckBuild;
 
 static bool effect_callback_loans_evaluate(EffectCheckBuild *,uint32_t);
@@ -1133,6 +1135,8 @@ static void effect_check_cell_seed(EffectCheckBuild *build, uint32_t node, const
     build->roots->node[node].origin = origin;
 }
 
+#include "xxir_effect_iterator.inc.c"
+
 static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t f, uint32_t i) {
     const XrXirFunction *function = &build->module->functions[f];
     const XrXirInstruction *op = &function->instructions[i];
@@ -1174,11 +1178,12 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
     }
     effect_check_cell_seed(build, value, op);
     XrXirFunctionEffects control = {0};
-    if (effect_seed_instruction(build->module->types, function, i, &control) == EFFECT_SEED_INVALID) {
+    if (effect_seed_opcode(op->op, &control) == EFFECT_SEED_INVALID) {
         build->status = XR_XIR_BAD_STRUCTURE;
         return false;
     }
     if (control.suspend == XR_XIR_EFFECT_MAY) effect_check_suspend_seed(build->roots, row.root, 2, i);
+    build->iterator_cells |= effect_iterator_seed(build, f, i, op);
     if (xr_xir_op_is_spawn(op->op) || op->op == XR_XIR_TASK_TIMEOUT || op->op == XR_XIR_CHANNEL_PRODUCE ||
         op->op == XR_XIR_CHANNEL_MERGE) build->roots->node[row.root].task_creation = true;
     if (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT)
@@ -1404,6 +1409,7 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
     case XR_XIR_ITERATOR_NTH: case XR_XIR_ITERATOR_CLOSE:
         if (!effect_check_copy(build, f, row.root, op->args[0])) return false;
         build->roots->alias[build->roots->node[row.root].aliases].module_transfer = EFFECT_MODULE_TRANSFER_EXECUTE;
+        build->roots->alias[build->roots->node[row.root].aliases].suspension = effect_iterator_pull(op->op);
         break;
     case XR_XIR_CALL_INDIRECT: case XR_XIR_INVOKE_INDIRECT:
         if (op->immediate < 0 || (uint64_t)op->immediate >= row.values) return false;
@@ -1547,6 +1553,7 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
                 parameter_node->parameter_seed = bit;
             }
             effect_check_array_bound(build, f, p, body->parameters[p], 0);
+            effect_iterator_parameter_seed(build, f, p, body->parameters[p]);
             const XrXirTypeNode *callable = xr_xir_callable_signature(build->module->types, body->parameters[p]);
             if (callable) {
                 uint8_t bound = callable->flags & XR_XIR_CALLABLE_NO_SUSPEND ? 0 : 1;
@@ -1616,6 +1623,7 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
             effect_check_seed(build->roots, row.root, EFFECT_ROOT_PINNED,
                 (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_NATIVE, UINT32_MAX, UINT32_MAX, UINT32_MAX, 0});
         uint32_t block = 0;
+        build->iterator_cells = false;
         for (uint32_t i = 0; i < body->instruction_count; ++i) {
             if (!effect_check_poll(build)) return build->status;
             while (block + 1 < body->block_count && body->blocks[block + 1].first <= i) ++block;
@@ -1631,6 +1639,7 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
             if (!effect_check_instruction(build, f, i))
                 return effect_check_failure_site(build,f,i,build->status == XR_XIR_OK ? XR_XIR_BAD_STRUCTURE : build->status);
         }
+        if (build->iterator_cells && !effect_iterator_escape_seed(build, f)) return build->status;
         if (build->roots->node[row.result_contents].aliases == UINT32_MAX) {
             uint32_t bound = effect_check_type_mask(build->module->types,
                 xr_xir_array_element(build->module->types, body->result));

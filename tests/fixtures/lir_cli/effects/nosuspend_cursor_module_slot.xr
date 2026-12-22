@@ -1,0 +1,8 @@
+fn values() -> Iterator<rune> { yield 'x' }
+var cursor = "a".runes()
+fn replace() { cursor = values() }
+
+nosuspend fn stored() -> bool { return cursor.hasNext() }
+
+replace()
+print(stored())

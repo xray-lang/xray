@@ -1,0 +1,8 @@
+fn values() -> Iterator<rune> { yield 'x' }
+fn replace<T>(target: ref T, value: T) { target = value }
+
+nosuspend fn lent(text: string) -> bool {
+    var cursor = text.runes()
+    replace(ref cursor, values())
+    return cursor.hasNext()
+}
