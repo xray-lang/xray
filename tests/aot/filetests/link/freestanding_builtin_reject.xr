@@ -11,7 +11,7 @@ fn xray_builtin_typename_reject(x: i64) -> i64 {
 }
 
 fn xray_builtin_copy_reject(values: Slice<i64>) -> i64 {
-    var copied = copy(values)
+    var copied = copy values
     return len(copied)
 }
 

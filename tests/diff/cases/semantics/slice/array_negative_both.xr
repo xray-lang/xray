@@ -3,7 +3,7 @@ fn main() {
     var arr = [1, 2, 3, 4]
     var middle: Slice<i64> = arr[-3:-1]
     print(middle)
-    print(copy(arr[-3:-1]))
+    print(copy arr[-3:-1])
     var clampedStart: Slice<i64> = arr[-999:-1]
     print(clampedStart)
     var reversed: Slice<i64> = arr[-1:-999]

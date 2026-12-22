@@ -1,8 +1,8 @@
-// copy(x): explicit deep copy is an independent recursive snapshot of the
+// copy x: explicit deep copy is an independent recursive snapshot of the
 // source across VM/JIT/AOT, including promotion of a local value into a
 // `shared` binding and deep copy of nested containers.
 var nums: Array<i64> = [1, 2, 3]
-var dup = copy(nums)
+var dup = copy nums
 nums.push(4)
 print(len(nums))
 print(len(dup))
@@ -10,23 +10,23 @@ print(dup[0])
 
 var m: Map<string, i64> = {}
 m.set("a", 1)
-var mcopy = copy(m)
+var mcopy = copy m
 m.set("b", 2)
 print(len(m))
 print(len(mcopy))
 
-const ro = copy(nums)
+const ro = copy nums
 nums.push(5)
 print(len(nums))
 print(len(ro))
 
 var grid: Array<Array<i64>> = [[1, 2], [3, 4]]
-var gcopy = copy(grid)
+var gcopy = copy grid
 grid[0].push(99)
 print(len(grid[0]))
 print(len(gcopy[0]))
 
-var window = copy(grid[0:1])
+var window = copy grid[0:1]
 grid[0].push(100)
 print(len(grid[0]))
 print(len(window[0]))

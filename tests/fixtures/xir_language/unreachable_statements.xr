@@ -7,7 +7,7 @@ fn early(flag: bool) -> i64 {
     return 2
     print("never")
 }
-fn thrower() -> i64 {
+fn thrower() throws(Failure) -> i64 {
     throw Failure.Stop
     var unused = 5
     return unused

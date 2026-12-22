@@ -19,7 +19,7 @@ class Holder {
 }
 
 fn stash(data: Array<i64>, holder: ref Holder) {
-    holder.outer(copy(data))
+    holder.outer(copy data)
 }
 
 var values: Array<i64> = [1, 2, 3]

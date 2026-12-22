@@ -111,8 +111,8 @@ fn test_array_last() {
 @test
 fn test_array_swap_elements() {
     fn swapElements<T>(arr: ref Array<T>, i: i64, j: i64) {
-        var temp = copy(arr[i])
-        arr[i] = copy(arr[j])
+        var temp = copy arr[i]
+        arr[i] = copy arr[j]
         arr[j] = temp
     }
     var nums = [1, 2, 3]

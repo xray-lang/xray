@@ -14,7 +14,7 @@ fn recv_array(ch: Channel<Array<i64>>) -> Array<i64> {
 
 const send_ch: Channel<Array<i64>> = Channel(1)
 var xs = [1, 2]
-send_ch.send(copy(xs))
+send_ch.send(copy xs)
 xs.push(3)
 var got_send = recv_array(send_ch)
 got_send.push(99)
@@ -24,7 +24,7 @@ send_ch.close()
 
 const try_ch: Channel<Array<i64>> = Channel(1)
 var ys = [4, 5]
-print(sent(try_ch.trySend(copy(ys))))
+print(sent(try_ch.trySend(copy ys)))
 ys.push(6)
 var got_try = recv_array(try_ch)
 print(len(ys))
@@ -33,7 +33,7 @@ try_ch.close()
 
 const timeout_ch: Channel<Array<i64>> = Channel(1)
 var zs = [7, 8]
-print(sent(timeout_ch.sendTimeout(copy(zs), 0)))
+print(sent(timeout_ch.sendTimeout(copy zs, 0)))
 zs.push(9)
 var got_timeout = recv_array(timeout_ch)
 print(len(zs))
@@ -42,7 +42,7 @@ timeout_ch.close()
 
 const move_ch: Channel<Array<i64>> = Channel(1)
 var moved = [10, 11]
-move_ch.send(copy(moved))
+move_ch.send(copy moved)
 var got_move = recv_array(move_ch)
 print(len(got_move))
 print(got_move[0])

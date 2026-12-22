@@ -1,0 +1,1 @@
+nullable_contract_grouped_logic.xr:8:4: by-value ref parameter beside a result without a tuple slot is not supported by LIR lowering yet

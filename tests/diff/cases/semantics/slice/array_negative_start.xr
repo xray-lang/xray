@@ -3,7 +3,7 @@ fn main() {
     var arr = [1, 2, 3, 4]
     var tail: Slice<i64> = arr[-2:]
     print(tail)
-    print(copy(arr[-2:]))
+    print(copy arr[-2:])
     var hugeTail: Slice<i64> = arr[-999:]
     print(hugeTail)
     var pastEnd: Slice<i64> = arr[999:]

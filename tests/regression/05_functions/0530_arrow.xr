@@ -114,8 +114,8 @@ fn test_arrow_capture_param() {
 fn test_arrow_return_arrow() {
     var makeAdder = (x: i64) => (y: i64) => x + y
     
-    var add5 = copy(makeAdder(5))
-    var add10 = copy(makeAdder(10))
+    var add5 = makeAdder(5)
+    var add10 = makeAdder(10)
     
     expectEqual(add5(3), 8)
     expectEqual(add10(3), 13)

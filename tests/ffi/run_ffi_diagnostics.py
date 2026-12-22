@@ -40,7 +40,7 @@ MISSING_LIB_LINK = MISSING_LIB + ".lib" if platform.IS_WINDOWS else MISSING_LIB
 
 NO_LIBFFI = "FFI: VM extern provider unavailable; this build has no qualified libffi"
 
-MISSING_LIB_SOURCE = '''extern "C" { fn nope(x: i32) -> i32 }
+MISSING_LIB_SOURCE = '''unsafe extern "C" { fn nope(x: i32) -> i32 }
 print(unsafe { nope(1) })
 '''
 
@@ -75,7 +75,7 @@ calling_convention = "c"
 unit = "missing"
 '''
 
-MISSING_SYMBOL_SOURCE = f'''extern "C" {{ fn {MISSING_SYMBOL}(x: i32) -> i32 }}
+MISSING_SYMBOL_SOURCE = f'''unsafe extern "C" {{ fn {MISSING_SYMBOL}(x: i32) -> i32 }}
 print(unsafe {{ {MISSING_SYMBOL}(1) }})
 '''
 
@@ -171,8 +171,6 @@ def main(argv: list[str]) -> int:
 
     rec = Recorder()
     with workspace.Workspace("xray_ffi_diag") as ws:
-        cache = ws.path(".cache")
-
         lib_dir = ws.subdir("missing_lib")
         lib_src = lib_dir / "main.xr"
         lib_src.write_text(MISSING_LIB_SOURCE, encoding="utf-8", newline="\n")
@@ -228,14 +226,12 @@ def main(argv: list[str]) -> int:
         for source, label, needle in ((lib_src, "aot missing library", MISSING_LIB),
                                       (sym_src, "aot missing symbol", MISSING_SYMBOL)):
             out = ws.path(label.replace(" ", "_"))
-            build = proc.run([xray, "build", "--native", "--dump-link-command",
-                              "--cache-dir", cache, "-o", out, source],
+            build = proc.run([xray, "build", "-o", out, source],
                              timeout=timeout)
             if build.ok:
                 rec.bad(f"{label}: build should fail")
                 continue
             text = strip_ansi(build.combined_text())
-            rec.expect_contains(text, "Link command:", f"{label}: emits link command")
             rec.expect_contains(
                 text, needle,
                 f"{label}: names missing "

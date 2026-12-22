@@ -10,7 +10,7 @@ class CollectionSnapshot {
 }
 
 var original = CollectionSnapshot({"ada": 1}, Set(["ada"]))
-var cloned = copy(original)
+var cloned = copy original
 cloned.scores.set("ada", 9)
 cloned.seen.delete("ada")
 cloned.seen.add("grace")

@@ -197,7 +197,7 @@ fn test_reduce_to_map() {
     var pairs = [("a", 1), ("b", 2), ("c", 3)]
     var seed: Map<string, i64> = {}
     var obj = pairs.reduce(fn(acc, pair) {
-        var next = copy(acc)
+        var next = copy acc
         next.set(pair[0], pair[1])
         return next
     }, seed)
@@ -458,7 +458,7 @@ fn test_count_by_reduce() {
     var words = ["apple", "banana", "apple", "cherry", "banana", "apple"]
     var seed: Map<string, i64> = {}
     var counts = words.reduce(fn(acc, word) {
-        var next = copy(acc)
+        var next = copy acc
         next.set(word, (next.get(word) ?? 0) + 1)
         return next
     }, seed)

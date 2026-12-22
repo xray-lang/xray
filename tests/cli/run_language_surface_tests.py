@@ -7,6 +7,13 @@ Each source under tests/fixtures/xir_language has one of the following oracles:
                  both back ends. Source locations use the shared fixture syntax.
   <name>.reject  one line that must appear in the `xray check` diagnostic; the
                  program is rejected with a nonzero status and builds nothing
+  <name>.out with <name>.refusal
+                 the program is valid and .out holds its result, but both back
+                 ends still stop at the exact lowering diagnostic in .refusal.
+                 The first build that gets past it fails until it is deleted.
+  <name>.out with <name>.native-refusal
+                 the same, for a diagnostic of the native back end alone; the
+                 VM must print .out.
 With --exports, exported_cases.json supplies the invocation and both streams
 for each standalone fixture. A nonempty stderr requires a fatal exit. A case
 with "lowering_refusal" names the exact diagnostic both back ends still stop
@@ -36,7 +43,7 @@ def run(argv, **kwargs):
 
 
 class LanguageSurface(unittest.TestCase):
-    def check_program(self, source, stdout, stderr=None):
+    def check_program(self, source, stdout, stderr=None, native_refusal=None):
         def verify(result):
             self.assertEqual(result.returncode, 0 if stderr is None else 1,
                              result.stderr.decode(errors="replace"))
@@ -48,6 +55,11 @@ class LanguageSurface(unittest.TestCase):
         with self.subTest(backend="native"), tempfile.TemporaryDirectory(prefix="xray-lang-") as directory:
             exe = Path(directory) / "program.exe"
             built = run([XRAY, "build", str(source), "-o", str(exe)])
+            if native_refusal is not None:
+                self.assertEqual((built.returncode, built.stderr.decode(errors="replace")),
+                                 (1, f"{source.parent}{os.sep}{native_refusal}\n"))
+                self.assertFalse(os.path.lexists(exe))
+                return
             self.assertEqual(built.returncode, 0, built.stderr.decode(errors="replace"))
             verify(run([str(exe)]))
 
@@ -111,13 +123,22 @@ def add_cases():
         if not out.is_file():
             raise SystemExit(f"{source.name}: missing .out")
         stdout = out.read_text(encoding="utf-8").encode("utf-8")
+        refusal = source.with_suffix(".refusal")
+        if refusal.is_file():
+            if fault.is_file():
+                raise SystemExit(f"{source.name}: .refusal excludes .fault")
+            setattr(LanguageSurface, f"test_{source.stem}",
+                    lambda self, s=source, r=refusal.read_text(encoding="utf-8").strip(): self.check_refusal(s, r))
+            continue
         stderr = None
         if fault.is_file():
             stderr = fixture_stderr(fault.read_text(encoding="utf-8"), source)
             if not stderr.startswith(b"[Uncaught Panic] "):
                 raise SystemExit(f"{source.name}: expected a complete panic diagnostic")
+        native = source.with_suffix(".native-refusal")
+        native_refusal = native.read_text(encoding="utf-8").strip() if native.is_file() else None
         setattr(LanguageSurface, f"test_{source.stem}",
-                lambda self, s=source, o=stdout, e=stderr: self.check_program(s, o, e))
+                lambda self, s=source, o=stdout, e=stderr, n=native_refusal: self.check_program(s, o, e, n))
 
 
 def add_exports():

@@ -97,6 +97,7 @@ tests/diff/cases/semantics/evaluation_order/e5_e6_assignment_order.xr  # error: 
 tests/diff/cases/semantics/exception/array_class_throw_cleanup_lifetime.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
 tests/diff/cases/semantics/exception/core_assertion_channels.xr  # throwing State callback needs a verified synchronous frame is not supported by LIR lowering yet
 tests/diff/cases/semantics/exception/defer_nested_function_call.xr  # error: E0392: defer may suspend or create a task. Reason $cleanup4 via $cleanup4 parameter `cleanup` (unqualif
+tests/diff/cases/semantics/exception/error_nested_payload.xr  # module initializer error boundary is not supported by LIR lowering yet
 tests/diff/cases/semantics/exception/fixed_array_index_oob_panic_shape_ref.xr  # unsupported field reference projection is not supported by LIR lowering yet
 tests/diff/cases/semantics/exception/match_non_exhaustive_panic_shape.xr  # MATCH_FAIL is not supported by LIR lowering yet
 tests/diff/cases/semantics/exception/nested_defer.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
@@ -158,12 +159,7 @@ tests/diff/cases/semantics/json/json_encode_boundary.xr  # error: name is not an
 tests/diff/cases/semantics/json/json_kind_and_object_type.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/json/json_parse_typed_direct.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/json/json_typed_root_values_map_enum.xr  # error: JSON decoding target has no admitted decoder
-tests/diff/cases/semantics/modules/cleanup_init_error.xr  # error: E0335: imported modules allow only declarations and state initialization; move the statement to the ent
-tests/diff/cases/semantics/modules/cleanup_init_import_once.xr  # error: E0335: imported modules allow only declarations and state initialization; move the statement to the ent
 tests/diff/cases/semantics/modules/cross_module_borrowed_arg_release.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/modules/exported_struct_methods.xr  # error: static constructor cannot have parameters
-tests/diff/cases/semantics/modules/xmod_class.xr  # error: method declaration contract is not admitted
-tests/diff/cases/semantics/modules/xmod_dead_net_helper.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/modules/xmod_ptr_offset_imported_const.xr  # error: this function declaration syntax is not yet supported by the compiler
 tests/diff/cases/semantics/narrowing/narrowed_types_reach_codegen.xr  # error: len receiver family is not admitted
 tests/diff/cases/semantics/object/object_width_json_as_extra_key.xr  # error: name is not an initialized value

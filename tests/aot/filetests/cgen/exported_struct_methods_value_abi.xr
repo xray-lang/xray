@@ -1,7 +1,7 @@
 import { ByteState } from "./_exported_struct_methods_lib"
 
 fn exercise() {
-    var state = ByteState.init(7)
+    var state = ByteState.make(7)
     state.update(5)
     var copied = state
     copied.update(1)

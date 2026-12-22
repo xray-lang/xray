@@ -114,7 +114,7 @@ fn test_normal_copy() {
     var task = go fn(data: move Array<i64>) {
         data.push(4)  // does not affect original
         return len(data)
-    }(copy(arr))
+    }(copy arr)
 
     var result = await task
     print("original:", arr)        // [1, 2, 3] (unchanged)
@@ -131,7 +131,7 @@ fn test_move_pipeline() {
 
     // Stage 1: modify and move-send
     var t1 = go fn(c: Channel<StepMessage>, d: move StepMessage) {
-        var next: StepMessage = copy(d)
+        var next: StepMessage = copy d
         next.step = next.step + 1
         print("stage1:", next.step)
         c.send(move next)

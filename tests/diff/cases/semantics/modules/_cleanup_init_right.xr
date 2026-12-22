@@ -1,3 +1,0 @@
-import { dependency_value } from "./_cleanup_init"
-
-export fn right() -> i64 { return dependency_value() + 2 }

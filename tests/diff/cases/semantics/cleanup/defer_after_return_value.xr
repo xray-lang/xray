@@ -1,0 +1,8 @@
+// A returned value is copied before the cleanup runs, so the cleanup may read
+// and change the local binding without changing the result.
+fn f() -> Array<i64> {
+    var buf = [1, 2, 3]
+    defer { buf.push(4); print("cleanup", buf) }
+    return buf
+}
+print(f())

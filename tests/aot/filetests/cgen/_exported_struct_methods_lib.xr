@@ -2,7 +2,7 @@ export struct ByteState {
     data: [u8; 4]
     total: i64
 
-    static init(seed: i64) -> ByteState {
+    static make(seed: i64) -> ByteState {
         return ByteState{data: [0; 4], total: seed}
     }
 

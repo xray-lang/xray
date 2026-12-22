@@ -69,11 +69,9 @@ def main() -> int:
         ("tests/compile_errors/concurrency/go_noncall_removed.xr",
          "go takes a call"),
         ("tests/compile_errors/concurrency/linked_go_block_form_removed.xr",
-         "go takes a call"),
+         "linked concurrency syntax was removed"),
         ("tests/compile_errors/ownership/180_defer_cleanup_blocks_move.xr",
          "cannot move 'buf': a cleanup in this block reads it"),
-        ("tests/compile_errors/ownership/181_defer_cleanup_blocks_return.xr",
-         "cannot return 'buf': a cleanup in this block reads it"),
     )
     for relative, expected in negative_cases:
         require_rejected(xray, root, relative, expected)

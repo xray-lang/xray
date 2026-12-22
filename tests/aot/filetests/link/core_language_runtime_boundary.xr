@@ -3,7 +3,7 @@ enum LangErr {
 }
 
 var xs = [1, 2, 3]
-var ys = copy(xs)
+var ys = copy xs
 print(len(ys))
 
 try {

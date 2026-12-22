@@ -3,7 +3,7 @@ fn launch(data: Array<i64>) {
     var task = go fn(buffer: move Array<i64>) -> i64 {
         buffer.push(5)
         return len(buffer)
-    }(copy(data))
+    }(copy data)
     print(await task)
     print(originalLength)
 }

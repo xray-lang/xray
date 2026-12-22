@@ -11,7 +11,7 @@ struct Rect {
 }
 
 fn move_value(v: Vec2) -> Vec2 {
-    var result = copy(v)
+    var result = copy v
     result.x = result.x + 10.0
     result.y = result.y + 20.0
     return result

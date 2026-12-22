@@ -6,7 +6,7 @@ struct Point {
     y: f64
 }
 fn move_point(p: Point, dx: f64, dy: f64) -> Point {
-    var result = copy(p)
+    var result = copy p
     result.x = result.x + dx
     result.y = result.y + dy
     return result
@@ -20,7 +20,7 @@ struct Vec2 {
     }
 }
 fn double_and_offset(v: Vec2) -> Vec2 {
-    var result = copy(v)
+    var result = copy v
     result.x = result.x * 2.0
     result.y = result.y * 2.0
     return result

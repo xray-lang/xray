@@ -10,7 +10,7 @@ const ch: Channel<Array<i64>> = Channel(1)
 
 var a = go worker(41)
 var xs = [1, 2, 3]
-var b = go sum(copy(xs))
+var b = go sum(copy xs)
 
 fn send_owned(ch: Channel<Array<i64>>) {
     var ys = Array<i64>(2, 0)

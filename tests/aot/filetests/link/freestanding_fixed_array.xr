@@ -6,7 +6,7 @@ fn xray_fixed_array_sum() -> i64 {
 
 fn xray_fixed_array_copy() -> i64 {
     var source: [i64; 3] = [4, 5, 6]
-    var copied = copy(source)
+    var copied = copy source
     copied[1] = 9
     return source[1] + copied[1]
 }

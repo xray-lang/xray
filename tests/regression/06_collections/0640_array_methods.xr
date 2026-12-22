@@ -51,7 +51,7 @@ fn test_slice_is_view() {
 @test
 fn test_slice_copy_is_independent() {
     var arr = [10, 20, 30, 40]
-    var s = copy(arr[1:3])
+    var s = copy arr[1:3]
     arr[1] = 21
     expectEqual(s[0], 20)
     s[1] = 31

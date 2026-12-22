@@ -52,7 +52,7 @@ NEGATIVE = [
  ('unit','const xs:Array<i8>=[1]\nprint(xs.concat(()))\n',b'empty Tuple syntax denotes Unit'),
  ('type-arguments','const xs:Array<i8>=[1]\nprint(xs.concat<i8>([2]))\n',b'Array concat takes ordinary trailing Array arguments'),
  ('io','fn empty()->(){print(7);return ()}\nfn answer()->i64{const xs:Array<i64>=[1];'
-  'return xs.concat(...empty())[0]}\nprint(comptime answer())\n',b'admitted deterministic scalar direct-call closure')]
+  'return xs.concat(...empty())[0]}\nprint(comptime answer())\n',b'admitted deterministic closed-value call closure')]
 
 SEMANTICS = {name:('ordinary_runtime_zero_width_evaluation' if name=='order-runtime' else 'compiler_constant')
              for name,_,_,_ in CASES}

@@ -26,11 +26,11 @@ export struct ReexportPair {
     low: i64
     high: i64
 
-    static init(low: i64, high: i64) -> ReexportPair {
+    static make(low: i64, high: i64) -> ReexportPair {
         return ReexportPair{low: low, high: high}
     }
 }
 
 export fn makeReexportPair(low: i64, high: i64) -> ReexportPair {
-    return ReexportPair.init(low, high)
+    return ReexportPair.make(low, high)
 }

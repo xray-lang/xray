@@ -3,7 +3,7 @@ fn captured_string(s: string) -> string {
         return value + "!"
     }
 
-    return (await go child(copy(s))) ?? "failed"
+    return (await go child(copy s)) ?? "failed"
 }
 
 print(await go captured_string("capture"))

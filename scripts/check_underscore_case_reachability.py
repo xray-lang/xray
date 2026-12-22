@@ -89,6 +89,27 @@ SKIP_DIR_PREFIXES = ("build", "cmake-build-")
 # Adversarial parser input, not compilable programs. See the module docstring.
 EXCLUDED_SUBTREES = ("tests/fuzz/corpus",)
 
+# Cases a test driver copies beside a module it writes at run time. Their
+# relative imports resolve only in that working directory, and the driver fails
+# when one does not. An entry with no such import left is stale, and fails.
+COMPOSED_CASES = (
+    "tests/fixtures/lir_catalog_root/derived_class_forwarder",
+    "tests/fixtures/lir_cli/json_scalar",
+    "tests/fixtures/xir_library_strings",
+    "tests/lir/programs/test-suite-catalog.xr",
+    "tests/unit/module/json_dependencies",
+    "tests/unit/xir/fixtures/ordinary_live_limit_original",
+    "tests/unit/xir/fixtures/ordinary_live_limit_ready",
+    "tests/unit/xir/json_dynamic_document",
+    "tests/unit/xir/json_float_encoding",
+    "tests/unit/xir/json_numbers",
+    "tests/unit/xir/json_object_fields",
+    "tests/unit/xir/json_objects",
+    "tests/unit/xir/json_quote",
+    "tests/unit/xir/json_syntax",
+    "tests/unit/xir/json_unquote",
+)
+
 USE_COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
 RED = "\033[31m" if USE_COLOR else ""
 GREEN = "\033[32m" if USE_COLOR else ""
@@ -361,6 +382,22 @@ def main(argv: list[str]) -> int:
                "exempt from this gate.")
 
     section("dangling imports")
+    composed = {entry: root / entry for entry in COMPOSED_CASES}
+    used = set()
+    remaining = []
+    for source, spec in dangling:
+        owner = next((entry for entry, place in composed.items()
+                      if source.resolve().is_relative_to(place.resolve())), None)
+        used.add(owner)
+        if owner is None:
+            remaining.append((source, spec))
+    dangling = remaining
+    stale = [entry for entry in COMPOSED_CASES if entry not in used]
+    if stale:
+        red("FAIL: COMPOSED_CASES entries without a run-time import:")
+        for entry in stale:
+            print(f"  {entry}")
+        failed = True
     if dangling:
         red("FAIL: relative import(s) resolving to no file:")
         for source, spec in dangling:

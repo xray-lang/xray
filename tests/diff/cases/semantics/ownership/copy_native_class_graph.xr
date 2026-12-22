@@ -10,7 +10,7 @@ class Box {
 
 var original = Box(1)
 var source = [original]
-var cloned = copy(source)
+var cloned = copy source
 cloned[0].value = 2
 print(original.value)
 print(cloned[0].value)

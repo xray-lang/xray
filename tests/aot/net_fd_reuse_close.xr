@@ -2,6 +2,14 @@
 // operating system reuses the descriptor for a new connection.
 import net
 import os
+
+// The first connection opens the poller and the resolver. They keep their
+// descriptors, so open them before the listener under test takes one.
+var warmListener = net.listen(0, 1)!
+var warm = net.dial("127.0.0.1", net.port(warmListener), net.DialOptions(5000))
+net.close(warm)
+net.close(warmListener)
+
 var triggerPort = i64.tryParse(os.env("XRAY_TRIGGER_PORT")!)!
 var statusPort = i64.tryParse(os.env("XRAY_STATUS_PORT")!)!
 var trigger = net.listen(triggerPort, 1)!

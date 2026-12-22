@@ -1,0 +1,23 @@
+// An error whose payload is itself an enum with a payload crosses the
+// top-level code and keeps every nested value.
+enum Detail { Message { text: string }, Code { value: i64 } }
+enum Failure { Failed { detail: Detail } }
+
+fn fail(which: i64) throws(Failure) {
+    if (which == 0) { throw Failure.Failed { detail: Detail.Message { text: "disk" } } }
+    throw Failure.Failed { detail: Detail.Code { value: 7 } }
+}
+
+fn describe(error: Failure) -> string {
+    return match (error) {
+        Failure.Failed { detail } => match (detail) {
+            Detail.Message { text } => text,
+            Detail.Code { value } => string(value),
+        },
+    }
+}
+
+for (which in 0..2) {
+    try { fail(which) } catch (e: Failure) { print(describe(e)) }
+}
+fail(0)

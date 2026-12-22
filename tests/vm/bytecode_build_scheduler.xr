@@ -1,15 +1,15 @@
 const REQUESTS = 50000
 
 fn serve(
-    requests: Channel<(i64, i64, i64)>,
-    replies: Channel<(i64, i64, i64)>
+    requests: Receiver<(i64, i64, i64)>,
+    replies: Sender<(i64, i64, i64)>
 ) -> i64 {
     var checksum = 0
     while (true) {
         match (requests.recv()) {
             Recv.Value { value: (requestId, slot, value) } => {
                 checksum = checksum + value
-                replies.send(copy((requestId, slot, value)))
+                replies.send((requestId, slot, value))
             },
             _ => {
                 replies.close()
@@ -21,14 +21,14 @@ fn serve(
 }
 
 fn route(
-    replies: Channel<(i64, i64, i64)>,
-    outputs: Array<Channel<(i64, i64, i64)>>
+    replies: Receiver<(i64, i64, i64)>,
+    outputs: Array<Sender<(i64, i64, i64)>>
 ) -> i64 {
     var routed = 0
     while (true) {
         match (replies.recv()) {
             Recv.Value { value: (requestId, slot, value) } => {
-                outputs[slot].send(copy((requestId, slot, value)))
+                outputs[slot].send((requestId, slot, value))
                 routed = routed + 1
             },
             _ => { return routed },
@@ -38,43 +38,43 @@ fn route(
 }
 
 fn produce(
-    requests: Channel<(i64, i64, i64)>,
-    replies: Channel<(i64, i64, i64)>,
-    ready: Channel<i64>,
-    start: Channel<i64>,
-    done: Channel<(i64, i64)>
+    requests: Sender<(i64, i64, i64)>,
+    replies: Receiver<(i64, i64, i64)>,
+    ready: Sender<i64>,
+    start: Receiver<i64>,
+    done: Sender<(i64, i64)>
 ) {
     ready.send(1)
     var _start = start.recv()
     var completed = 0
     var checksum = 0
     for (var requestId = 1; requestId <= REQUESTS; requestId++) {
-        requests.send(copy((requestId, 0, requestId)))
+        requests.send((requestId, 0, requestId))
         match (replies.recv()) {
             Recv.Value { value: (receivedId, _slot, value) } if (receivedId == requestId) => {
                 completed = completed + 1
                 checksum = checksum + value
             },
-            _ => {},
+            _ => { completed = -REQUESTS },
         }
     }
     var result = (completed, checksum)
-    done.send(move result)
+    done.send(result)
 }
 
-const requests = Channel<(i64, i64, i64)>(64)
-const serviceReplies = Channel<(i64, i64, i64)>(64)
-const ready = Channel<i64>(1)
-const start = Channel<i64>(1)
-const done = Channel<(i64, i64)>(1)
-var outputs: Array<Channel<(i64, i64, i64)>> = []
-outputs.push(Channel<(i64, i64, i64)>(1))
-var service = go serve(requests, serviceReplies)
-var router = go route(serviceReplies, copy(outputs))
+const (requests, incoming) = Channel<(i64, i64, i64)>(64)
+const (outgoing, serviceReplies) = Channel<(i64, i64, i64)>(64)
+const (readySender, ready) = Channel<i64>(1)
+const (start, startReceiver) = Channel<i64>(1)
+const (doneSender, done) = Channel<(i64, i64)>(1)
+const (output, routedReplies) = Channel<(i64, i64, i64)>(1)
+var outputs: Array<Sender<(i64, i64, i64)>> = [output]
+var service = go serve(incoming, outgoing)
+var router = go route(serviceReplies, copy outputs)
 var completed = 0
 var checksum = 0
 scope {
-    go produce(requests, outputs[0], ready, start, done)
+    go produce(requests, routedReplies, readySender, startReceiver, doneSender)
     var _ready = ready.recv()
     start.send(1)
     match (done.recv()) {
@@ -82,14 +82,14 @@ scope {
             completed = count
             checksum = value
         },
-        _ => {},
+        _ => { completed = -1 },
     }
 }
 requests.close()
 var serviceChecksum = await service
 var routed = await router
-outputs[0].close()
-ready.close()
+output.close()
+readySender.close()
 start.close()
-done.close()
+doneSender.close()
 print(completed == REQUESTS && routed == REQUESTS && checksum == serviceChecksum)

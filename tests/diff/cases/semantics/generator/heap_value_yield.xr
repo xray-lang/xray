@@ -9,7 +9,7 @@ fn arrays() -> Iterator<Array<i64>> {
     yield move moved
 
     var source = [5, 6]
-    yield copy(source)
+    yield copy source
 }
 
 for (item in arrays()) {

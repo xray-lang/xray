@@ -2,11 +2,11 @@
  *
  * `Slice<T>`/`Slice<byte>` are scoped fast borrowed views, so they may not stay live
  * across owner growth. Long-lived non-copying slices belong to `Slice<T>`/
- * `Slice<byte>`; `copy(slice)` is the explicit owned snapshot path and must survive
+ * `Slice<byte>`; `copy slice` is the explicit owned snapshot path and must survive
  * source growth independently.
  *
  * Covers POD element buffers (Array<byte> / typed Array<int>) and ANY buffers (object
- * arrays), including the `copy(slice)` target-typed view path.
+ * arrays), including the `copy slice` target-typed view path.
  */
 
 @test
@@ -23,7 +23,7 @@ fn test_byte_array_copy_survives_source_grow() {
         b.push(200)
     }
 
-    var s: Array<u8> = copy(b[1:4])
+    var s: Array<u8> = copy b[1:4]
     print(s[0])  // 2
     print(s[2])  // 4
 
@@ -61,7 +61,7 @@ fn test_typed_int_copy_survives_source_grow() {
         a.push(100 + i)
     }
 
-    var s: Array<i64> = copy(a[1:4])
+    var s: Array<i64> = copy a[1:4]
     print(s[0])  // 20
     print(s[1])  // 30
     print(s[2])  // 40
@@ -97,7 +97,7 @@ fn test_any_object_copy_survives_source_grow() {
         a.push("x")
     }
 
-    var s: Array<string> = copy(a[1:4])
+    var s: Array<string> = copy a[1:4]
     print(s[0])  // b
     print(s[1])  // c
     print(s[2])  // d

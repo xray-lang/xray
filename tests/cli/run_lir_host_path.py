@@ -99,14 +99,23 @@ def check_stat_observer(work, stdlib, binary, run):
                        'observeFileStat(path.from("元数据.txt"))\n'
                        'observeFileStat(path.from("link-dir"))\n'
                        'observeFileStat(path.from("absent"))\n', encoding="utf-8")
-    values = [*stat_observations(data_file, False), *stat_observations(link, True), False]
-    expected = "".join(str(value).lower() + "\n" for value in values).encode("ascii")
-    vm = run([binary, "run", fixture], directory, "observe-vm", stdlib=stdlib)
     output = directory / ("observer.exe" if os.name == "nt" else "observer")
     built = run([binary, "build", fixture, "-o", output], directory, "observe-build", stdlib=stdlib)
     assert built[0] == 0 and not built[2], built
-    native = run([output], directory, "observe-native")
-    assert vm == native == (0, expected, b""), (vm, native, expected)
+
+    def snapshot():
+        values = [*stat_observations(data_file, False), *stat_observations(link, True), False]
+        return [str(value).lower() for value in values]
+
+    for backend, command in (("vm", [binary, "run", fixture]), ("native", [output])):
+        # A host indexer or scanner may read a new file at any moment and move
+        # its access time. Every other field is the same in both snapshots.
+        before = snapshot()
+        code, printed, errors = run(command, directory, "observe-" + backend, stdlib=stdlib)
+        after = snapshot()
+        rows = printed.decode("ascii").splitlines()
+        assert (code, errors, len(rows)) == (0, b"", len(before)), (backend, code, rows, errors)
+        assert all(row in pair for row, pair in zip(rows, zip(before, after))), (backend, rows, before, after)
     print("file_stat_observer: both backends match all metadata fields and the followed link")
 
 
@@ -266,13 +275,13 @@ def main() -> None:
             return run(command, cwd, "run", limit=limit, stdlib=stdlib)
         # The refused request must not reach the file its path starts with.
         # Scope the observation to the program itself, because the native
-        # compiler works in this same directory.
+        # compiler works in this same directory. A touch sets both times, but
+        # only the modification time is safe from other readers on the host.
         sentinel = cwd / "file"
         os.utime(sentinel, ns=(old_time_ns, old_time_ns))
         result = run(command, cwd, "run", limit=limit, stdlib=stdlib)
         after = sentinel.stat()
-        assert (after.st_atime_ns, after.st_mtime_ns) == (old_time_ns, old_time_ns), (
-            name, cwd.name, old_time_ns, after.st_atime_ns, after.st_mtime_ns)
+        assert after.st_mtime_ns == old_time_ns, (name, cwd.name, old_time_ns, after.st_mtime_ns)
         return result
 
     with tempfile.TemporaryDirectory(prefix="host-path-", dir=args.output.resolve()) as directory:

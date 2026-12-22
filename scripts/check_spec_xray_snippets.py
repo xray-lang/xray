@@ -256,7 +256,7 @@ def evaluate_block(block, binary, folder, cwd, run=command_result):
             matched = (checked.get("exit") == 1 and checked.get("utf8_valid", True)
                        and not checked.get("timeout_seconds") and not checked.get("tool_error") and len(primary) == 1
                        and (primary[0][3] or primary[0][4]) == code and int(primary[0][1]) == block["expected_error_line"]
-                       and os.path.normcase(os.path.abspath(primary[0][0])) == os.path.normcase(os.path.abspath(fixture))
+                       and os.path.normcase(os.path.realpath(primary[0][0])) == os.path.normcase(os.path.realpath(fixture))
                        and checked.get("binary_sha256_before") == checked.get("binary_sha256_after"))
             row["status"] = "ERROR_PASS" if matched else "ERROR_FAIL"
         else:

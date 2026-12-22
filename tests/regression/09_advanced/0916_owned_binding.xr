@@ -26,7 +26,7 @@ fn test_owned_move_initializer() {
 fn test_owned_copy_initializer() {
     var source = Array<i64>()
     source.push(3)
-    var buffer = copy(source)
+    var buffer = copy source
     source.push(4)
     expectEqual(len(source), 2)
     expectEqual(len(buffer), 1)
@@ -39,7 +39,7 @@ fn test_shared_copy_initializer() {
     source[0] = 1
     source[1] = 2
 
-    const frozen = copy(source)
+    const frozen = copy source
     source[0] = 9
 
     expectEqual(len(frozen), 2)
@@ -121,7 +121,7 @@ fn test_shared_return_to_shared_binding() {
 
 @test
 fn test_copy_owned_return_to_var_binding() {
-    var bytes = copy(make_owned_return_buffer())
+    var bytes = make_owned_return_buffer()
     expectEqual(len(bytes), 2)
     expectEqual(bytes[0], 11)
     expectEqual(bytes[1], 12)

@@ -1,6 +1,5 @@
 var count: i64 = 40
 var label: string = "ready"
-print("library", count, label)
 
 export fn next(tag: string) -> string {
     count = count + 1

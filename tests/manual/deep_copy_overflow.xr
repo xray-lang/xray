@@ -13,5 +13,5 @@ while (i < 200000) {
     i += 1
 }
 print("built")
-var c = copy(a)
+var c = copy a
 print("UNREACHABLE: copy should have failed")

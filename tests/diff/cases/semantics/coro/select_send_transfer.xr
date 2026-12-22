@@ -10,7 +10,7 @@ fn main() {
 
     var a = [1, 2, 3]
     select {
-        copy(a) to ch => { print("copy sent") }
+        copy a to ch => { print("copy sent") }
         _ => { print("copy full") }
     }
     a[0] = 99  // mutate original; the boundary copy must stay unaffected

@@ -42,3 +42,17 @@ tests/aot/filetests/link/_freestanding_mutable_fixed_array_lib.xr
 # fifty-seven characters in each file.
 tests/manual/_bench_echo.xr
 tests/manual/_bench_echo_hi.xr
+#
+# --- current language the compiler does not implement yet ------------------
+# Each module is valid under the specification and is refused on its own.
+#   raw pointer members (`isNull`) are not executable
+tests/aot/filetests/abi/_rawptr_ref_abi_lib.xr
+#   `export *` is refused; only named re-exports are admitted
+tests/aot/filetests/cgen/_reexport_facade.xr
+#   slicing a fixed array behind a `ref` parameter is refused
+tests/aot/filetests/cgen/_ref_place_inline_lib.xr
+#   struct declarations with a C or packed layout are not admitted
+tests/aot/filetests/link/_freestanding_static_data_lib.xr
+tests/diff/cases/semantics/ffi/_extern_layout_bytecode_lib.xr
+#   `usize` is not supported
+tests/diff/cases/semantics/ffi/_native_size_layout_lib.xr

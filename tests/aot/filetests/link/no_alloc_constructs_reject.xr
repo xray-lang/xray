@@ -15,7 +15,7 @@ fn xray_no_alloc_json_literal_reject() -> JSON.Value {
 }
 
 fn xray_no_alloc_copy_builtin_reject(values: Array<i64>) -> Array<i64> {
-    return copy(values)
+    return copy values
 }
 
 fn xray_no_alloc_atomic_constructor_reject() -> Atomic<i64> {

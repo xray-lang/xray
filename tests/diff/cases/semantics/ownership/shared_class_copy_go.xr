@@ -16,6 +16,6 @@ fn serve(c: Config) -> i64 {
 }
 
 var cfg = Config("localhost", 8080)
-const ro = copy(cfg)
+const ro = copy cfg
 var t = go serve(ro)
 print(await t)

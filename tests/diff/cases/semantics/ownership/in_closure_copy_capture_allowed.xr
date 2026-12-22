@@ -1,5 +1,5 @@
 fn make(data: Array<i64>) -> fn() -> i64 {
-    var snapshot = copy(data)
+    var snapshot = copy data
     return fn() -> i64 {
         return len(snapshot)
     }

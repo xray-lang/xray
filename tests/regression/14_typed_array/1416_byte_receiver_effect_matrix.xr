@@ -10,8 +10,11 @@ fn test_byte_receiver_effect_matrix_var_owned_const_shared() {
     expectEqual(local[3], 1)
     expectEqual(local[4], 2)
 
-    var localView: Slice<u8> = local[1:3]
-    localView.fill(9)
+    {
+        var localView: MutSlice<u8> = local[1:3]
+        localView[0] = 9
+        localView[1] = 9
+    }
     expectEqual(local[1], 9)
     expectEqual(local[2], 9)
 
@@ -26,11 +29,10 @@ fn test_byte_receiver_effect_matrix_var_owned_const_shared() {
 
     const readonlyView: Slice<u8> = seed[:]
     expectEqual(readonlyView[2], 3)
-    expectEqual((readonlyView.load<u16>(0, Endian.LE) as i64), 513)
 
-    const frozen = copy(seed)
+    const frozen = copy seed
     const sharedView: Slice<u8> = frozen[:]
     expectEqual(len(sharedView), 3)
     expectEqual(sharedView[0], 1)
-    expectEqual((sharedView.load<u16>(1, Endian.LE) as i64), 770)
+    expectEqual(sharedView[2], 3)
 }

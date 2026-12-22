@@ -18,7 +18,7 @@ fn test_coro_local() {
     var idTask = go fn(slot: CoroLocal<i64>) -> i64 {
         slot.set(1)
         return slot.get() ?? -1
-    }(copy(idLocal))
+    }(copy idLocal)
     expectEqual(await idTask, 1)
     expectEqual(idLocal.get(), null)
 
@@ -26,11 +26,11 @@ fn test_coro_local() {
     var taskA = go fn(slot: CoroLocal<string>) -> string {
         slot.set("A")
         return slot.get() ?? "missing"
-    }(copy(valueLocal))
+    }(copy valueLocal)
     var taskB = go fn(slot: CoroLocal<string>) -> string {
         slot.set("B")
         return slot.get() ?? "missing"
-    }(copy(valueLocal))
+    }(copy valueLocal)
     expectEqual(await taskA, "A")
     expectEqual(await taskB, "B")
 

@@ -6,7 +6,7 @@
 fn test_copy_int() {
     // Primitives are value-typed; copy() is essentially a passthrough.
     var x = 42
-    var y = copy(x)
+    var y = copy x
     expectEqual(y, 42)
     expectEqual(x, 42)
 }
@@ -14,7 +14,7 @@ fn test_copy_int() {
 @test
 fn test_copy_string() {
     var s = "hello"
-    var t = copy(s)
+    var t = copy s
     expectEqual(t, "hello")
     expectEqual(s, "hello")
 }
@@ -22,7 +22,7 @@ fn test_copy_string() {
 @test
 fn test_copy_array_independent() {
     var a = [1, 2, 3]
-    var b = copy(a)
+    var b = copy a
     a.push(4)
     // b must not see the mutation on a (deep copy semantics).
     expectEqual(len(b), 3)
@@ -32,7 +32,7 @@ fn test_copy_array_independent() {
 @test
 fn test_copy_array_mutate_element() {
     var a = [10, 20, 30]
-    var b = copy(a)
+    var b = copy a
     a[0] = 999
     expectEqual(b[0], 10)
     expectEqual(a[0], 999)
@@ -41,7 +41,7 @@ fn test_copy_array_mutate_element() {
 @test
 fn test_copy_nested_array() {
     var outer = [[1, 2], [3, 4]]
-    var copied = copy(outer)
+    var copied = copy outer
     // Mutating the inner array of the original must not propagate to the copy.
     outer[0].push(99)
     expectEqual(len(copied[0]), 2)
@@ -51,7 +51,7 @@ fn test_copy_nested_array() {
 @test
 fn test_copy_map_independent() {
     var m = {"a": 1, "b": 2}
-    var n = copy(m)
+    var n = copy m
     m["c"] = 3
     expectEqual(len(n), 2)
     expectEqual(len(m), 3)
@@ -62,7 +62,7 @@ fn test_copy_map_independent() {
 fn test_copy_does_not_corrupt_source() {
     // copy() reads R[B] and writes R[A]; verify the source register survives.
     var a = [1, 2, 3]
-    var b = copy(a)
+    var b = copy a
     expectEqual(len(a), 3)
     expectEqual(a[0], 1)
     expectEqual(a[1], 2)
@@ -73,14 +73,14 @@ fn test_copy_does_not_corrupt_source() {
 @test
 fn test_copy_in_expression() {
     var a = [10, 20, 30]
-    var total = len(copy(a)) + len(a)
+    var total = len(copy a) + len(a)
     expectEqual(total, 6)
 }
 
 @test
 fn test_copy_chain() {
     var a = [1, 2, 3]
-    var b = copy(copy(a))
+    var b = copy a
     a.push(4)
     expectEqual(len(b), 3)
     expectEqual(len(a), 4)
@@ -90,7 +90,7 @@ fn test_copy_chain() {
 fn test_copy_range_native_body() {
     // Range is half-open [start, end), so 2..6 covers {2, 3, 4, 5}.
     var r = 2..6
-    var c = copy(r)
+    var c = copy r
     var values = c.toArray()
     expectEqual(len(values), 4)
     expectEqual(values[0], 2)
@@ -110,7 +110,7 @@ class CopyBox {
 @test
 fn test_copy_const_array_returns_mutable_owned_copy() {
     const a = [1, 2]
-    var b = copy(a)
+    var b = copy a
     b.push(3)
     expectEqual(len(a), 2)
     expectEqual(len(b), 3)
@@ -119,7 +119,7 @@ fn test_copy_const_array_returns_mutable_owned_copy() {
 @test
 fn test_copy_const_map_returns_mutable_owned_copy() {
     const m = {"a": 1}
-    var n = copy(m)
+    var n = copy m
     n["b"] = 2
     expectEqual(len(m), 1)
     expectEqual(len(n), 2)
@@ -128,7 +128,7 @@ fn test_copy_const_map_returns_mutable_owned_copy() {
 @test
 fn test_copy_const_object_returns_mutable_owned_copy() {
     const b = CopyBox(1)
-    var c = copy(b)
+    var c = copy b
     c.value = 2
     expectEqual(b.value, 1)
     expectEqual(c.value, 2)

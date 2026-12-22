@@ -1,5 +1,5 @@
 fn wrap(data: Array<i64>, out: ref Array<Array<i64>>) {
-    stash(copy(data), ref out)
+    stash(copy data, ref out)
 }
 
 fn stash(value: Array<i64>, out: ref Array<Array<i64>>) {

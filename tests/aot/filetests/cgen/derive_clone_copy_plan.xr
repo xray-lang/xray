@@ -19,7 +19,7 @@ class Snapshot {
 }
 
 var original = Snapshot([1, 2], Child(3))
-var cloned = copy(original)
+var cloned = copy original
 cloned.values[0] = 9
 cloned.child.value = 8
 print(original.values[0])

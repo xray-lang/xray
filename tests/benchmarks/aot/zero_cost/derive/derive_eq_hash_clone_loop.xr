@@ -36,7 +36,7 @@ fn run(n: i64) -> i64 {
         if (keys.contains(equal)) {
             sum = sum + 1
         }
-        var cloned = copy(snapshot)
+        var cloned = copy snapshot
         sum = sum + cloned.value
         i = i + 1
     }

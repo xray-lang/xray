@@ -3,7 +3,7 @@ fn sink(value: Array<i64>, out: ref Array<Array<i64>>) {
 }
 
 fn stash(data: Array<i64>, out: ref Array<Array<i64>>) {
-    sink(copy(data), ref out)
+    sink(copy data, ref out)
 }
 
 var values: Array<i64> = [1, 2, 3, 4]

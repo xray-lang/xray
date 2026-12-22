@@ -16,7 +16,7 @@ static const char *const sources[]={
     "fn value()->i64{return 1}",
     "import time as t\nimport { sleep } from time\n",
     "// \xf0\x9f\x98\x80\r\nimport \"./util\";\rimport time\n",
-    "fn pattern(){var pattern=/import\\{fake\\}/}\nimport \"./util\"\n",
+    "fn pattern(){var pattern=re\"import {fake}\"}\nimport \"./util\"\n",
     "/* \xf0\x9f\x98\x80 */ import \"./util\"\n",
     "import \"./util\"\nexport * from \"./other\"",
     "export { value as selected } from time\n",

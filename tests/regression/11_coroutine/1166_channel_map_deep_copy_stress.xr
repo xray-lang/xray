@@ -10,7 +10,7 @@ fn producer(id: i64) -> i64 {
     m.set(id + 1000, id + 2)
 
     for (var i = 0; i < SENDS_PER_PRODUCER; i++) {
-        maps.send(copy(m))
+        maps.send(copy m)
     }
 
     done.send(SENDS_PER_PRODUCER)

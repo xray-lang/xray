@@ -34,7 +34,7 @@ PROJECT_DIR = Path(__file__).resolve().parents[2]
 
 SKIP_EXIT = 77
 _ANSI = re.compile(r"\x1B\[[0-9;]*[a-zA-Z]")
-ASAN_FLAG = "-fsanitize=address"
+ASAN_HELP = "Available flags for AddressSanitizer"
 NO_LIBFFI = "this build has no libffi"
 
 # halt_on_error/abort_on_error make the first ASan report fatal: a case that
@@ -122,21 +122,18 @@ def main(argv: list[str]) -> int:
 
     rec = Recorder()
     with workspace.Workspace("xray_ffi_asan") as ws:
-        cache = ws.path(".cache")
-
-        # Probe by building anything and reading the link manifest: whether the
-        # flags reach an AOT child is exactly what this lane needs to know, and
-        # a CMake cache lookup would not answer that.
+        # An instrumented compiler links the sanitizer runtime into what it
+        # builds, so the runtime's own help answers whether this lane applies.
         probe_src = ws.write("asan_probe.xr", "print(1)\n")
-        probe = proc.run([xray, "build", "--native", "--dump-link-manifest",
-                          "--cache-dir", cache, "-o", ws.path("asan_probe"),
-                          probe_src], timeout=timeout)
+        probe_bin = ws.path(platform.exe_name("asan_probe"))
+        probe = proc.run([xray, "build", "-o", probe_bin, probe_src], timeout=timeout)
         if not probe.ok:
             sys.stderr.write("FAIL: cannot build ASan probe\n")
             for line in normalize(probe.combined_text()).splitlines():
                 sys.stderr.write(f"      {line}\n")
             return 1
-        if ASAN_FLAG not in probe.combined_text():
+        asked = proc.run([probe_bin], env=dict(os.environ, ASAN_OPTIONS="help=1"), timeout=timeout)
+        if ASAN_HELP not in asked.combined_text():
             rec.skip("xray binary is not an ASan build")
             print("")
             print(f"=== Results: {rec.passed} passed, {rec.failed} failed, "
@@ -166,9 +163,7 @@ def main(argv: list[str]) -> int:
                 rec.bad(f"{case.name}: VM run")
 
             binary = ws.path(platform.exe_name(f"{case.name}.bin"))
-            build = proc.run([xray, "build", "--native", "--dump-link-manifest",
-                              "--dump-link-command", "--cache-dir", cache,
-                              "-o", binary, source], timeout=timeout)
+            build = proc.run([xray, "build", "-o", binary, source], timeout=timeout)
             if not build.ok:
                 sys.stderr.write(
                     f"      AOT build failed with status {build.returncode}\n")
@@ -176,12 +171,6 @@ def main(argv: list[str]) -> int:
                     sys.stderr.write(f"      {line}\n")
                 rec.bad(f"{case.name}: AOT run")
                 continue
-
-            flag_name = f"{case.name}: AOT manifest carries ASan flags"
-            if ASAN_FLAG in build.combined_text():
-                rec.ok(flag_name)
-            else:
-                rec.bad(flag_name, normalize(build.combined_text()))
 
             run = proc.run([binary], env=asan_env(), timeout=timeout)
             if not run.ok:

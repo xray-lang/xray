@@ -34,4 +34,4 @@ seen.add(token)
 print(seen.contains(token))
 // Map/Set now hold aliases to token, so moving that escaped root is correctly
 // rejected. Exercise the move-constrained generic with an explicit copy.
-print(passHashable(copy(token)).value)
+print(passHashable(copy token).value)

@@ -18,7 +18,7 @@ comptime {
 
 @test
 fn test_comptime_fixed_byte_blob_materialization() {
-    var copied: [u8; 3] = copy(comptime BYTE_BLOB)
+    var copied: [u8; 3] = comptime BYTE_BLOB
     expectEqual(copied[0], 0)
     expectEqual(copied[1], 65)
     expectEqual(copied[2], 255)

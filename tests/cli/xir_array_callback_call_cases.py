@@ -81,7 +81,7 @@ NEGATIVE = [
  ('unit','const xs:Array<i64>=[1]\nxs.forEach(...(),())\n',b'unit argument is not admitted'),
  ('io','fn args()->(fn(i64)->i64,){print(7);return (fn(x:i64)->i64{return x},)}\n'
   'fn answer()->i64{const xs:Array<i64>=[1];return xs.map(...args())[0]}\nprint(comptime answer())\n',
-  b'admitted deterministic scalar direct-call closure')]
+  b'admitted deterministic closed-value call closure')]
 
 SEMANTICS = {name:('ordinary_runtime_zero_width_evaluation' if name.endswith('runtime') else 'compiler_constant')
              for name,_,_,_ in CASES}

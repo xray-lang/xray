@@ -1,9 +1,10 @@
 struct S {
     n: i64
 }
-fn f(x: ref i64) { x = 1 }
+fn f(x: ref i64) { x = 7 }
 fn main() {
     var s = S{n: 1}
     f(ref s.n)
+    print(s.n)
 }
 main()

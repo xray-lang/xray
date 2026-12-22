@@ -1,9 +1,9 @@
 // Imported by xmod_dead_net_helper.xr. The private helper deliberately touches
 // net.* so AOT cgen must not emit it when no reachable path references it.
 import net
-import { DialOptions } from net
+import { DialOptions, NetError } from net
 
-fn unusedDial() {
+fn unusedDial() throws(NetError) {
     var conn = net.dial("127.0.0.1", 9, DialOptions(1))
     net.close(conn)
 }

@@ -9,8 +9,8 @@ fn getFirst<T>(arr: Array<T>) -> T? {
     return null
 }
 fn swap<T>(arr: ref Array<T>, i: i64, j: i64) {
-    var temp = copy(arr[i])
-    arr[i] = copy(arr[j])
+    var temp = copy arr[i]
+    arr[i] = copy arr[j]
     arr[j] = temp
 }
 fn contains<T>(arr: Array<T>, target: T) -> bool {

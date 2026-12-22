@@ -6,7 +6,7 @@ export class Counter {
     init(start: i64) {
         this.value = start
     }
-    ref bump(n: i64) -> i64 {
+    bump(n: i64) -> i64 {
         this.value = this.value + n
         return this.value
     }

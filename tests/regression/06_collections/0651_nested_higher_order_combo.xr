@@ -170,7 +170,7 @@ fn test_reduce_build_nested_map() {
     // Group by category
     var seed: Map<string, Array<string>> = {}
     var grouped = entries.reduce(fn(acc, e) {
-        var next = copy(acc)
+        var next = copy acc
         var items = next.get(e.group)
         if (items == null) {
             items = []
@@ -311,7 +311,7 @@ fn test_reduce_builds_grouped_arrays() {
     // Group into chunks of 3
     var seed: Array<i64> = []
     var chunks = nums.reduce(fn(acc, val) {
-        var next = copy(acc)
+        var next = copy acc
         var last = next[len(next) - 1]
         if (len(last) < 3) {
             last.push(val)

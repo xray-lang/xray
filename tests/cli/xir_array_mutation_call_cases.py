@@ -53,7 +53,7 @@ NEGATIVE = [
  ('unit','var xs:Array<i64>=[1]\nxs.pop(())\n',b'Array removal requires no explicit arguments'),
  ('entries-arity','const xs:Array<i64>=[1]\nprint(xs.entries(...(1,)))\n',b'too many call arguments'),
  ('io','fn empty()->(){print(7);return ()}\nfn answer()->i64{var xs:Array<i64>=[1,2];'
-  'xs.reverse(...empty());return xs[0]}\nprint(comptime answer())\n',b'admitted deterministic scalar direct-call closure')]
+  'xs.reverse(...empty());return xs[0]}\nprint(comptime answer())\n',b'admitted deterministic closed-value call closure')]
 
 SEMANTICS = {name:('ordinary_runtime_zero_width_evaluation' if name=='order-runtime' else 'compiler_constant')
              for name,_,_,_ in CASES}

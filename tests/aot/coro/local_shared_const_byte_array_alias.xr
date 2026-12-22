@@ -5,7 +5,7 @@ fn worker(src: Array<u8>) -> i64 {
 }
 
 fn child(src: Array<u8>) {
-    const alias = copy(src)
+    const alias = copy src
     var task = go worker(alias)
     print(await task)
 }

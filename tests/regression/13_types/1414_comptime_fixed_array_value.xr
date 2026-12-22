@@ -20,7 +20,7 @@ fn test_comptime_fixed_array_list_value() {
 @test
 fn test_comptime_fixed_array_const_cache() {
     const local = comptime [5; COUNT]
-    var cached: [i64; COUNT] = copy(comptime local)
+    var cached: [i64; COUNT] = comptime local
     expectEqual(cached[0], 5)
     expectEqual(cached[3], 5)
 }

@@ -90,7 +90,7 @@ fn worker(src: Array<u8>, queue: WorkQueue<i64>, id: i64, blockSize: i64) -> i64
 
 var src = makeByteArray(SIZE)
 var blocks = blockCountFor(len(src), BLOCK)
-const sharedSrc = copy(src)
+const sharedSrc = copy src
 const queue: WorkQueue<i64> = WorkQueue<i64>(WORKERS, 1024)
 
 var tasks: Array<Task<i64>> = []

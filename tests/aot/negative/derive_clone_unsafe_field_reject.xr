@@ -16,5 +16,5 @@ class UnsafeCloneOwner {
 }
 
 var original = UnsafeCloneOwner(UnsafeCloneHandle(1))
-var cloned = copy(original)
+var cloned = copy original
 print(cloned.handle.value)
