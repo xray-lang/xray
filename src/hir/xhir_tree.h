@@ -1,0 +1,453 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * https://www.xray-lang.org
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ *
+ * xhir_tree.h - Desugared program tree with resolved names
+ *
+ * KEY CONCEPT:
+ *   The tree owns everything it names. It covers the whole language, keeps the
+ *   syntax node each part came from, and stays readable after the syntax tree,
+ *   its arena and the source text are gone. Building never stops at a program
+ *   error: an unknown name or shape becomes a poisoned node with a reason.
+ *
+ *   Every cross reference is a one-based ordinal into a table of the same
+ *   tree, and zero means absent. Tables may move while the tree is built, so
+ *   nothing outside the builder holds an element address before it is done.
+ */
+#ifndef XHIR_TREE_H
+#define XHIR_TREE_H
+
+#include "../base/xcompile_request.h"
+#include "../base/xcompile_resources.h"
+#include "../base/xdefs.h"
+
+struct AstNode;
+
+typedef uint32_t XrHirId;       /* node */
+typedef uint32_t XrHirDefId;    /* definition */
+typedef uint32_t XrHirSyntaxId; /* written type */
+typedef uint32_t XrHirTextId;   /* interned bytes */
+
+typedef enum XrHirNodeClass {
+    XR_HIR_CLASS_EXPRESSION,
+    XR_HIR_CLASS_STATEMENT,
+    XR_HIR_CLASS_PATTERN,
+    XR_HIR_CLASS_ITEM
+} XrHirNodeClass;
+
+/* Kind, class and spelling. The comment gives the children in order and what
+ * `data` names; a child written [x] is zero when the source leaves it out. */
+#define XR_HIR_NODE_KINDS(X) \
+    X(POISON, EXPRESSION, "poison")                  /* what could be built; reason */ \
+    X(NULL, EXPRESSION, "null") \
+    X(BOOL, EXPRESSION, "bool")                      /* zero or one */ \
+    X(INT, EXPRESSION, "int")                        /* literal */ \
+    X(FLOAT, EXPRESSION, "float")                    /* literal */ \
+    X(BIGINT, EXPRESSION, "bigint")                  /* literal */ \
+    X(RUNE, EXPRESSION, "rune")                      /* literal */ \
+    X(STRING, EXPRESSION, "string")                  /* literal */ \
+    X(REGEX, EXPRESSION, "regex")                    /* literal */ \
+    X(BYTES, EXPRESSION, "bytes")                    /* literal */ \
+    X(CONCAT, EXPRESSION, "concat")                  /* STRING or FORMAT parts */ \
+    X(FORMAT, EXPRESSION, "format")                  /* value */ \
+    X(BINARY, EXPRESSION, "binary")                  /* left, right; operator */ \
+    X(LOGICAL, EXPRESSION, "logical")                /* left, right; operator */ \
+    X(UNARY, EXPRESSION, "unary")                    /* value; operator */ \
+    X(CONDITIONAL, EXPRESSION, "conditional")        /* condition, then, else */ \
+    X(OPTIONAL_SCOPE, EXPRESSION, "optional-scope")  /* value; binds inside leave it */ \
+    X(OPTIONAL_BIND, EXPRESSION, "optional-bind")    /* value */ \
+    X(OPTIONAL_ELSE, EXPRESSION, "optional-else")    /* value, fallback */ \
+    X(OPTIONAL_FORCE, EXPRESSION, "optional-force")  /* value */ \
+    X(CAST, EXPRESSION, "cast")                      /* value; written type */ \
+    X(TYPE_TEST, EXPRESSION, "type-test")            /* value; written type */ \
+    X(COMPTIME, EXPRESSION, "comptime")              /* value or block */ \
+    X(RANGE, EXPRESSION, "range")                    /* start, end */ \
+    X(REFERENCE, EXPRESSION, "reference")            /* [qualifier]; definition */ \
+    X(TYPE_NAME, EXPRESSION, "type-name")            /* written type */ \
+    X(SPECIALIZE, EXPRESSION, "specialize")          /* callee; written type list */ \
+    X(THIS, EXPRESSION, "this")                      /* receiver definition */ \
+    X(SUPER, EXPRESSION, "super")                    /* the member row names a method */ \
+    X(FIELD, EXPRESSION, "field")                    /* object; the member row names it */ \
+    X(INDEX, EXPRESSION, "index")                    /* object, index */ \
+    X(SLICE, EXPRESSION, "slice")                    /* object, [start], [end] */ \
+    X(CALL, EXPRESSION, "call")                      /* callee, arguments; call row */ \
+    X(CLOSURE, EXPRESSION, "closure")                /* FUNCTION item; definition */ \
+    X(ARRAY, EXPRESSION, "array")                    /* elements */ \
+    X(ARRAY_REPEAT, EXPRESSION, "array-repeat")      /* value, count */ \
+    X(TUPLE, EXPRESSION, "tuple")                    /* elements */ \
+    X(MAP, EXPRESSION, "map")                        /* key and value pairs */ \
+    X(SPREAD, EXPRESSION, "spread")                  /* value */ \
+    X(AGGREGATE, EXPRESSION, "aggregate")            /* type, field values; first member row */ \
+    X(VARIANT, EXPRESSION, "variant")                /* variant, field values; first member row */ \
+    X(ASSIGN, EXPRESSION, "assign")                  /* place, value */ \
+    X(UPDATE, EXPRESSION, "update")                  /* place, value built from HELD */ \
+    X(HELD, EXPRESSION, "held")                      /* the node that evaluated the value once */ \
+    X(PROJECT, EXPRESSION, "project")                /* value; element ordinal */ \
+    X(MATCH, EXPRESSION, "match")                    /* value, arms */ \
+    X(GO, EXPRESSION, "go")                          /* call; task name */ \
+    X(AWAIT, EXPRESSION, "await")                    /* value, [timeout], [into] */ \
+    X(CHANNEL, EXPRESSION, "channel")                /* [capacity] */ \
+    X(CANCELLED, EXPRESSION, "cancelled") \
+    X(MOVE, EXPRESSION, "move")                      /* value */ \
+    X(COPY, EXPRESSION, "copy")                      /* value */ \
+    X(UNSAFE, EXPRESSION, "unsafe")                  /* value or block */ \
+    X(TRY, EXPRESSION, "try")                        /* value */ \
+    X(BLOCK, STATEMENT, "block")                     /* statements */ \
+    X(EVALUATE, STATEMENT, "evaluate")               /* value */ \
+    X(BIND, STATEMENT, "bind")                       /* [initial value]; definition */ \
+    X(DESTRUCTURE, STATEMENT, "destructure")         /* value, a BIND or ASSIGN for each named element; arity */ \
+    X(IF, STATEMENT, "if")                           /* condition, then, [else] */ \
+    X(LOOP, STATEMENT, "loop")                       /* [condition], body, [step]; label */ \
+    X(FOR_IN, STATEMENT, "for-in")                   /* first BIND, [second BIND], collection, body; label */ \
+    X(BREAK, STATEMENT, "break")                     /* loop node */ \
+    X(CONTINUE, STATEMENT, "continue")               /* loop node */ \
+    X(RETURN, STATEMENT, "return")                   /* values */ \
+    X(THROW, STATEMENT, "throw")                     /* value */ \
+    X(YIELD, STATEMENT, "yield")                     /* value */ \
+    X(DEFER, STATEMENT, "defer")                     /* body */ \
+    X(HANDLE, STATEMENT, "handle")                   /* protected body, CATCH arms */ \
+    X(CATCH, STATEMENT, "catch")                     /* [BIND or pattern], body; written type */ \
+    X(SELECT, STATEMENT, "select")                   /* arms */ \
+    X(SELECT_ARM, STATEMENT, "select-arm")           /* [channel], [value], [BIND], body; arm kind */ \
+    X(TASK_SCOPE, STATEMENT, "task-scope")           /* body; scope mode */ \
+    X(PROVIDE, STATEMENT, "provide")                 /* body, then key (zero to spread) and value pairs */ \
+    X(DECLARE, STATEMENT, "declare")                 /* item */ \
+    X(ARM, PATTERN, "arm")                           /* pattern, [guard], body */ \
+    X(ANY, PATTERN, "any") \
+    X(NAME, PATTERN, "name")                         /* definition */ \
+    X(VALUE, PATTERN, "value")                       /* expression */ \
+    X(INTERVAL, PATTERN, "interval")                 /* start, end */ \
+    X(ALTERNATIVES, PATTERN, "alternatives")         /* patterns */ \
+    X(TUPLE_SHAPE, PATTERN, "tuple-shape")           /* patterns */ \
+    X(ARRAY_SHAPE, PATTERN, "array-shape")           /* patterns, then the tail when REST is set */ \
+    X(VARIANT_SHAPE, PATTERN, "variant-shape")       /* variant, field patterns; first member row */ \
+    X(TYPE_SHAPE, PATTERN, "type-shape")             /* [NAME]; written type */ \
+    X(MODULE, ITEM, "module")                        /* items and statements; definition */ \
+    X(FUNCTION, ITEM, "function")                    /* [body], [base call], parameters; definition */ \
+    X(PARAMETER, ITEM, "parameter")                  /* [default], [DESTRUCTURE]; definition */ \
+    X(TYPE, ITEM, "type")                            /* members; definition */ \
+    X(MEMBER, ITEM, "member")                        /* [initial value]; definition */ \
+    X(IMPORT, ITEM, "import")                        /* module definition */ \
+    X(EXPORT, ITEM, "export")                        /* module definition */ \
+    X(ASSEMBLY, ITEM, "assembly")                    /* text */
+
+typedef enum XrHirNodeKind {
+#define X(name, class, spelling) XR_HIR_NODE_##name,
+    XR_HIR_NODE_KINDS(X)
+#undef X
+    XR_HIR_NODE_KIND_COUNT
+} XrHirNodeKind;
+
+typedef enum XrHirOperator {
+    XR_HIR_ADD, XR_HIR_SUBTRACT, XR_HIR_MULTIPLY, XR_HIR_DIVIDE, XR_HIR_REMAINDER,
+    XR_HIR_BIT_AND, XR_HIR_BIT_OR, XR_HIR_BIT_XOR, XR_HIR_SHIFT_LEFT, XR_HIR_SHIFT_RIGHT,
+    XR_HIR_EQUAL, XR_HIR_UNEQUAL, XR_HIR_LESS, XR_HIR_LESS_EQUAL, XR_HIR_GREATER, XR_HIR_GREATER_EQUAL,
+    XR_HIR_AND, XR_HIR_OR, XR_HIR_NEGATE, XR_HIR_NOT, XR_HIR_COMPLEMENT,
+    XR_HIR_OPERATOR_COUNT
+} XrHirOperator;
+
+/* Node flags; each names the kinds it applies to. */
+enum {
+    XR_HIR_FLAG_SYNTHESIZED = 1u << 0,   /* no syntax node of its own; origin is what required it */
+    XR_HIR_FLAG_CAPTURED = 1u << 1,      /* REFERENCE, THIS: owned by an enclosing function */
+    XR_HIR_FLAG_INCLUSIVE = 1u << 2,     /* RANGE, INTERVAL */
+    XR_HIR_FLAG_SAFE = 1u << 3,          /* CAST: a failed cast gives null */
+    XR_HIR_FLAG_IMPLICIT_LINK = 1u << 4, /* FIELD, INDEX, CALL: plain link inside an optional chain */
+    XR_HIR_FLAG_STEP = 1u << 5,          /* UPDATE: written as ++ or -- */
+    XR_HIR_FLAG_COMPOUND = 1u << 6,      /* UPDATE: written as += and the like */
+    XR_HIR_FLAG_REST = 1u << 7,          /* ARRAY_SHAPE */
+    XR_HIR_FLAG_ARRAY_FORM = 1u << 8,    /* DESTRUCTURE: written [a, b] and not (a, b) */
+    XR_HIR_FLAG_TUPLE_HEAD = 1u << 9,    /* FOR_IN: written for ((a, b) in c) */
+    XR_HIR_FLAG_ASSERT = 1u << 10,       /* TRY: try! and not try? */
+    XR_HIR_FLAG_ALL = 1u << 11,          /* AWAIT */
+    XR_HIR_FLAG_ANY = 1u << 12,          /* AWAIT */
+    XR_HIR_FLAG_ANY_SUCCESS = 1u << 13,  /* AWAIT */
+    XR_HIR_FLAG_THREAD = 1u << 14,       /* GO */
+    XR_HIR_FLAG_DISCARD = 1u << 15,      /* GO: written _ = go */
+    XR_HIR_FLAG_MAIN = 1u << 16,         /* GO */
+    XR_HIR_FLAG_BACKGROUND = 1u << 17,   /* GO */
+    XR_HIR_FLAG_PINNED = 1u << 18,       /* GO */
+    XR_HIR_FLAG_LINKED = 1u << 19,       /* GO */
+    XR_HIR_FLAG_FORBIDDEN = 1u << 20     /* CATCH: header the language refuses */
+};
+
+typedef enum XrHirPoison {
+    XR_HIR_POISON_NONE,
+    XR_HIR_POISON_UNKNOWN_NAME,
+    XR_HIR_POISON_UNKNOWN_EXPORT, /* the module has no such export */
+    XR_HIR_POISON_UNKNOWN_MODULE,
+    XR_HIR_POISON_UNKNOWN_LOOP,   /* break or continue without a matching loop */
+    XR_HIR_POISON_NO_RECEIVER,    /* this outside a method */
+    XR_HIR_POISON_BAD_SYNTAX,     /* a shape the parser does not produce */
+    XR_HIR_POISON_COUNT
+} XrHirPoison;
+
+typedef struct XrHirSpan {
+    uint32_t line, column, end_line, end_column;
+} XrHirSpan;
+
+typedef struct XrHirNode {
+    uint32_t kind, flags;
+    uint32_t origin;      /* syntax node; zero only when the module has none */
+    uint32_t type;        /* zero until types are assigned */
+    uint32_t first, count; /* children in the link table; first is zero-based */
+    uint32_t data;
+    uint32_t member;      /* one-based row of the written member name, if there is one */
+} XrHirNode;
+
+typedef enum XrHirDefKind {
+    XR_HIR_DEF_NONE,
+    XR_HIR_DEF_MODULE,
+    XR_HIR_DEF_IMPORT,         /* target: the module, or the imported definition */
+    XR_HIR_DEF_FUNCTION,
+    XR_HIR_DEF_METHOD,
+    XR_HIR_DEF_CONSTRUCTOR,
+    XR_HIR_DEF_CLASS,
+    XR_HIR_DEF_STRUCT,
+    XR_HIR_DEF_UNION,
+    XR_HIR_DEF_ENUM,
+    XR_HIR_DEF_INTERFACE,
+    XR_HIR_DEF_ALIAS,
+    XR_HIR_DEF_FIELD,          /* also a payload field of a variant */
+    XR_HIR_DEF_VARIANT,
+    XR_HIR_DEF_PROPERTY,
+    XR_HIR_DEF_TYPE_PARAMETER, /* type: the list of its constraints */
+    XR_HIR_DEF_PARAMETER,
+    XR_HIR_DEF_RECEIVER,
+    XR_HIR_DEF_BINDING,        /* var or const, module level or local */
+    XR_HIR_DEF_BUILTIN_FUNCTION,
+    XR_HIR_DEF_BUILTIN_TYPE,
+    XR_HIR_DEF_BUILTIN_NAMESPACE,
+    XR_HIR_DEF_NATIVE,         /* library module name the compiler itself supplies */
+    XR_HIR_DEF_KIND_COUNT
+} XrHirDefKind;
+
+enum {
+    XR_HIR_DEF_EXPORTED = 1u << 0,
+    XR_HIR_DEF_MUTABLE = 1u << 1,
+    XR_HIR_DEF_CAPTURED = 1u << 2,
+    XR_HIR_DEF_AMBIGUOUS = 1u << 3, /* the scope declares this name again */
+    XR_HIR_DEF_STATIC = 1u << 4,
+    XR_HIR_DEF_PRIVATE = 1u << 5,
+    XR_HIR_DEF_PROTECTED = 1u << 6,
+    XR_HIR_DEF_FINAL = 1u << 7,
+    XR_HIR_DEF_WEAK = 1u << 8,
+    XR_HIR_DEF_FLEXIBLE = 1u << 9,
+    XR_HIR_DEF_PACKED = 1u << 10,
+    XR_HIR_DEF_OVERRIDE = 1u << 11,
+    XR_HIR_DEF_GETTER = 1u << 12,
+    XR_HIR_DEF_SETTER = 1u << 13,
+    XR_HIR_DEF_OPERATOR = 1u << 14,
+    XR_HIR_DEF_GENERATOR = 1u << 15,
+    XR_HIR_DEF_EXTERN = 1u << 16,
+    XR_HIR_DEF_UNSAFE = 1u << 17,
+    XR_HIR_DEF_NO_SUSPEND = 1u << 18,
+    XR_HIR_DEF_REST = 1u << 19,
+    XR_HIR_DEF_MODULE_LEVEL = 1u << 20, /* BINDING */
+    XR_HIR_DEF_READ_ONLY = 1u << 21,    /* PROPERTY */
+    XR_HIR_DEF_FORWARD = 1u << 22       /* IMPORT: exported without being visible here */
+};
+
+typedef struct XrHirDefinition {
+    uint8_t kind;    /* XrHirDefKind */
+    uint8_t mode;    /* XrParamMode of a parameter or receiver */
+    uint32_t flags;
+    uint32_t module; /* zero-based; UINT32_MAX for a built-in name */
+    XrHirDefId parent, next, first, last; /* owner, sibling, members */
+    XrHirTextId name;
+    uint32_t origin;
+    XrHirSpan range; /* the name token; empty when nothing was written */
+    XrHirSyntaxId type;
+    XrHirId node;    /* item or binding node */
+    XrHirDefId target;
+    uint32_t signature; /* one-based row, when there is more to say than a type */
+} XrHirDefinition;
+
+typedef struct XrHirAttribute {
+    uint32_t kind, timeout, derive, panic_code; /* AttributeKind and its fields */
+    XrHirTextId text;
+} XrHirAttribute;
+
+typedef struct XrHirBorrowOrigin {
+    uint32_t kind; /* AstBorrowOriginKind */
+    XrHirTextId name;
+    uint32_t line, column;
+} XrHirBorrowOrigin;
+
+/* What a declaration states beyond its name, members and own type. */
+typedef struct XrHirSignature {
+    XrHirSyntaxId result;
+    uint32_t throws_syntax; /* XrThrowsSyntax */
+    XrHirSyntaxId throws_type;
+    XrHirSyntaxId base;       /* class being extended */
+    XrHirSyntaxId interfaces; /* list */
+    XrHirSyntaxId conditions; /* list of constrained type parameters */
+    uint32_t first_attribute, attribute_count;
+    uint32_t first_origin, origin_count, origin_syntax;
+    uint32_t operator_kind, extern_flags, alignment;
+    XrHirTextId extern_abi;
+} XrHirSignature;
+
+typedef enum XrHirCallForm {
+    XR_HIR_CALL_INDIRECT,  /* callee is an ordinary expression */
+    XR_HIR_CALL_DIRECT,    /* callee is a reference to a function */
+    XR_HIR_CALL_METHOD,    /* callee is a FIELD */
+    XR_HIR_CALL_CONSTRUCT, /* callee names a type */
+    XR_HIR_CALL_SUPER,
+    XR_HIR_CALL_BUILTIN,
+    XR_HIR_CALL_FORM_COUNT
+} XrHirCallForm;
+
+typedef struct XrHirCall {
+    uint32_t form;           /* XrHirCallForm */
+    XrHirDefId target;       /* known without types, otherwise zero */
+    XrHirSyntaxId arguments; /* list of written type arguments */
+    uint32_t first_argument; /* zero-based; one row per argument child */
+} XrHirCall;
+
+typedef struct XrHirArgument {
+    uint32_t access; /* XrCallArgAccess */
+    XrHirTextId label;
+    uint32_t line, column;
+} XrHirArgument;
+
+typedef struct XrHirMemberName {
+    XrHirTextId name;
+    uint32_t line, column;
+    XrHirDefId target; /* zero until the owner's type is known */
+} XrHirMemberName;
+
+typedef struct XrHirLiteralValue {
+    uint64_t bits;    /* integer pattern, rune or double bits */
+    XrHirTextId text; /* decimal spelling, string bytes or regex pattern */
+    XrHirTextId extra; /* regex flags */
+    uint32_t flags;
+} XrHirLiteralValue;
+enum {
+    XR_HIR_LITERAL_UNSIGNED_ONLY = 1u << 0, /* does not fit i64 */
+    XR_HIR_LITERAL_NUL_TERMINATED = 1u << 1,
+    XR_HIR_LITERAL_TEMPLATE_CHUNK = 1u << 2
+};
+
+typedef enum XrHirSyntaxKind {
+    XR_HIR_SYNTAX_POISON,
+    XR_HIR_SYNTAX_SCALAR, /* detail: exact scalar */
+    XR_HIR_SYNTAX_STRING,
+    XR_HIR_SYNTAX_BOOL,
+    XR_HIR_SYNTAX_RUNE,
+    XR_HIR_SYNTAX_UNIT,
+    XR_HIR_SYNTAX_NULL,
+    XR_HIR_SYNTAX_NAMED,       /* children: type arguments */
+    XR_HIR_SYNTAX_OPTIONAL,
+    XR_HIR_SYNTAX_UNION,
+    XR_HIR_SYNTAX_FUNCTION,    /* parameters, result, [error] */
+    XR_HIR_SYNTAX_TUPLE,
+    XR_HIR_SYNTAX_FIXED_ARRAY, /* element; length: expression */
+    XR_HIR_SYNTAX_LIST,        /* types side by side, not a type */
+    XR_HIR_SYNTAX_KIND_COUNT
+} XrHirSyntaxKind;
+enum {
+    XR_HIR_SYNTAX_NO_SUSPEND = 1u << 0,
+    XR_HIR_SYNTAX_ESCAPING = 1u << 1,
+    XR_HIR_SYNTAX_REST_LAST = 1u << 2
+};
+
+/* A type as written, with its names resolved. */
+typedef struct XrHirTypeSyntax {
+    uint32_t kind, flags;
+    uint32_t detail;     /* scalar, or callable root of a function */
+    uint32_t throws_syntax;
+    XrHirTextId name;    /* whole spelling, qualifier included */
+    XrHirDefId target;   /* zero for an unknown name */
+    XrHirId length;
+    uint32_t first, count; /* children in the link table */
+    uint32_t first_parameter; /* function: one argument row for each parameter */
+    XrHirSpan range;
+} XrHirTypeSyntax;
+
+typedef struct XrHirText {
+    uint32_t offset, length;
+} XrHirText;
+
+typedef struct XrHirModule {
+    XrHirDefId definition;
+    XrHirId root;
+    XrHirId first_node;
+    uint32_t node_count;
+    XrHirSyntaxId first_type;
+    uint32_t type_count;
+} XrHirModule;
+
+typedef struct XrHirUnresolved {
+    XrHirId node;         /* poisoned node, or zero for a written type */
+    XrHirSyntaxId syntax;
+    uint32_t reason;      /* XrHirPoison */
+    uint32_t module;
+    XrHirTextId name;
+    uint32_t line, column;
+} XrHirUnresolved;
+
+/* Element i of a table is the row that ordinal i + 1 names. */
+typedef struct XrHirTreeView {
+    const XrHirModule *modules; uint32_t module_count;
+    const XrHirNode *nodes; const XrHirSpan *spans; uint32_t node_count;
+    const uint32_t *links; uint32_t link_count;
+    const XrHirDefinition *definitions; uint32_t definition_count;
+    const XrHirSignature *signatures; uint32_t signature_count;
+    const XrHirAttribute *attributes; uint32_t attribute_count;
+    const XrHirBorrowOrigin *origins; uint32_t origin_count;
+    const XrHirTypeSyntax *types; uint32_t type_count;
+    const XrHirCall *calls; uint32_t call_count;
+    const XrHirArgument *arguments; uint32_t argument_count;
+    const XrHirMemberName *members; uint32_t member_count;
+    const XrHirLiteralValue *literals; uint32_t literal_count;
+    const XrHirText *texts; uint32_t text_count;
+    const char *bytes; uint32_t byte_count;
+    const XrHirId *syntax_nodes; uint32_t syntax_node_count;
+    const XrHirUnresolved *unresolved; uint32_t unresolved_count;
+} XrHirTreeView;
+
+/* One parsed module. The program is borrowed for the build only. All modules
+ * of one build come from one compiler session, so a syntax id names one node
+ * in all of them. */
+typedef struct XrHirTreeModule {
+    const char *name;
+    const struct AstNode *program;
+    /* Namespace of a standard library module, otherwise NULL. A library may use
+     * native names; whether one exists is not checked here. */
+    const char *library;
+} XrHirTreeModule;
+
+/* Which module an import or export statement names. Returns false for none. */
+typedef bool (*XrHirImportFn)(void *owner, uint32_t module, const char *specifier, uint32_t *target);
+
+typedef struct XrHirTreeInput {
+    XrCompileResources *resources;
+    XrCompileRequestControl *control; /* optional */
+    const XrHirTreeModule *modules;
+    uint32_t module_count;
+    uint32_t prelude; /* one-based module whose exports every other module sees; zero for none */
+    XrHirImportFn import;
+    void *import_owner;
+} XrHirTreeInput;
+
+typedef struct XrHirTree XrHirTree;
+
+/* Fails only for a resource limit, a cancelled request or a malformed input.
+ * The output is written on success alone. */
+XR_FUNC XrCompileResourceStatus xr_hir_tree_build(const XrHirTreeInput *input, XrHirTree **output);
+XR_FUNC void xr_hir_tree_free(XrHirTree *tree);
+XR_FUNC const XrHirTreeView *xr_hir_tree_view(const XrHirTree *tree);
+/* The node a syntax node became, or zero. Parentheses share the node inside. */
+XR_FUNC XrHirId xr_hir_tree_node_of(const XrHirTreeView *view, uint32_t syntax);
+/* Interned bytes end with an uncounted NUL. Zero gives an empty string. */
+XR_FUNC const char *xr_hir_tree_text(const XrHirTreeView *view, XrHirTextId text, size_t *length);
+XR_FUNC const char *xr_hir_node_kind_name(uint32_t kind);
+XR_FUNC XrHirNodeClass xr_hir_node_kind_class(uint32_t kind);
+XR_FUNC const char *xr_hir_def_kind_name(uint32_t kind);
+XR_FUNC const char *xr_hir_operator_name(uint32_t op);
+XR_FUNC const char *xr_hir_poison_name(uint32_t reason);
+
+#endif // XHIR_TREE_H

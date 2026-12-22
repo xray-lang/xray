@@ -1201,6 +1201,7 @@ add_subdirectory(src/runtime/native)
 add_subdirectory(src/vm/register)
 target_link_libraries(xray PRIVATE xray_compile_resources)
 add_subdirectory(src/xir)
+add_subdirectory(src/hir)
 
 # Build-time executable linked only to compiler libraries. Its generated C
 # enters this build's artifact with the same compiler and target settings.
@@ -1327,6 +1328,7 @@ include(src/frontend/format/xformatter.cmake)
 target_link_libraries(xray PRIVATE xray_frontend_format)
 include(src/api/xsource_compile.cmake)
 include(src/app/toolchain/xir_target.cmake)
+add_subdirectory(tools/hirdump)
 
 add_library(xray_host_toolchain STATIC src/app/toolchain/xtc_host_toolchain.c
     src/app/toolchain/xtc_discovery.c

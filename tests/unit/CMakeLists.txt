@@ -1774,6 +1774,7 @@ add_subdirectory(hir/boolean)
 add_subdirectory(hir/cast)
 add_subdirectory(hir/nullable)
 add_subdirectory(hir/body)
+add_subdirectory(hir/tree)
 add_subdirectory(xir/global_callable)
 add_subdirectory(frontend/nosuspend_type)
 

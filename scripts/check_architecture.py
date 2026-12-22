@@ -31,7 +31,7 @@ LAYERS = {
     "core": set(),
     "toolchain": FOUNDATION | {"frontend"},
     "frontend": FOUNDATION | {"toolchain"},
-    "hir": FOUNDATION | {"xir"},
+    "hir": FOUNDATION | {"frontend", "xir"},
     "module": FOUNDATION | {"frontend", "toolchain", "xir"},
     "xir": FOUNDATION | {"frontend", "hir", "module", "toolchain"},
     "runtime": FOUNDATION,

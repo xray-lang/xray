@@ -1,0 +1,20 @@
+add_executable(test_hir_tree test_tree.c)
+target_link_libraries(test_hir_tree PRIVATE xray_hir_tree)
+target_include_directories(test_hir_tree PRIVATE "${PROJECT_SOURCE_DIR}/src")
+set_target_properties(test_hir_tree PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+if(MSVC)
+    target_compile_options(test_hir_tree PRIVATE /W4 /WX /utf-8)
+else()
+    target_compile_options(test_hir_tree PRIVATE -Wall -Wextra -Werror -pedantic)
+endif()
+add_test(NAME hir_tree COMMAND test_hir_tree)
+set_tests_properties(hir_tree PROPERTIES TIMEOUT 120 LABELS "unit;hir;frontend;ownership;resources")
+# Comparing names runs the whole compiler on every program. Its other tests
+# already do that under a sanitizer, and the names do not depend on one.
+set(_hir_tree_names --names)
+if(ENABLE_SANITIZERS OR ENABLE_ASAN OR ENABLE_UBSAN OR ENABLE_TSAN OR ENABLE_MSAN)
+    set(_hir_tree_names)
+endif()
+add_test(NAME hir_tree_corpus COMMAND ${XRAY_PYTHON} -B -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/run_corpus.py" "$<TARGET_FILE:xray_hirdump>" "${PROJECT_SOURCE_DIR}" ${_hir_tree_names})
+set_tests_properties(hir_tree_corpus PROPERTIES TIMEOUT 600 PROCESSORS 4 LABELS "unit;hir;frontend;source")
