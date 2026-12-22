@@ -41,10 +41,10 @@ def parse(props=None, parameters=(), result="i64"):
 class ProviderDeclarationTests(unittest.TestCase):
     def test_repository_inventory_has_every_private_leaf(self):
         inventory = declaration_inventory(parse_defs(ROOT))
-        self.assertEqual(113, inventory["leaf_count"])
+        self.assertEqual(91, inventory["leaf_count"])
         private_symbols = {row["symbol"] for row in inventory["leaves"]}
-        self.assertTrue({"os.__pipeOpen", "os.__processSpawn"} <= private_symbols)
-        self.assertFalse({"sys.__pipeOpen", "sys.__processSpawn"} & private_symbols)
+        self.assertTrue({"os.__pipeRead", "os.__pipeWrite"} <= private_symbols)
+        self.assertFalse({"sys.__pipeRead", "sys.__pipeWrite"} & private_symbols)
         expected_symbols = {
             "mem.__alloc", "mem.__allocAligned",
             "mem.__allocZeroed", "mem.__bufferLength",

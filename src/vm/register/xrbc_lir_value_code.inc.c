@@ -106,12 +106,9 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
              * activation, without delivering a value to the caller. */
             if (instruction.op == XR_LIR_FAIL_RETURN &&
                 rbc_lir_aggregate_type(c->input, c->view.result)) return true;
-            if (rbc_lir_owned_spawn(c, &instruction) || instruction.op == XR_LIR_HOST_PROCESS_EXIT ||
-                instruction.op == XR_LIR_HOST_PROCESS_SIGNAL ||
-                instruction.op == XR_LIR_HOST_PROCESS_SPAWN ||
+            if (rbc_lir_owned_spawn(c, &instruction) ||
                 instruction.op == XR_LIR_CALL_NATIVE || instruction.op == XR_LIR_MEM_FENCE ||
                 instruction.op == XR_LIR_HOST_DIRECTORY ||
-                instruction.op == XR_LIR_HOST_PIPE_OPEN || instruction.op == XR_LIR_HOST_TOKEN_CLOSE ||
                 instruction.op == XR_LIR_HOST_PIPE_READ || instruction.op == XR_LIR_HOST_PIPE_WRITE ||
                 instruction.op == XR_LIR_TASK_LOCAL_POP ||
                 instruction.op == XR_LIR_PARALLEL_PLAN_LIMIT ||
@@ -1046,41 +1043,8 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = i->op == XR_LIR_HOST_PATH_CLASS ? XR_RBC_VALUE_HOST_PATH_CLASS : XR_RBC_VALUE_HOST_FILE_READ;
         access.index = (uint32_t)i->bits;
         break;
-    case XR_LIR_HOST_LOAD_AVERAGE:
-        access.operation = XR_RBC_VALUE_HOST_LOAD_AVERAGE;
-        break;
-    case XR_LIR_HOST_BYTES_QUERY:
-        access.operation = XR_RBC_VALUE_HOST_BYTES_QUERY;
-        access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_HOST_STRING_QUERY:
-        access.operation = XR_RBC_VALUE_HOST_STRING_QUERY;
-        access.index = (uint32_t)i->bits;
-        break;
     case XR_LIR_HOST_CHDIR: case XR_LIR_HOST_CHMOD:
         access.operation = i->op == XR_LIR_HOST_CHMOD ? XR_RBC_VALUE_HOST_CHMOD : XR_RBC_VALUE_HOST_CHDIR;
-        access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_HOST_ENVIRONMENT_EDIT:
-        access.operation = XR_RBC_VALUE_HOST_ENVIRONMENT_EDIT;
-        access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_HOST_PROCESS_SIGNAL:
-        access.operation = XR_RBC_VALUE_HOST_PROCESS_SIGNAL;
-        access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_HOST_PROCESS_SPAWN:
-        access.operation = XR_RBC_VALUE_HOST_PROCESS_SPAWN;
-        access.index = (uint32_t)i->bits;
-        access.source = access.other = 0;
-        access.count = i->operand_count;
-        if (!rbc_lir_value_arguments(c, i->operands, access.count, &access.first)) return false;
-        break;
-    case XR_LIR_HOST_PROCESS_EXIT:
-        access.operation = XR_RBC_VALUE_HOST_PROCESS_EXIT;
-        break;
-    case XR_LIR_HOST_PIPE_OPEN: case XR_LIR_HOST_TOKEN_CLOSE:
-        access.operation = i->op == XR_LIR_HOST_PIPE_OPEN ? XR_RBC_VALUE_HOST_PIPE_OPEN : XR_RBC_VALUE_HOST_TOKEN_CLOSE;
         access.index = (uint32_t)i->bits;
         break;
     case XR_LIR_HOST_PIPE_READ: case XR_LIR_HOST_PIPE_WRITE:

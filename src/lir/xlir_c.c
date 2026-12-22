@@ -140,7 +140,7 @@ typedef struct LirC {
     uint32_t leave_edge;
     bool pending_return;
     bool host_path_pair, host_text_result, host_directory, json_host_result;
-    bool program_arguments; /* main records its arguments before the entry */
+    bool program_arguments; /* main records its arguments for the host functions it calls */
     XrLirStateLayout state_layout;
     XrtBillingOwner *value_billing;
     XrLirValueLayouts *value_layouts;
@@ -641,7 +641,7 @@ static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
         v->op == XR_LIR_STRING_ORDER ||
         v->op == XR_LIR_STRING_LAST_INDEX_OF ||
         v->op == XR_LIR_ASSERT_CONDITION ||
-        v->op == XR_LIR_HOST_PATH_BOOL || v->op == XR_LIR_HOST_STRING_QUERY || v->op == XR_LIR_NET_UDP_PEER_HOST) return true;
+        v->op == XR_LIR_HOST_PATH_BOOL || v->op == XR_LIR_NET_UDP_PEER_HOST) return true;
     return (v->op == XR_LIR_CELL_NEW && v->type == XR_LIR_STRING_CELL) ||
         (v->op == XR_LIR_CELL_READ && v->type == XR_LIR_STRING) ||
         (v->op == XR_LIR_CELL_WRITE && c_value_type(c, v->operands[0]) == XR_LIR_STRING_CELL);
@@ -803,11 +803,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     /* These synchronous operations also use task storage or cancellation.
      * They do not by themselves turn the function into a task step. */
     switch (v->op) {
-    case XR_LIR_HOST_BYTES_QUERY: case XR_LIR_HOST_STRING_QUERY:
     case XR_LIR_HOST_PATH_BOOL: case XR_LIR_HOST_PATH_CLASS: case XR_LIR_HOST_CHDIR: case XR_LIR_HOST_CHMOD:
-    case XR_LIR_HOST_ENVIRONMENT_EDIT:
-    case XR_LIR_HOST_PROCESS_SPAWN: case XR_LIR_HOST_PROCESS_POLL:
-    case XR_LIR_HOST_PROCESS_SIGNAL: case XR_LIR_HOST_PIPE_OPEN: case XR_LIR_HOST_TOKEN_CLOSE:
         c->task_services = true;
         break;
     default: break;
@@ -935,7 +931,6 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_WRITE:
         case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_CONCAT: case XR_LIR_STRING_SLICE:
         case XR_LIR_STRING_REPLACE:
-        case XR_LIR_HOST_STRING_QUERY:
         case XR_LIR_STRING_RETAIN:
         case XR_LIR_STRING_DROP: case XR_LIR_STRING_CELL_DROP: case XR_LIR_PRINT:
         case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN: case XR_LIR_STRING_EQUAL: case XR_LIR_ARRAY_EQUAL:
@@ -971,7 +966,6 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
         case XR_LIR_NULLABLE_IS_SOME: case XR_LIR_NULLABLE_UNWRAP:
-        case XR_LIR_HOST_IDENTITY_QUERY: case XR_LIR_HOST_PROCESS_POLL:
         case XR_LIR_FIXED_ARRAY_NEW: case XR_LIR_FIXED_ARRAY_GET:
         case XR_LIR_FIXED_ARRAY_UPDATE:
         case XR_LIR_CLASS_IS:
@@ -1016,9 +1010,6 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 else
                     ++c->location_count;
             }
-            break;
-        case XR_LIR_HOST_PROCESS_EXIT:
-            c->runtime = true;
             break;
         case XR_LIR_DIV: case XR_LIR_REM:
             if (v->type != XR_LIR_I64)
@@ -3182,8 +3173,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         else c_callable_instruction(c,v,source);
         return;
     }
-    if ((v->op >= XR_LIR_NULLABLE_NONE && v->op <= XR_LIR_NULLABLE_UNWRAP) ||
-        v->op == XR_LIR_HOST_IDENTITY_QUERY || v->op == XR_LIR_HOST_PROCESS_POLL) {
+    if (v->op >= XR_LIR_NULLABLE_NONE && v->op <= XR_LIR_NULLABLE_UNWRAP) {
         c_nullable_instruction(c, v);
         return;
     }
@@ -3308,11 +3298,6 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_format(c, ", UINT32_C(%" PRIu32 "));\n", location);
             break;
         }
-        case XR_LIR_HOST_PROCESS_EXIT:
-            c_text(c, "    xrt_fatal_process_exit(xrt_exec_current(), ");
-            c_value(c, v->operands[0]);
-            c_text(c, ");\n");
-            break;
         case XR_LIR_FADD: case XR_LIR_FSUB: case XR_LIR_FMUL: case XR_LIR_FDIV: case XR_LIR_FCMP:
             c_float_operation(c,v);
             break;

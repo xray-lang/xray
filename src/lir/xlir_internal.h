@@ -255,7 +255,7 @@ XR_FUNC bool xr_lir_typed_timeout_shape(const XrLirModule *, const XrLirFunction
 
 /* Whether a call_native names a registry entry with managed values and matches its types. */
 XrLirType xr_lir_internal_native_result_element(const XrLirInstructionView *);
-bool xr_lir_internal_native_call(const XrLirFunctionData *, const XrLirInstructionView *);
+bool xr_lir_internal_native_call(const XrLirModule *, const XrLirFunctionData *, const XrLirInstructionView *);
 
 /* An operation that can park the current physical activation by itself. */
 static inline bool xr_lir_internal_suspend_point(XrLirOp op) {

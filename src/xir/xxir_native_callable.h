@@ -122,15 +122,19 @@ static inline bool xir_net_native_suspends(uint32_t id) {
 }
 
 static inline bool xir_native_value_is(const XrXirTypes *types, XrNativeValue value, XrXirType type) {
-    if (value == XR_NATIVE_VALUE_BYTES)
-        return xr_xir_type_is_array(types, type) && xr_xir_array_element(types, type) == XR_XIR_U8;
+    if (value > XR_NATIVE_VALUE_STRING)
+        return xr_xir_type_is_array(types, type) && xr_xir_array_element(types, type) ==
+            (value == XR_NATIVE_VALUE_BYTES ? XR_XIR_U8 : value == XR_NATIVE_VALUE_STRINGS ? XR_XIR_STRING :
+                XR_XIR_F64);
     return type == (value == XR_NATIVE_VALUE_UNIT ? XR_XIR_UNIT : value == XR_NATIVE_VALUE_BOOL ? XR_XIR_BOOL :
         value == XR_NATIVE_VALUE_I64 ? XR_XIR_I64 : value == XR_NATIVE_VALUE_F64 ? XR_XIR_F64 : XR_XIR_STRING);
 }
 static inline bool xir_native_entry_types(const XrNativeEntry *entry, const XrXirTypes *types,
     const XrXirType *parameters, uint32_t count, XrXirType result, XrXirType error) {
     if (count != entry->parameter_count || (count && !parameters) || error != XR_XIR_NEVER ||
-        !xir_native_value_is(types, entry->result, result)) return false;
+        entry->nullable != xr_xir_type_is_nullable(types, result) ||
+        !xir_native_value_is(types, entry->result,
+            entry->nullable ? xr_xir_nullable_element(types, result) : result)) return false;
     for (uint32_t p = 0; p < count; ++p)
         if (!xir_native_value_is(types, entry->parameters[p], parameters[p])) return false;
     return true;
@@ -279,7 +283,7 @@ static inline XrXirType xir_native_callable_error(const XrXirTypes *types,uint32
 static inline bool xir_native_callable_identity(const XrXirFunctionIdentity *id) {
     return id && id->native_callable && !id->exported && !id->nominal_owner && !id->member_access &&
         !id->method_kind && !id->test_role && !id->test_timeout_milliseconds && !id->test_panic_code &&
-        id->promises==((xir_os_native_suspends(id->native_callable) ||
+        id->promises==((xir_os_native_id(id->native_callable) ||
             xir_net_native_suspends(id->native_callable))?0:XR_XIR_FUNCTION_NO_SUSPEND);
 }
 static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,uint32_t index) {

@@ -219,14 +219,9 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
         if (v->op == XR_LIR_CALL_NATIVE || v->op == XR_LIR_HOST_PATH_BOOL || v->op == XR_LIR_HOST_FILE_OPEN_WRITE ||
             v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_WRITE ||
             v->op == XR_LIR_HOST_FILE_STANDARD || v->op == XR_LIR_HOST_FILE_FLUSH ||
-            v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ || v->op == XR_LIR_HOST_BYTES_QUERY ||
-            v->op == XR_LIR_HOST_TEXT_RESULT || v->op == XR_LIR_HOST_STRING_QUERY ||
-            v->op == XR_LIR_HOST_IDENTITY_QUERY || v->op == XR_LIR_HOST_PROCESS_POLL || v->op == XR_LIR_HOST_LOAD_AVERAGE ||
-            v->op == XR_LIR_HOST_PROCESS_SIGNAL ||
-            v->op == XR_LIR_HOST_PROCESS_SPAWN || v->op == XR_LIR_HOST_ENVIRONMENT_EDIT ||
+            v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ ||
+            v->op == XR_LIR_HOST_TEXT_RESULT ||
             v->op == XR_LIR_HOST_CHDIR ||
-            v->op == XR_LIR_HOST_PIPE_OPEN ||
-            v->op == XR_LIR_HOST_TOKEN_CLOSE ||
             v->op == XR_LIR_HOST_PIPE_READ || v->op == XR_LIR_HOST_PIPE_WRITE ||
             v->op == XR_LIR_HOST_CHMOD || v->op == XR_LIR_HOST_DIRECTORY) {
             lir_print_format(p, "#%" PRIu64 ", ", v->bits);

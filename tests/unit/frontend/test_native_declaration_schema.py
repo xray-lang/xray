@@ -649,6 +649,11 @@ class NativeEntryDeclarations(unittest.TestCase):
         self.assertIn('        window[0].string = xrt_a((const XrtStringBacking *)window[1].string, '
                       '(uint32_t)window[2].bits);\n', outputs['src/vm/register/xrbc_native_entries.inc.c'])
 
+    def test_a_managed_result_may_be_absent(self):
+        outputs = schema.render_registry(self.library('@native("xrt_a")\nfn __a() -> Array<string>?\n'))
+        self.assertIn('XRAY_API struct XrtManagedHeader *xrt_a(uint32_t source_id);', outputs['include/xray_native_entries.h'])
+        self.assertIn('.result=XR_NATIVE_VALUE_STRINGS, .nullable=true}', outputs['src/shared/xnative_registry.inc.c'])
+
     def test_a_target_fact_has_a_row_and_no_function(self):
         root = self.library('@native("arch.Aarch64", target)\nfn __arm() -> bool\n')
         registry = root / 'src/shared/xr_target_query_registry_gen.h'
@@ -670,7 +675,8 @@ class NativeEntryDeclarations(unittest.TestCase):
         self.assertEqual(1, len(schema.native_declarations(self.library(accepted))))
         for text in (accepted.replace('i64)', 'Path)'), accepted.replace('-> i64', '-> Path'),
                      accepted.replace('"xrt_a"', '"os.Linux"'), accepted.replace('"xrt_a"', '"os.Linux", target'),
-                     accepted.replace('x: i64', 'a: i64, b: i64, c: i64'), accepted.replace('x: i64', 'x: i64 = 1'),
+                     accepted.replace('x: i64', ', '.join(f'a{n}: i64' for n in range(schema.NATIVE_PARAMETERS + 1))),
+                     accepted.replace('-> i64', '-> i64?'), accepted.replace('x: i64', 'x: string?'), accepted.replace('x: i64', 'x: i64 = 1'),
                      accepted.replace('-> i64', '-> i64 { return x }'), accepted.replace('fn ', 'export fn '),
                      accepted.replace('fn ', '\nfn '), accepted.replace('"xrt_a"', '"xrt_a", pure'),
                      accepted.replace('"xrt_a"', '"xrt_a", ctfe, ctfe'), accepted.replace('"xrt_a"', '"xrt a"'),
@@ -684,77 +690,6 @@ class NativeEntryDeclarations(unittest.TestCase):
         names = {(module.split(':')[2], name) for _, module, name, *_ in declared}
         self.assertEqual(len(names), len(declared))
         self.assertFalse(names & {(row.module, row.name) for row in parse_defs(ROOT)})
-
-
-class OsHostFactDeclarations(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        sys.path.insert(0, str(ROOT / 'tools' / 'stdlibgen'))
-        from stdlibgen import parse_defs
-        cls.declarations = parse_defs(ROOT)
-
-    def test_private_system_strings_keep_owned_and_runtime_contract(self):
-        lines, rows = schema.render_os_callables(self.declarations)
-        text = '\n'.join(lines)
-        expected = {
-            'platform': ('"(): string", "string"', 'NULL, 0, XR_NATIVE_TERM_STRING'),
-            'arch': ('"(): string", "string"', 'NULL, 0, XR_NATIVE_TERM_STRING'),
-            'setenv': ('"(name: string, value: string): bool", "bool"',
-                       'xr_native_os_setenv_parameters, 2, XR_NATIVE_TERM_BOOL'),
-            'unsetenv': ('"(name: string): bool", "bool"',
-                         'xr_native_os_unsetenv_parameters, 1, XR_NATIVE_TERM_BOOL'),
-            'exit': ('"(code: i64): ()", "()"', 'xr_native_os_exit_parameters, 1, XR_NATIVE_TERM_UNIT'),
-            'hostname': ('"(): string", "string"', 'NULL, 0, XR_NATIVE_TERM_STRING'),
-        }
-        self.assertEqual(len(rows), len(expected))
-        for name, (signature, shape) in expected.items():
-            self.assertTrue(any('XR_NATIVE_CALLABLE_OS_' + name.upper() + ', NULL,' in row and
-                                'NULL, false, "os", "stdlib/defs/core.def", FINGERPRINT' in row for row in rows))
-            self.assertIn('"__' + name + '", ' + signature, text)
-            self.assertIn(shape, text)
-        self.assertEqual(text.count('XR_NATIVE_ALLOCATION_UNKNOWN'), len(expected))
-
-    def test_byte_queries_share_one_contract(self):
-        lines, rows = schema.render_os_byte_queries(self.declarations)
-        text = '\n'.join(lines)
-        self.assertEqual(len(rows), 6)
-        self.assertIn('"__envValue", "(name: string): Array<u8>?", "Array<u8>?"', text)
-        self.assertEqual(text.count('"(): Array<u8>?", "Array<u8>?"'), 5)
-        ordinals = [int(line.split(',')[0]) for line in lines if line.strip()[:1].isdigit()]
-        self.assertEqual(len(set(ordinals)), len(rows))
-        for name, identity, _ in schema.OS_BYTE_QUERIES:
-            self.assertTrue(any('XR_NATIVE_CALLABLE_' + identity + ', NULL,' in row for row in rows))
-            row = next(row for row in self.declarations if row.module == 'os' and row.name == name)
-            for changed in [[item for item in self.declarations if item is not row], self.declarations + [row]]:
-                with self.subTest(name=name), self.assertRaises(ValueError):
-                    schema.render_os_byte_queries(changed)
-            for field, value in [('signature', '(): string?'), ('argc', '9'), ('arg_spec', 'invalid'),
-                                 ('visibility', 'public'), ('return_ownership', 'borrowed_param:0'),
-                                 ('layer', 'pure'), ('vm', 'os_other'), ('aot', 'other'), ('host_leaf', ''),
-                                 ('vm_binding', 'yieldable'), ('ret', 'i64'), ('caps', ('task',))]:
-                self.assertNotEqual(getattr(row, field), value, (name, field))
-                with self.subTest(name=name, field=field), self.assertRaises(ValueError):
-                    schema.render_os_byte_queries([replace(item, **{field: value}) if item is row else item
-                                                   for item in self.declarations])
-
-    def test_missing_duplicate_and_changed_contracts_are_rejected(self):
-        for name in ('__platform', '__arch', '__setenv', '__unsetenv', '__exit', '__hostname'):
-            row = next(row for row in self.declarations if row.module == 'os' and row.name == name)
-            for changed in [[item for item in self.declarations if item is not row], self.declarations + [row]]:
-                with self.subTest(name=name), self.assertRaises(ValueError):
-                    schema.render_os_callables(changed)
-            for field, value in [('signature', '(invalid: i64): bool'), ('argc', '9'), ('arg_spec', 'invalid'),
-                                 ('module', 'other'), ('visibility', 'public'), ('effect', 'invalid'),
-                                 ('allocation', 'invalid'), ('return_ownership', 'borrowed_param:0'), ('layer', 'pure'),
-                                 ('vm', 'os_other_fact'), ('aot', 'other_provider'), ('aot_direct', False),
-                                 ('aot_kind', 'builtin'), ('link_object', 'other_provider'), ('vm_binding', 'yieldable'),
-                                 ('vm_ifdef', 'OTHER'), ('define', 'OTHER'), ('ret', 'i64'),
-                                 ('semantic_intrinsic', True), ('caps', ('task',)), ('suspension_kind', 'task')]:
-                self.assertNotEqual(getattr(row, field), value, (name, field))
-                with self.subTest(name=name, field=field), self.assertRaises(ValueError):
-                    schema.render_os_callables([replace(item, **{field: value}) if item is row else item
-                                               for item in self.declarations])
-
 
 
 class SignalCallableSchemaTests(unittest.TestCase):
@@ -933,55 +868,8 @@ class IoCallableSchemaTests(unittest.TestCase):
 
 
 
-class OsSystemDeclarations(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        sys.path.insert(0, str(ROOT / 'tools/stdlibgen'))
-        from stdlibgen import parse_defs
-        cls.declarations = parse_defs(ROOT)
-
-    def test_system_queries_preserve_exact_owned_runtime_contracts(self):
-        lines, rows = schema.render_os_system_callables(self.declarations)
-        expected = ('OS_UID', 'OS_GID', 'OS_KILL', 'OS_LOADAVG')
-        self.assertEqual(len(rows), len(expected))
-        for row, identity in zip(rows, expected):
-            self.assertIn('XR_NATIVE_CALLABLE_' + identity + ', NULL,', row)
-            self.assertIn('NULL, false, "os", "stdlib/defs/core.def", FINGERPRINT', row)
-        text = '\n'.join(lines)
-        self.assertEqual(text.count('XR_NATIVE_ALLOCATION_UNKNOWN'), 4)
-        self.assertEqual(text.count('XR_NATIVE_RESULT_OWNERSHIP_OWNED'), 4)
-        self.assertEqual(text.count('XR_NATIVE_TERM_NULLABLE_I64'), 2)
-        self.assertIn('XR_NATIVE_TERM_NULLABLE_ARRAY_F64', text)
-        self.assertIn('{"pid", "i64", XR_NATIVE_TERM_I64, false, false, false}', text)
-        self.assertIn('{"signal", "i64", XR_NATIVE_TERM_I64, false, false, false}', text)
-        self.assertEqual(schema.simple_term(schema.TypeParser('Array<f64>').type(), ''), 'ARRAY_F64')
-        self.assertEqual(schema.simple_term(schema.TypeParser('Array<f64>?').type(), ''), 'NULLABLE_ARRAY_F64')
-        for name in ('__uid', '__gid'):
-            row = next(item for item in self.declarations if item.module == 'os' and item.name == name)
-            self.assertEqual(row.signature, '(): i64?')
-            self.assertEqual((row.aot, row.aot_direct, row.aot_kind), ('', False, ''))
-
-    def test_system_queries_reject_missing_duplicate_and_changed_metadata(self):
-        for name in ('uid', 'gid', 'kill', 'loadavg'):
-            row = next(item for item in self.declarations if item.module == 'os' and item.name == '__' + name)
-            for changed in ([item for item in self.declarations if item is not row], self.declarations + [row]):
-                with self.subTest(name=name), self.assertRaises(ValueError):
-                    schema.render_os_system_callables(changed)
-            for field, value in [('signature', '(): string'), ('argc', '9'), ('arg_spec', 'invalid'),
-                                 ('visibility', 'public'), ('effect', 'nothrow'), ('allocation', 'no_heap'),
-                                 ('return_ownership', 'borrowed'), ('layer', 'core'), ('vm', 'other'),
-                                 ('aot', 'other'), ('aot_direct', not row.aot_direct), ('aot_kind', 'builtin'),
-                                 ('link_object', 'other'), ('vm_binding', 'yieldable'), ('vm_ifdef', 'OTHER'),
-                                 ('define', 'OTHER'), ('ret', 'i64'), ('semantic_intrinsic', True),
-                                 ('provider_declaration', object()), ('caps', ('task',)), ('suspension_kind', 'task')]:
-                with self.subTest(name=name, field=field), self.assertRaises(ValueError):
-                    schema.render_os_system_callables([replace(item, **{field: value}) if item is row else item
-                                                       for item in self.declarations])
-
-
-class OsProcessLeafDeclarations(unittest.TestCase):
-    leaves = ('__pipeOpen', '__pipeRead', '__pipeWrite', '__pipeClose', '__processSpawn',
-              '__processPoll', '__processSignal', '__processAbandon')
+class OsPipeTransferDeclarations(unittest.TestCase):
+    leaves = ('__pipeRead', '__pipeWrite')
 
     @classmethod
     def setUpClass(cls):
@@ -989,22 +877,22 @@ class OsProcessLeafDeclarations(unittest.TestCase):
         from stdlibgen import parse_defs
         cls.declarations = parse_defs(ROOT)
 
-    def test_every_process_and_pipe_leaf_has_one_head(self):
-        lines, rows = schema.render_os_process_leaves(self.declarations)
+    def test_every_pipe_transfer_has_one_head(self):
+        lines, rows = schema.render_os_pipe_transfers(self.declarations)
         text = '\n'.join(lines)
-        self.assertEqual({leaf[0] for leaf in schema.OS_PROCESS_LEAVES}, set(self.leaves))
+        self.assertEqual({leaf[0] for leaf in schema.OS_PIPE_TRANSFERS}, set(self.leaves))
         self.assertEqual(len(rows), len(self.leaves))
-        for row, leaf in zip(rows, schema.OS_PROCESS_LEAVES):
+        for row, leaf in zip(rows, schema.OS_PIPE_TRANSFERS):
             self.assertIn('XR_NATIVE_CALLABLE_' + leaf[1] + ', NULL,', row)
             self.assertIn('NULL, false, "os", "stdlib/defs/core.def", FINGERPRINT', row)
             self.assertIn('"' + leaf[0] + '"', text)
-        self.assertIn('XR_NATIVE_TERM_NULLABLE_I64_PAIR', text)
+        self.assertIn('XR_NATIVE_TERM_NULLABLE_ARRAY_U8', text)
 
-    def test_process_and_pipe_leaves_are_private_to_os(self):
+    def test_pipe_transfers_are_private_to_os(self):
         owners = {(row.module, row.visibility) for row in self.declarations if row.name in self.leaves}
         self.assertEqual(owners, {('os', 'internal')})
 
-    def test_process_leaves_have_no_legacy_provider(self):
+    def test_pipe_transfers_have_no_legacy_provider(self):
         from stdlibgen import unique_vm_binding_entries
         bound = unique_vm_binding_entries(self.declarations)
         for row in self.declarations:
@@ -1016,7 +904,7 @@ class OsProcessLeafDeclarations(unittest.TestCase):
             row = next(r for r in self.declarations if r.module == 'os' and r.name == name)
             for changed in ([r for r in self.declarations if r is not row], self.declarations + [row]):
                 with self.subTest(name=name), self.assertRaises(ValueError):
-                    schema.render_os_process_leaves(changed)
+                    schema.render_os_pipe_transfers(changed)
             changes = [('module', 'other'), ('name', '__other'), ('signature', '(): bool'), ('argc', '10'),
                 ('arg_spec', 'x'), ('visibility', 'public'), ('effect', 'other'), ('allocation', 'no_heap'),
                 ('return_ownership', 'borrowed'), ('layer', 'core'), ('vm', 'other'), ('aot', 'other'),
@@ -1027,7 +915,7 @@ class OsProcessLeafDeclarations(unittest.TestCase):
             for key, value in changes:
                 self.assertNotEqual(getattr(row, key), value)
                 with self.subTest(name=name, field=key), self.assertRaises(ValueError):
-                    schema.render_os_process_leaves([replace(r, **{key: value}) if r is row else r
+                    schema.render_os_pipe_transfers([replace(r, **{key: value}) if r is row else r
                                                      for r in self.declarations])
 
 

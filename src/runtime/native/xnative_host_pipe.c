@@ -167,21 +167,13 @@ XR_FUNC XrtHostPipeOpenResult xrt_host_pipe_open(uint32_t source) {
     return (XrtHostPipeOpenResult){.read_token=token,.write_token=token + 1};
 }
 
-static void pipe_open_require(const XrtHostPipeOpenResult *result) {
-    if (result->managed != XRT_MANAGED_OK)
-        xrt_fatal_managed(xrt_exec_current(), result->managed, result->source);
-    if (result->host != XR_OS_IO_OK && result->host != XR_OS_IO_CANCELLED)
-        xrt_fatal_status(xrt_exec_current(), xrt_host_io_failure(result->host), result->source);
-}
-
-XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, uint32_t source) {
-    XR_CHECK(read_token && write_token && read_token != write_token, "pipe output fields must be distinct");
-    XrtHostPipeOpenResult result = xrt_host_pipe_open(source);
-    pipe_open_require(&result);
-    if (!result.read_token) return false;
-    *read_token = result.read_token;
-    *write_token = result.write_token;
-    return true;
+/* The read token, which the write token follows, or 0 for an ordinary refusal. */
+XRAY_API int64_t xrt_os_pipe_open(uint32_t source) {
+    const XrtHostPipeOpenResult result = xrt_host_pipe_open(source);
+    if (result.managed != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), result.managed, result.source);
+    if (result.host != XR_OS_IO_OK && result.host != XR_OS_IO_CANCELLED)
+        xrt_fatal_status(xrt_exec_current(), xrt_host_io_failure(result.host), result.source);
+    return result.read_token;
 }
 
 static XrOsIoStatus pipe_close_endpoint(XrtHostPipes *pipes, XrtBillingOwner *billing,
@@ -217,7 +209,7 @@ static XrOsIoStatus pipe_close_endpoint(XrtHostPipes *pipes, XrtBillingOwner *bi
     return status;
 }
 
-XRAY_API bool xrt_native_pipe_close(int64_t token, uint32_t source) {
+XRAY_API bool xrt_os_pipe_close(int64_t token, uint32_t source) {
     XrtValueRoot *root = xrt_execution_resource_root(source);
     XrtBillingOwner *billing = NULL;
     XrtHostPipes *pipes = xrt_native_values_pipes(root, &billing);

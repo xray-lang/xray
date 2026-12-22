@@ -91,6 +91,15 @@ static void await_transfer(XrtPipeWait *wait) {
     }
 }
 
+/* Both ends of a new pipe. A refused open leaves them as they were. */
+static bool pipe_open_ends(int64_t *read, int64_t *write, uint32_t source) {
+    const int64_t first = xrt_os_pipe_open(source);
+    if (!first) return false;
+    *read = first;
+    *write = first + 1;
+    return true;
+}
+
 static void pipe_write(XrtManagedFrame *frame, const XrtBackingTypes *types, int64_t token) {
     CHECK(SLOT_INTO(frame, 1, xrt_array_backing_u8_create(types, input_bytes,
         sizeof(input_bytes), sizeof(input_bytes), &slot_out)) == XRT_MANAGED_OK);
@@ -101,7 +110,7 @@ static void pipe_write(XrtManagedFrame *frame, const XrtBackingTypes *types, int
     CHECK(xrt_managed_slot_drop(frame, 1) == XRT_MANAGED_OK);
     await_transfer(&wait);
     CHECK(xrt_native_pipe_write_finish(&wait, 1) == sizeof(input_bytes));
-    CHECK(xrt_native_pipe_close(token, 1));
+    CHECK(xrt_os_pipe_close(token, 1));
 }
 
 static void pipe_read(XrtManagedFrame *frame, int64_t token, void *output, size_t expected) {
@@ -128,7 +137,7 @@ static void check_pipe(XrtManagedFrame *frame, int64_t token, const void *expect
     pipe_read(frame, token, actual, count);
     CHECK(!memcmp(actual, expected, count));
     pipe_read(frame, token, NULL, 0);
-    CHECK(xrt_native_pipe_close(token, 1));
+    CHECK(xrt_os_pipe_close(token, 1));
 }
 
 static void await_exit(int64_t token, int64_t expected) {
@@ -158,14 +167,17 @@ static void invalid_process(void *context) {
     CHECK(sentinel.exited && sentinel.code == 99);
     bool closed = false;
     CHECK(xrt_host_process_close(token, &closed, 1) == XR_OS_IO_BAD_ARGUMENT && !closed);
-    int64_t code = 42;
-    CHECK(xrt_native_process_poll(token, &code, 1) && code == -1);
+    CHECK(xrt_os_process_poll(token, 1) == -1);
 }
 
 static XrtManagedHeader *borrow_argument(XrtManagedFrame *frame, size_t slot) {
     XrtManagedHeader *owner = NULL;
     CHECK(xrt_managed_slot_borrow(frame, slot, &owner) == XRT_MANAGED_OK && owner);
     return owner;
+}
+
+static const XrtStringBacking *borrow_text(XrtManagedFrame *frame, size_t slot) {
+    return (const XrtStringBacking *)borrow_argument(frame, slot);
 }
 
 static int64_t spawn_argv_frame(const ProcessProbe *probe, int64_t stdin_token, const int64_t output[2],
@@ -198,23 +210,18 @@ static int64_t spawn_argv_frame(const ProcessProbe *probe, int64_t stdin_token, 
     CHECK(SLOT_INTO(frame, ARGV, xrt_array_backing_string_create(types, argv, 3, 3, &slot_out)) == XRT_MANAGED_OK);
     CHECK(SLOT_INTO(frame, ENV_KEYS, xrt_array_backing_string_create(types, keys, 1, 1, &slot_out)) == XRT_MANAGED_OK);
     CHECK(SLOT_INTO(frame, ENV_VALUES, xrt_array_backing_string_create(types, values, 1, 1, &slot_out)) == XRT_MANAGED_OK);
-    XrtNativeProcessArguments input = {.program=borrow_argument(frame, PROGRAM), .arguments=borrow_argument(frame, ARGV),
-        .cwd=borrow_argument(frame, CWD), .environment_keys=borrow_argument(frame, ENV_KEYS),
-        .environment_values=borrow_argument(frame, ENV_VALUES),
-        .tokens={stdin_token,output[0],stderr_token},.redirected={true,true,true}};
-    XrtNativeProcessArguments mismatch = input;
-    for (int i = 0; i < 2; ++i) {
-        mismatch = input;
-        if (i) mismatch.environment_keys = NULL;
-        else mismatch.environment_values = NULL;
-        VM_FATAL(xrt_native_process_spawn(&mismatch, 1), VM_VALUE_FAILURE(1, "process.xr:1:1-1:1"));
-    }
-    mismatch = input;
-    mismatch.environment_values = input.arguments;
-    CHECK(xrt_native_process_spawn(&mismatch, 1) == 0);
-    CHECK(xrt_native_process_spawn(&input, 1) == 0);
-    input.tokens[1] = output[1];
-    const int64_t token = xrt_native_process_spawn(&input, 1);
+    const XrtStringBacking *program = borrow_text(frame, PROGRAM), *directory = borrow_text(frame, CWD);
+    const XrtManagedHeader *arguments = borrow_argument(frame, ARGV), *env_keys = borrow_argument(frame, ENV_KEYS),
+        *env_values = borrow_argument(frame, ENV_VALUES);
+    /* One value for each key, and an output that accepts bytes. */
+    CHECK(xrt_os_process_spawn(program, arguments, directory, env_keys, arguments,
+        stdin_token, output[0], stderr_token, XRT_PROCESS_PROGRAM, 1) == -XR_OS_PROCESS_BAD_TEXT);
+    CHECK(xrt_os_process_spawn(program, arguments, directory, env_keys, env_values,
+        stdin_token, output[0], stderr_token, XRT_PROCESS_PROGRAM, 1) == -XR_OS_PROCESS_BAD_STDIO);
+    VM_FATAL(xrt_os_process_spawn(program, arguments, directory, env_keys, env_values,
+        stdin_token, output[1], stderr_token, XRT_PROCESS_SHELL + 1, 1), VM_VALUE_FAILURE(1, "process.xr:1:1-1:1"));
+    const int64_t token = xrt_os_process_spawn(program, arguments, directory, env_keys, env_values,
+        stdin_token, output[1], stderr_token, XRT_PROCESS_PROGRAM, 1);
     CHECK(token > 0 && xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
     return token;
 }
@@ -222,17 +229,17 @@ static int64_t spawn_argv_frame(const ProcessProbe *probe, int64_t stdin_token, 
 static void argv_stdio(void *context) {
     const ProcessProbe *probe = context;
     int64_t input[2], output[2], error[2];
-    CHECK(xrt_native_pipe_open(input, input + 1, 1));
-    CHECK(xrt_native_pipe_open(output, output + 1, 1));
-    CHECK(xrt_native_pipe_open(error, error + 1, 1));
+    CHECK(pipe_open_ends(input, input + 1, 1));
+    CHECK(pipe_open_ends(output, output + 1, 1));
+    CHECK(pipe_open_ends(error, error + 1, 1));
     int64_t token = spawn_argv_frame(probe, input[0], output, error[1]);
-    CHECK(!xrt_native_pipe_close(token, 1));
+    CHECK(!xrt_os_pipe_close(token, 1));
     invalid_process(&output[0]);
     XrtValueRoot foreign = {0};
     XrtExecutionFailure failure = {0};
     CHECK(xrt_run_embedded_owned(locations, &failure, invalid_process, &token, &foreign) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&foreign));
-    CHECK(xrt_native_pipe_close(input[0], 1) && xrt_native_pipe_close(output[1], 1) && xrt_native_pipe_close(error[1], 1));
+    CHECK(xrt_os_pipe_close(input[0], 1) && xrt_os_pipe_close(output[1], 1) && xrt_os_pipe_close(error[1], 1));
     XrtManagedRoot *root = xrt_native_managed_root(1);
     const XrtBackingTypes *types = NULL;
     XrtManagedFrame *frame = open_frame(root, &types);
@@ -249,22 +256,24 @@ static void system_shell(void *context) {
     (void)context;
     static const char command[] = "echo shell-out&echo shell-err>&2&exit /b 17";
     int64_t output[2], error[2];
-    CHECK(xrt_native_pipe_open(output, output + 1, 1));
-    CHECK(xrt_native_pipe_open(error, error + 1, 1));
+    CHECK(pipe_open_ends(output, output + 1, 1));
+    CHECK(pipe_open_ends(error, error + 1, 1));
     XrtManagedRoot *root = xrt_native_managed_root(1);
     const XrtBackingTypes *types = NULL;
-    XrtManagedFrame *frame = open_frame(root, &types);
+    XrtManagedFrame *frame = NULL;
+    CHECK(xrt_managed_frame_enter(root, 3, &frame) == XRT_MANAGED_OK);
+    CHECK(xrt_native_values_backings(xrt_value_root_current(1), &types) == XRT_MANAGED_OK);
     slot_keep(frame, 1, xrt_native_string_create(command, sizeof(command) - 1, 1));
     CHECK(SLOT_INTO(frame, 0, xrt_array_backing_string_create(types, NULL, 0, 0, &slot_out)) == XRT_MANAGED_OK);
-    const XrtNativeProcessArguments input = {.program=borrow_argument(frame, 1), .arguments=borrow_argument(frame, 0),
-        .tokens={0,output[1],error[1]}, .redirected={false,true,true}, .mode=XRT_PROCESS_SHELL};
-    int64_t token = xrt_native_process_spawn(&input, 1);
+    slot_keep(frame, 2, xrt_native_string_create("", 0, 1));
+    const XrtManagedHeader *none = borrow_argument(frame, 0);
+    int64_t token = xrt_os_process_spawn(borrow_text(frame, 1), none, borrow_text(frame, 2), none, none,
+        0, output[1], error[1], XRT_PROCESS_SHELL, 1);
     CHECK(token > 0 && xrt_managed_slot_drop(frame, 0) == XRT_MANAGED_OK &&
         xrt_managed_slot_drop(frame, 1) == XRT_MANAGED_OK);
-    CHECK(xrt_native_pipe_close(output[1], 1) && xrt_native_pipe_close(error[1], 1));
+    CHECK(xrt_os_pipe_close(output[1], 1) && xrt_os_pipe_close(error[1], 1));
     await_exit(token, 17);
-    int64_t code = 0;
-    CHECK(xrt_native_process_poll(token, &code, 1) && code == 17);
+    CHECK(xrt_os_process_poll(token, 1) == 17);
     /* An observed exit retires the token. */
     invalid_process(&token);
     check_pipe(frame, output[0], "shell-out\r\n", sizeof("shell-out\r\n") - 1);
@@ -283,7 +292,7 @@ static void held_child(void *context) {
     const unsigned cancelled_at = probe->revoke;
     probe->revoke = 0;
     int64_t output[2];
-    CHECK(xrt_native_pipe_open(output, output + 1, 1));
+    CHECK(pipe_open_ends(output, output + 1, 1));
     const XrOsProcessText args[] = {PROCESS_TEXT("--owned-hold")};
     const XrtHostProcessRequest request = {.launch={.program=probe->executable,.arguments=args,.argument_count=1},
         .stdio={.tokens={0,output[1],0},.redirected={false,true,false}}};
@@ -292,7 +301,7 @@ static void held_child(void *context) {
     const XrtHostProcessStart child = xrt_host_process_spawn(&request, 1);
     probe->spawn_polls = probe->polls;
     probe->revoke = 0;
-    CHECK(xrt_native_pipe_close(output[1], 1));
+    CHECK(xrt_os_pipe_close(output[1], 1));
     XrtManagedRoot *root = xrt_native_managed_root(1);
     const XrtBackingTypes *types = NULL;
     XrtManagedFrame *frame = open_frame(root, &types);
@@ -307,8 +316,7 @@ static void held_child(void *context) {
         probe->child = OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
         CHECK(probe->child && WaitForSingleObject(probe->child, 0) == WAIT_TIMEOUT);
         probe->token = child.token;
-        int64_t code = 42;
-        CHECK(!xrt_native_process_poll(child.token, &code, 1) && code == 42);
+        CHECK(xrt_os_process_poll(child.token, 1) == -2);
         if (probe->kill) {
             bool sent = false;
             CHECK(xrt_host_process_kill(child.token, 15, &sent, 1) == XR_OS_IO_OK && sent);
@@ -316,14 +324,14 @@ static void held_child(void *context) {
             close_process(child.token);
         }
     }
-    CHECK(xrt_native_pipe_close(output[0], 1));
+    CHECK(xrt_os_pipe_close(output[0], 1));
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
 }
 
 static void allocation_failures(void *context) {
     const ProcessProbe *probe = context;
     int64_t output[2];
-    CHECK(xrt_native_pipe_open(output, output + 1, 1));
+    CHECK(pipe_open_ends(output, output + 1, 1));
     const XrtHostProcessRequest request = {.launch={.program=probe->executable},
         .stdio={.tokens={0,output[1],0},.redirected={false,true,false}}};
     XrtBillingOwner *billing = NULL;
@@ -339,12 +347,12 @@ static void allocation_failures(void *context) {
         CHECK(after.bytes == before.bytes && after.blocks == before.blocks &&
             xrt_billing_finalizer_count(billing) == finalizers);
     }
-    CHECK(xrt_native_pipe_close(output[1], 1));
+    CHECK(xrt_os_pipe_close(output[1], 1));
     XrtManagedRoot *root = xrt_native_managed_root(1);
     const XrtBackingTypes *types = NULL;
     XrtManagedFrame *frame = open_frame(root, &types);
     pipe_read(frame, output[0], NULL, 0);
-    CHECK(xrt_native_pipe_close(output[0], 1));
+    CHECK(xrt_os_pipe_close(output[0], 1));
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
 }
 
@@ -362,8 +370,7 @@ static XrtTaskStep cancel_spawn(void *context, uint32_t worker, const int64_t *a
     const XrtHostProcessStart child = xrt_host_process_spawn(&request, 1);
     CHECK(child.status == XR_OS_IO_OK && child.token > 0);
     await_exit(child.token, 19);
-    int64_t code = 0;
-    CHECK(xrt_native_process_poll(child.token, &code, 1) && code == 19);
+    CHECK(xrt_os_process_poll(child.token, 1) == 19);
     int64_t retired = child.token;
     invalid_process(&retired);
     CHECK(xrt_exec_current()->status == XRT_STATUS_OK);

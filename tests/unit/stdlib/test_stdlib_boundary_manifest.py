@@ -183,7 +183,7 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
 
     def test_module_native_entries_are_bound_by_a_generated_binder(self) -> None:
         manifest = load_manifest(ROOT)
-        os_module = manifest.by_name["os"]
+        io_module = manifest.by_name["io"]
         binders = native_entry_binder_modules(ROOT)
         # Every module with generated native entries belongs here. Keep the
         # complete set explicit so a newly generated binder cannot silently
@@ -193,18 +193,17 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
                 "io",
                 "mem",
                 "net",
-                "os",
                 "sys",
                 "time",
             },
             set(binders),
         )
-        self.assertIn("os", source_modules(ROOT))
+        self.assertIn("io", source_modules(ROOT))
         self.assertEqual(
-            "xr_stdlib_vm_bind_os_generated",
-            binders.get("os"),
+            "xr_stdlib_vm_bind_io_generated",
+            binders.get("io"),
         )
-        self.assertTrue(os_module.get("private_native_sources"))
+        self.assertTrue(io_module.get("private_native_sources"))
 
     def test_no_module_is_loaded_by_a_c_factory(self) -> None:
         """The loader is generic: no module may have a C factory written for it."""
@@ -296,7 +295,8 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
             self.assertEqual(1, source.count(launch))
         self.assertNotIn("program: string", sys_source)
         self.assertNotIn("fn __processWait {", definitions)
-        self.assertEqual(1, definitions.count("  fn __kill {"))
+        self.assertNotIn("fn __kill {", definitions)
+        self.assertEqual(1, source.count("\nfn __kill("))
         self.assertIn("if (count > 0) { return count }", source)
         # The modules hold policy only; their C bindings served a retired VM.
         for module in ("os", "sys"):

@@ -330,7 +330,7 @@ static void ctfe_admission_and_panic(void) {
     CHECK(!output.bits && !output.source_id && !output.panic_code && !output.locations);
 }
 
-static void raw_process_signal_requires_owned_code(void) {
+static void raw_memory_fence_requires_owned_code(void) {
     const uint32_t word = XR_RBC_VALUE_ACCESS;
     const XrRbcValueLocation locations[] = {{0}, {XR_RBC_VALUE_REGISTER, 0},
         {XR_RBC_VALUE_REGISTER, 1}, {XR_RBC_VALUE_REGISTER, 2}};
@@ -343,13 +343,13 @@ static void raw_process_signal_requires_owned_code(void) {
         .borrowed_value_codes=descriptions, .borrowed_value_code_count=1};
 
     CHECK(xr_rbc_value_instruction_valid(&module, &function, 0));
-    access = (XrRbcValueAccess){.operation=XR_RBC_VALUE_HOST_PROCESS_SIGNAL, .source=1, .other=2, .result=3};
+    access = (XrRbcValueAccess){.operation=XR_RBC_VALUE_MEM_FENCE, .source=1};
     CHECK(!xr_rbc_value_instruction_valid(&module, &function, 0));
 }
 
 int main(void) {
     scalar_and_mapping(); inline_targets(); state_code_retirement(); scalar_entry_receives_state_descriptions();
     ctfe_fuel_and_bounds(); ctfe_recursive_growth(); ctfe_admission_and_panic();
-    raw_process_signal_requires_owned_code();
+    raw_memory_fence_requires_owned_code();
     puts("raw CodeImage State metadata and independent prepare passed"); return 0;
 }

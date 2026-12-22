@@ -918,7 +918,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return v->type == XR_LIR_I1 && v->operand_count == 2 && a == XR_LIR_STRING &&
                 b == XR_LIR_STRING && v->bits <= 2;
         case XR_LIR_CALL_NATIVE:
-            return xr_lir_internal_native_call(f, v);
+            return xr_lir_internal_native_call(m, f, v);
         case XR_LIR_ASSERT_CONDITION:
             return v->type == XR_LIR_UNIT && a == XR_LIR_I1 && b == XR_LIR_STRING;
         case XR_LIR_STRING_RETAIN:
@@ -943,82 +943,18 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 b == XR_LIR_I64 && v->bits <= UINT32_MAX &&
                 xr_native_host_shape((uint32_t)v->bits) == XR_NATIVE_HOST_FILE_READ &&
                 xr_lir_nullable_array_element(m, v->type) == XR_LIR_U8;
-        case XR_LIR_HOST_STRING_QUERY:
-            return v->type == XR_LIR_STRING && v->bits <= UINT32_MAX &&
-                xr_native_host_shape((uint32_t)v->bits) == XR_NATIVE_HOST_OWNED_STRING_QUERY;
-        case XR_LIR_HOST_PIPE_OPEN: {
-            XrLirTypeView optional, pair;
-            const XrLirRecordField *fields = NULL;
-            uint32_t count = 0;
-            return v->bits == XR_NATIVE_CALLABLE_OS_PIPE_OPEN &&
-                xr_lir_type_view(m, v->type, &optional) == XR_LIR_OK && optional.kind == XR_LIR_TYPE_NULLABLE &&
-                xr_lir_type_view(m, optional.element, &pair) == XR_LIR_OK && pair.kind == XR_LIR_TYPE_TUPLE &&
-                xr_lir_aggregate_fields(m, optional.element, &fields, &count) == XR_LIR_OK &&
-                count == 2 && fields[0].type == XR_LIR_I64 && fields[1].type == XR_LIR_I64;
-        }
-        case XR_LIR_HOST_TOKEN_CLOSE:
-            return a == XR_LIR_I64 && v->type == XR_LIR_I1 && v->bits <= UINT32_MAX &&
-                xr_native_host_shape((uint32_t)v->bits) == XR_NATIVE_HOST_TOKEN_CLOSE;
         case XR_LIR_HOST_PIPE_READ:
             return v->bits == XR_NATIVE_CALLABLE_OS_PIPE_READ && a == XR_LIR_I64 && b == XR_LIR_I64 &&
                 xr_lir_nullable_array_element(m, v->type) == XR_LIR_U8;
         case XR_LIR_HOST_PIPE_WRITE:
             return v->bits == XR_NATIVE_CALLABLE_OS_PIPE_WRITE && a == XR_LIR_I64 && b == XR_LIR_ARRAY &&
                 f->values[v->operands[1] - 1].array_element == XR_LIR_U8 && v->type == XR_LIR_I64;
-        case XR_LIR_HOST_IDENTITY_QUERY: {
-            XrLirTypeView shape;
-            return v->bits <= UINT32_MAX &&
-                xr_native_host_shape((uint32_t)v->bits) == XR_NATIVE_HOST_IDENTITY_QUERY &&
-                xr_lir_type_view(m, v->type, &shape) == XR_LIR_OK &&
-                shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
-        }
-        case XR_LIR_HOST_PROCESS_POLL: {
-            XrLirTypeView shape;
-            return v->bits == XR_NATIVE_CALLABLE_OS_PROCESS_POLL && a == XR_LIR_I64 &&
-                xr_lir_type_view(m, v->type, &shape) == XR_LIR_OK &&
-                shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
-        }
-        case XR_LIR_HOST_LOAD_AVERAGE:
-            return v->bits == XR_NATIVE_CALLABLE_OS_LOADAVG &&
-                xr_lir_nullable_array_element(m, v->type) == XR_LIR_F64;
-        case XR_LIR_HOST_PROCESS_SIGNAL:
-            return a == XR_LIR_I64 && b == XR_LIR_I64 && v->type == XR_LIR_I1 && v->bits <= UINT32_MAX &&
-                xr_native_host_shape((uint32_t)v->bits) == XR_NATIVE_HOST_PROCESS_SIGNAL;
-        case XR_LIR_HOST_PROCESS_SPAWN: {
-            if (v->bits != XR_NATIVE_CALLABLE_OS_PROCESS_SPAWN || v->type != XR_LIR_I64 ||
-                a != XR_LIR_STRING || b != XR_LIR_ARRAY || f->values[v->operands[1] - 1].array_element != XR_LIR_STRING ||
-                f->values[v->operands[8] - 1].type != XR_LIR_I64) return false;
-            for (uint32_t p = 2; p < 8; ++p) {
-                XrLirType type = f->values[v->operands[p] - 1].type;
-                XrLirTypeView optional;
-                if (xr_lir_type_view(m, type, &optional) != XR_LIR_OK || optional.kind != XR_LIR_TYPE_NULLABLE)
-                    return false;
-                if (p == 2 && optional.element != XR_LIR_STRING) return false;
-                if (p > 2 && p < 5 && xr_lir_nullable_array_element(m, type) != XR_LIR_STRING) return false;
-                if (p >= 5 && optional.element != XR_LIR_I64) return false;
-            }
-            return true;
-        }
-        case XR_LIR_HOST_PROCESS_EXIT:
-            return a == XR_LIR_I64 && v->type == XR_LIR_UNIT && !v->result;
-        case XR_LIR_HOST_ENVIRONMENT_EDIT: {
-            const uint32_t arity = v->bits <= UINT32_MAX ?
-                xr_native_host_environment_edit_arity((uint32_t)v->bits) : 0;
-            return arity && v->operand_count == arity && v->type == XR_LIR_I1 &&
-                a == XR_LIR_STRING && (arity == 1 || b == XR_LIR_STRING);
-        }
         case XR_LIR_HOST_CHDIR:
             return v->bits == XR_NATIVE_CALLABLE_IO_CHDIR && v->type == XR_LIR_I1 &&
                 xr_lir_host_path_class(m, a);
         case XR_LIR_HOST_CHMOD:
             return v->bits == XR_NATIVE_CALLABLE_IO_CHMOD && v->type == XR_LIR_I1 &&
                 xr_lir_host_path_class(m, a) && b == XR_LIR_I64;
-        case XR_LIR_HOST_BYTES_QUERY: {
-            const uint32_t operands = v->bits == XR_NATIVE_CALLABLE_OS_ENV_VALUE ? 1u : 0u;
-            return v->operand_count == operands && (!operands || a == XR_LIR_STRING) && v->bits <= UINT32_MAX &&
-                xr_native_host_shape((uint32_t)v->bits) == XR_NATIVE_HOST_BYTES_QUERY &&
-                xr_lir_nullable_array_element(m, v->type) == XR_LIR_U8;
-        }
         case XR_LIR_HOST_TEXT_RESULT: {
             XrLirTypeView shape;
             return a == XR_LIR_STRING && v->bits <= UINT32_MAX &&
@@ -1417,11 +1353,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_CALL_NATIVE && v->op != XR_LIR_HOST_PATH_BOOL &&
         v->op != XR_LIR_HOST_FILE_OPEN_WRITE && v->op != XR_LIR_HOST_FILE_CLOSE && v->op != XR_LIR_HOST_FILE_WRITE &&
         v->op != XR_LIR_HOST_FILE_STANDARD && v->op != XR_LIR_HOST_FILE_FLUSH &&
-        v->op != XR_LIR_HOST_PATH_CLASS && v->op != XR_LIR_HOST_FILE_READ && v->op != XR_LIR_HOST_BYTES_QUERY &&
-        v->op != XR_LIR_HOST_TEXT_RESULT && v->op != XR_LIR_HOST_STRING_QUERY &&
-        v->op != XR_LIR_HOST_IDENTITY_QUERY && v->op != XR_LIR_HOST_PROCESS_POLL && v->op != XR_LIR_HOST_LOAD_AVERAGE &&
-        v->op != XR_LIR_HOST_PROCESS_SIGNAL &&
-        v->op != XR_LIR_HOST_PROCESS_SPAWN && v->op != XR_LIR_HOST_ENVIRONMENT_EDIT &&
+        v->op != XR_LIR_HOST_PATH_CLASS && v->op != XR_LIR_HOST_FILE_READ &&
+        v->op != XR_LIR_HOST_TEXT_RESULT &&
         v->op != XR_LIR_HOST_CHDIR &&
         v->op != XR_LIR_HOST_CHMOD && v->op != XR_LIR_HOST_DIRECTORY &&
         v->op != XR_LIR_NET_RESOLVE && v->op != XR_LIR_NET_CONNECT &&
@@ -1436,8 +1369,6 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_NET_READ_INTO && v->op != XR_LIR_NET_SOCKET_FD && v->op != XR_LIR_NET_SOCKET_ERRNO &&
         v->op != XR_LIR_NET_WRITE && v->op != XR_LIR_NET_UDP_SEND &&
         v->op != XR_LIR_BUFFER_ALLOC && v->op != XR_LIR_BUFFER_LENGTH && v->op != XR_LIR_BUFFER_BORROW_PTR &&
-        v->op != XR_LIR_HOST_PIPE_OPEN &&
-        v->op != XR_LIR_HOST_TOKEN_CLOSE &&
         v->op != XR_LIR_HOST_PIPE_READ && v->op != XR_LIR_HOST_PIPE_WRITE &&
         v->op != XR_LIR_BUFFER_RESIZE &&
                v->op != XR_LIR_CLASS_REFERENCE_CLEAR && v->op != XR_LIR_CLASS_I64_REF_CALL &&

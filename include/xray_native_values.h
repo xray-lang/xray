@@ -216,24 +216,13 @@ typedef struct XrtNativeFileWrite {
 /* Borrows data through one synchronous host transfer. A refusal returns -1,
  * and a short transfer returns its actual byte count. */
 XRAY_API int64_t xrt_native_host_file_write(uint32_t callable, const XrtNativeFileWrite *, uint32_t source_id);
-/* Host bytes as an owned Array<u8>, or NULL when the host has no such value.
- * Only an environment value borrows a name; other queries pass NULL. Blocks
- * hold NUL-terminated entries. The bytes need not be UTF-8. */
-XRAY_API XrtManagedHeader *xrt_native_host_bytes_query(uint32_t callable, const XrtManagedHeader *name,
-    uint32_t source_id);
-/* Records what main received. A program that reads its arguments calls this
- * before its entry. */
+/* Records what main received. A program that calls host functions
+ * does this before its entry. */
 XRAY_API void xrt_native_program_arguments(int count, char **values);
-/* Borrow whole Strings synchronously. An unset supplies no value backing.
- * Check the execution status before using the result of a host operation. */
-XRAY_API bool xrt_native_host_environment_edit(uint32_t callable, const XrtManagedHeader *name,
-    const XrtManagedHeader *value, uint32_t source_id);
 /* The admitted Path home must match the canonical type in its receiving image. */
 XRAY_API bool xrt_native_host_chdir(const XrtManagedHeader *, const XrtValueImage *, uint32_t type, uint32_t source_id);
 XRAY_API bool xrt_native_host_chmod(const XrtManagedHeader *, const XrtValueImage *, uint32_t type, int64_t mode,
     uint32_t source_id);
-/* The provider's three f64 values, or NULL when it reports none. */
-XRAY_API XrtManagedHeader *xrt_native_os_loadavg(const XrtValueImage *, uint32_t result_type, uint32_t source_id);
 typedef struct XrtNativeHostTextResult {
     const XrtValueImage *image;
     uint32_t result_type;
@@ -272,7 +261,6 @@ XRAY_API XrtManagedHeader *xrt_native_literal_borrow(const XrtLiteralSet *set, u
     const char *bytes, size_t length, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_literal_keep(const XrtLiteralSet *set, uint32_t ordinal,
     const char *bytes, size_t length, uint32_t source_id);
-XRAY_API XrtManagedHeader *xrt_native_host_string_create(uint32_t callable, uint32_t source);
 /* Format the admitted scalar with the shared integer text kernel. */
 XRAY_API XrtManagedHeader *xrt_native_string_i64_create(XrtExec *, int64_t value, uint32_t source_id);
 /* Format the exact binary64 payload with the shared integer-only decimal

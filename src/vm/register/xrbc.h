@@ -402,8 +402,7 @@ typedef struct XrRbcAggregateValue { uint32_t type, offset; } XrRbcAggregateValu
 typedef enum XrRbcAggregateOperation {
     XR_RBC_AGGREGATE_NEW, XR_RBC_AGGREGATE_GET, XR_RBC_AGGREGATE_COPY,
     XR_RBC_NULLABLE_NONE, XR_RBC_NULLABLE_SOME, XR_RBC_NULLABLE_IS_SOME,
-    /* Construct a nullable i64 from the governed host identity named by slot. */
-    XR_RBC_NULLABLE_IDENTITY, XR_RBC_NULLABLE_UNWRAP,
+    XR_RBC_NULLABLE_UNWRAP,
     XR_RBC_AGGREGATE_STATE_READ, XR_RBC_AGGREGATE_STATE_WRITE,
     XR_RBC_AGGREGATE_STATE_CONSTRUCT, XR_RBC_AGGREGATE_STATE_INITIALIZE,
     XR_RBC_AGGREGATE_DISPLAY, XR_RBC_STRING_LIBRARY, XR_RBC_RANGE_CHECK, XR_RBC_AGGREGATE_CALL, XR_RBC_AGGREGATE_RETURN,
@@ -417,11 +416,10 @@ typedef enum XrRbcAggregateOperation {
     XR_RBC_BOXED_FIELD, XR_RBC_BOXED_PRESENT, XR_RBC_BOXED_TAKE,
     XR_RBC_BOXED_STATE_READ, XR_RBC_BOXED_STATE_WRITE,
     XR_RBC_BOXED_STATE_CONSTRUCT, XR_RBC_BOXED_STATE_INITIALIZE,
-    XR_RBC_AGGREGATE_UPDATE, XR_RBC_NULLABLE_PROCESS_POLL
+    XR_RBC_AGGREGATE_UPDATE
 } XrRbcAggregateOperation;
 static inline bool xr_rbc_nullable_operation(XrRbcAggregateOperation operation) {
-    return (operation >= XR_RBC_NULLABLE_NONE && operation <= XR_RBC_NULLABLE_UNWRAP) ||
-        operation == XR_RBC_NULLABLE_PROCESS_POLL;
+    return operation >= XR_RBC_NULLABLE_NONE && operation <= XR_RBC_NULLABLE_UNWRAP;
 }
 typedef struct XrRbcAggregateAccess {
     XrRbcAggregateOperation operation;

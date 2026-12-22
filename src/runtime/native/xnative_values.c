@@ -1615,28 +1615,6 @@ XRAY_API XrtManagedHeader *xrt_native_host_file_read(uint32_t callable, const Xr
     return made;
 }
 
-XRAY_API XrtManagedHeader *xrt_native_os_loadavg(const XrtValueImage *image, uint32_t result_type, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    const XrtValuePlan *optional = native_host_optional_element(exec, image, result_type, source);
-    XrtValuePlanSpec element;
-    XRT_PROVEN(xrt_value_plan_view(optional, &element) ==
-        XRT_MANAGED_OK && element.kind == XRT_VALUE_ARRAY_F64, "load average yields an optional f64 Array");
-
-    XrOsLoadAverages reading;
-    XrOsIoStatus host = xr_os_io_loadavg(&reading);
-    if (host != XR_OS_IO_OK) native_host_fatal(exec, host, source);
-    XrtManagedHeader *made = NULL;
-    if (reading.available) {
-        const XrtBackingTypes *types = NULL;
-        XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source), &types);
-        const size_t count = sizeof(reading.values) / sizeof(reading.values[0]);
-        if (status == XRT_MANAGED_OK)
-            status = xrt_array_backing_f64_create(types, reading.values, count, count, &made);
-        if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
-    }
-    return made;
-}
-
 XRAY_API XrtManagedHeader *xrt_native_host_text_result(uint32_t callable, const XrtNativeHostTextResult *call,
     uint32_t source) {
     XRT_PROVEN(call && xrt_backing_string_matches(call->operand), "a host text query takes a String operand");
@@ -1668,19 +1646,6 @@ XRAY_API XrtManagedHeader *xrt_native_host_text_result(uint32_t callable, const 
         "the remaining host text queries create temporary paths");
     (void)xrt_execution_temp_path(exec, call->operand, directory, &path, source, &made);
     return made;
-}
-
-XRAY_API bool xrt_os_identity(uint32_t callable, uint32_t source, int64_t *payload) {
-    XRT_PROVEN(payload && xr_native_host_shape(callable) == XR_NATIVE_HOST_IDENTITY_QUERY,
-        "the compiler pairs an identity query with its callable");
-    XrOsOptionalI64 identity = {0};
-    XrOsIoStatus status = callable == XR_NATIVE_CALLABLE_OS_UID ?
-        xr_os_io_uid(&identity) : xr_os_io_gid(&identity);
-    if (status != XR_OS_IO_OK) {
-        native_host_fatal(xrt_exec_current(), status, source);
-    }
-    *payload = identity.present ? identity.value : 0;
-    return identity.present;
 }
 
 XRAY_API int64_t xrt_os_total_memory(uint32_t source) {
@@ -2863,26 +2828,6 @@ XRAY_API XrtManagedHeader *xrt_native_literal_keep(const XrtLiteralSet *set, uin
         set->count, ordinal, bytes, length, &kept);
     native_status_failure(status, source_id);
     return kept;
-}
-
-XRAY_API XrtManagedHeader *xrt_native_host_string_create(uint32_t callable, uint32_t source) {
-    XRT_PROVEN(xr_native_host_shape(callable) == XR_NATIVE_HOST_OWNED_STRING_QUERY,
-        "the compiler names an owned host String query");
-    XrtExec *exec = xrt_exec_current();
-    struct XrtNativeValues *values = native_values(exec, source);
-    XrOsIoPolicy policy = xrt_host_io_policy(values->billing);
-    char *text = NULL;
-    XrOsIoStatus host = xr_os_io_hostname(&policy, &text);
-    if (host != XR_OS_IO_OK) native_host_fatal(exec, host, source);
-    XR_CHECK(text, "the successful host query owns a terminated String");
-    /* The String descriptor is published with the backing family on first use. */
-    const XrtBackingTypes *types = NULL;
-    XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source), &types);
-    XrtManagedHeader *made = NULL;
-    if (status == XRT_MANAGED_OK) status = xrt_string_backing_create(types, text, strlen(text), 0, &made);
-    policy.free(policy.context, text);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
-    return made;
 }
 
 XRAY_API XrtManagedHeader *xrt_native_string_i64_create(XrtExec *exec, int64_t value, uint32_t source_id) {

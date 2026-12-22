@@ -33,9 +33,7 @@ static void xr_rbc_aggregate_unpack(XrPodType type, const uint8_t *bytes, uint8_
 
 static XrRbcStatus xr_rbc_nullable_step(const XrRbcModule *module, XrRbcStack *stack,
     XrRbcFrame *frame, const XrRbcFunction *f, XrRbcAggregateAccess access, uint32_t source) {
-    bool identity = access.operation == XR_RBC_NULLABLE_IDENTITY;
-    bool process = access.operation == XR_RBC_NULLABLE_PROCESS_POLL;
-    bool create = identity || process || access.operation == XR_RBC_NULLABLE_NONE || access.operation == XR_RBC_NULLABLE_SOME;
+    bool create = access.operation == XR_RBC_NULLABLE_NONE || access.operation == XR_RBC_NULLABLE_SOME;
     XrRbcAggregateValue value = f->aggregate_values[create ? access.destination : access.source];
     XrPodType type = module->aggregate_types[value.type];
     uint8_t *bytes = xr_rbc_aggregate_value(stack, frame, value);
@@ -47,21 +45,6 @@ static XrRbcStatus xr_rbc_nullable_step(const XrRbcModule *module, XrRbcStack *s
     if (create) {
         memset(bytes, 0, type.physical.size);
         if (access.operation == XR_RBC_NULLABLE_NONE) return XR_RBC_OK;
-        if (identity) {
-            int64_t value;
-            bytes[0] = xrt_os_identity(access.slot, source, &value);
-            if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
-            memcpy(bytes + payload.alignment, &value, sizeof(value));
-            return XR_RBC_OK;
-        }
-        if (process) {
-            const uint64_t bits = xr_rbc_aggregate_scalar(stack, frame, access.result)->bits;
-            int64_t code = 0;
-            bytes[0] = xrt_native_process_poll(xr_rbc_signed(bits), &code, source);
-            if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
-            memcpy(bytes + payload.alignment, &code, sizeof(code));
-            return XR_RBC_OK;
-        }
         if (aggregate) xr_rbc_aggregate_pack(child,
             xr_rbc_aggregate_value(stack, frame, f->aggregate_values[access.source]), bytes + payload.alignment);
         else if (payload.size) {

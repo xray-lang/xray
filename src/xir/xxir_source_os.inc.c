@@ -5,11 +5,11 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_source_os.inc.c - Owned host-query declarations in the standard os module
+ * xxir_source_os.inc.c - Pipe transfer declarations in the standard os module
  *
  * KEY CONCEPT:
  *   Source lexical declarations win; only the real standard module receives
- *   the governed host-query leaves.
+ *   the governed leaves.
  */
 #include "xxir_os_native.h"
 static bool source_os_module(SourceContext *ctx,uint32_t module) {
@@ -23,26 +23,9 @@ static bool source_os_type(SourceContext *ctx,XrNativeTypeTerm term,XrXirType *t
     XrXirType element=XR_XIR_UNIT;
     bool array=false,nullable=false;
     switch(term) {
-    case XR_NATIVE_TERM_UNIT:break;
-    case XR_NATIVE_TERM_BOOL:element=XR_XIR_BOOL;break;
     case XR_NATIVE_TERM_I64:element=XR_XIR_I64;break;
-    case XR_NATIVE_TERM_F64:element=XR_XIR_F64;break;
-    case XR_NATIVE_TERM_STRING:element=XR_XIR_STRING;break;
     case XR_NATIVE_TERM_ARRAY_U8:element=XR_XIR_U8;array=true;break;
-    case XR_NATIVE_TERM_ARRAY_STRING:element=XR_XIR_STRING;array=true;break;
-    case XR_NATIVE_TERM_NULLABLE_I64:element=XR_XIR_I64;nullable=true;break;
-    case XR_NATIVE_TERM_NULLABLE_STRING:element=XR_XIR_STRING;nullable=true;break;
     case XR_NATIVE_TERM_NULLABLE_ARRAY_U8:element=XR_XIR_U8;array=nullable=true;break;
-    case XR_NATIVE_TERM_NULLABLE_ARRAY_F64:element=XR_XIR_F64;array=nullable=true;break;
-    case XR_NATIVE_TERM_NULLABLE_ARRAY_STRING:element=XR_XIR_STRING;array=nullable=true;break;
-    case XR_NATIVE_TERM_NULLABLE_I64_PAIR: {
-        XrXirCallableParameter *pair=source_alloc(ctx,2,sizeof(*pair));
-        if(!pair)return false;
-        pair[0]=pair[1]=(XrXirCallableParameter){.type=XR_XIR_I64};
-        if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_TUPLE,.parameters=pair,.parameter_count=2},&element))
-            return false;
-        nullable=true;break;
-    }
     default:return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"os callable requires its governed exact types");
     }
     if(array && !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=element},&element))return false;
@@ -80,7 +63,7 @@ static bool source_os_declare(SourceContext *ctx) {
             ctx->functions[index]=(XrXirFunction){.name=name,.name_length=(uint32_t)strlen(name),
                 .parameters=parameters,.parameter_count=count,.result=result,.error_type=XR_XIR_NEVER};
             ctx->identities[index]=(XrXirFunctionIdentity){.module=m,
-                .promises=xir_os_native_suspends(id)?0:XR_XIR_FUNCTION_NO_SUSPEND,.native_callable=id};
+                .native_callable=id};
             ctx->bodies[index].module=m;ctx->bodies[index].parameters=parameters;
             if(!source_query_declare(ctx,symbol,XR_XIR_SOURCE_FUNCTION,0,(XrXirSourceRange){m,0,0,0,0}))return false;
             ((XrXirSourceDeclaration *)ctx->query.declarations)[symbol->declaration-1].signature=signature;

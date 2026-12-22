@@ -654,14 +654,9 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_ERROR_SNAPSHOT || i->op == XR_LIR_ERROR_IS || i->op == XR_LIR_ERROR_NARROW ||
         i->op == XR_LIR_HOST_FILE_OPEN_WRITE || i->op == XR_LIR_HOST_FILE_CLOSE || i->op == XR_LIR_HOST_FILE_WRITE ||
         i->op == XR_LIR_HOST_FILE_STANDARD || i->op == XR_LIR_HOST_FILE_FLUSH ||
-        i->op == XR_LIR_HOST_PATH_CLASS || i->op == XR_LIR_HOST_FILE_READ || i->op == XR_LIR_HOST_BYTES_QUERY ||
-        i->op == XR_LIR_HOST_PROCESS_EXIT || i->op == XR_LIR_HOST_PROCESS_SIGNAL ||
-        i->op == XR_LIR_HOST_PROCESS_SPAWN ||
-        i->op == XR_LIR_HOST_ENVIRONMENT_EDIT ||
-        i->op == XR_LIR_HOST_CHDIR || i->op == XR_LIR_HOST_CHMOD ||
-        i->op == XR_LIR_HOST_IDENTITY_QUERY || i->op == XR_LIR_HOST_PROCESS_POLL ||
-        i->op == XR_LIR_HOST_LOAD_AVERAGE || i->op == XR_LIR_NET_RESOLVE ||
-        i->op == XR_LIR_HOST_TEXT_RESULT || i->op == XR_LIR_HOST_STRING_QUERY || i->op == XR_LIR_HOST_DIRECTORY ||
+        i->op == XR_LIR_HOST_PATH_CLASS || i->op == XR_LIR_HOST_FILE_READ ||
+        i->op == XR_LIR_HOST_CHDIR || i->op == XR_LIR_HOST_CHMOD || i->op == XR_LIR_NET_RESOLVE ||
+        i->op == XR_LIR_HOST_TEXT_RESULT || i->op == XR_LIR_HOST_DIRECTORY ||
         i->op == XR_LIR_CALL_NATIVE ||
         i->op == XR_LIR_NET_UDP_PEER_HOST || i->op == XR_LIR_NET_UDP_PEER_PORT ||
         i->op == XR_LIR_NET_CONNECT || i->op == XR_LIR_NET_SOCKET_FD || i->op == XR_LIR_NET_SOCKET_ERRNO ||
@@ -676,7 +671,6 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_NET_TLS_HANDSHAKE || i->op == XR_LIR_NET_TLS_READ_OWNED || i->op == XR_LIR_NET_TCP_READ_OWNED ||
         i->op == XR_LIR_NET_STREAM_READ_OWNED || i->op == XR_LIR_NET_WRITE || i->op == XR_LIR_NET_UDP_SEND || i->op == XR_LIR_NET_READ_INTO ||
         i->op == XR_LIR_NET_CONN_SET_DEADLINE || i->op == XR_LIR_NET_CONN_SHUTDOWN ||
-        i->op == XR_LIR_HOST_PIPE_OPEN || i->op == XR_LIR_HOST_TOKEN_CLOSE ||
         i->op == XR_LIR_HOST_PIPE_READ || i->op == XR_LIR_HOST_PIPE_WRITE ||
         xr_lir_atomic_op(i->op) || xr_lir_generator_op(i->op) ||
         xr_lir_channel_stream(i->op) ||

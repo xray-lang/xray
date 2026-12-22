@@ -1170,15 +1170,6 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return true;
     }
     if (xr_lir_function_exit(v->op)) c_values_leave(c, source);
-    if (v->op == XR_LIR_HOST_STRING_QUERY) {
-        c_values_ensure(c, source);
-        c_format(c, "    { XrtManagedHeader *xrl_made = xrt_native_host_string_create(UINT32_C(%" PRIu64
-            "), UINT32_C(%" PRIu32 "));\n", v->bits, source);
-        c_status_leave(c, "      ");
-        c_frame_home_store(c, c->homes->values[v->result].first_owner);
-        c_text(c, "xrl_made); }\n");
-        return true;
-    }
     if (v->op == XR_LIR_STRING_I64 || v->op == XR_LIR_STRING_RUNE) {
         c_values_ensure(c, source);
         c_runtime_open(c);

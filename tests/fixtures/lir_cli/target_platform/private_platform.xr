@@ -1,3 +1,0 @@
-import { __platform } from os
-
-print(__platform())

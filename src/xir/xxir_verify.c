@@ -197,7 +197,7 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
     if (((entry && (xr_native_entry_managed(entry) || (entry->flags & XR_NATIVE_ENTRY_TARGET))) ||
         (module->declarations && xir_sys_direct_native_id(module->declarations->functions[op->immediate].native_callable))) &&
         op->op != XR_XIR_CALL) return XR_XIR_BAD_TYPE;
-    if(module->declarations&&xir_os_process_id(module->declarations->functions[op->immediate].native_callable)&&
+    if(module->declarations&&xir_os_native_id(module->declarations->functions[op->immediate].native_callable)&&
         (op->op!=XR_XIR_CALL||!xir_os_native_scope(module->declarations,caller_id,module->function_count)))
         return XR_XIR_BAD_TYPE;
     if (xr_xir_function_is_generator(module,(uint32_t)op->immediate)!=

@@ -23,7 +23,8 @@
  * and returns an owned reference. */
 typedef enum XrNativeValue {
     XR_NATIVE_VALUE_UNIT, XR_NATIVE_VALUE_BOOL, XR_NATIVE_VALUE_I64, XR_NATIVE_VALUE_F64,
-    XR_NATIVE_VALUE_STRING, XR_NATIVE_VALUE_BYTES /* Array<u8> */
+    XR_NATIVE_VALUE_STRING, XR_NATIVE_VALUE_BYTES /* Array<u8> */, XR_NATIVE_VALUE_STRINGS /* Array<string> */,
+    XR_NATIVE_VALUE_FLOATS /* Array<f64> */
 } XrNativeValue;
 
 typedef enum XrNativeEntryFlags {
@@ -39,7 +40,7 @@ enum {
     /* Smaller numbers belong to operations that have no declaration yet. */
     XR_NATIVE_ENTRY_FIRST = 1024,
     XR_NATIVE_ENTRY_LIMIT = 256,
-    XR_NATIVE_ENTRY_PARAMETERS = 2
+    XR_NATIVE_ENTRY_PARAMETERS = 9
 };
 
 typedef struct XrNativeEntry {
@@ -48,6 +49,7 @@ typedef struct XrNativeEntry {
     const char *name;
     uint32_t flags;
     XrNativeValue result;
+    bool nullable; /* a managed result can be null, for which the C function returns NULL */
     uint32_t parameter_count;
     XrNativeValue parameters[XR_NATIVE_ENTRY_PARAMETERS];
     XrTargetFact target;

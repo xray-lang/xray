@@ -186,42 +186,15 @@ XRAY_API size_t xrt_print_text_rune(char *out, uint64_t rune, uint32_t source_lo
 
 
 XRAY_API void xrt_native_mem_fence(int64_t ordering);
-/* Query a governed real identity. The payload is zeroed when it is absent. */
-XRAY_API bool xrt_os_identity(uint32_t callable, uint32_t source_id, int64_t *payload);
-XRAY_API bool xrt_os_kill(int64_t pid, int64_t signal, uint32_t source_id);
 /* xrt_sys_swap_held_lock exchanges the word that says which OS lock this thread
  * holds: 0 for none, the number of a mutex while that is the only one, or this. */
 #define XRT_HELD_LOCK_OTHER INT64_C(-1)
 
-
-/* Open both endpoints together. The active root owns their OS handles.
- * A false result leaves the two distinct token fields untouched. */
-XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, uint32_t source_id);
-XRAY_API bool xrt_native_pipe_close(int64_t token, uint32_t source_id);
 /* The program text of a shell launch is the whole command line of the host's
  * system shell, and its argument list is empty. */
 typedef enum XrtProcessMode {
     XRT_PROCESS_PROGRAM, XRT_PROCESS_DETACHED, XRT_PROCESS_SHELL
 } XrtProcessMode;
-/* A verified launch has one borrowed frame. Null optional owners and the
- * stream flags carry absence without widening authority to raw handles. */
-typedef struct XrtNativeProcessArguments {
-    const struct XrtManagedHeader *program, *arguments, *cwd, *environment_keys, *environment_values;
-    int64_t tokens[3];
-    bool redirected[3];
-    int64_t mode;
-} XrtNativeProcessArguments;
-/* The child's token, which is its host PID, or minus the XrOsProcessRefusal
- * that says why the host would not run it. */
-XRAY_API int64_t xrt_native_process_spawn(const XrtNativeProcessArguments *, uint32_t source_id);
-/* False while the child runs. An observed exit retires the token and stores
- * the signal in the upper half and the 32-bit exit code in the lower half of
- * the outcome, or -1 when the host no longer knows how the child ended. */
-XRAY_API bool xrt_native_process_poll(int64_t token, int64_t *outcome, uint32_t source_id);
-XRAY_API bool xrt_native_process_signal(int64_t token, int64_t signal, uint32_t source_id);
-/* Gives up a child nobody will wait for. The child is ended and its token is
- * retired at once. Runs while a cancellation unwinds; a dead token is false. */
-XRAY_API bool xrt_native_process_abandon(int64_t token, uint32_t source_id);
 
 // Report division (420) or modulo (421) by zero, or a numeric conversion
 // out of range (422). The source id must be zero or in the active image map.
