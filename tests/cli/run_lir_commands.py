@@ -225,6 +225,10 @@ def main() -> None:
             ("nosuspend_iterator_parameter_nth", b"Reason nth (suspending operation)"),
             ("nosuspend_generator_nth", b"Reason nth (suspending operation)"),
             ("nosuspend_string_runes_timer", b"nth -> sleep (suspending operation)"),
+            ("nosuspend_cursor_rebound_generator", b"Reason rebound (suspending operation)"),
+            ("nosuspend_cursor_captured_write", b"Reason captured (suspending operation)"),
+            ("nosuspend_cursor_ref_write", b"Reason lent (suspending operation)"),
+            ("nosuspend_cursor_module_slot", b"Reason stored (suspending operation)"),
             ("nosuspend_fixed_callable", b"declared no_suspend function may suspend"),
             ("nosuspend_chain", b"entry -> bridge -> leaf (suspending operation)"),
             ("nosuspend_callable_chain", b"forward (unqualified callable)"),
@@ -303,7 +307,7 @@ def main() -> None:
 
         for name in ("nosuspend_decl_fixed_bounds", "nosuspend_decl_default_values",
                      "nosuspend_decl_cfn_explicit", "nosuspend_decl_requirement_pure",
-                     "nosuspend_string_runes_nth"):
+                     "nosuspend_string_runes_nth", "nosuspend_string_cursor"):
             source = effects / (name + ".xr")
             checked = run(name + "-check", [binary, "check", source], 0)
             require(name, checked, 0, b"")
@@ -313,7 +317,8 @@ def main() -> None:
         for name, output in (("nosuspend_decl_fixed_bounds", b"7\n"),
                              ("nosuspend_decl_cfn_explicit", b"8\n"),
                              ("nosuspend_decl_requirement_pure", b"42\n43\n"),
-                             ("nosuspend_string_runes_nth", "雪\n😀\n".encode("utf-8"))):
+                             ("nosuspend_string_runes_nth", "雪\n😀\n".encode("utf-8")),
+                             ("nosuspend_string_cursor", "3 0\né 雪\na b\n😀\n".encode("utf-8"))):
             source = effects / (name + ".xr")
             executable = work / (name + (".exe" if os.name == "nt" else ""))
             interpreted = run(name + "-vm", [binary, "run", source], 0)

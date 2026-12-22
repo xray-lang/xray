@@ -1,0 +1,12 @@
+var buf: Array<i64> = [1, 2, 3]
+fn main() {
+    var view: Slice<i64> = buf[:]
+    var cursor = "雪a".runes()
+    var total = 0
+    while (cursor.hasNext()) {
+        cursor.next()
+        total++
+    }
+    print(len(view), total)
+}
+main()

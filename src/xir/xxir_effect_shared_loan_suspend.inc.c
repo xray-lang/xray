@@ -146,8 +146,9 @@ static XrXirStatus effect_shared_loan_function(EffectSharedLoan *check, uint32_t
         for (uint32_t i = block->first; status == XR_XIR_OK && i < block->first + block->count && effect_check_poll(build); ++i) {
             const XrXirInstruction *op = &body->instructions[i];
             XrXirFunctionEffects effect = {0};
-            effect_seed_instruction(check->input.module->types, body, i, &effect);
-            check->suspends[i] |= effect.suspend == XR_XIR_EFFECT_MAY;
+            effect_seed_opcode(op->op, &effect);
+            check->suspends[i] |= effect.suspend == XR_XIR_EFFECT_MAY || (effect_iterator_pull(op->op) &&
+                effect_checked_suspend_mask(roots, roots->function[function].first + op->args[0]));
             if (!check->suspends[i] || !effect_module_borrow_op(op->op)) continue;
             for (uint32_t a = 0; status == XR_XIR_OK && a < op->args[1]; ++a) {
                 uint32_t value = body->operands[op->args[0] + a];
