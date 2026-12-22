@@ -20,11 +20,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 
-def _cache_root() -> Path:
-    """Shared native-build cache. Lives outside build/ so a clean reconfigure
-    does not throw away objects that cost ~30s each to recreate."""
-    return Path(os.environ.get("XRAY_TEST_CACHE_ROOT", str(ROOT / ".cache" / "xray-test")))
-
 FIXTURE = ROOT / "tests/aot/basic/compress_gunzip_typed_error.xr"
 CORE_DEF = ROOT / "stdlib/defs/core.def"
 COMPRESS_SOURCE = ROOT / "stdlib/compress/compress.xr"
@@ -110,26 +105,21 @@ class CompressNativeErrorAbiTest(unittest.TestCase):
             self.assertFalse(path.exists(), f"{path} must not come back")
 
     def test_vm_native_aot_typed_catch_parity(self) -> None:
-        vm = self.run_checked([str(self.xray), str(FIXTURE)]).stdout.replace(b"\r\n", b"\n")
+        vm = self.run_checked([str(self.xray), "run", str(FIXTURE)]).stdout.replace(b"\r\n", b"\n")
         self.assertEqual(EXPECTED_OUTPUT, vm)
 
         output_dir = ROOT / "build" / ".xray-test-tmp"
         output_dir.mkdir(parents=True, exist_ok=True)
         native = output_dir / f"compress_native_error_{os.getpid()}"
-        cache = _cache_root() / "task-198-compress-native-error"
         try:
             build = subprocess.run(
                 [
                     str(self.xray),
                     "build",
                     "--native",
-                    "-O",
-                    "0",
                     str(FIXTURE),
                     "-o",
                     str(native),
-                    "--cache-dir",
-                    str(cache),
                 ],
                 cwd=ROOT,
                 stdout=subprocess.PIPE,

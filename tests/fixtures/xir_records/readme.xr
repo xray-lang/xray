@@ -1,4 +1,4 @@
-struct ScoredUser {
+struct User {
     name: string
     score: i64
 }
@@ -10,9 +10,12 @@ fn greet(name: string?) -> string {
     return "hello, ${name!}"
 }
 
-var scores = { "alice": 95, "bob": 88 }
-var user = ScoredUser{ name: "alice", score: scores["alice"] }
-for (i in 1..=3) {
-    print(i)
+fn main() {
+    var scores = { "alice": 95, "bob": 88 }
+    var user = User{ name: "alice", score: scores["alice"] }
+    for (i in 1..=3) {
+        print(i)
+    }
+    print(greet(user.name))
 }
-print(greet(user.name))
+main()

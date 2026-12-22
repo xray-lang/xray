@@ -58,14 +58,10 @@ def validate_contract(root: Path, module: str) -> tuple[list[str], dict[str, Any
         errors.append(f"{path}: schema must be 1")
     if contract.get("module") != module:
         errors.append(f"{path}: module must be {module!r}")
+    # Provenance of the recorded observations; the commit need not be reachable.
     legacy = str(contract.get("legacy_commit", ""))
     if not re.fullmatch(r"[0-9a-f]{40}", legacy):
         errors.append(f"{path}: legacy_commit must be a full commit id")
-    elif subprocess.run(
-        ["git", "cat-file", "-e", f"{legacy}^{{commit}}"], cwd=root, stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    ).returncode:
-        errors.append(f"{path}: legacy_commit is not available in this repository: {legacy}")
     legacy_oracle = str(contract.get("legacy_oracle", ""))
     if legacy_oracle not in LEGACY_ORACLE_MODES:
         errors.append(

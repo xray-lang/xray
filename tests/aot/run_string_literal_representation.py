@@ -69,7 +69,7 @@ def main() -> int:
         suffix = ".exe" if sys.platform == "win32" else ""
         program = Path(temporary) / f"string_literal{suffix}"
         compiled = run(
-            [args.xray, "build", "--native", "--rebuild", "-o", str(program), str(source)],
+            [args.xray, "build", "--native", "-o", str(program), str(source)],
             root,
         )
         if compiled.returncode != 0 or not program.is_file():

@@ -48,7 +48,7 @@ def main(argv: list[str]) -> int:
     with workspace.Workspace("xray-http-static-route-aot") as ws:
         binary = ws.path("http_static_route_full_parse")
         built = proc.run(
-            [xray, "build", "--native", "--cache-dir", ws.path("cache"),
+            [xray, "build", "--native",
              "-o", binary, AOT_ENTRY],
             timeout=timeout,
         )

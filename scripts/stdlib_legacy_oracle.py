@@ -1,16 +1,12 @@
 #!/usr/bin/env python3
-"""Capture and verify executable legacy observations for stdlib contracts."""
+"""Verify the recorded legacy observations for stdlib contracts."""
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
-import shutil
 import subprocess
 import sys
-import tempfile
-from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -92,23 +88,6 @@ CHECKED_IN_GENERATED = (
 )
 
 
-def snapshot_checked_in_generated(checkout: Path) -> dict[Path, bytes]:
-    """Snapshot generated tables that are part of the historical revision."""
-    return {
-        relative: (checkout / relative).read_bytes()
-        for relative in CHECKED_IN_GENERATED
-        if (checkout / relative).is_file()
-    }
-
-
-def restore_checked_in_generated(checkout: Path, snapshot: dict[Path, bytes]) -> None:
-    """Undo configure-time regeneration and make committed tables newest."""
-    for relative, contents in snapshot.items():
-        generated = checkout / relative
-        generated.write_bytes(contents)
-        os.utime(generated, None)
-
-
 def load_contract(root: Path, module: str) -> tuple[Path, dict[str, Any]]:
     directory = root / CONTRACT_ROOT / module
     path = directory / "contract.toml"
@@ -170,119 +149,19 @@ def verify_module(root: Path, module: str, xray: Path) -> None:
     print(f"PASS legacy {module} ({len(expected_payload)} required observation(s))")
 
 
-def configure_and_build(checkout: Path, jobs: int) -> Path:
-    build = checkout / "build-stdlib-legacy-oracle"
-    generated_snapshot = snapshot_checked_in_generated(checkout)
-    configure = [
-        "cmake",
-        "-S",
-        str(checkout),
-        "-B",
-        str(build),
-        "-DBUILD_TESTS=OFF",
-        "-DXR_BUILD_LSP=OFF",
-        "-DXR_BUILD_DAP=OFF",
-        "-DXR_BUILD_MCP=OFF",
-        "-DXR_BUILD_TEST_MODULES=ON",
-    ]
-    subprocess.run(configure, cwd=checkout, check=True)
-    # Configure can eagerly rewrite these tables before the build graph runs.
-    # Restore the exact committed bytes, then make them newer than dependency
-    # stamps so the historical binary is not a mixed-version reconstruction.
-    restore_checked_in_generated(checkout, generated_snapshot)
-    subprocess.run(
-        ["cmake", "--build", str(build), "--target", "xray", f"-j{jobs}"],
-        cwd=checkout,
-        check=True,
-    )
-    xray = build / "xray"
-    if not xray.is_file():
-        raise RuntimeError(f"legacy build did not produce {xray}")
-    return xray
-
-
-def capture_group(
-    root: Path,
-    commit: str,
-    modules: list[str],
-    output_dir: Path,
-    jobs: int,
-) -> None:
-    temp = Path(tempfile.mkdtemp(prefix="xray-stdlib-legacy-"))
-    checkout = temp / "checkout"
-    added = False
-    try:
-        subprocess.run(
-            ["git", "worktree", "add", "--detach", str(checkout), commit],
-            cwd=root,
-            check=True,
-        )
-        added = True
-        # Historical commits intentionally capture their checked-in generated
-        # compiler tables. Some old revisions have a newer ops.def but no
-        # matching enum update, so regenerating xi_ops_gen.h makes that exact
-        # revision unbuildable and no longer represents the committed binary.
-        xray = configure_and_build(checkout, jobs)
-        for module in modules:
-            directory, contract = load_contract(root, module)
-            probe = checkout / f".stdlib-legacy-{module}.xr"
-            shutil.copyfile(directory / "probes/legacy.xr", probe)
-            rows = run_probe(xray, checkout, probe)
-            classifications = behavior_classifications(contract)
-            output = output_dir / f"{module}.jsonl"
-            output.parent.mkdir(parents=True, exist_ok=True)
-            with output.open("w", encoding="utf-8") as handle:
-                for row in rows:
-                    case = str(row["case"])
-                    if case not in classifications:
-                        raise RuntimeError(f"{module}: unknown legacy behavior case {case!r}")
-                    captured = {
-                        **row,
-                        "classification": classifications[case],
-                        "legacy_commit": commit,
-                    }
-                    handle.write(json.dumps(captured, sort_keys=True, separators=(",", ":")) + "\n")
-            print(f"CAPTURED {module} -> {output}")
-    finally:
-        if added:
-            subprocess.run(
-                ["git", "worktree", "remove", "--force", str(checkout)],
-                cwd=root,
-                check=False,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        shutil.rmtree(temp, ignore_errors=True)
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("capture", "verify"))
+    parser.add_argument("command", choices=("verify",))
     parser.add_argument("module", nargs="?")
     parser.add_argument("--root", default=".")
-    parser.add_argument("--xray")
-    parser.add_argument("--output-dir", type=Path)
-    parser.add_argument("--jobs", type=int, default=max(1, min(os.cpu_count() or 1, 8)))
+    parser.add_argument("--xray", required=True)
     args = parser.parse_args()
     root = Path(args.root).resolve()
     modules = [args.module] if args.module else executable_contract_modules(root)
     try:
-        if args.command == "verify":
-            if not args.xray:
-                raise RuntimeError("verify requires --xray")
-            xray = Path(args.xray).resolve()
-            for module in modules:
-                verify_module(root, module, xray)
-            return 0
-        if not args.output_dir:
-            raise RuntimeError("capture requires --output-dir")
-        groups: dict[str, list[str]] = defaultdict(list)
+        xray = Path(args.xray).resolve()
         for module in modules:
-            _, contract = load_contract(root, module)
-            groups[str(contract["legacy_commit"])].append(module)
-        output_dir = args.output_dir.resolve()
-        for commit, group in groups.items():
-            capture_group(root, commit, group, output_dir, args.jobs)
+            verify_module(root, module, xray)
         return 0
     except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"stdlib legacy oracle failed: {exc}", file=sys.stderr)

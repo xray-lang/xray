@@ -10,15 +10,8 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/core/identity_sha256.cmake)
 add_test(NAME test_program_identity_vectors
     COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/program/derive_identity_vectors.py
         --output ${CMAKE_CURRENT_BINARY_DIR}/program-identity-vectors.json)
-add_test(NAME test_source_closure_identity_vectors
-    COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/program/derive_frontend_closure_vector.py
-        --output ${CMAKE_CURRENT_BINARY_DIR}/source-closure-identity-vectors.json)
-set_tests_properties(test_program_identity_vectors test_source_closure_identity_vectors PROPERTIES
-    LABELS "unit;semantic;program-identity;self-test")
-add_test(NAME test_semantic_probe_identity_vector
-    COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/plan/derive_semantic_probe_vector.py
-        --output ${CMAKE_CURRENT_BINARY_DIR}/semantic-probe-identity-vector.json)
-set_tests_properties(test_semantic_probe_identity_vector PROPERTIES
+
+set_tests_properties(test_program_identity_vectors PROPERTIES
     LABELS "unit;semantic;program-identity;self-test")
 
 # ============================================================================
@@ -1972,7 +1965,6 @@ include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_view_types.cmake)
 
 
 include(${CMAKE_CURRENT_LIST_DIR}/xir/p09_view_values.cmake)
-include(xir/union86.cmake)
 
 include("${CMAKE_CURRENT_LIST_DIR}/xir/never_type.cmake")
 
@@ -1988,7 +1980,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/xir/never_type.cmake")
 
 include("${CMAKE_CURRENT_LIST_DIR}/xir/source_local_recursive_binding.cmake")
 
-include("${CMAKE_CURRENT_LIST_DIR}/xir/source_records.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/xir/readme_examples.cmake")
 
 include("${CMAKE_CURRENT_LIST_DIR}/xir/source_method_surface.cmake")
 

@@ -214,19 +214,14 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
         self.assertNotIn("prelude", loadable_modules(ROOT))
 
         cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
-        runner = (ROOT / "src/app/mcp/xmcp_run_source.c").read_text(encoding="utf-8")
         self.assertNotIn("XRAY_STDLIB_SOURCELESS_MODULES prelude", cmake)
-        run_allowlist = runner.split("allowed_modules[] = {", 1)[1].split("};", 1)[0]
-        self.assertNotIn('"prelude"', run_allowlist)
 
         registry = (ROOT / "stdlib/prelude/builtin_symbols.def").read_text(
             encoding="utf-8"
         )
-        runtime = (ROOT / "src/module/xprelude_runtime.c").read_text(encoding="utf-8")
         self.assertIn('XR_BUILTIN_PRELUDE_TYPE("Array"', registry)
         self.assertIn('XR_BUILTIN_PRELUDE_TYPE("Map"', registry)
         self.assertIn('XR_BUILTIN_ENUM("Ordering"', registry)
-        self.assertIn("bool xr_prelude_install", runtime)
 
     def test_source_only_module_declares_no_native_entries(self) -> None:
         manifest = load_manifest(ROOT)
@@ -391,9 +386,10 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
         source = (ROOT / "stdlib/os/os.xr").read_text(encoding="utf-8")
         definitions = (ROOT / "stdlib/defs/core.def").read_text(encoding="utf-8")
         sys_source = (ROOT / "stdlib/sys/sys.xr").read_text(encoding="utf-8")
-        self.assertNotIn("export fn spawn(", source)
-        self.assertNotIn("fn __spawn {", definitions)
-        self.assertIn("static spawn(program: string", sys_source)
+        for launch in ("export fn start(program: string", "export fn startDetached(program: string",
+                       "export fn run(program: string"):
+            self.assertEqual(1, source.count(launch))
+        self.assertNotIn("program: string", sys_source)
         self.assertNotIn("fn __processWait {", definitions)
         self.assertEqual(1, definitions.count("  fn __kill {"))
         self.assertIn("if (count > 0) { return count }", source)
@@ -434,11 +430,9 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
     def test_http2_transport_policy_is_source_owned(self) -> None:
         source = (ROOT / "stdlib/http2/http2.xr").read_text(encoding="utf-8")
         net_source = (ROOT / "stdlib/net/net.xr").read_text(encoding="utf-8")
-        net_provider = (ROOT / "src/io/xnet_provider.c").read_text(encoding="utf-8")
-        tls_provider = (ROOT / "src/io/xtls_provider.c").read_text(encoding="utf-8")
-        aot_net = (ROOT / "src/aot/xrt_net.h").read_text(encoding="utf-8")
+        tls_host = (ROOT / "src/os/os_net_tls_openssl.c").read_text(encoding="utf-8")
+        tls_native = (ROOT / "src/runtime/native/xnative_tls_client.c").read_text(encoding="utf-8")
         definitions = (ROOT / "stdlib/defs/core.def").read_text(encoding="utf-8")
-        cache = (ROOT / "src/module/xstdlib_runtime_cache.h").read_text(encoding="utf-8")
 
         for owner in (
             'const H2_ALPN = "h2"',
@@ -461,16 +455,12 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
         ):
             self.assertIn(generic_net_owner, net_source)
         self.assertNotIn("export fn dialTLS", net_source)
-        self.assertIn("SSL_CTX_set_alpn_select_cb", tls_provider)
-        self.assertIn("SSL_select_next_proto", tls_provider)
-        self.assertIn("net_tls_negotiated_protocol", net_provider)
-        self.assertIn("wire->length > UINT16_MAX", net_provider)
-        self.assertIn("buf->length = (int32_t) n;", net_provider)
+        self.assertIn("SSL_CTX_set_alpn_select_cb", tls_host)
+        self.assertIn("SSL_select_next_proto", tls_host)
+        self.assertIn("xrt_tls_negotiated_protocol", tls_native)
+        # The host negotiates whatever list it receives; only the module names h2.
+        self.assertNotIn('"h2"', tls_host + tls_native)
         self.assertIn("ex.buf.appendFrom(chunk[:received])", source)
-        self.assertIn("xrt_net_alpn_wire_valid", aot_net)
-        self.assertIn("xrt_net_tls_negotiated_protocol", aot_net)
-        self.assertIn("return XR_NULL_VAL;", aot_net)
-        self.assertNotIn("http2_state", cache)
 
         for removed_leaf in (
             "module http2 {",

@@ -20,7 +20,7 @@ import runtime
 class Node {
     id: i64
 
-    init(id) {
+    init(id: i64) {
         this.id = id
     }
 }
@@ -29,7 +29,7 @@ class Pair {
     left: Node
     right: Node
 
-    init(l, r) {
+    init(l: Node, r: Node) {
         this.left = l
         this.right = r
     }

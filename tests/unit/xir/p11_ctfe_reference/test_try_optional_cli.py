@@ -50,7 +50,7 @@ def main():
             if case==source:
                 wanted=expected
             else:
-                wanted=json.loads(case.with_suffix('.expected.json').read_text('utf-8', encoding="utf-8"))['stdoutUtf8'].encode()
+                wanted=json.loads(case.with_suffix('.expected.json').read_text(encoding='utf-8'))['stdoutUtf8'].encode()
             run_source(case,wanted,case.stem)
         if args.empty_source:
             run_source(args.empty_source.resolve(),b'','try_optional_never')

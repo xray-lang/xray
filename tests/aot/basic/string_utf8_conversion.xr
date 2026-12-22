@@ -7,7 +7,7 @@ fn caughtUtf8Invalid(bytes: Array<u8>) -> bool {
     return false
 }
 
-fn decodeStrict(bytes: Array<u8>) -> string {
+fn decodeStrict(bytes: Array<u8>) throws(Utf8Error) -> string {
     return string.fromUtf8(bytes[:])
 }
 

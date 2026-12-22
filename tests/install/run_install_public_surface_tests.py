@@ -96,12 +96,6 @@ def main() -> int:
     binary = args.binary.resolve(strict=True)
     gate = Gate()
 
-    target_process = run([str(binary), "toolchain", "list", "--target", "native", "--json"])
-    try:
-        host_target = json.loads(target_process.stdout)["normalizedTarget"]
-    except (json.JSONDecodeError, KeyError) as exc:
-        raise SystemExit(f"cannot determine host target: {target_process.stdout}") from exc
-
     executable_name = "xray.exe" if os.name == "nt" else "xray"
     static_prefix = "" if os.name == "nt" else "lib"
     static_suffix = ".lib" if os.name == "nt" else ".a"
@@ -118,24 +112,13 @@ def main() -> int:
         gate.record(core_install.returncode == 0, "Core component install", core_install.stdout[-4000:])
         core_xray = core / "bin" / executable_name
         gate.record(is_executable(core_xray), "Core installed xray executable")
-        gate.record(
-            (core / f"lib/xray/vm/{host_target}/{static_prefix}xray_vm{static_suffix}").is_file(),
-            "Core installed VM runtime",
-        )
         gate.record((core / "lib/xray/stdlib/path/path.xr").is_file(), "Core installed stdlib")
         gate.record((core / "share/xray/install/install-marker.json").is_file(), "Core installed marker")
         gate.record((core / "share/xray/install/payload-manifest.json").is_file(), "Core payload manifest")
-        gate.record((core / "include/xray/xray_target_plan_load.h").is_file(),
-                    "Core installs opaque TargetPlan load header")
-        gate.record((core / "include/xray/xray_runtime_generation.h").is_file(),
-                    "Core installs module generation authority header")
-        gate.record((core / "include/xray/xray_runtime_api.h").is_file(),
-                    "Core installs the artifact runtime facade header")
-        gate.record(not (core / "include/xray/xray.h").exists(), "Core excludes SDK headers")
-        gate.record(
-            not (core / f"lib/xray/aot/{host_target}/{static_prefix}xray_aot_core{static_suffix}").exists(),
-            "Core excludes AOT SDK archive",
-        )
+        # The core component compiles and runs source. Native output needs the
+        # runtime component, and its absence must be a refusal, not a fallback.
+        gate.record(not (core / "lib/xray/native").exists(), "Core excludes the native runtime")
+        gate.record(not (core / "include").exists(), "Core installs no headers")
 
         verify = run(
             [
@@ -168,21 +151,14 @@ def main() -> int:
         fmt_check = run([str(core_xray), "fmt", "--check", str(smoke)])
         gate.record(fmt.returncode == 0 and fmt_check.returncode == 0, "Core fmt smoke")
         gate.record(run([str(core_xray), "test", "--quiet", str(smoke)]).returncode == 0, "Core test smoke")
-        bytecode = work / "core_smoke.xrc"
-        compile_result = run([str(core_xray), "compile", str(smoke), "-o", str(bytecode)])
+        core_native = work / ("core_smoke.exe" if os.name == "nt" else "core_smoke")
+        refused = run([str(core_xray), "build", str(smoke), "-o", str(core_native)])
         gate.record(
-            compile_result.returncode != 0
-            and "canonical '.c' extension" in compile_result.stdout
-            and not bytecode.exists(),
-            "Core XRC compile route is absent",
-            compile_result.stdout,
-        )
-        c_container = work / "core_smoke.c"
-        c_compile = run([str(core_xray), "compile", str(smoke), "-o", str(c_container)])
-        gate.record(
-            c_compile.returncode == 0 and c_container.is_file(),
-            "Core compiler C-container smoke",
-            c_compile.stdout,
+            refused.returncode != 0
+            and "native runtime inputs are unavailable" in refused.stdout
+            and not core_native.exists(),
+            "Core refuses native output without the runtime component",
+            refused.stdout,
         )
 
         # Exercise relocatable installs with a relative prefix from a directory
@@ -192,33 +168,20 @@ def main() -> int:
         gate.record(full_install.returncode == 0, "cmake install", full_install.stdout[-4000:])
         full_xray = full / "bin" / executable_name
         gate.record(is_executable(full_xray), "installed xray executable")
+        native_root = full / "lib/xray/native"
         expected = [
-            (full / f"lib/xray/aot/{host_target}/{static_prefix}xray_aot_core{static_suffix}", "installed xray_aot_core archive"),
-            (full / f"lib/xray/aot/{host_target}/{static_prefix}xray_rt_coro{static_suffix}", "installed xray_rt_coro archive"),
-            (full / f"lib/xray/aot/{host_target}/manifest.json", "installed runtime manifest"),
-            (full / f"lib/xray/vm/{host_target}/{static_prefix}xray_vm{static_suffix}", "installed xray_vm archive"),
-            (full / "lib/xray/sdk/src/aot/xrt.h", "installed private AOT SDK"),
-            (full / "share/xray/install/aot-sdk-closure.json", "installed exact AOT SDK manifest"),
-            (full / "include/xray/runtime.h", "installed runtime API header"),
-            (full / "include/xray/xray_target_plan_load.h", "installed TargetPlan load header"),
-            (full / "include/xray/xray_runtime_generation.h", "installed generation authority header"),
-            (full / "include/xray/xray_runtime_api.h", "installed artifact runtime facade header"),
+            (native_root / f"{static_prefix}xray_native_runtime{static_suffix}", "installed native runtime archive"),
+            (native_root / "include/xray_native_runtime.h", "installed native runtime header"),
             (full / "lib/xray/stdlib/path/path.xr", "installed stdlib source"),
             (full / "share/xray/install/install-marker.json", "installed payload marker"),
             (full / "share/xray/install/payload-manifest.json", "installed payload manifest"),
         ]
         for path, name in expected:
             gate.record(path.is_file(), name, f"missing {path}")
-        gate.record(not (full / "include/xray/xray_runtime.h").exists(),
-                    "installed tree excludes old runtime header name")
-        gate.record(not (full / "include/xray/xray_vm.h").exists(),
-                    "installed tree excludes the legacy VM public header")
-        gate.record(not (full / "include/xray/xray.h").exists(),
-                    "installed tree excludes the legacy VM umbrella header")
-        gate.record(not (full / "lib/xray/sdk/src/runtime/xisolate_api.h").exists(),
-                    "installed AOT SDK excludes unrelated isolate internals")
-        gate.record(not (full / "lib/xray/sdk/src/runtime/value/xopcode_def.h").exists(),
-                    "installed AOT SDK excludes legacy opcode internals")
+        # Generated C includes only the headers above; no other surface ships.
+        gate.record(not (full / "include").exists(), "installed tree has one header directory")
+        gate.record(sorted(path.name for path in (full / "lib/xray").iterdir()) == ["native", "stdlib"],
+                    "installed library tree holds the native runtime and the stdlib only")
 
         verify = run(
             [
@@ -231,6 +194,10 @@ def main() -> int:
             ]
         )
         gate.record(verify.returncode == 0, "full payload manifest and binary identity", verify.stdout)
+        payload = json.loads((full / "share/xray/install/payload-manifest.json").read_text(encoding="utf-8"))
+        misplaced = [entry["path"] for entry in payload["files"]
+                     if (entry["component"] == "sdk") != entry["path"].startswith("lib/xray/native/")]
+        gate.record(not misplaced, "payload manifest separates the native runtime from the core", str(misplaced[:5]))
         forbidden = list((full / "lib").rglob(f"{static_prefix}xray_core{static_suffix}"))
         gate.record(not forbidden, f"does not install {static_prefix}xray_core{static_suffix}", str(forbidden))
 
@@ -238,28 +205,18 @@ def main() -> int:
         runtime_binary = work / ("runtime_time.exe" if os.name == "nt" else "runtime_time")
         shutil.copyfile(root / "tests/aot/filetests/link/runtime_time.xr", runtime_source)
         isolated_env = os.environ.copy()
-        for name in ("XRAY_INCLUDE", "XRAY_LIB", "XRAY_STDLIB_PATH", "XRAY_ZIG"):
+        for name in ("XRAY_STDLIB_PATH", "XRAY_ZIG"):
             isolated_env.pop(name, None)
         isolated_env["LOCALAPPDATA"] = str(work / "localappdata")
         isolated_env["XDG_CONFIG_HOME"] = str(work / "config")
         isolated_env["XDG_CACHE_HOME"] = str(work / "cache")
         native = run(
-            [
-                str(full_xray),
-                "build",
-                "--native",
-                "--dump-link-command",
-                str(runtime_source),
-                "-o",
-                str(runtime_binary),
-            ],
+            [str(full_xray), "build", "-v", str(runtime_source), "-o", str(runtime_binary)],
             cwd=work,
             env=isolated_env,
         )
         gate.record(native.returncode == 0, "installed xray builds runtime_time.xr", native.stdout[-8000:])
-        source_aot = str(root / "src/aot")
-        gate.record(source_aot.lower() not in native.stdout.lower(), "installed AOT command is independent of the source tree")
-        gate.record("-lxray_core" not in native.stdout and "xray_core.lib" not in native.stdout.lower(), "installed runtime_time link command does not use xray_core")
+        gate.record(str(root).lower() not in native.stdout.lower(), "installed build is independent of the source tree")
         runtime = run([str(runtime_binary)]) if runtime_binary.is_file() else None
         gate.record(
             runtime is not None and runtime.returncode == 0 and runtime.stdout.strip() == "7",

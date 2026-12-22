@@ -10,7 +10,7 @@ fn sumSlice(s: Slice<u8>) -> i64 {
     var total = 0
     var i = 0
     while (i < len(s)) {
-        total += s[i]
+        total += s[i] as i64
         i += 1
     }
     return total

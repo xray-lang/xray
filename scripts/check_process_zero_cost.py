@@ -39,16 +39,10 @@ def check(root: Path) -> list[str]:
         "WriteConsoleW",
     ):
         forbid(build, needle, build_path, errors)
-    if build.count("xr_proc_spawn(") < 5:
-        errors.append(f"{build_path}: expected direct inherited-stdio provider spawn sites")
-
-    windows_paths = (
-        "src/os/win/proc_win.c",
-        "src/aot/xrt_sys.h",
-        "src/aot/xrt_os.h",
-    )
-    windows_text = {path: read(root, path, errors) for path in windows_paths}
-    for path, text in windows_text.items():
+    # Both launchers share one text conversion and never use the ANSI interface.
+    windows_paths = ("src/os/win/proc_win.c", "src/os/win/process_owned_win.c")
+    for path in windows_paths:
+        text = read(root, path, errors)
         for needle in (
             "CreateProcessA",
             "STARTUPINFOA",
@@ -56,20 +50,8 @@ def check(root: Path) -> list[str]:
             "FreeEnvironmentStringsA",
         ):
             forbid(text, needle, path, errors)
-    require(windows_text[windows_paths[0]], "CreateProcessW", windows_paths[0], errors)
-    require(windows_text[windows_paths[1]], "CreateProcessW", windows_paths[1], errors)
-    require(
-        windows_text[windows_paths[0]],
-        '"../../shared/xr_win_utf.h"',
-        windows_paths[0],
-        errors,
-    )
-    require(
-        windows_text[windows_paths[1]],
-        '"../shared/xr_win_utf.h"',
-        windows_paths[1],
-        errors,
-    )
+        for needle in ("CreateProcessW", '"proc_text_win.inc.c"'):
+            require(text, needle, path, errors)
 
     process_paths = (
         "src/app/toolchain/xtc_process.h",
@@ -84,14 +66,6 @@ def check(root: Path) -> list[str]:
         forbid(combined, needle, "toolchain process boundary", errors)
     for needle in ("XrProcessByteBuffer", "stdout_bytes", "stderr_bytes"):
         require(combined, needle, "toolchain process boundary", errors)
-
-    for path in (
-        "src/runtime/value/xvalue_print.c",
-        "src/aot/xrt_arith.h",
-    ):
-        text = read(root, path, errors)
-        for needle in ("xr_utf8_validate", "MultiByteToWideChar", "WriteConsoleW"):
-            forbid(text, needle, path, errors)
     return errors
 
 

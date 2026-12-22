@@ -156,7 +156,7 @@ def frame(model, semantic, upper=0, schema=26):
     prefix = b'XRCHK\0\0\0' + words(schema, semantic, 2, 0) + struct.pack('<Q', len(payload))
     return prefix + hashlib.sha256(prefix + payload).digest() + payload, offsets
 def literal(path, symbol):
-    text = path.read_text('utf-8', encoding="utf-8")
+    text = path.read_text(encoding='utf-8')
     match = re.search(r'\b' + re.escape(symbol) + r'\s*\[[^]]*\]\s*=\s*\{(.*?)\}', text, re.S)
     assert match, (path.name, symbol)
     body = re.sub(r'/\*.*?\*/|//[^\n]*', '', match.group(1), flags=re.S)
@@ -172,17 +172,17 @@ def output(path, text, write):
     if write:
         path.write_text(text, encoding='utf-8')
     else:
-        assert path.read_text('utf-8', encoding="utf-8") == text, ('current consumer vector mismatch', path.name)
+        assert path.read_text(encoding='utf-8') == text, ('current consumer vector mismatch', path.name)
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--source-root',type=Path,default=ROOT)
     parser.add_argument('--write',action='store_true')
     args=parser.parse_args(); root=args.source_root; historical=root/'tests/unit/xir'
-    checked=(root/'src/xir/xxir_checked.h').read_text('utf-8', encoding="utf-8")
+    checked=(root/'src/xir/xxir_checked.h').read_text(encoding='utf-8')
     assert re.search(r'XR_XIR_CHECKED_SCHEMA\s+26u',checked) and re.search(r'XR_XIR_CHECKED_CONTRACT\s+71u',checked)
-    public=(root/'src/xir/xxir.h').read_text('utf-8', encoding="utf-8")
+    public=(root/'src/xir/xxir.h').read_text(encoding='utf-8')
     assert re.search(r'XR_XIR_CALLABLE_ROOT_UNRESOLVED\s+8u',public)
-    operations=re.findall(r'^XR_XIR_OP\((\w+)',(root/'src/xir/xxir_ops.def').read_text('utf-8', encoding="utf-8"),re.M)
+    operations=re.findall(r'^XR_XIR_OP\((\w+)',(root/'src/xir/xxir_ops.def').read_text(encoding='utf-8'),re.M)
     assert len(operations)==151 and operations[1]=='CONST_INT' and operations[32]=='RETURN'
     scalar,_=frame(MODELS['8'],71,8)
     generic,offsets=frame(MODELS['14'],71,8)

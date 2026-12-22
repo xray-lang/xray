@@ -47,7 +47,7 @@ def main(argv: list[str]) -> int:
         ):
             shutil.copy2(SCRIPT_DIR / "modules" / name, modules_root / name)
         build = proc.run(
-            [xray, "build", "-O", "2", "-o", binary,
+            [xray, "build", "-o", binary,
              source_root / "main.xr"],
             cwd=PROJECT_DIR,
             timeout=timeout,
@@ -56,7 +56,7 @@ def main(argv: list[str]) -> int:
             sys.stderr.write(build.combined_text())
             return 1
         typed_build = proc.run(
-            [xray, "build", "-O", "2", "-o", typed_binary,
+            [xray, "build", "-o", typed_binary,
              source_root / "types.xr"],
             cwd=PROJECT_DIR,
             timeout=timeout,

@@ -82,7 +82,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="xray-aot-net-fd-reuse-") as raw:
         binary = Path(raw) / "net-fd-reuse"
         subprocess.run(
-            [str(xray), "build", "--native", "-O", "2", "--rebuild", "-o", str(binary),
+            [str(xray), "build", "--native", "-o", str(binary),
              str(SOURCE)],
             cwd=ROOT, check=True, timeout=120,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,

@@ -1,6 +1,6 @@
 import crypto
 
-fn invalidDecryptLengthError(ciphertext: string) -> string {
+fn invalidDecryptLengthError(ciphertext: string) throws(Utf8Error) -> string {
     try {
         crypto.decrypt("secret", ciphertext)
         return "no-error"

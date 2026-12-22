@@ -2,7 +2,7 @@ import { runHttpStaticRouteFullParse } from "./modules/http_static_route_full_pa
 
 @test
 fn test_http_static_routes_after_full_parse() {
-    runHttpStaticRouteFullParse()
+    try { runHttpStaticRouteFullParse() } catch (e) { assert(false, "the route exchange failed") }
 }
 
 print("HTTP static route full-parse test loaded")

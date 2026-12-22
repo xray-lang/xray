@@ -55,7 +55,7 @@ class ParamContractAotTest(unittest.TestCase):
             with self.subTest(rel=rel):
                 src = ROOT / rel
                 vm = self.normalized_output(
-                    self.run_checked([str(self.xray), str(src)]).stdout
+                    self.run_checked([str(self.xray), "run", str(src)]).stdout
                 )
                 self.assertEqual(EXPECTED_OUTPUTS[rel], vm, rel)
 
@@ -66,8 +66,6 @@ class ParamContractAotTest(unittest.TestCase):
                             str(self.xray),
                             "build",
                             "--native",
-                            "-O",
-                            "0",
                             str(src),
                             "-o",
                             str(native),

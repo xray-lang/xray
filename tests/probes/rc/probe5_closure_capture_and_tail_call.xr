@@ -35,11 +35,11 @@ import runtime
 class Node {
     n: i64
 
-    init(n) {
+    init(n: i64) {
         this.n = n
     }
 
-    ref bump() -> i64 {
+    bump() -> i64 {
         this.n = this.n + 1
         return this.n
     }

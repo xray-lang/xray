@@ -1,8 +1,9 @@
 import http
 import { HttpRequest, HttpResponse } from http
 import net
-import { NetConn } from net
+import { NetConn, NetError } from net
 import time
+import { QueryParams } from url
 
 fn serveStaticRoutes(port: i64, running: Atomic<bool>) -> bool {
     var server = http.Server()
@@ -34,7 +35,7 @@ fn waitForServer(port: i64) -> bool {
     return false
 }
 
-fn sendRaw(port: i64, request: string) -> string {
+fn sendRaw(port: i64, request: string) throws(Utf8Error) -> string {
     var conn = tryDial(port)
     if (conn == null) {
         return ""
@@ -53,10 +54,10 @@ fn sendRaw(port: i64, request: string) -> string {
         for (var i = 0; i < got; i++) { response.push(chunk[i]) }
     }
     net.close(conn!)
-    return string.fromUtf8(response[:]) ?? ""
+    return string.fromUtf8(response[:])
 }
 
-export fn runHttpStaticRouteFullParse() {
+export fn runHttpStaticRouteFullParse() throws(NetError | Utf8Error) {
     var probe = net.listen(0, 1)
     const port = net.port(probe)
     net.close(probe)

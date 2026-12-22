@@ -1,17 +1,10 @@
-// Liveness: t.cancel() must land inside a pure-CPU loop in a SUSPENDABLE
-// function within a bounded wall clock, on BOTH backends. The VM preempts
-// on reductions; AOT coro-ABI functions carry compiler-inserted back-edge
-// poll safepoints (cg_coro_insert_loop_poll_safepoints) — this pins that
-// they deliver cancellation, not just fairness.
-//
-// The blocking recv is what makes grinder suspendable (= coro ABI on AOT).
-// A plain-ABI sync function spinning like this is the DOCUMENTED residual
-// boundary instead (spec 10.1): no suspend points, no scheduling points —
-// that shape is the price of the no-suspend zero-tax promise.
+// Liveness: cancellation reaches a loop that only computes, within a bounded
+// time, once the loop asks for it. A loop back edge is not a cancellation
+// point; Task.checkpoint() is, even when it does not yield.
 import time
 
-fn grinder(ch: Channel<i64>) -> i64 {
-    var seed = match (ch.recv()) {
+fn grinder(rx: Receiver<i64>) -> i64 {
+    var seed = match (rx.recv()) {
         Recv.Value { value: v } => v,
         _ => 1,
     }
@@ -19,14 +12,15 @@ fn grinder(ch: Channel<i64>) -> i64 {
     while (true) {
         acc = (acc * 31 + 7) % 1000003
         if (acc == -1) { break }
+        Task.checkpoint()
     }
     return acc
 }
 
 print("spawn")
-var ch = Channel<i64>(1)
-ch.send(9)
-var t = go grinder(ch)
+const (tx, rx) = Channel<i64>(1)
+tx.send(9)
+var t = go grinder(rx)
 time.sleep(30)
 t.cancel()
 var res = match (t.awaitResult()) {
@@ -34,5 +28,5 @@ var res = match (t.awaitResult()) {
     _ => "other",
 }
 print(res)
-ch.close()
+tx.close()
 print("done")

@@ -19,8 +19,6 @@ tests/diff/cases/liveness/<name>.live:
                            (repeatable; checked on both backends)
   env=NAME=VALUE           extra environment for both runs (repeatable); how
                            the single-worker profile variants pin N=1
-  vm_only=1                skip the AOT half (documented reason required in
-                           the case header) -- use sparingly
 
 Blank lines and `#` comments are ignored. Everything else is parsed strictly:
 an unknown field, a repeated single-valued field, a malformed value, a missing
@@ -64,17 +62,16 @@ def _bootstrap() -> None:
 
 
 _bootstrap()
-from xraytest import platform, proc, ratchet, toolchain, workspace  # noqa: E402
+from xraytest import platform, proc, toolchain, workspace  # noqa: E402
 
 platform.configure_utf8_stdio()
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = SCRIPT_DIR.parent.parent
 CASE_DIR = SCRIPT_DIR / "cases" / "liveness"
-BASELINE_FILE = SCRIPT_DIR / "liveness_known_failures.txt"
 
 # Fields a sidecar may set, and which of them may appear more than once.
-SINGLE_VALUED_FIELDS = ("timeout", "exit", "vm_only")
+SINGLE_VALUED_FIELDS = ("timeout", "exit")
 REPEATABLE_FIELDS = ("contains", "env")
 KNOWN_FIELDS = SINGLE_VALUED_FIELDS + REPEATABLE_FIELDS
 
@@ -111,7 +108,6 @@ class LivenessCase:
     expect_exit_text: str
     contains: "tuple[str, ...]"
     env: "tuple[tuple[str, str], ...]"
-    vm_only: bool
 
     def child_env(self) -> "dict[str, str]":
         """The parent environment plus this case's pinned variables."""
@@ -124,8 +120,6 @@ class LivenessCase:
         fields = [f"timeout={self.budget:g}", f"exit={self.expect_exit_text}"]
         fields.extend(f"contains={needle}" for needle in self.contains)
         fields.extend(f"env={name}={value}" for name, value in self.env)
-        if self.vm_only:
-            fields.append("vm_only=1")
         return fields
 
 
@@ -147,7 +141,6 @@ def parse_sidecar(source: Path, sidecar: Path) -> LivenessCase:
     expect_exit_text = "0"
     contains: "list[str]" = []
     env: "list[tuple[str, str]]" = []
-    vm_only = False
     seen: "set[str]" = set()
 
     for lineno, raw in enumerate(text.splitlines(), start=1):
@@ -196,10 +189,6 @@ def parse_sidecar(source: Path, sidecar: Path) -> LivenessCase:
             if not env_name:
                 raise SidecarError(f"{here}: env has an empty variable name: {value!r}")
             env.append((env_name, env_value))
-        elif key == "vm_only":
-            if value not in ("0", "1"):
-                raise SidecarError(f"{here}: vm_only must be 0 or 1: {value!r}")
-            vm_only = value == "1"
 
     if budget is None:
         raise SidecarError(f"{sidecar}: sidecar has no timeout= budget")
@@ -213,7 +202,6 @@ def parse_sidecar(source: Path, sidecar: Path) -> LivenessCase:
         expect_exit_text=expect_exit_text,
         contains=tuple(contains),
         env=tuple(env),
-        vm_only=vm_only,
     )
 
 
@@ -313,10 +301,6 @@ class Recorder:
         self.passed = 0
         self.failed = 0
         self.skipped = 0
-        # Names, not just counts: the ratchet needs to know which cases these
-        # were to compare them against the baseline.
-        self.failed_names: "list[str]" = []
-        self.skipped_names: "list[str]" = []
 
     def ok(self, case: LivenessCase, note: str = "") -> None:
         suffix = f" ({note})" if note else ""
@@ -326,14 +310,12 @@ class Recorder:
     def skip(self, case: LivenessCase, reason: str) -> None:
         print(f"  {case.name:<{_NAME_WIDTH}} SKIP ({reason})")
         self.skipped += 1
-        self.skipped_names.append(case.name)
 
     def bad(self, case: LivenessCase, half: HalfResult) -> None:
         print(f"  {case.name:<{_NAME_WIDTH}} FAIL ({half.detail})")
         for line in half.output.splitlines()[:_OUTPUT_PREVIEW_LINES]:
             print(f"      | {line}")
         self.failed += 1
-        self.failed_names.append(case.name)
 
 
 def run_case(
@@ -348,9 +330,6 @@ def run_case(
     vm = run_vm_half(xray, case)
     if not vm.ok:
         rec.bad(case, vm)
-        return
-    if case.vm_only:
-        rec.ok(case, "vm only")
         return
     if vm_only_lane:
         rec.ok(case, "vm half only: --vm-only lane")
@@ -409,12 +388,6 @@ def main(argv: "list[str] | None" = None) -> int:
     parser.add_argument(
         "--list", action="store_true",
         help="list the cases and their sidecar fields, then exit")
-    parser.add_argument(
-        "--baseline", type=Path, default=BASELINE_FILE,
-        help=f"only-shrink ratchet baseline (default: {BASELINE_FILE.name})")
-    parser.add_argument(
-        "--no-baseline", action="store_true",
-        help="judge every case directly, ignoring the baseline")
     args = parser.parse_args(argv)
 
     cases, errors = collect_cases(CASE_DIR)
@@ -461,32 +434,8 @@ def main(argv: "list[str] | None" = None) -> int:
         print(f"VERDICT: FAIL  ({rec.passed} passed, {rec.failed} failed, "
               f"{plural(len(errors), 'structural error')})")
         return 1
-    if args.no_baseline:
-        print(verdict_line(rec, len(cases)))
-        return 1 if rec.failed else 0
-
-    # Only-shrink ratchet, matching the differential net next door. A case
-    # whose AOT half was skipped for want of a host compiler counts as skipped,
-    # not as evidence that a baselined entry is fixed.
-    verdict = ratchet.evaluate(
-        failed=rec.failed_names,
-        baseline=ratchet.read_baseline(args.baseline),
-        skipped=rec.skipped_names,
-    )
-    if not verdict.ok:
-        print(verdict_line(rec, len(cases)))
-        print("")
-        print(ratchet.format_report(
-            verdict, baseline_path=str(args.baseline.name)))
-        return 1
-    if verdict.baseline_count:
-        # Not verdict_line(): with a baseline in play, "FAIL" beside exit 0
-        # reads as a broken runner. Say what actually happened.
-        print(f"VERDICT: PASS  ({len(cases)} cases, {rec.passed} passing, "
-              f"{verdict.baseline_count} baselined, {rec.skipped} skipped)")
-        return 0
     print(verdict_line(rec, len(cases)))
-    return 0
+    return 1 if rec.failed else 0
 
 
 if __name__ == "__main__":

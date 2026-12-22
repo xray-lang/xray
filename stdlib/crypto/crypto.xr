@@ -868,8 +868,9 @@ export fn encrypt(key: string, plaintext: string) -> string {
 
 // Answers null for anything that does not authenticate, without distinguishing
 // a bad tag from bad padding: telling those apart is what makes a padding
-// oracle.
+// oracle. A length no ciphertext can have is an error the caller can see.
 export fn decrypt(key: string, ciphertext: string) throws(CryptoError | Utf8Error) -> string? {
+    if (len(ciphertext.bytes()) % 2 != 0) { throw CryptoError.InvalidLength }
     var raw = hexToBytes(ciphertext.bytes())
     if (raw == null) { return null }
     var bytes = raw!

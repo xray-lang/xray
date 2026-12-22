@@ -1,9 +1,5 @@
 # GeneratePayloadManifest.cmake - installed payload inventory for xray-installer.
 
-if(CMAKE_INSTALL_COMPONENT STREQUAL "XrayNativeRuntime")
-    return()
-endif()
-
 get_filename_component(_xray_install_prefix "${CMAKE_INSTALL_PREFIX}" ABSOLUTE)
 set(_xray_root "$ENV{DESTDIR}${_xray_install_prefix}")
 set(_xray_manifest_dir "${_xray_root}/share/xray/install")
@@ -21,16 +17,9 @@ endfunction()
 function(_xray_component_for path output)
     if(path MATCHES "^libexec/xray/zig(/|$)")
         set(_component "zig")
-    elseif(path MATCHES "^share/xray/toolchains(/|$)" OR
-           path MATCHES "^lib/xray/aot/.+/manifest\\.json$")
+    elseif(path MATCHES "^share/xray/toolchains(/|$)")
         set(_component "toolchain-integration")
-    elseif(path MATCHES "^include/xray(/|$)" OR
-           path MATCHES "^lib/(lib)?xray_(aot_core|rt_coro|tls_ssl|tls_crypto)" OR
-           path MATCHES "^lib/xray/aot/.+/(lib)?xray_(aot_core|rt_coro|tls_ssl|tls_crypto)" OR
-           path MATCHES "^lib/xray/sdk(/|$)" OR
-           path MATCHES "^lib/xray/xir-runtime-sdk(/|$)" OR
-           path MATCHES "^lib/xray/source-sdk(/|$)" OR
-           path MATCHES "^lib/cmake/XraySource(/|$)")
+    elseif(path MATCHES "^lib/xray/native(/|$)")
         set(_component "sdk")
     else()
         set(_component "core")
@@ -47,9 +36,6 @@ list(REMOVE_ITEM _xray_entries "share/xray/install/payload-manifest.json")
 # part of the current compiler's payload ownership.
 list(FILTER _xray_entries EXCLUDE REGEX "^lib/xray/(source-sdk|xir-runtime-sdk)(/|$)")
 list(FILTER _xray_entries EXCLUDE REGEX "^lib/cmake/XraySource(/|$)")
-# The independent native package keeps its own manifest across component installs.
-list(FILTER _xray_entries EXCLUDE REGEX "^lib/xray/native-runtime(/|$)")
-list(FILTER _xray_entries EXCLUDE REGEX "^lib/cmake/XrayNativeRuntime(/|$)")
 list(SORT _xray_entries)
 
 set(_xray_files "")

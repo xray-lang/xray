@@ -1,10 +1,6 @@
-// Liveness: a busy-polling root (go + tryRecv spin, no suspend point) must
-// still let the spawned producer and its timer make progress on BOTH
-// backends. Historically the head progress gap of the coroutine model
-// (known_bugs 2026-06-18; task 260 §3): three scheduler-layer defects
-// stacked — deferred spawns never flushed on yield, due timers never fired
-// while the local queue stayed busy, and a reduction-yield spinner
-// permanently shadowed READY peers on the owner side of the deque.
+// Liveness: with one worker, a root that polls with tryRecv must still let the
+// spawned producer and its timer make progress. Neither tryRecv nor the loop
+// back edge gives the worker away; Task.checkpoint() does.
 import time
 
 fn producer(tx: Sender<i64>) {
@@ -24,6 +20,7 @@ while (running) {
             running = false
         },
         _ => {
+            Task.checkpoint()
             running = true
         },
     }

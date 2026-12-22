@@ -57,7 +57,7 @@ def main() -> int:
         work = Path(raw)
         generated_path = work / "generated.c"
         generation = run([
-            str(args.xray.resolve()), "build", "--native", "--rebuild", "-c",
+            str(args.xray.resolve()), "build", "--native", "-c",
             "-o", str(generated_path), str(source),
         ], root)
         if generation.returncode != 0 or not generated_path.is_file():

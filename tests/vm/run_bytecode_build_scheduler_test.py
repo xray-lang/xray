@@ -29,7 +29,7 @@ def main(argv: list[str]) -> int:
         suffix = ".exe" if os.name == "nt" else ""
         binary = work.path(f"scheduler{suffix}")
         build = proc.run(
-            [xray, "build", "-O", "2", "-o", binary, SCRIPT_DIR / "bytecode_build_scheduler.xr"],
+            [xray, "build", "-o", binary, SCRIPT_DIR / "bytecode_build_scheduler.xr"],
             cwd=PROJECT_DIR,
             timeout=timeout,
         )

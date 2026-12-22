@@ -13,27 +13,27 @@
 
 const ITERATIONS = 3000
 
-fn worker(lock: Channel<i64>, inside: Atomic<i64>, collisions: Atomic<i64>) {
-    lock.send(1)
+fn worker(acquire: Sender<i64>, release: Receiver<i64>, inside: Atomic<i64>, collisions: Atomic<i64>) {
+    acquire.send(1)
     if (inside.fetchAdd(1, Ordering.SeqCst) != 0) {
         collisions.add(1, Ordering.SeqCst)
     }
     inside.sub(1, Ordering.SeqCst)
-    var released = lock.recvOr(0)
+    var released = release.recvOr(0)
 }
 
 fn main() {
     const collisions = Atomic(0)
     for (i in 0..ITERATIONS) {
-        const lock = Channel<i64>(1)
+        const (acquire, release) = Channel<i64>(1)
         const inside = Atomic(0)
-        var a = go worker(lock, inside, collisions)
-        var b = go worker(lock, inside, collisions)
-        var c = go worker(lock, inside, collisions)
+        var a = go worker(acquire, release, inside, collisions)
+        var b = go worker(acquire, release, inside, collisions)
+        var c = go worker(acquire, release, inside, collisions)
         await a
         await b
         await c
-        lock.close()
+        acquire.close()
     }
     print("channel_capacity_edge forbidden=${collisions.load(Ordering.SeqCst)}")
 }

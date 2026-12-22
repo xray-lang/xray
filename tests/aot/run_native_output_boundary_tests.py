@@ -65,7 +65,7 @@ def main(argv: list[str]) -> int:
         # 1. Host build materializes the C output parameter.
         out_bin = ws.path("native-output")
         result = proc.run(
-            [xray, "build", "--native", "--cache-dir", ws.path("cache"),
+            [xray, "build", "--native",
              "-o", out_bin, "main.xr"],
             cwd=project, timeout=timeout,
         )
@@ -85,8 +85,7 @@ def main(argv: list[str]) -> int:
 
         def cross(target: str, out_name: str):
             return proc.run(
-                [xray, "build", "--native", "--target", target,
-                 "--cache-dir", cross_cache, "-o", ws.path(out_name), "main.xr"],
+                [xray, "build", "--native", "--target", target, "-o", ws.path(out_name), "main.xr"],
                 cwd=project, timeout=timeout,
             )
 
@@ -126,7 +125,7 @@ def main(argv: list[str]) -> int:
             encoding="utf-8",
         )
         bad_result = proc.run(
-            [xray, "build", "--native", "--cache-dir", ws.path("bad-cache"),
+            [xray, "build", "--native",
              "-o", ws.path("bad-output"), "main.xr"],
             cwd=bad, timeout=timeout,
         )

@@ -1,6 +1,6 @@
 import compress
 
-fn textOf(data: Array<u8>) -> string {
+fn textOf(data: Array<u8>) throws(Utf8Error) -> string {
     return string.fromUtf8(data[:])!
 }
 

@@ -13,7 +13,7 @@
 
 class Target {
     tag: i64
-    init(tag) { this.tag = tag }
+    init(tag: i64) { this.tag = tag }
 }
 
 class Holder {

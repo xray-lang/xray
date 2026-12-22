@@ -12,11 +12,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 
-def _cache_root() -> Path:
-    """Shared native-build cache. Lives outside build/ so a clean reconfigure
-    does not throw away objects that cost ~30s each to recreate."""
-    return Path(os.environ.get("XRAY_TEST_CACHE_ROOT", str(ROOT / ".cache" / "xray-test")))
-
 RANDOM_BYTES_FIXTURE = ROOT / "tests/aot/basic/crypto_random_bytes_typed_error.xr"
 DECRYPT_FIXTURE = ROOT / "tests/aot/basic/crypto_decrypt_typed_error.xr"
 CORE_DEF = ROOT / "stdlib/defs/core.def"
@@ -67,37 +62,33 @@ class CryptoNativeErrorAbiTest(unittest.TestCase):
             crypto_source.index("\n}\n", crypto_source.index("export fn decrypt("))
         ]
 
-        self.assertIn("export fn randomBytes(n: i64) -> string", crypto_source)
+        self.assertIn("export fn randomBytes(n: i64) throws(CryptoError) -> string", crypto_source)
         self.assertIn("throw CryptoError.InvalidLength", random_bytes_body)
         self.assertNotIn("Array<u8>", random_bytes_body)
         self.assertNotIn("fn randomBytes {", core_def)
         self.assertIn(
-            "export fn decrypt(key: string, ciphertext: string) -> string?", crypto_source
+            "export fn decrypt(key: string, ciphertext: string) throws(CryptoError | Utf8Error) -> string?",
+            crypto_source,
         )
         self.assertIn("throw CryptoError.InvalidLength", decrypt_body)
         self.assertNotIn("fn decrypt {", core_def)
 
     def assert_vm_native_aot_parity(self, fixture: Path, expected: bytes, native_stem: str) -> None:
-        vm = self.run_checked([str(self.xray), str(fixture)]).stdout.replace(b"\r\n", b"\n")
+        vm = self.run_checked([str(self.xray), "run", str(fixture)]).stdout.replace(b"\r\n", b"\n")
         self.assertEqual(expected, vm)
 
         output_dir = ROOT / "build" / ".xray-test-tmp"
         output_dir.mkdir(parents=True, exist_ok=True)
         native = output_dir / f"{native_stem}_{os.getpid()}"
-        cache = _cache_root() / native_stem
         try:
             self.run_checked(
                 [
                     str(self.xray),
                     "build",
                     "--native",
-                    "-O",
-                    "0",
                     str(fixture),
                     "-o",
                     str(native),
-                    "--cache-dir",
-                    str(cache),
                 ],
                 stdout=subprocess.DEVNULL,
             )
