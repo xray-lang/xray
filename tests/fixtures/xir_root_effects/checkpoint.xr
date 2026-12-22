@@ -12,6 +12,7 @@ fn dormantPollTask() {
     const cb = pollTask
 }
 fn listed(dir: path.Path) -> bool {
+    Task.checkpoint()
     try { return len(io.readDir(dir)) >= 0 }
     catch (e: io.IoError) { return false }
 }
