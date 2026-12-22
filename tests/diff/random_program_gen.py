@@ -1038,7 +1038,8 @@ class Generator:
                         f"(cut({place.p}, {start}, {end}) if len({place.p}) >= {end} else {place.p})")
         old, new = self.rng.choice([w for w in WORDS if w]), self.leaf("string", False)
         limit = ", 1" if kind == "replace" else ""
-        return Expr(f'{value.x}.{kind}("{old}", {new.x})', f"bounded({value.p}.replace({old!r}, {new.p}{limit}))")
+        # The pattern is never empty, so the call cannot throw.
+        return Expr(f'(try! {value.x}.{kind}("{old}", {new.x}))', f"bounded({value.p}.replace({old!r}, {new.p}{limit}))")
 
     def array_value(self, ty, depth: int) -> Expr | None:
         element = ty[1]
