@@ -16,51 +16,22 @@
 *.xr   linguist-detectable=true
 *.xrc  linguist-detectable=true
 
-# Baseline fixture digests bind the exact bytes executed on every host.  Keep
-# these three governed inputs LF-only even when a Windows checkout enables
-# core.autocrlf, so policy validation and performance evidence share one
-# platform-independent identity.
-tests/benchmarks/target-machine/source_run/main.xr text eol=lf
-tests/benchmarks/target-machine/source_run/helper.xr text eol=lf
+# The formatter, source digests and byte offsets in diagnostics all see line
+# endings, so a checkout keeps the LF that Xray sources are written with.
+*.xr   text eol=lf
+"tests/fixtures/public_source_nul/坏 库.xr" -text
+
+# Baseline fixture digests bind the exact bytes executed on every host.
 tests/benchmarks/target-machine/source_run/helper.edited.txt text eol=lf
 
 # Performance plans bind the checked-in input bytes on every host.
 bench/array-access/* text eol=lf
 bench/managed-value-layout/* text eol=lf
 
-# Dynamic output rules apply only to the exact reviewed source bytes.
-bench/native/coro/call_abi/product_fib.xr text eol=lf
-bench/native/coro/call_abi/product_rare.xr text eol=lf
-bench/native/coro/call_abi/product_stored.xr text eol=lf
-bench/native/coro/scheduler_baseline/product_alloc.xr text eol=lf
-bench/native/coro/scheduler_baseline/product_compute.xr text eol=lf
-bench/native/coro/scheduler_baseline/product_sleep.xr text eol=lf
-tests/aot/filetests/cgen/parallel_plan_for_each_state_intrinsic.xr text eol=lf
-tests/aot/filetests/cgen/parallel_plan_map_state_intrinsic.xr text eol=lf
-tests/aot/filetests/cgen/parallel_plan_reduce_state_intrinsic.xr text eol=lf
-tests/aot/filetests/link/runtime_time_symbol.xr text eol=lf
-tests/benchmarks/stdlib/regex/engine_workload.xr text eol=lf
-tests/fixtures/parallel_order/function_value_in_callback.xr text eol=lf
-tests/fixtures/parallel_order/options_from_binding.xr text eol=lf
-tests/fixtures/canonical_run/time_now.xr text eol=lf
-tests/fixtures/lir_cli/host_environment/lost_directory.xr text eol=lf
-tests/fixtures/lir_cli/host_environment/temp_root.xr text eol=lf
-tests/fixtures/lir_cli/target_platform/loadavg.xr text eol=lf
-tests/fixtures/lir_cli/target_platform/self_pid.xr text eol=lf
-tests/fixtures/lir_cli/target_platform/system_scalar.xr text eol=lf
-tests/fixtures/xir_time/clocks.xr text eol=lf
-tests/unicode/17.0.0/rune_iterator_baseline.xr text eol=lf
-
 # Native declaration identities hash canonical UTF-8 text. Keep their governed
 # source inputs and generated projections LF-only across checkout settings.
 stdlib/defs/*.def text eol=lf
 stdlib/prelude/*.def text eol=lf
-stdlib/prelude/*.xr text eol=lf
-stdlib/json/types.xr text eol=lf
-# JSON original-role reports bind the source bytes on every host.
-tests/regression/10_stdlib/1002_json_string.xr text eol=lf
-tests/regression/10_stdlib/1009_json_number.xr text eol=lf
-stdlib/types/*.xr text eol=lf
 src/shared/xnative_declarations.inc.c text eol=lf
 src/shared/xprelude_source.inc.c text eol=lf
 
@@ -78,10 +49,6 @@ src/shared/xprelude_source.inc.c text eol=lf
 *.stderr text eol=lf
 tests/unit/xir/p11_ctfe_reference/fixtures/*.stdout -text
 tests/unit/xir/p11_ctfe_reference/fixtures/*.stderr -text
-tests/smoke/all_stdlib_imports.xr text eol=lf
-tests/fixtures/lir_cli/array_capacity/capacity_*.xr text eol=lf
-tests/fixtures/lir_cli/array_lower/reject_*.xr text eol=lf
-tests/fixtures/lir_cli/class_method_calls/match_callback_return.xr text eol=lf
 
 # Every backend-difference oracle and protocol sidecar is a byte payload, not
 # prose: the runner compares program stdout against these bytes exactly, so a
@@ -96,8 +63,6 @@ tests/diff/cases/**/*.stdin -text
 # constructor bytes.  Preserve LF on every host without weakening those checks.
 tests/unit/xir/product_consumers/fixtures/** text eol=lf
 
-# The source fixture oracle and CTFE suffix bind the original LF bytes.
-
 # Owner-registry generation and checkout use the same canonical LF bytes.
 src/shared/xr_semantic_owner_ids_gen.h text eol=lf
 
@@ -105,13 +70,7 @@ src/shared/xr_semantic_owner_ids_gen.h text eol=lf
 tests/unit/xir/p11_ctfe_reference/fixtures/try_assert*.stdout -text
 
 # Task outcome fixtures bind exact source and query-oracle bytes.
-tests/unit/xir/task_result/fixtures/task_result.xr text eol=lf
 tests/unit/xir/task_result/fixtures/task_result.expected.json text eol=lf
-
-# Tuple source and output witnesses bind the authored bytes on every host.
-tests/unit/hir/body/tuple_contracts.xr text eol=lf
-tests/unit/hir/body/nominal_contracts.xr text eol=lf
-tests/unit/hir/body/nominal_order.xr text eol=lf
 
 /tests/fixtures/xir_records/* text eol=lf
 /tests/smoke/expected/readme_record.txt text eol=lf
@@ -121,8 +80,6 @@ tests/unit/xir/public_const_inputs/* text eol=lf
 
 # CSV document and typed-error consumers compare exact LF source and output.
 tests/cli/fixtures/csv/* text eol=lf
-
-# Checked historical packets retain their authentic producer bytes.
 
 # The original quoted literal oracle binds exact LF bytes.
 tests/smoke/expected/quoted_literals.txt text eol=lf
@@ -134,9 +91,6 @@ tests/fixtures/xir_class_inheritance/classes.expected.txt text eol=lf
 
 # Array Source and stdout witnesses keep their authored bytes across checkouts.
 tests/fixtures/lir_cli/array_lower/* text eol=lf
-
-# Named-call source and independent stdout witnesses use the same authored bytes.
-tests/fixtures/named_arguments/*.xr text eol=lf
 
 # Stack boundary tests compile the exact bytes audited by the package manifest.
 tests/fixtures/lir_cli/stack_depth/fixture.c text eol=lf
