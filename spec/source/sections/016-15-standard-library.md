@@ -23,11 +23,11 @@ order: 016
 | 模块 | 主题 | 关键 API |
 |--|--|--|
 | `io` | 文件 IO + 文件系统 | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` `File` `BufReader` `BufWriter` `IoError` |
-| `path` | 路径操作 | `join` `dirname` `basename` `extname` `normalize` `hasRoot` `isAbsolute` `resolve` `relative` `parse` `format` |
+| `path` | 路径操作 | `join` `dirname` `basename` `extname` `normalize` `hasRoot` `isAbsolute` `resolve` `relative` `parse` `format` `separator` `isSeparator` `splitList` `joinList` |
 | `os` | 操作系统接口、环境与子进程 | `platform()` `arch()` `eol` `args()` `argsBytes()` `env()` `envBytes()` `environment()` `setEnv()` `unsetEnv()` `exit()` `pid()` `parentPid()` `cwd()` `homeDir()` `tempDir()` `hostname()` `username()` `cpuCount()` `run()` `runShell()` `start()` `startDetached()` `pipe()` `kill()` |
 
 > xray **没有**独立的 `fs` 模块，文件系统操作在 `io` 中；进程参数、环境变量和子进程在 `os` 中（见 §16.5）；改变工作目录使用 `io.chdir`。
-> `os.platform()` / `os.arch()` 报告程序的目标平台；`os.eol` 和 `path.sep` 由平台派生。
+> `os.platform()` / `os.arch()` 报告程序的目标平台；`os.eol` 和 `path.separator()` 由平台派生。
 
 #### 15.1.1 文件操作的失败
 
@@ -168,7 +168,7 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 ### 15.14 路径域与文件系统定位
 
-默认`Path`及`path.*`采用执行宿主规则；构造及`toString`保留原文本。`sep`／`delimiter`仍是运行时初始化的字符串常量。`hasRoot`表示存在根，`isAbsolute`表示无需cwd的完整定位；Windows的`C:child`及单根`\child`并非完整绝对路径。`join`保留点段，`normalize`才词法整理；`relative`返回`Path?`，不同根或关系不确定时为null。默认`resolve`只做词法绝对化，可查询真实cwd／per-drive上下文，不要求目标存在；`io.realpath`查询真实对象，`readlink`保留链接目标文本。
+默认`Path`及`path.*`采用执行宿主规则；构造及`toString`保留原文本。`separator()`返回写路径时用的分隔符，`isSeparator(c)`判断读路径时遇到的分隔符，Windows同时接受两种斜杠。`splitList`与`joinList`读写`PATH`一类的搜索路径列表：Windows用分号分隔，双引号括起的部分可以含分号，POSIX用冒号分隔；`joinList`在没有能原样读回的写法时返回null。`path.posix`与`path.windows`两个模块另有固定的`sep`、`delimiter`常量。`hasRoot`表示存在根，`isAbsolute`表示无需cwd的完整定位；Windows的`C:child`及单根`\child`并非完整绝对路径。`join`保留点段，`normalize`才词法整理；`relative`返回`Path?`，不同根或关系不确定时为null。默认`resolve`只做词法绝对化，可查询真实cwd／per-drive上下文，不要求目标存在；`io.realpath`查询真实对象，`readlink`保留链接目标文本。
 
 quoted导入`"std/path/posix"`／`"std/path/windows"`提供独立`PosixPath`／`WindowsPath`及各自Info，不能隐式传给IO。两者的纯`resolve(base,...parts)`要求明确的fully-qualified base，并返回可空结果，不读宿主cwd。普通Windows同时识别两种分隔；verbatim仅扫描反斜杠，device扫描两者；两类namespace的normalize保持原文本。根分类不能把残缺UNC、share或保留前缀当作完整路径；relative不以跨卷绝对fallback冒充相对结果。
 
@@ -195,11 +195,11 @@ quoted导入`"std/path/posix"`／`"std/path/windows"`提供独立`PosixPath`／`
 | Module | Topic | Key APIs |
 |--|--|--|
 | `io` | file I/O + filesystem | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` `File` `BufReader` `BufWriter` `IoError` |
-| `path` | path manipulation | `join` `dirname` `basename` `extname` `normalize` `hasRoot` `isAbsolute` `resolve` `relative` `parse` `format` |
+| `path` | path manipulation | `join` `dirname` `basename` `extname` `normalize` `hasRoot` `isAbsolute` `resolve` `relative` `parse` `format` `separator` `isSeparator` `splitList` `joinList` |
 | `os` | OS interface, environment and child processes | `platform()` `arch()` `eol` `args()` `argsBytes()` `env()` `envBytes()` `environment()` `setEnv()` `unsetEnv()` `exit()` `pid()` `parentPid()` `cwd()` `homeDir()` `tempDir()` `hostname()` `username()` `cpuCount()` `run()` `runShell()` `start()` `startDetached()` `pipe()` `kill()` |
 
 > Xray has **no** standalone `fs` module; filesystem operations live in `io`. Process arguments, environment variables and child processes belong to `os` (see §16.5); `io.chdir` changes the working directory.
-> `os.platform()` / `os.arch()` report the target of the program; `os.eol` and `path.sep` are derived from the platform.
+> `os.platform()` / `os.arch()` report the target of the program; `os.eol` and `path.separator()` are derived from the platform.
 
 #### 15.1.1 File Operation Failures
 
@@ -340,7 +340,7 @@ Their functionality has either moved into other modules (see the per-section not
 
 ### 15.14 Path Domains and Filesystem Locators
 
-Default `Path` and `path.*` follow the execution host. Construction and `toString` preserve exact text; `sep` and `delimiter` remain runtime-initialized string constants. `hasRoot` detects a root, while `isAbsolute` means fully qualified without cwd. Windows `C:child` and a single-root `\child` are not fully qualified. `join` preserves dot segments; `normalize` performs lexical cleanup. Nullable `relative` refuses incompatible or uncertain roots. Default `resolve` is lexical absolute resolution and may read real cwd/per-drive context; it does not require a target to exist. `io.realpath` queries a filesystem object, and `readlink` preserves target text.
+Default `Path` and `path.*` follow the execution host. Construction and `toString` preserve exact text. `separator()` is the separator to write in a path, and `isSeparator(c)` recognizes one while reading; Windows accepts both slashes. `splitList` and `joinList` read and write search path lists such as `PATH`: Windows separates entries with semicolons and lets double quotes enclose one, POSIX separates them with colons. `joinList` returns null when the entries have no spelling that reads back the same. The `posix` and `windows` modules also export fixed `sep` and `delimiter` constants. `hasRoot` detects a root, while `isAbsolute` means fully qualified without cwd. Windows `C:child` and a single-root `\child` are not fully qualified. `join` preserves dot segments; `normalize` performs lexical cleanup. Nullable `relative` refuses incompatible or uncertain roots. Default `resolve` is lexical absolute resolution and may read real cwd/per-drive context; it does not require a target to exist. `io.realpath` queries a filesystem object, and `readlink` preserves target text.
 
 Quoted `"std/path/posix"` and `"std/path/windows"` expose independent `PosixPath`/`WindowsPath` and Info types without implicit IO conversion. Their pure nullable `resolve(base,...parts)` requires an explicit fully-qualified base and never reads host cwd. Ordinary Windows paths accept both separators; verbatim scans only backslash, while device paths scan both. Both namespace categories preserve raw text in normalize. Incomplete UNC/share/reserved prefixes are not fully qualified. Relative resolution never returns an absolute fallback across roots.
 

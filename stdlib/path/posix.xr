@@ -28,6 +28,16 @@ fn _strings(parts: Array<PosixPath>) -> Array<string> {
 }
 
 export fn from(raw: string) -> PosixPath { return PosixPath(raw) }
+
+// The entries of a search path such as PATH. joinList returns null when the
+// entries have no spelling that splitList would read back.
+export fn splitList(text: string) -> Array<PosixPath> {
+    var out: Array<PosixPath> = []
+    for (entry in lexical.splitList(text, false)) { out.push(PosixPath(entry)) }
+    return out
+}
+export fn joinList(paths: Array<PosixPath>) -> string? { return lexical.joinList(_strings(paths), false) }
+
 export fn hasRoot(p: PosixPath) -> bool { return lexical.root(p.raw,false).rooted }
 export fn isAbsolute(p: PosixPath) -> bool { return lexical.root(p.raw,false).absolute }
 export fn joinAll(parts: Array<PosixPath>) -> PosixPath { return PosixPath(lexical.joinAll(_strings(parts),false)) }

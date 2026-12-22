@@ -7296,11 +7296,11 @@ The complete constraints and operation admission follow §9.2/§10.9: the type r
 | Module | Topic | Key APIs |
 |--|--|--|
 | `io` | file I/O + filesystem | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` `File` `BufReader` `BufWriter` `IoError` |
-| `path` | path manipulation | `join` `dirname` `basename` `extname` `normalize` `hasRoot` `isAbsolute` `resolve` `relative` `parse` `format` |
+| `path` | path manipulation | `join` `dirname` `basename` `extname` `normalize` `hasRoot` `isAbsolute` `resolve` `relative` `parse` `format` `separator` `isSeparator` `splitList` `joinList` |
 | `os` | OS interface, environment and child processes | `platform()` `arch()` `eol` `args()` `argsBytes()` `env()` `envBytes()` `environment()` `setEnv()` `unsetEnv()` `exit()` `pid()` `parentPid()` `cwd()` `homeDir()` `tempDir()` `hostname()` `username()` `cpuCount()` `run()` `runShell()` `start()` `startDetached()` `pipe()` `kill()` |
 
 > Xray has **no** standalone `fs` module; filesystem operations live in `io`. Process arguments, environment variables and child processes belong to `os` (see §16.5); `io.chdir` changes the working directory.
-> `os.platform()` / `os.arch()` report the target of the program; `os.eol` and `path.sep` are derived from the platform.
+> `os.platform()` / `os.arch()` report the target of the program; `os.eol` and `path.separator()` are derived from the platform.
 
 #### 15.1.1 File Operation Failures
 
@@ -7441,7 +7441,7 @@ Their functionality has either moved into other modules (see the per-section not
 
 ### 15.14 Path Domains and Filesystem Locators
 
-Default `Path` and `path.*` follow the execution host. Construction and `toString` preserve exact text; `sep` and `delimiter` remain runtime-initialized string constants. `hasRoot` detects a root, while `isAbsolute` means fully qualified without cwd. Windows `C:child` and a single-root `\child` are not fully qualified. `join` preserves dot segments; `normalize` performs lexical cleanup. Nullable `relative` refuses incompatible or uncertain roots. Default `resolve` is lexical absolute resolution and may read real cwd/per-drive context; it does not require a target to exist. `io.realpath` queries a filesystem object, and `readlink` preserves target text.
+Default `Path` and `path.*` follow the execution host. Construction and `toString` preserve exact text. `separator()` is the separator to write in a path, and `isSeparator(c)` recognizes one while reading; Windows accepts both slashes. `splitList` and `joinList` read and write search path lists such as `PATH`: Windows separates entries with semicolons and lets double quotes enclose one, POSIX separates them with colons. `joinList` returns null when the entries have no spelling that reads back the same. The `posix` and `windows` modules also export fixed `sep` and `delimiter` constants. `hasRoot` detects a root, while `isAbsolute` means fully qualified without cwd. Windows `C:child` and a single-root `\child` are not fully qualified. `join` preserves dot segments; `normalize` performs lexical cleanup. Nullable `relative` refuses incompatible or uncertain roots. Default `resolve` is lexical absolute resolution and may read real cwd/per-drive context; it does not require a target to exist. `io.realpath` queries a filesystem object, and `readlink` preserves target text.
 
 Quoted `"std/path/posix"` and `"std/path/windows"` expose independent `PosixPath`/`WindowsPath` and Info types without implicit IO conversion. Their pure nullable `resolve(base,...parts)` requires an explicit fully-qualified base and never reads host cwd. Ordinary Windows paths accept both separators; verbatim scans only backslash, while device paths scan both. Both namespace categories preserve raw text in normalize. Incomplete UNC/share/reserved prefixes are not fully qualified. Relative resolution never returns an absolute fallback across roots.
 

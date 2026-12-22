@@ -180,6 +180,39 @@ fn _segments(raw: string, start: i64, windows: bool) -> Array<string> {
     return out
 }
 
+// A search path such as PATH. On Windows a double quote starts or ends a
+// literal run that may hold the list separator, and is not part of the entry.
+export fn splitList(text: string, windows: bool) -> Array<string> {
+    if (len(text) == 0) { return [] }
+    if (!windows) { return try! text.split(":") }
+    if (!text.contains("\"")) { return try! text.split(";") }
+    var out: Array<string> = []
+    var entry = ""
+    var quoted = false
+    for (c in text) {
+        if (c == '"') { quoted = !quoted }
+        else if (c == ';' && !quoted) { out.push(entry); entry = "" }
+        else { entry += string.fromRune(c) }
+    }
+    out.push(entry)
+    return out
+}
+
+// Null when splitList could not give the same entries back: POSIX lists have
+// no way to write a colon or one empty entry, Windows none to write a quote.
+export fn joinList(entries: Array<string>, windows: bool) -> string? {
+    if (len(entries) == 1 && len(entries[0]) == 0) {
+        if (windows) { return "\"\"" }
+        return null
+    }
+    var parts: Array<string> = []
+    for (entry in entries) {
+        if (entry.contains(windows ? "\"" : ":")) { return null }
+        parts.push(windows && entry.contains(";") ? "\"" + entry + "\"" : entry)
+    }
+    return parts.join(windows ? ";" : ":")
+}
+
 export fn normalize(raw: string, windows: bool) -> string {
     const prefix=root(raw,windows)
     if (prefix.verbatim || prefix.device || !prefix.valid) { return raw }

@@ -68,7 +68,7 @@ export fn toNative(root: Path, value: LogicalPath) -> Path? {
     if (!_valid(raw)) { return null }
     if (len(raw)==0) { return Path(base) }
     const parts=try! raw.split("/")
-    const windows=path.sep=="\\"
+    const windows=path.separator()=="\\"
     var result=Path(base)
     for (var i=0; i<len(parts); i++) {
         if (windows && !_windowsComponent(parts[i])) { return null }

@@ -28,6 +28,16 @@ fn _strings(parts: Array<WindowsPath>) -> Array<string> {
 }
 
 export fn from(raw: string) -> WindowsPath { return WindowsPath(raw) }
+
+// The entries of a search path such as PATH. joinList returns null when the
+// entries have no spelling that splitList would read back.
+export fn splitList(text: string) -> Array<WindowsPath> {
+    var out: Array<WindowsPath> = []
+    for (entry in lexical.splitList(text, true)) { out.push(WindowsPath(entry)) }
+    return out
+}
+export fn joinList(paths: Array<WindowsPath>) -> string? { return lexical.joinList(_strings(paths), true) }
+
 export fn hasRoot(p: WindowsPath) -> bool { return lexical.root(p.raw,true).rooted }
 export fn isAbsolute(p: WindowsPath) -> bool { return lexical.root(p.raw,true).absolute }
 export fn joinAll(parts: Array<WindowsPath>) -> WindowsPath { return WindowsPath(lexical.joinAll(_strings(parts),true)) }
