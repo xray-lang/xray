@@ -7,6 +7,7 @@
   alloc    code outside the allocator calls xr_malloc and friends
   suffix   an included C fragment is named .inc.c, .inc.h or .def, not .inc
   size     no further .c file passes 3000 lines, no further .h file 800
+  platform a src/os file that a build list names exists for every platform
 
 The size rule names the files that are already over the limit. Splitting one
 means deleting its row; the check fails on a row that is no longer needed.
@@ -73,6 +74,8 @@ ALLOC_OWNERS = {"src/base/xmalloc.h", "src/base/xposix_compat.h"}
 ALLOW_ALLOC = "xr:allow-raw-alloc"
 TOKENS = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"', re.S)
 INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.M)
+PLATFORMS = ("unix", "win")
+PLATFORM_SOURCE = re.compile(r"\bsrc/os/[\w./${}]+\.[ch]\b")
 
 
 def code_only(text: str) -> str:
@@ -91,6 +94,23 @@ def resolve(path: str, spelled: str, files: set[str], by_name: dict[str, list[st
             return candidate
     matches = [f for f in by_name.get(os.path.basename(spelled), []) if f.endswith("/" + spelled)]
     return matches[0] if len(matches) == 1 else None
+
+
+def missing_platform_sources(root: Path) -> list[str]:
+    """A build configures only its own platform, and a list may spell the
+    platform as a variable, so neither a build nor a search for the file name
+    shows that another platform still needs the file."""
+    lists = [root / "CMakeLists.txt"]
+    for top in ("cmake", "src", "tests"):
+        lists += sorted(p for p in (root / top).rglob("*") if p.name == "CMakeLists.txt" or p.suffix == ".cmake")
+    problems = []
+    for path in lists:
+        for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
+            for spelled in PLATFORM_SOURCE.findall(line.split("#")[0]):
+                for name in sorted({re.sub(r"\$\{\w+\}", platform, spelled) for platform in PLATFORMS}):
+                    if not (root / name).is_file():
+                        problems.append(f"{path.relative_to(root).as_posix()}:{number}: {name} does not exist")
+    return problems
 
 
 def check(root: Path) -> list[str]:
@@ -135,7 +155,7 @@ def check(root: Path) -> list[str]:
                 problems.append(f"{path}: back under the limit; delete its OVERSIZE row")
     problems += [f"{a}: no longer includes {b}; delete its exception" for a, b in sorted(LAYER_EXCEPTIONS - used)]
     problems += [f"{path}: OVERSIZE names a missing file" for path in sorted(OVERSIZE - files)]
-    return problems
+    return problems + missing_platform_sources(root)
 
 
 def main() -> int:
