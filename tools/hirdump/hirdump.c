@@ -27,6 +27,8 @@
 #include "xir/xxir_prelude_identity.h"
 #include "xir/xxir_prelude_source_internal.h"
 #include "xir/xxir_source.h"
+#include "xir/xxir_source_calls.h"
+#include "xir/xxir_source_corpus.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,6 +40,7 @@ typedef struct DumpTotals {
     uint64_t programs, unparsed, alone, modules, syntax, expressions, covered, poisoned, nodes, unresolved;
     uint64_t gaps, malformed, operators, misread;
     uint64_t accepted, accepted_unresolved, names, agreed, waiting, implied, disagreed, absent;
+    uint64_t calls, calls_agreed, calls_waiting, calls_implied, calls_disagreed;
     uint64_t parse_ns, build_ns, check_ns, tree_bytes;
     uint64_t kinds[XR_HIR_NODE_KIND_COUNT];
 } DumpTotals;
@@ -264,6 +267,10 @@ static void print_totals(const DumpOptions *options, const DumpTotals *t) {
             ", same %" PRIu64 ", waiting for a type %" PRIu64 ", not written %" PRIu64 ", different %" PRIu64
             ", absent %" PRIu64 "\n",
             t->accepted, t->accepted_unresolved, t->names, t->agreed, t->waiting, t->implied, t->disagreed, t->absent);
+    if (options->names)
+        printf("calls compared %" PRIu64 ", same arguments %" PRIu64 ", callee waiting %" PRIu64
+            ", implied calls %" PRIu64 ", other arguments %" PRIu64 "\n", t->calls, t->calls_agreed, t->calls_waiting,
+            t->calls_implied, t->calls_disagreed);
     printf("load %.3f ms, build %.3f ms, check %.3f ms, tree bytes %" PRIu64 "\n", (double)t->parse_ns / 1e6,
         (double)t->build_ns / 1e6, (double)t->check_ns / 1e6, t->tree_bytes);
 }
@@ -312,7 +319,8 @@ int main(int argc, char **argv) {
     if (options.kinds)
         print_kinds(totals);
     bool passed = read && totals->programs > totals->unparsed && !totals->gaps && !totals->malformed &&
-        !totals->misread && !totals->disagreed && !totals->absent && !totals->accepted_unresolved;
+        !totals->misread && !totals->disagreed && !totals->absent && !totals->calls_disagreed &&
+        !totals->accepted_unresolved;
     free(totals);
     return passed ? 0 : 1;
 }

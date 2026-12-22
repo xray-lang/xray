@@ -172,6 +172,76 @@ TEST(calls_keep_their_callee_first) {
         "(bind b (index (reference a) (range (int) (int))))"));
 }
 
+/* The kind of callable the last call of the program runs and the parameter of
+ * each argument, `?` while a spread leaves it open, or `no fit`. */
+static bool fills(const char *text, const char *expected) {
+    Source source;
+    char actual[TEXT_LIMIT] = "not built";
+    if (source_parse(&source, text, (XrCompileResourceLimits){XR_COMPILE_MEMORY_ORDINARY, 0, false}) &&
+        source_build(&source, NULL) == XR_COMPILE_RESOURCE_OK) {
+        const XrHirNode *last = NULL;
+        for (uint32_t i = 0; i < source.view->node_count; ++i)
+            if (source.view->nodes[i].kind == XR_HIR_NODE_CALL)
+                last = &source.view->nodes[i];
+        const XrHirCall *call = last ? &source.view->calls[last->data - 1] : NULL;
+        *actual = 0;
+        put(actual, !call ? "no call" : !call->callable ? "unknown" :
+            xr_hir_def_kind_name(source.view->definitions[call->callable - 1].kind));
+        if (call && call->callable && !call->fits)
+            put(actual, " no fit");
+        for (uint32_t a = 0; call && a + 1 < last->count; ++a) {
+            uint32_t parameter = source.view->arguments[call->first_argument + a].parameter;
+            char digits[] = {' ', parameter ? (char)('0' + parameter) : '?', 0};
+            if (call->fits)
+                put(actual, digits);
+            else if (parameter)
+                put(actual, " kept");
+        }
+    }
+    source_close(&source);
+    if (!strcmp(actual, expected))
+        return true;
+    printf("\n    source:   %s\n    expected: %s\n    actual:   %s\n", text, expected, actual);
+    return false;
+}
+
+#define PAIR "fn f(a: i64, b: f64 = 2.0) { }\n"
+#define REST "fn g(a: i64, ...more: i64) { }\n"
+#define BASE "class A { init(v: i64) { }\n run(x: i64, y: i64) { } }\nclass B extends A { }\n"
+TEST(arguments_find_their_parameters) {
+    ASSERT(fills(PAIR "f(1, 2.0)", "function 1 2"));
+    ASSERT(fills(PAIR "f(b: 2.0, a: 1)", "function 2 1"));
+    ASSERT(fills(PAIR "f(1)", "function 1"));
+    ASSERT(fills("fn m() { f(b: 2.0, a: 1) }\n" PAIR, "function 2 1"));
+    ASSERT(fills(REST "g(1)", "function 1"));
+    ASSERT(fills(REST "g(1, 2, 3)", "function 1 2 2"));
+    ASSERT(fills(PAIR "const t = (1, 2.0)\nf(...t)", "function ?"));
+    ASSERT(fills(PAIR "const t = (1, 2)\nf(...t, 1)", "function ? ?"));
+    ASSERT(fills(REST "const t = (1, 2)\ng(1, ...t, 3)", "function 1 2 2"));
+}
+
+TEST(arguments_that_do_not_fit_fill_nothing) {
+    ASSERT(fills(PAIR "f()", "function no fit"));
+    ASSERT(fills(PAIR "f(1, 2.0, 3)", "function no fit"));
+    ASSERT(fills(PAIR "f(1, c: 2.0)", "function no fit"));
+    ASSERT(fills(PAIR "f(1, a: 2)", "function no fit"));
+    ASSERT(fills(PAIR "f(a: 1, 2.0)", "function no fit"));
+    ASSERT(fills(PAIR "f(b: 2.0)", "function no fit"));
+    ASSERT(fills(REST "g(a: 1, more: 2)", "function no fit"));
+}
+
+TEST(construction_runs_the_nearest_init) {
+    ASSERT(fills(BASE "A(v: 3)", "constructor 1"));
+    ASSERT(fills(BASE "B(3)", "constructor 1"));
+    ASSERT(fills(BASE "type C = B\nC(3)", "constructor 1"));
+    ASSERT(fills("fn m() { C(3) }\n" BASE "type C = B", "constructor 1"));
+    ASSERT(fills(BASE "class D extends B { init() { super(4) } }", "constructor 1"));
+    ASSERT(fills(BASE "class D extends B { start() { super.run(y: 1, x: 2) } }", "method 2 1"));
+    ASSERT(fills(BASE "class D extends B { start() { const f = fn() { super.run(1, 2) } } }", "method 1 2"));
+    ASSERT(fills("class E { }\nE()", "unknown"));
+    ASSERT(fills(BASE "fn h(a: A) { a.run(1, 2) }", "unknown"));
+}
+
 TEST(effects_wrap_their_body) {
     ASSERT(shape_is("fn f() { defer { print(1) }\n throw null }",
         "(function (block (defer (block (evaluate (call (reference print) (int))))) (throw (null))) -)"));
@@ -395,6 +465,9 @@ int main(void) {
     RUN_TEST(branches_keep_their_order);
     RUN_TEST(iteration_binds_then_reads_its_source);
     RUN_TEST(calls_keep_their_callee_first);
+    RUN_TEST(arguments_find_their_parameters);
+    RUN_TEST(arguments_that_do_not_fit_fill_nothing);
+    RUN_TEST(construction_runs_the_nearest_init);
     RUN_TEST(effects_wrap_their_body);
     RUN_TEST(selection_reads_its_channel_first);
     RUN_TEST(provide_begins_with_its_body);

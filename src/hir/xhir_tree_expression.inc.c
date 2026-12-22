@@ -259,12 +259,24 @@ typedef struct HirArguments {
     int count;
 } HirArguments;
 
+static bool is_nominal(uint32_t kind) {
+    return kind >= XR_HIR_DEF_CLASS && kind <= XR_HIR_DEF_INTERFACE;
+}
+
+static XrHirDefId enclosing_type(HirBuilder *b, XrHirDefId function) {
+    while (function && !is_nominal(def_at(b, function)->kind))
+        function = def_at(b, function)->parent;
+    return function;
+}
+
 static XrHirCallForm call_form(HirBuilder *b, XrHirId callee, XrHirDefId *target) {
     const XrHirNode *row = node_at(b, callee);
     if (row->kind == XR_HIR_NODE_SPECIALIZE)
         return XR_HIR_CALL_INDIRECT;
-    if (row->kind == XR_HIR_NODE_SUPER)
+    if (row->kind == XR_HIR_NODE_SUPER) {
+        *target = enclosing_type(b, b->function);
         return XR_HIR_CALL_SUPER;
+    }
     if (row->kind == XR_HIR_NODE_FIELD)
         return XR_HIR_CALL_METHOD;
     *target = named_by(b, callee);
@@ -298,7 +310,7 @@ static XrHirId finish_call(HirBuilder *b, XrHirId node, XrHirId callee, XrHirSyn
     }
     XrHirCall *call = xr_hir_tree_append(b->tree, XR_HIR_TABLE_CALLS, 1);
     if (call) {
-        *call = (XrHirCall){form, target, types, first};
+        *call = (XrHirCall){.form = form, .target = target, .arguments = types, .first_argument = first};
         node_at(b, node)->data = row_count(b, XR_HIR_TABLE_CALLS);
     }
     uint32_t mark = children_begin(b);

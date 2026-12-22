@@ -302,14 +302,17 @@ typedef enum XrHirCallForm {
 
 typedef struct XrHirCall {
     uint32_t form;           /* XrHirCallForm */
-    XrHirDefId target;       /* known without types, otherwise zero */
+    XrHirDefId target;       /* what the callee names, or the class a SUPER call stands in; zero while unknown */
+    XrHirDefId callable;     /* the declared function, method or `init` that runs; zero while unknown */
     XrHirSyntaxId arguments; /* list of written type arguments */
     uint32_t first_argument; /* zero-based; one row per argument child */
+    bool fits;               /* the arguments fill the parameters of `callable` */
 } XrHirCall;
 
 typedef struct XrHirArgument {
     uint32_t access; /* XrCallArgAccess */
     XrHirTextId label;
+    uint32_t parameter; /* one-based parameter of the callable; zero while unknown */
     uint32_t line, column;
 } XrHirArgument;
 

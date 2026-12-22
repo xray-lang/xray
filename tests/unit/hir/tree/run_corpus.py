@@ -7,9 +7,9 @@
 
 The tool walks the syntax with the parser's own visitor and fails when a syntax
 node has no fitting tree node. With --names it also fails when an accepted
-program has a name the tree cannot resolve, or one that leads elsewhere than in
-the compiler. Programs that do not parse are refusal fixtures and are only
-counted.
+program has a name the tree cannot resolve, a name that leads elsewhere than in
+the compiler, or an argument that fills another parameter. Programs that do not
+parse are refusal fixtures and are only counted.
 """
 import re
 import subprocess
@@ -25,7 +25,7 @@ PARTS = 4
 # A constant total would need an edit for each new program. These only catch a
 # run that silently looked at little or nothing.
 LEAST = {"programs": 2000, "expressions": 1_000_000, "operators": 100_000}
-LEAST_NAMES = {"accepted programs": 1000, "names compared": 200_000}
+LEAST_NAMES = {"accepted programs": 1000, "names compared": 200_000, "same arguments": 20_000}
 # Kinds that only a refused or a very rare program contains.
 RARE = {"cancelled", "assembly"}
 

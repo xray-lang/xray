@@ -86,6 +86,10 @@ static void print_payload(const XrHirTreeView *view, const XrHirNode *node) {
         printf(" %s", forms[view->calls[node->data - 1].form]);
         if (view->calls[node->data - 1].target)
             print_definition(view, view->calls[node->data - 1].target);
+        if (view->calls[node->data - 1].callable)
+            printf(view->calls[node->data - 1].fits ? " fills" : " does not fit");
+        for (uint32_t a = 0; view->calls[node->data - 1].fits && a + 1 < node->count; ++a)
+            printf(" %u", view->arguments[view->calls[node->data - 1].first_argument + a].parameter);
         break;
     case XR_HIR_NODE_HELD: case XR_HIR_NODE_BREAK: case XR_HIR_NODE_CONTINUE:
         printf(" of %%%u", node->data);

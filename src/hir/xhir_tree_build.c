@@ -20,7 +20,7 @@
 #include "../shared/xr_link_mode.h"
 #include <string.h>
 
-enum { HIR_DEPTH_LIMIT = 2048, HIR_POLL_INTERVAL = 1024 };
+enum { HIR_DEPTH_LIMIT = 2048, HIR_POLL_INTERVAL = 1024, HIR_LINK_LIMIT = 64 };
 
 typedef struct HirLoop {
     struct HirLoop *parent;
@@ -361,7 +361,7 @@ static void find_members(HirBuilder *b, XrHirDefId owner, uint32_t first, int co
 
 /* What a definition stands for once imports and aliases of names are followed. */
 static XrHirDefId subject_of(HirBuilder *b, XrHirDefId definition) {
-    for (uint32_t step = 0; step < 64 && def_at(b, definition)->target; ++step)
+    for (uint32_t step = 0; step < HIR_LINK_LIMIT && def_at(b, definition)->target; ++step)
         definition = def_at(b, definition)->target;
     return definition;
 }
@@ -395,6 +395,7 @@ static void refer(HirBuilder *b, XrHirId node, const char *name, XrHirSpan at) {
 #include "xhir_tree_expression.inc.c"
 #include "xhir_tree_statement.inc.c"
 #include "xhir_tree_items.inc.c"
+#include "xhir_tree_calls.inc.c"
 
 static void builder_free(HirBuilder *b) {
     xr_compile_resources_free(b->pending);
@@ -444,6 +445,7 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_build(const XrHirTreeInput *input, X
     tree->resources = input->resources;
     HirBuilder builder = {.tree = tree, .input = input};
     build_program(&builder);
+    bind_calls(&builder);
     builder_free(&builder);
     status = tree->status;
     if (status != XR_COMPILE_RESOURCE_OK) {
