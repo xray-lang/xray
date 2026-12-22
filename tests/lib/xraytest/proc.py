@@ -244,7 +244,8 @@ def run(
 ) -> ProcResult:
     """Run one command to completion and capture its byte streams.
 
-    timeout prints the stacks of the command's threads to our stderr, then
+    timeout is the limit in an ordinary build; an instrumented build stretches
+    it. It prints the stacks of the command's threads to our stderr, then
     terminates the whole child tree and returns timed_out=True with whatever
     was captured, rather than raising, so a runner records a timeout as an
     ordinary red verdict instead of aborting the whole suite.
@@ -254,6 +255,7 @@ def run(
     that are allowed to fail must leave check=False and inspect .ok.
     """
     argv = [str(a) for a in argv]
+    timeout = _owned_process.scaled_timeout(timeout)
     popen_kwargs = dict(
         cwd=str(cwd) if cwd is not None else None,
         env=dict(env) if env is not None else None,
@@ -324,6 +326,7 @@ def run_passthrough(
     Use run() instead whenever the output has to be inspected.
     """
     argv = [str(a) for a in argv]
+    timeout = _owned_process.scaled_timeout(timeout)
     popen_kwargs = dict(
         cwd=str(cwd) if cwd is not None else None,
         env=dict(env) if env is not None else None,

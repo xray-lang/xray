@@ -4,8 +4,10 @@ raises with full context. Uses the test's own interpreter as the child.
 
 import contextlib
 import io
+import os
 import sys
 import unittest
+from unittest import mock
 
 from _support import bootstrap_xraytest
 
@@ -38,6 +40,12 @@ class RunTest(unittest.TestCase):
         r = proc.run([PY, "-c", "import time; time.sleep(10)"], timeout=0.5)
         self.assertTrue(r.timed_out)
         self.assertFalse(r.ok)
+
+    def test_an_instrumented_build_stretches_the_limit(self):
+        script = [PY, "-c", "import time; time.sleep(1)"]
+        with mock.patch.dict(os.environ, XRAY_TEST_TIMEOUT_SCALE="100"):
+            self.assertTrue(proc.run(script, timeout=0.3).ok)
+            self.assertEqual(proc.run_passthrough(script, timeout=0.3), 0)
 
     def test_check_raises_command_error_on_failure(self):
         with self.assertRaises(proc.CommandError):

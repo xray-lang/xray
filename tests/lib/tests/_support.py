@@ -6,8 +6,12 @@ importing the package (which would fix the path prematurely).
 """
 
 import importlib.util
+import os
 import sys
 from pathlib import Path
+
+# These tests judge the exact limit they pass, whatever build runs them.
+os.environ.pop("XRAY_TEST_TIMEOUT_SCALE", None)
 
 
 def bootstrap_xraytest() -> None:

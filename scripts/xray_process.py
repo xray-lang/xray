@@ -15,6 +15,19 @@ class RecoveryRequired(RuntimeError):
 
 
 GROUP_EXIT_SECONDS = 5.0
+TIMEOUT_SCALE_VARIABLE = "XRAY_TEST_TIMEOUT_SCALE"
+
+
+def scaled_timeout(seconds: float | None) -> float | None:
+    """Stretch a command's limit by the factor this build gives its tests.
+
+    An instrumented build runs the same command several times slower. The build
+    multiplies each CTest limit and hands every test the same factor, so callers
+    state the limit of an ordinary build and never multiply it themselves.
+    """
+    if seconds is None:
+        return None
+    return seconds * float(os.environ.get(TIMEOUT_SCALE_VARIABLE, "1"))
 
 
 def _kill_group(group: int, deadline: float | None = None, *, leader_unreaped: bool = False) -> bool:
@@ -165,10 +178,12 @@ def run_child(command: list[str], *, timeout: float | None = None, spawn_guard=n
               on_started=None, **kwargs) -> int:
     """Wait for the leader; cleanup completes before propagating a timeout.
 
+    The limit is that of an ordinary build; see scaled_timeout.
     The optional context factory guards process creation only. It may raise
     to deny a launch and must not suppress launch errors. The observer gets
     only the spawned PID. It cannot wait for or reclaim the command leader.
     """
+    timeout = scaled_timeout(timeout)
     if os.name != "nt":
         child = None
         try:

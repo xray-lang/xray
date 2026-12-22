@@ -1,8 +1,9 @@
 # Sanitizer builds run every test several times slower than an ordinary build.
 # Each test registers the limit an ordinary build needs; this pass runs once,
 # after every directory has registered its tests, and multiplies each limit by
-# XR_TEST_TIMEOUT_SCALE. It is the only place a limit is scaled, so no test is
-# scaled twice and none is left at the ordinary limit.
+# XR_TEST_TIMEOUT_SCALE. It also hands the factor to each test, where the shared
+# process helpers apply it to the limit of every command they run. Nothing else
+# scales a limit, so none is scaled twice or left at the ordinary value.
 
 function(xray_scale_directory_test_timeouts directory)
     get_property(_xray_tests DIRECTORY "${directory}" PROPERTY TESTS)
@@ -16,6 +17,9 @@ function(xray_scale_directory_test_timeouts directory)
             set_property(TEST "${_xray_test}" DIRECTORY "${directory}"
                 PROPERTY TIMEOUT "${_xray_timeout}")
         endif()
+        set_property(TEST "${_xray_test}" DIRECTORY "${directory}" APPEND
+            PROPERTY ENVIRONMENT_MODIFICATION
+            "XRAY_TEST_TIMEOUT_SCALE=set:${XR_TEST_TIMEOUT_SCALE}")
     endforeach()
     get_property(_xray_children DIRECTORY "${directory}" PROPERTY SUBDIRECTORIES)
     foreach(_xray_child IN LISTS _xray_children)

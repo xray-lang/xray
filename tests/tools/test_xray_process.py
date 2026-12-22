@@ -15,6 +15,19 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import xray_process
 
+# These tests judge the exact limit they pass, whatever build runs them.
+os.environ.pop(xray_process.TIMEOUT_SCALE_VARIABLE, None)
+
+
+class TimeoutScaleTest(unittest.TestCase):
+    def test_an_instrumented_build_stretches_the_limit(self):
+        script = [sys.executable, "-c", "import time; time.sleep(1)"]
+        with self.assertRaises(subprocess.TimeoutExpired):
+            xray_process.run_child(script, timeout=0.3)
+        with mock.patch.dict(os.environ, {xray_process.TIMEOUT_SCALE_VARIABLE: "100"}):
+            self.assertEqual(xray_process.run_child(script, timeout=0.3), 0)
+            self.assertIsNone(xray_process.scaled_timeout(None))
+
 
 class ProcessSpawnGuardTest(unittest.TestCase):
     def test_denied_guard_does_not_spawn(self):

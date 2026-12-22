@@ -25,11 +25,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--compiler", action="append", default=[])
     parser.add_argument("--case", action="append", default=[], help="run only this fixture (repeatable)")
-    parser.add_argument("--budget-scale", type=float, default=1.0, metavar="N",
-                        help="multiply the time limit of every command, for instrumented builds")
     args = parser.parse_args()
-    if not args.budget_scale >= 1:
-        parser.error("--budget-scale only relaxes a limit")
     cases = ("callable_values", "callable_contracts", "callable_frames", "callable_owned", "callable_compose", "callable_compose_weaken",
              "capture_forms", "callable_string_binding",
              "callable_inline_array_parameter", "callable_inline_array_result", "inline_tuple_callable_roundtrip",
@@ -679,7 +675,6 @@ def main() -> None:
 
         def run(name, command, expected_exit, *, timeout=30, backtrace=False):
             command = list(map(str, command))
-            timeout *= args.budget_scale
             paths = {stream: work / (name + "." + stream) for stream in ("stdout", "stderr")}
             started = time.monotonic()
             deadline_error = None
