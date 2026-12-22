@@ -10,7 +10,7 @@ def load(path,name):
  spec=importlib.util.spec_from_file_location(name,path)
  module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
 def literal(path,symbol):
- text=path.read_text('utf-8');m=re.search(r'\b'+symbol+r'\s*\[[^]]*\]\s*=\s*\{(.*?)\}',text,re.S)
+ text=path.read_text('utf-8', encoding="utf-8");m=re.search(r'\b'+symbol+r'\s*\[[^]]*\]\s*=\s*\{(.*?)\}',text,re.S)
  assert m,(path,symbol)
  body=re.sub(r'/\*.*?\*/|//[^\n]*','',m[1],flags=re.S)
  return bytes(int(v,0) for v in re.findall(r'0x[0-9a-fA-F]+|\b\d+\b',body))
@@ -34,7 +34,7 @@ def header(path,guard,rows,write,macros=()):
   parts.append('#endif // '+own_guard);text='\n'.join(parts)+'\n'
   assert len(parts)<=800,(target,len(parts))
   if write:target.parent.mkdir(parents=True,exist_ok=True);target.write_text(text,encoding='utf-8',newline='\n')
-  else:assert target.read_text('utf-8')==text
+  else:assert target.read_text('utf-8', encoding="utf-8")==text
  arrays=[array(name,data) for name,data in rows]
  parts=begin(path.name,guard)
  if len(parts)+sum(map(len,arrays))+len(macros)+1<=800:

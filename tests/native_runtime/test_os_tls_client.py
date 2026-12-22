@@ -394,7 +394,7 @@ def check_managed_write(binary, workspace, mode, *, ordinary_workers):
         finally:
             server.join(timeout=9)
     assert not server.is_alive() and not errors and armed.is_file(), (mode, errors)
-    count = int(settled.read_text())
+    count = int(settled.read_text(encoding="utf-8"))
     expected = bytes((i * 29 + 128) % 256 for i in range(256))
     assert len(received) == count and received == (expected * ((count + 255) // 256))[:count], (mode, count, len(received))
     print(f"{mode} (ordinary workers={ordinary_workers}): {count} verified peer bytes", flush=True)

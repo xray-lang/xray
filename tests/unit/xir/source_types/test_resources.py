@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory(prefix='type-resources #😀-',dir=os.getcwd())
     environment={**os.environ,'XRAY_STDLIB_PATH':str(stdlib.resolve())}
     def child(mode,*args):
         remaining=deadline-time.monotonic();assert remaining>0,'original290-second Source type request deadline expired'
-        result=subprocess.run([str(exe),str(entry),str(mode),*map(str,args)],env=environment,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=min(290,remaining),creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        result=subprocess.run([str(exe),str(entry),str(mode),*map(str,args)],env=environment,capture_output=True,text=True,encoding='utf-8',errors='strict',timeout=min(290,remaining),creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         if result.returncode:
             sys.stdout.write(result.stdout);sys.stderr.write(result.stderr);raise RuntimeError((mode,args,result.returncode))
         return json.loads(result.stdout.splitlines()[-1])

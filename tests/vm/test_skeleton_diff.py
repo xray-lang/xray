@@ -34,11 +34,11 @@ def main():
                 'headerSHA256': hashlib.sha256((args.include / 'xray_native_runtime.h').read_bytes()).hexdigest(),
                 'compiler': str(args.compiler), 'kind': args.kind, 'msvcRuntime': args.msvc_runtime,
                 'asan': args.asan, 'ubsan': args.ubsan}
-    (root / 'identity.json').write_text(json.dumps(identity, indent=2) + '\n')
+    (root / 'identity.json').write_text(json.dumps(identity, indent=2) + '\n', encoding="utf-8")
 
     def invoke(folder, label, command):
         command = [str(item) for item in command]
-        (folder / (label + '.command.json')).write_text(json.dumps(command, indent=2) + '\n')
+        (folder / (label + '.command.json')).write_text(json.dumps(command, indent=2) + '\n', encoding="utf-8")
         try:
             result = subprocess.run(command, cwd=folder, capture_output=True, timeout=30)
         except subprocess.TimeoutExpired as failure:
@@ -47,7 +47,7 @@ def main():
             raise
         (folder / (label + '.stdout')).write_bytes(result.stdout)
         (folder / (label + '.stderr')).write_bytes(result.stderr)
-        (folder / (label + '.exit')).write_text(str(result.returncode))
+        (folder / (label + '.exit')).write_text(str(result.returncode), encoding="utf-8")
         if result.returncode:
             raise AssertionError(f'{label} exited {result.returncode}; see {folder}')
         return result

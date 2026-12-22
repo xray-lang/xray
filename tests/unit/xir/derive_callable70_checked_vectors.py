@@ -154,7 +154,7 @@ def frame(model, semantic, upper=0, schema=25):
     prefix = b'XRCHK\0\0\0' + words(schema, semantic, 2, 0) + struct.pack('<Q', len(payload))
     return prefix + hashlib.sha256(prefix + payload).digest() + payload, offsets
 def literal(path, symbol):
-    text = path.read_text('utf-8')
+    text = path.read_text('utf-8', encoding="utf-8")
     match = re.search(r'\b' + re.escape(symbol) + r'\s*\[[^]]*\]\s*=\s*\{(.*?)\}', text, re.S)
     assert match, (path.name, symbol)
     body = re.sub(r'/\*.*?\*/|//[^\n]*', '', match.group(1), flags=re.S)
@@ -170,7 +170,7 @@ def output(path, text, write):
     if write:
         path.write_text(text, encoding='utf-8')
     else:
-        assert path.read_text('utf-8') == text, ('current consumer vector mismatch', path.name)
+        assert path.read_text('utf-8', encoding="utf-8") == text, ('current consumer vector mismatch', path.name)
 def main():
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group()

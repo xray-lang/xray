@@ -267,12 +267,12 @@ class Slots(unittest.TestCase):
             writer.start()
             writer.join(timeout=0.1)
             waiting = writer.is_alive()
-            self.assertEqual(json.loads(path.read_text())["state"], "running")
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["state"], "running")
         writer.join(timeout=5)
         self.assertTrue(waiting, errors)
         self.assertFalse(writer.is_alive())
         self.assertEqual(errors, [])
-        self.assertEqual(json.loads(path.read_text())["state"], "finished")
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["state"], "finished")
         self.assertEqual(list(self.root.glob("*.tmp")), [])
 
     @unittest.skipUnless(os.name == "nt", "Windows observer sharing modes")
@@ -284,7 +284,7 @@ class Slots(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 save_json(path, {"state": "finished"}, timeout=0.1)
         self.assertLess(time.monotonic() - started, 2)
-        self.assertEqual(json.loads(path.read_text())["state"], "running")
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["state"], "running")
         self.assertEqual(list(self.root.glob("*.tmp")), [])
 
     @unittest.skipUnless(os.name == "nt", "Windows lock open error codes")
@@ -308,7 +308,7 @@ class Slots(unittest.TestCase):
         kernel.OpenProcess.restype = ctypes.c_void_p
         kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
         kernel.CloseHandle.argtypes = [ctypes.c_void_p]
-        process = kernel.OpenProcess(0x00100000, False, int(pidfile.read_text()))
+        process = kernel.OpenProcess(0x00100000, False, int(pidfile.read_text(encoding="utf-8")))
         if process:
             try:
                 self.assertEqual(kernel.WaitForSingleObject(process, 0), 0)
@@ -331,7 +331,7 @@ class Slots(unittest.TestCase):
             + " -Program " + literal(sys.executable) + " -ArgumentList $items\nexit $LASTEXITCODE\n",
             encoding="utf-8")
         result = subprocess.run(["pwsh", "-NoProfile", "-File", str(wrapper)], capture_output=True,
-                                text=True, timeout=15)
+                                text=True, timeout=15, encoding="utf-8", errors="strict")
         self.assertEqual(result.returncode, 7, result.stderr)
         self.assertEqual(json.loads(result.stdout), expected)
 

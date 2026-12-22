@@ -76,13 +76,13 @@ def main() -> int:
     root = Path(args.root).resolve()
     if args.core_def_block:
         path = root / "stdlib" / "defs" / "core.def"
-        block = Path(args.core_def_block).read_text()
-        path.write_text(splice_core_def(path.read_text(), args.module, block))
+        block = Path(args.core_def_block).read_text(encoding="utf-8")
+        path.write_text(splice_core_def(path.read_text(encoding="utf-8"), args.module, block), encoding="utf-8")
         print(f"core.def: spliced module {args.module}")
     if args.boundary_block:
         path = root / "stdlib" / "stdlib_boundary.toml"
-        block = Path(args.boundary_block).read_text()
-        path.write_text(splice_boundary(path.read_text(), args.module, block))
+        block = Path(args.boundary_block).read_text(encoding="utf-8")
+        path.write_text(splice_boundary(path.read_text(encoding="utf-8"), args.module, block), encoding="utf-8")
         print(f"stdlib_boundary.toml: spliced module {args.module}")
     return 0
 

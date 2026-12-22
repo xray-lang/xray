@@ -22,7 +22,10 @@ def native_main_probe():
 
 def run(*args):
     # The Xray diagnostic is UTF-8 and can include local-code-page MSVC output.
-    return subprocess.run(args, capture_output=True, encoding='utf-8', errors='backslashreplace', timeout=30)
+    result = subprocess.run(args, capture_output=True, timeout=30)
+    text = [stream.decode('utf-8', errors='backslashreplace').replace('\r\n', '\n')
+            for stream in (result.stdout, result.stderr)]
+    return subprocess.CompletedProcess(args, result.returncode, *text)
 
 
 def main():

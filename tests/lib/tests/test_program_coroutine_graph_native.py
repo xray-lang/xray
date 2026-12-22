@@ -111,7 +111,7 @@ class CoroutineGraphNativeTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertEqual(calls[0], calls[1])
         self.assertEqual(calls[0][1::2], ["--scenario", "--output", "--facts"])
-        self.assertEqual((self.directory / "graph.facts.h").read_text(), gate.facts_header(facts))
+        self.assertEqual((self.directory / "graph.facts.h").read_text(encoding="utf-8"), gate.facts_header(facts))
 
     def test_same_bytes_rewrite_and_nondeterministic_writer_fail(self):
         for rewrite_only in (True, False):

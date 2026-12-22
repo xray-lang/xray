@@ -44,7 +44,7 @@ def main():
             if evidence:
                 (evidence/(label+'.stdout')).write_bytes(actual)
                 (evidence/(label+'.stderr')).write_bytes(errors)
-                (evidence/'commands.json').write_text(json.dumps(records, indent=2)+'\n')
+                (evidence/'commands.json').write_text(json.dumps(records, indent=2)+'\n', encoding="utf-8")
             assert code == exit_code and actual == output, (label, code, actual, errors)
             assert errors == diagnostic, (label, errors, diagnostic)
 
@@ -85,7 +85,7 @@ def main():
             (evidence/'owned.xr').write_bytes(complete)
             (evidence/'owned.c').write_bytes(generated.read_bytes())
             (evidence/'summary.json').write_text(json.dumps(dict(state='PASS', commands=len(records),
-                source_bytes=len(complete), source_sha256=hashlib.sha256(complete).hexdigest()), indent=2)+'\n')
+                source_bytes=len(complete), source_sha256=hashlib.sha256(complete).hexdigest()), indent=2)+'\n', encoding="utf-8")
     print('CTFE first-fault diagnostics, business cleanup and owned messages in VM and native code PASS')
 
 

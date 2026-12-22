@@ -108,7 +108,7 @@ def frame(model, semantic, upper=0, schema=26, construction=False):
     prefix = b'XRCHK\0\0\0' + words(schema, semantic, 2, 0) + struct.pack('<Q', len(payload))
     return prefix + hashlib.sha256(prefix + payload).digest() + payload, offsets
 def literal(path, symbol):
-    text = path.read_text('utf-8')
+    text = path.read_text('utf-8', encoding="utf-8")
     match = re.search(r'\b' + re.escape(symbol) + r'\s*\[[^]]*\]\s*=\s*\{(.*?)\}', text, re.S)
     assert match, (path.name, symbol)
     body = re.sub(r'/\*.*?\*/|//[^\n]*', '', match.group(1), flags=re.S)
@@ -133,7 +133,7 @@ def output(path, text, write):
     if write:
         path.write_text(text, encoding='utf-8')
     else:
-        assert path.read_text('utf-8') == text, ('current consumer vector mismatch', path.name)
+        assert path.read_text('utf-8', encoding="utf-8") == text, ('current consumer vector mismatch', path.name)
 def semantic_layout(model):
     at=64+12; result={}
     for f,function in enumerate(model['functions']):
@@ -165,7 +165,7 @@ def main():
     model_frame=model_bytes.replace(b'\r\n',b'\n').replace(b'\n',b'\r\n')
     assert hashlib.sha256(model_frame).hexdigest()==MODEL_SHA
     models=json.loads(model_bytes);records=[];headers={}
-    checked=(args.core_root/'src/xir/xxir_checked.h').read_text('utf-8')
+    checked=(args.core_root/'src/xir/xxir_checked.h').read_text('utf-8', encoding="utf-8")
     assert re.search(r'XR_XIR_CHECKED_SCHEMA\s+27u',checked) and re.search(r'XR_XIR_CHECKED_CONTRACT\s+72u',checked)
     for oldsymbol,model in models.items():
         symbol=oldsymbol.replace('71','72')

@@ -41,7 +41,7 @@ GCC_LAYOUTS = {"default": [], "labels16": ["-falign-labels=16"], "labels32": ["-
 
 def build_commands(build: Path) -> tuple[str, str]:
     """The interpreter's compile command and the xray link command."""
-    lines = subprocess.check_output(["ninja", "-C", str(build), "-t", "commands", "xray"], text=True).splitlines()
+    lines = subprocess.check_output(["ninja", "-C", str(build), "-t", "commands", "xray"], text=True, encoding="utf-8", errors="strict").splitlines()
     compile_lines = [line for line in lines if line.endswith("/" + INTERPRETER) and " -c " in line]
     link_lines = [line for line in lines if " -o xray " in line + " " and ARCHIVE in line]
     if len(compile_lines) != 1 or not link_lines:
@@ -53,7 +53,7 @@ def layouts_for(compile_line: str, build: Path) -> dict:
     words = shlex.split(compile_line)
     # Skip launchers such as `cmake -E env` and ccache.
     compiler = next(word for word in words if re.fullmatch(r"(cc|c99|gcc|clang)(-[0-9.]+)?", Path(word).name))
-    version = subprocess.run([compiler, "--version"], cwd=build, capture_output=True, text=True).stdout
+    version = subprocess.run([compiler, "--version"], cwd=build, capture_output=True, text=True, encoding="utf-8", errors="strict").stdout
     return CLANG_LAYOUTS if "clang" in version.lower() else GCC_LAYOUTS
 
 
@@ -85,7 +85,7 @@ def discarded_share(binary: Path, program: Path, trace: Path) -> float | None:
         return None
     exported = subprocess.run(["xcrun", "xctrace", "export", "--input", str(trace), "--xpath",
                                '/trace-toc/run[@number="1"]/data/table[@schema="MetricAggregationForProcess"]'],
-                              capture_output=True, text=True).stdout
+                              capture_output=True, text=True, encoding="utf-8", errors="strict").stdout
     try:
         root = ElementTree.fromstring(exported)
     except ElementTree.ParseError:

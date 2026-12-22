@@ -199,7 +199,7 @@ def read_module(record: dict[str, Any], name: str) -> ProbeModuleEvidence:
 
 def current_source_commit(root: Path) -> str:
     completed = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=str(root), capture_output=True, text=True, check=False
+        ["git", "rev-parse", "HEAD"], cwd=str(root), capture_output=True, text=True, check=False, encoding="utf-8", errors="strict"
     )
     return completed.stdout.strip() if completed.returncode == 0 else ""
 

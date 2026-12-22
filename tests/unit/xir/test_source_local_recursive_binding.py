@@ -22,7 +22,7 @@ def main():
         with stdout.open("xb") as out, stderr.open("xb") as err:
             code = run_child([str(x) for x in command], cwd=output, env=os.environ.copy(), stdout=out, stderr=err, timeout=30)
         records.append(dict(name=name, args=[str(x) for x in command], exit=code))
-        (output / "commands.json").write_text(json.dumps(records, indent=2) + "\n")
+        (output / "commands.json").write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")
         return code, stdout.read_bytes(), stderr.read_bytes()
     demo = args.root / "demos/04-functional/functional.xr"
     code, out, err = run("check", [args.binary, "check", demo])

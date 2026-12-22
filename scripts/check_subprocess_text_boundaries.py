@@ -18,6 +18,8 @@ import sys
 TEXT_ENCODINGS = {"ascii", "utf-8"}
 SUBPROCESS_CALLS = {"run", "Popen", "check_output", "check_call"}
 PATH_TEXT_CALLS = {"read_text", "write_text"}
+# Reading may also accept the byte order mark that some Windows tools write.
+PATH_READ_ENCODINGS = TEXT_ENCODINGS | {"utf-8-sig"}
 
 
 @dataclass(frozen=True)
@@ -56,7 +58,8 @@ def validate_path_text(call: ast.Call, name: str) -> list[str]:
     encoding = literal(keywords.get("encoding"))
     errors = literal(keywords.get("errors"))
     messages: list[str] = []
-    if not isinstance(encoding, str) or encoding.lower() not in TEXT_ENCODINGS:
+    allowed = PATH_READ_ENCODINGS if name == "read_text" else TEXT_ENCODINGS
+    if not isinstance(encoding, str) or encoding.lower() not in allowed:
         messages.append(f"Path.{name} requires literal encoding='ascii' or encoding='utf-8'")
     if errors is not None and errors != "strict":
         messages.append(f"Path.{name} does not permit lossy errors={errors!r}")
@@ -133,6 +136,7 @@ def self_test() -> int:
         "subprocess.run(cmd, text=True, encoding='utf-8', errors='strict')",
         "subprocess.Popen(cmd, encoding='ascii', errors='strict')",
         "p.read_text(encoding='utf-8')",
+        "p.read_text(encoding='utf-8-sig')",
         "p.write_text('value', encoding='ascii', errors='strict')",
     ]
     rejected = [
@@ -140,6 +144,7 @@ def self_test() -> int:
         "subprocess.run(cmd, encoding='utf-8')",
         "subprocess.run(cmd, text=True, encoding='utf-8', errors='replace')",
         "p.read_text()",
+        "p.write_text('value', encoding='utf-8-sig')",
         "p.write_text('value', encoding='utf-8', errors='ignore')",
     ]
     prefix = "import subprocess\ncmd = ['tool']\np = None\n"

@@ -33,7 +33,7 @@ def run_child(*arguments, structured=True):
         raise TimeoutError("original 290-second rename execution deadline expired")
     result = subprocess.run(
         [*command, *map(str, arguments)], env=environment, capture_output=True,
-        text=True, encoding="utf-8", errors="replace", timeout=min(290, remaining),
+        text=True, encoding="utf-8", errors="strict", timeout=min(290, remaining),
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     if result.returncode:

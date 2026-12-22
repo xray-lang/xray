@@ -26,7 +26,7 @@ def digest(path):
 
 def invoke(folder, label, command, expected=0, stdout=None):
     command = [str(x) for x in command]
-    (folder / (label + '.command.json')).write_text(json.dumps(command, indent=2) + '\n')
+    (folder / (label + '.command.json')).write_text(json.dumps(command, indent=2) + '\n', encoding="utf-8")
     start = time.perf_counter_ns()
     p = subprocess.run(command, cwd=folder, stdout=stdout or subprocess.PIPE,
                        stderr=subprocess.PIPE, timeout=900)
@@ -35,8 +35,8 @@ def invoke(folder, label, command, expected=0, stdout=None):
               'formal_performance': False}
     for suffix, data in (('stdout', p.stdout or b''), ('stderr', p.stderr)):
         (folder / (label + '.' + suffix)).write_bytes(data)
-    (folder / (label + '.exit')).write_text(str(p.returncode))
-    (folder / (label + '.result.json')).write_text(json.dumps(record, indent=2) + '\n')
+    (folder / (label + '.exit')).write_text(str(p.returncode), encoding="utf-8")
+    (folder / (label + '.result.json')).write_text(json.dumps(record, indent=2) + '\n', encoding="utf-8")
     assert p.returncode == expected, (label, record, folder)
     return p, record
 
@@ -327,7 +327,7 @@ def main():
     identity.update(status='PASS_READINESS_NOT_FORMAL_PERFORMANCE', cases=len(records),
                     modes=list(MODES), results=records, usageCases=len(usage), usageResults=usage,
                     fullOriginalWorkloads='NOT_RUN_QUICK_GATE')
-    (root / 'result.json').write_text(json.dumps(identity, indent=2) + '\n')
+    (root / 'result.json').write_text(json.dumps(identity, indent=2) + '\n', encoding="utf-8")
     print('source pipeline readiness PASS: ' + str(root), flush=True)
 
 

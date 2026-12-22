@@ -14,7 +14,7 @@ def throw_sites(Client,args):
         return ''.join(item['body']['output'] for item in client.events
             if item['event']=='output' and item['body']['category']=='stdout')
     def marker(name):
-        lines=[number for number,line in enumerate(args.fixture.read_text(encoding='utf8').splitlines(),1)
+        lines=[number for number,line in enumerate(args.fixture.read_text(encoding="utf-8").splitlines(),1)
             if 'THROW_SITE: '+name in line]
         assert len(lines)==1,(name,lines)
         return lines[0]
@@ -73,4 +73,4 @@ def throw_sites(Client,args):
         record['messages']=client.transcript;record['process_exit']=client.process.returncode
         if args.transcript:
             args.transcript.parent.mkdir(parents=True,exist_ok=True)
-            args.transcript.write_text(json.dumps(record,ensure_ascii=False,indent=2)+'\n',encoding='utf8')
+            args.transcript.write_text(json.dumps(record,ensure_ascii=False,indent=2)+'\n',encoding="utf-8")

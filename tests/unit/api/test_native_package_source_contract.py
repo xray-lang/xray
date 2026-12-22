@@ -44,7 +44,7 @@ def check(xray, root, source, diagnostic=''):
     entry = root / 'main.xr'
     entry.write_text(source, encoding='utf-8')
     result = subprocess.run([xray, 'check', str(entry)], capture_output=True,
-                            encoding='utf-8', timeout=30)
+                            encoding='utf-8', timeout=30, errors="strict")
     assert (result.returncode == 0) == (not diagnostic), result.stderr
     assert diagnostic in result.stderr, result.stderr
 

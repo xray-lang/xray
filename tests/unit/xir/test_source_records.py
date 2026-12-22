@@ -48,7 +48,7 @@ def main():
         stdout=out/(name+'.stdout');stderr=out/(name+'.stderr')
         with stdout.open('xb') as o,stderr.open('xb') as e:
             code=run_child([str(x) for x in argv],cwd=out,env=os.environ.copy(),stdout=o,stderr=e,timeout=30)
-        commands.append(dict(name=name,args=[str(x) for x in argv],exit=code));(out/'commands.json').write_text(json.dumps(commands,indent=2)+'\n')
+        commands.append(dict(name=name,args=[str(x) for x in argv],exit=code));(out/'commands.json').write_text(json.dumps(commands,indent=2)+'\n', encoding="utf-8")
         return code,stdout.read_bytes(),stderr.read_bytes()
     cases=[]
     for n in ['README.md','README_CN.md']:

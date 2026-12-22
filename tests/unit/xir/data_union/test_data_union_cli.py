@@ -67,7 +67,7 @@ def main():
             path = folder / f"{name}.xr"
             path.write_text(source, encoding="utf-8")
             checked = subprocess.run([str(args.binary), "check", str(path)], cwd=args.root,
-                                     env=env, capture_output=True, text=True, encoding="utf-8", timeout=30)
+                                     env=env, capture_output=True, text=True, encoding="utf-8", timeout=30, errors="strict")
             assert (checked.returncode == 0) == accepted, (name, checked.returncode, checked.stdout, checked.stderr)
             assert not message or message in checked.stderr, (name, message, checked.stderr)
         path = folder / "path_array.xr"

@@ -17,7 +17,7 @@ def invoke(binary: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         check=False,
-        timeout=30,
+        timeout=30, encoding="utf-8", errors="strict",
     )
 
 

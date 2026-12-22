@@ -817,7 +817,7 @@ def select(changed: Sequence[str], inventory: Dict[str, TestCase], roots: Roots,
 def read_cmake_cache(build: Path) -> Dict[str, Tuple[str, str]]:
     cache: Dict[str, Tuple[str, str]] = {}
     path = build / "CMakeCache.txt"
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for line in path.read_bytes().decode("utf-8", errors="replace").splitlines():
         if not line or line.startswith(("#", "//")):
             continue
         head, separator, value = line.partition("=")
@@ -909,7 +909,7 @@ class Tree:
             return names
 
         commands = self.build / "compile_commands.json"
-        text = commands.read_text(encoding="utf-8", errors="replace") if commands.is_file() else None
+        text = commands.read_bytes().decode("utf-8", errors="replace") if commands.is_file() else None
         return ReferenceIndex(self.roots, self.inventory, self.graph, tests_from_artifacts, text)
 
     def refresh(self) -> "Tree":

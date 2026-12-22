@@ -4,17 +4,17 @@ import json
 from pathlib import Path
 
 root = Path(__file__).parent / "fixtures"
-for name, digest in json.loads((root / "sha256.json").read_text()).items():
+for name, digest in json.loads((root / "sha256.json").read_text(encoding="utf-8")).items():
     assert hashlib.sha256((root / name).read_bytes()).hexdigest() == digest, name
 for name, count in (("msvc", 229), ("clang", 182), ("zig", 182), ("msvc-link", 35)):
-    rows = (root / (name + ".expected")).read_text(encoding="utf8").splitlines()
+    rows = (root / (name + ".expected")).read_text(encoding="utf-8").splitlines()
     assert len(rows) == count, name
     for row in rows:
         kind, offset, path = row.split("\t", 2)
         assert kind in ("0", "1", "2") and int(offset) >= 0 and path
 for name, count in (("msvc-fullpath", 12), ("clang-fullpath", 12),
                     ("zig-fullpath", 12), ("unicode-fullpath", 6)):
-    rows = (root / (name + ".expected")).read_text(encoding="utf8").splitlines()
+    rows = (root / (name + ".expected")).read_text(encoding="utf-8").splitlines()
     assert len(rows) == count, name
     expected = bytearray(b"\xff\xfe")
     for row in rows:

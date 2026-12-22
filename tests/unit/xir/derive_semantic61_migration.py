@@ -11,7 +11,7 @@ def semantic61_packet(previous):
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path);args=parser.parse_args()
     directory=Path(__file__).parent;root=directory.parents[2]
-    history=json.loads((directory/'semantic60_packet_history.json').read_text(encoding='utf8'))
+    history=json.loads((directory/'semantic60_packet_history.json').read_text(encoding="utf-8"))
     assert (history['wire'],history['semantic'])==(23,60) and len(history['packets'])==23
     expression=re.compile(r'(?:static\s+)?const\s+uint8_t\s+(\w+)\s*\[[^\]]*\]\s*=\s*\{(.*?)\};',re.S)
     if args.output:args.output.mkdir(parents=True,exist_ok=True)
@@ -20,7 +20,7 @@ def main():
         assert len(old)==row['length'] and hashlib.sha256(old).hexdigest()==row['old60_sha256']
         assert hashlib.sha256(old[64:]).hexdigest()==row['body_sha256']
         assert current[64:]==old[64:] and hashlib.sha256(current).hexdigest()==row['current61_sha256']
-        match=next(m for m in expression.finditer((root/row['path']).read_text(encoding='utf8')) if m[1]==row['name'])
+        match=next(m for m in expression.finditer((root/row['path']).read_text(encoding="utf-8")) if m[1]==row['name'])
         from derive_tuple62_migration import tuple62_packet
         from derive_tuple63_migration import tuple63_packet
         assert bytes(int(v,16) for v in re.findall(r'0x([0-9a-fA-F]{2})\b',match[2]))==tuple63_packet(tuple62_packet(current))

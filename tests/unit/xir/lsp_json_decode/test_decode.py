@@ -5,11 +5,11 @@ identity=hashlib.sha256(exe.read_bytes()).hexdigest()
 if mode=='--before':
     controls=[('--array-before','BUG decode-array partial=1 count=0 leaked=1 raw_cleanup_only=1'),('--status-before','BUG decode-status OOM_and_invalid_NULL=1 physical0/0'),('--unicode-before','BUG decode-unicode raw_invalid_accepted=2 physical0/0')]
     for argument,expected in controls:
-        r=subprocess.run([str(exe),argument],capture_output=True,text=True,encoding='utf-8',timeout=25)
+        r=subprocess.run([str(exe),argument],capture_output=True,text=True,encoding='utf-8',timeout=25, errors="strict")
         assert r.returncode==1 and r.stdout.strip()==expected and not r.stderr,(r.returncode,r.stdout,r.stderr)
         print(r.stdout,end='')
 else:
-    r=subprocess.run([str(exe),mode],capture_output=True,text=True,encoding='utf-8',timeout=25)
+    r=subprocess.run([str(exe),mode],capture_output=True,text=True,encoding='utf-8',timeout=25, errors="strict")
     print(r.stdout,end='');print(r.stderr,end='',file=sys.stderr);assert r.returncode==0,(r.returncode,r.stdout,r.stderr)
     rows=[json.loads(line) for line in r.stdout.splitlines() if line.startswith('{')]
     assert len(rows)==11 and [m['case'] for m in rows]==list(range(11))

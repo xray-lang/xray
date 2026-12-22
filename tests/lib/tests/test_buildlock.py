@@ -76,7 +76,7 @@ class BuildTreeLockTest(unittest.TestCase):
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
-                    text=True) as child:
+                    text=True, encoding="utf-8", errors="strict") as child:
                 try:
                     assert child.stdout is not None
                     self.assertEqual(child.stdout.readline().strip(), "held")

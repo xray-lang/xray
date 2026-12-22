@@ -99,7 +99,7 @@ def capture(source, build, folder, head, host, cmake, ctest, jobs, label):
         if status not in accepted:
             detail = ""
             try:
-                detail = " | ".join(stderr.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-12:])
+                detail = " | ".join(stderr.read_bytes().decode("utf-8", errors="replace").strip().splitlines()[-12:])
             except OSError:
                 pass
             raise RuntimeError(f"{label} {name} returned {status} at {head}"

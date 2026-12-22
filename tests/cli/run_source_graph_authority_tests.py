@@ -36,7 +36,7 @@ def invoke(
         stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
-        errors="replace",
+        errors="strict",
         check=False,
     )
 

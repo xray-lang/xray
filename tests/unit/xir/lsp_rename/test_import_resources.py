@@ -31,7 +31,7 @@ def run(*arguments, serial=False):
         raise TimeoutError("290-second import resource execution deadline expired")
     result = subprocess.run(
         [*command, *map(str, arguments)], env=environment,
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        capture_output=True, text=True, encoding="utf-8", errors="strict",
         timeout=min(290, remaining),
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )

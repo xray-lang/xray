@@ -33,7 +33,7 @@ class TraceOracleTests(unittest.TestCase):
         (self.root / "traces.json").write_text(json.dumps(self.catalog), encoding="utf-8")
 
     def load(self, cases=None):
-        (self.root / "cases.json").write_text(json.dumps({"schema": 1, "cases": cases or [self.case, self.native]}))
+        (self.root / "cases.json").write_text(json.dumps({"schema": 1, "cases": cases or [self.case, self.native]}), encoding="utf-8")
         return smoke.load_cases(self.root / "cases.json", self.root, {self.source.path: self.source})
 
     def rows(self, outputs):
@@ -159,7 +159,7 @@ class ChannelOracleTests(unittest.TestCase):
         return ("\n".join(self.prefix + [f"worker-{w}: processed job {j}" for w, j in jobs] + self.suffix) + "\n").encode()
 
     def load(self):
-        (self.root / "cases.json").write_text(json.dumps({"schema": 1, "cases": [self.case, self.native]}))
+        (self.root / "cases.json").write_text(json.dumps({"schema": 1, "cases": [self.case, self.native]}), encoding="utf-8")
         return smoke.load_cases(self.root / "cases.json", self.root, {CHANNELS: smoke.Source(CHANNELS, "demos", "run")})
 
     def test_accepts_one_worker_and_reachable_cross_worker_reordering(self):

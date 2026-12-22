@@ -37,7 +37,7 @@ def main():
         filename='xir_library_string75_goldens.h' if family=='library_string' else 'xir_defaults75_golden_bytes.h'
         macros=[]
         if family=='library_string':
-            prior=(source/'xir_library_string72_goldens.h').read_text('utf-8')
+            prior=(source/'xir_library_string72_goldens.h').read_text('utf-8', encoding="utf-8")
             macros=[(name.replace('72','75'),int(value)) for name,value in re.findall(r'#define (LIBRARY_STRING72_\w+) (\d+)u',prior)]
         utility.header(output/filename,filename.upper().replace('.','_'),rows,args.write,macros)
     print(json.dumps(dict(status='INDEPENDENT_COMPLETE_FIELDS_ONLY',retired72_reproduced=True,product_writer_used=False,records=records),indent=2))

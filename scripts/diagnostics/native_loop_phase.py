@@ -34,7 +34,7 @@ args.output.mkdir(parents=True)
 HERE = Path(__file__).resolve().parent
 def verify_checkout(root, product_ref, identity):
     def git(*arguments):
-        return subprocess.check_output(['git', '-C', str(root), *arguments], text=True).strip()
+        return subprocess.check_output(['git', '-C', str(root), *arguments], text=True, encoding="utf-8", errors="strict").strip()
     reference = git('rev-parse', product_ref)
     actual = git('rev-parse', 'HEAD')
     assert not git('status', '--porcelain=v1'), 'Checkout must be clean'
@@ -514,6 +514,6 @@ except BaseException as error:
     report.update(state='FAIL', error=str(error), error_type=type(error).__name__)
     raise
 finally:
-    report['leases'] = [json.loads(lease.path.read_text()) for lease in held_leases]
+    report['leases'] = [json.loads(lease.path.read_text(encoding="utf-8")) for lease in held_leases]
     save()
 print(json.dumps({'state': report.get('state'), 'samples': len(report['samples']), 'output': str(args.output)}))

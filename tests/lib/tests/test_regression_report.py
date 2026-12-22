@@ -62,7 +62,7 @@ class RegressionReportTests(unittest.TestCase):
             root = Path(directory)
             case = root / "tests/regression/one.xr"
             case.parent.mkdir(parents=True)
-            case.write_text("@test fn sample() {}\n")
+            case.write_text("@test fn sample() {}\n", encoding="utf-8")
             for code, timed_out, expected in [(0, False, "PASS"), (1, False, "FAIL"),
                                                (-11, False, "CRASH"),
                                                (-9, True, "TIMEOUT"),

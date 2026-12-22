@@ -106,6 +106,10 @@ PUBLIC_BLOCKING_CATEGORIES = {
 }
 
 
+C_SUFFIXES = {".c", ".h", ".inc"}
+C_STRING_RE = re.compile(r'"(?:[^"\\]|\\.)*"')
+
+
 @dataclass(frozen=True)
 class Hit:
     category: str
@@ -188,7 +192,10 @@ def scan_file(root: Path, path: Path) -> list[Hit]:
             hits.append(
                 Hit("INTERNAL_LEGACY_BYTES_NAMING", rel_path, lineno, line.strip())
             )
-        if REMOVED_TYPE_RE.search(line):
+        # In C, only text the program prints or parses names an Xray type. A C
+        # identifier with the same spelling is an ordinary local name.
+        text = " ".join(C_STRING_RE.findall(line)) if path.suffix in C_SUFFIXES else line
+        if REMOVED_TYPE_RE.search(text):
             category = classify_removed_type(root, path, line)
             if category:
                 hits.append(Hit(category, rel_path, lineno, line.strip()))

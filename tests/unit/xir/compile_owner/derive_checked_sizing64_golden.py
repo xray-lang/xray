@@ -45,8 +45,8 @@ def array(source: str, name: str) -> bytes:
 
 def main() -> None:
     directory = Path(__file__).resolve().parent
-    historical = (directory / "checked_sizing_cases.h").read_text()
-    current = (directory / "checked_sizing64_golden.h").read_text()
+    historical = (directory / "checked_sizing_cases.h").read_text(encoding="utf-8")
+    current = (directory / "checked_sizing64_golden.h").read_text(encoding="utf-8")
     rows = [("sizing_golden", "sizing64_golden", b"main"),
             ("sizing_embedded_golden", "sizing64_embedded_golden", b"m\0in"),
             ("sizing_empty_golden", "sizing64_empty_golden", b"")]
@@ -55,7 +55,7 @@ def main() -> None:
             raise AssertionError("historical known-answer vector changed: " + old_name)
         if array(current, new_name) != fixed_program(name, 25, 64, 33):
             raise AssertionError("current independent vector mismatch: " + new_name)
-    current65=(directory / 'checked_sizing65_golden.h').read_text()
+    current65=(directory / 'checked_sizing65_golden.h').read_text(encoding="utf-8")
     for _,old64_name,name in rows:
         new65_name=old64_name.replace('64','65')
         match=re.search(r'static const uint8_t '+new65_name+r'\[\] = \{(.*?)\};',current65,re.S)

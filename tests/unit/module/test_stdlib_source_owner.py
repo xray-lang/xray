@@ -5,7 +5,7 @@ import re
 import subprocess
 import sys
 
-result = subprocess.run([sys.argv[1]], check=True, capture_output=True, text=True, encoding='utf8')
+result = subprocess.run([sys.argv[1]], check=True, capture_output=True, text=True, encoding="utf-8", errors="strict")
 print(result.stdout, end='')
 root = pathlib.Path(sys.argv[2])
 records = re.findall(r'^SOURCE (\w+) (\d+) ([0-9a-f]{64})$', result.stdout, re.M)

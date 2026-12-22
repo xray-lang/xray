@@ -122,8 +122,8 @@ def serve(peer, control, ctx, outcomes):
 def main():
     cli, root, identity = map(lambda path: Path(path).resolve(), sys.argv[1:])
     fixtures = root / "tests/fixtures/lir_cli/http2_request"
-    fixture = (fixtures / "request.xr").read_text(encoding="utf8")
-    fixture += "\n" + (fixtures / "upload.xr").read_text(encoding="utf8") + "\nprint(runtime.liveHandles())\n"
+    fixture = (fixtures / "request.xr").read_text(encoding="utf-8")
+    fixture += "\n" + (fixtures / "upload.xr").read_text(encoding="utf-8") + "\nprint(runtime.liveHandles())\n"
     with TemporaryDirectory(prefix="xray-http2-request-") as tmp, socket.socket() as peer, socket.socket() as control:
         workspace = Path(tmp)
         env = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), SSL_CERT_FILE=str(workspace / "ca.pem"),
@@ -135,7 +135,7 @@ def main():
         ctx.maximum_version = ssl.TLSVersion.TLSv1_2
         program = workspace / "client.xr"
         program.write_text(f"const peerPort = {listen(peer, 30)}\nconst controlPort = {listen(control, 8)}\n" + fixture,
-                           encoding="utf8")
+                           encoding="utf-8")
         exe = workspace / ("client.exe" if os.name == "nt" else "client")
         run_product([cli, "build", "--native", program, "-o", exe], workspace, env)
         confirm_binary(exe)

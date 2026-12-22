@@ -164,7 +164,7 @@ class Lease:
         try:
             with mutex(self.root / "scheduler.lock", self.deadline):
                 sequence_path = self.root / "sequence.json"
-                sequence = (json.loads(sequence_path.read_text())["sequence"]
+                sequence = (json.loads(sequence_path.read_text(encoding="utf-8"))["sequence"]
                             if sequence_path.exists() else 0) + 1
                 save_json(sequence_path, {"sequence": sequence})
                 self.path = self.root / "requests" / f"{sequence:020d}-{uuid.uuid4().hex}.json"

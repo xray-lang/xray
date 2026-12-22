@@ -124,13 +124,14 @@ typedef struct {
                  str(source), "-o", str(executable)]
             )
             result = subprocess.run(
-                [compiler, *flags], cwd=root, capture_output=True, text=True,
-                encoding="utf-8", errors="replace", env={**os.environ, "VSLANG": "1033"}, timeout=60
+                [compiler, *flags], cwd=root, capture_output=True,
+                env={**os.environ, "VSLANG": "1033"}, timeout=60
             )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(result.returncode, 0,
+                             (result.stdout + result.stderr).decode("utf-8", errors="replace"))
             result = subprocess.run(
                 [str(executable)], capture_output=True, text=True,
-                encoding="utf-8", errors="replace", timeout=10
+                encoding="utf-8", errors="strict", timeout=10
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 

@@ -24,4 +24,4 @@ def extract(signature):
 names=["static void send_protocol_message(","static void send_error(","static void handle_json_frame("]
 parts=[extract(n) for n in names];out.parent.mkdir(parents=True,exist_ok=True)
 out.write_text("\n\n".join(parts)+"\n",encoding="utf-8",newline="\n")
-(out.parent/"byte-source.json").write_text(json.dumps(dict(source=str(source.resolve()),sha256=hashlib.sha256(source.read_bytes()).hexdigest(),functions=[dict(signature=n,sha256=hashlib.sha256(p.encode()).hexdigest()) for n,p in zip(names,parts)]),indent=2)+"\n",newline="\n")
+(out.parent/"byte-source.json").write_text(json.dumps(dict(source=str(source.resolve()),sha256=hashlib.sha256(source.read_bytes()).hexdigest(),functions=[dict(signature=n,sha256=hashlib.sha256(p.encode()).hexdigest()) for n,p in zip(names,parts)]),indent=2)+"\n",newline="\n", encoding="utf-8")

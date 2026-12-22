@@ -13,7 +13,7 @@ assert not entry.exists()
 image_before = hashlib.sha256(exe.read_bytes()).hexdigest()
 result = subprocess.run([str(exe), entry.as_uri(), entry.as_uri(), entry.as_uri(), "--synthetic-required"],
     env=dict(os.environ, XRAY_STDLIB_PATH=str(stdlib)), capture_output=True, text=True, encoding="utf-8",
-    errors="replace", timeout=25, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    errors="strict", timeout=25, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 sys.stdout.write(result.stdout)
 sys.stderr.write(result.stderr)
 assert hashlib.sha256(exe.read_bytes()).hexdigest() == image_before

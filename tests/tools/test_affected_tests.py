@@ -381,7 +381,7 @@ class BaselineLayoutTests(unittest.TestCase):
         git("add", "-A")
         git("commit", "-q", "-m", "base")
         commit = subprocess.run(["git", "-C", str(main), "rev-parse", "HEAD"], check=True,
-                                capture_output=True, text=True).stdout.strip()
+                                capture_output=True, text=True, encoding="utf-8", errors="strict").stdout.strip()
         worktree = main / "wt"
         git("worktree", "add", "-q", "--detach", str(worktree), commit)
         candidate = _candidate(worktree, worktree / "build")
@@ -460,7 +460,7 @@ class FixtureRepositoryTest(unittest.TestCase):
                           "-c", "commit.gpgsign=false", *args])
 
     def run_checked(self, argv):
-        result = subprocess.run(argv, capture_output=True, text=True)
+        result = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="strict")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
 
@@ -468,7 +468,7 @@ class FixtureRepositoryTest(unittest.TestCase):
         env = dict(os.environ, XR_BUILD_LOCK_TIMEOUT="60")
         return subprocess.run([sys.executable, str(SELECTOR), "--build", str(self.build),
                                "--base", "base", *args],
-                              capture_output=True, text=True, env=env)
+                              capture_output=True, text=True, env=env, encoding="utf-8", errors="strict")
 
     def selection(self):
         result = self.selector("--json")

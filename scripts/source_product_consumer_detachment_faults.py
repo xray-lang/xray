@@ -71,7 +71,7 @@ def main() -> None:
                 process.kill()
                 code = process.wait()
                 timed_out = True
-        output = log.read_text(encoding="utf-8", errors="replace")
+        output = log.read_bytes().decode("utf-8", errors="replace")
         result = {"shard":index, "argv":command, "returncode":code, "timed_out":timed_out,
                   "pid":process.pid, "started_at":shard_started, "elapsed_seconds":time.monotonic()-shard_clock,
                   "log_sha256":digest(log), "ordinals":[int(value) for value in ORDINAL.findall(output)],

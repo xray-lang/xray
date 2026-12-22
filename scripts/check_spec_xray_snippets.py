@@ -397,8 +397,8 @@ def main(argv=None):
     report["platform"] = platform.platform()
     report["compiler_sha256"] = hashlib.sha256(args.xray.read_bytes()).hexdigest() if args.xray.is_file() else None
     try:
-        revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=cwd, capture_output=True, text=True, timeout=10)
-        dirty = subprocess.run(["git", "status", "--porcelain"], cwd=cwd, capture_output=True, text=True, timeout=10)
+        revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=cwd, capture_output=True, text=True, timeout=10, encoding="utf-8", errors="strict")
+        dirty = subprocess.run(["git", "status", "--porcelain"], cwd=cwd, capture_output=True, text=True, timeout=10, encoding="utf-8", errors="strict")
         report["source_revision"] = revision.stdout.strip() if revision.returncode == 0 else None
         report["source_dirty"] = bool(dirty.stdout) if dirty.returncode == 0 else None
     except (OSError, subprocess.TimeoutExpired):

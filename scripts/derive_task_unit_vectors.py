@@ -8,7 +8,7 @@ import struct
 ROOT = Path(__file__).resolve().parents[1]
 TEST = ROOT / "tests/unit/xir"
 def historical(path, name, contract=66):
-    source = path.read_text()
+    source = path.read_text(encoding="utf-8")
     match = re.search(r"static const uint8_t " + name + r"\[\] = \{(.*?)\};", source, re.S)
     assert match
     packet = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]{2})", match.group(1)))
@@ -37,7 +37,7 @@ def header(path, name, packet):
     lines = ["/* Independent named Checked 25/69 roles; complete prior packets remain separate. */",
              "static const uint8_t " + name + "[] = {"]
     lines += ["    " + ",".join("0x%02x" % b for b in packet[i:i+20]) + "," for i in range(0, len(packet), 20)]
-    path.write_text("\n".join(lines + ["};", ""]))
+    path.write_text("\n".join(lines + ["};", ""]), encoding="utf-8")
 
 old_go = historical(TEST / "xir_task_go66_golden.h", "task_go66_golden")
 old_types = historical(TEST / "xir_task_types66_golden.h", "task_types66_golden")
@@ -74,7 +74,7 @@ for name, packet in old_bad.items():
     assert previous68 == frame(packet[64:], 68)
     temporary = TEST / (".task_go69_" + name)
     header(temporary, "task_go69_" + name, frame(packet[64:], 69))
-    with (TEST / "xir_task_go69_golden.h").open("a") as destination: destination.write(temporary.read_text())
+    with (TEST / "xir_task_go69_golden.h").open("a") as destination: destination.write(temporary.read_text(encoding="utf-8"))
     temporary.unlink()
 rows = [dict(role="existing_go_same_body", old_sha256=hashlib.sha256(old_go).hexdigest(),
              current_sha256=hashlib.sha256(current_go).hexdigest(), body_sha256=hashlib.sha256(old_go[64:]).hexdigest(),

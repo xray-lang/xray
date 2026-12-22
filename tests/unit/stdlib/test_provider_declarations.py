@@ -55,7 +55,7 @@ class ProviderDeclarationTests(unittest.TestCase):
         self.assertEqual(expected_symbols, {
             row["symbol"] for row in inventory["leaves"] if row["admitted"]
         })
-        generated = json.loads((ROOT / "stdlib/provider_inventory.generated.json").read_text())
+        generated = json.loads((ROOT / "stdlib/provider_inventory.generated.json").read_text(encoding="utf-8"))
         self.assertEqual(json.loads(json.dumps(inventory)), generated)
 
     def test_every_fact_is_explicit_and_unknown_facts_are_rejected(self):

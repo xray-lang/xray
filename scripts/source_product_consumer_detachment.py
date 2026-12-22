@@ -72,7 +72,7 @@ def main() -> None:
     passed = not record["returncode"] and not record["remaining_private_sources"] and not record["changed_originals"] and not record["binary_changed"]
     record["status"] = "PASS" if passed else "FAIL"
     (owned / "result.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-    print((owned / "consumer.log").read_text(encoding="utf-8", errors="replace"), end="")
+    print((owned / "consumer.log").read_bytes().decode("utf-8", errors="replace"), end="")
     print(json.dumps({"status": record["status"], "case": args.case, "check": args.check,
                       "sources_deleted": len(before)-len(record["remaining_private_sources"]), "evidence": str(owned)}))
     if not passed:

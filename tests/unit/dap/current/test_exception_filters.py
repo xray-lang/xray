@@ -3,7 +3,7 @@ import hashlib,json
 
 def exception_filters(Client,args):
     digest=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
-    text=args.fixture.read_text(encoding='utf8')
+    text=args.fixture.read_text(encoding="utf-8")
     def line(marker):
         matches=[n for n,t in enumerate(text.splitlines(),1) if 'FILTER_SITE: '+marker in t]
         assert len(matches)==1,(marker,matches)
@@ -45,6 +45,6 @@ def exception_filters(Client,args):
             if client.process.poll() is None:client.process.kill();client.process.wait(timeout=20)
             if args.transcript:
                 args.transcript.parent.mkdir(parents=True,exist_ok=True)
-                args.transcript.write_text(json.dumps(record,ensure_ascii=False,indent=2)+'\n',encoding='utf8')
+                args.transcript.write_text(json.dumps(record,ensure_ascii=False,indent=2)+'\n',encoding="utf-8")
     assert digest(args.xray)==record['binary_sha256'] and digest(args.fixture)==record['fixture_sha256']
     print('Real '+args.transport+':6 exception policies, root/Task local handlers and escapes, captured modes and original output/termination PASS')

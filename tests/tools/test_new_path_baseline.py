@@ -444,7 +444,7 @@ class StringBaselineTests(unittest.TestCase):
             result = subprocess.run(
                 [sys.executable, str(ROOT / "scripts/new_path_baseline.py"), "--root", str(ROOT),
                  "--work", str(work), "--samples", "6", "--merge-string-gate-shards", str(receipt)],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, timeout=30, encoding="utf-8", errors="strict",
             )
             message = "missing Windows hostname in String gate shard 1"
             self.assertEqual(result.returncode, 1)

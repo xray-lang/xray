@@ -46,7 +46,7 @@ def main():
         label = mode + '-' + order
         (args.logs / (label + '.stdout')).write_bytes(output)
         (args.logs / (label + '.stderr')).write_bytes(result.stderr)
-        (args.logs / (label + '.exit')).write_text(str(result.returncode))
+        (args.logs / (label + '.exit')).write_text(str(result.returncode), encoding="utf-8")
         if mode == 'host-ok':
             assert (result.returncode, output, result.stderr) == (0, b'cleanup\n', b''), (label, result)
             return

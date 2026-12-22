@@ -18,7 +18,7 @@ def run(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
         stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
-        errors="replace",
+        errors="strict",
         timeout=120,
         check=False,
     )

@@ -205,7 +205,7 @@ def main():
         source = root / (name + '.c')
         product = root / (name + ('.exe' if os.name == 'nt' else ''))
         run([args.driver.resolve(), 'pod' if name == 'pod' else 'managed', generated], root)
-        facts = json.loads(generated.with_suffix('.c.json').read_text())
+        facts = json.loads(generated.with_suffix('.c.json').read_text(encoding="utf-8"))
         definitions = ''
         for group in ('copies', 'loop', 'exit'):
             for i, home in enumerate(facts[group]):

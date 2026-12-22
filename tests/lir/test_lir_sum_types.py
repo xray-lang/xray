@@ -28,7 +28,7 @@ def run_case(args, source, expected, tag):
     emitted = run("emit", [args.source_driver, source, generated])
     assert emitted.returncode == 0, (folder, emitted.stderr)
     if getattr(args, "c_contains", None) or getattr(args, "c_absent", None):
-        text = generated.read_text(encoding="utf-8", errors="replace")
+        text = generated.read_bytes().decode("utf-8", errors="replace")
         for needle in filter(None, (getattr(args, "c_contains", None) or "").split(",")):
             assert needle in text, (folder, "emitted C lost " + needle)
         for needle in filter(None, (getattr(args, "c_absent", None) or "").split(",")):

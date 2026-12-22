@@ -354,7 +354,7 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
                 stdlibgen.validate_provider_source_owners(root, [process])
             source = root / "stdlib/os/os.xr"
             source.parent.mkdir(parents=True)
-            source.write_text("export fn getpid() -> i64 { return __getpid() }\n")
+            source.write_text("export fn getpid() -> i64 { return __getpid() }\n", encoding="utf-8")
             stdlibgen.validate_provider_source_owners(root, [process])
             foreign = dataclasses.replace(process, module="unrelated")
             with self.assertRaisesRegex(SystemExit, "requires canonical source module"):

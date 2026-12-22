@@ -402,17 +402,17 @@ def libraries(build):
 
 def link_generated(args, root, c_file, exe):
     """Link one LIR C file with the native runtime; returns compiler stderr."""
-    text = c_file.read_text(errors="replace")
+    text = c_file.read_bytes().decode("utf-8", errors="replace")
     match = re.search(r"(\w+) xray_lir_entry\(void\)", text)
     result = match.group(1) if match else "int64_t"
     adapter = c_file.with_suffix(".main.c")
-    adapter.write_text(ADAPTER.format(result=result))
+    adapter.write_text(ADAPTER.format(result=result), encoding="utf-8")
     strip = ["-Wl,-dead_strip", "-Wl,-w"] if platform.system() == "Darwin" else ["-Wl,--gc-sections"]
     system = [] if platform.system() == "Darwin" else ["-lm", "-lpthread", "-ldl"]
     command = [args.cc, "-std=c11", "-O2", "-ffp-contract=off", f"-I{root}/include", f"-I{args.build}",
                f"-I{args.build}/include", *strip, str(c_file), str(adapter),
                *libraries(args.build), *system, "-o", str(exe)]
-    done = subprocess.run(command, capture_output=True, text=True)
+    done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="strict")
     return "" if done.returncode == 0 else done.stderr[-400:]
 
 
@@ -619,7 +619,7 @@ def string_native_toolchain(root, build, compiler):
             raise ValueError(f"missing the MSVC linker {linker}")
         toolchain["linker"] = str(linker)
     elif toolchain["system"] == "Darwin":
-        toolchain["sysroot"] = subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
+        toolchain["sysroot"] = subprocess.check_output(["xcrun", "--show-sdk-path"], text=True, encoding="utf-8", errors="strict").strip()
         toolchain["arch"] = platform.machine()
     return toolchain
 
@@ -794,14 +794,14 @@ def bench_programs(args, root):
             continue
         stem = re.sub(r"\W", "_", label)
         xr_path, c_path, py_path = work / f"{stem}.xr", work / f"{stem}_ref.c", work / f"{stem}.py"
-        xr_path.write_text(xr)
-        c_path.write_text(c)
-        py_path.write_text(py)
+        xr_path.write_text(xr, encoding="utf-8")
+        c_path.write_text(c, encoding="utf-8")
+        py_path.write_text(py, encoding="utf-8")
         row = {"LIR VM": [str(vm), str(xr_path), "--stdlib", str(stdlib)],
                "CPython": [str(args.python), str(py_path)]}
         if args.lua:
             lua_path = work / f"{stem}.lua"
-            lua_path.write_text(lua)
+            lua_path.write_text(lua, encoding="utf-8")
             row["Lua"] = [str(args.lua), str(lua_path)]
         if not args.no_native:
             ref = work / f"{stem}_ref{EXE}"
@@ -828,7 +828,7 @@ def bench_programs(args, root):
             continue
         stem = re.sub(r"\W", "_", label)
         path = work / f"{stem}.xr"
-        path.write_text(text)
+        path.write_text(text, encoding="utf-8")
         engines[label] = {"LIR VM": [str(vm), str(path), "--stdlib", str(stdlib)]}
         if args.include_carrier:
             engines[label]["current VM"] = [str(xray), "run", str(path)]
@@ -1395,7 +1395,7 @@ def main():
         if args.gate_string or args.string_gate_shard is not None or args.samples < STRING_GATE_MIN_BLOCKS:
             parser.error(f"--merge-string-gate-shards requires at least {STRING_GATE_MIN_BLOCKS} matched blocks "
                          "and no measurement")
-        commit = subprocess.check_output(["git", "-C", str(args.root), "rev-parse", "HEAD"], text=True).strip()
+        commit = subprocess.check_output(["git", "-C", str(args.root), "rev-parse", "HEAD"], text=True, encoding="utf-8", errors="strict").strip()
         try:
             receipts = [json.loads(path.read_text(encoding="utf-8")) for path in args.merge_string_gate_shards]
             gate = merged_string_gate(receipts, commit, args.samples, string_code_offsets(args.string_code_offsets))
@@ -1433,13 +1433,13 @@ def main():
     args.string_size = args.string_size or STRING_SIZES
     args.root, args.build, args.work = (p.resolve() for p in (args.root, args.build, args.work))
     args.work.mkdir(parents=True, exist_ok=True)
-    version = subprocess.run([str(tool(args.build, "xray")), "--version", "--json"], capture_output=True, text=True).stdout
+    version = subprocess.run([str(tool(args.build, "xray")), "--version", "--json"], capture_output=True, text=True, encoding="utf-8", errors="strict").stdout
     print("build:", version.strip())
     if args.gate_string:
         identity = json.loads(version)
         git = ["git", "-C", str(args.root)]
-        commit = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
-        changes = subprocess.check_output([*git, "status", "--porcelain", "--untracked-files=no"], text=True)
+        commit = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True, encoding="utf-8", errors="strict").strip()
+        changes = subprocess.check_output([*git, "status", "--porcelain", "--untracked-files=no"], text=True, encoding="utf-8", errors="strict")
         if (changes or identity.get("commit") != commit or identity.get("dirty") is not False or
                 identity.get("buildProfile") != "Release"):
             sys.exit("String performance requires the current commit's clean Release CLI")
@@ -1467,7 +1467,7 @@ def main():
                    for engine in programs.values() for sample in engine.get("sample_records", ())]
         result["string_gate"] = string_performance_gate(samples, args.samples,
                                                         string_code_offsets(args.string_code_offsets))
-    (args.work / "baseline.json").write_text(json.dumps(result, ensure_ascii=False, indent=1))
+    (args.work / "baseline.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     print("\nfull result:", args.work / "baseline.json")
     if args.compile_scale and result["compile_scale"]["sample_gate"] != "PASS":
         raise SystemExit(1)

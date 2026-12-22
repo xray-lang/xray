@@ -27,4 +27,4 @@ parts=[extract(n) for n in names];out.parent.mkdir(parents=True,exist_ok=True)
 body="\n\n".join(parts)+"\n"
 if before:body="#define xlsp_schedule_diagnostics before_xlsp_schedule_diagnostics\n"+body+"#undef xlsp_schedule_diagnostics\n"
 out.write_text(body,encoding="utf-8",newline="\n")
-(out.parent/("before-source.json" if before else "queue-source.json")).write_text(json.dumps(dict(source=str(source.resolve()),sha256=hashlib.sha256(source.read_bytes()).hexdigest(),functions=[dict(signature=n,sha256=hashlib.sha256(p.encode()).hexdigest()) for n,p in zip(names,parts)]),indent=2)+"\n",newline="\n")
+(out.parent/("before-source.json" if before else "queue-source.json")).write_text(json.dumps(dict(source=str(source.resolve()),sha256=hashlib.sha256(source.read_bytes()).hexdigest(),functions=[dict(signature=n,sha256=hashlib.sha256(p.encode()).hexdigest()) for n,p in zip(names,parts)]),indent=2)+"\n",newline="\n", encoding="utf-8")

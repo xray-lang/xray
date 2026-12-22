@@ -39,7 +39,7 @@ MSVC_LEAF_C = b'''static int64_t fixture_double(int64_t value) {
 
 
 def run(argv, env=None):
-    return subprocess.run(argv, capture_output=True, encoding='utf-8', timeout=30, env=env)
+    return subprocess.run(argv, capture_output=True, encoding='utf-8', timeout=30, env=env, errors="strict")
 
 
 def write_bridge(bridge, source):
@@ -246,23 +246,23 @@ def main():
             write_package(root, NATIVE_C, vm=package_vm,
                           host=host if target_vm else None, target_vm=target_vm)
             check = subprocess.run([xray, 'check', str(entry)], capture_output=True,
-                                   encoding='utf-8', timeout=30)
+                                   encoding='utf-8', timeout=30, errors="strict")
             assert check.returncode == 0, check.stderr
             result = subprocess.run([xray, 'run', str(entry)], capture_output=True,
-                                    encoding='utf-8', timeout=30)
+                                    encoding='utf-8', timeout=30, errors="strict")
             assert result.returncode != 0 and not result.stdout, result.stdout + result.stderr
             assert result.stderr and expected in result.stderr.splitlines()[0], result.stderr
 
         entry.write_text(declaration('safe ') + 'print(19)\n', encoding='utf-8')
         write_package(root, NATIVE_C)
         result = subprocess.run([xray, 'run', str(entry)], capture_output=True,
-                                encoding='utf-8', timeout=30)
+                                encoding='utf-8', timeout=30, errors="strict")
         assert result.returncode == 0 and result.stdout == '19\n', result.stdout + result.stderr
 
         write_package(root, NATIVE_C, vm='verified-dynamic')
         entry.write_text(MAIN_TASK, encoding='utf-8')
         result = subprocess.run([checked_driver, str(entry)], capture_output=True,
-                                encoding='utf-8', timeout=30)
+                                encoding='utf-8', timeout=30, errors="strict")
         assert result.returncode == 0 and result.stdout == '-42\n' and not result.stderr, (
             result.stdout + result.stderr)
         if host == 'aarch64-apple-darwin':

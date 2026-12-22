@@ -107,7 +107,7 @@ int xray_header_values(void) {
         witness_command = [compiler, *flags, *native_c11_options(compiler, driver='gnu'),
                            '-I' + str(include), '-c', witness, '-o', object_file]
     compiled = subprocess.run(witness_command, cwd=logs, capture_output=True, timeout=30)
-    (logs / 'header-values.compile.json').write_text(json.dumps([str(x) for x in witness_command], indent=2))
+    (logs / 'header-values.compile.json').write_text(json.dumps([str(x) for x in witness_command], indent=2), encoding="utf-8")
     (logs / 'header-values.compile.log').write_bytes(compiled.stdout + compiled.stderr)
     assert compiled.returncode == 0, (witness_command, compiled.stdout, compiled.stderr)
     text = ('#include "xray_native_runtime.h"\n'
@@ -207,7 +207,7 @@ def main():
             output = process.stdout
         (args.logs / (label + '.stdout')).write_bytes(output)
         (args.logs / (label + '.stderr')).write_bytes(process.stderr)
-        (args.logs / (label + '.exit')).write_text(str(process.returncode))
+        (args.logs / (label + '.exit')).write_text(str(process.returncode), encoding="utf-8")
         assert b'AFTER_CALL' not in process.stderr and b'EXIT_CALLBACK' not in process.stderr, label
         return process.returncode, output, process.stderr
 
@@ -218,7 +218,7 @@ def main():
             process = subprocess.run(command, capture_output=True, timeout=15)
             (args.logs / (mode + '.stdout')).write_bytes(process.stdout)
             (args.logs / (mode + '.stderr')).write_bytes(process.stderr)
-            (args.logs / (mode + '.exit')).write_text(str(process.returncode))
+            (args.logs / (mode + '.exit')).write_text(str(process.returncode), encoding="utf-8")
             assert process.returncode != 0 and not process.stdout
             assert b'AFTER_CALL' not in process.stderr and b'EXIT_CALLBACK' not in process.stderr
             if mode not in ('bad-source', 'offset-bad-source'):
@@ -252,14 +252,14 @@ def main():
                         str(adapter) if x.endswith('header-client.c') else x) for x in template]
             if os.name != 'nt':
                 command[command.index('-o') + 1] = str(exe)
-            (args.logs / (generated.stem + '.compile.json')).write_text(json.dumps(command, indent=2))
+            (args.logs / (generated.stem + '.compile.json')).write_text(json.dumps(command, indent=2), encoding="utf-8")
             compiled = subprocess.run(command, cwd=args.logs, capture_output=True, timeout=30)
             (args.logs / (generated.stem + '.compile.log')).write_bytes(compiled.stdout + compiled.stderr)
             assert compiled.returncode == 0, compiled.stderr
             ran = subprocess.run([exe], capture_output=True, timeout=15)
             (args.logs / (generated.stem + '.stdout')).write_bytes(ran.stdout)
             (args.logs / (generated.stem + '.stderr')).write_bytes(ran.stderr)
-            (args.logs / (generated.stem + '.exit')).write_text(str(ran.returncode))
+            (args.logs / (generated.stem + '.exit')).write_text(str(ran.returncode), encoding="utf-8")
             assert ran.returncode == 1 and not ran.stdout
             assert ran.stderr == OFFSET_FAILURE, ran.stderr
         return

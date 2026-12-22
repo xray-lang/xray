@@ -13,7 +13,7 @@ if mode == '--compiler':
         raise SystemExit(result.returncode)
     assert list(parent.iterdir()) == [], list(parent.iterdir())
 process = subprocess.Popen([sys.argv[1], str(parent), mode], stdin=subprocess.PIPE,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8')
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors="strict")
 paths = {}
 while len(paths) < 3:
     line = process.stdout.readline()

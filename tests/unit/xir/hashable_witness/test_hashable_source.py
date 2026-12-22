@@ -10,9 +10,9 @@ def main():
     args = parser.parse_args()
     fixtures = pathlib.Path(__file__).with_name("fixtures")
     for path in sorted(fixtures.glob("*.xr")):
-        syntax = subprocess.run([args.binary, "check", "-S", str(path)], capture_output=True, text=True, encoding="utf-8")
+        syntax = subprocess.run([args.binary, "check", "-S", str(path)], capture_output=True, text=True, encoding="utf-8", errors="strict")
         assert syntax.returncode == 0, (path.name, "syntax", syntax.stdout, syntax.stderr)
-        checked = subprocess.run([args.binary, "check", str(path)], capture_output=True, text=True, encoding="utf-8")
+        checked = subprocess.run([args.binary, "check", str(path)], capture_output=True, text=True, encoding="utf-8", errors="strict")
         accepted = not path.name.startswith("reject_")
         assert (checked.returncode == 0) == accepted, (path.name, checked.stdout, checked.stderr)
         if not accepted:

@@ -43,9 +43,7 @@ def _load_sources(root: Path) -> dict[str, str]:
             # One governed fixture is deliberately invalid UTF-8. Decoding it
             # byte-preservingly keeps the ASCII symbol scan exact instead of
             # aborting the whole surface check on that file.
-            sources[path.relative_to(root).as_posix()] = path.read_text(
-                encoding="utf-8", errors="surrogateescape"
-            )
+            sources[path.relative_to(root).as_posix()] = path.read_bytes().decode("utf-8", errors="surrogateescape")
     return sources
 
 

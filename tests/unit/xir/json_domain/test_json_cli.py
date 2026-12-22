@@ -55,14 +55,14 @@ def check_capabilities(binary: Path, work: Path) -> None:
         source = work / f"encode-only-{index}.xr"
         source.write_text(
             declaration + "fn decode<T>() -> i64 where T: JSON.Decodable {return 23}\n"
-            f"print(decode<{subject}>())\n", encoding="utf8"
+            f"print(decode<{subject}>())\n", encoding="utf-8"
         )
         reject(source)
 
     source = work / "tuple-with-callback.xr"
     source.write_text(
         "fn encode<T>() -> i64 where T: JSON.Encodable {return 17}\n"
-        "print(encode<(i64, fn(i64)->i64)>())\n", encoding="utf8"
+        "print(encode<(i64, fn(i64)->i64)>())\n", encoding="utf-8"
     )
     reject(source)
 

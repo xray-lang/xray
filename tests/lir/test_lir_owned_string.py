@@ -366,10 +366,10 @@ def main():
     def run(label, command, directory=root, stdout=subprocess.PIPE):
         command = list(map(str, command))
         result = subprocess.run(command, cwd=directory, stdout=stdout, stderr=subprocess.PIPE, timeout=30)
-        (directory / (label + '.command.json')).write_text(json.dumps(command, indent=2) + '\n')
+        (directory / (label + '.command.json')).write_text(json.dumps(command, indent=2) + '\n', encoding="utf-8")
         (directory / (label + '.stdout')).write_bytes(result.stdout or b'')
         (directory / (label + '.stderr')).write_bytes(result.stderr)
-        (directory / (label + '.exit')).write_text(str(result.returncode))
+        (directory / (label + '.exit')).write_text(str(result.returncode), encoding="utf-8")
         return result
 
     def compile_run(folder, generated, main, optimization, expected, reuse_main=False):
@@ -523,7 +523,7 @@ def main():
             result = run('rbc', [args.driver, source, mode, generated, folder / 'rbc.json', '0', '2', 'normal'], folder)
             assert (result.returncode, result.stdout, result.stderr) == (0, expected * 2, b''), (name, mode, folder)
             if name in ('length-over-64','length-spill-branches'):
-                actual=json.loads((folder/'rbc.json').read_text())
+                actual=json.loads((folder/'rbc.json').read_text(encoding="utf-8"))
                 # These inputs stress String homes beyond the register limit.
                 # Their owners never occupy the independent scalar spill bank.
                 assert actual['rbc_registers_max']<=255
@@ -692,7 +692,7 @@ def main():
                         result = run('length-output-failure-' + order, [args.driver, source, mode,
                             folder / (order + '.c'), failure, '0', '1', order], folder, stdout=stream)
                     assert sink.read_bytes() == b''
-                    check_output_failure(result, json.loads(failure.read_text()), source)
+                    check_output_failure(result, json.loads(failure.read_text(encoding="utf-8")), source)
                     records.append({'case': name, 'mode': mode, 'order': order,
                                     'result': 'OUTPUT_FAILURE_EXIT_74'})
         assert source.read_bytes() == before

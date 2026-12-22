@@ -43,7 +43,7 @@ def host_scalar_queries():
         return memory, lambda: time.time() - started
     with Path("/proc/meminfo").open() as status:
         total = next(line.split()[1] for line in status if line.startswith("MemTotal:"))
-    return int(total) * 1024, lambda: float(Path("/proc/uptime").read_text().split()[0])
+    return int(total) * 1024, lambda: float(Path("/proc/uptime").read_text(encoding="utf-8").split()[0])
 
 
 def main() -> None:

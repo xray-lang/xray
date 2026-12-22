@@ -47,7 +47,7 @@ def main():
             if evidence:
                 (evidence/(name+'.stdout')).write_bytes(actual)
                 (evidence/(name+'.stderr')).write_bytes(errors)
-                (evidence/'commands.json').write_text(json.dumps(records, indent=2)+'\n')
+                (evidence/'commands.json').write_text(json.dumps(records, indent=2)+'\n', encoding="utf-8")
             assert actual_code == code, (name, actual_code, actual, errors)
             if expected is not None:
                 assert actual == expected, (name, actual, expected)

@@ -84,7 +84,7 @@ def generated(data):
 def main():
  import argparse
  parser=argparse.ArgumentParser();parser.add_argument("--write",action="store_true");args=parser.parse_args()
- data=json.loads(DATA.read_text())
+ data=json.loads(DATA.read_text(encoding="utf-8"))
  content,records=generated(data)
  banner="""/*
  * xray - Lightweight typed scripting with native concurrency
@@ -101,10 +101,10 @@ def main():
 """
  content=banner+content+"#endif  // CALLABLE52_INDEPENDENT_WIRE_H\n"
  if args.write:
-  HEADER.write_text(content,newline="\n")
-  DATA.with_name("callable52_wire_offsets.json").write_text(json.dumps(records,indent=2)+"\n")
+  HEADER.write_text(content,newline="\n", encoding="utf-8")
+  DATA.with_name("callable52_wire_offsets.json").write_text(json.dumps(records,indent=2)+"\n", encoding="utf-8")
  else:
-  assert HEADER.read_text()==content
-  assert json.loads(DATA.with_name("callable52_wire_offsets.json").read_text())==records
+  assert HEADER.read_text(encoding="utf-8")==content
+  assert json.loads(DATA.with_name("callable52_wire_offsets.json").read_text(encoding="utf-8"))==records
  for schema,r in records.items():print("PASS independent complete",schema,"bytes",r["artifact_size"],"tail",r["function_tail_offset"],r["function_tail_bytes"],"sha",r["artifact_sha256"])
 if __name__=="__main__":main()

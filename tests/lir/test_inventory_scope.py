@@ -24,7 +24,7 @@ def main() -> None:
         command = [sys.executable, str(checker), "--root", str(root), "--json",
                    "--max-category", "AST_PTR_INTO_IR=0",
                    "--max-category", "PTR_ACROSS_GROWTH=0"]
-        result = subprocess.run(command, capture_output=True, text=True, check=False)
+        result = subprocess.run(command, capture_output=True, text=True, check=False, encoding="utf-8", errors="strict")
         if result.returncode != 1:
             raise AssertionError(f"inventory accepted borrowed new-IR metadata: {result}")
         report = json.loads(result.stdout)

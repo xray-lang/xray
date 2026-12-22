@@ -43,10 +43,10 @@ def main() -> None:
     parser.add_argument('--write', action='store_true')
     args = parser.parse_args()
     old = args.source_root / 'tests/unit/xir/compile_owner'
-    checked = (args.source_root / 'src/xir/xxir_checked.h').read_text('utf-8')
+    checked = (args.source_root / 'src/xir/xxir_checked.h').read_text('utf-8', encoding="utf-8")
     assert re.search(r'XR_XIR_CHECKED_SCHEMA\s+26u', checked)
     assert re.search(r'XR_XIR_CHECKED_CONTRACT\s+71u', checked)
-    ops = re.findall(r'^XR_XIR_OP\((\w+)', (args.source_root / 'src/xir/xxir_ops.def').read_text('utf-8'), re.M)
+    ops = re.findall(r'^XR_XIR_OP\((\w+)', (args.source_root / 'src/xir/xxir_ops.def').read_text('utf-8', encoding="utf-8"), re.M)
     assert ops[1] == 'CONST_INT' and ops[32] == 'RETURN' and len(ops) == 151
     rows = [('golden', b'main'), ('embedded_golden', b'm\0in'), ('empty_golden', b'')]
     output = ['/* Independent complete Checked26/semantic71 scalar field models. */',
@@ -58,7 +58,7 @@ def main() -> None:
                 ('checked_sizing64_golden.h', 'sizing64_', 25, 64, 33),
                 ('checked_sizing65_golden.h', 'sizing65_', 25, 65, 33)]:
             previous = fixed_program(name, schema, semantic, ret)
-            assert literal((old / filename).read_text('utf-8'), prefix + suffix) == previous
+            assert literal((old / filename).read_text('utf-8', encoding="utf-8"), prefix + suffix) == previous
         packet = fixed_program(name, 26, 71, 33)
         assert len(packet) == 220 + len(name) and packet[-4:] == b'\0'*4
         assert fixed_program(name, 25, 65, 33)[64:] == packet[64:]
@@ -74,7 +74,7 @@ def main() -> None:
     if args.write:
         target.write_text(text, encoding='utf-8', newline='\n')
     else:
-        assert target.read_text('utf-8') == text
+        assert target.read_text('utf-8', encoding="utf-8") == text
     print(json.dumps({'status': 'INDEPENDENT_COMPLETE_SIZING_26_71_FIELDS',
                       'previous_complete_vectors_reproduced': 9, 'vectors': evidence,
                       'production_writer_used': False, 'Xray_build_or_test_run': False}, indent=2))

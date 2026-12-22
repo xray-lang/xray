@@ -50,7 +50,7 @@ def macro_string(header: str, name: str) -> str:
 
 def linux_process(pid: int) -> dict | None:
     try:
-        text = (Path("/proc") / str(pid) / "stat").read_text()
+        text = (Path("/proc") / str(pid) / "stat").read_text(encoding="utf-8")
     except (FileNotFoundError, ProcessLookupError):
         return None
     fields = text[text.rfind(")") + 2:].split()
@@ -305,7 +305,7 @@ def main() -> int:
             for phase in ("head", "porcelain"))
         if not result["git_unchanged"]:
             result["errors"].append("repository HEAD or porcelain changed during execution")
-        if (output / "git-before-head.stdout").read_text().strip() != args.expected_head:
+        if (output / "git-before-head.stdout").read_text(encoding="utf-8").strip() != args.expected_head:
             result["errors"].append("repository HEAD differs from the requested product commit")
         result["inputs_after"] = {str(path): sha256(path) for path in tracked_inputs}
         result["inputs_unchanged"] = before == result["inputs_after"]

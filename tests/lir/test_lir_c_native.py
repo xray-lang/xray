@@ -201,7 +201,7 @@ def main():
                 observations.append({'numerator': n, 'expectedHex': fixed.hex(),
                                      'stdoutHex': completed.stdout.hex(),
                                      'stderrHex': completed.stderr.hex(), 'exit': completed.returncode})
-            (root / 'divrem-vectors.json').write_text(json.dumps(observations, indent=2) + '\n')
+            (root / 'divrem-vectors.json').write_text(json.dumps(observations, indent=2) + '\n', encoding="utf-8")
         else:
             completed = run([executable], cwd=root)
             assert completed.stdout == b'' and completed.stderr == b''

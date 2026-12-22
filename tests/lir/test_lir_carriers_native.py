@@ -285,7 +285,7 @@ def _f64_cases(args, root, results):
                                              'headerSHA256': digest(args.include / 'xray_native_runtime.h'),
                                              'msvcRuntime': args.msvc_runtime}
                     results.append(record)
-                    (root / 'case-results.json').write_text(json.dumps(results, indent=2) + '\n')
+                    (root / 'case-results.json').write_text(json.dumps(results, indent=2) + '\n', encoding="utf-8")
 
 
 _FNEG_VECTORS = [
@@ -469,7 +469,7 @@ def _fneg_cases(args, root, results):
                             'header': str(args.include / 'xray_native_runtime.h'),
                             'headerSHA256': digest(args.include / 'xray_native_runtime.h'), 'msvcRuntime': args.msvc_runtime}
                     results.append(record)
-                    (root / 'case-results.json').write_text(json.dumps(results, indent=2) + '\n')
+                    (root / 'case-results.json').write_text(json.dumps(results, indent=2) + '\n', encoding="utf-8")
 
 
 def _float_cast_cases(args, root, results, narrow):
@@ -697,7 +697,7 @@ def _map_literal_cases(args, root, results):
                 'link': linked, 'generatedSHA256': digest(generated), 'exit': native.returncode,
                 'stdoutHex': native.stdout.hex(), 'stderrHex': native.stderr.hex(),
                 'objects': [{'path': str(obj), 'sha256': digest(obj)} for obj in objects]})
-            (root / 'case-results.json').write_text(json.dumps(results, indent=2) + '\n')
+            (root / 'case-results.json').write_text(json.dumps(results, indent=2) + '\n', encoding="utf-8")
 
 
 def main():
@@ -816,7 +816,7 @@ def main():
                 'observation': observation, 'generatedSHA256': digest(generated), 'compiles': compiled,
                 'objects': [{'path': str(obj), 'sha256': digest(obj)} for obj in objects],
                 'link': linked, 'native': native, 'runtime': runtime})
-            (root / 'case-results.json').write_text(json.dumps(results, indent=2) + '\n')
+            (root / 'case-results.json').write_text(json.dumps(results, indent=2) + '\n', encoding="utf-8")
     _f64_cases(args, root, results)
     _fneg_cases(args, root, results)
     _float_cast_cases(args, root, results, False)

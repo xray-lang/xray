@@ -151,7 +151,7 @@ def main():
         (folder / (name + '.stderr')).write_bytes(result.stderr)
         commands.append({'name': name, 'directory': str(folder), 'command': list(map(str, command)),
                          'exit': result.returncode})
-        (work / 'commands.json').write_text(json.dumps(commands, indent=2) + '\n')
+        (work / 'commands.json').write_text(json.dumps(commands, indent=2) + '\n', encoding="utf-8")
         assert result.returncode == 0 and not result.stderr, (name, folder)
         return result.stdout
 
@@ -162,19 +162,19 @@ def main():
     assert hashlib.sha256(golden.read_bytes().replace(b'\r\n', b'\n')).hexdigest() == 'f55ebc6c5529d16793607901910a6707d65b2df8a311b1820a30b218ee52805c'
     rows = re.findall(r'^XIR_FLOAT_ARITHMETIC\((32|64), XR_XIR_FLOAT_(\w+), '
         r'UINT64_C\(0x([0-9a-f]{16})\), UINT64_C\(0x([0-9a-f]{16})\), UINT64_C\(0x([0-9a-f]{16})\)\)',
-        golden.read_text(), re.M)
+        golden.read_text(encoding="utf-8"), re.M)
     assert len(rows) == 6432
     rows = [x for x in rows if x[0] == '64'];assert len(rows) == 3216
     operations = {'ADD': 0, 'SUBTRACT': 1, 'MULTIPLY': 2, 'DIVIDE': 3}
     arithmetic = '\n'.join('{' + str(operations[op]) + ',' + ','.join(
         'UINT64_C(0x' + value + ')' for value in (left, right, expected)) + '},'
         for _, op, left, right, expected in rows)
-    generated_arithmetic = (work / 'arithmetic.c').read_text()
+    generated_arithmetic = (work / 'arithmetic.c').read_text(encoding="utf-8")
     assert re.search(r'v[0-9]+ = (?:v|p)[0-9]+ \* (?:v|p)[0-9]+;', generated_arithmetic)
     assert re.search(r'v[0-9]+ = (?:v|p)[0-9]+ - (?:v|p)[0-9]+;', generated_arithmetic)
     assert 'xrt_f64_multiply(' not in generated_arithmetic and 'xrt_f64_subtract(' not in generated_arithmetic
     values = re.findall(r'XR_F64_VALUE\(([0-9a-f]{16}), (-?\d+)\)',
-        Path(__file__).with_name('f64_compare_values.def').read_text());assert len(values) == 26
+        Path(__file__).with_name('f64_compare_values.def').read_text(encoding="utf-8"));assert len(values) == 26
     order = '\n'.join('{UINT64_C(0x' + bits + '),' + rank + '},' for bits, rank in values)
 
     def flags(cpp=False):
@@ -198,7 +198,7 @@ def main():
         rejected = _f64_reject(compile_command(args.compiler, base, work / 'arithmetic.c', obj),
                                work, profile['expectedGuard'], obj)
         (work / 'result.json').write_text(json.dumps({'state': 'UNSUPPORTED_TARGET_REJECTED',
-            'profile': profile, 'rejection': rejected, 'nativePayloadVectorsExecuted': 0}, indent=2) + '\n')
+            'profile': profile, 'rejection': rejected, 'nativePayloadVectorsExecuted': 0}, indent=2) + '\n', encoding="utf-8")
         print(work);return
     artifacts = []
 
@@ -263,7 +263,7 @@ def main():
         'comparisonPairsActuallyExecuted': 676, 'nativeProducts': artifacts, 'movedBuildClosure': copied,
         'systemLibraries': args.runtime_system_libraries,
         'distribution': 'Build closure moved for cold public C11/C++17 consumers; no cmake installation or official SDK claim.',
-        'negativeControls': negative}, indent=2) + '\n')
+        'negativeControls': negative}, indent=2) + '\n', encoding="utf-8")
     print(work)
 
 

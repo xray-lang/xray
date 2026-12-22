@@ -346,7 +346,7 @@ add_test(NAME unrelated COMMAND "${CMAKE_COMMAND}" -E false)
                              ["leaf", "middle_setup", "root_setup"])
 
     def test_unknown_fixture_test_or_target_rejects_before_execution(self):
-        config = json.loads((ROOT / "scripts/validation-tiers.json").read_text())
+        config = json.loads((ROOT / "scripts/validation-tiers.json").read_text(encoding="utf-8"))
         for key in ("tests", "targets"):
             with self.subTest(key=key), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -354,9 +354,9 @@ add_test(NAME unrelated COMMAND "${CMAKE_COMMAND}" -E false)
                 for path in ["scripts/validation-tiers.json", *config["levels"].values()]:
                     (root / path).write_bytes((ROOT / path).read_bytes())
                 path = root / "scripts/l2-capability.json"
-                value = json.loads(path.read_text())
+                value = json.loads(path.read_text(encoding="utf-8"))
                 value["prerequisites"]["source_body_sdk"][key].append("unknown-fixture")
-                path.write_text(json.dumps(value))
+                path.write_text(json.dumps(value), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "validation prerequisite"):
                     xray_l1.tier_catalog(root)
 
@@ -369,7 +369,7 @@ add_test(NAME unrelated COMMAND "${CMAKE_COMMAND}" -E false)
             xray_l1.tier_plan(ROOT, "L2", ["public-values"], changed=["../foreign"])
 
     def test_invalid_or_duplicate_home_fails_before_execution(self):
-        config = json.loads((ROOT / "scripts/validation-tiers.json").read_text())
+        config = json.loads((ROOT / "scripts/validation-tiers.json").read_text(encoding="utf-8"))
         for mutation in ("test", "target", "duplicate"):
             with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -377,14 +377,14 @@ add_test(NAME unrelated COMMAND "${CMAKE_COMMAND}" -E false)
                 for path in ["scripts/validation-tiers.json", *config["levels"].values()]:
                     (root / path).write_bytes((ROOT / path).read_bytes())
                 path = root / "scripts/l3-nightly.json"
-                data = json.loads(path.read_text())
+                data = json.loads(path.read_text(encoding="utf-8"))
                 if mutation == "test":
                     data["groups"]["frozen-backend"]["tests"].append("invalid\ntest")
                 elif mutation == "target":
                     data["groups"]["frozen-backend"]["targets"].append("test_lir_carriers")
                 elif mutation == "duplicate":
                     data["groups"]["frozen-backend"]["tests"].append("smoke")
-                path.write_text(json.dumps(data))
+                path.write_text(json.dumps(data), encoding="utf-8")
                 with self.assertRaises(ValueError):
                     xray_l1.tier_catalog(root)
 

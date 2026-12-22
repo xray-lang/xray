@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory(prefix="type-resources-",dir=os.getcwd()) as fo
     environment={**os.environ,"XRAY_STDLIB_PATH":str(stdlib.resolve())}
     def run(method,source=maximum,js=maximum):
         remaining=deadline-time.monotonic();assert remaining>0,"290-second complete request deadline expired"
-        result=subprocess.run([*command,"--resource",str(method),str(source),str(js)],env=environment,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=min(290,remaining),creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+        result=subprocess.run([*command,"--resource",str(method),str(source),str(js)],env=environment,capture_output=True,text=True,encoding="utf-8",errors="strict",timeout=min(290,remaining),creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         if result.returncode:
             sys.stdout.write(result.stdout);sys.stderr.write(result.stderr);raise RuntimeError((method,source,js,result.returncode))
         row=json.loads(result.stdout.splitlines()[-1]);assert row["method"]==method and row["ledgers"]==1
@@ -21,14 +21,14 @@ with tempfile.TemporaryDirectory(prefix="type-resources-",dir=os.getcwd()) as fo
     baselines=[run(i) for i in range(3)];jobs=[];memory=[]
     for baseline in baselines:
         remaining=deadline-time.monotonic();assert remaining>0
-        result=subprocess.run([*command,"--memory",str(baseline["method"]),str(baseline["peak"])],env=environment,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=min(290,remaining),creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+        result=subprocess.run([*command,"--memory",str(baseline["method"]),str(baseline["peak"])],env=environment,capture_output=True,text=True,encoding="utf-8",errors="strict",timeout=min(290,remaining),creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         if result.returncode:
             sys.stdout.write(result.stdout);sys.stderr.write(result.stderr);raise RuntimeError(("memory",baseline["method"],result.returncode))
         row=json.loads(result.stdout.splitlines()[-1]);assert row["method"]==baseline["method"] and row["axis"]=="held" and row["checked"]==3 and row["recovered"]
         assert all(not row[k] for k in ("physical_live","physical_bytes","json_live","json_bytes"));memory.append(row)
     def chunk(job):
         method,domain,start,count,total=job;remaining=deadline-time.monotonic();assert remaining>0
-        result=subprocess.run([*command,"--chunk",str(method),domain,str(start),str(count),str(total)],env=environment,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=min(290,remaining),creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+        result=subprocess.run([*command,"--chunk",str(method),domain,str(start),str(count),str(total)],env=environment,capture_output=True,text=True,encoding="utf-8",errors="strict",timeout=min(290,remaining),creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         if result.returncode:
             sys.stdout.write(result.stdout);sys.stderr.write(result.stderr);raise RuntimeError((job,result.returncode))
         row=json.loads(result.stdout.splitlines()[-1]);assert row==dict(method=method,domain=domain,start=start,count=count,total=total,checked=count);return row

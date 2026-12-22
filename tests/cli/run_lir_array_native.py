@@ -699,7 +699,7 @@ def main() -> None:
                 raise deadline_error
             records.append(row)
             if status != expected_exit:
-                failures.append((name, status, paths["stderr"].read_text(encoding="utf-8", errors="replace")))
+                failures.append((name, status, paths["stderr"].read_bytes().decode("utf-8", errors="replace")))
             return status, paths["stdout"].read_bytes(), paths["stderr"].read_bytes()
 
         if kind == "ordinary":

@@ -84,7 +84,7 @@ def run_case(xray: Path, root: Path, case: Case) -> str | None:
         capture_output=True,
         text=True,
         encoding="utf-8",
-        errors="replace",
+        errors="strict",
         timeout=30,
         check=False,
     )

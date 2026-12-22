@@ -50,7 +50,7 @@ def main():
             if evidence:
                 (evidence/(label+'.stdout')).write_bytes(actual)
                 (evidence/(label+'.stderr')).write_bytes(errors)
-                (evidence/'commands.json').write_text(json.dumps(records, indent=2)+'\n')
+                (evidence/'commands.json').write_text(json.dumps(records, indent=2)+'\n', encoding="utf-8")
             assert (code, actual) == (1 if refusal else 0, expected), (label, code, actual, errors)
             assert refusal.encode() in errors if refusal else not errors, (label, errors)
 

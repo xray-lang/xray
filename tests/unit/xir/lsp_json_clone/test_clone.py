@@ -4,7 +4,7 @@ exe=Path(sys.argv[1]).resolve();mode=sys.argv[2];assert mode in ('normal','full'
 identity=hashlib.sha256(exe.read_bytes()).hexdigest();rows=[]
 if mode=='before':
     for argument,kind in (('--probe-key','key-bytes'),('--probe-clone','clone-oom'),('--probe-append','append-oom')):
-        result=subprocess.run([str(exe),argument],capture_output=True,text=True,encoding='utf-8',timeout=25)
+        result=subprocess.run([str(exe),argument],capture_output=True,text=True,encoding='utf-8',timeout=25, errors="strict")
         assert result.returncode==1 and result.stdout.count('BUG ')==1 and f'BUG {kind} ' in result.stdout,(kind,result.returncode,result.stdout,result.stderr)
         if kind=='key-bytes':assert 'expected=3 actual=1' in result.stdout,result.stdout
         if kind=='clone-oom':
@@ -12,7 +12,7 @@ if mode=='before':
         if kind=='append-oom':assert 'count=1 null_key=1' in result.stdout,result.stdout
         rows.append(dict(kind=kind,exit=result.returncode,evidence=result.stdout.strip()))
 else:
-    result=subprocess.run([str(exe),*(['--normal'] if mode=='normal' else [])],capture_output=True,text=True,encoding='utf-8',timeout=25)
+    result=subprocess.run([str(exe),*(['--normal'] if mode=='normal' else [])],capture_output=True,text=True,encoding='utf-8',timeout=25, errors="strict")
     print(result.stdout,end='');print(result.stderr,end='',file=sys.stderr)
     assert result.returncode==0,(result.returncode,result.stdout,result.stderr)
     rows=[json.loads(line) for line in result.stdout.splitlines() if line.startswith('{')]

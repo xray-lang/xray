@@ -65,7 +65,7 @@ def main() -> None:
                 process.kill()
                 code = process.wait()
                 timed_out = True
-        output = log.read_text(encoding="utf-8", errors="replace")
+        output = log.read_bytes().decode("utf-8", errors="replace")
         summaries = SUMMARY.findall(output)
         ordinals = [int(value) for value in ORDINAL.findall(output)]
         result = {"shard": index, "argv": command, "returncode": code, "timed_out": timed_out,

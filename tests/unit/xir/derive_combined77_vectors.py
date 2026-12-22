@@ -41,7 +41,7 @@ def main():
             expected_file = test / relative
             if relative.name == 'xir_assert_panics75_golden.h':
                 expected_file = test / 'xir_assert_panics_ctfe75_golden.h'
-                expected = {name.replace('_ctfe75','75'): value for name,value in arrays(expected_file.read_text()).items()}
+                expected = {name.replace('_ctfe75','75'): value for name,value in arrays(expected_file.read_text(encoding="utf-8")).items()}
             else:
                 expected = arrays(expected_file.read_text(encoding='utf-8'))
             assert data == expected, ('complete parent model changed',relative)

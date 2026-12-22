@@ -21,13 +21,13 @@ PANIC = b'[Uncaught Panic] E0422: numeric conversion is out of range\n'
 
 
 def vectors(source):
-    literal = (source/'tests/unit/xir/xir_float_vectors.def').read_text()
+    literal = (source/'tests/unit/xir/xir_float_vectors.def').read_text(encoding="utf-8")
     bit = r'UINT64_C\(0x([0-9a-f]{16})\)'
     integers = re.findall(r'^XIR_I2F\(64, true, 64, '+bit+', '+bit+r'\)', literal, re.M)
     fractions = re.findall(r'^XIR_F2I\(64, 64, true, '+bit+
         r', XR_XIR_NUMERIC_(OK|RANGE), '+bit+r'\)', literal, re.M)
     bounds = re.findall(r'^XR_F64_I64_BOUNDARY\(([0-9a-f]{16}),([0-9a-f]{16}),(true|false)\)',
-        Path(__file__).with_name('f64_i64_boundaries.def').read_text(), re.M)
+        Path(__file__).with_name('f64_i64_boundaries.def').read_text(encoding="utf-8"), re.M)
     assert len(integers) == 49 and len(fractions) == 11 and len(bounds) == 26
     fractions = [(a, b, status == 'RANGE') for a, status, b in fractions]
     fractions += [(a, b, status == 'true') for a, b, status in bounds]
@@ -164,7 +164,7 @@ def main():
         (work/(name+'.stdout')).write_bytes(result.stdout);(work/(name+'.stderr')).write_bytes(result.stderr)
         records.append(dict(name=name, command=command, exit=result.returncode,
             stdoutHex=result.stdout.hex(), stderrHex=result.stderr.hex()))
-        (work/'commands.json').write_text(json.dumps(records, indent=2)+'\n')
+        (work/'commands.json').write_text(json.dumps(records, indent=2)+'\n', encoding="utf-8")
         assert result.returncode == exit and (stdout is None or result.stdout == stdout) and (
             stderr is None or result.stderr == stderr), (name, work)
         return result
@@ -208,7 +208,7 @@ def main():
     profile = _f64_profile(args.compiler,args.kind,flags(),work)
     if profile['supported']:
         generated=work/'pure-convert.c';run('pure-generate',[args.bit_driver,'--pure-c',generated])
-        text=generated.read_text()
+        text=generated.read_text(encoding="utf-8")
         assert ' = (double)' in text and 'xrt_i64_to_f64(' not in text
         assert 'xrt_run_standalone(' not in text and 'xrl_invoke(' not in text
         pure_main=work/'pure-main.c'
@@ -226,7 +226,7 @@ def main():
     main_c = work/'main.c'
     main_c.write_text('#include <stdint.h>\n#include <stdlib.h>\n#include <stdio.h>\n'
         'extern int64_t xray_lir_entry(void);\nstatic void end(void){fputs("EXIT_CALLBACK",stderr);}\n'
-        'int main(void){if(atexit(end))return 2;if(xray_lir_entry()!=0)return 1;return xray_lir_entry()!=0;}\n')
+        'int main(void){if(atexit(end))return 2;if(xray_lir_entry()!=0)return 1;return xray_lir_entry()!=0;}\n', encoding="utf-8")
     rows, ranges = vectors(args.source_root);(work/'vectors.h').write_text(rows, encoding='ascii')
     result = dict(state='RUNNING',profile=profile,integerRows=49,originalFractionRows=11,boundaryRows=26)
     for name, oracle in expected.items():
@@ -234,13 +234,13 @@ def main():
         for mode in MODES:
             label=name+'-'+mode;generated=work/(label+'.c');receipt=work/(label+'.json')
             run('source-'+label,[args.driver,source,mode,generated,receipt,'0','2','normal'],stdout=oracle*2)
-            facts = json.loads(receipt.read_text());assert facts['status']=='XR_RBC_OK'
+            facts = json.loads(receipt.read_text(encoding="utf-8"));assert facts['status']=='XR_RBC_OK'
             if name=='f64-i64-spill':assert facts['rbc_spills']>0 and facts['rbc_registers_max']<=255
             if not profile['supported']:
                 obj=work/'rejected.obj'
                 result.update(state='UNSUPPORTED_TARGET_REJECTED',nativePayloadVectorsExecuted=0,
                     rejection=_f64_reject(compile_command(generated,obj),work,profile['expectedGuard'],obj))
-                (work/'result.json').write_text(json.dumps(result,indent=2)+'\n');return
+                (work/'result.json').write_text(json.dumps(result,indent=2)+'\n', encoding="utf-8");return
             executable=native(label,[generated,main_c])
             run('native-'+label,[executable],stdout=oracle*2,stderr=b'EXIT_CALLBACK')
     # Module initialization must preserve the trap of an unused conversion.
@@ -251,7 +251,7 @@ def main():
                 label=name+'-'+mode+'-'+order;generated=work/(label+'.c');receipt=work/(label+'.json')
                 run('source-'+label,[args.driver,source,mode,generated,receipt,'0','1','arithmetic-'+order],
                     exit=1,stdout=b'before\n',stderr=PANIC)
-                facts=json.loads(receipt.read_text());assert facts['source_id'] > 0
+                facts=json.loads(receipt.read_text(encoding="utf-8"));assert facts['source_id'] > 0
                 # Source assigns this conversion the enclosing return's point.
                 column=inputs[str(source)].splitlines()[0].index(b'return')+1
                 assert facts['failure_location']==[1,column,1,column]
@@ -278,7 +278,7 @@ def main():
     gateways=[]
     for name,result_type,parameter in (('integer','double','int64_t'),('fraction','int64_t','double')):
         generated=work/(('i64-to-f64' if name=='integer' else 'f64-to-i64')+'-raw.c')
-        functions=re.findall(r'static '+result_type+r' (xrl_f\d+)\('+parameter+r' p0\) \{',generated.read_text())
+        functions=re.findall(r'static '+result_type+r' (xrl_f\d+)\('+parameter+r' p0\) \{',generated.read_text(encoding="utf-8"))
         assert len(functions)==1,functions
         path=work/(name+'-gateway.c')
         path.write_text('#define xray_lir_entry '+name+'_entry\n#define xrt_standalone_source_map '+name+'_source_map\n'
@@ -294,7 +294,7 @@ def main():
     result.update(state='PASS',sourcePrograms=len(inputs),modes=4,publicClients=2,publicRangeVectors=len(ranges),
         products=products,sourceSHA256={p:hashlib.sha256(data).hexdigest() for p,data in inputs.items()},
         boundary='Build closure only; official installed/moved component qualification is separate.')
-    (work/'result.json').write_text(json.dumps(result,indent=2)+'\n');print(work)
+    (work/'result.json').write_text(json.dumps(result,indent=2)+'\n', encoding="utf-8");print(work)
 
 
 if __name__ == '__main__':main()

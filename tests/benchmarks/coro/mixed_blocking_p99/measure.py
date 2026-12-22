@@ -45,7 +45,7 @@ def sha256(path):
 
 def invoke(command, work, extra_env=None):
     run = subprocess.run(command, cwd=work, capture_output=True, text=True, timeout=30,
-                         env={**os.environ, **(extra_env or {})})
+                         env={**os.environ, **(extra_env or {})}, encoding="utf-8", errors="strict")
     if run.returncode or run.stderr:
         raise RuntimeError(f"{command}\nexit {run.returncode}\n{run.stdout}\n{run.stderr}")
     return run.stdout

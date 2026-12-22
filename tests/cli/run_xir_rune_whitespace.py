@@ -20,7 +20,7 @@ def main():
         with stdout.open('wb') as out,stderr.open('wb') as err:
             code=run_child(command,cwd=root,env=environment,stdout=out,stderr=err,timeout=30)
         commands.append(dict(name=name,argv=command,exit=code))
-        (output/'commands.json').write_text(json.dumps(commands,indent=2)+'\n')
+        (output/'commands.json').write_text(json.dumps(commands,indent=2)+'\n', encoding="utf-8")
         assert (code==0)==success,(name,code,stdout.read_bytes(),stderr.read_bytes())
         if expected is not None:assert stdout.read_bytes()==expected and not stderr.read_bytes(),name
     positives=[9,10,11,12,13,32,0x85,0xa0,0x1680,0x2000,0x2005,0x200a,0x2028,0x2029,0x202f,0x205f,0x3000]

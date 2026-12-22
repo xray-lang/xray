@@ -32,4 +32,4 @@ for path,signature in inputs:
 body="\n\n".join(parts)+"\n"
 if before:body="#define xr_compile_resources_new edit_before_resources\n#define xlsp_format_handle before_xlsp_format_handle\n#define xlsp_on_type_handle before_xlsp_on_type_handle\n"+body+"#undef xlsp_on_type_handle\n#undef xlsp_format_handle\n#undef xr_compile_resources_new\n"
 out.parent.mkdir(parents=True,exist_ok=True);out.write_text(body,encoding="utf-8",newline="\n")
-(out.parent/("before-source.json" if before else "edit-source.json")).write_text(json.dumps(records,indent=2)+"\n",newline="\n")
+(out.parent/("before-source.json" if before else "edit-source.json")).write_text(json.dumps(records,indent=2)+"\n",newline="\n", encoding="utf-8")

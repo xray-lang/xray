@@ -57,8 +57,8 @@ def main():
         for name in ("syntax", "number-decoding", "lexical-string", "inspection"):
             shutil.copyfile(args.source_root / f"stdlib/json/{name}.xr", disk / f"json/{name}.xr")
         (disk / "other").mkdir()
-        (disk / "other/syntax.xr").write_text("export fn jsonValid(text:string)->bool {return true}\n", encoding="utf8")
-        (disk / "json/-scan.xr").write_text("export fn value()->i64 {return 7}\n", encoding="utf8")
+        (disk / "other/syntax.xr").write_text("export fn jsonValid(text:string)->bool {return true}\n", encoding="utf-8")
+        (disk / "json/-scan.xr").write_text("export fn value()->i64 {return 7}\n", encoding="utf-8")
         run_case(args, work / "bad-filename", "disk", disk, fixtures / "bad_filename.xr",
                  diagnostic=b"module graph build failed")
         for mode, root in (("disk", disk), ("embedded", empty), ("catalog", empty)):
@@ -87,7 +87,7 @@ def main():
             provider = work / kind
             (provider / "json").mkdir(parents=True)
             (provider / "json/syntax.xr").write_text(
-                f"export fn jsonValid({parameter}) -> bool {{ return true }}\n", encoding="utf8")
+                f"export fn jsonValid({parameter}) -> bool {{ return true }}\n", encoding="utf-8")
             run_case(args, work / (kind + "-check"), "disk", provider, fixtures / "public_signature.xr",
                      diagnostic=b"JSON.isValid requires its exported string validator")
         run_case(args, work / "missing", "disk", empty, fixtures / "validate.xr", diagnostic=b"module not found")

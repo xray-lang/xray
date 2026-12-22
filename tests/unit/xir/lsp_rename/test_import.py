@@ -17,7 +17,7 @@ before = hashlib.sha256(exe.read_bytes()).hexdigest()
 result = subprocess.run(
     [str(exe), entry.as_uri(), library.as_uri(), library.as_uri(), "--import-required"],
     env=dict(os.environ, XRAY_STDLIB_PATH=str(stdlib)),
-    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=25,
+    capture_output=True, text=True, encoding="utf-8", errors="strict", timeout=25,
     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
 )
 sys.stdout.write(result.stdout)

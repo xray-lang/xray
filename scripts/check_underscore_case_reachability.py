@@ -156,7 +156,7 @@ def strip_line_comment(line: str) -> str:
 def import_specs(path: Path) -> list[str]:
     """Quoted module specifiers this file imports or re-exports."""
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        text = path.read_bytes().decode("utf-8", errors="replace")
     except OSError:
         return []
     specs: list[str] = []
@@ -244,7 +244,7 @@ def compile_check(root: Path, modules: list[Path], xray: Path) -> bool:
         name = display(module, root)
         result = subprocess.run(
             [str(xray), "check", str(module)],
-            capture_output=True, text=True, cwd=str(root))
+            capture_output=True, text=True, cwd=str(root), encoding="utf-8", errors="strict")
         if result.returncode != 0:
             if name in exempt:
                 continue

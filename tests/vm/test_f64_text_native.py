@@ -146,7 +146,7 @@ def main():
         (folder / (name + '.stdout')).write_bytes(result.stdout)
         (folder / (name + '.stderr')).write_bytes(result.stderr)
         records.append(dict(name=name, command=list(map(str, command)), cwd=str(folder), exit=result.returncode))
-        (work / 'commands.json').write_text(json.dumps(records, indent=2) + '\n')
+        (work / 'commands.json').write_text(json.dumps(records, indent=2) + '\n', encoding="utf-8")
         assert result.returncode == 0 and not result.stderr, (name, work)
         return result.stdout
 
@@ -207,7 +207,7 @@ def main():
         result.update(state='UNSUPPORTED_TARGET_REJECTED', nativePayloadVectorsExecuted=0,
             rejection=_f64_reject(compile_command(args.compiler, flags, work / 'gateway.c', obj),
                                   work, profile['expectedGuard'], obj))
-        (work / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
+        (work / 'result.json').write_text(json.dumps(result, indent=2) + '\n', encoding="utf-8")
         return
 
     def native(name, sources, cpp=False, expected_stdout=b'', private=False):
@@ -266,7 +266,7 @@ def main():
         receipt = work / (name + '.json')
         assert run('source-' + name, [args.pipeline_driver, spill_source, mode, output,
             receipt, '0', '2', 'normal']) == b'1080\n1080\n'
-        facts = json.loads(receipt.read_text())
+        facts = json.loads(receipt.read_text(encoding="utf-8"))
         assert facts['rbc_registers_max'] <= 255 and facts['rbc_reference_spills'] == 0 and facts['rbc_spills'] > 0
         assert facts['rbc_string_owned_homes'] > 255
         assert facts['rbc_string_owner_slots'] <= facts['rbc_string_owned_homes']
@@ -288,7 +288,7 @@ def main():
                   normalFrameModes=4, negativeZeroFactoryPerEntry=1, preDrainOwnerEmpty=True, preDrainBillingBaseline=True,
                   typedSpillModes=spill_modes, typedSpillSourceSHA256=hashlib.sha256(spill_before).hexdigest(),
                   boundary='Public clients use this build closure; official installed/moved component is separate.')
-    (work / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
+    (work / 'result.json').write_text(json.dumps(result, indent=2) + '\n', encoding="utf-8")
     print(work)
 
 

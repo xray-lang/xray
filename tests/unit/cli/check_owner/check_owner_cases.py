@@ -11,7 +11,7 @@ def run(name,args,code,contains=(),cwd=None,injected=False):
  r=subprocess.run([str(a.injected if injected else a.driver),*map(str,args)],cwd=cwd,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=90)
  (a.output/(name+'.stdout')).write_bytes(r.stdout);(a.output/(name+'.stderr')).write_bytes(r.stderr)
  records.append({'name':name,'args':list(map(str,args)),'returncode':r.returncode,'expected':code})
- (a.output/'results.json').write_text(json.dumps(records,indent=2)+'\n')
+ (a.output/'results.json').write_text(json.dumps(records,indent=2)+'\n', encoding="utf-8")
  if r.returncode!=code:failures.append((name,r.returncode,code,r.stdout,r.stderr))
  for needle in contains:
   if needle.encode() not in r.stdout+r.stderr:failures.append((name,needle,r.stdout,r.stderr))

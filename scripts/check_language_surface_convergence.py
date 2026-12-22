@@ -86,6 +86,10 @@ def iter_text_files(root: Path):
             yield path
 
 
+# The program that proves a retired declaration is still rejected.
+RETIRED_DECL_NEGATIVE_TESTS = {"tests/compile_errors/syntax/e0802_owned_binding_removed.xr"}
+
+
 def is_public(path: str) -> bool:
     return path.startswith(PUBLIC_PREFIXES)
 
@@ -94,6 +98,8 @@ def classify(path: str, line: str) -> list[str]:
     categories: list[str] = []
     if RETIRED_COMPILER_IDENTITY_RE.search(line) or RETIRED_SYMBOL_FIELD_RE.search(line):
         categories.append("RETIRED_COMPILER_IDENTITY")
+    if path in RETIRED_DECL_NEGATIVE_TESTS:
+        return categories
     if path.endswith(".xr") and not line.lstrip().startswith("//") and RETIRED_DECL_RE.search(line):
         categories.append("RETIRED_SOURCE_DECLARATION")
     if is_public(path):

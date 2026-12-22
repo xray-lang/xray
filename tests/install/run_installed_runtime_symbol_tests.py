@@ -333,7 +333,7 @@ def source_defines_any(path: Path, symbols: set[str]) -> bool:
     """
     if not path.is_file():
         return False
-    text = path.read_text(encoding="utf-8", errors="replace")
+    text = path.read_bytes().decode("utf-8", errors="replace")
     return any(
         re.search(
             rf"\b{re.escape(symbol)}\s*\((?:[^()]|\([^()]*\))*\)\s*\{{", text

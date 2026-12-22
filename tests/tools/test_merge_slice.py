@@ -1032,7 +1032,7 @@ class HostReleaseComparisonTests(unittest.TestCase):
             def git(*arguments):
                 return subprocess.check_output(
                     ["git", "-C", str(repository), *arguments],
-                    stderr=subprocess.STDOUT, text=True, encoding="utf-8").strip()
+                    stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="strict").strip()
 
             git("init", "-b", "main")
             git("config", "user.name", "Release Comparison Fixture")

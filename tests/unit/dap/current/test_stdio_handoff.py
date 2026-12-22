@@ -135,4 +135,4 @@ except BaseException as error:
     raise
 finally:
     args.transcript.parent.mkdir(parents=True,exist_ok=True)
-    args.transcript.write_text(json.dumps(record,ensure_ascii=False,indent=2)+'\n',encoding='utf8')
+    args.transcript.write_text(json.dumps(record,ensure_ascii=False,indent=2)+'\n',encoding="utf-8")

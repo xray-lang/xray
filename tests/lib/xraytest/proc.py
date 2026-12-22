@@ -145,7 +145,7 @@ def _linux_thread_states(pid: int) -> bytes:
         facts = []
         for name in ("comm", "wchan", "syscall"):
             try:
-                facts.append(f"{name}={(task / name).read_text().strip()}")
+                facts.append(f"{name}={(task / name).read_text(encoding="utf-8").strip()}")
             except OSError:
                 facts.append(f"{name}=?")
         rows.append(f"thread {task.name}: {' '.join(facts)}\n")
@@ -166,7 +166,7 @@ def _linux_debugger(pid: int, timeout: float) -> list | None:
     # a sibling of the command. CI runners may raise it without a password.
     # We cannot kill what runs as root, so it brings its own time limit.
     try:
-        restricted = Path("/proc/sys/kernel/yama/ptrace_scope").read_text().strip() != "0"
+        restricted = Path("/proc/sys/kernel/yama/ptrace_scope").read_text(encoding="utf-8").strip() != "0"
     except OSError:
         restricted = False
     if restricted and os.geteuid() and os.environ.get("CI") and (sudo := shutil.which("sudo")):

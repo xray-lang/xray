@@ -127,9 +127,9 @@ def main():
         predecessor=path.with_name(path.name.replace('85','75'))
         use_base=predecessor.exists() and ('golden' in predecessor.name) and any(
             struct.unpack_from('<I',bytes(int(x,16) for x in re.findall(r'0x([0-9a-fA-F]{2})',m[2])),8)[0]==30
-            for m in ARRAY.finditer(predecessor.read_text('utf-8')) if len(re.findall('0x',m[2]))>=64)
+            for m in ARRAY.finditer(predecessor.read_text('utf-8', encoding="utf-8")) if len(re.findall('0x',m[2]))>=64)
         source=predecessor if use_base else path
-        text=source.read_text('utf-8'); matches=list(ARRAY.finditer(text)); replacements={}
+        text=source.read_text('utf-8', encoding="utf-8"); matches=list(ARRAY.finditer(text)); replacements={}
         for m in matches:
             data=bytes(int(x,16) for x in re.findall(r'0x([0-9a-fA-F]{2})',m[2]))
             if data.startswith(b'XRCHK\0\0\0') and struct.unpack_from('<I',data,12)[0] in (75,85):
@@ -149,10 +149,10 @@ def main():
             text=re.sub(r'('+newname+r'\[)\d+(\])',lambda m:m[1]+str(len(data))+m[2],text)
         target=source.with_name(source.name.replace(number,'86'))
         if args.write: target.write_text(text,encoding='utf-8',newline='\n')
-        else: assert target.read_text('utf-8')==text,target
+        else: assert target.read_text('utf-8', encoding="utf-8")==text,target
     manifest=HERE/'union86_vectors.json'; expected=json.dumps(report,indent=2)+'\n'
     if args.write: manifest.write_text(expected,encoding='utf-8',newline='\n')
-    else: assert manifest.read_text('utf-8')==expected
+    else: assert manifest.read_text('utf-8', encoding="utf-8")==expected
     print(f'Independent union86: {len(report)} complete packets; writer unused')
 
 if __name__=='__main__': main()

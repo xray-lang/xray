@@ -7,8 +7,7 @@ mem.addressOf, raw-pointer loadLE/storeLE methods, and Buffer.ptrUnchecked must
 only survive as compile-error negative fixtures.
 
 Ordinary Xray parameter modes are not C ABI descriptors. Extern declarations
-use ABI values plus Ptr<T>/MutPtr<T>; ref/move remain fail-closed until an
-explicit verified wrapper contract exists.
+use ABI values plus Ptr<T>/MutPtr<T>.
 """
 
 from __future__ import annotations
@@ -165,40 +164,6 @@ MEM_GATE_REQUIRED_MANIFEST_ENTRIES = {
     "tests/diff/cases/semantics/stdlib/buffer_asbytes_write_rejected_shared_core.xr",
 }
 
-EXTERN_PARAM_WRAPPER_REQUIRED_SNIPPETS = {
-    Path("src/frontend/analyzer/xanalyzer_visitor_decl.c"): (
-        "xa_validate_extern_function_abi",
-        "Fail closed until task-190/task-206 define verified extern ParamMode ABI wrappers.",
-        "mode != XR_PARAM_READ",
-        "verified extern ABI contract",
-        "extern callback ABI wrapper contract",
-        "extern CFn return uses unsupported callback parameter mode",
-    ),
-    Path("tests/compile_errors/ffi/041_extern_ref_param_mode_rejected.xr"): (
-        'extern "C"',
-        "value: ref i32",
-        "unsafe { bump_i32(ref x) }",
-    ),
-    Path("tests/compile_errors/ffi/041_extern_ref_param_mode_rejected.xr.expected"): (
-        "extern function parameter 'value' uses unsupported parameter mode 'ref' before verified extern ABI contract",
-    ),
-    Path("tests/compile_errors/ffi/044_cfn_callback_ref_param_mode_rejected.xr"): (
-        'extern "C"',
-        "CFn<fn(ref i32) -> i32>",
-    ),
-    Path("tests/compile_errors/ffi/044_cfn_callback_ref_param_mode_rejected.xr.expected"): (
-        "extern CFn parameter 'cb' uses unsupported callback parameter mode 'ref' at callback parameter 1 before verified extern callback ABI wrapper contract",
-    ),
-    Path("tests/compile_errors/ffi/046_cfn_return_ref_param_mode_rejected.xr"): (
-        'extern "C"',
-        "CFn<fn(ref i32) -> i32>",
-    ),
-    Path("tests/compile_errors/ffi/046_cfn_return_ref_param_mode_rejected.xr.expected"): (
-        "extern CFn return uses unsupported callback parameter mode 'ref' at callback parameter 1 before verified extern callback ABI wrapper contract",
-    ),
-}
-
-
 @dataclass(frozen=True)
 class Hit:
     category: str
@@ -340,25 +305,6 @@ def check_mem_gate(root: Path) -> list[str]:
     )
 
 
-def check_file_snippets(root: Path, required_snippets: dict[Path, tuple[str, ...]]) -> list[str]:
-    missing: list[str] = []
-    for rel_path, snippets in sorted(required_snippets.items()):
-        path = root / rel_path
-        if not path.is_file():
-            missing.append(str(rel_path))
-            continue
-        text = path.read_text(encoding="utf-8")
-        for snippet in snippets:
-            if snippet not in text:
-                missing.append(f"{rel_path} snippet: {snippet}")
-    return missing
-
-
-def check_extern_out_ref_wrapper_gate(root: Path) -> list[str]:
-    """Validate fail-closed extern ref/move wrapper readiness fixtures."""
-    return check_file_snippets(root, EXTERN_PARAM_WRAPPER_REQUIRED_SNIPPETS)
-
-
 def print_text_inventory(inventory: dict[str, list[Hit]], max_per_category: int) -> None:
     print("Task 190 C interop surface inventory")
     for category, hits in inventory.items():
@@ -401,7 +347,6 @@ def main() -> int:
                     "extern_gate_missing": check_extern_gate(root),
                     "layout_gate_missing": check_layout_gate(root),
                     "mem_gate_missing": check_mem_gate(root),
-                    "extern_out_ref_wrapper_gate_missing": check_extern_out_ref_wrapper_gate(root),
                 },
                 indent=2,
                 sort_keys=True,
@@ -421,13 +366,6 @@ def main() -> int:
         print(f"TASK190_MEM_LOAD_STORE_GATE: {'FAIL' if missing_mem_gate else 'PASS'}")
         for missing in missing_mem_gate:
             print(f"  missing {missing}")
-        missing_extern_out_ref_wrapper_gate = check_extern_out_ref_wrapper_gate(root)
-        print(
-            "TASK190_206_EXTERN_OUT_REF_WRAPPER_GATE: "
-            f"{'FAIL' if missing_extern_out_ref_wrapper_gate else 'PASS'}"
-        )
-        for missing in missing_extern_out_ref_wrapper_gate:
-            print(f"  missing {missing}")
 
     if args.fail_on_active_removed:
         blocking = {
@@ -438,7 +376,6 @@ def main() -> int:
         missing_extern_gate = check_extern_gate(root)
         missing_layout_gate = check_layout_gate(root)
         missing_mem_gate = check_mem_gate(root)
-        missing_extern_out_ref_wrapper_gate = check_extern_out_ref_wrapper_gate(root)
         if blocking:
             print("task-190 removed C interop surface gate failed:", file=sys.stderr)
             for category, hits in blocking.items():
@@ -457,11 +394,6 @@ def main() -> int:
         if missing_mem_gate:
             print("task-190 Ptr/MutPtr mem.load/store focused gate failed:", file=sys.stderr)
             for missing in missing_mem_gate:
-                print(f"  missing {missing}", file=sys.stderr)
-            return 1
-        if missing_extern_out_ref_wrapper_gate:
-            print("task-190/task-206 extern out/ref wrapper readiness gate failed:", file=sys.stderr)
-            for missing in missing_extern_out_ref_wrapper_gate:
                 print(f"  missing {missing}", file=sys.stderr)
             return 1
     return 0

@@ -42,13 +42,13 @@ def private_dependency(args, root):
         for target in targets:
             graph = subprocess.check_output(
                 [*command, "-t", "query", target],
-                cwd=build, encoding="utf-8", timeout=10,
+                cwd=build, encoding="utf-8", timeout=10, errors="strict",
             )
             dependencies = {os.path.normcase(line.strip()) for line in graph.splitlines()}
             assert os.path.normcase(str(lexical_source)) in dependencies
             assert os.path.normcase(inventory.relative_to(build).as_posix()) in dependencies
         invocations = subprocess.check_output(
-            [*command, "-t", "commands", *targets], cwd=build, encoding="utf-8", timeout=10,
+            [*command, "-t", "commands", *targets], cwd=build, encoding="utf-8", timeout=10, errors="strict",
         ).splitlines()
         bundle = [line for line in invocations if " --bundle " in line]
         assert len(bundle) == 1 and all(path.name in bundle[0] for path in outputs), bundle

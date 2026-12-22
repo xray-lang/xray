@@ -47,7 +47,7 @@ def main():
         copy.write_bytes(data)
         file_version, product_version, words = fixed_version(copy.resolve())
         result = subprocess.run([str(executable), str(copy), file_version, product_version],
-                                check=True, capture_output=True, text=True)
+                                check=True, capture_output=True, text=True, encoding="utf-8", errors="strict")
         print(result.stdout, end="")
         assert copy.read_bytes() == data
         facts.append(dict(source=str(source), bytes=size, sha256=digest, file_version=file_version,

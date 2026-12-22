@@ -42,7 +42,7 @@ def msvc_environment(temporary: Path) -> dict:
         "Microsoft Visual Studio/Installer/vswhere.exe")
     install = subprocess.check_output([str(locator), "-latest", "-products", "*", "-requires",
                                        "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
-                                       "-property", "installationPath"], text=True).strip()
+                                       "-property", "installationPath"], text=True, encoding="utf-8", errors="strict").strip()
     if not install:
         raise RuntimeError("MSVC Build Tools are required")
     setup = Path(install) / "Common7/Tools/VsDevCmd.bat"
@@ -292,7 +292,7 @@ def main() -> int:
     source = args.root.resolve()
     changed = list(args.changed)
     if args.base:
-        changed += subprocess.check_output(["git", "-C", str(source), "diff", "--name-only", args.base, "HEAD"], text=True).splitlines()
+        changed += subprocess.check_output(["git", "-C", str(source), "diff", "--name-only", args.base, "HEAD"], text=True, encoding="utf-8", errors="strict").splitlines()
     plan = tier_plan(source, args.tier, args.capability, changed, args.sensitive)
     if args.plan_only:
         print(json.dumps(plan, indent=2))
@@ -312,7 +312,7 @@ def main() -> int:
     try:
         if subprocess.check_output(["git", "-C", str(source), "status", "--porcelain"]).strip():
             raise RuntimeError("Validation execution requires a clean source tree")
-        head = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
+        head = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True, encoding="utf-8", errors="strict").strip()
         result["sourceSHA"] = head
         environment = msvc_environment(logs / "env")
         environment.update(XR_BUILD_JOBS="2", PYTHONDONTWRITEBYTECODE="1")
@@ -328,7 +328,7 @@ def main() -> int:
                 else:
                     result["identity"] = "NOT_APPLICABLE: tooling-only selection has no compiled consumer"
                 tests(plan["tests"], build, logs, args.tier.lower(), environment)
-        if subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip() != head or subprocess.check_output(["git", "-C", str(source), "status", "--porcelain"]).strip():
+        if subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True, encoding="utf-8", errors="strict").strip() != head or subprocess.check_output(["git", "-C", str(source), "status", "--porcelain"]).strip():
             raise RuntimeError("Source changed during validation")
         result["state"] = "PASS"
     except BaseException as error:

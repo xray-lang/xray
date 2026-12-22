@@ -143,7 +143,7 @@ class MetricsTests(unittest.TestCase):
         self.assertEqual(self.metrics()["original_failed_demo_repaired"], 0)
         self.assertEqual(self.metrics()["original_pass"], 3)
         case["suite"] = native["suite"] = {"schema": 1, "catalog": "testing-catalog.json"}
-        catalog = json.loads((ROOT / "tests/smoke/expected/testing-catalog.json").read_text())
+        catalog = json.loads((ROOT / "tests/smoke/expected/testing-catalog.json").read_text(encoding="utf-8"))
         catalog["sourceSha256"] = catalog.pop("sourceCanonicalSha256")
         for index, entry in enumerate(catalog["entries"]):
             entry["function"] = index + 100
@@ -269,7 +269,7 @@ class GitTests(unittest.TestCase):
 
     def git(self, *args):
         return subprocess.check_output(["git", "-C", str(self.root), *args],
-                                       stderr=subprocess.DEVNULL, text=True).strip()
+                                       stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="strict").strip()
 
     def commit(self):
         self.git("add", ".")
@@ -378,11 +378,11 @@ class GitTests(unittest.TestCase):
         path.parent.mkdir(parents=True)
         case = {"id": "testing", "path": "demos/07-advanced/testing.xr", "mode": "run", "expect": "pass",
                 "suite": {"schema": 1, "catalog": "testing.json"}}
-        path.write_text(json.dumps({"schema": 1, "cases": [case]}))
+        path.write_text(json.dumps({"schema": 1, "cases": [case]}), encoding="utf-8")
         self.commit()
         base = self.git("rev-parse", "HEAD")
         del case["suite"]
-        path.write_text(json.dumps({"schema": 1, "cases": [case]}))
+        path.write_text(json.dumps({"schema": 1, "cases": [case]}), encoding="utf-8")
         self.commit()
         with self.assertRaisesRegex(ValueError, "suite removed"):
             progress.smoke_ratchet(self.root, base)
@@ -391,11 +391,11 @@ class GitTests(unittest.TestCase):
         path = self.root/"tests/smoke/cases.json"
         path.parent.mkdir(parents=True)
         case = {"id":"hello","path":"hello.xr","mode":"run","expect":"pass"}
-        path.write_text(json.dumps({"schema":1,"cases":[case]}))
+        path.write_text(json.dumps({"schema":1,"cases":[case]}), encoding="utf-8")
         self.commit()
         base = self.git("rev-parse","HEAD")
         case["expect"] = "gap"
-        path.write_text(json.dumps({"schema":1,"cases":[case]}))
+        path.write_text(json.dumps({"schema":1,"cases":[case]}), encoding="utf-8")
         self.commit()
         with self.assertRaisesRegex(ValueError,"passing case demoted"):
             progress.smoke_ratchet(self.root,base)

@@ -447,7 +447,7 @@ def cache_contains_all(build_dir: Path, entries: Sequence[str]) -> bool:
     cache = build_dir / "CMakeCache.txt"
     if not cache.is_file():
         return False
-    text = cache.read_text(encoding="utf-8", errors="replace")
+    text = cache.read_bytes().decode("utf-8", errors="replace")
     return all(entry in text for entry in entries)
 
 

@@ -14,7 +14,7 @@ def main():
     }
     expected_exit, passes, assertions = cases[mode]
     result = subprocess.run([executable, mode], capture_output=True,
-                            text=True, encoding="utf-8", timeout=10)
+                            text=True, encoding="utf-8", timeout=10, errors="strict")
     context = f"exit={result.returncode}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     assert result.returncode == expected_exit, context
     assert result.stderr == "", context

@@ -79,7 +79,7 @@ def main():
             assert native['stdoutHex'] == vm['stdoutHex']
             results.append({'case': case, 'mode': mode, 'expectedHex': answer.hex(),
                             'generated': str(generated), 'compile': compiled, 'native': native, 'vm': vm})
-            (root / 'case-results.json').write_text(json.dumps(results, indent=2) + '\n')
+            (root / 'case-results.json').write_text(json.dumps(results, indent=2) + '\n', encoding="utf-8")
     complete_native_artifacts(root)
     print('Direct inlining: eight cases before/after in real C/VM passed', flush=True)
 

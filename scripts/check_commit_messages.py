@@ -77,7 +77,7 @@ def problems(commit: Commit) -> list[str]:
 
 def git(*args: str) -> str:
     return subprocess.run(["git", "-C", str(REPO_ROOT), *args], check=True,
-                          capture_output=True, text=True, encoding="utf-8").stdout
+                          capture_output=True, text=True, encoding="utf-8", errors="strict").stdout
 
 
 def read_commits(revision_range: str) -> list[Commit]:

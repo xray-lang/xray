@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory(prefix='xray-config-', dir=os.getcwd()) as fold
             (root / 'xray.toml').write_text(text, encoding='utf-8', newline='\n')
         result = subprocess.run([sys.argv[1], os.path.relpath(root), str(mode), str(wanted),
                                  'normal' if os.environ.get('XR_LSP_CONFIG_NORMAL_ONLY') else 'full'],
-                                capture_output=True, text=True, encoding='utf-8', timeout=29)
+                                capture_output=True, text=True, encoding='utf-8', timeout=29, errors="strict")
         print(result.stdout, end='')
         if result.returncode:
             print(result.stderr, file=sys.stderr)

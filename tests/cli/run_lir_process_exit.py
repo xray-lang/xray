@@ -153,7 +153,7 @@ if (first == "written") {
         observed = getattr(result, other)
         name = f"{label}-{side}-{sink}"
         (work / f"{name}.{other}").write_bytes(observed)
-        (work / f"{name}.exit").write_text(str(result.returncode))
+        (work / f"{name}.exit").write_text(str(result.returncode), encoding="utf-8")
         return result.returncode, observed
 
     system = "win32=5" if os.name == "nt" else f"errno={errno.EBADF}"

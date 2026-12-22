@@ -53,7 +53,10 @@ def _line_hits(path: Path, root: Path) -> list[dict[str, object]]:
 
 
 def _xray_hits(path: Path, root: Path) -> list[dict[str, object]]:
-    source = path.read_text(encoding="utf-8")
+    try:
+        source = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return []  # A fixture for the malformed-source diagnostic.
     return [
         {
             "path": str(path.relative_to(root)),

@@ -1,7 +1,7 @@
 from pathlib import Path
 import subprocess,sys,tempfile,hashlib
 with tempfile.TemporaryDirectory(prefix='xray-project-owner-') as temporary:
-    root=Path(temporary);(root/'sub').mkdir();(root/'point.h').write_text('struct Point { long long value; };\n')
+    root=Path(temporary);(root/'sub').mkdir();(root/'point.h').write_text('struct Point { long long value; };\n', encoding="utf-8")
     source=b'int owner_answer(void) { return 42; }\n';(root/'owner.c').write_bytes(source)
     (root/'xray.toml').write_text('''[project]
 name="owner-test"
@@ -64,14 +64,14 @@ visibility="hidden"
 abi="native"
 '''.replace('SOURCE_HASH',hashlib.sha256(source).hexdigest()),encoding='utf-8')
     (root/'xray.lock').write_text('[package.owner/dep]\nversion = "1.2.3"\nresolved = "https://example.invalid/dep"\nchecksum = "sha256:test"\ndependencies = []\n',encoding='utf-8')
-    (root/'main.xr').write_text('var value = 42\n');(root/'sub'/'inner.xr').write_text('var value = 42\n')
+    (root/'main.xr').write_text('var value = 42\n', encoding="utf-8");(root/'sub'/'inner.xr').write_text('var value = 42\n', encoding="utf-8")
     for name,text in {
         'bad':'[project\n',
         'package':"[package]\nname='owner/package'\nversion='1.2.3'\n",
         'badversion':"[package]\nname='owner/package'\nversion='^1.2.3'\n",
     }.items():
-        folder=root/name;folder.mkdir();(folder/'xray.toml').write_text(text);(folder/'main.xr').write_text('var x = 1\n')
+        folder=root/name;folder.mkdir();(folder/'xray.toml').write_text(text, encoding="utf-8");(folder/'main.xr').write_text('var x = 1\n', encoding="utf-8")
     with tempfile.TemporaryDirectory(prefix='xray-script-owner-') as script_temp:
-        script=Path(script_temp)/'main.xr';script.write_text('var x = 1\n')
+        script=Path(script_temp)/'main.xr';script.write_text('var x = 1\n', encoding="utf-8")
         subprocess.run([sys.argv[1],str(root),str(script)]+sys.argv[2:],check=True)
 

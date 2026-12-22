@@ -293,11 +293,11 @@ class CleanupTests(unittest.TestCase):
 
     def test_busy_requests_and_scoped_processes(self):
         paths = self.three()
-        (self.requests / "recovery.json").write_text(json.dumps({"state": "NEEDS_RECOVERY"}))
+        (self.requests / "recovery.json").write_text(json.dumps({"state": "NEEDS_RECOVERY"}), encoding="utf-8")
         report, _ = self.run_cleanup(True)
         self.assertEqual(report["status"], "BUSY")
         self.assertTrue((paths[0] / "products/test.exe").exists())
-        (self.requests / "recovery.json").write_text(json.dumps({"state": "finished"}))
+        (self.requests / "recovery.json").write_text(json.dumps({"state": "finished"}), encoding="utf-8")
         unrelated = {"ProcessId": 1, "Name": "python.exe", "CommandLine": "C:/DCM/Ghidra/server.py"}
         current = {"ProcessId": os.getpid(), "Name": "python.exe", "CommandLine": str(self.root / "cleanup.py")}
         active = {"ProcessId": 2, "Name": "ctest.exe", "CommandLine": 'ctest --test-dir "' + str(self.root / "build") + '"'}
@@ -370,7 +370,7 @@ class CleanupTests(unittest.TestCase):
         self.data["roots"][0]["receipt"] = {"kind": "all_values", "path": "result.json",
             "required_keys": ["normal", "failure"], "accepted": ["PASS"]}
         for path in paths:
-            (path / "result.json").write_text(json.dumps({"normal": "PASS", "failure": "PASS"}))
+            (path / "result.json").write_text(json.dumps({"normal": "PASS", "failure": "PASS"}), encoding="utf-8")
         self.data["min_age_hours"] = 0
         report, _ = self.run_cleanup(True)
         self.assertEqual(report["deletedFiles"], 5)
@@ -386,22 +386,22 @@ class CleanupTests(unittest.TestCase):
             approvals[str(path)] = {"marker": "result.json", "sha256": hashlib.sha256(marker.read_bytes()).hexdigest()}
         approvals[str(self.home / "outside")] = {"marker": "result.json", "sha256": "0" * 64}
         manifest = self.home / "validated.json"
-        manifest.write_text(json.dumps(approvals))
+        manifest.write_text(json.dumps(approvals), encoding="utf-8")
         self.data["validated_attempts"] = str(manifest)
         self.data["roots"][0]["receipt"] = {"kind": "sealed"}
         policy = self.policy()
         attempt = cleanup.collect_attempt(self.root, paths[0], policy["roots"][0])
-        manifest.write_text(json.dumps({}))
+        manifest.write_text(json.dumps({}), encoding="utf-8")
         with self.assertRaisesRegex(cleanup.UnsafeAttempt, "approval changed"):
             cleanup.delete_attempt(attempt, lambda event: None)
-        manifest.write_text(json.dumps(approvals))
+        manifest.write_text(json.dumps(approvals), encoding="utf-8")
         report, _ = self.run_cleanup(True)
         self.assertEqual(report["deletedFiles"], 5)
 
     def test_marker_hash_mismatch_stays_protected(self):
         path = self.attempt(0)
         manifest = self.home / "validated.json"
-        manifest.write_text(json.dumps({str(path): {"marker": "result.json", "sha256": "0" * 64}}))
+        manifest.write_text(json.dumps({str(path): {"marker": "result.json", "sha256": "0" * 64}}), encoding="utf-8")
         self.data["validated_attempts"] = str(manifest)
         self.data["roots"][0]["receipt"] = {"kind": "sealed"}
         report, _ = self.run_cleanup(True)
@@ -411,7 +411,7 @@ class CleanupTests(unittest.TestCase):
     def test_receipt_alternatives_share_retention_and_block_explicit_failure(self):
         paths = self.three()
         new = self.attempt("new", days=1)
-        (new / "cleanup-complete.json").write_text(json.dumps({"state": "PASS"}))
+        (new / "cleanup-complete.json").write_text(json.dumps({"state": "PASS"}), encoding="utf-8")
         self.data["roots"][0]["receipt"] = [
             {"path": "cleanup-complete.json", "key": "state", "accepted": ["PASS"]},
             {"path": "result.json", "key": "state", "accepted": ["PASS"]}]
@@ -421,7 +421,7 @@ class CleanupTests(unittest.TestCase):
         self.assertTrue((paths[2] / "products/test.exe").exists())
         self.assertTrue((new / "products/test.exe").exists())
         blocked = self.attempt("blocked", days=9)
-        (blocked / "cleanup-complete.json").write_text(json.dumps({"state": "FAIL"}))
+        (blocked / "cleanup-complete.json").write_text(json.dumps({"state": "FAIL"}), encoding="utf-8")
         report, _ = self.run_cleanup(True)
         self.assertTrue((blocked / "products/test.exe").exists())
         self.assertEqual(next(item for item in report["attempts"] if item["attempt"] == str(blocked))["status"], "protected")
@@ -477,7 +477,7 @@ class CleanupTests(unittest.TestCase):
             contender = subprocess.run([sys.executable, str(SCRIPT), "--policy", str(self.policy_path),
                 "--apply", "--report", str(report)], capture_output=True, timeout=20)
             self.assertEqual(contender.returncode, 2, contender.stderr)
-            self.assertEqual(json.loads(report.read_text())["status"], "BUSY")
+            self.assertEqual(json.loads(report.read_text(encoding="utf-8"))["status"], "BUSY")
             self.assertTrue((paths[0] / "products/test.exe").exists())
         finally:
             holder.stdin.close()
@@ -493,7 +493,7 @@ class CleanupTests(unittest.TestCase):
         report_path = self.home / "dry.json"
         with patch.object(cleanup, "windows_processes", return_value=[]):
             result = cleanup.main(["--policy", str(self.policy_path), "--report", str(report_path)])
-        report = json.loads(report_path.read_text())
+        report = json.loads(report_path.read_text(encoding="utf-8"))
         self.assertEqual(result, 0)
         self.assertEqual(report["status"], "DRY_RUN")
         self.assertEqual(report["candidateFiles"], 5)
@@ -507,10 +507,10 @@ class CleanupTests(unittest.TestCase):
         report_path = self.home / "apply.json"
         with patch.object(cleanup, "windows_processes", return_value=[]):
             result = cleanup.main(["--policy", str(self.policy_path), "--report", str(report_path), "--apply"])
-        report = json.loads(report_path.read_text())
+        report = json.loads(report_path.read_text(encoding="utf-8"))
         self.assertEqual(result, 0)
         self.assertEqual(report["status"], "APPLIED")
-        events = [json.loads(line) for line in Path(report["filesLog"]).read_text().splitlines()]
+        events = [json.loads(line) for line in Path(report["filesLog"]).read_text(encoding="utf-8").splitlines()]
         self.assertEqual(report["deletedFiles"], len(events))
         self.assertEqual(len(events), 5)
         self.assertEqual(report["deletedLogicalBytes"], sum(item["logicalBytes"] for item in events))

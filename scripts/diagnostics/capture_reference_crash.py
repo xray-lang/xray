@@ -67,7 +67,7 @@ def main():
 
     names = subprocess.check_output(
         ["git", "-C", str(root), "ls-tree", "-r", "--name-only", REFERENCE, "demos"],
-        text=True,
+        text=True, encoding="utf-8", errors="strict",
     ).splitlines()
     inputs = {}
     for name in ("control_flow", "atomic"):

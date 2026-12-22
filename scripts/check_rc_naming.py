@@ -57,7 +57,7 @@ def scan() -> list[str]:
                 continue
             try:
                 text = path.read_text(encoding="utf-8")
-            except OSError:
+            except (OSError, UnicodeDecodeError):
                 continue
             relative = path.relative_to(PROJECT_ROOT)
             for number, line in enumerate(text.splitlines(), start=1):

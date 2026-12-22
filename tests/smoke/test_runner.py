@@ -403,8 +403,8 @@ class SuiteTests(unittest.TestCase):
         path = self.root / suite_catalog.SOURCE
         path.parent.mkdir(parents=True)
         path.write_bytes((repository / suite_catalog.SOURCE).read_bytes())
-        self.expected = json.loads((repository / "tests/smoke/expected/testing-catalog.json").read_text())
-        (self.root / "catalog.json").write_text(json.dumps(self.expected))
+        self.expected = json.loads((repository / "tests/smoke/expected/testing-catalog.json").read_text(encoding="utf-8"))
+        (self.root / "catalog.json").write_text(json.dumps(self.expected), encoding="utf-8")
         self.report = deepcopy(self.expected)
         del self.report["sourceCanonicalSha256"]
         self.report["sourceSha256"] = suite_catalog.digest(path)
@@ -428,7 +428,7 @@ class SuiteTests(unittest.TestCase):
             self.assertEqual(arguments[1].read_bytes(), self.c.read_bytes())
             arguments[-1].write_bytes(b"unit-test native host")
             return result()
-        arguments[-1].write_text(json.dumps(self.report if actual is None else actual))
+        arguments[-1].write_text(json.dumps(self.report if actual is None else actual), encoding="utf-8")
         lines = [f"TEST {row['name']} PASS" for row in self.expected["entries"] if row["role"] == 1]
         lines.append("original catalog: 6 PASS, 1 SKIP")
         return result(stdout=("\n".join(lines) + "\n").encode() if output is None else output)
@@ -504,7 +504,7 @@ class SuiteTests(unittest.TestCase):
             self.execute(invoke=lambda stage, args: self.invoke(stage, args, output=b""))
         logs = self.root / "stale"
         logs.mkdir()
-        (logs / "suite-vm.json").write_text(json.dumps(self.report))
+        (logs / "suite-vm.json").write_text(json.dumps(self.report), encoding="utf-8")
         before = len(self.calls)
         with self.assertRaisesRegex(ValueError, "this invocation"):
             self.commands.execute(self.case, self.root, logs, self.invoke)
@@ -573,7 +573,7 @@ class SuiteTests(unittest.TestCase):
         path = self.root / "manifest.json"
         cases = [dict(self.case), native]
         del cases[0]["suite"]
-        path.write_text(json.dumps({"schema": 1, "cases": cases}))
+        path.write_text(json.dumps({"schema": 1, "cases": cases}), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "initializer without a suite"):
             smoke.load_cases(path, self.root, {source.path: source})
 

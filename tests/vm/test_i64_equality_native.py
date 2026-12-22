@@ -32,7 +32,7 @@ def main():
         (work / (name + '.stdout')).write_bytes(result.stdout)
         (work / (name + '.stderr')).write_bytes(result.stderr)
         records.append({'name': name, 'command': list(map(str, command)), 'exit': result.returncode})
-        (work / 'commands.json').write_text(json.dumps(records, indent=2) + '\n')
+        (work / 'commands.json').write_text(json.dumps(records, indent=2) + '\n', encoding="utf-8")
         assert result.returncode == 0 and not result.stderr, (name, work)
         return result.stdout
 
@@ -91,7 +91,7 @@ int main(void) {
     (work / 'result.json').write_text(json.dumps({'state': 'PASS', 'observation': observation,
         'vectors': 8, 'wholeSourceStdoutHex': '320a',
         'files': [{'path': str(p), 'sha256': hashlib.sha256(p.read_bytes()).hexdigest()} for p in files]},
-        indent=2) + '\n')
+        indent=2) + '\n', encoding="utf-8")
     print(work)
 
 

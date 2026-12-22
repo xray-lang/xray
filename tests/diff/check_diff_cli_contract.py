@@ -173,7 +173,7 @@ def main(argv: list[str]) -> int:
             env=environment,
             capture_output=True,
             text=True,
-            timeout=600,
+            timeout=600, encoding="utf-8", errors="strict",
         )
         output = result.stdout + result.stderr
     if result.returncode != 0:

@@ -53,7 +53,7 @@ def main():
             if evidence:
                 (evidence/(label+'.stdout')).write_bytes(actual)
                 (evidence/(label+'.stderr')).write_bytes(errors)
-                (evidence/'commands.json').write_text(json.dumps(records, indent=2)+'\n')
+                (evidence/'commands.json').write_text(json.dumps(records, indent=2)+'\n', encoding="utf-8")
             assert (code, actual) == (1 if refusal else 0, expected), (label, code, actual, errors)
             assert refusal.encode() in errors if refusal else not errors, (label, errors)
 
@@ -78,7 +78,7 @@ def main():
                                   ('f32-inexact', 'f32 = 16777217'),
                                   ('nullable-f32-inexact', 'f32? = 16777217')):
             source = directory/(name+'.xr')
-            source.write_text('const value: '+declaration+'\nprint(value)\n')
+            source.write_text('const value: '+declaration+'\nprint(value)\n', encoding="utf-8")
             run(name, [binary, 'check', source], refusal='integer literal is not exactly representable in its floating context')
         for name, reason in (('044_narrow_integer_literal_overflow', 'integer literal is outside its contextual type'),
                              ('integer_literal_exceeds_uint64', 'integer literal exceeds u64 range')):
@@ -89,7 +89,7 @@ def main():
                 ('pattern-u8-overflow', 'enum E{A{x:u8}}\nfn f(v:E)->i64{return match(v){E.A{x:0..256}=>1,E.A{}=>2,}}\n',
                  'integer literal is outside its contextual type')):
             source = directory/(name+'.xr')
-            source.write_text(text)
+            source.write_text(text, encoding="utf-8")
             run(name, [binary, 'check', source], refusal=reason)
     print('Numeric HIR complete original SDK sources: CLI VM/C/MSVC and original precision/range refusals PASS')
 

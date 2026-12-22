@@ -232,9 +232,9 @@ def verify_fingerprints(rows: list) -> None:
 
 
 def clean_head(root: Path) -> str:
-    if subprocess.check_output(["git", "-C", root, "status", "--porcelain=v1"], text=True).strip():
+    if subprocess.check_output(["git", "-C", root, "status", "--porcelain=v1"], text=True, encoding="utf-8", errors="strict").strip():
         raise ValueError("Benchmark source checkout is dirty")
-    return subprocess.check_output(["git", "-C", root, "rev-parse", "HEAD"], text=True).strip()
+    return subprocess.check_output(["git", "-C", root, "rev-parse", "HEAD"], text=True, encoding="utf-8", errors="strict").strip()
 
 
 def verify_prepared(data: dict) -> None:

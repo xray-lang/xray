@@ -19,7 +19,7 @@ def main():
         with stdout.open('wb') as a,stderr.open('wb') as b:
             code=run_child(argv,cwd=root,env=environment,stdout=a,stderr=b,timeout=30)
         commands.append(dict(name=name,argv=argv,exit=code))
-        (out/'commands.json').write_text(json.dumps(commands,indent=2)+'\n')
+        (out/'commands.json').write_text(json.dumps(commands,indent=2)+'\n', encoding="utf-8")
         assert code==0,(name,code,stdout.read_bytes(),stderr.read_bytes())
         if expected is not None:assert stdout.read_bytes()==expected and not stderr.read_bytes(),name
     for index,name in enumerate(('README.md','README_CN.md')):
@@ -36,7 +36,7 @@ def main():
         run(f'format-{index}',[args.binary,'fmt',formatted])
         assert 'unsupported expr' not in formatted.read_text(encoding='utf-8')
         run(f'formatted-vm-{index}',[args.binary,'run',formatted],b'21\n')
-    (out/'result.json').write_text(json.dumps(dict(state='PASS',inputs=inputs,commands=commands),indent=2)+'\n')
+    (out/'result.json').write_text(json.dumps(dict(state='PASS',inputs=inputs,commands=commands),indent=2)+'\n', encoding="utf-8")
     print('Complete English/Chinese README copy/task examples: VM/native21LF and format roundtrip PASS')
 
 if __name__=='__main__':main()

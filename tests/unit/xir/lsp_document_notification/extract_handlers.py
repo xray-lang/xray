@@ -29,4 +29,4 @@ if before:
     renames=["xlsp_handle_td_did_open","xlsp_handle_td_did_change","xlsp_handle_td_did_close"]
     body="".join("#define "+n+" before_"+n+"\n" for n in renames)+body+"".join("#undef "+n+"\n" for n in renames)
 out.write_text(body,encoding="utf-8",newline="\n")
-(out.parent/("before-source.json" if before else "notification-source.json")).write_text(json.dumps(dict(source=str(source.resolve()),sha256=hashlib.sha256(source.read_bytes()).hexdigest(),functions=[dict(signature=n,sha256=hashlib.sha256(p.encode()).hexdigest()) for n,p in zip(names,parts)]),indent=2)+"\n",newline="\n")
+(out.parent/("before-source.json" if before else "notification-source.json")).write_text(json.dumps(dict(source=str(source.resolve()),sha256=hashlib.sha256(source.read_bytes()).hexdigest(),functions=[dict(signature=n,sha256=hashlib.sha256(p.encode()).hexdigest()) for n,p in zip(names,parts)]),indent=2)+"\n",newline="\n", encoding="utf-8")

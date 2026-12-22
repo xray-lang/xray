@@ -77,7 +77,7 @@ def invoke(args, root, case, checksum, rows):
         str(prefix),str(expected),str(args.index) if args.index is not None else 'none',*map(str,args.caps)]
     if args.retry_expected is not None: command.append(str(args.retry_expected))
     result=subprocess.run(command,env=dict(os.environ,HOME=str(root),USERPROFILE=str(root)),
-        capture_output=True,text=True,encoding='utf-8',timeout=120)
+        capture_output=True,text=True,encoding='utf-8',timeout=120, errors="strict")
     print(result.stdout,end='');print(result.stderr,end='',file=__import__('sys').stderr)
     if result.returncode: raise AssertionError((command,result.returncode,result.stdout,result.stderr))
     assert result.stdout.rstrip().endswith('PHYSICAL blocks=0 bytes=0')

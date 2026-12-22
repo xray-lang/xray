@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 def run(command: list[str]) -> None:
-    result = subprocess.run(command, check=False, capture_output=True, text=True)
+    result = subprocess.run(command, check=False, capture_output=True, text=True, encoding="utf-8", errors="strict")
     if result.returncode != 0:
         raise RuntimeError(
             f"command failed ({result.returncode}): {' '.join(command)}\n"

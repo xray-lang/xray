@@ -106,7 +106,7 @@ def main() -> None:
         identity, _ = run("identity", [binary, "--version", "--json"])
         result["identity"] = json.loads(identity)
         head = subprocess.check_output(
-            ["git", "-C", str(args.root), "rev-parse", "HEAD"], text=True).strip()
+            ["git", "-C", str(args.root), "rev-parse", "HEAD"], text=True, encoding="utf-8", errors="strict").strip()
         if result["identity"]["commit"] != head or result["identity"]["dirty"]:
             raise RuntimeError("CLI must match the exact clean source")
         if result["identity"]["buildProfile"] != "Release":

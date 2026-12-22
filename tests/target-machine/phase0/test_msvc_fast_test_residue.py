@@ -30,18 +30,18 @@ def residue(directory: Path) -> list[Path]:
 
 def capture(command: list[str], root: Path, timeout: int = 120,
             env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    result = subprocess.run(
         command,
         cwd=root,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         timeout=timeout,
         check=False,
         env=env,
     )
+    # The compiler may write its messages in the local code page.
+    output = result.stdout.decode("utf-8", errors="replace").replace("\r\n", "\n")
+    return subprocess.CompletedProcess(command, result.returncode, output)
 
 
 def main() -> int:

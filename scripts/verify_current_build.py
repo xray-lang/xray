@@ -83,7 +83,7 @@ def main() -> None:
         return fact
 
     head = subprocess.check_output(
-        ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True, encoding="utf-8", errors="strict").strip()
     executable = args.build / ("xray.exe" if os.name == "nt" else "xray")
     run("identity", [executable, "--version", "--json"])
     identity = json.loads((args.evidence / "identity.stdout").read_text(encoding="utf-8"))

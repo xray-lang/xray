@@ -65,7 +65,7 @@ def run_command(command: list[str], timeout: float) -> subprocess.CompletedProce
         capture_output=True,
         check=False,
         encoding="utf-8",
-        errors="replace",
+        errors="strict",
         text=True,
         timeout=timeout,
     )

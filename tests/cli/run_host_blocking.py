@@ -35,7 +35,7 @@ def run_case(command, directory, plan):
     directory.mkdir()
     with host.prepare(plan, directory, os.environ) as fixture:
         with subprocess.Popen(command, cwd=directory, env=fixture.env, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, text=True) as child:
+                              stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="strict") as child:
             try:
                 fixture.transfer(lambda name: wait_marker(child, directory / name))
                 stdout, stderr = child.communicate(timeout=WAIT_SECONDS)
@@ -89,7 +89,7 @@ def run_capacity(command, directory, grow=False, full_stderr=False):
             os.set_blocking(stderr_target, True)
         deadline = time.monotonic() + 30
         with subprocess.Popen(command, cwd=directory, env=fixture.env, stdout=subprocess.PIPE,
-                              stderr=stderr_target, text=True) as child:
+                              stderr=stderr_target, text=True, encoding="utf-8", errors="strict") as child:
             def wait(name):
                 # Source preparation is outside the runtime stall window.
                 remaining = deadline - time.monotonic()
@@ -122,7 +122,7 @@ def run_main_backpressure(command, directory):
     with host.prepare(plan, directory, os.environ) as fixture:
         try:
             result = subprocess.run(command, cwd=directory, env=fixture.env, capture_output=True,
-                                    text=True, timeout=WAIT_SECONDS)
+                                    text=True, timeout=WAIT_SECONDS, encoding="utf-8", errors="strict")
         except subprocess.TimeoutExpired as failure:
             raise AssertionError((command, "main task did not release blocked workers",
                                   failure.stdout, failure.stderr)) from failure
@@ -134,7 +134,7 @@ def main():
     binary, fixtures = (Path(value).resolve() for value in sys.argv[1:])
     # Sanitizer builds are Debug builds and start threads too slowly for the
     # 1 ms bound of a Release build.
-    version = subprocess.run([binary, "--version", "--json"], capture_output=True, text=True, timeout=30)
+    version = subprocess.run([binary, "--version", "--json"], capture_output=True, text=True, timeout=30, encoding="utf-8", errors="strict")
     assert version.returncode == 0, (version.stdout, version.stderr)
     release = json.loads(version.stdout).get("buildProfile") == "Release"
     latency_limit_ns = 1000000 if release else 50000000
@@ -144,7 +144,7 @@ def main():
             source = fixtures / "windows_read.xr"
             product = work / "read.exe"
             built = subprocess.run([binary, "build", source, "-o", product],
-                                   capture_output=True, text=True, timeout=30)
+                                   capture_output=True, text=True, timeout=30, encoding="utf-8", errors="strict")
             assert built.returncode == 0, (built.stdout, built.stderr)
             for workers in (1, 2):
                 run_case([binary, "run", source], work / f"read-vm-{workers}", host.case("windows_read", workers))
@@ -155,7 +155,7 @@ def main():
         for operation in ("read", "write"):
             source = fixtures / f"{operation}.xr"
             product = work / operation
-            built = subprocess.run([binary, "build", source, "-o", product], capture_output=True, text=True, timeout=30)
+            built = subprocess.run([binary, "build", source, "-o", product], capture_output=True, text=True, timeout=30, encoding="utf-8", errors="strict")
             assert built.returncode == 0, (built.stdout, built.stderr)
             for workers in (1, 2):
                 run_case([binary, "run", source], work / f"{operation}-vm-{workers}", host.case(operation, workers))
@@ -164,7 +164,7 @@ def main():
 
         source = fixtures / "peer_latency.xr"
         product = work / "peer-latency"
-        built = subprocess.run([binary, "build", source, "-o", product], capture_output=True, text=True, timeout=30)
+        built = subprocess.run([binary, "build", source, "-o", product], capture_output=True, text=True, timeout=30, encoding="utf-8", errors="strict")
         assert built.returncode == 0, (built.stdout, built.stderr)
         for mode, command in (("vm", [binary, "run", source]), ("native", [product])):
             waited = best_peer_latency(command, work / f"peer-latency-{mode}", latency_limit_ns)
@@ -172,7 +172,7 @@ def main():
 
         source = fixtures / "capacity.xr"
         product = work / "capacity"
-        built = subprocess.run([binary, "build", source, "-o", product], capture_output=True, text=True, timeout=30)
+        built = subprocess.run([binary, "build", source, "-o", product], capture_output=True, text=True, timeout=30, encoding="utf-8", errors="strict")
         assert built.returncode == 0, (built.stdout, built.stderr)
         for mode, command in (("vm", [binary, "run", source]), ("native", [product])):
             run_capacity(command, work / f"grow-{mode}", grow=True)
@@ -182,7 +182,7 @@ def main():
 
         source = fixtures / "main_backpressure.xr"
         product = work / "main-backpressure"
-        built = subprocess.run([binary, "build", source, "-o", product], capture_output=True, text=True, timeout=30)
+        built = subprocess.run([binary, "build", source, "-o", product], capture_output=True, text=True, timeout=30, encoding="utf-8", errors="strict")
         assert built.returncode == 0, (built.stdout, built.stderr)
         run_main_backpressure([binary, "run", source], work / "main-backpressure-vm")
         run_main_backpressure([product], work / "main-backpressure-native")

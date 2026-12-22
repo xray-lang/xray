@@ -18,7 +18,7 @@ def full_session(Client,args):
         reply=client.send(command,arguments);assert reply['success'] is success,reply
         return reply.get('body',{})
     def marker(name):
-        found=[n for n,line in enumerate(args.fixture.read_text(encoding='utf8').splitlines(),1) if 'DAP_STOP: '+name in line]
+        found=[n for n,line in enumerate(args.fixture.read_text(encoding="utf-8").splitlines(),1) if 'DAP_STOP: '+name in line]
         assert len(found)==1,(name,found)
         return found[0]
     def frames(thread):
@@ -163,4 +163,4 @@ def full_session(Client,args):
         record['process_exit']=client.process.returncode;record['messages']=client.transcript
         if args.transcript:
             args.transcript.parent.mkdir(parents=True,exist_ok=True)
-            args.transcript.write_text(json.dumps(record,ensure_ascii=False,indent=2)+'\n',encoding='utf8')
+            args.transcript.write_text(json.dumps(record,ensure_ascii=False,indent=2)+'\n',encoding="utf-8")
