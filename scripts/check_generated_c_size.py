@@ -199,6 +199,7 @@ def compile_one(row: dict, *, root: Path, binary: Path, scratch: Path, jobs: int
 C_DIAGNOSTICS = {
     "operation has no admitted portable C implementation",
     "C value has no receiving physical projection",
+    "owned callable parameters require lifetime transport",
     "suspending callable requires scalar captures and parameters",
     "suspending call has an unsupported result or error payload",
     "task continuation parameter type",
@@ -286,7 +287,7 @@ def verify_failure(row: dict, peer: dict | None, checkout: Path | None, paths: s
     elif re.fullmatch(r"error: [^\r\n\x00]+", line):
         name, suffix = None, line
         check_diagnostic(key, check, *(f"{line}\nsource build failed (stage=4 status={status})\n"
-                                      for status in ("not-found", "source-rejected")))
+                                      for status in ("budget", "not-found", "source-rejected")))
     else:
         match = re.fullmatch(r"([^\r\n\x00]+?)(:(?:[1-9]\d*:[1-9]\d*|0:0): ([^\r\n\x00]+))", line)
         require(check["status"] == "pass" and check["exit_code"] == 0 and match,
