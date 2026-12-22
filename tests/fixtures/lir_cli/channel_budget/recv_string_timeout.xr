@@ -1,0 +1,24 @@
+// The same receive with a deadline on a String channel.
+var count = 0
+fn observe() -> i64 { return count }
+fn consume(rx: Receiver<string>, n: i64) {
+    const probe = go(main) observe()
+    var sum = 0
+    for (var i = 0; i < n; i++) {
+        match (rx.recvTimeout(1000)) {
+            Recv.Value { value } => { sum += len(value) },
+            _ => { sum -= 1 }
+        }
+        count++
+    }
+    print(await probe)
+    print(sum)
+}
+fn run(n: i64) {
+    const (tx, rx) = Channel<string>(n)
+    for (var i = 0; i < n; i++) { tx.send("ab" + string(i % 10)) }
+    const task = go(main) consume(rx, n)
+    await task
+}
+const j = go(main) run(4096)
+await j

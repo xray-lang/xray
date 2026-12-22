@@ -335,6 +335,12 @@ XRAY_API XrtChannelStringResult xrt_native_channel_string_timed_finish_status(Xr
 XRAY_API XrtChannelStringResult xrt_native_channel_string_finish_status(XrtChannelI64Wait *wait, uint32_t source) {
     return channel_string_finish(xrt_exec_current(), wait, false, source);
 }
+/* The outcome that the finish of a timed operation reports with this tag. */
+static XrtChannelResult channel_timed_result(bool sending, uint32_t tag) {
+    XRT_PROVEN(!tag || tag == 2 || tag == 3, "a timed operation completes with a value, a timeout or an end");
+    if (!tag) return sending ? XRT_CHANNEL_SENT : XRT_CHANNEL_VALUE;
+    return tag == 2 ? XRT_CHANNEL_TIMED_OUT : sending ? XRT_CHANNEL_NO_RECEIVERS : XRT_CHANNEL_CLOSED;
+}
 static XrtChannelStringResult channel_string_timeout_begin(XrtManagedHeader *endpoint, bool sending,
     XrtManagedHeader *value, int64_t ms, XrtChannelI64Wait *empty, uint32_t source) {
     XrtScheduler *scheduler = xrt_execution_tasks();
@@ -345,10 +351,13 @@ static XrtChannelStringResult channel_string_timeout_begin(XrtManagedHeader *end
     /* An operation that completes now needs no deadline and no waiter. */
     answer.tag = sending ? xrt_native_channel_string_try_send(endpoint, value, source) :
         xrt_native_channel_string_try_recv(endpoint, &answer.value, source);
-    if (exec->status != XRT_STATUS_OK || answer.tag != 1) return answer;
-    if (!ms) {
-        answer.tag = 2;
-        return answer;
+    if (exec->status != XRT_STATUS_OK) return answer;
+    if (answer.tag == 1 && !ms) answer.tag = 2;
+    if (answer.tag != 1) {
+        int64_t word = 0;
+        memcpy(&word, &answer.value, sizeof(answer.value));
+        return xrt_channel_timed_yield(scheduler, endpoint, sending, word, channel_timed_result(sending, answer.tag),
+            empty) ? (XrtChannelStringResult){0} : answer;
     }
     answer = xrt_channel_string_timed_begin(exec, scheduler, endpoint, sending, value, ms, empty, source);
     return answer;
@@ -421,7 +430,13 @@ static XrtChannelI64Result channel_i64_timeout_begin(XrtManagedHeader *endpoint,
     uint32_t tag = sending ? xrt_native_channel_i64_try_send(endpoint, value, source) :
         xrt_native_channel_i64_try_recv(endpoint, &value, source);
     if (exec->status != XRT_STATUS_OK) return (XrtChannelI64Result){0};
-    if (tag != 1 || !ms) return (XrtChannelI64Result){.tag=tag == 1 ? 2u : tag, .value=(!sending && !tag) ? value : 0};
+    if (tag == 1 && !ms) tag = 2;
+    if (tag != 1) {
+        if (sending || tag) value = 0;
+        return xrt_channel_timed_yield(xrt_execution_tasks(), endpoint, sending, value,
+            channel_timed_result(sending, tag), empty) ? (XrtChannelI64Result){0} :
+            (XrtChannelI64Result){.tag=tag, .value=value};
+    }
     XrtChannelI64Result result = xrt_channel_i64_timed_begin(exec, xrt_execution_tasks(), endpoint, sending, value,
         ms, empty, source);
     return result;

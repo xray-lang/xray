@@ -117,6 +117,8 @@ XR_FUNC XrtChannelI64Result xrt_channel_i64_finish_wait(XrtExec *, XrtChannelI64
  * the root, on its held waiter and arms the deadline on it. Returns the
  * outcome of an attempt that completed instead, as a timed take reports it;
  * a parked operation fills the empty token and returns zero. */
+XR_FUNC bool xrt_channel_timed_yield(XrtScheduler *, XrtManagedHeader *endpoint, bool sending, int64_t word,
+    XrtChannelResult, XrtChannelI64Wait *empty);
 XR_FUNC XrtChannelI64Result xrt_channel_i64_timed_begin(XrtExec *, XrtScheduler *, XrtManagedHeader *endpoint, bool sending,
     int64_t value, int64_t milliseconds, XrtChannelI64Wait *empty, uint32_t source_id);
 XR_FUNC XrtChannelStringResult xrt_channel_string_timed_begin(XrtExec *, XrtScheduler *, XrtManagedHeader *endpoint,
@@ -202,6 +204,11 @@ XR_FUNC XrtManagedStatus xrt_channel_select_poll_until(XrtChannelSelection *, Xr
  * wait before a peer committed an arm. The caller's step returns
  * XRT_TASK_PARKED and polls again when it resumes. The watch's blocks come
  * from the scheduler's processor caches. */
+/* Counts a select that was decided without waiting. Returns true, with the
+ * winner kept in the selection and the running task's wakeup already due,
+ * when the budget ran out; the step then parks and resumes to the winner. */
+XR_FUNC bool xrt_channel_select_yield(XrtScheduler *, XrtChannelSelection *, XrtChannelWinner);
+XR_FUNC XrtChannelWinner xrt_channel_select_decided(const XrtChannelSelection *);
 XR_FUNC XrtManagedStatus xrt_channel_select_park(XrtScheduler *, XrtChannelSelection *,
     XrtChannelDeadline *, XrtChannelSelectWatch **empty);
 /* Once its watch is dropped: whether a peer committed an arm while the

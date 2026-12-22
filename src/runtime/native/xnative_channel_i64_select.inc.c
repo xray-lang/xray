@@ -11,9 +11,12 @@ XRAY_API void xrt_native_channel_i64_select_drop(XrtChannelI64Select *token) {
     *token = (XrtChannelI64Select){0};
 }
 
-/* The winning arm, or a parked token; a failure is recorded in exec. */
+static XrtChannelI64SelectResult channel_i64_select_finish(XrtExec *exec, XrtChannelI64Select *token,
+    XrtManagedStatus status, XrtChannelWinner winner, uint32_t source);
+/* The winning arm, or a parked token; a failure is recorded in exec. A
+ * fresh select that is decided here has not waited, so it spends budget. */
 static XrtChannelI64SelectResult channel_i64_select_poll(XrtExec *exec, XrtChannelI64Select *token,
-    int64_t delay, uint32_t source) {
+    bool fresh, int64_t delay, uint32_t source) {
     XrtChannelWinner winner = {0};
     XrtManagedStatus status;
     for (;;) {
@@ -37,6 +40,16 @@ static XrtChannelI64SelectResult channel_i64_select_poll(XrtExec *exec, XrtChann
             return (XrtChannelI64SelectResult){0};
         }
     }
+    if (fresh && status == XRT_MANAGED_OK &&
+        (winner.choice == XRT_CHANNEL_SELECTED || winner.choice == XRT_CHANNEL_TIMEOUT) &&
+        xrt_channel_select_yield(xrt_execution_tasks(), token->selection, winner)) {
+        token->ready = XRT_TASK_PARKED;
+        return (XrtChannelI64SelectResult){0};
+    }
+    return channel_i64_select_finish(exec, token, status, winner, source);
+}
+static XrtChannelI64SelectResult channel_i64_select_finish(XrtExec *exec, XrtChannelI64Select *token,
+    XrtManagedStatus status, XrtChannelWinner winner, uint32_t source) {
     XrtChannelI64SelectResult result = {.arm=token->count};
     XrtChannelArmKind kind = XRT_CHANNEL_ARM_CLOSED;
     XrtExecutionFailure failure = {0};
@@ -82,10 +95,14 @@ static XrtChannelI64SelectResult channel_i64_select_poll(XrtExec *exec, XrtChann
 
 XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_resume(XrtChannelI64Select *token,
     uint32_t source) {
-    XRT_PROVEN(token && token->selection && token->watch && token->ready, "a select resumes the token it parked");
+    XRT_PROVEN(token && token->selection && token->ready, "a select resumes the token it parked");
+    bool decided = !token->watch;
     xrt_channel_select_watch_drop(token->watch);
     token->watch = NULL;
     token->ready = 0;
+    if (decided)
+        return channel_i64_select_finish(xrt_exec_current(), token, XRT_MANAGED_OK,
+            xrt_channel_select_decided(token->selection), source);
     /* A wake that committed nothing leaves the task at its suspension point,
      * so a cancellation that lost the race to the wake is delivered here
      * instead of waiting for a later checkpoint. An arm a peer committed is
@@ -98,7 +115,7 @@ XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_resume(XrtChann
         xrt_native_task_take_cancel(source, &cancelled)) {
         xrt_native_channel_i64_select_drop(token);
         (void)xrt_task_result_fail(exec, cancelled, source);
-    } else result = channel_i64_select_poll(exec, token, 0, source);
+    } else result = channel_i64_select_poll(exec, token, false, 0, source);
     return result;
 }
 
@@ -165,7 +182,7 @@ static XrtChannelI64SelectResult channel_i64_select_begin(XrtExec *exec, const X
         xrt_fatal_managed(exec, status, source);
     }
     empty->count = count;
-    return channel_i64_select_poll(exec, empty, fallback == XRT_SELECT_I64_AFTER ? ms : 0, source);
+    return channel_i64_select_poll(exec, empty, true, fallback == XRT_SELECT_I64_AFTER ? ms : 0, source);
 }
 
 XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin_status(const XrtChannelI64SelectArm *arms,
@@ -178,7 +195,7 @@ XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin_owned_sta
 }
 
 XRAY_API void *xrt_native_channel_i64_select_spill(size_t size, XrtChannelI64Select *token, uint32_t source) {
-    XRT_PROVEN(token && token->selection && token->watch && token->ready, "a select spills the token it parked");
+    XRT_PROVEN(token && token->selection && token->ready, "a select spills the token it parked");
     void *frame = NULL;
     XrtManagedStatus status = xrt_sched_frame_allocate(xrt_execution_tasks(), size, &frame);
     if (status != XRT_MANAGED_OK) {
