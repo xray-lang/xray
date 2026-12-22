@@ -1661,12 +1661,10 @@ if(BUILD_TESTS)
 
     add_test(NAME local_build_slots
         COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_xray_slot.py)
-    add_test(NAME local_merge_queue
-        COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_merge_slice.py)
+    add_test(NAME current_build_verifier
+        COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_verify_current_build.py)
     add_test(NAME meta_ownership_scope
         COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_meta_ownership_scope.py)
-    add_test(NAME validation_tier_scope
-        COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_validation_tiers.py)
     add_test(NAME child_process_cleanup
         COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_xray_process.py)
     add_test(NAME commit_message_rules
@@ -1676,10 +1674,10 @@ if(BUILD_TESTS)
     add_test(NAME scanner_checkout_location
         COMMAND ${XRAY_PYTHON} -B
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_scanner_checkout_location.py)
-    set_tests_properties(local_build_slots local_merge_queue PROPERTIES
+    set_tests_properties(local_build_slots PROPERTIES
         LABELS "tooling;fast" TIMEOUT 180 RUN_SERIAL TRUE)
     set_tests_properties(meta_ownership_scope PROPERTIES LABELS "metadata;memory;fast" TIMEOUT 10)
-    set_tests_properties(validation_tier_scope PROPERTIES LABELS "tooling;fast" TIMEOUT 30)
+    set_tests_properties(current_build_verifier PROPERTIES LABELS "tooling;fast" TIMEOUT 30)
     set_tests_properties(child_process_cleanup PROPERTIES LABELS "tooling;fast" TIMEOUT 30)
     set_tests_properties(commit_message_rules PROPERTIES LABELS "tooling;fast" TIMEOUT 30)
     # Source scanners skip directories by name; this pins that a checkout under

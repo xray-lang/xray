@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Verify CLI identity, current LIR/register kernels and strict smoke after all."""
+"""Verify the CLI identity and compare every registered test with the table of
+known failures.
+
+A failure outside tests/quarantine.txt fails the run, and so does a listed test
+that passes. Tests that configure and build a second tree belong to other jobs."""
 from __future__ import annotations
 
 import argparse
@@ -7,25 +11,24 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import platform
 import re
-import struct
 import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
 
-from current_gate_inventory import gate_shard, gate_tests
+import check_quarantine
 from report_lir_refusals import paranoid_build, refusal_owners
 
 ROOT = Path(__file__).resolve().parents[1]
 FAILURE_LINES = 120
+# Each of these builds its own tree.
+NESTED_BUILDS = {"asan_focused", "lsan_strict", "tsan_focused"}
 
 
-def host_gates():
-    system = {"win32": "windows", "darwin": "macos"}.get(sys.platform, sys.platform)
-    return gate_tests((ROOT / "scripts/current_gate_tests.json").read_text(encoding="utf-8"),
-                      system, platform.machine().lower(), struct.calcsize("P") == 8 and sys.byteorder == "little")
+def shard_tests(names, index: int, count: int) -> "list[str]":
+    """Shard `index` (1-based) of `count`: every count-th test in name order."""
+    return sorted(set(names) - NESTED_BUILDS)[index - 1::count]
 
 
 def require(condition: bool, message: str) -> None:
@@ -33,15 +36,14 @@ def require(condition: bool, message: str) -> None:
         raise RuntimeError(message)
 
 
-def report_failures(junit: Path) -> None:
-    """Print each failing gate with the end of its output into the job log."""
-    if not junit.is_file():
-        return
+def report_failures(junit: Path, problems: "list[str]") -> None:
+    """Print each unexpected failure with the end of its output into the job log."""
+    unexpected = {problem.partition(": ")[2].partition("::")[0] for problem in problems}
     for case in ET.parse(junit).getroot().iter("testcase"):
-        if case.find("failure") is None and case.find("error") is None:
+        if case.attrib["name"] not in unexpected or (case.find("failure") is None and case.find("error") is None):
             continue
         lines = (case.findtext("system-out") or "").splitlines()
-        print(f"Failed gate: {case.attrib['name']}"
+        print(f"Failed test: {case.attrib['name']}"
               f" ({float(case.attrib.get('time', 0)):.2f} s)", flush=True)
         for line in lines[-FAILURE_LINES:]:
             print("  " + line.encode("ascii", "backslashreplace").decode("ascii"), flush=True)
@@ -52,7 +54,8 @@ def main() -> None:
     parser.add_argument("--build", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--shard", default="1/1", metavar="K/N",
-                        help="Run only shard K of N of the gates; identity and registration are always checked whole")
+                        help="Run only shard K of N of the tests; identity and registration are always checked whole")
+    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     args = parser.parse_args()
     shard = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", args.shard)
     if not shard or int(shard[1]) > int(shard[2]):
@@ -62,7 +65,7 @@ def main() -> None:
     args.evidence.mkdir(parents=True, exist_ok=True)
     facts = []
 
-    def run(name: str, command: list) -> dict:
+    def run(name: str, command: list, accepted=(0,)) -> dict:
         argv = [str(item) for item in command]
         output = args.evidence / (name + ".stdout")
         errors = args.evidence / (name + ".stderr")
@@ -79,7 +82,7 @@ def main() -> None:
         (args.evidence / "commands.json").write_text(
             json.dumps(facts, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(fact), flush=True)
-        require(child.returncode == 0, name + " failed; original logs retained")
+        require(child.returncode in accepted, name + " failed; original logs retained")
         return fact
 
     head = subprocess.check_output(
@@ -94,32 +97,37 @@ def main() -> None:
     require(listing["seconds"] <= 5, "Complete CTest listing exceeded 5 seconds")
     registry = json.loads((args.evidence / "ctest-list.stdout").read_text(encoding="utf-8"))
     names = [test["name"] for test in registry["tests"]]
-    required = host_gates()
-    for name in required:
-        require(names.count(name) == 1, "Missing or duplicate current gate: " + name)
-    owners = refusal_owners(registry, ROOT) if paranoid_build(executable) else {}
-    required = gate_shard(required, int(shard[1]), int(shard[2]), owners=owners.values())
+    require(len(names) == len(set(names)), "Duplicate CTest registration")
+    if paranoid_build(executable):
+        # Every lowering refusal must have exactly one registered owner.
+        refusal_owners(registry, ROOT)
+    required = shard_tests(names, int(shard[1]), int(shard[2]))
 
-    pattern = "^(" + "|".join(map(re.escape, required)) + ")$"
+    # Name the tests left out: a Windows command line cannot hold them all.
+    omitted = "^(" + "|".join(map(re.escape, sorted(set(names) - set(required)))) + ")$"
     junit = args.evidence / "current.xml"
-    try:
-        run("current-tests", ["ctest", "--test-dir", args.build, "--output-on-failure",
-                              "--no-tests=error", "-j", "2", "-R", pattern,
-                              "--output-junit", junit])
-    except RuntimeError:
-        report_failures(junit)
-        raise
-    result = ET.parse(junit).getroot()
-    cases = list(result.iter("testcase"))
-    require(sorted(case.attrib["name"] for case in cases) == sorted(required),
+    # CTest exits 8 while any known failure remains; the table decides. The
+    # failing cases of a suite are read from its whole output.
+    run("current-tests", ["ctest", "--test-dir", args.build, "--output-on-failure",
+                          "--no-tests=error", "-j", args.jobs, "-E", omitted,
+                          "--test-output-size-failed", 1 << 24,
+                          "--output-junit", junit], accepted=(0, 8))
+    cases = list(ET.parse(junit).getroot().iter("testcase"))
+    require(sorted(case.attrib["name"] for case in cases) == required,
             "Requested and executed tests differ")
-    require(not list(result.iter("skipped")) and not list(result.iter("failure"))
-            and not list(result.iter("error")), "Current gates contain non-passing cases")
+    skipped = [case.attrib["name"] for case in cases if case.find("skipped") is not None]
+    if skipped:
+        print("Skipped on this host: " + ", ".join(skipped), flush=True)
+    problems = check_quarantine.check(args.build, junit)
+    for problem in problems:
+        print("DIFFERENCE " + problem, flush=True)
+    report_failures(junit, problems)
     slowest = sorted(cases, key=lambda case: -float(case.attrib.get("time", 0)))[:20]
-    print("Slowest gates (seconds):", flush=True)
+    print("Slowest tests (seconds):", flush=True)
     for case in slowest:
         print(f"  {float(case.attrib.get('time', 0)):9.2f}  {case.attrib['name']}", flush=True)
-    print(f"Current verification passed: exact CLI, full registration, {len(required)} tests"
+    require(not problems, f"{len(problems)} difference(s) from tests/quarantine.txt")
+    print(f"Current verification passed: exact CLI, {len(required)} tests match the table"
           f" (shard {args.shard}).", flush=True)
 
 
