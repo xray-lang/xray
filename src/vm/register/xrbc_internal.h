@@ -64,6 +64,7 @@ static inline XrRbcNativeShape xr_rbc_native_shape(XrRbcNativeKind kind) {
         [XR_RBC_NATIVE_IO_REFUSAL] = {.window_inputs = 1, .writes_result = true},
         [XR_RBC_NATIVE_OS_UPTIME] = {.window_inputs = 1, .writes_result = true},
         [XR_RBC_NATIVE_SYS_THREAD_PAUSE] = {.window_inputs = 2},
+        [XR_RBC_NATIVE_OVERFLOW_CHECK] = {.window_inputs = 4},
         [XR_RBC_NATIVE_RUNTIME_LIVE_HANDLES] = {.window_inputs = 1, .writes_result = true},
         [XR_RBC_NATIVE_RUNTIME_LIVE_BYTES] = {.window_inputs = 1, .writes_result = true},
         [XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS] = {.window_inputs = 1, .writes_result = true},

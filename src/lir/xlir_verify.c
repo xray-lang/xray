@@ -2810,6 +2810,11 @@ static bool lir_scope_callable_marker(const XrLirInstructionView *op) {
     return op->op == XR_LIR_FUNCTION_SCOPE_ENTER ||
         (op->op == XR_LIR_FUNCTION_SCOPE_LEAVE && op->type == XR_LIR_UNIT && op->operand_count == 1);
 }
+/* An overflow check reads integers and either returns or ends the process, so
+ * it needs no exit of its own and cannot reach a reference. */
+static bool lir_overflow_check(const XrLirModule *m, const XrLirInstructionView *v) {
+    return v->op == XR_LIR_CALL && m->functions[v->callee - 1].extern_kind == XR_LIR_EXTERN_OVERFLOW_CHECK;
+}
 static bool lir_scope_operation(const XrLirModule *, const XrLirFunctionData *, const XrLirInstructionView *);
 static bool lir_scope_body(const XrLirModule *, const XrLirFunctionData *, uint32_t, const LirGraph *, uint32_t);
 
@@ -4080,7 +4085,8 @@ done:
 
 /* Only the callee's own ref parameter can access storage. Control flow can
  * branch around scalar arithmetic; calls, escaping refs and waits are excluded. */
-static bool lir_field_i64_leaf_op(const XrLirFunctionData *body, const XrLirInstructionView *v) {
+static bool lir_field_i64_leaf_op(const XrLirModule *m, const XrLirFunctionData *body, const XrLirInstructionView *v) {
+    if (lir_overflow_check(m, v)) return true;
     if (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE)
         return v->operands[0] == body->parameters[0];
     /* A synchronous leaf can return the status of an access or arithmetic
@@ -4144,7 +4150,7 @@ static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagn
             const XrLirBlockData *block = &body->blocks[b];
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
                 const XrLirInstructionView *v = &block->instructions[i].view;
-                if ((body->field_ref_target || lir_scalar_ref_callback(body)) && !lir_field_i64_leaf_op(body, v)) {
+                if ((body->field_ref_target || lir_scalar_ref_callback(body)) && !lir_field_i64_leaf_op(m, body, v)) {
                     status = xr_lir_internal_error(d, body->field_ref_target ?
                         "class field reference requires a synchronous integer leaf" :
                         "scalar reference callback requires a synchronous integer leaf",

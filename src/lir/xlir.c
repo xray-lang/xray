@@ -377,14 +377,18 @@ XR_FUNC XrLirHostExternal xr_lir_host_external(XrLirExternKind kind) {
     case XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS: return (XrLirHostExternal){"xrt_runtime_live_objects", XR_LIR_I64, 0};
     case XR_LIR_EXTERN_RUNTIME_SHARED_BYTES: return (XrLirHostExternal){"xrt_runtime_shared_bytes", XR_LIR_I64, 0};
     case XR_LIR_EXTERN_SYS_THREAD_PAUSE: return (XrLirHostExternal){"xrt_sys_thread_pause", XR_LIR_UNIT, 1};
+    case XR_LIR_EXTERN_OVERFLOW_CHECK: return (XrLirHostExternal){"xrt_overflow_check", XR_LIR_UNIT, 3};
     default: return (XrLirHostExternal){0};
     }
 }
 
 XR_FUNC bool xr_lir_host_external_signature(XrLirHostExternal shape, const char *name, size_t length,
     const XrLirType *parameters, uint32_t count, XrLirType result) {
-    return shape.name && name && length == strlen(shape.name) && !memcmp(name, shape.name, length) &&
-        count == shape.parameter_count && result == shape.result && (!count || (parameters && parameters[0] == XR_LIR_I64));
+    if (!shape.name || !name || length != strlen(shape.name) || memcmp(name, shape.name, length) ||
+        count != shape.parameter_count || result != shape.result || (count && !parameters)) return false;
+    for (uint32_t p = 0; p < count; ++p)
+        if (parameters[p] != XR_LIR_I64) return false;
+    return true;
 }
 
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *m, XrLirType type) {

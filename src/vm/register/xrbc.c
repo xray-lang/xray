@@ -30,6 +30,7 @@
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_stack.h"
 #include "runtime/native/xnative_status.h"
+#include "xray_native_overflow.h"
 #include "xray_native_channel.h"
 #include "xray_native_iterator.h"
 #include "xray_native_resolve.h"
@@ -471,7 +472,7 @@ static bool rbc_state_only_worker(const XrRbcModule *module, uint32_t target) {
 
 #include "xrbc_state_admission.inc.c"
 static bool rbc_value_i64_ref(const XrRbcModule *, const XrRbcValueCode *, uint32_t);
-static bool rbc_field_ref_leaf(const XrRbcFunction *, const XrRbcValueCode *);
+static bool rbc_field_ref_leaf(const XrRbcModule *, const XrRbcFunction *, const XrRbcValueCode *);
 #include "xrbc_callable_admission.inc.c"
 #include "xrbc_aggregate_admission.inc.c"
 #include "xrbc_value_admission.inc.c"

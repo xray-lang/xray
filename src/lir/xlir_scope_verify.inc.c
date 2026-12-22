@@ -35,6 +35,8 @@ static bool lir_scope_operation(const XrLirModule *m, const XrLirFunctionData *f
             f->values[op->operands[0] - 1].type == XR_LIR_I1;
     case XR_LIR_ADD:
         return f->values[op->operands[0] - 1].type == XR_LIR_I64;
+    case XR_LIR_CALL:
+        return lir_overflow_check(m, op);
     default:
         return false;
     }

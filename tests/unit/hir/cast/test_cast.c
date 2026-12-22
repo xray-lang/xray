@@ -32,7 +32,7 @@ static void relations(void) {
             XrHirCast node={0};CHECK(xr_hir_cast_check(&types,&qualified,numbers[from],NULL,&node,NULL)==XR_XIR_OK);
             CHECK(node.kind==XR_HIR_CAST_NUMBER && node.source==numbers[from] && node.target==numbers[to]);
             XrXirInstruction op=xr_hir_cast_instruction(&node,7);
-            CHECK(op.op==XR_XIR_CONVERT_NUMBER && op.type==numbers[to] && op.args[0]==7 && !op.args[1] && !op.immediate);
+            CHECK(op.op==XR_XIR_CONVERT_NUMBER && op.type==numbers[to] && op.args[0]==7 && !op.args[1] && op.immediate==XR_XIR_WRITTEN_OPERATOR);
         }
         XrHirCastLiteralContext context=xr_hir_cast_literal_context(&qualified,true,false,UINT64_C(9223372036854775808));
         CHECK(context.present && context.type==XR_XIR_U64);

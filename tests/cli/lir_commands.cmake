@@ -20,6 +20,12 @@ add_test(NAME test_lir_cli_commands
 set_tests_properties(test_lir_cli_commands PROPERTIES
     TIMEOUT 180 PROCESSORS 1 RUN_SERIAL TRUE LABELS "cli;lir;native;ownership")
 
+add_test(NAME test_lir_cli_overflow_checks
+    COMMAND ${XRAY_PYTHON} -B -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_overflow_checks.py
+        $<TARGET_FILE:xray> ${PROJECT_BINARY_DIR})
+set_tests_properties(test_lir_cli_overflow_checks PROPERTIES TIMEOUT 300 PROCESSORS 1
+    LABELS "cli;lir;vm;native;numeric")
+
 add_test(NAME test_lir_cli_throws_cleanup
     COMMAND ${XRAY_PYTHON} -B -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/test_throws_cleanup.py
         $<TARGET_FILE:xray> ${PROJECT_BINARY_DIR})

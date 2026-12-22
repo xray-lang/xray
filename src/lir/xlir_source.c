@@ -443,7 +443,7 @@ static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const
     if (report) source_suspend_report(closed, report);
 
     status = XR_LIR_SOURCE_LOWER_FAILED;
-    XrLirLowerRequest lower_request = {closed, source.snapshot, false, request->inline_calls};
+    XrLirLowerRequest lower_request = {closed, source.snapshot, request->overflow_checks, request->inline_calls};
     XrLirStatus lower_status;
     if (active)
         lower_status = source_lower_selected(&lower_request, plan, active, active_count, &lowered, &failure->lower);
@@ -454,7 +454,9 @@ static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const
         lower_status = xr_lir_lower_test_checked(&lower_request, test.closed_function, &lowered, &failure->lower);
     else
         lower_status = xr_lir_lower_program_with_archive(&lower_request,
-            source_math_archive_binding(&source, closed, archive), &lowered, &failure->lower);
+            /* The archive was compiled without checks. */
+            source_math_archive_binding(&source, closed, request->overflow_checks ? NULL : archive),
+            &lowered, &failure->lower);
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     if (lower_status != XR_LIR_OK && lower_status != XR_LIR_OUT_OF_MEMORY)
         source_report_refusal(request->entry_path, closed, &failure->lower);

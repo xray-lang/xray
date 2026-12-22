@@ -895,6 +895,8 @@ The `E` in `throws(E)` must be an error enum, a generic parameter constrained by
 - Values with static type `u8`..`u64` are interpreted as unsigned by `print`, `string(x)`, template strings, string concatenation, and ordering comparisons; for example, a static `u64` bit pattern of `0xffff_ffff_ffff_ffff` formats as `18446744073709551615` and compares greater than `0`.
 - Integer division truncates toward zero; a nonzero remainder has the dividend's sign. A zero divisor faults. For every signed integer type, `MIN / -1` wraps to that type's `MIN`, and `MIN % -1` is zero.
 - Every fixed-width integer type has four families of explicit methods whose argument has the receiver's type: `wrapping*` explicitly performs the default two's-complement wrap; `checked*` returns `null` on overflow; `saturating*` clamps to the boundary of that type; `overflowing*` returns the wrapped value and whether it overflowed. See §14.1 for the signatures.
+- **Overflow checks** are a build setting. The default is `off`, and the semantics above never change. `--overflow-checks=off|report|panic` applies to `xray run`, `xray build` and `xray test`, and takes precedence over the top-level `overflow-checks` key of `xray.toml`. `report` writes one line to standard error the first time each source position overflows, with the position, the operation, its operands and the result actually used; it changes no computed result, standard output or exit status. `panic` ends the program with `E0422` at the first overflow and reports the same text. Standard library code follows the same setting.
+- The checks cover operators written in the source and their compound assignments: a result of `+`, `-`, `*`, negation or `MIN / -1` outside the result type; an integer `as` to a narrower type that cannot hold the value; and a `<<` or `>>` count that is negative or not smaller than the width of the left operand. Bits shifted out by `<<`, an `as` to the same or a greater width, and the explicit overflow methods are not checked. An overflow in a module-level constant initializer is reported when that module initializes.
 - An already-typed expression cannot be implicitly narrowed, change signedness, or cross a target-dependent width at assignment. Such conversions require an explicit `as`. Explicit integer conversion reduces modulo the target width and interprets the resulting two's-complement bit pattern as the target type.
 - Machine representation is implementation-defined. Exact integer static types preserve width and signedness. Current qualification of dynamic containers and type families is specified in §17.
 
@@ -6500,6 +6502,8 @@ main = "src/main.xr"
 [dependencies]
 local_utils = { path = "../local_utils" }
 ```
+
+The top-level key `overflow-checks`, written before `[package]`, is `"off"`, `"report"` or `"panic"` and selects the project's [overflow checks](#231-integer-types).
 
 ### 11.3 `import` Syntax
 

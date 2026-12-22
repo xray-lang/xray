@@ -12,6 +12,7 @@
 #include "app/toolchain/xtc_xir_workspace.h"
 #include "api/xsource_compile.h"
 #include "lir/xlir_test_plan.h"
+#include "xcli_spec.h"
 
 /* Package entries retain their source symbol and distinct typed LIR kind. */
 XR_FUNC bool xr_cli_lir_package_function(const XrLirModule *, uint32_t ordinal,
@@ -23,7 +24,7 @@ XR_FUNC int xr_cli_lir_compile(const char *input, XrCompileResources **resources
     XrLirLowered *output);
 struct XrSourceAuthority;
 /* The optional authority receiver must be empty and owns the verified project on success. */
-XR_FUNC int xr_cli_lir_compile_with_report(const char *input, XrCompileResources **resources,
+XR_FUNC int xr_cli_lir_compile_with_report(const char *input, const char *overflow, XrCompileResources **resources,
     XrLirLowered *output, XrLirSuspendReport *report, struct XrSourceAuthority **authority);
 typedef struct XrCliTestCompileFailure {
     XrCompileResources *resources;
@@ -32,7 +33,7 @@ typedef struct XrCliTestCompileFailure {
     char *text;
 } XrCliTestCompileFailure;
 /* A requested failure owns its rendered text; release it with xr_compile_resources_free. */
-XR_FUNC int xr_cli_lir_compile_test_plan(const char *input, XrLirTestSelection selection, bool quiet,
+XR_FUNC int xr_cli_lir_compile_test_plan(const char *input, const char *overflow, XrLirTestSelection selection, bool quiet,
     XrLirTestPlan **output, XrCliTestCompileFailure *cause);
 XR_FUNC int xr_cli_lir_publish(XrCompileResources *resources, const char *path,
     const void *bytes, size_t length, bool executable);

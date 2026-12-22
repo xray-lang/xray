@@ -43,7 +43,8 @@ typedef struct TestJobs {
 XR_FUNC int xr_cli_test_file(const char *path, const char *journal, const char *supervisor,
     const char *flags, const char *filter) {
     TestOptions options = {.filter = filter, .quiet = strchr(flags, 'q') != NULL,
-        .verbose = strchr(flags, 'v') != NULL, .fail_fast = strchr(flags, 'f') != NULL};
+        .verbose = strchr(flags, 'v') != NULL, .fail_fast = strchr(flags, 'f') != NULL,
+        .overflow = strchr(flags, 'o') ? "off" : strchr(flags, 'r') ? "report" : strchr(flags, 'p') ? "panic" : NULL};
     TestReport report = {0};
     TestResults counts = {0};
     FILE *stream = test_child_begin(supervisor) ? test_journal_inherit(journal) : NULL;
@@ -125,8 +126,10 @@ static bool test_run_process(TestJobs *jobs, TestFileRun *run, const char *path,
     intptr_t handle = test_journal_handle(stream);
     (void)snprintf(journal, sizeof(journal), "%" PRIdPTR, handle);
     (void)snprintf(supervisor, sizeof(supervisor), "%" PRId64, xr_proc_self_pid());
-    (void)snprintf(flags, sizeof(flags), "-%s%s%s", jobs->options->quiet ? "q" : "",
-        jobs->options->verbose ? "v" : "", jobs->options->fail_fast ? "f" : "");
+    /* An overflow mode travels as its first letter. */
+    (void)snprintf(flags, sizeof(flags), "-%s%s%s%.1s", jobs->options->quiet ? "q" : "",
+        jobs->options->verbose ? "v" : "", jobs->options->fail_fast ? "f" : "",
+        jobs->options->overflow ? jobs->options->overflow : "");
     const char *const argv[] = {jobs->executable, "--xray-test-file", path, journal, supervisor, flags,
         jobs->options->filter, NULL};
     XrPipe pipes[2] = {{XR_PIPE_INVALID, XR_PIPE_INVALID}, {XR_PIPE_INVALID, XR_PIPE_INVALID}};

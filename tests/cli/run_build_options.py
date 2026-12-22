@@ -48,7 +48,7 @@ def main() -> int:
     helps = [invoke("help-command", ["help", "build"], 0), invoke("help-option", ["build", "--help"], 0)]
     assert helps[0].stdout == helps[1].stdout and all(not x.stderr for x in helps)
     assert set(re.findall(rb"--([a-z][a-z-]*)", helps[0].stdout)) == {
-        b"output", b"c-only", b"cc", b"native", b"verbose", b"help"}
+        b"output", b"c-only", b"cc", b"native", b"verbose", b"overflow-checks", b"help"}
     toolchain = invoke("toolchain-help", ["help", "toolchain"], 0)
     assert b"--provider" in toolchain.stdout and b"--profile" in toolchain.stdout and b"--cc" in toolchain.stdout
     retired = ["c-dialect=c11", "opt=2", "debug", "cpu=native", "simd=scalar", "sysroot=unused",

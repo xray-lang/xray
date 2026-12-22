@@ -201,11 +201,11 @@ static void supported_control(void) {
         xr_lir_lowered_free(&output);
     }
 }
-static void rejected(const char *text, bool overflow, const char *message) {
+static void rejected(const char *text, const char *message) {
     SourceFixture fixture = source_fixture(text);
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
-    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, overflow, false};
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, XR_OVERFLOW_CHECKS_OFF, false};
     XrLirStatus status = xr_lir_lower_program_checked(&request, &output, &failure);
     source_fixture_free(&fixture);
     if (status != XR_LIR_UNSUPPORTED || !strstr(failure.diagnostic.message, message))
@@ -276,7 +276,7 @@ static void module_i64_groups(void) {
     xr_lir_lowered_free(&output);
     output = lower_text("fn readRune() { const [a,b]=['a','b']; print(string(a)) }\nreadRune()\n");
     xr_lir_lowered_free(&output);
-    rejected("var value:f64?=1.0\nconst(a,b)=(value,true)\nprint(a)\n", false,
+    rejected("var value:f64?=1.0\nconst(a,b)=(value,true)\nprint(a)\n",
         "module group requires scalar or channel pair slot payloads");
 }
 static void floating_conversion_source(void) {
@@ -342,21 +342,17 @@ static void floating_conversion_source(void) {
 
 static void unsupported(void) {
     rejected(
-        "fn answer()->i64{const values=Set<f64>()\nreturn len(values)}\nprint(answer())\n",
-        false, "SET_NEW");
+        "fn answer()->i64{const values=Set<f64>()\nreturn len(values)}\nprint(answer())\n", "SET_NEW");
     rejected("class Box<T>{value:T; init(value:T){this.value=value}}\n"
-             "const opaque=Box(fn(n:i64)->i64{return n})\n", false, "proven acyclic allocation layout");
+             "const opaque=Box(fn(n:i64)->i64{return n})\n", "proven acyclic allocation layout");
     rejected("class Loop{edges:Array<Link>;init(){this.edges=[]}}\nstruct Link{target:Loop?}\n"
-             "const root=Loop()\n", false, "proven acyclic allocation layout");
+             "const root=Loop()\n", "proven acyclic allocation layout");
     rejected("class Box{value:i64; init(value:i64){this.value=value}}\n"
              "fn get(b:Box)->i64{return b.value}\n"
-             "fn apply(f:fn(Box)->i64, b:Box)->i64{return f(b)}\nprint(apply(get, Box(42)))\n",
-             false, "class callable parameter transport");
+             "fn apply(f:fn(Box)->i64, b:Box)->i64{return f(b)}\nprint(apply(get, Box(42)))\n", "class callable parameter transport");
     rejected("class Box{value:i64; init(value:i64){this.value=value}}\n"
              "fn make()->Box{return Box(42)}\n"
-             "fn apply(f:fn()->Box)->Box{return f()}\nprint(apply(make).value)\n",
-             false, "class callable result transport");
-    rejected("print(1)\n", true, "overflow-checks");
+             "fn apply(f:fn()->Box)->Box{return f()}\nprint(apply(make).value)\n", "class callable result transport");
 }
 
 static void class_parent_views(const char *programs) {
@@ -1109,7 +1105,7 @@ static void argument_validation(void) {
     CHECK(xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK);
     XrCompileResourceStats before, after;
     CHECK(xr_compile_resources_stats(resources, &before) == XR_COMPILE_RESOURCE_OK);
-    XrLirSourceRequest input = {resources, "unopened.xr", NULL, false, NULL, NULL, XR_XIR_HOST_TARGET, false};
+    XrLirSourceRequest input = {resources, "unopened.xr", NULL, false, NULL, NULL, XR_XIR_HOST_TARGET, false, XR_OVERFLOW_CHECKS_OFF};
     XrLirSourceFailure source_failure = {0};
     output.entry.id = 1;
     CHECK(xr_lir_compile_source(&input, &output, &source_failure) == XR_LIR_SOURCE_BAD_ARGUMENT);
@@ -1966,7 +1962,7 @@ static XrLirTestPlan *compile_test_plan(const char *path, bool optimize) {
     XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
     XrCompileResources *resources = NULL;
     CHECK(xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK);
-    XrLirSourceRequest request = {resources, path, NULL, optimize, NULL, NULL, XR_XIR_HOST_TARGET, false};
+    XrLirSourceRequest request = {resources, path, NULL, optimize, NULL, NULL, XR_XIR_HOST_TARGET, false, XR_OVERFLOW_CHECKS_OFF};
     XrLirTestPlan *plan = NULL;
     XrLirSourceFailure failure = {0};
     XrLirSourceStatus status = xr_lir_compile_test_plan(&request, &plan, &failure);
@@ -2257,10 +2253,10 @@ static void cold_task_scope(void) {
     xr_xir_compile_artifact_free(closed);
     xr_compile_resources_release(receiver.resources);
     source_fixture_free(&fixture);
-    rejected("fn child(){}\nfn run(){scope(isolated){go child()}}\nrun()", false, "isolated task scope");
-    rejected("fn child(){}\nfn run(){scope{defer {print(7)};go child()}}\nrun()", false,
+    rejected("fn child(){}\nfn run(){scope(isolated){go child()}}\nrun()", "isolated task scope");
+    rejected("fn child(){}\nfn run(){scope{defer {print(7)};go child()}}\nrun()",
         "task scope with nested cleanup registration");
-    rejected("fn child(){}\nfn run(){scope{go child();return}}\nrun()", false, "task scope with an early exit");
+    rejected("fn child(){}\nfn run(){scope{go child();return}}\nrun()", "task scope with an early exit");
     XrLirLowered conditional = lower_text("fn child(){}\nfn run(flag:bool){scope{if(flag){go child()}}}\nrun(true)");
     xr_lir_lowered_free(&conditional);
     /* The join carries the first member error as the variant's ordinal. */
@@ -2268,7 +2264,7 @@ static void cold_task_scope(void) {
         "fn run() throws(Failure){scope{go child()}}\ntry! run()");
     xr_lir_lowered_free(&failing);
     rejected("enum Failure{Bad{code:i64}}\nfn child() throws(Failure){throw Failure.Bad{code:1}}\n"
-        "fn run() throws(Failure){scope{go child()}}\ntry! run()", false, "task scope whose error carries fields");
+        "fn run() throws(Failure){scope{go child()}}\ntry! run()", "task scope whose error carries fields");
 }
 
 static void throwing_callable_source(void) {

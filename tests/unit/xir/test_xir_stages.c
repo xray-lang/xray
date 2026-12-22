@@ -392,8 +392,15 @@ static void numeric_admission(void) {
         CHECK(xir_fixture_verify(&stage_context, &module, NULL) == XR_XIR_BAD_TYPE);
         parameters[1] = XR_XIR_I64; ops[0].type = XR_XIR_STRING;
         CHECK(xir_fixture_verify(&stage_context, &module, NULL) == XR_XIR_BAD_TYPE);
-        ops[0].type = result; ops[0].immediate = 1;
-        CHECK(xir_fixture_verify(&stage_context, &module, NULL) == XR_XIR_BAD_STRUCTURE);
+        ops[0].type = result;
+        for (int64_t written = -1; written <= 8; ++written) {
+            /* An operator of the source is marked, alone or as already evaluated. */
+            const int64_t kind = written > 4 ? written - 4 : written;
+            const bool valid = !written || (xr_xir_op_can_overflow(op) &&
+                (kind == XR_XIR_WRITTEN_OPERATOR || (kind == XR_XIR_WRITTEN_NEGATION && op == XR_XIR_SUB_INT)));
+            ops[0].immediate = written;
+            CHECK(xir_fixture_verify(&stage_context, &module, NULL) == (valid ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE));
+        }
         ops[0].immediate = 0; ops[0].args[1] = 2;
         CHECK(xir_fixture_verify(&stage_context, &module, NULL) != XR_XIR_OK);
     }

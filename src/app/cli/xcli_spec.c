@@ -16,6 +16,7 @@
 #include "xcli_spec.h"
 #include "xcli_diag.h"
 #include "../../base/xchecks.h"
+#include "../../shared/xr_overflow_checks.h"
 #include <string.h>
 
 /* ========== Option Specs per Command ========== */
@@ -27,6 +28,8 @@ static const XrCliOptionSpec repl_options[] = {
 static const XrCliOptionSpec run_options[] = {
     {"sandbox", 0, XR_CLI_VALUE_NONE, false, false, NULL,
      "Temporarily unavailable"},
+    {"overflow-checks", 0, XR_CLI_VALUE_STRING, false, false, "MODE",
+     "Integer overflow at run time: off, report each position once, or panic"},
     XR_CLI_OPT_END};
 
 static const XrCliOptionSpec test_options[] = {
@@ -39,6 +42,8 @@ static const XrCliOptionSpec test_options[] = {
     {"jobs", 'j', XR_CLI_VALUE_INT, false, false, "N", "Maximum number of test files to run concurrently"},
     {"report", 0, XR_CLI_VALUE_STRING, false, false, "FILE",
      "Write serial test outcomes as JSON to FILE"},
+    {"overflow-checks", 0, XR_CLI_VALUE_STRING, false, false, "MODE",
+     "Integer overflow at run time: off, report each position once, or panic"},
     XR_CLI_OPT_END};
 
 static const XrCliOptionSpec check_options[] = {
@@ -76,6 +81,8 @@ static const XrCliOptionSpec build_options[] = {
     {"cc", 'C', XR_CLI_VALUE_STRING, false, false, "CC", "Native compiler path; incompatible with --c-only"},
     {"native", 'N', XR_CLI_VALUE_NONE, false, false, NULL, "Select native output (default); --c-only emits its C source"},
     {"verbose", 'v', XR_CLI_VALUE_NONE, false, false, NULL, "Report Checked suspension classifications and the selected native compiler"},
+    {"overflow-checks", 0, XR_CLI_VALUE_STRING, false, false, "MODE",
+     "Integer overflow at run time: off, report each position once, or panic"},
     XR_CLI_OPT_END};
 
 static const XrCliOptionSpec deps_options[] = {
@@ -223,6 +230,14 @@ int xr_cli_opt_int(const XrCliOptionMap *map, const char *name, int default_val)
 
 bool xr_cli_opt_bool(const XrCliOptionMap *map, const char *name) {
     return xr_cli_opt_present(map, name);
+}
+
+XR_FUNC bool xr_cli_overflow_option(const XrCliInvocation *inv, const char *command, const char **mode) {
+    XrOverflowChecks checks;
+    *mode = xr_cli_opt_string(&inv->options, "overflow-checks", NULL);
+    if (!*mode || xr_overflow_checks_parse(*mode, &checks)) return true;
+    xr_cli_error(command, "overflow-checks must be off, report or panic");
+    return false;
 }
 
 /* ========== Command Registry ========== */

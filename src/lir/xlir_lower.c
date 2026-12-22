@@ -23,6 +23,7 @@
 #include "xlir_array.h"
 #include "xlir_cell.h"
 #include "xlir_pod.h"
+#include "../xir/xxir_overflow.h"
 #include "../xir/xxir_source_query.h"
 #include "../xir/xxir_source_builtin.h"
 #include "../shared/xr_core_intrinsic.h"
@@ -154,6 +155,7 @@ typedef struct Lower {
     XrLirType json_scalar_map_type[XR_XIR_JSON_ARM_COUNT];
     XrLirFunction json_scalar_map[XR_XIR_JSON_ARM_COUNT];
     LowerJsonEncoder *json_branch_encoders;
+    XrLirFunction overflow_check;
     uint32_t math_lerp_source;
     const XrLirTestBinding *deadline_roles;
     uint32_t deadline_role_count;
@@ -5135,6 +5137,25 @@ static bool lower_widen_integer(LowerFunction *f, uint32_t block, XrLirValue *va
         .operands=&input, .operand_count=1, .source=lower_source(c)};
     return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &cast, value));
 }
+static bool lower_overflow_check(LowerFunction *f, uint32_t block, const XrXirInstruction *op,
+    const XrLirValue operands[2]) {
+    Lower *c = f->owner;
+    const XrOverflowChecks checks = c->request->overflow_checks;
+    if (checks == XR_OVERFLOW_CHECKS_OFF || !xr_xir_op_can_overflow(op->op)) return true;
+    const int64_t code = xr_xir_overflow_code(op, xr_xir_operand_type(f->source, op->args[0]),
+        xr_xir_operand_type(f->source, op->args[op->op == XR_XIR_CONVERT_NUMBER ? 0 : 1]),
+        checks == XR_OVERFLOW_CHECKS_PANIC);
+    if (code < 0) return true;
+    XrLirInstruction constant = {.op=XR_LIR_CONST, .type=XR_LIR_I64, .bits=(uint64_t)code, .source=lower_source(c)};
+    XrLirValue arguments[3] = {{0}, operands[0], op->op == XR_XIR_CONVERT_NUMBER ? operands[0] : operands[1]};
+    if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &constant, &arguments[0]))) return false;
+    for (uint32_t a = 0; a < 2; ++a)
+        if (xr_xir_operand_type(f->source, op->args[op->op == XR_XIR_CONVERT_NUMBER ? 0 : a]) != XR_XIR_I64 &&
+            !lower_widen_integer(f, block, &arguments[a + 1])) return false;
+    XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_UNIT, .callee=c->overflow_check,
+        .operands=arguments, .operand_count=3, .source=lower_source_at(c, true)};
+    return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[block], &call));
+}
 static bool lower_display(LowerFunction *f, uint32_t block, XrLirValue argument, XrLirValue *output) {
     Lower *c = f->owner;
     uint32_t intrinsic = 0;
@@ -5783,6 +5804,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
             .type=lower_type(c, op->type), .operands=args, .operand_count=count, .source=lower_source(c)};
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &owned, &f->values[result]));
     }
+    const bool evaluated = xr_xir_op_can_overflow(op->op) && (op->immediate & XR_XIR_WRITTEN_EVALUATED);
+    if (evaluated && c->request->overflow_checks == XR_OVERFLOW_CHECKS_OFF) return true;
     XrLirInstruction instruction = {.op = lower_operation(f, op),
                                     .type = lower_type(c, op->type),
                                     .predicate = lower_predicate(op),
@@ -5805,6 +5828,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         for (uint32_t a = 0; a < instruction.operand_count; ++a)
             if (!lower_value(f, op->args[a], &operands[a]))
                 return false;
+        if (!lower_overflow_check(f, b, op, operands)) return false;
+        if (evaluated) return true;
         if (instruction.op == XR_LIR_DIV || instruction.op == XR_LIR_REM) {
             /* Split at the division itself. The narrowing cast belongs only
              * to the success path, even if the caller discards the result. */
@@ -9126,8 +9151,6 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     c.allow_class_calls = !local && !exporting && xir_effect_evidence_is_instance(source);
     const XrXirDeclarations *d = source->declarations;
     c.function = d->modules && d->module_count ? d->modules[0].initializer : d->entry_function;
-    if (request->overflow_checks)
-        return lower_unsupported(&c, "overflow-checks"), c.status;
     if (!d->module_count || !d->modules || d->root_module >= d->module_count ||
         (local && (d->module_count != 1 || d->root_module != 0 || d->slot_count ||
                    d->modules[0].dependency_count)))
@@ -9232,6 +9255,14 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
             .parameters=parameters, .parameter_count=3, .result=XR_LIR_F64,
             .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=XR_LIR_EXTERN_STDLIB_MATH_LERP};
         good = lower_build(&c, xr_lir_declare_function(c.module, &spec, &c.math_lerp));
+    }
+    if (good && request->overflow_checks != XR_OVERFLOW_CHECKS_OFF) {
+        const XrLirHostExternal host = xr_lir_host_external(XR_LIR_EXTERN_OVERFLOW_CHECK);
+        static const XrLirType parameters[] = {XR_LIR_I64, XR_LIR_I64, XR_LIR_I64};
+        const XrLirFunctionSpec spec = {.name=host.name, .name_length=strlen(host.name),
+            .parameters=parameters, .parameter_count=host.parameter_count, .result=host.result,
+            .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=XR_LIR_EXTERN_OVERFLOW_CHECK};
+        good = lower_build(&c, xr_lir_declare_function(c.module, &spec, &c.overflow_check));
     }
     for (uint32_t f = 0; f < source->function_count && good; ++f)
         if (c.active[f])

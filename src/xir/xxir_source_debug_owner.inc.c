@@ -96,9 +96,10 @@ XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_debug_copy(XrXirSourceSnapsho
             const XrXirSourceDebugPoint *point=&function->points[i];
             const XrXirSourceRange *range=&point->range;
             XrXirOp op=module->functions[f].instructions[i].op;
+            bool written=xr_xir_op_can_overflow(op) && module->functions[f].instructions[i].immediate!=XR_XIR_WRITTEN_NONE;
             if ((point->call_line || point->call_column) &&
-                (!point->statement || point->call_line<=0 || point->call_column<=0 ||
-                 (op!=XR_XIR_CALL && op!=XR_XIR_INVOKE && op!=XR_XIR_CALL_INDIRECT &&
+                ((!point->statement && !written) || point->call_line<=0 || point->call_column<=0 ||
+                 (!written && op!=XR_XIR_CALL && op!=XR_XIR_INVOKE && op!=XR_XIR_CALL_INDIRECT &&
                   op!=XR_XIR_INVOKE_INDIRECT))) return XR_XIR_BAD_STRUCTURE;
             if ((point->flags & ~(XR_XIR_SOURCE_DEBUG_ENTRY|XR_XIR_SOURCE_DEBUG_HANDLER_ACCEPT)) || (point->flags && !point->statement) ||
                 point->environment>function->binding_count) return XR_XIR_BAD_STRUCTURE;

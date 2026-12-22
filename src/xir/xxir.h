@@ -87,6 +87,20 @@ typedef struct XrXirFunctionLayout {
     uint32_t path_count;
 } XrXirFunctionLayout;
 
+/* The immediate of an integer operation that can leave its type's range says
+ * who wrote it. The source's own operators can be checked for overflow; the
+ * arithmetic the compiler adds around them is exact or wraps on purpose. A
+ * constant initializer keeps an operator that overflowed beside the value it
+ * was evaluated to: only a checked build looks at it, nothing uses its result. */
+enum {
+    XR_XIR_WRITTEN_NONE, XR_XIR_WRITTEN_OPERATOR, XR_XIR_WRITTEN_NEGATION, XR_XIR_WRITTEN_KINDS = 3,
+    XR_XIR_WRITTEN_EVALUATED
+};
+static inline bool xr_xir_op_can_overflow(XrXirOp op) {
+    return op == XR_XIR_ADD_INT || op == XR_XIR_SUB_INT || op == XR_XIR_MUL_INT || op == XR_XIR_DIV_INT ||
+        op == XR_XIR_SHL_INT || op == XR_XIR_SHR_INT || op == XR_XIR_CONVERT_NUMBER;
+}
+
 typedef struct XrXirInstruction {
     XrXirOp op;
     XrXirType type;

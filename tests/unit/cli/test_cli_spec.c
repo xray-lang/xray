@@ -59,7 +59,7 @@ TEST(spec_retired_eval_command_removed) {
 TEST(spec_find_command_test_options) {
     const XrCliCommandSpec *spec = xr_cli_find_command("test");
     ASSERT_NOT_NULL(spec);
-    ASSERT_EQ_INT(xr_cli_option_count(spec->options), 7);
+    ASSERT_EQ_INT(xr_cli_option_count(spec->options), 8);
     ASSERT_EQ_INT(spec->positional_min, 0);
     ASSERT_EQ_INT(spec->positional_max, -1);
 }
@@ -106,9 +106,10 @@ TEST(spec_option_count) {
     const XrCliCommandSpec *spec = xr_cli_find_command("run");
     ASSERT_NOT_NULL(spec);
     int count = xr_cli_option_count(spec->options);
-    /* Only the explicit resource sandbox changes ordinary run policy. */
-    ASSERT_EQ_INT(count, 1);
+    /* Only the sandbox and the overflow checks change ordinary run policy. */
+    ASSERT_EQ_INT(count, 2);
     ASSERT_STR_EQ(spec->options[0].long_name, "sandbox");
+    ASSERT_STR_EQ(spec->options[1].long_name, "overflow-checks");
 }
 
 TEST(spec_option_count_empty) {
@@ -406,10 +407,10 @@ TEST(parse_execution_sandbox) {
 TEST(spec_build_surface_exact) {
     const XrCliCommandSpec *spec=xr_cli_find_command("build");
     ASSERT_NOT_NULL(spec);
-    const char *names[]={"output","c-only","cc","native","verbose"};
-    const int short_names[]={'o','c','C','N','v'};
-    ASSERT_EQ_INT(xr_cli_option_count(spec->options),5);
-    for(int i=0;i<5;++i) {
+    const char *names[]={"output","c-only","cc","native","verbose","overflow-checks"};
+    const int short_names[]={'o','c','C','N','v',0};
+    ASSERT_EQ_INT(xr_cli_option_count(spec->options),6);
+    for(int i=0;i<6;++i) {
         ASSERT_STR_EQ(spec->options[i].long_name,names[i]);
         ASSERT_EQ_INT(spec->options[i].short_name,short_names[i]);
     }
