@@ -60,6 +60,22 @@ const r2 = sys.Thread.spawn(keepLooking())
 const w = sys.Thread.spawn(writeMany(50))
 print(w.join(), r1.join() + r2.join(), torn.load())
 
+// ---- Two readers are inside at the same time ----
+
+const together = Atomic<i64>(0)
+
+fn readTogether() -> i64 {
+    rw.read(() => {
+        together.fetchAdd(1, Ordering.AcquireRelease)
+        while (together.load(Ordering.Acquire) < 2) { sys.threadYield() }
+    })
+    return 1
+}
+
+const s1 = sys.Thread.spawn(readTogether())
+const s2 = sys.Thread.spawn(readTogether())
+print(s1.join() + s2.join(), together.load())
+
 // ---- A wake reaches a thread that waits for a change ----
 
 const cm = sys.OsMutex()

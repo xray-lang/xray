@@ -16,6 +16,8 @@ typedef struct XrtBatch {
     void *context;
     uint64_t count;
     uint32_t blocks, lanes, claimed, remaining;
+    /* The dispatching thread holds an OS lock until the batch returns. */
+    bool held;
     /* The next unstarted block, and whether a lane has failed: lanes read
      * both without the core lock between blocks. */
     _Atomic(uint32_t) next_block;
@@ -89,7 +91,13 @@ static void batch_run(XrtSchedCore *m, XrtBatchWork work) {
     struct XrtUnwind *const outer_unwinding = exec->unwinding;
     exec->replaced = NULL;
     exec->unwinding = NULL;
+    /* Every lane runs under the lock its dispatcher holds, on whichever thread
+     * it lands, so what a lane may wait for does not depend on the thread. */
+    const int64_t outer_held = xrt_held_lock;
+    XR_DCHECK(work.batch->held || !outer_held, "a thread that holds an OS lock runs only its own lanes");
+    if (work.batch->held) xrt_held_lock = XRT_HELD_LOCK_OTHER;
     batch_guard(batch_run_lane, &work, &failure);
+    xrt_held_lock = outer_held;
     if (failure.kind) atomic_store_explicit(&work.batch->failed, true, memory_order_release);
     xrt_replaced_errors_drop(exec, NULL);
     xrt_unwinds_drop(exec, NULL);
@@ -142,6 +150,7 @@ static XrtManagedStatus sched_batch(XrtScheduler *s, XrtBatch *batch,
     batch->lanes = lanes;
     batch->claimed = 1;
     batch->remaining = lanes;
+    batch->held = xrt_held_lock != 0;
     if (lanes > 1) {
         if (m->batch_last) m->batch_last->next = batch;
         else m->batch_first = batch;

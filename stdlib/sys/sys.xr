@@ -28,22 +28,36 @@ fn _pause(round: i64) {
     __threadPause(micros)
 }
 
+// A thread that holds an OS lock and waits for another thread may wait for one
+// that needs the lock, and then neither goes on. Such a wait is refused before
+// it starts, whether or not it would have to wait this time. The runtime keeps
+// one word for each OS thread: 0 while it holds nothing, the number of an
+// OsMutex while that is the only lock it holds, and _OTHER in every other
+// case. The body of a parallel call made under a lock runs with _OTHER on all
+// of its threads. The two rules that follow from the word: taking a lock or
+// waiting needs 0, and OsCondvar needs the number of the mutex it lets go of.
+const _OTHER: i64 = -1
+const _mutexes = Atomic<i64>(0)
+
 // Blocks the OS thread, so it is for code under sys.Thread.spawn. Tasks wait
 // with sync.Mutex. The lock is held for the time of the callback and cannot be
-// left behind; a callback that takes the same lock again waits forever.
+// left behind. The callback must not wait for another thread: taking any OS
+// lock, OsOnce.call, OsBarrier.wait and joining a Thread all panic inside it.
+// tryWithLock does not wait and is allowed.
 export final class OsMutex implements Sendable {
     const _locked: Atomic<bool>
+    const _number: i64
 
-    init() { this._locked = Atomic<bool>(false) }
-
-    _tryAcquire() -> bool {
-        const (_, acquired) = this._locked.compareExchange(false, true, Ordering.AcquireRelease)
-        return acquired
+    init() {
+        this._locked = Atomic<bool>(false)
+        this._number = _mutexes.fetchAdd(1, Ordering.Relaxed) + 1
     }
 
     _acquire() {
         var round = 0
-        while (!this._tryAcquire()) {
+        while (true) {
+            const (_, acquired) = this._locked.compareExchange(false, true, Ordering.AcquireRelease)
+            if (acquired) { break }
             _pause(round)
             round = round + 1
         }
@@ -52,22 +66,36 @@ export final class OsMutex implements Sendable {
     _release() { this._locked.store(false, Ordering.Release) }
 
     withLock(body: nosuspend fn()) {
-        this._acquire()
-        defer { this._release() }
+        assert(__swapHeldLock(this._number) == 0, "OsMutex.withLock cannot wait while this thread holds an OS lock")
+        // A free lock is taken and given back here, without a further call.
+        const (_, free) = this._locked.compareExchange(false, true, Ordering.AcquireRelease)
+        if (!free) { this._acquire() }
+        defer {
+            this._locked.store(false, Ordering.Release)
+            __swapHeldLock(0)
+        }
         body()
     }
 
     // False means that another thread holds the lock and the body did not run.
     tryWithLock(body: nosuspend fn()) -> bool {
-        if (!this._tryAcquire()) { return false }
-        defer { this._release() }
+        const (_, free) = this._locked.compareExchange(false, true, Ordering.AcquireRelease)
+        if (!free) { return false }
+        const outer = __swapHeldLock(this._number)
+        if (outer != 0) { __swapHeldLock(_OTHER) }
+        defer {
+            this._locked.store(false, Ordering.Release)
+            __swapHeldLock(outer)
+        }
         body()
         return true
     }
 }
 
 // Many readers or one writer. A waiting writer holds back new readers, so a
-// steady stream of them cannot keep it out.
+// steady stream of them cannot keep it out. Both callbacks follow the rule of
+// OsMutex.withLock, the reading one too: a second read inside it could wait for
+// a writer that waits for the first.
 export final class OsRwLock implements Sendable {
     // The number of readers inside, or -1 for a writer.
     const _state: Atomic<i64>
@@ -78,25 +106,29 @@ export final class OsRwLock implements Sendable {
         this._waitingWriters = Atomic<i64>(0)
     }
 
-    _tryRead() -> bool {
-        if (this._waitingWriters.load(Ordering.Acquire) > 0) { return false }
-        const current = this._state.load(Ordering.Acquire)
-        if (current < 0) { return false }
-        const (_, acquired) = this._state.compareExchange(current, current + 1, Ordering.AcquireRelease)
-        return acquired
-    }
-
     read(body: nosuspend fn()) {
+        assert(__swapHeldLock(_OTHER) == 0, "OsRwLock.read cannot wait while this thread holds an OS lock")
         var round = 0
-        while (!this._tryRead()) {
+        while (true) {
+            if (this._waitingWriters.load(Ordering.Acquire) == 0) {
+                const inside = this._state.load(Ordering.Acquire)
+                if (inside >= 0) {
+                    const (_, acquired) = this._state.compareExchange(inside, inside + 1, Ordering.AcquireRelease)
+                    if (acquired) { break }
+                }
+            }
             _pause(round)
             round = round + 1
         }
-        defer { this._state.fetchSub(1, Ordering.Release) }
+        defer {
+            this._state.fetchSub(1, Ordering.Release)
+            __swapHeldLock(0)
+        }
         body()
     }
 
-    _acquireWrite() {
+    write(body: nosuspend fn()) {
+        assert(__swapHeldLock(_OTHER) == 0, "OsRwLock.write cannot wait while this thread holds an OS lock")
         this._waitingWriters.fetchAdd(1, Ordering.AcquireRelease)
         var round = 0
         while (true) {
@@ -106,25 +138,27 @@ export final class OsRwLock implements Sendable {
             round = round + 1
         }
         this._waitingWriters.fetchSub(1, Ordering.AcquireRelease)
-    }
-
-    write(body: nosuspend fn()) {
-        this._acquireWrite()
-        defer { this._state.store(0, Ordering.Release) }
+        defer {
+            this._state.store(0, Ordering.Release)
+            __swapHeldLock(0)
+        }
         body()
     }
 }
 
 // Wakes threads that wait for a change. Both waits are for use inside
 // withLock of the mutex they name: they let go of it while they wait and hold
-// it again when they return. A wake may come early, so the caller checks its
-// condition in a loop.
+// it again when they return. They panic unless that mutex is the only OS lock
+// the thread holds, because any other would stay taken during the wait. A wake
+// may come early, so the caller checks its condition in a loop.
 export final class OsCondvar implements Sendable {
     const _epoch: Atomic<i64>
 
     init() { this._epoch = Atomic<i64>(0) }
 
     wait(mutex: OsMutex) {
+        assert(__swapHeldLock(mutex._number) == mutex._number,
+            "OsCondvar.wait needs its mutex to be the only OS lock this thread holds")
         const observed = this._epoch.load(Ordering.Acquire)
         mutex._release()
         var round = 0
@@ -137,6 +171,8 @@ export final class OsCondvar implements Sendable {
 
     // False means that the time passed without a wake.
     waitFor(mutex: OsMutex, timeoutMs: i64) -> bool {
+        assert(__swapHeldLock(mutex._number) == mutex._number,
+            "OsCondvar.waitFor needs its mutex to be the only OS lock this thread holds")
         const observed = this._epoch.load(Ordering.Acquire)
         const started = time.nanos()
         mutex._release()
@@ -160,7 +196,7 @@ export final class OsCondvar implements Sendable {
 
 // Holds threads back until a fixed number of them has arrived. Arrivals form
 // groups of that size in the order they come, so more threads than that may
-// use one barrier.
+// use one barrier. A wait panics while the thread holds an OS lock.
 export final class OsBarrier implements Sendable {
     const _parties: i64
     const _arrivals: Atomic<i64>
@@ -172,6 +208,7 @@ export final class OsBarrier implements Sendable {
     }
 
     wait() {
+        assert(__swapHeldLock(0) == 0, "OsBarrier.wait cannot wait while this thread holds an OS lock")
         const before = this._arrivals.fetchAdd(1, Ordering.AcquireRelease)
         const complete = before - before % this._parties + this._parties
         var round = 0
@@ -183,7 +220,9 @@ export final class OsBarrier implements Sendable {
 }
 
 // Runs a body once, however many threads ask for it. Every call returns after
-// the body has ended.
+// the body has ended. The other callers wait for the body as they would for a
+// lock, so the body follows the rule of OsMutex.withLock, and a call panics
+// while the thread holds an OS lock, even after the body has ended.
 export final class OsOnce implements Sendable {
     // 0 before the first call, 1 while the body runs, 2 after it.
     const _state: Atomic<i64>
@@ -191,11 +230,14 @@ export final class OsOnce implements Sendable {
     init() { this._state = Atomic<i64>(0) }
 
     call(body: nosuspend fn()) {
+        assert(__swapHeldLock(0) == 0, "OsOnce.call cannot wait while this thread holds an OS lock")
         if (this._state.load(Ordering.Acquire) == 2) { return }
         const (_, first) = this._state.compareExchange(0, 1, Ordering.AcquireRelease)
         if (first) {
+            __swapHeldLock(_OTHER)
             body()
             this._state.store(2, Ordering.Release)
+            __swapHeldLock(0)
             return
         }
         var round = 0
@@ -250,6 +292,8 @@ fn _threadLocalPruneDeadFlags(values: ref Map<i64, bool>) {
     }
 }
 
+// No code of the caller runs and nothing waits while _lock is held, so it is
+// taken without a trace in the word that says what this thread holds.
 export class ThreadLocal<T, E: Error> {
     _lock: OsMutex
     _values: Map<i64, T>

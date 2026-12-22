@@ -237,6 +237,10 @@ XRAY_API bool xrt_os_kill(int64_t pid, int64_t signal, uint32_t source_id);
 XRAY_API double xrt_os_uptime(uint32_t source_id);
 /* Relinquish the current OS thread without yielding its Xray task. */
 XRAY_API void xrt_sys_thread_pause(int64_t microseconds, uint32_t source_id);
+/* Exchange the word that says which OS lock this thread holds: 0 for none, the
+ * number of a mutex while that is the only one, or XRT_HELD_LOCK_OTHER. */
+#define XRT_HELD_LOCK_OTHER INT64_C(-1)
+XRAY_API int64_t xrt_sys_swap_held_lock(int64_t lock, uint32_t source_id);
 /* Read actual registered host release obligations. */
 XRAY_API int64_t xrt_runtime_live_handles(uint32_t source_id);
 XRAY_API int64_t xrt_runtime_live_bytes(uint32_t source_id);

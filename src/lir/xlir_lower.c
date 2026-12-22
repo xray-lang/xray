@@ -3729,7 +3729,8 @@ static uint32_t lower_os_query(const Lower *c, uint32_t function) {
 
 static XrLirExternKind lower_host_external(const Lower *c, uint32_t function) {
     uint32_t id = c->source->declarations->functions[function].native_callable;
-    if (!(id == XR_NATIVE_CALLABLE_SYS_THREAD_PAUSE || id == XR_NATIVE_CALLABLE_OS_TOTAL_MEMORY ||
+    if (!(id == XR_NATIVE_CALLABLE_SYS_THREAD_PAUSE || id == XR_NATIVE_CALLABLE_SYS_SWAP_HELD_LOCK ||
+        id == XR_NATIVE_CALLABLE_OS_TOTAL_MEMORY ||
         id == XR_NATIVE_CALLABLE_OS_FREE_MEMORY || id == XR_NATIVE_CALLABLE_OS_UPTIME ||
         id == XR_NATIVE_CALLABLE_OS_GETPID || id == XR_NATIVE_CALLABLE_OS_PPID ||
         id == XR_NATIVE_CALLABLE_IO_REFUSAL || xir_runtime_native_id(id)) ||
@@ -3742,6 +3743,7 @@ static XrLirExternKind lower_host_external(const Lower *c, uint32_t function) {
     case XR_NATIVE_CALLABLE_IO_REFUSAL: return XR_LIR_EXTERN_IO_REFUSAL;
     case XR_NATIVE_CALLABLE_OS_UPTIME: return XR_LIR_EXTERN_OS_UPTIME;
     case XR_NATIVE_CALLABLE_SYS_THREAD_PAUSE: return XR_LIR_EXTERN_SYS_THREAD_PAUSE;
+    case XR_NATIVE_CALLABLE_SYS_SWAP_HELD_LOCK: return XR_LIR_EXTERN_SYS_SWAP_HELD_LOCK;
     case XR_NATIVE_CALLABLE_RUNTIME_LIVE_HANDLES: return XR_LIR_EXTERN_RUNTIME_LIVE_HANDLES;
     case XR_NATIVE_CALLABLE_RUNTIME_LIVE_BYTES: return XR_LIR_EXTERN_RUNTIME_LIVE_BYTES;
     case XR_NATIVE_CALLABLE_RUNTIME_LIVE_OBJECTS: return XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS;

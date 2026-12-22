@@ -1,15 +1,13 @@
 // anchor: sys-rwlock-direct
-// Readers share sys.OsRwLock with each other; a writer has it alone.
+// sys.OsRwLock runs one callback after another on the same thread, readers and
+// writers alike.
 
 import sys
 
 const rw = sys.OsRwLock()
 var log = ""
 
-rw.read(() => {
-    rw.read(() => { log = log + "r" })
-    log = log + "R"
-})
+rw.read(() => { log = log + "R" })
 rw.write(() => { log = log + "w" })
 rw.read(() => { log = log + "r" })
 print(log)

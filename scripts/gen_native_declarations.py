@@ -1311,11 +1311,12 @@ def render_sys_signal(declarations):
 
 def render_sys_thread_tokens(declarations):
     contracts = (
-        ('__threadLocalId', '(): i64', '', 'sys_thread_local_id', 'xrt_sys_thread_local_id', 'SYS_THREAD_LOCAL_ID', 'I64', 4),
-        ('__threadLocalAlive', '(id: i64): bool', 'v', 'sys_thread_local_alive', 'xrt_sys_thread_local_alive', 'SYS_THREAD_LOCAL_ALIVE', 'BOOL', 5),
+        ('__threadLocalId', '(): i64', None, 'sys_thread_local_id', 'SYS_THREAD_LOCAL_ID', 'i64', 4),
+        ('__threadLocalAlive', '(id: i64): bool', 'id', 'sys_thread_local_alive', 'SYS_THREAD_LOCAL_ALIVE', 'bool', 5),
+        ('__swapHeldLock', '(lock: i64): i64', 'lock', 'sys_swap_held_lock', 'SYS_SWAP_HELD_LOCK', 'i64', 10),
     )
     lines, rows = [], []
-    for name, signature, arguments, vm, aot, identity, result, ordinal in contracts:
+    for name, signature, parameter, vm, identity, result, ordinal in contracts:
         candidates = [row for row in declarations if row.module == 'sys' and row.name == name]
         if len(candidates) != 1:
             raise ValueError('Thread token callable requires its sole governed declaration: ' + name)
@@ -1324,19 +1325,19 @@ def render_sys_thread_tokens(declarations):
                 row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct,
                 row.aot_kind, row.link_object, row.vm_binding, row.vm_ifdef, row.define,
                 row.ret, row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind) != (
-                signature, str(len(arguments)), arguments, 'internal', '', '', '', 'system', vm,
-                aot, True, 'method', '', 'normal', '', '', 'value', False, None, (), ''):
+                signature, '1' if parameter else '0', 'v' if parameter else '', 'internal', '', '', '', 'system', vm,
+                'xrt_' + vm, True, 'method', '', 'normal', '', '', 'value', False, None, (), ''):
             raise ValueError('Thread token callable differs from its complete source contract: ' + name)
         symbol = 'xr_native_' + identity.lower()
-        if arguments:
+        if parameter:
             lines += ['static const XrNativeParameter ' + symbol + '_parameters[] = {',
-                      '    {"id", "i64", XR_NATIVE_TERM_I64, false, false, false},', '};']
+                      '    {' + c_string(parameter) + ', "i64", XR_NATIVE_TERM_I64, false, false, false},', '};']
         lines += ['static const XrNativeMemberDeclaration ' + symbol + ' = {',
             '    ' + str(ordinal) + ', ' + c_string(name) + ', ' + c_string(signature) + ', ' +
-            c_string('bool' if arguments else 'i64') + ', 0, 0, XR_NATIVE_RECEIVER_READ,',
+            c_string(result) + ', 0, 0, XR_NATIVE_RECEIVER_READ,',
             '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-            '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, ' + (symbol + '_parameters' if arguments else 'NULL') +
-            ', ' + str(len(arguments)) + ', XR_NATIVE_TERM_' + result, '};']
+            '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, ' + (symbol + '_parameters, 1' if parameter else 'NULL, 0') +
+            ', XR_NATIVE_TERM_' + result.upper(), '};']
         rows += ['    {XR_NATIVE_CALLABLE_' + identity + ', NULL, &' + symbol + ', NULL, false, "sys", "stdlib/defs/core.def", FINGERPRINT}']
     return lines, rows
 

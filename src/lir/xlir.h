@@ -315,7 +315,8 @@ typedef enum XrLirExternKind {
     XR_LIR_EXTERN_OS_PPID,
     XR_LIR_EXTERN_OS_GETPID,
     XR_LIR_EXTERN_IO_REFUSAL,
-    XR_LIR_EXTERN_OVERFLOW_CHECK
+    XR_LIR_EXTERN_OVERFLOW_CHECK,
+    XR_LIR_EXTERN_SYS_SWAP_HELD_LOCK
 } XrLirExternKind;
 
 typedef struct XrLirMathExternal {

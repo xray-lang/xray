@@ -296,6 +296,7 @@ panic 表示**程序 bug 或运行时不变量违背**，不应用于业务逻�
 - 空引用解引用
 - 运行时类型断言失败
 - 读取本模块尚未初始化的值（`E0505`，§11.6）
+- 持有 OS 锁时等待别的线程（`E0445`，§10.9）
 
 panic 在故障点结束整个进程。所有任务、测试代码和嵌入宿主都遵守这一规则。程序不展开栈，不执行尚未运行的 `defer`，不清理活着的所有者。需要隔离时，宿主在子进程中执行程序。`catch panic` 在静态检查时被拒绝（`E0337`）。
 
@@ -961,6 +962,7 @@ A panic represents a **program bug or runtime invariant violation**, not busines
 - Null reference dereference
 - Runtime type assertion failure
 - Reading a value of the current module before its initializer ran (`E0505`, §11.6)
+- Waiting for another thread while holding an OS lock (`E0445`, §10.9)
 
 A panic terminates the process at the fault in every task, test and embedding host. It does not unwind the stack, run pending `defer` blocks or release live owners. Hosts that need isolation run the program in a child process. Static checking rejects `catch panic` (`E0337`).
 

@@ -567,6 +567,19 @@ module sys {
     visibility: "internal"
   }
 
+  fn __swapHeldLock {
+    signature: "(lock: i64): i64"
+    doc: "Exchange the word that says which OS lock the current OS thread holds"
+    vm: "sys_swap_held_lock"
+    aot: "xrt_sys_swap_held_lock"
+    argc: 1
+    arg_spec: "v"
+    aot_direct: true
+    link_object: false
+    layer: "system"
+    visibility: "internal"
+  }
+
   fn __pinToCpu {
     signature: "(cpu: i64): bool"
     doc: "Best-effort pin of the current OS thread to a CPU index"

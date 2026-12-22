@@ -1119,6 +1119,10 @@ XR_RBC_CASE(CALLN) {
             xr_rbc_signed(XR_RBC_REG(base + 3)), (uint32_t)id);
         break;
     }
+    case XR_RBC_NATIVE_SYS_SWAP_HELD_LOCK:
+        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_sys_swap_held_lock(
+            xr_rbc_signed(XR_RBC_REG(XR_RBC_A() + 1)), (uint32_t)id);
+        break;
     case XR_RBC_NATIVE_OS_CPU_COUNT:
         XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_os_cpu_count((uint32_t)id); break;
     case XR_RBC_NATIVE_OS_GETPID:

@@ -2338,6 +2338,12 @@ XRAY_API XrtTaskResult xrt_native_thread_join(XrtTaskHandle id, uint32_t source)
     XrtScheduler *scheduler = xrt_execution_tasks();
     bool ready = false;
     XrtTaskResult result = {0};
+    /* The thread may need the lock its joiner holds. An ended thread is refused
+     * too, so that the outcome does not depend on timing. */
+    if (xrt_held_lock) {
+        xrt_fatal_static(xrt_exec_current(), XR_ERR_ASSERTION_FAILED,
+            "Thread.join cannot wait while this thread holds an OS lock", source);
+    }
     XrtManagedStatus status = sched_thread_wait(scheduler, id, source);
     if (status == XRT_MANAGED_OK) status = xrt_sched_poll(scheduler, id, &ready, &result);
     XRT_PROVEN(status != XRT_MANAGED_OK || ready, "a joined thread has published its result");

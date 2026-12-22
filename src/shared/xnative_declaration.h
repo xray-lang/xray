@@ -425,7 +425,8 @@ typedef enum XrNativeCallableId {
     XR_NATIVE_CALLABLE_NET_TLS_CLIENT_HANDSHAKE_CONTEXT = 167,
     XR_NATIVE_CALLABLE_NET_TLS_SERVER_HANDSHAKE_CONTEXT = 168,
     XR_NATIVE_CALLABLE_IO_REFUSAL = 169,
-    XR_NATIVE_CALLABLE_OS_ARGUMENT_BLOCK = 170
+    XR_NATIVE_CALLABLE_OS_ARGUMENT_BLOCK = 170,
+    XR_NATIVE_CALLABLE_SYS_SWAP_HELD_LOCK = 171
 } XrNativeCallableId;
 
 /* Callable IDs authenticate ordinary function bodies, independently of inline intrinsics. */

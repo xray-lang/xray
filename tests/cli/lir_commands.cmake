@@ -971,6 +971,18 @@ add_test(NAME test_lir_cli_parallel_blocks
 set_tests_properties(test_lir_cli_parallel_blocks PROPERTIES TIMEOUT 180 COST 30 PROCESSORS 2
     LABELS "cli;lir;native;concurrency;parallel")
 
+# A thread that holds an OS lock is refused every wait for another thread, on
+# whichever thread of a parallel call the wait comes up. An attempt, a wait on
+# the held mutex and work started for later stay allowed, and the holder does
+# not run another call's body, which may wait for that lock.
+add_test(NAME test_lir_cli_os_lock_waits
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/os_lock_waits --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-os-lock-waits)
+set_tests_properties(test_lir_cli_os_lock_waits PROPERTIES TIMEOUT 180 COST 30 PROCESSORS 2
+    LABELS "cli;lir;native;concurrency;parallel;stdlib")
+
 # A channel operation that completes at once spends the task's budget on
 # every path: an open or closed sender, i64 or string values, and a closed
 # channel with nothing left. A ready main-domain observer runs after 127.

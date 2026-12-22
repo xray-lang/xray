@@ -1,0 +1,228 @@
+{
+  "lock_again": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "lock_again"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsMutex.withLock cannot wait while this thread holds an OS lock\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "lock_another": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "lock_another"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsMutex.withLock cannot wait while this thread holds an OS lock\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "lock_after_try": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "lock_after_try"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsMutex.withLock cannot wait while this thread holds an OS lock\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "lock_after_nested_try": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "lock_after_nested_try"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsMutex.withLock cannot wait while this thread holds an OS lock\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "lock_in_read": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "lock_in_read"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsMutex.withLock cannot wait while this thread holds an OS lock\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "read_in_read": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "read_in_read"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsRwLock.read cannot wait while this thread holds an OS lock\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "write_in_lock": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "write_in_lock"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsRwLock.write cannot wait while this thread holds an OS lock\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "once_in_lock": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "once_in_lock"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsOnce.call cannot wait while this thread holds an OS lock\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "finished_once_in_lock": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "finished_once_in_lock"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsOnce.call cannot wait while this thread holds an OS lock\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "lock_in_once": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "lock_in_once"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsMutex.withLock cannot wait while this thread holds an OS lock\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "once_in_itself": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "once_in_itself"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsOnce.call cannot wait while this thread holds an OS lock\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "barrier_in_lock": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "barrier_in_lock"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsBarrier.wait cannot wait while this thread holds an OS lock\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "wait_without_lock": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "wait_without_lock"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsCondvar.wait needs its mutex to be the only OS lock this thread holds\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "wait_for_other_lock": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "wait_for_other_lock"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsCondvar.waitFor needs its mutex to be the only OS lock this thread holds\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "wait_with_two_locks": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "wait_with_two_locks"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsCondvar.waitFor needs its mutex to be the only OS lock this thread holds\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "lock_in_lane": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "lock_in_lane"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsMutex.withLock cannot wait while this thread holds an OS lock\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "lock_in_only_lane": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "lock_in_only_lane"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsMutex.withLock cannot wait while this thread holds an OS lock\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "wait_in_lane": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "wait_in_lane"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsCondvar.waitFor needs its mutex to be the only OS lock this thread holds\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "lock_in_lane_w1": {
+    "source": "refused.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "lock_in_lane",
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: OsMutex.withLock cannot wait while this thread holds an OS lock\n    at {stdlib}/sys/sys.xr\n"
+  },
+  "join_finished": {
+    "source": "join.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "finished"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: Thread.join cannot wait while this thread holds an OS lock\n    at {raw_source}:21:5\n"
+  },
+  "join_running": {
+    "source": "join.xr",
+    "set_env": {
+      "OS_LOCK_CASE": "running"
+    },
+    "exit": 1,
+    "stdout_utf8": "start\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: Thread.join cannot wait while this thread holds an OS lock\n    at {raw_source}:21:5\n"
+  },
+  "allowed_w1": {
+    "source": "allowed.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 0,
+    "stdout_utf8": "5\ntrue false\nfalse\ntrue\n8\nfalse\n8 64\n72\n4 76\n",
+    "stderr_utf8": ""
+  },
+  "allowed_w4": {
+    "source": "allowed.xr",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    },
+    "exit": 0,
+    "stdout_utf8": "5\ntrue false\nfalse\ntrue\n8\nfalse\n8 64\n72\n4 76\n",
+    "stderr_utf8": ""
+  },
+  "batches_beside_a_lock_w2": {
+    "source": "batches_beside_a_lock.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 0,
+    "stdout_utf8": "800 800 800 0\n",
+    "stderr_utf8": ""
+  },
+  "batches_beside_a_lock_w4": {
+    "source": "batches_beside_a_lock.xr",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    },
+    "exit": 0,
+    "stdout_utf8": "800 800 800 0\n",
+    "stderr_utf8": ""
+  }
+}

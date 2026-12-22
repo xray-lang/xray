@@ -387,6 +387,15 @@ MoveExpr ::= 'move' Identifier
 
 Mutex 与 RwLock 的回调默认不逃逸。写回调的 `ref T` 指向锁内实际值，不能存储或逃逸。获得独占锁后，值遵循 §16.3.1 的独占降带或 COW 规则，在解锁前重新提升可达对象。读回调使用普通 READ 值合同。协程域回调允许挂起，等待者不阻塞 worker。取消通过清理释放锁，已经完成的修改保留，锁不引入 poisoning 状态。`sys.Os*` 锁的回调不能挂起，锁不持有数据，等待者占用所在的 OS 线程；锁在回调返回时释放，没有单独的加锁或解锁操作。具体入口的当前实现资格见 §17。
 
+持有 OS 锁的线程不能再等待别的线程，否则两个线程可能互相等待，都无法继续。`OsMutex`、`OsRwLock` 的回调（包括读回调）和 `OsOnce.call` 的回调都算持锁，在这些回调里启动的 `parallel` 调用，其循环体在每个线程上也算持锁。持锁时调用下列操作触发 panic（`E0445`），不论这一次是否真的需要等待：
+
+- 取任何 OS 锁：`withLock`、`read`、`write`，包括已经持有的那一把
+- `OsOnce.call`，包括回调已经执行完的情况
+- `OsBarrier.wait`
+- `Thread<T>.join()`，包括线程已经结束的情况
+
+`tryWithLock` 不等待，任何时候都可以调用。`OsCondvar.wait` 和 `waitFor` 在等待期间放开参数中的 mutex，因此要求它是当前线程持有的唯一一把 OS 锁，否则触发同样的 panic。
+
 #### `Atomic<T>` — 无锁原子类型
 
 `Atomic<T>` 包装 `i64`、`f64` 或 `bool`，在系统堆上分配，底层使用 C11 原子指令，无需锁即可跨协程安全读写。
@@ -991,6 +1000,15 @@ Copyable Sendable values crossing tasks preserve logical copies. Noncopyable Sen
 | `sys.OsCondvar` / `sys.OsBarrier` / `sys.OsOnce` | Waiting and one-time execution that block an OS thread |
 
 Mutex and RwLock callbacks are nonescaping by default. A writing callback's `ref T` refers to the actual locked value and cannot be stored or escape. After exclusive locking, the value follows the exclusive demotion or COW rules of §16.3.1, with reachable objects re-promoted before unlock. Reading callbacks use the ordinary READ value contract. Coroutine-domain callbacks may suspend, and waiting leaves the worker available. Cancellation releases the lock through cleanup, completed modifications remain, and locking introduces no poisoning state. A callback of a `sys.Os*` lock cannot suspend. These locks hold no data, and a waiter keeps its OS thread. The lock is released when the callback returns; there is no separate lock or unlock operation. Current entry-point qualification is specified in §17.
+
+A thread that holds an OS lock must not wait for another thread, because the two could wait for each other and neither would go on. The callbacks of `OsMutex` and `OsRwLock`, the reading one included, and the callback of `OsOnce.call` hold a lock. So does the body of a `parallel` call made inside such a callback, on every thread that runs it. While a lock is held, these operations panic (`E0445`), whether or not they would have to wait this time:
+
+- Taking any OS lock with `withLock`, `read` or `write`, including the one already held
+- `OsOnce.call`, even after its callback has ended
+- `OsBarrier.wait`
+- `Thread<T>.join()`, even after the thread has ended
+
+`tryWithLock` does not wait and is allowed anywhere. `OsCondvar.wait` and `waitFor` let go of the mutex they name while they wait. That mutex must therefore be the only OS lock the thread holds, and they panic in the same way when it is not.
 
 #### `Atomic<T>` — lock-free atomic type
 
