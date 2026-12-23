@@ -13,13 +13,20 @@ A refused program has no code. Its place and message are compared instead. The
 places, declarations and calls that editors and debuggers read are compared as
 one digest for each accepted program; hirdump --facts prints them.
 
-    compare_checked_code.py BEFORE AFTER [--root TREE] [--jobs N] [PATH...]
+A change that adds or drops a module or a type moves the numbers by which code
+names functions, types, slots and literals. With --meaning a function is the same
+when it does the same with what those numbers stand for, and a program is the
+same when its functions are. A module that only one build puts in the program is
+counted on its own, and its functions are left out.
+
+    compare_checked_code.py BEFORE AFTER [--meaning] [--root TREE] [--jobs N] [PATH...]
 
 BEFORE and AFTER are hirdump programs. Without a PATH every .xr file that the
 tree tracks is compared. The exit status is 1 when anything differs.
 """
 import argparse
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -36,6 +43,7 @@ SHOWN = 20
 class Program:
     result: str
     functions: list[tuple[str, str]] = field(default_factory=list)
+    meanings: list[tuple[str, str, str]] = field(default_factory=list)
     facts: str = ""
 
     @property
@@ -50,8 +58,10 @@ def parse(output: str) -> dict[str, Program]:
     for line in output.splitlines():
         kind, _, rest = line.partition(" ")
         if kind == "function" and current is not None:
-            digest, size, name = rest.split(" ", 2)
+            head, _, name = rest.partition("\t")
+            digest, size, meaning, module = head.split(" ", 3)
             current.functions.append((name, f"{digest} {size}"))
+            current.meanings.append((module, name, meaning))
         elif kind == "packet":
             digest, size, path = rest.split(" ", 2)
             current = programs[path] = Program(f"accepted {digest} {size}")
@@ -122,6 +132,26 @@ def compare(before: dict[str, Program], after: dict[str, Program]) -> tuple[Coun
     return counts, lines
 
 
+def by_meaning(before: dict[str, Program], after: dict[str, Program]) -> Counter:
+    """Let the programs stand for what they do. Give the modules that only one side has."""
+    modules: Counter = Counter()
+    for path in before.keys() & after.keys():
+        sides = before[path], after[path]
+        if all(side.kind == "accepted" for side in sides):
+            has = [{module for module, _, _ in side.meanings} for side in sides]
+            modules.update(f"without {module}" for module in has[0] - has[1])
+            modules.update(f"with {module}" for module in has[1] - has[0])
+            for side in sides:
+                side.functions = sorted((f"{module}:{name}", meaning) for module, name, meaning in side.meanings
+                                        if module in has[0] & has[1])
+        for side in sides:
+            if side.kind == "accepted":
+                side.result, side.facts = f"accepted {hash(tuple(side.functions))}", ""
+            else:
+                side.result = re.sub(r"(function |\$closure)\d+", r"\1", side.result)
+    return modules
+
+
 def share(counts: Counter, name: str) -> str:
     total = counts[name]
     same = counts[f"same {name}"]
@@ -136,6 +166,7 @@ def main() -> int:
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 4))
     parser.add_argument("--all", action="store_true", help="show every difference")
     parser.add_argument("paths", nargs="*", metavar="PATH")
+    parser.add_argument("--meaning", action="store_true", help="compare what functions do, not how tables are numbered")
     options = parser.parse_args()
     root = options.root.resolve()
     paths = options.paths or subprocess.run(
@@ -143,6 +174,7 @@ def main() -> int:
         encoding="utf-8", errors="strict").stdout.rstrip("\0").split("\0")
     options.jobs = min(options.jobs, len(paths))
     before, after = (run(tool.resolve(), root, paths, options.jobs) for tool in (options.before, options.after))
+    modules = by_meaning(before, after) if options.meaning else Counter()
     counts, lines = compare(before, after)
     for line in lines if options.all else lines[:SHOWN]:
         print(line)
@@ -150,6 +182,8 @@ def main() -> int:
         print(f"and {len(lines) - SHOWN} more programs; --all shows them")
     for name in ("accepted programs", "refused programs", "functions"):
         print(share(counts, name))
+    for name, count in modules.most_common():
+        print(f"programs now {name}: {count}")
     print(f"files without a result: {len(paths) - len(before.keys() | after.keys())}, not parsed or without imports")
     if not counts["functions"]:
         print("no function was compared")
