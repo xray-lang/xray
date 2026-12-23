@@ -10,13 +10,16 @@
  *   The tree has no consumer yet, so this tool is its reader. It walks the
  *   syntax with the parser's own visitor and requires a node of a fitting kind
  *   for each syntax node. With --names it also asks the compiler which
- *   declaration each written name means and compares the two answers.
+ *   declaration each written name means and compares the two answers. With
+ *   --packets it prints a digest of the checked code of each program, so that
+ *   two builds of the compiler can be compared.
  */
 #include "api/xsource_authority.h"
 #include "api/xsource_compile.h"
 #include "api/xsource_paths.h"
 #include "base/xfileio.h"
 #include "base/xmalloc.h"
+#include "base/xsha256.h"
 #include "frontend/parser/xast_api.h"
 #include "frontend/parser/xast_walk.h"
 #include "frontend/parser/xparse.h"
@@ -24,6 +27,7 @@
 #include "module/xmodule_graph.h"
 #include "os/os_time.h"
 #include "toolchain/xcompiler_session.h"
+#include "xir/xxir_checked.h"
 #include "xir/xxir_prelude_identity.h"
 #include "xir/xxir_prelude_source_internal.h"
 #include "xir/xxir_source.h"
@@ -48,7 +52,7 @@ typedef struct DumpTotals {
 typedef struct DumpOptions {
     const char *stdlib, *list;
     uint32_t repeat;
-    bool print, names, unresolved, quiet, kinds;
+    bool print, names, packets, unresolved, quiet, kinds;
 } DumpOptions;
 
 typedef struct DumpProgram {
@@ -229,7 +233,7 @@ static void dump_program(const DumpOptions *options, DumpTotals *totals, const c
     } else {
         check_structure(&program);
         check_coverage(&program);
-        if (options->names && !program.alone)
+        if ((options->names || options->packets) && !program.alone)
             check_names(&program);
         if (options->unresolved)
             print_unresolved(&program);
@@ -282,8 +286,8 @@ static void print_kinds(const DumpTotals *t) {
 }
 
 static int usage(void) {
-    fputs("usage: hirdump [--print] [--names] [--unresolved] [--kinds] [--quiet] [--repeat N]"
-        " [--list FILE] [PATH...]\n", stderr);
+    fputs("usage: hirdump [--print] [--names] [--packets] [--unresolved] [--kinds] [--quiet]"
+        " [--repeat N] [--list FILE] [PATH...]\n", stderr);
     return 2;
 }
 
@@ -297,6 +301,7 @@ int main(int argc, char **argv) {
         const char *name = argv[first];
         if (!strcmp(name, "--print")) options.print = true;
         else if (!strcmp(name, "--names")) options.names = true;
+        else if (!strcmp(name, "--packets")) options.packets = true;
         else if (!strcmp(name, "--unresolved")) options.unresolved = true;
         else if (!strcmp(name, "--quiet")) options.quiet = true;
         else if (!strcmp(name, "--kinds")) options.kinds = true;

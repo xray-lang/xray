@@ -254,6 +254,26 @@ static void compare_calls(DumpProgram *program, const XrXirSourceView *source, c
     }
 }
 
+/* What the compiler made of the program: its checked code, or its refusal. */
+static void print_packet(const DumpProgram *program, const XrXirArtifact *checked,
+    const XrXirSourceDiagnostic *diagnostic) {
+    if (!program->accepted) {
+        printf("refused %d %d:%d %s: %s\n", (int)diagnostic->status, diagnostic->line, diagnostic->column,
+            program->path, diagnostic->message);
+        return;
+    }
+    XrXirCheckedPacket packet = {0};
+    XrXirDiagnostic reason = {0};
+    uint8_t digest[32] = {0};
+    char text[2 * sizeof(digest) + 1];
+    if (xr_xir_compile_checked_write(checked, &packet, &reason) == XR_XIR_OK)
+        xr_sha256(packet.bytes, packet.length, digest);
+    for (size_t i = 0; i < sizeof(digest); ++i)
+        snprintf(text + 2 * i, 3, "%02x", digest[i]);
+    printf("packet %s %zu %s\n", text, packet.length, program->path);
+    xr_xir_compile_checked_packet_free(&packet);
+}
+
 static void check_names(DumpProgram *program) {
     XrXirSourceResult result = {0};
     XrXirSourceDiagnostic diagnostic = {0};
@@ -271,7 +291,9 @@ static void check_names(DumpProgram *program) {
             xr_xir_compile_source_check_corpus(&request, &result, &diagnostic, &failure) == XR_XIR_OK;
     }
     program->totals->check_ns += xr_time_monotonic_ns() - start;
-    if (program->accepted) {
+    if (program->options->packets)
+        print_packet(program, result.checked, &diagnostic);
+    if (program->accepted && program->options->names) {
         ++program->totals->accepted;
         program->totals->accepted_unresolved += program->view->unresolved_count;
         if (program->view->unresolved_count)
