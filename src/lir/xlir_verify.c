@@ -280,6 +280,14 @@ static bool lir_slice_formal_cleanup_target(const XrLirModule *m, const XrLirFun
 
 static bool lir_consumed_formal(const XrLirFunctionData *, uint32_t);
 
+/* The values whose references the general retain and drop count. A string, an
+ * array and a map have their own, and a plain value has nothing to count. */
+static bool lir_counted_value(const XrLirModule *m, XrLirType type) {
+    return xr_lir_failure_snapshot(type) || xr_lir_iterator_handle(type) || xr_lir_atomic_handle(type) ||
+        xr_lir_channel_endpoint(type) || (xr_lir_boxed_type(m, type) && xr_lir_block_owner_type(m, type)) ||
+        xr_lir_cell_value_type(m, type, NULL) || xr_lir_function_owner_type(m, type);
+}
+
 static bool lir_cfg_cell(const XrLirModule *m, XrLirType type);
 static bool lir_managed_cell(const XrLirModule *m, XrLirType type) {
     return type == XR_LIR_STRING_CELL || lir_cfg_cell(m, type);
@@ -445,8 +453,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 (xr_lir_fieldless_error(m, v->type, NULL) ? !v->bits :
                     v->bits <= UINT32_MAX && xr_lir_error_literal_matches(m, v->type, (uint32_t)v->bits));
         case XR_LIR_VALUE_RETAIN:
-            return v->type == a && (xr_lir_failure_snapshot(a) || xr_lir_iterator_handle(a) || xr_lir_atomic_handle(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) ||
-                xr_lir_cell_value_type(m, a, NULL) || xr_lir_function_owner_type(m, a));
+            return v->type == a && lir_counted_value(m, a);
         case XR_LIR_TASK_LOCAL_LOOKUP: return a==v->type && xr_lir_class_payload(m,a,NULL);
         case XR_LIR_TASK_LOCAL_PUSH: return a==b && v->type==XR_LIR_UNIT && xr_lir_class_payload(m,a,NULL);
         case XR_LIR_TASK_LOCAL_POP: return v->type==XR_LIR_UNIT;
@@ -470,8 +477,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return xr_lir_block_owner_type(m, v->type) && (v->type == XR_LIR_ARRAY ? v->bits <= UINT32_MAX &&
                 xr_lir_internal_array_element(m, (XrLirType)v->bits) : !v->bits);
         case XR_LIR_VALUE_DROP:
-            return v->type == XR_LIR_UNIT && (xr_lir_failure_snapshot(a) || xr_lir_iterator_handle(a) || xr_lir_atomic_handle(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) ||
-                xr_lir_cell_value_type(m, a, NULL) || xr_lir_function_owner_type(m, a));
+            return v->type == XR_LIR_UNIT && lir_counted_value(m, a);
         case XR_LIR_PROTECTED_I64_CALL:
             return !v->callee && !v->bits && !v->edge_count &&
                 v->source.path && v->source.line && v->source.column && lir_protected_i64_callback(m, a, v->type) &&
@@ -1050,7 +1056,8 @@ static bool lir_invoke_forwarded(const XrLirModule *m, const XrLirFunctionData *
             (size_t)forwarded_count * sizeof(*v->edges[0].arguments)))) return false;
     for (uint32_t a = 0; a < v->operand_count; ++a) {
         uint32_t id = v->operands[a];
-        if (!xr_lir_invoke_edge_owner_type(m, f->values[id - 1].type) || xr_lir_internal_unowned_value(f, id) ||
+        if (!xr_lir_invoke_edge_owner_type(m, f->values[id - 1].type) ||
+            xr_lir_internal_plain_type(m, f->values[id - 1].type) || xr_lir_internal_unowned_value(f, id) ||
             xr_lir_internal_call_consumes(m, f, v, a)) continue;
         bool forwarded = false;
         for (uint32_t p = 0; p < forwarded_count; ++p)

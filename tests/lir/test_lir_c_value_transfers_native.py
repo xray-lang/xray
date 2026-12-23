@@ -114,7 +114,7 @@ int main(void) {
         Value result = *exit0;
         retired_before = retirements;
         xrt_billing_owner_fail_after(billing, 0);
-        OK(xrl_return_1_3_3(root, callee, payload, landing));
+        OK(xrl_return_1_3_2(root, callee, payload, landing));
         xrt_billing_owner_fail_after(billing, SIZE_MAX);
         CHECK(!memcmp(landing_value, &result, sizeof(Value)));
         if (REAL_STRINGS) {

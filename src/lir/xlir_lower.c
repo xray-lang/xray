@@ -4047,7 +4047,8 @@ static bool lower_invoke_carries_argument(const LowerFunction *f, const XrXirIns
     for (uint32_t a = 0; a < count; ++a) {
         uint32_t argument = lower_invoke_argument(f->source, call, method, a);
         XrXirType type = xr_xir_operand_type(f->source, argument);
-        if (lower_invoke_owner_parameter(c, type) && !lower_invoke_borrows_formal(c, f->source, argument, type) &&
+        if (lower_invoke_owner_parameter(c, type) && !xr_lir_internal_plain_type(c->module, lower_type(c, type)) &&
+            !lower_invoke_borrows_formal(c, f->source, argument, type) &&
             !lower_borrowed_callable(f, argument) && !lower_call_consumes(c, f->source, call, method, a)) return true;
     }
     return false;
@@ -5617,10 +5618,11 @@ static bool lower_body_cell(LowerFunction *f,uint32_t block,uint32_t cell,uint32
         return lower_build(c,xr_lir_block_parameter(c->module,f->blocks[block],(*position)++,
             &f->current[cell]));
     /* The Checked invoke predecessor dominates its exclusive landing.
-     * Scalars in the landing can still reuse that dominating SSA value. */
+     * Plain values in the landing can still reuse that dominating SSA value. */
     XR_DCHECK(f->next[predecessor-1]<f->next[block], "the invoke precedes its exclusive landing");
     XrLirValue state=f->states[(size_t)(predecessor-1)*f->cell_count+cell];
-    if (!state.id || lir_pod_scalar(f->cell_types[cell])>=XR_POD_SCALAR_COUNT)
+    if (!state.id || (lir_pod_scalar(f->cell_types[cell])>=XR_POD_SCALAR_COUNT &&
+            !xr_lir_internal_plain_type(c->module,f->cell_types[cell])))
         return lower_unsupported(c,lower_optional_error_predecessor(c,block) ?
             "non-scalar state across an optional error successor" : "non-scalar state across a catch predecessor");
     f->current[cell]=state;

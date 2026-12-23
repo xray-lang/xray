@@ -175,6 +175,7 @@ typedef struct XrLirTypeData {
     bool class_payload_only; /* A row with fields admitted only in class payloads. */
     bool local_channel; /* An owned path reaches a channel with local-only endpoints. */
     bool callback_arm; /* At least one variant stores a persistent closure. */
+    bool plain; /* A record, tuple, sum or optional without any reference in it. */
 } XrLirTypeData;
 /* The inline catalog stores NEW through PUSH and a single capacity reader.
  * Repeat and display have no slot in this compact index. */
@@ -835,10 +836,16 @@ static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType
         xr_lir_json_scalar_type(m, element) ||
         xr_lir_invoke_nominal_payload_type(m, element);
 }
+/* Such a value is only a value to an edge: it has no reference to move. */
+static inline bool xr_lir_internal_plain_type(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
+    return row && row->plain;
+}
 /* Direct continuations can also move a local endpoint, immutable
  * Rune cursor or single-text enum. This does not widen the call ABI. */
 static inline bool xr_lir_invoke_forward_owner_type(const XrLirModule *m, XrLirOp invoke, XrLirType type) {
-    return xr_lir_invoke_edge_owner_type(m, type) || (invoke == XR_LIR_INVOKE && xr_lir_block_owner_type(m, type));
+    return !xr_lir_internal_plain_type(m, type) &&
+        (xr_lir_invoke_edge_owner_type(m, type) || (invoke == XR_LIR_INVOKE && xr_lir_block_owner_type(m, type)));
 }
 /* Cold backend collection immediately follows successful verification of this
  * exact unchanged finished module. Public plan_create still revalidates all IR.
