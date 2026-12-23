@@ -1144,23 +1144,20 @@ static XrLirOp lower_checked_terminator_op(Lower *c, XrXirOp op) {
     return result;
 }
 
-/* The three predicates share one operation; their selector is the declaration's
- * intrinsic implementation ordinal in runtime order. */
-static uint32_t lower_string_test_selector(XrNativeIntrinsicImplementation implementation) {
-    switch (implementation) {
-    case XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_CONTAINS: return 0;
-    case XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_STARTS_WITH: return 1;
-    case XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_ENDS_WITH: return 2;
+/* The three predicates share one operation, whose selector follows the runtime. */
+static uint32_t lower_string_test_selector(int64_t operation) {
+    switch (operation) {
+    case XR_NATIVE_OPERATION_STRING_CONTAINS: return 0;
+    case XR_NATIVE_OPERATION_STRING_STARTS_WITH: return 1;
+    case XR_NATIVE_OPERATION_STRING_ENDS_WITH: return 2;
     default: return UINT32_MAX;
     }
 }
 
 static XrLirOp lower_intrinsic_operation(const XrXirInstruction *instruction) {
-    const XrNativeIntrinsicDeclaration *call = xr_xir_intrinsic(instruction->immediate);
-    if (!call) return XR_LIR_OP_INVALID;
-    if (call->implementation == XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_SLICE)
+    if (instruction->immediate == XR_NATIVE_OPERATION_STRING_SLICE)
         return instruction->type == XR_XIR_STRING && instruction->args[1] == 3 ? XR_LIR_STRING_SLICE : XR_LIR_OP_INVALID;
-    if (lower_string_test_selector(call->implementation) != UINT32_MAX)
+    if (lower_string_test_selector(instruction->immediate) != UINT32_MAX)
         return instruction->type == XR_XIR_BOOL && instruction->args[1] == 2 ? XR_LIR_STRING_TEST : XR_LIR_OP_INVALID;
     return XR_LIR_OP_INVALID;
 }
@@ -1945,9 +1942,8 @@ static XrLirArrayOperation lower_task_aggregate(const Lower *c, const XrXirInstr
         return XR_LIR_ARRAY_OP_INVALID;
     uint32_t target = (uint32_t)op->immediate;
     uint32_t native = c->source->declarations->functions[target].native_callable;
-    if ((native != XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN && native != XR_NATIVE_CALLABLE_TASK_ALL_BEGIN) ||
-        xir_native_callable_verify(c->source,target) != XR_XIR_OK) return XR_LIR_ARRAY_OP_INVALID;
-    if (native == XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN) return XR_LIR_ARRAY_OP_TASK_FIRST;
+    if (!xir_task_aggregate_native(native) || xir_native_callable_verify(c->source,target) != XR_XIR_OK) return XR_LIR_ARRAY_OP_INVALID;
+    if (native == XR_NATIVE_OPERATION_TASK_FIRST_BEGIN) return XR_LIR_ARRAY_OP_TASK_FIRST;
     return lower_type(c,op->type) == XR_LIR_TASK_ARRAY_I64 ? XR_LIR_ARRAY_OP_TASK_ALL_I64 : XR_LIR_ARRAY_OP_INVALID;
 }
 static bool lower_mark(Lower *c, uint32_t function) {
@@ -4912,8 +4908,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     }
     if (op->op == XR_XIR_CALL_INTRINSIC) {
         XrLirOp operation = lower_intrinsic_operation(op);
-        const XrNativeIntrinsicDeclaration *intrinsic = xr_xir_intrinsic(op->immediate);
-        if (operation == XR_LIR_OP_INVALID || !intrinsic || op->args[0] > f->source->operand_count ||
+        if (operation == XR_LIR_OP_INVALID || op->args[0] > f->source->operand_count ||
             op->args[1] > f->source->operand_count - op->args[0])
             return lower_unsupported(c, xr_xir_op_name(op->op));
         XrLirValue args[3] = {{0}};
@@ -4922,7 +4917,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
             if (!lower_value(f, f->source->operands[op->args[0] + a], &args[a])) return false;
         if (operation == XR_LIR_STRING_TEST) {
             XrLirInstruction test = {.op=operation, .type=XR_LIR_I1,
-                .operands=args, .operand_count=operand_count, .bits=lower_string_test_selector(intrinsic->implementation),
+                .operands=args, .operand_count=operand_count, .bits=lower_string_test_selector(op->immediate),
                 .source=lower_source(c)};
             return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &test, &f->values[result]));
         }

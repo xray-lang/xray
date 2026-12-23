@@ -42,7 +42,6 @@ add_library(compile_owner_core STATIC
     "${XR_ROOT}/src/xir/xxir_implementation_verify.c"
     "${XR_ROOT}/src/xir/xxir_type_layout.c"
     "${XR_ROOT}/src/xir/xxir_type_inference.c"
-    "${XR_ROOT}/src/shared/xnative_declaration.c"
     "${XR_ROOT}/src/shared/xnative_registry.c"
     "${XR_ROOT}/src/base/xsha256.c"
 )

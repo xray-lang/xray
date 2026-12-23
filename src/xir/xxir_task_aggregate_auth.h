@@ -16,13 +16,13 @@
 #include "../shared/xnative_declaration.h"
 #include <string.h>
 static inline bool xir_task_aggregate_native(uint32_t id) {
-    return id==XR_NATIVE_CALLABLE_TASK_ALL_BEGIN||id==XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN;
+    return id==XR_NATIVE_OPERATION_TASK_ALL_BEGIN||id==XR_NATIVE_OPERATION_TASK_FIRST_BEGIN;
 }
 /* The complete Module or arena has already validated the descriptor graph.
  * Native generic binders remain closed; no contextual parameter is invented. */
 static inline bool xir_task_aggregate_signature(uint32_t id,const XrXirTypes *types,
     const XrXirType *parameters,uint32_t count,XrXirType result,XrXirType error) {
-    bool all=id==XR_NATIVE_CALLABLE_TASK_ALL_BEGIN;
+    bool all=id==XR_NATIVE_OPERATION_TASK_ALL_BEGIN;
     if(!xir_task_aggregate_native(id)||!types||count!=1||!parameters||error!=XR_XIR_NEVER||
         xr_xir_type_span(types,parameters[0])||xr_xir_type_span(types,result))return false;
     const XrXirTypeNode *array=xr_xir_type_node(types,parameters[0]);

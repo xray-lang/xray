@@ -43,9 +43,7 @@ static bool source_string_declaration(SourceContext *ctx) {
 }
 static bool source_string_member_reference(SourceContext *ctx, AstNode *node,
     const XrNativeMemberDeclaration *member) {
-    const XrNativeIntrinsicDeclaration *intrinsic = xr_native_intrinsic_for_member(
-        xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING), member);
-    uint32_t index = (uint32_t)member->operation - XR_NATIVE_OPERATION_STRING_CONTAINS;
+    uint32_t index = member->id - 1;
     if (index >= sizeof(ctx->string_members) / sizeof(ctx->string_members[0]))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "string member identity is not executable");
     if (!ctx->string_members[index]) {
@@ -58,10 +56,7 @@ static bool source_string_member_reference(SourceContext *ctx, AstNode *node,
         XrXirSourceType *parameter = source_alloc(ctx, member->parameter_count, sizeof(*parameter));
         if (!parameter) return false;
         for (uint32_t i = 0; i < member->parameter_count; ++i) {
-            XrXirType type = i ? XR_XIR_I64 : XR_XIR_STRING;
-            if (intrinsic && !xr_xir_intrinsic_parameter(intrinsic, i + 1, &type))
-                return source_fail(ctx, node, XR_XIR_BAD_TYPE, "intrinsic parameter is not representable");
-            parameter[i] = (XrXirSourceType) {type, 0, true};
+            if (!source_native_shape(ctx, ctx->string_declaration, member->parameters[i].type, &parameter[i])) return false;
         }
         XrXirSourceDeclaration *record = (XrXirSourceDeclaration *)&ctx->query.declarations[symbol.declaration - 1];
         record->native_identity = member->id;
@@ -170,14 +165,13 @@ static bool source_string_join_signature(SourceContext *ctx,AstNode *node,
     return true;
 }
 static bool source_string_intrinsic_call(SourceContext *ctx, AstNode *node,
-    SourceValue receiver, const XrNativeIntrinsicDeclaration *call, SourceValue *value) {
-    bool slice=call->implementation==XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_SLICE;
+    SourceValue receiver, const XrNativeMemberDeclaration *call, SourceValue *value) {
+    bool slice=call->operation==XR_NATIVE_OPERATION_STRING_SLICE;
     uint32_t count=slice?2u:1u;
     XrXirType parameters[2]={0},result;
-    if (xr_xir_intrinsic(call->id) != call || call->member->parameter_count != count ||
-        !xr_xir_intrinsic_parameter(call, 1, parameters) ||
+    if (call->parameter_count != count || !xr_xir_intrinsic_parameter(call, 1, parameters) ||
         (slice && !xr_xir_intrinsic_parameter(call, 2, parameters+1)) ||
-        !xr_xir_intrinsic_type(call->member->result, &result))
+        !xr_xir_intrinsic_type(call->result, &result))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "intrinsic declaration is not executable");
     SourceValue arguments[3] = {receiver, {0}, {0}};
     uint32_t supplied = 0;SourceCallDisplayBinding display={0};
@@ -187,11 +181,11 @@ static bool source_string_intrinsic_call(SourceContext *ctx, AstNode *node,
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"intrinsic argument type mismatch");
     if(slice && supplied==1 && !source_recipe_record(ctx,
         (XrXirInstruction){XR_XIR_STRING_LEN,XR_XIR_I64,{receiver.id},{0},0,{0}},arguments+2)) return false;
-    XrXirInstruction instruction = {XR_XIR_CALL_INTRINSIC, result, {0}, {0}, call->id, {0}};
+    XrXirInstruction instruction = {XR_XIR_CALL_INTRINSIC, result, {0}, {0}, call->operation, {0}};
     return source_recipe_group(ctx, instruction, arguments, count+1, value) &&
-        (slice?source_string_slice_reference(ctx,node->as.call_expr.callee,call->member):
-            source_string_member_reference(ctx,node->as.call_expr.callee,call->member))&&
-        source_native_read_signature(ctx,node,XR_XIR_STRING,call->member,parameters,count,result,&display);
+        (slice?source_string_slice_reference(ctx,node->as.call_expr.callee,call):
+            source_string_member_reference(ctx,node->as.call_expr.callee,call))&&
+        source_native_read_signature(ctx,node,XR_XIR_STRING,call,parameters,count,result,&display);
 }
 static bool source_string_call(SourceContext *ctx, AstNode *node, SourceValue receiver, SourceValue *value) {
     CallExprNode *call = &node->as.call_expr;
@@ -214,8 +208,7 @@ static bool source_string_call(SourceContext *ctx, AstNode *node, SourceValue re
     if (!member || !member->is_public || member->is_static || !member->parameter_count ||
         member->receiver != XR_NATIVE_RECEIVER_READ)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "string member has no admitted value-operation contract");
-    const XrNativeIntrinsicDeclaration *intrinsic = xr_native_intrinsic_for_member(native, member);
-    if (intrinsic) return source_string_intrinsic_call(ctx, node, receiver, intrinsic, value);
+    if (xr_xir_intrinsic(member->operation)) return source_string_intrinsic_call(ctx, node, receiver, member, value);
     XrXirOp operation = XR_XIR_INVALID;
     XrXirType result = XR_XIR_BOOL;
     switch (member->operation) {

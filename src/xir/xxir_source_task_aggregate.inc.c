@@ -75,7 +75,7 @@ static bool source_task_aggregate_reference(SourceContext *ctx,AstNode *node,
 }
 static bool source_task_aggregate_begin(SourceContext *ctx,AstNode *node,uint32_t native,
     SourceValue input,SourceValue *output) {
-    bool all=native==XR_NATIVE_CALLABLE_TASK_ALL_BEGIN;
+    bool all=native==XR_NATIVE_OPERATION_TASK_ALL_BEGIN;
     XrXirType result;
     if(!source_task_aggregate_type(ctx,node,input,all,&result))return false;
     uint32_t target=UINT32_MAX;
@@ -134,9 +134,8 @@ static bool source_task_aggregate_call(SourceContext *ctx,AstNode *node,SourceVa
         (call->arg_accesses&&call->arg_accesses[0]!=XR_CALL_ARG_PLAIN))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task aggregate requires its governed static recipe");
     uint32_t id=member->operation==XR_NATIVE_OPERATION_TASK_ALL?
-        XR_NATIVE_CALLABLE_TASK_ALL_BEGIN:XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN;
-    const XrNativeCallableDeclaration *leaf=xr_native_callable_by_id(id);
-    if(!leaf||leaf->owner!=native||!source_native_admit(ctx,leaf->owner))
+        XR_NATIVE_OPERATION_TASK_ALL_BEGIN:XR_NATIVE_OPERATION_TASK_FIRST_BEGIN;
+    if(!source_native_admit(ctx,native))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Task aggregate canonical declaration is missing");
     AstNode *argument=call->arguments[0];
     for(uint32_t depth=0;argument&&argument->type==AST_GROUPING;++depth) {

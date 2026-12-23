@@ -10,7 +10,6 @@ import unittest
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import gen_native_declarations as schema
-import embed_native_types as embed
 
 
 FILES = ('array', 'string', 'map', 'set', 'i64', 'f64', 'bool', 'rune', 'atomic', 'coroutine', 'channel', 'iterator',
@@ -49,7 +48,7 @@ class NativeDeclarations(unittest.TestCase):
                     'Channel': (6, ('T',), 0), 'Iterator': (9, ('T', 'E'), 5), 'Map': (10, ('K', 'V'), 13),
                     'Set': (11, ('T',), 15), 'i64': (12, (), 29), 'f64': (13, (), 4), 'bool': (14, (), 3),
                     'rune': (15, (), 6), 'Sender': (25, ('T',), 6), 'Receiver': (26, ('T',), 7), 'Thread': (27, ('T',), 2)}
-        operations = (ROOT / 'src/shared/xnative_declaration.h').read_text(encoding='utf-8')
+        operations = (ROOT / 'src/shared/xnative_operations_gen.h').read_text(encoding='utf-8')
         found = schema.declared_types(ROOT)
         self.assertEqual({native.name: (native.number, native.binder, len(native.members)) for _, _, native in found}, expected)
         self.assertEqual({path.stem for path, _, _ in found}, set(FILES))
@@ -135,38 +134,17 @@ class NativeDeclarations(unittest.TestCase):
             path = root / 'stdlib/types/set.xr'
             for before, after, read in [('id=11', 'id=10', schema.declared_types),
                                         ('Set<T: Hashable>', 'Set<T: Hashable, U>',
-                                         lambda root: schema.render_types(root, schema.TypeRows()))]:
+                                         schema.render_types)]:
                 changed = self.sources['set'].replace(before, after)
                 self.assertNotEqual(changed, self.sources['set'])
                 path.write_text(changed, encoding='utf-8')
                 with self.subTest(after=after), self.assertRaises(ValueError):
                     read(root)
 
-    def test_legacy_embedding_preserves_unchanged_outputs(self):
-        with tempfile.TemporaryDirectory(prefix='xray-native-embedding-') as directory:
-            root = Path(directory)
-            source = root / 'atomic.xr'
-            source.write_text('class Atomic<T> {\n    load() -> T\n}\n', encoding='utf-8')
-            output = root / 'generated.inc.c'
-            command = [sys.executable, str(Path(embed.__file__)), str(root), '--output', str(output)]
-            subprocess.run(command, check=True, capture_output=True)
-            for newline in (b'\n', b'\r\n'):
-                output.write_bytes(output.read_bytes().replace(b'\r\n', b'\n').replace(b'\n', newline))
-                os.utime(output, ns=(1600000000123456700, 1600000000123456700))
-                expected = output.read_bytes(), output.stat().st_mtime_ns
-                subprocess.run(command, check=True, capture_output=True)
-                self.assertEqual((output.read_bytes(), output.stat().st_mtime_ns), expected)
-            source.write_text('// Changed provenance.\n' + source.read_text(encoding='utf-8'), encoding='utf-8')
-            subprocess.run(command, check=True, capture_output=True)
-            self.assertIn('Changed provenance', output.read_text(encoding='utf-8'))
-            self.assertNotEqual(output.stat().st_mtime_ns, expected[1])
-            subprocess.run([sys.executable, str(Path(embed.__file__)), str(root), '--check', str(output)],
-                           check=True, capture_output=True)
-
     def test_projection_omits_retired_class_and_keeps_range(self):
         outputs = schema.render(ROOT)
         prelude = outputs['src/shared/xprelude_source.inc.c']
-        declarations = outputs['src/shared/xnative_declarations.inc.c']
+        declarations = outputs['src/shared/xnative_registry.inc.c']
         self.assertNotIn('class StringBuilder', prelude)
         self.assertNotIn('xray-native:prelude/StringBuilder', declarations)
         self.assertIn('class Range', prelude)

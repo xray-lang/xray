@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xnative_registry.c - Lookup of declared native operations
+ * xnative_registry.c - Lookup of what the library declares as native
  *
  * KEY CONCEPT:
  *   The rows are generated from the standard library sources.
@@ -14,9 +14,53 @@
 #include <string.h>
 #include "xnative_registry.inc.c"
 
-enum { NATIVE_ENTRY_COUNT = sizeof(native_entries) / sizeof(*native_entries) };
+enum {
+    NATIVE_TYPE_COUNT = sizeof(native_types) / sizeof(*native_types),
+    NATIVE_ENTRY_COUNT = sizeof(native_entries) / sizeof(*native_entries)
+};
+XR_STATIC_ASSERT((int)XR_NATIVE_OPERATION_COUNT <= (int)XR_NATIVE_ENTRY_FIRST,
+    "one number names either an operation of a built-in type or a declaration of the library");
 XR_STATIC_ASSERT(sizeof(native_entries) / sizeof(*native_entries) <= XR_NATIVE_ENTRY_LIMIT,
     "every declared operation has a number");
+
+XR_FUNC const XrNativeShape *xr_native_shape(uint32_t type) {
+    return &native_shapes[type < sizeof(native_shapes) / sizeof(*native_shapes) ? type : 0];
+}
+
+XR_FUNC const XrInternalStorageType *xr_internal_storage_table(uint32_t *count) {
+    if (count) *count = (uint32_t)(sizeof(native_storage_types) / sizeof(*native_storage_types));
+    return native_storage_types;
+}
+
+/* A number without a declaration has an empty row. */
+XR_FUNC const XrNativeTypeDeclaration *xr_native_declaration_by_id(uint32_t id) {
+    return id < NATIVE_TYPE_COUNT && native_types[id].name ? &native_types[id] : NULL;
+}
+
+XR_FUNC const XrNativeTypeDeclaration *xr_native_declaration_by_name(const char *name) {
+    for (uint32_t id = 0; name && id < NATIVE_TYPE_COUNT; ++id)
+        if (native_types[id].name && !strcmp(native_types[id].name, name)) return &native_types[id];
+    return NULL;
+}
+
+XR_FUNC const XrNativeMemberDeclaration *xr_native_declaration_member(
+    const XrNativeTypeDeclaration *declaration, const char *name) {
+    if (!declaration || !name || !declaration->members || declaration->member_count > 64) return NULL;
+    for (uint32_t i = 0; i < declaration->member_count; ++i)
+        if (!strcmp(declaration->members[i].name, name)) return &declaration->members[i];
+    return NULL;
+}
+
+XR_FUNC const XrNativeMemberDeclaration *xr_native_declaration_operation(
+    const XrNativeTypeDeclaration *declaration, XrNativeOperation operation) {
+    for (uint32_t i = 0; declaration && operation && i < declaration->member_count; ++i)
+        if (declaration->members[i].operation == operation) return &declaration->members[i];
+    return NULL;
+}
+
+XR_FUNC bool xr_native_declaration_validate(const XrNativeTypeDeclaration *declaration) {
+    return declaration && declaration == xr_native_declaration_by_id(declaration->id);
+}
 
 XR_FUNC const XrNativeEntry *xr_native_entry(uint32_t id) {
     return id >= XR_NATIVE_ENTRY_FIRST && id - XR_NATIVE_ENTRY_FIRST < NATIVE_ENTRY_COUNT ?

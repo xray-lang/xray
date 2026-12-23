@@ -100,29 +100,27 @@ static inline bool xir_native_entry_declared(const XrXirModule *module, uint32_t
         function->name && function->name_length == strlen(entry->name) &&
         !memcmp(function->name, entry->name, function->name_length);
 }
+/* The operations of a built-in type that a call reaches as a function without a
+ * body. Every other callee without one is an entry of the registry. */
+static inline bool xir_native_member_callable(uint32_t id) {
+    return id==XR_NATIVE_OPERATION_STRING_FROM_UTF8 || id==XR_NATIVE_OPERATION_STRING_FROM_UTF8_LOSSY ||
+        xir_task_aggregate_native(id);
+}
 static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types,
     const XrXirType *parameters,uint32_t count,XrXirType result,XrXirType error) {
     const XrNativeEntry *entry = xr_native_entry(id);
     if (entry) return xir_native_entry_types(entry, types, parameters, count, result, error);
-    const XrNativeCallableDeclaration *canonical=xr_native_callable_by_id(id);
     if(xir_task_aggregate_native(id))return xir_task_aggregate_signature(id,types,parameters,count,result,error);
-    if (id==XR_NATIVE_CALLABLE_STRING_FROM_UTF8_LOSSY) {
-        const XrXirTypeNode *bytes=count==1 && parameters ? xr_xir_type_node(types,parameters[0]) : NULL;
-        return canonical && canonical->owner && canonical->owner->id==XR_NATIVE_DECLARATION_STRING &&
-            bytes && bytes->kind==XR_XIR_TYPE_SLICE && bytes->element==XR_XIR_U8 &&
-            count==1 && parameters && result==XR_XIR_STRING && error==XR_XIR_NEVER;
-    }
-    const XrXirTypeNode *slice=count==1 && parameters ? xr_xir_type_node(types,parameters[0]) : NULL;
-    return canonical && canonical->owner && canonical->error_e_type && canonical->owner->id==XR_NATIVE_DECLARATION_STRING &&
-        slice && slice->kind==XR_XIR_TYPE_SLICE && slice->element==XR_XIR_U8 &&
-        result==XR_XIR_STRING && xir_native_nominal_identity(types,error,canonical->error_e_type->id);
+    return xir_native_member_callable(id) && count==1 && parameters &&
+        xir_native_bytes_are(types,parameters[0],XR_XIR_TYPE_SLICE) && result==XR_XIR_STRING &&
+        (id==XR_NATIVE_OPERATION_STRING_FROM_UTF8_LOSSY ? error==XR_XIR_NEVER :
+            xir_native_nominal_identity(types,error,XR_NATIVE_DECLARATION_UTF8_ERROR));
 }
 static inline XrXirType xir_native_callable_error(const XrXirTypes *types,uint32_t id) {
-    const XrNativeCallableDeclaration *native=xr_native_callable_by_id(id);
-    if (!native || !native->error_e_type || !types) return XR_XIR_NEVER;
+    if (id!=XR_NATIVE_OPERATION_STRING_FROM_UTF8 || !types) return XR_XIR_NEVER;
     for (uint32_t i=0;i<types->count;++i) {
         XrXirType type=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+i);
-        if (xir_native_nominal_identity(types,type,native->error_e_type->id)) return type;
+        if (xir_native_nominal_identity(types,type,XR_NATIVE_DECLARATION_UTF8_ERROR)) return type;
     }
     return XR_XIR_NEVER;
 }
@@ -148,7 +146,7 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
         function->operands || function->operand_count || function->consume_parameter_count ||
         function->consume_parameters || index==module->declarations->entry_function)
         return XR_XIR_BAD_STRUCTURE;
-    if(!entry && !xr_native_callable_by_id(id->native_callable)) return XR_XIR_BAD_TYPE;
+    if(!entry && !xir_native_member_callable(id->native_callable)) return XR_XIR_BAD_TYPE;
     uint32_t escaping_count=0;
     for(uint32_t p=0;entry && p<entry->parameter_count;++p) {
         if(entry->parameters[p]!=XR_NATIVE_VALUE_HANDLER)continue;
@@ -169,7 +167,7 @@ static inline bool xir_strict_utf8_callable(const XrXirModule *module, uint32_t 
     if (!module || !module->declarations || !module->declarations->functions ||
         index >= module->function_count) return false;
     const XrXirFunctionIdentity *identity = &module->declarations->functions[index];
-    return identity->native_callable == XR_NATIVE_CALLABLE_STRING_FROM_UTF8 &&
+    return identity->native_callable == XR_NATIVE_OPERATION_STRING_FROM_UTF8 &&
         !identity->capture_owner && !identity->capture_count &&
         xir_native_callable_verify(module, index) == XR_XIR_OK;
 }
@@ -177,7 +175,7 @@ static inline bool xir_lossy_utf8_callable(const XrXirModule *module, uint32_t i
     if (!module || !module->declarations || !module->declarations->functions ||
         index >= module->function_count) return false;
     const XrXirFunctionIdentity *identity = &module->declarations->functions[index];
-    return identity->native_callable == XR_NATIVE_CALLABLE_STRING_FROM_UTF8_LOSSY &&
+    return identity->native_callable == XR_NATIVE_OPERATION_STRING_FROM_UTF8_LOSSY &&
         !identity->capture_owner && !identity->capture_count &&
         xir_native_callable_verify(module, index) == XR_XIR_OK;
 }

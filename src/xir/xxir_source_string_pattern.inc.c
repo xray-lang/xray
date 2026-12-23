@@ -14,14 +14,9 @@
  */
 static bool source_string_split_slice(SourceContext *ctx,SourceValue text,
     SourceValue first,SourceValue last,SourceValue *output) {
-    const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING);
-    const XrNativeIntrinsicDeclaration *slice=xr_native_intrinsic_for_member(native,
-        xr_native_declaration_member(native,"slice"));
-    if(!slice || slice->implementation!=XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_SLICE)
-        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"split lost its canonical String slice declaration");
     SourceValue arguments[]={text,first,last};
     return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_CALL_INTRINSIC,XR_XIR_STRING,
-        {0},{0},slice->id,{0}},arguments,3,output);
+        {0},{0},XR_NATIVE_OPERATION_STRING_SLICE,{0}},arguments,3,output);
 }
 /* Throws EmptyPattern when the pattern has no runes. */
 static bool source_string_pattern_check(SourceContext *ctx,XrXirType error,SourceValue pattern,

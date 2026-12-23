@@ -241,7 +241,7 @@ typedef struct SourceContext {
     SourceChannelDeclaration channel_constructor, sender, receiver;
     uint32_t iterator_module, iterator_declaration, iterator_members[3];
     uint32_t query_module_capacity, array_module, array_declaration, array_members[XR_NATIVE_OPERATION_COUNT], length_declaration;
-    uint32_t string_module, string_declaration, string_members[5], string_static_members[4];
+    uint32_t string_module, string_declaration, string_members[24], string_static_members[4];
     SourceDecimalQuery i64_parse, f64_parse, bool_parse;
     SourceHashDeclarations map_declarations, set_declarations;
 } SourceContext;

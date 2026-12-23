@@ -21,9 +21,9 @@ static bool ctfe_string_read_opcode(XrXirOp op) {
 
 static XrXirCtfeStatus ctfe_string_read_step(ScalarRun *run,uint32_t *cursor) {
     const XrXirInstruction *op=&run->function->instructions[*cursor];
-    const XrNativeIntrinsicDeclaration *call = op->op == XR_XIR_CALL_INTRINSIC ?
+    const XrNativeMemberDeclaration *call = op->op == XR_XIR_CALL_INTRINSIC ?
         xr_xir_intrinsic(op->immediate) : NULL;
-    if (op->op == XR_XIR_CALL_INTRINSIC && (!call || !call->ctfe)) return XR_XIR_CTFE_BAD_ARTIFACT;
+    if (op->op == XR_XIR_CALL_INTRINSIC && !call) return XR_XIR_CTFE_BAD_ARTIFACT;
     const uint32_t *args=op->op==XR_XIR_STRING_INDEX_OF || call ? run->function->operands+op->args[0]:op->args;
     XrXirValue left={XR_XIR_STRING,0,xr_xir_scalar_load(run->frame,run->layout->offsets[args[0]])};
     XrXirValue right={XR_XIR_STRING,0,xr_xir_scalar_load(run->frame,run->layout->offsets[args[1]])};
@@ -41,9 +41,9 @@ static XrXirCtfeStatus ctfe_string_read_step(ScalarRun *run,uint32_t *cursor) {
     } else {
         bool found=false;
         if (!call) return XR_XIR_CTFE_BAD_ARTIFACT;
-        bool valid=call->implementation==XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_CONTAINS?
+        bool valid=call->operation==XR_NATIVE_OPERATION_STRING_CONTAINS?
             xr_xir_string_contains(&left,&right,&found):
-            call->implementation==XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_STARTS_WITH?xr_xir_string_starts_with(&left,&right,&found):
+            call->operation==XR_NATIVE_OPERATION_STRING_STARTS_WITH?xr_xir_string_starts_with(&left,&right,&found):
             xr_xir_string_ends_with(&left,&right,&found);
         if (!valid) return XR_XIR_CTFE_BAD_ARTIFACT;
         result=found;

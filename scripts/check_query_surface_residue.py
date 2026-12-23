@@ -68,7 +68,6 @@ PUBLIC_TYPE_QUERY_IMPLEMENTATION_FILES = {
 
 PUBLIC_CONTAINER_SURFACE_PREFIXES = (
     "stdlib/types/",
-    "src/frontend/analyzer/xnative_type_defs.inc.c",
     "src/runtime/object/builtins/",
 )
 

@@ -13,8 +13,9 @@
  */
 static bool source_from_utf8_lossy_call(SourceContext *ctx,AstNode *node,SourceValue *output) {
     CallExprNode *call=&node->as.call_expr;
-    const XrNativeCallableDeclaration *native=xr_native_callable_by_id(XR_NATIVE_CALLABLE_STRING_FROM_UTF8_LOSSY);
-    if (!native || !source_native_admit(ctx,native->owner) || call->arg_count!=1 || !call->arguments ||
+    const XrNativeTypeDeclaration *owner=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING);
+    const XrNativeMemberDeclaration *native=xr_native_declaration_operation(owner,XR_NATIVE_OPERATION_STRING_FROM_UTF8_LOSSY);
+    if (!native || !source_native_admit(ctx,owner) || call->arg_count!=1 || !call->arguments ||
         call->type_arg_count || call->default_arg_count ||
         (call->arg_accesses && call->arg_accesses[0]!=XR_CALL_ARG_PLAIN))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"lossy UTF-8 conversion requires its canonical static signature");
@@ -25,19 +26,19 @@ static bool source_from_utf8_lossy_call(SourceContext *ctx,AstNode *node,SourceV
     if (argument.type!=slice) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"lossy UTF-8 conversion requires Slice<u8>");
     uint32_t target=UINT32_MAX;
     for (uint32_t f=0;f<ctx->function_count;++f)
-        if (ctx->identities[f].native_callable==native->id && ctx->identities[f].module==ctx->module) {target=f;break;}
+        if (ctx->identities[f].native_callable==(uint32_t)native->operation && ctx->identities[f].module==ctx->module) {target=f;break;}
     if (target==UINT32_MAX) {
         if (ctx->function_count>=ctx->function_capacity) return source_fail(ctx,node,XR_XIR_BUDGET,"native callable inventory exhausted");
         XrXirType *parameters=source_alloc(ctx,1,sizeof(*parameters));
-        const char *name=source_owned_text(ctx,native->member->name);
+        const char *name=source_owned_text(ctx,native->name);
         if (!parameters || !name) return false;
         *parameters=slice;target=ctx->function_count++;
         ctx->functions[target]=(XrXirFunction){.name=name,.name_length=(uint32_t)strlen(name),
             .parameters=parameters,.parameter_count=1,.result=XR_XIR_STRING,.error_type=XR_XIR_NEVER};
         ctx->identities[target]=(XrXirFunctionIdentity){.module=ctx->module,
-            .promises=XR_XIR_FUNCTION_NO_SUSPEND,.native_callable=native->id};
+            .promises=XR_XIR_FUNCTION_NO_SUSPEND,.native_callable=(uint32_t)native->operation};
         ctx->bodies[target].module=ctx->module;
     }
     return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_CALL,XR_XIR_STRING,{0},{0},target,{0}},&argument,1,output) &&
-        source_string_static_reference(ctx,call->callee,native->member,&slice,1);
+        source_string_static_reference(ctx,call->callee,native,&slice,1);
 }

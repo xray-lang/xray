@@ -375,12 +375,11 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
     XrXirStatus scope_status=task_scope_shape(function,op,context);
     if(scope_status!=XR_XIR_OK)return scope_status;
     if (op->op == XR_XIR_CALL_INTRINSIC) {
-        const XrNativeIntrinsicDeclaration *call = xr_xir_intrinsic(op->immediate);
+        const XrNativeMemberDeclaration *call = xr_xir_intrinsic(op->immediate);
         XrXirType result;
-        if (!call || call->member->parameter_count == UINT32_MAX ||
-            op->args[1] != call->member->parameter_count + 1)
+        if (!call || op->args[1] != call->parameter_count + 1)
             return XR_XIR_BAD_STRUCTURE;
-        if (!xr_xir_intrinsic_type(call->member->result, &result) || op->type != result)
+        if (!xr_xir_intrinsic_type(call->result, &result) || op->type != result)
             return XR_XIR_BAD_TYPE;
     }
     if (xr_xir_op_is_atomic(op->op) && op->op != XR_XIR_ATOMIC_NEW) {

@@ -74,13 +74,10 @@ static bool source_decimal_throw(SourceContext *ctx, XrXirType error, uint32_t v
 }
 /* Opens the block that runs when the text does not contain the mark. */
 static bool source_decimal_without(SourceContext *ctx, SourceValue text, const char *mark, SourceGuard *guard) {
-    const XrNativeTypeDeclaration *native = xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING);
-    const XrNativeIntrinsicDeclaration *contains = xr_native_intrinsic_for_member(native,
-        xr_native_declaration_member(native, "contains"));
-    if (!contains) return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "number parsing lost the String contains declaration");
     SourceValue arguments[2] = {text}, found;
     return source_string_literal(ctx, NULL, mark, 1, &arguments[1]) && source_recipe_group(ctx,
-        (XrXirInstruction){XR_XIR_CALL_INTRINSIC, XR_XIR_BOOL, {0}, {0}, contains->id, {0}}, arguments, 2, &found) &&
+        (XrXirInstruction){XR_XIR_CALL_INTRINSIC, XR_XIR_BOOL, {0}, {0}, XR_NATIVE_OPERATION_STRING_CONTAINS, {0}},
+        arguments, 2, &found) &&
         source_guard_open(ctx, found, true, guard);
 }
 /* The value, or the reason there is none. Only an integer can be out of

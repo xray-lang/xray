@@ -60,7 +60,7 @@ typedef enum XrNativeEntryFlags {
 } XrNativeEntryFlags;
 
 enum {
-    /* Smaller numbers belong to operations that have no declaration yet. */
+    /* Smaller numbers are the operations of the built-in types. */
     XR_NATIVE_ENTRY_FIRST = 1024,
     XR_NATIVE_ENTRY_LIMIT = 256,
     XR_NATIVE_ENTRY_PARAMETERS = 9

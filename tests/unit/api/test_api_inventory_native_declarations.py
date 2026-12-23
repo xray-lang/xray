@@ -37,8 +37,8 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             core = Path(directory) / 'lf/stdlib/defs/core.def'
             core.write_bytes(core.read_bytes() + b'\n# Changed declaration provenance.\n')
             changed = declarations.render(Path(directory) / 'lf')
-            self.assertNotEqual(generated[0]['src/shared/xnative_declarations.inc.c'],
-                                changed['src/shared/xnative_declarations.inc.c'])
+            self.assertNotEqual(generated[0]['src/shared/xnative_registry.inc.c'],
+                                changed['src/shared/xnative_registry.inc.c'])
 
     @classmethod
     def setUpClass(cls) -> None:

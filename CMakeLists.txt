@@ -309,9 +309,9 @@ add_custom_command(OUTPUT ${XRAY_GEN_STDLIB_METADATA_DEPS}
     COMMENT "Projecting current standard-library tooling metadata")
 add_custom_target(gen-stdlib-metadata DEPENDS ${XRAY_GEN_STDLIB_METADATA_DEPS})
 add_custom_command(
-    OUTPUT ${CMAKE_SOURCE_DIR}/src/shared/xnative_declarations.inc.c
-           ${CMAKE_SOURCE_DIR}/src/shared/xprelude_source.inc.c
+    OUTPUT ${CMAKE_SOURCE_DIR}/src/shared/xprelude_source.inc.c
            ${CMAKE_SOURCE_DIR}/src/shared/xnative_registry.inc.c
+           ${CMAKE_SOURCE_DIR}/src/shared/xnative_operations_gen.h
            ${CMAKE_SOURCE_DIR}/include/xray_native_entries.h
            ${CMAKE_SOURCE_DIR}/src/vm/register/xrbc_native_entries.inc.c
     COMMAND ${XRAY_PYTHON} ${CMAKE_SOURCE_DIR}/scripts/gen_native_declarations.py
@@ -319,15 +319,6 @@ add_custom_command(
     DEPENDS ${CMAKE_SOURCE_DIR}/scripts/gen_native_declarations.py
             ${XRAY_STDLIB_DEF_FILES} ${XRAY_STDLIB_METADATA_SOURCES}
             ${CMAKE_SOURCE_DIR}/tools/stdlibgen/stdlibgen.py
-            ${CMAKE_SOURCE_DIR}/stdlib/types/array.xr
-            ${CMAKE_SOURCE_DIR}/stdlib/types/string.xr
-            ${CMAKE_SOURCE_DIR}/stdlib/types/atomic.xr
-            ${CMAKE_SOURCE_DIR}/stdlib/types/i64.xr
-            ${CMAKE_SOURCE_DIR}/stdlib/types/f64.xr
-            ${CMAKE_SOURCE_DIR}/stdlib/types/bool.xr
-            ${CMAKE_SOURCE_DIR}/stdlib/types/rune.xr
-            ${CMAKE_SOURCE_DIR}/stdlib/types/thread.xr
-            ${CMAKE_SOURCE_DIR}/stdlib/types/coroutine.xr
             ${CMAKE_SOURCE_DIR}/stdlib/prelude/builtin_symbols.def
             ${CMAKE_SOURCE_DIR}/stdlib/prelude/test_failure.xr
             ${CMAKE_SOURCE_DIR}/src/xir/xcore_declarations.xr
@@ -339,9 +330,9 @@ add_custom_command(
 )
 
 add_custom_target(gen-native-type-defs DEPENDS
-    ${CMAKE_SOURCE_DIR}/src/shared/xnative_declarations.inc.c
     ${CMAKE_SOURCE_DIR}/src/shared/xprelude_source.inc.c
     ${CMAKE_SOURCE_DIR}/src/shared/xnative_registry.inc.c
+    ${CMAKE_SOURCE_DIR}/src/shared/xnative_operations_gen.h
     ${CMAKE_SOURCE_DIR}/include/xray_native_entries.h
     ${CMAKE_SOURCE_DIR}/src/vm/register/xrbc_native_entries.inc.c)
 # CoreSpec is the target-neutral semantic registry introduced by Task 295.

@@ -5,7 +5,7 @@ if(NOT CMAKE_GENERATOR STREQUAL "Ninja")
 endif()
 get_filename_component(NATIVE_ADMISSION_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 add_executable(test_native_declaration_admission test_native_admission.c
-    "${NATIVE_ADMISSION_ROOT}/src/shared/xnative_declaration.c")
+    "${NATIVE_ADMISSION_ROOT}/src/shared/xnative_registry.c")
 target_include_directories(test_native_declaration_admission PRIVATE "${NATIVE_ADMISSION_ROOT}/src")
 target_compile_features(test_native_declaration_admission PRIVATE c_std_11)
 if(MSVC)

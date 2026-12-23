@@ -21,6 +21,10 @@ def c_string(value):
     return json.dumps(value, ensure_ascii=True)
 
 
+def snake(name):
+    return re.sub(r'(?<=[a-z0-9])(?=[A-Z])', '_', name).lower()
+
+
 def tokens(text):
     result, pos = [], 0
     while pos < len(text):
@@ -140,7 +144,7 @@ class Member:
 
 @dataclass
 class NativeType:
-    number: int
+    number: int | str
     name: str
     binder: tuple
     line: int
@@ -222,18 +226,18 @@ def member_rows(stem, members, binder, types):
     letters = [[] for _ in members]
     for index, (member, own) in enumerate(zip(members, letters)):
         if member.parameters:
-            lines.append(f'static const XrNativeParameter xr_native_{stem}_parameters_{index}[] = {{')
+            lines.append(f'static const XrNativeParameter native_{stem}_parameters_{index}[] = {{')
             lines += [f'    {{{c_string(name)}, {types.number(term, binder, own)}, {str(optional).lower()}, '
                       f'{str(variadic).lower()}}},' for name, term, optional, variadic in member.parameters]
             lines.append('};')
-    lines.append(f'static const XrNativeMemberDeclaration xr_native_{stem}_members[] = {{')
+    lines.append(f'static const XrNativeMemberDeclaration native_{stem}_members[] = {{')
     for index, (member, own) in enumerate(zip(members, letters)):
         error = types.number(member.error, binder, own) if member.error else 0
         lines.append('    {' + ', '.join([
             str(index + 1), c_string(member.name), c_string(member.signature), str(member.line), str(member.column),
             'XR_NATIVE_RECEIVER_' + member.receiver, str(member.static).lower(), str(member.method).lower(),
             str(member.public).lower(), 'XR_NATIVE_OPERATION_' + member.operation,
-            f'xr_native_{stem}_parameters_{index}' if member.parameters else 'NULL', str(len(member.parameters)),
+            f'native_{stem}_parameters_{index}' if member.parameters else 'NULL', str(len(member.parameters)),
             str(types.number(member.result, binder, own) if member.result else 0), str(error)]) + '},')
     return lines + ['};']
 
@@ -328,27 +332,45 @@ def declared_types(root):
     return sorted(found, key=lambda row: row[2].number)
 
 
-def render_types(root, types):
+def type_row(native, kind, source, identity, text, types):
+    """The arrays that the row of one type refers to, and the row itself."""
+    stem, lines = snake(native.name.strip('_')), []
+    if native.members:
+        lines += member_rows(stem, native.members, native.binder, types)
+    if native.binder:
+        lines.append(f'static const char *const native_{stem}_type_parameters[] = ' +
+                     '{' + ', '.join(c_string(name) for name in native.binder) + '};')
+    digest = ', '.join(str(byte) for byte in hashlib.sha256(text.encode('utf-8')).digest())
+    return lines, [
+        f'    [{native.number}] = {{{native.number}, XR_NATIVE_DECLARATION_{kind}, {c_string(native.name)}, ' +
+        (f'native_{stem}_type_parameters' if native.binder else 'NULL') + f', {len(native.binder)},',
+        f'        {c_string(source)}, {c_string(identity)}, {{{{{digest}}}}},',
+        f'        {native.line}, {native.column}, ' +
+        (f'native_{stem}_members' if native.members else 'NULL') + f', {len(native.members)}}},']
+
+
+def render_types(root):
+    """The table of the types that have a number, with everything that its rows refer to."""
     prelude = (root / 'stdlib/prelude/builtin_symbols.def').read_text(encoding='utf-8')
-    lines = []
+    types, lines, table = TypeRows(), [], []
     for path, source, native in declared_types(root):
         for arity in re.findall(rf'XR_BUILTIN_(?:PRELUDE_)?TYPE\("{native.name}",\s*(\d+)', prelude):
             if int(arity) != len(native.binder):
                 raise ValueError(f'the prelude registers {native.name} with another number of type parameters')
-        stem = native.name.lower()
-        if native.members:
-            lines += member_rows(stem, native.members, native.binder, types)
-        if native.binder:
-            lines.append(f'static const char *const xr_native_{stem}_type_parameters[] = ' +
-                         '{' + ', '.join(c_string(name) for name in native.binder) + '};')
-        lines += [f'static const XrNativeTypeDeclaration xr_native_{stem} = {{',
-                  f'    {native.number}, XR_NATIVE_DECLARATION_VALUE, {c_string(native.name)}, ' +
-                  (f'xr_native_{stem}_type_parameters' if native.binder else 'NULL') + f', {len(native.binder)},',
-                  f'    "{path.relative_to(root).as_posix()}", "xray-native:prelude/{native.name}", ' +
-                  f'{{{{{", ".join(str(byte) for byte in hashlib.sha256(source.encode()).digest())}}}}},',
-                  f'    {native.line}, {native.column}, ' +
-                  (f'xr_native_{stem}_members' if native.members else 'NULL') + f', {len(native.members)}', '};']
-    return lines
+        parts = type_row(native, 'VALUE', path.relative_to(root).as_posix(), 'xray-native:prelude/' + native.name,
+                         source, types)
+        lines, table = lines + parts[0], table + parts[1]
+    text, enums = prelude_enums(root)
+    for native in enums:
+        parts = type_row(native, 'VALUE', 'stdlib/prelude/builtin_symbols.def', 'xray-native:prelude/' + native.name,
+                         text, types)
+        lines, table = lines + parts[0], table + parts[1]
+    core = (root / 'stdlib/defs/core.def').read_text(encoding='utf-8')
+    storage, classes = storage_classes(root)
+    for module, name, identity in classes:
+        table += type_row(NativeType(identity, name, (), 0, 0, []), 'STORAGE', 'stdlib/defs/core.def',
+                          f'xray.native-type.v1/{module}/{name}', core, types)[1]
+    return [*types.render(), *lines, 'static const XrNativeTypeDeclaration native_types[] = {', *table, '};', *storage]
 
 
 def variant_member(number, raw, name, parameters=()):
@@ -384,26 +406,23 @@ def channel_result_rows(root):
     return prelude, rows
 
 
-def render_channel_result_identities(root, types):
-    prelude, rows = channel_result_rows(root);digest=hashlib.sha256(prelude.encode('utf-8')).digest();lines=[]
-    for name, _, variants, native_id, arity in rows:
-        if native_id not in (4,7,8,17,18,19):continue
-        variable={4:'ordering', 7:'recv', 8:'send_result', 17:'utf8_error', 18:'cancelled', 19:'task_result'}[native_id]
-        line,raw=next((number,raw) for number,raw in enumerate(prelude.splitlines(),1) if 'XR_BUILTIN_ENUM("'+name+'",' in raw)
-        fields = {'TYPE_PARAM_0': [('value', ('name', 'T', ()), False, False)],
-                  'ERROR': [('error', ('name', 'E', ()), False, False)], 'NONE': []}
-        located = [next((number,raw) for number,raw in enumerate(prelude.splitlines(),1)
-                        if re.search(r'XR_BUILTIN_ENUM_VARIANT\("'+variant+r'",\s*'+payload+r'\)', raw) and number>=line)
-                   for variant, payload in variants]
-        lines += member_rows(variable, [variant_member(*row, variant, fields[payload]) for row, (variant, payload) in
-                                        zip(located, variants)], ('T', 'E')[:arity], types)
-        if arity: lines.append('static const char *const xr_native_'+variable+'_type_parameters[] = {'+('"T", "E"' if arity==2 else '"T"')+'};')
-        lines += ['static const XrNativeTypeDeclaration xr_native_'+variable+' = {',
-                  '    '+str(native_id)+', XR_NATIVE_DECLARATION_VALUE, '+c_string(name)+', '+
-                  ('xr_native_'+variable+'_type_parameters' if arity else 'NULL')+', '+str(arity)+',',
-                  '    "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/'+name+'", {{'+', '.join(str(byte) for byte in digest)+'}},',
-                  '    '+str(line)+', '+str(raw.index(name)+1)+', xr_native_'+variable+'_members, '+str(len(variants)), '};']
-    return lines
+def prelude_enums(root):
+    """The enums of the prelude that have a number, with the source that declares them."""
+    prelude, rows = channel_result_rows(root)
+    source, found = prelude.splitlines(), []
+    fields = {'TYPE_PARAM_0': [('value', ('name', 'T', ()), False, False)],
+              'ERROR': [('error', ('name', 'E', ()), False, False)], 'NONE': []}
+    for name, _, variants, number, arity in rows:
+        if not number:
+            continue
+        line = next(at for at, raw in enumerate(source, 1) if f'XR_BUILTIN_ENUM("{name}",' in raw)
+        members = []
+        for variant, payload in variants:
+            pattern = re.compile(rf'XR_BUILTIN_ENUM_VARIANT\("{variant}",\s*{payload}\)')
+            at = next(at for at, raw in enumerate(source, 1) if at >= line and pattern.search(raw))
+            members.append(variant_member(at, source[at - 1], variant, fields[payload]))
+        found.append(NativeType(number, name, ('T', 'E')[:arity], line, source[line - 1].index(name) + 1, members))
+    return prelude, sorted(found, key=lambda native: native.number)
 
 
 def prelude_declaration_rows(root):
@@ -506,141 +525,38 @@ def render_prelude_source(root):
     return '\n'.join(lines)+'\n'
 
 
-# Explicit IDs are independent of source member order and operation ordinals.
-INTRINSICS = (
-    (1, 'string', 'STRING_CONTAINS', 'READ', True, 'xr_xir_string_contains'),
-    (2, 'string', 'STRING_STARTS_WITH', 'READ', True, 'xr_xir_string_starts_with'),
-    (3, 'string', 'STRING_ENDS_WITH', 'READ', True, 'xr_xir_string_ends_with'),
-    (4, 'string', 'STRING_SLICE', 'READ', True, 'xr_xir_string_slice'),
-)
+def render_operations(root):
+    """The number of every operation of a built-in type; the declarations of the library number the others."""
+    names = dict.fromkeys(member.operation for _, _, native in declared_types(root) for member in native.members
+                          if member.operation != 'NONE')
+    return '\n'.join([
+        '/* Generated by gen_native_declarations.py from the declarations of the built-in types; do not edit. */',
+        '#ifndef XNATIVE_OPERATIONS_GEN_H', '#define XNATIVE_OPERATIONS_GEN_H', 'typedef enum XrNativeOperation {',
+        *(f'    XR_NATIVE_OPERATION_{name},' for name in ['NONE', *names]), '    XR_NATIVE_OPERATION_COUNT',
+        '} XrNativeOperation;', '#endif', ''])
 
 
-def render_intrinsics(root):
-    lines = ['static const XrNativeIntrinsicDeclaration xr_native_intrinsics[] = {']
-    used = set()
-    bindings = set()
-    for identity, stem, operation, effects, ctfe, symbol in INTRINSICS:
-        if not 0 < identity <= 0xffffffff or identity in used:
-            raise ValueError('invalid or duplicate intrinsic ID')
-        used.add(identity)
-        members = next(native.members for _, _, native in declared_types(root) if native.name == stem)
-        matches = [i for i, member in enumerate(members) if member.operation == operation]
-        if len(matches) != 1:
-            raise ValueError('intrinsic requires one canonical member: ' + operation)
-        binding = (stem, matches[0])
-        if binding in bindings:
-            raise ValueError('duplicate intrinsic member binding')
-        bindings.add(binding)
-        if not re.fullmatch(r'[a-zA-Z_][a-zA-Z_0-9]*', symbol):
-            raise ValueError('invalid intrinsic C symbol')
-        lines.append(f'    {{UINT32_C({identity}), XR_NATIVE_INTRINSIC_{effects}, '
-                     f'&xr_native_{stem}, &xr_native_{stem}_members[{matches[0]}], '
-                     f'{str(ctfe).lower()}, XR_NATIVE_INTRINSIC_IMPLEMENTATION_{operation}, '
-                     f'{c_string(symbol)}}},')
-    return lines + ['};', '']
-
-
-def render_internal_storage_table(root):
-    """Every internal native class, with the module that alone may name it."""
-    import sys
-    sys.path.insert(0, str(root / 'tools/stdlibgen'))
+def storage_classes(root):
+    """The storage classes that the host owns: the table of the module that alone may name each, and the ones with a
+    number of their own. The distinguished buffer type has none."""
     from stdlibgen import parse_native_classes
-    entries = {entry.name: entry for entry in parse_native_classes(root)
-               if entry.visibility == 'internal'}
-    expected = {
-        '__BufferStorage': ('mem', '0'),
-        '__NetConnStorage': ('net', 'XR_NATIVE_DECLARATION_NET_CONN_STORAGE'),
-        '__NetListenerStorage': ('net', 'XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE'),
-        '__TlsContextStorage': ('net', 'XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE'),
-        '__FileStorage': ('io', 'XR_NATIVE_DECLARATION_FILE_STORAGE'),
-        '__ProtectedSlotStorage': ('sync', 'XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE'),
-    }
-    if set(entries) != set(expected):
-        raise ValueError('Internal storage table differs from its governed class set')
-    lines = ['static const XrInternalStorageType xr_internal_storage_types[] = {']
-    for name in expected:
-        entry = entries[name]
-        module, identity = expected[name]
-        if entry.module != module or entry.source_wrapper is None:
-            raise ValueError('Internal storage class differs from its module: ' + name)
-        carrier = 'XR_INTERNAL_STORAGE_BUFFER' if name == '__BufferStorage' else 'XR_INTERNAL_STORAGE_NOMINAL'
-        lines += ['    {' + c_string(module) + ', ' + c_string(name) + ', ' + identity + ', ' + carrier + '},']
-    lines += ['};']
-    return lines
-
-
-def render_net_storage_identities(root):
-    """The three fieldless storage classes the network module owns."""
-    import sys
-    sys.path.insert(0, str(root / 'tools/stdlibgen'))
-    from stdlibgen import parse_native_classes
-    entries = [entry for entry in parse_native_classes(root)
-               if entry.module == 'net' and entry.name in
-               ('__NetConnStorage', '__NetListenerStorage', '__TlsContextStorage')]
-    if len(entries) != 3:
-        raise ValueError('Network storage requires its three governed native classes')
-    expected = {
-        '__NetConnStorage': ('netConnClass', 'xr_netconn_body_desc()',
-                             'XR_CLASS_BUILTIN | XR_CLASS_HAS_NATIVE_BODY',
-                             'XR_BK_NET_CONN_STORAGE', 'NetConn', '_storage'),
-        '__NetListenerStorage': ('netListenerClass', 'xr_netlistener_body_desc()',
-                                 'XR_CLASS_BUILTIN | XR_CLASS_HAS_NATIVE_BODY',
-                                 'XR_BK_NET_LISTENER_STORAGE', 'NetListener', '_storage'),
-        '__TlsContextStorage': ('tlsContextStorageClass', 'xr_tls_context_storage_body_desc()',
-                                'XR_CLASS_BUILTIN | XR_CLASS_HAS_NATIVE_BODY', '', '', ''),
-    }
-    digest = hashlib.sha256((root / 'stdlib/defs/core.def').read_text(encoding='utf-8').encode('utf-8')).digest()
-    fingerprint = '{{' + ','.join(str(byte) for byte in digest) + '}}'
-    lines = []
-    for name, identity in (('__NetConnStorage', 'NET_CONN_STORAGE'),
-                           ('__NetListenerStorage', 'NET_LISTENER_STORAGE'),
-                           ('__TlsContextStorage', 'TLS_CONTEXT_STORAGE')):
-        entry = next(item for item in entries if item.name == name)
-        slot, body, flags, builtin, wrapper, storage = expected[name]
-        if (entry.core_slot, entry.native_body_expr, entry.flags, entry.builtin_kind,
-                entry.source_wrapper, entry.source_storage_field, entry.visibility) != (
-                slot, body, flags, builtin, wrapper, storage, 'internal'):
-            raise ValueError('Network storage differs from its complete source contract: ' + name)
-        symbol = 'xr_native_' + identity.lower()
-        lines += ['static const XrNativeTypeDeclaration ' + symbol + ' = {',
-                  '    XR_NATIVE_DECLARATION_' + identity +
-                  ', XR_NATIVE_DECLARATION_STORAGE, ' + c_string(name) + ', NULL, 0,',
-                  '    "stdlib/defs/core.def", "xray.native-type.v1/net/' + name + '", ' +
-                  fingerprint + ', 0, 0, NULL, 0', '};']
-    return lines
-
-
-def render_host_storage_identities(root):
-    from stdlibgen import parse_native_classes
-    governed = {
-        ('io', '__FileStorage'): 'file_storage',
-        ('sync', '__ProtectedSlotStorage'): 'protected_slot_storage',
-    }
-    entries = {(row.module, row.name) for row in parse_native_classes(root) if row.host_storage}
-    if entries != governed.keys():
-        raise ValueError('Host storage requires its governed, fieldless declaration')
-    digest = hashlib.sha256((root / 'stdlib/defs/core.def').read_text(encoding='utf-8').encode('utf-8')).digest()
-    fingerprint = '{{' + ','.join(str(byte) for byte in digest) + '}}'
-    lines = []
-    for (module, name), symbol in governed.items():
-        lines.extend([
-            f'static const XrNativeTypeDeclaration xr_native_{symbol} = {{',
-            f'    XR_NATIVE_DECLARATION_{symbol.upper()}, XR_NATIVE_DECLARATION_STORAGE, "{name}", NULL, 0,',
-            f'    "stdlib/defs/core.def", "xray.native-type.v1/{module}/{name}", {fingerprint}, 0, 0, NULL, 0',
-            '};',
-        ])
-    return lines
-
-
-def render_callables(decoder, lossy):
-    return [
-        'static const XrNativeCallableDeclaration xr_native_callables[] = {',
-        '    {XR_NATIVE_CALLABLE_STRING_FROM_UTF8, &xr_native_string, &xr_native_string_members[' + str(decoder) + '], &xr_native_utf8_error, false},',
-        '    {XR_NATIVE_CALLABLE_STRING_FROM_UTF8_LOSSY, &xr_native_string, &xr_native_string_members[' + str(lossy) + '], NULL, false},',
-        '    {XR_NATIVE_CALLABLE_TASK_ALL_BEGIN, &xr_native_task, &xr_native_task_members[3], NULL, false},',
-        '    {XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN, &xr_native_task, &xr_native_task_members[4], NULL, false},',
-        '};',
-    ]
+    entries = {entry.name: entry for entry in parse_native_classes(root) if entry.visibility == 'internal'}
+    identities = {'__BufferStorage': ('mem', '0'),
+                  '__NetConnStorage': ('net', 'XR_NATIVE_DECLARATION_NET_CONN_STORAGE'),
+                  '__NetListenerStorage': ('net', 'XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE'),
+                  '__TlsContextStorage': ('net', 'XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE'),
+                  '__FileStorage': ('io', 'XR_NATIVE_DECLARATION_FILE_STORAGE'),
+                  '__ProtectedSlotStorage': ('sync', 'XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE')}
+    if entries.keys() != identities.keys():
+        raise ValueError('the storage classes of the library differ from the ones with an identity')
+    for name, entry in entries.items():
+        hosted = name in ('__FileStorage', '__ProtectedSlotStorage')
+        if entry.module != identities[name][0] or entry.source_wrapper is None or entry.host_storage != hosted:
+            raise ValueError('a storage class differs from its declaration: ' + name)
+    lines = ['static const XrInternalStorageType native_storage_types[] = {']
+    lines += [f'    {{{c_string(module)}, {c_string(name)}, {identity}, XR_INTERNAL_STORAGE_' +
+              ('BUFFER' if identity == '0' else 'NOMINAL') + '},' for name, (module, identity) in identities.items()]
+    return lines + ['};'], [(module, name, identity) for name, (module, identity) in identities.items() if identity != '0']
 
 
 NATIVE_DECLARATION = re.compile(
@@ -743,10 +659,11 @@ def native_declarations(root):
     return found
 
 
-def render_registry(root):
-    """One table row for every declaration; one C prototype and one VM call for each that has a C function."""
+def render_registry(root, types=()):
+    """One table row for every declaration, after the table of `types`; one C prototype and one VM call for each that
+    has a C function."""
     note = '/* Generated by gen_native_declarations.py from @native declarations; do not edit. */'
-    table = [note, 'static const XrNativeEntry native_entries[] = {']
+    table = ['static const XrNativeEntry native_entries[] = {']
     header = [note, '#ifndef XRAY_NATIVE_ENTRIES_H', '#define XRAY_NATIVE_ENTRIES_H', '#include "xray_export.h"',
               '#include <stdbool.h>', '#include <stdint.h>', '#ifdef __cplusplus', 'extern "C" {', '#endif',
               'struct XrtBoundClass;', 'struct XrtManagedHeader;', 'struct XrtNativeWait;', 'struct XrtStringBacking;']
@@ -777,7 +694,7 @@ def render_registry(root):
         calls += [f'    case {number}:', f'        if ({location} > locations) return false;',
                   '        ' + ('window[0]' + NATIVE_VALUES[result][4] % call if result else call) + ';',
                   '        return true;']
-    return {'src/shared/xnative_registry.inc.c': '\n'.join(table + ['};']) + '\n',
+    return {'src/shared/xnative_registry.inc.c': '\n'.join([note, *types, *table, '};']) + '\n',
             'include/xray_native_entries.h': '\n'.join(header + ['#ifdef __cplusplus', '}', '#endif', '#endif']) + '\n',
             'src/vm/register/xrbc_native_entries.inc.c':
                 '\n'.join(calls + ['    default: return false;', '    }', '}']) + '\n'}
@@ -786,22 +703,9 @@ def render_registry(root):
 def render(root):
     import sys
     sys.path.insert(0, str(root / 'tools' / 'stdlibgen'))
-    types = TypeRows()
-    lines = []
-    lines += render_types(root, types)
-    lines += render_channel_result_identities(root, types)
-    lines += render_net_storage_identities(root)
-    lines += render_host_storage_identities(root)
-    lines += render_internal_storage_table(root)
-    lines += render_intrinsics(root)
-    string_members = next(native.members for _, _, native in declared_types(root) if native.name == 'string')
-    decoder = next(i for i, m in enumerate(string_members) if m.operation == 'STRING_FROM_UTF8')
-    lossy = next(i for i, m in enumerate(string_members) if m.name == 'fromUtf8Lossy')
-    lines += render_callables(decoder, lossy)
     return {'src/shared/xprelude_source.inc.c': render_prelude_source(root),
-            'src/shared/xnative_declarations.inc.c': '\n'.join(
-                ['/* Generated by gen_native_declarations.py; do not edit. */', *types.render(), *lines]) + '\n',
-            **render_registry(root)}
+            'src/shared/xnative_operations_gen.h': render_operations(root),
+            **render_registry(root, render_types(root))}
 
 
 def main():

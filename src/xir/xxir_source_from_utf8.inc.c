@@ -32,14 +32,16 @@ static bool source_from_utf8_argument(SourceContext *ctx, AstNode *node,
 }
 static bool source_from_utf8_call(SourceContext *ctx,AstNode *node,SourceValue *output) {
     CallExprNode *call=&node->as.call_expr;
-    const XrNativeCallableDeclaration *native=xr_native_callable_by_id(1);
-    if (!native || !source_native_admit(ctx,native->owner) || !source_native_admit(ctx,native->error_e_type) ||
+    const XrNativeTypeDeclaration *owner=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING);
+    const XrNativeTypeDeclaration *failure=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_UTF8_ERROR);
+    const XrNativeMemberDeclaration *native=xr_native_declaration_operation(owner,XR_NATIVE_OPERATION_STRING_FROM_UTF8);
+    if (!native || !source_native_admit(ctx,owner) || !source_native_admit(ctx,failure) ||
         call->arg_count!=1 || !call->arguments || call->type_arg_count || call->default_arg_count ||
         (call->arg_accesses && call->arg_accesses[0]!=XR_CALL_ARG_PLAIN))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"strict UTF-8 conversion requires its canonical static signature");
-    SourceName *error=source_prelude_name(ctx,native->error_e_type->name);
+    SourceName *error=source_prelude_name(ctx,failure->name);
     if (!error || error->kind!=SOURCE_NOMINAL || error->index>=ctx->nominals.count ||
-        ctx->nominals.declarations[error->index].native.native_id!=native->error_e_type->id)
+        ctx->nominals.declarations[error->index].native.native_id!=failure->id)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"strict UTF-8 conversion requires the canonical error owner");
     XrXirType slice;
     if (!source_intern_type(ctx,(XrXirTypeNode){XR_XIR_TYPE_SLICE,XR_XIR_U8,NULL,0,XR_XIR_UNIT,0,0,{0}},&slice)) return false;
@@ -48,19 +50,19 @@ static bool source_from_utf8_call(SourceContext *ctx,AstNode *node,SourceValue *
     if (argument.type!=slice) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"strict UTF-8 conversion requires Slice<u8>");
     uint32_t target=UINT32_MAX;
     for (uint32_t f=0;f<ctx->function_count;++f)
-        if (ctx->identities[f].native_callable==native->id && ctx->identities[f].module==ctx->module) {target=f;break;}
+        if (ctx->identities[f].native_callable==(uint32_t)native->operation && ctx->identities[f].module==ctx->module) {target=f;break;}
     if (target==UINT32_MAX) {
         if (ctx->function_count>=ctx->function_capacity) return source_fail(ctx,node,XR_XIR_BUDGET,"native callable inventory exhausted");
         XrXirType *parameters=source_alloc(ctx,1,sizeof(*parameters));
-        const char *name=source_owned_text(ctx,native->member->name);
+        const char *name=source_owned_text(ctx,native->name);
         if (!parameters || !name) return false;
         *parameters=slice;target=ctx->function_count++;
         ctx->functions[target]=(XrXirFunction){.name=name,.name_length=(uint32_t)strlen(name),
             .parameters=parameters,.parameter_count=1,.result=XR_XIR_STRING,.error_type=error->type};
         ctx->identities[target]=(XrXirFunctionIdentity){.module=ctx->module,
-            .promises=XR_XIR_FUNCTION_NO_SUSPEND,.native_callable=native->id};
+            .promises=XR_XIR_FUNCTION_NO_SUSPEND,.native_callable=(uint32_t)native->operation};
         ctx->bodies[target].module=ctx->module;
     }
     return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_CALL,XR_XIR_STRING,{0},{0},target,{0}},&argument,1,output) &&
-        source_string_static_reference(ctx,call->callee,native->member,&slice,1);
+        source_string_static_reference(ctx,call->callee,native,&slice,1);
 }

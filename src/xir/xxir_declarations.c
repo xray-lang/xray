@@ -374,7 +374,7 @@ static XrXirStatus declarations_verify(const XrXirCompileContext *compile_contex
     for (uint32_t i = 0; i < functions; ++i)
         if (d->functions[i].module >= d->module_count || d->functions[i].exported > 1 ||
             d->functions[i].method_kind > XR_XIR_CONSTRUCTOR_FIELDS ||
-            (d->functions[i].native_callable && !xr_native_callable_by_id(d->functions[i].native_callable) &&
+            (d->functions[i].native_callable && !xir_native_member_callable(d->functions[i].native_callable) &&
              !xr_native_entry(d->functions[i].native_callable)) ||
             d->functions[i].test_role > XR_XIR_TEST_ROLE_AFTER_EACH ||
             (d->functions[i].test_role != XR_XIR_TEST_ROLE_TEST && d->functions[i].test_timeout_milliseconds) ||

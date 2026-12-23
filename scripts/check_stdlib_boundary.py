@@ -234,11 +234,11 @@ def check_builtin_schema(root: Path) -> list[str]:
 
     declarations = require_files(
         root,
-        ["src/shared/xnative_declarations.inc.c"],
+        ["src/shared/xnative_registry.inc.c"],
         errors,
         "the generated native declaration table is the compiler's Iterator schema",
     )
-    table = declarations.get("src/shared/xnative_declarations.inc.c", "")
+    table = declarations.get("src/shared/xnative_registry.inc.c", "")
     if '"Iterator"' not in table:
         errors.append("generated native declaration table has no Iterator identity row")
     unregistered = [name for name in sorted(expected) if f'"{name}"' not in table]

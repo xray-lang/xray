@@ -153,10 +153,7 @@ static XrXirCtfeStatus ctfe_admit(const XrXirArtifact *artifact, uint32_t select
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
 
         const XrXirInstruction *op = &body->instructions[i];
-        if (op->op == XR_XIR_CALL_INTRINSIC) {
-            const XrNativeIntrinsicDeclaration *call = xr_xir_intrinsic(op->immediate);
-            if (!call || !call->ctfe) return XR_XIR_CTFE_NOT_LEAF;
-        }
+        if (op->op == XR_XIR_CALL_INTRINSIC && !xr_xir_intrinsic(op->immediate)) return XR_XIR_CTFE_NOT_LEAF;
         if (ctfe_class_operation(op->op) || ctfe_error_operation(op->op) || ctfe_panic_operation(op->op) || op->op==XR_XIR_CELL_PROJECT || op->op==XR_XIR_FUNCTION_REF || op->op==XR_XIR_FUNCTION_WEAKEN || op->op==XR_XIR_CALL_INDIRECT ||
             !ctfe_opcode_admitted(op->op) || ctfe_view_opcode(op->op)) return XR_XIR_CTFE_NOT_LEAF;
         admitted=ctfe_tuple_instruction_admit(artifact,body,op,NULL);

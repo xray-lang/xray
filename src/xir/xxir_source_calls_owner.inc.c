@@ -83,7 +83,7 @@ static const XrNativeMemberDeclaration *query_call_native(SourceQueryCopy *copy,
     const XrNativeMemberDeclaration *member=xr_native_declaration_member(declaration,callee->name);
     if(
         !member||member->id!=callee->native_identity||!member->is_method||
-        (member->operation==XR_NATIVE_OPERATION_NONE&&!xr_native_intrinsic_for_member(declaration,member))||
+        member->operation==XR_NATIVE_OPERATION_NONE||
         member->parameter_count!=callee->parameter_count||callee->range.line!=(int)member->line||
         callee->range.column!=(int)member->column)return NULL;
     size_t name_bytes=query_length(copy,member->name),owner_bytes=query_length(copy,declaration->name);

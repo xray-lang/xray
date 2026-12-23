@@ -1401,9 +1401,9 @@ static void string_query_contracts(void) {
         {XR_XIR_STRING_LEN, XR_XIR_I64, {0}, {0}, 0, {0}},
         {XR_XIR_EQ_STRING, XR_XIR_BOOL, {0,1}, {0}, 0, {0}},
         {XR_XIR_NE_STRING, XR_XIR_BOOL, {0,1}, {0}, 0, {0}},
-        {XR_XIR_CALL_INTRINSIC, XR_XIR_BOOL, {0,2}, {0}, 1, {0}},
-        {XR_XIR_CALL_INTRINSIC, XR_XIR_BOOL, {2,2}, {0}, 2, {0}},
-        {XR_XIR_CALL_INTRINSIC, XR_XIR_BOOL, {4,2}, {0}, 3, {0}},
+        {XR_XIR_CALL_INTRINSIC, XR_XIR_BOOL, {0,2}, {0}, XR_NATIVE_OPERATION_STRING_CONTAINS, {0}},
+        {XR_XIR_CALL_INTRINSIC, XR_XIR_BOOL, {2,2}, {0}, XR_NATIVE_OPERATION_STRING_STARTS_WITH, {0}},
+        {XR_XIR_CALL_INTRINSIC, XR_XIR_BOOL, {4,2}, {0}, XR_NATIVE_OPERATION_STRING_ENDS_WITH, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {7,0}, {0}, 0, {0}}};
     XrXirBlock block = {.count=7};
     XrXirFunction function = {"queries",7,parameters,2,XR_XIR_BOOL,&block,1,ops,7,operands,6,.error_type=XR_XIR_NEVER};
@@ -1411,16 +1411,9 @@ static void string_query_contracts(void) {
     XrXirArtifact *checked = NULL, *decoded = NULL;
     XrXirDiagnostic diagnostic={0};
     XrXirStatus status=xir_fixture_check(suite_context,&built,&checked,&diagnostic);
-    if(status!=XR_XIR_OK) {
+    if(status!=XR_XIR_OK)
         fprintf(stderr,"query fixture status=%u f=%u b=%u i=%u reason=%u\n",
             (unsigned)status,diagnostic.function,diagnostic.block,diagnostic.instruction,(unsigned)diagnostic.reason);
-        for(uint32_t id=1;id<=3;++id) {
-            const XrNativeIntrinsicDeclaration *call=xr_native_intrinsic_by_id(id);
-            fprintf(stderr,"query intrinsic id=%u name=%s parameters=%u admitted=%u\n",id,
-                call&&call->member?call->member->name:"absent",call&&call->member?call->member->parameter_count:UINT32_MAX,
-                xr_xir_intrinsic(id)!=NULL);
-        }
-    }
     CHECK(status==XR_XIR_OK);
     XrXirCheckedPacket packet = {0};
     CHECK(xr_xir_compile_checked_write(checked, &packet, NULL) == XR_XIR_OK);

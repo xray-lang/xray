@@ -97,7 +97,7 @@ PUBLIC_TEXT_FILES = (
     Path("LANGUAGE_SPEC.md"), Path("LANGUAGE_SPEC_CN.md"),
     Path("src/app/mcp/xmcp_knowledge_generated.c"),
     Path("src/app/lsp/xlsp_stdlib_generated.inc.c"),
-    Path("src/shared/xnative_declarations.inc.c"),
+    Path("src/shared/xnative_registry.inc.c"),
     Path("stdlib/defs/core.def"),
 )
 SCRIPT_SOURCE_OWNERS = (
@@ -672,12 +672,12 @@ def self_test() -> int:
                        "enum_tables.c:1: duplicate NumberParseError member table"):
             return 1
         (root / "src/runtime/enum_tables.c").unlink()
-        _write(root / "src/shared/xnative_declarations.inc.c",
+        _write(root / "src/shared/xnative_registry.inc.c",
                '    {1, "parse", "(text: string) -> int", "int"},\n')
         if not rejects("generated declaration",
-                       "xnative_declarations.inc.c:1: legacy scalar signature residue"):
+                       "xnative_registry.inc.c:1: legacy scalar signature residue"):
             return 1
-        _write(root / "src/shared/xnative_declarations.inc.c", "exact surface\n")
+        _write(root / "src/shared/xnative_registry.inc.c", "exact surface\n")
         # A listed invalid fixture is scanned byte-preservingly, not skipped.
         bad_utf8.write_bytes(bad_utf8_bytes + b"var value: int // \xff\n")
         if not rejects("invalid UTF-8 fixture",

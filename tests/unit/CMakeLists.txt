@@ -253,7 +253,6 @@ target_link_libraries(test_xir_checked PRIVATE xray_xir)
 add_executable(test_xir_checked_allocations xir/test_xir_checked_allocations.c
     ${CMAKE_SOURCE_DIR}/src/base/xsha256.c
     ${CMAKE_SOURCE_DIR}/src/module/xmodule_identity_view.c
-    ${CMAKE_SOURCE_DIR}/src/shared/xnative_declaration.c
     ${CMAKE_SOURCE_DIR}/src/shared/xnative_registry.c
     ${CMAKE_SOURCE_DIR}/src/hir/xhir_escape.c
     ${CMAKE_SOURCE_DIR}/src/xir/xxir_storage_flow.c)

@@ -112,7 +112,7 @@ class SourceUnknownInventoryTest(unittest.TestCase):
             (("Success", "TYPE_PARAM_0"), ("Error", "ERROR"), ("Cancelled", "NONE")),
             task_result.variants,
         )
-        native_defs = (ROOT / "src/shared/xnative_declarations.inc.c").read_text(encoding="utf-8")
+        native_defs = (ROOT / "src/shared/xnative_registry.inc.c").read_text(encoding="utf-8")
         self.assertIn('{2, "Error", "Error",', native_defs)
         payload = re.search(r'\{"error", (\d+), false, false\}', native_defs)[1]
         self.assertIn(f'/* {payload} */ {{.kind=XR_NATIVE_SHAPE_PARAMETER, .detail=1}},', native_defs)
@@ -125,7 +125,7 @@ class SourceUnknownInventoryTest(unittest.TestCase):
     def test_task_outcome_public_surface_is_removed(self) -> None:
         for path in (
             "src/xir/xxir_source.c",
-            "src/shared/xnative_declarations.inc.c",
+            "src/shared/xnative_registry.inc.c",
             "src/shared/xprelude_source.inc.c",
             "stdlib/prelude/builtin_symbols.def",
             "stdlib/types/coroutine.xr",
