@@ -297,9 +297,12 @@ static bool native_attribute_arguments(Parser *parser, XrAttribute *attr) {
         uint32_t flag = xr_parser_check_name(parser, "ctfe") ? XR_NATIVE_ENTRY_CTFE :
             xr_parser_check_name(parser, "counts_values") ? XR_NATIVE_ENTRY_COUNTS_VALUES :
             xr_parser_check_name(parser, "suspends") ? XR_NATIVE_ENTRY_SUSPENDS :
-            xr_parser_check_name(parser, "target") ? XR_NATIVE_ENTRY_TARGET : 0;
+            xr_parser_check_name(parser, "target") ? XR_NATIVE_ENTRY_TARGET :
+            xr_parser_check_name(parser, "main") ? XR_NATIVE_ENTRY_MAIN :
+            xr_parser_check_name(parser, "unimplemented") ? XR_NATIVE_ENTRY_UNIMPLEMENTED : 0;
         if (!flag || (attr->native_flags & flag))
-            xr_parser_error_at_current(parser, "@native options are ctfe, counts_values, suspends and target, each at most once");
+            xr_parser_error_at_current(parser,
+                "@native options are ctfe, counts_values, suspends, target, main and unimplemented, each at most once");
         else xr_parser_advance(parser);
         attr->native_flags |= flag;
     }

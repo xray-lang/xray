@@ -364,7 +364,7 @@ XR_FUNC bool xr_lir_external_signature(XrLirExternKind kind, uint32_t native_ent
         const XrNativeEntry *entry = xr_native_entry(native_entry);
         if (!entry || length != strlen(entry->symbol) || memcmp(name, entry->symbol, length) ||
             count != entry->parameter_count || result != lir_native_value_type(entry->result) ||
-            xr_native_entry_direct(entry) || (entry->flags & XR_NATIVE_ENTRY_TARGET)) return false;
+            !xr_native_entry_external(entry)) return false;
         for (uint32_t p = 0; p < count; ++p)
             if (parameters[p] != lir_native_value_type(entry->parameters[p])) return false;
         return true;

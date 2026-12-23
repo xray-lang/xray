@@ -65,6 +65,8 @@ static void xfmt_emit_attribute(XrFmtContext *ctx, const XrAttribute *attr) {
             if (attr->native_flags & XR_NATIVE_ENTRY_COUNTS_VALUES) xfmt_write_str(ctx, ", counts_values");
             if (attr->native_flags & XR_NATIVE_ENTRY_SUSPENDS) xfmt_write_str(ctx, ", suspends");
             if (attr->native_flags & XR_NATIVE_ENTRY_TARGET) xfmt_write_str(ctx, ", target");
+            if (attr->native_flags & XR_NATIVE_ENTRY_MAIN) xfmt_write_str(ctx, ", main");
+            if (attr->native_flags & XR_NATIVE_ENTRY_UNIMPLEMENTED) xfmt_write_str(ctx, ", unimplemented");
             xfmt_write_char(ctx, ')');
             break;
         case ATTR_DERIVE: {

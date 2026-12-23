@@ -1607,9 +1607,10 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
             row.module < declarations->module_count && declarations->modules[row.module].initializer == f)
             effect_check_seed(build->roots, row.root, 1,
                 (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_INITIALIZER, UINT32_MAX, UINT32_MAX, UINT32_MAX, 0});
-        if (declarations && declarations->functions &&
-            (declarations->functions[f].native_callable == XR_NATIVE_CALLABLE_SYS_ON_SIGNAL ||
-             (declarations->functions[f].promises & XR_XIR_FUNCTION_PACKAGE_C_MAIN)))
+        const XrNativeEntry *native = declarations && declarations->functions ?
+            xr_native_entry(declarations->functions[f].native_callable) : NULL;
+        if ((native && (native->flags & XR_NATIVE_ENTRY_MAIN)) || (declarations && declarations->functions &&
+            (declarations->functions[f].promises & XR_XIR_FUNCTION_PACKAGE_C_MAIN)))
             effect_check_seed(build->roots, row.root, EFFECT_ROOT_REQUIRED,
                 (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_NATIVE, UINT32_MAX, UINT32_MAX, UINT32_MAX, 0});
         if (declarations && declarations->functions &&

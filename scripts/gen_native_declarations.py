@@ -1188,130 +1188,6 @@ def render_intrinsics(root):
     return lines + ['};', '']
 
 
-def render_sys_signal(declarations):
-    candidates = [row for row in declarations if row.module == 'sys' and row.name == '__onSignal']
-    if len(candidates) != 1:
-        raise ValueError('Signal registration requires its sole governed declaration')
-    row = candidates[0]
-    if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
-            row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct,
-            row.aot_kind, row.link_object, row.vm_binding, row.vm_ifdef, row.define,
-            row.ret, row.semantic_intrinsic, row.provider_declaration, row.caps) != (
-            '(signal: i64, handler: escaping fn(): ()): bool', '2', 'vv', 'internal', '', '', '',
-            'system', 'sys_on_signal', 'xrt_sys_on_signal', True, 'method', '', 'normal', '', '',
-            'value', False, None, ()):
-        raise ValueError('Signal registration differs from its complete source contract')
-    from stdlibgen import parse_function_signature_shape, function_parameter_type
-    fragments, result = parse_function_signature_shape(row.signature)
-    parameters = []
-    terms = {'i64': 'I64', 'fn(): ()': 'UNIT_CALLBACK'}
-    for fragment in fragments:
-        name = fragment.split(':', 1)[0].strip()
-        spelling = function_parameter_type(fragment, row.symbol)
-        escaping = spelling.startswith('escaping ')
-        payload = spelling.removeprefix('escaping ')
-        parameters.append('    {' + c_string(name) + ', ' + c_string(spelling) + ', XR_NATIVE_TERM_' +
-            terms[payload] + ', false, false, ' + str(escaping).lower() + '},')
-    return [
-        'static const XrNativeParameter xr_native_sys_on_signal_parameters[] = {',
-        *parameters,
-        '};',
-        'static const XrNativeMemberDeclaration xr_native_sys_on_signal = {',
-        '    3, "__onSignal", ' + c_string(row.signature) + ', ' + c_string(result) + ', 0, 0, XR_NATIVE_RECEIVER_READ,',
-        '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-        '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_sys_on_signal_parameters, 2, XR_NATIVE_TERM_BOOL',
-        '};'], [
-        '    {XR_NATIVE_CALLABLE_SYS_ON_SIGNAL, NULL, &xr_native_sys_on_signal, NULL, false, "sys", "stdlib/defs/core.def", FINGERPRINT}']
-
-
-def render_sys_thread_tokens(declarations):
-    contracts = (
-        ('__threadLocalId', '(): i64', None, 'sys_thread_local_id', 'SYS_THREAD_LOCAL_ID', 'i64', 4),
-        ('__threadLocalAlive', '(id: i64): bool', 'id', 'sys_thread_local_alive', 'SYS_THREAD_LOCAL_ALIVE', 'bool', 5),
-    )
-    lines, rows = [], []
-    for name, signature, parameter, vm, identity, result, ordinal in contracts:
-        candidates = [row for row in declarations if row.module == 'sys' and row.name == name]
-        if len(candidates) != 1:
-            raise ValueError('Thread token callable requires its sole governed declaration: ' + name)
-        row = candidates[0]
-        if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
-                row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct,
-                row.aot_kind, row.link_object, row.vm_binding, row.vm_ifdef, row.define,
-                row.ret, row.semantic_intrinsic, row.provider_declaration, row.caps) != (
-                signature, '1' if parameter else '0', 'v' if parameter else '', 'internal', '', '', '', 'system', vm,
-                'xrt_' + vm, True, 'method', '', 'normal', '', '', 'value', False, None, ()):
-            raise ValueError('Thread token callable differs from its complete source contract: ' + name)
-        symbol = 'xr_native_' + identity.lower()
-        if parameter:
-            lines += ['static const XrNativeParameter ' + symbol + '_parameters[] = {',
-                      '    {' + c_string(parameter) + ', "i64", XR_NATIVE_TERM_I64, false, false, false},', '};']
-        lines += ['static const XrNativeMemberDeclaration ' + symbol + ' = {',
-            '    ' + str(ordinal) + ', ' + c_string(name) + ', ' + c_string(signature) + ', ' +
-            c_string(result) + ', 0, 0, XR_NATIVE_RECEIVER_READ,',
-            '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-            '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, ' + (symbol + '_parameters, 1' if parameter else 'NULL, 0') +
-            ', XR_NATIVE_TERM_' + result.upper(), '};']
-        rows += ['    {XR_NATIVE_CALLABLE_' + identity + ', NULL, &' + symbol + ', NULL, false, "sys", "stdlib/defs/core.def", FINGERPRINT}']
-    return lines, rows
-
-
-def render_sys_dylibs(declarations):
-    contracts = (
-        ('__dylibOpen', '(path: Path): i64', 'SYS_DYLIB_OPEN', 'I64', 'i64', (('path', 'Path', 'PATH'),), 'sys_dylib_open'),
-        ('__dylibSymbol', '(handle: i64, name: string): Ptr<u8>?', 'SYS_DYLIB_SYMBOL', 'NULLABLE_PTR_U8', 'Ptr<u8>?', (('handle', 'i64', 'I64'), ('name', 'string', 'STRING')), 'sys_dylib_symbol'),
-        ('__dylibClose', '(handle: i64): bool', 'SYS_DYLIB_CLOSE', 'BOOL', 'bool', (('handle', 'i64', 'I64'),), 'sys_dylib_close'),
-        ('__dylibLastError', '(): string', 'SYS_DYLIB_LAST_ERROR', 'STRING', 'string', (), 'sys_dylib_last_error'),
-    )
-    lines, rows = [], []
-    for at, (name, signature, identity, term, result, parameters, vm) in enumerate(contracts):
-        candidates = [r for r in declarations if r.module == 'sys' and r.name == name]
-        if len(candidates) != 1:
-            raise ValueError('Dylib callable requires its sole governed declaration: ' + name)
-        row = candidates[0]
-        if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
-                row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct,
-                row.aot_kind, row.link_object, row.vm_binding, row.vm_ifdef, row.define,
-                row.ret, row.semantic_intrinsic, row.provider_declaration, row.caps) != (
-                signature, str(len(parameters)), ('p', 'vs', 'v', '')[at],
-                'internal', '', '', 'fresh' if at == 3 else '', 'system', vm, 'xrt_' + vm, True, 'method', '', 'normal', '', '',
-                'value', False, None, ()):
-            raise ValueError('Dylib callable differs from its complete source contract: ' + name)
-        symbol = 'xr_native_' + identity.lower()
-        if parameters:
-            lines += ['static const XrNativeParameter ' + symbol + '_parameters[] = {']
-            lines += ['    {' + c_string(n) + ', ' + c_string(t) + ', XR_NATIVE_TERM_' + k + ', false, false, false},' for n, t, k in parameters]
-            lines += ['};']
-        lines += ['static const XrNativeMemberDeclaration ' + symbol + ' = {',
-            '    ' + str(at + 13) + ', ' + c_string(name) + ', ' + c_string(signature) + ', ' + c_string(result) + ', 0, 0, XR_NATIVE_RECEIVER_READ,',
-            '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-            '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, ' + (symbol + '_parameters' if parameters else 'NULL') + ', ' + str(len(parameters)) + ', XR_NATIVE_TERM_' + term, '};']
-        rows += ['    {XR_NATIVE_CALLABLE_' + identity + ', NULL, &' + symbol + ', NULL, false, "sys", "stdlib/defs/core.def", FINGERPRINT}']
-    return lines, rows
-
-
-def render_sys_pin_to_cpu(declarations):
-    candidates = [row for row in declarations if row.module == 'sys' and row.name == '__pinToCpu']
-    if len(candidates) != 1:
-        raise ValueError('CPU callable requires its sole governed declaration: __pinToCpu')
-    row = candidates[0]
-    if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
-            row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct,
-            row.aot_kind, row.link_object, row.vm_binding, row.vm_ifdef, row.define,
-            row.ret, row.semantic_intrinsic, row.provider_declaration, row.caps) != (
-            '(cpu: i64): bool', '1', 'v', 'internal', '', '', '', 'system', 'sys_pin_to_cpu',
-            'xrt_sys_pin_to_cpu', True, 'method', '', 'normal', '', '', 'value', False, None, ()):
-        raise ValueError('CPU callable differs from its complete source contract: __pinToCpu')
-    return ['static const XrNativeParameter xr_native_sys_pin_to_cpu_parameters[] = {',
-            '    {"cpu", "i64", XR_NATIVE_TERM_I64, false, false, false},', '};',
-            'static const XrNativeMemberDeclaration xr_native_sys_pin_to_cpu = {',
-            '    2, "__pinToCpu", "(cpu: i64): bool", "bool", 0, 0, XR_NATIVE_RECEIVER_READ,',
-            '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-            '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_sys_pin_to_cpu_parameters, 1, XR_NATIVE_TERM_BOOL', '};'], [
-            '    {XR_NATIVE_CALLABLE_SYS_PIN_TO_CPU, NULL, &xr_native_sys_pin_to_cpu, NULL, false, '
-            '"sys", "stdlib/defs/core.def", FINGERPRINT}']
-
-
 def render_internal_storage_table(root):
     """Every internal native class, with the module that alone may name it."""
     import sys
@@ -1459,18 +1335,6 @@ def render_callables(root, decoder, lossy, declarations):
             '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_' + allocation + ',',
             '    ' + c_string('allocation,retain,limit' if allocation == 'MAY_HEAP' else 'none') + ', XR_NATIVE_RESULT_OWNERSHIP_' + ownership + ', ' + (symbol + '_parameters' if params else 'NULL') + ', ' + str(len(params)) + ', XR_NATIVE_TERM_' + terms[result_text], '};']
         buffer_rows.append('    {' + str(identity) + ', NULL, &' + symbol + ', NULL, false, "mem", "stdlib/defs/core.def", FINGERPRINT}')
-    signal_lines, signal_rows = render_sys_signal(declarations)
-    buffer_lines += signal_lines
-    buffer_rows += signal_rows
-    thread_lines, thread_rows = render_sys_thread_tokens(declarations)
-    buffer_lines += thread_lines
-    buffer_rows += thread_rows
-    dylib_lines, dylib_rows = render_sys_dylibs(declarations)
-    buffer_lines += dylib_lines
-    buffer_rows += dylib_rows
-    cpu_lines, cpu_rows = render_sys_pin_to_cpu(declarations)
-    buffer_lines += cpu_lines
-    buffer_rows += cpu_rows
     digest = hashlib.sha256((root / 'stdlib/defs/core.def').read_text(encoding='utf-8').encode('utf-8')).digest()
     fingerprint = '{{' + ','.join(str(byte) for byte in digest) + '}}'
     return buffer_lines + [
@@ -1484,7 +1348,7 @@ def render_callables(root, decoder, lossy, declarations):
 
 NATIVE_DECLARATION = re.compile(
     r'@native\("(?P<symbol>[A-Za-z][A-Za-z0-9_.]*)"(?P<flags>(?:, [a-z_]+)*)\)\n'
-    r'fn (?P<name>\w+)\((?P<parameters>[^()\n]*)\)(?: -> (?P<result>[\w<>]+)(?P<nullable>\??))?\n')
+    r'fn (?P<name>\w+)\((?P<parameters>(?:[^()\n]|\(\))*)\)(?: -> (?P<result>[\w<>]+)(?P<nullable>\??))?\n')
 # Source type: registry value, C parameter, C result, argument from the VM
 # window, result into the VM window.
 NATIVE_VALUES = {
@@ -1500,10 +1364,13 @@ NATIVE_VALUES = {
                  'struct XrtManagedHeader *', 'window[%d].array', '.array = %s')
        for storage, identity in (('__FileStorage', 'FILE_STORAGE'), ('__NetConnStorage', 'NET_CONN_STORAGE'),
                                  ('__NetListenerStorage', 'NET_LISTENER_STORAGE'),
-                                 ('__TlsContextStorage', 'TLS_CONTEXT_STORAGE'))},
+                                 ('__TlsContextStorage', 'TLS_CONTEXT_STORAGE'), ('Ptr<u8>', 'BUFFER_PTR'))},
+    # Only an operation that no back end has yet takes one.
+    'escaping fn()': ('HANDLER', None, None, None, None),
 }
 NATIVE_FLAGS = {'ctfe': 'XR_NATIVE_ENTRY_CTFE', 'counts_values': 'XR_NATIVE_ENTRY_COUNTS_VALUES',
-                'suspends': 'XR_NATIVE_ENTRY_SUSPENDS', 'target': 'XR_NATIVE_ENTRY_TARGET'}
+                'suspends': 'XR_NATIVE_ENTRY_SUSPENDS', 'target': 'XR_NATIVE_ENTRY_TARGET',
+                'main': 'XR_NATIVE_ENTRY_MAIN', 'unimplemented': 'XR_NATIVE_ENTRY_UNIMPLEMENTED'}
 NATIVE_FIRST = 1024
 NATIVE_PARAMETERS = 9
 
@@ -1542,8 +1409,10 @@ def native_declarations(root):
                 raise ValueError(where + ': a scalar result cannot be null')
             if any(flag not in NATIVE_FLAGS for flag in flags) or len(set(flags)) != len(flags):
                 raise ValueError(where + ': unknown or repeated @native option')
-            if 'suspends' in flags and 'ctfe' in flags:
-                raise ValueError(where + ': a constant expression cannot wait')
+            if 'ctfe' in flags and {'suspends', 'main', 'unimplemented'} & set(flags):
+                raise ValueError(where + ': a constant expression cannot call it')
+            if 'unimplemented' not in flags and any(not NATIVE_VALUES[part[1]][1] for part in parameters):
+                raise ValueError(where + ': no back end can pass a function value yet')
             if 'suspends' in flags and not row['result'] and [part[1] for part in parameters] == ['i64'] and \
                     parameters[0][0] != 'milliseconds':
                 raise ValueError(where + ': a wait for one number is a delay in milliseconds')
@@ -1559,7 +1428,7 @@ def native_declarations(root):
 
 
 def render_registry(root):
-    """One table row for every declaration; one C prototype and one VM call unless it is a target fact."""
+    """One table row for every declaration; one C prototype and one VM call for each that has a C function."""
     note = '/* Generated by gen_native_declarations.py from @native declarations; do not edit. */'
     table = [note, 'static const XrNativeEntry native_entries[] = {']
     header = [note, '#ifndef XRAY_NATIVE_ENTRIES_H', '#define XRAY_NATIVE_ENTRIES_H', '#include "xray_export.h"',
@@ -1579,7 +1448,7 @@ def render_registry(root):
                    ', '.join('XR_NATIVE_VALUE_' + NATIVE_VALUES[kind][0] for _, kind in parameters) + '}'
                    if parameters else '') +
                   (f', .target={{{native_target_fact(root, symbol)}}}' if 'target' in flags else '') + '},']
-        if 'target' in flags:
+        if 'target' in flags or 'unimplemented' in flags:
             continue
         makes = result and NATIVE_VALUES[result][0].startswith('CLASS')
         waits = 'suspends' in flags

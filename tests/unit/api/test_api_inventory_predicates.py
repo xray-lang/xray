@@ -61,7 +61,7 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
     def test_private_provider_inventory_keeps_source_denominator(self) -> None:
         data = inventory.build_inventory(ROOT)
         private = [row for row in data["items"] if row.get("internal")]
-        expected = {"mem": 19, "sys": 8}
+        expected = {"mem": 19}
         self.assertEqual(sum(expected.values()), len(private))
         self.assertEqual(expected, {module: sum(row["namespace"] == module for row in private)
                                     for module in sorted(expected)})
@@ -69,8 +69,6 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
         signatures = {
             "mem.__alloc": "(n: i64): __BufferStorage",
             "mem.__bufferSliceMutBegin": "(ptr: MutPtr<u8>, bytes: i64, owner: ref Buffer): MutSlice<u8>",
-            "sys.__dylibSymbol": "(handle: i64, name: string): Ptr<u8>?",
-            "sys.__onSignal": "(signal: i64, handler: escaping fn(): ()): bool",
         }
         for qualified, signature in signatures.items():
             with self.subTest(qualified=qualified):

@@ -14,7 +14,6 @@
 #include "xxir_buffer_storage_auth.h"
 #include "xxir_mem_native.h"
 #include "xxir_task_aggregate_auth.h"
-#include "xxir_sys_native.h"
 #include "../shared/xnative_declaration.h"
 #include "../shared/xnative_registry.h"
 
@@ -36,9 +35,23 @@ static inline bool xir_native_suspends(uint32_t id) {
     return entry && (entry->flags & XR_NATIVE_ENTRY_SUSPENDS);
 }
 
+/* A pointer into bytes shares the numbering of the native classes. */
+static inline bool xir_native_storage_is(const XrXirTypes *types, uint32_t storage, XrXirType type) {
+    if (storage != XR_NATIVE_DECLARATION_BUFFER_PTR && storage != XR_NATIVE_DECLARATION_BUFFER_MUT_PTR)
+        return xir_native_nominal_identity(types, type, storage);
+    const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    return node && node->element == XR_XIR_U8 && node->kind ==
+        (storage == XR_NATIVE_DECLARATION_BUFFER_PTR ? XR_XIR_TYPE_PTR : XR_XIR_TYPE_MUT_PTR);
+}
+static inline bool xir_native_handler_is(const XrXirTypes *types, XrXirType type) {
+    const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    return node && node->kind == XR_XIR_TYPE_CALLABLE && !node->parameter_count && node->result == XR_XIR_UNIT &&
+        node->element == XR_XIR_NEVER && node->flags == XR_XIR_CALLABLE_ROOT_UNRESOLVED;
+}
 static inline bool xir_native_value_is(const XrXirTypes *types, XrNativeValue value, XrXirType type) {
     const uint32_t storage = xr_native_value_storage(value);
-    if (storage) return xir_native_nominal_identity(types, type, storage);
+    if (storage) return xir_native_storage_is(types, storage, type);
+    if (value == XR_NATIVE_VALUE_HANDLER) return xir_native_handler_is(types, type);
     if (value > XR_NATIVE_VALUE_STRING)
         return xr_xir_type_is_array(types, type) && xr_xir_array_element(types, type) ==
             (value == XR_NATIVE_VALUE_BYTES ? XR_XIR_U8 : value == XR_NATIVE_VALUE_STRINGS ? XR_XIR_STRING :
@@ -73,7 +86,6 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
     const XrNativeEntry *entry = xr_native_entry(id);
     if (entry) return xir_native_entry_types(entry, types, parameters, count, result, error);
     const XrNativeCallableDeclaration *canonical=xr_native_callable_by_id(id);
-    if(xir_sys_native_id(id))return xir_sys_native_signature(id,types,parameters,count,result,error);
     if(xir_task_aggregate_native(id))return xir_task_aggregate_signature(id,types,parameters,count,result,error);
     if (xir_mem_native_id(id)) return xir_mem_native_signature(id,types,parameters,count,result,error);
     if (id==XR_NATIVE_CALLABLE_STRING_FROM_UTF8_LOSSY) {
@@ -122,13 +134,6 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
     const XrNativeEntry *entry = xr_native_entry(id->native_callable);
     if (entry && !xir_native_entry_declared(module, index, entry)) return XR_XIR_BAD_TYPE;
     const XrXirFunction *function=&module->functions[index];
-    if(id->native_callable==XR_NATIVE_CALLABLE_SYS_DYLIB_OPEN) {
-        uint32_t field=0;
-        if(function->parameter_count!=1||!function->parameters||!xir_sys_dylib_path_scope(module->declarations,
-            module->types,index,module->function_count,function->parameters[0],&field))return XR_XIR_BAD_TYPE;
-    }
-    if(xir_sys_native_id(id->native_callable) &&
-        !xir_sys_native_scope(module->declarations,index,module->function_count))return XR_XIR_BAD_TYPE;
     if (xir_mem_native_id(id->native_callable) && !xir_buffer_storage_scope(module->declarations,index))
         return XR_XIR_BAD_TYPE;
     if (id->native_callable==XR_NATIVE_CALLABLE_BUFFER_SLICE_MUT_BEGIN &&
@@ -144,8 +149,8 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
     if(!entry && (!native || !native->member || (native->member->parameter_count && !native->member->parameters)))
         return XR_XIR_BAD_TYPE;
     uint32_t escaping_count=0;
-    for(uint32_t p=0;native && p<native->member->parameter_count;++p) {
-        if(!native->member->parameters[p].escaping)continue;
+    for(uint32_t p=0;p<(entry?entry->parameter_count:native->member->parameter_count);++p) {
+        if(entry?entry->parameters[p]!=XR_NATIVE_VALUE_HANDLER:!native->member->parameters[p].escaping)continue;
         if(!function->escaping_parameters || escaping_count>=function->escaping_parameter_count ||
             function->escaping_parameters[escaping_count]!=p)return XR_XIR_BAD_TYPE;
         ++escaping_count;

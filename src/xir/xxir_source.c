@@ -54,7 +54,6 @@
 #include "xxir_class_method_internal.h"
 #include "xxir_pointer.h"
 #include "../types/xty_task_result.h"
-#include "xxir_sys_native.h"
 #include "../types/xty_nominal.h"
 #include "xxir_float.h"
 #include "../hir/xhir_literal.h"
@@ -2972,10 +2971,9 @@ static bool source_function_value(SourceContext *ctx, AstNode *node, SourceName 
     if (ctx->identities[symbol->index].promises & XR_XIR_FUNCTION_PACKAGE_C)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "foreign declaration requires a direct call");
     if (!source_unsafe_value(ctx, node, symbol->index)) return false;
-    if (ctx->identities[symbol->index].native_callable==XR_NATIVE_CALLABLE_SYS_ON_SIGNAL)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"signal registration requires a direct call");
-    if(xir_sys_thread_token_id(ctx->identities[symbol->index].native_callable))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"thread identity queries require a direct call");
+    const XrNativeEntry *native = xr_native_entry(ctx->identities[symbol->index].native_callable);
+    if (native && !xr_native_entry_external(native))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this native operation requires a direct call");
     if (!source_query_reference(ctx, node, binding, symbol, XR_XIR_SOURCE_FUNCTION_VALUE)) return false;
     if (!source_initialization_require(ctx,symbol->index)) return false;
     const XrXirFunction *function = &ctx->functions[symbol->index];
@@ -3861,7 +3859,6 @@ static bool source_resolved_identity(SourceContext *ctx, const XrModuleSpec *spe
 #include "xxir_source_declaration_storage.inc.c"
 #include "xxir_source_entry.inc.c"
 
-#include "xxir_source_sys.inc.c"
 #include "xxir_source_internal_storage.inc.c"
 static bool collect_declarations(SourceContext *ctx) {
     uint32_t count = (uint32_t) ctx->graph->spec_count, functions = count + (ctx->linkage_kind == XR_XIR_PROGRAM), slots = 0, nominals = 0, interfaces = 0;
@@ -3984,13 +3981,6 @@ static bool collect_declarations(SourceContext *ctx) {
         if (natives>UINT32_MAX-capacity) return source_fail(ctx,NULL,XR_XIR_OVERFLOW,"memory callable capacity overflow");
         capacity+=natives;
     }
-    for(uint32_t m=0;m<count;++m) {
-        if(!source_request_poll(ctx,NULL))return false;
-        if(!source_sys_module(ctx,m) || source_owned_checked(&ctx->graph->specs[m]))continue;
-        uint32_t natives=(uint32_t)(sizeof(xir_sys_native_ids)/sizeof(*xir_sys_native_ids));
-        if(natives>UINT32_MAX-capacity)return source_fail(ctx,NULL,XR_XIR_OVERFLOW,"sys native callable capacity overflow");
-        capacity+=natives;
-    }
     if (!ctx->core_factory && capacity <= UINT32_MAX - 15) capacity += 15;
     if (readers>UINT32_MAX-capacity) return source_fail(ctx,NULL,XR_XIR_BUDGET,"binding reader capacity exhausted");
     capacity+=readers;
@@ -4074,7 +4064,7 @@ static bool collect_declarations(SourceContext *ctx) {
         for (SourceName *p = ctx->names[m]; p; p = p->next)
             if (p->kind == SOURCE_IMPORT && !source_import_selectors(ctx,p)) return false;
     }
-    return source_mem_declare(ctx) && source_sys_declare(ctx);
+    return source_mem_declare(ctx);
 }
 static bool source_parameter_promise(SourceContext *ctx, uint32_t function, uint32_t parameter) {
     SourceFunction *body = &ctx->bodies[function];

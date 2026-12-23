@@ -483,23 +483,23 @@ static bool rbc_call_native_entry(uint32_t id, XrRbcRegister *window, uint64_t l
         if (window[2].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_sys_swap_held_lock(xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
         return true;
-    case 1152:
+    case 1160:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_clock_realtime_nanos((uint32_t)window[1].bits);
         return true;
-    case 1153:
+    case 1161:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_clock_monotonic_nanos((uint32_t)window[1].bits);
         return true;
-    case 1154:
+    case 1162:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_clock_process_cpu_nanos((uint32_t)window[1].bits);
         return true;
-    case 1155:
+    case 1163:
         if (window[2].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_clock_utc_offset_at(xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
         return true;
-    case 1156:
+    case 1164:
         if (window[2].bits > locations) return false;
         xrt_time_sleep(wait, xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
         return true;

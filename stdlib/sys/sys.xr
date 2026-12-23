@@ -16,6 +16,25 @@ export enum BarrierError {
 fn __threadPause(microseconds: i64)
 @native("xrt_sys_swap_held_lock")
 fn __swapHeldLock(lock: i64) -> i64
+@native("xrt_sys_pin_to_cpu", unimplemented)
+fn __pinToCpu(cpu: i64) -> bool
+// A stable number for the current OS thread.
+@native("xrt_sys_thread_local_id", unimplemented)
+fn __threadLocalId() -> i64
+@native("xrt_sys_thread_local_alive", unimplemented)
+fn __threadLocalAlive(id: i64) -> bool
+@native("xrt_sys_on_signal", main, unimplemented)
+fn __onSignal(signal: i64, handler: escaping fn()) -> bool
+// The handle is 0 when the library cannot be opened.
+@native("xrt_sys_dylib_open", unimplemented)
+fn __dylibOpen(path: string) -> i64
+@native("xrt_sys_dylib_symbol", unimplemented)
+fn __dylibSymbol(handle: i64, name: string) -> Ptr<u8>?
+@native("xrt_sys_dylib_close", unimplemented)
+fn __dylibClose(handle: i64) -> bool
+// What the loader of the operating system last reported on this thread.
+@native("xrt_sys_dylib_last_error", unimplemented)
+fn __dylibLastError() -> string
 
 const _YIELD_ROUNDS: i64 = 64
 const _LONGEST_PAUSE: i64 = 1000
@@ -394,7 +413,7 @@ export class Dylib {
     }
 
     static open(path: Path) -> Dylib? {
-        var handle = __dylibOpen(path)
+        var handle = __dylibOpen(path.raw)
         if (handle == 0) { return null }
         return Dylib(handle)
     }

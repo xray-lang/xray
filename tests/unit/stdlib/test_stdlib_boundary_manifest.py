@@ -183,7 +183,7 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
 
     def test_module_native_entries_are_bound_by_a_generated_binder(self) -> None:
         manifest = load_manifest(ROOT)
-        sys_module = manifest.by_name["sys"]
+        mem_module = manifest.by_name["mem"]
         binders = native_entry_binder_modules(ROOT)
         # Every module with generated native entries belongs here. Keep the
         # complete set explicit so a newly generated binder cannot silently
@@ -191,16 +191,15 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
         self.assertEqual(
             {
                 "mem",
-                "sys",
             },
             set(binders),
         )
-        self.assertIn("sys", source_modules(ROOT))
+        self.assertIn("mem", source_modules(ROOT))
         self.assertEqual(
-            "xr_stdlib_vm_bind_sys_generated",
-            binders.get("sys"),
+            "xr_stdlib_vm_bind_mem_generated",
+            binders.get("mem"),
         )
-        self.assertTrue(sys_module.get("private_native_sources"))
+        self.assertTrue(mem_module.get("private_native_sources"))
 
     def test_no_module_is_loaded_by_a_c_factory(self) -> None:
         """The loader is generic: no module may have a C factory written for it."""

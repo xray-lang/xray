@@ -6,7 +6,6 @@
  *
  * xir_signal_escaping_cases.h - Source-backed registration parameter ownership
  */
-#include "xir_genuine_sys_path.h"
 
 static XrXirStatus signal_contract_source(const char *input, XrXirSourceResult *output,
     XrXirSourceDiagnostic *diagnostic) {
@@ -19,19 +18,18 @@ static XrXirStatus signal_contract_source(const char *input, XrXirSourceResult *
     CHECK(xr_compile_session_new(effect_context.resources, &session) == XR_COMPILE_RESOURCE_OK);
     XrXirSourceRequest request = {session, path, &authority, &effect_context,
         stdlib, NULL, XR_XIR_PROGRAM, NULL, XR_XIR_HOST_TARGET};
-    XrXirStatus status = xir_genuine_sys_path_check(&request, input, strlen(input), output, diagnostic);
+    const XrModuleOverlayInput overlay = {authority, "sys/sys.xr", path, input, strlen(input)};
+    XrXirStatus status = xr_xir_compile_source_check_overlay(&request, &overlay, 1, output, diagnostic, NULL);
     xr_compile_session_free(session);
     return status;
 }
 
 static void signal_escaping_contracts(void) {
     EffectMark before = effect_mark();
-    const XrNativeCallableDeclaration *canonical = xr_native_callable_by_id(XR_NATIVE_CALLABLE_SYS_ON_SIGNAL);
-    CHECK(canonical && canonical->member && canonical->member->parameter_count == 2);
-    CHECK(!canonical->member->parameters[0].escaping && canonical->member->parameters[1].escaping);
-    CHECK(strstr(canonical->member->signature, "handler: escaping fn(): ()"));
+#define SIGNAL_DECLARATION "@native(\"xrt_sys_on_signal\", main, unimplemented)\n" \
+        "fn __onSignal(signal: i64, handler: escaping fn()) -> bool\n"
     static const char accepted[] =
-        "@native(\"xrt_sys_thread_pause\")\nfn __threadPause(microseconds: i64)\n"
+        "@native(\"xrt_sys_thread_pause\")\nfn __threadPause(microseconds: i64)\n" SIGNAL_DECLARATION
         "export fn transfer(handler: escaping fn())->bool{return __onSignal(2,handler)}\n";
     XrXirSourceResult source = {0};
     XrXirSourceDiagnostic diagnostic = {0};
@@ -95,12 +93,13 @@ static void signal_escaping_contracts(void) {
     CHECK(!xr_native_declaration_validate(&forged_array));
     xr_free(members);
 
-    static const char rejected[] =
+    static const char rejected[] = SIGNAL_DECLARATION
         "export fn transfer(handler: fn())->bool{return __onSignal(2,handler)}\n";
     status = signal_contract_source(rejected, &source, &diagnostic);
     CHECK(status == XR_XIR_BAD_TYPE && !source.checked && !source.snapshot);
     CHECK(strstr(diagnostic.message, "E0398") && strstr(diagnostic.message, "an escaping parameter"));
     xr_xir_compile_source_result_free(&source);
+#undef SIGNAL_DECLARATION
     effect_mark_check(before);
-    puts("signal escaping: canonical metadata, cold Checked receipt and restricted forwarding rejection PASS");
+    puts("signal escaping: declared handler, cold Checked receipt and restricted forwarding rejection PASS");
 }

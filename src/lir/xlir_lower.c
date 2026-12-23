@@ -2706,7 +2706,8 @@ static bool lower_unit_cell_uses(Lower *c, const XrXirFunction *f) {
 }
 static const XrNativeEntry *lower_native_entry(const Lower *c, uint32_t function) {
     const XrNativeEntry *entry = xr_native_entry(c->source->declarations->functions[function].native_callable);
-    return entry && xir_native_callable_verify(c->source, function) == XR_XIR_OK ? entry : NULL;
+    return entry && (xr_native_entry_direct(entry) || xr_native_entry_external(entry)) &&
+        xir_native_callable_verify(c->source, function) == XR_XIR_OK ? entry : NULL;
 }
 /* Such a native operation is called where it is used and has no function of its own. */
 static bool lower_native_direct(const Lower *c, uint32_t function) {

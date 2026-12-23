@@ -138,7 +138,7 @@ static XrXirStatus view_origin_candidates(
             permission=reference ? XR_XIR_VIEW_MUTABLE : view_flags_at(module->types,flags,body->parameters[p]);
         }
         if (view_pointer_result(module->types,body->result)) {
-            if (native==XR_NATIVE_CALLABLE_SYS_DYLIB_SYMBOL) {
+            if (native) {
                 XrXirStatus status=xir_native_callable_verify(module,f);if (status!=XR_XIR_OK) return status;
             }
             if (!count) {candidates[f]=UINT32_MAX-1u;continue;}

@@ -47,7 +47,7 @@ static inline bool xr_rbc_module_tracks_live_values(const XrRbcModule *module) {
 }
 static inline XrRbcNativeShape xr_rbc_native_shape(XrRbcNativeKind kind) {
     const XrNativeEntry *entry = xr_native_entry(kind);
-    if (entry && !xr_native_entry_direct(entry) && !(entry->flags & XR_NATIVE_ENTRY_TARGET))
+    if (entry && xr_native_entry_external(entry))
         return (XrRbcNativeShape){.window_inputs = (uint8_t)(entry->parameter_count + 1),
         .writes_result = entry->result != XR_NATIVE_VALUE_UNIT};
 #if defined(XR_RBC_LINKED_MATH_LERP)

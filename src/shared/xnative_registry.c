@@ -30,10 +30,18 @@ XR_FUNC uint32_t xr_native_entry_declaration(const char *module, size_t module_l
     return 0;
 }
 
+static bool native_entry_callable(const XrNativeEntry *entry) {
+    return !(entry->flags & (XR_NATIVE_ENTRY_TARGET | XR_NATIVE_ENTRY_UNIMPLEMENTED));
+}
+
 XR_FUNC bool xr_native_entry_direct(const XrNativeEntry *entry) {
     bool direct = entry->result >= XR_NATIVE_VALUE_STRING || (entry->flags & XR_NATIVE_ENTRY_SUSPENDS);
     for (uint32_t p = 0; p < entry->parameter_count; ++p) direct |= entry->parameters[p] >= XR_NATIVE_VALUE_STRING;
-    return direct;
+    return direct && native_entry_callable(entry);
+}
+
+XR_FUNC bool xr_native_entry_external(const XrNativeEntry *entry) {
+    return native_entry_callable(entry) && !xr_native_entry_direct(entry);
 }
 
 XR_FUNC bool xr_native_entry_delay(const XrNativeEntry *entry) {

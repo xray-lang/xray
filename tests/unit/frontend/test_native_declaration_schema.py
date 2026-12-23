@@ -1,6 +1,5 @@
 """Verify source-backed native value declarations before compiler admission."""
 from pathlib import Path
-from dataclasses import replace
 import os
 import shutil
 import subprocess
@@ -685,6 +684,20 @@ class NativeEntryDeclarations(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 schema.render_registry(root)
 
+    def test_an_operation_without_a_back_end_has_a_row_and_no_function(self):
+        text = '@native("xrt_a", main, unimplemented)\nfn __a(at: Ptr<u8>, handler: escaping fn()) -> Ptr<u8>?\n'
+        outputs = schema.render_registry(self.library(text))
+        self.assertIn('.flags=XR_NATIVE_ENTRY_MAIN | XR_NATIVE_ENTRY_UNIMPLEMENTED, '
+                      '.result=XR_NATIVE_VALUE_CLASS + (int)XR_NATIVE_DECLARATION_BUFFER_PTR, .nullable=true, '
+                      '.parameter_count=2, .parameters={XR_NATIVE_VALUE_CLASS + (int)XR_NATIVE_DECLARATION_BUFFER_PTR, '
+                      'XR_NATIVE_VALUE_HANDLER}},', outputs['src/shared/xnative_registry.inc.c'])
+        self.assertNotIn('xrt_a', outputs['include/xray_native_entries.h'])
+        self.assertNotIn('case ', outputs['src/vm/register/xrbc_native_entries.inc.c'])
+        for wrong in (text.replace(', unimplemented', ''), text.replace('main, ', 'ctfe, '),
+                      text.replace('escaping fn()', 'fn()'), text.replace('fn()', 'fn(x: i64)')):
+            with self.subTest(text=wrong), self.assertRaises(ValueError):
+                schema.native_declarations(self.library(wrong))
+
     def test_a_declaration_outside_the_contract_is_rejected(self):
         accepted = '@native("xrt_a")\nfn __a(x: i64) -> i64\n'
         self.assertEqual(1, len(schema.native_declarations(self.library(accepted))))
@@ -706,158 +719,6 @@ class NativeEntryDeclarations(unittest.TestCase):
         names = {(module.split(':')[2], name) for _, module, name, *_ in declared}
         self.assertEqual(len(names), len(declared))
         self.assertFalse(names & {(row.module, row.name) for row in parse_defs(ROOT)})
-
-
-class SignalCallableSchemaTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        sys.path.insert(0, str(ROOT / 'tools/stdlibgen'))
-        from stdlibgen import parse_defs
-        cls.declarations = parse_defs(ROOT)
-
-    def test_owned_recipe_preserves_the_ordinary_callback_contract(self):
-        lines, rows = schema.render_sys_signal(self.declarations)
-        self.assertEqual(len(rows), 1)
-        self.assertIn('XR_NATIVE_CALLABLE_SYS_ON_SIGNAL, NULL,', rows[0])
-        self.assertIn('NULL, false, "sys", "stdlib/defs/core.def", FINGERPRINT', rows[0])
-        text = '\n'.join(lines)
-        self.assertIn('{"signal", "i64", XR_NATIVE_TERM_I64, false, false, false}', text)
-        self.assertIn('{"handler", "escaping fn(): ()", XR_NATIVE_TERM_UNIT_CALLBACK, false, false, true}', text)
-        self.assertIn('XR_NATIVE_ALLOCATION_UNKNOWN', text)
-        self.assertNotIn('XR_NATIVE_ALLOCATION_NO_HEAP', text)
-
-    def test_callback_shape_and_foreign_declaration_changes_are_rejected(self):
-        row = next(item for item in self.declarations if item.module == 'sys' and item.name == '__onSignal')
-        for changed in ([item for item in self.declarations if item is not row], self.declarations + [row]):
-            with self.assertRaises(ValueError):
-                schema.render_sys_signal(changed)
-        mutations = [('module', 'other'), ('name', '__other'),
-                     ('signature', '(signal: i64, handler: fn(): ()): bool'),
-                     ('signature', '(signal: i64, handler: escaping fn(x: i64): ()): bool'),
-                     ('signature', '(signal: i64, handler: escaping fn(...i64): ()): bool'),
-                     ('signature', '(signal: i64, handler: escaping nosuspend fn(): ()): bool'),
-                     ('signature', '(signal: i64, handler: escaping fn(): i64): bool'),
-                     ('signature', '(signal: i64, handler: escaping fn() throws Error): bool'),
-                     ('argc', '1'), ('arg_spec', 'v'), ('visibility', 'public'),
-                     ('effect', 'nothrow'), ('allocation', 'no_heap'), ('return_ownership', 'fresh'),
-                     ('layer', 'core'), ('vm', 'other'), ('aot', 'other'), ('aot_direct', False),
-                     ('aot_kind', 'builtin'), ('link_object', 'other'), ('vm_binding', 'yieldable'),
-                     ('vm_ifdef', 'OTHER'), ('define', 'OTHER'), ('ret', 'i64'),
-                     ('semantic_intrinsic', True), ('provider_declaration', object()),
-                     ('caps', ('task',))]
-        for field, value in mutations:
-            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
-                schema.render_sys_signal([replace(item, **{field: value}) if item is row else item
-                                          for item in self.declarations])
-
-
-class ThreadTokenCallableSchemaTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        sys.path.insert(0, str(ROOT / 'tools/stdlibgen'))
-        from stdlibgen import parse_defs
-        cls.declarations = parse_defs(ROOT)
-
-    def test_exact_thread_token_contracts_are_runtime_only(self):
-        lines, rows = schema.render_sys_thread_tokens(self.declarations)
-        self.assertEqual(len(rows), 2)
-        self.assertIn('XR_NATIVE_CALLABLE_SYS_THREAD_LOCAL_ID, NULL,', rows[0])
-        self.assertIn('XR_NATIVE_CALLABLE_SYS_THREAD_LOCAL_ALIVE, NULL,', rows[1])
-        text = '\n'.join(lines)
-        self.assertIn('"__threadLocalId", "(): i64", "i64"', text)
-        self.assertIn('"__threadLocalAlive", "(id: i64): bool", "bool"', text)
-        self.assertIn('{"id", "i64", XR_NATIVE_TERM_I64, false, false, false}', text)
-        self.assertEqual(text.count('XR_NATIVE_ALLOCATION_UNKNOWN'), 2)
-        for row in rows:
-            self.assertIn('NULL, false, "sys", "stdlib/defs/core.def", FINGERPRINT', row)
-
-    def test_missing_duplicate_and_complete_metadata_changes_are_rejected(self):
-        for name in ('__threadLocalId', '__threadLocalAlive'):
-            row = next(item for item in self.declarations if item.module == 'sys' and item.name == name)
-            for changed in ([item for item in self.declarations if item is not row], self.declarations + [row]):
-                with self.subTest(name=name), self.assertRaises(ValueError):
-                    schema.render_sys_thread_tokens(changed)
-            for field, value in [('module', 'other'), ('signature', '(): string'), ('argc', '9'),
-                                 ('arg_spec', 'invalid'), ('visibility', 'public'), ('effect', 'nothrow'),
-                                 ('allocation', 'no_heap'), ('return_ownership', 'borrowed'), ('layer', 'core'),
-                                 ('vm', 'other'), ('aot', 'other'), ('aot_direct', False), ('aot_kind', 'builtin'),
-                                 ('link_object', 'other'), ('vm_binding', 'yieldable'), ('vm_ifdef', 'OTHER'),
-                                 ('define', 'OTHER'), ('ret', 'i64'), ('semantic_intrinsic', True),
-                                 ('provider_declaration', object()), ('caps', ('task',))]:
-                with self.subTest(name=name, field=field), self.assertRaises(ValueError):
-                    schema.render_sys_thread_tokens([replace(item, **{field: value}) if item is row else item
-                                                     for item in self.declarations])
-
-
-class CpuCallableSchemaTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        sys.path.insert(0, str(ROOT / 'tools/stdlibgen'))
-        from stdlibgen import parse_defs
-        cls.declarations = parse_defs(ROOT)
-
-    def test_exact_scalar_contract_and_runtime_only_rows(self):
-        lines, rows = schema.render_sys_pin_to_cpu(self.declarations)
-        self.assertEqual(len(rows), 1)
-        self.assertIn('XR_NATIVE_CALLABLE_SYS_PIN_TO_CPU, NULL,', rows[0])
-        self.assertIn('NULL, false, "sys", "stdlib/defs/core.def", FINGERPRINT', rows[0])
-        text = '\n'.join(lines)
-        self.assertIn('"__pinToCpu", "(cpu: i64): bool", "bool"', text)
-        self.assertEqual(text.count('XR_NATIVE_ALLOCATION_UNKNOWN'), 1)
-        self.assertNotIn('XR_NATIVE_ALLOCATION_NO_HEAP', text)
-        self.assertIn('{"cpu", "i64", XR_NATIVE_TERM_I64, false, false, false}', text)
-
-    def test_missing_duplicate_and_single_contract_changes_are_rejected(self):
-        for module, name in (('sys', '__pinToCpu'),):
-            row = next(item for item in self.declarations if item.module == module and item.name == name)
-            for changed in ([item for item in self.declarations if item is not row], self.declarations + [row]):
-                with self.subTest(name=name), self.assertRaises(ValueError):
-                    schema.render_sys_pin_to_cpu(changed)
-            for field, value in [('module', 'other'), ('signature', '(): string'), ('argc', '9'),
-                                 ('arg_spec', 'invalid'), ('visibility', 'public'), ('effect', 'nothrow'),
-                                 ('allocation', 'no_heap'), ('return_ownership', 'fresh'), ('layer', 'core'),
-                                 ('vm', 'other'), ('aot', 'other'), ('aot_direct', False), ('aot_kind', 'builtin'),
-                                 ('link_object', 'other'), ('vm_binding', 'yieldable'), ('vm_ifdef', 'OTHER'),
-                                 ('define', 'OTHER'), ('ret', 'i64'), ('semantic_intrinsic', True),
-                                 ('provider_declaration', object()), ('caps', ('task',))]:
-                with self.subTest(name=name, field=field), self.assertRaises(ValueError):
-                    schema.render_sys_pin_to_cpu([replace(item, **{field: value}) if item is row else item
-                                                 for item in self.declarations])
-
-
-class SysDylibDeclarations(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        sys.path.insert(0, str(ROOT / 'tools/stdlibgen'))
-        from stdlibgen import parse_defs
-        cls.declarations = parse_defs(ROOT)
-
-    def test_dylib_complete_heads_and_owned_thread_error(self):
-        lines, rows = schema.render_sys_dylibs(self.declarations)
-        self.assertEqual(len(rows), 4)
-        self.assertIn('XR_NATIVE_TERM_NULLABLE_PTR_U8', '\n'.join(lines))
-        for row, name in zip(rows, ('OPEN', 'SYMBOL', 'CLOSE', 'LAST_ERROR')):
-            self.assertIn('XR_NATIVE_CALLABLE_SYS_DYLIB_' + name + ', NULL,', row)
-        last = next(r for r in self.declarations if r.module == 'sys' and r.name == '__dylibLastError')
-        self.assertEqual(last.return_ownership, 'fresh')
-
-    def test_dylib_complete_contract_mutations_are_rejected(self):
-        for name in ('__dylibOpen', '__dylibSymbol', '__dylibClose', '__dylibLastError'):
-            row = next(r for r in self.declarations if r.module == 'sys' and r.name == name)
-            for changed in ([r for r in self.declarations if r is not row], self.declarations + [row]):
-                with self.subTest(name=name), self.assertRaises(ValueError):
-                    schema.render_sys_dylibs(changed)
-            changes = [('module', 'other'), ('signature', '(): bool'), ('argc', '9'), ('arg_spec', 'x'),
-                ('visibility', 'public'), ('effect', 'other'), ('allocation', 'no_heap'),
-                ('return_ownership', 'borrowed'), ('layer', 'core'), ('vm', 'other'), ('aot', 'other'),
-                ('aot_direct', False), ('aot_kind', 'builtin'), ('link_object', 'other'),
-                ('vm_binding', 'yieldable'), ('vm_ifdef', 'OTHER'), ('define', 'OTHER'), ('ret', 'i64'),
-                ('semantic_intrinsic', True), ('caps', ('task',)),
-                ('provider_declaration', object())]
-            for key, value in changes:
-                self.assertNotEqual(getattr(row, key), value)
-                with self.subTest(name=name, field=key), self.assertRaises(ValueError):
-                    schema.render_sys_dylibs([replace(r, **{key: value}) if r is row else r for r in self.declarations])
 
 
 if __name__ == '__main__':

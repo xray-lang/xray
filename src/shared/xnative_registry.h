@@ -27,7 +27,9 @@ typedef enum XrNativeValue {
     XR_NATIVE_VALUE_UNIT, XR_NATIVE_VALUE_BOOL, XR_NATIVE_VALUE_I64, XR_NATIVE_VALUE_F64,
     XR_NATIVE_VALUE_STRING, XR_NATIVE_VALUE_BYTES /* Array<u8> */, XR_NATIVE_VALUE_STRINGS /* Array<string> */,
     XR_NATIVE_VALUE_INTS /* Array<i64> */, XR_NATIVE_VALUE_FLOATS /* Array<f64> */,
-    /* An instance of a native class adds the storage identity of the class. */
+    XR_NATIVE_VALUE_HANDLER /* escaping fn(), which the operation keeps */,
+    /* An instance of a native class or a pointer into byte storage adds its
+     * storage identity. */
     XR_NATIVE_VALUE_CLASS = 64
 } XrNativeValue;
 /* Zero for a value that is not a native class instance. */
@@ -44,7 +46,12 @@ typedef enum XrNativeEntryFlags {
     XR_NATIVE_ENTRY_TARGET = 4u,
     /* The calling task can park in it. It is a cancellation point, and the C
      * function takes a wait before its other parameters. */
-    XR_NATIVE_ENTRY_SUSPENDS = 8u
+    XR_NATIVE_ENTRY_SUSPENDS = 8u,
+    /* Only the main task may call it. */
+    XR_NATIVE_ENTRY_MAIN = 16u,
+    /* No back end has it yet. A program is checked against the declaration, and
+     * one that can reach a call is refused when it is compiled. */
+    XR_NATIVE_ENTRY_UNIMPLEMENTED = 32u
 } XrNativeEntryFlags;
 
 enum {
@@ -71,8 +78,11 @@ XR_FUNC const XrNativeEntry *xr_native_entry(uint32_t id);
 /* The number of the declaration this module makes under this name, or zero. */
 XR_FUNC uint32_t xr_native_entry_declaration(const char *module, size_t module_length, const char *name);
 /* Whether every call is written where it is used, because the operation has a
- * managed value or can suspend. The others are ordinary external functions. */
+ * managed value or can suspend. */
 XR_FUNC bool xr_native_entry_direct(const XrNativeEntry *entry);
+/* Whether it is an ordinary external function, which a function value or a task
+ * can name too. An entry without a C function is neither. */
+XR_FUNC bool xr_native_entry_external(const XrNativeEntry *entry);
 /* Whether the operation only lets time pass: it waits, takes one number of
  * milliseconds and answers nothing. Such a wait ends at the deadline of a
  * test at the latest. */
