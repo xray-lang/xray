@@ -119,7 +119,7 @@ static bool source_catch_body(SourceContext *ctx, XrCatchClause *clause, SourceM
 static bool source_catch_snapshot(SourceContext *ctx, XrXirInitializationRegion *region) {
     SourceFunction *body=&ctx->bodies[ctx->function];
     region->function=ctx->functions[ctx->function];
-    if (!source_region_emit(ctx,&region->function,false)) return false;
+    if (!source_region_emit(ctx,&region->function,region)) return false;
     region->next=body->initialization_regions; body->initialization_regions=region;
     return true;
 }

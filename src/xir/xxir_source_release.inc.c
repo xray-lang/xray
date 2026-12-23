@@ -585,8 +585,7 @@ static void source_release_hand_over(SourceReleases *r, uint32_t b) {
 /* Decide which values the function releases in front of each recipe. */
 static bool source_release_plan(SourceContext *ctx, SourceReleasePlan *plan) {
     SourceFunction *body = &ctx->bodies[ctx->function];
-    /* The snapshots of a constructor count its recipes. */
-    if (!body->count || body->initialization_regions) return true;
+    if (!body->count) return true;
     SourceReleases r = {.ctx = ctx, .body = body, .parameters = ctx->functions[ctx->function].parameter_count,
         .result = ctx->functions[ctx->function].result};
     uint32_t *rows = source_scratch(ctx, (size_t) body->count * 5, sizeof(*rows), true);

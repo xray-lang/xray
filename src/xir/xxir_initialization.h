@@ -11,10 +11,12 @@
 #include "xxir.h"
 
 /* A source-owned snapshot; never serialized or admitted as executable XIR.
- * Parent checkpoints denote the state before the indexed instruction. */
+ * It keeps its own numbering. Its checkpoint denotes the state before the
+ * indexed instruction of the parent, or of the executable function. */
 typedef struct XrXirInitializationRegion {
     struct XrXirInitializationRegion *next, *parent;
     XrXirFunction function;
+    uint32_t *values; /* The executable name of each of its values, or UINT32_MAX. */
     uint32_t first_instruction, first_block, checkpoint;
 } XrXirInitializationRegion;
 

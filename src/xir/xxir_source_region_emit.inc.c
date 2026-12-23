@@ -92,7 +92,47 @@ static uint32_t source_region_releases(const SourceReleasePlan *plan,uint32_t re
     for (uint32_t row=plan->count?plan->first[recipe]:SOURCE_RELEASE_NONE;row!=SOURCE_RELEASE_NONE;row=plan->rows[row].next) ++count;
     return count;
 }
-static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,bool seal) {
+/* A template only interrupts the code around it, so the state in front of it
+ * is the one in front of the next recipe that runs. */
+static uint32_t source_region_point(const SourceFunction *body,const uint32_t *map,uint32_t parameters,
+    uint32_t recipe,uint32_t end) {
+    while (recipe<body->count && source_cleanup_recipe_in_template(body,recipe)) ++recipe;
+    return recipe<body->count ? map[parameters+recipe]-parameters : end;
+}
+/* A snapshot names the recipes in front of it until the function is sealed.
+ * What an enclosing snapshot makes has no name outside of that one. */
+static bool source_region_detach(SourceContext *ctx,XrXirInitializationRegion *region,const uint32_t *map) {
+    const SourceFunction *body=&ctx->bodies[ctx->function];
+    uint32_t parameters=region->function.parameter_count,end=region->function.instruction_count;
+    const XrXirInitializationRegion *outer=region;
+    while (outer->parent) outer=outer->parent;
+    region->values=source_alloc(ctx,(size_t)parameters+end+1u,sizeof(*region->values));
+    if (!region->values) return false;
+    memset(region->values,0xff,((size_t)parameters+end+1u)*sizeof(*region->values));
+    for (uint32_t v=0;v<parameters+outer->first_instruction;++v)
+        if (map[v]!=UINT32_MAX && region->values[map[v]]==UINT32_MAX) region->values[map[v]]=v;
+    for (XrXirInitializationRegion *inner=body->initialization_regions;inner;inner=inner->next)
+        if (inner->parent==region) inner->checkpoint=source_region_point(body,map,parameters,inner->checkpoint,end);
+    uint32_t blocks=0,first=0;
+    for (uint32_t b=0;b<region->first_block;++b) {
+        if (source_cleanup_in_template(body,b)) continue;
+        ++blocks;first+=body->blocks[b].block.count;
+    }
+    region->first_block=blocks;region->first_instruction=first;
+    return true;
+}
+/* The sealed function has its final numbering, releases and cleanups included. */
+static void source_region_attach(const SourceFunction *body,const uint32_t *map,const XrXirFunction *sealed) {
+    for (XrXirInitializationRegion *region=body->initialization_regions;region;region=region->next) {
+        for (uint32_t v=0;v<region->function.parameter_count+region->function.instruction_count;++v)
+            if (region->values[v]!=UINT32_MAX) region->values[v]=map[region->values[v]];
+        if (!region->parent) region->checkpoint=source_region_point(body,map,sealed->parameter_count,
+            region->checkpoint,sealed->instruction_count);
+    }
+}
+/* Seals the function, or takes a snapshot of it for a region without a way in. */
+static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirInitializationRegion *region) {
+    const bool seal=!region;
     SourceFunction *body=&ctx->bodies[ctx->function];
     uint32_t parameters=ctx->functions[ctx->function].parameter_count;
     if (body->region_sealed || body->count>UINT32_MAX-parameters)
@@ -266,7 +306,9 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,bool sea
     output->instructions=instructions;output->instruction_count=live_count;
     output->blocks=emitted_blocks;output->block_count=live_blocks;
     output->operands=operands;output->operand_count=live_operands;
+    if (region && !source_region_detach(ctx,region,map)) goto done;
     if (seal) {
+        source_region_attach(body,map,output);
         body->lexical_instructions = views.lexical_instructions;
         for (SourceLexicalEvent *record=body->lexical_events;record;record=record->next) {
             XirLexicalEvent *event=&record->event;

@@ -114,6 +114,11 @@
     "stdout": "10\n11\ntrue true 0\n1 0 true\n0\n16\ntrue false 0\n1 1 false\nafter 0\n",
     "stderr": ""
   },
+  "temp_in_constructor": {
+    "exit": 0,
+    "stdout": "11 0 11 0\nleaving 0\n11 0\nleaving 0\n11 0\nafter 0\n",
+    "stderr": ""
+  },
   "temp_in_generator": {
     "exit": 0,
     "stdout": "source 2\nsource 102\nsource 1000\narms 10000\narms 10002\narms 5001\narms 5000\narms 10002\narms 5001\nearly 2\nafter 0\n",
@@ -148,5 +153,8 @@
     "exit": 0,
     "stdout": "defer 0\n11\n0\n",
     "stderr": ""
+  },
+  "unreachable_clause_reads_early": {
+    "source_error": ":9:5: error: read requires storage initialized on every incoming path"
   }
 }

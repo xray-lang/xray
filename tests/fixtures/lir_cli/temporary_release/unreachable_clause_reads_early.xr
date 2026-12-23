@@ -1,0 +1,17 @@
+// A clause that nothing can reach is still checked, wherever a cleanup or a release moved the code around it.
+enum Failure { Wrong }
+fn small(n: i64) throws(Failure) -> i64 {
+    if (n > 100) { throw Failure.Wrong }
+    return n
+}
+final class Early {
+    value: i64
+    init(n: i64) {
+        defer { print("leaving") }
+        try { print(small(n)) }
+        catch (error) { print("any") }
+        catch (error: Failure) { print(this.value) }
+        this.value = 1
+    }
+}
+print(Early(1).value)

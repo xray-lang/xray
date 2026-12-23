@@ -10,6 +10,8 @@ A temporary that can reach an identity, here a class object that keeps a channel
 | `temp_loop_body`, `temp_loop_source` | each turn releases its own temporaries, and the source of a loop lives as long as the loop |
 | `temp_moved_argument` | a `move` parameter takes over the temporary, so the callee ends it and the caller does not |
 | `temp_in_generator` | a `yield` keeps only what its statement still needs, and a consumer that leaves early ends that |
+| `temp_in_constructor` | a constructor ends its temporaries too, in field initializers and next to an unreachable `catch` clause |
+| `unreachable_clause_reads_early` | such a clause is still checked for fields that are not initialized yet |
 | `temp_return` | the temporaries of a `return` expression end before the cleanups run |
 | `replace_*`, `replaced_arrays`, `clear_nullable`, `sender_replaced*` | an assignment releases the old value as soon as the new one is in place |
 | `ref_read_modify_write`, `ref_after_initializer`, `string_length_then_append`, `map_length_then_set`, `awaited_array` | reading, borrowing or receiving a value leaves no second owner behind, so the next write is in place |

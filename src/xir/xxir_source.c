@@ -4124,7 +4124,7 @@ static bool finish_body(SourceContext *ctx) {
             function->result != XR_XIR_UNIT) return source_fail(ctx, body->node, XR_XIR_BAD_TYPE, "value function requires a return");
         if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_RETURN, XR_XIR_UNIT, {0, 0}, {0, 0}, 0, {0}}, NULL)) return false;
     }
-    return source_region_emit(ctx,function,true);
+    return source_region_emit(ctx,function,NULL);
 }
 typedef struct SourceCapture {
     struct SourceCapture *next;
