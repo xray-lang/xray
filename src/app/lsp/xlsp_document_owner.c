@@ -7,7 +7,7 @@
  * xlsp_document_owner.c - Atomic editor transactions and document ownership
  */
 #include "../../base/xresource_limits.h"
-#include "../../xir/xxir_compile_memory.h"
+#include "../../types/xcompile_memory.h"
 #include "xlsp_document_owner.h"
 #include "xlsp_source_open.h"
 #include "xlsp_diagnostic_owner.h"

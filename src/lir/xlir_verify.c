@@ -17,7 +17,7 @@
 #include "xlir_pod.h"
 #include "xlir_ownership.h"
 #include "xlir_cell.h"
-#include "../xir/xxir_task_result.h"
+#include "../types/xty_task_result.h"
 #include "../base/xchecks.h"
 #include "shared/xr_atomic_order.h"
 #include "shared/xr_json_arms.h"

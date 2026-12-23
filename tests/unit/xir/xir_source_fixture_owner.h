@@ -11,7 +11,7 @@
  */
 #ifndef XIR_SOURCE_FIXTURE_OWNER_H
 #define XIR_SOURCE_FIXTURE_OWNER_H
-#include "xir/xxir_compile_context.h"
+#include "types/xcompile_context.h"
 #include "base/xresource_limits.h"
 
 typedef struct SourceFixtureOwner {

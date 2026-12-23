@@ -15,7 +15,7 @@
 #include "xir/xxir_internal.h"
 #include "xir/xxir_declarations.h"
 #include "xir/xxir_generic.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include "base/xsha256.h"
 static void default_tuple_u32(uint8_t *bytes,uint32_t n) {
     for(unsigned i=0;i<4;++i) bytes[i]=(uint8_t)(n>>(i*8));

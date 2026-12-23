@@ -8,11 +8,11 @@
  */
 #include "hir/xhir_conversion.h"
 #include "hir/xhir_conditional.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include "xir/xxir_construction.h"
 #include "xir/xxir_generic.h"
 #include "xir/xxir_implementation.h"
-#include "xir/xxir_nominal.h"
+#include "types/xty_nominal.h"
 #include "frontend/parser/xparse.h"
 #include "toolchain/xcompiler_session.h"
 #include <stdio.h>

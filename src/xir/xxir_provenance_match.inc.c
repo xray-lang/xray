@@ -10,13 +10,13 @@
  *   Independent consumers can check structural substitution without a producer arena.
  */
 #include <stdio.h>
-#include "xxir_constraints.h"
-#include "xxir_type_match_internal.h"
+#include "../types/xty_constraints.h"
+#include "../types/xty_match_internal.h"
 #include "xxir_defaults_internal.h"
 #include "xxir_json_codec_selection.h"
 #include "xxir_constraint_proof.h"
 #include "xxir_implementation_verify.h"
-#include "xxir_interface_members.h"
+#include "../types/xty_interface_members.h"
 typedef struct ProvenanceMatch {
     const XrXirModule *source, *destination;
     const XrXirOrigin *origins;

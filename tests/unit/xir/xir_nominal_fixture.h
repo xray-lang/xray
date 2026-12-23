@@ -11,7 +11,7 @@
  */
 #ifndef XIR_NOMINAL_FIXTURE_H
 #define XIR_NOMINAL_FIXTURE_H
-#include "xir/xxir_nominal.h"
+#include "types/xty_nominal.h"
 typedef struct NominalFixture {
     char module[5], name[4], field[5];
     XrXirConstraint constraint;

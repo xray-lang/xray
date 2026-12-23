@@ -11,7 +11,7 @@
  *   Every ordinal names its actual instruction; compression belongs to evidence.
  */
 #include "xxir_input_owned.h"
-#include "xxir_compile_memory.h"
+#include "../types/xcompile_memory.h"
 
 /* Allocation extents remain separate from descriptive metadata so destruction
  * never follows a corrupted count or a substituted public metadata pointer. */

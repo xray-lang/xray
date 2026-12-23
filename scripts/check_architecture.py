@@ -31,20 +31,21 @@ LAYERS = {
     "core": set(),
     "toolchain": FOUNDATION | {"frontend"},
     "frontend": FOUNDATION | {"toolchain"},
-    "hir": FOUNDATION | {"frontend", "xir"},
-    "module": FOUNDATION | {"frontend", "toolchain", "xir"},
-    "xir": FOUNDATION | {"frontend", "hir", "module", "toolchain"},
+    "types": FOUNDATION,
+    "hir": FOUNDATION | {"frontend", "types", "xir"},
+    "module": FOUNDATION | {"frontend", "toolchain", "types", "xir"},
+    "xir": FOUNDATION | {"frontend", "hir", "module", "toolchain", "types"},
     "runtime": FOUNDATION,
-    "lir": FOUNDATION | {"runtime", "toolchain", "xir"},
-    "vm": FOUNDATION | {"lir", "runtime", "xir"},
-    "api": FOUNDATION | {"module", "toolchain", "xir"},
-    "app": FOUNDATION | {"api", "frontend", "lir", "module", "runtime", "toolchain", "vm", "xir"},
+    "lir": FOUNDATION | {"runtime", "toolchain", "types", "xir"},
+    "vm": FOUNDATION | {"lir", "runtime", "types", "xir"},
+    "api": FOUNDATION | {"module", "toolchain", "types", "xir"},
+    "app": FOUNDATION | {"api", "frontend", "lir", "module", "runtime", "toolchain", "types", "vm", "xir"},
 }
 # The value layouts these files share with the compiler still live in xir.
 LAYER_EXCEPTIONS = {
     ("src/runtime/native/xnative_execution.c", "src/xir/xxir_panic.h"),
-    ("src/runtime/native/xnative_task.c", "src/xir/xxir_task_result.h"),
-    ("src/runtime/native/xnative_value_plan.h", "src/xir/xxir_task_result.h"),
+    ("src/runtime/native/xnative_task.c", "src/types/xty_task_result.h"),
+    ("src/runtime/native/xnative_value_plan.h", "src/types/xty_task_result.h"),
 }
 OVERSIZE = {
     "src/lir/xlir_c.c",

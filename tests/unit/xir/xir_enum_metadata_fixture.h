@@ -8,7 +8,7 @@
  */
 #ifndef XIR_ENUM_METADATA_FIXTURE_H
 #define XIR_ENUM_METADATA_FIXTURE_H
-#include "xir/xxir_nominal.h"
+#include "types/xty_nominal.h"
 typedef struct EnumMetadataFixture {
     char names[3][6];
     XrXirNominalVariant variants[3];

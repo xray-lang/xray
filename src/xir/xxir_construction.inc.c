@@ -9,7 +9,7 @@
  * KEY CONCEPT:
  *   A live immutable input may use another ledger; every receiving copy is charged.
  */
-#include "xxir_receive_control.h"
+#include "../types/xty_receive_control.h"
 #include "xxir_comptime_construction.inc.c"
 #include "../shared/xr_utf8_core.h"
 #include "xxir_constant_key.h"

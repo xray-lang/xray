@@ -11,20 +11,20 @@
  *   A single declaration validator defines closure, permissions and init order.
  */
 
-#include "xxir_types.h"
+#include "../types/xty_pool.h"
 #include "xxir_result_access_internal.h"
 #include "xxir_internal.h"
-#include "xxir_native_opaque.h"
-#include "xxir_class_hierarchy_internal.h"
+#include "../types/xty_native_opaque.h"
+#include "../types/xty_class_hierarchy_internal.h"
 #include "xxir_class_method_internal.h"
 #include "xxir_class_method_read_internal.h"
 #include "xxir_class_stage_internal.h"
-#include "xxir_receive_control.h"
+#include "../types/xty_receive_control.h"
 #include "xxir_native_callable.h"
 #include "xxir_effect_contract_internal.h"
-#include "xxir_compile_memory.h"
-#include "xxir_lower_control.h"
-#include "xxir_type_scratch_internal.h"
+#include "../types/xcompile_memory.h"
+#include "../types/xcompile_span.h"
+#include "../types/xty_scratch_internal.h"
 #include "xxir_implementation.h"
 #include "xxir_constant_key.h"
 #include "xxir_hashable_internal.h"
@@ -32,7 +32,6 @@
 #include "../module/xmodule_identity_internal.h"
 #include "../shared/xr_utf8_core.h"
 #include <limits.h>
-
 
 /* Types, identity metadata and signature structure precede this pass.  A
  * derived receiver is concrete; its prefix correspondence is checked against
@@ -161,6 +160,12 @@ bool xr_xir_module_imports(const XrXirDeclarations *d, uint32_t from, uint32_t t
         if (module->dependencies[i] == target) return true;
     return false;
 }
+XrXirType xr_xir_operand_type(const XrXirFunction *function, uint32_t value) {
+    if (value < function->parameter_count) return function->parameters[value];
+    value -= function->parameter_count;
+    return value < function->instruction_count ? function->instructions[value].type : XR_XIR_UNIT;
+}
+
 #include "xxir_nominal_access.inc.c"
 #include "xxir_type_bindings.inc.c"
 typedef struct ModuleOrderNode {

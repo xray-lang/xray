@@ -14,7 +14,7 @@
 #ifndef XXIR_OS_NATIVE_H
 #define XXIR_OS_NATIVE_H
 #include "xxir_declarations.h"
-#include "xxir_types.h"
+#include "../types/xty_pool.h"
 #include "../shared/xnative_declaration.h"
 #include <string.h>
 

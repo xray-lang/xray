@@ -3,7 +3,7 @@
 #ifndef XXIR_FUNCTION_SIGNATURE_H
 #define XXIR_FUNCTION_SIGNATURE_H
 #include "xxir.h"
-#include "xxir_read_scratch.h"
+#include "../types/xcompile_scratch.h"
 typedef struct XirMetadataFunctionSignature {
     const char *name;
     uint32_t name_length;

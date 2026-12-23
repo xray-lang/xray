@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  */
-#include "xir/xxir_task_result.h"
+#include "types/xty_task_result.h"
 #include "xnative_host_io.h"
 #include "xnative_task_record.h"
 #include "xnative_status.h"

@@ -13,7 +13,7 @@
  *   retain facts or permissions for the next graph on the same owner.
  */
 #include "xir/xxir_internal.h"
-#include "xir/xxir_compile_memory.h"
+#include "types/xcompile_memory.h"
 #include "base/xmalloc.h"
 #include <stdio.h>
 #include <stdlib.h>

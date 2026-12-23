@@ -110,7 +110,7 @@ static XrXirStatus view_loan_call(ViewLoanQuery *q,ViewOriginPair site,ViewOrigi
         const XrXirTypeNode *signature=xr_xir_callable_signature(c->module->types,
             xr_xir_operand_type(body,(uint32_t)op->immediate));
         if (!signature) return XR_XIR_BAD_TYPE;
-        XrXirStatus status=view_return_candidate(c->module->types,c->flags,signature,&candidate);
+        XrXirStatus status=xir_view_return_candidate(c->module->types,c->flags,signature,&candidate);
         if (status!=XR_XIR_OK) return status;
         }
     }

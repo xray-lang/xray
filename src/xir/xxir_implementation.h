@@ -12,7 +12,8 @@
  */
 #ifndef XXIR_IMPLEMENTATION_H
 #define XXIR_IMPLEMENTATION_H
-#include "xxir_interface.h"
+#include "xxir.h"
+#include "../types/xty_interface.h"
 #include "../base/xcompile_request.h"
 
 typedef struct XrXirImplementationBinding {

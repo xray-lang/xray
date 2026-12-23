@@ -14,7 +14,7 @@
 #include "xir/xxir_compile_domain.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_array.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include "xir/xxir_type_arena.h"
 #include <stdio.h>
 #include <stdlib.h>

@@ -3,7 +3,7 @@
 #ifndef XHIR_NOMINAL_H
 #define XHIR_NOMINAL_H
 #include "xhir_body.h"
-#include "../xir/xxir_nominal.h"
+#include "../types/xty_nominal.h"
 
 typedef struct XrXirConstruction XrXirConstruction;
 typedef struct XrHirNominalShape {const XrHirBody *owner;uint32_t index;} XrHirNominalShape;

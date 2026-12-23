@@ -1,0 +1,225 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * https://www.xray-lang.org
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ *
+ * xty_pool.h - Canonical owned constructed-type identities
+ *
+ * KEY CONCEPT:
+ *   A local type ID has a kind only in its verified owning descriptor pool.
+ */
+#ifndef XTY_POOL_H
+#define XTY_POOL_H
+#include "xcompile_context.h"
+#include "xcompile_status.h"
+#include "xty_node.h"
+#include "../base/xcompile_request.h"
+#include "xty_nominal.h"
+#include "xty_description.h"
+#include "../shared/xr_param_mode.h"
+/* Closed bounds and control promises are independent; omitted root bits never
+ * become a no-effect proof, even for otherwise well-shaped old descriptors. */
+static inline bool xr_xir_callable_flags_valid(uint32_t flags) {
+    uint32_t root = flags & XR_XIR_CALLABLE_ROOT_MASK;
+    uint32_t level = root & ~XR_XIR_CALLABLE_ROOT_UNRESOLVED;
+    return !(flags & ~(XR_XIR_CALLABLE_ROOT_MASK | XR_XIR_CALLABLE_NO_SUSPEND |
+                      XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_SENDABLE)) &&
+        (!(flags & XR_XIR_CALLABLE_SENDABLE) || root == XR_XIR_CALLABLE_ROOT_NONE) &&
+        (!(flags & XR_XIR_CALLABLE_C_ABI) ||
+            ((flags & XR_XIR_CALLABLE_NO_SUSPEND) && !(flags & XR_XIR_CALLABLE_REST))) &&
+        (root == XR_XIR_CALLABLE_ROOT_NONE || root == XR_XIR_CALLABLE_ROOT_UNRESOLVED ||
+         level == XR_XIR_CALLABLE_ROOT_REQUIRED || level == XR_XIR_CALLABLE_ROOT_PINNED);
+}
+/* Thread requirement levels: none, a pinned thread, the root execution. */
+static inline uint32_t xr_xir_callable_root_level(uint32_t flags) {
+    return (flags & XR_XIR_CALLABLE_ROOT_REQUIRED) ? 2u : (flags & XR_XIR_CALLABLE_ROOT_PINNED) ? 1u : 0u;
+}
+/* The canonical root bits for published facts; NONE when there are none. */
+static inline uint32_t xr_xir_callable_root_flags(bool requires_root, bool unresolved, bool pinned) {
+    uint32_t root = (requires_root ? XR_XIR_CALLABLE_ROOT_REQUIRED : pinned ? XR_XIR_CALLABLE_ROOT_PINNED : 0u) |
+        (unresolved ? XR_XIR_CALLABLE_ROOT_UNRESOLVED : 0u);
+    return root ? root : XR_XIR_CALLABLE_ROOT_NONE;
+}
+/* UNKNOWN accepts lost precision, but neither a pure nor known-only receiver
+ * can acquire the missing proof through a conversion. Nested types stay exact.
+ * A receiver with a higher thread requirement accepts a lower one. */
+static inline bool xr_xir_callable_flags_compatible(uint32_t source, uint32_t target) {
+    if (!xr_xir_callable_flags_valid(source) || !xr_xir_callable_flags_valid(target) ||
+        ((source ^ target) & (XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI)) ||
+        (target & ~source & (XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_SENDABLE))) return false;
+    return (target & XR_XIR_CALLABLE_ROOT_UNRESOLVED) ||
+        (!(source & XR_XIR_CALLABLE_ROOT_UNRESOLVED) &&
+         xr_xir_callable_root_level(source) <= xr_xir_callable_root_level(target));
+}
+static inline bool xr_xir_callable_root_accepts(bool requires_root, bool unresolved, bool pinned, uint32_t flags) {
+    return xr_xir_callable_flags_valid(flags) &&
+        xr_xir_callable_flags_compatible(xr_xir_callable_root_flags(requires_root, unresolved, pinned),
+            flags & XR_XIR_CALLABLE_ROOT_MASK);
+}
+/* NONE is neutral, rather than an extra fact to bitwise-OR into a join. */
+static inline bool xr_xir_callable_flags_join(uint32_t left, uint32_t right, uint32_t *output) {
+    if (!output || !xr_xir_callable_flags_valid(left) || !xr_xir_callable_flags_valid(right) ||
+        ((left ^ right) & (XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI))) return false;
+    uint32_t root = (left | right) & XR_XIR_CALLABLE_ROOT_FACTS;
+    *output = xr_xir_callable_root_flags((root & XR_XIR_CALLABLE_ROOT_REQUIRED) != 0,
+            (root & XR_XIR_CALLABLE_ROOT_UNRESOLVED) != 0, (root & XR_XIR_CALLABLE_ROOT_PINNED) != 0) |
+        (left & right & (XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_SENDABLE));
+    return true;
+}
+XR_FUNC const XrXirTypeNode *xr_xir_type_node(const XrXirTypes *types, XrXirType type);
+XR_FUNC const XrXirTypeNode *xr_xir_callable_signature(const XrXirTypes *types, XrXirType type);
+/* CALLABLE.element is its required canonical error type. Unit denotes an
+ * invalid query, never an omitted or inferred error bound. */
+XR_FUNC XrXirType xr_xir_callable_error(const XrXirTypes *types, XrXirType type);
+/* Error unions are metadata; their members have declaration-local Error proof.
+ * The temporary normalized vector belongs to the caller and must be released
+ * with xr_compile_resources_free. A nonempty vector needs an owned pool node;
+ * otherwise scalar is the canonical Never, Error, or singleton expression. */
+typedef struct XrXirErrorUnion {
+    XrXirType scalar;
+    XrXirCallableParameter *members;
+    uint32_t count;
+} XrXirErrorUnion;
+XR_FUNC XrXirStatus xr_xir_compile_error_union(const XrXirCompileContext *context,
+    const XrXirTypes *types, const XrXirType *members, uint32_t count, XrXirErrorUnion *output);
+/* Both expressions must already have their declaration-local Error proof. */
+XR_FUNC bool xr_xir_error_bound_accepts(const XrXirTypes *types, XrXirType actual, XrXirType bound);
+/* Source and receiving pools have authenticated declaration correspondence.
+ * Argument expressions already belong to the receiving pool. */
+typedef bool (*XrXirNominalMatch)(void *owner,const XrXirTypes *source,
+    const XrXirTypeNode *from,const XrXirTypes *target,const XrXirTypeNode *to);
+typedef struct XrXirErrorMatch {
+    const XrXirTypes *source_types,*actual_types;
+    const XrXirType *arguments;
+    uint32_t argument_count;
+    XrXirType bound,actual;
+    void *owner;
+    XrXirNominalMatch nominal_match;
+} XrXirErrorMatch;
+XR_FUNC XrXirStatus xr_xir_compile_error_substitution_accepts(const XrXirCompileContext *context,
+    const XrXirErrorMatch *match);
+/* Ordered tuple fields use mode-zero parameter storage; arity zero is Unit. */
+XR_FUNC const XrXirTypeNode *xr_xir_tuple_signature(const XrXirTypes *types, XrXirType type);
+XR_FUNC bool xr_xir_type_is_callable(const XrXirTypes *types, XrXirType type);
+XR_FUNC bool xr_xir_type_is_c_callable(const XrXirTypes *types, XrXirType type);
+/* The shared walker borrows an explicit work policy in either allocation domain. */
+XR_FUNC XrXirStatus xr_xir_callable_weakening_admit(const XrXirTypes *types,
+    XrXirType source, XrXirType target, void *work_owner, bool (*charge)(void *, uint64_t));
+XR_FUNC XrXirStatus xr_xir_compile_callable_weakening(const XrXirCompileContext *compile_context, const XrXirTypes *types, XrXirType source, XrXirType target);
+/* Classification requires a verified pool and grants no operation authority. */
+/* Structural classification grants no construction or execution authority. */
+XR_FUNC bool xr_xir_type_is_sender(const XrXirTypes *types, XrXirType type);
+XR_FUNC bool xr_xir_type_is_receiver(const XrXirTypes *types, XrXirType type);
+XR_FUNC bool xr_xir_type_is_channel(const XrXirTypes *types, XrXirType type);
+XR_FUNC XrXirType xr_xir_channel_element(const XrXirTypes *types, XrXirType type);
+XR_FUNC bool xr_xir_type_is_atomic(const XrXirTypes *types, XrXirType type);
+/* Iterator identity does not prove Sendable or grant execution authority. */
+XR_FUNC XrXirType xr_xir_iterator_element(const XrXirTypes *types, XrXirType type);
+XR_FUNC XrXirType xr_xir_task_element(const XrXirTypes *types, XrXirType type);
+/* A Thread<T> handle; xr_xir_task_element names its T. */
+XR_FUNC bool xr_xir_type_is_thread(const XrXirTypes *types, XrXirType type);
+/* Executable parameter families still require definition-site Sendable proof. */
+XR_FUNC bool xr_xir_task_parameter_supported(const XrXirTypes *types, XrXirType type);
+XR_FUNC XrXirType xr_xir_atomic_element(const XrXirTypes *types, XrXirType type);
+XR_FUNC bool xr_xir_type_is_array(const XrXirTypes *types, XrXirType type);
+/* Ordinary mutable view parameters use the unsigned window carriers. Local
+ * mutable loans and read windows also support i64. Fixed storage does not
+ * grant a borrowing ABI to any of its elements. */
+static inline bool xr_xir_unsigned_window_element(XrXirType element) {
+    return element == XR_XIR_U8 || element == XR_XIR_U32 || element == XR_XIR_U64;
+}
+static inline bool xr_xir_array_window_element(XrXirType element) {
+    return element == XR_XIR_I64 || xr_xir_unsigned_window_element(element);
+}
+/* Fixed byte lengths are scalar metadata, never repeated parameter rows. */
+static inline uint32_t xr_xir_type_parameter_slots(const XrXirTypeNode *node) {
+    return node && node->kind!=XR_XIR_TYPE_FIXED_ARRAY ? node->parameter_count : 0;
+}
+XR_FUNC bool xr_xir_type_is_fixed_array(const XrXirTypes *types, XrXirType type);
+XR_FUNC uint32_t xr_xir_fixed_array_length(const XrXirTypes *types, XrXirType type);
+/* Fixed storage admits exactly the integer elements u8, u32, u64 and i64.
+ * The type owns the element count; the byte extent follows the element width. */
+static inline bool xr_xir_fixed_array_element_admitted(XrXirType element) {
+    return element == XR_XIR_U8 || element == XR_XIR_U32 || element == XR_XIR_U64 || element == XR_XIR_I64;
+}
+static inline uint32_t xr_xir_fixed_array_element_size(XrXirType element) {
+    return xr_xir_fixed_array_element_admitted(element) ? xr_xir_integer_bits(element) / 8 : 0;
+}
+/* The element type an admitted fixed array stores; Unit when it stores none. */
+XR_FUNC XrXirType xr_xir_fixed_array_element(const XrXirTypes *types, XrXirType type);
+/* Exact byte extent of the one owner; zero for a type without admitted storage. */
+XR_FUNC uint64_t xr_xir_fixed_array_bytes(const XrXirTypes *types, XrXirType type);
+XR_FUNC bool xr_xir_type_is_nullable(const XrXirTypes *types, XrXirType type);
+XR_FUNC XrXirType xr_xir_nullable_element(const XrXirTypes *types, XrXirType type);
+/* Bounded closed class storage capability; grants no access or generic proof. */
+XR_FUNC XrXirStatus xr_xir_compile_class_field_verify(const XrXirCompileContext *compile_context, const XrXirTypes *types, XrXirType type);
+XR_FUNC bool xr_xir_type_is_cell(const XrXirTypes *types, XrXirType type);
+/* This projection requires a completely validated declaration ordinal set.
+ * It conveys no loan, lifetime or executable entry permission. */
+static inline uint32_t xr_xir_declared_parameter_mode(const XrXirTypes *types,
+    XrXirType type,const uint32_t *consumes,uint32_t count,uint32_t parameter) {
+    uint32_t low=0,high=count;
+    while(low<high) {
+        uint32_t middle=low+(high-low)/2;
+        if(consumes[middle]<parameter)low=middle+1;else high=middle;
+    }
+    return low<count&&consumes[low]==parameter?XR_PARAM_MOVE:
+        xr_xir_type_is_cell(types,type)?XR_PARAM_REF:XR_PARAM_READ;
+}
+/* Physical storage validity does not establish the declared mode or authority. */
+static inline bool xr_xir_callable_parameter_storage_valid(const XrXirTypes *types,
+    const XrXirCallableParameter *parameter) {
+    if (!parameter || parameter->escaping > 1u ||
+        (parameter->escaping && (parameter->mode == XR_PARAM_REF ||
+         !xr_xir_callable_signature(types, parameter->type) ||
+         xr_xir_type_is_c_callable(types, parameter->type)))) return false;
+    bool cell = xr_xir_type_is_cell(types, parameter->type);
+    return parameter->mode == XR_PARAM_READ || parameter->mode == XR_PARAM_MOVE ? !cell :
+        parameter->mode == XR_PARAM_REF && cell;
+}
+XR_FUNC bool xr_xir_type_is_nominal(const XrXirTypes *types, XrXirType type);
+/* Classification grants neither descriptor validity nor operation authority. */
+XR_FUNC bool xr_xir_type_is_struct(const XrXirTypes *types, XrXirType type);
+XR_FUNC bool xr_xir_type_is_enum(const XrXirTypes *types, XrXirType type);
+XR_FUNC bool xr_xir_type_is_class(const XrXirTypes *types, XrXirType type);
+XR_FUNC bool xr_xir_type_is_owned(const XrXirTypes *types, XrXirType type);
+XR_FUNC XrXirType xr_xir_cell_element(const XrXirTypes *types, XrXirType type);
+XR_FUNC XrXirType xr_xir_array_element(const XrXirTypes *types, XrXirType type);
+/* The first inner Array in a bounded Array chain ending in the exact leaf. */
+XR_FUNC XrXirType xr_xir_nested_array_element_for_leaf(const XrXirTypes *, XrXirType type, XrXirType leaf);
+XR_FUNC XrXirType xr_xir_nested_i64_array_element(const XrXirTypes *, XrXirType type);
+XR_FUNC uint32_t xr_xir_type_span(const XrXirTypes *types, XrXirType type);
+/* Structural admission precedes declaration-context constraint proofs. */
+XR_FUNC XrXirStatus xr_xir_compile_type_expression_shape(const XrXirCompileContext *compile_context, const XrXirTypes *types, XrXirType type, uint32_t parameter_count);
+XR_FUNC XrXirStatus xr_xir_compile_type_descriptors_verify(const XrXirCompileContext *compile_context, const XrXirTypes *types);
+/* Requires admitted descriptor indexes. Newly substituted fields receive the
+ * visibility and finite inline-layout checks before their owner publishes them. */
+XR_FUNC XrXirStatus xr_xir_compile_nominal_field_graph_verify(
+    const XrXirCompileContext *compile_context, const XrXirTypes *types);
+/* Where the field graph closed a by-value cycle: a nominal declaration on
+ * the cycle and its field that continues it, or UINT32_MAX for both when the
+ * graph failed some other way or holds no cycle. */
+typedef struct XrXirFieldCycle { uint32_t declaration; uint32_t field; } XrXirFieldCycle;
+/* The same check as the field graph verifier, locating a cycle it rejects. */
+XR_FUNC XrXirStatus xr_xir_compile_nominal_field_cycle(const XrXirCompileContext *compile_context,
+    const XrXirTypes *types, XrXirFieldCycle *cycle);
+XR_FUNC XrXirStatus xr_xir_compile_type_substitution_matches(const XrXirCompileContext *compile_context, const XrXirTypes *types, const XrXirType *arguments, uint32_t count, XrXirType expected, XrXirType actual);
+/* Pools share nominal declaration identities; arguments name destination types. */
+XR_FUNC XrXirStatus xr_xir_compile_type_substitution_matches_between(const XrXirCompileContext *compile_context, const XrXirTypes *source_types, const XrXirTypes *types, const XrXirType *arguments, uint32_t count, XrXirType expected, XrXirType actual);
+XR_FUNC XrXirStatus xr_xir_compile_types_structure_verify(const XrXirCompileContext *compile_context, const XrXirTypes *types);
+/* Counts parameter slots in a structurally verified pool, bounded by its context. */
+XR_FUNC XrXirStatus xr_xir_compile_types_parameter_count(const XrXirCompileContext *context,
+    const XrXirTypes *types, uint32_t *output);
+/* Shape only: neither answer proves that a key is Hashable. */
+XR_FUNC bool xr_xir_type_is_map(const XrXirTypes *types, XrXirType type);
+XR_FUNC bool xr_xir_type_is_set(const XrXirTypes *types, XrXirType type);
+XR_FUNC XrXirType xr_xir_map_key(const XrXirTypes *types, XrXirType type);
+XR_FUNC XrXirType xr_xir_map_element(const XrXirTypes *types, XrXirType type);
+XR_FUNC XrXirType xr_xir_set_element(const XrXirTypes *types, XrXirType type);
+/* Snapshot cloning requires successful descriptor-pool verification first.
+ * Control is synchronously borrowed and never enters the result. Failure
+ * releases initialized children and preserves the caller's output. */
+XR_FUNC XrXirStatus xr_xir_compile_types_clone(const XrXirCompileContext *compile_context, const XrXirTypes *types, XrCompileRequestControl *control, XrXirTypes **output);
+XR_FUNC void xr_xir_compile_types_free(XrXirTypes *types);
+#endif // XTY_POOL_H

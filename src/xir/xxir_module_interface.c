@@ -10,11 +10,11 @@
  * Checked owner supplies the admitted signatures and their observable effects.
  */
 #include "xxir_module_interface.h"
-#include "xxir_compile_memory.h"
+#include "../types/xcompile_memory.h"
 #include "xxir_effect_module_export_internal.h"
 #include "xxir_internal.h"
-#include "xxir_receive_control.h"
-#include "xxir_types.h"
+#include "../types/xty_receive_control.h"
+#include "../types/xty_pool.h"
 #include "xxir_value.h"
 #include "base/xsha256.h"
 #include "frontend/parser/xast.h"

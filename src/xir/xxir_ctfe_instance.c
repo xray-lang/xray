@@ -14,8 +14,8 @@
 #include "xxir_ctfe_batch_internal.h"
 #include "xxir_internal.h"
 #include "xxir_checked.h"
-#include "xxir_compile_memory.h"
-#include "xxir_receive_control.h"
+#include "../types/xcompile_memory.h"
+#include "../types/xty_receive_control.h"
 #include <string.h>
 
 struct XirCtfeInstanceResult {

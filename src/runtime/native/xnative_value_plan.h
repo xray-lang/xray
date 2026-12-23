@@ -16,7 +16,7 @@
 #include "shared/xr_param_mode.h"
 #include "xray_native_value_image.h"
 #include "shared/xr_json_arms.h"
-#include "xir/xxir_task_result.h"
+#include "types/xty_task_result.h"
 
 typedef struct XrtValuePlan XrtValuePlan;
 typedef struct XrtValueSlotSpec {

@@ -11,7 +11,7 @@
  *   Canonical Source owns binding semantics. Consumers retain exact owned facts
  *   and reject unavailable evidence without publishing partial edits.
  */
-#include "../../xir/xxir_compile_memory.h"
+#include "../../types/xcompile_memory.h"
 #include "xlsp_source_bindings.h"
 #include "../../api/xsource_paths.h"
 #include "../../api/xsource_authority.h"

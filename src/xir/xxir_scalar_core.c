@@ -11,7 +11,7 @@
  */
 #include "xxir_scalar_core.h"
 #include "xxir_float.h"
-#include "xxir_types.h"
+#include "../types/xty_pool.h"
 #include "xxir_operand_roles.h"
 static XrXirRunStatus core_value_status(XrXirValueStatus status) {
     if (status == XR_XIR_VALUE_OK) return XR_XIR_RUN_OK;

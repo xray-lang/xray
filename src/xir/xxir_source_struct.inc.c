@@ -1,4 +1,4 @@
-#include "xxir_native_opaque.h"
+#include "../types/xty_native_opaque.h"
 #include "../shared/xr_derive_flags.h"
 #include "xxir_internal_storage.h"
 /*

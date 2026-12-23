@@ -1,7 +1,7 @@
 /* xray - Copyright (c) 2026 Xinglei Xu. Licensed under the MIT License. */
 #include "hir/xhir_conditional.h"
 #include "hir/xhir_nullable.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include "xir/xxir_construction.h"
 #include <stdio.h>
 #include <stdlib.h>

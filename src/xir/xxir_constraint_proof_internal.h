@@ -15,7 +15,7 @@
 #define XXIR_CONSTRAINT_PROOF_INTERNAL_H
 #include "xxir_constraint_proof.h"
 #include "xxir_metadata_domain_internal.h"
-#include "xxir_read_scratch.h"
+#include "../types/xcompile_scratch.h"
 struct ConstraintProofMemory;
 /* The request is borrowed only by this stack operation. Legacy queries pass NULL. */
 XR_FUNC XrXirStatus xir_compile_constraints_prove_controlled(const XrXirCompileContext *context,

@@ -10,7 +10,7 @@
 #define XIR_SOURCE_COMPILE_OWNER_H
 #include "base/xmalloc.h"
 #include "base/xhash.h"
-#include "xir/xxir_compile_context.h"
+#include "types/xcompile_context.h"
 #include <string.h>
 typedef struct SourceFixtureCompileAllocation { void *pointer; size_t bytes; } SourceFixtureCompileAllocation;
 static SourceFixtureCompileAllocation *source_fixture_compile_allocations;

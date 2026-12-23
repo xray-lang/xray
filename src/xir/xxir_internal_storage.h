@@ -15,7 +15,7 @@
 #ifndef XXIR_INTERNAL_STORAGE_H
 #define XXIR_INTERNAL_STORAGE_H
 #include <string.h>
-#include "xxir_types.h"
+#include "../types/xty_pool.h"
 #include "../shared/xnative_declaration.h"
 
 static inline const XrInternalStorageType *xir_internal_storage_lookup(const char *module, const char *name) {

@@ -8,9 +8,9 @@
  */
 #ifndef XXIR_NATIVE_CALLABLE_H
 #define XXIR_NATIVE_CALLABLE_H
-#include "xxir_types.h"
+#include "../types/xty_pool.h"
 #include <string.h>
-#include "xxir_nominal.h"
+#include "../types/xty_nominal.h"
 #include "xxir_buffer_storage_auth.h"
 #include "xxir_mem_native.h"
 #include "xxir_task_aggregate_auth.h"

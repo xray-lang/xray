@@ -92,7 +92,7 @@ static XrXirStatus view_root_resolver_create(const XrXirCompileContext *context,
     r->check.reserved+=sizeof(*r);r->check.symbolic_parameters=true;
     r->check.location=(XrXirDiagnostic){XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     if (!r->flags) {
-        status=view_flags_build_mode(context,module->types,&r->flags,true);r->check.flags=r->flags;
+        status=xir_compile_view_static_flags_new(context,module->types,&r->flags);r->check.flags=r->flags;
         if (status==XR_XIR_OK) status=view_root_graph(&r->check,input.control);
     }
     if (status==XR_XIR_OK) status=view_root_walk(&r->check,true,input.control);

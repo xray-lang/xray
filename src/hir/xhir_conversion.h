@@ -13,6 +13,7 @@
  */
 #ifndef XHIR_CONVERSION_H
 #define XHIR_CONVERSION_H
+#include "../xir/xxir.h"
 #include "../xir/xxir_constraint_proof.h"
 #include "../base/xcompile_request.h"
 

@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Declaration facts and instantiated fields have one receiving body owner. */
-#include "../xir/xxir_task_result.h"
+#include "../types/xty_task_result.h"
 static XrXirStatus body_nominal_failure(const char **reason,XrXirStatus status,const char *text) {
     if (reason)
         *reason = text;

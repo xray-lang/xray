@@ -14,7 +14,7 @@
 #ifndef XXIR_POINTER_H
 #define XXIR_POINTER_H
 #include "xxir_type_arena.h"
-#include "xxir_types.h"
+#include "../types/xty_pool.h"
 static inline bool xr_xir_type_is_pointer(const XrXirTypes *types,XrXirType type) {
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
     return node && (node->kind==XR_XIR_TYPE_PTR || node->kind==XR_XIR_TYPE_MUT_PTR) &&

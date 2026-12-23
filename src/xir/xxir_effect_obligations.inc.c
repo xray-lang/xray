@@ -9,7 +9,7 @@
  * KEY CONCEPT:
  *   Known escaping errors and uncertain suspension are separate obligations.
  */
-#include "xxir_constraints.h"
+#include "../types/xty_constraints.h"
 #include "xxir_class_method_internal.h"
 #include "xxir_implementation.h"
 #include "xxir_parallel_obligations.inc.c"

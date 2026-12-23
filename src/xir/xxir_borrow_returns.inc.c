@@ -12,7 +12,7 @@
  *   reads connect the two, and every returned value must repeat that relation.
  */
 #include "xxir_native_callable.h"
-#include "xxir_receive_control.h"
+#include "../types/xty_receive_control.h"
 
 static bool borrow_return_literal(XrXirLiteral literal,const char *text,size_t size) {
     return literal.bytes && literal.length==size && !memcmp(literal.bytes,text,size);

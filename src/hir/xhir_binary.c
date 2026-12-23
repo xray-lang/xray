@@ -7,7 +7,7 @@
  * xhir_binary.c - Complete binary operator checking before emission
  */
 #include "xhir_binary.h"
-#include "../xir/xxir_types.h"
+#include "../types/xty_pool.h"
 #include "../xir/xxir_pointer.h"
 #include "../base/xchecks.h"
 

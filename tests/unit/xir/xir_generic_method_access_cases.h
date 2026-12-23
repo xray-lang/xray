@@ -13,7 +13,7 @@
 #ifndef XIR_GENERIC_METHOD_ACCESS_CASES_H
 #define XIR_GENERIC_METHOD_ACCESS_CASES_H
 #include "xir_construction_fixture.h"
-#include "xir/xxir_nominal.h"
+#include "types/xty_nominal.h"
 static void generic_method_access_cases(void) {
     for (unsigned attack = 0; attack < 8; ++attack) {
         XrXirInstruction init = {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}};

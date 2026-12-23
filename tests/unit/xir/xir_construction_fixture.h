@@ -14,8 +14,8 @@
 #ifndef XIR_CONSTRUCTION_FIXTURE_H
 #define XIR_CONSTRUCTION_FIXTURE_H
 #include "../../../src/xir/xxir_internal.h"
-#include "../../../src/xir/xxir_types.h"
-#include "../../../src/xir/xxir_compile_memory.h"
+#include "../../../src/types/xty_pool.h"
+#include "../../../src/types/xcompile_memory.h"
 #include "../../../src/xir/xxir_source_query_internal.h"
 static inline XrXirStatus xir_fixture_construction(const XrXirCompileContext *context,
     const XrXirTypes *types, XrXirConstruction **output) {

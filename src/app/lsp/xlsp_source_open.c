@@ -2,7 +2,7 @@
 #include "xlsp_source_open.h"
 #include "xlsp_diagnostic_owner.h"
 #include "../../base/xchecks.h"
-#include "../../xir/xxir_compile_memory.h"
+#include "../../types/xcompile_memory.h"
 #include <limits.h>
 #include <string.h>
 struct XlspSourceOpen {

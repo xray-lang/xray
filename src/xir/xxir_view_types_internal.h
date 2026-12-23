@@ -12,7 +12,8 @@
 #ifndef XXIR_VIEW_TYPES_INTERNAL_H
 #define XXIR_VIEW_TYPES_INTERNAL_H
 #include "xxir.h"
-#include "xxir_types.h"
+#include "../types/xty_pool.h"
+#include "../types/xty_view.h"
 #include "xxir_effect_input_internal.h"
 
 /* Diagnostic classification only: an exact constructor is required. A formal,
@@ -28,28 +29,6 @@ static inline bool xir_view_actual_array_cell(const XrXirModule *module,uint32_t
     return array && array->kind==XR_XIR_TYPE_ARRAY && (array->element==XR_XIR_I64 || array->element==XR_XIR_U8);
 }
 
-#define XR_XIR_VIEW_SHARED 1u
-#define XR_XIR_VIEW_MUTABLE 2u
-/* The admitted ascending descriptor DAG is shared by compiler and arena caches.
- * The owned packed table uses the caller's finite metadata ledger. */
-XR_FUNC XrXirStatus xir_compile_view_flags_new(const XrXirCompileContext *context,
-    const XrXirTypes *types, uint8_t **output);
-/* Raw pointers add copyable static demand only. This table is not a runtime
- * view layout, affine grant or scope authority and is never cached in an arena. */
-XR_FUNC XrXirStatus xir_compile_view_static_flags_new(const XrXirCompileContext *context,
-    const XrXirTypes *types,uint8_t **output);
-
-/* Requires an admitted descriptor pool. Tuple and Optional preserve every
- * borrowed leaf; an owned callable's signature is not its capture storage.
- * Output is assigned only after the finite traversal succeeds. */
-XR_FUNC XrXirStatus xr_xir_compile_view_type_flags(const XrXirCompileContext *context,
-    const XrXirTypes *types, XrXirType type, uint32_t *output);
-/* Declared callable parameters exclude physical hidden captures. This returns
- * the parameter of the unique signature candidate, not proof that any returned
- * leaf uses it. Each borrowed input leaf counts, including Tuple and Optional.
- * An ordinary result has the canonical UINT32_MAX candidate. */
-XR_FUNC XrXirStatus xr_xir_compile_view_return_candidate(const XrXirCompileContext *context,
-    const XrXirTypes *types, XrXirType callable, uint32_t *output);
 /* Requires complete ordinary function structure, type and SSA checks. Replays
  * actual signatures, capture bindings and every returned borrowed leaf.
  * This proves input provenance only, never moves, liveness or access authority. */

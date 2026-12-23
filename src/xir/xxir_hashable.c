@@ -1,11 +1,11 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License. */
 #include "xxir_hashable_internal.h"
-#include "xxir_types.h"
-#include "xxir_nominal.h"
-#include "xxir_receive_control.h"
+#include "../types/xty_pool.h"
+#include "../types/xty_nominal.h"
+#include "../types/xty_receive_control.h"
 #include "xxir_constraint_proof_internal.h"
 #include "xxir_effect_contract_internal.h"
-#include "xxir_type_match_internal.h"
+#include "../types/xty_match_internal.h"
 
 typedef struct SignatureIdentity {XrCompileRequestControl *control;uint64_t work;XrXirStatus status;} SignatureIdentity;
 static bool signature_identity_bytes(SignatureIdentity *c,XrXirLiteral a,XrXirLiteral b) {

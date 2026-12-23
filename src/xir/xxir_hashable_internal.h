@@ -3,7 +3,7 @@
 #ifndef XXIR_HASHABLE_INTERNAL_H
 #define XXIR_HASHABLE_INTERNAL_H
 #include "xxir_metadata_domain_internal.h"
-#include "xxir_read_scratch.h"
+#include "../types/xcompile_scratch.h"
 typedef struct XirHashableTargets {
     uint32_t functions[2];
     const XrXirType *arguments;

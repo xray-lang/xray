@@ -8,11 +8,11 @@
  */
 #include "lir_source_fixture.h"
 #include "native_entry_lookup.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include "xir/xxir_comptime_pending_internal.h"
 #include "xir/xxir_construction_internal.h"
 #include "xir/xxir_internal.h"
-#include "xir/xxir_type_description.h"
+#include "types/xty_description.h"
 #include "base/xmalloc.h"
 #include "lir/xlir_lower.h"
 #include "xir/xxir_checked.h"

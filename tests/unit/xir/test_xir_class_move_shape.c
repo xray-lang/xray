@@ -15,7 +15,7 @@
 #include "xir/xxir_construction.h"
 #include "xir/xxir_generic.h"
 #include "xir/xxir_source.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

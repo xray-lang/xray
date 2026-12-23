@@ -13,8 +13,8 @@
  */
 #ifndef XXIR_MEM_NATIVE_H
 #define XXIR_MEM_NATIVE_H
-#include "xxir_types.h"
-#include "xxir_nominal.h"
+#include "../types/xty_pool.h"
+#include "../types/xty_nominal.h"
 #include "../shared/xnative_declaration.h"
 #include <string.h>
 static inline bool xir_mem_native_id(uint32_t id) {

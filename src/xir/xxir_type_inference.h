@@ -11,7 +11,7 @@
  */
 #ifndef XXIR_TYPE_INFERENCE_H
 #define XXIR_TYPE_INFERENCE_H
-#include "xxir_types.h"
+#include "../types/xty_pool.h"
 typedef struct XrXirInferenceState XrXirInferenceState;
 typedef struct XrXirInferencePair { XrXirType formal, actual; } XrXirInferencePair;
 /* One synchronous builder owns the append-only type view. Intern may grow its

@@ -17,7 +17,7 @@
 #include "xir/xxir_atomic.h"
 #include "xir/xxir_type_arena.h"
 #include "xir/xxir_value_internal.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

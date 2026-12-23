@@ -2,7 +2,7 @@
  * A group is a real local producer, never an ordinary Task-shaped permission.
  * Backward CFG witnesses reject use after join and stale aliases across a new
  * execution of the producer; scratch is local to this complete verification. */
-#include "xxir_receive_control.h"
+#include "../types/xty_receive_control.h"
 static XrXirStatus task_scope_origin(const XrXirFunction *function,uint32_t value,
     XrCompileRequestControl *control,uint32_t *origin) {
     *origin=UINT32_MAX;uint32_t steps=0;

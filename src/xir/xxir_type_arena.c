@@ -11,12 +11,12 @@
  *   One charged allocation owns flat nodes and parameters without code leases.
  */
 #include "xxir_type_arena.h"
-#include "xxir_types.h"
+#include "../types/xty_pool.h"
 #include "xxir_value_internal.h"
-#include "xxir_compile_memory.h"
+#include "../types/xcompile_memory.h"
 #include "xxir_type_arena_internal.h"
 #include "xxir_constraint_proof_internal.h"
-#include "xxir_class_hierarchy_internal.h"
+#include "../types/xty_class_hierarchy_internal.h"
 #include "xxir_key.h"
 
 #include "xxir_view_types_internal.h"

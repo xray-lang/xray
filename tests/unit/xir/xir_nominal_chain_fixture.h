@@ -10,7 +10,7 @@
 #define XIR_NOMINAL_CHAIN_FIXTURE_H
 #include "xir_construction_fixture.h"
 #include "xir_checked_fixture.h"
-#include "xir/xxir_nominal.h"
+#include "types/xty_nominal.h"
 #include "xir/xxir_generic.h"
 static XrXirArtifact *nominal_chain_fixture(const XrXirCompileContext *context, uint32_t depth, uint32_t field_count) {
     CHECK(depth && depth <= 160 && field_count && field_count <= 2);

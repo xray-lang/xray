@@ -3,7 +3,7 @@
 #include "xlsp_index_pool.h"
 #include "../../api/xsource_paths.h"
 #include "../../api/xsource_authority.h"
-#include "../../xir/xxir_compile_memory.h"
+#include "../../types/xcompile_memory.h"
 #include "../../module/xmodule_resolver.h"
 #include <limits.h>
 #include <string.h>

@@ -6,7 +6,7 @@
  *
  * xxir_source_checked_ranges.inc.c - Own executable diagnostic ranges for cold libraries
  */
-#include "xxir_type_copy_control.h"
+#include "../types/xty_copy_control.h"
 
 typedef struct SourceCheckedRangeBuilder {
     XirCheckedSourceRange *rows;

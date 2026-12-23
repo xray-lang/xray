@@ -13,7 +13,7 @@
 #define XXIR_OPERAND_ROLES_H
 #include "xxir.h"
 #include "xxir_declarations.h"
-#include "xxir_types.h"
+#include "../types/xty_pool.h"
 
 /* Classification is not permission or publication evidence. */
 static inline bool xr_xir_op_is_scoped_spawn(XrXirOp op) {

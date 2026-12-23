@@ -8,7 +8,7 @@
  */
 #ifndef XIR_LIBRARY_COMPILE_OWNER_H
 #define XIR_LIBRARY_COMPILE_OWNER_H
-#include "xir/xxir_compile_context.h"
+#include "types/xcompile_context.h"
 static inline XrXirStatus library_compile_resource_status(XrCompileResourceStatus status) {
     switch(status) {
     case XR_COMPILE_RESOURCE_OK:return XR_XIR_OK;

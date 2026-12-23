@@ -8,7 +8,7 @@
  */
 #ifndef XIR_ATOMIC_SOURCE_ADMISSION_CASES_H
 #define XIR_ATOMIC_SOURCE_ADMISSION_CASES_H
-#include "xir/xxir_compile_memory.h"
+#include "types/xcompile_memory.h"
 enum { AS_ORDERING=1,AS_ATOMIC=2,AS_CAS=4,AS_ORDINARY_ORDERING=8,AS_ORDINARY_ATOMIC=16,AS_PRIVATE_PERMISSION=32 };
 typedef struct AtomicSourceCase {const char *name,*source;XrXirStatus expected;unsigned query;} AtomicSourceCase;
 static void atomic_source_query(const XrXirSourceView *view,unsigned expected){

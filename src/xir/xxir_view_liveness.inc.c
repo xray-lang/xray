@@ -11,7 +11,7 @@
  */
 #include "xxir_view_liveness_internal.h"
 #include "xxir_view_loan_internal.h"
-#include "xxir_receive_control.h"
+#include "../types/xty_receive_control.h"
 #include "xxir_effect_callback_loan_internal.h"
 #include "../base/xchecks.h"
 #include "xxir_view_loan_transport.inc.c"

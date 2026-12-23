@@ -233,6 +233,7 @@ def anchored_path_regex(clauses: Sequence[str]) -> "re.Pattern[str]":
 # executors diverge, which only t2 checks.
 BACKEND_PATH_CLAUSES = (
     r"src/lir/",
+    r"src/types/",
     r"src/xir/",
     r"src/vm/",
     r"src/runtime/",

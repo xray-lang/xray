@@ -1,5 +1,5 @@
 /* xray - Copyright (c) 2026 Xinglei Xu. Licensed under the MIT License. */
-#include "xir/xxir_compile_memory.h"
+#include "types/xcompile_memory.h"
 #include "app/lsp/xlsp_index_pool.h"
 #include "app/lsp/xlsp_index_scan.h"
 #include "os/os_thread.h"

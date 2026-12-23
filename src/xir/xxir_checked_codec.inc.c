@@ -13,13 +13,13 @@
 #ifndef XXIR_CHECKED_CODEC_INC_C
 #define XXIR_CHECKED_CODEC_INC_C
 #include "xxir_checked.h"
-#include "xxir_compile_memory.h"
-#include "xxir_nominal.h"
-#include "xxir_interface.h"
+#include "../types/xcompile_memory.h"
+#include "../types/xty_nominal.h"
+#include "../types/xty_interface.h"
 #include "xxir_implementation.h"
 #include "xxir_internal.h"
-#include "xxir_lower_control.h"
-#include "xxir_receive_control.h"
+#include "../types/xcompile_span.h"
+#include "../types/xty_receive_control.h"
 #include "../base/xsha256.h"
 
 typedef struct CheckedCursor {

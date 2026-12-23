@@ -13,7 +13,7 @@
 #include "xlir_map.h"
 #include "xlir_pod.h"
 #include "shared/xr_json_arms.h"
-#include "../xir/xxir_task_result.h"
+#include "../types/xty_task_result.h"
 #include "xlir_callable_types.inc.c"
 #include "xlir_record_identity.inc.c"
 

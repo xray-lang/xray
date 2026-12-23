@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License. */
 #include "xir/xxir_construction.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include <inttypes.h>
 
 typedef struct CheckedMathInterface {

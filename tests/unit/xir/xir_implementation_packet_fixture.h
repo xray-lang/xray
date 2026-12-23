@@ -3,7 +3,7 @@
 #define XIR_IMPLEMENTATION_PACKET_FIXTURE_H
 #include "xir_construction_fixture.h"
 #include "xir/xxir_implementation.h"
-#include "xir/xxir_nominal.h"
+#include "types/xty_nominal.h"
 static XrXirStatus implementation_packet_fixture(const XrXirCompileContext *context,XrXirArtifact **output) {
     XrXirType receiver = (XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE, argument = XR_XIR_I64;
     XrXirTypeNode nodes[2] = {0};

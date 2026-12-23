@@ -1,7 +1,7 @@
 /* Finite ordinary union: real Source/HIR/Checked ownership and failure gates. */
-#include "xir/xxir_data_union.h"
-#include "xir/xxir_compile_memory.h"
-#include "xir/xxir_types.h"
+#include "types/xty_data_union.h"
+#include "types/xcompile_memory.h"
+#include "types/xty_pool.h"
 #include "xir/xxir_source.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_value.h"

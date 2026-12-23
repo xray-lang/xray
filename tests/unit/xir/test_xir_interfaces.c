@@ -7,7 +7,7 @@
  * test_xir_interfaces.c - Abstract declaration structure and owned failure paths
  */
 #include "xir_construction_fixture.h"
-#include "xir/xxir_interface.h"
+#include "types/xty_interface.h"
 #include "base/xmalloc.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,9 +32,9 @@ static void counted_free(void *p) { if (p) { CHECK(interface_live); --interface_
 #include "xir_interface_context_owner.h"
 #define xr_malloc(s) counted_malloc(s)
 #define xr_free(p) counted_free(p)
-#include "xir/xxir_interface.c"
-#include "xir/xxir_interface_members.c"
-#include "xir/xxir_constraints.c"
+#include "types/xty_interface.c"
+#include "types/xty_interface_members.c"
+#include "types/xty_constraints.c"
 #include "xir/xxir_constraint_proof.c"
 #include "xir/xxir_implementation.c"
 #include "xir/xxir_implementation_verify.c"

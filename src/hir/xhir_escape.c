@@ -11,13 +11,13 @@
  *   restrictions, while capture edges also check the nested function body.
  */
 #include "xhir_escape.h"
-#include "../xir/xxir_compile_memory.h"
-#include "../xir/xxir_types.h"
+#include "../types/xcompile_memory.h"
+#include "../types/xty_pool.h"
 #include "../xir/xxir_view_types_internal.h"
 #include "../xir/xxir_operand_roles.h"
-#include "../xir/xxir_interface.h"
+#include "../types/xty_interface.h"
 #include "../xir/xxir_channel.h"
-#include "../xir/xxir_receive_control.h"
+#include "../types/xty_receive_control.h"
 #include "../shared/xerror_codes.h"
 #include "../shared/xr_utf8_core.h"
 #include "../base/xhash.h"

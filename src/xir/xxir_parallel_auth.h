@@ -6,7 +6,7 @@
 #ifndef XXIR_PARALLEL_AUTH_H
 #define XXIR_PARALLEL_AUTH_H
 #include "xxir_declarations.h"
-#include "xxir_nominal.h"
+#include "../types/xty_nominal.h"
 #include <string.h>
 
 static inline bool xir_parallel_owned_name(const XrXirModule *module, uint32_t function,

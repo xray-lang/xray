@@ -8,7 +8,7 @@
 #include <string.h>
 #define CHECK(c) do {if(!(c)){fprintf(stderr,"%d: %s\n",__LINE__,#c);exit(1);}}while(0)
 #include "xir_sdk_resource_test.h"
-#include "xir/xxir_compile_memory.h"
+#include "types/xcompile_memory.h"
 #include "lsp_open_json_owner.h"
 typedef struct Example {const char *text,*indent;XrLspPosition position;char trigger;bool spaces;unsigned replaced;} Example;
 static const XrCompileResourceLimits limits={XR_COMPILE_MEMORY_FINITE,UINT64_C(8)*1024*1024,true};

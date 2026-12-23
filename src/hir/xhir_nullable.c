@@ -7,8 +7,8 @@
  * xhir_nullable.c - Nullable expression qualification before Built emission
  */
 #include "xhir_nullable.h"
-#include "../xir/xxir_types.h"
-#include "../xir/xxir_compile_memory.h"
+#include "../types/xty_pool.h"
+#include "../types/xcompile_memory.h"
 #include "../base/xchecks.h"
 
 static XrXirStatus nullable_failure(const char **reason,XrXirStatus status,const char *message) {

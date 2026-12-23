@@ -1,4 +1,4 @@
-#include "xxir_native_opaque.h"
+#include "../types/xty_native_opaque.h"
 /*
  * xray - Lightweight typed scripting with native concurrency
  * https://www.xray-lang.org

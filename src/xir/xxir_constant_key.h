@@ -3,10 +3,10 @@
 #ifndef XXIR_CONSTANT_KEY_H
 #define XXIR_CONSTANT_KEY_H
 #include "xxir_declarations.h"
-#include "xxir_nominal.h"
-#include "xxir_types.h"
+#include "../types/xty_nominal.h"
+#include "../types/xty_pool.h"
 #include "../shared/xr_utf8_core.h"
-#include "xxir_receive_control.h"
+#include "../types/xty_receive_control.h"
 static inline bool xir_constant_key_header(XrXirConstantKey key) {
     if(key.kind==XR_XIR_KEY_STRING)return !key.bits && (!key.string.length || key.string.bytes);
     if(key.string.bytes || key.string.length)return false;

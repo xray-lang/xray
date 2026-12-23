@@ -11,7 +11,7 @@
 #include "xir/xxir_constraint_proof.h"
 #include "xir/xxir_type_inference.h"
 #include "xir/xxir_construction_internal.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

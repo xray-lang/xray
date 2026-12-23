@@ -9,8 +9,8 @@
 #ifndef XIR_CONSTRAINT_PACKET_FIXTURE_H
 #define XIR_CONSTRAINT_PACKET_FIXTURE_H
 #include "xir_construction_fixture.h"
-#include "xir/xxir_constraints.h"
-#include "xir/xxir_nominal.h"
+#include "types/xty_constraints.h"
+#include "types/xty_nominal.h"
 
 static XrXirStatus constraint_packet_fixture(const XrXirCompileContext *context,uint32_t markers,XrXirArtifact **output) {
     XrXirType parameter = (XrXirType)XR_XIR_TYPE_PARAMETER_BASE;

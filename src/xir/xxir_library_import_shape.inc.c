@@ -1,13 +1,13 @@
 /* Private shared Catalog/Source admission subset; common Checked verification runs first. */
 #ifndef XXIR_LIBRARY_IMPORT_SHAPE_INC
 #define XXIR_LIBRARY_IMPORT_SHAPE_INC
-#include "xxir_nominal.h"
-#include "xxir_interface.h"
-#include "xxir_types.h"
+#include "../types/xty_nominal.h"
+#include "../types/xty_interface.h"
+#include "../types/xty_pool.h"
 #include "xxir_stringable_internal.h"
 #include "xxir_construction.h"
 #include "xxir_json_codec_selection.h"
-#include "xxir_json_domain.h"
+#include "../types/xty_json_domain.h"
 #include "xxir_library_governed.inc.c"
 
 static XrXirStatus xir_library_range_text_verify(const XrXirModule *module, uint32_t function);

@@ -11,13 +11,14 @@
  *   Published artifacts do not retain construction buffers or frontend arenas.
  */
 
+#include "xxir_nominal_access.h"
 #include "xxir_internal.h"
 #include "xxir_source_replay_internal.h"
-#include "xxir_compile_memory.h"
-#include "xxir_lower_control.h"
-#include "xxir_receive_control.h"
+#include "../types/xcompile_memory.h"
+#include "../types/xcompile_span.h"
+#include "../types/xty_receive_control.h"
 #include "xxir_generic.h"
-#include "xxir_types.h"
+#include "../types/xty_pool.h"
 #include "xxir_native_callable.h"
 #include "xxir_operand_roles.h"
 #include "../base/xmalloc.h"

@@ -13,11 +13,8 @@
 #ifndef XXIR_DECLARATIONS_H
 #define XXIR_DECLARATIONS_H
 #include "xxir_value.h"
+#include "../types/xty_node.h"
 
-typedef struct XrXirLiteral {
-    const char *bytes;
-    uint32_t length;
-} XrXirLiteral;
 typedef enum XrXirConstantKeyKind { XR_XIR_KEY_DYNAMIC,XR_XIR_KEY_SCALAR,XR_XIR_KEY_STRING,XR_XIR_KEY_ENUM } XrXirConstantKeyKind;
 /* Eligibility comes from checked syntax, independently of optimizer folding.
  * A receiving declaration owner copies the complete String span. */

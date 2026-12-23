@@ -12,8 +12,8 @@
  *   Shape alone never proves their derived formula or permission.
  */
 #include "xxir_generic.h"
-#include "xxir_type_match_internal.h"
-#include "xxir_type_scratch_internal.h"
+#include "../types/xty_match_internal.h"
+#include "../types/xty_scratch_internal.h"
 #include "xxir_constraint_proof_internal.h"
 
 /* A substituted binder belongs to the actual environment. Never and Error

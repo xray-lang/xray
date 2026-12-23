@@ -1,5 +1,5 @@
 /* xray - Copyright (c) 2026 Xinglei Xu. Licensed under the MIT License. */
-#include "xir/xxir_compile_memory.h"
+#include "types/xcompile_memory.h"
 #ifndef LSP_OPEN_DIAGNOSTIC_ROUTING_H
 #define LSP_OPEN_DIAGNOSTIC_ROUTING_H
 static const char routing_bad_type[]=

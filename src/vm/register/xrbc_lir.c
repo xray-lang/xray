@@ -13,7 +13,7 @@
 #include "shared/xr_integer_conversion_core.h"
 #include "shared/xr_text_kernel.h"
 #include "xrbc_lir.h"
-#include "xir/xxir_task_result.h"
+#include "types/xty_task_result.h"
 #include "xrbc_internal.h"
 #include "runtime/native/xnative_execution.h"
 #include "os/os_file_metadata.h"

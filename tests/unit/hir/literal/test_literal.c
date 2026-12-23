@@ -7,7 +7,7 @@
  * test_literal.c - Typed literal facts survive real syntax and owner retirement
  */
 #include "hir/xhir_literal.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include "xir/xxir_construction.h"
 #include "xir/xxir_generic.h"
 #include "frontend/parser/xparse.h"

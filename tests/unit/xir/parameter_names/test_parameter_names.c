@@ -3,7 +3,7 @@
 #include "xir/xxir_source.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_internal.h"
-#include "xir/xxir_compile_memory.h"
+#include "types/xcompile_memory.h"
 #include "xir/xxir_library_catalog.h"
 #include "base/xsha256.h"
 #include "toolchain/xcompiler_session.h"

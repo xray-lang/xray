@@ -17,7 +17,7 @@
 #include "xir/xxir_source.h"
 #include "xir/xxir_source_corpus.h"
 #include "xir/xxir_source_calls.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include "shared/xr_core_intrinsic.h"
 #include <stdio.h>
 #include <stdlib.h>

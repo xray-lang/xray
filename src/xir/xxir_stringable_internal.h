@@ -13,9 +13,9 @@
  */
 #ifndef XXIR_STRINGABLE_INTERNAL_H
 #define XXIR_STRINGABLE_INTERNAL_H
-#include "xxir_interface.h"
-#include "xxir_types.h"
-#include "xxir_receive_control.h"
+#include "../types/xty_interface.h"
+#include "../types/xty_pool.h"
+#include "../types/xty_receive_control.h"
 #include "xxir_prelude_identity.h"
 #include "../shared/xnative_declaration.h"
 #include <string.h>

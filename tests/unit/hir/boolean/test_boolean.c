@@ -7,7 +7,7 @@
  * test_boolean.c - Bool qualifications, request failure and retired typed facts
  */
 #include "hir/xhir_boolean.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include "xir/xxir_construction.h"
 #include "xir/xxir_generic.h"
 #include "frontend/parser/xparse.h"

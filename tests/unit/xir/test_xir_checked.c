@@ -9,6 +9,7 @@
  * KEY CONCEPT:
  *   A valid digest does not confer declaration or execution authority.
  */
+#include "xir/xxir_type_layout.h"
 #include "xir_construction_fixture.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_internal.h"

@@ -13,8 +13,8 @@
 #ifndef XXIR_KEY_H
 #define XXIR_KEY_H
 #include "xxir_value.h"
-#include "xxir_types.h"
-#include "xxir_nominal.h"
+#include "../types/xty_pool.h"
+#include "../types/xty_nominal.h"
 static inline bool xr_xir_key_builtin_type(XrXirType type) {
     return type == XR_XIR_BOOL || type == XR_XIR_STRING || type == XR_XIR_RUNE ||
         xr_xir_type_is_number(type);

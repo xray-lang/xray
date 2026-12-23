@@ -7,7 +7,7 @@
  * fixtures.h - Borrowed programs with independent nominal and interface authority
  */
 #include "../xir_construction_fixture.h"
-#include "xir/xxir_nominal.h"
+#include "types/xty_nominal.h"
 static XrXirStatus generic_built(const XrXirCompileContext *context, XrXirArtifact **output) {
     const XrXirType t = (XrXirType) XR_XIR_TYPE_PARAMETER_BASE;
     const XrXirConstraint sendable = {.markers = XR_XIR_CONSTRAINT_SENDABLE};

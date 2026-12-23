@@ -11,7 +11,7 @@
  *   Canonical authorities decide physical roots. Directory discovery and regular
  *   reads use the original ledger, and editor overlays win before disk reads.
  */
-#include "../../xir/xxir_compile_memory.h"
+#include "../../types/xcompile_memory.h"
 #include "xlsp_source_scope.h"
 #include "xlsp_index_scan.h"
 #include "xlsp_index_pool.h"

@@ -11,7 +11,7 @@
 #include "xir_construction_fixture.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_generic.h"
-#include "xir/xxir_nominal.h"
+#include "types/xty_nominal.h"
 static XrXirArtifact *enum_ops_checked(const XrXirCompileContext *context, unsigned invalid, bool wrong_variant) {
     XrXirNominalVariant variants[] = {{{"Empty",5},0,0},{{"Some",4},0,2}};
     XrXirNominalField fields[] = {{{"value",5},XR_XIR_I64,0},{{"note",4},XR_XIR_STRING,0}};

@@ -10,7 +10,7 @@
  * KEY CONCEPT:
  *   Reject malformed editor positions and publish only complete owned edits.
  */
-#include "xir/xxir_compile_memory.h"
+#include "types/xcompile_memory.h"
 #include "xlsp_on_type.h"
 #include "xlsp_source_on_type.h"
 #include "xlsp_server.h"

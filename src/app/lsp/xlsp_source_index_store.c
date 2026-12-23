@@ -7,7 +7,7 @@
  * xlsp_source_index_store.c - Atomic transfer of immutable syntax index owners
  */
 #include "xlsp_source_index_store.h"
-#include "../../xir/xxir_compile_memory.h"
+#include "../../types/xcompile_memory.h"
 #include <string.h>
 typedef struct StoredIndex {
     XlspSourceIndex *owner;

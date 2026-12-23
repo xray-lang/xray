@@ -3,7 +3,7 @@
 #include "xlsp_source_buffer.h"
 #include <limits.h>
 #include <string.h>
-#include "../../xir/xxir_compile_memory.h"
+#include "../../types/xcompile_memory.h"
 struct XlspSourceRequest {
     XrXirCompileContext context;
     XlspSourceDocument *documents;

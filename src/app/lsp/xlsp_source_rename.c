@@ -19,7 +19,7 @@
 #include "../../toolchain/xcompiler_session.h"
 #include "../../base/xarena.h"
 #include "../../shared/xr_utf8_core.h"
-#include "../../xir/xxir_compile_memory.h"
+#include "../../types/xcompile_memory.h"
 #include <limits.h>
 #include <string.h>
 

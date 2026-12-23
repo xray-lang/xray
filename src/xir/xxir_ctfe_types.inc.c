@@ -12,7 +12,7 @@
  */
 #include "xxir_operand_roles.h"
 #include "xxir_constraint_proof.h"
-#include "xxir_json_domain.h"
+#include "../types/xty_json_domain.h"
 static bool ctfe_slice_u8_type(const XrXirTypes *types,XrXirType type) {
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
     return node && node->kind==XR_XIR_TYPE_SLICE && node->element==XR_XIR_U8;

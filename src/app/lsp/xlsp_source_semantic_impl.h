@@ -2,7 +2,7 @@
 #include "../../frontend/lexer/xlex.h"
 #include "../../toolchain/xcompiler_arena_backing.h"
 #include "../../toolchain/xcompiler_session.h"
-#include "../../xir/xxir_interface.h"
+#include "../../types/xty_interface.h"
 #include "xlsp_source_pattern_facts.h"
 struct XlspSourceTokens {XrCompileResources *resources;XlspSourceToken *items;size_t count,capacity;};
 void xlsp_source_tokens_free(XlspSourceTokens *tokens) {

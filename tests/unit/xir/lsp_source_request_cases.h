@@ -1,7 +1,7 @@
 /* xray - Copyright (c) 2026 Xinglei Xu. Licensed under the MIT License. */
 #ifndef LSP_SOURCE_REQUEST_CASES_H
 #define LSP_SOURCE_REQUEST_CASES_H
-#include "xir/xxir_compile_memory.h"
+#include "types/xcompile_memory.h"
 #include "app/lsp/xlsp_source_request.h"
 static void request_facts(XrJsonValue *json,const char *root_uri,const char *lib_uri,unsigned mode) {
     CHECK(json);

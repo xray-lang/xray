@@ -13,8 +13,8 @@
 
 #include "xxir_internal.h"
 #include "xxir_layout_input_internal.h"
-#include "xxir_compile_memory.h"
-#include "xxir_types.h"
+#include "../types/xcompile_memory.h"
+#include "../types/xty_pool.h"
 #include "xxir_operand_roles.h"
 #include "xxir_value_place.h"
 #include "xxir_view_types_internal.h"

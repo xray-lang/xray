@@ -12,7 +12,7 @@
  */
 #include "xxir_type_inference.h"
 #include "xxir_view_types_internal.h"
-#include "xxir_compile_memory.h"
+#include "../types/xcompile_memory.h"
 #include "../base/xmalloc.h"
 #include <string.h>
 typedef struct InferenceTask {

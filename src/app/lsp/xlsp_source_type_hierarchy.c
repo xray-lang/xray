@@ -7,11 +7,11 @@
  * xlsp_source_type_hierarchy.c - Canonical type identities and owned hierarchy responses
  */
 #include "xlsp_source_type_hierarchy.h"
-#include "../../xir/xxir_interface.h"
+#include "../../types/xty_interface.h"
 #include "../../xir/xxir_implementation.h"
-#include "../../xir/xxir_nominal.h"
+#include "../../types/xty_nominal.h"
 #include "../../shared/xr_utf8_core.h"
-#include "../../xir/xxir_compile_memory.h"
+#include "../../types/xcompile_memory.h"
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>

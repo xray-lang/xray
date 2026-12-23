@@ -8,7 +8,7 @@
  */
 #ifndef XIR_ERROR_FIXTURE_H
 #define XIR_ERROR_FIXTURE_H
-#include "xir/xxir_nominal.h"
+#include "types/xty_nominal.h"
 #include "xir/xxir_type_arena.h"
 #include "xir/xxir_enum.h"
 typedef struct ErrorFixture {

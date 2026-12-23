@@ -6,7 +6,7 @@
  *
  * xxir_interface_access.inc.c - Declaration-owned interface naming authority
  */
-#include "xxir_interface.h"
+#include "../types/xty_interface.h"
 
 static XrXirStatus interface_access_owner(const XrXirDeclarations *declarations,
     XrXirLiteral name, uint32_t *owner) {

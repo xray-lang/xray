@@ -1,4 +1,4 @@
-#include "xxir_native_opaque.h"
+#include "../types/xty_native_opaque.h"
 /* Builtin contract discovery supplies candidate IDs. Common signature and
  * obligation verification supplies their meaning, including conditional bounds. */
 static bool source_hashable_marker(SourceContext *ctx,const XrTypeRef *ref) {

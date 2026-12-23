@@ -10,7 +10,7 @@
  */
 #ifndef XXIR_LIBRARY_GOVERNED_INC
 #define XXIR_LIBRARY_GOVERNED_INC
-#include "xxir_nominal.h"
+#include "../types/xty_nominal.h"
 #include "../shared/xnative_declaration.h"
 /* Callers must first run complete Checked verification with construction.
  * The common native owner authenticates shape, fingerprint and canonical name.

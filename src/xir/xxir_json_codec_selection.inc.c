@@ -8,14 +8,14 @@
  */
 #include "xxir_json_codec_selection.h"
 #include "xxir_constraint_proof_internal.h"
-#include "xxir_compile_memory.h"
+#include "../types/xcompile_memory.h"
 #include "xxir_construction.h"
 #include "xxir_instruction_flow.h"
-#include "xxir_json_domain.h"
-#include "xxir_nominal.h"
+#include "../types/xty_json_domain.h"
+#include "../types/xty_nominal.h"
 #include "xxir_operand_roles.h"
 #include "xxir_prelude_source_internal.h"
-#include "xxir_types.h"
+#include "../types/xty_pool.h"
 
 static bool json_codec_text(XrXirLiteral actual, const char *expected) {
     size_t length = strlen(expected);

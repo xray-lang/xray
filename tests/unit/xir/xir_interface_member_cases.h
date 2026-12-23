@@ -8,7 +8,7 @@
  */
 #ifndef XIR_INTERFACE_MEMBER_CASES_H
 #define XIR_INTERFACE_MEMBER_CASES_H
-#include "xir/xxir_interface_members.h"
+#include "types/xty_interface_members.h"
 
 typedef struct MemberFixture {
     XrXirConstraint constraint;

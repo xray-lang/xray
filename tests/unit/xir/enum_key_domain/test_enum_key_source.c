@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Real Source enum Map proofs retire every failed request and producer. */
 #include "api/xsource_compile.h"
-#include "xir/xxir_compile_memory.h"
+#include "types/xcompile_memory.h"
 #include "base/xcompile_request.h"
 #include <stdio.h>
 #include <stdlib.h>

@@ -11,7 +11,9 @@
  */
 #ifndef XXIR_CONSTRAINT_PROOF_H
 #define XXIR_CONSTRAINT_PROOF_H
-#include "xxir_interface.h"
+#include "xxir.h"
+#include "../types/xty_constraints.h"
+#include "../types/xty_interface.h"
 
 typedef enum XrXirContextKind {
     XR_XIR_CONTEXT_FUNCTION, XR_XIR_CONTEXT_NOMINAL, XR_XIR_CONTEXT_INTERFACE, XR_XIR_CONTEXT_CLOSED,
@@ -45,8 +47,6 @@ typedef struct XrXirConstraintUse {
  * success. Neither query admits a function body or naming access by itself. */
 XR_FUNC XrXirStatus xr_xir_compile_constraints_prove(const XrXirCompileContext *compile_context, const XrXirProofContext *context, const XrXirConstraintUse *use);
 
-/* Structural admission grants no proof authority. */
-XR_FUNC XrXirStatus xr_xir_compile_constraint_structure(const XrXirCompileContext *compile_context, const XrXirTypes *types, XrXirConstraint constraint, uint32_t parameter_count);
 XR_FUNC XrXirStatus xr_xir_compile_type_use_verify(const XrXirCompileContext *compile_context, const XrXirProofContext *context, XrXirType type);
 /* Intrinsic ordinary-value admission, not a user-visible marker. Parameters
  * derive copy/save obligations from this exact binder. This does not promise

@@ -159,7 +159,7 @@ static XrXirStatus view_origin_candidates(
             if (!signature || signature->parameter_count!=module->functions[target].parameter_count-op->args[1])
                 return XR_XIR_BAD_TYPE;
             uint32_t candidate;
-            XrXirStatus status=view_return_candidate(module->types,flags,signature,&candidate);
+            XrXirStatus status=xir_view_return_candidate(module->types,flags,signature,&candidate);
             if (status!=XR_XIR_OK) return status;
             if (candidate>=UINT32_MAX-1u ? candidate!=candidates[target] :
                 candidate+op->args[1]!=candidates[target]) return XR_XIR_BAD_TYPE;
@@ -205,7 +205,7 @@ static XrXirStatus view_origin_call(ViewOriginQuery *q,const XrXirInstruction *o
         const XrXirTypeNode *signature=xr_xir_callable_signature(q->module->types,
             xr_xir_operand_type(q->function,(uint32_t)op->immediate));
         if (!signature) return XR_XIR_BAD_TYPE;
-        XrXirStatus status=view_return_candidate(q->module->types,q->flags,signature,&candidate);
+        XrXirStatus status=xir_view_return_candidate(q->module->types,q->flags,signature,&candidate);
         if (status!=XR_XIR_OK) return status;
         }
     }
@@ -302,7 +302,7 @@ XR_FUNC XrXirStatus xir_compile_view_return_origins_verified(const XrXirCompileC
     const XrXirModule *module=input.module;const XrXirConstruction *construction=input.construction;
     if (!xir_compile_context_valid(context) || !module) return XR_XIR_BAD_STRUCTURE;
     uint8_t *flags=NULL;
-    XrXirStatus status=view_flags_build_mode(context,module->types,&flags,true);
+    XrXirStatus status=xir_compile_view_static_flags_new(context,module->types,&flags);
     if (status==XR_XIR_OK && flags) status=view_origins_verify(context,module,construction,flags,diagnostic,input.control);
     xr_compile_resources_free(flags);return status;
 }

@@ -10,12 +10,12 @@
  *   The snapshot owns facts and strings, never parser or construction state.
  */
 #include "xxir_source_query_internal.h"
-#include "xxir_nominal.h"
-#include "xxir_interface.h"
+#include "../types/xty_nominal.h"
+#include "../types/xty_interface.h"
 #include "xxir_implementation.h"
-#include "xxir_compile_memory.h"
+#include "../types/xcompile_memory.h"
 #include "xxir_internal.h"
-#include "xxir_types.h"
+#include "../types/xty_pool.h"
 #include "../shared/xnative_declaration.h"
 #include "../shared/xr_core_intrinsic.h"
 #include "xxir_constraint_proof.h"

@@ -1200,6 +1200,7 @@ endif()
 add_subdirectory(src/runtime/native)
 add_subdirectory(src/vm/register)
 target_link_libraries(xray PRIVATE xray_compile_resources)
+add_subdirectory(src/types)
 add_subdirectory(src/xir)
 add_subdirectory(src/hir)
 

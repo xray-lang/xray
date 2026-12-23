@@ -11,7 +11,7 @@
  */
 #ifndef XIR_CONSUMER_CONTEXT_OWNER_H
 #define XIR_CONSUMER_CONTEXT_OWNER_H
-#include "xir/xxir_compile_context.h"
+#include "types/xcompile_context.h"
 #ifndef XIR_CONSUMER_COUNTED_RESOURCES
 #include "xir_source_program_compile_owner.h"
 #endif

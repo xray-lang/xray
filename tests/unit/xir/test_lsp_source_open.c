@@ -1,5 +1,5 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License. */
-#include "xir/xxir_compile_memory.h"
+#include "types/xcompile_memory.h"
 #include "app/lsp/xlsp_source_open.h"
 #include "api/xsource_compile.h"
 #include "base/xwindows_utf8.h"

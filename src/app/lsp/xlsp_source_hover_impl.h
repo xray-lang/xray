@@ -1,6 +1,6 @@
 /* Included only by the modern immutable Source/query implementation. */
-#include "../../xir/xxir_nominal.h"
-#include "../../xir/xxir_types.h"
+#include "../../types/xty_nominal.h"
+#include "../../types/xty_pool.h"
 #include "../../shared/xr_param_mode.h"
 
 typedef struct LspHoverBuilder {

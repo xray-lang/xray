@@ -11,8 +11,8 @@
  *   Initialized prefixes release every nested allocation on all failure paths.
  */
 #include "xxir_implementation.h"
-#include "xxir_compile_memory.h"
-#include "xxir_lower_control.h"
+#include "../types/xcompile_memory.h"
+#include "../types/xcompile_span.h"
 #include "../base/xmalloc.h"
 #include <string.h>
 

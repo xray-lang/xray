@@ -12,20 +12,20 @@
  */
 #include "xxir_constraint_proof.h"
 #include "xxir_constraint_proof_internal.h"
-#include "xxir_compile_memory.h"
-#include "xxir_interface_members.h"
-#include "xxir_types.h"
-#include "xxir_type_description.h"
-#include "xxir_task_result.h"
-#include "xxir_type_match_internal.h"
+#include "../types/xcompile_memory.h"
+#include "../types/xty_interface_members.h"
+#include "../types/xty_pool.h"
+#include "../types/xty_description.h"
+#include "../types/xty_task_result.h"
+#include "../types/xty_match_internal.h"
 #include "xxir_view_types_internal.h"
 #include "xxir_key.h"
 #include "xxir_hashable_internal.h"
-#include "xxir_data_union.h"
+#include "../types/xty_data_union.h"
 #include "xxir_effect_contract_internal.h"
-#include "xxir_json_domain.h"
+#include "../types/xty_json_domain.h"
 #include "xxir_implementation.h"
-#include "xxir_nominal.h"
+#include "../types/xty_nominal.h"
 #include "xxir_generic.h"
 #include "xxir_stringable_internal.h"
 #include "../base/xmalloc.h"
@@ -509,40 +509,6 @@ static bool constraint_native_unit(const XrXirTypes *types, XrXirDeclarationCont
     return (native==XR_NATIVE_DECLARATION_RECV && count==1) ||
         (native==XR_NATIVE_DECLARATION_TASK_RESULT && count==2);
 }
-static bool constraint_argument_shape(const XrXirTypes *types, XrXirType type, uint32_t count) {
-    if (type == XR_XIR_UNIT || xr_xir_type_is_cell(types, type)) return false;
-    uint32_t id = (uint32_t)type;
-    if (id >= XR_XIR_TYPE_PARAMETER_BASE && id < XR_XIR_TYPE_PARAMETER_LIMIT)
-        return id - XR_XIR_TYPE_PARAMETER_BASE < count;
-    const XrXirTypeNode *node = xr_xir_type_node(types, type);
-    return node ? node->parameter_span <= count : type == XR_XIR_BOOL || type == XR_XIR_RUNE || xr_xir_type_is_number(type) ||
-        type == XR_XIR_STRING || type == XR_XIR_JSON_VALUE || type == XR_XIR_NEVER || type == XR_XIR_ERROR || type == XR_XIR_BUFFER_STORAGE;
-}
-XrXirStatus xr_xir_compile_constraint_structure(const XrXirCompileContext *compile_context, const XrXirTypes *types, XrXirConstraint constraint, uint32_t count) {
-    if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
-    XrXirCompileContext compile_state = *compile_context;
-    XrXirCompileContext *budget = &compile_state;
-    if (!budget || (!!constraint.interfaces != !!constraint.interface_count)) return XR_XIR_BAD_STRUCTURE;
-    if (constraint.markers & ~XR_XIR_CONSTRAINT_MASK) return XR_XIR_BAD_TYPE;
-    if (!(((uint64_t)constraint.interface_count * sizeof(*constraint.interfaces)) <= SIZE_MAX)) return XR_XIR_BUDGET;
-    const XrXirInterfaceTable *table = types ? types->interfaces : NULL;
-    for (uint32_t i = 0; i < constraint.interface_count; ++i) {
-        const XrXirInterfaceApplication *app = &constraint.interfaces[i];
-        if (!table || !table->declarations || app->declaration >= table->count ||
-            (!!app->arguments != !!app->argument_count)) return XR_XIR_BAD_STRUCTURE;
-        if (app->argument_count != table->declarations[app->declaration].parameter_count) return XR_XIR_BAD_TYPE;
-        if (!(((uint64_t)app->argument_count * sizeof(*app->arguments)) <= SIZE_MAX))
-            return XR_XIR_BUDGET;
-        for (uint32_t a = 0; a < app->argument_count; ++a) {
-            if (!constraint_argument_shape(types, app->arguments[a], count)) return XR_XIR_BAD_TYPE;
-            uint32_t borrowed=0;
-            XrXirStatus status=xr_xir_compile_view_type_flags(budget,types,app->arguments[a],&borrowed);
-            if (status!=XR_XIR_OK) return status;
-            if (borrowed) return XR_XIR_BAD_TYPE;
-        }
-    }
-    return XR_XIR_OK;
-}
 static XrXirStatus constraint_environment(const XirMetadataDomain *module, XrXirDeclarationContext owner,
     XrXirConstraintEnvironment *environment) {
     if (!module || (owner.kind != XR_XIR_CONTEXT_INTERFACE_METHOD && owner.member)) return XR_XIR_BAD_STRUCTURE;
@@ -717,7 +683,7 @@ static XrXirStatus proof_arguments(ConstraintProof *proof, const XirMetadataDoma
             if (status!=XR_XIR_OK) return status;
             continue;
         }
-        if (!constraint_argument_shape(proof->environment.types,arguments[a],proof->environment.parameter_count))
+        if (!xr_xir_constraint_argument_shape(proof->environment.types,arguments[a],proof->environment.parameter_count))
             return XR_XIR_BAD_TYPE;
         uint32_t borrowed=0;
         status=xr_xir_compile_view_type_flags(proof->budget,proof->environment.types,arguments[a],&borrowed);
@@ -759,7 +725,7 @@ static XrXirStatus proof_nominal(ConstraintProof *proof, const XirMetadataDomain
 static XrXirStatus proof_type_task(ConstraintProof *proof, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(proof->environment.types,type);
     if (!node) return type == XR_XIR_UNIT ||
-        constraint_argument_shape(proof->environment.types,type,proof->environment.parameter_count) ? XR_XIR_OK : XR_XIR_BAD_TYPE;
+        xr_xir_constraint_argument_shape(proof->environment.types,type,proof->environment.parameter_count) ? XR_XIR_OK : XR_XIR_BAD_TYPE;
     if (node->parameter_span > proof->environment.parameter_count) return XR_XIR_BAD_TYPE;
     uint32_t index = (uint32_t)type-XR_XIR_CONSTRUCTED_TYPE_BASE;
     XrXirStatus status = XR_XIR_OK;
@@ -861,7 +827,7 @@ static XrXirStatus proof_concrete_closure(ConstraintProof *proof, const Constrai
     return status;
 }
 static XrXirStatus proof_requirement_task(ConstraintProof *proof, const ConstraintObligation *task) {
-    if (!constraint_argument_shape(proof->environment.types,task->subject,proof->environment.parameter_count))
+    if (!xr_xir_constraint_argument_shape(proof->environment.types,task->subject,proof->environment.parameter_count))
         return XR_XIR_BAD_TYPE;
     XrXirStatus status = xr_xir_compile_constraint_structure(proof->budget, task->requirement_types ? task->requirement_types : task->declaration_domain->types, task->requirement, task->argument_count);
     if (status != XR_XIR_OK) return status;
@@ -990,7 +956,7 @@ static XrXirStatus proof_prepare_arguments(ConstraintProof *proof,
         if (result && (fact->markers || fact->interface_count || fact->interfaces)) status = XR_XIR_BAD_TYPE;
         else if (result && use->arguments[a] == XR_XIR_UNIT) continue;
         else if (!constraint_native_unit(use->declaration_domain->types,use->declaration,a,use->argument_count,use->arguments[a]) &&
-            !constraint_argument_shape(proof->environment.types,use->arguments[a],proof->environment.parameter_count))
+            !xr_xir_constraint_argument_shape(proof->environment.types,use->arguments[a],proof->environment.parameter_count))
             status = XR_XIR_BAD_TYPE;
         else {
             uint32_t borrowed=0;
@@ -1081,7 +1047,7 @@ static XrXirStatus metadata_type_storage_prove(const XrXirCompileContext *compil
     XrXirCompileContext *budget = &compile_state;
     ConstraintProof proof = {0};
     XrXirStatus status = proof_begin(&proof,context,budget,NULL,NULL);
-    if (status == XR_XIR_OK && (type == XR_XIR_NEVER || !constraint_argument_shape(proof.environment.types,type,
+    if (status == XR_XIR_OK && (type == XR_XIR_NEVER || !xr_xir_constraint_argument_shape(proof.environment.types,type,
         proof.environment.parameter_count))) status = XR_XIR_BAD_TYPE;
     if (status == XR_XIR_OK) status = proof_type(&proof,type);
     return proof_run(&proof,status);
@@ -1096,7 +1062,7 @@ static XrXirStatus metadata_markers_run(const XrXirCompileContext *compile_conte
     proof.stringable=xir_stringable_read(control);
     if(status==XR_XIR_OK)status=proof.stringable.status;
     if (status != XR_XIR_OK) return proof_run(&proof,status);
-    if (type != XR_XIR_UNIT && !constraint_argument_shape(proof.environment.types,type,proof.environment.parameter_count))
+    if (type != XR_XIR_UNIT && !xr_xir_constraint_argument_shape(proof.environment.types,type,proof.environment.parameter_count))
         return proof_run(&proof,XR_XIR_BAD_TYPE);
     status = proof_type(&proof,type);
     if (status == XR_XIR_OK) status = constraint_markers(&proof.environment,type,markers,budget,proof.read);
@@ -1364,7 +1330,6 @@ static XrXirStatus proof_static_owner(const XrXirProofContext *context, XrXirCom
     const XrXirNominalDeclaration *owner = &module->types->nominals->declarations[identity->nominal_owner-1];
     uint32_t count = owner->parameter_count;
     if (!count) return XR_XIR_OK;
-
 
     bool required = false;
     for (uint32_t a = 0; a < count; ++a)

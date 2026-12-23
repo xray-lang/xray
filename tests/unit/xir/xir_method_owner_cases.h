@@ -12,7 +12,7 @@
 #ifndef XIR_METHOD_OWNER_CASES_H
 #define XIR_METHOD_OWNER_CASES_H
 #include "xir_construction_fixture.h"
-#include "xir/xxir_nominal.h"
+#include "types/xty_nominal.h"
 static void method_owner_cases(void) {
     XrXirConstraint constraints[2] = {{0},{0}};
     XrXirNominalVariant variant = {{"Only",4},0,0};

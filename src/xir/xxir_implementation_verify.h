@@ -12,6 +12,7 @@
  */
 #ifndef XXIR_IMPLEMENTATION_VERIFY_H
 #define XXIR_IMPLEMENTATION_VERIFY_H
+#include "xxir.h"
 #include "xxir_constraint_proof.h"
 #include "xxir_implementation.h"
 typedef struct XrXirWitnessRequest {

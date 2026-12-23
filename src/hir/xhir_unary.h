@@ -12,6 +12,7 @@
  */
 #ifndef XHIR_UNARY_H
 #define XHIR_UNARY_H
+#include "../xir/xxir.h"
 #include "xhir_conversion.h"
 
 typedef enum XrHirUnaryOperator {

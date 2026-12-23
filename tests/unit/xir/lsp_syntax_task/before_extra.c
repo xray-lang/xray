@@ -8,7 +8,7 @@
  *
  * xlsp_extra_handlers.c - Additional LSP handlers
  */
-#include "xir/xxir_compile_memory.h"
+#include "types/xcompile_memory.h"
 
 #include "xlsp_extra_handlers.h"
 #include "xlsp_links.h"

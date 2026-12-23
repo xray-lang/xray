@@ -14,7 +14,7 @@
 #include "xir_construction_fixture.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_generic.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include "xir_error_fixture.h"
 static XrXirArtifact *capture_checked(const XrXirCompileContext *context, bool throwing) {
     XrXirType fn = (XrXirType) 256, t = (XrXirType) XR_XIR_TYPE_PARAMETER_BASE;

@@ -12,7 +12,7 @@
  */
 #include "xxir_comptime_resolve_internal.h"
 #include "xxir_comptime_pending_internal.h"
-#include "xxir_receive_control.h"
+#include "../types/xty_receive_control.h"
 static XrXirStatus resolution_status(XrXirDiagnostic *diagnostic,XrXirStatus status) {
     if (diagnostic) diagnostic->status=status;
     return status;

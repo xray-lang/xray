@@ -2,7 +2,7 @@
 #include "xlsp_source_format.h"
 #include "../../frontend/parser/xparse.h"
 #include "../../shared/xr_utf8_core.h"
-#include "../../xir/xxir_compile_memory.h"
+#include "../../types/xcompile_memory.h"
 #include <limits.h>
 #include <string.h>
 

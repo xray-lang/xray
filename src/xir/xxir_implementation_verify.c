@@ -11,12 +11,12 @@
  *   and declaration precondition has been checked.
  */
 #include "xxir_implementation_verify.h"
-#include "xxir_compile_memory.h"
+#include "../types/xcompile_memory.h"
 #include "xxir_constraint_proof_internal.h"
-#include "xxir_interface_members.h"
-#include "xxir_receive_control.h"
-#include "xxir_types.h"
-#include "xxir_type_match_internal.h"
+#include "../types/xty_interface_members.h"
+#include "../types/xty_receive_control.h"
+#include "../types/xty_pool.h"
+#include "../types/xty_match_internal.h"
 #include "xxir_stringable_internal.h"
 #include "../base/xmalloc.h"
 #include <string.h>

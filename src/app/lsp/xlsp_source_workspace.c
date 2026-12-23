@@ -5,7 +5,7 @@
 #include "xlsp_source_inlay.h"
 #include "../../api/xsource_paths.h"
 #include "../../api/xsource_authority.h"
-#include "../../xir/xxir_compile_memory.h"
+#include "../../types/xcompile_memory.h"
 #include <string.h>
 #include <limits.h>
 #include "xlsp_source_inlay_workspace.inc.c"

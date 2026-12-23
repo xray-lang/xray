@@ -9,7 +9,7 @@
 #ifndef XIR_INTERFACE_CHECKED_CASES_H
 #define XIR_INTERFACE_CHECKED_CASES_H
 #include "xir_construction_fixture.h"
-#include "xir/xxir_interface.h"
+#include "types/xty_interface.h"
 
 static XrXirArtifact *interface_checked_fixture(const XrXirCompileContext *context) {
     XrXirConstraint constraint = {0};

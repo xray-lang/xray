@@ -34,7 +34,7 @@ static void observed_free(void *pointer) {if(pointer){CHECK(live);--live;}xr_fre
 #include "xir/xxir_ctfe.h"
 #include "xir/xxir_error.h"
 #include "xir/xxir_enum.h"
-#include "xir/xxir_compile_memory.h"
+#include "types/xcompile_memory.h"
 #include "toolchain/xcompiler_session.h"
 
 /* Observe unchanged evaluator call sites, never a production hook. Canonical

@@ -9,7 +9,7 @@
  * KEY CONCEPT:
  *   Deep-own display facts without construction or execution authority.
  */
-#include "xxir_types.h"
+#include "../types/xty_pool.h"
 /* Display facts are copied after the semantic/construction owner exists,
  * before publication. A failed attachment leaves that owner unchanged. */
 static bool query_syntax_range(const XrXirSourceView *view,XrXirSourceRange range,bool absent) {

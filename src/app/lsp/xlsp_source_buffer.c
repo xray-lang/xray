@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License. */
 #include "xlsp_source_buffer.h"
 #include "../../shared/xr_utf8_core.h"
-#include "../../xir/xxir_compile_memory.h"
+#include "../../types/xcompile_memory.h"
 #include <limits.h>
 #include <string.h>
 struct XlspSourceBuffer {XrCompileResources *resources;char *text;size_t length;int version,line_count;uint32_t *lines;};

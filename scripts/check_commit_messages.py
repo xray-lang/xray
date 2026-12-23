@@ -31,7 +31,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # A change to any of these is a change to language or runtime behavior.
-CORE_PREFIXES = ("src/xir/", "src/lir/", "src/vm/", "src/runtime/", "src/hir/", "include/")
+CORE_PREFIXES = ("src/types/", "src/xir/", "src/lir/", "src/vm/", "src/runtime/", "src/hir/", "include/")
 MAX_FILES_WITHOUT_BODY = 10
 
 DEFAULT_MERGE = re.compile(

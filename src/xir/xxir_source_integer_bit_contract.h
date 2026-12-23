@@ -11,7 +11,7 @@
 #ifndef XR_XIR_SOURCE_INTEGER_BIT_CONTRACT_H
 #define XR_XIR_SOURCE_INTEGER_BIT_CONTRACT_H
 #include "../shared/xnative_declaration.h"
-#include "xxir_types.h"
+#include "../types/xty_pool.h"
 
 static inline bool source_bits_preserve_type(XrNativeOperation operation) {
     return operation==XR_NATIVE_OPERATION_INTEGER_BYTESWAP ||

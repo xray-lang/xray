@@ -8,7 +8,8 @@
  */
 #ifndef XXIR_RESULT_ACCESS_INTERNAL_H
 #define XXIR_RESULT_ACCESS_INTERNAL_H
-#include "xxir_type_scratch_internal.h"
+#include "xxir_nominal_access.h"
+#include "../types/xty_scratch_internal.h"
 #include "../base/xcompile_request.h"
 
 /* Hints hold row numbers only. Every hit rechecks the current signature,
@@ -20,6 +21,8 @@ typedef struct XirResultAccess {
     uint32_t remaining, rows, hints[16];
 } XirResultAccess;
 
+XR_FUNC XrXirStatus xr_xir_compile_type_access_scratch(const XrXirCompileContext *context,
+    const XrXirModule *module, uint32_t function, XrXirType type, XirTypeScratch *scratch);
 XR_FUNC XrXirStatus xir_nominal_result_access(const XrXirCompileContext *context,
     const XrXirModule *module, uint32_t function, XrXirType type, uint32_t field,
     XrXirNominalAccess access, XirResultAccess *search);

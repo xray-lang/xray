@@ -8,7 +8,7 @@
  */
 #include "xlsp_token_update.h"
 #include "xlsp_source_query.h"
-#include "../../xir/xxir_compile_memory.h"
+#include "../../types/xcompile_memory.h"
 #include <string.h>
 struct XlspTokenUpdate {
     char *uri;

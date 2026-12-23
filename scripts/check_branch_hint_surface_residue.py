@@ -48,7 +48,7 @@ PUBLIC_BINDING_PATTERNS = (
 # owner, so every C file below these roots is scanned. The anchor must exist:
 # if the owner moves, the gate fails instead of scanning an empty tree.
 SOURCE_DISPATCH_ANCHOR = Path("src/xir/xxir_source.c")
-SOURCE_DISPATCH_ROOTS = ("src/hir", "src/xir")
+SOURCE_DISPATCH_ROOTS = ("src/hir", "src/types", "src/xir")
 SOURCE_DISPATCH_RE = re.compile(
     r'\b(?:source_text_same|strcmp)\s*\([^;\n]*["\'](?:likely|unlikely)["\']'
 )

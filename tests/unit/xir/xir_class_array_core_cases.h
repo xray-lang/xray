@@ -14,8 +14,8 @@
 #define XIR_CLASS_ARRAY_CORE_CASES_H
 #include "xir_construction_fixture.h"
 #include "xir/xxir.h"
-#include "xir/xxir_types.h"
-#include "xir/xxir_nominal.h"
+#include "types/xty_pool.h"
+#include "types/xty_nominal.h"
 #include "xir/xxir_generic.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_storage.h"

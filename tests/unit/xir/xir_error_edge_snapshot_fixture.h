@@ -8,7 +8,7 @@
  */
 #ifndef XIR_ERROR_EDGE_SNAPSHOT_FIXTURE_H
 #define XIR_ERROR_EDGE_SNAPSHOT_FIXTURE_H
-#include "xir/xxir_nominal.h"
+#include "types/xty_nominal.h"
 enum { EE_ENUM=256, EE_CELL=257, EE_SCALARS=512, EE_BLOCKS=32, EE_MAX_OPS=576 };
 typedef enum EdgeCase {
     EE_JUMP, EE_BRANCH, EE_FILTER, EE_INVOKE, EE_CLEANUP, EE_CLEANUP_ERROR,

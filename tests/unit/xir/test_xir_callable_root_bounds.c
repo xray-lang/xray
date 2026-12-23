@@ -8,7 +8,7 @@
  */
 #include "xir/xxir_checked.h"
 #include "xir/xxir_effects.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

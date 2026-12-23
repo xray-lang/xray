@@ -15,7 +15,7 @@
 #include "../../base/xjson.h"
 #include "xlsp_utils.h"
 #include "../../base/xmalloc.h"
-#include "../../xir/xxir_compile_memory.h"
+#include "../../types/xcompile_memory.h"
 #include "../../base/xhashmap.h"
 #include "xlsp_stdlib.h"
 #include "xlsp_imports.h"

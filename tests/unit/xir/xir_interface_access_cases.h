@@ -9,7 +9,7 @@
 #ifndef XIR_INTERFACE_ACCESS_CASES_H
 #define XIR_INTERFACE_ACCESS_CASES_H
 #include "xir_construction_fixture.h"
-#include "xir/xxir_nominal.h"
+#include "types/xty_nominal.h"
 
 static void interface_access_cases(void) {
     for (unsigned attack = 0; attack < 11; ++attack) {

@@ -11,7 +11,7 @@
  *   A receiving owner copies complete construction once. Contextual physical
  *   bodies retain that immutable owner without reinterpreting helper IDs.
  */
-#include "xxir_receive_control.h"
+#include "../types/xty_receive_control.h"
 
 typedef struct EffectInputFacts {
     XrCompileResources *resources;

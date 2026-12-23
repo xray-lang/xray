@@ -12,7 +12,7 @@
  */
 #ifndef XXIR_SOURCE_RECEIVE_CONTROL_INC_C
 #define XXIR_SOURCE_RECEIVE_CONTROL_INC_C
-#include "xxir_receive_control.h"
+#include "../types/xty_receive_control.h"
 static bool source_receive_step(SourceContext *ctx,uint32_t *progress) {
     if (ctx->diagnostic.status!=XR_XIR_OK) return false;
     XrXirStatus status=xir_receive_step(ctx->request,progress);

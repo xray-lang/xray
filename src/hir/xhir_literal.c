@@ -7,10 +7,10 @@
  * xhir_literal.c - Exact contextual numeric checking before Built emission
  */
 #include "xhir_literal.h"
-#include "../xir/xxir_types.h"
-#include "../xir/xxir_data_union.h"
+#include "../types/xty_pool.h"
+#include "../types/xty_data_union.h"
 #include "../xir/xxir_float.h"
-#include "../xir/xxir_compile_memory.h"
+#include "../types/xcompile_memory.h"
 #include "../shared/xr_decimal_float.h"
 #include "../base/xchecks.h"
 #include <string.h>

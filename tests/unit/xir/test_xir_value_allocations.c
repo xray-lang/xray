@@ -66,15 +66,18 @@ static void *counted_realloc(void *pointer, size_t size) {
 #define xr_realloc(pointer, size) counted_realloc(pointer, size)
 
 
-#include "xir/xxir_types.c"
-#include "xir/xxir_constraints.c"
+#include "types/xcompile_context.c"
+#include "types/xty_pool.c"
+#include "types/xty_view.c"
+#include "xir/xxir_view_boundary.c"
+#include "types/xty_constraints.c"
 #include "xir/xxir_constraint_proof.c"
 #include "xir/xxir_generic.c"
 #include "xir/xxir_implementation.c"
 #include "xir/xxir_implementation_verify.c"
 #include "xir/xxir_declarations.c"
-#include "xir/xxir_interface.c"
-#include "xir/xxir_interface_members.c"
+#include "types/xty_interface.c"
+#include "types/xty_interface_members.c"
 #include "xir/xxir_type_layout.c"
 #include "xir/xxir_type_arena.c"
 #include "xir/xxir_value.c"

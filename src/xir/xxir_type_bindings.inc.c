@@ -5,7 +5,7 @@
  * explain each selector using an earlier public spelling on a direct edge.
  * The terminal owner is never added to the consumer's module dependencies.
  */
-#include "xxir_interface.h"
+#include "../types/xty_interface.h"
 #include "../base/xhash.h"
 
 bool xr_xir_imports_type(const XrXirDeclarations *scope,uint32_t caller,

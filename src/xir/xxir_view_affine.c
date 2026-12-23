@@ -12,13 +12,13 @@
  *   root lifetime, reborrow permission or executable move implementation.
  */
 #include "xxir_view_types_internal.h"
-#include "xxir_types.h"
+#include "../types/xty_pool.h"
 #include "xxir_native_callable.h"
 #include "xxir_operand_roles.h"
 #include "xxir_instruction_flow.h"
-#include "xxir_compile_memory.h"
+#include "../types/xcompile_memory.h"
 #include "xxir_view_loan_transport_internal.h"
-#include "xxir_receive_control.h"
+#include "../types/xty_receive_control.h"
 #include "../base/xchecks.h"
 
 typedef struct AffineRule { uint8_t operands,edges; } AffineRule;

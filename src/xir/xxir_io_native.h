@@ -13,7 +13,7 @@
 #ifndef XXIR_IO_NATIVE_H
 #define XXIR_IO_NATIVE_H
 #include "xxir_path_prelude.h"
-#include "xxir_types.h"
+#include "../types/xty_pool.h"
 #include "../shared/xnative_declaration.h"
 
 typedef struct XirIoNativeContract {

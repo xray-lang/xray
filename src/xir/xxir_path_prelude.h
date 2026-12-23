@@ -11,7 +11,8 @@
  */
 #ifndef XXIR_PATH_PRELUDE_H
 #define XXIR_PATH_PRELUDE_H
-#include "xxir_nominal.h"
+#include "xxir_declarations.h"
+#include "../types/xty_nominal.h"
 #include "xxir_prelude_source_internal.h"
 #include <stdio.h>
 #include <string.h>

@@ -1,6 +1,6 @@
 /* xray - Copyright (c) 2026 Xinglei Xu. Licensed under the MIT License. */
 #include "app/lsp/xlsp_source_format.h"
-#include "xir/xxir_compile_memory.h"
+#include "types/xcompile_memory.h"
 #include "base/xmalloc.h"
 #include <stdio.h>
 #include <stdlib.h>

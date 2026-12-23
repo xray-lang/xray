@@ -7,7 +7,7 @@
  * xhir_conditional.c - Check both arm types before publishing a result
  */
 #include "xhir_conditional.h"
-#include "../xir/xxir_types.h"
+#include "../types/xty_pool.h"
 
 XR_FUNC XrXirStatus xr_hir_conditional_check(const XrHirConversionContext *context,
     const XrHirConditionalInput *input,XrHirConditional *output,const char **reason) {

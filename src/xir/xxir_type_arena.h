@@ -14,7 +14,7 @@
 #define XXIR_TYPE_ARENA_H
 #include "xxir_value.h"
 #include "xxir_storage.h"
-#include "xxir_compile_context.h"
+#include "../types/xcompile_context.h"
 
 typedef struct XrXirTypes XrXirTypes;
 /* The context owns actual metadata and all validation/copy work. Failures

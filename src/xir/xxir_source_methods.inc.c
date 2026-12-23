@@ -26,7 +26,7 @@ static SourceName *source_method_find(SourceContext *ctx, XrXirType type, const 
     return NULL;
 }
 #include "xxir_source_method_generics.inc.c"
-#include "xxir_native_opaque.h"
+#include "../types/xty_native_opaque.h"
 typedef struct SourceStaticMethod {
     SourceName *method;
     SourceSubstitution substitution;

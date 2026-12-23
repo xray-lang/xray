@@ -13,7 +13,7 @@
  */
 #include "xxir_native_callable.h"
 #include "xxir_operand_roles.h"
-#include "xxir_receive_control.h"
+#include "../types/xty_receive_control.h"
 static const uint8_t buffer_scoped_operands[XR_XIR_OP_COUNT]={0,
 #define XR_XIR_OP(name,stages,result,operands,edges,terminal) operands,
 #include "xxir_ops.def"

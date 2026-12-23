@@ -6,7 +6,7 @@
  *
  * xlsp_index_pool.c - Same-ledger workers and explicit result ownership
  */
-#include "../../xir/xxir_compile_memory.h"
+#include "../../types/xcompile_memory.h"
 #include "xlsp_index_pool.h"
 #include "../../os/os_thread.h"
 #include "../../os/os_fs.h"

@@ -12,7 +12,7 @@
 #include <string.h>
 #define CHECK(c) do {if(!(c)){fprintf(stderr,"%d: %s\n",__LINE__,#c);exit(1);}}while(0)
 #include "../xir_sdk_resource_test.h"
-#include "xir/xxir_compile_memory.h"
+#include "types/xcompile_memory.h"
 static const XrCompileResourceLimits store_limits={XR_COMPILE_MEMORY_FINITE,UINT64_C(268435456),true};
 static XrXirStatus store_build(XrCompileResources *resources,unsigned mode,XlspSourceIndex **out) {
     const char *uris[]={"file:///E:/scope/a.xr","file:///E:/scope/b.xr","file:///E:/scope-neighbor/c.xr","file:///E:/scope/a.xr"};

@@ -13,12 +13,8 @@
 #ifndef XXIR_MAP_H
 #define XXIR_MAP_H
 #include "xxir.h"
+#include "../types/xty_pool.h"
 #include "xxir_value_place.h"
-XR_FUNC bool xr_xir_type_is_map(const XrXirTypes *types, XrXirType type);
-XR_FUNC bool xr_xir_type_is_set(const XrXirTypes *types, XrXirType type);
-XR_FUNC XrXirType xr_xir_map_key(const XrXirTypes *types, XrXirType type);
-XR_FUNC XrXirType xr_xir_map_element(const XrXirTypes *types, XrXirType type);
-XR_FUNC XrXirType xr_xir_set_element(const XrXirTypes *types, XrXirType type);
 /* Outputs start as canonical Unit. Duplicate input keys keep their first key
  * and replace their value. Every operation uses the receiving finite owner. */
 XR_FUNC XrXirValueStatus xr_xir_map_new(XrXirType type, const XrXirValue *keys,

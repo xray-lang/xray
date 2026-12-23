@@ -6,7 +6,7 @@
  *
  * test_alias_spans.c - Real alias tokens survive parser and display owner death
  */
-#include "xir/xxir_compile_memory.h"
+#include "types/xcompile_memory.h"
 #include "app/lsp/xlsp_source_index.h"
 #include "toolchain/xcompiler_session.h"
 #include "frontend/parser/xast_nodes.h"

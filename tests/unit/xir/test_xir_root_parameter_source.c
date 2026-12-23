@@ -6,10 +6,10 @@
  *
  * test_xir_root_parameter_source.c - Source actual bindings through Checked
  */
-#include "xir/xxir_compile_memory.h"
+#include "types/xcompile_memory.h"
 #include "xir/xxir_source.h"
 #include "xir/xxir_effects.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_generic.h"
 #include "xir/xxir_internal.h"

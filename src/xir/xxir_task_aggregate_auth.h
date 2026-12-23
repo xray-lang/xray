@@ -12,7 +12,7 @@
  */
 #ifndef XXIR_TASK_AGGREGATE_AUTH_H
 #define XXIR_TASK_AGGREGATE_AUTH_H
-#include "xxir_types.h"
+#include "../types/xty_pool.h"
 #include "../shared/xnative_declaration.h"
 #include <string.h>
 static inline bool xir_task_aggregate_native(uint32_t id) {

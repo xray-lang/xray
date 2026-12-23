@@ -123,7 +123,7 @@ WINDOWS_CRT_LIBRARIES = (("libcmt.lib", "libvcruntime.lib", "libucrt.lib"),
 WINDOWS_SYSTEM_LIBRARIES = ("kernel32.lib", "bcrypt.lib", "advapi32.lib", "userenv.lib", "ws2_32.lib")
 LIBS = (("src/runtime/native", "xray_native_runtime"), ("src/xir", "xray_xir_scalar"),
         ("src/xir", "xray_xir_declarations"), ("src/xir", "xray_xir_admission"),
-        ("src/base", "xray_compile_resources"))
+        ("src/types", "xray_types"), ("src/base", "xray_compile_resources"))
 ADAPTER = """#include <stdint.h>
 extern {result} xray_lir_entry(void);
 int main(void) {{ (void)xray_lir_entry(); return 0; }}

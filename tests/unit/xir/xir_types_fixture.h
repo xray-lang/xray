@@ -12,7 +12,7 @@
 #ifndef XIR_TYPES_FIXTURE_H
 #define XIR_TYPES_FIXTURE_H
 #include "xir_construction_fixture.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include "xir/xxir_generic.h"
 static XrXirArtifact *callable_fixture(const XrXirCompileContext *context) {
     XrXirType fn0 = (XrXirType) XR_XIR_CONSTRUCTED_TYPE_BASE;

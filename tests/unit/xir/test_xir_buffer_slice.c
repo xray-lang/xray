@@ -17,7 +17,7 @@
 #include "xir/xxir_from_utf8_internal.h"
 #include "xir/xxir_array.h"
 #include "xir/xxir_class.h"
-#include "xir/xxir_nominal.h"
+#include "types/xty_nominal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #define CHECK(c) do {if (!(c)) {fprintf(stderr,"buffer slice %d: %s\n",__LINE__,#c);exit(1);}} while (0)

@@ -10,7 +10,7 @@
  *   Defaults and access modes belong to the static method declaration. The
  *   physical indirect call omits only the receiver held by its real producer.
  */
-#include "../xir/xxir_class_hierarchy_internal.h"
+#include "../types/xty_class_hierarchy_internal.h"
 
 static bool body_class_call_bound(const HirBodySignature *call) {
     return call->declaration.family==XR_HIR_CALL_FUNCTION&&call->declaration.receiver_count==1&&

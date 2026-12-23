@@ -118,7 +118,7 @@ static XrXirStatus view_root_call(ViewRootQuery *q,ViewOriginPair site,const XrX
         } else {
         const XrXirTypeNode *signature=xr_xir_callable_signature(c->module->types,xr_xir_operand_type(body,(uint32_t)op->immediate));
         if (!signature) return XR_XIR_BAD_TYPE;
-        XrXirStatus status=view_return_candidate(c->module->types,c->flags,signature,&candidate);
+        XrXirStatus status=xir_view_return_candidate(c->module->types,c->flags,signature,&candidate);
         if (status!=XR_XIR_OK) return status;
         }
     } else return view_root_emit(q,site,(ViewOriginPair){context.first|1u,context.second},XR_XIR_VIEW_ROOT_UNRESOLVED);
@@ -294,7 +294,7 @@ static XrXirStatus view_roots_check(const XrXirCompileContext *context,XirEffect
     if (!needed) return XR_XIR_OK;
     uint8_t *owned=NULL;
     if (!flags) {
-        status=view_flags_build_mode(context,module->types,&owned,true);
+        status=xir_compile_view_static_flags_new(context,module->types,&owned);
         if (status!=XR_XIR_OK || !owned) return status==XR_XIR_OK ? XR_XIR_BAD_TYPE : status;
         flags=owned;
     }

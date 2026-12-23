@@ -7,7 +7,7 @@
  * test_unary.c - Concrete unary typing, request controls and retired facts
  */
 #include "hir/xhir_unary.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include "xir/xxir_construction.h"
 #include "xir/xxir_generic.h"
 #include "frontend/parser/xparse.h"

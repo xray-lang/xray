@@ -13,7 +13,7 @@
 #ifndef XIR_SOURCE_PROGRAM_COMPILE_OWNER_H
 #define XIR_SOURCE_PROGRAM_COMPILE_OWNER_H
 #include "base/xmalloc.h"
-#include "xir/xxir_compile_context.h"
+#include "types/xcompile_context.h"
 #include "xir/xxir_internal.h"
 #include <string.h>
 typedef struct SourceProgramAllocation { void *pointer; size_t bytes; } SourceProgramAllocation;

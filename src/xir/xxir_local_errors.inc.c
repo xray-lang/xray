@@ -13,7 +13,7 @@
  */
 #include "xxir_local_errors.h"
 #include "xxir_native_callable.h"
-#include "xxir_task_result.h"
+#include "../types/xty_task_result.h"
 
 typedef struct LocalErrorAtom { XrXirType type;uint32_t variant; } LocalErrorAtom;
 /* One verification of one module. Only the module enum prefix is invariant.

@@ -6,9 +6,9 @@
  */
 #ifndef XXIR_TASK_TIMEOUT_TYPE_H
 #define XXIR_TASK_TIMEOUT_TYPE_H
-#include "xxir_nominal.h"
+#include "../types/xty_nominal.h"
 #include "xxir_prelude_identity.h"
-#include "xxir_types.h"
+#include "../types/xty_pool.h"
 #include <string.h>
 
 static inline bool xir_task_timeout_type(const XrXirTypes *types, XrXirType input) {

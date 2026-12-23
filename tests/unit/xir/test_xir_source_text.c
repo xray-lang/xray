@@ -1,5 +1,5 @@
 /* xray - Copyright (c) 2026 Xinglei Xu. Licensed under the MIT License. */
-#include "xir/xxir_compile_memory.h"
+#include "types/xcompile_memory.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_ctfe.h"
 #include "xir/xxir_fixed_array.h"
@@ -13,7 +13,7 @@
 #include "xir/xxir_implementation_verify.h"
 #include "xir/xxir_lexical.h"
 #include "xir/xxir_source_query_internal.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include "xir/xxir_view_types_internal.h"
 #include "xir/xxir_view_roots_internal.h"
 #include "xir/xxir_view_may_owned_internal.h"

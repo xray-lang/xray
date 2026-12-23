@@ -7,7 +7,7 @@
  * xlsp_source_signature.c - Signature help from parser and Checked Source facts
  */
 #include "xlsp_source_signature.h"
-#include "../../xir/xxir_compile_memory.h"
+#include "../../types/xcompile_memory.h"
 #include <limits.h>
 #include <string.h>
 static bool signature_member(XrJsonValue *object,const char *key,XrJsonValue *value) {

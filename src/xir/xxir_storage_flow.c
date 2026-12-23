@@ -12,8 +12,8 @@
  */
 #include "xxir_storage_flow.h"
 #include "xxir_instruction_flow.h"
-#include "xxir_compile_memory.h"
-#include "xxir_receive_control.h"
+#include "../types/xcompile_memory.h"
+#include "../types/xty_receive_control.h"
 #include "xxir_operand_roles.h"
 #include "xxir_declarations.h"
 #include "xxir_value.h"

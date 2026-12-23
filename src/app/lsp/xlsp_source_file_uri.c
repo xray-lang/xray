@@ -8,7 +8,7 @@
  */
 #include "xlsp_source_query.h"
 #include "../../base/xutf8.h"
-#include "../../xir/xxir_compile_memory.h"
+#include "../../types/xcompile_memory.h"
 #include <string.h>
 static XrXirStatus uri_length(const char *text,size_t *length) {
     if(!text)return XR_XIR_BAD_STRUCTURE;

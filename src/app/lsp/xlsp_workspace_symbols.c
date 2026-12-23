@@ -13,7 +13,7 @@
 #include "xlsp_document_store.h"
 #include "xlsp_index_json.h"
 #include "../../base/xchecks.h"
-#include "../../xir/xxir_compile_memory.h"
+#include "../../types/xcompile_memory.h"
 #include <string.h>
 
 typedef struct WorkspaceDisplay {

@@ -2,10 +2,10 @@
 #include "app/lsp/xlsp_source_workspace.h"
 #include "app/lsp/xlsp_source_open.h"
 #include "api/xsource_compile.h"
-#include "xir/xxir_compile_memory.h"
+#include "types/xcompile_memory.h"
 #include "xir/xxir_source_query_internal.h"
 #include "xir/xxir_construction.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include "shared/xr_param_mode.h"
 #include <stdio.h>
 #include <stdlib.h>

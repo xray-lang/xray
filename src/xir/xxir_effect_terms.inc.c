@@ -10,8 +10,8 @@
  *   Verified declaration identities survive substitution without publishing a
  *   new executable descriptor or borrowing storage into the final summary.
  */
-#include "xxir_nominal.h"
-#include "xxir_type_match_internal.h"
+#include "../types/xty_nominal.h"
+#include "../types/xty_match_internal.h"
 #include "../base/xhash.h"
 
 typedef struct EffectTermMemory {

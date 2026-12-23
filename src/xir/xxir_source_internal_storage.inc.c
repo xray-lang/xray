@@ -13,7 +13,7 @@
  *   becomes is final with no fields: the host keeps the body.
  */
 #include "xxir_internal_storage.h"
-#include "xxir_native_opaque.h"
+#include "../types/xty_native_opaque.h"
 static bool source_internal_storage_module(SourceContext *ctx, uint32_t module,
     const XrInternalStorageType *storage) {
     const XrModuleSpec *spec = &ctx->graph->specs[module];

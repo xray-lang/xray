@@ -11,9 +11,9 @@
  *   Published declaration and nominal kinds decide display eligibility, while
  *   resolved reference targets decide counts independently of semantic colors.
  */
-#include "../../xir/xxir_compile_memory.h"
+#include "../../types/xcompile_memory.h"
 #include "xlsp_source_binding_lenses.h"
-#include "../../xir/xxir_types.h"
+#include "../../types/xty_pool.h"
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>

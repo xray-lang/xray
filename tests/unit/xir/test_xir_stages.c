@@ -13,7 +13,7 @@
 
 #include "xir_construction_fixture.h"
 #include "xir/xxir.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include "xir/xxir_generic.h"
 #include "xir/xxir_internal.h"
 #include "xir/xxir_checked.h"

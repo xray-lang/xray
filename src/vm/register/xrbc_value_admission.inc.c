@@ -6,7 +6,7 @@
  *
  * xrbc_value_admission.inc.c - Authentic typed operations and bounded SSA places
  */
-#include "xir/xxir_task_result.h"
+#include "types/xty_task_result.h"
 
 static const XrRbcValueCode *rbc_value_code(const XrRbcModule *module, const XrRbcFunction *function) {
     size_t index = (size_t)(function - module->functions);

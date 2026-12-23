@@ -6,7 +6,7 @@
  *
  * test_call_syntax.c - Exact parser separators survive producer death
  */
-#include "xir/xxir_compile_memory.h"
+#include "types/xcompile_memory.h"
 #include "app/lsp/xlsp_source_syntax.h"
 #include <stdio.h>
 #include <stdlib.h>

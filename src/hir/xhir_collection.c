@@ -7,13 +7,13 @@
  * xhir_collection.c - One exact type and duplicate-key check before emission
  */
 #include "xhir_collection.h"
-#include "../xir/xxir_types.h"
-#include "../xir/xxir_nominal.h"
+#include "../types/xty_pool.h"
+#include "../types/xty_nominal.h"
 #include "../xir/xxir_implementation.h"
 #include "../xir/xxir_declarations.h"
 #include "../xir/xxir_key.h"
 #include "../xir/xxir_constant_key.h"
-#include "../xir/xxir_compile_memory.h"
+#include "../types/xcompile_memory.h"
 #include "../base/xhash.h"
 #include "../shared/xr_utf8_core.h"
 #include <string.h>

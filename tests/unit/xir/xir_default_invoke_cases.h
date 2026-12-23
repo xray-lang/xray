@@ -15,7 +15,7 @@
 #include "xir/xxir_internal.h"
 #include "xir/xxir_declarations.h"
 #include "xir/xxir_generic.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include "xir/xxir_effects.h"
 static void default_invoke_case(unsigned mode,bool generic) {
     XrXirInstruction ret={XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}};

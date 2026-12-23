@@ -10,7 +10,7 @@
 #define XXIR_LIBRARY_PRELUDE_INC
 #include "xxir_library_governed.inc.c"
 #include "xxir_prelude_source_internal.h"
-#include "xxir_interface.h"
+#include "../types/xty_interface.h"
 #include "xxir_implementation.h"
 #include "xxir_stringable_internal.h"
 #include "xxir_task_local_type.h"

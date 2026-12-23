@@ -8,7 +8,7 @@
  */
 #ifndef XXIR_CHANNEL_SELECT_ARM_H
 #define XXIR_CHANNEL_SELECT_ARM_H
-#include "xxir_types.h"
+#include "../types/xty_pool.h"
 
 /* Bare Receiver<T>, (Sender<T>, T), and (Receiver<T>,) are distinct
  * checked operands. Their shape survives serialization without source ASTs. */

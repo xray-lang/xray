@@ -7,8 +7,8 @@
  * xhir_cast.c - Concrete numeric and scalar text conversion qualification
  */
 #include "xhir_cast.h"
-#include "../xir/xxir_types.h"
-#include "../xir/xxir_compile_memory.h"
+#include "../types/xty_pool.h"
+#include "../types/xcompile_memory.h"
 #include "../base/xchecks.h"
 static XrXirStatus cast_failure(const char **reason,XrXirStatus status,const char *message) {
     if (reason)

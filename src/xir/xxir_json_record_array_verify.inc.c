@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Checked record collection readers stage every row before publishing any records. */
-#include "xxir_type_match_internal.h"
+#include "../types/xty_match_internal.h"
 
 typedef struct JsonRecordArrayLoop {
     uint32_t row, step, done, index;

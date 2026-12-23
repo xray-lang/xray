@@ -12,8 +12,8 @@
  */
 #ifndef XIR_GENERIC_METHOD_OWNED_FIXTURE_H
 #define XIR_GENERIC_METHOD_OWNED_FIXTURE_H
-#include "xir/xxir_interface.h"
-#include "xir/xxir_types.h"
+#include "types/xty_interface.h"
+#include "types/xty_pool.h"
 #include <stddef.h>
 typedef struct GenericMethodOwnedFixture {
     XrXirType parent;

@@ -7,7 +7,7 @@
  * test_nullable.c - Nullable type relations, interning and retired Built facts
  */
 #include "hir/xhir_nullable.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include "xir/xxir_construction.h"
 #include "xir/xxir_generic.h"
 #include "frontend/parser/xparse.h"

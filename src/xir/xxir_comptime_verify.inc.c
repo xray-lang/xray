@@ -11,7 +11,7 @@
  *   Only current calls, closed substitutions and private literal providers correspond.
  */
 #include "xxir_constraint_proof.h"
-#include "xxir_type_match_internal.h"
+#include "../types/xty_match_internal.h"
 /* Construction metadata is checked before ordinary instruction validation. */
 static XrXirStatus comptime_body_storage(const XrXirCompileContext *context,const XrXirModule *module) {
     for (uint32_t f=0;f<module->function_count;++f) {

@@ -7,15 +7,15 @@
  * xhir_conversion.c - Complete contextual conversion checking before emission
  */
 #include "xhir_conversion.h"
-#include "../xir/xxir_json_domain.h"
+#include "../types/xty_json_domain.h"
 #include "../xir/xxir_generic.h"
-#include "../xir/xxir_types.h"
-#include "../xir/xxir_data_union.h"
-#include "../xir/xxir_class_hierarchy_internal.h"
+#include "../types/xty_pool.h"
+#include "../types/xty_data_union.h"
+#include "../types/xty_class_hierarchy_internal.h"
 #include "../xir/xxir_implementation.h"
 #include "../xir/xxir_declarations.h"
 #include "../xir/xxir_pointer.h"
-#include "../xir/xxir_compile_memory.h"
+#include "../types/xcompile_memory.h"
 #include "../base/xchecks.h"
 
 static XrXirStatus conversion_failure(const char **reason,XrXirStatus status,const char *message) {

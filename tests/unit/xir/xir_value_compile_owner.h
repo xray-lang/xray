@@ -11,9 +11,10 @@
  */
 #ifndef XIR_VALUE_COMPILE_OWNER_H
 #define XIR_VALUE_COMPILE_OWNER_H
+#include "xir/xxir_type_layout.h"
 #include "base/xmalloc.h"
-#include "xir/xxir_compile_context.h"
-#include "xir/xxir_types.h"
+#include "types/xcompile_context.h"
+#include "types/xty_pool.h"
 #include "xir/xxir_type_arena.h"
 typedef struct ValueCompileBlock { void *pointer; size_t bytes; } ValueCompileBlock;
 static ValueCompileBlock value_compile_blocks[65536];

@@ -8,7 +8,7 @@
  */
 #include "xlsp_source_call_hierarchy.h"
 #include "../../shared/xr_utf8_core.h"
-#include "../../xir/xxir_compile_memory.h"
+#include "../../types/xcompile_memory.h"
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>

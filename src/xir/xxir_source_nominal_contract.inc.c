@@ -1,4 +1,4 @@
-#include "xxir_native_opaque.h"
+#include "../types/xty_native_opaque.h"
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Source emits only the nominal action received by its real construction body. */
 static bool source_hir_nominal_imports(SourceContext *,XrHirNominalImport *,uint32_t);

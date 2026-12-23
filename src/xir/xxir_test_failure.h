@@ -14,9 +14,9 @@
 #ifndef XXIR_TEST_FAILURE_H
 #define XXIR_TEST_FAILURE_H
 
-#include "xxir_nominal.h"
+#include "../types/xty_nominal.h"
 #include "xxir_prelude_identity.h"
-#include "xxir_types.h"
+#include "../types/xty_pool.h"
 #include <string.h>
 
 #define XIR_TEST_FAILURE_NAME "TestFailure"

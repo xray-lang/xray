@@ -2,7 +2,7 @@
 #include "../xir_construction_fixture.h"
 #include "xir/xxir_emit_c.h"
 #include "xir/xxir_generic.h"
-#include "xir/xxir_nominal.h"
+#include "types/xty_nominal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

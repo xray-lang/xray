@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Default declarations are received once; Source installs the scheduled IDs. */
-#include "xxir_native_opaque.h"
+#include "../types/xty_native_opaque.h"
 static bool source_hir_nominal_declarations(SourceContext *ctx) {
     XrHirNominalImport *imports=ctx->nominals.count?source_alloc(ctx,ctx->nominals.count,sizeof(*imports)):NULL;
     if(ctx->nominals.count&&!imports)return false;

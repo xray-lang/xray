@@ -7,8 +7,8 @@
  * xhir_unary.c - Numeric unary checking before mechanical Built emission
  */
 #include "xhir_unary.h"
-#include "../xir/xxir_types.h"
-#include "../xir/xxir_compile_memory.h"
+#include "../types/xty_pool.h"
+#include "../types/xcompile_memory.h"
 #include "../base/xchecks.h"
 
 static XrXirStatus unary_failure(const char **reason,XrXirStatus status,const char *message) {

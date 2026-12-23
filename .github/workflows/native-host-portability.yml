@@ -1055,6 +1055,7 @@ jobs:
             build/src/xir/libxray_xir_scalar.a
             build/src/xir/libxray_xir_admission.a
             build/src/xir/libxray_xir_declarations.a
+            build/src/types/libxray_types.a
             build/src/base/libxray_compile_resources.a
 
   ubsan18:

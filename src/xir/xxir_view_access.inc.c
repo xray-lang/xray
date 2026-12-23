@@ -1025,7 +1025,7 @@ static XrXirStatus view_access_check(const XrXirCompileContext *context,
             kind==XR_XIR_TYPE_PTR || kind==XR_XIR_TYPE_MUT_PTR;
     }
     if (!needed) return XR_XIR_OK;
-    XrXirStatus status=view_types_verify(context,module->types);
+    XrXirStatus status=xir_view_types_verify(context,module->types);
     XirViewRootResolver *resolver=NULL;
     XirEffectInput input={module,cells?cells->construction:NULL,cells?cells->control:NULL};
     if (status==XR_XIR_OK) status=view_root_resolver_create(context,input,true,&resolver,diagnostic);

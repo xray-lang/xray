@@ -8,9 +8,9 @@
 #include "xxir_class_cycles.h"
 #include "xxir_internal.h"
 #include "xxir_native_callable.h"
-#include "xxir_nominal.h"
-#include "xxir_receive_control.h"
-#include "xxir_types.h"
+#include "../types/xty_nominal.h"
+#include "../types/xty_receive_control.h"
+#include "../types/xty_pool.h"
 #include "../shared/xnative_declaration.h"
 
 struct XrXirClassCycles {

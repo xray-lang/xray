@@ -13,7 +13,7 @@
 #ifndef XXIR_CHANNEL_SELECT_SHAPE_H
 #define XXIR_CHANNEL_SELECT_SHAPE_H
 #include "xxir_operand_roles.h"
-#include "xxir_receive_control.h"
+#include "../types/xty_receive_control.h"
 #include "xxir_channel_select_arm.h"
 /* Modes are no fallback, default, and timeout. The final timeout operand is
  * I64; preceding operands own their receive, send, or closed arm. */

@@ -9,8 +9,8 @@
  * KEY CONCEPT:
  *   A matching field shape cannot manufacture class identity or parent authority.
  */
-#include "xir/xxir_nominal.h"
-#include "xir/xxir_class_hierarchy_internal.h"
+#include "types/xty_nominal.h"
+#include "types/xty_class_hierarchy_internal.h"
 #include "base/xresource_limits.h"
 #include <stdio.h>
 #include <stdlib.h>

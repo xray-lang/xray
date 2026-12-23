@@ -11,10 +11,10 @@
  *   independent semantic verification of fully owned data.
  */
 #include "xxir_checked.h"
-#include "xxir_compile_memory.h"
-#include "xxir_nominal.h"
-#include "xxir_types.h"
-#include "xxir_interface.h"
+#include "../types/xcompile_memory.h"
+#include "../types/xty_nominal.h"
+#include "../types/xty_pool.h"
+#include "../types/xty_interface.h"
 #include "xxir_implementation.h"
 #include "xxir_internal.h"
 #include "../base/xmalloc.h"

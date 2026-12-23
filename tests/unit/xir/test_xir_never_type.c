@@ -10,7 +10,7 @@
  *   Error constraints admit Never without inventing a value or storage layout.
  */
 #include "xir/xxir_constraint_proof.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include "base/xcompile_resources.h"
 #include "base/xmalloc.h"
 #include <stdio.h>

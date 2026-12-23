@@ -10,7 +10,7 @@
  * KEY CONCEPT:
  *   Receiving owners copy complete keys and retain no borrowed producer vector.
  */
-#include "xxir_type_match_internal.h"
+#include "../types/xty_match_internal.h"
 XR_FUNC XrXirStatus xir_comptime_key_order(const XrXirComptimeBinding *a,const XrXirComptimeBinding *b,
     int *output,XrCompileRequestControl *control) {
     if (!a || !b || !output || (a->argument_count && !a->arguments) ||

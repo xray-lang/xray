@@ -9,10 +9,11 @@
  * KEY CONCEPT:
  *   Compact storage and compiler frames consume the same physical authority.
  */
-#include "xxir_types.h"
-#include "xxir_compile_memory.h"
+#include "xxir_type_layout.h"
+#include "../types/xty_pool.h"
+#include "../types/xcompile_memory.h"
 #include "xxir_storage.h"
-#include "xxir_data_union.h"
+#include "../types/xty_data_union.h"
 #include "../base/xmalloc.h"
 static XrXirStatus nullable_storage_layout(const XrXirCompileContext *compile_context,
     const XrXirTypes *types, XrXirType type, XrXirLayout *layout);

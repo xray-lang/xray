@@ -12,7 +12,7 @@
  *   before later public-field overwrites or the single wrapper publication.
  */
 #include "xir/xxir_class_stage_internal.h"
-#include "xir/xxir_nominal.h"
+#include "types/xty_nominal.h"
 #include "xir/xxir_implementation.h"
 #include "xir/xxir_generic.h"
 #include "base/xresource_limits.h"

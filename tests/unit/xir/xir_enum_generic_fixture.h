@@ -9,7 +9,7 @@
 #ifndef XIR_ENUM_GENERIC_FIXTURE_H
 #define XIR_ENUM_GENERIC_FIXTURE_H
 #include "xir_construction_fixture.h"
-#include "xir/xxir_nominal.h"
+#include "types/xty_nominal.h"
 #include "xir/xxir_generic.h"
 static XrXirArtifact *enum_generic_checked(const XrXirCompileContext *context, unsigned mode) {
     XrXirType t = (XrXirType)XR_XIR_TYPE_PARAMETER_BASE, concrete = XR_XIR_I64;

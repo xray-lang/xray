@@ -2,7 +2,7 @@
 #include "xlsp_source_syntax.h"
 #include "../../toolchain/xcompiler_arena_backing.h"
 #include "../../base/xarena.h"
-#include "../../xir/xxir_compile_memory.h"
+#include "../../types/xcompile_memory.h"
 #include "../../frontend/parser/xast_nodes.h"
 #include "../../frontend/parser/xast_walk.h"
 #include <limits.h>

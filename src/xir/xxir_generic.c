@@ -9,15 +9,16 @@
  * KEY CONCEPT:
  *   Unknown type arguments retain only the capabilities their declarations prove.
  */
+#include "xxir_nominal_access.h"
 #include "xxir_generic.h"
 #include "xxir_json_codec_selection.h"
-#include "xxir_json_domain.h"
+#include "../types/xty_json_domain.h"
 #include "xxir_metadata_domain_internal.h"
-#include "xxir_compile_memory.h"
-#include "xxir_receive_control.h"
-#include "xxir_types.h"
+#include "../types/xcompile_memory.h"
+#include "../types/xty_receive_control.h"
+#include "../types/xty_pool.h"
 #include "xxir_view_types_internal.h"
-#include "xxir_constraints.h"
+#include "../types/xty_constraints.h"
 #include "xxir_constraint_proof.h"
 #include "xxir_internal.h"
 #include "../base/xmalloc.h"

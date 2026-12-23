@@ -10,7 +10,7 @@
  * KEY CONCEPT: Packet identity and declared owner must match the trusted binding.
  */
 #include "xxir_library_catalog_internal.h"
-#include "xxir_compile_memory.h"
+#include "../types/xcompile_memory.h"
 #include "xxir_effect_contract_internal.h"
 #include "../base/xsha256.h"
 #include "../module/xmodule_identity_internal.h"

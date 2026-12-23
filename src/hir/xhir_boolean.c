@@ -7,7 +7,7 @@
  * xhir_boolean.c - Concrete Bool operands for logical syntax and conditions
  */
 #include "xhir_boolean.h"
-#include "../xir/xxir_compile_memory.h"
+#include "../types/xcompile_memory.h"
 #include "../base/xchecks.h"
 
 static XrXirStatus boolean_failure(const char **reason,XrXirStatus status,const char *message) {

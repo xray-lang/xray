@@ -7,7 +7,7 @@
  * test_cast.c - Explicit numeric and text typing after producer retirement
  */
 #include "hir/xhir_cast.h"
-#include "xir/xxir_types.h"
+#include "types/xty_pool.h"
 #include "xir/xxir_construction.h"
 #include "xir/xxir_generic.h"
 #include "frontend/parser/xparse.h"

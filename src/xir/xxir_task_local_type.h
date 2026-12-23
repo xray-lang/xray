@@ -8,8 +8,8 @@
  */
 #ifndef XXIR_TASK_LOCAL_TYPE_H
 #define XXIR_TASK_LOCAL_TYPE_H
-#include "xxir_types.h"
-#include "xxir_nominal.h"
+#include "../types/xty_pool.h"
+#include "../types/xty_nominal.h"
 #include <string.h>
 #include "xxir_prelude_identity.h"
 static inline bool xir_task_local_key_type(const XrXirTypes *types,XrXirType input) {
