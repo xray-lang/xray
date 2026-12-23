@@ -888,7 +888,7 @@ def run_cold_stringable(args, work, fixtures):
 
     for name, message in (
         ("consumer_no_witness", b"value has no admitted builtin display"),
-        ("consumer_nonsuspending", b"narrow -> toString -> sleep (suspending operation)"),
+        ("consumer_nonsuspending", b"narrow -> toString -> sleep -> __sleep (suspending operation)"),
     ):
         source = namespace / f"{name}.xr"
         shutil.copyfile(fixtures / source.name, source)

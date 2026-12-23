@@ -1191,10 +1191,10 @@ def render_sys_signal(declarations):
     if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
             row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct,
             row.aot_kind, row.link_object, row.vm_binding, row.vm_ifdef, row.define,
-            row.ret, row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind) != (
+            row.ret, row.semantic_intrinsic, row.provider_declaration, row.caps) != (
             '(signal: i64, handler: escaping fn(): ()): bool', '2', 'vv', 'internal', '', '', '',
             'system', 'sys_on_signal', 'xrt_sys_on_signal', True, 'method', '', 'normal', '', '',
-            'value', False, None, (), ''):
+            'value', False, None, ()):
         raise ValueError('Signal registration differs from its complete source contract')
     from stdlibgen import parse_function_signature_shape, function_parameter_type
     fragments, result = parse_function_signature_shape(row.signature)
@@ -1233,9 +1233,9 @@ def render_sys_thread_tokens(declarations):
         if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
                 row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct,
                 row.aot_kind, row.link_object, row.vm_binding, row.vm_ifdef, row.define,
-                row.ret, row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind) != (
+                row.ret, row.semantic_intrinsic, row.provider_declaration, row.caps) != (
                 signature, '1' if parameter else '0', 'v' if parameter else '', 'internal', '', '', '', 'system', vm,
-                'xrt_' + vm, True, 'method', '', 'normal', '', '', 'value', False, None, (), ''):
+                'xrt_' + vm, True, 'method', '', 'normal', '', '', 'value', False, None, ()):
             raise ValueError('Thread token callable differs from its complete source contract: ' + name)
         symbol = 'xr_native_' + identity.lower()
         if parameter:
@@ -1259,11 +1259,11 @@ def render_net_resolver(declarations):
     signature = '(host: string): Array<string>'
     if (row.signature, row.argc, row.arg_spec, row.visibility, row.return_ownership,
         row.layer, row.vm, row.vm_binding, row.aot, row.aot_direct, row.caps, row.effect,
-        row.allocation, row.suspension_kind, row.link_object, row.aot_kind, row.vm_ifdef,
+        row.allocation, row.link_object, row.aot_kind, row.vm_ifdef,
         row.ret, row.semantic_intrinsic, row.provider_declaration) != (
             signature, '1', 's', 'internal', 'fresh', 'runtime', 'net_resolve_all_yieldable',
             'yieldable', 'xrt_net_resolve_all', True, ('coro', 'netpoll'), '',
-            '', '', '', 'method', '', 'value', False, None):
+            '', '', 'method', '', 'value', False, None):
         raise ValueError('Net resolver differs from its governed yieldable declaration')
     return [
         'static const XrNativeParameter xr_native_net_resolve_parameters[] = {',
@@ -1404,10 +1404,10 @@ def render_net_connect(declarations):
         define = 'XRT_ENABLE_TLS' if name in context_args or name in {'__tlsHandshake', '__hasTLS'} else ''
         if (row.signature, row.argc, row.arg_spec, row.visibility, row.return_ownership,
             row.layer, row.vm, row.vm_binding, row.aot, row.aot_direct, row.caps, row.effect,
-            row.allocation, row.suspension_kind, row.link_object, row.aot_kind, row.vm_ifdef,
+            row.allocation, row.link_object, row.aot_kind, row.vm_ifdef,
             row.define, row.ret, row.semantic_intrinsic, row.provider_declaration) != (
                 signature, str(len(params)), arg_spec, 'internal', owner, 'runtime',
-                vm, binding, aot, bool(aot), caps, '', '', '', '', 'method' if aot else '',
+                vm, binding, aot, bool(aot), caps, '', '', '', 'method' if aot else '',
                 vm_ifdef, define, 'value', False, None):
             raise ValueError('Net differs from its governed declaration: ' + name)
         symbol = 'xr_native_' + identity.lower()
@@ -1445,10 +1445,10 @@ def render_sys_dylibs(declarations):
         if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
                 row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct,
                 row.aot_kind, row.link_object, row.vm_binding, row.vm_ifdef, row.define,
-                row.ret, row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind) != (
+                row.ret, row.semantic_intrinsic, row.provider_declaration, row.caps) != (
                 signature, str(len(parameters)), ('p', 'vs', 'v', '')[at],
                 'internal', '', '', 'fresh' if at == 3 else '', 'system', vm, 'xrt_' + vm, True, 'method', '', 'normal', '', '',
-                'value', False, None, (), ''):
+                'value', False, None, ()):
             raise ValueError('Dylib callable differs from its complete source contract: ' + name)
         symbol = 'xr_native_' + identity.lower()
         if parameters:
@@ -1471,9 +1471,9 @@ def render_sys_pin_to_cpu(declarations):
     if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
             row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct,
             row.aot_kind, row.link_object, row.vm_binding, row.vm_ifdef, row.define,
-            row.ret, row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind) != (
+            row.ret, row.semantic_intrinsic, row.provider_declaration, row.caps) != (
             '(cpu: i64): bool', '1', 'v', 'internal', '', '', '', 'system', 'sys_pin_to_cpu',
-            'xrt_sys_pin_to_cpu', True, 'method', '', 'normal', '', '', 'value', False, None, (), ''):
+            'xrt_sys_pin_to_cpu', True, 'method', '', 'normal', '', '', 'value', False, None, ()):
         raise ValueError('CPU callable differs from its complete source contract: __pinToCpu')
     return ['static const XrNativeParameter xr_native_sys_pin_to_cpu_parameters[] = {',
             '    {"cpu", "i64", XR_NATIVE_TERM_I64, false, false, false},', '};',
@@ -1721,6 +1721,9 @@ def native_declarations(root):
                 raise ValueError(where + ': unknown or repeated @native option')
             if 'suspends' in flags and 'ctfe' in flags:
                 raise ValueError(where + ': a constant expression cannot wait')
+            if 'suspends' in flags and not row['result'] and [part[1] for part in parameters] == ['i64'] and \
+                    parameters[0][0] != 'milliseconds':
+                raise ValueError(where + ': a wait for one number is a delay in milliseconds')
             if 'target' in flags:
                 if flags != ['target'] or parameters or row['result'] != 'bool':
                     raise ValueError(where + ': a target fact has no other option and no parameter, and returns bool')

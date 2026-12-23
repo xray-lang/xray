@@ -14,6 +14,7 @@
 #include "runtime/native/xnative_task_record.h"
 #include "runtime/native/xnative_values.h"
 #include "runtime/native/xnative_array_backing.h"
+#include "xray_native_entries.h"
 #include "xray_native_array.h"
 #include "xray_native_channel.h"
 #include "xray_native_place.h"
@@ -1260,6 +1261,7 @@ static void ordinary_worker_resume(void *unused) {
 
 typedef struct IdleMonitorProbe {
     XrtSleepWait sleep;
+    XrtNativeWait parked;
     int64_t ms;
     _Atomic(bool) sleeping;
 } IdleMonitorProbe;
@@ -1295,18 +1297,18 @@ static XrtTaskStep idle_monitor_cancelled(void *context, XrtTaskResult result) {
 
 static void idle_monitor_drop(void *context) {
     IdleMonitorProbe *probe = context;
-    CHECK(probe->sleep.operation && probe->sleep.ready == XRT_TASK_PARKED);
-    xrt_native_sleep_drop(&probe->sleep);
+    CHECK(probe->parked.request && probe->parked.ready == XRT_TASK_PARKED);
+    xrt_native_wait_drop(&probe->parked);
 }
 
 static XrtTaskStep idle_monitor_park_start(void *context, uint32_t role, const int64_t *args, uint32_t count) {
     (void)role; (void)args;
     CHECK(!count);
     IdleMonitorProbe *probe = context;
-    xrt_native_sleep_park_begin(probe->ms,&probe->sleep,1);
-    CHECK(probe->sleep.ready == XRT_TASK_PARKED);
+    xrt_time_sleep(&probe->parked, probe->ms, 1);
+    CHECK(probe->parked.ready == XRT_TASK_PARKED);
     atomic_store_explicit(&probe->sleeping, true, memory_order_release);
-    return (XrtTaskStep){.wait_for=probe->sleep.ready,.resume=idle_monitor_cancelled,
+    return (XrtTaskStep){.wait_for=probe->parked.ready,.resume=idle_monitor_cancelled,
         .frame=probe,.drop_frame=idle_monitor_drop};
 }
 

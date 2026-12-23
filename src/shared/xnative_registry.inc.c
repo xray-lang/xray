@@ -198,4 +198,6 @@ static const XrNativeEntry native_entries[] = {
         .result=XR_NATIVE_VALUE_I64},
     {.symbol="xrt_clock_utc_offset_at", .module="stdlib-module-v1:module=4:time:path=12:time/time.xr", .name="__utcOffsetAt",
         .result=XR_NATIVE_VALUE_I64, .parameter_count=1, .parameters={XR_NATIVE_VALUE_I64}},
+    {.symbol="xrt_time_sleep", .module="stdlib-module-v1:module=4:time:path=12:time/time.xr", .name="__sleep",
+        .flags=XR_NATIVE_ENTRY_SUSPENDS, .result=XR_NATIVE_VALUE_UNIT, .parameter_count=1, .parameters={XR_NATIVE_VALUE_I64}},
 };

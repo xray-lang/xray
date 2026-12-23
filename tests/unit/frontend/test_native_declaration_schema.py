@@ -693,7 +693,8 @@ class NativeEntryDeclarations(unittest.TestCase):
                      accepted.replace('-> i64', '-> i64?'), accepted.replace('x: i64', 'x: string?'), accepted.replace('x: i64', 'x: i64 = 1'),
                      accepted.replace('-> i64', '-> i64 { return x }'), accepted.replace('fn ', 'export fn '),
                      accepted.replace('fn ', '\nfn '), accepted.replace('"xrt_a"', '"xrt_a", pure'),
-                     accepted.replace('"xrt_a"', '"xrt_a", ctfe, ctfe'), accepted.replace('"xrt_a"', '"xrt_a", ctfe, suspends'), accepted.replace('"xrt_a"', '"xrt a"'),
+                     accepted.replace('"xrt_a"', '"xrt_a", ctfe, ctfe'), accepted.replace('"xrt_a"', '"xrt_a", ctfe, suspends'),
+                     '@native("xrt_a", suspends)\nfn __a(x: i64)\n', accepted.replace('"xrt_a"', '"xrt a"'),
                      accepted + accepted.replace('__a', '__b')):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 schema.native_declarations(self.library(text))
@@ -742,7 +743,7 @@ class SignalCallableSchemaTests(unittest.TestCase):
                      ('aot_kind', 'builtin'), ('link_object', 'other'), ('vm_binding', 'yieldable'),
                      ('vm_ifdef', 'OTHER'), ('define', 'OTHER'), ('ret', 'i64'),
                      ('semantic_intrinsic', True), ('provider_declaration', object()),
-                     ('caps', ('task',)), ('suspension_kind', 'task')]
+                     ('caps', ('task',))]
         for field, value in mutations:
             with self.subTest(field=field, value=value), self.assertRaises(ValueError):
                 schema.render_sys_signal([replace(item, **{field: value}) if item is row else item
@@ -781,7 +782,7 @@ class ThreadTokenCallableSchemaTests(unittest.TestCase):
                                  ('vm', 'other'), ('aot', 'other'), ('aot_direct', False), ('aot_kind', 'builtin'),
                                  ('link_object', 'other'), ('vm_binding', 'yieldable'), ('vm_ifdef', 'OTHER'),
                                  ('define', 'OTHER'), ('ret', 'i64'), ('semantic_intrinsic', True),
-                                 ('provider_declaration', object()), ('caps', ('task',)), ('suspension_kind', 'task')]:
+                                 ('provider_declaration', object()), ('caps', ('task',))]:
                 with self.subTest(name=name, field=field), self.assertRaises(ValueError):
                     schema.render_sys_thread_tokens([replace(item, **{field: value}) if item is row else item
                                                      for item in self.declarations])
@@ -817,7 +818,7 @@ class CpuCallableSchemaTests(unittest.TestCase):
                                  ('vm', 'other'), ('aot', 'other'), ('aot_direct', False), ('aot_kind', 'builtin'),
                                  ('link_object', 'other'), ('vm_binding', 'yieldable'), ('vm_ifdef', 'OTHER'),
                                  ('define', 'OTHER'), ('ret', 'i64'), ('semantic_intrinsic', True),
-                                 ('provider_declaration', object()), ('caps', ('task',)), ('suspension_kind', 'task')]:
+                                 ('provider_declaration', object()), ('caps', ('task',))]:
                 with self.subTest(name=name, field=field), self.assertRaises(ValueError):
                     schema.render_sys_pin_to_cpu([replace(item, **{field: value}) if item is row else item
                                                  for item in self.declarations])
@@ -850,7 +851,7 @@ class SysDylibDeclarations(unittest.TestCase):
                 ('return_ownership', 'borrowed'), ('layer', 'core'), ('vm', 'other'), ('aot', 'other'),
                 ('aot_direct', False), ('aot_kind', 'builtin'), ('link_object', 'other'),
                 ('vm_binding', 'yieldable'), ('vm_ifdef', 'OTHER'), ('define', 'OTHER'), ('ret', 'i64'),
-                ('semantic_intrinsic', True), ('caps', ('task',)), ('suspension_kind', 'task'),
+                ('semantic_intrinsic', True), ('caps', ('task',)),
                 ('provider_declaration', object())]
             for key, value in changes:
                 self.assertNotEqual(getattr(row, key), value)

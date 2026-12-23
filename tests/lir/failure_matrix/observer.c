@@ -300,14 +300,14 @@ static uint8_t matrix_checkpoint(uint32_t source) {
     if (matrix_wait_cancelled(source)) return XRT_STATUS_CANCEL;
     return xrt_native_task_checkpoint_status(source);
 }
-#define xrt_native_sleep_park_begin matrix_park_begin
+#define xrt_time_sleep matrix_time_sleep
 #define xrt_native_task_checkpoint_status matrix_checkpoint
 #include "runtime/native/xnative_sleep.c"
 #undef xrt_native_task_checkpoint_status
-#undef xrt_native_sleep_park_begin
+#undef xrt_time_sleep
 
-XRAY_API bool xrt_native_sleep_park_begin(int64_t ms, XrtSleepWait *wait, uint32_t source) {
-    return matrix_wait_cancelled(source) || matrix_park_begin(ms, wait, source);
+XRAY_API void xrt_time_sleep(XrtNativeWait *wait, int64_t milliseconds, uint32_t source) {
+    if (wait->request || !matrix_wait_cancelled(source)) matrix_time_sleep(wait, milliseconds, source);
 }
 
 #include "native_fault.inc.c"

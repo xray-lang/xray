@@ -410,10 +410,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             s->state[v.a] = RBC_TASK_OWNED;
             break;
         }
-        case XR_RBC_TASK_YIELD:
-            break;
-        case XR_RBC_SLEEP:
-            if (!v.b && s->state[v.a] != RBC_BITS) return false;
+        case XR_RBC_TASK_YIELD: case XR_RBC_SLEEP:
             break;
         case XR_RBC_TASK_TRACK:
             if (s->state[v.a] != RBC_TASK_OWNED || s->origin[v.a] || rbc_live_groups(s)) return false;

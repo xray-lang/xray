@@ -3,6 +3,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  */
+#include "xray_native_entries.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_execution.h"
 #include <stdio.h>
@@ -231,11 +232,11 @@ static void parked_sleep_outcomes(Clock *clock, XrtScheduler *scheduler) {
     XrtBillingStats before = xrt_billing_owner_stats(scheduler->billing);
     size_t cached = xrt_sched_meta_held(scheduler);
     size_t live = xrt_sched_live(scheduler);
-    XrtSleepWait token = {0};
+    XrtNativeWait token = {0};
     XrtTaskResult result = {0};
     uint64_t start = clock->now;
     CHECK(!xrt_sched_has_runnable(scheduler));
-    xrt_native_sleep_park_begin(2, &token, 1);
+    xrt_time_sleep(&token, 2, 1);
     XrtBillingStats armed = xrt_billing_owner_stats(scheduler->billing);
     CHECK(token.ready == XRT_TASK_PARKED && xrt_sched_live(scheduler) == live);
     /* One sleep record, charged exactly or from a processor's metadata
@@ -252,22 +253,25 @@ static void parked_sleep_outcomes(Clock *clock, XrtScheduler *scheduler) {
     clock->pending_during_sleep = scheduler;
     OK(xrt_sched_await(scheduler, token.ready, &result));
     clock->pending_during_sleep = NULL;
-    xrt_native_sleep_finish(&token, 1);
+    xrt_native_wait_resume(&token, result);
+    xrt_time_sleep(&token, 0, 1);
     CHECK(!token.ready && clock->now == start + 2 * MS && !xrt_sched_has_runnable(scheduler));
 
-    CHECK(!xrt_native_sleep_park_begin(8, &token, 1));
+    xrt_time_sleep(&token, 8, 1);
+    CHECK(token.ready);
     xrt_billing_owner_fail_after(scheduler->billing, 0);
-    VM_FATAL(xrt_native_sleep_spill(64,&token,1), SLEEP_OOM);
-    xrt_native_sleep_drop(&token);
+    VM_FATAL(xrt_native_wait_spill(64,&token,1), SLEEP_OOM);
+    xrt_native_wait_drop(&token);
     xrt_billing_owner_fail_after(scheduler->billing, SIZE_MAX);
     CHECK(!token.ready && !xrt_sched_timer_pending(scheduler));
 
     clock->now = 0;
-    VM_FATAL(xrt_native_sleep_park_begin(8, &token, 1), SLEEP_CLOCK);
+    VM_FATAL(xrt_time_sleep(&token, 8, 1), SLEEP_CLOCK);
     clock->now = start + 2 * MS;
-    xrt_native_sleep_park_begin(2, &token, 1);
+    xrt_time_sleep(&token, 2, 1);
     OK(xrt_sched_await(scheduler, token.ready, &result));
-    xrt_native_sleep_finish(&token, 1);
+    xrt_native_wait_resume(&token, result);
+    xrt_time_sleep(&token, 0, 1);
     CHECK(clock->now == start + 4 * MS);
     XrtBillingStats after = xrt_billing_owner_stats(scheduler->billing);
     CHECK(xrt_sched_live(scheduler) == live && after.bytes - xrt_sched_meta_held(scheduler) == before.bytes - cached &&
@@ -351,13 +355,13 @@ static XrtTaskStep timeout_value(void *context) {
 
 typedef struct TimeoutInput {
     Clock *clock;
-    XrtSleepWait wait;
+    XrtNativeWait wait;
     bool cancelled;
 } TimeoutInput;
 
 static void timeout_input_drop(void *context) {
     TimeoutInput *input = context;
-    xrt_native_sleep_drop(&input->wait);
+    xrt_native_wait_drop(&input->wait);
 }
 
 static XrtTaskStep timeout_input_resume(void *context, XrtTaskResult dependency) {
@@ -366,14 +370,15 @@ static XrtTaskStep timeout_input_resume(void *context, XrtTaskResult dependency)
         input->cancelled = true;
         return (XrtTaskStep){.result=dependency};
     }
-    xrt_native_sleep_finish(&input->wait,1);
+    xrt_native_wait_resume(&input->wait, dependency);
+    xrt_time_sleep(&input->wait, 0, 1);
     return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE,.value=42}};
 }
 
 static XrtTaskStep timeout_input_start(void *context) {
     TimeoutInput *input = context;
     input->clock->now += 20 * MS;
-    xrt_native_sleep_park_begin(4,&input->wait,1);
+    xrt_time_sleep(&input->wait, 4, 1);
     return (XrtTaskStep){.wait_for=input->wait.ready,.resume=timeout_input_resume,
         .frame=input,.drop_frame=timeout_input_drop};
 }

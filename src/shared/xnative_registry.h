@@ -73,4 +73,8 @@ XR_FUNC uint32_t xr_native_entry_declaration(const char *module, size_t module_l
 /* Whether every call is written where it is used, because the operation has a
  * managed value or can suspend. The others are ordinary external functions. */
 XR_FUNC bool xr_native_entry_direct(const XrNativeEntry *entry);
+/* Whether the operation only lets time pass: it waits, takes one number of
+ * milliseconds and answers nothing. Such a wait ends at the deadline of a
+ * test at the latest. */
+XR_FUNC bool xr_native_entry_delay(const XrNativeEntry *entry);
 #endif // XNATIVE_REGISTRY_H

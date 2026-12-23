@@ -367,6 +367,10 @@ static bool rbc_call_native_entry(uint32_t id, XrRbcRegister *window, uint64_t l
         if (window[2].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_clock_utc_offset_at(xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
         return true;
+    case 1123:
+        if (window[2].bits > locations) return false;
+        xrt_time_sleep(wait, xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
+        return true;
     default: return false;
     }
 }

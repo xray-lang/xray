@@ -225,7 +225,7 @@ def main() -> None:
             ("nosuspend_await", b"declared no_suspend function may suspend"),
             ("nosuspend_iterator_parameter_nth", b"Reason nth (suspending operation)"),
             ("nosuspend_generator_nth", b"Reason nth (suspending operation)"),
-            ("nosuspend_string_runes_timer", b"nth -> sleep (suspending operation)"),
+            ("nosuspend_string_runes_timer", b"nth -> sleep -> __sleep (suspending operation)"),
             ("nosuspend_fixed_callable", b"declared no_suspend function may suspend"),
             ("nosuspend_chain", b"entry -> bridge -> leaf (suspending operation)"),
             ("nosuspend_callable_chain", b"forward (unqualified callable)"),

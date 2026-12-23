@@ -35,9 +35,6 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
     uint32_t op = xr_rbc_word_op(word), a = (word >> 8) & 255, b = (word >> 16) & 255, c = word >> 24;
     bool writes = false;
     switch (op) {
-    case XR_RBC_SLEEP:
-        if (!b) xr_rbc_entry_read(state, a);
-        break;
     case XR_RBC_MODULE_BEGIN: case XR_RBC_MODULE_READY: case XR_RBC_STATE_PUBLISH:
         xr_rbc_entry_read(state, a);
         break;
@@ -138,7 +135,7 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
     case XR_RBC_THREAD_DONE:
         xr_rbc_entry_read(state, b); writes = true; break;
     case XR_RBC_TASK_TRACK: case XR_RBC_CANCEL_UNMASK: xr_rbc_entry_read(state, a); break;
-    case XR_RBC_TASK_YIELD: case XR_RBC_TEST_DEADLINE:
+    case XR_RBC_SLEEP: case XR_RBC_TASK_YIELD: case XR_RBC_TEST_DEADLINE:
     case XR_RBC_REPLACED_ERROR_LEAVE:
     case XR_RBC_CANCEL_MARK: case XR_RBC_CANCEL_CLEAR: case XR_RBC_FAIL_RETURN:
     case XR_RBC_UNWIND_BEGIN: case XR_RBC_UNWIND_CONTINUE: case XR_RBC_UNWIND_END:

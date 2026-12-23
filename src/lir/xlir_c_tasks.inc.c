@@ -2454,18 +2454,11 @@ static void c_native_wait_instruction(LirC *c, const XrLirInstructionView *v, ui
     c_text(c, "    }\n");
 }
 
-/* A sleep that fails leaves: on its failure edge, if it has one. */
+/* A yield that fails leaves: on its failure edge, if it has one. */
 static void c_sleep_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     ++c->task_pc;
-    c_text(c, "    { XrtSleepWait pending = {0};\n      if (");
-    if (v->operand_count) {
-        c_text(c, "xrt_native_sleep_park_begin(");
-        c_value(c, v->operands[0]);
-        c_text(c, ", ");
-    } else {
-        c_text(c, v->bits ? "xrt_native_checkpoint_begin(" : "xrt_native_yield_begin(");
-    }
-    c_format(c, "&pending, %" PRIu32 ")) {\n", site);
+    c_format(c, "    { XrtSleepWait pending = {0};\n      if (%s(&pending, %" PRIu32 ")) {\n",
+        v->bits ? "xrt_native_checkpoint_begin" : "xrt_native_yield_begin", site);
     c_leave_pending(c, "        ");
     c_format(c, "      }\n      if (!pending.ready) goto xrl_sleep_done%" PRIu32 ";\n", c->task_pc);
     c_task_park_leaf(c, site, "pending", "sleep", "xrt_native_sleep_spill", "xrt_native_task_cancel_masked()", false);

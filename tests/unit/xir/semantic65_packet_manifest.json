@@ -138,7 +138,6 @@
     "NULLABLE_SOME",
     "CLOCK_NANOS",
     "UTC_OFFSET_AT",
-    "TIMER_AFTER_MS",
     "TO_STRING",
     "OBJECT_PLACE",
     "ARRAY_REPEAT",

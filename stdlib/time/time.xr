@@ -61,6 +61,10 @@ export fn localOffset(at: i64) -> i64 {
     return __utcOffsetAt(at / MILLIS_PER_SECOND - before) * MILLIS_PER_SECOND
 }
 
+// Parks the calling task. Zero or less returns at once.
+@native("xrt_time_sleep", suspends)
+fn __sleep(milliseconds: i64)
+
 // Suspend the current coroutine for at least this long. Zero and negative
 // return at once, so the time left until a deadline can be passed as it is.
 export fn sleep(ms: i64) {

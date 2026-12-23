@@ -102,6 +102,7 @@ XRAY_API int64_t xrt_clock_realtime_nanos(uint32_t source_id);
 XRAY_API int64_t xrt_clock_monotonic_nanos(uint32_t source_id);
 XRAY_API int64_t xrt_clock_process_cpu_nanos(uint32_t source_id);
 XRAY_API int64_t xrt_clock_utc_offset_at(int64_t seconds, uint32_t source_id);
+XRAY_API void xrt_time_sleep(struct XrtNativeWait *wait, int64_t milliseconds, uint32_t source_id);
 #ifdef __cplusplus
 }
 #endif

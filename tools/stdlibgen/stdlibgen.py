@@ -103,7 +103,6 @@ class StdlibEntry:
     return_ownership: str
     semantic_intrinsic: bool
     caps: tuple[str, ...]
-    suspension_kind: str = ""
     provider_declaration: ProviderDeclaration | None = None
     source_path: str = ""
 
@@ -1270,44 +1269,15 @@ def parse_def_metadata(
                 signature_return,
                 f"{path}:{line_no}: {current_module}.{current_name}",
             )
-            suspension_kind = str(props.get("suspension_kind", ""))
             effect = str(props.get("effect", ""))
             if provider_declaration and provider_declaration.logical.error == "none":
                 if effect and effect != "nothrow":
                     raise SystemExit(f"{current_module}.{current_name}: provider error contract contradicts effect")
                 effect = "nothrow"
-            if provider_declaration and (visibility != "internal" or semantic_intrinsic
-                                         or suspension_kind):
+            if provider_declaration and (visibility != "internal" or semantic_intrinsic):
                 raise SystemExit(
                     f"{path}:{line_no}: {current_module}.{current_name} provider operation "
                     "requires one private semantic owner"
-                )
-            if suspension_kind not in {"", "timer-after-ms"}:
-                raise SystemExit(
-                    f"{path}:{line_no}: {current_module}.{current_name} has unsupported "
-                    f"suspension_kind: {suspension_kind}"
-                )
-            if suspension_kind and (
-                visibility != "internal"
-                or signature_return != "()"
-                or len(signature_params) != 1
-                or function_parameter_type(
-                    signature_params[0],
-                    f"{current_module}.{current_name} suspension parameter",
-                ) != "i64"
-                or argc_raw != "1"
-                or arg_spec != "v"
-                or aot_direct
-                or vm_binding != "yieldable"
-                or set(caps) != {"coro", "timer"}
-                or provider_declaration
-                or return_ownership
-                or semantic_intrinsic
-                or effect != "nothrow"
-            ):
-                raise SystemExit(
-                    f"{path}:{line_no}: {current_module}.{current_name} suspension request "
-                    "must use the internal yieldable void(i64) runtime shape"
                 )
 
             entries.append(
@@ -1336,7 +1306,6 @@ def parse_def_metadata(
                     semantic_intrinsic=semantic_intrinsic,
                     caps=caps,
                     provider_declaration=provider_declaration,
-                    suspension_kind=suspension_kind,
                     source_path=path.relative_to(root).as_posix(),
                 )
             )

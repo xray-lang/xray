@@ -7,6 +7,7 @@
 #include "xnative_execution.h"
 #include "xnative_status.h"
 #include "xnative_task_record.h"
+#include "xray_native_entries.h"
 #include "xray_native_values.h"
 #include "base/xchecks.h"
 
@@ -27,6 +28,8 @@ typedef struct XrtSleepOperation {
     bool cancelled;
     bool locked;
     XrtTimerEvent event;
+    /* What woke the task that sleeps. */
+    XrtTaskResult wake;
 } XrtSleepOperation;
 
 static void sleep_wake(void *context, XrtTimerEvent event) {
@@ -209,8 +212,31 @@ XRAY_API bool xrt_native_sleep_begin(int64_t ms, XrtSleepWait *empty, uint32_t s
     return sleep_begin(xrt_exec_current(), ms, empty, source, false) != XRT_STATUS_OK;
 }
 
-XRAY_API bool xrt_native_sleep_park_begin(int64_t ms, XrtSleepWait *empty, uint32_t source) {
-    return sleep_begin(xrt_exec_current(), ms, empty, source, true) != XRT_STATUS_OK;
+static XrtTaskHandle sleep_resume(void *request, XrtTaskResult wake) {
+    ((XrtSleepOperation *)request)->wake = wake;
+    return NULL;
+}
+static void sleep_drop(void *request) {
+    XrtSleepWait token = {.operation=request, .ready=XRT_TASK_PARKED};
+    xrt_native_sleep_drop(&token);
+}
+XRAY_API void xrt_time_sleep(XrtNativeWait *wait, int64_t milliseconds, uint32_t source) {
+    static const XrtNativeWaitOps operations = {sleep_resume, sleep_drop};
+    XrtSleepWait token = {0};
+    if (!wait->request) {
+        if (sleep_begin(xrt_exec_current(), milliseconds, &token, source, true) == XRT_STATUS_OK && token.ready)
+            *wait = (XrtNativeWait){.request=token.operation, .ready=token.ready, .operations=&operations};
+        return;
+    }
+    const XrtTaskResult wake = ((XrtSleepOperation *)wait->request)->wake;
+    if (wake.kind == XRT_TASK_CANCELLED) {
+        xrt_native_wait_drop(wait);
+        (void)xrt_native_task_result_status(wake, source);
+        return;
+    }
+    token = (XrtSleepWait){.operation=wait->request, .ready=XRT_TASK_PARKED};
+    *wait = (XrtNativeWait){0};
+    (void)sleep_finish(xrt_exec_current(), &token, source);
 }
 static void yield_begin(XrtSleepWait *empty, uint32_t source) {
     (void)source;

@@ -41,7 +41,7 @@ def parse(props=None, parameters=(), result="i64"):
 class ProviderDeclarationTests(unittest.TestCase):
     def test_repository_inventory_has_every_private_leaf(self):
         inventory = declaration_inventory(parse_defs(ROOT))
-        self.assertEqual(65, inventory["leaf_count"])
+        self.assertEqual(64, inventory["leaf_count"])
         private_symbols = {row["symbol"] for row in inventory["leaves"]}
         expected_symbols = {
             "mem.__alloc", "mem.__allocAligned",

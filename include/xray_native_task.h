@@ -56,7 +56,6 @@ typedef struct XrtSleepWait {
     XrtTaskHandle ready;
 } XrtSleepWait;
 XRAY_API bool xrt_native_sleep_begin(int64_t milliseconds, XrtSleepWait *empty, uint32_t source_id);
-XRAY_API bool xrt_native_sleep_park_begin(int64_t milliseconds, XrtSleepWait *empty, uint32_t source_id);
 XRAY_API bool xrt_native_yield_begin(XrtSleepWait *empty, uint32_t source_id);
 /* Delivers a cancellation that is due, the task's own or its host's, and
  * otherwise yields only once the running step has used up its turn. */

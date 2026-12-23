@@ -193,7 +193,6 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
                 "mem",
                 "net",
                 "sys",
-                "time",
             },
             set(binders),
         )

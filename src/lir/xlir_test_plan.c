@@ -162,8 +162,8 @@ static bool deadline_timer(const XrLirModule *m, const XrLirFunctionData *body,
             switch (op->op) {
             case XR_LIR_CONST: case XR_LIR_ICMP: case XR_LIR_BR: case XR_LIR_CONDBR:
             case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN: case XR_LIR_RET: break;
-            case XR_LIR_SLEEP:
-                if (op->operand_count != 1) return false;
+            case XR_LIR_CALL_NATIVE:
+                if (!xr_native_entry_delay(xr_native_entry((uint32_t)op->bits))) return false;
                 timer = true;
                 break;
             default: return false;

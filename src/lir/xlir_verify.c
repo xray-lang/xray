@@ -381,11 +381,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 variant_count != 4 || count != (send ? 0u : 1u)) return false;
             return send || (fields[0].type == element && fields[0].array_element == array_element && variants[0].field_count == 1);
         }
-        case XR_LIR_SLEEP: {
-            return v->type == XR_LIR_UNIT &&
-                (!v->operand_count ? v->bits <= 1 :
-                    !v->bits && v->operand_count == 1 && a == XR_LIR_I64);
-        }
+        case XR_LIR_SLEEP: return v->type == XR_LIR_UNIT && !v->operand_count && v->bits <= 1;
         case XR_LIR_NET_RESOLVE: return a == XR_LIR_STRING && v->type == XR_LIR_ARRAY &&
             v->bits == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL;
         case XR_LIR_NET_CONNECT:

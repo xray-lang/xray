@@ -35,3 +35,8 @@ XR_FUNC bool xr_native_entry_direct(const XrNativeEntry *entry) {
     for (uint32_t p = 0; p < entry->parameter_count; ++p) direct |= entry->parameters[p] >= XR_NATIVE_VALUE_STRING;
     return direct;
 }
+
+XR_FUNC bool xr_native_entry_delay(const XrNativeEntry *entry) {
+    return (entry->flags & XR_NATIVE_ENTRY_SUSPENDS) && entry->result == XR_NATIVE_VALUE_UNIT &&
+        entry->parameter_count == 1 && entry->parameters[0] == XR_NATIVE_VALUE_I64;
+}

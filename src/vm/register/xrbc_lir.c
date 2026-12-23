@@ -1782,8 +1782,7 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c, spawn, result, 0, 0, c->functions[i->callee - 1] - 1);
     }
     case XR_LIR_SLEEP:
-        return rbc_lir_emit(c, XR_RBC_SLEEP, i->operand_count ? c->slots[i->operands[0]] : 0,
-            !i->operand_count, !i->operand_count && i->bits, 0);
+        return rbc_lir_emit(c, XR_RBC_SLEEP, 0, 0, (uint32_t)i->bits, 0);
     case XR_LIR_TASK_YIELD:
         return rbc_lir_emit(c,XR_RBC_TASK_YIELD,0,0,0,0);
     case XR_LIR_TEST_DEADLINE:

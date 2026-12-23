@@ -319,7 +319,8 @@
     "stdout": "once!\n2\nsleep!\n2\n",
     "stderr": "",
     "c_count": {
-      "xrt_native_sleep_drop(&frame->sleep);\n        goto xrl_driven_failure": 4
+      "xrt_native_sleep_drop(&frame->sleep);\n        goto xrl_driven_failure": 3,
+      "xrt_native_wait_resume(&frame->native, dependency);": 1
     }
   },
   "park_sleep": {

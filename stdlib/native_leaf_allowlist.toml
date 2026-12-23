@@ -740,16 +740,6 @@ deletion_trigger = "when a thread-local value is an ordinary language feature, s
 # Both engines call the same runtime function for every leaf of this module.
 
 [[leaf]]
-module = "time"
-symbol = "__sleep"
-class = "runtime_leaf"
-abi = "Xray scheduler timer-wheel suspension and coroutine resumption"
-ownership = "none"
-effect = "nothrow,suspends"
-provider = "the runtime timer wheel in src/runtime/native/xnative_sleep.c, which applies the one rule of every wait: a delay already past is due at once, and there is no other limit"
-deletion_trigger = "none while source-level sleep requires scheduler integration"
-
-[[leaf]]
 module = "net"
 symbol = "__connIoCode"
 class = "runtime_leaf"

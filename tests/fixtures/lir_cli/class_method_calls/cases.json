@@ -320,7 +320,7 @@
     "stderr": ""
   },
   "interface_effect_used": {
-    "source_error": ":11:14: error: declared no_suspend function may suspend or call an unqualified callable. Reason run -> read -> sleep (suspending operation)"
+    "source_error": ":11:14: error: declared no_suspend function may suspend or call an unqualified callable. Reason run -> read -> sleep -> __sleep (suspending operation)"
   },
   "interface_read_arity": {
     "source_error": ":5:17: error: interface method requires its declared arguments"

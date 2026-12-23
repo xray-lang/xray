@@ -225,17 +225,18 @@ static void test_cancel_mask_words(void) {
  * is cancelled the same way, and the next one behind it. */
 enum { WAIT_LANDING = 15, WAIT_ABORTED = 24, WAIT_NEXT = 25, WAIT_END = 26, WAIT_WORDS = 29 };
 typedef struct CancelledWait {
-    uint32_t code[WAIT_WORDS], worker[2];
+    uint32_t code[WAIT_WORDS], worker[5], leaf[1];
     uint64_t constants[2];
-    XrRbcRegisterKind kinds[5];
-    XrRbcFunction functions[2];
+    XrRbcRegisterKind kinds[5], worker_kinds[4];
+    XrRbcFunction functions[3];
     XrRbcModule module;
 } CancelledWait;
 
 static void make_cancelled_wait(CancelledWait *w) {
     enum { CANCELLED, MEMBER, GROUP, BITS, WINDOW };
     *w = (CancelledWait){.constants={1, BITS | (uint64_t)XR_RBC_PRINT_I64 << 8},
-        .kinds={XR_RBC_TASK_I64, XR_RBC_TASK_I64, XR_RBC_TASK_GROUP, XR_RBC_BITS, XR_RBC_CALL_WINDOW}};
+        .kinds={XR_RBC_TASK_I64, XR_RBC_TASK_I64, XR_RBC_TASK_GROUP, XR_RBC_BITS, XR_RBC_CALL_WINDOW},
+        .worker_kinds={XR_RBC_BITS, XR_RBC_TASK_I64, XR_RBC_BITS, XR_RBC_CALL_WINDOW}};
     uint32_t *code = w->code;
     immediate(code, 0, XR_RBC_LOADI, WINDOW, 30000);
     immediate(code, 1, XR_RBC_TASK_SPAWN, CANCELLED, 1);
@@ -267,12 +268,19 @@ static void make_cancelled_wait(CancelledWait *w) {
     emit(code, WAIT_END, XR_RBC_UNWIND_END, 0, 0, 0);
     emit(code, 27, XR_RBC_TASK_RELEASE, CANCELLED, 0, 0);
     emit(code, 28, XR_RBC_FAIL_RETURN, 0, 0, 0);
-    emit(w->worker, 0, XR_RBC_SLEEP, 0, 0, 0);
-    emit(w->worker, 1, XR_RBC_RET, 0, 0, 0);
+    /* A worker waits for one short task after another until it is cancelled. */
+    emit(w->worker, 0, XR_RBC_MOV, 3, 0, 0);
+    immediate(w->worker, 1, XR_RBC_TASK_SPAWN, 1, 2);
+    emit(w->worker, 2, XR_RBC_TASK_AWAIT, 2, 1, 0);
+    emit(w->worker, 3, XR_RBC_TASK_RELEASE, 1, 0, 0);
+    CHECK(xr_rbc_jump(w->worker + 4, 4, 0, 5));
+    emit(w->leaf, 0, XR_RBC_RET, 0, 0, 0);
     w->functions[0] = (XrRbcFunction){.code=code, .code_count=WAIT_WORDS, .constants=w->constants,
         .constant_count=2, .register_count=5, .register_kinds=w->kinds, .register_kind_count=5, .may_cancel=true};
-    w->functions[1] = (XrRbcFunction){.code=w->worker, .code_count=2, .register_count=1, .parameter_count=1};
-    w->module = (XrRbcModule){.functions=w->functions, .function_count=2};
+    w->functions[1] = (XrRbcFunction){.code=w->worker, .code_count=5, .parameter_count=1, .register_count=4,
+        .register_kinds=w->worker_kinds, .register_kind_count=4};
+    w->functions[2] = (XrRbcFunction){.code=w->leaf, .code_count=1, .register_count=1, .parameter_count=1};
+    w->module = (XrRbcModule){.functions=w->functions, .function_count=3};
 }
 
 static void count_line(void *context, bool acquire) {
@@ -380,26 +388,6 @@ static void test_loop_task_group_words(void) {
     reject_prepare(&fixture.module, 0, NULL, 0);
     CHECK(xr_rbc_jump(code + 8, 8, 10, 11)); /* One branch would return without joining. */
     reject_prepare(&fixture.module, 0, NULL, 0);
-}
-
-static void test_sleep_word(void) {
-    TaskWordFixture fixture;
-    make_task_words(&fixture, true);
-    uint32_t worker[2] = {0};
-    immediate(fixture.code, 0, XR_RBC_LOADI, 2, 2);
-    emit(worker, 0, XR_RBC_SLEEP, 0, 0, 0);
-    emit(worker, 1, XR_RBC_RET, 0, 0, 0);
-    fixture.functions[1].code = worker;
-    fixture.functions[1].code_count = 2;
-    uint64_t bits = 0;
-    CHECK(execute(&fixture.module, 0, NULL, 0, &bits) == XR_RBC_OK && bits == 2);
-    worker[0] |= UINT32_C(1) << 16; /* An unowned instruction cannot opt into yield. */
-    reject_prepare(&fixture.module, 0, NULL, 0);
-    emit(worker, 0, XR_RBC_SLEEP, 1, 0, 0);
-    reject_prepare(&fixture.module, 0, NULL, 0);
-    emit(worker, 0, XR_RBC_SLEEP, 0, 0, 0);
-    emit(fixture.code, 3, XR_RBC_SLEEP, 0, 0, 0);
-    reject_prepare(&fixture.module, 0, NULL, 0); /* A Task handle is not a duration. */
 }
 
 static void test_unit_task_words(void) {
@@ -1201,8 +1189,8 @@ static void test_prepare_unreachable(void) {
     const XrRbcNativeKind native = native_entry_find("xrt_clock_utc_offset_at");
     XrRbcModule module = {functions, 2, &native, 1, NULL, 0};
     const uint32_t invalid[] = {
-        /* Only sealed compiler code holds a checkpoint. */
-        XR_RBC_SLEEP | (1u << 16) | (1u << 24), XR_RBC_SLEEP | (2u << 16),
+        /* Only sealed compiler code yields. */
+        XR_RBC_SLEEP, XR_RBC_SLEEP | (1u << 24),
         XR_RBC_CANCEL_CLEAR,
         255, XR_RBC_MOV | (3u << 8), XR_RBC_MOV | (3u << 16), XR_RBC_MOV | (1u << 24),
         XR_RBC_ADD | (3u << 8), XR_RBC_ADD | (3u << 16), XR_RBC_ADD | (3u << 24),
@@ -2080,7 +2068,6 @@ int main(int argc, char **argv) {
     test_cells(); test_sparse_cell_ordinals();
     test_encoding();
     test_task_words();
-    test_sleep_word();
     test_bool_task_words();
     test_task_group_words();
     test_cancel_mask_words();

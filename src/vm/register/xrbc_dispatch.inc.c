@@ -700,14 +700,8 @@ XR_RBC_CASE(SLEEP) {
     if (stack->sleep.ready) {
         if (xrt_native_sleep_finish(&stack->sleep, source)) return rbc_failure_pending;
     } else {
-        if (XR_RBC_B()) {
-            if (XR_RBC_C() ? xrt_native_checkpoint_begin(&stack->sleep, source) :
-                    xrt_native_yield_begin(&stack->sleep, source)) return rbc_failure_pending;
-        } else {
-            int64_t milliseconds;
-            memcpy(&milliseconds, &XR_RBC_REG(XR_RBC_A()), sizeof(milliseconds));
-            if (xrt_native_sleep_park_begin(milliseconds, &stack->sleep, source)) return rbc_failure_pending;
-        }
+        if (XR_RBC_C() ? xrt_native_checkpoint_begin(&stack->sleep, source) :
+                xrt_native_yield_begin(&stack->sleep, source)) return rbc_failure_pending;
         if (stack->sleep.ready) {
             stack->scheduler = xrt_execution_tasks();
             stack->task_wait = stack->sleep.ready;

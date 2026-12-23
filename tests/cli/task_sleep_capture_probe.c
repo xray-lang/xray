@@ -37,10 +37,10 @@ static XrtManagedStatus refuse_second_capture(XrtManagedRoot *root,
 
 /* The failed caller owns a suspended sleep child. Dropping that child
  * must unlink the timer before the caller reports the refused capture. */
-static void observe_drop(XrtSleepWait *wait) {
-    CHECK(injected && !retired && wait->ready && wait->operation);
-    xrt_native_sleep_drop(wait);
-    CHECK(!wait->ready && !wait->operation);
+static void observe_drop(XrtNativeWait *wait) {
+    CHECK(injected && !retired && wait->ready && wait->request);
+    xrt_native_wait_drop(wait);
+    CHECK(!wait->ready && !wait->request);
     retired = true;
 }
 
@@ -54,7 +54,7 @@ static XR_NORET void observe_fail(XrtExec *exec, XrtManagedStatus status, uint32
 }
 
 #define xrt_native_task_park_captures refuse_second_capture
-#define xrt_native_sleep_drop observe_drop
+#define xrt_native_wait_drop observe_drop
 #define xrt_fatal_managed observe_fail
 static void observe_print(const XrtPrintPiece *pieces, uint32_t count, uint32_t source) {
     (void)pieces;
@@ -67,8 +67,8 @@ static void observe_print(const XrtPrintPiece *pieces, uint32_t count, uint32_t 
 #include "task_program.inc"
 #undef main
 
-int main(void) {
-    (void)task_program_main();
+int main(int argc, char **argv) {
+    (void)task_program_main(argc, argv);
     CHECK(!"a refused capture must terminate the process");
     return 1;
 }
