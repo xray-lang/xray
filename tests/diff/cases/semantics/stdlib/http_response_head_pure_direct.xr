@@ -57,3 +57,9 @@ print(d302.dropBody)
 var same = redirectDecision(302, "http://a.test/start", "http://a.test:80/next", "GET")!
 print(same.stripSensitiveHeaders)
 print(http.redirectDecision(200, "http://a.test", "/next") == null)
+
+// 307 keeps the method and the content, and HEAD stays HEAD everywhere.
+var d307 = redirectDecision(307, "https://a.test/form", "https://b.test/next", "POST")!
+print(d307.method)
+print(d307.dropBody)
+print(redirectDecision(301, "https://a.test/page", "/next", "HEAD")!.method)

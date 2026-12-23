@@ -1,6 +1,6 @@
 schema = 1
 module = "http"
-contract_revision = 5
+contract_revision = 6
 legacy_commit = "95172da726477612a09e76258cc05a585886e124"
 legacy_oracle = "executable"
 legacy_cases_manifest = "tests/stdlib/contracts/http/legacy_expected.jsonl"
@@ -21,6 +21,7 @@ intentional_semantic_changes = [
   "HTTP text helpers may expose string bodies only after framing and UTF-8 boundaries are validated",
   "request uses HttpRequestOptions and returns byte-owned HttpResponse values",
   "routeHandler accepts HttpRequest callbacks that return HttpResponse",
+  "parseRequestText refuses an HTTP/1.1 request without exactly one Host",
 ]
 known_legacy_bugs = ["legacy helper behavior is not authoritative for conflicting framing headers"]
 equivalence = ["value", "error", "effect", "complexity"]

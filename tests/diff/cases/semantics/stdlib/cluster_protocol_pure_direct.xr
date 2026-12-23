@@ -42,6 +42,8 @@ print(addressError("missing-port"))
 print(addressError("host:0"))
 print(addressError("host:not-a-port"))
 print(addressError("::1:9000"))
+print(addressError("node test:9000"))
+print(addressError("node\ttest:9000"))
 
 print(validTopicName("events.user.login"))
 print(validTopicName("events.*"))

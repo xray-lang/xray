@@ -11,6 +11,8 @@ missing:missing-port
 port:0
 port:not-a-port
 host:::1
+host:node test
+host:node	test
 true
 false
 true
