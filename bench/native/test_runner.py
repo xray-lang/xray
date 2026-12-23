@@ -17,6 +17,9 @@ import time
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+# The limits here are what the runner is checked against, so they stay as written
+# when a slow build stretches the limits of its tests.
+os.environ.pop("XRAY_TEST_TIMEOUT_SCALE", None)
 
 
 def observe_process(pid: int):
