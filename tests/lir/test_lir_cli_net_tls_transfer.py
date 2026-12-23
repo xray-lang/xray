@@ -87,6 +87,9 @@ def main():
                    XRAY_WORKERS="2", NO_COLOR="1")
         run_product([identity, "--make-identity"], workspace, env)
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        # A session ticket would sit unread in the client's socket. Closing over
+        # unread bytes resets the connection, and macOS can lose that reset.
+        tls.num_tickets = 0
         tls.load_cert_chain(workspace / "server.pem", workspace / "key.pem")
         for operation in ("handshake", "read", "write"):
             for cancel in (False, True):
