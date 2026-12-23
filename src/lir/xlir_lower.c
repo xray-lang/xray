@@ -5813,18 +5813,6 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
     c->block = b;
     c->instruction = block->first;
     if (f->unwind.resumed && f->unwind.resumed[b] && !lower_unwind_effect(f, b, XR_LIR_UNWIND_END, NULL, 0)) return false;
-    /* A nominal Map copied into the entry frame may fail before the
-     * first source operation. Keep those pieces in the entry's own range. */
-    if (!b) {
-        for (uint32_t p = 0; p < f->source->parameter_count; ++p) {
-            if (lower_formal_adopted(c, c->function, f->consuming, p) ||
-                !lower_formal_copied(c, f->source->parameters[p])) continue;
-            XrLirValue retained = {0};
-            if (!lower_managed_copy(f, b, f->values[p], &retained) ||
-                !lower_fail_runtime_forward(f, b, &retained, 1)) return false;
-            f->values[p] = retained;
-        }
-    }
     if (f->array_task_resume && !lower_release_task_definition(f, b, f->array_task_resume[b], true)) return false;
     uint32_t position = f->phis[b] + (lower_invoke_parameter(f,b) != XR_LIR_TYPE_INVALID);
     if (f->cell_count)

@@ -295,7 +295,7 @@
     "stderr": "",
     "c_count": {
       "xrt_time_sleep(&pending, ": 3,
-      "xrt_native_task_park_captures(": 0
+      "xrt_native_task_park_captures(": 5
     }
   },
   "read_claim": {

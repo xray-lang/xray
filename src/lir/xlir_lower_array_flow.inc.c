@@ -223,11 +223,6 @@ static bool lower_buffer_pointer_liveness(LowerFunction *f, uint32_t block, uint
     return true;
 }
 
-/* Whether the entry block takes an owner of its own for a formal of TYPE,
- * which later uses then read instead. */
-static bool lower_formal_copied(Lower *c, XrXirType type) {
-    return type == XR_XIR_STRING || xr_lir_boxed_type(c->module, lower_type(c, type));
-}
 static bool lower_array_flow_values(LowerFunction *f) {
     Lower *c = f->owner;
     if (!f->array_values) return true;
@@ -251,9 +246,8 @@ static bool lower_array_flow_values(LowerFunction *f) {
                 if (f->value_blocks[value] == use_block || (parameter && !use_block)) continue;
                 if (f->array_values[value] != UINT32_MAX) continue;
                 /* A borrowed formal outlives every block of the call, so blocks
-                 * read it in place unless the entry replaces it. */
-                if (parameter && !lower_formal_adopted(c, c->function, f->consuming, value) &&
-                    !lower_formal_copied(c, source->parameters[value])) continue;
+                 * read it in place. */
+                if (parameter && !lower_formal_adopted(c, c->function, f->consuming, value)) continue;
                 const XrXirInstruction *definition = parameter ? NULL :
                     &source->instructions[value - source->parameter_count];
                 /* A caught error is a boxed owner when its exact enum owns a field. */

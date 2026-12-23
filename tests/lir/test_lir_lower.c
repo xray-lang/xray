@@ -1804,7 +1804,6 @@ static void class_method_state_control(void) {
         OK(xr_lir_function_view(output.module,function,&view));
         if (!class_method_lir_name(&view,"project")) continue;
         CHECK(view.parameter_count==2);
-        uint32_t receiver = 0;
         for (uint32_t b=0; b<view.block_count; ++b) {
             XrLirBlock block = {0};
             XrLirBlockView body = {0};
@@ -1814,12 +1813,13 @@ static void class_method_state_control(void) {
                 XrLirInstructionView op = {0};
                 OK(xr_lir_instruction_view(output.module,block,i,&op));
                 CHECK(op.op!=XR_LIR_CALL_INDIRECT && op.op!=XR_LIR_FUNCTION_REF);
-                if (op.op==XR_LIR_VALUE_RETAIN && op.operand_count==1 && op.operands[0]==view.parameters[0]) receiver=op.result;
+                /* A formal that is only read stays with the caller. */
+                CHECK(op.op!=XR_LIR_VALUE_RETAIN);
                 if (op.op!=XR_LIR_CALL) continue;
                 XrLirFunctionView callee = {0};
                 OK(xr_lir_function_view(output.module,(XrLirFunction){output.module,op.callee},&callee));
                 CHECK(class_method_lir_name(&callee,"total") && callee.parameter_count==2 && op.operand_count==2);
-                CHECK(receiver && op.operands[0]==receiver && op.operands[1]==view.parameters[1]);
+                CHECK(op.operands[0]==view.parameters[0] && op.operands[1]==view.parameters[1]);
                 CHECK(callee.parameter_types[0]==view.parameter_types[0] &&
                       callee.parameter_types[1]==view.parameter_types[1]);
                 ++calls;

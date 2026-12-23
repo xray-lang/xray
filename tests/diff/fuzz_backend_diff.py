@@ -124,9 +124,6 @@ KNOWN_DEFECTS = (
           "refused", "assignment target must be variable"),
     Known("a cast of f64 to itself has no implementation",
           "print(1.5 as f64)\n", Outcome("ok", "", b"1.5\n"), "both-wrong", "has no admitted bytecode implementation: fcast"),
-    Known("a store into the array of an object cannot compute its index by a branch",
-          "class C { xs: Array<i64> = [1, 2] }\nfn f(c: C, b: bool) { c.xs[b ? 1 : 0] = 7 }\nconst c = C()\nf(c, true)\n"
-          "print(c.xs)\n", Outcome("ok", "", b"[1, 7]\n"), "refused", "managed alias across blocks"),
     Known("an unused product of two equal products cannot be compiled",
           'fn f(v: i64) {\n    const w = (v * v) * (v * v)\n    print("x")\n}\nf(1)\n', Outcome("ok", "", b"x\n"),
           "refused", "value numbering failed", tolerated=True),

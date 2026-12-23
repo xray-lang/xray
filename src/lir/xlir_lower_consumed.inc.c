@@ -194,7 +194,6 @@ static bool lower_taken_owner(LowerFunction *f, uint32_t b, uint32_t value, XrLi
     if (value >= f->source->parameter_count && lower_reads_binding(f, value, source.id))
         return lower_managed_copy(f, b, source, owner) && lower_fail_runtime_forward(f, b, owner, 1);
     if (value >= f->source->parameter_count || lower_formal_adopted(c, c->function, f->consuming, value) ||
-        lower_formal_copied(c, f->source->parameters[value]) ||
         !lower_managed_type(c, lower_type(c, f->source->parameters[value]))) {
         /* The state that carried the value on holds nothing from here. */
         if (f->array_values && f->array_values[value] != UINT32_MAX) *lower_owner_slot(f, value) = (XrLirValue){0};

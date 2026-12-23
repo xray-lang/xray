@@ -179,5 +179,15 @@
     "exit": 0,
     "stdout": "body 0\nafter 0\n",
     "stderr": ""
+  },
+  "argument_place_changes": {
+    "exit": 0,
+    "stdout": "node0x5\nx5\n17\n1\na1newa1\nm4zm4m4\nl5ql539\nql5\ns6!\nt7t7\nu8321u832u83u8\n",
+    "stderr": ""
+  },
+  "argument_only_read": {
+    "exit": 0,
+    "stdout": "onetwoonefirst2\ntwoone\nabcchanged\nchanged\nchanged\nqchanged\nabababab\nab2ab\nbad abcabc\nchanged\n2\n[1, 7]\nwabcnwabc\n",
+    "stderr": ""
   }
 }
