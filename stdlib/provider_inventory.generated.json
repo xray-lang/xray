@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "evidence_scope": "generated-provider-path; binding and tests require build-bound evidence",
-  "leaf_count": 67,
+  "leaf_count": 65,
   "leaves": [
     {
       "symbol": "mem.__alloc",
@@ -1200,44 +1200,6 @@
     {
       "symbol": "net.__writeBytes",
       "signature": "(conn: NetConn, data: Array<u8>): i64",
-      "declared": false,
-      "admitted": false,
-      "blocking_reasons": [
-        "missing-provider-declaration"
-      ],
-      "declaration": null,
-      "logical_declaration_sha256": null,
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
-      "symbol": "os.__pipeRead",
-      "signature": "(handle: i64, maxBytes: i64): Array<u8>?",
-      "declared": false,
-      "admitted": false,
-      "blocking_reasons": [
-        "missing-provider-declaration"
-      ],
-      "declaration": null,
-      "logical_declaration_sha256": null,
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
-      "symbol": "os.__pipeWrite",
-      "signature": "(handle: i64, data: Array<u8>): i64",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [

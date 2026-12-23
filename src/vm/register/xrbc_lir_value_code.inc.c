@@ -108,7 +108,6 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
                 rbc_lir_aggregate_type(c->input, c->view.result)) return true;
             if (rbc_lir_owned_spawn(c, &instruction) ||
                 instruction.op == XR_LIR_CALL_NATIVE || instruction.op == XR_LIR_MEM_FENCE ||
-                instruction.op == XR_LIR_HOST_PIPE_READ || instruction.op == XR_LIR_HOST_PIPE_WRITE ||
                 instruction.op == XR_LIR_TASK_LOCAL_POP ||
                 instruction.op == XR_LIR_PARALLEL_PLAN_LIMIT ||
                 rbc_lir_scalar_ref_call(c,&instruction)) return true;
@@ -1025,10 +1024,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = i->op == XR_LIR_NET_CONNECT ? XR_RBC_VALUE_NET_CONNECT : XR_RBC_VALUE_NET_CONN_CODE;
         access.index = (uint32_t)i->bits;
         if (i->op == XR_LIR_NET_CONNECT) access.window = i->operands[2];
-        break;
-    case XR_LIR_HOST_PIPE_READ: case XR_LIR_HOST_PIPE_WRITE:
-        access.operation = i->op == XR_LIR_HOST_PIPE_READ ? XR_RBC_VALUE_HOST_PIPE_READ : XR_RBC_VALUE_HOST_PIPE_WRITE;
-        access.index = (uint32_t)i->bits;
         break;
     case XR_LIR_ARRAY_EQUAL:
         access.operation = XR_RBC_VALUE_ARRAY_EQUAL;

@@ -216,8 +216,7 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
         lir_print_text(p, " ");
         lir_print_type(p, m, displayed);
         lir_print_text(p, " ");
-        if (v->op == XR_LIR_CALL_NATIVE ||
-            v->op == XR_LIR_HOST_PIPE_READ || v->op == XR_LIR_HOST_PIPE_WRITE) {
+        if (v->op == XR_LIR_CALL_NATIVE) {
             lir_print_format(p, "#%" PRIu64 ", ", v->bits);
             lir_print_values(p, v->operands, v->operand_count);
         }

@@ -27,7 +27,7 @@ static bool source_net_callable(SourceContext *ctx, uint32_t id,
     ctx->functions[index] = (XrXirFunction){.name=name,.name_length=(uint32_t)strlen(name),
         .parameters=parameters,.parameter_count=(uint32_t)count,.result=result,.error_type=XR_XIR_NEVER};
     ctx->identities[index] = (XrXirFunctionIdentity){.module=m,.native_callable=id,
-        .promises=xir_net_native_suspends(id) ? 0 : XR_XIR_FUNCTION_NO_SUSPEND};
+        .promises=xir_native_suspends(id) ? 0 : XR_XIR_FUNCTION_NO_SUSPEND};
     ctx->bodies[index].module = m;
     ctx->bodies[index].parameters = parameters;
     if (!source_query_declare(ctx, symbol, XR_XIR_SOURCE_FUNCTION, 0, (XrXirSourceRange){m,0,0,0,0}))

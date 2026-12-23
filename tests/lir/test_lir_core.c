@@ -1879,7 +1879,7 @@ static void native_signatures(void) {
             .parameter_count=entry->parameter_count, .result=native_type(entry->result),
             .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=XR_LIR_EXTERN_NATIVE, .native_entry=id};
         OK(xr_lir_module_create(NULL, &m));
-        if (xr_native_entry_managed(entry) || (entry->flags & XR_NATIVE_ENTRY_TARGET)) {
+        if (xr_native_entry_direct(entry) || (entry->flags & XR_NATIVE_ENTRY_TARGET)) {
             CHECK(xr_lir_declare_function(m, &spec, &f) == XR_LIR_INVALID_ARGUMENT);
             xr_lir_module_destroy(m);
             continue;

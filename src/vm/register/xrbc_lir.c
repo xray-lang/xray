@@ -666,7 +666,6 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_NET_TLS_HANDSHAKE || i->op == XR_LIR_NET_TLS_READ_OWNED || i->op == XR_LIR_NET_TCP_READ_OWNED ||
         i->op == XR_LIR_NET_STREAM_READ_OWNED || i->op == XR_LIR_NET_WRITE || i->op == XR_LIR_NET_UDP_SEND || i->op == XR_LIR_NET_READ_INTO ||
         i->op == XR_LIR_NET_CONN_SET_DEADLINE || i->op == XR_LIR_NET_CONN_SHUTDOWN ||
-        i->op == XR_LIR_HOST_PIPE_READ || i->op == XR_LIR_HOST_PIPE_WRITE ||
         xr_lir_atomic_op(i->op) || xr_lir_generator_op(i->op) ||
         xr_lir_channel_stream(i->op) ||
         (i->op >= XR_LIR_CHANNEL_NEW && i->op <= XR_LIR_CHANNEL_CLOSE) ||

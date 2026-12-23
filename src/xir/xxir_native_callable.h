@@ -15,7 +15,6 @@
 #include "xxir_mem_native.h"
 #include "xxir_task_aggregate_auth.h"
 #include "xxir_sys_native.h"
-#include "xxir_os_native.h"
 #include "../shared/xnative_declaration.h"
 #include "../shared/xnative_registry.h"
 
@@ -113,8 +112,9 @@ static inline bool xir_net_wrapper(const XrXirTypes *types, XrXirType type, bool
         field.length == 8 && field.bytes && !memcmp(field.bytes, "_storage", field.length);
 }
 
-static inline bool xir_net_native_suspends(uint32_t id) {
-    return id == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL || id == XR_NATIVE_CALLABLE_NET_CONNECT_FD ||
+static inline bool xir_native_suspends(uint32_t id) {
+    const XrNativeEntry *entry = xr_native_entry(id);
+    return (entry && (entry->flags & XR_NATIVE_ENTRY_SUSPENDS)) || id == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL || id == XR_NATIVE_CALLABLE_NET_CONNECT_FD ||
         id == XR_NATIVE_CALLABLE_NET_ACCEPT || id == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||
         xir_net_tls_context_handshake(id) || xir_net_owned_read(id) || xir_net_write(id) ||
         xir_net_udp_send(id) || xir_net_read_into(id);
@@ -244,7 +244,6 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
         return count == 1 && canonical->member->result == XR_NATIVE_TERM_I64 && result == XR_XIR_I64;
     }
     if(xir_sys_native_id(id))return xir_sys_native_signature(id,types,parameters,count,result,error);
-    if(xir_os_native_id(id))return xir_os_native_signature(id,types,parameters,count,result,error);
     if(xir_task_aggregate_native(id))return xir_task_aggregate_signature(id,types,parameters,count,result,error);
     if (xir_mem_native_id(id)) return xir_mem_native_signature(id,types,parameters,count,result,error);
     if (id==XR_NATIVE_CALLABLE_STRING_FROM_UTF8_LOSSY) {
@@ -283,8 +282,7 @@ static inline XrXirType xir_native_callable_error(const XrXirTypes *types,uint32
 static inline bool xir_native_callable_identity(const XrXirFunctionIdentity *id) {
     return id && id->native_callable && !id->exported && !id->nominal_owner && !id->member_access &&
         !id->method_kind && !id->test_role && !id->test_timeout_milliseconds && !id->test_panic_code &&
-        id->promises==((xir_os_native_id(id->native_callable) ||
-            xir_net_native_suspends(id->native_callable))?0:XR_XIR_FUNCTION_NO_SUSPEND);
+        id->promises==(xir_native_suspends(id->native_callable)?0:XR_XIR_FUNCTION_NO_SUSPEND);
 }
 static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,uint32_t index) {
     if (!module || !module->declarations || !module->declarations->functions ||
@@ -309,8 +307,6 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
     }
     if(xir_sys_native_id(id->native_callable) &&
         !xir_sys_native_scope(module->declarations,index,module->function_count))return XR_XIR_BAD_TYPE;
-    if(xir_os_native_id(id->native_callable) &&
-        !xir_os_native_scope(module->declarations,index,module->function_count))return XR_XIR_BAD_TYPE;
     if (xir_mem_native_id(id->native_callable) && !xir_buffer_storage_scope(module->declarations,index))
         return XR_XIR_BAD_TYPE;
     if (id->native_callable==XR_NATIVE_CALLABLE_BUFFER_SLICE_MUT_BEGIN &&

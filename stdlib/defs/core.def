@@ -123,29 +123,6 @@ module sys {
   }
 }
 
-module os {
-  fn __pipeRead {
-    signature: "(handle: i64, maxBytes: i64): Array<u8>?"
-    doc: "Read up to maxBytes; empty at the end of the stream, null when the end is not open for reading"
-    vm: ""
-    argc: 2
-    arg_spec: "ii"
-    layer: "system"
-    visibility: "internal"
-    return_ownership: "fresh"
-  }
-
-  fn __pipeWrite {
-    signature: "(handle: i64, data: Array<u8>): i64"
-    doc: "Write the bytes; -1 when no reader is left or the end is not open for writing"
-    vm: ""
-    argc: 2
-    arg_spec: "iv"
-    layer: "system"
-    visibility: "internal"
-  }
-}
-
 module io {
   native_class __FileStorage {
     visibility: "internal"

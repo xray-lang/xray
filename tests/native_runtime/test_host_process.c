@@ -13,7 +13,7 @@
 #include "runtime/native/xnative_host_process.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_values.h"
-#include "xray_native_pipe.h"
+#include "xray_native_entries.h"
 #include "xray_native_runtime.h"
 #include "os/os_thread.h"
 #include "os/os_time.h"
@@ -81,13 +81,13 @@ static XrtManagedFrame *open_frame(XrtManagedRoot *root, const XrtBackingTypes *
     return frame;
 }
 
-static void await_transfer(XrtPipeWait *wait) {
+static void await_transfer(XrtNativeWait *wait) {
     XrtTaskResult wake = {0};
     CHECK(wait->ready && xrt_sched_await(xrt_execution_tasks(), wait->ready, &wake) == XRT_MANAGED_OK);
-    xrt_native_pipe_resume(wait, wake);
+    xrt_native_wait_resume(wait, wake);
     while (wait->ready) {
         xr_thread_yield();
-        xrt_native_pipe_resume(wait, wake);
+        xrt_native_wait_resume(wait, wake);
     }
 }
 
@@ -105,11 +105,11 @@ static void pipe_write(XrtManagedFrame *frame, const XrtBackingTypes *types, int
         sizeof(input_bytes), sizeof(input_bytes), &slot_out)) == XRT_MANAGED_OK);
     XrtManagedHeader *bytes = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 1, &bytes) == XRT_MANAGED_OK);
-    XrtPipeWait wait = {0};
-    CHECK(xrt_native_pipe_write_begin(&wait, token, bytes, 1) == XRT_MANAGED_OK);
+    XrtNativeWait wait = {0};
+    CHECK(xrt_os_pipe_write(&wait, token, bytes, 1) == -1);
     CHECK(xrt_managed_slot_drop(frame, 1) == XRT_MANAGED_OK);
     await_transfer(&wait);
-    CHECK(xrt_native_pipe_write_finish(&wait, 1) == sizeof(input_bytes));
+    CHECK(xrt_os_pipe_write(&wait, 0, NULL, 1) == sizeof(input_bytes));
     CHECK(xrt_os_pipe_close(token, 1));
 }
 
@@ -117,10 +117,10 @@ static void pipe_read(XrtManagedFrame *frame, int64_t token, void *output, size_
     (void)frame;
     size_t actual = 0;
     do {
-        XrtPipeWait wait = {0};
-        CHECK(xrt_native_pipe_read_begin(&wait, token, 31, 1) == XRT_MANAGED_OK);
+        XrtNativeWait wait = {0};
+        CHECK(!xrt_os_pipe_read(&wait, token, 31, 1));
         await_transfer(&wait);
-        XrtManagedHeader *owner = xrt_native_pipe_read_finish(&wait, 1);
+        XrtManagedHeader *owner = xrt_os_pipe_read(&wait, 0, 0, 1);
         CHECK(owner);
         const XrtArrayBacking *bytes = (const XrtArrayBacking *)owner;
         CHECK(bytes->length <= expected - actual);

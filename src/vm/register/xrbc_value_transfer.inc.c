@@ -588,11 +588,6 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     }
     case XR_RBC_VALUE_NET_RESOLVE:
         return rbc_value_flow_read(state, code, access.source, &incoming);
-    case XR_RBC_VALUE_HOST_PIPE_READ:
-        return rbc_value_flow_bits(state, code, access.source) && rbc_value_flow_bits(state, code, access.other);
-    case XR_RBC_VALUE_HOST_PIPE_WRITE:
-        return rbc_value_flow_bits(state, code, access.source) && rbc_value_flow_read(state, code, access.other, &incoming) &&
-            rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_NET_TLS_PROTOCOL:
     case XR_RBC_VALUE_NET_CONN_CLOSE: case XR_RBC_VALUE_NET_LISTENER_CLOSE: case XR_RBC_VALUE_NET_ACCEPT:
         return rbc_value_flow_read(state, code, access.source, &incoming);

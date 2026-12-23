@@ -195,7 +195,7 @@ XR_FUNC bool xr_lir_test_deadline_root_guarded(const XrLirModule *input, uint32_
                     invoked = true;
                 }
                 if (!body) continue;
-                if (xr_lir_internal_suspend_point(v->op)) return false;
+                if (xr_lir_internal_suspends(v)) return false;
                 if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO ||
                     v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) return false;
                 if (v->callee) {

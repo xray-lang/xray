@@ -342,7 +342,7 @@ XrLirType xr_lir_internal_native_result_element(const XrLirInstructionView *v) {
 }
 bool xr_lir_internal_native_call(const XrLirModule *m, const XrLirFunctionData *f, const XrLirInstructionView *v) {
     const XrNativeEntry *entry = v->bits <= UINT32_MAX ? xr_native_entry((uint32_t)v->bits) : NULL;
-    if (!entry || !xr_native_entry_managed(entry) || v->operand_count != entry->parameter_count) return false;
+    if (!entry || !xr_native_entry_direct(entry) || v->operand_count != entry->parameter_count) return false;
     if (entry->nullable) {
         const XrLirType element = lir_native_value_element(entry->result);
         XrLirTypeView optional;
@@ -365,7 +365,7 @@ XR_FUNC bool xr_lir_external_signature(XrLirExternKind kind, uint32_t native_ent
         const XrNativeEntry *entry = xr_native_entry(native_entry);
         if (!entry || length != strlen(entry->symbol) || memcmp(name, entry->symbol, length) ||
             count != entry->parameter_count || result != lir_native_value_type(entry->result) ||
-            xr_native_entry_managed(entry) || (entry->flags & XR_NATIVE_ENTRY_TARGET)) return false;
+            xr_native_entry_direct(entry) || (entry->flags & XR_NATIVE_ENTRY_TARGET)) return false;
         for (uint32_t p = 0; p < count; ++p)
             if (parameters[p] != lir_native_value_type(entry->parameters[p])) return false;
         return true;

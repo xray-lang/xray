@@ -3797,7 +3797,7 @@ static bool source_native_declaration(SourceContext *ctx, AstNode *node, XrXirFu
             "a @native function is private and has no other attribute, modifier or default value");
     const XrXirSourceModule *module = &ctx->modules[ctx->module];
     identity->native_callable = xr_native_entry_declaration(module->name, module->name_length, decl->name);
-    identity->promises |= XR_XIR_FUNCTION_NO_SUSPEND;
+    if (!xir_native_suspends(identity->native_callable)) identity->promises |= XR_XIR_FUNCTION_NO_SUSPEND;
     const XrNativeEntry *entry = xr_native_entry(identity->native_callable);
     return (entry && entry->flags == decl->native->native_flags &&
         source_text_same(ctx, node, decl->native->str_arg, entry->symbol)) || source_fail(ctx, node, XR_XIR_BAD_TYPE,
@@ -3922,7 +3922,6 @@ static bool source_resolved_identity(SourceContext *ctx, const XrModuleSpec *spe
 
 #include "xxir_source_sys.inc.c"
 #include "xxir_source_net.inc.c"
-#include "xxir_source_os.inc.c"
 #include "xxir_source_internal_storage.inc.c"
 static bool collect_declarations(SourceContext *ctx) {
     uint32_t count = (uint32_t) ctx->graph->spec_count, functions = count + (ctx->linkage_kind == XR_XIR_PROGRAM), slots = 0, nominals = 0, interfaces = 0;
@@ -4052,13 +4051,6 @@ static bool collect_declarations(SourceContext *ctx) {
         if(natives>UINT32_MAX-capacity)return source_fail(ctx,NULL,XR_XIR_OVERFLOW,"sys native callable capacity overflow");
         capacity+=natives;
     }
-    for(uint32_t m=0;m<count;++m) {
-        if(!source_request_poll(ctx,NULL))return false;
-        if(!source_os_module(ctx,m) || source_owned_checked(&ctx->graph->specs[m]))continue;
-        uint32_t natives=XIR_OS_NATIVES;
-        if(natives>UINT32_MAX-capacity)return source_fail(ctx,NULL,XR_XIR_OVERFLOW,"os native callable capacity overflow");
-        capacity+=natives;
-    }
     for (uint32_t m = 0; m < count; ++m) {
         if (!source_request_poll(ctx, NULL)) return false;
         if (!source_net_module(ctx, m)) continue;
@@ -4151,7 +4143,7 @@ static bool collect_declarations(SourceContext *ctx) {
             if (p->kind == SOURCE_IMPORT && !source_import_selectors(ctx,p)) return false;
     }
     return source_mem_declare(ctx) && source_sys_declare(ctx) &&
-        source_net_declare(ctx) && source_os_declare(ctx);
+        source_net_declare(ctx);
 }
 static bool source_parameter_promise(SourceContext *ctx, uint32_t function, uint32_t parameter) {
     SourceFunction *body = &ctx->bodies[function];

@@ -13,7 +13,6 @@
 #include "xray_native_connect.h"
 #include "xray_native_overflow.h"
 #include "xray_native_net_tls.h"
-#include "xray_native_pipe.h"
 #include "xray_native_resolve.h"
 #include <cstdio>
 
@@ -124,14 +123,6 @@ int main() {
     every = linked(xrt_native_net_stream_write_finish) && every;
     every = linked(xrt_native_net_stream_write_drop) && every;
 #endif
-
-    // xray_native_pipe.h
-    every = linked(xrt_native_pipe_read_begin) && every;
-    every = linked(xrt_native_pipe_write_begin) && every;
-    every = linked(xrt_native_pipe_resume) && every;
-    every = linked(xrt_native_pipe_read_finish) && every;
-    every = linked(xrt_native_pipe_write_finish) && every;
-    every = linked(xrt_native_pipe_drop) && every;
 
     // xray_native_resolve.h
     every = linked(xrt_native_resolve_begin) && every;

@@ -922,12 +922,6 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return v->type == XR_LIR_UNIT && a == XR_LIR_I1 && b == XR_LIR_STRING;
         case XR_LIR_STRING_RETAIN:
             return v->type == XR_LIR_STRING && a == XR_LIR_STRING;
-        case XR_LIR_HOST_PIPE_READ:
-            return v->bits == XR_NATIVE_CALLABLE_OS_PIPE_READ && a == XR_LIR_I64 && b == XR_LIR_I64 &&
-                xr_lir_nullable_array_element(m, v->type) == XR_LIR_U8;
-        case XR_LIR_HOST_PIPE_WRITE:
-            return v->bits == XR_NATIVE_CALLABLE_OS_PIPE_WRITE && a == XR_LIR_I64 && b == XR_LIR_ARRAY &&
-                f->values[v->operands[1] - 1].array_element == XR_LIR_U8 && v->type == XR_LIR_I64;
         case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN:
             return v->type == XR_LIR_I64 && a == XR_LIR_STRING;
         case XR_LIR_I64_TRY_PARSE: {
@@ -1295,7 +1289,6 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_NET_READ_INTO && v->op != XR_LIR_NET_SOCKET_FD && v->op != XR_LIR_NET_SOCKET_ERRNO &&
         v->op != XR_LIR_NET_WRITE && v->op != XR_LIR_NET_UDP_SEND &&
         v->op != XR_LIR_BUFFER_ALLOC && v->op != XR_LIR_BUFFER_LENGTH && v->op != XR_LIR_BUFFER_BORROW_PTR &&
-        v->op != XR_LIR_HOST_PIPE_READ && v->op != XR_LIR_HOST_PIPE_WRITE &&
         v->op != XR_LIR_BUFFER_RESIZE &&
                v->op != XR_LIR_CLASS_REFERENCE_CLEAR && v->op != XR_LIR_CLASS_I64_REF_CALL &&
         v->op != XR_LIR_CLASS_SCALAR_WRITE && v->op != XR_LIR_CLASS_STRING_WRITE &&
@@ -3378,7 +3371,7 @@ static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagn
                 bool indirect = v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT || guarded;
                 uint32_t callee = indirect && buffer && !guarded ? lir_scoped_target(body, v) : 0;
                 if (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE || v->op == XR_LIR_CLASS_I64_REF_CALL) callee = v->callee;
-                if (xr_lir_internal_suspend_point(v->op) || (indirect && !callee) ||
+                if (xr_lir_internal_suspends(v) || (indirect && !callee) ||
                     (buffer && callee && m->functions[callee - 1].package_blocks)) {
                     status = xr_lir_internal_error(d, buffer ? "Buffer callback may suspend" :
                         "Class ref reaches a potentially suspending operation", f + 1, b + 1, i + 1, &v->source);

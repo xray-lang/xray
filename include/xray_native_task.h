@@ -95,6 +95,27 @@ typedef struct XrtTaskResult {
     /* When present, borrowed for the lifetime of the observed task handle. */
     const struct XrtExecutionFailure *failure;
 } XrtTaskResult;
+
+/* The wait of one native operation that can suspend. Its C function takes the
+ * wait first. It answers at once and leaves the wait empty, or it stores a
+ * request and what the task parks for. The task then passes every wake on and
+ * parks again while the wait still names something. Afterwards it calls the
+ * function once more for the answer, with the same wait and no other argument.
+ * A cancellation is such a wake too: the answer reports it as the pending
+ * status. */
+typedef struct XrtNativeWaitOps {
+    /* Returns what the task parks for next, or NULL when the answer is ready. */
+    XrtTaskHandle (*resume)(void *request, XrtTaskResult wake);
+    void (*drop)(void *request);
+} XrtNativeWaitOps;
+typedef struct XrtNativeWait {
+    void *request;
+    XrtTaskHandle ready;
+    const XrtNativeWaitOps *operations;
+} XrtNativeWait;
+XRAY_API void xrt_native_wait_resume(XrtNativeWait *, XrtTaskResult wake);
+XRAY_API void xrt_native_wait_drop(XrtNativeWait *);
+XRAY_API void *xrt_native_wait_spill(size_t frame_size, XrtNativeWait *, uint32_t source_id);
 /* Encode an unsigned return in the scalar step payload without narrowing an
  * out-of-range value. Conversion back to uint64_t recovers the same number. */
 static inline int64_t xrt_task_scalar_from_u64(uint64_t value) {

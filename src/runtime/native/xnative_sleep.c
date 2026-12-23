@@ -247,3 +247,21 @@ XRAY_API void *xrt_native_sleep_spill(size_t size, XrtSleepWait *token, uint32_t
     }
     return frame;
 }
+
+XRAY_API void xrt_native_wait_resume(XrtNativeWait *wait, XrtTaskResult wake) {
+    wait->ready = wait->operations->resume(wait->request, wake);
+}
+XRAY_API void xrt_native_wait_drop(XrtNativeWait *wait) {
+    const XrtNativeWait held = *wait;
+    *wait = (XrtNativeWait){0};
+    if (held.request) held.operations->drop(held.request);
+}
+XRAY_API void *xrt_native_wait_spill(size_t size, XrtNativeWait *wait, uint32_t source) {
+    void *frame = NULL;
+    XrtManagedStatus status = xrt_sched_frame_allocate(xrt_execution_tasks(), size, &frame);
+    if (status != XRT_MANAGED_OK) {
+        xrt_native_wait_drop(wait);
+        xrt_fatal_managed(xrt_exec_current(), status, source);
+    }
+    return frame;
+}

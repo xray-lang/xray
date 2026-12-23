@@ -194,12 +194,9 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
     const XrNativeEntry *entry = module->declarations ?
         xr_native_entry(module->declarations->functions[op->immediate].native_callable) : NULL;
     /* These have no function of their own that a value or a task could name. */
-    if (((entry && (xr_native_entry_managed(entry) || (entry->flags & XR_NATIVE_ENTRY_TARGET))) ||
+    if (((entry && (xr_native_entry_direct(entry) || (entry->flags & XR_NATIVE_ENTRY_TARGET))) ||
         (module->declarations && xir_sys_direct_native_id(module->declarations->functions[op->immediate].native_callable))) &&
         op->op != XR_XIR_CALL) return XR_XIR_BAD_TYPE;
-    if(module->declarations&&xir_os_native_id(module->declarations->functions[op->immediate].native_callable)&&
-        (op->op!=XR_XIR_CALL||!xir_os_native_scope(module->declarations,caller_id,module->function_count)))
-        return XR_XIR_BAD_TYPE;
     if (xr_xir_function_is_generator(module,(uint32_t)op->immediate)!=
         (op->op==XR_XIR_GENERATOR_NEW)) return XR_XIR_BAD_TYPE;
     bool scoped_authorized=false;

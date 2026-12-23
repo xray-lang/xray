@@ -1577,55 +1577,6 @@ def render_host_storage_identities(root):
     return lines
 
 
-def render_os_member(ordinal, name, signature, identity, parameters, term):
-    symbol = 'xr_native_' + identity.lower()
-    lines = []
-    if parameters:
-        lines += ['static const XrNativeParameter ' + symbol + '_parameters[] = {']
-        lines += ['    {' + c_string(label) + ', ' + c_string(kind) + ', XR_NATIVE_TERM_' + kind_term +
-                  ', false, false, false},' for label, kind, kind_term in parameters]
-        lines += ['};']
-    lines += ['static const XrNativeMemberDeclaration ' + symbol + ' = {',
-        '    ' + str(ordinal) + ', ' + c_string(name) + ', ' + c_string(signature) + ', ' +
-        c_string(signature.split('): ')[1]) + ', 0, 0, XR_NATIVE_RECEIVER_READ,',
-        '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-        '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, ' + (symbol + '_parameters' if parameters else 'NULL') +
-        ', ' + str(len(parameters)) + ', XR_NATIVE_TERM_' + term, '};']
-    return lines, ['    {XR_NATIVE_CALLABLE_' + identity + ', NULL, &' + symbol +
-                   ', NULL, false, "os", "stdlib/defs/core.def", FINGERPRINT}']
-
-
-# The execution root owns every pipe endpoint, so a leaf only ever sees a token.
-OS_PIPE_TRANSFERS = (
-    ('__pipeRead', 'OS_PIPE_READ', (('handle', 'i64'), ('maxBytes', 'i64')), 'Array<u8>?', 'NULLABLE_ARRAY_U8'),
-    ('__pipeWrite', 'OS_PIPE_WRITE', (('handle', 'i64'), ('data', 'Array<u8>')), 'i64', 'I64'),
-)
-
-
-def render_os_pipe_transfers(declarations):
-    lines, rows = [], []
-    for ordinal, (name, identity, parameters, result, term) in enumerate(OS_PIPE_TRANSFERS, 1):
-        candidates = [row for row in declarations if row.module == 'os' and row.name == name]
-        if len(candidates) != 1:
-            raise ValueError('OS pipe transfer requires its sole governed declaration: ' + name)
-        row = candidates[0]
-        signature = '(' + ', '.join(f'{label}: {kind}' for label, kind in parameters) + '): ' + result
-        arguments = ''.join('i' if kind == 'i64' else 'v' for _, kind in parameters)
-        fresh = 'fresh' if name == '__pipeRead' else ''
-        if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
-                row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct, row.aot_kind,
-                row.link_object, row.vm_binding, row.vm_ifdef, row.define, row.ret,
-                row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind) != (
-                signature, str(len(parameters)), arguments, 'internal', '', '', fresh, 'system',
-                '', '', False, '', '', 'normal', '', '', 'value', False, None, (), ''):
-            raise ValueError('OS pipe transfer differs from its complete source contract: ' + name)
-        leaf_lines, leaf_rows = render_os_member(ordinal, name, signature, identity,
-            [(label, kind, 'I64' if kind == 'i64' else 'ARRAY_U8') for label, kind in parameters], term)
-        lines += leaf_lines
-        rows += leaf_rows
-    return lines, rows
-
-
 def render_callables(root, decoder, lossy, declarations):
     buffer_contracts = (
         (4, '__alloc', '(n: i64): __BufferStorage'),
@@ -1696,9 +1647,6 @@ def render_callables(root, decoder, lossy, declarations):
     dylib_lines, dylib_rows = render_sys_dylibs(declarations)
     buffer_lines += dylib_lines
     buffer_rows += dylib_rows
-    pipe_lines, pipe_rows = render_os_pipe_transfers(declarations)
-    buffer_lines += pipe_lines
-    buffer_rows += pipe_rows
     cpu_lines, cpu_rows = render_sys_pin_to_cpu(declarations)
     buffer_lines += cpu_lines
     buffer_rows += cpu_rows
@@ -1732,7 +1680,7 @@ NATIVE_VALUES = {
        for storage, identity in (('__FileStorage', 'FILE_STORAGE'),)},
 }
 NATIVE_FLAGS = {'ctfe': 'XR_NATIVE_ENTRY_CTFE', 'counts_values': 'XR_NATIVE_ENTRY_COUNTS_VALUES',
-                'target': 'XR_NATIVE_ENTRY_TARGET'}
+                'suspends': 'XR_NATIVE_ENTRY_SUSPENDS', 'target': 'XR_NATIVE_ENTRY_TARGET'}
 NATIVE_FIRST = 1024
 NATIVE_PARAMETERS = 9
 
@@ -1771,6 +1719,8 @@ def native_declarations(root):
                 raise ValueError(where + ': a scalar result cannot be null')
             if any(flag not in NATIVE_FLAGS for flag in flags) or len(set(flags)) != len(flags):
                 raise ValueError(where + ': unknown or repeated @native option')
+            if 'suspends' in flags and 'ctfe' in flags:
+                raise ValueError(where + ': a constant expression cannot wait')
             if 'target' in flags:
                 if flags != ['target'] or parameters or row['result'] != 'bool':
                     raise ValueError(where + ': a target fact has no other option and no parameter, and returns bool')
@@ -1788,10 +1738,10 @@ def render_registry(root):
     table = [note, 'static const XrNativeEntry native_entries[] = {']
     header = [note, '#ifndef XRAY_NATIVE_ENTRIES_H', '#define XRAY_NATIVE_ENTRIES_H', '#include "xray_export.h"',
               '#include <stdbool.h>', '#include <stdint.h>', '#ifdef __cplusplus', 'extern "C" {', '#endif',
-              'struct XrtBoundClass;', 'struct XrtManagedHeader;', 'struct XrtStringBacking;']
+              'struct XrtBoundClass;', 'struct XrtManagedHeader;', 'struct XrtNativeWait;', 'struct XrtStringBacking;']
     calls = [note, '/* A result replaces window[0]. The arguments follow it, then the source location. */',
              'static bool rbc_call_native_entry(uint32_t id, XrRbcRegister *window, uint64_t locations,',
-             '    const XrtBoundClass *made) {',
+             '    XrtNativeWait *wait, const XrtBoundClass *made) {',
              '    switch (id) {']
     for number, (symbol, module, name, parameters, result, nullable, flags) in \
             enumerate(native_declarations(root), NATIVE_FIRST):
@@ -1806,12 +1756,13 @@ def render_registry(root):
         if 'target' in flags:
             continue
         makes = result and NATIVE_VALUES[result][0].startswith('CLASS')
-        formals = ('struct XrtBoundClass made, ' if makes else '') + \
+        waits = 'suspends' in flags
+        formals = ('struct XrtNativeWait *wait, ' if waits else '') + ('struct XrtBoundClass made, ' if makes else '') + \
             ''.join(f'{NATIVE_VALUES[kind][1]}{formal}, ' for formal, kind in parameters)
         header.append(f'XRAY_API {NATIVE_VALUES[result][2] if result else "void "}{symbol}({formals}uint32_t source_id);')
         location = f'window[{len(parameters) + 1}].bits'
         actuals = ''.join(NATIVE_VALUES[kind][3] % at + ', ' for at, (_, kind) in enumerate(parameters, 1))
-        call = f'{symbol}({"*made, " if makes else ""}{actuals}(uint32_t){location})'
+        call = f'{symbol}({"wait, " if waits else ""}{"*made, " if makes else ""}{actuals}(uint32_t){location})'
         calls += [f'    case {number}:', f'        if ({location} > locations) return false;',
                   '        ' + ('window[0]' + NATIVE_VALUES[result][4] % call if result else call) + ';',
                   '        return true;']

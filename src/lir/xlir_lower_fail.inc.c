@@ -454,7 +454,7 @@ static bool lower_fail_runtime_forward(LowerFunction *f, uint32_t b, XrLirValue 
     const XrLirBlockData *block = &function->blocks[f->blocks[b].id - 1];
     if (block->terminated || !block->instruction_count) return true;
     const XrLirInstructionView *last = &block->instructions[block->instruction_count - 1].view;
-    if (!xr_lir_internal_suspend_point(last->op)) return true;
+    if (!xr_lir_internal_suspends(last)) return true;
     if (!lower_can_cancel(f)) return lower_unsupported(f->owner, "suspension point without control metadata");
     return lower_fail_edge_forward(f, b, last->result, values, count);
 }

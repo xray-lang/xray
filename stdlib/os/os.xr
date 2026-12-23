@@ -70,6 +70,14 @@ fn __kill(pid: i64, signal: i64) -> bool
 // number is the handle of the write end.
 @native("xrt_os_pipe_open")
 fn __pipeOpen() -> i64
+// Up to maxBytes, empty at the end of the stream, or null when the end is not
+// open for reading.
+@native("xrt_os_pipe_read", suspends)
+fn __pipeRead(handle: i64, maxBytes: i64) -> Array<u8>?
+// The number of bytes, or -1 when no reader is left or the end is not open for
+// writing.
+@native("xrt_os_pipe_write", suspends)
+fn __pipeWrite(handle: i64, data: Array<u8>) -> i64
 @native("xrt_os_pipe_close")
 fn __pipeClose(handle: i64) -> bool
 // The id of the child, or the negated reason why the host refused it. An empty

@@ -115,8 +115,10 @@ static void c_tls_input_drop(LirC *c) {
         "    xrt_managed_drop((XrtManagedHeader *)frame->tls_input.alpn);\n");
 }
 
-static bool c_task_points(XrLirOp op) {
-    return op == XR_LIR_TASK_YIELD || op == XR_LIR_TASK_TRACK || op == XR_LIR_TASK_LOCAL_LOOKUP || op == XR_LIR_TASK_LOCAL_PUSH || op == XR_LIR_TASK_LOCAL_POP ||
+static bool c_task_points(const XrLirInstructionView *v) {
+    const XrLirOp op = v->op;
+    return (op == XR_LIR_CALL_NATIVE && xr_lir_internal_suspends(v)) ||
+        op == XR_LIR_TASK_YIELD || op == XR_LIR_TASK_TRACK || op == XR_LIR_TASK_LOCAL_LOOKUP || op == XR_LIR_TASK_LOCAL_PUSH || op == XR_LIR_TASK_LOCAL_POP ||
         op == XR_LIR_CONTEXT_CAPTURE || op == XR_LIR_CONTEXT_SPREAD ||
         op == XR_LIR_ERROR_IS || op == XR_LIR_ERROR_NARROW ||
         op == XR_LIR_ERROR_SNAPSHOT || op == XR_LIR_TASK_ERROR_EXACT || op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO || op == XR_LIR_SCOPE_JOIN ||
@@ -124,8 +126,7 @@ static bool c_task_points(XrLirOp op) {
         op == XR_LIR_NET_ACCEPT || op == XR_LIR_NET_TLS_HANDSHAKE || op == XR_LIR_NET_TLS_READ_OWNED ||
         op == XR_LIR_NET_TCP_READ_OWNED || op == XR_LIR_NET_STREAM_READ_OWNED || op == XR_LIR_NET_WRITE || op == XR_LIR_NET_UDP_SEND ||
         op == XR_LIR_NET_READ_INTO ||
-        op == XR_LIR_HOST_PIPE_READ ||
-        op == XR_LIR_HOST_PIPE_WRITE || op == XR_LIR_SLEEP ||
+        op == XR_LIR_SLEEP ||
         op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
         op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_QUERY ||
         op == XR_LIR_THREAD_JOIN || op == XR_LIR_THREAD_DONE ||
@@ -432,8 +433,9 @@ static bool c_test_session_waits(const LirC *c) {
         for (uint32_t b = 0; b < f->block_count; ++b) {
             const XrLirBlockData *block = &f->blocks[b];
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
-                XrLirOp op = block->instructions[i].view.op;
-                if (c_task_points(op) && op != XR_LIR_SLEEP && !xr_lir_test_deadline_guard(op)) return false;
+                const XrLirInstructionView *v = &block->instructions[i].view;
+                if (c_task_points(v) && v->op != XR_LIR_SLEEP && v->op != XR_LIR_CALL_NATIVE &&
+                    !xr_lir_test_deadline_guard(v->op)) return false;
             }
         }
     }
@@ -592,7 +594,7 @@ static bool c_task_call_site(const LirC *c, const XrLirInstructionView *v) {
 }
 
 static bool c_task_boundary(const LirC *c, const XrLirInstructionView *v) {
-    return xr_lir_internal_suspend_point(v->op) || c_task_call_site(c, v);
+    return xr_lir_internal_suspends(v) || c_task_call_site(c, v);
 }
 
 /* A pending call or wait inside a loop resumes by jumping back into the loop
@@ -1125,7 +1127,7 @@ static void c_task_frame(LirC *c) {
     bool resolver = false, connector = false, acceptor = false;
     bool tls_handshake = false, tls_read = false, tcp_read = false, stream_read = false, read_into = false;
     bool tcp_write = false, stream_write = false, udp_send = false, udp_receive = false;
-    bool pipe_read = false, pipe_write = false;
+    bool native_wait = false;
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrLirBlockData *block = &f->blocks[b];
         for (uint32_t p = 0; p < block->parameter_count; ++p)
@@ -1171,8 +1173,7 @@ static void c_task_frame(LirC *c) {
                 tcp_read = true;
 #endif
             }
-            if (v->op == XR_LIR_HOST_PIPE_READ) pipe_read = true;
-            if (v->op == XR_LIR_HOST_PIPE_WRITE) pipe_write = true;
+            if (v->op == XR_LIR_CALL_NATIVE && xr_lir_internal_suspends(v)) native_wait = true;
             if (v->op == XR_LIR_SLEEP)
                 sleep = true;
             if (xr_lir_task_timeout(v->op)) timeout = true;
@@ -1220,7 +1221,7 @@ static void c_task_frame(LirC *c) {
     bool managed = c->homes && c->homes->owned_frame_needed;
     c->task_parks_frame = managed && (sleep || resolver || connector || acceptor || tls_handshake || tls_read ||
         tcp_read || stream_read || tcp_write || stream_write || udp_send || udp_receive ||
-        pipe_read || timeout || yields || managed_select || bytes_await ||
+        native_wait || timeout || yields || managed_select || bytes_await ||
         (c->seen[c->function.id - 1] & LIR_C_CHANNEL_WAIT));
     if (sleep) c_text(c, "    XrtSleepWait sleep;\n");
     if (resolver) c_text(c, "    XrtResolveWait resolver;\n");
@@ -1235,9 +1236,7 @@ static void c_task_frame(LirC *c) {
     if (tcp_write) c_text(c, "    XrtNativeTcpWriteWait tcp_write; XrtNativeTcpWriteCall tcp_write_input;\n");
     if (stream_write) c_text(c, "    XrtNativeStreamWriteWait stream_write; XrtNativeTcpWriteCall stream_write_input;\n");
     if (stream_read) c_text(c, "    XrtNativeStreamReadWait stream_read; XrtNativeTcpReadCall stream_read_input;\n");
-    if (pipe_read || pipe_write) c_text(c, "    XrtPipeWait pipe_wait; int64_t pipe_token;\n");
-    if (pipe_read) c_text(c, "    int64_t pipe_length;\n");
-    if (pipe_write) c_text(c, "    XrtManagedHeader *pipe_input;\n");
+    if (native_wait) c_text(c, "    XrtNativeWait native;\n");
     if (timeout) c_text(c, "    XrtTaskHandle timeout_wait;\n");
     if (c->task_owner_slots) c_format(c, "    XrtTaskHandle task_owners[%u];\n", c->task_owner_slots);
     if (select) c_text(c, "    XrtChannelI64Select selection;\n");
@@ -1396,8 +1395,7 @@ static void c_task_frame(LirC *c) {
         c_tls_input_drop(c);
         c_tls_server_input_drop(c);
     }
-    if (pipe_read || pipe_write) c_text(c, "    xrt_native_pipe_drop(&frame->pipe_wait);\n");
-    if (pipe_write) c_text(c, "    xrt_managed_drop(frame->pipe_input);\n");
+    if (native_wait) c_text(c, "    xrt_native_wait_drop(&frame->native);\n");
     if (managed && c->task_parks_frame)
         c_text(c,"    if (frame->owned) (void)xrt_managed_frame_discard(&frame->owned);\n");
     if (sleep) c_text(c, "    xrt_native_sleep_drop(&frame->sleep);\n");
@@ -2420,67 +2418,40 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
     c_text(c, " = result.code;\n    }\n");
 }
 
-/* A direct caller may still fail to allocate its own continuation after this
- * leaf first returns. Yield the reserved frame before any OS transfer starts.
- * Once the scheduler grants the first resume, the whole caller chain owns
- * its frames and a cancelled transfer can retire its worker before unwinding. */
-static void c_pipe_transfer_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
-    const bool write = v->op == XR_LIR_HOST_PIPE_WRITE;
+/* A native operation that waits is called twice: to start it, and for its
+ * answer after the task has parked. The value it makes is stored only after
+ * the status says that it succeeded. */
+static void c_native_wait_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
+    const XrNativeEntry *entry = xr_native_entry((uint32_t)v->bits);
+    const bool owned = entry->result >= XR_NATIVE_VALUE_STRING;
+    const char *answer = entry->result == XR_NATIVE_VALUE_UNIT ? "" : "xrl_made = ";
     ++c->task_pc;
-    if (!write) c_values_ensure(c, site);
+    if (owned) c_values_ensure(c, site);
     c_checkpoint(c, "    ", site);
-    c_text(c, "    { bool fresh = !frame;\n"
-        "      if (fresh) { void *storage = NULL;\n"
-        "        XrtManagedStatus status = xrt_native_task_frame_allocate_checked(sizeof(*frame), &storage);\n");
-    c_net_prepare_check(c, site, "");
-    c_text(c, "        frame = storage; }\n");
-    c_text(c, "      frame->pipe_token = ");
-    c_value(c, v->operands[0]);
-    if (write) {
-        c_text(c, ";\n      XrtManagedHeader *input = (XrtManagedHeader *)");
-        c_value(c, v->operands[1]);
-        c_text(c, ";\n      XrtManagedStatus status = xrt_managed_retain(input) ? XRT_MANAGED_OK : XRT_MANAGED_REFCOUNT;\n");
-        c_net_prepare_check(c, site, "if (fresh) { xrt_native_task_frame_free(frame); frame = NULL; }");
-        c_text(c, "      frame->pipe_input = input;\n");
-    } else {
-        c_text(c, "; frame->pipe_length = ");
-        c_value(c, v->operands[1]);
-        c_text(c, ";\n"
-            "      XrtManagedStatus status = xrt_managed_frame_park(xrl_root, xrl_frame, &frame->owned);\n");
-        c_net_prepare_check(c, site, "if (fresh) { xrt_native_task_frame_free(frame); frame = NULL; }");
-        c_text(c, "      frame->root = xrl_root;\n");
-    }
-    c_format(c, "      frame->pc = %u;\n", c->task_pc);
-    c_task_park_handle(c, "XRT_TASK_YIELD", site);
+    c_text(c, "    { XrtNativeWait pending = {0};\n");
+    if (*answer) c_format(c, "      %s xrl_made;\n", owned ? "XrtManagedHeader *" : c_type(c, v->type));
+    c_format(c, "      %s", answer);
+    c_native_entry(c, v, "&pending", false, site);
+    c_text(c, ";\n");
+    c_status_leave(c, "      ");
+    c_text(c, "      if (pending.ready) {\n");
+    c_task_park_leaf(c, site, "pending", "native", "xrt_native_wait_spill", "xrt_native_task_cancel_masked()", false);
+    c_format(c, "xrl_resume%" PRIu32 ": ;\n        xrt_native_wait_resume(&frame->native, dependency);\n"
+        "        if (frame->native.ready)\n", c->task_pc);
+    c_task_park_handle(c, "frame->native.ready", site);
+    if (c->task_parks_frame) c_task_resume_homes(c);
+    else c_task_restore_values(c, site);
+    c_format(c, "        %s", answer);
+    c_native_entry(c, v, "&frame->native", true, site);
+    c_text(c, ";\n");
+    c_status_leave(c, "        ");
+    c_text(c, "      }\n");
+    if (entry->nullable) { c_nullable_home_close(c, v->result); return; }
+    if (owned) {
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+        c_text(c, "xrl_made);\n");
+    } else if (*answer) c_format(c, "      v%" PRIu32 " = xrl_made;\n", v->result);
     c_text(c, "    }\n");
-    c_format(c, "xrl_resume%u: ;\n", c->task_pc);
-    c_text(c, "    if (frame->pipe_wait.request) xrt_native_pipe_resume(&frame->pipe_wait, dependency);\n"
-        "    else {\n");
-    /* A rejected start owns no request. Retire the input or resume the
-     * parked homes before transferring its pending status. */
-    c_format(c, "      if (!xrt_native_task_result_status(dependency, %u) && !xrt_native_task_checkpoint_status(%u)) {\n",
-        site, site);
-    c_format(c, "        XrtManagedStatus status = xrt_native_pipe_%s_begin(&frame->pipe_wait, frame->pipe_token,"
-        " frame->pipe_%s, %u);\n", write ? "write" : "read", write ? "input" : "length", site);
-    c_format(c, "        if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, %u);\n"
-        "      }\n", site);
-    if (write)
-        c_text(c, "      xrt_managed_drop(frame->pipe_input); frame->pipe_input = NULL;\n");
-    c_text(c, "    }\n    if (frame->pipe_wait.ready)\n");
-    c_task_park_handle(c, "frame->pipe_wait.ready", site);
-    if (!write) c_task_resume_homes(c);
-    c_status_leave(c, "    ");
-    if (write) {
-        c_text(c, "    ");
-        c_value(c, v->result);
-        c_format(c, " = xrt_native_pipe_write_finish(&frame->pipe_wait, %u);\n", site);
-        c_status_leave(c, "    ");
-    } else {
-        c_nullable_home_open(c);
-        c_format(c, "xrt_native_pipe_read_finish(&frame->pipe_wait, %u);\n", site);
-        c_status_leave(c, "      ");
-        c_nullable_home_close(c, v->result);
-    }
 }
 
 /* A sleep that fails leaves: on its failure edge, if it has one. */
@@ -2899,10 +2870,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         v->op == XR_LIR_NET_READ_INTO) {
         c_net_wait_instruction(c, v, site); return;
     }
-    if (v->op == XR_LIR_HOST_PIPE_READ || v->op == XR_LIR_HOST_PIPE_WRITE) {
-        c_pipe_transfer_instruction(c, v, site);
-        return;
-    }
+    if (v->op == XR_LIR_CALL_NATIVE) { c_native_wait_instruction(c, v, site); return; }
     if (v->op == XR_LIR_SLEEP) { c_sleep_instruction(c, v, site); return; }
     if (v->op == XR_LIR_CHANNEL_SELECT) { c_channel_select_instruction(c, v, site); return; }
     if (c_channel_wait(v->op)) { c_channel_wait_instruction(c, v, site); return; }

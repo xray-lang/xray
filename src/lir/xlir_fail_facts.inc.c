@@ -21,7 +21,7 @@ static bool lir_suspend_point(const XrLirModule *m, const XrLirFunctionData *f,
             xr_lir_callable_type_view(m, f->values[op->operands[0] - 1].type, &signature) == XR_LIR_OK &&
             !signature.throws && !(signature.flags & XR_LIR_CALLABLE_NO_SUSPEND);
     }
-    return xr_lir_internal_suspend_point(op->op);
+    return xr_lir_internal_suspends(op);
 }
 
 static XrLirStatus lir_fail_facts(const XrLirModule *m, XrLirDiagnostic *d) {

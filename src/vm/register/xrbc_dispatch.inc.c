@@ -865,7 +865,7 @@ XR_RBC_CASE(CALLN) {
     uint32_t base = XR_RBC_A();
     uint64_t locations = xrt_locations_count(stack->call_locations);
     if (XR_LIKELY(kind >= XR_NATIVE_ENTRY_FIRST)) {
-        if (XR_UNLIKELY(!rbc_call_native_entry(kind, &XR_RBC_SLOT(base), locations, NULL))) return XR_RBC_INVALID;
+        if (XR_UNLIKELY(!rbc_call_native_entry(kind, &XR_RBC_SLOT(base), locations, NULL, NULL))) return XR_RBC_INVALID;
         XR_RBC_NEXT();
     }
     if (XR_UNLIKELY(XR_RBC_REG(base + 4) > locations)) return XR_RBC_INVALID;

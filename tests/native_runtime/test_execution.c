@@ -42,7 +42,7 @@
 #include "xray_native_place.h"
 #include "xray_native_state.h"
 #include "xray_native_map.h"
-#include "xray_native_pipe.h"
+#include "xray_native_entries.h"
 #include "xray_native_task.h"
 #include "base/xmalloc.h"
 #include "shared/xnative_declaration.h"
@@ -2743,14 +2743,14 @@ static const XrtManagedFrameSpec bound_pipe_read_frame = {.slot_count=2,
     .payload_size=2 * sizeof(XrtHostNullableOwner), .payload_alignment=_Alignof(XrtHostNullableOwner),
     .owned_offsets=bound_pipe_read_offsets};
 
-static void await_pipe_transfer(XrtPipeWait *wait) {
+static void await_pipe_transfer(XrtNativeWait *wait) {
     XrtTaskResult wake = {0};
     CHECK(xrt_sched_await(xrt_execution_tasks(), wait->ready, &wake) == XRT_MANAGED_OK);
     CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
-    xrt_native_pipe_resume(wait, wake);
+    xrt_native_wait_resume(wait, wake);
     while (wait->ready) {
         xr_thread_yield();
-        xrt_native_pipe_resume(wait, wake);
+        xrt_native_wait_resume(wait, wake);
     }
 }
 
@@ -2769,18 +2769,17 @@ static void bound_pipe_read(void *context) {
 
     int64_t reader = 0, writer = 0;
     CHECK(pipe_open_ends(&reader, &writer, 1));
-    XrtPipeWait wait = {0};
-    if (!managed_ok(xrt_native_pipe_read_begin(&wait, writer, 8, 1))) return;
+    XrtNativeWait wait = {0};
+    nullable_land(payload, xrt_os_pipe_read(&wait, writer, 8, 1));
     CHECK(!wait.request && !wait.ready);
-    nullable_land(payload, xrt_native_pipe_read_finish(&wait, 1));
     CHECK(!*(uint8_t *)payload && !host_file_borrow(frame, 0));
 
     if (scenario != 2) CHECK(xrt_os_pipe_close(writer, 1));
-    if (!managed_ok(xrt_native_pipe_read_begin(&wait, reader, scenario == 2 ? 0 : 8, 1))) return;
+    CHECK(!xrt_os_pipe_read(&wait, reader, scenario == 2 ? 0 : 8, 1));
     CHECK(wait.request && wait.ready == XRT_TASK_PARKED && !xrt_os_pipe_close(reader, 1));
     await_pipe_transfer(&wait);
     if (fail_allocation) xrt_billing_owner_fail_after(billing, 0);
-    XrtManagedHeader *made = xrt_native_pipe_read_finish(&wait, 1);
+    XrtManagedHeader *made = xrt_os_pipe_read(&wait, 0, 0, 1);
     CHECK(!fail_allocation && !wait.request && !wait.ready);
     nullable_land(payload, made);
     CHECK(*(uint8_t *)payload && !host_file_borrow(frame, 1));
@@ -2791,7 +2790,7 @@ static void bound_pipe_read(void *context) {
 }
 
 typedef struct BoundPipeReadCancel {
-    XrtPipeWait wait;
+    XrtNativeWait wait;
     XrtTaskHandle started;
     XrtManagedRoot *root;
     XrtManagedFrame *parked;
@@ -2800,18 +2799,18 @@ typedef struct BoundPipeReadCancel {
 
 static void drop_bound_pipe_read(void *context) {
     BoundPipeReadCancel *operation = context;
-    xrt_native_pipe_drop(&operation->wait);
+    xrt_native_wait_drop(&operation->wait);
     if (operation->parked) if (!managed_ok(xrt_managed_frame_discard(&operation->parked))) return;
 }
 
 static XrtTaskStep resume_bound_pipe_read(void *context, XrtTaskResult wake) {
     BoundPipeReadCancel *operation = context;
-    xrt_native_pipe_resume(&operation->wait, wake);
+    xrt_native_wait_resume(&operation->wait, wake);
     if (operation->wait.ready) return (XrtTaskStep){.wait_for=operation->wait.ready,
         .resume=resume_bound_pipe_read, .frame=operation, .drop_frame=drop_bound_pipe_read};
     XrtManagedFrameLocations locations = {0};
     xrt_managed_frame_resume(operation->root, &operation->parked, &locations);
-    CHECK(!xrt_native_pipe_read_finish(&operation->wait, 1));
+    CHECK(!xrt_os_pipe_read(&operation->wait, 0, 0, 1));
     CHECK(xrt_exec_current()->status != XRT_STATUS_OK && !operation->wait.request &&
         !operation->wait.ready && !*(uint8_t *)locations.payload);
     return (XrtTaskStep){0};
@@ -2827,8 +2826,7 @@ static XrtTaskStep start_bound_pipe_read(void *context, uint32_t worker,
     if (!operation->root) return (XrtTaskStep){.failed=true};
     XrtManagedFrame *frame = NULL;
     if (!managed_ok(xrt_managed_frame_enter_layout(operation->root, &bound_pipe_read_frame, &frame))) return (XrtTaskStep){.failed=true};
-    if (!managed_ok(xrt_native_pipe_read_begin(&operation->wait, operation->reader, 8, 1))) return (XrtTaskStep){.failed=true};
-    CHECK(operation->wait.ready == XRT_TASK_PARKED);
+    CHECK(!xrt_os_pipe_read(&operation->wait, operation->reader, 8, 1) && operation->wait.ready == XRT_TASK_PARKED);
     if (!managed_ok(xrt_managed_frame_park(operation->root, frame, &operation->parked))) return (XrtTaskStep){.failed=true};
     if (!managed_ok(xrt_sched_resolve(xrt_execution_tasks(), operation->started, (XrtTaskResult){0}))) return (XrtTaskStep){.failed=true};
     return (XrtTaskStep){.wait_for=operation->wait.ready, .resume=resume_bound_pipe_read,
@@ -2903,8 +2901,8 @@ static void bound_pipe_write_failure(void *context) {
     /* The transfer record and the raw operation allocate before the worker
      * can acquire its independent snapshot. Fail that snapshot allocation. */
     if (!probe->first_drive) xrt_billing_owner_fail_after(billing, 2);
-    XrtPipeWait wait = {0};
-    if (!managed_ok(xrt_native_pipe_write_begin(&wait, writer, host_file_borrow(frame, 0), 1))) return;
+    XrtNativeWait wait = {0};
+    CHECK(xrt_os_pipe_write(&wait, writer, host_file_borrow(frame, 0), 1) == -1);
     CHECK(wait.ready == XRT_TASK_PARKED && wait.request);
     if (probe->first_drive) {
         CHECK(tasks->requested_workers > 1 && !tasks->values_shared);
@@ -2916,13 +2914,13 @@ static void bound_pipe_write_failure(void *context) {
         xrt_billing_owner_fail_after(billing, SIZE_MAX);
         /* A failed drive has no completion to publish. Release the caller's
          * reference and let shutdown retire the external wait. */
-        xrt_native_pipe_drop(&wait);
+        xrt_native_wait_drop(&wait);
         CHECK(!wait.request && !wait.ready);
         probe->observed = true;
         return;
     }
     await_pipe_transfer(&wait);
-    (void)xrt_native_pipe_write_finish(&wait, 1);
+    (void)xrt_os_pipe_write(&wait, 0, NULL, 1);
     CHECK(false);
 }
 
@@ -3028,10 +3026,10 @@ static pid_t start_pipe_stdio_child(const char *executable, const XrtHostPipeStd
 
 static void read_pipe_stdio(XrtManagedFrame *frame, void *payload, int64_t token, const uint8_t *expected, size_t length) {
     for (unsigned attempt = 0; attempt < 2; ++attempt) {
-        XrtPipeWait wait = {0};
-        if (!managed_ok(xrt_native_pipe_read_begin(&wait, token, 8, 1))) return;
+        XrtNativeWait wait = {0};
+        CHECK(!xrt_os_pipe_read(&wait, token, 8, 1));
         await_pipe_transfer(&wait);
-        nullable_land(payload, xrt_native_pipe_read_finish(&wait, 1));
+        nullable_land(payload, xrt_os_pipe_read(&wait, 0, 0, 1));
         check_file_read_bytes(frame, 0, expected, attempt ? 0 : length, attempt ? 0 : length);
     }
 }
@@ -3047,11 +3045,11 @@ static void exchange_pipe_stdio(pid_t child, int64_t input, int64_t output, int6
     if (!managed_ok(xrt_native_values_backings(value_root, &types))) return;
     if (!managed_ok(SLOT_INTO(frame, 1, xrt_array_backing_u8_create(types, pipe_stdio_input,
         sizeof(pipe_stdio_input), sizeof(pipe_stdio_input), &slot_out)))) return;
-    XrtPipeWait writing = {0};
-    if (!managed_ok(xrt_native_pipe_write_begin(&writing, input, host_file_borrow(frame, 1), 1))) return;
+    XrtNativeWait writing = {0};
+    CHECK(xrt_os_pipe_write(&writing, input, host_file_borrow(frame, 1), 1) == -1);
     if (!managed_ok(xrt_managed_slot_drop(frame, 1))) return;
     await_pipe_transfer(&writing);
-    CHECK(xrt_native_pipe_write_finish(&writing, 1) == sizeof(pipe_stdio_input));
+    CHECK(xrt_os_pipe_write(&writing, 0, NULL, 1) == sizeof(pipe_stdio_input));
     CHECK(xrt_os_pipe_close(input, 1));
     int status;
     CHECK(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 23);

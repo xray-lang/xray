@@ -660,6 +660,14 @@ class NativeEntryDeclarations(unittest.TestCase):
             with self.subTest(element=element):
                 self.assertIn('.result=XR_NATIVE_VALUE_' + kind, outputs['src/shared/xnative_registry.inc.c'])
 
+    def test_a_waiting_operation_takes_its_wait_first(self):
+        outputs = schema.render_registry(self.library('@native("xrt_a", suspends)\nfn __a(on: bool) -> string\n'))
+        self.assertIn('.flags=XR_NATIVE_ENTRY_SUSPENDS, .result=XR_NATIVE_VALUE_STRING',
+                      outputs['src/shared/xnative_registry.inc.c'])
+        self.assertIn('XRAY_API struct XrtManagedHeader *xrt_a(struct XrtNativeWait *wait, bool on, uint32_t source_id);',
+                      outputs['include/xray_native_entries.h'])
+        self.assertIn('xrt_a(wait, window[1].bits != 0, ', outputs['src/vm/register/xrbc_native_entries.inc.c'])
+
     def test_a_target_fact_has_a_row_and_no_function(self):
         root = self.library('@native("arch.Aarch64", target)\nfn __arm() -> bool\n')
         registry = root / 'src/shared/xr_target_query_registry_gen.h'
@@ -685,7 +693,7 @@ class NativeEntryDeclarations(unittest.TestCase):
                      accepted.replace('-> i64', '-> i64?'), accepted.replace('x: i64', 'x: string?'), accepted.replace('x: i64', 'x: i64 = 1'),
                      accepted.replace('-> i64', '-> i64 { return x }'), accepted.replace('fn ', 'export fn '),
                      accepted.replace('fn ', '\nfn '), accepted.replace('"xrt_a"', '"xrt_a", pure'),
-                     accepted.replace('"xrt_a"', '"xrt_a", ctfe, ctfe'), accepted.replace('"xrt_a"', '"xrt a"'),
+                     accepted.replace('"xrt_a"', '"xrt_a", ctfe, ctfe'), accepted.replace('"xrt_a"', '"xrt_a", ctfe, suspends'), accepted.replace('"xrt_a"', '"xrt a"'),
                      accepted + accepted.replace('__a', '__b')):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 schema.native_declarations(self.library(text))
@@ -813,57 +821,6 @@ class CpuCallableSchemaTests(unittest.TestCase):
                 with self.subTest(name=name, field=field), self.assertRaises(ValueError):
                     schema.render_sys_pin_to_cpu([replace(item, **{field: value}) if item is row else item
                                                  for item in self.declarations])
-
-
-class OsPipeTransferDeclarations(unittest.TestCase):
-    leaves = ('__pipeRead', '__pipeWrite')
-
-    @classmethod
-    def setUpClass(cls):
-        sys.path.insert(0, str(ROOT / 'tools/stdlibgen'))
-        from stdlibgen import parse_defs
-        cls.declarations = parse_defs(ROOT)
-
-    def test_every_pipe_transfer_has_one_head(self):
-        lines, rows = schema.render_os_pipe_transfers(self.declarations)
-        text = '\n'.join(lines)
-        self.assertEqual({leaf[0] for leaf in schema.OS_PIPE_TRANSFERS}, set(self.leaves))
-        self.assertEqual(len(rows), len(self.leaves))
-        for row, leaf in zip(rows, schema.OS_PIPE_TRANSFERS):
-            self.assertIn('XR_NATIVE_CALLABLE_' + leaf[1] + ', NULL,', row)
-            self.assertIn('NULL, false, "os", "stdlib/defs/core.def", FINGERPRINT', row)
-            self.assertIn('"' + leaf[0] + '"', text)
-        self.assertIn('XR_NATIVE_TERM_NULLABLE_ARRAY_U8', text)
-
-    def test_pipe_transfers_are_private_to_os(self):
-        owners = {(row.module, row.visibility) for row in self.declarations if row.name in self.leaves}
-        self.assertEqual(owners, {('os', 'internal')})
-
-    def test_pipe_transfers_have_no_legacy_provider(self):
-        from stdlibgen import unique_vm_binding_entries
-        bound = unique_vm_binding_entries(self.declarations)
-        for row in self.declarations:
-            if row.name in self.leaves:
-                self.assertNotIn(row, bound)
-
-    def test_complete_contract_is_required(self):
-        for name in self.leaves:
-            row = next(r for r in self.declarations if r.module == 'os' and r.name == name)
-            for changed in ([r for r in self.declarations if r is not row], self.declarations + [row]):
-                with self.subTest(name=name), self.assertRaises(ValueError):
-                    schema.render_os_pipe_transfers(changed)
-            changes = [('module', 'other'), ('name', '__other'), ('signature', '(): bool'), ('argc', '10'),
-                ('arg_spec', 'x'), ('visibility', 'public'), ('effect', 'other'), ('allocation', 'no_heap'),
-                ('return_ownership', 'borrowed'), ('layer', 'core'), ('vm', 'other'), ('aot', 'other'),
-                ('aot_direct', True), ('aot_kind', 'method'), ('link_object', 'other'),
-                ('vm_binding', 'yieldable'), ('vm_ifdef', 'OTHER'), ('define', 'OTHER'), ('ret', 'i64'),
-                ('semantic_intrinsic', True), ('caps', ('task',)), ('suspension_kind', 'task'),
-                ('provider_declaration', object())]
-            for key, value in changes:
-                self.assertNotEqual(getattr(row, key), value)
-                with self.subTest(name=name, field=key), self.assertRaises(ValueError):
-                    schema.render_os_pipe_transfers([replace(r, **{key: value}) if r is row else r
-                                                     for r in self.declarations])
 
 
 class SysDylibDeclarations(unittest.TestCase):

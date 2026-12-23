@@ -34,7 +34,6 @@
 #include "xray_native_channel.h"
 #include "xray_native_iterator.h"
 #include "xray_native_resolve.h"
-#include "xray_native_pipe.h"
 #include "runtime/native/xnative_connect.h"
 #include "runtime/native/xnative_net_listener.h"
 #include "runtime/native/xnative_net_read.h"
@@ -201,7 +200,7 @@ typedef struct {
     XrtNativeStreamReadWait stream_read;
     XrtNativeStreamWriteWait stream_write;
 #endif
-    XrtPipeWait pipe_wait;
+    XrtNativeWait native_wait;
     RbcTaskGroup *group;
     bool group_wait;
     bool cancel_masked; // The task's cleanup mask where the last dispatch stopped.
@@ -1081,7 +1080,7 @@ static void rbc_drop_waits(XrRbcStack *stack) {
     xrt_native_net_stream_read_drop(&stack->stream_read);
     xrt_native_net_stream_write_drop(&stack->stream_write);
 #endif
-    xrt_native_pipe_drop(&stack->pipe_wait);
+    xrt_native_wait_drop(&stack->native_wait);
     if (stack->timeout_wait) {
         (void)xrt_sched_unwind_release(stack->scheduler,stack->timeout_wait);
         stack->timeout_wait = 0;

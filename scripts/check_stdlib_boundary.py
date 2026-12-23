@@ -408,8 +408,9 @@ def check_l2_thinning(root: Path) -> list[str]:
             rf"(?ms)^module\s+{re.escape(name)}\s*\{{(?P<body>.*?)(?=^module\s+|\Z)",
             core_def,
         )
+        # A module whose operations are all declared in its own source has no
+        # block, and a declaration is private by its form.
         if not block:
-            errors.append(f"L2 module {name}: missing core.def block")
             continue
         public_primitives = re.findall(r"(?m)^\s+fn\s+(?!__)([A-Za-z_][A-Za-z0-9_]*)\s*\{", block.group("body"))
         if public_primitives:

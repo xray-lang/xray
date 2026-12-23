@@ -30,8 +30,8 @@ XR_FUNC uint32_t xr_native_entry_declaration(const char *module, size_t module_l
     return 0;
 }
 
-XR_FUNC bool xr_native_entry_managed(const XrNativeEntry *entry) {
-    bool managed = entry->result >= XR_NATIVE_VALUE_STRING;
-    for (uint32_t p = 0; p < entry->parameter_count; ++p) managed |= entry->parameters[p] >= XR_NATIVE_VALUE_STRING;
-    return managed;
+XR_FUNC bool xr_native_entry_direct(const XrNativeEntry *entry) {
+    bool direct = entry->result >= XR_NATIVE_VALUE_STRING || (entry->flags & XR_NATIVE_ENTRY_SUSPENDS);
+    for (uint32_t p = 0; p < entry->parameter_count; ++p) direct |= entry->parameters[p] >= XR_NATIVE_VALUE_STRING;
+    return direct;
 }

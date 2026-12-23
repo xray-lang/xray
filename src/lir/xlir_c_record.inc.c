@@ -154,27 +154,38 @@ static void c_record_value_copy_end(LirC *c, const XrLirValueHome *home, uint32_
     c_value_copy_close(c, source);
 }
 
-static void c_native_call(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+/* Calls the C function of a native operation. The second call of one that
+ * WAITs passes no argument again. */
+static void c_native_entry(LirC *c, const XrLirInstructionView *v, const char *wait, bool again, uint32_t source) {
     const XrNativeEntry *entry = xr_native_entry((uint32_t)v->bits);
-    const bool owned = entry->result >= XR_NATIVE_VALUE_STRING;
     c->program_arguments = true;
-    if (owned) c_values_ensure(c, source);
-    if (entry->nullable) c_nullable_home_open(c);
-    else if (owned) c_frame_home_store(c, c->homes->values[v->result].first_owner);
-    else if (entry->result == XR_NATIVE_VALUE_UNIT) c_text(c, "    ");
-    else c_format(c, "    v%" PRIu32 " = ", v->result);
     c_format(c, "%s(", entry->symbol);
+    if (wait) c_format(c, "%s, ", wait);
     if (xr_native_value_storage(entry->result)) {
         const uint32_t type = c->homes->values[v->result].type;
         c_format(c, "xrt_native_bound_class(&xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")), ",
             entry->nullable ? xr_lir_value_image_view(c->value_image)->types[type - 1].nullable_element : type, source);
     }
     for (uint32_t p = 0; p < v->operand_count; ++p) {
-        if (entry->parameters[p] == XR_NATIVE_VALUE_STRING) c_text(c, "(const XrtStringBacking *)");
-        c_value(c, v->operands[p]);
+        if (again) c_text(c, "0");
+        else {
+            if (entry->parameters[p] == XR_NATIVE_VALUE_STRING) c_text(c, "(const XrtStringBacking *)");
+            c_value(c, v->operands[p]);
+        }
         c_text(c, ", ");
     }
-    c_format(c, "UINT32_C(%" PRIu32 "))%s;\n", source, owned && !entry->nullable ? ")" : "");
+    c_format(c, "UINT32_C(%" PRIu32 "))", source);
+}
+static void c_native_call(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    const XrNativeEntry *entry = xr_native_entry((uint32_t)v->bits);
+    const bool owned = entry->result >= XR_NATIVE_VALUE_STRING;
+    if (owned) c_values_ensure(c, source);
+    if (entry->nullable) c_nullable_home_open(c);
+    else if (owned) c_frame_home_store(c, c->homes->values[v->result].first_owner);
+    else if (entry->result == XR_NATIVE_VALUE_UNIT) c_text(c, "    ");
+    else c_format(c, "    v%" PRIu32 " = ", v->result);
+    c_native_entry(c, v, NULL, false, source);
+    c_text(c, owned && !entry->nullable ? ");\n" : ";\n");
     if (entry->nullable) c_nullable_home_close(c, v->result);
 }
 

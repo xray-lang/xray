@@ -41,7 +41,10 @@ typedef enum XrNativeEntryFlags {
     /* A program that calls it runs with live-value counting turned on. */
     XR_NATIVE_ENTRY_COUNTS_VALUES = 2u,
     /* The compiler answers it from the compilation target; no C function exists. */
-    XR_NATIVE_ENTRY_TARGET = 4u
+    XR_NATIVE_ENTRY_TARGET = 4u,
+    /* The calling task can park in it. It is a cancellation point, and the C
+     * function takes a wait before its other parameters. */
+    XR_NATIVE_ENTRY_SUSPENDS = 8u
 } XrNativeEntryFlags;
 
 enum {
@@ -67,6 +70,7 @@ typedef struct XrNativeEntry {
 XR_FUNC const XrNativeEntry *xr_native_entry(uint32_t id);
 /* The number of the declaration this module makes under this name, or zero. */
 XR_FUNC uint32_t xr_native_entry_declaration(const char *module, size_t module_length, const char *name);
-/* Whether an argument or the result is a managed value. */
-XR_FUNC bool xr_native_entry_managed(const XrNativeEntry *entry);
+/* Whether every call is written where it is used, because the operation has a
+ * managed value or can suspend. The others are ordinary external functions. */
+XR_FUNC bool xr_native_entry_direct(const XrNativeEntry *entry);
 #endif // XNATIVE_REGISTRY_H

@@ -257,18 +257,22 @@ XR_FUNC bool xr_lir_typed_timeout_shape(const XrLirModule *, const XrLirFunction
 XrLirType xr_lir_internal_native_result_element(const XrLirInstructionView *);
 bool xr_lir_internal_native_call(const XrLirModule *, const XrLirFunctionData *, const XrLirInstructionView *);
 
-/* An operation that can park the current physical activation by itself. */
+/* An operation that can park the current physical activation by itself. The
+ * instruction decides, because a native operation declares it. */
 static inline bool xr_lir_internal_suspend_point(XrLirOp op) {
     return op == XR_LIR_TASK_YIELD || op == XR_LIR_SCOPE_JOIN || op == XR_LIR_NET_RESOLVE || op == XR_LIR_NET_CONNECT ||
         op == XR_LIR_NET_ACCEPT || op == XR_LIR_NET_TLS_HANDSHAKE || op == XR_LIR_NET_TLS_READ_OWNED ||
         op == XR_LIR_NET_TCP_READ_OWNED || op == XR_LIR_NET_STREAM_READ_OWNED || op == XR_LIR_NET_WRITE || op == XR_LIR_NET_UDP_SEND ||
         op == XR_LIR_NET_READ_INTO ||
-        op == XR_LIR_HOST_PIPE_READ || op == XR_LIR_HOST_PIPE_WRITE ||
         op == XR_LIR_GENERATOR_YIELD || op == XR_LIR_CHANNEL_SEND ||
         op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR || op == XR_LIR_CHANNEL_SEND_TIMEOUT ||
         op == XR_LIR_CHANNEL_RECV_TIMEOUT || op == XR_LIR_SLEEP ||
         op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
         xr_lir_task_timeout(op);
+}
+static inline bool xr_lir_internal_suspends(const XrLirInstructionView *v) {
+    const XrNativeEntry *native = v->op == XR_LIR_CALL_NATIVE ? xr_native_entry((uint32_t)v->bits) : NULL;
+    return native ? (native->flags & XR_NATIVE_ENTRY_SUSPENDS) != 0 : xr_lir_internal_suspend_point(v->op);
 }
 
 static inline const XrLirInstructionView *xr_lir_internal_value_definition(

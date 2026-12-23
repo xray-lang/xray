@@ -9,6 +9,7 @@ extern "C" {
 #endif
 struct XrtBoundClass;
 struct XrtManagedHeader;
+struct XrtNativeWait;
 struct XrtStringBacking;
 XRAY_API struct XrtManagedHeader *xrt_crypto_random_bytes(int64_t count, uint32_t source_id);
 XRAY_API bool xrt_crypto_timing_equal(const struct XrtManagedHeader *a, const struct XrtManagedHeader *b, uint32_t source_id);
@@ -80,6 +81,8 @@ XRAY_API struct XrtManagedHeader *xrt_os_account_home(uint32_t source_id);
 XRAY_API void xrt_os_exit(int64_t code, uint32_t source_id);
 XRAY_API bool xrt_os_kill(int64_t pid, int64_t signal, uint32_t source_id);
 XRAY_API int64_t xrt_os_pipe_open(uint32_t source_id);
+XRAY_API struct XrtManagedHeader *xrt_os_pipe_read(struct XrtNativeWait *wait, int64_t handle, int64_t maxBytes, uint32_t source_id);
+XRAY_API int64_t xrt_os_pipe_write(struct XrtNativeWait *wait, int64_t handle, const struct XrtManagedHeader *data, uint32_t source_id);
 XRAY_API bool xrt_os_pipe_close(int64_t handle, uint32_t source_id);
 XRAY_API int64_t xrt_os_process_spawn(const struct XrtStringBacking *program, const struct XrtManagedHeader *args, const struct XrtStringBacking *cwd, const struct XrtManagedHeader *envKeys, const struct XrtManagedHeader *envValues, int64_t stdinRead, int64_t stdoutWrite, int64_t stderrWrite, int64_t mode, uint32_t source_id);
 XRAY_API int64_t xrt_os_process_poll(int64_t id, uint32_t source_id);

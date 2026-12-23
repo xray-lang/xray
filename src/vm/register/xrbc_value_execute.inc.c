@@ -2111,12 +2111,13 @@ static XrRbcStatus rbc_value_string_slice(XrRbcStack *stack, RbcValueActivation 
     return XR_RBC_OK;
 }
 
-/* The entry reads its arguments from window[1] on and answers in window[0]. */
+/* The entry reads its arguments from window[1] on and answers in window[0].
+ * One that waits is called a second time for its answer, without arguments. */
 static XrtManagedStatus rbc_value_native_call(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
     const XrNativeEntry *entry = xr_native_entry(access.index);
     XrRbcRegister window[XR_NATIVE_ENTRY_PARAMETERS + 2] = {{0}};
-    for (uint32_t p = 0; p < access.count; ++p) {
+    for (uint32_t p = 0; p < access.count && !stack->native_wait.request; ++p) {
         const uint32_t value = activation->code->arguments[access.first + p];
         if (entry->parameters[p] == XR_NATIVE_VALUE_STRING) {
             const XrtStringBacking *text = NULL;
@@ -2145,7 +2146,8 @@ static XrtManagedStatus rbc_value_native_call(const XrRbcModule *module, XrRbcSt
             entry->nullable ? activation->image->types[type - 1].nullable_element : type, &made);
         if (status != XRT_MANAGED_OK) return status;
     }
-    if (!rbc_call_native_entry(access.index, window, source, &made)) return XRT_MANAGED_ARGUMENT;
+    if (!rbc_call_native_entry(access.index, window, source, &stack->native_wait, &made)) return XRT_MANAGED_ARGUMENT;
+    if (stack->native_wait.ready || xrt_exec_current()->status != XRT_STATUS_OK) return XRT_MANAGED_OK;
     if (entry->result >= XR_NATIVE_VALUE_STRING) {
         const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
         return entry->nullable ? rbc_value_store_nullable(activation, home, XRT_MANAGED_OK, window[0].array) :
@@ -3654,49 +3656,6 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         }
         break;
     }
-    case XR_RBC_VALUE_HOST_PIPE_READ: case XR_RBC_VALUE_HOST_PIPE_WRITE: {
-        bool write = access.operation == XR_RBC_VALUE_HOST_PIPE_WRITE;
-        if (stack->guarded_wait) {
-            stack->resuming_wait = false;
-            xrt_native_pipe_resume(&stack->pipe_wait, stack->guarded_dependency);
-            stack->guarded_dependency = (XrtTaskResult){0};
-        } else {
-            if (rbc_cancel_point(stack, source)) return rbc_failure_pending;
-            int64_t token = xr_rbc_signed(rbc_value_register(stack, activation, access.source)->bits);
-            if (write) {
-                const XrtManagedHeader *bytes = NULL;
-                RbcValueOrigin origin = rbc_value_origin(activation, access.other);
-                const XrLirValueHome *home = origin.activation ? rbc_value_home(origin.activation->code, origin.value) : NULL;
-                status = rbc_value_borrow_header(origin, home, &bytes);
-                if (status == XRT_MANAGED_OK)
-                    status = xrt_native_pipe_write_begin(&stack->pipe_wait, token, bytes, source);
-            } else {
-                int64_t length = xr_rbc_signed(rbc_value_register(stack, activation, access.other)->bits);
-                status = xrt_native_pipe_read_begin(&stack->pipe_wait, token, length, source);
-            }
-        }
-        if (status != XRT_MANAGED_OK) break;
-        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
-        stack->guarded_wait = stack->pipe_wait.ready != NULL;
-        if (stack->guarded_wait) {
-            stack->scheduler = xrt_execution_tasks();
-            stack->task_wait = stack->pipe_wait.ready;
-            stack->task_wait_source = source;
-            stack->frames[stack->depth - 1].pc = pc - 1;
-            return XR_RBC_OK;
-        }
-        if (write) {
-            XrRbcRegister *result = rbc_value_register(stack, activation, access.result);
-            result->bits = (uint64_t)xrt_native_pipe_write_finish(&stack->pipe_wait, source);
-        } else {
-            const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
-            XrtManagedHeader *made = xrt_native_pipe_read_finish(&stack->pipe_wait, source);
-            if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
-            status = rbc_value_store_nullable(activation, home, XRT_MANAGED_OK, made);
-        }
-        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
-        break;
-    }
     case XR_RBC_VALUE_PROTECTED_SLOT_READ: {
         RbcValueOrigin origin = rbc_value_origin(activation, access.source);
         if (!origin.activation) return XR_RBC_INVALID;
@@ -3866,7 +3825,26 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         break;
     }
     case XR_RBC_VALUE_CALL_NATIVE:
-        status = rbc_value_native_call(module, stack, activation, access, source);
+        if (stack->guarded_wait) {
+            stack->resuming_wait = false;
+            xrt_native_wait_resume(&stack->native_wait, stack->guarded_dependency);
+            stack->guarded_dependency = (XrtTaskResult){0};
+        } else if ((xr_native_entry(access.index)->flags & XR_NATIVE_ENTRY_SUSPENDS) && rbc_cancel_point(stack, source))
+            return rbc_failure_pending;
+        if (!stack->native_wait.ready) status = rbc_value_native_call(module, stack, activation, access, source);
+        if (status != XRT_MANAGED_OK) break;
+        if (xrt_exec_current()->status != XRT_STATUS_OK) {
+            stack->guarded_wait = false;
+            return rbc_failure_pending;
+        }
+        stack->guarded_wait = stack->native_wait.ready != NULL;
+        if (stack->guarded_wait) {
+            stack->scheduler = xrt_execution_tasks();
+            stack->task_wait = stack->native_wait.ready;
+            stack->task_wait_source = source;
+            stack->frames[stack->depth - 1].pc = pc - 1;
+            return XR_RBC_OK;
+        }
         break;
     case XR_RBC_VALUE_ARRAY_EQUAL: {
         const XrtManagedHeader *left = NULL, *right = NULL;

@@ -1623,7 +1623,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
     case XR_RBC_VALUE_CALL_NATIVE: {
         const XrNativeEntry *entry = xr_native_entry(a.index);
-        if (!owned || !entry || !xr_native_entry_managed(entry) || a.source || a.other || a.window ||
+        if (!owned || !entry || !xr_native_entry_direct(entry) || a.source || a.other || a.window ||
             a.count != entry->parameter_count || (!a.count && a.first) || a.first > code->argument_count ||
             a.count > code->argument_count - a.first) return false;
         for (uint32_t p = 0; p < a.count; ++p)
@@ -1947,19 +1947,6 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             a.index == XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE && !a.other &&
             rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
     }
-    case XR_RBC_VALUE_HOST_PIPE_READ:
-        return owned && !a.first && !a.count && !a.window &&
-            a.index == XR_NATIVE_CALLABLE_OS_PIPE_READ && xr_rbc_module_code_owner(module) &&
-            rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
-            rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
-            rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_ARRAY_U8);
-    case XR_RBC_VALUE_HOST_PIPE_WRITE:
-        return owned && !a.first && !a.count && !a.window &&
-            a.index == XR_NATIVE_CALLABLE_OS_PIPE_WRITE && xr_rbc_module_code_owner(module) &&
-            rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
-            rbc_value_array(module, code, a.other, false) &&
-            rbc_value_kind(module, code, a.other) == XRT_VALUE_ARRAY_U8 &&
-            rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
     case XR_RBC_VALUE_BOOL_TRY_PARSE:
         return rbc_value_try_parse_valid(module,code,function,a,XRT_VALUE_BOOL,XR_POD_BOOL);
     case XR_RBC_VALUE_I64_TRY_PARSE:

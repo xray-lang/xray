@@ -2817,10 +2817,10 @@ static const XrNativeEntry *lower_native_entry(const Lower *c, uint32_t function
     const XrNativeEntry *entry = xr_native_entry(c->source->declarations->functions[function].native_callable);
     return entry && xir_native_callable_verify(c->source, function) == XR_XIR_OK ? entry : NULL;
 }
-/* A managed native operation is called where it is used and has no function of its own. */
+/* Such a native operation is called where it is used and has no function of its own. */
 static bool lower_native_direct(const Lower *c, uint32_t function) {
     const XrNativeEntry *entry = lower_native_entry(c, function);
-    return entry && xr_native_entry_managed(entry);
+    return entry && xr_native_entry_direct(entry);
 }
 
 /* The caller has already excluded module storage. Never treat a parameter
@@ -3338,12 +3338,6 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     return true;
 }
 
-static bool lower_host_pipe(const Lower *c, uint32_t function) {
-    const uint32_t id = c->source->declarations->functions[function].native_callable;
-    return (id == XR_NATIVE_CALLABLE_OS_PIPE_READ || id == XR_NATIVE_CALLABLE_OS_PIPE_WRITE) &&
-        xir_native_callable_verify(c->source, function) == XR_XIR_OK;
-}
-
 static uint32_t lower_net_native(const Lower *c, uint32_t function) {
     const XrXirModule *source = c->source;
     uint32_t id = source->declarations->functions[function].native_callable;
@@ -3518,7 +3512,6 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         }
         return lower_package_c_i64(c, function) || net || lower_mem_native(c, function) ||
             lower_native_entry(c, function) ||
-            lower_host_pipe(c, function) ||
             lower_unsupported(c, "function without a scalar body");
     }
     if (!lower_byte_lengths(c, f) || !lower_optional_errors(c,f) || !lower_catch_errors(c,f)) return false;
@@ -7374,28 +7367,7 @@ static bool lower_host_function(Lower *c, uint32_t index) {
     uint32_t net = lower_net_native(c, index);
     if (net) return lower_net_body(c, index, net);
     if (xir_strict_utf8_callable(c->source, index)) return lower_strict_utf8_body(c, index);
-    if (lower_native_entry(c, index)) return true;
-    if (!lower_host_pipe(c, index)) return lower_unsupported(c, "unregistered host leaf");
-    const uint32_t native = c->source->declarations->functions[index].native_callable;
-    const XrLirOp operation = native == XR_NATIVE_CALLABLE_OS_PIPE_READ ? XR_LIR_HOST_PIPE_READ : XR_LIR_HOST_PIPE_WRITE;
-    const XrXirFunction *body = &c->source->functions[index];
-    XrLirFunction function = c->functions[index];
-    XrLirBlock block = {0};
-    XrLirValue arguments[3] = {{0}}, result = {0};
-    XR_CHECK(body->parameter_count <= sizeof(arguments) / sizeof(*arguments),
-        "verified host signatures fit the largest fixed host call");
-    if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
-        !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) ||
-        !lower_build(c, xr_lir_set_entry(c->module, function, block))) return false;
-    for (uint32_t p = 0; p < body->parameter_count; ++p)
-        if (!lower_build(c, xr_lir_function_parameter(c->module, function, p, &arguments[p]))) return false;
-    XrLirInstruction call = {.op=operation, .type=lower_type(c, body->result),
-        .operands=arguments, .operand_count=body->parameter_count,
-        .bits=native};
-    if (!lower_build(c, xr_lir_emit_value(c->module, block, &call, &result)) ||
-        !lower_synthetic_status(c, function, &block, call.type, &result, call.source)) return false;
-    XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&result, .operand_count=1};
-    return lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
+    return lower_native_entry(c, index) || lower_unsupported(c, "unregistered host leaf");
 }
 
 static bool lower_library_callable(Lower *c, XrLirFunction function) {
