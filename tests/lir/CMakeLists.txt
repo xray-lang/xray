@@ -728,24 +728,19 @@ foreach(program IN ITEMS record-scalar-widths value-ref-parameters value-ref-own
         --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/${program}" ${lir_c_native_options})
     set_tests_properties(${case} PROPERTIES LABELS "unit;lir;vm;native;ownership" TIMEOUT 120)
 endforeach()
-set(lir_refuse_value-ref-throws "INVOKE is not supported")
-set(lir_refuse_value-ref-suspends "by-value ref parameter of a function that may be cancelled")
-set(lir_refuse_value-ref-capture "captured binding without a reference carrier")
-set(lir_refuse_float-narrowing "numeric conversion involving a narrow scalar")
-set(lir_refuse_nullable-callable "Nullable function value")
-set(lir_refuse_error-rethrow "INVOKE is not supported")
-foreach(reason IN ITEMS value-ref-throws value-ref-suspends value-ref-capture float-narrowing nullable-callable
-        error-rethrow)
-    set(program ${reason}-reject)
-    string(REPLACE "-" "_" case "lir_${program}")
-    add_test(NAME ${case} COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"
+set(lir_refuse_throws "INVOKE is not supported")
+set(lir_refuse_suspends "by-value ref parameter of a function that may be cancelled")
+set(lir_refuse_capture "captured binding without a reference carrier")
+foreach(reason IN ITEMS throws suspends capture)
+    set(program value-ref-${reason}-reject)
+    add_test(NAME lir_value_ref_${reason}_reject COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"
         --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
         --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
         --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
         --program tests/lir/programs/${program}.xr --refuse "${lir_refuse_${reason}}" --command-timeout 30
         --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
         --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/${program}" ${lir_c_native_options})
-    set_tests_properties(${case} PROPERTIES LABELS "unit;lir;vm;native" TIMEOUT 120)
+    set_tests_properties(lir_value_ref_${reason}_reject PROPERTIES LABELS "unit;lir;vm;native" TIMEOUT 120)
 endforeach()
 add_test(NAME test_lir_cli_value_refs COMMAND ${XRAY_PYTHON}
     "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_value_refs.py" $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")

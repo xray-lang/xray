@@ -10,9 +10,8 @@ ALL = b'x as i8,x as i16,x as i32,x as i64,x as u8,x as u16,x as u32,x as u64,x 
 
 
 def supported_float_casts(source, expected):
-    """A float converts to i64 and to the other float type. No backend takes the
-    other targets yet: float-narrowing-reject.xr and f64-same-width-unsupported.xr
-    record those refusals."""
+    """A float converts to i64 and to the other float type. No backend takes
+    the remaining targets yet: the narrow integers, u64 and the same float type."""
     for name, other in ((b'f32', b'f64'), (b'f64', b'f32')):
         call = b'print("'+name+b'",'
         row = name+b' 5 5 5 5 5 5 5 5 5.75 5.75\n'

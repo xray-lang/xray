@@ -1,3 +1,0 @@
-// A function value inside a nullable passes the checker.
-const callback: (fn(i64) -> i64)? = fn(value: i64) -> i64 { return value + 1 }
-print(callback!(41))

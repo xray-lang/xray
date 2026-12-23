@@ -11,8 +11,7 @@ CALLBACK = b'const callback=layer(fn()->i64{return 7})\nprint(callback!=null,(ca
 
 def main():
     fixture = fixture_strings(FIXTURE)
-    # No backend holds a nullable function value yet. The program
-    # nullable-callable-reject.xr records that refusal.
+    # No backend holds a nullable function value yet.
     source, expected = fixture['complete_source'], fixture['complete_expected']
     assert source.endswith(CALLBACK) and expected.endswith(b'true 7\n')
     with programs() as case:

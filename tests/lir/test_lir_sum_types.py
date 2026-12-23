@@ -84,11 +84,16 @@ def run_refusal(args, source, message):
             assert (result.returncode, result.stdout) == (1, b""), (folder, label, result.stderr)
             assert message in result.stderr, (folder, label, result.stderr)
     if paranoid:
-        test = "lir_" + source.stem.replace("-", "_") if source.stem != "sum-no-carrier" else "lir_sum_carrier_gate"
-        key = test + "/" + source.stem
+        groups = {"sum-no-carrier": "lir_sum_carrier_gate",
+                  "recursive-array-class-backedge": "lir_recursive_array_class_backedge",
+                  "payloaded-enum-tuple-reject": "lir_payloaded_enum_tuple_reject",
+                  "value-ref-capture-reject": "lir_value_ref_capture_reject",
+                  "value-ref-suspends-reject": "lir_value_ref_suspends_reject",
+                  "value-ref-throws-reject": "lir_value_ref_throws_reject"}
+        key = groups[source.stem] + "/" + source.stem
         require_refusal(args.vm_driver, key, source, message, results, (generated,), text_mode=True)
     assert not generated.exists(), (folder, "refused program published C")
-    print(f"sum types ({Path(args.program).stem}): both drivers refused the program")
+    print(f"sum types ({Path(args.program).stem}): both drivers refused the payload carrier")
 
 
 def main():
