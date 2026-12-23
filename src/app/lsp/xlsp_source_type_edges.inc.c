@@ -60,7 +60,7 @@ static bool type_supertypes(TypeWork *w) {
             if(!type_table_symbol(w,selected.root,true,row->parents[i].declaration,&parent)||!type_append(w,parent))return false;}}
     else if(view->implementations)for(uint32_t i=0;i<view->implementations->count;++i){if(!type_poll(w))return false;
         const XrXirImplementation *row=&view->implementations->records[i];if(row->nominal_declaration!=selected.table)continue;TypeSymbol parent;
-        if(!type_table_symbol(w,selected.root,true,row->interface.declaration,&parent)||!type_append(w,parent))return false;}
+        if(!type_table_symbol(w,selected.root,true,row->application.declaration,&parent)||!type_append(w,parent))return false;}
     return true;
 }
 static bool type_subtypes(TypeWork *w) {
@@ -76,7 +76,7 @@ static bool type_subtypes(TypeWork *w) {
             if(table->declarations[i].parents[p].declaration!=selected.table)continue;
             TypeSymbol child;if(!type_table_symbol(w,root,true,i,&child)||!type_append(w,child))return false;}
         if(view->implementations)for(uint32_t i=0;i<view->implementations->count;++i){if(!type_poll(w))return false;
-            const XrXirImplementation *row=&view->implementations->records[i];if(row->interface.declaration!=selected.table)continue;
+            const XrXirImplementation *row=&view->implementations->records[i];if(row->application.declaration!=selected.table)continue;
             TypeSymbol child;if(!type_table_symbol(w,root,false,row->nominal_declaration,&child)||!type_append(w,child))return false;}}
     return true;
 }

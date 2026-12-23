@@ -17,11 +17,11 @@ static void array_interface_candidates(const XrXirCompileContext *compile) {
     XrXirInterfaceTable interfaces={.declarations=declarations,.count=2};
     XrXirTypes types={.nodes=nodes,.count=3,.nominals=&nominals,.interfaces=&interfaces};
     XrXirImplementation records[]={
-        {.nominal_declaration=1,.interface={.declaration=1}},
-        {.nominal_declaration=0,.interface={.declaration=0}},
-        {.nominal_declaration=0,.interface={.declaration=1}},
-        {.nominal_declaration=1,.interface={.declaration=0}},
-        {.nominal_declaration=2,.interface={.declaration=1}}};
+        {.nominal_declaration=1,.application={.declaration=1}},
+        {.nominal_declaration=0,.application={.declaration=0}},
+        {.nominal_declaration=0,.application={.declaration=1}},
+        {.nominal_declaration=1,.application={.declaration=0}},
+        {.nominal_declaration=2,.application={.declaration=1}}};
     struct XrXirImplementationTable witnesses={.records=records,.count=5};
     XrXirTypedCollectionInput input={.kind=XR_XIR_TYPED_COLLECTION_ARRAY,.entries=entries,.count=2};
     XrXirTypedArrayInterface shared={.declaration=99};
@@ -58,7 +58,7 @@ static void array_interface_candidates(const XrXirCompileContext *compile) {
     CHECK(xr_xir_typed_array_shared_interface(compile,&types,&witnesses,&input,NULL,&shared)==XR_XIR_UNSUPPORTED);
     CHECK(shared.declaration==99 && !shared.implementations && physical_live==live && physical_bytes==bytes);
     declarations[1].exported=0;
-    records[4].interface.declaration=2;
+    records[4].application.declaration=2;
     CHECK(xr_xir_typed_array_shared_interface(compile,&types,&witnesses,&input,NULL,&shared)==XR_XIR_BAD_STRUCTURE);
     CHECK(shared.declaration==99 && !shared.implementations && physical_live==live && physical_bytes==bytes);
 }

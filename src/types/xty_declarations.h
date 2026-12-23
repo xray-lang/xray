@@ -59,7 +59,8 @@ typedef struct XrXirImplementationBinding {
 } XrXirImplementationBinding;
 typedef struct XrXirImplementation {
     uint32_t nominal_declaration;
-    XrXirInterfaceApplication interface;
+    /* Not named after the interface: the Windows headers define that word as a macro. */
+    XrXirInterfaceApplication application;
     const XrXirImplementationBinding *bindings;
     uint32_t binding_count;
 } XrXirImplementation;

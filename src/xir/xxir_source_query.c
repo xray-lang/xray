@@ -111,7 +111,7 @@ static void query_implementations(SourceQueryCopy *copy, const XrXirImplementati
     XrXirImplementation *records = query_copy(copy, source->records, source->count, sizeof(*records));
     table->records = records;
     for (uint32_t i = 0; records && i < source->count && ((copy)->status == XR_XIR_OK); ++i) {
-        query_application(copy, &records[i].interface);
+        query_application(copy, &records[i].application);
         if (copy->status != XR_XIR_OK) break;
         if (!!records[i].bindings != !!records[i].binding_count) { copy->status = XR_XIR_BAD_STRUCTURE; break; }
         XrXirImplementationBinding *bindings = query_copy(copy, records[i].bindings,

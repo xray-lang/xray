@@ -67,10 +67,10 @@ static bool source_implementation_applications(SourceContext *ctx) {
             if(marker)continue;
             if(next>=count || !records){ok=source_fail(ctx,owner->node,XR_XIR_BAD_STRUCTURE,"implementation inventory changed between passes");break;}
             XrXirImplementation *record = &records[next++]; record->nominal_declaration = d;
-            ok = source_interface_application(ctx,owner->node,declaration.interfaces[i],&record->interface);
+            ok = source_interface_application(ctx,owner->node,declaration.interfaces[i],&record->application);
             for (uint32_t earlier = first; earlier + 1 < next && ok; ++earlier) {
                 bool same = false;
-                ok = source_constraint_same(ctx,&records[earlier].interface,&record->interface,&same);
+                ok = source_constraint_same(ctx,&records[earlier].application,&record->application,&same);
                 if (ok && same) ok = source_fail(ctx,owner->node,XR_XIR_BAD_TYPE,"duplicate explicit implementation");
             }
         }
@@ -127,7 +127,7 @@ static bool source_implementation_bindings(SourceContext *ctx, XrXirImplementati
     XrXirTypes input = ctx->types;
     uint32_t nominal_count = ctx->nominals.declarations[owner->index].parameter_count;
     XrXirInterfaceClosure *closure = NULL;
-    XrXirInterfaceClosureRoots roots = {&ctx->interfaces,&input,&implementation->interface,1,nominal_count};
+    XrXirInterfaceClosureRoots roots = {&ctx->interfaces,&input,&implementation->application,1,nominal_count};
     XrXirStatus status = xr_xir_compile_interface_closure_build(&ctx->compile, &roots, &closure);
     if (status != XR_XIR_OK) return source_fail(ctx,owner->node,status,"implementation requirements are invalid");
     bool ok = false;

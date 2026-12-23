@@ -61,12 +61,12 @@ XR_FUNC XrXirStatus xr_xir_typed_array_shared_interface(const XrXirCompileContex
         status=collection_poll(control);
         if(status!=XR_XIR_OK)goto done;
         const XrXirImplementation *record=&implementations->records[i];
-        uint32_t id=record->interface.declaration;
+        uint32_t id=record->application.declaration;
         if(record->nominal_declaration>=types->nominals->count || id>=types->interfaces->count) {
             status=XR_XIR_BAD_STRUCTURE;
             goto done;
         }
-        if(!seen[record->nominal_declaration] || record->interface.argument_count ||
+        if(!seen[record->nominal_declaration] || record->application.argument_count ||
             types->interfaces->declarations[id].parameter_count)continue;
         if(++counts[id]==distinct) {
             if(shared)goto done;
@@ -97,8 +97,8 @@ XR_FUNC XrXirStatus xr_xir_typed_array_shared_interface(const XrXirCompileContex
         if(status!=XR_XIR_OK)goto done;
         const XrXirImplementation *record=&implementations->records[i];
         uint32_t owner=record->nominal_declaration;
-        if(record->interface.declaration!=shared-1 || !seen[owner])continue;
-        if(result.count>=distinct || seen[owner]!=UINT32_MAX || record->interface.argument_count) {
+        if(record->application.declaration!=shared-1 || !seen[owner])continue;
+        if(result.count>=distinct || seen[owner]!=UINT32_MAX || record->application.argument_count) {
             status=XR_XIR_BAD_STRUCTURE;
             goto done;
         }
@@ -169,8 +169,8 @@ XR_FUNC XrXirStatus xr_xir_typed_interface_target(const XrXirModule *module,cons
     const XrXirImplementation *record=&table->records[implementation];
     const XrXirTypeNode *receiver=xr_xir_type_node(module->types,actual);
     if(!receiver || !xr_xir_type_is_class(module->types,actual) ||
-        receiver->nominal.declaration!=record->nominal_declaration || record->interface.argument_count ||
-        record->interface.declaration!=call->requirement || !record->bindings)return XR_XIR_BAD_STRUCTURE;
+        receiver->nominal.declaration!=record->nominal_declaration || record->application.argument_count ||
+        record->application.declaration!=call->requirement || !record->bindings)return XR_XIR_BAD_STRUCTURE;
     for(uint32_t b=0;b<record->binding_count;++b) {
         XrXirStatus status=collection_poll(control);
         if(status!=XR_XIR_OK)return status;

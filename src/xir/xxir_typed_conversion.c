@@ -79,8 +79,8 @@ static XrXirStatus conversion_interface(const XrXirTypedConversionContext *conte
         uint32_t index=view->implementations[v];
         const XrXirTypeNode *actual=xr_xir_type_node(types,node->source);
         if(shape->variants[v].field_begin!=v || shape->variants[v].field_count!=1 || shape->fields[v].type!=node->source ||
-            index>=table->count || table->records[index].interface.declaration!=view->requirement ||
-            table->records[index].interface.argument_count || actual->nominal.argument_count ||
+            index>=table->count || table->records[index].application.declaration!=view->requirement ||
+            table->records[index].application.argument_count || actual->nominal.argument_count ||
             table->records[index].nominal_declaration!=actual->nominal.declaration)
             return conversion_failure(reason,XR_XIR_BAD_STRUCTURE,"interface conversion lost its witness");
         node->kind=XR_XIR_TYPED_CONVERSION_INTERFACE;

@@ -817,7 +817,7 @@ static XrXirStatus proof_concrete_closure(ConstraintProof *proof, const Constrai
     uint32_t at = 0;
     for (uint32_t i = 0; i < table->count; ++i)
         if (table->records[i].nominal_declaration == node->nominal.declaration)
-            roots[at++] = table->records[i].interface;
+            roots[at++] = table->records[i].application;
     XrXirInterfaceClosureRequest request = {task->declaration_domain->types,proof->environment.types,
         roots,count,node->nominal.arguments,node->nominal.argument_count,proof->environment.parameter_count};
     status = xir_interface_closure_read_substitute(proof->budget, &request, output,proof->read);

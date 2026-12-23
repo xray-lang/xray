@@ -700,9 +700,9 @@ static bool source_library_implementations(SourceContext *ctx,const XrXirModule 
         XrXirImplementation *to=&records[i];
         to->nominal_declaration=map->unit->nominals[from->nominal_declaration];
         const XrXirInterfaceApplication *application=NULL;
-        if (!source_library_applications(ctx,map->unit,&from->interface,1,&application)) return false;
+        if (!source_library_applications(ctx,map->unit,&from->application,1,&application)) return false;
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        to->interface=*application;
+        to->application=*application;
         XrXirImplementationBinding *bindings=from->binding_count ?
             source_alloc(ctx,from->binding_count,sizeof(*bindings)) : NULL;
         if (from->binding_count && !bindings) return false;
