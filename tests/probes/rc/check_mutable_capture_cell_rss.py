@@ -10,69 +10,12 @@ import subprocess
 import sys
 import tempfile
 
-
-def windows_peak_rss(proc: subprocess.Popen[bytes]) -> int:
-    import ctypes
-    from ctypes import wintypes
-
-    class Counters(ctypes.Structure):
-        _fields_ = [
-            ("cb", wintypes.DWORD),
-            ("PageFaultCount", wintypes.DWORD),
-            ("PeakWorkingSetSize", ctypes.c_size_t),
-            ("WorkingSetSize", ctypes.c_size_t),
-            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
-            ("QuotaPagedPoolUsage", ctypes.c_size_t),
-            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
-            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
-            ("PagefileUsage", ctypes.c_size_t),
-            ("PeakPagefileUsage", ctypes.c_size_t),
-            ("PrivateUsage", ctypes.c_size_t),
-        ]
-
-    counters = Counters()
-    counters.cb = ctypes.sizeof(counters)
-    ok = ctypes.windll.psapi.GetProcessMemoryInfo(
-        wintypes.HANDLE(int(proc._handle)),  # type: ignore[attr-defined]
-        ctypes.byref(counters),
-        counters.cb,
-    )
-    return int(counters.PeakWorkingSetSize) if ok else 0
-
-
-def wait_for_peak_rss(proc: subprocess.Popen[bytes]) -> int:
-    """Reap the process and return the peak resident size the OS recorded, in bytes.
-
-    The peak is read once, after the process has ended. Sampling a running
-    process misses the peak of one that ends between two samples, and reads
-    nothing at all from one that ends before the first.
-
-    Linux counts the image a process had before exec, which is a copy of this
-    script, so a program smaller than this script reports the size of this
-    script. That can only shorten the growth, by less than the script's size.
-    """
-    if os.name == "nt":
-        # Popen keeps the process handle open, and the counters stay readable
-        # through it after the process has ended.
-        proc.wait()
-        return windows_peak_rss(proc)
-    _, status, usage = os.wait4(proc.pid, 0)
-    proc.returncode = os.waitstatus_to_exitcode(status)
-    # macOS reports bytes, Linux and the BSDs report KiB.
-    return usage.ru_maxrss if sys.platform == "darwin" else usage.ru_maxrss * 1024
+from peak_rss import run_measured
 
 
 def measured(command: list[str], cwd: Path) -> tuple[bytes, int]:
-    with subprocess.Popen(
-        command,
-        cwd=cwd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-    ) as proc:
-        assert proc.stdout is not None
-        output = proc.stdout.read()
-        peak = wait_for_peak_rss(proc)
-    if proc.returncode != 0:
+    code, output, peak = run_measured(command, cwd)
+    if code != 0:
         raise RuntimeError(f"workload failed ({' '.join(command)}): bytes={output.rstrip()!r}")
     if b"cell_churn_ok" not in output:
         raise RuntimeError(f"workload did not publish its completion marker: bytes={output!r}")
