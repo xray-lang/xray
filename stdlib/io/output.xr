@@ -1,7 +1,6 @@
 // Typed host output. A result reports provider acceptance, not filesystem flush.
-fn write(data: string, stderr: bool) -> bool {
-    if (stderr) { return __writeStderr(data) }
-    return __writeStdout(data)
-}
-export fn writeStdout(data: string) -> bool { return write(data, false) }
-export fn writeStderr(data: string) -> bool { return write(data, true) }
+@native("xrt_io_write_standard")
+fn __writeStandard(data: string, error: bool) -> bool
+
+export fn writeStdout(data: string) -> bool { return __writeStandard(data, false) }
+export fn writeStderr(data: string) -> bool { return __writeStandard(data, true) }

@@ -251,3 +251,18 @@ XRAY_API int64_t xrt_io_file_write_string(const XrtManagedHeader *file, const Xr
     XRT_PROVEN(data && xrt_backing_string_matches(&data->managed), "a file write takes a String");
     return host_file_write(file, data->bytes, data->length, offset, source_id);
 }
+/* The whole text goes out, in as many transfers as the stream needs. */
+XRAY_API bool xrt_io_write_standard(const XrtStringBacking *text, bool error, uint32_t source_id) {
+    XrtBlockingCall call = {.operation="__writeStandard",.source_id=source_id};
+    const XrOsBlockingObserver observer = host_file_observer(&call);
+    for (size_t done = 0; done < text->length;) {
+        size_t written = 0;
+        const XrOsIoStatus status = xr_os_io_stream_write_observed(error ? 2 : 1,
+            (const uint8_t *)text->bytes + done, text->length - done, &written, &observer);
+        if (status == XR_OS_IO_IO) return false;
+        host_file_settle(XRT_MANAGED_OK, status, source_id);
+        if (status != XR_OS_IO_OK || !written) return false;
+        done += written;
+    }
+    return true;
+}

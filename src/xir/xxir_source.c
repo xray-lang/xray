@@ -1394,15 +1394,6 @@ static const XrXirFunctionIdentity *source_method_identity(SourceContext *ctx,
 }
 #include "xxir_source_constraints.inc.c"
 #include "xxir_source_interfaces.inc.c"
-static uint32_t stream_primitive(SourceContext *ctx, const char *name) {
-    const XrModuleSpec *spec = &ctx->graph->specs[ctx->module];
-    if (spec->authority.kind != XR_MODULE_IDENTITY_STDLIB || !spec->authority.namespace_id ||
-        !source_text_same(ctx, NULL, spec->authority.namespace_id, "io") || !spec->logical_path ||
-        !source_text_same(ctx, NULL, spec->logical_path, "io/output.xr")) return 0;
-    if (source_text_same(ctx, NULL, name, "__writeStdout")) return 1;
-    if (source_text_same(ctx, NULL, name, "__writeStderr")) return 2;
-    return 0;
-}
 typedef struct SourceTypeArguments {
     XrTypeRef **refs;
     uint32_t count;
@@ -2275,7 +2266,6 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
     }
     SourceName *target = NULL, *binding = NULL;
     bool print = false;
-    uint32_t stream = 0;
     AstNode *callee = call->callee;
     SourceValue receiver = {0}, indirect = {0};
     bool indirect_ready = false;
@@ -2340,7 +2330,7 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
                 return source_atomic_inferred_construct(ctx,node,result_context,value);
             if (source_text_same(ctx,NULL,name,"Set"))
                 return source_set_construct(ctx,node,result_context,value);
-            print = source_text_same(ctx, NULL, name, "print"); stream = stream_primitive(ctx, name);
+            print = source_text_same(ctx, NULL, name, "print");
         }
         if (target && target->kind == SOURCE_IMPORT) target = imported_declaration(ctx, target, target->imported);
     } else if (callee->type == AST_MEMBER_ACCESS) {
@@ -2521,7 +2511,7 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             source_direct_call_signature(ctx,node,target->index,&prepared,reference_before) &&
             source_hir_call_group(ctx,prepared.signature,call_op,prepared.values,value);
     }
-    if (!print && !stream && (!target || target->kind != SOURCE_FUNCTION)) {
+    if (!print) {
         /* Task and Thread are started by their constructs, never constructed. */
         bool named = call->type_arg_count && callee->type == AST_VARIABLE;
         if (named && source_text_same(ctx, callee, callee->as.variable.name, "Thread"))
@@ -2532,43 +2522,31 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
         if (!indirect_ready && !expression(ctx, callee, &indirect)) return false;
         return source_indirect_call(ctx,node,indirect,value);
     }
-    if ((print || stream) && call->type_arg_count)
+    if (call->type_arg_count)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "primitive does not admit explicit type arguments");
-    XrXirInstruction op = {0};
+    const XrXirInstruction op = {.op=XR_XIR_PRINT, .type=XR_XIR_UNIT};
+    if (!call->arg_count) {
+        // PRINT needs at least one piece. Empty text leaves only the line terminator.
+        SourceValue empty;
+        return source_string_literal(ctx, node, "", 0, &empty) && source_recipe_group(ctx, op, &empty, 1, value);
+    }
     uint32_t argument_count = (uint32_t)call->arg_count;
-    SourceValue *args = argument_count ? source_alloc(ctx, argument_count, sizeof(*args)) : NULL;
-    if (argument_count && !args) return false;
-    for (int i = 0; i < call->arg_count; ++i) {
+    SourceValue *args = source_alloc(ctx, argument_count, sizeof(*args));
+    if (!args) return false;
+    for (uint32_t i = 0; i < argument_count; ++i) {
         if (call->arg_accesses && call->arg_accesses[i] != XR_CALL_ARG_PLAIN)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "argument mode does not match the callable parameter");
-        XrXirType expected = XR_XIR_UNIT;
-        if (stream) expected = XR_XIR_STRING;
-        if (!source_plan_expression(ctx, call->arguments[i], (SourceExpectedType){expected != XR_XIR_UNIT,expected, false, false}, &args[i])) return false;
-        if (!print && args[i].type == XR_XIR_UNIT) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "unit argument is not admitted");
+        if (!source_plan_expression(ctx, call->arguments[i], (SourceExpectedType){false, XR_XIR_UNIT, false, false}, &args[i])) return false;
     }
-    if (stream) {
-        if (call->arg_count != 1 || args[0].type != XR_XIR_STRING)
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "stream write requires one string");
-        op = (XrXirInstruction) {XR_XIR_WRITE_STREAM, XR_XIR_BOOL, {args[0].id, 0}, {0, 0}, stream, {0}};
-    } else if (print) {
-        for (int i = 0; i < call->arg_count; ++i) {
-            if (args[i].type == XR_XIR_UNIT) {
-                if (!source_unit_text(ctx, call->arguments[i], &args[i])) return false;
-                continue;
-            }
-            if (args[i].type != XR_XIR_BOOL && args[i].type != XR_XIR_RUNE && !xr_xir_type_is_number(args[i].type) && args[i].type != XR_XIR_STRING)
-                if (!source_scalar_text(ctx,node,args[i],XR_HIR_CAST_TEXT,&args[i])) return false;
+    for (uint32_t i = 0; i < argument_count; ++i) {
+        if (args[i].type == XR_XIR_UNIT) {
+            if (!source_unit_text(ctx, call->arguments[i], &args[i])) return false;
+            continue;
         }
-        op = (XrXirInstruction) {XR_XIR_PRINT, XR_XIR_UNIT, {0, 0}, {0, 0}, 0, {0}};
-        if (!argument_count) {
-            // PRINT needs at least one piece. Empty text leaves only the line terminator.
-            SourceValue empty;
-            return source_string_literal(ctx, node, "", 0, &empty) &&
-                source_recipe_group(ctx, op, &empty, 1, value);
-        }
-        return source_recipe_group(ctx, op, args, argument_count, value);
+        if (args[i].type != XR_XIR_BOOL && args[i].type != XR_XIR_RUNE && !xr_xir_type_is_number(args[i].type) && args[i].type != XR_XIR_STRING)
+            if (!source_scalar_text(ctx,node,args[i],XR_HIR_CAST_TEXT,&args[i])) return false;
     }
-    return source_recipe_record(ctx, op, value);
+    return source_recipe_group(ctx, op, args, argument_count, value);
 }
 static bool source_literal(SourceContext *ctx, AstNode *node, SourceValue *value) {
     if (node->type == AST_LITERAL_RUNE)

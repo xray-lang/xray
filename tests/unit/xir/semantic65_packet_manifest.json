@@ -31,7 +31,6 @@
     "OWNED_RETAIN",
     "CONCAT_STRING",
     "OUTPUT",
-    "WRITE_STREAM",
     "PRINT",
     "ADD_INT",
     "EQ_INT",

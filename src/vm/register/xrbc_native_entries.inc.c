@@ -108,266 +108,270 @@ static bool rbc_call_native_entry(uint32_t id, XrRbcRegister *window, uint64_t l
         window[0].bits = xrt_io_remove((const XrtStringBacking *)window[1].string, (uint32_t)window[2].bits);
         return true;
     case 1050:
+        if (window[3].bits > locations) return false;
+        window[0].bits = xrt_io_write_standard((const XrtStringBacking *)window[1].string, window[2].bits != 0, (uint32_t)window[3].bits);
+        return true;
+    case 1051:
         if (window[2].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_f64_sqrt(xr_rbc_float(window[1].bits), (uint32_t)window[2].bits));
         return true;
-    case 1051:
+    case 1052:
         if (window[3].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_f64_pow(xr_rbc_float(window[1].bits), xr_rbc_float(window[2].bits), (uint32_t)window[3].bits));
         return true;
-    case 1052:
+    case 1053:
         if (window[2].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_f64_sin(xr_rbc_float(window[1].bits), (uint32_t)window[2].bits));
         return true;
-    case 1053:
+    case 1054:
         if (window[2].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_f64_cos(xr_rbc_float(window[1].bits), (uint32_t)window[2].bits));
         return true;
-    case 1054:
+    case 1055:
         if (window[2].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_f64_tan(xr_rbc_float(window[1].bits), (uint32_t)window[2].bits));
         return true;
-    case 1055:
+    case 1056:
         if (window[2].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_f64_asin(xr_rbc_float(window[1].bits), (uint32_t)window[2].bits));
         return true;
-    case 1056:
+    case 1057:
         if (window[2].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_f64_acos(xr_rbc_float(window[1].bits), (uint32_t)window[2].bits));
         return true;
-    case 1057:
+    case 1058:
         if (window[2].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_f64_atan(xr_rbc_float(window[1].bits), (uint32_t)window[2].bits));
         return true;
-    case 1058:
+    case 1059:
         if (window[3].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_f64_atan2(xr_rbc_float(window[1].bits), xr_rbc_float(window[2].bits), (uint32_t)window[3].bits));
         return true;
-    case 1059:
+    case 1060:
         if (window[2].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_f64_log(xr_rbc_float(window[1].bits), (uint32_t)window[2].bits));
         return true;
-    case 1060:
+    case 1061:
         if (window[2].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_f64_log10(xr_rbc_float(window[1].bits), (uint32_t)window[2].bits));
         return true;
-    case 1061:
+    case 1062:
         if (window[2].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_f64_log2(xr_rbc_float(window[1].bits), (uint32_t)window[2].bits));
         return true;
-    case 1062:
+    case 1063:
         if (window[2].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_f64_exp(xr_rbc_float(window[1].bits), (uint32_t)window[2].bits));
         return true;
-    case 1063:
+    case 1064:
         if (window[2].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_f64_sinh(xr_rbc_float(window[1].bits), (uint32_t)window[2].bits));
         return true;
-    case 1064:
+    case 1065:
         if (window[2].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_f64_cosh(xr_rbc_float(window[1].bits), (uint32_t)window[2].bits));
         return true;
-    case 1065:
+    case 1066:
         if (window[2].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_f64_tanh(xr_rbc_float(window[1].bits), (uint32_t)window[2].bits));
         return true;
-    case 1066:
+    case 1067:
         if (window[3].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_f64_hypot(xr_rbc_float(window[1].bits), xr_rbc_float(window[2].bits), (uint32_t)window[3].bits));
         return true;
-    case 1067:
+    case 1068:
         if (window[2].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_f64_cbrt(xr_rbc_float(window[1].bits), (uint32_t)window[2].bits));
         return true;
-    case 1068:
+    case 1069:
         if (window[3].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_f64_fmod(xr_rbc_float(window[1].bits), xr_rbc_float(window[2].bits), (uint32_t)window[3].bits));
         return true;
-    case 1069:
+    case 1070:
         if (window[2].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_f64_log1p(xr_rbc_float(window[1].bits), (uint32_t)window[2].bits));
         return true;
-    case 1070:
+    case 1071:
         if (window[2].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_f64_expm1(xr_rbc_float(window[1].bits), (uint32_t)window[2].bits));
         return true;
-    case 1071:
+    case 1072:
         if (window[1].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_math_random((uint32_t)window[1].bits));
         return true;
-    case 1072:
+    case 1073:
         if (window[3].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_math_random_int(xr_rbc_signed(window[1].bits), xr_rbc_signed(window[2].bits), (uint32_t)window[3].bits);
         return true;
-    case 1080:
+    case 1081:
         if (window[1].bits > locations) return false;
         window[0].string = xrt_os_hostname((uint32_t)window[1].bits);
         return true;
-    case 1081:
+    case 1082:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_os_cpu_count((uint32_t)window[1].bits);
         return true;
-    case 1082:
+    case 1083:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_os_total_memory((uint32_t)window[1].bits);
         return true;
-    case 1083:
+    case 1084:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_os_free_memory((uint32_t)window[1].bits);
         return true;
-    case 1084:
+    case 1085:
         if (window[1].bits > locations) return false;
         window[0].bits = xr_rbc_float_bits(xrt_os_uptime((uint32_t)window[1].bits));
         return true;
-    case 1085:
+    case 1086:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_os_getpid((uint32_t)window[1].bits);
         return true;
-    case 1086:
+    case 1087:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_os_ppid((uint32_t)window[1].bits);
         return true;
-    case 1087:
+    case 1088:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_os_uid((uint32_t)window[1].bits);
         return true;
-    case 1088:
+    case 1089:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_os_gid((uint32_t)window[1].bits);
         return true;
-    case 1089:
+    case 1090:
         if (window[1].bits > locations) return false;
         window[0].array = xrt_os_load_average((uint32_t)window[1].bits);
         return true;
-    case 1090:
+    case 1091:
         if (window[1].bits > locations) return false;
         window[0].array = xrt_os_argument_block((uint32_t)window[1].bits);
         return true;
-    case 1091:
+    case 1092:
         if (window[1].bits > locations) return false;
         window[0].array = xrt_os_environment_block((uint32_t)window[1].bits);
         return true;
-    case 1092:
+    case 1093:
         if (window[2].bits > locations) return false;
         window[0].array = xrt_os_env_value((const XrtStringBacking *)window[1].string, (uint32_t)window[2].bits);
         return true;
-    case 1093:
+    case 1094:
         if (window[3].bits > locations) return false;
         window[0].bits = xrt_os_set_env((const XrtStringBacking *)window[1].string, (const XrtStringBacking *)window[2].string, (uint32_t)window[3].bits);
         return true;
-    case 1094:
+    case 1095:
         if (window[2].bits > locations) return false;
         window[0].bits = xrt_os_unset_env((const XrtStringBacking *)window[1].string, (uint32_t)window[2].bits);
         return true;
-    case 1095:
+    case 1096:
         if (window[1].bits > locations) return false;
         window[0].array = xrt_os_working_directory((uint32_t)window[1].bits);
         return true;
-    case 1096:
+    case 1097:
         if (window[1].bits > locations) return false;
         window[0].array = xrt_os_account_name((uint32_t)window[1].bits);
         return true;
-    case 1097:
+    case 1098:
         if (window[1].bits > locations) return false;
         window[0].array = xrt_os_account_home((uint32_t)window[1].bits);
         return true;
-    case 1098:
+    case 1099:
         if (window[2].bits > locations) return false;
         xrt_os_exit(xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
         return true;
-    case 1099:
+    case 1100:
         if (window[3].bits > locations) return false;
         window[0].bits = xrt_os_kill(xr_rbc_signed(window[1].bits), xr_rbc_signed(window[2].bits), (uint32_t)window[3].bits);
         return true;
-    case 1100:
+    case 1101:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_os_pipe_open((uint32_t)window[1].bits);
         return true;
-    case 1101:
+    case 1102:
         if (window[3].bits > locations) return false;
         window[0].array = xrt_os_pipe_read(wait, xr_rbc_signed(window[1].bits), xr_rbc_signed(window[2].bits), (uint32_t)window[3].bits);
         return true;
-    case 1102:
+    case 1103:
         if (window[3].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_os_pipe_write(wait, xr_rbc_signed(window[1].bits), window[2].array, (uint32_t)window[3].bits);
         return true;
-    case 1103:
+    case 1104:
         if (window[2].bits > locations) return false;
         window[0].bits = xrt_os_pipe_close(xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
         return true;
-    case 1104:
+    case 1105:
         if (window[10].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_os_process_spawn((const XrtStringBacking *)window[1].string, window[2].array, (const XrtStringBacking *)window[3].string, window[4].array, window[5].array, xr_rbc_signed(window[6].bits), xr_rbc_signed(window[7].bits), xr_rbc_signed(window[8].bits), xr_rbc_signed(window[9].bits), (uint32_t)window[10].bits);
         return true;
-    case 1105:
+    case 1106:
         if (window[2].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_os_process_poll(xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
         return true;
-    case 1106:
+    case 1107:
         if (window[3].bits > locations) return false;
         window[0].bits = xrt_os_process_signal(xr_rbc_signed(window[1].bits), xr_rbc_signed(window[2].bits), (uint32_t)window[3].bits);
         return true;
-    case 1107:
+    case 1108:
         if (window[2].bits > locations) return false;
         window[0].bits = xrt_os_process_abandon(xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
         return true;
-    case 1109:
+    case 1110:
         if (window[1].bits > locations) return false;
         window[0].string = xrt_path_working_directory((uint32_t)window[1].bits);
         return true;
-    case 1110:
+    case 1111:
         if (window[2].bits > locations) return false;
         window[0].string = xrt_path_from_drive((const XrtStringBacking *)window[1].string, (uint32_t)window[2].bits);
         return true;
-    case 1111:
+    case 1112:
         if (window[2].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_unicode_property_id((const XrtStringBacking *)window[1].string, (uint32_t)window[2].bits);
         return true;
-    case 1112:
+    case 1113:
         if (window[3].bits > locations) return false;
         window[0].bits = xrt_unicode_has_property(xr_rbc_signed(window[1].bits), xr_rbc_signed(window[2].bits), (uint32_t)window[3].bits);
         return true;
-    case 1113:
+    case 1114:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_runtime_live_bytes((uint32_t)window[1].bits);
         return true;
-    case 1114:
+    case 1115:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_runtime_live_objects((uint32_t)window[1].bits);
         return true;
-    case 1115:
+    case 1116:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_runtime_live_handles((uint32_t)window[1].bits);
         return true;
-    case 1116:
+    case 1117:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_runtime_shared_bytes((uint32_t)window[1].bits);
         return true;
-    case 1117:
+    case 1118:
         if (window[2].bits > locations) return false;
         xrt_sys_thread_pause(xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
         return true;
-    case 1118:
+    case 1119:
         if (window[2].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_sys_swap_held_lock(xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
         return true;
-    case 1119:
+    case 1120:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_clock_realtime_nanos((uint32_t)window[1].bits);
         return true;
-    case 1120:
+    case 1121:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_clock_monotonic_nanos((uint32_t)window[1].bits);
         return true;
-    case 1121:
+    case 1122:
         if (window[1].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_clock_process_cpu_nanos((uint32_t)window[1].bits);
         return true;
-    case 1122:
+    case 1123:
         if (window[2].bits > locations) return false;
         window[0].bits = (uint64_t)xrt_clock_utc_offset_at(xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
         return true;
-    case 1123:
+    case 1124:
         if (window[2].bits > locations) return false;
         xrt_time_sleep(wait, xr_rbc_signed(window[1].bits), (uint32_t)window[2].bits);
         return true;

@@ -37,6 +37,7 @@ XRAY_API int64_t xrt_io_directory_open(const struct XrtStringBacking *path, uint
 XRAY_API struct XrtManagedHeader *xrt_io_directory_next(int64_t cursor, uint32_t source_id);
 XRAY_API bool xrt_io_directory_close(int64_t cursor, uint32_t source_id);
 XRAY_API bool xrt_io_remove(const struct XrtStringBacking *path, uint32_t source_id);
+XRAY_API bool xrt_io_write_standard(const struct XrtStringBacking *data, bool error, uint32_t source_id);
 XRAY_API double xrt_f64_sqrt(double x, uint32_t source_id);
 XRAY_API double xrt_f64_pow(double base, double exp, uint32_t source_id);
 XRAY_API double xrt_f64_sin(double x, uint32_t source_id);
