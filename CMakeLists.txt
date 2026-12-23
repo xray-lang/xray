@@ -958,11 +958,6 @@ set(XRAY_STDLIB_EMBEDDED_SOURCE_INC
     "${CMAKE_CURRENT_BINARY_DIR}/generated/stdlib_embedded_sources.inc")
 set(XRAY_STDLIB_EMBED_GENERATOR
     "${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_stdlib_embedded.py")
-# Match the embedded generator's metadata imports without unrelated tools.
-set(XRAY_STDLIB_EMBED_GENERATOR_MODULES
-    "${CMAKE_CURRENT_SOURCE_DIR}/tools/stdlibgen/stdlibgen.py"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tools/stdlibgen/provider_declarations.py"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tools/stdlibgen/provider_types.py")
 add_custom_command(
     OUTPUT
         ${XRAY_STDLIB_EMBEDDED_SOURCE_INC}
@@ -975,9 +970,6 @@ add_custom_command(
             ${XRAY_STDLIB_SCRIPT_SOURCES}
     DEPENDS
         ${XRAY_STDLIB_EMBED_GENERATOR}
-        ${XRAY_STDLIB_EMBED_GENERATOR_MODULES}
-        "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/stdlib_boundary.toml"
-        ${XRAY_STDLIB_DEF_FILES}
         ${XRAY_STDLIB_SCRIPT_SOURCES}
         ${XRAY_STDLIB_EMBEDDED_DEPENDENCIES}
     COMMENT "Generating embedded stdlib source table"

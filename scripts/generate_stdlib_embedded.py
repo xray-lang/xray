@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate embedded standard-library source and native-entry metadata.
+"""Generate the embedded standard-library sources.
 
 Every script module has one canonical source at
 ``stdlib/<module>/<module>.xr`` and one bare module name. Explicit
@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.util
 import os
 import re
 import sys
@@ -89,29 +88,12 @@ def collect_submodules(root: Path, sources: list[Path], owners: set[str]) -> lis
     return sorted(entries.items())
 
 
-def derive_binder_modules(root: Path) -> set[str]:
-    """Ask stdlibgen which modules it emits a native-entry binder for."""
-    generator_path = root / "tools" / "stdlibgen" / "stdlibgen.py"
-    sys.path.insert(0, str(generator_path.parent))
-    spec = importlib.util.spec_from_file_location("xray_stdlibgen_for_embedding", generator_path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"cannot load stdlib metadata generator: {generator_path}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module.derive_binder_modules(root)
-
-
-def source_descriptors(
-    entries: list[tuple[str, Path, bytes]], binder_modules: set[str]
-) -> list[tuple[str, str, bool]]:
-    descriptors = sorted(
-        (name, f"xr_stdlib_src_{c_ident(name)}_{idx}") for idx, (name, _p, _d) in enumerate(entries))
-    return [(name, source, name in binder_modules) for name, source in descriptors]
+def source_descriptors(entries: list[tuple[str, Path, bytes]]) -> list[tuple[str, str]]:
+    return sorted((name, f"xr_stdlib_src_{c_ident(name)}_{idx}") for idx, (name, _p, _d) in enumerate(entries))
 
 
 def emit_sources(root: Path, entries: list[tuple[str, Path, bytes]],
-                 descriptors: list[tuple[str, str, bool]],
+                 descriptors: list[tuple[str, str]],
                  submodules: list[tuple[str, bytes]]) -> str:
     out = ["/* Auto-generated source metadata. Do not edit by hand. */", ""]
     logical_sources = []
@@ -140,8 +122,8 @@ def emit_sources(root: Path, entries: list[tuple[str, Path, bytes]],
         out.append(f'    {{"{logical}", {symbol}, {initializer}}},')
     out.extend(["};", ""])
     out.append("static const XrStdlibSourceDescriptor xr_stdlib_source_descriptors[] = {")
-    for name, source_symbol, bound in descriptors:
-        out.append(f'    {{"{name}", {source_symbol}, {str(bound).lower()}}},')
+    for name, source_symbol in descriptors:
+        out.append(f'    {{"{name}", {source_symbol}}},')
     out.append("};")
     out.append("")
     out.append(
@@ -179,9 +161,8 @@ def self_test() -> int:
         canonical_source.write_text("export fn ready() -> bool { return true }\n", encoding="utf-8")
         noncanonical_source.write_text("fn helper() {}\n", encoding="utf-8")
         selected = [("demo", canonical_source, canonical_source.read_bytes())]
-        rows = source_descriptors(selected, {"demo", "not-selected"})
-        assert rows == [("demo", "xr_stdlib_src_demo_0", True)]
-        assert source_descriptors(selected, set()) == [("demo", "xr_stdlib_src_demo_0", False)]
+        rows = source_descriptors(selected)
+        assert rows == [("demo", "xr_stdlib_src_demo_0")]
         submodules = collect_submodules(root, [noncanonical_source], {"demo"})
         assert submodules == [("demo/helper.xr", noncanonical_source.read_bytes())]
         source_text = emit_sources(root, selected, rows, submodules)
@@ -252,7 +233,7 @@ def main() -> int:
     entries = collect_entries(root, args.sources)
 
     try:
-        descriptors = source_descriptors(entries, derive_binder_modules(root))
+        descriptors = source_descriptors(entries)
         submodules = collect_submodules(root, args.submodule_source, {name for name, _, _ in entries})
         source_text = emit_sources(root, entries, descriptors, submodules)
     except (RuntimeError, ValueError) as exc:

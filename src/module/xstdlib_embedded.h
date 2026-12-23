@@ -12,22 +12,17 @@
  *
  *   The descriptor table below is the whole answer to "which modules does this
  *   binary have, and what does loading one involve". It is generated from the
- *   declaration sources - the .xr sources this build selected, stdlib/defs and
- *   stdlib_boundary.toml - so no module needs a loader written for it.
+ *   .xr sources this build selected, so no module needs a loader written for it.
  */
 
 #ifndef XSTDLIB_EMBEDDED_H
 #define XSTDLIB_EMBEDDED_H
 
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include "../base/xdefs.h"
 #include "../base/xstable_id.h"
 #include "../base/xio_policy.h"
-
-struct XrModule;
-struct XrVMRuntime;
 
 typedef struct {
     const char *name;
@@ -35,7 +30,6 @@ typedef struct {
      * semantics are still entirely native. A module with a source requires it:
      * loading fails rather than publishing an empty export table. */
     const char *source;
-    bool has_native_entries;
 } XrStdlibSourceDescriptor;
 
 /* Look one module up in the generated table. NULL means this binary has no
@@ -57,11 +51,5 @@ typedef struct {
 
 /* Resolve an exact logical source path without publishing a namespace entry. */
 XR_FUNC const XrStdlibLogicalSource *xr_get_embedded_stdlib_source(const char *logical_path);
-
-// Install the generated native entries a module declares.
-// A module that declares none succeeds without adding exports.
-XR_FUNC bool xr_stdlib_module_install_native_entries(struct XrVMRuntime *isolate,
-                                                     struct XrModule *module,
-                                                     const char *requested_module_name);
 
 #endif

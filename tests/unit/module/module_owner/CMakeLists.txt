@@ -18,14 +18,12 @@ if(NOT TARGET compile_owner_core)
     add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../xir/compile_owner" compile-core EXCLUDE_FROM_ALL)
 endif()
 set(generated "${CMAKE_CURRENT_BINARY_DIR}/generated/stdlib_embedded_sources.inc")
-file(GLOB_RECURSE generator_inputs CONFIGURE_DEPENDS "${XR_ROOT}/tools/stdlibgen/*.py" "${XR_ROOT}/stdlib/defs/*.def")
 add_custom_command(OUTPUT "${generated}"
     COMMAND ${Python3_EXECUTABLE} -X utf8 "${XR_ROOT}/scripts/generate_stdlib_embedded.py"
         --submodule-source "${XR_ROOT}/stdlib/path/_lexical.xr"
         --root "${XR_ROOT}" --source-output "${generated}" "${XR_ROOT}/stdlib/io/io.xr" "${XR_ROOT}/stdlib/path/path.xr"
-    DEPENDS "${XR_ROOT}/scripts/generate_stdlib_embedded.py" ${generator_inputs}
-        "${XR_ROOT}/stdlib/path/_lexical.xr"
-        "${XR_ROOT}/stdlib/stdlib_boundary.toml" "${XR_ROOT}/stdlib/io/io.xr" "${XR_ROOT}/stdlib/path/path.xr" VERBATIM)
+    DEPENDS "${XR_ROOT}/scripts/generate_stdlib_embedded.py"
+        "${XR_ROOT}/stdlib/path/_lexical.xr" "${XR_ROOT}/stdlib/io/io.xr" "${XR_ROOT}/stdlib/path/path.xr" VERBATIM)
 add_executable(test_module_owner test_module_owner.c "${generated}"
     "${XR_ROOT}/src/module/xmodule_graph.c" "${XR_ROOT}/src/module/xmodule_resolver.c"
     "${XR_ROOT}/src/module/xmodule_overlay.c" "${XR_ROOT}/src/module/xmodule_position.c"

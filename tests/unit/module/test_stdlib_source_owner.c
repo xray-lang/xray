@@ -40,7 +40,7 @@ int main(void) {
     CHECK(logical_source("path/_lexical.xr") && !xr_get_embedded_stdlib("_lexical"));
     CHECK(!xr_get_embedded_stdlib_source("path/path") && !xr_get_embedded_stdlib_source(NULL));
     const XrStdlibSourceDescriptor *io=xr_stdlib_source_descriptor("io");
-    CHECK(io && io->has_native_entries);
+    CHECK(io && io->source == xr_get_embedded_stdlib("io"));
     CHECK(!xr_stdlib_source_descriptor("?") && !xr_get_embedded_stdlib("?"));
     CHECK(!xr_stdlib_source_descriptor(NULL) && !xr_get_embedded_stdlib(NULL));
     puts("source metadata: immutable borrowed descriptors, original source bytes, no runtime binder linkage PASS");
