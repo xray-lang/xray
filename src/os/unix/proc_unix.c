@@ -162,11 +162,6 @@ static bool proc_report_pipe(int report[2]) {
 static XrOsProcStatus proc_spawn(const char *prog, const char *const argv[],
     char *const exact_environment[], const XrProcSpawnOptions *o, XrProcId *output) {
     if (o && o->os_error) *o->os_error = 0;
-    if (o && o->completion_policy != XR_PROC_COMPLETE_TREE)
-        return o->completion_policy == XR_PROC_COMPLETE_ROOT ? XR_PROC_UNSUPPORTED : XR_PROC_INVALID_ARGUMENT;
-    if (o && o->image_mode != XR_PROC_IMAGES_NONE)
-        return o->image_mode == XR_PROC_IMAGES_WINDOWS_TREE ? XR_PROC_UNSUPPORTED : XR_PROC_INVALID_ARGUMENT;
-    if (o && o->image_observer.observe) return XR_PROC_INVALID_ARGUMENT;
     if (!prog || !*prog || !argv || !argv[0] || !o || !output || *output != XR_PROC_INVALID ||
         (!exact_environment && (!o->memory.alloc || !o->memory.free)) ||
         (o->detached && o->new_process_group)) return XR_PROC_INVALID_ARGUMENT;
@@ -410,8 +405,4 @@ int xr_proc_kill_tree(XrProcId id, int signal) {
     ProcChild child;
     if (signal <= 0 || !proc_group_owned(id, &child)) { errno = EINVAL; return -1; }
     return proc_group_signal(child.pid, signal) == 0 || errno == ESRCH ? 0 : -1;
-}
-
-XR_FUNC XrOsProcStatus xr_proc_pump_images(XrProcId pid, XrProcImagePumpResult *output) {
-    (void)pid; (void)output; return XR_PROC_UNSUPPORTED;
 }

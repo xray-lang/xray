@@ -49,10 +49,6 @@ if(WIN32)
     add_subdirectory(module/project_owner)
 
 endif()
-include(${CMAKE_CURRENT_SOURCE_DIR}/cli/xir_target_authority.cmake)
-
-
-
 include(${CMAKE_CURRENT_SOURCE_DIR}/cli/toolchain_config.cmake)
 add_subdirectory(cli/pe_version_owner)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cli/workspace_owner.cmake)
@@ -1429,9 +1425,6 @@ include(cli/toolchain_process_owned.cmake)
 include(cli/toolchain_algorithms.cmake)
 if(WIN32)
     add_subdirectory(cli/dependency_facts)
-    add_subdirectory(cli/process_image_observer)
-    add_subdirectory(cli/image_collector_owner)
-    add_subdirectory(cli/process_clone_observed)
     add_subdirectory(cli/file_lease_owner)
 endif()
 

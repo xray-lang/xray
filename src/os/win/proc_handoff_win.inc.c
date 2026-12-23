@@ -14,7 +14,6 @@ XR_FUNC XrOsProcStatus xr_proc_release(XrProcId *owner) {
     if (!record || !record->job || record->releasing) {
         ReleaseSRWLockExclusive(&g_live_lock);return XR_PROC_INVALID_ARGUMENT;
     }
-    if (record->debug) { ReleaseSRWLockExclusive(&g_live_lock);return XR_PROC_UNSUPPORTED; }
     record->releasing=true;
     HANDLE job=record->job;ReleaseSRWLockExclusive(&g_live_lock);
     /* The reservation keeps both handles owned while OS calls run without

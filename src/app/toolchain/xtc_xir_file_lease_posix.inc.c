@@ -22,7 +22,7 @@
 #include <unistd.h>
 #define LEASE_READ_CAPACITY 65536u
 
-static bool lease_posix_error(XrXirTargetSnapshot *storage, int error) {
+static bool lease_posix_error(XtcXirLeaseStorage *storage, int error) {
     return xtc_xir_target_fail(storage, error == ENOMEM ? XR_XIR_TARGET_OUT_OF_MEMORY :
         error == ENOENT || error == ENOTDIR ? XR_XIR_TARGET_UNRESOLVED :
         error == ELOOP || error == ENAMETOOLONG ? XR_XIR_TARGET_INVALID : XR_XIR_TARGET_IO);
@@ -31,7 +31,7 @@ static void lease_posix_close(int fd) {
     XR_CHECK(close(fd) == 0 || errno == EINTR, "Owned lease descriptor could not be closed");
 }
 /* Walk an absolute canonical path from "/" without following links. */
-static int lease_posix_walk(XrXirTargetSnapshot *storage, const char *path, bool directory) {
+static int lease_posix_walk(XtcXirLeaseStorage *storage, const char *path, bool directory) {
     if (storage->status != XR_XIR_TARGET_OK) return -1;
     if (path[0] != '/') { xtc_xir_target_fail(storage, XR_XIR_TARGET_UNSUPPORTED); return -1; }
     int fd = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
@@ -61,7 +61,7 @@ static int lease_posix_walk(XrXirTargetSnapshot *storage, const char *path, bool
     }
     return fd;
 }
-static bool lease_posix_stat(XrXirTargetSnapshot *storage, int fd, bool directory, struct stat *info) {
+static bool lease_posix_stat(XtcXirLeaseStorage *storage, int fd, bool directory, struct stat *info) {
     if (fstat(fd, info)) return lease_posix_error(storage, errno);
     if (directory ? !S_ISDIR(info->st_mode) : !S_ISREG(info->st_mode) || info->st_size < 0)
         return xtc_xir_target_fail(storage, XR_XIR_TARGET_INVALID);
@@ -82,7 +82,7 @@ static void lease_posix_identity(XtcXirFileLease *lease, const struct stat *info
 #endif
 }
 /* Hash from the current position; the walk returns a fresh descriptor. */
-static bool lease_posix_hash(XrXirTargetSnapshot *storage, int fd, uint64_t length,
+static bool lease_posix_hash(XtcXirLeaseStorage *storage, int fd, uint64_t length,
     void *scratch, uint8_t digest[32], void *copy) {
     XrSHA256Context hash; xr_sha256_init(&hash);
     uint64_t left = length;
@@ -111,7 +111,7 @@ static XrXirTargetStatus file_lease_open(XrCompileResources *resources, const ch
             allocated == XR_COMPILE_RESOURCE_OUT_OF_MEMORY ? XR_XIR_TARGET_OUT_OF_MEMORY : XR_XIR_TARGET_INVALID;
     XtcXirFileLease *lease = memory;
     lease->storage.resources = resources; lease->directory = directory;
-    XrXirTargetSnapshot *storage = &lease->storage;
+    XtcXirLeaseStorage *storage = &lease->storage;
     /* Resolution and hashing scratch is released before the lease is kept. */
     char *resolved = NULL, *canonical = NULL; void *scratch = NULL;
     XrCompileResourceStatus made = xr_compile_resources_alloc(resources, PATH_MAX + 1, (void **)&resolved);
@@ -151,7 +151,7 @@ XR_FUNC XrXirTargetStatus xtc_xir_file_lease_directory_open(XrCompileResources *
 static XrXirTargetStatus file_lease_posix_read(XtcXirFileLease *lease, size_t limit,
     void **owned_bytes, size_t *length) {
     XR_DCHECK(!lease->directory && lease->file.path, "only file leases are read");
-    XrXirTargetSnapshot *storage = &lease->storage;
+    XtcXirLeaseStorage *storage = &lease->storage;
     if (!limit || !owned_bytes || *owned_bytes || !length || *length) return XR_XIR_TARGET_INVALID;
     if (storage->status != XR_XIR_TARGET_OK) return storage->status;
     if (lease->file.length > SIZE_MAX) { xtc_xir_target_fail(storage, XR_XIR_TARGET_OVERFLOW); return storage->status; }
@@ -182,23 +182,4 @@ static XrXirTargetStatus file_lease_posix_read(XtcXirFileLease *lease, size_t li
     if (!bytes && okay) *(uint8_t *)data = 0;
     if (!okay) { xr_compile_resources_free(data); return storage->status; }
     *owned_bytes = data; *length = bytes; return XR_XIR_TARGET_OK;
-}
-XR_FUNC XrXirTargetStatus xtc_xir_sysroot_read(XrXirTargetSnapshot *storage,
-    XtcXirLock *lock, uint64_t file_length, size_t limit, void **owned_bytes, size_t *length) {
-    (void)file_length;
-    if (!storage || !lock || lock->directory || !limit || !owned_bytes || *owned_bytes || !length || *length)
-        return XR_XIR_TARGET_INVALID;
-    return XR_XIR_TARGET_UNSUPPORTED;
-}
-/* Target snapshots and image observation require Windows process images. */
-XR_FUNC bool xtc_xir_sysroot_capture(XrXirTargetSnapshot *snapshot, const XrXirTargetSnapshotRequest *request) {
-    (void)request;
-    return xtc_xir_target_fail(snapshot, XR_XIR_TARGET_UNSUPPORTED);
-}
-XR_FUNC void xtc_xir_sysroot_close(XrXirTargetSnapshot *snapshot) { (void)snapshot; }
-XR_FUNC bool xtc_xir_sysroot_observe(XrXirImageCollector *images, const XrProcImageEvent *event) {
-    (void)event; return xtc_xir_target_fail(&images->storage, XR_XIR_TARGET_UNSUPPORTED);
-}
-XR_FUNC bool xtc_xir_sysroot_hash(XrXirTargetSnapshot *snapshot, XtcXirLock *lock, XrXirTargetFile *file) {
-    (void)lock; (void)file; return xtc_xir_target_fail(snapshot, XR_XIR_TARGET_UNSUPPORTED);
 }
