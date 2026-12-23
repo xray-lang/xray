@@ -1,0 +1,33 @@
+// A generator body may be the first code that constructs a nominal value.
+final class C {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+enum E {
+    One { c: C },
+    Two
+}
+fn see(e: E) -> i64 {
+    return match (e) { E.One { c } => c.n, E.Two => 0 }
+}
+
+fn classes(k: i64) -> Iterator<i64> {
+    const c = C(k)
+    yield c.n
+    const many = [C(k + 1), C(k + 2)]
+    yield many[1].n
+}
+fn arrays(k: i64) -> Iterator<i64> {
+    const nested = [[k, k + 1], [k + 2]]
+    yield nested[0][1]
+    yield k
+}
+fn enums(k: i64) -> Iterator<i64> {
+    const e = E.One{c: C(k)}
+    yield see(e)
+    yield k + 1
+}
+
+for (n in enums(1)) { print(n) }
+for (n in classes(3)) { print(n) }
+for (n in arrays(6)) { print(n) }

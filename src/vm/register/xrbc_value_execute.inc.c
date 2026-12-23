@@ -191,8 +191,8 @@ static XrtManagedStatus rbc_value_plan_set(const XrRbcModule *module, XrRbcStack
     return xrt_value_image_bind(billing,image,
         (XrtManagedLease){(void *)code,xr_rbc_code_owner_retain,xr_rbc_code_owner_release},&stack->plans);
 }
-/* Publish once on the root before any guest worker can run. Workers only
- * read the set, including when a worker is the first user of a nominal value. */
+/* Publish once on the root before any task or generator body can run. They only
+ * read the set, including when one of them is the first user of a nominal value. */
 static XrtManagedStatus rbc_value_publish_worker_plans(const XrRbcModule *module,XrRbcStack *stack) {
     XrRbcStack *owner=rbc_value_plan_owner(stack);
     if (owner->worker_plans_ready) return XRT_MANAGED_OK;

@@ -2833,6 +2833,8 @@ static bool rbc_generator_construct(XrRbcStack *stack, RbcValueActivation *activ
     bool typed = false;
     for (uint32_t p = 0; p < access.count; ++p)
         typed |= rbc_value_kind(stack->task_owner->module, activation->code, values[p]) == XRT_VALUE_STRING;
+    XrtManagedStatus published = rbc_value_publish_worker_plans(stack->task_owner->module, stack);
+    if (published != XRT_MANAGED_OK) xrt_fatal_managed(exec, published, source);
     RbcGenerator *generator = xrt_native_generator_frame_allocate(sizeof(*generator), source);
     if (!generator) return true;
     *generator = (RbcGenerator){.owner=stack->task_owner, .function=access.index, .count=access.count, .source=source};
