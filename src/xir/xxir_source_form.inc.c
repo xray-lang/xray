@@ -34,7 +34,7 @@ static uint32_t source_kind(const SourceNode *node) {
     return node->row.kind == XR_HIR_NODE_POISON ? xr_hir_poison_kind(node->row.data) : node->row.kind;
 }
 static const XrHirDefinition *source_definition(const SourceContext *ctx, const SourceNode *node) {
-    static const XrHirDefinition none;
+    static const XrHirDefinition none = {0};
     const SourceMade *made = source_made(node);
     if (made && made->definition) return made->definition;
     return node->row.data && node->row.kind != XR_HIR_NODE_POISON ? &ctx->tree->view.definitions[node->row.data - 1] : &none;
@@ -44,7 +44,7 @@ static const char *source_definition_name(const SourceContext *ctx, const Source
     return made && made->name ? made->name : source_tree_text(ctx, source_definition(ctx, node)->name);
 }
 static const XrHirSignature *source_item_signature(const SourceContext *ctx, const SourceNode *node) {
-    static const XrHirSignature none;
+    static const XrHirSignature none = {0};
     uint32_t row = source_definition(ctx, node)->signature;
     return row ? &ctx->tree->view.signatures[row - 1] : &none;
 }
