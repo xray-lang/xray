@@ -209,7 +209,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             for name in sources])
         for source in (self.source.replace("struct Array", "struct List"),
                        self.source.replace("get(index: i64)", "get(index: i64"),
-                       self.source.replace("ARRAY_PUSH", "")):
+                       self.source.replace("array_push", "ARRAY_PUSH")):
             with self.subTest(source=source[:80]), self.assertRaises(ValueError):
                 inventory.collect_native_declaration(ROOT, self.path, source, "stdlib", "array")
 

@@ -1,79 +1,78 @@
-// Governed native value declaration. Unmarked members require separate admission.
 // @native-type id=1
 struct Array<T> {
-    // @native-operation ARRAY_WITH_CAPACITY allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("array_with_capacity", builtin)
     static withCapacity(capacity: i64) -> Array<T>
-    // @native-operation ARRAY_CAPACITY allocation=no_heap failures=limit ownership=owned
+    @native("array_capacity", builtin)
     capacity: i64
-    // @native-operation ARRAY_PUSH allocation=may_heap failures=allocation,retain,limit ownership=unit
+    @native("array_push", builtin)
     ref push(value: T) -> ()
-    // @lowered
-    // @native-operation ARRAY_GET allocation=may_heap failures=bounds,allocation,retain,limit ownership=owned
+    @native("array_get", builtin)
     get(index: i64) -> T
-    // @lowered
-    // @native-operation ARRAY_SET allocation=may_heap failures=bounds,allocation,retain,limit ownership=unit
+    @native("array_set", builtin)
     ref set(index: i64, value: T) -> ()
-    // @lowered
+    @native("array_ptr", unimplemented)
     ptr() -> Ptr<T>
-    // @lowered
+    @native("array_mut_ptr", unimplemented)
     mutPtr() -> MutPtr<T>
-    // @native-operation ARRAY_POP allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("array_pop", builtin)
     ref pop() -> T?
-    // @native-operation ARRAY_SHIFT allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("array_shift", builtin)
     ref shift() -> T?
-    // @native-operation ARRAY_UNSHIFT allocation=may_heap failures=allocation,retain,limit ownership=unit
+    @native("array_unshift", builtin)
     ref unshift(value: T)
-    // @native-operation ARRAY_CLEAR allocation=may_heap failures=allocation,retain,limit ownership=unit
+    @native("array_clear", builtin)
     ref clear()
-    // @native-operation ARRAY_RESERVE allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("array_reserve", builtin)
     ref reserve(capacity: i64) -> Array<T>
-    // @native-operation ARRAY_RESIZE allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("array_resize", builtin)
     ref resize(length: i64, fill: T) -> Array<T>
-    // @native-operation ARRAY_CONCAT allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("array_concat", builtin)
     concat(...arrays: Array<T>) -> Array<T>
-    // @native-operation ARRAY_INDEX_OF allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("array_index_of", builtin)
     indexOf(value: T) -> i64
-    // @native-operation ARRAY_CONTAINS allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("array_contains", builtin)
     contains(value: T) -> bool
-    // @native-operation ARRAY_JOIN allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("array_join", builtin)
     join(separator?: string) -> string
-    // @native-operation ARRAY_REVERSE allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("array_reverse", builtin)
     ref reverse() -> Array<T>
-    // @native-operation ARRAY_SORT allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("array_sort", builtin)
     ref sort(compareFn?: fn(a: T, b: T) -> i64) -> Array<T>
     // U is inferred only from the checked callback signature, not a receiver type parameter.
-    // @native-operation ARRAY_MAP allocation=may_heap failures=allocation,retain,limit,callback ownership=owned
+    @native("array_map", builtin)
     map(callback: fn(item: T, index: i64) -> U) -> Array<U>
-    // @native-operation ARRAY_FILTER allocation=may_heap failures=allocation,retain,limit,callback ownership=owned
+    @native("array_filter", builtin)
     filter(callback: fn(item: T, index: i64) -> bool) -> Array<T>
-    // @native-operation ARRAY_REDUCE allocation=may_heap failures=allocation,retain,limit,callback ownership=owned
+    @native("array_reduce", builtin)
     reduce(callback: fn(acc: move U, item: T) -> U, initial: U) -> U
-    // @native-operation ARRAY_FOR_EACH allocation=may_heap failures=allocation,retain,limit,callback ownership=unit
+    @native("array_for_each", builtin)
     forEach(callback: fn(item: T, index: i64)) -> ()
-    // @native-operation ARRAY_FIND allocation=may_heap failures=allocation,retain,limit,callback ownership=owned
+    @native("array_find", builtin)
     find(callback: fn(item: T) -> bool) -> T?
-    // @native-operation ARRAY_FIND_INDEX allocation=may_heap failures=allocation,retain,limit,callback ownership=owned
+    @native("array_find_index", builtin)
     findIndex(callback: fn(item: T) -> bool) -> i64
-    // @native-operation ARRAY_EVERY allocation=may_heap failures=allocation,retain,limit,callback ownership=owned
+    @native("array_every", builtin)
     every(callback: fn(item: T) -> bool) -> bool
-    // @native-operation ARRAY_SOME allocation=may_heap failures=allocation,retain,limit,callback ownership=owned
+    @native("array_some", builtin)
     some(callback: fn(item: T) -> bool) -> bool
-    // @native-operation ARRAY_FILL allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("array_fill", builtin)
     ref fill(value: T, start?: i64, end?: i64) -> Array<T>
     // Byte bulk operations require an exact Array<u8> receiver.
-    // @native-operation ARRAY_BYTE_APPEND allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("array_byte_append", builtin)
     ref appendFrom(src: Slice<u8>) -> Array<u8>
-    // @native-operation ARRAY_BYTE_REPEAT allocation=may_heap failures=bounds,allocation,retain,limit ownership=owned
+    @native("array_byte_repeat", builtin)
     ref repeatFrom(distance: i64, count: i64) -> Array<u8>
     // All arrays, including Array<byte>, render the "[a, b]" container form.
     // Decode UTF-8 byte arrays explicitly with string.fromUtf8().
-    // @native-operation ARRAY_TO_STRING allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("array_to_string", builtin)
     toString() -> string
     // Iteration protocol — used by for-in lowering. Users can also
     // call them directly; iterator()/next() yields elements, while
     // entriesIterator()/next() yields (index, element) tuples.
+    @native("array_iterator", unimplemented)
     iterator() -> Iterator<T>
+    @native("array_entries_iterator", unimplemented)
     entriesIterator() -> Iterator<(i64, T)>
-    // @native-operation ARRAY_ENTRIES allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("array_entries", builtin)
     entries() -> Array<(i64, T)>
 }
