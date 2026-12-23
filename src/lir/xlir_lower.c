@@ -5481,7 +5481,7 @@ static bool lower_native_call(LowerFunction *f, uint32_t b, uint32_t i) {
     for (uint32_t p = 0; p < op->args[1]; ++p)
         if (!lower_value(f, f->source->operands[op->args[0] + p], &arguments[p])) return false;
     XrLirInstruction call = {.op=XR_LIR_CALL_NATIVE, .type=lower_type(c, op->type), .operands=arguments,
-        .operand_count=op->args[1], .source=lower_source(c),
+        .operand_count=op->args[1], .source=lower_source_at(c,true),
         .bits=c->source->declarations->functions[op->immediate].native_callable};
     return lower_build(c, call.type == XR_LIR_UNIT ? xr_lir_emit_effect(c->module, f->blocks[b], &call) :
         xr_lir_emit_value(c->module, f->blocks[b], &call, &f->values[f->source->parameter_count + i]));
