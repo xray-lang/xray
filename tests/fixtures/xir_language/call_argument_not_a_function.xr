@@ -1,0 +1,2 @@
+fn apply<T, U>(value: T, f: fn(item: T) -> U) -> U { return f(value) }
+print(apply(3, "text"))

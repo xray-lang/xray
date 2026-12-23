@@ -330,7 +330,7 @@ static bool source_call_projection_complete(SourceContext *ctx,SourceExpressionP
         source_hir_binding_emitted(ctx,&(XrXirTypedBindingAction){.use=use},value,before);
 }
 static bool source_call_spread_events(SourceContext *ctx,SourceNode *node,const SourceCallSyntax *call,
-    const SourceCallPlan *formal,XrXirInferenceState *state,uint32_t position) {
+    const SourceCallPlan *formal,const SourceCallSolution *solution,uint32_t position) {
     if (!call->expanded) return true;
     while (call->expanded->next_spread<call->expanded->spread_count) {
         SourceCallSpread *spread=&call->expanded->spreads[call->expanded->next_spread];
@@ -355,16 +355,9 @@ static bool source_call_spread_events(SourceContext *ctx,SourceNode *node,const 
             }
             uint32_t parameter=spread->first+f+formal->parameter_offset;
             XrXirType wanted=source_call_argument_type(formal,parameter-formal->parameter_offset);
-            SourceSubstitution substitution=formal->substitution;
-            if (state) {
-                XrXirInferenceKnown known={0};
-                XrXirStatus status=xr_xir_compile_inference_expected_known(state,&ctx->types,wanted,&known);
-                if (status!=XR_XIR_OK) return source_fail(ctx,node,status,"call spread context is invalid");
-                if (!known.known) continue;
-                substitution=(SourceSubstitution){known.arguments,known.argument_count};
-            }
+            if (!source_call_known(ctx,solution,wanted)) continue;
             if (source_call_caller_parameters(formal)) fields[f].type=wanted;
-            else if (!source_substitute(ctx,&substitution,wanted,0,&fields[f].type)) return false;
+            else if (!source_substitute(ctx,&formal->substitution,wanted,0,&fields[f].type)) return false;
             fields[f].present=true;
         }
         /* Unknown generic fields still infer from their own values. Concrete

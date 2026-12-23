@@ -39,7 +39,7 @@
     "stdout": "42\n2\n43\n2\ntrue\n",
     "stderr": ""
   },
-  "reject_class_callback_identity": {"source_error": ":13:25: error: callable conversion may only weaken its outer execution contract"},
+  "reject_class_callback_identity": {"source_error": ":13:25: error: a parameter of the function has another type than this place gives it"},
   "cancel_in_suspending_callback": {
     "exit": 0,
     "stdout": "41\n2\n42\n2\ntrue\n",

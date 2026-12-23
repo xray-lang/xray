@@ -2440,10 +2440,9 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
         if (!indirect && node && node->kind == XR_XIR_TYPE_CALLABLE) {
             XrLirCallableType callback;
             XrXirFunctionEffects control = {0};
-            /* The specialized expectThrows action can suspend even when it
-             * has no declared errors. Its own error edge is then impossible,
-             * while the enclosing expectation can still throw TestFailure. */
-            bool action = a == 0 && node->element == XR_XIR_NEVER && !node->parameter_count &&
+            /* The action of expectThrows may suspend and may throw. What it
+             * throws ends in the expectation, which throws TestFailure. */
+            bool action = a == 0 && !node->parameter_count &&
                 lower_core_builtin(c, target) == XR_CORE_BUILTIN_EXPECT_THROWS;
             /* This call may be checked before the target's formals are received. */
             if ((action || (node->element == XR_XIR_NEVER && (node->flags & XR_XIR_CALLABLE_NO_SUSPEND))) &&

@@ -40,8 +40,7 @@ static bool source_native_read_arguments(SourceContext *ctx,SourceNode *node,con
     /* Native parameter types are already instantiated in the caller's pool.
      * Their shared READ plan preserves those binders without applying a
      * declaration callee's type substitution. */
-    SourceCallPlan plan={.family=SOURCE_CALL_NATIVE,.prefix={0},.substitution={0},.function_parameters=parameters,.requirement_parameters=NULL,.result=XR_XIR_UNIT,
-        .expected_result={0},.values=values,.parameter_offset=0,.value_offset=0,.parameter_kinds=NULL,.argument_contexts=NULL};
+    SourceCallPlan plan={.family=SOURCE_CALL_NATIVE,.prefix={0},.substitution={0},.function_parameters=parameters,.requirement_parameters=NULL,.values=values,.parameter_offset=0,.value_offset=0,.parameter_kinds=NULL,.argument_contexts=NULL};
     if(!source_native_read_declaration(ctx,node,input->native_owner,&plan))return false;
     if (!source_call_expand(ctx,node,&syntax,&plan,maximum)) return false;
     if ((uint32_t)syntax.arg_count<minimum || (uint32_t)syntax.arg_count>maximum)
@@ -109,8 +108,7 @@ static bool source_native_variadic_read_arguments(SourceContext *ctx,SourceNode 
     SourceCallSyntax syntax;
     if (!source_call_syntax(ctx,node,&syntax)) return false;
     if (syntax.type_arg_count) return source_fail(ctx,node,XR_XIR_BAD_TYPE,diagnostic);
-    SourceCallPlan plan={.family=SOURCE_CALL_VARIADIC_READ,.prefix={0},.substitution={0},.function_parameters=&parameter,.requirement_parameters=NULL,.result=XR_XIR_UNIT,
-        .expected_result={0},.values=NULL,.parameter_offset=0,.value_offset=0,.parameter_kinds=NULL,.argument_contexts=NULL};
+    SourceCallPlan plan={.family=SOURCE_CALL_VARIADIC_READ,.prefix={0},.substitution={0},.function_parameters=&parameter,.requirement_parameters=NULL,.values=NULL,.parameter_offset=0,.value_offset=0,.parameter_kinds=NULL,.argument_contexts=NULL};
     if(!source_native_read_declaration(ctx,node,input->native_owner,&plan))return false;
     if (!source_call_expand(ctx,node,&syntax,&plan,65536)) return false;
     uint32_t count=(uint32_t)syntax.arg_count;

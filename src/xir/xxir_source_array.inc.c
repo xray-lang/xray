@@ -379,7 +379,7 @@ static bool source_array_set_values(SourceContext *ctx,SourceNode *node,SourceVa
 #include "xxir_source_byte_array.inc.c"
 #include "xxir_source_library_members.inc.c"
 static bool source_array_call(SourceContext *ctx, SourceNode *node, const SourceValue *evaluated,
-    SourceExpectedType expected, SourceValue *value) {
+    SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     SourceMemberAccessForm access = source_member_access_form(ctx, call.callee);
     const XrNativeMemberDeclaration *member = source_array_member(ctx, call.callee, access.name);
@@ -391,7 +391,7 @@ static bool source_array_call(SourceContext *ctx, SourceNode *node, const Source
         if (evaluated) array = *evaluated;
         else if (!expression(ctx, access.object, &array)) return false;
         const XrXirType element = xr_xir_array_element(&ctx->types, array.type);
-        return source_library_member_call(ctx, node, &array, (SourceSubstitution){&element, 1}, expected, value);
+        return source_library_member_call(ctx, node, &array, (SourceSubstitution){&element, 1}, value);
     }
     SourceArrayRecipe recipe = source_array_recipe(member->operation);
     if (recipe != SOURCE_ARRAY_NONE)

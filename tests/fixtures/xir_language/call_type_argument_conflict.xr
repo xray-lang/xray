@@ -1,0 +1,4 @@
+fn same<T>(left: T, right: T) -> T { return right }
+const flag = true
+const text = "a"
+print(same(text, flag))

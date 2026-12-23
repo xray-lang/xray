@@ -210,14 +210,13 @@ static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern
     return true;
 }
 #include "xxir_source_match_alternatives.inc.c"
-static bool source_match_body(SourceContext *ctx, SourceNode *node, SourceExpectedType expected,
-    SourceExpectedType task_context, SourceValue *value) {
-    if (!source_is_block(node)) return source_task_expression(ctx, node, expected, task_context, value);
+static bool source_match_body(SourceContext *ctx, SourceNode *node, SourceExpectedType expected, SourceValue *value) {
+    if (!source_is_block(node)) return source_plan_expression(ctx, node, expected, value);
     *value=(SourceValue){.id=0,.type=XR_XIR_UNIT,.place={0}};
     for (int i=0;i<source_block_form(ctx, node).count;++i) {
         SourceNode *part=source_block_form(ctx, node).statements[i];
         if (i+1==source_block_form(ctx, node).count && source_is(part, XR_HIR_NODE_EVALUATE))
-            return source_task_expression(ctx, source_only(ctx, part), expected, task_context, value);
+            return source_plan_expression(ctx, source_only(ctx, part), expected, value);
         if (!statement(ctx,part,false)) return false;
         if (ctx->returned) {
             if (i+1!=source_block_form(ctx, node).count) return source_fail(ctx,part,XR_XIR_BAD_STRUCTURE,"unreachable match statements are not admitted");
@@ -263,9 +262,8 @@ static bool source_match(SourceContext *ctx, SourceNode *node, SourceExpectedTyp
         SourceValue output;
         if (prepared->values[i]) {
             prepared->values[i]->expected=expected;
-            if (!source_task_result_hint(ctx,prepared->values[i],plan->task_element_context,0) ||
-                !source_plan_complete(ctx,prepared->values[i],&output)) return false;
-        } else if (!source_match_body(ctx,arm.body,expected,plan->task_element_context,&output)) return false;
+            if (!source_plan_complete(ctx,prepared->values[i],&output)) return false;
+        } else if (!source_match_body(ctx,arm.body,expected,&output)) return false;
         if (prepared->flat || body->frontier!=entry) {
             if (!source_scope_end(ctx,typed_scope,entry)) return false;
         } else body->typed_scope=typed_scope;

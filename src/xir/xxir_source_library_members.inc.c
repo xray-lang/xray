@@ -18,7 +18,7 @@ static SourceName *source_library_member(SourceContext *ctx, const SourceNode *c
 }
 
 static bool source_library_member_call(SourceContext *ctx, SourceNode *node, const SourceValue *receiver,
-    SourceSubstitution types, SourceExpectedType expected, SourceValue *value) {
+    SourceSubstitution types, SourceValue *value) {
     SourceNode *callee = source_call_expr_form(ctx, node).callee;
     const SourceName *target = source_library_member(ctx, callee);
     if (ctx->diagnostic.status != XR_XIR_OK) return false;
@@ -26,7 +26,7 @@ static bool source_library_member_call(SourceContext *ctx, SourceNode *node, con
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "arguments do not fit the member of a built-in type");
     const uint32_t function = target->index, declaration = target->declaration;
     const SourceDirectRequest request = {.function = function, .runs_member = true, .receiver = receiver,
-        .prefix = types, .expected_result = expected};
+        .prefix = types};
     SourceDirectArguments prepared = {0};
     if (!source_direct_arguments(ctx, node, &request, &prepared)) return false;
     XrXirInstruction call = {.op = XR_XIR_CALL, .type = prepared.result, .immediate = function};

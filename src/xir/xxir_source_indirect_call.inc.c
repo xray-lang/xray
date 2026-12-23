@@ -18,7 +18,7 @@ static bool source_indirect_call(SourceContext *ctx,SourceNode *node,SourceValue
         parameters[p]=signature.parameters[p].type;
     }
     SourceCallSyntax syntax;
-    SourceCallPlan plan={.family=SOURCE_CALL_INDIRECT,.prefix={0},.substitution={0},.function_parameters=parameters,.requirement_parameters=NULL,.result=signature.result,.expected_result={0},.values=arguments,.parameter_offset=0,.value_offset=0,.parameter_kinds=NULL,.argument_contexts=NULL};
+    SourceCallPlan plan={.family=SOURCE_CALL_INDIRECT,.prefix={0},.substitution={0},.function_parameters=parameters,.requirement_parameters=NULL,.values=arguments,.parameter_offset=0,.value_offset=0,.parameter_kinds=NULL,.argument_contexts=NULL};
     if(signature.flags&XR_XIR_CALLABLE_REST) {
         plan.rest_count=count;plan.rest_array=UINT32_MAX;
         if(!count||signature.parameters[count-1].mode!=XR_PARAM_READ||!xr_xir_type_is_array(&ctx->types,parameters[count-1]))

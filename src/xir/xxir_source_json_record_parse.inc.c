@@ -37,7 +37,7 @@ static bool source_json_record_call(SourceContext *ctx, SourceNode *node, uint32
     SourceValue *arguments, uint32_t count, SourceValue *value, XrXirTypedBodySignature *signature) {
     const XrXirFunction declaration = ctx->functions[function];
     SourceCallPlan plan = {.family=SOURCE_CALL_FUNCTION,.function_parameters=declaration.parameters,
-        .result=declaration.result,.values=arguments};
+        .values=arguments};
     plan.declaration.function = function;
     if (!source_hir_call_prepare(ctx, node, &plan, count)) return false;
     for (uint32_t p = 0; p < count; ++p) {

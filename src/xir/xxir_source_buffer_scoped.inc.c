@@ -36,7 +36,7 @@ static bool source_buffer_scoped_call(SourceContext *ctx,SourceNode *node,
     const XrXirType *parameters=ctx->functions[function].parameters;
     SourceValue arguments[3]={{0}};
     SourceCallPlan plan={.family=SOURCE_CALL_FUNCTION,.function_parameters=parameters,
-        .result=result,.values=arguments};
+        .values=arguments};
     plan.declaration.function=function;
     SourceCallSyntax prefix=syntax;prefix.arg_count=3;prefix.type_args=NULL;prefix.type_arg_count=0;
     if (!source_call_expand(ctx,node,&prefix,&plan,3) ||
@@ -54,7 +54,7 @@ static bool source_buffer_scoped_call(SourceContext *ctx,SourceNode *node,
         !source_hir_call_group(ctx,plan.signature,(XrXirInstruction){.op=XR_XIR_CALL,.type=result,
             .immediate=function},arguments,&view)) return false;
     SourceCallPlan invoke={.family=SOURCE_CALL_INDIRECT,.function_parameters=&result,
-        .result=signature.result,.values=&view};
+        .values=&view};
     invoke.declaration.callable=callback.type;invoke.declaration.callee_value=callback.id;
     if (!source_hir_call_prepare(ctx,node,&invoke,1) ||
         !source_hir_call_use(ctx,node,&invoke,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_PLAN,.formal=0},NULL,NULL) ||

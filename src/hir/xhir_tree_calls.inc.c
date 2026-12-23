@@ -60,7 +60,7 @@ static bool parameter_is_named(HirTyper *t, const HirParameters *parameters, uin
 static bool parameter_has_default(HirTyper *t, const HirParameters *parameters, uint32_t at) {
     if (parameters->listed)
         return at >= parameters->listed->required;
-    return parameters->nodes && HIR_ROWS(LINKS, XrHirId)[node_at(t, parameters->nodes[at])->first] != 0;
+    return parameters->nodes && parameter_at(t, parameters, at)->flags & XR_HIR_DEF_OPTIONAL;
 }
 
 static HirParameters parameters_of(HirTyper *t, XrHirDefId callable) {

@@ -23,6 +23,7 @@ static const uint32_t row_sizes[XR_HIR_TABLE_COUNT] = {
     [XR_HIR_TABLE_TYPES] = sizeof(XrHirTypeSyntax),
     [XR_HIR_TABLE_CALLS] = sizeof(XrHirCall),
     [XR_HIR_TABLE_ARGUMENTS] = sizeof(XrHirArgument),
+    [XR_HIR_TABLE_CALL_TYPES] = sizeof(XrHirTypeId),
     [XR_HIR_TABLE_MEMBERS] = sizeof(XrHirMemberName),
     [XR_HIR_TABLE_LITERALS] = sizeof(XrHirLiteralValue),
     [XR_HIR_TABLE_IMPORTS] = sizeof(XrHirImport),

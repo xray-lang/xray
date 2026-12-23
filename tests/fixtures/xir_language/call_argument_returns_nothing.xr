@@ -1,0 +1,3 @@
+fn keep<T>(value: T) -> T { return value }
+fn quiet() { }
+keep(quiet())

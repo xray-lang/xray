@@ -6,16 +6,6 @@
  *
  * xxir_source_expression_plan.inc.c - Collected expression plans with read provenance
  */
-static bool source_plan_soft_numeric(SourceContext *ctx,SourceExpressionPlan *plan,bool *soft) {
-    if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-    *soft=plan->integer.present || plan->decimal.node || source_is(plan->syntax, XR_HIR_NODE_CONDITIONAL);
-    if (*soft || !plan->left) return true;
-    bool left=false,right=false;
-    if (!source_plan_soft_numeric(ctx,plan->left,&left)) return false;
-    if (!plan->right || (source_is_comparison(plan->syntax))) return true;
-    if (!source_plan_soft_numeric(ctx,plan->right,&right)) return false;
-    *soft=left && right;return true;
-}
 static bool source_plan_numeric_prepare(SourceContext *ctx,SourceExpressionPlan *plan,SourceExpectedType hint,bool defaults) {
     if (plan->type_ready) return true;
     if (!plan->integer.present && !plan->decimal.node) return true;
@@ -356,11 +346,7 @@ static bool source_plan_complete_finish(SourceContext *ctx,SourceExpressionPlan 
      * expression's own checked type stays available for module-storage checks. */
     XrXirType static_type=plan->value.type;
     XrXirTypedConversion checked_conversion={0};
-    if (result && plan->conversion_ready) {
-        checked_conversion=plan->conversion;
-        if (context.present && context.type!=checked_conversion.target)
-            result=source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"prepared expression context changed");
-    } else if(result && plan->collection_element) {
+    if(result && plan->collection_element) {
         const char *reason=NULL;
         XrXirStatus status=source_conversion_check_bound(ctx,node,plan->value.type,plan->collection_expected,false,false,&checked_conversion,&reason);
         if(status==XR_XIR_BAD_TYPE && plan->value.type!=plan->collection_expected.type) {

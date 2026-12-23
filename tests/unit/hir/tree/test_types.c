@@ -65,11 +65,12 @@ static void put_type(const XrHirTreeView *view, XrHirTypeId type, char *out) {
     put(out, "]");
 }
 
-static bool holds(const char *text, const char *expected) {
+static bool holds_beside(const XrHirOutline *library, const char *text, const char *expected) {
     Source source;
     char actual[TEXT_LIMIT] = "";
-    if (source_parse(&source, text, (XrCompileResourceLimits){XR_COMPILE_MEMORY_ORDINARY, 0, false}) &&
-        source_build(&source, NULL) == XR_COMPILE_RESOURCE_OK) {
+    bool parsed = source_parse(&source, text, (XrCompileResourceLimits){XR_COMPILE_MEMORY_ORDINARY, 0, false});
+    source.library = library;
+    if (parsed && source_build(&source, NULL) == XR_COMPILE_RESOURCE_OK) {
         for (uint32_t i = 0; i < source.view->definition_count; ++i) {
             const XrHirDefinition *row = &source.view->definitions[i];
             if (row->kind != XR_HIR_DEF_BINDING || strcmp(xr_hir_tree_text(source.view, row->name, NULL), "r"))
@@ -85,6 +86,10 @@ static bool holds(const char *text, const char *expected) {
         return true;
     printf("\n    source:   %s\n    expected: %s\n    actual:   %s\n", text, expected, actual);
     return false;
+}
+
+static bool holds(const char *text, const char *expected) {
+    return holds_beside(NULL, text, expected);
 }
 
 TEST(numbers_take_the_type_beside_them) {
@@ -224,6 +229,55 @@ TEST(a_member_belongs_to_the_type_of_its_object) {
     ASSERT(holds("class A { init() { } }\nconst r = A().missing", "?"));
 }
 
+#define LITERAL(text) {text, sizeof(text) - 1}
+/* export struct Box<T> { value: T; get() -> T }
+ * export fn first<T>(values: Array<T>, otherwise: T? = null) -> T?
+ * export fn wrap<T>(value: T) -> Box<T>
+ * export interface Named { name() -> string }
+ * export const limit: u16 */
+TEST(a_module_without_source_has_names_and_types) {
+    const XrXirType parameter = (XrXirType)XR_XIR_TYPE_PARAMETER_BASE;
+    const XrXirType made = (XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE;
+    const XrXirTypeNode nodes[] = {
+        {.kind = XR_XIR_TYPE_ARRAY, .element = parameter, .result = XR_XIR_UNIT},
+        {.kind = XR_XIR_TYPE_NULLABLE, .element = parameter, .result = XR_XIR_UNIT},
+        {.kind = XR_XIR_TYPE_NOMINAL, .nominal = {.arguments = &parameter, .argument_count = 1}},
+    };
+    const XrXirNominalField field = {.name = LITERAL("value"), .type = parameter};
+    const XrXirNominalDeclaration box = {.module = LITERAL("lib"), .name = LITERAL("Box"), .exported = 1,
+        .parameter_count = 1, .fields = &field, .field_count = 1, .kind = XR_XIR_NOMINAL_STRUCT};
+    const XrXirInterfaceDeclaration named = {.module = LITERAL("lib"), .name = LITERAL("Named"), .exported = 1};
+    const XrXirNominalTable nominals = {.declarations = &box, .count = 1};
+    const XrXirInterfaceTable interfaces = {.declarations = &named, .count = 1};
+    const XrXirTypes types = {nodes, 3, &nominals, &interfaces};
+    const XrHirOutlineParameter values[] = {{.name = LITERAL("values"), .type = made},
+        {.name = LITERAL("otherwise"), .type = (XrXirType)(made + 1), .optional = true}};
+    const XrHirOutlineParameter value = {.name = LITERAL("value"), .type = parameter};
+    const XrHirOutlineFunction functions[] = {
+        {.name = LITERAL("first"), .flags = XR_HIR_DEF_EXPORTED, .type_parameters = 1, .parameters = values,
+            .parameter_count = 2, .result = (XrXirType)(made + 1), .error = XR_XIR_NEVER},
+        {.name = LITERAL("wrap"), .flags = XR_HIR_DEF_EXPORTED, .type_parameters = 1, .parameters = &value,
+            .parameter_count = 1, .result = (XrXirType)(made + 2), .error = XR_XIR_NEVER},
+        {.name = LITERAL("get"), .nominal_owner = 1, .receives = true, .result = parameter, .error = XR_XIR_NEVER},
+        {.name = LITERAL("name"), .interface_owner = 1, .receives = true, .result = XR_XIR_STRING,
+            .error = XR_XIR_NEVER},
+        {.name = LITERAL("hidden"), .result = XR_XIR_I64, .error = XR_XIR_NEVER},
+    };
+    const XrHirOutlineValue limit = {LITERAL("limit"), XR_XIR_U16};
+    const XrHirOutline library = {.types = &types, .module = LITERAL("lib"), .functions = functions,
+        .function_count = 5, .values = &limit, .value_count = 1};
+#define IMPORT "import { Box, Named, first, wrap, limit, hidden } from \"./lib\"\n"
+    ASSERT(holds_beside(&library, IMPORT "const r = first([1.5])", "Optional[f64]"));
+    ASSERT(holds_beside(&library, IMPORT "const r = first(otherwise: \"a\", values: [])", "Optional[string]"));
+    ASSERT(holds_beside(&library, IMPORT "const r = wrap(\"a\")", "Box<string>"));
+    ASSERT(holds_beside(&library, IMPORT "const r = wrap(true).get()", "bool"));
+    ASSERT(holds_beside(&library, IMPORT "fn f(b: Box<rune>) { const r = b.value }", "rune"));
+    ASSERT(holds_beside(&library, IMPORT "const r = Box<i64>{value: 2}", "Box<i64>"));
+    ASSERT(holds_beside(&library, IMPORT "fn f<T: Named>(v: T) { const r = v.name() }", "string"));
+    ASSERT(holds_beside(&library, IMPORT "const r = limit", "u16"));
+    ASSERT(holds_beside(&library, IMPORT "const r = hidden()", "?"));
+}
+
 int main(void) {
     RUN_TEST_SUITE("Types of the program tree");
     RUN_TEST(numbers_take_the_type_beside_them);
@@ -240,6 +294,7 @@ int main(void) {
     RUN_TEST(a_default_throws_where_it_is_used);
     RUN_TEST(tasks_and_errors_keep_their_types);
     RUN_TEST(a_member_belongs_to_the_type_of_its_object);
+    RUN_TEST(a_module_without_source_has_names_and_types);
     printf("\n%d of %d passed\n", xr_tests_passed, xr_tests_run);
     return xr_tests_failed || xr_tests_passed != xr_tests_run;
 }

@@ -7,10 +7,9 @@
  * xxir_source_direct_arguments.inc.c - Shared free and nominal method call operands
  *
  * KEY CONCEPT:
- *   Fixed owner arguments precede the sole own inference state; defaults execute
+ *   Fixed owner arguments precede the type arguments of the call; defaults execute
  *   only after explicit value evidence and complete declaration proof.
  */
-#include "xxir_type_inference.h"
 typedef struct SourceJsonClassSchema SourceJsonClassSchema;
 static bool source_json_concrete_schema(SourceContext *, SourceNode *, XrXirType,
     const XrXirProofContext *, SourceJsonClassSchema **);
@@ -20,7 +19,6 @@ typedef struct SourceDirectRequest {
     uint32_t function;
     SourceSubstitution prefix;
     const SourceValue *receiver;
-    SourceExpectedType expected_result;
     bool fixed_generic_values;
     bool runs_member; /* a function of the library that a member of a built-in type runs */
     /* The place syntax of a ref receiver, NULL for a value receiver. */
@@ -129,7 +127,7 @@ static bool source_direct_arguments(SourceContext *ctx, SourceNode *node,
     SourceSubstitution default_types = substitution;
     const XrXirType scalar_default_type = XR_XIR_STRING;
     SourceCallPlan plan = {.family=SOURCE_CALL_FUNCTION,.prefix=request->prefix,.substitution=substitution,.function_parameters=function.parameters,.requirement_parameters=NULL,
-        .result=function.result,.expected_result=request->expected_result,.values=values,.parameter_offset=offset,.value_offset=offset,.parameter_kinds=ctx->generics[index].parameter_kinds,.argument_contexts=NULL,
+        .values=values,.parameter_offset=offset,.value_offset=offset,.parameter_kinds=ctx->generics[index].parameter_kinds,.argument_contexts=NULL,
         .fixed_arguments=request->fixed_generic_values, .json_encoding=request->json_encoding,
         .json_path_root=request->json_path_root,.json_edit_root=request->json_edit_root,
         .json_input=json_input};
@@ -141,13 +139,6 @@ static bool source_direct_arguments(SourceContext *ctx, SourceNode *node,
         if(!plan.rest_count||offset||!xr_xir_type_is_array(&ctx->types,function.parameters[plan.rest_count-1]))
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"rest declaration has no final Array owner");
         plan.rest_element=xr_xir_array_element(&ctx->types,function.parameters[plan.rest_count-1]);
-    }
-    const XrXirTypeNode *task=xr_xir_type_node(&ctx->types,function.result);
-    if (!plan.expected_result.present && ctx->active_expression &&
-        ctx->active_expression->task_element_context.present && task && task->kind==XR_XIR_TYPE_TASK) {
-        /* Await contributes result-element evidence only. It says nothing
-         * about the error parameter of the returned Task handle. */
-        plan.result=task->element;plan.expected_result=ctx->active_expression->task_element_context;
     }
     if (!source_call_expand(ctx,node,&syntax,&plan,function.parameter_count)) return false;
     supplied=plan.rest_count?source_call_rest_prefix(&plan,&syntax):(uint32_t)syntax.arg_count+offset;

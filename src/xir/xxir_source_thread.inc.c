@@ -131,7 +131,7 @@ static bool source_thread_member(SourceContext *ctx, SourceNode *node, SourceVal
  * function value that takes no arguments, such as a function literal, or a
  * direct call whose arguments are evaluated here, as go evaluates them. It
  * may not throw; its result crosses to the joiner, so it is Sendable. */
-static bool source_thread_spawn(SourceContext *ctx, SourceNode *node, SourceExpectedType context, SourceValue *value) {
+static bool source_thread_spawn(SourceContext *ctx, SourceNode *node, SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     if (call.type_arg_count || call.arg_count != 1 || !call.arguments ||
         (call.arg_accesses && call.arg_accesses[0] != XR_CALL_ARG_PLAIN))
@@ -139,16 +139,12 @@ static bool source_thread_spawn(SourceContext *ctx, SourceNode *node, SourceExpe
             "sys.Thread.spawn takes one body: a function value with no parameters or a direct call");
     SourceNode *body = call.arguments[0];
     if (!body) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "sys.Thread.spawn lost its body");
-    SourceExpectedType child = {0};
-    const XrXirTypeNode *expected = context.present ? xr_xir_type_node(&ctx->types, context.type) : NULL;
-    if (expected && xr_xir_type_is_thread(&ctx->types, context.type))
-        child = (SourceExpectedType) {true, expected->element, context.infer_result, false};
     SourceName *binding = NULL, *target = NULL;
     SourceDirectArguments prepared = {0};
     uint32_t function = UINT32_MAX;
     if (source_is_call(ctx, body)) {
         if (!source_spawn_target(ctx, body, &binding, &target) ||
-            !source_spawn_arguments(ctx, node, body, target, child,
+            !source_spawn_arguments(ctx, node, body, target,
                 "sys.Thread.spawn argument access mode is not admitted", &function, &prepared)) return false;
     } else if (!source_go_value_arguments(ctx, body, body, NULL, &function, &prepared)) return false;
     XrXirType error;

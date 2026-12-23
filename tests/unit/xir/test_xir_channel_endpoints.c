@@ -9,7 +9,6 @@
 #include "base/xsha256.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_constraint_proof.h"
-#include "xir/xxir_type_inference.h"
 #include "xir/xxir_construction_internal.h"
 #include "types/xty_pool.h"
 #include <stdio.h>
@@ -128,13 +127,6 @@ static void generic_endpoint(const XrXirCompileContext *context, uint32_t kind) 
     CHECK(xr_xir_compile_types_structure_verify(context,&types)==XR_XIR_OK);
     CHECK(xr_xir_compile_type_substitution_matches_between(context,&types,&types,&argument,1,open,closed)==XR_XIR_OK);
     CHECK(xr_xir_compile_type_substitution_matches_between(context,&types,&types,&argument,1,open,other)==XR_XIR_BAD_TYPE);
-    XrXirInferenceRequest request = {.types=&types,.own_count=1};
-    XrXirInferenceState *state = NULL;
-    XrXirType inferred = XR_XIR_UNIT;
-    CHECK(xr_xir_compile_inference_begin(context,&request,&state)==XR_XIR_OK);
-    CHECK(xr_xir_compile_inference_observe(state,&types,(XrXirInferencePair){open,closed})==XR_XIR_OK);
-    CHECK(xr_xir_compile_inference_finalize(state,&types,&inferred,1)==XR_XIR_OK && inferred==argument);
-    xr_xir_compile_inference_dispose(state);
 
     XrXirConstraint bound = {.markers=XR_XIR_CONSTRAINT_SENDABLE};
     XrXirGeneric generic = {.constraints=&bound,.parameter_count=1};

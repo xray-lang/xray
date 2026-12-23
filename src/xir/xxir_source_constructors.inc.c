@@ -219,7 +219,6 @@ typedef struct SourceConstructorCall {
     uint32_t count;
     SourceName *binding, *target;
     XrXirType type;
-    SourceExpectedType expected;
 } SourceConstructorCall;
 /* An omitted constructor list leaves only the declaration's binders open.
  * Type syntax elsewhere still requires a complete nominal application. */
@@ -312,7 +311,7 @@ static bool source_constructor_invoke(SourceContext *ctx, SourceNode *node,
     SourceValue *arguments=storage.values;
     if(inferred)substitution.types=storage.types;
     SourceCallPlan plan={.family=SOURCE_CALL_CONSTRUCTOR,.prefix=inferred?(SourceSubstitution){0}:substitution,.substitution=substitution,.function_parameters=function.parameters,.requirement_parameters=NULL,
-        .result=type,.expected_result=call->expected,.values=arguments,.parameter_offset=0,.value_offset=0,.parameter_kinds=NULL,.argument_contexts=NULL};
+        .values=arguments,.parameter_offset=0,.value_offset=0,.parameter_kinds=NULL,.argument_contexts=NULL};
     plan.declaration.function=index;
     if (!source_call_expand(ctx,node,&syntax,&plan,function.parameter_count) ||
         (!plan.named_arguments && !source_argument_arity(ctx,node,index,(uint32_t)syntax.arg_count)) ||
@@ -325,16 +324,16 @@ static bool source_constructor_invoke(SourceContext *ctx, SourceNode *node,
         substitution,function.parameters,NULL,arguments,function.parameter_count,0,false}))return false;
     return source_constructor_emit(ctx,node,&(SourceConstructorEmission){type,index,(uint32_t)syntax.arg_count,arguments,plan.signature},value);
 }
-static bool source_constructor_call(SourceContext *ctx, SourceNode *node, SourceExpectedType context,
-    SourceName *binding, SourceName *target, SourceValue *value) {
+static bool source_constructor_call(SourceContext *ctx, SourceNode *node, SourceName *binding,
+    SourceName *target, SourceValue *value) {
     SourceCallSyntax actual;XrXirType type;
     if(!source_call_syntax(ctx,node,&actual)||!source_constructor_type(ctx,target,&actual,&type))return false;
     SourceCallExprForm syntax = source_call_expr_form(ctx, node);
     SourceConstructorCall call = {syntax.callee, syntax.arguments, syntax.arg_accesses,
-        (uint32_t)syntax.arg_count, binding, target, type,context};
+        (uint32_t)syntax.arg_count, binding, target, type};
     return source_constructor_invoke(ctx, node, &call, value);
 }
-static bool source_constructor_new(SourceContext *ctx, SourceNode *node, SourceExpectedType context,SourceValue *value) {
+static bool source_constructor_new(SourceContext *ctx, SourceNode *node, SourceValue *value) {
     SourceNewExprForm syntax = source_new_expr_form(ctx, node);
     SourceName *binding = ctx->active_expression->binding, *target = binding;
     if (syntax.is_type_namespace || syntax.arg_count < 0 || syntax.arg_count > 65536 ||
@@ -351,11 +350,11 @@ static bool source_constructor_new(SourceContext *ctx, SourceNode *node, SourceE
         target = imported_declaration(ctx, target, target->imported);
     if (ctx->diagnostic.status != XR_XIR_OK) return false;
     if (target && target->kind==SOURCE_FUNCTION)
-        return source_function_call(ctx,node,binding,target,context,value);
+        return source_function_call(ctx,node,binding,target,value);
     XrXirType type;SourceCallSyntax actual;
     if (!source_call_syntax(ctx,node,&actual)||!source_constructor_type(ctx,target,&actual,&type)) return false;
     SourceConstructorCall call = {node, syntax.arguments, syntax.arg_accesses,
-        (uint32_t)syntax.arg_count, binding, target, type,context};
+        (uint32_t)syntax.arg_count, binding, target, type};
     return source_constructor_invoke(ctx, node, &call, value);
 }
 static bool source_constructor_parameters(SourceContext *ctx) {

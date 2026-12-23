@@ -131,7 +131,7 @@ static bool source_hash_query_types(SourceContext *ctx) {
     return true;
 }
 static bool source_hash_call(SourceContext *ctx, SourceNode *node, const SourceValue *evaluated,
-    XrXirType receiver_type, SourceExpectedType expected, SourceValue *value) {
+    XrXirType receiver_type, SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     SourceMemberAccessForm access = source_member_access_form(ctx, call.callee);
     const XrNativeTypeDeclaration *native = source_hash_native(ctx, receiver_type);
@@ -143,7 +143,7 @@ static bool source_hash_call(SourceContext *ctx, SourceNode *node, const SourceV
         const XrXirTypeNode *type = xr_xir_type_node(&ctx->types, container.type);
         const XrXirType types[] = {type->element, type->result};
         return source_library_member_call(ctx, node, &container, (SourceSubstitution){types, native->parameter_count},
-            expected, value);
+            value);
     }
     if (!member || member->operation == XR_NATIVE_OPERATION_NONE || !member->is_method || member->is_static || !member->is_public)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "hash member has no admitted operation contract");

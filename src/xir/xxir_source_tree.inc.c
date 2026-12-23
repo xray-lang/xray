@@ -102,6 +102,7 @@ static bool source_tree_fill(SourceContext *ctx, SourceTree *tree) {
     }
     return source_request_poll(ctx, NULL);
 }
+static bool source_tree_outline(SourceContext *, uint32_t, const XrHirOutline **);
 /* Every module that the graph has now. */
 static bool source_tree_modules(SourceContext *ctx, const XrHirTreeModule **modules, uint32_t *count) {
     const uint32_t known = *count, present = (uint32_t)ctx->graph->spec_count;
@@ -112,7 +113,9 @@ static bool source_tree_modules(SourceContext *ctx, const XrHirTreeModule **modu
     for (uint32_t m = 0; m < present; ++m) {
         const XrModuleSpec *spec = &ctx->graph->specs[m];
         rows[m] = (XrHirTreeModule){spec->canonical, spec->ast,
-            spec->authority.kind == XR_MODULE_IDENTITY_STDLIB ? spec->authority.namespace_id : NULL};
+            spec->authority.kind == XR_MODULE_IDENTITY_STDLIB ? spec->authority.namespace_id : NULL, NULL};
+        if (m >= known && !spec->ast && !source_tree_outline(ctx, m, &rows[m].outline)) return false;
+        if (m < known) rows[m].outline = (*modules)[m].outline;
     }
     *modules = rows;
     *count = present;

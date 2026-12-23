@@ -14,19 +14,13 @@
 #include <string.h>
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 static size_t attempts, fail_at = SIZE_MAX, interface_live;
-static void *counted_calloc(size_t count, size_t size) {
-    if (attempts++ == fail_at) return NULL;
-    void *p = xr_calloc(count, size); if (p) ++interface_live; return p;
-}
 static void *counted_malloc(size_t size) {
     if (attempts++ == fail_at) return NULL;
     void *p = xr_malloc(size); if (p) ++interface_live; return p;
 }
 static void counted_free(void *p) { if (p) { CHECK(interface_live); --interface_live; } xr_free(p); }
-#undef xr_calloc
 #undef xr_malloc
 #undef xr_free
-#define xr_calloc(n, s) counted_calloc(n, s)
 #define xr_malloc(s) counted_malloc(s)
 #define xr_free(p) counted_free(p)
 #include "xir_interface_context_owner.h"
@@ -38,7 +32,6 @@ static void counted_free(void *p) { if (p) { CHECK(interface_live); --interface_
 #include "xir/xxir_constraint_proof.c"
 #include "xir/xxir_implementation.c"
 #include "xir/xxir_implementation_verify.c"
-#include "xir/xxir_type_inference.c"
 #include "xir_interface_member_cases.h"
 #include "xir_interface_access_cases.h"
 #include "xir_generic_method_access_cases.h"
@@ -46,7 +39,6 @@ static void counted_free(void *p) { if (p) { CHECK(interface_live); --interface_
 #include "xir_constraint_proof_cases.h"
 #include "xir_implementation_semantic_cases.h"
 #include "xir_generic_method_proof_cases.h"
-#include "xir_type_inference_cases.h"
 #include "xir_generic_method_authority_cases.h"
 
 typedef struct Fixture {
@@ -294,7 +286,6 @@ static void checked_owner_outlives_producer(void) {
 }
 
 int main(void) {
-    type_inference_cases();
     implementation_semantic_cases(); generic_method_proof_cases(); generic_method_authority_cases();
     interface_closure_cases();
     constraint_proof_cases();

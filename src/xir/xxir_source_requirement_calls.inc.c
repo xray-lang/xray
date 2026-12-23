@@ -10,7 +10,6 @@
  *   Incremental own evidence preserves original requirement authority and
  *   evaluates each argument once before complete tuple proof and publication.
  */
-#include "xxir_type_inference.h"
 static bool source_reify_type(SourceContext *ctx, SourceNode *site,
     const XrXirTypes *pool, XrXirType input, XrXirType *output) {
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
@@ -115,7 +114,7 @@ done:
     return ok;
 }
 static bool source_requirement_call(SourceContext *ctx, SourceNode *node,
-    SourceValue receiver, SourceExpectedType result_context, SourceValue *value) {
+    SourceValue receiver, SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     if (call.arg_count < 0 || (call.arg_count && !call.arguments))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"interface method arguments are malformed");
@@ -145,7 +144,7 @@ static bool source_requirement_call(SourceContext *ctx, SourceNode *node,
     SourceValue *arguments=storage.values;
     arguments[0] = receiver;
     SourceCallPlan plan = {.family=SOURCE_CALL_REQUIREMENT,.prefix={application.arguments,parent},.substitution=substitution,.function_parameters=NULL,
-        .requirement_parameters=formal.parameters,.result=formal.result,.expected_result=result_context,.values=arguments,.parameter_offset=0,.value_offset=1,.parameter_kinds=NULL,.argument_contexts=NULL};
+        .requirement_parameters=formal.parameters,.values=arguments,.parameter_offset=0,.value_offset=1,.parameter_kinds=NULL,.argument_contexts=NULL};
     plan.declaration.callable=method->signature;plan.declaration.interface_declaration=application.declaration;
     plan.declaration.interface_member=selected.member;
     plan.declaration.receiver_type=receiver.type;

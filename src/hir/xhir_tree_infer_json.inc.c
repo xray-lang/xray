@@ -201,6 +201,8 @@ static XrHirTypeId call_json(HirTyper *t, XrHirId node, XrHirTextId name, XrHirT
             (void)settle_piece(t, i, json);
     }
     close_pieces(t, &pieces);
+    if (target)
+        keep_types(t, node, &(HirBinder){{target}, 1});
     return gives(t, json_term(t, (HirJsonTerm)function->result, target),
         function->error ? json_type(t, function->error, NULL, 0) : scalar(XR_XIR_NEVER));
 }

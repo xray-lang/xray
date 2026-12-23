@@ -452,7 +452,7 @@ static XrHirId build_parameter(HirBuilder *b, const AstNode *owner, const XrPara
     XrHirDefId definition = define(b, XR_HIR_DEF_PARAMETER, b->function, parameter->name, owner, at);
     XrHirDefinition *row = def_at(b, definition);
     row->mode = (uint8_t)parameter->passing_mode;
-    row->flags = parameter->is_rest ? XR_HIR_DEF_REST : 0;
+    row->flags = (parameter->is_rest ? XR_HIR_DEF_REST : 0u) | (initial ? XR_HIR_DEF_OPTIONAL : 0u);
     row->type = type;
     row->node = node;
     node_at(b, node)->data = definition;
@@ -719,6 +719,8 @@ static void build_module(HirBuilder *b, uint32_t module) {
     }
 }
 
+#include "xhir_tree_outline.inc.c"
+
 /* Names of the language itself. A library module declares some of them again,
  * as it does others that are not here, and its declaration then counts. */
 typedef struct HirAmbient {
@@ -798,10 +800,14 @@ static void receive_modules(HirBuilder *b) {
     }
     for (uint32_t m = first; m < count && healthy(b); ++m) {
         declare_module(b, m);
+        if (b->input->modules[m].outline)
+            declare_outline(b, b->input->modules[m].outline);
         declare_library_exports(b, m);
     }
     for (uint32_t m = first; m < count && healthy(b); ++m)
         link_module(b, m);
     for (uint32_t m = first; m < count && healthy(b); ++m)
         link_aliases(b, m);
+    for (uint32_t m = first; m < count && healthy(b); ++m)
+        fill_outline(b, m);
 }

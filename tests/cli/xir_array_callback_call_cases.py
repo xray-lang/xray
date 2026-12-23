@@ -75,9 +75,9 @@ NEGATIVE = [
  ('array','const xs:Array<i64>=[1]\nprint(xs.map(...xs))\n',b'call spread requires a statically known Tuple'),
  ('arity','const xs:Array<i64>=[1]\nprint(xs.map(...(fn(x){return x},7)))\n',b'too many call arguments'),
  ('ref','const xs:Array<i64>=[1]\nvar f:fn(i64)->i64=fn(x){return x}\nprint(xs.map(ref f))\n',b'direct call arguments must use the declared READ contract'),
- ('parameter','const xs:Array<i64>=[1]\nprint(xs.map(...(fn(x:string)->string{return x},)))\n',b'cannot infer all declaration type arguments; supply an explicit list'),
+ ('parameter','const xs:Array<i64>=[1]\nprint(xs.map(...(fn(x:string)->string{return x},)))\n',b'a parameter of the function has another type than this place gives it'),
  ('map-unit','const xs:Array<i64>=[1]\nprint(xs.map(...(fn(x){return ()},)))\n',b'the function returns nothing, but this place needs a value'),
- ('predicate','const xs:Array<i64>=[1]\nprint(xs.some(...(fn(x)->i64{return x},)))\n',b'callable conversion may only weaken its outer execution contract'),
+ ('predicate','const xs:Array<i64>=[1]\nprint(xs.some(...(fn(x)->i64{return x},)))\n',b'the function returns another type than this place needs'),
  ('unit','const xs:Array<i64>=[1]\nxs.forEach(...(),())\n',b'this place needs another type'),
  ('io','fn args()->(fn(i64)->i64,){print(7);return (fn(x:i64)->i64{return x},)}\n'
   'fn answer()->i64{const xs:Array<i64>=[1];return xs.map(...args())[0]}\nprint(comptime answer())\n',

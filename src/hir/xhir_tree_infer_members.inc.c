@@ -349,6 +349,21 @@ static XrHirTypeId defaults_error(HirTyper *t, XrHirDefId callable, const HirPie
     return error;
 }
 
+/* A call that is read again, for another place, gets the new answer. */
+static void keep_types(HirTyper *t, XrHirId node, const HirBinder *binder) {
+    if (!binder->count || !healthy(t))
+        return;
+    XrHirCall call = HIR_ROWS(CALLS, XrHirCall)[node_at(t, node)->data - 1];
+    if (call.type_count != binder->count) {
+        call.first_type = HIR_COUNT(CALL_TYPES);
+        call.type_count = binder->count;
+        if (!xr_hir_tree_append(t->tree, XR_HIR_TABLE_CALL_TYPES, binder->count))
+            return;
+        HIR_ROWS(CALLS, XrHirCall)[node_at(t, node)->data - 1] = call;
+    }
+    memcpy(HIR_ROWS(CALL_TYPES, XrHirTypeId) + call.first_type, binder->with, binder->count * sizeof(*binder->with));
+}
+
 /* Gives the call what it runs and types its arguments. */
 static XrHirTypeId call_declared(HirTyper *t, XrHirId node, XrHirDefId callable, HirBinder *binder,
     XrHirTypeId wanted) {
@@ -371,6 +386,7 @@ static XrHirTypeId call_declared(HirTyper *t, XrHirId node, XrHirDefId callable,
     if (HIR_ROWS(CALLS, XrHirCall)[node_at(t, node)->data - 1].fits)
         error = with_error(t, error, substitute_with(t, defaults_error(t, callable, &pieces), binder));
     close_pieces(t, &pieces);
+    keep_types(t, node, binder);
     t->raised = error;
     return substitute_with(t, result_of(t, callable), binder);
 }

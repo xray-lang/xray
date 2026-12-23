@@ -21,6 +21,7 @@ typedef struct Source {
     XrCompileResources *resources;
     XrCompilerSession *session;
     AstNode *program;
+    const XrHirOutline *library; /* what `./lib` declares, if it is there */
     XrHirTree *tree;
     const XrHirTreeView *view;
 } Source;
@@ -32,9 +33,16 @@ static bool source_parse(Source *source, const char *text, XrCompileResourceLimi
         xr_compile_parse_with_source(source->session, text, "main.xr", &source->program) == XR_PARSE_OK;
 }
 
+static bool import_library(void *owner, uint32_t module, const char *specifier, uint32_t *target) {
+    (void)owner;
+    *target = 1;
+    return module == 0 && !strcmp(specifier, "./lib");
+}
+
 static XrCompileResourceStatus source_build(Source *source, XrCompileRequestControl *control) {
-    XrHirTreeModule module = {"main", source->program, NULL};
-    XrHirTreeInput input = {.resources = source->resources, .control = control, .modules = &module, .module_count = 1};
+    XrHirTreeModule modules[] = {{"main", source->program, NULL, NULL}, {"lib", NULL, NULL, source->library}};
+    XrHirTreeInput input = {.resources = source->resources, .control = control, .modules = modules,
+        .module_count = source->library ? 2 : 1, .import = source->library ? import_library : NULL};
     XrCompileResourceStatus status = xr_hir_tree_build(&input, &source->tree);
     if (status == XR_COMPILE_RESOURCE_OK)
         status = xr_hir_tree_infer(source->tree, control);

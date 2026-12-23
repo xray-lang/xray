@@ -290,12 +290,6 @@ TEST(alias_and_value_may_share_a_name) {
     source_close(&source);
 }
 
-static bool import_library(void *owner, uint32_t module, const char *specifier, uint32_t *target) {
-    (void)owner;
-    *target = 1;
-    return module == 0 && !strcmp(specifier, "./lib");
-}
-
 /* What the call in the last statement of the entry module calls: a definition
  * kind, or the reason why there is none. */
 static const char *entry_calls(const char *entry, const char *library, char *shape) {
@@ -305,7 +299,7 @@ static const char *entry_calls(const char *entry, const char *library, char *sha
     *shape = 0;
     if (source_parse(&source, entry, (XrCompileResourceLimits){XR_COMPILE_MEMORY_ORDINARY, 0, false}) &&
         xr_compile_parse_with_source(source.session, library, "lib.xr", &imported) == XR_PARSE_OK) {
-        XrHirTreeModule modules[] = {{"main", source.program, NULL}, {"lib", imported, NULL}};
+        XrHirTreeModule modules[] = {{"main", source.program, NULL, NULL}, {"lib", imported, NULL, NULL}};
         XrHirTreeInput input = {.resources = source.resources, .modules = modules, .module_count = 2,
             .import = import_library};
         if (xr_hir_tree_build(&input, &source.tree) == XR_COMPILE_RESOURCE_OK) {
@@ -369,7 +363,7 @@ TEST(types_come_after_names) {
     Source source;
     ASSERT(source_parse(&source, "fn twice(n: i64) -> i64 { return n * 2 }\nconst a = twice(4)",
         (XrCompileResourceLimits){XR_COMPILE_MEMORY_ORDINARY, 0, false}));
-    XrHirTreeModule module = {"main", source.program, NULL};
+    XrHirTreeModule module = {"main", source.program, NULL, NULL};
     XrHirTreeInput input = {.resources = source.resources, .modules = &module, .module_count = 1};
     ASSERT(xr_hir_tree_build(&input, &source.tree) == XR_COMPILE_RESOURCE_OK);
     const XrHirTreeView *view = xr_hir_tree_view(source.tree);
@@ -408,7 +402,7 @@ static uint32_t modules_of(const char *text) {
     uint32_t count = 0;
     if (source_parse(&source, text, (XrCompileResourceLimits){XR_COMPILE_MEMORY_ORDINARY, 0, false}) &&
         xr_compile_parse_with_source(source.session, declarations, "lib.xr", &imported) == XR_PARSE_OK) {
-        Library library = {.modules = {{"main", source.program, NULL}, {"lib", imported, "prelude"}}};
+        Library library = {.modules = {{"main", source.program, NULL, NULL}, {"lib", imported, "prelude", NULL}}};
         XrHirTreeInput input = {.resources = source.resources, .modules = library.modules, .module_count = 1,
             .library = give_library, .owner = &library};
         if (xr_hir_tree_build(&input, &source.tree) == XR_COMPILE_RESOURCE_OK) {

@@ -1,0 +1,15 @@
+enum Fault { Bad }
+fn fails() throws(Fault) { throw Fault.Bad }
+fn checked() throws(TestFailure) {
+    expect(cond: true, msg: "condition")
+    expectEqual(b: 2, a: 1 + 1)
+    expectEqual(msg: "words", a: "x", b: "x")
+    expectThrows(action: fails)
+    expectThrows(msg: "closure", action: () => { throw Fault.Bad })
+}
+try {
+    checked()
+    print("checked")
+} catch (failure: TestFailure) {
+    print("failed")
+}

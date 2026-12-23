@@ -45,13 +45,13 @@ static bool source_iteration_factory(SourceContext *ctx,SourceNode *node,
     if(receiver.type==XR_XIR_STRING) {
         if(!source_string_call(ctx,call,receiver,iterator)) return false;
     } else if(parameter) {
-        if(!source_requirement_call(ctx,call,receiver,(SourceExpectedType){0},iterator)) return false;
+        if(!source_requirement_call(ctx,call,receiver,iterator)) return false;
     } else {
         XrXirType receiver_type=xr_xir_type_is_cell(&ctx->types,receiver.type) ?
             xr_xir_cell_element(&ctx->types,receiver.type) : receiver.type;
         SourceName *method=source_method_find(ctx,receiver_type,"iterator");
         if(!method) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"for-in requires an iterator method returning Iterator");
-        if(!source_method_call(ctx,call,receiver,NULL,method,(SourceExpectedType){0},iterator)) return false;
+        if(!source_method_call(ctx,call,receiver,NULL,method,iterator)) return false;
         if(xr_xir_type_is_cell(&ctx->types,receiver.type) &&
             !source_fact_push(ctx,source_ref_binding(ctx,source_for_in_stmt_form(ctx, node).collection),0)) return false;
     }

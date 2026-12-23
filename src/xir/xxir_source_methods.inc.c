@@ -190,7 +190,7 @@ static bool source_method_receiver_imported(SourceContext *ctx, SourceNode *node
 /* `reference_receiver` is the receiver's place syntax when the method borrows
  * it as a ref receiver, NULL when the receiver is an ordinary value. */
 static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue receiver,
-    SourceNode *reference_receiver, SourceName *method, SourceExpectedType result_context, SourceValue *value) {
+    SourceNode *reference_receiver, SourceName *method, SourceValue *value) {
     const XrXirFunctionIdentity *identity = source_method_identity(ctx,node,method);
     if (!identity) return false;
     if (!source_method_receiver_imported(ctx, node, receiver.type, identity)) return false;
@@ -201,7 +201,7 @@ static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue
         if(identity->member_access && ctx->identities[ctx->function].nominal_owner!=identity->nominal_owner)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"method requires its declaration owner");
         SourceDirectRequest direct={.function=method->index,.receiver=&receiver,
-            .expected_result=result_context,.reference_receiver=reference_receiver};
+            .reference_receiver=reference_receiver};
         SourceDirectArguments prepared={0};SourceValue bound;
         /* The dispatch site uses the receiver's static type before ABI argument conversion. */
         if(!source_direct_arguments(ctx,node,&direct,&prepared)||prepared.receiver_count!=1||!prepared.count||
@@ -231,7 +231,7 @@ static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue
     const XrXirTypeNode *type = xr_xir_type_node(&ctx->types,receiver_type);
     SourceDirectRequest direct = {.function=method->index,
         .prefix={type->nominal.arguments,type->nominal.argument_count},.receiver=&receiver,
-        .expected_result=result_context,.reference_receiver=reference_receiver};
+        .reference_receiver=reference_receiver};
     SourceDirectArguments prepared = {0};
     if (!source_direct_arguments(ctx,node,&direct,&prepared)) return false;
     XrXirOp kind=(identity->promises & XR_XIR_FUNCTION_GENERATOR) ? XR_XIR_GENERATOR_NEW : XR_XIR_CALL;
@@ -246,12 +246,12 @@ static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue
 /* A direct ref receiver uses the same actual owner/path capability as ref
  * arguments. Bound borrowed function captures remain independently closed. */
 static bool source_ref_method_call(SourceContext *ctx, SourceNode *node, SourceNode *object,
-    SourceName *method, SourceExpectedType result_context, SourceValue *value) {
+    SourceName *method, SourceValue *value) {
     SourceName *symbol=source_ref_binding(ctx,object);
     if (!symbol) return source_fail(ctx,object,XR_XIR_BAD_TYPE,"ref receiver does not name a binding");
     SourceValue receiver;
     if (!source_reference_place(ctx,object,&receiver)) return false;
-    return source_method_call(ctx,node,receiver,object,method,result_context,value) && source_fact_push(ctx,symbol,0);
+    return source_method_call(ctx,node,receiver,object,method,value) && source_fact_push(ctx,symbol,0);
 }
 static bool source_member_value(SourceContext *ctx, SourceNode *node, SourceName *base,
     SourceTypeArguments *type_arguments, SourceExpectedType expected, SourceValue *value) {

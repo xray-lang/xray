@@ -109,7 +109,7 @@ static bool source_go_value_arguments(SourceContext *ctx, SourceNode *site, Sour
         return source_fail(ctx,site,XR_XIR_BAD_TYPE,"go callable result disagrees with its declaration");
     SourceCallSyntax syntax;
     SourceCallPlan plan={.family=SOURCE_CALL_FUNCTION,.prefix=substitution,.substitution=substitution,
-        .function_parameters=function.parameters,.result=function.result,.values=storage.values,
+        .function_parameters=function.parameters,.values=storage.values,
         .parameter_offset=captures,.fixed_arguments=true};
     plan.declaration.function=*target;plan.declaration.callable=callee.type;plan.declaration.callee_value=callee.id;
     if (!source_hir_call_prepare(ctx,site,&plan,count)) return false;
@@ -132,7 +132,7 @@ static bool source_go_value_arguments(SourceContext *ctx, SourceNode *site, Sour
 /* Prepares a spawned call's arguments once: a named declaration's direct
  * arguments, or a statically owned function value's captures and arguments. */
 static bool source_spawn_arguments(SourceContext *ctx, SourceNode *node, SourceNode *call, SourceName *target,
-    SourceExpectedType child, const char *access, uint32_t *function, SourceDirectArguments *prepared) {
+    const char *access, uint32_t *function, SourceDirectArguments *prepared) {
     SourceCallSyntax syntax;
     if (!source_call_syntax(ctx, call, &syntax)) return false;
     for (int a = 0; a < syntax.arg_count; ++a) {
@@ -144,7 +144,7 @@ static bool source_spawn_arguments(SourceContext *ctx, SourceNode *node, SourceN
     if (target && (ctx->identities[*function].promises & XR_XIR_FUNCTION_PACKAGE_C))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "foreign declaration requires a direct call");
     if (target) {
-        SourceDirectRequest direct = {.function=*function,.expected_result=child,.fixed_generic_values=true};
+        SourceDirectRequest direct = {.function=*function,.fixed_generic_values=true};
         return source_direct_arguments(ctx, call, &direct, prepared);
     }
     return source_go_value_arguments(ctx,call,source_call_expr_form(ctx, call).callee,call,function,prepared);
@@ -177,24 +177,14 @@ static bool source_spawn_prove(SourceContext *ctx, SourceNode *call, uint32_t fu
             (thread ? "Thread result Sendable proof did not complete" : "Task result Sendable proof did not complete") : lead);
     return true;
 }
-static bool source_go_call(SourceContext *ctx, SourceNode *node, SourceExpectedType context, SourceValue *value) {
+static bool source_go_call(SourceContext *ctx, SourceNode *node, SourceValue *value) {
     SourceName *binding, *target;
     if (!source_go_target(ctx, node, &binding, &target)) return false;
     SourceNode *call = source_go_expr_form(ctx, node).expr;
-    SourceExpectedType child = ctx->active_expression->task_element_context;
-    XrXirType expected = context.type;
-    for (uint32_t depth = 0; context.present && xr_xir_type_is_nullable(&ctx->types, expected); ++depth) {
-        if (depth >= 128) return source_fail(ctx, node, XR_XIR_BUDGET, "go result context depth exhausted");
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        expected = xr_xir_nullable_element(&ctx->types, expected);
-    }
-    const XrXirTypeNode *task_context = context.present ? xr_xir_type_node(&ctx->types, expected) : NULL;
-    if (task_context && task_context->kind == XR_XIR_TYPE_TASK)
-        child = (SourceExpectedType) {true, task_context->element, context.infer_result, false};
     SourceDirectArguments prepared = {0};
     uint32_t function;
     XrXirType error;
-    if (!source_spawn_arguments(ctx,node,call,target,child,"go argument access mode is not admitted",&function,&prepared) ||
+    if (!source_spawn_arguments(ctx,node,call,target,"go argument access mode is not admitted",&function,&prepared) ||
         !source_spawn_prove(ctx,call,function,&prepared,false,&error)) return false;
     bool main_domain = source_go_expr_form(ctx, node).main_domain;
     bool background = source_go_expr_form(ctx, node).background;
@@ -225,24 +215,6 @@ static bool source_go_call(SourceContext *ctx, SourceNode *node, SourceExpectedT
         source_type_arguments(ctx, call, prepared.substitution.types, prepared.substitution.count, &op) &&
         (!target || source_query_reference(ctx, source_call_expr_form(ctx, call).callee, binding, target, XR_XIR_SOURCE_CALL)) &&
         source_hir_call_group(ctx,prepared.signature,op,prepared.values,value);
-}
-static bool source_task_result_hint(SourceContext *ctx, SourceExpressionPlan *plan,
-    SourceExpectedType context, uint32_t depth) {
-    if (!context.present) return true;
-    if (!plan) return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "Task result plan is missing");
-    if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-    if (depth >= 128) return source_fail(ctx, plan->syntax, XR_XIR_BUDGET, "Task result inference depth exhausted");
-    if (source_is(plan->syntax, XR_HIR_NODE_CONDITIONAL))
-        return source_task_result_hint(ctx, plan->left, context, depth + 1) &&
-            source_task_result_hint(ctx, plan->right, context, depth + 1);
-    if (source_is(plan->syntax, XR_HIR_NODE_GO) || source_is(plan->syntax, XR_HIR_NODE_MATCH) ||
-        source_is_call(ctx, plan->syntax)) plan->task_element_context = context;
-    return true;
-}
-static bool source_task_expression(SourceContext *ctx, SourceNode *node, SourceExpectedType expected,
-    SourceExpectedType task_context, SourceValue *value) {
-    SourceExpressionPlan *plan = source_plan_collect(ctx, node, expected);
-    return plan && source_task_result_hint(ctx, plan, task_context, 0) && source_plan_complete(ctx, plan, value);
 }
 static bool source_task_invoke(SourceContext *ctx, SourceNode *node, XrXirInstruction op,
     XrXirType element, XrXirType declared_error, SourceValue *value) {
@@ -279,13 +251,12 @@ static bool source_task_await_value(SourceContext *ctx, SourceNode *node, Source
     XrXirInstruction op = {.op=XR_XIR_TASK_AWAIT,.type=XR_XIR_UNIT,.args={task.id}};
     return source_task_invoke(ctx,node,op,type->element,type->result,value);
 }
-static bool source_task_await(SourceContext *ctx, SourceNode *node, SourceExpectedType context, SourceValue *value) {
+static bool source_task_await(SourceContext *ctx, SourceNode *node, SourceValue *value) {
     SourceAwaitExprForm await = source_await_expr_form(ctx, node);
     if (!await.expr || await.timeout || await.into || await.is_any || await.is_all || await.is_any_success)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "await requires one Task without aggregation or timeout");
     SourceValue task;
-    /* Context guides a generic call, never an invariant Task conversion. */
-    return source_task_expression(ctx, await.expr, (SourceExpectedType){0}, context, &task) &&
+    return source_plan_expression(ctx, await.expr, (SourceExpectedType){0}, &task) &&
         source_task_await_value(ctx,node,task,value);
 }
 

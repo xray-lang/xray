@@ -145,7 +145,7 @@ XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionCont
         } else if(input->actual==expected) {
             if(!input->inferred && xr_xir_callable_signature(context->types,input->actual)) {
                 status=xr_xir_compile_callable_weakening(context->compile,context->types,input->actual,expected);
-                if(status!=XR_XIR_OK)return conversion_failure(reason,status,"fixed callable conversion requires its complete advertised shape");
+                if(status!=XR_XIR_OK)return conversion_failure(reason,status,xr_xir_callable_mismatch(context->types,input->actual,expected,false));
                 node.kind=XR_XIR_TYPED_CONVERSION_CALLABLE;node.root=XR_XIR_TYPED_CONVERSION_ROOT_FIXED;
             } else {
                 bool contains=false;status=conversion_contains(context->types,input->actual,context->control,0,&contains,reason);
@@ -211,7 +211,7 @@ XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionCont
                         "a main function value requires a main function type" :
                         "a pinned function value requires a pinned or main function type");
                 status=xr_xir_compile_callable_weakening(context->compile,context->types,input->actual,expected);
-                if(status!=XR_XIR_OK)return conversion_failure(reason,status,"callable conversion may only weaken its outer execution contract");
+                if(status!=XR_XIR_OK)return conversion_failure(reason,status,xr_xir_callable_mismatch(context->types,input->actual,expected,false));
                 node.kind=XR_XIR_TYPED_CONVERSION_CALLABLE;node.root=input->inferred?XR_XIR_TYPED_CONVERSION_ROOT_INFERRED:XR_XIR_TYPED_CONVERSION_ROOT_FIXED;
             } else if(xr_xir_pointer_writable(context->types,input->actual) &&
                 xr_xir_type_is_pointer(context->types,expected) && !xr_xir_pointer_writable(context->types,expected)) {

@@ -430,7 +430,7 @@ def closure_parameter_cases(args, output, environment):
         'const-capture': ('fn outer(){const value=1;const f=fn(){value=2}}\n', 'assignment requires a mutable binding'),
         'local-name': ('fn outer(){fn local(){};fn local(){}}\n', 'duplicate local name'),
         'declared-error': ('enum Fault{Bad}\nfn fail() throws(Fault)->i64{throw Fault.Bad}\nconst f:fn() throws(Fault)->i64=fn() throws(Never)->i64{return fail()}\n', 'E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Fault`)'),
-        'context-type': ('const f:fn(i64)->i64=fn(value:string)->i64{return 9}\n', 'callable conversion may only weaken its outer execution contract')}
+        'context-type': ('const f:fn(i64)->i64=fn(value:string)->i64{return 9}\n', 'a parameter of the function has another type than this place gives it')}
     guards.update({'self-conflict': ('fn outer(){fn local(local:i64)->i64{return local(0)}}\n', 'indirect call requires its declared signature'), 'this-keyword': ('const f=fn(this:i64)->i64{return this}\n', "'this' is a keyword and cannot be used as an identifier")})
     for name, (program, reason) in guards.items():
         path = output/('closure-guard-'+name+'.xr')

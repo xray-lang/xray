@@ -352,6 +352,7 @@ static XrHirTypeId read_written(HirTyper *t, XrHirSyntaxId syntax) {
     case XR_HIR_SYNTAX_BOOL: return scalar(XR_XIR_BOOL);
     case XR_HIR_SYNTAX_RUNE: return scalar(XR_XIR_RUNE);
     case XR_HIR_SYNTAX_UNIT: return scalar(XR_XIR_UNIT);
+    case XR_HIR_SYNTAX_KNOWN: return row.detail;
     case XR_HIR_SYNTAX_OPTIONAL:
         return xr_hir_pool_optional(t->tree, row.count ? written_type(t, HIR_ROWS(LINKS, uint32_t)[row.first]) : 0);
     case XR_HIR_SYNTAX_UNION: case XR_HIR_SYNTAX_TUPLE: return written_members(t, syntax);

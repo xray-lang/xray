@@ -12,7 +12,6 @@
  */
 #ifndef XIR_CALLABLE_ERROR_CASES_H
 #define XIR_CALLABLE_ERROR_CASES_H
-#include "xir/xxir_type_inference.h"
 #include "xir/xxir_ctfe.h"
 #include "xir/xxir_type_arena.h"
 #include "xir/xxir_array.h"
@@ -69,16 +68,6 @@ static void callable_error_types(const XrXirCompileContext *work) {
     CHECK(xr_xir_compile_type_use_verify(work,&proof,formal)==XR_XIR_BAD_TYPE);
     CHECK(xr_xir_compile_type_use_verify(work,&proof,actual)==XR_XIR_OK);
     CHECK(xir_effect_callable_bound_matches_definition(work,&module,0,&bound)==XR_XIR_BAD_TYPE);
-    XrXirInferenceState *inference=NULL;
-    const XrXirInferenceRequest request={.types=&types,.own_count=1};
-    CHECK(xr_xir_compile_inference_begin(work,&request,&inference)==XR_XIR_OK);
-    XrXirInferenceKnown known={0};
-    CHECK(xr_xir_compile_inference_expected_known(inference,&types,formal,&known)==XR_XIR_OK && !known.known);
-    CHECK(xr_xir_compile_inference_observe(inference,&types,(XrXirInferencePair){formal,narrow})==XR_XIR_OK);
-    CHECK(xr_xir_compile_inference_expected_known(inference,&types,formal,&known)==XR_XIR_OK && known.known);
-    argument=XR_XIR_UNIT;
-    CHECK(xr_xir_compile_inference_finalize(inference,&types,&argument,1)==XR_XIR_OK && argument==XR_XIR_NEVER);
-    xr_xir_compile_inference_dispose(inference);
     nodes[0].element=XR_XIR_UNIT;
     CHECK(xr_xir_compile_type_descriptors_verify(work,&types)==XR_XIR_BAD_TYPE);
     nodes[0].element=XR_XIR_I64;

@@ -53,18 +53,23 @@ static XrHirTypeId call_builtin(HirTyper *t, XrHirId node, XrHirDefId target) {
         (void)read_listed(t, node, &listed, 0);
         return gives(t, unit, known->id == XR_CORE_BUILTIN_ASSERT ? scalar(XR_XIR_NEVER) : failure);
     }
-    case XR_CORE_BUILTIN_EXPECT_EQUAL: { /* `expectEqual<T>(actual: T, expected: T, message: string)` */
+    case XR_CORE_BUILTIN_EXPECT_EQUAL: { /* `expectEqual<T>(a: T, b: T, msg: string)` */
         XrHirTypeId same = scalar((XrXirType)XR_XIR_TYPE_PARAMETER_BASE);
-        const HirListed listed = {{"actual", "expected", "message"}, {same, same, string}, 3, 2, false};
+        const HirListed listed = {{"a", "b", "msg"}, {same, same, string}, 3, 2, false};
         HirBinder binder = {{0}, 1};
         HirPieces pieces = open_listed(t, node, &listed);
         solve_pieces(t, &pieces, &binder, 0, 0);
         close_pieces(t, &pieces);
+        keep_types(t, node, &binder);
         return gives(t, unit, failure);
     }
     case XR_CORE_BUILTIN_EXPECT_THROWS: {
-        const HirListed listed = {{"action", "message"}, {any, string}, 2, 1, false};
-        (void)read_listed(t, node, &listed, 0);
+        const HirListed listed = {{"action", "msg"}, {any, string}, 2, 1, false};
+        const XrXirTypeNode *action = xr_hir_pool_node(t->tree, read_listed(t, node, &listed, 0));
+        if (action && action->kind == XR_XIR_TYPE_CALLABLE) {
+            const HirBinder binder = {{xr_hir_type_id(action->result), xr_hir_type_id(action->element)}, 2};
+            keep_types(t, node, &binder);
+        }
         return gives(t, unit, failure);
     }
     case XR_CORE_BUILTIN_PRINT: {
@@ -212,8 +217,10 @@ static XrHirTypeId infer_callback(HirTyper *t, const HirPieces *pieces, uint32_t
 }
 
 /* A member that the language writes runs a function of its library file: the
- * brief one for a callback that leaves out its last parameter. */
-static void runs_function(HirTyper *t, XrHirId node, const XrNativeMemberDeclaration *member, bool brief) {
+ * brief one for a callback that leaves out its last parameter. The function
+ * sees what the receiver is made of, and then what the call itself decides. */
+static void runs_function(HirTyper *t, XrHirId node, const XrNativeMemberDeclaration *member, bool brief,
+    XrHirTypeId self, XrHirTypeId own) {
     XrHirId callee = child_of(t, node, 0);
     if (!member->function || !healthy(t))
         return;
@@ -221,6 +228,13 @@ static void runs_function(HirTyper *t, XrHirId node, const XrNativeMemberDeclara
     XrHirDefId space = xr_hir_tree_name_find(t->tree, 0, xr_hir_tree_intern(t->tree, type, strlen(type)));
     XrHirDefId found = library_definition(t, space, brief && member->brief ? member->brief : member->function);
     member_row(t, callee)->target = found;
+    const XrXirTypeNode *made = xr_hir_pool_node(t->tree, self);
+    HirBinder binder = {{made ? xr_hir_type_id(made->element) : 0}, own_parameters(t, found)};
+    if (binder.count > 1 && made && made->kind == XR_XIR_TYPE_MAP)
+        binder.with[1] = xr_hir_type_id(made->result);
+    else if (binder.count > 1)
+        binder.with[1] = own;
+    keep_types(t, node, &binder);
 }
 
 static XrHirTypeId call_with_callback(HirTyper *t, XrHirId node, XrHirTypeId self,
@@ -248,7 +262,7 @@ static XrHirTypeId call_with_callback(HirTyper *t, XrHirId node, XrHirTypeId sel
         xr_hir_pool_node(t->tree, value ? node_at(t, value)->type : piece_at(t, callback)->actual);
     bool brief = taken && taken->kind == XR_XIR_TYPE_CALLABLE && taken->parameter_count < shape.count;
     close_pieces(t, &pieces);
-    runs_function(t, node, member, brief);
+    runs_function(t, node, member, brief, self, folds ? shape.result : given);
     if (folds && !shape.result)
         return 0;
     return gives_plain(t, declared_type(t, self, folds ? shape.result : given, member->result));
@@ -274,7 +288,7 @@ static XrHirTypeId call_native(HirTyper *t, XrHirId node, XrHirTypeId self, cons
             listed.types[i] = xr_hir_pool_optional(t->tree, listed.types[i]);
     }
     (void)read_listed(t, node, &listed, 0);
-    runs_function(t, node, member, false);
+    runs_function(t, node, member, false, self, 0);
     return gives(t, declared_type(t, self, 0, member->result), native_error(t, self, member));
 }
 

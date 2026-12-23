@@ -232,7 +232,7 @@ static bool source_class_super(SourceContext *ctx,SourceNode *node,SourceValue *
     XrXirFunction function=ctx->functions[helper];SourceCallStorage storage={0};
     if(!source_call_storage(ctx,0,function.parameter_count,&storage))return false;
     SourceCallPlan plan={.family=SOURCE_CALL_FUNCTION,.function_parameters=function.parameters,
-        .values=storage.values,.result=function.result,.declaration={.function=helper}};
+        .values=storage.values,.declaration={.function=helper}};
     if(!source_call_expand(ctx,node,&syntax,&plan,function.parameter_count) ||
         !source_call_plan_arguments(ctx,node,&plan,&syntax,NULL))return false;
     for(uint32_t p=0;p<function.parameter_count;++p) {

@@ -23,7 +23,7 @@
 #include "../base/xcompile_resources.h"
 #include "../base/xdefs.h"
 #include "../shared/xr_source_words.h"
-#include "../types/xty_node.h"
+#include "../types/xty_declarations.h"
 
 struct AstNode;
 
@@ -273,7 +273,8 @@ enum {
     XR_HIR_DEF_FORWARD = 1u << 22,      /* IMPORT: exported without being visible here */
     XR_HIR_DEF_RENAMED = 1u << 23,      /* IMPORT: named with `as` */
     XR_HIR_DEF_TYPE_INIT = 1u << 24,    /* METHOD: runs once for the type */
-    XR_HIR_DEF_LANGUAGE = 1u << 25      /* a name of the language that no library declares */
+    XR_HIR_DEF_LANGUAGE = 1u << 25,     /* a name of the language that no library declares */
+    XR_HIR_DEF_OPTIONAL = 1u << 26      /* PARAMETER: a call may leave it out */
 };
 
 typedef struct XrHirDefinition {
@@ -340,6 +341,9 @@ typedef struct XrHirCall {
     XrHirSyntaxId arguments; /* list of written type arguments */
     uint32_t first_argument; /* zero-based; one row per argument child */
     bool fits;               /* the arguments fill the parameters of what runs */
+    /* What every type parameter that `callable` sees stands for in this call,
+     * from the outermost in; zero where nothing tells. */
+    uint32_t first_type, type_count;
 } XrHirCall;
 
 typedef struct XrHirArgument {
@@ -383,6 +387,7 @@ typedef enum XrHirSyntaxKind {
     XR_HIR_SYNTAX_TUPLE,
     XR_HIR_SYNTAX_FIXED_ARRAY, /* element; length: expression */
     XR_HIR_SYNTAX_LIST,        /* types side by side, not a type */
+    XR_HIR_SYNTAX_KNOWN,       /* detail: the type itself; nothing was written */
     XR_HIR_SYNTAX_KIND_COUNT
 } XrHirSyntaxKind;
 enum {
@@ -452,6 +457,7 @@ typedef struct XrHirTreeView {
     const XrHirTypeSyntax *types; uint32_t type_count;
     const XrHirCall *calls; uint32_t call_count;
     const XrHirArgument *arguments; uint32_t argument_count;
+    const XrHirTypeId *call_types; uint32_t call_type_count;
     const XrHirMemberName *members; uint32_t member_count;
     const XrHirLiteralValue *literals; uint32_t literal_count;
     const XrHirImport *imports; uint32_t import_count;
@@ -471,6 +477,44 @@ static inline XrXirType xr_hir_type_of(XrHirTypeId type) {
     return (XrXirType)(type - 1);
 }
 
+/* ---- A module without source ----
+ * Only what it declares is known. Its rows name types and declarations by the
+ * numbers of `types`, which several modules can share. A type parameter has the
+ * number it has where it is declared, those of its owner first. */
+typedef struct XrHirOutlineParameter {
+    XrXirLiteral name; /* empty when a call cannot name it */
+    XrXirType type;    /* the array of a rest parameter, the value of a ref one */
+    uint8_t mode;      /* XrParamMode */
+    bool optional, escaping;
+} XrHirOutlineParameter;
+
+typedef struct XrHirOutlineFunction {
+    XrXirLiteral name;
+    uint32_t nominal_owner, interface_owner; /* one-based; both zero for a function */
+    uint32_t flags;           /* XR_HIR_DEF_* */
+    bool constructor;
+    bool receives;            /* runs on an object */
+    bool rest;                /* the last parameter takes what is left */
+    uint8_t receiver;         /* XrParamMode of the object */
+    uint32_t type_parameters; /* its own */
+    const XrHirOutlineParameter *parameters;
+    uint32_t parameter_count;
+    XrXirType result, error;
+} XrHirOutlineFunction;
+
+typedef struct XrHirOutlineValue {
+    XrXirLiteral name;
+    XrXirType type;
+} XrHirOutlineValue;
+
+typedef struct XrHirOutline {
+    const XrXirTypes *types;
+    XrXirLiteral module; /* the name its declarations carry in `types` */
+    const XrXirImplementationTable *implementations;
+    const XrHirOutlineFunction *functions; uint32_t function_count;
+    const XrHirOutlineValue *values; uint32_t value_count; /* exported constants */
+} XrHirOutline;
+
 /* One module. The program is borrowed until the types are known, and a module
  * that has none declares nothing here. All modules of one build come from one
  * compiler session, so a syntax id names one node in all of them. */
@@ -480,6 +524,7 @@ typedef struct XrHirTreeModule {
     /* Namespace of a standard library module, otherwise NULL. A library may use
      * native names; whether one exists is not checked here. */
     const char *library;
+    const XrHirOutline *outline; /* of a module without a program; optional */
 } XrHirTreeModule;
 
 /* Which module an import or export statement names. Returns false for none. */

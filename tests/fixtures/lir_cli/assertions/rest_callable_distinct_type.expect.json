@@ -1,4 +1,4 @@
 {
-  "first": ":5:45: error: callable conversion may only weaken its outer execution contract",
+  "first": ":5:45: error: only one of the two functions takes rest arguments",
   "native_refusal": true
 }

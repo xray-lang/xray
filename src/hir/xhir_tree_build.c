@@ -487,6 +487,7 @@ XR_FUNC void xr_hir_tree_publish(XrHirTree *tree) {
     VIEW(types, type_count, XR_HIR_TABLE_TYPES);
     VIEW(calls, call_count, XR_HIR_TABLE_CALLS);
     VIEW(arguments, argument_count, XR_HIR_TABLE_ARGUMENTS);
+    VIEW(call_types, call_type_count, XR_HIR_TABLE_CALL_TYPES);
     VIEW(members, member_count, XR_HIR_TABLE_MEMBERS);
     VIEW(literals, literal_count, XR_HIR_TABLE_LITERALS);
     VIEW(imports, import_count, XR_HIR_TABLE_IMPORTS);

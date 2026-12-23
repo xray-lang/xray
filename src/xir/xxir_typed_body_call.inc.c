@@ -189,7 +189,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_call_argument(XrXirTypedBody *body,XrXirTy
     if((input->kind==XR_XIR_TYPED_CALL_VALUE||input->kind==XR_XIR_TYPED_CALL_EXACT||input->kind==XR_XIR_TYPED_CALL_FINAL)&&
         input->type==XR_XIR_UNIT&&declaration.declaration.family!=XR_XIR_TYPED_CALL_REQUIREMENT) {
         if (input->reason)
-            *input->reason = "unit argument is not admitted";
+            *input->reason = "a call that returns nothing cannot be an argument";
         return XR_XIR_BAD_TYPE;
     }
     XrXirTypedBodyAction action={.source=formal.type,.target=formal.type,.formal=input->formal,.argument=input->argument,

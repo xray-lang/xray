@@ -1,0 +1,3 @@
+fn make<T>() -> Array<T> { return [] }
+const made = make()
+print(len(made))

@@ -156,7 +156,7 @@ static bool dump_graph(DumpProgram *program) {
     for (size_t i = 0; i < count; ++i) {
         const XrModuleSpec *spec = &program->graph->specs[i];
         program->modules[i] = (XrHirTreeModule){spec->canonical, spec->ast,
-            spec->authority.kind == XR_MODULE_IDENTITY_STDLIB ? spec->authority.namespace_id : NULL};
+            spec->authority.kind == XR_MODULE_IDENTITY_STDLIB ? spec->authority.namespace_id : NULL, NULL};
         if (!spec->ast)
             return false;
     }
@@ -174,7 +174,7 @@ static bool dump_alone(DumpProgram *program) {
     xr_free(text);
     if (!parsed)
         return false;
-    program->modules[0] = (XrHirTreeModule){program->path, program->alone, NULL};
+    program->modules[0] = (XrHirTreeModule){program->path, program->alone, NULL, NULL};
     program->module_count = 1;
     ++program->totals->alone;
     return true;
