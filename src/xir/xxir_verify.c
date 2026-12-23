@@ -198,8 +198,7 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
     if (xr_xir_function_is_generator(module,(uint32_t)op->immediate)!=
         (op->op==XR_XIR_GENERATOR_NEW)) return XR_XIR_BAD_TYPE;
     bool scoped_authorized=false;
-    if (module->declarations && module->declarations->functions[op->immediate].native_callable==
-        XR_NATIVE_CALLABLE_BUFFER_SLICE_MUT_BEGIN) {
+    if (xir_native_opens_window(entry)) {
         if (op->op!=XR_XIR_CALL && op->op!=XR_XIR_INVOKE) return XR_XIR_BAD_TYPE;
         XirEffectInput input={module,construction,context->control};
         XrXirStatus status=xir_compile_buffer_scoped_site(remaining,input,caller_id,

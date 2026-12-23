@@ -58,31 +58,9 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
         self.assertEqual([collected[name] for name in expected_order], rows)
         self.assertEqual(4, len(rows))
 
-    def test_private_provider_inventory_keeps_source_denominator(self) -> None:
+    def test_the_inventory_reads_declarations_only(self) -> None:
         data = inventory.build_inventory(ROOT)
-        private = [row for row in data["items"] if row.get("internal")]
-        expected = {"mem": 19}
-        self.assertEqual(sum(expected.values()), len(private))
-        self.assertEqual(expected, {module: sum(row["namespace"] == module for row in private)
-                                    for module in sorted(expected)})
-        lines = (ROOT / "stdlib/defs/core.def").read_text(encoding="utf-8").splitlines()
-        signatures = {
-            "mem.__alloc": "(n: i64): __BufferStorage",
-            "mem.__bufferSliceMutBegin": "(ptr: MutPtr<u8>, bytes: i64, owner: ref Buffer): MutSlice<u8>",
-        }
-        for qualified, signature in signatures.items():
-            with self.subTest(qualified=qualified):
-                row, = [item for item in private if item["qualified"] == qualified]
-                self.assertEqual(signature, row["signature"])
-                self.assertEqual(f'fn {qualified.split(".", 1)[1]} {{', lines[row["line"] - 1].strip())
-        for row in private:
-            self.assertEqual("stdlib/defs/core.def", row["source"])
-            self.assertGreater(row["line"], 1)
-            self.assertLessEqual(row["line"], len(lines))
-            owner = row["name"].split(".", 1)[0]
-            self.assertIn(owner, lines[row["line"] - 1])
-            self.assertEqual("", row["doc_surface"])
-            self.assertEqual("", row["doc_module"])
+        self.assertEqual([], [row["qualified"] for row in data["items"] if row.get("internal")])
         self.assertEqual("source-declarations", data["scope"])
         self.assertIs(False, data["execution_authority"])
         self.assertFalse(any(row["source"] == "xray builtin-dump" for row in data["items"]))

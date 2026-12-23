@@ -131,12 +131,9 @@ typedef enum XrRbcValueOperation {
     /* Calls the registry entry that index numbers with count arguments from first. */
     XR_RBC_VALUE_CALL_NATIVE,
     XR_RBC_VALUE_CLASS_ARRAY_SET,
-    XR_RBC_VALUE_BUFFER_ALLOC, XR_RBC_VALUE_BUFFER_LENGTH,
-    XR_RBC_VALUE_BUFFER_BORROW_PTR, XR_RBC_VALUE_BUFFER_RESIZE,
     XR_RBC_VALUE_BUFFER_PTR_READONLY, XR_RBC_VALUE_BUFFER_PTR_OFFSET,
     XR_RBC_VALUE_BUFFER_PTR_LOAD, XR_RBC_VALUE_BUFFER_PTR_STORE,
-    XR_RBC_VALUE_BUFFER_PTR_COPY, XR_RBC_VALUE_BUFFER_PTR_MOVE,
-    XR_RBC_VALUE_MEM_FENCE,
+    XR_RBC_VALUE_BUFFER_PTR_COPY,
     /* first/count carries start, count, requested workers and a NoSuspend Fn. */
     XR_RBC_VALUE_PARALLEL_RANGE, XR_RBC_VALUE_PARALLEL_MAP,
     /* Reduce adds its initial i64 before the body and binary merge callable. */

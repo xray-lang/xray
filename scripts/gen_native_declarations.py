@@ -1280,75 +1280,21 @@ def render_host_storage_identities(root):
     return lines
 
 
-def render_callables(root, decoder, lossy, declarations):
-    buffer_contracts = (
-        (4, '__alloc', '(n: i64): __BufferStorage'),
-        (5, '__allocZeroed', '(n: i64): __BufferStorage'),
-        (6, '__allocAligned', '(n: i64, align: i64): __BufferStorage'),
-        (7, '__bufferLength', '(storage: __BufferStorage): i64'),
-        (10, '__bufferAsBytes', '(storage: __BufferStorage): Slice<u8>'),
-        (11, '__bufferBorrowPtr', '(storage: __BufferStorage): MutPtr<u8>'),
-        (12, '__bufferResize', '(storage: __BufferStorage, n: i64): bool'),
-        (13, '__fence', '(ordering: i64): ()'),
-        (14, '__prefetch', '(ptr: Ptr<u8>, rw: i64): ()'),
-        (15, '__cacheFlush', '(ptr: Ptr<u8>, n: i64): ()'),
-        (16, '__nontemporalStore', '(ptr: MutPtr<u8>, v: i64, size: i64): ()'),
-        (17, '__cacheLineSize', '(): i64'),
-        (18, '__pageAlloc', '(bytes: i64, prot: i64): MutPtr<u8>'),
-        (19, '__pageProtect', '(ptr: MutPtr<u8>, bytes: i64, prot: i64): bool'),
-        (20, '__pageFree', '(ptr: MutPtr<u8>, bytes: i64): bool'),
-        (21, '__move', '(dst: MutPtr<u8>, src: Ptr<u8>, n: i64): ()'),
-        (22, '__volatileLoad', '(ptr: Ptr<u8>, size: i64): i64'),
-        (23, '__volatileStore', '(ptr: MutPtr<u8>, v: i64, size: i64): ()'),
-        (24, '__bufferSliceMutBegin', '(ptr: MutPtr<u8>, bytes: i64, owner: ref Buffer): MutSlice<u8>'),
-    )
-    terms = {'__BufferStorage': 'BUFFER_STORAGE', 'i64': 'I64',
-             'bool': 'BOOL', '()': 'UNIT', 'Slice<u8>': 'SLICE_U8',
-             'Ptr<u8>': 'PTR_U8', 'MutPtr<u8>': 'MUT_PTR_U8',
-             'ref Buffer': 'BUFFER_REF', 'MutSlice<u8>': 'MUT_SLICE_U8'}
-    buffer_lines, buffer_rows = [], []
-    for ordinal, (identity, name, signature) in enumerate(buffer_contracts):
-        rows = [row for row in declarations if row.module == 'mem' and row.name == name]
-        if len(rows) != 1 or rows[0].signature != signature:
-            raise ValueError('Memory callable disagrees with its governed declaration: ' + name)
-        row = rows[0]
-        signature_args, result_text = signature.rsplit(': ', 1)
-        arguments = signature_args[1:-1]
-        params = [item.split(': ', 1) for item in arguments.split(', ')] if arguments else []
-        if row.argc != str(len(params)) or row.arg_spec != 'v' * len(params):
-            raise ValueError('Memory callable arity disagrees: ' + name)
-        borrowed = row.return_ownership == 'borrowed_param:0'
-        scoped = identity == 24
-        if borrowed != (ordinal in (4, 5)) or (row.return_ownership == 'borrowed_param:2') != scoped:
-            raise ValueError('Memory callable borrow origin disagrees: ' + name)
-        allocation = 'MAY_HEAP' if ordinal in (0, 1, 2, 4, 5, 6, 12) or scoped else 'NO_HEAP'
-        if row.allocation.upper() != allocation:
-            raise ValueError('Memory callable allocation facts disagree: ' + name)
-        ownership = 'BORROWED_PARAM_2' if scoped else 'BORROWED_PARAM_0' if borrowed else 'UNIT' if result_text == '()' else 'OWNED'
-        symbol = 'xr_native_buffer_' + str(ordinal)
-        if params:
-            buffer_lines += ['static const XrNativeParameter ' + symbol + '_parameters[] = {']
-            buffer_lines += ['    {' + c_string(n) + ', ' + c_string(t) + ', XR_NATIVE_TERM_' + terms[t] + ', false, false, false},' for n, t in params]
-            buffer_lines += ['};']
-        buffer_lines += ['static const XrNativeMemberDeclaration ' + symbol + ' = {',
-            '    ' + str(ordinal + 1) + ', ' + c_string(name) + ', ' + c_string(signature) + ', ' + c_string(result_text) + ', 0, 0, XR_NATIVE_RECEIVER_READ,',
-            '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_' + allocation + ',',
-            '    ' + c_string('allocation,retain,limit' if allocation == 'MAY_HEAP' else 'none') + ', XR_NATIVE_RESULT_OWNERSHIP_' + ownership + ', ' + (symbol + '_parameters' if params else 'NULL') + ', ' + str(len(params)) + ', XR_NATIVE_TERM_' + terms[result_text], '};']
-        buffer_rows.append('    {' + str(identity) + ', NULL, &' + symbol + ', NULL, false, "mem", "stdlib/defs/core.def", FINGERPRINT}')
-    digest = hashlib.sha256((root / 'stdlib/defs/core.def').read_text(encoding='utf-8').encode('utf-8')).digest()
-    fingerprint = '{{' + ','.join(str(byte) for byte in digest) + '}}'
-    return buffer_lines + [
+def render_callables(decoder, lossy):
+    return [
         'static const XrNativeCallableDeclaration xr_native_callables[] = {',
-        '    {XR_NATIVE_CALLABLE_STRING_FROM_UTF8, &xr_native_string, &xr_native_string_members[' + str(decoder) + '], &xr_native_utf8_error, false, NULL, NULL, {{0}}},',
-        '    {XR_NATIVE_CALLABLE_STRING_FROM_UTF8_LOSSY, &xr_native_string, &xr_native_string_members[' + str(lossy) + '], NULL, false, NULL, NULL, {{0}}},',
-        '    {XR_NATIVE_CALLABLE_TASK_ALL_BEGIN, &xr_native_task, &xr_native_task_members[3], NULL, false, NULL, NULL, {{0}}},',
-        '    {XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN, &xr_native_task, &xr_native_task_members[4], NULL, false, NULL, NULL, {{0}}},',
-    ] + [row.replace('FINGERPRINT', fingerprint) + (',' if i + 1 < len(buffer_rows) else '') for i, row in enumerate(buffer_rows)] + ['};']
+        '    {XR_NATIVE_CALLABLE_STRING_FROM_UTF8, &xr_native_string, &xr_native_string_members[' + str(decoder) + '], &xr_native_utf8_error, false},',
+        '    {XR_NATIVE_CALLABLE_STRING_FROM_UTF8_LOSSY, &xr_native_string, &xr_native_string_members[' + str(lossy) + '], NULL, false},',
+        '    {XR_NATIVE_CALLABLE_TASK_ALL_BEGIN, &xr_native_task, &xr_native_task_members[3], NULL, false},',
+        '    {XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN, &xr_native_task, &xr_native_task_members[4], NULL, false},',
+        '};',
+    ]
 
 
 NATIVE_DECLARATION = re.compile(
     r'@native\("(?P<symbol>[A-Za-z][A-Za-z0-9_.]*)"(?P<flags>(?:, [a-z_]+)*)\)\n'
-    r'fn (?P<name>\w+)\((?P<parameters>(?:[^()\n]|\(\))*)\)(?: -> (?P<result>[\w<>]+)(?P<nullable>\??))?\n')
+    r'fn (?P<name>\w+)\((?P<parameters>(?:[^()\n]|\(\))*)\)(?: -> (?P<result>[\w<>]+)(?P<nullable>\??)'
+    r'(?: from (?P<lender>\w+))?)?\n')
 # Source type: registry value, C parameter, C result, argument from the VM
 # window, result into the VM window.
 NATIVE_VALUES = {
@@ -1364,13 +1310,20 @@ NATIVE_VALUES = {
                  'struct XrtManagedHeader *', 'window[%d].array', '.array = %s')
        for storage, identity in (('__FileStorage', 'FILE_STORAGE'), ('__NetConnStorage', 'NET_CONN_STORAGE'),
                                  ('__NetListenerStorage', 'NET_LISTENER_STORAGE'),
-                                 ('__TlsContextStorage', 'TLS_CONTEXT_STORAGE'), ('Ptr<u8>', 'BUFFER_PTR'))},
-    # Only an operation that no back end has yet takes one.
-    'escaping fn()': ('HANDLER', None, None, None, None),
+                                 ('__TlsContextStorage', 'TLS_CONTEXT_STORAGE'),
+                                 ('__BufferStorage', 'BUFFER_STORAGE'),
+                                 ('Ptr<u8>', 'BUFFER_PTR'), ('MutPtr<u8>', 'BUFFER_MUT_PTR'))},
+    # No C function takes or returns one of these.
+    **{kind: (value, None, None, None, None)
+       for kind, value in (('escaping fn()', 'HANDLER'), ('Slice<u8>', 'BYTE_VIEW'),
+                           ('MutSlice<u8>', 'MUT_BYTE_VIEW'), ('ref Buffer', 'BUFFER_REF'))},
 }
 NATIVE_FLAGS = {'ctfe': 'XR_NATIVE_ENTRY_CTFE', 'counts_values': 'XR_NATIVE_ENTRY_COUNTS_VALUES',
                 'suspends': 'XR_NATIVE_ENTRY_SUSPENDS', 'target': 'XR_NATIVE_ENTRY_TARGET',
-                'main': 'XR_NATIVE_ENTRY_MAIN', 'unimplemented': 'XR_NATIVE_ENTRY_UNIMPLEMENTED'}
+                'main': 'XR_NATIVE_ENTRY_MAIN', 'unimplemented': 'XR_NATIVE_ENTRY_UNIMPLEMENTED',
+                'builtin': 'XR_NATIVE_ENTRY_BUILTIN'}
+# What a declaration has instead of a C function.
+NATIVE_WITHOUT_FUNCTION = {'target', 'unimplemented', 'builtin'}
 NATIVE_FIRST = 1024
 NATIVE_PARAMETERS = 9
 
@@ -1409,10 +1362,18 @@ def native_declarations(root):
                 raise ValueError(where + ': a scalar result cannot be null')
             if any(flag not in NATIVE_FLAGS for flag in flags) or len(set(flags)) != len(flags):
                 raise ValueError(where + ': unknown or repeated @native option')
-            if 'ctfe' in flags and {'suspends', 'main', 'unimplemented'} & set(flags):
+            if 'ctfe' in flags and {'suspends', 'main', 'unimplemented', 'builtin'} & set(flags):
                 raise ValueError(where + ': a constant expression cannot call it')
-            if 'unimplemented' not in flags and any(not NATIVE_VALUES[part[1]][1] for part in parameters):
-                raise ValueError(where + ': no back end can pass a function value yet')
+            if len(NATIVE_WITHOUT_FUNCTION & set(flags)) > 1:
+                raise ValueError(where + ': target, unimplemented and builtin exclude each other')
+            kinds = [part[1] for part in parameters] + ([row['result']] if row['result'] else [])
+            if not NATIVE_WITHOUT_FUNCTION & set(flags) and any(not NATIVE_VALUES[kind][1] for kind in kinds):
+                raise ValueError(where + ': no C function takes or returns a value of this type')
+            names = [part[0] for part in parameters]
+            if row['lender'] and row['lender'] not in names:
+                raise ValueError(where + ': the result borrows from a parameter')
+            if row['result'] in ('Slice<u8>', 'MutSlice<u8>') and not row['lender']:
+                raise ValueError(where + ': a view says which parameter it borrows from')
             if 'suspends' in flags and not row['result'] and [part[1] for part in parameters] == ['i64'] and \
                     parameters[0][0] != 'milliseconds':
                 raise ValueError(where + ': a wait for one number is a delay in milliseconds')
@@ -1423,7 +1384,8 @@ def native_declarations(root):
                 raise ValueError(where + ': the C function has another name style or already implements a declaration')
             symbols.add(row['symbol'])
             identity = f'stdlib-module-v1:module={len(module)}:{module}:path={len(relative)}:{relative}'
-            found.append((row['symbol'], identity, row['name'], parameters, row['result'], bool(row['nullable']), flags))
+            found.append((row['symbol'], identity, row['name'], parameters, row['result'], bool(row['nullable']), flags,
+                          names.index(row['lender']) + 1 if row['lender'] else 0))
     return found
 
 
@@ -1438,17 +1400,17 @@ def render_registry(root):
              'static bool rbc_call_native_entry(uint32_t id, XrRbcRegister *window, uint64_t locations,',
              '    XrtNativeWait *wait, const XrtBoundClass *made) {',
              '    switch (id) {']
-    for number, (symbol, module, name, parameters, result, nullable, flags) in \
+    for number, (symbol, module, name, parameters, result, nullable, flags, lender) in \
             enumerate(native_declarations(root), NATIVE_FIRST):
         table += [f'    {{.symbol={c_string(symbol)}, .module={c_string(module)}, .name={c_string(name)},',
                   '        ' + (f'.flags={" | ".join(NATIVE_FLAGS[flag] for flag in flags)}, ' if flags else '') +
                   f'.result=XR_NATIVE_VALUE_{NATIVE_VALUES[result][0] if result else "UNIT"}' +
-                  (', .nullable=true' if nullable else '') +
+                  (', .nullable=true' if nullable else '') + (f', .lender={lender}' if lender else '') +
                   (f', .parameter_count={len(parameters)}, .parameters={{' +
                    ', '.join('XR_NATIVE_VALUE_' + NATIVE_VALUES[kind][0] for _, kind in parameters) + '}'
                    if parameters else '') +
                   (f', .target={{{native_target_fact(root, symbol)}}}' if 'target' in flags else '') + '},']
-        if 'target' in flags or 'unimplemented' in flags:
+        if NATIVE_WITHOUT_FUNCTION & set(flags):
             continue
         makes = result and NATIVE_VALUES[result][0].startswith('CLASS')
         waits = 'suspends' in flags
@@ -1470,8 +1432,6 @@ def render_registry(root):
 def render(root):
     import sys
     sys.path.insert(0, str(root / 'tools' / 'stdlibgen'))
-    from stdlibgen import parse_defs
-    declarations = parse_defs(root)
     lines = ['/* Generated by gen_native_declarations.py; do not edit. */']
     array_lines, header, members = render_type(root, "array")
     string_lines, _, _ = render_type(root, "string")
@@ -1488,7 +1448,7 @@ def render(root):
     _, _, string_members = render_type(root, 'string')
     decoder = next(i for i, m in enumerate(string_members) if m.operation == 'STRING_FROM_UTF8')
     lossy = next(i for i, m in enumerate(string_members) if m.name == 'fromUtf8Lossy')
-    lines += render_callables(root, decoder, lossy, declarations)
+    lines += render_callables(decoder, lossy)
     return {'src/shared/xprelude_source.inc.c': render_prelude_source(root),
             'src/shared/xnative_declarations.inc.c': '\n'.join(lines) + '\n',
             **render_registry(root)}

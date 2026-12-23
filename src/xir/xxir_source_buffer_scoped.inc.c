@@ -30,7 +30,7 @@ static bool source_buffer_scoped_call(SourceContext *ctx,AstNode *node,
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Buffer scope currently requires u8");
     SourceName *begin=find_name(ctx,ctx->names[module->module],"__bufferSliceMutBegin");
     if (!begin || begin->kind!=SOURCE_FUNCTION || begin->index>=ctx->function_count ||
-        ctx->identities[begin->index].native_callable!=XR_NATIVE_CALLABLE_BUFFER_SLICE_MUT_BEGIN)
+        !xir_native_opens_window(xr_native_entry(ctx->identities[begin->index].native_callable)))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Buffer scope has no actual begin declaration");
     uint32_t function=begin->index;XrXirType result=ctx->functions[function].result;
     const XrXirType *parameters=ctx->functions[function].parameters;

@@ -445,9 +445,7 @@ class StringBuilder {
                              'stdlib/prelude/builtin_symbols.def', 'src/xir/xcore_declarations.xr',
                              'stdlib/defs/core.def', 'stdlib/mem/mem.xr', 'stdlib/net/net.xr',
                              'src/shared/xr_target_query_registry_gen.h',
-                             'tools/stdlibgen/stdlibgen.py',
-                             'tools/stdlibgen/provider_declarations.py',
-                             'tools/stdlibgen/provider_types.py']:
+                             'tools/stdlibgen/stdlibgen.py']:
                 target = root / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes((ROOT / relative).read_bytes())
@@ -713,12 +711,30 @@ class NativeEntryDeclarations(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 schema.native_declarations(self.library(text))
 
-    def test_a_declared_function_has_no_second_registration(self):
-        from stdlibgen import parse_defs
+    def test_a_declared_function_is_registered_once(self):
         declared = schema.native_declarations(ROOT)
         names = {(module.split(':')[2], name) for _, module, name, *_ in declared}
         self.assertEqual(len(names), len(declared))
-        self.assertFalse(names & {(row.module, row.name) for row in parse_defs(ROOT)})
+        self.assertNotRegex((ROOT / 'stdlib/defs/core.def').read_text(encoding='utf-8'), r'(?m)^\s*fn\b')
+
+    def test_a_borrowed_result_names_its_lender(self):
+        text = ('@native("xrt_a")\nfn __a(n: i64, storage: __BufferStorage) -> MutPtr<u8> from storage\n'
+                '@native("view", builtin)\nfn __b(owner: ref Buffer) -> MutSlice<u8> from owner\n'
+                '@native("read", builtin)\nfn __c(storage: __BufferStorage) -> Slice<u8> from storage\n')
+        rows = {row[2]: row for row in schema.native_declarations(self.library(text))}
+        self.assertEqual({'__a': 2, '__b': 1, '__c': 1}, {name: row[-1] for name, row in rows.items()})
+        outputs = schema.render_registry(self.library(text))
+        self.assertIn('xrt_a', outputs['include/xray_native_entries.h'])
+        self.assertIn('.lender=2', outputs['src/shared/xnative_registry.inc.c'])
+        # A builtin operation is expanded by the compiler: it has a row and no C function.
+        self.assertEqual(2, outputs['src/shared/xnative_registry.inc.c'].count('XR_NATIVE_ENTRY_BUILTIN'))
+        self.assertEqual(1, outputs['src/vm/register/xrbc_native_entries.inc.c'].count('case '))
+        for wrong in (text.replace('from storage\n@native("view"', 'from other\n@native("view"'),
+                      text.replace('Slice<u8> from storage', 'Slice<u8>'),
+                      text.replace(', builtin', ''), text.replace('builtin', 'builtin, target'),
+                      text.replace('ref Buffer', 'Buffer')):
+            with self.subTest(text=wrong), self.assertRaises(ValueError):
+                schema.native_declarations(self.library(wrong))
 
 
 if __name__ == '__main__':

@@ -1,24 +1,23 @@
 #!/usr/bin/env python3
 """
-Generate stdlib metadata from declarative .def files.
+Parse the declarative stdlib .def files.
 
-The .def files are the source of truth for AOT direct-call, module-constant,
-handle declaration, type-method, native-class binding, and link-manifest
-metadata. The parser intentionally stays small: flat blocks with key: value
-properties, no embedded code, and generated C artifacts that are checked into
-the repository.
+The .def files name the runtime storage behind the private classes of the
+library. Native functions are not declared here: each one is an `@native`
+declaration in the module that calls it. The parser intentionally stays small:
+flat blocks with key: value properties and no embedded code.
 
 Visibility
 ----------
 Every declaration kind carries a visibility, and `is_internal` is the single
 question the surface gates ask of an entry. An internal entry keeps its whole
-C-side binding -- `vm:`, `aot:`, `argc`, `core_slot`, `native_body` and the
+C-side binding -- `vm:`, `aot:`, `core_slot`, `native_body` and the
 rest still name the same C -- but stops counting as part of the module's
 public surface, so an `.xr` semantic source can publish over it.
 
 Three spellings decide it, and they differ per kind on purpose:
 
-* `fn`, `const`, `handle`, `struct` and `enum` default to internal when the
+* `const`, `handle`, `struct` and `enum` default to internal when the
   name starts with `__`, because a leaf reached only from the module's own
   `.xr` body wants a name a caller cannot spell anyway. An explicit
   `visibility:` key overrides that default, which is how a shape that must
@@ -42,20 +41,10 @@ inheritance is resolved once, after the whole `.def` set is parsed.
 
 from __future__ import annotations
 
-import argparse
 import ast
 import dataclasses
-import difflib
-import hashlib
-import json
 import re
-import sys
-import tomllib
 from pathlib import Path
-
-from provider_declarations import (ProviderDeclaration, admission_reasons, declaration_inventory,
-                                   parse_provider_declaration)
-from provider_types import resolve_native_types
 
 
 def resolve_visibility(props: dict[str, object], default: str, context: str) -> str:
@@ -76,145 +65,6 @@ def resolve_member_visibility(props: dict[str, object], context: str) -> str:
     if visibility not in {"", "public", "internal"}:
         raise SystemExit(f"{context}: unsupported visibility: {visibility}")
     return visibility
-
-
-@dataclasses.dataclass(frozen=True)
-class StdlibEntry:
-    module: str
-    name: str
-    signature: str
-    doc: str
-    vm: str
-    vm_binding: str
-    vm_ifdef: str
-    aot: str
-    argc: str
-    arg_spec: str
-    ret: str
-    aot_enum: str
-    aot_direct: bool
-    aot_kind: str
-    link_object: str
-    define: str
-    layer: str
-    visibility: str
-    effect: str
-    allocation: str
-    return_ownership: str
-    semantic_intrinsic: bool
-    caps: tuple[str, ...]
-    provider_declaration: ProviderDeclaration | None = None
-    source_path: str = ""
-
-    @property
-    def symbol(self) -> str:
-        return f"{self.module}.{self.name}"
-
-    @property
-    def is_internal(self) -> bool:
-        return self.visibility == "internal"
-
-
-VM_BINDING_KINDS = ("normal", "yieldable", "slow")
-
-
-@dataclasses.dataclass(frozen=True)
-class ModuleNativeTypeExport:
-    name: str
-    builtin_type: str
-
-
-@dataclasses.dataclass(frozen=True)
-class ModuleNativeFnExport:
-    name: str
-    vm: str
-    vm_binding: str
-
-
-@dataclasses.dataclass(frozen=True)
-class ModuleDeclaration:
-    """The parts of one stdlib_boundary.toml module the loader is built from.
-
-    A module used to be created by a C factory written for it. The three fields
-    below are what those factories did beyond binding .def rows, restated as
-    declarations so that one generic load path can carry every module.
-    """
-
-    name: str
-    native_type_exports: tuple[ModuleNativeTypeExport, ...]
-    native_fn_exports: tuple[ModuleNativeFnExport, ...]
-    load_time_classes: tuple[str, ...]
-
-    @property
-    def is_empty(self) -> bool:
-        return not (self.native_type_exports or self.native_fn_exports or self.load_time_classes)
-
-
-def parse_module_declarations(root: Path) -> dict[str, ModuleDeclaration]:
-    """Read the loader-facing declarations out of stdlib_boundary.toml."""
-    manifest_path = root / "stdlib" / "stdlib_boundary.toml"
-    if not manifest_path.is_file():
-        raise SystemExit(f"missing stdlib boundary manifest: {manifest_path}")
-    with manifest_path.open("rb") as handle:
-        manifest = tomllib.load(handle)
-
-    declarations: dict[str, ModuleDeclaration] = {}
-    for module in manifest.get("module", ()):
-        name = str(module.get("name", ""))
-        if not name:
-            raise SystemExit(f"{manifest_path}: module entry without a name")
-
-        type_exports: list[ModuleNativeTypeExport] = []
-        for row in module.get("native_type_exports", ()):
-            missing = [key for key in ("name", "builtin_type") if not row.get(key)]
-            if missing:
-                raise SystemExit(
-                    f"{manifest_path}: {name}.native_type_exports missing {', '.join(missing)}"
-                )
-            type_exports.append(ModuleNativeTypeExport(str(row["name"]), str(row["builtin_type"])))
-
-        fn_exports: list[ModuleNativeFnExport] = []
-        for row in module.get("native_fn_exports", ()):
-            missing = [key for key in ("name", "vm", "vm_binding") if not row.get(key)]
-            if missing:
-                raise SystemExit(
-                    f"{manifest_path}: {name}.native_fn_exports missing {', '.join(missing)}"
-                )
-            binding = str(row["vm_binding"])
-            if binding not in VM_BINDING_KINDS:
-                raise SystemExit(
-                    f"{manifest_path}: {name}.native_fn_exports {row['name']}: "
-                    f"unsupported vm_binding {binding!r}"
-                )
-            fn_exports.append(ModuleNativeFnExport(str(row["name"]), str(row["vm"]), binding))
-
-        load_time_classes = tuple(str(cls) for cls in module.get("load_time_classes", ()))
-        declarations[name] = ModuleDeclaration(
-            name=name,
-            native_type_exports=tuple(type_exports),
-            native_fn_exports=tuple(fn_exports),
-            load_time_classes=load_time_classes,
-        )
-    return declarations
-
-
-def derive_binder_modules(root: Path) -> set[str]:
-    """Return every module stdlibgen emits a VM binder for.
-
-    The generic module loader looks a module up in this set to decide whether it
-    has native entries to install, so the answer has to come from the same
-    declarations the binder itself is generated from: .def rows and constants,
-    plus the boundary manifest's loader declarations.
-    """
-    entries, constants, *_ = parse_def_metadata(root)
-    modules = {entry.module for entry in unique_vm_binding_entries(entries)}
-    modules.update(constant.module for constant in constants if constant.vm_value)
-    modules.update(
-        name
-        for name, declaration in parse_module_declarations(root).items()
-        if not declaration.is_empty
-    )
-    return modules
 
 
 @dataclasses.dataclass(frozen=True)
@@ -513,77 +363,6 @@ def split_top_level_csv(raw: str) -> list[str]:
     return parts
 
 
-def parse_function_signature_shape(signature: str) -> tuple[list[str], str]:
-    """Return top-level parameter fragments and return type from an Xray signature."""
-    if not signature.startswith("("):
-        raise ValueError(f"function signature must start with '(': {signature!r}")
-    depth = 0
-    close = -1
-    for i, ch in enumerate(signature):
-        if ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth -= 1
-            if depth == 0:
-                close = i
-                break
-    if close < 0:
-        raise ValueError(f"function signature has no matching ')': {signature!r}")
-    tail = signature[close + 1 :].strip()
-    if not tail.startswith(":"):
-        raise ValueError(f"function signature has no return type: {signature!r}")
-    return split_top_level_csv(signature[1:close]), tail[1:].strip()
-
-
-def function_parameter_type(fragment: str, context: str) -> str:
-    """Return the exact top-level type spelling for one signature parameter."""
-    depth = 0
-    colon = -1
-    for index, char in enumerate(fragment):
-        if char in "<([":
-            depth += 1
-        elif char in ">)]":
-            depth = max(depth - 1, 0)
-        elif char == ":" and depth == 0:
-            colon = index
-            break
-    if colon < 0:
-        raise ValueError(f"{context}: parameter has no top-level type separator: {fragment!r}")
-
-    type_text = fragment[colon + 1 :].strip()
-    depth = 0
-    default = len(type_text)
-    for index, char in enumerate(type_text):
-        if char in "<([":
-            depth += 1
-        elif char in ">)]":
-            depth = max(depth - 1, 0)
-        elif char == "=" and depth == 0:
-            default = index
-            break
-    type_text = type_text[:default].strip()
-    if not type_text:
-        raise ValueError(f"{context}: parameter has an empty type: {fragment!r}")
-    return type_text
-
-
-_NON_RC_RETURN_RE = re.compile(
-    r"^(?:\(\)|unit|bool|rune|i(?:8|16|32|64)|u(?:8|16|32|64)|f(?:32|64)|isize|usize)(?:\?)?$"
-)
-
-
-def return_type_requires_ownership_contract(return_type: str) -> bool:
-    """Conservative manifest gate: false only for proven non-RC return shapes."""
-    value = return_type.strip()
-    if _NON_RC_RETURN_RE.fullmatch(value):
-        return False
-    bare = value[:-1].strip() if value.endswith("?") else value
-    if bare.startswith("(") and bare.endswith(")"):
-        fields = split_top_level_csv(bare[1:-1])
-        return not fields or any(return_type_requires_ownership_contract(field) for field in fields)
-    return not (bare.startswith("Ptr<") or bare.startswith("MutPtr<") or bare.startswith("Slice<"))
-
-
 def parse_handle_fields(raw: str, context: str) -> tuple[StdlibHandleFieldEntry, ...]:
     fields: list[StdlibHandleFieldEntry] = []
     for fragment in split_top_level_csv(raw):
@@ -767,37 +546,11 @@ def source_top_level_lines(body: str) -> list[tuple[int, str]]:
 
 def validate_source_provider_bridges(
     root: Path,
-    entries: list[StdlibEntry],
     native_classes: list[StdlibNativeClassEntry],
 ) -> None:
     """Freeze module-private source-wrapper/provider bridge contracts."""
-    for storage in native_classes:
-        if not storage.is_internal:
-            continue
-        storage_re = re.compile(
-            rf"(?<![A-Za-z0-9_]){re.escape(storage.name)}(?![A-Za-z0-9_])"
-        )
-        for entry in entries:
-            if not storage_re.search(entry.signature):
-                continue
-            if entry.module != storage.module:
-                raise SystemExit(
-                    f"{entry.symbol}: private native storage {storage.name} belongs to module "
-                    f"{storage.module}, not {entry.module}"
-                )
-            if not entry.is_internal:
-                raise SystemExit(
-                    f"{entry.symbol}: private native storage {storage.name} is stdlib-internal "
-                    "only"
-                )
-
     providers = [entry for entry in native_classes if entry.source_wrapper]
-    wrappers_by_name: dict[str, set[str]] = {}
-    providers_by_module_wrapper: dict[tuple[str, str], StdlibNativeClassEntry] = {}
     for provider in providers:
-        wrappers_by_name.setdefault(provider.source_wrapper, set()).add(provider.module)
-        providers_by_module_wrapper[(provider.module, provider.source_wrapper)] = provider
-
         path = root / "stdlib" / provider.module / f"{provider.module}.xr"
         if not path.is_file():
             raise SystemExit(f"{provider.symbol}: source provider wrapper requires {path}")
@@ -865,54 +618,6 @@ def validate_source_provider_bridges(
                 f"{path}:{field_line}: {provider.source_wrapper}.{field_name} must have exact "
                 f"storage type {provider.name}, found {field_type}"
             )
-
-    if not providers:
-        return
-    for entry in entries:
-        params, return_type = parse_function_signature_shape(entry.signature)
-        for wrapper, owner_modules in wrappers_by_name.items():
-            wrapper_re = re.compile(
-                rf"(?<![A-Za-z0-9_]){re.escape(wrapper)}(?![A-Za-z0-9_])"
-            )
-            used_params: list[int] = []
-            for index, param in enumerate(params):
-                if not wrapper_re.search(param):
-                    continue
-                try:
-                    parameter_type = function_parameter_type(param, entry.symbol)
-                except ValueError as exc:
-                    raise SystemExit(str(exc)) from exc
-                scoped_buffer = (wrapper == "Buffer" and entry.module == "mem" and
-                    entry.name == "__bufferSliceMutBegin" and index == 2 and
-                    entry.signature == "(ptr: MutPtr<u8>, bytes: i64, owner: ref Buffer): MutSlice<u8>" and
-                    entry.return_ownership == "borrowed_param:2")
-                if parameter_type != wrapper and not (scoped_buffer and parameter_type == "ref Buffer"):
-                    raise SystemExit(
-                        f"{entry.symbol}: source provider wrapper {wrapper} must be an exact "
-                        "non-nullable nominal parameter type"
-                    )
-                used_params.append(index)
-            if wrapper_re.search(return_type):
-                raise SystemExit(
-                    f"{entry.symbol}: source provider wrapper {wrapper} is valid only in "
-                    "parameters; native leaves must return private storage"
-                )
-            if not used_params:
-                continue
-            if (entry.module, wrapper) not in providers_by_module_wrapper:
-                owners = ", ".join(sorted(owner_modules))
-                raise SystemExit(
-                    f"{entry.symbol}: source provider wrapper {wrapper} belongs to module "
-                    f"{owners}, not {entry.module}"
-                )
-            if not entry.is_internal:
-                raise SystemExit(
-                    f"{entry.symbol}: source provider wrapper parameters are stdlib-internal only"
-                )
-            if entry.argc == "variadic":
-                raise SystemExit(
-                    f"{entry.symbol}: source provider wrapper parameters require fixed arity"
-                )
 
 
 def source_decl_doc(text: str, offset: int, name: str, fallback: str) -> str:
@@ -1084,7 +789,6 @@ def parse_compiler_module_schemas(root: Path) -> list[CompilerModuleSchema]:
 def parse_def_metadata(
     root: Path,
 ) -> tuple[
-    list[StdlibEntry],
     list[StdlibConstEntry],
     list[StdlibHandleEntry],
     list[StdlibNominalStructEntry],
@@ -1096,7 +800,6 @@ def parse_def_metadata(
     list[StdlibClassFieldEntry],
 ]:
     defs_dir = root / "stdlib" / "defs"
-    entries: list[StdlibEntry] = []
     constants: list[StdlibConstEntry] = []
     handles: list[StdlibHandleEntry] = []
     nominal_structs: list[StdlibNominalStructEntry] = []
@@ -1128,188 +831,7 @@ def parse_def_metadata(
         else:
             link_object = str(link_raw)
 
-        if current_kind == "fn":
-            missing = [k for k in ("signature", "doc", "vm", "argc") if k not in props]
-            if missing:
-                names = ", ".join(missing)
-                raise SystemExit(f"{path}:{line_no}: {current_module}.{current_name} missing {names}")
-            aot_direct = bool(props.get("aot_direct", False))
-            aot_kind = str(props.get("aot_kind", "method" if aot_direct else ""))
-            ret = str(props.get("ret", "value"))
-            aot_enum = str(props.get("aot_enum", ""))
-            if ret not in {"value", "i64", "enum_i64", "str_borrowed"}:
-                raise SystemExit(
-                    f"{path}:{line_no}: unsupported ret kind for "
-                    f"{current_module}.{current_name}: {ret}"
-                )
-            if aot_kind and aot_kind not in {"method", "builtin"}:
-                raise SystemExit(
-                    f"{path}:{line_no}: unsupported aot_kind for {current_module}.{current_name}: {aot_kind}"
-                )
-            if aot_kind and not aot_direct:
-                raise SystemExit(
-                    f"{path}:{line_no}: {current_module}.{current_name} aot_kind requires aot_direct: true"
-                )
-            if ret == "enum_i64" and (not aot_direct or not aot_enum):
-                raise SystemExit(
-                    f"{path}:{line_no}: {current_module}.{current_name} {ret} "
-                    "requires aot_direct: true and aot_enum"
-                )
-            if aot_enum and ret != "enum_i64":
-                raise SystemExit(
-                    f"{path}:{line_no}: {current_module}.{current_name} aot_enum "
-                    "requires ret: enum_i64"
-                )
-            argc_raw = str(props["argc"])
-            arg_spec = str(props.get("arg_spec", ""))
-            if argc_raw == "variadic":
-                variadic_spec = "*" if aot_direct and aot_kind == "method" else ""
-                if arg_spec != variadic_spec:
-                    raise SystemExit(
-                        f"{path}:{line_no}: {current_module}.{current_name} variadic arg_spec "
-                        f"must be {variadic_spec!r}, got {arg_spec!r}"
-                    )
-            else:
-                try:
-                    argc_count = int(argc_raw)
-                except ValueError:
-                    raise SystemExit(
-                        f"{path}:{line_no}: {current_module}.{current_name} argc must be an "
-                        f"integer or variadic, got {argc_raw!r}"
-                    ) from None
-                if argc_count < 0:
-                    raise SystemExit(
-                        f"{path}:{line_no}: {current_module}.{current_name} argc must not be "
-                        f"negative, got {argc_count}"
-                    )
-                if aot_kind == "builtin":
-                    if arg_spec:
-                        raise SystemExit(
-                            f"{path}:{line_no}: {current_module}.{current_name} builtin rows "
-                            "have dedicated lowerings and do not consume arg_spec; omit it"
-                        )
-                elif len(arg_spec) != argc_count:
-                    raise SystemExit(
-                        f"{path}:{line_no}: {current_module}.{current_name} arg_spec length "
-                        f"{len(arg_spec)} does not match argc {argc_count}; the AOT emitter "
-                        "consumes one spec character per argument"
-                    )
-                else:
-                    unknown = sorted(set(arg_spec) - set("ipsv"))
-                    if unknown:
-                        raise SystemExit(
-                            f"{path}:{line_no}: {current_module}.{current_name} arg_spec has "
-                            f"unsupported characters {''.join(unknown)!r} (allowed: i, p, s, v)"
-                        )
-            vm_binding = str(props.get("vm_binding", "normal"))
-            if vm_binding not in {"normal", "yieldable", "slow"}:
-                raise SystemExit(
-                    f"{path}:{line_no}: unsupported vm_binding for "
-                    f"{current_module}.{current_name}: {vm_binding}"
-                )
-            vm_ifdef = str(props.get("vm_ifdef", ""))
-            if vm_ifdef and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", vm_ifdef):
-                raise SystemExit(
-                    f"{path}:{line_no}: unsupported vm_ifdef for "
-                    f"{current_module}.{current_name}: {vm_ifdef}"
-                )
-            visibility = resolve_visibility(
-                props,
-                "internal" if current_name.startswith("__") else "public",
-                f"{path}:{line_no}: {current_module}.{current_name}",
-            )
-            allocation = str(props.get("allocation", ""))
-            if allocation not in {"", "no_heap", "may_heap"}:
-                raise SystemExit(
-                    f"{path}:{line_no}: unsupported allocation contract for "
-                    f"{current_module}.{current_name}: {allocation}"
-                )
-            signature = str(props["signature"])
-            try:
-                signature_params, signature_return = parse_function_signature_shape(signature)
-            except ValueError as exc:
-                raise SystemExit(f"{path}:{line_no}: {current_module}.{current_name}: {exc}") from exc
-            return_ownership = str(props.get("return_ownership", ""))
-            ownership_values = {"fresh", "borrowed_static"}
-            borrowed_param = re.fullmatch(r"borrowed_param:([0-9]+)", return_ownership)
-            if return_ownership and return_ownership not in ownership_values and not borrowed_param:
-                raise SystemExit(
-                    f"{path}:{line_no}: unsupported return ownership contract for "
-                    f"{current_module}.{current_name}: {return_ownership}"
-                )
-            if borrowed_param and int(borrowed_param.group(1)) >= len(signature_params):
-                raise SystemExit(
-                    f"{path}:{line_no}: return ownership for {current_module}.{current_name} "
-                    f"references missing parameter {borrowed_param.group(1)}"
-                )
-            semantic_intrinsic_value = props.get("semantic_intrinsic", False)
-            if not isinstance(semantic_intrinsic_value, bool):
-                raise SystemExit(
-                    f"{path}:{line_no}: {current_module}.{current_name} semantic_intrinsic "
-                    "must be a boolean"
-                )
-            semantic_intrinsic = semantic_intrinsic_value
-            if semantic_intrinsic and return_ownership:
-                raise SystemExit(
-                    f"{path}:{line_no}: {current_module}.{current_name} semantic intrinsic "
-                    "must specialize return ownership during lowering, not declare a generic contract"
-                )
-            if (return_type_requires_ownership_contract(signature_return) and
-                    not return_ownership and not semantic_intrinsic):
-                raise SystemExit(
-                    f"{path}:{line_no}: {current_module}.{current_name} returns reference-capable "
-                    f"type {signature_return!r} and requires explicit return_ownership"
-                )
-            if "target_leaf" in props:
-                raise SystemExit(f"{path}:{line_no}: removed target_leaf declaration; use an explicit provider contract")
-            provider_declaration = parse_provider_declaration(
-                props,
-                tuple(function_parameter_type(fragment, f"{current_module}.{current_name}")
-                      for fragment in signature_params),
-                signature_return,
-                f"{path}:{line_no}: {current_module}.{current_name}",
-            )
-            effect = str(props.get("effect", ""))
-            if provider_declaration and provider_declaration.logical.error == "none":
-                if effect and effect != "nothrow":
-                    raise SystemExit(f"{current_module}.{current_name}: provider error contract contradicts effect")
-                effect = "nothrow"
-            if provider_declaration and (visibility != "internal" or semantic_intrinsic):
-                raise SystemExit(
-                    f"{path}:{line_no}: {current_module}.{current_name} provider operation "
-                    "requires one private semantic owner"
-                )
-
-            entries.append(
-                StdlibEntry(
-                    module=current_module,
-                    name=current_name,
-                    signature=signature,
-                    doc=str(props["doc"]),
-                    vm=str(props["vm"]),
-                    vm_binding=vm_binding,
-                    vm_ifdef=vm_ifdef,
-                    aot=str(props.get("aot", "")),
-                    argc=argc_raw,
-                    arg_spec=arg_spec,
-                    ret=ret,
-                    aot_enum=aot_enum,
-                    aot_direct=aot_direct,
-                    aot_kind=aot_kind,
-                    link_object=link_object,
-                    define=str(props.get("define", "")),
-                    layer=str(props.get("layer", "")),
-                    visibility=visibility,
-                    effect=effect,
-                    allocation=allocation,
-                    return_ownership=return_ownership,
-                    semantic_intrinsic=semantic_intrinsic,
-                    caps=caps,
-                    provider_declaration=provider_declaration,
-                    source_path=path.relative_to(root).as_posix(),
-                )
-            )
-        elif current_kind == "const":
+        if current_kind == "const":
             missing = [k for k in ("signature", "doc", "vm", "aot_const") if k not in props]
             if missing:
                 names = ", ".join(missing)
@@ -1576,14 +1098,6 @@ def parse_def_metadata(
                     raise SystemExit(f"{path}:{line_no}: nested module block")
                 current_module = m.group(1)
                 continue
-            m = re.fullmatch(r"fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{", line)
-            if m:
-                if current_module is None or current_kind is not None:
-                    raise SystemExit(f"{path}:{line_no}: fn outside module or nested fn")
-                current_kind = "fn"
-                current_name = m.group(1)
-                props = {}
-                continue
             m = re.fullmatch(r"const\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{", line)
             if m:
                 if current_module is None or current_kind is not None:
@@ -1682,7 +1196,7 @@ def parse_def_metadata(
                     raise SystemExit(f"{path}:{line_no}: stray closing brace")
                 continue
             if current_kind is None:
-                raise SystemExit(f"{path}:{line_no}: property outside function/constant block")
+                raise SystemExit(f"{path}:{line_no}: property outside a declaration block")
             if ":" not in line:
                 raise SystemExit(f"{path}:{line_no}: expected key: value")
             key, value = line.split(":", 1)
@@ -1721,24 +1235,7 @@ def parse_def_metadata(
             )
         provider_wrappers[key] = entry.name
 
-    validate_source_provider_bridges(root, entries, native_classes)
-    # Resolve logical resource types only after every native declaration exists.
-    # This reuses the completed registry, not a second source scan.
-    for index, entry in enumerate(entries):
-        declaration = entry.provider_declaration
-        if not declaration or declaration.host.adapter != "typed":
-            continue
-        names = {row.name for row in native_classes if row.module == entry.module and row.is_internal}
-        logical = declaration.logical
-        logical = dataclasses.replace(logical,
-            parameters=tuple(dataclasses.replace(parameter,
-                type=resolve_native_types(parameter.type, entry.module, names))
-                for parameter in logical.parameters),
-            result_type=resolve_native_types(logical.result_type, entry.module, names))
-        entries[index] = dataclasses.replace(entry,
-            provider_declaration=dataclasses.replace(declaration, logical=logical))
-
-
+    validate_source_provider_bridges(root, native_classes)
     def inherit(entry, owner: str):
         if entry.visibility:
             return entry
@@ -1783,7 +1280,6 @@ def parse_def_metadata(
             type_methods.append(entry)
 
     return (
-        entries,
         constants,
         handles,
         nominal_structs,
@@ -1796,59 +1292,39 @@ def parse_def_metadata(
     )
 
 
-def parse_defs(root: Path) -> list[StdlibEntry]:
-    entries, _, _, _, _, _, _, _, _, _ = parse_def_metadata(root)
-    return entries
-
-
 def parse_constants(root: Path) -> list[StdlibConstEntry]:
-    _, constants, _, _, _, _, _, _, _, _ = parse_def_metadata(root)
+    constants, _, _, _, _, _, _, _, _ = parse_def_metadata(root)
     return constants
 
 
 def parse_handles(root: Path) -> list[StdlibHandleEntry]:
-    _, _, handles, _, _, _, _, _, _, _ = parse_def_metadata(root)
+    _, handles, _, _, _, _, _, _, _ = parse_def_metadata(root)
     return handles
 
 
 def parse_nominal_structs(root: Path) -> list[StdlibNominalStructEntry]:
-    _, _, _, nominal_structs, _, _, _, _, _, _ = parse_def_metadata(root)
+    _, _, nominal_structs, _, _, _, _, _, _ = parse_def_metadata(root)
     return nominal_structs
 
 
 def parse_enums(root: Path) -> list[StdlibEnumEntry]:
-    _, _, _, _, enums, _, _, _, _, _ = parse_def_metadata(root)
+    _, _, _, enums, _, _, _, _, _ = parse_def_metadata(root)
     return enums
 
 
 def parse_type_methods(root: Path) -> list[StdlibTypeMethodEntry]:
-    _, _, _, _, _, type_methods, _, _, _, _ = parse_def_metadata(root)
+    _, _, _, _, type_methods, _, _, _, _ = parse_def_metadata(root)
     return type_methods
 
 
 def parse_native_classes(root: Path) -> list[StdlibNativeClassEntry]:
-    _, _, _, _, _, _, native_classes, _, _, _ = parse_def_metadata(root)
+    _, _, _, _, _, native_classes, _, _, _ = parse_def_metadata(root)
     return native_classes
 
 
 def parse_classes(root: Path) -> list[StdlibClassEntry]:
-    _, _, _, _, _, _, _, classes, _, _ = parse_def_metadata(root)
+    _, _, _, _, _, _, classes, _, _ = parse_def_metadata(root)
     return classes
-
-
-def c_string(value: str) -> str:
-    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
-def c_ident(value: str, context: str) -> str:
-    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", value):
-        raise SystemExit(f"{context}: expected C identifier, got {value!r}")
-    return value
-
-
-def c_module_ident(value: str) -> str:
-    """Map a canonical owner/name module path to a generated C identifier."""
-    return c_ident(value.replace("/", "_"), f"module {value}")
 
 
 _C_IDENT_RE = r"[A-Za-z_][A-Za-z0-9_]*"
@@ -1875,115 +1351,3 @@ def c_vm_value_expr(value: str, context: str) -> str:
     if not re.fullmatch(allowed, value):
         raise SystemExit(f"{context}: unsupported VM constant value expression: {value!r}")
     return value
-
-
-def unique_vm_binding_entries(entries: list[StdlibEntry]) -> list[StdlibEntry]:
-    seen: dict[tuple[str, str], tuple[str, str, str]] = {}
-    unique: list[StdlibEntry] = []
-    for e in entries:
-        if not e.vm:
-            continue
-        key = (e.module, e.name)
-        existing = seen.get(key)
-        if existing is not None:
-            existing_vm, existing_binding, existing_ifdef = existing
-            if (
-                existing_vm != e.vm
-                or existing_binding != e.vm_binding
-                or existing_ifdef != e.vm_ifdef
-            ):
-                raise SystemExit(
-                    f"{e.symbol}: duplicate VM binding rows disagree: "
-                    f"{existing_vm}/{existing_binding}/{existing_ifdef} vs "
-                    f"{e.vm}/{e.vm_binding}/{e.vm_ifdef}"
-                )
-            continue
-        seen[key] = (e.vm, e.vm_binding, e.vm_ifdef)
-        c_ident(e.vm, e.symbol)
-        unique.append(e)
-    return unique
-
-
-def validate_provider_source_owners(root: Path, entries: list[StdlibEntry]) -> None:
-    for entry in entries:
-        if entry.provider_declaration is None:
-            continue
-        source = root / "stdlib" / entry.module / f"{entry.module}.xr"
-        if not source.is_file():
-            raise SystemExit(
-                f"{entry.symbol}: provider requires canonical source module {source}"
-            )
-
-
-def output_paths(root: Path) -> dict[Path, str]:
-    (
-        entries,
-        constants,
-        handles,
-        nominal_structs,
-        enums,
-        type_methods,
-        native_classes,
-        classes,
-        class_methods,
-        class_fields,
-    ) = parse_def_metadata(root)
-    validate_provider_source_owners(root, entries)
-    declarations = parse_module_declarations(root)
-    return {root / "stdlib" / "provider_inventory.generated.json": json.dumps(
-        declaration_inventory(entries), ensure_ascii=False, indent=2) + "\n"}
-
-
-def write_if_changed(path: Path, content: str) -> bool:
-    """Write one generated file without invalidating unchanged consumers."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists() and path.read_text(encoding="utf-8") == content:
-        return False
-    with path.open("w", encoding="utf-8", newline="\n") as handle:
-        handle.write(content)
-    return True
-
-
-def write_outputs(root: Path) -> None:
-    for path, content in output_paths(root).items():
-        write_if_changed(path, content)
-
-
-def check_outputs(root: Path) -> int:
-    failed = False
-    for path, content in output_paths(root).items():
-        if not path.exists():
-            print(f"missing generated stdlib metadata: {path}", file=sys.stderr)
-            failed = True
-            continue
-        current = path.read_text(encoding="utf-8")
-        if current != content:
-            print(f"stale generated stdlib metadata: {path}", file=sys.stderr)
-            diff = difflib.unified_diff(
-                current.splitlines(),
-                content.splitlines(),
-                fromfile=str(path),
-                tofile=f"{path} (regenerated)",
-                lineterm="",
-            )
-            for line in list(diff)[:120]:
-                print(line, file=sys.stderr)
-            failed = True
-    return 1 if failed else 0
-
-
-def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--root", default=".", help="repository root")
-    parser.add_argument("--check", action="store_true", help="verify generated files are current")
-    args = parser.parse_args(argv)
-
-    root = Path(args.root).resolve()
-    if args.check:
-        return check_outputs(root)
-    write_outputs(root)
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))

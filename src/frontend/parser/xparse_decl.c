@@ -299,10 +299,12 @@ static bool native_attribute_arguments(Parser *parser, XrAttribute *attr) {
             xr_parser_check_name(parser, "suspends") ? XR_NATIVE_ENTRY_SUSPENDS :
             xr_parser_check_name(parser, "target") ? XR_NATIVE_ENTRY_TARGET :
             xr_parser_check_name(parser, "main") ? XR_NATIVE_ENTRY_MAIN :
-            xr_parser_check_name(parser, "unimplemented") ? XR_NATIVE_ENTRY_UNIMPLEMENTED : 0;
+            xr_parser_check_name(parser, "unimplemented") ? XR_NATIVE_ENTRY_UNIMPLEMENTED :
+            xr_parser_check_name(parser, "builtin") ? XR_NATIVE_ENTRY_BUILTIN : 0;
         if (!flag || (attr->native_flags & flag))
             xr_parser_error_at_current(parser,
-                "@native options are ctfe, counts_values, suspends, target, main and unimplemented, each at most once");
+                "@native options are ctfe, counts_values, suspends, target, main, unimplemented and builtin, "
+                "each at most once");
         else xr_parser_advance(parser);
         attr->native_flags |= flag;
     }

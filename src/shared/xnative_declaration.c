@@ -22,12 +22,6 @@ XR_FUNC const XrNativeCallableDeclaration *xr_native_callable_by_id(uint32_t id)
         if (id && xr_native_callables[i].id == id) return &xr_native_callables[i];
     return NULL;
 }
-XR_FUNC const XrNativeCallableDeclaration *xr_native_callable_by_name(const char *name) {
-    for (size_t i = 0; name && i < sizeof(xr_native_callables) / sizeof(*xr_native_callables); ++i)
-        if (!xr_native_callables[i].owner && !strcmp(xr_native_callables[i].member->name, name))
-            return &xr_native_callables[i];
-    return NULL;
-}
 XR_FUNC const XrNativeIntrinsicDeclaration *xr_native_intrinsic_by_id(uint32_t id) {
     if (!id) return NULL;
     for (size_t i = 0; i < sizeof(xr_native_intrinsics) / sizeof(*xr_native_intrinsics); ++i)

@@ -18,12 +18,6 @@ from pathlib import Path
 KNOWN_DUPLICATE_SURFACES = set()
 
 
-IGNORED_AOT_HELPERS = {
-    "",
-    "builtin",  # aot_kind=builtin dispatches per symbol, not a shared helper.
-}
-
-
 def load_stdlibgen(root: Path):
     sys.path.insert(0, str((root / "tools" / "stdlibgen").resolve()))
     try:
@@ -35,16 +29,6 @@ def load_stdlibgen(root: Path):
 
 def known_debt_lookup():
     return {(axis, helper, symbols): reason for axis, helper, symbols, reason in KNOWN_DUPLICATE_SURFACES}
-
-
-def add_module_entry_groups(groups, entries) -> None:
-    for entry in entries:
-        if entry.is_internal:
-            continue
-        if entry.vm:
-            groups[("vm", entry.vm)].append(entry.symbol)
-        if entry.aot_direct and entry.aot not in IGNORED_AOT_HELPERS:
-            groups[("aot", entry.aot)].append(entry.symbol)
 
 
 def add_class_method_groups(groups, class_methods) -> None:
@@ -83,7 +67,6 @@ def main() -> int:
     root = Path(args.root).resolve()
     stdlibgen = load_stdlibgen(root)
     (
-        entries,
         _constants,
         _handles,
         _records,
@@ -96,7 +79,6 @@ def main() -> int:
     ) = stdlibgen.parse_def_metadata(root)
 
     groups: dict[tuple[str, str], list[str]] = defaultdict(list)
-    add_module_entry_groups(groups, entries)
     add_class_method_groups(groups, class_methods)
     duplicates, known = find_duplicates(groups)
 

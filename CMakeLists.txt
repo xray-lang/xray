@@ -301,14 +301,10 @@ add_custom_command(OUTPUT ${CMAKE_SOURCE_DIR}/src/shared/xr_semantic_owner_ids_g
     COMMENT "Projecting shared semantic owner identifiers")
 add_custom_target(gen-semantic-owners DEPENDS ${CMAKE_SOURCE_DIR}/src/shared/xr_semantic_owner_ids_gen.h)
 set(XRAY_GEN_STDLIB_METADATA_DEPS
-    ${CMAKE_SOURCE_DIR}/stdlib/provider_inventory.generated.json
     ${CMAKE_SOURCE_DIR}/src/app/lsp/xlsp_stdlib_generated.inc.c)
 add_custom_command(OUTPUT ${XRAY_GEN_STDLIB_METADATA_DEPS}
-    COMMAND ${XRAY_PYTHON} ${STDLIBGEN} --root ${CMAKE_SOURCE_DIR}
     COMMAND ${XRAY_PYTHON} ${GEN_STDLIB_TYPES}
     DEPENDS ${STDLIBGEN} ${GEN_STDLIB_TYPES}
-        ${CMAKE_SOURCE_DIR}/tools/stdlibgen/provider_declarations.py
-        ${CMAKE_SOURCE_DIR}/tools/stdlibgen/provider_types.py
         ${XRAY_STDLIB_DEF_FILES} ${XRAY_STDLIB_METADATA_SOURCES}
     COMMENT "Projecting current standard-library tooling metadata")
 add_custom_target(gen-stdlib-metadata DEPENDS ${XRAY_GEN_STDLIB_METADATA_DEPS})
@@ -323,8 +319,6 @@ add_custom_command(
     DEPENDS ${CMAKE_SOURCE_DIR}/scripts/gen_native_declarations.py
             ${XRAY_STDLIB_DEF_FILES} ${XRAY_STDLIB_METADATA_SOURCES}
             ${CMAKE_SOURCE_DIR}/tools/stdlibgen/stdlibgen.py
-            ${CMAKE_SOURCE_DIR}/tools/stdlibgen/provider_declarations.py
-            ${CMAKE_SOURCE_DIR}/tools/stdlibgen/provider_types.py
             ${CMAKE_SOURCE_DIR}/stdlib/types/array.xr
             ${CMAKE_SOURCE_DIR}/stdlib/types/string.xr
             ${CMAKE_SOURCE_DIR}/stdlib/types/atomic.xr
@@ -1789,19 +1783,6 @@ if(BUILD_TESTS)
     )
 
     add_test(
-        NAME stdlib_metadata_sync
-        COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/stdlibgen/stdlibgen.py
-                --root ${CMAKE_CURRENT_SOURCE_DIR}
-                --check
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(stdlib_metadata_sync PROPERTIES
-        LABELS "stdlib;metadata;generated"
-        PROCESSORS 1
-        TIMEOUT 30
-    )
-
-    add_test(
         NAME stdlib_lsp_stdlib_sync
         COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/gen_stdlib_types.py
                 --check
@@ -1894,50 +1875,6 @@ if(BUILD_TESTS)
         set_tests_properties(stdlib_embedded_all_imports PROPERTIES
             LABELS "vm;aot;stdlib;embed;product" TIMEOUT 120)
     endif()
-
-    add_test(
-        NAME test_stdlib_return_ownership_gate
-        COMMAND ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/stdlib/test_stdlib_return_ownership_gate.py
-    )
-    set_tests_properties(test_stdlib_return_ownership_gate PROPERTIES
-        LABELS "stdlib;ownership;task-253;unit"
-        PROCESSORS 1
-        TIMEOUT 30
-    )
-
-    add_test(
-        NAME test_stdlib_arg_spec_gate
-        COMMAND ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/stdlib/test_stdlib_arg_spec_gate.py
-    )
-    set_tests_properties(test_stdlib_arg_spec_gate PROPERTIES
-        LABELS "stdlib;metadata;unit"
-        PROCESSORS 1
-        TIMEOUT 30
-    )
-
-    add_test(
-        NAME test_stdlib_provider_metadata
-        COMMAND ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/stdlib/test_stdlib_provider_metadata.py
-    )
-    set_tests_properties(test_stdlib_provider_metadata PROPERTIES
-        LABELS "stdlib;metadata;provider;canonical-program;task-293;unit"
-        PROCESSORS 1
-        TIMEOUT 30
-    )
-
-    add_test(
-        NAME test_provider_declarations
-        COMMAND ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/stdlib/test_provider_declarations.py
-    )
-    set_tests_properties(test_provider_declarations PROPERTIES
-        LABELS "stdlib;metadata;provider;canonical-program;task-293;unit"
-        PROCESSORS 1
-        TIMEOUT 30
-    )
 
     add_test(
         NAME test_cluster_aot_boundary

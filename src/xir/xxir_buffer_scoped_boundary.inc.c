@@ -58,7 +58,7 @@ static XrXirStatus buffer_scoped_begin(const XrXirModule *module,const XrXirFunc
     } else if(op->op!=XR_XIR_CALL)return XR_XIR_BAD_TYPE;
     if (op->immediate<0 || (uint64_t)op->immediate>=module->function_count ||
         op->args[1]!=3 || op->args[0]>body->operand_count || body->operand_count-op->args[0]<3 ||
-        module->declarations->functions[op->immediate].native_callable!=XR_NATIVE_CALLABLE_BUFFER_SLICE_MUT_BEGIN)
+        !xir_native_opens_window(xir_native_callee(module,op->immediate)))
         return XR_XIR_BAD_TYPE;
     status=xir_native_callable_verify(module,(uint32_t)op->immediate);
     if(status==XR_XIR_OK&&op->type!=module->functions[op->immediate].result)status=XR_XIR_BAD_TYPE;
@@ -232,9 +232,8 @@ XR_FUNC XrXirStatus xir_compile_buffer_scoped_site(const XrXirCompileContext *co
     const XrXirFunction *body=module->functions+function;
     if(!buffer_scoped_body(body) || instruction>=body->instruction_count)return XR_XIR_BAD_STRUCTURE;
     const XrXirInstruction *begin=body->instructions+instruction;
-    if((begin->op!=XR_XIR_CALL && begin->op!=XR_XIR_INVOKE) || begin->immediate<0 ||
-        (uint64_t)begin->immediate>=module->function_count ||
-        module->declarations->functions[begin->immediate].native_callable!=XR_NATIVE_CALLABLE_BUFFER_SLICE_MUT_BEGIN)
+    if((begin->op!=XR_XIR_CALL && begin->op!=XR_XIR_INVOKE) ||
+        !xir_native_opens_window(xir_native_callee(module,begin->immediate)))
         return XR_XIR_OK;
     uint32_t progress=0;
     for(uint32_t i=0;i<body->instruction_count;++i) {

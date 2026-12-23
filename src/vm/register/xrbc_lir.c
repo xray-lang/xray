@@ -639,8 +639,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_UNCAUGHT_ERROR || i->op == XR_LIR_REPLACED_ERROR_ENTER ||
         i->op == XR_LIR_ERROR_SNAPSHOT || i->op == XR_LIR_ERROR_IS || i->op == XR_LIR_ERROR_NARROW ||
         i->op == XR_LIR_CALL_NATIVE ||
-        i->op == XR_LIR_BUFFER_ALLOC || i->op == XR_LIR_BUFFER_LENGTH || i->op == XR_LIR_BUFFER_BORROW_PTR ||
-        i->op == XR_LIR_BUFFER_RESIZE || xr_lir_buffer_pointer_op(i->op) || i->op == XR_LIR_MEM_FENCE ||
+        xr_lir_buffer_pointer_op(i->op) ||
         xr_lir_atomic_op(i->op) || xr_lir_generator_op(i->op) ||
         xr_lir_channel_stream(i->op) ||
         (i->op >= XR_LIR_CHANNEL_NEW && i->op <= XR_LIR_CHANNEL_CLOSE) ||

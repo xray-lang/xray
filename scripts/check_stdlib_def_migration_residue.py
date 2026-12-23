@@ -15,10 +15,9 @@ def check_def_files(root: Path, migrated_modules: tuple[str, ...] | None = None)
         migrated_modules = load_manifest(root).def_migrated_modules
     migrated = set(migrated_modules)
     stdlibgen = load_stdlibgen(root)
-    functions, *other_declarations = stdlibgen.parse_def_metadata(root)
     migrated_declarations = [
         entry
-        for group in (functions, *other_declarations)
+        for group in stdlibgen.parse_def_metadata(root)
         for entry in group
         if entry.module in migrated and getattr(entry, "semantic_authority", "stdlib_def") == "stdlib_def"
     ]

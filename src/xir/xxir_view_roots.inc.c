@@ -206,14 +206,9 @@ static XrXirStatus view_root_step(ViewRootQuery *q,ViewOriginPair site,ViewOrigi
     case XR_XIR_TUPLE_FIELD:return view_root_select(q,(ViewOriginPair){site.first,op->args[0]},(uint32_t)op->immediate,context);
     case XR_XIR_TUPLE_NEW:return view_root_tuple(q,site,op,context);
     case XR_XIR_CALL:
-        if (op->type==XR_XIR_BUFFER_STORAGE && c->module->declarations && op->immediate>=0 &&
-            (uint64_t)op->immediate<c->module->function_count) {
-            uint32_t leaf=c->module->declarations->functions[op->immediate].native_callable;
-            if (leaf==XR_NATIVE_CALLABLE_BUFFER_ALLOCATE || leaf==XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ZEROED ||
-                leaf==XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ALIGNED) {
-                XrXirStatus status=xir_native_callable_verify(c->module,(uint32_t)op->immediate);
-                return status!=XR_XIR_OK?status:view_root_emit(q,site,context,XR_XIR_VIEW_ROOT_OBJECT);
-            }
+        if (op->type==XR_XIR_BUFFER_STORAGE && xir_native_makes_storage(xir_native_callee(c->module,op->immediate))) {
+            XrXirStatus status=xir_native_callable_verify(c->module,(uint32_t)op->immediate);
+            return status!=XR_XIR_OK?status:view_root_emit(q,site,context,XR_XIR_VIEW_ROOT_OBJECT);
         }
         return view_root_call(q,site,op,context);
     case XR_XIR_CALL_INDIRECT:case XR_XIR_CALL_DEFAULT:case XR_XIR_CALL_REQUIREMENT:

@@ -25,7 +25,7 @@ static inline bool xir_task_aggregate_signature(uint32_t id,const XrXirTypes *ty
     bool all=id==XR_NATIVE_CALLABLE_TASK_ALL_BEGIN;
     const XrNativeCallableDeclaration *native=xr_native_callable_by_id(id);
     if(!xir_task_aggregate_native(id)||!native||!native->owner||!native->member||
-        native->error_e_type||native->ctfe||native->namespace_id||native->source_path||
+        native->error_e_type||native->ctfe||
         native->owner->id!=XR_NATIVE_DECLARATION_TASK||!xr_native_declaration_validate(native->owner)||
         !native->owner->source_path||strcmp(native->owner->source_path,"stdlib/types/coroutine.xr")||
         !types||count!=1||!parameters||error!=XR_XIR_NEVER||

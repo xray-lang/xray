@@ -256,25 +256,6 @@ typedef struct XrNativeTypeDeclaration {
 
 typedef enum XrNativeCallableId {
     XR_NATIVE_CALLABLE_STRING_FROM_UTF8 = 1,
-    XR_NATIVE_CALLABLE_BUFFER_ALLOCATE = 4,
-    XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ZEROED = 5,
-    XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ALIGNED = 6,
-    XR_NATIVE_CALLABLE_BUFFER_LENGTH = 7,
-    XR_NATIVE_CALLABLE_BUFFER_AS_BYTES = 10,
-    XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR = 11,
-    XR_NATIVE_CALLABLE_BUFFER_RESIZE = 12,
-    XR_NATIVE_CALLABLE_MEM_FENCE = 13,
-    XR_NATIVE_CALLABLE_MEM_PREFETCH = 14,
-    XR_NATIVE_CALLABLE_MEM_CACHE_FLUSH = 15,
-    XR_NATIVE_CALLABLE_MEM_NONTEMPORAL_STORE = 16,
-    XR_NATIVE_CALLABLE_MEM_CACHE_LINE_SIZE = 17,
-    XR_NATIVE_CALLABLE_MEM_PAGE_ALLOCATE = 18,
-    XR_NATIVE_CALLABLE_MEM_PAGE_PROTECT = 19,
-    XR_NATIVE_CALLABLE_MEM_PAGE_FREE = 20,
-    XR_NATIVE_CALLABLE_MEM_MOVE = 21,
-    XR_NATIVE_CALLABLE_MEM_VOLATILE_LOAD = 22,
-    XR_NATIVE_CALLABLE_MEM_VOLATILE_STORE = 23,
-    XR_NATIVE_CALLABLE_BUFFER_SLICE_MUT_BEGIN = 24,
     XR_NATIVE_CALLABLE_TASK_ALL_BEGIN = 25,
     XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN = 26,
     XR_NATIVE_CALLABLE_STRING_FROM_UTF8_LOSSY = 125,
@@ -287,13 +268,8 @@ typedef struct XrNativeCallableDeclaration {
     const XrNativeMemberDeclaration *member;
     const XrNativeTypeDeclaration *error_e_type;
     bool ctfe;
-    /* Free functions have no nominal owner. Their governed source owns identity. */
-    const char *namespace_id, *source_path;
-    XrFingerprint source_fingerprint;
 } XrNativeCallableDeclaration;
 XR_FUNC const XrNativeCallableDeclaration *xr_native_callable_by_id(uint32_t id);
-/* A free function. Its name is unique over all namespaces. */
-XR_FUNC const XrNativeCallableDeclaration *xr_native_callable_by_name(const char *name);
 typedef enum XrNativeIntrinsicImplementation {
     XR_NATIVE_INTRINSIC_IMPLEMENTATION_NONE,
     XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_CONTAINS,

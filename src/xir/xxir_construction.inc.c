@@ -119,10 +119,10 @@ static XrXirStatus construction_returns_shape(const XrXirTypes *types,
     for (uint32_t i=0;i<table->count;++i) {
         XrXirStatus status=xir_receive_step(control,&progress);if (status!=XR_XIR_OK) return status;
         const XrXirBorrowReturn *row=&table->rows[i];
+        const XrNativeEntry *leaf=xr_native_entry(row->native_callable);
         if (!types || !types->nominals || row->nominal>=types->nominals->count ||
             row->receiver || row->field || (i && table->rows[i-1].function>=row->function) ||
-            (row->native_callable!=XR_NATIVE_CALLABLE_BUFFER_AS_BYTES &&
-             row->native_callable!=XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR)) return XR_XIR_BAD_STRUCTURE;
+            !leaf || leaf->lender!=1) return XR_XIR_BAD_STRUCTURE;
     }
     return XR_XIR_OK;
 }

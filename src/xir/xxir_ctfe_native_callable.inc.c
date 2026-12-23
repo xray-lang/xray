@@ -25,8 +25,7 @@ static XrXirCtfeStatus ctfe_native_callable_step(CtfeCallExecution *execution,
     const XrNativeEntry *entry=xr_native_entry(native_id);
     if(entry && !(entry->flags&XR_NATIVE_ENTRY_CTFE))return XR_XIR_CTFE_NOT_SUPPORTED;
     if(entry)return ctfe_native_entry_step(execution,action,entry);
-    if (xir_mem_native_id(native_id) || native_id==XR_NATIVE_CALLABLE_TASK_ALL_BEGIN ||
-        native_id==XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN)
+    if (native_id==XR_NATIVE_CALLABLE_TASK_ALL_BEGIN || native_id==XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN)
         return XR_XIR_CTFE_NOT_SUPPORTED;
     CtfeOwnedState *state=&execution->owned;
     XrXirCtfeStatus status=ctfe_control_poll(state->control);

@@ -22,7 +22,6 @@ def load_module(name: str, path: Path):
     return module
 
 
-STDLIBGEN = load_module("xray_stdlibgen", ROOT / "tools" / "stdlibgen" / "stdlibgen.py")
 ANALYZERGEN = load_module("xray_gen_stdlib_types", ROOT / "scripts" / "gen_stdlib_types.py")
 COMPILER = None
 TABLE_NAMES = (
@@ -46,19 +45,8 @@ class ContentStableGeneratorTests(unittest.TestCase):
             self.assertEqual(output.read_text(encoding="utf-8"), "second\n")
             self.assertNotEqual(output.stat().st_mtime_ns, fixed_time)
 
-    def test_stdlib_metadata_writer_preserves_unchanged_mtime(self) -> None:
-        self.assert_content_stable(STDLIBGEN.write_if_changed)
-
     def test_analyzer_metadata_writer_preserves_unchanged_mtime(self) -> None:
         self.assert_content_stable(ANALYZERGEN.write_if_changed)
-
-    def test_scoped_buffer_declaration_has_no_legacy_binding(self) -> None:
-        entries = STDLIBGEN.parse_defs(ROOT)
-        entry = next(e for e in entries if e.module == "mem" and e.name == "__bufferSliceMutBegin")
-        self.assertEqual(entry.vm, "")
-        self.assertFalse(entry.aot_direct)
-        self.assertNotIn(entry, STDLIBGEN.unique_vm_binding_entries(entries))
-
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(add_help=False)

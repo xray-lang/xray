@@ -219,7 +219,7 @@ static inline bool xr_lir_channel_stream(XrLirOp op) {
     return op == XR_LIR_CHANNEL_PRODUCE || op == XR_LIR_CHANNEL_MERGE;
 }
 static inline bool xr_lir_buffer_pointer_op(XrLirOp op) {
-    return op >= XR_LIR_BUFFER_PTR_READONLY && op <= XR_LIR_BUFFER_PTR_MOVE;
+    return op >= XR_LIR_BUFFER_PTR_READONLY && op <= XR_LIR_BUFFER_PTR_COPY;
 }
 
 static inline bool xr_lir_atomic_op(XrLirOp op) {

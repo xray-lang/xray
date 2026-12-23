@@ -135,16 +135,20 @@ static void mem_library_root_rejection(const XrXirCompileContext *context) {
     XrXirLibraryCatalog *output=NULL;CHECK(xr_xir_compile_library_catalog_new_v2(context,&input,1,&output)!=XR_XIR_OK&&!output);
     xr_xir_compile_checked_packet_free(&packet);CHECK(held(context->resources)==baseline);
 }
+static bool mem_native_is(uint32_t id,const char *name) {
+    const XrNativeEntry *entry=xr_native_entry(id);
+    return entry && !strcmp(entry->name,name);
+}
 static void mem_direct_built_rejections(const XrXirCompileContext *context,const XrXirModule *original,
     const XrXirConstruction *construction) {
     uint64_t baseline=held(context->resources);uint32_t targets[3]={UINT32_MAX,UINT32_MAX,UINT32_MAX},resize=UINT32_MAX;
     for (uint32_t f=0;f<original->function_count;++f) {
-        if (original->declarations->functions[f].native_callable==XR_NATIVE_CALLABLE_BUFFER_RESIZE) resize=f;
+        if (mem_native_is(original->declarations->functions[f].native_callable,"__bufferResize")) resize=f;
         XrXirBorrowReturn row={0};bool present=false;
         CHECK(xir_borrow_return_describe(context,original,f,&row,&present,NULL)==XR_XIR_OK);
-        if (row.native_callable==XR_NATIVE_CALLABLE_BUFFER_LENGTH) targets[1]=f;
-        if (present && row.native_callable==XR_NATIVE_CALLABLE_BUFFER_AS_BYTES) targets[0]=f;
-        if (present && row.native_callable==XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR) targets[2]=f;
+        if (mem_native_is(row.native_callable,"__bufferLength")) targets[1]=f;
+        if (present && mem_native_is(row.native_callable,"__bufferAsBytes")) targets[0]=f;
+        if (present && mem_native_is(row.native_callable,"__bufferBorrowPtr")) targets[2]=f;
     }
     CHECK(resize!=UINT32_MAX);XrXirStatus allocation=XR_XIR_OK;
     XrXirFunction *functions=xir_compile_copy(context,original->functions,original->function_count*sizeof(*functions),&allocation);
@@ -169,7 +173,7 @@ static void mem_direct_built_rejections(const XrXirCompileContext *context,const
         XrXirInstruction effects[]={
             {.op=XR_XIR_CLASS_GET,.type=XR_XIR_BUFFER_STORAGE,.args={0}},
             {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=8},
-            {.op=XR_XIR_CALL,.type=XR_XIR_BOOL,.args={0,2},.immediate=resize},
+            {.op=XR_XIR_CALL,.type=XR_XIR_UNIT,.args={0,2},.immediate=resize},
             {.op=XR_XIR_CALL,.type=body->result,.args={2,1},.immediate=leaf},
             {.op=XR_XIR_RETURN,.args={4}}};
         uint32_t effect_operands[]={1,2,1};block.count=5;

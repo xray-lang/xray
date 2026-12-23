@@ -201,18 +201,10 @@ static void c_view_bind(LirC *c, const XrLirInstructionView *v,
     c_text(c, "    { XrtManagedStatus status;\n");
     if (shape->operation == XR_LIR_SLICE_OP_BUFFER_MUT_NEW || shape->operation == XR_LIR_SLICE_OP_BUFFER_NEW) {
         bool writable = shape->operation == XR_LIR_SLICE_OP_BUFFER_MUT_NEW;
-        c_format(c, "    status = %s(&xrl_value_image, ", writable ?
+        c_format(c, "    status = %s(", writable ?
             "xrt_native_buffer_mutable_window" : "xrt_native_buffer_readonly_window");
-        c_view_home(c, workspace); c_text(c, ", ");
-        c_value(c, v->operands[0]);
-        c_format(c, ", %u, ", c->homes->values[v->operands[0]].type);
-        if (writable) {
-            c_value(c, v->operands[1]);
-            c_format(c, ", %u, ", c->homes->values[v->operands[1]].type);
-            c_value(c, v->operands[2]);
-            c_text(c, ", ");
-        }
-        c_owned_source(c, source);
+        c_view_home(c, workspace);
+        for (uint32_t a = 0; a < v->operand_count; ++a) { c_text(c, ", "); c_value(c, v->operands[a]); }
     } else if (shape->operation == XR_LIR_SLICE_OP_MUT_NEW) {
         c_text(c, "    status = xrt_mutable_window_bind("); c_view_home(c, workspace);
         c_format(c, ", %s", kind);

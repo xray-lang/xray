@@ -648,7 +648,6 @@ def build_def_location_index(root: Path) -> dict[tuple[str, str, str], tuple[str
     index: dict[tuple[str, str, str], tuple[str, int]] = {}
     current_module = ""
     block_patterns = (
-        ("fn", re.compile(r"fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{")),
         ("const", re.compile(r"const\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{")),
         ("handle", re.compile(r"handle\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{")),
         ("struct", re.compile(r"struct\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{")),
@@ -693,7 +692,6 @@ def collect_stdlib_metadata(root: Path) -> list[dict[str, Any]]:
     """
     stdlibgen = load_stdlibgen(root)
     (
-        entries,
         constants,
         handles,
         nominal_structs,
@@ -716,24 +714,6 @@ def collect_stdlib_metadata(root: Path) -> list[dict[str, Any]]:
         return location
 
     out: list[dict[str, Any]] = []
-    for entry in entries:
-        source, line = source_for("fn", entry.module, entry.name)
-        category, surface, doc_module = module_inventory_surface(entry.module)
-        surface, doc_module = stdlib_doc_surface_for_name(surface, doc_module, entry.name)
-        out.append(
-            item(
-                category=category,
-                namespace=entry.module,
-                name=entry.name,
-                kind="function",
-                signature=entry.signature,
-                summary=entry.doc,
-                source=source,
-                line=line,
-                doc_surface=surface,
-                doc_module=doc_module,
-            )
-        )
     for const in constants:
         source, line = source_for("const", const.module, const.name)
         category, surface, doc_module = module_inventory_surface(const.module)
@@ -857,7 +837,7 @@ def collect_stdlib_metadata(root: Path) -> list[dict[str, Any]]:
             )
     internal_owners = {
         (entry.module, entry.name)
-        for group in (entries, constants, handles, nominal_structs, enums)
+        for group in (constants, handles, nominal_structs, enums)
         for entry in group if entry.is_internal
     }
     for row in out:

@@ -19,8 +19,6 @@ from stdlib_manifest import (
     dynamic_public_items,
     loadable_modules,
     load_manifest,
-    load_stdlibgen,
-    native_entry_binder_modules,
     source_modules,
 )
 
@@ -78,7 +76,6 @@ def check_manifest(root: Path) -> list[str]:
         errors.append(f"{MANIFEST_PATH}: must declare at least one loadable module")
     if len(names) != len(set(names)):
         errors.append(f"{MANIFEST_PATH}: module names must be unique")
-    native_entry_binders = native_entry_binder_modules(root)
     declared_natives = {module.split(":")[2] for _, module, *_ in native_declarations(root)}
     canonical_sources = source_modules(root)
     loadable = loadable_modules(root)
@@ -114,114 +111,20 @@ def check_manifest(root: Path) -> list[str]:
         value = module.get("semantic_source")
         if value and not (root / str(value)).is_file():
             errors.append(f"module {name}: semantic_source does not exist: {value}")
-        has_binder = name in native_entry_binders
-        has_native = has_binder or name in declared_natives
+        has_native = name in declared_natives
         if has_native and name in canonical_sources and not module.get("private_native_sources"):
             errors.append(
                 f"module {name}: a module with an Xray source reaches its native entries through "
                 f"private C sources, which it must declare"
             )
-        loader_declarations = [
-            field
-            for field in ("native_type_exports", "native_fn_exports", "load_time_classes")
-            if module.get(field)
-        ]
-        if loader_declarations and not has_binder:
-            errors.append(
-                f"module {name}: {', '.join(loader_declarations)} declared but stdlibgen emits "
-                f"no binder for this module"
-            )
         if name in canonical_sources and not has_native:
             for field in (
                 "public_native",
-                "manual_public_native",
                 "private_native_sources",
             ):
                 if module.get(field):
                     errors.append(f"module {name}: source-only module must not declare {field}")
-        if module.get("sourceless_loadable") and (name in canonical_sources or has_binder):
-            errors.append(
-                f"module {name}: sourceless_loadable is only for a module with neither an Xray "
-                f"source nor native entries"
-            )
-        errors.extend(check_loader_declarations(root, module, name))
     return errors
-
-
-def check_loader_declarations(root: Path, module: dict, name: str) -> list[str]:
-    """Keep the loader declarations honest about what they name.
-
-    These rows replaced hand-written factories, so each one has to be checked
-    against the thing it claims to bind rather than trusted as free text.
-    """
-    errors: list[str] = []
-
-    for row in module.get("native_type_exports", ()):
-        builtin = str(row.get("builtin_type", ""))
-        if not re.fullmatch(r"XR_T[A-Z0-9_]+", builtin):
-            errors.append(
-                f"module {name}: native_type_exports {row.get('name')!r} has a malformed "
-                f"builtin_type {builtin!r}"
-            )
-        elif not builtin_type_is_declared(root, builtin):
-            errors.append(
-                f"module {name}: native_type_exports {row.get('name')!r} names an unknown "
-                f"builtin type {builtin}"
-            )
-
-    private_sources = [
-        path
-        for pattern in module.get("private_native_sources", ())
-        for path in root.glob(str(pattern))
-    ]
-    private_text = "\n".join(path.read_text(encoding="utf-8") for path in private_sources)
-    for row in module.get("native_fn_exports", ()):
-        symbol = str(row.get("vm", ""))
-        if not re.search(rf"\b{re.escape(symbol)}\b", private_text):
-            errors.append(
-                f"module {name}: native_fn_exports {row.get('name')!r} names {symbol!r}, which "
-                f"no private_native_sources file defines"
-            )
-
-    declared_classes = def_native_classes(root).get(name, set())
-    for class_name in module.get("load_time_classes", ()):
-        if str(class_name) not in declared_classes:
-            errors.append(
-                f"module {name}: load_time_classes names {class_name!r}, which is not a "
-                f"native_class of this module in stdlib/defs"
-            )
-
-    # manual_public_native used to be checked by grepping the factory source.
-    # The declarations are the registration now, so they are what it checks.
-    declared_names = {str(row.get("name")) for row in module.get("native_type_exports", ())}
-    declared_names |= {str(row.get("name")) for row in module.get("native_fn_exports", ())}
-    for symbol in sorted(set(module.get("manual_public_native", ()))):
-        if symbol.rsplit(".", 1)[-1] not in declared_names:
-            errors.append(
-                f"module {name}: manual public native {symbol!r} is not declared by any "
-                f"native_type_exports or native_fn_exports row"
-            )
-    return errors
-
-
-def builtin_type_is_declared(root: Path, builtin: str) -> bool:
-    for path in sorted((root / "src").rglob("*.h")):
-        if re.search(rf"\b{re.escape(builtin)}\b", path.read_text(encoding="utf-8")):
-            return True
-    return False
-
-
-def def_native_classes(root: Path) -> dict[str, set[str]]:
-    stdlibgen = load_stdlibgen(root)
-    parts = stdlibgen.parse_def_metadata(root)
-    classes: dict[str, set[str]] = {}
-    for part in parts:
-        for entry in part:
-            module = getattr(entry, "module", None)
-            entry_name = getattr(entry, "name", None)
-            if module and entry_name and type(entry).__name__ == "StdlibNativeClassEntry":
-                classes.setdefault(module, set()).add(entry_name)
-    return classes
 
 
 def check_builtin_distribution(root: Path) -> list[str]:
@@ -235,7 +138,6 @@ def check_builtin_distribution(root: Path) -> list[str]:
     manifest = load_manifest(root)
     core_def = (root / "stdlib/defs/core.def").read_text(encoding="utf-8")
     cmake = (root / "CMakeLists.txt").read_text(encoding="utf-8")
-    binders = native_entry_binder_modules(root)
     for name in sorted(source_only):
         entry = manifest.by_name.get(name, {})
         if not entry:
@@ -248,10 +150,6 @@ def check_builtin_distribution(root: Path) -> list[str]:
             errors.append(f"built-in standard module {name}: missing stdlib/{name}")
         if re.search(rf"^module\s+{re.escape(name)}\s*\{{", core_def, re.M):
             errors.append(f"built-in standard module {name}: obsolete binding block remains")
-        if name in binders:
-            errors.append(
-                f"built-in standard module {name}: obsolete native-entry binder remains"
-            )
         if entry.get("perf_suite") != f"stdlib/{name}":
             errors.append(f"built-in standard module {name}: perf_suite must be stdlib/{name}")
 
@@ -484,8 +382,7 @@ def check_semantic_owners(root: Path) -> list[str]:
                     f"module {name}: xray_semantic source has no directly exported declaration"
                 )
         declared = set(module.get("public_native", ()))
-        manual = set(module.get("manual_public_native", ()))
-        actual = def_symbols.get(name, set()) | manual
+        actual = def_symbols.get(name, set())
         if declared != actual:
             missing = sorted(actual - declared)
             stale = sorted(declared - actual)

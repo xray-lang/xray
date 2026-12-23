@@ -25,30 +25,17 @@
 extern "C" {
 #endif
 
-XRAY_API XrtManagedHeader *xrt_native_buffer_storage_allocate(const XrtValueImage *, uint32_t type,
-    uint32_t callable, int64_t length, int64_t alignment, uint32_t source);
-XRAY_API XrtManagedHeader *xrt_native_buffer_storage_borrow_pointer(const XrtValueImage *, uint32_t pointer_type,
-    const XrtManagedHeader *, uint32_t storage_type, uint32_t source);
 XRAY_API XrtManagedHeader *xrt_native_buffer_pointer_readonly(const XrtValueImage *, uint32_t type,
-    const XrtManagedHeader *, uint32_t source_type, uint32_t source);
-XRAY_API XrtManagedHeader *xrt_native_buffer_pointer_offset(const XrtValueImage *, uint32_t type,
-    const XrtManagedHeader *, int64_t offset, uint32_t source);
-XRAY_API uint8_t xrt_native_buffer_pointer_load(const XrtValueImage *, uint32_t type,
-    const XrtManagedHeader *, int64_t offset, uint32_t source);
-XRAY_API void xrt_native_buffer_pointer_store(const XrtValueImage *, uint32_t type,
-    const XrtManagedHeader *, int64_t offset, uint8_t value, uint32_t source);
-XRAY_API void xrt_native_buffer_pointer_copy(const XrtValueImage *, uint32_t destination_type,
-    const XrtManagedHeader *destination, uint32_t source_type, const XrtManagedHeader *source_pointer,
-    int64_t length, bool overlapping, uint32_t source);
-XRAY_API XrtManagedStatus xrt_native_buffer_readonly_window(const XrtValueImage *, const XrtInlineValueHome *,
-    const XrtManagedHeader *, uint32_t storage_type, uint32_t source);
-XRAY_API XrtManagedStatus xrt_native_buffer_mutable_window(const XrtValueImage *, const XrtInlineValueHome *,
-    const XrtManagedHeader *, uint32_t storage_type, const XrtManagedHeader *, uint32_t pointer_type,
-    int64_t length, uint32_t source);
-XRAY_API int64_t xrt_native_buffer_storage_length(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, uint32_t source);
-XRAY_API uint8_t xrt_native_buffer_storage_resize(const XrtValueImage *, uint32_t type,
-    const XrtManagedHeader *, int64_t length, uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_buffer_pointer_offset(const XrtManagedHeader *, int64_t offset, uint32_t source);
+XRAY_API uint8_t xrt_native_buffer_pointer_load(const XrtManagedHeader *, int64_t offset, uint32_t source);
+XRAY_API void xrt_native_buffer_pointer_store(const XrtManagedHeader *, int64_t offset, uint8_t value, uint32_t source);
+/* The two ranges do not overlap. */
+XRAY_API void xrt_native_buffer_pointer_copy(const XrtManagedHeader *destination,
+    const XrtManagedHeader *source_pointer, int64_t length, uint32_t source);
+XRAY_API XrtManagedStatus xrt_native_buffer_readonly_window(const XrtInlineValueHome *, const XrtManagedHeader *);
+XRAY_API XrtManagedStatus xrt_native_buffer_mutable_window(const XrtInlineValueHome *, const XrtManagedHeader *,
+    const XrtManagedHeader *pointer, int64_t length);
 
 /* Requires an active synchronous execution and a source id from its source map.
  * The borrowed root lives until that execution exits. Initialization is lazy;

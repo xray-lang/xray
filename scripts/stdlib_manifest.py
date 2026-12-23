@@ -63,20 +63,6 @@ def load_manifest(root: Path) -> BoundaryManifest:
     )
 
 
-def native_entry_binder_modules(root: Path) -> dict[str, str]:
-    """Modules whose native entries the generic loader installs via a binder.
-
-    There is no registry of hand-written factories to read any more: a module
-    has native entries exactly when stdlibgen generates a binder for it, which
-    it decides from the .def rows and the manifest's loader declarations.
-    """
-    stdlibgen = load_stdlibgen(root)
-    return {
-        name: f"xr_stdlib_vm_bind_{name}_generated"
-        for name in stdlibgen.derive_binder_modules(root)
-    }
-
-
 def source_modules(root: Path) -> set[str]:
     stdlib_root = root / "stdlib"
     return {
@@ -89,15 +75,9 @@ def source_modules(root: Path) -> set[str]:
 def loadable_modules(root: Path) -> set[str]:
     """Every module an import can resolve.
 
-    A module is loadable when it has an Xray source, native entries, or both.
-    `sourceless_loadable` covers the remaining case of a module with neither,
-    which nothing else can imply and which therefore has to be declared.
+    Every module is written in Xray; its native functions are declared there.
     """
-    manifest = load_manifest(root)
-    declared = {
-        str(module["name"]) for module in manifest.modules if module.get("sourceless_loadable")
-    }
-    return set(native_entry_binder_modules(root)) | source_modules(root) | declared
+    return source_modules(root)
 
 
 def load_stdlibgen(root: Path):

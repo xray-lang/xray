@@ -1188,7 +1188,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_SUM_NEW && a.operation!=XR_RBC_VALUE_SUM_WIDEN &&
         a.operation!=XR_RBC_VALUE_CALL_NATIVE &&
         a.operation!=XR_RBC_VALUE_BUFFER_PTR_STORE &&
-        a.operation!=XR_RBC_VALUE_BUFFER_PTR_COPY && a.operation!=XR_RBC_VALUE_BUFFER_PTR_MOVE &&
+        a.operation!=XR_RBC_VALUE_BUFFER_PTR_COPY &&
         a.operation!=XR_RBC_VALUE_CLASS_ARRAY_PUSH && a.operation!=XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES &&
         a.operation!=XR_RBC_VALUE_CLASS_ARRAY_SET && a.operation!=XR_RBC_VALUE_STRING_REPLACE &&
         a.operation!=XR_RBC_VALUE_ARRAY_HOLD && a.operation!=XR_RBC_VALUE_ARRAY_UNHOLD &&
@@ -1626,37 +1626,6 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
                 rbc_value_host_nullable_backing(module, code, a.result, rbc_native_value_kind(entry->result))) :
             rbc_value_native(module, code, function, a.result, entry->result, true);
     }
-    case XR_RBC_VALUE_BUFFER_BORROW_PTR: {
-        if (!xr_rbc_module_code_owner(module) || a.index != XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR || a.other ||
-            !rbc_value_inline(module, code, a.source, false) || !rbc_value_inline(module, code, a.result, true))
-            return false;
-        const XrtValueImage *image = xr_rbc_module_value_image(module);
-        const XrtValueImageType *from = &image->types[rbc_value_home(code, a.source)->type - 1];
-        const XrtValueImageType *to = &image->types[rbc_value_home(code, a.result)->type - 1];
-        return from->kind == XRT_VALUE_CLASS && from->class_storage == XR_NATIVE_DECLARATION_BUFFER_STORAGE &&
-            to->kind == XRT_VALUE_CLASS && to->class_storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR;
-    }
-    case XR_RBC_VALUE_BUFFER_ALLOC: case XR_RBC_VALUE_BUFFER_LENGTH: case XR_RBC_VALUE_BUFFER_RESIZE: {
-        bool allocate = a.operation == XR_RBC_VALUE_BUFFER_ALLOC;
-        uint32_t owner = allocate ? a.result : a.source;
-        if (!xr_rbc_module_code_owner(module) || !rbc_value_inline(module, code, owner, allocate)) return false;
-        const XrtValueImage *image = xr_rbc_module_value_image(module);
-        const XrtValueImageType *type = &image->types[rbc_value_home(code, owner)->type - 1];
-        if (type->kind != XRT_VALUE_CLASS || type->class_storage != XR_NATIVE_DECLARATION_BUFFER_STORAGE)
-            return false;
-        if (a.operation == XR_RBC_VALUE_BUFFER_LENGTH)
-            return a.index == XR_NATIVE_CALLABLE_BUFFER_LENGTH && !a.other &&
-                rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
-        if (a.operation == XR_RBC_VALUE_BUFFER_RESIZE)
-            return a.index == XR_NATIVE_CALLABLE_BUFFER_RESIZE && !a.first && !a.count && !a.window &&
-                rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
-                rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
-        return rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
-            (a.index == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ALIGNED ?
-                rbc_value_scalar(code, function, a.other, XR_RBC_BITS) :
-                !a.other && (a.index == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE ||
-                    a.index == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ZEROED));
-    }
     case XR_RBC_VALUE_BUFFER_PTR_READONLY: case XR_RBC_VALUE_BUFFER_PTR_OFFSET:
     case XR_RBC_VALUE_BUFFER_PTR_LOAD: case XR_RBC_VALUE_BUFFER_PTR_STORE: {
         if (!xr_rbc_module_code_owner(module) || a.index || a.first || a.count ||
@@ -1680,10 +1649,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             return !a.window && rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
         return writable && !a.result && rbc_value_scalar(code, function, a.window, XR_RBC_BITS);
     }
-    case XR_RBC_VALUE_MEM_FENCE:
-        return xr_rbc_module_code_owner(module) && !a.result && !a.other && !a.index &&
-            !a.first && !a.count && !a.window && rbc_value_scalar(code, function, a.source, XR_RBC_BITS);
-    case XR_RBC_VALUE_BUFFER_PTR_COPY: case XR_RBC_VALUE_BUFFER_PTR_MOVE: {
+    case XR_RBC_VALUE_BUFFER_PTR_COPY: {
         if (!xr_rbc_module_code_owner(module) || a.result || a.index || a.first || a.count ||
             !rbc_value_inline(module, code, a.source, false) || !rbc_value_inline(module, code, a.other, false) ||
             !rbc_value_scalar(code, function, a.window, XR_RBC_BITS)) return false;
@@ -1692,7 +1658,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         const XrtValueImageType *from = &image->types[rbc_value_home(code, a.other)->type - 1];
         return to->kind == XRT_VALUE_CLASS && to->class_storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR &&
             from->kind == XRT_VALUE_CLASS && (from->class_storage == XR_NATIVE_DECLARATION_BUFFER_PTR ||
-                (a.operation == XR_RBC_VALUE_BUFFER_PTR_COPY && from->class_storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR));
+                from->class_storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR);
     }
     case XR_RBC_VALUE_BOOL_TRY_PARSE:
         return rbc_value_try_parse_valid(module,code,function,a,XRT_VALUE_BOOL,XR_POD_BOOL);

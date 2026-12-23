@@ -679,23 +679,23 @@ static const XrNativeTypeDeclaration xr_native_set = {
 
 static const XrNativeTypeDeclaration xr_native_net_conn_storage = {
     XR_NATIVE_DECLARATION_NET_CONN_STORAGE, XR_NATIVE_DECLARATION_STORAGE, "__NetConnStorage", NULL, 0,
-    "stdlib/defs/core.def", "xray.native-type.v1/net/__NetConnStorage", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}, 0, 0, NULL, 0
+    "stdlib/defs/core.def", "xray.native-type.v1/net/__NetConnStorage", {{17,216,129,251,194,111,51,139,83,221,118,62,224,54,90,0,23,153,0,154,221,152,147,119,70,49,13,36,226,156,28,90}}, 0, 0, NULL, 0
 };
 static const XrNativeTypeDeclaration xr_native_net_listener_storage = {
     XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE, XR_NATIVE_DECLARATION_STORAGE, "__NetListenerStorage", NULL, 0,
-    "stdlib/defs/core.def", "xray.native-type.v1/net/__NetListenerStorage", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}, 0, 0, NULL, 0
+    "stdlib/defs/core.def", "xray.native-type.v1/net/__NetListenerStorage", {{17,216,129,251,194,111,51,139,83,221,118,62,224,54,90,0,23,153,0,154,221,152,147,119,70,49,13,36,226,156,28,90}}, 0, 0, NULL, 0
 };
 static const XrNativeTypeDeclaration xr_native_tls_context_storage = {
     XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE, XR_NATIVE_DECLARATION_STORAGE, "__TlsContextStorage", NULL, 0,
-    "stdlib/defs/core.def", "xray.native-type.v1/net/__TlsContextStorage", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}, 0, 0, NULL, 0
+    "stdlib/defs/core.def", "xray.native-type.v1/net/__TlsContextStorage", {{17,216,129,251,194,111,51,139,83,221,118,62,224,54,90,0,23,153,0,154,221,152,147,119,70,49,13,36,226,156,28,90}}, 0, 0, NULL, 0
 };
 static const XrNativeTypeDeclaration xr_native_file_storage = {
     XR_NATIVE_DECLARATION_FILE_STORAGE, XR_NATIVE_DECLARATION_STORAGE, "__FileStorage", NULL, 0,
-    "stdlib/defs/core.def", "xray.native-type.v1/io/__FileStorage", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}, 0, 0, NULL, 0
+    "stdlib/defs/core.def", "xray.native-type.v1/io/__FileStorage", {{17,216,129,251,194,111,51,139,83,221,118,62,224,54,90,0,23,153,0,154,221,152,147,119,70,49,13,36,226,156,28,90}}, 0, 0, NULL, 0
 };
 static const XrNativeTypeDeclaration xr_native_protected_slot_storage = {
     XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE, XR_NATIVE_DECLARATION_STORAGE, "__ProtectedSlotStorage", NULL, 0,
-    "stdlib/defs/core.def", "xray.native-type.v1/sync/__ProtectedSlotStorage", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}, 0, 0, NULL, 0
+    "stdlib/defs/core.def", "xray.native-type.v1/sync/__ProtectedSlotStorage", {{17,216,129,251,194,111,51,139,83,221,118,62,224,54,90,0,23,153,0,154,221,152,147,119,70,49,13,36,226,156,28,90}}, 0, 0, NULL, 0
 };
 static const XrInternalStorageType xr_internal_storage_types[] = {
     {"mem", "__BufferStorage", 0, XR_INTERNAL_STORAGE_BUFFER},
@@ -712,194 +712,9 @@ static const XrNativeIntrinsicDeclaration xr_native_intrinsics[] = {
     {UINT32_C(4), XR_NATIVE_INTRINSIC_READ, &xr_native_string, &xr_native_string_members[7], true, XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_SLICE, "xr_xir_string_slice"},
 };
 
-static const XrNativeParameter xr_native_buffer_0_parameters[] = {
-    {"n", "i64", XR_NATIVE_TERM_I64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_buffer_0 = {
-    1, "__alloc", "(n: i64): __BufferStorage", "__BufferStorage", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_MAY_HEAP,
-    "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_buffer_0_parameters, 1, XR_NATIVE_TERM_BUFFER_STORAGE
-};
-static const XrNativeParameter xr_native_buffer_1_parameters[] = {
-    {"n", "i64", XR_NATIVE_TERM_I64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_buffer_1 = {
-    2, "__allocZeroed", "(n: i64): __BufferStorage", "__BufferStorage", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_MAY_HEAP,
-    "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_buffer_1_parameters, 1, XR_NATIVE_TERM_BUFFER_STORAGE
-};
-static const XrNativeParameter xr_native_buffer_2_parameters[] = {
-    {"n", "i64", XR_NATIVE_TERM_I64, false, false, false},
-    {"align", "i64", XR_NATIVE_TERM_I64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_buffer_2 = {
-    3, "__allocAligned", "(n: i64, align: i64): __BufferStorage", "__BufferStorage", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_MAY_HEAP,
-    "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_buffer_2_parameters, 2, XR_NATIVE_TERM_BUFFER_STORAGE
-};
-static const XrNativeParameter xr_native_buffer_3_parameters[] = {
-    {"storage", "__BufferStorage", XR_NATIVE_TERM_BUFFER_STORAGE, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_buffer_3 = {
-    4, "__bufferLength", "(storage: __BufferStorage): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP,
-    "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_buffer_3_parameters, 1, XR_NATIVE_TERM_I64
-};
-static const XrNativeParameter xr_native_buffer_4_parameters[] = {
-    {"storage", "__BufferStorage", XR_NATIVE_TERM_BUFFER_STORAGE, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_buffer_4 = {
-    5, "__bufferAsBytes", "(storage: __BufferStorage): Slice<u8>", "Slice<u8>", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_MAY_HEAP,
-    "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_BORROWED_PARAM_0, xr_native_buffer_4_parameters, 1, XR_NATIVE_TERM_SLICE_U8
-};
-static const XrNativeParameter xr_native_buffer_5_parameters[] = {
-    {"storage", "__BufferStorage", XR_NATIVE_TERM_BUFFER_STORAGE, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_buffer_5 = {
-    6, "__bufferBorrowPtr", "(storage: __BufferStorage): MutPtr<u8>", "MutPtr<u8>", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_MAY_HEAP,
-    "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_BORROWED_PARAM_0, xr_native_buffer_5_parameters, 1, XR_NATIVE_TERM_MUT_PTR_U8
-};
-static const XrNativeParameter xr_native_buffer_6_parameters[] = {
-    {"storage", "__BufferStorage", XR_NATIVE_TERM_BUFFER_STORAGE, false, false, false},
-    {"n", "i64", XR_NATIVE_TERM_I64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_buffer_6 = {
-    7, "__bufferResize", "(storage: __BufferStorage, n: i64): bool", "bool", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_MAY_HEAP,
-    "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_buffer_6_parameters, 2, XR_NATIVE_TERM_BOOL
-};
-static const XrNativeParameter xr_native_buffer_7_parameters[] = {
-    {"ordering", "i64", XR_NATIVE_TERM_I64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_buffer_7 = {
-    8, "__fence", "(ordering: i64): ()", "()", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP,
-    "none", XR_NATIVE_RESULT_OWNERSHIP_UNIT, xr_native_buffer_7_parameters, 1, XR_NATIVE_TERM_UNIT
-};
-static const XrNativeParameter xr_native_buffer_8_parameters[] = {
-    {"ptr", "Ptr<u8>", XR_NATIVE_TERM_PTR_U8, false, false, false},
-    {"rw", "i64", XR_NATIVE_TERM_I64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_buffer_8 = {
-    9, "__prefetch", "(ptr: Ptr<u8>, rw: i64): ()", "()", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP,
-    "none", XR_NATIVE_RESULT_OWNERSHIP_UNIT, xr_native_buffer_8_parameters, 2, XR_NATIVE_TERM_UNIT
-};
-static const XrNativeParameter xr_native_buffer_9_parameters[] = {
-    {"ptr", "Ptr<u8>", XR_NATIVE_TERM_PTR_U8, false, false, false},
-    {"n", "i64", XR_NATIVE_TERM_I64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_buffer_9 = {
-    10, "__cacheFlush", "(ptr: Ptr<u8>, n: i64): ()", "()", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP,
-    "none", XR_NATIVE_RESULT_OWNERSHIP_UNIT, xr_native_buffer_9_parameters, 2, XR_NATIVE_TERM_UNIT
-};
-static const XrNativeParameter xr_native_buffer_10_parameters[] = {
-    {"ptr", "MutPtr<u8>", XR_NATIVE_TERM_MUT_PTR_U8, false, false, false},
-    {"v", "i64", XR_NATIVE_TERM_I64, false, false, false},
-    {"size", "i64", XR_NATIVE_TERM_I64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_buffer_10 = {
-    11, "__nontemporalStore", "(ptr: MutPtr<u8>, v: i64, size: i64): ()", "()", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP,
-    "none", XR_NATIVE_RESULT_OWNERSHIP_UNIT, xr_native_buffer_10_parameters, 3, XR_NATIVE_TERM_UNIT
-};
-static const XrNativeMemberDeclaration xr_native_buffer_11 = {
-    12, "__cacheLineSize", "(): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP,
-    "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64
-};
-static const XrNativeParameter xr_native_buffer_12_parameters[] = {
-    {"bytes", "i64", XR_NATIVE_TERM_I64, false, false, false},
-    {"prot", "i64", XR_NATIVE_TERM_I64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_buffer_12 = {
-    13, "__pageAlloc", "(bytes: i64, prot: i64): MutPtr<u8>", "MutPtr<u8>", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_MAY_HEAP,
-    "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_buffer_12_parameters, 2, XR_NATIVE_TERM_MUT_PTR_U8
-};
-static const XrNativeParameter xr_native_buffer_13_parameters[] = {
-    {"ptr", "MutPtr<u8>", XR_NATIVE_TERM_MUT_PTR_U8, false, false, false},
-    {"bytes", "i64", XR_NATIVE_TERM_I64, false, false, false},
-    {"prot", "i64", XR_NATIVE_TERM_I64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_buffer_13 = {
-    14, "__pageProtect", "(ptr: MutPtr<u8>, bytes: i64, prot: i64): bool", "bool", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP,
-    "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_buffer_13_parameters, 3, XR_NATIVE_TERM_BOOL
-};
-static const XrNativeParameter xr_native_buffer_14_parameters[] = {
-    {"ptr", "MutPtr<u8>", XR_NATIVE_TERM_MUT_PTR_U8, false, false, false},
-    {"bytes", "i64", XR_NATIVE_TERM_I64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_buffer_14 = {
-    15, "__pageFree", "(ptr: MutPtr<u8>, bytes: i64): bool", "bool", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP,
-    "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_buffer_14_parameters, 2, XR_NATIVE_TERM_BOOL
-};
-static const XrNativeParameter xr_native_buffer_15_parameters[] = {
-    {"dst", "MutPtr<u8>", XR_NATIVE_TERM_MUT_PTR_U8, false, false, false},
-    {"src", "Ptr<u8>", XR_NATIVE_TERM_PTR_U8, false, false, false},
-    {"n", "i64", XR_NATIVE_TERM_I64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_buffer_15 = {
-    16, "__move", "(dst: MutPtr<u8>, src: Ptr<u8>, n: i64): ()", "()", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP,
-    "none", XR_NATIVE_RESULT_OWNERSHIP_UNIT, xr_native_buffer_15_parameters, 3, XR_NATIVE_TERM_UNIT
-};
-static const XrNativeParameter xr_native_buffer_16_parameters[] = {
-    {"ptr", "Ptr<u8>", XR_NATIVE_TERM_PTR_U8, false, false, false},
-    {"size", "i64", XR_NATIVE_TERM_I64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_buffer_16 = {
-    17, "__volatileLoad", "(ptr: Ptr<u8>, size: i64): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP,
-    "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_buffer_16_parameters, 2, XR_NATIVE_TERM_I64
-};
-static const XrNativeParameter xr_native_buffer_17_parameters[] = {
-    {"ptr", "MutPtr<u8>", XR_NATIVE_TERM_MUT_PTR_U8, false, false, false},
-    {"v", "i64", XR_NATIVE_TERM_I64, false, false, false},
-    {"size", "i64", XR_NATIVE_TERM_I64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_buffer_17 = {
-    18, "__volatileStore", "(ptr: MutPtr<u8>, v: i64, size: i64): ()", "()", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP,
-    "none", XR_NATIVE_RESULT_OWNERSHIP_UNIT, xr_native_buffer_17_parameters, 3, XR_NATIVE_TERM_UNIT
-};
-static const XrNativeParameter xr_native_buffer_18_parameters[] = {
-    {"ptr", "MutPtr<u8>", XR_NATIVE_TERM_MUT_PTR_U8, false, false, false},
-    {"bytes", "i64", XR_NATIVE_TERM_I64, false, false, false},
-    {"owner", "ref Buffer", XR_NATIVE_TERM_BUFFER_REF, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_buffer_18 = {
-    19, "__bufferSliceMutBegin", "(ptr: MutPtr<u8>, bytes: i64, owner: ref Buffer): MutSlice<u8>", "MutSlice<u8>", 0, 0, XR_NATIVE_RECEIVER_READ,
-    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_MAY_HEAP,
-    "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_BORROWED_PARAM_2, xr_native_buffer_18_parameters, 3, XR_NATIVE_TERM_MUT_SLICE_U8
-};
 static const XrNativeCallableDeclaration xr_native_callables[] = {
-    {XR_NATIVE_CALLABLE_STRING_FROM_UTF8, &xr_native_string, &xr_native_string_members[0], &xr_native_utf8_error, false, NULL, NULL, {{0}}},
-    {XR_NATIVE_CALLABLE_STRING_FROM_UTF8_LOSSY, &xr_native_string, &xr_native_string_members[1], NULL, false, NULL, NULL, {{0}}},
-    {XR_NATIVE_CALLABLE_TASK_ALL_BEGIN, &xr_native_task, &xr_native_task_members[3], NULL, false, NULL, NULL, {{0}}},
-    {XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN, &xr_native_task, &xr_native_task_members[4], NULL, false, NULL, NULL, {{0}}},
-    {4, NULL, &xr_native_buffer_0, NULL, false, "mem", "stdlib/defs/core.def", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}},
-    {5, NULL, &xr_native_buffer_1, NULL, false, "mem", "stdlib/defs/core.def", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}},
-    {6, NULL, &xr_native_buffer_2, NULL, false, "mem", "stdlib/defs/core.def", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}},
-    {7, NULL, &xr_native_buffer_3, NULL, false, "mem", "stdlib/defs/core.def", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}},
-    {10, NULL, &xr_native_buffer_4, NULL, false, "mem", "stdlib/defs/core.def", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}},
-    {11, NULL, &xr_native_buffer_5, NULL, false, "mem", "stdlib/defs/core.def", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}},
-    {12, NULL, &xr_native_buffer_6, NULL, false, "mem", "stdlib/defs/core.def", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}},
-    {13, NULL, &xr_native_buffer_7, NULL, false, "mem", "stdlib/defs/core.def", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}},
-    {14, NULL, &xr_native_buffer_8, NULL, false, "mem", "stdlib/defs/core.def", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}},
-    {15, NULL, &xr_native_buffer_9, NULL, false, "mem", "stdlib/defs/core.def", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}},
-    {16, NULL, &xr_native_buffer_10, NULL, false, "mem", "stdlib/defs/core.def", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}},
-    {17, NULL, &xr_native_buffer_11, NULL, false, "mem", "stdlib/defs/core.def", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}},
-    {18, NULL, &xr_native_buffer_12, NULL, false, "mem", "stdlib/defs/core.def", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}},
-    {19, NULL, &xr_native_buffer_13, NULL, false, "mem", "stdlib/defs/core.def", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}},
-    {20, NULL, &xr_native_buffer_14, NULL, false, "mem", "stdlib/defs/core.def", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}},
-    {21, NULL, &xr_native_buffer_15, NULL, false, "mem", "stdlib/defs/core.def", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}},
-    {22, NULL, &xr_native_buffer_16, NULL, false, "mem", "stdlib/defs/core.def", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}},
-    {23, NULL, &xr_native_buffer_17, NULL, false, "mem", "stdlib/defs/core.def", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}},
-    {24, NULL, &xr_native_buffer_18, NULL, false, "mem", "stdlib/defs/core.def", {{201,19,68,123,36,68,79,26,62,138,124,252,0,181,59,38,235,95,141,121,56,48,103,40,124,98,146,77,71,25,42,205}}}
+    {XR_NATIVE_CALLABLE_STRING_FROM_UTF8, &xr_native_string, &xr_native_string_members[0], &xr_native_utf8_error, false},
+    {XR_NATIVE_CALLABLE_STRING_FROM_UTF8_LOSSY, &xr_native_string, &xr_native_string_members[1], NULL, false},
+    {XR_NATIVE_CALLABLE_TASK_ALL_BEGIN, &xr_native_task, &xr_native_task_members[3], NULL, false},
+    {XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN, &xr_native_task, &xr_native_task_members[4], NULL, false},
 };

@@ -4,11 +4,15 @@
  * Licensed under the MIT License
  */
 #include "xnative_buffer_storage.h"
+#include "xray_native_entries.h"
+#include "xray_native_values.h"
+#include "xnative_execution.h"
 #include "xnative_managed.h"
 #include "xnative_managed_root.h"
 #include "xnative_status.h"
 #include "base/xmax_align.h"
 #include "shared/xnative_declaration.h"
+#include "shared/xr_sync_core.h"
 #include "base/xsigned_rc.h"
 #include "base/xchecks.h"
 #include "os/os_thread.h"
@@ -134,16 +138,15 @@ XR_FUNC XrtManagedStatus xrt_buffer_pointer_bind(XrtBillingOwner *billing, XrtMa
     return status;
 }
 
-static bool buffer_binding(XrtBoundClass binding, uint32_t storage) {
+XR_UNUSED static bool buffer_class(XrtBoundClass made, uint32_t storage) {
     XrtValuePlanSpec spec;
-    return xrt_value_plan_view(binding.plan, &spec) == XRT_MANAGED_OK &&
-        spec.kind == XRT_VALUE_CLASS && spec.class_storage == storage &&
-        xrt_class_ops_match(binding.ops, binding.plan);
+    return xrt_value_plan_view(made.plan, &spec) == XRT_MANAGED_OK && spec.kind == XRT_VALUE_CLASS &&
+        spec.class_storage == storage && xrt_class_ops_match(made.ops, made.plan);
 }
 
-static const XrtBufferStorage *buffer_storage(const XrtManagedHeader *owner, XrtBoundClass binding) {
-    return owner && buffer_binding(binding, XR_NATIVE_DECLARATION_BUFFER_STORAGE) && owner->ops == binding.ops ?
-        (const XrtBufferStorage *)owner : NULL;
+static XrtBufferStorage *buffer_storage(const XrtManagedHeader *value) {
+    XRT_PROVEN(xrt_class_backing_storage(value, XR_NATIVE_DECLARATION_BUFFER_STORAGE), "a Buffer operation takes a Storage");
+    return (XrtBufferStorage *)value;
 }
 
 /* Every byte a Buffer exposes has a defined value: the first copied bytes come
@@ -172,19 +175,16 @@ static XrtManagedStatus buffer_bytes(XrtBillingOwner *billing, size_t length, si
     return status;
 }
 
-XR_FUNC XrtManagedStatus xrt_buffer_storage_allocate(XrtBoundClass binding, uint32_t callable, int64_t length,
-    int64_t alignment, XrtManagedHeader **empty) {
+XR_FUNC XrtManagedStatus xrt_buffer_storage_allocate(XrtBoundClass binding, int64_t length, int64_t alignment,
+    XrtManagedHeader **empty) {
     XRT_PROVEN(empty && !*empty, "a Storage allocation has an empty output");
-    bool aligned = callable == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ALIGNED;
-    /* Only the mem module reaches these callables, and it rejects a negative
-     * length and an invalid alignment before allocating. */
-    XRT_PROVEN((aligned || callable == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE ||
-            callable == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ZEROED) &&
-        length >= 0 && (uint64_t)length <= SIZE_MAX && (aligned ?
+    /* Only the mem module allocates one, and it rejects a negative length and
+     * an invalid alignment before that. */
+    XRT_PROVEN(length >= 0 && (uint64_t)length <= SIZE_MAX && (!alignment ||
             (alignment >= (int64_t)sizeof(void *) && (uint64_t)alignment <= SIZE_MAX &&
-                !(alignment & (alignment - 1))) : alignment == 0) &&
-        buffer_binding(binding, XR_NATIVE_DECLARATION_BUFFER_STORAGE),
-        "a Storage allocation names its callable, a checked length, a valid alignment and its class");
+                !(alignment & (alignment - 1)))) &&
+        buffer_class(binding, XR_NATIVE_DECLARATION_BUFFER_STORAGE),
+        "a Storage allocation names a checked length, a valid alignment and its class");
     XrtManagedPending pending = {0};
     XrtManagedStatus status = xrt_managed_prepare(binding.ops, sizeof(XrtBufferStorage), &pending);
     if (status == XRT_MANAGED_OK) {
@@ -206,10 +206,9 @@ static unsigned char *buffer_storage_data(const XrtBufferStorage *storage) {
     return storage->allocation ? (unsigned char *)storage->allocation + storage->displacement : NULL;
 }
 
-XR_FUNC XrtManagedStatus xrt_buffer_storage_length(const XrtManagedHeader *owner,
-    XrtBoundClass binding, int64_t *length) {
-    XrtBufferStorage *storage = (XrtBufferStorage *)buffer_storage(owner, binding);
-    XRT_PROVEN(storage && length, "a length read names a Storage of its class and an output");
+XR_FUNC XrtManagedStatus xrt_buffer_storage_length(const XrtManagedHeader *owner, int64_t *length) {
+    XrtBufferStorage *storage = buffer_storage(owner);
+    XRT_PROVEN(length, "a length read names an output");
     if (!buffer_access_begin(storage, false)) return XRT_MANAGED_ARGUMENT;
     *length = (int64_t)storage->length;
     buffer_access_end(storage, false);
@@ -217,9 +216,9 @@ XR_FUNC XrtManagedStatus xrt_buffer_storage_length(const XrtManagedHeader *owner
 }
 
 XR_FUNC XrtManagedStatus xrt_buffer_storage_bytes(const XrtManagedHeader *owner,
-    XrtBoundClass binding, const uint8_t **bytes, size_t *length) {
-    XrtBufferStorage *storage = (XrtBufferStorage *)buffer_storage(owner, binding);
-    XRT_PROVEN(storage && bytes && length, "a byte read names a Storage of its class and its outputs");
+    const uint8_t **bytes, size_t *length) {
+    XrtBufferStorage *storage = buffer_storage(owner);
+    XRT_PROVEN(bytes && length, "a byte read names its outputs");
     if (!buffer_access_begin(storage, false)) return XRT_MANAGED_ARGUMENT;
     *bytes = buffer_storage_data(storage);
     *length = storage->length;
@@ -227,11 +226,9 @@ XR_FUNC XrtManagedStatus xrt_buffer_storage_bytes(const XrtManagedHeader *owner,
     return XRT_MANAGED_OK;
 }
 
-XR_FUNC XrtManagedStatus xrt_buffer_storage_resize(const XrtManagedHeader *owner, XrtBoundClass binding,
-    int64_t length, bool *changed) {
-    XrtBufferStorage *storage = (XrtBufferStorage *)buffer_storage(owner, binding);
-    XRT_PROVEN(storage && changed && length >= 0 && (uint64_t)length <= SIZE_MAX,
-        "a resize names a Storage of its class and a checked length");
+XR_FUNC XrtManagedStatus xrt_buffer_storage_resize(const XrtManagedHeader *owner, int64_t length) {
+    XrtBufferStorage *storage = buffer_storage(owner);
+    XRT_PROVEN(length >= 0 && (uint64_t)length <= SIZE_MAX, "a resize names a checked length");
     if (!buffer_access_begin(storage, true)) return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status = XRT_MANAGED_OK;
     if (storage->generation == UINT64_MAX) status = XRT_MANAGED_OVERFLOW;
@@ -250,10 +247,7 @@ XR_FUNC XrtManagedStatus xrt_buffer_storage_resize(const XrtManagedHeader *owner
             xrt_managed_drop(previous);
         }
     } else buffer_origin_invalidate(storage);
-    if (status == XRT_MANAGED_OK) {
-        ++storage->generation;
-        *changed = true;
-    }
+    if (status == XRT_MANAGED_OK) ++storage->generation;
     buffer_access_end(storage, true);
     return status;
 }
@@ -286,12 +280,12 @@ static XrtManagedStatus buffer_origin_ensure(XrtBufferStorage *storage, XrtBuffe
 }
 
 XR_FUNC XrtManagedStatus xrt_buffer_storage_borrow_pointer(XrtBoundClass pointer_type, const XrtManagedHeader *owner,
-    XrtBoundClass storage_type, XrtManagedHeader **empty) {
+    XrtManagedHeader **empty) {
     XRT_PROVEN(empty && !*empty, "a borrowed pointer has an empty output");
-    XrtBufferStorage *storage = (XrtBufferStorage *)buffer_storage(owner, storage_type);
-    XRT_PROVEN(storage && buffer_binding(pointer_type, XR_NATIVE_DECLARATION_BUFFER_MUT_PTR) &&
+    XrtBufferStorage *storage = buffer_storage(owner);
+    XRT_PROVEN(buffer_class(pointer_type, XR_NATIVE_DECLARATION_BUFFER_MUT_PTR) &&
         pointer_type.ops->billing == owner->ops->billing,
-        "a borrowed pointer names a Storage and a pointer class of one billing");
+        "a borrowed pointer has a class of the billing of its Storage");
     XrtManagedPending pending = {0};
     XrtManagedStatus status = xrt_managed_prepare(pointer_type.ops, sizeof(XrtBufferPointer), &pending);
     if (status == XRT_MANAGED_OK) {
@@ -310,11 +304,11 @@ XR_FUNC XrtManagedStatus xrt_buffer_storage_borrow_pointer(XrtBoundClass pointer
     return status;
 }
 
-static const XrtBufferPointer *buffer_pointer(const XrtManagedHeader *owner, XrtBoundClass binding, bool writable) {
-    return owner && owner->ops == binding.ops &&
-        (buffer_binding(binding, XR_NATIVE_DECLARATION_BUFFER_MUT_PTR) ||
-            (!writable && buffer_binding(binding, XR_NATIVE_DECLARATION_BUFFER_PTR))) ?
-        (const XrtBufferPointer *)owner : NULL;
+static const XrtBufferPointer *buffer_pointer(const XrtManagedHeader *value, bool writable) {
+    XRT_PROVEN(xrt_class_backing_storage(value, XR_NATIVE_DECLARATION_BUFFER_MUT_PTR) ||
+        (!writable && xrt_class_backing_storage(value, XR_NATIVE_DECLARATION_BUFFER_PTR)),
+        "a pointer operation takes a pointer that allows it");
+    return (const XrtBufferPointer *)value;
 }
 
 static void buffer_pointer_operation_end(XrtBufferOrigin *origin) {
@@ -348,10 +342,9 @@ static void buffer_pointer_access_end(const XrtBufferPointer *pointer, XrtBuffer
     buffer_pointer_operation_end(pointer->origin);
 }
 
-XR_FUNC XrtManagedStatus xrt_buffer_pointer_load(const XrtManagedHeader *owner, XrtBoundClass binding,
-    int64_t offset, uint8_t *output) {
-    const XrtBufferPointer *pointer = buffer_pointer(owner, binding, false);
-    XRT_PROVEN(pointer && output, "a load names a pointer of its class and an output");
+XR_FUNC XrtManagedStatus xrt_buffer_pointer_load(const XrtManagedHeader *owner, int64_t offset, uint8_t *output) {
+    const XrtBufferPointer *pointer = buffer_pointer(owner, false);
+    XRT_PROVEN(output, "a load names an output");
     XrtBufferStorage *storage = buffer_pointer_operation_begin(pointer, false);
     if (!storage) return XRT_MANAGED_ARGUMENT;
     uintptr_t address = (uintptr_t)buffer_storage_data(storage) + pointer->offset + (uintptr_t)offset;
@@ -360,10 +353,8 @@ XR_FUNC XrtManagedStatus xrt_buffer_pointer_load(const XrtManagedHeader *owner, 
     return XRT_MANAGED_OK;
 }
 
-XR_FUNC XrtManagedStatus xrt_buffer_pointer_store(const XrtManagedHeader *owner, XrtBoundClass binding,
-    int64_t offset, uint8_t value) {
-    const XrtBufferPointer *pointer = buffer_pointer(owner, binding, true);
-    XRT_PROVEN(pointer, "a store names a writable pointer of its class");
+XR_FUNC XrtManagedStatus xrt_buffer_pointer_store(const XrtManagedHeader *owner, int64_t offset, uint8_t value) {
+    const XrtBufferPointer *pointer = buffer_pointer(owner, true);
     XrtBufferStorage *storage = buffer_pointer_operation_begin(pointer, true);
     if (!storage) return XRT_MANAGED_ARGUMENT;
     uintptr_t address = (uintptr_t)buffer_storage_data(storage) + pointer->offset + (uintptr_t)offset;
@@ -372,14 +363,13 @@ XR_FUNC XrtManagedStatus xrt_buffer_pointer_store(const XrtManagedHeader *owner,
     return XRT_MANAGED_OK;
 }
 
-XR_FUNC XrtManagedStatus xrt_buffer_pointer_copy(const XrtManagedHeader *destination, XrtBoundClass destination_type,
-    const XrtManagedHeader *source, XrtBoundClass source_type, int64_t length, bool overlapping) {
+XR_FUNC XrtManagedStatus xrt_buffer_pointer_copy(const XrtManagedHeader *destination,
+    const XrtManagedHeader *source, int64_t length, bool overlapping) {
     /* The count comes from source code; a negative count is out of range. */
     if (length < 0 || (uint64_t)length > SIZE_MAX) return XRT_MANAGED_BOUNDS;
-    const XrtBufferPointer *to = buffer_pointer(destination, destination_type, true);
-    const XrtBufferPointer *from = buffer_pointer(source, source_type, false);
-    XRT_PROVEN(to && from && destination_type.ops->billing == source_type.ops->billing,
-        "a copy names a writable destination and a source pointer of one billing");
+    const XrtBufferPointer *to = buffer_pointer(destination, true);
+    const XrtBufferPointer *from = buffer_pointer(source, false);
+    XRT_PROVEN(destination->ops->billing == source->ops->billing, "a copy names two pointers of one billing");
 
     XrtBufferStorage *writer = buffer_pointer_operation_begin(to, true);
     if (!writer) return XRT_MANAGED_ARGUMENT;
@@ -401,13 +391,13 @@ XR_FUNC XrtManagedStatus xrt_buffer_pointer_copy(const XrtManagedHeader *destina
     return status;
 }
 
-static XrtManagedStatus buffer_pointer_derive(XrtBoundClass result_type, const XrtBufferPointer *source,
+static XrtManagedStatus buffer_pointer_derive(XrtManagedOps *result, const XrtBufferPointer *source,
     int64_t displacement, bool readonly, XrtManagedHeader **empty) {
     XRT_PROVEN(empty && !*empty, "a derived pointer has an empty output");
-    XRT_PROVEN(source && source->origin && result_type.ops->billing == source->header.ops->billing,
+    XRT_PROVEN(source->origin && result->billing == source->header.ops->billing,
         "a derived pointer names a borrowed source pointer of its billing");
     XrtManagedPending pending = {0};
-    XrtManagedStatus status = xrt_managed_prepare(result_type.ops, sizeof(XrtBufferPointer), &pending);
+    XrtManagedStatus status = xrt_managed_prepare(result, sizeof(XrtBufferPointer), &pending);
     if (status != XRT_MANAGED_OK) return status;
     XrtBufferStorage *storage = readonly ? NULL : buffer_pointer_operation_begin(source, false);
     if (!readonly && !storage) status = XRT_MANAGED_ARGUMENT;
@@ -424,21 +414,20 @@ static XrtManagedStatus buffer_pointer_derive(XrtBoundClass result_type, const X
     return status;
 }
 
-XR_FUNC XrtManagedStatus xrt_buffer_pointer_offset(XrtBoundClass type, const XrtManagedHeader *owner,
-    int64_t displacement, XrtManagedHeader **empty) {
-    return buffer_pointer_derive(type, buffer_pointer(owner, type, false), displacement, false, empty);
+XR_FUNC XrtManagedStatus xrt_buffer_pointer_offset(const XrtManagedHeader *owner, int64_t displacement,
+    XrtManagedHeader **empty) {
+    return buffer_pointer_derive((XrtManagedOps *)owner->ops, buffer_pointer(owner, false), displacement, false, empty);
 }
 
 XR_FUNC XrtManagedStatus xrt_buffer_pointer_readonly(XrtBoundClass type, const XrtManagedHeader *owner,
-    XrtBoundClass source_type, XrtManagedHeader **empty) {
-    XRT_PROVEN(buffer_binding(type, XR_NATIVE_DECLARATION_BUFFER_PTR), "a readonly pointer names the readonly pointer class");
-    return buffer_pointer_derive(type, buffer_pointer(owner, source_type, false), 0, true, empty);
+    XrtManagedHeader **empty) {
+    XRT_PROVEN(buffer_class(type, XR_NATIVE_DECLARATION_BUFFER_PTR), "a readonly pointer names the readonly pointer class");
+    return buffer_pointer_derive(type.ops, buffer_pointer(owner, false), 0, true, empty);
 }
 
-static XrtManagedStatus buffer_pointer_range(const XrtManagedHeader *value, XrtBoundClass pointer_type,
+static XrtManagedStatus buffer_pointer_range(const XrtManagedHeader *value,
     const XrtBufferStorage *storage, int64_t count, size_t *offset) {
-    const XrtBufferPointer *pointer = buffer_pointer(value, pointer_type, true);
-    XRT_PROVEN(pointer, "a window range names a writable pointer of its class");
+    const XrtBufferPointer *pointer = buffer_pointer(value, true);
     /* The count comes from source code; a negative count is out of range. */
     if (count < 0) return XRT_MANAGED_BOUNDS;
     XrtBufferOrigin *origin = pointer->origin;
@@ -451,12 +440,12 @@ static XrtManagedStatus buffer_pointer_range(const XrtManagedHeader *value, XrtB
     return XRT_MANAGED_OK;
 }
 
-XR_FUNC XrtManagedStatus xrt_buffer_pointer_range(const XrtManagedHeader *value, XrtBoundClass pointer_type,
-    const XrtManagedHeader *owner, XrtBoundClass storage_type, int64_t count, size_t *offset) {
-    XrtBufferStorage *storage = (XrtBufferStorage *)buffer_storage(owner, storage_type);
-    XRT_PROVEN(storage && offset, "a pointer range names a Storage of its class and an output");
+XR_FUNC XrtManagedStatus xrt_buffer_pointer_range(const XrtManagedHeader *value,
+    const XrtManagedHeader *owner, int64_t count, size_t *offset) {
+    XrtBufferStorage *storage = buffer_storage(owner);
+    XRT_PROVEN(offset, "a pointer range names an output");
     if (!buffer_access_begin(storage, false)) return XRT_MANAGED_ARGUMENT;
-    XrtManagedStatus status = buffer_pointer_range(value, pointer_type, storage, count, offset);
+    XrtManagedStatus status = buffer_pointer_range(value, storage, count, offset);
     buffer_access_end(storage, false);
     return status;
 }
@@ -488,7 +477,7 @@ static const XrtRuntimeTypeSpec buffer_loan_spec = {.fixed_size=sizeof(XrtBuffer
     .alignment=_Alignof(XrtBufferLoan),.capacity_offset=SIZE_MAX,.drop_payload=buffer_loan_drop};
 
 static XrtManagedStatus buffer_window_bind(const XrtInlineValueHome *home, XrtBufferStorage *storage, bool writable,
-    const XrtManagedHeader *pointer, XrtBoundClass pointer_type, int64_t count) {
+    const XrtManagedHeader *pointer, int64_t count) {
     XrtBillingOwner *billing = storage->header.ops->billing;
     XRT_PROVEN(home && xrt_managed_frame_uses_billing(home->frame, billing), "a Buffer window binds into a frame of its billing");
     XrtManagedOps *ops = xrt_billing_kind_ops_dynamic(billing, XRT_OWNER_KIND_BUFFER_LOAN, &buffer_loan_spec,
@@ -507,7 +496,7 @@ static XrtManagedStatus buffer_window_bind(const XrtInlineValueHome *home, XrtBu
         record->writable = writable;
         record->generation = storage->generation;
         if (writable)
-            status = buffer_pointer_range(pointer, pointer_type, storage, count, &record->start);
+            status = buffer_pointer_range(pointer, storage, count, &record->start);
         record->count = writable ? (size_t)count : storage->length;
         if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&pending, &loan);
     }
@@ -527,18 +516,13 @@ static XrtManagedStatus buffer_window_bind(const XrtInlineValueHome *home, XrtBu
 }
 
 XR_FUNC XrtManagedStatus xrt_buffer_storage_mutable_window(const XrtInlineValueHome *home,
-    const XrtManagedHeader *owner, XrtBoundClass storage_type,
-    const XrtManagedHeader *pointer, XrtBoundClass pointer_type, int64_t count) {
-    XrtBufferStorage *storage = (XrtBufferStorage *)buffer_storage(owner, storage_type);
-    XRT_PROVEN(storage, "a mutable window names a Storage of its class");
-    return buffer_window_bind(home, storage, true, pointer, pointer_type, count);
+    const XrtManagedHeader *owner, const XrtManagedHeader *pointer, int64_t count) {
+    return buffer_window_bind(home, buffer_storage(owner), true, pointer, count);
 }
 
 XR_FUNC XrtManagedStatus xrt_buffer_storage_readonly_window(const XrtInlineValueHome *home,
-    const XrtManagedHeader *owner, XrtBoundClass storage_type) {
-    XrtBufferStorage *storage = (XrtBufferStorage *)buffer_storage(owner, storage_type);
-    XRT_PROVEN(storage, "a readonly window names a Storage of its class");
-    return buffer_window_bind(home, storage, false, NULL, (XrtBoundClass){0}, 0);
+    const XrtManagedHeader *owner) {
+    return buffer_window_bind(home, buffer_storage(owner), false, NULL, 0);
 }
 
 XR_UNUSED static bool buffer_access_claimed(const XrtBufferStorage *storage, bool writable) {
@@ -577,4 +561,46 @@ XR_FUNC XrtManagedStatus xrt_buffer_readonly_loan_bytes(const XrtReadonlyWindow 
     XrtManagedStatus status = buffer_loan_bounds(window->owner, false, window->start, window->count, &data);
     if (status == XRT_MANAGED_OK) *bytes = data ? data + window->start : NULL;
     return status;
+}
+
+static XrtManagedHeader *buffer_settle(XrtManagedStatus status, XrtManagedHeader *made, uint32_t source_id) {
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source_id);
+    return made;
+}
+
+XRAY_API XrtManagedHeader *xrt_mem_alloc_zeroed(XrtBoundClass made, int64_t size, uint32_t source_id) {
+    return xrt_mem_alloc_aligned(made, size, 0, source_id);
+}
+
+XRAY_API XrtManagedHeader *xrt_mem_alloc_aligned(XrtBoundClass made, int64_t size, int64_t align, uint32_t source_id) {
+    XrtManagedHeader *storage = NULL;
+    const XrtManagedStatus status = xrt_buffer_storage_allocate(made, size, align, &storage);
+    return buffer_settle(status, storage, source_id);
+}
+
+XRAY_API int64_t xrt_mem_buffer_length(const XrtManagedHeader *storage, uint32_t source_id) {
+    int64_t length = 0;
+    buffer_settle(xrt_buffer_storage_length(storage, &length), NULL, source_id);
+    return length;
+}
+
+XRAY_API XrtManagedHeader *xrt_mem_buffer_borrow_pointer(XrtBoundClass made, const XrtManagedHeader *storage,
+    uint32_t source_id) {
+    XrtManagedHeader *pointer = NULL;
+    const XrtManagedStatus status = xrt_buffer_storage_borrow_pointer(made, storage, &pointer);
+    return buffer_settle(status, pointer, source_id);
+}
+
+XRAY_API void xrt_mem_buffer_resize(const XrtManagedHeader *storage, int64_t size, uint32_t source_id) {
+    buffer_settle(xrt_buffer_storage_resize(storage, size), NULL, source_id);
+}
+
+XRAY_API void xrt_mem_move(const XrtManagedHeader *destination, const XrtManagedHeader *source, int64_t count,
+    uint32_t source_id) {
+    buffer_settle(xrt_buffer_pointer_copy(destination, source, count, true), NULL, source_id);
+}
+
+XRAY_API void xrt_mem_fence(int64_t ordering, uint32_t source_id) {
+    (void)source_id;
+    xr_sync_core_fence(ordering);
 }

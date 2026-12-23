@@ -1,9 +1,8 @@
 // mem — raw-memory capability surface composed in Xray over private native
 // leaves.
 //
-// What stays native, and why, is decided by one rule: a symbol lives here when
-// its meaning can be stated in Xray, and stays in the .def when the compiler
-// owns its meaning.
+// What stays native, and why, is decided by one rule: whatever can be stated in
+// Xray is written here, and the rest is one of the @native declarations below.
 //
 // Buffer itself is source-owned. Only its storage is a private runtime handle:
 // Xray has no user-visible destructor hook, so the handle owns reclamation while
@@ -15,9 +14,7 @@
 // computes their result type from an explicit type argument, and lowering
 // encodes the selected T, endian, and owner evidence directly onto the backend
 // op. Xray has no way to spell "the caller's T decides my return type and my
-// element layout", and a .def signature could only restate something no backend
-// reads, so their declaration is a row in
-// src/frontend/analyzer/xa_intrinsic_registry.def instead.
+// element layout", so there is no signature that could be declared for them.
 //
 // Everything else is either implemented here or crosses one minimal private
 // host leaf. Validation, normalization and byte-range policy stay in Xray so
@@ -33,6 +30,46 @@ export const PROT_NONE: i64 = 0
 export const PROT_READ: i64 = 1
 export const PROT_WRITE: i64 = 2
 export const PROT_EXEC: i64 = 4
+
+// Every byte of a new storage is zero.
+@native("xrt_mem_alloc_zeroed")
+fn __allocZeroed(size: i64) -> __BufferStorage
+@native("xrt_mem_alloc_aligned")
+fn __allocAligned(size: i64, align: i64) -> __BufferStorage
+@native("xrt_mem_buffer_length")
+fn __bufferLength(storage: __BufferStorage) -> i64
+@native("xrt_mem_buffer_resize")
+fn __bufferResize(storage: __BufferStorage, size: i64)
+@native("xrt_mem_buffer_borrow_pointer")
+fn __bufferBorrowPtr(storage: __BufferStorage) -> MutPtr<u8> from storage
+// The compiler builds both views itself. The mutable one exists only for the
+// callback of withSliceMut and holds the buffer for that time.
+@native("buffer_view", builtin)
+fn __bufferAsBytes(storage: __BufferStorage) -> Slice<u8> from storage
+@native("buffer_window", builtin)
+fn __bufferSliceMutBegin(ptr: MutPtr<u8>, size: i64, owner: ref Buffer) -> MutSlice<u8> from owner
+@native("xrt_mem_move")
+fn __move(dst: MutPtr<u8>, src: Ptr<u8>, count: i64)
+@native("xrt_mem_fence")
+fn __fence(ordering: i64)
+@native("xrt_mem_prefetch", unimplemented)
+fn __prefetch(ptr: Ptr<u8>, rw: i64)
+@native("xrt_mem_cache_flush", unimplemented)
+fn __cacheFlush(ptr: Ptr<u8>, size: i64)
+@native("xrt_mem_cache_line_size", unimplemented)
+fn __cacheLineSize() -> i64
+@native("xrt_mem_nontemporal_store", unimplemented)
+fn __nontemporalStore(ptr: MutPtr<u8>, value: i64, size: i64)
+@native("xrt_mem_volatile_load", unimplemented)
+fn __volatileLoad(ptr: Ptr<u8>, size: i64) -> i64
+@native("xrt_mem_volatile_store", unimplemented)
+fn __volatileStore(ptr: MutPtr<u8>, value: i64, size: i64)
+@native("xrt_mem_page_alloc", unimplemented)
+fn __pageAlloc(size: i64, prot: i64) -> MutPtr<u8>
+@native("xrt_mem_page_protect", unimplemented)
+fn __pageProtect(ptr: MutPtr<u8>, size: i64, prot: i64) -> bool
+@native("xrt_mem_page_free", unimplemented)
+fn __pageFree(ptr: MutPtr<u8>, size: i64) -> bool
 
 export final class Buffer implements Lengthable {
     private _storage: __BufferStorage

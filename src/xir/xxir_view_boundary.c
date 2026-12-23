@@ -49,7 +49,7 @@ XR_FUNC XrXirStatus xir_compile_view_module_boundary_input(const XrXirCompileCon
         bool callback=false;
         status=xir_compile_buffer_scoped_callback(context,input,f,&callback);
         if(status!=XR_XIR_OK)break;
-        bool begin=identity->native_callable==XR_NATIVE_CALLABLE_BUFFER_SLICE_MUT_BEGIN;
+        bool begin=xir_native_opens_window(xr_native_entry(identity->native_callable));
         if(begin){status=xir_native_callable_verify(module,f);if(status!=XR_XIR_OK)break;}
         if (!view_boundary_supported(module->types,flags,body->result)&&!begin) {
             status=XR_XIR_BAD_TYPE;
@@ -71,9 +71,8 @@ XR_FUNC XrXirStatus xir_compile_view_module_boundary_input(const XrXirCompileCon
         }
         for (uint32_t i=0;i<body->instruction_count && status==XR_XIR_OK;++i) {
             const XrXirInstruction *op=body->instructions+i;
-            if(xr_xir_op_references_function(op->op) && op->immediate>=0 &&
-                (uint64_t)op->immediate<module->function_count &&
-                module->declarations->functions[op->immediate].native_callable==XR_NATIVE_CALLABLE_BUFFER_SLICE_MUT_BEGIN) {
+            if(xr_xir_op_references_function(op->op) &&
+                xir_native_opens_window(xir_native_callee(module,op->immediate))) {
                 bool scoped=false;
                 status=xir_compile_buffer_scoped_site(context,input,f,i,&scoped);
                 if(status==XR_XIR_OK&&!scoped)status=XR_XIR_BAD_TYPE;

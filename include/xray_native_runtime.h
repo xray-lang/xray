@@ -185,7 +185,6 @@ XRAY_API size_t xrt_print_text_f64(char *out, uint64_t bits);
 XRAY_API size_t xrt_print_text_rune(char *out, uint64_t rune, uint32_t source_location_id);
 
 
-XRAY_API void xrt_native_mem_fence(int64_t ordering);
 /* xrt_sys_swap_held_lock exchanges the word that says which OS lock this thread
  * holds: 0 for none, the number of a mutex while that is the only one, or this. */
 #define XRT_HELD_LOCK_OTHER INT64_C(-1)

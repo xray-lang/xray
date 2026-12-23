@@ -64,7 +64,14 @@ static XrXirStatus borrow_return_alias(const XrXirFunction *body,uint32_t *value
     }
     return XR_XIR_OK;
 }
-static XrXirStatus borrow_return_value(const XrXirModule *m,uint32_t f,uint32_t value,uint32_t leaf,XrCompileRequestControl *control) {
+/* Reads the length of the one storage it takes, or lends that storage out. */
+static bool borrow_return_leaf(const XrNativeEntry *entry,bool length) {
+    return entry && entry->parameter_count==1 &&
+        xr_native_value_storage(entry->parameters[0])==XR_NATIVE_DECLARATION_BUFFER_STORAGE &&
+        (length ? entry->result==XR_NATIVE_VALUE_I64 : entry->lender==1);
+}
+/* Every returned value comes from the same operation, which *leaf remembers. */
+static XrXirStatus borrow_return_value(const XrXirModule *m,uint32_t f,uint32_t value,uint32_t *leaf,XrCompileRequestControl *control) {
     const XrXirFunction *body=&m->functions[f];
     XrXirStatus status=borrow_return_alias(body,&value,control);
     if (status!=XR_XIR_OK || value<body->parameter_count) return status==XR_XIR_OK?XR_XIR_BAD_TYPE:status;
@@ -73,9 +80,11 @@ static XrXirStatus borrow_return_value(const XrXirModule *m,uint32_t f,uint32_t 
         call->type!=body->result || call->args[1]!=1 || call->args[0]>=body->operand_count)
         return XR_XIR_BAD_TYPE;
     uint32_t target=(uint32_t)call->immediate;
-    if (m->declarations->functions[target].native_callable!=leaf ||
+    uint32_t native=m->declarations->functions[target].native_callable;
+    if ((*leaf && native!=*leaf) || !borrow_return_leaf(xr_native_entry(native),body->result==XR_XIR_I64) ||
         m->declarations->functions[target].module!=m->declarations->functions[f].module)
         return XR_XIR_BAD_TYPE;
+    *leaf=native;
     status=xir_native_callable_verify(m,target);if (status!=XR_XIR_OK) return status;
     uint32_t storage=body->operands[call->args[0]];
     status=borrow_return_alias(body,&storage,control);
@@ -97,11 +106,9 @@ XR_FUNC XrXirStatus xir_borrow_return_describe(const XrXirCompileContext *contex
     bool length=body->result==XR_XIR_I64;
     if (!length && (!result || result->element!=XR_XIR_U8 || result->parameter_span ||
         (result->kind!=XR_XIR_TYPE_SLICE && result->kind!=XR_XIR_TYPE_MUT_PTR))) return XR_XIR_OK;
-    uint32_t leaf=length?XR_NATIVE_CALLABLE_BUFFER_LENGTH:
-        result->kind==XR_XIR_TYPE_SLICE?XR_NATIVE_CALLABLE_BUFFER_AS_BYTES:XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR;
     if (!body->block_count || !body->blocks || !body->instructions ||
         (body->operand_count && !body->operands)) return XR_XIR_BAD_STRUCTURE;
-    bool returned=false;uint32_t progress=0;
+    bool returned=false;uint32_t progress=0,leaf=0;
     for (uint32_t i=0;i<body->instruction_count;++i) {
         XrXirStatus status=xir_receive_step(control,&progress);if (status!=XR_XIR_OK) return status;
         const XrXirInstruction *op=&body->instructions[i];
@@ -114,7 +121,7 @@ XR_FUNC XrXirStatus xir_borrow_return_describe(const XrXirCompileContext *contex
             break;
         }
         case XR_XIR_CALL:
-            status=borrow_return_value(m,f,body->parameter_count+i,leaf,control);break;
+            status=borrow_return_value(m,f,body->parameter_count+i,&leaf,control);break;
         case XR_XIR_VIEW_CLEANUP:
             /* Normalization may protect the future returned Slice. These
              * local scope ends neither mutate storage nor install a grant. */
@@ -122,11 +129,11 @@ XR_FUNC XrXirStatus xir_borrow_return_describe(const XrXirCompileContext *contex
                 op->args[0]>body->operand_count || op->args[1]>body->operand_count-op->args[0]) return XR_XIR_BAD_TYPE;
             for (uint32_t p=0;p<op->args[1] && status==XR_XIR_OK;++p) {
                 status=xir_receive_step(control,&progress);
-                if (status==XR_XIR_OK) status=borrow_return_value(m,f,body->operands[op->args[0]+p],leaf,control);
+                if (status==XR_XIR_OK) status=borrow_return_value(m,f,body->operands[op->args[0]+p],&leaf,control);
             }
             break;
         case XR_XIR_RETURN:
-            status=borrow_return_value(m,f,op->args[0],leaf,control);returned=true;break;
+            status=borrow_return_value(m,f,op->args[0],&leaf,control);returned=true;break;
         default:return XR_XIR_BAD_TYPE;
         }
         if (status!=XR_XIR_OK) return status;

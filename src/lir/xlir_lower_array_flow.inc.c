@@ -138,7 +138,8 @@ static void lower_buffer_pointer_inventory(LowerFunction *f, const XrXirInstruct
     Lower *c = f->owner;
     uint32_t receiver;
     if (!c->buffer_pointer ||
-        !lower_buffer_receiver_call(c, f->source, op, XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR, &receiver)) return;
+        !lower_buffer_receiver_call(c, f->source, op,
+            (XrNativeValue)(XR_NATIVE_VALUE_CLASS + (int)XR_NATIVE_DECLARATION_BUFFER_MUT_PTR), &receiver)) return;
     uint32_t root = lower_buffer_receiver_root(f->source, receiver);
     const XrXirInstruction *definition = lower_place_definition(f->source, root);
     if (definition && definition->op == XR_XIR_CELL_READ && f->cell_for[definition->args[0]] != UINT32_MAX)

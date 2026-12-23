@@ -107,7 +107,7 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
             if (instruction.op == XR_LIR_FAIL_RETURN &&
                 rbc_lir_aggregate_type(c->input, c->view.result)) return true;
             if (rbc_lir_owned_spawn(c, &instruction) ||
-                instruction.op == XR_LIR_CALL_NATIVE || instruction.op == XR_LIR_MEM_FENCE ||
+                instruction.op == XR_LIR_CALL_NATIVE ||
                 instruction.op == XR_LIR_TASK_LOCAL_POP ||
                 instruction.op == XR_LIR_PARALLEL_PLAN_LIMIT ||
                 rbc_lir_scalar_ref_call(c,&instruction)) return true;
@@ -898,15 +898,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.count = i->operand_count;
         if (access.count && !rbc_lir_value_arguments(c, i->operands, access.count, &access.first)) return false;
         break;
-    case XR_LIR_BUFFER_ALLOC: case XR_LIR_BUFFER_LENGTH: case XR_LIR_BUFFER_BORROW_PTR:
-        access.operation = i->op == XR_LIR_BUFFER_ALLOC ? XR_RBC_VALUE_BUFFER_ALLOC :
-            i->op == XR_LIR_BUFFER_LENGTH ? XR_RBC_VALUE_BUFFER_LENGTH : XR_RBC_VALUE_BUFFER_BORROW_PTR;
-        access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_BUFFER_RESIZE:
-        access.operation = XR_RBC_VALUE_BUFFER_RESIZE;
-        access.index = (uint32_t)i->bits;
-        break;
     case XR_LIR_BUFFER_PTR_READONLY:
         access.operation = XR_RBC_VALUE_BUFFER_PTR_READONLY;
         break;
@@ -920,11 +911,8 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = XR_RBC_VALUE_BUFFER_PTR_STORE;
         access.window = i->operands[2];
         break;
-    case XR_LIR_MEM_FENCE:
-        access.operation = XR_RBC_VALUE_MEM_FENCE;
-        break;
-    case XR_LIR_BUFFER_PTR_COPY: case XR_LIR_BUFFER_PTR_MOVE:
-        access.operation = i->op == XR_LIR_BUFFER_PTR_COPY ? XR_RBC_VALUE_BUFFER_PTR_COPY : XR_RBC_VALUE_BUFFER_PTR_MOVE;
+    case XR_LIR_BUFFER_PTR_COPY:
+        access.operation = XR_RBC_VALUE_BUFFER_PTR_COPY;
         access.window = i->operands[2];
         break;
     case XR_LIR_ARRAY_EQUAL:

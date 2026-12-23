@@ -101,21 +101,6 @@ static XrHirTypeId neighbour_type(HirTyper *t, XrHirDefId native, const char *na
     return found ? applied_type(t, found, NULL, 0) : 0;
 }
 
-static XrHirTypeId unit_callback(HirTyper *t) {
-    return xr_hir_pool_add(t->tree, (XrXirTypeNode){.kind = XR_XIR_TYPE_CALLABLE, .element = XR_XIR_NEVER,
-        .result = XR_XIR_UNIT, .flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED});
-}
-
-/* What a native function writes, seen from the module that names it. */
-static XrHirTypeId library_term(HirTyper *t, XrHirDefId native, XrNativeTypeTerm term) {
-    switch (term) {
-    case XR_NATIVE_TERM_BUFFER_REF: return neighbour_type(t, native, "Buffer");
-    case XR_NATIVE_TERM_PATH: return neighbour_type(t, native, "Path");
-    case XR_NATIVE_TERM_UNIT_CALLBACK: return unit_callback(t);
-    default: return term_type(t, 0, term);
-    }
-}
-
 static XrHirTypeId call_scoped_slice(HirTyper *t, XrHirId node, XrHirDefId native) {
     XrHirTypeId bytes = xr_hir_pool_of(t->tree, XR_XIR_TYPE_MUT_SLICE, scalar(XR_XIR_U8));
     XrHirTypeId start = xr_hir_pool_of(t->tree, XR_XIR_TYPE_MUT_PTR, scalar(XR_XIR_U8));
@@ -129,15 +114,7 @@ static XrHirTypeId call_scoped_slice(HirTyper *t, XrHirId node, XrHirDefId nativ
 
 static XrHirTypeId call_library(HirTyper *t, XrHirId node, XrHirDefId native) {
     const char *name = text_at(t, def_at(t, native)->name);
-    const XrNativeCallableDeclaration *known = xr_native_callable_by_name(name);
     XrHirTypeId string = scalar(XR_XIR_STRING);
-    if (known) {
-        HirListed listed = listed_native(known->member);
-        for (uint32_t i = 0; i < listed.count; ++i)
-            listed.types[i] = library_term(t, native, known->member->parameters[i].type);
-        (void)read_listed(t, node, &listed, 0);
-        return gives_plain(t, library_term(t, native, known->member->result));
-    }
     if (!strcmp(name, "withSliceMut"))
         return call_scoped_slice(t, node, native);
     if (!strcmp(name, "__taskLocalCurrent")) {

@@ -2033,13 +2033,6 @@ static XrRbcStatus rbc_value_return(const XrRbcModule *module, XrRbcStack *stack
     if (status!=XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status,source);
     return rbc_value_leave(stack,activation,&frame,failed,source);
 }
-static XrtManagedStatus rbc_value_buffer_binding(XrRbcStack *stack, uint32_t type, XrtBoundClass *binding) {
-    XrRbcValueClassResolver classes = {.stack=stack};
-    XrtManagedStatus status = rbc_value_class_binding(&classes, type, binding);
-    if (status == XRT_MANAGED_OK)
-        XRT_PROVEN(binding->ops->billing == stack->values->billing, "a Buffer class bills the running execution");
-    return status;
-}
 static XrRbcStatus rbc_value_string_replace(RbcValueActivation *activation,
     XrRbcValueAccess access, uint32_t source) {
     const XrtStringBacking *text = NULL, *search = NULL, *replacement = NULL;
@@ -3056,104 +3049,43 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (status==XRT_MANAGED_OK) { if (xrt_assert_check(xrt_exec_current(), (uint8_t)condition->bits,message,source)) return rbc_failure_pending; }
         break;
     }
-    case XR_RBC_VALUE_BUFFER_BORROW_PTR: {
-        const XrLirValueHome *from = rbc_value_home(activation->code, access.source);
-        const XrLirValueHome *to = rbc_value_home(activation->code, access.result);
-        const XrtManagedHeader *owner = NULL;
-        XrtBoundClass pointer = {0}, storage = {0};
-        status = rbc_value_buffer_binding(stack, from->type, &storage);
-        if (status == XRT_MANAGED_OK) status = rbc_value_buffer_binding(stack, to->type, &pointer);
-        if (status == XRT_MANAGED_OK)
-            status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), from, &owner);
-        XrtManagedHeader *made = NULL;
-        if (status == XRT_MANAGED_OK) status = xrt_buffer_storage_borrow_pointer(pointer, owner, storage, &made);
-        status = rbc_value_store_owner(activation, to->first_owner, status, made);
-        break;
-    }
-    case XR_RBC_VALUE_BUFFER_ALLOC: {
-        const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
-        XrtBoundClass binding = {0};
-        status = rbc_value_plan_set(module, stack);
-        if (status == XRT_MANAGED_OK) status = rbc_value_buffer_binding(stack, home->type, &binding);
-        if (status != XRT_MANAGED_OK) break;
-        int64_t length = xr_rbc_signed(rbc_value_register(stack, activation, access.source)->bits);
-        int64_t alignment = access.other ? xr_rbc_signed(rbc_value_register(stack, activation, access.other)->bits) : 0;
-        XrtManagedHeader *made = NULL;
-        status = xrt_buffer_storage_allocate(binding, access.index, length, alignment, &made);
-        status = rbc_value_store_owner(activation, home->first_owner, status, made);
-        break;
-    }
     case XR_RBC_VALUE_BUFFER_PTR_READONLY: case XR_RBC_VALUE_BUFFER_PTR_OFFSET:
     case XR_RBC_VALUE_BUFFER_PTR_LOAD: case XR_RBC_VALUE_BUFFER_PTR_STORE: {
         const XrLirValueHome *source = rbc_value_home(activation->code, access.source);
         const XrtManagedHeader *pointer = NULL;
-        XrtBoundClass binding = {0};
-        status = rbc_value_buffer_binding(stack, source->type, &binding);
-        if (status == XRT_MANAGED_OK)
-            status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), source, &pointer);
+        status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), source, &pointer);
         if (status != XRT_MANAGED_OK) break;
         int64_t offset = access.other ? xr_rbc_signed(rbc_value_register(stack, activation, access.other)->bits) : 0;
         if (access.operation == XR_RBC_VALUE_BUFFER_PTR_LOAD) {
             uint8_t value;
-            status = xrt_buffer_pointer_load(pointer, binding, offset, &value);
+            status = xrt_buffer_pointer_load(pointer, offset, &value);
             if (status == XRT_MANAGED_OK) rbc_value_register(stack, activation, access.result)->bits = value;
         } else if (access.operation == XR_RBC_VALUE_BUFFER_PTR_STORE) {
             uint64_t value = rbc_value_register(stack, activation, access.window)->bits;
-            status = value <= UINT8_MAX ? xrt_buffer_pointer_store(pointer, binding,
-                offset, (uint8_t)value) : XRT_MANAGED_ARGUMENT;
+            status = value <= UINT8_MAX ? xrt_buffer_pointer_store(pointer, offset, (uint8_t)value) : XRT_MANAGED_ARGUMENT;
         } else {
             const XrLirValueHome *result = rbc_value_home(activation->code, access.result);
             XrtManagedHeader *made = NULL;
             if (access.operation == XR_RBC_VALUE_BUFFER_PTR_READONLY) {
+                XrRbcValueClassResolver classes = {.stack=stack};
                 XrtBoundClass readonly = {0};
-                status = rbc_value_buffer_binding(stack, result->type, &readonly);
-                if (status == XRT_MANAGED_OK) status = xrt_buffer_pointer_readonly(readonly, pointer, binding, &made);
-            } else status = xrt_buffer_pointer_offset(binding, pointer, offset, &made);
+                status = rbc_value_class_binding(&classes, result->type, &readonly);
+                if (status == XRT_MANAGED_OK) status = xrt_buffer_pointer_readonly(readonly, pointer, &made);
+            } else status = xrt_buffer_pointer_offset(pointer, offset, &made);
             status = rbc_value_store_owner(activation, result->first_owner, status, made);
         }
         break;
     }
-    case XR_RBC_VALUE_MEM_FENCE:
-        xrt_native_mem_fence(xr_rbc_signed(rbc_value_register(stack, activation, access.source)->bits));
-        break;
-    case XR_RBC_VALUE_BUFFER_PTR_COPY: case XR_RBC_VALUE_BUFFER_PTR_MOVE: {
-        const XrLirValueHome *destination = rbc_value_home(activation->code, access.source);
-        const XrLirValueHome *source = rbc_value_home(activation->code, access.other);
-        XrtBoundClass to = {0}, from = {0};
+    case XR_RBC_VALUE_BUFFER_PTR_COPY: {
         const XrtManagedHeader *writer = NULL, *reader = NULL;
-        status = rbc_value_buffer_binding(stack, destination->type, &to);
-        if (status == XRT_MANAGED_OK) status = rbc_value_buffer_binding(stack, source->type, &from);
+        status = rbc_value_borrow_header(rbc_value_origin(activation, access.source),
+            rbc_value_home(activation->code, access.source), &writer);
         if (status == XRT_MANAGED_OK)
-            status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), destination, &writer);
+            status = rbc_value_borrow_header(rbc_value_origin(activation, access.other),
+                rbc_value_home(activation->code, access.other), &reader);
         if (status == XRT_MANAGED_OK)
-            status = rbc_value_borrow_header(rbc_value_origin(activation, access.other), source, &reader);
-        if (status == XRT_MANAGED_OK) {
-            int64_t length = xr_rbc_signed(rbc_value_register(stack, activation, access.window)->bits);
-            status = xrt_buffer_pointer_copy(writer, to, reader, from, length,
-                access.operation == XR_RBC_VALUE_BUFFER_PTR_MOVE);
-        }
-        break;
-    }
-    case XR_RBC_VALUE_BUFFER_LENGTH: case XR_RBC_VALUE_BUFFER_RESIZE: {
-        const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
-        const XrtManagedHeader *owner = NULL;
-        XrtBoundClass binding = {0};
-        status = rbc_value_buffer_binding(stack, home->type, &binding);
-        if (status == XRT_MANAGED_OK)
-            status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), home, &owner);
-        if (status != XRT_MANAGED_OK) break;
-        uint64_t result = 0;
-        if (access.operation == XR_RBC_VALUE_BUFFER_LENGTH) {
-            int64_t length = 0;
-            status = xrt_buffer_storage_length(owner, binding, &length);
-            result = (uint64_t)length;
-        } else {
-            int64_t length = xr_rbc_signed(rbc_value_register(stack, activation, access.other)->bits);
-            bool resized = false;
-            status = xrt_buffer_storage_resize(owner, binding, length, &resized);
-            result = resized;
-        }
-        if (status == XRT_MANAGED_OK) rbc_value_register(stack, activation, access.result)->bits = result;
+            status = xrt_buffer_pointer_copy(writer, reader,
+                xr_rbc_signed(rbc_value_register(stack, activation, access.window)->bits), false);
         break;
     }
     case XR_RBC_VALUE_PROTECTED_SLOT_READ: {

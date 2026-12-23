@@ -3724,6 +3724,14 @@ static bool source_package_c_declaration(SourceContext *ctx, AstNode *node, XrXi
     return true;
 }
 
+/* Whether the result of a declaration borrows from the parameter that its registry entry names. */
+static bool source_native_lender(SourceContext *ctx, const FunctionDeclNode *decl, const XrNativeEntry *entry) {
+    if (!entry->lender) return !decl->borrow_origin_count;
+    return decl->borrow_origin_count == 1 && decl->borrow_origins &&
+        decl->borrow_origins[0].kind == AST_BORROW_ORIGIN_PARAM_NAME && entry->lender <= (uint32_t)decl->param_count &&
+        source_text_same(ctx, NULL, decl->borrow_origins[0].name, decl->params[entry->lender - 1]->name);
+}
+
 /* The generated registry already holds every declaration of the library. */
 static bool source_native_declaration(SourceContext *ctx, AstNode *node, XrXirFunctionIdentity *identity) {
     const FunctionDeclNode *decl = &node->as.function_decl;
@@ -3738,14 +3746,14 @@ static bool source_native_declaration(SourceContext *ctx, AstNode *node, XrXirFu
     identity->native_callable = xr_native_entry_declaration(module->name, module->name_length, decl->name);
     if (!xir_native_suspends(identity->native_callable)) identity->promises |= XR_XIR_FUNCTION_NO_SUSPEND;
     const XrNativeEntry *entry = xr_native_entry(identity->native_callable);
-    return (entry && entry->flags == decl->native->native_flags &&
+    return (entry && entry->flags == decl->native->native_flags && source_native_lender(ctx, decl, entry) &&
         source_text_same(ctx, node, decl->native->str_arg, entry->symbol)) || source_fail(ctx, node, XR_XIR_BAD_TYPE,
         "@native declaration differs from the generated native registry");
 }
 
 static bool declare_function(SourceContext *ctx, AstNode *node, uint32_t index) {
     FunctionDeclNode *decl = &node->as.function_decl;
-    if (decl->type_param_count < 0 || decl->type_param_count > 65536 || decl->borrow_origin_count ||
+    if (decl->type_param_count < 0 || decl->type_param_count > 65536 || (decl->borrow_origin_count && !decl->native) ||
         (!decl->is_extern && !decl->body) || decl->param_count > 65536 || decl->param_count < 0)
         return source_fail_feature(ctx, node, XR_XIR_BAD_STRUCTURE, "this function declaration syntax");
     XrXirFunctionIdentity identity = {.module = ctx->module, .exported = node->is_exported};
@@ -3974,13 +3982,6 @@ static bool collect_declarations(SourceContext *ctx) {
     capacity+=count;
     if (count>UINT32_MAX-capacity) return source_fail(ctx,NULL,XR_XIR_OVERFLOW,"string producer capacity overflow");
     capacity+=count;
-    for (uint32_t m=0;m<count;++m) {
-        if (!(m%64u) && !source_request_poll(ctx,NULL)) return false;
-        if (!source_mem_module(ctx,m) || source_owned_checked(&ctx->graph->specs[m])) continue;
-        uint32_t natives=(uint32_t)(sizeof(source_mem_callables)/sizeof(*source_mem_callables));
-        if (natives>UINT32_MAX-capacity) return source_fail(ctx,NULL,XR_XIR_OVERFLOW,"memory callable capacity overflow");
-        capacity+=natives;
-    }
     if (!ctx->core_factory && capacity <= UINT32_MAX - 15) capacity += 15;
     if (readers>UINT32_MAX-capacity) return source_fail(ctx,NULL,XR_XIR_BUDGET,"binding reader capacity exhausted");
     capacity+=readers;
@@ -4064,7 +4065,7 @@ static bool collect_declarations(SourceContext *ctx) {
         for (SourceName *p = ctx->names[m]; p; p = p->next)
             if (p->kind == SOURCE_IMPORT && !source_import_selectors(ctx,p)) return false;
     }
-    return source_mem_declare(ctx);
+    return true;
 }
 static bool source_parameter_promise(SourceContext *ctx, uint32_t function, uint32_t parameter) {
     SourceFunction *body = &ctx->bodies[function];

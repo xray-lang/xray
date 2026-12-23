@@ -35,13 +35,29 @@ static inline bool xir_native_suspends(uint32_t id) {
     return entry && (entry->flags & XR_NATIVE_ENTRY_SUSPENDS);
 }
 
+/* The declaration behind a callee, or NULL when it is not one of the registry. */
+static inline const XrNativeEntry *xir_native_callee(const XrXirModule *module, int64_t function) {
+    return function >= 0 && (uint64_t)function < module->function_count && module->declarations &&
+        module->declarations->functions ? xr_native_entry(module->declarations->functions[function].native_callable) : NULL;
+}
+/* A mutable view exists only for the callback of a scope that the compiler checks. */
+static inline bool xir_native_opens_window(const XrNativeEntry *entry) {
+    return entry && entry->result == XR_NATIVE_VALUE_MUT_BYTE_VIEW;
+}
+static inline bool xir_native_makes_storage(const XrNativeEntry *entry) {
+    return entry && xr_native_value_storage(entry->result) == XR_NATIVE_DECLARATION_BUFFER_STORAGE;
+}
+
+static inline bool xir_native_bytes_are(const XrXirTypes *types, XrXirType type, uint32_t kind) {
+    const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    return node && node->kind == kind && node->element == XR_XIR_U8 && !node->parameter_span;
+}
 /* A pointer into bytes shares the numbering of the native classes. */
 static inline bool xir_native_storage_is(const XrXirTypes *types, uint32_t storage, XrXirType type) {
-    if (storage != XR_NATIVE_DECLARATION_BUFFER_PTR && storage != XR_NATIVE_DECLARATION_BUFFER_MUT_PTR)
-        return xir_native_nominal_identity(types, type, storage);
-    const XrXirTypeNode *node = xr_xir_type_node(types, type);
-    return node && node->element == XR_XIR_U8 && node->kind ==
-        (storage == XR_NATIVE_DECLARATION_BUFFER_PTR ? XR_XIR_TYPE_PTR : XR_XIR_TYPE_MUT_PTR);
+    if (storage == XR_NATIVE_DECLARATION_BUFFER_STORAGE) return type == XR_XIR_BUFFER_STORAGE;
+    if (storage == XR_NATIVE_DECLARATION_BUFFER_PTR) return xir_native_bytes_are(types, type, XR_XIR_TYPE_PTR);
+    if (storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR) return xir_native_bytes_are(types, type, XR_XIR_TYPE_MUT_PTR);
+    return xir_native_nominal_identity(types, type, storage);
 }
 static inline bool xir_native_handler_is(const XrXirTypes *types, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(types, type);
@@ -52,6 +68,9 @@ static inline bool xir_native_value_is(const XrXirTypes *types, XrNativeValue va
     const uint32_t storage = xr_native_value_storage(value);
     if (storage) return xir_native_storage_is(types, storage, type);
     if (value == XR_NATIVE_VALUE_HANDLER) return xir_native_handler_is(types, type);
+    if (value == XR_NATIVE_VALUE_BYTE_VIEW) return xir_native_bytes_are(types, type, XR_XIR_TYPE_SLICE);
+    if (value == XR_NATIVE_VALUE_MUT_BYTE_VIEW) return xir_native_bytes_are(types, type, XR_XIR_TYPE_MUT_SLICE);
+    if (value == XR_NATIVE_VALUE_BUFFER_REF) return xir_mem_buffer_ref(types, type);
     if (value > XR_NATIVE_VALUE_STRING)
         return xr_xir_type_is_array(types, type) && xr_xir_array_element(types, type) ==
             (value == XR_NATIVE_VALUE_BYTES ? XR_XIR_U8 : value == XR_NATIVE_VALUE_STRINGS ? XR_XIR_STRING :
@@ -87,7 +106,6 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
     if (entry) return xir_native_entry_types(entry, types, parameters, count, result, error);
     const XrNativeCallableDeclaration *canonical=xr_native_callable_by_id(id);
     if(xir_task_aggregate_native(id))return xir_task_aggregate_signature(id,types,parameters,count,result,error);
-    if (xir_mem_native_id(id)) return xir_mem_native_signature(id,types,parameters,count,result,error);
     if (id==XR_NATIVE_CALLABLE_STRING_FROM_UTF8_LOSSY) {
         const XrXirTypeNode *bytes=count==1 && parameters ? xr_xir_type_node(types,parameters[0]) : NULL;
         return canonical && canonical->owner && canonical->owner->id==XR_NATIVE_DECLARATION_STRING &&
@@ -134,11 +152,9 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
     const XrNativeEntry *entry = xr_native_entry(id->native_callable);
     if (entry && !xir_native_entry_declared(module, index, entry)) return XR_XIR_BAD_TYPE;
     const XrXirFunction *function=&module->functions[index];
-    if (xir_mem_native_id(id->native_callable) && !xir_buffer_storage_scope(module->declarations,index))
-        return XR_XIR_BAD_TYPE;
-    if (id->native_callable==XR_NATIVE_CALLABLE_BUFFER_SLICE_MUT_BEGIN &&
-        (function->parameter_count!=3 || !function->parameters ||
-            !xir_mem_buffer_ref_scope(module,index,function->parameters[2]))) return XR_XIR_BAD_TYPE;
+    for (uint32_t p = 0; entry && p < entry->parameter_count; ++p)
+        if (entry->parameters[p] == XR_NATIVE_VALUE_BUFFER_REF && (p >= function->parameter_count || !function->parameters ||
+            !xir_mem_buffer_ref_scope(module, index, function->parameters[p]))) return XR_XIR_BAD_TYPE;
     if (!xir_native_callable_identity(id) ||
         (module->generics && (module->generics[index].parameter_count || module->generics[index].argument_count)) || function->blocks ||
         function->block_count || function->instructions || function->instruction_count ||

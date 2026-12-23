@@ -44,9 +44,8 @@ static XrXirStatus view_access_buffer_source(ViewAccess *a,uint32_t value,uint32
         const XrXirBlock *normal=a->body->blocks+producer->targets[0];
         if(!normal->count || normal->first!=instruction)return XR_XIR_BAD_STRUCTURE;
     }
-    if((producer->op==XR_XIR_CALL || producer->op==XR_XIR_INVOKE) && producer->immediate>=0 &&
-        (uint64_t)producer->immediate<c->module->function_count &&
-        c->module->declarations->functions[producer->immediate].native_callable==XR_NATIVE_CALLABLE_BUFFER_SLICE_MUT_BEGIN) {
+    if((producer->op==XR_XIR_CALL || producer->op==XR_XIR_INVOKE) &&
+        xir_native_opens_window(xir_native_callee(c->module,producer->immediate))) {
         uint32_t site=(uint32_t)(producer-a->body->instructions);bool scoped=false;
         XrXirStatus status=xir_compile_buffer_scoped_site(c->context,
             (XirEffectInput){c->module,c->construction,a->cells?a->cells->control:NULL},a->function,site,&scoped);
@@ -60,8 +59,8 @@ static XrXirStatus view_access_buffer_source(ViewAccess *a,uint32_t value,uint32
     const XrXirBorrowReturn *row=xir_borrow_return_find(c->construction,(uint32_t)op->immediate);
     uint32_t argument=a->body->operands[op->args[0]];
     if (!row) {
-        uint32_t leaf=c->module->declarations->functions[op->immediate].native_callable;
-        if (leaf!=XR_NATIVE_CALLABLE_BUFFER_AS_BYTES && leaf!=XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR) return XR_XIR_OK;
+        const XrNativeEntry *leaf=xir_native_callee(c->module,op->immediate);
+        if (!leaf || leaf->lender!=1) return XR_XIR_OK;
         XrXirStatus verified=xir_native_callable_verify(c->module,(uint32_t)op->immediate);
         if (verified!=XR_XIR_OK) return verified;
         row=xir_borrow_return_find(c->construction,a->function);
@@ -71,7 +70,7 @@ static XrXirStatus view_access_buffer_source(ViewAccess *a,uint32_t value,uint32
             if (xr_xir_operand_type(a->body,argument)!=XR_XIR_BUFFER_STORAGE) return XR_XIR_BAD_TYPE;
             *receiver=argument;*known=true;return XR_XIR_OK;
         }
-        if (leaf!=row->native_callable) return XR_XIR_OK;
+        if (leaf!=xr_native_entry(row->native_callable)) return XR_XIR_OK;
         if (argument<a->body->parameter_count) return XR_XIR_OK;
         const XrXirInstruction *field=&a->body->instructions[argument-a->body->parameter_count];
         if (field->op!=XR_XIR_CLASS_GET || field->immediate!=row->field || field->type!=XR_XIR_BUFFER_STORAGE)
@@ -116,9 +115,8 @@ static XrXirStatus view_access_buffer_pointer_binding(ViewAccess *a,uint32_t val
 static XrXirStatus view_access_buffer_scope(ViewAccess *a,uint32_t *cell,bool *scoped) {
     *scoped=false;const XrXirInstruction *op=a->body->instructions+a->instruction;
     ViewRootCheck *c=&a->resolver->check;
-    if((op->op!=XR_XIR_CALL && op->op!=XR_XIR_INVOKE) || op->immediate<0 ||
-        (uint64_t)op->immediate>=c->module->function_count ||
-        c->module->declarations->functions[op->immediate].native_callable!=XR_NATIVE_CALLABLE_BUFFER_SLICE_MUT_BEGIN)return XR_XIR_OK;
+    if((op->op!=XR_XIR_CALL && op->op!=XR_XIR_INVOKE) ||
+        !xir_native_opens_window(xir_native_callee(c->module,op->immediate)))return XR_XIR_OK;
     bool site=false;XrXirStatus status=xir_compile_buffer_scoped_site(c->context,
         (XirEffectInput){c->module,c->construction,a->cells?a->cells->control:NULL},a->function,a->instruction,&site);
     if(status!=XR_XIR_OK)return status;
@@ -483,12 +481,8 @@ static XrXirStatus view_access_constructor(ViewAccess *a,uint32_t value) {
         if (!stable && xr_xir_operand_type(a->body,receiver)==XR_XIR_BUFFER_STORAGE) {
             const XrXirInstruction *producer=&a->body->instructions[receiver-a->body->parameter_count];
             const XrXirModule *module=a->resolver->check.module;
-            if (producer->op==XR_XIR_CALL && producer->immediate>=0 && (uint64_t)producer->immediate<module->function_count) {
-                uint32_t leaf=module->declarations->functions[producer->immediate].native_callable;
-                if (leaf==XR_NATIVE_CALLABLE_BUFFER_ALLOCATE || leaf==XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ZEROED ||
-                    leaf==XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ALIGNED) {
-                    status=xir_native_callable_verify(module,(uint32_t)producer->immediate);stable=status==XR_XIR_OK;
-                }
+            if (producer->op==XR_XIR_CALL && xir_native_makes_storage(xir_native_callee(module,producer->immediate))) {
+                status=xir_native_callable_verify(module,(uint32_t)producer->immediate);stable=status==XR_XIR_OK;
             }
         }
         if (!stable) status=view_access_class_body(a,receiver,&stable);
@@ -925,7 +919,7 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
         XrXirStatus status=xir_borrow_return_describe(a->resolver->check.context,a->resolver->check.module,
             (uint32_t)op->immediate,&row,&present,a->cells?a->cells->control:NULL);
         if (status!=XR_XIR_OK) return status;
-        receiver_read=present || row.native_callable==XR_NATIVE_CALLABLE_BUFFER_LENGTH;
+        receiver_read=present || row.native_callable;
     }
     if (op->op==XR_XIR_CALL_DEFAULT || op->op==XR_XIR_INVOKE_DEFAULT) {
         if (!a->cells || !a->cells->effects || view_flags_at(types,flags,op->type))

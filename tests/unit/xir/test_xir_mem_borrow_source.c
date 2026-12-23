@@ -146,6 +146,7 @@ static void caller_controls(const XrXirCompileContext *context,const char *stdli
         xr_compile_session_free(session);
     }
 }
+#include "shared/xnative_registry.h"
 #include "xir_mem_borrow_library_cases.h"
 int main(int argc,char **argv) {
     CHECK(argc==2);char stdlib[2048];

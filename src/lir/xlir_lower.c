@@ -2602,7 +2602,7 @@ static bool lower_buffer_scoped_admit(Lower *, const XrXirFunction *, const XrXi
 /* Checked certifies the direct receiver-to-storage return. Keep its natural
  * Slice in the caller's ownership plan instead of a second return keeper. */
 static const XrXirBorrowReturn *lower_buffer_receiver_call(const Lower *c, const XrXirFunction *f,
-    const XrXirInstruction *op, uint32_t callable, uint32_t *receiver) {
+    const XrXirInstruction *op, XrNativeValue lent, uint32_t *receiver) {
     uint32_t target;
     if (op->op == XR_XIR_CALL) {
         if (op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count ||
@@ -2618,7 +2618,7 @@ static const XrXirBorrowReturn *lower_buffer_receiver_call(const Lower *c, const
     } else return NULL;
     const XrXirConstruction *construction = xr_xir_compile_artifact_construction(c->request->closed);
     const XrXirBorrowReturn *row = xir_borrow_return_find(construction, target);
-    if (!row || row->native_callable != callable || row->receiver || row->field)
+    if (!row || xr_native_entry(row->native_callable)->result != lent || row->receiver || row->field)
         return NULL;
     XrXirType type = xr_xir_operand_type(f, *receiver);
     const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
@@ -2730,7 +2730,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (lower_buffer_pointer_operation(op->op)) return lower_buffer_pointer_admit(c, f, op);
     if (lower_buffer_scoped_call(c, op)) return lower_buffer_scoped_admit(c, f, op);
     uint32_t buffer_receiver;
-    if (lower_buffer_receiver_call(c, f, op, XR_NATIVE_CALLABLE_BUFFER_AS_BYTES, &buffer_receiver))
+    if (lower_buffer_receiver_call(c, f, op, XR_NATIVE_VALUE_BYTE_VIEW, &buffer_receiver))
         return lower_buffer_bytes_admit(c, xr_xir_operand_type(f, buffer_receiver), op->type);
     if (op->op == XR_XIR_JSON_VALUE_INJECT) {
         XrXirType input = xr_xir_operand_type(f, op->args[0]);
@@ -2761,7 +2761,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
          * imported by the module that defines the base class. */
         const LowerClassCall *method = lower_class_call(c,c->function,c->instruction + 1);
         if (!method) return lower_unsupported(c,xr_xir_op_name(op->op));
-        if (lower_buffer_receiver_call(c, f, op + 1, XR_NATIVE_CALLABLE_BUFFER_AS_BYTES, &buffer_receiver))
+        if (lower_buffer_receiver_call(c, f, op + 1, XR_NATIVE_VALUE_BYTE_VIEW, &buffer_receiver))
             return lower_buffer_bytes_admit(c, xr_xir_operand_type(f, buffer_receiver), op[1].type);
         bool invoke = op[1].op == XR_XIR_INVOKE_INDIRECT;
         if (!lower_receive_type(c,xr_xir_operand_type(f,method->receiver)) ||
@@ -3139,18 +3139,8 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     return true;
 }
 
-static uint32_t lower_mem_native(const Lower *c, uint32_t function) {
-    const XrXirModule *source = c->source;
-    uint32_t id = source->declarations->functions[function].native_callable;
-    return ((id >= XR_NATIVE_CALLABLE_BUFFER_ALLOCATE && id <= XR_NATIVE_CALLABLE_BUFFER_LENGTH) ||
-        id == XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR || id == XR_NATIVE_CALLABLE_BUFFER_RESIZE ||
-        id == XR_NATIVE_CALLABLE_MEM_MOVE || id == XR_NATIVE_CALLABLE_MEM_FENCE) &&
-        xir_native_callable_verify(source, function) == XR_XIR_OK ? id : 0;
-}
-
 static bool lower_buffer_scoped_call(const Lower *c, const XrXirInstruction *op) {
-    return op->op == XR_XIR_CALL && op->immediate >= 0 && (uint64_t)op->immediate < c->source->function_count &&
-        c->source->declarations->functions[op->immediate].native_callable == XR_NATIVE_CALLABLE_BUFFER_SLICE_MUT_BEGIN;
+    return op->op == XR_XIR_CALL && xir_native_opens_window(xir_native_callee(c->source, op->immediate));
 }
 
 static bool lower_buffer_scoped_admit(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
@@ -3304,8 +3294,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             c->strict_utf8 = true;
             return true;
         }
-        return lower_package_c_i64(c, function) || lower_mem_native(c, function) ||
-            lower_native_entry(c, function) ||
+        return lower_package_c_i64(c, function) || lower_native_entry(c, function) ||
             lower_unsupported(c, "function without a scalar body");
     }
     if (!lower_byte_lengths(c, f) || !lower_optional_errors(c,f) || !lower_catch_errors(c,f)) return false;
@@ -6416,41 +6405,7 @@ static bool lower_strict_utf8_body(Lower *c, uint32_t index) {
         lower_build(c, xr_lir_set_terminator(c->module, failure, &thrown));
 }
 
-static bool lower_mem_body(Lower *c, uint32_t index, uint32_t id) {
-    XrLirFunction function = c->functions[index];
-    XrLirBlock block = {0};
-    XrLirValue arguments[3] = {{0}}, result = {0};
-    XrLirOp operation;
-    switch (id) {
-    case XR_NATIVE_CALLABLE_BUFFER_LENGTH: operation = XR_LIR_BUFFER_LENGTH; break;
-    case XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR: operation = XR_LIR_BUFFER_BORROW_PTR; break;
-    case XR_NATIVE_CALLABLE_BUFFER_RESIZE: operation = XR_LIR_BUFFER_RESIZE; break;
-    case XR_NATIVE_CALLABLE_MEM_MOVE: operation = XR_LIR_BUFFER_PTR_MOVE; break;
-    case XR_NATIVE_CALLABLE_MEM_FENCE: operation = XR_LIR_MEM_FENCE; break;
-    default: operation = XR_LIR_BUFFER_ALLOC; break;
-    }
-    const XrXirFunction *body = &c->source->functions[index];
-    const bool effect = body->result == XR_XIR_UNIT;
-    const uint32_t count = body->parameter_count;
-    const XrLirInstruction call = {.op=operation,.type=lower_type(c, body->result),
-        .operands=arguments,.operand_count=count,.bits=effect ? 0 : id,.source=lower_source(c)};
-    const XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,
-        .operands=effect ? NULL : &result,.operand_count=effect ? 0u : 1u};
-    if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
-        !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) ||
-        !lower_build(c, xr_lir_set_entry(c->module, function, block))) return false;
-    for (uint32_t n = 0; n < count; ++n)
-        if (!lower_build(c, xr_lir_function_parameter(c->module, function, n, &arguments[n]))) return false;
-    return lower_build(c, effect ? xr_lir_emit_effect(c->module, block, &call) :
-        xr_lir_emit_value(c->module, block, &call, &result)) &&
-        (!xr_lir_internal_suspend_point(operation) ||
-            lower_synthetic_status(c, function, &block, call.type, &result, call.source)) &&
-        lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
-}
-
 static bool lower_host_function(Lower *c, uint32_t index) {
-    uint32_t memory = lower_mem_native(c, index);
-    if (memory) return lower_mem_body(c, index, memory);
     if (xir_strict_utf8_callable(c->source, index)) return lower_strict_utf8_body(c, index);
     return lower_native_entry(c, index) || lower_unsupported(c, "unregistered host leaf");
 }

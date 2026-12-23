@@ -31,7 +31,7 @@ XR_FUNC uint32_t xr_native_entry_declaration(const char *module, size_t module_l
 }
 
 static bool native_entry_callable(const XrNativeEntry *entry) {
-    return !(entry->flags & (XR_NATIVE_ENTRY_TARGET | XR_NATIVE_ENTRY_UNIMPLEMENTED));
+    return !(entry->flags & (XR_NATIVE_ENTRY_TARGET | XR_NATIVE_ENTRY_UNIMPLEMENTED | XR_NATIVE_ENTRY_BUILTIN));
 }
 
 XR_FUNC bool xr_native_entry_direct(const XrNativeEntry *entry) {

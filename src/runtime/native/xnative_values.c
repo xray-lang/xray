@@ -1117,115 +1117,50 @@ static XrtBoundClass native_bound_class(XrtExec *exec, const XrtValueImage *imag
     return binding;
 }
 
-static XrtManagedHeader *native_buffer_made(XrtManagedStatus status, XrtManagedHeader *made, uint32_t source) {
+XRAY_API XrtManagedHeader *xrt_native_buffer_pointer_readonly(const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *pointer, uint32_t source) {
+    XrtExec *exec = xrt_exec_current();
+    XrtManagedHeader *made = NULL;
+    XrtManagedStatus status = xrt_buffer_pointer_readonly(native_class(exec, image, type, source), pointer, &made);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
+    return made;
+}
+
+XRAY_API XrtManagedHeader *xrt_native_buffer_pointer_offset(const XrtManagedHeader *pointer, int64_t offset,
+    uint32_t source) {
+    XrtManagedHeader *made = NULL;
+    XrtManagedStatus status = xrt_buffer_pointer_offset(pointer, offset, &made);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     return made;
 }
 
-XRAY_API XrtManagedHeader *xrt_native_buffer_storage_allocate(const XrtValueImage *image, uint32_t type,
-    uint32_t callable, int64_t length, int64_t alignment, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    XrtBoundClass binding = native_class(exec, image, type, source);
-    XrtManagedHeader *made = NULL;
-    XrtManagedStatus status = xrt_buffer_storage_allocate(binding, callable, length, alignment, &made);
-    return native_buffer_made(status, made, source);
-}
-
-XRAY_API XrtManagedHeader *xrt_native_buffer_storage_borrow_pointer(const XrtValueImage *image, uint32_t pointer_type,
-    const XrtManagedHeader *owner, uint32_t storage_type, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    XrtBoundClass source_storage = native_bound_class(exec, image, storage_type, source);
-    XrtBoundClass pointer = native_class(exec, image, pointer_type, source);
-    XrtManagedHeader *made = NULL;
-    XrtManagedStatus status = xrt_buffer_storage_borrow_pointer(pointer, owner, source_storage, &made);
-    return native_buffer_made(status, made, source);
-}
-
-XRAY_API XrtManagedHeader *xrt_native_buffer_pointer_readonly(const XrtValueImage *image, uint32_t type,
-    const XrtManagedHeader *owner, uint32_t source_type, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    XrtBoundClass input = native_bound_class(exec, image, source_type, source);
-    XrtBoundClass output = native_class(exec, image, type, source);
-    XrtManagedHeader *made = NULL;
-    XrtManagedStatus status = xrt_buffer_pointer_readonly(output, owner, input, &made);
-    return native_buffer_made(status, made, source);
-}
-
-XRAY_API XrtManagedHeader *xrt_native_buffer_pointer_offset(const XrtValueImage *image, uint32_t type,
-    const XrtManagedHeader *owner, int64_t offset, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    XrtBoundClass binding = native_bound_class(exec, image, type, source);
-    XrtManagedHeader *made = NULL;
-    XrtManagedStatus status = xrt_buffer_pointer_offset(binding, owner, offset, &made);
-    return native_buffer_made(status, made, source);
-}
-
-XRAY_API uint8_t xrt_native_buffer_pointer_load(const XrtValueImage *image, uint32_t type,
-    const XrtManagedHeader *owner, int64_t offset, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    XrtBoundClass binding = native_bound_class(exec, image, type, source);
+XRAY_API uint8_t xrt_native_buffer_pointer_load(const XrtManagedHeader *pointer, int64_t offset, uint32_t source) {
     uint8_t value = 0;
-    XrtManagedStatus status = xrt_buffer_pointer_load(owner, binding, offset, &value);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
+    XrtManagedStatus status = xrt_buffer_pointer_load(pointer, offset, &value);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     return value;
 }
 
-XRAY_API void xrt_native_buffer_pointer_store(const XrtValueImage *image, uint32_t type,
-    const XrtManagedHeader *owner, int64_t offset, uint8_t value, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    XrtBoundClass binding = native_bound_class(exec, image, type, source);
-    XrtManagedStatus status = xrt_buffer_pointer_store(owner, binding, offset, value);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
+XRAY_API void xrt_native_buffer_pointer_store(const XrtManagedHeader *pointer, int64_t offset, uint8_t value,
+    uint32_t source) {
+    XrtManagedStatus status = xrt_buffer_pointer_store(pointer, offset, value);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
 }
 
-XRAY_API void xrt_native_buffer_pointer_copy(const XrtValueImage *image, uint32_t destination_type,
-    const XrtManagedHeader *destination, uint32_t source_type, const XrtManagedHeader *source_pointer,
-    int64_t length, bool overlapping, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    XrtBoundClass to = native_bound_class(exec, image, destination_type, source);
-    XrtBoundClass from = native_bound_class(exec, image, source_type, source);
-    XrtManagedStatus status = xrt_buffer_pointer_copy(destination, to, source_pointer, from, length, overlapping);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
+XRAY_API void xrt_native_buffer_pointer_copy(const XrtManagedHeader *destination,
+    const XrtManagedHeader *source_pointer, int64_t length, uint32_t source) {
+    XrtManagedStatus status = xrt_buffer_pointer_copy(destination, source_pointer, length, false);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
 }
 
-XRAY_API XrtManagedStatus xrt_native_buffer_readonly_window(const XrtValueImage *image, const XrtInlineValueHome *home,
-    const XrtManagedHeader *owner, uint32_t storage_type, uint32_t source) {
-    (void)source;
-    XrtBoundClass storage = {0};
-    XrtManagedStatus status = native_class_bound_lookup(xrt_value_root_active(), image, storage_type, &storage);
-    return status == XRT_MANAGED_OK ? xrt_buffer_storage_readonly_window(home, owner, storage) : status;
+XRAY_API XrtManagedStatus xrt_native_buffer_readonly_window(const XrtInlineValueHome *home,
+    const XrtManagedHeader *owner) {
+    return xrt_buffer_storage_readonly_window(home, owner);
 }
 
-XRAY_API XrtManagedStatus xrt_native_buffer_mutable_window(const XrtValueImage *image, const XrtInlineValueHome *home,
-    const XrtManagedHeader *owner, uint32_t storage_type, const XrtManagedHeader *pointer, uint32_t pointer_type,
-    int64_t length, uint32_t source) {
-    (void)source;
-    XrtBoundClass storage = {0}, ptr = {0};
-    XrtValueRoot *root = xrt_value_root_active();
-    XrtManagedStatus status = native_class_bound_lookup(root, image, storage_type, &storage);
-    if (status == XRT_MANAGED_OK) status = native_class_bound_lookup(root, image, pointer_type, &ptr);
-    if (status != XRT_MANAGED_OK) return status;
-    return xrt_buffer_storage_mutable_window(home, owner, storage, pointer, ptr, length);
-}
-
-XRAY_API int64_t xrt_native_buffer_storage_length(const XrtValueImage *image, uint32_t type,
-    const XrtManagedHeader *owner, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    XrtBoundClass binding = native_bound_class(exec, image, type, source);
-    int64_t length = 0;
-    XrtManagedStatus status = xrt_buffer_storage_length(owner, binding, &length);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
-    return length;
-}
-
-XRAY_API uint8_t xrt_native_buffer_storage_resize(const XrtValueImage *image, uint32_t type,
-    const XrtManagedHeader *owner, int64_t length, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    XrtBoundClass binding = native_bound_class(exec, image, type, source);
-    bool resized = false;
-    XrtManagedStatus status = xrt_buffer_storage_resize(owner, binding, length, &resized);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
-    return resized;
+XRAY_API XrtManagedStatus xrt_native_buffer_mutable_window(const XrtInlineValueHome *home,
+    const XrtManagedHeader *owner, const XrtManagedHeader *pointer, int64_t length) {
+    return xrt_buffer_storage_mutable_window(home, owner, pointer, length);
 }
 
 XRAY_API int64_t xrt_os_total_memory(uint32_t source) {

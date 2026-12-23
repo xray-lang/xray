@@ -3,16 +3,11 @@
 
 from __future__ import annotations
 
-import sys
 import unittest
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "tools" / "stdlibgen"))
-
-from stdlibgen import parse_defs  # noqa: E402
-
 
 RETIRED_NATIVE_LEAVES = (
     "__start",
@@ -73,9 +68,6 @@ RETIRED_TRANSPORT_IDENTITIES = (
 
 class ClusterAotBoundaryTests(unittest.TestCase):
     def test_cluster_has_no_native_definition_module(self) -> None:
-        cluster_entries = [entry.name for entry in parse_defs(ROOT) if entry.module == "cluster"]
-        self.assertEqual([], cluster_entries)
-
         core_def = (ROOT / "stdlib/defs/core.def").read_text(encoding='utf-8')
         self.assertNotIn("module cluster {", core_def)
         for leaf in RETIRED_NATIVE_LEAVES:

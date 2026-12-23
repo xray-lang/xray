@@ -233,7 +233,6 @@ class ModuleRow:
     policy: str
     audience: str
     semantic_source: str
-    loader_declarations: list[str] = field(default_factory=list)
     public_native: list[str] = field(default_factory=list)
     xr_sources: list[str] = field(default_factory=list)
     c_sources: list[str] = field(default_factory=list)
@@ -352,22 +351,6 @@ def c_sources(root: Path, module: str) -> list[Path]:
     return sorted(directory.glob("*.c"))
 
 
-def manual_native_class_exports(module: dict) -> dict[str, tuple[str, str]]:
-    """Trace manifest-declared manual native classes to what publishes them.
-
-    Some runtime-owned classes reach a module through neither a ``.def``
-    declaration nor an ``.xr`` export: the VM registers the class and the module
-    publishes it under its own name. That used to be a hand-written factory
-    call, which had to be traced by scanning C. It is a ``native_type_exports``
-    row now, so the declaration is the registration and is its own authority.
-    """
-    return {
-        str(row["name"]): ("stdlib/stdlib_boundary.toml", str(row["builtin_type"]))
-        for row in module.get("native_type_exports", ())
-        if row.get("name") and row.get("builtin_type")
-    }
-
-
 def xray_public_symbols(root: Path) -> dict[str, dict[str, dict[str, str]]]:
     """Map each module to the public symbols its `.xr` source declares.
 
@@ -423,7 +406,6 @@ def entry_symbol_name(entry: Any) -> str:
 
 def entry_kind(entry: Any) -> str:
     return {
-        "StdlibEntry": "function",
         "StdlibConstEntry": "const",
         "StdlibHandleEntry": "handle",
         "StdlibNominalStructEntry": "struct",
@@ -624,38 +606,6 @@ def load_leaf_allowlist(root: Path) -> tuple[dict[tuple[str, str], LeafRecord], 
     return records, defects
 
 
-def leaf_record_disagreements(entry: Any, record: LeafRecord) -> list[str]:
-    """Report where a record contradicts the `.def` entry it describes.
-
-    The `.def` declaration is the authority for ownership and effect, so the
-    allowlist restates those facts rather than asserting new ones. A record
-    that disagrees is describing a leaf other than the one it names.
-    """
-    problems: list[str] = []
-    declared_ownership = str(getattr(entry, "return_ownership", "") or "")
-    if declared_ownership and record.ownership != declared_ownership:
-        problems.append(
-            f"ownership {record.ownership!r} contradicts the .def "
-            f"return_ownership {declared_ownership!r}"
-        )
-    tokens = set(record.effect_tokens)
-    declared_effect = str(getattr(entry, "effect", "") or "")
-    missing = [
-        token
-        for token in (part.strip() for part in declared_effect.split(","))
-        if token and token not in tokens
-    ]
-    if missing:
-        problems.append(
-            f"effect drops the .def-declared effect(s) {missing}"
-        )
-    if str(getattr(entry, "vm_binding", "") or "") == "yieldable" and "suspends" not in tokens:
-        problems.append(
-            "effect omits 'suspends' for a leaf the .def binds as yieldable"
-        )
-    return problems
-
-
 def stale_leaf_record_defects(
     records: dict[tuple[str, str], LeafRecord],
     used: set[tuple[str, str]],
@@ -682,12 +632,11 @@ def stale_leaf_record_defects(
 def classify_leaf(
     module: str,
     symbol: str,
-    entry: Any,
     records: dict[tuple[str, str], LeafRecord],
-) -> tuple[str, str, list[str]]:
+) -> tuple[str, str]:
     """Decide a leaf's authoritative class from the allowlist.
 
-    Three ways to fail, all closed toward `unclassified`, because the class
+    Two ways to fail, both closed toward `unclassified`, because the class
     column is what the completion gate reads and an approval it cannot justify
     is worse than an admitted gap:
 
@@ -695,34 +644,19 @@ def classify_leaf(
        gate. This is unfinished work, not a defect, so nothing is reported
        here; the gate names it.
     2. A record the loader rejected -- a malformed record must approve nothing.
-    3. A record that contradicts the `.def` entry -- reported as a defect,
-       because a manifest describing a different leaf is a broken input rather
-       than missing work.
     """
     record = records.get((module, symbol))
     if record is None:
         return (
             "unclassified",
             f"no record in {NATIVE_LEAF_ALLOWLIST_PATH.as_posix()}",
-            [],
         )
     if not record.valid:
         return (
             "unclassified",
             f"allowlist record rejected: {'; '.join(record.errors)}",
-            [],
         )
-    disagreements = leaf_record_disagreements(entry, record)
-    if disagreements:
-        return (
-            "unclassified",
-            f"allowlist record contradicts the declaration: {'; '.join(disagreements)}",
-            [
-                f"{NATIVE_LEAF_ALLOWLIST_PATH.as_posix()}: {module}::{symbol}: {item}"
-                for item in disagreements
-            ],
-        )
-    return record.leaf_class, record.reason(), []
+    return record.leaf_class, record.reason()
 
 
 def build_rows(root: Path) -> tuple[list[ModuleRow], list[SymbolRow], list[str]]:
@@ -749,15 +683,7 @@ def build_rows(root: Path) -> tuple[list[ModuleRow], list[SymbolRow], list[str]]
         audience = "production" if public else "test-only"
         policy = str(module.get("policy", ""))
         semantic_source = str(module.get("semantic_source", ""))
-        loader_declarations = [
-            field_name
-            for field_name in ("native_type_exports", "native_fn_exports", "load_time_classes")
-            if module.get(field_name)
-        ]
         public_native = [str(x) for x in module.get("public_native", ())]
-        manual_public_native = {
-            str(x) for x in module.get("manual_public_native", ())
-        }
 
         xr_paths = xr_sources(root, name)
         c_paths = c_sources(root, name)
@@ -770,7 +696,6 @@ def build_rows(root: Path) -> tuple[list[ModuleRow], list[SymbolRow], list[str]]
             policy=policy,
             audience=audience,
             semantic_source=semantic_source,
-            loader_declarations=loader_declarations,
             public_native=public_native,
             xr_sources=[rel(root, p) for p in xr_paths],
             c_sources=[rel(root, p) for p in c_paths],
@@ -805,18 +730,9 @@ def build_rows(root: Path) -> tuple[list[ModuleRow], list[SymbolRow], list[str]]
             authority = entry_semantic_authority(entry)
             vm = str(getattr(entry, "vm", "") or "")
             aot = str(getattr(entry, "aot", "") or "")
-            # A leaf is a `fn` row that reaches C with an ownership and an
-            # effect to record. Every declaration kind carries a visibility
-            # now, but a class declaration, a method binding or a field is not
-            # a call into C, and the allowlist schema has no shape for one:
-            # classify_leaf checks a record's ownership against the row's
-            # return_ownership, which only a fn row declares. Reading
-            # visibility off any entry would file each internal class and
-            # method as an unclassified leaf and turn the allowlist gate red
-            # for rows it cannot describe.
-            is_leaf = symbol.startswith("__") or (
-                type(entry).__name__ == "StdlibEntry" and entry.is_internal
-            )
+            # The private storage of a class is the only leaf declared here; a
+            # native function is an `@native` declaration in its own module.
+            is_leaf = symbol.startswith("__")
             c_body = c_by_name.get(vm, "")
             if vm and vm in c_by_name:
                 attributed_c[name].add(vm)
@@ -824,10 +740,7 @@ def build_rows(root: Path) -> tuple[list[ModuleRow], list[SymbolRow], list[str]]
                 attributed_c[name].add(aot)
             if is_leaf:
                 leaf_records_used.add((name, symbol))
-                leaf_class, leaf_reason, leaf_row_defects = classify_leaf(
-                    name, symbol, entry, leaf_records
-                )
-                defects.extend(leaf_row_defects)
+                leaf_class, leaf_reason = classify_leaf(name, symbol, leaf_records)
                 if leaf_class == "unclassified":
                     # Keep the queue-ordering proposal visible on a leaf that
                     # has no usable record, so the failing gate still says
@@ -943,40 +856,11 @@ def build_rows(root: Path) -> tuple[list[ModuleRow], list[SymbolRow], list[str]]
                 )
             )
 
-        # A declared public native symbol that none of the three sources
-        # reached. `sync` exposes five such names: they have no `.def` block
-        # and are not `.xr` exports, because the VM installs them as builtin
-        # globals. Without this pass the inventory would report the module as
-        # having no public native surface while the manifest declares five,
-        # and every gate reading the inventory would be blind to them.
+        # A declared public native symbol that no declaration backs. Without
+        # this pass every gate reading the inventory would be blind to it.
         seen = {r.symbol for r in rows if r.module == name}
-        manual_exports = manual_native_class_exports(module)
         for symbol in public_native:
             if symbol in seen:
-                continue
-            if symbol in manual_public_native and symbol in manual_exports:
-                source, builtin_type = manual_exports[symbol]
-                rows.append(
-                    SymbolRow(
-                        module=name,
-                        symbol=symbol,
-                        kind="manual-native-class",
-                        audience=audience,
-                        semantic_source=source,
-                        xray_body=False,
-                        handwritten_c_body=source,
-                        generated_c_only=False,
-                        native_leaf=False,
-                        leaf_class="",
-                        leaf_reason="",
-                        factory_loader="",
-                        plan_coverage="native_binding",
-                        vm_binding=f"{builtin_type}:{symbol}",
-                        aot_binding="",
-                        covered_c_deletion=source,
-                        blocker="runtime native class is still a public C-owned surface",
-                    )
-                )
                 continue
             rows.append(
                 SymbolRow(
@@ -1057,10 +941,7 @@ def build_rows(root: Path) -> tuple[list[ModuleRow], list[SymbolRow], list[str]]
             is_leaf = symbol.startswith("__")
             if is_leaf:
                 leaf_records_used.add((module, symbol))
-                leaf_class, leaf_reason, leaf_row_defects = classify_leaf(
-                    module, symbol, entry, leaf_records
-                )
-                defects.extend(leaf_row_defects)
+                leaf_class, leaf_reason = classify_leaf(module, symbol, leaf_records)
             else:
                 leaf_class, leaf_reason = "", ""
             source_owned = authority == "xray_schema"

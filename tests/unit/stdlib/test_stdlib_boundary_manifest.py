@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import copy
 import contextlib
-import dataclasses
 import importlib.util
 import io
 import re
@@ -30,11 +29,8 @@ from check_stdlib_boundary import (  # noqa: E402
     check_semantic_owners,
 )
 from stdlib_manifest import (  # noqa: E402
-    BoundaryManifest,
     load_manifest,
     loadable_modules,
-    load_stdlibgen,
-    native_entry_binder_modules,
     source_modules,
 )
 from report_stdlib_self_hosting import (  # noqa: E402
@@ -62,25 +58,17 @@ class StdlibDefMigrationResidueTest(unittest.TestCase):
     def test_migrated_residue_is_rejected(self) -> None:
         core_def = ROOT / "stdlib/defs/core.def"
         current = core_def.read_text(encoding="utf-8")
-        public_function = (
-            '  fn leaked {\n    signature: "(): bool"\n    doc: "Gate fixture"\n'
-            '    vm: ""\n    argc: 0\n    visibility: "public"\n  }\n'
-        )
         public_constant = (
             '  const leaked {\n    signature: "i64"\n    doc: "Gate fixture"\n'
             '    vm: ""\n    aot_const: "int64"\n    value: 1\n    visibility: "public"\n  }\n'
         )
-        ungoverned = public_function.replace("leaked", "__extra").replace('"public"', '"internal"')
+        ungoverned = public_constant.replace("leaked", "__extra").replace('"public"', '"internal"')
         cases = {
-            "public function": (
-                current + "\nmodule path {\n" + public_function + "}\n",
-                "migrated module 'path' has public .def declaration 'leaked'",
-            ),
-            "public constant in another migrated module": (
+            "public constant": (
                 current + "\nmodule text {\n" + public_constant + "}\n",
                 "migrated module 'text' has public .def declaration 'leaked'",
             ),
-            "internal function": (
+            "internal constant": (
                 current + "\nmodule path {\n" + ungoverned + "}\n",
                 "migrated module 'path' has ungoverned internal .def declaration '__extra'",
             ),
@@ -103,6 +91,16 @@ class StdlibDefMigrationResidueTest(unittest.TestCase):
                     else read_text(path, *args, **kwargs)):
                     self.assertEqual([reason], check_def_files(ROOT))
 
+    def test_a_function_is_not_a_def_declaration(self) -> None:
+        core_def = ROOT / "stdlib/defs/core.def"
+        contents = core_def.read_text(encoding="utf-8") + "\nmodule path {\n  fn __extra {\n  }\n}\n"
+        read_text = Path.read_text
+        with mock.patch.object(Path, "read_text", autospec=True,
+            side_effect=lambda path, *args, **kwargs: contents if path == core_def
+            else read_text(path, *args, **kwargs)):
+            with self.assertRaisesRegex(SystemExit, "property outside a declaration block"):
+                check_def_files(ROOT)
+
     def test_def_blocks_cannot_continue_in_another_file(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -111,8 +109,8 @@ class StdlibDefMigrationResidueTest(unittest.TestCase):
             definitions = root / "stdlib/defs"
             core = definitions / "core.def"
             current = core.read_text(encoding="utf-8")
-            opened = "module sample {\n  fn __first {\n    signature: \"(): bool\"\n"
-            closed = '    doc: "Gate fixture"\n    vm: ""\n    argc: 0\n    visibility: "internal"\n'
+            opened = "module sample {\n  const __first {\n    signature: \"i64\"\n"
+            closed = '    doc: "Gate fixture"\n    vm: ""\n    aot_const: "int64"\n    visibility: "internal"\n'
             cases = (
                 ("a_split.def", opened + closed, "  }\n}\n" + current, "a_split.def"),
                 ("a_split.def", opened + closed + "  }\n", "}\n" + current, "a_split.def"),
@@ -156,7 +154,6 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
         for name in ("base64", "cluster", "compress", "csv", "http2"):
             module = manifest.by_name[name]
             self.assertIn(name, source_modules(ROOT))
-            self.assertNotIn(name, native_entry_binder_modules(ROOT))
             self.assertEqual([], module.get("public_native", []))
         self.assertEqual([], check_builtin_distribution(ROOT))
 
@@ -181,26 +178,6 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
                         f"{selected.relative_to(ROOT)}: removed package import remains: {forbidden}"
                     ], errors)
 
-    def test_module_native_entries_are_bound_by_a_generated_binder(self) -> None:
-        manifest = load_manifest(ROOT)
-        mem_module = manifest.by_name["mem"]
-        binders = native_entry_binder_modules(ROOT)
-        # Every module with generated native entries belongs here. Keep the
-        # complete set explicit so a newly generated binder cannot silently
-        # bypass the generic loader's boundary inventory.
-        self.assertEqual(
-            {
-                "mem",
-            },
-            set(binders),
-        )
-        self.assertIn("mem", source_modules(ROOT))
-        self.assertEqual(
-            "xr_stdlib_vm_bind_mem_generated",
-            binders.get("mem"),
-        )
-        self.assertTrue(mem_module.get("private_native_sources"))
-
     def test_no_module_is_loaded_by_a_c_factory(self) -> None:
         """The loader is generic: no module may have a C factory written for it."""
         self.assertFalse(list(ROOT.glob("stdlib/*/*.c*")) and [
@@ -211,51 +188,6 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
         for module in load_manifest(ROOT).modules:
             self.assertNotIn("factory_source", module)
             self.assertNotIn("factory_symbol", module)
-
-    def test_loader_declarations_must_name_something_real(self) -> None:
-        manifest = load_manifest(ROOT)
-        raw = copy.deepcopy(manifest.raw)
-        sync_module = next(module for module in raw["module"] if module["name"] == "sync")
-        sync_module["native_type_exports"] = [
-            {"name": "Semaphore", "builtin_type": "XR_TNOSUCHTYPE"}
-        ]
-        mutated = BoundaryManifest(
-            root=ROOT,
-            raw=raw,
-            modules=tuple(raw["module"]),
-        )
-        with mock.patch("check_stdlib_boundary.load_manifest", return_value=mutated):
-            errors = check_manifest(ROOT)
-        self.assertIn(
-            "module sync: native_type_exports 'Semaphore' names an unknown builtin type "
-            "XR_TNOSUCHTYPE",
-            errors,
-        )
-
-    def test_duplicate_private_leaf_provider_identity_fails_generation(self) -> None:
-        stdlibgen = load_stdlibgen(ROOT)
-        entries, *_ = stdlibgen.parse_def_metadata(ROOT)
-        original = next(entry for entry in entries if entry.vm)
-        divergent = dataclasses.replace(original, vm=f"{original.vm}_divergent")
-        with self.assertRaisesRegex(SystemExit, "duplicate VM binding rows disagree"):
-            stdlibgen.unique_vm_binding_entries([original, divergent])
-
-    def test_provider_requires_its_canonical_source_module(self) -> None:
-        stdlibgen = load_stdlibgen(ROOT)
-        entries = stdlibgen.parse_defs(ROOT)
-        stdlibgen.validate_provider_source_owners(ROOT, entries)
-        length = next(entry for entry in entries if entry.symbol == "mem.__bufferLength")
-        with tempfile.TemporaryDirectory(prefix="xray-provider-source.") as tmp:
-            root = Path(tmp)
-            with self.assertRaisesRegex(SystemExit, "requires canonical source module"):
-                stdlibgen.validate_provider_source_owners(root, [length])
-            source = root / "stdlib/mem/mem.xr"
-            source.parent.mkdir(parents=True)
-            source.write_text("fn size(storage: __BufferStorage) -> i64 { return __bufferLength(storage) }\n", encoding="utf-8")
-            stdlibgen.validate_provider_source_owners(root, [length])
-            foreign = dataclasses.replace(length, module="unrelated")
-            with self.assertRaisesRegex(SystemExit, "requires canonical source module"):
-                stdlibgen.validate_provider_source_owners(root, [foreign])
 
     def test_semantic_native_and_hosted_abi_are_source_derived(self) -> None:
         self.assertEqual([], check_semantic_owners(ROOT))

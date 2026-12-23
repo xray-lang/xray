@@ -377,10 +377,6 @@ def run_step(root: Path, label: str, command: list[str], stdout: Path | None = N
 def run_source_checks(root: Path, modules: list[str], require_complete: bool) -> None:
     python = sys.executable
     steps = [
-        (
-            "stdlib declarative metadata sync",
-            [python, "tools/stdlibgen/stdlibgen.py", "--root", str(root), "--check"],
-        ),
         ("analyzer/LSP stdlib metadata sync", [python, "scripts/gen_stdlib_types.py", "--check"]),
         (
             "language and knowledge generated sync",
@@ -461,7 +457,6 @@ def run_tooling_check(root: Path) -> None:
 
 def regenerate(root: Path, artifact_dir: Path) -> None:
     python = sys.executable
-    run_step(root, "regenerate stdlib declarative metadata", [python, "tools/stdlibgen/stdlibgen.py", "--root", str(root)])
     run_step(root, "regenerate analyzer/LSP stdlib metadata", [python, "scripts/gen_stdlib_types.py"])
     run_step(root, "regenerate language and knowledge docs", [python, "scripts/gen_language_docs.py", "--root", str(root)])
     artifact_dir.mkdir(parents=True, exist_ok=True)

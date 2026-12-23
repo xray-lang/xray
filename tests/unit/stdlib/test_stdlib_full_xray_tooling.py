@@ -305,17 +305,8 @@ class InventoryTraceTest(unittest.TestCase):
             self.assertFalse(inventory.is_semantic_c_owner(coro_rows[name]))
 
     def test_sync_source_classes_need_no_manual_native_export_rows(self) -> None:
-        manifest = inventory.load_manifest(ROOT)
-        sync_module = next(
-            module for module in manifest.modules if module["name"] == "sync"
-        )
-        traced = inventory.manual_native_class_exports(sync_module)
-        self.assertEqual({}, traced)
         modules, rows, defects = inventory.build_rows(ROOT)
         self.assertFalse(any("sync." in item for item in defects))
-        self.assertFalse(
-            any(row.module == "sync" and row.kind == "manual-native-class" for row in rows)
-        )
         source_classes = {
             row.symbol.split(".", 1)[0]
             for row in rows
@@ -326,21 +317,6 @@ class InventoryTraceTest(unittest.TestCase):
             <= source_classes
         )
         self.assertTrue(any(module.name == "sync" for module in modules))
-
-    def test_incomplete_native_type_export_rows_are_not_exports(self) -> None:
-        traced = inventory.manual_native_class_exports(
-            {
-                "native_type_exports": [
-                    {"name": "Declared", "builtin_type": "XR_TDECLARED"},
-                    {"name": "MissingType"},
-                    {"builtin_type": "XR_TMISSING_NAME"},
-                ]
-            }
-        )
-        self.assertEqual(
-            {"Declared": ("stdlib/stdlib_boundary.toml", "XR_TDECLARED")}, traced
-        )
-
 
 GOOD_LEAF_RECORD = """schema = 1
 
@@ -354,15 +330,6 @@ effect = "nothrow"
 provider = "the kernel via src/shared/xr_os_core.h"
 deletion_trigger = "when Xray source can issue the getpid(2) call itself"
 """
-
-
-def def_entry(
-    return_ownership: str = "", effect: str = "", vm_binding: str = "normal"
-) -> SimpleNamespace:
-    """The three `.def` fields the allowlist has to agree with."""
-    return SimpleNamespace(
-        return_ownership=return_ownership, effect=effect, vm_binding=vm_binding
-    )
 
 
 class NativeLeafAllowlistTest(unittest.TestCase):
@@ -379,11 +346,8 @@ class NativeLeafAllowlistTest(unittest.TestCase):
     def test_a_well_formed_record_approves_its_leaf(self) -> None:
         records, defects = self.load(GOOD_LEAF_RECORD)
         self.assertEqual([], defects)
-        leaf_class, _reason, row_defects = inventory.classify_leaf(
-            "os", "__getpid", def_entry(), records
-        )
+        leaf_class, _reason = inventory.classify_leaf("os", "__getpid", records)
         self.assertEqual("host_abi_leaf", leaf_class)
-        self.assertEqual([], row_defects)
 
     def test_missing_allowlist_file_is_a_defect_not_an_empty_allowlist(self) -> None:
         temporary = tempfile.TemporaryDirectory()
@@ -404,23 +368,17 @@ class NativeLeafAllowlistTest(unittest.TestCase):
 
     # Direction 2: a leaf the allowlist does not name stays unclassified.
     def test_a_leaf_with_no_record_stays_unclassified(self) -> None:
-        leaf_class, reason, defects = inventory.classify_leaf(
-            "os", "__nosuch", def_entry(), {}
-        )
+        leaf_class, reason = inventory.classify_leaf("os", "__nosuch", {})
         self.assertEqual("unclassified", leaf_class)
         self.assertIn("no record in", reason)
-        # Unfinished migration work is the gate's subject, not a broken input.
-        self.assertEqual([], defects)
 
-    # Direction 3a: a class outside the closed set approves nothing.
+    # Direction 3: a class outside the closed set approves nothing.
     def test_a_class_outside_the_closed_set_is_rejected(self) -> None:
         records, defects = self.load(
             GOOD_LEAF_RECORD.replace("host_abi_leaf", "host_api_leaf")
         )
         self.assertTrue(any("is not one of" in item for item in defects))
-        leaf_class, _reason, _defects = inventory.classify_leaf(
-            "os", "__getpid", def_entry(), records
-        )
+        leaf_class, _reason = inventory.classify_leaf("os", "__getpid", records)
         self.assertEqual("unclassified", leaf_class)
 
     def test_an_unapproved_class_never_counts_as_approved(self) -> None:
@@ -448,47 +406,18 @@ class NativeLeafAllowlistTest(unittest.TestCase):
         gate = completion.gate_native_leaf_allowlist([row], {})
         self.assertEqual(completion.FAIL, gate.status)
 
-    # Direction 3b: a record that contradicts its own `.def` entry.
-    def test_ownership_contradicting_the_def_entry_is_a_defect(self) -> None:
-        records, _ = self.load(GOOD_LEAF_RECORD)
-        leaf_class, reason, defects = inventory.classify_leaf(
-            "os", "__getpid", def_entry(return_ownership="fresh"), records
-        )
-        self.assertEqual("unclassified", leaf_class)
-        self.assertIn("contradicts the .def return_ownership", reason)
-        self.assertEqual(1, len(defects))
-
-    def test_borrowed_parameter_ownership_uses_the_def_grammar(self) -> None:
+    def test_borrowed_parameter_ownership_names_an_index(self) -> None:
         body = GOOD_LEAF_RECORD.replace('ownership = "none"',
                                         'ownership = "borrowed_param:12"')
         records, defects = self.load(body)
         self.assertEqual([], defects)
-        leaf_class, _reason, classification_defects = inventory.classify_leaf(
-            "os", "__getpid", def_entry(return_ownership="borrowed_param:12"), records
-        )
+        leaf_class, _reason = inventory.classify_leaf("os", "__getpid", records)
         self.assertEqual("host_abi_leaf", leaf_class)
-        self.assertEqual([], classification_defects)
 
         _records, malformed_defects = self.load(
             body.replace("borrowed_param:12", "borrowed_param:-1")
         )
         self.assertTrue(any("is not one of" in item for item in malformed_defects))
-
-    def test_a_yieldable_leaf_must_declare_that_it_suspends(self) -> None:
-        records, _ = self.load(GOOD_LEAF_RECORD)
-        leaf_class, reason, _defects = inventory.classify_leaf(
-            "os", "__getpid", def_entry(vm_binding="yieldable"), records
-        )
-        self.assertEqual("unclassified", leaf_class)
-        self.assertIn("omits 'suspends'", reason)
-
-    def test_dropping_a_declared_effect_is_a_defect(self) -> None:
-        records, _ = self.load(GOOD_LEAF_RECORD)
-        leaf_class, reason, _defects = inventory.classify_leaf(
-            "os", "__getpid", def_entry(effect="NetError.Io"), records
-        )
-        self.assertEqual("unclassified", leaf_class)
-        self.assertIn("drops the .def-declared effect", reason)
 
     def test_a_misspelled_key_does_not_silently_empty_a_column(self) -> None:
         records, defects = self.load(
@@ -516,11 +445,8 @@ class NativeLeafAllowlistTest(unittest.TestCase):
             GOOD_LEAF_RECORD.replace('effect = "nothrow"', 'effect = "nothrow, suspends"')
         )
         self.assertEqual([], defects)
-        leaf_class, _reason, defects = inventory.classify_leaf(
-            "os", "__getpid", def_entry(effect="nothrow", vm_binding="yieldable"), records
-        )
+        leaf_class, _reason = inventory.classify_leaf("os", "__getpid", records)
         self.assertEqual("host_abi_leaf", leaf_class)
-        self.assertEqual([], defects)
 
     def test_nothrow_still_rejects_throwing_effects(self) -> None:
         for effect in ("nothrow,may_throw", "nothrow,NetError.Io"):

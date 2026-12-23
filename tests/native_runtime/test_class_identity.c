@@ -917,50 +917,47 @@ static void class_string_matrix_edits(bool wrap_record) {
 
 typedef struct BufferPointerRetirement {
     const XrtManagedHeader *pointer;
-    XrtBoundClass binding;
     _Atomic(bool) started, retired;
 } BufferPointerRetirement;
 
 static void *buffer_pointer_reader(void *argument) {
     BufferPointerRetirement *race = argument;
     uint8_t byte = 0;
-    OK(xrt_buffer_pointer_load(race->pointer, race->binding, 15, &byte));
+    OK(xrt_buffer_pointer_load(race->pointer, 15, &byte));
     CHECK(byte == 117);
     atomic_store_explicit(&race->started, true, memory_order_release);
     do {
-        XrtManagedStatus status = xrt_buffer_pointer_load(race->pointer, race->binding, 15, &byte);
+        XrtManagedStatus status = xrt_buffer_pointer_load(race->pointer, 15, &byte);
         CHECK(status == XRT_MANAGED_ARGUMENT || (status == XRT_MANAGED_OK && byte == 117));
     } while (!atomic_load_explicit(&race->retired, memory_order_acquire));
     byte = 23;
-    CHECK(xrt_buffer_pointer_load(race->pointer, race->binding, 15, &byte) == XRT_MANAGED_ARGUMENT && byte == 23);
+    CHECK(xrt_buffer_pointer_load(race->pointer, 15, &byte) == XRT_MANAGED_ARGUMENT && byte == 23);
     return NULL;
 }
 
 static void buffer_pointer_retirement(XrtManagedFrame *frame, XrtBoundClass buffer, XrtBoundClass pointer) {
     for (unsigned resize = 0; resize <= 1; ++resize) {
-        OK(SLOT_INTO(frame, 0, xrt_buffer_storage_allocate(buffer, XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ZEROED, 32, 0, &slot_out)));
-        OK(SLOT_INTO(frame, 1, xrt_buffer_storage_borrow_pointer(pointer, slot_owner(frame, 0), buffer, &slot_out)));
+        OK(SLOT_INTO(frame, 0, xrt_buffer_storage_allocate(buffer, 32, 0, &slot_out)));
+        OK(SLOT_INTO(frame, 1, xrt_buffer_storage_borrow_pointer(pointer, slot_owner(frame, 0), &slot_out)));
         XrtManagedHeader *borrowed = slot_owner(frame, 1);
-        OK(xrt_buffer_pointer_store(borrowed, pointer, 15, 117));
-        BufferPointerRetirement race = {.pointer=borrowed,.binding=pointer};
+        OK(xrt_buffer_pointer_store(borrowed, 15, 117));
+        BufferPointerRetirement race = {.pointer=borrowed};
         atomic_init(&race.started, false);
         atomic_init(&race.retired, false);
         xr_thread_t reader;
         CHECK(xr_thread_create(&reader, buffer_pointer_reader, &race));
         while (!atomic_load_explicit(&race.started, memory_order_acquire)) xr_thread_yield();
         if (resize) {
-            bool resized = false;
             XrtManagedStatus status = XRT_MANAGED_ARGUMENT;
             for (unsigned attempt = 0; attempt < 100000 && status == XRT_MANAGED_ARGUMENT; ++attempt) {
-                status = xrt_buffer_storage_resize(slot_owner(frame, 0), buffer, 64, &resized);
+                status = xrt_buffer_storage_resize(slot_owner(frame, 0), 64);
                 if (status == XRT_MANAGED_ARGUMENT) xr_thread_yield();
             }
             OK(status);
-            CHECK(resized);
         } else OK(xrt_managed_slot_drop(frame, 0));
         atomic_store_explicit(&race.retired, true, memory_order_release);
         CHECK(xr_thread_join(reader, NULL) == 0);
-        CHECK(xrt_buffer_pointer_store(borrowed, pointer, 15, 57) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_buffer_pointer_store(borrowed, 15, 57) == XRT_MANAGED_ARGUMENT);
         if (resize) OK(xrt_managed_slot_drop(frame, 0));
         OK(xrt_managed_slot_drop(frame, 1));
     }
@@ -973,7 +970,6 @@ typedef struct BufferCopyRace {
 
 typedef struct BufferOppositeCopy {
     const XrtManagedHeader *destination, *source;
-    XrtBoundClass type;
     BufferCopyRace *race;
 } BufferOppositeCopy;
 
@@ -983,60 +979,57 @@ static void *buffer_copy_opposite(void *argument) {
     atomic_fetch_add_explicit(&race->ready, 1, memory_order_acq_rel);
     while (atomic_load_explicit(&race->ready, memory_order_acquire) != 2) xr_thread_yield();
     for (unsigned i = 0; i < 512; ++i) {
-        XrtManagedStatus status = xrt_buffer_pointer_copy(copy->destination, copy->type,
-            copy->source, copy->type, 32, false);
+        XrtManagedStatus status = xrt_buffer_pointer_copy(copy->destination, copy->source, 32, false);
         CHECK(status == XRT_MANAGED_OK || status == XRT_MANAGED_ARGUMENT);
         if (i == 3) atomic_fetch_add_explicit(&race->attempted, 1, memory_order_acq_rel);
     }
     while (!atomic_load_explicit(&race->retired, memory_order_acquire)) xr_thread_yield();
-    CHECK(xrt_buffer_pointer_copy(copy->destination, copy->type, copy->source,
-        copy->type, 32, false) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_pointer_copy(copy->destination, copy->source, 32, false) == XRT_MANAGED_ARGUMENT);
     return NULL;
 }
 
 static void buffer_pointer_copy_control(XrtManagedFrame *frame, XrtBoundClass buffer,
     XrtBoundClass pointer, XrtBoundClass readonly) {
-    uint32_t zeroed = XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ZEROED;
-    OK(SLOT_INTO(frame, 0, xrt_buffer_storage_allocate(buffer, zeroed, 32, 0, &slot_out)));
-    OK(SLOT_INTO(frame, 1, xrt_buffer_storage_allocate(buffer, zeroed, 32, 0, &slot_out)));
+    OK(SLOT_INTO(frame, 0, xrt_buffer_storage_allocate(buffer, 32, 0, &slot_out)));
+    OK(SLOT_INTO(frame, 1, xrt_buffer_storage_allocate(buffer, 32, 0, &slot_out)));
     XrtManagedHeader *left = slot_owner(frame, 0), *right = slot_owner(frame, 1);
-    OK(SLOT_INTO(frame, 2, xrt_buffer_storage_borrow_pointer(pointer, left, buffer, &slot_out)));
-    OK(SLOT_INTO(frame, 3, xrt_buffer_storage_borrow_pointer(pointer, right, buffer, &slot_out)));
+    OK(SLOT_INTO(frame, 2, xrt_buffer_storage_borrow_pointer(pointer, left, &slot_out)));
+    OK(SLOT_INTO(frame, 3, xrt_buffer_storage_borrow_pointer(pointer, right, &slot_out)));
     XrtManagedHeader *input = slot_owner(frame, 2), *output = slot_owner(frame, 3);
-    OK(xrt_buffer_pointer_store(input, pointer, 0, 11));
-    OK(xrt_buffer_pointer_store(input, pointer, 1, 22));
-    OK(xrt_buffer_pointer_store(input, pointer, 2, 33));
-    OK(xrt_buffer_pointer_store(input, pointer, 3, 44));
-    OK(xrt_buffer_pointer_store(input, pointer, 31, 7));
+    OK(xrt_buffer_pointer_store(input, 0, 11));
+    OK(xrt_buffer_pointer_store(input, 1, 22));
+    OK(xrt_buffer_pointer_store(input, 2, 33));
+    OK(xrt_buffer_pointer_store(input, 3, 44));
+    OK(xrt_buffer_pointer_store(input, 31, 7));
 
-    OK(SLOT_INTO(frame, 4, xrt_buffer_pointer_readonly(readonly, input, pointer, &slot_out)));
+    OK(SLOT_INTO(frame, 4, xrt_buffer_pointer_readonly(readonly, input, &slot_out)));
     XrtManagedHeader *qualified = slot_owner(frame, 4);
     XrtBillingOwner *billing = buffer.ops->billing;
     XrtBillingStats before = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 0);
-    OK(xrt_buffer_pointer_copy(output, pointer, qualified, readonly, 32, false));
+    OK(xrt_buffer_pointer_copy(output, qualified, 32, false));
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     XrtBillingStats after = xrt_billing_owner_stats(billing);
     CHECK(before.bytes == after.bytes && before.blocks == after.blocks);
 
     uint8_t byte = 0;
-    OK(xrt_buffer_pointer_load(output, pointer, 31, &byte));
+    OK(xrt_buffer_pointer_load(output, 31, &byte));
     CHECK(byte == 7);
-    CHECK(xrt_buffer_pointer_copy(output, pointer, qualified, readonly, -1, false) == XRT_MANAGED_BOUNDS);
+    CHECK(xrt_buffer_pointer_copy(output, qualified, -1, false) == XRT_MANAGED_BOUNDS);
     OK(xrt_managed_slot_drop(frame, 4));
 
-    OK(SLOT_INTO(frame, 4, xrt_buffer_pointer_offset(pointer, output, 1, &slot_out)));
+    OK(SLOT_INTO(frame, 4, xrt_buffer_pointer_offset(output, 1, &slot_out)));
     XrtManagedHeader *shifted = slot_owner(frame, 4);
-    OK(xrt_buffer_pointer_copy(shifted, pointer, output, pointer, 3, true));
-    OK(xrt_buffer_pointer_load(output, pointer, 3, &byte));
+    OK(xrt_buffer_pointer_copy(shifted, output, 3, true));
+    OK(xrt_buffer_pointer_load(output, 3, &byte));
     CHECK(byte == 33);
-    OK(xrt_buffer_pointer_copy(output, pointer, shifted, pointer, 3, true));
-    OK(xrt_buffer_pointer_load(output, pointer, 0, &byte));
+    OK(xrt_buffer_pointer_copy(output, shifted, 3, true));
+    OK(xrt_buffer_pointer_load(output, 0, &byte));
     CHECK(byte == 11);
     OK(xrt_managed_slot_drop(frame, 4));
-    OK(SLOT_INTO(frame, 4, xrt_buffer_pointer_offset(pointer, output, 32, &slot_out)));
+    OK(SLOT_INTO(frame, 4, xrt_buffer_pointer_offset(output, 32, &slot_out)));
     XrtManagedHeader *end = slot_owner(frame, 4);
-    OK(xrt_buffer_pointer_copy(end, pointer, end, pointer, 0, false));
+    OK(xrt_buffer_pointer_copy(end, end, 0, false));
     OK(xrt_managed_slot_drop(frame, 4));
 
     typedef struct CopyReadView { XrtReadonlyWindowBundle view, temporary; } CopyReadView;
@@ -1047,10 +1040,10 @@ static void buffer_pointer_copy_control(XrtManagedFrame *frame, XrtBoundClass bu
     OK(xrt_managed_frame_enter_locations(xrt_managed_frame_root(frame), &layout, &reading));
     CopyReadView *views = reading.payload;
     const XrtInlineValueHome home = {reading.frame,&views->view,0};
-    OK(xrt_buffer_storage_readonly_window(&home, left, buffer));
-    OK(xrt_buffer_pointer_copy(output, pointer, input, pointer, 32, false));
-    CHECK(xrt_buffer_pointer_copy(input, pointer, output, pointer, 32, false) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_buffer_pointer_copy(input, pointer, input, pointer, 1, true) == XRT_MANAGED_ARGUMENT);
+    OK(xrt_buffer_storage_readonly_window(&home, left));
+    OK(xrt_buffer_pointer_copy(output, input, 32, false));
+    CHECK(xrt_buffer_pointer_copy(input, output, 32, false) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_pointer_copy(input, input, 1, true) == XRT_MANAGED_ARGUMENT);
     OK(xrt_array_slice_clear(reading.frame,home.value,0));
     OK(xrt_managed_frame_leave(xrt_managed_frame_root(frame), reading.frame));
 
@@ -1058,8 +1051,8 @@ static void buffer_pointer_copy_control(XrtManagedFrame *frame, XrtBoundClass bu
     atomic_init(&race.ready, 0);
     atomic_init(&race.attempted, 0);
     atomic_init(&race.retired, false);
-    BufferOppositeCopy forward = {output,input,pointer,&race};
-    BufferOppositeCopy reverse = {input,output,pointer,&race};
+    BufferOppositeCopy forward = {output,input,&race};
+    BufferOppositeCopy reverse = {input,output,&race};
     xr_thread_t first, second;
     CHECK(xr_thread_create(&first, buffer_copy_opposite, &forward));
     CHECK(xr_thread_create(&second, buffer_copy_opposite, &reverse));
@@ -1069,12 +1062,12 @@ static void buffer_pointer_copy_control(XrtManagedFrame *frame, XrtBoundClass bu
     CHECK(xr_thread_join(first, NULL) == 0);
     CHECK(xr_thread_join(second, NULL) == 0);
 
-    CHECK(xrt_buffer_pointer_copy(output, pointer, input, pointer, 32, false) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_buffer_pointer_copy(input, pointer, output, pointer, 32, true) == XRT_MANAGED_ARGUMENT);
-    OK(xrt_buffer_pointer_load(output, pointer, 31, &byte));
+    CHECK(xrt_buffer_pointer_copy(output, input, 32, false) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_pointer_copy(input, output, 32, true) == XRT_MANAGED_ARGUMENT);
+    OK(xrt_buffer_pointer_load(output, 31, &byte));
     CHECK(byte == 7);
-    OK(xrt_buffer_pointer_store(output, pointer, 31, 149));
-    OK(xrt_buffer_pointer_load(output, pointer, 31, &byte));
+    OK(xrt_buffer_pointer_store(output, 31, 149));
+    OK(xrt_buffer_pointer_load(output, 31, &byte));
     CHECK(byte == 149);
     OK(xrt_managed_slot_drop(frame, 1));
     OK(xrt_managed_slot_drop(frame, 2));
@@ -1184,15 +1177,13 @@ static void buffer_storage_ownership(void) {
     OK(xrt_managed_root_new(foreign_billing, &foreign_root));
     OK(xrt_managed_frame_enter(root, 5, &frame));
     OK(xrt_managed_frame_enter(foreign_root, 1, &foreign_frame));
-    uint32_t zeroed = XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ZEROED;
-    uint32_t aligned = XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ALIGNED;
-    OK(SLOT_INTO(frame, 0, xrt_buffer_storage_allocate(buffer, zeroed, 4096, 0, &slot_out)));
+    OK(SLOT_INTO(frame, 0, xrt_buffer_storage_allocate(buffer, 4096, 0, &slot_out)));
     XrtManagedHeader *owner = slot_owner(frame, 0);
     const uint8_t *bytes = NULL;
     size_t length = 0;
     int64_t observed = -1;
-    OK(xrt_buffer_storage_length(owner, buffer, &observed));
-    OK(xrt_buffer_storage_bytes(owner, buffer, &bytes, &length));
+    OK(xrt_buffer_storage_length(owner, &observed));
+    OK(xrt_buffer_storage_bytes(owner, &bytes, &length));
     CHECK(observed == 4096 && length == 4096 && bytes);
     for (size_t i = 0; i < length; ++i) CHECK(!bytes[i]);
     CHECK(slot_owner(frame, 0) == owner);
@@ -1201,27 +1192,25 @@ static void buffer_storage_ownership(void) {
     XrtBillingStats before = xrt_billing_owner_stats(billing);
     for (size_t fail_after = 0; fail_after < 2; ++fail_after) {
         xrt_billing_owner_fail_after(billing, fail_after);
-        CHECK(SLOT_INTO(frame, 1, xrt_buffer_storage_allocate(buffer, aligned, 16, 4096, &slot_out)) == XRT_MANAGED_OOM);
+        CHECK(SLOT_INTO(frame, 1, xrt_buffer_storage_allocate(buffer, 16, 4096, &slot_out)) == XRT_MANAGED_OOM);
         xrt_billing_owner_fail_after(billing, SIZE_MAX);
         XrtBillingStats after = xrt_billing_owner_stats(billing);
         CHECK(before.blocks == after.blocks && before.bytes == after.bytes &&
             slot_owner(frame, 0) == owner && !slot_owner(frame, 1));
     }
 
-    OK(SLOT_INTO(frame, 1, xrt_buffer_storage_allocate(buffer, aligned, 16, 4096, &slot_out)));
-    OK(xrt_buffer_storage_bytes(slot_owner(frame, 1), buffer, &bytes, &length));
+    OK(SLOT_INTO(frame, 1, xrt_buffer_storage_allocate(buffer, 16, 4096, &slot_out)));
+    OK(xrt_buffer_storage_bytes(slot_owner(frame, 1), &bytes, &length));
     CHECK(bytes && !((uintptr_t)bytes % 4096) && length == 16);
     for (size_t i = 0; i < length; ++i) CHECK(!bytes[i]);
     memset((uint8_t *)bytes, 0x5a, length);
-    bool resized = false;
-    OK(xrt_buffer_storage_resize(slot_owner(frame, 1), buffer, 31, &resized));
-    CHECK(resized);
-    OK(xrt_buffer_storage_bytes(slot_owner(frame, 1), buffer, &bytes, &length));
+    OK(xrt_buffer_storage_resize(slot_owner(frame, 1), 31));
+    OK(xrt_buffer_storage_bytes(slot_owner(frame, 1), &bytes, &length));
     CHECK(bytes && !((uintptr_t)bytes % 4096) && length == 31);
     for (size_t i = 0; i < length; ++i) CHECK(bytes[i] == (i < 16 ? 0x5a : 0));
     OK(xrt_managed_slot_drop(frame, 1));
-    OK(SLOT_INTO(frame, 1, xrt_buffer_storage_allocate(buffer, zeroed, 0, 0, &slot_out)));
-    OK(xrt_buffer_storage_bytes(slot_owner(frame, 1), buffer, &bytes, &length));
+    OK(SLOT_INTO(frame, 1, xrt_buffer_storage_allocate(buffer, 0, 0, &slot_out)));
+    OK(xrt_buffer_storage_bytes(slot_owner(frame, 1), &bytes, &length));
     CHECK(!bytes && !length);
     OK(xrt_managed_slot_drop(frame, 1));
 
@@ -1230,55 +1219,55 @@ static void buffer_storage_ownership(void) {
     for (size_t fail_after = 0; fail_after < 2; ++fail_after) {
         before = xrt_billing_owner_stats(billing);
         xrt_billing_owner_fail_after(billing, fail_after);
-        CHECK(SLOT_INTO(frame, 1, xrt_buffer_storage_borrow_pointer(pointer, owner, buffer, &slot_out)) == XRT_MANAGED_OOM);
+        CHECK(SLOT_INTO(frame, 1, xrt_buffer_storage_borrow_pointer(pointer, owner, &slot_out)) == XRT_MANAGED_OOM);
         xrt_billing_owner_fail_after(billing, SIZE_MAX);
         XrtBillingStats after = xrt_billing_owner_stats(billing);
         CHECK(before.blocks == after.blocks && before.bytes == after.bytes &&
             slot_owner(frame, 0) == owner && !slot_owner(frame, 1));
     }
-    OK(SLOT_INTO(frame, 1, xrt_buffer_storage_borrow_pointer(pointer, owner, buffer, &slot_out)));
-    OK(SLOT_INTO(frame, 2, xrt_buffer_storage_borrow_pointer(pointer, owner, buffer, &slot_out)));
+    OK(SLOT_INTO(frame, 1, xrt_buffer_storage_borrow_pointer(pointer, owner, &slot_out)));
+    OK(SLOT_INTO(frame, 2, xrt_buffer_storage_borrow_pointer(pointer, owner, &slot_out)));
     XrtManagedHeader *first = slot_owner(frame, 1), *second = slot_owner(frame, 2);
     size_t offset = SIZE_MAX;
-    OK(xrt_buffer_pointer_range(first, pointer, owner, buffer, 4096, &offset));
+    OK(xrt_buffer_pointer_range(first, owner, 4096, &offset));
     CHECK(offset == 0);
     offset = SIZE_MAX;
-    CHECK(xrt_buffer_pointer_range(second, pointer, owner, buffer, 4097, &offset) == XRT_MANAGED_BOUNDS &&
+    CHECK(xrt_buffer_pointer_range(second, owner, 4097, &offset) == XRT_MANAGED_BOUNDS &&
         offset == SIZE_MAX);
-    CHECK(xrt_buffer_pointer_range(first, pointer, owner, buffer, -1, &offset) == XRT_MANAGED_BOUNDS);
-    OK(xrt_buffer_pointer_store(first, pointer, 13, 69));
-    OK(SLOT_INTO(frame, 3, xrt_buffer_pointer_offset(pointer, first, 14, &slot_out)));
+    CHECK(xrt_buffer_pointer_range(first, owner, -1, &offset) == XRT_MANAGED_BOUNDS);
+    OK(xrt_buffer_pointer_store(first, 13, 69));
+    OK(SLOT_INTO(frame, 3, xrt_buffer_pointer_offset(first, 14, &slot_out)));
     XrtManagedHeader *shifted = slot_owner(frame, 3);
     uint8_t byte = 0;
-    OK(xrt_buffer_pointer_load(shifted, pointer, -1, &byte));
+    OK(xrt_buffer_pointer_load(shifted, -1, &byte));
     CHECK(byte == 69);
-    OK(SLOT_INTO(frame, 4, xrt_buffer_pointer_readonly(readonly, shifted, pointer, &slot_out)));
-    OK(xrt_buffer_pointer_load(slot_owner(frame, 4), readonly, -1, &byte));
+    OK(SLOT_INTO(frame, 4, xrt_buffer_pointer_readonly(readonly, shifted, &slot_out)));
+    OK(xrt_buffer_pointer_load(slot_owner(frame, 4), -1, &byte));
     CHECK(byte == 69);
     OK(xrt_managed_slot_drop(frame, 4));
     OK(xrt_managed_slot_drop(frame, 3));
 
     before = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 0);
-    CHECK(SLOT_INTO(frame, 3, xrt_buffer_pointer_offset(pointer, first, 14, &slot_out)) == XRT_MANAGED_OOM && !slot_owner(frame, 3));
-    CHECK(SLOT_INTO(frame, 4, xrt_buffer_pointer_readonly(readonly, first, pointer, &slot_out)) == XRT_MANAGED_OOM && !slot_owner(frame, 4));
+    CHECK(SLOT_INTO(frame, 3, xrt_buffer_pointer_offset(first, 14, &slot_out)) == XRT_MANAGED_OOM && !slot_owner(frame, 3));
+    CHECK(SLOT_INTO(frame, 4, xrt_buffer_pointer_readonly(readonly, first, &slot_out)) == XRT_MANAGED_OOM && !slot_owner(frame, 4));
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     XrtBillingStats after_derivation = xrt_billing_owner_stats(billing);
     CHECK(before.bytes == after_derivation.bytes && before.blocks == after_derivation.blocks);
-    OK(xrt_buffer_pointer_load(first, pointer, 13, &byte));
+    OK(xrt_buffer_pointer_load(first, 13, &byte));
     CHECK(byte == 69);
-    OK(SLOT_INTO(frame, 3, xrt_buffer_storage_allocate(buffer, zeroed, 4096, 0, &slot_out)));
+    OK(SLOT_INTO(frame, 3, xrt_buffer_storage_allocate(buffer, 4096, 0, &slot_out)));
     XrtManagedHeader *distinct = slot_owner(frame, 3);
-    CHECK(xrt_buffer_pointer_range(first, pointer, distinct, buffer, 0, &offset) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_pointer_range(first, distinct, 0, &offset) == XRT_MANAGED_ARGUMENT);
     OK(xrt_managed_slot_drop(frame, 3));
     OK(xrt_managed_slot_drop(frame, 0));
     CHECK(xrt_billing_live_values(billing, &live) && live.bytes < 4096 && live.objects == 2);
-    OK(SLOT_INTO(frame, 0, xrt_buffer_storage_allocate(buffer, zeroed, 4096, 0, &slot_out)));
+    OK(SLOT_INTO(frame, 0, xrt_buffer_storage_allocate(buffer, 4096, 0, &slot_out)));
     XrtManagedHeader *replacement = slot_owner(frame, 0);
-    OK(SLOT_INTO(frame, 3, xrt_buffer_storage_borrow_pointer(pointer, replacement, buffer, &slot_out)));
-    CHECK(xrt_buffer_pointer_range(first, pointer, replacement, buffer, 0, &offset) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_buffer_pointer_range(second, pointer, replacement, buffer, 0, &offset) == XRT_MANAGED_ARGUMENT);
-    OK(xrt_buffer_pointer_range(slot_owner(frame, 3), pointer, replacement, buffer, 4096, &offset));
+    OK(SLOT_INTO(frame, 3, xrt_buffer_storage_borrow_pointer(pointer, replacement, &slot_out)));
+    CHECK(xrt_buffer_pointer_range(first, replacement, 0, &offset) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_pointer_range(second, replacement, 0, &offset) == XRT_MANAGED_ARGUMENT);
+    OK(xrt_buffer_pointer_range(slot_owner(frame, 3), replacement, 4096, &offset));
     CHECK(offset == 0);
 
     /* Hold the same Buffer across a real nested frame unwind. The Frame owns
@@ -1293,41 +1282,41 @@ static void buffer_storage_ownership(void) {
     Windows *homes = locations.payload;
     const XrtInlineValueHome home = {locations.frame,&homes->value,0};
     XrtManagedHeader *matching = slot_owner(frame, 3);
-    CHECK(xrt_buffer_storage_mutable_window(&home, replacement, buffer, first, pointer, 4) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_buffer_storage_mutable_window(&home, replacement, buffer, matching, pointer, 4097) == XRT_MANAGED_BOUNDS);
+    CHECK(xrt_buffer_storage_mutable_window(&home, replacement, first, 4) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_storage_mutable_window(&home, replacement, matching, 4097) == XRT_MANAGED_BOUNDS);
     before = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 0);
-    CHECK(xrt_buffer_storage_mutable_window(&home, replacement, buffer, matching, pointer, 4) == XRT_MANAGED_OOM);
+    CHECK(xrt_buffer_storage_mutable_window(&home, replacement, matching, 4) == XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     XrtBillingStats after = xrt_billing_owner_stats(billing);
     CHECK(before.bytes == after.bytes && before.blocks == after.blocks && !homes->value.hold && !homes->temporary.hold);
-    OK(xrt_buffer_storage_length(replacement, buffer, &observed));
+    OK(xrt_buffer_storage_length(replacement, &observed));
     CHECK(observed == 4096);
-    OK(xrt_buffer_storage_mutable_window(&home, replacement, buffer, matching, pointer, 4));
-    CHECK(xrt_buffer_storage_length(replacement, buffer, &observed) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_buffer_pointer_load(matching, pointer, 0, &byte) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_buffer_pointer_store(matching, pointer, 0, 118) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_buffer_storage_bytes(replacement, buffer, &bytes, &length) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_buffer_storage_mutable_window(&home, replacement, buffer, matching, pointer, 4) ==
+    OK(xrt_buffer_storage_mutable_window(&home, replacement, matching, 4));
+    CHECK(xrt_buffer_storage_length(replacement, &observed) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_pointer_load(matching, 0, &byte) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_pointer_store(matching, 0, 118) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_storage_bytes(replacement, &bytes, &length) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_storage_mutable_window(&home, replacement, matching, 4) ==
         XRT_MANAGED_ARGUMENT);
     OK(xrt_mutable_window_write_bits(&homes->value.value, XRT_BACKING_ARRAY_U8, 0, 7));
     OK(xrt_mutable_window_write_bits(&homes->value.value, XRT_BACKING_ARRAY_U8, 1, 9));
     CHECK(xrt_mutable_window_write_bits(&homes->value.value, XRT_BACKING_ARRAY_U8, 4, 7) == XRT_MANAGED_BOUNDS);
     OK(xrt_managed_frame_unwind(root, frame));
-    OK(xrt_buffer_storage_bytes(replacement, buffer, &bytes, &length));
+    OK(xrt_buffer_storage_bytes(replacement, &bytes, &length));
     CHECK(length == 4096 && bytes[0] == 7 && bytes[1] == 9 && !bytes[2] && !bytes[3]);
     XrtManagedFrameLocations reopened = {0};
     OK(xrt_managed_frame_enter_locations(root, &layout, &reopened));
     Windows *after_unwind = reopened.payload;
     const XrtInlineValueHome second_home = {reopened.frame,&after_unwind->value,0};
-    OK(xrt_buffer_storage_mutable_window(&second_home, replacement, buffer, matching, pointer, 4));
+    OK(xrt_buffer_storage_mutable_window(&second_home, replacement, matching, 4));
     uint64_t bits = 0;
     OK(xrt_mutable_window_read_bits(&after_unwind->value.value, XRT_BACKING_ARRAY_U8, 0, &bits));
     CHECK(bits == 7);
     OK(xrt_mutable_window_read_bits(&after_unwind->value.value, XRT_BACKING_ARRAY_U8, 1, &bits));
     CHECK(bits == 9);
     OK(xrt_array_slice_clear(reopened.frame,second_home.value,0));
-    OK(xrt_buffer_storage_length(replacement, buffer, &observed));
+    OK(xrt_buffer_storage_length(replacement, &observed));
     CHECK(observed == 4096);
 
     typedef struct ReadWindows { XrtReadonlyWindowBundle first, second, sub, temporary; } ReadWindows;
@@ -1341,58 +1330,56 @@ static void buffer_storage_ownership(void) {
     const XrtInlineValueHome left = {reading.frame,&views->first,0};
     const XrtInlineValueHome right = {reading.frame,&views->second,1};
     const XrtInlineValueHome sub = {reading.frame,&views->sub,2};
-    OK(xrt_buffer_storage_readonly_window(&left, replacement, buffer));
-    OK(xrt_buffer_storage_readonly_window(&right, replacement, buffer));
+    OK(xrt_buffer_storage_readonly_window(&left, replacement));
+    OK(xrt_buffer_storage_readonly_window(&right, replacement));
     OK(xrt_window_range_reborrow(&sub, XRT_BACKING_ARRAY_U8, &views->first.value, 1, 3, false));
     const unsigned char *actual = NULL;
     OK(xrt_buffer_readonly_loan_bytes(&views->sub.value, &actual));
     CHECK(actual == bytes + 1 && views->first.hold == views->sub.hold && views->second.hold != views->first.hold);
     OK(xrt_window_read_bits(&views->sub.value, XRT_BACKING_ARRAY_U8, 0, &bits));
     CHECK(bits == 9);
-    OK(xrt_buffer_pointer_load(matching, pointer, 1, &byte));
-    CHECK(byte == 9 && xrt_buffer_pointer_store(matching, pointer, 1, 22) == XRT_MANAGED_ARGUMENT);
+    OK(xrt_buffer_pointer_load(matching, 1, &byte));
+    CHECK(byte == 9 && xrt_buffer_pointer_store(matching, 1, 22) == XRT_MANAGED_ARGUMENT);
     CHECK(xrt_window_read_bits(&views->sub.value, XRT_BACKING_ARRAY_U8, 2, &bits) == XRT_MANAGED_BOUNDS &&
         bits == 9);
-    CHECK(xrt_buffer_storage_mutable_window(&second_home, replacement, buffer, matching, pointer, 4) ==
+    CHECK(xrt_buffer_storage_mutable_window(&second_home, replacement, matching, 4) ==
         XRT_MANAGED_ARGUMENT);
-    resized = false;
-    CHECK(xrt_buffer_storage_resize(replacement, buffer, 2, &resized) == XRT_MANAGED_ARGUMENT && !resized);
+    CHECK(xrt_buffer_storage_resize(replacement, 2) == XRT_MANAGED_ARGUMENT);
     OK(xrt_array_slice_clear(reading.frame,left.value,0));
     OK(xrt_array_slice_clear(reading.frame,right.value,1));
-    CHECK(xrt_buffer_storage_resize(replacement, buffer, 2, &resized) == XRT_MANAGED_ARGUMENT && !resized);
+    CHECK(xrt_buffer_storage_resize(replacement, 2) == XRT_MANAGED_ARGUMENT);
     OK(xrt_array_slice_clear(reading.frame,sub.value,2));
 
     /* A refund and unchanged origin distinguish rollback from retiring an
      * alias or replacing the bytes before a failed allocation. */
     before = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 0);
-    CHECK(xrt_buffer_storage_resize(replacement, buffer, 2, &resized) == XRT_MANAGED_OOM && !resized);
-    CHECK(xrt_buffer_storage_readonly_window(&left, replacement, buffer) == XRT_MANAGED_OOM && !views->first.hold);
+    CHECK(xrt_buffer_storage_resize(replacement, 2) == XRT_MANAGED_OOM);
+    CHECK(xrt_buffer_storage_readonly_window(&left, replacement) == XRT_MANAGED_OOM && !views->first.hold);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     after = xrt_billing_owner_stats(billing);
     CHECK(before.bytes == after.bytes && before.blocks == after.blocks);
     const uint8_t *previous_bytes = bytes;
-    OK(xrt_buffer_storage_bytes(replacement, buffer, &bytes, &length));
+    OK(xrt_buffer_storage_bytes(replacement, &bytes, &length));
     CHECK(bytes == previous_bytes && length == 4096 && bytes[0] == 7 && bytes[1] == 9);
-    OK(xrt_buffer_pointer_range(matching, pointer, replacement, buffer, 4096, &offset));
-    OK(xrt_buffer_pointer_load(matching, pointer, 1, &byte));
+    OK(xrt_buffer_pointer_range(matching, replacement, 4096, &offset));
+    OK(xrt_buffer_pointer_load(matching, 1, &byte));
     CHECK(byte == 9);
 
     OK(xrt_managed_slot_drop(frame, 1));
-    OK(SLOT_INTO(frame, 1, xrt_buffer_storage_borrow_pointer(pointer, replacement, buffer, &slot_out)));
+    OK(SLOT_INTO(frame, 1, xrt_buffer_storage_borrow_pointer(pointer, replacement, &slot_out)));
     XrtManagedHeader *alias = slot_owner(frame, 1);
-    OK(xrt_buffer_storage_resize(replacement, buffer, 4096, &resized));
-    CHECK(resized);
-    CHECK(xrt_buffer_pointer_range(matching, pointer, replacement, buffer, 0, &offset) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_buffer_pointer_range(alias, pointer, replacement, buffer, 0, &offset) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_buffer_pointer_load(matching, pointer, 0, &byte) == XRT_MANAGED_ARGUMENT && byte == 9);
-    CHECK(xrt_buffer_pointer_store(alias, pointer, 0, 10) == XRT_MANAGED_ARGUMENT);
-    CHECK(SLOT_INTO(frame, 4, xrt_buffer_pointer_offset(pointer, alias, 1, &slot_out)) == XRT_MANAGED_ARGUMENT && !slot_owner(frame, 4));
-    OK(xrt_buffer_storage_resize(replacement, buffer, 2, &resized));
-    OK(xrt_buffer_storage_bytes(replacement, buffer, &bytes, &length));
+    OK(xrt_buffer_storage_resize(replacement, 4096));
+    CHECK(xrt_buffer_pointer_range(matching, replacement, 0, &offset) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_pointer_range(alias, replacement, 0, &offset) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_pointer_load(matching, 0, &byte) == XRT_MANAGED_ARGUMENT && byte == 9);
+    CHECK(xrt_buffer_pointer_store(alias, 0, 10) == XRT_MANAGED_ARGUMENT);
+    CHECK(SLOT_INTO(frame, 4, xrt_buffer_pointer_offset(alias, 1, &slot_out)) == XRT_MANAGED_ARGUMENT && !slot_owner(frame, 4));
+    OK(xrt_buffer_storage_resize(replacement, 2));
+    OK(xrt_buffer_storage_bytes(replacement, &bytes, &length));
     CHECK(length == 2 && bytes[0] == 7 && bytes[1] == 9);
-    OK(xrt_buffer_storage_resize(replacement, buffer, 0, &resized));
-    OK(xrt_buffer_storage_readonly_window(&left, replacement, buffer));
+    OK(xrt_buffer_storage_resize(replacement, 0));
+    OK(xrt_buffer_storage_readonly_window(&left, replacement));
     OK(xrt_window_length(&views->first.value, &observed));
     CHECK(!observed && xrt_window_read_bits(&views->first.value, XRT_BACKING_ARRAY_U8, 0, &bits) == XRT_MANAGED_BOUNDS);
     OK(xrt_array_slice_clear(reading.frame,left.value,0));

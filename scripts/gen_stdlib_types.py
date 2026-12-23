@@ -521,36 +521,6 @@ def scan_file(filepath):
     return result
 
 
-def load_def_module_methods():
-    """Load migrated module functions from stdlib/defs/*.def."""
-    sys.path.insert(0, str(STDLIBGEN_TOOL_DIR))
-    try:
-        from stdlibgen import parse_defs
-    except Exception as e:
-        raise SystemExit(f"Error: cannot import stdlibgen parser: {e}") from e
-    finally:
-        try:
-            sys.path.remove(str(STDLIBGEN_TOOL_DIR))
-        except ValueError:
-            pass
-
-    modules = {}
-    for entry in parse_defs(PROJECT_ROOT):
-        modules.setdefault(entry.module, []).append({
-            'func': entry.vm,
-            'name': entry.name,
-            'signature': entry.signature,
-            'doc': entry.doc,
-            'is_internal': entry.is_internal,
-            'vm_binding': entry.vm_binding,
-            'effect': getattr(entry, 'effect', ''),
-            'allocation': getattr(entry, 'allocation', ''),
-            'return_ownership': getattr(entry, 'return_ownership', ''),
-            'semantic_intrinsic': getattr(entry, 'semantic_intrinsic', False),
-        })
-    return modules
-
-
 def load_def_module_constants():
     """Load migrated module constants from stdlib/defs/*.def."""
     sys.path.insert(0, str(STDLIBGEN_TOOL_DIR))
@@ -711,35 +681,6 @@ def load_def_type_methods():
             'receiver_mode': getattr(entry, 'receiver_mode', 'read'),
         })
     return types
-
-
-def merge_def_module_methods(module_results, def_methods):
-    """Merge .def methods into module declarations."""
-    replaced = 0
-    added = 0
-    for mod_name, methods in sorted(def_methods.items()):
-        mod_data = module_results.setdefault(mod_name, {
-            'handles': [],
-            'nominal_structs': [],
-            'enums': [],
-            'classes': [],
-            'methods': [],
-            'handle_methods': {},
-            'constants': [],
-        })
-        by_name = {}
-        for idx, method in enumerate(mod_data.get('methods', [])):
-            by_name.setdefault(method['name'], idx)
-        for method in methods:
-            idx = by_name.get(method['name'])
-            if idx is None:
-                mod_data.setdefault('methods', []).append(method)
-                by_name[method['name']] = len(mod_data['methods']) - 1
-                added += 1
-            else:
-                mod_data['methods'][idx] = method
-                replaced += 1
-    return replaced, added
 
 
 def merge_def_module_constants(module_results, def_constants):
@@ -1230,7 +1171,6 @@ def generate_header(type_results, module_results):
                 lines.append(f"static const XaBuiltinMember g_gen_{mod_ident}_functions[] = {{")
                 for idx, m in enumerate(method_entries):
                     is_method = "true" if '(' in m['signature'] else "false"
-                    is_yieldable = "true" if m.get("vm_binding") == "yieldable" else "false"
                     effect = method_effect_vars.get(idx)
                     if effect:
                         var_name, errors = effect
@@ -1244,8 +1184,7 @@ def generate_header(type_results, module_results):
                         f'    {{"{c_string(m["name"])}", "{c_string(m["signature"])}", '
                         f'"{c_string(m["doc"])}", {is_method}, false, '
                         f'{"true" if m.get("is_internal") else "false"}, '
-                        f'{"true" if m.get("semantic_intrinsic") else "false"}, '
-                        f'{is_yieldable}, {effect_init}, {allocation}, {receiver_mode}, '
+                        f'false, false, {effect_init}, {allocation}, {receiver_mode}, '
                         f'{return_ownership}}},')
                 if constant_entries:
                     lines.append(f"    // Module constants (is_method=false)")
@@ -1488,8 +1427,6 @@ def main():
     type_results = {}    # type_name -> [methods]
     module_results = {}  # .def-backed module_name -> {handles, methods}
 
-    def_methods = load_def_module_methods()
-    replaced, added = merge_def_module_methods(module_results, def_methods)
     def_constants = load_def_module_constants()
     const_replaced, const_added = merge_def_module_constants(module_results, def_constants)
     def_handles = load_def_module_handles()
@@ -1515,8 +1452,6 @@ def main():
     print(f"\nTotal: {total_methods} type methods across {total_types} types, "
           f"{total_functions} module functions and {total_constants} constants "
           f"across {total_modules} modules", file=sys.stderr)
-    print(f"Def module methods: {added} functions loaded "
-          f"({replaced} overload rows folded) from stdlib/defs/*.def", file=sys.stderr)
     print(f"Def constants: {const_added} constants loaded "
           f"({const_replaced} replaced) from stdlib/defs/*.def", file=sys.stderr)
     print(f"Def handles: {handle_added} handles loaded "

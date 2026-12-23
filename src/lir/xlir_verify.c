@@ -391,24 +391,6 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 variants[0].field_count == 1);
         }
         case XR_LIR_SLEEP: return v->type == XR_LIR_UNIT && !v->operand_count && v->bits <= 1;
-        case XR_LIR_BUFFER_ALLOC: {
-            bool aligned = v->bits == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ALIGNED;
-            return (aligned || v->bits == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE ||
-                    v->bits == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ZEROED) &&
-                v->operand_count == (aligned ? 2u : 1u) && a == XR_LIR_I64 &&
-                (!aligned || b == XR_LIR_I64) &&
-                xr_lir_class_storage(m, v->type) == XR_NATIVE_DECLARATION_BUFFER_STORAGE;
-        }
-        case XR_LIR_BUFFER_BORROW_PTR:
-            return v->bits == XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR &&
-                xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_BUFFER_STORAGE &&
-                xr_lir_class_storage(m, v->type) == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR;
-        case XR_LIR_BUFFER_LENGTH:
-            return v->bits == XR_NATIVE_CALLABLE_BUFFER_LENGTH && v->type == XR_LIR_I64 &&
-                xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_BUFFER_STORAGE;
-        case XR_LIR_BUFFER_RESIZE:
-            return v->bits == XR_NATIVE_CALLABLE_BUFFER_RESIZE && v->type == XR_LIR_I1 && b == XR_LIR_I64 &&
-                xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_BUFFER_STORAGE;
         case XR_LIR_BUFFER_PTR_READONLY: case XR_LIR_BUFFER_PTR_OFFSET:
         case XR_LIR_BUFFER_PTR_LOAD: case XR_LIR_BUFFER_PTR_STORE: {
             uint32_t storage = xr_lir_class_storage(m, a);
@@ -421,13 +403,10 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             if (v->op == XR_LIR_BUFFER_PTR_LOAD) return v->type == XR_LIR_U8;
             return writable && v->type == XR_LIR_UNIT && f->values[v->operands[2] - 1].type == XR_LIR_U8;
         }
-        case XR_LIR_MEM_FENCE:
-            return v->type == XR_LIR_UNIT && a == XR_LIR_I64;
-        case XR_LIR_BUFFER_PTR_COPY: case XR_LIR_BUFFER_PTR_MOVE: {
+        case XR_LIR_BUFFER_PTR_COPY: {
             uint32_t input = xr_lir_class_storage(m, b);
             return xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR &&
-                (input == XR_NATIVE_DECLARATION_BUFFER_PTR ||
-                    (v->op == XR_LIR_BUFFER_PTR_COPY && input == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR)) &&
+                (input == XR_NATIVE_DECLARATION_BUFFER_PTR || input == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR) &&
                 v->type == XR_LIR_UNIT && f->values[v->operands[2] - 1].type == XR_LIR_I64;
         }
         case XR_LIR_CHANNEL_CLOSE: return xr_lir_channel_endpoint(m, a) && v->type == XR_LIR_UNIT;
@@ -1124,8 +1103,6 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_ERROR_SNAPSHOT &&
         v->op != XR_LIR_REPLACED_ERROR_ENTER && v->op != XR_LIR_SUM_NEW && v->op != XR_LIR_SUM_GET && v->op != XR_LIR_SUM_TAKE &&
         v->op != XR_LIR_CALL_NATIVE &&
-        v->op != XR_LIR_BUFFER_ALLOC && v->op != XR_LIR_BUFFER_LENGTH && v->op != XR_LIR_BUFFER_BORROW_PTR &&
-        v->op != XR_LIR_BUFFER_RESIZE &&
                v->op != XR_LIR_CLASS_REFERENCE_CLEAR && v->op != XR_LIR_CLASS_I64_REF_CALL &&
         v->op != XR_LIR_CLASS_SCALAR_WRITE && v->op != XR_LIR_CLASS_STRING_WRITE &&
         v->op != XR_LIR_CLASS_ARRAY_SHIFT_I64 && v->op != XR_LIR_CLASS_ARRAY_WRITE && v->op != XR_LIR_CLASS_ARRAY_PUSH && v->op != XR_LIR_CLASS_ARRAY_REPEAT_BYTES &&

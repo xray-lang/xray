@@ -28,6 +28,8 @@ typedef enum XrNativeValue {
     XR_NATIVE_VALUE_STRING, XR_NATIVE_VALUE_BYTES /* Array<u8> */, XR_NATIVE_VALUE_STRINGS /* Array<string> */,
     XR_NATIVE_VALUE_INTS /* Array<i64> */, XR_NATIVE_VALUE_FLOATS /* Array<f64> */,
     XR_NATIVE_VALUE_HANDLER /* escaping fn(), which the operation keeps */,
+    XR_NATIVE_VALUE_BYTE_VIEW /* Slice<u8> */, XR_NATIVE_VALUE_MUT_BYTE_VIEW /* MutSlice<u8> */,
+    XR_NATIVE_VALUE_BUFFER_REF /* ref Buffer, the class of the declaring module that owns a byte storage */,
     /* An instance of a native class or a pointer into byte storage adds its
      * storage identity. */
     XR_NATIVE_VALUE_CLASS = 64
@@ -51,7 +53,10 @@ typedef enum XrNativeEntryFlags {
     XR_NATIVE_ENTRY_MAIN = 16u,
     /* No back end has it yet. A program is checked against the declaration, and
      * one that can reach a call is refused when it is compiled. */
-    XR_NATIVE_ENTRY_UNIMPLEMENTED = 32u
+    XR_NATIVE_ENTRY_UNIMPLEMENTED = 32u,
+    /* The compiler expands it itself and the symbol names the expansion; no C
+     * function exists. */
+    XR_NATIVE_ENTRY_BUILTIN = 64u
 } XrNativeEntryFlags;
 
 enum {
@@ -68,6 +73,7 @@ typedef struct XrNativeEntry {
     uint32_t flags;
     XrNativeValue result;
     bool nullable; /* a managed result can be null, for which the C function returns NULL */
+    uint32_t lender; /* one more than the parameter whose storage the result borrows, or zero */
     uint32_t parameter_count;
     XrNativeValue parameters[XR_NATIVE_ENTRY_PARAMETERS];
     XrTargetFact target;

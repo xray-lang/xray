@@ -203,7 +203,8 @@ int main(void) {
         "@native(\"xrt_scale\")\nfn scale(value: f64, by: i64) -> f64\nfn next() {}",
         "@native(\"xrt_count\", ctfe, counts_values)\nfn count()",
         "@native(\"xrt_wait\", suspends)\nfn wait(milliseconds: i64)",
-        "@native(\"xrt_watch\", main, unimplemented)\nfn watch(handler: escaping fn()) -> bool"
+        "@native(\"xrt_watch\", main, unimplemented)\nfn watch(handler: escaping fn()) -> bool",
+        "@native(\"view\", builtin)\nfn view(owner: ref Buffer) -> MutSlice<u8> from owner"
     };
     for (size_t i = 0; i < sizeof(sources)/sizeof(sources[0]); ++i) roundtrip(session,sources[i]);
     xr_compile_session_free(session);

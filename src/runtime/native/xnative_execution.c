@@ -2388,10 +2388,6 @@ XRAY_API int64_t xrt_sys_swap_held_lock(int64_t lock, uint32_t source_id) {
     return before;
 }
 
-XRAY_API void xrt_native_mem_fence(int64_t ordering) {
-    xr_sync_core_fence(ordering);
-}
-
 XRAY_API int64_t xrt_os_cpu_count(uint32_t source_id) {
     const XrtExecutionBinding *binding = current_execution;
     XR_CHECK(binding && source_id <= binding->map.count,
