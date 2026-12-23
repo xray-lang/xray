@@ -48,7 +48,7 @@ static void lower_string_update_block(LowerFunction *f, uint32_t b, const uint8_
 }
 
 static bool lower_string_updates(LowerFunction *f) {
-    if (!f->promoted_arrays || !f->cell_count || f->lexical.count) return true;
+    if (!f->promoted_arrays || !f->cell_count) return true;
     const XrXirFunction *source = f->source;
     bool concat = false;
     for (uint32_t i = 0; i < source->instruction_count && !concat; ++i)

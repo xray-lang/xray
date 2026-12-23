@@ -1,0 +1,59 @@
+// A function value that one way gives up owns nothing after the ways meet, and
+// a method that is called at once makes no function value at all.
+import runtime
+
+fn call(f: move fn() -> i64) -> i64 { return f() }
+
+fn onOneWay(n: i64, give: bool) -> i64 {
+    const xs = [n, n]
+    var f = () => len(xs) + n
+    var total = 1
+    if (give) { total += call(move f) }
+    return total
+}
+
+fn inOneRound(n: i64, last: i64) -> i64 {
+    var total = 0
+    for (i in 0..3) {
+        const xs = [n, i]
+        var f = () => xs[0] * 10 + xs[1]
+        if (i == last) { total += call(move f) }
+        else { total += f() * 100 }
+    }
+    return total
+}
+
+struct Sample {
+    weight: f64
+    wide: bool
+    tall: bool
+    parts: Array<i64>
+}
+
+var log: Array<string> = ["start"]
+
+class Shape {
+    round: bool = true
+    note(n: i64) -> bool {
+        log.push("note ${n}")
+        return n > 0
+    }
+    pick(n: i64) -> bool {
+        var sample = Sample{tall: true, parts: [], weight: 1.0, wide: true}
+        return this.note(n) ? this.round : sample.tall
+    }
+}
+
+fn round() {
+    print(onOneWay(3, true), onOneWay(3, false))
+    print(inOneRound(4, 1), inOneRound(4, 7))
+}
+
+round()
+const settled = runtime.liveBytes()
+round()
+print(runtime.liveBytes() - settled)
+const shape = Shape()
+print(shape.pick(1), shape.pick(0), log.join(","))
+fn allRound(xs: Array<i64>) -> bool { return xs.every(x => shape.round && x > 0) }
+print(allRound([1, 2]))

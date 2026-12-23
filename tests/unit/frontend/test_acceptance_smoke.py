@@ -8,11 +8,27 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "scripts"))
 import acceptance_inputs as inputs
 from acceptance_smoke import read_smoke
+
+# The reader must hold a refused program to its recorded diagnostic even while
+# the checkout lists none, so both cases of this one are read as refused.
+REFUSED = "demos/01-basics/hello.xr"
+
+
+def _with_refusal(load):
+    def cases(*args):
+        rows = deepcopy(load(*args))
+        for case in rows:
+            if case["path"] == REFUSED:
+                case.update(expect="gap", exit_code=1, stdout="tests/smoke/expected/empty.txt",
+                            gap=dict(feature="F02", first_diagnostic=REFUSED + ":1:1: synthetic refusal"))
+        return rows
+    return cases
 
 
 def _catalog(case, smoke, logs, invoke, vm):
@@ -102,6 +118,9 @@ class ReceiptTests(unittest.TestCase):
         cls.binary.write_bytes(b"synthetic test input only")
         cls.path = folder / "test-report.json"
         smoke = inputs.run_smoke
+        refused = mock.patch.object(smoke, "load_cases", _with_refusal(smoke.load_cases))
+        refused.start()
+        cls.addClassCleanup(refused.stop)
         sources, cases, original = inputs.smoke_manifest(ROOT)
         _, pairs, fixed, _ = inputs._smoke(ROOT)
         programs = []
@@ -193,7 +212,8 @@ class ReceiptTests(unittest.TestCase):
             self.read()
 
     def test_wrong_first_diagnostic_or_timeout_is_rejected(self):
-        row = next(r for r in self.data["cases"] if r["status"] == "gap")
+        row = self.by_id[REFUSED]
+        self.assertEqual(row["status"], "gap")
         row["first_diagnostic"] = "different"
         with self.assertRaises(ValueError):
             self.read()

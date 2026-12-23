@@ -87,7 +87,7 @@ static bool rbc_value_binding_event(const XrRbcModule *module,const XrRbcValueCo
         !access.index || access.index>code->homes->event_count) return false;
     const XrLirHomeEvent *event=&code->homes->events[access.index-1];
     if (event->kind!=(uint32_t)kind || event->source!=receiver || event->target!=target || !event->block || !event->instruction ||
-        event->argument || event->edge || event->target_block || event->callable_transport || event->cell_transport ||
+        event->argument || event->edge || event->target_block ||
         event->view_operation || event->hold_transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_NONE ||
         (!can_forward && (event->forwarding_mode || event->forwarding_drop))) return false;
     bool append=kind==XR_LIR_OWNERSHIP_STRING_OPERATION;
@@ -124,10 +124,9 @@ static bool rbc_value_binding_event(const XrRbcModule *module,const XrRbcValueCo
 }
 static bool rbc_value_binding_forwarding_event_plain(const XrLirHomeEvent *event) {
     return !event->argument && !event->edge && !event->target_block && !event->operation &&
-        !event->callable_function && !event->callable_scope && !event->callable_transport && !event->callable_materialize &&
         !event->transfer_mode && !event->view_operation && !event->view_workspace && !event->view_cleanup &&
         !event->hold_transfer_mode && !event->cell_operation && !event->cell_type && !event->cell_payload_type &&
-        !event->cell_transport && !event->cell_scope && !event->view_storage && event->view_parameter==UINT32_MAX;
+        !event->view_storage && event->view_parameter==UINT32_MAX;
 }
 /* An event index is only a projection. The receiving code owner, exact homes,
  * original operand/result event and adjacent logical release grant this use. */
@@ -150,7 +149,7 @@ static const XrLirHomeEvent *rbc_value_binding_forwarding_event(const XrRbcModul
     if (!binding || binding->kind!=XR_LIR_HOME_BINDING_LOCAL || binding->parameter || binding->source ||
         !home || home->type!=binding->type || home->parameter || home->borrow_source ||
         home->owner_count!=1 || home->size!=sizeof(XrtManagedHeader *) || home->byte_count ||
-        home->transport || home->cell_transport || home->view_workspace || home->view_storage ||
+        home->view_workspace || home->view_storage ||
         code->locations[value].kind!=XR_RBC_VALUE_NOWHERE ||
         (!map && !xrt_value_kind_is_array(kind)) || access.window!=(map && create ? UINT32_MAX : 0)) return NULL;
     const XrtValueImage *image=xr_rbc_module_value_image(module);

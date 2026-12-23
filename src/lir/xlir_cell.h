@@ -6,13 +6,9 @@
 /* Owned Cell identities are separate from synchronous activation capabilities.
  * Every alias of a promoted binding names this same exact payload owner. */
 typedef struct XrLirCellType { XrLirType payload, array_element; } XrLirCellType;
-typedef enum XrLirCellTransport {
-    XR_LIR_CELL_TRANSPORT_NONE, XR_LIR_CELL_TRANSPORT_BORROW, XR_LIR_CELL_TRANSPORT_OWNED
-} XrLirCellTransport;
 typedef enum XrLirCellOperation {
     XR_LIR_CELL_OP_NONE, XR_LIR_CELL_OP_NEW, XR_LIR_CELL_OP_READ,
-    XR_LIR_CELL_OP_WRITE, XR_LIR_CELL_OP_BORROW_MAP,
-    XR_LIR_CELL_OP_COPY, XR_LIR_CELL_OP_BIND, XR_LIR_CELL_OP_KEEP
+    XR_LIR_CELL_OP_WRITE, XR_LIR_CELL_OP_BORROW_MAP
 } XrLirCellOperation;
 XR_FUNC XrLirStatus xr_lir_cell_type(XrLirModule *, XrLirCellType, XrLirType *output);
 XR_FUNC XrLirStatus xr_lir_cell_type_view(const XrLirModule *, XrLirType, XrLirCellType *output);

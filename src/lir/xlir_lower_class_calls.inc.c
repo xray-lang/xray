@@ -30,6 +30,8 @@ static void lower_class_note_use(const XrXirFunction *body, uint8_t *uses, uint3
 static void lower_class_instruction_uses(const Lower *c, const XrXirFunction *body, uint8_t *uses) {
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
         const XrXirInstruction *op = &body->instructions[i];
+        /* The end of a method value that a direct call never makes ends nothing. */
+        if (op->op == XR_XIR_RELEASE) continue;
         if (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT)
             lower_class_note_use(body,uses,(uint32_t)op->immediate);
         uint32_t count = xir_instruction_operand_count(body,op,c->source);

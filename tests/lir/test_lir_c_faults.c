@@ -405,6 +405,7 @@ static void cell_memory_boundaries(void) {
     CHECK(xr_lir_emit_value(module,block,&(XrLirInstruction){.op=XR_LIR_VALUE_RETAIN,.type=cell,.operands=&identity,.operand_count=1},&copied) == XR_LIR_OK);
     CHECK(xr_lir_emit_value(module,block,&(XrLirInstruction){.op=XR_LIR_CELL_READ,.type=XR_LIR_I64,.operands=&copied,.operand_count=1},&result) == XR_LIR_OK);
     CHECK(xr_lir_emit_effect(module,block,&(XrLirInstruction){.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=&copied,.operand_count=1}) == XR_LIR_OK);
+    CHECK(xr_lir_emit_effect(module,block,&(XrLirInstruction){.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=&identity,.operand_count=1}) == XR_LIR_OK);
     CHECK(xr_lir_set_terminator(module,block,&(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT,.operands=&result,.operand_count=1}) == XR_LIR_OK);
     CHECK(xr_lir_module_finish(module,NULL) == XR_LIR_OK);
     XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY,0,true};

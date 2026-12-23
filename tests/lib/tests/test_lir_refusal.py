@@ -161,7 +161,7 @@ class RefusalOwners(unittest.TestCase):
         for tests in ((self.module_test,), (self.array_test,)):
             with self.subTest(tests=tests), self.assertRaises(ValueError):
                 self.owners(self.whole, *tests)
-        self.array_test["command"].extend(["--case", "reject_function_reassign"])
+        self.array_test["command"].extend(["--case", "reject_function_ref"])
         with self.assertRaises(ValueError):
             self.owners(self.whole, self.array_test, self.module_test)
 

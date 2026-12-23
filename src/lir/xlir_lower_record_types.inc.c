@@ -404,7 +404,9 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 array_element == XR_LIR_STRING || array_element == XR_LIR_F64 ||
                 xr_lir_array_collection_element(c->module, array_element))
                 good = lower_build(c, xr_lir_nullable_array_type(c->module, array_element, output));
-            else if (!element || element == XR_LIR_ARRAY) good = lower_unsupported(c, "Nullable payload has no inline POD layout");
+            else if (!element || element == XR_LIR_ARRAY || xr_xir_callable_signature(c->source->types, node->element))
+                good = lower_unsupported(c, element && element != XR_LIR_ARRAY ? "Nullable function value" :
+                    "Nullable payload has no inline POD layout");
             else good = lower_build(c, xr_lir_nullable_type(c->module, element, output));
         }
         --depth;

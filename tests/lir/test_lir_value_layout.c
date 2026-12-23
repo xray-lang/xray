@@ -253,7 +253,7 @@ static void failures_and_boundaries(void) {
         CHECK(after.bytes == baseline.bytes && after.blocks == baseline.blocks);
     }
     xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
-    const XrLirType unsupported[] = {XR_LIR_STATE, XR_LIR_STATE_REF, XR_LIR_PTR, XR_LIR_FUNCTION_SCOPE};
+    const XrLirType unsupported[] = {XR_LIR_STATE, XR_LIR_STATE_REF, XR_LIR_PTR};
     for (size_t i = 0; i < sizeof(unsupported) / sizeof(*unsupported); ++i) {
         key.type = unsupported[i];
         CHECK(xr_lir_value_layouts_create(t.module, &key, 1, owner.billing, &set) == XR_LIR_VALUE_LAYOUT_UNSUPPORTED && !set);

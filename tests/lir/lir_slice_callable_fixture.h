@@ -67,8 +67,9 @@ static XrLirModule *slice_callable_fixture(SliceCallableCase shape) {
     XrLirType callable=0,slice_type=0;
     OK(xr_lir_callable_type(m,&(XrLirCallableType){.result=XR_LIR_I64},&callable));
     OK(xr_lir_slice_type(m,XR_LIR_I64,&slice_type));
-    XrLirType parameter=state_capture?XR_LIR_STATE:shape==SLICE_CALLABLE_OPAQUE?callable:XR_LIR_I64_CELL;
-    uint32_t root_count=state_capture || contexts || shape==SLICE_CALLABLE_OPAQUE || shape==SLICE_CALLABLE_FORMAL;
+    bool opaque=shape==SLICE_CALLABLE_OPAQUE || shape==SLICE_CALLABLE_PHI;
+    XrLirType parameter=state_capture?XR_LIR_STATE:opaque?callable:XR_LIR_I64_CELL;
+    uint32_t root_count=state_capture || contexts || opaque || shape==SLICE_CALLABLE_FORMAL;
     XrLirFunction root={0},target={0},apply={0};
     XrLirBlock body=slice_callable_function(m,"caller",&parameter,root_count,&root);
     if (state_capture) OK(xr_lir_set_state_entry(m,root));
@@ -130,11 +131,13 @@ static XrLirModule *slice_callable_fixture(SliceCallableCase shape) {
             .callee=target,.operands=&other,.operand_count=1,.bits=XR_LIR_CLOSURE_FRAME});
     }
     if (state_capture) view=slice_callable_role(m,body,XR_LIR_SLICE_OP_NEW,slice_type,range,3);
-    if (shape==SLICE_CALLABLE_OPAQUE) OK(xr_lir_function_parameter(m,root,0,&callback));
+    if (opaque) OK(xr_lir_function_parameter(m,root,0,&callback));
     if (shape==SLICE_CALLABLE_ALIAS) callback=slice_callable_value(body,(XrLirInstruction){
         .op=XR_LIR_FUNCTION_WEAKEN,.type=callable,.operands=&callback,.operand_count=1});
     if (shape==SLICE_CALLABLE_PHI) {
         XrLirBlock joined={0};OK(xr_lir_add_block(m,root,&callable,1,&joined));
+        callback=slice_callable_value(body,(XrLirInstruction){.op=XR_LIR_VALUE_RETAIN,.type=callable,
+            .operands=&callback,.operand_count=1});
         XrLirValue flag=slice_callable_value(body,(XrLirInstruction){.op=XR_LIR_CONST,.type=XR_LIR_I1,.bits=1});
         OK(xr_lir_set_terminator(m,body,&(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,
             .operands=&flag,.operand_count=1,.edge_count=2,.edges={{joined,&callback,1},{joined,&callback,1}}}));
@@ -151,6 +154,8 @@ static XrLirModule *slice_callable_fixture(SliceCallableCase shape) {
     XrLirValue result=slice_callable_value(body,(XrLirInstruction){
         .op=indirect?XR_LIR_CALL_INDIRECT:XR_LIR_CALL,.type=XR_LIR_I64,
         .callee=indirect?(XrLirFunction){0}:apply,.operands=arguments,.operand_count=argument_count});
+    if (shape==SLICE_CALLABLE_PHI) slice_callable_effect(body,(XrLirInstruction){.op=XR_LIR_VALUE_DROP,
+        .type=XR_LIR_UNIT,.operands=&callback,.operand_count=1});
     XrLirValue length=slice_callable_role(m,body,XR_LIR_SLICE_OP_LEN,XR_LIR_I64,&view,1);
     (void)slice_callable_role(m,body,XR_LIR_SLICE_OP_END,XR_LIR_UNIT,&view,1);
     if (!state_capture) slice_callable_effect(body,(XrLirInstruction){.op=XR_LIR_ARRAY_CELL_DROP,

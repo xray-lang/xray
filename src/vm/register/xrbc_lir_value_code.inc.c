@@ -21,7 +21,6 @@ static void rbc_lir_value_code_free(XrRbcValueCode *code) {
     xr_free((void *)code->call_formals);
     xr_free((void *)code->arguments);
     xr_free((void *)code->displays);
-    xr_free((void *)code->scope_values);
     xr_free(code);
 }
 static void rbc_lir_value_codes_free(XrRbcValueCode **codes, size_t count) {
@@ -158,13 +157,6 @@ static bool rbc_lir_value_code_prepare(RbcLirCompiler *c) {
             code->task_error_literal = ordinal + 1;
             code->task_error_key = c->view.error;
         }
-    }
-    if (c->view.scope_count) {
-        uint32_t *scopes=xr_calloc(c->view.scope_count,sizeof(*scopes));
-        if (!scopes) return rbc_lir_fail(c,XR_RBC_COMPILE_OUT_OF_MEMORY,"cannot own raw scope capabilities");
-        code->scope_values=scopes; code->scope_count=c->view.scope_count;
-        for (uint32_t v=1;v<=c->view.value_count;++v)
-            if (c->scope_home[v]!=UINT32_MAX) scopes[c->scope_home[v]-1]=v;
     }
     if (c->homes && c->homes->edge_count) {
         if (c->homes->edge_count > UINT32_MAX ||
@@ -653,14 +645,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.index = c->functions[i->callee - 1] - 1;
         access.first = (uint32_t)i->bits;
         break;
-    case XR_LIR_FUNCTION_REF: case XR_LIR_FUNCTION_WEAKEN: case XR_LIR_FUNCTION_BIND:
-    case XR_LIR_FUNCTION_SCOPE_LEAVE: case XR_LIR_CALL_INDIRECT:
-        if (i->op==XR_LIR_FUNCTION_BIND && !rbc_lir_callable_type(c->input,i->type)) return true;
-        if (i->op==XR_LIR_FUNCTION_SCOPE_LEAVE && !rbc_lir_callable_event(c,XR_LIR_OWNERSHIP_CALLABLE_SCOPE_EXIT,0)) return true;
+    case XR_LIR_FUNCTION_REF: case XR_LIR_FUNCTION_WEAKEN: case XR_LIR_CALL_INDIRECT:
         if (!rbc_lir_function_access(c,i,&access)) return false;
         *handled=true;
-        return rbc_lir_value_append(c,access) &&
-            (i->op!=XR_LIR_FUNCTION_SCOPE_LEAVE || rbc_lir_function_releases(c));
+        return rbc_lir_value_append(c,access);
     case XR_LIR_STRING_LITERAL:
         access.operation = XR_RBC_VALUE_STRING_LITERAL;
         if (!rbc_lir_literal(c,(uint32_t)i->bits,&access.index)) return false;
@@ -1156,9 +1144,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         break;
     case XR_LIR_RET:
         access.operation = XR_RBC_VALUE_RETURN;
-        if (i->operand_count && (rbc_lir_callable_type(c->input,rbc_lir_value_type(c,i->operands[0])) ||
-                rbc_lir_captured_cell(c->input,rbc_lir_value_type(c,i->operands[0])) ||
-                rbc_lir_slice_type(c->input,rbc_lir_value_type(c,i->operands[0]))))
+        if (i->operand_count && rbc_lir_slice_type(c->input,rbc_lir_value_type(c,i->operands[0])))
             access.index=rbc_lir_callable_event(c,XR_LIR_OWNERSHIP_RETURN_TRANSFER,i->operands[0]);
         break;
     case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT:

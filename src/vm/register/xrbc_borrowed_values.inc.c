@@ -13,22 +13,22 @@ static int rbc_borrowed_range_compare(const void *left,const void *right) {
     return (a->begin>b->begin)-(a->begin<b->begin);
 }
 static bool rbc_borrowed_home_ranges(const XrRbcModule *module,const XrRbcValueCode *code,
-    RbcBorrowedRange *ranges,uint8_t *colors) {
+    RbcBorrowedRange *ranges) {
     const XrLirValueHomes *homes=code->homes;
     size_t count=0;
     for (uint32_t v=1;v<=code->value_count;++v) {
         const XrLirValueHome *home=&homes->values[v];
         if (home->owner_count || (homes->bindings && homes->bindings[v].type)) return false;
         if (!home->type) {
-            if (home->borrow_source || home->environment_type || home->transport!=XR_LIR_CALLABLE_TRANSPORT_NONE) return false;
+            if (home->borrow_source || home->environment_type) return false;
             continue;
         }
-        if (!rbc_value_function(module,code,v,false) || home->environment_type ||
+        if (!rbc_value_function(module,code,v,false) || home->environment_type || home->borrow_source ||
             home->first_bytes>=homes->byte_count || home->byte_count!=1 || !homes->bytes ||
             homes->bytes[home->first_bytes].offset || homes->bytes[home->first_bytes].size!=sizeof(XrtFunction)) return false;
         if (home->parameter) {
             if (home->parameter>code->parameter_count || code->parameters[home->parameter-1]!=v ||
-                home->offset!=SIZE_MAX || home->borrow_source) return false;
+                home->offset!=SIZE_MAX) return false;
         } else if (home->offset==SIZE_MAX) return false;
         size_t offset=home->offset;
         if (offset!=SIZE_MAX) {
@@ -36,18 +36,9 @@ static bool rbc_borrowed_home_ranges(const XrRbcModule *module,const XrRbcValueC
                 sizeof(XrtFunction)>homes->frame.payload_size-offset) return false;
             ranges[count++]=(RbcBorrowedRange){offset,offset+sizeof(XrtFunction)};
         }
-        if (home->borrow_source && (!rbc_value_function(module,code,home->borrow_source,false) ||
-            !rbc_callable_accepts(module,rbc_value_signature(module,code,v),rbc_value_signature(module,code,home->borrow_source)))) return false;
     }
     qsort(ranges,count,sizeof(*ranges),rbc_borrowed_range_compare);
     for (size_t n=1;n<count;++n) if (ranges[n].begin<ranges[n-1].end) return false;
-    for (uint32_t v=1;v<=code->value_count;++v) {
-        uint32_t current=v;
-        while (current && !colors[current]) { colors[current]=1; current=homes->values[current].borrow_source; }
-        if (current && colors[current]==1) return false;
-        current=v;
-        while (current && colors[current]==1) { colors[current]=2; current=homes->values[current].borrow_source; }
-    }
     return true;
 }
 static XrRbcStatus rbc_borrowed_home_admit(const XrRbcModule *module,const XrRbcFunction *function,
@@ -55,12 +46,7 @@ static XrRbcStatus rbc_borrowed_home_admit(const XrRbcModule *module,const XrRbc
     if (code->error_type || code->error_unit || code->task_error_literal || code->task_error_key ||
         code->strict_utf8 || code->string_binding_setup || code->value_count==UINT32_MAX || !code->locations || code->parameter_count!=function->parameter_count ||
         (code->parameter_count && !code->parameters) || code->access_count>65536 ||
-        (code->access_count && !code->accesses) || (code->argument_count && !code->arguments) ||
-        code->scope_count!=rbc_function_scopes(module,function).count ||
-        (code->scope_count && !code->scope_values)) return XR_RBC_INVALID;
-    for (uint32_t n=0;n<code->scope_count;++n)
-        if (!rbc_value_id(code,code->scope_values[n]) ||
-            (n && code->scope_values[n-1]>=code->scope_values[n])) return XR_RBC_INVALID;
+        (code->access_count && !code->accesses) || (code->argument_count && !code->arguments)) return XR_RBC_INVALID;
     for (uint32_t p=0;p<code->parameter_count;++p) {
         uint32_t value=code->parameters[p];
         if (!rbc_value_id(code,value)) return XR_RBC_INVALID;
@@ -86,10 +72,9 @@ static XrRbcStatus rbc_borrowed_home_admit(const XrRbcModule *module,const XrRbc
     size_t count=(size_t)code->value_count+1;
     if (count>SIZE_MAX/(2*sizeof(RbcBorrowedRange))) return XR_RBC_INVALID;
     RbcBorrowedRange *ranges=xr_malloc(count*2*sizeof(*ranges));
-    uint8_t *colors=xr_calloc(count,1);
-    if (!ranges || !colors) { xr_free(ranges); xr_free(colors); return XR_RBC_OUT_OF_MEMORY; }
-    bool valid=rbc_borrowed_home_ranges(module,code,ranges,colors);
-    xr_free(ranges); xr_free(colors);
+    if (!ranges) return XR_RBC_OUT_OF_MEMORY;
+    bool valid=rbc_borrowed_home_ranges(module,code,ranges);
+    xr_free(ranges);
     for (size_t n=0;valid && n<code->access_count;++n) {
         XrRbcValueAccess access=code->accesses[n];
         if (access.operation>=XR_RBC_VALUE_STATE_READ && access.operation<=XR_RBC_VALUE_STATE_INITIALIZE &&
@@ -97,18 +82,8 @@ static XrRbcStatus rbc_borrowed_home_admit(const XrRbcModule *module,const XrRbc
     }
     for (size_t n=0;valid && n<homes->event_count;++n) {
         const XrLirHomeEvent *event=&homes->events[n];
-        if (event->forwarding_mode || event->forwarding_drop) valid=false;
-        if (event->callable_materialize || event->callable_transport==XR_LIR_CALLABLE_TRANSPORT_OWNED ||
-            event->callable_transport==XR_LIR_CALLABLE_TRANSPORT_MIXED ||
-            event->kind==XR_LIR_OWNERSHIP_CALLABLE_MATERIALIZE || event->kind==XR_LIR_OWNERSHIP_RESULT_OWNER ||
+        if (event->forwarding_mode || event->forwarding_drop || event->kind==XR_LIR_OWNERSHIP_RESULT_OWNER ||
             event->kind==XR_LIR_OWNERSHIP_BLOCK_OWNER || event->kind==XR_LIR_OWNERSHIP_RELEASE) valid=false;
-        if (event->kind==XR_LIR_OWNERSHIP_CALLABLE_VALUE) {
-            bool alias=event->operation==XR_LIR_FUNCTION_BIND || event->operation==XR_LIR_FUNCTION_WEAKEN ||
-                event->operation==XR_LIR_FUNCTION_SCOPE_LEAVE;
-            if (event->transfer_mode!=(alias ? XR_LIR_OWNERSHIP_TRANSFER_BORROW : XR_LIR_OWNERSHIP_TRANSFER_NONE)) valid=false;
-        }
-        if (event->kind==XR_LIR_OWNERSHIP_CALLABLE_SCOPE_EXIT && event->source &&
-            event->transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_BORROW) valid=false;
     }
     for (size_t n=0;valid && n<homes->transfer_count;++n)
         valid=homes->transfers[n].transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_BORROW;

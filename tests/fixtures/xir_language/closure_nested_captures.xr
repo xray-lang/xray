@@ -1,0 +1,37 @@
+// A closure that captures another one lives no longer than the one it holds.
+fn relayed() -> i64 {
+    const base = 7
+    fn add(a: i64, b: i64) -> i64 { return base + a * 10 + b }
+    fn relay() -> i64 {
+        fn leaf() -> i64 { return add(3, 2) }
+        return leaf()
+    }
+    return relay()
+}
+
+fn twice(f: fn(i64) -> i64, x: i64) -> i64 { return f(f(x)) }
+
+fn stepped(cb: fn(i64) -> i64, base: i64) -> i64 {
+    fn step(x: i64) -> i64 { return cb(x) + base }
+    fn outer(x: i64) -> i64 {
+        fn inner(y: i64) -> i64 { return step(y) + 1 }
+        return twice(inner, x)
+    }
+    return outer(1)
+}
+
+fn joined(cb: fn() -> string) -> string {
+    const a = () => cb() + "a"
+    const b = () => a() + "b"
+    const c = () => b() + "c"
+    return c()
+}
+
+fn wrapped(f: escaping fn() -> i64) -> fn() -> i64 { return () => f() + 1 }
+fn made(k: i64) -> fn() -> i64 { return () => k }
+
+print(relayed())
+print(stepped((x: i64) => x * 2, 5))
+print(joined(() => "!"))
+const outer = wrapped(wrapped(made(3)))
+print(outer())

@@ -60,10 +60,6 @@
 05_functions/0531_bare_lambda.xr::test_bare_lambda_foreach | nested or reference callable parameter transport is not supported by LIR lowering yet
 05_functions/0531_bare_lambda.xr::test_bare_lambda_map | nested or reference callable parameter transport is not supported by LIR lowering yet
 05_functions/0531_bare_lambda.xr::test_bare_lambda_string_map | nested or reference callable parameter transport is not supported by LIR lowering yet
-05_functions/0581_function_item_value_binding.xr::test_const_function_value_call_after_binding | owned mutable function binding extent is not supported by LIR lowering yet
-05_functions/0581_function_item_value_binding.xr::test_function_item_hoists_before_definition | owned mutable function binding extent is not supported by LIR lowering yet
-05_functions/0581_function_item_value_binding.xr::test_function_item_recursion | owned mutable function binding extent is not supported by LIR lowering yet
-05_functions/0581_function_item_value_binding.xr::test_var_function_value_can_rebind | owned mutable function binding extent is not supported by LIR lowering yet
 08_error_handling/0830_throw_catch_value_return.xr::auto_propagation | throwing callable parameter or success carrier is not supported by LIR lowering yet
 08_error_handling/0830_throw_catch_value_return.xr::basic_throw_catch | throwing callable parameter or success carrier is not supported by LIR lowering yet
 08_error_handling/0830_throw_catch_value_return.xr::catch_on_error | throwing callable parameter or success carrier is not supported by LIR lowering yet

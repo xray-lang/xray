@@ -307,9 +307,13 @@ class GateTests(unittest.TestCase):
 
     def test_fixed_diagnostic_drift_is_detected_at_an_unchanged_score(self):
         before, _ = gate.load(self.baseline)
+        # The checkout may list no refused program, so one row is read as refused.
+        name = min(before["smoke_evidence"]["rows"])
+        before["smoke_evidence"]["rows"][name].update(status="gap", exit_code=1, first_diagnostic="refused")
         after = deepcopy(before)
-        gap = next(r for r in after["smoke_evidence"]["rows"].values() if r["status"] == "gap")
-        gap["first_diagnostic"] += " changed"
+        with redirect_stdout(StringIO()):
+            self.assertFalse(any("first diagnostic" in reason for reason in gate.compare_smoke(before, after)))
+        after["smoke_evidence"]["rows"][name]["first_diagnostic"] += " changed"
         with redirect_stdout(StringIO()):
             errors = gate.compare_smoke(before, after)
         self.assertTrue(any("first diagnostic" in reason for reason in errors))

@@ -201,13 +201,10 @@
       "id": "demos/06-networking/http_server.xr",
       "path": "demos/06-networking/http_server.xr",
       "mode": "check",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "demos/06-networking/http_server.xr:31:1: instruction type or signature mismatch"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/http_server.txt",
+      "session": "tests/smoke/sessions/http_server.json"
     },
     {
       "id": "demos/07-advanced/borrow_span_examples.xr",
@@ -841,13 +838,10 @@
       "id": "native:demos/06-networking/http_server.xr",
       "path": "demos/06-networking/http_server.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "demos/06-networking/http_server.xr:31:1: instruction type or signature mismatch"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/http_server.txt",
+      "session": "tests/smoke/sessions/http_server.json"
     },
     {
       "id": "native:stdlib/cluster/cluster.xr",

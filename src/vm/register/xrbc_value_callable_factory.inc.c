@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xrbc_value_callable_factory.inc.c - Real Env factories and borrowed Frame caches
+ * xrbc_value_callable_factory.inc.c - Environments of their own and captures in the frame
  */
 /* Publishes an owned binding over a callable home: its entry and environment
  * bytes and its owner field change before the replaced Env retires. The
@@ -16,7 +16,9 @@ static XrtManagedStatus rbc_value_function_publish(const XrRbcModule *module,XrR
     XrtManagedStatus status=rbc_value_payload(module,stack,(RbcValueOrigin){activation,value},&payload);
     XrtManagedHeader **owner=status==XRT_MANAGED_OK && home && home->owner_count==1 ?
         xrt_managed_frame_local_owner(&activation->frame_locations,home->first_owner) : NULL;
-    if (status==XRT_MANAGED_OK && (!owner || payload.lanes || payload.size!=sizeof(*binding)))
+    /* A C function has no owner to publish. */
+    bool plain=!owner && !binding->owner && rbc_value_c_function(module,activation->code,value);
+    if (status==XRT_MANAGED_OK && ((!owner && !plain) || payload.lanes || payload.size!=sizeof(*binding)))
         status=XRT_MANAGED_ARGUMENT;
     if (status!=XRT_MANAGED_OK) {
         xrt_managed_drop(binding->owner);
@@ -25,9 +27,42 @@ static XrtManagedStatus rbc_value_function_publish(const XrRbcModule *module,XrR
     for (size_t b=0;b<payload.span_count;++b)
         memcpy(payload.address+payload.spans[b].offset,(const uint8_t *)binding+payload.spans[b].offset,
             payload.spans[b].size);
+    if (plain) return XRT_MANAGED_OK;
     XrtManagedHeader *old=*owner;
     *owner=binding->owner;
     xrt_managed_drop(old);
+    return XRT_MANAGED_OK;
+}
+/* An environment in the frame: the function value, then one word for each
+ * capture. A scalar is copied; any other value stays where it is, and the word
+ * holds its id. */
+static XrtManagedStatus rbc_value_function_frame(const XrRbcModule *module,XrRbcStack *stack,
+    RbcValueActivation *activation,XrRbcValueAccess access,const XrRbcFunction *callee,XrtFunction *binding) {
+    const XrRbcFrame *frame=&stack->frames[activation->depth-1];
+    const XrRbcFunction *function=&module->functions[activation->function];
+    size_t offset,total;
+    if (!callee || !frame->aggregate_base || !xr_rbc_activation_size(function,&offset,&total)) return XRT_MANAGED_ARGUMENT;
+    size_t first=frame->aggregate_base-1+(offset+function->environments[access.window-1].offset)/8;
+    XrRbcRegister *words=stack->spills+first+XR_RBC_FUNCTION_LANES;
+    for (uint32_t p=0;p<access.count;++p) {
+        uint32_t value=activation->code->arguments[access.first+p];
+        XrRbcCallableValue capture=p<callee->capture_count ? callee->captures[p] : (XrRbcCallableValue){0};
+        if (p<callee->capture_count && capture.kind!=XR_RBC_CALLABLE_SCALAR && capture.kind!=XR_RBC_CALLABLE_BINDING) {
+            words[p]=(XrRbcRegister){.bits=value};
+            continue;
+        }
+        RbcValuePayload input;
+        XrtManagedStatus status=rbc_value_payload(module,stack,rbc_value_origin(activation,value),&input);
+        uint64_t bits=0;
+        if (status!=XRT_MANAGED_OK || input.size!=sizeof(bits)) return XRT_MANAGED_ARGUMENT;
+        memcpy(&bits,input.address,sizeof(bits));
+        if (p==callee->capture_count ? !bits : capture.kind==XR_RBC_CALLABLE_BINDING ?
+                !xr_rbc_cell(stack,module,bits,XR_RBC_BITS) :
+                !xr_rbc_callable_scalar_valid(capture,bits)) return XRT_MANAGED_ARGUMENT;
+        words[p]=(XrRbcRegister){.bits=bits};
+    }
+    binding->environment=first+XR_RBC_FUNCTION_LANES;
+    memcpy(stack->spills+first,binding,sizeof(*binding));
     return XRT_MANAGED_OK;
 }
 static XrtManagedStatus rbc_value_function_new(const XrRbcModule *module,XrRbcStack *stack,
@@ -39,38 +74,15 @@ static XrtManagedStatus rbc_value_function_new(const XrRbcModule *module,XrRbcSt
     const XrRbcFunction *callee=entry->kind==XR_RBC_CALLABLE_ENTRY_CODE ?
         &module->functions[entry->physical_function] : NULL;
     if (!callee && access.count) return XRT_MANAGED_ARGUMENT;
-    XrtFunction binding={&entries[access.index],SIZE_MAX,NULL};
-    if (home->transport==XR_LIR_CALLABLE_TRANSPORT_FRAME) {
-        size_t bytes=0;
-        for (uint32_t p=0;p<access.count;++p) {
-            uint32_t value=activation->code->arguments[access.first+p];
-            RbcValuePayload input;
-            XrtManagedStatus status=rbc_value_payload(module,stack,rbc_value_origin(activation,value),&input);
-            if (status!=XRT_MANAGED_OK || input.size>activation->snapshot_capacity-bytes) return XRT_MANAGED_ARGUMENT;
-            if (p<callee->capture_count && callee->captures[p].kind==XR_RBC_CALLABLE_FUNCTION) {
-                XrtFunction captured; memcpy(&captured,input.address,sizeof(captured)); RbcFunctionCall checked;
-                status=rbc_value_function_target(module,stack,&captured,callee->captures[p].type+1,&checked);
-                if (status!=XRT_MANAGED_OK) return status;
-            } else if (p<callee->capture_count) {
-                uint64_t bits=0;
-                if (input.size!=sizeof(bits)) return XRT_MANAGED_ARGUMENT;
-                memcpy(&bits,input.address,sizeof(bits));
-                if (callee->captures[p].kind==XR_RBC_CALLABLE_CELL ? !bits : callee->captures[p].kind==XR_RBC_CALLABLE_BINDING ?
-                    !xr_rbc_cell(stack,module,bits,XR_RBC_BITS) :
-                    !xr_rbc_callable_scalar_valid(callee->captures[p],bits)) return XRT_MANAGED_ARGUMENT;
-            }
-            memcpy(activation->snapshots+bytes,input.address,input.size); bytes+=input.size;
-        }
+    XrtFunction binding={&entries[access.index],0,NULL};
+    if (!home->environment_type) {
         if (access.window) {
-            const XrRbcFrame *frame=&stack->frames[activation->depth-1];
-            const XrRbcFunction *function=&module->functions[activation->function];
-            size_t offset,total;
-            if (!frame->aggregate_base || !xr_rbc_activation_size(function,&offset,&total)) return XRT_MANAGED_ARGUMENT;
-            XrRbcEnvironment environment=function->environments[access.window-1];
-            size_t first=frame->aggregate_base-1+(offset+environment.offset)/8;
-            binding.environment=first+XR_RBC_FUNCTION_LANES;
-            memcpy(stack->spills+binding.environment,activation->snapshots,bytes);
-            memcpy(stack->spills+first,&binding,sizeof(binding));
+            XrtManagedStatus status=rbc_value_function_frame(module,stack,activation,access,callee,&binding);
+            if (status!=XRT_MANAGED_OK) return status;
+        } else if (access.count) {
+            const XrRbcRegister *state=rbc_value_register(stack,activation,activation->code->arguments[access.first]);
+            if (!state || !state->state) return XRT_MANAGED_ARGUMENT;
+            binding.environment=(uintptr_t)state->state;
         }
         return rbc_value_inline_replace(module,stack,(RbcValueOrigin){activation,access.result},&binding);
     }
@@ -88,7 +100,8 @@ static XrtManagedStatus rbc_value_function_new(const XrRbcModule *module,XrRbcSt
             XrtFunction captured; memcpy(&captured,activation->snapshots+slot.offset,sizeof(captured));
             RbcFunctionCall checked;
             const uint32_t *types=xr_rbc_module_type_callables(module);
-            if (!captured.owner) return XRT_MANAGED_ARGUMENT;
+            /* A captured frame environment is that of a caller, and the
+             * verified bounds end this one with the call that lent it. */
             status=rbc_value_function_target(module,stack,&captured,types[slot.type-1],&checked);
             if (status!=XRT_MANAGED_OK) return status;
         }

@@ -11,7 +11,8 @@
 #include "xlir_array.h"
 #include "xlir_map.h"
 #include "xlir_string.h"
-#include "xlir_callable_facts.h"
+#include "xlir_callable.h"
+#include "xlir_cell.h"
 #include "xlir_slice_facts.h"
 
 typedef struct XrLirOwnershipPlan XrLirOwnershipPlan;
@@ -32,14 +33,9 @@ typedef enum XrLirOwnershipFactKind {
     XR_LIR_OWNERSHIP_BINDING_READ,
     XR_LIR_OWNERSHIP_BINDING_WRITE,
     XR_LIR_OWNERSHIP_MAP_OPERATION,
-    XR_LIR_OWNERSHIP_CALLABLE_VALUE,
-    XR_LIR_OWNERSHIP_CALLABLE_MATERIALIZE,
-    XR_LIR_OWNERSHIP_CALLABLE_SCOPE_EXIT,
     XR_LIR_OWNERSHIP_VIEW_VALUE,
     XR_LIR_OWNERSHIP_VIEW_END,
-    XR_LIR_OWNERSHIP_CELL_VALUE,
     XR_LIR_OWNERSHIP_CELL_OPERATION,
-    XR_LIR_OWNERSHIP_CELL_SCOPE_EXIT,
     XR_LIR_OWNERSHIP_STRING_OPERATION,
     XR_LIR_OWNERSHIP_SET_OPERATION,
     XR_LIR_OWNERSHIP_CLASS_ARRAY_EDIT,
@@ -90,15 +86,8 @@ typedef enum XrLirSliceCleanupMode {
  * name the actual Cell/Ref in value. target_value is the initializer, snapshot,
  * replacement, or BORROW source; RELEASE has no target. These are positions
  * already checked by the independent Cell/Ref CFG verifier, not permissions.
- * CALLABLE_VALUE copies one constructor transport row; target_value is its
- * alias source and callable_function is only an exact FUNCTION_REF target.
- * MATERIALIZE requests a real zero-capture environment at that constructor.
- * SCOPE_EXIT names the kept source/result in value/target_value and the scope
- * in callable_scope. Publish that keep before the following same-position
- * RELEASE facts. Selected callable edges COPY owned sources, which can remain
- * live or feed multiple parameters; other owned-value edges MOVE. A borrowed
- * callable return COPYs into the caller's owning landing. Transfer modes do
- * not replace scope or escaping validation. */
+ * A function formal and a FUNCTION_REF into its own frame own nothing, so no
+ * fact names them as owners. */
 typedef struct XrLirOwnershipFact {
     XrLirOwnershipFactKind kind;
     uint32_t function, block, instruction, value, argument, edge;
@@ -108,10 +97,6 @@ typedef struct XrLirOwnershipFact {
     XrLirMapOperation map_operation;
     /* The existing dedicated SET_* instruction, not an intrinsic or permission. */
     XrLirOp set_operation;
-    XrLirCallableTransport callable_transport;
-    XrLirOp callable_operation;
-    uint32_t callable_function, callable_scope;
-    bool callable_materialize;
     XrLirOwnershipTransferMode transfer_mode;
     /* A natural Slice has no owner leaf. This separate mode describes only
      * its private physical keeper; it cannot create or extend a logical loan. */
@@ -131,20 +116,11 @@ typedef struct XrLirOwnershipFact {
     /* Actual zero-based formal origin, UINT32_MAX when inapplicable. RETURN
      * names the function's proven origin; CALL names the callee's ordinal. */
     uint32_t view_parameter;
-    /* CELL_VALUE describes a real Cell identity and lexical owner; NEW/COPY/
-     * BIND keep the source live. A local KEEP moves, a borrowed KEEP copies.
-     * CELL_OPERATION value is the actual Cell SSA; target_value is its
+    /* CELL_OPERATION value is the actual Cell SSA; target_value is its
      * initializer, read result, replacement or Map payload-ref result.
-     * VALUE is metadata except for its explicit alias transfer. OPERATION is
-     * the single NEW/READ/WRITE/BORROW_MAP hook. SCOPE_EXIT publishes its keep
-     * before following same-position RELEASE events, which clear real slots
-     * without reading possibly retired natural values. A normal RET first
-     * uses RETURN_TRANSFER; its scope-zero exit has no second kept value.
      * The payload type is exact and does not grant mutation permission. */
     XrLirCellOperation cell_operation;
     XrLirType cell_payload;
-    XrLirCellTransport cell_transport;
-    uint32_t cell_scope;
     /* Unit String append borrows value's actual binding and target_value's
      * suffix. It neither consumes the binding nor produces an SSA owner.
      * BINDING facts also retain exact String Ref roles when present. */
@@ -169,8 +145,7 @@ enum XrLirOwnershipUnmodeled {
     XR_LIR_OWNERSHIP_UNMODELED_REFERENCE = 1u << 1,
     XR_LIR_OWNERSHIP_UNMODELED_STATE = 1u << 2,
     XR_LIR_OWNERSHIP_UNMODELED_VIEW = 1u << 3,
-    XR_LIR_OWNERSHIP_UNMODELED_CALLABLE = 1u << 4,
-    XR_LIR_OWNERSHIP_UNMODELED_CONSTRUCTED = 1u << 5
+    XR_LIR_OWNERSHIP_UNMODELED_CONSTRUCTED = 1u << 4
 };
 
 typedef struct XrLirOwnershipFunction {

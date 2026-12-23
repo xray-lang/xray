@@ -143,7 +143,6 @@ typedef struct {
     size_t failure_capacity;
     uint32_t *slots, *spill_home, *edge_spill;
     uint32_t *aggregate_home, *aggregate_scratch;
-    uint32_t *scope_home;
     uint32_t *aggregate_parameters, *aggregate_arguments;
     uint32_t scalar_parameter_count, aggregate_parameter_count;
     /* Scalar parameters received in the spill bank, and the bits temporary a
@@ -281,6 +280,10 @@ static bool rbc_lir_slice_type(const XrLirModule *module, XrLirType type) {
     return type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module,type,&shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_SLICE;
 }
+/* A closure in the frame of its function can also name a variable there. */
+static bool rbc_lir_captured_type(const XrLirModule *module, XrLirType type) {
+    return rbc_lir_captured_scalar(type) || xr_lir_environment_type(module, type) || type == XR_LIR_I64_CELL;
+}
 static bool rbc_lir_captured_cell(const XrLirModule *module, XrLirType type) {
     XrLirCellType cell;
     return xr_lir_cell_type_view(module, type, &cell) == XR_LIR_OK && (cell.payload == XR_LIR_I64 || cell.payload == XR_LIR_MAP_STRING_I64);
@@ -339,7 +342,6 @@ static bool rbc_lir_unsigned_operation(const XrLirModule *input, XrLirFunction f
 #include "xrbc_lir_set.inc.c"
 #include "xrbc_lir_map_literals.inc.c"
 #include "xrbc_lir_aggregate.inc.c"
-#include "xrbc_lir_callable_scope.inc.c"
 
 /* PRINT kinds by LIR operand type; registers keep a U8 zero-extended. */
 static XrRbcPrintKind rbc_lir_print_kind(XrLirType type) {
@@ -557,11 +559,7 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
     XrLirClosureTarget closure = {0};
     if (xr_lir_closure_target_view(input, f, &closure) == XR_LIR_OK)
         for (uint32_t p = 0; p < closure.capture_count; ++p)
-            if (!rbc_lir_captured_scalar(v->parameter_types[p]) &&
-                v->parameter_types[p] != XR_LIR_I64_CELL && v->parameter_types[p] != XR_LIR_ATOMIC_I64 &&
-                v->parameter_types[p] != XR_LIR_MAP_STRING_I64 && v->parameter_types[p] != XR_LIR_STRING &&
-                !xr_lir_json_scalar_type(input, v->parameter_types[p]) &&
-                !rbc_lir_captured_cell(input, v->parameter_types[p]) && !rbc_lir_callable_type(input, v->parameter_types[p])) {
+            if (!rbc_lir_captured_type(input, v->parameter_types[p])) {
                 rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
                     "captured payload has no receiving bytecode carrier", (XrLirSource){0});
                 return false;
@@ -594,7 +592,7 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
         if (xr_lir_value_type(input, (XrLirValue) {input, f.id, value}, &type) != XR_LIR_OK ||
             (!rbc_lir_scalar(type) && !xr_lir_channel_endpoint(type) && !xr_lir_failure_snapshot(type) && !xr_lir_atomic_handle(type) && !xr_lir_iterator_handle(type) && !xr_lir_task_handle(type) && type != XR_LIR_TASK_GROUP && type != XR_LIR_I64_CELL && type != XR_LIR_I64_REF && type != XR_LIR_STRING && type != XR_LIR_STRING_CELL &&
              type != XR_LIR_STATE && type != XR_LIR_STATE_REF &&
-             type != XR_LIR_VIEW_FRAME && type != XR_LIR_VIEW_CELL && type != XR_LIR_SLICE_I64 && type != XR_LIR_FUNCTION_SCOPE &&
+             type != XR_LIR_VIEW_FRAME && type != XR_LIR_VIEW_CELL && type != XR_LIR_SLICE_I64 &&
              !xr_lir_map_value_type(input,type) && !xr_lir_map_local_cell(input, type) && type != XR_LIR_MAP_STRING_I64_REF &&
              type != XR_LIR_SET_I64 && type != XR_LIR_SET_I64_CELL && type != XR_LIR_SET_I64_REF &&
              type != XR_LIR_ARRAY && type != XR_LIR_ARRAY_CELL && type != XR_LIR_ARRAY_REF && type != XR_LIR_STRING_REF &&
@@ -693,7 +691,6 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         !rbc_lir_aggregate_point(i) && !xr_lir_display_point(input, i) &&
         !rbc_lir_aggregate_state(input, function, i) && i->op != XR_LIR_CALL && i->op != XR_LIR_RET &&
         i->op != XR_LIR_FUNCTION_REF && i->op != XR_LIR_CALL_INDIRECT && i->op != XR_LIR_FUNCTION_WEAKEN &&
-        i->op != XR_LIR_FUNCTION_SCOPE_ENTER && i->op != XR_LIR_FUNCTION_SCOPE_LEAVE && i->op != XR_LIR_FUNCTION_BIND &&
         i->op != XR_LIR_STATE_READ && i->op != XR_LIR_STATE_WRITE &&
         i->op != XR_LIR_STATE_CONSTRUCT && i->op != XR_LIR_STATE_INITIALIZE && i->op != XR_LIR_STATE_GROUP_INITIALIZE &&
         i->op != XR_LIR_BR && i->op != XR_LIR_CONDBR) {
@@ -713,17 +710,11 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
             !xr_lir_callable_accepts(input, i->type, target.callable)) return false;
         if (i->bits==XR_LIR_CLOSURE_OWNED && target.state_capture) return false;
         for (uint32_t p = 0; p < target.capture_count; ++p)
-            if (!rbc_lir_captured_scalar(callee.parameter_types[p]) &&
-                !rbc_lir_captured_cell(input,callee.parameter_types[p]) &&
-                !rbc_lir_callable_type(input,callee.parameter_types[p]) &&
-                !(i->bits == XR_LIR_CLOSURE_OWNED && (callee.parameter_types[p] == XR_LIR_MAP_STRING_I64 ||
-                    callee.parameter_types[p] == XR_LIR_STRING ||
-                    callee.parameter_types[p] == XR_LIR_ATOMIC_I64 || xr_lir_json_scalar_type(input, callee.parameter_types[p]))) &&
-                (i->bits != XR_LIR_CLOSURE_FRAME || callee.parameter_types[p] != XR_LIR_I64_CELL)) return false;
+            if (!rbc_lir_captured_type(input, callee.parameter_types[p]) ||
+                (i->bits == XR_LIR_CLOSURE_OWNED && callee.parameter_types[p] == XR_LIR_I64_CELL)) return false;
         return true;
     }
     case XR_LIR_CALL_INDIRECT: case XR_LIR_FUNCTION_WEAKEN: return true;
-    case XR_LIR_FUNCTION_SCOPE_ENTER: case XR_LIR_FUNCTION_SCOPE_LEAVE: case XR_LIR_FUNCTION_BIND: return true;
     case XR_LIR_CALL_INTRINSIC:
         if (string_role || slice_operation || rbc_lir_map_role(input, i) || array_operation) return true;
         return xr_lir_range_point(input, i) || xr_lir_display_point(input, i);
@@ -839,12 +830,10 @@ static XrRbcCompileStatus rbc_lir_bind_package(const XrLirModule *input,
 
 static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *mapping,
     uint32_t *count, XrRbcCompileDiagnostic *d) {
-    XrLirCallableFacts *facts = NULL;
     for (uint32_t index = 0; index < *count; ++index) {
         XrLirFunction f = {input, ids[index]};
         XrLirFunctionView v;
         RbcLirOutputValues output={0};
-        XrLirCallableFunctionFacts callable = {0};
         if (xr_lir_function_view(input, f, &v) != XR_LIR_OK ||
             !rbc_lir_admit(input, f, &v, d, &output)) goto rejected;
         for (uint32_t b = 0; b < v.block_count; ++b) {
@@ -857,29 +846,6 @@ static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *m
                 xr_lir_instruction_view(input, block, n, &i);
                 d->block = block.id;
                 d->instruction = n + 1;
-                if (i.op == XR_LIR_FUNCTION_REF && i.bits==XR_LIR_CLOSURE_FRAME && i.operand_count) {
-                    if (!facts) {
-                        XrLirStatus status=xr_lir_callable_facts_create(input,&facts);
-                        if (status!=XR_LIR_OK) {
-                            rbc_lir_error(d,status==XR_LIR_OUT_OF_MEMORY ? XR_RBC_COMPILE_OUT_OF_MEMORY :
-                                XR_RBC_COMPILE_INVALID,"cannot receive final Frame construction facts",i.source);
-                            goto rejected;
-                        }
-                    }
-                    if (!facts || (!callable.values && xr_lir_callable_facts_function(facts,f.id,&callable)!=XR_LIR_OK))
-                        goto frame_unproven;
-                    if (!callable.values || !i.result || i.result>callable.value_count) goto frame_unproven;
-                    const XrLirCallableValueFact *row=&callable.values[i.result];
-                    if (row->kind!=XR_LIR_SCOPED_VALUE_FUNCTION || row->operation!=XR_LIR_FUNCTION_REF ||
-                        row->type!=i.type || row->block!=block.id || row->instruction!=n+1 ||
-                        row->known_target!=i.callee || row->constructor_storage!=XR_LIR_CLOSURE_FRAME ||
-                        row->capture_count!=i.operand_count || row->first_capture>callable.capture_count ||
-                        row->capture_count>callable.capture_count-row->first_capture || !callable.captures)
-                        goto frame_unproven;
-                    for (uint32_t p=0;p<i.operand_count;++p)
-                        if (callable.captures[row->first_capture+p]!=i.operands[p]) goto frame_unproven;
-                    if (row->environment_may_linger) goto frame_rejected;
-                }
                 if (!rbc_lir_operation(input, f, &i)) {
                     /* Name the operation: "no admitted bytecode" alone cannot
                      * distinguish a missing lowering from a wrong shape, and the
@@ -933,19 +899,10 @@ static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *m
         }
         rbc_lir_output_free(&output);
         continue;
-frame_unproven:
-        rbc_lir_error(d, XR_RBC_COMPILE_INVALID,
-            "Frame constructor has no exact common construction proof", (XrLirSource){0});
-        goto rejected;
-frame_rejected:
-        rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
-            "a closure of an earlier round is used after its captures are written again", (XrLirSource){0});
 rejected:
         rbc_lir_output_free(&output);
-        xr_lir_callable_facts_destroy(facts);
         return false;
     }
-    xr_lir_callable_facts_destroy(facts);
     return true;
 }
 
@@ -953,10 +910,7 @@ rejected:
  * temporary of the matching bank, never a slot from the other typed pool. */
 /* A field borrowed from its sum is the sum's pointer in a bits register. */
 static bool rbc_lir_borrowed_field(RbcLirCompiler *c, uint32_t value) {
-    XrLirType type = XR_LIR_TYPE_INVALID;
-    return c->homes && value && value <= c->homes->value_count && c->homes->values[value].borrow_source &&
-        xr_lir_value_type(c->input, (XrLirValue){c->input, c->function.id, value}, &type) == XR_LIR_OK &&
-        !rbc_lir_callable_type(c->input, type);
+    return c->homes && value && value <= c->homes->value_count && c->homes->values[value].borrow_source;
 }
 static bool rbc_lir_module_array(RbcLirCompiler *c, uint32_t value) {
     return c->homes && c->homes->values[value].module_array_slot;
@@ -1156,7 +1110,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
                     }
                 }
             uint64_t strings=0,bits=0,refs=0,maps=0,arrays[XR_RBC_ARRAY_FAMILY_COUNT]={0};
-            if (rbc_lir_callable_scope_point(&i) || xr_lir_range_point(c->input, &i) || xr_lir_string_role(c->input, &i) || xr_lir_display_point(c->input, &i) || rbc_lir_map_point(c, &i) || rbc_lir_set_point(c, &i) || rbc_lir_array_point(c, &i) || rbc_lir_aggregate_point(&i) ||
+            if (xr_lir_range_point(c->input, &i) || xr_lir_string_role(c->input, &i) || xr_lir_display_point(c->input, &i) || rbc_lir_map_point(c, &i) || rbc_lir_set_point(c, &i) || rbc_lir_array_point(c, &i) || rbc_lir_aggregate_point(&i) ||
                 rbc_lir_aggregate_state(c->input, c->function, &i)) continue;
             if (rbc_lir_owned_spawn(c, &i)) continue;
             bool direct = rbc_lir_direct_scalar_call(c, &i);
@@ -1279,8 +1233,7 @@ static bool rbc_lir_kinds(RbcLirCompiler *c) {
     for (uint32_t v = 1; v <= c->view.value_count; ++v) {
         XrLirType type = XR_LIR_TYPE_INVALID;
         xr_lir_value_type(c->input, (XrLirValue){c->input, c->function.id, v}, &type);
-        if (rbc_lir_aggregate_type(c->input, type) ||
-            type == XR_LIR_FUNCTION_SCOPE) continue;
+        if (rbc_lir_aggregate_type(c->input, type)) continue;
         if (rbc_lir_common_value(c, v) && c->slots[v] == UINT32_MAX) continue;
         XrRbcRegisterKind kind = rbc_lir_register_kind(c, v, type);
         uint32_t slot = c->slots[v];
@@ -1895,8 +1848,6 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c,op,result,c->slots[i->operands[0]],c->slots[i->operands[1]],0);
     }
     case XR_LIR_FUNCTION_REF: case XR_LIR_CALL_INDIRECT: return rbc_lir_callable_emit(c, i);
-    case XR_LIR_FUNCTION_SCOPE_ENTER: case XR_LIR_FUNCTION_SCOPE_LEAVE: case XR_LIR_FUNCTION_BIND:
-        return rbc_lir_callable_scope_emit(c, i);
     case XR_LIR_ICMP: return rbc_lir_comparison(c, i);
     case XR_LIR_BR: return rbc_lir_edge(c, i->edges[0],1);
     case XR_LIR_CONDBR: return rbc_lir_conditional(c, i);
@@ -2051,7 +2002,6 @@ static bool rbc_lir_spilled_instruction(RbcLirCompiler *c,const XrLirInstruction
     bool handled = false;
     if (!rbc_lir_value_instruction(c,i,&handled)) return false;
     if (handled) return true;
-    if (rbc_lir_callable_scope_point(i)) return rbc_lir_callable_scope_emit(c, i);
     if (xr_lir_range_point(c->input, i)) return rbc_lir_range_emit(c, i);
     if (xr_lir_display_point(c->input, i)) return rbc_lir_display_emit(c, i);
     if (rbc_lir_aggregate_point(i)) return rbc_lir_aggregate_emit(c, i);
@@ -2329,6 +2279,27 @@ static bool rbc_lir_memo_close(RbcLirCompiler *c) {
     c->code[at] = word | (uint32_t)span << 24;
     return rbc_lir_emit(c, XR_RBC_MAP_MEMO_KEEP, flag, result, 0, 0);
 }
+/* How the environment of this function gives it capture P. */
+static bool rbc_lir_capture_kind(RbcLirCompiler *c, uint32_t p, XrRbcCallableValue *out) {
+    XrLirType type = c->view.parameter_types[p];
+    uint32_t value = c->view.parameters[p];
+    if (type == XR_LIR_I64_CELL) {
+        *out = (XrRbcCallableValue){XR_RBC_CALLABLE_BINDING, XR_POD_I64};
+    } else if (rbc_lir_callable_type(c->input, type)) {
+        *out = (XrRbcCallableValue){XR_RBC_CALLABLE_FUNCTION,
+            c->literals->program->physical_callables[type - XR_LIR_TYPE_COUNT]};
+    } else if (rbc_lir_captured_scalar(type)) {
+        *out = (XrRbcCallableValue){XR_RBC_CALLABLE_SCALAR, lir_pod_scalar(type)};
+    } else {
+        if (!c->homes) return false;
+        XrRbcRegisterKind kind = rbc_lir_register_kind(c, value, type);
+        *out = rbc_lir_captured_cell(c->input, type) ?
+            (XrRbcCallableValue){XR_RBC_CALLABLE_CELL, c->homes->values[value].type} : kind != XR_RBC_BITS ?
+            (XrRbcCallableValue){XR_RBC_CALLABLE_REFERENCE, kind} :
+            (XrRbcCallableValue){XR_RBC_CALLABLE_HOME, c->homes->values[value].type};
+    }
+    return true;
+}
 static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
     if(!rbc_lir_output_values(c->input,c->function,&c->view,&c->output,c->diagnostic)) {
         c->status=c->diagnostic->status;return false;
@@ -2351,28 +2322,11 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         c->captures = xr_malloc((size_t)target.capture_count * sizeof(*c->captures));
         if (!c->captures) return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot own capture descriptors");
         for (uint32_t p = 0; p < target.capture_count; ++p)
-            if (!c->homes && (rbc_lir_captured_cell(c->input,c->view.parameter_types[p]) ||
-                    c->view.parameter_types[p] == XR_LIR_ATOMIC_I64 || xr_lir_json_scalar_type(c->input,c->view.parameter_types[p])))
+            if (!rbc_lir_capture_kind(c, p, &c->captures[p]))
                 return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"owned capture has no common receiving home");
-        for (uint32_t p = 0; p < target.capture_count; ++p)
-            c->captures[p] = c->view.parameter_types[p] == XR_LIR_I64_CELL ?
-                (XrRbcCallableValue){XR_RBC_CALLABLE_BINDING, XR_POD_I64} :
-                rbc_lir_captured_cell(c->input,c->view.parameter_types[p]) ?
-                (XrRbcCallableValue){XR_RBC_CALLABLE_CELL,
-                    c->homes->values[c->view.parameters[p]].type} :
-                rbc_lir_callable_type(c->input, c->view.parameter_types[p]) ?
-                (XrRbcCallableValue){XR_RBC_CALLABLE_FUNCTION,
-                    c->literals->program->physical_callables[c->view.parameter_types[p] - XR_LIR_TYPE_COUNT]} :
-                c->view.parameter_types[p] == XR_LIR_STRING ?
-                (XrRbcCallableValue){XR_RBC_CALLABLE_REFERENCE, XR_RBC_STRING} :
-                c->view.parameter_types[p] == XR_LIR_MAP_STRING_I64 ?
-                (XrRbcCallableValue){XR_RBC_CALLABLE_REFERENCE, XR_RBC_MAP_STRING_I64} :
-                c->view.parameter_types[p] == XR_LIR_ATOMIC_I64 || xr_lir_json_scalar_type(c->input, c->view.parameter_types[p]) ?
-                (XrRbcCallableValue){XR_RBC_CALLABLE_HOME, c->homes->values[c->view.parameters[p]].type} :
-                (XrRbcCallableValue){XR_RBC_CALLABLE_SCALAR, lir_pod_scalar(c->view.parameter_types[p])};
     }
     c->argument_scratch = UINT32_MAX;
-    if (!rbc_lir_aggregate_homes(c) || !rbc_lir_spill_parameters(c) || !rbc_lir_callable_scope_homes(c) ||
+    if (!rbc_lir_aggregate_homes(c) || !rbc_lir_spill_parameters(c) ||
         !rbc_lir_immediates(c) || !rbc_lir_layout(c) || !rbc_lir_kinds(c) || !rbc_lir_value_code_prepare(c)) return false;
     size_t count = (size_t) c->view.block_count + 1;
     if (count > SIZE_MAX / sizeof(*c->blocks))
@@ -2563,9 +2517,6 @@ static void rbc_code_clear(XrRbcModule module, XrtLocationOwner *locations) {
     xr_free((void *)module.map_literals);
     xr_free((void *)module.aggregate_types);
     xr_free((void *)module.callable_results);
-    for (size_t f = 0; f < module.function_scope_count; ++f)
-        xr_free((void *)module.function_scopes[f].parents);
-    xr_free((void *)module.function_scopes);
     for (size_t f = 0; f < module.function_callable_parameter_count; ++f)
         xr_free((void *)module.function_callable_parameters[f].rows);
     xr_free((void *)module.function_callable_parameters);
@@ -2921,7 +2872,6 @@ static XrRbcCompileStatus rbc_lir_build(const XrLirModule *input, const uint32_t
         rbc_lir_output_free(&c.output);
         xr_free(c.slots);xr_free(c.spill_home);xr_free(c.edge_spill);
         xr_free(c.aggregate_home);
-        xr_free(c.scope_home);
         xr_free(c.aggregate_scratch);
         xr_free(c.immediates);
         xr_free(c.value_edges);

@@ -81,7 +81,7 @@ static bool lower_record_last_projection(LowerFunction *f, uint32_t block, uint3
     Lower *c = f->owner;
     const XrLirFunctionData *fn = &c->module->functions[f->function.id - 1];
     const XrLirBlockData *bb = &fn->blocks[f->blocks[block].id - 1];
-    if (!block || bb->instruction_count != 1 || fn->error || fn->scope_count ||
+    if (!block || bb->instruction_count != 1 || fn->error ||
         fn->closure.callable || fn->generator || fn->initializer_module || fn->callable_parameter_count) return false;
     uint32_t p = 0;
     while (p < bb->parameter_count && bb->parameters[p] != record.id) ++p;

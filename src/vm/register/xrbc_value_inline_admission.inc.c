@@ -130,7 +130,7 @@ static bool rbc_value_moved_owner(const XrRbcValueCode *code,uint32_t value) {
 /* SUM_GET borrows a field the homes made a borrow: the result holds the
  * field's address in a bits register, names the sum it borrows from and owns
  * nothing. A single-Header field is read through its pointer's address; a
- * value with fields, a Nullable or a sum is read in place at that address. */
+ * value with fields, a Nullable, a sum or a function is read in place at that address. */
 static bool rbc_value_field_borrow(const XrRbcModule *module,const XrRbcValueCode *code,const XrRbcFunction *function,
     uint32_t value,uint32_t source,uint32_t type) {
     const XrLirValueHome *home=rbc_value_home(code,value);
@@ -141,7 +141,8 @@ static bool rbc_value_field_borrow(const XrRbcModule *module,const XrRbcValueCod
     XrRbcValueLocation location=code->locations[value];
     bool pointer=row->size==sizeof(XrtManagedHeader *) && row->owned_count==1 && !row->dynamic_owners &&
         image->owned_offsets && row->first_owned<image->owned_count && !image->owned_offsets[row->first_owned];
-    bool in_place=xrt_value_kind_has_fields(row->kind) || row->kind==XRT_VALUE_NULLABLE || row->kind==XRT_VALUE_SUM;
+    bool in_place=xrt_value_kind_has_fields(row->kind) || row->kind==XRT_VALUE_NULLABLE || row->kind==XRT_VALUE_SUM ||
+        row->kind==XRT_VALUE_FUNCTION;
     return home->type==type && !home->owner_count && !home->value_home && !home->temporary_value_home &&
         home->borrow_source==source && home->size==row->size && (pointer || in_place) &&
         rbc_value_location_valid(function,location) && location.kind==XR_RBC_VALUE_REGISTER &&
@@ -273,27 +274,6 @@ static bool rbc_class_i64_ref_call_valid(const XrRbcModule *module, const XrRbcV
         callee->parameters && rbc_value_i64_ref(module, callee, callee->parameters[0]);
 }
 
-/* Weakening a function changes its signature but keeps the same environment.
- * Follow only sealed callable aliases to the formal that grants escape. */
-static bool rbc_sum_function_input(const XrRbcModule *module,const XrRbcValueCode *code,
-    const XrRbcFunction *function,uint32_t value,uint32_t field) {
-    if (!xr_rbc_module_code_owner(module)) return false;
-    const XrLirValueHome *home=rbc_value_home(code,value);
-    if (!home || home->type!=field) return false;
-    for (uint32_t remaining=code->value_count;remaining;--remaining) {
-        if (!home || !rbc_value_function(module,code,value,false)) return false;
-        if (home->transport==XR_LIR_CALLABLE_TRANSPORT_OWNED) return true;
-        if (home->transport!=XR_LIR_CALLABLE_TRANSPORT_BORROW) return false;
-        if (home->parameter)
-            return home->parameter<=code->parameter_count && code->parameters &&
-                code->parameters[home->parameter-1]==value &&
-                rbc_callable_parameter_owned(module,function,home->parameter-1);
-        value=home->borrow_source;
-        home=rbc_value_home(code,value);
-    }
-    return false;
-}
-
 static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,XrRbcValueAccess a) {
     bool class_new=a.operation==XR_RBC_VALUE_CLASS_NEW, class_field=a.operation==XR_RBC_VALUE_CLASS_FIELD;
@@ -332,7 +312,8 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
                 if (image->types[field-1].kind == XRT_VALUE_FUNCTION) {
                     return a.count == 1 && type->dynamic_owners &&
                         (image->types[field-1].flags & (XRT_VALUE_SENDABLE | XRT_VALUE_C_ABI)) == XRT_VALUE_SENDABLE &&
-                        rbc_sum_function_input(module,code,function,operand,field);
+                        xr_rbc_module_code_owner(module) && rbc_value_function(module,code,operand,false) &&
+                        rbc_value_home(code,operand)->type==field && rbc_value_moved_owner(code,operand);
                 }
                 if (image->types[field-1].kind == XRT_VALUE_JSON_CONTAINER) {
                     const XrLirValueHome *input = rbc_value_home(code, operand);
@@ -356,9 +337,6 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
             type->field_count>image->slot_count-type->first_field) return false;
         uint32_t field=image->slots[type->first_field+a.index].type;
         const XrLirValueHome *got=rbc_value_home(code,a.result);
-        if (field && field <= image->type_count && image->types[field-1].kind == XRT_VALUE_FUNCTION)
-            return !sum_take && xr_rbc_module_code_owner(module) && got && got->type == field &&
-                got->transport == XR_LIR_CALLABLE_TRANSPORT_OWNED && rbc_value_function(module, code, a.result, true);
         if (field && field <= image->type_count && image->types[field-1].kind == XRT_VALUE_JSON_CONTAINER) {
             if (sum_take || !xrt_value_image_json_scalar_shape(image, home->type-1) ||
                 !got || !got->type || got->type > image->type_count) return false;

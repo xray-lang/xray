@@ -1141,7 +1141,8 @@ static void slice_callback_loan_conditions(void) {
     for (size_t family=0;family<2;++family) {
         for (unsigned shape=0;shape<SLICE_CALLBACK_LOAN_CASE_COUNT;++shape) {
             SliceCallbackLoanFixture c=slice_callback_loan_fixture(elements[family],(SliceCallbackLoanCase)shape);
-            bool safe=shape==SLICE_CALLBACK_LOAN_DIRECT || shape==SLICE_CALLBACK_LOAN_INDIRECT || shape==SLICE_CALLBACK_LOAN_DERIVED;
+            bool safe=shape==SLICE_CALLBACK_LOAN_DIRECT || shape==SLICE_CALLBACK_LOAN_INDIRECT ||
+                shape==SLICE_CALLBACK_LOAN_EDGE || shape==SLICE_CALLBACK_LOAN_DERIVED;
             bool alias=shape==SLICE_CALLBACK_LOAN_ALIAS || shape==SLICE_CALLBACK_LOAN_INDIRECT_ALIAS;
             XrLirStatus expected=safe?XR_LIR_OK:alias?XR_LIR_VERIFY_ERROR:XR_LIR_UNSUPPORTED;
             XrLirDiagnostic diagnostic={0};XrLirStatus status=xr_lir_module_finish(c.module,&diagnostic);
@@ -2972,9 +2973,9 @@ static void managed_cell_failure_edges(bool array) {
     }
 }
 
-/* A cancellation before a lexical Cell exists cannot retire it. */
+/* A cancellation before a captured Cell exists cannot retire it. */
 static void identity_cell_failure_edges(void) {
-    enum { VALID, EARLY_RELEASE, OPEN_SCOPE, RELEASE_TWICE, VARIANTS };
+    enum { VALID, EARLY_RELEASE, RELEASE_TWICE, VARIANTS };
     for (unsigned variant = VALID; variant < VARIANTS; ++variant) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
@@ -2986,18 +2987,15 @@ static void identity_cell_failure_edges(void) {
         OK(xr_lir_define_function(m, f));
         XrLirBlock first = test_block(m, f, NULL, 0), entry = test_block(m, f, NULL, 0);
         OK(xr_lir_set_entry(m, f, first));
-        XrLirValue scope, cell, value = {0};
-        XrLirInstruction open = {.op=XR_LIR_FUNCTION_SCOPE_ENTER,.type=XR_LIR_FUNCTION_SCOPE};
-        OK(xr_lir_emit_value(m, first, &open, &scope));
+        XrLirValue cell, value = {0};
         XrLirInstruction jump = {.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edges={{.target=entry}},.edge_count=1};
         OK(xr_lir_set_terminator(m, first, &jump));
         XrLirValue input = test_constant(m, entry, XR_LIR_I64, 17);
         XrLirInstruction make = {.op=XR_LIR_CELL_NEW,.type=identity,.operands=&input,.operand_count=1};
         cell = (XrLirValue){0};
-        XrLirInstruction close = {.op=XR_LIR_FUNCTION_SCOPE_LEAVE,.type=XR_LIR_UNIT,.operands=&scope,.operand_count=1};
         for (uint32_t step = 0; step < 2; ++step) {
             XrLirType types[] = {XR_LIR_U8, identity};
-            XrLirBlock normal = test_block(m, f, NULL, 0), failure = test_block(m, f, types, step + 1);
+            XrLirBlock normal = test_block(m, f, types + 1, step), failure = test_block(m, f, types, step + 1);
             if (step) {
                 XrLirInstruction read = {.op=XR_LIR_CELL_READ,.type=XR_LIR_I64,.operands=&cell,.operand_count=1};
                 OK(xr_lir_emit_value(m, entry, &read, &value));
@@ -3007,27 +3005,29 @@ static void identity_cell_failure_edges(void) {
             XrLirInstruction observe = {.op=XR_LIR_FAIL_STATUS,.type=XR_LIR_U8};
             OK(xr_lir_emit_value(m, entry, &observe, &status));
             XrLirInstruction branch = {.op=XR_LIR_FAIL_BR,.type=XR_LIR_UNIT,.operands=&status,.operand_count=1,
-                .edges={{.target=normal},{failure,step ? &cell : NULL,step}},.edge_count=2};
+                .edges={{normal,step ? &cell : NULL,step},{failure,step ? &cell : NULL,step}},.edge_count=2};
             OK(xr_lir_set_terminator(m, entry, &branch));
             OK(xr_lir_block_parameter(m, failure, 0, &delivered));
             if (!step) {
                 OK(xr_lir_emit_value(m, normal, &make, &cell));
                 retired = cell;
-            } else OK(xr_lir_block_parameter(m, failure, 1, &retired));
+            } else {
+                OK(xr_lir_block_parameter(m, failure, 1, &retired));
+                OK(xr_lir_block_parameter(m, normal, 0, &cell));
+            }
             XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=&retired,.operand_count=1};
             if (step || variant == EARLY_RELEASE) OK(xr_lir_emit_effect(m, failure, &drop));
             if (step && variant == RELEASE_TWICE) OK(xr_lir_emit_effect(m, failure, &drop));
-            if (step || variant != OPEN_SCOPE) OK(xr_lir_emit_effect(m, failure, &close));
             XrLirInstruction leave = {.op=XR_LIR_FAIL_RETURN,.type=XR_LIR_UNIT,.operands=&delivered,.operand_count=1};
             OK(xr_lir_set_terminator(m, failure, &leave));
             entry = normal;
         }
-        OK(xr_lir_emit_effect(m, entry, &close));
+        OK(xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,
+            .operands=&cell,.operand_count=1}));
         test_return(m, entry, value);
         XrLirDiagnostic d = {0};
         XrLirStatus status = xr_lir_module_finish(m, &d);
-        const char *expected = variant == OPEN_SCOPE ? "function scope parent or selected-edge lifetime" :
-            "Cell use follows release or precedes ownership";
+        const char *expected = "Managed use follows release or precedes ownership";
         bool valid = variant == VALID ? status == XR_LIR_OK : status == XR_LIR_VERIFY_ERROR && strstr(d.message, expected);
         if (!valid) fprintf(stderr, "identity Cell failure variant %u: %s\n", variant, d.message);
         CHECK(valid);

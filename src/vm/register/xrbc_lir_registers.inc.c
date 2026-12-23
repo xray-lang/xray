@@ -164,7 +164,6 @@ static void rbc_lir_coalesce(RbcLirCompiler *c, RbcLirRegisters *r) {
             c->slots[rbc_lir_group(r, c->view.parameters[p])] = physical++;
     for (uint32_t v = 1; v <= c->view.value_count; ++v) {
         if (c->aggregate_home && c->aggregate_home[v] != UINT32_MAX) continue;
-        if (c->scope_home && c->scope_home[v] != UINT32_MAX) continue;
         uint32_t group = rbc_lir_group(r, v);
         if (c->slots[group] == UINT32_MAX) c->slots[group] = c->slot_count++;
     }
@@ -209,7 +208,6 @@ static bool rbc_lir_reference_spill(RbcLirCompiler *c, uint32_t value, XrLirType
 static bool rbc_lir_pin_value(RbcLirCompiler *c, uint32_t value, uint32_t budget) {
     if (rbc_lir_common_value(c, value)) return true;
     if (c->aggregate_home && c->aggregate_home[value] != UINT32_MAX) return true;
-    if (c->scope_home && c->scope_home[value] != UINT32_MAX) return true;
     if (c->slots[value] != UINT32_MAX) return true;
     if (c->slot_count == budget)
         return rbc_lir_fail(c,XR_RBC_COMPILE_LIMIT,"resident control values and cell handles exceed register capacity");
@@ -461,7 +459,7 @@ static bool rbc_lir_spill_slots(RbcLirCompiler *c, uint32_t window) {
              * slot would emit a second, unused owner declaration at pressure. */
             if (rbc_lir_common_value(c, v)) continue;
             XrLirType type=rbc_lir_value_type(c,v);
-            if (type >= XR_LIR_TYPE_COUNT || type == XR_LIR_FUNCTION_SCOPE) continue;
+            if (type >= XR_LIR_TYPE_COUNT) continue;
             if (rbc_lir_reference_spill(c, v, type) != (pool == 0)) continue;
             if(c->slot_count<budget)c->slots[v]=c->slot_count++;
             else {

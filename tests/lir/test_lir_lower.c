@@ -1633,7 +1633,7 @@ static void assertion_declaration_and_scope_sources(const char *programs) {
         CHECK(length > 0 && (size_t)length < sizeof(path));
         char *text = read_file(programs,path,"xr");
         XrLirLowered output = lower_text(text); xr_free(text);
-        unsigned assertions = 0, weakenings = 0, bindings = 0;
+        unsigned assertions = 0, weakenings = 0;
         for (uint32_t f = 0; f < xr_lir_function_count(output.module); ++f) {
             XrLirFunction function; XrLirFunctionView view;
             OK(xr_lir_function_at(output.module,f,&function));
@@ -1647,11 +1647,10 @@ static void assertion_declaration_and_scope_sources(const char *programs) {
                     OK(xr_lir_instruction_view(output.module,block,i,&op));
                     assertions += op.op == XR_LIR_ASSERT_CONDITION;
                     weakenings += op.op == XR_LIR_FUNCTION_WEAKEN;
-                    bindings += op.op == XR_LIR_FUNCTION_BIND;
                 }
             }
         }
-        CHECK(n ? weakenings && bindings : assertions == 1);
+        CHECK(n ? weakenings != 0 : assertions == 1);
         xr_lir_lowered_free(&output);
     }
 }

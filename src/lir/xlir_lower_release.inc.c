@@ -12,12 +12,11 @@
  */
 
 /* The physical owners that an explicit release ends. A Task handle has no
- * storage here and ends with its names; functions and iterators still follow
- * their own scopes. */
+ * storage here and ends with its names; an iterator still follows its scope. */
 static bool lower_released_type(const Lower *c, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
-    return lower_managed_type(c, lower_type(c, type)) && (!node || (node->kind != XR_XIR_TYPE_TASK &&
-        node->kind != XR_XIR_TYPE_CALLABLE && node->kind != XR_XIR_TYPE_ITERATOR));
+    return lower_managed_type(c, lower_type(c, type)) &&
+        (!node || (node->kind != XR_XIR_TYPE_TASK && node->kind != XR_XIR_TYPE_ITERATOR));
 }
 
 /* Ends HELD and leaves its slot empty. */
@@ -108,7 +107,8 @@ static bool lower_release(LowerFunction *f, uint32_t b, uint32_t i) {
     uint32_t value = f->source->instructions[i].args[0];
     const XrXirTypes *types = f->owner->source->types;
     XrXirType type = xr_xir_operand_type(f->source, value);
-    if (xr_xir_type_is_cell(types, type)) {
+    bool shared = lower_owned_cell(f->owner, f->owner->function, value);
+    if (xr_xir_type_is_cell(types, type) && !shared) {
         uint32_t cell = f->cell_for[value];
         XrXirType element = xr_xir_cell_element(types, type);
         if (cell != UINT32_MAX) return lower_state_replace(f, b, cell, element, (XrLirValue){0});
@@ -119,9 +119,13 @@ static bool lower_release(LowerFunction *f, uint32_t b, uint32_t i) {
         if (read->op == XR_XIR_CELL_READ && read->args[0] == value) return true;
         return lower_physical_release(f, b, value, element, f->source->instructions[i].immediate != 0);
     }
-    if (!lower_released_type(f->owner, type)) return true;
+    /* A Cell that closures share gives up the name of this scope. */
+    if (!shared && !lower_released_type(f->owner, type)) return true;
     XrLirValue *held = lower_owner_slot(f, value);
-    if (!held->id || lower_reads_binding(f, value, held->id)) {
+    /* A borrowed function value has no state of its own, and the end of an
+     * earlier block, which is made last, can still name it. */
+    if (held->id && lower_unowned_value(f, *held)) return true;
+    if (!held->id || (!shared && lower_reads_binding(f, value, held->id))) {
         *held = (XrLirValue){0};
         return true;
     }

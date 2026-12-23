@@ -349,7 +349,7 @@ static void hold_record_field(Hold *c, uint32_t block, const XrLirBlockView *vie
         c->role[at + 3] != HOLD_ROLE_MUTATE || c->role[at + 4] != HOLD_ROLE_READ ||
         c->role[at + 5] != HOLD_ROLE_RETIRE) return;
     const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
-    if (f->error || f->scope_count || f->closure.callable || f->generator ||
+    if (f->error || f->closure.callable || f->generator ||
         f->initializer_module || f->callable_parameter_count) return;
     XrLirInstructionView get = hold_view(c, block, 0);
     if (get.op != XR_LIR_RECORD_FIELD || get.type != XR_LIR_ARRAY || !hold_chain(c, get.result)) return;

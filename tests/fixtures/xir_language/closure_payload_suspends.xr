@@ -1,0 +1,42 @@
+// A handler kept in an enum payload is lent to a call in a task that suspends.
+import runtime
+import time
+
+enum Route {
+    Handler { run: sendable fn(string) -> string },
+    Fixed { text: string },
+    Missing
+}
+
+fn pick(kind: i64, tag: string) -> Route {
+    if (kind == 0) { return Route.Handler { run: (path: string) => tag + ":" + path } }
+    if (kind == 1) { return Route.Fixed { text: "fixed " + tag } }
+    return Route.Missing
+}
+
+fn serve(kind: i64, tag: string, path: string) -> string {
+    const route = pick(kind, tag)
+    time.sleep(1)
+    match (route) {
+        Route.Handler { run } => {
+            const body = run(path) + run("?")
+            time.sleep(1)
+            return body + "."
+        },
+        Route.Fixed { text } => { return text },
+        Route.Missing => { return "missing " + path }
+    }
+}
+
+fn round(tag: string) {
+    for (kind in 0..3) { print(serve(kind, tag, "/p" + string(kind))) }
+    var task = go serve(0, tag, "/task")
+    match (task.awaitResult()) {
+        TaskResult.Success { value } => { print(value) },
+        _ => { print("failed") }
+    }
+}
+round("a")
+const settled = runtime.liveBytes()
+round("b")
+print(runtime.liveBytes() - settled)

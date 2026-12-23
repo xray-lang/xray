@@ -1,0 +1,18 @@
+{
+  "port": 3000,
+  "requests": [
+    {"method": "GET", "path": "/", "status": 200, "reply": "Welcome to Xray HTTP Server!"},
+    {"method": "GET", "path": "/api/hello", "status": 200,
+     "reply": "{\"message\":\"Hello from Xray!\",\"method\":\"GET\",\"path\":\"/api/hello\"}"},
+    {"method": "POST", "path": "/api/echo", "body": "{\"msg\":\"hi\"}", "status": 200,
+     "reply": "{\"echo\":\"{\\\"msg\\\":\\\"hi\\\"}\",\"length\":12}"},
+    {"method": "POST", "path": "/api/echo", "body": "", "status": 200, "reply": "{\"echo\":\"\",\"length\":0}"},
+    {"method": "GET", "path": "/api/greet?name=Ann", "status": 200, "reply": "{\"greeting\":\"Hello, Ann!\"}"},
+    {"method": "GET", "path": "/api/greet", "status": 200, "reply": "{\"greeting\":\"Hello, World!\"}"},
+    {"method": "GET", "path": "/api/redirect", "status": 302, "reply": "Redirecting...",
+     "headers": {"Location": "/api/hello"}},
+    {"method": "GET", "path": "/api/missing", "status": 404, "reply": "Not Found"},
+    {"method": "GET", "path": "/api/hello", "status": 200,
+     "reply": "{\"message\":\"Hello from Xray!\",\"method\":\"GET\",\"path\":\"/api/hello\"}"}
+  ]
+}

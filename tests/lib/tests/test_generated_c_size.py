@@ -153,7 +153,7 @@ class Comparison(unittest.TestCase):
         before, after = measurement(True), measurement(False)
         report, failures = size.compare(before, after)
         self.assertFalse(failures)
-        for kind, count in (("source", 15), ("lowering", 8)):
+        for kind, count in (("source", 15), ("lowering", 5)):
             keys = sorted(k for k in size.refusals.RULES if size.refusals.kind(k) == kind)
             self.assertEqual(len(keys), count)
             self.assertEqual(report["reviewed_refusals"][kind], keys)

@@ -178,7 +178,6 @@ static void lir_function_free(XrLirFunctionData *f) {
 XR_FUNC void xr_lir_module_destroy(XrLirModule *m) {
     if (!m)
         return;
-    xr_lir_callable_facts_destroy(m->callable_facts);
     xr_lir_slice_facts_destroy(m->slice_facts);
     for (uint32_t i = 0; i < m->function_count; ++i)
         lir_function_free(&m->functions[i]);
@@ -858,7 +857,6 @@ static XrLirStatus lir_emit(XrLirModule *m, XrLirBlock handle, const XrLirInstru
     }
     block->instructions[block->instruction_count++] = instruction;
     if (input->op == XR_LIR_CLASS_I64_REF_CALL) m->functions[input->callee.id - 1].field_ref_target = true;
-    if (input->op == XR_LIR_FUNCTION_SCOPE_ENTER) ++f->scope_count;
     block->terminated = terminal;
     XR_DCHECK(block->instruction_count <= block->instruction_capacity, "instruction capacity");
     return XR_LIR_OK;
@@ -1071,7 +1069,7 @@ XR_FUNC XrLirStatus xr_lir_function_view(const XrLirModule *m, XrLirFunction han
                                 f->parameters,  f->parameter_count, f->block_count,
                                 f->value_count, f->entry,           f->result,
                                 f->kind,        f->extern_kind,     f->native_entry,
-                                f->callable_parameters, f->callable_parameter_count, f->scope_count, f->error,
+                                f->callable_parameters, f->callable_parameter_count, f->error,
                                 f->initializer_module,
                                 f->consumed_parameters, f->consumed_parameter_count, f->task_name_offset,
                                 f->task_name_length, f->task_error_literal, f->package_main_only, f->package_pinned, f->package_blocks,

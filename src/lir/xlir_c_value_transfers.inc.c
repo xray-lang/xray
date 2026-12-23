@@ -94,9 +94,9 @@ static const XrLirHomeWorkspace *c_value_borrow_stage(LirC *c, const XrLirValueH
     if (transfer.borrowed_owner_workspace < homes->workspace_count && source->type &&
         source->type <= c->value_types->count && c->value_types->rows[source->type - 1].spec.kind == XRT_VALUE_SET_I64) {
         const XrLirHomeWorkspace *stage = &homes->workspaces[transfer.borrowed_owner_workspace];
-        if (!source->parameter || source->cell_transport || source->transport || source->owner_count != 1 ||
+        if (!source->parameter || source->owner_count != 1 ||
             source->offset != SIZE_MAX || source->first_owner != SIZE_MAX ||
-            target->parameter || target->cell_transport || target->transport || target->view_storage ||
+            target->parameter || target->view_storage ||
             target->owner_count != 1 || source->type != target->type ||
             target->offset == SIZE_MAX ||
             transfer.transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_COPY ||
@@ -113,24 +113,8 @@ static const XrLirHomeWorkspace *c_value_borrow_stage(LirC *c, const XrLirValueH
         }
         return stage;
     }
-    if (transfer.borrowed_owner_workspace >= homes->workspace_count || source->cell_transport != XR_LIR_CELL_TRANSPORT_BORROW ||
-        !source->parameter || source->owner_count || target->cell_transport != XR_LIR_CELL_TRANSPORT_OWNED ||
-        target->owner_count != 1 || source->type != target->type || transfer.transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_COPY) {
-        c_error(c,XR_LIR_C_INVALID_LIR,"Cell edge lost its borrowed-source staging contract"); return NULL;
-    }
-    const XrLirHomeWorkspace *stage = &homes->workspaces[transfer.borrowed_owner_workspace];
-    if (!target->type || target->type > c->value_types->count ||
-        c->value_types->rows[target->type - 1].spec.kind != XRT_VALUE_CELL ||
-        !source->cell_payload_type || source->cell_payload_type != target->cell_payload_type) {
-        c_error(c,XR_LIR_C_INVALID_LIR,"Cell edge stage lost its same-image identity plan"); return NULL;
-    }
-    if (stage->kind != XR_LIR_HOME_WORKSPACE_CELL_BORROW_STAGE || stage->type != target->type || stage->value != transfer.source ||
-        stage->block != edge->block || !stage->instruction ||
-        stage->first_owner >= homes->frame.slot_count || stage->first_owner == target->first_owner ||
-        homes->frame.owned_offsets[stage->first_owner] != stage->offset) {
-        c_error(c,XR_LIR_C_INVALID_LIR,"Cell edge stage is not a distinct real owner"); return NULL;
-    }
-    return stage;
+    c_error(c,XR_LIR_C_INVALID_LIR,"edge staging has no borrowed Header source");
+    return NULL;
 }
 /* A transfer into a frame value home: its owners follow the sum tag. The
  * ownership plan only moves such values along edges (no borrowed formal of a
@@ -471,24 +455,6 @@ static void c_value_returns(LirC *c, const XrLirValueHomes *homes) {
             if (!declared) { c_value_landing(c, homes); declared = true; }
             continue;
         }
-        bool borrowed = event->transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_COPY &&
-            source->type == homes->result_type && !source->owner_count &&
-            source->transport == XR_LIR_CALLABLE_TRANSPORT_BORROW;
-        if (borrowed) {
-            const XrtValuePlanSpec *spec = &c->value_types->rows[source->type - 1].spec;
-            if (spec->kind != XRT_VALUE_FUNCTION || spec->owned_count != 1) {
-                c_error(c,XR_LIR_C_INVALID_LIR,"borrowed callable return lost its receiving signature"); return;
-            }
-            if (!declared) { c_value_landing(c,homes); declared = true; }
-            c_format(c,"static XrtManagedStatus xrl_return_%" PRIu32 "_%" PRIu32 "_%" PRIu32,
-                homes->source_function,event->block,event->instruction);
-            c_format(c,"(XrtManagedRoot *root, XrtManagedFrame *frame, void *source, XrlLanding_%" PRIu32 " landing) {\n",homes->source_function);
-            c_text(c,"    if (!source || !landing.frame || !landing.destination || (frame && !root)) return XRT_MANAGED_ARGUMENT;\n");
-            c_text(c,"    XrtManagedStatus status = xrt_inline_value_replace(&(XrtInlineValueHome){landing.frame, landing.destination, landing.first_owner},\n");
-            c_format(c,"        &(XrtInlineValueSpec){%zu, %zu, (const size_t[]){%zu}, 1}, source);\n",spec->size,spec->alignment,spec->owned_offsets[0]);
-            c_text(c,"    if (status != XRT_MANAGED_OK) return status;\n    return frame ? xrt_managed_frame_leave(root,frame) : XRT_MANAGED_OK;\n}\n");
-            continue;
-        }
         if (source->value_home) {
             /* The result moves its bytes into the caller's empty value home
              * before this frame leaves, so leaving releases nothing of it. */
@@ -556,7 +522,7 @@ XR_FUNC XrLirCStatus xr_lir_emit_c_value_transfers(const XrLirCValueTransfersReq
     const XrLirValueHomes *homes = request->homes;
     c.function.id = homes->source_function;
     if (homes->unmodeled) {
-        c_error(&c, XR_LIR_C_UNSUPPORTED, "C value transfers require modeled ownership without capabilities or callable lifetimes");
+        c_error(&c, XR_LIR_C_UNSUPPORTED, "C value transfers require modeled ownership without capabilities");
         return c.status;
     }
     LirCValueTypes types = {0}; LirCEdgeEvents events = {0};

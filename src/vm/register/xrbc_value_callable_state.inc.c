@@ -14,10 +14,11 @@ static XrtManagedStatus rbc_value_function_receive(const XrRbcModule *module,XrR
         module->code_lease.retain,module->code_lease.release});
     if (!code || !types || !image || !expected || expected>image->type_count ||
         image->types[expected-1].kind!=XRT_VALUE_FUNCTION) return XRT_MANAGED_ARGUMENT;
-    if (!binding->owner && (image->types[expected-1].flags&XRT_VALUE_C_ABI)) {
-        /* A C function is its entry alone and owns no environment. */
+    if (!binding->owner) {
+        /* Its entry alone, or the module State beside it, outlives any frame. */
         RbcFunctionCall call;
-        return rbc_value_function_target(module,stack,binding,types[expected-1],&call);
+        XrtManagedStatus status=rbc_value_function_target(module,stack,binding,types[expected-1],&call);
+        return status!=XRT_MANAGED_OK || !call.frame ? status : XRT_MANAGED_ARGUMENT;
     }
     RbcOwnedFunction received={0};
     XrtManagedStatus status=rbc_owned_function_borrow(binding,&received);
@@ -36,7 +37,7 @@ static XrtManagedStatus rbc_value_function_state(const XrRbcModule *module,XrRbc
     XrtFunction binding={0};
     XrtManagedStatus status;
     if (read) {
-        if (home->transport!=XR_LIR_CALLABLE_TRANSPORT_OWNED || home->owner_count!=1)
+        if (home->owner_count!=1 && !rbc_value_c_function(module,activation->code,value))
             return XRT_MANAGED_ARGUMENT;
         const void *borrow=NULL;
         status=xrt_module_borrow(operand->state_ref->reference,&borrow);

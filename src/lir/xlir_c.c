@@ -145,10 +145,6 @@ typedef struct LirC {
     XrLirStateProjection *state_projection;
     const XrLirValueHomes *homes;
     struct LirCValueTypes *value_types;
-    const XrLirHomeEvent **callable_events;
-    size_t callable_scope_event;
-    const XrLirHomeEvent **cell_events;
-    size_t cell_operation_cursor, cell_scope_cursor;
     _Atomic(XrCompileResourceStatus) value_allocation_failure;
     size_t home_edge_block_start;
     /* The next home edge record a selected edge is looked up from. */
@@ -217,8 +213,6 @@ static void c_values_call_landing(LirC *, uint32_t, uint32_t);
 static void c_values_replace_begin(LirC *, uint32_t, uint32_t);
 static void c_values_replace_end(LirC *, uint32_t);
 static bool c_values_owned_type(LirC *, XrLirType);
-static void c_cell_scope_release(LirC *);
-static void c_cell_events_prepare(LirC *);
 static void c_cell_instruction(LirC *, const XrLirInstructionView *, uint32_t);
 static void c_collection_binding_copy(LirC *, uint32_t, uint32_t, uint32_t);
 static bool c_binding_forward_begin(LirC *, const XrLirInstructionView *);
@@ -322,7 +316,6 @@ static const char *c_builtin_type(XrLirType type) {
     if (type == XR_LIR_TASK_GROUP) return "XrtTaskScope *";
     if (type == XR_LIR_I64_CELL) return "int64_t *";
     if (type == XR_LIR_I64_REF) return "XrlI64Ref";
-    if (type == XR_LIR_FUNCTION_SCOPE) return "uint32_t";
     if (type == XR_LIR_RUNE) return "uint64_t";
     if (type == XR_LIR_ARRAY || xr_lir_map_element(type) || type == XR_LIR_SET_I64) return "XrtManagedHeader *";
     if (type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF ||
@@ -487,10 +480,8 @@ static bool c_cell_type(const LirC *c, XrLirType type, XrLirCellType *cell) {
     return xr_lir_cell_value_type(c->request->module,type,cell);
 }
 static bool c_cell_point(LirC *c, const XrLirInstructionView *v) {
-    if (v->op == XR_LIR_CELL_NEW || v->op == XR_LIR_FUNCTION_BIND || v->op == XR_LIR_FUNCTION_SCOPE_LEAVE)
-        return v->result && c_cell_type(c,v->type,NULL);
-    return (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_MAP_BORROW ||
-        v->op == XR_LIR_VALUE_RETAIN || v->op == XR_LIR_VALUE_DROP) && v->operand_count &&
+    if (v->op == XR_LIR_CELL_NEW) return c_cell_type(c,v->type,NULL);
+    return (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_MAP_BORROW) &&
         c_cell_type(c,c_value_type(c,v->operands[0]),NULL);
 }
 #include "xlir_c_fixed.inc.c"
@@ -566,7 +557,7 @@ static bool c_scalar(LirC *c, XrLirType type) {
         c->maps |= cell.payload == XR_LIR_MAP_STRING_I64;
         return true;
     }
-    if (type == XR_LIR_FUNCTION_SCOPE || c_callable_type(c,type,NULL)) {
+    if (c_callable_type(c,type,NULL)) {
         c->callables = true;
         return true;
     }
@@ -817,13 +808,6 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         }
         return;
     }
-    if (v->op == XR_LIR_RET && v->operand_count && c_callable_type(c,c->view.result,NULL)) {
-        XrLirCallableValueFact returned;
-        if (!c_callable_fact(c,v->operands[0],&returned)) return;
-        if (returned.transport != XR_LIR_CALLABLE_TRANSPORT_OWNED && returned.transport != XR_LIR_CALLABLE_TRANSPORT_BORROW) {
-            c_error(c,XR_LIR_C_UNSUPPORTED,"Frame environment cannot escape its native activation"); return;
-        }
-    }
     if (v->op == XR_LIR_FUNCTION_REF) {
         for (uint32_t p = 0; p < v->operand_count; ++p) {
             XrLirType capture = c_value_type(c,v->operands[p]);
@@ -840,7 +824,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         (void)c_callable_admit(c,v); return;
     }
     if (c_callable_type(c,v->type,NULL) && v->op != XR_LIR_CALL && v->op != XR_LIR_STATE_READ &&
-        v->op != XR_LIR_SUM_GET) {
+        v->op != XR_LIR_SUM_GET && v->op != XR_LIR_SUM_TAKE && v->op != XR_LIR_VALUE_RETAIN && v->op != XR_LIR_OWNER_EMPTY &&
+        v->op != XR_LIR_PARAMETER_ADOPT) {
         c_error(c,XR_LIR_C_UNSUPPORTED,"callable result requires owned environment transport"); return;
     }
     uint32_t string_role = xr_lir_string_role(c->request->module, v);
@@ -849,7 +834,6 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (v->op == XR_LIR_FUNCTION_REF || v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_FUNCTION_WEAKEN ||
-        v->op == XR_LIR_FUNCTION_SCOPE_ENTER || v->op == XR_LIR_FUNCTION_SCOPE_LEAVE || v->op == XR_LIR_FUNCTION_BIND ||
         ((v->op == XR_LIR_CELL_NEW || xr_lir_cell_load(v->op) || v->op == XR_LIR_CELL_WRITE) &&
             !c_array_point(c, v) && !c_map_point(c, v) && !c_set_point(c,v) && !c_string_binding_point(c, v) &&
             !c_class_ref_point(c, v))) {
@@ -3625,7 +3609,6 @@ static void c_emit(LirC *c, XrLirType root_result) {
     }
     c->value_helper_at = c->length;
     c_values_helpers(c);
-    c_callable_publication(c);
     c_locations(c);
     c_literals(c);
     c_map_literals(c);
@@ -3666,8 +3649,6 @@ static void c_emit(LirC *c, XrLirType root_result) {
             continue;
         c_prepare_divisors(c);
         c_values_function(c);
-        c_callable_events_prepare(c);
-        c_cell_events_prepare(c);
         xr_lir_loop_reads_free(&c->loop_reads);
         if (xr_lir_loop_reads(c->request->module, c->function, &c->loop_reads) != XR_LIR_OK) {
             c_error(c, XR_LIR_C_OUT_OF_MEMORY, "cannot analyse loop-invariant Map reads");
@@ -4087,8 +4068,6 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     xr_compile_resources_free(c.used_map_literals);
     xr_compile_resources_free(c.callable_used);
     xr_compile_resources_free(c.constructed_types);
-    xr_compile_resources_free(c.callable_events);
-    xr_compile_resources_free(c.cell_events);
     xr_lir_loop_reads_free(&c.loop_reads);
     xr_lir_held_facts_free(&c.held_facts);
     xr_compile_resources_free(c.deferred_literals);

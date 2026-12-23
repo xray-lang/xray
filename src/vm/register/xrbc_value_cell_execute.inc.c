@@ -7,26 +7,8 @@
  * xrbc_value_cell_execute.inc.c - Stable Cell identities under the shared Core
  */
 static XrtManagedStatus rbc_value_cell_step(const XrRbcModule *module,XrRbcStack *stack,
-    RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
+    RbcValueActivation *activation,XrRbcValueAccess access) {
     const XrLirHomeEvent *event=&activation->code->homes->events[access.index-1];
-    if (event->kind==XR_LIR_OWNERSHIP_RELEASE) {
-        const XrLirValueHome *home=rbc_value_home(activation->code,access.source);
-        return xrt_managed_slot_drop(activation->frame,home->first_owner);
-    }
-    if (event->kind==XR_LIR_OWNERSHIP_CELL_VALUE || event->kind==XR_LIR_OWNERSHIP_CELL_SCOPE_EXIT) {
-        if (access.source) {
-            XrtManagedStatus status=rbc_value_replace(module,stack,activation,(RbcValueOrigin){activation,access.result},
-                rbc_value_origin(activation,access.source),event->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_COPY);
-            if (status!=XRT_MANAGED_OK) return status;
-        }
-        if (access.other) {
-            XrRbcStatus status=xr_rbc_closure_scope_step(module,stack,&module->functions[activation->function],
-                (XrRbcAggregateAccess){.operation=event->kind==XR_LIR_OWNERSHIP_CELL_SCOPE_EXIT ?
-                    XR_RBC_FUNCTION_SCOPE_LEAVE : XR_RBC_FUNCTION_BIND,.destination=access.other},NULL,source);
-            if (status!=XR_RBC_OK) return XRT_MANAGED_ARGUMENT;
-        }
-        return XRT_MANAGED_OK;
-    }
     if (event->cell_operation==XR_LIR_CELL_OP_BORROW_MAP) return XRT_MANAGED_OK;
     bool create=event->cell_operation==XR_LIR_CELL_OP_NEW;
     uint32_t value=create ? access.result : access.source;
@@ -58,15 +40,14 @@ static XrtManagedStatus rbc_value_cell_step(const XrRbcModule *module,XrRbcStack
         status=xrt_map_cell_read_copy((const XrtMapCell *)cell,&made);
         status=rbc_value_store_owner(activation,result->first_owner,status,made);
     } else {
-        XrtPlace place; const XrtManagedHeader *map=NULL;
-        status=rbc_value_place(rbc_value_origin(activation,payload),0,&place);
-        if (status==XRT_MANAGED_OK) status=xrt_place_borrow(place,&map);
+        const XrtMapBacking *map=NULL;
+        status=rbc_value_map_borrow(module,activation,payload,&map);
         if (status==XRT_MANAGED_OK && create) {
             XrtManagedHeader *made=NULL;
-            status=xrt_map_cell_create(stack->values->environments[home->type-1],(const XrtMapBacking *)map,&made);
+            status=xrt_map_cell_create(stack->values->environments[home->type-1],map,&made);
             status=rbc_value_store_owner(activation,home->first_owner,status,made);
         } else if (status==XRT_MANAGED_OK)
-            status=xrt_map_cell_write_exclusive((XrtMapCell *)cell,(const XrtMapBacking *)map);
+            status=xrt_map_cell_write_exclusive((XrtMapCell *)cell,map);
     }
     return status;
 }

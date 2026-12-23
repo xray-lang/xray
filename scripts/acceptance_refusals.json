@@ -79,16 +79,6 @@
     "prior": ":4:0: error: fixed array index assignment requires a mutable stored binding",
     "sha256": "d550d7d9da29971be81e065416ae79279a1bbe84a04603cd2dcebdf85b6eb7be"
   },
-  "tests/fixtures/lir_cli/array_lower/reject_string_callback_pass.xr": {
-    "current": ":5:11: String closure binding has an observable use is not supported by LIR lowering yet",
-    "prior": ":5:11: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
-    "sha256": "58b173a620a2a05aac6c4c5ec53cb83a2094795069c333d64d8d2c1048b440d2"
-  },
-  "tests/fixtures/lir_cli/array_lower/reject_string_callback_rebind.xr": {
-    "current": ":2:9: String closure binding has an observable use is not supported by LIR lowering yet",
-    "prior": ":2:9: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
-    "sha256": "308a21eb3744f3e51a5bacde091f9a066542b4119ad21369d002b521d344e5cb"
-  },
   "tests/fixtures/lir_cli/array_lower/reject_string_capture_forward.xr": {
     "current": ":6:11: String closure capture requires read-only access is not supported by LIR lowering yet",
     "prior": ":6:11: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
@@ -108,10 +98,5 @@
     "current": ":1:4: error: constructed XIR failed checking during view lifetime normalization at function 1 block 8 instruction 52 (ARRAY_SET)",
     "prior": ":4:5: error: value has no admitted builtin display",
     "sha256": "7ef0f29663d6aa8ddf38a7c981a1e66ea54d956a642d0453a3a2365252352001"
-  },
-  "tests/fixtures/lir_cli/class_method_calls/match_callback_return.xr": {
-    "current": ":3:4: owned function lexical extent is unresolved is not supported by LIR lowering yet",
-    "prior": ":3:4: owned function lexical extent is unresolved is not supported by LIR lowering yet",
-    "sha256": "fd582829c30e2be7eebbe069e4335c5608c789b582327229d5d7aeb613d5ec4f"
   }
 }

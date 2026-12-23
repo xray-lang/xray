@@ -98,11 +98,10 @@ static XrLirValue cell_map_index(CArrayFixture *c,XrLirBlock block,XrLirValue ce
 }
 static XrLirValue cell_counter_body(CArrayFixture *c,XrLirFunction target,XrLirBlock block,
     XrLirType cell,XrLirValue formal,XrLirValue argument,bool map) {
-    XrLirValue scope=ca_value(c,block,XR_LIR_FUNCTION_SCOPE_ENTER,XR_LIR_FUNCTION_SCOPE,NULL,0),keep[]={scope,formal};
-    (void)ca_value(c,block,XR_LIR_FUNCTION_SCOPE_LEAVE,cell,keep,2);
     XrLirBlock join={0}; XrLirType types[]={cell,cell};
     OK(xr_lir_add_block(c->module,target,types,2,&join));
-    XrLirValue incoming[]={formal,formal};
+    XrLirValue incoming[2]={{0}};
+    for (unsigned n=0;n<2;++n) incoming[n]=ca_value(c,block,XR_LIR_VALUE_RETAIN,cell,&formal,1);
     XrLirInstruction jump={.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edges={{join,incoming,2}},.edge_count=1};
     OK(xr_lir_set_terminator(c->module,block,&jump));
     XrLirValue first={0},second={0};
@@ -129,6 +128,8 @@ static XrLirValue cell_counter_body(CArrayFixture *c,XrLirFunction target,XrLirB
         next=ca_binary(c,join,XR_LIR_SUB,ca_binary(c,join,XR_LIR_ADD,next,old),ca_constant(c,join,41));
         ca_effect(c,join,XR_LIR_STRING_DROP,key);
     } else next=ca_value(c,join,XR_LIR_CELL_READ,XR_LIR_I64,&second,1);
+    ca_effect(c,join,XR_LIR_VALUE_DROP,second);
+    ca_effect(c,join,XR_LIR_VALUE_DROP,first);
     ca_return(c,join,next);
     return next;
 }
@@ -160,8 +161,6 @@ static XrLirModule *owned_fixture(XrLirFunction *root,unsigned capture) {
     OK(xr_lir_set_entry(c.module,*root,block));
     if (capture) seed=ca_constant(&c,block,40);
     if (capture>=2) {
-        XrLirValue outer=ca_value(&c,block,XR_LIR_FUNCTION_SCOPE_ENTER,XR_LIR_FUNCTION_SCOPE,NULL,0);
-        XrLirValue inner=ca_value(&c,block,XR_LIR_FUNCTION_SCOPE_ENTER,XR_LIR_FUNCTION_SCOPE,&outer,1);
         if (capture==3) {
             XrLirValue key=ca_text(&c,block,"x",1),initial[]={key,seed};
             seed=cell_map_role(&c,block,XR_LIR_MAP_OP_NEW,XR_LIR_MAP_STRING_I64,initial,2);
@@ -170,14 +169,12 @@ static XrLirModule *owned_fixture(XrLirFunction *root,unsigned capture) {
         XrLirValue initial=seed;
         seed=ca_value(&c,block,XR_LIR_CELL_NEW,cell,&initial,1);
         if (capture==3) ca_effect(&c,block,XR_LIR_MAP_DROP,initial);
-        XrLirValue bind[]={outer,seed}; seed=ca_value(&c,block,XR_LIR_FUNCTION_BIND,cell,bind,2);
-        bind[0]=inner; bind[1]=seed; seed=ca_value(&c,block,XR_LIR_FUNCTION_SCOPE_LEAVE,cell,bind,2);
-        bind[0]=outer; bind[1]=seed; seed=ca_value(&c,block,XR_LIR_FUNCTION_SCOPE_LEAVE,cell,bind,2);
     }
     XrLirInstruction instruction={.op=XR_LIR_FUNCTION_REF,.type=callable,.callee=target,
         .bits=XR_LIR_CLOSURE_OWNED,.operands=capture ? &seed : NULL,.operand_count=capture ? 1u : 0u};
     XrLirValue value={0};
     OK(xr_lir_emit_value(c.module,block,&instruction,&value));
+    if (capture>=2) ca_effect(&c,block,XR_LIR_VALUE_DROP,seed);
     ca_return(&c,block,value);
     OK(xr_lir_module_finish(c.module,NULL));
     return c.module;
@@ -232,9 +229,11 @@ static XrRbcProgram *compile_fixture(unsigned kind) {
 static XrRbcProgram *raw_callable_program(void) {
     CArrayFixture c={0}; OK(xr_lir_module_create(NULL,&c.module));
     XrLirCallableParameter parameter={.type=XR_LIR_I64};
-    XrLirCallableType signature={.parameters=&parameter,.parameter_count=1,.result=XR_LIR_I64};
-    XrLirType callable=0,integer=XR_LIR_I64;
+    XrLirCallableType signature={.parameters=&parameter,.parameter_count=1,.result=XR_LIR_I64,
+        .flags=XR_LIR_CALLABLE_NO_SUSPEND};
+    XrLirType callable=0,weak=0,integer=XR_LIR_I64;
     OK(xr_lir_callable_type(c.module,&signature,&callable));
+    signature.flags=0; OK(xr_lir_callable_type(c.module,&signature,&weak));
     XrLirFunction leaf_target=test_function(c.module,"leaf",&integer,1,integer);
     OK(xr_lir_set_closure_target(c.module,leaf_target,(XrLirClosureTarget){.callable=callable}));
     XrLirBlock block=test_block(c.module,leaf_target,NULL,0); OK(xr_lir_set_entry(c.module,leaf_target,block));
@@ -247,17 +246,16 @@ static XrRbcProgram *raw_callable_program(void) {
     OK(xr_lir_function_parameter(c.module,capture_target,1,&input)); ca_return(&c,block,input);
     XrLirFunction root=test_function(c.module,"root",NULL,0,integer);
     block=test_block(c.module,root,NULL,0); OK(xr_lir_set_entry(c.module,root,block));
-    XrLirValue scope=ca_value(&c,block,XR_LIR_FUNCTION_SCOPE_ENTER,XR_LIR_FUNCTION_SCOPE,NULL,0),leaf={0},wrapper={0};
+    XrLirValue leaf={0},wrapper={0};
     XrLirInstruction reference={.op=XR_LIR_FUNCTION_REF,.type=callable,.callee=leaf_target};
     OK(xr_lir_emit_value(c.module,block,&reference,&leaf));
     XrLirValue captured=ca_constant(&c,block,0);
     reference.callee=capture_target; reference.operands=&captured; reference.operand_count=1;
     OK(xr_lir_emit_value(c.module,block,&reference,&wrapper));
-    XrLirValue operands[]={scope,wrapper};
-    XrLirValue alias=ca_value(&c,block,XR_LIR_FUNCTION_BIND,callable,operands,2);
+    XrLirValue alias=ca_value(&c,block,XR_LIR_FUNCTION_WEAKEN,weak,&wrapper,1);
     XrLirValue arguments[]={alias,ca_constant(&c,block,42)};
     XrLirValue result=ca_value(&c,block,XR_LIR_CALL_INDIRECT,integer,arguments,2);
-    ca_effect(&c,block,XR_LIR_FUNCTION_SCOPE_LEAVE,scope); ca_return(&c,block,result);
+    ca_return(&c,block,result);
     OK(xr_lir_module_finish(c.module,NULL));
     XrRbcProgram *program=NULL;
     CHECK(xr_rbc_compile(c.module,root,&program,NULL)==XR_RBC_COMPILE_OK);
@@ -280,7 +278,8 @@ static void raw_callable_rejection(CallableRawFixture *raw,const XrRbcProgram *p
             CHECK(xr_rbc_instruction_valid(&raw->module,function,pc)==!changed);
             rejected+=changed;
         }
-        CHECK(xr_rbc_strings_valid(&raw->module,function)==XR_RBC_OK);
+        /* The flow of the changed function reads the same instruction. */
+        CHECK(xr_rbc_strings_valid(&raw->module,function)==XR_RBC_OK || !f);
     }
     CHECK(rejected==1);
     XrRbcExecution *execution=NULL;
@@ -299,16 +298,15 @@ static void raw_callable_exact_boundaries(void) {
         if (access.operation==XR_RBC_VALUE_FUNCTION_NEW) {
             if (!access.count) leaf=(uint32_t)n;
             else wrapper=(uint32_t)n;
-        } else if (access.operation==XR_RBC_VALUE_FUNCTION_ALIAS && access.other) alias=(uint32_t)n;
+        } else if (access.operation==XR_RBC_VALUE_FUNCTION_ALIAS) alias=(uint32_t)n;
     }
     CHECK(leaf!=UINT32_MAX && wrapper!=UINT32_MAX && alias!=UINT32_MAX);
     uint32_t leaf_value=raw.accesses[leaf].result,wrapper_value=raw.accesses[wrapper].result;
     CHECK(raw.accesses[leaf].index!=raw.accesses[wrapper].index);
     CHECK(rbc_value_signature(&raw.module,&raw.code,leaf_value)==rbc_value_signature(&raw.module,&raw.code,wrapper_value));
-    XrRbcValueAccess producer=raw.accesses[alias];
-    CHECK(producer.source==wrapper_value && raw.values[producer.result].borrow_source==wrapper_value);
-    raw.values[producer.result].borrow_source=leaf_value;
-    CHECK(!memcmp(&producer,&raw.accesses[alias],sizeof(producer)));
+    /* An alias is the same value again. It names no entry and no argument. */
+    CHECK(raw.accesses[alias].source==wrapper_value && !raw.values[raw.accesses[alias].result].owner_count);
+    raw.accesses[alias].window=1;
     raw_callable_rejection(&raw,program,alias);
     callable_raw_reset(&raw);
     uint32_t callee=raw.accesses[wrapper].index;
@@ -331,18 +329,15 @@ static void raw_callable_exact_boundaries(void) {
     }
     uint32_t formal=parameters[0],type=raw.values[leaf_value].type;
     values[formal]=(XrLirValueHome){.type=type,.parameter=1,.offset=SIZE_MAX,.size=sizeof(XrtFunction),
-        .first_owner=SIZE_MAX,
-        .first_bytes=0,.byte_count=1,.transport=XR_LIR_CALLABLE_TRANSPORT_BORROW};
+        .first_owner=SIZE_MAX,.first_bytes=0,.byte_count=1};
     locations[formal]=(XrRbcValueLocation){XR_RBC_VALUE_NOWHERE,0};
     XrLirHomeBytes bytes={0,sizeof(XrtFunction)};
-    XrLirHomeEvent events[]={
-        {.kind=XR_LIR_OWNERSHIP_CALLABLE_VALUE,.source=formal,.callable_transport=XR_LIR_CALLABLE_TRANSPORT_BORROW},
-        {.kind=XR_LIR_OWNERSHIP_PARAMETER_BORROW,.source=formal}};
+    XrLirHomeEvent events[]={{.kind=XR_LIR_OWNERSHIP_PARAMETER_BORROW,.source=formal}};
     CHECK(raw.entries[callee].signature_type && raw.entries[callee].signature_type<=raw.module.borrowed_value_image->type_count);
     const XrtValueImageType *signature=&raw.module.borrowed_value_image->types[raw.entries[callee].signature_type-1];
     CHECK(signature->kind==XRT_VALUE_FUNCTION && signature->result);
     XrLirValueHomes homes={.source_function=raw.entries[callee].source_function,.value_count=scalar->register_count,
-        .result_type=signature->result,.values=values,.events=events,.event_count=2,.bytes=&bytes,.byte_count=1,
+        .result_type=signature->result,.values=values,.events=events,.event_count=1,.bytes=&bytes,.byte_count=1,
         .frame={.payload_alignment=1}};
     /* This fixture's scalar body returns its visible formal. Give the new raw
      * receiving description that same body through the complete value path. */
@@ -358,9 +353,11 @@ static void raw_callable_exact_boundaries(void) {
     raw.functions[callee].register_kinds=kinds; raw.functions[callee].register_kind_count=scalar->register_count;
     raw.functions[callee].register_callables=signatures; raw.functions[callee].register_callable_count=scalar->register_count;
     XrRbcCallableValue capture={XR_RBC_CALLABLE_FUNCTION,signatures[0]-1}; raw.functions[callee].captures=&capture;
-    raw.arguments[raw.accesses[wrapper].first]=leaf_value;
-    raw.functions[0].environment_size=(uint32_t)(sizeof(XrtFunction)*2);
+    /* The receiver now captures a function, which no integer stands in for. */
     raw_callable_rejection(&raw,program,wrapper);
+    raw.arguments[raw.accesses[wrapper].first]=leaf_value;
+    for (size_t pc=0;pc<raw.functions[0].code_count;++pc)
+        CHECK(xr_rbc_instruction_valid(&raw.module,&raw.functions[0],pc));
     xr_free(locations); xr_free(values);
     callable_raw_free(&raw); xr_rbc_program_destroy(program);
     CHECK(!tracked_live);
@@ -480,14 +477,14 @@ static void borrowed_cell_edge_rollback(void) {
     XrtValuePlanSpec shape={0}; CHECK(xrt_value_plan_view(type,&shape)==XRT_MANAGED_OK && shape.kind==XRT_VALUE_CELL);
     XrtManagedHeader *cell=NULL; memcpy(&cell,bytes,sizeof(cell)); CHECK(cell);
     int32_t saved=atomic_load(&cell->references);
-    /* Formal KEEP retains once, then the first duplicate stages successfully.
-     * The second retain must fail before either destination is published. */
-    atomic_store(&cell->references,INT32_MAX-2);
+    /* The body retains its Cell once for each argument of the edge. The count
+     * leaves room for one, so the second must fail and give the first back. */
+    atomic_store(&cell->references,INT32_MAX-1);
     uint64_t argument=2;
     CHECK(xr_rbc_owned_function_prepare(function,&argument,1,&execution)==XR_RBC_OK);
-    VM_FATAL(xr_rbc_execution_run(execution), VM_VALUE_FAILURE(5, "unknown source"));
+    VM_FATAL(xr_rbc_execution_run(execution), VM_VALUE_FAILURE(5, "array-c.xr:3:1-3:9"));
     xr_rbc_execution_free(&execution);
-    CHECK(atomic_load(&cell->references)==INT32_MAX-2);
+    CHECK(atomic_load(&cell->references)==INT32_MAX-1);
     atomic_store(&cell->references,saved);
     CHECK(xr_rbc_owned_function_prepare(function,&argument,1,&execution)==XR_RBC_OK);
     xr_rbc_outcome_free(&lender);
@@ -757,6 +754,7 @@ static void class_callback_home_identity(void) {
     value = ca_value(&c, block, XR_LIR_CLASS_FIELD, XR_LIR_I64, &result, 1);
     ca_effect(&c, block, XR_LIR_VALUE_DROP, result);
     ca_effect(&c, block, XR_LIR_VALUE_DROP, inputs[1]);
+    ca_effect(&c, block, XR_LIR_VALUE_DROP, inputs[0]);
     ca_return(&c, block, value);
     XrLirDiagnostic diagnostic = {0};
     XrLirStatus status = xr_lir_module_finish(c.module, &diagnostic);

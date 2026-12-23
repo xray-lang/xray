@@ -2,25 +2,6 @@
 #include "lir_callable_bytecode_cases.h"
 #include "lir_callable_construction_fixture.h"
 
-static void callable_c_rejected(const XrLirModule *module, XrLirFunction root, XrLirCStatus expected) {
-    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
-    XrCompileResources *resources = NULL;
-    CHECK(xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK);
-    XrLirCRequest request = {.module=module, .entry=root, .resources=resources,
-        .translation_unit="callable-frontier.c"};
-    XrLirCOutput output = {0};
-    XrLirCDiagnostic diagnostic = {0};
-    XrLirCStatus status = xr_lir_emit_c(&request, &output, &diagnostic);
-    if (status != expected || output.bytes || output.length)
-        fprintf(stderr, "callable C f%u status=%u: %s\n", root.id, (unsigned)status, diagnostic.message);
-    CHECK(status == expected && !output.bytes && !output.length);
-    xr_compile_resources_release(resources);
-}
-static void callable_rbc_unavailable(const XrLirModule *module, XrLirFunction root) {
-    OK(xr_lir_verify(module, NULL));
-    XrRbcProgram *program = NULL;
-    CHECK(xr_rbc_compile(module, root, &program, NULL) == XR_RBC_COMPILE_UNSUPPORTED && !program);
-}
 static void callable_rbc_i64(const XrLirModule *module, XrLirFunction root, uint64_t expected) {
     OK(xr_lir_verify(module,NULL));
     XrRbcProgram *program = NULL;
@@ -80,9 +61,7 @@ static void callable_c_borrowed_result_fixture(XrLirModule **output, XrLirFuncti
     OK(xr_lir_define_function(c.module,identity));
     OK(xr_lir_add_block(c.module,identity,NULL,0,&block)); OK(xr_lir_set_entry(c.module,identity,block));
     XrLirValue borrowed = {0}; OK(xr_lir_function_parameter(c.module,identity,0,&borrowed));
-    XrLirValue scope = callable_fixture_scope(&c,block,(XrLirValue){0}), operands[] = {scope,borrowed};
-    XrLirValue bound = ca_value(&c,block,XR_LIR_FUNCTION_BIND,leaf_type,operands,2);
-    XrLirValue kept = callable_fixture_leave(&c,block,scope,bound,leaf_type); ca_return(&c,block,kept);
+    ca_return(&c,block,ca_value(&c,block,XR_LIR_VALUE_RETAIN,leaf_type,&borrowed,1));
     spec = (XrLirFunctionSpec){.name="root",.name_length=4,.result=XR_LIR_I64};
     OK(xr_lir_declare_function(c.module,&spec,root)); OK(xr_lir_define_function(c.module,*root));
     OK(xr_lir_add_block(c.module,*root,NULL,0,&block)); OK(xr_lir_set_entry(c.module,*root,block));
@@ -94,14 +73,13 @@ static void callable_c_borrowed_result_fixture(XrLirModule **output, XrLirFuncti
     XrLirValue returned = ca_value(&c,block,XR_LIR_CALL_INDIRECT,leaf_type,arguments,2);
     XrLirValue copied_answer = ca_value(&c,block,XR_LIR_CALL_INDIRECT,XR_LIR_I64,&returned,1);
     XrLirValue original_answer = ca_value(&c,block,XR_LIR_CALL_INDIRECT,XR_LIR_I64,&first,1);
+    ca_effect(&c,block,XR_LIR_VALUE_DROP,returned);
     ca_return(&c,block,ca_binary(&c,block,XR_LIR_ADD,copied_answer,original_answer));
     OK(xr_lir_module_finish(c.module,NULL)); *output=c.module;
 }
-/* Reusing one constructor's stack cell would change the previous iteration's
- * immutable capture before it is invoked. Keep this valid LIR rejected until
- * independent snapshots exist, rather than emitting a program that returns 2
- * instead of 1. The entry constructor itself is outside the cycle. */
-static void callable_reentry_snapshot_frontier(void) {
+/* Every round of a loop makes a closure over its own index and calls the one of
+ * the round before: each environment on the heap is a snapshot of its own. */
+static void callable_round_snapshots(void) {
     CArrayFixture c = {0}; OK(xr_lir_module_create(NULL,&c.module));
     XrLirType callable = 0;
     XrLirCallableType signature = {.result=XR_LIR_I64};
@@ -117,9 +95,10 @@ static void callable_reentry_snapshot_frontier(void) {
     OK(xr_lir_declare_function(c.module,&spec,&root)); OK(xr_lir_define_function(c.module,root));
     XrLirBlock entry = {0}, loop = {0}, done = {0}; XrLirType types[] = {scalar,callable};
     OK(xr_lir_add_block(c.module,root,NULL,0,&entry)); OK(xr_lir_add_block(c.module,root,types,2,&loop));
-    OK(xr_lir_add_block(c.module,root,&scalar,1,&done)); OK(xr_lir_set_entry(c.module,root,entry));
+    OK(xr_lir_add_block(c.module,root,types,2,&done)); OK(xr_lir_set_entry(c.module,root,entry));
     XrLirValue zero = ca_constant(&c,entry,0), initial = {0};
-    XrLirInstruction reference = {.op=XR_LIR_FUNCTION_REF,.type=callable,.callee=leaf,.operands=&zero,.operand_count=1};
+    XrLirInstruction reference = {.op=XR_LIR_FUNCTION_REF,.type=callable,.callee=leaf,.operands=&zero,
+        .operand_count=1,.bits=XR_LIR_CLOSURE_OWNED};
     OK(xr_lir_emit_value(c.module,entry,&reference,&initial));
     XrLirValue first[] = {zero,initial};
     XrLirInstruction branch = {.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edge_count=1,.edges={{loop,first,2}}};
@@ -129,16 +108,20 @@ static void callable_reentry_snapshot_frontier(void) {
     XrLirValue one = ca_constant(&c,loop,1), next = ca_binary(&c,loop,XR_LIR_ADD,index,one), value = {0};
     reference.operands = &next; OK(xr_lir_emit_value(c.module,loop,&reference,&value));
     XrLirValue observed = ca_value(&c,loop,XR_LIR_CALL_INDIRECT,scalar,&previous,1), condition = {0};
+    ca_effect(&c,loop,XR_LIR_VALUE_DROP,previous);
     XrLirValue compare[] = {index,one};
     XrLirInstruction less = {.op=XR_LIR_ICMP,.type=XR_LIR_I1,.predicate=XR_LIR_LT,.operands=compare,.operand_count=2};
     OK(xr_lir_emit_value(c.module,loop,&less,&condition));
-    XrLirValue again[] = {next,value};
+    XrLirValue again[] = {next,value}, last[] = {observed,value};
     branch = (XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.operands=&condition,.operand_count=1,
-        .edge_count=2,.edges={{loop,again,2},{done,&observed,1}}};
+        .edge_count=2,.edges={{loop,again,2},{done,last,2}}};
     OK(xr_lir_set_terminator(c.module,loop,&branch));
-    OK(xr_lir_block_parameter(c.module,done,0,&observed)); ca_return(&c,done,observed);
+    OK(xr_lir_block_parameter(c.module,done,0,&observed)); OK(xr_lir_block_parameter(c.module,done,1,&value));
+    ca_effect(&c,done,XR_LIR_VALUE_DROP,value);
+    ca_return(&c,done,observed);
     OK(xr_lir_module_finish(c.module,NULL));
-    callable_c_rejected(c.module,root,XR_LIR_C_UNSUPPORTED);
+    callable_rbc_i64(c.module,root,1);
+    callable_c_supported(c.module,root,true);
     xr_lir_module_destroy(c.module);
 }
 static void callable_entry_signature_frontiers(void) {
@@ -281,47 +264,25 @@ static void callable_transforms(XrLirModule *module, XrLirFunction root) {
     xr_rbc_outcome_free(&outcome);
 }
 
-static void callable_frame_frontiers(const XrLirModule *module, XrLirFunction root) {
-    for (unsigned scenario = 0; scenario < 3; ++scenario) {
-        XrLirModule *copy = NULL;
-        OK(xr_lir_rebuild(module, &copy));
-        XrLirFunctionData *function = &copy->functions[root.id - 1];
-        XrLirBlockData *entry = &function->blocks[function->entry - 1];
-        XrLirInstructionView *reference = NULL;
-        for (uint32_t n = 0; n < entry->instruction_count; ++n)
-            if (entry->instructions[n].view.op == XR_LIR_FUNCTION_REF) reference = &entry->instructions[n].view;
-        CHECK(reference);
-        if (!scenario) {
-            reference->bits = XR_LIR_CLOSURE_OWNED;
-            XrLirModule *received = NULL; OK(xr_lir_rebuild(copy,&received));
-            xr_lir_module_destroy(copy); copy = received;
-        }
-        else if (scenario == 1) {
-            function->result = reference->type;
-            XrLirInstructionView *ret = &entry->instructions[entry->instruction_count - 1].view;
-            CHECK(ret->op == XR_LIR_RET && ret->operand_count == 1);
-            ((uint32_t *)ret->operands)[0] = reference->result;
-        } else {
-            XrLirFunctionData *helper = &copy->functions[1];
-            CHECK(helper->callable_parameter_count == 1 && !helper->closure.callable);
-            helper->callable_parameters[0].contract.escaping = true;
-            CHECK(xr_lir_verify(copy, NULL) != XR_LIR_OK);
-            reference->bits = XR_LIR_CLOSURE_OWNED;
-            XrLirModule *received = NULL;
-            OK(xr_lir_rebuild(copy, &received));
-            CHECK(received->functions[1].callable_parameters != helper->callable_parameters);
-            xr_lir_module_destroy(copy);
-            copy = received;
+/* A callee that may keep its argument takes no frame environment, and a copy of
+ * the module keeps that contract in a row of its own. */
+static void callable_escaping_contract(void) {
+    for (unsigned owned = 0; owned < 2; ++owned) {
+        XrLirModule *module = NULL, *copy = NULL; XrLirFunction root = {0};
+        callable_fixture_capture(&module, &root, owned ? 3 : 1);
+        XrLirFunctionData *helper = &module->functions[1];
+        CHECK(helper->callable_parameter_count == 1 && !helper->closure.callable);
+        helper->callable_parameters[0].contract.escaping = true;
+        CHECK((xr_lir_verify(module, NULL) == XR_LIR_OK) == (owned != 0));
+        if (owned) {
+            OK(xr_lir_rebuild(module, &copy));
+            CHECK(copy->functions[1].callable_parameters != helper->callable_parameters);
             CHECK(copy->functions[1].callable_parameters[0].contract.escaping);
+            callable_rbc_i64(copy, (XrLirFunction){copy,root.id}, 42);
+            callable_c_supported(copy, (XrLirFunction){copy,root.id}, true);
+            xr_lir_module_destroy(copy);
         }
-        if (scenario == 1) {
-            callable_rbc_unavailable(copy,(XrLirFunction){copy,root.id});
-            callable_c_rejected(copy,(XrLirFunction){copy,root.id},XR_LIR_C_UNSUPPORTED);
-        } else {
-            callable_rbc_i64(copy,(XrLirFunction){copy,root.id},42);
-            callable_c_supported(copy,(XrLirFunction){copy,root.id},true);
-        }
-        xr_lir_module_destroy(copy);
+        xr_lir_module_destroy(module);
     }
 }
 
@@ -330,10 +291,10 @@ static void callable_vm_execution(void) {
         XrLirModule *module = NULL; XrLirFunction root = {0}; XrLirValue reference = {0};
         callable_construction_fixture(shape, &module, &root, &reference);
         if (shape < 4) callable_c_frame(module, root);
-        else callable_c_rejected(module, root, XR_LIR_C_UNSUPPORTED);
+        else callable_c_supported(module, root, true);
         xr_lir_module_destroy(module);
     }
-    callable_reentry_snapshot_frontier();
+    callable_round_snapshots();
     callable_entry_signature_frontiers();
     XrLirModule *captured = NULL;
     XrLirFunction captured_root = {0};
@@ -343,7 +304,7 @@ static void callable_vm_execution(void) {
     callable_fixture_capture(&captured, &captured_root, true);
     callable_c_frame(captured,captured_root);
     callable_transforms(captured, captured_root);
-    callable_frame_frontiers(captured, captured_root);
+    callable_escaping_contract();
     XrRbcProgram *captured_program = NULL;
     CHECK(xr_rbc_compile(captured, captured_root, &captured_program, NULL) == XR_RBC_COMPILE_OK);
     callable_frame_receiving(captured_program);

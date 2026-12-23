@@ -1,0 +1,19 @@
+import time
+
+class Token {
+    id: i64
+    init(id: i64) { this.id = id }
+}
+
+fn work(tx: Sender<i64>, token: move Token, extra: i64) {
+    time.sleep(1)
+    tx.send(token.id + extra)
+}
+
+fn run() {
+    const (tx, rx) = Channel<i64>(2)
+    const token = Token(4)
+    work(tx, move token, 3)
+    print(rx.recvOr(-1))
+}
+run()

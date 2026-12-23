@@ -32,7 +32,7 @@ static XrLirModule *assertion_module(bool condition, unsigned transport, XrLirFu
     spec=(XrLirFunctionSpec){.name="root",.name_length=4,.result=XR_LIR_UNIT};
     OK(xr_lir_declare_function(module,&spec,root)); OK(xr_lir_define_function(module,*root));
     XrLirBlock block={0}; OK(xr_lir_add_block(module,*root,NULL,0,&block)); OK(xr_lir_set_entry(module,*root,block));
-    XrLirValue inputs[3]={{0}};
+    XrLirValue inputs[3]={{0}}, original={0};
     XrLirInstruction constant={.op=XR_LIR_CONST,.type=XR_LIR_I1,.bits=condition};
     OK(xr_lir_emit_value(module,block,&constant,&inputs[1]));
     static const uint8_t text[]={'a',0,0xe4,0xb8,0xad};
@@ -43,7 +43,7 @@ static XrLirModule *assertion_module(bool condition, unsigned transport, XrLirFu
         XrLirInstruction reference={.op=XR_LIR_FUNCTION_REF,.type=strong,.callee=target,
             .bits=transport==2 ? XR_LIR_CLOSURE_OWNED : XR_LIR_CLOSURE_FRAME};
         OK(xr_lir_emit_value(module,block,&reference,&inputs[0]));
-        XrLirValue original=inputs[0];
+        original=inputs[0];
         XrLirInstruction weaken={.op=XR_LIR_FUNCTION_WEAKEN,.type=weak,.operands=&original,.operand_count=1};
         OK(xr_lir_emit_value(module,block,&weaken,&inputs[0]));
     }
@@ -53,6 +53,10 @@ static XrLirModule *assertion_module(bool condition, unsigned transport, XrLirFu
     OK(xr_lir_emit_effect(module,block,&assertion));
     XrLirInstruction drop={.op=XR_LIR_STRING_DROP,.type=XR_LIR_UNIT,.operands=inputs+2,.operand_count=1};
     OK(xr_lir_emit_effect(module,block,&drop));
+    drop.op=XR_LIR_VALUE_DROP; drop.operands=&inputs[0];
+    if (transport==2) OK(xr_lir_emit_effect(module,block,&drop));
+    drop.operands=&original;
+    if (transport==2) OK(xr_lir_emit_effect(module,block,&drop));
     XrLirInstruction ret={.op=XR_LIR_RET,.type=XR_LIR_UNIT};
     OK(xr_lir_set_terminator(module,block,&ret)); OK(xr_lir_module_finish(module,NULL));
     return module;

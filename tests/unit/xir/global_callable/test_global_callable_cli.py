@@ -5,11 +5,13 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]/'hir'))
 from cli_programs import programs  # noqa: E402
 
-# A module function value that reads another module binding is refused by both
-# backends. The program module-capture-callback-reject.xr records that.
 ACCEPTED = (
     ('inferred', 'fn apply(callback:fn(i64)->i64)->i64{return callback(41)}\n'
      'const inferred=fn(value:i64){return value+1}\nprint(apply(inferred))\n'),
+    ('module-state', 'var state:i64=1\nfn apply(callback:fn(i64)->i64)->i64{return callback(41)}\n'
+     'const callback=fn(value:i64){return value+state}\nprint(apply(callback))\n'),
+    ('returned-module-state', 'var state:i64=1\nfn step(value:i64)->i64{return value+state}\n'
+     'fn pick()->fn(i64)->i64{return step}\nprint(pick()(41))\n'),
     ('inline', 'fn apply(callback:fn(i64)->i64)->i64{return callback(41)}\n'
      'print(apply(fn(value:i64)->i64{return value+1}))\n'),
     ('inline-module-state', 'var state:i64=1\nfn apply(callback:fn(i64)->i64)->i64{return callback(41)}\n'

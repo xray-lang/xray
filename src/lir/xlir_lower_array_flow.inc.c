@@ -26,6 +26,13 @@ static uint32_t lower_operand_count(const XrXirFunction *f, const XrXirInstructi
 static uint32_t lower_operand_at(const XrXirFunction *f, const XrXirInstruction *op, uint32_t a) {
     return lower_grouped_operands(op->op) ? f->operands[op->args[0] + a] : op->args[a];
 }
+/* An indirect call reads its function value as well as its operands. */
+static uint32_t lower_read_count(const XrXirFunction *f, const XrXirInstruction *op) {
+    return lower_operand_count(f, op) + (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT);
+}
+static uint32_t lower_read_at(const XrXirFunction *f, const XrXirInstruction *op, uint32_t a) {
+    return a < lower_operand_count(f, op) ? lower_operand_at(f, op, a) : (uint32_t)op->immediate;
+}
 static bool lower_array_place_consumer(XrXirOp op, uint32_t a) {
     /* Map edits require their original writable binding. Promoting it would
      * rebuild and retire a temporary Cell at each edit. */
@@ -45,7 +52,8 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
     for (uint32_t i = 0; !needed && i < source->instruction_count; ++i) {
         XrXirType type = lower_error_operand(c, source, source->parameter_count + i);
         XrXirType element = xr_xir_cell_element(c->source->types, type);
-        needed = element == XR_XIR_STRING || (source->block_count > 1 && (lower_managed_type(c, lower_type(c, type)) ||
+        needed = element == XR_XIR_STRING || lower_owned_cell(c, c->function, source->parameter_count + i) ||
+            (source->block_count > 1 && (lower_managed_type(c, lower_type(c, type)) ||
             lower_managed_type(c, lower_type(c, element)))) ||
             xr_xir_type_is_callable(c->source->types, element);
     }
@@ -122,7 +130,7 @@ static void lower_array_flow_cell(LowerFunction *f, uint32_t value, XrXirType ty
     XR_DCHECK(f->cell_count < f->value_count, "each managed state has a distinct source value");
     uint32_t cell = f->cell_count++;
     f->array_values[value] = cell;
-    f->cell_types[cell] = lower_type(f->owner, type);
+    f->cell_types[cell] = lower_stored_type(f, value, type);
     f->cell_elements[cell] = lower_array_element(f->owner, type);
 }
 
@@ -237,10 +245,10 @@ static bool lower_array_flow_values(LowerFunction *f) {
                 f->array_places[result] = f->cell_for[op->args[0]];
             else if (op->op == XR_XIR_LOCAL_UNINIT && lower_array_element(c, op->type))
                 f->array_places[result] = f->cell_for[result];
-            uint32_t count = lower_operand_count(source, op);
+            uint32_t count = lower_read_count(source, op);
             for (uint32_t a = op->op == XR_XIR_PHI ? 1u : 0u; a < count;
                  a += op->op == XR_XIR_PHI ? 2u : 1u) {
-                uint32_t value = lower_class_place_use(source, op, a, lower_operand_at(source, op, a));
+                uint32_t value = lower_class_place_use(source, op, a, lower_read_at(source, op, a));
                 uint32_t use_block = op->op == XR_XIR_PHI ? source->operands[op->args[0] + a - 1] : b;
                 bool parameter = value < source->parameter_count;
                 if (f->value_blocks[value] == use_block || (parameter && !use_block)) continue;
@@ -252,11 +260,16 @@ static bool lower_array_flow_values(LowerFunction *f) {
                     &source->instructions[value - source->parameter_count];
                 /* A caught error is a boxed owner when its exact enum owns a field. */
                 XrXirType type = parameter ? source->parameters[value] : lower_error_operand(c, source, value);
-                if (!lower_managed_type(f->owner, lower_type(c, type)) || (definition &&
+                if (!lower_managed_type(f->owner, lower_stored_type(f, value, type)) || lower_borrowed_callable(f, value) ||
+                    lower_text_binding(c, source, value) || (definition &&
                     (definition->op == XR_XIR_CELL_PLACE || definition->op == XR_XIR_SLOT_PLACE ||
                      definition->op == XR_XIR_OBJECT_PLACE || definition->op == XR_XIR_FIELD_PLACE ||
-                     definition->op == XR_XIR_LOCAL_NEW || definition->op == XR_XIR_LOCAL_UNINIT))) continue;
-                uint32_t root = lower_catch_alias_root(c, source, value);
+                     definition->op == XR_XIR_LOCAL_NEW || definition->op == XR_XIR_LOCAL_UNINIT ||
+                     /* A method that is called at once makes no function value. */
+                     definition->op == XR_XIR_CLASS_METHOD_REF))) continue;
+                bool cell = lower_owned_cell(c, c->function, value);
+                uint32_t root = cell ? lower_captured_cell(source, value) : lower_catch_alias_root(c, source, value);
+                if (cell && root < source->parameter_count) continue;
                 if (root != value && root >= source->parameter_count) {
                     if (f->array_values[root] == UINT32_MAX)
                         lower_array_flow_cell(f, root, lower_error_operand(c, source, root));
@@ -278,10 +291,10 @@ static void lower_array_flow_liveness(LowerFunction *f, uint32_t b, uint32_t i) 
     uint32_t result = source->parameter_count + i;
     if (f->array_values[result] != UINT32_MAX)
         f->define[(size_t)b * f->cell_count + f->array_values[result]] = 1;
-    uint32_t count = lower_operand_count(source, op);
+    uint32_t count = lower_read_count(source, op);
     for (uint32_t a = op->op == XR_XIR_PHI ? 1u : 0u; a < count;
          a += op->op == XR_XIR_PHI ? 2u : 1u) {
-        uint32_t value = lower_class_place_use(source, op, a, lower_operand_at(source, op, a));
+        uint32_t value = lower_class_place_use(source, op, a, lower_read_at(source, op, a));
         uint32_t block = op->op == XR_XIR_PHI ? source->operands[op->args[0] + a - 1] : b;
         uint32_t cell = f->array_values[value];
         if (cell != UINT32_MAX && f->value_blocks[value] != block)

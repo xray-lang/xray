@@ -139,8 +139,7 @@ static bool c_synchronous_root_caller(const LirC *c, uint32_t id) {
 static bool c_task_root_adapter(const LirC *c, uint32_t id) {
     if (!c_synchronous_root_caller(c,id)) return false;
     const XrLirFunctionData *f = &c->request->module->functions[id - 1];
-    if (!f->block_count || f->parameter_count || f->closure.callable || f->error || f->result > XR_LIR_F64 ||
-        f->scope_count) return false;
+    if (!f->block_count || f->parameter_count || f->closure.callable || f->error || f->result > XR_LIR_F64) return false;
     /* A cancellation edge splits an otherwise straight-line adapter into
      * a normal continuation and an exit that propagates the pending status. */
     for (uint32_t b = 0; b < f->block_count; ++b) {
@@ -160,8 +159,7 @@ static bool c_task_root_adapter(const LirC *c, uint32_t id) {
  * whose only continuation is the ordinary direct-call continuation. */
 static bool c_compact_recursive_step(LirC *c, uint32_t id, const XrLirFunctionData *f) {
     if (!(c->seen[id - 1] & LIR_C_TASK_BODY) || f->result != XR_LIR_I64 ||
-        !f->parameter_count || f->parameter_count > 4 || f->error || f->closure.callable ||
-        f->scope_count) return false;
+        !f->parameter_count || f->parameter_count > 4 || f->error || f->closure.callable) return false;
     for (uint32_t p = 0; p < f->parameter_count; ++p)
         if (f->parameter_types[p] != XR_LIR_I64) return false;
     for (uint32_t i = 0; i < f->value_count; ++i)
@@ -194,7 +192,7 @@ static bool c_typed_class_step(const LirC *c, uint32_t function) {
     return (c->seen[function - 1] & LIR_C_TASK_BODY) &&
         !(c->seen[function - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER | LIR_C_TIMEOUT_ROOT_STEP)) &&
         !(c->callable_used && c->callable_used[function - 1]) &&
-        !f->closure.callable && !f->initializer_module && !f->generator && !f->scope_count &&
+        !f->closure.callable && !f->initializer_module && !f->generator &&
         xr_lir_worker_arguments(f->parameter_count, f->parameter_types) &&
         xr_lir_fieldless_error(module, f->error, NULL) && xr_lir_class_reference_field_type(module, f->result);
 }
@@ -265,8 +263,7 @@ static bool c_private_direct_step(const LirC *c, uint32_t id) {
     const XrLirFunctionData *f = &c->request->module->functions[id - 1];
     return (c->seen[id - 1] & LIR_C_TASK_BODY) &&
         !(c->seen[id - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER | LIR_C_TIMEOUT_ROOT_STEP)) &&
-        !(c->callable_used && c->callable_used[id - 1]) && !f->closure.callable &&
-        !f->scope_count && !f->generator;
+        !(c->callable_used && c->callable_used[id - 1]) && !f->closure.callable && !f->generator;
 }
 
 /* A private direct caller receives the whole error value in the storage of
@@ -380,7 +377,7 @@ static bool c_direct_step_result_target(const LirC *c, uint32_t function) {
     const XrLirFunctionData *f = &module->functions[function - 1];
     if (c_typed_class_step(c, function) || c_typed_pair_step(c,function) || c_step_implicit_result_arg(c, function)) return true;
     return (c->seen[function - 1] & LIR_C_TASK_BODY) && !f->error && !f->initializer_module &&
-        !f->scope_count && !f->generator && (c_step_class_receiver(c, function) || c_class_callback_target(c, function)) &&
+        !f->generator && (c_step_class_receiver(c, function) || c_class_callback_target(c, function)) &&
         (xr_lir_internal_optional_i64_field(module, f->result) || c_direct_step_tuple(module, f->result) ||
             c_direct_class_result(module, f->result));
 }
@@ -921,15 +918,13 @@ static bool c_task_reloaded_leaf(LirC *c, uint32_t id) {
 
 /* Weakening a captureless function may create one borrowed alias for a
  * synchronous use. Both its constructor and alias must have no owner home. */
-static bool c_task_static_callable_alias(const LirC *c, const XrLirFunctionData *f,
-    const XrLirInstructionView *op) {
-    if (!c->homes || op->op != XR_LIR_FUNCTION_WEAKEN || op->operand_count != 1) return false;
-    uint32_t input = op->operands[0];
-    const XrLirInstructionView *origin = xr_lir_internal_value_definition(f, input);
-    return origin && origin->op == XR_LIR_FUNCTION_REF && !origin->operand_count &&
-        !c->homes->values[input].owner_count && !c->homes->values[op->result].owner_count &&
-        c->homes->values[input].transport == XR_LIR_CALLABLE_TRANSPORT_FRAME &&
-        c->homes->values[op->result].transport == XR_LIR_CALLABLE_TRANSPORT_FRAME;
+/* A function without an environment in this activation is plain words: its
+ * entry, and the module state that it reads if there is any. */
+static bool c_task_static_callable(const LirC *c, const XrLirFunctionData *f, const XrLirInstructionView *op) {
+    while (op && op->op == XR_LIR_FUNCTION_WEAKEN && xr_lir_internal_unowned_value(f, op->result))
+        op = xr_lir_internal_value_definition(f, op->operands[0]);
+    return op && op->op == XR_LIR_FUNCTION_REF && op->bits == XR_LIR_CLOSURE_FRAME &&
+        (!op->operand_count || c_callable_state_context(c, op));
 }
 
 static bool c_task_callable_parameter(LirC *c, uint32_t id) {
@@ -1215,11 +1210,8 @@ static void c_task_frame(LirC *c) {
         bool state_context = definition && definition->op == XR_LIR_FUNCTION_REF &&
             c_callable_state_context(c, definition);
         if (c->step_callables && definition && definition->op == XR_LIR_FUNCTION_REF &&
-            definition->operand_count && !state_context) {
-            const XrLirHomeEvent *event = c_callable_event(c, id);
-            if (event && event->callable_transport == XR_LIR_CALLABLE_TRANSPORT_FRAME) {
-                c_error(c,XR_LIR_C_UNSUPPORTED,"borrowed stack captures in a resumable caller"); return;
-            }
+            definition->operand_count && !state_context && definition->bits == XR_LIR_CLOSURE_FRAME) {
+            c_error(c,XR_LIR_C_UNSUPPORTED,"borrowed stack captures in a resumable caller"); return;
         }
         /* A fieldless business error is just its tag. It may outlive a
          * suspending cleanup before the original throw is delivered. */
@@ -1227,9 +1219,8 @@ static void c_task_frame(LirC *c) {
             (!c->task_live[id].spilled && (c_timeout_enum(c,type) || xr_lir_timeout_union(c->request->module,type,NULL)));
         bool local_only = !c->task_live[id].spilled && definition &&
             (type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_STATE_REF ||
-             plain_local || definition->op == XR_LIR_CLASS_REF_STATE ||
-             (definition->op == XR_LIR_FUNCTION_REF && (!definition->operand_count || state_context)) ||
-             c_task_static_callable_alias(c, f, definition));
+             plain_local || definition->op == XR_LIR_CLASS_REF_STATE);
+        bool static_callable = c_task_static_callable(c, f, definition);
         bool managed_leaf = c_task_managed_leaf(c,id) && (!c->task_live[id].spilled ||
             c_task_borrowed_parameter(c, id) || c_task_owned_leaf(c, id) || (c->homes && c->homes->values[id].literal_borrow));
         /* The driver keeps both the root capability and its read-only worker view alive. */
@@ -1250,7 +1241,8 @@ static void c_task_frame(LirC *c) {
         bool aggregate = type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
             (shape.kind == XR_LIR_TYPE_NULLABLE || shape.kind == XR_LIR_TYPE_SUM ||
              shape.kind == XR_LIR_TYPE_TUPLE || shape.kind == XR_LIR_TYPE_RECORD ||
-             shape.kind == XR_LIR_TYPE_CALLABLE || shape.kind == XR_LIR_TYPE_CLASS);
+             shape.kind == XR_LIR_TYPE_CALLABLE || shape.kind == XR_LIR_TYPE_CLASS ||
+             xr_lir_cell_value_type(c->request->module, type, NULL));
         const XrLirHomeBindingKind binding = c->homes && c->homes->bindings ?
             c->homes->bindings[id].kind : XR_LIR_HOME_BINDING_NONE;
         /* A local cell has a real slot in this activation, which can be
@@ -1259,9 +1251,7 @@ static void c_task_frame(LirC *c) {
             type == XR_LIR_SET_I64_CELL || xr_lir_map_local_cell(c->request->module, type)) &&
             binding == XR_LIR_HOME_BINDING_LOCAL;
         bool local_class_cell = binding == XR_LIR_HOME_BINDING_LOCAL && xr_lir_class_ref_payload(c->request->module, type);
-        bool owned_callable = c->homes && c_callable_type(c, type, NULL) &&
-            c->homes->values[id].transport == XR_LIR_CALLABLE_TRANSPORT_OWNED;
-        bool aggregate_home = (aggregate || owned_callable) && !owners && c->homes &&
+        bool aggregate_home = aggregate && !owners && c->homes &&
             (c->homes->values[id].owner_count || c->homes->values[id].value_home) &&
             !c->homes->values[id].parameter && !c->homes->values[id].landing && c->homes->values[id].offset != SIZE_MAX;
         /* A local readonly Slice names a window and keeper in the same
@@ -1300,9 +1290,12 @@ static void c_task_frame(LirC *c) {
             c_task_nullable_parameter(c, id) || !c_step_owning_row(c, id));
         bool scalar = (type >= XR_LIR_I1 && type <= XR_LIR_F64) || type == XR_LIR_RUNE ||
             xr_lir_internal_enum_tag_count(c->request->module,type) != 0;
-        if (type != XR_LIR_FUNCTION_SCOPE && !c_task_callable_parameter(c,id) && !local_class_cell && !local_cell && !local_home && !local_row && !optional_i64 &&
+        /* A field borrowed from a sum is read in this step from the home of
+         * the sum, which the step keeps. */
+        bool sum_field = !c->task_live[id].spilled && c->homes && c->homes->values[id].borrow_source;
+        if (!c_task_callable_parameter(c,id) && !local_class_cell && !local_cell && !local_home && !local_row && !optional_i64 && !sum_field &&
             !c_step_i64_pair(c->request->module,type) &&
-            !c_direct_step_tuple(c->request->module, type) && !channel_result && !channel_record && !local_only &&
+            !c_direct_step_tuple(c->request->module, type) && !channel_result && !channel_record && !local_only && !static_callable &&
             !error_value && !state && !managed_leaf && !active_ref && !entry_value && type != XR_LIR_TASK_GROUP &&
             !xr_lir_task_handle(type) && !scalar && !turn_cell && !local_view) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation with managed or borrowed local storage");
@@ -1561,6 +1554,16 @@ static void c_task_worker(LirC *c, bool may_suspend) {
     c_text(c, step ? "}};\n}\n" : "};\n}\n");
 }
 
+/* A function value that this function did not construct. Only its own
+ * signature says whether another worker may run it. */
+static bool c_task_forwarded_function(const LirC *c, uint32_t value) {
+    const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
+    const XrLirInstructionView *made;
+    while ((made = xr_lir_internal_value_definition(f, value)) &&
+        (made->op == XR_LIR_FUNCTION_WEAKEN || made->op == XR_LIR_VALUE_RETAIN)) value = made->operands[0];
+    return !made || made->op != XR_LIR_FUNCTION_REF;
+}
+
 /* The tagged arguments of V, whose operands from FIRST on have TYPES. */
 static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, uint32_t first, uint32_t count,
     const XrLirType *types) {
@@ -1569,10 +1572,10 @@ static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, uint3
         const uint32_t operand = v->operands[first + a];
         if (a) c_text(c, ", ");
         if (xr_lir_task_callable_argument(c->request->module, types[a])) {
-            bool forwarded = c->homes->values[operand].transport == XR_LIR_CALLABLE_TRANSPORT_BORROW;
-            c_format(c, "{.kind=%s, .as.function=(const XrtFunction[]){", forwarded ?
-                "XRT_TASK_ARGUMENT_FORWARDED_FUNCTION" : "XRT_TASK_ARGUMENT_FUNCTION");
-            c_value(c, operand);
+            c_format(c, "{.kind=%s, %s.as.function=(const XrtFunction[]){", c_task_forwarded_function(c, operand) ?
+                "XRT_TASK_ARGUMENT_FORWARDED_FUNCTION" : "XRT_TASK_ARGUMENT_FUNCTION",
+                c_argument_consumed(c, v, first + a) ? ".moved=true, " : "");
+            c_passed_argument(c, v, types[a], first + a);
             c_text(c, "}}");
             continue;
         }

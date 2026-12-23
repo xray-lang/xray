@@ -48,7 +48,10 @@ static void callable_composition_fixture(XrLirModule **output, XrLirFunction *ro
     OK(xr_lir_emit_value(c.module, block, &reference, &parent));
     arguments[0] = parent;
     arguments[1] = ca_constant(&c, block, 40);
-    ca_return(&c, block, ca_value(&c, block, XR_LIR_CALL_INDIRECT, XR_LIR_I64, arguments, 2));
+    value = ca_value(&c, block, XR_LIR_CALL_INDIRECT, XR_LIR_I64, arguments, 2);
+    XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT, .operands=&parent, .operand_count=1};
+    OK(xr_lir_emit_effect(c.module, block, &drop));
+    ca_return(&c, block, value);
     OK(xr_lir_module_finish(c.module, NULL));
     *output = c.module;
 }

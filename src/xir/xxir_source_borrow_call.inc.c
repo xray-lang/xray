@@ -246,7 +246,7 @@ static bool source_loan_uses(SourceLoanCheck *check) {
         for (uint32_t i = 0; i < body->instruction_count; ++i) {
             if (!(i % 256) && !source_request_poll(check->ctx, NULL)) return false;
             const XrXirInstruction *op = &body->instructions[i];
-            if (source_loan_alias(op->op)) continue;
+            if (source_loan_alias(op->op) || op->op == XR_XIR_RELEASE) continue;
             const uint32_t *operands; uint32_t stride;
             uint32_t count = source_loan_operands(check, f, op, &operands, &stride);
             if (count == UINT32_MAX) goto invalid;

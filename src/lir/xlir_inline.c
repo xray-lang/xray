@@ -171,7 +171,7 @@ static XrLirStatus inline_graph_storage(Inliner *c) {
                 info->returns |= v.op == XR_LIR_RET;
                 info->error_edges |= xr_lir_typed_invoke(v.op) || v.op == XR_LIR_PANIC_ERROR || v.op == XR_LIR_UNCAUGHT_ERROR;
                 info->failure_edges |= v.op == XR_LIR_FAIL_RETURN;
-                info->cell_storage |= v.op == XR_LIR_CELL_NEW || v.op == XR_LIR_FUNCTION_SCOPE_ENTER;
+                info->cell_storage |= v.op == XR_LIR_CELL_NEW;
                 info->borrow_scope |= v.op == XR_LIR_SLICE_FORMAL_CLEANUP;
                 if (v.op != XR_LIR_CALL) continue;
                 if (c->edge_count == SIZE_MAX) return XR_LIR_OUT_OF_MEMORY;
@@ -372,7 +372,8 @@ static uint32_t inline_threads(const Inliner *c, uint32_t function, uint32_t blo
     for (uint32_t k = 0; k < data->parameter_count + call; ++k) {
         uint32_t id = k < data->parameter_count ? data->parameters[k] :
             data->instructions[k - data->parameter_count].view.result;
-        if (!id || !xr_lir_block_owner_type(c->input, f->values[id - 1].type)) continue;
+        if (!id || !xr_lir_block_owner_type(c->input, f->values[id - 1].type) ||
+            xr_lir_internal_unowned_value(f, id)) continue;
         if (!inline_used_after(data, call, id)) continue;
         if (releasable && inline_thread_release(c->input, &f->values[id - 1]) == XR_LIR_OP_INVALID)
             *releasable = false;
@@ -708,10 +709,10 @@ static XrLirStatus inline_site(InlineBody *caller, XrLirBlock *cursor,
             if (threads[k] == id) thread = k;
         if (clone.formal_thread) clone.formal_thread[p] = thread;
         if (thread == UINT32_MAX) {
-            /* A managed formal must read a caller formal or a thread. */
-            XrLirType type = c->input->functions[caller->source - 1].values[id - 1].type;
-            const XrLirValueData *actual = &c->input->functions[caller->source - 1].values[id - 1];
-            if (c->managed && xr_lir_block_owner_type(c->input, type) && (!actual->parameter || actual->block))
+            /* A managed formal must read an unowned value or a thread. */
+            const XrLirFunctionData *from = &c->input->functions[caller->source - 1];
+            if (c->managed && xr_lir_block_owner_type(c->input, from->values[id - 1].type) &&
+                !xr_lir_internal_unowned_value(from, id))
                 status = XR_LIR_VERIFY_ERROR;
             clone.values[clone.view.parameters[p]] = caller->values[id];
         }

@@ -18,8 +18,7 @@ static bool rbc_value_set_access_valid(const XrRbcModule *module,const XrRbcValu
         event->source!=(a.index==XR_LIR_SET_NEW ? 0u : a.count ? args[0] : 0u) ||
         !event->block || !event->instruction || event->target || event->argument || event->edge ||
         event->target_block || event->transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_NONE ||
-        event->hold_transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_NONE || event->callable_transport ||
-        event->cell_transport || event->view_operation) return false;
+        event->hold_transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_NONE || event->view_operation) return false;
     if (a.index==XR_LIR_SET_NEW) {
         return !a.count && a.window==UINT32_MAX && rbc_value_set(module,code,a.result,true);
     }

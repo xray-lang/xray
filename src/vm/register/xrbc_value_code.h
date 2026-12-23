@@ -46,7 +46,7 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_NULLABLE_NONE,
     XR_RBC_VALUE_NULLABLE_SOME, XR_RBC_VALUE_NULLABLE_IS_SOME, XR_RBC_VALUE_NULLABLE_UNWRAP,
     XR_RBC_VALUE_FUNCTION_NEW, XR_RBC_VALUE_FUNCTION_CALL, XR_RBC_VALUE_FUNCTION_ALIAS,
-    XR_RBC_VALUE_FUNCTION_SCOPE_EXIT, XR_RBC_VALUE_SLICE, XR_RBC_VALUE_STRING_APPEND_OWNED,
+    XR_RBC_VALUE_SLICE, XR_RBC_VALUE_STRING_APPEND_OWNED,
     XR_RBC_VALUE_CELL, XR_RBC_VALUE_MAP_LITERAL, XR_RBC_VALUE_STRING_APPEND_BINDING,
     XR_RBC_VALUE_SET,
     XR_RBC_VALUE_ASSERT_CONDITION, XR_RBC_VALUE_I64_TRY_PARSE, XR_RBC_VALUE_F64_TRY_PARSE,
@@ -301,8 +301,6 @@ typedef struct XrRbcValueCode {
     size_t argument_count;
     const struct XrtPodDisplay *displays;
     size_t display_count;
-    const uint32_t *scope_values; /* Physical scope ordinal -> original SSA capability. */
-    uint32_t scope_count;
 } XrRbcValueCode;
 
 static inline bool rbc_value_boolean(const XrRbcValueCode *code, uint32_t value) {
@@ -333,7 +331,7 @@ static inline const uint32_t *rbc_value_arguments(const XrRbcValueCode *code,
 
 /* A plain local owner of one Header: a String or container value in its own
  * Frame home, reached directly rather than through a binding, formal, borrow,
- * literal cache, view or callable transport. The generic path re-derives
+ * literal cache or view. The generic path re-derives
  * exactly these facts on every execution; a specialized word relies on them. */
 static inline bool rbc_value_header_owner(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
     const XrLirValueHomes *homes = code->homes;
@@ -342,7 +340,7 @@ static inline bool rbc_value_header_owner(const XrtValueImage *image, const XrRb
     const XrLirValueHome *home = &homes->values[value];
     if (!home->type || home->type > image->type_count || home->parameter || home->borrow_source ||
         home->owner_count != 1 || home->size != sizeof(XrtManagedHeader *) || home->byte_count ||
-        home->transport != XR_LIR_CALLABLE_TRANSPORT_NONE || home->cell_transport || home->view_workspace ||
+        home->view_workspace ||
         home->view_storage != XR_LIR_SLICE_STORAGE_NONE || home->literal_borrow || home->offset == SIZE_MAX ||
         home->first_owner >= homes->frame.slot_count || !homes->frame.owned_offsets ||
         homes->frame.owned_offsets[home->first_owner] != home->offset ||
@@ -379,8 +377,7 @@ static inline bool rbc_value_header_formal(const XrtValueImage *image, const XrR
     return home->parameter && home->parameter <= code->parameter_count &&
         code->parameters[home->parameter - 1] == value && home->type && home->type <= image->type_count &&
         !home->borrow_source && home->owner_count == 1 && home->size == sizeof(XrtManagedHeader *) &&
-        !home->byte_count && home->transport == XR_LIR_CALLABLE_TRANSPORT_NONE && !home->cell_transport &&
-        !home->view_workspace && home->view_storage == XR_LIR_SLICE_STORAGE_NONE && !home->literal_borrow &&
+        !home->byte_count && !home->view_workspace && home->view_storage == XR_LIR_SLICE_STORAGE_NONE && !home->literal_borrow &&
         code->locations[value].kind == XR_RBC_VALUE_NOWHERE && !(homes->bindings && homes->bindings[value].type);
 }
 /* A read operand: a plain local owner or such a borrowed formal. */
@@ -401,7 +398,7 @@ static inline bool rbc_value_owner_edge(const XrRbcValueCode *code, XrRbcValueAc
 }
 /* A local record or tuple without owner leaves, in its own Frame payload
  * home and reached directly rather than through a binding, formal, borrow,
- * view, Cell, callable transport, shared chain or value-home row. Its value
+ * view, shared chain or value-home row. Its value
  * is exactly its bytes: the generic step copies them with memmove, clears
  * them with memset, and publishes an edge through its static spans. */
 static inline bool rbc_value_byte_local(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
@@ -411,7 +408,7 @@ static inline bool rbc_value_byte_local(const XrtValueImage *image, const XrRbcV
     const XrLirValueHome *home = &homes->values[value];
     if (!home->type || home->type > image->type_count || home->parameter || home->borrow_source ||
         home->owner_count || !home->size || home->offset == SIZE_MAX || home->size > SIZE_MAX - home->offset ||
-        home->transport != XR_LIR_CALLABLE_TRANSPORT_NONE || home->cell_transport || home->view_workspace ||
+        home->view_workspace ||
         home->view_storage != XR_LIR_SLICE_STORAGE_NONE || home->literal_borrow || home->module_array_slot ||
         home->stationary_owner || home->landing || home->value_home || home->temporary_value_home ||
         code->locations[value].kind != XR_RBC_VALUE_NOWHERE || (homes->bindings && homes->bindings[value].type) ||

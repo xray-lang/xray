@@ -406,12 +406,6 @@ static bool timeout_tuple_union(const XrtValuePlanSpec *parent,const XrtValueSlo
         xrt_value_spec_payloadless_sum(&sum->fields[1].type->view);
 }
 
-static bool capture_type(const XrtValuePlan *plan) {
-    XrtValueKind kind = plan->view.kind;
-    return kind == XRT_VALUE_BOOL || kind == XRT_VALUE_I64 || kind == XRT_VALUE_U8 ||
-        kind == XRT_VALUE_U64 || kind == XRT_VALUE_F64 || kind == XRT_VALUE_FUNCTION || kind == XRT_VALUE_STRING ||
-        kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_CELL || kind == XRT_VALUE_ATOMIC_I64 || xrt_value_plan_json_capture(&plan->view);
-}
 static bool zero_bytes_are_null(void);
 static uint32_t slot_owner_depth(const XrtValueSlotSpec *, size_t count);
 
@@ -434,7 +428,7 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
         bool snapshot = field.type && spec->record_array_rows && inline_record_array(&field.type->view);
         if (!field.type || (record ? (!snapshot && !record_field(field.type,named,spec->record_scalar_optionals) && !(timeout_union && !i)) ||
             named != (field.name_length != 0) :
-            !capture_type(field.type))) return false;
+            !xrt_value_plan_capture(&field.type->view))) return false;
         const XrtValuePlanSpec *type = &field.type->view;
         if (extended_record_fields) {
             /* A value-record extension authorizes only the exact fields

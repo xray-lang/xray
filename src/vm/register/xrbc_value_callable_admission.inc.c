@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xrbc_value_callable_admission.inc.c - Exact Fn homes and common transfer events
+ * xrbc_value_callable_admission.inc.c - Exact Fn homes, environments and calls
  */
 static uint32_t rbc_value_signature(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value) {
     const XrLirValueHome *home=rbc_value_home(code,value);
@@ -65,11 +65,6 @@ static bool rbc_value_formal_accepts(const XrRbcModule *module,const XrRbcValueC
 static const XrLirHomeEvent *rbc_value_event(const XrRbcValueCode *code,uint32_t index,uint32_t kind) {
     return code && code->homes && code->homes->events && index && index<=code->homes->event_count &&
         code->homes->events[index-1].kind==kind ? &code->homes->events[index-1] : NULL;
-}
-static bool rbc_value_scope(const XrRbcModule *module,const XrRbcValueCode *code,
-    const XrRbcFunction *function,uint32_t physical,uint32_t original) {
-    return code->scope_values && code->scope_count==rbc_function_scopes(module,function).count &&
-        physical && physical<=code->scope_count && code->scope_values[physical-1]==original;
 }
 static bool rbc_value_callable_pod(const XrRbcModule *module, const XrRbcValueCode *code,
     const XrRbcFunction *function, uint32_t value, XrRbcCallableValue expected) {
@@ -156,73 +151,64 @@ static bool rbc_value_callable_argument(const XrRbcModule *module,const XrRbcVal
     }
     return expected.kind==XR_RBC_CALLABLE_SCALAR && rbc_value_scalar(code,function,value,XR_RBC_BITS);
 }
+/* An environment in the frame reads the captured value in place; one of its
+ * own takes a reference in a slot of exactly this type. */
+static bool rbc_value_capture_valid(const XrRbcModule *module,const XrRbcValueCode *code,
+    const XrRbcFunction *function,uint32_t value,XrRbcCallableValue capture,uint32_t environment,uint32_t p) {
+    if (capture.kind==XR_RBC_CALLABLE_BINDING)
+        return !environment && rbc_value_scalar(code,function,value,XR_RBC_I64_BINDING);
+    if (capture.kind==XR_RBC_CALLABLE_SCALAR)
+        return rbc_value_callable_argument(module,code,function,value,capture);
+    if (capture.kind==XR_RBC_CALLABLE_HOME ? !rbc_value_owner(module,code,value,false) ||
+            rbc_value_home(code,value)->type!=capture.type :
+        !rbc_value_callable_argument(module,code,function,value,capture)) return false;
+    return !environment || rbc_value_home(code,value)->type==
+        rbc_environment_capture_type(xr_rbc_module_value_image(module),environment,p);
+}
+static bool rbc_value_function_new_valid(const XrRbcModule *module,const XrRbcValueCode *code,
+    const XrRbcFunction *function,XrRbcValueAccess access) {
+    const XrRbcCallableEntry *entries=xr_rbc_module_callable_entries(module);
+    if (!entries || access.source || access.other || access.index>=xr_rbc_module_callable_entry_count(module) ||
+        !rbc_value_function(module,code,access.result,true) ||
+        access.first>code->argument_count || access.count>code->argument_count-access.first ||
+        (access.count && !code->arguments)) return false;
+    const XrRbcCallableEntry *entry=&entries[access.index];
+    const XrLirValueHome *home=rbc_value_home(code,access.result);
+    uint32_t environment=home->environment_type;
+    /* Only a function with an environment of its own has an owner. */
+    if (home->owner_count!=(environment ? 1u : 0u)) return false;
+    if (environment) {
+        const XrtValueImage *image=xr_rbc_module_value_image(module);
+        if (!module->code_lease.owner || environment!=entry->environment_type || environment>image->type_count ||
+            image->types[environment-1].kind!=XRT_VALUE_ENVIRONMENT) return false;
+    }
+    if (entry->kind==XR_RBC_CALLABLE_ENTRY_ASSERT_CONDITION) {
+        const XrRbcCodeOwner *owner=xr_rbc_module_code_owner(module);
+        return owner && entry->producer==owner && entry->physical_function==UINT32_MAX &&
+            !access.count && !access.window &&
+            rbc_callable_accepts(module,rbc_value_signature(module,code,access.result),entry->callable);
+    }
+    if (entry->kind!=XR_RBC_CALLABLE_ENTRY_CODE || entry->physical_function!=access.index ||
+        access.index>=module->function_count) return false;
+    const XrRbcFunction *callee=&module->functions[access.index];
+    const XrRbcValueCode *receiver=xr_rbc_module_value_code(module,access.index);
+    if (!receiver || !callee->callable || callee->callable>module->callable_type_count ||
+        receiver->error_type!=module->callable_types[callee->callable-1].error_type ||
+        receiver->parameter_count != callee->parameter_count + callee->aggregate_parameter_count ||
+        access.count!=callee->capture_count+callee->state_capture || (environment && callee->state_capture) ||
+        !rbc_callable_accepts(module,rbc_value_signature(module,code,access.result),callee->callable)) return false;
+    const uint32_t *values=rbc_value_arguments(code,access);
+    for (uint32_t p=0;p<callee->capture_count;++p)
+        if (!rbc_value_capture_valid(module,code,function,values[p],callee->captures[p],environment,p)) return false;
+    if (callee->state_capture && !rbc_value_scalar(code,function,values[callee->capture_count],XR_RBC_STATE)) return false;
+    if (environment || !callee->capture_count) return !access.window;
+    return access.window && access.window<=function->environment_count &&
+        function->environments[access.window-1].producer==UINT32_MAX &&
+        function->environments[access.window-1].callee==access.index;
+}
 static bool rbc_value_function_access_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,XrRbcValueAccess access) {
-    if (access.operation==XR_RBC_VALUE_FUNCTION_NEW) {
-        const XrLirHomeEvent *event=rbc_value_event(code,access.other,XR_LIR_OWNERSHIP_CALLABLE_VALUE);
-        const XrRbcCallableEntry *entries=xr_rbc_module_callable_entries(module);
-        if (!event || !entries || access.source || access.index>=xr_rbc_module_callable_entry_count(module) ||
-            !rbc_value_function(module,code,access.result,true) || event->source!=access.result ||
-            event->operation!=XR_LIR_FUNCTION_REF || event->callable_function!=entries[access.index].source_function ||
-            access.first>code->argument_count || access.count>code->argument_count-access.first ||
-            (access.count && !code->arguments)) return false;
-        const XrLirValueHome *home=rbc_value_home(code,access.result);
-        const XrRbcCallableEntry *entry=&entries[access.index];
-        if (entry->kind==XR_RBC_CALLABLE_ENTRY_ASSERT_CONDITION) {
-            const XrRbcCodeOwner *owner=xr_rbc_module_code_owner(module);
-            if (!owner || entry->producer!=owner || entry->physical_function!=UINT32_MAX ||
-                access.count || access.window || home->borrow_source ||
-                event->callable_transport!=home->transport ||
-                !rbc_callable_accepts(module,rbc_value_signature(module,code,access.result),entry->callable)) return false;
-            if (home->transport==XR_LIR_CALLABLE_TRANSPORT_OWNED) {
-                const XrtValueImage *image=xr_rbc_module_value_image(module);
-                return image && home->environment_type && home->environment_type==entry->environment_type &&
-                    home->environment_type<=image->type_count &&
-                    image->types[home->environment_type-1].kind==XRT_VALUE_ENVIRONMENT;
-            }
-            return home->transport==XR_LIR_CALLABLE_TRANSPORT_FRAME && !home->environment_type && !event->callable_materialize;
-        }
-        if (entry->kind!=XR_RBC_CALLABLE_ENTRY_CODE || entry->physical_function!=access.index ||
-            access.index>=module->function_count) return false;
-        const XrRbcFunction *callee=&module->functions[access.index];
-        const XrRbcValueCode *receiver=xr_rbc_module_value_code(module,access.index);
-        if (!receiver || !callee->callable || callee->callable>module->callable_type_count ||
-            receiver->error_type!=module->callable_types[callee->callable-1].error_type ||
-            receiver->parameter_count != callee->parameter_count + callee->aggregate_parameter_count) return false;
-        if (home->borrow_source || event->callable_transport!=home->transport || access.count!=callee->capture_count+callee->state_capture ||
-            !rbc_callable_accepts(module,rbc_value_signature(module,code,access.result),callee->callable)) return false;
-        for (uint32_t p=0;p<access.count;++p) {
-            uint32_t value=code->arguments[access.first+p];
-            if (p==callee->capture_count) {
-                if (home->transport!=XR_LIR_CALLABLE_TRANSPORT_FRAME ||
-                    !rbc_value_scalar(code,function,value,XR_RBC_STATE)) return false;
-                continue;
-            }
-            XrRbcCallableValue capture = callee->captures[p];
-            if (capture.kind==XR_RBC_CALLABLE_BINDING) {
-                if (home->transport!=XR_LIR_CALLABLE_TRANSPORT_FRAME ||
-                    !rbc_value_scalar(code,function,value,XR_RBC_I64_BINDING)) return false;
-            } else if (capture.kind == XR_RBC_CALLABLE_HOME) {
-                if (home->transport != XR_LIR_CALLABLE_TRANSPORT_OWNED ||
-                    !rbc_owned_capture_slot(xr_rbc_module_value_image(module), home->environment_type, p, capture.type) ||
-                    !rbc_value_callable_argument(module, code, function, value, capture)) return false;
-            } else if (((capture.kind==XR_RBC_CALLABLE_FUNCTION || capture.kind==XR_RBC_CALLABLE_REFERENCE) &&
-                    home->transport!=XR_LIR_CALLABLE_TRANSPORT_OWNED) ||
-                !rbc_value_callable_argument(module,code,function,value,capture)) return false;
-        }
-        if (home->transport==XR_LIR_CALLABLE_TRANSPORT_OWNED) {
-            const XrtValueImage *image=xr_rbc_module_value_image(module);
-            return module->code_lease.owner && !callee->state_capture && !access.window && home->environment_type &&
-                home->environment_type==entries[access.index].environment_type &&
-                home->environment_type<=image->type_count && image->types[home->environment_type-1].kind==XRT_VALUE_ENVIRONMENT;
-        }
-        if (event->callable_materialize || home->environment_type ||
-            home->transport!=XR_LIR_CALLABLE_TRANSPORT_FRAME) return false;
-        if (!access.count) return !access.window;
-        return access.window && access.window<=function->environment_count &&
-            function->environments[access.window-1].producer==UINT32_MAX &&
-            function->environments[access.window-1].callee==access.index;
-    }
+    if (access.operation==XR_RBC_VALUE_FUNCTION_NEW) return rbc_value_function_new_valid(module,code,function,access);
     if (access.operation==XR_RBC_VALUE_FUNCTION_CALL) {
         if (access.other || !access.index || access.index>module->callable_type_count ||
             access.index!=rbc_value_signature(module,code,access.source) ||
@@ -251,25 +237,10 @@ static bool rbc_value_function_access_valid(const XrRbcModule *module,const XrRb
             rbc_value_callable_argument(module,code,function,access.result,result) &&
             rbc_value_owner(module,code,access.result,true);
     }
-    if (access.operation==XR_RBC_VALUE_FUNCTION_ALIAS) {
-        const XrLirHomeEvent *event=rbc_value_event(code,access.index,XR_LIR_OWNERSHIP_CALLABLE_VALUE);
-        if (!event || access.first || access.count || event->source!=access.result ||
-            event->target!=access.source || !rbc_value_function(module,code,access.result,true) ||
-            !rbc_callable_accepts(module,rbc_value_signature(module,code,access.result),rbc_value_signature(module,code,access.source))) return false;
-        const XrLirValueHome *home=rbc_value_home(code,access.result);
-        if (home->borrow_source!=(home->transport==XR_LIR_CALLABLE_TRANSPORT_OWNED ? 0 : access.source)) return false;
-        if (event->operation==XR_LIR_FUNCTION_BIND)
-            return access.window!=UINT32_MAX && rbc_value_scope(module,code,function,access.other,event->callable_scope) &&
-                (event->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_COPY || event->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_BORROW);
-        return event->operation==XR_LIR_FUNCTION_WEAKEN && !access.other && !access.window &&
-            (event->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_COPY || event->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_BORROW);
-    }
-    const XrLirHomeEvent *event=rbc_value_event(code,access.index,XR_LIR_OWNERSHIP_CALLABLE_SCOPE_EXIT);
-    if (!event || access.first || access.count || access.window || event->source!=access.source ||
-        event->target!=access.result || !rbc_value_scope(module,code,function,access.other,event->callable_scope)) return false;
-    if (!access.source) return !access.result;
-    const XrLirValueHome *home=rbc_value_home(code,access.result);
-    return rbc_value_function(module,code,access.source,false) && rbc_value_function(module,code,access.result,true) &&
-        home->borrow_source==(home->transport==XR_LIR_CALLABLE_TRANSPORT_OWNED ? 0 : access.source) &&
-        (event->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_MOVE || event->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_BORROW);
+    /* The same value again: neither side of the alias owns an environment. */
+    return access.operation==XR_RBC_VALUE_FUNCTION_ALIAS && !access.index && !access.other && !access.first &&
+        !access.count && !access.window && rbc_value_function(module,code,access.result,true) &&
+        !rbc_value_home(code,access.result)->owner_count && rbc_value_function(module,code,access.source,false) &&
+        !rbc_value_home(code,access.source)->owner_count && !rbc_value_home(code,access.source)->borrow_source &&
+        rbc_callable_accepts(module,rbc_value_signature(module,code,access.result),rbc_value_signature(module,code,access.source));
 }
