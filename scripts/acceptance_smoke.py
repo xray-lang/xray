@@ -84,7 +84,9 @@ def _ordinary(root, binary, case, spec, row, commands, output):
     _require(len(first) == (5 if native else 3) and Path(first[0]) == binary
              and first[1] == ("build" if native else "run"), f"{name}: wrong executable or operation")
     source = Path(first[2])
-    if spec.text is None:
+    # A server example runs as a copy that names a free port.
+    copied = spec.text is not None or case.get("session") is not None
+    if not copied:
         _require(source == root / name, f"{name}: wrong source")
     else:
         _require(source.name == "source.xr" and source.parent.parent == output
@@ -94,7 +96,7 @@ def _ordinary(root, binary, case, spec, row, commands, output):
         _require(first[3] == "-o" and executable.name in {"program", "program.exe"}
                  and executable.parent.parent == output and executable.parent.name.startswith("case-"),
                  f"{name}: wrong native target")
-        if spec.text is not None:
+        if copied:
             _require(executable.parent == source.parent, f"{name}: different generated source directory")
         if "run" in commands:
             _require(commands["run"].argv == (str(executable),), f"{name}: wrong native run")
