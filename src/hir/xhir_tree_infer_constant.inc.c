@@ -12,11 +12,6 @@
  *   out here in the width they would have. Anything else, such as a call the
  *   compiler has to run, leaves the length and so the type unknown.
  */
-typedef struct HirInteger {
-    int64_t value;
-    XrHirTypeId type;
-    bool literal; /* made of digits alone, so its type is only a proposal */
-} HirInteger;
 
 static bool is_shift(uint32_t op) {
     return op == XR_HIR_SHIFT_LEFT || op == XR_HIR_SHIFT_RIGHT;

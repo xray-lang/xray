@@ -45,9 +45,17 @@ static Text held_program(const char *text) {
     source_fixture_free(&source);
     return printed;
 }
-/* The body of one printed function. */
+/* The body of one printed function. `name` starts with what the program calls
+ * it; the number in front depends on what else the program holds. */
 static char *function_text(const Text *printed, const char *name) {
-    const char *start = strstr(printed->bytes, name);
+    const char *start = printed->bytes;
+    while ((start = strstr(start, "func @"))) {
+        const char *at = start += strlen("func @");
+        at += *at == '"';
+        if (*at++ != 'f') continue;
+        at += strspn(at, "0123456789");
+        if (*at == '_' && !strncmp(at + 1, name, strlen(name))) break;
+    }
     CHECK(start);
     const char *end = strstr(start, "\n  }");
     CHECK(end);
@@ -78,7 +86,7 @@ static void whole_function_chain(void) {
         "    while (i < len(a)) { total = total + a[i]; i = i + 1 }\n"
         "    return total\n"
         "}\nprint(work(10))\n");
-    char *work = function_text(&printed, "func @f1_work");
+    char *work = function_text(&printed, "work");
     CHECK(occurrences(work, "array_hold ") == 1 && occurrences(work, "array_unhold") == 1);
     CHECK(occurrences(work, "array_held_push") == 1 && occurrences(work, "array_held_set") == 1 &&
         occurrences(work, "array_held_get") == 2 && occurrences(work, "array_held_len") == 2);
@@ -105,8 +113,8 @@ static void call_alias_in_loop(void) {
         "    while (i < n) { a.push(i); s = s + total(a); i = i + 1 }\n"
         "    return s\n"
         "}\nprint(work(10))\n");
-    char *total = function_text(&printed, "func @f1_total");
-    char *work = function_text(&printed, "func @f2_work");
+    char *total = function_text(&printed, "total");
+    char *work = function_text(&printed, "work");
     CHECK(!strstr(total, "array_hold") && !strstr(total, "array_held"));
     CHECK(occurrences(work, "array_held_push") == 1 && occurrences(work, "array_hold ") == 2 &&
         occurrences(work, "array_unhold") == 2);
@@ -141,7 +149,7 @@ static void callback_loan_across_failure_edge(void) {
         "    return s\n"
         "}\n"
         "print(work(10) + text(10) + lend([3]))\n");
-    static const char *const names[] = {"func @f4_lend(", "func @f5_work(", "func @f6_text("};
+    static const char *const names[] = {"lend(", "work(", "text("};
     for (unsigned n = 0; n < sizeof(names) / sizeof(names[0]); ++n) {
         char *body = function_text(&printed, names[n]);
         CHECK(strstr(body, "fail_br ") && strstr(body, "_via$"));
@@ -180,7 +188,7 @@ static void loan_delays_handing_over(void) {
         "    return read + grown(x) + f()\n"
         "}\n"
         "print(during(1, five), after(1, five))\n");
-    static const char *const names[] = {"func @f5_during(", "func @f6_after("};
+    static const char *const names[] = {"during(", "after("};
     for (unsigned n = 0; n < sizeof(names) / sizeof(names[0]); ++n) {
         char *body = function_text(&printed, names[n]);
         CHECK(strstr(body, "fail_br ") && strstr(body, "_grown$consume\"("));
@@ -206,7 +214,7 @@ static void invoke_landing_iterator_unheld(void) {
         "    }\n"
         "    return total\n"
         "}\nprint(work())\n");
-    char *work = function_text(&printed, "func @f2_work");
+    char *work = function_text(&printed, "work");
     CHECK(strstr(work, "invoke ") && strstr(work, "array_drop "));
     CHECK(occurrences(work, "array_hold ") == 1 && occurrences(work, "array_unhold ") == 1);
     CHECK(occurrences(work, "array_held_get ") == 1 && !strstr(work, "array_held_len "));
@@ -231,7 +239,7 @@ static void late_release_round_trip(void) {
         "    }\n"
         "    return values[0]\n"
         "}\nprint(update())\n");
-    char *update = function_text(&printed, "func @f1_update");
+    char *update = function_text(&printed, "update");
     CHECK(occurrences(update, "array_held_set") == 1 && !strstr(update, "cell_new") &&
         occurrences(update, "array_hold ") == 1 && occurrences(update, "array_unhold") == 1);
     free(update); free(printed.bytes);
@@ -246,7 +254,7 @@ static void snapshot_after_write(void) {
         "    values[0] = values[1] + n\n"
         "    return old[0] + values[0]\n"
         "}\nprint(snapshot(1))\n");
-    char *body = function_text(&printed, "func @f1_snapshot");
+    char *body = function_text(&printed, "snapshot");
     const char *retain = strstr(body, "array_retain ");
     const char *write = strstr(body, "array_held_set ");
     CHECK(retain && write && retain < write && occurrences(write, "array_held_get ") == 2);
@@ -446,16 +454,16 @@ static void consumed_string_map_formals(void) {
         "fn main() {\n    var s = \"a\"\n    s = tag(s, 1)\n    const kept = tag(s, 2)\n    print(s)\n"
         "    print(kept)\n    var m = {\"k\": 0}\n    m = put(m, 3)\n    print(m[\"k\"])\n"
         "    var a: Array<i64> = [1]\n    print(both(s, a))\n}\nmain()\n");
-    char *tag = function_text(&printed, "@\"f1_tag$consume\"(%0: string consumed, %1: i64) -> string");
+    char *tag = function_text(&printed, "tag$consume\"(%0: string consumed, %1: i64) -> string");
     CHECK(strstr(tag, "^b0:\n    %2 = adopt string %0\n    %3 = string_hold string %2\n"));
     CHECK(strstr(tag, "string_held_append unit %3, %4\n    string_drop unit %4\n"
         "    %5 = string_unhold string %3\n    ret %5") && !strstr(tag, "fail_status") &&
         !strstr(tag, "string_retain"));
-    char *put = function_text(&printed, "@\"f2_put$consume\"(%0: map_string_i64 consumed, %1: i64)");
+    char *put = function_text(&printed, "put$consume\"(%0: map_string_i64 consumed, %1: i64)");
     CHECK(strstr(put, "^b0:\n    %2 = adopt map_string_i64 %0\n"));
-    char *both = function_text(&printed, "@\"f3_both$consume\"(%0: string consumed, %1: array consumed)");
+    char *both = function_text(&printed, "both$consume\"(%0: string consumed, %1: array consumed)");
     CHECK(strstr(both, "^b0:\n    %2 = adopt string %0\n    %3 = adopt array %1\n"));
-    char *main_body = function_text(&printed, "func @f4_main()");
+    char *main_body = function_text(&printed, "main()");
     CHECK(occurrences(main_body, "call @\"f1_tag$consume\"") == 2 && occurrences(main_body, "call @\"f2_put$consume\"") == 1);
     /* Only the call followed by another read of its argument copies it. */
     CHECK(occurrences(main_body, "string_retain") == 1);
@@ -499,7 +507,7 @@ static char *record_edit_path(const char *grow, const char *push) {
 
 static void record_push_order(const char *text, bool early) {
     Text printed = held_program(text);
-    char *grow = function_text(&printed, "func @f1_grow");
+    char *grow = function_text(&printed, "grow");
     const char *push = strstr(grow, "array_held_push");
     CHECK(push && !strstr(push + 1, "array_held_push"));
     char *field = record_edit_path(grow, push);
@@ -565,7 +573,7 @@ static void loop_invariant_values(void) {
         "    }\n"
         "    return sum\n"
         "}\nprint(work(10))\n");
-    char *work = function_text(&printed, "func @f1_work");
+    char *work = function_text(&printed, "work");
     CHECK(block_parameters(work, "[i64;64]") == 0);
     CHECK(block_parameters(work, "i64") > 0);
     free(work); free(printed.bytes);
@@ -575,7 +583,7 @@ static void loop_invariant_values(void) {
         "    for (var i = 0; i < n; i++) { a[i & 63] = i }\n"
         "    return a[3]\n"
         "}\nprint(work(10))\n");
-    work = function_text(&printed, "func @f1_work");
+    work = function_text(&printed, "work");
     CHECK(block_parameters(work, "[i64;64]") > 0);
     free(work); free(printed.bytes);
 }
@@ -591,7 +599,7 @@ static void module_slot_hands_over(void) {
         "fn work(n: i64) { rows.push(go twice(n)) }\nwork(1)\n"};
     for (size_t n = 0; n < sizeof(programs) / sizeof(*programs); ++n) {
         Text printed = held_program(programs[n]);
-        char *work = function_text(&printed, n ? "func @f3_work" : "func @f1_work");
+        char *work = function_text(&printed, "work(");
         const char *read = strstr(work, "state_read"), *empty = read ? strstr(read, "state_write") : NULL;
         const char *update = empty ? strstr(empty + 1, "state_write") : NULL;
         CHECK(update && !strstr(update + 1, "state_write"));

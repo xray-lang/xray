@@ -100,6 +100,23 @@ static bool dump_import(void *owner, uint32_t module, const char *specifier, uin
     return index >= 0;
 }
 
+/* The library modules are part of every program here, so none is added. */
+static uint32_t dump_library(void *owner, uint32_t module, const char *space, const char *name,
+    const XrHirTreeModule **modules, uint32_t *count) {
+    const DumpProgram *program = owner;
+    const char *library = space ? NULL : xir_prelude_declaration_module(name);
+    (void)module;
+    (void)modules;
+    char file[DUMP_PATH_LIMIT];
+    (void)snprintf(file, sizeof(file), ":%s/%s.xr", library ? library : "", library ? library : "");
+    for (uint32_t m = 0; library && m < *count; ++m) {
+        const char *owns = program->modules[m].library, *at = strstr(program->modules[m].name, file);
+        if (owns && !strcmp(owns, library) && at && !at[strlen(file)])
+            return m + 1;
+    }
+    return library ? 0 : space ? program->json : program->prelude;
+}
+
 static bool dump_graph(DumpProgram *program) {
     XrModuleResolverConfig config = {program->paths.stdlib, xr_source_authority_lockfile(program->authority), NULL};
     char *error = NULL;
@@ -190,8 +207,8 @@ static bool dump_load(DumpProgram *program) {
 
 static bool dump_build(DumpProgram *program) {
     XrHirTreeInput input = {.resources = program->resources, .modules = program->modules,
-        .module_count = program->module_count, .prelude = program->prelude, .json = program->json,
-        .import = program->alone ? NULL : dump_import, .import_owner = program};
+        .module_count = program->module_count, .import = program->alone ? NULL : dump_import,
+        .library = program->alone ? NULL : dump_library, .owner = program};
     uint64_t best = UINT64_MAX;
     XrCompileResourceStats before = {0}, after = {0};
     for (uint32_t i = 0; i < program->options->repeat; ++i) {

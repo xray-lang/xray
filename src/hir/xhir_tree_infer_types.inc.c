@@ -78,18 +78,18 @@ static bool is_nominal_kind(uint32_t kind) {
     return kind == XR_HIR_DEF_CLASS || kind == XR_HIR_DEF_STRUCT || kind == XR_HIR_DEF_ENUM;
 }
 
-/* A type that a module the compiler supplies declares. Its number starts at
- * one, and zero is no module. */
-static XrHirTypeId library_type(HirTyper *t, uint32_t module, const char *name, const XrHirTypeId *arguments,
-    uint32_t count) {
-    XrHirTextId text = xr_hir_tree_intern(t->tree, name, strlen(name));
-    XrHirDefId found = module ?
-        xr_hir_tree_name_find(t->tree, HIR_ROWS(MODULES, XrHirModule)[module - 1].definition, text) : 0;
+/* A type that a library module declares for every program. */
+static XrHirTypeId prelude_type(HirTyper *t, const char *name, const XrHirTypeId *arguments, uint32_t count) {
+    XrHirDefId found = library_definition(t, 0, name);
     return found ? nominal_type(t, found, arguments, count) : 0;
 }
 
-static XrHirTypeId prelude_type(HirTyper *t, const char *name, const XrHirTypeId *arguments, uint32_t count) {
-    return library_type(t, t->tree->prelude, name, arguments, count);
+/* Whether a value has the type that the language and a library name `Range`.
+ * No value has it while nothing has brought the library in. */
+static bool is_range(HirTyper *t, XrHirTypeId type) {
+    XrHirDefId named = xr_hir_tree_name_find(t->tree, 0, xr_hir_tree_intern(t->tree, "Range", 5));
+    XrHirDefId declared = subject_of(t, named);
+    return declared && declared != named && xr_hir_pool_definition(t->tree, type) == declared;
 }
 
 static XrHirTypeId json_object(HirTyper *t) {

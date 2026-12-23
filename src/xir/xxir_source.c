@@ -865,7 +865,6 @@ static bool source_native_thread_type(SourceContext *, SourceTypeRef *, XrXirTyp
 #include "xxir_source_pointer_type.inc.c"
 static bool source_owned_checked(const XrModuleSpec *spec);
 #include "xxir_source_mem.inc.c"
-static XrXirType source_decimal_spelling(SourceContext *, const SourceNode *);
 static XrXirType source_decimal_static_receiver(SourceContext *, const SourceMemberAccessForm *);
 static bool source_decimal_static_call(SourceContext *, SourceNode *, XrXirType, SourceValue *);
 #include "xxir_source_ordering.inc.c"
@@ -1561,6 +1560,7 @@ static bool source_constructor_array_place(SourceContext *ctx, SourceNode *node,
 #include "xxir_source_nominal_contract.inc.c"
 #include "xxir_source_struct.inc.c"
 #include "xxir_source_path_prelude.inc.c"
+#include "xxir_source_builtin_modules.inc.c"
 #include "xxir_source_path.inc.c"
 #include "xxir_source_ref_overlap.inc.c"
 static bool source_literal_append(SourceContext *ctx, SourceNode *node, const char *bytes,

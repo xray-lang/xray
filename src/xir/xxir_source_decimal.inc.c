@@ -10,26 +10,17 @@
  *   Lexical binding precedes declaration admission and executable selection.
  *   parse is a throwing function over tryParse, which stays the only operation.
  */
-/* The scalar this spelling names. Discovery asks before any name is bound, so
- * a declaration that shadows the type is not considered here. */
-static XrXirType source_decimal_static_spelling(SourceContext *ctx, const SourceMemberAccessForm *member) {
+/* The scalar whose conversion this member names, or unit. */
+static XrXirType source_decimal_static_receiver(SourceContext *ctx, const SourceMemberAccessForm *member) {
     SourceNode *object = member->object;
     if (!object || !source_is_name(object) || !source_variable_form(ctx, object).name) return XR_XIR_UNIT;
     if (!source_text_same(ctx, NULL, member->name, "parse") && !source_text_same(ctx, NULL, member->name, "tryParse"))
         return XR_XIR_UNIT;
     const char *name = source_variable_form(ctx, object).name;
-    return source_text_same(ctx, object, name, "f64") ? XR_XIR_F64 :
+    const XrXirType scalar = source_text_same(ctx, object, name, "f64") ? XR_XIR_F64 :
         source_text_same(ctx, object, name, "bool") ? XR_XIR_BOOL :
         source_text_same(ctx, object, name, "i64") ? XR_XIR_I64 : XR_XIR_UNIT;
-}
-static XrXirType source_decimal_spelling(SourceContext *ctx, const SourceNode *node) {
-    SourceMemberAccessForm member = source_member_access_form(ctx, node);
-    return source_decimal_static_spelling(ctx, &member);
-}
-static XrXirType source_decimal_static_receiver(SourceContext *ctx, const SourceMemberAccessForm *member) {
-    XrXirType scalar = source_decimal_static_spelling(ctx, member);
-    return scalar != XR_XIR_UNIT && source_native_type_shadowed(ctx, source_variable_form(ctx, member->object).name) ?
-        XR_XIR_UNIT : scalar;
+    return scalar != XR_XIR_UNIT && source_native_type_shadowed(ctx, name) ? XR_XIR_UNIT : scalar;
 }
 static bool source_decimal_member_reference(SourceContext *ctx, SourceDecimalQuery *query, SourceNode *node,
     const XrNativeTypeDeclaration *native, const XrNativeMemberDeclaration *member, uint32_t *declaration) {

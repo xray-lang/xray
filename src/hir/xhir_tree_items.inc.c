@@ -242,7 +242,7 @@ static void declare_module(HirBuilder *b, uint32_t module) {
 static XrHirDefId imported_module(HirBuilder *b, const char *specifier) {
     uint32_t target = UINT32_MAX;
     if (!specifier || !b->input->import ||
-        !b->input->import(b->input->import_owner, b->module, specifier, &target))
+        !b->input->import(b->input->owner, b->module, specifier, &target))
         return 0;
     return module_definition(b, target);
 }
@@ -429,6 +429,16 @@ static HirCallable callable_of(const AstNode *syntax) {
         .extern_flags = f->extern_flags, .extern_abi = f->extern_abi, .native = f->native};
 }
 
+/* What a test runner calls. It can fail with an error that a library declares. */
+static bool is_test(const HirCallable *callable) {
+    for (int i = 0; i < callable->attribute_count; ++i) {
+        const XrAttribute *attribute = callable->attributes ? callable->attributes[i] : NULL;
+        if (attribute && attribute->kind >= ATTR_TEST && attribute->kind <= ATTR_AFTER_ALL)
+            return true;
+    }
+    return false;
+}
+
 /* A default sees the parameters before it and not the ones after. The node
  * stands at the written mode, and the definition at the name. */
 static XrHirId build_parameter(HirBuilder *b, const AstNode *owner, const XrParamNode *parameter) {
@@ -507,6 +517,8 @@ static XrHirId build_function(HirBuilder *b, const AstNode *syntax, XrHirDefId d
     signature.conditions = condition_list(b, callable.conditions, callable.condition_count);
     signature.extern_abi = text_of(b, callable.extern_abi);
     attribute_rows(b, callable.attributes, callable.attribute_count, &signature);
+    if (is_test(&callable))
+        (void)find_ambient(b, text_of(b, "TestFailure"), true);
     origin_rows(b, callable.origins, callable.origin_count, &signature);
     set_signature(b, definition, &signature);
     XrHirId base = build_base_call(b, syntax, &callable), body = build(b, callable.body);
@@ -707,8 +719,8 @@ static void build_module(HirBuilder *b, uint32_t module) {
     }
 }
 
-/* Names every program can use without an import. The prelude's own exports
- * come first, so a name leaves this table when a library declares it. */
+/* Names of the language itself. A library module declares some of them again,
+ * as it does others that are not here, and its declaration then counts. */
 typedef struct HirAmbient {
     XrHirDefKind kind;
     const char *owner, *name;
@@ -741,12 +753,6 @@ static const HirAmbient library_exports[] = {
     {XR_HIR_DEF_NATIVE, "mem", "withSliceMut"},
 };
 
-/* Ambient names a library declares: they lead to the declaration when the
- * module is part of the program. */
-static const HirAmbient library_names[] = {
-#define XR_BUILTIN_PRELUDE_DECLARATION(name, module) {XR_HIR_DEF_IMPORT, module, name},
-#include "../../stdlib/prelude/builtin_symbols.def"
-};
 #define AMBIENT_COUNT(rows) (sizeof(rows) / sizeof(*(rows)))
 
 static XrHirDefId declare_ambient(HirBuilder *b, XrHirDefKind kind, XrHirDefId owner, const char *name) {
@@ -780,42 +786,22 @@ static void declare_library_exports(HirBuilder *b, uint32_t module) {
         }
 }
 
-static void link_library_names(HirBuilder *b, uint32_t module) {
-    for (size_t i = 0; i < AMBIENT_COUNT(library_names); ++i) {
-        XrHirTextId name = is_library(b, module, library_names[i].owner) ? text_of(b, library_names[i].name) : 0;
-        XrHirDefId target = name ? find_export(b, module_definition(b, module), name, true) : 0;
-        if (target)
-            def_at(b, xr_hir_tree_name_find(b->tree, 0, name))->target = target;
-    }
-}
-
-/* The types of the JSON namespace lead to the module that declares them. */
-static void link_json_types(HirBuilder *b) {
-    XrHirDefId space = b->input->json ? xr_hir_tree_name_find(b->tree, 0, text_of(b, "JSON")) : 0;
-    for (XrHirDefId at = def_at(b, space)->first; at; at = def_at(b, at)->next)
-        def_at(b, at)->target = find_export(b, module_definition(b, b->input->json - 1), def_at(b, at)->name, true);
-}
-
-static void build_program(HirBuilder *b) {
-    uint32_t count = b->input->module_count;
-    declare_builtins(b);
-    if (!xr_hir_tree_append(b->tree, XR_HIR_TABLE_MODULES, count))
+/* Declare and link the modules that the owner has added. */
+static void receive_modules(HirBuilder *b) {
+    uint32_t first = row_count(b, XR_HIR_TABLE_MODULES), count = b->input->module_count;
+    if (first >= count || !xr_hir_tree_append(b->tree, XR_HIR_TABLE_MODULES, count - first))
         return;
-    for (uint32_t m = 0; m < count && healthy(b); ++m) {
+    for (uint32_t m = first; m < count && healthy(b); ++m) {
         b->module = m;
         XrHirDefId definition = define(b, XR_HIR_DEF_MODULE, 0, b->input->modules[m].name, NULL, (XrHirSpan){0});
         ((XrHirModule *)b->tree->tables[XR_HIR_TABLE_MODULES].rows)[m].definition = definition;
     }
-    for (uint32_t m = 0; m < count && healthy(b); ++m) {
+    for (uint32_t m = first; m < count && healthy(b); ++m) {
         declare_module(b, m);
         declare_library_exports(b, m);
-        link_library_names(b, m);
     }
-    link_json_types(b);
-    for (uint32_t m = 0; m < count && healthy(b); ++m)
+    for (uint32_t m = first; m < count && healthy(b); ++m)
         link_module(b, m);
-    for (uint32_t m = 0; m < count && healthy(b); ++m)
+    for (uint32_t m = first; m < count && healthy(b); ++m)
         link_aliases(b, m);
-    for (uint32_t m = 0; m < count && healthy(b); ++m)
-        build_module(b, m);
 }

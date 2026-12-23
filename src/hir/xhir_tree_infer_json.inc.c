@@ -85,9 +85,22 @@ static bool json_is_generic(HirTyper *t, XrHirTextId name) {
         function->result == HIR_JSON_REST_TARGET;
 }
 
-/* A type the module of JSON declarations has. */
+/* What a library module declares for a name of the JSON namespace. */
+static XrHirDefId json_definition(HirTyper *t, const char *name) {
+    return library_definition(t, xr_hir_tree_name_find(t->tree, 0, xr_hir_tree_intern(t->tree, "JSON", 4)), name);
+}
+
 static XrHirTypeId json_type(HirTyper *t, const char *name, const XrHirTypeId *arguments, uint32_t count) {
-    return library_type(t, t->tree->json, name, arguments, count);
+    XrHirDefId found = json_definition(t, name);
+    return found ? nominal_type(t, found, arguments, count) : 0;
+}
+
+/* A reader of a type that only the caller knows goes through the parser. */
+static void need_parser(HirTyper *t, XrHirTextId name, XrHirTypeId target) {
+    if ((!target || target == HIR_FREE || xr_xir_type_span(&t->tree->pool, xr_hir_type_of(target))) &&
+        (names(t, name, "decode") || names(t, name, "decodeObject") || names(t, name, "get") ||
+            names(t, name, "require")))
+        (void)json_definition(t, "parse");
 }
 
 static XrHirTypeId json_term(HirTyper *t, HirJsonTerm term, XrHirTypeId target) {
@@ -164,6 +177,7 @@ static XrHirTypeId call_json(HirTyper *t, XrHirId node, XrHirTextId name, XrHirT
     XrHirTypeId json = scalar(XR_XIR_JSON_VALUE), written[HIR_BINDER_LIMIT];
     uint32_t count = type_arguments(t, HIR_ROWS(CALLS, XrHirCall)[node_at(t, node)->data - 1].arguments, written);
     XrHirTypeId target = count == 1 ? written[0] : json_target(t, (HirJsonTerm)function->result, wanted);
+    need_parser(t, name, target);
     HirListed listed = {.count = 0};
     for (; listed.count < 4 && function->parameters[listed.count]; ++listed.count) {
         listed.names[listed.count] = function->labels[listed.count];

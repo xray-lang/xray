@@ -221,7 +221,7 @@ static XrHirId select_member(HirBuilder *b, XrHirId node, XrHirId object, const 
         if (!target)
             unresolved(b, node, 0, XR_HIR_POISON_UNKNOWN_EXPORT, text, name_span(span.line, span.column, name));
     } else if (kind == XR_HIR_DEF_BUILTIN_NAMESPACE) {
-        target = xr_hir_tree_name_find(b->tree, owner, text);
+        target = find_in_space(b, owner, text);
     } else if (kind >= XR_HIR_DEF_CLASS && kind <= XR_HIR_DEF_INTERFACE) {
         target = xr_hir_tree_name_find(b->tree, owner, text);
         const XrHirDefinition *found = def_at(b, target);

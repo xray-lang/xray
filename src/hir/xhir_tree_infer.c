@@ -106,12 +106,19 @@ typedef struct HirPlace {
     XrHirTypeId children;  /* the same of the calls that the nearest task scope started */
 } HirPlace;
 
+/* A number worked out from digits, constants and operators. */
+typedef struct HirInteger {
+    int64_t value;
+    XrHirTypeId type;
+    bool literal; /* made of digits alone, so its type is only a proposal */
+} HirInteger;
+
 typedef struct HirTyper {
     XrHirTree *tree;
     XrCompileRequestControl *control;
     uint8_t *states;      /* of each definition whose value is asked for on demand */
     XrHirTypeId *written; /* of each written type */
-    struct HirInteger *constants; /* of each name whose number was asked for */
+    HirInteger *constants; /* of each name whose number was asked for */
     XrHirTypeId *initial_errors; /* what the initial value of a parameter or a field lets out */
     uint8_t *digits; uint32_t digit_count; /* of each node the source produced */
     HirOperator *operators; uint32_t operator_count, operator_capacity;
@@ -120,6 +127,7 @@ typedef struct HirTyper {
     HirFact *facts; uint32_t fact_count, fact_capacity;
     HirPiece *pieces; uint32_t piece_count, piece_capacity;
     XrXirCallableParameter *fields; uint32_t field_capacity; /* of the tuple being made */
+    uint32_t modules, definitions, types; /* how many the arrays above answer for */
     HirPlace here;
     XrHirId tested;       /* the last condition that tells its outcomes apart */
     HirOutcomes outcomes;
@@ -214,6 +222,54 @@ static bool is_scalar(XrHirTypeId type, XrXirType expected) {
     return type == xr_hir_type_id(expected);
 }
 
+/* Zeroed rows behind the `known` ones of an array that starts at row one. */
+static void lengthen(HirTyper *t, void **rows, uint32_t known, uint32_t count, size_t size) {
+    void *longer = NULL;
+    if (healthy(t))
+        fail(t, xr_compile_resources_calloc(t->tree->resources, (size_t)count + 1, size, &longer));
+    if (!longer)
+        return;
+    if (*rows)
+        memcpy(longer, *rows, ((size_t)known + 1) * size);
+    xr_compile_resources_free(*rows);
+    *rows = longer;
+}
+
+static void find_digits(HirTyper *t, uint32_t known);
+static void find_writes(HirTyper *t, uint32_t m);
+
+/* Make room for the modules that have come in, and read what they say of
+ * themselves. */
+static void receive_modules(HirTyper *t) {
+    if (t->modules == HIR_COUNT(MODULES))
+        return;
+    xr_hir_tree_build_bodies(t->tree);
+    uint32_t digits = t->digit_count, module = t->modules;
+    lengthen(t, (void **)&t->states, t->definitions, HIR_COUNT(DEFINITIONS), sizeof(*t->states));
+    lengthen(t, (void **)&t->last_write, t->definitions, HIR_COUNT(DEFINITIONS), sizeof(*t->last_write));
+    lengthen(t, (void **)&t->constants, t->definitions, HIR_COUNT(DEFINITIONS), sizeof(*t->constants));
+    lengthen(t, (void **)&t->initial_errors, t->definitions, HIR_COUNT(DEFINITIONS), sizeof(*t->initial_errors));
+    lengthen(t, (void **)&t->written, t->types, HIR_COUNT(TYPES), sizeof(*t->written));
+    lengthen(t, (void **)&t->digits, digits, HIR_COUNT(NODES), sizeof(*t->digits));
+    if (!healthy(t))
+        return;
+    t->definitions = HIR_COUNT(DEFINITIONS);
+    t->types = HIR_COUNT(TYPES);
+    t->digit_count = HIR_COUNT(NODES);
+    t->modules = HIR_COUNT(MODULES);
+    find_digits(t, digits);
+    for (; module < t->modules && healthy(t); ++module)
+        find_writes(t, module);
+}
+
+/* A definition of a name that every program can use, in the module being read. */
+static XrHirDefId library_definition(HirTyper *t, XrHirDefId space, const char *name) {
+    XrHirDefId found = xr_hir_tree_library(t->tree, t->here.module, space,
+        xr_hir_tree_intern(t->tree, name, strlen(name)), true);
+    receive_modules(t);
+    return found;
+}
+
 static XrHirTypeId set_type(HirTyper *t, XrHirId node, XrHirTypeId type) {
     node_at(t, node)->type = type;
     return type;
@@ -236,29 +292,8 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_infer(XrHirTree *tree, XrCompileRequ
         return tree->status;
     HirTyper typer = {.tree = tree, .control = control};
     HirTyper *t = &typer;
-    XrCompileResourceStatus status = xr_compile_resources_calloc(tree->resources, (size_t)HIR_COUNT(DEFINITIONS) + 1,
-        sizeof(*t->states), (void **)&t->states);
-    if (status == XR_COMPILE_RESOURCE_OK)
-        status = xr_compile_resources_calloc(tree->resources, (size_t)HIR_COUNT(TYPES) + 1, sizeof(*t->written),
-            (void **)&t->written);
-    t->digit_count = HIR_COUNT(NODES);
-    if (status == XR_COMPILE_RESOURCE_OK)
-        status = xr_compile_resources_calloc(tree->resources, (size_t)t->digit_count + 1, sizeof(*t->digits),
-            (void **)&t->digits);
-    if (status == XR_COMPILE_RESOURCE_OK)
-        status = xr_compile_resources_calloc(tree->resources, (size_t)HIR_COUNT(DEFINITIONS) + 1,
-            sizeof(*t->last_write), (void **)&t->last_write);
-    if (status == XR_COMPILE_RESOURCE_OK)
-        status = xr_compile_resources_calloc(tree->resources, (size_t)HIR_COUNT(DEFINITIONS) + 1,
-            sizeof(*t->constants), (void **)&t->constants);
-    if (status == XR_COMPILE_RESOURCE_OK)
-        status = xr_compile_resources_calloc(tree->resources, (size_t)HIR_COUNT(DEFINITIONS) + 1,
-            sizeof(*t->initial_errors), (void **)&t->initial_errors);
-    fail(t, status);
-    if (healthy(t))
-        find_digits(t);
-    for (uint32_t m = 0; m < HIR_COUNT(MODULES) && healthy(t); ++m)
-        find_writes(t, m);
+    receive_modules(t);
+    /* Reading one module can bring in another. */
     for (uint32_t m = 0; m < HIR_COUNT(MODULES) && healthy(t); ++m)
         infer_module(t, m);
     xr_compile_resources_free(t->states);

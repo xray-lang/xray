@@ -29,17 +29,29 @@ static uint32_t argument_count(HirTyper *t, XrHirId node) {
 
 /* ---- Functions without an owner ---- */
 
+/* The checks come with the library module that declares how they fail. */
+static XrHirTypeId check_failure(HirTyper *t, XrHirTextId name) {
+    const XrCoreIntrinsicDesc *known = xr_core_intrinsic_by_source_name(text_at(t, name), strlen(text_at(t, name)));
+    return known && known->category == XR_CORE_INTRINSIC_CATEGORY_ASSERTION ?
+        prelude_type(t, "TestFailure", NULL, 0) : 0;
+}
+
+/* A receiver of a stream, and what one receive of it answers. */
+static XrHirTypeId stream_of(HirTyper *t, XrHirTypeId element) {
+    (void)prelude_type(t, "Recv", &element, 1);
+    return xr_hir_pool_of(t->tree, XR_XIR_TYPE_RECEIVER, element);
+}
+
 static XrHirTypeId call_builtin(HirTyper *t, XrHirId node, XrHirDefId target) {
     XrHirTextId name = def_at(t, target)->name;
     const XrCoreIntrinsicDesc *known = xr_core_intrinsic_by_source_name(text_at(t, name), strlen(text_at(t, name)));
     XrHirTypeId unit = scalar(XR_XIR_UNIT), string = scalar(XR_XIR_STRING), any = HIR_FREE;
-    XrHirTypeId integers = xr_hir_pool_of(t->tree, XR_XIR_TYPE_RECEIVER, scalar(XR_XIR_I64));
+    XrHirTypeId failure = check_failure(t, name);
     switch (known ? known->id : XR_CORE_BUILTIN_NONE) {
     case XR_CORE_BUILTIN_ASSERT: case XR_CORE_BUILTIN_EXPECT: {
         const HirListed listed = {{"cond", "msg"}, {scalar(XR_XIR_BOOL), string}, 2, 1, false};
         (void)read_listed(t, node, &listed, 0);
-        return gives(t, unit, known->id == XR_CORE_BUILTIN_ASSERT ? scalar(XR_XIR_NEVER) :
-            prelude_type(t, "TestFailure", NULL, 0));
+        return gives(t, unit, known->id == XR_CORE_BUILTIN_ASSERT ? scalar(XR_XIR_NEVER) : failure);
     }
     case XR_CORE_BUILTIN_EXPECT_EQUAL: { /* `expectEqual<T>(actual: T, expected: T, message: string)` */
         XrHirTypeId same = scalar((XrXirType)XR_XIR_TYPE_PARAMETER_BASE);
@@ -48,12 +60,12 @@ static XrHirTypeId call_builtin(HirTyper *t, XrHirId node, XrHirDefId target) {
         HirPieces pieces = open_listed(t, node, &listed);
         solve_pieces(t, &pieces, &binder, 0, 0);
         close_pieces(t, &pieces);
-        return gives(t, unit, prelude_type(t, "TestFailure", NULL, 0));
+        return gives(t, unit, failure);
     }
     case XR_CORE_BUILTIN_EXPECT_THROWS: {
         const HirListed listed = {{"action", "message"}, {any, string}, 2, 1, false};
         (void)read_listed(t, node, &listed, 0);
-        return gives(t, unit, prelude_type(t, "TestFailure", NULL, 0));
+        return gives(t, unit, failure);
     }
     case XR_CORE_BUILTIN_PRINT: {
         const HirListed listed = {{NULL}, {any}, 1, 0, true};
@@ -67,15 +79,25 @@ static XrHirTypeId call_builtin(HirTyper *t, XrHirId node, XrHirDefId target) {
     }
     default: break;
     }
-    if (names(t, name, "produce")) {
+    if (names(t, name, "typeName")) {
+        const HirListed listed = {{NULL}, {any}, 1, 1, false};
+        (void)read_listed(t, node, &listed, 0);
+        return gives_plain(t, string);
+    }
+    bool produces = names(t, name, "produce");
+    if (!produces && !names(t, name, "merge")) {
+        infer_arguments(t, node, 0);
+        return 0;
+    }
+    XrHirTypeId integers = stream_of(t, scalar(XR_XIR_I64));
+    if (produces) {
         const HirListed listed = {{NULL}, {scalar(XR_XIR_I64), any}, 2, 2, false};
         (void)read_listed(t, node, &listed, 0);
         return gives_plain(t, integers);
     }
-    const HirListed listed = {{NULL}, {names(t, name, "merge") ? array_of(t, integers) : any}, 1, 1, false};
+    const HirListed listed = {{NULL}, {array_of(t, integers)}, 1, 1, false};
     (void)read_listed(t, node, &listed, 0);
-    return names(t, name, "merge") ? gives_plain(t, integers) :
-        names(t, name, "typeName") ? gives_plain(t, string) : 0;
+    return gives_plain(t, integers);
 }
 
 /* ---- Native functions of a library ---- */

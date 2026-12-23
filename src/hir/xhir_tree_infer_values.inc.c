@@ -22,8 +22,8 @@ static uint8_t digits_of(HirTyper *t, XrHirId node) {
 /* Whether a value is built of digits alone, and whether one of them has a
  * point. A shift takes its type from the left, so the count does not matter.
  * Children come after their parent, so one walk from the end is enough. */
-static void find_digits(HirTyper *t) {
-    for (XrHirId node = t->digit_count; node; --node) {
+static void find_digits(HirTyper *t, uint32_t known) {
+    for (XrHirId node = t->digit_count; node > known; --node) {
         const XrHirNode *row = node_at(t, node);
         uint8_t first = 0, second = 0;
         if (row->kind == XR_HIR_NODE_INT || row->kind == XR_HIR_NODE_FLOAT) {

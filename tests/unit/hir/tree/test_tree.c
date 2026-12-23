@@ -364,8 +364,7 @@ static uint32_t typed_nodes(const XrHirTreeView *view) {
     return count;
 }
 
-/* Names are enough to find out which modules a program needs, so a tree has
- * them before anything in it has a type. */
+/* A tree has its names before anything in it has a type. */
 TEST(types_come_after_names) {
     Source source;
     ASSERT(source_parse(&source, "fn twice(n: i64) -> i64 { return n * 2 }\nconst a = twice(4)",
@@ -383,6 +382,54 @@ TEST(types_come_after_names) {
     ASSERT(xr_hir_tree_infer(source.tree, NULL) == XR_COMPILE_RESOURCE_OK);
     ASSERT(typed_nodes(xr_hir_tree_view(source.tree)));
     source_close(&source);
+}
+
+typedef struct Library {
+    XrHirTreeModule modules[2];
+} Library;
+
+static uint32_t give_library(void *owner, uint32_t module, const char *space, const char *name,
+    const XrHirTreeModule **modules, uint32_t *count) {
+    Library *library = owner;
+    (void)module;
+    if (space || (strcmp(name, "Recv") && strcmp(name, "Range")))
+        return 0;
+    *modules = library->modules;
+    *count = 2;
+    return 2;
+}
+
+/* The modules of a program once its types are known, times ten, and those that
+ * it had when only its names were. */
+static uint32_t modules_of(const char *text) {
+    static const char declarations[] = "export enum Recv<T> { Value { value: T }, Closed }\nexport class Range { }";
+    Source source;
+    AstNode *imported = NULL;
+    uint32_t count = 0;
+    if (source_parse(&source, text, (XrCompileResourceLimits){XR_COMPILE_MEMORY_ORDINARY, 0, false}) &&
+        xr_compile_parse_with_source(source.session, declarations, "lib.xr", &imported) == XR_PARSE_OK) {
+        Library library = {.modules = {{"main", source.program, NULL}, {"lib", imported, "prelude"}}};
+        XrHirTreeInput input = {.resources = source.resources, .modules = library.modules, .module_count = 1,
+            .library = give_library, .owner = &library};
+        if (xr_hir_tree_build(&input, &source.tree) == XR_COMPILE_RESOURCE_OK) {
+            count = xr_hir_tree_view(source.tree)->module_count;
+            if (xr_hir_tree_infer(source.tree, NULL) == XR_COMPILE_RESOURCE_OK)
+                count += 10 * xr_hir_tree_view(source.tree)->module_count;
+        }
+    }
+    xr_program_destroy(imported);
+    source_close(&source);
+    return count;
+}
+
+TEST(library_modules_come_when_they_are_needed) {
+    ASSERT(modules_of("print(1)") == 11);
+    ASSERT(modules_of("fn f(r: Recv<i64>) { }") == 22);
+    ASSERT(modules_of("const r = 1..3") == 21); /* no name, but the value has the type */
+    ASSERT(modules_of("fn f(rx: Receiver<i64>) { for (x in rx) { } }") == 21);
+    ASSERT(modules_of("for (x in 1..3) { }") == 11); /* counts without a value of the type */
+    ASSERT(modules_of("enum Recv { Closed }\nfn f(r: Recv) { }") == 11);
+    ASSERT(modules_of("fn f(Range: i64) -> i64 { return Range }") == 11);
 }
 
 TEST(unknown_names_keep_their_operands) {
@@ -469,6 +516,7 @@ int main(void) {
     RUN_TEST(forwarded_exports_are_not_local_names);
     RUN_TEST(types_look_past_values);
     RUN_TEST(types_come_after_names);
+    RUN_TEST(library_modules_come_when_they_are_needed);
     RUN_TEST(unknown_names_keep_their_operands);
     RUN_TEST(memory_failures_release_everything);
     RUN_TEST(cancellation_stops_a_long_build);

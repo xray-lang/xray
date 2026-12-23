@@ -272,7 +272,8 @@ enum {
     XR_HIR_DEF_READ_ONLY = 1u << 21,    /* PROPERTY */
     XR_HIR_DEF_FORWARD = 1u << 22,      /* IMPORT: exported without being visible here */
     XR_HIR_DEF_RENAMED = 1u << 23,      /* IMPORT: named with `as` */
-    XR_HIR_DEF_TYPE_INIT = 1u << 24     /* METHOD: runs once for the type */
+    XR_HIR_DEF_TYPE_INIT = 1u << 24,    /* METHOD: runs once for the type */
+    XR_HIR_DEF_LANGUAGE = 1u << 25      /* a name of the language that no library declares */
 };
 
 typedef struct XrHirDefinition {
@@ -470,8 +471,8 @@ static inline XrXirType xr_hir_type_of(XrHirTypeId type) {
     return (XrXirType)(type - 1);
 }
 
-/* One module. The program is borrowed for the build only, and a module that
- * has none declares nothing here. All modules of one build come from one
+/* One module. The program is borrowed until the types are known, and a module
+ * that has none declares nothing here. All modules of one build come from one
  * compiler session, so a syntax id names one node in all of them. */
 typedef struct XrHirTreeModule {
     const char *name;
@@ -484,27 +485,37 @@ typedef struct XrHirTreeModule {
 /* Which module an import or export statement names. Returns false for none. */
 typedef bool (*XrHirImportFn)(void *owner, uint32_t module, const char *specifier, uint32_t *target);
 
+/* The one-based module that declares a name every program can use without an
+ * import, such as `Recv` or, in the space `JSON`, `ParseError`. Zero means that
+ * the program itself or the language supplies it. `module` uses the name. The
+ * owner may add modules to the program behind the ones it has; it then gives
+ * all of them again. */
+typedef uint32_t (*XrHirLibraryFn)(void *owner, uint32_t module, const char *space, const char *name,
+    const XrHirTreeModule **modules, uint32_t *module_count);
+
+/* What the input points to must last until the types are known. */
 typedef struct XrHirTreeInput {
     XrCompileResources *resources;
     XrCompileRequestControl *control; /* optional */
     const XrHirTreeModule *modules;
     uint32_t module_count;
-    uint32_t prelude; /* one-based module whose exports every other module sees; zero for none */
-    uint32_t json;    /* one-based module that declares the types of the JSON namespace; zero for none */
-    XrHirImportFn import;
-    void *import_owner;
+    XrHirImportFn import;   /* optional */
+    XrHirLibraryFn library; /* optional */
+    void *owner;            /* of both functions */
 } XrHirTreeInput;
 
 typedef struct XrHirTree XrHirTree;
 
-/* The program with its names resolved. Fails only for a resource limit, a
+/* The program with its names resolved. A name that a library module declares
+ * brings that module in, and only then. Fails only for a resource limit, a
  * cancelled request or a malformed input. The output is written on success
  * alone. */
 XR_FUNC XrCompileResourceStatus xr_hir_tree_build(const XrHirTreeInput *input, XrHirTree **output);
 /* Give every expression whose type follows from the declarations its type,
  * settle which member a value is asked for once the value has one, and write
- * the conversions that places ask for. Until then no node has a type. The rows
- * can move, so read the view again. After a failure the tree can only be freed. */
+ * the conversions that places ask for. Until then no node has a type. A type
+ * that a library module declares can bring that module in. The rows can move,
+ * so read the view again. After a failure the tree can only be freed. */
 XR_FUNC XrCompileResourceStatus xr_hir_tree_infer(XrHirTree *tree, XrCompileRequestControl *control);
 XR_FUNC void xr_hir_tree_free(XrHirTree *tree);
 XR_FUNC const XrHirTreeView *xr_hir_tree_view(const XrHirTree *tree);

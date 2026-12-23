@@ -55,7 +55,7 @@ static XrHirDefId find_type(HirBuilder *b, const char *name) {
     XrHirDefId owner = subject_of(b, find_name(b, xr_hir_tree_intern(b->tree, name, (size_t)(dot - name)), false));
     uint32_t kind = def_at(b, owner)->kind;
     if (kind == XR_HIR_DEF_BUILTIN_NAMESPACE)
-        return xr_hir_tree_name_find(b->tree, owner, text_of(b, dot + 1));
+        return find_in_space(b, owner, text_of(b, dot + 1));
     return kind == XR_HIR_DEF_MODULE ? find_export(b, owner, text_of(b, dot + 1), true) : 0;
 }
 

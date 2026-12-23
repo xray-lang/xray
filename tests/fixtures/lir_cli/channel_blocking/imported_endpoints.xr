@@ -1,0 +1,10 @@
+import { drain, offer, skip } from "./support/endpoints"
+
+fn run() {
+    const (tx, rx) = Channel<i64>(3)
+    for (n in 1..=3) { offer(tx, n) }
+    skip(rx)
+    tx.close()
+    drain(rx)
+}
+run()

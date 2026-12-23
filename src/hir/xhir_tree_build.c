@@ -9,8 +9,10 @@
  * KEY CONCEPT:
  *   Three passes. Every module first declares its items, so order inside a
  *   file does not matter. Imports then find what they name. Bodies come last
- *   and see a complete set of module names. Nothing here needs a type: what
- *   only a type can decide, such as which method a call selects, stays open.
+ *   and see a complete set of module names. A library module that a body turns
+ *   out to need goes through the first two passes at once and waits for its own
+ *   bodies. Nothing here needs a type: what only a type can decide, such as
+ *   which method a call selects, stays open.
  */
 #include "xhir_tree_internal.h"
 #include "../base/xchecks.h"
@@ -38,7 +40,7 @@ typedef struct HirShadow {
 
 typedef struct HirBuilder {
     XrHirTree *tree;
-    const XrHirTreeInput *input;
+    const XrHirTreeInput *input; /* of the tree; its modules grow */
     uint32_t module;
     XrHirDefId module_def, function, receiver;
     uint32_t *pending; uint32_t pending_count, pending_capacity; /* children of open nodes */
@@ -83,6 +85,12 @@ static uint32_t row_count(const HirBuilder *b, XrHirTableKind table) {
 
 static XrHirTextId text_of(HirBuilder *b, const char *text) {
     return text ? xr_hir_tree_intern(b->tree, text, strlen(text)) : 0;
+}
+
+/* Until the next text. */
+static const char *text_bytes(const HirBuilder *b, XrHirTextId text) {
+    const XrHirText *rows = b->tree->tables[XR_HIR_TABLE_TEXTS].rows;
+    return (const char *)b->tree->tables[XR_HIR_TABLE_BYTES].rows + rows[text - 1].offset;
 }
 
 static bool text_is(const char *text, const char *expected) {
@@ -338,7 +346,7 @@ static XrHirDefId find_export(HirBuilder *b, XrHirDefId module, XrHirTextId name
 
 static XrHirDefId module_definition(HirBuilder *b, uint32_t module) {
     const XrHirModule *rows = b->tree->tables[XR_HIR_TABLE_MODULES].rows;
-    return module < b->input->module_count ? rows[module].definition : 0;
+    return module < row_count(b, XR_HIR_TABLE_MODULES) ? rows[module].definition : 0;
 }
 
 /* A library module names compiler-supplied functions with two underscores and
@@ -358,17 +366,33 @@ static XrHirDefId native_name(HirBuilder *b, XrHirTextId name) {
     return native;
 }
 
-/* Locals, then the module, then the prelude, then the names the language has. */
+/* A name the program does not declare. The language has some, and a library
+ * module declares others or gives the meaning of one of these. */
+static XrHirDefId find_ambient(HirBuilder *b, XrHirTextId name, bool type) {
+    XrHirDefId ambient = xr_hir_tree_name_find(b->tree, 0, name);
+    if (def_at(b, ambient)->flags & XR_HIR_DEF_LANGUAGE)
+        return ambient;
+    XrHirDefId declared = xr_hir_tree_library(b->tree, b->module, 0, name, type);
+    if (ambient && !declared)
+        def_at(b, ambient)->flags |= XR_HIR_DEF_LANGUAGE;
+    return declared ? declared : ambient;
+}
+
+/* A member of a namespace the language has. */
+static XrHirDefId find_in_space(HirBuilder *b, XrHirDefId space, XrHirTextId name) {
+    (void)xr_hir_tree_library(b->tree, b->module, space, name, true);
+    return xr_hir_tree_name_find(b->tree, space, name);
+}
+
+/* Locals, then the module, then what every program can use. */
 static XrHirDefId find_name(HirBuilder *b, XrHirTextId name, bool type) {
     XrHirDefId found = find_local(b, name, type);
     if (!found)
         found = find_in(b, b->module_def, name, type);
     if (def_at(b, found)->flags & XR_HIR_DEF_FORWARD)
         found = 0;
-    if (!found && b->input->prelude)
-        found = find_export(b, module_definition(b, b->input->prelude - 1), name, type);
     if (!found)
-        found = xr_hir_tree_name_find(b->tree, 0, name);
+        found = find_ambient(b, name, type);
     return found ? found : native_name(b, name);
 }
 
@@ -424,6 +448,30 @@ static void builder_free(HirBuilder *b) {
     xr_compile_resources_free(b->visible);
 }
 
+XR_FUNC XrHirDefId xr_hir_tree_library(XrHirTree *tree, uint32_t module, XrHirDefId space, XrHirTextId name, bool type) {
+    XrHirTreeInput *input = &tree->input;
+    if (!input->library || !xr_hir_tree_healthy(tree) || !name)
+        return 0;
+    HirBuilder builder = {.tree = tree, .input = input}, *b = &builder;
+    XrHirTextId owner = space ? def_at(b, space)->name : 0;
+    uint32_t found = input->library(input->owner, module, owner ? text_bytes(b, owner) : NULL, text_bytes(b, name),
+        &input->modules, &input->module_count);
+    receive_modules(b);
+    builder_free(b);
+    XrHirDefId declared = found ? find_export(b, module_definition(b, found - 1), name, type) : 0;
+    XrHirDefId known = declared ? xr_hir_tree_name_find(tree, space, name) : 0;
+    if (known)
+        def_at(b, known)->target = declared;
+    return declared;
+}
+
+XR_FUNC void xr_hir_tree_build_bodies(XrHirTree *tree) {
+    HirBuilder builder = {.tree = tree, .input = &tree->input};
+    while (tree->built_modules < tree->tables[XR_HIR_TABLE_MODULES].count && healthy(&builder))
+        build_module(&builder, tree->built_modules++);
+    builder_free(&builder);
+}
+
 XR_FUNC void xr_hir_tree_publish(XrHirTree *tree) {
     const XrHirTable *tables = tree->tables;
     XrHirTreeView *view = &tree->view;
@@ -456,8 +504,7 @@ XR_FUNC void xr_hir_tree_publish(XrHirTree *tree) {
 
 XR_FUNC XrCompileResourceStatus xr_hir_tree_build(const XrHirTreeInput *input, XrHirTree **output) {
     if (!input || !input->resources || !output || *output || !input->modules || !input->module_count ||
-        input->module_count >= UINT32_MAX / 2 || input->prelude > input->module_count ||
-        input->json > input->module_count)
+        input->module_count >= UINT32_MAX / 2)
         return XR_COMPILE_RESOURCE_BAD_ARGUMENT;
     for (uint32_t i = 0; i < input->module_count; ++i)
         if (input->modules[i].program && input->modules[i].program->type != AST_PROGRAM)
@@ -468,11 +515,12 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_build(const XrHirTreeInput *input, X
     if (status != XR_COMPILE_RESOURCE_OK)
         return status;
     tree->resources = input->resources;
-    tree->prelude = input->prelude;
-    tree->json = input->json;
-    HirBuilder builder = {.tree = tree, .input = input};
-    build_program(&builder);
+    tree->input = *input;
+    HirBuilder builder = {.tree = tree, .input = &tree->input};
+    declare_builtins(&builder);
+    receive_modules(&builder);
     builder_free(&builder);
+    xr_hir_tree_build_bodies(tree);
     status = tree->status;
     if (status != XR_COMPILE_RESOURCE_OK) {
         xr_hir_tree_free(tree);

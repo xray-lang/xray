@@ -19,12 +19,16 @@
 static inline const char *xir_path_prelude_module(void) {
     return xir_prelude_declaration_module("Path");
 }
-static inline bool xir_path_prelude_coordinates(char logical[64],char canonical[160]) {
-    const char *module=xir_path_prelude_module();if(!module)return false;
+/* The main module of a library that declares a name of the language. */
+static inline bool xir_library_coordinates(const char *module,char logical[64],char canonical[160]) {
+    if(!module)return false;
     int size=snprintf(logical,64,"%s/%s.xr",module,module);
     if(size<0||size>=64)return false;
     int count=snprintf(canonical,160,"stdlib-module-v1:module=%zu:%s:path=%d:%s",strlen(module),module,size,logical);
     return count>0&&count<160;
+}
+static inline bool xir_path_prelude_coordinates(char logical[64],char canonical[160]) {
+    return xir_library_coordinates(xir_path_prelude_module(),logical,canonical);
 }
 static inline bool xir_path_prelude_literal(XrXirLiteral actual,const char *text) {
     size_t length=strlen(text);

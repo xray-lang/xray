@@ -258,7 +258,9 @@ static void iterated_types(HirTyper *t, XrHirTypeId collection, bool pair, XrHir
         element = xr_hir_type_id(node->element);
         index = scalar(XR_XIR_I64);
         iterator = node->kind == XR_XIR_TYPE_ITERATOR ? collection : 0;
-    } else if (collection && collection == prelude_type(t, "Range", NULL, 0)) {
+        if (node->kind == XR_XIR_TYPE_RECEIVER) /* each turn receives */
+            (void)prelude_type(t, "Recv", &element, 1);
+    } else if (is_range(t, collection)) {
         element = scalar(XR_XIR_I64);
     } else if (node && node->kind == XR_XIR_TYPE_NOMINAL) {
         XrHirDefId method = find_member(t, xr_hir_pool_definition(t->tree, collection),
@@ -278,8 +280,16 @@ static void iterated_types(HirTyper *t, XrHirTypeId collection, bool pair, XrHir
 
 static void visit_for_in(HirTyper *t, XrHirId node) {
     HirRegion region = enter_alternatives(t, node);
-    XrHirTypeId collection = infer_child(t, node, 2, HIR_FREE), first, second;
-    iterated_types(t, collection, node_at(t, node)->flags & XR_HIR_FLAG_PAIR, &first, &second);
+    XrHirId range = node_at(t, child_of(t, node, 2))->kind == XR_HIR_NODE_RANGE ? child_of(t, node, 2) : 0;
+    XrHirTypeId first, second;
+    if (range) { /* counts by itself, without a Range value */
+        infer_children(t, range, 0, scalar(XR_XIR_I64));
+        second = scalar(XR_XIR_I64);
+        first = node_at(t, node)->flags & XR_HIR_FLAG_PAIR ? 0 : second;
+    } else {
+        iterated_types(t, infer_child(t, node, 2, HIR_FREE), node_at(t, node)->flags & XR_HIR_FLAG_PAIR, &first,
+            &second);
+    }
     name_type(t, child_of(t, node, 0), first);
     name_type(t, child_of(t, node, 1), second);
     visit(t, child_of(t, node, 3));

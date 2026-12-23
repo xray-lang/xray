@@ -12,7 +12,8 @@
 enum { AS_ORDERING=1,AS_ATOMIC=2,AS_CAS=4,AS_ORDINARY_ORDERING=8,AS_ORDINARY_ATOMIC=16,AS_PRIVATE_PERMISSION=32 };
 typedef struct AtomicSourceCase {const char *name,*source;XrXirStatus expected;unsigned query;} AtomicSourceCase;
 static void atomic_source_query(const XrXirSourceView *view,unsigned expected){
-    CHECK(view && view->complete && view->types);unsigned found=0;
+    /* A program that declares the name itself does not get the library. */
+    CHECK(view && view->complete && (view->types || expected==AS_ORDINARY_ATOMIC));unsigned found=0;
     for(uint32_t i=0;i<view->declaration_count;++i){
         const XrXirSourceDeclaration *d=&view->declarations[i];
         if(d->kind==XR_XIR_SOURCE_TYPE && !strcmp(d->name,"Ordering") && d->native_identity==XR_NATIVE_DECLARATION_ORDERING){

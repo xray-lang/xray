@@ -105,8 +105,11 @@ static XrHirTypeId infer_reference(HirTyper *t, XrHirId node, XrHirTypeId wanted
     const XrHirDefinition *row = def_at(t, definition);
     switch ((XrHirDefKind)row->kind) {
     case XR_HIR_DEF_VARIANT: return variant_type(t, node, definition, wanted);
-    case XR_HIR_DEF_BUILTIN_FUNCTION: return names(t, row->name, "assert") ?
-        named_function(t, assertion_type(t), wanted) : 0;
+    case XR_HIR_DEF_BUILTIN_FUNCTION: {
+        XrHirTextId name = row->name;
+        (void)check_failure(t, name);
+        return names(t, name, "assert") ? named_function(t, assertion_type(t), wanted) : 0;
+    }
     case XR_HIR_DEF_FUNCTION: case XR_HIR_DEF_METHOD: {
         HirBinder binder = static_binder(t, node, definition);
         return named_function(t, substitute_with(t, function_type(t, definition), &binder), wanted);
@@ -349,7 +352,7 @@ static XrHirTypeId infer_index(HirTyper *t, XrHirId node) {
         return fixed_integer(t, index, 0, 0, &at) && at.value >= 0 && at.value < place.parameter_count ?
             xr_hir_type_id(place.parameters[at.value].type) : 0;
     }
-    if (object && object == prelude_type(t, "Range", NULL, 0))
+    if (is_range(t, object))
         return scalar(XR_XIR_I64);
     switch (place.kind) {
     case XR_XIR_TYPE_ARRAY: case XR_XIR_TYPE_FIXED_ARRAY: case XR_XIR_TYPE_SLICE: case XR_XIR_TYPE_MUT_SLICE:

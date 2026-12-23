@@ -65,7 +65,8 @@ struct XrHirTree {
     XrXirTypes pool; XrXirNominalTable pool_nominals;
     uint32_t *pool_index; uint32_t pool_index_capacity;
     XrHirPoolBlock *pool_blocks; /* vectors of the descriptors */
-    uint32_t prelude, json;      /* one-based modules, as given */
+    XrHirTreeInput input;
+    uint32_t built_modules;      /* the modules whose bodies stand */
     XrHirTreeView view;
 };
 
@@ -99,6 +100,13 @@ XR_FUNC XrHirTypeId xr_hir_pool_element(const XrHirTree *tree, XrHirTypeId type)
 /* The definition a nominal type names, or zero. */
 XR_FUNC XrHirDefId xr_hir_pool_definition(const XrHirTree *tree, XrHirTypeId type);
 XR_FUNC void xr_hir_pool_free(XrHirTree *tree);
+
+/* The definition that a library module gives for a name of a space, or of none.
+ * The name the language has leads to it from then on. Asking brings the module
+ * in, and the next call below builds its bodies. */
+XR_FUNC XrHirDefId xr_hir_tree_library(XrHirTree *tree, uint32_t module, XrHirDefId space, XrHirTextId name, bool type);
+/* Build the bodies of the modules that came in since the last call. */
+XR_FUNC void xr_hir_tree_build_bodies(XrHirTree *tree);
 
 /* Point the view at the rows as they are now. */
 XR_FUNC void xr_hir_tree_publish(XrHirTree *tree);

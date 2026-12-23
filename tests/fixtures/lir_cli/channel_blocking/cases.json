@@ -108,5 +108,6 @@
   "coro_yield_caller_owner": {"lowering_error": ":6:5: yield cannot suspend a live local Task owner"},
   "mixed_workers": {"exit": 0, "stdout": "2000000000\n-7000000000\n", "stderr": ""},
   "budget_yield": {"exit": 0, "stdout": "1\ntrue\n", "stderr": "", "set_env": {"XRAY_WORKERS": "1"}},
+  "imported_endpoints": {"exit": 0, "stdout": "2\n3\n", "stderr": ""},
   "recv_or": {"exit": 0, "stdout": "10\n-7000000000\n9000000000\n9000000000\n7\n-42\n", "stderr": ""}
 }

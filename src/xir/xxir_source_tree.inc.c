@@ -102,29 +102,42 @@ static bool source_tree_fill(SourceContext *ctx, SourceTree *tree) {
     }
     return source_request_poll(ctx, NULL);
 }
-/* Build the tree of the modules that the graph has now. */
-static bool source_tree_open(SourceContext *ctx) {
-    const uint32_t count = (uint32_t)ctx->graph->spec_count;
-    if (ctx->tree && ctx->tree->view.module_count == count) return true;
-    source_tree_free(ctx->tree);
-    ctx->tree = NULL;
-    XrHirTreeModule *modules = source_alloc(ctx, count, sizeof(*modules));
-    SourceTree *tree = NULL;
-    if (!modules || !source_tree_table(ctx, &tree, 1, sizeof(*tree))) return false;
-    ctx->tree = tree;
-    for (uint32_t m = 0; m < count; ++m) {
+/* Every module that the graph has now. */
+static bool source_tree_modules(SourceContext *ctx, const XrHirTreeModule **modules, uint32_t *count) {
+    const uint32_t known = *count, present = (uint32_t)ctx->graph->spec_count;
+    if (ctx->diagnostic.status != XR_XIR_OK) return false;
+    if (known == present) return true;
+    XrHirTreeModule *rows = source_alloc(ctx, present, sizeof(*rows));
+    if (!rows) return false;
+    for (uint32_t m = 0; m < present; ++m) {
         const XrModuleSpec *spec = &ctx->graph->specs[m];
-        modules[m] = (XrHirTreeModule){spec->canonical, spec->ast,
+        rows[m] = (XrHirTreeModule){spec->canonical, spec->ast,
             spec->authority.kind == XR_MODULE_IDENTITY_STDLIB ? spec->authority.namespace_id : NULL};
     }
-    const XrHirTreeInput input = {.resources = ctx->compile.resources, .control = ctx->request, .modules = modules,
-        .module_count = count, .prelude = ctx->prelude_module, .json = ctx->json_types_module,
-        .import = source_tree_import, .import_owner = ctx};
-    const XrCompileResourceStatus status = xr_hir_tree_build(&input, &tree->tree);
-    if (status != XR_COMPILE_RESOURCE_OK)
-        return source_fail(ctx, NULL, xir_compile_resource_status(status), "program tree construction failed");
-    if (ctx->diagnostic.status != XR_XIR_OK) return false;
-    tree->view = *xr_hir_tree_view(tree->tree);
+    *modules = rows;
+    *count = present;
+    return true;
+}
+static uint32_t source_tree_library(void *, uint32_t, const char *, const char *, const XrHirTreeModule **, uint32_t *);
+/* Build the tree of the program. The graph is complete afterwards: a module
+ * that only a name or a type of the program needs has come in. */
+static bool source_tree_open(SourceContext *ctx) {
+    XrHirTreeInput input = {.resources = ctx->compile.resources, .control = ctx->request,
+        .import = source_tree_import, .library = source_tree_library, .owner = ctx};
+    XrHirTree *built = NULL;
+    SourceTree *tree = NULL;
+    if (!source_tree_modules(ctx, &input.modules, &input.module_count)) return false;
+    XrCompileResourceStatus status = xr_hir_tree_build(&input, &built);
+    if (status == XR_COMPILE_RESOURCE_OK) status = xr_hir_tree_infer(built, ctx->request);
+    if (ctx->diagnostic.status == XR_XIR_OK && status != XR_COMPILE_RESOURCE_OK)
+        source_fail(ctx, NULL, xir_compile_resource_status(status), "program tree construction failed");
+    if (ctx->diagnostic.status != XR_XIR_OK || !source_tree_table(ctx, &tree, 1, sizeof(*tree))) {
+        xr_hir_tree_free(built);
+        return false;
+    }
+    tree->tree = built;
+    tree->view = *xr_hir_tree_view(built);
+    ctx->tree = tree;
     return source_tree_fill(ctx, tree);
 }
 /* The program of a module, or what a stage reads of it. A checked module has none. */

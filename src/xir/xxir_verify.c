@@ -1784,7 +1784,9 @@ static XrXirStatus structure_verify_ordinary(VerifyContext *context,
     }
     if (status == XR_XIR_OK) {
         if (module->types && module->types->interfaces && module->stage == XR_XIR_LOWERED) status = XR_XIR_BAD_STAGE;
-        if (module->types && ((!module->generics && !module->types->nominals && !module->types->interfaces) || module->stage == XR_XIR_LOWERED))
+        /* A built-in declaration has parameters of its own, so a program without
+         * generics can hold such a type. Each use is held to its function. */
+        if (module->types && module->stage == XR_XIR_LOWERED)
             for (uint32_t t = 0; t < module->types->count; ++t)
                 if (module->types->nodes[t].parameter_span) status = XR_XIR_BAD_TYPE;
     }

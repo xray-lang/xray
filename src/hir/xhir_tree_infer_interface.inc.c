@@ -12,13 +12,9 @@
  *   interface holds that interface, which stands for one of those classes.
  */
 
-/* The interface a bound names. The ones the language supplies are declared in
- * the prelude. */
+/* The interface a bound names. */
 static XrHirDefId interface_of(HirTyper *t, XrHirSyntaxId syntax) {
     XrHirDefId named = syntax ? subject_of(t, syntax_at(t, syntax)->target) : 0;
-    if (def_at(t, named)->kind == XR_HIR_DEF_BUILTIN_TYPE && t->tree->prelude)
-        named = xr_hir_tree_name_find(t->tree,
-            HIR_ROWS(MODULES, XrHirModule)[t->tree->prelude - 1].definition, def_at(t, named)->name);
     return def_at(t, named)->kind == XR_HIR_DEF_INTERFACE ? named : 0;
 }
 

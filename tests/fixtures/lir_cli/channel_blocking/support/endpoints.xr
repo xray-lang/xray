@@ -1,0 +1,6 @@
+// Uses both ends of a channel and names none of the types they answer with.
+export fn drain(rx: Receiver<i64>) {
+    for (x in rx) { print(x) }
+}
+export fn offer(tx: Sender<i64>, n: i64) { tx.trySend(n) }
+export fn skip(rx: Receiver<i64>) { rx.recv() }
