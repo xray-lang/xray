@@ -126,6 +126,7 @@ static bool lower_byte_lengths(Lower *c, const XrXirFunction *f) {
                     plan[shape.at[1]].omit = first;
                     plan[shape.at[2]].omit = second;
                     plan[view].receiver = root->args[0] + 1; /* Zero means no direct receiver. */
+                    plan[view].ends = root->op == XR_XIR_CELL_NEW_TAKE;
                     lower_byte_length_receiver(f, plan, &shape, view, root->args[0]);
                 }
                 continue;
@@ -135,6 +136,7 @@ static bool lower_byte_lengths(Lower *c, const XrXirFunction *f) {
             uint32_t anchor = temporary ? at : view;
             plan[anchor].consumer = shape.at[4] + 1;
             plan[anchor].receiver = temporary ? root->args[0] : f->parameter_count + at;
+            plan[anchor].ends = root->op == XR_XIR_CELL_NEW_TAKE;
             plan[shape.at[1]].omit = first;
             plan[shape.at[2]].omit = second;
             plan[view].omit = temporary;
@@ -147,6 +149,14 @@ static bool lower_byte_lengths(Lower *c, const XrXirFunction *f) {
 
 static const LowerByteLength *lower_byte_length_plan(const Lower *c) {
     return c->byte_lengths ? c->byte_lengths[c->function] : NULL;
+}
+
+/* Whether VALUE is the Cell under a view that reads the String itself. */
+static bool lower_byte_length_elided_root(const LowerByteLength *plan, const XrXirFunction *f, uint32_t value) {
+    if (!plan || value < f->parameter_count) return false;
+    uint32_t at = value - f->parameter_count;
+    return at < f->instruction_count && xr_xir_op_makes_cell(f->instructions[at].op) &&
+        (plan[at].omit || plan[at].consumer);
 }
 
 static bool lower_byte_length_elided_view(const LowerByteLength *plan, const XrXirFunction *f, uint32_t value) {

@@ -75,6 +75,7 @@ typedef struct LowerByteLength {
     uint32_t release; /* One plus the release of the receiver that waits for this read. */
     uint8_t uses;
     bool omit;
+    bool ends; /* The root that has no storage took the receiver, so this read ends it. */
 } LowerByteLength;
 typedef struct LowerOptionalErrorBlock {
     uint32_t predecessor;
@@ -5589,6 +5590,7 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
 
 static bool lower_managed_copy(LowerFunction *, uint32_t, XrLirValue, XrLirValue *);
 static bool lower_release(LowerFunction *, uint32_t, uint32_t);
+static bool lower_release_owner(LowerFunction *, uint32_t, uint32_t, bool);
 #include "xlir_lower_string.inc.c"
 #include "xlir_lower_view.inc.c"
 static bool lower_fail_runtime_forward(LowerFunction *, uint32_t, XrLirValue *, uint32_t);

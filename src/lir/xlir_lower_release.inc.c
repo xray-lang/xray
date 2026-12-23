@@ -120,10 +120,24 @@ static bool lower_error_renamed(LowerFunction *f, uint32_t b, uint32_t i, XrLirV
     return true;
 }
 
+/* Ends the owner that stands for VALUE. SHARED tells the name of a Cell that closures share. */
+static bool lower_release_owner(LowerFunction *f, uint32_t b, uint32_t value, bool shared) {
+    XrLirValue *held = lower_owner_slot(f, value);
+    /* A borrowed function value has no state of its own, and the end of an
+     * earlier block, which is made last, can still name it. */
+    if (held->id && lower_unowned_value(f, *held)) return true;
+    if (!held->id || (!shared && lower_reads_binding(f, value, held->id))) {
+        *held = (XrLirValue){0};
+        return true;
+    }
+    return lower_owner_drop(f, b, held);
+}
+
 static bool lower_release(LowerFunction *f, uint32_t b, uint32_t i) {
     uint32_t value = f->source->instructions[i].args[0];
     const XrXirTypes *types = f->owner->source->types;
     XrXirType type = lower_error_operand(f->owner, f->source, value);
+    if (lower_byte_length_elided_root(lower_byte_length_plan(f->owner), f->source, value)) return true;
     bool shared = lower_owned_cell(f->owner, f->owner->function, value);
     if (lower_released_place(f, value) && !shared) {
         uint32_t cell = f->cell_for[value];
@@ -137,14 +151,5 @@ static bool lower_release(LowerFunction *f, uint32_t b, uint32_t i) {
         return lower_physical_release(f, b, value, element, f->source->instructions[i].immediate != 0);
     }
     /* A Cell that closures share gives up the name of this scope. */
-    if (!shared && !lower_released_type(f->owner, type)) return true;
-    XrLirValue *held = lower_owner_slot(f, value);
-    /* A borrowed function value has no state of its own, and the end of an
-     * earlier block, which is made last, can still name it. */
-    if (held->id && lower_unowned_value(f, *held)) return true;
-    if (!held->id || (!shared && lower_reads_binding(f, value, held->id))) {
-        *held = (XrLirValue){0};
-        return true;
-    }
-    return lower_owner_drop(f, b, held);
+    return (!shared && !lower_released_type(f->owner, type)) || lower_release_owner(f, b, value, shared);
 }
