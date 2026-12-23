@@ -18,7 +18,7 @@ enum {
     NATIVE_TYPE_COUNT = sizeof(native_types) / sizeof(*native_types),
     NATIVE_ENTRY_COUNT = sizeof(native_entries) / sizeof(*native_entries)
 };
-XR_STATIC_ASSERT((int)XR_NATIVE_OPERATION_COUNT <= (int)XR_NATIVE_ENTRY_FIRST,
+XR_STATIC_ASSERT((uint32_t)XR_NATIVE_OPERATION_COUNT <= (uint32_t)XR_NATIVE_ENTRY_FIRST,
     "one number names either an operation of a built-in type or a declaration of the library");
 XR_STATIC_ASSERT(sizeof(native_entries) / sizeof(*native_entries) <= XR_NATIVE_ENTRY_LIMIT,
     "every declared operation has a number");
