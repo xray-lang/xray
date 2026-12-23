@@ -138,6 +138,7 @@ typedef struct HirTyper {
     XrHirTypeId let_out;  /* the same of the call read last */
     XrHirId started;      /* the call a `go` starts; its errors stay in the task */
     bool open_result;     /* the function read next says its result by itself */
+    bool dropped;         /* nothing takes the value of the match read next */
     uint32_t depth, polled;
     XrHirNode sink;
     XrHirDefinition absent;

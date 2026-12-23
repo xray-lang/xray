@@ -477,7 +477,15 @@ static XrHirTypeId infer_tail(HirTyper *t, XrHirId node, uint32_t at, XrHirTypeI
 }
 
 /* An arm whose only pattern is a type test knows the value it tests. */
+/* The value of this expression goes nowhere. A match then has none. */
+static void infer_dropped(HirTyper *t, XrHirId parent, uint32_t index) {
+    t->dropped = node_at(t, child_of(t, parent, index))->kind == XR_HIR_NODE_MATCH;
+    (void)infer_child(t, parent, index, HIR_FREE);
+}
+
 static XrHirTypeId infer_match(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
+    const bool dropped = t->dropped;
+    t->dropped = false;
     HirRegion region = enter_alternatives(t, node);
     XrHirId read = child_of(t, node, 0);
     XrHirTypeId value = infer_child(t, node, 0, HIR_FREE), result = HIR_FREE;
@@ -493,9 +501,13 @@ static XrHirTypeId infer_match(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
         }
         visit_pattern(t, pattern, value);
         (void)infer_child(t, arm, 1, HIR_FREE);
-        XrHirTypeId type = infer_tail(t, arm, 2, wanted);
-        if (!t->here.ended)
-            result = result == HIR_FREE || result == type ? type : 0;
+        if (dropped) {
+            infer_dropped(t, arm, 2);
+        } else {
+            XrHirTypeId type = infer_tail(t, arm, 2, wanted);
+            if (!t->here.ended)
+                result = result == HIR_FREE || result == type ? type : 0;
+        }
         ended &= t->here.ended;
     }
     leave_alternatives(t, region);
@@ -548,6 +560,7 @@ static void visit(HirTyper *t, XrHirId node) {
     case XR_HIR_NODE_DEFER: (void)visit_body(t, node, child_of(t, node, 0), 0, 0); break;
     case XR_HIR_NODE_FUNCTION: visit_declared_function(t, node); break;
     case XR_HIR_NODE_MEMBER: (void)initial_error(t, row.data); break;
+    case XR_HIR_NODE_EVALUATE: infer_dropped(t, node, 0); break;
     case XR_HIR_NODE_RETURN: visit_return(t, node); break;
     case XR_HIR_NODE_THROW:
         throws(t, infer_child(t, node, 0, HIR_FREE));

@@ -1,0 +1,22 @@
+// A match that stands as a statement gives no value, so its arms may differ.
+enum Shape { Dot, Line { n: i64 }, Name { t: string } }
+fn text(n: i64) -> string { return "t${n}" }
+fn visit(s: Shape, log: ref Array<string>) {
+    match (s) {
+        Shape.Dot => log.push("dot"),
+        Shape.Line { n } => { match (n) { 0 => { text(n) }, 1 => log.push(text(n)), _ => { n + 1 } } },
+        Shape.Name { t } => t
+    }
+}
+fn early(n: i64) -> i64 {
+    match (n) { 0 => { return 10 }, 1 => text(n), _ => { return 20 } }
+    return 1
+}
+var a = 1
+match (a) { 1 => { a = 3 }, _ => { print("z") } }
+var log: Array<string> = []
+visit(Shape.Dot, ref log)
+visit(Shape.Line { n: 1 }, ref log)
+visit(Shape.Line { n: 0 }, ref log)
+visit(Shape.Name { t: "x" }, ref log)
+print(a, log, early(0), early(1), early(2))

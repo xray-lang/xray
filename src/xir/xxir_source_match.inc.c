@@ -155,12 +155,19 @@ static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern
     return true;
 }
 #include "xxir_source_match_alternatives.inc.c"
-static bool source_match_body(SourceContext *ctx, SourceNode *node, SourceExpectedType expected, SourceValue *value) {
-    if (!source_is_block(node)) return source_expression(ctx, node, expected, value);
+/* The arms of a match that stands as a statement are statements as well. */
+static bool source_match_body(SourceContext *ctx, SourceNode *node, SourceExpectedType expected, bool result_required,
+    SourceValue *value) {
+    if (!source_is_block(node)) {
+        SourceExpression self={.syntax=node,.statement=!result_required};
+        if (!source_expression_in(ctx, &self, expected, value)) return false;
+        if (!result_required) *value=(SourceValue){.id=0,.type=XR_XIR_UNIT,.place={0}};
+        return true;
+    }
     *value=(SourceValue){.id=0,.type=XR_XIR_UNIT,.place={0}};
     for (int i=0;i<source_block_form(ctx, node).count;++i) {
         SourceNode *part=source_block_form(ctx, node).statements[i];
-        if (i+1==source_block_form(ctx, node).count && source_is(part, XR_HIR_NODE_EVALUATE))
+        if (result_required && i+1==source_block_form(ctx, node).count && source_is(part, XR_HIR_NODE_EVALUATE))
             return source_expression(ctx, source_only(ctx, part), expected, value);
         if (!statement(ctx,part,false)) return false;
         if (ctx->returned) {
@@ -200,7 +207,7 @@ static bool source_match(SourceContext *ctx, SourceNode *node, SourceExpectedTyp
             if (!source_match_test(ctx,condition,true,&failures)) return false;
         }
         SourceValue output;
-        if (!source_match_body(ctx,arm.body,expected,&output)) return false;
+        if (!source_match_body(ctx,arm.body,expected,result_required,&output)) return false;
         if (plan.flat || body->frontier!=entry) {
             if (!source_scope_end(ctx,typed_scope,entry)) return false;
         } else body->typed_scope=typed_scope;
