@@ -4440,6 +4440,7 @@ static bool source_initialization_prepare(SourceContext *ctx,uint32_t function) 
     ctx->debug_entry=ctx->debug_jump_entry=false;
     ctx->bodies[function].initializer_state=SOURCE_INITIALIZER_PREPARING;
     ctx->bodies[function].initializer_seed=XR_XIR_NEVER;
+    ++ctx->preparing_initializers;
     if (!source_request_poll(ctx,ctx->bodies[function].node)) goto done;
     SourceNode *node=ctx->bodies[function].node;
     if (node && (source_item(ctx, node) == XR_HIR_DEF_STRUCT || source_item(ctx, node) == XR_HIR_DEF_CLASS)) {
@@ -4457,6 +4458,7 @@ static bool source_initialization_prepare(SourceContext *ctx,uint32_t function) 
     if (!finish_body(ctx)) goto done;
     ctx->bodies[function].initializer_state=SOURCE_INITIALIZER_PREPARED;ok=true;
 done:
+    --ctx->preparing_initializers;
     source_emission_restore(ctx,&saved);ctx->debug_point=debug_point;ctx->debug_function=debug_function;
     ctx->debug_entry=debug_entry;ctx->debug_jump_entry=debug_jump_entry;return ok;
 }

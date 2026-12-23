@@ -211,6 +211,7 @@ struct SourceContext {
     const SourceExpression *active_expression;
     XrXirSourceDebugPoint debug_point;
     uint32_t debug_function;
+    uint32_t preparing_initializers; /* Generated initializers whose bodies are being built now. */
     bool debug_entry, debug_jump_entry;
     SourceName **debug_names;
     uint32_t debug_name_capacity;

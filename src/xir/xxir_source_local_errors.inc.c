@@ -205,6 +205,7 @@ static bool source_local_call_error(SourceContext *ctx,uint32_t target,
 }
 static bool source_initialization_prepare(SourceContext *ctx,uint32_t function);
 static bool source_initialization_require(SourceContext *ctx,uint32_t function);
+static XrXirTypedNominalDefaults source_hir_nominal_defaults(SourceContext *ctx,uint32_t declaration);
 static XrXirType source_local_operand_type(SourceContext *ctx,uint32_t value) {
     const XrXirFunction *function=&ctx->functions[ctx->function];
     const SourceFunction *body=&ctx->bodies[ctx->function];
@@ -303,7 +304,7 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
         if (ctx->bodies[target].infer_initializer) {
             if (ctx->bodies[target].initializer_state==SOURCE_INITIALIZER_READY ||
                 (ctx->task_scope && ctx->task_scope->function==ctx->function) ||
-                (!body->infer_initializer && (body->infer_errors || body->local_handler))) {
+                (!body->infer_initializer && !ctx->preparing_initializers)) {
                 if (!source_initialization_require(ctx,target) ||
                     !source_local_call_error(ctx,target,op->type_arguments[0],op->type_arguments[1],&error)) return false;
                 *has_error_channel=error!=XR_XIR_NEVER;
@@ -373,6 +374,19 @@ typedef struct SourceInitializationFrame {
     struct SourceInitializationFrame *next;
     uint32_t function;
 } SourceInitializationFrame;
+/* One more generated body whose error type has to settle with this graph. */
+static bool source_initialization_frame(SourceContext *ctx,SourceInitializationFrame *head,
+    SourceInitializationFrame **tail,uint32_t target) {
+    if (!ctx->bodies[target].infer_initializer || ctx->bodies[target].initializer_state==SOURCE_INITIALIZER_READY) return true;
+    for (const SourceInitializationFrame *seen=head;seen;seen=seen->next) {
+        if (!source_request_poll(ctx,ctx->bodies[target].node)) return false;
+        if (seen->function==target) return true;
+    }
+    SourceInitializationFrame *next=source_alloc(ctx,1,sizeof(*next));
+    if (!next) return false;
+    *next=(SourceInitializationFrame){NULL,target};(*tail)->next=next;*tail=next;
+    return true;
+}
 /* Only generated initializer/default bodies contribute inferred edges. Every
  * ordinary, imported or explicit init declaration remains an authoritative leaf.
  * Working bounds are private until the complete reachable graph is stable. */
@@ -397,16 +411,12 @@ static bool source_initialization_require(SourceContext *ctx,uint32_t function) 
             if (target>=ctx->function_count) {
                 source_fail(ctx,site->node,XR_XIR_BAD_STRUCTURE,"initialization dependency is invalid");goto done;
             }
-            if (!ctx->bodies[target].infer_initializer || ctx->bodies[target].initializer_state==SOURCE_INITIALIZER_READY) continue;
-            bool present=false;
-            for (SourceInitializationFrame *seen=head;seen;seen=seen->next) {
-                if (!source_request_poll(ctx,site->node)) goto done;
-                if (seen->function==target) {present=true;break;}
-            }
-            if (present) continue;
-            SourceInitializationFrame *next=source_alloc(ctx,1,sizeof(*next));
-            if (!next) goto done;
-            *next=(SourceInitializationFrame){NULL,target};tail->next=next;tail=next;
+            if (!source_initialization_frame(ctx,head,&tail,target)) goto done;
+        }
+        /* A constructor promises what its field stage promises. */
+        if (ctx->identities[current].method_kind==XR_XIR_CONSTRUCTOR_FIELDS) {
+            const uint32_t constructor=source_hir_nominal_defaults(ctx,ctx->identities[current].nominal_owner-1).constructor;
+            if (ctx->diagnostic.status!=XR_XIR_OK || !source_initialization_frame(ctx,head,&tail,constructor)) goto done;
         }
     }
     for (SourceInitializationFrame *frame=head;frame;frame=frame->next)
