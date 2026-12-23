@@ -936,6 +936,10 @@ jobs:
           import check_lir_counters as lir
           temp = Path(sys.argv[1])
           prior = lir.baseline(lir.inventory(temp / "previous"))
+          # The counts come from the previous commit. Which comparisons were
+          # reviewed is what this commit records, and the first check holds it to that.
+          recorded = json.loads(Path("scripts/lir_counters_baseline.json").read_text(encoding="utf-8"))
+          prior["reviewed_comparisons"] = recorded["reviewed_comparisons"]
           (temp / "ceilings.json").write_text(json.dumps(prior), encoding="utf-8")
           print("previous", prior["counts"])
           PY
