@@ -511,19 +511,6 @@ module net {
     return_ownership: "fresh"
   }
 
-  fn __listenFd {
-    signature: "(port: i64, backlog: i64, forceV4: bool): __NetListenerStorage?"
-    doc: "Bind and listen; dual-stack preferred unless forceV4"
-    vm: "net_listen_fd"
-    argc: 3
-    arg_spec: "vvv"
-    aot: "xrt_net_listen_fd"
-    aot_direct: true
-    link_object: false
-    layer: "runtime"
-    return_ownership: "fresh"
-  }
-
   fn __accept {
     signature: "(listener: NetListener): __NetConnStorage?"
     doc: "Accept a new connection"
@@ -567,80 +554,6 @@ module net {
     caps: "coro,netpoll"
   }
 
-  fn __shutdownDirection {
-    signature: "(conn: NetConn, direction: i64): bool"
-    doc: "Shut down the selected socket direction (0 read, 1 write, 2 both)"
-    vm: "net_shutdown_direction"
-    argc: 2
-    arg_spec: "vv"
-    aot: "xrt_net_shutdown_direction"
-    aot_direct: true
-    link_object: false
-    layer: "runtime"
-  }
-
-  fn __closeConn {
-    signature: "(conn: NetConn): ()"
-    doc: "Close a connection; idempotent"
-    vm: "net_close_handle"
-    argc: 1
-    arg_spec: "v"
-    aot: "xrt_net_close"
-    aot_direct: true
-    link_object: false
-    layer: "runtime"
-    caps: "netpoll"
-  }
-
-  fn __closeListener {
-    signature: "(listener: NetListener): ()"
-    doc: "Close a listener; idempotent"
-    vm: "net_close_handle"
-    argc: 1
-    arg_spec: "v"
-    aot: "xrt_net_close"
-    aot_direct: true
-    link_object: false
-    layer: "runtime"
-    caps: "netpoll"
-  }
-
-  fn __connFd {
-    signature: "(conn: NetConn): i64"
-    doc: "Raw fd of a connection, -1 when closed"
-    vm: "net_fd_handle"
-    argc: 1
-    arg_spec: "v"
-    aot: "xrt_net_fd"
-    aot_direct: true
-    link_object: false
-    layer: "runtime"
-  }
-
-  fn __listenerFd {
-    signature: "(listener: NetListener): i64"
-    doc: "Raw fd of a listener, -1 when closed"
-    vm: "net_fd_handle"
-    argc: 1
-    arg_spec: "v"
-    aot: "xrt_net_fd"
-    aot_direct: true
-    link_object: false
-    layer: "runtime"
-  }
-
-  fn __connIsTLS {
-    signature: "(conn: NetConn): bool"
-    doc: "Read whether a connection handle currently owns a TLS transport"
-    vm: "net_conn_is_tls"
-    argc: 1
-    arg_spec: "v"
-    aot: "xrt_net_is_tls"
-    aot_direct: true
-    link_object: false
-    layer: "runtime"
-  }
-
   fn __tlsNegotiatedProtocol {
     signature: "(conn: NetConn): string?"
     doc: "Read the ALPN protocol selected by the TLS provider, or null when none was negotiated"
@@ -652,101 +565,6 @@ module net {
     link_object: false
     layer: "runtime"
     return_ownership: "fresh"
-  }
-
-  fn __listenerPort {
-    signature: "(listener: NetListener): i64"
-    doc: "Read the bound port cached on a listener handle"
-    vm: "net_listener_port"
-    argc: 1
-    arg_spec: "v"
-    aot: "xrt_net_listener_port"
-    aot_direct: true
-    link_object: false
-    layer: "runtime"
-  }
-
-  fn __setDeadlineDirection {
-    signature: "(conn: NetConn, deadline: i64, direction: i64): bool"
-    doc: "Set the selected absolute monotonic deadline (0 read, 1 write, 2 both)"
-    vm: "net_set_deadline_direction"
-    argc: 3
-    arg_spec: "vvv"
-    aot: "xrt_net_set_deadline_direction"
-    aot_direct: true
-    link_object: false
-    layer: "runtime"
-  }
-
-  fn __setAcceptDeadline {
-    signature: "(listener: NetListener, deadline: i64): bool"
-    doc: "Absolute monotonic accept deadline in ms; 0 clears"
-    vm: "net_set_accept_deadline"
-    argc: 2
-    arg_spec: "vv"
-    aot: "xrt_net_set_accept_deadline"
-    aot_direct: true
-    link_object: false
-    layer: "runtime"
-  }
-
-  fn __connLastCode {
-    signature: "(storage: __NetConnStorage): i64"
-    doc: "Portable error code of the last failed connection operation; 0 when none"
-    vm: "net_last_code"
-    argc: 1
-    arg_spec: "v"
-    aot: "xrt_net_last_code"
-    aot_direct: true
-    link_object: false
-    layer: "runtime"
-  }
-
-  fn __listenerLastCode {
-    signature: "(listener: NetListener): i64"
-    doc: "Portable error code of the last failed listener operation; 0 when none"
-    vm: "net_last_code"
-    argc: 1
-    arg_spec: "v"
-    aot: "xrt_net_last_code"
-    aot_direct: true
-    link_object: false
-    layer: "runtime"
-  }
-
-  fn __connIoCode {
-    signature: "(conn: NetConn): i64"
-    doc: "Portable error code recorded on a connected stream; 0 when none"
-    vm: ""
-    aot: ""
-    argc: 1
-    arg_spec: "v"
-    aot_direct: false
-    layer: "runtime"
-  }
-
-  fn __connLastErrno {
-    signature: "(conn: NetConn): i64"
-    doc: "Raw errno captured for the last failed connection operation"
-    vm: "net_last_errno"
-    argc: 1
-    arg_spec: "v"
-    aot: "xrt_net_last_errno"
-    aot_direct: true
-    link_object: false
-    layer: "runtime"
-  }
-
-  fn __listenerLastErrno {
-    signature: "(listener: NetListener): i64"
-    doc: "Raw errno captured for the last failed listener operation"
-    vm: "net_last_errno"
-    argc: 1
-    arg_spec: "v"
-    aot: "xrt_net_last_errno"
-    aot_direct: true
-    link_object: false
-    layer: "runtime"
   }
 
   fn __hasTLS {
@@ -891,32 +709,6 @@ module net {
     caps: "coro,netpoll"
   }
 
-  fn __udpBind {
-    signature: "(port: i64, addr: string): __NetConnStorage?"
-    doc: "Bind a UDP socket; empty addr binds the wildcard address"
-    vm: "net_udp_bind_handle"
-    argc: 2
-    arg_spec: "vv"
-    aot: "xrt_net_udp_bind"
-    aot_direct: true
-    link_object: false
-    layer: "runtime"
-    return_ownership: "fresh"
-  }
-
-  fn __udpMulticastBind {
-    signature: "(group: string, port: i64, ttl: i64, loopback: bool): __NetConnStorage?"
-    doc: "Open an IPv4 multicast UDP socket after source-side address and option validation"
-    vm: "net_udp_multicast_bind_handle"
-    argc: 4
-    arg_spec: "vvvv"
-    aot: "xrt_net_udp_multicast_bind"
-    aot_direct: true
-    link_object: false
-    layer: "runtime"
-    return_ownership: "fresh"
-  }
-
   fn __udpSendTo {
     signature: "(conn: NetConn, data: Array<u8>, addr: string, port: i64, deadlineMs: i64): i64"
     doc: "Send one datagram to a literal address under an absolute deadline; bytes sent or -1 with a stored code"
@@ -939,32 +731,6 @@ module net {
     argc: 3
     arg_spec: "vvv"
     aot: "xrt_net_udp_recv_into"
-    aot_direct: true
-    link_object: false
-    layer: "runtime"
-  }
-
-  fn __udpFromHost {
-    signature: "(conn: NetConn): string"
-    doc: "Sender address of the last successful datagram receive; empty when none"
-    vm: "net_udp_from_host"
-    argc: 1
-    arg_spec: "v"
-    aot: "xrt_net_udp_from_host"
-    aot_direct: true
-    link_object: false
-    layer: "runtime"
-    caps: "coro,netpoll"
-    return_ownership: "fresh"
-  }
-
-  fn __udpFromPort {
-    signature: "(conn: NetConn): i64"
-    doc: "Sender port of the last successful datagram receive; 0 when none"
-    vm: "net_udp_from_port"
-    argc: 1
-    arg_spec: "v"
-    aot: "xrt_net_udp_from_port"
     aot_direct: true
     link_object: false
     layer: "runtime"

@@ -57,7 +57,7 @@ static XrtTaskStep control_tls_write(void *context, XrtTaskResult wake) {
         return (XrtTaskStep){.wait_for=XRT_TASK_YIELD,.resume=control_tls_write,.frame=probe,
             .drop_frame=drop_tls_write,.wait_source=1};
     if (probe->close)
-        CHECK(xrt_connect_socket_close(probe->operation.connection, probe->operation.plan) == XRT_MANAGED_OK);
+        xrt_net_conn_close(probe->operation.connection, 1);
     else
         CHECK(xrt_sched_cancel(xrt_execution_tasks(), probe->consumer, 1) == XRT_MANAGED_OK);
     return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE}};
@@ -98,11 +98,10 @@ static void consume_tls_write(XrtNetPoller *poller, XrtManagedHeader *owner,
         .between=timeout_between || cancel_between};
     atomic_init(&probe.parked, false);
     cancel_unstarted_tls_write(poller, owner, plan);
-    bool changed = false;
     uint64_t now = xr_time_monotonic_ms();
-    CHECK(xrt_connect_socket_set_deadline(owner, plan, (int64_t)now, 0, &changed) == XRT_MANAGED_OK && changed);
+    CHECK(xrt_net_conn_set_deadline(owner, (int64_t)now, 0, 1));
     if (timeout)
-        CHECK(xrt_connect_socket_set_deadline(owner, plan, (int64_t)(now + 700), 1, &changed) == XRT_MANAGED_OK && changed);
+        CHECK(xrt_net_conn_set_deadline(owner, (int64_t)(now + 700), 1, 1));
     CHECK(xrt_tls_write_task_begin(&probe.operation, poller, owner, plan, length, operation_deadline()) ==
         XRT_MANAGED_OK);
     check_busy_tls_read(poller, owner, plan);
@@ -129,9 +128,9 @@ static void consume_tls_write(XrtNetPoller *poller, XrtManagedHeader *owner,
     int64_t code = -1;
     XrNetErrorKind expected = cancel ? XR_NETERR_CANCELLED : close ? XR_NETERR_CLOSED :
         timeout ? XR_NETERR_TIMEOUT : XR_NETERR_NONE;
-    CHECK(xrt_connect_socket_last_code(owner, plan, &code) == XRT_MANAGED_OK && code == expected);
-    bool secure = false;
-    CHECK(xrt_connect_socket_is_tls(owner, plan, &secure) == XRT_MANAGED_OK && secure);
+    code = xrt_net_conn_last_code(owner, 1);
+    CHECK(code == expected);
+    CHECK(xrt_net_conn_is_tls(owner, 1));
     CHECK(xrt_tls_write_task_finish(&probe.operation, &probe.result) == XRT_MANAGED_ARGUMENT);
     xrt_tls_write_task_drop(&probe.operation);
     free(bytes);

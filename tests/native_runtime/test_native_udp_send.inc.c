@@ -112,17 +112,16 @@ static void send_udp_loopback(void *context) {
     XrtValueImagePlans *plans = socket_binding(&binding);
     XrtBillingOwner *billing = binding.ops->billing;
     const size_t before = xrt_billing_finalizer_count(billing);
-    XrtManagedHeader *made = NULL;
-    CHECK(xrt_net_udp_bind(&made, binding, -1, (const XrtStringBacking *)storage->address) == XRT_MANAGED_OK && !made);
+    CHECK(!xrt_net_udp_bind(binding, -1, (const XrtStringBacking *)storage->address, 1));
     CHECK(xrt_billing_finalizer_count(billing) == before);
-    CHECK(xrt_net_udp_bind(&made, binding, 0, (const XrtStringBacking *)storage->address) == XRT_MANAGED_OK);
+    XrtManagedHeader *made = xrt_net_udp_bind(binding, 0, (const XrtStringBacking *)storage->address, 1);
     storage->sender.present = made != NULL;
     xrt_managed_home_replace(&storage->sender.owner, made);
     CHECK(storage->sender.present == 1 && storage->sender.owner);
     XrtManagedHeader *sender = storage->sender.owner;
     CHECK(xrt_billing_finalizer_count(billing) == before + 1);
-    int64_t raw = -1;
-    CHECK(xrt_connect_socket_fd(sender, binding.plan, &raw) == XRT_MANAGED_OK && raw >= 0);
+    int64_t raw = xrt_net_conn_fd(sender, 1);
+    CHECK(raw >= 0);
     const xr_socket_t descriptor = (xr_socket_t)raw;
     CHECK(udp_test_socket_is_open(descriptor));
 
@@ -152,9 +151,8 @@ static void send_udp_loopback(void *context) {
     CHECK(xrt_udp_send_begin(&probe.operation, poller, sender, binding.plan, &target, probe.length, 0) ==
         XRT_MANAGED_OK);
     check_udp_send_result(scheduler, &probe, -1);
-    int64_t cancelled = 0;
-    CHECK(xrt_connect_socket_last_code(sender, binding.plan, &cancelled) == XRT_MANAGED_OK &&
-        cancelled == XR_NETERR_CANCELLED && probe.result.cancellation.source_id == 1);
+    int64_t cancelled = xrt_net_conn_last_code(sender, 1);
+    CHECK(cancelled == XR_NETERR_CANCELLED && probe.result.cancellation.source_id == 1);
     probe = (UdpSendProbe){.bytes=packet,.length=sizeof(packet),.wake_case=UDP_WAIT_ABANDON};
     CHECK(xrt_udp_send_begin(&probe.operation, poller, sender, binding.plan, &target, probe.length, 0) ==
         XRT_MANAGED_OK);
@@ -169,10 +167,11 @@ static void send_udp_loopback(void *context) {
     CHECK(xrt_udp_send_begin(&probe.operation, poller, sender, binding.plan, &target, probe.length, 0) ==
         XRT_MANAGED_OK);
     CHECK(xrt_udp_send_begin(&abandoned, poller, sender, binding.plan, &target, 0, 0) == XRT_MANAGED_OK);
-    CHECK(xrt_connect_socket_close(sender, binding.plan) == XRT_MANAGED_OK);
-    CHECK(xrt_connect_socket_fd(sender, binding.plan, &raw) == XRT_MANAGED_OK && raw == -1);
-    int64_t code = -1;
-    CHECK(xrt_connect_socket_last_code(sender, binding.plan, &code) == XRT_MANAGED_OK && code == XR_NETERR_CLOSED);
+    xrt_net_conn_close(sender, 1);
+    raw = xrt_net_conn_fd(sender, 1);
+    CHECK(raw == -1);
+    int64_t code = xrt_net_conn_last_code(sender, 1);
+    CHECK(code == XR_NETERR_CLOSED);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
     CHECK(udp_test_socket_is_open(descriptor) && xrt_billing_finalizer_count(billing) == before + 1);
     check_udp_send_result(scheduler, &probe, -1);

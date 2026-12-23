@@ -8,28 +8,21 @@ import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 
-from test_lir_cli_net_connect import proc, run_product
+from test_lir_cli_net_connect import proc, run_product, shipped_net
 
 
-MODULE = """import time
-import runtime
-
-export final class NetConn {
-    private const _storage: __NetConnStorage
-    init(storage: __NetConnStorage) { this._storage = storage }
-}
-
+MODULE = """
 export fn bytes(port: i64) {
     const deadline = time.monotonic() + 5000
     const storage = __connectFd("127.0.0.1", port, deadline)
     const conn = NetConn(storage)
-    assert(!__connIsTLS(conn))
-    assert(__setDeadlineDirection(conn, time.monotonic(), 0))
+    assert(!conn._isTLS())
+    assert(conn._setDeadline(time.monotonic(), 0))
     assert(__tcpReadOwned(conn, 4, deadline) == null)
-    assert(__connIoCode(conn) == 1)
+    assert(conn._lastCode() == 1)
     print(__connLastCode(storage))
-    assert(__setDeadlineDirection(conn, 0, 0))
-    assert(__setDeadlineDirection(conn, time.monotonic(), 1))
+    assert(conn._setDeadline(0, 0))
+    assert(conn._setDeadline(time.monotonic(), 1))
     var bytes = Array<u8>()
     var read = __tcpReadOwned(conn, 4, 0)
     while (read != null) {
@@ -38,7 +31,7 @@ export fn bytes(port: i64) {
         for (var i = 0; i < len(chunk); i++) { bytes.push(chunk[i]) }
         read = __tcpReadOwned(conn, 4, 0)
     }
-    assert(__connIoCode(conn) == 0)
+    assert(conn._lastCode() == 0)
     print(__connLastCode(storage))
     var edited = bytes
     edited[0] = 19 as u8
@@ -46,9 +39,9 @@ export fn bytes(port: i64) {
     for (value in bytes) { print(value) }
     print(edited[0])
     const alias = conn
-    __closeConn(alias)
-    assert(!__connIsTLS(conn))
-    assert(__connIoCode(conn) == 2)
+    alias._close()
+    assert(!conn._isTLS())
+    assert(conn._lastCode() == 2)
     print(__connLastCode(storage))
     assert(__tcpReadOwned(conn, 4, 0) == null)
     print(__connLastCode(storage))
@@ -63,20 +56,20 @@ fn waitRead(port: i64, timeout: i64, ready: Atomic<i64>) -> i64 {
         print(__tcpReadOwned(conn, 1, deadline)![0])
         ready.store(1)
     } else {
-        assert(__setDeadlineDirection(conn, deadline, 0))
+        assert(conn._setDeadline(deadline, 0))
     }
     if (timeout < 0) {
         assert(__connLastCode(storage) == 0)
         // A second connection tells the peer that the first connect has
         // completed, so its reset tests recv rather than connect.
         const signal = NetConn(__connectFd("127.0.0.1", port, deadline))
-        __closeConn(signal)
+        signal._close()
     }
     const read = __tcpReadOwned(conn, 4, timeout <= 0 ? deadline : time.monotonic() + timeout)
     assert(read == null)
-    assert(__connIoCode(conn) == __connLastCode(storage))
+    assert(conn._lastCode() == __connLastCode(storage))
     print(__connLastCode(storage))
-    __closeConn(conn)
+    conn._close()
     return 0
 }
 
@@ -104,9 +97,9 @@ export fn exerciseReadBytes(port: i64) {
     const deadline = time.monotonic() + 5000
     const conn = NetConn(__connectFd("127.0.0.1", port, deadline))
     assert(readBytes(conn, 0) == null)
-    assert(__connIoCode(conn) == 8)
+    assert(conn._lastCode() == 8)
     assert(readBytes(conn, -1) == null)
-    assert(__connIoCode(conn) == 8)
+    assert(conn._lastCode() == 8)
     print("Invalid")
     var chunk = readBytes(conn, 4)
     while (chunk != null) {
@@ -116,11 +109,11 @@ export fn exerciseReadBytes(port: i64) {
         chunk = readBytes(conn, 4)
     }
     assert(readBytes(conn) == null)
-    assert(__connIoCode(conn) == 0)
+    assert(conn._lastCode() == 0)
     print("EOF")
-    __closeConn(conn)
+    conn._close()
     assert(readBytes(conn, 0) == null)
-    assert(__connIoCode(conn) == 2)
+    assert(conn._lastCode() == 2)
 }
 """
 
@@ -212,7 +205,7 @@ def main():
         cases = [("bytes", "1"), ("timeout", "1"), ("reset", "1"), ("cancel", "1"),
                  ("bytes", "4"), ("cancel", "4")]
         for leaf in ("__tcpReadOwned", "__streamReadOwned"):
-            module.write_text(MODULE.replace("__tcpReadOwned", leaf), encoding="utf-8", newline="\n")
+            module.write_text(shipped_net(root, MODULE.replace("__tcpReadOwned", leaf)), encoding="utf-8", newline="\n")
             for mode, workers in cases:
                 options = dict(env, XRAY_WORKERS=workers)
                 register = paired_peer(xray, workspace, options, mode, native=False)
@@ -222,19 +215,15 @@ def main():
             source.write_text(f"import net\nnet.{leaf}(null, 1, 1000)\n", encoding="utf-8", newline="\n")
             refuse(xray, source, workspace, env, b"import requires an exported declaration")
             source.write_text("import net\n", encoding="utf-8", newline="\n")
-            module.write_text(MODULE.replace("__tcpReadOwned", leaf).replace(
-                "export fn ownedPeek", "export nosuspend fn ownedPeek"), encoding="utf-8", newline="\n")
+            module.write_text(shipped_net(root, MODULE.replace("__tcpReadOwned", leaf).replace(
+                "export fn ownedPeek", "export nosuspend fn ownedPeek")), encoding="utf-8", newline="\n")
             diagnostic = refuse(xray, source, workspace, env, b"declared no_suspend function may suspend")
             assert leaf.encode("ascii") in diagnostic, diagnostic
-        module.write_text(MODULE, encoding="utf-8", newline="\n")
-        source.write_text("import net\nnet.__connIoCode(null)\n", encoding="utf-8", newline="\n")
+        module.write_text(shipped_net(root, MODULE), encoding="utf-8", newline="\n")
+        source.write_text("import net\nnet.__connLastCode(null)\n", encoding="utf-8", newline="\n")
         refuse(xray, source, workspace, env, b"import requires an exported declaration")
 
-        # Load the production read while unrelated Net operations are still
-        # being admitted as a whole module.
-        shipped = (root / "stdlib/net/net.xr").read_text(encoding="utf-8")
-        read = shipped[shipped.index("export fn readBytes("):shipped.index("// Drains the whole buffer")]
-        module.write_text(MODULE + read + PUBLIC_READ, encoding="utf-8", newline="\n")
+        module.write_text(shipped_net(root, MODULE + PUBLIC_READ), encoding="utf-8", newline="\n")
         register = paired_peer(xray, workspace, env, "public", native=False)
         native = paired_peer(xray, workspace, env, "public", native=True)
         assert register == native

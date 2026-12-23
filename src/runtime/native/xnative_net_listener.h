@@ -38,19 +38,12 @@ XR_FUNC XrtManagedStatus xrt_listener_bind(XrtBillingOwner *, XrtManagedLease, X
  * empty for None. */
 XR_FUNC XrtManagedStatus xrt_listener_open(XrtBoundClass, XrtListenerOptions,
     XrtManagedHeader **empty);
-XR_FUNC XrtManagedStatus xrt_listener_close(XrtManagedHeader *, const XrtValuePlan *);
-XR_FUNC XrtManagedStatus xrt_listener_fd(const XrtManagedHeader *, const XrtValuePlan *, int64_t *);
-XR_FUNC XrtManagedStatus xrt_listener_port(const XrtManagedHeader *, const XrtValuePlan *, int64_t *);
 /* The most recent terminal accept decision. Opening, closing and admitting a
  * pending request do not replace it. Before the first decision it is UNUSED. */
-XR_FUNC XrtManagedStatus xrt_listener_last_result(const XrtManagedHeader *, const XrtValuePlan *,
-    XrOsAcceptResult *);
-XR_FUNC XrtManagedStatus xrt_listener_last_code(const XrtManagedHeader *, const XrtValuePlan *, int64_t *);
-XR_FUNC XrtManagedStatus xrt_listener_last_errno(const XrtManagedHeader *, const XrtValuePlan *, int64_t *);
+XR_FUNC XrOsAcceptResult xrt_listener_last_result(const XrtManagedHeader *);
 XR_FUNC bool xrt_listener_accept_billing(const XrtManagedHeader *, const XrtValuePlan *, const XrtBillingOwner *);
 XR_FUNC bool xrt_listener_matches(const XrtManagedHeader *, const XrtValuePlan *);
 XR_FUNC XrtManagedStatus xrt_listener_deadline(XrtManagedHeader *, const XrtValuePlan *, uint64_t *);
-XR_FUNC XrtManagedStatus xrt_listener_set_deadline(XrtManagedHeader *, const XrtValuePlan *, int64_t, bool *);
 
 /* Start and take run in the same live value root. An admitted request owns
  * its listener and result storage until take or drop. The request can't

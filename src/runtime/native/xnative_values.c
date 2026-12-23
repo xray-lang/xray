@@ -1144,98 +1144,8 @@ XRAY_API XrtManagedStatus xrt_native_net_connect_finish(XrtConnectWait *wait, Xr
     return xrt_native_connect_finish(wait, empty, &status);
 }
 
-XRAY_API void xrt_native_net_conn_close(const XrtValueImage *image, uint32_t type,
-    XrtManagedHeader *owner, uint32_t source) {
-    XrtBoundClass binding = {0};
-    XrtManagedStatus status = native_class_bound_lookup(xrt_value_root_active(), image, type, &binding);
-    if (status == XRT_MANAGED_OK) status = xrt_connect_socket_close(owner, binding.plan);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-}
-
-XRAY_API bool xrt_native_net_conn_shutdown(const XrtValueImage *image, uint32_t type,
-    XrtManagedHeader *owner, int64_t direction, uint32_t source) {
-    XrtBoundClass binding = {0};
-    bool shut_down = false;
-    XrtManagedStatus status = native_class_bound_lookup(xrt_value_root_active(), image, type, &binding);
-    if (status == XRT_MANAGED_OK) status = xrt_connect_socket_shutdown(owner, binding.plan, direction, &shut_down);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-    return shut_down;
-}
-
-XRAY_API bool xrt_native_net_conn_set_deadline(const XrtValueImage *image, uint32_t type,
-    XrtManagedHeader *owner, int64_t deadline, int64_t direction, uint32_t source) {
-    const XrtValuePlan *plan = NULL;
-    XrtManagedStatus status = xrt_native_net_conn_plan(image, type, owner, &plan);
-    bool changed = false;
-    if (status == XRT_MANAGED_OK)
-        status = xrt_connect_socket_set_deadline(owner, plan, deadline, direction, &changed);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-    return changed;
-}
-
-XRAY_API bool xrt_native_net_conn_is_tls(const XrtValueImage *image, uint32_t type,
-    const XrtManagedHeader *owner, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    XrtBoundClass binding = native_class(exec, image, type, source);
-    bool tls = 0;
-    XrtManagedStatus status = xrt_connect_socket_is_tls(owner, binding.plan, &tls);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
-    return tls;
-}
-
-XRAY_API int64_t xrt_native_net_conn_fd(const XrtValueImage *image, uint32_t type,
-    const XrtManagedHeader *owner, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    XrtBoundClass binding = native_class(exec, image, type, source);
-    int64_t descriptor = 0;
-    XrtManagedStatus status = xrt_connect_socket_fd(owner, binding.plan, &descriptor);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
-    return descriptor;
-}
-
-XRAY_API int64_t xrt_native_net_conn_last_code(const XrtValueImage *image, uint32_t type,
-    const XrtManagedHeader *owner, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    XrtBoundClass binding = native_class(exec, image, type, source);
-    int64_t code = 0;
-    XrtManagedStatus status = xrt_connect_socket_last_code(owner, binding.plan, &code);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
-    return code;
-}
-
 static XR_NORET void native_host_fatal(XrtExec *exec, XrOsIoStatus status, uint32_t source) {
     xrt_fatal_value(exec, (XrtValueFailure){.status=xrt_host_io_failure(status), .source_id=source});
-}
-
-static XrOsUdpPeer native_datagram_peer(const XrtValueImage *image, uint32_t type,
-    const XrtManagedHeader *owner, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    XrtBoundClass binding = native_class(exec, image, type, source);
-    XrOsUdpPeer peer = {0};
-    XrtManagedStatus status = xrt_connect_socket_udp_peer(owner, binding.plan, &peer);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
-    return peer;
-}
-
-XRAY_API int64_t xrt_native_net_udp_peer_port(const XrtValueImage *image, uint32_t type,
-    const XrtManagedHeader *owner, uint32_t source) {
-    return native_datagram_peer(image, type, owner, source).port;
-}
-
-XRAY_API XrtManagedHeader *xrt_native_net_udp_peer_host(const XrtValueImage *image, uint32_t type,
-    const XrtManagedHeader *owner, uint32_t source) {
-    const XrOsUdpPeer peer = native_datagram_peer(image, type, owner, source);
-    return xrt_native_string_create(peer.host, strlen(peer.host), source);
-}
-
-XRAY_API int64_t xrt_native_net_conn_last_errno(const XrtValueImage *image, uint32_t type,
-    const XrtManagedHeader *owner, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    XrtBoundClass binding = native_class(exec, image, type, source);
-    int64_t error = 0;
-    XrtManagedStatus status = xrt_connect_socket_last_errno(owner, binding.plan, &error);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
-    return error;
 }
 
 static XrtManagedStatus native_host_optional_element_status(struct XrtNativeValues *values,
@@ -1257,15 +1167,6 @@ static XrtManagedStatus native_host_optional_element_status(struct XrtNativeValu
     return XRT_MANAGED_OK;
 }
 
-static const XrtValuePlan *native_host_optional_element(XrtExec *exec, const XrtValueImage *image, uint32_t type,
-    uint32_t source) {
-    const XrtValuePlan *element = NULL;
-    struct XrtNativeValues *values = native_values(exec, source);
-    XrtManagedStatus status = native_host_optional_element_status(values, image, type, &element);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
-    return element;
-}
-
 XR_FUNC XrtManagedStatus xrt_native_tls_context_result_binding(const XrtValueImage *image, uint32_t type,
     XrtBoundClass *out) {
     struct XrtNativeValues *values = NULL;
@@ -1282,45 +1183,6 @@ XR_FUNC XrtManagedStatus xrt_native_tls_context_result_binding(const XrtValueIma
         "a TLS context result uses its admitted optional element class");
     *out = binding;
     return XRT_MANAGED_OK;
-}
-
-static XrtManagedHeader *native_net_udp_open(const XrtNativeUdpBindCall *call, bool multicast, int64_t ttl,
-    bool loopback, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    XRT_PROVEN(call, "a UDP bind names its call");
-    const XrtValuePlan *element = native_host_optional_element(exec, call->image, call->result_type, source);
-    const uint32_t type = call->image->types[call->result_type - 1].nullable_element;
-    XrtBoundClass binding = native_class(exec, call->image, type, source);
-    XRT_PROVEN(binding.plan == element, "a UDP bind returns its admitted optional socket class");
-    XrtManagedHeader *made = NULL;
-    XrtManagedStatus status = multicast ?
-        xrt_net_udp_multicast_bind(&made, binding, call->address, call->port, ttl, loopback) :
-        xrt_net_udp_bind(&made, binding, call->port, call->address);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
-    return made;
-}
-
-XRAY_API XrtManagedHeader *xrt_native_net_udp_bind(const XrtNativeUdpBindCall *call, uint32_t source) {
-    return native_net_udp_open(call, false, 0, false, source);
-}
-
-XRAY_API XrtManagedHeader *xrt_native_net_udp_multicast_bind(const XrtNativeUdpMulticastBindCall *call, uint32_t source) {
-    XRT_PROVEN(call, "a multicast bind names its call");
-    return native_net_udp_open(&call->bind, true, call->ttl, call->loopback, source);
-}
-
-XRAY_API XrtManagedHeader *xrt_native_net_listen(const XrtNativeListenerCall *call, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    XRT_PROVEN(call, "a listener names its call");
-    const XrtValuePlan *element = native_host_optional_element(exec, call->image, call->result_type, source);
-    const uint32_t type = call->image->types[call->result_type - 1].nullable_element;
-    XrtBoundClass binding = native_class(exec, call->image, type, source);
-    XRT_PROVEN(binding.plan == element, "a listener returns its admitted optional class");
-    XrtListenerOptions options = {.port=call->port,.backlog=call->backlog,.force_ipv4=call->force_ipv4};
-    XrtManagedHeader *made = NULL;
-    XrtManagedStatus status = xrt_listener_open(binding, options, &made);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
-    return made;
 }
 
 /* A borrowed value must use the execution's existing binding. Lookup
@@ -1441,64 +1303,6 @@ XRAY_API uint8_t xrt_native_buffer_storage_resize(const XrtValueImage *image, ui
     XrtManagedStatus status = xrt_buffer_storage_resize(owner, binding, length, &resized);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
     return resized;
-}
-
-XRAY_API int64_t xrt_native_net_listener_fd(const XrtValueImage *image, uint32_t type,
-    const XrtManagedHeader *owner, uint32_t source) {
-    XrtBoundClass binding = {0};
-    int64_t descriptor = 0;
-    XrtManagedStatus status = native_class_bound_lookup(xrt_value_root_active(), image, type, &binding);
-    if (status == XRT_MANAGED_OK) status = xrt_listener_fd(owner, binding.plan, &descriptor);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-    return descriptor;
-}
-
-XRAY_API int64_t xrt_native_net_listener_port(const XrtValueImage *image, uint32_t type,
-    const XrtManagedHeader *owner, uint32_t source) {
-    XrtBoundClass binding = {0};
-    int64_t port = 0;
-    XrtManagedStatus status = native_class_bound_lookup(xrt_value_root_active(), image, type, &binding);
-    if (status == XRT_MANAGED_OK) status = xrt_listener_port(owner, binding.plan, &port);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-    return port;
-}
-
-XRAY_API int64_t xrt_native_net_listener_last_code(const XrtValueImage *image, uint32_t type,
-    const XrtManagedHeader *owner, uint32_t source) {
-    XrtBoundClass binding = {0};
-    int64_t code = 0;
-    XrtManagedStatus status = native_class_bound_lookup(xrt_value_root_active(), image, type, &binding);
-    if (status == XRT_MANAGED_OK) status = xrt_listener_last_code(owner, binding.plan, &code);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-    return code;
-}
-
-XRAY_API int64_t xrt_native_net_listener_last_errno(const XrtValueImage *image, uint32_t type,
-    const XrtManagedHeader *owner, uint32_t source) {
-    XrtBoundClass binding = {0};
-    int64_t error = 0;
-    XrtManagedStatus status = native_class_bound_lookup(xrt_value_root_active(), image, type, &binding);
-    if (status == XRT_MANAGED_OK) status = xrt_listener_last_errno(owner, binding.plan, &error);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-    return error;
-}
-
-XRAY_API void xrt_native_net_listener_close(const XrtValueImage *image, uint32_t type,
-    XrtManagedHeader *owner, uint32_t source) {
-    XrtBoundClass binding = {0};
-    XrtManagedStatus status = native_class_bound_lookup(xrt_value_root_active(), image, type, &binding);
-    if (status == XRT_MANAGED_OK) status = xrt_listener_close(owner, binding.plan);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-}
-
-XRAY_API bool xrt_native_net_accept_deadline(const XrtValueImage *image, uint32_t type,
-    XrtManagedHeader *owner, int64_t deadline, uint32_t source) {
-    XrtBoundClass binding = {0};
-    bool result = false;
-    XrtManagedStatus status = native_class_bound_lookup(xrt_value_root_active(), image, type, &binding);
-    if (status == XRT_MANAGED_OK) status = xrt_listener_set_deadline(owner, binding.plan, deadline, &result);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-    return result;
 }
 
 XRAY_API XrtManagedStatus xrt_native_net_accept_begin(XrtAcceptWait *wait,

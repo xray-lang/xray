@@ -32,36 +32,31 @@ def run_product(command, workspace, env):
     return result
 
 
+def shipped_net(root, program):
+    """The shipped network module with the functions of one test in front of its declarations."""
+    shipped = (root / "stdlib/net/net.xr").read_text(encoding="utf-8")
+    return "import runtime\nimport time\n" + program + shipped[shipped.index("import time\n") + len("import time\n"):]
+
+
 def main():
     xray, root = (Path(arg).resolve() for arg in sys.argv[1:])
     with TemporaryDirectory(prefix="xray-net-connect-") as temp, socket.socket() as listener:
         workspace = Path(temp)
         stdlib = workspace / "stdlib"
         shutil.copytree(root / "stdlib", stdlib)
-        # Preserve the canonical owner and generated declarations. The public
-        # Net module still uses operations beyond the connect slice.
-        (stdlib / "net/net.xr").write_text(
-            "import runtime\n"
-            "export final class NetConn {\n"
-            "    private const _storage: __NetConnStorage\n"
-            "    init(storage: __NetConnStorage) { this._storage = storage }\n"
-            "}\n"
-            "export final class NetListener {\n"
-            "    private const _storage: __NetListenerStorage\n"
-            "    init(storage: __NetListenerStorage) { this._storage = storage }\n"
-            "}\n"
+        (stdlib / "net/net.xr").write_text(shipped_net(root,
             "export fn attempt(addr: string, port: i64, deadline: i64) -> i64 {\n"
             "    const socket = __connectFd(addr, port, deadline)\n"
             "    return __connLastCode(socket)\n"
             "}\n"
-            "fn closeMoved(conn: move NetConn) { __closeConn(conn) }\n"
+            "fn closeMoved(conn: move NetConn) { conn._close() }\n"
             "export fn closeWhileHeld(port: i64, deadline: i64) {\n"
             "    const storage = __connectFd(\"127.0.0.1\", port, deadline)\n"
             "    var conn = NetConn(storage)\n"
             "    const alias = conn\n"
             "    print(__connLastCode(storage))\n"
             "    print(runtime.liveHandles())\n"
-            "    __closeConn(alias)\n"
+            "    alias._close()\n"
             "    print(runtime.liveHandles())\n"
             "    closeMoved(move conn)\n"
             "    print(runtime.liveHandles())\n"
@@ -71,20 +66,20 @@ def main():
             "    print(storage != null)\n"
             "    const listener = NetListener(storage!)\n"
             "    const alias = listener\n"
-            "    const port = __listenerPort(alias)\n"
+            "    const port = alias._port()\n"
             "    print(port > 0 && port <= 65535)\n"
             "    print(runtime.liveHandles())\n"
             "    print(__listenFd(port, 8, true) == null)\n"
             "    const address = ipv6 != 0 ? \"::1\" : \"127.0.0.1\"\n"
             "    const peer = __connectFd(address, port, deadline)\n"
             "    print(__connLastCode(peer))\n"
-            "    __closeConn(NetConn(peer))\n"
-            "    __closeListener(listener)\n"
-            "    print(__listenerPort(alias) == port)\n"
+            "    NetConn(peer)._close()\n"
+            "    listener._close()\n"
+            "    print(alias._port() == port)\n"
             "    print(runtime.liveHandles())\n"
-            "    __closeListener(alias)\n"
+            "    alias._close()\n"
             "    print(runtime.liveHandles())\n"
-            "}\n", encoding="utf-8", newline="\n")
+            "}\n"), encoding="utf-8", newline="\n")
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         listener.settimeout(5)

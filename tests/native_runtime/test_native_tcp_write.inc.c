@@ -86,11 +86,9 @@ static XrtTaskStep resume_write_peer(void *context, XrtTaskResult wake) {
     if (!atomic_load_explicit(&probe->parked, memory_order_acquire) ||
         (probe->read_side && !atomic_load_explicit(&probe->read_side->armed,memory_order_acquire))) return pending;
     if (probe->mode == WRITE_SHUT || probe->mode == WRITE_SHUT_BOTH) {
-        bool changed = false;
-        CHECK(xrt_connect_socket_shutdown(probe->connection,probe->plan,probe->mode == WRITE_SHUT ? 1 : 2,&changed) ==
-            XRT_MANAGED_OK && changed);
+        CHECK(xrt_net_conn_shutdown(probe->connection, probe->mode == WRITE_SHUT ? 1 : 2, 1));
     } else if (probe->mode == WRITE_CLOSE) {
-        CHECK(xrt_connect_socket_close(probe->connection, probe->plan) == XRT_MANAGED_OK);
+        xrt_net_conn_close(probe->connection, 1);
     } else if (probe->mode == WRITE_CANCEL) {
         CHECK(xrt_sched_cancel(xrt_execution_tasks(), probe->task, 1) == XRT_MANAGED_OK);
     } else {
@@ -161,9 +159,7 @@ static void write_tcp_loopback(void *context) {
     check_empty_tcp_write(probe, poller, XR_NETERR_NONE);
     const bool shutdown_test = probe->mode == WRITE_SHUT || probe->mode == WRITE_SHUT_BOTH;
     const uint64_t now = xr_time_monotonic_ms(), due = shutdown_test ? 0 : now + (probe->mode == WRITE_EXPIRE ? 500 : 5000);
-    bool changed = false;
-    CHECK(xrt_connect_socket_set_deadline(probe->connection, probe->plan, (int64_t)due, 1, &changed) ==
-        XRT_MANAGED_OK && changed);
+    CHECK(xrt_net_conn_set_deadline(probe->connection, (int64_t)due, 1, 1));
     CHECK(xrt_tcp_write_begin(&probe->operation, poller, probe->connection, probe->plan, probe->length,
         shutdown_test ? 0 : now + 8000) == XRT_MANAGED_OK);
     XrtTcpWrite *other = NULL;
@@ -198,10 +194,9 @@ static void write_tcp_loopback(void *context) {
         XR_NETERR_CANCELLED, XR_NETERR_RESET, XR_NETERR_CLOSED, XR_NETERR_CLOSED};
     int64_t code = -1;
     CHECK(probe->result.code == expected[probe->mode]);
-    CHECK(xrt_connect_socket_last_code(probe->connection, probe->plan, &code) == XRT_MANAGED_OK &&
-        code == expected[probe->mode]);
-    int64_t raw = -1;
-    CHECK(xrt_connect_socket_last_errno(probe->connection, probe->plan, &raw) == XRT_MANAGED_OK);
+    code = xrt_net_conn_last_code(probe->connection, 1);
+    CHECK(code == expected[probe->mode]);
+    int64_t raw = xrt_net_conn_last_errno(probe->connection, 1);
     CHECK(probe->mode == WRITE_RESET ? raw != 0 && raw == probe->result.error : raw == 0);
     CHECK(ready.kind == (probe->mode == WRITE_CANCEL ? XRT_TASK_CANCELLED : XRT_TASK_VALUE));
     if (probe->mode == WRITE_DRAIN) {
@@ -247,11 +242,11 @@ static void write_tcp_loopback(void *context) {
         XrtTcpWriteResult settled = {0};
         CHECK(xrt_tcp_write_begin(&probe->operation, poller, probe->connection, probe->plan, 1, 0) == XRT_MANAGED_OK);
         CHECK(!xrt_tcp_write_step(probe->operation, probe->bytes, 1, (XrtTaskResult){0}, 1));
-        CHECK(xrt_connect_socket_close(probe->connection, probe->plan) == XRT_MANAGED_OK);
+        xrt_net_conn_close(probe->connection, 1);
         CHECK(xrt_tcp_write_finish(&probe->operation, &settled) == XRT_MANAGED_OK &&
             settled.written == 1 && settled.code == XR_NETERR_NONE);
-        CHECK(xrt_connect_socket_last_code(probe->connection, probe->plan, &code) == XRT_MANAGED_OK &&
-            code == XR_NETERR_CLOSED);
+        code = xrt_net_conn_last_code(probe->connection, 1);
+        CHECK(code == XR_NETERR_CLOSED);
     }
     if (probe->mode == WRITE_RESET) {
         /* Exercise a second send after the reset is consumed. POSIX can now
@@ -261,10 +256,10 @@ static void write_tcp_loopback(void *context) {
         CHECK(!xrt_tcp_write_step(probe->operation, probe->bytes, 1, (XrtTaskResult){0}, 1));
         CHECK(xrt_tcp_write_finish(&probe->operation, &broken) == XRT_MANAGED_OK &&
             !broken.written && broken.code != XR_NETERR_NONE);
-        CHECK(xrt_connect_socket_last_errno(probe->connection, probe->plan, &raw) == XRT_MANAGED_OK &&
-            raw != 0 && raw == broken.error);
+        raw = xrt_net_conn_last_errno(probe->connection, 1);
+        CHECK(raw != 0 && raw == broken.error);
     }
-    CHECK(xrt_connect_socket_close(probe->connection, probe->plan) == XRT_MANAGED_OK);
+    xrt_net_conn_close(probe->connection, 1);
     CHECK(!socket_is_open(probe->descriptor) && !xrt_billing_finalizer_count(scheduler->billing));
     if (probe->peer != XR_INVALID_SOCKET) CHECK(xr_closesocket(probe->peer) == 0);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);

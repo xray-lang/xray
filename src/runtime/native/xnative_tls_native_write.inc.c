@@ -46,9 +46,8 @@ static XrtManagedStatus native_tls_write_begin(XrtNativeStreamWriteWait *wait, c
 XR_FUNC XrtManagedStatus xrt_net_stream_write_begin(XrtNativeStreamWriteWait *wait,
     const XrtNativeTcpWriteCall *call, const XrtValuePlan *plan, uint32_t source) {
     XRT_PROVEN(wait && !wait->request && !wait->ready && call, "a stream write starts with an empty wait");
-    bool secure = false;
-    XrtManagedStatus status = xrt_connect_socket_is_tls(call->connection, plan, &secure);
-    if (status != XRT_MANAGED_OK) return status;
+    const bool secure = xrt_net_conn_is_tls(call->connection, source);
+    XrtManagedStatus status;
     /* The plain provider checks the transport again under its own lock. */
     if (secure) status = native_tls_write_begin(wait, call, plan, source);
     else {

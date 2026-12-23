@@ -1,55 +1,35 @@
-import runtime
-import time
-
-export final class NetConn {
-    private const _storage: __NetConnStorage
-    init(storage: __NetConnStorage) { this._storage = storage }
-}
-export final class NetListener {
-    private const _storage: __NetListenerStorage
-    init(storage: __NetListenerStorage) { this._storage = storage }
-}
-
-fn socketDescriptor(handle: NetConn | NetListener) -> i64 {
-    if (handle is NetConn) {
-        return __connFd(handle)
-    } else {
-        return __listenerFd(handle)
-    }
-}
-
 export fn exercise(address: string, force: i64) {
     const listener = NetListener(__listenFd(0, 8, force != 0)!)
-    assert(__listenerLastCode(listener) == 0)
-    const port = __listenerPort(listener)
-    assert(socketDescriptor(listener) >= 0)
+    assert(listener._lastCode() == 0)
+    const port = listener._port()
+    assert(fd(listener) >= 0)
     print(port > 0)
-    print(!__setAcceptDeadline(listener, -1))
-    print(__setAcceptDeadline(listener, time.monotonic() + 40))
+    print(!listener._setDeadline(-1))
+    print(listener._setDeadline(time.monotonic() + 40))
     print(__accept(listener) == null)
-    assert(__listenerLastCode(listener) == 1)
-    print(__setAcceptDeadline(listener, 0))
-    assert(__listenerLastCode(listener) == 1)
+    assert(listener._lastCode() == 1)
+    print(listener._setDeadline(0))
+    assert(listener._lastCode() == 1)
     const client = __connectFd(address, port, time.monotonic() + 2000)
     print(__connLastCode(client))
     const accepted = __accept(listener)
     print(accepted != null)
-    assert(__listenerLastCode(listener) == 0)
+    assert(listener._lastCode() == 0)
     print(runtime.liveHandles())
     const acceptedConn = NetConn(accepted!)
     const clientConn = NetConn(client)
-    const acceptedFd = socketDescriptor(acceptedConn)
-    const clientFd = socketDescriptor(clientConn)
+    const acceptedFd = fd(acceptedConn)
+    const clientFd = fd(clientConn)
     assert(acceptedFd >= 0 && clientFd >= 0 && acceptedFd != clientFd)
-    __closeConn(acceptedConn)
-    assert(socketDescriptor(acceptedConn) == -1 && socketDescriptor(clientConn) == clientFd)
-    __closeConn(clientConn)
-    __closeListener(listener)
-    assert(socketDescriptor(clientConn) == -1 && socketDescriptor(listener) == -1)
-    assert(__listenerLastCode(listener) == 0)
+    acceptedConn._close()
+    assert(fd(acceptedConn) == -1 && fd(clientConn) == clientFd)
+    clientConn._close()
+    listener._close()
+    assert(fd(clientConn) == -1 && fd(listener) == -1)
+    assert(listener._lastCode() == 0)
     print(__accept(listener) == null)
-    assert(__listenerLastCode(listener) == 2)
-    print(!__setAcceptDeadline(listener, 0))
+    assert(listener._lastCode() == 2)
+    print(!listener._setDeadline(0))
     print(runtime.liveHandles())
 }
 
@@ -57,10 +37,10 @@ fn waiting(ready: Atomic<i64>) -> i64 {
     const storage = __listenFd(0, 8, true)
     const listener = NetListener(storage!)
     print(runtime.liveHandles())
-    ready.store(__listenerPort(listener))
+    ready.store(listener._port())
     const accepted = __accept(listener)
     print(99)
-    __closeListener(listener)
+    listener._close()
     return accepted == null ? 1 : 0
 }
 
@@ -69,7 +49,7 @@ fn rebind(port: i64) -> i64 {
     while (time.monotonic() < timeout) {
         const reopened = __listenFd(port, 8, true)
         if (reopened != null) {
-            __closeListener(NetListener(reopened!))
+            NetListener(reopened!)._close()
             return 1
         }
         time.sleep(1)
@@ -96,9 +76,9 @@ fn completed() -> i64 { return 37 }
 fn borrowAcrossAccept(other: Task<i64>) -> i64 {
     const storage = __listenFd(0, 8, true)
     const listener = NetListener(storage!)
-    __setAcceptDeadline(listener, time.monotonic() + 40)
+    listener._setDeadline(time.monotonic() + 40)
     const accepted = __accept(listener)
-    __closeListener(listener)
+    listener._close()
     if (accepted != null) { return -1 }
     return await other
 }

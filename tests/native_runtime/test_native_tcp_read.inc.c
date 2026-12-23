@@ -57,13 +57,11 @@ static XrtTaskStep resume_read_control(void *context, XrtTaskResult wake) {
             .drop_frame=drop_read_control,.wait_source=1};
     switch (probe->mode) {
     case READ_LOCAL_SHUT: {
-        bool changed = false;
-        CHECK(xrt_connect_socket_shutdown(probe->connection,probe->plan,0,&changed) == XRT_MANAGED_OK && changed);
+        CHECK(xrt_net_conn_shutdown(probe->connection, 0, 1));
         break;
     }
     case READ_HALF_CLOSE: {
-        bool shut_down = false;
-        CHECK(xrt_connect_socket_shutdown(probe->connection, probe->plan, 1, &shut_down) == XRT_MANAGED_OK && shut_down);
+        CHECK(xrt_net_conn_shutdown(probe->connection, 1, 1));
         uint8_t byte;
         CHECK(xr_socket_recv(probe->peer, &byte, sizeof(byte)) == 0);
         CHECK(xr_socket_send(probe->peer, read_payload, sizeof(read_payload)) == sizeof(read_payload));
@@ -78,7 +76,7 @@ static XrtTaskStep resume_read_control(void *context, XrtTaskResult wake) {
         CHECK(xrt_sched_cancel(xrt_execution_tasks(), probe->consumer, 1) == XRT_MANAGED_OK);
         break;
     case READ_CLOSE:
-        CHECK(xrt_connect_socket_close(probe->connection, probe->plan) == XRT_MANAGED_OK);
+        xrt_net_conn_close(probe->connection, 1);
         CHECK(socket_is_open(probe->descriptor) && xrt_billing_finalizer_count(xrt_execution_tasks()->billing) == 1);
         break;
     case READ_RESET: {
@@ -138,7 +136,7 @@ static void read_tcp_loopback(void *context) {
     CHECK(xrt_net_poller_for_execution(scheduler, billing, &poller) == XRT_MANAGED_OK);
     if (probe->mode == READ_INTO) {
         check_native_read_into(probe->connection, plan, publish_into_tcp_peer, probe);
-        CHECK(xrt_connect_socket_close(probe->connection, plan) == XRT_MANAGED_OK);
+        xrt_net_conn_close(probe->connection, 1);
         CHECK(!xrt_billing_finalizer_count(billing) && !socket_is_open(probe->descriptor));
         CHECK(xr_closesocket(probe->peer) == 0);
         CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
@@ -182,9 +180,8 @@ static void read_tcp_loopback(void *context) {
     CHECK(xrt_tcp_read_finish(&conflict, &refused_read) == XRT_MANAGED_OK && !conflict);
     CHECK(refused_read.outcome == XRT_TCP_READ_INVALID && !refused_read.count &&
         !memcmp(probe->bytes, read_sentinel, sizeof(probe->bytes)));
-    int64_t refused_code = -1;
-    CHECK(xrt_connect_socket_last_code(probe->connection, plan, &refused_code) == XRT_MANAGED_OK &&
-        refused_code == XR_NETERR_INVALID);
+    int64_t refused_code = xrt_net_conn_last_code(probe->connection, 1);
+    CHECK(refused_code == XR_NETERR_INVALID);
     CHECK(xrt_connect_upgrade_begin(probe->connection, plan, &upgrade) == XRT_MANAGED_CLOSED);
     CHECK(!xrt_connect_socket_borrow(probe->connection, plan, &borrowed));
     if (probe->mode == READ_DATA) {
@@ -216,8 +213,8 @@ static void read_tcp_loopback(void *context) {
     const int64_t expected_code[] = {0, 1, 9, 2, 3, 0, 2};
     int64_t code = -1;
     CHECK(probe->result.outcome == expected[probe->mode]);
-    CHECK(xrt_connect_socket_last_code(probe->connection, plan, &code) == XRT_MANAGED_OK &&
-        code == expected_code[probe->mode]);
+    code = xrt_net_conn_last_code(probe->connection, 1);
+    CHECK(code == expected_code[probe->mode]);
     CHECK(ready.kind == (probe->mode == READ_CANCEL ? XRT_TASK_CANCELLED : XRT_TASK_VALUE));
     if (probe->mode == READ_CANCEL) CHECK(ready.source_id == 1 && probe->result.cancellation.source_id == 1);
     if (probe->mode == READ_DEADLINE) CHECK(xr_time_monotonic_ms() >= deadline);
@@ -245,10 +242,11 @@ static void read_tcp_loopback(void *context) {
         /* EOF has settled, but its result has not left the pending read. */
         CHECK(xrt_tcp_read_begin(&probe->operation, poller, probe->connection, plan, 0) == XRT_MANAGED_OK);
         CHECK(!xrt_tcp_read_step(probe->operation, probe->bytes, sizeof(probe->bytes), (XrtTaskResult){0}, 1));
-        CHECK(xrt_connect_socket_close(probe->connection, plan) == XRT_MANAGED_OK);
+        xrt_net_conn_close(probe->connection, 1);
         CHECK(xrt_tcp_read_finish(&probe->operation, &probe->result) == XRT_MANAGED_OK);
         CHECK(probe->result.outcome == XRT_TCP_READ_EOF && !probe->result.count);
-        CHECK(xrt_connect_socket_last_code(probe->connection, plan, &code) == XRT_MANAGED_OK && code == 2);
+        code = xrt_net_conn_last_code(probe->connection, 1);
+        CHECK(code == 2);
     }
     if (probe->mode == READ_LOCAL_SHUT) {
         CHECK(xrt_tcp_read_begin(&probe->operation,poller,probe->connection,plan,0) == XRT_MANAGED_OK);
@@ -269,7 +267,7 @@ static void read_tcp_loopback(void *context) {
         CHECK(upgrade_after_read.descriptor == probe->descriptor && xrt_billing_finalizer_count(billing) == 1);
         xrt_connect_upgrade_drop(&upgrade_after_read);
     }
-    CHECK(xrt_connect_socket_close(probe->connection, plan) == XRT_MANAGED_OK);
+    xrt_net_conn_close(probe->connection, 1);
     CHECK(!xrt_billing_finalizer_count(billing) && !socket_is_open(probe->descriptor));
     if (probe->peer != XR_INVALID_SOCKET) CHECK(xr_closesocket(probe->peer) == 0);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);

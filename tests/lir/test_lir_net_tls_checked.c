@@ -61,12 +61,6 @@ static void reject_forged_leaf(const XrXirModule *module, uint32_t leaf, const c
         parameters[1] = xr_xir_cell_element(module->types, parameters[1]);
         CHECK(xir_native_callable_verify(&forged, leaf) == XR_XIR_BAD_TYPE);
     }
-    if (identities[leaf].native_callable == XR_NATIVE_CALLABLE_NET_UDP_BIND ||
-        identities[leaf].native_callable == XR_NATIVE_CALLABLE_NET_UDP_MULTICAST_BIND) {
-        functions[leaf] = module->functions[leaf];
-        functions[leaf].result = XR_XIR_I64;
-        CHECK(xir_native_callable_verify(&forged, leaf) == XR_XIR_BAD_TYPE);
-    }
     if (xir_net_tls_context_create(identities[leaf].native_callable)) {
         functions[leaf] = module->functions[leaf];
         functions[leaf].result = xr_xir_nullable_element(module->types, functions[leaf].result);
@@ -83,33 +77,18 @@ static void reject_forged_leaf(const XrXirModule *module, uint32_t leaf, const c
 static void verify_checked(const XrXirArtifact *artifact) {
     const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
     CHECK(module && module->declarations);
-    uint32_t leaf = UINT32_MAX, wrapper = UINT32_MAX, code = UINT32_MAX, listener_code = UINT32_MAX;
+    uint32_t leaf = UINT32_MAX, wrapper = UINT32_MAX;
     uint32_t stream_read = UINT32_MAX, read_into = UINT32_MAX, protocol = UINT32_MAX;
-    uint32_t tcp_write = UINT32_MAX, stream_write = UINT32_MAX, shutdown = UINT32_MAX;
+    uint32_t tcp_write = UINT32_MAX, stream_write = UINT32_MAX;
     XrXirEffects *effects = NULL;
     CHECK(xr_xir_compile_effects_analyze(artifact, &effects) == XR_XIR_OK);
     unsigned context_leaves = 0;
-    uint32_t raw_errno[] = {UINT32_MAX, UINT32_MAX}, udp_bind = UINT32_MAX, multicast_bind = UINT32_MAX;
     for (uint32_t i = 0; i < module->function_count; ++i) {
         const XrXirFunctionIdentity *identity = &module->declarations->functions[i];
         const XrXirFunction *function = &module->functions[i];
         if (identity->native_callable == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE) {
             CHECK(leaf == UINT32_MAX);
             leaf = i;
-        }
-        if (identity->native_callable == XR_NATIVE_CALLABLE_NET_CONN_IO_CODE) {
-            CHECK(code == UINT32_MAX);
-            code = i;
-        }
-        if (identity->native_callable == XR_NATIVE_CALLABLE_NET_LISTENER_LAST_CODE) {
-            CHECK(listener_code == UINT32_MAX);
-            listener_code = i;
-        }
-        if (identity->native_callable == XR_NATIVE_CALLABLE_NET_CONN_ERRNO ||
-            identity->native_callable == XR_NATIVE_CALLABLE_NET_LISTENER_ERRNO) {
-            bool listener = identity->native_callable == XR_NATIVE_CALLABLE_NET_LISTENER_ERRNO;
-            CHECK(raw_errno[listener] == UINT32_MAX);
-            raw_errno[listener] = i;
         }
         if (identity->native_callable == XR_NATIVE_CALLABLE_NET_STREAM_READ_OWNED) {
             CHECK(stream_read == UINT32_MAX);
@@ -131,18 +110,6 @@ static void verify_checked(const XrXirArtifact *artifact) {
             CHECK(stream_write == UINT32_MAX);
             stream_write = i;
         }
-        if (identity->native_callable == XR_NATIVE_CALLABLE_NET_CONN_SHUTDOWN) {
-            CHECK(shutdown == UINT32_MAX);
-            shutdown = i;
-        }
-        if (identity->native_callable == XR_NATIVE_CALLABLE_NET_UDP_BIND) {
-            CHECK(udp_bind == UINT32_MAX);
-            udp_bind = i;
-        }
-        if (identity->native_callable == XR_NATIVE_CALLABLE_NET_UDP_MULTICAST_BIND) {
-            CHECK(multicast_bind == UINT32_MAX);
-            multicast_bind = i;
-        }
         if (xir_net_tls_context_create(identity->native_callable) || xir_net_tls_context_handshake(identity->native_callable)) {
             const bool factory = xir_net_tls_context_create(identity->native_callable);
             CHECK(xir_native_callable_verify(module, i) == XR_XIR_OK);
@@ -162,32 +129,14 @@ static void verify_checked(const XrXirArtifact *artifact) {
             !memcmp(function->name, name, sizeof(name) - 1)) wrapper = i;
     }
     CHECK(context_leaves == 15);
-    CHECK(leaf != UINT32_MAX && wrapper != UINT32_MAX && code != UINT32_MAX && listener_code != UINT32_MAX &&
-        stream_read != UINT32_MAX && read_into != UINT32_MAX && protocol != UINT32_MAX && tcp_write != UINT32_MAX &&
-        stream_write != UINT32_MAX && shutdown != UINT32_MAX && udp_bind != UINT32_MAX && multicast_bind != UINT32_MAX);
+    CHECK(leaf != UINT32_MAX && wrapper != UINT32_MAX && stream_read != UINT32_MAX && read_into != UINT32_MAX &&
+        protocol != UINT32_MAX && tcp_write != UINT32_MAX && stream_write != UINT32_MAX);
     CHECK(xir_native_callable_verify(module, leaf) == XR_XIR_OK);
     const XrXirFunction *function = &module->functions[leaf];
     CHECK(function->parameter_count == 4 && function->result == XR_XIR_I64 && function->error_type == XR_XIR_NEVER);
     CHECK(xir_net_wrapper(module->types, function->parameters[0], false, false));
     CHECK(function->parameters[1] == XR_XIR_STRING && function->parameters[2] == XR_XIR_I64 &&
         xr_xir_array_element(module->types, function->parameters[3]) == XR_XIR_U8);
-    const XrXirFunction *code_function = &module->functions[code];
-    CHECK(xir_native_callable_verify(module, code) == XR_XIR_OK);
-    CHECK(code_function->parameter_count == 1 && code_function->result == XR_XIR_I64 &&
-        code_function->error_type == XR_XIR_NEVER);
-    CHECK(xir_net_wrapper(module->types, code_function->parameters[0], false, false));
-    const XrXirFunction *listener_function = &module->functions[listener_code];
-    CHECK(xir_native_callable_verify(module, listener_code) == XR_XIR_OK);
-    CHECK(listener_function->parameter_count == 1 && listener_function->result == XR_XIR_I64 &&
-        listener_function->error_type == XR_XIR_NEVER);
-    CHECK(xir_net_wrapper(module->types, listener_function->parameters[0], true, false));
-    for (unsigned l = 0; l < sizeof(raw_errno) / sizeof(*raw_errno); ++l) {
-        uint32_t id = raw_errno[l];
-        CHECK(id != UINT32_MAX && xir_native_callable_verify(module, id) == XR_XIR_OK);
-        const XrXirFunction *query = &module->functions[id];
-        CHECK(query->parameter_count == 1 && query->result == XR_XIR_I64 && query->error_type == XR_XIR_NEVER &&
-            xir_net_wrapper(module->types, query->parameters[0], l != 0, false));
-    }
     const XrXirFunction *stream_function = &module->functions[stream_read];
     CHECK(xir_native_callable_verify(module, stream_read) == XR_XIR_OK);
     CHECK(stream_function->parameter_count == 3 && stream_function->error_type == XR_XIR_NEVER &&
@@ -233,44 +182,13 @@ static void verify_checked(const XrXirArtifact *artifact) {
         CHECK(write.status == XR_XIR_OK && write.control.suspend == XR_XIR_EFFECT_MAY &&
             write.control.throws == XR_XIR_EFFECT_NONE);
     }
-    const XrXirFunction *shutdown_fn = &module->functions[shutdown];
-    CHECK(xir_native_callable_verify(module, shutdown) == XR_XIR_OK && shutdown_fn->parameter_count == 2 &&
-        shutdown_fn->result == XR_XIR_BOOL && shutdown_fn->error_type == XR_XIR_NEVER &&
-        xir_net_wrapper(module->types, shutdown_fn->parameters[0], false, false) && shutdown_fn->parameters[1] == XR_XIR_I64);
-    XrXirEffectFacts stop = xr_xir_effects_read(effects, shutdown);
-    CHECK(stop.status == XR_XIR_OK && stop.control.suspend == XR_XIR_EFFECT_NONE &&
-        stop.control.throws == XR_XIR_EFFECT_NONE);
-    const XrXirFunction *bind = &module->functions[udp_bind];
-    CHECK(xir_native_callable_verify(module, udp_bind) == XR_XIR_OK && bind->parameter_count == 2 &&
-        bind->parameters[0] == XR_XIR_I64 && bind->parameters[1] == XR_XIR_STRING &&
-        xr_xir_type_is_nullable(module->types, bind->result) &&
-        xir_native_nominal_identity(module->types, xr_xir_nullable_element(module->types, bind->result),
-            XR_NATIVE_DECLARATION_NET_CONN_STORAGE));
-    XrXirEffectFacts datagram = xr_xir_effects_read(effects, udp_bind);
-    CHECK(datagram.status == XR_XIR_OK && datagram.control.suspend == XR_XIR_EFFECT_NONE &&
-        datagram.control.throws == XR_XIR_EFFECT_NONE);
-    const XrXirFunction *multicast = &module->functions[multicast_bind];
-    CHECK(xir_native_callable_verify(module, multicast_bind) == XR_XIR_OK && multicast->parameter_count == 4 &&
-        multicast->parameters[0] == XR_XIR_STRING && multicast->parameters[1] == XR_XIR_I64 &&
-        multicast->parameters[2] == XR_XIR_I64 && multicast->parameters[3] == XR_XIR_BOOL &&
-        multicast->result == bind->result);
-    XrXirEffectFacts join = xr_xir_effects_read(effects, multicast_bind);
-    CHECK(join.status == XR_XIR_OK && join.control.suspend == XR_XIR_EFFECT_NONE &&
-        join.control.throws == XR_XIR_EFFECT_NONE);
     xr_xir_compile_effects_free(effects);
     reject_forged_leaf(module, leaf, "handshake");
-    reject_forged_leaf(module, code, "__connIoCodx");
-    reject_forged_leaf(module, listener_code, "__listenerLastCodx");
-    reject_forged_leaf(module, raw_errno[0], "__connLastErrnx");
-    reject_forged_leaf(module, raw_errno[1], "__listenerLastErrnx");
     reject_forged_leaf(module, stream_read, "__streamReadOwnex");
     reject_forged_leaf(module, read_into, "__readIntx");
     reject_forged_leaf(module, protocol, "__tlsNegotiatedProtocox");
     reject_forged_leaf(module, tcp_write, "__tcpWritx");
     reject_forged_leaf(module, stream_write, "__writeBytex");
-    reject_forged_leaf(module, shutdown, "__shutdownDirectiox");
-    reject_forged_leaf(module, udp_bind, "__udpBinx");
-    reject_forged_leaf(module, multicast_bind, "__udpMulticastBinx");
 }
 
 static void write_checked(XrXirCompileContext *context, const char *project, const char *entry,

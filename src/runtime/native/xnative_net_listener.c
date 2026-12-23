@@ -15,6 +15,8 @@
 #include "os/os_thread.h"
 #include "os/os_time.h"
 #include "shared/xnative_declaration.h"
+#include "xray_native_entries.h"
+#include "xray_native_values.h"
 #include "shared/xnet_error.h"
 #include <limits.h>
 
@@ -99,35 +101,38 @@ XR_FUNC bool xrt_listener_matches(const XrtManagedHeader *owner, const XrtValueP
     return listener_storage(plan) && xrt_class_backing_matches(owner, plan);
 }
 
-XR_FUNC XrtManagedStatus xrt_listener_close(XrtManagedHeader *owner, const XrtValuePlan *plan) {
-    XRT_PROVEN(xrt_listener_matches(owner, plan), "a listener closes through its own plan");
-    listener_close((XrtListener *)owner, false);
-    return XRT_MANAGED_OK;
+/* Every operation of the library borrows the listener it works on. */
+static XrtListener *listener_owner(const XrtManagedHeader *header) {
+    XRT_PROVEN(xrt_class_backing_storage(header, XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE),
+        "a listener operation takes a listener");
+    return (XrtListener *)header;
 }
 
-XR_FUNC XrtManagedStatus xrt_listener_fd(const XrtManagedHeader *header, const XrtValuePlan *plan, int64_t *descriptor) {
-    XRT_PROVEN(descriptor && xrt_listener_matches(header, plan), "a listener reports its descriptor through its own plan");
-    XrtListener *owner = (XrtListener *)header;
+XRAY_API void xrt_net_listener_close(const XrtManagedHeader *header, uint32_t source_id) {
+    (void)source_id;
+    listener_close(listener_owner(header), false);
+}
+
+XRAY_API int64_t xrt_net_listener_fd(const XrtManagedHeader *header, uint32_t source_id) {
+    (void)source_id;
+    XrtListener *owner = listener_owner(header);
     xr_mutex_lock(&owner->lock);
-    *descriptor = owner->closed ? -1 : (int64_t)owner->source.descriptor;
+    const int64_t descriptor = owner->closed ? -1 : (int64_t)owner->source.descriptor;
     xr_mutex_unlock(&owner->lock);
-    return XRT_MANAGED_OK;
+    return descriptor;
 }
 
-XR_FUNC XrtManagedStatus xrt_listener_port(const XrtManagedHeader *owner, const XrtValuePlan *plan, int64_t *port) {
-    XRT_PROVEN(port && xrt_listener_matches(owner, plan), "a listener reports its port through its own plan");
-    *port = ((const XrtListener *)owner)->port;
-    return XRT_MANAGED_OK;
+XRAY_API int64_t xrt_net_listener_port(const XrtManagedHeader *header, uint32_t source_id) {
+    (void)source_id;
+    return listener_owner(header)->port;
 }
 
-XR_FUNC XrtManagedStatus xrt_listener_last_result(const XrtManagedHeader *header, const XrtValuePlan *plan,
-    XrOsAcceptResult *output) {
-    XRT_PROVEN(output && xrt_listener_matches(header, plan), "a listener reports its last result through its own plan");
-    XrtListener *owner = (XrtListener *)header;
+XR_FUNC XrOsAcceptResult xrt_listener_last_result(const XrtManagedHeader *header) {
+    XrtListener *owner = listener_owner(header);
     xr_mutex_lock(&owner->lock);
-    *output = owner->last_result;
+    const XrOsAcceptResult result = owner->last_result;
     xr_mutex_unlock(&owner->lock);
-    return XRT_MANAGED_OK;
+    return result;
 }
 
 static XrNetErrorKind accept_result_code(XrOsAcceptResult result) {
@@ -148,22 +153,14 @@ static XrNetErrorKind accept_result_code(XrOsAcceptResult result) {
     }
 }
 
-XR_FUNC XrtManagedStatus xrt_listener_last_code(const XrtManagedHeader *header, const XrtValuePlan *plan,
-    int64_t *output) {
-    XRT_PROVEN(output, "a listener reports its error code to a result");
-    XrOsAcceptResult result;
-    XrtManagedStatus status = xrt_listener_last_result(header, plan, &result);
-    if (status == XRT_MANAGED_OK) *output = accept_result_code(result);
-    return status;
+XRAY_API int64_t xrt_net_listener_last_code(const XrtManagedHeader *header, uint32_t source_id) {
+    (void)source_id;
+    return accept_result_code(xrt_listener_last_result(header));
 }
 
-XR_FUNC XrtManagedStatus xrt_listener_last_errno(const XrtManagedHeader *header, const XrtValuePlan *plan,
-    int64_t *output) {
-    XRT_PROVEN(output, "a listener reports its OS error to a result");
-    XrOsAcceptResult result;
-    XrtManagedStatus status = xrt_listener_last_result(header, plan, &result);
-    if (status == XRT_MANAGED_OK) *output = result.error;
-    return status;
+XRAY_API int64_t xrt_net_listener_last_errno(const XrtManagedHeader *header, uint32_t source_id) {
+    (void)source_id;
+    return xrt_listener_last_result(header).error;
 }
 
 XR_FUNC XrtManagedStatus xrt_listener_deadline(XrtManagedHeader *header, const XrtValuePlan *plan, uint64_t *output) {
@@ -175,16 +172,14 @@ XR_FUNC XrtManagedStatus xrt_listener_deadline(XrtManagedHeader *header, const X
     return XRT_MANAGED_OK;
 }
 
-XR_FUNC XrtManagedStatus xrt_listener_set_deadline(XrtManagedHeader *header, const XrtValuePlan *plan,
-    int64_t deadline, bool *output) {
-    XRT_PROVEN(output && xrt_listener_matches(header, plan), "a listener takes its deadline through its own plan");
-    XrtListener *owner = (XrtListener *)header;
+XRAY_API bool xrt_net_listener_set_deadline(const XrtManagedHeader *header, int64_t deadline, uint32_t source_id) {
+    (void)source_id;
+    XrtListener *owner = listener_owner(header);
     xr_mutex_lock(&owner->lock);
-    bool set = !owner->closed && deadline >= 0;
+    const bool set = !owner->closed && deadline >= 0;
     if (set) owner->deadline_ms = (uint64_t)deadline;
     xr_mutex_unlock(&owner->lock);
-    *output = set;
-    return XRT_MANAGED_OK;
+    return set;
 }
 
 /* Opening is synchronous: a withdrawn host refuses it, and a cancelled task
@@ -240,6 +235,15 @@ XR_FUNC XrtManagedStatus xrt_listener_open(XrtBoundClass binding, XrtListenerOpt
     }
     xrt_managed_drop(owner);
     return status;
+}
+
+XRAY_API XrtManagedHeader *xrt_net_listen(XrtBoundClass made, int64_t port, int64_t backlog, bool force_ipv4,
+    uint32_t source_id) {
+    XrtManagedHeader *listener = NULL;
+    const XrtManagedStatus status = xrt_listener_open(made,
+        (XrtListenerOptions){.port=port, .backlog=backlog, .force_ipv4=force_ipv4}, &listener);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source_id);
+    return listener;
 }
 
 static bool accept_expired(const XrtListenerAccept *request) {

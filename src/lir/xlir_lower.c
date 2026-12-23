@@ -7255,79 +7255,35 @@ static bool lower_strict_utf8_body(Lower *c, uint32_t index) {
         lower_build(c, xr_lir_set_terminator(c->module, failure, &thrown));
 }
 
-static bool lower_net_storage_body(Lower *c, uint32_t index, uint32_t id) {
+/* Without the TLS library no connection negotiates a protocol. */
+static bool lower_net_protocol_body(Lower *c, uint32_t index) {
     const XrXirFunction *body = &c->source->functions[index];
     const XrXirTypeNode *wrapper = xr_xir_type_node(c->source->types, body->parameters[0]);
-    XrLirType storage = lower_type(c, wrapper->nominal.fields[0]);
-    XrLirType result_type = lower_type(c, body->result);
     XrLirFunction function = c->functions[index];
     XrLirBlock block = {0};
-    XrLirValue handle = {0}, operands[3] = {{0}}, result = {0};
-    XrLirOp op;
-    uint32_t operation_id = id;
-    uint32_t count = body->parameter_count;
-    switch (id) {
-    case XR_NATIVE_CALLABLE_NET_CONN_FD: case XR_NATIVE_CALLABLE_NET_LISTENER_FD: op = XR_LIR_NET_SOCKET_FD; break;
-    case XR_NATIVE_CALLABLE_NET_CONN_ERRNO: case XR_NATIVE_CALLABLE_NET_LISTENER_ERRNO: op = XR_LIR_NET_SOCKET_ERRNO; break;
-    case XR_NATIVE_CALLABLE_NET_UDP_PEER_HOST: op = XR_LIR_NET_UDP_PEER_HOST; break;
-    case XR_NATIVE_CALLABLE_NET_UDP_PEER_PORT: op = XR_LIR_NET_UDP_PEER_PORT; break;
-    case XR_NATIVE_CALLABLE_NET_LISTENER_PORT: op = XR_LIR_NET_LISTENER_PORT; break;
-    case XR_NATIVE_CALLABLE_NET_LISTENER_LAST_CODE: op = XR_LIR_NET_LISTENER_CODE; break;
-    case XR_NATIVE_CALLABLE_NET_CONN_CLOSE: op = XR_LIR_NET_CONN_CLOSE; break;
-    case XR_NATIVE_CALLABLE_NET_CONN_IS_TLS: op = XR_LIR_NET_CONN_IS_TLS; break;
-    case XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL:
+    XrLirValue handle = {0}, storage = {0}, result = {0};
+    XrLirInstruction project = {.op=XR_LIR_CLASS_FIELD,.type=lower_type(c, wrapper->nominal.fields[0]),
+        .operands=&handle,.operand_count=1};
 #ifdef XR_PRODUCT_NET_TLS
-        op = XR_LIR_NET_TLS_PROTOCOL;
+    XrLirInstruction call = {.op=XR_LIR_NET_TLS_PROTOCOL,.type=lower_type(c, body->result),
+        .operands=&storage,.operand_count=1,.bits=XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL};
 #else
-        op = XR_LIR_NULLABLE_NONE;
-        operation_id = 0;
-        count = 0;
+    XrLirInstruction call = {.op=XR_LIR_NULLABLE_NONE,.type=lower_type(c, body->result)};
 #endif
-        break;
-    case XR_NATIVE_CALLABLE_NET_CONN_IO_CODE:
-        /* After projection, this is the same authenticated storage read. */
-        op = XR_LIR_NET_CONN_CODE;
-        operation_id = XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE;
-        break;
-    case XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE: op = XR_LIR_NET_LISTENER_CLOSE; break;
-    case XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE: op = XR_LIR_NET_ACCEPT_DEADLINE; break;
-    case XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE: op = XR_LIR_NET_CONN_SET_DEADLINE; break;
-    case XR_NATIVE_CALLABLE_NET_CONN_SHUTDOWN: op = XR_LIR_NET_CONN_SHUTDOWN; break;
-    default: return false;
-    }
-    bool returns_value = result_type != XR_LIR_UNIT;
-    XrLirInstruction project = {.op=XR_LIR_CLASS_FIELD,.type=storage,.operands=&handle,.operand_count=1};
-    XrLirInstruction call = {.op=op,.type=result_type,.operands=count ? operands : NULL,.operand_count=count,
-        .bits=operation_id};
-    XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=operands,.operand_count=1};
-    XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,
-        .operands=returns_value ? &result : NULL,.operand_count=returns_value ? 1u : 0u};
-    if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
-        !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) ||
-        !lower_build(c, xr_lir_set_entry(c->module, function, block)) ||
-        !lower_build(c, xr_lir_function_parameter(c->module, function, 0, &handle))) return false;
-    for (uint32_t p = 1; p < body->parameter_count; ++p)
-        if (!lower_build(c, xr_lir_function_parameter(c->module, function, p, &operands[p]))) return false;
-    return lower_build(c, xr_lir_emit_value(c->module, block, &project, &operands[0])) &&
-        lower_build(c, returns_value ? xr_lir_emit_value(c->module, block, &call, &result) :
-            xr_lir_emit_effect(c->module, block, &call)) &&
-        (!xr_lir_internal_suspend_point(op) || lower_synthetic_status_projected(c, function, &block,
-            result_type, &result, call.source, &operands[0], 1)) &&
+    XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=&storage,.operand_count=1};
+    XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,.operands=&result,.operand_count=1};
+    return lower_build(c, xr_lir_define_function(c->module, function)) &&
+        lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) &&
+        lower_build(c, xr_lir_set_entry(c->module, function, block)) &&
+        lower_build(c, xr_lir_function_parameter(c->module, function, 0, &handle)) &&
+        lower_build(c, xr_lir_emit_value(c->module, block, &project, &storage)) &&
+        lower_build(c, xr_lir_emit_value(c->module, block, &call, &result)) &&
         lower_build(c, xr_lir_emit_effect(c->module, block, &drop)) &&
         lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
 
 static bool lower_net_body(Lower *c, uint32_t index, uint32_t id) {
-    if (id == XR_NATIVE_CALLABLE_NET_UDP_PEER_HOST || id == XR_NATIVE_CALLABLE_NET_UDP_PEER_PORT ||
-        id == XR_NATIVE_CALLABLE_NET_CONN_FD || id == XR_NATIVE_CALLABLE_NET_LISTENER_FD ||
-        id == XR_NATIVE_CALLABLE_NET_CONN_ERRNO || id == XR_NATIVE_CALLABLE_NET_LISTENER_ERRNO ||
-        id == XR_NATIVE_CALLABLE_NET_CONN_CLOSE || id == XR_NATIVE_CALLABLE_NET_LISTENER_PORT ||
-        id == XR_NATIVE_CALLABLE_NET_LISTENER_LAST_CODE ||
-        id == XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE || id == XR_NATIVE_CALLABLE_NET_CONN_IS_TLS ||
-        id == XR_NATIVE_CALLABLE_NET_CONN_IO_CODE ||
-        id == XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE || id == XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE ||
-        id == XR_NATIVE_CALLABLE_NET_CONN_SHUTDOWN || id == XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL)
-        return lower_net_storage_body(c, index, id);
+    if (id == XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL) return lower_net_protocol_body(c, index);
     XrLirFunction function = c->functions[index];
     XrLirBlock block = {0};
     XrLirValue operands[5] = {{0}}, result = {0};
@@ -7340,9 +7296,6 @@ static bool lower_net_body(Lower *c, uint32_t index, uint32_t id) {
         bits = lower_product_has_tls();
         break;
     case XR_NATIVE_CALLABLE_NET_CONNECT_FD: op = XR_LIR_NET_CONNECT; break;
-    case XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE: op = XR_LIR_NET_CONN_CODE; break;
-    case XR_NATIVE_CALLABLE_NET_LISTEN_FD: op = XR_LIR_NET_LISTEN; break;
-    case XR_NATIVE_CALLABLE_NET_UDP_BIND: op = XR_LIR_NET_UDP_BIND; break;
     case XR_NATIVE_CALLABLE_NET_TLS_SERVER_CONTEXT:
 #ifdef XR_PRODUCT_NET_TLS
         op = XR_LIR_NET_TLS_SERVER_CONTEXT;
@@ -7350,7 +7303,6 @@ static bool lower_net_body(Lower *c, uint32_t index, uint32_t id) {
 #else
         return lower_unsupported(c, "TLS context provider linkage");
 #endif
-    case XR_NATIVE_CALLABLE_NET_UDP_MULTICAST_BIND: op = XR_LIR_NET_UDP_MULTICAST_BIND; break;
     case XR_NATIVE_CALLABLE_NET_RESOLVE_ALL: op = XR_LIR_NET_RESOLVE; break;
     default: return lower_unsupported(c, "unregistered Net host leaf");
     }

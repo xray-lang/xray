@@ -61,23 +61,18 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
     def test_private_provider_inventory_keeps_source_denominator(self) -> None:
         data = inventory.build_inventory(ROOT)
         private = [row for row in data["items"] if row.get("internal")]
-        expected = {"mem": 19, "net": 37, "sys": 8}
+        expected = {"mem": 19, "net": 18, "sys": 8}
         self.assertEqual(sum(expected.values()), len(private))
         self.assertEqual(expected, {module: sum(row["namespace"] == module for row in private)
                                     for module in sorted(expected)})
         lines = (ROOT / "stdlib/defs/core.def").read_text(encoding="utf-8").splitlines()
-        net_symbols = {row["qualified"] for row in private if row["namespace"] == "net"}
-        self.assertIn("net.__connLastCode", net_symbols)
-        self.assertNotIn("net.__lastConnectCode", net_symbols)
         signatures = {
-            "net.__connIoCode": "(conn: NetConn): i64",
             "net.__tcpReadOwned": "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?",
             "net.__tlsReadOwned": "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?",
             "net.__streamReadOwned": "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?",
             "net.__readInto": "(conn: NetConn, buffer: ref Array<u8>, maxlen: i64): i64",
             "net.__tcpWrite": "(conn: NetConn, data: Array<u8>): i64",
             "net.__writeBytes": "(conn: NetConn, data: Array<u8>): i64",
-            "net.__shutdownDirection": "(conn: NetConn, direction: i64): bool",
         }
         for qualified, signature in signatures.items():
             with self.subTest(qualified=qualified):

@@ -7,26 +7,19 @@ import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 
-from test_lir_cli_net_connect import run_product
+from test_lir_cli_net_connect import run_product, shipped_net
 from test_lir_cli_net_tcp_read import confirm_binary, refuse
-from test_lir_cli_net_tcp_write import shipped_write
 
 
-MODULE = """import time
-
-export final class NetConn {
-    private const _storage: __NetConnStorage
-    init(storage: __NetConnStorage) { this._storage = storage }
-}
-
+MODULE = """
 export fn exchange(port: i64) {
     const deadline = time.monotonic() + 5000
     const conn = NetConn(__connectFd("127.0.0.1", port, deadline))
     const alias = conn
     print(writeBytes(conn, Array<u8>([110, 97, 116, 105, 118, 101])))
-    print(__shutdownDirection(conn, 17))
+    print(conn._shutdown(17))
     print(shutdownWrite(alias))
-    print(__connIoCode(conn))
+    print(conn._lastCode())
     print(writeBytes(conn, Array<u8>([32])))
     var bytes = Array<u8>()
     var chunk = __streamReadOwned(conn, 4, deadline)
@@ -36,19 +29,12 @@ export fn exchange(port: i64) {
     }
     print(len(bytes))
     for (byte in bytes) { print(byte) }
-    print(__connIoCode(conn))
-    __closeConn(conn)
+    print(conn._lastCode())
+    conn._close()
     print(shutdownWrite(alias))
-    print(__connIoCode(alias))
+    print(alias._lastCode())
 }
 """
-
-
-def shipped_shutdown(root):
-    source = (root / "stdlib/net/net.xr").read_text(encoding="utf-8")
-    constants = "\n".join(line for line in source.splitlines() if line.startswith("const _DIRECTION_"))
-    start, end = source.index("export fn shutdownRead("), source.index("export fn close(")
-    return constants + "\n\n" + source[start:end]
 
 
 def drive(xray, workspace, env, native):
@@ -94,15 +80,14 @@ def main():
         workspace = Path(temp).resolve()
         stdlib = workspace / "stdlib"
         shutil.copytree(root / "stdlib", stdlib)
-        (stdlib / "net/net.xr").write_text(MODULE + shipped_shutdown(root) + shipped_write(root),
-                                          encoding="utf-8", newline="\n")
+        (stdlib / "net/net.xr").write_text(shipped_net(root, MODULE), encoding="utf-8", newline="\n")
         env = dict(os.environ, XRAY_STDLIB_PATH=str(stdlib), NO_COLOR="1", XRAY_WORKERS="1")
         register = drive(xray, workspace, env, native=False)
         native = drive(xray, workspace, env, native=True)
         assert register == native
         print(f"TCP EOF then same-connection reply register/native: {register!r}", flush=True)
         source = workspace / "main.xr"
-        source.write_text("import net\nnet.__shutdownDirection(null, 1)\n", encoding="utf-8", newline="\n")
+        source.write_text("import net\nnet.__connShutdown(null, 1)\n", encoding="utf-8", newline="\n")
         refuse(xray, source, workspace, env, b"import requires an exported declaration")
 
 

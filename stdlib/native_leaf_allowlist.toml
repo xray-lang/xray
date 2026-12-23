@@ -329,26 +329,6 @@ deletion_trigger = "when Xray source can issue the accept(2) call itself and reg
 
 [[leaf]]
 module = "net"
-symbol = "__closeConn"
-class = "host_abi_leaf"
-abi = "close(2) (Win32 closesocket), preceded on the AOT side by shutdown(2) SHUT_RDWR; netpoll deregistration is epoll_ctl(2) EPOLL_CTL_DEL or kevent(2) EV_DELETE; on the VM a TLS connection first runs OpenSSL SSL_shutdown(3) and SSL_free(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "libc close plus readiness deregistration, plus OpenSSL for a TLS connection. Both engines call src/runtime/native/xnative_connect.inc.c xrt_connect_socket_close"
-deletion_trigger = "when the runtime offers a typed socket handle whose release Xray source can express, so the descriptor close, the netpoll deregistration and the TLS teardown stop having to happen together inside one C call"
-
-[[leaf]]
-module = "net"
-symbol = "__closeListener"
-class = "host_abi_leaf"
-abi = "close(2) (Win32 closesocket), preceded on the AOT side by shutdown(2) SHUT_RDWR; netpoll deregistration is epoll_ctl(2) EPOLL_CTL_DEL or kevent(2) EV_DELETE"
-ownership = "none"
-effect = "nothrow"
-provider = "libc close plus readiness deregistration. Both engines call src/runtime/native/xnative_net_listener.c xrt_listener_close"
-deletion_trigger = "when the runtime offers a typed listener handle whose release Xray source can express, so descriptor close and netpoll deregistration stop having to happen together inside one C call"
-
-[[leaf]]
-module = "net"
 symbol = "__connectFd"
 class = "host_abi_leaf"
 abi = "socket(2), fcntl(2) F_SETFL, setsockopt(2) TCP_NODELAY, non-blocking connect(2), then getsockopt(2) SO_ERROR for the verdict; the io_uring path uses IORING_OP_CONNECT and reads the verdict from the completion instead"
@@ -356,36 +336,6 @@ ownership = "fresh"
 effect = "suspends"
 provider = "kernel connect(2); the writability wait parks the task on the runtime's readiness poller. Both engines call src/runtime/native/xnative_connect.inc.c, which takes an address literal; net.xr resolves names first"
 deletion_trigger = "when Xray source can issue the connect(2) call itself and await writability through the netpoll; the SO_ERROR round trip is the connect verdict and cannot be split off first"
-
-[[leaf]]
-module = "net"
-symbol = "__connIsTLS"
-class = "runtime_leaf"
-abi = "none; reads the transport-kind field of a runtime-owned connection handle"
-ownership = "none"
-effect = "nothrow"
-provider = "the runtime's own socket record. Both engines call src/runtime/native/xnative_connect.inc.c xrt_connect_socket_is_tls"
-deletion_trigger = "when the connection handle representation is declared in Xray, so the TLS transport tag is an ordinary field read"
-
-[[leaf]]
-module = "net"
-symbol = "__connFd"
-class = "runtime_leaf"
-abi = "none; reads the descriptor field of a runtime-owned socket handle, answering -1 once the handle is closed"
-ownership = "none"
-effect = "nothrow"
-provider = "the runtime's own socket record. Both engines call src/runtime/native/xnative_connect.inc.c xrt_connect_socket_fd"
-deletion_trigger = "when the socket handle's representation is declared in Xray rather than owned by the runtime, so reading its descriptor is a field access instead of a native call"
-
-[[leaf]]
-module = "net"
-symbol = "__listenerFd"
-class = "runtime_leaf"
-abi = "none; reads the descriptor field of a runtime-owned listener handle, answering -1 once the handle is closed"
-ownership = "none"
-effect = "nothrow"
-provider = "the runtime's own listener record. Both engines call src/runtime/native/xnative_net_listener.c xrt_listener_fd"
-deletion_trigger = "when the listener handle's representation is declared in Xray rather than owned by the runtime, so reading its descriptor is a field access instead of a native call"
 
 [[leaf]]
 module = "net"
@@ -439,66 +389,6 @@ deletion_trigger = "never while OpenSSL owns TLS policy objects; this remains th
 
 [[leaf]]
 module = "net"
-symbol = "__connLastCode"
-class = "runtime_leaf"
-abi = "none; reads the portable XR_NETERR_* code cached on the handle by whichever call last failed"
-ownership = "none"
-effect = "nothrow"
-provider = "the Xray runtime's own connection-storage memory; the code is written by net_error_from_errno (VM) or xrt_net_error_from_errno (AOT), which normalise errno into one portable vocabulary"
-deletion_trigger = "when a failing net leaf returns its error code in its own result instead of leaving it on the handle for a second call to collect"
-
-[[leaf]]
-module = "net"
-symbol = "__listenerLastCode"
-class = "runtime_leaf"
-abi = "none; reads the portable XR_NETERR_* code cached on the listener by whichever call last failed"
-ownership = "none"
-effect = "nothrow"
-provider = "the Xray runtime's own listener-storage memory; the code is written by net_error_from_errno (VM) or xrt_net_error_from_errno (AOT), which normalise errno into one portable vocabulary"
-deletion_trigger = "when a failing listener leaf returns its error code in its own result instead of leaving it on the handle for a second call to collect"
-
-[[leaf]]
-module = "net"
-symbol = "__connLastErrno"
-class = "runtime_leaf"
-abi = "none; reads the errno snapshot cached on the handle at the point of failure, not the live errno"
-ownership = "none"
-effect = "nothrow"
-provider = "the runtime's own socket record. Both engines call src/runtime/native/xnative_connect.inc.c xrt_connect_socket_last_errno"
-deletion_trigger = "when a failing net leaf returns the platform errno in its own result, so it does not have to be snapshotted onto the handle for a later call"
-
-[[leaf]]
-module = "net"
-symbol = "__listenerLastErrno"
-class = "runtime_leaf"
-abi = "none; reads the errno snapshot cached on the listener at the point of failure, not the live errno"
-ownership = "none"
-effect = "nothrow"
-provider = "the runtime's own listener record. Both engines call src/runtime/native/xnative_net_listener.c xrt_listener_last_errno"
-deletion_trigger = "when a failing listener leaf returns the platform errno in its own result, so it does not have to be snapshotted onto the handle for a later call"
-
-[[leaf]]
-module = "net"
-symbol = "__listenFd"
-class = "host_abi_leaf"
-abi = "socket(2), setsockopt(2) SO_REUSEADDR, setsockopt(2) IPV6_V6ONLY=0 for dual stack, bind(2), listen(2), fcntl(2) F_SETFL, and getsockname(2) to read back a kernel-assigned port"
-ownership = "fresh"
-effect = "nothrow"
-provider = "kernel socket/bind/listen. Both engines call src/runtime/native/xnative_net_listener.c xrt_listener_open over src/os/os_net_listener.c"
-deletion_trigger = "when Xray source can issue the socket(2)/bind(2)/listen(2) sequence itself; the sequence is one atomic setup from the caller's point of view and cannot be usefully split first"
-
-[[leaf]]
-module = "net"
-symbol = "__listenerPort"
-class = "runtime_leaf"
-abi = "none; reads the bound-port field of a runtime-owned listener handle"
-ownership = "none"
-effect = "nothrow"
-provider = "the runtime's own listener record. Both engines call src/runtime/native/xnative_net_listener.c xrt_listener_port"
-deletion_trigger = "when the listener handle representation is declared in Xray, so the port cached after bind is an ordinary field read"
-
-[[leaf]]
-module = "net"
 symbol = "__readInto"
 class = "host_abi_leaf"
 abi = "read(2) (Win32 recv(2)) through the xr_socket_recv shim, or IORING_OP_RECV on the io_uring path; on the VM a TLS connection instead uses OpenSSL SSL_read(3) and SSL_get_error(3)"
@@ -516,36 +406,6 @@ ownership = "fresh"
 effect = "suspends"
 provider = "the platform resolver, getaddrinfo(3) in src/os/os_net_resolve.c, called on a blocking worker by src/runtime/native/xnative_task.c so the task parks"
 deletion_trigger = "when Xray source can issue the getaddrinfo(3) call itself, and the cache and the thread-pool offload are expressed once rather than existing on one backend only"
-
-[[leaf]]
-module = "net"
-symbol = "__setAcceptDeadline"
-class = "runtime_leaf"
-abi = "none; writes an absolute monotonic-millisecond field on the listener handle. It is not setsockopt(2) SO_RCVTIMEO"
-ownership = "none"
-effect = "nothrow"
-provider = "the Xray runtime's own object memory; the field is consumed by the netpoll timer wheel on the VM and by the select(2) timeval on AOT"
-deletion_trigger = "when the socket handle's representation is declared in Xray, so setting a deadline is a field assignment rather than a native call"
-
-[[leaf]]
-module = "net"
-symbol = "__setDeadlineDirection"
-class = "runtime_leaf"
-abi = "none; writes the selected read, write, or both deadline fields on the connection handle"
-ownership = "none"
-effect = "nothrow"
-provider = "the runtime's own socket record. Both engines call src/runtime/native/xnative_connect.inc.c xrt_connect_socket_set_deadline"
-deletion_trigger = "when the socket handle's representation is declared in Xray, so setting a deadline is a field assignment rather than a native call"
-
-[[leaf]]
-module = "net"
-symbol = "__shutdownDirection"
-class = "host_abi_leaf"
-abi = "shutdown(2) with SHUT_RD, SHUT_WR, or SHUT_RDWR selected by the primitive direction argument"
-ownership = "none"
-effect = "nothrow"
-provider = "kernel shutdown(2). Both engines call src/runtime/native/xnative_connect.inc.c xrt_connect_socket_shutdown, which records the error on the handle"
-deletion_trigger = "when Xray source can issue shutdown(2) itself; the public direction-specific API is already source-owned and this is the single remaining syscall boundary"
 
 [[leaf]]
 module = "net"
@@ -576,46 +436,6 @@ ownership = "none"
 effect = "suspends"
 provider = "the generic non-blocking NetConn TLS provider parameterized by an immutable TlsServerContext managed by Xray source; server ALPN selection follows the context's preference order"
 deletion_trigger = "never while OpenSSL owns server TLS handshakes; it remains the audited security-provider boundary"
-
-[[leaf]]
-module = "net"
-symbol = "__udpBind"
-class = "host_abi_leaf"
-abi = "socket(2) SOCK_DGRAM, inet_pton(3), bind(2) and fcntl(2) F_SETFL"
-ownership = "fresh"
-effect = "nothrow"
-provider = "kernel socket/bind. Both engines call src/runtime/native/xnative_connect.inc.c xrt_net_udp_bind"
-deletion_trigger = "when Xray source can issue the socket(2)/bind(2) pair itself; the setup is atomic from the caller's point of view and has no smaller form"
-
-[[leaf]]
-module = "net"
-symbol = "__udpMulticastBind"
-class = "host_abi_leaf"
-abi = "socket(2) AF_INET/SOCK_DGRAM, bind(2), setsockopt(2) IP_ADD_MEMBERSHIP / IP_MULTICAST_TTL / IP_MULTICAST_LOOP"
-ownership = "fresh"
-effect = "nothrow"
-provider = "kernel multicast socket setup. Both engines call src/runtime/native/xnative_connect.inc.c xrt_net_udp_multicast_bind; net.xr owns IPv4 multicast address validation and option ranges"
-deletion_trigger = "when Xray source can issue the multicast socket setup calls itself; the leaf is generic net host ABI and contains no cluster protocol policy"
-
-[[leaf]]
-module = "net"
-symbol = "__udpFromHost"
-class = "runtime_leaf"
-abi = "none; reads the sender-address string cached on the handle. The inet_ntop(3) that formatted it ran inside net.__udpRecvInto, not here"
-ownership = "fresh"
-effect = "nothrow"
-provider = "the Xray runtime's own object memory; the VM interns the string, AOT copies it into a fresh allocation"
-deletion_trigger = "when net.__udpRecvInto returns the sender address in its own result, so it does not have to be parked on the handle for a second call to collect"
-
-[[leaf]]
-module = "net"
-symbol = "__udpFromPort"
-class = "runtime_leaf"
-abi = "none; reads the sender-port field on the handle. The ntohs(3) that produced it ran inside net.__udpRecvInto, not here"
-ownership = "none"
-effect = "nothrow"
-provider = "the runtime's own socket record. Both engines call src/runtime/native/xnative_connect.inc.c xrt_connect_socket_udp_peer"
-deletion_trigger = "when net.__udpRecvInto returns the sender port in its own result, so it does not have to be parked on the handle for a second call to collect"
 
 [[leaf]]
 module = "net"
@@ -738,16 +558,6 @@ deletion_trigger = "when a thread-local value is an ordinary language feature, s
 # ============================================================================
 #
 # Both engines call the same runtime function for every leaf of this module.
-
-[[leaf]]
-module = "net"
-symbol = "__connIoCode"
-class = "runtime_leaf"
-abi = "none; reads the portable error code recorded on the handle at the point of failure"
-ownership = "none"
-effect = "nothrow"
-provider = "the runtime's own socket record. Both engines call src/runtime/native/xnative_connect.inc.c xrt_connect_socket_last_code"
-deletion_trigger = "when a failing net leaf returns its portable error code in its own result, so it does not have to be recorded on the handle for a later call"
 
 [[leaf]]
 module = "net"

@@ -175,12 +175,12 @@
     "origin": "entry"
   },
   "test_lir_cli_net_tls_checked/handshake": {
-    "diagnostic": ":6:5: TLS handshake provider linkage is not supported by LIR lowering yet",
+    "diagnostic": ":4:5: TLS handshake provider linkage is not supported by LIR lowering yet",
     "entry": "{work}/main.xr",
     "origin": "net/net.xr"
   },
   "test_lir_cli_net_tls_checked/read": {
-    "diagnostic": ":20:5: TLS read provider linkage is not supported by LIR lowering yet",
+    "diagnostic": ":18:5: TLS read provider linkage is not supported by LIR lowering yet",
     "entry": "{work}/main.xr",
     "origin": "net/net.xr"
   },

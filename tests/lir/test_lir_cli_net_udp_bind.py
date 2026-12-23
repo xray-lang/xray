@@ -7,7 +7,7 @@ import socket
 import sys
 from tempfile import TemporaryDirectory
 
-from test_lir_cli_net_connect import ipv6_loopback_available, run_product
+from test_lir_cli_net_connect import ipv6_loopback_available, run_product, shipped_net
 from test_lir_cli_net_tcp_read import confirm_binary
 
 
@@ -106,18 +106,6 @@ export fn sendDatagrams(port: i64, host: string) throws(NetError) {
 """
 
 
-def shipped_udp_module(root):
-    text = (root / "stdlib/net/net.xr").read_text(encoding="utf-8")
-    timeout = next(line for line in text.splitlines(keepends=True) if line.startswith("const _DEFAULT_TIMEOUT_MS:"))
-    identity = text[text.index("export enum NetError"):text.index("fn _classify")]
-    resolution = text[text.index("fn _orderResolvedAddresses("):text.index("export fn lookup(")]
-    wrappers = text[text.index("export fn close("):text.index("export fn negotiatedProtocol(")]
-    datagram = text[text.index("export fn udpBind("):]
-    start = text.index("export final class UdpFrom")
-    sender = text[start:text.index("\n}", start) + 2]
-    return "import runtime\nimport time\n" + timeout + identity + resolution + wrappers + sender + "\n" + datagram
-
-
 def confirm_sent_datagrams(receiver):
     payload, source = receiver.recvfrom(64)
     empty, empty_source = receiver.recvfrom(64)
@@ -141,9 +129,7 @@ def main():
         workspace = Path(temp).resolve()
         stdlib = workspace / "stdlib"
         shutil.copytree(root / "stdlib", stdlib)
-        # Keep the production wrappers and canonical authority while the rest of
-        # the public UDP module still requires its own provider leaves.
-        (stdlib / "net/net.xr").write_text(shipped_udp_module(root) + PROBE, encoding="utf-8", newline="\n")
+        (stdlib / "net/net.xr").write_text(shipped_net(root, PROBE), encoding="utf-8", newline="\n")
         program = workspace / "main.xr"
         receivers = [held]
         if ipv6_loopback_available():

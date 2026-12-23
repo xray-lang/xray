@@ -1340,51 +1340,6 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_socket_nullable_close(c, v->result);
         return true;
     }
-    if (v->op == XR_LIR_NET_LISTEN || v->op == XR_LIR_NET_UDP_BIND || v->op == XR_LIR_NET_UDP_MULTICAST_BIND) {
-        const bool multicast = v->op == XR_LIR_NET_UDP_MULTICAST_BIND;
-        const bool datagram = v->op != XR_LIR_NET_LISTEN;
-        const XrLirValueHome *home = &c->homes->values[v->result];
-        const XrtValueImageType *optional = &xr_lir_value_image_view(c->value_image)->types[home->type - 1];
-        XR_CHECK(optional->kind == XRT_VALUE_NULLABLE, "verified socket result has a nullable owner");
-        c_values_ensure(c, source);
-        c_nullable_home_open(c);
-        if (datagram) {
-            if (multicast) c_text(c, "xrt_native_net_udp_multicast_bind(&(XrtNativeUdpMulticastBindCall){.bind={");
-            else c_text(c, "xrt_native_net_udp_bind(&(XrtNativeUdpBindCall){");
-            c_format(c, ".image=&xrl_value_image, .result_type=%u, .port=", home->type);
-            c_value(c, v->operands[multicast ? 1 : 0]);
-            c_text(c, ", .address=(const struct XrtStringBacking *)");
-            c_value(c, v->operands[multicast ? 0 : 1]);
-            if (multicast) {
-                c_text(c, "}, .ttl=");
-                c_value(c, v->operands[2]);
-                c_text(c, ", .loopback=");
-                c_value(c, v->operands[3]);
-            }
-            c_format(c, "}, %u);\n", source);
-            c_socket_nullable_close(c, v->result);
-            return true;
-        }
-        c_format(c, "xrt_native_net_listen(&(XrtNativeListenerCall){.image=&xrl_value_image,"
-            " .result_type=%u, .port=", home->type);
-        c_value(c, v->operands[0]);
-        c_text(c, ", .backlog=");
-        c_value(c, v->operands[1]);
-        c_text(c, ", .force_ipv4=");
-        c_value(c, v->operands[2]);
-        c_format(c, "}, %u);\n", source);
-        c_socket_nullable_close(c, v->result);
-        return true;
-    }
-    if (v->op == XR_LIR_NET_UDP_PEER_HOST) {
-        c_values_ensure(c, source);
-        c_frame_home_store(c, c->homes->values[v->result].first_owner);
-        c_format(c, "xrt_native_net_udp_peer_host(&xrl_value_image, %u, ", c->homes->values[v->operands[0]].type);
-        c_value(c, v->operands[0]);
-        c_format(c, ", %u));\n", source);
-        c_socket_status(c);
-        return true;
-    }
     if (v->op == XR_LIR_NET_TLS_PROTOCOL) {
         c_values_ensure(c, source);
         c_nullable_home_open(c);
@@ -1393,52 +1348,6 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_value(c, v->operands[0]);
         c_format(c, ", %u);\n", source);
         c_socket_nullable_close(c, v->result);
-        return true;
-    }
-    if (v->op == XR_LIR_NET_CONN_CLOSE || v->op == XR_LIR_NET_LISTENER_CLOSE) {
-        const char *operation = v->op == XR_LIR_NET_CONN_CLOSE ? "xrt_native_net_conn_close" : "xrt_native_net_listener_close";
-        c_format(c, "    %s(&xrl_value_image, %u, ", operation,
-            c->homes->values[v->operands[0]].type);
-        c_value(c, v->operands[0]);
-        c_format(c, ", %u);\n", source);
-        c_socket_status(c);
-        return true;
-    }
-    if (v->op == XR_LIR_NET_UDP_PEER_PORT || v->op == XR_LIR_NET_CONN_CODE || v->op == XR_LIR_NET_LISTENER_PORT ||
-        v->op == XR_LIR_NET_LISTENER_CODE || v->op == XR_LIR_NET_CONN_IS_TLS ||
-        v->op == XR_LIR_NET_SOCKET_FD || v->op == XR_LIR_NET_SOCKET_ERRNO) {
-        const char *operation = "xrt_native_net_listener_port";
-        if (v->op == XR_LIR_NET_CONN_CODE) operation = "xrt_native_net_conn_last_code";
-        if (v->op == XR_LIR_NET_LISTENER_CODE) operation = "xrt_native_net_listener_last_code";
-        if (v->op == XR_LIR_NET_UDP_PEER_PORT) operation = "xrt_native_net_udp_peer_port";
-        if (v->op == XR_LIR_NET_CONN_IS_TLS) operation = "xrt_native_net_conn_is_tls";
-        if (v->op == XR_LIR_NET_SOCKET_FD)
-            operation = v->bits == XR_NATIVE_CALLABLE_NET_CONN_FD ?
-                "xrt_native_net_conn_fd" : "xrt_native_net_listener_fd";
-        if (v->op == XR_LIR_NET_SOCKET_ERRNO)
-            operation = v->bits == XR_NATIVE_CALLABLE_NET_CONN_ERRNO ?
-                "xrt_native_net_conn_last_errno" : "xrt_native_net_listener_last_errno";
-        c_format(c, "    v%" PRIu32 " = %s(&xrl_value_image, %u, ", v->result, operation,
-            c->homes->values[v->operands[0]].type);
-        c_value(c, v->operands[0]);
-        c_format(c, ", %u);\n", source);
-        if (xr_lir_internal_suspend_point(v->op)) c_socket_status(c);
-        return true;
-    }
-    if (v->op == XR_LIR_NET_ACCEPT_DEADLINE || v->op == XR_LIR_NET_CONN_SET_DEADLINE ||
-        v->op == XR_LIR_NET_CONN_SHUTDOWN) {
-        const char *operation = v->op == XR_LIR_NET_ACCEPT_DEADLINE ?
-            "xrt_native_net_accept_deadline" : v->op == XR_LIR_NET_CONN_SET_DEADLINE ?
-                "xrt_native_net_conn_set_deadline" : "xrt_native_net_conn_shutdown";
-        c_format(c, "    v%u = %s(&xrl_value_image, %u, ", v->result, operation,
-            c->homes->values[v->operands[0]].type);
-        c_value(c, v->operands[0]);
-        for (uint32_t p = 1; p < v->operand_count; ++p) {
-            c_text(c, ", ");
-            c_value(c, v->operands[p]);
-        }
-        c_format(c, ", %u);\n", source);
-        c_socket_status(c);
         return true;
     }
     if (v->op == XR_LIR_STRING_INDEX_OF) {

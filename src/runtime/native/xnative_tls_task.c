@@ -9,6 +9,7 @@
 #include "xnative_managed.h"
 #include "xnative_values.h"
 #include "xnative_task_record.h"
+#include "xray_native_entries.h"
 #include <string.h>
 
 static bool tls_poll_retain(void *context) {
@@ -152,8 +153,7 @@ XR_FUNC bool xrt_tls_handshake_task_request_close(XrtTlsHandshakeTask *task) {
     const bool accepted = !task->completed;
     if (accepted && !task->closing) {
         task->closing = true;
-        XR_CHECK(xrt_connect_socket_close(task->pending.upgrade.connection, task->connection_plan) == XRT_MANAGED_OK,
-            "the close request carries the authenticated handshake connection");
+        xrt_net_conn_close(task->pending.upgrade.connection, 0);
         xrt_net_ready_cancel(task->waiting);
     }
     xr_lock_release(&task->hold);
@@ -306,8 +306,7 @@ XR_FUNC void xrt_tls_read_task_request_close(XrtTlsReadTask *task) {
     XR_CHECK(task && task->connection, "request close through the live TLS operation");
     xr_lock_acquire(&task->hold);
     task->closing = true;
-    XR_CHECK(xrt_connect_socket_close(task->connection, task->plan) == XRT_MANAGED_OK,
-        "the close request carries the authenticated connection plan");
+    xrt_net_conn_close(task->connection, 0);
     if (task->completed) xrt_tls_stream_close_transport(task->stream);
     else xrt_net_ready_cancel(task->waiting);
     xr_lock_release(&task->hold);
@@ -339,8 +338,7 @@ XR_FUNC XrtManagedStatus xrt_tls_read_task_finish(XrtTlsReadTask *task, uint8_t 
 XR_FUNC void xrt_tls_read_task_drop(XrtTlsReadTask *task) {
     if (!task || !task->connection) return;
     if (task->waiting) {
-        XR_CHECK(xrt_connect_socket_close(task->connection, task->plan) == XRT_MANAGED_OK,
-            "an abandoned read revokes its authenticated connection");
+        xrt_net_conn_close(task->connection, 0);
         xrt_connect_secure_io_unwatch(task->connection, task->waiting);
         xrt_net_ready_abandon(&task->waiting);
     } else if (!task->completed) {

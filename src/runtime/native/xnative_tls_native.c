@@ -12,6 +12,7 @@
 #include "xnative_task_record.h"
 #include "xnative_values.h"
 #include "xray_native_values.h"
+#include "xray_native_entries.h"
 #include "base/xchecks.h"
 
 static const char *tls_policy_path(const XrtManagedHeader *owner) {
@@ -374,11 +375,9 @@ XRAY_API XrtManagedHeader *xrt_native_net_tls_read_finish(XrtNativeTlsReadWait *
 XR_FUNC XrtManagedStatus xrt_net_stream_read_begin_reserved(XrtNativeStreamReadWait *wait,
     const XrtNativeTcpReadCall *call, const XrtValuePlan *plan, XrtManagedHeader **provided, uint32_t source) {
     XRT_PROVEN(wait && !wait->request && !wait->ready && call, "a stream read starts with an empty wait");
-    bool secure = false;
-    XrtManagedStatus status = xrt_connect_socket_is_tls(call->connection, plan, &secure);
-    if (status != XRT_MANAGED_OK) return status;
+    XrtManagedStatus status;
     /* Invalid sizes complete without entering either transport. */
-    secure = secure && call->maximum > 0;
+    const bool secure = call->maximum > 0 && xrt_net_conn_is_tls(call->connection, source);
     /* The TCP acquire checks transport again under its lock. An upgrade
      * between this observation and acquire never exposes ciphertext as TCP. */
     if (secure) {

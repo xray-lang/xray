@@ -142,25 +142,22 @@ static void *write_deadlines(void *context) {
     DeadlineUpdate *update = context;
     atomic_store_explicit(&update->started, true, memory_order_release);
     for (int64_t deadline = 1; deadline <= 256; ++deadline) {
-        bool changed = false;
-        CHECK(xrt_connect_socket_set_deadline(update->socket, update->plan, deadline, 2, &changed) ==
-            XRT_MANAGED_OK && changed);
+        CHECK(xrt_net_conn_set_deadline(update->socket, deadline, 2, 1));
     }
     return NULL;
 }
 
 static void check_deadlines(XrtManagedHeader *socket, const XrtValuePlan *plan) {
     XrtConnectDeadlines snapshot = {.read_ms=1234,.write_ms=5678};
-    bool changed = false;
     CHECK(xrt_connect_socket_deadlines(socket, plan, &snapshot) == XRT_MANAGED_OK &&
         !snapshot.read_ms && !snapshot.write_ms);
-    CHECK(xrt_connect_socket_set_deadline(socket, plan, INT64_MAX, 0, &changed) == XRT_MANAGED_OK && changed);
-    CHECK(xrt_connect_socket_set_deadline(socket, plan, 42, 1, &changed) == XRT_MANAGED_OK && changed);
-    CHECK(xrt_connect_socket_set_deadline(socket, plan, -1, 2, &changed) == XRT_MANAGED_OK && !changed);
-    CHECK(xrt_connect_socket_set_deadline(socket, plan, 0, 3, &changed) == XRT_MANAGED_OK && !changed);
+    CHECK(xrt_net_conn_set_deadline(socket, INT64_MAX, 0, 1));
+    CHECK(xrt_net_conn_set_deadline(socket, 42, 1, 1));
+    CHECK(!xrt_net_conn_set_deadline(socket, -1, 2, 1));
+    CHECK(!xrt_net_conn_set_deadline(socket, 0, 3, 1));
     CHECK(xrt_connect_socket_deadlines(socket, plan, &snapshot) == XRT_MANAGED_OK &&
         snapshot.read_ms == INT64_MAX && snapshot.write_ms == 42);
-    CHECK(xrt_connect_socket_set_deadline(socket, plan, 0, 2, &changed) == XRT_MANAGED_OK && changed);
+    CHECK(xrt_net_conn_set_deadline(socket, 0, 2, 1));
 
     DeadlineUpdate update = {.socket=socket,.plan=plan};
     atomic_init(&update.started, false);
@@ -239,18 +236,17 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
             CHECK(xr_socket_send(fd, &probe->batch_index, sizeof(probe->batch_index)) == 1);
             if (probe->batch_index % 2 == 0) {
                 size_t finalizers = xrt_billing_finalizer_count(billing);
-                CHECK(finalizers && xrt_connect_socket_close(alias, probe->binding.plan) == XRT_MANAGED_OK);
+                CHECK(finalizers);
+                xrt_net_conn_close(alias, 1);
                 CHECK(!xrt_connect_socket_borrow(alias, probe->binding.plan, &fd));
                 if (!probe->batch_index) {
                     XrtConnectDeadlines unused = {.read_ms=1234,.write_ms=5678};
-                    bool changed = true;
-                    CHECK(xrt_connect_socket_set_deadline(alias, probe->binding.plan, 0, 2, &changed) ==
-                        XRT_MANAGED_OK && !changed);
+                    CHECK(!xrt_net_conn_set_deadline(alias, 0, 2, 1));
                     CHECK(xrt_connect_socket_deadlines(alias, probe->binding.plan, &unused) == XRT_MANAGED_CLOSED &&
                         unused.read_ms == 1234 && unused.write_ms == 5678);
                 }
                 CHECK(xrt_billing_finalizer_count(billing) == finalizers - 1);
-                CHECK(xrt_connect_socket_close(alias, probe->binding.plan) == XRT_MANAGED_OK);
+                xrt_net_conn_close(alias, 1);
                 CHECK(xrt_billing_finalizer_count(billing) == finalizers - 1);
             }
         } else {
@@ -267,7 +263,7 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
         xr_socket_t fd = XR_INVALID_SOCKET;
         CHECK(!xrt_connect_socket_borrow(owner, probe->binding.plan, &fd) &&
             status == (probe->mode == REFUSE ? XR_OS_CONNECT_REFUSED : XR_OS_CONNECT_TIMEOUT));
-        CHECK(xrt_connect_socket_close(owner, probe->binding.plan) == XRT_MANAGED_OK);
+        xrt_net_conn_close(owner, 1);
         CHECK(!xrt_billing_finalizer_count(billing));
     }
     return (XrtTaskStep){0};
@@ -419,9 +415,7 @@ int main(int argc, char **argv) {
             xrt_native_net_udp_receive_into_finish(&receive, &into, place, 1));
         REJECT_PROVEN("a datagram send finishes a woken wait", xrt_native_net_udp_send_finish(&send_wait, 1));
         REJECT_PROVEN("a readInto reservation starts empty", xrt_net_read_into_prepare(&into, place, 8));
-        REJECT_PROVEN("a listener reports its OS error to a result", xrt_listener_last_errno(NULL, NULL, NULL));
         REJECT_PROVEN("a poller lookup writes an empty output", xrt_net_poller_for_execution(NULL, NULL, NULL));
-        REJECT_PROVEN("a connection reports its descriptor through its own plan", xrt_connect_socket_fd(NULL, NULL, NULL));
         REJECT_PROVEN("a datagram starts with an empty output and a verified socket",
             xrt_udp_receive_begin(NULL, NULL, NULL, NULL, 1, 1));
         REJECT_PROVEN("a datagram is finished once after it completed", xrt_datagram_finish(NULL, NULL));

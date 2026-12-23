@@ -937,56 +937,19 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = i->op == XR_LIR_BUFFER_PTR_COPY ? XR_RBC_VALUE_BUFFER_PTR_COPY : XR_RBC_VALUE_BUFFER_PTR_MOVE;
         access.window = i->operands[2];
         break;
-    case XR_LIR_NET_LISTEN:
-        access.operation = XR_RBC_VALUE_NET_LISTEN;
-        access.index = (uint32_t)i->bits;
-        access.window = i->operands[2];
-        break;
-    case XR_LIR_NET_UDP_BIND:
-        access.operation = XR_RBC_VALUE_NET_UDP_BIND;
-        access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_NET_UDP_MULTICAST_BIND: case XR_LIR_NET_TLS_SERVER_CONTEXT:
-        access.operation = i->op == XR_LIR_NET_TLS_SERVER_CONTEXT ?
-            XR_RBC_VALUE_NET_TLS_SERVER_CONTEXT : XR_RBC_VALUE_NET_UDP_MULTICAST_BIND;
+    case XR_LIR_NET_TLS_SERVER_CONTEXT:
+        access.operation = XR_RBC_VALUE_NET_TLS_SERVER_CONTEXT;
         access.index = (uint32_t)i->bits;
         access.source = access.other = 0;
         access.count = i->operand_count;
         if (!rbc_lir_value_arguments(c, i->operands, access.count, &access.first)) return false;
         break;
-    case XR_LIR_NET_CONN_SET_DEADLINE:
-        access.operation = XR_RBC_VALUE_NET_CONN_SET_DEADLINE;
-        access.index = (uint32_t)i->bits;
-        access.window = i->operands[2];
-        break;
-    case XR_LIR_NET_ACCEPT: case XR_LIR_NET_ACCEPT_DEADLINE:
-        access.operation = i->op == XR_LIR_NET_ACCEPT ? XR_RBC_VALUE_NET_ACCEPT : XR_RBC_VALUE_NET_ACCEPT_DEADLINE;
-        access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_NET_CONN_IS_TLS: case XR_LIR_NET_CONN_SHUTDOWN:
-        access.operation = i->op == XR_LIR_NET_CONN_IS_TLS ? XR_RBC_VALUE_NET_CONN_IS_TLS :
-            XR_RBC_VALUE_NET_CONN_SHUTDOWN;
-        access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_NET_UDP_PEER_HOST: case XR_LIR_NET_UDP_PEER_PORT:
-        access.operation = i->op == XR_LIR_NET_UDP_PEER_HOST ? XR_RBC_VALUE_NET_UDP_PEER_HOST : XR_RBC_VALUE_NET_UDP_PEER_PORT;
-        access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_NET_SOCKET_FD: case XR_LIR_NET_SOCKET_ERRNO:
-        access.operation = i->op == XR_LIR_NET_SOCKET_FD ? XR_RBC_VALUE_NET_SOCKET_FD : XR_RBC_VALUE_NET_SOCKET_ERRNO;
+    case XR_LIR_NET_ACCEPT:
+        access.operation = XR_RBC_VALUE_NET_ACCEPT;
         access.index = (uint32_t)i->bits;
         break;
     case XR_LIR_NET_TLS_PROTOCOL:
         access.operation = XR_RBC_VALUE_NET_TLS_PROTOCOL;
-        access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_NET_LISTENER_CODE:
-        access.operation = XR_RBC_VALUE_NET_LISTENER_CODE;
-        access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_NET_CONN_CLOSE: case XR_LIR_NET_LISTENER_PORT: case XR_LIR_NET_LISTENER_CLOSE:
-        access.operation = i->op == XR_LIR_NET_CONN_CLOSE ? XR_RBC_VALUE_NET_CONN_CLOSE :
-            i->op == XR_LIR_NET_LISTENER_PORT ? XR_RBC_VALUE_NET_LISTENER_PORT : XR_RBC_VALUE_NET_LISTENER_CLOSE;
         access.index = (uint32_t)i->bits;
         break;
     case XR_LIR_NET_TCP_READ_OWNED: case XR_LIR_NET_TLS_READ_OWNED: case XR_LIR_NET_STREAM_READ_OWNED:
@@ -1020,10 +983,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             if (!rbc_lir_value_arguments(c, i->operands + 3, access.count, &access.first)) return false;
         }
         break;
-    case XR_LIR_NET_CONNECT: case XR_LIR_NET_CONN_CODE:
-        access.operation = i->op == XR_LIR_NET_CONNECT ? XR_RBC_VALUE_NET_CONNECT : XR_RBC_VALUE_NET_CONN_CODE;
+    case XR_LIR_NET_CONNECT:
+        access.operation = XR_RBC_VALUE_NET_CONNECT;
         access.index = (uint32_t)i->bits;
-        if (i->op == XR_LIR_NET_CONNECT) access.window = i->operands[2];
+        access.window = i->operands[2];
         break;
     case XR_LIR_ARRAY_EQUAL:
         access.operation = XR_RBC_VALUE_ARRAY_EQUAL;

@@ -51,22 +51,11 @@ static inline bool xir_net_tls_context_handshake(uint32_t id) {
         id == XR_NATIVE_CALLABLE_NET_TLS_SERVER_HANDSHAKE_CONTEXT;
 }
 static const uint32_t xir_net_native_ids[] = {
-    XR_NATIVE_CALLABLE_NET_RESOLVE_ALL, XR_NATIVE_CALLABLE_NET_CONNECT_FD,
-    XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE, XR_NATIVE_CALLABLE_NET_CONN_CLOSE,
-    XR_NATIVE_CALLABLE_NET_LISTEN_FD, XR_NATIVE_CALLABLE_NET_LISTENER_PORT,
-    XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE, XR_NATIVE_CALLABLE_NET_ACCEPT,
-    XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE, XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE,
-    XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED, XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE,
-    XR_NATIVE_CALLABLE_NET_HAS_TLS, XR_NATIVE_CALLABLE_NET_TCP_READ_OWNED,
-    XR_NATIVE_CALLABLE_NET_CONN_IS_TLS, XR_NATIVE_CALLABLE_NET_CONN_IO_CODE,
-    XR_NATIVE_CALLABLE_NET_LISTENER_LAST_CODE, XR_NATIVE_CALLABLE_NET_STREAM_READ_OWNED,
-    XR_NATIVE_CALLABLE_NET_TCP_WRITE, XR_NATIVE_CALLABLE_NET_STREAM_WRITE,
-    XR_NATIVE_CALLABLE_NET_CONN_SHUTDOWN, XR_NATIVE_CALLABLE_NET_READ_INTO,
-    XR_NATIVE_CALLABLE_NET_CONN_FD, XR_NATIVE_CALLABLE_NET_LISTENER_FD,
-    XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL, XR_NATIVE_CALLABLE_NET_CONN_ERRNO,
-    XR_NATIVE_CALLABLE_NET_LISTENER_ERRNO, XR_NATIVE_CALLABLE_NET_UDP_BIND,
-    XR_NATIVE_CALLABLE_NET_UDP_MULTICAST_BIND, XR_NATIVE_CALLABLE_NET_UDP_SEND,
-    XR_NATIVE_CALLABLE_NET_UDP_RECEIVE, XR_NATIVE_CALLABLE_NET_UDP_PEER_HOST, XR_NATIVE_CALLABLE_NET_UDP_PEER_PORT,
+    XR_NATIVE_CALLABLE_NET_RESOLVE_ALL, XR_NATIVE_CALLABLE_NET_CONNECT_FD, XR_NATIVE_CALLABLE_NET_ACCEPT,
+    XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE, XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED, XR_NATIVE_CALLABLE_NET_HAS_TLS,
+    XR_NATIVE_CALLABLE_NET_TCP_READ_OWNED, XR_NATIVE_CALLABLE_NET_STREAM_READ_OWNED,
+    XR_NATIVE_CALLABLE_NET_TCP_WRITE, XR_NATIVE_CALLABLE_NET_STREAM_WRITE, XR_NATIVE_CALLABLE_NET_READ_INTO,
+    XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL, XR_NATIVE_CALLABLE_NET_UDP_SEND, XR_NATIVE_CALLABLE_NET_UDP_RECEIVE,
     XR_NATIVE_CALLABLE_NET_TLS_CLIENT_CONTEXT, XR_NATIVE_CALLABLE_NET_TLS_SERVER_CONTEXT,
     XR_NATIVE_CALLABLE_NET_TLS_CLIENT_HANDSHAKE_CONTEXT, XR_NATIVE_CALLABLE_NET_TLS_SERVER_HANDSHAKE_CONTEXT
 };
@@ -190,8 +179,6 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
         if (id == XR_NATIVE_CALLABLE_NET_HAS_TLS)
             return !count && result == XR_XIR_BOOL && canonical->member->result == XR_NATIVE_TERM_BOOL &&
                 !strcmp(canonical->member->name, "__hasTLS") && !strcmp(canonical->member->signature, "(): bool");
-        if (id == XR_NATIVE_CALLABLE_NET_CONN_IS_TLS)
-            return count == 1 && canonical->member->result == XR_NATIVE_TERM_BOOL && result == XR_XIR_BOOL;
         if (id == XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL)
             return count == 1 && canonical->member->result == XR_NATIVE_TERM_NULLABLE_STRING &&
                 xr_xir_type_is_nullable(types, result) && xr_xir_nullable_element(types, result) == XR_XIR_STRING;
@@ -201,11 +188,6 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
         if (id == XR_NATIVE_CALLABLE_NET_CONNECT_FD)
             return count == 3 && canonical->member->result == XR_NATIVE_TERM_NET_CONN_STORAGE &&
                 xir_native_nominal_identity(types, result, XR_NATIVE_DECLARATION_NET_CONN_STORAGE);
-        if (id == XR_NATIVE_CALLABLE_NET_LISTEN_FD)
-            return count == 3 && canonical->member->result == XR_NATIVE_TERM_NULLABLE_NET_LISTENER_STORAGE &&
-                xr_xir_type_is_nullable(types, result) &&
-                xir_native_nominal_identity(types, xr_xir_nullable_element(types, result),
-                    XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE);
         if (xir_net_tls_context_create(id))
             return count == 5 && canonical->member->result == XR_NATIVE_TERM_NULLABLE_TLS_CONTEXT_STORAGE &&
                 xr_xir_type_is_nullable(types, result) &&
@@ -213,24 +195,13 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
                     XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE);
         if (xir_net_tls_context_handshake(id))
             return canonical->member->result == XR_NATIVE_TERM_I64 && result == XR_XIR_I64;
-        if (id == XR_NATIVE_CALLABLE_NET_ACCEPT || id == XR_NATIVE_CALLABLE_NET_UDP_BIND ||
-            id == XR_NATIVE_CALLABLE_NET_UDP_MULTICAST_BIND)
+        if (id == XR_NATIVE_CALLABLE_NET_ACCEPT)
             return canonical->member->result == XR_NATIVE_TERM_NULLABLE_NET_CONN_STORAGE &&
                 xr_xir_type_is_nullable(types, result) &&
                 xir_native_nominal_identity(types, xr_xir_nullable_element(types, result),
                     XR_NATIVE_DECLARATION_NET_CONN_STORAGE);
-        if (id == XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE || id == XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE ||
-            id == XR_NATIVE_CALLABLE_NET_CONN_SHUTDOWN)
-            return count == (id == XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE ? 3u : 2u) &&
-                canonical->member->result == XR_NATIVE_TERM_BOOL && result == XR_XIR_BOOL;
-        if (id == XR_NATIVE_CALLABLE_NET_CONN_CLOSE || id == XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE)
-            return count == 1 && canonical->member->result == XR_NATIVE_TERM_UNIT && result == XR_XIR_UNIT;
         if (id == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE)
             return count == 4 && canonical->member->result == XR_NATIVE_TERM_I64 && result == XR_XIR_I64;
-        if (id == XR_NATIVE_CALLABLE_NET_UDP_PEER_HOST)
-            return count == 1 && canonical->member->result == XR_NATIVE_TERM_STRING && result == XR_XIR_STRING;
-        if (id == XR_NATIVE_CALLABLE_NET_UDP_PEER_PORT)
-            return count == 1 && canonical->member->result == XR_NATIVE_TERM_I64 && result == XR_XIR_I64;
         if (xir_net_read_into(id))
             return count == 3 && canonical->member->result == XR_NATIVE_TERM_I64 && result == XR_XIR_I64;
         if (xir_net_write(id))
@@ -241,7 +212,7 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
             return count == 3 && canonical->member->result == XR_NATIVE_TERM_NULLABLE_ARRAY_U8 &&
                 xr_xir_type_is_nullable(types, result) &&
                 xr_xir_array_element(types, xr_xir_nullable_element(types, result)) == XR_XIR_U8;
-        return count == 1 && canonical->member->result == XR_NATIVE_TERM_I64 && result == XR_XIR_I64;
+        return false;
     }
     if(xir_sys_native_id(id))return xir_sys_native_signature(id,types,parameters,count,result,error);
     if(xir_task_aggregate_native(id))return xir_task_aggregate_signature(id,types,parameters,count,result,error);
@@ -325,19 +296,9 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
             xir_net_tls_context_create(id->native_callable) || xir_net_tls_context_handshake(id->native_callable) ||
             xir_net_owned_read(id->native_callable) || xir_net_write(id->native_callable) ||
             xir_net_udp_send(id->native_callable) ||
-            xir_net_read_into(id->native_callable) || id->native_callable == XR_NATIVE_CALLABLE_NET_UDP_PEER_HOST ||
-            id->native_callable == XR_NATIVE_CALLABLE_NET_UDP_PEER_PORT ||
+            xir_net_read_into(id->native_callable) ||
             id->native_callable == XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL ||
-            id->native_callable == XR_NATIVE_CALLABLE_NET_CONN_SHUTDOWN ||
-            id->native_callable == XR_NATIVE_CALLABLE_NET_HAS_TLS ||
-            id->native_callable == XR_NATIVE_CALLABLE_NET_CONN_IO_CODE ||
-            id->native_callable == XR_NATIVE_CALLABLE_NET_CONN_FD ||
-            id->native_callable == XR_NATIVE_CALLABLE_NET_LISTENER_FD ||
-            id->native_callable == XR_NATIVE_CALLABLE_NET_CONN_ERRNO ||
-            id->native_callable == XR_NATIVE_CALLABLE_NET_LISTENER_ERRNO ||
-            id->native_callable == XR_NATIVE_CALLABLE_NET_LISTENER_LAST_CODE ||
-            id->native_callable == XR_NATIVE_CALLABLE_NET_UDP_BIND ||
-            id->native_callable == XR_NATIVE_CALLABLE_NET_UDP_MULTICAST_BIND) &&
+            id->native_callable == XR_NATIVE_CALLABLE_NET_HAS_TLS) &&
         (!function->name || function->name_length != strlen(native->member->name) ||
             memcmp(function->name, native->member->name, function->name_length))) return XR_XIR_BAD_TYPE;
     uint32_t escaping_count=0;

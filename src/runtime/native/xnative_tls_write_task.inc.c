@@ -137,8 +137,7 @@ XR_FUNC XrtManagedStatus xrt_tls_write_task_finish(XrtTlsWriteTask *task, XrtTls
 XR_FUNC void xrt_tls_write_task_drop(XrtTlsWriteTask *task) {
     if (!task || !task->connection) return;
     if (!task->completed) {
-        XR_CHECK(xrt_connect_socket_close(task->connection, task->plan) == XRT_MANAGED_OK,
-            "abandoning a TLS write closes its authenticated connection");
+        xrt_net_conn_close(task->connection, 0);
         if (task->waiting) {
             xrt_connect_secure_io_unwatch(task->connection, task->waiting);
             xrt_net_ready_abandon(&task->waiting);

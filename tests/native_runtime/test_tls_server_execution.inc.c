@@ -18,8 +18,8 @@ static XrtManagedHeader *managed_server_accept(XrtManagedRoot *root, XrtBoundCla
         &slot_out)) == XRT_MANAGED_OK);
     XrtManagedHeader *listener_owner = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &listener_owner) == XRT_MANAGED_OK && listener_owner);
-    int64_t port;
-    CHECK(xrt_listener_port(listener_owner, listener.plan, &port) == XRT_MANAGED_OK && port > 0 && port <= UINT16_MAX);
+    int64_t port = xrt_net_listener_port(listener_owner, 1);
+    CHECK(port > 0 && port <= UINT16_MAX);
     FILE *notice = fopen("server-port", "wb");
     CHECK(notice && fprintf(notice, "%d\n", (int)port) > 0 && fclose(notice) == 0);
 
@@ -36,7 +36,7 @@ static XrtManagedHeader *managed_server_accept(XrtManagedRoot *root, XrtBoundCla
         CHECK(xrt_native_accept_finish(&wait, &result, &accepted) == XRT_MANAGED_OK);
     }
     CHECK(result.status == XR_ACCEPT_OK && accepted);
-    CHECK(xrt_listener_close(listener_owner, listener.plan) == XRT_MANAGED_OK);
+    xrt_net_listener_close(listener_owner, 1);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
     return accepted;
 }
@@ -115,7 +115,7 @@ static void managed_server_execution(void *userdata) {
         CHECK(xrt_connect_secure_acquire(owner, connection.plan, &encrypted) == XRT_MANAGED_CLOSED && !encrypted);
     }
     CHECK(!xrt_billing_finalizer_count(billing));
-    CHECK(xrt_connect_socket_close(owner, connection.plan) == XRT_MANAGED_OK);
+    xrt_net_conn_close(owner, 1);
     xrt_managed_drop(owner);
     xrt_net_poller_drop(&poller);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);

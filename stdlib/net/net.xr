@@ -11,7 +11,7 @@
 
 import time
 
-// Portable error codes stored by the native layer (net.__lastCode). The
+// Portable error codes stored by the native layer (NetConn._lastCode). The
 // numbering mirrors XrNetErrorKind and is a frozen contract with the
 // primitives; classification to NetError happens only here.
 const _CODE_TIMEOUT: i64 = 1
@@ -49,21 +49,87 @@ export enum NetError {
 }
 
 // Public socket identities are ordinary final Xray classes. The private
-// provider storage owns the OS/TLS resource and is projected only at generated
-// module-private native-leaf call sites. Constructors are capability-sealed by
-// their unexported storage parameter: external modules can neither name nor
-// manufacture that argument, and no raw-storage getter exists.
+// provider storage owns the OS/TLS resource, and only the methods below hand it
+// to a native operation. Constructors are capability-sealed by their
+// unexported storage parameter: external modules can neither name nor
+// manufacture that argument, and no raw-storage getter exists. The methods
+// whose names begin with an underscore belong to this module.
 export final class NetConn implements Sendable {
     private const _storage: __NetConnStorage
 
     init(storage: __NetConnStorage) { this._storage = storage }
+
+    _lastCode() -> i64 { return __connLastCode(this._storage) }
+    _lastErrno() -> i64 { return __connLastErrno(this._storage) }
+    _fd() -> i64 { return __connFd(this._storage) }
+    _isTLS() -> bool { return __connIsTLS(this._storage) }
+    _setDeadline(deadline: i64, direction: i64) -> bool {
+        return __connSetDeadline(this._storage, deadline, direction)
+    }
+    _shutdown(direction: i64) -> bool { return __connShutdown(this._storage, direction) }
+    _close() { __connClose(this._storage) }
+    _senderHost() -> string { return __udpSenderHost(this._storage) }
+    _senderPort() -> i64 { return __udpSenderPort(this._storage) }
 }
 
 export final class NetListener implements Sendable {
     private const _storage: __NetListenerStorage
 
     init(storage: __NetListenerStorage) { this._storage = storage }
+
+    _lastCode() -> i64 { return __listenerLastCode(this._storage) }
+    _lastErrno() -> i64 { return __listenerLastErrno(this._storage) }
+    _fd() -> i64 { return __listenerFd(this._storage) }
+    _port() -> i64 { return __listenerPort(this._storage) }
+    _setDeadline(deadline: i64) -> bool { return __listenerSetDeadline(this._storage, deadline) }
+    _close() { __listenerClose(this._storage) }
 }
+
+// Opening. A refused open answers null and has no socket to keep a reason.
+@native("xrt_net_listen")
+fn __listenFd(port: i64, backlog: i64, forceV4: bool) -> __NetListenerStorage?
+@native("xrt_net_udp_bind")
+fn __udpBind(port: i64, address: string) -> __NetConnStorage?
+@native("xrt_net_udp_multicast_bind")
+fn __udpMulticastBind(group: string, port: i64, ttl: i64, loopback: bool) -> __NetConnStorage?
+
+// The reason of the last operation, 0 when it had none, as one of the codes
+// above and as the number the system gave. A descriptor is -1 once closed.
+@native("xrt_net_conn_last_code")
+fn __connLastCode(conn: __NetConnStorage) -> i64
+@native("xrt_net_conn_last_errno")
+fn __connLastErrno(conn: __NetConnStorage) -> i64
+@native("xrt_net_conn_fd")
+fn __connFd(conn: __NetConnStorage) -> i64
+@native("xrt_net_conn_is_tls")
+fn __connIsTLS(conn: __NetConnStorage) -> bool
+@native("xrt_net_listener_last_code")
+fn __listenerLastCode(listener: __NetListenerStorage) -> i64
+@native("xrt_net_listener_last_errno")
+fn __listenerLastErrno(listener: __NetListenerStorage) -> i64
+@native("xrt_net_listener_fd")
+fn __listenerFd(listener: __NetListenerStorage) -> i64
+@native("xrt_net_listener_port")
+fn __listenerPort(listener: __NetListenerStorage) -> i64
+
+// Deadlines are absolute monotonic milliseconds, and 0 clears one. They and a
+// shutdown answer false once the socket is closed. Closing twice is allowed.
+@native("xrt_net_conn_set_deadline")
+fn __connSetDeadline(conn: __NetConnStorage, deadline: i64, direction: i64) -> bool
+@native("xrt_net_conn_shutdown")
+fn __connShutdown(conn: __NetConnStorage, direction: i64) -> bool
+@native("xrt_net_conn_close")
+fn __connClose(conn: __NetConnStorage)
+@native("xrt_net_listener_set_deadline")
+fn __listenerSetDeadline(listener: __NetListenerStorage, deadline: i64) -> bool
+@native("xrt_net_listener_close")
+fn __listenerClose(listener: __NetListenerStorage)
+
+// The sender of the last datagram received, empty and 0 when there is none.
+@native("xrt_net_udp_peer_host")
+fn __udpSenderHost(conn: __NetConnStorage) -> string
+@native("xrt_net_udp_peer_port")
+fn __udpSenderPort(conn: __NetConnStorage) -> i64
 
 fn _classify(code: i64) -> NetError {
     if (code == _CODE_TIMEOUT) { return NetError.Timeout }
@@ -357,70 +423,70 @@ export fn writeBytes(conn: NetConn, data: Array<u8>) -> i64 {
 }
 
 export fn shutdownRead(conn: NetConn) -> bool {
-    return __shutdownDirection(conn, _DIRECTION_READ)
+    return conn._shutdown(_DIRECTION_READ)
 }
 
 export fn shutdownWrite(conn: NetConn) -> bool {
-    return __shutdownDirection(conn, _DIRECTION_WRITE)
+    return conn._shutdown(_DIRECTION_WRITE)
 }
 
 export fn shutdown(conn: NetConn) -> bool {
-    return __shutdownDirection(conn, _DIRECTION_BOTH)
+    return conn._shutdown(_DIRECTION_BOTH)
 }
 
 export fn close(handle: NetConn | NetListener) {
     if (handle is NetConn) {
-        __closeConn(handle)
+        handle._close()
     } else {
-        __closeListener(handle)
+        handle._close()
     }
 }
 
 export fn fd(handle: NetConn | NetListener) -> i64 {
     if (handle is NetConn) {
-        return __connFd(handle)
+        return handle._fd()
     } else {
-        return __listenerFd(handle)
+        return handle._fd()
     }
 }
 
 export fn isClosed(handle: NetConn | NetListener) -> bool { return fd(handle) < 0 }
-export fn isTLS(conn: NetConn) -> bool { return __connIsTLS(conn) }
+export fn isTLS(conn: NetConn) -> bool { return conn._isTLS() }
 export fn negotiatedProtocol(conn: NetConn) -> string? {
     return __tlsNegotiatedProtocol(conn)
 }
-export fn port(listener: NetListener) -> i64 { return __listenerPort(listener) }
+export fn port(listener: NetListener) -> i64 { return listener._port() }
 
 export fn setReadDeadline(conn: NetConn, deadline: i64) -> bool {
-    return __setDeadlineDirection(conn, deadline, _DIRECTION_READ)
+    return conn._setDeadline(deadline, _DIRECTION_READ)
 }
 
 export fn setWriteDeadline(conn: NetConn, deadline: i64) -> bool {
-    return __setDeadlineDirection(conn, deadline, _DIRECTION_WRITE)
+    return conn._setDeadline(deadline, _DIRECTION_WRITE)
 }
 
 export fn setDeadline(conn: NetConn, deadline: i64) -> bool {
-    return __setDeadlineDirection(conn, deadline, _DIRECTION_BOTH)
+    return conn._setDeadline(deadline, _DIRECTION_BOTH)
 }
 
 export fn setAcceptDeadline(listener: NetListener, deadline: i64) -> bool {
-    return __setAcceptDeadline(listener, deadline)
+    return listener._setDeadline(deadline)
 }
 
 export fn lastError(handle: NetConn | NetListener) -> NetError? {
     var code = 0
     if (handle is NetConn) {
-        code = __connIoCode(handle)
+        code = handle._lastCode()
     } else {
-        code = __listenerLastCode(handle)
+        code = handle._lastCode()
     }
     if (code == 0) { return null }
     return _classify(code)
 }
 
 export fn lastErrno(handle: NetConn | NetListener) -> i64 {
-    if (handle is NetConn) { return __connLastErrno(handle) }
-    else { return __listenerLastErrno(handle) }
+    if (handle is NetConn) { return handle._lastErrno() }
+    else { return handle._lastErrno() }
 }
 
 // ========== Stream copy ==========
@@ -549,5 +615,5 @@ export fn recvFrom(handle: NetConn, buffer: ref Array<u8>, timeoutMs: i64 = -1) 
 
 fn _udpFromResult(handle: NetConn, n: i64) -> UdpFrom? {
     if (n < 0) { return null }
-    return UdpFrom(n, __udpFromHost(handle), __udpFromPort(handle))
+    return UdpFrom(n, handle._senderHost(), handle._senderPort())
 }

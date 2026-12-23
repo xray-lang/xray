@@ -1,31 +1,30 @@
 """Compare the shipped readInto and copy functions against real TCP peers."""
 import os
 from pathlib import Path
-import re
 import shutil
 import socket
 import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 
-from test_lir_cli_net_connect import run_product
+from test_lir_cli_net_connect import run_product, shipped_net
 from test_lir_cli_net_tcp_read import confirm_binary
 
 
 APPLICATION = """
 export fn verifyRead(port: i64) {
     const conn = NetConn(__connectFd("127.0.0.1", port, time.monotonic() + 5000))
-    assert(__connIoCode(conn) == 0)
+    assert(conn._lastCode() == 0)
     var buffer = Array<u8>(8, 9 as u8)
     const snapshot = buffer
     const capacity = buffer.capacity
     assert(readInto(conn, ref buffer, 0) == -1)
     assert(readInto(conn, ref buffer, -1) == -1)
-    assert(__connIoCode(conn) == 8 && len(buffer) == 8 && buffer[0] == 9 as u8)
-    assert(__setDeadlineDirection(conn, time.monotonic(), 0))
+    assert(conn._lastCode() == 8 && len(buffer) == 8 && buffer[0] == 9 as u8)
+    assert(conn._setDeadline(time.monotonic(), 0))
     assert(readInto(conn, ref buffer) == -1)
-    assert(__connIoCode(conn) == 1 && len(buffer) == 8 && buffer[0] == 9 as u8)
-    assert(__setDeadlineDirection(conn, 0, 0))
+    assert(conn._lastCode() == 1 && len(buffer) == 8 && buffer[0] == 9 as u8)
+    assert(conn._setDeadline(0, 0))
     assert(__writeBytes(conn, Array<u8>(1, 33 as u8)) == 1)
     var count = readInto(conn, ref buffer, 3)
     assert(count > 0 && count <= 3)
@@ -34,10 +33,10 @@ export fn verifyRead(port: i64) {
         for (byte in buffer) { print(byte) }
         count = forward(conn, ref buffer)
     }
-    assert(count == 0 && len(buffer) == 0 && buffer.capacity == capacity && __connIoCode(conn) == 0)
+    assert(count == 0 && len(buffer) == 0 && buffer.capacity == capacity && conn._lastCode() == 0)
     assert(len(snapshot) == 8 && snapshot[0] == 9 as u8 && snapshot[7] == 9 as u8)
-    __closeConn(conn)
-    assert(readInto(conn, ref buffer) == -1 && __connIoCode(conn) == 2)
+    conn._close()
+    assert(readInto(conn, ref buffer) == -1 && conn._lastCode() == 2)
     assert(len(buffer) == 0 && buffer.capacity == capacity)
     print("EOF")
 }
@@ -46,29 +45,20 @@ export fn copyTo(input: i64, output: i64) {
     const deadline = time.monotonic() + 5000
     const src = NetConn(__connectFd("127.0.0.1", input, deadline))
     const dst = NetConn(__connectFd("127.0.0.1", output, deadline))
-    assert(__connIoCode(src) == 0 && __connIoCode(dst) == 0)
+    assert(src._lastCode() == 0 && dst._lastCode() == 0)
     print(copy(src, dst, 1024))
     assert(shutdownWrite(dst))
-    __closeConn(src)
-    __closeConn(dst)
+    src._close()
+    dst._close()
 }
 
 fn forward(conn: NetConn, buffer: ref Array<u8>) -> i64 {
-    assert(__connIoCode(conn) == 0)
+    assert(conn._lastCode() == 0)
     const count = readInto(conn, ref buffer)
     assert(count == len(buffer))
     return count
 }
 """
-
-
-def real_functions(root):
-    source = (root / "stdlib/net/net.xr").read_text(encoding="utf-8")
-    names = ("readInto", "shutdownWrite", "_clampCopyBuffer", "_pump", "copy")
-    functions = [re.search(rf"(?m)^(?:export )?fn {name}\([^\n]+\n(?:.*\n)*?^}}\n", source).group() for name in names]
-    constants = re.findall(r"(?m)^const (?:_DIRECTION_WRITE|_[A-Z]+_COPY_BUFFER):[^\n]+", source)
-    klass = re.search(r"(?m)^export final class NetConn implements Sendable \{\n(?:.*\n)*?^}\n", source).group()
-    return "\n".join(["import time", *constants, klass, *functions, APPLICATION])
 
 
 def bound_listener():
@@ -138,7 +128,7 @@ def main():
         workspace = Path(temp).resolve()
         stdlib = workspace / "stdlib"
         shutil.copytree(root / "stdlib", stdlib)
-        (stdlib / "net/net.xr").write_text(real_functions(root), encoding="utf-8", newline="\n")
+        (stdlib / "net/net.xr").write_text(shipped_net(root, APPLICATION), encoding="utf-8", newline="\n")
         env = dict(os.environ, NO_COLOR="1", XRAY_STDLIB_PATH=str(stdlib))
         for workers in ("1", "4"):
             options = dict(env, XRAY_WORKERS=workers)

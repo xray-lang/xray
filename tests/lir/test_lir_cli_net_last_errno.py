@@ -9,55 +9,54 @@ import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 
-from test_lir_cli_net_connect import run_product
+from test_lir_cli_net_connect import run_product, shipped_net
 from test_lir_cli_net_tcp_read import confirm_binary
-from test_lir_cli_net_tls_checked import MODULE
 
 
 PROBE = """
 export fn checkErrno(port: i64) {
     const deadline = time.monotonic() + 5000
     const socket = NetConn(__connectFd("127.0.0.1", port, deadline))
-    assert(__connIoCode(socket) == 0 && lastErrno(socket) == 0)
-    assert(__setDeadlineDirection(socket, time.monotonic(), 0))
+    assert(socket._lastCode() == 0 && lastErrno(socket) == 0)
+    assert(socket._setDeadline(time.monotonic(), 0))
     assert(__streamReadOwned(socket, 1, deadline) == null)
-    assert(__connIoCode(socket) == 1)
+    assert(socket._lastCode() == 1)
     print(lastErrno(socket))
-    assert(__setDeadlineDirection(socket, 0, 0))
+    assert(socket._setDeadline(0, 0))
     assert(__writeBytes(socket, Array<u8>(1, 33 as u8)) == 1)
     const received = __streamReadOwned(socket, 1, deadline)
     assert(received != null && received![0] == 90 as u8)
-    assert(__connIoCode(socket) == 0)
+    assert(socket._lastCode() == 0)
     print(lastErrno(socket))
     assert(__writeBytes(socket, Array<u8>(1, 63 as u8)) == 1)
     assert(__streamReadOwned(socket, 1, deadline) == null)
-    assert(__connIoCode(socket) == 3)
+    assert(socket._lastCode() == 3)
     print(lastErrno(socket))
     print(lastErrno(socket))
     // The write half is still open. A successful empty write clears the reset.
     assert(__writeBytes(socket, Array<u8>()) == 0)
-    assert(__connIoCode(socket) == 0)
+    assert(socket._lastCode() == 0)
     print(lastErrno(socket))
-    if (__shutdownDirection(socket, 1)) {
-        assert(__connIoCode(socket) == 0 && lastErrno(socket) == 0)
-        assert(__writeBytes(socket, Array<u8>()) == -1 && __connIoCode(socket) == 2)
+    if (socket._shutdown(1)) {
+        assert(socket._lastCode() == 0 && lastErrno(socket) == 0)
+        assert(__writeBytes(socket, Array<u8>()) == -1 && socket._lastCode() == 2)
     } else {
         assert(lastErrno(socket) != 0)
     }
-    __closeConn(socket)
+    socket._close()
 
     const listener = NetListener(__listenFd(0, 8, true)!)
-    assert(__setAcceptDeadline(listener, time.monotonic()))
-    assert(__accept(listener) == null && __listenerLastCode(listener) == 1)
+    assert(listener._setDeadline(time.monotonic()))
+    assert(__accept(listener) == null && listener._lastCode() == 1)
     print(lastErrno(listener))
-    assert(__setAcceptDeadline(listener, 0))
-    const peer = NetConn(__connectFd("127.0.0.1", __listenerPort(listener), deadline))
+    assert(listener._setDeadline(0))
+    const peer = NetConn(__connectFd("127.0.0.1", listener._port(), deadline))
     const accepted = NetConn(__accept(listener)!)
-    assert(__listenerLastCode(listener) == 0)
+    assert(listener._lastCode() == 0)
     print(lastErrno(listener))
-    __closeConn(peer)
-    __closeConn(accepted)
-    __closeListener(listener)
+    peer._close()
+    accepted._close()
+    listener._close()
 }
 """
 
@@ -108,11 +107,7 @@ def main():
         workspace = Path(temp).resolve()
         stdlib = workspace / "stdlib"
         shutil.copytree(root / "stdlib", stdlib)
-        shipped = (root / "stdlib/net/net.xr").read_text(encoding="utf-8")
-        start = shipped.index("export fn lastErrno(")
-        wrapper = shipped[start:shipped.index("\n}", start) + 2]
-        (stdlib / "net/net.xr").write_text("import time\n" + MODULE + wrapper + "\n" + PROBE,
-                                         encoding="utf-8", newline="\n")
+        (stdlib / "net/net.xr").write_text(shipped_net(root, PROBE), encoding="utf-8", newline="\n")
         env = dict(os.environ, NO_COLOR="1", XRAY_STDLIB_PATH=str(stdlib))
         for workers in ("1", "4"):
             options = dict(env, XRAY_WORKERS=workers)

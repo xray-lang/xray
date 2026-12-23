@@ -75,7 +75,7 @@ static XrtTaskStep resume_udp_control(void *context, XrtTaskResult wake) {
     switch (probe->mode) {
     case UDP_DATA: udp_send(probe, probe->peer, udp_bytes, sizeof(udp_bytes)); break;
     case UDP_CANCEL: CHECK(xrt_sched_cancel(xrt_execution_tasks(), probe->consumer, 1) == XRT_MANAGED_OK); break;
-    case UDP_CLOSE: CHECK(xrt_connect_socket_close(probe->connection, probe->plan) == XRT_MANAGED_OK); break;
+    case UDP_CLOSE: xrt_net_conn_close(probe->connection, 1); break;
     case UDP_TIMEOUT: CHECK(false); break;
     }
     return (XrtTaskStep){0};
@@ -111,9 +111,8 @@ static void reject_empty_udp_read(UdpReadProbe *probe, XrtNetPoller *poller) {
     CHECK(!xrt_udp_receive_step(empty, NULL, 0, (XrtTaskResult){0}, 1));
     CHECK(xrt_datagram_finish(&empty, &invalid) == XRT_MANAGED_OK && invalid.count == -1 &&
         !invalid.peer.host[0] && !invalid.peer.port);
-    int64_t code = 0;
-    CHECK(xrt_connect_socket_last_code(probe->connection, probe->plan, &code) == XRT_MANAGED_OK &&
-        code == XR_NETERR_INVALID);
+    int64_t code = xrt_net_conn_last_code(probe->connection, 1);
+    CHECK(code == XR_NETERR_INVALID);
 }
 
 static void udp_read_loopback(void *context) {
@@ -127,14 +126,15 @@ static void udp_read_loopback(void *context) {
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root, 2, &frame) == XRT_MANAGED_OK);
     slot_keep(frame, 1, xrt_native_string_create(probe->literal, strlen(probe->literal), 1));
-    XrtManagedHeader *address = NULL, *made = NULL;
+    XrtManagedHeader *address = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 1, &address) == XRT_MANAGED_OK);
-    CHECK(xrt_net_udp_bind(&made, binding, 0, (const XrtStringBacking *)address) == XRT_MANAGED_OK && made);
+    XrtManagedHeader *made = xrt_net_udp_bind(binding, 0, (const XrtStringBacking *)address, 1);
+    CHECK(made);
     slot_keep(frame, 0, made);
     CHECK(xrt_managed_slot_borrow(frame, 0, &probe->connection) == XRT_MANAGED_OK && probe->connection);
     probe->plan = binding.plan;
-    int64_t fd = -1;
-    CHECK(xrt_connect_socket_fd(probe->connection, probe->plan, &fd) == XRT_MANAGED_OK && fd != -1);
+    int64_t fd = xrt_net_conn_fd(probe->connection, 1);
+    CHECK(fd != -1);
     xr_socket_t socket = (xr_socket_t)fd;
     probe->destination_length = udp_socket_address(socket, &probe->destination);
 
@@ -156,9 +156,7 @@ static void udp_read_loopback(void *context) {
     xrt_billing_owner_fail_after(binding.ops->billing, SIZE_MAX);
     const uint64_t deadline = xr_time_monotonic_ms() + (probe->mode == UDP_TIMEOUT ? 50u : 3000u);
     if (probe->mode == UDP_TIMEOUT) {
-        bool changed = false;
-        CHECK(xrt_connect_socket_set_deadline(probe->connection, probe->plan, (int64_t)deadline, 0, &changed) == XRT_MANAGED_OK);
-        CHECK(changed);
+        CHECK(xrt_net_conn_set_deadline(probe->connection, (int64_t)deadline, 0, 1));
     }
     CHECK(xrt_udp_receive_begin(&probe->read, poller, probe->connection, probe->plan, sizeof(probe->bytes),
         probe->mode == UDP_TIMEOUT ? 0 : deadline) == XRT_MANAGED_OK);
@@ -201,20 +199,18 @@ static void udp_read_loopback(void *context) {
         const int64_t errors[] = {XR_NETERR_NONE, XR_NETERR_TIMEOUT, XR_NETERR_CANCELLED, XR_NETERR_CLOSED};
         CHECK(probe->result.count == -1);
         CHECK(!probe->result.peer.host[0] && !probe->result.peer.port);
-        int64_t error = -1;
-        CHECK(xrt_connect_socket_last_code(probe->connection, probe->plan, &error) == XRT_MANAGED_OK);
+        int64_t error = xrt_net_conn_last_code(probe->connection, 1);
         CHECK(error == errors[probe->mode]);
         if (probe->mode == UDP_TIMEOUT) CHECK(xr_time_monotonic_ms() >= deadline);
         if (probe->mode == UDP_CLOSE) CHECK(!udp_test_socket_is_open(socket));
         else {
-            bool changed = false;
-            CHECK(xrt_connect_socket_set_deadline(probe->connection, probe->plan, 0, 0, &changed) == XRT_MANAGED_OK && changed);
+            CHECK(xrt_net_conn_set_deadline(probe->connection, 0, 0, 1));
             udp_send(probe, probe->peer, udp_bytes, sizeof(udp_bytes));
             udp_receive_again(probe, poller);
             udp_check_peer(probe, probe->peer);
         }
     }
-    CHECK(xrt_connect_socket_close(probe->connection, probe->plan) == XRT_MANAGED_OK);
+    xrt_net_conn_close(probe->connection, 1);
     CHECK(!xrt_billing_finalizer_count(binding.ops->billing) && !udp_test_socket_is_open(socket));
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
     xrt_value_image_drop(&plans);

@@ -5,17 +5,13 @@ import shutil
 import sys
 from tempfile import TemporaryDirectory
 
-from test_lir_cli_net_connect import ipv6_loopback_available, proc, run_product
+from test_lir_cli_net_connect import ipv6_loopback_available, proc, run_product, shipped_net
 from test_lir_cli_net_tcp_read import confirm_binary
 
 
 def check_connection_deadlines(xray, root, fixture, governed_module, workspace, env):
-    shipped = (root / "stdlib/net/net.xr").read_text(encoding="utf-8")
-    wrappers = shipped[shipped.index("export fn setReadDeadline"):shipped.index("export fn setAcceptDeadline")]
-    directions = "".join(line + "\n" for line in shipped.splitlines() if line.startswith("const _DIRECTION_"))
     probe = fixture.with_name("connection_deadlines.xr").read_text(encoding="utf-8")
-    governed_module.write_text(fixture.read_text(encoding="utf-8") + "\n" + directions + wrappers + probe,
-                               encoding="utf-8", newline="\n")
+    governed_module.write_text(shipped_net(root, probe), encoding="utf-8", newline="\n")
     source = workspace / "deadline.xr"
     inputs = ["import net", 'net.deadlineExercise("127.0.0.1", 1)']
     expected = b"true\ntrue\ntrue\ntrue\ntrue\ntrue\n0\n"
@@ -31,40 +27,31 @@ def check_connection_deadlines(xray, root, fixture, governed_module, workspace, 
     assert register.stdout == native.stdout == expected, (register.stdout, native.stdout)
 
 
-def check_public_last_error(xray, root, fixture, governed_module, workspace, env):
-    shipped = (root / "stdlib/net/net.xr").read_text(encoding="utf-8")
-    codes = "".join(line + "\n" for line in shipped.splitlines() if line.startswith("const _CODE_"))
-    definitions = (
-        shipped[shipped.index("export enum NetError"):shipped.index("// Public socket identities")],
-        shipped[shipped.index("fn _classify("):shipped.index("export final class IpAddress")],
-        shipped[shipped.index("fn _orderResolvedAddresses("):shipped.index("export fn lookup(")],
-        shipped[shipped.index("fn _dialTcp("):shipped.index("fn _dialTls(")],
-        shipped[shipped.index("export fn lastError("):shipped.index("export fn lastErrno(")],
-    )
+def check_public_last_error(xray, root, governed_module, workspace, env):
     # Exercise the unmodified public implementation with the real accept provider.
-    governed_module.write_text(fixture.read_text(encoding="utf-8") + codes + "".join(definitions) + """
+    governed_module.write_text(shipped_net(root, """
 export fn lastErrorExercise() {
     const listener = NetListener(__listenFd(0, 8, true)!)
     assert(lastError(listener) == null)
-    assert(__setAcceptDeadline(listener, time.monotonic() + 40))
+    assert(listener._setDeadline(time.monotonic() + 40))
     assert(__accept(listener) == null)
     assert(lastError(listener)! == NetError.Timeout)
-    assert(__setAcceptDeadline(listener, 0))
+    assert(listener._setDeadline(0))
     // Resolving a hostname parks the caller before the connect result is returned.
-    const client = try! _dialTcp("localhost", __listenerPort(listener), time.monotonic() + 5000)
+    const client = try! _dialTcp("localhost", listener._port(), time.monotonic() + 5000)
     assert(lastError(client) == null)
     const accepted = __accept(listener)!
     assert(lastError(listener) == null)
-    __closeConn(NetConn(accepted))
-    __closeConn(client)
+    NetConn(accepted)._close()
+    client._close()
     assert(lastError(client)! == NetError.Closed)
-    __closeListener(listener)
+    listener._close()
     assert(lastError(listener) == null)
     assert(__accept(listener) == null)
     assert(lastError(listener)! == NetError.Closed)
     print("portable Net errors match")
 }
-""", encoding="utf-8", newline="\n")
+"""), encoding="utf-8", newline="\n")
     source = workspace / "last_error.xr"
     source.write_text("import net\nnet.lastErrorExercise()\n", encoding="utf-8", newline="\n")
     executable = workspace / ("last_error.exe" if os.name == "nt" else "last_error")
@@ -86,7 +73,8 @@ def main():
         stdlib = workspace / "stdlib"
         shutil.copytree(root / "stdlib", stdlib)
         governed_module = stdlib / "net/net.xr"
-        shutil.copyfile(fixture, governed_module)
+        program = shipped_net(root, fixture.read_text(encoding="utf-8"))
+        governed_module.write_text(program, encoding="utf-8", newline="\n")
         source = workspace / "main.xr"
         inputs = ['import net', 'net.exercise("127.0.0.1", 1)']
         expected = b"true\ntrue\ntrue\ntrue\ntrue\n0\ntrue\n3\ntrue\ntrue\n0\n"
@@ -116,16 +104,16 @@ def main():
 
         # A same-named wrapper with a writable field cannot authenticate the
         # listener. No product may execute the altered module.
-        governed_module.write_text(fixture.read_text(encoding="utf-8").replace(
-            "private const _storage: __NetListenerStorage", "private _storage: __NetListenerStorage"),
-            encoding="utf-8", newline="\n")
+        governed_module.write_text(program.replace(
+            "class NetListener implements Sendable {\n    private const _storage",
+            "class NetListener {\n    private _storage"), encoding="utf-8", newline="\n")
         for command in ([xray, "run", source], [xray, "build", source, "-o", executable]):
             refused = proc.run(command, cwd=workspace, env=env, timeout=30)
             assert refused.returncode != 0 and not refused.timed_out, refused
             assert not refused.stdout and b"net native declaration differs from its contract" in refused.stderr, refused
 
         check_connection_deadlines(xray, root, fixture, governed_module, workspace, env)
-        check_public_last_error(xray, root, fixture, governed_module, workspace, env)
+        check_public_last_error(xray, root, governed_module, workspace, env)
 
 
 if __name__ == "__main__":

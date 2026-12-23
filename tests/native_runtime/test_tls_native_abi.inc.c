@@ -193,7 +193,7 @@ static void tls_abi_execution(void *userdata) {
     XrtNetPoller *poller = NULL, *same = NULL;
     CHECK(xrt_net_poller_for_execution(scheduler, billing, &poller) == XRT_MANAGED_OK);
     CHECK(xrt_net_poller_for_execution(scheduler, billing, &same) == XRT_MANAGED_OK && same == poller);
-    CHECK(xrt_connect_socket_close(owner, plan) == XRT_MANAGED_OK);
+    xrt_net_conn_close(owner, 1);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
 }
 

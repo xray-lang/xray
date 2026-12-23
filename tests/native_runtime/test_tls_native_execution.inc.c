@@ -74,7 +74,7 @@ static XrtTaskStep control_tls_read(void *context, XrtTaskResult wake) {
             .drop_frame=drop_tls_read,.wait_source=1};
     if (!strcmp(probe->mode, "managed-async-close")) xrt_tls_read_task_request_close(&probe->operation);
     else if (!strcmp(probe->mode, "managed-async-alias-close"))
-        CHECK(xrt_connect_socket_close(probe->operation.connection, probe->operation.plan) == XRT_MANAGED_OK);
+        xrt_net_conn_close(probe->operation.connection, 1);
     else CHECK(xrt_sched_cancel(xrt_execution_tasks(), probe->consumer, 1) == XRT_MANAGED_OK);
     return (XrtTaskStep){0};
 }
@@ -105,8 +105,8 @@ static void check_reused_tls_read(TlsReadProbe *probe, XrtNetPoller *poller, Xrt
 
 static void check_closed_tls_read(XrtNetPoller *poller, XrtManagedHeader *owner, const XrtValuePlan *plan,
     uint64_t deadline) {
-    int64_t code = -1;
-    CHECK(xrt_connect_socket_last_code(owner, plan, &code) == XRT_MANAGED_OK && code == XR_NETERR_CLOSED);
+    int64_t code = xrt_net_conn_last_code(owner, 1);
+    CHECK(code == XR_NETERR_CLOSED);
     XrtTlsReadTask task = {0};
     CHECK(xrt_tls_read_task_begin(&task, poller, owner, plan, 1, deadline) == XRT_MANAGED_OK);
     CHECK(!xrt_tls_read_task_step(&task, (XrtTaskResult){0}, 1));
@@ -125,8 +125,8 @@ static void check_busy_tls_read(XrtNetPoller *poller, XrtManagedHeader *owner, c
     CHECK(xrt_tls_read_task_finish(&task, NULL, 0, &result) == XRT_MANAGED_OK);
     CHECK(result.outcome == XR_OS_TLS_CLOSED && !result.count);
     xrt_tls_read_task_drop(&task);
-    int64_t code = -1;
-    CHECK(xrt_connect_socket_last_code(owner, plan, &code) == XRT_MANAGED_OK && code == XR_NETERR_INVALID);
+    int64_t code = xrt_net_conn_last_code(owner, 1);
+    CHECK(code == XR_NETERR_INVALID);
 }
 
 static void consume_tls_read(XrtNetPoller *poller, XrtManagedHeader *owner, const XrtValuePlan *plan,
@@ -250,8 +250,8 @@ static XrtTaskStep control_tls_handshake(void *context, XrtTaskResult wake) {
     CHECK(xrt_connect_secure_acquire(probe->connection, probe->plan, &secure) == XRT_MANAGED_CLOSED && !secure);
     if (probe->action == CLOSE_HANDSHAKE) CHECK(xrt_tls_handshake_task_request_close(&probe->operation));
     else if (probe->action == CLOSE_HANDSHAKE_ALIAS) {
-        CHECK(xrt_connect_socket_close(probe->connection, probe->plan) == XRT_MANAGED_OK);
-        CHECK(xrt_connect_socket_close(probe->connection, probe->plan) == XRT_MANAGED_OK);
+        xrt_net_conn_close(probe->connection, 1);
+        xrt_net_conn_close(probe->connection, 1);
     } else CHECK(xrt_sched_cancel(xrt_execution_tasks(), probe->consumer, 1) == XRT_MANAGED_OK);
     return (XrtTaskStep){0};
 }
@@ -451,7 +451,7 @@ static void managed_execution(void *userdata) {
     XrtNetPoller *poller = NULL;
     if (suspended) CHECK(xrt_net_poller_new(scheduler, billing, &poller) == XRT_MANAGED_OK);
     if (!strcmp(probe->mode, "managed-cancel"))
-        CHECK(xrt_connect_socket_close(owner, connection.plan) == XRT_MANAGED_OK);
+        xrt_net_conn_close(owner, 1);
     if (poller) tls_status = consume_tls_handshake(poller, &pending, connection.plan, KEEP_HANDSHAKE, NULL);
     else do {
         CHECK(xrt_tls_connect_step(&pending, &tls_status) == XRT_MANAGED_OK);
@@ -488,8 +488,8 @@ static void managed_execution(void *userdata) {
         CHECK(!xrt_billing_finalizer_count(billing));
     }
     if (strcmp(probe->mode, "managed-close")) {
-        CHECK(xrt_connect_socket_close(owner, connection.plan) == XRT_MANAGED_OK);
-        CHECK(xrt_connect_socket_close(owner, connection.plan) == XRT_MANAGED_OK);
+        xrt_net_conn_close(owner, 1);
+        xrt_net_conn_close(owner, 1);
         CHECK(xrt_connect_secure_acquire(owner, connection.plan, &alias) == XRT_MANAGED_CLOSED && !alias);
     }
     xrt_managed_drop(owner);

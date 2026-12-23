@@ -172,13 +172,11 @@ class ClusterAotBoundaryTests(unittest.TestCase):
     def test_multicast_provider_is_a_general_net_boundary(self) -> None:
         cluster_xr = (ROOT / "stdlib/cluster/cluster.xr").read_text(encoding='utf-8')
         net_xr = (ROOT / "stdlib/net/net.xr").read_text(encoding='utf-8')
-        core_def = (ROOT / "stdlib/defs/core.def").read_text(encoding='utf-8')
         net_provider = (ROOT / "src/runtime/native/xnative_connect.inc.c").read_text(encoding='utf-8')
 
         self.assertIn("net.udpMulticastBind(", cluster_xr)
         self.assertIn("export fn udpMulticastBind(", net_xr)
-        self.assertIn("fn __udpMulticastBind {", core_def)
-        self.assertIn('aot: "xrt_net_udp_multicast_bind"', core_def)
+        self.assertIn('@native("xrt_net_udp_multicast_bind")', net_xr)
         # The multicast owner is the general net provider, and it must stay
         # general: cluster names have no business in a net transport.
         self.assertNotIn("cluster", net_provider)

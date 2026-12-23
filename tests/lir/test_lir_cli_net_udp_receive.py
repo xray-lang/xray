@@ -2,14 +2,12 @@
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
-import shutil
 import socket
 import sys
 from tempfile import TemporaryDirectory
 
 from test_lir_cli_net_connect import run_product
 from test_lir_cli_net_tcp_read import confirm_binary
-from test_lir_cli_net_udp_bind import shipped_udp_module
 
 
 PROGRAM = """import net
@@ -91,15 +89,12 @@ def main():
         first.settimeout(10)
         second.settimeout(10)
         workspace = Path(temp).resolve()
-        stdlib = workspace / "stdlib"
-        shutil.copytree(root / "stdlib", stdlib)
-        (stdlib / "net/net.xr").write_text(shipped_udp_module(root), encoding="utf-8", newline="\n")
         program = workspace / "main.xr"
         call = f'receive("{host}", {first.getsockname()[1]}, {second.getsockname()[1]})'
         program.write_text(PROGRAM + "observe()\ntry { " + call + " } catch (error) { assert(false) }\n",
                            encoding="utf-8", newline="\n")
         binary = workspace / ("recv.exe" if os.name == "nt" else "recv")
-        env = dict(os.environ, NO_COLOR="1", XRAY_STDLIB_PATH=str(stdlib))
+        env = dict(os.environ, NO_COLOR="1", XRAY_STDLIB_PATH=str(root / "stdlib"))
         run_product([xray, "build", program, "-o", binary], workspace, env)
         confirm_binary(binary)
         for workers in ("1", "4"):
