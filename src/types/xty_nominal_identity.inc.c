@@ -85,15 +85,8 @@ static XrXirStatus nominal_identities_verify(const XrXirNominalTable *table, XrX
                 if (same) return XR_XIR_BAD_STRUCTURE;
             }
         }
-        for (uint32_t j = 0; j < i; ++j) {
-            bool same = false;
-            status = nominal_same_name(d->module, table->identities[j].module, &same);
-            if (status != XR_XIR_OK) return status;
-            if (!same) continue;
-            status = nominal_same_name(d->name, table->identities[j].name, &same);
-            if (status != XR_XIR_OK) return status;
-            if (same) return XR_XIR_BAD_STRUCTURE;
-        }
+        status = nominal_name_unique(table, i);
+        if (status != XR_XIR_OK) return status;
     }
     *budget = b; return XR_XIR_OK;
 }

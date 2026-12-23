@@ -119,6 +119,29 @@ static SourceName *source_nominal_name(SourceContext *ctx, const char *name);
 static bool source_error_type_ref(SourceContext *ctx,SourceTypeRef *ref,XrXirType *output);
 static bool source_nominal_arguments(SourceContext *ctx, const char *name, SourceTypeRef **arguments,
     uint32_t count, XrXirType *type);
+/* The slot of a type, which is empty if the table does not hold the type. */
+static uint32_t *source_type_slot(SourceContext *ctx, const XrXirTypeNode *node) {
+    uint32_t mask = ctx->type_slot_count - 1, at = xr_xir_type_node_hash(node) & mask;
+    while (ctx->type_slots[at] && !xr_xir_type_node_same(&ctx->types.nodes[ctx->type_slots[at] - 1], node)) at = (at + 1) & mask;
+    return &ctx->type_slots[at];
+}
+/* Enter the types that joined the table since the last question, and leave room
+ * for one more. A received table arrives as a whole; a type keeps its number. */
+static bool source_type_index(SourceContext *ctx) {
+    if (ctx->types.count >= ctx->type_slot_count / 2) {
+        uint32_t count = ctx->type_slot_count ? ctx->type_slot_count : 64;
+        while (ctx->types.count >= count / 2) count *= 2;
+        uint32_t *slots = source_alloc(ctx, count, sizeof(*slots));
+        if (!slots) return false;
+        source_retire_array(ctx, ctx->type_slots);
+        ctx->type_slots = slots; ctx->type_slot_count = count; ctx->types_indexed = 0;
+    }
+    for (; ctx->types_indexed < ctx->types.count; ++ctx->types_indexed) {
+        uint32_t *slot = source_type_slot(ctx, &ctx->types.nodes[ctx->types_indexed]);
+        if (!*slot) *slot = ctx->types_indexed + 1;
+    }
+    return true;
+}
 static bool source_intern_type_raw(SourceContext *ctx, XrXirTypeNode node, XrXirType *type) {
     uint32_t span = xr_xir_type_span(&ctx->types,
         node.kind == XR_XIR_TYPE_CALLABLE ? node.result : node.element);
@@ -143,25 +166,9 @@ static bool source_intern_type_raw(SourceContext *ctx, XrXirTypeNode node, XrXir
             if (component > node.parameter_span) node.parameter_span = component;
         }
     }
-    for (uint32_t i = 0; i < ctx->types.count; ++i) {
-        const XrXirTypeNode *s = &ctx->types.nodes[i];
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (s->kind != node.kind || s->element != node.element || s->parameter_count != node.parameter_count ||
-            s->result != node.result || s->flags != node.flags) continue;
-        if (node.kind == XR_XIR_TYPE_NOMINAL && (s->nominal.declaration != node.nominal.declaration ||
-            s->nominal.argument_count != node.nominal.argument_count)) continue;
-        bool same = true;
-        for (uint32_t a = 0; a < node.nominal.argument_count; ++a) {
-            if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            if (s->nominal.arguments[a] != node.nominal.arguments[a]) same = false;
-        }
-        for (uint32_t p = 0; p < xr_xir_type_parameter_slots(&node); ++p) {
-            if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            if (s->parameters[p].type != node.parameters[p].type ||
-                s->parameters[p].mode != node.parameters[p].mode || s->parameters[p].escaping != node.parameters[p].escaping) same = false;
-        }
-        if (same) { *type = (XrXirType) (XR_XIR_CONSTRUCTED_TYPE_BASE + i); return true; }
-    }
+    if (ctx->diagnostic.status != XR_XIR_OK || !source_type_index(ctx)) return false;
+    uint32_t known = *source_type_slot(ctx, &node);
+    if (known) { *type = (XrXirType) (XR_XIR_CONSTRUCTED_TYPE_BASE + known - 1); return true; }
     const uint32_t limit = XR_XIR_CONSTRUCTED_TYPE_LIMIT - XR_XIR_CONSTRUCTED_TYPE_BASE;
     if (ctx->types.count == limit)
         return source_fail(ctx, NULL, XR_XIR_BUDGET, "constructed type identity budget exhausted");

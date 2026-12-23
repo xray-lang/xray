@@ -252,6 +252,23 @@ static XrXirStatus nominal_declaration(const XrXirNominalDeclaration *d,
     }
     return XR_XIR_OK;
 }
+/* No earlier declaration has both the name and the module of this one. Names
+ * rarely repeat, while most declarations share a module. */
+static XrXirStatus nominal_name_unique(const XrXirNominalTable *table, uint32_t index) {
+    const XrXirNominalDeclaration *declarations = table->declarations;
+    const XrXirNominalIdentity *identities = table->identities;
+    XrXirLiteral name = declarations ? declarations[index].name : identities[index].name;
+    XrXirLiteral module = declarations ? declarations[index].module : identities[index].module;
+    for (uint32_t j = 0; j < index; ++j) {
+        bool same = false;
+        XrXirStatus status = nominal_same_name(name, declarations ? declarations[j].name : identities[j].name, &same);
+        if (status == XR_XIR_OK && same)
+            status = nominal_same_name(module, declarations ? declarations[j].module : identities[j].module, &same);
+        if (status != XR_XIR_OK) return status;
+        if (same) return XR_XIR_BAD_STRUCTURE;
+    }
+    return XR_XIR_OK;
+}
 static XrXirStatus nominal_table_verify(const XrXirNominalTable *table,
     const XrXirTypes *types, XrXirCompileContext *budget) {
     if (!budget) return XR_XIR_BAD_STRUCTURE;
@@ -266,15 +283,8 @@ static XrXirStatus nominal_table_verify(const XrXirNominalTable *table,
         const XrXirNominalDeclaration *d = &table->declarations[i];
         status = nominal_declaration(d, types, &remaining);
         if (status != XR_XIR_OK) return status;
-        for (uint32_t j = 0; j < i; ++j) {
-            bool same = false;
-            status = nominal_same_name(d->module, table->declarations[j].module, &same);
-            if (status != XR_XIR_OK) return status;
-            if (!same) continue;
-            status = nominal_same_name(d->name, table->declarations[j].name, &same);
-            if (status != XR_XIR_OK) return status;
-            if (same) return XR_XIR_BAD_STRUCTURE;
-        }
+        status = nominal_name_unique(table, i);
+        if (status != XR_XIR_OK) return status;
     }
     *budget = remaining; return XR_XIR_OK;
 }

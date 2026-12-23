@@ -70,10 +70,11 @@ static XrHirDefId constrained_member(HirTyper *t, XrHirTypeId type, XrHirTextId 
             for (uint32_t c = 0; !found && c < syntax_at(t, row)->count; ++c)
                 found = bound_member(t, listed_type(t, row, c), name, binder);
         }
-        for (XrHirDefId at = def_at(t, owner)->first; at && !found; at = def_at(t, at)->next)
-            if (def_at(t, at)->kind == XR_HIR_DEF_TYPE_PARAMETER && parameter_type(t, at) == type)
-                for (uint32_t c = 0; !found && c < listed_types(t, def_at(t, at)->type); ++c)
-                    found = bound_member(t, listed_type(t, def_at(t, at)->type, c), name, binder);
+        for (uint32_t i = 0; !found && i < own_parameters(t, owner); ++i) {
+            XrHirDefId at = signature_of(t, owner)->first_type_parameter + i;
+            for (uint32_t c = 0; !found && parameter_type(t, at) == type && c < listed_types(t, def_at(t, at)->type); ++c)
+                found = bound_member(t, listed_type(t, def_at(t, at)->type, c), name, binder);
+        }
     }
     return found;
 }

@@ -13,7 +13,6 @@
  */
 #include "xhir_tree_internal.h"
 #include "../base/xchecks.h"
-#include "../base/xhash.h"
 #include "../types/xcompile_memory.h"
 #include "../types/xty_data_union.h"
 #include "../types/xty_pool.h"
@@ -86,29 +85,9 @@ XR_FUNC void xr_hir_pool_free(XrHirTree *tree) {
     xr_compile_resources_free(tree->pool_index);
 }
 
-static uint32_t pool_hash(const XrXirTypeNode *node) {
-    uint32_t key[] = {node->kind, (uint32_t)node->element, (uint32_t)node->result, node->flags, node->parameter_count,
-        node->nominal.declaration, node->nominal.argument_count, 0, 0};
-    if (xr_xir_type_parameter_slots(node))
-        key[7] = xr_hash_bytes(node->parameters, node->parameter_count * sizeof(*node->parameters));
-    if (node->nominal.argument_count)
-        key[8] = xr_hash_bytes(node->nominal.arguments, node->nominal.argument_count * sizeof(XrXirType));
-    return xr_hash_bytes(key, sizeof(key));
-}
-
-static bool pool_same(const XrXirTypeNode *a, const XrXirTypeNode *b) {
-    uint32_t slots = xr_xir_type_parameter_slots(a);
-    return a->kind == b->kind && a->element == b->element && a->result == b->result && a->flags == b->flags &&
-        a->parameter_count == b->parameter_count && a->nominal.declaration == b->nominal.declaration &&
-        a->nominal.argument_count == b->nominal.argument_count &&
-        (!slots || !memcmp(a->parameters, b->parameters, slots * sizeof(*a->parameters))) &&
-        (!a->nominal.argument_count ||
-            !memcmp(a->nominal.arguments, b->nominal.arguments, a->nominal.argument_count * sizeof(XrXirType)));
-}
-
 static uint32_t pool_slot(const XrHirTree *tree, const XrXirTypeNode *node) {
-    uint32_t mask = tree->pool_index_capacity - 1, slot = pool_hash(node) & mask;
-    while (tree->pool_index[slot] && !pool_same(&tree->pool.nodes[tree->pool_index[slot] - 1], node))
+    uint32_t mask = tree->pool_index_capacity - 1, slot = xr_xir_type_node_hash(node) & mask;
+    while (tree->pool_index[slot] && !xr_xir_type_node_same(&tree->pool.nodes[tree->pool_index[slot] - 1], node))
         slot = (slot + 1) & mask;
     return slot;
 }

@@ -68,6 +68,10 @@ static inline bool xr_xir_callable_flags_join(uint32_t left, uint32_t right, uin
     return true;
 }
 XR_FUNC const XrXirTypeNode *xr_xir_type_node(const XrXirTypes *types, XrXirType type);
+/* Whether two rows describe one type, by everything a type is known by. The
+ * fields of a nominal type follow from its declaration and are left out. */
+XR_FUNC bool xr_xir_type_node_same(const XrXirTypeNode *a, const XrXirTypeNode *b);
+XR_FUNC uint32_t xr_xir_type_node_hash(const XrXirTypeNode *node);
 XR_FUNC const XrXirTypeNode *xr_xir_callable_signature(const XrXirTypes *types, XrXirType type);
 /* CALLABLE.element is its required canonical error type. Unit denotes an
  * invalid query, never an omitted or inferred error bound. */

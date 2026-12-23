@@ -22,6 +22,7 @@
 
 #include "xty_interface.h"
 #include "xty_constraints.h"
+#include "../base/xhash.h"
 #include "../base/xmalloc.h"
 #include "../shared/xnative_declaration.h"
 
@@ -459,25 +460,30 @@ static XrXirStatus type_payload(const XrXirTypes *types, uint32_t index, XrXirCo
     if (types->nominals && types->nominals->identities && span) return XR_XIR_BAD_TYPE;
     return node->parameter_span == span ? XR_XIR_OK : XR_XIR_BAD_TYPE;
 }
+XR_FUNC uint32_t xr_xir_type_node_hash(const XrXirTypeNode *node) {
+    uint32_t key[] = {node->kind, (uint32_t)node->element, (uint32_t)node->result, node->flags, node->parameter_count,
+        node->nominal.declaration, node->nominal.argument_count};
+    uint32_t hash = xr_hash_bytes(key, sizeof(key));
+    for (uint32_t p = 0; p < xr_xir_type_parameter_slots(node); ++p)
+        hash = xr_hash_bytes_update(hash, &node->parameters[p].type, sizeof(XrXirType));
+    for (uint32_t a = 0; a < node->nominal.argument_count; ++a)
+        hash = xr_hash_bytes_update(hash, &node->nominal.arguments[a], sizeof(XrXirType));
+    return hash;
+}
+XR_FUNC bool xr_xir_type_node_same(const XrXirTypeNode *a, const XrXirTypeNode *b) {
+    if (a->kind != b->kind || a->element != b->element || a->parameter_count != b->parameter_count ||
+        a->result != b->result || a->flags != b->flags || a->nominal.declaration != b->nominal.declaration ||
+        a->nominal.argument_count != b->nominal.argument_count) return false;
+    for (uint32_t p = 0; p < xr_xir_type_parameter_slots(a); ++p)
+        if (a->parameters[p].type != b->parameters[p].type || a->parameters[p].mode != b->parameters[p].mode ||
+            a->parameters[p].escaping != b->parameters[p].escaping) return false;
+    for (uint32_t i = 0; i < a->nominal.argument_count; ++i)
+        if (a->nominal.arguments[i] != b->nominal.arguments[i]) return false;
+    return true;
+}
 static XrXirStatus type_unique(const XrXirTypes *types, uint32_t index) {
-    const XrXirTypeNode *node = &types->nodes[index];
-    for (uint32_t j = 0; j < index; ++j) {
-
-        const XrXirTypeNode *previous = &types->nodes[j];
-        if (previous->kind != node->kind || previous->element != node->element ||
-            previous->parameter_count != node->parameter_count || previous->result != node->result ||
-            previous->flags != node->flags || previous->nominal.declaration != node->nominal.declaration ||
-            previous->nominal.argument_count != node->nominal.argument_count) continue;
-
-        bool same = true;
-        for (uint32_t p = 0; p < xr_xir_type_parameter_slots(node); ++p)
-            if (node->parameters[p].type != previous->parameters[p].type ||
-                node->parameters[p].mode != previous->parameters[p].mode || node->parameters[p].escaping != previous->parameters[p].escaping) same = false;
-
-        for (uint32_t a = 0; a < node->nominal.argument_count; ++a)
-            if (node->nominal.arguments[a] != previous->nominal.arguments[a]) same = false;
-        if (same) return XR_XIR_BAD_STRUCTURE;
-    }
+    for (uint32_t j = 0; j < index; ++j)
+        if (xr_xir_type_node_same(&types->nodes[j], &types->nodes[index])) return XR_XIR_BAD_STRUCTURE;
     return XR_XIR_OK;
 }
 XrXirStatus xr_xir_compile_type_descriptors_verify(const XrXirCompileContext *compile_context, const XrXirTypes *types) {

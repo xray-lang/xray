@@ -15,10 +15,7 @@
 /* ---- Type parameters ---- */
 
 static uint32_t own_parameters(HirTyper *t, XrHirDefId owner) {
-    uint32_t count = 0;
-    for (XrHirDefId at = def_at(t, owner)->first; at; at = def_at(t, at)->next)
-        count += def_at(t, at)->kind == XR_HIR_DEF_TYPE_PARAMETER;
-    return count;
+    return signature_of(t, owner)->type_parameter_count;
 }
 
 /* How many parameters of its owners a declaration sees. */
@@ -30,10 +27,10 @@ static uint32_t outer_parameters(HirTyper *t, XrHirDefId definition) {
 }
 
 static XrHirTypeId parameter_type(HirTyper *t, XrHirDefId parameter) {
+    if (def_at(t, parameter)->kind != XR_HIR_DEF_TYPE_PARAMETER)
+        return 0;
     XrHirDefId owner = def_at(t, parameter)->parent;
-    uint32_t at = outer_parameters(t, owner);
-    for (XrHirDefId row = def_at(t, owner)->first; row && row != parameter; row = def_at(t, row)->next)
-        at += def_at(t, row)->kind == XR_HIR_DEF_TYPE_PARAMETER;
+    uint32_t at = outer_parameters(t, owner) + parameter - signature_of(t, owner)->first_type_parameter;
     return at < XR_XIR_TYPE_PARAMETER_LIMIT - XR_XIR_TYPE_PARAMETER_BASE ?
         scalar((XrXirType)(XR_XIR_TYPE_PARAMETER_BASE + at)) : 0;
 }
