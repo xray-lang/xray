@@ -190,6 +190,7 @@
   "tests/fixtures/xir_language/closure_string_captures.xr": {"input": "43adc5f32a330461b2e3f83d8fb74e819911ef1dd455d845a6b6162ee38684cd"},
   "tests/fixtures/xir_language/closure_task_callbacks.xr": {"input": "a0e05f7c6f64b0d2b74499ac37ffcd17ad9759e104dd54df4ae7c8933488e612"},
   "tests/fixtures/xir_language/closure_value_owners.xr": {"input": "6ca28caa2fc3eb5eec8eabc43aa1940da308e0257cf627cd2f771d44dbf07654"},
+  "tests/fixtures/xir_language/function_value_handles.xr": {"input": "2e1cbd2eee2e5a983d1fec60b52c33bb116022026f6b7e173bc91ffcaca5d419"},
   "tests/fixtures/xir_language/map_changed_after_call_in_loop.xr": {"input": "d9bb0a5628e1e01ee67755ae4aef069944f5a20865091f28e832d5c7c3bd6d5d"},
   "tests/fixtures/xir_language/move_into_each_place.xr": {"input": "4bb93ea4eae69cb6c5c40405f3b75573d7225a1e8df756f7571b1bac3b64da0b"},
   "tests/fixtures/xir_language/optional_kept_for_handler.xr": {"input": "91545b5d2301993f2e3a30e116efa94b06f38ccaf036e5ea8308c0f616ca309a"},
