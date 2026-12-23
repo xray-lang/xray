@@ -494,6 +494,7 @@ XR_FUNC bool xr_lir_internal_unowned_value(const XrLirFunctionData *, uint32_t);
 XR_FUNC XrLirStatus xr_lir_internal_finish_verify(XrLirModule *, XrLirDiagnostic *);
 /* Current block ownership before adding a synthetic successor. The destination
  * has one zeroed entry per SSA value and receives one for each live owner. */
+XR_FUNC bool xr_lir_internal_owner_open(const XrLirModule *, const XrLirFunctionData *, const XrLirBlockData *, uint32_t);
 XR_FUNC void xr_lir_internal_block_live_owners(const XrLirModule *, const XrLirFunctionData *,
     const XrLirBlockData *, uint32_t *owners);
 XR_FUNC void xr_lir_internal_block_multiplicity_free(uint8_t *);

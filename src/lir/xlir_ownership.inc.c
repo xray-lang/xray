@@ -177,6 +177,20 @@ XR_FUNC void xr_lir_internal_block_live_owners(const XrLirModule *m, const XrLir
     }
 }
 
+/* Whether BLOCK still holds the owner ID after its last instruction. */
+XR_FUNC bool xr_lir_internal_owner_open(const XrLirModule *m, const XrLirFunctionData *f,
+    const XrLirBlockData *block, uint32_t id) {
+    for (uint32_t i = block->instruction_count; i-- > 0;) {
+        const XrLirInstructionView *v = &block->instructions[i].view;
+        if (v->result == id) return !lir_plan_result_borrow(m, v);
+        if (v->operand_count && v->operands[0] == id && lir_plan_transfer(m, f, v)) return false;
+        for (uint32_t a = 0; a < v->operand_count; ++a)
+            if (v->operands[a] == id && (xr_lir_internal_call_consumes(m, f, v, a) || lir_plan_payload_move(m, f, v, a)))
+                return false;
+    }
+    return true;
+}
+
 static bool lir_plan_binding(XrLirOwnershipPlan *plan, const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirInstructionView *v, uint32_t function, uint32_t block, uint32_t instruction) {
     XrLirOwnershipFact fact = {.function=function,.block=block,.instruction=instruction};

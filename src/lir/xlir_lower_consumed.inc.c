@@ -194,6 +194,7 @@ static bool lower_taken_owner(LowerFunction *f, uint32_t b, uint32_t value, XrLi
     XrLirValue source = {0};
     if (!lower_value(f, value, &source)) return false;
     *owner = source;
+    if (!lower_managed_type(c, lower_value_type(f, source))) return true;
     if (xr_lir_function_owner_type(c->module, lower_value_type(f, source)) && lower_unowned_value(f, source))
         return lower_frame_closure(f, source) ||
             (lower_managed_copy(f, b, source, owner) && lower_fail_runtime_forward(f, b, owner, 1));
@@ -235,6 +236,8 @@ static bool lower_argument_ends(LowerFunction *f, uint32_t b, uint32_t value, Xr
     *ends = lower_owner_take(f->source->instructions[i].op);
     if (*ends) return true;
     if (lower_unowned_value(f, owner)) return true;
+    /* Every read of a literal makes an owner of its own. */
+    if (lower_literal(f, value)) return *ends = true;
     if (!lower_scope_reference_uses(f->owner, f->source, &f->scope_reference_uses)) return false;
     if (f->scope_reference_uses[i] != 1) return true;
     const XrXirInstruction *term = lower_term(f->owner, f->source, b);

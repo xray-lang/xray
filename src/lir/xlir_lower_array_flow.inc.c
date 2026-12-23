@@ -252,7 +252,7 @@ static bool lower_array_flow_values(LowerFunction *f) {
                 uint32_t use_block = op->op == XR_XIR_PHI ? source->operands[op->args[0] + a - 1] : b;
                 bool parameter = value < source->parameter_count;
                 if (f->value_blocks[value] == use_block || (parameter && !use_block)) continue;
-                if (f->array_values[value] != UINT32_MAX) continue;
+                if (f->array_values[value] != UINT32_MAX || lower_literal(f, value)) continue;
                 /* A borrowed formal outlives every block of the call, so blocks
                  * read it in place. */
                 if (parameter && !lower_formal_adopted(c, c->function, f->consuming, value)) continue;

@@ -70,7 +70,7 @@ static bool lower_view_cell_graph(LowerFunction *f, LowerViewCellGraph *graph) {
             uint32_t offset = lower_invoke_parameter(f, term->targets[e]) != XR_LIR_TYPE_INVALID;
             for (uint32_t a = 0; a < edge.argument_count && good; ++a) {
                 XrLirValue source = edge.arguments[a], target = {0};
-                if (!xr_lir_internal_slice_type(f->owner->module, function->values[source.id - 1].type)) continue;
+                if (!source.id || !xr_lir_internal_slice_type(f->owner->module, function->values[source.id - 1].type)) continue;
                 good = lower_build(f->owner, xr_lir_block_parameter(f->owner->module, edge.target, offset + a, &target)) &&
                     lower_view_cell_link(f, graph, source.id, target.id);
             }

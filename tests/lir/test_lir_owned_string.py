@@ -545,23 +545,27 @@ def main():
                 # The initial owned literal dominates all materializations.
                 assert text.count('if (!xrl_frame) {') == 1
                 assert text.count('xrt_native_string_binding_prepare(') == 1
-                # A partial text ends with the concat that reads it. Only the
-                # first concat of the first chain reads a literal there.
+                # A partial text, or a literal read in its place, ends with
+                # the concat that reads it.
                 assert len(re.findall(r'xrt_native_string_concat_create\(xrl_x, [^;]*xrl_payload \+ (\d+)\)\), [^;]*\);\s+\}\s+'
-                                      r'xrt_managed_home_clear\([^;]*xrl_payload \+ \1\)\);', text)) == 137
+                                      r'xrt_managed_home_clear\([^;]*xrl_payload \+ \1\)\);', text)) == 138
             if mode == 'raw' and name == 'length-spill-branches':
                 # The untaken arm needs no acquisition, even under pressure.
                 assert 'xrl_require_payload' not in text
                 assert text.index('if (p0 >') < text.index('xrt_native_literal_keep(')
                 assert text.count('xrt_native_literal_keep(') == 101
                 assert text.count('XrtManagedHeader *xrl_owner[269] = {0};') == 1
-                # Each partial text ends with the concat that reads it. The
-                # literals between them stay to the end of the arm, and each
-                # named text ends with the length that reads it last.
-                assert len(re.findall(r'xrt_native_string_concat_create\(xrl_x, xrl_owner\[(\d+)\], [^;]*\);\s+\}\s+'
-                                      r'xrt_managed_home_clear\(&xrl_owner\[\1\]\);', text)) == 166
-                assert re.search(r'xrt_managed_home_clear\(&xrl_owner\[196\]\);\s+'
-                                 r'xrt_managed_home_clear\(&xrl_owner\[198\]\);\s+\{\s+goto', text)
+                # A partial text and a literal both end with the concat that
+                # reads them. The template reads one named text again and
+                # again, so its concats end only the partial text until the
+                # last of them ends both.
+                ended = [(set(concat[:2]), set(re.findall(r'xrl_owner\[(\d+)\]', concat[2]))) for concat in re.findall(
+                    r'xrt_native_string_concat_create\(xrl_x, xrl_owner\[(\d+)\], xrl_owner\[(\d+)\], [^;]*\);\s+\}\s+'
+                    r'((?:xrt_managed_home_clear\(&xrl_owner\[\d+\]\);\s+)*)', text)]
+                assert len(ended) == 168
+                assert sum(read == cleared for read, cleared in ended) == 100
+                named = [(read, cleared) for read, cleared in ended if '0' in read]
+                assert all(cleared == read - {'0'} for read, cleared in named[:-1]) and named[-1][0] == named[-1][1]
                 for named in (199, 268):
                     assert re.search(r'\(const XrtStringBacking \*\)xrl_owner\[%d\];[^}]*\}\s+'
                                      r'xrt_managed_home_clear\(&xrl_owner\[%d\]\);' % (named, named), text)
