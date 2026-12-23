@@ -344,7 +344,7 @@ static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
     bool path_root = plan->json_path_root && parameter == 0;
     if (encode || path_root) {
         expected = plan->json_input;
-        if (!expected.present && !source_json_encoding_hint(ctx, argument.syntax, &expected)) return false;
+        if (!expected.present && !source_known_type(ctx, argument.syntax, &expected)) return false;
     }
     SourceValue *value=&plan->values[a+plan->value_offset];
     const SourceExpression *previous_argument = ctx->effect_argument;

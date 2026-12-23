@@ -103,23 +103,6 @@ static bool source_json_object_type(SourceContext *ctx,XrXirType *output) {
     return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_MAP,
         .element=XR_XIR_STRING,.result=XR_XIR_JSON_VALUE},output);
 }
-/* A literal at an explicit JSON encoding boundary can request the exact carrier. */
-static bool source_json_encoding_hint(SourceContext *ctx, SourceNode *node, SourceExpectedType *hint) {
-    if (!node) return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON encoding lacks an input expression");
-    switch (source_kind(node)) {
-    case XR_HIR_NODE_NULL:
-        *hint = (SourceExpectedType){.present=true,.type=XR_XIR_JSON_VALUE};
-        return true;
-    case XR_HIR_NODE_ARRAY: case XR_HIR_NODE_ARRAY_REPEAT:
-        hint->present = true;
-        return source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_JSON_VALUE}, &hint->type);
-    case XR_HIR_NODE_MAP:
-        hint->present = true;
-        return source_json_object_type(ctx, &hint->type);
-    default:
-        return true;
-    }
-}
 static bool source_json_path_type(SourceContext *ctx,XrXirType *output) {
     XrXirCallableParameter *members=source_alloc(ctx,2,sizeof(*members));
     if(!members)return false;

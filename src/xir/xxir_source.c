@@ -1915,7 +1915,7 @@ static bool source_json_value_call(SourceContext *ctx, SourceNode *node, SourceV
     }
     SourceNode *argument = call.arguments[0];
     SourceValue input;
-    if ((!parameter.present && !source_json_encoding_hint(ctx, argument, &parameter)) ||
+    if ((!parameter.present && !source_known_type(ctx, argument, &parameter)) ||
         !source_expression(ctx, argument, parameter, &input)) return false;
     if (!source_json_encoding_operand(ctx, argument, &input)) return false;
     *value = input;
