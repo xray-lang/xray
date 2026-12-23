@@ -1,0 +1,11 @@
+enum Fault { Bad }
+fn checked(v: i64) throws(Fault) -> i64 { return v }
+for (n in 0..2) {
+    var m: Map<string, i64> = {"a": n}
+    for (x in [1, 2]) {
+        print(try! checked(x))
+        m["b"] = 1
+        m["c" + x.toString()] = x
+    }
+    print(len(m) * 10 + m["a"]!)
+}
