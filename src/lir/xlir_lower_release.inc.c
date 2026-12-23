@@ -12,11 +12,11 @@
  */
 
 /* The physical owners that an explicit release ends. A Task handle has no
- * storage here and ends with its names; an iterator still follows its scope. */
+ * storage here and ends with its names. */
 static bool lower_released_type(const Lower *c, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
     return lower_managed_type(c, lower_type(c, type)) &&
-        (!node || (node->kind != XR_XIR_TYPE_TASK && node->kind != XR_XIR_TYPE_ITERATOR));
+        (!node || node->kind != XR_XIR_TYPE_TASK);
 }
 
 /* Ends HELD and leaves its slot empty. */
