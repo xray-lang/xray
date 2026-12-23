@@ -457,7 +457,7 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
     for (uint32_t i = 0; i < spec->consumed_parameter_count; ++i) {
         uint32_t p = spec->consumed_parameters[i];
         if (p >= spec->parameter_count || (i && p <= spec->consumed_parameters[i - 1]) ||
-            !xr_lir_consumable_type(spec->parameters[p])) return false;
+            !xr_lir_block_owner_type(m, spec->parameters[p])) return false;
     }
     for (uint32_t p = 0; p < spec->parameter_count; ++p)
         if (spec->parameters[p] == XR_LIR_VIEW_FRAME || spec->parameters[p] == XR_LIR_STATE_REF ||

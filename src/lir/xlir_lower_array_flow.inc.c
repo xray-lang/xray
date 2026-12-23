@@ -251,7 +251,8 @@ static bool lower_array_flow_values(LowerFunction *f) {
                 if (f->array_values[value] != UINT32_MAX) continue;
                 /* A borrowed formal outlives every block of the call, so blocks
                  * read it in place unless the entry replaces it. */
-                if (parameter && !f->consuming && !lower_formal_copied(c, source->parameters[value])) continue;
+                if (parameter && !lower_formal_adopted(c, c->function, f->consuming, value) &&
+                    !lower_formal_copied(c, source->parameters[value])) continue;
                 const XrXirInstruction *definition = parameter ? NULL :
                     &source->instructions[value - source->parameter_count];
                 /* A caught error is a boxed owner when its exact enum owns a field. */

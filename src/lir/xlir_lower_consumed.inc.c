@@ -7,22 +7,37 @@
  * xlir_lower_consumed.inc.c - Dead arguments hand their owner to a consuming twin
  *
  * KEY CONCEPT:
- *   A borrowing body copies a managed formal that it binds, assigns, returns
- *   or passes on to another consumer. Its consuming twin receives that one
- *   reference from the caller instead. Owner elision can replace a fresh copy
- *   with a dead caller owner. A checked Array take already supplies that owner
- *   and enters the same consuming ABI directly.
+ *   A formal declared `move` is owned by the callee from its first instruction
+ *   on. The caller hands its owner over at the call, and the body releases it,
+ *   returns it or passes it on.
+ *   A function without such a formal borrows its arguments. Where its body
+ *   copies one that it binds, assigns, returns or passes on, a consuming twin
+ *   receives the reference instead, and owner elision replaces the copy made
+ *   for the call with a caller owner that dies there.
  */
 static bool lower_managed_copy(LowerFunction *, uint32_t, XrLirValue, XrLirValue *);
 
-enum { LOWER_FORMAL_BORROWED, LOWER_FORMAL_CONSUMABLE, LOWER_FORMAL_CONSUMED, LOWER_FORMAL_ARRAY_MOVE };
+enum { LOWER_FORMAL_BORROWED, LOWER_FORMAL_CONSUMABLE, LOWER_FORMAL_CONSUMED };
 
-static bool lower_formal_consumed(uint8_t mode) {
-    return mode == LOWER_FORMAL_CONSUMED || mode == LOWER_FORMAL_ARRAY_MOVE;
+/* Whether the entry of this body, or of its twin, takes the owner of formal P. */
+static bool lower_formal_adopted(const Lower *c, uint32_t index, bool twin, uint32_t p) {
+    const XrXirFunction *f = &c->source->functions[index];
+    if (lower_moved_ref_adopted(c, f, p)) return true;
+    if (twin) return c->consumed[index][p] == LOWER_FORMAL_CONSUMED;
+    if (!c->adopting || !c->adopting[index]) return false;
+    for (uint32_t i = 0; i < f->consume_parameter_count; ++i)
+        if (f->consume_parameters[i] == p)
+            return xr_lir_block_owner_type(c->module, lower_type(c, f->parameters[p]));
+    return false;
 }
 
-static bool lower_array_formal_adopted(const LowerFunction *f, uint32_t p) {
-    return f->consuming && f->owner->consumed[f->owner->function][p] == LOWER_FORMAL_ARRAY_MOVE;
+static bool lower_consumed_formals(Lower *c, uint32_t index, bool twin, uint32_t *count, uint32_t **output) {
+    uint32_t parameters = c->source->functions[index].parameter_count;
+    uint32_t *formals = *output = lower_alloc(c, parameters, sizeof(*formals));
+    if (parameters && !formals) return false;
+    for (uint32_t p = 0; p < parameters; ++p)
+        if (lower_formal_adopted(c, index, twin, p)) formals[(*count)++] = p;
+    return true;
 }
 
 static bool lower_consuming_candidate(Lower *c, uint32_t index) {
@@ -38,9 +53,7 @@ static bool lower_consuming_candidate(Lower *c, uint32_t index) {
 static bool lower_consumable_formal(Lower *c, uint32_t index, uint32_t p) {
     const XrXirFunction *f = &c->source->functions[index];
     if (c->owned_bindings && c->owned_bindings[index] && c->owned_bindings[index][p]) return false;
-    XrLirType type = lower_type(c, f->parameters[p]);
-    return xr_lir_consumable_type(type) &&
-        xr_lir_identity_free_owner(type, type == XR_LIR_ARRAY ? lower_array_element(c, f->parameters[p]) : 0);
+    return xr_lir_identity_free_owner(lower_type(c, f->parameters[p]), lower_array_element(c, f->parameters[p]));
 }
 static bool lower_direct_call(const Lower *c, uint32_t function, uint32_t instruction) {
     const XrXirInstruction *op = &c->source->functions[function].instructions[instruction];
@@ -72,7 +85,8 @@ static bool lower_consumed_inventory(Lower *c) {
     uint32_t count = c->source->function_count;
     c->consumed = lower_alloc(c, count, sizeof(*c->consumed));
     c->consuming = lower_alloc(c, count, sizeof(*c->consuming));
-    if (count && (!c->consumed || !c->consuming)) return false;
+    c->adopting = lower_alloc(c, count, 1);
+    if (count && (!c->consumed || !c->consuming || !c->adopting)) return false;
     for (uint32_t f = 0; f < count; ++f) {
         if (!lower_consuming_candidate(c, f)) continue;
         const XrXirFunction *body = &c->source->functions[f];
@@ -82,18 +96,7 @@ static bool lower_consumed_inventory(Lower *c) {
         if (xr_xir_compile_specialization_control(c->request->closed, f, &control) != XR_XIR_OK ||
             control.suspend != XR_XIR_EFFECT_NONE) continue;
         if (body->consume_parameter_count) {
-            /* Keep the existing entry ABI for targets with any unsupported
-             * declared move. Synchronous calls to the twin adopt every declared owner. */
-            bool eligible = true;
-            for (uint32_t i = 0; i < body->consume_parameter_count && eligible; ++i) {
-                uint32_t p = body->consume_parameters[i];
-                eligible = lower_type(c, body->parameters[p]) == XR_LIR_ARRAY && lower_consumable_formal(c, f, p);
-            }
-            if (!eligible) continue;
-            c->consumed[f] = lower_alloc(c, body->parameter_count, 1);
-            if (!c->consumed[f]) return false;
-            for (uint32_t i = 0; i < body->consume_parameter_count; ++i)
-                c->consumed[f][body->consume_parameters[i]] = LOWER_FORMAL_ARRAY_MOVE;
+            c->adopting[f] = !lower_generator_body(c, f) && !(c->worker_modes && c->worker_modes[f]);
             continue;
         }
         for (uint32_t p = 0; p < body->parameter_count; ++p) {
@@ -149,7 +152,7 @@ static bool lower_consumed_inventory(Lower *c) {
     for (uint32_t f = 0; f < count; ++f) {
         bool any = false;
         for (uint32_t p = 0; c->consumed[f] && p < c->source->functions[f].parameter_count; ++p)
-            any |= lower_formal_consumed(c->consumed[f][p]);
+            any |= c->consumed[f][p] == LOWER_FORMAL_CONSUMED;
         if (!any || !called[f]) {
             xr_free(c->consumed[f]);
             c->consumed[f] = NULL;
@@ -160,16 +163,7 @@ static bool lower_consumed_inventory(Lower *c) {
 }
 
 static bool lower_declare_consuming(Lower *c, uint32_t index) {
-    const uint8_t *formals = c->consumed[index];
-    if (!formals) return true;
-    const XrXirFunction *f = &c->source->functions[index];
-    uint32_t *consumed = lower_alloc(c, f->parameter_count, sizeof(*consumed)), count = 0;
-    if (!consumed) return false;
-    for (uint32_t p = 0; p < f->parameter_count; ++p)
-        if (lower_formal_consumed(formals[p])) consumed[count++] = p;
-    bool good = lower_declare_function(c, index, consumed, count, &c->consuming[index]);
-    xr_free(consumed);
-    return good;
+    return !c->consumed[index] || lower_declare_function(c, index, true, &c->consuming[index]);
 }
 
 static bool lower_owner_take(XrXirOp op) {
@@ -185,30 +179,59 @@ static bool lower_taken_owner(LowerFunction *f, uint32_t b, uint32_t value, XrLi
     XrLirValue source = {0};
     if (!lower_value(f, value, &source)) return false;
     *owner = source;
-    if (value >= f->source->parameter_count || lower_array_formal_adopted(f, value) ||
+    if (value >= f->source->parameter_count || lower_formal_adopted(c, c->function, f->consuming, value) ||
         lower_formal_copied(c, f->source->parameters[value]) ||
         !lower_managed_type(c, lower_type(c, f->source->parameters[value]))) return true;
     return lower_managed_copy(f, b, source, owner) && lower_fail_runtime_forward(f, b, owner, 1);
 }
 
-/* Select the twin and supply one owner for each consumed formal. */
+/* Whether argument VALUE is an owner that ends at this call: a taken value or
+ * a new one that nothing else reads. Another reader is a second name for the
+ * same LIR value or a use on some path after the call. */
+static bool lower_argument_ends(LowerFunction *f, uint32_t b, uint32_t value, XrLirValue owner, bool *ends) {
+    *ends = false;
+    if (value < f->source->parameter_count) return true;
+    uint32_t i = value - f->source->parameter_count;
+    *ends = lower_owner_take(f->source->instructions[i].op);
+    if (*ends) return true;
+    const XrLirValueData *data = &f->owner->module->functions[f->function.id - 1].values[owner.id - 1];
+    if (data->parameter && !data->block) return true;
+    if (!lower_scope_reference_uses(f->owner, f->source, &f->scope_reference_uses)) return false;
+    if (f->scope_reference_uses[i] != 1) return true;
+    const XrXirInstruction *term = lower_term(f->owner, f->source, b);
+    uint32_t cell = f->array_values ? f->array_values[value] : UINT32_MAX;
+    if (!term) return false;
+    if (cell == UINT32_MAX) {
+        const XrXirBlock *block = &f->source->blocks[b];
+        if (i < block->first || i - block->first >= block->count) return true;
+    } else for (uint32_t e = 0; e < lower_edge_count(f->owner, f->source, term); ++e)
+        if (f->live[(size_t)term->targets[e] * f->cell_count + cell]) return true;
+    for (uint32_t v = 0; v < f->value_count; ++v)
+        if (v != value && f->values[v].id == owner.id) return true;
+    for (uint32_t n = 0; n < f->cell_count; ++n)
+        if (n != cell && f->current[n].id == owner.id) return true;
+    *ends = true;
+    return true;
+}
+
+/* Supply one owner for each formal the callee consumes. */
 static bool lower_consuming_call(LowerFunction *f, uint32_t b, const XrXirInstruction *call,
-    XrLirValue *arguments, XrLirFunction *selected) {
+    XrLirValue *arguments, uint32_t count, XrLirFunction *selected) {
     Lower *c = f->owner;
     uint32_t callee = (uint32_t)call->immediate;
-    if (!c->consuming || !c->consuming[callee].id) return true;
-    *selected = c->consuming[callee];
+    bool twin = c->consuming && c->consuming[callee].id;
+    if (twin) *selected = c->consuming[callee];
     for (uint32_t p = 0; p < c->source->functions[callee].parameter_count; ++p) {
-        uint8_t mode = c->consumed[callee][p];
-        if (!lower_formal_consumed(mode)) continue;
-        if (mode == LOWER_FORMAL_ARRAY_MOVE) {
-            uint32_t argument = lower_operand_at(f->source, call, p);
-            if (argument >= f->source->parameter_count &&
-                lower_owner_take(f->source->instructions[argument - f->source->parameter_count].op)) continue;
-        }
+        uint32_t operand = lower_operand_at(f->source, call, p);
+        if (lower_moved_ref_argument(c, f->source, call, operand) ||
+            !lower_formal_adopted(c, callee, twin, p)) continue;
+        bool ends = false;
+        if (!twin && !lower_argument_ends(f, b, operand, arguments[p], &ends)) return false;
+        if (ends) continue;
         XrLirValue copy = {0};
         if (!lower_managed_copy(f, b, arguments[p], &copy)) return false;
         arguments[p] = copy;
+        if (!lower_fail_runtime_forward(f, b, arguments, count)) return false;
     }
     return true;
 }
@@ -216,13 +239,10 @@ static bool lower_consuming_call(LowerFunction *f, uint32_t b, const XrXirInstru
 /* The entry block adopts each consumed formal before any other use. */
 static bool lower_adopt_formals(LowerFunction *f) {
     Lower *c = f->owner;
-    const uint8_t *formals = f->consuming ? c->consumed[c->function] : NULL;
     for (uint32_t p = 0; p < f->source->parameter_count; ++p) {
-        bool moved = lower_moved_ref_adopted(c, f->source, p);
-        if (!moved && (!formals || !lower_formal_consumed(formals[p]))) continue;
+        if (!lower_formal_adopted(c, c->function, f->consuming, p)) continue;
         XrLirValue formal = f->values[p];
-        XrLirInstruction adopt = {.op = XR_LIR_PARAMETER_ADOPT,
-            .type = moved ? XR_LIR_ARRAY : lower_type(c, f->source->parameters[p]),
+        XrLirInstruction adopt = {.op = XR_LIR_PARAMETER_ADOPT, .type = lower_value_type(f, formal),
             .operands = &formal, .operand_count = 1, .source = lower_source(c)};
         if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[0], &adopt, &f->values[p]))) return false;
     }

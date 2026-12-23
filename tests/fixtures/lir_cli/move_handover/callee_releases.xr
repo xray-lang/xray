@@ -1,0 +1,53 @@
+class Holder {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) {
+        this.tx = tx
+    }
+}
+
+class Pipe {
+    holder: Holder?
+    rx: Receiver<i64>
+    init() {
+        const (tx, rx) = Channel<i64>(1)
+        this.holder = Holder(tx)
+        this.rx = rx
+    }
+    take() -> Holder {
+        const held = this.holder!
+        this.holder = null
+        return held
+    }
+}
+
+fn finish(holder: move Holder) {
+    print(holder.tx.isClosed())
+}
+
+fn relay(holder: move Holder) {
+    finish(move holder)
+}
+
+fn direct() -> bool {
+    const pipe = Pipe()
+    const holder = pipe.take()
+    finish(move holder)
+    return pipe.rx.isClosed()
+}
+
+fn relayed() -> bool {
+    const pipe = Pipe()
+    const holder = pipe.take()
+    relay(move holder)
+    return pipe.rx.isClosed()
+}
+
+fn fresh() -> bool {
+    const pipe = Pipe()
+    finish(pipe.take())
+    return pipe.rx.isClosed()
+}
+
+print(direct())
+print(relayed())
+print(fresh())

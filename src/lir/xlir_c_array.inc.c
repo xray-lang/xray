@@ -418,6 +418,11 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         } else { c_format(c,"    v%" PRIu32 " = ",v->result); c_value(c,binding->source); c_text(c,";\n"); }
     } else if (v->op==XR_LIR_ARRAY_RETAIN) {
         c_text(c,"    { XrtManagedHeader *owner = "); c_value(c,v->operands[0]); c_array_copy_end(c,v->result,source);
+    } else if (v->op==XR_LIR_PARAMETER_ADOPT && !c_managed_leaf(v->type)) {
+        if (!c_task_step(c, c->function.id)) c->frame_ready = true;
+        c_text(c, "    "); c_value(c, v->result); c_text(c, " = "); c_value(c, v->operands[0]);
+        c_text(c, ";\n    memset(&"); c_value(c, v->operands[0]);
+        c_text(c, ", 0, sizeof("); c_value(c, v->operands[0]); c_text(c, "));\n");
     } else if (v->op==XR_LIR_PARAMETER_ADOPT) {
         /* Adopts lead the entry block. The first acquisition dominates
          * the remaining adopts, and each take empties one C parameter. */

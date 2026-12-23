@@ -2991,7 +2991,18 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         break;
     }
     case XR_RBC_VALUE_PARAMETER_ADOPT: {
-        /* One Header moves from the caller's actual home into this one. */
+        /* Every owner of the value moves from the caller's actual home into
+         * this empty one. */
+        const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
+        if (home && (home->value_home || home->owner_count != 1 || home->byte_count)) {
+            const XrtValuePlan *plan=NULL;
+            RbcValuePayload output,input;
+            status=rbc_value_payload(module,stack,(RbcValueOrigin){activation,access.result},&output);
+            if (status==XRT_MANAGED_OK) status=rbc_value_payload(module,stack,rbc_value_origin(activation,access.source),&input);
+            if (status==XRT_MANAGED_OK) status=rbc_value_image_plan(module,stack,home->type,&plan);
+            if (status==XRT_MANAGED_OK) status=xrt_value_move_empty(plan,input.address,output.address);
+            break;
+        }
         XrtPlace to={0},from={0};
         status=rbc_value_place((RbcValueOrigin){activation,access.result},0,&to);
         if (status==XRT_MANAGED_OK) status=rbc_value_place(rbc_value_origin(activation,access.source),0,&from);

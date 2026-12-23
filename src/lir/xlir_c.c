@@ -448,17 +448,25 @@ static void c_consumed_arguments_begin(LirC *c, const XrLirFunctionView *callee,
         uint32_t a = callee->consumed_parameters[k];
         if (a + 1 == c->landing_argument) continue;
         const XrLirValueHome *home = c->homes ? &c->homes->values[v->operands[a]] : NULL;
-        if (!home || home->owner_count != 1 || home->parameter) {
-            c_error(c, XR_LIR_C_INVALID_LIR, "consumed argument has no single owner home");
+        if (!home || (!home->owner_count && !home->value_home) || home->parameter) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "consumed argument has no owner home");
             return;
         }
-        c_format(c, "    XrtManagedHeader *xrl_moved%" PRIu32 " = xrt_managed_home_take(", a);
-        c_frame_owner(c, home->first_owner); c_text(c, ");\n");
+        if (c_managed_leaf(callee->parameter_types[a])) {
+            c_format(c, "    XrtManagedHeader *xrl_moved%" PRIu32 " = xrt_managed_home_take(", a);
+            c_frame_owner(c, home->first_owner); c_text(c, ");\n");
+        } else {
+            /* The whole value leaves, and zero bytes are its empty home. */
+            c_format(c, "    XrlValue_%" PRIu32 " xrl_moved%" PRIu32 " = ", home->type, a);
+            c_value(c, v->operands[a]);
+            c_text(c, ";\n    memset(&"); c_value(c, v->operands[a]);
+            c_format(c, ", 0, sizeof(xrl_moved%" PRIu32 "));\n", a);
+        }
     }
 }
 static void c_consumed_argument(LirC *c, const XrLirFunctionView *callee, const XrLirInstructionView *v, uint32_t a) {
-    if (xr_lir_function_consumes(callee, a)) c_format(c, "xrl_moved%" PRIu32, a);
-    else c_call_argument(c, callee->parameter_types[a], v->operands[a]);
+    if (!xr_lir_function_consumes(callee, a)) c_call_argument(c, callee->parameter_types[a], v->operands[a]);
+    else c_format(c, "%sxrl_moved%" PRIu32, c_indirect_parameter(c, callee->parameter_types[a]) ? "&" : "", a);
 }
 static void c_consumed_arguments_end(LirC *c, const XrLirFunctionView *callee) {
     if (callee->consumed_parameter_count) c_text(c, "    }\n");
@@ -939,8 +947,6 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_MAP_DROP: case XR_LIR_MAP_CELL_DROP:
             break;
         case XR_LIR_PARAMETER_ADOPT:
-            if (!xr_lir_consumable_type(v->type)) c_error(c, XR_LIR_C_UNSUPPORTED, "adopted formal has no owner home");
-            break;
         case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD: case XR_LIR_STRING_HELD_APPEND: case XR_LIR_STRING_HELD_LEN:
             break;
         case XR_LIR_CALL_INTRINSIC: {
@@ -3852,12 +3858,18 @@ static void c_emit(LirC *c, XrLirType root_result) {
         if (c->cold_length) c_bytes(c, c->cold, c->cold_length);
         if (c->pending_return) {
             c_text(c, "xrl_pending: ;\n");
-            /* Each consumed C parameter owns its reference until take
-             * clears it. The landing formal already belongs to the caller. */
+            /* Each consumed C parameter owns its value until its adopt
+             * empties it. The landing formal already belongs to the caller. */
             for (uint32_t k = 0; k < c->view.consumed_parameter_count && c_request_poll(c); ++k) {
                 uint32_t p = c->view.consumed_parameters[k];
-                if (!c_landing_formal(c, p))
+                if (c_landing_formal(c, p)) continue;
+                if (c_managed_leaf(c->view.parameter_types[p])) {
                     c_format(c, "    if (p%" PRIu32 ") xrt_managed_home_clear(&p%" PRIu32 ");\n", p, p);
+                    continue;
+                }
+                char formal[16];
+                snprintf(formal, sizeof(formal), "&p%" PRIu32, p);
+                c_value_drop_home(c, c->homes->values[c->view.parameters[p]].type, formal, 0);
             }
             if (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS) c_local_owners(c, true);
             c_values_leave(c, 0);

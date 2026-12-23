@@ -1,4 +1,9 @@
 {
+  "callee_releases": {
+    "exit": 0,
+    "stdout": "false\ntrue\nfalse\ntrue\nfalse\ntrue\n",
+    "stderr": ""
+  },
   "class": {
     "exit": 0,
     "stdout": "3\n",

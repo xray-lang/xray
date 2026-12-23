@@ -91,20 +91,6 @@ static bool lower_moved_ref_adopted(const Lower *c, const XrXirFunction *f, uint
     return lower_moved_ref(c, f->parameters[p]) == XR_LIR_ARRAY;
 }
 
-/* Adds the Array owners to the formals a consuming twin already adopts. */
-static bool lower_moved_ref_consumed(Lower *c, const XrXirFunction *f, const uint32_t *twin, uint32_t *count,
-    uint32_t **output) {
-    uint32_t *formals = *output = lower_alloc(c, f->parameter_count, sizeof(*formals)), used = 0, next = 0;
-    if (f->parameter_count && !formals) return false;
-    for (uint32_t p = 0; p < f->parameter_count; ++p) {
-        bool listed = next < *count && twin[next] == p;
-        next += listed;
-        if (listed || lower_moved_ref_adopted(c, f, p)) formals[used++] = p;
-    }
-    *count = used;
-    return true;
-}
-
 static void lower_moved_ref_cells(LowerFunction *f) {
     for (uint32_t p = 0; p < f->source->parameter_count; ++p) {
         if (!lower_moved_ref_formal(f->owner, f->source, p)) continue;

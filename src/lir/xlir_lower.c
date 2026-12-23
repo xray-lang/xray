@@ -142,7 +142,10 @@ typedef struct Lower {
     LowerCatchPlan *catch_errors;
     XrLirType owned_i64_cell, owned_map_cell, json_scalar, json_map, buffer_storage, buffer_pointer, readonly_pointer;
     XrLirFunction *functions;
-    /* Per Checked function: consuming twin and LOWER_FORMAL_* per formal. */
+    /* Per Checked function: whether its body adopts the formals it declares
+     * `move`. Any other function may have a consuming twin, with LOWER_FORMAL_*
+     * per formal. */
+    uint8_t *adopting;
     XrLirFunction *consuming;
     uint8_t **consumed;
     XrLirFunction *nullable_equal; /* Indexed by the checked nullable type's constructed ordinal. */
@@ -256,7 +259,7 @@ typedef struct LowerFunction {
     uint32_t cell_pad_count, cell_pad_capacity;
     uint32_t cell_scan; /* values already checked for a physical Cell */
     bool cells_seen;
-    bool consuming; /* the body is the twin that adopts its consumed formals */
+    bool consuming; /* the body is the consuming twin */
     XrLirBlock *blocks, *exits;
     XrLirBlock active_entry;
     bool cells_retired_at_exit;
@@ -2250,7 +2253,9 @@ static bool lower_can_cancel(const LowerFunction *f) {
 
 static bool lower_block_state_parameter(const LowerFunction *, uint32_t block, uint32_t cell);
 static XrLirOp lower_fail_release(const LowerFunction *, XrLirType);
-static bool lower_declare_function(Lower *, uint32_t, const uint32_t *, uint32_t, XrLirFunction *);
+static bool lower_declare_function(Lower *, uint32_t, bool, XrLirFunction *);
+static bool lower_formal_adopted(const Lower *, uint32_t, bool, uint32_t);
+static bool lower_consumed_formals(Lower *, uint32_t, bool, uint32_t *, uint32_t **);
 static XrLirOp lower_plan_batch(const Lower *, uint32_t);
 
 /* The owners alive at a failure point. Both successors receive them. */
@@ -3556,8 +3561,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
 
 /* The consuming twin shares the signature and differs only in its consumed
  * formals and its name. */
-static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *consumed_formals,
-    uint32_t consumed_count, XrLirFunction *output) {
+static bool lower_declare_function(Lower *c, uint32_t index, bool twin, XrLirFunction *output) {
     c->function = index;
     c->instruction = UINT32_MAX;
     const XrXirFunction *f = &c->source->functions[index];
@@ -3592,7 +3596,7 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
     }
     memcpy(name + prefix, f->name, f->name_length);
     size_t full_length = (size_t)prefix + f->name_length;
-    if (consumed_count) {
+    if (twin) {
         static const char suffix[] = "$consume";
         memcpy(name + full_length, suffix, sizeof(suffix) - 1);
         full_length += sizeof(suffix) - 1;
@@ -3653,8 +3657,7 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
                               .result = result,
                               .generator = lower_generator_element(c, index),
                               .callable_parameters=contracts,
-                              .callable_parameter_count=contract_count,
-                              .consumed_parameter_count = consumed_count};
+                              .callable_parameter_count=contract_count};
     XrXirFunctionEffects declared = {0};
     spec.may_suspend = xr_xir_compile_specialization_control(c->request->closed, index, &declared) != XR_XIR_OK ||
         declared.suspend != XR_XIR_EFFECT_NONE;
@@ -3687,7 +3690,7 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
     }
     spec.task_parameter_errors = task_errors;
     uint32_t *adopted = NULL;
-    if (good) good = lower_moved_ref_consumed(c, f, consumed_formals, &spec.consumed_parameter_count, &adopted);
+    if (good) good = lower_consumed_formals(c, index, twin, &spec.consumed_parameter_count, &adopted);
     spec.consumed_parameters = adopted;
     if (good) good = lower_build(c, xr_lir_declare_function(c->module, &spec, output));
     xr_free(adopted);
@@ -3704,7 +3707,7 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
                 lower_build(c, xr_lir_set_array_shape(c->module, value, &shape));
         }
     }
-    if (good && !consumed_count && c->closure_types && c->closure_types[index]) {
+    if (good && !twin && c->closure_types && c->closure_types[index]) {
         XrLirClosureTarget closure = {.callable=c->closure_types[index],
             .capture_count=identity->capture_count, .state_capture=hidden != 0};
         if (f->parameter_count && xr_lir_class_ref_payload(c->module, parameters[f->parameter_count - 1])) {
@@ -3745,7 +3748,7 @@ static bool lower_declare(Lower *c, uint32_t index) {
             .native_entry = c->source->declarations->functions[index].native_callable};
         return lower_build(c, xr_lir_declare_function(c->module, &spec, &c->functions[index]));
     }
-    return lower_declare_function(c, index, NULL, 0, &c->functions[index]);
+    return lower_declare_function(c, index, false, &c->functions[index]);
 }
 
 #include "xlir_lower_slice_facts.inc.c"
@@ -5079,6 +5082,17 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     if (op->op == XR_XIR_COPY &&
         !lower_managed_type(f->owner, lower_type(c, op->type)))
         return lower_value(f, op->args[0], &f->values[result]);
+    if (op->op == XR_XIR_COPY && op->type == xr_xir_operand_type(f->source, op->args[0])) {
+        /* The copy of a value that nothing else reads is that value. */
+        XrLirValue owner = {0};
+        bool ends = false;
+        if (!lower_value(f, op->args[0], &owner) || !lower_argument_ends(f, b, op->args[0], owner, &ends)) return false;
+        if (ends) {
+            f->values[op->args[0]] = (XrLirValue){0};
+            f->values[result] = owner;
+            return true;
+        }
+    }
     if (op->op == XR_XIR_FUNCTION_REF) {
         if (lower_direct_worker_reference(c, &f->source->blocks[b], f->source, op)) {
             if (!lower_scope_reference_uses(c, f->source, &f->scope_reference_uses)) return false;
@@ -5516,7 +5530,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
                 good = lower_string_borrow(f, b, &arguments[a]);
     }
     if (good && !method && lower_direct_call(c, c->function, i))
-        good = lower_consuming_call(f, b, op, arguments, &selected);
+        good = lower_consuming_call(f, b, op, arguments, count, &selected);
     if (hidden && good) {
         arguments[parameters] = f->state;
         if (!f->state.id) {
@@ -5859,7 +5873,8 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
      * first source operation. Keep those pieces in the entry's own range. */
     if (!b) {
         for (uint32_t p = 0; p < f->source->parameter_count; ++p) {
-            if (!lower_formal_copied(c, f->source->parameters[p])) continue;
+            if (lower_formal_adopted(c, c->function, f->consuming, p) ||
+                !lower_formal_copied(c, f->source->parameters[p])) continue;
             XrLirValue retained = {0};
             if (!lower_managed_copy(f, b, f->values[p], &retained) ||
                 !lower_fail_runtime_forward(f, b, &retained, 1)) return false;
@@ -7644,8 +7659,10 @@ static bool lower_has_consumable_values(const XrLirModule *module) {
     for (uint32_t i = 0; i < module->function_count; ++i) {
         const XrLirFunctionData *function = &module->functions[i];
         if (function->kind == XR_LIR_FUNCTION_EXTERNAL) continue;
-        for (uint32_t v = 0; v < function->value_count; ++v)
-            if (xr_lir_consumable_type(function->values[v].type)) return true;
+        for (uint32_t v = 0; v < function->value_count; ++v) {
+            XrLirType type = function->values[v].type;
+            if (type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_MAP_STRING_I64) return true;
+        }
     }
     return false;
 }
@@ -8260,6 +8277,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         xr_free(c.consumed);
     }
     xr_free(c.consuming);
+    xr_free(c.adopting);
     xr_free(c.closure_types);
     if (c.text_calls) {
         for (uint32_t f=0; f<source->function_count; ++f) xr_free(c.text_calls[f]);
