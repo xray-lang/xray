@@ -81,7 +81,6 @@ coro/await_byte_array_fill_loop_result	compiler-gap	module slot payload type is 
 coro/await_timeout	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/buffered_channel	stale-source	E0368: Tuple fields require a compile-time integer subscript
 coro/cancel_before_start	stale-source	member receiver is not a nominal value
-coro/captured_go	compiler-gap	yield requires a direct non-generator activation
 coro/channel_array_isolation	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/channel_close_timeout_fanout	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/channel_explicit_transfer	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
