@@ -1,0 +1,6 @@
+export interface Marked<T> { mark() -> T }
+export enum Level { Low, High }
+export enum Boxed<T: Marked<T>> { Full { value: T }, Bare }
+enum Hidden { One, Two }
+export fn hidden() -> string { return "${Hidden.Two} ${Hidden.One.name}" }
+export fn both<T: Marked<T>>(value: Boxed<T>) -> string { return value.toString() + "/" + value.name }

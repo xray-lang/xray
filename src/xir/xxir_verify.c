@@ -44,6 +44,7 @@
 #include "xxir_constraint_proof.h"
 #include "xxir_constraint_proof_internal.h"
 #include "xxir_hashable_internal.h"
+#include "xxir_type_selection.h"
 #include "../types/xty_scratch_internal.h"
 #include "xxir_implementation_verify.h"
 #include "../base/xmalloc.h"
@@ -1800,6 +1801,7 @@ static XrXirStatus structure_verify_ordinary(VerifyContext *context,
     if(status==XR_XIR_OK)status=xir_compile_class_method_index_prepare(&context->remaining,module,&context->class_methods,context->control);
     if(status==XR_XIR_OK)status=xir_compile_class_declarations_verify(module,&context->class_methods,&context->location,context->control);
     if (status == XR_XIR_OK) status = xir_hashable_witnesses_verify(&context->remaining,module,context->control);
+    if (status == XR_XIR_OK) status = xir_type_selections_verify(&context->remaining, module, context->control);
     if (status == XR_XIR_OK) status = verify_interface_access(module, &context->remaining);
     if (status == XR_XIR_OK && module->stage == XR_XIR_LOWERED && module->declarations &&
         module->declarations->implementations) status = XR_XIR_BAD_STAGE;

@@ -240,29 +240,30 @@ static bool source_prelude_values(SourceContext *ctx) {
     return source_request_poll(ctx, NULL);
 }
 
-/* ---- Members of built-in types ---- */
+/* ---- Files of the library ---- */
 
-/* The file with the members of a built-in type that are written in the language. */
-static uint32_t source_member_module(SourceContext *ctx, uint32_t module, const XrNativeTypeDeclaration *native) {
+/* A file that holds the members of a built-in type, or other functions that
+ * the compiler calls for the program. */
+static uint32_t source_library_file(SourceContext *ctx, uint32_t module, const char *logical) {
     const XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, "prelude", NULL};
     char *canonical = NULL, *error = NULL;
     int index = -1;
     XrModuleStatus status = xr_compile_module_identity_from_logical(ctx->compile.resources, &authority,
-        native->library, &canonical);
+        logical, &canonical);
     bool ok = status == XR_MODULE_OK &&
-        source_library_find(ctx, canonical, "library of a built-in type is ambiguous", &index);
+        source_library_find(ctx, canonical, "library file is ambiguous", &index);
     if (ok && index < 0) {
-        status = xr_compile_module_graph_include_catalog_logical(ctx->graph, &authority, native->library, &index);
+        status = xr_compile_module_graph_include_catalog_logical(ctx->graph, &authority, logical, &index);
         if (status == XR_MODULE_OK && index < 0)
-            status = xr_compile_module_graph_include_stdlib_source(ctx->graph, authority.namespace_id, native->library, &error);
+            status = xr_compile_module_graph_include_stdlib_source(ctx->graph, authority.namespace_id, logical, &error);
         if (status == XR_MODULE_OK && index < 0) status = xr_compile_module_graph_find(ctx->graph, canonical, &index);
     }
     if (status != XR_MODULE_OK || (ok && index < 0))
         ok = source_module_fail(ctx, NULL, status == XR_MODULE_OK ? XR_MODULE_INVALID : status,
-            error ? error : "library of a built-in type is missing");
+            error ? error : "library file is missing");
     xr_compile_resources_free(error);
     xr_compile_resources_free(canonical);
-    return ok && source_library_use(ctx, module, (uint32_t)index, "library of a built-in type cannot be used here") ?
+    return ok && source_library_use(ctx, module, (uint32_t)index, "library file cannot be used here") ?
         (uint32_t)index + 1 : 0;
 }
 
@@ -293,11 +294,26 @@ static uint32_t source_tree_library(void *pointer, uint32_t module, const char *
     ctx->module = module;
     const XrNativeTypeDeclaration *native = space ? xr_native_declaration_by_name(space) : NULL;
     const uint32_t found = !space ? source_language_name(ctx, module, name) :
-        native && native->library ? source_member_module(ctx, module, native) :
+        strchr(space, '/') ? source_library_file(ctx, module, space) :
+        native && native->library ? source_library_file(ctx, module, native->library) :
         source_text_same(ctx, NULL, space, "JSON") ? source_json_name(ctx, module, name) : 0;
     if (!source_tree_modules(ctx, modules, count)) return 0;
     ctx->module = outer;
     return found;
+}
+
+static bool source_tree_write(void *pointer, const char *text, const uint32_t *targets, uint32_t target_count,
+    const XrHirTreeModule **modules, uint32_t *count) {
+    SourceContext *ctx = pointer;
+    if (ctx->diagnostic.status != XR_XIR_OK) return false;
+    const XrModuleWritten written = {text, (const int *)targets, (int)target_count};
+    char *error = NULL;
+    int index = -1;
+    const XrModuleStatus status = xr_compile_module_graph_include_written(ctx->graph, &written, &index, &error);
+    if (status != XR_MODULE_OK)
+        source_module_fail(ctx, NULL, status, error ? error : "a function that the compiler wrote does not parse");
+    xr_compile_resources_free(error);
+    return status == XR_MODULE_OK && source_tree_modules(ctx, modules, count);
 }
 
 /* Library modules that the program has before anything asks for them. */

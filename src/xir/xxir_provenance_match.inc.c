@@ -16,6 +16,7 @@
 #include "xxir_json_codec_selection.h"
 #include "xxir_constraint_proof.h"
 #include "xxir_implementation_verify.h"
+#include "xxir_type_selection.h"
 #include "../types/xty_interface_members.h"
 typedef struct ProvenanceMatch {
     const XrXirModule *source, *destination;
@@ -45,6 +46,30 @@ static XrXirStatus provenance_type(ProvenanceMatch *c,
         declared, actual, &c->scratch);
 }
 
+/* The body that stands for a function chosen by type. `types` are those the
+ * call writes, read through the arguments of its own instance. */
+static XrXirStatus provenance_selected(ProvenanceMatch *c, const XrXirOrigin *origin, uint32_t function,
+    const XrXirType *types, uint32_t count, const XrXirOrigin *target) {
+    XirTypeView arguments[XIR_TYPE_SELECTION_BINDERS];
+    if (count > XIR_TYPE_SELECTION_BINDERS) return XR_XIR_BUDGET;
+    for (uint32_t a = 0; a < count; ++a)
+        arguments[a] = (XirTypeView){c->source->types, types[a], c->destination->types,
+            origin->arguments, origin->argument_count};
+    XirTypeSelected selected;
+    XrXirStatus status = xir_type_selection_find(c->source->declarations, c->source->types, function,
+        arguments, count, c->control, &selected);
+    if (status != XR_XIR_OK) return status;
+    if (target->function != (selected.row ? selected.row->implementation : function) ||
+        target->argument_count != (selected.row ? selected.count : count)) return XR_XIR_BAD_STRUCTURE;
+    for (uint32_t a = 0; a < target->argument_count && status == XR_XIR_OK; ++a) {
+        bool same = false;
+        status = xir_type_view_same(selected.row ? selected.arguments[a] : arguments[a],
+            (XirTypeView){.types = c->destination->types, .type = target->arguments[a]}, &same);
+        if (status == XR_XIR_OK && !same) status = XR_XIR_BAD_STRUCTURE;
+    }
+    return status;
+}
+
 static XrXirStatus provenance_call_match(ProvenanceMatch *c, const XrXirOrigin *origin,
     const XrXirInstruction *from, const XrXirInstruction *to,uint32_t instruction) {
     if (instruction!=UINT32_MAX) {
@@ -54,10 +79,16 @@ static XrXirStatus provenance_call_match(ProvenanceMatch *c, const XrXirOrigin *
     if (to->immediate < 0 || (uint64_t)to->immediate >= c->count || to->type_arguments[0] || to->type_arguments[1])
         return XR_XIR_BAD_STRUCTURE;
     const XrXirOrigin *target = &c->origins[to->immediate];
-    if (target->function != (uint32_t)from->immediate || target->argument_count != from->type_arguments[1])
-        return XR_XIR_BAD_STRUCTURE;
     const XrXirGeneric *generic = c->source->generics ? &c->source->generics[origin->function] : NULL;
     uint32_t arguments = generic ? generic->argument_count : 0;
+    if (from->immediate >= 0 && xir_type_selection_applies(c->source->declarations, (uint32_t)from->immediate)) {
+        if (from->type_arguments[0] > arguments || from->type_arguments[1] > arguments - from->type_arguments[0])
+            return XR_XIR_BAD_STRUCTURE;
+        return provenance_selected(c, origin, (uint32_t)from->immediate,
+            generic->arguments + from->type_arguments[0], from->type_arguments[1], target);
+    }
+    if (target->function != (uint32_t)from->immediate || target->argument_count != from->type_arguments[1])
+        return XR_XIR_BAD_STRUCTURE;
     if (from->type_arguments[0] > arguments || target->argument_count > arguments - from->type_arguments[0])
         return XR_XIR_BAD_STRUCTURE;
     for (uint32_t a = 0; a < target->argument_count; ++a) {
@@ -160,7 +191,9 @@ static XrXirStatus provenance_requirement_match(ProvenanceMatch *c, const XrXirO
     xr_xir_compile_interface_closure_free(closure);
      return status;
 }
-XR_FUNC XrXirStatus xir_nominal_requirement_call_authorized(const XrXirCompileContext *context,
+/* A call whose source does not name the body that runs: a requirement, or a
+ * function chosen by type. */
+XR_FUNC XrXirStatus xir_chosen_call_authorized(const XrXirCompileContext *context,
     const XrXirModule *module, uint32_t caller, uint32_t instruction, uint32_t callee,
     bool *authorized) {
     if (!module || !authorized || !xir_compile_context_valid(context)) return XR_XIR_BAD_STRUCTURE;
@@ -179,8 +212,21 @@ XR_FUNC XrXirStatus xir_nominal_requirement_call_authorized(const XrXirCompileCo
         !original->instructions || !function->instructions)
         return XR_XIR_BAD_STRUCTURE;
     const XrXirInstruction *from = &original->instructions[instruction];
-    if (from->op != XR_XIR_CALL_REQUIREMENT) return XR_XIR_OK;
     const XrXirInstruction *to = &function->instructions[instruction];
+    XrXirCompileContext remaining = *context;
+    ProvenanceMatch proof = {.source=source, .destination=module, .origins=evidence->origins,
+        .count=evidence->count, .remaining=&remaining, .scratch={remaining.resources,NULL}};
+    XrXirStatus status = XR_XIR_OK;
+    if ((from->op == XR_XIR_CALL || from->op == XR_XIR_INVOKE || from->op == XR_XIR_FUNCTION_REF) &&
+        from->immediate >= 0 && from->immediate <= UINT32_MAX &&
+        xir_type_selection_applies(source->declarations, (uint32_t)from->immediate)) {
+        status = to->op != from->op || to->immediate != callee ? XR_XIR_BAD_STRUCTURE :
+            provenance_call_match(&proof, origin, from, to, UINT32_MAX);
+        xr_xir_type_match_scratch_free(&proof.scratch);
+        *authorized = status == XR_XIR_OK;
+        return status;
+    }
+    if (from->op != XR_XIR_CALL_REQUIREMENT) return XR_XIR_OK;
     if (to->op != XR_XIR_CALL || to->immediate != callee ||
         to->args[0] != from->args[0] || to->args[1] != from->args[1] || !to->args[1] ||
         to->args[0] >= function->operand_count || !function->operands)
@@ -189,10 +235,7 @@ XR_FUNC XrXirStatus xir_nominal_requirement_call_authorized(const XrXirCompileCo
     const XrXirTypeNode *node = xr_xir_type_node(module->types,receiver);
     if (!node || node->kind != XR_XIR_TYPE_NOMINAL) return XR_XIR_OK;
 
-    XrXirCompileContext remaining = *context;
-    ProvenanceMatch proof = {.source=source, .destination=module, .origins=evidence->origins,
-        .count=evidence->count, .remaining=&remaining, .scratch={remaining.resources,NULL}};
-    XrXirStatus status = provenance_requirement_match(&proof,origin,from,to,function);
+    status = provenance_requirement_match(&proof,origin,from,to,function);
     xr_xir_type_match_scratch_free(&proof.scratch);
     *authorized = status == XR_XIR_OK;
     return status;

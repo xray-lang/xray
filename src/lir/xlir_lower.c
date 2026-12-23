@@ -2578,7 +2578,7 @@ static bool lower_direct_call_valid(Lower *c, uint32_t callee, bool invoke) {
     if (!xr_xir_imports_callee(declarations, declarations->functions[c->function].module,
             &declarations->functions[callee])) {
         const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
-        XrXirStatus status = xir_nominal_requirement_call_authorized(context,c->source,
+        XrXirStatus status = xir_chosen_call_authorized(context,c->source,
             c->function,c->instruction,callee,&authorized);
         if (status == XR_XIR_OUT_OF_MEMORY) {
             lower_error(c,XR_LIR_OUT_OF_MEMORY,"cannot allocate requirement call proof");

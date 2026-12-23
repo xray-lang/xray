@@ -68,6 +68,7 @@ struct XrHirTree {
     XrHirPoolBlock *pool_blocks; /* vectors of the descriptors */
     XrHirTreeInput input;
     uint32_t built_modules;      /* the modules whose bodies stand */
+    XrHirDefId library[XR_HIR_LIBRARY_COUNT];
     XrHirTreeView view;
 };
 
@@ -106,6 +107,10 @@ XR_FUNC void xr_hir_pool_free(XrHirTree *tree);
  * The name the language has leads to it from then on. Asking brings the module
  * in, and the next call below builds its bodies. */
 XR_FUNC XrHirDefId xr_hir_tree_library(XrHirTree *tree, uint32_t module, XrHirDefId space, XrHirTextId name, bool type);
+/* What a file of the library exports, for the module that needs it. */
+XR_FUNC XrHirDefId xr_hir_tree_library_file(XrHirTree *tree, uint32_t module, const char *file, const char *name);
+/* Add a module that the tree has written. */
+XR_FUNC void xr_hir_tree_write(XrHirTree *tree, const char *text, const uint32_t *targets, uint32_t target_count);
 /* Build the bodies of the modules that came in since the last call. */
 XR_FUNC void xr_hir_tree_build_bodies(XrHirTree *tree);
 

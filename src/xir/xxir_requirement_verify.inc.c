@@ -130,6 +130,8 @@ XR_FUNC XrXirStatus xir_json_record_call_authorized(const XrXirModule *module, u
     return XR_XIR_OK;
 }
 
+/* A requirement, or a function chosen by type, stands for a body that its
+ * caller does not name, so the caller need not see that body. */
 static bool requirement_origin(const XrXirModule *module, uint32_t function, uint32_t instruction) {
     const XrXirProvenance *p = module->provenance;
     if (!xir_effect_evidence_is_closed(module) || !p->source || !p->origins || p->count != module->function_count || function >= p->count)
@@ -138,8 +140,11 @@ static bool requirement_origin(const XrXirModule *module, uint32_t function, uin
     uint32_t origin = p->origins[function].function;
     if (!source->functions || origin >= source->function_count) return false;
     const XrXirFunction *from = &source->functions[origin];
-    return from->instructions && instruction < from->instruction_count &&
-        from->instructions[instruction].op == XR_XIR_CALL_REQUIREMENT;
+    if (!from->instructions || instruction >= from->instruction_count) return false;
+    const XrXirInstruction *op = &from->instructions[instruction];
+    return op->op == XR_XIR_CALL_REQUIREMENT || ((op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE ||
+        op->op == XR_XIR_FUNCTION_REF) && op->immediate >= 0 && op->immediate <= UINT32_MAX &&
+        xir_type_selection_applies(source->declarations, (uint32_t)op->immediate));
 }
 
 static XrXirStatus requirement_application(const XrXirModule *module, uint32_t caller,

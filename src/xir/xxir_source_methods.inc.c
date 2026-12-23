@@ -314,7 +314,7 @@ static bool source_member_value(SourceContext *ctx, SourceNode *node, SourceName
     }
     if (xr_xir_type_is_enum(&ctx->types, receiver.type) && source_text_same(ctx, NULL, source_member_access_form(ctx, node).name, "name")) {
         if (type_arguments->count) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "enum name is not generic");
-        return source_enum_text(ctx, node, receiver, SOURCE_ENUM_NAME, value);
+        return source_enum_member_call(ctx, node, node, receiver, XR_HIR_LIBRARY_NAME, value);
     }
     if (xr_xir_type_is_enum(&ctx->types, receiver.type) && source_text_same(ctx, NULL, source_member_access_form(ctx, node).name, "ordinal")) {
         if (type_arguments->count) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "enum ordinal is not generic");

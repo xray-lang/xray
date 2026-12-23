@@ -103,8 +103,8 @@ typedef struct FixedBytesLiteralNode {
 typedef struct XrAttribute {
     AttributeKind kind;
     int timeout;
-    // Optional @deprecated message, or the C function of @native. Arena-allocated,
-    // NUL-terminated; NULL when absent.
+    // Optional @deprecated message, the C function of @native, or the function
+    // that @by_type implements. Arena-allocated, NUL-terminated; NULL when absent.
     const char *str_arg;
     // Bitmask of XR_DERIVE_* for ATTR_DERIVE; 0 otherwise.
     uint32_t derive_flags;
@@ -112,6 +112,9 @@ typedef struct XrAttribute {
     uint32_t panic_code;
     // XrNativeEntryFlags of @native; 0 otherwise.
     uint32_t native_flags;
+    // The type arguments that @by_type implements a function for.
+    XrTypeRef **types;
+    int type_count, type_capacity;
 } XrAttribute;
 
 // Destructuring pattern structure (flat only, no nesting)

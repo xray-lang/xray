@@ -1,0 +1,11 @@
+Level.High! High Hidden.Two One
+Boxed.Full/Full Boxed.Bare/Bare
+Line Shape.Line Shape.Dot
+Left Choice.Right
+Single.Only Only Level.Low
+Low+High Level.Low|Level.High
+<Level.High>
+Level.Low
+Level.Low
+12 NumberParseError.InvalidSyntax InvalidSyntax
+null here null/here [65, 66] null

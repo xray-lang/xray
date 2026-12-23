@@ -49,7 +49,7 @@ static bool source_array_append_snapshot(SourceContext *ctx,
 static bool source_array_join_piece(SourceContext *ctx, SourceNode *node, SourceValue element, SourceValue *piece) {
     if (element.type == XR_XIR_STRING) { *piece = element; return true; }
     if (xr_xir_type_is_enum(&ctx->types, element.type))
-        return source_enum_text(ctx, node, element, SOURCE_ENUM_DISPLAY, piece);
+        return source_enum_display(ctx, node, element, piece);
     if (element.type == XR_XIR_BOOL || element.type == XR_XIR_RUNE || xr_xir_type_is_number(element.type))
         return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_TO_STRING, XR_XIR_STRING, {element.id, 0}, {0}, 0, {0}}, piece);
     return source_fail(ctx, node, XR_XIR_BAD_TYPE, "join requires string, number, bool, rune or plain enum elements");

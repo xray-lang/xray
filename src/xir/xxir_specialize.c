@@ -25,6 +25,7 @@
 #include "xxir_implementation_verify.h"
 #include "xxir_constraint_proof_internal.h"
 #include "xxir_hashable_internal.h"
+#include "xxir_type_selection.h"
 #include "../types/xty_match_internal.h"
 #include "xxir_comptime_pending_internal.h"
 #include "../base/xmalloc.h"
@@ -517,6 +518,23 @@ static XrXirStatus spec_sendable_environments(SpecContext *c, XrXirArtifact *bui
     return spec_copy(c, facts, c->sendable_refs, count) ? XR_XIR_OK : c->diagnostic.status;
 }
 
+/* The body that a call of a function chosen by type runs. */
+static bool spec_select(SpecContext *c, uint32_t *declaration, XrXirType **types, uint32_t *count) {
+    if (!xir_type_selection_applies(c->source->declarations, *declaration)) return true;
+    if (*count > XIR_TYPE_SELECTION_BINDERS) { c->diagnostic.status = XR_XIR_BUDGET; return false; }
+    XirTypeView arguments[XIR_TYPE_SELECTION_BINDERS];
+    for (uint32_t a = 0; a < *count; ++a) arguments[a] = (XirTypeView){.types = &c->types, .type = (*types)[a]};
+    XirTypeSelected selected;
+    c->diagnostic.status = xir_type_selection_find(c->source->declarations, c->source->types, *declaration,
+        arguments, *count, c->control, &selected);
+    if (c->diagnostic.status != XR_XIR_OK || !selected.row) return c->diagnostic.status == XR_XIR_OK;
+    XrXirType *chosen = selected.count ? spec_alloc(c, selected.count, sizeof(*chosen)) : NULL;
+    if (selected.count && !chosen) return false;
+    for (uint32_t a = 0; a < selected.count; ++a) chosen[a] = selected.arguments[a].type;
+    *declaration = selected.row->implementation; *types = chosen; *count = selected.count;
+    return true;
+}
+
 static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
     const SpecInstance instance = c->instances[index];
     const XrXirGeneric *generic = c->source->generics ? &c->source->generics[instance.declaration] : NULL;
@@ -659,6 +677,7 @@ static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
     c->diagnostic.status=selected;
     if (c->diagnostic.status!=XR_XIR_OK) return false;
     if (constant) { declaration=constant->provider;types=NULL;count=0; }
+    else if (!spec_select(c, &declaration, &types, &count)) return false;
     c->lexical_context=index;
     uint32_t target = spec_intern(c, declaration, types, count);
     c->lexical_context=UINT32_MAX;
@@ -686,6 +705,9 @@ static bool spec_declarations(SpecContext *c, XrXirDeclarations *result) {
     result->implementations = NULL;
     /* Interface declarations and their import rights end at specialization. */
     result->type_bindings[XR_XIR_BIND_INTERFACE]=(XrXirTypeBindings){0};
+    /* Every call has chosen its function. */
+    result->type_selections = NULL;
+    result->type_selection_count = 0;
     result->hashable_witnesses=c->hashable_witnesses;
     result->hashable_witness_count=c->hashable_witness_count;
     XrXirSourceModule *modules = spec_alloc(c, source->module_count, sizeof(*modules));

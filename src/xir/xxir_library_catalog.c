@@ -43,6 +43,7 @@ XR_FUNC void xr_xir_compile_library_catalog_free(XrXirLibraryCatalog *catalog) {
     for (size_t i = 0; i < catalog->count; ++i) {
         XrModuleResourceBinding *resource = &catalog->resources[i];
         xr_compile_resources_free((void *)resource->dependencies);
+        xr_compile_resources_free((void *)resource->written);
         xr_compile_resources_free((void *)resource->canonical);
         xr_compile_resources_free((void *)resource->logical_path);
         xr_compile_resources_free((void *)resource->source_locator);
@@ -146,7 +147,8 @@ static XrXirStatus catalog_module(XrXirLibraryCatalog *catalog, size_t index,
     status = library_json_types_validate(checked, ordinal, NULL);
     if (status != XR_XIR_OK) return status;
     if (internal) {
-        bool dependency=false;
+        /* What the compiler wrote for a module comes along with that module. */
+        bool dependency=module->lexical_scope!=0;
         for (uint32_t m=0;m<checked->declarations->module_count;++m) {
             const XrXirSourceModule *owner=&checked->declarations->modules[m];
             for (uint32_t e=0;e<owner->dependency_count;++e) dependency|=owner->dependencies[e]==ordinal;
@@ -200,6 +202,24 @@ static XrXirStatus catalog_artifact(XrXirLibraryCatalog *catalog, size_t index,
     status = library_catalog_shape(module,xr_xir_compile_artifact_construction(catalog->artifacts[index]));
     if (status == XR_XIR_OK && module->declarations->module_count != input->module_count) return XR_XIR_BAD_STRUCTURE;
     return status;
+}
+/* The modules that share the scope of a module are the ones written for it. */
+static XrXirStatus catalog_written(XrXirLibraryCatalog *catalog, size_t begin, size_t count) {
+    const XrXirSourceModule *modules = count ?
+        xr_xir_compile_artifact_module(catalog->resources[begin].checked)->declarations->modules : NULL;
+    for (size_t m = 0; m < count; ++m) {
+        XrModuleResourceBinding *host = &catalog->resources[begin+m];
+        uint32_t written = 0;
+        for (size_t w = 0; w < count; ++w) written += modules[w].lexical_scope == m+1;
+        if (!written) continue;
+        XrXirStatus status = XR_XIR_OK;
+        const XrModuleResourceBinding **rows = xir_compile_calloc(&catalog->context,written,sizeof(*rows),&status);
+        if (!rows) return status;
+        host->written = rows;
+        for (size_t w = 0; w < count; ++w)
+            if (modules[w].lexical_scope == m+1) rows[host->written_count++] = &catalog->resources[begin+w];
+    }
+    return XR_XIR_OK;
 }
 /* Every edge addresses the same immutable artifact's ordinal table. The
  * Checked reader has already rejected dependency cycles and invalid IDs. */
@@ -274,6 +294,7 @@ XR_FUNC XrXirStatus xr_xir_compile_library_catalog_new_v2(const XrXirCompileCont
             if (status != XR_XIR_OK) goto failed;
         }
         status = catalog_dependencies(catalog,begin,inputs[i].module_count);
+        if (status == XR_XIR_OK) status = catalog_written(catalog,begin,inputs[i].module_count);
         if (status != XR_XIR_OK) goto failed;
         begin += inputs[i].module_count;
     }

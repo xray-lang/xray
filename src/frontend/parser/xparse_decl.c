@@ -312,9 +312,24 @@ static bool native_attribute_arguments(Parser *parser, XrAttribute *attr) {
     return xr_parser_healthy(parser);
 }
 
+/* The arguments of @by_type or @by_type(function, type...). */
+static bool by_type_attribute_arguments(Parser *parser, XrAttribute *attr) {
+    if (!xr_parser_match(parser, TK_LPAREN)) return xr_parser_healthy(parser);
+    xr_parser_consume(parser, TK_NAME, "@by_type names the function that it implements");
+    if (!xr_parser_healthy(parser)) return false;
+    attr->str_arg = xr_parser_token_string(parser, &parser->previous);
+    while (xr_parser_healthy(parser) && xr_parser_match(parser, TK_COMMA)) {
+        XrTypeRef *type = xr_parse_type_annotation(parser);
+        if (!type || !xr_parser_healthy(parser)) return false;
+        XR_PARSE_PUSH(parser, attr->types, attr->type_count, attr->type_capacity, type);
+    }
+    if (xr_parser_healthy(parser)) xr_parser_consume(parser, TK_RPAREN, "expected ')' to close @by_type");
+    return xr_parser_healthy(parser);
+}
+
 static const char *attribute_spelling(AttributeKind kind) {
     const XrPublicAttributeInfo *info = xr_public_attribute_by_kind(kind);
-    return info ? info->spelling : kind == ATTR_NATIVE ? "native" : "unknown";
+    return info ? info->spelling : kind == ATTR_NATIVE ? "native" : kind == ATTR_BY_TYPE ? "by_type" : "unknown";
 }
 
 // Parse a single declaration attribute.
@@ -340,6 +355,12 @@ XrAttribute *xr_parse_single_attribute(Parser *parser) {
     attr->str_arg = NULL;
     attr->derive_flags = 0;
     attr->native_flags = 0;
+    attr->types = NULL;
+    attr->type_count = attr->type_capacity = 0;
+    if (name_token.length == 7 && xr_parser_compare_bytes(parser, name_token.start, "by_type", 7) == 0) {
+        attr->kind = ATTR_BY_TYPE;
+        return by_type_attribute_arguments(parser, attr) ? attr : NULL;
+    }
     if (name_token.length == 6 && xr_parser_compare_bytes(parser, name_token.start, "native", 6) == 0) {
         attr->kind = ATTR_NATIVE;
         return native_attribute_arguments(parser, attr) ? attr : NULL;
@@ -604,11 +625,11 @@ bool xr_parser_validate_member_attr(Parser *parser, XrAttribute *attr) {
     if (!xr_parser_healthy(parser)) return false;
     if (!attr)
         return true;
-    if (attr->kind != ATTR_DERIVE && attr->kind != ATTR_NATIVE)
+    if (attr->kind != ATTR_DERIVE && attr->kind != ATTR_NATIVE && attr->kind != ATTR_BY_TYPE)
         return true;
     do {
         xr_parser_error(parser, attr->kind == ATTR_DERIVE ? "@derive cannot annotate a method" :
-            "@native cannot annotate a method");
+            attr->kind == ATTR_NATIVE ? "@native cannot annotate a method" : "@by_type cannot annotate a method");
         if (!xr_parser_healthy(parser)) return false;
     } while (0);
     return false;

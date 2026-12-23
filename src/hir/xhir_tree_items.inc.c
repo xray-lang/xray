@@ -271,7 +271,8 @@ static void link_module(HirBuilder *b, uint32_t module) {
             const char *name = import ? syntax->as.import_stmt.members[m].name :
                 syntax->as.export_stmt.reexport_members[m].name;
             XrHirTextId text = text_of(b, name);
-            XrHirDefId found = target ? find_export(b, target, text, false) : 0;
+            XrHirDefId found = !target ? 0 : b->input->modules[module].host ? find_in(b, target, text, false) :
+                find_export(b, target, text, false);
             def_at(b, at)->target = found;
             if (target && !found)
                 unresolved(b, 0, 0, XR_HIR_POISON_UNKNOWN_EXPORT, text, def_at(b, at)->range);
@@ -303,10 +304,13 @@ static void link_aliases(HirBuilder *b, uint32_t module) {
 /* Gives the one-based row. */
 static uint32_t attribute_row(HirBuilder *b, const XrAttribute *attribute) {
     XrHirTextId text = attribute ? text_of(b, attribute->str_arg) : 0;
+    bool implements = attribute && attribute->kind == ATTR_BY_TYPE && text;
+    XrHirSyntaxId types = implements ? type_list(b, attribute->types, attribute->type_count) : 0;
+    XrHirDefId target = implements ? subject_of(b, find_name(b, text, false)) : 0;
     XrHirAttribute *row = xr_hir_tree_append(b->tree, XR_HIR_TABLE_ATTRIBUTES, 1);
     if (row && attribute)
         *row = (XrHirAttribute){attribute->kind, attribute->timeout > 0 ? (uint32_t)attribute->timeout : 0,
-            attribute->derive_flags, attribute->panic_code, attribute->native_flags, text};
+            attribute->derive_flags, attribute->panic_code, attribute->native_flags, text, types, target};
     return row ? row_count(b, XR_HIR_TABLE_ATTRIBUTES) : 0;
 }
 

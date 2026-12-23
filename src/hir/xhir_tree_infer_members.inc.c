@@ -210,9 +210,14 @@ static XrHirTypeId infer_field(HirTyper *t, XrHirId node) {
     XrHirDefId found = find_member(t, owner, member->name);
     member->target = found;
     reads_member(t, found, object);
-    if (!found && def_at(t, owner)->kind == XR_HIR_DEF_ENUM)
-        return names(t, member->name, "ordinal") ? scalar(XR_XIR_I64) :
-            names(t, member->name, "name") ? scalar(XR_XIR_STRING) : 0;
+    if (!found && def_at(t, owner)->kind == XR_HIR_DEF_ENUM) {
+        if (names(t, member->name, "ordinal"))
+            return scalar(XR_XIR_I64);
+        if (!names(t, member->name, "name"))
+            return 0;
+        uses_library(t, XR_HIR_LIBRARY_NAME, object);
+        return scalar(XR_XIR_STRING);
+    }
     return found ? member_type(t, found, object) : 0;
 }
 
@@ -432,6 +437,7 @@ static XrHirTypeId call_method(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
         return call_on_pointer(t, node, object, member ? member->name : 0);
     if (!found && def_at(t, owner)->kind == XR_HIR_DEF_ENUM && names(t, member->name, "toString") &&
         node_at(t, node)->count == 1) {
+        uses_library(t, XR_HIR_LIBRARY_TEXT, object);
         t->raised = scalar(XR_XIR_NEVER);
         return scalar(XR_XIR_STRING);
     }

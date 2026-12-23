@@ -75,7 +75,7 @@ static bool source_template_part(SourceContext *ctx, SourceNode *node, SourceVal
         XrXirStatus status = xr_xir_compile_type_description(&ctx->compile, &ctx->types, input.type, &desc);
         if (status != XR_XIR_OK || desc.field_count || desc.instance->argument_count || variant >= desc.variant_count)
             return source_fail(ctx, node, status == XR_XIR_OK ? XR_XIR_BAD_TYPE : status, "value has no admitted builtin display");
-        return source_enum_spelling(ctx, node, &desc, (uint32_t)variant, true, &part->text);
+        return source_enum_spelling(ctx, node, &desc, (uint32_t)variant, &part->text);
     }
     if ((object.value || object.is_null) && !xr_xir_type_is_struct(&ctx->types, input.type)) {
         XrXirStatus status = xir_display_type(&ctx->compile, &ctx->types, input.type, ctx->request);

@@ -28,6 +28,7 @@
 #include "xxir_implementation.h"
 #include "xxir_constant_key.h"
 #include "xxir_hashable_internal.h"
+#include "xxir_type_selection.h"
 #include "../base/xmalloc.h"
 #include "../module/xmodule_identity_internal.h"
 #include "../shared/xr_utf8_core.h"
@@ -110,6 +111,25 @@ XR_FUNC bool xir_compile_module_known_foreign_package(const XrXirDeclarations *d
         memcmp(left.namespace_id, right.namespace_id, left.namespace_length);
 }
 
+static void active_dependencies(const XrXirDeclarations *d,const uint32_t *order,uint8_t *active) {
+    for(uint32_t i=d->module_count;i>0;--i) {
+        const XrXirSourceModule *module=&d->modules[order[i-1]];
+        for(uint32_t dep=0;active[order[i-1]] && dep<module->dependency_count;++dep)
+            active[module->dependencies[dep]]=1;
+    }
+}
+/* No module imports what the compiler wrote for the types of another one. It
+ * shares the scope of that module, and is there for calls that choose their
+ * function by type. */
+static bool active_written(const XrXirDeclarations *d,uint8_t *active) {
+    bool more=false;
+    for(uint32_t id=0;id<d->module_count;++id) {
+        const uint32_t host=d->modules[id].lexical_scope;
+        if(!host || !active[host-1] || active[id])continue;
+        active[id]=1;more=true;
+    }
+    return more;
+}
 XR_FUNC XrXirStatus xr_xir_compile_declarations_active(const XrXirCompileContext *context,
     const XrXirDeclarations *d,uint32_t *order,uint8_t *active,uint32_t *count) {
     if(!xir_compile_context_valid(context) || !d || !d->module_count || !d->modules || !order || !active || !count || *count ||
@@ -117,15 +137,7 @@ XR_FUNC XrXirStatus xr_xir_compile_declarations_active(const XrXirCompileContext
     XrXirStatus status=xr_xir_compile_declarations_order(context,d,order);
     if(status!=XR_XIR_OK)return status;
     active[d->root_module]=1;
-    for(uint32_t i=d->module_count;i>0;--i) {
-
-        uint32_t id=order[i-1];if(!active[id])continue;
-        const XrXirSourceModule *module=&d->modules[id];
-        for(uint32_t dep=0;dep<module->dependency_count;++dep) {
-
-            active[module->dependencies[dep]]=1;
-        }
-    }
+    do active_dependencies(d,order,active); while(active_written(d,active));
     for(uint32_t i=0;i<d->module_count;++i) {
 
         uint32_t id=order[i];if(active[id])order[(*count)++]=id;
@@ -349,7 +361,8 @@ static XrXirStatus declarations_verify(const XrXirCompileContext *compile_contex
         (uint64_t) functions * sizeof(*d->functions) + (uint64_t) d->slot_count * sizeof(*d->slots) +
         (uint64_t) d->literal_count * sizeof(*d->literals) + (uint64_t)d->map_literal_count*sizeof(*d->map_literals) +
         (uint64_t)d->parameter_name_count*sizeof(*d->parameter_names) +
-        (uint64_t)d->hashable_witness_count*sizeof(*d->hashable_witnesses);
+        (uint64_t)d->hashable_witness_count*sizeof(*d->hashable_witnesses) +
+        (uint64_t)d->type_selection_count*sizeof(*d->type_selections);
     if ((fixed > SIZE_MAX) || (!(fixed <= SIZE_MAX)))
         return XR_XIR_BUDGET;
     if (!d->module_count || d->module_count > functions || !d->modules || !d->functions ||
@@ -409,6 +422,7 @@ static XrXirStatus declarations_verify(const XrXirCompileContext *compile_contex
     if(status==XR_XIR_OK)status=declaration_map_literals_verify(compile_context,d);
     if(status==XR_XIR_OK)status=declaration_parameter_names_verify(compile_context,d,functions,types,true,control);
     if(status==XR_XIR_OK)status=xir_hashable_witnesses_shape(compile_context,types,d,functions,control);
+    if(status==XR_XIR_OK)status=xir_type_selections_shape(compile_context,d,functions,control);
     if (status != XR_XIR_OK) return status;
     for (uint32_t m=0;m<d->module_count;++m) {
 
@@ -499,6 +513,7 @@ void xr_xir_compile_declarations_free(XrXirDeclarations *d) {
     for (uint32_t f=0;f<XR_XIR_BIND_FAMILIES;++f)
         xr_compile_resources_free((void *)d->type_bindings[f].rows);
     xr_compile_resources_free((void *)d->hashable_witnesses);
+    xr_compile_resources_free((void *)d->type_selections);
     xr_xir_compile_implementations_free((XrXirImplementationTable *)d->implementations);
     if (d->modules) for (uint32_t i = 0; i < d->module_count; ++i) {
         xr_compile_resources_free((void *) d->modules[i].name);
@@ -528,6 +543,7 @@ XrXirStatus xr_xir_compile_declarations_clone(const XrXirCompileContext *compile
     copy->map_literals=NULL;
     copy->parameter_names=NULL;
     copy->hashable_witnesses=NULL;
+    copy->type_selections=NULL;
     for (uint32_t f=0;f<XR_XIR_BIND_FAMILIES;++f) copy->type_bindings[f].rows=NULL;
     for (uint32_t f=0;f<XR_XIR_BIND_FAMILIES;++f) {
         const XrXirTypeBindings *table=&source->type_bindings[f];
@@ -543,6 +559,11 @@ XrXirStatus xr_xir_compile_declarations_clone(const XrXirCompileContext *compile
     if(allocation_status!=XR_XIR_OK)goto failed;
     copy->hashable_witnesses=declaration_copy(compile_context,source->hashable_witnesses,
         (size_t)source->hashable_witness_count*sizeof(*source->hashable_witnesses),&allocation_status,control);
+    if(allocation_status!=XR_XIR_OK)goto failed;
+    allocation_status=xir_type_selections_shape(compile_context,source,functions,control);
+    if(allocation_status!=XR_XIR_OK)goto failed;
+    copy->type_selections=declaration_copy(compile_context,source->type_selections,
+        (size_t)source->type_selection_count*sizeof(*source->type_selections),&allocation_status,control);
     if(allocation_status!=XR_XIR_OK)goto failed;
     copy->modules = xir_compile_calloc(compile_context, source->module_count, sizeof(*source->modules), &allocation_status);
     copy->functions = declaration_copy(compile_context, source->functions, (size_t) functions * sizeof(*source->functions), &allocation_status,control);

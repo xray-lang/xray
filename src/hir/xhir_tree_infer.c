@@ -121,6 +121,7 @@ typedef struct HirTyper {
     XrHirTypeId *written; /* of each written type */
     HirInteger *constants; /* of each name whose number was asked for */
     XrHirTypeId *initial_errors; /* what the initial value of a parameter or a field lets out */
+    uint8_t *forms; /* of each definition, the library functions that the compiler has written for it */
     uint8_t *digits; uint32_t digit_count; /* of each node the source produced */
     HirOperator *operators; uint32_t operator_count, operator_capacity;
     HirWrite *writes; uint32_t write_count, write_capacity;
@@ -248,6 +249,7 @@ static void receive_modules(HirTyper *t) {
     xr_hir_tree_build_bodies(t->tree);
     uint32_t digits = t->digit_count, module = t->modules;
     lengthen(t, (void **)&t->states, t->definitions, HIR_COUNT(DEFINITIONS), sizeof(*t->states));
+    lengthen(t, (void **)&t->forms, t->definitions, HIR_COUNT(DEFINITIONS), sizeof(*t->forms));
     lengthen(t, (void **)&t->last_write, t->definitions, HIR_COUNT(DEFINITIONS), sizeof(*t->last_write));
     lengthen(t, (void **)&t->constants, t->definitions, HIR_COUNT(DEFINITIONS), sizeof(*t->constants));
     lengthen(t, (void **)&t->initial_errors, t->definitions, HIR_COUNT(DEFINITIONS), sizeof(*t->initial_errors));
@@ -283,6 +285,7 @@ static XrHirTypeId set_type(HirTyper *t, XrHirId node, XrHirTypeId type) {
 #include "xhir_tree_infer_interface.inc.c"
 #include "xhir_tree_infer_convert.inc.c"
 #include "xhir_tree_infer_flow.inc.c"
+#include "xhir_tree_infer_written.inc.c"
 #include "xhir_tree_infer_values.inc.c"
 #include "xhir_tree_infer_pieces.inc.c"
 #include "xhir_tree_infer_members.inc.c"
@@ -302,6 +305,7 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_infer(XrHirTree *tree, XrCompileRequ
     xr_compile_resources_free(t->written);
     xr_compile_resources_free(t->constants);
     xr_compile_resources_free(t->initial_errors);
+    xr_compile_resources_free(t->forms);
     xr_compile_resources_free(t->digits);
     xr_compile_resources_free(t->operators);
     xr_compile_resources_free(t->writes);

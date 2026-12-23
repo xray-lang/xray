@@ -1,0 +1,33 @@
+// What the compiler calls to show a value as text. Each function has one
+// implementation for each type. Those for the enums of a program are written by
+// the compiler, and most other types have an instruction for it.
+
+// The compiler calls these functions only for types that have an implementation.
+// If it ever fails to, the program stops here and shows no wrong text.
+nosuspend fn missing() -> string {
+    const none: Array<string> = []
+    return none[0]
+}
+
+// What `print`, a template or `string(value)` shows.
+@by_type
+export nosuspend fn textOf<T>(value: T) -> string {
+    return missing()
+}
+
+@by_type(textOf, string?)
+nosuspend fn optionalString(value: string?) -> string {
+    return value ?? "null"
+}
+
+@by_type(textOf, Array<u8>?)
+nosuspend fn optionalBytes(value: Array<u8>?) -> string {
+    if (value == null) { return "null" }
+    return "${value}"
+}
+
+// The name of the variant that an enum value holds.
+@by_type
+export nosuspend fn nameOf<T>(value: T) -> string {
+    return missing()
+}

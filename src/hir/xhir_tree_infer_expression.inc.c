@@ -538,6 +538,8 @@ static XrHirTypeId infer_kind(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
     case XR_HIR_NODE_STRING: return scalar(XR_XIR_STRING);
     case XR_HIR_NODE_CONCAT: case XR_HIR_NODE_FORMAT:
         infer_children(t, node, 0, HIR_FREE);
+        if (row.kind == XR_HIR_NODE_FORMAT)
+            shows_children(t, node, 0);
         return scalar(XR_XIR_STRING);
     case XR_HIR_NODE_BINARY: case XR_HIR_NODE_LOGICAL: return infer_operators(t, node, wanted);
     case XR_HIR_NODE_UNARY: return infer_unary(t, node, wanted);

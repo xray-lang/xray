@@ -448,17 +448,39 @@ static void builder_free(HirBuilder *b) {
     xr_compile_resources_free(b->visible);
 }
 
-XR_FUNC XrHirDefId xr_hir_tree_library(XrHirTree *tree, uint32_t module, XrHirDefId space, XrHirTextId name, bool type) {
-    XrHirTreeInput *input = &tree->input;
-    if (!input->library || !xr_hir_tree_healthy(tree) || !name)
-        return 0;
-    HirBuilder builder = {.tree = tree, .input = input}, *b = &builder;
-    XrHirTextId owner = space ? def_at(b, space)->name : 0;
-    uint32_t found = input->library(input->owner, module, owner ? text_bytes(b, owner) : NULL, text_bytes(b, name),
-        &input->modules, &input->module_count);
+/* The definition that the module the owner answers with exports. */
+static XrHirDefId ask_library(HirBuilder *b, uint32_t module, const char *space, XrHirTextId name, bool type) {
+    XrHirTreeInput *input = &b->tree->input;
+    uint32_t found = input->library(input->owner, module, space, text_bytes(b, name), &input->modules,
+        &input->module_count);
     receive_modules(b);
     builder_free(b);
-    XrHirDefId declared = found ? find_export(b, module_definition(b, found - 1), name, type) : 0;
+    return found ? find_export(b, module_definition(b, found - 1), name, type) : 0;
+}
+
+XR_FUNC XrHirDefId xr_hir_tree_library_file(XrHirTree *tree, uint32_t module, const char *file, const char *name) {
+    if (!tree->input.library || !xr_hir_tree_healthy(tree))
+        return 0;
+    HirBuilder builder = {.tree = tree, .input = &tree->input}, *b = &builder;
+    return ask_library(b, module, file, text_of(b, name), false);
+}
+
+XR_FUNC void xr_hir_tree_write(XrHirTree *tree, const char *text, const uint32_t *targets, uint32_t target_count) {
+    XrHirTreeInput *input = &tree->input;
+    if (!input->write || !xr_hir_tree_healthy(tree))
+        return;
+    HirBuilder builder = {.tree = tree, .input = input}, *b = &builder;
+    if (input->write(input->owner, text, targets, target_count, &input->modules, &input->module_count))
+        receive_modules(b);
+    builder_free(b);
+}
+
+XR_FUNC XrHirDefId xr_hir_tree_library(XrHirTree *tree, uint32_t module, XrHirDefId space, XrHirTextId name, bool type) {
+    if (!tree->input.library || !xr_hir_tree_healthy(tree) || !name)
+        return 0;
+    HirBuilder builder = {.tree = tree, .input = &tree->input}, *b = &builder;
+    XrHirTextId owner = space ? def_at(b, space)->name : 0;
+    XrHirDefId declared = ask_library(b, module, owner ? text_bytes(b, owner) : NULL, name, type);
     XrHirDefId known = declared ? xr_hir_tree_name_find(tree, space, name) : 0;
     if (known)
         def_at(b, known)->target = declared;
@@ -498,6 +520,7 @@ XR_FUNC void xr_hir_tree_publish(XrHirTree *tree) {
     VIEW(unresolved, unresolved_count, XR_HIR_TABLE_UNRESOLVED);
 #undef VIEW
     view->spans = tables[XR_HIR_TABLE_SPANS].rows;
+    memcpy(view->library, tree->library, sizeof(view->library));
     view->nominals = tables[XR_HIR_TABLE_NOMINAL_DEFINITIONS].rows;
     view->pool = &tree->pool;
     XR_CHECK(tables[XR_HIR_TABLE_SPANS].count == view->node_count, "every node has one source range");

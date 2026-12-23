@@ -75,6 +75,7 @@ static XrHirTypeId call_builtin(HirTyper *t, XrHirId node, XrHirDefId target) {
     case XR_CORE_BUILTIN_PRINT: {
         const HirListed listed = {{NULL}, {any}, 1, 0, true};
         (void)read_listed(t, node, &listed, 0);
+        shows_children(t, node, 1);
         return gives_plain(t, unit);
     }
     case XR_CORE_BUILTIN_LEN: {
@@ -289,6 +290,8 @@ static XrHirTypeId call_native(HirTyper *t, XrHirId node, XrHirTypeId self, cons
     }
     (void)read_listed(t, node, &listed, 0);
     runs_function(t, node, member, false, self, 0);
+    if (member->operation == XR_NATIVE_OPERATION_ARRAY_JOIN)
+        shows(t, xr_hir_pool_element(t->tree, self));
     return gives(t, declared_type(t, self, 0, member->result), native_error(t, self, member));
 }
 
@@ -430,6 +433,8 @@ static XrHirTypeId call_built(HirTyper *t, XrHirId node, XrHirDefId target, XrHi
         listed.required = 0;
     }
     (void)read_listed(t, node, &listed, 0);
+    if (is_scalar(type, XR_XIR_STRING))
+        shows_children(t, node, 1);
     return gives_plain(t, type);
 }
 

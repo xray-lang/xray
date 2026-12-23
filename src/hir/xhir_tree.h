@@ -297,6 +297,8 @@ typedef struct XrHirDefinition {
 typedef struct XrHirAttribute {
     uint32_t kind, timeout, derive, panic_code, native; /* AttributeKind and its fields */
     XrHirTextId text;
+    XrHirSyntaxId types; /* list; BY_TYPE: the type arguments that the function is for */
+    XrHirDefId target;   /* BY_TYPE: the function that it implements; zero while unknown */
 } XrHirAttribute;
 
 typedef struct XrHirBorrowOrigin {
@@ -446,6 +448,14 @@ typedef struct XrHirUnresolved {
 } XrHirUnresolved;
 
 /* Element i of a table is the row that ordinal i + 1 names. */
+/* Functions of the library that the compiler calls for a value, and that have
+ * an implementation for each type. */
+typedef enum XrHirLibrary {
+    XR_HIR_LIBRARY_TEXT, /* what a program shows for a value */
+    XR_HIR_LIBRARY_NAME, /* the name of the variant an enum value holds */
+    XR_HIR_LIBRARY_COUNT
+} XrHirLibrary;
+
 typedef struct XrHirTreeView {
     const XrHirModule *modules; uint32_t module_count;
     const XrHirNode *nodes; const XrHirSpan *spans; uint32_t node_count;
@@ -468,6 +478,7 @@ typedef struct XrHirTreeView {
     const XrHirUnresolved *unresolved; uint32_t unresolved_count;
     const XrXirTypes *pool;     /* every constructed type an expression has */
     const XrHirDefId *nominals; /* definition of each nominal declaration of the pool */
+    XrHirDefId library[XR_HIR_LIBRARY_COUNT]; /* zero while nothing needs the function */
 } XrHirTreeView;
 
 static inline XrHirTypeId xr_hir_type_id(XrXirType type) {
@@ -525,17 +536,26 @@ typedef struct XrHirTreeModule {
      * native names; whether one exists is not checked here. */
     const char *library;
     const XrHirOutline *outline; /* of a module without a program; optional */
+    /* The one-based module whose declarations the compiler wrote this one for.
+     * It can name what the modules it imports do not export. */
+    uint32_t host;
 } XrHirTreeModule;
 
 /* Which module an import or export statement names. Returns false for none. */
 typedef bool (*XrHirImportFn)(void *owner, uint32_t module, const char *specifier, uint32_t *target);
 
 /* The one-based module that declares a name every program can use without an
- * import, such as `Recv` or, in the space `JSON`, `ParseError`. Zero means that
+ * import, such as `Recv` or, in the space `JSON`, `ParseError`. A space with a
+ * slash is a file of the library, and a program cannot name it. Zero means that
  * the program itself or the language supplies it. `module` uses the name. The
  * owner may add modules to the program behind the ones it has; it then gives
  * all of them again. */
 typedef uint32_t (*XrHirLibraryFn)(void *owner, uint32_t module, const char *space, const char *name,
+    const XrHirTreeModule **modules, uint32_t *module_count);
+
+/* Adds a module that the tree has written for declarations of the first of
+ * `targets`, unless the program has it. The text names target N as "module/N". */
+typedef bool (*XrHirWriteFn)(void *owner, const char *text, const uint32_t *targets, uint32_t target_count,
     const XrHirTreeModule **modules, uint32_t *module_count);
 
 /* What the input points to must last until the types are known. */
@@ -546,7 +566,8 @@ typedef struct XrHirTreeInput {
     uint32_t module_count;
     XrHirImportFn import;   /* optional */
     XrHirLibraryFn library; /* optional */
-    void *owner;            /* of both functions */
+    XrHirWriteFn write;     /* optional; asked for only when `library` is given */
+    void *owner;            /* of these functions */
 } XrHirTreeInput;
 
 typedef struct XrHirTree XrHirTree;

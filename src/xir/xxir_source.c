@@ -39,6 +39,7 @@
 #include "xxir_constraint_proof.h"
 #include "xxir_constraint_proof_internal.h"
 #include "xxir_hashable_internal.h"
+#include "xxir_type_selection.h"
 #include "xxir_view_types_internal.h"
 #include "xxir_implementation.h"
 #include "xxir_implementation_verify.h"
@@ -403,7 +404,8 @@ static XrXirModule source_module_view(SourceContext *ctx, XrXirDeclarations *dec
         ctx->linkage_kind == XR_XIR_LIBRARY ? UINT32_MAX : ctx->entry_function,
         ctx->implementations.count ? &ctx->implementations : NULL,ctx->map_literals,ctx->map_literal_count,
         ctx->parameter_names,ctx->parameter_name_count,ctx->hashable_witnesses,ctx->hashable_witness_count,
-        {ctx->type_bindings[XR_XIR_BIND_NOMINAL],ctx->type_bindings[XR_XIR_BIND_INTERFACE]}};
+        {ctx->type_bindings[XR_XIR_BIND_NOMINAL],ctx->type_bindings[XR_XIR_BIND_INTERFACE]},
+        ctx->type_selections,ctx->type_selection_count};
     return (XrXirModule){XR_XIR_BUILT,ctx->functions,ctx->function_count,declarations,
         ctx->has_generics ? ctx->generics : NULL,
         ctx->types.count || ctx->types.nominals || ctx->types.interfaces ? &ctx->types : NULL,ctx->effect_evidence,ctx->linkage_kind,
@@ -1315,7 +1317,7 @@ static SourceName *imported_declaration(SourceContext *ctx, SourceName *symbol, 
     SourceName *target = find_name(ctx, ctx->names[symbol->module], name);
     if (!target && ctx->reexports)
         target=xr_hir_items_reexport(ctx->items,symbol->module,name,NULL);
-    if (!source_declaration_exported(ctx, target)) {
+    if (!target || (!ctx->graph->specs[ctx->module].host && !source_declaration_exported(ctx, target))) {
         source_fail(ctx, symbol->node, XR_XIR_BAD_STRUCTURE, "import requires an exported declaration"); return NULL;
     }
     if (symbol->kind == SOURCE_IMPORT && symbol->declaration) {
@@ -1550,8 +1552,8 @@ static const XrXirLiteral source_unit_display = {"()", 2};
 static bool source_unit_text(SourceContext *ctx, SourceNode *node, SourceValue *value) {
     return source_string_literal(ctx, node, source_unit_display.bytes, source_unit_display.length, value);
 }
-#include "xxir_source_nullable_text.inc.c"
 #include "xxir_source_enum.inc.c"
+#include "xxir_source_type_text.inc.c"
 #include "xxir_source_enum_text.inc.c"
 #include "xxir_source_type_name.inc.c"
 #include "xxir_source_collection_diagnostic.inc.c"
@@ -2457,7 +2459,7 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
             if (xr_xir_type_is_enum(&ctx->types, receiver.type) && source_text_same(ctx, NULL, member.name, "toString")) {
                 if (call.arg_count || call.type_arg_count)
                     return source_fail(ctx, node, XR_XIR_BAD_TYPE, "enum toString accepts no value or type arguments");
-                return source_enum_text(ctx, callee, receiver, SOURCE_ENUM_TOSTRING, value);
+                return source_enum_member_call(ctx, node, callee, receiver, XR_HIR_LIBRARY_TEXT, value);
             }
             if ((uint32_t)receiver.type >= XR_XIR_TYPE_PARAMETER_BASE &&
                 (uint32_t)receiver.type < XR_XIR_TYPE_PARAMETER_LIMIT)
@@ -2678,7 +2680,7 @@ static bool source_scalar_text(SourceContext *ctx,SourceNode *node,SourceValue i
     if (xr_xir_type_is_class(&ctx->types,input.type) && source_range_is(ctx,input.type))
         return source_range_query(ctx,node,input,"toString",NULL,XR_XIR_STRING,value);
     if (xr_xir_type_is_enum(&ctx->types, input.type))
-        return source_enum_text(ctx, node, input, SOURCE_ENUM_DISPLAY, value);
+        return source_enum_display(ctx, node, input, value);
     if ((role==XR_XIR_TYPED_CAST_TEXT || role==XR_XIR_TYPED_CAST_INTERPOLATION) &&
         xr_xir_type_is_callable(&ctx->types,input.type) && !xr_xir_type_is_c_callable(&ctx->types,input.type)) {
         if (!source_evaluated_function(ctx,input))
@@ -2704,7 +2706,7 @@ static bool source_scalar_text(SourceContext *ctx,SourceNode *node,SourceValue i
         }
         XrXirType element = xr_xir_nullable_element(&ctx->types, input.type);
         if (element == XR_XIR_STRING || xr_xir_array_element(&ctx->types, element) == XR_XIR_U8)
-            return source_nullable_text(ctx, node, input, element, value);
+            return source_library_value_call(ctx, node, XR_HIR_LIBRARY_TEXT, input, value);
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_TO_STRING,XR_XIR_STRING,{input.id,0},{0},0,{0}},value);
     }
     XrXirTypedCastTarget target;
@@ -3562,7 +3564,7 @@ static bool source_test_role(SourceContext *ctx, SourceNode *node, XrXirFunction
         case ATTR_AFTER_ALL: identity->test_role = XR_XIR_TEST_ROLE_AFTER_ALL; break;
         case ATTR_BEFORE_EACH: identity->test_role = XR_XIR_TEST_ROLE_BEFORE_EACH; break;
         case ATTR_AFTER_EACH: identity->test_role = XR_XIR_TEST_ROLE_AFTER_EACH; break;
-        case ATTR_NATIVE: continue;
+        case ATTR_NATIVE: case ATTR_BY_TYPE: continue;
         default: return source_fail_feature(ctx, node, XR_XIR_BAD_STRUCTURE, "this function attribute");
         }
         if (attribute->kind != ATTR_TEST_TIMEOUT && attribute->timeout)
@@ -3580,6 +3582,7 @@ static bool source_test_role(SourceContext *ctx, SourceNode *node, XrXirFunction
     return true;
 }
 #include "xxir_source_generator.inc.c"
+#include "xxir_source_type_selection.inc.c"
 static bool source_package_c_declaration(SourceContext *ctx, SourceNode *node, XrXirFunctionIdentity *identity) {
     SourceFunctionDeclForm decl = source_function_decl_form(ctx, node);
     if (!(decl.extern_flags & XR_EXTERN_UNSAFE_BLOCK))
@@ -3740,6 +3743,7 @@ static bool declare_function(SourceContext *ctx, SourceNode *node, uint32_t inde
         function->parameters[0] != XR_XIR_I64))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "foreign declaration requires the C signature fn(value: i64) -> i64");
     if (!source_move_parameters(ctx,index,decl.params,(uint32_t)decl.param_count,0,NULL) ||
+        !source_type_selection_declare(ctx,node,index) ||
         !source_generator_declaration(ctx,node,index,&identity,0)) return false;
     ctx->identities[index] = identity;
     return source_query_parameters(ctx, symbol->declaration);
@@ -3906,7 +3910,7 @@ static bool collect_declarations(SourceContext *ctx) {
         !source_interface_signatures(ctx) || !source_struct_fields(ctx) || !source_enum_fields(ctx) ||
         !source_class_field_capabilities(ctx)) return false;
     if (!source_struct_defaultability(ctx)) return false;
-    if (!source_history_dependencies(ctx)) return false;
+    if (!source_history_dependencies(ctx) || !source_written_scopes(ctx)) return false;
     uint32_t function = count, slot = 0;
     for (uint32_t m = 0; m < count; ++m) {
         if (!source_request_poll(ctx, NULL)) return false;
@@ -3948,6 +3952,7 @@ static bool collect_declarations(SourceContext *ctx) {
         }
     }
     if (slot!=ctx->slot_count) return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"module slot inventory mismatch");
+    if (!source_type_selections_bind(ctx)) return false;
     if (!source_nominal_methods(ctx, &function) || !source_class_stage_declarations(ctx,&function) || !source_struct_default_functions(ctx, &function) || !source_struct_constructors(ctx, &function) || !source_argument_functions(ctx, &function) || function>ctx->first_closure ||
         ctx->first_closure-function!=ctx->nested_default_count)
         return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "field initializer function inventory mismatch");

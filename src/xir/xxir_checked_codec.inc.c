@@ -356,6 +356,16 @@ static void checked_declarations(CheckedCursor *c, XrXirDeclarations *d, uint32_
         row.hash_function=checked_u32(c,row.hash_function);
         if(c->reading)witnesses[n]=row;
     }
+    uint32_t selection_count=checked_count(c,d->type_selection_count,&c->structural.instructions,12);
+    XrXirTypeSelection *selections=checked_array(c,d->type_selections,selection_count,sizeof(*selections),12);
+    if(c->reading){d->type_selections=selections;d->type_selection_count=selections?selection_count:0;}
+    for(uint32_t n=0;selections && n<selection_count && c->status==XR_XIR_OK;++n) {
+        XrXirTypeSelection row=selections[n];
+        row.function=checked_u32(c,row.function);
+        row.implementation=checked_u32(c,row.implementation);
+        row.form=(XrXirType)checked_u32(c,(uint32_t)row.form);
+        if(c->reading)selections[n]=row;
+    }
 }
 static XrXirInterfaceApplication *checked_applications(CheckedCursor *c,
     const XrXirInterfaceApplication *source, uint32_t *count) {

@@ -100,13 +100,16 @@ static bool dump_import(void *owner, uint32_t module, const char *specifier, uin
     return index >= 0;
 }
 
-/* The library modules are part of every program here, so none is added. */
+/* The library modules are part of every program here, so none is added. What
+ * the compiler calls by itself is left out. */
 static uint32_t dump_library(void *owner, uint32_t module, const char *space, const char *name,
     const XrHirTreeModule **modules, uint32_t *count) {
     const DumpProgram *program = owner;
     const char *library = space ? NULL : xir_prelude_declaration_module(name);
     (void)module;
     (void)modules;
+    if (space && strchr(space, '/'))
+        return 0;
     char file[DUMP_PATH_LIMIT];
     (void)snprintf(file, sizeof(file), ":%s/%s.xr", library ? library : "", library ? library : "");
     for (uint32_t m = 0; library && m < *count; ++m) {
@@ -156,7 +159,7 @@ static bool dump_graph(DumpProgram *program) {
     for (size_t i = 0; i < count; ++i) {
         const XrModuleSpec *spec = &program->graph->specs[i];
         program->modules[i] = (XrHirTreeModule){spec->canonical, spec->ast,
-            spec->authority.kind == XR_MODULE_IDENTITY_STDLIB ? spec->authority.namespace_id : NULL, NULL};
+            spec->authority.kind == XR_MODULE_IDENTITY_STDLIB ? spec->authority.namespace_id : NULL, NULL, (uint32_t)spec->host};
         if (!spec->ast)
             return false;
     }
@@ -174,7 +177,7 @@ static bool dump_alone(DumpProgram *program) {
     xr_free(text);
     if (!parsed)
         return false;
-    program->modules[0] = (XrHirTreeModule){program->path, program->alone, NULL, NULL};
+    program->modules[0] = (XrHirTreeModule){program->path, program->alone, NULL, NULL, 0};
     program->module_count = 1;
     ++program->totals->alone;
     return true;

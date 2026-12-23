@@ -68,6 +68,10 @@ typedef struct XrModuleSpec {
 
     struct AstNode *ast; /* Owned unless ast_borrowed; never moved within its arena. */
     bool ast_borrowed; /* Synchronous caller-owned entry; imports remain graph-owned. */
+    /* One more than the module whose declarations the compiler wrote this one
+     * for. That module is the first dependency, and the text names dependency N
+     * as "module/N". */
+    int host;
 
     /* Dependency edges: indices into XrModuleGraph.specs[] */
     int *dep_indices; /* Array of spec indices this module imports from */
@@ -234,6 +238,20 @@ XR_FUNC XrModuleStatus xr_compile_module_graph_include_stdlib_source(XrModuleGra
  * Existing Source/Checked representation collisions fail; discard failed graphs. */
 XR_FUNC XrModuleStatus xr_compile_module_graph_include_catalog_logical(XrModuleGraph *g,
     const XrModuleIdentityAuthority *authority, const char *logical_path, int *output);
+
+/* A module that the compiler writes. The first target is the module whose
+ * declarations it is for. */
+typedef struct XrModuleWritten {
+    const char *source;
+    const int *targets; /* graph indices, each once */
+    int target_count;
+} XrModuleWritten;
+/* Add such a module, or find it. Its name is a digest of the text and of the
+ * names of its targets, so the same module has one name in every program. */
+XR_FUNC XrModuleStatus xr_compile_module_graph_include_written(XrModuleGraph *g, const XrModuleWritten *written,
+    int *output, char **out_err);
+/* The module that an import of a written module names, or -1. */
+XR_FUNC int xr_module_graph_written_import(const XrModuleGraph *g, int module, const char *specifier);
 
 /* Add an ordinary dependency edge between admitted graph indices. Duplicate
  * edges are idempotent; a fresh edge invalidates the prior topological order.

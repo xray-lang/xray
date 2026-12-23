@@ -154,6 +154,8 @@ struct SourceContext {
     uint32_t parameter_name_count;
     XrXirHashableWitness *hashable_witnesses;
     uint32_t hashable_witness_count;
+    XrXirTypeSelection *type_selections;
+    uint32_t type_selection_count, type_selection_capacity;
     SourceImportedParameterNames **imported_parameter_names;
     uint32_t imported_parameter_owner_count;
     SourceName **names, *locals, *scope;

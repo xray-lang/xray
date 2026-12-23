@@ -72,6 +72,8 @@ add_executable(lir_pipeline_eval lir_pipeline_eval.c)
 target_link_libraries(lir_pipeline_eval PRIVATE xray_lir_c xray_lir_lower xray_lir_bytecode xray_native_runtime)
 add_executable(lir_catalog_root_driver lir_catalog_root_driver.c)
 target_link_libraries(lir_catalog_root_driver PRIVATE xray_lir_c xray_lir_lower xray_lir_bytecode xray_native_runtime)
+add_executable(test_lir_written_library test_lir_written_library.c)
+target_link_libraries(test_lir_written_library PRIVATE xray_lir_c xray_lir_lower xray_lir_bytecode xray_native_runtime)
 add_executable(lir_host_stat_control lir_host_stat_control.c)
 target_link_libraries(lir_host_stat_control PRIVATE xray_lir_lower xray_lir_bytecode xray_native_runtime)
 add_dependencies(lir_host_stat_control xray)
@@ -117,7 +119,7 @@ endif()
 foreach(target test_lir_assertion test_lir_binding_homes test_lir_callable_bytecode test_lir_carriers test_lir_inline test_lir_inline_faults test_lir_sccp test_lir_sccp_faults test_lir_rebuild test_lir_rebuild_faults test_lir_owner_elide lir_c_run lir_pipeline_eval test_lir_c test_lir_c_faults test_lir_core test_lir_source_input test_lir_lower test_lir_lower_allocations test_lir_lower_allocations_l3
         ${lir_math_archive_driver}
         test_lir_allocations test_lir_allocations_l3 test_lir_block_facts_faults test_lir_print test_lir_print_allocations test_lir_state test_lir_state_projection test_lir_value_layout test_lir_value_image test_lir_array test_lir_array_faults test_lir_array_hold test_lir_array_hold_source test_lir_consumed
-        test_lir_ownership test_lir_ownership_faults test_lir_c_value_types test_lir_c_value_transfers lir_host_stat_control lir_host_remove_control lir_test_suite_vm test_lir_test_deadline lir_catalog_root_driver test_lir_net_tls_checked)
+        test_lir_ownership test_lir_ownership_faults test_lir_c_value_types test_lir_c_value_transfers lir_host_stat_control lir_host_remove_control lir_test_suite_vm test_lir_test_deadline lir_catalog_root_driver test_lir_written_library test_lir_net_tls_checked)
     target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_compile_features(${target} PRIVATE c_std_11)
     set_target_properties(${target} PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
@@ -299,6 +301,9 @@ set(lir_test_deadline_args ${lir_test_suite_args})
 if(ENABLE_TSAN)
     list(APPEND lir_test_deadline_args --tsan)
 endif()
+add_test(NAME test_lir_written_library COMMAND test_lir_written_library
+    "${CMAKE_CURRENT_BINARY_DIR}" "${PROJECT_SOURCE_DIR}/stdlib")
+set_tests_properties(test_lir_written_library PROPERTIES LABELS "unit;lir;vm" TIMEOUT 60)
 add_test(NAME test_lir_test_deadline COMMAND ${XRAY_PYTHON} -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_test_deadline.py" --driver $<TARGET_FILE:test_lir_test_deadline>
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/test-deadline" ${lir_test_deadline_args})

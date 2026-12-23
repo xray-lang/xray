@@ -57,6 +57,11 @@ static void source_link_types(SourceTree *tree) {
 static bool source_tree_import(void *owner, uint32_t module, const char *specifier, uint32_t *target) {
     SourceContext *ctx = owner;
     const XrModuleGraph *graph = ctx->graph;
+    if (graph->specs[module].host) {
+        const int named = xr_module_graph_written_import(graph, (int)module, specifier);
+        *target = named < 0 ? 0 : (uint32_t)named;
+        return named >= 0;
+    }
     XrModuleId id = {0};
     char *error = NULL;
     int index = -1;
@@ -113,7 +118,7 @@ static bool source_tree_modules(SourceContext *ctx, const XrHirTreeModule **modu
     for (uint32_t m = 0; m < present; ++m) {
         const XrModuleSpec *spec = &ctx->graph->specs[m];
         rows[m] = (XrHirTreeModule){spec->canonical, spec->ast,
-            spec->authority.kind == XR_MODULE_IDENTITY_STDLIB ? spec->authority.namespace_id : NULL, NULL};
+            spec->authority.kind == XR_MODULE_IDENTITY_STDLIB ? spec->authority.namespace_id : NULL, NULL, (uint32_t)spec->host};
         if (m >= known && !spec->ast && !source_tree_outline(ctx, m, &rows[m].outline)) return false;
         if (m < known) rows[m].outline = (*modules)[m].outline;
     }
@@ -122,11 +127,12 @@ static bool source_tree_modules(SourceContext *ctx, const XrHirTreeModule **modu
     return true;
 }
 static uint32_t source_tree_library(void *, uint32_t, const char *, const char *, const XrHirTreeModule **, uint32_t *);
+static bool source_tree_write(void *, const char *, const uint32_t *, uint32_t, const XrHirTreeModule **, uint32_t *);
 /* Build the tree of the program. The graph is complete afterwards: a module
  * that only a name or a type of the program needs has come in. */
 static bool source_tree_open(SourceContext *ctx) {
     XrHirTreeInput input = {.resources = ctx->compile.resources, .control = ctx->request,
-        .import = source_tree_import, .library = source_tree_library, .owner = ctx};
+        .import = source_tree_import, .library = source_tree_library, .write = source_tree_write, .owner = ctx};
     XrHirTree *built = NULL;
     SourceTree *tree = NULL;
     if (!source_tree_modules(ctx, &input.modules, &input.module_count)) return false;

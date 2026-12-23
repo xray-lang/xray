@@ -17,9 +17,10 @@ static XrXirStatus library_catalog_to_string(const XrXirModule *module, uint32_t
     const XrXirFunctionIdentity *identity = &module->declarations->functions[function];
     if (!identity->nominal_owner && identity->method_kind == XR_XIR_NON_MEMBER &&
         op->type == XR_XIR_STRING) {
-        // Primitive casts in nonmember bodies have no nominal witness to relocate.
+        // Text of a primitive or of bytes in nonmember bodies has no nominal witness to relocate.
         XrXirType input = xr_xir_operand_type(&module->functions[function], op->args[0]);
-        if (input == XR_XIR_BOOL || input == XR_XIR_RUNE || xr_xir_type_is_number(input))
+        if (input == XR_XIR_BOOL || input == XR_XIR_RUNE || xr_xir_type_is_number(input) ||
+            xr_xir_array_element(module->types, input) == XR_XIR_U8)
             return xir_receive_poll(control);
     }
     XirStringableRead read = xir_stringable_read(control);

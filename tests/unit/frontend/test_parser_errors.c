@@ -204,7 +204,10 @@ int main(void) {
         "@native(\"xrt_count\", ctfe, counts_values)\nfn count()",
         "@native(\"xrt_wait\", suspends)\nfn wait(milliseconds: i64)",
         "@native(\"xrt_watch\", main, unimplemented)\nfn watch(handler: escaping fn()) -> bool",
-        "@native(\"view\", builtin)\nfn view(owner: ref Buffer) -> MutSlice<u8> from owner"
+        "@native(\"view\", builtin)\nfn view(owner: ref Buffer) -> MutSlice<u8> from owner",
+        "@by_type\nnosuspend fn text<T>(value: T) -> string { return \"\" }",
+        "@by_type(text, i64)\nnosuspend fn number(value: i64) -> string { return \"\" }",
+        "@by_type(pair, X, Map<string, X?>)\nnosuspend fn same<X>(a: X, b: Map<string, X?>) -> i64 { return 1 }"
     };
     for (size_t i = 0; i < sizeof(sources)/sizeof(sources[0]); ++i) roundtrip(session,sources[i]);
     xr_compile_session_free(session);

@@ -448,7 +448,7 @@ static bool source_json_decode_enum(SourceContext *ctx, SourceNode *node, Source
     for (uint32_t i = 0; i < count; ++i) {
         SourceValue name, matches;
         if (!source_request_poll(ctx, node) ||
-            !source_enum_text_literal(ctx, node, &description, i, false, &name) ||
+            !source_enum_text_literal(ctx, node, &description, i, &name) ||
             !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_EQUAL,.type=XR_XIR_BOOL,
                 .args={spelling.id,name.id}}, &matches)) return false;
         uint32_t branch = body->count;

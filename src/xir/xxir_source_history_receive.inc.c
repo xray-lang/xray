@@ -233,6 +233,16 @@ static bool source_history_dependencies(SourceContext *ctx) {
     }
     return true;
 }
+/* What the compiler wrote for declarations of a module sees all of that module. */
+static bool source_written_scopes(SourceContext *ctx) {
+    for (int m = 0; m < ctx->graph->spec_count; ++m) {
+        const int host = ctx->graph->specs[m].host;
+        if (!host || source_owned_checked(&ctx->graph->specs[m])) continue;
+        const uint32_t outer = ctx->modules[host - 1].lexical_scope;
+        ctx->modules[m].lexical_scope = outer ? outer : (uint32_t)host;
+    }
+    return source_request_poll(ctx, NULL);
+}
 static SourceName *source_history_select(SourceContext *ctx,SourceName *binding) {
     if (!binding) return NULL;
     uint32_t target=binding->module;

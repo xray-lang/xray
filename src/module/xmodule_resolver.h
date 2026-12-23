@@ -43,6 +43,9 @@ typedef struct XrModuleResourceBinding {
     uint32_t checked_module;
     const struct XrModuleResourceBinding *const *dependencies;
     uint32_t dependency_count;
+    /* What the compiler wrote for declarations of this module. It comes along with the module. */
+    const struct XrModuleResourceBinding *const *written;
+    uint32_t written_count;
 } XrModuleResourceBinding;
 
 /* ========== Module ID ========== */

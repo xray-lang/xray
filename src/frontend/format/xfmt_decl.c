@@ -70,6 +70,17 @@ static void xfmt_emit_attribute(XrFmtContext *ctx, const XrAttribute *attr) {
             if (attr->native_flags & XR_NATIVE_ENTRY_BUILTIN) xfmt_write_str(ctx, ", builtin");
             xfmt_write_char(ctx, ')');
             break;
+        case ATTR_BY_TYPE:
+            xfmt_write_str(ctx, "@by_type");
+            if (!attr->str_arg) break;
+            xfmt_write_char(ctx, '(');
+            xfmt_write_str(ctx, attr->str_arg);
+            for (int i = 0; i < attr->type_count; ++i) {
+                xfmt_write_str(ctx, ", ");
+                xfmt_emit_type(ctx, attr->types[i]);
+            }
+            xfmt_write_char(ctx, ')');
+            break;
         case ATTR_DERIVE: {
             bool first = true;
             xfmt_write_str(ctx, "@derive(");

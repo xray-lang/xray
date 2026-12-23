@@ -73,6 +73,8 @@ typedef enum AttributeKind {
     ATTR_INLINE,        /* @inline — request native call-boundary expansion */
     ATTR_NOINLINE,      /* @noinline — preserve a native function boundary */
     ATTR_NATIVE,        /* @native("c_symbol") — library function implemented in C; not a public attribute */
+    ATTR_BY_TYPE,       /* @by_type — library function chosen by its type arguments, or @by_type(name, T...)
+                         * for what it is when they have this form; not a public attribute */
 } AttributeKind;
 
 #endif  // XR_SOURCE_WORDS_H

@@ -134,6 +134,14 @@ typedef struct XrXirHashableWitness {
     uint32_t equals_function, hash_function;
 } XrXirHashableWitness;
 
+/* A call of `function` runs `implementation` when its type arguments have
+ * this form. The parameters of the implementation are those of the form. The
+ * form of a function with several type arguments is their tuple. */
+typedef struct XrXirTypeSelection {
+    uint32_t function, implementation;
+    XrXirType form;
+} XrXirTypeSelection;
+
 /* The binding and selector are exact literal ordinals. A nonzero upstream
  * points one past an earlier export row in the same type family. Imports
  * grant access only to the named declaration, never to its entire owner. */
@@ -169,6 +177,9 @@ typedef struct XrXirDeclarations {
     const XrXirHashableWitness *hashable_witnesses;
     uint32_t hashable_witness_count;
     XrXirTypeBindings type_bindings[XR_XIR_BIND_FAMILIES];
+    /* The rows of one function stand together; the first that fits counts. */
+    const XrXirTypeSelection *type_selections;
+    uint32_t type_selection_count;
 } XrXirDeclarations;
 
 /* The caller proves both rows in range. A module imports itself. */

@@ -40,7 +40,7 @@ static bool import_library(void *owner, uint32_t module, const char *specifier, 
 }
 
 static XrCompileResourceStatus source_build(Source *source, XrCompileRequestControl *control) {
-    XrHirTreeModule modules[] = {{"main", source->program, NULL, NULL}, {"lib", NULL, NULL, source->library}};
+    XrHirTreeModule modules[] = {{"main", source->program, NULL, NULL, 0}, {"lib", NULL, NULL, source->library, 0}};
     XrHirTreeInput input = {.resources = source->resources, .control = control, .modules = modules,
         .module_count = source->library ? 2 : 1, .import = source->library ? import_library : NULL};
     XrCompileResourceStatus status = xr_hir_tree_build(&input, &source->tree);

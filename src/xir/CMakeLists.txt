@@ -2,7 +2,7 @@
 include("${CMAKE_CURRENT_LIST_DIR}/../toolchain/xcompiler_producer.cmake")
 add_library(xray_xir_admission STATIC xxir.c xxir_verify.c xxir_defaults.c xxir_effects.c xxir_storage_flow.c xxir_layout.c xxir_checked.c xxir_generic.c ../base/xsha256.c xxir_input_owned.c ../xir/xxir_escape.c ../module/xmodule_identity_view.c)
 add_library(xray_xir STATIC xxir_specialize.c xxir_class_cycles.c)
-add_library(xray_xir_declarations STATIC xxir_declarations.c xxir_hashable.c xxir_owner_type.c xxir_view_boundary.c xxir_view_affine.c xxir_constraint_proof.c xxir_implementation.c xxir_implementation_verify.c xxir_type_layout.c)
+add_library(xray_xir_declarations STATIC xxir_declarations.c xxir_hashable.c xxir_type_selection.c xxir_owner_type.c xxir_view_boundary.c xxir_view_affine.c xxir_constraint_proof.c xxir_implementation.c xxir_implementation_verify.c xxir_type_layout.c)
 add_dependencies(xray_xir_declarations gen-semantic-owners gen-target-query-registry gen-core-spec)
 target_include_directories(xray_xir_declarations PUBLIC ${PROJECT_SOURCE_DIR}/src)
 # Type/view operations use the borrow and effect validators that also consume

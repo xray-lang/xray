@@ -29,6 +29,7 @@ add_library(compile_owner_core STATIC
     "${XR_ROOT}/src/xir/xxir_specialize.c"
     "${XR_ROOT}/src/xir/xxir_declarations.c"
     "${XR_ROOT}/src/xir/xxir_hashable.c"
+    "${XR_ROOT}/src/xir/xxir_type_selection.c"
     "${XR_ROOT}/src/types/xcompile_context.c"
     "${XR_ROOT}/src/types/xty_pool.c"
     "${XR_ROOT}/src/types/xty_view.c"

@@ -785,18 +785,18 @@ static void rune_sort_facts(const XrXirSourceResult *result,const char *path) {
 static void enum_join_facts(const XrXirSourceResult *result,const char *path) {
     const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
     CHECK(path && module && result->snapshot);
-    unsigned reads=0,tags=0,appends=0;
+    unsigned reads=0,texts=0,appends=0;
     for (uint32_t f=0;f<module->function_count;++f) {
         const XrXirFunction *body=&module->functions[f];
         if (body->name_length!=6 || memcmp(body->name,"render",6)) continue;
         for (uint32_t i=0;i<body->instruction_count;++i) {
             const XrXirInstruction *op=&body->instructions[i];
             if (op->op==XR_XIR_ARRAY_GET && xr_xir_type_is_enum(module->types,op->type)) ++reads;
-            if (op->op==XR_XIR_ENUM_TAG) ++tags;
+            if (op->op==XR_XIR_CALL && op->type==XR_XIR_STRING) ++texts;
             if (op->op==XR_XIR_CELL_STRING_APPEND) ++appends;
         }
     }
-    CHECK(reads==1 && tags==1 && appends==2);
+    CHECK(reads==1 && texts==1 && appends==2);
 }
 static void map_capture_facts(const XrXirSourceResult *result,const char *path) {
     const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
@@ -1544,7 +1544,7 @@ static void source_generic_requirement_authority(const XrXirArtifact *specialize
             if (call->op != XR_XIR_CALL) continue;
             uint32_t target = (uint32_t)call->immediate;
             bool authorized = true;
-            CHECK(xir_nominal_requirement_call_authorized(context,module,caller,i,target,&authorized)==XR_XIR_OK);
+            CHECK(xir_chosen_call_authorized(context,module,caller,i,target,&authorized)==XR_XIR_OK);
             if (original->instructions[i].op != XR_XIR_CALL_REQUIREMENT) {
                 CHECK(!authorized);
                 checked_ordinary = true;
@@ -1564,10 +1564,10 @@ static void source_generic_requirement_authority(const XrXirArtifact *specialize
             XrXirModule received = *module;
             received.provenance = &claim;
             origins[target] = origins[sibling];
-            CHECK(xir_nominal_requirement_call_authorized(context,&received,caller,i,target,&authorized)!=XR_XIR_OK);
+            CHECK(xir_chosen_call_authorized(context,&received,caller,i,target,&authorized)!=XR_XIR_OK);
             CHECK(!authorized);
             origins[target] = origins[caller];
-            CHECK(xir_nominal_requirement_call_authorized(context,&received,caller,i,target,&authorized)!=XR_XIR_OK);
+            CHECK(xir_chosen_call_authorized(context,&received,caller,i,target,&authorized)!=XR_XIR_OK);
             CHECK(!authorized);
             xr_free(origins);
             checked_witness = true;

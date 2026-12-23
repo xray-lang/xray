@@ -40,6 +40,11 @@ static bool source_import_syntax(SourceContext *ctx,const SourceImportStmtForm *
 }
 static bool source_import_module(SourceContext *ctx, SourceNode *node, const char *path, uint32_t *module) {
     XrModuleSpec *spec = &ctx->graph->specs[ctx->module];
+    if (spec->host) {
+        const int named = xr_module_graph_written_import(ctx->graph, (int)ctx->module, path);
+        *module = (uint32_t)named;
+        return named >= 0 || source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "a written module imports what it does not have");
+    }
     XrModuleId id = {0}; char *error = NULL;
     XrModuleStatus resolved = xr_module_resolve_import(ctx->graph->resolver, spec, path, &id, &error);
     int target = -1;

@@ -77,6 +77,7 @@ static void packet_free(void *p) {
 #include "types/xty_constraints.c"
 #include "xir/xxir_constraint_proof.c"
 #include "xir/xxir_hashable.c"
+#include "xir/xxir_type_selection.c"
 #include "xir/xxir_implementation.c"
 #include "xir/xxir_implementation_verify.c"
 #include "types/xty_interface.c"

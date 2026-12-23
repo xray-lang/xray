@@ -1,0 +1,41 @@
+// What a program shows for enum values and optional values. A private enum of
+// another module, a constrained type parameter and a variant with fields all
+// have a text; the names are those of the declarations.
+import { Level, Marked, Boxed, hidden, both } from "./lib/enum_text"
+enum Shape { Line { length: i64 }, Dot }
+enum Single { Only }
+enum Choice<T> { Left, Right { value: T } }
+class Mark implements Marked<Mark> {
+    n: i64
+    init(n: i64) { this.n = n }
+    mark() -> Mark { return this }
+}
+class Holder {
+    level: Level
+    init(level: Level) { this.level = level }
+    text() -> string { return "<${this.level}>" }
+}
+const shown = "${Level.High}!"
+const named = Level.High.name
+print(shown, named, hidden())
+print(both(Boxed<Mark>.Full { value: Mark(3) }), both(Boxed<Mark>.Bare))
+const line = Shape.Line { length: 2 }
+print(line.name, line.toString(), Shape.Dot.toString())
+print(Choice<i64>.Left.name, Choice<string>.Right { value: "x" }.toString())
+print(Single.Only, Single.Only.name, string(Level.Low))
+const levels = [Level.Low, Level.High]
+print(levels.map((level: Level) => level.name).join("+"), levels.join("|"))
+print(Holder(Level.High).text())
+const show = fn(level: Level) -> string { return level.toString() }
+print(show(Level.Low))
+const task = go fn(n: i64) -> string { return "${n > 0 ? Level.High : Level.Low}" }(0)
+print(await task)
+fn read(text: string) -> string {
+    try { return "${i64.parse(text)}" } catch (e: NumberParseError) { return "${e} ${e.name}" }
+}
+print(read("12"), read("x"))
+const missing: string? = null
+const present: string? = "here"
+const bytes: Array<u8>? = [65 as u8, 66 as u8]
+const none: Array<u8>? = null
+print(missing, present, "${missing}/${present}", bytes, none)

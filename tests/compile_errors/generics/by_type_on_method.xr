@@ -1,0 +1,5 @@
+class Reader {
+    @by_type
+    read() -> i64 { return 0 }
+}
+print(Reader().read())

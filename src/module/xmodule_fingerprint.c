@@ -26,3 +26,15 @@ XR_FUNC void xr_module_source_fingerprint(const char *source, XrFingerprint *out
     xr_sha256_final(&hash, result.bytes);
     *output = result;
 }
+
+XR_FUNC void xr_module_written_fingerprint(const XrFingerprint *before, const char *name, XrFingerprint *output) {
+    static const uint8_t domain[] = "xray-written-module-v1\0";
+    XrSHA256Context hash;
+    xr_sha256_init(&hash);
+    xr_sha256_update(&hash, domain, sizeof(domain) - 1);
+    xr_sha256_update(&hash, before->bytes, sizeof(before->bytes));
+    xr_sha256_update(&hash, (const uint8_t *)name, strlen(name));
+    XrFingerprint result;
+    xr_sha256_final(&hash, result.bytes);
+    *output = result;
+}

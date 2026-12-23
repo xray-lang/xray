@@ -140,9 +140,23 @@ static void spec_add_dep(ModuleWork *work, XrModuleSpec *spec, int index) {
     }
     if ((work)->status == XR_MODULE_OK) spec->dep_indices[spec->dep_count++] = index;
 }
+XR_FUNC int xr_module_graph_written_import(const XrModuleGraph *graph, int module, const char *specifier) {
+    static const char prefix[] = "module/";
+    if (!graph || module < 0 || module >= graph->spec_count || !graph->specs[module].host || !specifier ||
+        strncmp(specifier,prefix,sizeof(prefix)-1)) return -1;
+    int at = 0;
+    const char *digit = specifier+sizeof(prefix)-1;
+    for (; *digit >= '0' && *digit <= '9' && at < XR_MODULE_GRAPH_MAX_MODULES/10; ++digit) at = at*10+(*digit-'0');
+    return digit[-1] != '/' && !*digit && at < graph->specs[module].dep_count ? graph->specs[module].dep_indices[at] : -1;
+}
 static void graph_resolve_dependency(ModuleWork *work, XrModuleGraph *graph, int from, const char *specifier) {
     if (!specifier) { module_status(work,XR_MODULE_INVALID); return; }
     XrModuleSpec *source = &graph->specs[from]; XrModuleId id = {0};
+    if (source->host) {
+        /* Its dependencies stand already. */
+        if (xr_module_graph_written_import(graph,from,specifier) < 0) module_status(work,XR_MODULE_NOT_FOUND);
+        return;
+    }
     module_status(work,xr_module_resolve_import(graph->resolver, source, specifier, &id, NULL));
     if (work->status != XR_MODULE_OK) return;
     bool embedded = false;
@@ -174,10 +188,57 @@ static void graph_resolve_dependency(ModuleWork *work, XrModuleGraph *graph, int
     /* Adding a spec may move the entire array. Resolve the source again by index. */
     if (work->status == XR_MODULE_OK) spec_add_dep(work,&graph->specs[from],target);
 }
+/* A module of a checked package that comes in with the module `owner`. */
+static int graph_receive_binding(ModuleWork *work, XrModuleGraph *graph,
+    const XrModuleResourceBinding *owner, const XrModuleResourceBinding *edge) {
+    const XrXirModule *checked=xr_xir_compile_artifact_module(owner->checked);
+    if (!xir_library_catalog_owns(graph->resolver->config.catalog,edge) || edge->checked != owner->checked ||
+        !edge->canonical || edge->checked_module>=checked->declarations->module_count) {
+        module_status(work,XR_MODULE_INVALID); return -1;
+    }
+    bool internal=edge->authority.kind==XR_MODULE_IDENTITY_MEMORY;
+    if (internal ? edge->logical_path || edge->source_locator || edge->authority.physical_root ||
+            edge->checked_module==checked->declarations->root_module :
+        !edge->logical_path || !edge->source_locator) {module_status(work,XR_MODULE_INVALID);return -1;}
+    if (internal) {
+        char *identity=NULL;
+        module_status(work,xr_compile_module_identity_from_logical(graph->resources,&edge->authority,NULL,&identity));
+        const XrXirSourceModule *module=&checked->declarations->modules[edge->checked_module];
+        XrCompileState *state=xr_compile_session_compile_state(graph->compiler_session);
+        XrCompileRequestControl *control=xr_compile_session_request(graph->compiler_session);size_t length=0,canonical=0;
+        if (work->status==XR_MODULE_OK) module_status(work,xr_module_status_from_resource(xr_source_input_length(
+            state,control,identity,XR_SOURCE_INPUT_CHUNK_BYTES,&length)));
+        if (work->status==XR_MODULE_OK) module_status(work,xr_module_status_from_resource(xr_source_input_length(
+            state,control,edge->canonical,XR_SOURCE_INPUT_CHUNK_BYTES,&canonical)));
+        if (work->status==XR_MODULE_OK && (length!=canonical || length!=module->name_length)) module_status(work,XR_MODULE_INVALID);
+        for (size_t offset=0;offset<length && work->status==XR_MODULE_OK;) {
+            module_status(work,xr_module_status_from_resource(xr_compile_session_poll(graph->compiler_session)));
+            size_t count=length-offset;if (count>XR_SOURCE_INPUT_CHUNK_BYTES) count=XR_SOURCE_INPUT_CHUNK_BYTES;
+            if (work->status==XR_MODULE_OK && (memcmp(identity+offset,edge->canonical+offset,count) ||
+                memcmp(identity+offset,module->name+offset,count))) module_status(work,XR_MODULE_INVALID);
+            offset+=count;
+        }
+        xr_compile_resources_free(identity);
+    }
+    int target = -1;
+    if (work->status == XR_MODULE_OK) module_status(work,xr_compile_module_graph_find(graph,edge->canonical,&target));
+    if (work->status != XR_MODULE_OK) return -1;
+    bool fresh = target < 0;
+    XrModuleKind kind = internal?XR_MOD_MEMORY:edge->authority.kind == XR_MODULE_IDENTITY_STDLIB ? XR_MOD_STDLIB : XR_MOD_FILE;
+    if (fresh) target = graph_add_spec(work,graph,edge->canonical,edge->logical_path,edge->source_locator,kind,&edge->authority);
+    if (work->status != XR_MODULE_OK) return -1;
+    XrModuleSpec *spec = &graph->specs[target];
+    if (!fresh && (spec->representation != XR_MODULE_CHECKED_LIBRARY || spec->resource != edge)) {
+        module_status(work,XR_MODULE_INVALID); return -1;
+    }
+    spec->representation = XR_MODULE_CHECKED_LIBRARY; spec->resource = edge;
+    return target;
+}
 static void graph_checked_imports(ModuleWork *work, XrModuleGraph *graph, int from) {
     const XrModuleResourceBinding *owner = graph->specs[from].resource;
     const XrXirLibraryCatalog *catalog=graph->resolver->config.catalog;
-    if (!xir_library_catalog_owns(catalog,owner) || (owner->dependency_count && !owner->dependencies)) {
+    if (!xir_library_catalog_owns(catalog,owner) || (owner->dependency_count && !owner->dependencies) ||
+        (owner->written_count && !owner->written)) {
         module_status(work,XR_MODULE_INVALID); return;
     }
     const XrXirModule *checked=xr_xir_compile_artifact_module(owner->checked);
@@ -188,47 +249,16 @@ static void graph_checked_imports(ModuleWork *work, XrModuleGraph *graph, int fr
     if (actual->dependency_count!=owner->dependency_count) {module_status(work,XR_MODULE_INVALID);return;}
     for (uint32_t e = 0; e < owner->dependency_count && ((work)->status == XR_MODULE_OK); ++e) {
         if (!(e&63u) && !module_status(work,xr_module_status_from_resource(xr_compile_session_poll(graph->compiler_session)))) break;
-        const XrModuleResourceBinding *edge = owner->dependencies[e];
-        if (!xir_library_catalog_owns(catalog,edge) || edge->checked != owner->checked || !edge->canonical ||
-            edge->checked_module!=actual->dependencies[e]) { module_status(work,XR_MODULE_INVALID); break; }
-        bool internal=edge->authority.kind==XR_MODULE_IDENTITY_MEMORY;
-        if (internal ? edge->logical_path || edge->source_locator || edge->authority.physical_root ||
-                edge->checked_module==checked->declarations->root_module :
-            !edge->logical_path || !edge->source_locator) {module_status(work,XR_MODULE_INVALID);break;}
-        if (internal) {
-            char *identity=NULL;
-            module_status(work,xr_compile_module_identity_from_logical(graph->resources,&edge->authority,NULL,&identity));
-            const XrXirSourceModule *module=&checked->declarations->modules[edge->checked_module];
-            XrCompileState *state=xr_compile_session_compile_state(graph->compiler_session);
-            XrCompileRequestControl *control=xr_compile_session_request(graph->compiler_session);size_t length=0,canonical=0;
-            if (work->status==XR_MODULE_OK) module_status(work,xr_module_status_from_resource(xr_source_input_length(
-                state,control,identity,XR_SOURCE_INPUT_CHUNK_BYTES,&length)));
-            if (work->status==XR_MODULE_OK) module_status(work,xr_module_status_from_resource(xr_source_input_length(
-                state,control,edge->canonical,XR_SOURCE_INPUT_CHUNK_BYTES,&canonical)));
-            if (work->status==XR_MODULE_OK && (length!=canonical || length!=module->name_length)) module_status(work,XR_MODULE_INVALID);
-            for (size_t offset=0;offset<length && work->status==XR_MODULE_OK;) {
-                module_status(work,xr_module_status_from_resource(xr_compile_session_poll(graph->compiler_session)));
-                size_t count=length-offset;if (count>XR_SOURCE_INPUT_CHUNK_BYTES) count=XR_SOURCE_INPUT_CHUNK_BYTES;
-                if (work->status==XR_MODULE_OK && (memcmp(identity+offset,edge->canonical+offset,count) ||
-                    memcmp(identity+offset,module->name+offset,count))) module_status(work,XR_MODULE_INVALID);
-                offset+=count;
-            }
-            xr_compile_resources_free(identity);if (work->status!=XR_MODULE_OK) break;
-        }
-        int target = -1;
-        module_status(work,xr_compile_module_graph_find(graph,edge->canonical,&target));
-        if (work->status != XR_MODULE_OK) break;
-        bool fresh = target < 0;
-        XrModuleKind kind = internal?XR_MOD_MEMORY:edge->authority.kind == XR_MODULE_IDENTITY_STDLIB ? XR_MOD_STDLIB : XR_MOD_FILE;
-        if (fresh) target = graph_add_spec(work,graph,edge->canonical,edge->logical_path,edge->source_locator,kind,&edge->authority);
-        if (work->status != XR_MODULE_OK) break;
-        XrModuleSpec *spec = &graph->specs[target];
-        if (!fresh && (spec->representation != XR_MODULE_CHECKED_LIBRARY || spec->resource != edge)) {
+        if (owner->dependencies[e] && owner->dependencies[e]->checked_module!=actual->dependencies[e]) {
             module_status(work,XR_MODULE_INVALID); break;
         }
-        spec->representation = XR_MODULE_CHECKED_LIBRARY; spec->resource = edge;
+        int target = graph_receive_binding(work,graph,owner,owner->dependencies[e]);
         /* graph_add_spec may have moved graph->specs. */
-        spec_add_dep(work,&graph->specs[from],target);
+        if (target >= 0) spec_add_dep(work,&graph->specs[from],target);
+    }
+    for (uint32_t w = 0; w < owner->written_count && work->status == XR_MODULE_OK; ++w) {
+        int target = graph_receive_binding(work,graph,owner,owner->written[w]);
+        if (target >= 0) graph->specs[target].host = from+1;
     }
     if (work->status == XR_MODULE_OK) graph->specs[from].status = XR_MODSPEC_RESOLVED;
 }
@@ -249,6 +279,7 @@ typedef struct GraphSourceRoot {
     const char *source;
     AstNode *ast;
     const XrStdlibLogicalSource *embedded;
+    const XrModuleWritten *written;
 } GraphSourceRoot;
 static XrModuleStatus parse_status(XrParseStatus status) {
     switch (status) {
@@ -355,6 +386,11 @@ static void graph_expand(ModuleWork *work, XrModuleGraph *graph, const GraphSour
     for (int i = 0; i < graph->spec_count && ((work)->status == XR_MODULE_OK); ++i) graph->specs[i].topo_index = graph->specs[i].scc_id = -1;
     if (entry < 0 && work->status == XR_MODULE_OK) entry = graph_add_spec(work,graph,root->canonical,root->logical,root->path,root->kind,root->authority);
     if (work->status != XR_MODULE_OK) return;
+    if (root->written) {
+        graph->specs[entry].host = root->written->targets[0]+1;
+        for (int i = 0; i < root->written->target_count; ++i)
+            spec_add_dep(work,&graph->specs[entry],root->written->targets[i]);
+    }
     if (graph->entry_index < 0) graph->entry_index = entry;
     XrOsIoPolicy policy = xr_compile_io_policy(graph->resources);
     for (int index = 0; index < graph->spec_count && ((work)->status == XR_MODULE_OK); ++index) {
@@ -466,7 +502,7 @@ static XrModuleStatus graph_include_path(XrModuleGraph *graph, const char *path,
     if (work.status == XR_MODULE_OK) module_io(&work,xr_realpath_owned(&policy,path,&absolute));
     if (work.status == XR_MODULE_OK) module_status(&work,xr_compile_module_identity_from_source(graph->resources,authority,absolute,&identity,&logical));
     if (work.status == XR_MODULE_OK) {
-        GraphSourceRoot root = {identity,logical,absolute,authority_kind(authority),authority,NULL,NULL,NULL}; graph_expand(&work,graph,&root);
+        GraphSourceRoot root = {identity,logical,absolute,authority_kind(authority),authority,NULL,NULL,NULL,NULL}; graph_expand(&work,graph,&root);
     }
     xr_compile_resources_free(absolute); xr_compile_resources_free(identity); xr_compile_resources_free(logical);
     return graph_result(&work,graph,error);
@@ -502,7 +538,7 @@ static XrModuleStatus graph_include_logical_input(XrModuleGraph *graph,
         } else if (authority->kind != XR_MODULE_IDENTITY_STDLIB) module_status(&work,XR_MODULE_INVALID);
     }
     if (work.status == XR_MODULE_OK) {
-        GraphSourceRoot root = {identity,logical,path,authority_kind(authority),authority,input.source,input.ast,NULL};
+        GraphSourceRoot root = {identity,logical,path,authority_kind(authority),authority,input.source,input.ast,NULL,NULL};
         graph_expand(&work,graph,&root);
     }
     xr_compile_resources_free(identity); xr_compile_resources_free(physical); xr_compile_resources_free(physical_logical);
@@ -539,6 +575,39 @@ XR_FUNC XrModuleStatus xr_compile_module_graph_include_logical_source(XrModuleGr
     if (!graph || !graph->resources || graph->entry_index < 0) return XR_MODULE_INVALID;
     return graph_include_logical_input(graph,authority,logical,path,(GraphLogicalInput){source,NULL},error);
 }
+XR_FUNC XrModuleStatus xr_compile_module_graph_include_written(XrModuleGraph *graph,
+    const XrModuleWritten *written, int *output, char **error) {
+    if (!graph || !graph->resources || !graph->resolver || graph->entry_index < 0 || !written ||
+        !written->source || !written->targets || written->target_count <= 0 || !output) return XR_MODULE_INVALID;
+    ModuleWork work = {graph->resources, graph->resolution_status};
+    XrFingerprint digest = {0};
+    xr_module_source_fingerprint(written->source, &digest);
+    for (int i = 0; i < written->target_count; ++i) {
+        if (written->targets[i] < 0 || written->targets[i] >= graph->spec_count) return XR_MODULE_INVALID;
+        xr_module_written_fingerprint(&digest, graph->specs[written->targets[i]].canonical, &digest);
+    }
+    enum { PREFIX = sizeof("written-") - 1, DIGEST = 16 };
+    static const char digits[] = "0123456789abcdef";
+    char name[PREFIX + 2 * DIGEST + 1] = "written-", *identity = NULL;
+    for (size_t i = 0; i < DIGEST; ++i) {
+        name[PREFIX + 2 * i] = digits[digest.bytes[i] >> 4];
+        name[PREFIX + 2 * i + 1] = digits[digest.bytes[i] & 15];
+    }
+    const XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_MEMORY, name, NULL};
+    int index = -1;
+    if (work.status == XR_MODULE_OK)
+        module_status(&work, xr_compile_module_identity_from_logical(graph->resources, &authority, NULL, &identity));
+    if (work.status == XR_MODULE_OK) module_status(&work, xr_compile_module_graph_find(graph, identity, &index));
+    if (work.status == XR_MODULE_OK && index < 0) {
+        const GraphSourceRoot root = {.canonical = identity, .kind = XR_MOD_MEMORY, .authority = &authority,
+            .source = written->source, .written = written};
+        graph_expand(&work, graph, &root);
+        if (work.status == XR_MODULE_OK) module_status(&work, xr_compile_module_graph_find(graph, identity, &index));
+    }
+    xr_compile_resources_free(identity);
+    if (work.status == XR_MODULE_OK) *output = index;
+    return graph_result(&work, graph, error);
+}
 XR_FUNC XrModuleStatus xr_compile_module_graph_include_stdlib_source(XrModuleGraph *graph,
     const char *owner, const char *logical, char **error) {
     if (!graph || !graph->resources || !graph->resolver || graph->entry_index < 0) return XR_MODULE_INVALID;
@@ -548,7 +617,7 @@ XR_FUNC XrModuleStatus xr_compile_module_graph_include_stdlib_source(XrModuleGra
         module_status(&work, xr_compile_module_resolver_stdlib_source(graph->resolver, owner, logical, &id));
     if (work.status == XR_MODULE_OK) {
         const XrStdlibLogicalSource *embedded = id.source_path ? NULL : xr_get_embedded_stdlib_source(logical);
-        GraphSourceRoot root = {id.canonical, id.logical_path, id.source_path, id.kind, &id.authority, NULL, NULL, embedded};
+        GraphSourceRoot root = {id.canonical, id.logical_path, id.source_path, id.kind, &id.authority, NULL, NULL, embedded, NULL};
         if (!id.source_path && !embedded) module_status(&work, XR_MODULE_INVALID);
         else graph_expand(&work, graph, &root);
     }

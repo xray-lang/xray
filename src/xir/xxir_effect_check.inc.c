@@ -15,6 +15,7 @@
 #include "xxir_instruction_flow.h"
 #include "xxir_stringable_internal.h"
 #include "xxir_implementation_verify.h"
+#include "xxir_type_selection.h"
 #include "xxir_view_types_internal.h"
 
 #ifndef XXIR_EFFECT_CHECK_IMPLEMENTATION
@@ -1945,6 +1946,40 @@ static bool effect_check_instance_equations(EffectCheckBuild *build, uint32_t fu
     return true;
 }
 
+/* A call of a function chosen by type binds the body for its closed types. */
+static bool effect_check_select(EffectCheckBuild *build, uint32_t *declaration, uint32_t *first, uint32_t *count) {
+    const XrXirDeclarations *declarations = build->module->declarations;
+    if (!xir_type_selection_applies(declarations, *declaration)) return true;
+    const XrXirTypes *types = effect_check_types_read(build);
+    XirTypeView arguments[XIR_TYPE_SELECTION_BINDERS];
+    XirTypeSelected selected;
+    if (*count > XIR_TYPE_SELECTION_BINDERS) {
+        build->status = XR_XIR_BUDGET;
+        return false;
+    }
+    for (uint32_t a = 0; a < *count; ++a) {
+        arguments[a] = (XirTypeView){.types = types, .type = build->roots->type_argument[*first + a]};
+        if (xr_xir_type_span(types, arguments[a].type)) return true;
+    }
+    build->status = xir_type_selection_find(declarations, build->module->types, *declaration, arguments, *count,
+        build->control, &selected);
+    if (build->status != XR_XIR_OK) return false;
+    if (!selected.row) return true;
+    *declaration = selected.row->implementation;
+    *first = build->roots->type_arguments;
+    *count = selected.count;
+    for (uint32_t a = 0; a < selected.count; ++a)
+        if (!effect_check_type_argument(build, selected.arguments[a].type)) return false;
+    return true;
+}
+
+/* What such a function does is known only where its types are. */
+static void effect_check_defer_selected(EffectCheckBuild *build) {
+    const XrXirDeclarations *declarations = build->module->declarations;
+    for (uint32_t r = 0; declarations && r < declarations->type_selection_count; ++r)
+        build->roots->node[build->roots->function[declarations->type_selections[r].function].root].deferred = true;
+}
+
 static uint32_t effect_check_instance(EffectCheckBuild *build,
     uint32_t declaration, uint32_t first, uint32_t count) {
     EffectCheckedRoots *roots = build->roots;
@@ -2067,9 +2102,11 @@ static bool effect_check_bind_calls(EffectCheckBuild *build, uint32_t function) 
     for (uint32_t n = row.first; n <= row.last; ++n) {
         for (uint32_t c = roots->node[n].calls; c != UINT32_MAX; c = roots->call[c].next) {
             EffectCheckCall call = roots->call[c];
-            uint32_t callee = roots->node[call.target].function;
-            uint32_t target = effect_check_instance(build, roots->function[callee].declaration,
-                call.type_first, call.type_count);
+            uint32_t callee = roots->node[call.target].function, declaration = roots->function[callee].declaration;
+            if (!effect_check_select(build, &declaration, &call.type_first, &call.type_count)) return false;
+            roots->call[c].type_first = call.type_first;
+            roots->call[c].type_count = call.type_count;
+            uint32_t target = effect_check_instance(build, declaration, call.type_first, call.type_count);
             if (target == UINT32_MAX) return false;
             if (target == callee) continue;
             roots->call[c].target = call.target == roots->function[callee].root ? roots->function[target].root :
@@ -2642,6 +2679,7 @@ static XrXirStatus effect_check_link(EffectCheckBuild *build) {
         if (!pending->root_linked) roots->node[pending->node].deferred = true;
         if (!pending->root_linked && pending->result != UINT32_MAX) roots->node[pending->result].deferred = true;
     }
+    effect_check_defer_selected(build);
 done:
     xr_compile_resources_free(visited);
     xr_compile_resources_free(stack);
@@ -3132,6 +3170,7 @@ static XrXirStatus effect_checked_roots_link_take(const XrXirCompileContext *mem
             roots->node[pending.node].deferred = true;
             if (pending.result != UINT32_MAX) roots->node[pending.result].deferred = true;
         }
+        effect_check_defer_selected(&build);
     }
     if (build.status == XR_XIR_OK && close) build.status = effect_check_effect_projection(&build);
     if (build.status == XR_XIR_OK && close) build.status = effect_check_cell_roles(&build);

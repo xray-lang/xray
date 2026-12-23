@@ -746,6 +746,23 @@ static bool source_library_hashable(SourceContext *ctx,const XrXirModule *librar
     map->unit->hashable_witnesses=count?rows:NULL;map->unit->hashable_witness_count=count;
     return true;
 }
+static bool source_library_type_selections(SourceContext *ctx, const XrXirModule *library,
+    const SourceLibraryMap *map) {
+    const XrXirDeclarations *declarations = library->declarations;
+    for (uint32_t r = 0; r < declarations->type_selection_count; ++r) {
+        XrXirTypeSelection row = declarations->type_selections[r];
+        if (!source_request_poll(ctx, NULL)) return false;
+        row.function = map->functions[row.function];
+        row.implementation = map->functions[row.implementation];
+        /* A module outside this program brings no types into it. */
+        if (row.function == UINT32_MAX || row.implementation == UINT32_MAX) continue;
+        if (!source_library_type(ctx, map->unit, row.form, &row.form)) return false;
+        row.function |= SOURCE_TYPE_SELECTION_BOUND;
+        if (!source_type_selection_add(ctx, row)) return false;
+    }
+    return true;
+}
+
 #include "xxir_source_library_materialization.inc.c"
 #include "xxir_source_library_comptime.inc.c"
 
@@ -828,7 +845,8 @@ static bool source_library_copy(SourceContext *ctx, const XrXirModule *library,
         !source_library_comptime(ctx,map) || !source_library_json_parse(ctx,map) ||
         !source_library_json_record_readers(ctx,map) ||
         !source_library_borrow_returns(ctx,map) ||
-        !source_library_implementations(ctx,library,map) || !source_library_hashable(ctx,library,map)) return false;
+        !source_library_implementations(ctx,library,map) || !source_library_hashable(ctx,library,map) ||
+        !source_library_type_selections(ctx,library,map)) return false;
     if (!library->defaults) return true;
     for (uint32_t i = 0; i < library->defaults->count; ++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
