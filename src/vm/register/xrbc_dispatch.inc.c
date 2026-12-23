@@ -919,16 +919,6 @@ XR_RBC_CASE(VALUE_BYTE_EDGE) {
     if (status != XR_RBC_OK) return status;
     XR_RBC_NEXT();
 }
-XR_RBC_CASE(VALUE_BYTE_COPY) {
-    XrRbcStatus status = xr_rbc_byte_copy_step(module, stack, instruction >> 16, pc);
-    if (status != XR_RBC_OK) return status;
-    XR_RBC_NEXT();
-}
-XR_RBC_CASE(VALUE_BYTE_DROP) {
-    XrRbcStatus status = xr_rbc_byte_drop_step(module, stack, instruction >> 16, pc);
-    if (status != XR_RBC_OK) return status;
-    XR_RBC_NEXT();
-}
 XR_RBC_CASE(OWNER_ARRAY_GET) {
     XrRbcStatus status = xr_rbc_array_get_step(module, stack, instruction >> 16, pc);
     if (status != XR_RBC_OK) return status;
@@ -1019,11 +1009,8 @@ default:
         if (status != XR_RBC_OK) return status;
         XR_RBC_NEXT();
     }
-    if (op == XR_RBC_VALUE_BYTE_EDGE || op == XR_RBC_VALUE_BYTE_COPY || op == XR_RBC_VALUE_BYTE_DROP) {
-        uint32_t index = instruction >> 16;
-        XrRbcStatus status = op == XR_RBC_VALUE_BYTE_EDGE ? xr_rbc_byte_edge_step(module, stack, index, pc) :
-            op == XR_RBC_VALUE_BYTE_COPY ? xr_rbc_byte_copy_step(module, stack, index, pc) :
-            xr_rbc_byte_drop_step(module, stack, index, pc);
+    if (op == XR_RBC_VALUE_BYTE_EDGE) {
+        XrRbcStatus status = xr_rbc_byte_edge_step(module, stack, instruction >> 16, pc);
         if (status != XR_RBC_OK) return status;
         XR_RBC_NEXT();
     }

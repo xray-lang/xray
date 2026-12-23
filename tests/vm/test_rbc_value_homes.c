@@ -304,7 +304,6 @@ static void pod_needs_no_owner_frame(void) {
     XrLirValue number = record_fixture_value(module, block, XR_LIR_CONST, XR_LIR_I64, NULL, 0, 17, (XrLirFunction){0});
     XrLirValue record = record_fixture_value(module, block, XR_LIR_RECORD_NEW, type, &number, 1, 0, (XrLirFunction){0});
     XrLirValue result = record_fixture_value(module, block, XR_LIR_RECORD_FIELD, XR_LIR_I64, &record, 1, 0, (XrLirFunction){0});
-    record_fixture_drop(module, block, XR_LIR_VALUE_DROP, record);
     XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&result, .operand_count=1};
     OK(xr_lir_set_terminator(module, block, &ret)); OK(xr_lir_module_finish(module, NULL));
     XrRbcProgram *program = compile(module, function); xr_lir_module_destroy(module);

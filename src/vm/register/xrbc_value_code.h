@@ -399,8 +399,8 @@ static inline bool rbc_value_owner_edge(const XrRbcValueCode *code, XrRbcValueAc
 /* A local record or tuple without owner leaves, in its own Frame payload
  * home and reached directly rather than through a binding, formal, borrow,
  * view, shared chain or value-home row. Its value
- * is exactly its bytes: the generic step copies them with memmove, clears
- * them with memset, and publishes an edge through its static spans. */
+ * is exactly its bytes, which the generic step publishes on an edge through
+ * its static spans. */
 static inline bool rbc_value_byte_local(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
     const XrLirValueHomes *homes = code->homes;
     if (!image || !image->types || !homes || !homes->values || !code->locations || !value ||
@@ -469,19 +469,6 @@ static inline bool rbc_value_byte_edge(const XrtValueImage *image, const XrRbcVa
         if (!target || target > homes->value_count || !homes->values[target].type) return false;
     }
     return true;
-}
-/* A copy between two such values: the generic step moves the whole value. */
-static inline bool rbc_value_byte_copy(const XrtValueImage *image, const XrRbcValueCode *code,
-    XrRbcValueAccess access) {
-    return access.operation == XR_RBC_VALUE_COPY && !access.other && access.result != access.source &&
-        rbc_value_byte_local(image, code, access.result) && rbc_value_byte_local(image, code, access.source) &&
-        rbc_value_byte_pair(code, access.result, access.source);
-}
-/* A drop of such a value: the generic step clears its bytes. */
-static inline bool rbc_value_byte_drop(const XrtValueImage *image, const XrRbcValueCode *code,
-    XrRbcValueAccess access) {
-    return access.operation == XR_RBC_VALUE_DROP && !access.result && !access.other &&
-        rbc_value_byte_local(image, code, access.source);
 }
 static inline XrtValueKind rbc_value_home_kind(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
     return image->types[code->homes->values[value].type - 1].kind;
@@ -627,15 +614,14 @@ static inline bool rbc_value_call_word(const XrtValueImage *image, const XrRbcVa
     return true;
 }
 /* Owner words run on an owned activation's Frame view and otherwise take the
- * generic step for the same access. The byte words move no owner but follow
+ * generic step for the same access. The byte edge moves no owner but follows
  * the same rule. */
 static inline bool rbc_value_owner_word(XrRbcOp op) {
     return (op >= XR_RBC_OWNER_DROP && op <= XR_RBC_OWNER_RETURN) || op == XR_RBC_OWNER_MAP_INDEX ||
         op == XR_RBC_OWNER_ARRAY_HOLD || op == XR_RBC_OWNER_ARRAY_UNHOLD || op == XR_RBC_OWNER_ADOPT ||
-        op == XR_RBC_OWNER_STRING_APPEND || (op >= XR_RBC_VALUE_BYTE_EDGE && op <= XR_RBC_VALUE_BYTE_DROP);
+        op == XR_RBC_OWNER_STRING_APPEND || op == XR_RBC_VALUE_BYTE_EDGE;
 }
 XR_STATIC_ASSERT(XR_RBC_OWNER_RETURN - XR_RBC_OWNER_DROP == 10, "the eleven owner words are adjacent");
-XR_STATIC_ASSERT(XR_RBC_VALUE_BYTE_DROP - XR_RBC_VALUE_BYTE_EDGE == 2, "the three byte words are adjacent");
 /* Emission and admission select every word from the same admitted access
  * description and its image: a specialized word only where its static
  * premises hold. A direct call
@@ -661,8 +647,6 @@ static inline XrRbcOp rbc_value_access_opcode(const XrtValueImage *image, const 
         code->homes->values[access.result].literal_borrow) return XR_RBC_STRING_LITERAL_BORROW;
     if (access.operation == XR_RBC_VALUE_DROP && !access.result && !access.other &&
         rbc_value_header_owner(image, code, access.source)) return XR_RBC_OWNER_DROP;
-    if (rbc_value_byte_drop(image, code, access)) return XR_RBC_VALUE_BYTE_DROP;
-    if (rbc_value_byte_copy(image, code, access)) return XR_RBC_VALUE_BYTE_COPY;
     if (access.operation == XR_RBC_VALUE_COPY && !access.other && access.result != access.source &&
         rbc_value_header_owner(image, code, access.result) && rbc_value_header_owner(image, code, access.source) &&
         code->homes->values[access.result].type == code->homes->values[access.source].type)
