@@ -10,7 +10,7 @@ fn exercise() {
     var items = xml.children(root)
     print(len(items))
     print(xml.textContent(items[0]))
-    print(xml.stringify(root, declaration: false))
+    print(try! xml.stringify(root, declaration: false))
     var invalid = xml.parseReport("<root>")
     print(len(invalid.diagnostics))
     var diagnostic = invalid.diagnostics[0]
@@ -74,7 +74,7 @@ fn strictBoundaries() {
 
     var withinDepth = xml.parseReport(nested(256))
     print(len(withinDepth.diagnostics) == 0 &&
-        xml.stringify(withinDepth.doc!, declaration: false) == nested(255, "<r/>"))
+        try! xml.stringify(withinDepth.doc!, declaration: false) == nested(255, "<r/>"))
     var excessive = nested(258)
     var depth = xml.parseReport(excessive)
     print(len(depth.diagnostics) == 1 && depth.diagnostics[0].kind == XmlErrorKind.MaxDepthExceeded &&

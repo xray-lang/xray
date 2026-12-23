@@ -19,6 +19,7 @@ intentional_semantic_changes = [
   "the node model is the typed XmlNode enum (Document/Element/Text/Comment/CData/PI), not a Json tree",
   "element names are the typed XmlName (prefix/local) and attributes are ordered XmlAttribute values",
   "strict parse failures raise XmlError.Parse with an XmlDiagnostic containing kind, line, column, and message; recovery returns the same diagnostic type",
+  "only well-formed names, attributes, comments and DOCTYPE declarations are read; attr looks up the name as written with its prefix; stringify raises XmlError.Write for a node without a form in XML, and adds no whitespace beside text",
 ]
 known_legacy_bugs = [
   "the pre-migration Json node tree used a string type discriminator and could not separate namespace from local name",

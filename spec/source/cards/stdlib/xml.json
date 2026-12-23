@@ -1,5 +1,5 @@
 {
   "module": "xml",
   "summary": "XML parsing",
-  "lead": "XML parsing."
+  "lead": "Read and write XML 1.0. `parse` raises the first mistake as `XmlError.Parse` with its place; `parseReport` returns every one. `attr` looks an attribute up by the name the document writes, prefix included. `stringify` raises `XmlError.Write` for a node that has no form in XML, and its `indent` never changes an element that holds text."
 }

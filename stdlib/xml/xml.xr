@@ -86,11 +86,12 @@ export fn attributes(node: XmlNode) -> Array<XmlAttribute> {
     }
 }
 
-// First attribute value whose local name matches `key` (ASCII exact match).
+// The value of the attribute with the name `key` as the document writes it:
+// "id" is never the attribute a:id, which has the key "a:id".
 export fn attr(node: XmlNode, key: string) -> string? {
     var attrs = attributes(node)
     for (a in attrs) {
-        if (a.name.local == key) { return a.value }
+        if (_qualifiedName(a.name) == key) { return a.value }
     }
     return null
 }
@@ -151,6 +152,7 @@ export enum XmlErrorKind {
     InvalidAttr,
     DuplicateAttr,
     UnterminatedAttr,
+    InvalidComment,
     UnterminatedComment,
     UnterminatedCData,
     UnterminatedPI,
@@ -175,6 +177,8 @@ export class XmlDiagnostic {
 
 export enum XmlError {
     Parse { diagnostic: XmlDiagnostic },
+    // The node has no form in XML, so stringify writes nothing.
+    Write { message: string },
     Io { message: string }
 }
 
@@ -185,12 +189,6 @@ struct _XmlParseConfig {
     preserveComments: bool
     preserveCData: bool
     validateEntities: bool
-}
-
-struct _XmlWriteConfig {
-    indent: i64
-    declaration: bool
-    encoding: string
 }
 
 export class XmlParseReport {
@@ -231,24 +229,53 @@ fn _isWhitespace(c: string) -> bool {
     return c == " " || c == "\t" || c == "\n" || c == "\r"
 }
 
-fn _isAlpha(c: string) -> bool {
-    if (len(c) == 0) { return false }
-    var o = c.runes().nth(0).toUInt32()
-    return (o >= 65 && o <= 90) || (o >= 97 && o <= 122)
-}
-
 fn _isDigit(c: string) -> bool {
     if (len(c) == 0) { return false }
     var o = c.runes().nth(0).toUInt32()
     return o >= 48 && o <= 57
 }
 
+fn _within(code: i64, first: i64, last: i64) -> bool { return code >= first && code <= last }
+
+fn _isNameStartCode(code: i64) -> bool {
+    if (code < 0xC0) { return _within(code, 97, 122) || _within(code, 65, 90) || code == 95 }
+    if (code < 0x2000) {
+        return code != 0xD7 && code != 0xF7 && !_within(code, 0x300, 0x36F) && code != 0x37E
+    }
+    return _within(code, 0x200C, 0x200D) || _within(code, 0x2070, 0x218F) || _within(code, 0x2C00, 0x2FEF) ||
+        _within(code, 0x3001, 0xD7FF) || _within(code, 0xF900, 0xFDCF) || _within(code, 0xFDF0, 0xFFFD) ||
+        _within(code, 0x10000, 0xEFFFF)
+}
+
+// NameStartChar and NameChar of XML 1.0, fifth edition. A ':' divides the
+// prefix from the local name, so no name starts with it.
 fn _isNameStart(c: string) -> bool {
-    return _isAlpha(c) || c == "_"
+    return len(c) > 0 && _isNameStartCode(c.runes().nth(0).toUInt32() as i64)
 }
 
 fn _isNameChar(c: string) -> bool {
-    return _isAlpha(c) || _isDigit(c) || c == "_" || c == "-" || c == ":" || c == "."
+    if (len(c) == 0) { return false }
+    const code = c.runes().nth(0).toUInt32() as i64
+    return _isNameStartCode(code) || _within(code, 48, 58) || code == 45 || code == 46 || code == 0xB7 ||
+        _within(code, 0x300, 0x36F) || _within(code, 0x203F, 0x2040)
+}
+
+fn _isAsciiName(src: Array<u8>) -> bool {
+    for (var i = 0; i < len(src); i++) {
+        const c = src[i] | 32
+        if (c >= 97 && c <= 122) { continue }
+        if (i == 0 || src[i] < 45 || src[i] > 58 || src[i] == 47) { return false }
+    }
+    return len(src) > 0
+}
+
+fn _isName(name: string) -> bool {
+    if (_isAsciiName(name.copyBytes())) { return true }
+    if (!_isNameStart(name.slice(0, len(name) > 0 ? 1 : 0))) { return false }
+    for (var i = 1; i < len(name); i++) {
+        if (!_isNameChar(name.slice(i, i + 1))) { return false }
+    }
+    return true
 }
 
 fn _isHexDigit(c: string) -> bool {
@@ -272,41 +299,11 @@ fn _allWhitespace(s: string) -> bool {
     return true
 }
 
-fn _utf8Len(cp: i64) -> i64 {
-    if (cp < 0x80) { return 1 }
-    if (cp < 0x800) { return 2 }
-    if (cp < 0x10000) { return 3 }
-    return 4
-}
-
-fn _putUtf8(out: ref Array<u8>, oi: i64, cp: i64) -> i64 {
-    if (cp < 0x80) {
-        out[oi] = cp as u8
-        return oi + 1
-    } else if (cp < 0x800) {
-        out[oi] = (0xC0 | (cp >> 6)) as u8
-        out[oi + 1] = (0x80 | (cp & 0x3F)) as u8
-        return oi + 2
-    } else if (cp < 0x10000) {
-        out[oi] = (0xE0 | (cp >> 12)) as u8
-        out[oi + 1] = (0x80 | ((cp >> 6) & 0x3F)) as u8
-        out[oi + 2] = (0x80 | (cp & 0x3F)) as u8
-        return oi + 3
-    }
-    out[oi] = (0xF0 | (cp >> 18)) as u8
-    out[oi + 1] = (0x80 | ((cp >> 12) & 0x3F)) as u8
-    out[oi + 2] = (0x80 | ((cp >> 6) & 0x3F)) as u8
-    out[oi + 3] = (0x80 | (cp & 0x3F)) as u8
-    return oi + 4
-}
-
 fn _codepointString(cp: i64) -> string? {
     if (!(cp == 0x9 || cp == 0xA || cp == 0xD ||
         (cp >= 0x20 && cp <= 0xD7FF) || (cp >= 0xE000 && cp <= 0xFFFD) ||
         (cp >= 0x10000 && cp <= 0x10FFFF))) { return null }
-    var out = Array<u8>(_utf8Len(cp))
-    _putUtf8(ref out, 0, cp)
-    return try? string.fromUtf8(out[:])
+    return string.fromRune(rune(cp))
 }
 
 fn _namedEntity(name: string) -> string? {
@@ -347,45 +344,79 @@ fn _numericEntity(name: string) -> string? {
 
 fn _indentText(level: i64, spaces: i64) -> string {
     if (spaces <= 0 || level <= 0) { return "" }
-    var out = ""
-    for (var i = 0; i < level * spaces; i++) { out += " " }
-    return out
+    return " ".repeat(level * spaces)
 }
 
-fn _escapeText(value: string) -> string {
-    var out = ""
-    for (var i = 0; i < len(value); i++) {
-        var c = value.slice(i, (i) + 1)
-        if (c == "<") {
-            out += "&lt;"
-        } else if (c == ">") {
-            out += "&gt;"
-        } else if (c == "&") {
-            out += "&amp;"
-        } else {
-            out += c
-        }
-    }
-    return out
+fn _refuse(message: string) -> XmlError {
+    return XmlError.Write { message: message }
 }
 
-fn _escapeAttr(value: string) -> string {
-    var out = ""
-    for (var i = 0; i < len(value); i++) {
-        var c = value.slice(i, (i) + 1)
-        if (c == "<") {
-            out += "&lt;"
-        } else if (c == ">") {
-            out += "&gt;"
-        } else if (c == "&") {
-            out += "&amp;"
-        } else if (c == "\"") {
-            out += "&quot;"
-        } else {
-            out += c
-        }
+// Whether the character at the offset has no form in XML, not even as a
+// reference: a control character but tab, LF and CR, or U+FFFE or U+FFFF.
+fn _isForbidden(src: Array<u8>, at: i64) -> bool {
+    const c = src[at]
+    if (c == 0xEF) { return src[at + 1] == 0xBF && src[at + 2] >= 0xBE }
+    return c < 32 && c != 9 && c != 10 && c != 13
+}
+
+fn _checkCharacters(value: string, place: string) throws(XmlError) {
+    const src = value.copyBytes()
+    for (var at = 0; at < len(src); at++) {
+        if ((src[at] < 32 || src[at] == 0xEF) && _isForbidden(src, at)) { throw _forbidden(place) }
     }
-    return out
+}
+
+fn _forbidden(place: string) -> XmlError {
+    return _refuse(place + " holds a character that XML does not allow")
+}
+
+fn _reference(c: u8, inAttribute: bool) -> string {
+    return match (c) {
+        38 => "&amp;",
+        60 => "&lt;",
+        62 => "&gt;",
+        13 => "&#xD;",
+        34 => inAttribute ? "&quot;" : "",
+        10 => inAttribute ? "&#xA;" : "",
+        9 => inAttribute ? "&#x9;" : "",
+        _ => "",
+    }
+}
+
+// The offset of the first byte from `begin` on that may need a reference or be
+// forbidden, or the length.
+fn _specialFrom(src: Array<u8>, begin: i64) -> i64 {
+    for (var at = begin; at < len(src); at++) {
+        const c = src[at]
+        if (c > 62 && c != 0xEF) { continue }
+        if (c >= 32 && c != 34 && c != 38 && c != 60 && c != 62 && c != 0xEF) { continue }
+        return at
+    }
+    return len(src)
+}
+
+// Write markup characters as references. CR is one of them, as a reader turns
+// a literal one into LF. In an attribute it also turns LF and tab into spaces.
+fn _escape(value: string, place: string, inAttribute: bool) throws(XmlError) -> string {
+    const src = value.copyBytes()
+    const first = _specialFrom(src, 0)
+    if (first == len(src)) { return value }
+    return _escapeFrom(src, first, place, inAttribute)
+}
+
+fn _escapeFrom(src: Array<u8>, first: i64, place: string, inAttribute: bool) throws(XmlError) -> string {
+    var out: Array<u8> = []
+    var begin = 0
+    for (var at = first; at < len(src); at = _specialFrom(src, at + 1)) {
+        if (_isForbidden(src, at)) { throw _forbidden(place) }
+        const reference = _reference(src[at], inAttribute)
+        if (len(reference) == 0) { continue }
+        out.appendFrom(src[begin:at])
+        out.appendFrom(reference.bytes())
+        begin = at + 1
+    }
+    out.appendFrom(src[begin:len(src)])
+    return try! string.fromUtf8(out[:])
 }
 
 // ===== Node helpers =====
@@ -413,20 +444,6 @@ fn _emptyAttrs() -> Array<XmlAttribute> {
 fn _emptyNodes() -> Array<XmlNode> {
     var out: Array<XmlNode> = []
     return out
-}
-
-fn _isTextNode(node: XmlNode) -> bool {
-    return match (node) {
-        XmlNode.Text { content: s } => true,
-        _               => false,
-    }
-}
-
-fn _textOf(node: XmlNode) -> string {
-    return match (node) {
-        XmlNode.Text { content: s } => s,
-        _               => "",
-    }
 }
 
 fn _directText(kids: Array<XmlNode>) -> string {
@@ -612,15 +629,24 @@ class XmlParser {
         this.addError(XmlErrorKind.UnterminatedPI, "Unterminated processing instruction")
     }
 
+    // Quoted text, comments and processing instructions may hold '>' and
+    // brackets that do not end anything.
     skipDoctype() {
         if (!this.startsWithIgnoreCase("<!DOCTYPE")) { return }
-        this.advance()
-        this.advance()
-        for (var i = 0; i < 7; i++) { this.advance() }
+        this.consumeMarkup(9)
         var bracketDepth = 0
         while (!this.atEnd()) {
-            var c = this.peek()
-            if (c == "[") {
+            const c = this.peek()
+            if (c == "\"" || c == "'") {
+                this.advance()
+                while (!this.atEnd() && this.peek() != c) { this.advance() }
+            } else if (c == "<" && this.startsWith("<!--")) {
+                this.readComment()
+                continue
+            } else if (c == "<" && this.startsWith("<?")) {
+                this.skipProcessingInstruction()
+                continue
+            } else if (c == "[") {
                 bracketDepth = bracketDepth + 1
             } else if (c == "]") {
                 bracketDepth = bracketDepth - 1
@@ -633,37 +659,26 @@ class XmlParser {
         this.addError(XmlErrorKind.UnterminatedDoctype, "Unterminated DOCTYPE")
     }
 
-    skipTopLevelComment() {
-        if (!this.startsWith("<!--")) { return }
-        for (var i = 0; i < 4; i++) { this.advance() }
+    // Read the comment at the position and return its text. A '--' in it must
+    // begin the '-->' that ends it.
+    readComment() -> string {
+        this.consumeMarkup(4)
+        const start = this.pos
+        var reported = false
         while (!this.atEnd()) {
-            if (this.startsWith("-->")) {
-                this.advance()
-                this.advance()
-                this.advance()
-                return
+            if (this.peek() == "-" && this.peekAt(1) == "-") {
+                if (this.peekAt(2) == ">") {
+                    const end = this.pos
+                    this.consumeMarkup(3)
+                    return this.data.slice(start, end)
+                }
+                if (!reported) { this.addError(XmlErrorKind.InvalidComment, "'--' is not allowed in a comment") }
+                reported = true
             }
             this.advance()
         }
         this.addError(XmlErrorKind.UnterminatedComment, "Unterminated comment")
-    }
-
-    parseCommentNode() -> XmlNode? {
-        if (!this.startsWith("<!--")) { return null }
-        for (var i = 0; i < 4; i++) { this.advance() }
-        var start = this.pos
-        while (!this.atEnd()) {
-            if (this.startsWith("-->")) {
-                var content = this.data.slice(start, this.pos)
-                this.advance()
-                this.advance()
-                this.advance()
-                return XmlNode.Comment { content: content }
-            }
-            this.advance()
-        }
-        this.addError(XmlErrorKind.UnterminatedComment, "Unterminated comment")
-        return XmlNode.Comment { content: this.data.slice(start, this.pos) }
+        return this.data.slice(start, this.pos)
     }
 
     parseCDataNode() -> XmlNode? {
@@ -710,12 +725,18 @@ class XmlParser {
         var start = this.pos
         var startLine = this.line
         var startColumn = this.column
+        var markup: XmlDiagnostic? = null
         while (!this.atEnd() && this.peek() != quote) {
+            if (markup == null && this.peek() == "<") {
+                markup = XmlDiagnostic(XmlErrorKind.InvalidAttr, this.line, this.column,
+                    "'<' is not allowed in an attribute value")
+            }
             this.advance()
         }
         var raw = this.data.slice(start, this.pos)
         if (this.peek() == quote) {
             this.advance()
+            if (markup != null) { this.errors.push(markup!) }
         } else {
             this.addError(XmlErrorKind.UnterminatedAttr, "Unterminated attribute value")
         }
@@ -732,6 +753,8 @@ class XmlParser {
         }
         var attrs: Array<XmlAttribute> = []
         var attrNames: Map<string, i64> = {}
+        // Whether the next attribute touches the value before it.
+        var touches = false
         while (!this.atEnd()) {
             this.skipWhitespace()
             if (this.peek() == ">") {
@@ -752,6 +775,11 @@ class XmlParser {
                 }
                 continue
             }
+            if (touches) {
+                this.errors.push(XmlDiagnostic(XmlErrorKind.InvalidAttr, attrLine, attrColumn,
+                    "Expected whitespace before attribute '" + attrName + "'"))
+            }
+            touches = false
             var duplicate = attrNames.get(attrName) != null
             if (duplicate) {
                 this.errors.push(XmlDiagnostic(XmlErrorKind.DuplicateAttr, attrLine, attrColumn,
@@ -768,6 +796,7 @@ class XmlParser {
             this.advance()
             this.skipWhitespace()
             var attrValue = this.parseAttributeValue()
+            touches = !_isWhitespace(this.peek())
             if (!duplicate) { attrs.push(XmlAttribute(_splitName(attrName), attrValue)) }
         }
         return _OpenElement(rawTag, attrs, false)
@@ -806,10 +835,8 @@ class XmlParser {
             }
 
             if (marker == "!" && this.startsWith("<!--")) {
-                var commentNode = this.parseCommentNode()
-                if (this.preserveComments && commentNode != null) {
-                    element.children.push(commentNode!)
-                }
+                const content = this.readComment()
+                if (this.preserveComments) { element.children.push(XmlNode.Comment { content: content }) }
                 continue
             }
 
@@ -866,7 +893,7 @@ class XmlParser {
                 continue
             }
             if (this.startsWith("<!--")) {
-                this.skipTopLevelComment()
+                this.readComment()
                 continue
             }
             if (this.startsWithIgnoreCase("<!DOCTYPE")) {
@@ -913,13 +940,18 @@ class _XmlWriteFrame {
     const children: Array<XmlNode>
     const level: i64
     const depth: i64
+    // How the node itself and its content are indented; 0 adds no whitespace.
+    const spaces: i64
+    const childSpaces: i64
     next: i64
 
-    init(tag: string, children: Array<XmlNode>, level: i64, depth: i64) {
+    init(tag: string, children: Array<XmlNode>, level: i64, depth: i64, spaces: i64) {
         this.tag = tag
         this.children = children
         this.level = level
         this.depth = depth
+        this.spaces = spaces
+        this.childSpaces = spaces > 0 && !_holdsText(children) ? spaces : 0
         this.next = 0
     }
 }
@@ -941,117 +973,135 @@ fn _appendXml(writer: _XmlWriter, text: string) {
     writer.bytes.appendFrom(text.bytes())
 }
 
+// Whitespace added beside text would become part of that text.
+fn _holdsText(kids: Array<XmlNode>) -> bool {
+    for (child in kids) {
+        const isText = match (child) {
+            XmlNode.Text { content } => true,
+            XmlNode.CData { content } => true,
+            _ => false,
+        }
+        if (isText) { return true }
+    }
+    return false
+}
+
+fn _attributesText(tag: string, attrs: Array<XmlAttribute>) throws(XmlError) -> string {
+    var out = ""
+    for (var i = 0; i < len(attrs); i++) {
+        const key = _qualifiedName(attrs[i].name)
+        if (!_isName(key)) { throw _refuse("'${key}' is no attribute name") }
+        out += " " + key + "=\"" + _escape(attrs[i].value, "an attribute", true) + "\""
+    }
+    const twice = _repeatedName(attrs)
+    if (twice != null) { throw _refuse("element '${tag}' has two attributes '${twice!}'") }
+    return out
+}
+
+fn _repeatedName(attrs: Array<XmlAttribute>) -> string? {
+    if (len(attrs) < 2) { return null }
+    var seen: Map<string, i64> = {}
+    for (attr in attrs) {
+        const key = _qualifiedName(attr.name)
+        if (seen.containsKey(key)) { return key }
+        seen.set(key, 1)
+    }
+    return null
+}
+
 fn _writeElement(writer: _XmlWriter,
                  name: XmlName, attrs: Array<XmlAttribute>, kids: Array<XmlNode>,
-                 config: _XmlWriteConfig, level: i64, depth: i64) -> _XmlWriteFrame? {
+                 spaces: i64, level: i64, depth: i64) throws(XmlError) -> _XmlWriteFrame? {
     const tag = _qualifiedName(name)
-    if (len(tag) == 0) { return null }
-    var head = _indentText(level, config.indent) + "<" + tag
-    for (attr in attrs) {
-        head += " " + _qualifiedName(attr.name) + "=\"" + _escapeAttr(attr.value) + "\""
-    }
+    if (!_isName(tag)) { throw _refuse("'${tag}' is no element name") }
+    if (spaces > 0) { _appendXml(writer, _indentText(level, spaces)) }
+    const head = "<" + tag + (len(attrs) > 0 ? _attributesText(tag, attrs) : "")
     if (len(kids) == 0) {
-        head += "/>"
-    } else if (len(kids) == 1 && _isTextNode(kids[0])) {
-        head += ">" + _escapeText(_textOf(kids[0])) + "</" + tag + ">"
-    } else {
-        head += ">"
-        if (config.indent > 0) { head += "\n" }
-        _appendXml(writer, head)
-        return _XmlWriteFrame(tag, kids, level, depth)
+        _appendXml(writer, head + (depth > 0 && spaces > 0 ? "/>\n" : "/>"))
+        return null
     }
-    if (depth > 0 && config.indent > 0) { head += "\n" }
-    _appendXml(writer, head)
-    return null
+    const frame = _XmlWriteFrame(tag, kids, level, depth, spaces)
+    _appendXml(writer, head + (frame.childSpaces > 0 ? ">\n" : ">"))
+    return frame
 }
 
-fn _serializeText(value: string, config: _XmlWriteConfig, level: i64) -> string {
-    var out = ""
-    out += _indentText(level, config.indent)
-    out += _escapeText(value)
-    if (config.indent > 0) { out += "\n" }
-    return out
+fn _commentText(value: string) throws(XmlError) -> string {
+    _checkCharacters(value, "a comment")
+    if (value.contains("--") || value.endsWith("-")) {
+        throw _refuse("a comment must not hold '--' or end with '-'")
+    }
+    return "<!--" + value + "-->"
 }
 
-fn _serializeComment(value: string, config: _XmlWriteConfig, level: i64) -> string {
-    var out = ""
-    out += _indentText(level, config.indent)
-    out += "<!--"
-    out += value
-    out += "-->"
-    if (config.indent > 0) { out += "\n" }
-    return out
-}
-
-fn _serializeCData(value: string, config: _XmlWriteConfig, level: i64) -> string {
-    var out = ""
-    out += _indentText(level, config.indent)
-    out += "<![CDATA["
+fn _cdataText(value: string) throws(XmlError) -> string {
+    _checkCharacters(value, "a CDATA section")
     // Close and reopen the section between the two brackets and the greater-than sign.
-    out += try! value.replaceAll("]]>", "]]]]><![CDATA[>")
-    out += "]]>"
-    if (config.indent > 0) { out += "\n" }
-    return out
+    return "<![CDATA[" + try! value.replaceAll("]]>", "]]]]><![CDATA[>") + "]]>"
 }
 
-fn _serializePI(instructionTarget: string, data: string, config: _XmlWriteConfig,
-                level: i64) -> string {
-    var out = ""
-    out += _indentText(level, config.indent)
-    out += "<?"
-    out += instructionTarget
-    if (len(data) > 0) {
-        out += " "
-        out += data
+fn _instructionText(instructionTarget: string, data: string) throws(XmlError) -> string {
+    if (!_isName(instructionTarget) || _startsWithAtIgnoreCase(instructionTarget + "?", 0, "xml?")) {
+        throw _refuse("'${instructionTarget}' is no target of a processing instruction")
     }
-    out += "?>"
-    if (config.indent > 0) { out += "\n" }
-    return out
+    _checkCharacters(data, "a processing instruction")
+    if (data.contains("?>")) { throw _refuse("a processing instruction must not hold '?>'") }
+    return "<?" + instructionTarget + (len(data) > 0 ? " " + data : "") + "?>"
 }
 
-fn _writeNode(writer: _XmlWriter, node: XmlNode, config: _XmlWriteConfig,
-              level: i64, depth: i64) -> _XmlWriteFrame? {
-    if (depth > XML_MAX_DEPTH) { return null }
+fn _writeNode(writer: _XmlWriter, node: XmlNode, spaces: i64, level: i64,
+              depth: i64) throws(XmlError) -> _XmlWriteFrame? {
+    if (depth > XML_MAX_DEPTH) { throw _refuse("maximum nesting depth exceeded") }
+    var piece = ""
     match (node) {
         XmlNode.Document { children: kids } => {
-            return _XmlWriteFrame("", kids, level, depth)
+            return _XmlWriteFrame("", kids, level, depth, spaces)
         },
         XmlNode.Element { name, attributes: attrs, children: kids } => {
-            return _writeElement(writer, name, attrs, kids, config, level, depth)
+            return _writeElement(writer, name, attrs, kids, spaces, level, depth)
         },
-        XmlNode.Text { content: value } => { _appendXml(writer, _serializeText(value, config, level)) },
-        XmlNode.Comment { content: value } => { _appendXml(writer, _serializeComment(value, config, level)) },
-        XmlNode.CData { content: value } => { _appendXml(writer, _serializeCData(value, config, level)) },
+        XmlNode.Text { content: value } => { piece = _escape(value, "a text", false) },
+        XmlNode.Comment { content: value } => { piece = _commentText(value) },
+        XmlNode.CData { content: value } => { piece = _cdataText(value) },
         XmlNode.ProcessingInstruction { target: instructionTarget, data: piData } => {
-            _appendXml(writer, _serializePI(instructionTarget, piData, config, level))
+            piece = _instructionText(instructionTarget, piData)
         },
     }
+    _appendXml(writer, _indentText(level, spaces) + piece + (depth > 0 && spaces > 0 ? "\n" : ""))
     return null
 }
 
-fn _serializeNode(node: XmlNode, config: _XmlWriteConfig, level: i64, depth: i64) -> string {
-    const writer = _XmlWriter()
+fn _serializeNode(writer: _XmlWriter, node: XmlNode, spaces: i64) throws(XmlError) {
     var frames: Array<_XmlWriteFrame> = []
-    const root = _writeNode(writer, node, config, level, depth)
+    const root = _writeNode(writer, node, spaces, 0, 0)
     if (root != null) { frames.push(root!) }
     while (len(frames) > 0) {
         const frame = frames[len(frames) - 1]
         if (frame.next == len(frame.children)) {
             frames.pop()
             if (len(frame.tag) > 0) {
-                var close = _indentText(frame.level, config.indent) + "</" + frame.tag + ">"
-                if (frame.depth > 0 && config.indent > 0) { close += "\n" }
+                var close = _indentText(frame.level, frame.childSpaces) + "</" + frame.tag + ">"
+                if (frame.depth > 0 && frame.spaces > 0) { close += "\n" }
                 _appendXml(writer, close)
             }
         } else {
             const child = frame.children[frame.next]
             frame.next = frame.next + 1
             const childLevel = frame.level + (len(frame.tag) > 0 ? 1 : 0)
-            const next = _writeNode(writer, child, config, childLevel, frame.depth + 1)
+            const next = _writeNode(writer, child, frame.childSpaces, childLevel, frame.depth + 1)
             if (next != null) { frames.push(next!) }
         }
     }
-    return writer.finish()
+}
+
+// An EncName: a letter, then letters, digits, '.', '_' and '-'.
+fn _isEncodingName(name: string) -> bool {
+    const src = name.copyBytes()
+    for (var i = 0; i < len(src); i++) {
+        const c = src[i] as i64
+        if (_within(c | 32, 97, 122)) { continue }
+        if (i == 0 || !(_within(c, 48, 57) || c == 45 || c == 46 || c == 95)) { return false }
+    }
+    return len(src) > 0
 }
 
 // ===== Public API =====
@@ -1105,30 +1155,27 @@ export fn parseFile(path: Path, preserveWhitespace: bool = false,
     return parse(_readText(path), preserveWhitespace: preserveWhitespace, preserveComments: preserveComments, preserveCData: preserveCData, validateEntities: validateEntities)
 }
 
+// stringify - Write a node as XML text. An indent above 0 puts each node on a
+// line of its own, but leaves the content of an element that holds text as it
+// is. A node without a form in XML raises XmlError.Write: a name with other
+// characters, two attributes of one name, a comment with '--', an instruction
+// with '?>', a control character, or a nesting deeper than parse accepts.
 export fn stringify(node: XmlNode, indent: i64 = 0,
                       declaration: bool = true,
-                      encoding: string = "UTF-8") -> string {
-    var config = _XmlWriteConfig{
-        indent: indent,
-        declaration: declaration,
-        encoding: encoding
+                      encoding: string = "UTF-8") throws(XmlError) -> string {
+    const writer = _XmlWriter()
+    if (declaration) {
+        const name = len(encoding) == 0 ? "UTF-8" : encoding
+        if (!_isEncodingName(name)) { throw _refuse("'${name}' is no encoding name") }
+        _appendXml(writer, "<?xml version=\"1.0\" encoding=\"" + name + (indent > 0 ? "\"?>\n" : "\"?>"))
     }
-    var out = ""
-    if (config.declaration) {
-        var resolvedEncoding = config.encoding
-        if (len(resolvedEncoding) == 0) { resolvedEncoding = "UTF-8" }
-        out += "<?xml version=\"1.0\" encoding=\""
-        out += resolvedEncoding
-        out += "\"?>"
-        if (config.indent > 0) { out += "\n" }
-    }
-    out += _serializeNode(node, config, 0, 0)
-    return out
+    _serializeNode(writer, node, indent)
+    return writer.finish()
 }
 
 export fn writeFile(path: Path, node: XmlNode, indent: i64 = 0,
                       declaration: bool = true,
-                      encoding: string = "UTF-8") throws(IoError) {
+                      encoding: string = "UTF-8") throws(IoError | XmlError) {
     io.writeFile(path, stringify(node, indent: indent, declaration: declaration, encoding: encoding))
 }
 

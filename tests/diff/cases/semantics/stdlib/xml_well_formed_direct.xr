@@ -1,0 +1,108 @@
+// xml.parse accepts and xml.stringify writes well-formed XML 1.0 only. What
+// is accepted here, the values and the reading of the written text agree with
+// expat, but for the name with U+203F, which the fifth edition added. The
+// places are counted by hand, as lines and characters from 1.
+import xml
+import { XmlAttribute, XmlDiagnostic, XmlError, XmlErrorKind, XmlName, XmlNode } from xml
+
+fn kindName(kind: XmlErrorKind) -> string {
+    if (kind == XmlErrorKind.InvalidAttr) { return "InvalidAttr" }
+    if (kind == XmlErrorKind.InvalidTag) { return "InvalidTag" }
+    if (kind == XmlErrorKind.InvalidComment) { return "InvalidComment" }
+    if (kind == XmlErrorKind.UnterminatedAttr) { return "UnterminatedAttr" }
+    if (kind == XmlErrorKind.UnterminatedDoctype) { return "UnterminatedDoctype" }
+    if (kind == XmlErrorKind.UnclosedTag) { return "UnclosedTag" }
+    return "another kind"
+}
+
+fn write(node: XmlNode, indent: i64 = 0) {
+    try {
+        print(xml.stringify(node, indent: indent, declaration: false))
+    } catch (e: XmlError) {
+        print(match (e) { XmlError.Write { message } => "refused: " + message, _ => "another error" })
+    }
+}
+
+fn show(text: string, indent: i64 = 0) {
+    try {
+        write(xml.parse(text, preserveComments: true), indent: indent)
+    } catch (e: XmlError) {
+        print(match (e) {
+            XmlError.Parse { diagnostic: d } => "${kindName(d.kind)} ${d.line}:${d.column}",
+            _ => "another error",
+        })
+    }
+}
+
+// Names may hold the letters of every script.
+show("<配置 é1=\"1\" _x-y.z=\"2\"><Ünï:tag/>值</配置>")
+show("<a·b‿c/>")
+show("<1a/>")
+show("<·a/>")
+show("<a×/>")
+show("<a\u{37E}/>")
+
+// An attribute is found by the name the document writes.
+const item = try! xml.parse("<item a:id=\"1\" id=\"2\" xml:lang=\"en\" b:only=\"3\"/>")
+for (key in ["id", "a:id", "xml:lang", "lang", "only", "b:only", ""]) {
+    print("${key} = " + (xml.attr(item, key) ?? "none"))
+}
+
+// Attributes are apart, and '<' does not stand in their values.
+show("<a x=\"1\"y=\"2\"/>")
+show("<a x='1'\ny='2'\tz='3'/>")
+show("<a x=\"1 < 2\"/>")
+show("<a\n x=\"1\n<\"/>")
+show("<a x=\"1><b/></a>")
+
+// A DOCTYPE may hold '>' and brackets in quotes, comments and instructions.
+show("<!DOCTYPE a SYSTEM \"a>b\"><a/>")
+show("<!DOCTYPE a PUBLIC '-//x//y' \"it's ]>[\" ><a/>")
+show("<!DOCTYPE a [<!ENTITY e \"]>\"><!-- it's ]> --><?p ' ]> ?><!ELEMENT a ANY>]><a/>")
+show("<!DOCTYPE a SYSTEM \"a><a/>")
+
+// Comments.
+show("<a><!-- x - y --><!----></a>")
+show("<a>\n<!-- x -- y --></a>")
+show("<a><!-- x ---></a>")
+show("<!-- a -- b --><a/>")
+
+// Text keeps its whitespace when the output is indented.
+show("<p>Hello <b>world</b>!</p>", indent: 2)
+show("<doc><p>one <b><i>two</i><!--c--></b></p><list><li>1</li><li/></list><q><![CDATA[x]]></q></doc>", indent: 2)
+write(xml.element("r", children: [xml.element("a"), xml.comment("c"), xml.element("b", children: [xml.element("c")])]), indent: 4)
+
+// Attribute values come back as they were written.
+const special = "a\nb\tc\rd \"e\" 'f' <g> & é"
+const attributed = xml.element("a", attrs: [XmlAttribute(XmlName("", "v"), special)], children: [xml.text("x\ry\nz")])
+write(attributed)
+print(xml.attr(try! xml.parse(try! xml.stringify(attributed)), "v")! == special)
+
+// A node without a form in XML is refused.
+write(xml.comment("a --> <evil/> <!-- b"))
+write(xml.comment("a-"))
+write(xml.comment("a - b"))
+write(xml.element("a b"))
+write(xml.element(""))
+write(xml.element("a", attrs: [XmlAttribute(XmlName("", "x=\"\" y"), "1")]))
+write(xml.element("a", attrs: [XmlAttribute(XmlName("", "x"), "1"), XmlAttribute(XmlName("", "x"), "2")]))
+write(xml.element("a", attrs: [XmlAttribute(XmlName("p", "x"), "1"), XmlAttribute(XmlName("", "x"), "2")]))
+write(xml.text("a\0b"))
+write(xml.text("\u{FFFE}"))
+write(xml.text("tab\tand \u{FFFD} and \u{7F}"))
+write(xml.cdata("\u{1}"))
+write(XmlNode.ProcessingInstruction { target: "php", data: "echo 1 ?> <evil/>" })
+write(XmlNode.ProcessingInstruction { target: "XML", data: "" })
+write(XmlNode.ProcessingInstruction { target: "xml-stylesheet", data: "href=\"a.css\"" })
+try {
+    print(xml.stringify(xml.element("a"), encoding: "UTF-8\"?><evil/>"))
+} catch (e: XmlError) { print("refused encoding") }
+print(try! xml.stringify(xml.element("a"), indent: 1))
+
+fn nested(depth: i64) -> XmlNode {
+    var node = xml.element("a")
+    for (var i = 1; i < depth; i++) { node = xml.element("a", children: [node]) }
+    return node
+}
+print(xml.tag(try! xml.parse(try! xml.stringify(nested(256)))) ?? "none")
+write(nested(400))

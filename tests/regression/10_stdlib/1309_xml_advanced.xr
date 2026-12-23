@@ -120,7 +120,7 @@ fn test_create_comment_node() {
 }
 
 @test
-fn test_create_cdata_node() {
+fn test_create_cdata_node() throws(XmlError) {
     var node = xml.cdata("<raw>&data")
     expectEqual(nodeKind(node), "cdata")
     expectEqual(xml.nodeText(node) ?? "", "<raw>&data")
