@@ -1,0 +1,46 @@
+// A cancelled task lets go of a generator that is parked in the middle.
+import runtime
+import time
+
+final class C {
+    n: i64
+    tx: Sender<i64>
+    init(n: i64, tx: Sender<i64>) {
+        this.n = n
+        this.tx = tx
+    }
+}
+fn make(n: i64) -> C {
+    const (tx, rx) = Channel<i64>(1)
+    return C(n, tx)
+}
+
+fn items(k: i64) -> Iterator<i64> {
+    const held = [make(k), make(k + 1)]
+    yield held[0].n
+    print("unreachable ${held[1].n}")
+}
+fn work(ready: Sender<i64>) -> i64 {
+    defer { print("work cleanup") }
+    for (n in items(4)) {
+        ready.send(n)
+        time.sleep(60000)
+        print("unreachable")
+    }
+    return 1
+}
+
+fn main() {
+    const (ready, started) = Channel<i64>(1)
+    const base = runtime.sharedBytes()
+    var task = go work(ready)
+    started.recv()
+    print(runtime.sharedBytes() > base)
+    task.cancel()
+    for (i in 0..2000) {
+        if (runtime.sharedBytes() <= base) { break }
+        time.sleep(5)
+    }
+    print(runtime.sharedBytes() <= base)
+}
+main()

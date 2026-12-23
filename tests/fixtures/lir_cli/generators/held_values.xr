@@ -1,0 +1,58 @@
+// A parked body keeps every kind of managed local until it is read again. It
+// releases each one once, whether the loop runs to the end or leaves early.
+import runtime
+
+final class C {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+struct S {
+    c: C
+    tag: i64
+}
+enum E {
+    One { c: C, name: string },
+    Two
+}
+
+fn maybe(k: i64) -> C? {
+    if (k > 5) { return null }
+    return C(k)
+}
+fn choose(k: i64) -> E {
+    if (k > 5) { return E.Two }
+    return E.One{c: C(k), name: "one " + string(k)}
+}
+fn see(e: E) -> string {
+    return match (e) { E.One { c, name } => name + "/" + string(c.n), E.Two => "two" }
+}
+
+fn items(k: i64) -> Iterator<i64> {
+    const one = C(k)
+    const many = [C(k + 1), C(k + 2)]
+    const nested = [[k, k + 1], [k + 2]]
+    const absent = maybe(k)
+    yield 1
+    print("${one.n} ${many[1].n} ${nested[0][1]} ${absent?.n ?? -1}")
+    const held = S{c: C(k + 3), tag: k}
+    const choice = choose(k)
+    const pair = ("text " + string(k), k)
+    yield 2
+    print("${held.c.n} ${held.tag} ${see(choice)} ${pair[0]} ${pair[1]} ${many[0].n}")
+    yield 3
+    print("end ${one.n} ${see(choice)}")
+}
+
+fn run(k: i64, limit: i64) {
+    const base = runtime.liveObjects()
+    for (n in items(k)) {
+        print(n)
+        if (n == limit) { break }
+    }
+    print("left ${runtime.liveObjects() - base}")
+}
+run(1, 1)
+run(2, 2)
+run(3, 3)
+run(4, 9)
+run(6, 9)

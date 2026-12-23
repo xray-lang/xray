@@ -1,0 +1,74 @@
+// Every way to let go of a generator releases what its frame holds, once.
+import runtime
+
+final class C {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+struct S {
+    c: C
+    label: string
+}
+
+fn items(k: i64) -> Iterator<i64> {
+    const many = [C(k), C(k + 1)]
+    const held = S{c: C(k), label: "s" + string(k)}
+    for (i in 0..3) { yield many[1].n + i }
+    print("${held.label} ${held.c.n} ${many[0].n}")
+}
+fn handle(k: i64) -> i64 {
+    var it = items(k)
+    if (it.hasNext()) { return it.next() }
+    return 0
+}
+fn unstarted(k: i64) -> i64 {
+    var it = items(k)
+    return k
+}
+fn replaced(k: i64) -> i64 {
+    var it = items(k)
+    const first = it.next()
+    it = items(k + 1)
+    return first + it.next()
+}
+fn exhausted(k: i64) -> i64 {
+    var total = 0
+    for (n in items(k)) { total = total + n }
+    return total
+}
+fn nested(k: i64) -> i64 {
+    var total = 0
+    for (n in items(k)) {
+        for (m in items(n)) {
+            total = total + m
+            if (m > 3) { break }
+        }
+        if (n > 2) { return total }
+    }
+    return total
+}
+fn repeated(count: i64) -> i64 {
+    var total = 0
+    for (i in 0..count) { total = total + handle(i) }
+    return total
+}
+
+const base = runtime.liveObjects()
+const a = handle(1)
+const leftA = runtime.liveObjects() - base
+const b = unstarted(1)
+const leftB = runtime.liveObjects() - base
+const c = replaced(1)
+const leftC = runtime.liveObjects() - base
+const d = exhausted(1)
+const leftD = runtime.liveObjects() - base
+const e = nested(1)
+const leftE = runtime.liveObjects() - base
+const f = repeated(1000)
+const leftF = runtime.liveObjects() - base
+print("${a} ${leftA}")
+print("${b} ${leftB}")
+print("${c} ${leftC}")
+print("${d} ${leftD}")
+print("${e} ${leftE}")
+print("${f} ${leftF}")

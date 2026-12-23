@@ -1,0 +1,21 @@
+// Channel ends that a parked body holds stay open until the body ends or its
+// Iterator is dropped.
+import runtime
+
+fn items(n: i64) -> Iterator<i64> {
+    const (tx, rx) = Channel<i64>(2)
+    const both = Channel<i64>(3)
+    for (i in 0..n) { yield i + tx.capacity }
+    print(rx.capacity + both[0].capacity)
+}
+
+fn run(limit: i64) {
+    const base = runtime.sharedBytes()
+    for (n in items(3)) {
+        print("${n} ${runtime.sharedBytes() > base}")
+        if (n == limit) { break }
+    }
+    print("left ${runtime.sharedBytes() - base}")
+}
+run(2)
+run(9)

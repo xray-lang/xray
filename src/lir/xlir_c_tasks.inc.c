@@ -1866,10 +1866,11 @@ static void c_generator_instruction(LirC *c, const XrLirInstructionView *v) {
         c_leave_pending(c, "        ");
         c_text(c, "    }\n");
         c->leave_edge = 0;
+        c_text(c, "    {\n");
         c_task_save(c, site);
-        c_text(c, "    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE, .value=");
+        c_text(c, "        return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE, .value=");
         c_value(c, v->operands[0]);
-        c_format(c, "}, .resume=%s%" PRIu32 ", .frame=frame, .drop_frame=xrl_task_drop%" PRIu32 "};\n",
+        c_format(c, "}, .resume=%s%" PRIu32 ", .frame=frame, .drop_frame=xrl_task_drop%" PRIu32 "};\n    }\n",
             c_step_resume_symbol(c), c->function.id, c->function.id);
         c_task_restore(c, site);
         c_format(c, "    v%" PRIu32 " = false;\n", v->result);

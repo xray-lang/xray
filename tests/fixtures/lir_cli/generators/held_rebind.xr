@@ -1,0 +1,40 @@
+// A binding replaced between yields, one held in only one branch, and a scope
+// cleanup that ends before the next yield.
+import runtime
+
+final class C {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+
+fn items(n: i64) -> Iterator<i64> {
+    var last = C(0)
+    var seen: Array<C> = []
+    for (i in 0..n) {
+        if (i % 2 == 1) {
+            const odd = [C(i * 10)]
+            yield last.n
+            seen.push(odd[0])
+        } else {
+            yield last.n
+        }
+        {
+            defer { print("cleanup ${last.n} ${len(seen)}") }
+            last = C(last.n + i + 1)
+        }
+    }
+    print("end ${last.n} ${len(seen)}")
+}
+
+fn run(limit: i64) {
+    const base = runtime.liveObjects()
+    defer { print("run ${limit}") }
+    for (n in items(4)) {
+        print(n)
+        if (n >= limit) { break }
+    }
+    print("left ${runtime.liveObjects() - base}")
+}
+run(0)
+run(3)
+run(100)
