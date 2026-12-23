@@ -26,11 +26,6 @@ def ipv6_loopback_available():
         return False
 
 
-# GCC needs 20 s on a fast workstation for the C code of a whole protocol
-# module, and more than 30 s on a shared four-core runner.
-MODULE_BUILD_SECONDS = 120
-
-
 def run_product(command, workspace, env, timeout=30):
     result = proc.run(command, cwd=workspace, env=env, timeout=timeout)
     assert result.ok, (result.argv, result.returncode, result.timed_out, result.stdout, result.stderr)

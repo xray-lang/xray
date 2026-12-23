@@ -7,9 +7,10 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 import time
 
-from test_lir_cli_net_connect import MODULE_BUILD_SECONDS, run_product
+from test_lir_cli_net_connect import run_product
 from test_lir_cli_net_tcp_read import confirm_binary
 from test_lir_cli_net_tls_transfer import listen
+from xraytest.build_limits import MODULE_BUILD_SECONDS
 
 PIECES = 40000
 MANY = bytes(i % 251 for i in range(PIECES * 16))

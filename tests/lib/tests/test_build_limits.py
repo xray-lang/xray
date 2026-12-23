@@ -1,4 +1,4 @@
-"""Only building in a sanitizer tree gets more than the ordinary limit."""
+"""Building gets more than the ordinary limit in a sanitizer tree or for a whole module."""
 from pathlib import Path
 import tempfile
 import unittest
@@ -6,7 +6,7 @@ import unittest
 from _support import bootstrap_xraytest
 
 bootstrap_xraytest()
-from xraytest.build_limits import native_build_seconds
+from xraytest.build_limits import MODULE_BUILD_SECONDS, native_build_seconds
 
 
 class NativeBuildSeconds(unittest.TestCase):
@@ -33,6 +33,7 @@ class NativeBuildSeconds(unittest.TestCase):
         self.configure()
         self.assertEqual(native_build_seconds(self.binary), 30)
         self.assertEqual(native_build_seconds(self.binary, 12.5), 12.5)
+        self.assertEqual(native_build_seconds(self.binary, MODULE_BUILD_SECONDS), 120)
 
     def test_a_binary_outside_a_build_tree_keeps_the_product_limit(self):
         self.assertEqual(native_build_seconds(self.binary), 30)

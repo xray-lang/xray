@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest.lir_refusal import paranoid_build, publish_refusal, read_catalogue, valid_lowering_refusal
 from xraytest import proc
 from xraytest.artifacts import complete_native_artifacts
-from xraytest.build_limits import native_build_seconds
+from xraytest.build_limits import MODULE_BUILD_SECONDS, PRODUCT_SECONDS, native_build_seconds
 from xraytest.diagnostics import fixture_stderr, stdlib_site
 from xraytest.overflow import overflow_checks
 
@@ -75,8 +75,6 @@ def main() -> None:
             environment.pop(variable, None)
     failures = []
 
-    build_seconds = native_build_seconds(binary)
-
     def run(label, command, *, trace=False, set_env=None, timeout=30):
         child_env = environment.copy()
         if set_env is not None:
@@ -129,6 +127,8 @@ def main() -> None:
     for source, variants in by_source.items():
         label = source.stem
         first_name, first_case = variants[0]
+        ordinary = MODULE_BUILD_SECONDS if "stdlib_module" in first_case else PRODUCT_SECONDS
+        build_seconds = native_build_seconds(binary, ordinary)
         if "stdlib_module" in first_case:
             # A same-module fixture exercises private transitions without exposing a test API.
             module = first_case["stdlib_module"]

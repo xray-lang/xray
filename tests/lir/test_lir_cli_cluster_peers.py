@@ -15,9 +15,10 @@ from tempfile import TemporaryDirectory
 from threading import Event, Thread
 import time
 
-from test_lir_cli_net_connect import MODULE_BUILD_SECONDS, run_product
+from test_lir_cli_net_connect import run_product
 from test_lir_cli_net_tcp_read import confirm_binary
 from test_lir_cli_net_tls_transfer import listen, receive
+from xraytest.build_limits import MODULE_BUILD_SECONDS
 
 SECRET = b"a shared secret"
 VERSION = 7

@@ -8,9 +8,10 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 
 from test_lir_cli_http2_request import frame, read_frame, read_request
-from test_lir_cli_net_connect import MODULE_BUILD_SECONDS, run_product
+from test_lir_cli_net_connect import run_product
 from test_lir_cli_net_tcp_read import confirm_binary
 from test_lir_cli_net_tls_transfer import listen
+from xraytest.build_limits import MODULE_BUILD_SECONDS
 
 DATA, HEADERS, RESET, PING, GOAWAY, WINDOW, CONTINUATION = 0, 1, 3, 6, 7, 8, 9
 END, END_HEADERS, PADDED, PRIORITY = 1, 4, 8, 0x20
