@@ -70,16 +70,9 @@ static bool source_native_callback_error(SourceContext *ctx, AstNode *node,
         !member->parameter_count || !member->parameters || !member->signature)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"callback requires its admitted native declaration");
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-    if (strstr(member->signature,"throws"))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"native callback error clause is not admitted");
-    switch (member->parameters[0].type) {
-    case XR_NATIVE_TERM_CALLBACK_MAP: case XR_NATIVE_TERM_CALLBACK_PREDICATE_INDEXED:
-    case XR_NATIVE_TERM_CALLBACK_REDUCE: case XR_NATIVE_TERM_CALLBACK_VISIT:
-    case XR_NATIVE_TERM_CALLBACK_PREDICATE: case XR_NATIVE_TERM_CALLBACK_KEY_VALUE_VISIT:
-    case XR_NATIVE_TERM_CALLBACK_ELEMENT_VISIT:
-        *output=XR_XIR_NEVER;return true;
-    default: return source_fail(ctx,node,XR_XIR_BAD_TYPE,"native callback contract is not admitted");
-    }
+    if (!xr_native_shape_is(member->parameters[0].type,XR_NATIVE_SHAPE_FUNCTION))
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"native callback contract is not admitted");
+    *output=XR_XIR_NEVER;return true;
 }
 typedef struct SourceArrayCallback { SourceValue value; uint32_t arity; } SourceArrayCallback;
 #include "xxir_source_collection_callback_arguments.inc.c"

@@ -46,12 +46,7 @@ static inline bool xir_stringable_native(XrXirType type,XirStringableRead *read)
         if (!xir_stringable_step(read)) return false;
         const XrNativeMemberDeclaration *member=&owner->members[i];
         if (member->operation!=operation) continue;
-        if (member->receiver!=XR_NATIVE_RECEIVER_READ || member->is_static || !member->is_method || member->lowered ||
-            !member->is_public || member->parameter_count || member->parameters || member->result!=XR_NATIVE_TERM_STRING ||
-            member->ownership!=XR_NATIVE_RESULT_OWNERSHIP_OWNED || !member->signature || strcmp(member->signature,"() -> string") ||
-            !member->failures || strcmp(member->failures,type==XR_XIR_I64?"allocation,retain,limit":"retain") ||
-            member->allocation!=(type==XR_XIR_I64?XR_NATIVE_ALLOCATION_MAY_HEAP:XR_NATIVE_ALLOCATION_NO_HEAP))
-            return false;
+        if (member->parameter_count || !xr_native_shape_is(member->result,XR_NATIVE_SHAPE_STRING)) return false;
         ++found;
     }
     return found==1;

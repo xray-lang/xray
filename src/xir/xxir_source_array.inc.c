@@ -21,17 +21,13 @@ static const XrNativeMemberDeclaration *source_array_member(SourceContext *ctx,
     }
     return member;
 }
-static XrXirSourceType source_array_schema_type(SourceContext *ctx, XrNativeTypeTerm term) {
-    if (term == XR_NATIVE_TERM_ELEMENT)
-        return (XrXirSourceType) {(XrXirType) XR_XIR_TYPE_PARAMETER_BASE, ctx->array_declaration, true};
-    if (term == XR_NATIVE_TERM_ARRAY_ELEMENT) {
-        /* Declaration-only open nodes are projected after executable checking. */
-        return (XrXirSourceType) {0};
-    }
-    XrXirType scalar = term == XR_NATIVE_TERM_I64 ? XR_XIR_I64 : term == XR_NATIVE_TERM_STRING ? XR_XIR_STRING :
-        term == XR_NATIVE_TERM_BOOL ? XR_XIR_BOOL : XR_XIR_UNIT;
-    return (XrXirSourceType) {scalar, 0, term == XR_NATIVE_TERM_I64 || term == XR_NATIVE_TERM_STRING ||
-        term == XR_NATIVE_TERM_BOOL || term == XR_NATIVE_TERM_UNIT};
+/* A type made from another type is left out here and added when executable
+ * checking is over, so that a query never adds a type to the checked program. */
+static XrXirSourceType source_array_shape(SourceContext *ctx, uint32_t shape) {
+    XrXirSourceType type = {0};
+    if (!xr_native_shape(shape)->count && !xr_native_shape_is(shape, XR_NATIVE_SHAPE_OWN))
+        source_native_shape(ctx, ctx->array_declaration, shape, &type);
+    return type;
 }
 static bool source_array_member_reference(SourceContext *ctx, AstNode *node,
     const XrNativeMemberDeclaration *member) {
@@ -49,13 +45,13 @@ static bool source_array_member_reference(SourceContext *ctx, AstNode *node,
         if (member->parameter_count && !parameters) return false;
         for (uint32_t p = 0; p < member->parameter_count; ++p) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            parameters[p] = source_array_schema_type(ctx, member->parameters[p].type);
+            parameters[p] = source_array_shape(ctx, member->parameters[p].type);
         }
         XrXirSourceDeclaration *record = (XrXirSourceDeclaration *) &ctx->query.declarations[symbol.declaration - 1];
         record->native_identity = member->id;
         record->signature = source_owned_text(ctx, member->signature);
         if (!record->signature) return false;
-        record->type = source_array_schema_type(ctx, member->result);
+        record->type = source_array_shape(ctx, member->result);
         record->parameters = parameters; record->parameter_count = member->parameter_count;
         record->exported = true; record->mutable = member->receiver == XR_NATIVE_RECEIVER_REF;
         record->generic_parent = ctx->array_declaration; record->generic_parent_count = 1;
@@ -109,8 +105,7 @@ static bool source_array_static_call(SourceContext *ctx, AstNode *node, XrXirTyp
     MemberAccessNode *access = &call->callee->as.member_access;
     const XrNativeMemberDeclaration *member = source_array_member(ctx, call->callee, access->name);
     if (!member || member->operation != XR_NATIVE_OPERATION_ARRAY_WITH_CAPACITY ||
-        !member->is_static || !member->is_method || call->type_arg_count || call->default_arg_count ||
-        member->parameter_count!=1 || member->parameters[0].type!=XR_NATIVE_TERM_I64)
+        !member->is_static || !member->is_method || call->type_arg_count || call->default_arg_count)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array static member requires its declared ordinary arguments");
     XrXirType type = XR_XIR_UNIT,parameter=XR_XIR_I64; SourceValue capacity;uint32_t supplied;
     if (!source_array_static_type(ctx, access->object, context, &type) ||

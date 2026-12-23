@@ -93,47 +93,8 @@ XR_FUNC const XrNativeMemberDeclaration *xr_native_declaration_member(
     return NULL;
 }
 XR_FUNC bool xr_native_declaration_validate(const XrNativeTypeDeclaration *declaration) {
-    if (!declaration ||
-        !declaration->name || !declaration->source_path ||
-        (!!declaration->parameter_count != !!declaration->parameter_names) ||
-        !declaration->identity ||
-        (!!declaration->member_count != !!declaration->members) ||
-        declaration->member_count > 64) return false;
-    const XrNativeTypeDeclaration *canonical = xr_native_declaration_by_id(declaration->id);
-    if (!canonical || declaration->kind != canonical->kind ||
-        declaration->parameter_count != canonical->parameter_count ||
-        declaration->line != canonical->line || declaration->column != canonical->column ||
-        !native_text_equal(declaration->identity, canonical->identity) ||
-        !native_text_equal(declaration->source_path, canonical->source_path) ||
-        !native_text_equal(declaration->name, canonical->name)) return false;
-    for (uint32_t p = 0; p < declaration->parameter_count; ++p) {
-        if (!native_text_equal(
-            declaration->parameter_names[p], canonical->parameter_names[p])) return false;
-    }
-    if (memcmp(&declaration->source_fingerprint, &canonical->source_fingerprint, sizeof(declaration->source_fingerprint)) != 0 ||
-        declaration->member_count != canonical->member_count)
-        return false;
-    for (uint32_t i = 0; i < declaration->member_count; ++i) {
-        const XrNativeMemberDeclaration *member = &declaration->members[i], *expected = &canonical->members[i];
-        if (!member->name || !member->signature || !member->result_text || !member->failures ||
-            member->id != expected->id || member->line != expected->line || member->column != expected->column ||
-            !native_text_equal(member->name, expected->name) ||
-            !native_text_equal(member->signature, expected->signature) ||
-            !native_text_equal(member->result_text, expected->result_text) ||
-            member->receiver != expected->receiver || member->is_static != expected->is_static ||
-            member->is_method != expected->is_method || member->lowered != expected->lowered ||
-            member->is_public != expected->is_public ||
-            member->operation != expected->operation || member->allocation != expected->allocation ||
-            !native_text_equal(member->failures, expected->failures) || member->ownership != expected->ownership ||
-            member->result != expected->result || member->parameter_count != expected->parameter_count ||
-            (member->parameter_count && !member->parameters)) return false;
-        for (uint32_t p = 0; p < member->parameter_count; ++p) {
-            const XrNativeParameter *param = &member->parameters[p], *want = &expected->parameters[p];
-            if (!param->name || !param->type_text || !native_text_equal(param->name, want->name) ||
-                !native_text_equal(param->type_text, want->type_text) || param->type != want->type ||
-                param->optional != want->optional || param->variadic != want->variadic ||
-                param->escaping != want->escaping) return false;
-        }
-    }
-    return true;
+    return declaration && declaration == xr_native_declaration_by_id(declaration->id);
+}
+XR_FUNC const XrNativeShape *xr_native_shape(uint32_t type) {
+    return &native_shapes[type < sizeof(native_shapes) / sizeof(*native_shapes) ? type : 0];
 }

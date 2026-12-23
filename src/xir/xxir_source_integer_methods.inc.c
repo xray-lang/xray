@@ -34,23 +34,6 @@ static bool source_overflowing_type(SourceContext *ctx,XrXirType element,XrXirTy
     fields[1]=(XrXirCallableParameter){.type=XR_XIR_BOOL};
     return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_TUPLE,.parameters=fields,.parameter_count=2},type);
 }
-static bool source_primitive_query_type(SourceContext *ctx,XrNativeTypeTerm term,XrXirType *type) {
-    switch (term) {
-    /* The declaration names its owner. Each call records the receiver type. */
-    case XR_NATIVE_TERM_SELF: *type=XR_XIR_I64;return true;
-    case XR_NATIVE_TERM_NULLABLE_SELF: return source_nullable_type(ctx,XR_XIR_I64,type);
-    case XR_NATIVE_TERM_SELF_OVERFLOW: return source_overflowing_type(ctx,XR_XIR_I64,type);
-    case XR_NATIVE_TERM_I64: *type=XR_XIR_I64;return true;
-    case XR_NATIVE_TERM_F64: *type=XR_XIR_F64;return true;
-    case XR_NATIVE_TERM_STRING: *type=XR_XIR_STRING;return true;
-    case XR_NATIVE_TERM_BOOL: *type=XR_XIR_BOOL;return true;
-    case XR_NATIVE_TERM_U32: *type=XR_XIR_U32;return true;
-    case XR_NATIVE_TERM_NULLABLE_I64: return source_nullable_type(ctx,XR_XIR_I64,type);
-    case XR_NATIVE_TERM_NULLABLE_F64: return source_nullable_type(ctx,XR_XIR_F64,type);
-    case XR_NATIVE_TERM_NULLABLE_BOOL: return source_nullable_type(ctx,XR_XIR_BOOL,type);
-    default: return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"primitive declaration has no admitted type contract");
-    }
-}
 static uint32_t source_primitive_declaration(SourceContext *ctx,
     const XrNativeTypeDeclaration *native) {
     uint32_t declaration = source_primitive_query_find(ctx,XR_XIR_SOURCE_TYPE,0,native->id);
@@ -86,16 +69,13 @@ static uint32_t source_primitive_member_declaration(SourceContext *ctx, uint32_t
     XrXirSourceType *parameters = member->parameter_count ?
         source_alloc(ctx,member->parameter_count,sizeof(*parameters)) : NULL;
     if (!signature || (member->parameter_count && !parameters)) return 0;
-    for (uint32_t p = 0; p < member->parameter_count; ++p) {
-        XrXirType type;
-        if (!source_primitive_query_type(ctx,member->parameters[p].type,&type)) return 0;
-        parameters[p] = (XrXirSourceType){type,0,true};
-    }
-    XrXirType result;
-    if (!source_primitive_query_type(ctx,member->result,&result)) return 0;
+    for (uint32_t p = 0; p < member->parameter_count; ++p)
+        if (!source_native_shape(ctx,parent,member->parameters[p].type,&parameters[p])) return 0;
+    XrXirSourceType result;
+    if (!source_native_shape(ctx,parent,member->result,&result)) return 0;
     XrXirSourceDeclaration *row = (XrXirSourceDeclaration *)&ctx->query.declarations[symbol.declaration-1];
     row->native_identity = member->id; row->signature = signature;
-    row->type = (XrXirSourceType){result,0,true}; row->exported = true;
+    row->type = result; row->exported = true;
     row->parameters = parameters; row->parameter_count = member->parameter_count;
     return symbol.declaration;
 }
@@ -359,15 +339,9 @@ static bool source_integer_call(SourceContext *ctx,AstNode *node,
     bool unary = absolute || text || hex || (bits && !rotation);
     /* These take an operand of the receiver's type and wrap at its width. */
     bool own=source_integer_own_operation(member->operation);
-    XrNativeTypeTerm result = text || hex ? XR_NATIVE_TERM_STRING :
-        control==SOURCE_INTEGER_CHECKED ? XR_NATIVE_TERM_NULLABLE_SELF :
-        control==SOURCE_INTEGER_OVERFLOWING ? XR_NATIVE_TERM_SELF_OVERFLOW :
-        control==SOURCE_INTEGER_OVERFLOW ? XR_NATIVE_TERM_BOOL : own ? XR_NATIVE_TERM_SELF : XR_NATIVE_TERM_I64;
     if ((!unary && !extreme && !bits && operation == XR_XIR_INVALID) ||
         ((absolute || extreme || hex || control==SOURCE_INTEGER_OVERFLOW) &&
-            receiver.type != XR_XIR_I64) || member->result != result ||
-        member->parameter_count != (unary ? 0u : 1u) ||
-        (!unary && member->parameters[0].type != (own ? XR_NATIVE_TERM_SELF : XR_NATIVE_TERM_I64)) ||
+            receiver.type != XR_XIR_I64) ||
         call->type_arg_count || call->default_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"integer operation requires its exact ordinary declaration");
     if (!bits && !own && !source_primitive_member_reference(ctx,call->callee,native,member)) return false;
@@ -427,20 +401,21 @@ static bool source_integer_ground_result(SourceContext *ctx,AstNode *node,
         node->as.call_expr.callee->as.member_access.name);
     if (!member || member->operation==XR_NATIVE_OPERATION_NONE || member->is_static || !member->is_method) return true;
     XrXirType type=XR_XIR_UNIT;
-    switch (member->result) {
-    case XR_NATIVE_TERM_I64:
+    const XrNativeShape *shape=xr_native_shape(member->result);
+    switch (shape->kind) {
+    case XR_NATIVE_SHAPE_I64:
         type=source_bits_preserve_type(member->operation) ? receiver.type : XR_XIR_I64;
         break;
-    case XR_NATIVE_TERM_SELF: type=receiver.type;break;
-    case XR_NATIVE_TERM_NULLABLE_SELF:
+    case XR_NATIVE_SHAPE_SELF: type=receiver.type;break;
+    case XR_NATIVE_SHAPE_NULLABLE:
         if (!source_nullable_type(ctx,receiver.type,&type)) return false;
         break;
-    case XR_NATIVE_TERM_SELF_OVERFLOW:
+    case XR_NATIVE_SHAPE_TUPLE:
         if (!source_overflowing_type(ctx,receiver.type,&type)) return false;
         break;
-    case XR_NATIVE_TERM_BOOL: type=XR_XIR_BOOL;break;
-    case XR_NATIVE_TERM_STRING: type=XR_XIR_STRING;break;
-    case XR_NATIVE_TERM_F64: type=XR_XIR_F64;break;
+    case XR_NATIVE_SHAPE_BOOL: type=XR_XIR_BOOL;break;
+    case XR_NATIVE_SHAPE_STRING: type=XR_XIR_STRING;break;
+    case XR_NATIVE_SHAPE_F64: type=XR_XIR_F64;break;
     default: return true;
     }
     *output=(SourceExpectedType){true,type,false,false};return true;

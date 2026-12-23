@@ -225,7 +225,7 @@ static bool source_ground_read_type(SourceContext *ctx, AstNode *node, uint32_t 
             output->present=true;
             return true;
         }
-        if (source_string_bytes_contract(ctx,node,receiver.type,method)) {
+        if (source_string_bytes_contract(node,receiver.type,method)) {
             if (!source_string_bytes_type(ctx,&output->type)) return false;
             output->present=true;
             return true;

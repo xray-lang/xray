@@ -109,24 +109,11 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
     if (id==XR_NATIVE_CALLABLE_STRING_FROM_UTF8_LOSSY) {
         const XrXirTypeNode *bytes=count==1 && parameters ? xr_xir_type_node(types,parameters[0]) : NULL;
         return canonical && canonical->owner && canonical->owner->id==XR_NATIVE_DECLARATION_STRING &&
-            !canonical->error_e_type && !canonical->ctfe && canonical->member &&
-            canonical->member->name && !strcmp(canonical->member->name,"fromUtf8Lossy") &&
-            canonical->member->operation==XR_NATIVE_OPERATION_NONE &&
-            canonical->member->is_static && canonical->member->is_method &&
-            canonical->member->parameter_count==1 && canonical->member->parameters &&
-            canonical->member->parameters[0].type==XR_NATIVE_TERM_SLICE_U8 &&
-            canonical->member->result==XR_NATIVE_TERM_STRING &&
-            canonical->member->ownership==XR_NATIVE_RESULT_OWNERSHIP_OWNED &&
             bytes && bytes->kind==XR_XIR_TYPE_SLICE && bytes->element==XR_XIR_U8 &&
             count==1 && parameters && result==XR_XIR_STRING && error==XR_XIR_NEVER;
     }
     const XrXirTypeNode *slice=count==1 && parameters ? xr_xir_type_node(types,parameters[0]) : NULL;
     return canonical && canonical->owner && canonical->error_e_type && canonical->owner->id==XR_NATIVE_DECLARATION_STRING &&
-        canonical->member->operation==XR_NATIVE_OPERATION_STRING_FROM_UTF8 &&
-        canonical->member->is_static && canonical->member->is_method &&
-        canonical->member->parameter_count==1 && canonical->member->parameters[0].type==XR_NATIVE_TERM_SLICE_U8 &&
-        canonical->member->result==XR_NATIVE_TERM_STRING &&
-        canonical->member->ownership==XR_NATIVE_RESULT_OWNERSHIP_OWNED &&
         slice && slice->kind==XR_XIR_TYPE_SLICE && slice->element==XR_XIR_U8 &&
         result==XR_XIR_STRING && xir_native_nominal_identity(types,error,canonical->error_e_type->id);
 }
@@ -161,12 +148,10 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
         function->operands || function->operand_count || function->consume_parameter_count ||
         function->consume_parameters || index==module->declarations->entry_function)
         return XR_XIR_BAD_STRUCTURE;
-    const XrNativeCallableDeclaration *native=entry ? NULL : xr_native_callable_by_id(id->native_callable);
-    if(!entry && (!native || !native->member || (native->member->parameter_count && !native->member->parameters)))
-        return XR_XIR_BAD_TYPE;
+    if(!entry && !xr_native_callable_by_id(id->native_callable)) return XR_XIR_BAD_TYPE;
     uint32_t escaping_count=0;
-    for(uint32_t p=0;p<(entry?entry->parameter_count:native->member->parameter_count);++p) {
-        if(entry?entry->parameters[p]!=XR_NATIVE_VALUE_HANDLER:!native->member->parameters[p].escaping)continue;
+    for(uint32_t p=0;entry && p<entry->parameter_count;++p) {
+        if(entry->parameters[p]!=XR_NATIVE_VALUE_HANDLER)continue;
         if(!function->escaping_parameters || escaping_count>=function->escaping_parameter_count ||
             function->escaping_parameters[escaping_count]!=p)return XR_XIR_BAD_TYPE;
         ++escaping_count;

@@ -87,7 +87,8 @@ static bool source_thread_member_reference(SourceContext *ctx, AstNode *node, co
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "Thread member identity is not admitted");
     uint32_t slot = member->id - 1;
     if (!ctx->thread_members[slot]) {
-        bool element = member->result == XR_NATIVE_TERM_ELEMENT;
+        XrXirSourceType result;
+        if (!source_native_shape(ctx, ctx->thread_declaration, member->result, &result)) return false;
         SourceName symbol = {0}; symbol.name = source_owned_text(ctx, member->name);
         if (!symbol.name || !source_query_declare(ctx, &symbol, XR_XIR_SOURCE_MEMBER, ctx->thread_declaration,
             (XrXirSourceRange) {ctx->thread_module, (int) member->line, (int) member->column,
@@ -97,8 +98,7 @@ static bool source_thread_member_reference(SourceContext *ctx, AstNode *node, co
         if (!signature) return false;
         XrXirSourceDeclaration *record = (XrXirSourceDeclaration *) &ctx->query.declarations[symbol.declaration - 1];
         record->native_identity = member->id; record->signature = signature;
-        record->type = (XrXirSourceType) {element ? (XrXirType) XR_XIR_TYPE_PARAMETER_BASE : XR_XIR_BOOL,
-            element ? ctx->thread_declaration : 0, true};
+        record->type = result;
         record->exported = true;
         record->generic_parent = ctx->thread_declaration; record->generic_parent_count = 1;
     }
@@ -116,16 +116,13 @@ static bool source_thread_member(SourceContext *ctx, AstNode *node, SourceValue 
     if (member->is_method != method)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, member->is_method ?
             "Thread method must be called with parentheses" : "Thread property cannot be called as a method");
-    if (!member->lowered || !member->is_public || member->is_static || member->receiver != XR_NATIVE_RECEIVER_READ ||
-        member->parameter_count)
-        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "Thread member has no admitted operation contract");
     if (method && (node->as.call_expr.arg_count || node->as.call_expr.type_arg_count || node->as.call_expr.default_arg_count))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Thread method accepts no arguments");
     const XrXirTypeNode *handle = xr_xir_type_node(&ctx->types, receiver.type);
     XrXirInstruction op = {.args = {receiver.id, 0}};
-    if (member->operation == XR_NATIVE_OPERATION_THREAD_JOIN && member->result == XR_NATIVE_TERM_ELEMENT) {
+    if (member->operation == XR_NATIVE_OPERATION_THREAD_JOIN) {
         op.op = XR_XIR_THREAD_JOIN; op.type = handle->element;
-    } else if (member->operation == XR_NATIVE_OPERATION_THREAD_DONE && member->result == XR_NATIVE_TERM_BOOL) {
+    } else if (member->operation == XR_NATIVE_OPERATION_THREAD_DONE) {
         op.op = XR_XIR_THREAD_DONE; op.type = XR_XIR_BOOL;
     } else return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "Thread member operation identity is invalid");
     return source_recipe_record(ctx, op, value) && source_thread_member_reference(ctx, name_node, member);

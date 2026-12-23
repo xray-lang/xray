@@ -188,8 +188,8 @@ static XrXirStatus query_call_signature(SourceQueryCopy *copy,const XrXirSourceC
             XrXirType result=signature->result.type,argument=XR_XIR_I64;
             if(source_integer_own_operation(native->operation)) {
                 argument=type;
-                receiver=native->result==XR_NATIVE_TERM_SELF?result==type:
-                    native->result==XR_NATIVE_TERM_NULLABLE_SELF?xr_xir_nullable_element(view->types,result)==type:
+                receiver=xr_native_shape_is(native->result,XR_NATIVE_SHAPE_SELF)?result==type:
+                    xr_native_shape_is(native->result,XR_NATIVE_SHAPE_NULLABLE)?xr_xir_nullable_element(view->types,result)==type:
                     source_overflowing_type_of(view->types,result,type);
             } else receiver=source_integer_bit_operation(native->operation)&&
                 result==(source_bits_preserve_type(native->operation)?type:XR_XIR_I64);

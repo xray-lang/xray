@@ -110,8 +110,7 @@ static bool source_task_aggregate_call(SourceContext *ctx,AstNode *node,SourceVa
     if(member && (member->operation==XR_NATIVE_OPERATION_TASK_YIELD ||
         member->operation==XR_NATIVE_OPERATION_TASK_CHECKPOINT)) {
         const bool checkpoint=member->operation==XR_NATIVE_OPERATION_TASK_CHECKPOINT;
-        if(!member->is_public || !member->is_static || !member->is_method || !member->lowered ||
-            member->result!=XR_NATIVE_TERM_UNIT || member->parameter_count ||
+        if(!member->is_public || !member->is_static || !member->is_method || member->parameter_count ||
             call->arg_count || call->type_arg_count || call->default_arg_count)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,checkpoint ?
                 "Task.checkpoint takes no arguments or type arguments" : "Task.yieldNow takes no arguments or type arguments");
@@ -120,8 +119,7 @@ static bool source_task_aggregate_call(SourceContext *ctx,AstNode *node,SourceVa
     }
     if(member&&source_task_query(member)) {
         const bool cancelled=member->operation==XR_NATIVE_OPERATION_TASK_IS_CANCELLED;
-        if(!member->is_public || !member->is_static || !member->is_method || !member->lowered ||
-            member->result!=XR_NATIVE_TERM_BOOL || member->parameter_count || call->arg_count ||
+        if(!member->is_public || !member->is_static || !member->is_method || member->parameter_count || call->arg_count ||
             call->type_arg_count || call->default_arg_count)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,cancelled ?
                 "Task.isCancelled takes no arguments or type arguments" : "Task.isMain takes no arguments or type arguments");
@@ -130,12 +128,8 @@ static bool source_task_aggregate_call(SourceContext *ctx,AstNode *node,SourceVa
     }
     if(member&&member->operation==XR_NATIVE_OPERATION_TASK_TIMEOUT)
         return source_task_timeout_call(ctx,node,member,output);
-    if(!member||!member->is_public||!member->is_static||!member->is_method||!member->lowered||
-        member->receiver!=XR_NATIVE_RECEIVER_READ||member->parameter_count!=1||!member->parameters||
-        member->parameters[0].type!=XR_NATIVE_TERM_ARRAY_TASK||member->parameters[0].optional||
-        member->parameters[0].variadic||
+    if(!member||!member->is_public||!member->is_static||!member->is_method||
         (member->operation!=XR_NATIVE_OPERATION_TASK_ALL&&member->operation!=XR_NATIVE_OPERATION_TASK_FIRST)||
-        member->result!=(member->operation==XR_NATIVE_OPERATION_TASK_ALL?XR_NATIVE_TERM_ARRAY_ELEMENT:XR_NATIVE_TERM_ELEMENT)||
         call->arg_count!=1||!call->arguments||call->type_arg_count||call->default_arg_count||
         (call->arg_accesses&&call->arg_accesses[0]!=XR_CALL_ARG_PLAIN))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task aggregate requires its governed static recipe");

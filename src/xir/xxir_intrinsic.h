@@ -16,47 +16,18 @@
 #include "../shared/xnative_declaration.h"
 #include <string.h>
 
-static inline bool xr_xir_intrinsic_type(XrNativeTypeTerm term, XrXirType *type) {
+static inline bool xr_xir_intrinsic_type(uint32_t shape, XrXirType *type) {
     if (!type) return false;
-    switch (term) {
-    case XR_NATIVE_TERM_BOOL: *type = XR_XIR_BOOL; return true;
-    case XR_NATIVE_TERM_I64: *type = XR_XIR_I64; return true;
-    case XR_NATIVE_TERM_F64: *type = XR_XIR_F64; return true;
-    case XR_NATIVE_TERM_STRING: *type = XR_XIR_STRING; return true;
+    switch (xr_native_shape(shape)->kind) {
+    case XR_NATIVE_SHAPE_BOOL: *type = XR_XIR_BOOL; return true;
+    case XR_NATIVE_SHAPE_I64: *type = XR_XIR_I64; return true;
+    case XR_NATIVE_SHAPE_F64: *type = XR_XIR_F64; return true;
+    case XR_NATIVE_SHAPE_STRING: *type = XR_XIR_STRING; return true;
     default: return false;
     }
 }
 static inline const XrNativeIntrinsicDeclaration *xr_xir_intrinsic(int64_t id) {
-    if (id <= 0 || (uint64_t)id > UINT32_MAX) return NULL;
-    const XrNativeIntrinsicDeclaration *call = xr_native_intrinsic_by_id((uint32_t)id);
-    if (!call || call->effects != XR_NATIVE_INTRINSIC_READ ||
-        call->member->receiver != XR_NATIVE_RECEIVER_READ ||
-        call->member->ownership != XR_NATIVE_RESULT_OWNERSHIP_OWNED ||
-        call->member->is_static || !call->member->is_method)
-        return NULL;
-    switch (call->implementation) {
-    case XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_CONTAINS:
-    case XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_STARTS_WITH:
-    case XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_ENDS_WITH:
-        if (call->owner->id != XR_NATIVE_DECLARATION_STRING ||
-            call->member->allocation != XR_NATIVE_ALLOCATION_NO_HEAP ||
-            strcmp(call->member->failures, "none")) return NULL;
-        break;
-    case XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_SLICE:
-        if (call->owner->id != XR_NATIVE_DECLARATION_STRING ||
-            call->member->operation != XR_NATIVE_OPERATION_STRING_SLICE ||
-            call->member->allocation != XR_NATIVE_ALLOCATION_MAY_HEAP ||
-            strcmp(call->member->failures, "bounds,allocation,retain,limit") ||
-            call->member->result != XR_NATIVE_TERM_STRING || call->member->parameter_count != 2 ||
-            !call->member->parameters ||
-            call->member->parameters[0].type != XR_NATIVE_TERM_I64 ||
-            call->member->parameters[1].type != XR_NATIVE_TERM_I64 ||
-            call->member->parameters[0].optional || !call->member->parameters[1].optional ||
-            call->member->parameters[0].variadic || call->member->parameters[1].variadic) return NULL;
-        break;
-    default: return NULL;
-    }
-    return call;
+    return id <= 0 || (uint64_t)id > UINT32_MAX ? NULL : xr_native_intrinsic_by_id((uint32_t)id);
 }
 static inline bool xr_xir_intrinsic_parameter(const XrNativeIntrinsicDeclaration *call,
     uint32_t ordinal, XrXirType *type) {

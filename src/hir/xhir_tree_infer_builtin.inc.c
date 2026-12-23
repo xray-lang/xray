@@ -153,23 +153,14 @@ typedef struct HirCallback {
 } HirCallback;
 
 static bool callback_of(HirTyper *t, XrHirTypeId self, const XrNativeMemberDeclaration *member, HirCallback *output) {
-    const XrXirTypeNode *node = xr_hir_pool_node(t->tree, self);
-    if (!node || !member->parameter_count)
+    const XrNativeShape *row = xr_native_shape(member->parameter_count ? member->parameters[0].type : 0);
+    if (row->kind != XR_NATIVE_SHAPE_FUNCTION)
         return false;
-    XrHirTypeId element = xr_hir_type_id(node->element), value = xr_hir_type_id(node->result);
-    XrHirTypeId index = scalar(XR_XIR_I64), truth = scalar(XR_XIR_BOOL), unit = scalar(XR_XIR_UNIT);
-    switch (member->parameters[0].type) {
-    case XR_NATIVE_TERM_CALLBACK_MAP: *output = (HirCallback){{element, index}, 2, 0, false}; return true;
-    case XR_NATIVE_TERM_CALLBACK_PREDICATE_INDEXED: *output = (HirCallback){{element, index}, 2, truth, false}; return true;
-    case XR_NATIVE_TERM_CALLBACK_VISIT: *output = (HirCallback){{element, index}, 2, unit, false}; return true;
-    case XR_NATIVE_TERM_CALLBACK_PREDICATE: *output = (HirCallback){{element, 0}, 1, truth, false}; return true;
-    case XR_NATIVE_TERM_CALLBACK_KEY_VALUE_VISIT: *output = (HirCallback){{element, value}, 2, unit, false}; return true;
-    case XR_NATIVE_TERM_CALLBACK_ELEMENT_VISIT: *output = (HirCallback){{element, 0}, 1, unit, false}; return true;
-    case XR_NATIVE_TERM_CALLBACK_REDUCE: *output = (HirCallback){{0, element}, 2, 0, true}; return true;
-    default:
-        *output = (HirCallback){{element, element}, 2, index, false};
-        return member->operation == XR_NATIVE_OPERATION_ARRAY_SORT;
-    }
+    *output = (HirCallback){.count = row->count - 1u, .takes_first = row->detail & 1u,
+        .result = declared_type(t, self, 0, row->parts[row->count - 1])};
+    for (uint32_t i = 0; i < output->count; ++i)
+        output->parameters[i] = declared_type(t, self, 0, row->parts[i]);
+    return true;
 }
 
 /* What the callback gives for each element, or zero when that is not known. */
@@ -199,7 +190,8 @@ static XrHirTypeId infer_callback(HirTyper *t, const HirPieces *pieces, uint32_t
 static XrHirTypeId call_with_callback(HirTyper *t, XrHirId node, XrHirTypeId self,
     const XrNativeMemberDeclaration *member, HirCallback shape) {
     const HirListed listed = listed_native(member);
-    bool folds = member->operation == XR_NATIVE_OPERATION_ARRAY_REDUCE;
+    /* A fold hands the last result to the next call. */
+    bool folds = xr_native_shape_is(xr_native_shape(member->parameters[0].type)->parts[0], XR_NATIVE_SHAPE_OWN);
     HirPieces pieces = open_listed(t, node, &listed);
     uint32_t callback = UINT32_MAX;
     XrHirTypeId given = shape.result;
@@ -218,37 +210,13 @@ static XrHirTypeId call_with_callback(HirTyper *t, XrHirId node, XrHirTypeId sel
     close_pieces(t, &pieces);
     if (folds && !shape.result)
         return 0;
-    if (member->operation == XR_NATIVE_OPERATION_ARRAY_MAP)
-        return gives_plain(t, given ? array_of(t, given) : 0);
-    return gives_plain(t, folds ? shape.result : term_type(t, self, member->result));
+    return gives_plain(t, declared_type(t, self, folds ? shape.result : given, member->result));
 }
 
 /* ---- Members of built-in types ---- */
 
-/* The errors of a native member that declares some. */
 static XrHirTypeId native_error(HirTyper *t, XrHirTypeId self, const XrNativeMemberDeclaration *member) {
-    const XrXirTypeNode *node = xr_hir_pool_node(t->tree, self);
-    if (!strstr(member->signature, "throws("))
-        return scalar(XR_XIR_NEVER);
-    switch (member->operation) {
-    case XR_NATIVE_OPERATION_STRING_FROM_UTF8: return prelude_type(t, "Utf8Error", NULL, 0);
-    case XR_NATIVE_OPERATION_STRING_SPLIT: case XR_NATIVE_OPERATION_STRING_REPLACE:
-    case XR_NATIVE_OPERATION_STRING_REPLACE_ALL: return prelude_type(t, "StringPatternError", NULL, 0);
-    case XR_NATIVE_OPERATION_I64_PARSE: case XR_NATIVE_OPERATION_F64_PARSE: case XR_NATIVE_OPERATION_BOOL_PARSE:
-        return prelude_type(t, "NumberParseError", NULL, 0);
-    case XR_NATIVE_OPERATION_TASK_TIMEOUT: {
-        XrHirTypeId late = prelude_type(t, "Timeout", NULL, 0);
-        if (!node || !late || node->result == XR_XIR_NEVER)
-            return node ? late : 0;
-        XrXirType members[] = {node->result, xr_hir_type_of(late)};
-        return node->result == XR_XIR_ERROR ? scalar(XR_XIR_ERROR) :
-            xr_hir_pool_union(t->tree, XR_XIR_TYPE_UNION, members, 2);
-    }
-    case XR_NATIVE_OPERATION_TASK_ALL: case XR_NATIVE_OPERATION_TASK_FIRST:
-    case XR_NATIVE_OPERATION_ITERATOR_HAS_NEXT: case XR_NATIVE_OPERATION_ITERATOR_NEXT:
-    case XR_NATIVE_OPERATION_ITERATOR_NTH: return node ? xr_hir_type_id(node->result) : 0;
-    default: return 0;
-    }
+    return member->error ? declared_type(t, self, 0, member->error) : scalar(XR_XIR_NEVER);
 }
 
 /* The table writes i64 for these, and they keep the width of the integer. */
@@ -260,18 +228,18 @@ static bool keeps_width(XrNativeOperation operation) {
 static XrHirTypeId call_native(HirTyper *t, XrHirId node, XrHirTypeId self, const XrNativeMemberDeclaration *member) {
     HirCallback shape;
     if (!member->is_static && callback_of(t, self, member, &shape) &&
-        (member->operation != XR_NATIVE_OPERATION_ARRAY_SORT || argument_count(t, node)))
+        (!member->parameters[0].optional || argument_count(t, node)))
         return call_with_callback(t, node, self, member, shape);
     HirListed listed = listed_native(member);
     for (uint32_t i = 0; i < listed.count; ++i) {
         const XrNativeParameter *parameter = &member->parameters[i];
-        listed.types[i] = term_type(t, self, parameter->type);
+        listed.types[i] = declared_type(t, self, 0, parameter->type);
         /* A memory order that may be left out is asked for as an optional. */
-        if (parameter->optional && parameter->type == XR_NATIVE_TERM_ORDERING)
+        if (parameter->optional && xr_native_shape_is(parameter->type, XR_NATIVE_SHAPE_NAMED))
             listed.types[i] = xr_hir_pool_optional(t->tree, listed.types[i]);
     }
     (void)read_listed(t, node, &listed, 0);
-    return gives(t, keeps_width(member->operation) ? self : term_type(t, self, member->result),
+    return gives(t, keeps_width(member->operation) ? self : declared_type(t, self, 0, member->result),
         native_error(t, self, member));
 }
 
@@ -328,7 +296,7 @@ static XrHirTypeId call_on_tasks(HirTyper *t, XrHirId node, const XrNativeMember
         xr_hir_pool_is(t->tree, tasks, XR_XIR_TYPE_ARRAY) ? xr_hir_pool_element(t->tree, tasks) : 0;
     if (!xr_hir_pool_is(t->tree, task, XR_XIR_TYPE_TASK))
         return 0;
-    return gives(t, term_type(t, task, member->result), native_error(t, task, member));
+    return gives(t, declared_type(t, task, 0, member->result), native_error(t, task, member));
 }
 
 static XrHirTypeId call_json(HirTyper *t, XrHirId node, XrHirTextId name, XrHirTypeId wanted);

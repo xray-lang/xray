@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -112,8 +113,9 @@ class SourceUnknownInventoryTest(unittest.TestCase):
             task_result.variants,
         )
         native_defs = (ROOT / "src/shared/xnative_declarations.inc.c").read_text(encoding="utf-8")
-        self.assertIn('"Error", "Error", "TaskResult<T, E>"', native_defs)
-        self.assertIn('{"error", "E",', native_defs)
+        self.assertIn('{2, "Error", "Error",', native_defs)
+        payload = re.search(r'\{"error", (\d+), false, false\}', native_defs)[1]
+        self.assertIn(f'/* {payload} */ {{.kind=XR_NATIVE_SHAPE_PARAMETER, .detail=1}},', native_defs)
         prelude = (ROOT / "src/shared/xprelude_source.inc.c").read_text(encoding="utf-8")
         self.assertIn(
             "enum TaskResult<T, E: Error> { Success { value: T }, Error { error: E }, Cancelled }",

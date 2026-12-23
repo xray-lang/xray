@@ -50,36 +50,41 @@ typedef enum XrNativeDeclarationId { XR_NATIVE_DECLARATION_ARRAY = 1, XR_NATIVE_
     XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE = 31 } XrNativeDeclarationId;
 #define XR_NATIVE_PROTECTED_SLOT_MODULE "stdlib-module-v1:module=4:sync:path=12:sync/sync.xr"
 #define XR_NATIVE_PROTECTED_SLOT_NAME "__ProtectedSlotStorage"
-typedef enum XrNativeTypeTerm {
-    XR_NATIVE_TERM_UNADMITTED, XR_NATIVE_TERM_UNIT, XR_NATIVE_TERM_I64,
-    XR_NATIVE_TERM_ELEMENT, XR_NATIVE_TERM_STRING, XR_NATIVE_TERM_BOOL,
-    XR_NATIVE_TERM_RESULT_VARIABLE, XR_NATIVE_TERM_ARRAY_ELEMENT,
-    XR_NATIVE_TERM_ARRAY_RESULT, XR_NATIVE_TERM_NULLABLE_ELEMENT,
-    XR_NATIVE_TERM_CALLBACK_MAP, XR_NATIVE_TERM_CALLBACK_PREDICATE_INDEXED,
-    XR_NATIVE_TERM_CALLBACK_REDUCE, XR_NATIVE_TERM_CALLBACK_VISIT,
-    XR_NATIVE_TERM_CALLBACK_PREDICATE, XR_NATIVE_TERM_ORDERING,
-    XR_NATIVE_TERM_TUPLE_ELEMENT_BOOL, XR_NATIVE_TERM_ARRAY_INDEX_ELEMENT,
-    XR_NATIVE_TERM_KEY, XR_NATIVE_TERM_VALUE, XR_NATIVE_TERM_NULLABLE_VALUE,
-    XR_NATIVE_TERM_ARRAY_KEY, XR_NATIVE_TERM_ARRAY_VALUE, XR_NATIVE_TERM_ARRAY_KEY_VALUE, XR_NATIVE_TERM_SET_ELEMENT,
-    XR_NATIVE_TERM_CALLBACK_KEY_VALUE_VISIT, XR_NATIVE_TERM_CALLBACK_ELEMENT_VISIT,
-    XR_NATIVE_TERM_SEND_RESULT, XR_NATIVE_TERM_RECV_ELEMENT, XR_NATIVE_TERM_F64, XR_NATIVE_TERM_NULLABLE_I64, XR_NATIVE_TERM_U32,
-    XR_NATIVE_TERM_ARRAY_U8,
-    /* The two retired type-term slots remain unassigned. */
-    XR_NATIVE_TERM_NULLABLE_F64 = 35, XR_NATIVE_TERM_SLICE_U8 = 36,
-    XR_NATIVE_TERM_TASK_RESULT, XR_NATIVE_TERM_NULLABLE_TASK_RESULT, XR_NATIVE_TERM_BUFFER_STORAGE,
-    XR_NATIVE_TERM_ITERATOR_RUNE, XR_NATIVE_TERM_ARRAY_STRING, XR_NATIVE_TERM_PTR_U8, XR_NATIVE_TERM_MUT_PTR_U8,
-    XR_NATIVE_TERM_BUFFER_REF, XR_NATIVE_TERM_MUT_SLICE_U8,
-    XR_NATIVE_TERM_ARRAY_TASK, XR_NATIVE_TERM_TASK_ARRAY, XR_NATIVE_TERM_TASK_ELEMENT,
-    XR_NATIVE_TERM_PATH,
-    /* Nullary Unit/Never only; no NoSuspend, NoRoot or Sendable guarantee. */
-    XR_NATIVE_TERM_UNIT_CALLBACK,
-    XR_NATIVE_TERM_NULLABLE_PTR_U8, XR_NATIVE_TERM_NULLABLE_BOOL, XR_NATIVE_TERM_ATOMIC_BOOL,
-    XR_NATIVE_TERM_RUNE,
-    /* The type of the receiver, an optional of it, and it paired with a bool. */
-    XR_NATIVE_TERM_SELF, XR_NATIVE_TERM_NULLABLE_SELF, XR_NATIVE_TERM_SELF_OVERFLOW
-} XrNativeTypeTerm;
-/* RESULT_VARIABLE and the callback terms require an admitted recipe's exact
- * signature. They never grant authority to an arbitrary unparsed signature. */
+/* A type as a declaration writes it. */
+typedef enum XrNativeShapeKind {
+    XR_NATIVE_SHAPE_NONE,
+    XR_NATIVE_SHAPE_UNIT, XR_NATIVE_SHAPE_NEVER, XR_NATIVE_SHAPE_BOOL, XR_NATIVE_SHAPE_I64, XR_NATIVE_SHAPE_U8,
+    XR_NATIVE_SHAPE_U32, XR_NATIVE_SHAPE_F64, XR_NATIVE_SHAPE_RUNE, XR_NATIVE_SHAPE_STRING,
+    XR_NATIVE_SHAPE_SELF,      /* the type of the receiver */
+    XR_NATIVE_SHAPE_PARAMETER, /* a type parameter of the receiver, by its position */
+    XR_NATIVE_SHAPE_OWN,       /* a type parameter of the member, by its position; a callback decides it */
+    XR_NATIVE_SHAPE_NAMED,     /* a type the prelude declares, with its arguments */
+    XR_NATIVE_SHAPE_NULLABLE, XR_NATIVE_SHAPE_TUPLE, XR_NATIVE_SHAPE_UNION,
+    XR_NATIVE_SHAPE_FUNCTION,  /* the parameters, then the result */
+    XR_NATIVE_SHAPE_ARRAY, XR_NATIVE_SHAPE_SET, XR_NATIVE_SHAPE_SLICE, XR_NATIVE_SHAPE_PTR, XR_NATIVE_SHAPE_MUT_PTR,
+    XR_NATIVE_SHAPE_ITERATOR,  /* the element, then the error */
+    XR_NATIVE_SHAPE_TASK       /* the result, then the error */
+} XrNativeShapeKind;
+enum { XR_NATIVE_SHAPE_PARTS = 3 };
+/* Equal types are one row, so two numbers are equal exactly when the types are. */
+typedef struct XrNativeShape {
+    uint8_t kind;   /* XrNativeShapeKind */
+    uint8_t detail; /* PARAMETER, OWN: the position; FUNCTION: one bit for each argument that it takes over */
+    uint8_t count;
+    uint8_t parts[XR_NATIVE_SHAPE_PARTS];
+    const char *name; /* NAMED */
+} XrNativeShape;
+/* The row of a number; the row of 0 has the kind NONE. */
+XR_FUNC const XrNativeShape *xr_native_shape(uint32_t type);
+static inline bool xr_native_shape_is(uint32_t type, XrNativeShapeKind kind) {
+    return xr_native_shape(type)->kind == kind;
+}
+/* Whether it is an array, a set or another type of one part that is the
+ * receiver's type parameter at this position. */
+static inline bool xr_native_shape_of(uint32_t type, XrNativeShapeKind kind, uint32_t position) {
+    const XrNativeShape *row = xr_native_shape(type), *part = xr_native_shape(row->parts[0]);
+    return row->kind == kind && row->count == 1 && part->kind == XR_NATIVE_SHAPE_PARAMETER && part->detail == position;
+}
 typedef enum XrNativeReceiverMode {
     XR_NATIVE_RECEIVER_READ, XR_NATIVE_RECEIVER_REF, XR_NATIVE_RECEIVER_MOVE
 } XrNativeReceiverMode;
@@ -202,31 +207,22 @@ typedef enum XrNativeOperation {
     XR_NATIVE_OPERATION_INTEGER_OVERFLOWING_MUL,
     XR_NATIVE_OPERATION_COUNT
 } XrNativeOperation;
-typedef enum XrNativeAllocation {
-    XR_NATIVE_ALLOCATION_UNKNOWN, XR_NATIVE_ALLOCATION_NO_HEAP, XR_NATIVE_ALLOCATION_MAY_HEAP
-} XrNativeAllocation;
-typedef enum XrNativeResultOwnership {
-    XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, XR_NATIVE_RESULT_OWNERSHIP_OWNED, XR_NATIVE_RESULT_OWNERSHIP_UNIT,
-    XR_NATIVE_RESULT_OWNERSHIP_BORROWED_PARAM_0, XR_NATIVE_RESULT_OWNERSHIP_BORROWED_PARAM_2
-} XrNativeResultOwnership;
 typedef struct XrNativeParameter {
-    const char *name, *type_text;
-    XrNativeTypeTerm type;
-    bool optional, variadic, escaping;
+    const char *name;
+    uint32_t type;
+    bool optional, variadic;
 } XrNativeParameter;
 typedef struct XrNativeMemberDeclaration {
     uint32_t id;
-    const char *name, *signature, *result_text;
+    const char *name, *signature;
     uint32_t line, column;
     XrNativeReceiverMode receiver;
-    bool is_static, is_method, lowered, is_public;
-    XrNativeOperation operation;
-    XrNativeAllocation allocation;
-    const char *failures;
-    XrNativeResultOwnership ownership;
+    bool is_static, is_method, is_public;
+    XrNativeOperation operation; /* NONE for a member that no back end has */
     const XrNativeParameter *parameters;
     uint32_t parameter_count;
-    XrNativeTypeTerm result;
+    uint32_t result;
+    uint32_t error; /* zero for a member that does not throw */
 } XrNativeMemberDeclaration;
 /* Internal storage classes are named only by the standard module that owns
  * them. A buffer carrier names the distinguished buffer type; a nominal carrier
@@ -297,5 +293,6 @@ XR_FUNC const XrNativeTypeDeclaration *xr_native_declaration_by_id(uint32_t id);
 XR_FUNC const XrNativeTypeDeclaration *xr_native_declaration_by_name(const char *name);
 XR_FUNC const XrNativeMemberDeclaration *xr_native_declaration_member(
     const XrNativeTypeDeclaration *declaration, const char *name);
+/* Whether it is a row of the table. */
 XR_FUNC bool xr_native_declaration_validate(const XrNativeTypeDeclaration *declaration);
 #endif // XNATIVE_DECLARATION_H

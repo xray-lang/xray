@@ -14,16 +14,15 @@ enum { SOURCE_STRING_PATTERNS = 3 };
 typedef struct SourceStringPattern {
     const char *name, *helper, *signature;
     XrNativeOperation operation;
-    XrNativeTypeTerm result;
     uint32_t parameters;
 } SourceStringPattern;
 static const SourceStringPattern source_string_patterns[SOURCE_STRING_PATTERNS]={
     {"split","$string_split%u","(text: string, separator: string) throws(StringPatternError) -> Array<string>",
-        XR_NATIVE_OPERATION_STRING_SPLIT,XR_NATIVE_TERM_ARRAY_STRING,2},
+        XR_NATIVE_OPERATION_STRING_SPLIT,2},
     {"replace","$string_replace%u","(text: string, search: string, replacement: string) throws(StringPatternError) -> string",
-        XR_NATIVE_OPERATION_STRING_REPLACE,XR_NATIVE_TERM_STRING,3},
+        XR_NATIVE_OPERATION_STRING_REPLACE,3},
     {"replaceAll","$string_replace_all%u","(text: string, search: string, replacement: string) throws(StringPatternError) -> string",
-        XR_NATIVE_OPERATION_STRING_REPLACE_ALL,XR_NATIVE_TERM_STRING,3},
+        XR_NATIVE_OPERATION_STRING_REPLACE_ALL,3},
 };
 typedef struct SourceReexport {
     struct SourceReexport *next;

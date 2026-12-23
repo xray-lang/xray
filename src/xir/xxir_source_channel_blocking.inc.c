@@ -11,7 +11,7 @@ static bool source_channel_blocking_call(SourceContext *ctx,AstNode *node,Source
     const XrNativeMemberDeclaration *member,SourceValue *value) {
     CallExprNode *call=&node->as.call_expr;
     bool send=member->operation==XR_NATIVE_OPERATION_CHANNEL_SEND,receive=member->operation==XR_NATIVE_OPERATION_CHANNEL_RECV;
-    if (!member->lowered || !member->is_public || !member->is_method || member->is_static ||
+    if (!member->is_public || !member->is_method || member->is_static ||
         call->arg_count!=(receive ? 0 : 1) || call->type_arg_count || call->default_arg_count ||
         (!receive && (!call->arguments || (call->arg_accesses && call->arg_accesses[0]!=XR_CALL_ARG_PLAIN &&
             (!send || call->arg_accesses[0]!=XR_CALL_ARG_MOVE)))))

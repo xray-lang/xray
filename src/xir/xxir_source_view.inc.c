@@ -9,18 +9,12 @@
  * KEY CONCEPT:
  *   A source root remains a real Cell operand; a view never becomes an Array.
  */
-static bool source_string_bytes_contract(SourceContext *ctx,AstNode *node,XrXirType receiver,
+static bool source_string_bytes_contract(const AstNode *node,XrXirType receiver,
     const XrNativeMemberDeclaration *member) {
-    const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING);
     const CallExprNode *call=&node->as.call_expr;
-    return receiver==XR_XIR_STRING && native && native->id==2 && member &&
-        member==xr_native_declaration_member(native,"bytes") && member->id==18 &&
-        member->is_method && member->is_public && !member->is_static && member->lowered &&
-        member->receiver==XR_NATIVE_RECEIVER_READ && !member->parameter_count &&
-        member->operation==XR_NATIVE_OPERATION_NONE && member->result==XR_NATIVE_TERM_SLICE_U8 &&
-        !call->arg_count && !call->type_arg_count && !call->default_arg_count &&
-        source_text_same(ctx,node,member->signature,"() -> Slice<u8>") &&
-        source_text_same(ctx,node,member->result_text,"Slice < u8 >");
+    return receiver==XR_XIR_STRING && member && member==xr_native_declaration_member(
+            xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING),"bytes") &&
+        !call->arg_count && !call->type_arg_count && !call->default_arg_count;
 }
 
 static bool source_string_bytes_type(SourceContext *ctx,XrXirType *result) {
@@ -33,7 +27,7 @@ static bool source_string_bytes_type(SourceContext *ctx,XrXirType *result) {
 static bool source_string_bytes_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
     const XrNativeMemberDeclaration *member,SourceValue *value) {
     const CallExprNode *call=&node->as.call_expr;
-    if (!source_string_bytes_contract(ctx,node,receiver.type,member))
+    if (!source_string_bytes_contract(node,receiver.type,member))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"bytes requires its exact lowered readonly String declaration");
     XrXirType result,cell;
     if (!source_string_bytes_type(ctx,&result) ||

@@ -17,11 +17,6 @@ static bool source_string_runes_signature(SourceContext *ctx,AstNode *node,
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Rune producer requires its actual call");
     const CallExprNode *call=&node->as.call_expr;
     if(!native || !member || receiver!=XR_XIR_STRING || member!=xr_native_declaration_member(native,"runes") ||
-        !member->is_public || !member->is_method || member->is_static ||
-        member->receiver!=XR_NATIVE_RECEIVER_READ || member->parameter_count ||
-        member->operation!=XR_NATIVE_OPERATION_STRING_RUNES || member->result!=XR_NATIVE_TERM_ITERATOR_RUNE ||
-        member->allocation!=XR_NATIVE_ALLOCATION_MAY_HEAP || member->ownership!=XR_NATIVE_RESULT_OWNERSHIP_OWNED ||
-        !member->failures || strcmp(member->failures,"allocation,retain,limit") ||
         call->arg_count || call->type_arg_count || call->default_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Rune producer requires its exact String receiver declaration");
     return source_iterator_type(ctx,XR_XIR_RUNE,XR_XIR_NEVER,type);

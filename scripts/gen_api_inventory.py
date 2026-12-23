@@ -991,8 +991,7 @@ def collect_pure_stdlib(root: Path) -> list[dict[str, Any]]:
 
 def collect_native_declaration(root: Path, path: Path, text: str,
                          doc_surface: str, doc_module: str) -> list[dict[str, Any]]:
-    prelude = (root / "stdlib/prelude/builtin_symbols.def").read_text(encoding="utf-8")
-    header, members = gen_native_declarations.parse_source(text, prelude)
+    header, members = gen_native_declarations.parse_source(text)
     identity, name, binders, line, column = header
     owner = {1: ("Array", "array.xr"), 2: ("string", "string.xr"),
              10: ("Map", "map.xr"), 11: ("Set", "set.xr"),
@@ -1021,13 +1020,10 @@ def collect_native_declaration(root: Path, path: Path, text: str,
             kind = "field"
         entry = item(category="native-type", namespace=name, name=member.name, kind=kind,
                      signature=signature, source=rel(root, path), line=member.line,
-                     doc_surface=doc_surface, doc_module=doc_module,
-                     allocation=member.allocation)
+                     doc_surface=doc_surface, doc_module=doc_module)
         entry.update(native_type_id=identity, native_member_id=member_id,
                      column=member.column, receiver=member.receiver.lower(),
-                     operation=member.operation, xir_admitted=member.operation != "NONE",
-                     failures=member.failures.split(",") if member.failures not in ("", "none") else [],
-                     ownership=member.ownership)
+                     operation=member.operation, xir_admitted=member.operation != "NONE")
         out.append(entry)
     return out
 

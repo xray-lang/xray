@@ -53,56 +53,44 @@ static XrHirTypeId array_of(HirTyper *t, XrHirTypeId element) {
     return xr_hir_pool_of(t->tree, XR_XIR_TYPE_ARRAY, element);
 }
 
-/* What a native declaration writes, for this receiver. */
-static XrHirTypeId term_type(HirTyper *t, XrHirTypeId self, XrNativeTypeTerm term) {
+/* A type as a native declaration writes it, for this receiver. `own` is what a
+ * callback says for the type parameter of the member. Zero when it is unknown. */
+static XrHirTypeId declared_type(HirTyper *t, XrHirTypeId self, XrHirTypeId own, uint32_t type) {
+    static const uint8_t plain[] = {
+        [XR_NATIVE_SHAPE_UNIT] = XR_XIR_UNIT, [XR_NATIVE_SHAPE_NEVER] = XR_XIR_NEVER, [XR_NATIVE_SHAPE_BOOL] = XR_XIR_BOOL,
+        [XR_NATIVE_SHAPE_I64] = XR_XIR_I64, [XR_NATIVE_SHAPE_U8] = XR_XIR_U8, [XR_NATIVE_SHAPE_U32] = XR_XIR_U32,
+        [XR_NATIVE_SHAPE_F64] = XR_XIR_F64, [XR_NATIVE_SHAPE_RUNE] = XR_XIR_RUNE, [XR_NATIVE_SHAPE_STRING] = XR_XIR_STRING,
+    };
+    static const uint8_t made[] = {
+        [XR_NATIVE_SHAPE_ARRAY] = XR_XIR_TYPE_ARRAY, [XR_NATIVE_SHAPE_SET] = XR_XIR_TYPE_SET,
+        [XR_NATIVE_SHAPE_SLICE] = XR_XIR_TYPE_SLICE, [XR_NATIVE_SHAPE_PTR] = XR_XIR_TYPE_PTR,
+        [XR_NATIVE_SHAPE_MUT_PTR] = XR_XIR_TYPE_MUT_PTR, [XR_NATIVE_SHAPE_ITERATOR] = XR_XIR_TYPE_ITERATOR,
+        [XR_NATIVE_SHAPE_TASK] = XR_XIR_TYPE_TASK,
+    };
+    const XrNativeShape *row = xr_native_shape(type);
     const XrXirTypeNode *node = xr_hir_pool_node(t->tree, self);
-    XrHirTypeId element = node ? xr_hir_type_id(node->element) : 0, value = node ? xr_hir_type_id(node->result) : 0;
-    switch (term) {
-    case XR_NATIVE_TERM_UNIT: return scalar(XR_XIR_UNIT);
-    case XR_NATIVE_TERM_I64: return scalar(XR_XIR_I64);
-    case XR_NATIVE_TERM_F64: return scalar(XR_XIR_F64);
-    case XR_NATIVE_TERM_U32: return scalar(XR_XIR_U32);
-    case XR_NATIVE_TERM_BOOL: return scalar(XR_XIR_BOOL);
-    case XR_NATIVE_TERM_RUNE: return scalar(XR_XIR_RUNE);
-    case XR_NATIVE_TERM_STRING: return scalar(XR_XIR_STRING);
-    case XR_NATIVE_TERM_SELF: return self;
-    case XR_NATIVE_TERM_ELEMENT: case XR_NATIVE_TERM_KEY: case XR_NATIVE_TERM_TASK_ELEMENT: return element;
-    case XR_NATIVE_TERM_VALUE: return value;
-    case XR_NATIVE_TERM_NULLABLE_SELF: return xr_hir_pool_optional(t->tree, self);
-    case XR_NATIVE_TERM_NULLABLE_ELEMENT: return xr_hir_pool_optional(t->tree, element);
-    case XR_NATIVE_TERM_NULLABLE_VALUE: return xr_hir_pool_optional(t->tree, value);
-    case XR_NATIVE_TERM_NULLABLE_I64: return xr_hir_pool_optional(t->tree, scalar(XR_XIR_I64));
-    case XR_NATIVE_TERM_NULLABLE_F64: return xr_hir_pool_optional(t->tree, scalar(XR_XIR_F64));
-    case XR_NATIVE_TERM_NULLABLE_BOOL: return xr_hir_pool_optional(t->tree, scalar(XR_XIR_BOOL));
-    case XR_NATIVE_TERM_ARRAY_ELEMENT: case XR_NATIVE_TERM_ARRAY_KEY: return array_of(t, element);
-    case XR_NATIVE_TERM_ARRAY_VALUE: return array_of(t, value);
-    case XR_NATIVE_TERM_ARRAY_U8: return array_of(t, scalar(XR_XIR_U8));
-    case XR_NATIVE_TERM_ARRAY_STRING: return array_of(t, scalar(XR_XIR_STRING));
-    case XR_NATIVE_TERM_ARRAY_KEY_VALUE: return array_of(t, pair_type(t, element, value));
-    case XR_NATIVE_TERM_ARRAY_INDEX_ELEMENT: return array_of(t, pair_type(t, scalar(XR_XIR_I64), element));
-    case XR_NATIVE_TERM_TUPLE_ELEMENT_BOOL: return pair_type(t, element, scalar(XR_XIR_BOOL));
-    case XR_NATIVE_TERM_SELF_OVERFLOW: return pair_type(t, self, scalar(XR_XIR_BOOL));
-    case XR_NATIVE_TERM_SET_ELEMENT: return xr_hir_pool_of(t->tree, XR_XIR_TYPE_SET, element);
-    case XR_NATIVE_TERM_SLICE_U8: return xr_hir_pool_of(t->tree, XR_XIR_TYPE_SLICE, scalar(XR_XIR_U8));
-    case XR_NATIVE_TERM_MUT_SLICE_U8: return xr_hir_pool_of(t->tree, XR_XIR_TYPE_MUT_SLICE, scalar(XR_XIR_U8));
-    case XR_NATIVE_TERM_PTR_U8: return xr_hir_pool_of(t->tree, XR_XIR_TYPE_PTR, scalar(XR_XIR_U8));
-    case XR_NATIVE_TERM_MUT_PTR_U8: return xr_hir_pool_of(t->tree, XR_XIR_TYPE_MUT_PTR, scalar(XR_XIR_U8));
-    case XR_NATIVE_TERM_ATOMIC_BOOL: return xr_hir_pool_of(t->tree, XR_XIR_TYPE_ATOMIC, scalar(XR_XIR_BOOL));
-    case XR_NATIVE_TERM_BUFFER_STORAGE: return scalar(XR_XIR_BUFFER_STORAGE);
-    case XR_NATIVE_TERM_NULLABLE_PTR_U8:
-        return xr_hir_pool_optional(t->tree, xr_hir_pool_of(t->tree, XR_XIR_TYPE_PTR, scalar(XR_XIR_U8)));
-    case XR_NATIVE_TERM_ITERATOR_RUNE:
-        return xr_hir_pool_pair(t->tree, XR_XIR_TYPE_ITERATOR, scalar(XR_XIR_RUNE), scalar(XR_XIR_NEVER));
-    case XR_NATIVE_TERM_ORDERING: return prelude_type(t, "Ordering", NULL, 0);
-    case XR_NATIVE_TERM_SEND_RESULT: return prelude_type(t, "SendResult", NULL, 0);
-    case XR_NATIVE_TERM_RECV_ELEMENT: return prelude_type(t, "Recv", &element, 1);
-    case XR_NATIVE_TERM_PATH: return prelude_type(t, "Path", NULL, 0);
-    case XR_NATIVE_TERM_TASK_RESULT: case XR_NATIVE_TERM_NULLABLE_TASK_RESULT: {
-        XrHirTypeId arguments[] = {element, value};
-        XrHirTypeId result = prelude_type(t, "TaskResult", arguments, 2);
-        return term == XR_NATIVE_TERM_TASK_RESULT ? result : xr_hir_pool_optional(t->tree, result);
+    XrHirTypeId parts[XR_NATIVE_SHAPE_PARTS] = {0};
+    if (row->kind == XR_NATIVE_SHAPE_SELF || row->kind == XR_NATIVE_SHAPE_OWN)
+        return row->kind == XR_NATIVE_SHAPE_SELF ? self : own;
+    if (row->kind == XR_NATIVE_SHAPE_PARAMETER)
+        return node ? xr_hir_type_id(row->detail ? node->result : node->element) : 0;
+    if (row->kind >= XR_NATIVE_SHAPE_UNIT && row->kind <= XR_NATIVE_SHAPE_STRING)
+        return scalar(plain[row->kind]);
+    if (row->kind == XR_NATIVE_SHAPE_NONE || row->kind == XR_NATIVE_SHAPE_FUNCTION)
+        return 0;
+    for (uint32_t i = 0; i < row->count; ++i)
+        parts[i] = declared_type(t, self, own, row->parts[i]);
+    switch (row->kind) {
+    case XR_NATIVE_SHAPE_NAMED: return prelude_type(t, row->name, parts, row->count);
+    case XR_NATIVE_SHAPE_NULLABLE: return xr_hir_pool_optional(t->tree, parts[0]);
+    case XR_NATIVE_SHAPE_TUPLE: return pair_type(t, parts[0], parts[1]);
+    case XR_NATIVE_SHAPE_UNION: {
+        const XrXirType errors[] = {xr_hir_type_of(parts[0]), xr_hir_type_of(parts[1])};
+        return parts[0] && parts[1] ? xr_hir_pool_union(t->tree, XR_XIR_TYPE_UNION, errors, 2) : 0;
     }
-    default: return 0;
+    default:
+        return row->count == 2 ? xr_hir_pool_pair(t->tree, made[row->kind], parts[0], parts[1]) :
+            xr_hir_pool_of(t->tree, made[row->kind], parts[0]);
     }
 }
 
@@ -217,7 +205,7 @@ static XrHirTypeId infer_field(HirTyper *t, XrHirId node) {
             constrained_member(t, object, member->name, &binder) : 0;
         member->target = required;
         return required ? substitute_with(t, function_type(t, required), &binder) :
-            native && !native->is_method ? term_type(t, object, native->result) : 0;
+            native && !native->is_method ? declared_type(t, object, 0, native->result) : 0;
     }
     XrHirDefId found = find_member(t, owner, member->name);
     member->target = found;

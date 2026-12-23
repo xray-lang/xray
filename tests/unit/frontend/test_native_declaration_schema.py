@@ -11,346 +11,108 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import gen_native_declarations as schema
 import embed_native_types as embed
-import gen_api_inventory as inventory
+
+
+TYPES = ('array', 'string', 'map', 'set', 'i64', 'f64', 'bool', 'rune')
+# What no back end can run yet, or what the compiler knows by another way than its operation.
+WITHOUT_OPERATION = {
+    'array': {'ptr', 'mutPtr', 'iterator', 'entriesIterator'},
+    'string': {'fromUtf8Lossy', 'sliceBytes', 'bytes'},
+    'map': {'iterator', 'entriesIterator', 'toString'}, 'set': {'iterator', 'toString'},
+    'i64': {'toBigInt'}, 'f64': {'toFixed'}, 'bool': set(), 'rune': set(),
+}
+
+
+def declared(body, head='struct Sample<T, E: Error> {'):
+    return f'// @native-type id=1\n{head}\n{body}\n}}\n'
 
 
 class NativeDeclarations(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.source = (ROOT / 'stdlib/types/array.xr').read_text(encoding='utf-8')
+        cls.sources = {stem: (ROOT / f'stdlib/types/{stem}.xr').read_text(encoding='utf-8') for stem in TYPES}
+        cls.source = cls.sources['array']
         cls.prelude = (ROOT / 'stdlib/prelude/builtin_symbols.def').read_text(encoding='utf-8')
+
+    def member(self, line):
+        _, (member,) = schema.parse_source(declared('    ' + line))
+        return member
 
     def test_fresh_deterministic_owned_projection(self):
         first, second = schema.render(ROOT), schema.render(ROOT)
         self.assertEqual(first, second)
         for name, text in first.items():
             self.assertEqual((ROOT / name).read_text(encoding='utf-8'), text)
-        header, members = schema.parse_source(self.source, self.prelude)
-        self.assertEqual(header[:3], (1, 'Array', ('T',)))
-        self.assertEqual(len(members), 34)
-        self.assertEqual({m.operation for m in members if m.operation != 'NONE'},
-                         {'ARRAY_GET', 'ARRAY_SET', 'ARRAY_PUSH', 'ARRAY_CAPACITY',
-                          'ARRAY_WITH_CAPACITY', 'ARRAY_RESERVE', 'ARRAY_BYTE_APPEND', 'ARRAY_BYTE_REPEAT'} | set(schema.array_recipe_contracts('T')))
-        self.assertEqual(next(m for m in members if m.name == 'map').operation, 'ARRAY_MAP')
-        self.assertNotIn('xr_native_def_array', embed.render(ROOT / 'stdlib/types'))
 
-    def test_byte_bulk_receiver_and_owned_result_contracts(self):
-        _, members = schema.parse_source(self.source, self.prelude)
-        for name, operation, count in [('appendFrom', 'ARRAY_BYTE_APPEND', 1),
-                                       ('repeatFrom', 'ARRAY_BYTE_REPEAT', 2)]:
-            member = next(m for m in members if m.name == name)
-            self.assertEqual((member.operation, member.receiver, len(member.parameters)),
-                             (operation, 'REF', count))
-            self.assertEqual(schema.simple_term(member.result, ('T',)), 'ARRAY_U8')
-        for before, after in [('ref appendFrom', 'appendFrom'),
-                              ('src: Slice<u8>', 'src: Array<u8>'),
-                              ('ref repeatFrom(distance: i64, count: i64)',
-                               'ref repeatFrom(distance: i64, count: i32)'),
-                              ('ref repeatFrom', 'repeatFrom'),
-                              ('appendFrom(src: Slice<u8>) -> Array<u8>',
-                               'appendFrom(src: Slice<u8>) -> ()')]:
-            with self.subTest(before=before):
-                changed = self.source.replace(before, after)
-                self.assertNotEqual(changed, self.source)
-                with self.assertRaises(ValueError):
-                    schema.parse_source(changed, self.prelude)
+    def test_every_type_declares_its_number_and_its_members(self):
+        expected = {'array': (1, 'Array', ('T',), 34), 'string': (2, 'string', (), 19), 'map': (10, 'Map', ('K', 'V'), 13),
+                    'set': (11, 'Set', ('T',), 15), 'i64': (12, 'i64', (), 29), 'f64': (13, 'f64', (), 4),
+                    'bool': (14, 'bool', (), 3), 'rune': (15, 'rune', (), 6)}
+        table = (ROOT / 'src/shared/xnative_declaration.h').read_text(encoding='utf-8')
+        for stem, source in self.sources.items():
+            header, members = schema.parse_source(source)
+            rows = source.splitlines()
+            with self.subTest(type=stem):
+                self.assertEqual((*header[:3], len(members)), expected[stem])
+                self.assertTrue(rows[header[3] - 1][header[4] - 1:].startswith(header[1]))
+                self.assertEqual({member.name for member in members if member.operation == 'NONE'}, WITHOUT_OPERATION[stem])
+                for member in members:
+                    self.assertTrue(rows[member.line - 1][member.column - 1:].startswith(member.name), member.name)
+                    self.assertIn('XR_NATIVE_OPERATION_' + member.operation, table)
 
-    def test_integer_definition_and_recipe_rejections(self):
-        source = (ROOT / 'stdlib/types/i64.xr').read_text(encoding='utf-8')
-        header, members = schema.parse_source(source, self.prelude)
-        self.assertEqual(header[:3], (12, 'i64', ()))
-        executable = [m for m in members if m.operation != 'NONE']
-        self.assertEqual(len(executable), 28)
-        self.assertEqual(next(m for m in members if m.name == 'tryParse').operation, 'I64_TRY_PARSE')
-        self.assertEqual([(m.operation, m.error) for m in members if m.name == 'parse'], [('I64_PARSE', 'NumberParseError')])
-        self.assertTrue({m.name for m in members}.isdisjoint({'toF64', 'sqrt', 'pow'}))
-        self.assertEqual(next(m for m in members if m.name == 'toBigInt').operation, 'NONE')
-        for changed in [source.replace('wrappingAdd(other: Self)', 'wrappingAdd(other: i64)'),
-                        source.replace('abs() -> i64', 'abs() -> f64'),
-                        source.replace('INTEGER_CHECKED_ADD allocation=may_heap', 'INTEGER_CHECKED_ADD allocation=no_heap'),
-                        source.replace('INTEGER_ABS allocation=no_heap failures=none', 'INTEGER_ABS allocation=no_heap failures=limit'),
-                        source.replace('popcount() -> i64', 'popcount() -> u64'),
-                        source.replace('leadingZeros() -> i64', 'leadingZeros(n: i64) -> i64'),
-                        source.replace('trailingZeros() -> i64', 'ref trailingZeros() -> i64'),
-                        source.replace('INTEGER_BYTESWAP allocation=no_heap', 'INTEGER_BYTESWAP allocation=may_heap'),
-                        source.replace('rotateLeft(n: i64)', 'rotateLeft(n: u64)'),
-                        source.replace('rotateRight(n: i64)', 'rotateRight(n?: i64)'),
-                        source.replace('// @native-type id=12', '// @native-type id=13')]:
-            with self.assertRaises(ValueError):
-                schema.parse_source(changed, self.prelude)
+    def test_a_line_declares_its_whole_member(self):
+        member = self.member('ref push(value: T) -> ()')
+        self.assertEqual((member.name, member.receiver, member.static, member.method, member.public, member.result),
+                         ('push', 'REF', False, True, True, ('tuple', ())))
+        self.assertEqual(member.parameters, [('value', ('name', 'T', ()), False, False)])
+        self.assertEqual((member.line, member.column, member.signature), (3, 9, '(value: T) -> ()'))
+        member = self.member('private static __of(...values: Array<T>) throws(E) -> T?')
+        self.assertEqual((member.name, member.receiver, member.static, member.public), ('__of', 'READ', True, False))
+        self.assertEqual((member.parameters[0][2:], member.error), ((False, True), ('name', 'E', ())))
+        self.assertEqual(member.result, ('nullable', ('name', 'T', ())))
+        member = self.member('add(delta: T, base?: i64) where T: Number')
+        self.assertEqual([parameter[2] for parameter in member.parameters], [False, True])
+        self.assertEqual((member.result, member.error), (('tuple', ()), None))
+        member = self.member('size: i64')
+        self.assertEqual((member.method, member.parameters, member.result), (False, [], ('name', 'i64', ())))
 
-    def test_array_recipes_have_exact_symbolic_shapes(self):
-        _, members = schema.parse_source(self.source, self.prelude)
-        expected = {
-            'map': ('CALLBACK_MAP', 'ARRAY_RESULT'),
-            'filter': ('CALLBACK_PREDICATE_INDEXED', 'ARRAY_ELEMENT'),
-            'reduce': ('CALLBACK_REDUCE', 'RESULT_VARIABLE'),
-            'forEach': ('CALLBACK_VISIT', 'UNIT'),
-            'find': ('CALLBACK_PREDICATE', 'NULLABLE_ELEMENT'),
-            'findIndex': ('CALLBACK_PREDICATE', 'I64'),
-            'every': ('CALLBACK_PREDICATE', 'BOOL'),
-            'some': ('CALLBACK_PREDICATE', 'BOOL'),
-        }
-        for member in members:
-            if member.name in expected:
-                self.assertEqual((schema.simple_term(member.parameters[0][1], 'T'),
-                                  schema.simple_term(member.result, 'T')), expected[member.name])
-                self.assertEqual(member.receiver, 'READ')
-            if member.operation != 'NONE':
-                self.assertNotEqual(schema.simple_term(member.result, 'T'), 'UNADMITTED')
-                for parameter in member.parameters:
-                    if member.operation == 'ARRAY_SORT':
-                        self.assertEqual((member.receiver, member.signature, member.allocation,
-                                          member.failures, member.ownership),
-                                         ('REF', '(compareFn?: fn(a: T, b: T) -> i64) -> Array<T>',
-                                          'may_heap', 'allocation,retain,limit', 'owned'))
-                        self.assertEqual(parameter, ('compareFn', schema.TypeParser('fn(a: T, b: T) -> i64').type(),
-                                                     'fn ( a : T , b : T ) -> i64', True, False))
-                    else:
-                        self.assertNotEqual(schema.simple_term(parameter[1], 'T'), 'UNADMITTED')
-        reduce = next(member for member in members if member.name == 'reduce')
-        self.assertEqual(schema.simple_term(reduce.parameters[1][1], 'T'), 'RESULT_VARIABLE')
-        reverse = next(member for member in members if member.name == 'reverse')
-        unshift = next(member for member in members if member.name == 'unshift')
-        self.assertEqual((reverse.receiver, reverse.ownership, len(reverse.parameters),
-                          schema.simple_term(reverse.result, 'T')), ('REF', 'owned', 0, 'ARRAY_ELEMENT'))
-        self.assertEqual((unshift.receiver, unshift.ownership, len(unshift.parameters),
-                          schema.simple_term(unshift.parameters[0][1], 'T'),
-                          schema.simple_term(unshift.result, 'T')), ('REF', 'unit', 1, 'ELEMENT', 'UNIT'))
-        resize = next(member for member in members if member.name == 'resize')
-        self.assertEqual((resize.receiver, resize.ownership, len(resize.parameters),
-                          schema.simple_term(resize.parameters[0][1], 'T'),
-                          schema.simple_term(resize.parameters[1][1], 'T'),
-                          schema.simple_term(resize.result, 'T')),
-                         ('REF', 'owned', 2, 'I64', 'ELEMENT', 'ARRAY_ELEMENT'))
-        entries = next(member for member in members if member.name == 'entries')
-        self.assertEqual((entries.receiver, entries.ownership, len(entries.parameters),
-                          entries.operation, schema.simple_term(entries.result, 'T')),
-                         ('READ', 'owned', 0, 'ARRAY_ENTRIES', 'ARRAY_INDEX_ELEMENT'))
-        clear = next(member for member in members if member.name == 'clear')
-        self.assertEqual((clear.receiver, clear.ownership, clear.result), ('REF', 'unit', ('tuple', ())))
-        display = next(member for member in members if member.name == 'toString')
-        self.assertEqual((display.receiver, display.ownership, len(display.parameters),
-                          display.operation, schema.simple_term(display.result, 'T')),
-                         ('READ', 'owned', 0, 'ARRAY_TO_STRING', 'STRING'))
-        with self.assertRaises(ValueError):
-            schema.parse_source(self.source.replace('toString() -> string', 'toString(separator: string) -> string'),
-                                self.prelude)
-        self.assertEqual({m.name for m in members if m.operation == 'NONE'},
-                         {'ptr', 'mutPtr',
-                          'iterator', 'entriesIterator'})
+    def test_equal_types_are_one_row(self):
+        types = schema.TypeRows()
 
-    def test_binary64_owned_text_conversion_contract(self):
-        source = (ROOT / 'stdlib/types/f64.xr').read_text(encoding='utf-8')
-        header, members = schema.parse_source(source, self.prelude)
-        self.assertEqual(header[:3], (13, 'f64', ()))
-        admitted = [m for m in members if m.operation != 'NONE']
-        self.assertEqual({m.name for m in admitted}, {'parse', 'tryParse', 'toString'})
-        member = next(m for m in admitted if m.operation == 'F64_TRY_PARSE')
-        self.assertEqual((member.name, member.operation, member.static, member.lowered,
-                          member.allocation, member.failures, member.ownership),
-                         ('tryParse', 'F64_TRY_PARSE', True, True, 'may_heap', 'allocation,retain,limit', 'owned'))
-        self.assertEqual(schema.simple_term(member.result, ''), 'NULLABLE_F64')
-        for before, after in [
-                ('id=13', 'id=5'), ('class f64', 'struct f64'),
-                ('static tryParse', 'tryParse'), ('tryParse(text: string)', 'tryParse(text: i64)'),
-                ('tryParse(text: string)', 'tryParse(text?: string)'),
-                ('tryParse(text: string)', 'tryParse(text: string, extra: string)'),
-                ('-> f64?', '-> f64'), ('allocation=may_heap', 'allocation=no_heap'),
-                ('failures=allocation,retain,limit', 'failures=none'), ('ownership=owned', 'ownership=unit')]:
+        def number(text, binder=('T', 'E'), own=None):
+            return types.number(schema.TypeParser(text).type(), binder, own)
+        self.assertEqual(number('Array<T>'), number('Array<K>', ('K', 'V')))
+        self.assertEqual(number('Iterator<T>'), number('Iterator<T, Never>'))
+        self.assertEqual(number('()'), number('fn()') - 1)
+        self.assertEqual(len({number('T'), number('T?'), number('Array<T>'), number('Set<T>'), number('(T, E)'),
+                              number('E'), number('T | E'), number('Self'), number('i64'), number('Path')}), 10)
+        own = []
+        self.assertNotEqual(number('U', own=own), number('T'))
+        self.assertEqual(number('fn(acc: U, item: T) -> U', own=own), number('fn(a: U, b: T) -> U', own=own))
+        self.assertNotEqual(number('fn(acc: move U, item: T) -> U', own=own), number('fn(acc: U, item: T) -> U', own=own))
+        self.assertEqual(own, ['U'])
+        self.assertEqual(len(types.rows), len(set(types.rows)))
+        for text in ('Array<T, E>', 'Set<T, E>', 'T<i64>', 'i64<T>', '(T, T, T, T)', 'fn(a: T, b: T, c: T) -> T'):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                number(text)
+
+    def test_a_source_outside_the_grammar_is_rejected(self):
+        accepted = declared('    // @native-operation ARRAY_GET\n    get(index: i64) -> T')
+        self.assertEqual(schema.parse_source(accepted)[1][0].operation, 'ARRAY_GET')
+        for before, after in [('get(', 'get'), ('-> T', '-> '), ('-> T', '-> Array<T'), ('index: i64', 'index: i64, index: T'),
+                              ('get(', 'static ref get('), ('index: i64', 'value@index: i64'), ('index: i64', 'index: move i64'),
+                              ('-> T', '-> T\n    get: i64'), ('-> T', '-> T extra'), ('ARRAY_GET', 'array_get'),
+                              ('// @native-type id=1', ''), ('// @native-type id=1', '// @native-type id=1\n// @native-type id=2'),
+                              ('struct Sample', 'type Sample'), ('\n}\n', '\n'), ('\n}\n', '\n}\nclass Other {\n}\n'),
+                              ('    get(index: i64) -> T\n', '')]:
+            changed = accepted.replace(before, after)
             with self.subTest(after=after), self.assertRaises(ValueError):
-                schema.parse_source(source.replace(before, after), self.prelude)
-        with self.assertRaises(ValueError):
-            schema.parse_source(source.replace('// @lowered', ''), self.prelude)
+                self.assertNotEqual(changed, accepted)
+                schema.parse_source(changed)
 
-
-    def test_array_recipe_shape_permission_and_result_rejections(self):
-        with self.assertRaises(ValueError):
-            schema.array_recipe_contracts('U')
-        cases = [
-            ('map(callback: fn(item: T, index: i64) -> U) -> Array<U>',
-             'map(callback: fn(item: T, index: i64) -> Unknown) -> Array<Unknown>'),
-            ('map(callback: fn(item: T, index: i64) -> U) -> Array<U>',
-             'map(callback: fn(item: T, index: i64) -> T) -> Array<T>'),
-            ('map(callback: fn(item: T, index: i64) -> U) -> Array<U>',
-             'map(callback: fn(item: T, index: i64) -> U) -> Array<T>'),
-            ('filter(callback: fn(item: T, index: i64) -> bool)', 'filter(callback: fn(item: T, index: i64) -> i64)'),
-            ('reduce(callback: fn(acc: move U, item: T) -> U, initial: U) -> U',
-             'reduce(callback: fn(acc: move T, item: T) -> T, initial: T) -> T'),
-            ('reduce(callback: fn(acc: move U, item: T) -> U, initial: U) -> U',
-             'reduce(callback: fn(acc: move U, item: T) -> U, initial: T) -> U'),
-            ('reduce(callback: fn(acc: move U, item: T) -> U, initial: U) -> U',
-             'reduce(callback: fn(acc: U, item: T) -> U, initial: U) -> U'),
-            ('reduce(callback: fn(acc: move U, item: T) -> U, initial: U) -> U',
-             'reduce(initial: U, callback: fn(acc: move U, item: T) -> U) -> U'),
-            ('forEach(callback: fn(item: T, index: i64))', 'forEach(callback: fn(item: T, index: i64) -> T)'),
-            ('find(callback: fn(item: T) -> bool) -> T?', 'find(callback: fn(item: T) -> bool) -> T'),
-            ('findIndex(callback: fn(item: T) -> bool) -> i64', 'findIndex(callback: fn(item: T) -> bool) -> bool'),
-            ('every(callback: fn(item: T) -> bool)', 'every(callback: fn(item: T, index: i64) -> bool)'),
-            ('some(callback: fn(item: T) -> bool)', 'some(callback: fn(item: T) -> U)'),
-            ('contains(value: T)', 'contains(value?: T)'),
-            ('indexOf(value: T)', 'indexOf(...value: T)'),
-            ('join(separator?: string)', 'join(separator: string)'),
-            ('join(separator?: string)', 'join(separator?: T)'),
-            ('ref pop() -> T?', 'pop() -> T?'),
-            ('ref pop() -> T?', 'ref pop() -> T'),
-            ('ref pop() -> T?', 'ref pop() -> T??'),
-            ('ref pop() -> T?', 'ref pop(value: T) -> T?'),
-            ('ref shift() -> T?', 'shift() -> T?'),
-            ('ref shift() -> T?', 'ref shift(value?: T) -> T?'),
-            ('ref shift() -> T?', 'ref shift() -> Unknown?'),
-            ('ref clear()', 'clear()'),
-            ('ref clear()', 'ref clear(value: T)'),
-            ('ref sort(compareFn?: fn(a: T, b: T) -> i64)', 'sort(compareFn?: fn(a: T, b: T) -> i64)'),
-            ('sort(compareFn?: fn(a: T, b: T) -> i64)', 'sort(compareFn: fn(a: T, b: T) -> i64)'),
-            ('sort(compareFn?: fn(a: T, b: T) -> i64)', 'sort(compareFn?: fn(a: T, b: T) -> bool)'),
-            ('ref reverse() -> Array<T>', 'reverse() -> Array<T>'),
-            ('ref reverse() -> Array<T>', 'ref reverse() -> T'),
-            ('ref reverse() -> Array<T>', 'ref reverse() -> Array<Unknown>'),
-            ('ref reverse() -> Array<T>', 'ref reverse(value: T) -> Array<T>'),
-            ('ref unshift(value: T)', 'unshift(value: T)'),
-            ('ref unshift(value: T)', 'ref unshift(value?: T)'),
-            ('ref unshift(value: T)', 'ref unshift(...value: T)'),
-            ('ref unshift(value: T)', 'ref unshift(value: Unknown)'),
-            ('ref unshift(value: T)', 'ref unshift(value: T) -> Array<T>'),
-            ('ref unshift(value: T)', 'ref unshift(value: T, index: i64)'),
-            ('ref resize(length: i64, fill: T) -> Array<T>', 'resize(length: i64, fill: T) -> Array<T>'),
-            ('ref resize(length: i64, fill: T) -> Array<T>', 'ref resize(length: i32, fill: T) -> Array<T>'),
-            ('ref resize(length: i64, fill: T) -> Array<T>', 'ref resize(length: i64, fill?: T) -> Array<T>'),
-            ('ref resize(length: i64, fill: T) -> Array<T>', 'ref resize(length: i64, ...fill: T) -> Array<T>'),
-            ('ref resize(length: i64, fill: T) -> Array<T>', 'ref resize(fill: T, length: i64) -> Array<T>'),
-            ('ref resize(length: i64, fill: T) -> Array<T>', 'ref resize(length: i64, fill: Unknown) -> Array<T>'),
-            ('ref resize(length: i64, fill: T) -> Array<T>', 'ref resize(length: i64, fill: T) -> T'),
-            ('entries() -> Array<(i64, T)>', 'ref entries() -> Array<(i64, T)>'),
-            ('entries() -> Array<(i64, T)>', 'entries(value: T) -> Array<(i64, T)>'),
-            ('entries() -> Array<(i64, T)>', 'entries() -> Array<(i32, T)>'),
-            ('entries() -> Array<(i64, T)>', 'entries() -> Array<(T, i64)>'),
-            ('entries() -> Array<(i64, T)>', 'entries() -> Array<(i64, Unknown)>'),
-            ('entries() -> Array<(i64, T)>', 'entries() -> Array<T>'),
-            ('entries() -> Array<(i64, T)>', 'entries() -> Array<(i64, T?)>'),
-            ('struct Array<T>', 'struct Array<U>'),
-        ]
-        for before, after in cases:
-            with self.subTest(before=before, after=after), self.assertRaises(ValueError):
-                schema.parse_source(self.source.replace(before, after), self.prelude)
-        _, members = schema.parse_source(self.source, self.prelude)
-        for member in members:
-            if member.operation not in schema.array_recipe_contracts('T'):
-                continue
-            declaration = ('ref ' if member.receiver == 'REF' else '') + member.name + member.signature
-            marker = (f'// @native-operation {member.operation} allocation={member.allocation} '
-                      f'failures={member.failures} ownership={member.ownership}')
-            mutations = [
-                (declaration, ('move ' if member.receiver == 'REF' else 'ref ') + member.name + member.signature),
-                (declaration, 'static ' + member.name + member.signature),
-                (marker, marker.replace('allocation=may_heap', 'allocation=no_heap')),
-                (marker, marker.replace(f'failures={member.failures}', 'failures=none')),
-                (marker, marker.replace(f'ownership={member.ownership}',
-                                        'ownership=owned' if member.ownership == 'unit' else 'ownership=unit')),
-                (marker, ''),
-            ]
-            for before, after in mutations:
-                with self.subTest(operation=member.operation, mutation=after), self.assertRaises(ValueError):
-                    schema.parse_source(self.source.replace(before, after), self.prelude)
-
-    def test_string_value_identity_and_full_member_spans(self):
-        source = (ROOT / 'stdlib/types/string.xr').read_text(encoding='utf-8')
-        header, members = schema.parse_source(source, self.prelude)
-        self.assertEqual(header[:3], (2, 'string', ()))
-        self.assertEqual(len(members), 19)
-        rows = source.splitlines()
-        self.assertEqual(rows[header[3] - 1][header[4] - 1:], 'string {')
-        for member in members:
-            self.assertTrue(rows[member.line - 1][member.column - 1:].startswith(member.name))
-        admitted = [m for m in members if m.operation != 'NONE']
-        self.assertEqual({m.name for m in admitted}, {'contains', 'startsWith', 'endsWith', 'indexOf', 'lastIndexOf', 'toString', 'repeat', 'copyBytes', 'replace', 'replaceAll', 'slice', 'fromUtf8', 'fromRune', 'join', 'split', 'runes'})
-        for member in admitted:
-            self.assertEqual(schema.simple_term(member.result, ''), 'I64' if member.name in {'indexOf', 'lastIndexOf'} else 'ARRAY_U8' if member.name=='copyBytes' else 'ARRAY_STRING' if member.name=='split' else 'ITERATOR_RUNE' if member.name=='runes' else 'STRING' if member.name in {'toString','repeat','replace','replaceAll','slice','fromUtf8','fromRune','join'} else 'BOOL')
-            self.assertEqual(member.allocation, 'may_heap' if member.name in {'repeat','copyBytes','replace','replaceAll','slice','fromUtf8','fromRune','join','split','runes'} else 'no_heap')
-            self.assertEqual(member.failures, {'indexOf':'bounds,limit','lastIndexOf':'limit','toString':'retain','repeat':'allocation,retain,limit','copyBytes':'allocation,retain,limit','replace':'allocation,retain,limit','replaceAll':'allocation,retain,limit','slice':'bounds,allocation,retain,limit','fromRune':'allocation,retain,limit','join':'allocation,retain,limit','fromUtf8':'utf8,allocation,retain,limit','split':'allocation,retain,limit','runes':'allocation,retain,limit'}.get(member.name,'none'))
-            self.assertEqual(member.static, member.name in {'fromUtf8', 'fromRune', 'join'})
-            self.assertEqual(member.error, {'fromUtf8':'Utf8Error','split':'StringPatternError',
-                                            'replace':'StringPatternError','replaceAll':'StringPatternError'}.get(member.name,'Never'))
-        self.assertNotIn('xr_native_def_string[]', embed.render(ROOT / 'stdlib/types'))
-        for before, after in [('struct string', 'class string'), ('id=2', 'id=1'),
-                              ('struct string {', 'struct string<T> {'),
-                              ('contains(search: string)', 'contains(search: i64)'),
-                              ('startsWith(search: string)', 'ref startsWith(search: string)'),
-                              ('failures=none', 'failures=allocation'),
-                              ('-> bool', '-> string'),
-                              ('STRING_ENDS_WITH', 'ARRAY_PUSH'),
-                              ('InvalidUtf8', 'InvalidUtf8('),
-                              ('start?: i64', 'start: i64'), ('start?: i64', 'start?: string'),
-                              ('indexOf(search: string', 'indexOf(search?: string'),
-                              ('lastIndexOf(search: string', 'lastIndexOf(search?: string'),
-                              ('failures=bounds,limit', 'failures=none'),
-                              ('repeat(count: i64)', 'repeat(count: u64)'),
-                              ('toString() -> string', 'ref toString() -> string'),
-                              ('STRING_REPEAT allocation=may_heap', 'STRING_REPEAT allocation=no_heap'),
-                              ('slice(start: i64, end?: i64)', 'slice(start: i32, end?: i64)'),
-                              ('slice(start: i64, end?: i64)', 'slice(start: i64, end: i64)'),
-                              ('STRING_SLICE allocation=may_heap', 'STRING_SLICE allocation=no_heap'),
-                              ('STRING_SLICE allocation=may_heap failures=bounds,allocation,retain,limit',
-                               'STRING_SLICE allocation=may_heap failures=allocation,retain,limit'),
-                              ('static fromUtf8', 'fromUtf8'),
-                              ('static fromRune', 'fromRune'),
-                              ('fromRune(value: rune)', 'fromRune(value: u32)'),
-                              ('fromRune(value: rune)', 'fromRune(value?: rune)'),
-                              ('STRING_FROM_RUNE allocation=may_heap', 'STRING_FROM_RUNE allocation=no_heap'),
-                              ('static join', 'join'),
-                              ('join(parts:', 'join(values:'),
-                              ('join(parts: Array<string>', 'join(parts: Array<i64>'),
-                              ('separator?: string', 'separator: string'),
-                              ('separator?: string', 'separator?: i64'),
-                              ('STRING_JOIN allocation=may_heap', 'STRING_JOIN allocation=no_heap'),
-                              ('fromUtf8(bytes: Slice<u8>)', 'fromUtf8(bytes: Slice<i64>)'),
-                              ('throws(Utf8Error)', 'throws(StringPatternError)'),
-                              ('runes() -> Iterator<rune>', 'runes() -> Iterator<i64>'),
-                              ('split(separator: string)', 'split(separator: i64)'),
-                              ('split(separator: string) throws(StringPatternError)',
-                               'split(separator: string) throws(Utf8Error)'),
-                              ('replace(search: string, replacement: string) throws(StringPatternError)',
-                               'replace(search: string, replacement: string)'),
-                              ('replaceAll(search: string, replacement: string) throws(StringPatternError)',
-                               'replaceAll(search: string, replacement: string) throws(Utf8Error)')]:
-            with self.subTest(before=before), self.assertRaises(ValueError):
-                schema.parse_source(source.replace(before, after), self.prelude)
-
-    def test_reject_class_or_unregistered_type(self):
-        for source, prelude in ((self.source.replace('struct Array', 'class Array'), self.prelude),
-                                (self.source.replace('struct Array', 'struct Set'), self.prelude),
-                                (self.source.replace('id=1', 'id=2'), self.prelude),
-                                (self.source, self.prelude.replace('("Array",', '("Other",'))):
-            with self.assertRaises(ValueError):
-                schema.parse_source(source, prelude)
-
-    def test_reject_wrong_admitted_signatures_and_contracts(self):
-        cases = [('get(index: i64)', 'get(index: i32)'),
-                 ('ref set(index:', 'set(index:'),
-                 ('push(value: T) -> ()', 'push(value: U) -> ()'),
-                 ('get(index: i64) -> T', 'get(index: i64) -> i64'),
-                 ('ARRAY_SET allocation=may_heap', 'ARRAY_SET allocation=no_heap'),
-                 ('ARRAY_GET allocation=may_heap', 'ARRAY_GET allocation=no_heap'),
-                 ('failures=bounds,allocation,retain,limit', 'failures=bounds,retain,limit'),
-                 ('ownership=owned', 'ownership=unit')]
-        for before, after in cases:
-            with self.subTest(before=before), self.assertRaises(ValueError):
-                schema.parse_source(self.source.replace(before, after), self.prelude)
-
-    def test_unused_rows_still_require_valid_syntax_and_unique_names(self):
-        for before, after in [('iterator() -> Iterator<T>', 'iterator() -> Iterator<T'),
-                              ('capacity: i64', 'get(index: i64) -> T'),
-                              ('map(callback:', 'map(value@callback:')]:
-            with self.subTest(before=before), self.assertRaises(ValueError):
-                schema.parse_source(self.source.replace(before, after), self.prelude)
-
-    def test_reject_missing_duplicate_and_trailing_identity(self):
-        for source in (self.source.replace('ARRAY_PUSH', 'UNKNOWN_OP'),
-                       self.source.replace('ARRAY_SET', 'ARRAY_GET'),
-                       self.source + '\nclass Imposter {}\n',
-                       self.source.replace('// @native-type id=1', '')):
-            with self.assertRaises(ValueError):
-                schema.parse_source(source, self.prelude)
+    def test_an_enum_above_the_type_is_not_part_of_it(self):
+        header, members = schema.parse_source('enum Error {\n    Bad,\n}\n' + declared('    size: i64'))
+        self.assertEqual((header[1], [member.name for member in members]), ('Sample', ['size']))
 
     def test_legacy_embedding_preserves_unchanged_outputs(self):
         with tempfile.TemporaryDirectory(prefix='xray-native-embedding-') as directory:
@@ -406,23 +168,6 @@ class NativeDeclarations(unittest.TestCase):
                 source.write_text(original.replace(old, new, 1), encoding='utf-8')
                 with self.assertRaises(ValueError):
                     schema.render_iterator_identity(root)
-
-    def test_retired_native_declaration_identity_cannot_be_reintroduced(self):
-        retired = """// @native-type id=16
-class StringBuilder {
-    // @native-operation STRING_BUILDER_APPEND allocation=may_heap failures=allocation,retain,limit ownership=owned
-    append(value: string | rune | i64 | f64 | bool | null) -> StringBuilder
-    // @native-operation STRING_BUILDER_TO_STRING allocation=no_heap failures=retain,limit ownership=owned
-    toString() -> string
-    // @native-operation STRING_BUILDER_CLEAR allocation=no_heap failures=retain,limit ownership=owned
-    clear() -> StringBuilder
-}
-"""
-        forged_binding = '\nXR_BUILTIN_PRELUDE_TYPE("StringBuilder", 0, XR_TINSTANCE, SIMPLE)\n'
-        for prelude in (self.prelude, self.prelude + forged_binding):
-            with self.subTest(forged_binding=prelude != self.prelude):
-                with self.assertRaises(ValueError):
-                    schema.parse_source(retired, prelude)
 
     def test_projection_omits_retired_class_and_keeps_range(self):
         outputs = schema.render(ROOT)
@@ -486,38 +231,6 @@ class StringBuilder {
                 else:
                     self.assertNotEqual(target.stat().st_mtime_ns, expected[relative][1], relative)
 
-    def test_scalar_complete_contracts_and_fail_closed_mutations(self):
-        for stem, identity, total, admitted in [('f64',13,4,3),('bool',14,3,3),('rune',15,6,6)]:
-            source = (ROOT / 'stdlib/types' / (stem+'.xr')).read_text(encoding='utf-8')
-            header, members = schema.parse_source(source, self.prelude)
-            self.assertEqual((identity,stem,()),header[:3])
-            self.assertEqual(total,len(members))
-            self.assertEqual(admitted,len([m for m in members if m.operation!='NONE']))
-            self.assertNotIn('xr_native_def_'+stem,embed.render(ROOT / 'stdlib/types'))
-        bad = [
-            ('f64','FLOAT_TO_STRING allocation=may_heap','FLOAT_TO_STRING allocation=no_heap'),
-            ('f64','FLOAT_TO_STRING','UNKNOWN_OPERATION'),
-            ('bool','toString() -> string','toString() -> bool'),
-            ('f64',' throws(NumberParseError)',''),
-            ('bool','throws(NumberParseError)','throws(Utf8Error)'),
-            ('rune','toUInt32() -> u32','toUInt32() -> i64'),
-            ('rune','toString() -> string','ref toString() -> string'),
-            ('rune','isWhitespace() -> bool','isWhitespace() -> i64'),
-            ('rune','isLetter() -> bool','isLetter() -> i64'),
-            ('rune','isNumber() -> bool','isNumber() -> i64'),
-            ('rune','isAlphanumeric() -> bool','isAlphanumeric() -> i64'),
-            ('rune','RUNE_IS_NUMBER allocation=no_heap','RUNE_IS_NUMBER allocation=may_heap'),
-            ('rune','RUNE_IS_ALPHANUMERIC allocation=no_heap','RUNE_IS_ALPHANUMERIC allocation=may_heap'),
-            ('rune','RUNE_IS_LETTER allocation=no_heap','RUNE_IS_LETTER allocation=may_heap'),
-            ('rune','RUNE_IS_WHITESPACE allocation=no_heap','RUNE_IS_WHITESPACE allocation=may_heap'),
-        ]
-        for stem, before, after in bad:
-            source=(ROOT / 'stdlib/types' / (stem+'.xr')).read_text(encoding='utf-8')
-            self.assertIn(before,source)
-            with self.subTest(stem=stem,before=before), self.assertRaises(ValueError):
-                schema.parse_source(source.replace(before,after),self.prelude)
-
-
     def test_channel_identity_covers_complete_source_with_exact_execution_recipes(self):
         with tempfile.TemporaryDirectory(prefix='xray-channel-identity-') as directory:
             root = Path(directory)
@@ -544,7 +257,6 @@ class StringBuilder {
                 self.assertEqual(len(rows), 1)
                 operation = 'CHANNEL_SEND_TIMEOUT' if member == 'sendTimeout' else 'CHANNEL_RECV_TIMEOUT'
                 self.assertIn('XR_NATIVE_OPERATION_' + operation, rows[0])
-                self.assertIn('allocation,retain,limit,numeric_range,host', rows[0])
             for before, after in [('send(value: T)', 'send(value: i64)'),
                                   ('sendTimeout(value: T, timeout: i64)', 'sendTimeout(value: T, timeout: i32)'),
                                   ('recvTimeout(timeout: i64)', 'recvTimeout()'),

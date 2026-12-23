@@ -315,13 +315,8 @@ static bool source_task_member_reference(SourceContext *ctx,AstNode *node,
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Task member identity is not admitted");
     uint32_t slot=member->id-1;
     if (!ctx->task_members[slot]) {
-        XrXirType result=XR_XIR_UNIT;
-        if (member->result!=XR_NATIVE_TERM_UNIT) {
-            if (!source_task_result_type(ctx,(XrXirType)XR_XIR_TYPE_PARAMETER_BASE,
-                (XrXirType)(XR_XIR_TYPE_PARAMETER_BASE+1),&result)) return false;
-            if (member->result==XR_NATIVE_TERM_NULLABLE_TASK_RESULT &&
-                !source_nullable_type(ctx,result,&result)) return false;
-        }
+        XrXirSourceType result;
+        if (!source_native_shape(ctx,ctx->task_declaration,member->result,&result)) return false;
         SourceName symbol={0};symbol.name=source_owned_text(ctx,member->name);
         if (!symbol.name || !source_query_declare(ctx,&symbol,XR_XIR_SOURCE_MEMBER,ctx->task_declaration,
             (XrXirSourceRange){ctx->task_module,(int)member->line,(int)member->column,
@@ -331,7 +326,7 @@ static bool source_task_member_reference(SourceContext *ctx,AstNode *node,
         if (!signature) return false;
         XrXirSourceDeclaration *record=(XrXirSourceDeclaration *)&ctx->query.declarations[symbol.declaration-1];
         record->native_identity=member->id;record->signature=signature;
-        record->type=(XrXirSourceType){result,member->result==XR_NATIVE_TERM_UNIT?0:ctx->task_declaration,true};
+        record->type=result;
         record->exported=true;record->mutable=true;
         record->generic_parent=ctx->task_declaration;record->generic_parent_count=2;
     }
@@ -343,7 +338,7 @@ static bool source_task_member_call(SourceContext *ctx,AstNode *node,SourceValue
     if (!source_native_task_declaration(ctx)) return false;
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_TASK);
     const XrNativeMemberDeclaration *member=source_native_member(ctx,native,callee->as.member_access.name);
-    if (!member || !member->is_public || !member->is_method || member->is_static || !member->lowered ||
+    if (!member || !member->is_public || !member->is_method || member->is_static ||
         member->receiver!=XR_NATIVE_RECEIVER_REF ||
         (member->operation!=XR_NATIVE_OPERATION_TASK_CANCEL && member->operation!=XR_NATIVE_OPERATION_TASK_POLL &&
          member->operation!=XR_NATIVE_OPERATION_TASK_AWAIT_RESULT) || member->parameter_count ||
@@ -357,22 +352,15 @@ static bool source_task_member_call(SourceContext *ctx,AstNode *node,SourceValue
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task member requires a mutable Task binding");
     XrXirType element=shape->element,error=shape->result;
     if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_READ,type,{cell.id,0},{0},0,{0}},&task)) return false;
-    if (member->operation==XR_NATIVE_OPERATION_TASK_CANCEL) {
-        if (member->result!=XR_NATIVE_TERM_UNIT)
-            return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Task cancellation result identity is invalid");
+    if (member->operation==XR_NATIVE_OPERATION_TASK_CANCEL)
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_TASK_CANCEL,XR_XIR_UNIT,{task.id,0},{0},0,{0}},value) &&
             source_task_member_reference(ctx,callee,member);
-    }
     XrXirType result=XR_XIR_UNIT;
     if (!source_task_result_type(ctx,element,error,&result)) return false;
     if (member->operation==XR_NATIVE_OPERATION_TASK_POLL) {
-        if (member->result!=XR_NATIVE_TERM_NULLABLE_TASK_RESULT)
-            return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Task poll result identity is invalid");
         if (!source_nullable_type(ctx,result,&result) ||
             !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_TASK_POLL,result,{task.id,0},{0},0,{0}},value)) return false;
     } else {
-        if (member->result!=XR_NATIVE_TERM_TASK_RESULT)
-            return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Task outcome result identity is invalid");
         SourceFunction *body=&ctx->bodies[ctx->function];
         if (!body->block_count && !begin_block(ctx)) return false;
         uint32_t origin=body->count,next=body->block_count;

@@ -41,21 +41,20 @@ typedef struct SourceDecimalConversion {
     XrXirType scalar;
     XrNativeDeclarationId native;
     XrNativeOperation parse, try_parse;
-    XrNativeTypeTerm value, nullable;
     XrXirOp operation;
     const char *helper, *signature, *contract;
 } SourceDecimalConversion;
 static const SourceDecimalConversion source_decimal_conversions[] = {
     {XR_XIR_I64, XR_NATIVE_DECLARATION_INTEGER, XR_NATIVE_OPERATION_I64_PARSE, XR_NATIVE_OPERATION_I64_TRY_PARSE,
-        XR_NATIVE_TERM_I64, XR_NATIVE_TERM_NULLABLE_I64, XR_XIR_I64_TRY_PARSE, "$i64_parse%u",
+        XR_XIR_I64_TRY_PARSE, "$i64_parse%u",
         "(text: string) throws(NumberParseError) -> i64",
         "integer text conversion requires its exact owned static contract"},
     {XR_XIR_F64, XR_NATIVE_DECLARATION_FLOAT, XR_NATIVE_OPERATION_F64_PARSE, XR_NATIVE_OPERATION_F64_TRY_PARSE,
-        XR_NATIVE_TERM_F64, XR_NATIVE_TERM_NULLABLE_F64, XR_XIR_F64_TRY_PARSE, "$f64_parse%u",
+        XR_XIR_F64_TRY_PARSE, "$f64_parse%u",
         "(text: string) throws(NumberParseError) -> f64",
         "binary64 text conversion requires its exact owned static contract"},
     {XR_XIR_BOOL, XR_NATIVE_DECLARATION_BOOLEAN, XR_NATIVE_OPERATION_BOOL_PARSE, XR_NATIVE_OPERATION_BOOL_TRY_PARSE,
-        XR_NATIVE_TERM_BOOL, XR_NATIVE_TERM_NULLABLE_BOOL, XR_XIR_BOOL_TRY_PARSE, "$bool_parse%u",
+        XR_XIR_BOOL_TRY_PARSE, "$bool_parse%u",
         "(text: string) throws(NumberParseError) -> bool",
         "boolean text conversion requires its exact owned static contract"},
 };
@@ -124,12 +123,7 @@ static bool source_decimal_static_call(SourceContext *ctx, AstNode *node, XrXirT
     if (!query->declaration && !source_native_admit(ctx,native)) return false;
     const XrNativeMemberDeclaration *member = source_native_member(ctx, native, call->callee->as.member_access.name);
     bool throws = member && member->operation == conversion->parse;
-    if (!member || (!throws && member->operation != conversion->try_parse) || !member->is_public || !member->is_static ||
-        !member->is_method || !member->lowered || member->receiver != XR_NATIVE_RECEIVER_READ ||
-        member->parameter_count != 1 || member->parameters[0].type != XR_NATIVE_TERM_STRING ||
-        member->parameters[0].optional || member->parameters[0].variadic ||
-        member->result != (throws ? conversion->value : conversion->nullable) ||
-        member->allocation != XR_NATIVE_ALLOCATION_MAY_HEAP || member->ownership != XR_NATIVE_RESULT_OWNERSHIP_OWNED ||
+    if (!member || (!throws && member->operation != conversion->try_parse) ||
         call->arg_count != 1 || !call->arguments || call->type_arg_count || call->default_arg_count ||
         (call->arg_accesses && call->arg_accesses[0] != XR_CALL_ARG_PLAIN))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, conversion->contract);

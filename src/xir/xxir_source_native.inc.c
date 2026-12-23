@@ -108,6 +108,56 @@ static bool source_array_element_type(SourceContext *ctx, XrXirType element, XrX
         return source_fail(ctx, NULL, status, "Array element must be a copyable storable type in this declaration");
     return source_intern_type(ctx, (XrXirTypeNode) {XR_XIR_TYPE_ARRAY, element, NULL, 0, XR_XIR_UNIT, 0, 0, {0}}, type);
 }
+static SourceName *source_prelude_name(SourceContext *ctx,const char *name);
+/* The type that a native declaration writes, in the parameters of its own
+ * receiver. The receiver of an integer method stands for i64, which is the
+ * type that declares it; each call records its own. */
+static bool source_native_shape_type(SourceContext *ctx, uint32_t shape, XrXirType *type) {
+    const XrNativeShape *row = xr_native_shape(shape);
+    XrXirCallableParameter *fields = NULL;
+    XrXirType parts[XR_NATIVE_SHAPE_PARTS] = {0};
+    if (ctx->depth >= 128) return source_fail(ctx, NULL, XR_XIR_BUDGET, "source type depth exhausted");
+    ++ctx->depth;
+    for (uint32_t p = 0; p < row->count; ++p)
+        if (!source_native_shape_type(ctx, row->parts[p], &parts[p])) { --ctx->depth; return false; }
+    --ctx->depth;
+    switch (row->kind) {
+    case XR_NATIVE_SHAPE_UNIT: *type = XR_XIR_UNIT; return true;
+    case XR_NATIVE_SHAPE_NEVER: *type = XR_XIR_NEVER; return true;
+    case XR_NATIVE_SHAPE_BOOL: *type = XR_XIR_BOOL; return true;
+    case XR_NATIVE_SHAPE_SELF: case XR_NATIVE_SHAPE_I64: *type = XR_XIR_I64; return true;
+    case XR_NATIVE_SHAPE_U8: *type = XR_XIR_U8; return true;
+    case XR_NATIVE_SHAPE_U32: *type = XR_XIR_U32; return true;
+    case XR_NATIVE_SHAPE_F64: *type = XR_XIR_F64; return true;
+    case XR_NATIVE_SHAPE_RUNE: *type = XR_XIR_RUNE; return true;
+    case XR_NATIVE_SHAPE_STRING: *type = XR_XIR_STRING; return true;
+    case XR_NATIVE_SHAPE_PARAMETER: *type = (XrXirType)(XR_XIR_TYPE_PARAMETER_BASE + row->detail); return true;
+    case XR_NATIVE_SHAPE_NULLABLE: return source_nullable_type(ctx, parts[0], type);
+    case XR_NATIVE_SHAPE_TUPLE:
+        fields = source_alloc(ctx, row->count, sizeof(*fields));
+        if (!fields) return false;
+        for (uint32_t p = 0; p < row->count; ++p) fields[p].type = parts[p];
+        return source_hir_tuple_type(ctx, fields, row->count, type);
+    case XR_NATIVE_SHAPE_NAMED: {
+        SourceName *symbol = source_prelude_name(ctx, row->name);
+        if (!symbol || symbol->kind != SOURCE_NOMINAL)
+            return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "native declaration names a type outside this module's authority");
+        if (!row->count) { *type = symbol->type; return true; }
+        XrXirType *arguments = source_alloc(ctx, row->count, sizeof(*arguments));
+        if (!arguments) return false;
+        for (uint32_t p = 0; p < row->count; ++p) arguments[p] = parts[p];
+        return source_intern_type(ctx, (XrXirTypeNode){.kind = XR_XIR_TYPE_NOMINAL,
+            .nominal = {symbol->index, arguments, row->count, NULL, 0}}, type);
+    }
+    default: return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "native declaration has a type that a query cannot show");
+    }
+}
+static bool source_native_shape(SourceContext *ctx, uint32_t parent, uint32_t shape, XrXirSourceType *output) {
+    XrXirType type = XR_XIR_UNIT;
+    if (!source_native_shape_type(ctx, shape, &type)) return false;
+    *output = (XrXirSourceType){type, xr_xir_type_span(&ctx->types, type) ? parent : 0, true};
+    return true;
+}
 static bool source_native_type_shadowed(SourceContext *ctx, const char *name) {
     if (find_name(ctx, ctx->locals, name) || find_name(ctx, ctx->names[ctx->module], name) ||
         source_history_name(ctx,name)) return true;

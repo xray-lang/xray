@@ -19,7 +19,7 @@ static bool source_timeout_read_argument(SourceContext *ctx,AstNode *site,AstNod
 static bool source_task_timeout_call(SourceContext *ctx,AstNode *node,
     const XrNativeMemberDeclaration *member,SourceValue *output) {
     CallExprNode *call=&node->as.call_expr;
-    if(!member->is_public||!member->is_static||!member->is_method||!member->lowered||
+    if(!member->is_public||!member->is_static||!member->is_method||
         member->operation!=XR_NATIVE_OPERATION_TASK_TIMEOUT||member->parameter_count!=2||
         call->arg_count!=2||!call->arguments||call->type_arg_count||call->default_arg_count||
         (call->arg_accesses&&(call->arg_accesses[0]!=XR_CALL_ARG_PLAIN||call->arg_accesses[1]!=XR_CALL_ARG_PLAIN)))

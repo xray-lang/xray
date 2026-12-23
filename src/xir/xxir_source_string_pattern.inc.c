@@ -85,24 +85,17 @@ static bool source_string_pattern_body(SourceContext *ctx,const SourceTextHelper
 }
 static bool source_string_pattern_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
     const XrNativeMemberDeclaration *member,SourceValue *output) {
-    const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING);
     const CallExprNode *call=&node->as.call_expr;
     const SourceStringPattern *pattern=NULL;
     for(uint32_t p=0;p<SOURCE_STRING_PATTERNS;++p)
         if(source_string_patterns[p].operation==member->operation)pattern=source_string_patterns+p;
     uint32_t count=pattern?pattern->parameters-1:0;
-    if(!pattern || receiver.type!=XR_XIR_STRING || !native || member!=xr_native_declaration_member(native,pattern->name) ||
-        !member->is_public || !member->is_method || member->is_static || member->receiver!=XR_NATIVE_RECEIVER_READ ||
-        member->result!=pattern->result || member->allocation!=XR_NATIVE_ALLOCATION_MAY_HEAP ||
-        member->ownership!=XR_NATIVE_RESULT_OWNERSHIP_OWNED ||
-        !member->failures || strcmp(member->failures,"allocation,retain,limit") ||
-        member->parameter_count!=count || !member->parameters || call->arg_count!=(int)count || !call->arguments ||
+    if(!pattern || receiver.type!=XR_XIR_STRING || member->parameter_count!=count || call->arg_count!=(int)count || !call->arguments ||
         call->type_arg_count || call->default_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a String pattern operation requires its declared arguments");
     SourceValue arguments[3]={receiver};
     for(uint32_t p=0;p<count;++p) {
-        if(member->parameters[p].type!=XR_NATIVE_TERM_STRING || member->parameters[p].optional ||
-            member->parameters[p].variadic || (call->arg_accesses && call->arg_accesses[p]!=XR_CALL_ARG_PLAIN))
+        if(call->arg_accesses && call->arg_accesses[p]!=XR_CALL_ARG_PLAIN)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a String pattern operation requires ordinary READ String arguments");
         if(!source_plan_expression(ctx,call->arguments[p],(SourceExpectedType){true,XR_XIR_STRING,false,false},arguments+p+1))return false;
         if(arguments[p+1].type!=XR_XIR_STRING)
@@ -113,7 +106,7 @@ static bool source_string_pattern_call(SourceContext *ctx,AstNode *node,SourceVa
         ctx->nominals.declarations[error->index].native.native_id)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"a String pattern operation lost its canonical error declaration");
     XrXirType error_type=error->type,result=XR_XIR_STRING;uint32_t target;
-    if((pattern->result==XR_NATIVE_TERM_ARRAY_STRING &&
+    if((xr_native_shape_is(member->result,XR_NATIVE_SHAPE_ARRAY) &&
             !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_STRING},&result)) ||
         !source_text_helper(ctx,node,&(SourceTextHelper){
             .producers=&ctx->string_pattern_producers[pattern-source_string_patterns],

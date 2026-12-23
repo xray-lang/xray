@@ -185,7 +185,7 @@ static bool source_prelude_scan(AstNode *node,void *pointer) {
         if (callee && callee->type==AST_MEMBER_ACCESS) {
             const XrNativeTypeDeclaration *task=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_TASK);
             const XrNativeMemberDeclaration *member=source_native_member(scan->ctx,task,callee->as.member_access.name);
-            if (member && (member->result==XR_NATIVE_TERM_TASK_RESULT || member->result==XR_NATIVE_TERM_NULLABLE_TASK_RESULT))
+            if (member && (member->operation==XR_NATIVE_OPERATION_TASK_AWAIT_RESULT || member->operation==XR_NATIVE_OPERATION_TASK_POLL))
                 scan->needed=true;
         }
     }

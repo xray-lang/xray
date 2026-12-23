@@ -14,10 +14,10 @@ static bool source_native_query_types(SourceContext *ctx) {
         if(!((ctx)->diagnostic.status == XR_XIR_OK))return false;
         const XrNativeMemberDeclaration *member=&native->members[m];
         if(!member->operation||!ctx->array_members[member->operation])continue;
-        needed|=member->result==XR_NATIVE_TERM_ARRAY_ELEMENT;
+        needed|=xr_native_shape_of(member->result,XR_NATIVE_SHAPE_ARRAY,0);
         for(uint32_t p=0;p<member->parameter_count;++p) {
             if(!((ctx)->diagnostic.status == XR_XIR_OK))return false;
-            needed|=member->parameters[p].type==XR_NATIVE_TERM_ARRAY_ELEMENT;
+            needed|=xr_native_shape_of(member->parameters[p].type,XR_NATIVE_SHAPE_ARRAY,0);
         }
     }
     if(!needed)return true;
@@ -46,14 +46,14 @@ static bool source_native_query_types(SourceContext *ctx) {
         if(!member->operation||!ctx->array_members[member->operation])continue;
         uint32_t id=ctx->array_members[member->operation];
         XrXirSourceDeclaration *declaration=(XrXirSourceDeclaration *)&ctx->query.declarations[id-1];
-        if(member->result==XR_NATIVE_TERM_ARRAY_ELEMENT)declaration->type=array;
+        if(xr_native_shape_of(member->result,XR_NATIVE_SHAPE_ARRAY,0))declaration->type=array;
         uint32_t parameter=0;
         for(uint32_t i=0;i<ctx->query.declaration_count;++i) {
             if(!((ctx)->diagnostic.status == XR_XIR_OK))return false;
             XrXirSourceDeclaration *child=(XrXirSourceDeclaration *)&ctx->query.declarations[i];
             if(child->kind!=XR_XIR_SOURCE_PARAMETER||child->parent!=id)continue;
             if(parameter>=member->parameter_count)return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"native query parameter identity diverged");
-            if(member->parameters[parameter].type==XR_NATIVE_TERM_ARRAY_ELEMENT) {
+            if(xr_native_shape_of(member->parameters[parameter].type,XR_NATIVE_SHAPE_ARRAY,0)) {
                 ((XrXirSourceType *)declaration->parameters)[parameter]=array;child->type=array;
             }
             ++parameter;

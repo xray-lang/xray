@@ -86,21 +86,6 @@ static bool source_channel_send_type(SourceContext *ctx,XrXirType *type) {
         return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"Channel result requires the governed SendResult declaration");
     *type=symbol->type;return true;
 }
-static XrXirSourceType source_channel_schema_type(SourceContext *ctx, uint32_t parent, XrNativeTypeTerm term) {
-    XrXirType type=XR_XIR_UNIT;
-    if (term==XR_NATIVE_TERM_ELEMENT)
-        return (XrXirSourceType){(XrXirType)XR_XIR_TYPE_PARAMETER_BASE,parent,true};
-    if (term==XR_NATIVE_TERM_RECV_ELEMENT) {
-        if (!source_channel_recv_type(ctx,(XrXirType)XR_XIR_TYPE_PARAMETER_BASE,&type)) return (XrXirSourceType){0};
-        return (XrXirSourceType){type,parent,true};
-    }
-    if (term==XR_NATIVE_TERM_SEND_RESULT) {
-        if (!source_channel_send_type(ctx,&type)) return (XrXirSourceType){0};
-        return (XrXirSourceType){type,0,true};
-    }
-    type=term==XR_NATIVE_TERM_I64 ? XR_XIR_I64 : term==XR_NATIVE_TERM_BOOL ? XR_XIR_BOOL : XR_XIR_UNIT;
-    return (XrXirSourceType){type,0,term==XR_NATIVE_TERM_I64 || term==XR_NATIVE_TERM_BOOL || term==XR_NATIVE_TERM_UNIT};
-}
 static bool source_channel_member_reference(SourceContext *ctx,AstNode *node, XrXirType type,
     const XrNativeMemberDeclaration *member) {
     SourceChannelDeclaration *owner = xr_xir_type_is_sender(&ctx->types, type) ? &ctx->sender : &ctx->receiver;
@@ -116,11 +101,10 @@ static bool source_channel_member_reference(SourceContext *ctx,AstNode *node, Xr
         XrXirSourceType *parameters=member->parameter_count ? source_alloc(ctx,member->parameter_count,sizeof(*parameters)) : NULL;
         if (member->parameter_count && !parameters) return false;
         for (uint32_t p=0;p<member->parameter_count;++p) {
-            parameters[p]=source_channel_schema_type(ctx,owner->declaration,member->parameters[p].type);
-            if (!parameters[p].known) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel parameter schema is not admitted");
+            if (!source_native_shape(ctx,owner->declaration,member->parameters[p].type,&parameters[p])) return false;
         }
-        XrXirSourceType result=source_channel_schema_type(ctx,owner->declaration,member->result);
-        if (!result.known) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel result schema is not admitted");
+        XrXirSourceType result;
+        if (!source_native_shape(ctx,owner->declaration,member->result,&result)) return false;
         XrXirSourceDeclaration *record=(XrXirSourceDeclaration *)&ctx->query.declarations[symbol.declaration-1];
         record->native_identity=member->id;record->signature=source_owned_text(ctx,member->signature);
         if (!record->signature) return false;
@@ -135,7 +119,7 @@ static bool source_channel_member_reference(SourceContext *ctx,AstNode *node, Xr
 static bool source_channel_try_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
     const XrNativeMemberDeclaration *member,SourceValue *value) {
     CallExprNode *call=&node->as.call_expr;bool send=member->operation==XR_NATIVE_OPERATION_CHANNEL_TRY_SEND;
-    if (!member->lowered || !member->is_public || !member->is_method || member->is_static ||
+    if (!member->is_public || !member->is_method || member->is_static ||
         call->arg_count!=(send ? 1 : 0) || call->type_arg_count || call->default_arg_count ||
         (send && (!call->arguments || (call->arg_accesses && call->arg_accesses[0]!=XR_CALL_ARG_PLAIN))))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel operation requires its exact ordinary value arguments");
@@ -178,7 +162,7 @@ static bool source_channel_member(SourceContext *ctx,AstNode *node,SourceValue r
     if (member->operation==XR_NATIVE_OPERATION_CHANNEL_CAPACITY) { operation=XR_XIR_CHANNEL_CAPACITY;type=XR_XIR_I64; }
     else if (member->operation==XR_NATIVE_OPERATION_CHANNEL_IS_CLOSED) { operation=XR_XIR_CHANNEL_IS_CLOSED;type=XR_XIR_BOOL; }
     else if (member->operation==XR_NATIVE_OPERATION_CHANNEL_CLOSE) operation=XR_XIR_CHANNEL_CLOSE;
-    if (!member->lowered || !member->is_public || member->is_static || operation==XR_XIR_INVALID)
+    if (!member->is_public || member->is_static || operation==XR_XIR_INVALID)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel member has no admitted operation contract");
     if (method && (node->as.call_expr.arg_count || node->as.call_expr.type_arg_count || node->as.call_expr.default_arg_count))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"channel endpoint method accepts no arguments");

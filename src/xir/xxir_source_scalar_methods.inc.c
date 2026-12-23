@@ -39,12 +39,8 @@ static bool source_scalar_call(SourceContext *ctx,AstNode *node,SourceValue rece
             {XR_NATIVE_OPERATION_RUNE_IS_ALPHANUMERIC,XR_XIR_RUNE_IS_ALPHANUMERIC},
             {XR_NATIVE_OPERATION_RUNE_IS_WHITESPACE,XR_XIR_RUNE_IS_WHITESPACE}
         };
-        uint32_t index=member->id-3u;
-        if (receiver.type!=XR_XIR_RUNE || native->id!=XR_NATIVE_DECLARATION_RUNE ||
-            index>=sizeof(predicates)/sizeof(predicates[0]) || predicates[index].operation!=member->operation ||
-            member->result!=XR_NATIVE_TERM_BOOL || member->allocation!=XR_NATIVE_ALLOCATION_NO_HEAP ||
-            member->ownership!=XR_NATIVE_RESULT_OWNERSHIP_OWNED || strcmp(member->failures,"none"))
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Rune predicate requires its exact ordinary declaration");
+        uint32_t index=0;
+        while (predicates[index].operation!=member->operation) ++index;
         return source_recipe_record(ctx,(XrXirInstruction){predicates[index].op,XR_XIR_BOOL,
             {receiver.id,0},{0},0,{0}},value);
     }
@@ -80,6 +76,6 @@ static bool source_scalar_ground_result(SourceContext *ctx,AstNode *node,
     const XrNativeMemberDeclaration *member=source_native_member(ctx,native,node->as.call_expr.callee->as.member_access.name);
     if (!member || member->operation==XR_NATIVE_OPERATION_NONE || member->is_static || !member->is_method) return true;
     XrXirType type;
-    if (!source_primitive_query_type(ctx,member->result,&type)) return false;
+    if (!source_native_shape_type(ctx,member->result,&type)) return false;
     *output=(SourceExpectedType){true,type,false,false};return true;
 }

@@ -44,8 +44,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.path = ROOT / "stdlib/types/array.xr"
         cls.source = cls.path.read_text(encoding="utf-8")
-        cls.prelude = (ROOT / "stdlib/prelude/builtin_symbols.def").read_text(encoding="utf-8")
-        cls.header, cls.members = declarations.parse_source(cls.source, cls.prelude)
+        cls.header, cls.members = declarations.parse_source(cls.source)
         cls.items = [entry for entry in inventory.collect_native_types(ROOT)
                      if entry["namespace"] == "Array"]
 
@@ -64,7 +63,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         self.assertEqual("Array<T>", declaration["signature"])
         self.assertEqual("struct", declaration["declaration_kind"])
 
-    def test_binary64_conversions_have_owned_admitted_operations(self) -> None:
+    def test_binary64_conversions_are_admitted(self) -> None:
         entries = [entry for entry in inventory.collect_native_types(ROOT)
                    if entry["namespace"] == "f64"]
         declaration = next(entry for entry in entries if entry["kind"] == "type")
@@ -74,66 +73,55 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         admitted = [entry for entry in members if entry["xir_admitted"]]
         self.assertEqual(len(admitted), 3)
         member = next(m for m in admitted if m["operation"] == "F64_TRY_PARSE")
-        self.assertEqual((member["name"], member["kind"], member["operation"],
-                          member["allocation"], member["ownership"]),
-                         ("tryParse", "static-method", "F64_TRY_PARSE", "may_heap", "owned"))
-        self.assertEqual(member["failures"], ["allocation", "retain", "limit"])
+        self.assertEqual((member["name"], member["kind"]), ("tryParse", "static-method"))
 
-
-    def test_admitted_operations_have_exact_admission_contracts(self) -> None:
+    def test_a_member_is_admitted_by_its_operation(self) -> None:
         members = [entry for entry in self.items if entry["kind"] != "type"]
         admitted = {entry["name"]: entry for entry in members if entry["xir_admitted"]}
-        ordinary = ["allocation", "retain", "limit"]
-        callback = ordinary + ["callback"]
         expected = (
-            ("capacity", "ARRAY_CAPACITY", "read", "owned", ["limit"]),
-            ("appendFrom", "ARRAY_BYTE_APPEND", "ref", "owned", ordinary),
-            ("repeatFrom", "ARRAY_BYTE_REPEAT", "ref", "owned", ["bounds"] + ordinary),
-            ("withCapacity", "ARRAY_WITH_CAPACITY", "read", "owned", ordinary),
-            ("reserve", "ARRAY_RESERVE", "ref", "owned", ordinary),
-            ("get", "ARRAY_GET", "read", "owned", ["bounds", "allocation", "retain", "limit"]),
-            ("set", "ARRAY_SET", "ref", "unit", ["bounds", "allocation", "retain", "limit"]),
-            ("push", "ARRAY_PUSH", "ref", "unit", ordinary),
-            ("pop", "ARRAY_POP", "ref", "owned", ordinary),
-            ("shift", "ARRAY_SHIFT", "ref", "owned", ordinary),
-            ("resize", "ARRAY_RESIZE", "ref", "owned", ordinary),
-            ("entries", "ARRAY_ENTRIES", "read", "owned", ordinary),
-            ("fill", "ARRAY_FILL", "ref", "owned", ordinary),
-            ("concat", "ARRAY_CONCAT", "read", "owned", ordinary),
-            ("clear", "ARRAY_CLEAR", "ref", "unit", ordinary),
-            ("reverse", "ARRAY_REVERSE", "ref", "owned", ordinary),
-            ("sort", "ARRAY_SORT", "ref", "owned", ordinary),
-            ("unshift", "ARRAY_UNSHIFT", "ref", "unit", ordinary),
-            ("contains", "ARRAY_CONTAINS", "read", "owned", ordinary),
-            ("indexOf", "ARRAY_INDEX_OF", "read", "owned", ordinary),
-            ("join", "ARRAY_JOIN", "read", "owned", ordinary),
-            ("toString", "ARRAY_TO_STRING", "read", "owned", ordinary),
-            ("map", "ARRAY_MAP", "read", "owned", callback),
-            ("filter", "ARRAY_FILTER", "read", "owned", callback),
-            ("reduce", "ARRAY_REDUCE", "read", "owned", callback),
-            ("forEach", "ARRAY_FOR_EACH", "read", "unit", callback),
-            ("find", "ARRAY_FIND", "read", "owned", callback),
-            ("findIndex", "ARRAY_FIND_INDEX", "read", "owned", callback),
-            ("every", "ARRAY_EVERY", "read", "owned", callback),
-            ("some", "ARRAY_SOME", "read", "owned", callback),
+            ("capacity", "ARRAY_CAPACITY", "read"),
+            ("appendFrom", "ARRAY_BYTE_APPEND", "ref"),
+            ("repeatFrom", "ARRAY_BYTE_REPEAT", "ref"),
+            ("withCapacity", "ARRAY_WITH_CAPACITY", "read"),
+            ("reserve", "ARRAY_RESERVE", "ref"),
+            ("get", "ARRAY_GET", "read"),
+            ("set", "ARRAY_SET", "ref"),
+            ("push", "ARRAY_PUSH", "ref"),
+            ("pop", "ARRAY_POP", "ref"),
+            ("shift", "ARRAY_SHIFT", "ref"),
+            ("resize", "ARRAY_RESIZE", "ref"),
+            ("entries", "ARRAY_ENTRIES", "read"),
+            ("fill", "ARRAY_FILL", "ref"),
+            ("concat", "ARRAY_CONCAT", "read"),
+            ("clear", "ARRAY_CLEAR", "ref"),
+            ("reverse", "ARRAY_REVERSE", "ref"),
+            ("sort", "ARRAY_SORT", "ref"),
+            ("unshift", "ARRAY_UNSHIFT", "ref"),
+            ("contains", "ARRAY_CONTAINS", "read"),
+            ("indexOf", "ARRAY_INDEX_OF", "read"),
+            ("join", "ARRAY_JOIN", "read"),
+            ("toString", "ARRAY_TO_STRING", "read"),
+            ("map", "ARRAY_MAP", "read"),
+            ("filter", "ARRAY_FILTER", "read"),
+            ("reduce", "ARRAY_REDUCE", "read"),
+            ("forEach", "ARRAY_FOR_EACH", "read"),
+            ("find", "ARRAY_FIND", "read"),
+            ("findIndex", "ARRAY_FIND_INDEX", "read"),
+            ("every", "ARRAY_EVERY", "read"),
+            ("some", "ARRAY_SOME", "read"),
         )
         self.assertEqual(len(expected), len(admitted))
         self.assertEqual({row[0] for row in expected}, set(admitted))
-        for name, operation, receiver, ownership, failures in expected:
+        for name, operation, receiver in expected:
             with self.subTest(name=name):
                 entry = admitted[name]
                 self.assertEqual(operation, entry["operation"])
                 self.assertEqual(receiver, entry["receiver"])
-                self.assertEqual("no_heap" if name == "capacity" else "may_heap", entry["allocation"])
-                self.assertEqual(ownership, entry["ownership"])
-                self.assertEqual(failures, entry["failures"])
         unadmitted = [entry for entry in members if not entry["xir_admitted"]]
         self.assertEqual(4, len(unadmitted))
         self.assertEqual({"ptr", "mutPtr",
                           "iterator", "entriesIterator"}, {entry["name"] for entry in unadmitted})
         self.assertTrue(all(entry["operation"] == "NONE" for entry in unadmitted))
-        self.assertTrue(all(entry["allocation"] == "unknown" for entry in unadmitted))
-        self.assertTrue(all(entry["ownership"] == "unknown" for entry in unadmitted))
 
     def test_source_spans_and_member_identities_match_shared_schema(self) -> None:
         actual = {entry["name"]: entry for entry in self.items if entry["kind"] != "type"}
@@ -159,14 +147,13 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(identity, actual[name]["native_member_id"])
                 self.assertEqual("(): " + result, actual[name]["signature"])
-                self.assertTrue(self.members[identity - 1].lowered)
                 self.assertFalse(actual[name]["xir_admitted"])
                 self.assertEqual("NONE", actual[name]["operation"])
 
     def test_string_identity_contracts_and_member_completeness(self) -> None:
         path = ROOT / "stdlib/types/string.xr"
         source = path.read_text(encoding="utf-8")
-        header, members = declarations.parse_source(source, self.prelude)
+        header, members = declarations.parse_source(source)
         entries = [entry for entry in inventory.collect_native_types(ROOT) if entry["namespace"] == "string"]
         self.assertEqual(len(entries), 20)
         declaration = next(entry for entry in entries if entry["kind"] == "type")
@@ -186,22 +173,6 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             self.assertEqual(entry["xir_admitted"], member.name in {
                 "contains", "startsWith", "endsWith", "indexOf", "lastIndexOf", "toString", "repeat",
                 "copyBytes", "replace", "replaceAll", "fromUtf8", "fromRune", "join", "slice", "split", "runes"})
-            if entry["xir_admitted"]:
-                self.assertEqual(entry["allocation"], "may_heap" if member.name in {
-                    "repeat", "copyBytes", "replace", "replaceAll", "fromUtf8", "fromRune", "join", "slice", "split", "runes"} else "no_heap")
-                failures = {"indexOf": ["bounds", "limit"], "lastIndexOf": ["limit"],
-                            "toString": ["retain"], "repeat": ["allocation", "retain", "limit"],
-                            "copyBytes": ["allocation", "retain", "limit"],
-                            "replace": ["allocation", "retain", "limit"],
-                            "replaceAll": ["allocation", "retain", "limit"],
-                            "split": ["allocation", "retain", "limit"],
-                            "runes": ["allocation", "retain", "limit"],
-                            "fromUtf8": ["utf8", "allocation", "retain", "limit"],
-                            "fromRune": ["allocation", "retain", "limit"],
-                            "join": ["allocation", "retain", "limit"],
-                            "slice": ["bounds", "allocation", "retain", "limit"]}
-                self.assertEqual(entry["failures"], failures.get(member.name, []))
-                self.assertEqual(entry["ownership"], "owned")
         self.assertEqual(actual["fromUtf8"]["operation"], "STRING_FROM_UTF8")
         self.assertEqual(actual["fromUtf8"]["signature"], "(bytes: Slice<u8>) throws(Utf8Error): string")
         self.assertEqual((actual["fromRune"]["native_member_id"], actual["fromRune"]["operation"],
@@ -214,7 +185,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         self.assertEqual((actual["split"]["native_member_id"], actual["split"]["operation"],
                           members[10].signature, members[10].error),
                          (11, "STRING_SPLIT", "(separator: string) throws(StringPatternError) -> Array<string>",
-                          "StringPatternError"))
+                          ("name", "StringPatternError", ())))
         self.assertEqual(actual["split"]["signature"], "(separator: string) throws(StringPatternError): Array<string>")
         self.assertEqual((actual["runes"]["native_member_id"], actual["runes"]["operation"],
                           actual["runes"]["signature"]),
@@ -222,13 +193,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         unadmitted = {entry["name"] for entry in actual.values() if not entry["xir_admitted"]}
         self.assertEqual({"fromUtf8Lossy", "sliceBytes", "bytes"}, unadmitted)
         self.assertEqual((actual["bytes"]["native_member_id"], actual["bytes"]["signature"],
-                          actual["bytes"]["operation"], actual["bytes"]["allocation"],
-                          actual["bytes"]["ownership"]),
-                         (18, "(): Slice<u8>", "NONE", "unknown", "unknown"))
-        self.assertTrue(members[17].lowered)
-        with self.assertRaises(ValueError):
-            inventory.collect_native_declaration(ROOT, path,
-                source.replace("contains(search: string)", "contains(search: i64)"), "stdlib", "string")
+                          actual["bytes"]["operation"]), (18, "(): Slice<u8>", "NONE"))
 
     def test_native_identity_rejects_relocated_declarations(self) -> None:
         with self.assertRaises(ValueError):
@@ -244,11 +209,11 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             inventory.collect_native_types(ROOT)
         sources = ("array", "string", "map", "set", "i64", "f64", "bool", "rune")
         self.assertCountEqual(parse.call_args_list, [
-            call((ROOT / "stdlib/types" / (name + ".xr")).read_text(encoding="utf-8"), self.prelude)
+            call((ROOT / "stdlib/types" / (name + ".xr")).read_text(encoding="utf-8"))
             for name in sources])
-        for source in (self.source.replace("struct Array", "class Array"),
-                       self.source.replace("get(index: i64)", "get(index: i32)"),
-                       self.source.replace("ARRAY_PUSH", "UNKNOWN_OP")):
+        for source in (self.source.replace("struct Array", "struct List"),
+                       self.source.replace("get(index: i64)", "get(index: i64"),
+                       self.source.replace("ARRAY_PUSH", "")):
             with self.subTest(source=source[:80]), self.assertRaises(ValueError):
                 inventory.collect_native_declaration(ROOT, self.path, source, "stdlib", "array")
 

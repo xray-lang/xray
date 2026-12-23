@@ -67,9 +67,8 @@ static bool source_string_member_reference(SourceContext *ctx, AstNode *node,
         record->native_identity = member->id;
         record->signature = source_owned_text(ctx, member->signature);
         if (!record->signature) return false;
-        XrXirType result = member->result == XR_NATIVE_TERM_BOOL ? XR_XIR_BOOL : XR_XIR_I64;
-        if (intrinsic && !xr_xir_intrinsic_type(member->result, &result))
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "intrinsic result is not representable");
+        XrXirType result = XR_XIR_UNIT;
+        if (!source_native_shape_type(ctx, member->result, &result)) return false;
         record->type = (XrXirSourceType) {result, 0, true};
         record->parameters = parameter; record->parameter_count = member->parameter_count; record->exported = true;
     }
@@ -138,13 +137,7 @@ static bool source_string_from_rune_signature(SourceContext *ctx,AstNode *node,
     if (!source_native_admit(ctx,native)) return false;
     CallExprNode *call=&node->as.call_expr;
     const XrNativeMemberDeclaration *member=source_native_member(ctx,native,call->callee->as.member_access.name);
-    if (!member || member->id!=3 || member->operation!=XR_NATIVE_OPERATION_STRING_FROM_RUNE ||
-        !member->is_static || !member->is_method || !member->is_public || member->receiver!=XR_NATIVE_RECEIVER_READ ||
-        member->parameter_count!=1 || !member->parameters || member->parameters[0].type!=XR_NATIVE_TERM_RUNE ||
-        member->parameters[0].optional || member->parameters[0].variadic || member->parameters[0].escaping ||
-        member->result!=XR_NATIVE_TERM_STRING || member->allocation!=XR_NATIVE_ALLOCATION_MAY_HEAP ||
-        !member->failures || strcmp(member->failures,"allocation,retain,limit") ||
-        member->ownership!=XR_NATIVE_RESULT_OWNERSHIP_OWNED || call->type_arg_count || call->default_arg_count)
+    if (!member || member->operation!=XR_NATIVE_OPERATION_STRING_FROM_RUNE || call->type_arg_count || call->default_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"string.fromRune requires its declared static signature");
     if (output) *output=member;
     return true;
@@ -171,15 +164,7 @@ static bool source_string_join_signature(SourceContext *ctx,AstNode *node,
     if (!source_native_admit(ctx,native)) return false;
     CallExprNode *call=&node->as.call_expr;
     const XrNativeMemberDeclaration *member=source_native_member(ctx,native,call->callee->as.member_access.name);
-    if (!member || member->id!=4 || member->operation!=XR_NATIVE_OPERATION_STRING_JOIN ||
-        !member->is_static || !member->is_method || !member->is_public || member->receiver!=XR_NATIVE_RECEIVER_READ ||
-        member->parameter_count!=2 || !member->parameters || member->parameters[0].type!=XR_NATIVE_TERM_ARRAY_STRING ||
-        member->parameters[0].optional || member->parameters[0].variadic || member->parameters[0].escaping ||
-        member->parameters[1].type!=XR_NATIVE_TERM_STRING || !member->parameters[1].optional ||
-        member->parameters[1].variadic || member->parameters[1].escaping ||
-        member->result!=XR_NATIVE_TERM_STRING || member->allocation!=XR_NATIVE_ALLOCATION_MAY_HEAP ||
-        !member->failures || strcmp(member->failures,"allocation,retain,limit") ||
-        member->ownership!=XR_NATIVE_RESULT_OWNERSHIP_OWNED || call->type_arg_count || call->default_arg_count)
+    if (!member || member->operation!=XR_NATIVE_OPERATION_STRING_JOIN || call->type_arg_count || call->default_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"string.join requires its declared static signature");
     if (output) *output=member;
     return true;
@@ -231,8 +216,6 @@ static bool source_string_call(SourceContext *ctx, AstNode *node, SourceValue re
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "string member has no admitted value-operation contract");
     const XrNativeIntrinsicDeclaration *intrinsic = xr_native_intrinsic_for_member(native, member);
     if (intrinsic) return source_string_intrinsic_call(ctx, node, receiver, intrinsic, value);
-    if(member->parameters[0].type!=XR_NATIVE_TERM_STRING)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"string operation pattern declaration is inconsistent");
     XrXirOp operation = XR_XIR_INVALID;
     XrXirType result = XR_XIR_BOOL;
     switch (member->operation) {
@@ -241,10 +224,6 @@ static bool source_string_call(SourceContext *ctx, AstNode *node, SourceValue re
     default: return source_fail(ctx, node, XR_XIR_BAD_TYPE, "string member identity is not executable");
     }
     bool indexed = operation == XR_XIR_STRING_INDEX_OF;
-    if (member->parameter_count != (indexed ? 2u : 1u) ||
-        member->result != (result == XR_XIR_BOOL ? XR_NATIVE_TERM_BOOL : XR_NATIVE_TERM_I64) ||
-        (indexed && (member->parameters[1].type != XR_NATIVE_TERM_I64 || !member->parameters[1].optional)))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "string operation declaration shape is inconsistent");
     SourceValue args[3] = {receiver, {0}, {0}};
     XrXirType parameters[]={XR_XIR_STRING,XR_XIR_I64};uint32_t supplied;
     if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=parameters,.minimum=1,.maximum=indexed ? 2u : 1u,

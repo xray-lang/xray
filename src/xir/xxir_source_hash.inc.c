@@ -22,50 +22,44 @@ static bool source_hash_projection_type(SourceContext *ctx, XrXirType key, XrXir
     return source_intern_type(ctx, (XrXirTypeNode){.kind = XR_XIR_TYPE_ARRAY, .element = element}, output);
 }
 #include "xxir_source_hash_query.inc.c"
-static XrXirSourceType source_hash_schema(SourceContext *ctx, XrNativeTypeTerm term,
+/* A type made from another type is only known to a query, which has a type
+ * table of its own. */
+static XrXirSourceType source_hash_shape(SourceContext *ctx, uint32_t type,
     uint32_t parent, SourceHashQueryTypes *query) {
-    if (term == XR_NATIVE_TERM_KEY || term == XR_NATIVE_TERM_ELEMENT || term == XR_NATIVE_TERM_VALUE)
-        return (XrXirSourceType){(XrXirType)(XR_XIR_TYPE_PARAMETER_BASE + (term == XR_NATIVE_TERM_VALUE)), parent, true};
-    if (term == XR_NATIVE_TERM_CALLBACK_KEY_VALUE_VISIT || term == XR_NATIVE_TERM_CALLBACK_ELEMENT_VISIT) {
-        if (!query) return (XrXirSourceType){XR_XIR_UNIT, parent, false};
-        uint32_t count = term == XR_NATIVE_TERM_CALLBACK_KEY_VALUE_VISIT ? 2 : 1;
+    const XrNativeShape *shape = xr_native_shape(type), *part = xr_native_shape(shape->parts[0]);
+    const XrXirType key = (XrXirType)XR_XIR_TYPE_PARAMETER_BASE, value = (XrXirType)(XR_XIR_TYPE_PARAMETER_BASE + 1);
+    XrXirType output = XR_XIR_UNIT;
+    if (!shape->count) {
+        XrXirSourceType plain = {0};
+        return source_native_shape(ctx, parent, type, &plain) ? plain : (XrXirSourceType){0};
+    }
+    if (!query) return (XrXirSourceType){XR_XIR_UNIT, parent, false};
+    switch (shape->kind) {
+    case XR_NATIVE_SHAPE_FUNCTION: {
+        const uint32_t count = shape->count - 1u;
         XrXirCallableParameter *parameters = source_alloc(ctx, count, sizeof(*parameters));
         if (!parameters) return (XrXirSourceType){0};
         for (uint32_t i = 0; i < count; ++i)
             parameters[i] = (XrXirCallableParameter){(XrXirType)(XR_XIR_TYPE_PARAMETER_BASE + i), XR_PARAM_READ,0};
-        XrXirType signature = XR_XIR_UNIT;
         if (!source_hash_query_intern(ctx,query,(XrXirTypeNode){.kind=XR_XIR_TYPE_CALLABLE,
             .element=XR_XIR_NEVER,.parameters=parameters,.parameter_count=count,
-            .flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED},&signature)) return (XrXirSourceType){0};
-        return (XrXirSourceType){signature, parent, true};
+            .flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED},&output)) return (XrXirSourceType){0};
+        break;
     }
-    if (term == XR_NATIVE_TERM_SET_ELEMENT) {
-        if (!query) return (XrXirSourceType){XR_XIR_UNIT, parent, false};
-        XrXirType set = XR_XIR_UNIT;
-        if (!source_hash_query_intern(ctx,query, (XrXirTypeNode){.kind = XR_XIR_TYPE_SET,
-            .element = (XrXirType)XR_XIR_TYPE_PARAMETER_BASE}, &set)) return (XrXirSourceType){0};
-        return (XrXirSourceType){set, parent, true};
-    }
-    if (term == XR_NATIVE_TERM_NULLABLE_VALUE) {
-        if (!query) return (XrXirSourceType){XR_XIR_UNIT, parent, false};
-        XrXirType optional = XR_XIR_UNIT;
-        if (!source_hash_query_intern(ctx,query, (XrXirTypeNode){.kind = XR_XIR_TYPE_NULLABLE,
-            .element = (XrXirType)(XR_XIR_TYPE_PARAMETER_BASE + 1)}, &optional)) return (XrXirSourceType){0};
-        return (XrXirSourceType){optional, parent, true};
-    }
-    if (term == XR_NATIVE_TERM_ARRAY_KEY || term == XR_NATIVE_TERM_ARRAY_VALUE ||
-        term == XR_NATIVE_TERM_ARRAY_ELEMENT || term == XR_NATIVE_TERM_ARRAY_KEY_VALUE) {
-        if (!query) return (XrXirSourceType){XR_XIR_UNIT, parent, false};
-        XrXirType key = (XrXirType)XR_XIR_TYPE_PARAMETER_BASE;
-        XrXirType element = (XrXirType)(XR_XIR_TYPE_PARAMETER_BASE +
-            (term == XR_NATIVE_TERM_ARRAY_VALUE || term == XR_NATIVE_TERM_ARRAY_KEY_VALUE));
-        XrXirType array = XR_XIR_UNIT;
-        if (!source_hash_query_projection(ctx,query,key,element,term == XR_NATIVE_TERM_ARRAY_KEY_VALUE,&array))
+    case XR_NATIVE_SHAPE_SET: case XR_NATIVE_SHAPE_NULLABLE:
+        if (!source_hash_query_intern(ctx,query,(XrXirTypeNode){
+            .kind = shape->kind == XR_NATIVE_SHAPE_SET ? XR_XIR_TYPE_SET : XR_XIR_TYPE_NULLABLE,
+            .element = part->detail ? value : key}, &output)) return (XrXirSourceType){0};
+        break;
+    case XR_NATIVE_SHAPE_ARRAY: {
+        const bool entries = part->kind == XR_NATIVE_SHAPE_TUPLE;
+        if (!source_hash_query_projection(ctx,query,key,entries || part->detail ? value : key,entries,&output))
             return (XrXirSourceType){0};
-        return (XrXirSourceType){array, parent, true};
+        break;
     }
-    return (XrXirSourceType){term == XR_NATIVE_TERM_BOOL ? XR_XIR_BOOL : XR_XIR_UNIT,
-        0, term == XR_NATIVE_TERM_BOOL || term == XR_NATIVE_TERM_UNIT};
+    default: return (XrXirSourceType){XR_XIR_UNIT, parent, false};
+    }
+    return (XrXirSourceType){output, parent, true};
 }
 static bool source_hash_reference(SourceContext *ctx, AstNode *node,
     const XrNativeTypeDeclaration *native, const XrNativeMemberDeclaration *member) {
@@ -92,14 +86,14 @@ static bool source_hash_reference(SourceContext *ctx, AstNode *node,
         if (member->parameter_count && !parameters) return false;
         for (uint32_t p = 0; p < member->parameter_count; ++p) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            parameters[p] = source_hash_schema(ctx, member->parameters[p].type, parent, NULL);
+            parameters[p] = source_hash_shape(ctx, member->parameters[p].type, parent, NULL);
         }
         const char *signature = source_owned_text(ctx, member->signature);
         if (!signature) return false;
         XrXirSourceDeclaration *record = (XrXirSourceDeclaration *)&ctx->query.declarations[declaration - 1];
         record->native_identity = member->id; record->signature = signature;
         record->parameters = parameters; record->parameter_count = member->parameter_count;
-        record->type = source_hash_schema(ctx, member->result, parent, NULL);
+        record->type = source_hash_shape(ctx, member->result, parent, NULL);
         record->exported = true; record->mutable = member->receiver == XR_NATIVE_RECEIVER_REF;
         record->generic_parent = parent; record->generic_parent_count = native->parameter_count;
     }
@@ -124,12 +118,12 @@ static bool source_hash_query_types(SourceContext *ctx) {
         }
         const XrNativeTypeDeclaration *native = xr_native_declaration_by_id(parent->native_identity);
         if (!record->native_identity || record->native_identity > native->member_count) return false;
-        record->type = source_hash_schema(ctx, native->members[record->native_identity - 1].result, record->parent, &query);
+        record->type = source_hash_shape(ctx, native->members[record->native_identity - 1].result, record->parent, &query);
         if (!record->type.known) return false;
         XrXirSourceType *parameters = (XrXirSourceType *)record->parameters;
         for (uint32_t p = 0; p < record->parameter_count; ++p) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            parameters[p] = source_hash_schema(ctx, native->members[record->native_identity - 1].parameters[p].type, record->parent, &query);
+            parameters[p] = source_hash_shape(ctx, native->members[record->native_identity - 1].parameters[p].type, record->parent, &query);
             if (!parameters[p].known) return false;
         }
     }

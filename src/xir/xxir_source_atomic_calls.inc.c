@@ -69,28 +69,6 @@ static XrXirOp source_atomic_operation(XrNativeOperation operation) {
     default:return XR_XIR_INVALID;
     }
 }
-static XrXirSourceType source_atomic_schema_type(SourceContext *ctx,XrNativeTypeTerm term) {
-    if (term==XR_NATIVE_TERM_ELEMENT)
-        return (XrXirSourceType){(XrXirType)XR_XIR_TYPE_PARAMETER_BASE,ctx->atomic_declaration,true};
-    if (term==XR_NATIVE_TERM_BOOL) return (XrXirSourceType){XR_XIR_BOOL,0,true};
-    if (term==XR_NATIVE_TERM_STRING) return (XrXirSourceType){XR_XIR_STRING,0,true};
-    if (term==XR_NATIVE_TERM_ORDERING) {
-        XrXirType ordering=XR_XIR_UNIT;
-        if (!source_ordering_type(ctx,&ordering) || !source_nullable_type(ctx,ordering,&ordering))
-            return (XrXirSourceType){0};
-        return (XrXirSourceType){ordering,0,true};
-    }
-    if (term==XR_NATIVE_TERM_TUPLE_ELEMENT_BOOL) {
-        XrXirCallableParameter *fields=source_alloc(ctx,2,sizeof(*fields));
-        XrXirType type=XR_XIR_UNIT;
-        if (!fields) return (XrXirSourceType){0};
-        fields[0]=(XrXirCallableParameter){(XrXirType)XR_XIR_TYPE_PARAMETER_BASE,0,0};
-        fields[1]=(XrXirCallableParameter){XR_XIR_BOOL,0,0};
-        if (!source_hir_tuple_type(ctx,fields,2,&type)) return (XrXirSourceType){0};
-        return (XrXirSourceType){type,ctx->atomic_declaration,true};
-    }
-    return (XrXirSourceType){XR_XIR_UNIT,0,term==XR_NATIVE_TERM_UNIT};
-}
 static bool source_atomic_member_reference(SourceContext *ctx,AstNode *node,
     const XrNativeMemberDeclaration *member) {
     if (!member->id || member->id>10)
@@ -105,16 +83,18 @@ static bool source_atomic_member_reference(SourceContext *ctx,AstNode *node,
         XrXirSourceType *parameters=member->parameter_count ? source_alloc(ctx,member->parameter_count,sizeof(*parameters)) : NULL;
         if (member->parameter_count && !parameters) return false;
         for (uint32_t p=0;p<member->parameter_count;++p) {
-            if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            parameters[p]=source_atomic_schema_type(ctx,member->parameters[p].type);
-            if (!parameters[p].known) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Atomic parameter schema is not admitted");
+            if (!source_native_shape(ctx,ctx->atomic_declaration,member->parameters[p].type,&parameters[p])) return false;
+            /* A memory order that may be left out is asked for as an optional. */
+            if (member->parameters[p].optional &&
+                !source_nullable_type(ctx,parameters[p].type,&parameters[p].type)) return false;
         }
+        XrXirSourceType result;
+        if (!source_native_shape(ctx,ctx->atomic_declaration,member->result,&result)) return false;
         XrXirSourceDeclaration *record=(XrXirSourceDeclaration *)&ctx->query.declarations[symbol.declaration-1];
         record->native_identity=member->id;record->signature=source_owned_text(ctx,member->signature);
         if (!record->signature) return false;
         record->exported=true;record->parameters=parameters;record->parameter_count=member->parameter_count;
-        record->type=source_atomic_schema_type(ctx,member->result);
-        if (!record->type.known) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Atomic result schema is not admitted");
+        record->type=result;
         record->generic_parent=ctx->atomic_declaration;record->generic_parent_count=1;
     }
     return source_query_target_token_reference(ctx,node,ctx->atomic_members[index],XR_XIR_SOURCE_CALL);
@@ -125,7 +105,7 @@ static bool source_atomic_call(SourceContext *ctx,AstNode *node,SourceValue rece
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_ATOMIC);
     const XrNativeMemberDeclaration *member=source_native_member(ctx,native,call->callee->as.member_access.name);
     XrXirOp operation=member ? source_atomic_operation(member->operation) : XR_XIR_INVALID;
-    if (!member || !member->is_public || !member->lowered || operation==XR_XIR_INVALID)
+    if (!member || !member->is_public || operation==XR_XIR_INVALID)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Atomic member has no admitted operation contract");
     uint32_t required=xr_xir_atomic_required_operands(operation)-1;
     uint32_t maximum=operation==XR_XIR_ATOMIC_TO_STRING ? required : required+1;
@@ -153,8 +133,9 @@ static bool source_atomic_call(SourceContext *ctx,AstNode *node,SourceValue rece
                 return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Atomic ordering requires the governed Nullable<Ordering> declaration");
         }
     }
-    XrXirType result=member->result==XR_NATIVE_TERM_UNIT ? XR_XIR_UNIT :
-        member->result==XR_NATIVE_TERM_BOOL ? XR_XIR_BOOL : member->result==XR_NATIVE_TERM_STRING ? XR_XIR_STRING : element;
+    XrXirType result=element;
+    if (!xr_native_shape_is(member->result,XR_NATIVE_SHAPE_PARAMETER) && operation!=XR_XIR_ATOMIC_COMPARE_EXCHANGE &&
+        !source_native_shape_type(ctx,member->result,&result)) return false;
     if (operation==XR_XIR_ATOMIC_COMPARE_EXCHANGE) {
         XrXirCallableParameter *fields=source_alloc(ctx,2,sizeof(*fields));if (!fields) return false;
         fields[0]=(XrXirCallableParameter){element,0,0};fields[1]=(XrXirCallableParameter){XR_XIR_BOOL,0,0};

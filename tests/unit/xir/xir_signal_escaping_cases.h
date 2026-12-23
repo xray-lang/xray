@@ -78,21 +78,6 @@ static void signal_escaping_contracts(void) {
     xr_free(functions);
     xr_xir_compile_artifact_free(received);
 
-    const XrNativeTypeDeclaration *array = xr_native_declaration_by_id(XR_NATIVE_DECLARATION_ARRAY);
-    const XrNativeMemberDeclaration *get = xr_native_declaration_member(array, "get");
-    CHECK(array && get && get->parameter_count == 1);
-    XrNativeMemberDeclaration *members = xr_malloc((size_t)array->member_count * sizeof(*members));
-    CHECK(members);
-    memcpy(members, array->members, (size_t)array->member_count * sizeof(*members));
-    XrNativeParameter parameter = get->parameters[0];
-    CHECK(!parameter.escaping);
-    parameter.escaping = true;
-    members[get - array->members].parameters = &parameter;
-    XrNativeTypeDeclaration forged_array = *array;
-    forged_array.members = members;
-    CHECK(!xr_native_declaration_validate(&forged_array));
-    xr_free(members);
-
     static const char rejected[] = SIGNAL_DECLARATION
         "export fn transfer(handler: fn())->bool{return __onSignal(2,handler)}\n";
     status = signal_contract_source(rejected, &source, &diagnostic);

@@ -41,10 +41,7 @@ static bool source_string_value_reference(SourceContext *ctx,AstNode *node,
 static bool source_string_copy_bytes_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
     const XrNativeMemberDeclaration *member,SourceValue *value) {
     const CallExprNode *call=&node->as.call_expr;
-    if(receiver.type!=XR_XIR_STRING || !member->is_public || !member->is_method || member->is_static ||
-        member->receiver!=XR_NATIVE_RECEIVER_READ || member->parameter_count ||
-        member->result!=XR_NATIVE_TERM_ARRAY_U8 ||
-        call->type_arg_count || call->default_arg_count || call->arg_count)
+    if(receiver.type!=XR_XIR_STRING || call->type_arg_count || call->default_arg_count || call->arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"owned string operation requires its exact ordinary declaration");
     XrXirType result;
     return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_U8},&result) &&

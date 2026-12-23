@@ -28,12 +28,12 @@ static void complete_declarations(void) {
             CHECK(!strcmp(declaration->members[2].name,"awaitResult"));
             const XrNativeMemberDeclaration *check = xr_native_declaration_member(declaration, "checkpoint");
             CHECK(check && check->operation == XR_NATIVE_OPERATION_TASK_CHECKPOINT);
-            CHECK(check->is_static && check->is_public && check->is_method && check->lowered);
-            CHECK(!check->parameters && !check->parameter_count && check->result == XR_NATIVE_TERM_UNIT);
+            CHECK(check->is_static && check->is_public && check->is_method);
+            CHECK(!check->parameters && !check->parameter_count && xr_native_shape_is(check->result, XR_NATIVE_SHAPE_UNIT));
             const XrNativeMemberDeclaration *yield = xr_native_declaration_member(declaration, "yieldNow");
             CHECK(yield && yield->operation == XR_NATIVE_OPERATION_TASK_YIELD);
-            CHECK(yield->is_static && yield->is_public && yield->is_method && yield->lowered);
-            CHECK(!yield->parameters && !yield->parameter_count && yield->result == XR_NATIVE_TERM_UNIT);
+            CHECK(yield->is_static && yield->is_public && yield->is_method);
+            CHECK(!yield->parameters && !yield->parameter_count && xr_native_shape_is(yield->result, XR_NATIVE_SHAPE_UNIT));
             CHECK(!strcmp(declaration->parameter_names[0],"T") && !strcmp(declaration->parameter_names[1],"E"));
         }
         if (declaration->id==9)
