@@ -36,7 +36,7 @@ static bool cell_proof_method_roles(CellProofBuild *build,uint32_t f,uint32_t i,
     const XrXirTypeNode *signature=xr_xir_callable_signature(build->body->domain.types,op->type);
     if(!signature)return cell_proof_error(build,f,i,XR_XIR_BAD_TYPE);
     CellProofMethodRoles query={build,signature};
-    XrXirStatus status=build->body->method_candidates(build->context,build->body->owner,f,i,
+    XrXirStatus status=build->body->method_candidates(build->context,build->body->owner,&build->class_methods,f,i,
         cell_proof_method_candidate,&query);
     return status==XR_XIR_OK || cell_proof_error(build,f,i,status);
 }

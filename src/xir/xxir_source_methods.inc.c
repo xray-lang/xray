@@ -107,6 +107,24 @@ static bool source_class_virtual_method(SourceContext *ctx,SourceName *method) {
         if(owner->fields[f].flags&(XR_XIR_FIELD_PRIVATE|XR_XIR_FIELD_PROTECTED))return false;
     return true;
 }
+/* The method of the nearest ancestor class that a method replaces. */
+static SourceName *source_overridden_method(SourceContext *ctx, uint32_t function) {
+    uint32_t parent = ctx->nominals.declarations[ctx->identities[function].nominal_owner - 1].parent;
+    SourceName *base = NULL;
+    for (; parent && !base; parent = ctx->nominals.declarations[parent - 1].parent)
+        base = find_name(ctx, ctx->nominal_methods[parent - 1], ctx->functions[function].name);
+    return base;
+}
+/* A promise holds for the method that declares it and for all that replace it. */
+static bool source_method_promises_no_suspend(SourceContext *ctx, uint32_t function) {
+    while (!(ctx->identities[function].promises & XR_XIR_FUNCTION_DECLARED_NO_SUSPEND)) {
+        SourceName *base = ctx->identities[function].promises & XR_XIR_FUNCTION_OVERRIDE ?
+            source_overridden_method(ctx, function) : NULL;
+        if (!base) return false;
+        function = base->index;
+    }
+    return true;
+}
 static bool source_class_method_reference(SourceContext *ctx,SourceNode *node,SourceValue receiver,
     SourceName *method,SourceValue *value) {
     XrXirFunction function=ctx->functions[method->index];uint32_t count=function.parameter_count-1;
@@ -117,13 +135,7 @@ static bool source_class_method_reference(SourceContext *ctx,SourceNode *node,So
         xr_xir_function_parameter_escaping(&function,p+1)};
     XrXirType signature;
     if(!source_signature(ctx,parameters,count,function.result,function.error_type,&signature))return false;
-    XrXirDeclarations declarations;
-    XrXirModule module = source_module_view(ctx, &declarations);
-    bool promised = false;
-    XrXirStatus status = xir_compile_class_method_declared_no_suspend(&module, method->index, &promised, ctx->request);
-    if (status != XR_XIR_OK)
-        return source_fail(ctx, node, status, "class dispatch promise does not match its declaration");
-    if (promised) {
+    if (source_method_promises_no_suspend(ctx, method->index)) {
         XrXirTypeNode declared=*xr_xir_type_node(&ctx->types,signature);declared.flags|=XR_XIR_CALLABLE_NO_SUSPEND;
         if(!source_intern_type(ctx,declared,&signature))return false;
     }

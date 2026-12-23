@@ -1161,20 +1161,25 @@ static void text_null_descriptor(const XrXirSourceRequest *prototype) {
     xr_compile_session_free(session);xr_compile_resources_release(context.resources);text_physical_zero();
 }
 
+static XrXirStatus prepare_methods(const XrXirArtifact *artifact, XirClassMethodIndex *index) {
+    return xir_compile_class_method_index_prepare(xr_xir_compile_artifact_context(artifact),
+        xr_xir_compile_artifact_module(artifact), index, NULL);
+}
+
 static void class_method_index_allocations(const XrXirArtifact *closed) {
     size_t live = source_fixture_compile_live, bytes = source_fixture_compile_bytes;
     size_t before = source_fixture_compile_attempts;
-    XirClassMethodIndex *index = NULL;
-    CHECK(xir_compile_class_method_index_build(closed, &index, NULL) == XR_XIR_OK && index);
+    XirClassMethodIndex index = {0};
+    CHECK(prepare_methods(closed, &index) == XR_XIR_OK && index.functions);
     size_t attempts = source_fixture_compile_attempts - before;
-    xir_compile_class_method_index_free(index);
+    CHECK(prepare_methods(closed, &index) == XR_XIR_OK && source_fixture_compile_attempts == before + attempts);
+    xir_compile_class_method_index_free(&index);
     CHECK(attempts && source_fixture_compile_live == live && source_fixture_compile_bytes == bytes);
     for (size_t n = 0; n < attempts; ++n) {
-        index = NULL;
         source_fixture_compile_injected = false;
         source_fixture_compile_fail_at = source_fixture_compile_attempts + n;
-        CHECK(xir_compile_class_method_index_build(closed, &index, NULL) == XR_XIR_OUT_OF_MEMORY);
-        CHECK(source_fixture_compile_injected && !index);
+        CHECK(prepare_methods(closed, &index) == XR_XIR_OUT_OF_MEMORY);
+        CHECK(source_fixture_compile_injected && !index.functions && !index.slots);
         CHECK(source_fixture_compile_live == live && source_fixture_compile_bytes == bytes);
     }
     source_fixture_compile_fail_at = SIZE_MAX;
@@ -1211,14 +1216,14 @@ static void class_method_index_program(const XrXirSourceRequest *request, uint32
 
     XrXirSourceResult source = {0};
     CHECK(text_check(request,NULL,text,(size_t)length,text_limits(),&source) == XR_XIR_OK);
-    XirClassMethodIndex *index = NULL;
-    CHECK(xir_compile_class_method_index_build(source.checked,&index,NULL) == XR_XIR_BAD_STAGE && !index);
+    XirClassMethodIndex index = {0}, foreign = {0};
     XrXirArtifact *closed = NULL, *other = NULL;
     CHECK(xr_xir_compile_specialize(source.checked,&closed,NULL,NULL) == XR_XIR_OK);
     CHECK(xr_xir_compile_specialize(source.checked,&other,NULL,NULL) == XR_XIR_OK);
     if (!child) class_method_index_allocations(closed);
 
-    CHECK(xir_compile_class_method_index_build(closed,&index,NULL) == XR_XIR_OK && index);
+    CHECK(prepare_methods(closed,&index) == XR_XIR_OK && prepare_methods(other,&foreign) == XR_XIR_OK);
+    CHECK(prepare_methods(other,&index) == XR_XIR_BAD_STRUCTURE);
     const XrXirModule *module = xr_xir_compile_artifact_module(closed);
     uint32_t sites = 0;
     for (uint32_t f = 0; f < module->function_count; ++f) {
@@ -1229,42 +1234,38 @@ static void class_method_index_program(const XrXirSourceRequest *request, uint32
             ++sites;
             XrXirType receiver = xr_xir_operand_type(body,op->args[0]);
             XirClassMethodTarget selected = {0}, result = {0};
-            CHECK(xir_compile_class_method_site(module,f,i,receiver,&selected,NULL) == XR_XIR_OK);
+            CHECK(xir_compile_class_method_site(module,&index,f,i,receiver,&selected,NULL) == XR_XIR_OK);
             CHECK(selected.function == (uint32_t)op->immediate && selected.receiver_type == receiver);
-            MethodVisits direct={0}, indexed={0}, stopped={.stop=true}, denied={0};
+            MethodVisits direct={0}, stopped={.stop=true}, denied={0};
             size_t attempts=source_fixture_compile_attempts;
-            CHECK(xir_compile_class_method_site_candidates(module,f,i,record_method_visit,&direct,NULL)==XR_XIR_OK);
-            CHECK(xir_compile_class_method_index_candidates(index,closed,f,i,record_method_visit,&indexed,NULL)==XR_XIR_OK);
+            CHECK(xir_compile_class_method_site_candidates(module,&index,f,i,record_method_visit,&direct,NULL)==XR_XIR_OK);
             const XrXirFunction *anchor=&module->functions[selected.function];
             bool overridden=child==2 && anchor->name_length==5 && !memcmp(anchor->name,"first",5);
-            CHECK(direct.count==(overridden?2u:1u) && indexed.count==direct.count);
+            CHECK(direct.count==(overridden?2u:1u));
             CHECK(direct.rows[0].function==selected.function && direct.rows[0].receiver_type==receiver);
-            for(uint32_t n=0;n<direct.count;++n) {
-                CHECK(direct.rows[n].function==indexed.rows[n].function);
-                CHECK(direct.rows[n].receiver_type==indexed.rows[n].receiver_type);
-            }
             if(overridden) CHECK(direct.rows[1].function!=selected.function && direct.rows[1].receiver_type!=receiver);
-            CHECK(xir_compile_class_method_site_candidates(module,f,i,record_method_visit,&stopped,NULL)==XR_XIR_BUDGET);
+            CHECK(xir_compile_class_method_site_candidates(module,&index,f,i,record_method_visit,&stopped,NULL)==XR_XIR_BUDGET);
             CHECK(stopped.count==1 && stopped.rows[0].function==selected.function);
-            CHECK(xir_compile_class_method_site_candidates(module,f,body->instruction_count,record_method_visit,
+            CHECK(xir_compile_class_method_site_candidates(module,&index,f,body->instruction_count,record_method_visit,
                 &denied,NULL)==XR_XIR_BAD_STRUCTURE);
             TextCancel cancel={0,1};
             XrCompileRequestOptions options={.cancel_poll=text_cancel_poll,.cancel_context=&cancel};
             XrCompileRequestControl control={0};
             CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
-            CHECK(xir_compile_class_method_site_candidates(module,f,i,record_method_visit,&denied,&control)==XR_XIR_CANCELLED);
+            CHECK(xir_compile_class_method_site_candidates(module,&index,f,i,record_method_visit,&denied,&control)==XR_XIR_CANCELLED);
             CHECK(!denied.count && source_fixture_compile_attempts==attempts);
-            CHECK(xir_compile_class_method_index_target(index,other,f,i,&result,NULL) == XR_XIR_BAD_STRUCTURE);
-            CHECK(xir_compile_class_method_index_target(index,closed,f,body->instruction_count,&result,NULL) ==
+            CHECK(xir_compile_class_method_index_target(module,&foreign,f,i,&result,NULL) == XR_XIR_BAD_STRUCTURE);
+            CHECK(xir_compile_class_method_index_target(module,&index,f,body->instruction_count,&result,NULL) ==
                 XR_XIR_BAD_STRUCTURE);
-            CHECK(xir_compile_class_method_index_target(index,closed,f,i,&result,NULL) ==
+            CHECK(xir_compile_class_method_index_target(module,&index,f,i,&result,NULL) ==
                 (child ? XR_XIR_UNRESOLVED : XR_XIR_OK));
             if (child) CHECK(!result.function && !result.receiver_type);
             else CHECK(result.function == selected.function && result.receiver_type == receiver);
         }
     }
     CHECK(sites == 2);
-    xir_compile_class_method_index_free(index);
+    xir_compile_class_method_index_free(&index);
+    xir_compile_class_method_index_free(&foreign);
     xr_xir_compile_artifact_free(other);
     xr_xir_compile_artifact_free(closed);
     xr_xir_compile_source_result_free(&source);
@@ -1357,6 +1358,8 @@ static void method_root_replay(const XrXirSourceRequest *request) {
     CHECK(module->function_count<=32);
     memcpy(functions,module->functions,module->function_count*sizeof(*functions));
     XrXirModule bad=*module;bad.functions=functions;
+    XirClassMethodIndex index={0};
+    CHECK(xir_compile_class_method_index_prepare(&context,&bad,&index,NULL)==XR_XIR_OK);
     uint32_t checked=0;
     for(uint32_t f=0;f<module->function_count;++f) {
         XrXirFunction *body=functions+f;
@@ -1367,9 +1370,9 @@ static void method_root_replay(const XrXirSourceRequest *request) {
         for(uint32_t i=0;i<body->instruction_count;++i) {
             if(instructions[i].op!=XR_XIR_CLASS_METHOD_REF)continue;
             XirClassMethodSite site={0};
-            CHECK(xir_compile_class_method_binding(&bad,f,i,&site,NULL)==XR_XIR_OK);
+            CHECK(xir_compile_class_method_binding(&bad,&index,f,i,&site,NULL)==XR_XIR_OK);
             instructions[i].type=XR_XIR_BOOL;
-            CHECK(xir_compile_class_method_binding(&bad,f,i,&site,NULL)==XR_XIR_BAD_TYPE);
+            CHECK(xir_compile_class_method_binding(&bad,&index,f,i,&site,NULL)==XR_XIR_BAD_TYPE);
             CHECK(!site.slot && !site.receiver && !site.anchor_receiver);
             XirEffectInput invalid=input;invalid.module=&bad;
             XrXirDiagnostic diagnostic={0};
@@ -1378,6 +1381,7 @@ static void method_root_replay(const XrXirSourceRequest *request) {
             ++checked;
         }
     }
+    xir_compile_class_method_index_free(&index);
     CHECK(checked==1 && source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
     for(size_t n=0;n<attempts;++n) {
         MethodRootRows prefix={.module=module};
@@ -1455,8 +1459,11 @@ static void class_method_index_evaluation(const XrXirSourceRequest *request) {
     const XrXirModule *module = xr_xir_compile_artifact_module(evaluation);
     CHECK(module && module->stage == XR_XIR_CHECKED && module->linkage_kind == XR_XIR_PROGRAM);
     CHECK(module->provenance && module->provenance->kind == XR_XIR_EVIDENCE_EVALUATION);
-    XirClassMethodIndex *index = NULL;
-    CHECK(xir_compile_class_method_index_build(evaluation,&index,NULL) == XR_XIR_BAD_STAGE && !index);
+    XirClassMethodIndex index = {0};
+    XirClassMethodTarget target = {0};
+    CHECK(prepare_methods(evaluation,&index) == XR_XIR_OK);
+    CHECK(xir_compile_class_method_index_target(module,&index,0,0,&target,NULL) == XR_XIR_BAD_STAGE);
+    xir_compile_class_method_index_free(&index);
     xr_xir_compile_artifact_free(evaluation);
     xr_xir_compile_comptime_pending_free(pending);
     xr_xir_compile_artifact_free(unresolved);

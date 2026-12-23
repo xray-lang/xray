@@ -295,5 +295,6 @@ XR_FUNC XrXirStatus xir_compile_unwind_values_check(const XrXirCompileContext *c
     if (status!=XR_XIR_OK && diagnostic) { *diagnostic=context.location;diagnostic->status=status; }
     xir_type_scratch_free(&context.pending);
     xr_xir_constraint_scratch_free(&context.scratch);
+    xir_compile_class_method_index_free(&context.class_methods);
     return status;
 }

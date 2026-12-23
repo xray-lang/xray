@@ -122,6 +122,7 @@ typedef struct DeclarationDispatchTrace {
     const XrXirEffects *facts;
     XrXirDiagnostic *diagnostic;
     uint32_t progress;
+    XirClassMethodIndex class_methods;
 } DeclarationDispatchTrace;
 
 /* Follow the selected effect cause and preserve the order of independent failures. */
@@ -137,7 +138,9 @@ static XrXirStatus declaration_dispatch_trace(void *opaque, const XirSuspendCaus
 
     bool declared = (identity->promises & XR_XIR_FUNCTION_DECLARED_NO_SUSPEND) != 0;
     if (!declared && (identity->promises & XR_XIR_FUNCTION_OVERRIDE)) {
-        status = xir_compile_class_method_declared_no_suspend(module, function, &declared, trace->input.control);
+        status = xir_compile_class_method_index_prepare(trace->remaining, module, &trace->class_methods, trace->input.control);
+        if (status == XR_XIR_OK) status = xir_compile_class_method_declared_no_suspend(module, &trace->class_methods,
+            function, &declared, trace->input.control);
         if (status != XR_XIR_OK) return status;
     }
     const XrXirImplementationTable *implementations = declarations->implementations;
@@ -253,9 +256,10 @@ static XrXirStatus declaration_effects_verify(XirEffectInput input,
         if (failed.suspend_witness.cause == XR_XIR_EFFECT_CAUSE_CALL) {
             XrXirDiagnostic implementation = {XR_XIR_OK, UINT32_MAX, UINT32_MAX, UINT32_MAX,
                 XR_XIR_DIAGNOSTIC_NONE,0};
-            DeclarationDispatchTrace trace = {input, remaining, facts, &implementation, 0};
+            DeclarationDispatchTrace trace = {input, remaining, facts, &implementation, 0, {0}};
             XrXirStatus obligation = xir_effects_suspend_trace(facts, diagnostic->function, UINT32_MAX,
                 declaration_dispatch_trace, &trace, input.control);
+            xir_compile_class_method_index_free(&trace.class_methods);
             if (obligation != XR_XIR_OK) {
                 status = obligation;
                 if (implementation.status != XR_XIR_OK) *diagnostic = implementation;

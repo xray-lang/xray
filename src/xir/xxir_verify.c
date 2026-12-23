@@ -84,6 +84,7 @@ typedef struct VerifyContext {
     XrCompileRequestControl *control; /* Borrowed by this synchronous verification. */
     XirEffectIndirectBindings indirect_bindings;
     XirResultAccess result_access;
+    XirClassMethodIndex class_methods; /* Prepared by the first question about a class. */
 } VerifyContext;
 
 typedef struct Graph {
@@ -208,7 +209,9 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
     }
     bool class_stage_authorized=false;
     if(module->declarations && module->declarations->functions[op->immediate].method_kind==XR_XIR_CONSTRUCTOR_FIELDS) {
-        XrXirStatus status=xir_compile_class_stage_call(module,caller_id,(uint32_t)(op-function->instructions),context->control);
+        XrXirStatus status=xir_compile_class_method_index_prepare(remaining,module,&context->class_methods,context->control);
+        if(status==XR_XIR_OK)status=xir_compile_class_stage_call(module,&context->class_methods,caller_id,
+            (uint32_t)(op-function->instructions),context->control);
         if(status!=XR_XIR_OK)return status;
         class_stage_authorized=true;
     }
@@ -463,8 +466,9 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
     if(op->op==XR_XIR_CLASS_METHOD_REF) {
         if(op->args[0]>=(uint64_t)function->parameter_count+context->location.instruction)return XR_XIR_BAD_VALUE;
         XirClassMethodTarget target={0};
-        XrXirStatus status=xir_compile_class_method_site(module,context->location.function,context->location.instruction,
-            xr_xir_operand_type(function,op->args[0]),&target,context->control);
+        XrXirStatus status=xir_compile_class_method_index_prepare(&context->remaining,module,&context->class_methods,context->control);
+        if(status==XR_XIR_OK)status=xir_compile_class_method_site(module,&context->class_methods,
+            context->location.function,context->location.instruction,xr_xir_operand_type(function,op->args[0]),&target,context->control);
         if(status!=XR_XIR_OK)return status;
     }
     if (xr_xir_op_references_function(op->op)) {
@@ -1791,7 +1795,8 @@ static XrXirStatus structure_verify_ordinary(VerifyContext *context,
     if (status == XR_XIR_OK) status = xr_xir_compile_generics_structure_verify(&context->remaining, module);
     if (status == XR_XIR_OK) status = verify_metadata_parameter_count(module, &context->remaining);
     if (status == XR_XIR_OK) status = verify_signature_structure(module, &context->remaining);
-    if(status==XR_XIR_OK)status=xir_compile_class_declarations_verify(module,&context->location,context->control);
+    if(status==XR_XIR_OK)status=xir_compile_class_method_index_prepare(&context->remaining,module,&context->class_methods,context->control);
+    if(status==XR_XIR_OK)status=xir_compile_class_declarations_verify(module,&context->class_methods,&context->location,context->control);
     if (status == XR_XIR_OK) status = xir_hashable_witnesses_verify(&context->remaining,module,context->control);
     if (status == XR_XIR_OK) status = verify_interface_access(module, &context->remaining);
     if (status == XR_XIR_OK && module->stage == XR_XIR_LOWERED && module->declarations &&
@@ -1838,7 +1843,7 @@ static XrXirStatus structure_verify_ordinary(VerifyContext *context,
                 break;
         }
     }
-    if(status==XR_XIR_OK)status=xir_compile_class_stage_verify(module,context->control);
+    if(status==XR_XIR_OK)status=xir_compile_class_stage_verify(module,&context->class_methods,context->control);
     return status;
 }
 XR_FUNC XrXirStatus xir_compile_view_prepare_ordinary(const XrXirCompileContext *compile_context,
@@ -1847,11 +1852,12 @@ XR_FUNC XrXirStatus xir_compile_view_prepare_ordinary(const XrXirCompileContext 
     VerifyContext context={*compile_context,
         {XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0},input.module,
         {compile_context->resources,NULL},{compile_context->resources,NULL,0},NULL,0,false,input.construction,input.control,{0},
-        {.control=input.control,.remaining=compile_context->limits.instructions}};
+        {.control=input.control,.remaining=compile_context->limits.instructions},{0}};
     XrXirStatus status=xir_receive_poll(input.control);
     if(status==XR_XIR_OK)status=structure_verify_ordinary(&context,input.construction,NULL);
     xr_compile_resources_free(context.graph_storage);
     xir_type_scratch_free(&context.pending);xr_xir_constraint_scratch_free(&context.scratch);
+    xir_compile_class_method_index_free(&context.class_methods);
     context.location.status=status;if (diagnostic) *diagnostic=context.location;return status;
 }
 typedef struct ViewCellAccessOperation {
@@ -1903,7 +1909,7 @@ static XrXirStatus structure_verify_scope(const XrXirCompileContext *compile_con
         return XR_XIR_BAD_STRUCTURE;
     }
     VerifyContext context = {*remaining,
-                             {XR_XIR_OK, UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE, 0}, module, {remaining->resources,NULL}, {remaining->resources,NULL,0}, NULL, 0, false,construction,control,{0}, {.control=control,.remaining=remaining->limits.instructions}};
+                             {XR_XIR_OK, UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE, 0}, module, {remaining->resources,NULL}, {remaining->resources,NULL,0}, NULL, 0, false,construction,control,{0}, {.control=control,.remaining=remaining->limits.instructions},{0}};
     XrXirStatus status=structure_verify_ordinary(&context,construction,physical_scope);
     xr_compile_resources_free(context.graph_storage);
     context.graph_storage = NULL; context.graph_capacity = 0;
@@ -1924,6 +1930,7 @@ static XrXirStatus structure_verify_scope(const XrXirCompileContext *compile_con
         *diagnostic = context.location;
     xir_type_scratch_free(&context.pending);
     xr_xir_constraint_scratch_free(&context.scratch);
+    xir_compile_class_method_index_free(&context.class_methods);
     return status;
 }
 

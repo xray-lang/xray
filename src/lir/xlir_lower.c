@@ -134,7 +134,7 @@ typedef struct Lower {
     LowerCatchUnion *catch_unions;
     uint32_t catch_union_count, catch_union_capacity;
     XrXirClassCycles *class_cycles;
-    XirClassMethodIndex *class_method_index;
+    XirClassMethodIndex class_methods;
     LowerClassCallPlan *class_calls;
     LowerClassFamily *class_families;
     size_t class_family_count, class_family_capacity;

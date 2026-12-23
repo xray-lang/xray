@@ -43,6 +43,7 @@ static void view_root_resolver_drop(XirViewRootResolver *resolver) {
     XR_CHECK(!resolver->busy,"root replay storage is released outside its borrowed callback");
     ViewRootCheck *c=&resolver->check;view_root_set_drop(c,&c->captured);
     xr_compile_resources_free(c->meta);xr_compile_resources_free(c->edges);
+    xir_compile_class_method_index_free(&c->class_methods);
     xr_compile_resources_free(resolver->flags);
 }
 XR_FUNC void xir_compile_view_root_resolver_free(XirViewRootResolver *resolver) {

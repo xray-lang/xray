@@ -102,7 +102,7 @@ struct XrXirCellProofBodyRead {
         const XrXirCellProofRunCursor *,uint32_t,uint32_t,XrXirCellProofInstructionShape *);
     /* Synchronous headers from this same complete owner establish the actual
      * method candidate set. No callback result grants execution or Cell origin. */
-    XrXirStatus (*method_candidates)(const XrXirCompileContext *,const void *,uint32_t,uint32_t,
+    XrXirStatus (*method_candidates)(const XrXirCompileContext *,const void *,XirClassMethodIndex *,uint32_t,uint32_t,
         XirClassMethodVisitor,void *);
 };
 

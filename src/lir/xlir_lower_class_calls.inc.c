@@ -178,7 +178,7 @@ static void lower_class_prepare_family(Lower *c, const XrXirArtifact *closed,
     LowerClassFamily *family, uint32_t function, uint32_t instruction, XrXirStatus *status) {
     LowerClassCandidates candidates = {
         .memory=xr_xir_compile_artifact_context(closed),.types=c->source->types};
-    *status = xir_compile_class_method_index_candidates(c->class_method_index, closed, function, instruction,
+    *status = xir_compile_class_method_site_candidates(xr_xir_compile_artifact_module(closed), &c->class_methods, function, instruction,
         lower_class_candidate, &candidates, NULL);
     if (*status == XR_XIR_BAD_TYPE || *status == XR_XIR_BAD_STRUCTURE || *status == XR_XIR_UNRESOLVED) {
         *status = XR_XIR_OK;
@@ -205,7 +205,7 @@ static XrXirStatus lower_class_call_site(Lower *c, const XrXirArtifact *closed,
     const XrXirFunction *body, uint32_t function, uint32_t instruction, LowerClassCall *output) {
     const XrXirInstruction *ref = &body->instructions[instruction];
     XirClassMethodTarget exact = {0};
-    XrXirStatus status = xir_compile_class_method_index_target(c->class_method_index, closed,
+    XrXirStatus status = xir_compile_class_method_index_target(xr_xir_compile_artifact_module(closed), &c->class_methods,
         function, instruction, &exact, NULL);
     if (status == XR_XIR_OK) {
         if (lower_class_target_fits(c, body, ref, &exact, true))
@@ -282,10 +282,8 @@ static bool lower_class_calls_plan(Lower *c, uint32_t function) {
         if (block->count < 2) continue;
         for (uint32_t i = block->first; i < block->first + block->count - 1 && status == XR_XIR_OK; ++i) {
             if (uses[i] != 1 || !lower_class_immediate_call(body,i)) continue;
-            if (!c->class_method_index) {
-                status = xir_compile_class_method_index_build(closed,&c->class_method_index,NULL);
-                if (status != XR_XIR_OK) break;
-            }
+            status = xir_compile_class_method_index_prepare(context,xr_xir_compile_artifact_module(closed),&c->class_methods,NULL);
+            if (status != XR_XIR_OK) break;
             LowerClassCall call = {0};
             status = lower_class_call_site(c, closed, body, function, i, &call);
             if (status != XR_XIR_OK || !call.callee) continue;
@@ -307,5 +305,5 @@ static void lower_class_calls_free(Lower *c) {
     for (size_t i = 0; i < c->class_family_capacity; ++i)
         xr_compile_resources_free((void *)c->class_families[i].call.overrides);
     xr_compile_resources_free(c->class_families);
-    xir_compile_class_method_index_free(c->class_method_index);
+    xir_compile_class_method_index_free(&c->class_methods);
 }

@@ -26,13 +26,7 @@ typedef struct XirClassMethodRead {
     const XirMetadataDomain *domain;
     const void *owner;
     XrXirStatus (*signature)(const void *owner,uint32_t function,XirClassMethodSignature *output);
+    const XirClassMethodIndex *index;
 } XirClassMethodRead;
 
-/* The domain and all returned spans belong to one already verified body owner.
- * These synchronous observations neither admit a body nor authorize a call. */
-XR_FUNC XrXirStatus xir_compile_class_method_select_read(const XirClassMethodRead *input,
-    uint32_t slot,XrXirType actual,XirClassMethodTarget *output,XrCompileRequestControl *control);
-XR_FUNC XrXirStatus xir_compile_class_method_candidates_read(const XirClassMethodRead *input,
-    XrXirType static_receiver,uint32_t slot,XirClassMethodVisitor visit,
-    void *owner,XrCompileRequestControl *control);
 #endif // XXIR_CLASS_METHOD_READ_INTERNAL_H

@@ -47,12 +47,13 @@ static XrXirStatus cell_proof_raw_shape(const XrXirCompileContext *context,const
     *output=(XrXirCellProofInstructionShape){operation->op,operation->type};return XR_XIR_OK;
 }
 static XrXirStatus cell_proof_raw_methods(const XrXirCompileContext *context,const void *owner,
-    uint32_t f,uint32_t i,XirClassMethodVisitor visit,void *data) {
+    XirClassMethodIndex *index,uint32_t f,uint32_t i,XirClassMethodVisitor visit,void *data) {
     const XrXirModule *module=owner;
     if(!xir_compile_context_valid(context) || !module || !module->functions ||
         f>=module->function_count || i>=module->functions[f].instruction_count ||
         !module->functions[f].instructions)return XR_XIR_BAD_STRUCTURE;
-    return xir_compile_class_method_site_candidates(module,f,i,visit,data,NULL);
+    XrXirStatus status=xir_compile_class_method_index_prepare(context,module,index,NULL);
+    return status==XR_XIR_OK?xir_compile_class_method_site_candidates(module,index,f,i,visit,data,NULL):status;
 }
 static XrXirCellProofBodyRead cell_proof_raw_body(const XrXirCompileContext *context,const XrXirModule *module) {
     return (XrXirCellProofBodyRead){xir_metadata_domain_from_module(module),context->resources,module,

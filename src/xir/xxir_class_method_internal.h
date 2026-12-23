@@ -20,6 +20,23 @@ typedef struct XirClassMethodTarget {
 } XirClassMethodTarget;
 typedef XrXirStatus (*XirClassMethodVisitor)(void *owner,const XirClassMethodTarget *target);
 
+/* The members of every class of one module. An operation that asks about many
+ * calls holds one, prepares it before the first question and frees it at its
+ * end. Zero is an index that is not prepared; preparing it again is free. The
+ * functions and classes of the module stay as they are in between. */
+typedef struct XirClassMethodIndex {
+    const XrXirFunction *functions;
+    uint32_t function_count;
+    uint8_t *has_child, *unique_member;
+    uint32_t *slots;       /* methods by class and name, and the first of each name */
+    uint32_t *next_named;  /* the next method of the same name, in function order */
+    uint32_t *constructors, *field_helpers; /* by class; UINT32_MAX means several */
+    size_t capacity;
+} XirClassMethodIndex;
+XR_FUNC XrXirStatus xir_compile_class_method_index_prepare(const XrXirCompileContext *context,
+    const XrXirModule *module, XirClassMethodIndex *index, XrCompileRequestControl *control);
+XR_FUNC void xir_compile_class_method_index_free(XirClassMethodIndex *index);
+
 /* Check the producer, including the caller's scope and callable signature.
  * The slot and static receiver identify the enumeration within this module.
  * This alone does not select any actual target. */
@@ -28,44 +45,32 @@ typedef struct XirClassMethodSite {
     XrXirType receiver, anchor_receiver;
 } XirClassMethodSite;
 XR_FUNC XrXirStatus xir_compile_class_method_binding(const XrXirModule *module,
-    uint32_t caller,uint32_t instruction,XirClassMethodSite *site,XrCompileRequestControl *control);
+    const XirClassMethodIndex *index,uint32_t caller,uint32_t instruction,XirClassMethodSite *site,XrCompileRequestControl *control);
 
 /* The caller and instruction identify a checked CLASS_METHOD_REF producer.
  * The actual receiver must come from that Program's owning class arena. */
 XR_FUNC XrXirStatus xir_compile_class_method_site(const XrXirModule *module,
-    uint32_t caller,uint32_t instruction,XrXirType actual_receiver,
+    const XirClassMethodIndex *index,uint32_t caller,uint32_t instruction,XrXirType actual_receiver,
     XirClassMethodTarget *output,XrCompileRequestControl *control);
 /* Validate the binding and visit its static target followed by all overrides. */
 XR_FUNC XrXirStatus xir_compile_class_method_site_candidates(const XrXirModule *module,
-    uint32_t caller,uint32_t instruction,XirClassMethodVisitor visit,
+    const XirClassMethodIndex *index,uint32_t caller,uint32_t instruction,XirClassMethodVisitor visit,
     void *owner,XrCompileRequestControl *control);
 XR_FUNC XrXirStatus xir_compile_class_method_candidates(const XrXirModule *module,
-    XrXirType static_receiver,uint32_t slot,XirClassMethodVisitor visit,
+    const XirClassMethodIndex *index,XrXirType static_receiver,uint32_t slot,XirClassMethodVisitor visit,
     void *owner,XrCompileRequestControl *control);
 
-typedef struct XirClassMethodIndex XirClassMethodIndex;
-
-/* Enumerate implementations of an authenticated call using the same slot index. */
-XR_FUNC XrXirStatus xir_compile_class_method_index_candidates(const XirClassMethodIndex *,
-    const XrXirArtifact *, uint32_t caller, uint32_t instruction, XirClassMethodVisitor,
-    void *owner, XrCompileRequestControl *control);
-
-/* The index borrows one owned Checked Program instance through disposal.
- * A successful query identifies the producer's own slot in a class without
- * descendants. Call shape, lifetime and execution permission are separate. */
-XR_FUNC XrXirStatus xir_compile_class_method_index_build(const XrXirArtifact *,
-    XirClassMethodIndex **output, XrCompileRequestControl *control);
-XR_FUNC XrXirStatus xir_compile_class_method_index_target(const XirClassMethodIndex *,
-    const XrXirArtifact *, uint32_t caller, uint32_t instruction, XirClassMethodTarget *output,
-    XrCompileRequestControl *control);
-XR_FUNC void xir_compile_class_method_index_free(XirClassMethodIndex *);
-
-
+/* The exact target of a producer whose receiver class has no descendants, or
+ * UNRESOLVED. Call shape, lifetime and execution permission are separate. */
+XR_FUNC XrXirStatus xir_compile_class_method_index_target(const XrXirModule *module,
+    const XirClassMethodIndex *index, uint32_t caller, uint32_t instruction,
+    XirClassMethodTarget *output, XrCompileRequestControl *control);
 XR_FUNC XrXirStatus xir_compile_class_method_declared_no_suspend(const XrXirModule *module,
-    uint32_t slot, bool *output, XrCompileRequestControl *control);
+    const XirClassMethodIndex *index, uint32_t slot, bool *output, XrCompileRequestControl *control);
 XR_FUNC XrXirStatus xir_compile_class_dispatch_externally_open(const XrXirModule *module,
     XrXirType static_receiver, bool *output, XrCompileRequestControl *control);
 XR_FUNC XrXirStatus xir_compile_class_declarations_verify(const XrXirModule *module,
+    const XirClassMethodIndex *index,
     XrXirDiagnostic *location,XrCompileRequestControl *control);
 
 #endif // XXIR_CLASS_METHOD_INTERNAL_H

@@ -61,10 +61,36 @@ static XrXirStatus class_method_override(const XirClassMethodRead *input,uint32_
     for(uint32_t p=0;p<a.escaping_parameter_count;++p)if(a.escaping_parameters[p]!=b.escaping_parameters[p])return XR_XIR_BAD_TYPE;
     return XR_XIR_OK;
 }
-static XrXirStatus class_method_index_find(const XirClassMethodIndex *index, uint32_t owner,
-    const XirClassMethodSignature *anchor, uint32_t *output, XrCompileRequestControl *control);
+static uint32_t class_method_index_slot(const XirClassMethodIndex *index,
+    const XrXirFunctionIdentity *identities, uint32_t owner, const char *name, uint32_t length) {
+    uint32_t hash = xr_hash_bytes_update(xr_hash_int(owner), name, length);
+    size_t at = hash % index->capacity;
+    /* A slot without a class holds the first method of a name. The table has
+     * room for both entries of every method, so a free slot always ends this. */
+    while (index->slots[at]) {
+        uint32_t candidate = (index->slots[at] - 1) / 2;
+        const XrXirFunction *method = &index->functions[candidate];
+        uint32_t held = (index->slots[at] - 1) % 2 ? 0 : identities[candidate].nominal_owner;
+        if (held == owner && method->name_length == length && !memcmp(method->name, name, length)) break;
+        if (++at == index->capacity) at = 0;
+    }
+    return (uint32_t)at;
+}
 
-static XrXirStatus class_method_select_read(const XirClassMethodRead *input, const XirClassMethodIndex *index,
+/* The method that a class itself declares under a name, if there is one. */
+static XrXirStatus class_method_index_find(const XirClassMethodRead *input, uint32_t owner,
+    const XirClassMethodSignature *anchor, uint32_t *output) {
+    const XirClassMethodIndex *index = input->index;
+    *output = UINT32_MAX;
+    if (!index->capacity || !anchor->name) return XR_XIR_OK;
+    uint32_t held = index->slots[class_method_index_slot(index, input->domain->declarations->functions,
+        owner, anchor->name, anchor->name_length)];
+    if (!held) return XR_XIR_OK;
+    *output = (held - 1) / 2;
+    return index->unique_member[*output] ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
+}
+
+static XrXirStatus class_method_select_read(const XirClassMethodRead *input,
     uint32_t slot,XrXirType actual,XirClassMethodTarget *output,XrCompileRequestControl *control) {
     if(!output)return XR_XIR_BAD_STRUCTURE;
     *output=(XirClassMethodTarget){0};
@@ -75,20 +101,11 @@ static XrXirStatus class_method_select_read(const XirClassMethodRead *input, con
     uint32_t owner=xr_xir_type_node(domain->types,actual)->nominal.declaration;
     const XrXirNominalTable *table=domain->types->nominals;
     const XrXirFunctionIdentity *identities=domain->declarations->functions;
-    uint32_t selected=UINT32_MAX,previous=UINT32_MAX,steps=0;XrXirType receiver=XR_XIR_UNIT;
+    uint32_t selected=UINT32_MAX,previous=UINT32_MAX;XrXirType receiver=XR_XIR_UNIT;
     for(uint32_t depth=0;depth<table->count;++depth) {
         uint32_t found=UINT32_MAX;
-        if (index) {
-            status = class_method_index_find(index, owner + 1, &anchor, &found, control);
-            if (status != XR_XIR_OK) return status;
-        } else for(uint32_t f=0;f<domain->function_count;++f) {
-            status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
-            if(identities[f].nominal_owner!=owner+1)continue;
-            XirClassMethodSignature method={0};status=class_method_header(input,f,&method);if(status!=XR_XIR_OK)return status;
-            if(!class_method_name(&method,&anchor))continue;
-            if(found!=UINT32_MAX)return XR_XIR_BAD_STRUCTURE;
-            found=f;
-        }
+        status = class_method_index_find(input, owner + 1, &anchor, &found);
+        if (status != XR_XIR_OK) return status;
         if(found!=UINT32_MAX) {
             status=class_method_override(input,found,slot);if(status!=XR_XIR_OK)return status;
             if(found!=slot && !(identities[found].promises&XR_XIR_FUNCTION_OVERRIDE))return XR_XIR_BAD_TYPE;
@@ -109,40 +126,34 @@ static XrXirStatus class_method_select_read(const XirClassMethodRead *input, con
     }
     return XR_XIR_BAD_STRUCTURE;
 }
-XR_FUNC XrXirStatus xir_compile_class_method_select_read(const XirClassMethodRead *input,
-    uint32_t slot,XrXirType actual,XirClassMethodTarget *output,XrCompileRequestControl *control) {
-    return class_method_select_read(input, NULL, slot, actual, output, control);
-}
 static XrXirStatus class_method_candidates_read(const XirClassMethodRead *input,
-    const XirClassMethodIndex *index, XrXirType static_receiver,uint32_t slot,XirClassMethodVisitor visit,
+    XrXirType static_receiver,uint32_t slot,XirClassMethodVisitor visit,
     void *owner,XrCompileRequestControl *control) {
     if(!visit)return XR_XIR_BAD_STRUCTURE;
     XirClassMethodTarget initial={0};
-    XrXirStatus status=class_method_select_read(input,index,slot,static_receiver,&initial,control);
+    XrXirStatus status=class_method_select_read(input,slot,static_receiver,&initial,control);
     if(status==XR_XIR_OK)status=visit(owner,&initial);
     if(status!=XR_XIR_OK)return status;
-    const XirMetadataDomain *domain=input->domain;XirClassMethodSignature anchor={0};
+    const XirMetadataDomain *domain=input->domain;const XirClassMethodIndex *index=input->index;
+    if(!index->has_child[xr_xir_type_node(domain->types,static_receiver)->nominal.declaration])return XR_XIR_OK;
+    XirClassMethodSignature anchor={0};
     status=class_method_entry(input,slot,&anchor);if(status!=XR_XIR_OK)return status;
     uint32_t steps=0;
-    for(uint32_t f=0;f<domain->function_count;++f) {
+    uint32_t held=index->slots[class_method_index_slot(index,domain->declarations->functions,0,anchor.name,anchor.name_length)];
+    for(uint32_t next=held?(held-1)/2+1:0;next;next=index->next_named[next-1]) {
+        uint32_t f=next-1;
         status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
-        const XrXirFunctionIdentity *identity=&domain->declarations->functions[f];
-        if(f==initial.function || identity->method_kind!=XR_XIR_READ_METHOD)continue;
+        if(f==initial.function || domain->declarations->functions[f].method_kind!=XR_XIR_READ_METHOD)continue;
         XirClassMethodSignature function={0};status=class_method_header(input,f,&function);if(status!=XR_XIR_OK)return status;
-        if(!class_method_name(&function,&anchor) || !function.parameter_count || !function.parameters ||
+        if(!function.parameter_count || !function.parameters ||
             !xr_xir_class_is_subtype(domain->types,function.parameters[0],static_receiver))continue;
         XirClassMethodTarget target={0};
-        status=class_method_select_read(input,index,slot,function.parameters[0],&target,control);
+        status=class_method_select_read(input,slot,function.parameters[0],&target,control);
         if(status!=XR_XIR_OK)return status;
         if(target.function!=f)return XR_XIR_BAD_STRUCTURE;
         status=visit(owner,&target);if(status!=XR_XIR_OK)return status;
     }
     return XR_XIR_OK;
-}
-XR_FUNC XrXirStatus xir_compile_class_method_candidates_read(const XirClassMethodRead *input,
-    XrXirType static_receiver,uint32_t slot,XirClassMethodVisitor visit,
-    void *owner,XrCompileRequestControl *control) {
-    return class_method_candidates_read(input, NULL, static_receiver, slot, visit, owner, control);
 }
 static XrXirStatus class_method_module_header(const void *owner,uint32_t entry,XirClassMethodSignature *output) {
     const XrXirModule *module=owner;
@@ -151,15 +162,21 @@ static XrXirStatus class_method_module_header(const void *owner,uint32_t entry,X
     *output=(XirClassMethodSignature){function->name,function->name_length,function->parameters,function->parameter_count,
         function->result,function->error_type,function->consume_parameters,function->consume_parameter_count,function->escaping_parameter_count,function->escaping_parameters};return XR_XIR_OK;
 }
-XR_FUNC XrXirStatus xir_compile_class_method_candidates(const XrXirModule *module,
-    XrXirType static_receiver,uint32_t slot,XirClassMethodVisitor visit,void *owner,XrCompileRequestControl *control) {
-    XirMetadataDomain domain=xir_metadata_domain_from_module(module);
-    XirClassMethodRead input={&domain,module,class_method_module_header};
-    return xir_compile_class_method_candidates_read(&input,static_receiver,slot,visit,owner,control);
+static bool class_method_index_covers(const XirClassMethodIndex *index,const XrXirModule *module) {
+    return index && module && index->functions && index->functions==module->functions &&
+        index->function_count==module->function_count;
 }
-XR_FUNC XrXirStatus xir_compile_class_method_binding(const XrXirModule *module, uint32_t caller, uint32_t instruction,
-    XirClassMethodSite *site, XrCompileRequestControl *control) {
-    if(!site)return XR_XIR_BAD_STRUCTURE;
+XR_FUNC XrXirStatus xir_compile_class_method_candidates(const XrXirModule *module,
+    const XirClassMethodIndex *index,XrXirType static_receiver,uint32_t slot,XirClassMethodVisitor visit,
+    void *owner,XrCompileRequestControl *control) {
+    if(!class_method_index_covers(index,module))return XR_XIR_BAD_STRUCTURE;
+    XirMetadataDomain domain=xir_metadata_domain_from_module(module);
+    XirClassMethodRead input={&domain,module,class_method_module_header,index};
+    return class_method_candidates_read(&input,static_receiver,slot,visit,owner,control);
+}
+XR_FUNC XrXirStatus xir_compile_class_method_binding(const XrXirModule *module,const XirClassMethodIndex *index,
+    uint32_t caller, uint32_t instruction,XirClassMethodSite *site, XrCompileRequestControl *control) {
+    if(!site || !class_method_index_covers(index,module))return XR_XIR_BAD_STRUCTURE;
     *site=(XirClassMethodSite){0};
     XrXirStatus status=xir_receive_poll(control);if(status!=XR_XIR_OK)return status;
     if(!module || !module->functions || caller>=module->function_count)return XR_XIR_BAD_STRUCTURE;
@@ -170,7 +187,7 @@ XR_FUNC XrXirStatus xir_compile_class_method_binding(const XrXirModule *module, 
         op->args[1] || op->targets[0] || op->targets[1] || op->type_arguments[0] || op->type_arguments[1] ||
         op->args[0]>=(uint64_t)function->parameter_count+instruction)return XR_XIR_BAD_STRUCTURE;
     uint32_t slot=(uint32_t)op->immediate;XirMetadataDomain domain=xir_metadata_domain_from_module(module);
-    XirClassMethodRead input={&domain,module,class_method_module_header};XirClassMethodSignature anchor={0};
+    XirClassMethodRead input={&domain,module,class_method_module_header,index};XirClassMethodSignature anchor={0};
     status=class_method_entry(&input,slot,&anchor);if(status!=XR_XIR_OK)return status;
     XrXirType receiver=xr_xir_operand_type(function,op->args[0]);
     const XrXirTypeNode *signature=xr_xir_callable_signature(module->types,op->type);
@@ -180,7 +197,7 @@ XR_FUNC XrXirStatus xir_compile_class_method_binding(const XrXirModule *module, 
         signature->element!=anchor.error_type || (signature->flags&XR_XIR_CALLABLE_REST))return XR_XIR_BAD_TYPE;
     if (signature->flags & XR_XIR_CALLABLE_NO_SUSPEND) {
         bool promised = false;
-        status = xir_compile_class_method_declared_no_suspend(module, slot, &promised, control);
+        status = xir_compile_class_method_declared_no_suspend(module, index, slot, &promised, control);
         if (status != XR_XIR_OK) return status;
         if (!promised) return XR_XIR_BAD_TYPE;
     }
@@ -200,171 +217,115 @@ XR_FUNC XrXirStatus xir_compile_class_method_binding(const XrXirModule *module, 
 }
 
 XR_FUNC XrXirStatus xir_compile_class_method_site(const XrXirModule *module,
-    uint32_t caller,uint32_t instruction,XrXirType actual_receiver,XirClassMethodTarget *output,XrCompileRequestControl *control) {
+    const XirClassMethodIndex *index,uint32_t caller,uint32_t instruction,XrXirType actual_receiver,XirClassMethodTarget *output,XrCompileRequestControl *control) {
     if(!output)return XR_XIR_BAD_STRUCTURE;
     *output=(XirClassMethodTarget){0};
     XirClassMethodSite site = {0};
-    XrXirStatus status = xir_compile_class_method_binding(module,caller,instruction,&site,control);
+    XrXirStatus status = xir_compile_class_method_binding(module,index,caller,instruction,&site,control);
     if (status != XR_XIR_OK) return status;
     if (!xr_xir_class_is_subtype(module->types,actual_receiver,site.receiver)) return XR_XIR_BAD_TYPE;
     XirMetadataDomain domain = xir_metadata_domain_from_module(module);
-    XirClassMethodRead input = {&domain,module,class_method_module_header};
-    return xir_compile_class_method_select_read(&input,site.slot,actual_receiver,output,control);
+    XirClassMethodRead input = {&domain,module,class_method_module_header,index};
+    return class_method_select_read(&input,site.slot,actual_receiver,output,control);
 }
 
-struct XirClassMethodIndex {
-    const XrXirArtifact *artifact;
-    uint8_t *has_child, *unique_member;
-    uint32_t *slots;
-    size_t capacity;
-};
+/* Validate the binding, then visit the static target and every override. */
+XR_FUNC XrXirStatus xir_compile_class_method_site_candidates(const XrXirModule *module,
+    const XirClassMethodIndex *index, uint32_t caller, uint32_t instruction, XirClassMethodVisitor visit,
+    void *owner, XrCompileRequestControl *control) {
+    XirClassMethodSite site = {0};
+    XrXirStatus status = xir_compile_class_method_binding(module, index, caller, instruction, &site, control);
+    if (status != XR_XIR_OK) return status;
+    return xir_compile_class_method_candidates(module, index, site.receiver, site.slot, visit, owner, control);
+}
 
-static XrXirStatus class_method_index_find(const XirClassMethodIndex *index, uint32_t owner,
-    const XirClassMethodSignature *anchor, uint32_t *output, XrCompileRequestControl *control) {
-    const XrXirModule *module = xr_xir_compile_artifact_module(index->artifact);
-    uint32_t hash = xr_hash_bytes_update(xr_hash_int(owner), anchor->name, anchor->name_length);
-    size_t at = hash % index->capacity;
+XR_FUNC void xir_compile_class_method_index_free(XirClassMethodIndex *index) {
+    xr_compile_resources_free(index->has_child);
+    xr_compile_resources_free(index->unique_member);
+    xr_compile_resources_free(index->slots);
+    xr_compile_resources_free(index->next_named);
+    xr_compile_resources_free(index->constructors);
+    xr_compile_resources_free(index->field_helpers);
+    *index = (XirClassMethodIndex){0};
+}
+
+static bool class_method_dispatches(const XrXirFunctionIdentity *identity) {
+    return identity->method_kind == XR_XIR_READ_METHOD || identity->method_kind == XR_XIR_STATIC_METHOD;
+}
+
+/* Functions are entered from the last to the first, so that the methods of a
+ * name follow each other in function order. */
+static XrXirStatus class_method_index_members(const XrXirModule *module, uint32_t classes,
+    XirClassMethodIndex *index, XrCompileRequestControl *control) {
+    const XrXirFunctionIdentity *identities = module->declarations->functions;
     uint32_t steps = 0;
-    while (index->slots[at]) {
+    for (uint32_t f = module->function_count; f--;) {
         XrXirStatus status = xir_receive_step(control, &steps);
         if (status != XR_XIR_OK) return status;
-        uint32_t candidate = index->slots[at] - 1;
-        const XrXirFunction *method = &module->functions[candidate];
-        if (module->declarations->functions[candidate].nominal_owner == owner &&
-            method->name_length == anchor->name_length && !memcmp(method->name, anchor->name, method->name_length)) {
-            if (!index->unique_member[candidate]) return XR_XIR_BAD_STRUCTURE;
-            *output = candidate;
-            break;
+        uint32_t owner = identities[f].nominal_owner, kind = identities[f].method_kind;
+        if (!owner || owner > classes) continue;
+        uint32_t *stage = kind == XR_XIR_CONSTRUCTOR ? index->constructors :
+            kind == XR_XIR_CONSTRUCTOR_FIELDS ? index->field_helpers : NULL;
+        if (stage) stage[owner - 1] = stage[owner - 1] ? UINT32_MAX : f + 1;
+        const XrXirFunction *method = &module->functions[f];
+        if (!class_method_dispatches(&identities[f]) || !method->name) continue;
+        uint32_t at = class_method_index_slot(index, identities, owner, method->name, method->name_length);
+        if (index->slots[at]) {
+            index->unique_member[(index->slots[at] - 1) / 2] = 0;
+        } else {
+            index->slots[at] = 2 * f + 1;
+            index->unique_member[f] = 1;
         }
-        if (++at == index->capacity) at = 0;
+        at = class_method_index_slot(index, identities, 0, method->name, method->name_length);
+        index->next_named[f] = index->slots[at] ? (index->slots[at] - 1) / 2 + 1 : 0;
+        index->slots[at] = 2 * f + 2;
     }
     return XR_XIR_OK;
 }
 
-static XrXirStatus class_method_site_candidates(const XirClassMethodIndex *index,
-    const XrXirModule *module, uint32_t caller, uint32_t instruction, XirClassMethodVisitor visit,
-    void *owner, XrCompileRequestControl *control) {
-    XirClassMethodSite site = {0};
-    XrXirStatus status = xir_compile_class_method_binding(module, caller, instruction, &site, control);
-    if (status != XR_XIR_OK) return status;
-    /* Enumeration already selects and validates the static receiver before
-     * calling the visitor. Do not scan the same slot once more at the site. */
-    XirMetadataDomain domain = xir_metadata_domain_from_module(module);
-    XirClassMethodRead input = {&domain,module,class_method_module_header};
-    return class_method_candidates_read(&input, index, site.receiver, site.slot, visit, owner, control);
-}
-
-XR_FUNC XrXirStatus xir_compile_class_method_site_candidates(const XrXirModule *module,
-    uint32_t caller, uint32_t instruction, XirClassMethodVisitor visit,
-    void *owner, XrCompileRequestControl *control) {
-    return class_method_site_candidates(NULL, module, caller, instruction, visit, owner, control);
-}
-
-XR_FUNC XrXirStatus xir_compile_class_method_index_candidates(const XirClassMethodIndex *index,
-    const XrXirArtifact *artifact, uint32_t caller, uint32_t instruction, XirClassMethodVisitor visit,
-    void *owner, XrCompileRequestControl *control) {
-    if (!index || index->artifact != artifact || !index->capacity) return XR_XIR_BAD_STRUCTURE;
-    return class_method_site_candidates(index, xr_xir_compile_artifact_module(artifact),
-        caller, instruction, visit, owner, control);
-}
-
-static XrXirStatus class_method_index_members(const XrXirCompileContext *context,
-    const XrXirModule *module, uint32_t nominal_count, XirClassMethodIndex *index, XrCompileRequestControl *control) {
-    XrXirStatus status = XR_XIR_OK;
-    size_t count = module->function_count;
-    if (count > (SIZE_MAX - 1) / 2) return XR_XIR_OVERFLOW;
-    size_t capacity = count * 2 + 1;
-    uint32_t *slots = xir_compile_calloc(context,capacity,sizeof(*slots),&status);
-    uint32_t steps = 0;
-    for (uint32_t f = 0; f < module->function_count && status == XR_XIR_OK; ++f) {
-        status = xir_receive_step(control,&steps);
-        if (status != XR_XIR_OK) break;
-        const XrXirFunction *method = &module->functions[f];
-        uint32_t owner = module->declarations->functions[f].nominal_owner;
-        if (!owner) continue;
-        if (owner > nominal_count || !method->name || !method->name_length) {
-            status = XR_XIR_BAD_STRUCTURE;
-            break;
+XR_FUNC XrXirStatus xir_compile_class_method_index_prepare(const XrXirCompileContext *context,
+    const XrXirModule *module, XirClassMethodIndex *index, XrCompileRequestControl *control) {
+    if (!xir_compile_context_valid(context) || !module || !module->functions || !index) return XR_XIR_BAD_STRUCTURE;
+    if (index->functions) return class_method_index_covers(index, module) ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
+    XrXirStatus status = xir_receive_poll(control);
+    const XrXirNominalTable *table = module->types ? module->types->nominals : NULL;
+    if (table && module->declarations && module->declarations->functions) {
+        if (!!table->declarations == !!table->identities || !table->count) return XR_XIR_BAD_STRUCTURE;
+        if (module->function_count > (UINT32_MAX - 2) / 2) return XR_XIR_OVERFLOW;
+        size_t methods = 0;
+        for (uint32_t f = 0; f < module->function_count; ++f)
+            methods += class_method_dispatches(&module->declarations->functions[f]);
+        if (methods > (SIZE_MAX - 1) / 4) return XR_XIR_OVERFLOW;
+        index->capacity = methods * 4 + 1;
+        index->has_child = xir_compile_calloc(context, table->count, 1, &status);
+        index->constructors = xir_compile_calloc(context, table->count, sizeof(*index->constructors), &status);
+        index->field_helpers = xir_compile_calloc(context, table->count, sizeof(*index->field_helpers), &status);
+        index->unique_member = xir_compile_calloc(context, module->function_count, 1, &status);
+        index->next_named = xir_compile_calloc(context, module->function_count, sizeof(*index->next_named), &status);
+        index->slots = xir_compile_calloc(context, index->capacity, sizeof(*index->slots), &status);
+        for (uint32_t n = 0; n < table->count && status == XR_XIR_OK; ++n) {
+            uint32_t parent = class_method_parent(table, n);
+            if (parent > table->count) status = XR_XIR_BAD_STRUCTURE;
+            else if (parent) index->has_child[parent - 1] = 1;
         }
-        uint32_t hash = xr_hash_bytes_update(xr_hash_int(owner),method->name,method->name_length);
-        size_t at = hash % capacity;
-        while (slots[at]) {
-            status = xir_receive_step(control,&steps);
-            if (status != XR_XIR_OK) break;
-            uint32_t candidate = slots[at] - 1;
-            const XrXirFunction *other = &module->functions[candidate];
-            if (module->declarations->functions[candidate].nominal_owner == owner &&
-                method->name_length == other->name_length &&
-                !memcmp(method->name,other->name,method->name_length)) {
-                index->unique_member[candidate] = 0;
-                break;
-            }
-            if (++at == capacity) at = 0;
-        }
-        if (status == XR_XIR_OK && !slots[at]) {
-            slots[at] = f + 1;
-            index->unique_member[f] = 1;
-        }
+        index->functions = module->functions;
+        if (status == XR_XIR_OK) status = class_method_index_members(module, table->count, index, control);
     }
-    index->slots = slots;
-    index->capacity = capacity;
+    index->functions = module->functions;
+    index->function_count = module->function_count;
+    if (status != XR_XIR_OK) xir_compile_class_method_index_free(index);
     return status;
 }
 
-XR_FUNC void xir_compile_class_method_index_free(XirClassMethodIndex *index) {
-    if (!index) return;
-    xr_compile_resources_free(index->has_child);
-    xr_compile_resources_free(index->unique_member);
-    xr_compile_resources_free(index->slots);
-    xr_compile_resources_free(index);
-}
-
-XR_FUNC XrXirStatus xir_compile_class_method_index_build(const XrXirArtifact *artifact,
-    XirClassMethodIndex **output, XrCompileRequestControl *control) {
-    if (!artifact || !output || *output) return XR_XIR_BAD_STRUCTURE;
-    const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
+XR_FUNC XrXirStatus xir_compile_class_method_index_target(const XrXirModule *module,
+    const XirClassMethodIndex *index, uint32_t caller, uint32_t instruction, XirClassMethodTarget *output,
+    XrCompileRequestControl *control) {
+    if (!output || !class_method_index_covers(index, module)) return XR_XIR_BAD_STRUCTURE;
+    /* Elsewhere another module can still add a class below the receiver. */
     if (module->stage != XR_XIR_CHECKED || module->linkage_kind != XR_XIR_PROGRAM ||
         !xir_effect_evidence_is_instance(module)) return XR_XIR_BAD_STAGE;
-    if (!module->declarations || !module->declarations->functions || !module->functions)
-        return XR_XIR_BAD_STRUCTURE;
-    const XrXirCompileContext *context = xr_xir_compile_artifact_context(artifact);
-    const XrXirNominalTable *table = module->types ? module->types->nominals : NULL;
-    if (table && (!!table->declarations == !!table->identities || !table->count))
-        return XR_XIR_BAD_STRUCTURE;
-    XrXirStatus status = xir_receive_poll(control);
-    XirClassMethodIndex *index = xir_compile_calloc(context,1,sizeof(*index),&status);
-    if (table && index) {
-        index->has_child = xir_compile_calloc(context,table->count,1,&status);
-        index->unique_member = xir_compile_calloc(context,module->function_count,1,&status);
-        uint32_t steps = 0;
-        for (uint32_t n = 0; n < table->count && status == XR_XIR_OK; ++n) {
-            uint32_t parent = class_method_parent(table,n);
-            if (parent > table->count) {
-                status = XR_XIR_BAD_STRUCTURE;
-                break;
-            }
-            if (parent) index->has_child[parent - 1] = 1;
-            status = xir_receive_step(control,&steps);
-        }
-        if (status == XR_XIR_OK) status = class_method_index_members(context,module,table->count,index,control);
-    }
-    if (status == XR_XIR_OK) status = xir_receive_poll(control);
-    if (status == XR_XIR_OK) {
-        index->artifact = artifact;
-        *output = index;
-    } else {
-        xir_compile_class_method_index_free(index);
-    }
-    return status;
-}
-
-XR_FUNC XrXirStatus xir_compile_class_method_index_target(const XirClassMethodIndex *index,
-    const XrXirArtifact *artifact, uint32_t caller, uint32_t instruction, XirClassMethodTarget *output,
-    XrCompileRequestControl *control) {
-    if (!index || index->artifact != artifact || !output) return XR_XIR_BAD_STRUCTURE;
-    const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
     XirClassMethodSite site = {0};
-    XrXirStatus status = xir_compile_class_method_binding(module,caller,instruction,&site,control);
+    XrXirStatus status = xir_compile_class_method_binding(module,index,caller,instruction,&site,control);
     if (status != XR_XIR_OK) return status;
     uint32_t owner = module->declarations->functions[site.slot].nominal_owner;
     /* For the exact declaring receiver with no descendants, the normal
@@ -404,15 +365,9 @@ static XrXirStatus class_declaration_parent_method(const XirClassMethodRead *inp
     uint32_t parent=class_method_parent(table,child),steps=0;
     for(uint32_t depth=0;parent && depth<table->count;++depth) {
         uint32_t found=UINT32_MAX;
-        for(uint32_t f=0;f<domain->function_count;++f) {
-            status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
-            if(identity[f].nominal_owner!=parent ||
-                (identity[f].method_kind!=XR_XIR_READ_METHOD && identity[f].method_kind!=XR_XIR_STATIC_METHOD))continue;
-            XirClassMethodSignature candidate={0};status=class_method_header(input,f,&candidate);if(status!=XR_XIR_OK)return status;
-            if(!class_method_name(&method,&candidate))continue;
-            if(found!=UINT32_MAX)return XR_XIR_BAD_STRUCTURE;
-            found=f;
-        }
+        status=xir_receive_step(control,&steps);
+        if(status==XR_XIR_OK)status=class_method_index_find(input,parent,&method,&found);
+        if(status!=XR_XIR_OK)return status;
         if(found!=UINT32_MAX) {
             if(!(identity[entry].promises&XR_XIR_FUNCTION_OVERRIDE))return XR_XIR_BAD_TYPE;
             status = class_method_override(input, entry, found);
@@ -452,12 +407,13 @@ static XrXirStatus class_method_declared_no_suspend(const XirClassMethodRead *in
 }
 
 XR_FUNC XrXirStatus xir_compile_class_method_declared_no_suspend(const XrXirModule *module,
-    uint32_t slot, bool *output, XrCompileRequestControl *control) {
+    const XirClassMethodIndex *index, uint32_t slot, bool *output, XrCompileRequestControl *control) {
     if (!module || !module->declarations || !module->declarations->functions ||
-        !module->types || !module->types->nominals || slot >= module->function_count || !output)
+        !module->types || !module->types->nominals || slot >= module->function_count || !output ||
+        !class_method_index_covers(index, module))
         return XR_XIR_BAD_STRUCTURE;
     XirMetadataDomain domain = xir_metadata_domain_from_module(module);
-    XirClassMethodRead input = {&domain, module, class_method_module_header};
+    XirClassMethodRead input = {&domain, module, class_method_module_header, index};
     return class_method_declared_no_suspend(&input, slot, output, control);
 }
 
@@ -534,24 +490,19 @@ static XrXirStatus class_declaration_fields(const XirClassMethodRead *input,uint
     uint32_t count=table->declarations?table->declarations[d].field_count:table->identities[d].field_count;
     if(first==count)return XR_XIR_OK;
     for(uint32_t depth=0;parent && depth<table->count;++depth) {
-        for(uint32_t f=0;f<domain->function_count;++f) {
+        for(uint32_t field=first;field<count;++field) {
             XrXirStatus status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
-            const XrXirFunctionIdentity *identity=&domain->declarations->functions[f];
-            if(identity->nominal_owner!=parent ||
-                (identity->method_kind!=XR_XIR_READ_METHOD && identity->method_kind!=XR_XIR_STATIC_METHOD))continue;
-            XirClassMethodSignature method={0};status=class_method_header(input,f,&method);if(status!=XR_XIR_OK)return status;
-            for(uint32_t field=first;field<count;++field) {
-                status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
-                XrXirLiteral name=table->declarations?table->declarations[d].fields[field].name:table->identities[d].fields[field].name;
-                if(name.length==method.name_length && !memcmp(name.bytes,method.name,name.length))return XR_XIR_BAD_TYPE;
-            }
+            XrXirLiteral name=table->declarations?table->declarations[d].fields[field].name:table->identities[d].fields[field].name;
+            uint32_t found=UINT32_MAX;
+            (void)class_method_index_find(input,parent,&(XirClassMethodSignature){.name=name.bytes,.name_length=name.length},&found);
+            if(found!=UINT32_MAX)return XR_XIR_BAD_TYPE;
         }
         parent=class_method_parent(table,parent-1);
     }
     return XR_XIR_OK;
 }
 XR_FUNC XrXirStatus xir_compile_class_declarations_verify(const XrXirModule *module,
-    XrXirDiagnostic *location,XrCompileRequestControl *control) {
+    const XirClassMethodIndex *index,XrXirDiagnostic *location,XrCompileRequestControl *control) {
     if(location)*location=(XrXirDiagnostic){.function=UINT32_MAX,.block=UINT32_MAX,.instruction=UINT32_MAX};
     XrXirStatus status=xir_receive_poll(control);if(status!=XR_XIR_OK)return status;
     if(!module || !module->functions)return XR_XIR_BAD_STRUCTURE;
@@ -561,8 +512,9 @@ XR_FUNC XrXirStatus xir_compile_class_declarations_verify(const XrXirModule *mod
         for(uint32_t d=0;d<table->count;++d)if(class_method_parent(table,d))return XR_XIR_BAD_STRUCTURE;
         return XR_XIR_OK;
     }
+    if(!class_method_index_covers(index,module))return XR_XIR_BAD_STRUCTURE;
     XirMetadataDomain domain=xir_metadata_domain_from_module(module);
-    XirClassMethodRead input={&domain,module,class_method_module_header};uint32_t steps=0;
+    XirClassMethodRead input={&domain,module,class_method_module_header,index};uint32_t steps=0;
     for(uint32_t d=0;d<table->count;++d) {
         status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
         status=class_declaration_parent(module,d);

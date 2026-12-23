@@ -24,6 +24,7 @@ typedef struct ViewRootCheck {
     ViewOriginSet captured;
     XrXirDiagnostic location;
     bool symbolic_parameters;
+    XirClassMethodIndex class_methods;
 } ViewRootCheck;
 typedef struct ViewRootQuery {
     ViewRootCheck *check;

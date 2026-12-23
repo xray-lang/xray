@@ -111,7 +111,7 @@ static XrXirStatus view_root_call(ViewRootQuery *q,ViewOriginPair site,const XrX
     else if (op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_INVOKE_INDIRECT) {
         if (view_pointer_result(c->module->types,op->type)) {
             if(op->immediate<0 || (uint64_t)op->immediate>UINT32_MAX)return XR_XIR_BAD_STRUCTURE;
-            XrXirStatus status=view_pointer_indirect(c->module,site.first,
+            XrXirStatus status=view_pointer_indirect(c->context,c->module,&c->class_methods,site.first,
                 (uint32_t)op->immediate,c->candidates,q->control,&candidate);
             if(status!=XR_XIR_OK)return status;
             if(candidate==UINT32_MAX)return XR_XIR_UNRESOLVED;
@@ -307,6 +307,7 @@ static XrXirStatus view_roots_check(const XrXirCompileContext *context,XirEffect
         return XR_XIR_OK;
     }
     xr_compile_resources_free(c.meta);xr_compile_resources_free(c.edges);
+    xir_compile_class_method_index_free(&c.class_methods);
     xr_compile_resources_free(owned);return status;
 }
 XR_FUNC XrXirStatus xir_compile_view_roots_verified(const XrXirCompileContext *context,XirEffectInput input,XrXirViewRootVisitor visitor,void *user,XrXirDiagnostic *diagnostic) {

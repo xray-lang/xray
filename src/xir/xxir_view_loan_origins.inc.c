@@ -102,7 +102,7 @@ static XrXirStatus view_loan_call(ViewLoanQuery *q,ViewOriginPair site,ViewOrigi
     else if (op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_INVOKE_INDIRECT) {
         if (view_pointer_result(c->module->types,op->type)) {
             if(op->immediate<0 || (uint64_t)op->immediate>UINT32_MAX)return XR_XIR_BAD_STRUCTURE;
-            XrXirStatus status=view_pointer_indirect(c->module,site.first,(uint32_t)op->immediate,
+            XrXirStatus status=view_pointer_indirect(c->context,c->module,&c->class_methods,site.first,(uint32_t)op->immediate,
                 c->candidates,q->root.control,&candidate);
             if(status!=XR_XIR_OK)return status;
             if(candidate==UINT32_MAX)return XR_XIR_UNRESOLVED;

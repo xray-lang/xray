@@ -28,7 +28,8 @@ static XrXirStatus view_pointer_target(void *owner,const XirClassMethodTarget *t
     if(candidate==UINT32_MAX || (query->present && candidate!=query->candidate))return XR_XIR_UNRESOLVED;
     query->present=true;query->candidate=candidate;return XR_XIR_OK;
 }
-static XrXirStatus view_pointer_indirect(const XrXirModule *module,uint32_t function,
+static XrXirStatus view_pointer_indirect(const XrXirCompileContext *context,const XrXirModule *module,
+    XirClassMethodIndex *index,uint32_t function,
     uint32_t value,const uint32_t *candidates,XrCompileRequestControl *control,uint32_t *output) {
     *output=UINT32_MAX;const XrXirFunction *body=module->functions+function;uint32_t progress=0;
     for(uint32_t depth=0;value>=body->parameter_count && depth<body->instruction_count;++depth) {
@@ -46,7 +47,8 @@ static XrXirStatus view_pointer_indirect(const XrXirModule *module,uint32_t func
         }
         if(producer->op==XR_XIR_CLASS_METHOD_REF) {
             ViewPointerTargets query={module,candidates,false,UINT32_MAX};
-            status=xir_compile_class_method_site_candidates(module,function,instruction,
+            status=xir_compile_class_method_index_prepare(context,module,index,control);
+            if(status==XR_XIR_OK)status=xir_compile_class_method_site_candidates(module,index,function,instruction,
                 view_pointer_target,&query,control);
             if(status==XR_XIR_OK && query.present)*output=query.candidate;
             return status;

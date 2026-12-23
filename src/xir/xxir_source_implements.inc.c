@@ -276,10 +276,7 @@ static bool source_implementations_bind(SourceContext *ctx) {
     for (uint32_t f = 0; f < module.function_count; ++f) {
         XrXirFunctionIdentity *identity = &ctx->identities[f];
         if (!(identity->promises & XR_XIR_FUNCTION_OVERRIDE) || !identity->nominal_owner) continue;
-        uint32_t parent = ctx->nominals.declarations[identity->nominal_owner - 1].parent;
-        SourceName *base = NULL;
-        for (; parent && !base; parent = ctx->nominals.declarations[parent - 1].parent)
-            base = find_name(ctx, ctx->nominal_methods[parent - 1], ctx->functions[f].name);
+        SourceName *base = source_overridden_method(ctx, f);
         if (!base) continue;
         const char *reason = NULL;
         status = xr_xir_escape_function_match(&ctx->functions[f], &ctx->functions[base->index], &reason);
@@ -287,14 +284,13 @@ static bool source_implementations_bind(SourceContext *ctx) {
         if ((identity->promises ^ ctx->identities[base->index].promises) & XR_XIR_FUNCTION_UNSAFE)
             return source_unsafe_fail(ctx, ctx->bodies[f].node, f,
                 "override '%.*s' must be unsafe exactly when the method it overrides is");
-        bool declared = false;
-        status = xir_compile_class_method_declared_no_suspend(&module, f, &declared, ctx->request);
-        if (status != XR_XIR_OK) return source_fail(ctx, ctx->bodies[f].node, status,
-            "class inheritance declaration contract is not admitted");
-        if (declared) identity->promises |= XR_XIR_FUNCTION_NO_SUSPEND;
+        if (source_method_promises_no_suspend(ctx, f)) identity->promises |= XR_XIR_FUNCTION_NO_SUSPEND;
     }
     XrXirDiagnostic class_location={.function=UINT32_MAX,.block=UINT32_MAX,.instruction=UINT32_MAX};
-    status=xir_compile_class_declarations_verify(&module,&class_location,ctx->request);
+    XirClassMethodIndex methods={0};
+    status=xir_compile_class_method_index_prepare(&ctx->compile,&module,&methods,ctx->request);
+    if(status==XR_XIR_OK)status=xir_compile_class_declarations_verify(&module,&methods,&class_location,ctx->request);
+    xir_compile_class_method_index_free(&methods);
     if(status!=XR_XIR_OK)return source_fail(ctx,class_location.function<module.function_count?
         ctx->bodies[class_location.function].node:NULL,status,"class inheritance declaration contract is not admitted");
     XrXirConstraintSite site = {0};

@@ -64,8 +64,8 @@ XrXirStatus xr_xir_compile_method_signature_verify(const XrXirCompileContext *co
     uint32_t native_id=table->declarations?table->declarations[owner].native.native_id:table->identities[owner].native.native_id;
     if(xir_native_opaque_storage(native_id))return XR_XIR_BAD_TYPE;
     if (identity->native_callable) return xir_native_callable_verify(module,index);
-    if(identity->method_kind==XR_XIR_CONSTRUCTOR_FIELDS)return xir_compile_class_stage_signature(module,index,NULL);
-    if (identity->method_kind == XR_XIR_MEMBER_HELPER || identity->method_kind==XR_XIR_MATERIALIZER) return XR_XIR_OK;
+    /* The check of the class stages proves a field helper with its constructor. */
+    if (identity->method_kind == XR_XIR_CONSTRUCTOR_FIELDS || identity->method_kind == XR_XIR_MEMBER_HELPER || identity->method_kind==XR_XIR_MATERIALIZER) return XR_XIR_OK;
     uint32_t count = table->declarations ? table->declarations[owner].parameter_count : table->identities[owner].arity;
     if (!xir_effect_evidence_is_closed(module) && count > (module->generics ? module->generics[index].parameter_count : 0))
         return XR_XIR_BAD_TYPE;

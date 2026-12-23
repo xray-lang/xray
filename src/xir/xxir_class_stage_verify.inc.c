@@ -18,29 +18,21 @@ typedef struct ClassStagePair {uint32_t helper,constructor,owner;} ClassStagePai
 static uint32_t class_stage_parent(const XrXirNominalTable *table,uint32_t owner) {
     return table->declarations?table->declarations[owner].parent:table->identities[owner].parent;
 }
-static XrXirStatus class_stage_find(const XrXirModule *module,uint32_t owner,
-    uint32_t kind,uint32_t *output,XrCompileRequestControl *control) {
-    const XrXirDeclarations *d=module->declarations;uint32_t selected=UINT32_MAX,steps=0;
-    if(!d || (module->function_count && (!module->functions || !d->functions)))return XR_XIR_BAD_STRUCTURE;
-    for(uint32_t f=0;f<module->function_count;++f) {
-        XrXirStatus status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
-        if(d->functions[f].nominal_owner!=owner+1 || d->functions[f].method_kind!=kind)continue;
-        if(selected!=UINT32_MAX)return XR_XIR_BAD_STRUCTURE;
-        selected=f;
-    }
-    if(selected==UINT32_MAX)return XR_XIR_BAD_TYPE;
-    *output=selected;return XR_XIR_OK;
+static XrXirStatus class_stage_find(const XrXirModule *module,const uint32_t *members,uint32_t owner,uint32_t *output) {
+    if(!members[owner])return XR_XIR_BAD_TYPE;
+    if(members[owner]>module->function_count)return XR_XIR_BAD_STRUCTURE;
+    *output=members[owner]-1;return XR_XIR_OK;
 }
-static XrXirStatus class_stage_pair(const XrXirModule *module,uint32_t helper,
+static XrXirStatus class_stage_pair(const XrXirModule *module,const XirClassMethodIndex *index,uint32_t helper,
     ClassStagePair *output,XrCompileRequestControl *control) {
-    XrXirStatus status=xir_compile_class_stage_signature(module,helper,control);
+    XrXirStatus status=xir_compile_class_stage_signature(module,index,helper,control);
     if(status!=XR_XIR_OK)return status;
     const XrXirDeclarations *d=module->declarations;
     uint32_t owner=d->functions[helper].nominal_owner-1,found=0,constructor=0;
-    status=class_stage_find(module,owner,XR_XIR_CONSTRUCTOR_FIELDS,&found,control);
+    status=class_stage_find(module,index->field_helpers,owner,&found);
     if(status!=XR_XIR_OK)return status;
     if(found!=helper)return XR_XIR_BAD_STRUCTURE;
-    status=class_stage_find(module,owner,XR_XIR_CONSTRUCTOR,&constructor,control);
+    status=class_stage_find(module,index->constructors,owner,&constructor);
     if(status!=XR_XIR_OK)return status;
     const XrXirFunctionIdentity *identity=&d->functions[constructor];
     const XrXirNominalTable *table=module->types->nominals;
@@ -188,7 +180,7 @@ static XrXirStatus class_stage_arguments(const XrXirModule *module,uint32_t call
     }
     return XR_XIR_OK;
 }
-static XrXirStatus class_stage_use(const XrXirModule *module,uint32_t caller,uint32_t instruction,
+static XrXirStatus class_stage_use(const XrXirModule *module,const XirClassMethodIndex *index,uint32_t caller,uint32_t instruction,
     XrCompileRequestControl *control) {
     if(!module || !module->declarations || !module->declarations->functions || !module->functions ||
         caller>=module->function_count)return XR_XIR_BAD_STRUCTURE;
@@ -198,14 +190,14 @@ static XrXirStatus class_stage_use(const XrXirModule *module,uint32_t caller,uin
     if(op->immediate<0 || (uint64_t)op->immediate>=module->function_count)return XR_XIR_BAD_STRUCTURE;
     if(op->op!=XR_XIR_CALL && op->op!=XR_XIR_INVOKE)return XR_XIR_BAD_TYPE;
     ClassStagePair target={0};
-    XrXirStatus status=class_stage_pair(module,(uint32_t)op->immediate,&target,control);
+    XrXirStatus status=class_stage_pair(module,index,(uint32_t)op->immediate,&target,control);
     if(status==XR_XIR_OK)status=class_stage_wrapper(module,target,control);
     if(status==XR_XIR_OK)status=class_stage_arguments(module,caller,instruction,target.helper,control);
     if(status!=XR_XIR_OK)return status;
     if(caller==target.constructor)return instruction==0?XR_XIR_OK:XR_XIR_BAD_STRUCTURE;
     const XrXirFunctionIdentity *identity=&module->declarations->functions[caller];
     if(identity->method_kind!=XR_XIR_CONSTRUCTOR_FIELDS)return XR_XIR_BAD_TYPE;
-    ClassStagePair child={0};status=class_stage_pair(module,caller,&child,control);
+    ClassStagePair child={0};status=class_stage_pair(module,index,caller,&child,control);
     if(status==XR_XIR_OK)status=class_stage_wrapper(module,child,control);
     if(status!=XR_XIR_OK)return status;
     const XrXirNominalTable *table=module->types->nominals;
@@ -245,7 +237,7 @@ static XrXirStatus class_stage_exposed(const XrXirModule *module,uint32_t helper
     }
     return XR_XIR_OK;
 }
-static XrXirStatus class_stage_derived(const XrXirModule *module,uint32_t owner,
+static XrXirStatus class_stage_derived(const XrXirModule *module,const XirClassMethodIndex *index,uint32_t owner,
     XrCompileRequestControl *control) {
     const XrXirNominalTable *table=module->types->nominals;uint32_t parent=class_stage_parent(table,owner),steps=0;
     for(uint32_t depth=0,ancestor=parent;ancestor;++depth) {
@@ -254,25 +246,25 @@ static XrXirStatus class_stage_derived(const XrXirModule *module,uint32_t owner,
         ancestor=class_stage_parent(table,ancestor-1);
     }
     uint32_t helper=0,parent_helper=0;
-    XrXirStatus status=class_stage_find(module,owner,XR_XIR_CONSTRUCTOR_FIELDS,&helper,control);
-    if(status==XR_XIR_OK)status=class_stage_find(module,parent-1,XR_XIR_CONSTRUCTOR_FIELDS,&parent_helper,control);
+    XrXirStatus status=class_stage_find(module,index->field_helpers,owner,&helper);
+    if(status==XR_XIR_OK)status=class_stage_find(module,index->field_helpers,parent-1,&parent_helper);
     ClassStagePair pair={0},base={0};
-    if(status==XR_XIR_OK)status=class_stage_pair(module,helper,&pair,control);
-    if(status==XR_XIR_OK)status=class_stage_pair(module,parent_helper,&base,control);
+    if(status==XR_XIR_OK)status=class_stage_pair(module,index,helper,&pair,control);
+    if(status==XR_XIR_OK)status=class_stage_pair(module,index,parent_helper,&base,control);
     if(status==XR_XIR_OK)status=class_stage_parent_body(module,pair,base,control);
     return status;
 }
 XR_FUNC XrXirStatus xir_compile_class_stage_verify(const XrXirModule *module,
-    XrCompileRequestControl *control) {
+    const XirClassMethodIndex *index,XrCompileRequestControl *control) {
     XrXirStatus status=xir_receive_poll(control);if(status!=XR_XIR_OK)return status;
-    if(!module)return XR_XIR_BAD_STRUCTURE;
+    if(!class_method_index_covers(index,module))return XR_XIR_BAD_STRUCTURE;
     const XrXirNominalTable *table=module->types?module->types->nominals:NULL;
     if(table && table->count && (!!table->declarations==!!table->identities))return XR_XIR_BAD_STRUCTURE;
     uint32_t steps=0;
     for(uint32_t n=0;table && n<table->count;++n) {
         status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
         if(class_stage_parent(table,n)) {
-            status=class_stage_derived(module,n,control);if(status!=XR_XIR_OK)return status;
+            status=class_stage_derived(module,index,n,control);if(status!=XR_XIR_OK)return status;
         }
     }
     const XrXirDeclarations *d=module->declarations;
@@ -281,7 +273,7 @@ XR_FUNC XrXirStatus xir_compile_class_stage_verify(const XrXirModule *module,
     for(uint32_t f=0;f<module->function_count;++f) {
         status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
         if(d->functions[f].method_kind==XR_XIR_CONSTRUCTOR_FIELDS) {
-            ClassStagePair pair={0};status=class_stage_pair(module,f,&pair,control);
+            ClassStagePair pair={0};status=class_stage_pair(module,index,f,&pair,control);
             if(status==XR_XIR_OK)status=class_stage_wrapper(module,pair,control);
             if(status==XR_XIR_OK)status=class_stage_exposed(module,f,control);
             if(status!=XR_XIR_OK)return status;
@@ -294,13 +286,13 @@ XR_FUNC XrXirStatus xir_compile_class_stage_verify(const XrXirModule *module,
             if(!xr_xir_op_references_function(op->op) && op->op!=XR_XIR_CLASS_METHOD_REF)continue;
             if(op->immediate<0 || (uint64_t)op->immediate>=module->function_count)return XR_XIR_BAD_STRUCTURE;
             if(d->functions[op->immediate].method_kind!=XR_XIR_CONSTRUCTOR_FIELDS)continue;
-            status=class_stage_use(module,f,i,control);if(status!=XR_XIR_OK)return status;
+            status=class_stage_use(module,index,f,i,control);if(status!=XR_XIR_OK)return status;
         }
     }
     return XR_XIR_OK;
 }
 XR_FUNC XrXirStatus xir_compile_class_stage_call(const XrXirModule *module,
-    uint32_t caller,uint32_t instruction,XrCompileRequestControl *control) {
+    const XirClassMethodIndex *index,uint32_t caller,uint32_t instruction,XrCompileRequestControl *control) {
     XrXirStatus status=xir_receive_poll(control);
-    return status==XR_XIR_OK?class_stage_use(module,caller,instruction,control):status;
+    return status==XR_XIR_OK?class_stage_use(module,index,caller,instruction,control):status;
 }

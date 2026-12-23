@@ -93,6 +93,7 @@ typedef struct CellProofBuild {
     uint8_t *queued, *uses;
     CellProofEdge *edges;
     uint32_t edge_count, edge_capacity, queue_read, queue_write, queue_count;
+    XirClassMethodIndex class_methods;
 } CellProofBuild;
 
 static bool cell_proof_error(CellProofBuild *build, uint32_t function,
@@ -1099,6 +1100,7 @@ static void cell_proof_workspace_free(CellProofBuild *build) {
     xr_compile_resources_free(build->heads);xr_compile_resources_free(build->reverse_heads);
     xr_compile_resources_free(build->queue);xr_compile_resources_free(build->queued);
     xr_compile_resources_free(build->uses);xr_compile_resources_free(build->edges);
+    xir_compile_class_method_index_free(&build->class_methods);
 }
 static XrXirStatus cell_proof_derive(const XrXirCompileContext *context,
     const XrXirCellProofBodyRead *body, XrXirCellProvenance **output, XrXirDiagnostic *diagnostic) {

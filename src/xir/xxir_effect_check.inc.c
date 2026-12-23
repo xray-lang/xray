@@ -258,6 +258,7 @@ typedef struct EffectCheckBuild {
     XirReadScratch scratch;
     uint32_t *dispatch_index;
     uint32_t dispatch_index_capacity;
+    XirClassMethodIndex class_methods;
     uint32_t *instance_index;
     uint32_t instance_index_capacity;
     uint32_t progress;
@@ -2142,7 +2143,9 @@ static uint32_t effect_check_dispatch(EffectCheckBuild *build, const EffectCheck
     uint32_t first = roots->dispatch_targets;
     XrXirModule module = *build->module;
     module.types = effect_check_types_read(build);
-    build->status = xir_compile_class_method_candidates(&module, pending->receiver_type,
+    build->status = xir_compile_class_method_index_prepare(build->memory, &module, &build->class_methods, build->control);
+    if (build->status != XR_XIR_OK) return UINT32_MAX;
+    build->status = xir_compile_class_method_candidates(&module, &build->class_methods, pending->receiver_type,
         pending->selector, effect_check_dispatch_target, build, build->control);
     if (build->status != XR_XIR_OK) return UINT32_MAX;
     uint32_t index = roots->dispatches++;
@@ -2506,7 +2509,9 @@ static bool effect_check_package_dispatch_seed(EffectCheckBuild *build,
     const EffectCheckPending *pending, const EffectCheckDispatch *dispatch) {
     const XrXirModule *module = build->module;
     bool promised = false;
-    build->status = xir_compile_class_method_declared_no_suspend(module, pending->selector,
+    build->status = xir_compile_class_method_index_prepare(build->memory, module, &build->class_methods, build->control);
+    if (build->status != XR_XIR_OK) return false;
+    build->status = xir_compile_class_method_declared_no_suspend(module, &build->class_methods, pending->selector,
         &promised, build->control);
     if (build->status != XR_XIR_OK) return false;
     if (promised) return true;
@@ -3140,6 +3145,7 @@ static XrXirStatus effect_checked_roots_link_take(const XrXirCompileContext *mem
         roots->dispatch_index_capacity = build.dispatch_index_capacity;
     } else xr_compile_resources_free(build.dispatch_index);
     xr_compile_resources_free(build.instance_index);
+    xir_compile_class_method_index_free(&build.class_methods);
     if (build.status != XR_XIR_OK) {
         effect_checked_roots_free(roots);
         return build.status;

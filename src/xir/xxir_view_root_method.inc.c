@@ -93,7 +93,8 @@ static XrXirStatus view_root_method_edges(ViewRootMethodEdges *query,uint32_t in
         return status;
     }
     XirClassMethodSite site={0};
-    XrXirStatus status=xir_compile_class_method_binding(c->module,f,producer,&site,control);
+    XrXirStatus status=xir_compile_class_method_index_prepare(c->context,c->module,&c->class_methods,control);
+    if(status==XR_XIR_OK)status=xir_compile_class_method_binding(c->module,&c->class_methods,f,producer,&site,control);
     if(status!=XR_XIR_OK)return status;
     query->binding=binding;
     /* A different producer must prove its own signature and visibility.
@@ -104,7 +105,7 @@ static XrXirStatus view_root_method_edges(ViewRootMethodEdges *query,uint32_t in
         if(status==XR_XIR_OK)status=view_root_method_apply(query,&query->first);
     } else {
         query->site=site;query->targets=0;
-        status=xir_compile_class_method_candidates(c->module,site.receiver,site.slot,
+        status=xir_compile_class_method_candidates(c->module,&c->class_methods,site.receiver,site.slot,
             view_root_method_candidate,query,control);
     }
     if(status!=XR_XIR_OK)query->targets=0;

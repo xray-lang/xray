@@ -45,6 +45,7 @@ struct XirViewLoanTransport {
     uint64_t bytes, limit;
     XrXirStatus status;
     bool indexed;
+    XirClassMethodIndex class_methods;
 };
 
 static bool view_loan_transport_step(XirViewLoanTransport *a) {
@@ -232,6 +233,7 @@ static bool view_loan_index(XirViewLoanTransport *a) {
 
 XR_FUNC void xir_view_loan_transport_free(XirViewLoanTransport *a) {
     if (!a) return;
+    xir_compile_class_method_index_free(&a->class_methods);
     xr_compile_resources_free(a->offsets); xr_compile_resources_free(a->heads);
     xr_compile_resources_free(a->bindings); xr_compile_resources_free(a->terminals);
     xr_compile_resources_free(a->edges); xr_compile_resources_free(a->states);
@@ -564,7 +566,8 @@ XR_FUNC XrXirStatus xir_view_loan_transport_use(XirViewLoanTransport *a, const X
             if (binding->args[0] >= use->value) return XR_XIR_BAD_STRUCTURE;
             XrXirType receiver = xr_xir_operand_type(body, binding->args[0]);
             XirClassMethodTarget target = {0};
-            XrXirStatus status = xir_compile_class_method_site(a->module, use->function,
+            XrXirStatus status = xir_compile_class_method_index_prepare(&a->memory, a->module, &a->class_methods, a->control);
+            if (status == XR_XIR_OK) status = xir_compile_class_method_site(a->module, &a->class_methods, use->function,
                 use->instruction - 1, receiver, &target, a->control);
             return status == XR_XIR_OK ? use->physical(use->context, binding->args[0]) : status;
         }

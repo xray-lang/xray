@@ -24,6 +24,7 @@ typedef struct ViewOriginQuery {
     uint32_t candidate,function_index;
     XrCompileRequestControl *control;
     ViewOriginSet tasks,paths;
+    XirClassMethodIndex *class_methods;
 } ViewOriginQuery;
 
 static uint32_t view_origin_hash(uint32_t first,uint32_t second) {
@@ -195,7 +196,7 @@ static XrXirStatus view_origin_call(ViewOriginQuery *q,const XrXirInstruction *o
     } else {
         if (view_pointer_result(q->module->types,op->type)) {
             if(op->immediate<0 || (uint64_t)op->immediate>UINT32_MAX)return XR_XIR_BAD_STRUCTURE;
-            XrXirStatus status=view_pointer_indirect(q->module,q->function_index,
+            XrXirStatus status=view_pointer_indirect(q->context,q->module,q->class_methods,q->function_index,
                 (uint32_t)op->immediate,q->candidates,q->control,&candidate);
             if(status!=XR_XIR_OK)return status;
             if(candidate==UINT32_MAX)return XR_XIR_UNRESOLVED;
@@ -281,12 +282,14 @@ static XrXirStatus view_origins_verify(const XrXirCompileContext *context,
     if (!storage) return status;
     uint32_t *captures=storage,*candidates=storage+module->function_count;
     status=view_origin_candidates(context,module,construction,flags,captures,candidates,control);
+    XirClassMethodIndex class_methods={0};
     for (uint32_t f=0;f<module->function_count && status==XR_XIR_OK;++f) {
         if (candidates[f]==UINT32_MAX) continue;
         const XrXirFunction *body=&module->functions[f];
         if (module->declarations && module->declarations->functions[f].native_callable) continue;
         ViewOriginQuery query={.context=context,.module=module,.construction=construction,.flags=flags,
-            .candidates=candidates,.function=body,.function_index=f,.candidate=candidates[f],.control=control};
+            .candidates=candidates,.function=body,.function_index=f,.candidate=candidates[f],.control=control,
+            .class_methods=&class_methods};
         for (uint32_t b=0;b<body->block_count && status==XR_XIR_OK;++b) {
 
             uint32_t last=body->blocks[b].first+body->blocks[b].count-1u;
@@ -296,6 +299,7 @@ static XrXirStatus view_origins_verify(const XrXirCompileContext *context,
             if (status!=XR_XIR_OK && diagnostic) *diagnostic=(XrXirDiagnostic){status,f,b,last,XR_XIR_DIAGNOSTIC_NONE,0};
         }
     }
+    xir_compile_class_method_index_free(&class_methods);
     xr_compile_resources_free(storage);return status;
 }
 XR_FUNC XrXirStatus xir_compile_view_return_origins_verified(const XrXirCompileContext *context,XirEffectInput input,XrXirDiagnostic *diagnostic) {

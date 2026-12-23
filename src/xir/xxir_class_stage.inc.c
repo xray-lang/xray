@@ -11,9 +11,9 @@
  *   Signature correspondence is necessary and never grants a private call.
  */
 XR_FUNC XrXirStatus xir_compile_class_stage_signature(const XrXirModule *module,
-    uint32_t helper,XrCompileRequestControl *control) {
+    const XirClassMethodIndex *index,uint32_t helper,XrCompileRequestControl *control) {
     XrXirStatus status=xir_receive_poll(control);if(status!=XR_XIR_OK)return status;
-    if(!module || !module->functions || helper>=module->function_count || !module->declarations ||
+    if(!class_method_index_covers(index,module) || helper>=module->function_count || !module->declarations ||
         !module->declarations->functions || !module->types || !module->types->nominals)return XR_XIR_BAD_STRUCTURE;
     const XrXirFunctionIdentity *identity=&module->declarations->functions[helper];
     const XrXirNominalTable *table=module->types->nominals;
@@ -26,15 +26,8 @@ XR_FUNC XrXirStatus xir_compile_class_stage_signature(const XrXirModule *module,
     uint32_t arity=table->declarations?table->declarations[owner].parameter_count:table->identities[owner].arity;
     uint32_t native=table->declarations?table->declarations[owner].native.native_id:table->identities[owner].native.native_id;
     if(kind!=XR_XIR_NOMINAL_CLASS || arity || native)return XR_XIR_BAD_TYPE;
-    uint32_t constructor=UINT32_MAX,steps=0;
-    for(uint32_t f=0;f<module->function_count;++f) {
-        status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
-        const XrXirFunctionIdentity *candidate=&module->declarations->functions[f];
-        if(candidate->nominal_owner!=identity->nominal_owner || candidate->method_kind!=XR_XIR_CONSTRUCTOR)continue;
-        if(constructor!=UINT32_MAX)return XR_XIR_BAD_STRUCTURE;
-        constructor=f;
-    }
-    if(constructor==UINT32_MAX)return XR_XIR_BAD_STRUCTURE;
+    uint32_t constructor=index->constructors[owner],steps=0;
+    if(!constructor-- || constructor>=module->function_count)return XR_XIR_BAD_STRUCTURE;
     const XrXirFunctionIdentity *declared=&module->declarations->functions[constructor];
     const XrXirFunction *a=&module->functions[helper],*b=&module->functions[constructor];
     if(identity->module!=declared->module || declared->member_access ||

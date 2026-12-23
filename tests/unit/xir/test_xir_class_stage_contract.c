@@ -118,9 +118,28 @@ static void stage_fixture(StageFixture *f) {
     f->module=(XrXirModule){.stage=XR_XIR_BUILT,.linkage_kind=XR_XIR_PROGRAM,.types=&f->types,
         .functions=f->functions,.function_count=8,.declarations=&f->scope};
 }
+static XrXirCompileContext stage_context(void) {
+    XrCompileResourceLimits limits=XR_RESOURCE_DEFAULT_COMPILER_LIMITS;XrXirCompileContext context={0};
+    CHECK(xr_compile_resources_new(&limits,&context.resources)==XR_COMPILE_RESOURCE_OK);
+    context.limits=xr_xir_compile_default_limits();return context;
+}
+static XrXirStatus stage_verify(const XrXirModule *module,XrCompileRequestControl *control) {
+    XrXirCompileContext context=stage_context();XirClassMethodIndex index={0};
+    CHECK(xir_compile_class_method_index_prepare(&context,module,&index,NULL)==XR_XIR_OK);
+    XrXirStatus status=xir_compile_class_stage_verify(module,&index,control);
+    xir_compile_class_method_index_free(&index);xr_compile_resources_release(context.resources);
+    return status;
+}
+static XrXirStatus stage_call(const XrXirModule *module,uint32_t caller,uint32_t instruction) {
+    XrXirCompileContext context=stage_context();XirClassMethodIndex index={0};
+    CHECK(xir_compile_class_method_index_prepare(&context,module,&index,NULL)==XR_XIR_OK);
+    XrXirStatus status=xir_compile_class_stage_call(module,&index,caller,instruction,NULL);
+    xir_compile_class_method_index_free(&index);xr_compile_resources_release(context.resources);
+    return status;
+}
 static void stage_expect(StageFixture *f,XrXirStatus expected) {
     unsigned char before[sizeof(*f)];memcpy(before,f,sizeof(*f));
-    XrXirStatus status=xir_compile_class_stage_verify(&f->module,NULL);
+    XrXirStatus status=stage_verify(&f->module,NULL);
     CHECK(status==expected && !memcmp(before,f,sizeof(*f)));
 }
 static void stage_refusals(void) {
@@ -165,7 +184,7 @@ static void stage_refusals(void) {
         f.instructions[STAGE_OTHER][1]=(XrXirInstruction){.op=XR_XIR_RETURN};
         f.functions[STAGE_OTHER].instruction_count=f.blocks[STAGE_OTHER].count=2;
         f.functions[STAGE_OTHER].operand_count=1;stage_expect(&f,XR_XIR_BAD_TYPE);
-        CHECK(xir_compile_class_stage_call(&f.module,STAGE_OTHER,0,NULL)==XR_XIR_BAD_TYPE);
+        CHECK(stage_call(&f.module,STAGE_OTHER,0)==XR_XIR_BAD_TYPE);
     }
 }
 typedef struct StageCancel {uint32_t polls;} StageCancel;
@@ -200,7 +219,7 @@ static void stage_empty_and_root(void) {
     f.instructions[BASE_CTOR][1]=(XrXirInstruction){.op=XR_XIR_CLASS_NEW,.type=(XrXirType)STAGE_BASE};
     f.instructions[BASE_CTOR][2]=(XrXirInstruction){.op=XR_XIR_RETURN,.args={1}};
     stage_expect(&f,XR_XIR_OK);
-    CHECK(xir_compile_class_stage_call(&f.module,BASE_CTOR,0,NULL)==XR_XIR_OK);
+    CHECK(stage_call(&f.module,BASE_CTOR,0)==XR_XIR_OK);
     stage_fixture(&f);f.identities[1].parent=0;
     f.declarations[CHILD_HELPER]=(XrXirFunctionIdentity){.module=1};stage_function(&f,CHILD_HELPER,1);
     f.instructions[CHILD_HELPER][0]=(XrXirInstruction){.op=XR_XIR_RETURN};
@@ -217,8 +236,7 @@ static void stage_empty_and_root(void) {
     stage_expect(&f,XR_XIR_OK);
 }
 static void stage_transition(StageFixture *f) {
-    XrCompileResourceLimits limits=XR_RESOURCE_DEFAULT_COMPILER_LIMITS;XrXirCompileContext context={0};
-    CHECK(xr_compile_resources_new(&limits,&context.resources)==XR_COMPILE_RESOURCE_OK);context.limits=xr_xir_compile_default_limits();
+    XrXirCompileContext context=stage_context();
     XrCompileResourceStats before={0},after={0};CHECK(xr_compile_resources_stats(context.resources,&before)==XR_COMPILE_RESOURCE_OK);
     XrXirNominalDeclaration declarations[2]={0};XrXirNominalField fields[2][3]={0};
     for(uint32_t n=0;n<2;++n) {
@@ -241,13 +259,13 @@ static void stage_transition(StageFixture *f) {
     if(status!=XR_XIR_OK)fprintf(stderr,"complete class fixture status%u at %u/%u/%u\n",
         (unsigned)status,diagnostic.function,diagnostic.block,diagnostic.instruction);
     CHECK(status==XR_XIR_OK);
-    CHECK(xir_compile_class_stage_verify(xr_xir_compile_artifact_module(checked),NULL)==XR_XIR_OK);
+    CHECK(stage_verify(xr_xir_compile_artifact_module(checked),NULL)==XR_XIR_OK);
     CHECK(xr_xir_compile_specialize(checked,&closed,NULL,NULL)==XR_XIR_OK);xr_xir_compile_artifact_free(checked);
     XrXirTarget target=XR_XIR_HOST_TARGET;
     CHECK(xr_xir_compile_lower(closed,&target,NULL,&lowered,NULL)==XR_XIR_OK);xr_xir_compile_artifact_free(closed);
     CHECK(xr_xir_compile_artifact_module(lowered)->stage==XR_XIR_LOWERED);
     const XrXirModule *module=xr_xir_compile_artifact_module(lowered);
-    CHECK(xir_compile_class_stage_verify(module,NULL)==XR_XIR_OK);
+    CHECK(stage_verify(module,NULL)==XR_XIR_OK);
     bool attacked=false;
     for(uint32_t fn=0;fn<module->function_count;++fn) {
         const XrXirFunctionIdentity *identity=&module->declarations->functions[fn];
@@ -259,11 +277,11 @@ static void stage_transition(StageFixture *f) {
         for(uint32_t i=0;i<module->functions[fn].instruction_count;++i)
             if(ops[i].op==XR_XIR_SCALAR_LOCAL_WRITE || ops[i].op==XR_XIR_OWNED_LOCAL_WRITE) {
                 XrXirOp original=ops[i].op;ops[i].op=XR_XIR_LOCAL_WRITE;
-                CHECK(xir_compile_class_stage_verify(module,NULL)==XR_XIR_BAD_STRUCTURE);
+                CHECK(stage_verify(module,NULL)==XR_XIR_BAD_STRUCTURE);
                 ops[i].op=original;attacked=true;break;
             }
     }
-    CHECK(attacked && xir_compile_class_stage_verify(module,NULL)==XR_XIR_OK);
+    CHECK(attacked && stage_verify(module,NULL)==XR_XIR_OK);
     xr_xir_compile_artifact_free(lowered);
     CHECK(xr_compile_resources_stats(context.resources,&after)==XR_COMPILE_RESOURCE_OK && before.held_bytes==after.held_bytes);
     xr_compile_resources_release(context.resources);
@@ -271,11 +289,11 @@ static void stage_transition(StageFixture *f) {
 int main(int argc,char **argv) {
     CHECK(argc==1 || (argc==2 && !strcmp(argv[1],"--raw-only")));
     StageFixture f;stage_fixture(&f);stage_expect(&f,XR_XIR_OK);
-    CHECK(xir_compile_class_stage_call(&f.module,BASE_CTOR,0,NULL)==XR_XIR_OK);
-    CHECK(xir_compile_class_stage_call(&f.module,CHILD_HELPER,3,NULL)==XR_XIR_OK);
+    CHECK(stage_call(&f.module,BASE_CTOR,0)==XR_XIR_OK);
+    CHECK(stage_call(&f.module,CHILD_HELPER,3)==XR_XIR_OK);
     StageCancel cancel={0};XrCompileRequestControl control={0};XrCompileRequestOptions options={stage_cancel,&cancel,XR_COMPILE_DEADLINE_NONE,0};
     CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
-    CHECK(xir_compile_class_stage_verify(&f.module,&control)==XR_XIR_CANCELLED && cancel.polls==3);
+    CHECK(stage_verify(&f.module,&control)==XR_XIR_CANCELLED && cancel.polls==3);
     stage_expect(&f,XR_XIR_OK);stage_refusals();stage_empty_and_root();
     f.instructions[CHILD_HELPER][5].op=XR_XIR_SCALAR_LOCAL_WRITE;stage_expect(&f,XR_XIR_BAD_STRUCTURE);
     stage_fixture(&f);if(argc==1)stage_transition(&f);
