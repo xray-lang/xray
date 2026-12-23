@@ -176,7 +176,6 @@ static bool source_release_takes(const SourceReleases *r, const XrXirInstruction
     case XR_XIR_RETURN: case XR_XIR_THROW: case XR_XIR_GENERATOR_YIELD: case XR_XIR_VALUE_TAKE: case XR_XIR_CELL_NEW_TAKE:
     case XR_XIR_CELL_TAKE:
         return !argument;
-    case XR_XIR_CELL_WRITE_TAKE: return argument == 1;
     default: break;
     }
     const XrXirFunction *function = &ctx->functions[ctx->function];
@@ -462,7 +461,7 @@ static uint32_t source_release_bit(const SourceReleases *r, const SourceOwner *v
 }
 
 static bool source_release_fills(const SourceOwner *value, const XrXirInstruction *op) {
-    return value && value->cell && (op->op == XR_XIR_CELL_WRITE || op->op == XR_XIR_CELL_WRITE_TAKE ||
+    return value && value->cell && (op->op == XR_XIR_CELL_WRITE ||
         op->op == XR_XIR_CELL_LOCAL_WRITE || op->op == XR_XIR_LOCAL_WRITE) && op->args[0] == value->id;
 }
 

@@ -137,7 +137,6 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
     case XR_XIR_VIEW_CLEANUP: case XR_XIR_VIEW_MOVE: case XR_XIR_RELEASE:
     case XR_XIR_CELL_NEW:
     case XR_XIR_CELL_NEW_TAKE:
-    case XR_XIR_CELL_WRITE_TAKE:
     case XR_XIR_CELL_TAKE:
     case XR_XIR_VALUE_TAKE:
     case XR_XIR_CELL_READ:

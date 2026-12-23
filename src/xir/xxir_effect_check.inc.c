@@ -1445,7 +1445,7 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
         return input != UINT32_MAX && effect_check_alias(build,
             row.contents + function->parameter_count + i, input);
     }
-    case XR_XIR_CELL_WRITE: case XR_XIR_CELL_WRITE_TAKE: case XR_XIR_CELL_STRING_APPEND:
+    case XR_XIR_CELL_WRITE: case XR_XIR_CELL_STRING_APPEND:
     case XR_XIR_CELL_LOCAL_WRITE: case XR_XIR_PLACE_WRITE:
     {
         uint32_t cell = effect_check_value(build, f, op->args[0]);

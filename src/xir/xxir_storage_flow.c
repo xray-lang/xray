@@ -472,7 +472,7 @@ static bool storage_copy(XrXirOp op) {
 
 static bool storage_write(XrXirOp op) {
     return op == XR_XIR_LOCAL_WRITE || op == XR_XIR_SCALAR_LOCAL_WRITE || op == XR_XIR_OWNED_LOCAL_WRITE ||
-        op == XR_XIR_CELL_WRITE || op == XR_XIR_CELL_WRITE_TAKE || op == XR_XIR_CELL_LOCAL_WRITE ||
+        op == XR_XIR_CELL_WRITE || op == XR_XIR_CELL_LOCAL_WRITE ||
         op == XR_XIR_PLACE_WRITE;
 }
 

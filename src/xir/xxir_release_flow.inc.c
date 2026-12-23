@@ -29,7 +29,7 @@ static bool release_is_gone(const ReleaseFlow *flow, uint32_t value, uint32_t bl
     return state && (flow->now[(state - 1) / 64] >> ((state - 1) % 64) & 1);
 }
 static bool release_fills(const XrXirInstruction *op) {
-    return op->op == XR_XIR_CELL_WRITE || op->op == XR_XIR_CELL_WRITE_TAKE || op->op == XR_XIR_CELL_LOCAL_WRITE;
+    return op->op == XR_XIR_CELL_WRITE || op->op == XR_XIR_CELL_LOCAL_WRITE;
 }
 static void release_step(ReleaseFlow *flow, uint32_t instruction) {
     const XrXirInstruction *op = &flow->function->instructions[instruction];

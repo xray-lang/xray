@@ -377,7 +377,7 @@ static XrXirStatus escape_record_uses(HirEscape *owner, uint32_t f, uint32_t i, 
     }
     case XR_XIR_ARRAY_REPEAT: case XR_XIR_ARRAY_PUSH: case XR_XIR_CLASS_SET: case XR_XIR_STRUCT_SET: case XR_XIR_SET_ADD:
         return escape_use(owner, f, i, op->args[1], UINT32_MAX, "field or collection storage");
-    case XR_XIR_CELL_WRITE: case XR_XIR_CELL_WRITE_TAKE: case XR_XIR_CELL_LOCAL_WRITE: case XR_XIR_PLACE_WRITE: {
+    case XR_XIR_CELL_WRITE: case XR_XIR_CELL_LOCAL_WRITE: case XR_XIR_PLACE_WRITE: {
         uint32_t storage = escape_node(owner, f, op->args[0]);
         if (owner->status != XR_XIR_OK) return owner->status;
         return escape_use(owner, f, i, op->args[1], storage, "a ref or stored place");

@@ -186,7 +186,7 @@ XR_FUNC XrXirStatus xr_hir_body_binding_use(XrHirBody *body,XrHirBodyBinding bin
         XrXirStatus status=body_scope_contains(body,decl.scope,input->scope,control);if(status!=XR_XIR_OK)return status;
         if(input->origin.function!=decl.origin.function)return XR_XIR_BAD_STRUCTURE;
     }
-    bool initialization=input->kind==XR_HIR_BINDING_INITIALIZE||input->kind==XR_HIR_BINDING_INITIALIZE_TAKE||
+    bool initialization=input->kind==XR_HIR_BINDING_INITIALIZE||
         input->kind==XR_HIR_BINDING_PARAMETER||input->kind==XR_HIR_BINDING_CAPTURE;
     XrHirBindingAction action={.binding=binding,.logical=decl.logical,.physical=decl.physical,.location=owned.location};
     action.route=decl.storage==XR_HIR_BODY_UNIT_LOCAL?XR_HIR_BINDING_UNIT:
@@ -205,14 +205,13 @@ XR_FUNC XrXirStatus xr_hir_body_binding_use(XrHirBody *body,XrHirBodyBinding bin
             action.operation=XR_XIR_CELL_NEW_TAKE;
         } else if((decl.mode==XR_PARAM_REF)!=xr_xir_type_is_cell(body->types,decl.physical))return XR_XIR_BAD_STRUCTURE;
         break;
-    case XR_HIR_BINDING_INITIALIZE:
-    case XR_HIR_BINDING_INITIALIZE_TAKE: {
+    case XR_HIR_BINDING_INITIALIZE: {
         if(input->value!=decl.logical)return body_binding_failure(reason,input->type_failure?input->type_failure:"binding annotation mismatch");
         const XrXirTypeNode *type=xr_xir_type_node(body->types,decl.logical);
         if (action.route==XR_HIR_BINDING_DIRECT && type && type->kind==XR_XIR_TYPE_MUT_SLICE)
             action.operation=XR_XIR_VIEW_MOVE;
         else if (decl.rebindable&&!decl.direct_borrowed)
-            action.operation=input->kind==XR_HIR_BINDING_INITIALIZE_TAKE?XR_XIR_CELL_NEW_TAKE:XR_XIR_CELL_NEW;
+            action.operation=XR_XIR_CELL_NEW;
         break;
     }
     case XR_HIR_BINDING_READ:
@@ -234,11 +233,10 @@ XR_FUNC XrXirStatus xr_hir_body_binding_use(XrHirBody *body,XrHirBodyBinding bin
         if(!decl.rebindable||(!local&&!slot))return body_binding_failure(reason,"assignment requires a mutable binding");
         break;
     case XR_HIR_BINDING_WRITE:
-    case XR_HIR_BINDING_WRITE_TAKE:
         if(decl.direct_borrowed)return body_binding_failure(reason,"direct borrowed local cannot be reassigned");
         if(input->value!=decl.logical)return body_binding_failure(reason,input->type_failure?input->type_failure:"binding write changes its logical type");
         if(!decl.rebindable||decl.construction||(!local&&!slot))return body_binding_failure(reason,"mutable Cell owner required");
-        action.operation=input->kind==XR_HIR_BINDING_WRITE_TAKE?XR_XIR_CELL_WRITE_TAKE:XR_XIR_CELL_WRITE;break;
+        action.operation=XR_XIR_CELL_WRITE;break;
     case XR_HIR_BINDING_CELL:
         if(decl.direct_borrowed)return body_binding_failure(reason,"direct borrowed local cannot expose a Cell");
         if(!decl.rebindable||decl.construction)return body_binding_failure(reason,"mutable Cell owner required");
@@ -270,8 +268,6 @@ XR_FUNC XrXirStatus xr_hir_body_binding_use(XrHirBody *body,XrHirBodyBinding bin
     if(!initialization&&!owned.materialized)return XR_XIR_BAD_STRUCTURE;
     bool history=slot&&decl.history&&input->origin.module!=decl.origin.module&&
         (input->kind==XR_HIR_BINDING_READ||input->kind==XR_HIR_BINDING_WRITE);
-    if(slot&&decl.history&&input->origin.module!=decl.origin.module&&input->kind==XR_HIR_BINDING_WRITE_TAKE)
-        return XR_XIR_UNSUPPORTED;
     if(history) {
         uint32_t accessor=input->kind==XR_HIR_BINDING_READ?decl.reader:decl.writer;
         if(!accessor)return body_binding_failure(reason,"foreign binding accessor is not in its exact received Checked owner");
@@ -285,18 +281,18 @@ XR_FUNC XrXirStatus xr_hir_body_binding_use(XrHirBody *body,XrHirBodyBinding bin
     body->uses[action.use.index].action.target=input->kind==XR_HIR_BINDING_CELL||input->kind==XR_HIR_BINDING_PARAMETER||input->kind==XR_HIR_BINDING_CAPTURE||
         (initialization&&(action.operation==XR_XIR_CELL_NEW||action.operation==XR_XIR_CELL_NEW_TAKE))?decl.physical:decl.logical;
     HirBodyUse *record=&body->uses[action.use.index];
-    if(input->kind==XR_HIR_BINDING_WRITE||input->kind==XR_HIR_BINDING_WRITE_TAKE||input->kind==XR_HIR_BINDING_PUBLISH)record->action.target=XR_XIR_UNIT;
+    if(input->kind==XR_HIR_BINDING_WRITE||input->kind==XR_HIR_BINDING_PUBLISH)record->action.target=XR_XIR_UNIT;
     record->binding=binding;record->binding_kind=input->kind;record->initializes=initialization;
     record->required_instruction=action.operation!=XR_XIR_INVALID;
     record->foreign_slot=history;
     if(!record->foreign_slot&&(action.operation==XR_XIR_SLOT_LOAD||action.operation==XR_XIR_SLOT_INIT)) {
         record->has_immediate=true;record->expected_immediate=owned.location;
     }
-    if(!slot&&(action.operation==XR_XIR_CELL_READ||action.operation==XR_XIR_CELL_WRITE||action.operation==XR_XIR_CELL_WRITE_TAKE||
+    if(!slot&&(action.operation==XR_XIR_CELL_READ||action.operation==XR_XIR_CELL_WRITE||
         action.operation==XR_XIR_CELL_TAKE||action.operation==XR_XIR_VALUE_TAKE)) {
         record->has_operand=true;record->source_operand=owned.location;
     }
-    if(input->kind==XR_HIR_BINDING_WRITE||input->kind==XR_HIR_BINDING_WRITE_TAKE) {
+    if(input->kind==XR_HIR_BINDING_WRITE) {
         record->has_second_operand=!record->foreign_slot;record->second_operand=decl.logical==XR_XIR_UNIT?0:input->value_id;
     }
     if(initialization&&(action.operation==XR_XIR_CELL_NEW || action.operation==XR_XIR_CELL_NEW_TAKE ||

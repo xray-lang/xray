@@ -1210,7 +1210,7 @@ static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, Source
             if (input >= parameters && input - parameters < body->count && body->recipes[input - parameters].root.kind == 2)
                 body->recipes[input - parameters].root.peer = own;
         }
-    } else if (xr_xir_op_makes_cell(op.op) || op.op == XR_XIR_CELL_WRITE || op.op==XR_XIR_CELL_WRITE_TAKE) {
+    } else if (xr_xir_op_makes_cell(op.op) || op.op == XR_XIR_CELL_WRITE) {
         bool construct=xr_xir_op_makes_cell(op.op);
         uint32_t input = op.args[construct?0:1], parameters = ctx->functions[ctx->function].parameter_count;
         if (input >= parameters && input - parameters < body->count && body->recipes[input - parameters].root.kind == 2)
@@ -3319,9 +3319,7 @@ static bool expression_structural_body(SourceContext *ctx, AstNode *node, Source
         if (symbol->kind == SOURCE_UNIT_LOCAL) {
             *value = (SourceValue){.id=UINT32_MAX, .type=XR_XIR_UNIT,.place={0}}; return true;
         }
-        bool taken=source_value_taken(ctx,assigned);
         if (!source_binding_assign(ctx,node,symbol,assigned)) return false;
-        if(taken)return source_binding_read(ctx,symbol,value);
         *value = assigned; return true;
     }
     default: return source_fail_syntax(ctx, node, "expression");

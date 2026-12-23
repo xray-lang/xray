@@ -173,7 +173,7 @@ static bool lower_declare_consuming(Lower *c, uint32_t index) {
 }
 
 static bool lower_store_takes(XrXirOp op) {
-    return op == XR_XIR_CELL_NEW_TAKE || op == XR_XIR_CELL_WRITE_TAKE;
+    return op == XR_XIR_CELL_NEW_TAKE;
 }
 
 /* Where the owner of VALUE stands: its own name, or the state that carries it

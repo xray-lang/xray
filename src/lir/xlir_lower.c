@@ -1276,7 +1276,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_PHI:
         case XR_XIR_CELL_NEW: case XR_XIR_CELL_NEW_TAKE:
         case XR_XIR_CELL_READ: case XR_XIR_CELL_TAKE: case XR_XIR_VALUE_TAKE:
-        case XR_XIR_CELL_WRITE: case XR_XIR_CELL_WRITE_TAKE:
+        case XR_XIR_CELL_WRITE:
         case XR_XIR_LOCAL_NEW:
         case XR_XIR_LOCAL_UNINIT:
         case XR_XIR_LOCAL_READ:
@@ -1774,7 +1774,7 @@ static bool lower_cell_read(XrXirOp op) {
     return op == XR_XIR_CELL_READ || op == XR_XIR_CELL_TAKE;
 }
 static bool lower_cell_write(XrXirOp op) {
-    return op == XR_XIR_CELL_WRITE || op == XR_XIR_CELL_WRITE_TAKE;
+    return op == XR_XIR_CELL_WRITE;
 }
 /* Compiler-only locals, including short-circuit results, obey the same SSA
  * state equations as nonescaping Cells but have no heap identity. */

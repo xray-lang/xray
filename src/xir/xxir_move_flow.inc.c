@@ -38,8 +38,7 @@ static bool move_releases_cell(const XrXirModule *module,const XrXirFunction *fu
 }
 static bool move_consumes(const XrXirModule *module,const XrXirFunction *function,
     const XrXirInstruction *op,uint32_t argument) {
-    return (argument==1&&op->op==XR_XIR_CELL_WRITE_TAKE)||
-        (!argument&&(op->op==XR_XIR_CELL_TAKE||op->op==XR_XIR_VALUE_TAKE||op->op==XR_XIR_CELL_NEW_TAKE||
+    return (!argument&&(op->op==XR_XIR_CELL_TAKE||op->op==XR_XIR_VALUE_TAKE||op->op==XR_XIR_CELL_NEW_TAKE||
             move_releases_cell(module,function,op)))||
         move_call_parameter(module,function,op,argument);
 }
@@ -49,7 +48,7 @@ static uint8_t move_after(const InitializationNode *node,uint32_t value,bool cel
     if(!op)return state;
     if(node->function->parameter_count+node->instruction==value)
         state=cell?(uint8_t)(1u|(state&4u)|((state&2u)?4u:0u)):1u;
-    if(cell&&(op->op==XR_XIR_CELL_WRITE||op->op==XR_XIR_CELL_WRITE_TAKE||op->op==XR_XIR_CELL_LOCAL_WRITE)&&
+    if(cell&&(op->op==XR_XIR_CELL_WRITE||op->op==XR_XIR_CELL_LOCAL_WRITE)&&
         (aliases[op->args[0]]&1))state=(uint8_t)(1u|(state&4u));
     uint32_t count=operand_count(node->function,op,module);
     for(uint32_t a=0;a<count;++a) {
@@ -90,7 +89,7 @@ static void move_aliases(const XrXirModule *module,const XrXirFunction *function
                 uint32_t id=xr_xir_op_uses_operand_table(op->op)?function->operands[op->args[0]+p]:op->args[p];
                 bits|=aliases[id];
             }
-            if(op->op==XR_XIR_CELL_WRITE||op->op==XR_XIR_CELL_WRITE_TAKE||op->op==XR_XIR_CELL_LOCAL_WRITE) {
+            if(op->op==XR_XIR_CELL_WRITE||op->op==XR_XIR_CELL_LOCAL_WRITE) {
                 uint8_t stored=count>1&&aliases[op->args[1]]?2u:0u;
                 uint32_t owner=op->args[0];
                 if((aliases[owner]|stored)!=aliases[owner]){aliases[owner]|=stored;changed=true;}
@@ -199,7 +198,7 @@ static XrXirStatus move_availability(InitializationGraph *graph,uint32_t value,b
         /* A release of what is perhaps held asks nothing of the ways to it. */
         if(!op||(op->op==XR_XIR_RELEASE&&op->immediate))continue;
         context->location.instruction=node->instruction;context->location.block=node->block;
-        bool write=cell&&(op->op==XR_XIR_CELL_WRITE||op->op==XR_XIR_CELL_WRITE_TAKE||op->op==XR_XIR_CELL_LOCAL_WRITE);
+        bool write=cell&&(op->op==XR_XIR_CELL_WRITE||op->op==XR_XIR_CELL_LOCAL_WRITE);
         bool executing=op->op==XR_XIR_CALL||op->op==XR_XIR_INVOKE||op->op==XR_XIR_CALL_INDIRECT||
             op->op==XR_XIR_INVOKE_INDIRECT||xr_xir_op_is_spawn(op->op)||op->op==XR_XIR_GENERATOR_NEW;
         bool available=(node->state&1u)!=0,captured_unavailable=!available||(node->state&6u)!=0;

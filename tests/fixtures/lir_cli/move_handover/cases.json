@@ -99,6 +99,11 @@
     "stdout": "2\n2\n2\n0\n",
     "stderr": ""
   },
+  "name_of_moved_value": {
+    "exit": 0,
+    "stdout": "more 7\n6\n[1, 2] [1, 2, 3] [1, 2, 4]\n[1, 2] two [1, 2, 3]\na [1] [1, 2]\n",
+    "stderr": ""
+  },
   "reduce_accumulator": {
     "exit": 0,
     "stdout": "3\n",

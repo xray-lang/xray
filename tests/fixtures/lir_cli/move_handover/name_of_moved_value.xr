@@ -1,0 +1,46 @@
+// A constant that a move or `reduce` filled is a value like any other: a
+// variable made from it is a copy, and the constant stays.
+fn sum(xs: Array<i64>) -> i64 {
+    const total = xs.reduce((a, b) => a + b, 0)
+    if (len(xs) > 2) {
+        var more = total
+        more += 1
+        print("more", more)
+    }
+    return total
+}
+
+fn arrays() {
+    var first = [1, 2]
+    const kept = move first
+    var edited = kept
+    edited.push(3)
+    var again = [0]
+    again = kept
+    again.push(4)
+    print(kept, edited, again)
+}
+
+fn parts() {
+    var pair = ([1, 2], "two")
+    const (list, name) = move pair
+    var longer = list
+    longer.push(3)
+    print(list, name, longer)
+}
+
+fn rewritten() {
+    var word = "a"
+    var other = "b"
+    other = move word
+    var list = [1]
+    const before = list
+    list = move list
+    list.push(2)
+    print(other, before, list)
+}
+
+print(sum([1, 2, 3]))
+arrays()
+parts()
+rewritten()
