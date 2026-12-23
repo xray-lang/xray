@@ -231,9 +231,9 @@ static XrHirTypeId set_type(HirTyper *t, XrHirId node, XrHirTypeId type) {
 #include "xhir_tree_infer_expression.inc.c"
 #include "xhir_tree_infer_statement.inc.c"
 
-XR_FUNC void xr_hir_tree_infer(XrHirTree *tree, XrCompileRequestControl *control) {
+XR_FUNC XrCompileResourceStatus xr_hir_tree_infer(XrHirTree *tree, XrCompileRequestControl *control) {
     if (!xr_hir_tree_healthy(tree))
-        return;
+        return tree->status;
     HirTyper typer = {.tree = tree, .control = control};
     HirTyper *t = &typer;
     XrCompileResourceStatus status = xr_compile_resources_calloc(tree->resources, (size_t)HIR_COUNT(DEFINITIONS) + 1,
@@ -272,4 +272,7 @@ XR_FUNC void xr_hir_tree_infer(XrHirTree *tree, XrCompileRequestControl *control
     xr_compile_resources_free(t->facts);
     xr_compile_resources_free(t->pieces);
     xr_compile_resources_free(t->fields);
+    if (healthy(t))
+        xr_hir_tree_publish(tree);
+    return tree->status;
 }

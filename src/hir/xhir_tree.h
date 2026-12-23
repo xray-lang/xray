@@ -497,15 +497,24 @@ typedef struct XrHirTreeInput {
 
 typedef struct XrHirTree XrHirTree;
 
-/* Fails only for a resource limit, a cancelled request or a malformed input.
- * The output is written on success alone. */
+/* The program with its names resolved. Fails only for a resource limit, a
+ * cancelled request or a malformed input. The output is written on success
+ * alone. */
 XR_FUNC XrCompileResourceStatus xr_hir_tree_build(const XrHirTreeInput *input, XrHirTree **output);
+/* Give every expression whose type follows from the declarations its type,
+ * settle which member a value is asked for once the value has one, and write
+ * the conversions that places ask for. Until then no node has a type. The rows
+ * can move, so read the view again. After a failure the tree can only be freed. */
+XR_FUNC XrCompileResourceStatus xr_hir_tree_infer(XrHirTree *tree, XrCompileRequestControl *control);
 XR_FUNC void xr_hir_tree_free(XrHirTree *tree);
 XR_FUNC const XrHirTreeView *xr_hir_tree_view(const XrHirTree *tree);
 /* The node a syntax node became, or zero. Parentheses share the node inside. */
 XR_FUNC XrHirId xr_hir_tree_node_of(const XrHirTreeView *view, uint32_t syntax);
 /* Interned bytes end with an uncounted NUL. Zero gives an empty string. */
 XR_FUNC const char *xr_hir_tree_text(const XrHirTreeView *view, XrHirTextId text, size_t *length);
+/* The first definition that `owner` declares under a name, or zero. The name of
+ * a type alias stands apart, because a value can share it, and is not found. */
+XR_FUNC XrHirDefId xr_hir_tree_find(const XrHirTree *tree, XrHirDefId owner, const char *name, size_t length);
 XR_FUNC const char *xr_hir_node_kind_name(uint32_t kind);
 XR_FUNC XrHirNodeClass xr_hir_node_kind_class(uint32_t kind);
 XR_FUNC const char *xr_hir_def_kind_name(uint32_t kind);

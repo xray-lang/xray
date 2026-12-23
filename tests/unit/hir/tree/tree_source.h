@@ -36,6 +36,12 @@ static XrCompileResourceStatus source_build(Source *source, XrCompileRequestCont
     XrHirTreeModule module = {"main", source->program, NULL};
     XrHirTreeInput input = {.resources = source->resources, .control = control, .modules = &module, .module_count = 1};
     XrCompileResourceStatus status = xr_hir_tree_build(&input, &source->tree);
+    if (status == XR_COMPILE_RESOURCE_OK)
+        status = xr_hir_tree_infer(source->tree, control);
+    if (status != XR_COMPILE_RESOURCE_OK) {
+        xr_hir_tree_free(source->tree);
+        source->tree = NULL;
+    }
     source->view = xr_hir_tree_view(source->tree);
     return status;
 }

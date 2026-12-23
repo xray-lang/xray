@@ -424,7 +424,7 @@ static void builder_free(HirBuilder *b) {
     xr_compile_resources_free(b->visible);
 }
 
-static void publish(XrHirTree *tree) {
+XR_FUNC void xr_hir_tree_publish(XrHirTree *tree) {
     const XrHirTable *tables = tree->tables;
     XrHirTreeView *view = &tree->view;
 #define VIEW(field, counter, table) \
@@ -473,13 +473,12 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_build(const XrHirTreeInput *input, X
     HirBuilder builder = {.tree = tree, .input = input};
     build_program(&builder);
     builder_free(&builder);
-    xr_hir_tree_infer(tree, input->control);
     status = tree->status;
     if (status != XR_COMPILE_RESOURCE_OK) {
         xr_hir_tree_free(tree);
         return status;
     }
-    publish(tree);
+    xr_hir_tree_publish(tree);
     *output = tree;
     return XR_COMPILE_RESOURCE_OK;
 }

@@ -167,31 +167,15 @@ static bool source_native_type_shadowed(SourceContext *ctx, const char *name) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return true;
         if (source_text_same(ctx, NULL, name, source_generic_parameter_form(ctx, parameters[i]).name)) return true;
     }
-    /* Source still needs the hoist scan. Checked declarations have already
-     * been loaded into the module's names above and carry no source AST. */
-    SourceNode *module = ctx->module < (uint32_t)ctx->graph->spec_count ? source_module_root(ctx, ctx->module) : NULL;
-    if (!module) return false;
-    for (int i = 0; i < source_program_form(ctx, module).count; ++i) {
-        SourceNode *node = source_program_form(ctx, module).statements[i];
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return true;
-        const char *declared = source_item(ctx, node) == XR_HIR_DEF_FUNCTION ? source_function_decl_form(ctx, node).name :
-            source_item(ctx, node) == XR_HIR_DEF_CLASS ? source_class_decl_form(ctx, node).name :
-            source_item(ctx, node) == XR_HIR_DEF_STRUCT ? source_class_decl_form(ctx, node).name :
-            source_item(ctx, node) == XR_HIR_DEF_ENUM ? source_enum_decl_form(ctx, node).name :
-            source_is(node, XR_HIR_NODE_BIND) ? source_var_decl_form(ctx, node).name : NULL;
-        if (declared && source_text_same(ctx, NULL, declared, name)) return true;
-        if (source_is(node, XR_HIR_NODE_IMPORT)) {
-            SourceImportStmtForm import = source_import_stmt_form(ctx, node);
-            if (!import.member_count && import.alias && source_text_same(ctx, NULL, import.alias, name)) return true;
-            for (int m = 0; m < import.member_count; ++m) {
-                if (!((ctx)->diagnostic.status == XR_XIR_OK)) return true;
-                const SourceImportMember member = source_import_member(ctx, import.row, m);
-                const char *alias = member.alias ? member.alias : member.name;
-                if (source_text_same(ctx, NULL, alias, name)) return true;
-            }
-        }
-    }
-    return false;
+    /* A declaration counts from the first line of its module on, before the
+     * construction has loaded it. Those of a checked module are all loaded. */
+    if (!name || ctx->module >= ctx->tree->view.module_count) return false;
+    const XrHirDefId declared = xr_hir_tree_find(ctx->tree->tree, ctx->tree->view.modules[ctx->module].definition,
+        name, source_text_size(ctx, name));
+    if (!declared) return false;
+    /* A forwarded export is not visible here, and a native name is what this asks about. */
+    const XrHirDefinition *definition = &ctx->tree->view.definitions[declared - 1];
+    return definition->kind != XR_HIR_DEF_NATIVE && !(definition->flags & XR_HIR_DEF_FORWARD);
 }
 static bool source_native_array_type(SourceContext *ctx, SourceTypeRef *ref, XrXirType *type) {
     const XrNativeTypeDeclaration *native = source_native_find(ctx,source_type_ref_form(ctx, ref).name);

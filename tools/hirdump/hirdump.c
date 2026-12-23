@@ -200,6 +200,8 @@ static bool dump_build(DumpProgram *program) {
         (void)xr_compile_resources_stats(program->resources, &before);
         uint64_t start = xr_time_monotonic_ns();
         XrCompileResourceStatus status = xr_hir_tree_build(&input, &program->tree);
+        if (status == XR_COMPILE_RESOURCE_OK)
+            status = xr_hir_tree_infer(program->tree, input.control);
         uint64_t spent = xr_time_monotonic_ns() - start;
         if (status != XR_COMPILE_RESOURCE_OK) {
             printf("%s: tree build failed with status %u\n", program->path, (unsigned)status);

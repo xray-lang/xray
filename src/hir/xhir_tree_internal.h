@@ -100,10 +100,8 @@ XR_FUNC XrHirTypeId xr_hir_pool_element(const XrHirTree *tree, XrHirTypeId type)
 XR_FUNC XrHirDefId xr_hir_pool_definition(const XrHirTree *tree, XrHirTypeId type);
 XR_FUNC void xr_hir_pool_free(XrHirTree *tree);
 
-/* Give every expression whose type follows from the declarations its type, and
- * settle which member a value is asked for once the value has one. */
-XR_FUNC void xr_hir_tree_infer(XrHirTree *tree, XrCompileRequestControl *control);
-
+/* Point the view at the rows as they are now. */
+XR_FUNC void xr_hir_tree_publish(XrHirTree *tree);
 /* What a definition stands for once imports and aliases of names are followed. */
 XR_FUNC XrHirDefId xr_hir_tree_subject(const XrHirTree *tree, XrHirDefId definition);
 

@@ -357,6 +357,34 @@ TEST(types_look_past_values) {
     source_close(&source);
 }
 
+static uint32_t typed_nodes(const XrHirTreeView *view) {
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < view->node_count; ++i)
+        count += view->nodes[i].type != 0;
+    return count;
+}
+
+/* Names are enough to find out which modules a program needs, so a tree has
+ * them before anything in it has a type. */
+TEST(types_come_after_names) {
+    Source source;
+    ASSERT(source_parse(&source, "fn twice(n: i64) -> i64 { return n * 2 }\nconst a = twice(4)",
+        (XrCompileResourceLimits){XR_COMPILE_MEMORY_ORDINARY, 0, false}));
+    XrHirTreeModule module = {"main", source.program, NULL};
+    XrHirTreeInput input = {.resources = source.resources, .modules = &module, .module_count = 1};
+    ASSERT(xr_hir_tree_build(&input, &source.tree) == XR_COMPILE_RESOURCE_OK);
+    const XrHirTreeView *view = xr_hir_tree_view(source.tree);
+    const XrHirDefId owner = view->modules[0].definition;
+    const XrHirDefId twice = xr_hir_tree_find(source.tree, owner, "twice", 5);
+    ASSERT(twice && view->definitions[twice - 1].kind == XR_HIR_DEF_FUNCTION);
+    ASSERT(xr_hir_tree_find(source.tree, owner, "a", 1) && !xr_hir_tree_find(source.tree, owner, "n", 1));
+    ASSERT(!xr_hir_tree_find(source.tree, owner, "never written", 13));
+    ASSERT(!typed_nodes(view));
+    ASSERT(xr_hir_tree_infer(source.tree, NULL) == XR_COMPILE_RESOURCE_OK);
+    ASSERT(typed_nodes(xr_hir_tree_view(source.tree)));
+    source_close(&source);
+}
+
 TEST(unknown_names_keep_their_operands) {
     ASSERT(shape_is("missing(1)", "(evaluate (call (poison unknown name) (int)))"));
     ASSERT(shape_is("const a = this", "(bind a (poison no receiver))"));
@@ -440,6 +468,7 @@ int main(void) {
     RUN_TEST(imports_see_only_exports);
     RUN_TEST(forwarded_exports_are_not_local_names);
     RUN_TEST(types_look_past_values);
+    RUN_TEST(types_come_after_names);
     RUN_TEST(unknown_names_keep_their_operands);
     RUN_TEST(memory_failures_release_everything);
     RUN_TEST(cancellation_stops_a_long_build);

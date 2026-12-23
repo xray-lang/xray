@@ -185,6 +185,12 @@ XR_FUNC XrHirDefId xr_hir_tree_name_find(const XrHirTree *tree, XrHirDefId owner
     return tree->names[name_slot(tree->names, tree->name_capacity, owner, name)].definition;
 }
 
+XR_FUNC XrHirDefId xr_hir_tree_find(const XrHirTree *tree, XrHirDefId owner, const char *name, size_t length) {
+    if (!tree->text_index_capacity || length >= UINT32_MAX)
+        return 0;
+    return xr_hir_tree_name_find(tree, owner, tree->text_index[text_slot(tree, name, length)]);
+}
+
 XR_FUNC XrHirDefId xr_hir_tree_subject(const XrHirTree *tree, XrHirDefId definition) {
     const XrHirTable *table = &tree->tables[XR_HIR_TABLE_DEFINITIONS];
     for (uint32_t step = 0; step < XR_HIR_LINK_LIMIT && definition && definition <= table->count; ++step) {
