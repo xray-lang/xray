@@ -80,7 +80,6 @@ tests/diff/cases/semantics/destructure/tuple_fixed_width_unsigned.xr  # error: i
 tests/diff/cases/semantics/evaluation_order/e4_short_circuit_points.xr  # error: expression cannot satisfy its declared type
 tests/diff/cases/semantics/evaluation_order/e5_e6_assignment_order.xr  # error: value mutation requires a mutable named root
 tests/diff/cases/semantics/exception/array_class_throw_cleanup_lifetime.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `ParseError`)
-tests/diff/cases/semantics/exception/core_assertion_channels.xr  # throwing State callback needs a verified synchronous frame is not supported by LIR lowering yet
 tests/diff/cases/semantics/exception/error_nested_payload.xr  # module initializer error boundary is not supported by LIR lowering yet
 tests/diff/cases/semantics/exception/fixed_array_index_oob_panic_shape_ref.xr  # unsupported field reference projection is not supported by LIR lowering yet
 tests/diff/cases/semantics/exception/match_non_exhaustive_panic_shape.xr  # MATCH_FAIL is not supported by LIR lowering yet
