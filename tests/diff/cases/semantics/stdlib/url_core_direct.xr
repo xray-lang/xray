@@ -4,14 +4,15 @@ import url
 import { UrlError } from url
 
 // The byte offset of a percent-escape error, or -1 minus the offset of a
-// component that does not decode to UTF-8. parseQuery reports no host or
-// port errors; their arms keep the match exhaustive.
+// component that does not decode to UTF-8. parseQuery reports no host, port or
+// character errors; their arms keep the match exhaustive.
 fn queryErrorCode(e: UrlError) -> i64 {
     return match (e) {
         UrlError.InvalidPercentEncoding { byteOffset: offset } => offset,
         UrlError.InvalidUtf8 { byteOffset: offset } => -1 - offset,
         UrlError.InvalidHost { byteOffset: offset } => -1000 - offset,
         UrlError.InvalidPort { byteOffset: offset } => -2000 - offset,
+        UrlError.InvalidCharacter { byteOffset: offset } => -3000 - offset,
     }
 }
 

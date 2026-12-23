@@ -206,6 +206,7 @@ fn test_query_invalid_percent_is_typed_error() {
             UrlError.InvalidUtf8 { byteOffset: at } => -1 - at,
             UrlError.InvalidHost { byteOffset: at } => -1000 - at,
             UrlError.InvalidPort { byteOffset: at } => -2000 - at,
+            UrlError.InvalidCharacter { byteOffset: at } => -3000 - at,
         }
     }
     expectEqual(offset, 9)
@@ -222,6 +223,7 @@ fn parseErrorOffset(text: string) -> i64 {
             UrlError.InvalidPort { byteOffset: at } => 1000 + at,
             UrlError.InvalidPercentEncoding { byteOffset: at } => -2,
             UrlError.InvalidUtf8 { byteOffset: at } => -3,
+            UrlError.InvalidCharacter { byteOffset: at } => -4,
         }
     }
     return -1

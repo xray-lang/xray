@@ -1,0 +1,120 @@
+// url.parse and url.resolve check both the text and the reference by RFC 3986.
+// The expected lines come from a second implementation of the regular
+// expression of appendix B and the pseudocode of section 5.2; its IPv6 check
+// is that of Python's ipaddress module. Offsets count UTF-8 bytes.
+import url
+import { UrlError } from url
+
+fn failure(e: UrlError) -> string {
+    return match (e) {
+        UrlError.InvalidHost { byteOffset: at } => "InvalidHost@${at}",
+        UrlError.InvalidPort { byteOffset: at } => "InvalidPort@${at}",
+        UrlError.InvalidPercentEncoding { byteOffset: at } => "InvalidPercentEncoding@${at}",
+        UrlError.InvalidUtf8 { byteOffset: at } => "InvalidUtf8@${at}",
+        UrlError.InvalidCharacter { byteOffset: at } => "InvalidCharacter@${at}",
+    }
+}
+
+fn show(text: string) {
+    try {
+        const u = url.parse(text)
+        print("${u.protocol}|${u.username}|${u.password}|${u.hostname}|${u.port}|${u.pathname}|${u.search}|${u.hash}")
+        print("  " + u.href)
+        if (url.format(u) != u.href) { print("format differs") }
+    } catch (e: UrlError) { print(failure(e)) }
+}
+
+fn showResolved(base: string, reference: string) {
+    try {
+        print(url.resolve(base, reference))
+    } catch (e: UrlError) { print(failure(e)) }
+}
+
+fn showQuery(text: string) {
+    try {
+        print(url.parseQuery(text).encode())
+    } catch (e: UrlError) { print(failure(e)) }
+}
+
+// A control character is refused, and none ends the path.
+show("http://h/a\u{0}/b?x=1#f")
+show("http://h/\u{D}\u{A}X: y")
+show("名\u{7F}")
+show("http://h/a b?c d#e f")
+
+// The scheme and the host are in lower case; an escape keeps its value.
+show("HTTP://User@EXAMPLE.Com/Path")
+show("http://h%c3%a9.ORG/%c3")
+show("http://ÄB.example/")
+
+// A password without a name is part of the userinfo.
+show("http://:secret@h/")
+show("http://u:@h/")
+show("http://@h/")
+
+// A host is a name or an IP literal.
+show("http://[::1]/")
+show("http://[2001:DB8::]:80/")
+show("http://[::ffff:1.2.3.4]/")
+show("http://[1:2:3:4:5:6:7:8]/")
+show("http://[V1.a:B]/")
+show("http://[]/")
+show("http://[not an ip!]/")
+show("http://[1:2:3]/")
+show("http://[1::2::3]/")
+show("http://[::1.2.3.256]/")
+show("http://[::1%25en0]/")
+show("http://[::1]:1:2/")
+show("http://a b/")
+show("http://a\\b/")
+show("http://h%zz/")
+show("http://<h>/")
+show("http://[/")
+
+// An absolute reference is checked and loses its dot segments.
+showResolved("http://a/b", "HTTP://X/a/b/../c")
+showResolved("http://a/b", "http://[::1/bad")
+showResolved("http://a/b", "//h:99999/p")
+showResolved("http://a/b", "//H/./x/../y")
+showResolved("bad:\u{0}", "g://h/../x")
+showResolved("http://a/b", "mailto:a/../b")
+
+// The userinfo of the base is kept, also without a name.
+showResolved("http://:secret@h/a/b", "c")
+showResolved("http://u:p@H/a/b", "/c")
+
+// An empty path keeps the base as it is.
+showResolved("http://h", "?y")
+showResolved("http://h/a/../b", "#s")
+showResolved("http://h", "g")
+
+// Without an authority a path never begins with two slashes.
+showResolved("g:/a/b", "/.//x")
+showResolved("urn:a", "..//x")
+
+// Dot segments of a path that does not start with a slash.
+showResolved("urn:a/b", "../../x")
+showResolved("urn:a/b", ".")
+showResolved("urn:a/b", "..")
+
+// The offset of a query error counts bytes, not characters.
+showQuery("名字=%ZZ")
+showQuery("?名=1&字=é%4")
+showQuery("é=%FF&b")
+showQuery("a=%")
+showQuery("?é=+%C3%A9&&=&x")
+
+// join puts one slash between two segments and keeps a leading one.
+print(url.join("/", "a"))
+print(url.join("/", "/a"))
+print(url.join("a", "/", "b"))
+print(url.join("a/", "", "b/"))
+print(url.join("/", "/"))
+
+// Encoding writes every byte once: the escapes of a long text stay whole.
+const long = "a é+".repeat(3000)
+const wire = url.encode(long)
+print(len(wire), wire.startsWith("a%20%C3%A9%2Ba"), url.decode(wire) == long)
+const form = url.encodeForm(long)
+print(len(form), form.startsWith("a+%C3%A9%2Ba"), url.decodeForm(form) == long)
+print(url.encode(""), url.decode("%"), url.decode("%4"), url.decodeForm("%2b+%zz"))

@@ -9,6 +9,7 @@ intentional_semantic_changes = [
   "parseQuery returns ordered duplicate-preserving QueryParams instead of Json",
   "QueryParams.encode replaces buildQuery",
   "malformed percent escapes throw UrlError.InvalidPercentEncoding",
+  "parse and resolve refuse control characters, malformed IP literals and characters no host can hold, and write the scheme and the host in lower case",
 ]
 known_legacy_bugs = ["Json query objects collapsed duplicate names and lost pair order"]
 equivalence = ["value", "error", "effect", "complexity"]

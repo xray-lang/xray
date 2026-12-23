@@ -1,0 +1,68 @@
+InvalidCharacter@10
+InvalidCharacter@9
+InvalidCharacter@3
+http:|||h||/a b|?c d|#e f
+  http://h/a b?c d#e f
+http:|User||example.com||/Path||
+  http://User@example.com/Path
+http:|||h%C3%A9.org||/%c3||
+  http://h%C3%A9.org/%c3
+http:|||Äb.example||/||
+  http://Äb.example/
+http:||secret|h||/||
+  http://:secret@h/
+http:|u||h||/||
+  http://u@h/
+http:|||h||/||
+  http://h/
+http:|||[::1]||/||
+  http://[::1]/
+http:|||[2001:db8::]|80|/||
+  http://[2001:db8::]:80/
+http:|||[::ffff:1.2.3.4]||/||
+  http://[::ffff:1.2.3.4]/
+http:|||[1:2:3:4:5:6:7:8]||/||
+  http://[1:2:3:4:5:6:7:8]/
+http:|||[v1.a:b]||/||
+  http://[v1.a:b]/
+InvalidHost@7
+InvalidHost@7
+InvalidHost@7
+InvalidHost@7
+InvalidHost@7
+InvalidHost@7
+InvalidPort@13
+InvalidHost@8
+InvalidHost@8
+InvalidHost@8
+InvalidHost@7
+InvalidHost@7
+http://x/a/c
+InvalidHost@7
+InvalidPort@4
+http://h/y
+g://h/x
+mailto:a/../b
+http://:secret@h/a/c
+http://u:p@h/c
+http://h?y
+http://h/a/../b#s
+http://h/g
+g:/.//x
+urn:/x
+urn:/x
+urn:a/
+urn:/
+InvalidPercentEncoding@7
+InvalidPercentEncoding@13
+InvalidUtf8@3
+InvalidPercentEncoding@2
+%C3%A9=+%C3%A9&=&x=
+/a
+/a
+a/b
+a/b/
+/
+39000 true true
+33000 true true
+ % %4 + %zz

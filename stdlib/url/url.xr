@@ -1,8 +1,7 @@
 // url - pure-Xray URL parsing, formatting, query, and percent encoding.
 //
-// The algorithms mirror the former shared C core, but the user-facing stdlib
-// surface is now ordinary Xray code. ASCII URL delimiters are scanned by
-// character index; percent encode/decode works on UTF-8 bytes.
+// Every delimiter of a URL is ASCII, so the text is scanned as UTF-8 bytes and
+// a cut at a delimiter never splits a character. Offsets in errors count bytes.
 
 const HEX = "0123456789ABCDEF"
 
@@ -11,12 +10,15 @@ export enum UrlError {
     // The percent-decoded bytes of a query component are not UTF-8. The
     // offset is where that component starts.
     InvalidUtf8 { byteOffset: i64 },
-    // An IP literal's '[' is never closed, or its ']' is followed by
-    // something other than ":port". The offset is where that text starts.
+    // The host is not a name or an IP literal of RFC 3986 section 3.2.2. The
+    // offset is that of the first wrong character, or of the '[' of a literal
+    // that is not closed or is no address.
     InvalidHost { byteOffset: i64 },
     // The port is not decimal digits naming a value up to 65535. The offset
     // is where the port starts.
-    InvalidPort { byteOffset: i64 }
+    InvalidPort { byteOffset: i64 },
+    // A control character (U+0000 to U+001F, U+007F) stands in the text.
+    InvalidCharacter { byteOffset: i64 }
 }
 
 // QueryParams preserves insertion order, duplicate names, empty names, and
@@ -84,16 +86,16 @@ export class QueryParams {
     }
 
     encode() -> string {
-        var out = ""
+        var pairs: Array<string> = []
         for (var i = 0; i < len(this.names); i++) {
-            if (i > 0) { out = out + "&" }
-            out = out + encodeForm(this.names[i]) + "=" + encodeForm(this.values[i])
+            pairs.push(encodeForm(this.names[i]) + "=" + encodeForm(this.values[i]))
         }
-        return out
+        return pairs.join("&")
     }
 }
 
-// URL - Parsed URL handle with normalized host, origin, and href components.
+// URL - Parsed URL handle. The scheme and the host are in lower case, and href
+// is the text that format builds from the other fields.
 export class URL {
     protocol: string
     hostname: string
@@ -134,6 +136,12 @@ export class URL {
     }
 }
 
+// ===== Characters =====
+
+fn isDigit(c: i64) -> bool { return c >= 48 && c <= 57 }
+
+fn isLetter(c: i64) -> bool { return c >= 65 && c <= 90 || c >= 97 && c <= 122 }
+
 fn hexVal(c: i64) -> i64 {
     if (c >= 48 && c <= 57) { return c - 48 }
     if (c >= 97 && c <= 102) { return 10 + c - 97 }
@@ -142,313 +150,370 @@ fn hexVal(c: i64) -> i64 {
 }
 
 fn isUnreserved(c: i64) -> bool {
-    return (c >= 65 && c <= 90) ||
-           (c >= 97 && c <= 122) ||
-           (c >= 48 && c <= 57) ||
-           c == 45 || c == 95 || c == 46 || c == 126
+    return isLetter(c) || isDigit(c) || c == 45 || c == 95 || c == 46 || c == 126
 }
 
-fn byteString(b: i64) -> string {
-    var one = Array<u8>(1)
-    one[0] = b as u8
-    return try! string.fromUtf8(one[:])
+// The sub-delims of RFC 3986: ! $ & ' ( ) * + , ; =
+fn isSubDelim(c: i64) -> bool {
+    return c == 33 || c == 36 || c >= 38 && c <= 44 || c == 59 || c == 61
 }
 
-fn encodeImpl(s: string, form: bool) -> string {
-    var src = s.copyBytes()
-    var out = ""
-    for (var i = 0; i < len(src); i++) {
-        var b = src[i] as i64
-        if (form && b == 32) {
-            out = out + "+"
-        } else if (isUnreserved(b)) {
-            out = out + byteString(b)
-        } else {
-            out = out + "%"
-            var hi = (b >> 4) & 15
-            var lo = b & 15
-            out = out + HEX.slice(hi, hi + 1)
-            out = out + HEX.slice(lo, lo + 1)
-        }
-    }
-    return out
+// The value of the percent escape at this offset, or -1. No delimiter is a
+// hexadecimal digit, so an escape never reaches over the end of its part.
+fn escapeAt(src: Array<u8>, at: i64) -> i64 {
+    if (at + 2 >= len(src) || src[at] != 37) { return -1 }
+    const high = hexVal(src[at + 1] as i64)
+    const low = hexVal(src[at + 2] as i64)
+    return high < 0 || low < 0 ? -1 : high << 4 | low
 }
 
-fn decodedLen(src: Array<u8>) -> i64 {
-    var n = 0
-    var i = 0
-    while (i < len(src)) {
-        if (src[i] == 37 && i + 2 < len(src)) {
-            var hi = hexVal(src[i + 1] as i64)
-            var lo = hexVal(src[i + 2] as i64)
-            if (hi >= 0 && lo >= 0) { i = i + 2 }
-        }
-        n = n + 1
-        i = i + 1
-    }
-    return n
-}
-
-fn decodeImpl(s: string, form: bool) -> string {
-    var src = s.copyBytes()
-    var out = Array<u8>(decodedLen(src))
-    var oi = 0
-    var i = 0
-    while (i < len(src)) {
-        if (src[i] == 37 && i + 2 < len(src)) {
-            var hi = hexVal(src[i + 1] as i64)
-            var lo = hexVal(src[i + 2] as i64)
-            if (hi >= 0 && lo >= 0) {
-                out[oi] = ((hi << 4) | lo) as u8
-                oi = oi + 1
-                i = i + 3
-                continue
-            }
-        }
-        if (form && src[i] == 43) {
-            out[oi] = 32
-        } else {
-            out[oi] = src[i]
-        }
-        oi = oi + 1
-        i = i + 1
-    }
-    // Decoded octets come from untrusted text and need not be UTF-8. Each
-    // invalid sequence becomes U+FFFD rather than ending the program.
-    return string.fromUtf8Lossy(out[:])
-}
-
-fn decodeQueryComponent(s: string, baseOffset: i64) throws(UrlError) -> string {
-    var src = s.copyBytes()
-    var out = Array<u8>(decodedLen(src))
-    var oi = 0
-    var i = 0
-    while (i < len(src)) {
-        if (src[i] == 37) {
-            if (i + 2 >= len(src)) {
-                throw UrlError.InvalidPercentEncoding { byteOffset: baseOffset + i }
-            }
-            var hi = hexVal(src[i + 1] as i64)
-            var lo = hexVal(src[i + 2] as i64)
-            if (hi < 0 || lo < 0) {
-                throw UrlError.InvalidPercentEncoding { byteOffset: baseOffset + i }
-            }
-            out[oi] = ((hi << 4) | lo) as u8
-            oi = oi + 1
-            i = i + 3
-            continue
-        }
-        if (src[i] == 43) {
-            out[oi] = 32
-        } else {
-            out[oi] = src[i]
-        }
-        oi = oi + 1
-        i = i + 1
-    }
-    try {
-        return string.fromUtf8(out[:])
-    } catch (e: Utf8Error) {
-        throw UrlError.InvalidUtf8 { byteOffset: baseOffset }
-    }
-}
-
-fn findChar(s: string, needle: string, start: i64, end: i64) -> i64 {
-    if (start >= end) { return -1 }
-    var at = s.indexOf(needle, start)
-    if (at < 0 || at >= end) { return -1 }
+// The first of the two characters in the range, or its end.
+fn findEither(src: Array<u8>, a: u8, b: u8, start: i64, end: i64) -> i64 {
+    var at = start
+    while (at < end && src[at] != a && src[at] != b) { at++ }
     return at
 }
 
-fn findAny3(s: string, a: string, b: string, c: string, start: i64, end: i64) -> i64 {
-    var first = findChar(s, a, start, end)
-    var limit = end
-    if (first >= 0) { limit = first }
-    var second = findChar(s, b, start, limit)
-    if (second >= 0) { first = second; limit = second }
-    var third = findChar(s, c, start, limit)
-    if (third >= 0) { return third }
-    return first
-}
-
-fn lastChar(s: string, needle: string, start: i64, end: i64) -> i64 {
-    if (start >= end) { return -1 }
-    var at = s.slice(start, end).lastIndexOf(needle)
-    if (at < 0) { return -1 }
-    return start + at
-}
-
-fn startsWithAt(s: string, pos: i64, prefix: string) -> bool {
-    if (pos + len(prefix) > len(s)) { return false }
-    return s.slice(pos, pos + len(prefix)) == prefix
-}
-
-fn portIsValid(port: string) -> bool {
-    var bytes: Slice<u8> = port.bytes()
-    if (len(bytes) == 0 || len(bytes) > 5) { return false }
-    var v = 0
-    for (var i = 0; i < len(bytes); i++) {
-        var c = (bytes[i] as i64)
-        if (c < 48 || c > 57) { return false }
-        v = v * 10 + (c - 48)
+// The last such character in the range, or -1.
+fn findLast(src: Array<u8>, c: u8, start: i64, end: i64) -> i64 {
+    for (var at = end - 1; at >= start; at--) {
+        if (src[at] == c) { return at }
     }
-    return v <= 65535
+    return -1
 }
 
-// The byte offset of scalar index i, the unit UrlError reports.
-fn byteOffsetAt(s: string, i: i64) -> i64 {
-    var head = s.slice(0, i)
-    var bytes: Slice<u8> = head.bytes()
-    return len(bytes)
+// The caller cuts at ASCII characters of a string that is already UTF-8.
+fn textOf(src: Array<u8>, start: i64, end: i64) -> string {
+    return start == end ? "" : try! string.fromUtf8(src[start:end])
 }
 
-// The scheme's end, or -1: a letter, then letters, digits, '+', '-' or '.',
-// then ':' (RFC 3986 section 3.1). A scheme is ASCII, so the byte count of
-// an accepted prefix is also its rune count.
-fn schemeEnd(url: string) -> i64 {
-    var colon = findChar(url, ":", 0, len(url))
-    if (colon <= 0) { return -1 }
-    var head = url.slice(0, colon).copyBytes()
-    for (var i = 0; i < len(head); i++) {
-        var b = head[i] as i64
-        var letter = (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
-        if (!letter && (i == 0 || !((b >= 48 && b <= 57) || b == 43 || b == 45 || b == 46))) {
-            return -1
+// ===== Percent encoding =====
+
+fn encodeImpl(text: string, form: bool) -> string {
+    const src = text.copyBytes()
+    var escaped = 0
+    var spaces = 0
+    for (var i = 0; i < len(src); i++) {
+        const c = src[i] as i64
+        if (isUnreserved(c)) { continue }
+        if (form && c == 32) { spaces++ } else { escaped++ }
+    }
+    if (escaped + spaces == 0) { return text }
+
+    const digits = HEX.bytes()
+    var out = Array<u8>(len(src) + 2 * escaped)
+    var size = 0
+    for (var i = 0; i < len(src); i++) {
+        const c = src[i] as i64
+        if (isUnreserved(c)) {
+            out[size] = c as u8
+            size++
+        } else if (form && c == 32) {
+            out[size] = 43
+            size++
+        } else {
+            out[size] = 37
+            out[size + 1] = digits[c >> 4]
+            out[size + 2] = digits[c & 15]
+            size += 3
         }
     }
-    return colon
+    return try! string.fromUtf8(out[:])
 }
+
+// An escape that is not '%' and two hexadecimal digits stays as it is.
+fn decodeImpl(text: string, form: bool) -> string {
+    const src = text.copyBytes()
+    if (findEither(src, 37, (form ? 43 : 37) as u8, 0, len(src)) == len(src)) { return text }
+    var out = Array<u8>(len(src))
+    var size = 0
+    var i = 0
+    while (i < len(src)) {
+        const value = escapeAt(src, i)
+        if (value >= 0) { out[size] = value as u8 }
+        else { out[size] = form && src[i] == 43 ? 32 : src[i] }
+        size++
+        i += value >= 0 ? 3 : 1
+    }
+    // Decoded octets come from untrusted text and need not be UTF-8. Each
+    // invalid sequence becomes U+FFFD rather than ending the program.
+    return string.fromUtf8Lossy(out[0:size])
+}
+
+fn decodeQueryComponent(src: Array<u8>, start: i64, end: i64) throws(UrlError) -> string {
+    if (findEither(src, 37, 43, start, end) == end) { return textOf(src, start, end) }
+    var out = Array<u8>(end - start)
+    var size = 0
+    var i = start
+    while (i < end) {
+        const value = escapeAt(src, i)
+        if (src[i] == 37 && value < 0) {
+            throw UrlError.InvalidPercentEncoding { byteOffset: i }
+        }
+        if (value >= 0) { out[size] = value as u8 }
+        else { out[size] = src[i] == 43 ? 32 : src[i] }
+        size++
+        i += value >= 0 ? 3 : 1
+    }
+    try {
+        return string.fromUtf8(out[0:size])
+    } catch (e: Utf8Error) {
+        throw UrlError.InvalidUtf8 { byteOffset: start }
+    }
+}
+
+// ===== Host and port =====
+
+// Four decimal numbers up to 255 without leading zeros.
+fn isIpv4(src: Array<u8>, start: i64, end: i64) -> bool {
+    var at = start
+    for (var part = 0; part < 4; part++) {
+        if (part > 0) {
+            if (at >= end || src[at] != 46) { return false }
+            at++
+        }
+        const first = at
+        var value = 0
+        while (at < end && at < first + 3 && isDigit(src[at] as i64)) {
+            value = value * 10 + (src[at] as i64) - 48
+            at++
+        }
+        if (at == first || value > 255 || (src[first] == 48 && at > first + 1)) { return false }
+    }
+    return at == end
+}
+
+// Groups of up to four hexadecimal digits, of which '::' leaves out at least
+// one. The last two groups may be written as an IPv4 address.
+fn isIpv6(src: Array<u8>, start: i64, end: i64) -> bool {
+    var groups = 0
+    var elided = false
+    var at = start
+    if (at + 1 < end && src[at] == 58 && src[at + 1] == 58) {
+        elided = true
+        at += 2
+    }
+    while (at < end) {
+        const first = at
+        while (at < end && hexVal(src[at] as i64) >= 0) { at++ }
+        if (at < end && src[at] == 46) {
+            groups += 2
+            if (!isIpv4(src, first, end)) { return false }
+            break
+        }
+        if (at == first || at > first + 4) { return false }
+        groups++
+        if (at == end) { break }
+        if (src[at] != 58 || at + 1 == end) { return false }
+        at++
+        if (src[at] == 58) {
+            if (elided) { return false }
+            elided = true
+            at++
+        }
+    }
+    return elided ? groups < 8 : groups == 8
+}
+
+// 'v', a version in hexadecimal digits, '.' and an address of its own form.
+fn isIpFuture(src: Array<u8>, start: i64, end: i64) -> bool {
+    if (start >= end || (src[start] | 32) != 118) { return false }
+    var at = start + 1
+    while (at < end && hexVal(src[at] as i64) >= 0) { at++ }
+    if (at == start + 1 || at + 1 >= end || src[at] != 46) { return false }
+    for (at = at + 1; at < end; at++) {
+        const c = src[at] as i64
+        if (!isUnreserved(c) && !isSubDelim(c) && c != 58) { return false }
+    }
+    return true
+}
+
+// The end of an IP literal, after its ']'.
+fn literalEnd(src: Array<u8>, start: i64, end: i64) throws(UrlError) -> i64 {
+    const close = findEither(src, 93, 93, start, end)
+    if (close == end || !(isIpv6(src, start + 1, close) || isIpFuture(src, start + 1, close))) {
+        throw UrlError.InvalidHost { byteOffset: start }
+    }
+    if (close + 1 < end && src[close + 1] != 58) { throw UrlError.InvalidHost { byteOffset: close + 1 } }
+    return close + 1
+}
+
+// A name holds unreserved characters, sub-delims, escapes and, as text that
+// is not encoded yet, characters outside ASCII.
+fn checkHostName(src: Array<u8>, start: i64, end: i64) throws(UrlError) {
+    for (var at = start; at < end; at++) {
+        const c = src[at] as i64
+        if (c >= 97 && c <= 122 || c > 127) { continue }
+        if (isUnreserved(c) || isSubDelim(c)) { continue }
+        if (escapeAt(src, at) >= 0) { continue }
+        throw UrlError.InvalidHost { byteOffset: at }
+    }
+}
+
+fn isPort(src: Array<u8>, start: i64, end: i64) -> bool {
+    if (end - start > 5) { return false }
+    var value = 0
+    for (var at = start; at < end; at++) {
+        if (!isDigit(src[at] as i64)) { return false }
+        value = value * 10 + (src[at] as i64) - 48
+    }
+    return value <= 65535
+}
+
+// The text of a scheme or a host. Case has no meaning there, so letters are
+// written in lower case and the digits of an escape in upper case.
+fn foldCase(src: Array<u8>, start: i64, end: i64) -> string {
+    var at = start
+    while (at < end && src[at] != 37 && (src[at] < 65 || src[at] > 90)) { at++ }
+    if (at == end) { return textOf(src, start, end) }
+
+    var out = Array<u8>(end - start)
+    var escape = 0
+    for (var i = 0; i < len(out); i++) {
+        const c = src[start + i]
+        if (c == 37) { escape = 3 }
+        const isUpper = c >= 65 && c <= 90
+        const isLower = c >= 97 && c <= 122
+        out[i] = escape > 0 ? (isLower ? c - 32 : c) : (isUpper ? c + 32 : c)
+        escape--
+    }
+    return try! string.fromUtf8(out[:])
+}
+
+// ===== Splitting and joining a reference =====
+
+// The parts of a URL reference. An authority may be there with an empty host
+// (file:///p), and the path is as written.
+final class UrlParts {
+    scheme: string
+    hasAuthority: bool
+    username: string
+    password: string
+    hostname: string
+    port: string
+    path: string
+    search: string
+    hash: string
+
+    init() {
+        this.scheme = ""
+        this.hasAuthority = false
+        this.username = ""
+        this.password = ""
+        this.hostname = ""
+        this.port = ""
+        this.path = ""
+        this.search = ""
+        this.hash = ""
+    }
+
+    host() -> string {
+        return len(this.port) > 0 ? this.hostname + ":" + this.port : this.hostname
+    }
+
+    // "//" precedes an authority, not a scheme (RFC 3986 section 5.3).
+    text() -> string {
+        var out = this.scheme
+        if (this.hasAuthority) {
+            out += "//"
+            if (len(this.username) > 0 || len(this.password) > 0) {
+                out += this.username
+                if (len(this.password) > 0) { out += ":" + this.password }
+                out += "@"
+            }
+            out += this.host()
+        }
+        return out + this.path + this.search + this.hash
+    }
+}
+
+// The offset after the ':' of a scheme, or 0: a letter, then letters, digits,
+// '+', '-' or '.' (RFC 3986 section 3.1).
+fn schemeEnd(src: Array<u8>) -> i64 {
+    for (var at = 0; at < len(src); at++) {
+        const c = src[at] as i64
+        if (isLetter(c)) { continue }
+        if (at > 0 && c == 58) { return at + 1 }
+        if (at == 0 || !(isDigit(c) || c == 43 || c == 45 || c == 46)) { return 0 }
+    }
+    return 0
+}
+
+fn splitReference(text: string) throws(UrlError) -> UrlParts {
+    const src = text.copyBytes()
+    const n = len(src)
+    for (var i = 0; i < n; i++) {
+        if (src[i] < 32 || src[i] == 127) { throw UrlError.InvalidCharacter { byteOffset: i } }
+    }
+
+    var out = UrlParts()
+    var at = schemeEnd(src)
+    out.scheme = foldCase(src, 0, at)
+    if (at + 1 < n && src[at] == 47 && src[at + 1] == 47) {
+        out.hasAuthority = true
+        const start = at + 2
+        at = findEither(src, 63, 35, start, findEither(src, 47, 47, start, n))
+
+        const mark = findLast(src, 64, start, at)
+        if (mark >= 0) {
+            const colon = findEither(src, 58, 58, start, mark)
+            out.username = textOf(src, start, colon)
+            if (colon < mark) { out.password = textOf(src, colon + 1, mark) }
+        }
+        const host = mark >= 0 ? mark + 1 : start
+        const literal = host < at && src[host] == 91
+        var hostEnd = literal ? literalEnd(src, host, at) : findLast(src, 58, host, at)
+        if (hostEnd < 0) { hostEnd = at }
+        if (hostEnd < at) {
+            if (!isPort(src, hostEnd + 1, at)) { throw UrlError.InvalidPort { byteOffset: hostEnd + 1 } }
+            out.port = textOf(src, hostEnd + 1, at)
+        }
+        if (!literal) { checkHostName(src, host, hostEnd) }
+        out.hostname = foldCase(src, host, hostEnd)
+    }
+
+    const pathEnd = findEither(src, 63, 35, at, n)
+    const searchEnd = findEither(src, 35, 35, pathEnd, n)
+    out.path = textOf(src, at, pathEnd)
+    out.search = textOf(src, pathEnd, searchEnd)
+    out.hash = textOf(src, searchEnd, n)
+    return out
+}
+
+// ===== Public API =====
 
 // parse - Parse URL text into a URL handle (RFC 3986 generic syntax).
 // An optional scheme, an authority only after "//", then path, query and
 // fragment. Without an authority (mailto:, urn:, a relative reference) host,
 // port, userinfo and origin are empty and the path is the rest. The userinfo
-// ends at the authority's last '@'. An empty port ("h:") is no port; any other
-// port must be decimal up to 65535 (InvalidPort), and an IP literal must close
-// its bracket before an optional ":port" (InvalidHost).
+// ends at the authority's last '@'. An empty port ("h:") is no port, and an
+// authority without a path has the path "/". Spaces and characters outside
+// ASCII are kept as they are.
 export fn parse(url: string) throws(UrlError) -> URL {
-    var n = len(url)
-    var protocol = ""
-    var username = ""
-    var password = ""
-    var hostname = ""
-    var rawPort = ""
-    var portAt = 0
-    var search = ""
-    var hash = ""
-
-    var p = 0
-    var colon = schemeEnd(url)
-    if (colon > 0) {
-        protocol = url.slice(0, colon + 1)
-        p = colon + 1
-    }
-
-    var hasAuthority = startsWithAt(url, p, "//")
-    if (hasAuthority) {
-        p = p + 2
-        var authorityEnd = findAny3(url, "/", "?", "#", p, n)
-        if (authorityEnd < 0) { authorityEnd = n }
-
-        var at = lastChar(url, "@", p, authorityEnd)
-        var hostStart = p
-        if (at >= 0) {
-            var userColon = findChar(url, ":", p, at)
-            if (userColon >= 0) {
-                username = url.slice(p, userColon)
-                password = url.slice(userColon + 1, at)
-            } else {
-                username = url.slice(p, at)
-            }
-            hostStart = at + 1
-        }
-
-        if (hostStart < authorityEnd && startsWithAt(url, hostStart, "[")) {
-            var bracket = findChar(url, "]", hostStart, authorityEnd)
-            if (bracket < 0) {
-                throw UrlError.InvalidHost { byteOffset: byteOffsetAt(url, hostStart) }
-            }
-            hostname = url.slice(hostStart, bracket + 1)
-            if (bracket + 1 < authorityEnd) {
-                if (!startsWithAt(url, bracket + 1, ":")) {
-                    throw UrlError.InvalidHost { byteOffset: byteOffsetAt(url, bracket + 1) }
-                }
-                rawPort = url.slice(bracket + 2, authorityEnd)
-                portAt = bracket + 2
-            }
-        } else {
-            var portColon = lastChar(url, ":", hostStart, authorityEnd)
-            if (portColon >= 0) {
-                hostname = url.slice(hostStart, portColon)
-                rawPort = url.slice(portColon + 1, authorityEnd)
-                portAt = portColon + 1
-            } else {
-                hostname = url.slice(hostStart, authorityEnd)
-            }
-        }
-        p = authorityEnd
-    }
-
-    var pathEnd = findAny3(url, "?", "#", "\u{0}", p, n)
-    if (pathEnd < 0) { pathEnd = n }
-    var pathname = url.slice(p, pathEnd)
-    if (hasAuthority && len(pathname) == 0) { pathname = "/" }
-    p = pathEnd
-
-    if (p < n && startsWithAt(url, p, "?")) {
-        var searchEnd = findChar(url, "#", p, n)
-        if (searchEnd < 0) { searchEnd = n }
-        search = url.slice(p, searchEnd)
-        p = searchEnd
-    }
-
-    if (p < n && startsWithAt(url, p, "#")) {
-        hash = url.slice(p, n)
-    }
-
-    if (len(rawPort) > 0 && !portIsValid(rawPort)) {
-        throw UrlError.InvalidPort { byteOffset: byteOffsetAt(url, portAt) }
-    }
-    var port = rawPort
-
-    var host = hostname
-    if (len(port) > 0) { host = host + ":" + port }
-
+    var parts = splitReference(url)
+    if (parts.hasAuthority && len(parts.path) == 0) { parts.path = "/" }
+    const host = parts.host()
     var origin = ""
-    if (hasAuthority) {
-        origin = host
-        if (len(protocol) > 0) { origin = protocol + "//" + host }
-    }
-
-    return URL(protocol, hostname, port, pathname, search, hash, username, password, host, origin, url)
-}
-
-// Whether u carries an authority. parse leaves host, port, userinfo and
-// origin all empty for a reference without one (mailto:, urn:, a path);
-// file:///p has an empty host, but its origin still records the authority.
-fn authorityPresent(u: URL) -> bool {
-    return len(u.hostname) > 0 || len(u.port) > 0 || len(u.username) > 0 ||
-        len(u.password) > 0 || len(u.origin) > 0
-}
-
-// The scheme and authority of u as URL text: "//" precedes an authority,
-// not a scheme (RFC 3986 section 5.3), and the userinfo is part of it.
-fn schemeAndAuthority(u: URL) -> string {
-    var out = u.protocol
-    if (authorityPresent(u)) { out = out + "//" }
-    if (len(u.username) > 0) {
-        out = out + u.username
-        if (len(u.password) > 0) { out = out + ":" + u.password }
-        out = out + "@"
-    }
-    out = out + u.hostname
-    if (len(u.port) > 0) { out = out + ":" + u.port }
-    return out
+    if (parts.hasAuthority) { origin = len(parts.scheme) > 0 ? parts.scheme + "//" + host : host }
+    return URL(parts.scheme, parts.hostname, parts.port, parts.path, parts.search, parts.hash,
+        parts.username, parts.password, host, origin, parts.text())
 }
 
 // format - Build URL text from a URL handle.
 export fn format(obj: URL) -> string {
-    return schemeAndAuthority(obj) + obj.pathname + obj.search + obj.hash
+    var parts = UrlParts()
+    parts.scheme = obj.protocol
+    parts.username = obj.username
+    parts.password = obj.password
+    parts.hostname = obj.hostname
+    parts.port = obj.port
+    parts.path = obj.pathname
+    parts.search = obj.search
+    parts.hash = obj.hash
+    // file:///p has an empty host, but its origin records the authority.
+    parts.hasAuthority = len(obj.hostname) > 0 || len(obj.port) > 0 || len(obj.username) > 0 ||
+        len(obj.password) > 0 || len(obj.origin) > 0
+    return parts.text()
 }
 
 // encode - RFC 3986 percent-encode a string.
@@ -473,165 +538,100 @@ export fn decodeForm(s: string) -> string {
 
 // parseQuery - Parse a form-encoded query while preserving order and duplicates.
 export fn parseQuery(qs: string) throws(UrlError) -> QueryParams {
+    const src = qs.copyBytes()
     var out = QueryParams()
-    var start = 0
-    if (qs.startsWith("?")) { start = 1 }
-
-    while (start < len(qs)) {
-        var amp = findChar(qs, "&", start, len(qs))
-        var pairEnd = amp
-        if (pairEnd < 0) { pairEnd = len(qs) }
-
-        var eq = findChar(qs, "=", start, pairEnd)
-        var keyEnd = pairEnd
-        if (eq >= 0) { keyEnd = eq }
-        if (pairEnd > start) {
-            var key = decodeQueryComponent(qs.slice(start, keyEnd), start)
-            var value = ""
-            if (eq >= 0) {
-                value = decodeQueryComponent(qs.slice(eq + 1, pairEnd), eq + 1)
-            }
-            out.add(key, value)
+    var start = len(src) > 0 && src[0] == 63 ? 1 : 0
+    while (start < len(src)) {
+        const end = findEither(src, 38, 38, start, len(src))
+        if (end > start) {
+            const nameEnd = findEither(src, 61, 61, start, end)
+            const name = decodeQueryComponent(src, start, nameEnd)
+            out.add(name, nameEnd < end ? decodeQueryComponent(src, nameEnd + 1, end) : "")
         }
-
-        if (amp < 0) { break }
-        start = amp + 1
+        start = end + 1
     }
-
     return out
-}
-
-// path without the last segment that was written to it, the "/" before
-// that segment included.
-fn withoutLastSegment(path: string) -> string {
-    var slash = lastChar(path, "/", 0, len(path))
-    if (slash < 0) { return "" }
-    return path.slice(0, slash)
 }
 
 // remove_dot_segments of RFC 3986 section 5.2.4. Empty segments stay, and
 // a trailing "." or ".." leaves the "/" before it.
 fn removeDotSegments(path: string) -> string {
-    var n = len(path)
-    var i = 0
-    var out = ""
-    while (i < n) {
-        if (startsWithAt(path, i, "../")) {
-            i = i + 3
-        } else if (startsWithAt(path, i, "./")) {
-            i = i + 2
-        } else if (startsWithAt(path, i, "/./")) {
-            i = i + 2
-        } else if (i + 2 == n && startsWithAt(path, i, "/.")) {
-            out = out + "/"
-            i = n
-        } else if (startsWithAt(path, i, "/../")) {
-            out = withoutLastSegment(out)
-            i = i + 3
-        } else if (i + 3 == n && startsWithAt(path, i, "/..")) {
-            out = withoutLastSegment(out) + "/"
-            i = n
-        } else if ((i + 1 == n && startsWithAt(path, i, ".")) ||
-                   (i + 2 == n && startsWithAt(path, i, ".."))) {
-            i = n
-        } else {
-            var next = findChar(path, "/", i + 1, n)
-            if (next < 0) { next = n }
-            out = out + path.slice(i, next)
-            i = next
+    const segments = try! path.split("/")
+    var rooted = path.startsWith("/")
+    var next = rooted ? 1 : 0
+    if (!rooted) {
+        while (next < len(segments) && (segments[next] == "." || segments[next] == "..")) { next++ }
+    }
+    var out: Array<string> = []
+    for (; next < len(segments); next++) {
+        const segment = segments[next]
+        if (segment != "." && segment != "..") {
+            out.push(segment)
+            continue
         }
+        if (segment == ".." && len(out) > 0) {
+            out.pop()
+            // What follows the first segment starts with its "/".
+            if (len(out) == 0) { rooted = true }
+        }
+        if (next + 1 == len(segments)) { out.push("") }
     }
-    return out
-}
-
-fn splitReference(ref: string) -> (string, string, string) {
-    var hashAt = findChar(ref, "#", 0, len(ref))
-    var noHashEnd = len(ref)
-    var hash = ""
-    if (hashAt >= 0) {
-        noHashEnd = hashAt
-        hash = ref.slice(hashAt, len(ref))
-    }
-
-    var queryAt = findChar(ref, "?", 0, noHashEnd)
-    var path = ref.slice(0, noHashEnd)
-    var query = ""
-    if (queryAt >= 0) {
-        path = ref.slice(0, queryAt)
-        query = ref.slice(queryAt, noHashEnd)
-    }
-    return (path, query, hash)
+    return rooted ? "/" + out.join("/") : out.join("/")
 }
 
 // The merge of RFC 3986 section 5.2.3: a reference path joins the base path
 // after its last "/", or after "/" for an authority with an empty path. A
 // base without an authority and without "/" (urn:a:b) contributes nothing.
-fn mergePaths(base: URL, relPath: string) -> string {
-    if (authorityPresent(base) && len(base.pathname) == 0) { return "/" + relPath }
-    var slash = lastChar(base.pathname, "/", 0, len(base.pathname))
-    if (slash < 0) { return relPath }
-    return base.pathname.slice(0, slash + 1) + relPath
+fn mergePaths(base: UrlParts, path: string) -> string {
+    if (base.hasAuthority && len(base.path) == 0) { return "/" + path }
+    const basePath = base.path
+    const src = basePath.copyBytes()
+    return textOf(src, 0, findLast(src, 47, 0, len(src)) + 1) + path
 }
 
-// resolve - Resolve a relative URL reference against a base URL.
-// The base must parse (see parse for the errors).
+// resolve - Resolve a URL reference against a base URL (RFC 3986 section 5.2).
+// Both must parse (see parse for the errors), except that a reference with a
+// scheme is already absolute and the base is not looked at. The offset of an
+// error counts from the start of the text that holds the mistake.
 export fn resolve(base: string, relative: string) throws(UrlError) -> string {
-    // A reference with a scheme is already absolute, "//" or not (mailto:x).
-    if (schemeEnd(relative) > 0) { return relative }
-
-    // A base is used without its fragment (RFC 3986 section 5.1); offsets in
-    // a parse error still count from the start of base.
-    var hashAt = findChar(base, "#", 0, len(base))
-    var baseAbsolute = base
-    if (hashAt >= 0) { baseAbsolute = base.slice(0, hashAt) }
-    var bp = parse(baseAbsolute)
-    var parts = splitReference(relative)
-    var relPath = parts[0]
-    var relQuery = parts[1]
-    var relHash = parts[2]
-
-    if (relative.startsWith("//")) {
-        var authorityEnd = findChar(relative, "/", 2, len(relPath))
-        if (authorityEnd < 0) { authorityEnd = len(relPath) }
-        var out = bp.protocol + relative.slice(0, authorityEnd)
-        if (authorityEnd < len(relPath)) {
-            out = out + removeDotSegments(relative.slice(authorityEnd, len(relPath)))
+    var target = splitReference(relative)
+    // A path that does not start with "/" behind a scheme of its own (mailto:,
+    // data:) has no segments to remove.
+    var hasSegments = target.path.startsWith("/")
+    if (len(target.scheme) == 0) {
+        const from = splitReference(base)
+        target.scheme = from.scheme
+        if (!target.hasAuthority) {
+            target.hasAuthority = from.hasAuthority
+            target.username = from.username
+            target.password = from.password
+            target.hostname = from.hostname
+            target.port = from.port
+            if (len(target.path) == 0) {
+                target.path = from.path
+                if (len(target.search) == 0) { target.search = from.search }
+            } else if (!hasSegments) {
+                target.path = mergePaths(from, target.path)
+                hasSegments = true
+            }
         }
-        return out + relQuery + relHash
     }
-
-    if (relPath.startsWith("/")) {
-        return schemeAndAuthority(bp) + removeDotSegments(relPath) + relQuery + relHash
-    }
-
-    if (len(relPath) == 0) {
-        var out = schemeAndAuthority(bp) + bp.pathname
-        if (len(relQuery) > 0) {
-            out = out + relQuery
-        } else {
-            out = out + bp.search
-        }
-        return out + relHash
-    }
-
-    var merged = mergePaths(bp, relPath)
-    return schemeAndAuthority(bp) + removeDotSegments(merged) + relQuery + relHash
+    if (hasSegments) { target.path = removeDotSegments(target.path) }
+    // Without an authority, a path must not begin like one.
+    if (!target.hasAuthority && target.path.startsWith("//")) { target.path = "/." + target.path }
+    return target.text()
 }
 
-// join - Join URL path segments.
+// join - Join URL path segments with one "/" between two of them.
 export fn join(...parts: string) -> string {
     var out = ""
     for (var i = 0; i < len(parts); i++) {
-        var seg = parts[i]
-        if (len(seg) == 0) { continue }
-
-        if (out.endsWith("/")) {
-            out = out.slice(0, len(out) - 1)
-        }
-        if (len(out) > 0 && !seg.startsWith("/")) {
-            out = out + "/"
-        }
-        out = out + seg
+        const segment = parts[i]
+        if (len(segment) == 0) { continue }
+        const starts = segment.startsWith("/")
+        if (out.endsWith("/") && starts) { out = out.slice(0, len(out) - 1) }
+        else if (len(out) > 0 && !out.endsWith("/") && !starts) { out += "/" }
+        out += segment
     }
     return out
 }

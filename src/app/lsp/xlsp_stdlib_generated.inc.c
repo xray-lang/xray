@@ -712,11 +712,11 @@ static const XlspSymbolInfo g_xlsp_stdlib_url_symbols[] = {
     {"encodeForm", XLSP_SYM_FUNCTION, "fn(s: string): string", "Form URL encode a string, using plus for spaces.", NULL, 0},
     {"decodeForm", XLSP_SYM_FUNCTION, "fn(s: string): string", "Form URL decode a string, treating plus as space.", NULL, 0},
     {"parseQuery", XLSP_SYM_FUNCTION, "fn(qs: string) throws(UrlError): QueryParams", "Parse a form-encoded query while preserving order and duplicates.", NULL, 0},
-    {"resolve", XLSP_SYM_FUNCTION, "fn(base: string, relative: string) throws(UrlError): string", "Resolve a relative URL reference against a base URL.", NULL, 0},
-    {"join", XLSP_SYM_FUNCTION, "fn(...parts: string): string", "Join URL path segments.", NULL, 0},
+    {"resolve", XLSP_SYM_FUNCTION, "fn(base: string, relative: string) throws(UrlError): string", "Resolve a URL reference against a base URL (RFC 3986 section 5.2).", NULL, 0},
+    {"join", XLSP_SYM_FUNCTION, "fn(...parts: string): string", "Join URL path segments with one \"/\" between two of them.", NULL, 0},
     {"UrlError", XLSP_SYM_CLASS, "type UrlError", "Enum type", NULL, 0},
     {"QueryParams", XLSP_SYM_CLASS, "type QueryParams", "Class type", NULL, 0},
-    {"URL", XLSP_SYM_CLASS, "type URL", "Parsed URL handle with normalized host, origin, and href components.", NULL, 0},
+    {"URL", XLSP_SYM_CLASS, "type URL", "Parsed URL handle. The scheme and the host are in lower case, and href", NULL, 0},
 };
 #define GEN_XLSP_STDLIB_URL_SYMBOL_COUNT 12
 

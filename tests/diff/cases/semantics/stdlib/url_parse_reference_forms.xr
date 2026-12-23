@@ -12,6 +12,7 @@ fn failure(e: UrlError) -> string {
         UrlError.InvalidPort { byteOffset: at } => "InvalidPort@${at}",
         UrlError.InvalidPercentEncoding { byteOffset: at } => "InvalidPercentEncoding@${at}",
         UrlError.InvalidUtf8 { byteOffset: at } => "InvalidUtf8@${at}",
+        UrlError.InvalidCharacter { byteOffset: at } => "InvalidCharacter@${at}",
     }
 }
 
