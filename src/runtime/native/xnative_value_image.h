@@ -474,10 +474,6 @@ typedef struct XrtBoundRecordMap {
     XrtManagedOps *ops, *boxes;
 } XrtBoundRecordMap;
 XR_FUNC XrtManagedStatus xrt_value_image_record_map(const XrtValueImagePlans *, uint32_t id, XrtBoundRecordMap *);
-typedef struct XrtBoundClass {
-    const XrtValuePlan *plan;
-    XrtManagedOps *ops;
-} XrtBoundClass;
 /* Descriptors remain immutable through binding. Code is an independent real
  * lease for the image's executable code and raw descriptions, never Layout,
  * State, Ops or runtime plans. Binding takes a temporary lease before provider

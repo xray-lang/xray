@@ -71,7 +71,7 @@ def open_position():
     """Where the io module asks the host for a file."""
     source = Path(__file__).resolve().parents[2] / "stdlib/io/io.xr"
     (line, text), = ((n, text) for n, text in enumerate(source.read_text(encoding="utf-8").splitlines(), 1)
-                     if "__fileOpen(" in text)
+                     if "__fileOpen(path.raw)" in text)
     return f"{line}:{text.index('__fileOpen(') + 1}"
 
 

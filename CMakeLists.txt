@@ -314,7 +314,6 @@ add_custom_command(OUTPUT ${XRAY_GEN_STDLIB_METADATA_DEPS}
 add_custom_target(gen-stdlib-metadata DEPENDS ${XRAY_GEN_STDLIB_METADATA_DEPS})
 add_custom_command(
     OUTPUT ${CMAKE_SOURCE_DIR}/src/shared/xnative_declarations.inc.c
-           ${CMAKE_SOURCE_DIR}/src/shared/xnative_host_leaves.inc.h
            ${CMAKE_SOURCE_DIR}/src/shared/xprelude_source.inc.c
            ${CMAKE_SOURCE_DIR}/src/shared/xnative_registry.inc.c
            ${CMAKE_SOURCE_DIR}/include/xray_native_entries.h
@@ -347,7 +346,6 @@ add_custom_command(
 
 add_custom_target(gen-native-type-defs DEPENDS
     ${CMAKE_SOURCE_DIR}/src/shared/xnative_declarations.inc.c
-    ${CMAKE_SOURCE_DIR}/src/shared/xnative_host_leaves.inc.h
     ${CMAKE_SOURCE_DIR}/src/shared/xprelude_source.inc.c
     ${CMAKE_SOURCE_DIR}/src/shared/xnative_registry.inc.c
     ${CMAKE_SOURCE_DIR}/include/xray_native_entries.h

@@ -8,10 +8,36 @@
  */
 #ifndef XXIR_SYS_DYLIB_NATIVE_H
 #define XXIR_SYS_DYLIB_NATIVE_H
-#include "xxir_io_native.h"
+#include "xxir_path_prelude.h"
+#include "../types/xty_pool.h"
+#include "../shared/xnative_declaration.h"
 #include "xxir_pointer.h"
 static inline bool xir_sys_dylib_id(uint32_t id) {
     return id>=XR_NATIVE_CALLABLE_SYS_DYLIB_OPEN&&id<=XR_NATIVE_CALLABLE_SYS_DYLIB_LAST_ERROR;
+}
+/* This observes a declaration, not a field-read capability. */
+static inline bool xir_io_path_field(const XrXirTypes *types,XrXirType type,uint32_t *output) {
+    const XrXirTypeNode *node=xr_xir_type_node(types,type);
+    if(!output || !node || node->kind!=XR_XIR_TYPE_NOMINAL || node->parameter_span ||
+        node->nominal.argument_count || !node->nominal.fields ||
+        !xir_path_prelude_declaration(types->nominals,node->nominal.declaration))return false;
+    const XrXirNominalTable *table=types->nominals;uint32_t declaration=node->nominal.declaration;
+    uint32_t count=table->declarations?table->declarations[declaration].field_count:table->identities[declaration].field_count;
+    if(count!=node->nominal.field_count)return false;
+    uint32_t found=UINT32_MAX;
+    for(uint32_t f=0;f<count;++f) {
+        XrXirLiteral name=table->declarations?table->declarations[declaration].fields[f].name:
+            table->identities[declaration].fields[f].name;
+        if(!xir_path_prelude_literal(name,"raw"))continue;
+        uint32_t flags=table->declarations?table->declarations[declaration].fields[f].flags:
+            table->identities[declaration].fields[f].flags;
+        if(found!=UINT32_MAX || node->nominal.fields[f]!=XR_XIR_STRING ||
+            (table->declarations && table->declarations[declaration].fields[f].type!=XR_XIR_STRING) ||
+            (flags&(XR_XIR_FIELD_PRIVATE|XR_XIR_FIELD_PROTECTED)))return false;
+        found=f;
+    }
+    if(found==UINT32_MAX)return false;
+    *output=found;return true;
 }
 static inline bool xir_sys_dylib_pointer(const XrXirTypes *types,XrXirType type) {
     const XrXirTypeNode *node=xr_xir_type_node(types,type);

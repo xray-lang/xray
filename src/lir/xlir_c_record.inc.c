@@ -57,87 +57,10 @@ static bool c_record_point(const XrLirInstructionView *v) {
         v->op == XR_LIR_CLASS_NEW || v->op == XR_LIR_PROTECTED_SLOT_NEW || v->op == XR_LIR_PROTECTED_SLOT_READ ||
         v->op == XR_LIR_CLASS_FIELD ||
         v->op == XR_LIR_CLASS_ADOPT ||
-        v->op == XR_LIR_HOST_FILE_OPEN_WRITE || v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_WRITE ||
-        v->op == XR_LIR_HOST_FILE_STANDARD || v->op == XR_LIR_HOST_FILE_FLUSH ||
-        v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ ||
         v->op == XR_LIR_CLASS_REFERENCE_CLEAR || v->op == XR_LIR_CLASS_SCALAR_WRITE || v->op == XR_LIR_CLASS_STRING_WRITE ||
         v->op == XR_LIR_CLASS_ARRAY_SHIFT_I64 || v->op == XR_LIR_CLASS_ARRAY_WRITE || v->op == XR_LIR_CLASS_ARRAY_PUSH ||
         v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES || v->op == XR_LIR_CLASS_ARRAY_SET ||
         v->op == XR_LIR_VALUE_RETAIN || v->op == XR_LIR_VALUE_DROP;
-}
-static void c_host_file_read_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
-    /* Both numbered Path calls use the existing unary nullable class ABI. */
-    bool path_class = v->op == XR_LIR_HOST_PATH_CLASS;
-    const XrLirValueHome *home = &c->homes->values[v->result];
-    const XrtValueImage *image = xr_lir_value_image_view(c->value_image);
-    const XrtValueImageType *optional = &image->types[home->type - 1];
-    XR_CHECK(optional->kind == XRT_VALUE_NULLABLE, "verified file result is a Nullable");
-    uint32_t class_type = path_class ? optional->nullable_element : c->homes->values[v->operands[0]].type;
-    c_values_ensure(c, source);
-    c_nullable_home_open(c);
-    c_format(c, "xrt_native_host_file_%s(UINT32_C(%" PRIu64 "), &(XrtNativeFile%s){"
-        ".image=&xrl_value_image, .type=UINT32_C(%" PRIu32 "), .result_type=UINT32_C(%" PRIu32 "), "
-        ".%s=(const XrtManagedHeader *)", path_class ? "open_read" : "read", v->bits, path_class ? "OpenRead" : "Read",
-        class_type, home->type, path_class ? "path" : "file");
-    c_value(c, v->operands[0]);
-    if (!path_class) {
-        c_text(c, ", .max_bytes=");
-        c_value(c, v->operands[1]);
-    }
-    c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
-    c_status_leave(c, "    ");
-    c_nullable_home_close(c, v->result);
-}
-static void c_host_file_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
-    if (v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ) {
-        c_host_file_read_instruction(c, v, source);
-        return;
-    }
-    if (v->op == XR_LIR_HOST_FILE_WRITE) {
-        uint32_t type = c->homes->values[v->operands[0]].type;
-        c_format(c, "    v%" PRIu32 " = xrt_native_host_file_write(UINT32_C(%" PRIu64
-            "), &(XrtNativeFileWrite){.image=&xrl_value_image, .type=UINT32_C(%" PRIu32 "), .file=",
-            v->result, v->bits, type);
-        c_value(c, v->operands[0]);
-        c_text(c, ", .data=(const XrtManagedHeader *)");
-        c_value(c, v->operands[1]);
-        c_text(c, ", .offset=");
-        c_value(c, v->operands[2]);
-        c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
-        c_status_leave(c, "    ");
-        return;
-    }
-    if (v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_FLUSH) {
-        uint32_t type = c->homes->values[v->operands[0]].type;
-        c_format(c, "    v%" PRIu32 " = xrt_native_host_file_%s(UINT32_C(%" PRIu64
-            "), &xrl_value_image, UINT32_C(%" PRIu32 "), ", v->result,
-            v->op == XR_LIR_HOST_FILE_CLOSE ? "close" : "flush", v->bits, type);
-        c_value(c, v->operands[0]);
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-        c_status_leave(c, "    ");
-        return;
-    }
-    c_values_ensure(c, source);
-    const XrLirValueHome *home = &c->homes->values[v->result];
-    if (v->op == XR_LIR_HOST_FILE_STANDARD) {
-        c_frame_home_store(c, home->first_owner);
-        c_format(c, "xrt_native_host_file_standard(UINT32_C(%" PRIu64
-            "), &xrl_value_image, UINT32_C(%" PRIu32 "), ", v->bits, home->type);
-        c_value(c, v->operands[0]);
-        c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
-        return;
-    }
-    const XrtValueImage *image = xr_lir_value_image_view(c->value_image);
-    const XrtValueImageType *nullable = &image->types[home->type - 1];
-    c_nullable_home_open(c);
-    c_format(c, "xrt_native_host_file_open_write(UINT32_C(%" PRIu64 "), &(XrtNativeFileOpen){"
-        ".image=&xrl_value_image, .type=UINT32_C(%" PRIu32 "), .path=(const XrtStringBacking *)",
-        v->bits, nullable->nullable_element);
-    c_value(c, v->operands[0]);
-    c_text(c, ", .append="); c_value(c, v->operands[1]);
-    c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
-    c_status_leave(c, "    ");
-    c_nullable_home_close(c, v->result);
 }
 static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     bool read = v->op == XR_LIR_CLASS_FIELD;
@@ -241,6 +164,11 @@ static void c_native_call(LirC *c, const XrLirInstructionView *v, uint32_t sourc
     else if (entry->result == XR_NATIVE_VALUE_UNIT) c_text(c, "    ");
     else c_format(c, "    v%" PRIu32 " = ", v->result);
     c_format(c, "%s(", entry->symbol);
+    if (xr_native_value_storage(entry->result)) {
+        const uint32_t type = c->homes->values[v->result].type;
+        c_format(c, "xrt_native_bound_class(&xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")), ",
+            entry->nullable ? xr_lir_value_image_view(c->value_image)->types[type - 1].nullable_element : type, source);
+    }
     for (uint32_t p = 0; p < v->operand_count; ++p) {
         if (entry->parameters[p] == XR_NATIVE_VALUE_STRING) c_text(c, "(const XrtStringBacking *)");
         c_value(c, v->operands[p]);
@@ -265,12 +193,6 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
     }
     if (v->op == XR_LIR_CALL_NATIVE) {
         c_native_call(c, v, source);
-        return;
-    }
-    if (v->op == XR_LIR_HOST_FILE_OPEN_WRITE || v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_WRITE ||
-        v->op == XR_LIR_HOST_FILE_STANDARD || v->op == XR_LIR_HOST_FILE_FLUSH ||
-        v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ) {
-        c_host_file_instruction(c, v, source);
         return;
     }
     if (v->op == XR_LIR_CLASS_ARRAY_SHIFT_I64) {

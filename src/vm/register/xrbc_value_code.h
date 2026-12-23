@@ -62,10 +62,7 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_SUM_NEW, XR_RBC_VALUE_SUM_TAG, XR_RBC_VALUE_SUM_GET, XR_RBC_VALUE_SUM_TAKE,
     XR_RBC_VALUE_SUM_WIDEN,
     XR_RBC_VALUE_CLASS_SCALAR_WRITE,
-    XR_RBC_VALUE_HOST_FILE_OPEN_WRITE, XR_RBC_VALUE_HOST_FILE_CLOSE, XR_RBC_VALUE_HOST_FILE_WRITE,
-    XR_RBC_VALUE_HOST_FILE_STANDARD, XR_RBC_VALUE_HOST_FILE_FLUSH,
     XR_RBC_VALUE_STRING_BYTE_LENGTH,
-    XR_RBC_VALUE_HOST_PATH_CLASS, XR_RBC_VALUE_HOST_FILE_READ,
     XR_RBC_VALUE_STRING_SLICE,
     /* STRING_REPLACE borrows source/other/index; first selects all matches. */
     XR_RBC_VALUE_STRING_REPLACE,
@@ -234,7 +231,6 @@ typedef struct XrRbcValueAccess {
     /* CELL index is its exact one-based common Cell event. Aliases use other
      * for a physical scope capability; operation hooks keep their normal SSA
      * operands. Scope exit and RELEASE never read retired natural bytes. */
-    /* HOST_FILE_WRITE takes the byte offset from one ordinary argument row. */
     /* TASK_OWNER_SPAWN retains the managed values in the ordered argument span.
      * Its window holds XR_RBC_SPAWN_MAIN for main affinity,
      * XR_RBC_SPAWN_BACKGROUND for a background task and XR_RBC_SPAWN_PINNED

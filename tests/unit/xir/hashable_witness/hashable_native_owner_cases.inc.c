@@ -2,7 +2,9 @@
 #include "shared/xnative_declaration.h"
 static void native_storage_discovery(const XrXirCompileContext *compile) {
     static const char path_text[]="export class Path{raw:string\ninit(raw:string){this.raw=raw}}\n";
-    static const char io_text[]="import {Path} from path\nexport fn opens(path:Path)->bool{return __fileOpen(path)!=null}\n";
+    static const char io_text[]="import {Path} from path\n"
+        "@native(\"xrt_io_file_open\")\nfn __fileOpen(path: string) -> __FileStorage?\n"
+        "export fn opens(path:Path)->bool{return __fileOpen(path.raw)!=null}\n";
     char root[1024],entry[1100],path[1100];
     CHECK(snprintf(root,sizeof(root),"%s/native_stdlib",HASHABLE_LIBRARY_ROOT)>0);
     CHECK(snprintf(entry,sizeof(entry),"%s/io/io.xr",root)>0);

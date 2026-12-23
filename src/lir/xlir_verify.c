@@ -12,7 +12,6 @@
  *   definition, including block parameters and values passed along backedges.
  */
 #include "xlir_internal.h"
-#include "../shared/xnative_host_leaf.h"
 #include "xlir_verify.h"
 #include "xlir_pod.h"
 #include "xlir_ownership.h"
@@ -923,44 +922,12 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return v->type == XR_LIR_UNIT && a == XR_LIR_I1 && b == XR_LIR_STRING;
         case XR_LIR_STRING_RETAIN:
             return v->type == XR_LIR_STRING && a == XR_LIR_STRING;
-        case XR_LIR_HOST_FILE_OPEN_WRITE: case XR_LIR_HOST_PATH_CLASS: {
-            XrLirTypeView shape;
-            bool writing = v->op == XR_LIR_HOST_FILE_OPEN_WRITE;
-            if (a != XR_LIR_STRING || v->bits > UINT32_MAX) return false;
-            return xr_native_host_shape((uint32_t)v->bits) ==
-                    (writing ? XR_NATIVE_HOST_FILE_OPEN_WRITE : XR_NATIVE_HOST_FILE_OPEN_READ) &&
-                (!writing || b == XR_LIR_I1) &&
-                xr_lir_type_view(m, v->type, &shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_NULLABLE &&
-                xr_lir_class_storage(m, shape.element) == XR_NATIVE_DECLARATION_FILE_STORAGE;
-        }
-        case XR_LIR_HOST_FILE_READ:
-            return xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_FILE_STORAGE &&
-                b == XR_LIR_I64 && v->bits <= UINT32_MAX &&
-                xr_native_host_shape((uint32_t)v->bits) == XR_NATIVE_HOST_FILE_READ &&
-                xr_lir_nullable_array_element(m, v->type) == XR_LIR_U8;
         case XR_LIR_HOST_PIPE_READ:
             return v->bits == XR_NATIVE_CALLABLE_OS_PIPE_READ && a == XR_LIR_I64 && b == XR_LIR_I64 &&
                 xr_lir_nullable_array_element(m, v->type) == XR_LIR_U8;
         case XR_LIR_HOST_PIPE_WRITE:
             return v->bits == XR_NATIVE_CALLABLE_OS_PIPE_WRITE && a == XR_LIR_I64 && b == XR_LIR_ARRAY &&
                 f->values[v->operands[1] - 1].array_element == XR_LIR_U8 && v->type == XR_LIR_I64;
-        case XR_LIR_HOST_FILE_STANDARD:
-            return a == XR_LIR_I64 && xr_lir_class_storage(m, v->type) == XR_NATIVE_DECLARATION_FILE_STORAGE &&
-                v->bits <= UINT32_MAX && xr_native_host_shape((uint32_t)v->bits) == XR_NATIVE_HOST_FILE_STANDARD;
-        case XR_LIR_HOST_FILE_FLUSH:
-        case XR_LIR_HOST_FILE_CLOSE:
-            return v->type == XR_LIR_I1 && xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_FILE_STORAGE &&
-                v->bits <= UINT32_MAX && xr_native_host_shape((uint32_t)v->bits) ==
-                    (v->op == XR_LIR_HOST_FILE_FLUSH ? XR_NATIVE_HOST_FILE_FLUSH : XR_NATIVE_HOST_FILE_CLOSE);
-        case XR_LIR_HOST_FILE_WRITE: {
-            if (v->type != XR_LIR_I64 || xr_lir_class_storage(m, a) != XR_NATIVE_DECLARATION_FILE_STORAGE ||
-                v->operand_count != 3 || f->values[v->operands[2] - 1].type != XR_LIR_I64 || v->bits > UINT32_MAX)
-                return false;
-            XrNativeHostShape shape = xr_native_host_shape((uint32_t)v->bits);
-            return (shape == XR_NATIVE_HOST_FILE_WRITE_STRING && b == XR_LIR_STRING) ||
-                (shape == XR_NATIVE_HOST_FILE_WRITE_BYTES && b == XR_LIR_ARRAY &&
-                    f->values[v->operands[1] - 1].array_element == XR_LIR_U8);
-        }
         case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN:
             return v->type == XR_LIR_I64 && a == XR_LIR_STRING;
         case XR_LIR_I64_TRY_PARSE: {
@@ -1316,9 +1283,6 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_ERROR_SNAPSHOT &&
         v->op != XR_LIR_REPLACED_ERROR_ENTER && v->op != XR_LIR_SUM_NEW && v->op != XR_LIR_SUM_GET && v->op != XR_LIR_SUM_TAKE &&
         v->op != XR_LIR_CALL_NATIVE &&
-        v->op != XR_LIR_HOST_FILE_OPEN_WRITE && v->op != XR_LIR_HOST_FILE_CLOSE && v->op != XR_LIR_HOST_FILE_WRITE &&
-        v->op != XR_LIR_HOST_FILE_STANDARD && v->op != XR_LIR_HOST_FILE_FLUSH &&
-        v->op != XR_LIR_HOST_PATH_CLASS && v->op != XR_LIR_HOST_FILE_READ &&
         v->op != XR_LIR_NET_RESOLVE && v->op != XR_LIR_NET_CONNECT &&
         v->op != XR_LIR_NET_CONN_CODE && v->op != XR_LIR_NET_CONN_IS_TLS && v->op != XR_LIR_NET_TLS_PROTOCOL &&
         v->op != XR_LIR_NET_UDP_PEER_HOST && v->op != XR_LIR_NET_UDP_PEER_PORT &&

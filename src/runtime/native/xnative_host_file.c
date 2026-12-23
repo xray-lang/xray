@@ -7,8 +7,10 @@
  * xnative_host_file.c - One hosted file owner behind the class reference
  */
 #include "xnative_host_file.h"
+#include "xray_native_entries.h"
 #include "xnative_backing_types.h"
 #include "xnative_blocking.h"
+#include "xnative_execution.h"
 #include "xnative_host_io.h"
 #include "xnative_status.h"
 #include "xnative_managed.h"
@@ -54,10 +56,24 @@ XR_FUNC XrtManagedStatus xrt_host_file_bind(XrtBillingOwner *billing, XrtManaged
     return status;
 }
 
-static bool host_file_storage(XrtBoundClass binding) {
+XR_UNUSED static bool host_file_storage(XrtBoundClass binding) {
     XrtValuePlanSpec spec;
     return binding.ops && xrt_value_plan_view(binding.plan, &spec) == XRT_MANAGED_OK &&
         spec.kind == XRT_VALUE_CLASS && spec.class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE;
+}
+
+/* Every operation after the open borrows the File it works on. */
+static XrtHostFile *host_file(const XrtManagedHeader *value) {
+    XRT_PROVEN(xrt_class_backing_storage(value, XR_NATIVE_DECLARATION_FILE_STORAGE), "a file operation takes a File");
+    return (XrtHostFile *)value;
+}
+
+/* A request that the host withdrew reads as an ordinary refusal. Any other
+ * failure here ends the program. */
+static void host_file_settle(XrtManagedStatus managed, XrOsIoStatus host, uint32_t source_id) {
+    if (managed != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), managed, source_id);
+    if (host != XR_OS_IO_OK && !xrt_host_io_withdrawn(host))
+        xrt_fatal_status(xrt_exec_current(), xrt_host_io_failure(host), source_id);
 }
 
 /* A wait for a peer, such as a read from an empty pipe or the open of a FIFO
@@ -87,7 +103,7 @@ XR_FUNC XrtManagedStatus xrt_host_file_standard(XrtBoundClass binding, int64_t s
     return status;
 }
 
-static XrtHostFileOpen host_file_open(XrtBoundClass binding, const XrOsIoPolicy *policy,
+XR_FUNC XrtHostFileOpen xrt_host_file_open(XrtBoundClass binding, const XrOsIoPolicy *policy,
     const XrtStringBacking *text, XrOsFileAction action, bool append, uint32_t source_id, XrtManagedHeader **empty) {
     XRT_PROVEN(text && empty && !*empty && host_file_storage(binding), "a file opens through the File binding");
     if (!xrt_host_io_begin(text->bytes, text->length)) return (XrtHostFileOpen){0};
@@ -108,21 +124,11 @@ static XrtHostFileOpen host_file_open(XrtBoundClass binding, const XrOsIoPolicy 
     return result;
 }
 
-XR_FUNC XrtHostFileOpen xrt_host_file_open_read(XrtBoundClass binding, const XrOsIoPolicy *policy,
-    const XrtStringBacking *text, uint32_t source_id, XrtManagedHeader **empty) {
-    return host_file_open(binding, policy, text, XR_OS_FILE_OPEN_READ, false, source_id, empty);
-}
-
-XR_FUNC XrtHostFileOpen xrt_host_file_open_write(XrtBoundClass binding, const XrOsIoPolicy *policy,
-    const XrtStringBacking *text, bool append, uint32_t source_id, XrtManagedHeader **empty) {
-    return host_file_open(binding, policy, text, XR_OS_FILE_OPEN_WRITE, append, source_id, empty);
-}
-
-XR_FUNC XrtHostFileRead xrt_host_file_read(XrtBoundClass binding, const XrtManagedHeader *value,
-    const XrtBackingTypes *types, int64_t max_bytes, uint32_t source_id, XrtManagedHeader **empty) {
-    XRT_PROVEN(empty && !*empty && types && types->arrays[XRT_BACKING_ARRAY_U8] && host_file_storage(binding) &&
-        xrt_class_backing_matches(value, binding.plan), "a read takes a File into an empty byte Array output");
-    XrtHostFile *file = (XrtHostFile *)value;
+XR_FUNC XrtHostFileRead xrt_host_file_read(const XrtManagedHeader *value, const XrtBackingTypes *types,
+    int64_t max_bytes, uint32_t source_id, XrtManagedHeader **empty) {
+    XRT_PROVEN(empty && !*empty && types && types->arrays[XRT_BACKING_ARRAY_U8],
+        "a read has an empty byte Array destination");
+    XrtHostFile *file = host_file(value);
     /* Keep the historical byte Array extent and finish all allocation before
      * the provider can advance this file's position. */
     xr_io_refuse(!file->standard && !file->owner.state ? XR_IO_FILE_CLOSED :
@@ -158,74 +164,90 @@ XR_FUNC XrtHostFileRead xrt_host_file_read(XrtBoundClass binding, const XrtManag
     return result;
 }
 
-XR_FUNC XrtManagedStatus xrt_host_file_close(XrtBoundClass binding, const XrtManagedHeader *value, bool *closed) {
-    XRT_PROVEN(closed && host_file_storage(binding) && xrt_class_backing_matches(value, binding.plan),
-        "close takes a File");
-    XrtHostFile *file = (XrtHostFile *)value;
-    bool result = false;
+static XrtManagedHeader *host_file_opened(XrtBoundClass made, const XrtStringBacking *path,
+    XrOsFileAction action, bool append, uint32_t source_id) {
+    const XrtHostValues values = xrt_host_values(source_id);
+    XrtManagedHeader *file = NULL;
+    const XrtHostFileOpen opened = xrt_host_file_open(made, &values.policy, path, action, append, source_id, &file);
+    host_file_settle(opened.managed, opened.host, source_id);
+    return file;
+}
+XRAY_API XrtManagedHeader *xrt_io_file_open(XrtBoundClass made, const XrtStringBacking *path, uint32_t source_id) {
+    return host_file_opened(made, path, XR_OS_FILE_OPEN_READ, false, source_id);
+}
+XRAY_API XrtManagedHeader *xrt_io_file_open_write(XrtBoundClass made, const XrtStringBacking *path, bool append,
+    uint32_t source_id) {
+    return host_file_opened(made, path, XR_OS_FILE_OPEN_WRITE, append, source_id);
+}
+XRAY_API XrtManagedHeader *xrt_io_file_standard(XrtBoundClass made, int64_t stream, uint32_t source_id) {
+    XrtManagedHeader *file = NULL;
+    host_file_settle(xrt_host_file_standard(made, stream, &file), XR_OS_IO_OK, source_id);
+    return file;
+}
+
+XRAY_API XrtManagedHeader *xrt_io_file_read(const XrtManagedHeader *value, int64_t max_bytes, uint32_t source_id) {
+    XrtManagedHeader *bytes = NULL;
+    const XrtHostFileRead read = xrt_host_file_read(value, xrt_host_values(source_id).types, max_bytes, source_id, &bytes);
+    host_file_settle(read.managed, read.host, source_id);
+    return bytes;
+}
+
+XRAY_API bool xrt_io_file_close(const XrtManagedHeader *value, uint32_t source_id) {
+    (void)source_id;
+    bool closed = false;
     xr_io_refuse(XR_IO_DONE);
-    XrOsIoStatus status = host_file_close_owned(file, &result);
+    XrOsIoStatus status = host_file_close_owned(host_file(value), &closed);
     /* A File belongs to one task and its operations finish before the next
      * begins, so close never finds one in progress. */
     XRT_PROVEN(status != XR_OS_IO_BAD_ARGUMENT, "close finds no operation in progress on its File");
-    *closed = status == XR_OS_IO_OK && result;
-    return XRT_MANAGED_OK;
+    return status == XR_OS_IO_OK && closed;
 }
 
-XR_FUNC XrOsIoStatus xrt_host_file_flush(XrtBoundClass binding, const XrtManagedHeader *value,
-    bool *flushed, uint32_t source_id) {
-    if (!flushed || !host_file_storage(binding) || !xrt_class_backing_matches(value, binding.plan))
-        return XR_OS_IO_BAD_ARGUMENT;
-    const XrtHostFile *file = (const XrtHostFile *)value;
+XRAY_API bool xrt_io_file_flush(const XrtManagedHeader *value, uint32_t source_id) {
+    const XrtHostFile *file = host_file(value);
     if (!file->standard) {
-        *flushed = file->owner.state != NULL;
-        xr_io_refuse(*flushed ? XR_IO_DONE : XR_IO_FILE_CLOSED);
-        return XR_OS_IO_OK;
+        xr_io_refuse(file->owner.state ? XR_IO_DONE : XR_IO_FILE_CLOSED);
+        return file->owner.state != NULL;
     }
     xr_io_refuse(XR_IO_DONE);
     XrtBlockingCall call = {.operation="__fileFlush",.source_id=source_id};
     const XrOsBlockingObserver observer = host_file_observer(&call);
-    XrOsIoStatus status = xr_os_io_stream_flush_observed(file->standard - 1,&observer);
-    if (status != XR_OS_IO_OK && status != XR_OS_IO_IO) return status;
-    *flushed = status == XR_OS_IO_OK;
-    return XR_OS_IO_OK;
+    const XrOsIoStatus status = xr_os_io_stream_flush_observed(file->standard - 1,&observer);
+    if (status == XR_OS_IO_IO) return false;
+    host_file_settle(XRT_MANAGED_OK, status, source_id);
+    return status == XR_OS_IO_OK;
 }
 
-XR_FUNC XrOsIoStatus xrt_host_file_write(XrtBoundClass binding, XrNativeHostShape shape,
-    XrtHostFileWriteInput input, int64_t *result, uint32_t source_id) {
-    if (!result || !host_file_storage(binding) || !xrt_class_backing_matches(input.file, binding.plan))
-        return XR_OS_IO_BAD_ARGUMENT;
-    const uint8_t *bytes;
-    size_t length;
-    if (shape == XR_NATIVE_HOST_FILE_WRITE_BYTES && xrt_backing_array_matches(input.data, XRT_BACKING_ARRAY_U8)) {
-        const XrtArrayBacking *array = (const XrtArrayBacking *)input.data;
-        if (array->length > array->capacity) return XR_OS_IO_BAD_ARGUMENT;
-        bytes = array->elements;
-        length = array->length;
-    } else if (shape == XR_NATIVE_HOST_FILE_WRITE_STRING && xrt_backing_string_matches(input.data)) {
-        const XrtStringBacking *string = (const XrtStringBacking *)input.data;
-        bytes = (const uint8_t *)string->bytes;
-        length = string->length;
-    } else {
-        return XR_OS_IO_BAD_ARGUMENT;
-    }
-    XrtHostFile *file = (XrtHostFile *)input.file;
+/* One transfer. A refusal answers -1, a short transfer the bytes it moved. */
+static int64_t host_file_write(const XrtManagedHeader *value, const void *bytes, size_t length, int64_t offset,
+    uint32_t source_id) {
+    XrtHostFile *file = host_file(value);
     xr_io_refuse(!file->standard && !file->owner.state ? XR_IO_FILE_CLOSED :
-        input.offset < 0 ? XR_IO_INVALID_ARGUMENT : XR_IO_DONE);
-    if (xr_io_refusal() != XR_IO_DONE) { *result = -1; return XR_OS_IO_OK; }
-    if ((uint64_t)input.offset >= length) { *result = 0; return XR_OS_IO_OK; }
+        offset < 0 ? XR_IO_INVALID_ARGUMENT : XR_IO_DONE);
+    if (xr_io_refusal() != XR_IO_DONE) return -1;
+    if ((uint64_t)offset >= length) return 0;
 
-    size_t start = (size_t)input.offset;
+    const uint8_t *rest = (const uint8_t *)bytes + (size_t)offset;
+    length -= (size_t)offset;
     size_t written = 0;
-    XrtBlockingCall call = {.operation=shape == XR_NATIVE_HOST_FILE_WRITE_BYTES ? "__fileWrite" : "__fileWriteStr",
-        .source_id=source_id};
+    XrtBlockingCall call = {.operation="__fileWrite",.source_id=source_id};
     const XrOsBlockingObserver observer = host_file_observer(&call);
     XrOsIoStatus status = file->standard ?
-        xr_os_io_stream_write_observed(file->standard - 1,bytes+start,length-start,&written,&observer) :
-        xr_os_io_file_write_observed(&file->owner,bytes+start,length-start,&written,&observer);
-    if (status == XR_OS_IO_IO) { *result = -1; return XR_OS_IO_OK; }
-    if (status != XR_OS_IO_OK) return status;
-    if (written > length - start || written > INT64_MAX) return XR_OS_IO_OVERFLOW;
-    *result = (int64_t)written;
-    return XR_OS_IO_OK;
+        xr_os_io_stream_write_observed(file->standard - 1,rest,length,&written,&observer) :
+        xr_os_io_file_write_observed(&file->owner,rest,length,&written,&observer);
+    if (status == XR_OS_IO_IO) return -1;
+    if (status == XR_OS_IO_OK && (written > length || written > INT64_MAX)) status = XR_OS_IO_OVERFLOW;
+    host_file_settle(XRT_MANAGED_OK, status, source_id);
+    return status == XR_OS_IO_OK ? (int64_t)written : -1;
+}
+XRAY_API int64_t xrt_io_file_write(const XrtManagedHeader *file, const XrtManagedHeader *data, int64_t offset,
+    uint32_t source_id) {
+    XRT_PROVEN(xrt_backing_array_matches(data, XRT_BACKING_ARRAY_U8), "a file write takes a byte Array");
+    const XrtArrayBacking *array = (const XrtArrayBacking *)data;
+    return host_file_write(file, array->elements, array->length, offset, source_id);
+}
+XRAY_API int64_t xrt_io_file_write_string(const XrtManagedHeader *file, const XrtStringBacking *data, int64_t offset,
+    uint32_t source_id) {
+    XRT_PROVEN(data && xrt_backing_string_matches(&data->managed), "a file write takes a String");
+    return host_file_write(file, data->bytes, data->length, offset, source_id);
 }

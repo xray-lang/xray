@@ -652,9 +652,6 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         xr_lir_typed_invoke(i->op) || i->op == XR_LIR_RETURN_ERROR || i->op == XR_LIR_PANIC_ERROR ||
         i->op == XR_LIR_UNCAUGHT_ERROR || i->op == XR_LIR_REPLACED_ERROR_ENTER ||
         i->op == XR_LIR_ERROR_SNAPSHOT || i->op == XR_LIR_ERROR_IS || i->op == XR_LIR_ERROR_NARROW ||
-        i->op == XR_LIR_HOST_FILE_OPEN_WRITE || i->op == XR_LIR_HOST_FILE_CLOSE || i->op == XR_LIR_HOST_FILE_WRITE ||
-        i->op == XR_LIR_HOST_FILE_STANDARD || i->op == XR_LIR_HOST_FILE_FLUSH ||
-        i->op == XR_LIR_HOST_PATH_CLASS || i->op == XR_LIR_HOST_FILE_READ ||
         i->op == XR_LIR_NET_RESOLVE || i->op == XR_LIR_CALL_NATIVE ||
         i->op == XR_LIR_NET_UDP_PEER_HOST || i->op == XR_LIR_NET_UDP_PEER_PORT ||
         i->op == XR_LIR_NET_CONNECT || i->op == XR_LIR_NET_SOCKET_FD || i->op == XR_LIR_NET_SOCKET_ERRNO ||

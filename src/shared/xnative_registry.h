@@ -14,18 +14,26 @@
 #ifndef XNATIVE_REGISTRY_H
 #define XNATIVE_REGISTRY_H
 #include "../base/xdefs.h"
+#include "xnative_declaration.h"
 #include "xr_target_fact.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 /* The values from STRING on are managed. A C function borrows such an argument
- * and returns an owned reference. */
+ * and returns an owned reference. One that returns a native class instance
+ * first takes the class that the compiler bound for it. */
 typedef enum XrNativeValue {
     XR_NATIVE_VALUE_UNIT, XR_NATIVE_VALUE_BOOL, XR_NATIVE_VALUE_I64, XR_NATIVE_VALUE_F64,
     XR_NATIVE_VALUE_STRING, XR_NATIVE_VALUE_BYTES /* Array<u8> */, XR_NATIVE_VALUE_STRINGS /* Array<string> */,
-    XR_NATIVE_VALUE_INTS /* Array<i64> */, XR_NATIVE_VALUE_FLOATS /* Array<f64> */
+    XR_NATIVE_VALUE_INTS /* Array<i64> */, XR_NATIVE_VALUE_FLOATS /* Array<f64> */,
+    /* An instance of a native class adds the storage identity of the class. */
+    XR_NATIVE_VALUE_CLASS = 64
 } XrNativeValue;
+/* Zero for a value that is not a native class instance. */
+static inline uint32_t xr_native_value_storage(XrNativeValue value) {
+    return value > XR_NATIVE_VALUE_CLASS ? (uint32_t)value - XR_NATIVE_VALUE_CLASS : 0;
+}
 
 typedef enum XrNativeEntryFlags {
     /* The compiler may call it while it evaluates a constant expression. */

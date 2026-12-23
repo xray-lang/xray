@@ -47,13 +47,11 @@
 #include "runtime/native/xnative_capture_backing.h"
 #include "runtime/native/xnative_array_slice.h"
 #include "runtime/native/xnative_class_array.h"
-#include "runtime/native/xnative_host_file.h"
 #include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_host_io.h"
 #include "lir/xlir_view.h"
 #include "runtime/native/xnative_module_state.h"
 #include "runtime/native/xnative_value_image.h"
-#include "shared/xnative_host_leaf.h"
 #include "shared/xr_value_format_core.h"
 #include <float.h>
 #include <limits.h>

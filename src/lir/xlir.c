@@ -328,6 +328,10 @@ static XrLirType lir_native_value_type(XrNativeValue value) {
         value == XR_NATIVE_VALUE_I64 ? XR_LIR_I64 : value == XR_NATIVE_VALUE_F64 ? XR_LIR_F64 :
         value == XR_NATIVE_VALUE_STRING ? XR_LIR_STRING : XR_LIR_ARRAY;
 }
+static bool lir_native_value_is(const XrLirModule *m, XrNativeValue value, XrLirType type) {
+    const uint32_t storage = xr_native_value_storage(value);
+    return storage ? xr_lir_class_storage(m, type) == storage : type == lir_native_value_type(value);
+}
 static XrLirType lir_native_value_element(XrNativeValue value) {
     return value == XR_NATIVE_VALUE_BYTES ? XR_LIR_U8 : value == XR_NATIVE_VALUE_STRINGS ? XR_LIR_STRING :
         value == XR_NATIVE_VALUE_INTS ? XR_LIR_I64 : value == XR_NATIVE_VALUE_FLOATS ? XR_LIR_F64 : XR_LIR_TYPE_INVALID;
@@ -343,11 +347,12 @@ bool xr_lir_internal_native_call(const XrLirModule *m, const XrLirFunctionData *
         const XrLirType element = lir_native_value_element(entry->result);
         XrLirTypeView optional;
         if (xr_lir_type_view(m, v->type, &optional) != XR_LIR_OK || optional.kind != XR_LIR_TYPE_NULLABLE ||
-            (element ? xr_lir_nullable_array_element(m, v->type) != element : optional.element != XR_LIR_STRING))
+            (element ? xr_lir_nullable_array_element(m, v->type) != element :
+                !lir_native_value_is(m, entry->result, optional.element)))
             return false;
-    } else if (v->type != lir_native_value_type(entry->result)) return false;
+    } else if (!lir_native_value_is(m, entry->result, v->type)) return false;
     for (uint32_t p = 0; p < v->operand_count; ++p)
-        if (f->values[v->operands[p] - 1].type != lir_native_value_type(entry->parameters[p]) ||
+        if (!lir_native_value_is(m, entry->parameters[p], f->values[v->operands[p] - 1].type) ||
             f->values[v->operands[p] - 1].array_element != lir_native_value_element(entry->parameters[p])) return false;
     return true;
 }

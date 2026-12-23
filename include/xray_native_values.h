@@ -168,50 +168,8 @@ XRAY_API void xrt_native_class_array_field_push_f64(const XrtNativeClassField *,
     double item, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_set_string(const XrtNativeClassField *,
     int64_t index, const XrtStringBacking *item, uint32_t source_id);
-typedef struct XrtNativeFileOpen {
-    const XrtValueImage *image;
-    uint32_t type;
-    const XrtStringBacking *path;
-    bool append;
-} XrtNativeFileOpen;
-typedef struct XrtNativeFileOpenRead {
-    const XrtValueImage *image;
-    uint32_t type, result_type;
-    const XrtManagedHeader *path;
-} XrtNativeFileOpenRead;
-typedef struct XrtNativeFileRead {
-    const XrtValueImage *image;
-    uint32_t type, result_type;
-    const XrtManagedHeader *file;
-    int64_t max_bytes;
-} XrtNativeFileRead;
-/* Types are the exact file class and Nullable result ids in the same image.
- * Inputs are borrowed until return. Each call returns its owned result, or
- * NULL for None when the host refuses; EOF yields an owned empty byte Array.
- * The caller stores the result in its Nullable home. Typed faults retire the
- * active execution and leave the home alone. */
-XRAY_API XrtManagedHeader *xrt_native_host_file_open_write(uint32_t callable, const XrtNativeFileOpen *,
-    uint32_t source_id);
-XRAY_API XrtManagedHeader *xrt_native_host_file_open_read(uint32_t callable, const XrtNativeFileOpenRead *,
-    uint32_t source_id);
-XRAY_API XrtManagedHeader *xrt_native_host_file_read(uint32_t callable, const XrtNativeFileRead *,
-    uint32_t source_id);
-/* Standard streams return a new wrapper or record a fault and return NULL. */
-XRAY_API XrtManagedHeader *xrt_native_host_file_standard(uint32_t callable, const XrtValueImage *, uint32_t type,
-    int64_t stream, uint32_t source_id);
-XRAY_API bool xrt_native_host_file_flush(uint32_t callable, const XrtValueImage *, uint32_t type,
-    const XrtManagedHeader *, uint32_t source_id);
-XRAY_API bool xrt_native_host_file_close(uint32_t callable, const XrtValueImage *, uint32_t type,
-    const XrtManagedHeader *, uint32_t source_id);
-typedef struct XrtNativeFileWrite {
-    const XrtValueImage *image;
-    uint32_t type;
-    const XrtManagedHeader *file, *data;
-    int64_t offset;
-} XrtNativeFileWrite;
-/* Borrows data through one synchronous host transfer. A refusal returns -1,
- * and a short transfer returns its actual byte count. */
-XRAY_API int64_t xrt_native_host_file_write(uint32_t callable, const XrtNativeFileWrite *, uint32_t source_id);
+/* The class with this type ID, bound for the current execution. */
+XRAY_API XrtBoundClass xrt_native_bound_class(const XrtValueImage *, uint32_t type, uint32_t source_id);
 /* Records what main received. A program that calls host functions
  * does this before its entry. */
 XRAY_API void xrt_native_program_arguments(int count, char **values);

@@ -105,7 +105,6 @@ class StdlibEntry:
     caps: tuple[str, ...]
     suspension_kind: str = ""
     provider_declaration: ProviderDeclaration | None = None
-    host_leaf: str = ""
     source_path: str = ""
 
     @property
@@ -1311,20 +1310,6 @@ def parse_def_metadata(
                     "must use the internal yieldable void(i64) runtime shape"
                 )
 
-            host_leaf = str(props.get("host_leaf", ""))
-            host_signatures = {
-                "blocking-file-open-read": {"__fileOpen": "(path: Path): __FileStorage?"},
-                "blocking-file-open-write": {"__fileOpenWrite": "(path: Path, append: bool): __FileStorage?"},
-                "blocking-file-close": {"__fileClose": "(file: __FileStorage): bool"},
-                "blocking-file-flush": {"__fileFlush": "(file: __FileStorage): bool"},
-                "file-standard": {"__fileStandard": "(stream: i64): __FileStorage"},
-                "blocking-file-read": {"__fileRead": "(file: __FileStorage, maxBytes: i64): Array<u8>?"},
-                "blocking-file-write-bytes": {"__fileWrite": "(file: __FileStorage, data: Array<u8>, offset: i64): i64"},
-                "blocking-file-write-string": {"__fileWriteStr": "(file: __FileStorage, data: string, offset: i64): i64"},
-            }
-            if host_leaf and (signature != (host_signatures.get(host_leaf) or {}).get(current_name) or current_module != "io" or
-                              visibility != "internal"):
-                raise SystemExit(f"{path}:{line_no}: invalid host leaf ABI for {current_module}.{current_name}")
             entries.append(
                 StdlibEntry(
                     module=current_module,
@@ -1352,7 +1337,6 @@ def parse_def_metadata(
                     caps=caps,
                     provider_declaration=provider_declaration,
                     suspension_kind=suspension_kind,
-                    host_leaf=host_leaf,
                     source_path=path.relative_to(root).as_posix(),
                 )
             )

@@ -16,7 +16,6 @@
 #include "xxir_task_aggregate_auth.h"
 #include "xxir_sys_native.h"
 #include "xxir_os_native.h"
-#include "xxir_io_native.h"
 #include "../shared/xnative_declaration.h"
 #include "../shared/xnative_registry.h"
 
@@ -122,6 +121,8 @@ static inline bool xir_net_native_suspends(uint32_t id) {
 }
 
 static inline bool xir_native_value_is(const XrXirTypes *types, XrNativeValue value, XrXirType type) {
+    const uint32_t storage = xr_native_value_storage(value);
+    if (storage) return xir_native_nominal_identity(types, type, storage);
     if (value > XR_NATIVE_VALUE_STRING)
         return xr_xir_type_is_array(types, type) && xr_xir_array_element(types, type) ==
             (value == XR_NATIVE_VALUE_BYTES ? XR_XIR_U8 : value == XR_NATIVE_VALUE_STRINGS ? XR_XIR_STRING :
@@ -243,7 +244,6 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
         return count == 1 && canonical->member->result == XR_NATIVE_TERM_I64 && result == XR_XIR_I64;
     }
     if(xir_sys_native_id(id))return xir_sys_native_signature(id,types,parameters,count,result,error);
-    if(xir_io_native_id(id))return xir_io_native_signature(id,types,parameters,count,result,error);
     if(xir_os_native_id(id))return xir_os_native_signature(id,types,parameters,count,result,error);
     if(xir_task_aggregate_native(id))return xir_task_aggregate_signature(id,types,parameters,count,result,error);
     if (xir_mem_native_id(id)) return xir_mem_native_signature(id,types,parameters,count,result,error);
@@ -302,14 +302,6 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
     const XrNativeEntry *entry = xr_native_entry(id->native_callable);
     if (entry && !xir_native_entry_declared(module, index, entry)) return XR_XIR_BAD_TYPE;
     const XrXirFunction *function=&module->functions[index];
-    if(xir_io_native_id(id->native_callable)) {
-        const XirIoNativeContract *contract=xir_io_native_contract(id->native_callable);uint32_t field=0;
-        if(function->parameter_count!=contract->count || (contract->count && !function->parameters) ||
-            !xir_io_native_module_scope(module->declarations,index,module->function_count))return XR_XIR_BAD_TYPE;
-        for(uint32_t p=0;p<contract->paths;++p)
-            if(!xir_io_native_scope(module->declarations,module->types,index,module->function_count,
-                function->parameters[p],&field))return XR_XIR_BAD_TYPE;
-    }
     if(id->native_callable==XR_NATIVE_CALLABLE_SYS_DYLIB_OPEN) {
         uint32_t field=0;
         if(function->parameter_count!=1||!function->parameters||!xir_sys_dylib_path_scope(module->declarations,

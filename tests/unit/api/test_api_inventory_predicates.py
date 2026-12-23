@@ -61,7 +61,7 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
     def test_private_provider_inventory_keeps_source_denominator(self) -> None:
         data = inventory.build_inventory(ROOT)
         private = [row for row in data["items"] if row.get("internal")]
-        expected = {"io": 8, "mem": 19, "net": 37, "os": 2,
+        expected = {"mem": 19, "net": 37, "os": 2,
                     "sys": 8, "time": 1}
         self.assertEqual(sum(expected.values()), len(private))
         self.assertEqual(expected, {module: sum(row["namespace"] == module for row in private)
@@ -87,8 +87,6 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
                 row, = [item for item in private if item["qualified"] == qualified]
                 self.assertEqual(signature, row["signature"])
                 self.assertEqual(f'fn {qualified.split(".", 1)[1]} {{', lines[row["line"] - 1].strip())
-        standard, = [row for row in private if row["qualified"] == "io.__fileStandard"]
-        self.assertEqual("fn __fileStandard {", lines[standard["line"] - 1].strip())
         for row in private:
             self.assertEqual("stdlib/defs/core.def", row["source"])
             self.assertGreater(row["line"], 1)

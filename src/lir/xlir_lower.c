@@ -49,7 +49,6 @@
 #include "../xir/xxir_lexical.h"
 #include "../xir/xxir_instruction_flow.h"
 #include "../xir/xxir_effect_module_export_internal.h"
-#include "../xir/xxir_io_native.h"
 #include "../xir/xxir_native_callable.h"
 #include "../xir/xxir_view_types_internal.h"
 #include "../xir/xxir_view_roots_internal.h"
@@ -58,7 +57,6 @@
 #include "../xir/xxir_task_local_type.h"
 #include "../types/xty_task_result.h"
 #include "../xir/xxir_task_timeout_type.h"
-#include "../shared/xnative_host_leaf.h"
 #include "../base/xchecks.h"
 #include "../base/xhash.h"
 #include "../base/xmalloc.h"
@@ -2232,7 +2230,6 @@ static bool lower_unused_scope_reference(Lower *c, const XrXirFunction *body, ui
 }
 
 #include "xlir_lower_catch.inc.c"
-static XrNativeHostShape lower_host_abi(const Lower *, uint32_t, uint32_t *field);
 static XrLirPredicate lower_predicate(const XrXirInstruction *op);
 static bool lower_fail_shapes(LowerFunction *, XrLirBlock, const XrLirValue *, uint32_t, uint32_t);
 static bool lower_automatic_test_deadline(const Lower *, uint32_t);
@@ -3341,54 +3338,10 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     return true;
 }
 
-/* A file opens at a Path, whose text is its first argument. */
-static bool lower_host_opens(XrNativeHostShape shape) {
-    return shape == XR_NATIVE_HOST_FILE_OPEN_READ || shape == XR_NATIVE_HOST_FILE_OPEN_WRITE;
-}
-
-static XrNativeHostShape lower_host_abi(const Lower *c, uint32_t function, uint32_t *field) {
-    const XrXirModule *source = c->source;
-    const XrXirFunction *body = &source->functions[function];
-    uint32_t id = source->declarations->functions[function].native_callable;
-    XrNativeHostShape shape = xr_native_host_shape(id);
-    if (body->block_count || shape == XR_NATIVE_HOST_NONE) return XR_NATIVE_HOST_NONE;
-    if (shape == XR_NATIVE_HOST_PIPE_READ || shape == XR_NATIVE_HOST_PIPE_WRITE)
-        return xir_native_callable_verify(source, function) == XR_XIR_OK ? shape : XR_NATIVE_HOST_NONE;
-    if (!xir_io_native_signature(id, source->types, body->parameters, body->parameter_count,
-            body->result, body->error_type)) return XR_NATIVE_HOST_NONE;
-    if (!lower_host_opens(shape))
-        return xir_io_native_module_scope(source->declarations, function, source->function_count) ?
-            shape : XR_NATIVE_HOST_NONE;
-    return xir_io_native_scope(source->declarations, source->types, function, source->function_count,
-        body->parameters[0], field) ? shape : XR_NATIVE_HOST_NONE;
-}
-
-static XrLirOp lower_inline_host_operation(uint32_t callable) {
-    switch (xr_native_host_shape(callable)) {
-    case XR_NATIVE_HOST_FILE_OPEN_READ: return XR_LIR_HOST_PATH_CLASS;
-    case XR_NATIVE_HOST_FILE_OPEN_WRITE: return XR_LIR_HOST_FILE_OPEN_WRITE;
-    case XR_NATIVE_HOST_FILE_READ: return XR_LIR_HOST_FILE_READ;
-    case XR_NATIVE_HOST_FILE_WRITE_BYTES: case XR_NATIVE_HOST_FILE_WRITE_STRING:
-        return XR_LIR_HOST_FILE_WRITE;
-    default: return XR_LIR_OP_COUNT;
-    }
-}
-
-/* An opened file reads its Path's text into an owned String. The status edge
- * must immediately follow the call, so the caller drops that String in the
- * call's normal block. */
-static bool lower_host_path(Lower *c, XrLirBlock block, XrLirValue *path, uint32_t field) {
-    XrLirValue text = {0};
-    XrLirInstruction read = {.op=XR_LIR_CLASS_FIELD, .type=XR_LIR_STRING,
-        .operands=path, .operand_count=1, .bits=field};
-    if (!lower_build(c, xr_lir_emit_value(c->module, block, &read, &text))) return false;
-    *path = text;
-    return true;
-}
-
-static bool lower_host_release_path(Lower *c, XrLirBlock block, XrLirValue *path) {
-    XrLirInstruction drop = {.op=XR_LIR_STRING_DROP, .type=XR_LIR_UNIT, .operands=path, .operand_count=1};
-    return lower_build(c, xr_lir_emit_effect(c->module, block, &drop));
+static bool lower_host_pipe(const Lower *c, uint32_t function) {
+    const uint32_t id = c->source->declarations->functions[function].native_callable;
+    return (id == XR_NATIVE_CALLABLE_OS_PIPE_READ || id == XR_NATIVE_CALLABLE_OS_PIPE_WRITE) &&
+        xir_native_callable_verify(c->source, function) == XR_XIR_OK;
 }
 
 static uint32_t lower_net_native(const Lower *c, uint32_t function) {
@@ -3563,10 +3516,9 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             c->strict_utf8 = true;
             return true;
         }
-        uint32_t field;
         return lower_package_c_i64(c, function) || net || lower_mem_native(c, function) ||
             lower_native_entry(c, function) ||
-            lower_host_abi(c, function, &field) != XR_NATIVE_HOST_NONE ||
+            lower_host_pipe(c, function) ||
             lower_unsupported(c, "function without a scalar body");
     }
     if (!lower_byte_lengths(c, f) || !lower_optional_errors(c,f) || !lower_catch_errors(c,f)) return false;
@@ -5635,24 +5587,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         call.callee = (XrLirFunction){0};
     }
     if (direct && call.op == XR_LIR_CALL) call.source = lower_source_at(c,true);
-    uint32_t native = op->op == XR_XIR_CALL ? c->source->declarations->functions[callee_index].native_callable : 0;
-    XrLirOp host = native ? lower_inline_host_operation(native) : XR_LIR_OP_COUNT;
-    uint32_t field = 0;
-    XrNativeHostShape shape = good && host != XR_LIR_OP_COUNT ? lower_host_abi(c,callee_index,&field) : XR_NATIVE_HOST_NONE;
-    if (shape != XR_NATIVE_HOST_NONE) {
-        /* Host failures retain the extern invocation site, which a
-         * source-less synthetic host body cannot supply. */
-        call.op = host;
-        call.bits = native;
-        call.callee = (XrLirFunction){0};
-        const bool opens = lower_host_opens(shape);
-        good = (!opens || lower_host_path(c, f->blocks[b], arguments, field)) &&
-            lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call,
-                &f->values[f->source->parameter_count + i]));
-        if (good && opens)
-            good = lower_fail_runtime_forward(f, b, arguments, 1) &&
-                lower_host_release_path(c, f->blocks[b], arguments);
-    } else if (good) {
+    if (good) {
         XrLirValue returned = {0};
         good = lower_build(c, call.type == XR_LIR_UNIT
                                   ? xr_lir_emit_effect(c->module, f->blocks[b], &call)
@@ -5660,7 +5595,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
                                                       moved ? &returned : &f->values[f->source->parameter_count + i]));
         if (good && moved) good = lower_moved_ref_store(f, b, i, moved, returned);
     }
-    if (good && shape == XR_NATIVE_HOST_NONE && lower_fail_call(f, b, &call, direct ? callee_index : UINT32_MAX))
+    if (good && lower_fail_call(f, b, &call, direct ? callee_index : UINT32_MAX))
         good = lower_fail_edge(f, b, xr_lir_block_owner_type(c->module, call.type) ?
             f->values[f->source->parameter_count + i].id : 0);
     xr_free(arguments);
@@ -7440,24 +7375,9 @@ static bool lower_host_function(Lower *c, uint32_t index) {
     if (net) return lower_net_body(c, index, net);
     if (xir_strict_utf8_callable(c->source, index)) return lower_strict_utf8_body(c, index);
     if (lower_native_entry(c, index)) return true;
-
-    uint32_t field = 0;
-    XrNativeHostShape shape = lower_host_abi(c, index, &field);
-    XrLirOp operation;
-    switch (shape) {
-    case XR_NATIVE_HOST_FILE_OPEN_WRITE: operation = XR_LIR_HOST_FILE_OPEN_WRITE; break;
-    case XR_NATIVE_HOST_FILE_OPEN_READ: operation = XR_LIR_HOST_PATH_CLASS; break;
-    case XR_NATIVE_HOST_FILE_READ: operation = XR_LIR_HOST_FILE_READ; break;
-    case XR_NATIVE_HOST_PIPE_READ: operation = XR_LIR_HOST_PIPE_READ; break;
-    case XR_NATIVE_HOST_PIPE_WRITE: operation = XR_LIR_HOST_PIPE_WRITE; break;
-    case XR_NATIVE_HOST_FILE_CLOSE: operation = XR_LIR_HOST_FILE_CLOSE; break;
-    case XR_NATIVE_HOST_FILE_STANDARD: operation = XR_LIR_HOST_FILE_STANDARD; break;
-    case XR_NATIVE_HOST_FILE_FLUSH: operation = XR_LIR_HOST_FILE_FLUSH; break;
-    case XR_NATIVE_HOST_FILE_WRITE_BYTES: case XR_NATIVE_HOST_FILE_WRITE_STRING:
-        operation = XR_LIR_HOST_FILE_WRITE; break;
-    default: return lower_unsupported(c, "unregistered host leaf");
-    }
-    const bool opens = lower_host_opens(shape);
+    if (!lower_host_pipe(c, index)) return lower_unsupported(c, "unregistered host leaf");
+    const uint32_t native = c->source->declarations->functions[index].native_callable;
+    const XrLirOp operation = native == XR_NATIVE_CALLABLE_OS_PIPE_READ ? XR_LIR_HOST_PIPE_READ : XR_LIR_HOST_PIPE_WRITE;
     const XrXirFunction *body = &c->source->functions[index];
     XrLirFunction function = c->functions[index];
     XrLirBlock block = {0};
@@ -7469,16 +7389,11 @@ static bool lower_host_function(Lower *c, uint32_t index) {
         !lower_build(c, xr_lir_set_entry(c->module, function, block))) return false;
     for (uint32_t p = 0; p < body->parameter_count; ++p)
         if (!lower_build(c, xr_lir_function_parameter(c->module, function, p, &arguments[p]))) return false;
-    uint32_t native = c->source->declarations->functions[index].native_callable;
     XrLirInstruction call = {.op=operation, .type=lower_type(c, body->result),
         .operands=arguments, .operand_count=body->parameter_count,
         .bits=native};
-    if ((opens && !lower_host_path(c, block, arguments, field)) ||
-        !lower_build(c, xr_lir_emit_value(c->module, block, &call, &result))) return false;
-    if (xr_lir_internal_suspend_point(operation) &&
-        !lower_synthetic_status_projected(c, function, &block, call.type, &result, call.source, arguments, opens))
-        return false;
-    if (opens && !lower_host_release_path(c, block, arguments)) return false;
+    if (!lower_build(c, xr_lir_emit_value(c->module, block, &call, &result)) ||
+        !lower_synthetic_status(c, function, &block, call.type, &result, call.source)) return false;
     XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&result, .operand_count=1};
     return lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }

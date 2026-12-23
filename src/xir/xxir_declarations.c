@@ -56,20 +56,7 @@ XrXirStatus xr_xir_compile_method_signature_verify(const XrXirCompileContext *co
     if (identity->method_kind > XR_XIR_CONSTRUCTOR_FIELDS ||
         (!!identity->nominal_owner != (identity->method_kind != XR_XIR_NON_MEMBER)))
         return XR_XIR_BAD_STRUCTURE;
-    if (!identity->nominal_owner) {
-        if(!identity->native_callable)return XR_XIR_OK;
-        XrXirStatus status=xir_native_callable_verify(module,index);
-        if(status!=XR_XIR_OK || !xir_io_native_id(identity->native_callable))return status;
-        const XrXirFunction *native=&module->functions[index];uint32_t field=0;
-        const XirIoNativeContract *contract=xir_io_native_contract(identity->native_callable);
-        for(uint32_t p=0;p<contract->paths;++p) {
-            if(!xir_io_native_scope(module->declarations,module->types,index,module->function_count,
-                native->parameters[p],&field))return XR_XIR_BAD_TYPE;
-            status=xr_xir_compile_nominal_access(budget,module,index,native->parameters[p],field,XR_XIR_NOMINAL_READ);
-            if(status!=XR_XIR_OK)return status;
-        }
-        return XR_XIR_OK;
-    }
+    if (!identity->nominal_owner) return xir_native_callable_verify(module,index);
     const XrXirNominalTable *table = module->types ? module->types->nominals : NULL;
     uint32_t owner = identity->nominal_owner-1;
     if (!table || owner >= table->count || (!table->declarations && !table->identities))

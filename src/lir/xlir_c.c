@@ -89,7 +89,7 @@ typedef struct LirC {
     /* Leaf waits of this task body detach its managed frame instead of
      * leaving it, so every owner stays in place across the suspension. */
     bool task_parks_frame, task_parks_aggregates, resolver, connector, tls_handshakes, pipe_transfers, overflow_checks;
-    bool track_live_values, task_services;
+    bool track_live_values;
     bool tasks, channels, atomics, task_timeouts, iterators;
     /* The entry reaches go(main) or a foreign function that must run on the
      * main thread, so its root stays on the entry thread. */
@@ -651,7 +651,7 @@ static const char *c_execution_flags(const LirC *c) {
 }
 
 static const char *c_task_runtime(const LirC *c) {
-    return c->tasks || c->task_services || c->channels || c->atomics || c->connector ||
+    return c->tasks || c->channels || c->atomics || c->connector ||
         c->test_deadlines.count ?
         "xrt_task_runtime()" : "NULL";
 }
@@ -798,14 +798,6 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         if (v->op != XR_LIR_CALL) c->seen[v->callee - 1] |= LIR_C_LANDING_REQUIRED;
     }
     if (xr_lir_instruction_needs_main(c->request->module, v)) c->root_pinned = true;
-    /* These synchronous operations also use task storage or cancellation.
-     * They do not by themselves turn the function into a task step. */
-    switch (v->op) {
-    case XR_LIR_HOST_PATH_CLASS:
-        c->task_services = true;
-        break;
-    default: break;
-    }
     if (c->export_symbol && !c_export_instruction(v->op)) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "scalar export requires a runtime-free call closure");
         return;

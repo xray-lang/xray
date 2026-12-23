@@ -1026,27 +1026,9 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.index = (uint32_t)i->bits;
         if (i->op == XR_LIR_NET_CONNECT) access.window = i->operands[2];
         break;
-    case XR_LIR_HOST_FILE_STANDARD: case XR_LIR_HOST_FILE_FLUSH:
-        access.operation = i->op == XR_LIR_HOST_FILE_STANDARD ? XR_RBC_VALUE_HOST_FILE_STANDARD : XR_RBC_VALUE_HOST_FILE_FLUSH;
-        access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_HOST_FILE_OPEN_WRITE: case XR_LIR_HOST_FILE_CLOSE:
-        access.operation = i->op == XR_LIR_HOST_FILE_OPEN_WRITE ? XR_RBC_VALUE_HOST_FILE_OPEN_WRITE : XR_RBC_VALUE_HOST_FILE_CLOSE;
-        access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_HOST_PATH_CLASS: case XR_LIR_HOST_FILE_READ:
-        access.operation = i->op == XR_LIR_HOST_PATH_CLASS ? XR_RBC_VALUE_HOST_PATH_CLASS : XR_RBC_VALUE_HOST_FILE_READ;
-        access.index = (uint32_t)i->bits;
-        break;
     case XR_LIR_HOST_PIPE_READ: case XR_LIR_HOST_PIPE_WRITE:
         access.operation = i->op == XR_LIR_HOST_PIPE_READ ? XR_RBC_VALUE_HOST_PIPE_READ : XR_RBC_VALUE_HOST_PIPE_WRITE;
         access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_HOST_FILE_WRITE:
-        access.operation = XR_RBC_VALUE_HOST_FILE_WRITE;
-        access.index = (uint32_t)i->bits;
-        access.count = 1;
-        if (!rbc_lir_value_arguments(c, i->operands + 2, access.count, &access.first)) return false;
         break;
     case XR_LIR_ARRAY_EQUAL:
         access.operation = XR_RBC_VALUE_ARRAY_EQUAL;

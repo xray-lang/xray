@@ -61,8 +61,6 @@ XR_FUNC XrtManagedStatus xrt_native_error_sum_plan(const void *, uint32_t, const
  * live. This path does not allocate or leave the current recovery target. */
 XR_FUNC XrtManagedStatus xrt_native_values_bound_class_plan(const XrtValueRoot *,
     const XrtValueImage *, uint32_t type, const XrtValuePlan **empty);
-XR_FUNC XrtManagedStatus xrt_native_values_optional_element(const XrtValueRoot *,
-    const XrtValueImage *, uint32_t type, const XrtValuePlan **empty);
 /* Resolve the TLS context result without publishing a partial binding. */
 struct XrtBoundClass;
 XR_FUNC XrtManagedStatus xrt_native_tls_context_result_binding(const XrtValueImage *, uint32_t, struct XrtBoundClass *);

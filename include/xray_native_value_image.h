@@ -193,6 +193,13 @@ typedef struct XrtValueImage {
     uint32_t variant_count;
 } XrtValueImage;
 
+/* A class as one execution bound it: the plan its instances carry and what
+ * allocates them. An operation that makes a native class takes one by value. */
+typedef struct XrtBoundClass {
+    const struct XrtValuePlan *plan;
+    struct XrtManagedOps *ops;
+} XrtBoundClass;
+
 /* A direct borrow of one sealed physical description, without an image lookup
  * or another set of payload owners. Offsets are relative to the value bytes
  * and describe every Header leaf, including inactive Nullable payloads. */

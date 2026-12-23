@@ -7,6 +7,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+struct XrtBoundClass;
 struct XrtManagedHeader;
 struct XrtStringBacking;
 XRAY_API struct XrtManagedHeader *xrt_crypto_random_bytes(int64_t count, uint32_t source_id);
@@ -14,6 +15,14 @@ XRAY_API bool xrt_crypto_timing_equal(const struct XrtManagedHeader *a, const st
 XRAY_API int64_t xrt_io_refusal(uint32_t source_id);
 XRAY_API bool xrt_io_chdir(const struct XrtStringBacking *path, uint32_t source_id);
 XRAY_API struct XrtManagedHeader *xrt_io_stat(const struct XrtStringBacking *path, uint32_t source_id);
+XRAY_API struct XrtManagedHeader *xrt_io_file_open(struct XrtBoundClass made, const struct XrtStringBacking *path, uint32_t source_id);
+XRAY_API struct XrtManagedHeader *xrt_io_file_open_write(struct XrtBoundClass made, const struct XrtStringBacking *path, bool append, uint32_t source_id);
+XRAY_API struct XrtManagedHeader *xrt_io_file_standard(struct XrtBoundClass made, int64_t stream, uint32_t source_id);
+XRAY_API struct XrtManagedHeader *xrt_io_file_read(const struct XrtManagedHeader *file, int64_t maxBytes, uint32_t source_id);
+XRAY_API int64_t xrt_io_file_write(const struct XrtManagedHeader *file, const struct XrtManagedHeader *data, int64_t offset, uint32_t source_id);
+XRAY_API int64_t xrt_io_file_write_string(const struct XrtManagedHeader *file, const struct XrtStringBacking *data, int64_t offset, uint32_t source_id);
+XRAY_API bool xrt_io_file_flush(const struct XrtManagedHeader *file, uint32_t source_id);
+XRAY_API bool xrt_io_file_close(const struct XrtManagedHeader *file, uint32_t source_id);
 XRAY_API struct XrtManagedHeader *xrt_io_readlink(const struct XrtStringBacking *path, uint32_t source_id);
 XRAY_API bool xrt_io_chmod(const struct XrtStringBacking *path, int64_t mode, uint32_t source_id);
 XRAY_API bool xrt_io_utime_now(const struct XrtStringBacking *path, uint32_t source_id);

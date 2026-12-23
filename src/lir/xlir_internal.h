@@ -14,7 +14,7 @@
 #ifndef XLIR_INTERNAL_H
 #define XLIR_INTERNAL_H
 #include "xlir_builder.h"
-#include "../shared/xnative_host_leaf.h"
+#include "../shared/xnative_declaration.h"
 #include "xlir_state.h"
 #include "xlir_array.h"
 #include "xlir_types.h"

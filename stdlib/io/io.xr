@@ -65,6 +65,32 @@ export struct FileStat {
 
 export enum OpenMode { Read, Truncate, Append }
 
+@native("xrt_io_file_open")
+fn __fileOpen(path: string) -> __FileStorage?
+
+@native("xrt_io_file_open_write")
+fn __fileOpenWrite(path: string, append: bool) -> __FileStorage?
+
+@native("xrt_io_file_standard")
+fn __fileStandard(stream: i64) -> __FileStorage
+
+@native("xrt_io_file_read")
+fn __fileRead(file: __FileStorage, maxBytes: i64) -> Array<u8>?
+
+// Both writes ask the host once, from the byte offset, and answer how many
+// bytes it took.
+@native("xrt_io_file_write")
+fn __fileWrite(file: __FileStorage, data: Array<u8>, offset: i64) -> i64
+
+@native("xrt_io_file_write_string")
+fn __fileWriteStr(file: __FileStorage, data: string, offset: i64) -> i64
+
+@native("xrt_io_file_flush")
+fn __fileFlush(file: __FileStorage) -> bool
+
+@native("xrt_io_file_close")
+fn __fileClose(file: __FileStorage) -> bool
+
 // An open byte stream. The last owner closes it without reporting an error,
 // so close a file that was written: the last part can fail there.
 export final class File {
@@ -79,7 +105,8 @@ export final class File {
     }
 
     static open(path: Path, mode: OpenMode = OpenMode.Read) throws(Failure) -> File {
-        const storage = mode == OpenMode.Read ? __fileOpen(path) : __fileOpenWrite(path, mode == OpenMode.Append)
+        const storage = mode == OpenMode.Read ? __fileOpen(path.raw) :
+            __fileOpenWrite(path.raw, mode == OpenMode.Append)
         if (storage == null) { throw _refused(path.raw, "open") }
         return File(storage!, path.raw, false)
     }
