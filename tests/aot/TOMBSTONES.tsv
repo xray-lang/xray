@@ -43,7 +43,6 @@ basic/enum_static_iteration_metadata	stale-source	name is not an initialized val
 basic/enum_static_iteration_scalar_abi	stale-source	name is not an initialized value
 basic/fixed_array_value_lanes	compiler-gap	this fixed array element is not yet supported by the compiler
 basic/generic_enum_tuple_payload	stale-source	nominal type requires its exact explicit arguments
-basic/inferred_move_transfer	compiler-gap	go worker argument type is not supported by LIR lowering yet
 basic/int_bitwise_owner	stale-source	integer operation requires its exact ordinary declaration
 basic/int_wrap_shift	stale-source	integer operation requires its exact ordinary declaration
 basic/interface_ref_out_call_plan	stale-source	interface method parameter contract is not admitted
@@ -73,7 +72,6 @@ basic/try_catch	stale-source	E0331: escaping error exceeds the declared throws t
 basic/typed_array_float32	compiler-gap	ARRAY_NEW is not supported by LIR lowering yet
 basic/typed_array_float_branch_fill	compiler-gap	ARRAY_NEW is not supported by LIR lowering yet
 basic/typed_array_subwidths	compiler-gap	ARRAY_NEW is not supported by LIR lowering yet
-coro/array_arg_isolation	compiler-gap	go worker argument type is not supported by LIR lowering yet
 coro/await_all_any	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/await_all_into_reuse	stale-source	await requires one Task without aggregation or timeout
 coro/await_all_into_top_level	stale-source	await requires one Task without aggregation or timeout
@@ -84,7 +82,6 @@ coro/await_timeout	stale-source	Channel constructs a pair; declare a Sender<T> o
 coro/buffered_channel	stale-source	E0368: Tuple fields require a compile-time integer subscript
 coro/cancel_before_start	stale-source	member receiver is not a nominal value
 coro/captured_go	compiler-gap	yield requires a direct non-generator activation
-coro/captured_string_materialization	compiler-gap	go worker argument type is not supported by LIR lowering yet
 coro/channel_array_isolation	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/channel_close_timeout_fanout	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/channel_explicit_transfer	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
