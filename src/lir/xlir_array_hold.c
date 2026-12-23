@@ -391,6 +391,17 @@ static void hold_record_field(Hold *c, uint32_t block, const XrLirBlockView *vie
     }
 }
 
+/* Whether an operation in front of instruction N saw the unheld VALUE, as a
+ * cleanup that reads it does. The view that came over the edge ended there. */
+static bool hold_seen(const Hold *c, uint32_t block, uint32_t n, uint32_t value) {
+    for (uint32_t i = 0; i < n; ++i) {
+        XrLirInstructionView v = hold_view(c, block, i);
+        for (uint32_t a = 0; a < v.operand_count; ++a)
+            if (v.operands[a] == value && !c->role[c->first[block] + i]) return true;
+    }
+    return false;
+}
+
 static XrLirStatus hold_begin(void *context, const XrLirModule *input, XrLirFunction function) {
     Hold *c = context;
     XR_DCHECK(!c->first && !c->role, "the preceding function released its scratch");
@@ -415,7 +426,8 @@ static XrLirStatus hold_begin(void *context, const XrLirModule *input, XrLirFunc
             XrLirInstructionView v = hold_view(c, b, n);
             if (c->role[at] == HOLD_ROLE_APPEND && hold_chain(c, v.operands[1]))
                 c->role[at] = HOLD_ROLE_NONE;
-            if (v.op == XR_LIR_ARRAY_DROP && c->failure[v.operands[0]] == 1 && !c->implicit[v.operands[0]]) {
+            if (v.op == XR_LIR_ARRAY_DROP && c->failure[v.operands[0]] == 1 && !c->implicit[v.operands[0]] &&
+                !hold_seen(c, b, n, v.operands[0])) {
                 c->role[at] = HOLD_ROLE_DROP;
                 c->source[at] = v.operands[0];
             }

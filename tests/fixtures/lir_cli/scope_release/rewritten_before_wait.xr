@@ -1,0 +1,44 @@
+// A cleanup reads a variable that its block replaces before it calls: the call
+// can stop there, and the cleanup then finds the new value.
+import time
+
+fn one() -> i16 { return (1 as i16) }
+
+fn joined(text: string) {
+    var word = text
+    defer { print("left with", word) }
+    if (len(word) == 1) {
+        word += len(word) == 1 ? "b" : "c"
+        print(-one())
+    }
+}
+
+fn arrays(n: i64) {
+    var list = [n]
+    defer { print("list", list) }
+    if (n > 0) {
+        list = n > 1 ? [n, n] : [0]
+        time.sleep(1)
+        list.push(9)
+    }
+}
+
+fn stopped() {
+    var word = "x"
+    defer { print("cancelled with", word) }
+    if (len(word) == 1) {
+        word += len(word) == 1 ? "y" : "z"
+        time.sleep(100000)
+        word = "never"
+    }
+}
+
+joined("a")
+joined("long")
+arrays(0)
+arrays(1)
+arrays(2)
+var task = go stopped()
+time.sleep(20)
+task.cancel()
+print(task.awaitResult().ordinal)

@@ -125,6 +125,11 @@
     "stdout": "orders differ true\nreverse true\n",
     "stderr": ""
   },
+  "rewritten_before_wait": {
+    "exit": 0,
+    "stdout": "-1\nleft with ab\nleft with long\nlist [0]\nlist [0, 9]\nlist [2, 2, 9]\ncancelled with xy\n2\n",
+    "stderr": ""
+  },
   "scope_body_sender": {
     "exit": 0,
     "stdout": "sum 3\njoined\n",

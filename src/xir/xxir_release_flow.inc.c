@@ -18,6 +18,7 @@ typedef struct ReleaseFlow {
     const uint32_t *owner; /* The block of each instruction. */
     uint32_t *states;      /* By value: zero, one plus its bit, or whether its own block released it yet. */
     uint32_t bits, words;
+    bool timed;            /* A test with a time limit can stop at the end of every block. */
     uint64_t *entry, *now; /* What may be gone when each block starts, and at the point under work. */
 } ReleaseFlow;
 
@@ -50,11 +51,13 @@ static bool release_walk(ReleaseFlow *flow, uint32_t b) {
     bool changed = false;
     if (!flow->words) return false;
     memcpy(flow->now, &flow->entry[(size_t) b * flow->words], flow->words * sizeof(*flow->now));
+    /* Only a wait enters the unwind tree. What a write behind it fills again is
+     * gone there, and what a write in front of it filled is not. */
     for (uint32_t i = block->first; i < block->first + block->count; ++i) {
-        release_step(flow, i);
-        /* The wait that enters the unwind tree can be any one of these. */
-        if (block->unwind && flow->function->instructions[i].op == XR_XIR_RELEASE)
+        if (block->unwind && (xr_xir_instruction_may_cancel(&flow->function->instructions[i]) ||
+            (flow->timed && i + 1 == block->first + block->count)))
             changed |= release_reaches(flow, block->unwind - 1);
+        release_step(flow, i);
     }
     const XrXirInstruction *last = &flow->function->instructions[block->first + block->count - 1];
     for (uint32_t e = 0; e < op_rules[last->op].edges; ++e) changed |= release_reaches(flow, last->targets[e]);
@@ -90,7 +93,8 @@ static XrXirStatus release_uses(ReleaseFlow *flow, uint32_t b, VerifyContext *co
     return XR_XIR_OK;
 }
 static XrXirStatus release_check(const Graph *graph, const XrXirFunction *function, VerifyContext *context) {
-    ReleaseFlow flow = {.function = function, .owner = graph->owner};
+    ReleaseFlow flow = {.function = function, .owner = graph->owner,
+        .timed = xr_xir_function_timed_test(context->module->declarations, context->location.function)};
     XrXirStatus status = XR_XIR_OK;
     for (uint32_t i = 0; i < function->instruction_count; ++i) {
         const XrXirInstruction *op = &function->instructions[i];

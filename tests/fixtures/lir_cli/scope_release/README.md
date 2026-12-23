@@ -22,6 +22,7 @@ A local that can reach an identity, here a class object that keeps a channel ali
 | `generator_left_early` | a consumer that leaves early releases the locals of the generator |
 | `snapshot_kept` | a copy that is read later is a real second owner |
 | `cancelled_waits`, `cancelled_kinds` | a cancelled wait runs the cleanups with the bindings that it held and releases them after |
+| `rewritten_before_wait` | a cleanup reads what its variable holds at the call that stops, not what the block replaced before it |
 | `shared_way_out` | two ways out share a cleanup and only one of them made the local |
 | `task_turns`, `task_names`, `task_errors`, `task_group`, `task_cancelled` | a task handle ends with the last of its names, on every way out |
 | `task_handed_over`, `task_partly_handed_over`, `task_array` | a call that takes a handle, on all ways or on some, and an array with handles of its own |
