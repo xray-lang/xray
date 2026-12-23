@@ -1,0 +1,33 @@
+// A temporary of a statement in a loop goes in the iteration that made it.
+import runtime
+
+// Each Token keeps one channel alive, so the shared storage counts live tokens.
+final class Token {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) { this.tx = tx }
+    size() -> i64 { return this.tx.capacity }
+}
+fn token() -> Token {
+    const (tx, rx) = Channel<i64>(1)
+    return Token(tx)
+}
+fn unit() -> i64 {
+    const base = runtime.sharedBytes()
+    const t = token()
+    const bytes = runtime.sharedBytes() - base
+    return bytes / t.size()
+}
+const UNIT = unit()
+fn live() -> i64 { return runtime.sharedBytes() / UNIT }
+
+fn use(t: Token, n: i64) -> i64 { return t.size() * 10 + n }
+fn run() {
+    var sum = 0
+    for (i in 0..3) {
+        sum += use(token(), live())
+        print("item ${live()}")
+    }
+    print("after ${live()}")
+    print(sum)
+}
+run()

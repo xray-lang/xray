@@ -1,0 +1,29 @@
+// Replacing the only owner of a sender closes its channel at once.
+fn show(tag: string, rx: Receiver<i64>) {
+    match (rx.tryRecv()) {
+        Recv.Closed => print("${tag} closed"),
+        Recv.Empty => print("${tag} open"),
+        _ => print("${tag} other")
+    }
+}
+
+final class P {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) { this.tx = tx }
+}
+fn hold() -> (P, Receiver<i64>) {
+    const (tx, rx) = Channel<i64>(1)
+    return (P(tx), rx)
+}
+fn other() -> P {
+    const (tx, rx) = Channel<i64>(1)
+    return P(tx)
+}
+
+fn run() {
+    var (p, rx) = hold()
+    show("before", rx)
+    p = other()
+    show("after", rx)
+}
+run()

@@ -1,0 +1,36 @@
+// A generator that waits at a yield keeps only the temporaries that its
+// statement still needs, and a consumer that leaves early ends those.
+import runtime
+
+fn make(n: i64) -> Array<i64> {
+    var xs = Array<i64>.withCapacity(n)
+    for (i in 0..n) { xs.push(i) }
+    return xs
+}
+// Each made Array of a thousand numbers counts as two.
+fn live(before: i64) -> i64 { return (runtime.liveBytes() - before) / 4000 }
+
+fn source(before: i64) -> Iterator<i64> {
+    for (x in make(1000)) {
+        if (x < 2) { yield x * 100 + live(before) }
+    }
+    yield 1000 + live(before)
+}
+fn arms(flag: bool, before: i64) -> Iterator<i64> {
+    yield len(flag ? make(1000) : make(500)) * 10 + live(before)
+    var kept = make(1000)
+    yield len(kept) * 10 + live(before)
+    kept = make(500)
+    yield len(kept) * 10 + live(before)
+}
+fn run(before: i64) {
+    for (x in source(before)) { print("source", x) }
+    for (x in arms(true, before)) { print("arms", x) }
+    for (x in arms(false, before)) { print("arms", x) }
+    for (x in source(before)) {
+        print("early", x)
+        break
+    }
+    print("after", live(before))
+}
+run(runtime.liveBytes())

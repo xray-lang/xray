@@ -1,0 +1,21 @@
+// Taking an array out of a field that is then emptied leaves one owner, so a write does not copy.
+import runtime
+
+const MIB = 1048576
+fn grown(base: i64) -> i64 { return (runtime.liveBytes() - base + MIB / 2) / MIB }
+
+final class C {
+    buf: Array<u8>
+    init() { this.buf = Array<u8>(MIB) }
+}
+fn run() {
+    const c = C()
+    const base = runtime.liveBytes()
+    var b = c.buf
+    c.buf = []
+    b[1] = 7
+    print("grown ${grown(base)}")
+    c.buf = b
+    print(c.buf[1])
+}
+run()

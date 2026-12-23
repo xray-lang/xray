@@ -1,0 +1,40 @@
+// A temporary passed to a move parameter belongs to the callee, on every way
+// the call can go, and the caller neither copies nor releases it again.
+import runtime
+
+enum Refused { Now }
+fn make(n: i64) -> Array<i64> {
+    var xs = Array<i64>.withCapacity(n)
+    for (i in 0..n) { xs.push(i) }
+    return xs
+}
+// Each made Array of a thousand numbers counts as two.
+fn live(before: i64) -> i64 { return (runtime.liveBytes() - before) / 4000 }
+
+fn show(xs: move Array<i64>, n: i64, before: i64) { print("callee", len(xs), n, live(before)) }
+fn few(n: i64) throws(Refused) -> i64 {
+    if (n > 3) { throw Refused.Now }
+    return n
+}
+fn refuse(xs: move Array<i64>, before: i64) throws(Refused) {
+    print("refused", len(xs), live(before))
+    throw Refused.Now
+}
+fn across(flag: bool, n: i64, before: i64) throws(Refused) {
+    show(make(1000), flag ? 1 : 2, before)
+    show(flag ? make(1000) : make(500), few(n), before)
+    refuse(make(1000), before)
+}
+fn run(before: i64) {
+    var xs = make(1000)
+    show(move xs, 0, before)
+    xs = make(500)
+    xs = make(1500)
+    print("replaced", live(before))
+    show(move xs, 0, before)
+    try { across(true, 1, before) } catch (e) { print("caught", live(before)) }
+    try { across(false, 5, before) } catch (e) { print("caught", live(before)) }
+    for (i in 0..2) { show(make(1000), i, before) }
+    print("after", live(before))
+}
+run(runtime.liveBytes())

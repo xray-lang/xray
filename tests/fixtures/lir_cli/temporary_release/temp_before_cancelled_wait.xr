@@ -1,0 +1,44 @@
+// A cancellation that ends a wait finds the temporaries of its statement already gone in the cleanups.
+import runtime
+import time
+
+// Each Token keeps one channel alive, so the shared storage counts live tokens.
+final class Token {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) { this.tx = tx }
+    size() -> i64 { return this.tx.capacity }
+}
+fn token() -> Token {
+    const (tx, rx) = Channel<i64>(1)
+    return Token(tx)
+}
+fn unit() -> i64 {
+    const base = runtime.sharedBytes()
+    const t = token()
+    const bytes = runtime.sharedBytes() - base
+    return bytes / t.size()
+}
+const UNIT = unit()
+fn live() -> i64 { return runtime.sharedBytes() / UNIT }
+
+fn slow(started: Sender<i64>) -> i64 {
+    started.send(1)
+    time.sleep(60000)
+    return 1
+}
+fn use(t: Token, n: i64) -> i64 { return t.size() * 10 + n }
+fn waits(started: Sender<i64>, base: i64) {
+    defer { print("defer ${live() - base}") }
+    print(use(token(), slow(started)))
+}
+fn run() {
+    const (tx, rx) = Channel<i64>(1)
+    const base = live()
+    var task = go waits(tx, base)
+    print(rx.recvOr(-1))
+    print("waiting ${live() - base}")
+    task.cancel()
+    time.sleep(20)
+    print("after ${live() - base}")
+}
+run()

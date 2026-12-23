@@ -1,0 +1,17 @@
+// A snapshot nobody reads again may go before the write, which then copies nothing.
+import runtime
+
+const MIB = 1048576
+fn grown(base: i64) -> i64 { return (runtime.liveBytes() - base + MIB / 2) / MIB }
+
+fn run(k: i64) {
+    var a = Array<u8>(MIB)
+    const base = runtime.liveBytes()
+    const old = a
+    print(old[0])
+    a[0] = 1
+    print("grown ${grown(base)}")
+    if (k > 5) { print(9) }
+    print(a[0])
+}
+run(1)
