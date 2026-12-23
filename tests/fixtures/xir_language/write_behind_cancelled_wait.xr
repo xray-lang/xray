@@ -1,45 +1,74 @@
 // A cleanup of a cancelled wait reads what a variable held in front of the
 // write that the task never reached.
+//
+// Each task names the wait it goes to next on a channel, and only the named
+// wait is cancelled. That wait outlasts the test, so the task cannot get past
+// it before a late cancellation arrives.
 import time
+
+const PASS = 1
+const HOLD = 100000
 
 fn text(a: string, b: string) -> string { return [a, b].join("-") }
 
-fn work(c: bool) -> i64 {
+fn work(c: bool, next: Sender<i64>, first: i64, second: i64) -> i64 {
     var s = text("first", "value")
     defer { print(s) }
     if (c) { print("go") }
-    time.sleep(200)
+    next.send(0)
+    time.sleep(first)
     s = text("second", "value")
-    time.sleep(200)
+    next.send(1)
+    time.sleep(second)
     return len(s)
 }
 
-fn rounds(n: i64) -> i64 {
+fn pause(hold: bool) -> i64 {
+    if (hold) { return HOLD }
+    return PASS
+}
+
+fn rounds(n: i64, next: Sender<i64>, held: i64) -> i64 {
     var total = 0
     var s = text("r", "0")
     defer { print(s) }
     for (i in 0..n) {
-        time.sleep(30)
+        next.send(i)
+        time.sleep(pause(i == held))
         s = text("r", "x")
         total += len(s)
     }
     return total
 }
 
-var a = go work(true)
-time.sleep(50)
-a.cancel()
-print(a.awaitResult().ordinal)
-var b = go work(false)
-time.sleep(300)
-b.cancel()
-print(b.awaitResult().ordinal)
-var c = go rounds(100)
-time.sleep(10)
-c.cancel()
-print(c.awaitResult().ordinal)
-var d = go rounds(100)
-time.sleep(100)
-d.cancel()
-print(d.awaitResult().ordinal)
-print(work(true))
+// Take what a task sends until it goes to the given wait.
+fn reach(wait: i64, next: Receiver<i64>) {
+    while (next.recvOr(wait) != wait) {}
+}
+
+fn working(c: bool, wait: i64, first: i64, second: i64) {
+    const (tx, rx) = Channel<i64>(1)
+    var task = go work(c, tx, first, second)
+    reach(wait, rx)
+    task.cancel()
+    print(task.awaitResult().ordinal)
+}
+
+fn looping(wait: i64) {
+    const (tx, rx) = Channel<i64>(1)
+    var task = go rounds(100, tx, wait)
+    reach(wait, rx)
+    task.cancel()
+    print(task.awaitResult().ordinal)
+}
+
+working(true, 0, HOLD, HOLD)
+working(false, 1, PASS, HOLD)
+looping(0)
+looping(3)
+{
+    // Nobody has to listen, but a send to a closed channel would cancel.
+    const (tx, rx) = Channel<i64>(2)
+    print(work(true, tx, PASS, PASS))
+    assert(rx.recvOr(-1) == 0)
+}
