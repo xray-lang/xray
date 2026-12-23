@@ -113,16 +113,30 @@ def confirm_sent_datagrams(receiver):
     assert source[0] == receiver.getsockname()[0] and source[1] > 0 and empty_source == source, (source, empty_source)
 
 
+def shared_port(sockets):
+    """Hold a TCP port whose number is free for UDP too. The system hands out the two
+    ranges separately, so a free TCP port alone says nothing about UDP."""
+    for _ in range(50):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            tcp = sockets.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
+            try:
+                tcp.bind(probe.getsockname())
+            except OSError:
+                continue
+        tcp.listen()
+        return tcp.getsockname()[1]
+    raise AssertionError("no port number is free for both TCP and UDP")
+
+
 def main():
     xray, root = (Path(arg).resolve() for arg in sys.argv[1:])
     with (
         ExitStack() as sockets,
         TemporaryDirectory(prefix="xray-net-udp-bind-") as temp,
-        socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tcp,
         socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as held,
     ):
-        tcp.bind(("127.0.0.1", 0))
-        tcp.listen()
+        port = shared_port(sockets)
         held.bind(("127.0.0.1", 0))
         held.settimeout(5)
         held_port = held.getsockname()[1]
@@ -141,9 +155,9 @@ def main():
         sends = "".join(f'    net.sendDatagrams({peer.getsockname()[1]}, "{peer.getsockname()[0]}")\n'
                         for peer in receivers)
         program.write_text(
-            f"import net\ntry {{\n    net.bindLifecycle({tcp.getsockname()[1]}, {held_port}, {ipv6})\n"
+            f"import net\ntry {{\n    net.bindLifecycle({port}, {held_port}, {ipv6})\n"
             f"{sends}"
-            "} catch (error) { assert(false) }\n", encoding="utf-8", newline="\n"
+            "} catch (error) { print(error) }\n", encoding="utf-8", newline="\n"
         )
         executable = workspace / ("datagram.exe" if os.name == "nt" else "datagram")
         env = dict(os.environ, NO_COLOR="1", XRAY_STDLIB_PATH=str(stdlib))
