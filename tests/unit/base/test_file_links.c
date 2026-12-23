@@ -220,7 +220,8 @@ static int links_faults(void) {
         links_span(links_paths.file_utf8),test_current,&changed);
     links_cancel_after_create=false;
     links_paths.file_created=GetFileAttributesW(links_paths.file_locator)!=INVALID_FILE_ATTRIBUTES;
-    CHECK(after_write==XR_OS_IO_CANCELLED&&!changed&&links_paths.file_created&&!metadata_memory.live&&!metadata_memory.held);
+    /* A cancellation that arrives after the link exists does not hide it. */
+    CHECK(after_write==XR_OS_IO_OK&&changed&&links_paths.file_created&&!metadata_memory.live&&!metadata_memory.held);
     CHECK(DeleteFileW(links_paths.file_locator));links_paths.file_created=false;
     puts("file links: typed UTF/NUL/OOM/cancel refusals, no half output and retained close retry");return 1;
 }

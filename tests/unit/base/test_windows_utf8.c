@@ -48,10 +48,13 @@ int main(void) {
     }
     fail_at=0;
     wchar_t invalid[] = {0xd800,0}; args[1]=invalid;
-    CHECK(!xr_win_utf16_arguments(3,args,&status)); CHECK(status==XR_WIN_PATH_INVALID && !live);
+    /* Host text is read as bytes, so an unpaired surrogate keeps its three-byte form. */
+    result = xr_win_utf16_arguments(3,args,&status);
+    CHECK(result && status==XR_WIN_PATH_OK && !strcmp(result[1],"\xed\xa0\x80"));
+    xr_win_utf8_arguments_free(3,result); CHECK(!live);
     round=NULL;
     CHECK(xr_win_utf8_text_owned(&policy,"\xc0\xaf",&round)==XR_OS_IO_BAD_ARGUMENT);
     CHECK(!round && !live);
-    puts("Unicode arguments: Chinese, non-BMP, malformed input, four OOM points, zero owners");
+    puts("Unicode arguments: Chinese, non-BMP, unpaired surrogate, four OOM points, zero owners");
     return 0;
 }
