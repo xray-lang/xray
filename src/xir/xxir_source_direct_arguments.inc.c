@@ -34,7 +34,7 @@ typedef struct SourceDirectArguments {
     uint32_t count;
     XrXirType result;
     uint32_t receiver_count;
-    XrHirBodySignature signature;
+    XrXirTypedBodySignature signature;
     const uint32_t *display_argument_formals;
     uint32_t display_argument_count;
     bool display_argument_binding_known;

@@ -498,7 +498,7 @@ static bool source_array_spread_literal(SourceContext *ctx, AstNode *node,
     SourceExpectedType expected, SourceValue *value) {
     const ArrayLiteralNode *literal = &node->as.array_literal;
     SourceArrayLiteralPart *parts = source_recipe_storage(ctx,(size_t)literal->count,sizeof(*parts));
-    XrHirCollectionEntry *entries=source_alloc(ctx,(size_t)literal->count,sizeof(*entries));
+    XrXirTypedCollectionEntry *entries=source_alloc(ctx,(size_t)literal->count,sizeof(*entries));
     if (!parts || !entries) return false;
     SourceExpectedType element = {expected.present,XR_XIR_UNIT,false,expected.inferred};
     XrXirType array = expected.present ? expected.type : XR_XIR_UNIT;
@@ -514,7 +514,7 @@ static bool source_array_spread_literal(SourceContext *ctx, AstNode *node,
             hint = (SourceExpectedType){element.present,array,false,element.inferred};
         }
         if (!source_collection_expression(ctx,child,hint,!expected.present || expected.inferred,&parts[i].value)) return false;
-        entries[i]=(XrHirCollectionEntry){.value=parts[i].value.type,.spread=parts[i].spread};
+        entries[i]=(XrXirTypedCollectionEntry){.value=parts[i].value.type,.spread=parts[i].spread};
         XrXirType actual = parts[i].value.type;
         if (parts[i].spread) {
             if (!xr_xir_type_is_array(&ctx->types,actual))continue;
@@ -527,20 +527,20 @@ static bool source_array_spread_literal(SourceContext *ctx, AstNode *node,
         }
         if ((!expected.present || expected.inferred) && !source_root_join_record(ctx,&parts[i].value)) return false;
     }
-    XrHirCollectionInput input={.kind=XR_HIR_COLLECTION_ARRAY,.expected=expected.type,.has_expected=expected.present,
+    XrXirTypedCollectionInput input={.kind=XR_XIR_TYPED_COLLECTION_ARRAY,.expected=expected.type,.has_expected=expected.present,
         .entries=entries,.count=(uint32_t)literal->count};
-    XrHirCollection checked={0};XrHirCollectionError error={0};
-    XrXirStatus status=xr_hir_collection_check(&ctx->compile,&ctx->types,&input,ctx->request,&checked,&error);
-    if(status==XR_XIR_BAD_TYPE && (!expected.present || expected.inferred) && error.kind==XR_HIR_COLLECTION_VALUE_TYPE)
+    XrXirTypedCollection checked={0};XrXirTypedCollectionError error={0};
+    XrXirStatus status=xr_xir_typed_collection_check(&ctx->compile,&ctx->types,&input,ctx->request,&checked,&error);
+    if(status==XR_XIR_BAD_TYPE && (!expected.present || expected.inferred) && error.kind==XR_XIR_TYPED_COLLECTION_VALUE_TYPE)
         return source_collection_type_failure(ctx,node,&input,error);
-    if(status==XR_XIR_BAD_TYPE && error.kind==XR_HIR_COLLECTION_SPREAD_SOURCE) {
+    if(status==XR_XIR_BAD_TYPE && error.kind==XR_XIR_TYPED_COLLECTION_SPREAD_SOURCE) {
         AstNode *site=literal->elements[error.second];
         if(site && site->type==AST_SPREAD_EXPR)site=site->as.spread_expr.expr;
         return source_fail(ctx,site,XR_XIR_BAD_TYPE,"Array literal spread requires an Array value");
     }
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"Array literal elements require one exact type");
     if(!source_array_element_type(ctx,checked.value,&array))return false;
-    XrHirCollectionInput seed_input={.kind=XR_HIR_COLLECTION_ARRAY,.expected=array,.has_expected=true};
+    XrXirTypedCollectionInput seed_input={.kind=XR_XIR_TYPED_COLLECTION_ARRAY,.expected=array,.has_expected=true};
     XrXirType cell_type; SourceValue seed, store, candidate, zero;
     if (!source_native_array_declaration(ctx) || !source_cell_type(ctx,array,&cell_type) ||
         !source_collection_construct(ctx,node,&seed_input,array,NULL,0,0,&seed) ||

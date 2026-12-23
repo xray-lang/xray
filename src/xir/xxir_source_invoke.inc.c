@@ -83,18 +83,18 @@ static bool source_recipe_record(SourceContext *ctx, XrXirInstruction op, Source
     if (!source_local_call(ctx,&op,&propagates,&has_error_channel)) return false;
     SourceFunction *body = &ctx->bodies[ctx->function];
     if(op.op==XR_XIR_RETURN) {
-        XrHirBodyOrigin origin=source_hir_origin(ctx,NULL,0);
+        XrXirTypedBodyOrigin origin=source_hir_origin(ctx,NULL,0);
         if(ctx->debug_function==ctx->function) {
             XrXirSourceRange range=ctx->debug_point.range;origin.node=ctx->debug_point.statement?ctx->debug_point.statement-1:0;
             origin.line=range.line;origin.column=range.column;origin.end_line=range.end_line;origin.end_column=range.end_column;
         }
-        XrHirBodyUse use={0};XrHirBodyAction action;
-        XrXirStatus status=xr_hir_body_return(ctx->typed_body,origin,op.args[0],ctx->request,&use,&action);
+        XrXirTypedBodyUse use={0};XrXirTypedBodyAction action;
+        XrXirStatus status=xr_xir_typed_body_return(ctx->typed_body,origin,op.args[0],ctx->request,&use,&action);
         if(status!=XR_XIR_OK)return source_fail(ctx,NULL,status,"return emission has no actual declaration owner");
         op.op=action.operation;op.type=action.target;if(action.source==XR_XIR_UNIT)op.args[0]=0;
         uint32_t before=body->count;
         return source_recipe_append(ctx,op,result)&&
-            source_hir_binding_emitted(ctx,&(XrHirBindingAction){.use=use},NULL,before);
+            source_hir_binding_emitted(ctx,&(XrXirTypedBindingAction){.use=use},NULL,before);
     }
     bool json_parse = op.op == XR_XIR_INVOKE_JSON_PARSE;
     if (json_parse) {

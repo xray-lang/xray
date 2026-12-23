@@ -1,6 +1,6 @@
 # The XIR compiler core is independent of legacy executors and stdlib bootstrap.
 include("${CMAKE_CURRENT_LIST_DIR}/../toolchain/xcompiler_producer.cmake")
-add_library(xray_xir_admission STATIC xxir.c xxir_verify.c xxir_defaults.c xxir_effects.c xxir_storage_flow.c xxir_layout.c xxir_checked.c xxir_generic.c ../base/xsha256.c xxir_input_owned.c ../hir/xhir_escape.c ../module/xmodule_identity_view.c)
+add_library(xray_xir_admission STATIC xxir.c xxir_verify.c xxir_defaults.c xxir_effects.c xxir_storage_flow.c xxir_layout.c xxir_checked.c xxir_generic.c ../base/xsha256.c xxir_input_owned.c ../xir/xxir_escape.c ../module/xmodule_identity_view.c)
 add_library(xray_xir STATIC xxir_specialize.c xxir_class_cycles.c)
 add_library(xray_xir_declarations STATIC xxir_declarations.c xxir_hashable.c xxir_owner_type.c xxir_view_boundary.c xxir_view_affine.c xxir_constraint_proof.c xxir_implementation.c xxir_implementation_verify.c xxir_type_layout.c)
 add_dependencies(xray_xir_declarations gen-semantic-owners gen-target-query-registry gen-core-spec)
@@ -30,8 +30,8 @@ add_library(xray_xir_ctfe STATIC xxir_ctfe.c xxir_ctfe_instance.c)
 target_include_directories(xray_xir_ctfe PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(xray_xir_ctfe PUBLIC xray_xir_scalar)
 add_library(xray_xir_source STATIC xxir_source.c xxir_source_query.c xxir_source_failure.c xxir_type_inference.c xxir_library_catalog.c
-    xxir_module_interface.c ../hir/xhir_conditional.c
-    ../hir/xhir_body.c ../hir/xhir_items.c ../hir/xhir_diagnostics.c ../hir/xhir_literal.c ../hir/xhir_collection.c ../hir/xhir_conversion.c ../hir/xhir_binary.c ../hir/xhir_unary.c ../hir/xhir_boolean.c ../hir/xhir_cast.c ../hir/xhir_nullable.c)
+    xxir_module_interface.c xxir_typed_conditional.c
+    xxir_typed_body.c ../hir/xhir_items.c ../hir/xhir_diagnostics.c xxir_typed_literal.c xxir_typed_collection.c xxir_typed_conversion.c xxir_typed_binary.c xxir_typed_unary.c xxir_typed_boolean.c xxir_typed_cast.c xxir_typed_nullable.c)
 target_sources(xray_xir_source PRIVATE
     ../module/xmodule_graph.c ../module/xmodule_position.c ../module/xmodule_resolver.c ../module/xmodule_identity.c ../module/xmodule_overlay.c
     ../module/xmodule_fingerprint.c

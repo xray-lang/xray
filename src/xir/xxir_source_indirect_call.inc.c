@@ -30,7 +30,7 @@ static bool source_indirect_call(SourceContext *ctx,AstNode *node,SourceValue ca
     AstNode *callee_node=node->as.call_expr.callee;
     if(callee_node&&callee_node->type==AST_VARIABLE) {
         SourceName *binding=visible_name(ctx,callee_node->as.variable.name);
-        if(binding&&xr_hir_body_binding_function_info(ctx->typed_body,binding->typed_binding,&declaration_target,&declaration_captures))
+        if(binding&&xr_xir_typed_body_binding_function_info(ctx->typed_body,binding->typed_binding,&declaration_target,&declaration_captures))
             plan.declaration.declaration_binding=binding->typed_binding;
     }
     if (!source_call_syntax(ctx,node,&syntax) || !source_call_expand(ctx,node,&syntax,&plan,count)) return false;
@@ -60,7 +60,7 @@ static bool source_indirect_call(SourceContext *ctx,AstNode *node,SourceValue ca
     for(uint32_t p=0;p<count;++p) {
         if(plan.declaration.declaration_binding.owner&&source_call_default_needed(&plan,p,supplied)&&
             (!plan.rest_count||p+1!=count))continue;
-        if(!source_hir_call_use(ctx,node,&plan,(XrHirCallUseInput){.kind=XR_HIR_CALL_EXACT,.formal=p,
+        if(!source_hir_call_use(ctx,node,&plan,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_EXACT,.formal=p,
             .argument=source_call_final_argument(&plan,p),.failure="indirect argument type mismatch"},&arguments[p],NULL))return false;
     }
     if(!source_hir_call_commit(ctx,node,&plan,arguments,count,supplied))return false;

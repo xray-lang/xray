@@ -13,7 +13,7 @@
  *   Only explicit terminator edges can transfer control to another block.
  */
 
-#include "../hir/xhir_escape.h"
+#include "xxir_escape.h"
 #include "xxir_internal.h"
 #include "xxir_result_access_internal.h"
 #include "xxir_intrinsic.h"

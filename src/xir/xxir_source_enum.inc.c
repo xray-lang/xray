@@ -134,7 +134,7 @@ static bool source_enum_select(SourceContext *ctx, AstNode *node, SourceEnumSele
     if (!owner || owner->kind != SOURCE_NOMINAL || ctx->nominals.declarations[owner->index].kind != XR_XIR_NOMINAL_ENUM) return true;
     size_t length=source_text_size(ctx,node->as.member_access.name);
     if(length>UINT32_MAX)return source_fail(ctx,node,XR_XIR_BUDGET,"variant name size exhausted");
-    XrHirNominalSelection variant={0};XrXirStatus status=xr_hir_nominal_variant_find(&ctx->types,owner->type,
+    XrXirTypedNominalSelection variant={0};XrXirStatus status=xr_xir_typed_nominal_variant_find(&ctx->types,owner->type,
         (XrXirLiteral){node->as.member_access.name,(uint32_t)length},ctx->request,&variant);
     if(!source_hir_nominal_status(ctx,node,status,"enum variant receiving failed"))return false;
     if(variant.present) {
@@ -157,22 +157,22 @@ static bool source_enum_construct(SourceContext *ctx,AstNode *node,SourceEnumSel
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"TaskResult Error cannot be constructed with Never");
     int count=provided?provided->count:0;
     if(count<0)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"enum variant requires exactly its declared named payload");
-    XrHirNominalShape shape={0};XrHirNominalInfo info={0};XrHirBodyScope scope={0};
+    XrXirTypedNominalShape shape={0};XrXirTypedNominalInfo info={0};XrXirTypedBodyScope scope={0};
     if(!source_hir_nominal_shape(ctx,node,selected->type,&shape,&info)||!source_hir_current_scope(ctx,&scope))return false;
-    XrHirNominalPlanInput input={.shape=shape,.scope=scope,.origin=source_hir_origin(ctx,node,selected->owner->declaration),
-        .variant=selected->variant,.count=(uint32_t)count,.kind=XR_HIR_NOMINAL_ENUM_LITERAL,.provided=provided!=NULL};
-    XrHirNominalPlan plan={0};const char *reason=NULL;XrXirStatus status=xr_hir_body_nominal_begin(ctx->typed_body,&input,ctx->request,&plan,&reason);
+    XrXirTypedNominalPlanInput input={.shape=shape,.scope=scope,.origin=source_hir_origin(ctx,node,selected->owner->declaration),
+        .variant=selected->variant,.count=(uint32_t)count,.kind=XR_XIR_TYPED_NOMINAL_ENUM_LITERAL,.provided=provided!=NULL};
+    XrXirTypedNominalPlan plan={0};const char *reason=NULL;XrXirStatus status=xr_xir_typed_body_nominal_begin(ctx->typed_body,&input,ctx->request,&plan,&reason);
     if(!source_hir_nominal_status(ctx,node,status,reason))return false;
-    XrHirNominalPool pool=source_hir_nominal_pool(ctx);
+    XrXirTypedNominalPool pool=source_hir_nominal_pool(ctx);
     uint32_t begin=info.variants[selected->variant].field_begin;
     for(uint32_t i=0;i<(uint32_t)count;++i) {
         size_t length=source_text_size(ctx,provided->names[i]);if(length>UINT32_MAX)return source_fail(ctx,node,XR_XIR_BUDGET,"field name size exhausted");
-        uint32_t at=0;status=xr_hir_body_nominal_select(ctx->typed_body,plan,(XrXirLiteral){provided->names[i],(uint32_t)length},ctx->request,&at,&reason);
+        uint32_t at=0;status=xr_xir_typed_body_nominal_select(ctx->typed_body,plan,(XrXirLiteral){provided->names[i],(uint32_t)length},ctx->request,&at,&reason);
         if(!source_hir_nominal_status(ctx,node,status,reason))return false;
-        XrHirNominalField field={0};if(!source_hir_nominal_field(ctx,node,shape,begin+at,&field))return false;
+        XrXirTypedNominalField field={0};if(!source_hir_nominal_field(ctx,node,shape,begin+at,&field))return false;
         SourceValue received;
         if(!source_plan_expression(ctx,provided->values[i],(SourceExpectedType){field.type!=XR_XIR_UNIT,field.type,false,false},&received))return false;
-        status=xr_hir_body_nominal_supply(ctx->typed_body,plan,&pool,at,(XrHirNominalValue){.type=received.type,.value=received.id},&reason);
+        status=xr_xir_typed_body_nominal_supply(ctx->typed_body,plan,&pool,at,(XrXirTypedNominalValue){.type=received.type,.value=received.id},&reason);
         if(!source_hir_nominal_status(ctx,node,status,reason))return false;
         XrXirSourceRange range=source_query_range(ctx,node,NULL);
         if(provided->spans) {
@@ -181,7 +181,7 @@ static bool source_enum_construct(SourceContext *ctx,AstNode *node,SourceEnumSel
         }
         if(!source_query_target_reference(ctx,range,ctx->nominal_members[selected->owner->index][begin+at],XR_XIR_SOURCE_READ))return false;
     }
-    XrHirNominalAction action;status=xr_hir_body_nominal_complete(ctx->typed_body,plan,&pool,&action,&reason);
+    XrXirTypedNominalAction action;status=xr_xir_typed_body_nominal_complete(ctx->typed_body,plan,&pool,&action,&reason);
     return source_hir_nominal_status(ctx,node,status,reason)&&source_query_reference(ctx,selected->path,selected->binding,selected->owner,XR_XIR_SOURCE_TYPE_USE)&&
         source_query_target_token_reference(ctx,node,ctx->nominal_variants[selected->owner->index][selected->variant],XR_XIR_SOURCE_READ)&&
         source_hir_nominal_emit(ctx,node,&action,value);

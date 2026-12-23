@@ -21,7 +21,7 @@ typedef struct SourceCallSpread {
 typedef struct SourceCallProjection {
     SourceCallSpread *spread;
     uint32_t field,formal,argument;
-    XrHirBodySignature signature;
+    XrXirTypedBodySignature signature;
     bool rest;
 } SourceCallProjection;
 typedef struct SourceCallEntry {
@@ -117,7 +117,7 @@ static bool source_call_spread_shape_kind(SourceContext *ctx,AstNode *node,uint3
     }
     if(array&&ground.present&&xr_xir_type_is_array(&ctx->types,ground.type)) {*array=true;*arity=1;return true;}
     if(!ground.present)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"call spread requires a statically known Tuple");
-    XrHirTupleView tuple={0};XrXirStatus status=xr_hir_tuple_view(&ctx->types,ground.type,ctx->request,&tuple,NULL);
+    XrXirTypedTupleView tuple={0};XrXirStatus status=xr_xir_typed_tuple_view(&ctx->types,ground.type,ctx->request,&tuple,NULL);
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"call spread requires a statically known Tuple");
     *arity=tuple.count;return true;
 }
@@ -160,9 +160,9 @@ static bool source_call_spread_field_hints(SourceContext *ctx,AstNode *node,uint
     }
     SourceExpectedType ground;
     if (!source_ground_type(ctx,node,depth,&ground)) return false;
-    XrHirTupleView tuple={0};bool ordered=ground.present&&xr_hir_tuple_kind(&ctx->types,ground.type)!=XR_HIR_TUPLE_OTHER;
+    XrXirTypedTupleView tuple={0};bool ordered=ground.present&&xr_xir_typed_tuple_kind(&ctx->types,ground.type)!=XR_XIR_TYPED_TUPLE_OTHER;
     if(ordered) {
-        XrXirStatus status=xr_hir_tuple_view(&ctx->types,ground.type,ctx->request,&tuple,NULL);
+        XrXirStatus status=xr_xir_typed_tuple_view(&ctx->types,ground.type,ctx->request,&tuple,NULL);
         if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"call spread hint shape is invalid");
     }
     if (ordered && tuple.count==count) for (uint32_t f=0;f<count;++f) {
@@ -228,10 +228,10 @@ static bool source_call_expand(SourceContext *ctx,AstNode *node,SourceCallSyntax
                 ground=xr_xir_nullable_element(&ctx->types,ground);
             }
             bool array=false;
-            bool known=spread->source->type_ready&&xr_hir_tuple_kind(&ctx->types,ground)!=XR_HIR_TUPLE_OTHER;
-            XrHirTupleView known_shape={0};
+            bool known=spread->source->type_ready&&xr_xir_typed_tuple_kind(&ctx->types,ground)!=XR_XIR_TYPED_TUPLE_OTHER;
+            XrXirTypedTupleView known_shape={0};
             if (known) {
-                XrXirStatus status=xr_hir_tuple_view(&ctx->types,ground,ctx->request,&known_shape,NULL);
+                XrXirStatus status=xr_xir_typed_tuple_view(&ctx->types,ground,ctx->request,&known_shape,NULL);
                 if(status!=XR_XIR_OK){source_fail(ctx,input,status,"call spread hint shape is invalid");goto done;}
                 arity=known_shape.count;
             } else if (!source_call_spread_shape_kind(ctx,input->as.spread_expr.expr,0,&arity,
@@ -273,10 +273,10 @@ append_entry:;
             uint32_t parameter=bound_parameter+f;
             if(formal->rest_count&&parameter>=formal->rest_count-1)parameter=formal->rest_count-1;
             SourceCallEntry *entry=&expanded->entries[count++];entry->syntax=input;entry->access=access;
-            XrHirBodyAction parameter_action={0};
+            XrXirTypedBodyAction parameter_action={0};
             /* Array's real native contract classifies expansion as READ. It
              * grants no use; contextual types and actual ACCESS are checked later. */
-            if(!source_call_rest_argument(formal,count-1)&&formal->family!=SOURCE_CALL_NATIVE_CALLBACK&&!source_hir_call_use(ctx,input,formal,(XrHirCallUseInput){.kind=XR_HIR_CALL_PLAN,
+            if(!source_call_rest_argument(formal,count-1)&&formal->family!=SOURCE_CALL_NATIVE_CALLBACK&&!source_hir_call_use(ctx,input,formal,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_PLAN,
                 .formal=parameter,.spread=spread!=NULL,.failure="call spread cannot satisfy a ref parameter"},NULL,&parameter_action))goto done;
             entry->reference=parameter_action.reference;
             if(source_call_rest_argument(formal,count-1)&&access!=XR_CALL_ARG_PLAIN) {
@@ -315,9 +315,9 @@ done:
 }
 static bool source_call_spread_read(SourceContext *ctx,SourceCallSpread *spread,SourceValue *value) {
     if (!source_plan_complete(ctx,spread->source,value)) return false;
-    XrHirTupleShape shape={0};XrHirTupleInfo info={0};
+    XrXirTypedTupleShape shape={0};XrXirTypedTupleInfo info={0};
     if(!source_tuple_shape(ctx,spread->source->syntax,value->type,&shape,&info))return false;
-    if(xr_hir_body_tuple_arity(ctx->typed_body,shape,spread->count,NULL)!=XR_XIR_OK)
+    if(xr_xir_typed_body_tuple_arity(ctx->typed_body,shape,spread->count,NULL)!=XR_XIR_OK)
         return source_fail(ctx,spread->source->syntax,XR_XIR_BAD_TYPE,"call spread arity differs from its static shape");
     return true;
 }
@@ -325,14 +325,14 @@ static bool source_call_projection_complete(SourceContext *ctx,SourceExpressionP
     SourceCallProjection projection=*plan->call_projection;SourceValue tuple;
     if (!source_call_spread_read(ctx,projection.spread,&tuple)) return false;
     if(projection.rest)return source_tuple_projection(ctx,plan->syntax,tuple,projection.field,value);
-    XrHirCallUseInput input={.types=&ctx->types,.scope=ctx->bodies[ctx->function].typed_scope,.origin=source_hir_origin(ctx,plan->syntax,0),.kind=XR_HIR_CALL_SPREAD,
+    XrXirTypedCallUseInput input={.types=&ctx->types,.scope=ctx->bodies[ctx->function].typed_scope,.origin=source_hir_origin(ctx,plan->syntax,0),.kind=XR_XIR_TYPED_CALL_SPREAD,
         .formal=projection.formal,.argument=projection.argument,.type=tuple.type,.value=tuple.id,.spread_field=projection.field};
-    XrHirBodyUse use={0};XrHirBodyAction action;
-    XrXirStatus status=xr_hir_body_call_argument(ctx->typed_body,projection.signature,&input,ctx->request,&use,&action);
+    XrXirTypedBodyUse use={0};XrXirTypedBodyAction action;
+    XrXirStatus status=xr_xir_typed_body_call_argument(ctx->typed_body,projection.signature,&input,ctx->request,&use,&action);
     if(status!=XR_XIR_OK)return source_fail(ctx,plan->syntax,status,"call spread projection exceeds its checked Tuple");
     uint32_t before=ctx->bodies[ctx->function].count;
     return source_recipe_record(ctx,(XrXirInstruction){action.operation,action.target,{tuple.id,0},{0},action.field,{0}},value)&&
-        source_hir_binding_emitted(ctx,&(XrHirBindingAction){.use=use},value,before);
+        source_hir_binding_emitted(ctx,&(XrXirTypedBindingAction){.use=use},value,before);
 }
 static bool source_call_spread_events(SourceContext *ctx,AstNode *node,const SourceCallSyntax *call,
     const SourceCallPlan *formal,XrXirInferenceState *state,uint32_t position) {

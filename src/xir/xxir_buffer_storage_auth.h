@@ -13,7 +13,7 @@
  */
 #ifndef XXIR_BUFFER_STORAGE_AUTH_H
 #define XXIR_BUFFER_STORAGE_AUTH_H
-#include "xxir_declarations.h"
+#include "../types/xty_declarations.h"
 #include <string.h>
 static inline bool xir_buffer_storage_scope(const XrXirDeclarations *declarations,uint32_t function) {
     static const char identity[]="stdlib-module-v1:module=3:mem:path=10:mem/mem.xr";

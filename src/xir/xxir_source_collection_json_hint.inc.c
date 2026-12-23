@@ -6,13 +6,13 @@ static AstNode *source_collection_binding_site(SourceContext *ctx,AstNode *node)
     return binding && initializer==node?binding:node;
 }
 static bool source_collection_json_hint(SourceContext *ctx,AstNode *node,
-    const XrHirCollectionInput *input,bool *output) {
+    const XrXirTypedCollectionInput *input,bool *output) {
     *output=false;
-    if(input->kind!=XR_HIR_COLLECTION_MAP)return true;
+    if(input->kind!=XR_XIR_TYPED_COLLECTION_MAP)return true;
     for(uint32_t n=0;n<input->count;++n) {
         if(!source_request_poll(ctx,node))return false;
-        XrHirCollection entry={0};XrHirCollectionError error={0};
-        XrXirStatus status=xr_hir_collection_entry_types(&ctx->types,input->kind,&input->entries[n],&entry,&error);
+        XrXirTypedCollection entry={0};XrXirTypedCollectionError error={0};
+        XrXirStatus status=xr_xir_typed_collection_entry_types(&ctx->types,input->kind,&input->entries[n],&entry,&error);
         if(status==XR_XIR_BAD_TYPE)return true;
         if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"JSON repair lost its typed entry");
         if(entry.key!=XR_XIR_STRING ||

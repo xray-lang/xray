@@ -15,7 +15,7 @@
 #include "../types/xcompile_memory.h"
 #include "../types/xty_receive_control.h"
 #include "xxir_operand_roles.h"
-#include "xxir_declarations.h"
+#include "../types/xty_declarations.h"
 #include "xxir_value.h"
 #include "../base/xchecks.h"
 #include "../base/xhash.h"

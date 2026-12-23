@@ -61,8 +61,8 @@ static bool source_json_class_parse_default(SourceContext *ctx, AstNode *node, u
 
 static bool source_json_receive_constructor(SourceContext *ctx, AstNode *node, XrXirType type,
     const XrXirProofContext *proof, SourceJsonDecodeClass *plan) {
-    XrHirNominalShape shape = {0};
-    XrHirNominalInfo info = {0};
+    XrXirTypedNominalShape shape = {0};
+    XrXirTypedNominalInfo info = {0};
     XrXirStatus visibility = xr_xir_compile_type_access(&ctx->compile, proof->module, ctx->function, type);
     if (visibility != XR_XIR_OK)
         return source_fail(ctx, node, visibility, "JSON class decoding requires an accessible nominal type");
@@ -71,7 +71,7 @@ static bool source_json_receive_constructor(SourceContext *ctx, AstNode *node, X
     if (!(info.flags & XR_XIR_NOMINAL_DERIVE_JSON) || info.kind != XR_XIR_NOMINAL_CLASS ||
         info.argument_count || declaration->parameter_count || declaration->parent || declaration->native.native_id)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON class decoding requires a concrete @derive(JSON) class without a base class");
-    const XrHirNominalDefaults defaults = source_hir_nominal_defaults(ctx, info.declaration);
+    const XrXirTypedNominalDefaults defaults = source_hir_nominal_defaults(ctx, info.declaration);
     if (ctx->diagnostic.status != XR_XIR_OK) return false;
     uint32_t index = defaults.constructor;
     if (!index || index >= ctx->function_count)
@@ -84,8 +84,8 @@ static bool source_json_receive_constructor(SourceContext *ctx, AstNode *node, X
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON class constructor parameters must match the declared fields");
     const XrXirFunction function = ctx->functions[index];
 
-    XrHirSignatureInput signature = {.family=XR_HIR_CALL_CONSTRUCTOR,.function=index,.count=info.count};
-    XrHirCallDeclarationNames names = {0};
+    XrXirTypedSignatureInput signature = {.family=XR_XIR_TYPED_CALL_CONSTRUCTOR,.function=index,.count=info.count};
+    XrXirTypedCallDeclarationNames names = {0};
     XrXirStatus status = source_hir_call_names(ctx, &signature, &names);
     if (status != XR_XIR_OK)
         return source_fail(ctx, node, status, "JSON class decoding requires the declared constructor parameter names");
@@ -98,10 +98,10 @@ static bool source_json_receive_constructor(SourceContext *ctx, AstNode *node, X
     for (uint32_t p = 0; p < info.count; ++p) {
         uint32_t field;
         const char *reason = NULL;
-        XrHirNominalField member;
+        XrXirTypedNominalField member;
         const XrXirDefaultBinding *binding = NULL;
         if (!source_request_poll(ctx, node)) return false;
-        status = xr_hir_body_nominal_find(ctx->typed_body, shape, names.parameters[p], ctx->request, &field, &reason);
+        status = xr_xir_typed_body_nominal_find(ctx->typed_body, shape, names.parameters[p], ctx->request, &field, &reason);
         if (status != XR_XIR_OK)
             return source_fail(ctx, node, status, "JSON class constructor parameters must match the declared field names");
         if (field >= info.count)
@@ -215,7 +215,7 @@ static bool source_json_decode_class_call(SourceContext *ctx, AstNode *node, Sou
     if (!source_hir_call_prepare(ctx, node, &call, count)) return false;
     for (uint32_t f = 0; f < count; ++f) {
         uint32_t parameter = plan.parameters[f] - 1;
-        XrHirCallUseInput access = {.kind=XR_HIR_CALL_ACCESS,.formal=parameter,.argument=parameter,.access=XR_CALL_ARG_PLAIN};
+        XrXirTypedCallUseInput access = {.kind=XR_XIR_TYPED_CALL_ACCESS,.formal=parameter,.argument=parameter,.access=XR_CALL_ARG_PLAIN};
         arguments[parameter] = fields[f];
         if (!source_request_poll(ctx, node) || !source_hir_call_use(ctx, node, &call, access, NULL, NULL))
             return false;
@@ -303,7 +303,7 @@ static bool source_json_stage_optional(SourceContext *ctx, AstNode *node, Source
         if (!source_request_poll(ctx, node)) return false;
         if (entry->absent_array) {
             XrXirType array_type = entry->slot->type;
-            XrHirCollectionInput literal = {.kind=XR_HIR_COLLECTION_ARRAY,.expected=array_type,.has_expected=true};
+            XrXirTypedCollectionInput literal = {.kind=XR_XIR_TYPED_COLLECTION_ARRAY,.expected=array_type,.has_expected=true};
             if (!source_collection_construct(ctx, node, &literal, array_type, NULL, 0, 0, &entry->absent)) return false;
             continue;
         }

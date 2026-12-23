@@ -37,7 +37,7 @@ static bool source_pattern_integer_key(SourceContext *ctx, AstNode *node, XrXirT
     SourceInteger literal; uint64_t bits;
     if (!source_direct_integer(ctx,node,&literal)) return false;
     if (!literal.present) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"range endpoint constant is not admitted");
-    SourceNumericRequest request={&literal,NULL,{true,type,false,false},true};XrHirLiteral checked={0};
+    SourceNumericRequest request={&literal,NULL,{true,type,false,false},true};XrXirTypedLiteral checked={0};
     if (!source_hir_literal(ctx, node, &request, &checked))
         return false;
     bits = checked.bits;
@@ -52,15 +52,15 @@ static bool source_pattern_array(SourceContext *,AstNode *,XrXirType,SourceMatch
 static bool source_pattern_field_types(SourceContext *ctx, XrXirType type, uint32_t variant,
     XrXirType **output, uint32_t *count) {
     XrXirNominalVariant v={0};const char *reason=NULL;
-    XrXirStatus status=xr_hir_nominal_variant(&ctx->types,type,variant,ctx->request,&v,&reason);
+    XrXirStatus status=xr_xir_typed_nominal_variant(&ctx->types,type,variant,ctx->request,&v,&reason);
     if(!source_hir_nominal_status(ctx,NULL,status,reason))return false;
     *count=v.field_count; *output=NULL;
     if (!*count) return true;
     XrXirType *types=source_alloc(ctx,*count,sizeof(*types));
     if (!types) return false;
-    XrHirNominalPool pool=source_hir_nominal_pool(ctx);
+    XrXirTypedNominalPool pool=source_hir_nominal_pool(ctx);
     for(uint32_t i=0;i<*count;++i) {
-        status=xr_hir_nominal_field_type(&pool,type,v.field_begin+i,&types[i],&reason);
+        status=xr_xir_typed_nominal_field_type(&pool,type,v.field_begin+i,&types[i],&reason);
         if(!source_hir_nominal_status(ctx,NULL,status,reason))return false;
     }
     *output=types; return true;
@@ -136,7 +136,7 @@ static bool source_match_pattern(SourceContext *ctx, AstNode *node, XrXirType ty
         if (atom->type==AST_LITERAL_INT) {
             SourceInteger integer;
             if (!source_direct_integer(ctx,path,&integer) || !integer.present) return false;
-            SourceNumericRequest request={&integer,NULL,{true,type,false,false},true};XrHirLiteral checked={0};
+            SourceNumericRequest request={&integer,NULL,{true,type,false,false},true};XrXirTypedLiteral checked={0};
             if (!source_hir_literal(ctx, path, &request, &checked))
                 return false;
             bits = checked.bits;
@@ -147,7 +147,7 @@ static bool source_match_pattern(SourceContext *ctx, AstNode *node, XrXirType ty
         } else if (atom->type==AST_LITERAL_FLOAT) {
             SourceDecimal decimal;
             if (!source_direct_decimal(ctx,path,&decimal) || !decimal.node) return false;
-            SourceNumericRequest request={NULL,&decimal,{true,type,false,false},true};XrHirLiteral checked={0};
+            SourceNumericRequest request={NULL,&decimal,{true,type,false,false},true};XrXirTypedLiteral checked={0};
             if (!source_hir_literal(ctx, path, &request, &checked))
                 return false;
             bits = checked.bits;

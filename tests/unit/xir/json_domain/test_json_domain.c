@@ -18,8 +18,8 @@
 #include "xir/xxir_library_catalog.h"
 #include "base/xsha256.h"
 #include "xir/xxir_value.h"
-#include "hir/xhir_literal.h"
-#include "hir/xhir_conversion.h"
+#include "xir/xxir_typed_literal.h"
+#include "xir/xxir_typed_conversion.h"
 #include "toolchain/xcompiler_session.h"
 #include "base/xmalloc.h"
 #include <stdio.h>
@@ -275,10 +275,10 @@ static void canonical(void) {
     nodes[0].element=XR_XIR_I64;CHECK(!xr_xir_json_array_type(&types,array));nodes[0].element=XR_XIR_JSON_VALUE;
     nodes[0].flags=1;CHECK(!xr_xir_json_array_type(&types,array));nodes[0].flags=0;
     XrXirValue forged={XR_XIR_JSON_VALUE,0,0};CHECK(!xr_xir_value_valid(&forged));
-    XrXirInstruction null={0};const char *reason=NULL;XrHirConversionOrigin origin={.node_id=1};
-    CHECK(xr_hir_json_null_check(origin,true,XR_XIR_JSON_VALUE,NULL,&null,&reason)==XR_XIR_OK && null.op==XR_XIR_JSON_NULL);
+    XrXirInstruction null={0};const char *reason=NULL;XrXirTypedConversionOrigin origin={.node_id=1};
+    CHECK(xr_xir_typed_json_null_check(origin,true,XR_XIR_JSON_VALUE,NULL,&null,&reason)==XR_XIR_OK && null.op==XR_XIR_JSON_NULL);
     null=(XrXirInstruction){.op=XR_XIR_INVALID};
-    CHECK(xr_hir_json_null_check(origin,true,XR_XIR_UNIT,NULL,&null,&reason)==XR_XIR_BAD_TYPE && null.op==XR_XIR_INVALID);
+    CHECK(xr_xir_typed_json_null_check(origin,true,XR_XIR_UNIT,NULL,&null,&reason)==XR_XIR_BAD_TYPE && null.op==XR_XIR_INVALID);
 }
 
 static void owned_tags(void) {

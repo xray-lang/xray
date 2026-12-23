@@ -159,13 +159,13 @@ static bool source_json_decode_fields(SourceContext *ctx, AstNode *node, SourceJ
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON class lost its constructor plan");
     if (class_plan && !deferred)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON class decoding requires a staged field without a declaration default");
-    XrHirNominalShape shape = {0};
-    XrHirNominalInfo info = {0};
+    XrXirTypedNominalShape shape = {0};
+    XrXirTypedNominalInfo info = {0};
     SourceValue expected;
     if (!source_hir_nominal_shape(ctx, node, type, &shape, &info) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,
             .immediate=info.count}, &expected)) return false;
-    const XrHirNominalDefaults defaults = source_hir_nominal_defaults(ctx, info.declaration);
+    const XrXirTypedNominalDefaults defaults = source_hir_nominal_defaults(ctx, info.declaration);
     if (ctx->diagnostic.status != XR_XIR_OK) return false;
     if (defaults.count != info.count || (info.count && !defaults.fields))
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record lost its field defaults");
@@ -174,7 +174,7 @@ static bool source_json_decode_fields(SourceContext *ctx, AstNode *node, SourceJ
         source_alloc(ctx, info.count, sizeof(*children)) : NULL;
     if (info.count && (!fields || (deferred && !children))) return false;
     for (uint32_t i = 0; i < info.count; ++i) {
-        XrHirNominalField field;
+        XrXirTypedNominalField field;
         XrXirConstantKey name;
         SourceValue key, present;
         if (!source_request_poll(ctx, node) || !source_hir_nominal_field(ctx, node, shape, i, &field) ||
@@ -291,7 +291,7 @@ static bool source_json_decode_array(SourceContext *ctx, AstNode *node, SourceJs
     XrXirType type, XrXirType element, SourceValue input, unsigned depth, SourceValue *output) {
     XrXirType cell;
     SourceValue values, seed, store, place, zero, length;
-    XrHirCollectionInput literal = {.kind=XR_HIR_COLLECTION_ARRAY,.expected=type,.has_expected=true};
+    XrXirTypedCollectionInput literal = {.kind=XR_XIR_TYPED_COLLECTION_ARRAY,.expected=type,.has_expected=true};
     SourceCounter counter;
     if (!source_json_decode_array_input(ctx, decode, input, &values) || !source_cell_type(ctx, type, &cell) ||
         !source_collection_construct(ctx, node, &literal, type, NULL, 0, 0, &seed) ||
@@ -409,7 +409,7 @@ static bool source_json_decode_scalar_map(SourceContext *ctx, AstNode *node, Sou
         !source_array_element_type(ctx, element, &array) ||
         !source_cell_type(ctx, array, &cell)) return false;
 
-    XrHirCollectionInput literal = {.kind=XR_HIR_COLLECTION_ARRAY,.expected=array,.has_expected=true};
+    XrXirTypedCollectionInput literal = {.kind=XR_XIR_TYPED_COLLECTION_ARRAY,.expected=array,.has_expected=true};
     if (!source_collection_construct(ctx, node, &literal, array, NULL, 0, 0, &seed) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_NEW,.type=cell,.args={seed.id}}, &store) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_PLACE,.type=array,.args={store.id}}, &place) ||

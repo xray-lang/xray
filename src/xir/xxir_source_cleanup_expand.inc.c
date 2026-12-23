@@ -534,11 +534,11 @@ static bool source_cleanup_unwind(SourceCleanupExpansion *x, SourceCleanupCopy *
             /* Every tree ends here, whichever scope its cleanups are part of,
              * so the block belongs to the scope of the whole body. */
             SourceInstructionRecipe *end = &body->recipes[body->count - 1];
-            XrHirBodyScope parent = {0};
-            XrHirBodyOrigin origin;
+            XrXirTypedBodyScope parent = {0};
+            XrXirTypedBodyOrigin origin;
             uint32_t scope = from->scope;
             while (scope & SOURCE_NAME_COPY) scope = body->scope_copies[scope & ~SOURCE_NAME_COPY].original;
-            while (xr_hir_body_scope_origin(ctx->typed_body, scope, &parent, &origin) && parent.owner)
+            while (xr_xir_typed_body_scope_origin(ctx->typed_body, scope, &parent, &origin) && parent.owner)
                 scope = parent.index;
             end->lexical_scope = scope;
             end->debug.environment = 0;

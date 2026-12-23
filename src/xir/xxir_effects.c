@@ -28,7 +28,7 @@
 #include "xxir_operand_roles.h"
 #include "xxir_cell_provenance_internal.h"
 #include "../base/xmalloc.h"
-#include "../hir/xhir_escape.h"
+#include "xxir_escape.h"
 #include <stdatomic.h>
 
 /* Private execution contexts share the existing equation-ID bound. Repeated

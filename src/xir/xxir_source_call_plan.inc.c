@@ -82,7 +82,7 @@ typedef struct SourceCallDisplayBinding {
 /* The private editor reads the root only after the other explicit arguments. */
 typedef struct SourceMemberPlace {
     SourceValue place;
-    XrHirBodyPlace typed;
+    XrXirTypedBodyPlace typed;
     XrXirType type;
     uint32_t field;
     bool constructor;
@@ -111,8 +111,8 @@ typedef struct SourceCallPlan {
     uint32_t parameter_offset, value_offset, default_owner;
     const uint32_t *parameter_kinds;
     const SourceExpectedType *argument_contexts;
-    XrHirSignatureInput declaration;
-    XrHirBodySignature signature;
+    XrXirTypedSignatureInput declaration;
+    XrXirTypedBodySignature signature;
     uint32_t rest_count, rest_array;
     XrXirType rest_element;
     bool fixed_arguments;
@@ -120,7 +120,7 @@ typedef struct SourceCallPlan {
     SourceExpectedType json_input;
     SourceJsonEditRoot *json_edit_root;
     SourceValue *ordered_values;
-    XrHirCallBinding binding;
+    XrXirTypedCallBinding binding;
     /* Synchronous borrow of the active argument worker, never published. */
     const SourceCallSyntax *display_syntax;
     const uint32_t *display_argument_formals;
@@ -152,41 +152,41 @@ static bool source_call_caller_parameters(const SourceCallPlan *plan) {
 }
 static bool source_hir_call_prepare(SourceContext *ctx,AstNode *node,SourceCallPlan *plan,uint32_t count) {
     if(plan->signature.owner) {
-        if (xr_hir_body_call_binding(ctx->typed_body,plan->signature,&plan->binding)) plan->named_arguments=true;
-        (void)xr_hir_body_call_default_owner(ctx->typed_body,plan->signature,&plan->default_owner);
+        if (xr_xir_typed_body_call_binding(ctx->typed_body,plan->signature,&plan->binding)) plan->named_arguments=true;
+        (void)xr_xir_typed_body_call_default_owner(ctx->typed_body,plan->signature,&plan->default_owner);
         return true;
     }
-    XrHirSignatureInput declaration=plan->declaration;
+    XrXirTypedSignatureInput declaration=plan->declaration;
     if(!source_hir_current_scope(ctx,&declaration.scope))return false;
-    declaration.types=&ctx->types;declaration.origin=source_hir_origin(ctx,node,0);declaration.family=(XrHirCallFamily)plan->family;
+    declaration.types=&ctx->types;declaration.origin=source_hir_origin(ctx,node,0);declaration.family=(XrXirTypedCallFamily)plan->family;
     declaration.count=plan->family==SOURCE_CALL_VARIADIC_READ?1:count;
     declaration.receiver_count=plan->value_offset;declaration.parameter_offset=plan->parameter_offset;declaration.native_parameters=plan->function_parameters;
-    const char *reason=NULL;XrXirStatus status=xr_hir_body_signature(ctx->typed_body,&declaration,ctx->request,&plan->signature,&reason);
-    if(status==XR_XIR_OK)(void)xr_hir_body_call_default_owner(ctx->typed_body,plan->signature,&plan->default_owner);
+    const char *reason=NULL;XrXirStatus status=xr_xir_typed_body_signature(ctx->typed_body,&declaration,ctx->request,&plan->signature,&reason);
+    if(status==XR_XIR_OK)(void)xr_xir_typed_body_call_default_owner(ctx->typed_body,plan->signature,&plan->default_owner);
     return status==XR_XIR_OK||source_fail(ctx,node,status,reason?reason:"call signature has no declaration owner");
 }
 static bool source_hir_call_use(SourceContext *ctx,AstNode *node,const SourceCallPlan *plan,
-    XrHirCallUseInput input,SourceValue *value,XrHirBodyAction *output) {
+    XrXirTypedCallUseInput input,SourceValue *value,XrXirTypedBodyAction *output) {
     if(!source_hir_current_scope(ctx,&input.scope))return false;
     input.types=&ctx->types;input.origin=source_hir_origin(ctx,node,0);
     if(value){input.type=value->type;input.value=value->id;}
     const char *reason=NULL;input.reason=&reason;
-    XrHirBodyUse use={0};XrHirBodyAction action;
-    XrXirStatus status=xr_hir_body_call_argument(ctx->typed_body,plan->signature,&input,ctx->request,&use,&action);
+    XrXirTypedBodyUse use={0};XrXirTypedBodyAction action;
+    XrXirStatus status=xr_xir_typed_body_call_argument(ctx->typed_body,plan->signature,&input,ctx->request,&use,&action);
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,reason?reason:input.failure?input.failure:"call argument has no typed owner");
     if(output)*output=action;
-    if(input.kind==XR_HIR_CALL_PLAN)return true;
+    if(input.kind==XR_XIR_TYPED_CALL_PLAN)return true;
     if(value)value->type=action.target;
-    if(!source_hir_binding_emitted(ctx,&(XrHirBindingAction){.use=use},value,ctx->bodies[ctx->function].count))return false;
+    if(!source_hir_binding_emitted(ctx,&(XrXirTypedBindingAction){.use=use},value,ctx->bodies[ctx->function].count))return false;
     ctx->bodies[ctx->function].typed_projections->defaulted=input.defaulted;return true;
 }
 #include "xxir_source_call_binding.inc.c"
 static bool source_default_binding_get(SourceContext *,AstNode *,uint32_t,uint32_t,const XrXirDefaultBinding **);
 static bool source_hir_default_input(SourceContext *ctx,AstNode *node,uint32_t function,uint32_t formal,
-    SourceValue value,XrHirCallUseInput *input) {
+    SourceValue value,XrXirTypedCallUseInput *input) {
     const XrXirDefaultBinding *binding=NULL;
     if(!source_default_binding_get(ctx,node,function,formal,&binding))return false;
-    XrHirBodyProjection producer={0};
+    XrXirTypedBodyProjection producer={0};
     if(!binding||!source_hir_default_projection(ctx,value,&producer))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"default argument has no actual producer");
     if(producer.default_owner!=function||producer.default_parameter!=formal)
@@ -199,12 +199,12 @@ static bool source_call_display_complete(SourceContext *,AstNode *,SourceCallPla
 static bool source_hir_call_commit(SourceContext *ctx,AstNode *node,SourceCallPlan *plan,
     SourceValue *values,uint32_t count,uint32_t supplied) {
     uint32_t default_offset=0,target=0;
-    if(plan->declaration.declaration_binding.owner&&!xr_hir_body_binding_function_info(ctx->typed_body,
+    if(plan->declaration.declaration_binding.owner&&!xr_xir_typed_body_binding_function_info(ctx->typed_body,
         plan->declaration.declaration_binding,&target,&default_offset))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"call default declaration binding is missing");
     for(uint32_t p=0;p<count;++p) {
         bool requirement=plan->family==SOURCE_CALL_REQUIREMENT;
-        XrHirCallUseInput input={.kind=XR_HIR_CALL_FINAL,.formal=requirement?(p?p-1:UINT32_MAX):p,
+        XrXirTypedCallUseInput input={.kind=XR_XIR_TYPED_CALL_FINAL,.formal=requirement?(p?p-1:UINT32_MAX):p,
             .argument=requirement?(p?p-1:UINT32_MAX):p<plan->parameter_offset?UINT32_MAX:p-plan->parameter_offset};
         if(!requirement||p) {
             uint32_t formal=requirement?p-1:p;
@@ -225,22 +225,22 @@ static bool source_hir_call_commit(SourceContext *ctx,AstNode *node,SourceCallPl
     }
     return source_call_display_complete(ctx,node,plan);
 }
-static bool source_hir_call_group(SourceContext *ctx,XrHirBodySignature signature,XrXirInstruction instruction,
+static bool source_hir_call_group(SourceContext *ctx,XrXirTypedBodySignature signature,XrXirInstruction instruction,
     const SourceValue *arguments,SourceValue *value) {
-    XrHirBodyUse use={0};XrHirBodyAction action;
+    XrXirTypedBodyUse use={0};XrXirTypedBodyAction action;
     if(xr_xir_op_is_scoped_spawn(instruction.op)) {
         if(!arguments)return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"scoped spawn lost its actual group operand");
-        XrXirStatus bound=xr_hir_body_call_scope(ctx->typed_body,signature,
-            (XrHirScopeArgument){arguments[0].type,arguments[0].id},ctx->request);
+        XrXirStatus bound=xr_xir_typed_body_call_scope(ctx->typed_body,signature,
+            (XrXirTypedScopeArgument){arguments[0].type,arguments[0].id},ctx->request);
         if(bound!=XR_XIR_OK)return source_fail(ctx,NULL,bound,"scoped spawn has no typed lexical group use");
     }
-    XrXirStatus status=xr_hir_body_call_finish(ctx->typed_body,signature,&instruction,ctx->request,&use,&action);
+    XrXirStatus status=xr_xir_typed_body_call_finish(ctx->typed_body,signature,&instruction,ctx->request,&use,&action);
     if(status!=XR_XIR_OK)return source_fail(ctx,NULL,status,"call emission has no complete actual/formal owner");
     instruction.op=action.operation;instruction.type=action.target;
     SourceFunction *body=&ctx->bodies[ctx->function];uint32_t before=body->count;
     uint32_t block=body->block_count?body->current_block.identity:0;
     if(!source_recipe_group(ctx,instruction,arguments,action.argument_count,value)||
-        !source_hir_binding_emitted(ctx,&(XrHirBindingAction){.use=use},value,before))return false;
+        !source_hir_binding_emitted(ctx,&(XrXirTypedBindingAction){.use=use},value,before))return false;
     body->typed_projections->recipe=ctx->functions[ctx->function].parameter_count+before;
     body->typed_projections->block=block;
     if((instruction.op==XR_XIR_GENERATOR_NEW || instruction.op==XR_XIR_CALL) && instruction.immediate>=0 &&
@@ -250,8 +250,8 @@ static bool source_hir_call_group(SourceContext *ctx,XrHirBodySignature signatur
     return true;
 }
 static bool source_hir_call_native_finish(SourceContext *ctx,const SourceCallPlan *plan) {
-    XrHirBodyUse use={0};XrHirBodyAction action;
-    XrXirStatus status=xr_hir_body_call_finish(ctx->typed_body,plan->signature,
+    XrXirTypedBodyUse use={0};XrXirTypedBodyAction action;
+    XrXirStatus status=xr_xir_typed_body_call_finish(ctx->typed_body,plan->signature,
         &(XrXirInstruction){XR_XIR_INVALID,XR_XIR_UNIT,{0},{0},0,{0}},ctx->request,&use,&action);
     return status==XR_XIR_OK||source_fail(ctx,NULL,status,"native call arguments have no complete typed owner");
 }
@@ -329,8 +329,8 @@ static bool source_call_collect_arguments(SourceContext *ctx,const SourceCallPla
     for (uint32_t a=0;ok && a<(uint32_t)call->arg_count;++a) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) {ok=false;break;}
         uint32_t parameter=source_call_argument_parameter(plan,a);
-        XrHirBodyAction parameter_action={0};
-        if(!source_call_rest_argument(plan,a)&&!source_hir_call_use(ctx,NULL,plan,(XrHirCallUseInput){.kind=XR_HIR_CALL_PLAN,.formal=parameter},NULL,&parameter_action)){ok=false;break;}
+        XrXirTypedBodyAction parameter_action={0};
+        if(!source_call_rest_argument(plan,a)&&!source_hir_call_use(ctx,NULL,plan,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_PLAN,.formal=parameter},NULL,&parameter_action)){ok=false;break;}
         references[a]=parameter_action.reference;
         arguments[a].value=NULL;
         if (plan->json_edit_root && parameter == 0) {
@@ -394,16 +394,16 @@ static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
     AstNode *access_site=references[a]?source_call_argument_syntax(call,a):node;
     const char *access_failure=references[a]?"a ref parameter requires a ref argument":requirement?
         "interface method arguments must use their declared modes":"direct call arguments must use the declared READ contract";
-    XrHirBodyAction access={0};
+    XrXirTypedBodyAction access={0};
     if(source_call_rest_argument(plan,a) && source_call_argument_access(call,a)!=XR_CALL_ARG_PLAIN)
         return source_fail(ctx,access_site,XR_XIR_BAD_TYPE,"rest arguments require READ values");
-    if(!source_call_rest_argument(plan,a)&&!source_hir_call_use(ctx,access_site,plan,(XrHirCallUseInput){.kind=XR_HIR_CALL_ACCESS,
+    if(!source_call_rest_argument(plan,a)&&!source_hir_call_use(ctx,access_site,plan,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_ACCESS,
         .formal=parameter,.argument=a,.access=source_call_argument_access(call,a),.failure=access_failure},NULL,&access))return false;
     if (references[a]) {
         SourceValue *reference=&plan->values[a+plan->value_offset];
         if (!source_reference_argument_syntax(ctx,a,references,arguments[a].reference,call,reference)) return false;
         if (inferred && !source_call_observe(ctx,node,state,formal,reference->type,requirement)) return false;
-        return source_hir_call_use(ctx,source_call_argument_syntax(call,a),plan,(XrHirCallUseInput){.kind=XR_HIR_CALL_VALUE,
+        return source_hir_call_use(ctx,source_call_argument_syntax(call,a),plan,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_VALUE,
             .formal=parameter,.argument=a,.failure="indirect argument type mismatch"},reference,NULL);
     }
     if (plan->json_edit_root && parameter == 0) {
@@ -476,14 +476,14 @@ static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
             return source_fail(ctx, argument->syntax, XR_XIR_BAD_TYPE, "JSON path requires a JSON.Value or JSON.Object root");
         if (!source_json_carrier(ctx, argument->syntax, value)) return false;
     }
-    XrHirBodyAction consuming={0};
+    XrXirTypedBodyAction consuming={0};
     if(!source_call_rest_argument(plan,a)&&!source_hir_call_use(ctx,node,plan,
-        (XrHirCallUseInput){.kind=XR_HIR_CALL_PLAN,.formal=parameter},NULL,&consuming))return false;
+        (XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_PLAN,.formal=parameter},NULL,&consuming))return false;
     if(consuming.consuming&&source_call_argument_access(call,a)==XR_CALL_ARG_PLAIN&&
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_COPY,value->type,{value->id},{0},0,{0}},value))return false;
     if (inferred && !argument->conversion_ready &&
         !source_call_observe(ctx,node,state,formal,value->type,requirement)) return false;
-    return source_call_rest_argument(plan,a) || source_hir_call_use(ctx,node,plan,(XrHirCallUseInput){.kind=XR_HIR_CALL_VALUE,
+    return source_call_rest_argument(plan,a) || source_hir_call_use(ctx,node,plan,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_VALUE,
         .formal=parameter,.argument=a,.failure="indirect argument type mismatch"},value,NULL);
 }
 static XrXirStatus source_inference_union(void *owner,const XrXirType *members,uint32_t count,XrXirType *output) {
@@ -606,7 +606,7 @@ static bool source_call_plan_arguments(SourceContext *ctx, AstNode *node,
         SourceValue *root_value = &plan->values[root->argument];
         if (!source_json_edit_read(ctx, root, root_value) ||
             !source_json_carrier(ctx, root->syntax, root_value) ||
-            !source_hir_call_use(ctx, root->syntax, plan, (XrHirCallUseInput){.kind=XR_HIR_CALL_VALUE,
+            !source_hir_call_use(ctx, root->syntax, plan, (XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_VALUE,
                 .formal=0,.argument=root->argument}, root_value, NULL)) goto done;
     }
     if (inferred) {
@@ -639,7 +639,7 @@ typedef struct SourceCallConversions {
 static bool source_call_conversions(SourceContext *ctx, AstNode *node, const SourceCallConversions *request) {
     if (!request->count) return true;
     uint32_t first=request->count;
-    XrHirConversion *recipes=NULL;
+    XrXirTypedConversion *recipes=NULL;
     bool ok=false;
     for (uint32_t p=0;p<request->count;++p) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
@@ -652,16 +652,16 @@ static bool source_call_conversions(SourceContext *ctx, AstNode *node, const Sou
         if (binding) {
             if (recipes) {
                 XrXirType actual = request->values[p+request->value_offset].type;
-                recipes[p-first] = (XrHirConversion){.source=actual,.target=actual,.declared_bound=actual};
+                recipes[p-first] = (XrXirTypedConversion){.source=actual,.target=actual,.declared_bound=actual};
             }
             continue;
         }
-        XrHirConversion recipe;
+        XrXirTypedConversion recipe;
         bool generic_value=!request->fixed_generic_values && request->family==SOURCE_CALL_FUNCTION &&
             xir_effect_parameter_identity(request->formals[p],XR_XIR_EFFECT_PARAMETER_FIXED);
         if (!source_conversion_plan_bound(ctx,node,request->values[p+request->value_offset].type,
             (SourceExpectedType){true,expected, false, false},generic_value,&recipe)) goto done;
-        if (!recipes && recipe.kind!=XR_HIR_CONVERSION_IDENTITY) {
+        if (!recipes && recipe.kind!=XR_XIR_TYPED_CONVERSION_IDENTITY) {
             recipes=source_scratch(ctx,request->count-p,sizeof(*recipes),true);
             if (!recipes) goto done;
             first=p;

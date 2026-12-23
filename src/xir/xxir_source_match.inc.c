@@ -66,7 +66,7 @@ static bool source_match_prepare(SourceContext *ctx, SourceExpressionPlan *plan)
     prepared->values=source_recipe_storage(ctx,prepared->count,sizeof(*prepared->values));
     if (!prepared->guards || !prepared->values) return false;
     SourceName *saved=ctx->locals,*scope=ctx->scope;bool ready=true;XrXirType result=XR_XIR_UNIT;
-    XrHirBodyScope typed_scope=ctx->bodies[ctx->function].typed_scope;
+    XrXirTypedBodyScope typed_scope=ctx->bodies[ctx->function].typed_scope;
     for (uint32_t i=0;i<prepared->count;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         ctx->locals=saved;ctx->scope=saved;ctx->bodies[ctx->function].typed_scope=prepared->arms[i].typed_scope;
@@ -102,16 +102,16 @@ static bool source_match_prepare(SourceContext *ctx, SourceExpressionPlan *plan)
 }
 static bool source_match_bind(SourceContext *ctx, SourceName *symbol, SourceValue value) {
     if(!symbol)return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"pattern binding type is inconsistent");
-    XrHirBodyBinding declaration={0};if(!source_hir_binding_receive(ctx,symbol,&declaration))return false;
+    XrXirTypedBodyBinding declaration={0};if(!source_hir_binding_receive(ctx,symbol,&declaration))return false;
     SourceName *binding=source_alloc(ctx,1,sizeof(*binding));if(!binding)return false;
     *binding=*symbol;binding->next=ctx->locals;
-    XrXirStatus status=xr_hir_body_binding_instance(ctx->typed_body,declaration,ctx->bodies[ctx->function].typed_scope,
+    XrXirStatus status=xr_xir_typed_body_binding_instance(ctx->typed_body,declaration,ctx->bodies[ctx->function].typed_scope,
         ctx->request,&binding->typed_binding);
     if(status!=XR_XIR_OK)return source_fail(ctx,NULL,status,"pattern binding has no actual declaration instance");
-    XrHirBindingUseInput input={.types=&ctx->types,.scope=ctx->bodies[ctx->function].typed_scope,.origin=source_hir_origin(ctx,symbol->node,symbol->declaration),
-        .kind=XR_HIR_BINDING_INITIALIZE,.value=value.type,.value_id=value.id,.type_failure="pattern binding type is inconsistent"};
-    XrHirBindingAction action;const char *reason=NULL;
-    status=xr_hir_body_binding_use(ctx->typed_body,binding->typed_binding,&input,ctx->request,&action,&reason);
+    XrXirTypedBindingUseInput input={.types=&ctx->types,.scope=ctx->bodies[ctx->function].typed_scope,.origin=source_hir_origin(ctx,symbol->node,symbol->declaration),
+        .kind=XR_XIR_TYPED_BINDING_INITIALIZE,.value=value.type,.value_id=value.id,.type_failure="pattern binding type is inconsistent"};
+    XrXirTypedBindingAction action;const char *reason=NULL;
+    status=xr_xir_typed_body_binding_use(ctx->typed_body,binding->typed_binding,&input,ctx->request,&action,&reason);
     if(status!=XR_XIR_OK)return source_fail(ctx,NULL,status,reason?reason:"pattern binding type is inconsistent");
     if(!source_hir_binding_emitted(ctx,&action,&value,ctx->bodies[ctx->function].count))return false;
     binding->kind=value.type==XR_XIR_UNIT ? SOURCE_UNIT_LOCAL : SOURCE_LOCAL;
@@ -243,7 +243,7 @@ static bool source_match(SourceContext *ctx, AstNode *node, SourceExpectedType e
     if (!inputs || !jumps) return false;
     SourceFunction *body=&ctx->bodies[ctx->function];
     SourceName *saved=ctx->locals,*scope=ctx->scope; XrXirType result=XR_XIR_UNIT;
-    XrHirBodyScope typed_scope=body->typed_scope; uint32_t entry=body->frontier;
+    XrXirTypedBodyScope typed_scope=body->typed_scope; uint32_t entry=body->frontier;
     if (!body->block_count && !begin_block(ctx)) return false;
     uint32_t continuing=0;
     for (uint32_t i=0;i<count;++i) {

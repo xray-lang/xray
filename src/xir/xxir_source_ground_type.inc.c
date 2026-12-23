@@ -40,7 +40,7 @@ static bool source_ground_read_type(SourceContext *ctx, AstNode *node, uint32_t 
         if (!source_ground_read_type(ctx, node->as.unary.operand, depth+1, output, &claims)) return false;
         /* Flow narrowing already removed any layers this read can claim. */
         if (claims) --claims;
-        else if (output->present) output->type = xr_hir_nullable_force_hint(&ctx->types, output->type);
+        else if (output->present) output->type = xr_xir_typed_nullable_force_hint(&ctx->types, output->type);
         if (read_claims) *read_claims = claims;
         return true;
     }
@@ -106,11 +106,11 @@ static bool source_ground_read_type(SourceContext *ctx, AstNode *node, uint32_t 
     if (node->type==AST_INDEX_GET) {
         SourceExpectedType receiver;
         if (!source_ground_type(ctx,node->as.index_get.array,depth+1,&receiver)) return false;
-        if (receiver.present && xr_hir_tuple_kind(&ctx->types,receiver.type)!=XR_HIR_TUPLE_OTHER) {
+        if (receiver.present && xr_xir_typed_tuple_kind(&ctx->types,receiver.type)!=XR_XIR_TYPED_TUPLE_OTHER) {
             uint32_t field=0;
             if (!source_tuple_subscript(ctx,node->as.index_get.index,receiver.type,&field)) return false;
             XrXirType type=XR_XIR_UNIT;const char *reason=NULL;
-            XrXirStatus status=xr_hir_tuple_field_type(&ctx->types,receiver.type,field,ctx->request,&type,&reason);
+            XrXirStatus status=xr_xir_typed_tuple_field_type(&ctx->types,receiver.type,field,ctx->request,&type,&reason);
             if(status!=XR_XIR_OK)return source_fail(ctx,node->as.index_get.index,status,reason?reason:"Tuple field type is invalid");
             *output=(SourceExpectedType){true,type,false,false};return true;
         }

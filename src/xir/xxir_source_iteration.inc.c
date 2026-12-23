@@ -28,7 +28,7 @@ static bool source_for_in_body(SourceContext *ctx, AstNode *node,
     SourceValue index, SourceValue element) {
     ForInStmtNode *loop = &node->as.for_in_stmt;
     SourceName *saved = ctx->locals, *scope = ctx->scope;
-    XrHirBodyScope typed_scope={0};if(!source_hir_scope_enter(ctx,node,&typed_scope))return false;
+    XrXirTypedBodyScope typed_scope={0};if(!source_hir_scope_enter(ctx,node,&typed_scope))return false;
     ctx->scope = saved;
     bool ok = source_iteration_binding(ctx,node,loop->item_name,loop->is_keyvalue ? index : element) &&
         (!loop->is_keyvalue || source_iteration_binding(ctx,node,loop->value_name,element)) &&

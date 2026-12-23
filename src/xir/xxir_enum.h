@@ -9,7 +9,7 @@
 #ifndef XXIR_ENUM_H
 #define XXIR_ENUM_H
 #include "xxir_value.h"
-#include "xxir_declarations.h"
+#include "../types/xty_declarations.h"
 /* Trusted callers must hold checked declaration and variant authority. */
 XR_FUNC XrXirValueStatus xr_xir_enum_new(XrXirType type, uint32_t variant,
     const XrXirValue *fields, uint32_t count, XrXirValueAdmission *admission, XrXirValue *output);

@@ -38,7 +38,7 @@ static bool source_unsafe_expression(SourceContext *ctx,AstNode *node,
     if (ctx->depth>=128 || ctx->bodies[ctx->function].unsafe_depth==UINT32_MAX)
         return source_fail(ctx,node,XR_XIR_BUDGET,"unsafe expression depth exhausted");
     uint32_t function=ctx->function,frontier=ctx->bodies[function].frontier;
-    SourceName *locals=ctx->locals,*scope=ctx->scope;XrHirBodyScope typed={0};
+    SourceName *locals=ctx->locals,*scope=ctx->scope;XrXirTypedBodyScope typed={0};
     if (!source_hir_scope_enter(ctx,block,&typed)) return false;
     ctx->scope=locals;++ctx->depth;++ctx->bodies[function].lexical_depth;
     ++ctx->bodies[function].unsafe_depth;

@@ -105,9 +105,9 @@ typedef struct SourceContext {
     AstNode *integer_site;
     XrXirType integer_site_type;
     const XrNativePackagePlan *native_package; /* Borrowed for this project file check. */
-    XrHirEscapeBuilder *escape_builder; /* Synchronous single-inventory lifetime observer. */
+    XrXirEscapeBuilder *escape_builder; /* Synchronous single-inventory lifetime observer. */
     XrXirEffects *semantic_prepare; /* Private numeric owner before lifetime relocation. */
-    XrHirBody *typed_body; /* Closed before this construction replaces its type view. */
+    XrXirTypedBody *typed_body; /* Closed before this construction replaces its type view. */
     XrHirItems *items; /* Synchronous module namespace; never a persistent graph borrow. */
     XrFrontendReport *report; /* Sole transferred child failure, before this context retires. */
     XrXirLinkageKind linkage_kind;
@@ -158,7 +158,7 @@ typedef struct SourceContext {
     uint32_t type_capacity, nominal_capacity;
     uint8_t *owner_kinds; /* By type: one plus what it owns, once asked. */
     uint32_t *owner_work, owner_kind_count;
-    XrHirInterfaceView *interface_values;
+    XrXirTypedInterfaceView *interface_values;
     uint32_t interface_value_first;
     XrXirSlot *slots;
     XrXirSlotFact *slot_facts;
@@ -267,11 +267,11 @@ static void source_emission_restore(SourceContext *ctx,const SourceEmissionScope
     ctx->effect_argument=scope->argument;ctx->loop=scope->loop;ctx->type_scope=scope->types;
     ctx->returned=scope->returned;
 }
-static const XrHirInterfaceView *source_interface_value(const SourceContext *ctx,XrXirType type) {
+static const XrXirTypedInterfaceView *source_interface_value(const SourceContext *ctx,XrXirType type) {
     if(!ctx->interface_values)return NULL;
     const XrXirTypeNode *node=xr_xir_type_node(&ctx->types,type);
     if(!node || node->kind!=XR_XIR_TYPE_NOMINAL || node->nominal.declaration<ctx->interface_value_first ||
         node->nominal.declaration>=ctx->nominals.count)return NULL;
-    const XrHirInterfaceView *view=&ctx->interface_values[node->nominal.declaration-ctx->interface_value_first];
+    const XrXirTypedInterfaceView *view=&ctx->interface_values[node->nominal.declaration-ctx->interface_value_first];
     return view->type==type?view:NULL;
 }

@@ -84,7 +84,7 @@ static bool source_implementation_promises(SourceContext *ctx, uint32_t function
     const XrXirTypeNode *found = xr_xir_callable_signature(&ctx->types,signature);
     XrXirTypeNode requirement = *found;
     const char *reason = NULL;
-    XrXirStatus escape_status = xr_hir_escape_callable_match(&ctx->functions[function], 1, &requirement, &reason);
+    XrXirStatus escape_status = xr_xir_escape_callable_match(&ctx->functions[function], 1, &requirement, &reason);
     if (escape_status != XR_XIR_OK)
         return source_fail(ctx, ctx->bodies[function].node, escape_status, reason);
     if (requirement.flags & XR_XIR_CALLABLE_NO_SUSPEND)
@@ -281,7 +281,7 @@ static bool source_implementations_bind(SourceContext *ctx) {
             base = find_name(ctx, ctx->nominal_methods[parent - 1], ctx->functions[f].name);
         if (!base) continue;
         const char *reason = NULL;
-        status = xr_hir_escape_function_match(&ctx->functions[f], &ctx->functions[base->index], &reason);
+        status = xr_xir_escape_function_match(&ctx->functions[f], &ctx->functions[base->index], &reason);
         if (status != XR_XIR_OK) return source_fail(ctx, ctx->bodies[f].node, status, reason);
         if ((identity->promises ^ ctx->identities[base->index].promises) & XR_XIR_FUNCTION_UNSAFE)
             return source_unsafe_fail(ctx, ctx->bodies[f].node, f,

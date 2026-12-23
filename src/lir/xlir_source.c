@@ -21,7 +21,7 @@
 #include "shared/xr_string_core.h"
 #include "toolchain/xcompiler_session.h"
 #include "xir/xxir_builtin_stdlib.h"
-#include "xir/xxir_declarations.h"
+#include "types/xty_declarations.h"
 #include "xir/xxir_generic.h"
 #include "xir/xxir_source_query_internal.h"
 #include "xir/xxir_specialization_bindings.h"

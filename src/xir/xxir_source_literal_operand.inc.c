@@ -151,9 +151,9 @@ static bool source_literal_hold_arms(SourceContext *ctx,SourceExpressionPlan *pl
 static bool source_literal_hold(SourceContext *ctx,SourceExpressionPlan *plan) {
     if (!plan->left) return true;
     if (plan->syntax->type==AST_TERNARY) {
-        SourceValue condition;XrHirBoolean typed;
+        SourceValue condition;XrXirTypedBoolean typed;
         if (!source_plan_complete(ctx,plan->condition,&condition) ||
-            !source_boolean_check(ctx,plan->syntax,XR_HIR_BOOLEAN_CONDITIONAL,&condition,&typed)) return false;
+            !source_boolean_check(ctx,plan->syntax,XR_XIR_TYPED_BOOLEAN_CONDITIONAL,&condition,&typed)) return false;
         return (!source_literal_reads(plan->left) && !source_literal_reads(plan->right)) ||
             source_literal_hold_arms(ctx,plan,condition);
     }

@@ -136,7 +136,7 @@ static XrXirStatus entry_cleanup_case(const XrXirArtifact *artifact, bool qualif
     XirEffectInput input = {module,artifact->construction,NULL};
     EntryCleanupPreparation prepare = {.module=module,.lifetime={.failure=
         {XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0}}};
-    XrXirStatus status = qualified ? xr_hir_escape_builder_new(&effect_context,module,NULL,NULL,
+    XrXirStatus status = qualified ? xr_xir_escape_builder_new(&effect_context,module,NULL,NULL,
         &prepare.lifetime.builder) : XR_XIR_OK;
     if (status == XR_XIR_OK && qualified) {
         XrXirRootRefiner refiner = {.context=&prepare,.observe=entry_cleanup_observe,
@@ -145,7 +145,7 @@ static XrXirStatus entry_cleanup_case(const XrXirArtifact *artifact, bool qualif
         if (status == XR_XIR_OK) CHECK(prepare.composed);
     } else if (status == XR_XIR_OK)
         status = xir_effects_infer_lifetimes_input(&effect_context,input,&effects,&diagnostic);
-    xr_hir_escape_builder_free(prepare.lifetime.builder);
+    xr_xir_escape_builder_free(prepare.lifetime.builder);
     if (status == XR_XIR_OK) {
         /* The callback a cleanup runs is the one its owner bound, so the owner
          * neither waits nor throws whatever the callback's type allows. */

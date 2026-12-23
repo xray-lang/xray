@@ -47,7 +47,7 @@ static bool source_optional_chain(SourceContext *ctx,AstNode *node,SourceValue *
         if(!source_optional_receiver_check(ctx,site,current.type,&unwrap))return false;
         if(unwrap) {
             SourceValue present;
-            if(!source_nullable_value(ctx,site,(XrHirNullableInput){.role=XR_HIR_NULLABLE_UNEQUAL_NULL,
+            if(!source_nullable_value(ctx,site,(XrXirTypedNullableInput){.role=XR_XIR_TYPED_NULLABLE_UNEQUAL_NULL,
                 .source=current.type},current.id,&present))return false;
             uint32_t branch=body->count,yes=body->block_count;
             if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_BRANCH,XR_XIR_UNIT,{present.id},{0},0,{0}},NULL) ||
@@ -61,7 +61,7 @@ static bool source_optional_chain(SourceContext *ctx,AstNode *node,SourceValue *
     }
     XrXirType result=current.type;
     if(!xr_xir_type_is_nullable(&ctx->types,result) && !source_nullable_type(ctx,result,&result))return false;
-    XrHirConversion conversion;
+    XrXirTypedConversion conversion;
     if(!source_conversion_plan(ctx,node,current.type,(SourceExpectedType){true,result,false,false},&conversion) ||
         !source_conversion_emit(ctx,&conversion,&current))return false;
     if(!branch_count){*value=current;return true;}
@@ -70,7 +70,7 @@ static bool source_optional_chain(SourceContext *ctx,AstNode *node,SourceValue *
     uint32_t absent=body->block_count;
     if(!begin_block(ctx))return false;
     SourceValue missing;
-    if(!source_nullable_value(ctx,node,(XrHirNullableInput){.role=XR_HIR_NULLABLE_NULL,
+    if(!source_nullable_value(ctx,node,(XrXirTypedNullableInput){.role=XR_XIR_TYPED_NULLABLE_NULL,
         .has_expected=true,.expected=result},0,&missing))return false;
     uint32_t no_end=body->current_block.identity,no_jump=body->count;
     if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{0},0,{0}},NULL))return false;

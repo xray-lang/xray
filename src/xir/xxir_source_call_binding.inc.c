@@ -11,19 +11,19 @@
  *   values. Name matching and missing-parameter decisions belong to HIR.
  */
 static bool source_call_binding_failure(SourceContext *ctx, AstNode *node,
-    const SourceCallSyntax *call, uint32_t source, XrXirStatus status, XrHirCallBindingError error) {
-    if (error.kind == XR_HIR_CALL_BIND_OK)
+    const SourceCallSyntax *call, uint32_t source, XrXirStatus status, XrXirTypedCallBindingError error) {
+    if (error.kind == XR_XIR_TYPED_CALL_BIND_OK)
         return source_fail(ctx, node, status, "call binding has no declaration-owned parameter namespace");
     const char *message = NULL;
     switch (error.kind) {
-    case XR_HIR_CALL_BIND_INDIRECT: message = "E0327: named arguments require a direct declaration call"; break;
-    case XR_HIR_CALL_BIND_UNKNOWN: message = "E0327: unknown named argument"; break;
-    case XR_HIR_CALL_BIND_DUPLICATE: message = "E0327: parameter is supplied more than once"; break;
-    case XR_HIR_CALL_BIND_POSITIONAL_AFTER_NAMED: message = "E0327: positional argument follows a named argument"; break;
-    case XR_HIR_CALL_BIND_NAMED_REST: message = "E0327: rest arguments must be positional"; break;
-    case XR_HIR_CALL_BIND_NAMED_SPREAD: message = "E0327: a named argument supplies one value, not an argument spread"; break;
-    case XR_HIR_CALL_BIND_TOO_MANY: message = "E0327: too many call arguments"; break;
-    case XR_HIR_CALL_BIND_MISSING: message = "E0327: required parameter is not supplied"; break;
+    case XR_XIR_TYPED_CALL_BIND_INDIRECT: message = "E0327: named arguments require a direct declaration call"; break;
+    case XR_XIR_TYPED_CALL_BIND_UNKNOWN: message = "E0327: unknown named argument"; break;
+    case XR_XIR_TYPED_CALL_BIND_DUPLICATE: message = "E0327: parameter is supplied more than once"; break;
+    case XR_XIR_TYPED_CALL_BIND_POSITIONAL_AFTER_NAMED: message = "E0327: positional argument follows a named argument"; break;
+    case XR_XIR_TYPED_CALL_BIND_NAMED_REST: message = "E0327: rest arguments must be positional"; break;
+    case XR_XIR_TYPED_CALL_BIND_NAMED_SPREAD: message = "E0327: a named argument supplies one value, not an argument spread"; break;
+    case XR_XIR_TYPED_CALL_BIND_TOO_MANY: message = "E0327: too many call arguments"; break;
+    case XR_XIR_TYPED_CALL_BIND_MISSING: message = "E0327: required parameter is not supplied"; break;
     default: return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "unknown call binding failure");
     }
     AstNode site = {0};
@@ -42,8 +42,8 @@ static bool source_call_binding_failure(SourceContext *ctx, AstNode *node,
 static bool source_call_binding_begin(SourceContext *ctx, AstNode *node,
     SourceCallPlan *plan, const SourceCallSyntax *call) {
     if (!call->arg_labels) return true;
-    XrHirCallBindingError error = {0};
-    XrXirStatus status = xr_hir_body_call_bind_open(ctx->typed_body, plan->signature, ctx->request, &error);
+    XrXirTypedCallBindingError error = {0};
+    XrXirStatus status = xr_xir_typed_body_call_bind_open(ctx->typed_body, plan->signature, ctx->request, &error);
     if (status != XR_XIR_OK) {
         uint32_t first = 0;
         while (first < (uint32_t)call->arg_count && !call->arg_labels[first].name) ++first;
@@ -59,8 +59,8 @@ static bool source_call_binding_item(SourceContext *ctx, AstNode *node, SourceCa
     const char *name = call->arg_labels[source].name;
     size_t length = name ? source_text_size(ctx, name) : 0;
     if (length > UINT32_MAX) return source_fail(ctx, node, XR_XIR_OVERFLOW, "argument label is too long");
-    XrHirCallBindingError error = {0};
-    XrXirStatus status = xr_hir_body_call_bind_argument(ctx->typed_body, plan->signature,
+    XrXirTypedCallBindingError error = {0};
+    XrXirStatus status = xr_xir_typed_body_call_bind_argument(ctx->typed_body, plan->signature,
         name, (uint32_t)length, arity, spread, ctx->request, formal, &error);
     return status == XR_XIR_OK || source_call_binding_failure(ctx, node, call, source, status, error);
 }
@@ -68,8 +68,8 @@ static bool source_call_binding_item(SourceContext *ctx, AstNode *node, SourceCa
 static bool source_call_binding_complete(SourceContext *ctx, AstNode *node,
     SourceCallPlan *plan, const SourceCallSyntax *call, uint32_t count) {
     if (!plan->named_arguments) return true;
-    XrHirCallBindingError error = {0};
-    XrXirStatus status = xr_hir_body_call_bind_seal(ctx->typed_body, plan->signature,
+    XrXirTypedCallBindingError error = {0};
+    XrXirStatus status = xr_xir_typed_body_call_bind_seal(ctx->typed_body, plan->signature,
         ctx->request, &plan->binding, &error);
     if (status != XR_XIR_OK) return source_call_binding_failure(ctx, node, call, UINT32_MAX, status, error);
     if (count > UINT32_MAX - plan->value_offset)

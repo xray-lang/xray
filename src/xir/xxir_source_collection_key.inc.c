@@ -81,7 +81,7 @@ static int source_collection_write(void *opaque,const void *bytes,size_t count) 
     }
     text->used+=count;return 1;
 }
-static bool source_collection_key_text(SourceContext *ctx,XrValueFormatSink sink,const XrHirCollectionEntry *entry) {
+static bool source_collection_key_text(SourceContext *ctx,XrValueFormatSink sink,const XrXirTypedCollectionEntry *entry) {
     XrXirConstantKey key=entry->constant;
     if(key.kind==XR_XIR_KEY_STRING)return xr_literal_quote_bytes(sink,key.string.bytes,key.string.length)!=0;
     if(key.kind==XR_XIR_KEY_ENUM) {
@@ -106,7 +106,7 @@ static bool source_collection_key_text(SourceContext *ctx,XrValueFormatSink sink
     }
     return count>=0 && (size_t)count<sizeof(buffer) && xr_value_format_write(sink,buffer,(size_t)count);
 }
-static bool source_collection_duplicate(SourceContext *ctx,AstNode *node,const XrHirCollectionEntry *entries,XrHirCollectionError error) {
+static bool source_collection_duplicate(SourceContext *ctx,AstNode *node,const XrXirTypedCollectionEntry *entries,XrXirTypedCollectionError error) {
     MapLiteralNode *map=&node->as.map_literal;
     if(error.first>=(uint32_t)map->count || error.second>=(uint32_t)map->count)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"duplicate key has no source item");

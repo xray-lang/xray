@@ -46,63 +46,63 @@ static bool source_tuple_index_references(AstNode *node, void *owner) {
     return xr_ast_for_each_child(node, source_tuple_index_references, ctx);
 }
 typedef struct SourceTuplePrefix {
-    XrHirTupleContext context;
+    XrXirTypedTupleContext context;
     uint32_t offset,count;
     SourceExpressionPlan *const *plans;
 } SourceTuplePrefix;
 static bool source_tuple_prefix(SourceContext *ctx,const SourceExpectedType *fields,uint32_t count,
     SourceExpressionPlan *const *plans,SourceTuplePrefix *out) {
-    XrHirTupleExpected *received=count?source_alloc(ctx,count,sizeof(*received)):NULL;
+    XrXirTypedTupleExpected *received=count?source_alloc(ctx,count,sizeof(*received)):NULL;
     if(count&&!received)return false;
     for(uint32_t p=0;p<count;++p) {
         if(ctx->diagnostic.status!=XR_XIR_OK)return false;
-        received[p]=(XrHirTupleExpected){fields[p].type,fields[p].present,fields[p].infer_result,fields[p].inferred};
+        received[p]=(XrXirTypedTupleExpected){fields[p].type,fields[p].present,fields[p].infer_result,fields[p].inferred};
     }
-    XrHirTupleContextInput input={.types=&ctx->types,.fields=received,.count=count,.kind=XR_HIR_TUPLE_PREFIX};
-    XrHirTupleContext context={0};const char *reason=NULL;
-    XrXirStatus status=xr_hir_body_tuple_context(ctx->typed_body,&input,ctx->request,&context,&reason);
+    XrXirTypedTupleContextInput input={.types=&ctx->types,.fields=received,.count=count,.kind=XR_XIR_TYPED_TUPLE_PREFIX};
+    XrXirTypedTupleContext context={0};const char *reason=NULL;
+    XrXirStatus status=xr_xir_typed_body_tuple_context(ctx->typed_body,&input,ctx->request,&context,&reason);
     if(status!=XR_XIR_OK)return source_fail(ctx,NULL,status,reason?reason:"Tuple prefix receive failed");
     *out=(SourceTuplePrefix){context,0,count,plans};return true;
 }
 static bool source_tuple_context(SourceContext *ctx,AstNode *node,SourceExpectedType expected,
     uint32_t count,SourceTuplePrefix *out) {
-    XrHirTupleContextInput input={.types=&ctx->types,.type=expected.type,.count=count,
-        .kind=XR_HIR_TUPLE_EXACT,.from_type=true,.inferred=expected.inferred};
-    XrHirTupleContext context={0};const char *reason=NULL;
-    XrXirStatus status=xr_hir_body_tuple_context(ctx->typed_body,&input,ctx->request,&context,&reason);
+    XrXirTypedTupleContextInput input={.types=&ctx->types,.type=expected.type,.count=count,
+        .kind=XR_XIR_TYPED_TUPLE_EXACT,.from_type=true,.inferred=expected.inferred};
+    XrXirTypedTupleContext context={0};const char *reason=NULL;
+    XrXirStatus status=xr_xir_typed_body_tuple_context(ctx->typed_body,&input,ctx->request,&context,&reason);
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,status==XR_XIR_BAD_TYPE?
         "Tuple literal requires an exact ordered arity context":reason?reason:"Tuple context receive failed");
-    uint32_t size=0;if(!xr_hir_body_tuple_context_size(ctx->typed_body,context,&size))return false;
+    uint32_t size=0;if(!xr_xir_typed_body_tuple_context_size(ctx->typed_body,context,&size))return false;
     *out=(SourceTuplePrefix){context,0,size,NULL};return true;
 }
 static SourceExpectedType source_tuple_field_context(SourceContext *ctx,AstNode *node,const SourceTuplePrefix *context,uint32_t index) {
     if(!context)return (SourceExpectedType){.inferred=true};
-    XrHirTupleExpected expected={0};
-    if(index>=context->count||!xr_hir_body_tuple_expected(ctx->typed_body,context->context,context->offset+index,&expected)) {
+    XrXirTypedTupleExpected expected={0};
+    if(index>=context->count||!xr_xir_typed_body_tuple_expected(ctx->typed_body,context->context,context->offset+index,&expected)) {
         source_fail(ctx,node,XR_XIR_BAD_TYPE,"Tuple literal requires an exact ordered arity context");return (SourceExpectedType){0};
     }
     return (SourceExpectedType){expected.present,expected.type,expected.infer_result,expected.inferred};
 }
-static bool source_tuple_shape(SourceContext *ctx,AstNode *node,XrXirType type,XrHirTupleShape *shape,XrHirTupleInfo *info) {
-    const char *reason=NULL;XrXirStatus status=xr_hir_body_tuple_receive(ctx->typed_body,&ctx->types,type,ctx->request,shape,&reason);
+static bool source_tuple_shape(SourceContext *ctx,AstNode *node,XrXirType type,XrXirTypedTupleShape *shape,XrXirTypedTupleInfo *info) {
+    const char *reason=NULL;XrXirStatus status=xr_xir_typed_body_tuple_receive(ctx->typed_body,&ctx->types,type,ctx->request,shape,&reason);
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,reason?reason:"Tuple requires a statically known ordered shape");
-    return xr_hir_body_tuple_info(ctx->typed_body,*shape,info)||source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Tuple shape has no owner");
+    return xr_xir_typed_body_tuple_info(ctx->typed_body,*shape,info)||source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Tuple shape has no owner");
 }
 static bool source_tuple_construct(SourceContext *ctx,AstNode *node,XrXirType tuple,
     const SourceValue *fields,uint32_t count,const SourceTuplePrefix *context,SourceValue *value) {
-    XrHirTupleShape shape={0};XrHirTupleInfo info={0};
+    XrXirTypedTupleShape shape={0};XrXirTypedTupleInfo info={0};
     if(!source_tuple_shape(ctx,node,tuple,&shape,&info))return false;
-    XrHirTupleValue *values=count?source_alloc(ctx,count,sizeof(*values)):NULL;
+    XrXirTypedTupleValue *values=count?source_alloc(ctx,count,sizeof(*values)):NULL;
     if(count&&!values)return false;
-    for(uint32_t p=0;p<count;++p){if(ctx->diagnostic.status!=XR_XIR_OK)return false;values[p]=(XrHirTupleValue){fields[p].type,fields[p].id};}
-    XrHirBodyScope scope={0};if(!source_hir_current_scope(ctx,&scope))return false;
-    XrHirConversionContext conversion={.compile=&ctx->compile,.types=&ctx->types,.control=ctx->request,
+    for(uint32_t p=0;p<count;++p){if(ctx->diagnostic.status!=XR_XIR_OK)return false;values[p]=(XrXirTypedTupleValue){fields[p].type,fields[p].id};}
+    XrXirTypedBodyScope scope={0};if(!source_hir_current_scope(ctx,&scope))return false;
+    XrXirTypedConversionContext conversion={.compile=&ctx->compile,.types=&ctx->types,.control=ctx->request,
         .intern_owner=ctx,.intern=source_conversion_intern};
-    XrHirTupleConstructInput input={.types=&ctx->types,.scope=scope,.origin=source_hir_origin(ctx,node,0),.shape=shape,
-        .context=context?context->context:(XrHirTupleContext){0},.values=values,.conversion=&conversion,
+    XrXirTypedTupleConstructInput input={.types=&ctx->types,.scope=scope,.origin=source_hir_origin(ctx,node,0),.shape=shape,
+        .context=context?context->context:(XrXirTypedTupleContext){0},.values=values,.conversion=&conversion,
         .count=count,.context_offset=context?context->offset:0};
-    XrHirTupleAction action;const char *reason=NULL;
-    XrXirStatus status=xr_hir_body_tuple_construct(ctx->typed_body,&input,ctx->request,&action,&reason);
+    XrXirTypedTupleAction action;const char *reason=NULL;
+    XrXirStatus status=xr_xir_typed_body_tuple_construct(ctx->typed_body,&input,ctx->request,&action,&reason);
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,reason?reason:"Tuple construction receive failed");
     SourceValue *payloads=action.tuple.physical_count?source_recipe_storage(ctx,action.tuple.physical_count,sizeof(*payloads)):NULL;
     if(action.tuple.physical_count&&!payloads)return false;
@@ -110,19 +110,19 @@ static bool source_tuple_construct(SourceContext *ctx,AstNode *node,XrXirType tu
     uint32_t before=ctx->bodies[ctx->function].count;
     if(action.operation==XR_XIR_INVALID)*value=(SourceValue){.id=UINT32_MAX,.type=action.type,.place={0}};
     else if(!source_recipe_group(ctx,(XrXirInstruction){action.operation,action.type,{0},{0},0,{0}},payloads,action.tuple.physical_count,value))return false;
-    return source_hir_binding_emitted(ctx,&(XrHirBindingAction){.use=action.use},value,before);
+    return source_hir_binding_emitted(ctx,&(XrXirTypedBindingAction){.use=action.use},value,before);
 }
 static bool source_tuple_projection(SourceContext *ctx,AstNode *node,SourceValue receiver,uint32_t field,SourceValue *value) {
-    XrHirTupleShape shape={0};XrHirTupleInfo info={0};XrHirBodyScope scope={0};
+    XrXirTypedTupleShape shape={0};XrXirTypedTupleInfo info={0};XrXirTypedBodyScope scope={0};
     if(!source_tuple_shape(ctx,node,receiver.type,&shape,&info)||!source_hir_current_scope(ctx,&scope))return false;
-    XrHirTupleFieldInput input={.types=&ctx->types,.scope=scope,.origin=source_hir_origin(ctx,node,0),
+    XrXirTypedTupleFieldInput input={.types=&ctx->types,.scope=scope,.origin=source_hir_origin(ctx,node,0),
         .shape=shape,.receiver_type=receiver.type,.receiver=receiver.id,.field=field};
-    XrHirTupleAction action;const char *reason=NULL;
-    XrXirStatus status=xr_hir_body_tuple_field(ctx->typed_body,&input,ctx->request,&action,&reason);
+    XrXirTypedTupleAction action;const char *reason=NULL;
+    XrXirStatus status=xr_xir_typed_body_tuple_field(ctx->typed_body,&input,ctx->request,&action,&reason);
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,reason?reason:"Tuple projection receive failed");
     uint32_t before=ctx->bodies[ctx->function].count;
     return source_recipe_record(ctx,(XrXirInstruction){action.operation,action.type,{receiver.id,0},{0},action.field,{0}},value)&&
-        source_hir_binding_emitted(ctx,&(XrHirBindingAction){.use=action.use},value,before);
+        source_hir_binding_emitted(ctx,&(XrXirTypedBindingAction){.use=action.use},value,before);
 }
 static bool source_tuple_expanded_literal(SourceContext *ctx,AstNode *node,
     SourceExpectedType expected,SourceValue *value);
@@ -133,8 +133,8 @@ static bool source_tuple_literal(SourceContext *ctx,AstNode *node,SourceExpected
     if (!literal->count) {
         SourceTuplePrefix context={0};
         if(expected.present) {
-            XrHirTupleContextInput input={.types=&ctx->types,.type=expected.type,.count=0,.kind=XR_HIR_TUPLE_EXACT,.from_type=true};
-            XrXirStatus status=xr_hir_body_tuple_context(ctx->typed_body,&input,ctx->request,&context.context,NULL);
+            XrXirTypedTupleContextInput input={.types=&ctx->types,.type=expected.type,.count=0,.kind=XR_XIR_TYPED_TUPLE_EXACT,.from_type=true};
+            XrXirStatus status=xr_xir_typed_body_tuple_context(ctx->typed_body,&input,ctx->request,&context.context,NULL);
             if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"empty Tuple syntax denotes Unit");
         }
         return source_tuple_construct(ctx,node,XR_XIR_UNIT,NULL,0,expected.present?&context:NULL,value);
@@ -186,7 +186,7 @@ static bool source_tuple_append(SourceContext *ctx,AstNode *node,const SourceTup
     if (*count>=65536) return source_fail(ctx,node,XR_XIR_BUDGET,"Tuple expanded arity exhausted");
     SourceExpectedType hint=source_tuple_field_context(ctx,node,context,*count);
     if(ctx->diagnostic.status!=XR_XIR_OK)return false;
-    XrHirConversion conversion;
+    XrXirTypedConversion conversion;
     if (!source_conversion_plan(ctx,node,element.type,hint,&conversion) ||
         !source_conversion_emit(ctx,&conversion,&element)) return false;
     if ((!hint.present || hint.inferred || hint.infer_result) && !source_root_join_record(ctx,&element)) return false;
@@ -229,21 +229,21 @@ static bool source_tuple_expanded_literal(SourceContext *ctx,AstNode *node,
         }
         child=child->as.spread_expr.expr;
         if (!child) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Tuple spread source is missing");
-        SourceTuplePrefix tail={context?context->context:(XrHirTupleContext){0},context?context->offset+count:0,
+        SourceTuplePrefix tail={context?context->context:(XrXirTypedTupleContext){0},context?context->offset+count:0,
             context?context->count-count:0,context&&context->plans?context->plans+count:NULL};
         if(context) {
-            XrHirTupleContext sliced={0};XrXirStatus status=xr_hir_body_tuple_context_slice(ctx->typed_body,
+            XrXirTypedTupleContext sliced={0};XrXirStatus status=xr_xir_typed_body_tuple_context_slice(ctx->typed_body,
                 context->context,tail.offset,tail.count,ctx->request,&sliced);
             if(status!=XR_XIR_OK)return source_fail(ctx,child,status,"Tuple prefix slice receive failed");
             tail.context=sliced;tail.offset=0;
         }
         if (!source_tuple_spread_value(ctx,child,context ? &tail : NULL,&element)) return false;
         if (element.type==XR_XIR_UNIT) continue;
-        XrHirTupleShape shape={0};XrHirTupleInfo info={0};
-        XrXirStatus status=xr_hir_body_tuple_receive(ctx->typed_body,&ctx->types,element.type,ctx->request,&shape,NULL);
+        XrXirTypedTupleShape shape={0};XrXirTypedTupleInfo info={0};
+        XrXirStatus status=xr_xir_typed_body_tuple_receive(ctx->typed_body,&ctx->types,element.type,ctx->request,&shape,NULL);
         if(status!=XR_XIR_OK)return source_fail(ctx,child,status,status==XR_XIR_BAD_TYPE?
             "Tuple literal spread requires a statically known Tuple":"Tuple spread receive failed");
-        if(!xr_hir_body_tuple_info(ctx->typed_body,shape,&info))return false;
+        if(!xr_xir_typed_body_tuple_info(ctx->typed_body,shape,&info))return false;
         for (uint32_t f=0;f<info.count;++f) {
             SourceValue field;
             if (!((ctx)->diagnostic.status == XR_XIR_OK) ||

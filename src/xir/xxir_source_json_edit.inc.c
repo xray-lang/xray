@@ -22,8 +22,8 @@ static SourceName *source_json_edit_declaration(SourceContext *ctx, AstNode *mem
             function->error_type == error->type && !function->consume_parameter_count &&
             !function->escaping_parameter_count && !ctx->generics[index].parameter_count &&
             !(ctx->identities[index].promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST))) {
-            XrHirSignatureInput signature = {.family=XR_HIR_CALL_FUNCTION,.function=index,.count=count};
-            XrHirCallDeclarationNames names = {0};
+            XrXirTypedSignatureInput signature = {.family=XR_XIR_TYPED_CALL_FUNCTION,.function=index,.count=count};
+            XrXirTypedCallDeclarationNames names = {0};
             XrXirStatus status = source_hir_call_names(ctx, &signature, &names);
             if (status == XR_XIR_OK && names.count == count && names.parameters) {
                 for (uint32_t p = 0; p < count; ++p) {
@@ -118,8 +118,8 @@ static bool source_json_edit_read(SourceContext *ctx, const SourceJsonEditRoot *
     if (root->syntax->type == AST_MEMBER_ACCESS) return source_member_read(ctx, &root->member, value);
     if (xr_xir_array_element(&ctx->types, root->container.type) == XR_XIR_JSON_VALUE)
         return source_array_get_values(ctx, root->syntax, root->container, root->key, NULL, value);
-    XrHirPlaceAction action;
-    const XrHirPlaceInput input = {.kind=XR_HIR_PLACE_INDEX_READ,.parent=root->container.place,
+    XrXirTypedPlaceAction action;
+    const XrXirTypedPlaceInput input = {.kind=XR_XIR_TYPED_PLACE_INDEX_READ,.parent=root->container.place,
         .type=root->container.type,.base=root->container.id,.key=root->key.type,.selector=root->key.id};
     if (!source_hir_place_check(ctx, root->syntax, input, &action)) return false;
     uint32_t before = ctx->bodies[ctx->function].count;
@@ -130,8 +130,8 @@ static bool source_json_edit_read(SourceContext *ctx, const SourceJsonEditRoot *
 }
 
 static bool source_json_edit_store_index(SourceContext *ctx, const SourceJsonEditRoot *root, SourceValue updated) {
-    XrHirPlaceAction action;
-    const XrHirPlaceInput input = {.kind=XR_HIR_PLACE_INDEX_WRITE,.parent=root->container.place,
+    XrXirTypedPlaceAction action;
+    const XrXirTypedPlaceInput input = {.kind=XR_XIR_TYPED_PLACE_INDEX_WRITE,.parent=root->container.place,
         .key=root->key.type,.selector=root->key.id,.value=updated.type,.value_id=updated.id};
     if (!source_hir_place_check(ctx, root->syntax, input, &action)) return false;
     SourceValue values[] = {root->container, root->key, updated};

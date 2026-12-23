@@ -51,7 +51,7 @@ static bool source_native_read_arguments(SourceContext *ctx,AstNode *node,const 
         bool present=plan.named_arguments?plan.binding.formal_arguments[p]!=UINT32_MAX:p<(uint32_t)syntax.arg_count;
         if(input->present)input->present[p]=present;
         if(!present)continue;
-        XrHirCallUseInput final={.kind=XR_HIR_CALL_FINAL,.formal=p,.argument=source_call_final_argument(&plan,p),
+        XrXirTypedCallUseInput final={.kind=XR_XIR_TYPED_CALL_FINAL,.formal=p,.argument=source_call_final_argument(&plan,p),
             .check_type=true,.expected=parameters[p]};
         if(!source_hir_call_use(ctx,node,&plan,final,&values[p],NULL))return false;
     }

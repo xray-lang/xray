@@ -1,7 +1,7 @@
 # The type pool and the memory of one compilation. Both the program tree and XIR
 # stand on this module, so it links neither of them.
 add_library(xray_types STATIC xcompile_context.c xty_pool.c xty_view.c xty_constraints.c xty_interface.c
-    xty_interface_members.c)
+    xty_interface_members.c xty_declarations.c)
 # One table of what the library declares as native, shared by every layer that names a declaration.
 add_library(xray_native_registry STATIC ../shared/xnative_registry.c)
 add_dependencies(xray_native_registry gen-native-type-defs)

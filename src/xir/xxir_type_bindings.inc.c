@@ -8,29 +8,6 @@
 #include "../types/xty_interface.h"
 #include "../base/xhash.h"
 
-bool xr_xir_imports_type(const XrXirDeclarations *scope,uint32_t caller,
-    uint32_t owner,XrXirBindingFamily family,uint32_t declaration) {
-    if (!scope || !scope->modules || caller>=scope->module_count || owner>=scope->module_count ||
-        (unsigned)family>=XR_XIR_BIND_FAMILIES) return false;
-    if (xr_xir_module_imports(scope,caller,owner)) return true;
-    const XrXirTypeBindings *table=&scope->type_bindings[family];
-    if (!table->rows) return false;
-    /* Imports follow all forwards, grouped by consumer module. */
-    uint32_t lo=0,hi=table->count;
-    while (lo<hi) {
-        uint32_t mid=lo+(hi-lo)/2;
-        const XrXirTypeBinding *row=&table->rows[mid];
-        if (row->role==XR_XIR_TYPE_FORWARD || row->module<caller) lo=mid+1;
-        else hi=mid;
-    }
-    for (uint32_t i=lo;i<table->count && table->rows[i].module==caller;++i) {
-        const XrXirTypeBinding *row=&table->rows[i];
-        if ((row->role==XR_XIR_TYPE_SELECT || row->role==XR_XIR_TYPE_QUALIFY) &&
-            row->owner==owner && row->declaration==declaration) return true;
-    }
-    return false;
-}
-
 static bool binding_text_same(XrXirLiteral a,XrXirLiteral b) {
     return a.length==b.length && a.bytes && b.bytes && !memcmp(a.bytes,b.bytes,a.length);
 }

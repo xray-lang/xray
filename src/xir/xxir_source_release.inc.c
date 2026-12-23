@@ -258,12 +258,12 @@ static bool source_release_in_statement(const SourceReleases *r, uint32_t name, 
 /* Every scope follows the one it stands in, and so does every copy. */
 static bool source_release_in_scope(const SourceReleases *r, uint32_t name, uint32_t in) {
     while (name != UINT32_MAX && name != in) {
-        XrHirBodyScope parent = {0};
-        XrHirBodyOrigin origin;
+        XrXirTypedBodyScope parent = {0};
+        XrXirTypedBodyOrigin origin;
         if (name & SOURCE_NAME_COPY) {
             name = r->body->scope_copies[name & ~SOURCE_NAME_COPY].parent;
         } else {
-            name = xr_hir_body_scope_origin(r->ctx->typed_body, name, &parent, &origin) && parent.owner ?
+            name = xr_xir_typed_body_scope_origin(r->ctx->typed_body, name, &parent, &origin) && parent.owner ?
                 parent.index : UINT32_MAX;
         }
     }

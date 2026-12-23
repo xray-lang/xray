@@ -81,6 +81,7 @@ static void packet_free(void *p) {
 #include "xir/xxir_implementation_verify.c"
 #include "types/xty_interface.c"
 #include "types/xty_interface_members.c"
+#include "types/xty_declarations.c"
 #include "xir/xxir_type_layout.c"
 #include "xir/xxir_generic.c"
 #include "xir/xxir_defaults.c"

@@ -9,7 +9,7 @@ typedef struct SourceJsonNestedArrayReader {
 } SourceJsonNestedArrayReader;
 
 static bool source_json_parse_nested_rows(SourceContext *, AstNode *, SourceValue token, XrXirType type,
-    const SourceJsonNestedArrayReader *, XrHirBodySignature bound, unsigned depth, SourceValue *);
+    const SourceJsonNestedArrayReader *, XrXirTypedBodySignature bound, unsigned depth, SourceValue *);
 
 static SourceName *source_json_record_reader(SourceContext *ctx, AstNode *node, XrXirType strings,
     XrXirType flags, XrXirType unknown) {
@@ -34,14 +34,14 @@ static SourceName *source_json_record_reader(SourceContext *ctx, AstNode *node, 
 }
 
 static bool source_json_record_call(SourceContext *ctx, AstNode *node, uint32_t function,
-    SourceValue *arguments, uint32_t count, SourceValue *value, XrHirBodySignature *signature) {
+    SourceValue *arguments, uint32_t count, SourceValue *value, XrXirTypedBodySignature *signature) {
     const XrXirFunction declaration = ctx->functions[function];
     SourceCallPlan plan = {.family=SOURCE_CALL_FUNCTION,.function_parameters=declaration.parameters,
         .result=declaration.result,.values=arguments};
     plan.declaration.function = function;
     if (!source_hir_call_prepare(ctx, node, &plan, count)) return false;
     for (uint32_t p = 0; p < count; ++p) {
-        XrHirCallUseInput access = {.kind=XR_HIR_CALL_ACCESS,.formal=p,.argument=p,.access=XR_CALL_ARG_PLAIN};
+        XrXirTypedCallUseInput access = {.kind=XR_XIR_TYPED_CALL_ACCESS,.formal=p,.argument=p,.access=XR_CALL_ARG_PLAIN};
         if (!source_hir_call_use(ctx, node, &plan, access, NULL, NULL)) return false;
     }
     if (!source_hir_call_commit(ctx, node, &plan, arguments, count, count) ||
@@ -97,10 +97,10 @@ typedef struct SourceJsonRecordInput {
     XrXirType type;
     SourceValue token;
     unsigned depth;
-    XrHirBodySignature bound;
+    XrXirTypedBodySignature bound;
     SourceValue *rest;
     SourceJsonPendingRecord **deferred;
-    XrHirBodySignature collection_scanner;
+    XrXirTypedBodySignature collection_scanner;
     bool record_collection_fields;
 } SourceJsonRecordInput;
 
@@ -209,7 +209,7 @@ static bool source_json_parse_field_value(SourceContext *ctx, AstNode *node, con
         const SourceJsonNestedArrayReader reader = {.scanner=field->reader,.scalar=scalar_reader,.leaf=field->nested_scalar,
             .bytes=decoder->bytes,.index=decoder->index,.indexed=decoder->indexed};
         return source_json_parse_nested_rows(ctx, node, token, field->payload, &reader,
-            (XrHirBodySignature){0}, depth, value);
+            (XrXirTypedBodySignature){0}, depth, value);
     }
     if (field->reader != UINT32_MAX) {
         SourceValue arguments[] = {decoder->bytes, decoder->index, token};
@@ -358,12 +358,12 @@ static bool source_json_scan_fields(SourceContext *ctx, AstNode *node, const Sou
         return source_json_record_call(ctx, node, decoder->scanner, args, 6, tokens, NULL);
     }
     SourceValue args[] = {input->token, keys, omission, decoder->unknown};
-    XrHirBodySignature signature = {0};
+    XrXirTypedBodySignature signature = {0};
     if (!source_json_record_call(ctx, node, decoder->scanner, args, 4, tokens, &signature)) return false;
     if (!input->bound.owner) return true;
-    XrXirStatus status = input->collection_scanner.owner ? xr_hir_body_json_record_collection_arguments(ctx->typed_body,
+    XrXirStatus status = input->collection_scanner.owner ? xr_xir_typed_body_json_record_collection_arguments(ctx->typed_body,
         input->bound, input->collection_scanner, signature, ctx->request) :
-        xr_hir_body_json_record_arguments(ctx->typed_body, input->bound, signature, input->type, ctx->request);
+        xr_xir_typed_body_json_record_arguments(ctx->typed_body, input->bound, signature, input->type, ctx->request);
     return status == XR_XIR_OK || source_fail(ctx, node, status, "JSON record scanner lost its bound arguments");
 }
 
@@ -377,21 +377,21 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON class lost its constructor plan");
     if (class_plan && !input->deferred)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON class decoding requires a staged field without a declaration default");
-    XrHirNominalShape shape = {0};
-    XrHirNominalInfo info = {0};
+    XrXirTypedNominalShape shape = {0};
+    XrXirTypedNominalInfo info = {0};
     if (!source_hir_nominal_shape(ctx, node, type, &shape, &info)) return false;
-    XrHirNominalDefaults defaults = source_hir_nominal_defaults(ctx, info.declaration);
+    XrXirTypedNominalDefaults defaults = source_hir_nominal_defaults(ctx, info.declaration);
     if (ctx->diagnostic.status != XR_XIR_OK) return false;
     if (defaults.count != info.count || (info.count && !defaults.fields))
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record lost its field defaults");
     SourceValue *fields = info.count ? source_alloc(ctx, info.count, sizeof(*fields)) : NULL;
-    XrHirCollectionEntry *entries = info.count ? source_alloc(ctx, info.count, sizeof(*entries)) : NULL;
+    XrXirTypedCollectionEntry *entries = info.count ? source_alloc(ctx, info.count, sizeof(*entries)) : NULL;
     SourceJsonFieldDecoder *members = info.count ? source_alloc(ctx, info.count, sizeof(*members)) : NULL;
     SourceJsonPendingRecord **children = input->deferred && info.count ?
         source_alloc(ctx, info.count, sizeof(*children)) : NULL;
     if (info.count && (!fields || !entries || !members || (input->deferred && !children))) return false;
     for (uint32_t i = 0; i < info.count; ++i) {
-        XrHirNominalField field;
+        XrXirTypedNominalField field;
         XrXirConstantKey name;
         if (!source_request_poll(ctx, node) || !source_hir_nominal_field(ctx, node, shape, i, &field)) return false;
         XrXirType payload = field.type;
@@ -423,10 +423,10 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
             !source_json_record_field_reader(ctx, node, decoder, payload, &members[i].reader)) return false;
         if (!source_collection_key_copy(ctx, (XrXirConstantKey){.kind=XR_XIR_KEY_STRING,.string=field.name}, &name) ||
             !source_string_literal(ctx, node, name.string.bytes, name.string.length, &fields[i])) return false;
-        entries[i] = (XrHirCollectionEntry){.value=XR_XIR_STRING};
+        entries[i] = (XrXirTypedCollectionEntry){.value=XR_XIR_STRING};
     }
 
-    XrHirCollectionInput literal = {.kind=XR_HIR_COLLECTION_ARRAY,.expected=decoder->strings,.has_expected=true,
+    XrXirTypedCollectionInput literal = {.kind=XR_XIR_TYPED_COLLECTION_ARRAY,.expected=decoder->strings,.has_expected=true,
         .entries=entries,.count=info.count};
     SourceValue keys, omission, tokens;
     if (!source_collection_construct(ctx, node, &literal, decoder->strings, fields, info.count, 0, &keys))
@@ -437,7 +437,7 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
         if (members[i].has_default || (flag && members[i].payload == XR_XIR_JSON_VALUE)) flag = 2;
         if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,
                 .immediate=flag}, &fields[i])) return false;
-        entries[i] = (XrHirCollectionEntry){.value=XR_XIR_I64};
+        entries[i] = (XrXirTypedCollectionEntry){.value=XR_XIR_I64};
     }
     literal.expected = decoder->flags;
     if (!source_collection_construct(ctx, node, &literal, decoder->flags, fields, info.count, 0, &omission)) return false;
@@ -508,12 +508,12 @@ static bool source_json_find_record_collection(SourceContext *ctx, AstNode *node
     size_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
     if (index < search->capacity && search->seen[index]) return true;
     if (!depth) return source_fail(ctx, node, XR_XIR_BUDGET, "JSON record decoding schema depth exhausted");
-    XrHirNominalShape shape = {0};
-    XrHirNominalInfo info = {0};
+    XrXirTypedNominalShape shape = {0};
+    XrXirTypedNominalInfo info = {0};
     if (!source_json_mark_collection_search(ctx, node, search, index) ||
         !source_hir_nominal_shape(ctx, node, type, &shape, &info)) return false;
     for (uint32_t i = 0; i < info.count && !*found; ++i) {
-        XrHirNominalField field;
+        XrXirTypedNominalField field;
         if (!source_request_poll(ctx, node) || !source_hir_nominal_field(ctx, node, shape, i, &field)) return false;
         XrXirType payload = xr_xir_nullable_element(&ctx->types, field.type);
         if (!payload) payload = field.type;

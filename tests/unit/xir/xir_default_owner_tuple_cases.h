@@ -13,7 +13,7 @@
 #define XIR_DEFAULT_OWNER_TUPLE_CASES_H
 #include "xir_construction_fixture.h"
 #include "xir/xxir_internal.h"
-#include "xir/xxir_declarations.h"
+#include "types/xty_declarations.h"
 #include "xir/xxir_generic.h"
 #include "types/xty_pool.h"
 #include "base/xsha256.h"

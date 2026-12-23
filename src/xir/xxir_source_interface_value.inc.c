@@ -11,14 +11,14 @@
  *   A private sum holds exactly one class reference. Its tag selects a verified
  *   binding of the interface requirement, never a second method-name lookup.
  */
-static bool source_interface_injection(SourceContext *ctx,const XrHirConversion *conversion,SourceValue *value) {
-    const XrHirConversionOrigin *site=&conversion->origin;
-    XrHirBodyOrigin origin={ctx->function,site->module,site->node_id,0,
+static bool source_interface_injection(SourceContext *ctx,const XrXirTypedConversion *conversion,SourceValue *value) {
+    const XrXirTypedConversionOrigin *site=&conversion->origin;
+    XrXirTypedBodyOrigin origin={ctx->function,site->module,site->node_id,0,
         site->line,site->column,site->end_line,site->end_column};
     SourceNominalEmission emission={conversion->target,conversion->interface_variant,value,1};
     return source_hir_nominal_construct_at(ctx,NULL,origin,&emission,value);
 }
-static bool source_interface_view_declare(SourceContext *ctx,AstNode *node,XrHirInterfaceView *view) {
+static bool source_interface_view_declare(SourceContext *ctx,AstNode *node,XrXirTypedInterfaceView *view) {
     uint32_t d=ctx->nominals.count,count=view->count;
     if(d>=ctx->nominal_capacity || d-ctx->interface_value_first>=ctx->interfaces.count)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"interface view has no reserved declaration");
@@ -47,16 +47,16 @@ static bool source_interface_view_declare(SourceContext *ctx,AstNode *node,XrHir
     XrXirTypeNode physical={.kind=XR_XIR_TYPE_NOMINAL,
         .nominal={.declaration=d,.fields=types,.field_count=count}};
     if(!source_intern_type(ctx,physical,&owner->type))return false;
-    XrHirNominalDeclarationInput input={.types=&ctx->types,.declaration=d,.module=ctx->module,
+    XrXirTypedNominalDeclarationInput input={.types=&ctx->types,.declaration=d,.module=ctx->module,
         .source_declaration=ctx->interface_sources[view->requirement]->declaration};
     const char *reason=NULL;
-    XrXirStatus status=xr_hir_body_nominal_declare(ctx->typed_body,&input,ctx->request,&reason);
+    XrXirStatus status=xr_xir_typed_body_nominal_declare(ctx->typed_body,&input,ctx->request,&reason);
     if(!source_hir_nominal_status(ctx,node,status,reason))return false;
     view->type=owner->type;
     return true;
 }
-static bool source_interface_array(SourceContext *ctx,AstNode *node,const XrHirArrayInterface *shared,
-    SourceValue *elements,XrHirCollectionEntry *entries) {
+static bool source_interface_array(SourceContext *ctx,AstNode *node,const XrXirTypedArrayInterface *shared,
+    SourceValue *elements,XrXirTypedCollectionEntry *entries) {
     uint32_t count=(uint32_t)node->as.array_literal.count,requirement=shared->declaration-1;
     if(!ctx->implementations_ready || ctx->linkage_kind!=XR_XIR_PROGRAM ||
         ctx->interface_sources[requirement]->module!=ctx->module ||
@@ -77,7 +77,7 @@ static bool source_interface_array(SourceContext *ctx,AstNode *node,const XrHirA
     uint32_t used=ctx->nominals.count-ctx->interface_value_first,at=0;
     while(at<used && ctx->interface_values[at].requirement!=requirement)++at;
     if(at>=ctx->interfaces.count)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"interface view inventory changed");
-    XrHirInterfaceView *view=&ctx->interface_values[at];
+    XrXirTypedInterfaceView *view=&ctx->interface_values[at];
     if(at==used) {
         view->requirement=requirement;
         view->count=shared->count;
@@ -104,7 +104,7 @@ static bool source_interface_array(SourceContext *ctx,AstNode *node,const XrHirA
 }
 /* The receiver has already been evaluated. Complete each argument once in
  * source order against the requirement before branching on the receiver tag. */
-static bool source_interface_arguments(SourceContext *ctx,AstNode *node,const XrHirInterfaceCall *call,
+static bool source_interface_arguments(SourceContext *ctx,AstNode *node,const XrXirTypedInterfaceCall *call,
     SourceValue **values) {
     SourceCallSyntax syntax;
     if(!source_call_syntax(ctx,node,&syntax))return false;
@@ -131,12 +131,12 @@ static bool source_interface_arguments(SourceContext *ctx,AstNode *node,const Xr
     *values=args;
     return true;
 }
-static bool source_interface_invoke(SourceContext *ctx,AstNode *node,const XrHirInterfaceCall *call,
+static bool source_interface_invoke(SourceContext *ctx,AstNode *node,const XrXirTypedInterfaceCall *call,
     uint32_t implementation,SourceValue *args,SourceValue *out) {
     XrXirDeclarations declarations;
     XrXirModule module=source_module_view(ctx,&declarations);
     uint32_t target=0;
-    XrXirStatus status=xr_hir_interface_target(&module,call,implementation,args[0].type,ctx->request,&target);
+    XrXirStatus status=xr_xir_typed_interface_target(&module,call,implementation,args[0].type,ctx->request,&target);
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"interface method lost its checked witness");
     const XrXirFunction function=ctx->functions[target];
     SourceCallPlan plan={.family=SOURCE_CALL_FUNCTION,.function_parameters=function.parameters,
@@ -144,9 +144,9 @@ static bool source_interface_invoke(SourceContext *ctx,AstNode *node,const XrHir
     uint32_t count=function.parameter_count;
     if(!source_hir_call_prepare(ctx,node,&plan,count))return false;
     for(uint32_t p=1;p<count;++p) {
-        if(!source_hir_call_use(ctx,node,&plan,(XrHirCallUseInput){.kind=XR_HIR_CALL_ACCESS,
+        if(!source_hir_call_use(ctx,node,&plan,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_ACCESS,
                 .formal=p,.argument=p-1,.access=XR_CALL_ARG_PLAIN},NULL,NULL) ||
-            !source_hir_call_use(ctx,node,&plan,(XrHirCallUseInput){.kind=XR_HIR_CALL_VALUE,
+            !source_hir_call_use(ctx,node,&plan,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_VALUE,
                 .formal=p,.argument=p-1},&args[p],NULL))return false;
     }
     return source_instantiation_prove(ctx,node,(XrXirDeclarationContext){XR_XIR_CONTEXT_FUNCTION,target,0},
@@ -155,13 +155,13 @@ static bool source_interface_invoke(SourceContext *ctx,AstNode *node,const XrHir
             .type=call->result,.immediate=target},args,out);
 }
 static bool source_interface_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
-    const XrHirInterfaceView *view,SourceValue *value) {
+    const XrXirTypedInterfaceView *view,SourceValue *value) {
     AstNode *callee=node->as.call_expr.callee;
     const char *name=callee->as.member_access.name;
     size_t length=source_text_size(ctx,name);
     if(length>UINT32_MAX)return source_fail(ctx,node,XR_XIR_BUDGET,"interface method name exceeds its limit");
-    XrHirInterfaceCall call={0};
-    XrXirStatus status=xr_hir_interface_call(&ctx->types,view->requirement,
+    XrXirTypedInterfaceCall call={0};
+    XrXirStatus status=xr_xir_typed_interface_call(&ctx->types,view->requirement,
         (XrXirLiteral){name,(uint32_t)length},ctx->request,&call);
     if(status==XR_XIR_BAD_TYPE)return source_fail(ctx,callee,status,"interface does not declare this method");
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"interface dispatch requires a fixed read method");

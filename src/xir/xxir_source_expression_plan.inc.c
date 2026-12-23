@@ -28,16 +28,16 @@ static bool source_plan_numeric_prepare(SourceContext *ctx,SourceExpressionPlan 
 }
 /* Recipe temporaries are needed only after both children have been prepared. */
 static bool source_plan_conditional_recipe(SourceContext *ctx,SourceExpressionPlan *plan,SourceExpectedType hint) {
-    XrHirConditional recipe;
+    XrXirTypedConditional recipe;
     if (!source_conditional_check(ctx,plan->syntax,plan->left->ground_type,plan->right->ground_type,hint,&recipe)) return false;
-    XrHirConditional *recorded_recipe=source_recipe_storage(ctx,1,sizeof(*recorded_recipe));
+    XrXirTypedConditional *recorded_recipe=source_recipe_storage(ctx,1,sizeof(*recorded_recipe));
     if (!recorded_recipe) return false;
     *recorded_recipe=recipe;plan->conditional=recorded_recipe;plan->type_ready=true;plan->ground_type=recipe.result;
     return true;
 }
 static bool source_plan_binary_recipe(SourceContext *ctx,SourceExpressionPlan *plan,
     SourceExpressionPlan *left,SourceExpressionPlan *right) {
-    XrHirBinary recipe;
+    XrXirTypedBinary recipe;
     if (!source_binary_check(ctx,plan->syntax,plan->syntax->type,left->ground_type,right->ground_type,&recipe)) return false;
     if (ctx->diagnostic.status!=XR_XIR_OK) return false;
     SourceExpressionStorage *storage=ctx->bodies[ctx->function].expressions;
@@ -45,7 +45,7 @@ static bool source_plan_binary_recipe(SourceContext *ctx,SourceExpressionPlan *p
         return source_fail(ctx,plan->syntax,XR_XIR_BAD_STRUCTURE,"binary recipe has no expression owner");
     /* The open expression block and its recipes survive discarded statements
      * together. Never reuse a discarded plan's already assigned record. */
-    XrHirBinary *recorded_recipe=storage->binary_spare;
+    XrXirTypedBinary *recorded_recipe=storage->binary_spare;
     if (recorded_recipe) storage->binary_spare=NULL;
     else {
         uint32_t count=storage->binary_started ? 2 : 1;
@@ -216,11 +216,11 @@ static SourceExpressionPlan *source_plan_collect_structural(SourceContext *ctx,S
         if (!plan->left) return NULL;
         if (binding && !source_plan_numeric_prepare(ctx,plan->left,hint,true)) return NULL;
         if (binding && plan->left->type_ready) {
-            XrHirConversion recipe;
+            XrXirTypedConversion recipe;
             if (!source_conversion_plan(ctx,node,plan->left->ground_type,hint,&recipe)) return NULL;
             plan->type_ready=true;plan->ground_type=binding->type;
-            plan->present_prefix=recipe.kind!=XR_HIR_CONVERSION_IDENTITY?0:plan->left->present_prefix;
-            if (recipe.kind==XR_HIR_CONVERSION_NULLABLE)
+            plan->present_prefix=recipe.kind!=XR_XIR_TYPED_CONVERSION_IDENTITY?0:plan->left->present_prefix;
+            if (recipe.kind==XR_XIR_TYPED_CONVERSION_NULLABLE)
                 plan->present_prefix=plan->left->present_prefix+1;
         }
         break;
@@ -264,9 +264,9 @@ static SourceExpressionPlan *source_plan_collect_structural(SourceContext *ctx,S
             source_read_forward(plan,plan->left);
             plan->type_ready=true;plan->ground_type=plan->left->ground_type;
             if (plan->read_claims) --plan->read_claims;
-            else plan->ground_type=xr_hir_nullable_force_hint(&ctx->types,plan->ground_type);
+            else plan->ground_type=xr_xir_typed_nullable_force_hint(&ctx->types,plan->ground_type);
         }else if (node->type!=AST_NULLISH_COALESCE && node->type!=AST_FORCE_UNWRAP) {
-            plan->type_ready=true;plan->ground_type=xr_hir_boolean_result_type(source_boolean_operation(node->type));
+            plan->type_ready=true;plan->ground_type=xr_xir_typed_boolean_result_type(source_boolean_operation(node->type));
         }
         break;
     }
@@ -366,7 +366,7 @@ static bool source_plan_complete_finish(SourceContext *ctx,SourceExpressionPlan 
     /* Contextual conversion is emitted below and rewrites the value type. The
      * expression's own checked type stays available for module-storage checks. */
     XrXirType static_type=plan->value.type;
-    XrHirConversion checked_conversion={0};
+    XrXirTypedConversion checked_conversion={0};
     if (result && plan->conversion_ready) {
         checked_conversion=plan->conversion;
         if (context.present && context.type!=checked_conversion.target)
@@ -377,11 +377,11 @@ static bool source_plan_complete_finish(SourceContext *ctx,SourceExpressionPlan 
         if(status==XR_XIR_BAD_TYPE && plan->value.type!=plan->collection_expected.type) {
             /* The complete literal checker receives this actual type once;
              * child failures and resource failures are never deferred. */
-            checked_conversion=(XrHirConversion){.source=plan->value.type,.target=plan->value.type};
+            checked_conversion=(XrXirTypedConversion){.source=plan->value.type,.target=plan->value.type};
         } else if(status!=XR_XIR_OK)result=source_fail(ctx,node,status,reason);
     } else if (result) result=source_conversion_plan(ctx,node,plan->value.type,context,&checked_conversion);
-    if (result && checked_conversion.kind!=XR_HIR_CONVERSION_IDENTITY) {
-        if (checked_conversion.kind==XR_HIR_CONVERSION_NULLABLE) ++plan->present_prefix;
+    if (result && checked_conversion.kind!=XR_XIR_TYPED_CONVERSION_IDENTITY) {
+        if (checked_conversion.kind==XR_XIR_TYPED_CONVERSION_NULLABLE) ++plan->present_prefix;
         else plan->present_prefix=0;
         plan->read_binding=NULL;plan->read_declared=XR_XIR_UNIT;plan->read_prefix=0;plan->read_claims=0;
         plan->read_member=XR_XIR_UNIT;
@@ -452,7 +452,7 @@ static bool source_collection_expression(SourceContext *ctx,AstNode *node,Source
     SourceExpectedType ground={0};
     if(!source_ground_type(ctx,node,0,&ground))return false;
     if(ground.present && ground.type!=expected.type) {
-        XrHirConversion conversion;const char *reason=NULL;
+        XrXirTypedConversion conversion;const char *reason=NULL;
         XrXirStatus status=source_conversion_check_bound(ctx,node,ground.type,expected,false,false,&conversion,&reason);
         if(status==XR_XIR_BAD_TYPE)context=(SourceExpectedType){0};
         else if(status!=XR_XIR_OK)return source_fail(ctx,node,status,reason);

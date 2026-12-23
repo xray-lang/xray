@@ -40,9 +40,9 @@ static bool source_full_expression(SourceContext *ctx, AstNode *node, SourceFull
 }
 
 /* A binding that this use gives its first value names that value. */
-static bool source_nesting_binding(SourceContext *ctx, XrHirBodyUse use, const SourceValue *value) {
-    XrHirBodyScope scope;
-    if (!xr_hir_body_declared_scope(ctx->typed_body, use, &scope))
+static bool source_nesting_binding(SourceContext *ctx, XrXirTypedBodyUse use, const SourceValue *value) {
+    XrXirTypedBodyScope scope;
+    if (!xr_xir_typed_body_declared_scope(ctx->typed_body, use, &scope))
         return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "binding use lost its declaration");
     return !scope.owner || !value || value->type == XR_XIR_UNIT || value->id == UINT32_MAX ||
         source_nesting(ctx, SOURCE_NESTING_BINDING, value->id, scope.index);

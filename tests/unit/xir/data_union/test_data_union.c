@@ -5,8 +5,8 @@
 #include "xir/xxir_source.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_value.h"
-#include "hir/xhir_literal.h"
-#include "hir/xhir_conversion.h"
+#include "xir/xxir_typed_literal.h"
+#include "xir/xxir_typed_conversion.h"
 #include "toolchain/xcompiler_session.h"
 #include "base/xmalloc.h"
 #include <stdio.h>
@@ -147,13 +147,13 @@ static void canonical(void) {
     CHECK(xr_xir_data_union_select(&types,XR_XIR_I16,type,&selected)==XR_XIR_BAD_TYPE);
     CHECK(xr_xir_data_union_select(&types,XR_XIR_I64,type,&selected)==XR_XIR_BAD_TYPE);
     CHECK(xr_xir_data_union_select(&types,XR_XIR_U8,type,&selected)==XR_XIR_BAD_TYPE);
-    XrHirLiteral literal={0};const char *reason=NULL;
-    CHECK(xr_hir_literal_check(&types,&(XrHirLiteralInput){.magnitude=7,.expected=true,.expected_type=type},NULL,&literal,&reason)==XR_XIR_OK && literal.type==XR_XIR_I32);
-    XrHirConversion conversion={0};XrHirConversionContext hir={.compile=&context,.types=&types};
-    CHECK(xr_hir_conversion_check(&hir,&(XrHirConversionInput){.actual=XR_XIR_I32,.has_expected=true,.expected=type},&conversion,&reason)==XR_XIR_OK);
-    CHECK(conversion.kind==XR_HIR_CONVERSION_DATA_UNION && conversion.selected_member==XR_XIR_I32);
-    CHECK(xr_hir_conversion_instruction(&conversion,3).op==XR_XIR_DATA_UNION_INJECT);
-    CHECK(xr_hir_conversion_check(&hir,&(XrHirConversionInput){.actual=XR_XIR_I16,.has_expected=true,.expected=type},&conversion,&reason)==XR_XIR_BAD_TYPE);
+    XrXirTypedLiteral literal={0};const char *reason=NULL;
+    CHECK(xr_xir_typed_literal_check(&types,&(XrXirTypedLiteralInput){.magnitude=7,.expected=true,.expected_type=type},NULL,&literal,&reason)==XR_XIR_OK && literal.type==XR_XIR_I32);
+    XrXirTypedConversion conversion={0};XrXirTypedConversionContext hir={.compile=&context,.types=&types};
+    CHECK(xr_xir_typed_conversion_check(&hir,&(XrXirTypedConversionInput){.actual=XR_XIR_I32,.has_expected=true,.expected=type},&conversion,&reason)==XR_XIR_OK);
+    CHECK(conversion.kind==XR_XIR_TYPED_CONVERSION_DATA_UNION && conversion.selected_member==XR_XIR_I32);
+    CHECK(xr_xir_typed_conversion_instruction(&conversion,3).op==XR_XIR_DATA_UNION_INJECT);
+    CHECK(xr_xir_typed_conversion_check(&hir,&(XrXirTypedConversionInput){.actual=XR_XIR_I16,.has_expected=true,.expected=type},&conversion,&reason)==XR_XIR_BAD_TYPE);
     /* Two members of one numeric family are legal: the tag separates them. */
     XrXirType same_family[]={XR_XIR_I16,XR_XIR_I32};
     XrXirDataUnion family={0};
@@ -162,8 +162,8 @@ static void canonical(void) {
     XrXirCallableParameter family_parameters[2]={{family.members[0],0,0},{family.members[1],0,0}};
     XrXirTypeNode family_node={.kind=XR_XIR_TYPE_DATA_UNION,.parameters=family_parameters,.parameter_count=2};
     XrXirTypes family_types={.nodes=&family_node,.count=1};
-    XrHirLiteral ambiguous={0};
-    CHECK(xr_hir_literal_check(&family_types,&(XrHirLiteralInput){.magnitude=7,.expected=true,
+    XrXirTypedLiteral ambiguous={0};
+    CHECK(xr_xir_typed_literal_check(&family_types,&(XrXirTypedLiteralInput){.magnitude=7,.expected=true,
         .expected_type=(XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE},NULL,&ambiguous,&reason)==XR_XIR_BAD_TYPE &&
         reason && strstr(reason,"ambiguous"));
     xr_compile_resources_free(family.members);

@@ -66,7 +66,7 @@ static bool source_constructor_field_owner(SourceContext *ctx, XrXirType *type) 
     return source_constructor_this_type(ctx,type);
 }
 static bool source_constructor_storage_type(SourceContext *ctx, XrXirType receiver, uint32_t field, XrXirType *type) {
-    XrHirNominalShape shape={0};XrHirNominalField member={0};
+    XrXirTypedNominalShape shape={0};XrXirTypedNominalField member={0};
     if(!source_hir_nominal_shape(ctx,NULL,receiver,&shape,NULL)||!source_hir_nominal_field(ctx,NULL,shape,field,&member))return false;
     *type=member.type;
     if (ctx->bodies[ctx->function].constructor_shared && (member.flags & XR_XIR_FIELD_MUTABLE))
@@ -89,7 +89,7 @@ static bool source_constructor_read(SourceContext *ctx, uint32_t field, SourceVa
 static bool source_constructor_value(SourceContext *ctx, SourceValue *value) {
     XrXirType type;
     if (!source_constructor_this_type(ctx, &type)) return false;
-    XrHirNominalShape shape={0};XrHirNominalInfo info={0};
+    XrXirTypedNominalShape shape={0};XrXirTypedNominalInfo info={0};
     if(!source_hir_nominal_shape(ctx,ctx->bodies[ctx->function].node,type,&shape,&info))return false;
     uint32_t count = info.count;
     SourceValue *fields = count ? source_alloc(ctx, count, sizeof(*fields)) : NULL;
@@ -127,17 +127,17 @@ static bool source_constructor_field(SourceContext *ctx, AstNode *node, const ch
     unsigned access = incoming ? (source_constructor_active(ctx) ? 2u : 1u) : 0u;
     if (!source_constructor_this_type(ctx, &receiver) ||
         !source_struct_field(ctx, node, receiver, name, access, &field, &type)) return false;
-    XrHirPlaceAction selected,action;
-    if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_CONSTRUCTOR,
+    XrXirTypedPlaceAction selected,action;
+    if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_CONSTRUCTOR,
         .value=receiver,.type=type,.field=field,.access=access},&selected)||
         !source_hir_place_emitted(ctx,&selected,NULL,ctx->bodies[ctx->function].count))return false;
     if(!incoming) {
-        if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_READ,.parent=selected.place},&action))return false;
+        if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_READ,.parent=selected.place},&action))return false;
         uint32_t before=ctx->bodies[ctx->function].count;
         return source_constructor_read(ctx,action.field,value)&&source_hir_place_emitted(ctx,&action,value,before);
     }
     if(!source_plan_expression(ctx,incoming,(SourceExpectedType){selected.type!=XR_XIR_UNIT,selected.type,false,false},value)||
-        !source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_WRITE,.parent=selected.place,
+        !source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_WRITE,.parent=selected.place,
             .value=value->type,.failure="constructor field type mismatch"},&action))return false;
     uint32_t before=ctx->bodies[ctx->function].count;
     return source_constructor_store(ctx,action.field,*value)&&source_hir_place_emitted(ctx,&action,NULL,before);
@@ -156,8 +156,8 @@ static bool source_constructor_array_place(SourceContext *ctx, AstNode *node,
 
     SourceFunction *body = &ctx->bodies[ctx->function];
     uint32_t storage = body->constructor_places[field];
-    XrHirPlaceAction selected;
-    if (!source_hir_place_check(ctx, node, (XrHirPlaceInput){.kind=XR_HIR_PLACE_CONSTRUCTOR,
+    XrXirTypedPlaceAction selected;
+    if (!source_hir_place_check(ctx, node, (XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_CONSTRUCTOR,
             .value=receiver, .type=type, .field=field, .access=3, .base=storage}, &selected) ||
         !source_hir_place_emitted(ctx, &selected, NULL, body->count))
         return false;
@@ -200,17 +200,17 @@ static bool source_constructor_declare(SourceContext *ctx, SourceName *owner, As
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "constructor parameter contract is not admitted");
         if (param->type) { if (!source_type(ctx, param->type, &body->parameters[p])) return false; }
         else {
-            XrHirNominalShape shape={0};if(!source_hir_nominal_shape(ctx,node,owner->type,&shape,NULL))return false;
+            XrXirTypedNominalShape shape={0};if(!source_hir_nominal_shape(ctx,node,owner->type,&shape,NULL))return false;
             size_t length=source_text_size(ctx,param->name);if(length>UINT32_MAX)return source_fail(ctx,node,XR_XIR_BUDGET,"field name size exhausted");
             const char *reason=NULL;uint32_t field=0;
-            XrXirStatus status=xr_hir_body_nominal_find(ctx->typed_body,shape,(XrXirLiteral){param->name,(uint32_t)length},ctx->request,&field,&reason);
+            XrXirStatus status=xr_xir_typed_body_nominal_find(ctx->typed_body,shape,(XrXirLiteral){param->name,(uint32_t)length},ctx->request,&field,&reason);
             if(status!=XR_XIR_OK)return source_fail(ctx,node,status,status==XR_XIR_BAD_TYPE?"constructor parameter needs a declaration type":reason);
-            XrHirNominalField received={0};if(!source_hir_nominal_field(ctx,node,shape,field,&received))return false;body->parameters[p]=received.type;
+            XrXirTypedNominalField received={0};if(!source_hir_nominal_field(ctx,node,shape,field,&received))return false;body->parameters[p]=received.type;
         }
         if (body->parameters[p] == XR_XIR_UNIT) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "constructor parameter needs a declaration type");
     }
     return source_move_parameters(ctx,index,method->params,count,0,NULL)&&
-        source_hir_nominal_bind(ctx,node,owner->index,index,XR_HIR_NOMINAL_EXPLICIT,UINT32_MAX)&&source_query_parameters(ctx, symbol.declaration);
+        source_hir_nominal_bind(ctx,node,owner->index,index,XR_XIR_TYPED_NOMINAL_EXPLICIT,UINT32_MAX)&&source_query_parameters(ctx, symbol.declaration);
 }
 typedef struct SourceConstructorCall {
     AstNode *reference;
@@ -242,7 +242,7 @@ typedef struct SourceConstructorEmission {
     XrXirType type;
     uint32_t function,supplied;
     SourceValue *arguments;
-    XrHirBodySignature signature;
+    XrXirTypedBodySignature signature;
 } SourceConstructorEmission;
 static bool source_constructor_emit(SourceContext *ctx,AstNode *node,const SourceConstructorEmission *request,SourceValue *value) {
     XrXirTypeNode nominal=*xr_xir_type_node(&ctx->types,request->type);
@@ -256,7 +256,7 @@ static bool source_constructor_emit(SourceContext *ctx,AstNode *node,const Sourc
         XrXirType expected;
         if(!source_substitute(ctx,&substitution,function.parameters[p],0,&expected))return false;
         if(!request->arguments)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"constructor argument type differs from its declaration");
-        XrHirCallUseInput input={.kind=XR_HIR_CALL_FINAL,.formal=p,
+        XrXirTypedCallUseInput input={.kind=XR_XIR_TYPED_CALL_FINAL,.formal=p,
             .argument=source_call_final_argument(&plan,p),.check_type=true,.expected=expected,
             .substitution=substitution.types,.substitution_count=substitution.count,
             .failure="constructor argument type differs from its declaration"};
@@ -436,7 +436,7 @@ static bool source_constructor_body(SourceContext *ctx) {
     }
     if (!source_query_declare(ctx, self, XR_XIR_SOURCE_BINDING, receiver_parent, source_query_range(ctx, body->node, NULL)) ||
         !source_query_syntax_role(ctx, self->declaration, XR_XIR_SOURCE_SYNTAX_RECEIVER, 0)) return false;
-    XrHirBodyBinding self_binding={0};if(!source_hir_binding_register(ctx,self,&self_binding))return false;
+    XrXirTypedBodyBinding self_binding={0};if(!source_hir_binding_register(ctx,self,&self_binding))return false;
     source_query_binding_type(ctx, self);
     if(!source_constructor_places(ctx,self->type,decl))return false;
     if(!decl->parent && !source_class_field_defaults(ctx,0))return false;

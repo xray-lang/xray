@@ -122,7 +122,7 @@ static bool source_construction_prepare(SourceContext *ctx) {
     if (count && !rows) return false;
     for (uint32_t n=0; n<count; ++n) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        XrHirNominalDefaults received=source_hir_nominal_defaults(ctx,n);
+        XrXirTypedNominalDefaults received=source_hir_nominal_defaults(ctx,n);
         if(ctx->diagnostic.status!=XR_XIR_OK)return false;
         rows[n].field_count=received.count;
         uint32_t *fields=received.count ? source_alloc(ctx,received.count,sizeof(*fields)) : NULL;
@@ -838,7 +838,7 @@ static bool source_semantic_prepare(SourceContext *ctx) {
 }
 
 static bool source_typed_body_finish(SourceContext *ctx) {
-    XrXirStatus status=xr_hir_body_finish(ctx->typed_body,ctx->request);
+    XrXirStatus status=xr_xir_typed_body_finish(ctx->typed_body,ctx->request);
     if (status!=XR_XIR_OK) return source_fail(ctx,NULL,status,"typed body has an unconsumed or unprojected use");
     /* View normalization can replace the global query list. No temporary
      * reference to a region-local identity may cross that handoff. */
@@ -869,7 +869,7 @@ static bool source_class_implicit_stages(SourceContext *ctx,uint32_t *begin,uint
         SourceName *child=ctx->nominal_sources[d],*base=ctx->nominal_sources[parent-1];
         if(child->checked_library)continue;
         if(!source_request_poll(ctx,child->node))return false;
-        XrHirNominalDefaults own=source_hir_nominal_defaults(ctx,d);
+        XrXirTypedNominalDefaults own=source_hir_nominal_defaults(ctx,d);
         if(ctx->diagnostic.status!=XR_XIR_OK)return false;
         if(!own.constructor)
             return source_fail(ctx,child->node,XR_XIR_BAD_TYPE,"derived class has no available constructor");
@@ -942,7 +942,7 @@ static void source_construct(SourceContext *ctx, XrXirSourceResult *output) {
         source_class_implicit_stages_check(ctx,first_implicit_stage,last_implicit_stage) &&
         source_parameter_names_finish(ctx) && source_typed_body_finish(ctx) && source_effect_prepare(ctx) && source_construction_ready(ctx) && source_semantic_prepare(ctx) && source_view_prepare(ctx) && source_borrow_calls(ctx)) {
         source_release_retired_arrays(ctx);
-        if (!source_quiescent_storage(ctx)){xr_hir_body_end(ctx->typed_body);return;}
+        if (!source_quiescent_storage(ctx)){xr_xir_typed_body_end(ctx->typed_body);return;}
         XrXirDeclarations declarations;
         XrXirModule built = source_module_view(ctx,&declarations);
         XrXirDiagnostic location = {0};
@@ -960,5 +960,5 @@ static void source_construct(SourceContext *ctx, XrXirSourceResult *output) {
             source_check_failure(ctx, location, status);
         }
     }
-    xr_hir_body_end(ctx->typed_body);
+    xr_xir_typed_body_end(ctx->typed_body);
 }

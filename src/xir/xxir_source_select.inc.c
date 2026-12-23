@@ -102,7 +102,7 @@ static bool source_select_prepare(SourceContext *ctx,AstNode *node,SourceSelectP
 }
 static bool source_select_arm(SourceContext *ctx,const SourceSelectArm *planned,SourceValue result) {
     AstNode *node=planned->node;SelectCaseNode *arm=&node->as.select_case;
-    SourceName *saved=ctx->locals,*saved_scope=ctx->scope;XrHirBodyScope typed={0};
+    SourceName *saved=ctx->locals,*saved_scope=ctx->scope;XrXirTypedBodyScope typed={0};
     if(!source_hir_scope_enter(ctx,node,&typed))return false;
     ctx->scope=saved;bool ok=true;
     if(arm->kind == XR_SELECT_RECV) {

@@ -71,8 +71,8 @@ static bool source_parameter_names_finish(SourceContext *ctx) {
         uint32_t offset=identity.capture_count+(identity.method_kind==XR_XIR_READ_METHOD?1u:0u);
         uint32_t physical=ctx->functions[f].parameter_count;
         if(offset>physical)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"declaration namespace prefix exceeds physical arity");
-        XrHirSignatureInput input={.family=XR_HIR_CALL_FUNCTION,.function=f,.count=physical,.parameter_offset=offset};
-        XrHirCallDeclarationNames names={0};
+        XrXirTypedSignatureInput input={.family=XR_XIR_TYPED_CALL_FUNCTION,.function=f,.count=physical,.parameter_offset=offset};
+        XrXirTypedCallDeclarationNames names={0};
         XrXirStatus status=source_hir_call_names(ctx,&input,&names);
         if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"declaration parameter namespace cannot be published");
         rows[count++]=(XrXirParameterNames){XR_XIR_PARAMETER_FUNCTION,f,0,offset,
@@ -90,9 +90,9 @@ static bool source_parameter_names_finish(SourceContext *ctx) {
                     ctx->imported_parameter_names[i]:NULL;
                 if(!entries || !entries[m].present)continue;
             }
-            XrHirSignatureInput input={.family=XR_HIR_CALL_REQUIREMENT,.interface_declaration=i,
+            XrXirTypedSignatureInput input={.family=XR_XIR_TYPED_CALL_REQUIREMENT,.interface_declaration=i,
                 .interface_member=m,.count=type->parameter_count};
-            XrHirCallDeclarationNames names={0};
+            XrXirTypedCallDeclarationNames names={0};
             XrXirStatus status=source_hir_call_names(ctx,&input,&names);
             if(status!=XR_XIR_OK)return source_fail(ctx,NULL,status,"interface parameter namespace cannot be published");
             rows[count++]=(XrXirParameterNames){XR_XIR_PARAMETER_REQUIREMENT,i,m,0,

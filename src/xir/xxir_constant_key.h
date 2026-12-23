@@ -2,7 +2,7 @@
  * Shared validation for syntax-derived constants in HIR and persisted slots. */
 #ifndef XXIR_CONSTANT_KEY_H
 #define XXIR_CONSTANT_KEY_H
-#include "xxir_declarations.h"
+#include "../types/xty_declarations.h"
 #include "../types/xty_nominal.h"
 #include "../types/xty_pool.h"
 #include "../shared/xr_utf8_core.h"

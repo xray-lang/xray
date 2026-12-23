@@ -65,7 +65,7 @@ static bool source_type_text(SourceContext *ctx,XrValueFormatSink sink,XrXirType
         if(!xr_value_format_text(sink,", ") || !source_type_text(ctx,sink,node.result,depth+1,qualify))return false;
     return xr_value_format_text(sink,">")!=0;
 }
-static bool source_collection_types_text(SourceContext *ctx,XrValueFormatSink sink,bool map,bool key,bool note,XrHirCollectionError error) {
+static bool source_collection_types_text(SourceContext *ctx,XrValueFormatSink sink,bool map,bool key,bool note,XrXirTypedCollectionError error) {
     const char *part=map?(key?"keys":"values"):"elements";
     if(!note)return xr_value_format_text(sink,"E0326: ") && xr_value_format_text(sink,map?"Map":"Array") &&
         xr_value_format_text(sink," literal ") && xr_value_format_text(sink,part) && xr_value_format_text(sink," have different types: ") &&
@@ -101,8 +101,8 @@ static bool source_collection_spread_retargetable(SourceContext *ctx,AstNode *no
 }
 #include "xxir_source_collection_union_hint.inc.c"
 #include "xxir_source_collection_json_hint.inc.c"
-static bool source_collection_type_failure(SourceContext *ctx,AstNode *node,const XrHirCollectionInput *input,XrHirCollectionError error) {
-    bool map=input->kind==XR_HIR_COLLECTION_MAP,key=error.kind==XR_HIR_COLLECTION_KEY_TYPE;
+static bool source_collection_type_failure(SourceContext *ctx,AstNode *node,const XrXirTypedCollectionInput *input,XrXirTypedCollectionError error) {
+    bool map=input->kind==XR_XIR_TYPED_COLLECTION_MAP,key=error.kind==XR_XIR_TYPED_COLLECTION_KEY_TYPE;
     if(error.first>=input->count || error.second>=input->count)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"collection type error has no source ordinal");
     SourceCollectionHint hint={0};if(!source_collection_hint_prepare(ctx,node,input,error,&hint))return false;
     SourceCollectionUnionHint union_hint={0};

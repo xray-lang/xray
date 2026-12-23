@@ -5,7 +5,7 @@
  */
 #ifndef XXIR_PARALLEL_AUTH_H
 #define XXIR_PARALLEL_AUTH_H
-#include "xxir_declarations.h"
+#include "../types/xty_declarations.h"
 #include "../types/xty_nominal.h"
 #include <string.h>
 

@@ -20,7 +20,8 @@
 #include "../types/xcompile_status.h"
 #include "../types/xty_node.h"
 #include "xxir_target.h"
-#include "xxir_declarations.h"
+#include "xxir_value.h"
+#include "../types/xty_declarations.h"
 #include "../base/xcompile_request.h"
 
 typedef enum XrXirStage {
@@ -239,13 +240,11 @@ XR_FUNC XrXirStatus xr_xir_compile_declarations_active(const XrXirCompileContext
     const XrXirDeclarations *, uint32_t *order, uint8_t *active, uint32_t *count);
 XR_FUNC XrXirStatus xr_xir_compile_declarations_clone(const XrXirCompileContext *compile_context, const XrXirDeclarations *source, uint32_t functions, XrCompileRequestControl *control, XrXirDeclarations **output);
 XR_FUNC void xr_xir_compile_declarations_free(XrXirDeclarations *declarations);
-XR_FUNC bool xr_xir_module_imports(const XrXirDeclarations *declarations, uint32_t from, uint32_t target);
 static inline bool xr_xir_imports_callee(const XrXirDeclarations *scope,uint32_t caller,
     const XrXirFunctionIdentity *target) {
     if (!target->nominal_owner || !target->exported)
         return xr_xir_module_imports(scope,caller,target->module);
     return xr_xir_imports_type(scope,caller,target->module,XR_XIR_BIND_NOMINAL,target->nominal_owner-1);
 }
-XR_FUNC bool xr_xir_module_same_scope(const XrXirDeclarations *declarations, uint32_t from, uint32_t target);
 
 #endif // XXIR_H

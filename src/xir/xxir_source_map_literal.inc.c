@@ -37,7 +37,7 @@ static bool source_map_literal(SourceContext *ctx,AstNode *node,SourceExpectedTy
     }
     uint32_t count=(uint32_t)map->count,used=0;
     SourceValue *operands=count?source_alloc(ctx,(size_t)count*2,sizeof(*operands)):NULL;
-    XrHirCollectionEntry *entries=count?source_alloc(ctx,count,sizeof(*entries)):NULL;
+    XrXirTypedCollectionEntry *entries=count?source_alloc(ctx,count,sizeof(*entries)):NULL;
     if(count && (!operands || !entries))return false;
     for(uint32_t n=0;n<count;++n) {
         if(!source_request_poll(ctx,node))return false;
@@ -51,7 +51,7 @@ static bool source_map_literal(SourceContext *ctx,AstNode *node,SourceExpectedTy
             if(known && !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_MAP,.element=key,.result=element},&context))return false;
             if(!source_collection_expression(ctx,expression->as.spread_expr.expr,
                 (SourceExpectedType){known,context,false,expected.inferred},!expected.present || expected.inferred,&operands[used]))return false;
-            entries[n]=(XrHirCollectionEntry){.value=operands[used].type,.spread=true};
+            entries[n]=(XrXirTypedCollectionEntry){.value=operands[used].type,.spread=true};
             const XrXirTypeNode *source=xr_xir_type_node(&ctx->types,operands[used].type);
             if(source && source->kind==XR_XIR_TYPE_MAP && (!known ||
                 (!n && expected.inferred && (key!=source->element || element!=source->result)))) {
@@ -72,18 +72,18 @@ static bool source_map_literal(SourceContext *ctx,AstNode *node,SourceExpectedTy
             if(!n && expected.inferred && (key!=operands[used].type || element!=operands[used+1].type)) {
                 key=operands[used].type;element=operands[used+1].type;expected.present=false;
             }
-            entries[n]=(XrHirCollectionEntry){.key=operands[used].type,.value=operands[used+1].type,.constant=constant};
+            entries[n]=(XrXirTypedCollectionEntry){.key=operands[used].type,.value=operands[used+1].type,.constant=constant};
             if((!expected.present || expected.inferred) &&
                 (!source_root_join_record(ctx,&operands[used]) || !source_root_join_record(ctx,&operands[used+1])))return false;
         }
         used+=width;
     }
-    XrHirCollection checked={0};XrHirCollectionError error={0};
-    XrHirCollectionInput input={.kind=XR_HIR_COLLECTION_MAP,.expected=expected.type,.has_expected=expected.present,.entries=entries,.count=count};
-    XrXirStatus status=xr_hir_collection_check(&ctx->compile,&ctx->types,&input,ctx->request,&checked,&error);
-    if(status==XR_XIR_BAD_TYPE && error.kind==XR_HIR_COLLECTION_DUPLICATE)return source_collection_duplicate(ctx,node,entries,error);
+    XrXirTypedCollection checked={0};XrXirTypedCollectionError error={0};
+    XrXirTypedCollectionInput input={.kind=XR_XIR_TYPED_COLLECTION_MAP,.expected=expected.type,.has_expected=expected.present,.entries=entries,.count=count};
+    XrXirStatus status=xr_xir_typed_collection_check(&ctx->compile,&ctx->types,&input,ctx->request,&checked,&error);
+    if(status==XR_XIR_BAD_TYPE && error.kind==XR_XIR_TYPED_COLLECTION_DUPLICATE)return source_collection_duplicate(ctx,node,entries,error);
     if(status==XR_XIR_BAD_TYPE && (!expected.present || expected.inferred) &&
-        (error.kind==XR_HIR_COLLECTION_KEY_TYPE || error.kind==XR_HIR_COLLECTION_VALUE_TYPE))
+        (error.kind==XR_XIR_TYPED_COLLECTION_KEY_TYPE || error.kind==XR_XIR_TYPED_COLLECTION_VALUE_TYPE))
         return source_collection_type_failure(ctx,node,&input,error);
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"Map literal requires one exact key and value type and Map spread sources");
     if(checked.operands!=used)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Map literal checked operands changed");

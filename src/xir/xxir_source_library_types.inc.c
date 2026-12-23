@@ -21,7 +21,7 @@ struct SourceLibraryUnit {
     bool has_json_parse;
     XrXirBorrowReturns borrow_returns;
 };
-static bool source_hir_nominal_imports(SourceContext *ctx,XrHirNominalImport *inputs,uint32_t count) {
+static bool source_hir_nominal_imports(SourceContext *ctx,XrXirTypedNominalImport *inputs,uint32_t count) {
     for(SourceLibraryUnit *unit=ctx->library_units;unit;unit=unit->next) {
         const XrXirNominalTable *table=unit->library->types?unit->library->types->nominals:NULL;
         for(uint32_t n=0;table&&n<table->count;++n) {
@@ -29,7 +29,7 @@ static bool source_hir_nominal_imports(SourceContext *ctx,XrHirNominalImport *in
                 return false;
             uint32_t target = unit->nominals[n];
             if(target>=count||inputs[target].construction)return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library nominal owner mapping changed");
-            inputs[target]=(XrHirNominalImport){unit->library->types,unit->construction,n};
+            inputs[target]=(XrXirTypedNominalImport){unit->library->types,unit->construction,n};
         }
     }
     return true;

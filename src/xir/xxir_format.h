@@ -13,7 +13,7 @@
 #ifndef XXIR_FORMAT_H
 #define XXIR_FORMAT_H
 #include "xxir_value.h"
-#include "xxir_declarations.h"
+#include "../types/xty_declarations.h"
 #include "../shared/xr_value_format_core.h"
 
 /* A function's spelling is independent of its binding, captures and debug names. */

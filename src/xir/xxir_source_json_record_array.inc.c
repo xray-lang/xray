@@ -27,14 +27,14 @@ static bool source_json_stage_layout(SourceContext *ctx, AstNode *node, XrXirTyp
     }
     lifted |= nullable || has_default;
 
-    XrHirNominalShape shape = {0};
-    XrHirNominalInfo info = {0};
+    XrXirTypedNominalShape shape = {0};
+    XrXirTypedNominalInfo info = {0};
     if (!source_hir_nominal_shape(ctx, node, type, &shape, &info)) return false;
-    XrHirNominalDefaults defaults = source_hir_nominal_defaults(ctx, info.declaration);
+    XrXirTypedNominalDefaults defaults = source_hir_nominal_defaults(ctx, info.declaration);
     if (defaults.count != info.count || (info.count && !defaults.fields))
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record array lost its field defaults");
     for (uint32_t field = 0; field < info.count; ++field) {
-        XrHirNominalField member;
+        XrXirTypedNominalField member;
         if (!source_request_poll(ctx, node) || !source_hir_nominal_field(ctx, node, shape, field, &member)) return false;
         XrXirType field_type = member.type;
         XrXirType payload = xr_xir_type_is_nullable(&ctx->types, field_type) ?
@@ -84,7 +84,7 @@ static bool source_json_stage_transfer(SourceContext *ctx, AstNode *node, Source
 
 static bool source_json_record_array_storage(SourceContext *ctx, AstNode *node, XrXirType array,
     SourceValue *store, SourceValue *place) {
-    XrHirCollectionInput literal = {.kind=XR_HIR_COLLECTION_ARRAY,.expected=array,.has_expected=true};
+    XrXirTypedCollectionInput literal = {.kind=XR_XIR_TYPED_COLLECTION_ARRAY,.expected=array,.has_expected=true};
     XrXirType cell;
     SourceValue seed;
     return source_cell_type(ctx, array, &cell) &&
@@ -246,7 +246,7 @@ static const SourceName *source_json_record_array_scanner(SourceContext *ctx, As
 }
 
 static bool source_json_parse_nested_rows(SourceContext *ctx, AstNode *node, SourceValue input, XrXirType type,
-    const SourceJsonNestedArrayReader *reader, XrHirBodySignature bound, unsigned depth, SourceValue *value) {
+    const SourceJsonNestedArrayReader *reader, XrXirTypedBodySignature bound, unsigned depth, SourceValue *value) {
     if (!depth) return source_fail(ctx, node, XR_XIR_BUDGET, "JSON array parsing schema depth exhausted");
     XrXirType element = xr_xir_array_element(&ctx->types, type);
     SourceValue indexed_arguments[] = {reader->bytes, reader->index, input};
@@ -258,11 +258,11 @@ static bool source_json_parse_nested_rows(SourceContext *ctx, AstNode *node, Sou
 
     SourceValue tokens, store, place, zero, length, token, row;
     SourceCounter counter;
-    XrHirBodySignature expansion = {0};
+    XrXirTypedBodySignature expansion = {0};
     if (!source_json_record_call(ctx, node, reader->scanner, arguments, argument_count, &tokens, &expansion))
         return false;
     if (bound.owner) {
-        XrXirStatus status = xr_hir_body_json_record_arguments(ctx->typed_body, bound, expansion, type, ctx->request);
+        XrXirStatus status = xr_xir_typed_body_json_record_arguments(ctx->typed_body, bound, expansion, type, ctx->request);
         if (status != XR_XIR_OK)
             return source_fail(ctx, node, status, "JSON nested array scanner lost its bound text");
     }
@@ -273,7 +273,7 @@ static bool source_json_parse_nested_rows(SourceContext *ctx, AstNode *node, Sou
         source_counter_open(ctx, zero, length, false, &counter) &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=input.type,
             .args={tokens.id,counter.index.id}}, &token) &&
-        source_json_parse_nested_rows(ctx, node, token, element, reader, (XrHirBodySignature){0}, depth - 1, &row) &&
+        source_json_parse_nested_rows(ctx, node, token, element, reader, (XrXirTypedBodySignature){0}, depth - 1, &row) &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_PUSH,.type=XR_XIR_UNIT,
             .args={place.id,row.id}}, NULL) &&
         source_counter_close(ctx, &counter) &&
@@ -389,7 +389,7 @@ static bool source_json_prepare_record_collection(SourceContext *ctx, AstNode *n
     const SourceName *reader = source_json_record_reader(ctx, node, strings, flags, call->values[1].type);
     if (!reader) return false;
     SourceValue item, token, row;
-    XrHirBodySignature collection_signature = {0};
+    XrXirTypedBodySignature collection_signature = {0};
     if (!source_json_record_call(ctx, node, scanner->index, call->values, 1, scanned, &collection_signature) ||
         !source_json_array_stage_open(ctx, node, stage, element, *scanned, depth) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=scan_item,

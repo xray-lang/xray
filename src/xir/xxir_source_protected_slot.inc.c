@@ -31,10 +31,10 @@ static bool source_protected_slot_call(SourceContext *ctx, AstNode *node, Source
     invoke.declaration.callee_value = callback.id;
     return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_PROTECTED_SLOT_REF,.type=reference,.args={slot.id}}, &loan) &&
         source_hir_call_prepare(ctx, node, &invoke, 1) &&
-        source_hir_call_use(ctx, node, &invoke, (XrHirCallUseInput){.kind=XR_HIR_CALL_PLAN,.formal=0}, NULL, NULL) &&
-        source_hir_call_use(ctx, node, &invoke, (XrHirCallUseInput){.kind=XR_HIR_CALL_ACCESS,.formal=0,.argument=0,
+        source_hir_call_use(ctx, node, &invoke, (XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_PLAN,.formal=0}, NULL, NULL) &&
+        source_hir_call_use(ctx, node, &invoke, (XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_ACCESS,.formal=0,.argument=0,
             .access=XR_CALL_ARG_REF}, NULL, NULL) &&
-        source_hir_call_use(ctx, node, &invoke, (XrHirCallUseInput){.kind=XR_HIR_CALL_VALUE,.formal=0,.argument=0}, &loan, NULL) &&
+        source_hir_call_use(ctx, node, &invoke, (XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_VALUE,.formal=0,.argument=0}, &loan, NULL) &&
         source_hir_call_commit(ctx, node, &invoke, &loan, 1, 1) &&
         source_hir_call_group(ctx, invoke.signature, (XrXirInstruction){.op=XR_XIR_CALL_INDIRECT,.type=result,
             .immediate=callback.id}, &loan, output);
