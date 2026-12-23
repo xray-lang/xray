@@ -160,6 +160,7 @@ typedef enum XrHirCallFamily {
 } XrHirCallFamily;
 typedef struct XrHirNativeCallbackShape {
     XrXirType parameters[2],result,error;
+    XrParamMode modes[2];
     uint32_t minimum,maximum;
     bool has_result;
 } XrHirNativeCallbackShape;

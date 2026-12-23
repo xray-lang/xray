@@ -897,14 +897,6 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
             }
             if (function_rest) {xr_parser_error(parser, "a rest type must be the final parameter");return NULL;}
             bool rest = xr_parser_match(parser, TK_DOT_DOT_DOT);
-            param_modes[count] = XR_PARAM_READ;
-            do {
-                xr_parse_optional_param_mode(parser, true, &param_modes[count]);
-                if (!xr_parser_healthy(parser)) return NULL;
-            } while (0);
-            if (rest && param_modes[count] != XR_PARAM_READ) {
-                xr_parser_error(parser, "a rest type requires READ elements");return NULL;
-            }
             function_rest = rest;
             param_names[count] = NULL;
             if (xr_parser_check(parser, TK_NAME)) {
@@ -930,6 +922,14 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
                         if (!xr_parser_healthy(parser)) return NULL;
                     } while (0);
                 }
+            }
+            param_modes[count] = XR_PARAM_READ;
+            do {
+                xr_parse_optional_param_mode(parser, true, &param_modes[count]);
+                if (!xr_parser_healthy(parser)) return NULL;
+            } while (0);
+            if (rest && param_modes[count] != XR_PARAM_READ) {
+                xr_parser_error(parser, "a rest type requires READ elements");return NULL;
             }
             do {
                 elems[count] = parse_parameter_type(parser);

@@ -1,5 +1,5 @@
 fn mark(value:i64)->i64 { print(value); return value }
-fn addition()->fn(i64,i64)->i64 {
+fn addition()->fn(move i64,i64)->i64 {
     print(77)
     return (acc,item)=>acc+item
 }

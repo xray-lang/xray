@@ -3842,7 +3842,7 @@ static bool declare_function(SourceContext *ctx, AstNode *node, uint32_t index) 
     if (decl->is_extern && !decl->native && (function->result != XR_XIR_I64 || function->error_type != XR_XIR_NEVER ||
         function->parameters[0] != XR_XIR_I64))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "foreign declaration requires the C signature fn(value: i64) -> i64");
-    if (!source_move_parameters(ctx,index,decl->params,(uint32_t)decl->param_count,0) ||
+    if (!source_move_parameters(ctx,index,decl->params,(uint32_t)decl->param_count,0,NULL) ||
         !source_generator_declaration(ctx,node,index,&identity,0)) return false;
     ctx->identities[index] = identity;
     return source_query_parameters(ctx, symbol->declaration);

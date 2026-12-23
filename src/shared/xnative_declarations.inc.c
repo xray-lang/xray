@@ -44,7 +44,7 @@ static const XrNativeParameter xr_native_array_parameters_20[] = {
     {"callback", "fn ( item : T , index : i64 ) -> bool", XR_NATIVE_TERM_CALLBACK_PREDICATE_INDEXED, false, false, false},
 };
 static const XrNativeParameter xr_native_array_parameters_21[] = {
-    {"callback", "fn ( acc : U , item : T ) -> U", XR_NATIVE_TERM_CALLBACK_REDUCE, false, false, false},
+    {"callback", "fn ( acc : move U , item : T ) -> U", XR_NATIVE_TERM_CALLBACK_REDUCE, false, false, false},
     {"initial", "U", XR_NATIVE_TERM_RESULT_VARIABLE, false, false, false},
 };
 static const XrNativeParameter xr_native_array_parameters_22[] = {
@@ -96,7 +96,7 @@ static const XrNativeMemberDeclaration xr_native_array_members[] = {
     {19, "sort", "(compareFn?: fn(a: T, b: T) -> i64) -> Array<T>", "Array < T >", 43, 9, XR_NATIVE_RECEIVER_REF, false, true, false, true, XR_NATIVE_OPERATION_ARRAY_SORT, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_array_parameters_18, 1, XR_NATIVE_TERM_ARRAY_ELEMENT},
     {20, "map", "(callback: fn(item: T, index: i64) -> U) -> Array<U>", "Array < U >", 46, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_ARRAY_MAP, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit,callback", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_array_parameters_19, 1, XR_NATIVE_TERM_ARRAY_RESULT},
     {21, "filter", "(callback: fn(item: T, index: i64) -> bool) -> Array<T>", "Array < T >", 48, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_ARRAY_FILTER, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit,callback", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_array_parameters_20, 1, XR_NATIVE_TERM_ARRAY_ELEMENT},
-    {22, "reduce", "(callback: fn(acc: U, item: T) -> U, initial: U) -> U", "U", 50, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_ARRAY_REDUCE, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit,callback", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_array_parameters_21, 2, XR_NATIVE_TERM_RESULT_VARIABLE},
+    {22, "reduce", "(callback: fn(acc: move U, item: T) -> U, initial: U) -> U", "U", 50, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_ARRAY_REDUCE, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit,callback", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_array_parameters_21, 2, XR_NATIVE_TERM_RESULT_VARIABLE},
     {23, "forEach", "(callback: fn(item: T, index: i64)) -> ()", "( )", 52, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_ARRAY_FOR_EACH, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit,callback", XR_NATIVE_RESULT_OWNERSHIP_UNIT, xr_native_array_parameters_22, 1, XR_NATIVE_TERM_UNIT},
     {24, "find", "(callback: fn(item: T) -> bool) -> T?", "T ?", 54, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_ARRAY_FIND, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit,callback", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_array_parameters_23, 1, XR_NATIVE_TERM_NULLABLE_ELEMENT},
     {25, "findIndex", "(callback: fn(item: T) -> bool) -> i64", "i64", 56, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_ARRAY_FIND_INDEX, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit,callback", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_array_parameters_24, 1, XR_NATIVE_TERM_I64},
@@ -113,7 +113,7 @@ static const XrNativeMemberDeclaration xr_native_array_members[] = {
 static const char *const xr_native_array_type_parameters[] = {"T"};
 static const XrNativeTypeDeclaration xr_native_array = {
     1, XR_NATIVE_DECLARATION_VALUE, "Array", xr_native_array_type_parameters, 1,
-    "stdlib/types/array.xr", "xray-native:prelude/Array", {{72, 54, 193, 198, 44, 88, 174, 247, 66, 60, 217, 17, 9, 178, 44, 239, 125, 21, 37, 38, 242, 228, 221, 57, 25, 235, 237, 104, 64, 5, 244, 26}},
+    "stdlib/types/array.xr", "xray-native:prelude/Array", {{116, 133, 70, 97, 222, 145, 123, 129, 90, 227, 111, 155, 215, 60, 70, 11, 28, 223, 206, 87, 36, 208, 251, 173, 191, 122, 53, 149, 229, 105, 183, 119}},
     3, 8, xr_native_array_members, 34
 };
 

@@ -30,7 +30,7 @@ fn test_reduce_initial_value_used() {
 @test
 fn test_reduce_typed_lambda_in_variable() {
     var xs = [1, 2, 3, 4]
-    var adder = fn(acc: i64, v: i64) -> i64 { return acc + v }
+    var adder = fn(acc: move i64, v: i64) -> i64 { return acc + v }
     var sum = xs.reduce(adder, 0)
     expectEqual(sum, 10)
 }

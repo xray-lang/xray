@@ -1,8 +1,8 @@
 var values = [1, 2, 3]
-fn callback() -> fn(i64, i64) -> i64 {
+fn callback() -> fn(move i64, i64) -> i64 {
     print("callback")
     values = [8]
-    return fn(acc: i64, x: i64) -> i64 { return acc + x }
+    return fn(acc: move i64, x: i64) -> i64 { return acc + x }
 }
 fn initial() -> i64 {
     print("initial")

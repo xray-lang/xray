@@ -47,7 +47,7 @@ struct Array<T> {
     // @native-operation ARRAY_FILTER allocation=may_heap failures=allocation,retain,limit,callback ownership=owned
     filter(callback: fn(item: T, index: i64) -> bool) -> Array<T>
     // @native-operation ARRAY_REDUCE allocation=may_heap failures=allocation,retain,limit,callback ownership=owned
-    reduce(callback: fn(acc: U, item: T) -> U, initial: U) -> U
+    reduce(callback: fn(acc: move U, item: T) -> U, initial: U) -> U
     // @native-operation ARRAY_FOR_EACH allocation=may_heap failures=allocation,retain,limit,callback ownership=unit
     forEach(callback: fn(item: T, index: i64)) -> ()
     // @native-operation ARRAY_FIND allocation=may_heap failures=allocation,retain,limit,callback ownership=owned

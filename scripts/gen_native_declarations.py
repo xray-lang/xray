@@ -68,7 +68,7 @@ class TypeParser:
             term = ('tuple', tuple(children))
         elif self.peek() == 'fn':
             self.take('fn')
-            params = self.parameters(depth + 1)
+            params = self.parameters(depth + 1, modes=True)
             result = ('tuple', ())
             if self.peek() == '->':
                 self.take('->')
@@ -94,7 +94,8 @@ class TypeParser:
             term = ('union', (term,) + (right[1] if right[0] == 'union' else (right,)))
         return term
 
-    def parameters(self, depth=0):
+    def parameters(self, depth=0, modes=False):
+        """Only a function type may say that its function takes an argument over."""
         self.take('(')
         params = []
         while self.peek() != ')':
@@ -107,7 +108,12 @@ class TypeParser:
                 self.take('?')
             self.take(':')
             start = self.pos
+            taken = modes and self.peek() == 'move'
+            if taken:
+                self.take('move')
             term = self.type(depth + 1)
+            if taken:
+                term = ('move', term)
             spelling = ' '.join(self.items[start:self.pos])
             if any(item[0] == name for item in params):
                 raise ValueError('duplicate parameter: ' + name)
@@ -209,7 +215,7 @@ def simple_term(term, binder):
         callback_terms = {
             f'fn(item: {binder}, index: i64) -> U': 'CALLBACK_MAP',
             f'fn(item: {binder}, index: i64) -> bool': 'CALLBACK_PREDICATE_INDEXED',
-            f'fn(acc: U, item: {binder}) -> U': 'CALLBACK_REDUCE',
+            f'fn(acc: move U, item: {binder}) -> U': 'CALLBACK_REDUCE',
             f'fn(item: {binder}, index: i64)': 'CALLBACK_VISIT',
             f'fn(item: {binder}) -> bool': 'CALLBACK_PREDICATE',
         }
@@ -228,7 +234,7 @@ def array_recipe_contracts(binder):
     return {
         'ARRAY_MAP': ('map', 'READ', f'(callback: fn(item: {binder}, index: i64) -> U) -> Array<U>', callbacks, 'owned'),
         'ARRAY_FILTER': ('filter', 'READ', f'(callback: fn(item: {binder}, index: i64) -> bool) -> Array<{binder}>', callbacks, 'owned'),
-        'ARRAY_REDUCE': ('reduce', 'READ', f'(callback: fn(acc: U, item: {binder}) -> U, initial: U) -> U', callbacks, 'owned'),
+        'ARRAY_REDUCE': ('reduce', 'READ', f'(callback: fn(acc: move U, item: {binder}) -> U, initial: U) -> U', callbacks, 'owned'),
         'ARRAY_FOR_EACH': ('forEach', 'READ', f'(callback: fn(item: {binder}, index: i64)) -> ()', callbacks, 'unit'),
         'ARRAY_FIND': ('find', 'READ', f'(callback: fn(item: {binder}) -> bool) -> {binder}?', callbacks, 'owned'),
         'ARRAY_FIND_INDEX': ('findIndex', 'READ', f'(callback: fn(item: {binder}) -> bool) -> i64', callbacks, 'owned'),

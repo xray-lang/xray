@@ -473,7 +473,7 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
                 if (parameter_reference && !source_ref_parameter_type(ctx, param, body->parameters[i + offset], &body->parameters[i + offset]))
                     return false;
             }
-            if (!source_move_parameters(ctx,index,method->params,(uint32_t)method->param_count,offset) ||
+            if (!source_move_parameters(ctx,index,method->params,(uint32_t)method->param_count,offset,NULL) ||
                 !source_generator_declaration(ctx,node,index,&ctx->identities[index],0) ||
                 !source_query_parameters(ctx, symbol->declaration)) return false;
         }

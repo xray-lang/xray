@@ -628,7 +628,7 @@ static bool source_array_recipe_callbacks(SourceContext *ctx, AstNode *node, Sou
         return false;
     uint32_t used = 0;
     if (recipe == SOURCE_ARRAY_REDUCE) {
-        if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_READ, accumulator, {store.id}, {0}, 0, {0}}, &arguments[used++])) return false;
+        if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_TAKE, accumulator, {store.id}, {0}, 0, {0}}, &arguments[used++])) return false;
         arguments[used++] = element;
     } else {
         arguments[used++] = element;
@@ -669,7 +669,8 @@ static bool source_array_recipe_callbacks(SourceContext *ctx, AstNode *node, Sou
     }
     if (!source_counter_close(ctx, &counter)) return false;
     if (store_type == XR_XIR_UNIT) { *value = called; return true; }
-    return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_READ, store_type, {store.id, 0}, {0}, 0, {0}}, value);
+    return source_recipe_record(ctx, (XrXirInstruction) {recipe == SOURCE_ARRAY_REDUCE ? XR_XIR_CELL_TAKE : XR_XIR_CELL_READ,
+        store_type, {store.id, 0}, {0}, 0, {0}}, value);
 }
 
 /* Sorting constructs a private logical replacement. Fallible comparisons and

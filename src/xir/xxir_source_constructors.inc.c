@@ -209,7 +209,7 @@ static bool source_constructor_declare(SourceContext *ctx, SourceName *owner, As
         }
         if (body->parameters[p] == XR_XIR_UNIT) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "constructor parameter needs a declaration type");
     }
-    return source_move_parameters(ctx,index,method->params,count,0)&&
+    return source_move_parameters(ctx,index,method->params,count,0,NULL)&&
         source_hir_nominal_bind(ctx,node,owner->index,index,XR_HIR_NOMINAL_EXPLICIT,UINT32_MAX)&&source_query_parameters(ctx, symbol.declaration);
 }
 typedef struct SourceConstructorCall {
