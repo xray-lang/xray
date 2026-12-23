@@ -88,10 +88,10 @@ static void c_set_binding(LirC *c,const XrLirInstructionView *v,uint32_t source)
         }
         c_text(c,"    { XrtManagedStatus status = xrt_place_copy_replace(");
         if (read) c_format(c,"(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NULLABLE}",home->first_owner);
-        else c_value(c,v->op==XR_LIR_CELL_NEW?v->result:v->operands[0]);
+        else c_binding_target(c,v->op==XR_LIR_CELL_NEW?v->result:v->operands[0],v->operands[v->operand_count-1]);
         c_text(c,", ");
         if (read) c_value(c,v->operands[0]);
-        else c_format(c,"(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}",home->first_owner);
+        else c_binding_source(c,v->operands[v->operand_count-1]);
         c_text(c,", NULL);\n");c_binding_require(c,source);c_text(c,"    }\n");
     }
 }
