@@ -200,7 +200,7 @@ static void enter_module(HirBuilder *b, uint32_t module) {
 }
 
 static const ProgramNode *program_of(const HirBuilder *b, uint32_t module) {
-    static const ProgramNode none;
+    static const ProgramNode none = {0};
     const AstNode *program = b->input->modules[module].program;
     return program ? &program->as.program : &none;
 }
