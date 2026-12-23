@@ -597,9 +597,7 @@ static bool c_local_owner_slots(LirC *c) {
              * releases the same local owners as a failing scalar call. */
             case XR_LIR_DIV: case XR_LIR_REM:
             case XR_LIR_FDIV: case XR_LIR_FTOI: case XR_LIR_FCAST:
-            case XR_LIR_RUNE_FROM_I64: case XR_LIR_RUNE_ORDINAL:
-            case XR_LIR_RUNE_IS_LETTER: case XR_LIR_RUNE_IS_WHITESPACE:
-            case XR_LIR_RUNE_IS_NUMBER: case XR_LIR_RUNE_IS_ALPHANUMERIC:
+            case XR_LIR_RUNE_FROM_I64: case XR_LIR_RUNE_ORDINAL: case XR_LIR_RUNE_IS:
             case XR_LIR_PARAMETER_ADOPT: case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN:
             case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD: case XR_LIR_ARRAY_HELD_LEN:
             case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD: case XR_LIR_STRING_HELD_LEN:

@@ -745,10 +745,7 @@ static void c_prepare_divisors(LirC *c) {
 }
 static bool c_arithmetic_point(const LirC *c, const XrLirInstructionView *v) {
     return v->op == XR_LIR_FTOI ||
-        v->op == XR_LIR_RUNE_FROM_I64 || v->op == XR_LIR_RUNE_IS_WHITESPACE ||
-        v->op == XR_LIR_RUNE_IS_LETTER ||
-        v->op == XR_LIR_RUNE_IS_NUMBER ||
-        v->op == XR_LIR_RUNE_IS_ALPHANUMERIC ||
+        v->op == XR_LIR_RUNE_FROM_I64 || v->op == XR_LIR_RUNE_IS ||
         ((v->op == XR_LIR_DIV || v->op == XR_LIR_REM) &&
         c->fixed_divisors && !c->fixed_divisors[v->operands[1]]);
 }
@@ -992,10 +989,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_RUNE_ORDINAL:
             break;
-        case XR_LIR_RUNE_IS_LETTER:
-        case XR_LIR_RUNE_IS_NUMBER:
-        case XR_LIR_RUNE_IS_ALPHANUMERIC:
-        case XR_LIR_RUNE_IS_WHITESPACE:
+        case XR_LIR_RUNE_IS:
         case XR_LIR_RUNE_FROM_I64:
             c->runtime = true;
             if (c_located(&v->source)) {
@@ -3225,19 +3219,16 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_value(c, v->operands[0]);
             c_text(c, ";\n");
             break;
-        case XR_LIR_RUNE_IS_LETTER:
-        case XR_LIR_RUNE_IS_NUMBER:
-        case XR_LIR_RUNE_IS_ALPHANUMERIC:
-        case XR_LIR_RUNE_IS_WHITESPACE:
+        case XR_LIR_RUNE_IS:
         case XR_LIR_RUNE_FROM_I64: {
             uint32_t location = c_located(&v->source) ? ++c->location_cursor : 0;
             c_text(c, "    ");
             c_value(c, v->result);
-            c_format(c, " = %s(%s, ", v->op == XR_LIR_RUNE_IS_LETTER ? "xrt_native_rune_is_letter" :
-                v->op == XR_LIR_RUNE_IS_NUMBER ? "xrt_native_rune_is_number" :
-                v->op == XR_LIR_RUNE_IS_ALPHANUMERIC ? "xrt_native_rune_is_alphanumeric" :
-                v->op == XR_LIR_RUNE_FROM_I64 ?
-                "xrt_native_rune_from_i64" : "xrt_native_rune_is_whitespace", c_exec(c));
+            static const char *const properties[] = {
+                [XR_LIR_RUNE_LETTER]="is_letter", [XR_LIR_RUNE_NUMBER]="is_number",
+                [XR_LIR_RUNE_ALPHANUMERIC]="is_alphanumeric", [XR_LIR_RUNE_WHITESPACE]="is_whitespace"};
+            c_format(c, " = xrt_native_rune_%s(%s, ", v->op == XR_LIR_RUNE_IS ? properties[v->bits] : "from_i64",
+                c_exec(c));
             c_value(c, v->operands[0]);
             c_format(c, ", UINT32_C(%" PRIu32 "));\n", location);
             break;

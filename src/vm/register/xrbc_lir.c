@@ -762,10 +762,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_SUM_NEW: case XR_LIR_SUM_TAG: case XR_LIR_SUM_GET: case XR_LIR_SUM_TAKE: case XR_LIR_SUM_WIDEN:
     case XR_LIR_FIXED_ARRAY_NEW: case XR_LIR_FIXED_ARRAY_GET:
     case XR_LIR_FIXED_ARRAY_UPDATE:
-    case XR_LIR_RUNE_IS_LETTER:
-    case XR_LIR_RUNE_IS_NUMBER:
-    case XR_LIR_RUNE_IS_ALPHANUMERIC:
-    case XR_LIR_RUNE_FROM_I64: case XR_LIR_RUNE_ORDINAL: case XR_LIR_RUNE_IS_WHITESPACE:
+    case XR_LIR_RUNE_FROM_I64: case XR_LIR_RUNE_ORDINAL: case XR_LIR_RUNE_IS:
     case XR_LIR_CONST: case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL:
     case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR:
     case XR_LIR_SHL: case XR_LIR_SHR:
@@ -1850,14 +1847,11 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         }
         return rbc_lir_normalize(c, i->type, result, input);
     }
-    case XR_LIR_RUNE_IS_LETTER:
-        return rbc_lir_emit(c, XR_RBC_RUNE_IS_LETTER, result, c->slots[i->operands[0]], 0, 0);
-    case XR_LIR_RUNE_IS_NUMBER:
-        return rbc_lir_emit(c, XR_RBC_RUNE_IS_NUMBER, result, c->slots[i->operands[0]], 0, 0);
-    case XR_LIR_RUNE_IS_ALPHANUMERIC:
-        return rbc_lir_emit(c, XR_RBC_RUNE_IS_ALPHANUMERIC, result, c->slots[i->operands[0]], 0, 0);
-    case XR_LIR_RUNE_IS_WHITESPACE:
-        return rbc_lir_emit(c, XR_RBC_RUNE_IS_WHITESPACE, result, c->slots[i->operands[0]], 0, 0);
+    case XR_LIR_RUNE_IS:
+        return rbc_lir_emit(c, i->bits == XR_LIR_RUNE_LETTER ? XR_RBC_RUNE_IS_LETTER :
+            i->bits == XR_LIR_RUNE_NUMBER ? XR_RBC_RUNE_IS_NUMBER :
+            i->bits == XR_LIR_RUNE_ALPHANUMERIC ? XR_RBC_RUNE_IS_ALPHANUMERIC : XR_RBC_RUNE_IS_WHITESPACE,
+            result, c->slots[i->operands[0]], 0, 0);
     case XR_LIR_RUNE_FROM_I64:
         return rbc_lir_emit(c, XR_RBC_RUNE_FROM_I64, result, c->slots[i->operands[0]], 0, 0);
     case XR_LIR_RUNE_ORDINAL:

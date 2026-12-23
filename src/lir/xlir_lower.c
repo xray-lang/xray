@@ -4357,6 +4357,10 @@ static XrLirOp lower_comparison_operation(XrXirType operand) {
     if (operand == XR_XIR_STRING) return XR_LIR_STRING_EQUAL;
     return XR_LIR_ICMP;
 }
+static XrLirRuneProperty lower_rune_property(XrXirOp op) {
+    return op == XR_XIR_RUNE_IS_LETTER ? XR_LIR_RUNE_LETTER : op == XR_XIR_RUNE_IS_NUMBER ? XR_LIR_RUNE_NUMBER :
+        op == XR_XIR_RUNE_IS_ALPHANUMERIC ? XR_LIR_RUNE_ALPHANUMERIC : XR_LIR_RUNE_WHITESPACE;
+}
 static XrLirOp lower_operation(const LowerFunction *f, const XrXirInstruction *op) {
     switch (op->op) {
         case XR_XIR_CONST_BOOL:
@@ -4367,13 +4371,10 @@ static XrLirOp lower_operation(const LowerFunction *f, const XrXirInstruction *o
         case XR_XIR_INTEGER_TO_RUNE:
             return XR_LIR_RUNE_FROM_I64;
         case XR_XIR_RUNE_IS_LETTER:
-            return XR_LIR_RUNE_IS_LETTER;
         case XR_XIR_RUNE_IS_NUMBER:
-            return XR_LIR_RUNE_IS_NUMBER;
         case XR_XIR_RUNE_IS_ALPHANUMERIC:
-            return XR_LIR_RUNE_IS_ALPHANUMERIC;
         case XR_XIR_RUNE_IS_WHITESPACE:
-            return XR_LIR_RUNE_IS_WHITESPACE;
+            return XR_LIR_RUNE_IS;
         case XR_XIR_RUNE_TO_INTEGER:
             return XR_LIR_RUNE_ORDINAL;
         case XR_XIR_ADD_INT:
@@ -5187,11 +5188,11 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
             instruction.bits &= (UINT64_C(1) << width) - 1;
         }
     } else {
+        if (instruction.op == XR_LIR_RUNE_IS) instruction.bits = lower_rune_property(op->op);
         instruction.operand_count =
             op->op == XR_XIR_NEG_FLOAT || op->op == XR_XIR_CONVERT_NUMBER ||
             op->op == XR_XIR_INTEGER_TO_RUNE || op->op == XR_XIR_RUNE_TO_INTEGER ||
-            op->op == XR_XIR_RUNE_IS_LETTER || op->op == XR_XIR_RUNE_IS_NUMBER ||
-            op->op == XR_XIR_RUNE_IS_ALPHANUMERIC || op->op == XR_XIR_RUNE_IS_WHITESPACE ? 1u : 2u;
+            instruction.op == XR_LIR_RUNE_IS ? 1u : 2u;
         for (uint32_t a = 0; a < instruction.operand_count; ++a)
             if (!lower_value(f, op->args[a], &operands[a]))
                 return false;

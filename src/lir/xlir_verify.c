@@ -751,11 +751,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return v->type == XR_LIR_STRING && a == XR_LIR_RUNE;
         case XR_LIR_RUNE_FROM_I64:
             return v->type == XR_LIR_RUNE && a == XR_LIR_I64;
-        case XR_LIR_RUNE_IS_LETTER:
-        case XR_LIR_RUNE_IS_NUMBER:
-        case XR_LIR_RUNE_IS_ALPHANUMERIC:
-        case XR_LIR_RUNE_IS_WHITESPACE:
-            return v->type == XR_LIR_I1 && a == XR_LIR_RUNE;
+        case XR_LIR_RUNE_IS:
+            return v->type == XR_LIR_I1 && a == XR_LIR_RUNE && v->bits <= XR_LIR_RUNE_WHITESPACE;
         case XR_LIR_RUNE_ORDINAL:
             return a == XR_LIR_RUNE && (v->type == XR_LIR_I64 || v->type == XR_LIR_U32);
         case XR_LIR_STRING_CONCAT:
@@ -1129,7 +1126,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_SCOPE_BEGIN &&
         v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_FUNCTION_BIND &&
         v->op != XR_LIR_RECORD_FIELD && v->op != XR_LIR_CLASS_FIELD &&
-        v->op != XR_LIR_CLASS_IS &&
+        v->op != XR_LIR_CLASS_IS && v->op != XR_LIR_RUNE_IS &&
         v->op != XR_LIR_PANIC_ERROR && v->op != XR_LIR_UNCAUGHT_ERROR &&
         v->op != XR_LIR_ERROR_IS && v->op != XR_LIR_ERROR_NARROW && v->op != XR_LIR_TASK_ERROR_EXACT &&
         v->op != XR_LIR_ERROR_SNAPSHOT &&

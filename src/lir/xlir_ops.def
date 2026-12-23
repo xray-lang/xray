@@ -298,7 +298,8 @@ XR_LIR_OP(BUFFER_PTR_STORE, "buffer_ptr_store", 3)
 XR_LIR_OP(BUFFER_PTR_COPY, "buffer_ptr_copy", 3)
 XR_LIR_OP(BUFFER_PTR_MOVE, "buffer_ptr_move", 3)
 XR_LIR_OP(MEM_FENCE, "mem_fence", 1)
-XR_LIR_OP(RUNE_IS_WHITESPACE, "rune_is_whitespace", 1)
+/* bits is the XrLirRuneProperty to test. */
+XR_LIR_OP(RUNE_IS, "rune_is", 1)
 
 /* Borrow one verified worker callback for a bounded count of consecutive indices. */
 XR_LIR_OP(PARALLEL_RANGE, "parallel_range", 4)
@@ -351,6 +352,3 @@ XR_LIR_OP(CLASS_I64_REF_CALL, "class_i64_ref_call", 1)
 XR_LIR_OP(PROTECTED_SLOT_NEW, "protected_slot_new", 1)
 XR_LIR_OP(PROTECTED_SLOT_READ, "protected_slot_read", 1)
 XR_LIR_OP(PROTECTED_I64_CALL, "protected_i64_call", 2)
-XR_LIR_OP(RUNE_IS_LETTER, "rune_is_letter", 1)
-XR_LIR_OP(RUNE_IS_NUMBER, "rune_is_number", 1)
-XR_LIR_OP(RUNE_IS_ALPHANUMERIC, "rune_is_alphanumeric", 1)
