@@ -1167,7 +1167,7 @@ static XrXirStatus stored_lifetime_case(bool opaque_result,bool relocate) {
     if (status==XR_XIR_OK) status=xir_compile_structure_verify_input(&effect_context,input,&diagnostic);
     EffectLifetimePreparation lifetime={.failure=
         {XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0}};
-    if (status==XR_XIR_OK) status=xr_hir_escape_builder_new(&effect_context,&module,NULL,NULL,&lifetime.builder);
+    if (status==XR_XIR_OK) status=xr_xir_escape_builder_new(&effect_context,&module,NULL,NULL,&lifetime.builder);
     XrXirRootRefiner refiner={.context=&lifetime,.observe=effect_lifetime_observe,
         .points=effect_lifetime_points,.prepare=effect_lifetime_finish};
     if (status==XR_XIR_OK) status=xir_effects_prepare_verified_input(&effect_context,input,&refiner,&prepared,&diagnostic);
@@ -1201,7 +1201,7 @@ static XrXirStatus stored_lifetime_case(bool opaque_result,bool relocate) {
     else CHECK(!effects);
     xr_xir_compile_effects_free(effects);
     xr_xir_compile_effects_free(prepared);
-    xr_hir_escape_builder_free(lifetime.builder);
+    xr_xir_escape_builder_free(lifetime.builder);
     xr_xir_compile_construction_free(construction);
     return status;
 }

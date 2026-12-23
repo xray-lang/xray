@@ -16,7 +16,7 @@
 #include "xir/xxir_result_access_internal.h"
 #include "xir/xxir_intrinsic.h"
 #include "xir/xxir_cell_provenance_internal.h"
-#include "hir/xhir_escape.h"
+#include "xir/xxir_escape.h"
 #include "base/xsha256.h"
 #include "base/xmalloc.h"
 #include <stdio.h>
@@ -580,34 +580,34 @@ static void nonescape_bound_prefix(void) {
     CHECK(diagnostic.function==1 && diagnostic.instruction==4);
 }
 typedef struct NonescapeFixtureOwner {
-    XrHirEscapeBuilder *builder;
-    XrHirEscapeFacts *facts;
+    XrXirEscapeBuilder *builder;
+    XrXirEscapeFacts *facts;
 } NonescapeFixtureOwner;
 static XrXirStatus nonescape_fixture_observe(void *context,const XrXirModule *module,
     uint32_t function,uint32_t instruction,const XrXirInstruction *op) {
     (void)module;
     NonescapeFixtureOwner *owner=context;
-    return xr_hir_escape_builder_observe(owner->builder,function,instruction,op);
+    return xr_xir_escape_builder_observe(owner->builder,function,instruction,op);
 }
 static XrXirStatus nonescape_fixture_points(void *context,const XirExecutionOwner *execution,
     XirStorageFlow *storage,bool final,bool *ready) {
     NonescapeFixtureOwner *owner=context;
-    return xr_hir_escape_builder_prepare_points(owner->builder,storage,execution,final,ready);
+    return xr_xir_escape_builder_prepare_points(owner->builder,storage,execution,final,ready);
 }
 static XrXirStatus nonescape_fixture_finish(void *context,const XirExecutionOwner *execution,
     XirStorageFlow *storage,const XirRestrictionReceiver *receiver) {
     NonescapeFixtureOwner *owner=context;
-    XrHirEscapeDiagnostic diagnostic={0};
-    XrXirStatus status=xr_hir_escape_builder_finish(owner->builder,storage,execution,&diagnostic,&owner->facts);
+    XrXirEscapeDiagnostic diagnostic={0};
+    XrXirStatus status=xr_xir_escape_builder_finish(owner->builder,storage,execution,&diagnostic,&owner->facts);
     if(status==XR_XIR_OK) {
         XirRestrictionView view;
-        status=xr_hir_escape_facts_view(owner->facts,&view);
+        status=xr_xir_escape_facts_view(owner->facts,&view);
         if(status==XR_XIR_OK)status=receiver && receiver->accept ? receiver->accept(receiver->context,&view) : XR_XIR_BAD_STRUCTURE;
     }
     return status;
 }
 static XrXirStatus nonescape_fixture_facts(const XrXirCompileContext *context,
-    const XrXirModule *module,XrHirEscapeFacts **output) {
+    const XrXirModule *module,XrXirEscapeFacts **output) {
     if(!output || *output)return XR_XIR_BAD_STRUCTURE;
     XrXirConstruction *construction=NULL;
     XrXirEffects *pending=NULL;
@@ -615,16 +615,16 @@ static XrXirStatus nonescape_fixture_facts(const XrXirCompileContext *context,
     XrXirStatus status=xir_fixture_module_construction(context,module,&construction);
     XirEffectInput input={module,construction,NULL};
     if(status==XR_XIR_OK)status=xir_compile_structure_verify_input(context,input,NULL);
-    if(status==XR_XIR_OK)status=xr_hir_escape_builder_new(context,module,NULL,NULL,&owner.builder);
+    if(status==XR_XIR_OK)status=xr_xir_escape_builder_new(context,module,NULL,NULL,&owner.builder);
     if(status==XR_XIR_OK) {
         XrXirRootRefiner refiner={.context=&owner,.observe=nonescape_fixture_observe,
             .points=nonescape_fixture_points,.prepare=nonescape_fixture_finish};
         status=xir_effects_prepare_verified_input(context,input,&refiner,&pending,NULL);
     }
     xr_xir_compile_effects_free(pending);
-    xr_hir_escape_builder_free(owner.builder);
+    xr_xir_escape_builder_free(owner.builder);
     xr_xir_compile_construction_free(construction);
-    if(status!=XR_XIR_OK) {xr_hir_escape_facts_free(owner.facts);return status;}
+    if(status!=XR_XIR_OK) {xr_xir_escape_facts_free(owner.facts);return status;}
     *output=owner.facts;return XR_XIR_OK;
 }
 static void nonescape_cell_capture_contract(void) {
@@ -721,17 +721,17 @@ static void nonescape_facts_ownership(void) {
     XrXirArtifact *checked=NULL;
     CHECK(xir_fixture_check(suite_context,&built,&checked,NULL)==XR_XIR_OK && checked);
     xr_xir_compile_artifact_free(checked);
-    XrHirEscapeFacts *facts=NULL,*second=NULL;
+    XrXirEscapeFacts *facts=NULL,*second=NULL;
     CHECK(nonescape_fixture_facts(suite_context,&built,&facts)==XR_XIR_OK && facts);
     XirRestrictionView view={0};
-    CHECK(xr_hir_escape_facts_view(facts,&view)==XR_XIR_OK && view.function_count==1);
+    CHECK(xr_xir_escape_facts_view(facts,&view)==XR_XIR_OK && view.function_count==1);
     CHECK(view.functions[0].physical_values==4);
     CHECK(view.formulas[view.functions[0].intrinsic[1]].constant);
     CHECK(!view.formulas[view.functions[0].intrinsic[2]].constant);
     size_t attempts=source_program_compile_attempts;
     CHECK(nonescape_fixture_facts(suite_context,&built,&second)==XR_XIR_OK && second);
     attempts=source_program_compile_attempts-attempts;
-    xr_hir_escape_facts_free(second);second=NULL;
+    xr_xir_escape_facts_free(second);second=NULL;
     XrCompileResourceStats owned=consumer_context_stats(suite_context);
     for(size_t ordinal=0;ordinal<attempts;++ordinal) {
         source_program_compile_fail_at=source_program_compile_attempts+ordinal;
@@ -741,9 +741,9 @@ static void nonescape_facts_ownership(void) {
         CHECK(source_program_compile_injected && consumer_context_stats(suite_context).held_bytes==owned.held_bytes);
     }
     CHECK(nonescape_fixture_facts(suite_context,&built,&second)==XR_XIR_OK && second);
-    xr_hir_escape_facts_free(facts);facts=NULL;
+    xr_xir_escape_facts_free(facts);facts=NULL;
     memset(ops,0xCC,sizeof(ops));memset(&signature,0xCC,sizeof(signature));
-    CHECK(xr_hir_escape_facts_view(second,&view)==XR_XIR_OK && view.function_count==1);
+    CHECK(xr_xir_escape_facts_view(second,&view)==XR_XIR_OK && view.function_count==1);
     CHECK(view.formulas[view.functions[0].intrinsic[1]].constant);
     bool copied=false;
     for(uint32_t e=0;e<view.functions[0].flow_count;++e) {
@@ -751,7 +751,7 @@ static void nonescape_facts_ownership(void) {
         copied|=edge.source==0 && edge.target==1;
     }
     CHECK(copied && view.point_count && view.points[0].function==0 && view.points[0].instruction==1);
-    xr_hir_escape_facts_free(second);
+    xr_xir_escape_facts_free(second);
     CHECK(consumer_context_stats(suite_context).held_bytes==baseline.held_bytes);
 }
 static void nonescape_observer_ownership(void) {
@@ -778,23 +778,23 @@ static void nonescape_observer_ownership(void) {
     XrXirModule module={.stage=XR_XIR_BUILT,.functions=functions,.function_count=3,
         .declarations=&declarations,.types=&types,.linkage_kind=XR_XIR_PROGRAM};
     const char *name="callback";
-    XrHirEscapeDeclaration names[]={{0},{.captures=1},{.names=&name,.count=1}};
-    XrHirEscapeBuilder *builder=NULL;
+    XrXirEscapeDeclaration names[]={{0},{.captures=1},{.names=&name,.count=1}};
+    XrXirEscapeBuilder *builder=NULL;
     size_t attempts=source_program_compile_attempts;
-    CHECK(xr_hir_escape_builder_new(suite_context,&module,names,NULL,&builder)==XR_XIR_OK && builder);
+    CHECK(xr_xir_escape_builder_new(suite_context,&module,names,NULL,&builder)==XR_XIR_OK && builder);
     attempts=source_program_compile_attempts-attempts;
     /* The descriptor itself can retire before the independent inventory. */
     declarations.functions=NULL;
-    CHECK(xr_hir_escape_builder_observe(builder,2,1,&ops[1])==XR_XIR_BAD_STRUCTURE);
-    CHECK(xr_hir_escape_builder_observe(builder,2,0,&ops[0])==XR_XIR_OK);
-    CHECK(xr_hir_escape_builder_observe(builder,2,0,&ops[0])==XR_XIR_BAD_STRUCTURE);
-    CHECK(xr_hir_escape_builder_observe(builder,2,1,&ops[1])==XR_XIR_OK);
-    xr_hir_escape_builder_free(builder);builder=NULL;
+    CHECK(xr_xir_escape_builder_observe(builder,2,1,&ops[1])==XR_XIR_BAD_STRUCTURE);
+    CHECK(xr_xir_escape_builder_observe(builder,2,0,&ops[0])==XR_XIR_OK);
+    CHECK(xr_xir_escape_builder_observe(builder,2,0,&ops[0])==XR_XIR_BAD_STRUCTURE);
+    CHECK(xr_xir_escape_builder_observe(builder,2,1,&ops[1])==XR_XIR_OK);
+    xr_xir_escape_builder_free(builder);builder=NULL;
     declarations.functions=identities;
     for(size_t ordinal=0;ordinal<attempts;++ordinal) {
         source_program_compile_fail_at=source_program_compile_attempts+ordinal;
         source_program_compile_injected=false;
-        CHECK(xr_hir_escape_builder_new(suite_context,&module,names,NULL,&builder)==XR_XIR_OUT_OF_MEMORY && !builder);
+        CHECK(xr_xir_escape_builder_new(suite_context,&module,names,NULL,&builder)==XR_XIR_OUT_OF_MEMORY && !builder);
         source_program_compile_fail_at=SIZE_MAX;
         CHECK(source_program_compile_injected && consumer_context_stats(suite_context).held_bytes==baseline.held_bytes);
     }

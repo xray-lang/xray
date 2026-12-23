@@ -1,0 +1,45 @@
+/* Copyright (c) 2026 Xinglei Xu. MIT License. */
+#ifndef XXIR_ESCAPE_H
+#define XXIR_ESCAPE_H
+#include "xxir.h"
+#include "xxir_storage_flow.h"
+
+/* Parameter spellings are synchronous declaration borrows. No AST or caller
+ * storage survives the analysis. Physical name offsets include hidden captures
+ * and receivers, while environment roles come from declaration identities.
+ * A NULL table checks admitted external declarations without source spellings. */
+typedef struct XrXirEscapeDeclaration {
+    const char *const *names;
+    uint32_t count, captures;
+} XrXirEscapeDeclaration;
+
+typedef struct XrXirEscapeDiagnostic {
+    uint32_t code, function, instruction;
+    char message[512];
+} XrXirEscapeDiagnostic;
+
+typedef struct XrXirEscapeFacts XrXirEscapeFacts;
+typedef struct XrXirEscapeBuilder XrXirEscapeBuilder;
+
+/* Declaration spellings are copied. Body operands are a synchronous borrow
+ * through the final observer, and every instruction is submitted once. */
+XR_FUNC XrXirStatus xr_xir_escape_builder_new(const XrXirCompileContext *, const XrXirModule *,
+    const XrXirEscapeDeclaration *, XrCompileRequestControl *, XrXirEscapeBuilder **);
+XR_FUNC XrXirStatus xr_xir_escape_builder_observe(XrXirEscapeBuilder *, uint32_t, uint32_t,
+    const XrXirInstruction *);
+XR_FUNC void xr_xir_escape_builder_free(XrXirEscapeBuilder *);
+/* Non-final rounds register numeric requests without freezing exposure. The
+ * shared owner refreshes newly produced storage facts before the final round.
+ * Unclosed requests remain owned obligations. Finish reads only numbers and
+ * immediately rejects proven restriction violations. */
+XR_FUNC XrXirStatus xr_xir_escape_builder_prepare_points(XrXirEscapeBuilder *, XirStorageFlow *,
+    const XirExecutionOwner *, bool, bool *);
+XR_FUNC XrXirStatus xr_xir_escape_builder_finish(XrXirEscapeBuilder *, XirStorageFlow *,
+    const XirExecutionOwner *, XrXirEscapeDiagnostic *, XrXirEscapeFacts **);
+XR_FUNC XrXirStatus xr_xir_escape_facts_view(const XrXirEscapeFacts *, XirRestrictionView *);
+
+XR_FUNC void xr_xir_escape_facts_free(XrXirEscapeFacts *);
+XR_FUNC XrXirStatus xr_xir_escape_function_match(const XrXirFunction *, const XrXirFunction *, const char **);
+XR_FUNC XrXirStatus xr_xir_escape_callable_match(const XrXirFunction *, uint32_t,
+    const XrXirTypeNode *, const char **);
+#endif // XXIR_ESCAPE_H

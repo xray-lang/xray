@@ -4,19 +4,19 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xhir_escape.c - Local callable lifetime restrictions and capture closure
+ * xxir_escape.c - Local callable lifetime restrictions and capture closure
  *
  * KEY CONCEPT:
  *   Local storage preserves restrictions. Publication checks consume those
  *   restrictions, while capture edges also check the nested function body.
  */
-#include "xhir_escape.h"
+#include "xxir_escape.h"
 #include "../types/xcompile_memory.h"
 #include "../types/xty_pool.h"
-#include "../xir/xxir_view_types_internal.h"
-#include "../xir/xxir_operand_roles.h"
+#include "xxir_view_types_internal.h"
+#include "xxir_operand_roles.h"
 #include "../types/xty_interface.h"
-#include "../xir/xxir_channel.h"
+#include "xxir_channel.h"
 #include "../types/xty_receive_control.h"
 #include "../shared/xerror_codes.h"
 #include "../shared/xr_utf8_core.h"
@@ -24,64 +24,64 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-typedef struct HirEscapeNode {
+typedef struct XirEscapeNode {
     uint32_t head, parameter;
     XrXirType type;
-} HirEscapeNode;
-typedef struct HirEscapeOrigin { uint32_t parameter, borrowed; } HirEscapeOrigin;
-typedef struct HirEscapeFunction { uint32_t parameters, captures, physical_values; } HirEscapeFunction;
+} XirEscapeNode;
+typedef struct XirEscapeOrigin { uint32_t parameter, borrowed; } XirEscapeOrigin;
+typedef struct XirEscapeFunction { uint32_t parameters, captures, physical_values; } XirEscapeFunction;
 
-typedef struct HirEscapeEdge { uint32_t target, next; } HirEscapeEdge;
-typedef enum HirEscapeUseKind { HIR_ESCAPE_FUNCTION_VALUE, HIR_ESCAPE_CELL_PUBLICATION } HirEscapeUseKind;
-typedef struct HirEscapeUse {
+typedef struct XirEscapeEdge { uint32_t target, next; } XirEscapeEdge;
+typedef enum XirEscapeUseKind { XIR_ESCAPE_FUNCTION_VALUE, XIR_ESCAPE_CELL_PUBLICATION } XirEscapeUseKind;
+typedef struct XirEscapeUse {
     uint32_t function, instruction, value, storage;
     const char *reason;
-    HirEscapeUseKind kind;
+    XirEscapeUseKind kind;
     XirStoragePointKind point;
-} HirEscapeUse;
-typedef struct HirEscapeCapture { uint32_t source, result; } HirEscapeCapture;
-typedef struct HirEscapeConstructor { uint32_t function, value; } HirEscapeConstructor;
-typedef struct HirEscapeObservation {
+} XirEscapeUse;
+typedef struct XirEscapeCapture { uint32_t source, result; } XirEscapeCapture;
+typedef struct XirEscapeConstructor { uint32_t function, value; } XirEscapeConstructor;
+typedef struct XirEscapeObservation {
     uint32_t function, instruction, value;
     XirStoragePointKind point;
-} HirEscapeObservation;
+} XirEscapeObservation;
 
-struct XrHirEscapeFacts { XirRestrictionView view; };
+struct XrXirEscapeFacts { XirRestrictionView view; };
 
-typedef struct HirEscape {
+typedef struct XirEscape {
     const XrXirCompileContext *memory;
     const XrXirModule *module;
-    const XrHirEscapeDeclaration *declarations;
+    const XrXirEscapeDeclaration *declarations;
     XrCompileRequestControl *control;
-    HirEscapeNode *nodes;
-    HirEscapeFunction *functions;
-    HirEscapeEdge *edges;
-    HirEscapeUse *uses;
-    HirEscapeCapture *captures;
-    HirEscapeConstructor *constructors;
+    XirEscapeNode *nodes;
+    XirEscapeFunction *functions;
+    XirEscapeEdge *edges;
+    XirEscapeUse *uses;
+    XirEscapeCapture *captures;
+    XirEscapeConstructor *constructors;
     uint32_t *offsets;
     uint32_t count, edge_count, edge_capacity, progress;
     uint32_t use_count, use_capacity, capture_count, capture_capacity;
     uint32_t constructor_count, constructor_capacity;
     XrXirStatus status;
-} HirEscape;
+} XirEscape;
 
-struct XrHirEscapeBuilder {
-    HirEscape graph;
+struct XrXirEscapeBuilder {
+    XirEscape graph;
     XrXirCompileContext memory;
     XrXirModule module;
     XrXirDeclarations identities;
-    XrHirEscapeDeclaration *declarations;
+    XrXirEscapeDeclaration *declarations;
     uint32_t *observed;
-    HirEscapeObservation *observations;
+    XirEscapeObservation *observations;
     uint32_t observation_count, observation_capacity;
-    struct HirRestrictionSolver *point_preparation;
+    struct XirRestrictionSolver *point_preparation;
     bool finished;
 };
 
-static void escape_points_free(XrHirEscapeBuilder *);
+static void escape_points_free(XrXirEscapeBuilder *);
 
-XR_FUNC void xr_hir_escape_facts_free(XrHirEscapeFacts *facts) {
+XR_FUNC void xr_xir_escape_facts_free(XrXirEscapeFacts *facts) {
     if (!facts) return;
     if (facts->view.functions) for (uint32_t f = 0; f < facts->view.function_count; ++f) {
         xr_compile_resources_free((void *)facts->view.functions[f].intrinsic);
@@ -95,13 +95,13 @@ XR_FUNC void xr_hir_escape_facts_free(XrHirEscapeFacts *facts) {
     xr_compile_resources_free(facts);
 }
 
-XR_FUNC XrXirStatus xr_hir_escape_facts_view(const XrHirEscapeFacts *facts, XirRestrictionView *output) {
+XR_FUNC XrXirStatus xr_xir_escape_facts_view(const XrXirEscapeFacts *facts, XirRestrictionView *output) {
     if (!facts || !output) return XR_XIR_BAD_STRUCTURE;
     *output = facts->view;
     return XR_XIR_OK;
 }
 
-XR_FUNC XrXirStatus xr_hir_escape_function_match(const XrXirFunction *actual,
+XR_FUNC XrXirStatus xr_xir_escape_function_match(const XrXirFunction *actual,
     const XrXirFunction *required, const char **reason) {
     if (reason) *reason = NULL;
     if (!actual || !required) return XR_XIR_BAD_STRUCTURE;
@@ -114,7 +114,7 @@ XR_FUNC XrXirStatus xr_hir_escape_function_match(const XrXirFunction *actual,
     return XR_XIR_OK;
 }
 
-XR_FUNC XrXirStatus xr_hir_escape_callable_match(const XrXirFunction *actual, uint32_t offset,
+XR_FUNC XrXirStatus xr_xir_escape_callable_match(const XrXirFunction *actual, uint32_t offset,
     const XrXirTypeNode *required, const char **reason) {
     if (reason) *reason = NULL;
     if (!actual || !required || offset > actual->parameter_count) return XR_XIR_BAD_STRUCTURE;
@@ -127,13 +127,13 @@ XR_FUNC XrXirStatus xr_hir_escape_callable_match(const XrXirFunction *actual, ui
     return XR_XIR_OK;
 }
 
-static bool escape_poll(HirEscape *owner) {
+static bool escape_poll(XirEscape *owner) {
     if (owner->status == XR_XIR_OK)
         owner->status = xir_receive_step(owner->control, &owner->progress);
     return owner->status == XR_XIR_OK;
 }
 
-static uint32_t escape_node(HirEscape *owner, uint32_t function, uint32_t value) {
+static uint32_t escape_node(XirEscape *owner, uint32_t function, uint32_t value) {
     if (function >= owner->module->function_count ||
         value >= owner->offsets[function + 1] - owner->offsets[function]) {
         owner->status = XR_XIR_BAD_STRUCTURE;
@@ -142,31 +142,31 @@ static uint32_t escape_node(HirEscape *owner, uint32_t function, uint32_t value)
     return owner->offsets[function] + value;
 }
 
-static bool escape_edge(HirEscape *owner, uint32_t source, uint32_t target) {
+static bool escape_edge(XirEscape *owner, uint32_t source, uint32_t target) {
     if (source >= owner->count || target >= owner->count) {
         owner->status = XR_XIR_BAD_STRUCTURE;
         return false;
     }
     if (owner->edge_count == owner->edge_capacity) {
-        HirEscapeEdge *grown = xir_compile_array_grow(owner->memory, owner->edges,
+        XirEscapeEdge *grown = xir_compile_array_grow(owner->memory, owner->edges,
             owner->edge_count, sizeof(*grown), &owner->edge_capacity, &owner->status);
         if (!grown) return false;
         owner->edges = grown;
     }
     uint32_t index = owner->edge_count++;
-    owner->edges[index] = (HirEscapeEdge){target, owner->nodes[source].head};
+    owner->edges[index] = (XirEscapeEdge){target, owner->nodes[source].head};
     owner->nodes[source].head = index;
     return true;
 }
 
-static bool escape_value_edge(HirEscape *owner, uint32_t function,
+static bool escape_value_edge(XirEscape *owner, uint32_t function,
     uint32_t source, uint32_t target) {
     uint32_t from = escape_node(owner, function, source);
     uint32_t to = escape_node(owner, function, target);
     return owner->status == XR_XIR_OK && escape_edge(owner, from, to);
 }
 
-static bool escape_prepare(HirEscape *owner) {
+static bool escape_prepare(XirEscape *owner) {
     uint32_t functions = owner->module->function_count;
     owner->offsets = xir_compile_calloc(owner->memory, (size_t)functions + 1,
         sizeof(*owner->offsets), &owner->status);
@@ -184,7 +184,7 @@ static bool escape_prepare(HirEscape *owner) {
     if (functions && !owner->functions) return false;
     for (uint32_t f = 0; f < functions; ++f) {
         uint32_t captures = owner->module->declarations ? owner->module->declarations->functions[f].capture_count : 0;
-        owner->functions[f] = (HirEscapeFunction){owner->module->functions[f].parameter_count,
+        owner->functions[f] = (XirEscapeFunction){owner->module->functions[f].parameter_count,
             captures, owner->offsets[f + 1] - owner->offsets[f]};
     }
     if (!count) return true;
@@ -193,7 +193,7 @@ static bool escape_prepare(HirEscape *owner) {
     for (uint32_t n = 0; n < owner->count; ++n) owner->nodes[n].head = UINT32_MAX;
     for (uint32_t f = 0; f < functions; ++f) {
         const XrXirFunction *body = &owner->module->functions[f];
-        const XrHirEscapeDeclaration *declaration = owner->declarations ? &owner->declarations[f] : NULL;
+        const XrXirEscapeDeclaration *declaration = owner->declarations ? &owner->declarations[f] : NULL;
         uint32_t captures = owner->module->declarations ? owner->module->declarations->functions[f].capture_count : 0;
         if (captures > body->parameter_count || (declaration && (declaration->captures > body->parameter_count ||
             declaration->count > body->parameter_count - declaration->captures))) {
@@ -211,7 +211,7 @@ static bool escape_prepare(HirEscape *owner) {
     return true;
 }
 
-static bool escape_alias(HirEscape *owner, uint32_t f, uint32_t i, const XrXirInstruction *op) {
+static bool escape_alias(XirEscape *owner, uint32_t f, uint32_t i, const XrXirInstruction *op) {
     const XrXirFunction *body = &owner->module->functions[f];
     uint32_t result = body->parameter_count + i;
     switch (op->op) {
@@ -234,7 +234,7 @@ static bool escape_alias(HirEscape *owner, uint32_t f, uint32_t i, const XrXirIn
     }
 }
 
-static const char *escape_argument_reason(HirEscape *owner, uint32_t f,
+static const char *escape_argument_reason(XirEscape *owner, uint32_t f,
     const XrXirInstruction *op, uint32_t ordinal) {
     const XrXirFunction *body = &owner->module->functions[f];
     if (xr_xir_op_is_spawn(op->op) || op->op == XR_XIR_GENERATOR_NEW)
@@ -270,16 +270,16 @@ static const char *escape_argument_reason(HirEscape *owner, uint32_t f,
         !xr_xir_type_is_c_callable(owner->module->types, signature->parameters[ordinal].type) ? NULL : "a generic or stored value parameter";
 }
 
-static bool escape_record_captures(HirEscape *owner, uint32_t f, uint32_t i, const XrXirInstruction *op) {
+static bool escape_record_captures(XirEscape *owner, uint32_t f, uint32_t i, const XrXirInstruction *op) {
     if (op->op != XR_XIR_FUNCTION_REF) return true;
     const XrXirFunction *body = &owner->module->functions[f];
     if (owner->constructor_count == owner->constructor_capacity) {
-        HirEscapeConstructor *grown = xir_compile_array_grow(owner->memory, owner->constructors,
+        XirEscapeConstructor *grown = xir_compile_array_grow(owner->memory, owner->constructors,
             owner->constructor_count, sizeof(*grown), &owner->constructor_capacity, &owner->status);
         if (!grown) return false;
         owner->constructors = grown;
     }
-    owner->constructors[owner->constructor_count++] = (HirEscapeConstructor){f, body->parameter_count + i};
+    owner->constructors[owner->constructor_count++] = (XirEscapeConstructor){f, body->parameter_count + i};
     uint32_t result = owner->offsets[f] + body->parameter_count + i;
     for (uint32_t a = 0; a < op->args[1] && escape_poll(owner); ++a) {
         uint32_t value = body->operands[op->args[0] + a];
@@ -290,12 +290,12 @@ static bool escape_record_captures(HirEscape *owner, uint32_t f, uint32_t i, con
         if (owner->status != XR_XIR_OK) return false;
         if (!flags) continue;
         if (owner->capture_count == owner->capture_capacity) {
-            HirEscapeCapture *grown = xir_compile_array_grow(owner->memory, owner->captures,
+            XirEscapeCapture *grown = xir_compile_array_grow(owner->memory, owner->captures,
                 owner->capture_count, sizeof(*grown), &owner->capture_capacity, &owner->status);
             if (!grown) return false;
             owner->captures = grown;
         }
-        owner->captures[owner->capture_count++] = (HirEscapeCapture){source, result};
+        owner->captures[owner->capture_count++] = (XirEscapeCapture){source, result};
     }
     return owner->status == XR_XIR_OK;
 }
@@ -310,8 +310,8 @@ static const char *escape_parameter_label(const char *name, char label[100]) {
     return label;
 }
 
-static XrXirStatus escape_reject_origin(HirEscape *owner, uint32_t f, uint32_t i,
-    HirEscapeOrigin restricted, const char *reason, XrHirEscapeDiagnostic *diagnostic) {
+static XrXirStatus escape_reject_origin(XirEscape *owner, uint32_t f, uint32_t i,
+    XirEscapeOrigin restricted, const char *reason, XrXirEscapeDiagnostic *diagnostic) {
     if (!reason || (!restricted.parameter && !restricted.borrowed)) return XR_XIR_OK;
     diagnostic->function = f;
     diagnostic->instruction = i;
@@ -320,7 +320,7 @@ static XrXirStatus escape_reject_origin(HirEscape *owner, uint32_t f, uint32_t i
         uint32_t origin = restricted.parameter - 1, function = 0;
         while (function + 1 < owner->module->function_count && owner->offsets[function + 1] <= origin) ++function;
         uint32_t parameter = origin - owner->offsets[function];
-        const XrHirEscapeDeclaration *declaration = owner->declarations ? &owner->declarations[function] : NULL;
+        const XrXirEscapeDeclaration *declaration = owner->declarations ? &owner->declarations[function] : NULL;
         const char *name = declaration && declaration->names && parameter >= declaration->captures &&
             parameter - declaration->captures < declaration->count ? declaration->names[parameter - declaration->captures] : "callback";
         char label[100];
@@ -331,21 +331,21 @@ static XrXirStatus escape_reject_origin(HirEscape *owner, uint32_t f, uint32_t i
     return XR_XIR_BAD_TYPE;
 }
 
-static XrXirStatus escape_use(HirEscape *owner, uint32_t f, uint32_t i,
+static XrXirStatus escape_use(XirEscape *owner, uint32_t f, uint32_t i,
     uint32_t value, uint32_t storage, const char *reason) {
     if (!reason) return XR_XIR_OK;
     if (owner->use_count == owner->use_capacity) {
-        HirEscapeUse *grown = xir_compile_array_grow(owner->memory, owner->uses,
+        XirEscapeUse *grown = xir_compile_array_grow(owner->memory, owner->uses,
             owner->use_count, sizeof(*grown), &owner->use_capacity, &owner->status);
         if (!grown) return owner->status;
         owner->uses = grown;
     }
-    owner->uses[owner->use_count++] = (HirEscapeUse){f, i, value, storage, reason,
-        HIR_ESCAPE_FUNCTION_VALUE, XIR_STORAGE_BEFORE};
+    owner->uses[owner->use_count++] = (XirEscapeUse){f, i, value, storage, reason,
+        XIR_ESCAPE_FUNCTION_VALUE, XIR_STORAGE_BEFORE};
     return XR_XIR_OK;
 }
 
-static XrXirStatus escape_record_uses(HirEscape *owner, uint32_t f, uint32_t i, const XrXirInstruction *op) {
+static XrXirStatus escape_record_uses(XirEscape *owner, uint32_t f, uint32_t i, const XrXirInstruction *op) {
     const XrXirFunction *body = &owner->module->functions[f];
     switch (op->op) {
     case XR_XIR_RETURN: {
@@ -365,7 +365,7 @@ static XrXirStatus escape_record_uses(HirEscape *owner, uint32_t f, uint32_t i, 
             owner->module->declarations->slot_count, op)) return XR_XIR_OK;
         XrXirStatus status = escape_use(owner, f, i, op->args[0], UINT32_MAX, "module storage");
         if (status == XR_XIR_OK && xr_xir_type_is_cell(owner->module->types, xr_xir_operand_type(body, op->args[0])))
-            owner->uses[owner->use_count - 1].kind = HIR_ESCAPE_CELL_PUBLICATION;
+            owner->uses[owner->use_count - 1].kind = XIR_ESCAPE_CELL_PUBLICATION;
         return status;
     }
     case XR_XIR_CHANNEL_TRY_SEND: case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_SEND_TIMEOUT:
@@ -402,16 +402,16 @@ static XrXirStatus escape_record_uses(HirEscape *owner, uint32_t f, uint32_t i, 
         if (reason && (xr_xir_op_is_spawn(op->op) || op->op == XR_XIR_GENERATOR_NEW ||
             op->op == XR_XIR_SLOT_GROUP_INIT) &&
             xr_xir_type_is_cell(owner->module->types, xr_xir_operand_type(body, body->operands[op->args[0] + a])))
-            owner->uses[owner->use_count - 1].kind = HIR_ESCAPE_CELL_PUBLICATION;
+            owner->uses[owner->use_count - 1].kind = XIR_ESCAPE_CELL_PUBLICATION;
     }
     return XR_XIR_OK;
 }
 
-XR_FUNC void xr_hir_escape_builder_free(XrHirEscapeBuilder *builder) {
+XR_FUNC void xr_xir_escape_builder_free(XrXirEscapeBuilder *builder) {
     if (!builder) return;
     escape_points_free(builder);
     if (builder->declarations) for (uint32_t f = 0; f < builder->module.function_count; ++f) {
-        XrHirEscapeDeclaration row = builder->declarations[f];
+        XrXirEscapeDeclaration row = builder->declarations[f];
         if (row.names) for (uint32_t p = 0; p < row.count; ++p)
             xr_compile_resources_free((void *)row.names[p]);
         xr_compile_resources_free((void *)row.names);
@@ -429,8 +429,8 @@ XR_FUNC void xr_hir_escape_builder_free(XrHirEscapeBuilder *builder) {
     xr_compile_resources_free(builder);
 }
 
-static bool escape_declaration_copy(XrHirEscapeBuilder *builder, const XrHirEscapeDeclaration *input) {
-    HirEscape *owner = &builder->graph;
+static bool escape_declaration_copy(XrXirEscapeBuilder *builder, const XrXirEscapeDeclaration *input) {
+    XirEscape *owner = &builder->graph;
     uint32_t count = builder->module.function_count;
     builder->declarations = count ? xir_compile_calloc(owner->memory, count,
         sizeof(*builder->declarations), &owner->status) : NULL;
@@ -460,20 +460,20 @@ static bool escape_declaration_copy(XrHirEscapeBuilder *builder, const XrHirEsca
     return owner->status == XR_XIR_OK;
 }
 
-XR_FUNC XrXirStatus xr_hir_escape_builder_new(const XrXirCompileContext *memory, const XrXirModule *module,
-    const XrHirEscapeDeclaration *declarations, XrCompileRequestControl *control, XrHirEscapeBuilder **output) {
+XR_FUNC XrXirStatus xr_xir_escape_builder_new(const XrXirCompileContext *memory, const XrXirModule *module,
+    const XrXirEscapeDeclaration *declarations, XrCompileRequestControl *control, XrXirEscapeBuilder **output) {
     if (!xir_compile_context_valid(memory) || !module || !output || *output ||
         (module->function_count && !module->functions)) return XR_XIR_BAD_STRUCTURE;
     XrXirStatus status = XR_XIR_OK;
-    XrHirEscapeBuilder *builder = xir_compile_calloc(memory, 1, sizeof(*builder), &status);
+    XrXirEscapeBuilder *builder = xir_compile_calloc(memory, 1, sizeof(*builder), &status);
     if (!builder) return status;
     builder->memory = *memory; builder->module = *module;
     if (module->declarations) {
         builder->identities = *module->declarations;
         builder->module.declarations = &builder->identities;
     }
-    HirEscape *owner = &builder->graph;
-    *owner = (HirEscape){.memory = &builder->memory, .module = &builder->module,
+    XirEscape *owner = &builder->graph;
+    *owner = (XirEscape){.memory = &builder->memory, .module = &builder->module,
         .control = control, .status = XR_XIR_OK};
     if (declarations) escape_declaration_copy(builder, declarations);
     if (owner->status == XR_XIR_OK) {
@@ -482,38 +482,38 @@ XR_FUNC XrXirStatus xr_hir_escape_builder_new(const XrXirCompileContext *memory,
         if (owner->status == XR_XIR_OK) escape_prepare(owner);
     }
     status = owner->status;
-    if (status != XR_XIR_OK) {xr_hir_escape_builder_free(builder); return status;}
+    if (status != XR_XIR_OK) {xr_xir_escape_builder_free(builder); return status;}
     *output = builder;
     return XR_XIR_OK;
 }
 
-static bool escape_observation(XrHirEscapeBuilder *builder, uint32_t f, uint32_t i,
+static bool escape_observation(XrXirEscapeBuilder *builder, uint32_t f, uint32_t i,
     uint32_t value, XirStoragePointKind point) {
-    HirEscape *owner = &builder->graph;
+    XirEscape *owner = &builder->graph;
     if (value >= owner->functions[f].physical_values) {owner->status = XR_XIR_BAD_STRUCTURE; return false;}
     if (xr_xir_place_kind(&owner->module->functions[f], value) != XR_XIR_PLACE_NONE) return true;
     XrXirType type = owner->nodes[owner->offsets[f] + value].type;
     if (!xr_xir_callable_signature(owner->module->types, type) || xr_xir_type_is_c_callable(owner->module->types, type)) return true;
     for (uint32_t n = builder->observation_count; n; --n) {
-        HirEscapeObservation row = builder->observations[n - 1];
+        XirEscapeObservation row = builder->observations[n - 1];
         if (row.function != f || row.instruction != i) break;
         if (row.value == value && row.point == point) return true;
     }
     if (builder->observation_count == builder->observation_capacity) {
-        HirEscapeObservation *grown = xir_compile_array_grow(owner->memory, builder->observations,
+        XirEscapeObservation *grown = xir_compile_array_grow(owner->memory, builder->observations,
             builder->observation_count, sizeof(*grown), &builder->observation_capacity, &owner->status);
         if (!grown) return false;
         builder->observations = grown;
     }
-    builder->observations[builder->observation_count++] = (HirEscapeObservation){f, i, value, point};
+    builder->observations[builder->observation_count++] = (XirEscapeObservation){f, i, value, point};
     return true;
 }
 
-static bool escape_observe_points(XrHirEscapeBuilder *builder, uint32_t f, uint32_t i,
+static bool escape_observe_points(XrXirEscapeBuilder *builder, uint32_t f, uint32_t i,
     const XrXirInstruction *op, uint32_t use_first) {
-    HirEscape *owner = &builder->graph;
+    XirEscape *owner = &builder->graph;
     for (uint32_t u = use_first; u < owner->use_count; ++u)
-        if (owner->uses[u].kind == HIR_ESCAPE_FUNCTION_VALUE &&
+        if (owner->uses[u].kind == XIR_ESCAPE_FUNCTION_VALUE &&
             !escape_observation(builder, f, i, owner->uses[u].value, owner->uses[u].point)) return false;
     if (op->op == XR_XIR_FUNCTION_WEAKEN &&
         !escape_observation(builder, f, i, op->args[0], XIR_STORAGE_BEFORE)) return false;
@@ -527,13 +527,13 @@ static bool escape_observe_points(XrHirEscapeBuilder *builder, uint32_t f, uint3
     return true;
 }
 
-XR_FUNC XrXirStatus xr_hir_escape_builder_observe(XrHirEscapeBuilder *builder,
+XR_FUNC XrXirStatus xr_xir_escape_builder_observe(XrXirEscapeBuilder *builder,
     uint32_t function, uint32_t instruction, const XrXirInstruction *op) {
     if (!builder || builder->finished || builder->point_preparation || !op || function >= builder->module.function_count ||
         instruction >= builder->module.functions[function].instruction_count ||
         op != &builder->module.functions[function].instructions[instruction] ||
         instruction != builder->observed[function]) return XR_XIR_BAD_STRUCTURE;
-    HirEscape *owner = &builder->graph;
+    XirEscape *owner = &builder->graph;
     if (!escape_poll(owner)) return owner->status;
     ++builder->observed[function];
     uint32_t use_first = owner->use_count;
@@ -544,4 +544,4 @@ XR_FUNC XrXirStatus xr_hir_escape_builder_observe(XrHirEscapeBuilder *builder,
     return owner->status;
 }
 
-#include "xhir_escape_terms.inc.c"
+#include "xxir_escape_terms.inc.c"

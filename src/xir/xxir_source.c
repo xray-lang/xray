@@ -20,7 +20,7 @@
 #include "xxir_stringable_internal.h"
 #include "../hir/xhir_items.h"
 #include "../hir/xhir_body.h"
-#include "../hir/xhir_escape.h"
+#include "xxir_escape.h"
 #include "../hir/xhir_tuple.h"
 #include "../hir/xhir_nominal.h"
 #include "../hir/xhir_nominal_source.h"

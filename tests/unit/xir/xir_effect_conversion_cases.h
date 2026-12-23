@@ -102,7 +102,7 @@ static XrXirStatus conversion_owner_case(void) {
     XrXirConstruction *construction = NULL;
     XrXirEffects *pending = NULL,*effects = NULL;
     XrXirStatus status = xir_fixture_module_construction(&effect_context,&module,&construction);
-    if (status == XR_XIR_OK) status = xr_hir_escape_builder_new(&effect_context,&module,NULL,NULL,&preparation.lifetime.builder);
+    if (status == XR_XIR_OK) status = xr_xir_escape_builder_new(&effect_context,&module,NULL,NULL,&preparation.lifetime.builder);
     if (status == XR_XIR_OK) status = xir_effects_prepare_verified_input(&effect_context,
         (XirEffectInput){&module,construction,NULL},&refiner,&pending,&diagnostic);
     if (status != XR_XIR_OK && !injected) fprintf(stderr,"conversion prepare status%u\n",status);
@@ -111,7 +111,7 @@ static XrXirStatus conversion_owner_case(void) {
     if (status != XR_XIR_OK && !injected) fprintf(stderr,"conversion finish status%u f%u i%u\n",status,diagnostic.function,diagnostic.instruction);
     CHECK(!pending);
     xr_xir_compile_effects_free(effects);
-    xr_hir_escape_builder_free(preparation.lifetime.builder);
+    xr_xir_escape_builder_free(preparation.lifetime.builder);
     xr_xir_compile_construction_free(construction);
     return status;
 }
