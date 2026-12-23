@@ -53,7 +53,8 @@ def run_case(args, source, expected, tag):
         command = ([args.compiler, *flags, "/c", item, "/Fo:" + str(obj)] if args.kind == "msvc" else
                    [args.compiler, *flags, "-c", item, "-o", obj])
         built = run("compile-" + item.stem, command)
-        assert built.returncode == 0, (folder, built.stderr)
+        # MSVC reports on stdout, GCC and Clang on stderr.
+        assert built.returncode == 0, (folder, built.stdout, built.stderr)
         objects.append(obj)
     executable = folder / ("sum.exe" if args.kind == "msvc" else "sum")
     command = [args.compiler, *flags, *objects, *archive_link_arguments(args.library, driver=args.kind)]
@@ -61,7 +62,7 @@ def run_case(args, source, expected, tag):
     if sanitizer_libs:
         command += ["/link", *sanitizer_libs]
     linked = run("link", command)
-    assert linked.returncode == 0, (folder, linked.stderr)
+    assert linked.returncode == 0, (folder, linked.stdout, linked.stderr)
     native = run("native", [executable])
     assert (native.returncode, native.stdout, native.stderr) == (0, expected, b""), (folder, native.stderr)
     print(f"sum types ({tag}): VM and native C both printed the expected table")

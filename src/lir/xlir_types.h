@@ -287,8 +287,9 @@ XR_FUNC XrLirStatus xr_lir_channel_type(XrLirModule *, bool sending, XrLirType m
 /* The message that an end with this direction transports, or no type. */
 static inline XrLirType xr_lir_channel_element(const XrLirModule *module, XrLirType type, bool sending) {
     if (type < XR_LIR_TYPE_COUNT) {
-        if (type == (sending ? XR_LIR_SENDER_I64 : XR_LIR_RECEIVER_I64)) return XR_LIR_I64;
-        return type == (sending ? XR_LIR_SENDER_STRING : XR_LIR_RECEIVER_STRING) ? XR_LIR_STRING : XR_LIR_TYPE_INVALID;
+        const XrLirType word = sending ? XR_LIR_SENDER_I64 : XR_LIR_RECEIVER_I64;
+        const XrLirType text = sending ? XR_LIR_SENDER_STRING : XR_LIR_RECEIVER_STRING;
+        return type == word ? XR_LIR_I64 : type == text ? XR_LIR_STRING : XR_LIR_TYPE_INVALID;
     }
     XrLirTypeView shape;
     return xr_lir_type_view(module, type, &shape) == XR_LIR_OK &&

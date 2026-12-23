@@ -107,12 +107,13 @@ fn main() throws(os.ProcessError) {
 main()
 """
 NUL = "failed: an argument or a variable holds a NUL, or a variable has no valid name"
-UNRUNNABLE = "not executable" if WINDOWS else "not permitted"
+# Windows looks into a file that is not a program, and refuses a directory.
+PLAIN = "not executable" if WINDOWS else "not permitted"
 REFUSED_OUTPUT = """missing name: not found (false)
 missing path: not found (true)
 empty name: not found (false)
-plain text file: @unrunnable@
-directory: @unrunnable@
+plain text file: @plain@
+directory: not permitted
 NUL in name: @nul@
 NUL in argument: @nul@
 missing directory: bad directory (true)
@@ -243,11 +244,11 @@ def main() -> int:
                    XRAY_PROCESS_PROBE_EXE=sys.executable, XRAY_PROCESS_PROBE_SCRIPT=str(
                        root / "tests/fixtures/lir_cli/process_lifecycle/argv_child.py"))
 
-        def run(label, argv):
+        def run(label, argv, start=run_child):
             stdout, stderr = work / f"{label}.stdout", work / f"{label}.stderr"
             with stdout.open("wb") as out, stderr.open("wb") as err:
-                status = run_child(list(map(str, argv)), cwd=work, env=env, stdin=subprocess.DEVNULL,
-                                   stdout=out, stderr=err, timeout=60)
+                status = start(list(map(str, argv)), cwd=work, env=env, stdin=subprocess.DEVNULL,
+                               stdout=out, stderr=err, timeout=60)
             return status, stdout.read_bytes().replace(b"\r\n", b"\n"), stderr.read_bytes()
 
         def check(name, source, expected, after=lambda product: None):
@@ -269,7 +270,9 @@ def main() -> int:
                     built = run(f"{name}-build", [xray, "build", "--native", program, "-o", executable])
                     assert built[0] == 0 and executable.is_file(), (name, built)
                     command = [executable]
-                result = run(f"{name}-{product}", command)
+                # On Windows run_child ends every process that the program leaves
+                # behind, and the lifetime program is about those.
+                result = run(f"{name}-{product}", command, subprocess.call if name == "lifetime" else run_child)
                 assert result == (0, expected.encode(), b""), (name, product, result)
                 after(marks)
                 if name == "argv" and sys.platform == "linux":
@@ -289,7 +292,7 @@ def main() -> int:
             assert marks["captured"].read_bytes() == wanted, "the capture differs from what the child wrote"
 
         check("many", MANY, MANY_OUTPUT)
-        check("refused", REFUSED, REFUSED_OUTPUT.replace("@unrunnable@", UNRUNNABLE).replace("@nul@", NUL))
+        check("refused", REFUSED, REFUSED_OUTPUT.replace("@plain@", PLAIN).replace("@nul@", NUL))
         check("lifetime", LIFETIME, LIFETIME_OUTPUT, check_marks)
         check("capture", CAPTURE.replace("@limit@", str(CAPTURE_LIMIT)), CAPTURE_OUTPUT, check_captured)
         check("argv", ARGV, ARGV_OUTPUT)

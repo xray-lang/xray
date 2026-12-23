@@ -9,10 +9,8 @@ endif()
 add_test(NAME hir_binary COMMAND test_hir_binary)
 set_tests_properties(hir_binary PROPERTIES TIMEOUT 60 LABELS "unit;hir;types;ownership")
 
-if(WIN32)
-    add_test(NAME hir_binary_cli COMMAND ${XRAY_PYTHON} -X utf8
-        "${CMAKE_CURRENT_SOURCE_DIR}/test_binary_cli.py"
-        --root "${PROJECT_SOURCE_DIR}" --binary $<TARGET_FILE:xray>)
-    set_tests_properties(hir_binary_cli PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE
-        LABELS "unit;hir;types;cli;native")
-endif()
+add_test(NAME hir_binary_cli COMMAND ${XRAY_PYTHON} -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_binary_cli.py"
+    --binary $<TARGET_FILE:xray>)
+set_tests_properties(hir_binary_cli PROPERTIES TIMEOUT 240
+    LABELS "unit;hir;types;cli;native")

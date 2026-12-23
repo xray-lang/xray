@@ -36,12 +36,14 @@ static void command_free(void *memory) {
 #undef xr_malloc
 #undef xr_free
 XR_FUNC int cmd_toolchain(const XrCliInvocation *inv);
+/* The preference path holds text that the ANSI code page of the host may lack. */
+static wchar_t config[32768];
 static const char initial[]="schema=1\n[native]\nprovider=\"msvc\"\n[target.\"aarch64-windows-msvc\"]\nprovider=\"msvc\"\n";
-static void restore(const char *path) {
-    FILE *file=fopen(path,"wb");CHECK(file);CHECK(fwrite(initial,1,sizeof(initial)-1,file)==sizeof(initial)-1);CHECK(!fclose(file));
+static void restore(void) {
+    FILE *file=_wfopen(config,L"wb");CHECK(file);CHECK(fwrite(initial,1,sizeof(initial)-1,file)==sizeof(initial)-1);CHECK(!fclose(file));
 }
-static bool unchanged(const char *path) {
-    FILE *file=fopen(path,"rb");if(!file)return false;
+static bool unchanged(void) {
+    FILE *file=_wfopen(config,L"rb");if(!file)return false;
     char buffer[sizeof(initial)+1];size_t size=fread(buffer,1,sizeof(buffer),file);CHECK(!ferror(file));CHECK(!fclose(file));
     return size==sizeof(initial)-1 && !memcmp(buffer,initial,size);
 }
@@ -50,7 +52,7 @@ static size_t option_slot(const XrCliOptionSpec *options,const char *name) {
     for(size_t i=0;options[i].long_name;++i)if(!strcmp(options[i].long_name,name))return i;
     CHECK(false);return 0;
 }
-static void run(const char *path,unsigned family,bool resources) {
+static void run(unsigned family,bool resources) {
     const XrCliCommandSpec *spec=xr_cli_find_command("toolchain");CHECK(spec && xr_cli_option_count(spec->options)==7);
     const char *positionals[]={family==0 ? "use" : family<3 ? "reset" : family==3 ? "list" : "config-path","clang"};
     bool present[7]={false};const char *values[7]={NULL};
@@ -62,18 +64,19 @@ static void run(const char *path,unsigned family,bool resources) {
         .positional_count=family==0 ? 2 : 1,.positionals=positionals};
     size_t sites=0,observed=0;
     for(size_t point=0;point<=sites;++point) {
-        restore(path);CHECK(!live && !physical_bytes);attempts=0;fail_at=point ? point-1 : SIZE_MAX;
+        restore();CHECK(!live && !physical_bytes);attempts=0;fail_at=point ? point-1 : SIZE_MAX;
         int result=cmd_toolchain(&inv);
         if(!point){CHECK(result==XR_CLI_EXIT_OK);observed=attempts;sites=resources ? observed : 0;}
-        else {CHECK(result==XR_CLI_EXIT_FAIL || result==XR_CLI_EXIT_UNAVAILABLE);CHECK(attempts>fail_at);CHECK(unchanged(path));}
+        else {CHECK(result==XR_CLI_EXIT_FAIL || result==XR_CLI_EXIT_UNAVAILABLE);CHECK(attempts>fail_at);CHECK(unchanged());}
         CHECK(!live && !physical_bytes);
     }
     fail_at=SIZE_MAX;
     fprintf(stderr,"Public command family%u observed=%zu swept=%zu physical=0/0\n",family,observed,sites);
 }
-int main(int argc,char **argv) {
-    CHECK(argc==2 || (argc==3 && !strcmp(argv[2],"--resources")));
+int wmain(int argc,wchar_t **argv) {
+    CHECK(argc==2 || (argc==3 && !wcscmp(argv[2],L"--resources")));
+    CHECK(wcslen(argv[1])<sizeof(config)/sizeof(*config));wcscpy(config,argv[1]);
     CHECK(freopen("NUL","wb",stdout));
-    for(unsigned family=0;family<5;++family)run(argv[1],family,argc==3);
+    for(unsigned family=0;family<5;++family)run(family,argc==3);
     return 0;
 }

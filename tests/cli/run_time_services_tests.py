@@ -104,12 +104,14 @@ class TimeServices(unittest.TestCase):
         for native, (code, out, err, _) in self.both(program):
             self.assertEqual((code, out, err), (0, "body\ntrue\n", ""))
 
-    @unittest.skipUnless(os.name == "nt", "other hosts represent every instant an i64 of milliseconds names")
-    def test_unrepresentable_offset_is_a_numeric_range_panic(self):
-        program = "import time\nprint(time.localOffset(9223372036854775807))\n"
+    def test_every_instant_has_an_offset(self):
+        program = ("import time\n"
+                   "for (at in [-9223372036854775807, -1, 32536850400000, 9223372036854775807]) {\n"
+                   "    const off = time.localOffset(at)\n"
+                   "    print(off >= -86400000 && off <= 86400000)\n"
+                   "}\n")
         for native, (code, out, err, _) in self.both(program):
-            self.assertEqual((code, out), (1, ""))
-            self.assertIn("E0422", err)
+            self.assertEqual((code, out, err), (0, "true\n" * 4, ""))
 
     @unittest.skipIf(os.name == "nt", "the zone needs POSIX rules with seconds")
     def test_offset_keeps_the_seconds_of_a_local_mean_time(self):

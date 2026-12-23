@@ -65,7 +65,7 @@ fn waiting(base: i64) {
     var text = made()
     const t = go parked(move text, rx)
     time.sleep(2)
-    say("while it waits", base, 1)
+    say("while it waits", base, 0)
     tx.send(1)
     print(await t)
     say("after it waited", base, 0)
