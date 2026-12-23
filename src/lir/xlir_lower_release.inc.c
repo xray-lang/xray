@@ -7,8 +7,8 @@
  * xlir_lower_release.inc.c - An explicit release ends one physical owner
  *
  * KEY CONCEPT:
- *   Checked XIR says where an owner ends. The block end only retires what no
- *   release named. A value that a direct form never made owns nothing here.
+ *   Checked XIR says where an owner ends. The end of a block only checks that
+ *   nothing stays open. A value that a direct form never made owns nothing.
  */
 
 /* Ends HELD and leaves its slot empty. */

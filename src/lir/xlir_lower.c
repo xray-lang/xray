@@ -263,7 +263,7 @@ typedef struct LowerFunction {
     XrLirBlock active_entry;
     bool cells_retired_at_exit;
     XrLirValue *values, *states, *current, *frame_cells;
-    uint8_t *cell_retired, *promoted_arrays, *retired_values, *frame_bindings;
+    uint8_t *cell_retired, *promoted_arrays, *frame_bindings;
     uint32_t *array_values, *array_places, *value_blocks;
     XrLirValue state;
     XrLirType *cell_types, *cell_elements;
@@ -275,7 +275,7 @@ typedef struct LowerFunction {
     uint8_t *holds; /* block and cell -> some way into the block can hold it; absent when that is certain */
     uint8_t *deadline_checks;
     uint8_t *local_uses, *string_updates, *reference_uses;
-    uint32_t value_count, cell_count, ordered, frame_cell_count, retired_value_count;
+    uint32_t value_count, cell_count, ordered, frame_cell_count;
     /* Whether a binding of this function lowers to a Managed Cell. */
     bool managed_cells;
     LowerArrayCells array_cells;
@@ -3614,7 +3614,6 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->value_blocks);
     xr_free(f->cell_elements);
     xr_free(f->cell_retired);
-    xr_free(f->retired_values);
     xr_free(f->unwind.targets);
     xr_free(f->unwind.sources);
     xr_free(f->unwind.status);
@@ -3775,7 +3774,7 @@ static bool lower_frame_bindings(LowerFunction *f) {
 
 /* A script-local Iterator is an owner, so the entry carries it from block
  * to block in a local cell of its own: the publication defines that cell and
- * every read in the entry copies its current owner. */
+ * every read in the entry copies its current owner. The program ends it. */
 static bool lower_script_local_cells(LowerFunction *f) {
     Lower *c = f->owner;
     const XrXirDeclarations *d = c->source->declarations;
@@ -3796,6 +3795,10 @@ static bool lower_script_local_cells(LowerFunction *f) {
     }
     return true;
 }
+static bool lower_function_exit(const LowerFunction *f, uint32_t b, uint32_t i) {
+    const XrXirBlock *block = &f->source->blocks[b];
+    return i + 1 == block->first + block->count && !lower_edge_count(f->owner, f->source, &f->source->instructions[i]);
+}
 /* The script-local cell an entry instruction defines or reads, if any. */
 static uint32_t lower_script_local_cell(const LowerFunction *f, const XrXirInstruction *op, bool *define) {
     if (!f->slot_cells) return UINT32_MAX;
@@ -3809,9 +3812,11 @@ static uint32_t lower_script_local_cell(const LowerFunction *f, const XrXirInstr
             return UINT32_MAX;
     } else if (op->op == XR_XIR_CELL_READ) {
         slot = lower_module_cell(c, c->function, op->args[0]);
+    } else if (xr_xir_op_makes_cell(op->op)) {
+        slot = lower_module_cell(c, c->function, f->source->parameter_count + (uint32_t)(op - f->source->instructions));
     }
     if (slot == UINT32_MAX) return UINT32_MAX;
-    *define = op->op == XR_XIR_SLOT_INIT;
+    *define = op->op == XR_XIR_SLOT_INIT || xr_xir_op_makes_cell(op->op);
     return f->slot_cells[slot];
 }
 static bool lower_cell_inventory(LowerFunction *f) {
@@ -3941,6 +3946,11 @@ static bool lower_liveness(LowerFunction *f) {
                     else if (!f->define[at]) f->use[at] = 1;
                     continue;
                 }
+                if (f->slot_cells && lower_function_exit(f, b, i))
+                    for (uint32_t s = 0; s < c->source->declarations->slot_count; ++s) {
+                        size_t at = (size_t) b * f->cell_count + f->slot_cells[s];
+                        if (f->slot_cells[s] != UINT32_MAX && !f->define[at]) f->use[at] = 1;
+                    }
                 if (lower_managed_storage(f, op) || lower_binding_storage(f, op)) continue;
                 if (lower_module_cell(c, c->function, lower_state_new(op->op)
                         ? source->parameter_count + i : op->args[0]) != UINT32_MAX) continue;
@@ -5443,9 +5453,8 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
         if (carried != UINT32_MAX) {
             if (op->op == XR_XIR_SLOT_INIT) {
                 XrLirValue published = {0};
-                const XrXirInstruction *cell = slot->mutable ? lower_place_definition(f->source, op->args[0]) : NULL;
-                if (slot->mutable && !cell) return lower_unsupported(c, "script-local Iterator Cell publication");
-                return lower_value(f, slot->mutable ? cell->args[0] : op->args[0], &published) &&
+                if (slot->mutable) return true; /* its Cell took the owner already */
+                return lower_value(f, op->args[0], &published) &&
                     lower_managed_copy(f, b, published, &f->current[carried]);
             }
             if (slot->mutable) return true; /* the Cell; its read copies the owner */
@@ -5519,9 +5528,16 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
     }
     if (slot != UINT32_MAX && c->script_locals && c->script_locals[slot]) {
         *handled = true;
+        uint32_t carried = f->slot_cells ? f->slot_cells[slot] : UINT32_MAX;
+        if (create && carried != UINT32_MAX) {
+            XrLirValue published = {0};
+            if (!lower_stored_owner(f, b, op, 0, &published)) return false;
+            f->current[carried] = published;
+            return lower_store_takes(op->op) || lower_managed_copy(f, b, published, &f->current[carried]);
+        }
         if (create) return true;
-        if (f->slot_cells && f->slot_cells[slot] != UINT32_MAX)
-            return read && lower_script_local_read(f, b, f->slot_cells[slot], result);
+        if (carried != UINT32_MAX)
+            return read && lower_script_local_read(f, b, carried, result);
         return read && lower_value(f, op->args[0], &f->values[result]);
     }
     bool managed = lower_managed_storage(f, op);
@@ -5890,6 +5906,9 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
         uint32_t made = c->module->functions[f->function.id - 1].value_count;
         if (!lower_body_instruction(f, b, &i) || !lower_temporaries_end(f, b, made)) return false;
     }
+    /* The absent value replaces this error, so no merge behind the landing takes it. */
+    if (lower_optional_error_predecessor(c, b) && lower_managed_type(c, lower_invoke_parameter(f, b)) &&
+        !lower_release_owner(f, b, f->source->parameter_count + block->first, false)) return false;
     if (f->cell_count)
         memcpy(&f->states[(size_t) b * f->cell_count], f->current,
                (size_t) f->cell_count * sizeof(*f->current));
@@ -5999,45 +6018,33 @@ static bool lower_managed_kept(const LowerFunction *f, const XrLirInstruction *t
         if (term->operands[a].id == id && lower_operand_consumed(f, term, a)) return true;
     return false;
 }
-static bool lower_managed_release(LowerFunction *f, uint32_t block,
-    XrLirValue value, const XrLirInstruction *term) {
-    XrLirType type = f->owner->module->functions[f->function.id - 1].values[value.id - 1].type;
-    if (!lower_managed_type(f->owner, type) || lower_unowned_value(f, value) || lower_managed_kept(f, term, value.id) ||
-        (value.id <= f->retired_value_count && f->retired_values && f->retired_values[value.id - 1]))
-        return true;
-    XrLirInstruction drop = {.op=lower_drop_operation(type),
-        .type=XR_LIR_UNIT, .operands=&value, .operand_count=1, .source=lower_source(f->owner)};
-    return lower_build(f->owner, xr_lir_emit_effect(f->owner->module, f->blocks[block], &drop));
+/* A consuming twin takes a formal that Checked XIR only borrows, so no release
+ * names it. Its owner ends in the last block that uses it. Every other owner
+ * that TERM leaves behind is an owner that lowering lost. */
+static bool lower_managed_release(LowerFunction *f, uint32_t block, XrLirValue value, const XrLirInstruction *term) {
+    Lower *c = f->owner;
+    const XrLirFunctionData *function = &c->module->functions[f->function.id - 1];
+    if (!lower_managed_type(c, function->values[value.id - 1].type) || lower_unowned_value(f, value) ||
+        lower_managed_kept(f, term, value.id) ||
+        !xr_lir_internal_owner_open(c->module, function, &function->blocks[f->blocks[block].id - 1], value.id)) return true;
+    for (uint32_t p = 0; f->consuming && p < f->source->parameter_count; ++p)
+        if (lower_formal_adopted(c, c->function, true, p) && lower_owner_slot(f, p)->id == value.id)
+            return lower_owner_drop(f, block, &value);
+    lower_error(c, XR_LIR_VERIFY_ERROR, "an owner is still open where its block ends");
+    return false;
 }
 static bool lower_managed_release_block(LowerFunction *f, uint32_t block, const XrLirInstruction *term) {
     XrLirFunctionData *function = &f->owner->module->functions[f->function.id - 1];
     uint32_t block_id = f->blocks[block].id - 1;
     uint32_t parameters = function->blocks[block_id].parameter_count;
     uint32_t count = function->blocks[block_id].instruction_count;
-    /* The terminator's widening, emitted after the retirement scan, moved
-     * this error into the union that leaves through RETURN_ERROR. */
-    uint32_t widened = 0;
-    for (uint32_t i = 0; i < count; ++i)
-        if (function->blocks[block_id].instructions[i].view.op == XR_LIR_SUM_WIDEN)
-            widened = function->blocks[block_id].instructions[i].view.operands[0];
-    /* A split may have replaced the original receiver block. Its first
-     * parameter then names a live forwarded owner, not the dropped result. */
-    bool discarded = parameters && lower_discard_received(f, block) && lower_invoke_parameter(f, block) &&
-        function->blocks[block_id].parameters[0] == f->values[f->source->parameter_count +
-            f->source->blocks[block].first].id;
-    for (uint32_t p = discarded ? 1 : 0; p < parameters; ++p) {
+    for (uint32_t p = 0; p < parameters; ++p) {
         XrLirValue value = {f->owner->module, f->function.id, function->blocks[block_id].parameters[p]};
-        if (value.id != widened && !lower_managed_release(f, block, value, term)) return false;
+        if (!lower_managed_release(f, block, value, term)) return false;
     }
     for (uint32_t i = 0; i < count; ++i) {
-        const XrLirInstructionView *defining = &function->blocks[block_id].instructions[i].view;
-        uint32_t result = defining->result;
-        if (result && result == widened) continue;
-        /* A sum field read borrows from the sum and owns nothing to release. */
-        if (result && defining->op != XR_LIR_SUM_GET) {
-            XrLirValue value = {f->owner->module, f->function.id, result};
-            if (!lower_managed_release(f, block, value, term)) return false;
-        }
+        XrLirValue value = {f->owner->module, f->function.id, function->blocks[block_id].instructions[i].view.result};
+        if (value.id && !lower_managed_release(f, block, value, term)) return false;
     }
     if (xr_lir_function_exit(term->op))
         for (uint32_t i = 0; i < f->frame_cell_count; ++i) {
@@ -6051,16 +6058,6 @@ static bool lower_managed_release_block(LowerFunction *f, uint32_t block, const 
     return true;
 }
 
-/* The operation ends or takes over the owner that is its first operand. */
-static bool lower_retires_operand(const Lower *c, const XrLirInstructionView *v) {
-    switch (v->op) {
-    case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD: case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD:
-    case XR_LIR_HELD_DROP: case XR_LIR_ARRAY_DROP: case XR_LIR_MAP_DROP: case XR_LIR_SET_DROP:
-    case XR_LIR_STRING_DROP: case XR_LIR_VALUE_DROP: return true;
-    default: return xr_lir_string_role(c->module, v) == XR_LIR_STRING_OP_APPEND_OWNED;
-    }
-}
-
 /* Explicit temporary drops remain local. Only entry String Cells without
  * recovery keep the frame rule. Other bindings follow successor demand. */
 static bool lower_frame_cells(LowerFunction *f) {
@@ -6069,34 +6066,11 @@ static bool lower_frame_cells(LowerFunction *f) {
     uint8_t *released = lower_alloc(f->owner, function->value_count, 1);
     f->cell_retired = released;
     if (function->value_count && !released) return false;
-    bool retires = f->array_values != NULL;
-    for (uint32_t b = 0; b < function->block_count; ++b)
-        for (uint32_t i = 0; i < function->blocks[b].instruction_count; ++i) {
-            const XrLirInstructionView *v = &function->blocks[b].instructions[i].view;
-            retires |= lower_retires_operand(f->owner, v) ||
-                ((v->op == XR_LIR_SUM_NEW || v->op == XR_LIR_SUM_WIDEN) && xr_lir_boxed_type(f->owner->module, v->type));
-            for (uint32_t a = 0; a < v->operand_count && !retires; ++a)
-                retires = xr_lir_internal_call_consumes(f->owner->module, function, v, a);
-        }
-    if (retires) {
-        f->retired_value_count = function->value_count;
-        f->retired_values = lower_alloc(f->owner, f->retired_value_count, 1);
-        if (f->retired_value_count && !f->retired_values) return false;
-    }
     for (uint32_t b = 0; b < function->block_count; ++b)
         for (uint32_t i = 0; i < function->blocks[b].instruction_count; ++i) {
             const XrLirInstructionView *v = &function->blocks[b].instructions[i].view;
             if (v->op == XR_LIR_ARRAY_CELL_DROP || v->op == XR_LIR_MAP_CELL_DROP || v->op == XR_LIR_SET_CELL_DROP)
                 released[v->operands[0] - 1] = 1;
-            if (f->retired_values && lower_retires_operand(f->owner, v)) f->retired_values[v->operands[0] - 1] = 1;
-            for (uint32_t a = 0; f->retired_values && a < v->operand_count; ++a)
-                if (xr_lir_internal_call_consumes(f->owner->module, function, v, a))
-                    f->retired_values[v->operands[a] - 1] = 1;
-            /* SUM_NEW and SUM_WIDEN moved each owner operand into their payload. */
-            if (f->retired_values && (v->op == XR_LIR_SUM_NEW || v->op == XR_LIR_SUM_WIDEN))
-                for (uint32_t k = 0; k < v->operand_count; ++k)
-                    if (lower_managed_type(f->owner, function->values[v->operands[k] - 1].type))
-                        f->retired_values[v->operands[k] - 1] = 1;
         }
     f->frame_cells = lower_alloc(f->owner, entry->instruction_count, sizeof(*f->frame_cells));
     if (entry->instruction_count && !f->frame_cells) return false;
@@ -6203,11 +6177,12 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
          * travels to the success continuation only. */
         if (good && lower_can_cancel(f) && lower_fail_call(f, b, &call, indirect ? UINT32_MAX : callee))
             good = lower_fail_edge_forward(f, b, owned_result ? produced.id : 0, &produced, 1);
+        normal = f->blocks[b];
     }
     if (good) good=lower_invoke_forward(f,b,term->targets[0],produced,&forward.edges[0]);
     const XrXirBlock *landed=&f->source->blocks[term->targets[0]];
     const XrXirInstruction *receiver=&f->source->instructions[landed->first];
-    if (good && typed && owned_result && receiver->op==XR_XIR_INVOKE_DISCARD &&
+    if (good && owned_result && receiver->op==XR_XIR_INVOKE_DISCARD &&
         !lower_invoke_parameter(f,term->targets[0])) {
         XrLirInstruction drop={.op=lower_drop_operation(result),.type=XR_LIR_UNIT,
             .operands=&produced,.operand_count=1,.source=call.source};
@@ -6353,7 +6328,9 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         if (remainder) {
             uint32_t variant=0;
             good=lower_error_union_member(c,lower_error_operand(c,f->source,term->args[0]),remainder,&variant) &&
-                lower_catch_member(f,b,term->args[0],remainder,variant,&value);
+                lower_catch_member(f,b,term->args[0],remainder,variant,&value) &&
+                (!lower_managed_type(c,lower_value_type(f,*lower_owner_slot(f,term->args[0]))) ||
+                    lower_release_owner(f,b,term->args[0],false));
         } else good = lower_value(f,term->args[0],&value);
         XrLirType bound = op == XR_LIR_RETURN_ERROR ? lower_function_error_type(c, c->function) : XR_LIR_TYPE_INVALID;
         if (good && bound && lower_value_type(f,value) != bound) {
@@ -6392,6 +6369,9 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
             good = lower_edge(f, b, term->targets[e], &instruction.edges[e]);
     }
     if (good) good = lower_selected_edges(f, b, &instruction);
+    for (uint32_t s = 0; good && f->slot_cells && !instruction.edge_count && s < c->source->declarations->slot_count; ++s)
+        if (f->slot_cells[s] != UINT32_MAX && f->current[f->slot_cells[s]].id)
+            good = lower_owner_drop(f, b, &f->current[f->slot_cells[s]]);
     if (good) good = lower_managed_release_block(f, b, &instruction);
     if (good)
         good = lower_build(c, xr_lir_set_terminator(c->module, f->blocks[b], &instruction));

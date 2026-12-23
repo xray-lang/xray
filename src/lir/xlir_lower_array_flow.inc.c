@@ -266,6 +266,7 @@ static bool lower_array_flow_values(LowerFunction *f) {
     return true;
 }
 
+static bool lower_replaces(const LowerFunction *, const XrXirInstruction *);
 static void lower_array_flow_liveness(LowerFunction *f, uint32_t b, uint32_t i) {
     if (!f->array_values) return;
     const XrXirFunction *source = f->source;
@@ -287,7 +288,8 @@ static void lower_array_flow_liveness(LowerFunction *f, uint32_t b, uint32_t i) 
         uint32_t cell = f->array_places[receiver];
         if (cell == UINT32_MAX) return;
         size_t at = (size_t)b * f->cell_count + cell;
-        if (op->op != XR_XIR_PLACE_WRITE && !f->define[at]) f->use[at] = 1;
+        bool replaces = op->op == XR_XIR_PLACE_WRITE && (!f->holds || !f->holds[at] || !lower_replaces(f, op));
+        if (!replaces && !f->define[at]) f->use[at] = 1;
         if (op->op == XR_XIR_ARRAY_SET || xr_xir_op_appends(op->op) || op->op == XR_XIR_PLACE_WRITE)
             f->define[at] = 1;
     }

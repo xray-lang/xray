@@ -17,6 +17,7 @@
  *   stays in place. A record with managed fields is copied field by field.
  */
 static bool lower_cell_index(LowerFunction *, uint32_t, uint32_t *);
+static bool lower_state_replace(LowerFunction *, uint32_t, uint32_t, XrXirType, XrLirValue);
 
 static XrLirType lower_moved_ref(const Lower *c, XrXirType type) {
     if (!xr_xir_type_is_cell(c->source->types, type) || lower_type(c, type) != XR_LIR_TYPE_INVALID)
@@ -163,11 +164,15 @@ static bool lower_moved_ref_pack(LowerFunction *f, uint32_t block, XrLirType typ
         }
     if (!good) lower_error(c, XR_LIR_VERIFY_ERROR, "moved ref parameter has no final state");
     if (at < count) parts[at] = *value;
+    /* A single payload leaves as it is. A tuple keeps its own copy of each. */
     if (count == 1) *value = parts[0];
     XrLirInstruction pack = {.op=XR_LIR_RECORD_NEW,.type=type,.operands=parts,.operand_count=count,
         .source=lower_source(c)};
-    if (good && count > 1) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &pack, value));
-    else if (good && lower_managed_type(c, type)) good = lower_managed_copy(f, block, parts[0], value);
+    if (good && count > 1) {
+        good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &pack, value));
+        for (uint32_t n = 0; good && n < count; ++n)
+            if (lower_managed_type(c, lower_value_type(f, parts[n]))) good = lower_owner_drop(f, block, &parts[n]);
+    }
     xr_free(parts);
     return good;
 }
@@ -215,7 +220,10 @@ static bool lower_moved_ref_store(LowerFunction *f, uint32_t block, uint32_t ind
         if (packed && !lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &part, &write[1]))) return false;
         ++part.bits;
         if (f->cell_for[operand] != UINT32_MAX) {
-            f->current[f->cell_for[operand]] = write[1];
+            XrXirType element = xr_xir_cell_element(c->source->types, xr_xir_operand_type(f->source, operand));
+            /* The call took an Array with it and only read any other payload. */
+            if (part.type == XR_LIR_ARRAY) f->current[f->cell_for[operand]] = (XrLirValue){0};
+            if (!lower_state_replace(f, block, f->cell_for[operand], element, write[1])) return false;
             continue;
         }
         bool module = false;
