@@ -106,7 +106,7 @@ XR_FUNC XrXirStatus xir_borrow_return_describe(const XrXirCompileContext *contex
         XrXirStatus status=xir_receive_step(control,&progress);if (status!=XR_XIR_OK) return status;
         const XrXirInstruction *op=&body->instructions[i];
         switch (op->op) {
-        case XR_XIR_CONST_INT:case XR_XIR_COPY:case XR_XIR_OWNED_RETAIN:break;
+        case XR_XIR_CONST_INT:case XR_XIR_COPY:case XR_XIR_OWNED_RETAIN:case XR_XIR_RELEASE:break;
         case XR_XIR_CLASS_GET: {
             uint32_t receiver=op->args[0];status=borrow_return_alias(body,&receiver,control);
             if (status!=XR_XIR_OK) return status;

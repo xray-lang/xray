@@ -43,10 +43,16 @@ static inline bool xr_xir_instruction_has_panic_port(XrXirOp op) {
     case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT:
     case XR_XIR_FUNCTION_REF: case XR_XIR_FUNCTION_WEAKEN:
     case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
-    case XR_XIR_DATA_UNION_IS: case XR_XIR_DATA_UNION_GET:
+    case XR_XIR_DATA_UNION_IS: case XR_XIR_DATA_UNION_GET: case XR_XIR_RELEASE:
         return false;
     default: return true;
     }
+}
+
+/* The first operation from AT on that does more than end an owner. */
+static inline uint32_t xr_xir_next_operation(const XrXirFunction *function, uint32_t at) {
+    while (at < function->instruction_count && function->instructions[at].op == XR_XIR_RELEASE) ++at;
+    return at;
 }
 
 /* A cancelled task stops only at these operations. A call stops where its

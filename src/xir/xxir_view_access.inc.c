@@ -512,7 +512,7 @@ static bool view_access_structural(XrXirOp op) {
     return op==XR_XIR_PHI || op==XR_XIR_COPY || op==XR_XIR_OWNED_RETAIN ||
         op==XR_XIR_VIEW_MOVE || op==XR_XIR_RETURN ||
         op==XR_XIR_PTR_NULL || op==XR_XIR_PTR_READONLY || op==XR_XIR_PTR_OFFSET ||
-        op==XR_XIR_VIEW_END || op==XR_XIR_VIEW_CLEANUP || op==XR_XIR_NULLABLE_NONE || op==XR_XIR_NULLABLE_SOME ||
+        op==XR_XIR_VIEW_END || op==XR_XIR_VIEW_CLEANUP || op==XR_XIR_RELEASE || op==XR_XIR_NULLABLE_NONE || op==XR_XIR_NULLABLE_SOME ||
         op==XR_XIR_NULLABLE_UNWRAP || op==XR_XIR_NULLABLE_IS_SOME || op==XR_XIR_TUPLE_NEW || op==XR_XIR_TUPLE_FIELD ||
         op==XR_XIR_CELL_NEW || op==XR_XIR_CELL_PLACE || op==XR_XIR_OBJECT_PLACE || op==XR_XIR_FIELD_PLACE || op==XR_XIR_INDEX_PLACE;
 }
@@ -598,6 +598,8 @@ static XrXirStatus view_access_map_uses(ViewAccess *a,const XrXirFunction *body,
         XrXirStatus status=xir_receive_step(a->cells->control,&a->map_progress);
         if (status!=XR_XIR_OK) return status;
         const XrXirInstruction *op=body->instructions+i;
+        /* The end of an owner binds nothing. */
+        if (op->op==XR_XIR_RELEASE) continue;
         uint32_t count=xir_instruction_operand_count(body,op,module);
         bool table=xr_xir_op_uses_operand_table(op->op);
         if (table ? (op->args[0]>body->operand_count || count>body->operand_count-op->args[0]) :

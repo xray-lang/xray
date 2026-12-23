@@ -1483,6 +1483,20 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         if (!xr_xir_type_is_cell(context->module->types, expected) ||
             xr_xir_cell_element(context->module->types, expected) != op->type) return XR_XIR_BAD_TYPE;
     }
+    if (op->op == XR_XIR_RELEASE) {
+        expected = xr_xir_operand_type(function, op->args[0]);
+        const XrXirTypeNode *node = xr_xir_type_node(context->module->types, expected);
+        /* An instance keeps the releases of its template. A scalar argument
+         * leaves some of them nothing to do. The caller keeps what a formal
+         * without `move` names. */
+        if ((op->args[0] < function->parameter_count && xr_xir_declared_parameter_mode(context->module->types,
+                expected, function->consume_parameters, function->consume_parameter_count, op->args[0]) != XR_PARAM_MOVE) ||
+            xr_xir_place_kind(function, op->args[0]) != XR_XIR_PLACE_NONE ||
+            (node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE)) ||
+            (!xir_effect_evidence_is_closed(context->module) && context->module->stage != XR_XIR_LOWERED &&
+                !xr_xir_type_is_parameter(expected) && !xr_xir_type_is_owned(context->module->types, expected)))
+            return XR_XIR_BAD_TYPE;
+    }
     if (op->op == XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_WRITE_TAKE) {
         expected = xr_xir_operand_type(function, op->args[0]);
         if (!xr_xir_type_is_cell(context->module->types, expected)) return XR_XIR_BAD_TYPE;
@@ -1615,6 +1629,7 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
 
 #include "xxir_initialization.inc.c"
 #include "xxir_move_flow.inc.c"
+#include "xxir_release_flow.inc.c"
 #include "xxir_task_binding_verify.inc.c"
 static XrXirStatus verify_function(const XrXirFunction *function, XrXirStage stage,
                                  VerifyContext *context, bool signature_constraints_proved) {
@@ -1642,6 +1657,8 @@ static XrXirStatus verify_function(const XrXirFunction *function, XrXirStage sta
         status = task_scope_uses(&graph,function,context);
     if (status == XR_XIR_OK)
         status = move_check(function,NULL,context);
+    if (status == XR_XIR_OK)
+        status = release_check(&graph,function,context);
     if (status == XR_XIR_OK)
         status = initialization_check(function, NULL, NULL, context);
     return status;

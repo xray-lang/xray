@@ -27,10 +27,15 @@ static bool move_call_parameter(const XrXirModule *module,const XrXirFunction *f
     }
     return false;
 }
+/* A released Cell is empty until the next whole write, as after a take. */
+static bool move_releases_cell(const XrXirModule *module,const XrXirFunction *function,const XrXirInstruction *op) {
+    return op->op==XR_XIR_RELEASE&&xr_xir_type_is_cell(module->types,xr_xir_operand_type(function,op->args[0]));
+}
 static bool move_consumes(const XrXirModule *module,const XrXirFunction *function,
     const XrXirInstruction *op,uint32_t argument) {
     return (argument==1&&op->op==XR_XIR_CELL_WRITE_TAKE)||
-        (!argument&&(op->op==XR_XIR_CELL_TAKE||op->op==XR_XIR_VALUE_TAKE||op->op==XR_XIR_CELL_NEW_TAKE))||
+        (!argument&&(op->op==XR_XIR_CELL_TAKE||op->op==XR_XIR_VALUE_TAKE||op->op==XR_XIR_CELL_NEW_TAKE||
+            move_releases_cell(module,function,op)))||
         move_call_parameter(module,function,op,argument);
 }
 static uint8_t move_after(const InitializationNode *node,uint32_t value,bool cell,
@@ -239,7 +244,7 @@ static XrXirStatus move_check(const XrXirFunction *function,const uint8_t *waits
         for(uint32_t a=0;a<count&&status==XR_XIR_OK;++a) {
             if(!move_consumes(context->module,function,op,a))continue;
             uint32_t value=xr_xir_op_uses_operand_table(op->op)?function->operands[op->args[0]+a]:op->args[a];
-            bool cell=op->op==XR_XIR_CELL_TAKE;
+            bool cell=op->op==XR_XIR_CELL_TAKE||op->op==XR_XIR_RELEASE;
             status=move_source(function,value,cell,context);
             if(status!=XR_XIR_OK)break;
             if(!graph.nodes) {

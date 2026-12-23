@@ -77,7 +77,7 @@ static bool ctfe_opcode_admitted(XrXirOp op) {
     case XR_XIR_SCALAR_LOCAL_NEW: case XR_XIR_SCALAR_LOCAL_READ:
     case XR_XIR_SCALAR_LOCAL_WRITE: return true;
     case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW: case XR_XIR_VIEW_LEN:
-    case XR_XIR_VIEW_GET: case XR_XIR_VIEW_END: case XR_XIR_VIEW_CLEANUP: return true;
+    case XR_XIR_VIEW_GET: case XR_XIR_VIEW_END: case XR_XIR_VIEW_CLEANUP: case XR_XIR_RELEASE: return true;
     case XR_XIR_CELL_PROJECT: case XR_XIR_CELL_NEW: case XR_XIR_CELL_READ: case XR_XIR_CELL_WRITE:
     case XR_XIR_CELL_LOCAL_WRITE: case XR_XIR_CELL_STRING_APPEND: return true;
     case XR_XIR_NULLABLE_NONE: case XR_XIR_NULLABLE_SOME:
@@ -123,7 +123,7 @@ static bool ctfe_opcode_admitted(XrXirOp op) {
 /* Local writes produce Unit but keep ordinary fallthrough control flow. */
 static bool ctfe_unit_result(XrXirOp op) {
     return op == XR_XIR_CLEANUP_EXIT || op == XR_XIR_CLEANUP_ABANDON || op == XR_XIR_UNWIND ||
-        op == XR_XIR_VIEW_END || op == XR_XIR_VIEW_CLEANUP || op == XR_XIR_CLASS_SET || op == XR_XIR_ASSERT_CONDITION || op == XR_XIR_PANIC_ERROR || op == XR_XIR_MATCH_FAIL || op == XR_XIR_THROW || op == XR_XIR_INVOKE_DISCARD || op == XR_XIR_STRUCT_SET || op == XR_XIR_RANGE_CHECK || op == XR_XIR_INDEX_CHECK || op == XR_XIR_PLACE_WRITE || op == XR_XIR_ARRAY_SET || op == XR_XIR_ARRAY_PUSH || op == XR_XIR_JUMP || op == XR_XIR_BRANCH || op == XR_XIR_RETURN ||
+        op == XR_XIR_VIEW_END || op == XR_XIR_VIEW_CLEANUP || op == XR_XIR_RELEASE || op == XR_XIR_CLASS_SET || op == XR_XIR_ASSERT_CONDITION || op == XR_XIR_PANIC_ERROR || op == XR_XIR_MATCH_FAIL || op == XR_XIR_THROW || op == XR_XIR_INVOKE_DISCARD || op == XR_XIR_STRUCT_SET || op == XR_XIR_RANGE_CHECK || op == XR_XIR_INDEX_CHECK || op == XR_XIR_PLACE_WRITE || op == XR_XIR_ARRAY_SET || op == XR_XIR_ARRAY_PUSH || op == XR_XIR_JUMP || op == XR_XIR_BRANCH || op == XR_XIR_RETURN ||
         op == XR_XIR_SCALAR_LOCAL_WRITE || op == XR_XIR_CELL_WRITE || op == XR_XIR_CELL_LOCAL_WRITE || op == XR_XIR_CELL_STRING_APPEND || op == XR_XIR_OWNED_LOCAL_WRITE;
 }
 static XrXirCtfeStatus ctfe_admit(const XrXirArtifact *artifact, uint32_t selected) {

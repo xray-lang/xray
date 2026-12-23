@@ -952,7 +952,7 @@ static bool cell_proof_sink(CellProofBuild *build, uint32_t f, uint32_t i,
     if (op->op==XR_XIR_VIEW_NEW && !ordinal) return cell_proof_view_root(build,f,i,source);
     if (op->op == XR_XIR_CELL_STRING_APPEND && !ordinal)
         return !(origin & XR_XIR_CELL_ORIGIN_SCOPED) || cell_proof_error(build,f,i,XR_XIR_BAD_VALUE);
-    if(op->op==XR_XIR_CELL_TAKE&&!ordinal)
+    if((op->op==XR_XIR_CELL_TAKE||op->op==XR_XIR_RELEASE)&&!ordinal)
         return origin==XR_XIR_CELL_ORIGIN_OWNED||cell_proof_error(build,f,i,XR_XIR_BAD_VALUE);
     if ((op->op == XR_XIR_CELL_READ || op->op==XR_XIR_CELL_WRITE_TAKE || op->op == XR_XIR_CELL_WRITE ||
         op->op == XR_XIR_CELL_PLACE || op->op == XR_XIR_CELL_LOCAL_WRITE) && !ordinal) return true;

@@ -321,7 +321,7 @@ static bool effect_module_storage_read_only(XrXirOp op) {
     case XR_XIR_MAP_GET: case XR_XIR_MAP_INDEX: case XR_XIR_MAP_ENTRIES: case XR_XIR_HASH_KEYS:
     case XR_XIR_HASH_VALUES: case XR_XIR_HASH_CONTAINS: case XR_XIR_HASH_LEN: case XR_XIR_HASH_KEY_AT:
     case XR_XIR_VIEW_LEN: case XR_XIR_VIEW_GET: case XR_XIR_VIEW_COPY: case XR_XIR_VIEW_END:
-    case XR_XIR_VIEW_CLEANUP:
+    case XR_XIR_VIEW_CLEANUP: case XR_XIR_RELEASE:
     case XR_XIR_CELL_PLACE: case XR_XIR_CELL_PROJECT: case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE:
     case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW:
         return true;

@@ -1574,6 +1574,7 @@ static void match_fault_shape(void) {
         xr_xir_compile_checked_packet_free(&packet); xr_xir_compile_artifact_free(decoded);decoded=NULL;
     }
 }
+#include "xir_release_flow_cases.h"
 #include "xir_invoke_checked_cases.h"
 #include "xir_nested_instance_cases.h"
 #include "xir_task_scope_exit_cases.h"
@@ -1632,7 +1633,7 @@ int main(int argc,char **argv) {
     consumer_context=consumer_context_default();
     invoke_checked_cases();
     consumer_context=consumer_context_default();
-    match_fault_shape();
+    match_fault_shape(); release_flow_cases();
     consumer_context=consumer_context_default();
     enum_generic_cases(); enum_instruction_packet_cases();
     consumer_context=consumer_context_default();
