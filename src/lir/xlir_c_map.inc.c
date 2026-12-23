@@ -93,7 +93,7 @@ static bool c_map_point(LirC *c, const XrLirInstructionView *v) {
     return c_map_role(c, v) || v->op == XR_LIR_MAP_LITERAL_NEW || v->op == XR_LIR_MAP_RETAIN || v->op == XR_LIR_MAP_BORROW ||
         v->op == XR_LIR_MAP_REF_READ || v->op == XR_LIR_MAP_REF_WRITE ||
         (v->op == XR_LIR_CELL_NEW && xr_lir_map_local_cell(c->request->module, v->type)) ||
-        (v->op == XR_LIR_CELL_READ && (v->type == XR_LIR_MAP_STRING_I64 || v->type == XR_LIR_MAP_STRING_STRING ||
+        (xr_lir_cell_load(v->op) && (v->type == XR_LIR_MAP_STRING_I64 || v->type == XR_LIR_MAP_STRING_STRING ||
             v->type == XR_LIR_MAP_STRING_BOOL || v->type == XR_LIR_MAP_STRING_F64 ||
             xr_lir_json_map_element(c->request->module, v->type) ||
             xr_lir_record_map_element(c->request->module, v->type))) ||
@@ -561,6 +561,7 @@ static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
         c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
         return;
     }
+    if (v->op == XR_LIR_CELL_TAKE) { c_cell_take(c, v, source); return; }
     uint32_t role = c_map_role(c, v);
     if (role) { c_map_call(c, v, role, source); return; }
     bool binding_copy=v->op==XR_LIR_MAP_REF_WRITE ||

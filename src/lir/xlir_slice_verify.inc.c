@@ -296,7 +296,7 @@ static bool lir_slice_instruction_conflict(const XrLirModule *m, const XrLirFunc
         XrLirType payload = m->state_layout.slots[v->bits].payload;
         return (payload == XR_LIR_ARRAY || payload == XR_LIR_STRING) && lir_slice_write_conflict(flow, root);
     }
-    bool write = v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_ARRAY_REF_WRITE ||
+    bool write = v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CELL_TAKE || v->op == XR_LIR_ARRAY_REF_WRITE ||
         v->op == XR_LIR_ARRAY_CELL_DROP || v->op == XR_LIR_STRING_CELL_DROP ||
         v->op == XR_LIR_STATE_WRITE || v->op == XR_LIR_STATE_PUBLISH;
     const XrLirArrayIntrinsic *array = v->op == XR_LIR_CALL_INTRINSIC ? xr_lir_internal_array_intrinsic(m, v->intrinsic) : NULL;

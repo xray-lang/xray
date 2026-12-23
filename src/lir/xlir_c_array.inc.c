@@ -35,13 +35,22 @@ static void c_array_admit_shapes(LirC *c) {
         }
     }
 }
+/* Every Cell of this activation is one frame slot, and so is the taken
+ * owner's home: the same words move an owner of any kind. */
+static void c_cell_take(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    c_values_ensure(c, source);
+    c_frame_home_store(c, c->homes->values[v->result].first_owner);
+    c_text(c, "xrt_managed_home_take(");
+    c_frame_owner(c, c->homes->bindings[v->operands[0]].first_owner);
+    c_text(c, "));\n");
+}
 static bool c_array_point(LirC *c, const XrLirInstructionView *v) {
     if (xr_lir_held_chain_op(v->op)) return true;
     XrLirArrayIntrinsic shape = {0};
     return c_array_intrinsic(c, v, &shape) || v->op == XR_LIR_ARRAY_RETAIN || v->op == XR_LIR_PARAMETER_ADOPT ||
         v->op == XR_LIR_ARRAY_BORROW || v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_REF_WRITE ||
         (v->op == XR_LIR_CELL_NEW && v->type == XR_LIR_ARRAY_CELL) ||
-        (v->op == XR_LIR_CELL_READ && v->type == XR_LIR_ARRAY) ||
+        (xr_lir_cell_load(v->op) && v->type == XR_LIR_ARRAY) ||
         (v->op == XR_LIR_CELL_WRITE && c_value_type(c, v->operands[0]) == XR_LIR_ARRAY_CELL);
 }
 static const char *c_array_kind(XrLirType element) {
@@ -392,6 +401,7 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
 }
 
 static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    if (v->op == XR_LIR_CELL_TAKE) { c_cell_take(c, v, source); return; }
     if (xr_lir_held_chain_op(v->op)) {
         c_held_instruction(c, v, source);
         return;

@@ -22,14 +22,14 @@ static bool lir_forward_role(const XrLirModule *m, const XrLirInstructionView *o
     uint32_t argument, XrLirType type) {
     if (argument) return false;
     if (type==XR_LIR_MAP_STRING_I64_CELL) {
-        if (op->op==XR_LIR_CELL_READ) return op->type==XR_LIR_MAP_STRING_I64;
+        if (xr_lir_cell_load(op->op)) return op->type==XR_LIR_MAP_STRING_I64;
         if (op->op==XR_LIR_MAP_CELL_DROP) return true;
         XrLirIntrinsic entry={0};
         return op->op==XR_LIR_CALL_INTRINSIC && xr_lir_intrinsic_view(m,op->intrinsic,&entry)==XR_LIR_OK &&
             xr_lir_map_intrinsic_valid(m,&entry) && (entry.operation==XR_LIR_MAP_OP_SET ||
             entry.operation==XR_LIR_MAP_OP_REMOVE || entry.operation==XR_LIR_MAP_OP_CLEAR);
     }
-    if (op->op==XR_LIR_CELL_READ) return op->type==XR_LIR_ARRAY;
+    if (xr_lir_cell_load(op->op)) return op->type==XR_LIR_ARRAY;
     if (op->op==XR_LIR_ARRAY_CELL_DROP) return true;
     const XrLirArrayIntrinsic *shape=op->op==XR_LIR_CALL_INTRINSIC ?
         xr_lir_internal_array_intrinsic(m,op->intrinsic) : NULL;

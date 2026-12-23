@@ -1,0 +1,63 @@
+fn bytes(values: move Array<u8>) -> i64 {
+    return len(values)
+}
+
+fn words(values: move Map<string, i64>) -> i64 {
+    return len(values)
+}
+
+fn marks(values: move Set<i64>) -> i64 {
+    return len(values)
+}
+
+fn text(value: move string) -> i64 {
+    return len(value)
+}
+
+fn fill(values: ref Array<u8>, count: i64) {
+    for (i in 0..count) {
+        values.push(7)
+    }
+}
+
+fn once(give: bool) -> i64 {
+    var values: Array<u8> = []
+    fill(ref values, 3)
+    var table: Map<string, i64> = {}
+    table["a"] = 1
+    table["b"] = 2
+    var set = Set<i64>()
+    set.add(4)
+    var line = "ab"
+    line += "cd"
+    if (!give) {
+        return 0
+    }
+    return bytes(move values) * 1000 + words(move table) * 100 + marks(move set) * 10 + text(move line)
+}
+
+fn again() -> i64 {
+    var total = 0
+    var values: Array<u8> = []
+    for (i in 1..4) {
+        fill(ref values, i)
+        total = total * 10 + bytes(move values)
+        values = [1, 2]
+    }
+    return total * 10 + len(values)
+}
+
+fn initial() -> i64 {
+    var source: Array<u8> = []
+    fill(ref source, 2)
+    var target = move source
+    fill(ref target, 3)
+    source = [9]
+    fill(ref source, 1)
+    return len(target) * 10 + len(source)
+}
+
+print(once(true))
+print(once(false))
+print(again())
+print(initial())

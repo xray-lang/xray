@@ -9,7 +9,7 @@
 static bool c_set_point(LirC *c,const XrLirInstructionView *v) {
     return (v->op>=XR_LIR_SET_NEW && v->op<=XR_LIR_SET_REF_WRITE) ||
         (v->op==XR_LIR_CELL_NEW && v->type==XR_LIR_SET_I64_CELL) ||
-        (v->op==XR_LIR_CELL_READ && v->type==XR_LIR_SET_I64) ||
+        (xr_lir_cell_load(v->op) && v->type==XR_LIR_SET_I64) ||
         (v->op==XR_LIR_CELL_WRITE && c_value_type(c,v->operands[0])==XR_LIR_SET_I64_CELL);
 }
 static bool c_set_operation_event(LirC *c,const XrLirInstructionView *v) {
@@ -61,6 +61,7 @@ static void c_set_operation(LirC *c,const XrLirInstructionView *v,uint32_t sourc
     c_text(c,"    }\n");
 }
 static void c_set_binding(LirC *c,const XrLirInstructionView *v,uint32_t source) {
+    if (v->op==XR_LIR_CELL_TAKE) { c_cell_take(c, v, source); return; }
     bool copy=v->op==XR_LIR_SET_REF_WRITE || (v->op==XR_LIR_CELL_NEW && v->type==XR_LIR_SET_I64_CELL) ||
         (v->op==XR_LIR_CELL_WRITE && c_value_type(c,v->operands[0])==XR_LIR_SET_I64_CELL);
     if (copy && c->homes->values[v->operands[v->operand_count-1]].parameter) {

@@ -225,6 +225,10 @@ typedef enum XrLirOp {
 #undef XR_LIR_OP
     XR_LIR_OP_COUNT
 } XrLirOp;
+/* The two operations whose result is the owner a Cell held. */
+static inline bool xr_lir_cell_load(XrLirOp op) {
+    return op == XR_LIR_CELL_READ || op == XR_LIR_CELL_TAKE;
+}
 static inline bool xr_lir_test_deadline_guard(XrLirOp op) {
     return op == XR_LIR_TEST_DEADLINE;
 }

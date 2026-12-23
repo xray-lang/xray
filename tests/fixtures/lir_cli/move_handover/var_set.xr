@@ -1,0 +1,11 @@
+fn take(s: move Set<i64>) -> i64 {
+    return len(s)
+}
+
+fn work() -> i64 {
+    var s: Set<i64> = Set<i64>()
+    s.add(1)
+    return take(move s)
+}
+
+print(work())

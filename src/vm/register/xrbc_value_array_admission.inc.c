@@ -91,7 +91,10 @@ static bool rbc_value_binding_event(const XrRbcModule *module,const XrRbcValueCo
         event->view_operation || event->hold_transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_NONE ||
         (!can_forward && (event->forwarding_mode || event->forwarding_drop))) return false;
     bool append=kind==XR_LIR_OWNERSHIP_STRING_OPERATION;
-    if (event->transfer_mode!=(append ? XR_LIR_OWNERSHIP_TRANSFER_BORROW : XR_LIR_OWNERSHIP_TRANSFER_NONE)) return false;
+    /* Only a local Cell can give its owner up to a read. */
+    bool take=kind==XR_LIR_OWNERSHIP_BINDING_READ && event->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_MOVE &&
+        rbc_value_binding(code,receiver)->kind==XR_LIR_HOME_BINDING_LOCAL;
+    if (!take && event->transfer_mode!=(append ? XR_LIR_OWNERSHIP_TRANSFER_BORROW : XR_LIR_OWNERSHIP_TRANSFER_NONE)) return false;
     if (append) {
         if (event->operation!=XR_LIR_STRING_OP_APPEND_CELL && event->operation!=XR_LIR_STRING_OP_APPEND_STATE &&
             event->operation!=XR_LIR_STRING_OP_APPEND_REF) return false;
@@ -163,26 +166,17 @@ static const XrLirHomeEvent *rbc_value_binding_forwarding_event(const XrRbcModul
     if (slots[0]==slots[1] || offsets[0]==offsets[1]) return NULL;
     const XrLirHomeEvent *event=&homes->events[access.index-1];
     if (event->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_MOVE) {
-        /* The checked read owns a distinct local result on the normal
-         * edge. It must not skip a word like adjacent forwarding. */
-        if (map || create || event->kind!=XR_LIR_OWNERSHIP_BINDING_READ || event->source!=receiver ||
-            event->target!=value || !event->block || !event->instruction || event->instruction>UINT32_MAX-2 ||
-            event->edge!=1 || !event->target_block || event->forwarding_mode || event->forwarding_drop) return NULL;
+        /* A take leaves the Cell empty for its later release. It must not
+         * skip a word like adjacent forwarding. */
         XrLirHomeEvent plain=*event;
-        plain.edge=plain.argument=plain.target_block=0;
         plain.transfer_mode=XR_LIR_OWNERSHIP_TRANSFER_NONE;
-        if (!rbc_value_binding_forwarding_event_plain(&plain)) return NULL;
-        bool result=false;
+        if (create || event->kind!=XR_LIR_OWNERSHIP_BINDING_READ || event->source!=receiver ||
+            event->target!=value || !event->block || !event->instruction || event->forwarding_mode ||
+            event->forwarding_drop || !rbc_value_binding_forwarding_event_plain(&plain)) return NULL;
         for (size_t n=access.index;n<homes->event_count;++n) {
             const XrLirHomeEvent *use=&homes->events[n];
-            if (use->block!=event->block) break;
-            if (use->source!=value) continue;
-            if (use->kind==XR_LIR_OWNERSHIP_RESULT_OWNER && use->instruction==event->instruction)
-                result=true;
-            if (result && use->kind==XR_LIR_OWNERSHIP_SELECTED_EDGE_TRANSFER &&
-                use->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_MOVE && use->instruction==event->instruction+2 &&
-                use->edge==1 && use->argument==event->argument && use->target_block==event->target_block)
-                return event;
+            if (use->block!=event->block || use->instruction!=event->instruction) break;
+            if (use->source==value && use->kind==XR_LIR_OWNERSHIP_RESULT_OWNER) return event;
         }
         return NULL;
     }

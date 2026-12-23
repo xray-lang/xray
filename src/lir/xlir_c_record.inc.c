@@ -12,7 +12,7 @@
  */
 static bool c_class_ref_point(LirC *c, const XrLirInstructionView *v) {
     return v->op == XR_LIR_CLASS_REF_STATE || v->op == XR_LIR_CLASS_CELL_DROP ||
-        (v->op == XR_LIR_CELL_NEW && xr_lir_class_ref_payload(c->request->module, v->type)) || ((v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE) &&
+        (v->op == XR_LIR_CELL_NEW && xr_lir_class_ref_payload(c->request->module, v->type)) || ((xr_lir_cell_load(v->op) || v->op == XR_LIR_CELL_WRITE) &&
         xr_lir_class_ref_payload(c->request->module, c_value_type(c, v->operands[0])));
 }
 
@@ -36,6 +36,7 @@ static void c_class_ref_instruction(LirC *c, const XrLirInstructionView *v, uint
         c_frame_owner_clear(c, "    ", home->first_owner);
         return;
     }
+    if (v->op == XR_LIR_CELL_TAKE) { c_cell_take(c, v, source); return; }
     bool read = v->op == XR_LIR_CELL_READ;
     const XrLirValueHome *value = &c->homes->values[read ? v->result : v->operands[create ? 0 : 1]];
     if (home->type != value->type || value->owner_count != 1 || value->parameter) {

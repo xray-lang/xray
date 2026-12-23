@@ -526,10 +526,10 @@ static bool rbc_lir_binding_forwarding_metadata(RbcLirCompiler *c,XrRbcValueAcce
         XrtValueKind kind=image->types[binding->type-1].kind;
         bool map=kind==XRT_VALUE_MAP_STRING_I64;
         if (take) {
-            if (create || access->index || !xrt_value_kind_is_array(kind) || event->source!=receiver ||
-                event->target!=value || event->edge!=1 || !event->target_block || n>=UINT32_MAX ||
-                binding->kind!=XR_LIR_HOME_BINDING_LOCAL || event->forwarding_mode || event->forwarding_drop)
-                return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Array read-back lost its checked owner move");
+            if (create || (access->index && access->index!=n+1) || event->source!=receiver ||
+                event->target!=value || n>=UINT32_MAX || binding->kind!=XR_LIR_HOME_BINDING_LOCAL ||
+                event->forwarding_mode || event->forwarding_drop)
+                return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Cell take lost its checked owner move");
             access->index=(uint32_t)n+1;
             return true;
         }
@@ -1043,11 +1043,11 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation=XR_RBC_VALUE_BINDING_DROP; break;
     case XR_LIR_SET_REF_READ: case XR_LIR_MAP_REF_READ: case XR_LIR_ARRAY_REF_READ: access.operation=XR_RBC_VALUE_BINDING_READ; break;
     case XR_LIR_SET_REF_WRITE: case XR_LIR_MAP_REF_WRITE: case XR_LIR_ARRAY_REF_WRITE: access.operation=XR_RBC_VALUE_BINDING_WRITE; break;
-    case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_WRITE: {
+    case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_WRITE: case XR_LIR_CELL_TAKE: {
         uint32_t binding=i->op==XR_LIR_CELL_NEW ? i->result : access.source;
         if (!c->homes || !c->homes->bindings || !c->homes->bindings[binding].type) return true;
         access.operation=i->op==XR_LIR_CELL_NEW ? XR_RBC_VALUE_BINDING_NEW :
-            i->op==XR_LIR_CELL_READ ? XR_RBC_VALUE_BINDING_READ : XR_RBC_VALUE_BINDING_WRITE;
+            xr_lir_cell_load(i->op) ? XR_RBC_VALUE_BINDING_READ : XR_RBC_VALUE_BINDING_WRITE;
         break;
     }
     case XR_LIR_CALL_INTRINSIC: {

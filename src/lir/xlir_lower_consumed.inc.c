@@ -169,6 +169,9 @@ static bool lower_declare_consuming(Lower *c, uint32_t index) {
 static bool lower_owner_take(XrXirOp op) {
     return op == XR_XIR_VALUE_TAKE || op == XR_XIR_CELL_TAKE;
 }
+static bool lower_store_takes(XrXirOp op) {
+    return op == XR_XIR_CELL_NEW_TAKE || op == XR_XIR_CELL_WRITE_TAKE;
+}
 
 /* VALUE leaves its binding, and the owner goes with it. Renaming emits
  * nothing: whoever would have released the binding now releases the result,
@@ -183,6 +186,21 @@ static bool lower_taken_owner(LowerFunction *f, uint32_t b, uint32_t value, XrLi
         lower_formal_copied(c, f->source->parameters[value]) ||
         !lower_managed_type(c, lower_type(c, f->source->parameters[value]))) return true;
     return lower_managed_copy(f, b, source, owner) && lower_fail_runtime_forward(f, b, owner, 1);
+}
+
+/* The value a physical Cell receives from operand A. A Cell keeps a
+ * reference of its own, so a taken owner is released right after the store. */
+static bool lower_stored_owner(LowerFunction *f, uint32_t b, const XrXirInstruction *op, uint32_t a,
+    XrLirValue *value) {
+    return lower_store_takes(op->op) ? lower_taken_owner(f, b, op->args[a], value) :
+        lower_value(f, op->args[a], value);
+}
+static bool lower_stored_release(LowerFunction *f, uint32_t b, const XrXirInstruction *op, XrLirValue value) {
+    Lower *c = f->owner;
+    if (!lower_store_takes(op->op) || !value.id || !lower_managed_type(c, lower_value_type(f, value))) return true;
+    XrLirInstruction drop = {.op = lower_drop_operation(lower_value_type(f, value)), .type = XR_LIR_UNIT,
+        .operands = &value, .operand_count = 1, .source = lower_source(c)};
+    return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &drop));
 }
 
 /* Whether argument VALUE is an owner that ends at this call: a taken value or

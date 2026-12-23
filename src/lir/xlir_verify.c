@@ -280,6 +280,10 @@ static bool lir_slice_formal_cleanup_target(const XrLirModule *m, const XrLirFun
 
 static bool lir_consumed_formal(const XrLirFunctionData *, uint32_t);
 
+static bool lir_cfg_cell(const XrLirModule *m, XrLirType type);
+static bool lir_managed_cell(const XrLirModule *m, XrLirType type) {
+    return type == XR_LIR_STRING_CELL || lir_cfg_cell(m, type);
+}
 static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFunctionData *f,
                                          const XrLirInstructionView *v) {
     XrLirType a = v->operand_count ? f->values[v->operands[0] - 1].type : XR_LIR_TYPE_INVALID;
@@ -807,7 +811,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 (v->type == XR_LIR_SET_I64_CELL && a == XR_LIR_SET_I64) ||
                 (v->type == XR_LIR_ARRAY_CELL && a == XR_LIR_ARRAY);
         }
-        case XR_LIR_CELL_READ: {
+        case XR_LIR_CELL_READ: case XR_LIR_CELL_TAKE: {
+            if (v->op == XR_LIR_CELL_TAKE && !lir_managed_cell(m, a) && !xr_lir_class_ref_payload(m, a)) return false;
             XrLirCellType cell;
             if (xr_lir_cell_type_view(m, a, &cell) == XR_LIR_OK)
                 return (cell.payload == XR_LIR_I64 || cell.payload == XR_LIR_MAP_STRING_I64) && v->type == cell.payload;
@@ -1237,7 +1242,6 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     const XrLirFunctionData *f = &m->functions[function - 1];
     const char *message = "instruction type or signature mismatch";
     if (v->op <= XR_LIR_OP_INVALID || v->op >= XR_LIR_OP_COUNT ||
-        v->op == XR_LIR_VIEW_FRAME_ENTER || v->op == XR_LIR_VIEW_FRAME_LEAVE ||
         !xr_lir_internal_type_valid(m, v->type, true) || v->type == XR_LIR_I64_REF ||
         (v->type == XR_LIR_TASK_GROUP && v->op != XR_LIR_SCOPE_BEGIN))
         goto invalid;
@@ -2555,10 +2559,6 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
            f->block_count <= f->block_capacity && !f->blocks[f->entry - 1].parameter_count;
 }
 
-static bool lir_cfg_cell(const XrLirModule *m, XrLirType type);
-static bool lir_managed_cell(const XrLirModule *m, XrLirType type) {
-    return type == XR_LIR_STRING_CELL || lir_cfg_cell(m, type);
-}
 static bool lir_borrowed_set_formal(const XrLirFunctionData *f, uint32_t value) {
     const XrLirValueData *row = &f->values[value - 1];
     return row->type == XR_LIR_SET_I64 && row->parameter && !row->block;
@@ -2596,7 +2596,7 @@ static XrLirStatus lir_frame_cells(const XrLirModule *m, const XrLirFunctionData
                 bool bytes = a == 0 && v->op == XR_LIR_CALL_INTRINSIC &&
                     xr_lir_slice_intrinsic_view(m, v->intrinsic, &slice) == XR_LIR_OK &&
                     slice.operation == XR_LIR_SLICE_OP_NEW && slice.binding_type == XR_LIR_STRING_CELL;
-                if (v->op != XR_LIR_CELL_READ && v->op != XR_LIR_CELL_WRITE &&
+                if (!xr_lir_cell_load(v->op) && v->op != XR_LIR_CELL_WRITE &&
                     v->op != XR_LIR_CALL && v->op != XR_LIR_STRING_CELL_DROP &&
                     xr_lir_string_role(m, v) != XR_LIR_STRING_OP_APPEND_CELL &&
                     xr_lir_string_role(m, v) != XR_LIR_STRING_OP_BORROW_CELL && !bytes)

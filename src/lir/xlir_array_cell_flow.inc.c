@@ -9,15 +9,16 @@
  * KEY CONCEPT:
  *   A constructor creates one active instance. Synchronous parameters borrow
  *   that instance, and every normal exit or reconstruction consumes its owner.
+ *   A take leaves the instance vacant: only a write or its release may follow.
  */
-enum { LIR_ARRAY_CELL_EMPTY = 1, LIR_ARRAY_CELL_OWNED = 2 };
+enum { LIR_ARRAY_CELL_EMPTY = 1, LIR_ARRAY_CELL_OWNED = 2, LIR_ARRAY_CELL_VACANT = 4 };
 static bool lir_cfg_cell(const XrLirModule *m, XrLirType type) {
     return type == XR_LIR_ARRAY_CELL || xr_lir_map_local_cell(m, type) || type==XR_LIR_SET_I64_CELL;
 }
 static bool lir_cfg_cell_value(const XrLirModule *m, const XrLirFunctionData *f, const XrLirValueData *value) {
     const XrLirInstructionView *producer = xr_lir_class_ref_payload(m, value->type) ?
         xr_lir_internal_value_definition(f, (uint32_t)(value - f->values) + 1) : NULL;
-    return lir_cfg_cell(m, value->type) || xr_lir_late_string_cell(f, value) ||
+    return lir_cfg_cell(m, value->type) || (value->type == XR_LIR_STRING_CELL && value->block) ||
         (producer && producer->op == XR_LIR_CELL_NEW);
 }
 static bool lir_cfg_cell_release(XrLirOp op) {
@@ -66,6 +67,10 @@ static void lir_array_cell_transfer(LirArrayCellFlow *flow, uint32_t block) {
             flow->current[flow->owners[v->result - 1] - 1] = LIR_ARRAY_CELL_OWNED;
         else if (lir_cfg_cell_release(v->op) && flow->owners[v->operands[0] - 1])
             flow->current[flow->owners[v->operands[0] - 1] - 1] = LIR_ARRAY_CELL_EMPTY;
+        else if (v->op == XR_LIR_CELL_TAKE || v->op == XR_LIR_CELL_WRITE) {
+            uint32_t owner = flow->owners[v->operands[0] - 1];
+            if (owner) flow->current[owner - 1] = v->op == XR_LIR_CELL_TAKE ? LIR_ARRAY_CELL_VACANT : LIR_ARRAY_CELL_OWNED;
+        }
     }
 }
 static bool lir_cfg_string_use(const XrLirModule *m, const XrLirInstructionView *v,
@@ -74,7 +79,7 @@ static bool lir_cfg_string_use(const XrLirModule *m, const XrLirInstructionView 
     if (type == XR_LIR_STRING_REF)
         return v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE || role == XR_LIR_STRING_OP_READ_REF ||
             role == XR_LIR_STRING_OP_WRITE_REF || role == XR_LIR_STRING_OP_APPEND_REF;
-    if (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CALL ||
+    if (xr_lir_cell_load(v->op) || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CALL ||
         v->op == XR_LIR_STRING_CELL_DROP || role == XR_LIR_STRING_OP_APPEND_CELL || role == XR_LIR_STRING_OP_BORROW_CELL)
         return true;
     XrLirSliceIntrinsic slice;
@@ -90,7 +95,7 @@ static bool lir_cfg_cell_use(const XrLirModule *m, const XrLirInstructionView *v
         return lir_cfg_string_use(m, v, argument, type);
     if (xr_lir_class_ref_payload(m, type))
         return v->op == XR_LIR_CALL || (v->op == XR_LIR_CALL_INDIRECT && argument > 0) || (argument == 0 &&
-            (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CLASS_CELL_DROP));
+            (xr_lir_cell_load(v->op) || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CLASS_CELL_DROP));
     if (lir_cfg_reference(m, type))
         return v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_REF_WRITE ||
             v->op == XR_LIR_MAP_REF_READ || v->op == XR_LIR_MAP_REF_WRITE ||
@@ -102,7 +107,7 @@ static bool lir_cfg_cell_use(const XrLirModule *m, const XrLirInstructionView *v
                 xr_lir_invoke_array_ref_element(value->array_element)) ||
             v->op == XR_LIR_CALL || v->op == XR_LIR_CALL_INTRINSIC;
     if (v->op == XR_LIR_NET_READ_INTO) return argument == 1 && type == XR_LIR_ARRAY_CELL;
-    return v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CALL ||
+    return xr_lir_cell_load(v->op) || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CALL ||
         v->op == XR_LIR_CALL_INTRINSIC || v->op == XR_LIR_ARRAY_CELL_DROP || v->op == XR_LIR_ARRAY_BORROW || v->op == XR_LIR_MAP_CELL_DROP ||
         v->op == XR_LIR_SET_CELL_DROP || v->op == XR_LIR_MAP_BORROW || v->op == XR_LIR_SET_BORROW ||
         v->op == XR_LIR_SET_ADD || v->op == XR_LIR_SET_REMOVE || v->op == XR_LIR_SET_CLEAR;
@@ -141,7 +146,10 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
             uint32_t owner = flow->owners[id - 1];
             if (!lir_cfg_cell_value(flow->module, f, value) && !lir_cfg_reference(flow->module, type) &&
                 (type != XR_LIR_STRING_REF || !owner)) continue;
-            if (owner && flow->current[owner - 1] != LIR_ARRAY_CELL_OWNED)
+            /* Only a write and a release accept a Cell whose owner left. */
+            uint8_t ready = lir_cfg_cell_release(v->op) || (v->op == XR_LIR_CELL_WRITE && !a) ?
+                LIR_ARRAY_CELL_OWNED | LIR_ARRAY_CELL_VACANT : LIR_ARRAY_CELL_OWNED;
+            if (owner && (!flow->current[owner - 1] || (flow->current[owner - 1] & ~ready)))
                 return xr_lir_internal_error(d, "Managed Cell use follows release or precedes initialization",
                     function, block + 1, i + 1, &v->source);
             if (!lir_cfg_cell_use(flow->module, v, a, value))
@@ -160,12 +168,12 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
                 (v->op != XR_LIR_CALL || !lir_class_borrow_adjacent(flow, id, block, i)))
                 return xr_lir_internal_error(d, "Class State borrow requires its immediate direct call",
                     function, block + 1, i + 1, &v->source);
-            if (lir_cfg_cell_release(v->op)) {
+            if (lir_cfg_cell_release(v->op) || v->op == XR_LIR_CELL_TAKE) {
                 if (!owner)
                     return xr_lir_internal_error(d, "incoming Managed Cell borrow cannot be released",
                         function, block + 1, i + 1, &v->source);
-                flow->current[owner - 1] = LIR_ARRAY_CELL_EMPTY;
-            }
+                flow->current[owner - 1] = v->op == XR_LIR_CELL_TAKE ? LIR_ARRAY_CELL_VACANT : LIR_ARRAY_CELL_EMPTY;
+            } else if (v->op == XR_LIR_CELL_WRITE && !a && owner) flow->current[owner - 1] = LIR_ARRAY_CELL_OWNED;
         }
         if (v->op == XR_LIR_CELL_NEW && flow->owners[v->result - 1]) {
             uint32_t owner = flow->owners[v->result - 1] - 1;

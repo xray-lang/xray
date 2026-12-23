@@ -13,7 +13,7 @@ static bool rbc_lir_set_point(RbcLirCompiler *c,const XrLirInstructionView *i) {
     if (rbc_lir_set_operation(i->op) || i->op==XR_LIR_SET_RETAIN || i->op==XR_LIR_SET_DROP ||
         i->op==XR_LIR_SET_CELL_DROP || i->op==XR_LIR_SET_BORROW ||
         i->op==XR_LIR_SET_REF_READ || i->op==XR_LIR_SET_REF_WRITE) return true;
-    if (i->op==XR_LIR_STATE_READ || i->op==XR_LIR_CELL_READ) return i->type==XR_LIR_SET_I64;
+    if (i->op==XR_LIR_STATE_READ || xr_lir_cell_load(i->op)) return i->type==XR_LIR_SET_I64;
     if (i->op==XR_LIR_CELL_NEW) return i->type==XR_LIR_SET_I64_CELL;
     if (i->operand_count==2 && (i->op==XR_LIR_STATE_WRITE || i->op==XR_LIR_CELL_WRITE)) {
         XrLirType type=XR_LIR_TYPE_INVALID;

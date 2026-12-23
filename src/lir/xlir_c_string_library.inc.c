@@ -195,7 +195,7 @@ static void c_string_binding_instruction(LirC *c, const XrLirInstructionView *v,
     uint32_t role = xr_lir_string_role(c->request->module,v);
     bool borrow = role == XR_LIR_STRING_OP_BORROW_CELL || role == XR_LIR_STRING_OP_BORROW_STATE;
     bool append = role == XR_LIR_STRING_OP_APPEND_CELL || role == XR_LIR_STRING_OP_APPEND_STATE || role == XR_LIR_STRING_OP_APPEND_REF;
-    bool read = v->op == XR_LIR_CELL_READ || v->op == XR_LIR_STATE_READ || role == XR_LIR_STRING_OP_READ_REF;
+    bool read = xr_lir_cell_load(v->op) || v->op == XR_LIR_STATE_READ || role == XR_LIR_STRING_OP_READ_REF;
     bool release = v->op == XR_LIR_STRING_CELL_DROP;
     uint32_t binding_value = borrow || v->op == XR_LIR_CELL_NEW ? v->result : v->operands[0];
     uint32_t target = borrow || v->op == XR_LIR_CELL_NEW ? v->operands[0] : read ? v->result : release ? 0 : v->operands[1];
@@ -205,6 +205,7 @@ static void c_string_binding_instruction(LirC *c, const XrLirInstructionView *v,
     const XrLirHomeEvent *event = c_string_binding_event(c,kind,binding_value,target,role);
     const XrLirHomeBinding *binding = c_string_binding_home(c,binding_value);
     if (!event || !binding) return;
+    if (v->op == XR_LIR_CELL_TAKE) { c_cell_take(c, v, source); return; }
     if (borrow) {
         if (binding->source != target) { c_error(c,XR_LIR_C_INVALID_LIR,"String borrow lost its actual binding"); return; }
         c_string_binding_cache(c,binding_value,source);

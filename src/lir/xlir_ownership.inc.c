@@ -191,10 +191,11 @@ static bool lir_plan_binding(XrLirOwnershipPlan *plan, const XrLirModule *m, con
         fact.kind=XR_LIR_OWNERSHIP_BINDING_RELEASE; fact.value=v->operands[0]; break;
     case XR_LIR_ARRAY_BORROW: case XR_LIR_MAP_BORROW: case XR_LIR_SET_BORROW: case XR_LIR_CLASS_REF_STATE:
         fact.kind=XR_LIR_OWNERSHIP_BINDING_BORROW; fact.value=v->result; fact.target_value=v->operands[0]; break;
-    case XR_LIR_CELL_READ:
+    case XR_LIR_CELL_READ: case XR_LIR_CELL_TAKE:
         if (!lir_cfg_cell(m, f->values[v->operands[0] - 1].type) &&
             f->values[v->operands[0] - 1].type != XR_LIR_STRING_CELL &&
             !xr_lir_class_ref_payload(m, f->values[v->operands[0] - 1].type)) return true;
+        if (v->op==XR_LIR_CELL_TAKE) fact.transfer_mode=XR_LIR_OWNERSHIP_TRANSFER_MOVE;
         fact.kind=XR_LIR_OWNERSHIP_BINDING_READ; fact.value=v->operands[0]; fact.target_value=v->result; break;
     case XR_LIR_ARRAY_REF_READ: case XR_LIR_MAP_REF_READ: case XR_LIR_SET_REF_READ:
         fact.kind=XR_LIR_OWNERSHIP_BINDING_READ; fact.value=v->operands[0]; fact.target_value=v->result; break;

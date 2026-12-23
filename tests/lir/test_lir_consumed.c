@@ -11,6 +11,7 @@
 #include "lir/xlir_owner_elide.h"
 #include "lir/xlir_print.h"
 #include "lir/xlir_rebuild.h"
+#include "lir/xlir_types.h"
 #include "lir/xlir_verify.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -137,6 +138,49 @@ static XrLirStatus consumed_build(ConsumedMode mode, XrLirModule **output, char 
     return status;
 }
 
+static XrLirStatus finish(Build *b, char reason[192]) {
+    XrLirDiagnostic diagnostic = {0};
+    OK(b->emit);
+    XrLirStatus status = xr_lir_module_finish(b->m, &diagnostic);
+    snprintf(reason, 192, "%s", diagnostic.message);
+    xr_lir_module_destroy(b->m);
+    return status;
+}
+
+/* One Cell goes through STEPS: new, take, read, write and drop, by initial. */
+static XrLirStatus cell_steps(const char *steps, char reason[192]) {
+    Build b = {0};
+    OK(xr_lir_array_module_create(NULL, &b.m));
+    uint32_t create = 0;
+    OK(xr_lir_array_operation(b.m, XR_LIR_I64, XR_LIR_ARRAY_OP_NEW, &create));
+    XrLirFunction run = {0};
+    OK(xr_lir_declare_function(b.m, &(XrLirFunctionSpec){.name="run",.name_length=3,.result=XR_LIR_UNIT}, &run));
+    XrLirBlock entry = body(&b, run);
+    XrLirValue operands[2] = {{0}};
+    for (; *steps; ++steps) {
+        if (*steps == 'n' || *steps == 'w') {
+            XrLirValue array = value(&b, entry, (XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC,.type=XR_LIR_ARRAY,
+                .intrinsic=create});
+            operands[1] = array;
+            if (*steps == 'w')
+                effect(&b, entry, (XrLirInstruction){.op=XR_LIR_CELL_WRITE,.type=XR_LIR_UNIT,
+                    .operands=operands,.operand_count=2});
+            else operands[0] = value(&b, entry, (XrLirInstruction){.op=XR_LIR_CELL_NEW,.type=XR_LIR_ARRAY_CELL,
+                .operands=&array,.operand_count=1});
+            drop(&b, entry, array);
+        } else if (*steps == 'd') {
+            effect(&b, entry, (XrLirInstruction){.op=XR_LIR_ARRAY_CELL_DROP,.type=XR_LIR_UNIT,
+                .operands=operands,.operand_count=1});
+        } else {
+            drop(&b, entry, value(&b, entry, (XrLirInstruction){
+                .op=*steps == 't' ? XR_LIR_CELL_TAKE : XR_LIR_CELL_READ,.type=XR_LIR_ARRAY,
+                .operands=operands,.operand_count=1}));
+        }
+    }
+    ret(&b, entry, NULL);
+    return finish(&b, reason);
+}
+
 typedef struct Text { char bytes[8192]; size_t length; } Text;
 static bool text_write(void *context, const char *bytes, size_t length) {
     Text *t = context;
@@ -195,6 +239,15 @@ int main(void) {
         if (status == XR_LIR_OK || strcmp(reason, reasons[mode]))
             fprintf(stderr, "consumed mode %d: status %d, reason \"%s\"\n", (int)mode, (int)status, reason);
         CHECK(status != XR_LIR_OK && !rejected && !strcmp(reason, reasons[mode]));
+    }
+
+    /* A taken Cell stays vacant until a write, and its release then frees nothing. */
+    OK(cell_steps("ntd", reason));
+    OK(cell_steps("ntwrd", reason));
+    static const char *const vacant[] = {"nttd", "ntrd", "ndt"};
+    for (size_t i = 0; i < sizeof(vacant) / sizeof(*vacant); ++i) {
+        CHECK(cell_steps(vacant[i], reason) == XR_LIR_VERIFY_ERROR);
+        CHECK(!strcmp(reason, "Managed Cell use follows release or precedes initialization"));
     }
     puts("consumed formals: one leading entry adopt, owned call operands, dead sources transfer and live ones copy; "
         "borrowed, reused or aliased operands, stray adopts and late adopts refuse");

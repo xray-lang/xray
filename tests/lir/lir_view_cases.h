@@ -9,10 +9,6 @@
 #include "lir_view_fixture.h"
 static void view_lir_rejections(XrLirModule *module) {
     XrLirBlockData *block = &module->functions[0].blocks[0];
-    XrLirInstructionView saved = block->instructions[0].view;
-    block->instructions[0].view.op = XR_LIR_VIEW_FRAME_ENTER;
-    CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
-    block->instructions[0].view = saved;
     uint32_t id = 0; OK(xr_lir_slice_operation(module, XR_LIR_SLICE_OP_NEW, XR_LIR_I64, XR_LIR_ARRAY_CELL, &id));
     for (uint32_t n = 0; n < module->intrinsic_count; ++n) {
         XrLirIntrinsic *entry = &module->intrinsics[n];

@@ -111,8 +111,7 @@ static void view_cold_checked_sources(const char *programs) {
                     OK(xr_lir_block_at(output.module, function, b, &block)); OK(xr_lir_block_view(output.module, block, &body));
                     for (uint32_t i = 0; i < body.instruction_count; ++i) {
                         XrLirInstructionView instruction; OK(xr_lir_instruction_view(output.module, block, i, &instruction));
-                        CHECK(instruction.op != XR_LIR_VIEW_FRAME_ENTER && instruction.op != XR_LIR_VIEW_FRAME_LEAVE &&
-                            instruction.type != XR_LIR_VIEW_CELL && instruction.type != XR_LIR_SLICE_I64);
+                        CHECK(instruction.type != XR_LIR_VIEW_CELL && instruction.type != XR_LIR_SLICE_I64);
                     }
                 }
             }

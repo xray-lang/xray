@@ -1,0 +1,20 @@
+class P {
+    x: i64
+
+    init(x: i64) {
+        this.x = x
+    }
+}
+
+fn more(list: move Array<P>) -> Array<P> {
+    list.push(P(4))
+    return list
+}
+
+fn work() -> i64 {
+    var ps: Array<P> = [P(1)]
+    const qs = more(move ps)
+    return len(qs)
+}
+
+print(work())

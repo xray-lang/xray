@@ -716,7 +716,7 @@ XR_FUNC XrLirType xr_lir_internal_array_result(const XrLirModule *m,
     }
     /* A joined Thread's Array has the element its handle family names. */
     if (input && v->op == XR_LIR_THREAD_JOIN && input->type == XR_LIR_TASK_ARRAY_I64) return XR_LIR_I64;
-    if (input && (v->op == XR_LIR_CELL_NEW || v->op == XR_LIR_CELL_READ || v->op == XR_LIR_ARRAY_RETAIN ||
+    if (input && (v->op == XR_LIR_CELL_NEW || xr_lir_cell_load(v->op) || v->op == XR_LIR_ARRAY_RETAIN ||
         v->op == XR_LIR_ARRAY_BORROW || v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_HOLD ||
         v->op == XR_LIR_ARRAY_UNHOLD || v->op == XR_LIR_PARAMETER_ADOPT))
         return input->array_element;

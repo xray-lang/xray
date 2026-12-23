@@ -31,7 +31,7 @@ static bool rbc_lir_map_point(RbcLirCompiler *c, const XrLirInstructionView *i) 
     }
     if (i->op >= XR_LIR_MAP_RETAIN && i->op <= XR_LIR_MAP_REF_WRITE) return true;
     if (i->op == XR_LIR_CELL_NEW) return xr_lir_map_local_cell(c->input, i->type);
-    if (i->op == XR_LIR_CELL_READ)
+    if (xr_lir_cell_load(i->op))
         return i->type == XR_LIR_MAP_STRING_I64 || xr_lir_json_map_element(c->input, i->type) ||
             xr_lir_record_map_element(c->input, i->type);
     XrLirType type = XR_LIR_TYPE_INVALID;

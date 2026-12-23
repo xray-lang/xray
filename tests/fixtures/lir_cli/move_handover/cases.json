@@ -9,6 +9,11 @@
     "stdout": "3\n",
     "stderr": ""
   },
+  "class_array": {
+    "exit": 0,
+    "stdout": "2\n",
+    "stderr": ""
+  },
   "const_array": {
     "exit": 0,
     "stdout": "2\n",
@@ -17,6 +22,11 @@
   "const_array_one_branch": {
     "exit": 0,
     "stdout": "2\n0\n",
+    "stderr": ""
+  },
+  "edited_bindings": {
+    "exit": 0,
+    "stdout": "3214\n0\n1452\n52\n",
     "stderr": ""
   },
   "one_branch": {
@@ -50,6 +60,11 @@
     "stderr": ""
   },
   "var_map": {
+    "exit": 0,
+    "stdout": "1\n",
+    "stderr": ""
+  },
+  "var_set": {
     "exit": 0,
     "stdout": "1\n",
     "stderr": ""

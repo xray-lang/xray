@@ -202,6 +202,7 @@ static void c_runtime_open(LirC *c);
 static void c_runtime_close(LirC *c);
 static void c_frame_owner(LirC *, size_t);
 static void c_frame_owner_clear(LirC *, const char *, size_t);
+static void c_cell_take(LirC *, const XrLirInstructionView *, uint32_t);
 static void c_frame_home_store(LirC *, size_t);
 static void c_frame_home_replace(LirC *, size_t);
 static void c_nullable_home_open(LirC *);
@@ -605,7 +606,7 @@ static bool c_string_binding_point(LirC *c, const XrLirInstructionView *v) {
     if (role > XR_LIR_STRING_OP_APPEND_OWNED && role < XR_LIR_STRING_OP_END) return true;
     if (v->op == XR_LIR_CELL_NEW) return v->type == XR_LIR_STRING_CELL;
     if (v->op == XR_LIR_STRING_CELL_DROP) return true;
-    return (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE ||
+    return (xr_lir_cell_load(v->op) || v->op == XR_LIR_CELL_WRITE ||
         v->op == XR_LIR_STATE_READ || v->op == XR_LIR_STATE_WRITE) && v->operand_count &&
         xr_lir_string_binding(c->request->module,
             (XrLirValue){c->request->module, c->function.id, v->operands[0]});
@@ -651,7 +652,7 @@ static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
         v->op == XR_LIR_ASSERT_CONDITION ||
         v->op == XR_LIR_NET_UDP_PEER_HOST) return true;
     return (v->op == XR_LIR_CELL_NEW && v->type == XR_LIR_STRING_CELL) ||
-        (v->op == XR_LIR_CELL_READ && v->type == XR_LIR_STRING) ||
+        (xr_lir_cell_load(v->op) && v->type == XR_LIR_STRING) ||
         (v->op == XR_LIR_CELL_WRITE && c_value_type(c, v->operands[0]) == XR_LIR_STRING_CELL);
 }
 static const char *c_execution_flags(const LirC *c) {
@@ -861,7 +862,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (v->op == XR_LIR_FUNCTION_REF || v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_FUNCTION_WEAKEN ||
         v->op == XR_LIR_FUNCTION_SCOPE_ENTER || v->op == XR_LIR_FUNCTION_SCOPE_LEAVE || v->op == XR_LIR_FUNCTION_BIND ||
-        ((v->op == XR_LIR_CELL_NEW || v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE) &&
+        ((v->op == XR_LIR_CELL_NEW || xr_lir_cell_load(v->op) || v->op == XR_LIR_CELL_WRITE) &&
             !c_array_point(c, v) && !c_map_point(c, v) && !c_set_point(c,v) && !c_string_binding_point(c, v) &&
             !c_class_ref_point(c, v))) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "value operation has no bound target C execution interface"); return;
@@ -928,7 +929,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_STATE_READ: case XR_LIR_STATE_WRITE: case XR_LIR_STATE_GROUP_INITIALIZE:
             c->state = true;
             break;
-        case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_WRITE:
+        case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_WRITE: case XR_LIR_CELL_TAKE:
         case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_CONCAT: case XR_LIR_STRING_SLICE:
         case XR_LIR_STRING_REPLACE:
         case XR_LIR_STRING_RETAIN:

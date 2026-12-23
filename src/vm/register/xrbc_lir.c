@@ -293,7 +293,7 @@ static bool rbc_lir_captured_cell(const XrLirModule *module, XrLirType type) {
 static bool rbc_lir_captured_cell_point(const XrLirModule *module, XrLirFunction function,
     const XrLirInstructionView *instruction) {
     if (instruction->op == XR_LIR_CELL_NEW) return rbc_lir_captured_cell(module, instruction->type);
-    if (instruction->op != XR_LIR_CELL_READ && instruction->op != XR_LIR_CELL_WRITE) return false;
+    if (!xr_lir_cell_load(instruction->op) && instruction->op != XR_LIR_CELL_WRITE) return false;
     XrLirType type = XR_LIR_TYPE_INVALID;
     xr_lir_value_type(module, (XrLirValue){module, function.id, instruction->operands[0]}, &type);
     return rbc_lir_captured_cell(module, type);
@@ -702,7 +702,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
             array.parameter_count == i->operand_count && array.parameter_elements &&
             xr_lir_inline_array_mutation_element(input, array.parameter_elements[0], array.operation)));
     XrLirType first_operand = XR_LIR_TYPE_INVALID;
-    if (i->op == XR_LIR_CELL_READ || i->op == XR_LIR_CELL_WRITE || i->op == XR_LIR_MAP_CELL_DROP)
+    if (xr_lir_cell_load(i->op) || i->op == XR_LIR_CELL_WRITE || i->op == XR_LIR_MAP_CELL_DROP)
         xr_lir_value_type(input, (XrLirValue){input, function.id, i->operands[0]}, &first_operand);
     bool typed_map = (i->op == XR_LIR_MAP_LITERAL_NEW &&
         (xr_lir_json_map_element(input,i->type) || xr_lir_record_map_element(input,i->type))) ||
@@ -763,7 +763,6 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH: case XR_LIR_ARRAY_HELD_LEN: return true;
     case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD: case XR_LIR_STRING_HELD_APPEND: case XR_LIR_STRING_HELD_LEN:
         return true;
-    case XR_LIR_VIEW_FRAME_ENTER: case XR_LIR_VIEW_FRAME_LEAVE: return false;
     case XR_LIR_MODULE_BEGIN: case XR_LIR_MODULE_READY:
     case XR_LIR_STATE_CONSTRUCT: case XR_LIR_STATE_PUBLISH:
     case XR_LIR_STATE_INITIALIZE: case XR_LIR_STATE_REFERENCE:
@@ -788,7 +787,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_CANCEL_MASK: case XR_LIR_CANCEL_UNMASK:
     case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT: case XR_LIR_RETURN_ERROR: case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR:
     case XR_LIR_REPLACED_ERROR_ENTER: case XR_LIR_REPLACED_ERROR_LEAVE:
-    case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_WRITE:
+    case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_WRITE: case XR_LIR_CELL_TAKE:
     case XR_LIR_STRING_LITERAL: case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_CONCAT:
     case XR_LIR_STRING_SLICE: case XR_LIR_STRING_REPLACE:
     case XR_LIR_STRING_RETAIN: case XR_LIR_STRING_DROP: case XR_LIR_STRING_CELL_DROP:

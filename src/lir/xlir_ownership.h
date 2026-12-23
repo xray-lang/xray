@@ -149,9 +149,8 @@ typedef struct XrLirOwnershipFact {
      * suffix. It neither consumes the binding nor produces an SSA owner.
      * BINDING facts also retain exact String Ref roles when present. */
     XrLirStringOperation string_operation;
-    /* BINDING_READ with transfer_mode MOVE takes a private Array Cell into
-     * its result. Edge, argument and target_block name the normal transfer
-     * after its status point. Both edges keep their actual Cell releases. */
+    /* BINDING_READ with transfer_mode MOVE takes the owner out of a local
+     * Cell into its result and leaves the Cell empty. */
     /* A same-block LOCAL Array<i64> NEW/READ is followed
      * immediately by the named source/Cell DROP. MOVE describes the proposed
      * reference forwarding, not the original logical transfer_mode. Consumers
