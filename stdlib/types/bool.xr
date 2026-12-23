@@ -1,10 +1,7 @@
-// Built-in bool type — implementation in src/runtime/value/xbool_methods.c
-// @native-type id=14
+// @native-type id=14 library=prelude/bool.xr
 class bool {
     @native("bool_to_string", builtin)
     toString() -> string
-    @native("bool_parse", builtin)
-    static parse(text: string) throws(NumberParseError) -> bool
     @native("bool_try_parse", builtin)
     static tryParse(text: string) -> bool?
 }

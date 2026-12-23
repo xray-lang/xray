@@ -1,8 +1,5 @@
-// Built-in f64 type — implementation in src/runtime/value/xf64_methods.c
-// @native-type id=13
+// @native-type id=13 library=prelude/f64.xr
 class f64 {
-    @native("f64_parse", builtin)
-    static parse(text: string) throws(NumberParseError) -> f64
     @native("f64_try_parse", builtin)
     static tryParse(text: string) -> f64?
     @native("float_to_string", builtin)

@@ -261,59 +261,6 @@ static bool source_integer_saturating_result(SourceContext *ctx,XrXirOp operatio
     }
     return source_integer_pick(ctx,overflow,limit,result,value);
 }
-static bool source_integer_text_literal(SourceContext *ctx,SourceNode *node,
-    const char *text,size_t length,SourceValue *value) {
-    uint32_t literal;
-    return source_literal_append(ctx,node,text,length,&literal) && source_recipe_record(ctx,
-        (XrXirInstruction){XR_XIR_CONST_STRING,XR_XIR_STRING,{0},{0},literal,{0}},value);
-}
-static bool source_integer_hex(SourceContext *ctx, SourceNode *node, SourceValue receiver, SourceValue *value) {
-    XrXirType cell;
-    SourceValue zero, negative, magnitude, positive_prefix, negative_prefix, prefix, store;
-    SourceValue bound, last, four, mask, one, none, visible, ten, number, letter;
-    if (!source_bits_constant(ctx, XR_XIR_I64, 0, &zero) ||
-        !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_LT_INT,XR_XIR_BOOL,{receiver.id,zero.id},{0},0,{0}}, &negative) ||
-        !source_integer_abs(ctx, receiver, &magnitude) ||
-        !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CONVERT_NUMBER,XR_XIR_U64,{magnitude.id,0},{0},0,{0}}, &magnitude) ||
-        !source_integer_text_literal(ctx, node, "0x", 2, &positive_prefix) ||
-        !source_integer_text_literal(ctx, node, "-0x", 3, &negative_prefix) ||
-        !source_integer_pick(ctx, negative, negative_prefix, positive_prefix, &prefix) ||
-        !source_cell_type(ctx, XR_XIR_STRING, &cell) ||
-        !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CELL_NEW,cell,{prefix.id},{0},0,{0}}, &store) ||
-        !source_bits_constant(ctx, XR_XIR_I64, 16, &bound) ||
-        !source_bits_constant(ctx, XR_XIR_I64, 15, &last) ||
-        !source_bits_constant(ctx, XR_XIR_I64, 4, &four) ||
-        !source_bits_constant(ctx, XR_XIR_U64, 15, &mask) ||
-        !source_bits_constant(ctx, XR_XIR_U64, 1, &one) ||
-        !source_bits_constant(ctx, XR_XIR_U64, 0, &none) ||
-        !source_bits_binary(ctx, XR_XIR_OR_INT, magnitude, one, &visible) ||
-        !source_bits_constant(ctx, XR_XIR_I64, 10, &ten) ||
-        !source_bits_constant(ctx, XR_XIR_I64, '0', &number) ||
-        !source_bits_constant(ctx, XR_XIR_I64, 'a'-10, &letter)) return false;
-
-    /* A set low bit in the guard keeps the units digit even for zero.
-     * Always extract digits from the untouched unsigned magnitude. */
-    SourceCounter counter;
-    SourceGuard guard;
-    SourceValue digit, shift, high, emit, nibble, decimal, offset, ascii, rune, text;
-    return source_counter_open(ctx, zero, bound, false, &counter) &&
-        source_bits_binary(ctx, XR_XIR_SUB_INT, last, counter.index, &digit) &&
-        source_bits_binary(ctx, XR_XIR_MUL_INT, digit, four, &shift) &&
-        source_bits_binary(ctx, XR_XIR_SHR_INT, visible, shift, &high) &&
-        source_recipe_record(ctx, (XrXirInstruction){XR_XIR_NE_INT,XR_XIR_BOOL,{high.id,none.id},{0},0,{0}}, &emit) &&
-        source_guard_open(ctx, emit, false, &guard) &&
-        source_bits_binary(ctx, XR_XIR_SHR_INT, magnitude, shift, &nibble) &&
-        source_bits_binary(ctx, XR_XIR_AND_INT, nibble, mask, &nibble) &&
-        source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CONVERT_NUMBER,XR_XIR_I64,{nibble.id,0},{0},0,{0}}, &nibble) &&
-        source_recipe_record(ctx, (XrXirInstruction){XR_XIR_LT_INT,XR_XIR_BOOL,{nibble.id,ten.id},{0},0,{0}}, &decimal) &&
-        source_integer_pick(ctx, decimal, number, letter, &offset) &&
-        source_bits_binary(ctx, XR_XIR_ADD_INT, offset, nibble, &ascii) &&
-        source_recipe_record(ctx, (XrXirInstruction){XR_XIR_INTEGER_TO_RUNE,XR_XIR_RUNE,{ascii.id,0},{0},0,{0}}, &rune) &&
-        source_recipe_record(ctx, (XrXirInstruction){XR_XIR_TO_STRING,XR_XIR_STRING,{rune.id,0},{0},0,{0}}, &text) &&
-        source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CELL_STRING_APPEND,XR_XIR_UNIT,{store.id,text.id},{0},0,{0}}, NULL) &&
-        source_guard_close(ctx, &guard) && source_counter_close(ctx, &counter) &&
-        source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CELL_READ,XR_XIR_STRING,{store.id,0},{0},0,{0}}, value);
-}
 static bool source_integer_call(SourceContext *ctx,SourceNode *node,
     SourceValue receiver,SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
@@ -323,9 +270,11 @@ static bool source_integer_call(SourceContext *ctx,SourceNode *node,
     if (!member || !member->is_public || member->is_static || !member->is_method ||
         member->receiver != XR_NATIVE_RECEIVER_READ)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"integer member has no admitted value-operation contract");
+    if (member->function && receiver.type != XR_XIR_I64)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "only an i64 has this member; convert the value first");
+    if (member->function) return source_library_member_call(ctx, node, &receiver, (SourceSubstitution){0}, value);
     bool absolute = member->operation == XR_NATIVE_OPERATION_INTEGER_ABS;
     bool text = member->operation == XR_NATIVE_OPERATION_INTEGER_TO_STRING;
-    bool hex = member->operation == XR_NATIVE_OPERATION_INTEGER_TO_HEX;
     bool extreme = member->operation == XR_NATIVE_OPERATION_INTEGER_MIN || member->operation == XR_NATIVE_OPERATION_INTEGER_MAX;
     bool bits=source_integer_bit_operation(member->operation);
     bool rotation=member->operation==XR_NATIVE_OPERATION_INTEGER_ROTATE_LEFT ||
@@ -336,11 +285,11 @@ static bool source_integer_call(SourceContext *ctx,SourceNode *node,
     SourceIntegerControl control=SOURCE_INTEGER_ORDINARY;
     XrXirOp controlled=source_integer_control_operation(member->operation,&control);
     if (controlled!=XR_XIR_INVALID) operation=controlled;
-    bool unary = absolute || text || hex || (bits && !rotation);
+    bool unary = absolute || text || (bits && !rotation);
     /* These take an operand of the receiver's type and wrap at its width. */
     bool own=source_integer_own_operation(member->operation);
     if ((!unary && !extreme && !bits && operation == XR_XIR_INVALID) ||
-        ((absolute || extreme || hex || control==SOURCE_INTEGER_OVERFLOW) &&
+        ((absolute || extreme || control==SOURCE_INTEGER_OVERFLOW) &&
             receiver.type != XR_XIR_I64) ||
         call.type_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"integer operation requires its exact ordinary declaration");
@@ -358,7 +307,6 @@ static bool source_integer_call(SourceContext *ctx,SourceNode *node,
             source_native_read_signature(ctx,node,receiver.type,member,&parameter,supplied,value->type,&display);
     }
     if (absolute) return source_integer_abs(ctx,receiver,value);
-    if (hex) return source_integer_hex(ctx,node,receiver,value);
     if (text) return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_TO_STRING,XR_XIR_STRING,{receiver.id,0},{0},0,{0}},value);
     if (other.type != parameter)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"integer operation argument does not have the receiver's type");

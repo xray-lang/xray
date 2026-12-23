@@ -81,3 +81,9 @@ export fn contains<T: Equal>(xs: Array<T>, value: T) -> bool {
     for (i in 0..len(xs)) { if (xs[i] == value) { return true } }
     return false
 }
+
+export fn entries<T>(xs: Array<T>) -> Array<(i64, T)> {
+    var out: Array<(i64, T)> = []
+    for (i in 0..len(xs)) { out.push((i, xs[i])) }
+    return out
+}

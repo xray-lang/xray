@@ -1,0 +1,26 @@
+// The members of i64 that are written in the language. The first parameter is
+// the receiver: `n.toHex()` runs `toHex(n)`. A static member has none.
+
+// A number too large for i64 has the syntax of f64, but no fraction and no exponent.
+// @static
+export fn parse(text: string) throws(NumberParseError) -> i64 {
+    const value = i64.tryParse(text)
+    if (value != null) { return value }
+    if (f64.tryParse(text) == null || text.contains(".") || text.contains("e") || text.contains("E")) {
+        throw NumberParseError.InvalidSyntax
+    }
+    throw NumberParseError.OutOfRange
+}
+
+// The sign stands in front of the digits, so the smallest number has 16 of them.
+export fn toHex(value: i64) -> string {
+    const magnitude = value.abs() as u64
+    var made = value < 0 ? "-0x" : "0x"
+    var shift = (63 - (magnitude | 1).leadingZeros()) & -4
+    while (shift >= 0) {
+        const digit = ((magnitude >> shift) & 15) as i64
+        made += "0123456789abcdef".slice(digit, digit + 1)
+        shift -= 4
+    }
+    return made
+}

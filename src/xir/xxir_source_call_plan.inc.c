@@ -244,9 +244,9 @@ static bool source_hir_call_group(SourceContext *ctx,XrXirTypedBodySignature sig
         ctx->fresh_iterator=value->id+1u;
     return true;
 }
-static bool source_hir_call_native_finish(SourceContext *ctx,const SourceCallPlan *plan) {
+static bool source_hir_call_native_finish(SourceContext *ctx,XrXirTypedBodySignature signature) {
     XrXirTypedBodyUse use={0};XrXirTypedBodyAction action;
-    XrXirStatus status=xr_xir_typed_body_call_finish(ctx->typed_body,plan->signature,
+    XrXirStatus status=xr_xir_typed_body_call_finish(ctx->typed_body,signature,
         &(XrXirInstruction){XR_XIR_INVALID,XR_XIR_UNIT,{0},{0},0,{0}},ctx->request,&use,&action);
     return status==XR_XIR_OK||source_fail(ctx,NULL,status,"native call arguments have no complete typed owner");
 }

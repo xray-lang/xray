@@ -8,15 +8,17 @@ from pathlib import Path
 import re
 
 
-TYPE_MARKER = re.compile(r'^// @native-type id=([1-9][0-9]*)(?: library=([a-z]+/[a-z_]+\.xr))?$', re.M)
+TYPE_MARKER = re.compile(r'^// @native-type id=([1-9][0-9]*)(?: library=([a-z]+/[a-z0-9_]+\.xr))?$', re.M)
 # A function makes values of a type that has no members of its own.
 TYPE_HEADER = re.compile(r'(?:(?:struct|class) (\w+)(?:<([\w: ,&=]+)>)? \{|fn (\w+)<([\w, ]+)>\(.*\) -> .+)')
 # The operation of the member below. `builtin`: the compiler expands it. `unimplemented`: no back end has it.
 NATIVE_MEMBER = re.compile(r'@native\("([a-z][a-z0-9_]*)", (builtin|unimplemented)\)')
-# A function of the library file of a type, on one line. It is a member when its first parameter is the receiver.
+# A function of the library file of a type, on one line. Its first parameter is the receiver, unless it is static.
 LIBRARY_FUNCTION = re.compile(r'export fn (\w+)(?:<([^()]+)>)?\((\w+): (.*) \{')
 # The function below runs when the callback of this member leaves out its last parameter.
 BRIEF_MARKER = re.compile(r'// @brief (\w+)')
+# The function below is a member of the type itself, so it has no receiver.
+STATIC_MARKER = '// @static'
 IDENT = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
 TOKENS = re.compile(r'\s*(\.\.\.|->|[A-Za-z_][A-Za-z0-9_]*|[<>()?,:|])')
 
@@ -330,25 +332,37 @@ def parse_source(source):
     return found
 
 
+def optional_defaults(parameters):
+    """A parameter with a default value may be left out."""
+    return re.sub(r'(\w+): (\w+) = (?:"[^"]*"|-?\w+)(?=[,)])', r'\1?: \2', parameters)
+
+
 def library_members(source, native):
     """The members of a type that the functions of its library file make: `xs.map(f)` runs `map(xs, f)`."""
-    receiver, found, brief = native.name + (f'<{", ".join(native.binder)}>' if native.binder else ''), [], None
+    receiver, found = native.name + (f'<{", ".join(native.binder)}>' if native.binder else ''), []
+    brief, static = None, False
     for row, raw in enumerate(source.splitlines(), 1):
         mark = BRIEF_MARKER.fullmatch(raw)
         if mark or not raw.startswith('export '):
-            if brief and raw[:1] not in ('', '/'):
-                raise ValueError('a brief form without a function: ' + brief)
-            brief = mark[1] if mark else brief
+            if (brief or static) and raw[:1] not in ('', '/'):
+                raise ValueError('a marker without a function: ' + raw)
+            brief, static = mark[1] if mark else brief, static or raw == STATIC_MARKER
             continue
         match = LIBRARY_FUNCTION.fullmatch(raw)
         if not match:
             raise ValueError('a library file of a type exports one-line functions: ' + raw)
+        if static:
+            if brief or native.binder or match[2]:
+                raise ValueError('a static function of a library is not generic and has no brief form: ' + raw)
+            member = member_of(row, f'static {match[1]}(' + optional_defaults(f'{match[3]}: {match[4]}'))
+            member.column, member.function, static = len('export fn ') + 1, match[1], False
+            found.append(member)
+            continue
         parameters = [part.split(':')[0].strip() for part in (match[2] or '').split(',') if part]
         mode, rest = 'ref ' if match[4].startswith('ref ') else '', match[4].removeprefix('ref ')
         if parameters[:len(native.binder)] != list(native.binder) or not re.match(re.escape(receiver) + r'[,)]', rest):
             raise ValueError(f'the first parameter of a library function is the receiver {receiver}: ' + raw)
-        # A parameter with a default value may be left out.
-        rest = re.sub(r'(\w+): (\w+) = (?:"[^"]*"|-?\w+)(?=[,)])', r'\1?: \2', rest[len(receiver):].removeprefix(', '))
+        rest = optional_defaults(rest[len(receiver):].removeprefix(', '))
         member = member_of(row, mode + match[1] + '(' + rest)
         member.column, member.function = len('export fn ') + 1, match[1]
         if brief:
@@ -358,8 +372,8 @@ def library_members(source, native):
             whole.brief, brief = match[1], None
             continue
         found.append(member)
-    if brief:
-        raise ValueError('a brief form without a function: ' + brief)
+    if brief or static:
+        raise ValueError('a marker without a function')
     return found
 
 
@@ -373,7 +387,10 @@ def brief_signature(member):
 
 def read_types(root, path):
     """The types that a file declares, with the members that the language writes behind the native ones."""
-    types = parse_source(path.read_text(encoding='utf-8').replace('\r\n', '\n'))
+    source = path.read_text(encoding='utf-8').replace('\r\n', '\n')
+    if source.count('@native-type') != len(TYPE_MARKER.findall(source)):
+        raise ValueError(f'{path.name}: a malformed @native-type line')
+    types = parse_source(source)
     for native in types:
         if native.library:
             native.members += library_members((root / 'stdlib' / native.library).read_text(encoding='utf-8')
@@ -386,7 +403,7 @@ def read_types(root, path):
 def declared_types(root):
     """Every type of the standard library that has a number, with its path and source."""
     found = [(path, source, native) for path in sorted((root / 'stdlib/types').glob('*.xr'))
-             for source in [path.read_text(encoding='utf-8').replace('\r\n', '\n')] if TYPE_MARKER.search(source)
+             for source in [path.read_text(encoding='utf-8').replace('\r\n', '\n')] if '@native-type' in source
              for native in read_types(root, path)]
     if len({native.number for _, _, native in found}) != len(found):
         raise ValueError('two types have one number')

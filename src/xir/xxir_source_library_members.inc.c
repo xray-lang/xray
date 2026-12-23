@@ -9,7 +9,8 @@
  * KEY CONCEPT:
  *   The program tree says which function of the library a member runs. The call
  *   is an ordinary direct call whose first argument is the receiver, and whose
- *   first type arguments are those of the receiver type.
+ *   first type arguments are those of the receiver type. A static member has no
+ *   receiver.
  */
 static SourceName *source_library_member(SourceContext *ctx, const SourceNode *callee) {
     const XrHirTreeView *view = &ctx->tree->view;
@@ -25,7 +26,7 @@ static bool source_library_member_call(SourceContext *ctx, SourceNode *node, con
     if (!target || target->kind != SOURCE_FUNCTION)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "arguments do not fit the member of a built-in type");
     const uint32_t function = target->index, declaration = target->declaration;
-    const SourceDirectRequest request = {.function = function, .runs_member = true, .receiver = receiver,
+    const SourceDirectRequest request = {.function = function, .runs_member = receiver != NULL, .receiver = receiver,
         .prefix = types};
     SourceDirectArguments prepared = {0};
     if (!source_direct_arguments(ctx, node, &request, &prepared)) return false;

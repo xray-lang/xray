@@ -54,7 +54,7 @@ static bool source_native_read_arguments(SourceContext *ctx,SourceNode *node,con
             .check_type=true,.expected=parameters[p]};
         if(!source_hir_call_use(ctx,node,&plan,final,&values[p],NULL))return false;
     }
-    if(!source_call_display_complete(ctx,node,&plan)||!source_hir_call_native_finish(ctx,&plan))return false;
+    if(!source_call_display_complete(ctx,node,&plan)||!source_hir_call_native_finish(ctx,plan.signature))return false;
     if(input->display)*input->display=(SourceCallDisplayBinding){plan.display_argument_formals,
         plan.display_argument_count,plan.display_argument_binding_known};
     *supplied=(uint32_t)syntax.arg_count;
@@ -115,7 +115,7 @@ static bool source_native_variadic_read_arguments(SourceContext *ctx,SourceNode 
     plan.values=count ? source_recipe_storage(ctx,count,sizeof(*plan.values)) : NULL;
     if (count && !plan.values) return false;
     if (!source_call_plan_arguments(ctx,node,&plan,&syntax,NULL)) return false;
-    if(!source_hir_call_commit(ctx,node,&plan,plan.values,count,count)||!source_hir_call_native_finish(ctx,&plan))return false;
+    if(!source_hir_call_commit(ctx,node,&plan,plan.values,count,count)||!source_hir_call_native_finish(ctx,plan.signature))return false;
     *values=plan.values;*supplied=count;
     return true;
 }

@@ -1,0 +1,8 @@
+// The members of bool that are written in the language.
+
+// @static
+export fn parse(text: string) throws(NumberParseError) -> bool {
+    const value = bool.tryParse(text)
+    if (value == null) { throw NumberParseError.InvalidSyntax }
+    return value
+}

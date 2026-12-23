@@ -9,21 +9,6 @@
  * KEY CONCEPT:
  *   Actual receiving maps outlive the temporary checker before storage admission.
  */
-/* split, replace and replaceAll each own one throwing helper per module. */
-enum { SOURCE_STRING_PATTERNS = 3 };
-typedef struct SourceStringPattern {
-    const char *name, *helper, *signature;
-    XrNativeOperation operation;
-    uint32_t parameters;
-} SourceStringPattern;
-static const SourceStringPattern source_string_patterns[SOURCE_STRING_PATTERNS]={
-    {"split","$string_split%u","(text: string, separator: string) throws(StringPatternError) -> Array<string>",
-        XR_NATIVE_OPERATION_STRING_SPLIT,2},
-    {"replace","$string_replace%u","(text: string, search: string, replacement: string) throws(StringPatternError) -> string",
-        XR_NATIVE_OPERATION_STRING_REPLACE,3},
-    {"replaceAll","$string_replace_all%u","(text: string, search: string, replacement: string) throws(StringPatternError) -> string",
-        XR_NATIVE_OPERATION_STRING_REPLACE_ALL,3},
-};
 typedef struct SourceReexport {
     struct SourceReexport *next;
     SourceNode *node;
@@ -77,10 +62,6 @@ typedef struct SourceImportedParameterNames {
     bool present;
 } SourceImportedParameterNames;
 
-typedef struct SourceDecimalQuery {
-    uint32_t declaration, parse, try_parse;
-    uint32_t *producers; /* The throwing helper of each module. */
-} SourceDecimalQuery;
 /* Query arrays can move. Native member ordinals are local to their parent. */
 typedef struct SourceHashDeclarations {
     uint32_t module, declaration;
@@ -196,7 +177,6 @@ struct SourceContext {
     SourceFunctionValue *function_values;
     uint32_t *binding_reads, *binding_writes, *binding_pushes;
     SourceName *assertion, *expect, *expect_equal, *expect_throws;
-    uint32_t *string_pattern_producers[SOURCE_STRING_PATTERNS];
     uint32_t first_closure, next_closure, closure_limit, function_capacity;
     uint32_t next_nested_default,nested_default_count;
     uint32_t function, module, depth;
@@ -242,7 +222,6 @@ struct SourceContext {
     uint32_t iterator_module, iterator_declaration, iterator_members[3];
     uint32_t query_module_capacity, array_module, array_declaration, array_members[XR_NATIVE_OPERATION_COUNT], length_declaration;
     uint32_t string_module, string_declaration, string_members[24], string_static_members[4];
-    SourceDecimalQuery i64_parse, f64_parse, bool_parse;
     SourceHashDeclarations map_declarations, set_declarations;
 };
 typedef struct SourceEmissionScope {

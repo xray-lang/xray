@@ -8,7 +8,7 @@
  *
  * KEY CONCEPT:
  *   Lexical binding precedes declaration admission and executable selection.
- *   parse is a throwing function over tryParse, which stays the only operation.
+ *   tryParse is the only operation. The library writes parse on top of it.
  */
 /* The scalar whose conversion this member names, or unit. */
 static XrXirType source_decimal_static_receiver(SourceContext *ctx, const SourceMemberAccessForm *member) {
@@ -22,117 +22,26 @@ static XrXirType source_decimal_static_receiver(SourceContext *ctx, const Source
         source_text_same(ctx, object, name, "i64") ? XR_XIR_I64 : XR_XIR_UNIT;
     return scalar != XR_XIR_UNIT && source_native_type_shadowed(ctx, name) ? XR_XIR_UNIT : scalar;
 }
-static bool source_decimal_member_reference(SourceContext *ctx, SourceDecimalQuery *query, SourceNode *node,
-    const XrNativeTypeDeclaration *native, const XrNativeMemberDeclaration *member, uint32_t *declaration) {
-    if (!query->declaration) query->declaration = source_primitive_declaration(ctx,native);
-    if (!query->declaration) return false;
-    if (!*declaration) *declaration = source_primitive_member_declaration(ctx,query->declaration,member);
-    if (!*declaration) return false;
-    return source_query_target_token_reference(ctx, source_member_access_form(ctx, node).object, query->declaration, XR_XIR_SOURCE_READ) &&
-        source_query_target_token_reference(ctx, node, *declaration, XR_XIR_SOURCE_CALL);
-}
-/* What one scalar's pair of conversions declares and executes. */
-typedef struct SourceDecimalConversion {
-    XrXirType scalar;
-    XrNativeDeclarationId native;
-    XrNativeOperation parse, try_parse;
-    XrXirOp operation;
-    const char *helper, *signature, *contract;
-} SourceDecimalConversion;
-static const SourceDecimalConversion source_decimal_conversions[] = {
-    {XR_XIR_I64, XR_NATIVE_DECLARATION_INTEGER, XR_NATIVE_OPERATION_I64_PARSE, XR_NATIVE_OPERATION_I64_TRY_PARSE,
-        XR_XIR_I64_TRY_PARSE, "$i64_parse%u",
-        "(text: string) throws(NumberParseError) -> i64",
-        "integer text conversion requires its exact owned static contract"},
-    {XR_XIR_F64, XR_NATIVE_DECLARATION_FLOAT, XR_NATIVE_OPERATION_F64_PARSE, XR_NATIVE_OPERATION_F64_TRY_PARSE,
-        XR_XIR_F64_TRY_PARSE, "$f64_parse%u",
-        "(text: string) throws(NumberParseError) -> f64",
-        "binary64 text conversion requires its exact owned static contract"},
-    {XR_XIR_BOOL, XR_NATIVE_DECLARATION_BOOLEAN, XR_NATIVE_OPERATION_BOOL_PARSE, XR_NATIVE_OPERATION_BOOL_TRY_PARSE,
-        XR_XIR_BOOL_TRY_PARSE, "$bool_parse%u",
-        "(text: string) throws(NumberParseError) -> bool",
-        "boolean text conversion requires its exact owned static contract"},
-};
-static bool source_decimal_try(SourceContext *ctx, const SourceDecimalConversion *conversion,
-    SourceValue text, SourceValue *value) {
-    XrXirType type;
-    return source_nullable_type(ctx, conversion->scalar, &type) && source_recipe_record(ctx,
-        (XrXirInstruction){conversion->operation, type, {text.id, 0}, {0}, 0, {0}}, value);
-}
-static bool source_decimal_throw(SourceContext *ctx, XrXirType error, uint32_t variant) {
-    SourceValue failure;
-    if (!source_recipe_group(ctx, (XrXirInstruction){XR_XIR_ENUM_NEW, error, {0}, {0}, variant, {0}}, NULL, 0, &failure) ||
-        !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_THROW, XR_XIR_UNIT, {failure.id}, {0}, 0, {0}}, NULL))
-        return false;
-    ctx->returned = true;
-    return true;
-}
-/* Opens the block that runs when the text does not contain the mark. */
-static bool source_decimal_without(SourceContext *ctx, SourceValue text, const char *mark, SourceGuard *guard) {
-    SourceValue arguments[2] = {text}, found;
-    return source_string_literal(ctx, NULL, mark, 1, &arguments[1]) && source_recipe_group(ctx,
-        (XrXirInstruction){XR_XIR_CALL_INTRINSIC, XR_XIR_BOOL, {0}, {0}, XR_NATIVE_OPERATION_STRING_CONTAINS, {0}},
-        arguments, 2, &found) &&
-        source_guard_open(ctx, found, true, guard);
-}
-/* The value, or the reason there is none. Only an integer can be out of
- * range: its text is then a number in the binary64 grammar with no fraction
- * and no exponent, which is the integer grammar. */
-static bool source_decimal_parse_body(SourceContext *ctx, const SourceTextHelper *helper) {
-    enum { INVALID_SYNTAX, OUT_OF_RANGE };
-    const SourceDecimalConversion *conversion = source_decimal_conversions, *binary = conversion + 1;
-    while (conversion->parse != helper->operation) ++conversion;
-    SourceValue text = {.id=0, .type=XR_XIR_STRING}, result, present, answer;
-    SourceGuard valid;
-    if (!source_decimal_try(ctx, conversion, text, &result) || !source_recipe_record(ctx,
-            (XrXirInstruction){XR_XIR_NULLABLE_IS_SOME, XR_XIR_BOOL, {result.id}, {0}, 0, {0}}, &present) ||
-        !source_guard_open(ctx, present, false, &valid) || !source_recipe_record(ctx,
-            (XrXirInstruction){XR_XIR_NULLABLE_UNWRAP, conversion->scalar, {result.id}, {0}, 0, {0}}, &answer) ||
-        !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_RETURN, XR_XIR_UNIT, {answer.id}, {0}, 0, {0}}, NULL))
-        return false;
-    ctx->returned = true;
-    if (!source_guard_close(ctx, &valid)) return false;
-    if (conversion->scalar == XR_XIR_I64) {
-        static const char *const marks[] = {".", "e", "E"};
-        SourceGuard numeric, without[3];
-        if (!source_decimal_try(ctx, binary, text, &result) || !source_recipe_record(ctx,
-                (XrXirInstruction){XR_XIR_NULLABLE_IS_SOME, XR_XIR_BOOL, {result.id}, {0}, 0, {0}}, &present) ||
-            !source_guard_open(ctx, present, false, &numeric)) return false;
-        for (uint32_t i = 0; i < 3; ++i) if (!source_decimal_without(ctx, text, marks[i], &without[i])) return false;
-        if (!source_decimal_throw(ctx, helper->error, OUT_OF_RANGE)) return false;
-        for (uint32_t i = 3; i--;) if (!source_guard_close(ctx, &without[i])) return false;
-        if (!source_guard_close(ctx, &numeric)) return false;
-    }
-    return source_decimal_throw(ctx, helper->error, INVALID_SYNTAX) && finish_body(ctx);
-}
+/* `i64.tryParse(text)` is one instruction. `i64.parse(text)` runs a function of the library. */
 static bool source_decimal_static_call(SourceContext *ctx, SourceNode *node, XrXirType scalar, SourceValue *value) {
-    SourceCallExprForm call = source_call_expr_form(ctx, node);
-    const SourceDecimalConversion *conversion = source_decimal_conversions;
-    while (conversion->scalar != scalar) ++conversion;
-    SourceDecimalQuery *query = scalar == XR_XIR_I64 ? &ctx->i64_parse :
-        scalar == XR_XIR_BOOL ? &ctx->bool_parse : &ctx->f64_parse;
-    const XrNativeTypeDeclaration *native = xr_native_declaration_by_id(conversion->native);
-    if (!query->declaration && !source_native_admit(ctx,native)) return false;
-    const XrNativeMemberDeclaration *member = source_native_member(ctx, native, source_member_access_form(ctx, call.callee).name);
-    bool throws = member && member->operation == conversion->parse;
-    if (!member || (!throws && member->operation != conversion->try_parse) ||
-        call.arg_count != 1 || !call.arguments || call.type_arg_count ||
-        (call.arg_accesses && call.arg_accesses[0] != XR_CALL_ARG_PLAIN))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, conversion->contract);
+    const SourceCallExprForm call = source_call_expr_form(ctx, node);
+    const SourceMemberAccessForm access = source_member_access_form(ctx, call.callee);
+    const XrNativeTypeDeclaration *native = xr_native_declaration_by_id(scalar == XR_XIR_I64 ?
+        XR_NATIVE_DECLARATION_INTEGER : scalar == XR_XIR_BOOL ? XR_NATIVE_DECLARATION_BOOLEAN : XR_NATIVE_DECLARATION_FLOAT);
+    if (!source_native_admit(ctx, native)) return false;
+    const XrNativeMemberDeclaration *member = source_native_member(ctx, native, access.name);
+    const uint32_t owner = member ? source_primitive_declaration(ctx, native) : 0;
+    if (!owner || !source_query_target_token_reference(ctx, access.object, owner, XR_XIR_SOURCE_READ)) return false;
+    if (member->function) return source_library_member_call(ctx, node, NULL, (SourceSubstitution){0}, value);
+    const XrXirType text = XR_XIR_STRING;
     SourceValue input;
-    if (!source_expression(ctx, call.arguments[0], (SourceExpectedType){true, XR_XIR_STRING, false}, &input))
-        return false;
-    if (input.type != XR_XIR_STRING) return source_fail(ctx, node, XR_XIR_BAD_TYPE, conversion->contract);
-    if (!source_decimal_member_reference(ctx, query, call.callee, native, member,
-            throws ? &query->parse : &query->try_parse)) return false;
-    if (!throws) return source_decimal_try(ctx, conversion, input, value);
-    SourceName *error = source_prelude_name(ctx, "NumberParseError");
-    if (!error || error->kind != SOURCE_NOMINAL || error->index >= ctx->nominals.count ||
-        ctx->nominals.declarations[error->index].native.native_id)
-        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "number parsing lost its canonical error declaration");
-    uint32_t target;
-    return source_text_helper(ctx, node, &(SourceTextHelper){.producers=&query->producers, .name=conversion->helper,
-            .signature=conversion->signature, .parameters=1, .operation=conversion->parse, .result=scalar,
-            .error=error->type, .body=source_decimal_parse_body}, &target) &&
-        source_recipe_group(ctx, (XrXirInstruction){XR_XIR_CALL, scalar, {0}, {0}, target, {0}}, &input, 1, value);
+    XrXirType result;
+    uint32_t supplied;
+    return source_native_read_arguments(ctx, node, &(SourceNativeReadInput){.parameters = &text, .minimum = 1, .maximum = 1,
+            .values = &input, .supplied = &supplied, .diagnostic = "tryParse takes one string",
+            .native_owner = native->id}) &&
+        source_primitive_member_reference(ctx, call.callee, native, member) &&
+        source_nullable_type(ctx, scalar, &result) &&
+        source_recipe_record(ctx, (XrXirInstruction){scalar == XR_XIR_I64 ? XR_XIR_I64_TRY_PARSE :
+            scalar == XR_XIR_BOOL ? XR_XIR_BOOL_TRY_PARSE : XR_XIR_F64_TRY_PARSE, result, {input.id}, {0}, 0, {0}}, value);
 }

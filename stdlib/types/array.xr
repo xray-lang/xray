@@ -52,6 +52,4 @@ struct Array<T> {
     iterator() -> Iterator<T>
     @native("array_entries_iterator", unimplemented)
     entriesIterator() -> Iterator<(i64, T)>
-    @native("array_entries", builtin)
-    entries() -> Array<(i64, T)>
 }

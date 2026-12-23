@@ -1,0 +1,58 @@
+// The members of string that are written in the language. The first parameter is
+// the receiver: `text.split(",")` runs `split(text, ",")`. A static member has
+// none. Positions count bytes.
+
+// Instructions of the compiler, which measure the result before they make it.
+@native("string_replace_first", builtin)
+fn __replaceFirst(text: string, search: string, replacement: string) -> string
+@native("string_replace_every", builtin)
+fn __replaceEvery(text: string, search: string, replacement: string) -> string
+
+// @static
+export fn join(parts: Array<string>, separator: string = "") -> string {
+    var made = ""
+    for (i in 0..len(parts)) {
+        if (i > 0) { made += separator }
+        made += parts[i]
+    }
+    return made
+}
+
+export fn split(text: string, separator: string) throws(StringPatternError) -> Array<string> {
+    if (len(separator) == 0) { throw StringPatternError.EmptyPattern }
+    var parts: Array<string> = []
+    var start = 0
+    var at = text.indexOf(separator)
+    while (at >= 0) {
+        parts.push(text.slice(start, at))
+        start = at + len(separator)
+        at = text.indexOf(separator, start)
+    }
+    parts.push(text.slice(start))
+    return parts
+}
+
+export fn replace(text: string, search: string, replacement: string) throws(StringPatternError) -> string {
+    if (len(search) == 0) { throw StringPatternError.EmptyPattern }
+    return __replaceFirst(text, search, replacement)
+}
+
+export fn replaceAll(text: string, search: string, replacement: string) throws(StringPatternError) -> string {
+    if (len(search) == 0) { throw StringPatternError.EmptyPattern }
+    return __replaceEvery(text, search, replacement)
+}
+
+// Doubles the piece, so even a large count needs few steps. The last doubling
+// would build text that nobody reads.
+export fn repeat(text: string, count: i64) -> string {
+    if (len(text) == 0) { return "" }
+    var made = ""
+    var piece = text
+    var rest = count
+    while (rest > 0) {
+        if ((rest & 1) == 1) { made = made + piece }
+        rest = rest >> 1
+        if (rest > 0) { piece = piece + piece }
+    }
+    return made
+}

@@ -23,6 +23,7 @@
 #include "../base/xchecks.h"
 #include "../base/xhash.h"
 #include "../shared/xnative_declaration.h"
+#include "../shared/xnative_registry.h"
 #include <string.h>
 typedef struct HirBodyUse {
     XrXirTypedBodyOrigin origin,definition;

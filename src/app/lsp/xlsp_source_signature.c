@@ -79,6 +79,7 @@ static XrXirStatus signature_document_equal(const XlspSourceDocument *a,
 }
 static XrXirStatus signature_target_equal(const XlspSourceLocation *a,
     const XlspSourceLocation *b) {
+    if(!a->uri||!b->uri)return a->uri==b->uri?XR_XIR_OK:XR_XIR_BAD_STRUCTURE;
     if(a->version!=b->version||a->range.start.line!=b->range.start.line||a->range.start.character!=b->range.start.character||
         a->range.end.line!=b->range.end.line||a->range.end.character!=b->range.end.character)return XR_XIR_BAD_STRUCTURE;
     for(size_t i=0;;++i) {
@@ -131,7 +132,8 @@ XR_FUNC XrXirStatus xlsp_source_signature_many_json(const XlspSourceSignatureReq
         XlspSourceLocation location={0};
         if(!current.target_native_identity&&current.target_range.line>0) {
             status=xlsp_source_definition(request->snapshots[i],request->uri,request->uri_length,selection.call.callee.start,&location);
-            if(status!=XR_XIR_OK)goto done;
+            /* The text of a library function may be outside the workspace. Its signature is still known. */
+            if(status!=XR_XIR_OK&&status!=XR_XIR_UNRESOLVED)goto done;
         }
         if(accepted.label.text) {
             if(!current.target_native_identity&&current.target_range.line>0) {

@@ -1,12 +1,9 @@
-// Built-in i64 type — implementation in src/runtime/value/xi64_methods.c
 enum NumberParseError {
     InvalidSyntax,
     OutOfRange
 }
-// @native-type id=12
+// @native-type id=12 library=prelude/i64.xr
 class i64 {
-    @native("i64_parse", builtin)
-    static parse(text: string) throws(NumberParseError) -> i64
     @native("i64_try_parse", builtin)
     static tryParse(text: string) -> i64?
     @native("integer_abs", builtin)
@@ -15,8 +12,6 @@ class i64 {
     toString() -> string
     @native("integer_to_bigint", unimplemented)
     toBigInt() -> BigInt
-    @native("integer_to_hex", builtin)
-    toHex() -> string
     @native("integer_max", builtin)
     max(other: i64) -> i64
     @native("integer_min", builtin)

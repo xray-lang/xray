@@ -1459,7 +1459,7 @@ static bool source_unsafe_value(SourceContext *,SourceNode *,uint32_t);
 static bool source_value_place(SourceContext *ctx, SourceNode *node, SourceValue *place);
 typedef enum SourceArrayRecipe {
     SOURCE_ARRAY_NONE, SOURCE_ARRAY_JOIN, SOURCE_ARRAY_CLEAR, SOURCE_ARRAY_REVERSE, SOURCE_ARRAY_UNSHIFT,
-    SOURCE_ARRAY_POP, SOURCE_ARRAY_SHIFT, SOURCE_ARRAY_RESIZE, SOURCE_ARRAY_ENTRIES, SOURCE_ARRAY_FILL,
+    SOURCE_ARRAY_POP, SOURCE_ARRAY_SHIFT, SOURCE_ARRAY_RESIZE, SOURCE_ARRAY_FILL,
     SOURCE_ARRAY_CONCAT, SOURCE_ARRAY_SORT
 } SourceArrayRecipe;
 /* A guarded recipe region rejoins the actual current CFG. */
@@ -1475,7 +1475,6 @@ typedef struct SourceCounter {
 static bool source_counter_open(SourceContext *, SourceValue, SourceValue, bool, SourceCounter *);
 static bool source_counter_close(SourceContext *, SourceCounter *);
 static SourceArrayRecipe source_array_recipe(XrNativeOperation operation);
-static bool source_string_join_call(SourceContext *, SourceNode *, SourceValue *);
 static bool source_array_recipe_call(SourceContext *ctx, SourceNode *node, SourceArrayRecipe recipe,
     const SourceValue *evaluated, SourceValue *value);
 static bool source_range_is(SourceContext *ctx,XrXirType type);
@@ -1492,8 +1491,6 @@ static bool source_interface_call(SourceContext *,SourceNode *,SourceValue,const
 #include "xxir_source_collection_key.inc.c"
 #include "xxir_source_hash.inc.c"
 #include "xxir_source_index.inc.c"
-static bool source_string_owned_call(SourceContext *ctx,SourceNode *node,SourceValue receiver,
-    const XrNativeMemberDeclaration *member,SourceValue *value);
 static bool source_string_runes_signature(SourceContext *ctx,SourceNode *node,
     XrXirType receiver,const XrNativeMemberDeclaration *member,XrXirType *type);
 static bool source_string_runes_call(SourceContext *ctx,SourceNode *node,SourceValue receiver,
@@ -1624,6 +1621,19 @@ static bool source_json_parse_optional_collection(SourceContext *, SourceNode *,
 static bool source_json_parse_nested_array(SourceContext *, SourceNode *, const SourceDirectArguments *, SourceValue *);
 static bool source_json_parse_closed_record(SourceContext *, SourceNode *, const SourceDirectArguments *, SourceValue *);
 static bool source_module_dependency(SourceContext *, uint32_t, uint32_t);
+/* A declaration of the library can stand for one instruction instead of a function. */
+static bool source_native_instruction(const XrNativeEntry *entry, XrXirInstruction *instruction) {
+    static const struct { const char *symbol; XrXirOp op; int64_t immediate; } instructions[] = {
+        {"string_replace_first", XR_XIR_STRING_REPLACE, 0}, {"string_replace_every", XR_XIR_STRING_REPLACE, 1}};
+    if (!entry || !(entry->flags & XR_NATIVE_ENTRY_BUILTIN)) return false;
+    for (size_t i = 0; i < sizeof(instructions) / sizeof(*instructions); ++i) {
+        if (strcmp(entry->symbol, instructions[i].symbol)) continue;
+        instruction->op = instructions[i].op;
+        instruction->immediate = instructions[i].immediate;
+        return true;
+    }
+    return false;
+}
 static bool source_function_call(SourceContext *ctx,SourceNode *node,SourceName *binding,
     SourceName *target,SourceValue *value) {
     /* A governed host fact answers its private callable from the declared
@@ -1692,6 +1702,11 @@ static bool source_function_call(SourceContext *ctx,SourceNode *node,SourceName 
             return source_json_parse_closed_record(ctx, node, &prepared, value);
         return source_json_parse_record(ctx, node, &prepared, classes, value);
     }
+    if (source_native_instruction(fact, &call_op))
+        return source_query_reference(ctx, reference, binding, target, XR_XIR_SOURCE_CALL) &&
+            source_direct_call_signature(ctx, node, target->index, &prepared, reference_before) &&
+            source_hir_call_native_finish(ctx, prepared.signature) &&
+            source_recipe_group(ctx, call_op, prepared.values, fact->parameter_count, value);
     return source_type_arguments(ctx,node,prepared.substitution.types,prepared.substitution.count,&call_op) &&
         source_query_reference(ctx,reference,binding,target,XR_XIR_SOURCE_CALL) &&
         source_direct_call_signature(ctx,node,target->index,&prepared,reference_before) &&
@@ -2331,11 +2346,12 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
         if (source_string_static_receiver(ctx,callee)) {
             const XrNativeMemberDeclaration *made = source_native_member(ctx,
                 xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING), member.name);
+            if (made && made->is_static && made->function)
+                return source_library_member_call(ctx, node, NULL, (SourceSubstitution){0}, value);
             switch (made ? made->operation : XR_NATIVE_OPERATION_NONE) {
             case XR_NATIVE_OPERATION_STRING_FROM_UTF8: return source_from_utf8_call(ctx,node,value);
             case XR_NATIVE_OPERATION_STRING_FROM_UTF8_LOSSY: return source_from_utf8_lossy_call(ctx,node,value);
             case XR_NATIVE_OPERATION_STRING_FROM_RUNE: return source_string_from_rune_call(ctx,node,value);
-            case XR_NATIVE_OPERATION_STRING_JOIN: return source_string_join_call(ctx,node,value);
             default: break;
             }
         }
@@ -4410,10 +4426,8 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
 }
 #include "xxir_source_array_recipes.inc.c"
 #include "xxir_source_pattern_array_tail.inc.c"
-#include "xxir_source_string_owned.inc.c"
+#include "xxir_source_string_value.inc.c"
 #include "xxir_source_string_runes.inc.c"
-#include "xxir_source_text_helper.inc.c"
-#include "xxir_source_string_pattern.inc.c"
 #include "xxir_source_decimal.inc.c"
 #include "xxir_source_set_construct.inc.c"
 #include "xxir_source_core_throws.inc.c"

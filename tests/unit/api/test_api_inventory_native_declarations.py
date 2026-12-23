@@ -91,7 +91,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             ("pop", "ARRAY_POP", "ref"),
             ("shift", "ARRAY_SHIFT", "ref"),
             ("resize", "ARRAY_RESIZE", "ref"),
-            ("entries", "ARRAY_ENTRIES", "read"),
+            ("entries", "NONE", "read"),
             ("fill", "ARRAY_FILL", "ref"),
             ("concat", "ARRAY_CONCAT", "read"),
             ("clear", "ARRAY_CLEAR", "ref"),
@@ -144,7 +144,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         self.assertEqual(14, actual["concat"]["native_member_id"])
         self.assertEqual(17, actual["sort"]["native_member_id"])
         self.assertEqual("(compareFn?: fn(a: T, b: T) -> i64): Array<T>", actual["sort"]["signature"])
-        self.assertEqual(24, actual["entries"]["native_member_id"])
+        self.assertEqual(34, actual["entries"]["native_member_id"])
         for name, identity, result in (("ptr", 6, "Ptr<T>"), ("mutPtr", 7, "MutPtr<T>")):
             with self.subTest(name=name):
                 self.assertEqual(identity, actual[name]["native_member_id"])
@@ -154,8 +154,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
 
     def test_string_identity_contracts_and_member_completeness(self) -> None:
         path = ROOT / "stdlib/types/string.xr"
-        source = path.read_text(encoding="utf-8")
-        members = declarations.parse_source(source)[0].members
+        members = declarations.read_types(ROOT, path)[0].members
         entries = [entry for entry in inventory.collect_native_types(ROOT) if entry["namespace"] == "string"]
         self.assertEqual(len(entries), 20)
         declaration = next(entry for entry in entries if entry["kind"] == "type")
@@ -170,7 +169,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             self.assertEqual(entry["native_member_id"], index)
             self.assertEqual(entry["line"], member.line)
             self.assertEqual(entry["column"], member.column)
-            self.assertEqual(entry["source"], "stdlib/types/string.xr")
+            self.assertEqual(entry["source"], "stdlib/prelude/string.xr" if member.function else "stdlib/types/string.xr")
             self.assertEqual(entry["operation"], member.operation)
             self.assertEqual(entry["xir_admitted"], member.name != "sliceBytes")
         self.assertEqual(actual["fromUtf8"]["operation"], "STRING_FROM_UTF8")
@@ -179,19 +178,19 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
                           actual["fromRune"]["signature"], members[2].static),
                          (3, "STRING_FROM_RUNE", "(value: rune): string", True))
         self.assertEqual((actual["join"]["native_member_id"], actual["join"]["operation"],
-                          actual["join"]["signature"], members[3].static),
-                         (4, "STRING_JOIN", "(parts: Array<string>, separator?: string): string", True))
+                          actual["join"]["signature"], members[14].static),
+                         (15, "NONE", "(parts: Array<string>, separator?: string): string", True))
         self.assertEqual(actual["slice"]["operation"], "STRING_SLICE")
         self.assertEqual((actual["split"]["native_member_id"], actual["split"]["operation"],
-                          members[10].signature, members[10].error),
-                         (11, "STRING_SPLIT", "(separator: string) throws(StringPatternError) -> Array<string>",
+                          members[15].signature, members[15].error),
+                         (16, "NONE", "(separator: string) throws(StringPatternError) -> Array<string>",
                           ("name", "StringPatternError", ())))
         self.assertEqual(actual["split"]["signature"], "(separator: string) throws(StringPatternError): Array<string>")
         self.assertEqual((actual["runes"]["native_member_id"], actual["runes"]["operation"],
                           actual["runes"]["signature"]),
-                         (19, "STRING_RUNES", "(): Iterator<rune>"))
+                         (14, "STRING_RUNES", "(): Iterator<rune>"))
         self.assertEqual((actual["bytes"]["native_member_id"], actual["bytes"]["signature"],
-                          actual["bytes"]["operation"]), (18, "(): Slice<u8>", "STRING_BYTES"))
+                          actual["bytes"]["operation"]), (13, "(): Slice<u8>", "STRING_BYTES"))
 
     def test_every_native_file_goes_through_the_shared_parser(self) -> None:
         with patch.object(declarations, "parse_source", wraps=declarations.parse_source) as parse:
@@ -228,8 +227,8 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
                 self.assertEqual(declaration["declaration_kind"], kind)
                 self.assertEqual(len(rows), member_count + 1)
                 file = name.lower() + ".xr"
-                self.assertTrue(all(row["source"] == ("stdlib/prelude/" if row["name"] == "forEach" else
-                                                      "stdlib/types/") + file for row in rows))
+                self.assertTrue(all(row["source"] == ("stdlib/prelude/" if row["name"] in ("forEach", "parse", "toHex")
+                                                      else "stdlib/types/") + file for row in rows))
 
 
 class TaskReceiverInventoryTest(unittest.TestCase):

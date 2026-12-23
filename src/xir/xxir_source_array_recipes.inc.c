@@ -15,7 +15,6 @@ static SourceArrayRecipe source_array_recipe(XrNativeOperation operation) {
     case XR_NATIVE_OPERATION_ARRAY_POP: return SOURCE_ARRAY_POP;
     case XR_NATIVE_OPERATION_ARRAY_SHIFT: return SOURCE_ARRAY_SHIFT;
     case XR_NATIVE_OPERATION_ARRAY_RESIZE: return SOURCE_ARRAY_RESIZE;
-    case XR_NATIVE_OPERATION_ARRAY_ENTRIES: return SOURCE_ARRAY_ENTRIES;
     case XR_NATIVE_OPERATION_ARRAY_FILL: return SOURCE_ARRAY_FILL;
     case XR_NATIVE_OPERATION_ARRAY_CONCAT: return SOURCE_ARRAY_CONCAT;
     case XR_NATIVE_OPERATION_ARRAY_SORT: return SOURCE_ARRAY_SORT;
@@ -90,26 +89,6 @@ static bool source_array_query_call(SourceContext *ctx, SourceNode *node, Source
     } else if (!source_string_literal(ctx, node, "", 0, &argument)) return false;
     return source_native_call_shape(ctx,shape,array.type,&argument.type,1) &&
         source_array_join_values(ctx,node,array,argument,value);
-}
-/* Bind string.join using its own declaration. Only the evaluated values enter the Array loop. */
-static bool source_string_join_call(SourceContext *ctx, SourceNode *node, SourceValue *value) {
-    const XrNativeMemberDeclaration *member=NULL;
-    XrXirType parameters[2]={0,XR_XIR_STRING};
-    if (!source_string_join_signature(ctx,node,&member) ||
-        !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_STRING},parameters)) return false;
-    SourceValue arguments[2]={0};
-    bool present[2]={false};
-    uint32_t supplied=0;
-    SourceCallDisplayBinding display={0};
-    if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=parameters,.minimum=1,.maximum=2,
-        .values=arguments,.supplied=&supplied,.present=present,.diagnostic="string.join requires parts and an optional separator",
-        .native_owner=XR_NATIVE_DECLARATION_STRING,.display=&display})) return false;
-    if (!present[0] || arguments[0].type!=parameters[0] || (present[1] && arguments[1].type!=XR_XIR_STRING))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"string.join requires Array<string> and an optional string separator");
-    if (!present[1] && !source_string_literal(ctx,node,"",0,&arguments[1])) return false;
-    return source_array_join_values(ctx,node,arguments[0],arguments[1],value) &&
-        source_string_static_reference(ctx,source_call_expr_form(ctx, node).callee,member,parameters,2) &&
-        source_native_read_signature(ctx,node,XR_XIR_STRING,member,parameters,2,XR_XIR_STRING,&display);
 }
 static bool source_array_join_values(SourceContext *ctx, SourceNode *node,
     SourceValue array, SourceValue argument, SourceValue *value) {
@@ -356,47 +335,6 @@ static bool source_array_fill_call(SourceContext *ctx, SourceNode *node, SourceV
 }
 
 /* The immutable receiver snapshot owns every element until the completed result is retained. */
-static bool source_array_entries_call(SourceContext *ctx, SourceNode *node,
-    const SourceValue *evaluated, SourceValue *value, SourceNativeCallShape *shape) {
-    SourceCallExprForm call = source_call_expr_form(ctx, node);
-    SourceValue array;
-    if (evaluated) array = *evaluated;
-    else if (!expression(ctx, source_member_access_form(ctx, call.callee).object, &array)) return false;
-    if (!xr_xir_type_is_array(&ctx->types, array.type))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array entries receiver is not an Array");
-    uint32_t supplied;
-    if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=NULL,.minimum=0,.maximum=0,
-        .values=NULL,.supplied=&supplied,.diagnostic="Array entries takes no arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY})) return false;
-    if(!source_native_call_shape(ctx,shape,array.type,NULL,0))return false;
-    XrXirType element = xr_xir_array_element(&ctx->types, array.type), tuple, result_type, cell_type;
-    XrXirCallableParameter *fields = source_alloc(ctx, 2, sizeof(*fields));
-    if (!fields) return false;
-    fields[0] = (XrXirCallableParameter) {XR_XIR_I64, 0,0};
-    fields[1] = (XrXirCallableParameter) {element, 0,0};
-    if (!source_hir_tuple_type(ctx,fields,2,&tuple) ||
-        !source_array_element_type(ctx, tuple, &result_type) ||
-        !source_cell_type(ctx, result_type, &cell_type)) return false;
-    SourceValue seed, store, candidate, length, zero;
-    if (!source_recipe_group(ctx, (XrXirInstruction) {XR_XIR_ARRAY_NEW, result_type, {0}, {0}, 0, {0}}, NULL, 0, &seed) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_NEW, cell_type, {seed.id}, {0}, 0, {0}}, &store) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_PLACE, result_type, {store.id}, {0}, 0, {0}}, &candidate) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_LEN, XR_XIR_I64, {array.id}, {0}, 0, {0}}, &length) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 0, {0}}, &zero)) return false;
-    SourceCounter counter;
-    if (!source_counter_open(ctx, zero, length, false, &counter)) return false;
-    SourceValue payload, entry, pair[2];
-    if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_GET, element,
-            {array.id, counter.index.id}, {0}, 0, {0}}, &payload)) return false;
-    pair[0] = counter.index; pair[1] = payload;
-    if (!source_tuple_construct(ctx,node,tuple,pair,2,NULL,&entry) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_PUSH, XR_XIR_UNIT,
-            {candidate.id, entry.id}, {0}, 0, {0}}, NULL) ||
-        !source_counter_close(ctx, &counter)) return false;
-    return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_READ, result_type,
-        {store.id}, {0}, 0, {0}}, value);
-}
-
-/* Capture every input before constructing output so later argument effects cannot replace a snapshot. */
 static bool source_array_concat_call(SourceContext *ctx, SourceNode *node,
     const SourceValue *evaluated, SourceValue *value, SourceNativeCallShape *shape) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
@@ -554,7 +492,6 @@ static bool source_array_recipe_call(SourceContext *ctx, SourceNode *node, Sourc
     switch(recipe) {
     case SOURCE_ARRAY_SORT:ok=source_array_sort_call(ctx,node,value,&shape);break;
     case SOURCE_ARRAY_CONCAT:ok=source_array_concat_call(ctx,node,evaluated,value,&shape);break;
-    case SOURCE_ARRAY_ENTRIES:ok=source_array_entries_call(ctx,node,evaluated,value,&shape);break;
     case SOURCE_ARRAY_RESIZE:ok=source_array_resize_call(ctx,node,value,&shape);break;
     case SOURCE_ARRAY_FILL:ok=source_array_fill_call(ctx,node,value,&shape);break;
     case SOURCE_ARRAY_POP:case SOURCE_ARRAY_SHIFT:ok=source_array_remove_call(ctx,node,recipe,value,&shape);break;

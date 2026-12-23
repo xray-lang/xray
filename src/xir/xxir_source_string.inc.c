@@ -15,8 +15,8 @@ static bool source_string_bytes_call(SourceContext *ctx,SourceNode *node,SourceV
     const XrNativeMemberDeclaration *member,SourceValue *value);
 static bool source_string_value_reference(SourceContext *ctx,SourceNode *node,
     const XrNativeMemberDeclaration *member,XrXirType result);
-static bool source_string_pattern_call(SourceContext *ctx,SourceNode *node,SourceValue receiver,
-    const XrNativeMemberDeclaration *member,SourceValue *output);
+static bool source_primitive_member_reference(SourceContext *ctx,SourceNode *node,
+    const XrNativeTypeDeclaration *native,const XrNativeMemberDeclaration *member);
 static bool source_string_copy_bytes_call(SourceContext *ctx,SourceNode *node,SourceValue receiver,
     const XrNativeMemberDeclaration *member,SourceValue *value);
 static bool source_string_declaration(SourceContext *ctx) {
@@ -153,17 +153,6 @@ static bool source_string_from_rune_call(SourceContext *ctx,SourceNode *node,Sou
         source_string_static_reference(ctx,source_call_expr_form(ctx, node).callee,member,&parameter,1) &&
         source_native_read_signature(ctx,node,XR_XIR_STRING,member,&parameter,1,XR_XIR_STRING,&display);
 }
-static bool source_string_join_signature(SourceContext *ctx,SourceNode *node,
-    const XrNativeMemberDeclaration **output) {
-    const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING);
-    if (!source_native_admit(ctx,native)) return false;
-    SourceCallExprForm call = source_call_expr_form(ctx, node);
-    const XrNativeMemberDeclaration *member=source_native_member(ctx,native,source_member_access_form(ctx, call.callee).name);
-    if (!member || member->operation!=XR_NATIVE_OPERATION_STRING_JOIN || call.type_arg_count)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"string.join requires its declared static signature");
-    if (output) *output=member;
-    return true;
-}
 static bool source_string_intrinsic_call(SourceContext *ctx, SourceNode *node,
     SourceValue receiver, const XrNativeMemberDeclaration *call, SourceValue *value) {
     bool slice=call->operation==XR_NATIVE_OPERATION_STRING_SLICE;
@@ -187,6 +176,18 @@ static bool source_string_intrinsic_call(SourceContext *ctx, SourceNode *node,
             source_string_member_reference(ctx,source_call_expr_form(ctx, node).callee,call))&&
         source_native_read_signature(ctx,node,XR_XIR_STRING,call,parameters,count,result,&display);
 }
+static bool source_string_to_string_call(SourceContext *ctx, SourceNode *node, SourceValue receiver,
+    const XrNativeMemberDeclaration *member, SourceValue *value) {
+    const SourceCallExprForm call = source_call_expr_form(ctx, node);
+    const XrNativeTypeDeclaration *native = xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING);
+    uint32_t supplied;
+    if (receiver.type != XR_XIR_STRING || call.type_arg_count)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "toString takes no arguments");
+    return source_primitive_member_reference(ctx, call.callee, native, member) &&
+        source_native_read_arguments(ctx, node, &(SourceNativeReadInput){.supplied = &supplied,
+            .diagnostic = "toString takes no arguments", .native_owner = XR_NATIVE_DECLARATION_STRING}) &&
+        source_recipe_record(ctx, (XrXirInstruction){XR_XIR_COPY, XR_XIR_STRING, {receiver.id}, {0}, 0, {0}}, value);
+}
 static bool source_string_call(SourceContext *ctx, SourceNode *node, SourceValue receiver, SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     if (!source_string_declaration(ctx)) return false;
@@ -195,16 +196,13 @@ static bool source_string_call(SourceContext *ctx, SourceNode *node, SourceValue
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (member && member->operation==XR_NATIVE_OPERATION_STRING_RUNES)
         return source_string_runes_call(ctx,node,receiver,member,value);
-    if (member && (member->operation==XR_NATIVE_OPERATION_STRING_SPLIT ||
-        member->operation==XR_NATIVE_OPERATION_STRING_REPLACE || member->operation==XR_NATIVE_OPERATION_STRING_REPLACE_ALL))
-        return source_string_pattern_call(ctx,node,receiver,member,value);
+    if (member && member->function) return source_library_member_call(ctx,node,&receiver,(SourceSubstitution){0},value);
     if (member && member->operation==XR_NATIVE_OPERATION_STRING_BYTES)
         return source_string_bytes_call(ctx,node,receiver,member,value);
     if (member && member->operation==XR_NATIVE_OPERATION_STRING_COPY_BYTES)
         return source_string_copy_bytes_call(ctx,node,receiver,member,value);
-    if (member && (member->operation==XR_NATIVE_OPERATION_STRING_TO_STRING ||
-        member->operation==XR_NATIVE_OPERATION_STRING_REPEAT))
-        return source_string_owned_call(ctx,node,receiver,member,value);
+    if (member && member->operation==XR_NATIVE_OPERATION_STRING_TO_STRING)
+        return source_string_to_string_call(ctx,node,receiver,member,value);
     if (!member || !member->is_public || member->is_static || !member->parameter_count ||
         member->receiver != XR_NATIVE_RECEIVER_READ)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "string member has no admitted value-operation contract");

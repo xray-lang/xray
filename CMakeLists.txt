@@ -911,8 +911,12 @@ if("${CMAKE_CURRENT_SOURCE_DIR}/stdlib/cluster/cluster.xr" IN_LIST XRAY_STDLIB_S
 endif()
 list(APPEND XRAY_STDLIB_EMBEDDED_DEPENDENCIES
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/array.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/bool.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/f64.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/i64.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/map.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/set.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/string.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/io/_error.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/io/_host.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/path/_lexical.xr"

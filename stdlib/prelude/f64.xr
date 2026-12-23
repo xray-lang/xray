@@ -1,0 +1,8 @@
+// The members of f64 that are written in the language.
+
+// @static
+export fn parse(text: string) throws(NumberParseError) -> f64 {
+    const value = f64.tryParse(text)
+    if (value == null) { throw NumberParseError.InvalidSyntax }
+    return value
+}

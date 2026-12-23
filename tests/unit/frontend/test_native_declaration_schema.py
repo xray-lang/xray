@@ -142,6 +142,16 @@ class NativeDeclarations(unittest.TestCase):
                 self.assertNotEqual(changed, source)
                 schema.library_members(changed, native)
 
+    def test_a_static_library_function_has_no_receiver(self):
+        native = schema.parse_source('// @native-type id=1 library=prelude/sample.xr\nstruct Sample {\n}\n')[0]
+        source = '// @static\nexport fn parse(text: string) throws(Bad) -> Sample {\n}\n'
+        parse, = schema.library_members(source, native)
+        self.assertEqual((parse.name, parse.function, parse.static, len(parse.parameters)), ('parse', 'parse', True, 1))
+        for changed in ['// @static\n', '// @static\nconst x = 1\n' + source, source.replace('parse(', 'parse<T>('),
+                        '// @brief parse\n' + source, source.replace('// @static\n', '')]:
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                schema.library_members(changed, native)
+
     def test_a_file_declares_several_types(self):
         source = ('enum Failure<T> {\n    Bad(T),\n}\n' + declared('') + '// @native-type id=2\nfn Pair<T>(count?: i64) -> (T, T)\n' +
                   declared('    @native("other_size", builtin)\n    size: i64', 'class Other {').replace('id=1', 'id=3'))
@@ -161,6 +171,7 @@ class NativeDeclarations(unittest.TestCase):
             self.assertEqual([native.name for _, _, native in schema.declared_types(root)], ['Map', 'Set'])
             path = root / 'stdlib/types/set.xr'
             for before, after, read in [('id=11', 'id=10', schema.declared_types),
+                                        ('id=11 library=', 'id=11 file=', schema.declared_types),
                                         ('Set<T: Hashable>', 'Set<T: Hashable, U>',
                                          schema.render_types)]:
                 changed = self.sources['set'].replace(before, after)
@@ -185,7 +196,9 @@ class NativeDeclarations(unittest.TestCase):
                              'stdlib/types/i64.xr', 'stdlib/types/f64.xr', 'stdlib/types/bool.xr',
                              'stdlib/types/rune.xr', 'stdlib/types/map.xr', 'stdlib/types/set.xr',
                              'stdlib/types/thread.xr',
-                             'stdlib/prelude/array.xr', 'stdlib/prelude/map.xr', 'stdlib/prelude/set.xr',
+                             'stdlib/prelude/array.xr', 'stdlib/prelude/bool.xr', 'stdlib/prelude/f64.xr',
+                             'stdlib/prelude/i64.xr', 'stdlib/prelude/map.xr',
+                             'stdlib/prelude/set.xr', 'stdlib/prelude/string.xr',
                              'stdlib/json/types.xr', 'stdlib/prelude/range.xr', 'stdlib/prelude/stringable.xr',
                              'stdlib/prelude/context_key.xr', 'stdlib/prelude/test_failure.xr',
                              'stdlib/prelude/builtin_symbols.def', 'src/xir/xcore_declarations.xr',

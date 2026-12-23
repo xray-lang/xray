@@ -1,0 +1,30 @@
+// Members of string and of the numbers that are functions of the library.
+fn parts(text: string, separator: string) {
+    try { print(text.split(separator)) } catch (e: StringPatternError) { print("split", e) }
+}
+parts("a,b,,c", ",")
+parts("", ",")
+parts("é—é", "—")
+parts("aaa", "aa")
+parts("abc", "")
+print(try! "one two one".replace("one", "1"), try! "one two one".replaceAll("one", "1"))
+print(try! "aaaa".replaceAll("aa", "b"), try! "abc".replace("x", "y"), try? "abc".replaceAll("", "y"))
+print("ab".repeat(3) == "ababab", "ab".repeat(0) == "", "ab".repeat(-4) == "", "".repeat(9223372036854775807) == "")
+print(string.join(["a", "b", "c"], ", "), string.join(["p", "q"]), string.join([], "-") == "")
+
+for (n in [0, 9, 10, 255, 4096, -1, -16, 9223372036854775807, -9223372036854775807 - 1]) { print(n.toHex()) }
+
+fn number(text: string) {
+    try { print(text, i64.parse(text)) } catch (e: NumberParseError) { print(text, e) }
+    try { print(text, f64.parse(text)) } catch (e: NumberParseError) { print(text, e) }
+}
+for (text in ["12", "-7", "1.5", "1e3", "99999999999999999999", "x", ""]) { number(text) }
+print(try! bool.parse("true"), try? bool.parse("yes"))
+for (entry in ["a", "b"].entries()) { print(entry[0], entry[1]) }
+
+// The receiver and the arguments run once, from left to right.
+fn seen(text: string) -> string {
+    print("seen", text)
+    return text
+}
+print(try! seen("a-b").replaceAll(seen("-"), seen("+")))

@@ -77,7 +77,7 @@ static void native(XlspSourceWorkspace *workspace,const char *uri,const char *te
     signature(workspace,uri,text,"end:3",1,NULL);
     signature(workspace,uri,text,"start:1",0,NULL);
     signature(workspace,uri,text,"value:'A'",0,"fn string.fromRune(value: rune) -> string");
-    const char *join="fn string.join(parts: Array<string>, separator?: string) -> string";
+    const char *join="fn join(parts: Array<string>, separator: string) -> string";
     signature(workspace,uri,text,"separator:",1,join);
     signature(workspace,uri,text,"parts:",0,join);
     signature(workspace,uri,text,"n:4",0,"fn u8.rotateLeft(n: i64) -> u8");

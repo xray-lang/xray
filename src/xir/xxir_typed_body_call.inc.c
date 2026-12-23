@@ -309,6 +309,12 @@ XR_FUNC XrXirStatus xr_xir_typed_body_call_scope(XrXirTypedBody *body,XrXirTyped
     ((HirBodySignature *)body->signatures.items)[signature.index].group=group;return XR_XIR_OK;
 }
 #include "xxir_typed_body_class_call.inc.c"
+/* The compiler has an instruction for this declaration of the library. */
+static bool body_call_is_instruction(const XrXirTypedBody *body, const HirBodySignature *row) {
+    if (row->declaration.family != XR_XIR_TYPED_CALL_FUNCTION || row->declaration.callable != XR_XIR_UNIT) return false;
+    const XrNativeEntry *entry = xr_native_entry((*body->declarations.identities)[row->declaration.function].native_callable);
+    return entry && (entry->flags & XR_NATIVE_ENTRY_BUILTIN);
+}
 XR_FUNC XrXirStatus xr_xir_typed_body_call_finish(XrXirTypedBody *body,XrXirTypedBodySignature signature,
     const XrXirInstruction *instruction,XrCompileRequestControl *control,XrXirTypedBodyUse *use,XrXirTypedBodyAction *output) {
     if(!body||body->ended||signature.owner!=body||signature.index>=body->signatures.count||!instruction||!use||!output)
@@ -332,7 +338,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_call_finish(XrXirTypedBody *body,XrXirType
         (row.declaration.family==XR_XIR_TYPED_CALL_FUNCTION&&row.declaration.callable!=XR_XIR_UNIT&&
          !method&&!xr_xir_op_is_spawn(operation)))
         return XR_XIR_BAD_STRUCTURE;
-    if(native) {
+    if(native || (operation==XR_XIR_INVALID && body_call_is_instruction(body,&row))) {
         if(operation!=XR_XIR_INVALID)return XR_XIR_BAD_STRUCTURE;
         XrXirStatus status=body_poll(control);if(status!=XR_XIR_OK)return status;
         ((HirBodySignature *)body->signatures.items)[signature.index].finished=true;
