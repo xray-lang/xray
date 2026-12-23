@@ -12,6 +12,7 @@
  *   helper. An inherited class cannot omit the parent transaction entirely.
  */
 #include "xxir_operand_roles.h"
+#include "xxir_instruction_flow.h"
 
 typedef struct ClassStagePair {uint32_t helper,constructor,owner;} ClassStagePair;
 static uint32_t class_stage_parent(const XrXirNominalTable *table,uint32_t owner) {
@@ -68,8 +69,8 @@ static XrXirStatus class_stage_wrapper(const XrXirModule *module,ClassStagePair 
     uint64_t instructions=(uint64_t)fields+3,operands=(uint64_t)parameters+fields;
     if(instructions>UINT32_MAX || operands>UINT32_MAX || instructions+parameters>UINT32_MAX)return XR_XIR_BUDGET;
     if(helper->error_type!=XR_XIR_NEVER)return XR_XIR_UNSUPPORTED;
-    if(body->block_count!=1 || !body->blocks || body->blocks[0].first || body->blocks[0].count!=instructions ||
-        body->blocks[0].unwind || body->instruction_count!=instructions ||
+    if(body->block_count!=1 || !body->blocks || body->blocks[0].first ||
+        body->blocks[0].count!=body->instruction_count || body->blocks[0].unwind || body->instruction_count<instructions ||
         !body->instructions || body->operand_count!=operands || (operands && !body->operands))return XR_XIR_BAD_STRUCTURE;
     const XrXirInstruction *call=body->instructions;
     if(call->op!=XR_XIR_CALL || call->type!=helper->result || call->immediate!=pair.helper ||
@@ -78,17 +79,21 @@ static XrXirStatus class_stage_wrapper(const XrXirModule *module,ClassStagePair 
         XrXirStatus status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
         if(body->operands[p]!=p)return XR_XIR_BAD_STRUCTURE;
     }
+    /* Only the owners of the unpacked fields may end in between. */
+    uint32_t at=0,last=body->instruction_count-1;
     for(uint32_t f=0;f<fields;++f) {
         XrXirStatus status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
-        const XrXirInstruction *field=&body->instructions[f+1];
+        if((at=xr_xir_next_operation(body,at+1))>=last)return XR_XIR_BAD_STRUCTURE;
+        const XrXirInstruction *field=&body->instructions[at];
         if(field->op!=XR_XIR_TUPLE_FIELD || field->type!=subject->nominal.fields[f] ||
             field->args[0]!=parameters || field->args[1] || field->immediate!=f || !class_stage_plain(field) ||
-            body->operands[parameters+f]!=(uint64_t)parameters+f+1)return XR_XIR_BAD_STRUCTURE;
+            body->operands[parameters+f]!=(uint64_t)parameters+at)return XR_XIR_BAD_STRUCTURE;
     }
-    const XrXirInstruction *construct=&body->instructions[fields+1],*end=construct+1;
+    if((at=xr_xir_next_operation(body,at+1))>=last || xr_xir_next_operation(body,at+1)!=last)return XR_XIR_BAD_STRUCTURE;
+    const XrXirInstruction *construct=&body->instructions[at],*end=&body->instructions[last];
     if(construct->op!=XR_XIR_CLASS_NEW || construct->type!=body->result || construct->args[0]!=parameters ||
         construct->args[1]!=fields || construct->immediate || !class_stage_plain(construct) ||
-        end->op!=XR_XIR_RETURN || end->type!=XR_XIR_UNIT || end->args[0]!=(uint64_t)parameters+fields+1 ||
+        end->op!=XR_XIR_RETURN || end->type!=XR_XIR_UNIT || end->args[0]!=(uint64_t)parameters+at ||
         end->args[1] || end->immediate || !class_stage_plain(end))return XR_XIR_BAD_STRUCTURE;
     return XR_XIR_OK;
 }
@@ -119,7 +124,7 @@ static XrXirStatus class_stage_prefix(const XrXirModule *module,ClassStagePair c
         ++slots;
     }
     if(slots!=derived->nominal.field_count)return XR_XIR_BAD_STRUCTURE;
-    uint32_t place=0;
+    uint32_t place=0,at=call;
     for(uint32_t f=0;f<fields;++f) {
         XrXirStatus status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
         while(place<call && body->instructions[place].op!=XR_XIR_LOCAL_UNINIT) {
@@ -127,7 +132,9 @@ static XrXirStatus class_stage_prefix(const XrXirModule *module,ClassStagePair c
             ++place;
         }
         if(place>=call || base->nominal.fields[f]!=derived->nominal.fields[f])return XR_XIR_BAD_TYPE;
-        uint32_t projection=call+1+2*f;const XrXirInstruction *field=&body->instructions[projection],*write=field+1;
+        uint32_t projection=xr_xir_next_operation(body,at+1);
+        if((at=xr_xir_next_operation(body,projection+1))>=body->instruction_count)return XR_XIR_BAD_STRUCTURE;
+        const XrXirInstruction *field=&body->instructions[projection],*write=&body->instructions[at];
         if(field->op!=XR_XIR_TUPLE_FIELD || field->type!=base->nominal.fields[f] ||
             field->args[0]!=(uint64_t)body->parameter_count+call || field->args[1] ||
             field->immediate!=f || !class_stage_plain(field) || write->op!=class_stage_write(module,field->type) ||

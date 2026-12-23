@@ -85,6 +85,13 @@ static bool source_region_output_allocate(SourceContext *ctx,
     return true;
 }
 #include "xxir_source_region_seal.inc.c"
+#include "xxir_source_release.inc.c"
+/* How many releases go in front of a recipe. */
+static uint32_t source_region_releases(const SourceReleasePlan *plan,uint32_t recipe) {
+    uint32_t count=0;
+    for (uint32_t row=plan->count?plan->first[recipe]:SOURCE_RELEASE_NONE;row!=SOURCE_RELEASE_NONE;row=plan->rows[row].next) ++count;
+    return count;
+}
 static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,bool seal) {
     SourceFunction *body=&ctx->bodies[ctx->function];
     uint32_t parameters=ctx->functions[ctx->function].parameter_count;
@@ -103,12 +110,16 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,bool sea
             if (xr_xir_op_uses_operand_table(op->op)) live_operands+=op->args[1];
         }
     }
+    SourceReleasePlan releases={0};
+    uint32_t *map=NULL;
+    bool ok=false;
+    if (seal && !source_release_plan(ctx,&releases)) goto done;
+    live_count+=releases.count;
     uint32_t value_count=parameters+body->count;
     uint64_t cells=(uint64_t)value_count+(uint64_t)body->block_count*2;
     if (cells>SIZE_MAX/sizeof(uint32_t))
-        return source_fail(ctx,NULL,XR_XIR_BUDGET,"source region identity map exhausted");
-    uint32_t *map=cells ? source_scratch(ctx,(size_t)cells,sizeof(*map),true) : NULL;
-    bool ok=false;
+        {source_fail(ctx,NULL,XR_XIR_BUDGET,"source region identity map exhausted");goto done;}
+    map=cells ? source_scratch(ctx,(size_t)cells,sizeof(*map),true) : NULL;
     if (cells && !map) goto done;
     uint32_t *blocks=map ? map+value_count : NULL,*layout=blocks ? blocks+body->block_count : NULL;
     for (uint32_t i=0;i<value_count;++i) {
@@ -143,11 +154,12 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,bool sea
     for (uint32_t b=0;b<live_blocks;++b) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
         XrXirBlock block=body->blocks[layout[b]].block;
-        if (block.first>body->count || block.count>body->count-block.first || block.count>body->count-emitted) goto invalid;
+        if (block.first>body->count || block.count>body->count-block.first || block.count>live_count-emitted) goto invalid;
         for (uint32_t a=0;a<block.count;++a) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
             SourceInstructionRecipe *recipe=&body->recipes[block.first+a];
             if (recipe->owner!=ctx->function || recipe->value<parameters || recipe->value>=value_count || map[recipe->value]!=UINT32_MAX) goto invalid;
+            emitted+=source_region_releases(&releases,block.first+a);
             map[recipe->value]=parameters+emitted++;
         }
     }
@@ -174,6 +186,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,bool sea
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
         XrXirBlock block=body->blocks[layout[b]].block;
         if (block.first>body->count || block.count>body->count-block.first) goto invalid;
+        for (uint32_t i=block.first,end=block.first+block.count;i<end;++i) block.count+=source_region_releases(&releases,i);
         block.first=emitted;emitted+=block.count;
         if (block.unwind) {
             if (!source_region_id(blocks,body->block_count,block.unwind-1,&block.unwind)) goto invalid;
@@ -189,6 +202,15 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,bool sea
       XrXirBlock block=body->blocks[layout[b]].block;
       for (uint32_t i=block.first;i<block.first+block.count;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
+        for (uint32_t row=releases.count?releases.first[i]:SOURCE_RELEASE_NONE;row!=SOURCE_RELEASE_NONE;row=releases.rows[row].next) {
+            /* No source text wrote it, so its debug point stays empty. */
+            const SourceInstructionRecipe *here=&body->recipes[i];
+            views.lexical_instructions[emitted]=(SourceLexicalInstruction){here->lexical_scope,here->lexical_statement,
+                here->lexical_parent_statement,false};
+            root_values[emitted]=(SourceRootValue){0,XR_XIR_UNIT,UINT32_MAX};
+            instructions[emitted++]=(XrXirInstruction){.op=XR_XIR_RELEASE,.type=XR_XIR_UNIT,
+                .args={map[parameters+releases.rows[row].recipe]}};
+        }
         XrXirInstruction op=body->recipes[i].instruction;
         if (op.op<=XR_XIR_INVALID || op.op>=XR_XIR_OP_COUNT) goto invalid;
         SourceRecipeRole role=source_recipe_roles[op.op];
@@ -205,22 +227,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,bool sea
             }
             operand_end+=op.args[1];
         } else {
-            uint32_t count=op.op==XR_XIR_RETURN ? output->result!=XR_XIR_UNIT :
-                op.op==XR_XIR_GENERATOR_YIELD ?
-                    xr_xir_iterator_element(&ctx->types,ctx->functions[ctx->function].result)!=XR_XIR_UNIT : role.values;
-            if (op.op==XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(&ctx->types,op.type)) count=0;
-            if (op.op==XR_XIR_SLOT_INIT || op.op==XR_XIR_SLOT_STORE)
-                count=xr_xir_slot_payload_operands(ctx->slots,ctx->slot_count,&op);
-            if (op.op==XR_XIR_CELL_NEW || op.op==XR_XIR_CELL_WRITE || op.op==XR_XIR_CELL_LOCAL_WRITE) {
-                XrXirType cell=op.type;
-                if (op.op!=XR_XIR_CELL_NEW) {
-                    uint32_t id=op.args[0];
-                    if (id>=value_count) goto invalid;
-                    cell=id<parameters ? ctx->functions[ctx->function].parameters[id] :
-                        body->recipes[id-parameters].instruction.type;
-                }
-                count=xr_xir_cell_payload_operands(&ctx->types,cell,op.op);
-            }
+            uint32_t count=source_recipe_value_count(ctx,&op,output->result);
             for (uint32_t a=0;a<count;++a) {
                 if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
                 if (!source_region_value(map,value_count,op.args[a],&op.args[a],seal)) goto invalid;
@@ -265,19 +272,14 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,bool sea
             XirLexicalEvent *event=&record->event;
             uint32_t block;
             if (!source_region_id(blocks,body->block_count,event->block,&block)) goto invalid;
-            XrXirBlock position=emitted_blocks[block];
-            if (record->offset>position.count || !position.count) goto invalid;
+            XrXirBlock source=body->blocks[layout[block]].block;
+            if (record->offset>source.count || !source.count) goto invalid;
+            /* A release belongs in front of whatever else happens at its place. */
+            uint32_t at=source.first+(record->offset<source.count ? record->offset : source.count-1);
             event->block=block;
-            if (!record->offset) {
-                event->instruction=position.first;
-                event->position=XIR_LEXICAL_BLOCK_ENTRY;
-            } else if (record->offset<position.count) {
-                event->instruction=position.first+record->offset;
-                event->position=XIR_LEXICAL_BEFORE;
-            } else {
-                event->instruction=position.first+position.count-1;
-                event->position=XIR_LEXICAL_AFTER;
-            }
+            event->instruction=map[parameters+at]-parameters;
+            event->position=!record->offset && event->instruction==emitted_blocks[block].first ? XIR_LEXICAL_BLOCK_ENTRY :
+                record->offset<source.count ? XIR_LEXICAL_BEFORE : XIR_LEXICAL_AFTER;
             if (event->value!=UINT32_MAX && !source_region_id(map,value_count,event->value,&event->value)) goto invalid;
         }
         for (uint32_t b=0;b<body->binding_copy_count;++b) {
@@ -344,5 +346,6 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,bool sea
 invalid:
     source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"source region identity is invalid");
 done:
+    source_release_plan_free(&releases);
     xr_compile_resources_free(map);return ok;
 }

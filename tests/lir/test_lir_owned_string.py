@@ -545,21 +545,22 @@ def main():
                 # The initial owned literal dominates all materializations.
                 assert text.count('if (!xrl_frame) {') == 1
                 assert text.count('xrt_native_string_binding_prepare(') == 1
-                assert text.count('for (size_t i = 0; i < 281; ++i) xrt_managed_home_clear('
-                                  '(XrtManagedHeader **)(void *)((unsigned char *)xrl_payload + 0 + '
-                                  'i * sizeof(XrtManagedHeader *)));') == 1
+                # A partial text ends with the concat that reads it. Only the
+                # first concat of the first chain reads a literal there.
+                assert len(re.findall(r'xrt_native_string_concat_create\(xrl_x, [^;]*xrl_payload \+ (\d+)\)\), [^;]*\);\s+\}\s+'
+                                      r'xrt_managed_home_clear\([^;]*xrl_payload \+ \1\)\);', text)) == 137
             if mode == 'raw' and name == 'length-spill-branches':
                 # The untaken arm needs no acquisition, even under pressure.
                 assert 'xrl_require_payload' not in text
                 assert text.index('if (p0 >') < text.index('xrt_native_literal_keep(')
                 assert text.count('xrt_native_literal_keep(') == 101
                 assert text.count('XrtManagedHeader *xrl_owner[269] = {0};') == 1
-                # Preserve the LIR order, including the gap at slot 199.
-                assert re.search(r'for \(size_t i = 0; i < 198; \+\+i\) xrt_managed_home_clear\(&xrl_owner\[1 \+ i\]\);\s+'
-                                 r'for \(size_t i = 0; i < 68; \+\+i\) xrt_managed_home_clear\(&xrl_owner\[200 \+ i\]\);\s+'
-                                 r'xrt_managed_home_clear\(&xrl_owner\[0\]\);\s+'
-                                 r'xrt_managed_home_clear\(&xrl_owner\[199\]\);\s+'
-                                 r'xrt_managed_home_clear\(&xrl_owner\[268\]\);', text)
+                # Each partial text ends with the concat that reads it. The
+                # literals between them stay to the end of the arm.
+                assert len(re.findall(r'xrt_native_string_concat_create\(xrl_x, xrl_owner\[(\d+)\], [^;]*\);\s+\}\s+'
+                                      r'xrt_managed_home_clear\(&xrl_owner\[\1\]\);', text)) == 166
+                assert re.search(r'xrt_managed_home_clear\(&xrl_owner\[196\]\);\s+xrt_managed_home_clear\(&xrl_owner\[198\]\);\s+'
+                                 r'xrt_managed_home_clear\(&xrl_owner\[199\]\);\s+xrt_managed_home_clear\(&xrl_owner\[268\]\);', text)
             if name == 'frame-growth' and mode == 'raw':
                 workers = re.findall(r'^static int64_t xrl_f\d+\(int64_t p0, XrtModuleState \* p1\) \{\n(.*?)^}', text,
                                      re.MULTILINE | re.DOTALL)

@@ -1523,12 +1523,12 @@ static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, c
         xir_compile_json_constructor_schema(context, proof, schema, json_class_reader_schema, &exact, control) : status;
 }
 
-XR_FUNC XrXirStatus xir_json_record_readers_verify(const XrXirCompileContext *context, const XrXirModule *module,
-    const XrXirConstruction *construction, XrCompileRequestControl *control) {
-    uint32_t count, progress = 0;
-    const XrXirJsonRecordReader *rows = xir_json_record_readers(construction, &count);
+#include "xxir_json_reader_bodies.inc.c"
+
+static XrXirStatus json_record_readers_verify(const XrXirCompileContext *context, const XrXirModule *module,
+    const XrXirConstruction *construction, const XrXirJsonRecordReader *rows, uint32_t count, XrCompileRequestControl *control) {
+    uint32_t progress = 0;
     const XrXirJsonCodecSite *site = xir_json_codec_site(construction);
-    if (count && (!site || count > module->function_count)) return XR_XIR_BAD_STRUCTURE;
     for (uint32_t r = 0; r < count; ++r) {
         const XrXirJsonRecordReader *row = &rows[r];
         if (row->module >= module->declarations->module_count || row->function >= module->function_count ||
@@ -1643,4 +1643,17 @@ XR_FUNC XrXirStatus xir_json_record_readers_verify(const XrXirCompileContext *co
         }
     }
     return XR_XIR_OK;
+}
+
+XR_FUNC XrXirStatus xir_json_record_readers_verify(const XrXirCompileContext *context, const XrXirModule *module,
+    const XrXirConstruction *construction, XrCompileRequestControl *control) {
+    uint32_t count;
+    const XrXirJsonRecordReader *rows = xir_json_record_readers(construction, &count);
+    if (!count) return XR_XIR_OK;
+    if (!xir_json_codec_site(construction) || count > module->function_count) return XR_XIR_BAD_STRUCTURE;
+    JsonReaderBodies view;
+    XrXirStatus status = json_reader_bodies(context, module, rows, count, &view);
+    if (status == XR_XIR_OK) status = json_record_readers_verify(context, &view.module, construction, rows, count, control);
+    json_reader_bodies_free(&view);
+    return status;
 }

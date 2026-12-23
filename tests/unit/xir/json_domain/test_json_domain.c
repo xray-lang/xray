@@ -14,6 +14,7 @@
 #include "xir/xxir_constraint_proof_internal.h"
 #include "types/xty_description.h"
 #include "xir/xxir_internal.h"
+#include "xir/xxir_instruction_flow.h"
 #include "xir/xxir_library_catalog.h"
 #include "base/xsha256.h"
 #include "xir/xxir_value.h"
@@ -495,7 +496,8 @@ static void class_constructor_facts(const XrXirArtifact *artifact) {
     for (uint32_t i = 0; i < reader->instruction_count; ++i) {
         const XrXirInstruction *op = &reader->instructions[i];
         if (op->op == XR_XIR_CALL && op->immediate == parcel) {
-            CHECK(i + 1 < reader->instruction_count && reader->instructions[i + 1].op == XR_XIR_RETURN);
+            uint32_t next = xr_xir_next_operation(reader, i + 1);
+            CHECK(next < reader->instruction_count && reader->instructions[next].op == XR_XIR_RETURN);
             ++calls;
         }
     }
@@ -587,7 +589,9 @@ static void nested_constructor_inputs(const XrXirArtifact *artifact) {
         }
     }
     CHECK(found == 2 && reader->instruction_count >= 2);
-    const XrXirInstruction *root = &reader->instructions[reader->instruction_count - 2];
+    const XrXirInstruction *leave = &reader->instructions[reader->instruction_count - 1];
+    CHECK(leave->op == XR_XIR_RETURN && leave->args[0] >= reader->parameter_count);
+    const XrXirInstruction *root = &reader->instructions[leave->args[0] - reader->parameter_count];
     CHECK(root->op == XR_XIR_CALL && root->immediate == batch && root->args[1] == 2 &&
         root->args[0] + 1 < reader->operand_count);
     uint32_t operand = root->args[0];
@@ -683,7 +687,7 @@ static void nullable_constructor_edges(const XrXirArtifact *artifact) {
     CHECK(earlier_jump != UINT32_MAX && reader->blocks[0].count);
     const XrXirInstruction *scan = &reader->instructions[reader->blocks[0].count - 1];
     CHECK(scan->op == XR_XIR_INVOKE && scan->targets[1] < reader->block_count);
-    uint32_t error = reader->blocks[scan->targets[1]].first + 1;
+    uint32_t error = xr_xir_next_operation(reader, reader->blocks[scan->targets[1]].first + 1);
     CHECK(reader->instructions[error].op == XR_XIR_THROW);
     uint32_t phi = reader->blocks[merge].first, edge = reader->instructions[phi].args[0];
 
