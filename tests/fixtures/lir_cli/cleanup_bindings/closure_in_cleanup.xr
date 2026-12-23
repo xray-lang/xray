@@ -1,0 +1,20 @@
+// A cleanup in a loop makes its variables again in every round, also when a
+// closure or a ref argument reaches them.
+fn add(total: ref i64, step: i64) { total += step }
+
+fn rounds() {
+    var i = 0
+    while (i < 3) {
+        i += 1
+        defer {
+            var sum = i
+            const more = fn(step: i64) -> i64 { sum += step; return sum }
+            add(ref sum, 10)
+            print(more(1), more(1), sum)
+        }
+        if (i == 2) { continue }
+        print("round", i)
+    }
+}
+
+rounds()

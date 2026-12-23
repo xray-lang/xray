@@ -1,0 +1,59 @@
+// An arm is a scope: its cleanup runs when that arm ends, and only then.
+enum Shape { Dot, Box { side: i64 }, Text { body: string } }
+
+fn describe(shape: Shape) -> i64 {
+    match (shape) {
+        Shape.Dot => {},
+        Shape.Box{side} if (side > 5) => {
+            defer { print("leave big") }
+            print("big", side)
+            return side
+        },
+        Shape.Box{side} => {
+            defer { print("leave box", side) }
+            print("box")
+        },
+        Shape.Text{body} => {
+            defer { print("leave text", len(body)) }
+            for (i in 0..3) {
+                defer { print("round", i) }
+                if (i == 1) { break }
+            }
+        }
+    }
+    print("after")
+    return 0
+}
+
+fn pick(name: string) -> string {
+    const value = match (name) {
+        "one" => {
+            defer { print("leave one") }
+            const text = "${name}!"
+            text
+        },
+        _ => {
+            defer { print("leave other") }
+            "none"
+        }
+    }
+    print("picked")
+    return value
+}
+
+print(describe(Shape.Dot))
+print(describe(Shape.Box{side: 9}))
+print(describe(Shape.Box{side: 1}))
+print(describe(Shape.Text{body: "abc"}))
+print(pick("one"))
+print(pick("two"))
+for (i in 0..3) {
+    match (i) {
+        1 => {
+            defer { print("skip") }
+            continue
+        },
+        _ => {}
+    }
+    print("end", i)
+}

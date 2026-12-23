@@ -76,6 +76,18 @@ static void source_hir_scope_leave(SourceContext *ctx,XrHirBodyScope previous) {
             .binding=UINT32_MAX, .value=UINT32_MAX});
     ctx->bodies[ctx->function].typed_scope=previous;
 }
+/* Leave a scope for the code after it. The cleanups that were registered above
+ * FRONTIER run on that exit. */
+static bool source_scope_end(SourceContext *ctx,XrHirBodyScope previous,uint32_t frontier) {
+    SourceFunction *body=&ctx->bodies[ctx->function];
+    if (ctx->diagnostic.status==XR_XIR_OK && !ctx->returned && body->frontier!=frontier) {
+        if (!source_leave(ctx,body->block_count,frontier)) return false;
+        body->typed_scope=previous;body->frontier=frontier;
+        return begin_block(ctx);
+    }
+    source_hir_scope_leave(ctx,previous);body->frontier=frontier;
+    return true;
+}
 static bool source_hir_current_scope(SourceContext *ctx,XrHirBodyScope *output) {
     SourceFunction *function=&ctx->bodies[ctx->function];
     if(!source_hir_scope_root(ctx))return false;

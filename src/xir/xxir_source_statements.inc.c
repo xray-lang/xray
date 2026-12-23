@@ -193,15 +193,7 @@ static bool source_statement_body(SourceContext *ctx, AstNode *node, bool top) {
         for (int i = 0; ok && i < node->as.block.count; ++i)
             ok = statement(ctx, node->as.block.statements[i], false);
         --ctx->depth; --body->lexical_depth; ctx->locals=saved;ctx->scope=scope;
-        if (ok && !ctx->returned && body->frontier != entry) {
-            ok = source_leave(ctx, body->block_count, entry);
-            body->typed_scope = typed_scope;
-            body->frontier = entry;
-            return ok && begin_block(ctx);
-        }
-        body->frontier = entry;
-        source_hir_scope_leave(ctx,typed_scope);
-        return ok;
+        return source_scope_end(ctx, typed_scope, entry) && ok;
     }
     default: return source_fail_syntax(ctx, node, "statement");
     }

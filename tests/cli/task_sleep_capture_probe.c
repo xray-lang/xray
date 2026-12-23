@@ -47,7 +47,7 @@ static void observe_drop(XrtSleepWait *wait) {
 static XR_NORET void observe_fail(XrtExec *exec, XrtManagedStatus status, uint32_t source) {
     CHECK(exec == xrt_exec_current() && injected && retired && status == XRT_MANAGED_REFCOUNT);
     CHECK(source && source <= xrt_standalone_source_map.count);
-    CHECK(xrt_standalone_source_map.locations[source - 1].line == 4);
+    CHECK(xrt_standalone_source_map.locations[source - 1].line == 5);
     fputs("failure observed\n", stdout);
     fflush(stdout);
     xrt_fatal_managed(exec, status, source);

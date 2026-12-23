@@ -50,11 +50,5 @@ static bool source_unsafe_expression(SourceContext *ctx,AstNode *node,
     }
     --ctx->bodies[function].unsafe_depth;--ctx->bodies[function].lexical_depth;--ctx->depth;
     ctx->locals=locals;ctx->scope=scope;
-    if (ok && !ctx->returned && ctx->bodies[function].frontier!=frontier) {
-        ok=source_leave(ctx,ctx->bodies[function].block_count,frontier);
-        ctx->bodies[function].typed_scope=typed;ctx->bodies[function].frontier=frontier;
-        return ok && begin_block(ctx);
-    }
-    source_hir_scope_leave(ctx,typed);ctx->bodies[function].frontier=frontier;
-    return ok;
+    return source_scope_end(ctx,typed,frontier) && ok;
 }

@@ -244,7 +244,7 @@ static bool source_match(SourceContext *ctx, AstNode *node, SourceExpectedType e
     if (!inputs || !jumps) return false;
     SourceFunction *body=&ctx->bodies[ctx->function];
     SourceName *saved=ctx->locals,*scope=ctx->scope; XrXirType result=XR_XIR_UNIT;
-    XrHirBodyScope typed_scope=body->typed_scope;
+    XrHirBodyScope typed_scope=body->typed_scope; uint32_t entry=body->frontier;
     if (!body->block_count && !begin_block(ctx)) return false;
     uint32_t continuing=0;
     for (uint32_t i=0;i<count;++i) {
@@ -272,8 +272,9 @@ static bool source_match(SourceContext *ctx, AstNode *node, SourceExpectedType e
             if (!source_task_result_hint(ctx,prepared->values[i],plan->task_element_context,0) ||
                 !source_plan_complete(ctx,prepared->values[i],&output)) return false;
         } else if (!source_match_body(ctx,arm->body,expected,plan->task_element_context,&output)) return false;
-        if (prepared->flat) source_hir_scope_leave(ctx,typed_scope);
-        else body->typed_scope=typed_scope;
+        if (prepared->flat || body->frontier!=entry) {
+            if (!source_scope_end(ctx,typed_scope,entry)) return false;
+        } else body->typed_scope=typed_scope;
         if (!ctx->returned) {
             if (!continuing) result=output.type;
             else if (result!=output.type) return source_fail(ctx,arm->body,XR_XIR_BAD_TYPE,"match arms need the same admitted type");
