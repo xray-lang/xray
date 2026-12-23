@@ -25,17 +25,17 @@ fn arrayLen(value: TomlValue) -> i64 {
     return toml.length(value)
 }
 
-var basic = toml.parse("name = \"xray\"\nversion = 2\nactive = true")
+var basic = try! toml.parse("name = \"xray\"\nversion = 2\nactive = true")
 print(asString(field(basic, "name")))
 print(asInt(field(basic, "version")))
 print(asBool(field(basic, "active")))
 
-var nested = toml.parse("fruit.name = \"apple\"\nfruit.color = \"red\"")
+var nested = try! toml.parse("fruit.name = \"apple\"\nfruit.color = \"red\"")
 var fruit = field(nested, "fruit")
 print(asString(field(fruit, "name")))
 print(asString(field(fruit, "color")))
 
-var products = toml.parse("[[products]]\nname = \"Hammer\"\n\n[[products]]\nname = \"Nail\"")
+var products = try! toml.parse("[[products]]\nname = \"Hammer\"\n\n[[products]]\nname = \"Nail\"")
 var productList = field(products, "products")
 print(arrayLen(productList))
 print(asString(field(item(productList, 1), "name")))
@@ -63,4 +63,4 @@ toml.tableSet(config, "enabled", toml.boolValue(true))
 var out = toml.stringify(toml.tableValue(config))
 print(out.contains("name = \"xray\""))
 print(out.contains("version = 1"))
-print(asBool(field(toml.parse(out), "enabled")))
+print(asBool(field(try! toml.parse(out), "enabled")))

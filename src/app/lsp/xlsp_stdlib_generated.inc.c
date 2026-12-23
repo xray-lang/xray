@@ -666,10 +666,10 @@ static const XlspSymbolInfo g_xlsp_stdlib_time_symbols[] = {
 
 // toml module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_toml_symbols[] = {
-    {"parse", XLSP_SYM_FUNCTION, "fn(data: string): TomlValue", "", NULL, 0},
+    {"parse", XLSP_SYM_FUNCTION, "fn(data: string) throws(TomlError): TomlValue", "", NULL, 0},
     {"parseReport", XLSP_SYM_FUNCTION, "fn(data: string): TomlParseReport", "", NULL, 0},
     {"stringify", XLSP_SYM_FUNCTION, "fn(value: TomlValue): string", "", NULL, 0},
-    {"parseFile", XLSP_SYM_FUNCTION, "fn(path: Path) throws(IoError): TomlValue", "", NULL, 0},
+    {"parseFile", XLSP_SYM_FUNCTION, "fn(path: Path) throws(IoError | TomlError): TomlValue", "", NULL, 0},
     {"writeFile", XLSP_SYM_FUNCTION, "fn(path: Path, value: TomlValue) throws(IoError): ()", "", NULL, 0},
     {"newTable", XLSP_SYM_FUNCTION, "fn(): TomlTable", "", NULL, 0},
     {"newArray", XLSP_SYM_FUNCTION, "fn(): TomlArray", "", NULL, 0},
@@ -698,9 +698,10 @@ static const XlspSymbolInfo g_xlsp_stdlib_toml_symbols[] = {
     {"TomlTable", XLSP_SYM_CLASS, "type TomlTable", "Class type", NULL, 0},
     {"TomlErrorKind", XLSP_SYM_CLASS, "type TomlErrorKind", "Enum type", NULL, 0},
     {"TomlDiagnostic", XLSP_SYM_CLASS, "type TomlDiagnostic", "Class type", NULL, 0},
+    {"TomlError", XLSP_SYM_CLASS, "type TomlError", "Enum type", NULL, 0},
     {"TomlParseReport", XLSP_SYM_CLASS, "type TomlParseReport", "Class type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_TOML_SYMBOL_COUNT 33
+#define GEN_XLSP_STDLIB_TOML_SYMBOL_COUNT 34
 
 // url module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_url_symbols[] = {

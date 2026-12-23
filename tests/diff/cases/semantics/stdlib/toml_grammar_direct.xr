@@ -1,0 +1,139 @@
+// toml.parse accepts exactly the TOML 1.0 grammar and raises the first
+// mistake. The expected values are those of Python's tomllib; the places are
+// counted by hand, in lines and characters from 1.
+import toml
+import { TomlError, TomlValue } from toml
+
+fn text(value: string) -> string {
+    const bytes = value.bytes()
+    var plain = true
+    var codes = ""
+    for (var i = 0; i < len(bytes); i++) {
+        const code = bytes[i] as i64
+        if (code < 32 || code > 126) { plain = false }
+        codes += (i == 0 ? "" : " ") + hex(code)
+    }
+    return plain ? "'${value}'" : "<${codes}>"
+}
+
+fn hex(code: i64) -> string {
+    const digits = "0123456789abcdef"
+    const low = digits.slice(code % 16, code % 16 + 1)
+    return code < 16 ? low : digits.slice(code / 16, code / 16 + 1) + low
+}
+
+fn dump(value: TomlValue) -> string {
+    match (value) {
+        TomlValue.Bool { value: flag } => { return string(flag) },
+        TomlValue.Int { value: number } => { return string(number) },
+        TomlValue.Float { value: number } => { return string(number.value) },
+        TomlValue.String { value: content } => { return text(content) },
+        TomlValue.DateTime { raw } => { return raw },
+        TomlValue.Array { items } => {
+            var out = "["
+            for (var i = 0; i < len(items); i++) { out += (i == 0 ? "" : ", ") + dump(items[i]) }
+            return out + "]"
+        },
+        TomlValue.Table { keys, values } => {
+            var out = "{"
+            for (var i = 0; i < len(keys); i++) {
+                out += (i == 0 ? "" : ", ") + text(keys[i]) + ": " + dump(values[i])
+            }
+            return out + "}"
+        },
+    }
+}
+
+fn show(document: string) {
+    try {
+        print(dump(toml.parse(document)))
+    } catch (error: TomlError) {
+        match (error) { TomlError.Parse { line, column } => { print("rejected at ${line}:${column}") } }
+    }
+}
+
+// Every escape names one character.
+show("s = \"\\u0041\\u4e2d\\U0001F600\\u0000\\b\\t\\n\\f\\r\\\"\\\\\"")
+show("s = \"\\uD800\"")
+show("s = \"\\U00110000\"")
+show("s = \"\\u12\"")
+show("s = \"\\q\"")
+
+// A mistake is an error, not a partial table.
+show("a = = =")
+show("a = \"open")
+show("a = \"open\u{A}b = 1")
+show("a = 'open")
+show("a = \"\"\"open")
+show("a = 1 b = 2")
+show("\u{E9} = 1")
+show("a = \"\u{E9}\" x")
+show("a")
+show("a =")
+show("[a")
+show("[]")
+show("[a] b")
+show("a = [1 2]")
+show("a = [1, 2")
+show("a = {b = 1")
+show("a = {b = 1,}")
+show("a = {b = 1\u{A}}")
+show("a = [\u{A}  1, # one\u{A}  2,\u{A}]")
+
+// Numbers follow the grammar.
+show("a = 0x1Z")
+show("a = 0b102")
+show("a = 0x")
+show("a = 0123")
+show("a = 1__0")
+show("a = 1_")
+show("a = +0x1")
+show("a = 1.")
+show("a = .5")
+show("a = [0xDEAD_beef, 0o755, 0b1101, 1_000, +17, -0, 9223372036854775807, -9223372036854775808]")
+show("a = [1.5, -0.25, 5e+2, 1E-2, 6_0.0_2, 1e06]")
+
+// A CRLF pair is one line break.
+show("a = 1\u{D}\u{A}b = 2\u{D}\u{A}c = = 3")
+show("s = \"\"\"a\\\u{D}\u{A}  b\"\"\"\u{D}\u{A}c = 4")
+
+// One or two quotes may end a multi-line string.
+show("s = \"\"\"He said \"hi\"\"\"\"")
+show("s = \"\"\"two\"\"\"\"\"")
+show("s = '''it''''")
+show("s = \"\"\"a\"\"\"\"\"\"")
+show("s = \"\"\"one \\\u{A}\u{A}   two\"\"\"")
+show("s = \"\"\"\u{A}first newline removed\"\"\"")
+
+// A value cannot be extended after it is written.
+show("a = {b = 1}\u{A}[a]\u{A}c = 2")
+show("a = {b = 1}\u{A}a.c = 2")
+show("a = {b = 1}\u{A}[a.c]")
+show("a = [1]\u{A}[[a]]")
+show("a = [{b = 1}]\u{A}[[a]]")
+show("a = [{b = 1}]\u{A}[a.c]")
+show("a = 1\u{A}[a]")
+show("a = 1\u{A}a = 2")
+show("a = 1\u{A}a.b = 2")
+show("[a]\u{A}[a]")
+show("[a.b]\u{A}[a]\u{A}b.c = 1")
+show("a.b = 1\u{A}[a]")
+show("[a.b]\u{A}x = 1\u{A}[a]\u{A}y = 2")
+show("[[a]]\u{A}x = 1\u{A}[a.b]\u{A}y = 2\u{A}[[a]]\u{A}x = 3")
+show("a.b.c = 1\u{A}a.b.d = 2\u{A}a.e = 3")
+show("\"a.b\" = 1\u{A}a.b = 2\u{A}'' = 3\u{A}\"\\u0061c\" = 4")
+
+// parseReport records every mistake, keeps the accepted statements and counts
+// a CRLF pair once.
+const report = toml.parseReport("a = 1\r\nb = = 2\r\na = 3\r\n[t]\r\nc = 0x1Z\r\nd = 4")
+print(dump(report.data), report.lines, report.keys)
+for (error in report.errors) { print("${error.line}:${error.column}") }
+print(toml.parseReport("a = 1\r\nb = 2\r\n").lines)
+
+// Every string and key survives a round trip.
+const written = toml.newTable()
+toml.tableSet(written, "quote \" and \\", toml.stringValue("\u{0}\u{1F}\u{7F}\r\n\t\"\\ é"))
+toml.tableSet(written, "", TomlValue.Array { items: [toml.stringValue("a\"")] })
+const document = toml.stringify(toml.tableValue(written))
+print(document)
+show(document)

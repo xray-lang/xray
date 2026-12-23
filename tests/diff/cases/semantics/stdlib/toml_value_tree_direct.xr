@@ -6,7 +6,7 @@ fn verify() {
     const text = "\"a.b\".x = 7\nroot = 9\nmixed = [{ leaf = 11 }, 12,]\n[[rows]]\n[rows.info]\nname = \"first\"\n[[rows]]\n[rows.info]\nname = \"last\""
     const parsed = toml.parseReport(text)
     print(len(parsed.errors) == 0)
-    const next = toml.parse(toml.stringify(parsed.data))
+    const next = try! toml.parse(toml.stringify(parsed.data))
     print(toml.asInt(toml.get(toml.get(next, "a.b")!, "x")!) == 7)
     print(toml.asInt(toml.get(next, "root")!) == 9)
     const mixed = toml.get(next, "mixed")!
@@ -47,7 +47,7 @@ fn verify() {
     print(len(valid.errors) == 0)
     print(toml.stringify(valid.data) == deep + "\n")
 
-    const floats = toml.parse("positive = inf\nnegative = -inf\nmissing = nan")
+    const floats = try! toml.parse("positive = inf\nnegative = -inf\nmissing = nan")
     print(toml.asFloat(toml.get(floats, "positive")!) == math.INF)
     print(toml.asFloat(toml.get(floats, "negative")!) == -math.INF)
     const nan = toml.asFloat(toml.get(floats, "missing")!)!

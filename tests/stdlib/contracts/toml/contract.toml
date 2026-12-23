@@ -19,6 +19,7 @@ intentional_semantic_changes = [
   "the value domain is the typed TomlValue enum rather than a Json projection",
   "parseReport diagnostics are Array<TomlDiagnostic> with a TomlErrorKind enum, not Json objects",
   "recoverable parse failures are reported as structured diagnostics, not string discriminators",
+  "parse raises TomlError at the first mistake; only parseReport recovers and keeps the accepted statements",
 ]
 known_legacy_bugs = [
   "the pre-migration Json diagnostic object carried an unused row:-1 field with no typed kind",

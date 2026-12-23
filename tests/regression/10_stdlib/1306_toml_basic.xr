@@ -28,7 +28,7 @@ fn asBool(value: TomlValue) -> bool {
 @test
 fn test_parse_basic() {
     var data = "name = \"Alice\"\nage = 30\nactive = true"
-    var obj = toml.parse(data)
+    var obj = try! toml.parse(data)
     expectEqual(asString(field(obj, "name")), "Alice")
     expectEqual(asInt(field(obj, "age")), 30)
     expectEqual(asBool(field(obj, "active")), true)
@@ -39,7 +39,7 @@ fn test_parse_basic() {
 @test
 fn test_parse_table() {
     var data = "[server]\nhost = \"localhost\"\nport = 8080"
-    var obj = toml.parse(data)
+    var obj = try! toml.parse(data)
     var server = field(obj, "server")
     expectEqual(asString(field(server, "host")), "localhost")
     expectEqual(asInt(field(server, "port")), 8080)
@@ -50,7 +50,7 @@ fn test_parse_table() {
 @test
 fn test_parse_array() {
     var data = "ports = [80, 443, 8080]"
-    var obj = toml.parse(data)
+    var obj = try! toml.parse(data)
     var ports = field(obj, "ports")
     expectEqual(asInt(item(ports, 0)), 80)
     expectEqual(asInt(item(ports, 2)), 8080)
@@ -61,7 +61,7 @@ fn test_parse_array() {
 @test
 fn test_parse_inline_table() {
     var data = "point = { x = 10, y = 20 }"
-    var obj = toml.parse(data)
+    var obj = try! toml.parse(data)
     expectEqual(asInt(field(field(obj, "point"), "x")), 10)
 }
 
@@ -70,7 +70,7 @@ fn test_parse_inline_table() {
 @test
 fn test_parse_number_formats() {
     var data = "hex = 0xDEADBEEF\noct = 0o755\nbin = 0b11010110"
-    var obj = toml.parse(data)
+    var obj = try! toml.parse(data)
     expectEqual(asInt(field(obj, "hex")), 3735928559)
     expectEqual(asInt(field(obj, "oct")), 493)
     expectEqual(asInt(field(obj, "bin")), 214)
@@ -92,7 +92,7 @@ fn test_stringify() {
 @test
 fn test_parse_nested_table() {
     var data = "[database]\n[database.primary]\nhost = \"db1\"\n[database.replica]\nhost = \"db2\""
-    var obj = toml.parse(data)
+    var obj = try! toml.parse(data)
     var database = field(obj, "database")
     expectEqual(asString(field(field(database, "primary"), "host")), "db1")
     expectEqual(asString(field(field(database, "replica"), "host")), "db2")
