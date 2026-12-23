@@ -1,0 +1,10 @@
+interface Taker {
+    take(xs: move Array<i64>) -> i64
+}
+
+class Reader implements Taker {
+    init() {}
+    take(xs: Array<i64>) -> i64 { return len(xs) }
+}
+
+print(1)

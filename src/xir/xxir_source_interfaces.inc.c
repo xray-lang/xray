@@ -159,12 +159,14 @@ static bool source_interface_method(SourceContext *ctx, SourceName *owner,
         XrParamNode *parameter = method->params[p];
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (!parameter || !parameter->name || !*parameter->name || source_text_same(ctx, NULL, parameter->name, "this") ||
-            !parameter->type || parameter->passing_mode != XR_PARAM_READ || parameter->pattern ||
+            !parameter->type || parameter->pattern ||
+            (parameter->passing_mode != XR_PARAM_READ && parameter->passing_mode != XR_PARAM_MOVE) ||
             parameter->is_rest || parameter->default_value)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "interface method parameter contract is not admitted");
         uint32_t item=0;
         if(!source_parameter_item(ctx,node,parameter,parameter_scope,&item))return false;
         if (!source_type(ctx, parameter->type, &parameters[p].type)) return false;
+        parameters[p].mode=parameter->passing_mode;
         parameters[p].escaping=parameter->type->parameter_escaping;
         if (parameters[p].type == XR_XIR_UNIT)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "interface method parameter must be a value type");

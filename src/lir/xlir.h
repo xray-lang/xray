@@ -205,21 +205,20 @@ enum {
 };
 /* A TASK_AWAIT or TASK_WAIT_RESULT marked LANDED, in a recovered function,
  * lands its failure on one more edge after its ordinary ones, whose target
- * receives the status first. It never consumes its operand. A SCOPE_JOIN
+ * receives the status first. A SCOPE_JOIN
  * never lands: a request that arrives while a group is joined is delivered
  * at the next wait after it. One marked ABANDON cancels the members that still run before it waits. One
  * marked CANCELLED does the same for the cancellation set aside before it,
  * which goes on over the first edge. The second edge, of a group whose members
  * throw, is taken when the group itself had cancelled the member its body
  * waited for: that cancellation ends here and the group's error leaves. */
-enum { XR_LIR_AWAIT_CONSUME = 1, XR_LIR_AWAIT_LANDED = 2, XR_LIR_AWAIT_ABANDON = 4, XR_LIR_AWAIT_CANCELLED = 8 };
+enum { XR_LIR_AWAIT_LANDED = 1, XR_LIR_AWAIT_ABANDON = 2, XR_LIR_AWAIT_CANCELLED = 4 };
 /* TASK_RELEASE bits: only the wait that has just ended ever named the
  * handle, so the delivered value goes with it and its receiver owns it alone. */
 enum { XR_LIR_RELEASE_DELIVERED = 1 };
 /* NULLABLE_UNWRAP bits: the producer proves the value present, so the
  * unwrap is no failure point; the backends still check it. */
 enum { XR_LIR_UNWRAP_PRESENT = 1 };
-enum { XR_LIR_TASK_OWNER_MAX = UINT8_MAX + 1u };
 
 typedef enum XrLirOp {
     XR_LIR_OP_INVALID,

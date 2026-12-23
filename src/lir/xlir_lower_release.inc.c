@@ -11,8 +11,9 @@
  *   release named. A value that a direct form never made owns nothing here.
  */
 
-/* The physical owners that an explicit release ends. Tasks, functions and
- * iterators still follow their own scopes. */
+/* The physical owners that an explicit release ends. A Task handle has no
+ * storage here and ends with its names; functions and iterators still follow
+ * their own scopes. */
 static bool lower_released_type(const Lower *c, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
     return lower_managed_type(c, lower_type(c, type)) && (!node || (node->kind != XR_XIR_TYPE_TASK &&

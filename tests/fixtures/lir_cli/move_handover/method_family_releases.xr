@@ -1,0 +1,63 @@
+class Holder {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) {
+        this.tx = tx
+    }
+}
+
+class Pipe {
+    holder: Holder?
+    rx: Receiver<i64>
+    init() {
+        const (tx, rx) = Channel<i64>(1)
+        this.holder = Holder(tx)
+        this.rx = rx
+    }
+    take() -> Holder {
+        const held = this.holder!
+        this.holder = null
+        return held
+    }
+}
+
+class Sink {
+    init() {}
+    finish(holder: move Holder, items: move Array<i64>) -> i64 {
+        items.push(1)
+        return holder.tx.isClosed() ? 0 : len(items)
+    }
+}
+
+class Loud extends Sink {
+    init() {
+        super()
+    }
+    override finish(holder: move Holder, items: move Array<i64>) -> i64 {
+        items.push(1)
+        items.push(2)
+        return holder.tx.isClosed() ? 0 : 10 * len(items)
+    }
+}
+
+class Louder extends Loud {
+    init() {
+        super()
+    }
+    override finish(holder: move Holder, items: move Array<i64>) -> i64 {
+        var mine = items
+        mine[0] = 7
+        return holder.tx.isClosed() ? 0 : 100 * mine[0]
+    }
+}
+
+fn give(sink: Sink) -> bool {
+    const pipe = Pipe()
+    const holder = pipe.take()
+    var items = [5]
+    print(sink.finish(move holder, move items))
+    return pipe.rx.isClosed()
+}
+
+print(give(Sink()))
+print(give(Loud()))
+print(give(Louder()))

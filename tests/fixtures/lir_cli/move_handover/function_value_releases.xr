@@ -1,0 +1,73 @@
+class Holder {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) {
+        this.tx = tx
+    }
+}
+
+class Pipe {
+    holders: Array<Holder>
+    rx: Receiver<i64>
+    init() {
+        const (tx, rx) = Channel<i64>(1)
+        this.holders = [Holder(tx)]
+        this.rx = rx
+    }
+    take() -> Array<Holder> {
+        const held = this.holders
+        this.holders = []
+        return held
+    }
+}
+
+fn finish(holders: move Array<Holder>) -> i64 {
+    return len(holders)
+}
+
+fn lend(holders: Array<Holder>) -> i64 {
+    return len(holders)
+}
+
+fn given() -> bool {
+    const pipe = Pipe()
+    const f = finish
+    const holders = pipe.take()
+    print(f(move holders))
+    return pipe.rx.isClosed()
+}
+
+fn relayed(f: fn(move Array<Holder>) -> i64) -> bool {
+    const pipe = Pipe()
+    print(f(pipe.take()))
+    return pipe.rx.isClosed()
+}
+
+fn lent() -> bool {
+    const pipe = Pipe()
+    const f = lend
+    const holders = pipe.take()
+    print(f(holders))
+    const open = !pipe.rx.isClosed()
+    print(len(holders))
+    return open
+}
+
+fn oneBranch(give: bool) -> bool {
+    const pipe = Pipe()
+    const f = finish
+    const holders = pipe.take()
+    if (give) {
+        print(f(move holders))
+        return pipe.rx.isClosed()
+    }
+    const open = !pipe.rx.isClosed()
+    print(len(holders))
+    return open
+}
+
+print(given())
+print(relayed(finish))
+print(relayed(fn(holders: move Array<Holder>) -> i64 { return len(holders) + 1 }))
+print(lent())
+print(oneBranch(true))
+print(oneBranch(false))

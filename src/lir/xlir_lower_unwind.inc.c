@@ -151,19 +151,19 @@ static bool lower_unwind_plan(LowerFunction *f) {
     return good;
 }
 
-/* Records the Task owners that block TARGET reads. A Task owner keeps its
- * constructor's own value, so every entry must bring the same one. */
-static bool lower_unwind_tasks(LowerFunction *f, uint32_t target, const XrLirValue *states) {
-    if (!f->unwind.tasks) return true;
+/* Records the Task owners that block TARGET can read: those that every entry
+ * which made one brings alike. Of the others the names held at the entry
+ * alone decide, and no block that all entries reach reads one. */
+static void lower_unwind_tasks(LowerFunction *f, uint32_t target, const XrLirValue *states) {
+    if (!f->unwind.tasks) return;
     for (uint32_t cell = 0; cell < f->cell_count; ++cell) {
         size_t at = (size_t)target * f->cell_count + cell;
         if (!f->live[at] || !lower_task_local(f, target, cell)) continue;
         XrLirValue *known = &f->unwind.tasks[at];
-        if (!states[cell].id || (known->id && known->id != states[cell].id))
-            return lower_error(f->owner, XR_LIR_VERIFY_ERROR, "a cancellation cleanup has two owners of one task"), false;
-        *known = states[cell];
+        if (!states[cell].id || known->id == UINT32_MAX) continue;
+        if (known->id && known->id != states[cell].id) known->id = UINT32_MAX;
+        else *known = states[cell];
     }
-    return true;
 }
 
 /* A block that only a cancellation reaches is built once something enters
@@ -175,11 +175,13 @@ static bool lower_unwind_follow(LowerFunction *f, uint32_t b) {
     const XrLirValue *states = f->cell_count ? &f->states[(size_t)b * f->cell_count] : NULL;
     for (uint32_t e = 0; e < lower_edge_count(f->owner, f->source, term); ++e) {
         uint32_t target = term->targets[e];
-        if (!lower_block_open(f, target) ||
-            (lower_unwind_receives(f, target) && !lower_unwind_tasks(f, target, states))) return false;
+        if (!lower_block_open(f, target)) return false;
+        if (lower_unwind_receives(f, target)) lower_unwind_tasks(f, target, states);
     }
     uint32_t target = lower_unwind_terminator(f, b);
-    return !target || (lower_block_open(f, target - 1) && lower_unwind_tasks(f, target - 1, states));
+    if (!target) return true;
+    lower_unwind_tasks(f, target - 1, states);
+    return lower_block_open(f, target - 1);
 }
 
 /* The tree that the landing of the current operation enters, plus one. The
@@ -205,7 +207,8 @@ static bool lower_unwind_enter(LowerFunction *f, uint32_t target, XrLirBlock fai
     Lower *c = f->owner;
     if (!f->blocks[target].id && f->active_entry.id)
         return lower_error(c, XR_LIR_VERIFY_ERROR, "a cancelled wait enters a cleanup without a body"), false;
-    if (!lower_block_open(f, target) || !lower_unwind_tasks(f, target, f->current)) return false;
+    if (!lower_block_open(f, target)) return false;
+    lower_unwind_tasks(f, target, f->current);
     uint32_t length = c->module->functions[f->function.id - 1].blocks[f->blocks[target].id - 1].parameter_count;
     XrLirValue *arguments = lower_alloc(c, length, sizeof(*arguments));
     if (!arguments) return false;

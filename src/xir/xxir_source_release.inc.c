@@ -174,6 +174,11 @@ static bool source_release_takes(const SourceReleases *r, const XrXirInstruction
             function->parameters[callee] : r->body->recipes[callee - r->parameters].instruction.type);
         return signature && argument < signature->parameter_count && signature->parameters[argument].mode == XR_PARAM_MOVE;
     }
+    if (op->op == XR_XIR_CALL_REQUIREMENT) {
+        const XrXirTypeNode *signature = argument ? xr_xir_callable_signature(&ctx->types,
+            ctx->types.interfaces->declarations[op->targets[0]].methods[op->targets[1]].signature) : NULL;
+        return signature && signature->parameters[argument - 1].mode == XR_PARAM_MOVE;
+    }
     if (op->op != XR_XIR_CALL && op->op != XR_XIR_INVOKE && !xr_xir_op_is_spawn(op->op)) return false;
     uint32_t prefix = xr_xir_op_is_scoped_spawn(op->op) ? 1u : 0u;
     const XrXirFunction *callee = &ctx->functions[op->immediate];
@@ -263,24 +268,24 @@ static bool source_release_within(const SourceReleases *r, uint32_t recipe, cons
         source_release_in_statement(r, here->lexical_parent_statement, value->end);
 }
 
-/* The type of what one owner ends. Tasks, functions and iterators follow
- * scopes of their own, and an error follows its handler. */
+/* The type of what one owner ends. Functions and iterators follow scopes of
+ * their own, and an error follows its handler. */
 static XrXirOwnerKind source_release_kind(const SourceReleases *r, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(&r->ctx->types, type);
     if (type == XR_XIR_UNIT || type == XR_XIR_BUFFER_STORAGE || type == XR_XIR_ERROR ||
-        (node && (node->kind == XR_XIR_TYPE_CELL || node->kind == XR_XIR_TYPE_TASK || node->kind == XR_XIR_TYPE_CALLABLE ||
+        (node && (node->kind == XR_XIR_TYPE_CELL || node->kind == XR_XIR_TYPE_CALLABLE ||
             node->kind == XR_XIR_TYPE_ITERATOR || node->kind == XR_XIR_TYPE_UNION))) return XR_XIR_OWNER_NONE;
     XrXirOwnerKind kind = source_owner_kind(r->ctx, type);
     return kind == XR_XIR_OWNER_STORAGE || kind == XR_XIR_OWNER_IDENTITY ? kind : XR_XIR_OWNER_NONE;
 }
 
-/* A literal is part of the program. */
+/* A literal is part of the program, and its join ends a task group. */
 static bool source_release_defines(const SourceReleases *r, uint32_t recipe) {
     XrXirOp op = r->body->recipes[recipe].instruction.op;
     /* The value of a checked call arrives with the marker of its normal edge. */
     return !source_recipe_roles[op].edges && xr_xir_place_op_kind(op) == XR_XIR_PLACE_NONE &&
         op != XR_XIR_CONST_STRING && op != XR_XIR_INVOKE_ERROR && op != XR_XIR_ERROR_NARROW && op != XR_XIR_ERROR_ERASE &&
-        op != XR_XIR_LOCAL_UNINIT;
+        op != XR_XIR_LOCAL_UNINIT && op != XR_XIR_SCOPE_BEGIN;
 }
 
 static void source_release_add(SourceReleases *r, SourceOwner value, XrXirOwnerKind kind) {

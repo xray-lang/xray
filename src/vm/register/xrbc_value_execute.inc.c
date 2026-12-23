@@ -2636,15 +2636,47 @@ static XrRbcStatus rbc_typed_timeout_write(const XrRbcModule *module,XrRbcStack 
     return XR_RBC_OK;
 }
 
-static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrRbcStack *stack,
-    uint32_t index, size_t pc, uint32_t source) {
+/* A plain call opens no activation. The first word of the callee that needs
+ * one does, which can be an await as well as a value access. */
+static XR_AINLINE XrRbcStatus rbc_values_current(const XrRbcModule *module, XrRbcStack *stack, uint32_t source,
+    RbcValueActivation **output) {
     RbcValueActivation *activation=stack->values ? stack->values->top : NULL;
     if ((!activation || activation->depth!=stack->depth) && stack->depth) {
         XrRbcStatus status = xr_rbc_values_begin(module,stack,(uint32_t)stack->frames[stack->depth - 1].function,source);
         if (status!=XR_RBC_OK) return status;
         activation=stack->values ? stack->values->top : NULL;
     }
-    if (!activation || activation->depth!=stack->depth || index>=activation->code->access_count) return XR_RBC_INVALID;
+    *output = activation;
+    return activation && activation->depth==stack->depth ? XR_RBC_OK : XR_RBC_INVALID;
+}
+
+/* Keeps the owned result of a finished task for the value access behind the
+ * await. OWNED says that the caller already has a reference to give. */
+static XR_NOINLINE XrRbcStatus rbc_values_receive(const XrRbcModule *module, XrRbcStack *stack, XrtTaskResult value,
+    uint8_t task_kind, bool owned, uint32_t source) {
+    XrtTaskResultKind expected = task_kind == XR_RBC_TASK_BYTES ? XRT_TASK_NULLABLE_ARRAY_U8 :
+        task_kind == XR_RBC_TASK_STRING ? XRT_TASK_STRING : XRT_TASK_ARRAY_I64;
+    RbcValueActivation *activation = NULL;
+    XrRbcStatus status = rbc_values_current(module,stack,source,&activation);
+    if (status == XR_RBC_OK && (activation->awaited_owner || activation->awaited_kind != XRT_TASK_VALUE ||
+        value.kind != expected || (!value.managed && expected != XRT_TASK_NULLABLE_ARRAY_U8))) status = XR_RBC_INVALID;
+    if (status != XR_RBC_OK) {
+        if (owned && xrt_task_managed_kind(value.kind)) xrt_managed_drop(value.managed);
+        return status;
+    }
+    if (!owned && value.managed && !xrt_managed_retain(value.managed))
+        xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
+    activation->awaited_owner = value.managed;
+    activation->awaited_kind = value.kind;
+    return XR_RBC_OK;
+}
+
+static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrRbcStack *stack,
+    uint32_t index, size_t pc, uint32_t source) {
+    RbcValueActivation *activation = NULL;
+    XrRbcStatus opened = rbc_values_current(module,stack,source,&activation);
+    if (opened != XR_RBC_OK) return opened;
+    if (index>=activation->code->access_count) return XR_RBC_INVALID;
     XrRbcValueAccess access=activation->code->accesses[index];
     if (!source && activation->code->strict_utf8 && activation->invoke_error && stack->depth > 1) {
         const XrRbcFrame *caller = &stack->frames[stack->depth - 2];
@@ -2796,7 +2828,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         RbcTaskGroup *group = NULL;
         if (!rbc_spawn_group(stack,function,pc,&group)) return XR_RBC_INVALID;
         XrtTaskHandle task=0;
-        XrtManagedStatus status = rbc_reserve_task_owners(stack,function,pc);
+        XrtManagedStatus status = rbc_reserve_frame_task(stack);
         if (status == XRT_MANAGED_OK)
             status = rbc_submit_owned_task(stack, activation, access, source, group ? group->handle : NULL, &task);
         if (status == XRT_MANAGED_OK)

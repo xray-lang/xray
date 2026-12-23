@@ -162,14 +162,13 @@ XR_FUNC void xr_rbc_owned_json_drop(XrRbcOwnedJson **owned) {
     xr_free(value);
 }
 
+enum { RBC_FRAME_TASK_INLINE = 2 };
 
 typedef struct {
     XrRbcExecution *task_owner;
     XrtScheduler *scheduler;
     XrtTaskHandle task_wait, timeout_wait;
-    XrtTaskLocalOwners task_owners;
-    XrtTaskHandle inline_task_owners[XRT_TASK_LOCAL_OWNER_INLINE];
-    RbcFrameTask inline_frame_tasks[XRT_TASK_LOCAL_OWNER_INLINE];
+    RbcFrameTask inline_frame_tasks[RBC_FRAME_TASK_INLINE];
     RbcFrameTask *frame_tasks;
     size_t frame_task_count, frame_task_capacity;
     uint32_t task_wait_source;
@@ -302,7 +301,7 @@ static RbcFrameTask *rbc_frame_tasks(XrRbcStack *stack) {
 
 static XrtManagedStatus rbc_reserve_frame_task(XrRbcStack *stack) {
     size_t count = stack->frame_task_count;
-    if (count < XRT_TASK_LOCAL_OWNER_INLINE || count < stack->frame_task_capacity) return XRT_MANAGED_OK;
+    if (count < RBC_FRAME_TASK_INLINE || count < stack->frame_task_capacity) return XRT_MANAGED_OK;
     void *storage = stack->frame_tasks;
     if (count == SIZE_MAX || !xr_rbc_grow(&storage, &stack->frame_task_capacity, count + 1, sizeof(RbcFrameTask)))
         return XRT_MANAGED_OOM;
@@ -312,7 +311,7 @@ static XrtManagedStatus rbc_reserve_frame_task(XrRbcStack *stack) {
 }
 
 static void rbc_record_frame_task(XrRbcStack *stack, const XrRbcValueCode *code, uint32_t slot, XrtTaskHandle handle) {
-    XR_DCHECK(handle && (stack->frame_task_count < XRT_TASK_LOCAL_OWNER_INLINE ||
+    XR_DCHECK(handle && (stack->frame_task_count < RBC_FRAME_TASK_INLINE ||
         stack->frame_task_count < stack->frame_task_capacity), "a Task producer reserved its owner before acquiring it");
     rbc_frame_tasks(stack)[stack->frame_task_count++] = (RbcFrameTask){handle, code, stack->depth, slot};
 }
@@ -351,7 +350,8 @@ static XR_NOINLINE void rbc_drop_frame_task_row(XrtScheduler *scheduler, const R
         }
     }
     /* Plain scalar code allocates its Task registers in value order. */
-    xrt_sched_local_owners_drop(scheduler, (XrtTaskLocalOwners){slots, XR_RBC_REGISTER_COUNT_MAX, false});
+    for (size_t r = 0; r < XR_RBC_REGISTER_COUNT_MAX; ++r)
+        if (slots[r]) rbc_unwind_task(scheduler, slots[r]);
 }
 
 static void rbc_drop_frame_tasks_after(XrRbcStack *stack, size_t depth) {
@@ -510,13 +510,11 @@ static bool xr_rbc_typed_container_function_valid(const XrRbcModule *module,cons
 }
 
 static bool rbc_immediate_spawn(const XrRbcModule *module, const XrRbcFunction *function,
-    size_t pc, uint32_t slot, bool scoped) {
+    size_t pc, uint32_t slot) {
     if (!pc) return false;
     uint32_t prior = function->code[pc - 1];
     XrRbcOp spawn = xr_rbc_word_op(prior);
-    if (spawn == XR_RBC_TASK_SPAWN || spawn == XR_RBC_TASK_SPAWN_MAIN || spawn == XR_RBC_TASK_SPAWN_PINNED ||
-        (!scoped && (spawn == XR_RBC_TASK_SPAWN_BACKGROUND || spawn == XR_RBC_TASK_SPAWN_MAIN_BACKGROUND ||
-            spawn == XR_RBC_TASK_SPAWN_PINNED_BACKGROUND)))
+    if (spawn == XR_RBC_TASK_SPAWN || spawn == XR_RBC_TASK_SPAWN_MAIN || spawn == XR_RBC_TASK_SPAWN_PINNED)
         return ((prior >> 8) & 255u) == slot;
     if (spawn != XR_RBC_VALUE_ACCESS) return false;
     const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)(function - module->functions));
@@ -524,7 +522,7 @@ static bool rbc_immediate_spawn(const XrRbcModule *module, const XrRbcFunction *
     if (!code || site >= code->access_count || !code->accesses) return false;
     XrRbcValueAccess access = code->accesses[site];
     return access.operation == XR_RBC_VALUE_TASK_OWNER_SPAWN &&
-        !(access.window & (scoped ? XR_RBC_SPAWN_BACKGROUND : XR_RBC_SPAWN_THREAD)) &&
+        !(access.window & XR_RBC_SPAWN_BACKGROUND) &&
         rbc_value_id(code, access.result) && code->locations[access.result].kind == XR_RBC_VALUE_REGISTER &&
         code->locations[access.result].index == slot;
 }
@@ -713,7 +711,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         if (op == XR_RBC_SCOPE_JOIN) return b <= (function->may_cancel ? XR_RBC_EXIT_CANCELLED : XR_RBC_EXIT_EARLY);
         /* A scope member is never spelled background. */
         return b < registers && xr_rbc_task_kind(rbc_register_kind(function, b)) &&
-            rbc_immediate_spawn(module, function, pc, b, true);
+            rbc_immediate_spawn(module, function, pc, b);
     case XR_RBC_TASK_SPAWN: case XR_RBC_TASK_SPAWN_MAIN:
     case XR_RBC_TASK_SPAWN_BACKGROUND: case XR_RBC_TASK_SPAWN_MAIN_BACKGROUND:
     case XR_RBC_TASK_SPAWN_PINNED: case XR_RBC_TASK_SPAWN_PINNED_BACKGROUND: {
@@ -738,7 +736,8 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
             return false;
         for (uint32_t p = 0; p < count; ++p) {
             if (signature && (signature->parameters[p].value.kind != XR_RBC_CALLABLE_SCALAR ||
-                signature->parameters[p].value.type != XR_POD_I64 || signature->parameters[p].mode))
+                (signature->parameters[p].value.type != XR_POD_I64 && signature->parameters[p].value.type != XR_POD_BOOL) ||
+                signature->parameters[p].mode))
                 return false;
             if (rbc_register_kind(worker, p) != XR_RBC_BITS ||
                 function->register_kinds[registers - count + p] != XR_RBC_CALL_WINDOW) return false;
@@ -747,14 +746,6 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     }
     case XR_RBC_TASK_AWAIT:
         if (a >= registers || b >= registers || !function->register_kinds) return false;
-        if (xr_rbc_consuming_await(c)) {
-            if (remaining <= 1) return false;
-            if (c == XR_RBC_AWAIT_OWNED_UNIT) return !a && function->register_kinds[b] == XR_RBC_TASK_UNIT;
-            if (c == XR_RBC_AWAIT_OWNED_BYTES) return !a && function->register_kinds[b] == XR_RBC_TASK_BYTES &&
-                xr_rbc_module_code_owner(module);
-            return (function->register_kinds[b] == XR_RBC_TASK_I64 || function->register_kinds[b] == XR_RBC_TASK_BOOL) &&
-                (function->register_kinds[a] == XR_RBC_BITS || function->register_kinds[a] == XR_RBC_CALL_WINDOW);
-        }
         if (c == XR_RBC_AWAIT_COMPLETION) {
             if (a || !xr_rbc_task_kind(function->register_kinds[b])) return false;
         } else if (function->register_kinds[b] == XR_RBC_TASK_UNIT) {
@@ -765,11 +756,6 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         } else if ((function->register_kinds[b] != XR_RBC_TASK_I64 && function->register_kinds[b] != XR_RBC_TASK_BOOL) || c ||
             (function->register_kinds[a] != XR_RBC_BITS && function->register_kinds[a] != XR_RBC_CALL_WINDOW)) return false;
         break;
-    case XR_RBC_TASK_TRACK:
-        return remaining > 1 && a < registers && !c &&
-            (rbc_register_kind(function,a) == XR_RBC_TASK_UNIT || rbc_register_kind(function,a) == XR_RBC_TASK_I64 ||
-                rbc_register_kind(function,a) == XR_RBC_TASK_BYTES || rbc_register_kind(function,a) == XR_RBC_TASK_BOOL) &&
-            rbc_immediate_spawn(module, function, pc, a, false);
     case XR_RBC_THREAD_JOIN:
         /* As TASK_AWAIT, but the caller blocks instead of suspending. */
         if (a >= registers || b >= registers || !function->register_kinds) return false;
@@ -1011,37 +997,10 @@ static XrRbcRegister *xr_rbc_cell(XrRbcStack *stack, const XrRbcModule *module,
 #include "xrbc_aggregate_execute.inc.c"
 #include "xrbc_aggregate_call.inc.c"
 #include "xrbc_owned_function.inc.c"
-static XrtManagedStatus rbc_reserve_task_owners(XrRbcStack *stack, const XrRbcFunction *function, size_t pc) {
-    XrtManagedStatus status = rbc_reserve_frame_task(stack);
-    if (status != XRT_MANAGED_OK) return status;
-    if (pc >= function->code_count || xr_rbc_word_op(function->code[pc]) != XR_RBC_TASK_TRACK)
-        return XRT_MANAGED_OK;
-    uint32_t count = stack->entries[stack->frames[stack->depth - 1].function].task_owner_slots;
-    if (count <= stack->task_owners.count) return XRT_MANAGED_OK;
-    for (uint32_t slot = 0; slot < stack->task_owners.count; ++slot)
-        if (stack->task_owners.slots[slot]) return XRT_MANAGED_ARGUMENT;
-    XrtTaskHandle *slots = stack->inline_task_owners;
-    if (count > sizeof(stack->inline_task_owners) / sizeof(*slots)) {
-        slots = xr_calloc(count, sizeof(*slots));
-        if (!slots) return XRT_MANAGED_OOM;
-    }
-    if (stack->task_owners.slots != stack->inline_task_owners) xr_free(stack->task_owners.slots);
-    stack->task_owners = (XrtTaskLocalOwners){slots, count, false};
-    return XRT_MANAGED_OK;
-}
-
-static uint32_t rbc_tracked_task_slot(const XrRbcStack *stack, XrtTaskHandle task) {
-    if (task)
-        for (uint32_t slot = 0; slot < stack->task_owners.count; ++slot)
-            if (stack->task_owners.slots[slot] == task) return slot;
-    return XRT_TASK_LOCAL_OWNER_MAX;
-}
-
 static void rbc_drop_waits(XrRbcStack *stack) {
     xrt_native_channel_i64_wait_drop(&stack->channel_wait);
     xrt_native_channel_i64_select_drop(&stack->selection);
     xrt_native_sleep_drop(&stack->sleep);
-    xrt_sched_local_owners_drop(stack->scheduler, stack->task_owners);
     xrt_native_wait_drop(&stack->native_wait);
     if (stack->timeout_wait) {
         (void)xrt_sched_unwind_release(stack->scheduler,stack->timeout_wait);
@@ -1699,6 +1658,12 @@ static XrtManagedStatus rbc_argument_readonly(void *context, XrtPlaceAction acti
     return action==XRT_PLACE_BORROW || action==XRT_PLACE_COPY_FROM ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
 }
 
+/* The one owner of a moved argument leaves for the body that adopts it. */
+static XrtManagedStatus rbc_argument_moved(void *context, XrtPlaceAction action) {
+    (void)context; (void)action;
+    return XRT_MANAGED_OK;
+}
+
 static bool xr_rbc_begin(XrRbcExecution *execution) {
     execution->pending->status = xr_rbc_values_begin(execution->module, &execution->stack,
         (uint32_t)execution->stack.frames[0].function, 0);
@@ -1790,12 +1755,9 @@ typedef struct RbcRootResume {
 static void rbc_root_dispatch(void *context) {
     RbcRootResume *resume = context;
     XrRbcExecution *execution = resume->execution;
-    bool owned_wait = rbc_tracked_task_slot(&execution->stack,execution->stack.task_wait) < XRT_TASK_LOCAL_OWNER_MAX;
     if (execution->stack.guarded_wait) execution->stack.guarded_dependency = resume->dependency;
-    else if ((execution->stack.task_wait == XRT_TASK_YIELD || owned_wait) &&
-        resume->dependency.kind == XRT_TASK_CANCELLED)
+    else if (execution->stack.task_wait == XRT_TASK_YIELD && resume->dependency.kind == XRT_TASK_CANCELLED)
         if (rbc_deliver_cancel_landed(execution,resume->dependency,execution->stack.task_wait_source)) return;
-    if (owned_wait) execution->stack.resuming_wait = true;
     xr_rbc_dispatch_task(execution);
 }
 
@@ -2909,13 +2871,21 @@ static XrtManagedStatus rbc_capture_arguments(XrRbcStack *stack, RbcValueActivat
                 (kind == XRT_VALUE_CLASS &&
                  (net_storage ? net_storage != xrt_class_net_backing_storage(header) : !xrt_class_shared_backing(header))) ||
                 (xrt_value_kind_is_atomic(kind) && !xrt_native_atomic_matches(header, kind)))) status = XRT_MANAGED_ARGUMENT;
-            if (status == XRT_MANAGED_OK && !xrt_managed_retain((XrtManagedHeader *)header)) status = XRT_MANAGED_REFCOUNT;
+            const bool moved = rbc_value_adopted_formal(worker, p);
+            arg->place = (XrtExternalOwner){.owner=&arg->owner, .busy=&arg->busy,
+                .preflight=moved ? rbc_argument_moved : rbc_argument_readonly};
+            if (status == XRT_MANAGED_OK && moved) {
+                status = rbc_value_place(rbc_value_origin(activation, values[p]), 0, &place);
+                if (status == XRT_MANAGED_OK) status = xrt_place_move_replace(
+                    (XrtPlace){.external=&arg->place, .nulls=XRT_PLACE_NULLABLE}, place, NULL);
+            } else if (status == XRT_MANAGED_OK) {
+                if (xrt_managed_retain((XrtManagedHeader *)header)) arg->owner = (XrtManagedHeader *)header;
+                else status = XRT_MANAGED_REFCOUNT;
+            }
             if (status != XRT_MANAGED_OK) {
                 rbc_task_args_drop(args);
                 return status;
             }
-            arg->owner = (XrtManagedHeader *)header;
-            arg->place = (XrtExternalOwner){.owner=&arg->owner, .busy=&arg->busy, .preflight=rbc_argument_readonly};
         } else {
             arg->bits = rbc_value_register(stack, activation, values[p])->bits;
             if (rbc_value_boolean(activation->code, values[p]) && arg->bits > 1u) {
@@ -2969,7 +2939,6 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivat
 
 static void xr_rbc_stack_free(XrRbcStack *stack) {
     rbc_drop_waits(stack);
-    if (stack->task_owners.slots != stack->inline_task_owners) xr_free(stack->task_owners.slots);
     while (stack->group) rbc_scope_pop(stack);
     rbc_value_unwind_guarded_calls(stack);
     rbc_drop_frame_tasks_after(stack, 0);

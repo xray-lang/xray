@@ -34,7 +34,7 @@ typedef struct XrLirFunctionSpec {
     const XrLirFunctionCallableParameter *callable_parameters;
     uint32_t callable_parameter_count;
     /* Sorted String, Array or Map formals whose caller transfers one owned
-     * reference. A direct CALL retires those operands; the body adopts each. */
+     * reference. A call retires those operands; the body adopts each. */
     const uint32_t *consumed_parameters;
     uint32_t consumed_parameter_count;
     XrLirType error;

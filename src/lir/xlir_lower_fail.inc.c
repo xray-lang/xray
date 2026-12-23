@@ -133,42 +133,6 @@ static bool lower_fail_owners(LowerFunction *f, XrLirBlock entry, uint32_t error
     return true;
 }
 
-/* Releases into FAILURE the temporary Task owners of block B that the point
- * at source instruction LIMIT holds: each was made before it in the block
- * for one use, a push or an await, and is released after that use, so only
- * one at or after the point is still held. */
-static bool lower_fail_task_temporaries(LowerFunction *f, uint32_t b, uint32_t limit, XrLirBlock failure,
-    XrLirSource source) {
-    if (!f->task_lifetimes) return true;
-    const XrXirBlock *block = &f->source->blocks[b];
-    /* Earlier private awaits may have suspended while other owners
-     * remained live. Retire those still awaiting a final observation. */
-    uint32_t first = f->task_await_ends ? f->task_predecessors[b].temporary_start : 0;
-    for (uint32_t n = first; n && n <= f->next[b]; ++n) {
-        const XrXirBlock *prior = &f->source->blocks[f->order[n - 1]];
-        for (uint32_t def = prior->first; def < prior->first + prior->count; ++def) {
-            if (f->task_lifetimes[def] != LOWER_TASK_TEMPORARY || f->task_await_ends[def] <= f->next[b]) continue;
-            XrLirValue task = f->values[f->source->parameter_count + def];
-            XrLirInstruction release = {.op=XR_LIR_TASK_UNWIND_RELEASE,.type=XR_LIR_UNIT,.source=source,
-                .operands=&task,.operand_count=1};
-            if (!lower_build(f->owner, xr_lir_emit_effect(f->owner->module, failure, &release))) return false;
-        }
-    }
-    uint32_t end = block->first + block->count;
-    for (uint32_t def = block->first; def < limit && def < end; ++def) {
-        if (f->task_lifetimes[def] != LOWER_TASK_TEMPORARY) continue;
-        bool released = false;
-        for (uint32_t i = def + 1; i < limit && !released; ++i) released = f->array_task_release[i] == def + 1;
-        if (released) continue;
-        XrLirValue task = f->values[f->source->parameter_count + def];
-        if (!task.id) continue;
-        XrLirInstruction release = {.op=XR_LIR_TASK_UNWIND_RELEASE,.type=XR_LIR_UNIT,.source=source,
-            .operands=&task,.operand_count=1};
-        if (!lower_build(f->owner, xr_lir_emit_effect(f->owner->module, failure, &release))) return false;
-    }
-    return true;
-}
-
 static bool lower_fail_terminator_cells(LowerFunction *, uint32_t, XrLirBlock, uint32_t);
 static bool lower_edge_owners(LowerFunction *, XrLirBlock, XrLirInstruction *);
 
@@ -207,9 +171,7 @@ static bool lower_fail_landing(LowerFunction *f, uint32_t b, XrLirBlock failure,
         drop.operands = &retired;
         good = good && lower_build(c, xr_lir_emit_effect(c->module, failure, &drop));
     }
-    uint32_t held = tree && f->task_predecessors ? f->task_predecessors[tree - 1].incoming : 0;
-    good = good && lower_task_releases(f, b, c->instruction, failure, XR_LIR_TASK_UNWIND_RELEASE, source, 0, held) &&
-        lower_fail_task_temporaries(f, b, c->instruction, failure, source) &&
+    good = good && lower_task_releases(f, failure, XR_LIR_TASK_UNWIND_RELEASE, tree ? lower_task_kept(f, tree - 1) : 0) &&
         lower_lexical_unwind_to(f, failure, f->lexical.current,
             tree && f->lexical.count ? f->lexical.incoming[tree - 1] : 0) &&
         lower_build(c, xr_lir_set_terminator(c->module, failure, &leave));

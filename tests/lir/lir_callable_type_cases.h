@@ -22,18 +22,31 @@ static void callable_type_owners(void) {
     CHECK(restricted != ordinary);
     CHECK(xr_lir_callable_accepts(source, ordinary, restricted));
     CHECK(!xr_lir_callable_accepts(source, restricted, ordinary));
-    for (unsigned n = 0; n < 4; ++n) {
+    for (unsigned n = 0; n < 3; ++n) {
         XrLirCallableParameter changed = parameter;
         XrLirCallableType wrong = shape;
         wrong.parameters = &changed;
         if (n == 0) changed.type = XR_LIR_U64;
-        if (n == 1) changed.mode = XR_PARAM_MOVE;
-        if (n == 2) wrong.result = XR_LIR_U64;
-        if (n == 3) wrong.flags |= XR_LIR_CALLABLE_C_ABI;
+        if (n == 1) wrong.result = XR_LIR_U64;
+        if (n == 2) wrong.flags |= XR_LIR_CALLABLE_C_ABI;
         XrLirType different = 0;
         OK(xr_lir_callable_type(source, &wrong, &different));
         CHECK(!xr_lir_callable_accepts(source, ordinary, different));
     }
+    /* Only a type that owns a block has an owner to hand over, and taking it
+     * is a different contract from reading it. */
+    XrLirCallableParameter handed = {.type=XR_LIR_I64, .mode=XR_PARAM_MOVE};
+    XrLirCallableType handing = {.parameters=&handed, .parameter_count=1, .result=XR_LIR_I64};
+    XrLirType moved = 0, read = 0;
+    XrLirModule *refused = NULL;
+    OK(xr_lir_module_create(NULL, &refused));
+    CHECK(xr_lir_callable_type(refused, &handing, &moved) == XR_LIR_INVALID_ARGUMENT && !moved);
+    xr_lir_module_destroy(refused);
+    handed.type = XR_LIR_STRING;
+    OK(xr_lir_callable_type(source, &handing, &moved));
+    handed.mode = XR_PARAM_READ;
+    OK(xr_lir_callable_type(source, &handing, &read));
+    CHECK(!xr_lir_callable_accepts(source, read, moved) && !xr_lir_callable_accepts(source, moved, read));
     shape.flags = 0;
     parameter.type = ordinary;
     parameter.escaping = true;
@@ -237,8 +250,12 @@ static void nullable_array_callable_shapes(void) {
         } else {
             parameter.mode = attempt == 2 ? XR_PARAM_MOVE : XR_PARAM_REF;
         }
-        XrLirType rejected = 0;
-        CHECK(xr_lir_callable_type(module, &signature, &rejected) == XR_LIR_INVALID_ARGUMENT && !rejected);
+        XrLirType changed = 0;
+        XrLirStatus status = xr_lir_callable_type(module, &signature, &changed);
+        if (attempt == 2) {
+            OK(status);
+            CHECK(!xr_lir_callable_accepts(module, read, changed));
+        } else CHECK(status == XR_LIR_INVALID_ARGUMENT && !changed);
         xr_lir_module_destroy(module);
     }
 }
@@ -252,7 +269,7 @@ static void callable_parameter_contracts(void) {
     XrLirType parameters[] = {XR_LIR_I64, callable, callable};
     XrLirFunctionCallableParameter rows[] = {
         {.parameter=1, .contract={.type=callable, .escaping=true}},
-        {.parameter=2, .contract={.type=callable, .mode=XR_PARAM_MOVE, .escaping=true}}
+        {.parameter=2, .contract={.type=callable, .escaping=true}}
     };
     XrLirFunctionSpec spec = {.name="receiver", .name_length=8, .parameters=parameters,
         .parameter_count=3, .result=XR_LIR_UNIT, .callable_parameters=rows, .callable_parameter_count=2};
@@ -267,7 +284,7 @@ static void callable_parameter_contracts(void) {
     OK(xr_lir_module_finish(module, NULL));
     XrLirFunctionData *data = &module->functions[0];
     XrLirFunctionCallableParameter *owned = data->callable_parameters;
-    for (unsigned mutation = 0; mutation < 8; ++mutation) {
+    for (unsigned mutation = 0; mutation < 9; ++mutation) {
         XrLirFunctionCallableParameter saved = owned[0];
         if (mutation == 0) owned[0].parameter = 0;
         if (mutation == 1) owned[0].contract.type = XR_LIR_I64;
@@ -277,6 +294,7 @@ static void callable_parameter_contracts(void) {
         if (mutation == 5) data->callable_parameters = NULL;
         if (mutation == 6) data->callable_parameter_count = 0;
         if (mutation == 7) owned[0].contract.mode = XR_PARAM_REF;
+        if (mutation == 8) owned[0].contract.mode = XR_PARAM_MOVE;
         CHECK(xr_lir_verify(module, NULL) != XR_LIR_OK);
         owned[0] = saved;
         data->callable_parameters = owned;
@@ -296,7 +314,7 @@ static void callable_parameter_contracts(void) {
         CHECK(view.callable_parameters[0].parameter == 1 && view.callable_parameters[0].contract.escaping &&
             view.callable_parameters[0].contract.type == callable && view.callable_parameters[0].contract.mode == XR_PARAM_READ);
         CHECK(view.callable_parameters[1].parameter == 2 && view.callable_parameters[1].contract.escaping &&
-            view.callable_parameters[1].contract.type == callable && view.callable_parameters[1].contract.mode == XR_PARAM_MOVE);
+            view.callable_parameters[1].contract.type == callable && view.callable_parameters[1].contract.mode == XR_PARAM_READ);
         xr_lir_module_destroy(copies[i]);
     }
     puts("callable formal contracts own exact rows across transforms and producer retirement");

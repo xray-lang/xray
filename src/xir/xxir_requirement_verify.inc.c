@@ -190,7 +190,7 @@ static XrXirStatus requirement_shape(const XrXirFunction *function,
     }
     if (status == XR_XIR_OK) status = xr_xir_compile_type_substitution_matches(remaining, module->types, arguments, total, signature->result, op->type);
     for (uint32_t a = 0; a < signature->parameter_count && status == XR_XIR_OK; ++a) {
-        if (signature->parameters[a].mode) return XR_XIR_BAD_TYPE;
+        if (signature->parameters[a].mode == XR_PARAM_REF) return XR_XIR_BAD_TYPE;
         XrXirType actual = xr_xir_operand_type(function, function->operands[op->args[0] + a + 1]);
         status = xr_xir_compile_type_substitution_matches(remaining, module->types, arguments, total, signature->parameters[a].type, actual);
         if (status==XR_XIR_BAD_TYPE)

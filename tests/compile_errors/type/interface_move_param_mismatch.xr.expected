@@ -1,0 +1,2 @@
+--> 7:5 E0367
+Class 'Reader' method 'take' does not match signature required by interface 'Taker': expected 'fn(move Array<i64>) -> i64', found 'fn(Array<i64>) -> i64'

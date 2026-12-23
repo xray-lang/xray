@@ -177,12 +177,8 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
     } else if (v->op == XR_LIR_TASK_RELEASE) {
         lir_print_text(p, v->bits ? " delivered " : " ");
         lir_print_value(p, v->operands[0]);
-    } else if (v->op == XR_LIR_TASK_TRACK) {
-        lir_print_format(p, " slot %" PRIu64 " ", v->bits);
-        lir_print_value(p, v->operands[0]);
     } else if (v->op == XR_LIR_TASK_WAIT_RESULT || v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_SCOPE_JOIN) {
-        lir_print_text(p, v->op == XR_LIR_TASK_AWAIT && v->bits == XR_LIR_AWAIT_CONSUME ? " consume " :
-            v->bits & XR_LIR_AWAIT_ABANDON ? " abandon " : v->bits & XR_LIR_AWAIT_CANCELLED ? " cancelled " : " ");
+        lir_print_text(p, v->bits & XR_LIR_AWAIT_ABANDON ? " abandon " : v->bits & XR_LIR_AWAIT_CANCELLED ? " cancelled " : " ");
         lir_print_value(p, v->operands[0]);
         lir_print_text(p, " resume ");
         lir_print_edge(p, &v->edges[0]);

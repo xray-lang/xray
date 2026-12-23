@@ -43,11 +43,6 @@
 #include <string.h>
 #include <stdatomic.h>
 
-_Static_assert(XR_LIR_TASK_OWNER_MAX == UINT8_MAX + 1u,
-    "LIR local Task owners fit the encoded slot width");
-_Static_assert(XRT_TASK_LOCAL_OWNER_MAX == UINT8_MAX + 1u,
-    "Register local Task owners fit the encoded slot width");
-
 /* A generator call carries its arguments in the runtime's fixed producer record. */
 XR_STATIC_ASSERT(XR_LIR_GENERATOR_ARGUMENTS == XRT_GENERATOR_ARGUMENTS, "LIR and runtime agree on generator arguments");
 XR_STATIC_ASSERT(XR_LIR_STREAM_SOURCES == XRT_STREAM_SOURCES, "LIR and runtime agree on merge sources");
@@ -555,14 +550,6 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
             return false;
         }
     }
-    for (uint32_t p = 0; p < v->callable_parameter_count; ++p) {
-        XrLirCallableParameter contract = v->callable_parameters[p].contract;
-        if (contract.mode != XR_PARAM_READ) {
-            rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
-                "owned callable invocation parameters require lifetime transport", (XrLirSource){0});
-            return false;
-        }
-    }
     if(v->value_count==UINT32_MAX) {
         rbc_lir_error(d,XR_RBC_COMPILE_LIMIT,"SSA index space is exhausted",(XrLirSource){0});
         return false;
@@ -666,7 +653,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_TASK_LOCAL_LOOKUP || i->op == XR_LIR_TASK_LOCAL_PUSH || i->op == XR_LIR_TASK_LOCAL_POP ||
         i->op == XR_LIR_CONTEXT_CAPTURE || i->op == XR_LIR_CONTEXT_SPREAD ||
         xr_lir_task_timeout(i->op) ||
-        i->op == XR_LIR_TASK_WAIT_RESULT || i->op == XR_LIR_TASK_AWAIT || i->op == XR_LIR_TASK_TRACK || i->op == XR_LIR_TASK_POLL || i->op == XR_LIR_TASK_CANCEL || i->op == XR_LIR_TEST_DEADLINE || i->op == XR_LIR_TASK_RELEASE || i->op == XR_LIR_TASK_QUERY ||
+        i->op == XR_LIR_TASK_WAIT_RESULT || i->op == XR_LIR_TASK_AWAIT || i->op == XR_LIR_TASK_POLL || i->op == XR_LIR_TASK_CANCEL || i->op == XR_LIR_TEST_DEADLINE || i->op == XR_LIR_TASK_RELEASE || i->op == XR_LIR_TASK_QUERY ||
         i->op == XR_LIR_THREAD_JOIN || i->op == XR_LIR_THREAD_DONE ||
         i->op == XR_LIR_TASK_UNWIND_RELEASE) return true;
     if (xr_lir_parallel_op(i->op) || rbc_lir_captured_cell_point(input, function, i)) return true;
@@ -1078,9 +1065,8 @@ static bool rbc_lir_owned_spawn(RbcLirCompiler *c, const XrLirInstructionView *i
         c->input->functions[i->callee - 1].error) return true;
     for (uint32_t p = i->op == XR_LIR_SCOPED_GO; p < i->operand_count; ++p) {
         XrLirType type = rbc_lir_value_type(c, i->operands[p]);
-        if (xr_lir_task_callable_argument(c->input, type) || xr_lir_task_class_argument(c->input,type) || xr_lir_failure_snapshot(type) || xr_lir_channel_endpoint(type) ||
-            xr_lir_task_handle(type) || type == XR_LIR_ARRAY || type == XR_LIR_STRING ||
-            xr_lir_task_atomic_argument(type)) return true;
+        if (xr_lir_task_callable_argument(c->input, type) || xr_lir_failure_snapshot(type) || xr_lir_task_handle(type) ||
+            xr_lir_task_owner_argument(c->input, type)) return true;
     }
     return false;
 }
@@ -1546,18 +1532,15 @@ static bool rbc_lir_value_append(RbcLirCompiler *, XrRbcValueAccess);
 static bool rbc_lir_task_await(RbcLirCompiler *c, const XrLirInstructionView *i) {
     if (i->edge_count - xr_lir_await_landed(i) == 2 && !rbc_lir_task_error_edge(c, i)) return false;
     XrLirEdgeView edge = i->edges[0];
-    bool owned = i->bits == XR_LIR_AWAIT_CONSUME;
     if (i->type == XR_LIR_UNIT)
-        return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]],
-            owned ? XR_RBC_AWAIT_OWNED_UNIT : XR_RBC_AWAIT_UNIT, 0) &&
+        return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], XR_RBC_AWAIT_UNIT, 0) &&
             rbc_lir_edge(c, edge, 1);
     XrLirBlockView target;
     xr_lir_block_view(c->input, (XrLirBlock){c->input,c->function.id,edge.target}, &target);
     uint32_t formal = target.parameters[0], home = c->slots[formal];
     if (xr_lir_nullable_bytes(c->input, i->type)) {
         bool scratch = false;
-        return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]],
-            owned ? XR_RBC_AWAIT_OWNED_BYTES : XR_RBC_AWAIT_MANAGED, 0) &&
+        return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], XR_RBC_AWAIT_MANAGED, 0) &&
             (!edge.argument_count || rbc_lir_copies(c, edge, 1, 1, true, &scratch)) &&
             rbc_lir_value_append(c, (XrRbcValueAccess){.operation=XR_RBC_VALUE_TASK_BYTES_RESULT,.result=formal}) &&
             rbc_lir_memo_enter(c, edge.target) && rbc_lir_jump(c, edge.target);
@@ -1574,8 +1557,7 @@ static bool rbc_lir_task_await(RbcLirCompiler *c, const XrLirInstructionView *i)
     bool scratch = false;
     /* Forward the existing owners before publishing the new scalar. The
      * outgoing window cannot alias any of the live incoming registers. */
-    if (!rbc_lir_emit(c, XR_RBC_TASK_AWAIT, result_slot, c->slots[i->operands[0]],
-            owned ? XR_RBC_AWAIT_OWNED_I64 : XR_RBC_AWAIT_I64, 0) ||
+    if (!rbc_lir_emit(c, XR_RBC_TASK_AWAIT, result_slot, c->slots[i->operands[0]], XR_RBC_AWAIT_I64, 0) ||
         (edge.argument_count && !rbc_lir_copies(c, edge, 1, 1, true, &scratch))) return false;
     if (home == UINT32_MAX) {
         if (c->spill_home[formal] == UINT32_MAX ||
@@ -1790,8 +1772,6 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c, XR_RBC_TASK_UNWIND_RELEASE, c->slots[i->operands[0]], 0, 0, 0);
     case XR_LIR_TASK_TIMEOUT_UNIT:
         return rbc_lir_emit(c, XR_RBC_TASK_TIMEOUT_UNIT, result, c->slots[i->operands[0]], c->slots[i->operands[1]], 0);
-    case XR_LIR_TASK_TRACK:
-        return rbc_lir_emit(c, XR_RBC_TASK_TRACK, c->slots[i->operands[0]], (uint32_t)i->bits, 0, 0);
     case XR_LIR_TASK_WAIT_RESULT:
         return rbc_lir_await_mark(c, i) &&
             rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], XR_RBC_AWAIT_COMPLETION, 0) &&
@@ -2813,6 +2793,18 @@ static bool rbc_lir_owner_operand(const XrRbcValueCode *code, uint32_t value, Xr
     *out = (XrRbcOwnerOperand){(uint32_t)offset, (uint32_t)slot};
     return true;
 }
+/* Records the formals whose owner the body takes over, for a spawn of it. */
+static bool rbc_lir_adopted_formals(XrRbcValueCode *code) {
+    uint8_t *adopted = NULL;
+    for (size_t a = 0; a < code->access_count; ++a) {
+        const XrRbcValueAccess *access = &code->accesses[a];
+        if (access->operation != XR_RBC_VALUE_PARAMETER_ADOPT) continue;
+        if (!adopted && !(adopted = xr_calloc(code->parameter_count, sizeof(*adopted)))) return false;
+        adopted[code->homes->values[access->source].parameter - 1] = 1;
+        code->adopted_formals = adopted;
+    }
+    return true;
+}
 static bool rbc_lir_owner_operands(XrRbcValueCode *code, const XrRbcFunction *function) {
     XrRbcOwnerPlan *plans = NULL;
     for (size_t pc = 0; pc < function->code_count; ++pc) {
@@ -2984,6 +2976,8 @@ static XrRbcCompileStatus rbc_lir_build(const XrLirModule *input, const uint32_t
         XrRbcValueCode *code = p->value_codes[f];
         for (uint32_t n = 0; code && n < code->parameter_count && n < 64u; ++n)
             if (rbc_value_plain_scalar(code, code->parameters[n])) code->scalar_formals |= UINT64_C(1) << n;
+        if (code && !rbc_lir_adopted_formals(code))
+            return rbc_lir_error(d, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot own adopted formals", (XrLirSource){0});
     }
     rbc_lir_select_calls(p);
     for (size_t f = 0; p->value_codes && f < p->module.function_count; ++f)

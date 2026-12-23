@@ -172,7 +172,7 @@ XR_FUNC void xr_lir_internal_block_live_owners(const XrLirModule *m, const XrLir
         const XrLirInstructionView *v = &block->instructions[i].view;
         if (lir_plan_transfer(m, f, v)) owners[v->operands[0]-1] = 0;
         for (uint32_t a = 0; a < v->operand_count; ++a)
-            if (lir_call_consumes(m, v, a) || lir_plan_payload_move(m, f, v, a))
+            if (xr_lir_internal_call_consumes(m, f, v, a) || lir_plan_payload_move(m, f, v, a))
                 owners[v->operands[a]-1] = 0;
         if (v->result && !lir_plan_result_borrow(m,v) && xr_lir_block_owner_type(m,v->type))
             owners[v->result-1] = 1;
@@ -446,7 +446,7 @@ static XrLirStatus lir_plan_collect(const XrLirModule *m, XrLirOwnershipPlan *pl
                 for (uint32_t a = 0; a < v->operand_count; ++a) {
                     uint32_t id = v->operands[a];
                     if (!xr_lir_block_owner_type(m,f->values[id - 1].type) || (a == 0 && transfer)) continue;
-                    XrLirOwnershipFactKind use = lir_call_consumes(m, v, a) ? XR_LIR_OWNERSHIP_CALL_TRANSFER :
+                    XrLirOwnershipFactKind use = xr_lir_internal_call_consumes(m, f, v, a) ? XR_LIR_OWNERSHIP_CALL_TRANSFER :
                         lir_plan_payload_move(m, f, v, a) ? XR_LIR_OWNERSHIP_PAYLOAD_TRANSFER :
                         XR_LIR_OWNERSHIP_OPERAND_BORROW;
                     if (!lir_plan_value(plan,f,use,function,b + 1,i + 1,id,a)) return XR_LIR_OUT_OF_MEMORY;

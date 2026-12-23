@@ -218,8 +218,9 @@ static bool rbc_callable_needs_homes(XrRbcCallableType signature) {
     return false;
 }
 static bool rbc_throwing_callable_parameter(const XrtValueImage *image, XrRbcCallableParameter parameter) {
-    if (parameter.mode != XR_PARAM_READ || parameter.escaping) return false;
     XrRbcCallableValue value = parameter.value;
+    if (parameter.escaping || parameter.mode == XR_PARAM_REF ||
+        (parameter.mode == XR_PARAM_MOVE && value.kind != XR_RBC_CALLABLE_REFERENCE)) return false;
     if (value.kind == XR_RBC_CALLABLE_SCALAR) return value.type == XR_POD_BOOL || value.type == XR_POD_I64;
     if (value.kind == XR_RBC_CALLABLE_REFERENCE) return value.type == XR_RBC_STRING;
     return value.kind == XR_RBC_CALLABLE_HOME && value.type && value.type <= image->type_count &&
@@ -294,7 +295,7 @@ static bool rbc_callable_signatures_valid(const XrRbcModule *m) {
                         type.result.kind != XR_RBC_CALLABLE_SCALAR ||
                             (type.result.type != XR_POD_I64 && type.result.type != XR_POD_BOOL) :
                         !rbc_callable_unit_result(&type)))) ||
-                (parameter.value.kind == XR_RBC_CALLABLE_HOME && parameter.mode != XR_PARAM_READ) ||
+                (parameter.value.kind == XR_RBC_CALLABLE_HOME && parameter.mode == XR_PARAM_REF) ||
                 (parameter.value.kind == XR_RBC_CALLABLE_HOME &&
                     rbc_callable_scoped_bytes(image, parameter.value.type) &&
                     (type.parameter_count != 1 || !rbc_callable_unit_result(&type))) ||
@@ -543,7 +544,7 @@ static bool rbc_callable_metadata_valid(const XrRbcModule *m) {
                     rbc_register_kind(f, formal) != XR_RBC_BITS) return false;
                 continue;
             }
-            if (type.parameters[p].mode!=XR_PARAM_READ || value.kind == XR_RBC_CALLABLE_AGGREGATE ||
+            if (type.parameters[p].mode==XR_PARAM_REF || value.kind == XR_RBC_CALLABLE_AGGREGATE ||
                 rbc_callable_value_kind(value) != rbc_register_kind(f, formal) ||
                 (value.kind == XR_RBC_CALLABLE_HOME && !rbc_callable_home_parameter(m, typed, formal, value.type)) ||
                 (value.kind == XR_RBC_CALLABLE_FUNCTION && (f->register_callables[formal] != value.type + 1 ||

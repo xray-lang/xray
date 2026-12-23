@@ -1,0 +1,113 @@
+class Holder {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) {
+        this.tx = tx
+    }
+}
+
+class Pipe {
+    holder: Holder?
+    rx: Receiver<i64>
+    init() {
+        const (tx, rx) = Channel<i64>(1)
+        this.holder = Holder(tx)
+        this.rx = rx
+    }
+    take() -> Holder {
+        const held = this.holder!
+        this.holder = null
+        return held
+    }
+}
+
+enum Refused {
+    Now
+}
+
+class Sink {
+    used: i64
+    init() {
+        this.used = 0
+    }
+    finish(holder: move Holder) {
+        this.used += 1
+        print(holder.tx.isClosed())
+    }
+    relay(holder: move Holder) {
+        this.finish(move holder)
+        print("relayed", this.used)
+    }
+    submit(holder: move Holder, refuse: bool) throws(Refused) -> i64 {
+        if (refuse) {
+            throw Refused.Now
+        }
+        return 1
+    }
+    static drop(holder: move Holder) -> bool {
+        return holder.tx.isClosed()
+    }
+}
+
+struct Tool {
+    size: i64
+    finish(holder: move Holder) -> i64 {
+        return holder.tx.isClosed() ? 0 : this.size
+    }
+}
+
+fn instance() -> bool {
+    const sink = Sink()
+    const pipe = Pipe()
+    const holder = pipe.take()
+    sink.relay(move holder)
+    return pipe.rx.isClosed()
+}
+
+fn throwing(refuse: bool) -> bool {
+    const sink = Sink()
+    const pipe = Pipe()
+    var holder = pipe.take()
+    try {
+        print(sink.submit(move holder, refuse))
+    } catch (error) {
+        print("refused", pipe.rx.isClosed())
+    }
+    return pipe.rx.isClosed()
+}
+
+fn branch(pipe: Pipe, give: bool) {
+    const sink = Sink()
+    const holder = pipe.take()
+    if (give) {
+        sink.finish(move holder)
+        print("given", pipe.rx.isClosed())
+    } else {
+        print(pipe.rx.isClosed(), "kept", holder.tx.isClosed())
+    }
+}
+
+fn direct() -> bool {
+    const pipe = Pipe()
+    const holder = pipe.take()
+    print(Sink.drop(move holder))
+    return pipe.rx.isClosed()
+}
+
+fn value() -> bool {
+    const tool = Tool{size: 3}
+    const pipe = Pipe()
+    const holder = pipe.take()
+    print(tool.finish(move holder))
+    return pipe.rx.isClosed()
+}
+
+print(instance())
+print(throwing(false))
+print(throwing(true))
+for (give in [true, false]) {
+    const pipe = Pipe()
+    branch(pipe, give)
+    print(pipe.rx.isClosed())
+}
+print(direct())
+print(value())

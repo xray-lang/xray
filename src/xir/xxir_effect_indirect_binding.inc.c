@@ -6,7 +6,8 @@
  * xxir_effect_indirect_binding.inc.c - Receiver-owned argument COPY proofs
  */
 /* No inferred function target or previously accepted Source bit can stand in
- * for the actual receiver signature's READ/nonescaping ordinary Fn contract. */
+ * for the actual receiver signature's nonescaping ordinary Fn contract. The
+ * bound copy is what a move parameter receives, exactly as a read one. */
 static XrXirStatus effect_contract_indirect_parameter(const XrXirModule *module,uint32_t caller,
     uint32_t instruction,uint32_t parameter,XrXirType *output) {
     if(!module || !module->types || !module->functions || caller>=module->function_count || !output)
@@ -24,7 +25,7 @@ static XrXirStatus effect_contract_indirect_parameter(const XrXirModule *module,
         xr_xir_operand_type(function,(uint32_t)op->immediate));
     if(!signature || (signature->flags&XR_XIR_CALLABLE_C_ABI) || !signature->parameters ||
         signature->parameter_count!=op->args[1] || signature->result!=op->type ||
-        signature->parameters[parameter].mode!=XR_PARAM_READ || signature->parameters[parameter].escaping ||
+        signature->parameters[parameter].mode==XR_PARAM_REF || signature->parameters[parameter].escaping ||
         !xr_xir_callable_signature(module->types,signature->parameters[parameter].type) ||
         xr_xir_type_is_c_callable(module->types,signature->parameters[parameter].type)) return XR_XIR_BAD_TYPE;
     *output=signature->parameters[parameter].type;return XR_XIR_OK;

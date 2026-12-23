@@ -1,0 +1,47 @@
+// A task handle is a local of the turn that started its task.
+import runtime
+import time
+
+const SIZE = 131072
+// A finished task keeps the text that it returned as long as a handle names it.
+fn text(n: i64) -> string {
+    var s = "0123456789abcdef"
+    for (i in 0..12) { s += s }
+    return s
+}
+fn live() -> i64 { return runtime.liveBytes() / SIZE }
+// The step that a finished task woke up, and the thread that ran the task,
+// hold the task a little longer than its handles do.
+fn say(name: string, held: i64) {
+    for (i in 0..5000) {
+        time.sleep(1)
+        if (live() == held) { break }
+    }
+    print("${name} ${live()}")
+}
+fn turns() {
+    for (i in 0..5) {
+        say("top", 0)
+        const a = go text(i)
+        const size = len(await a)
+        if (i == 1) { continue }
+        const b = go text(size)
+        const more = len(await b)
+        if (i == 3) { break }
+        say("end ${size == more} ${len(await a)}", 2)
+    }
+    say("after", 0)
+}
+fn leaves(way: i64) -> i64 {
+    var n = 0
+    for (i in 0..9) {
+        const a = go text(n)
+        n += len(await a)
+        if (n > way) { return n }
+        say("kept ${len(await a)}", 1)
+    }
+    return -1
+}
+turns()
+print(leaves(100000))
+say("left", 0)

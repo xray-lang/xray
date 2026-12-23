@@ -1,0 +1,60 @@
+// An error releases the task handles of every block that it leaves.
+import runtime
+import time
+
+const SIZE = 131072
+// A finished task keeps the text that it returned as long as a handle names it.
+fn text(n: i64) -> string {
+    var s = "0123456789abcdef"
+    for (i in 0..12) { s += s }
+    return s
+}
+fn live() -> i64 { return runtime.liveBytes() / SIZE }
+// The step that a finished task woke up, and the thread that ran the task,
+// hold the task a little longer than its handles do.
+fn say(name: string, held: i64) {
+    for (i in 0..5000) {
+        time.sleep(1)
+        if (live() == held) { break }
+    }
+    print("${name} ${live()}")
+}
+enum Fail { Way { number: i64 } }
+fn check(way: i64, limit: i64) throws(Fail) -> i64 {
+    if (way > limit) { throw Fail.Way { number: way } }
+    return way
+}
+fn caught(way: i64) {
+    const a = go text(way)
+    print(len(await a))
+    try {
+        const b = go text(way)
+        print(len(await b))
+        check(way, 0)
+        const c = go text(way)
+        print(len(await c))
+        check(way, 1)
+        print("both ${len(await b) + len(await c)}")
+    } catch (e: Fail) {
+        say("caught ${way}", 1)
+    }
+    say("kept ${len(await a)}", 1)
+}
+fn through(way: i64) throws(Fail) -> i64 {
+    const a = go text(way)
+    print(len(await a))
+    for (i in 0..3) {
+        const b = go text(i)
+        print(len(await b))
+        check(i, way)
+        say("turn ${len(await b)}", 2)
+    }
+    return len(await a)
+}
+fn run() {
+    for (way in 0..3) { caught(way) }
+    say("after", 0)
+    try { through(1) } catch (e: Fail) { say("left", 0) }
+    say("after", 0)
+}
+run()

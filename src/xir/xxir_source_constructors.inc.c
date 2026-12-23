@@ -313,8 +313,7 @@ static bool source_constructor_invoke(SourceContext *ctx, AstNode *node,
     if(inferred)substitution.types=storage.types;
     SourceCallPlan plan={.family=SOURCE_CALL_CONSTRUCTOR,.prefix=inferred?(SourceSubstitution){0}:substitution,.substitution=substitution,.function_parameters=function.parameters,.requirement_parameters=NULL,
         .result=type,.expected_result=call->expected,.values=arguments,.parameter_offset=0,.value_offset=0,.parameter_kinds=NULL,.argument_contexts=NULL};
-    plan.declaration.function=index;plan.declaration.constructor_accesses=call->accesses;
-    plan.declaration.constructor_argument_count=call->count;
+    plan.declaration.function=index;
     if (!source_call_expand(ctx,node,&syntax,&plan,function.parameter_count) ||
         (!plan.named_arguments && !source_argument_arity(ctx,node,index,(uint32_t)syntax.arg_count)) ||
         !source_call_plan_arguments(ctx,node,&plan,&syntax,NULL)) return false;

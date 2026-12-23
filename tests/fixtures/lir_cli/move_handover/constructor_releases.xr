@@ -1,0 +1,86 @@
+class Holder {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) {
+        this.tx = tx
+    }
+}
+
+class Pipe {
+    holder: Holder?
+    rx: Receiver<i64>
+    init() {
+        const (tx, rx) = Channel<i64>(1)
+        this.holder = Holder(tx)
+        this.rx = rx
+    }
+    take() -> Holder {
+        const held = this.holder!
+        this.holder = null
+        return held
+    }
+}
+
+enum Refused {
+    Now
+}
+
+class Job {
+    holder: Holder
+    names: Array<string>
+    init(holder: move Holder, names: move Array<string>) {
+        this.holder = holder
+        this.names = names
+    }
+}
+
+class Checked {
+    holder: Holder?
+    init(holder: move Holder, refuse: bool) throws(Refused) {
+        if (refuse) {
+            throw Refused.Now
+        }
+        this.holder = holder
+    }
+}
+
+class Timed extends Job {
+    limit: i64
+    init(holder: move Holder, names: move Array<string>, limit: i64) {
+        super(move holder, move names)
+        this.limit = limit
+    }
+}
+
+fn stored(pipe: Pipe) -> i64 {
+    const holder = pipe.take()
+    var names = ["a", "b"]
+    const job = Job(move holder, move names)
+    print(pipe.rx.isClosed())
+    return len(job.names)
+}
+
+fn derived(pipe: Pipe) -> i64 {
+    const holder = pipe.take()
+    var names = ["a", "b", "c"]
+    const job = Timed(move holder, move names, 4)
+    print(pipe.rx.isClosed())
+    return len(job.names) + job.limit
+}
+
+fn checked(refuse: bool) {
+    const pipe = Pipe()
+    const holder = pipe.take()
+    try {
+        const job = Checked(move holder, refuse)
+        print(pipe.rx.isClosed(), job.holder == null)
+    } catch (error) {
+        print("refused", pipe.rx.isClosed())
+    }
+}
+
+const first = Pipe()
+print(stored(first), first.rx.isClosed())
+const second = Pipe()
+print(derived(second), second.rx.isClosed())
+checked(false)
+checked(true)

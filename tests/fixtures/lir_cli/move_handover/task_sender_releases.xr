@@ -1,0 +1,159 @@
+// The only sender of a channel goes to a task, so the channel closes when that
+// task, or the one that it hands the sender on to, has ended.
+import time
+
+enum Fault {
+    Refused
+}
+
+fn producer(tx: move Sender<i64>, count: i64) {
+    for (i in 0..count) {
+        tx.send(i)
+    }
+}
+
+fn quiet(tx: move Sender<i64>) -> bool {
+    return tx.isClosed()
+}
+
+fn relay(tx: move Sender<i64>, count: i64) {
+    const inner = go producer(move tx, count)
+    await inner
+}
+
+fn refuse(tx: move Sender<i64>, refused: bool) throws(Fault) -> i64 {
+    tx.send(1)
+    if (refused) {
+        throw Fault.Refused
+    }
+    tx.send(2)
+    return 3
+}
+
+fn hold(tx: move Sender<i64>, ready: move Sender<i64>, go_on: Receiver<i64>) -> i64 {
+    ready.send(1)
+    const seen = go_on.recvOr(-1)
+    tx.send(seen)
+    return seen
+}
+
+fn two(first: move Sender<i64>, second: move Sender<i64>) {
+    first.send(1)
+    second.send(2)
+}
+
+fn drained(rx: Receiver<i64>) -> i64 {
+    var sum = 0
+    for (value in rx) {
+        sum += value
+    }
+    return sum
+}
+
+fn ended() {
+    const (tx, rx) = Channel<i64>(4)
+    const t = go producer(move tx, 10)
+    print(drained(rx))
+    await t
+}
+
+fn unused() {
+    const (tx, rx) = Channel<i64>(4)
+    const t = go quiet(move tx)
+    print(await t)
+    print(drained(rx))
+}
+
+fn relayed() {
+    const (tx, rx) = Channel<i64>(2)
+    const t = go relay(move tx, 20)
+    print(drained(rx))
+    await t
+}
+
+fn refused(fails: bool) {
+    const (tx, rx) = Channel<i64>(4)
+    const t = go refuse(move tx, fails)
+    print(drained(rx))
+    try {
+        print(await t)
+    } catch (e) {
+        print("refused")
+    }
+}
+
+fn stopped() {
+    const (tx, rx) = Channel<i64>(1)
+    const (ready, begun) = Channel<i64>(1)
+    const (keep, go_on) = Channel<i64>(1)
+    var t = go hold(move tx, move ready, go_on)
+    print(begun.recvOr(-1))
+    t.cancel()
+    print(drained(rx))
+    print(keep.isClosed())
+}
+
+fn never_started() {
+    const (tx, rx) = Channel<i64>(1)
+    const (ready, begun) = Channel<i64>(1)
+    const (keep, go_on) = Channel<i64>(1)
+    var t = go hold(move tx, move ready, go_on)
+    t.cancel()
+    print(drained(rx))
+    print(begun.recvOr(-1) < 2)
+    print(keep.isClosed())
+}
+
+fn pair() {
+    const (ta, first) = Channel<i64>(1)
+    const (tb, second) = Channel<i64>(1)
+    const t = go two(move ta, move tb)
+    print(drained(first) + drained(second))
+    await t
+}
+
+fn looped() {
+    var total = 0
+    for (i in 0..5) {
+        const (tx, rx) = Channel<i64>(2)
+        const t = go producer(move tx, i)
+        total += drained(rx)
+        await t
+    }
+    print(total)
+}
+
+fn scoped() {
+    const (ta, first) = Channel<i64>(4)
+    const (tb, second) = Channel<i64>(4)
+    scope {
+        go producer(move ta, 3)
+        go producer(move tb, 4)
+    }
+    print(drained(first) + drained(second))
+}
+
+fn on_one_path(give: bool) {
+    const (tx, rx) = Channel<i64>(4)
+    if (give) {
+        const t = go producer(move tx, 3)
+        await t
+    } else {
+        tx.send(7)
+        tx.close()
+    }
+    print(drained(rx))
+}
+
+ended()
+unused()
+relayed()
+refused(false)
+refused(true)
+stopped()
+never_started()
+pair()
+looped()
+scoped()
+on_one_path(true)
+on_one_path(false)

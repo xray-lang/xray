@@ -30,40 +30,6 @@ static inline bool xir_native_nominal_identity(const XrXirTypes *types,XrXirType
     return native && canonical && native->native_id==id &&
         !memcmp(native->source_fingerprint,canonical->source_fingerprint.bytes,32);
 }
-/* Internal network leaves receive the canonical source wrapper with its
- * sole immutable private native storage field. */
-static inline bool xir_net_wrapper(const XrXirTypes *types, XrXirType type, bool listener, bool require_sendable) {
-    const XrXirTypeNode *node = xr_xir_type_node(types, type);
-    uint32_t storage = listener ? XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE : XR_NATIVE_DECLARATION_NET_CONN_STORAGE;
-    const char *canonical_name = listener ? "NetListener" : "NetConn";
-    if (!node || node->kind != XR_XIR_TYPE_NOMINAL || node->nominal.argument_count ||
-        node->nominal.field_count != 1 || !node->nominal.fields || !types->nominals ||
-        node->nominal.declaration >= types->nominals->count ||
-        !xir_native_nominal_identity(types, node->nominal.fields[0], storage))
-        return false;
-    const XrXirNominalTable *table = types->nominals;
-    uint32_t ordinal = node->nominal.declaration;
-    const XrXirNominalDeclaration *full = table->declarations ? &table->declarations[ordinal] : NULL;
-    const XrXirNominalIdentity *id = table->identities ? &table->identities[ordinal] : NULL;
-    if (!full && !id) return false;
-    static const char module[] = "stdlib-module-v1:module=3:net:path=10:net/net.xr";
-    XrXirLiteral owner = full ? full->module : id->module;
-    XrXirLiteral name = full ? full->name : id->name;
-    uint32_t class_flags = full ? full->flags : id->flags;
-    if ((full ? full->kind : id->kind) != XR_XIR_NOMINAL_CLASS ||
-        (class_flags != (XR_XIR_NOMINAL_FINAL | XR_XIR_NOMINAL_SENDABLE) &&
-            (require_sendable || class_flags != XR_XIR_NOMINAL_FINAL)) ||
-        !(full ? full->exported : id->exported) || (full ? full->parent : id->parent) ||
-        (full ? full->field_count : id->field_count) != 1 ||
-        (full ? full->native.native_id : id->native.native_id) ||
-        owner.length != sizeof(module) - 1 || !owner.bytes || memcmp(owner.bytes, module, owner.length) ||
-        name.length != strlen(canonical_name) || !name.bytes || memcmp(name.bytes, canonical_name, name.length) ||
-        (full ? !full->fields : !id->fields)) return false;
-    XrXirLiteral field = full ? full->fields[0].name : id->fields[0].name;
-    uint32_t flags = full ? full->fields[0].flags : id->fields[0].flags;
-    return flags == XR_XIR_FIELD_PRIVATE &&
-        field.length == 8 && field.bytes && !memcmp(field.bytes, "_storage", field.length);
-}
 
 static inline bool xir_native_suspends(uint32_t id) {
     const XrNativeEntry *entry = xr_native_entry(id);

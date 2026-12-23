@@ -17,46 +17,6 @@
 #include "shared/xerror_codes.h"
 #include <limits.h>
 
-typedef struct ChannelWorkerArguments {
-    XrtTaskEndpointI64Args arguments;
-    XrtBillingOwner *billing;
-} ChannelWorkerArguments;
-
-static void drop_channel_worker_arguments(void *context) {
-    ChannelWorkerArguments *box = context;
-    xrt_managed_drop(box->arguments.endpoint);
-    xrt_managed_metadata_free(box->billing, box, sizeof(*box));
-}
-
-XRAY_API XrtTaskHandle xrt_native_task_spawn_endpoint_i64_status(XrtNativeTaskOwnedStart worker,
-    const XrtTaskEndpointI64Args *borrowed, uint32_t site) {
-    uint32_t source = site & ~XRT_TASK_SITE_MARKS;
-    XRT_PROVEN(worker && borrowed && (xrt_channel_endpoint_matches(borrowed->endpoint, XRT_VALUE_RECEIVER_I64) ||
-        xrt_channel_endpoint_matches(borrowed->endpoint, XRT_VALUE_SENDER_I64)),
-        "an endpoint task starts with an Int channel endpoint");
-    XrtScheduler *scheduler = xrt_execution_tasks();
-    XrtManagedStatus status = scheduler->billing ? XRT_MANAGED_OK :
-        xrt_native_values_prepare(scheduler->values, &scheduler->billing);
-    void *storage = NULL;
-    if (status == XRT_MANAGED_OK)
-        status = xrt_managed_metadata_allocate(scheduler->billing, sizeof(ChannelWorkerArguments), &storage);
-    if (status != XRT_MANAGED_OK) {
-        xrt_fatal_managed(xrt_exec_current(), status, source);
-    }
-    if (!xrt_managed_retain(borrowed->endpoint)) {
-        xrt_managed_metadata_free(scheduler->billing, storage, sizeof(ChannelWorkerArguments));
-        xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
-    }
-    ChannelWorkerArguments *box = storage;
-    *box = (ChannelWorkerArguments){.arguments=*borrowed, .billing=scheduler->billing};
-    status = xrt_managed_publish(scheduler->billing, box->arguments.endpoint);
-    if (status != XRT_MANAGED_OK) {
-        drop_channel_worker_arguments(box);
-        xrt_fatal_managed(xrt_exec_current(), status, source);
-    }
-    return xrt_native_task_spawn_owned_status(worker, box, drop_channel_worker_arguments, site,NULL,0);
-}
-
 /* The owner of a worker's tagged arguments, which follow it. */
 typedef struct ChannelTaskArguments {
     _Alignas(XrtTaskArgument) XrtScheduler *scheduler;
@@ -160,6 +120,7 @@ XR_UNUSED static bool task_managed_argument_matches(XrtTaskArgument value) {
     case XRT_TASK_ARGUMENT_STRING: return xrt_backing_string_matches(value.as.managed);
     case XRT_TASK_ARGUMENT_ATOMIC_I64: return xrt_native_atomic_matches(value.as.managed, XRT_VALUE_ATOMIC_I64);
     case XRT_TASK_ARGUMENT_ATOMIC_BOOL: return xrt_native_atomic_matches(value.as.managed, XRT_VALUE_ATOMIC_BOOL);
+    case XRT_TASK_ARGUMENT_MANAGED: return value.as.managed != NULL;
     default: return false;
     }
 }
@@ -237,7 +198,7 @@ static XrtTaskHandle spawn_arguments(XrtExec *exec, XrtNativeTaskOwnedStart work
             ++bindings;
         } else if (!task_argument_scalar(value.kind)) {
             XRT_PROVEN(task_managed_argument_matches(value), "a task argument matches its declared kind");
-            if (!xrt_managed_retain(value.as.managed)) status = XRT_MANAGED_REFCOUNT;
+            if (!value.moved && !xrt_managed_retain(value.as.managed)) status = XRT_MANAGED_REFCOUNT;
             if (status != XRT_MANAGED_OK) {
                 drop_task_arguments(values);
                 xrt_fatal_managed(exec, status, source);
@@ -455,28 +416,6 @@ XRAY_API void *xrt_native_channel_i64_spill(size_t size, XrtChannelI64Wait *wait
 }
 
 #include "xnative_channel_i64_select.inc.c"
-
-XRAY_API void xrt_native_task_drop_managed_argument(void *context) { xrt_managed_drop(context); }
-static XrtTaskHandle scope_submit_endpoint(XrtTaskScope *scope, XrtNativeTaskOwnedStart worker,
-    XrtManagedHeader *endpoint, uint32_t site, bool affinity_main) {
-    uint32_t source = site & ~XRT_TASK_SITE_MARKS;
-    if (!xrt_managed_retain(endpoint)) xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
-    XrtScheduler *s = xrt_execution_tasks();
-    XrtTaskHandle child = 0;
-    XrtManagedStatus status = affinity_main ?
-        xrt_sched_spawn_main_owned(s,worker,endpoint,xrt_native_task_drop_managed_argument,0,site,NULL,0,scope,&child) :
-        xrt_sched_spawn_owned(s,worker,endpoint,xrt_native_task_drop_managed_argument,0,site,NULL,0,scope,&child);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-    return child;
-}
-XRAY_API XrtTaskHandle xrt_native_scope_submit_endpoint(XrtTaskScope *scope, XrtNativeTaskOwnedStart worker,
-    XrtManagedHeader *endpoint, uint32_t source) {
-    return scope_submit_endpoint(scope,worker,endpoint,source,false);
-}
-XRAY_API XrtTaskHandle xrt_native_scope_submit_main_endpoint(XrtTaskScope *scope, XrtNativeTaskOwnedStart worker,
-    XrtManagedHeader *endpoint, uint32_t source) {
-    return scope_submit_endpoint(scope,worker,endpoint,source,true);
-}
 
 XRAY_API XrtTaskHandle xrt_native_scope_submit_arguments(XrtTaskScope *scope, XrtNativeTaskOwnedStart worker,
     const XrtTaskArgument *arguments, uint32_t count, uint32_t source) {

@@ -1,0 +1,66 @@
+interface Base {
+    take(xs: move Array<i64>) -> i64
+}
+
+interface Store<T> {
+    put(value: move T, times: move i64) -> i64
+}
+
+interface Named extends Base {
+    name() -> string
+}
+
+struct Counter implements Named {
+    extra: i64
+    name() -> string {
+        return "counter"
+    }
+    take(xs: move Array<i64>) -> i64 {
+        xs.push(this.extra)
+        return len(xs)
+    }
+}
+
+class Words implements Store<string> {
+    init() {}
+    put(value: move string, times: move i64) -> i64 {
+        return len(value) * times
+    }
+}
+
+class First implements Base {
+    init() {}
+    take(xs: move Array<i64>) -> i64 {
+        return xs[0]
+    }
+}
+
+class Last implements Base {
+    init() {}
+    take(xs: move Array<i64>) -> i64 {
+        return xs[len(xs) - 1]
+    }
+}
+
+fn counted<T: Named>(taker: T, n: i64) -> i64 {
+    var xs = [1, n]
+    xs.push(3)
+    return taker.take(move xs) + len(taker.name())
+}
+
+fn stored<T: Store<string>>(store: T, n: i64) -> i64 {
+    const word = "word ${n}"
+    return store.put(move word, 3)
+}
+
+fn dispatched(at: i64) -> i64 {
+    const takers = [First(), Last()]
+    const xs = [4, 5, 6]
+    const lent = takers[at].take(xs)
+    return takers[1 - at].take(move xs) * 10 + lent
+}
+
+print(counted(Counter{extra: 9}, 2))
+print(stored(Words(), 5))
+print(dispatched(0))
+print(dispatched(1))

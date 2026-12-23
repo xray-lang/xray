@@ -41,13 +41,15 @@ static bool lower_consumed_formals(Lower *c, uint32_t index, bool twin, uint32_t
     return true;
 }
 
+/* A function value keeps the convention its signature declares, so a closure
+ * adopts only the formals it declares `move`. */
 static bool lower_consuming_candidate(Lower *c, uint32_t index) {
     const XrXirFunction *f = &c->source->functions[index];
     const XrXirFunctionIdentity *identity = &c->source->declarations->functions[index];
     if (!c->active[index] || !f->block_count || lower_core_assertion(c, index) ||
         (c->library.symbol && index == c->library.function) ||
-        c->initializer_owner[index] != UINT32_MAX || identity->capture_count ||
-        (c->closure_types && c->closure_types[index]))
+        c->initializer_owner[index] != UINT32_MAX || (!f->consume_parameter_count &&
+            (identity->capture_count || (c->closure_types && c->closure_types[index]))))
         return false;
     return true;
 }
@@ -91,16 +93,14 @@ static bool lower_consumed_inventory(Lower *c) {
     for (uint32_t f = 0; f < count; ++f) {
         if (!lower_consuming_candidate(c, f)) continue;
         const XrXirFunction *body = &c->source->functions[f];
-        /* All consuming entries receive a transferred owner through the ordinary
-         * call ABI. Scheduler step arguments are borrowed through the first park. */
-        XrXirFunctionEffects control = {0};
-        if (xr_xir_compile_specialization_control(c->request->closed, f, &control) != XR_XIR_OK ||
-            control.suspend != XR_XIR_EFFECT_NONE) continue;
+        /* An Iterator keeps the arguments of its body and passes them again. */
         if (body->consume_parameter_count) {
-            c->adopting[f] = !lower_generator_body(c, f) && !(c->worker_modes && c->worker_modes[f]);
+            c->adopting[f] = !lower_generator_body(c, f);
             continue;
         }
-        if (lower_function_error(c, f)) continue;
+        XrXirFunctionEffects control = {0};
+        if (xr_xir_compile_specialization_control(c->request->closed, f, &control) != XR_XIR_OK ||
+            control.suspend != XR_XIR_EFFECT_NONE || lower_function_error(c, f)) continue;
         for (uint32_t p = 0; p < body->parameter_count; ++p) {
             if (!lower_consumable_formal(c, f, p)) continue;
             if (!c->consumed[f]) {
@@ -191,6 +191,8 @@ static bool lower_taken_owner(LowerFunction *f, uint32_t b, uint32_t value, XrLi
     XrLirValue source = {0};
     if (!lower_value(f, value, &source)) return false;
     *owner = source;
+    /* A Task handle keeps the value of its constructor under every name. */
+    if (xr_lir_task_handle(lower_value_type(f, source))) return true;
     if (value >= f->source->parameter_count && lower_reads_binding(f, value, source.id))
         return lower_managed_copy(f, b, source, owner) && lower_fail_runtime_forward(f, b, owner, 1);
     if (value >= f->source->parameter_count || lower_formal_adopted(c, c->function, f->consuming, value) ||
@@ -246,23 +248,28 @@ static bool lower_argument_ends(LowerFunction *f, uint32_t b, uint32_t value, Xr
     return true;
 }
 
-/* Supply one owner for each formal the callee consumes. */
+/* Supply one owner for each argument that leaves with the call. A METHOD has
+ * its receiver, and an indirect call the function value, as the first of the
+ * COUNT arguments. */
 static bool lower_consuming_call(LowerFunction *f, uint32_t b, const XrXirInstruction *call,
-    XrLirValue *arguments, uint32_t count, XrLirFunction *selected) {
+    const LowerClassCall *method, XrLirValue *arguments, uint32_t count, XrLirFunction *selected) {
     Lower *c = f->owner;
-    uint32_t callee = (uint32_t)call->immediate;
-    bool twin = c->consuming && c->consuming[callee].id;
-    if (twin) *selected = c->consuming[callee];
-    for (uint32_t p = 0; p < c->source->functions[callee].parameter_count; ++p) {
-        uint32_t operand = lower_operand_at(f->source, call, p);
+    bool indirect = !method && (call->op == XR_XIR_CALL_INDIRECT || call->op == XR_XIR_INVOKE_INDIRECT);
+    bool twin = !method && !indirect && !xr_xir_op_is_spawn(call->op) && c->consuming &&
+        c->consuming[call->immediate].id;
+    if (twin) *selected = c->consuming[call->immediate];
+    for (uint32_t p = 0; p < call->args[1] + (method != NULL); ++p) {
+        uint32_t operand = lower_invoke_argument(f->source, call, method, p);
         if (lower_moved_ref_argument(c, f->source, call, operand) ||
-            !lower_formal_adopted(c, callee, twin, p)) continue;
+            !(twin ? lower_formal_adopted(c, (uint32_t)call->immediate, true, p) :
+                lower_call_consumes(c, f->source, call, method, p))) continue;
+        XrLirValue *argument = &arguments[p + indirect];
         bool ends = false;
-        if (!twin && !lower_argument_ends(f, b, operand, arguments[p], &ends)) return false;
+        if (!twin && !lower_argument_ends(f, b, operand, *argument, &ends)) return false;
         if (ends) continue;
         XrLirValue copy = {0};
-        if (!lower_managed_copy(f, b, arguments[p], &copy)) return false;
-        arguments[p] = copy;
+        if (!lower_managed_copy(f, b, *argument, &copy)) return false;
+        *argument = copy;
         if (!lower_fail_runtime_forward(f, b, arguments, count)) return false;
     }
     return true;

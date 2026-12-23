@@ -160,17 +160,24 @@ static void callable_entry_signature_frontiers(void) {
         }
         OK(xr_lir_callable_type(c.module,&signature,&callable));
         XrLirFunction target = {0}, root = {0};
+        const uint32_t first = 0;
         XrLirFunctionSpec spec = {.name="target",.name_length=6,.parameters=shape ? &child : NULL,
-            .parameter_count=shape ? 1u : 0u,.result=signature.result};
+            .parameter_count=shape ? 1u : 0u,.result=signature.result,
+            .consumed_parameters=shape >= 2 ? &first : NULL,.consumed_parameter_count=shape >= 2 ? 1u : 0u};
         OK(xr_lir_declare_function(c.module,&spec,&target));
-        if (shape == 3) {
-            XrLirValue argument = {0}; XrLirArrayShape element = {XR_LIR_I64};
-            OK(xr_lir_function_parameter(c.module,target,0,&argument));
-            OK(xr_lir_set_array_shape(c.module,argument,&element));
-        }
+        XrLirValue argument = {0};
+        XrLirArrayShape element = {XR_LIR_I64};
+        if (shape) OK(xr_lir_function_parameter(c.module,target,0,&argument));
+        if (shape == 3) OK(xr_lir_set_array_shape(c.module,argument,&element));
         OK(xr_lir_set_closure_target(c.module,target,(XrLirClosureTarget){.callable=callable}));
         OK(xr_lir_define_function(c.module,target)); XrLirBlock block = {0};
         OK(xr_lir_add_block(c.module,target,NULL,0,&block)); OK(xr_lir_set_entry(c.module,target,block));
+        if (shape >= 2) {
+            XrLirValue owner = ca_value(&c,block,XR_LIR_PARAMETER_ADOPT,child,&argument,1);
+            XrLirInstruction drop = {.op=shape == 2 ? XR_LIR_STRING_DROP : shape == 3 ? XR_LIR_ARRAY_DROP : XR_LIR_MAP_DROP,
+                .type=XR_LIR_UNIT,.operands=&owner,.operand_count=1};
+            OK(xr_lir_emit_effect(c.module,block,&drop));
+        }
         ca_return(&c,block,shape ? ca_constant(&c,block,42) : ca_text(&c,block,"x",1));
         spec = (XrLirFunctionSpec){.name="root",.name_length=4,.result=XR_LIR_I64};
         OK(xr_lir_declare_function(c.module,&spec,&root)); OK(xr_lir_define_function(c.module,root));
@@ -179,9 +186,9 @@ static void callable_entry_signature_frontiers(void) {
         XrLirValue unused = {0}; OK(xr_lir_emit_value(c.module,block,&reference,&unused));
         ca_return(&c,block,ca_constant(&c,block,42)); OK(xr_lir_module_finish(c.module,NULL));
         /* Shape 1 carries an f32 result inside a callable signature: f32 now
-         * has a native C carrier, so the callable itself is C-emitable. */
-        if (!shape || shape == 1) callable_c_supported(c.module,root,false);
-        else callable_c_rejected(c.module,root,XR_LIR_C_UNSUPPORTED);
+         * has a native C carrier, so the callable itself is C-emitable. The
+         * later shapes hand one owner to the target through the signature. */
+        callable_c_supported(c.module,root,false);
         xr_lir_module_destroy(c.module);
     }
 }

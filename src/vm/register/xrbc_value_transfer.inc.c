@@ -194,7 +194,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         if (rbc_scope_current(state)) return false;
         for (uint32_t r=0;r<state->function->register_count;++r)
             if (state->state[r]==RBC_STRING_OWNED || state->state[r]==RBC_CELL_OWNED ||
-                state->state[r]==RBC_TASK_OWNED || state->state[r]==RBC_TASK_TRACKED ||
+                state->state[r]==RBC_TASK_OWNED ||
                 state->state[r]==RBC_VIEW_FRAME || state->state[r]==RBC_VIEW_CELL ||
                 state->state[r]==RBC_VIEW_SLICE || state->state[r]==RBC_VIEW_RETURNED) return false;
         return true;

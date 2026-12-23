@@ -314,8 +314,7 @@ static void task_array_open_retiring_lease(void *context) {
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 1;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
-    test->release.task = xrt_native_task_spawn_owned_status(task_array_retirement_child, test,
-        task_array_retiring_record, 1, NULL, 0);
+    test->release.task = spawn_owned(task_array_retirement_child, test, task_array_retiring_record);
     CHECK(xrt_sched_handles_lease(s, &test->release.lease) == XRT_MANAGED_OK);
     CHECK(xr_thread_create(&test->thread, task_array_release_retiring_lease, test));
     CHECK(xrt_fail_cancel(xrt_exec_current(), 1) == XRT_STATUS_CANCEL);

@@ -1,0 +1,87 @@
+// Every kind of value that one block owns reaches a task, moved or as a
+// snapshot, together with other arguments.
+import time
+
+fn sum(xs: Array<i64>, by: i64) -> i64 {
+    time.sleep(1)
+    var all = 0
+    for (x in xs) {
+        all += x * by
+    }
+    return all
+}
+fn grow(xs: move Array<i64>, m: move Map<string, i64>, flag: bool) -> i64 {
+    time.sleep(1)
+    m["k"] = 4
+    time.sleep(1)
+    return flag ? len(xs) + (m["k"] ?? 0) : 0
+}
+fn describe(all: Map<string, string>, seen: Set<i64>, lists: Array<Array<i64>>, words: Array<string>, n: i64,
+    flag: bool, text: string) -> string {
+    time.sleep(1)
+    const first = all["x"] ?? "none"
+    time.sleep(1)
+    return "${first} ${len(seen)} ${len(lists)} ${words[1]} ${n} ${flag} ${text}"
+}
+fn total(lists: move Array<Array<i64>>, words: move Array<string>, seen: move Set<i64>) -> i64 {
+    return len(lists) + len(words) + len(seen)
+}
+fn count(tasks: Array<Task<i64>>) -> i64 {
+    var n = 0
+    for (t in tasks) {
+        n += await t
+    }
+    return n
+}
+fn one(n: i64) -> i64 {
+    return n
+}
+enum Fault {
+    Refused
+}
+fn refuse(xs: move Array<i64>, refused: bool) throws(Fault) -> i64 {
+    if (refused) {
+        throw Fault.Refused
+    }
+    return len(xs)
+}
+
+fn snapshots() {
+    var xs = [1, 2, 3]
+    const a = go sum(xs, 2)
+    xs.push(4)
+    const b = go sum(xs, 1)
+    print(await a)
+    print(await b)
+    print(len(xs))
+    const c = go describe({"x": "y"}, Set<i64>(), [[1], [2]], ["a", "b"], 7, true, "text")
+    print(await c)
+    const list = [go one(1), go one(2)]
+    const d = go count(list)
+    print(await d)
+}
+fn moves() {
+    var xs = [1, 2, 3]
+    var m: Map<string, i64> = {}
+    const a = go grow(move xs, move m, true)
+    print(await a)
+    var lists = [[1], [2, 3]]
+    var words = ["a", "b", "c"]
+    var seen = Set<i64>()
+    const b = go total(move lists, move words, move seen)
+    print(await b)
+}
+fn refusals(refused: bool) {
+    var xs = [1, 2]
+    const t = go refuse(move xs, refused)
+    try {
+        print(await t)
+    } catch (e) {
+        print("refused")
+    }
+}
+
+snapshots()
+moves()
+refusals(false)
+refusals(true)

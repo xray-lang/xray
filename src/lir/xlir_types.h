@@ -253,19 +253,19 @@ static inline bool xr_lir_task_class_argument(const XrLirModule *m, XrLirType ty
 static inline bool xr_lir_task_atomic_argument(XrLirType type) {
     return type == XR_LIR_ATOMIC_I64 || type == XR_LIR_ATOMIC_BOOL;
 }
-/* Sole endpoint/Array and pure-scalar workers retain their dedicated transports.
- * Other supported parameter lists are borrowed as ordered, typed words. */
+/* A value that is one block owner a task may hold as an argument. */
+XR_FUNC bool xr_lir_task_owner_argument(const XrLirModule *, XrLirType);
+/* A task whose arguments are not all integers receives them as ordered,
+ * tagged words, and a task of integers as a vector of them. */
 static inline bool xr_lir_task_mixed_parameters(const XrLirModule *module, uint32_t count, const XrLirType *types) {
-    if (!count || !types) return false;
-    if (count == 1) return types[0] == XR_LIR_STRING || xr_lir_task_atomic_argument(types[0]) || xr_lir_task_handle(types[0]) ||
-        xr_lir_task_callable_argument(module, types[0]) || xr_lir_task_class_argument(module,types[0]);
-    bool managed = false;
-    for (uint32_t i = 0; i < count; ++i) {
-        if (xr_lir_channel_endpoint(types[i]) || types[i] == XR_LIR_STRING || xr_lir_task_atomic_argument(types[i]) ||
-            xr_lir_task_handle(types[i]) || xr_lir_task_callable_argument(module, types[i]) || xr_lir_task_class_argument(module,types[i])) managed = true;
-        else if (types[i] != XR_LIR_I64 && types[i] != XR_LIR_I1) return false;
+    bool mixed = false;
+    for (uint32_t i = 0; types && i < count; ++i) {
+        if (types[i] == XR_LIR_I64) continue;
+        if (types[i] != XR_LIR_I1 && !xr_lir_task_owner_argument(module, types[i]) && !xr_lir_task_handle(types[i]) &&
+            !xr_lir_task_callable_argument(module, types[i])) return false;
+        mixed = true;
     }
-    return managed;
+    return mixed;
 }
 
 /* The continuation result ABI transports these exact success carriers. */

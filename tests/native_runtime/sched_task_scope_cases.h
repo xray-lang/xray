@@ -441,7 +441,7 @@ static void scope_kernel(void *context) {
     member = 0;
     CHECK(xrt_sched_spawn_owned(s,start_argument,&adopted,drop_argument,0,1,NULL,0,scope,&member) == XRT_MANAGED_OK);
     xrt_native_task_release(member,1);
-    XrtTaskHandle outside = xrt_native_task_spawn_owned_status(start_argument,&independent,drop_argument,1,NULL,0);
+    XrtTaskHandle outside = spawn_owned(start_argument,&independent,drop_argument);
     xrt_native_scope_drop(scope);
     CHECK(!adopted.started && !adopted.released);
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);

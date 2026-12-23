@@ -103,7 +103,7 @@ static XrXirStatus implementation_function(const XrXirModule *module, const XrXi
     const XrXirFunction *f = &module->functions[function];
     const XrXirTypes *types = xr_xir_interface_closure_types(closure);
     const XrXirTypeNode *signature = xr_xir_callable_signature(types,requirement->signature);
-    if ((generic ? generic->parameter_count : 0) != full_count || f->consume_parameter_count || f->consume_parameters ||
+    if ((generic ? generic->parameter_count : 0) != full_count ||
         !signature || f->parameter_count != signature->parameter_count+1 || !f->parameters ||
         (identity->promises & XR_XIR_FUNCTION_UNSAFE) ||
         ((signature->flags & XR_XIR_CALLABLE_NO_SUSPEND) && !(identity->promises & XR_XIR_FUNCTION_NO_SUSPEND)))
@@ -111,7 +111,8 @@ static XrXirStatus implementation_function(const XrXirModule *module, const XrXi
     XrXirType *arguments = NULL;
     status = implementation_identity_arguments(full_count,budget,&arguments);
     for (uint32_t a = 0; status == XR_XIR_OK && a < signature->parameter_count; ++a) {
-        if (signature->parameters[a].mode ||
+        if (signature->parameters[a].mode != (uint32_t)xr_xir_declared_parameter_mode(module->types, f->parameters[a+1],
+                f->consume_parameters, f->consume_parameter_count, a+1) ||
             signature->parameters[a].escaping != (uint32_t)xr_xir_function_parameter_escaping(f,a+1)) {
             status = XR_XIR_BAD_TYPE;
         } else {

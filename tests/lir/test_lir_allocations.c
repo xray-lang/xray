@@ -350,8 +350,8 @@ static void callable_parameter_failures(bool explicit_contracts) {
         REQUIRE(xr_lir_callable_type(module, &signature, &callable) == XR_LIR_OK);
         XrLirType parameters[] = {callable, XR_LIR_I64, callable};
         XrLirFunctionCallableParameter rows[] = {
-            {.contract={.type=callable, .escaping=true}},
-            {.parameter=2, .contract={.type=callable, .mode=XR_PARAM_MOVE, .escaping=true}}
+            {.contract={.type=callable}},
+            {.parameter=2, .contract={.type=callable, .escaping=true}}
         };
         XrLirFunctionSpec spec = {.name="receiver", .name_length=8, .parameters=parameters,
             .parameter_count=3, .result=XR_LIR_UNIT};
@@ -370,9 +370,9 @@ static void callable_parameter_failures(bool explicit_contracts) {
             REQUIRE(data->callable_parameter_count == 2 && data->callable_parameters != rows);
             memset(rows, 0, sizeof(rows));
             REQUIRE(data->callable_parameters[0].contract.type == callable &&
-                data->callable_parameters[0].contract.escaping == explicit_contracts);
+                !data->callable_parameters[0].contract.escaping);
             REQUIRE(data->callable_parameters[1].parameter == 2 &&
-                data->callable_parameters[1].contract.mode == (explicit_contracts ? XR_PARAM_MOVE : XR_PARAM_READ));
+                data->callable_parameters[1].contract.escaping == explicit_contracts);
         } else REQUIRE(status == XR_LIR_OUT_OF_MEMORY && !function.module && !function.id);
         xr_lir_module_destroy(module);
         REQUIRE(!live_allocations && !live_bytes);

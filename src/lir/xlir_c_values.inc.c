@@ -1081,7 +1081,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_values_ensure(c, source);
         c->landing_argument = c_values_landing_argument(c, v);
         if (c->status != XR_LIR_C_OK) return true;
-        c_consumed_arguments_begin(c, &callee, v);
+        const bool moved = c_consumed_arguments_begin(c, v);
         bool direct = (c->seen[v->callee - 1] & LIR_C_OWNER_RETURN) != 0;
         if (direct) {
             size_t slot = c->homes->values[v->result].first_owner;
@@ -1100,10 +1100,10 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         for (uint32_t a = 0; a < v->operand_count && c_request_poll(c); ++a) {
             if (a + 1 == c->landing_argument) continue;
             if (!direct || a) c_text(c, ", ");
-            c_consumed_argument(c, &callee, v, a);
+            c_passed_argument(c, v, callee.parameter_types[a], a);
         }
         c_text(c, direct ? "));\n" : ");\n");
-        c_consumed_arguments_end(c, &callee);
+        c_consumed_arguments_end(c, moved);
         if (c_call_may_cancel(c, v) && !c_failure_status(c)) c_status_leave(c, "    ");
         /* A consumed argument already occupies the destination. Only a
          * successful call publishes this result to its normal successor. */

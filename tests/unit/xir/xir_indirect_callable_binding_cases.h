@@ -120,8 +120,11 @@ static void indirect_binding_template_attacks(const XrXirArtifact *artifact,Indi
             default:CHECK(false);
         }
         XrXirStatus status=xir_effect_call_binding_candidate(&artifact->context,&changed,site.function,site.instruction,site.parameter);
-        if(!indirect_binding_rejected(status))fprintf(stderr,"indirect template attack%u candidate status%u\n",attack,(unsigned)status);
-        CHECK(indirect_binding_rejected(status));indirect_binding_invalid(artifact,&changed,"template",attack);
+        /* A move parameter receives the same bound copy that a read one does.
+         * The functions behind the signature no longer agree with it. */
+        bool local=attack!=13;
+        if(indirect_binding_rejected(status)!=local)fprintf(stderr,"indirect template attack%u candidate status%u\n",attack,(unsigned)status);
+        CHECK(indirect_binding_rejected(status)==local);indirect_binding_invalid(artifact,&changed,"template",attack);
         xr_free(parameters);xr_free(nodes);xr_free(bindings);xr_free(identities);xr_free(contracts);xr_free(instructions);xr_free(functions);
     }
     CHECK(xr_xir_compile_artifact_verify(artifact,NULL)==XR_XIR_OK);

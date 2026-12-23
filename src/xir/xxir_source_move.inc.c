@@ -67,7 +67,8 @@ static bool source_move(SourceContext *ctx,AstNode *node,SourceValue *output) {
                 if(call->as.call_expr.arguments[a]==argument){spawn_argument=true;break;}
             }
         }
-        if(parent&&parent->syntax->type!=AST_CALL_EXPR&&parent->syntax->type!=AST_ASSIGNMENT&&!spawn_argument)
+        if(parent&&parent->syntax->type!=AST_CALL_EXPR&&parent->syntax->type!=AST_SUPER_CALL&&
+            parent->syntax->type!=AST_ASSIGNMENT&&!spawn_argument)
             return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"move destination has no owned transfer recipe");
         if(expected.present&&expected.type!=binding->type)
             return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"move conversion has no owned transfer recipe");

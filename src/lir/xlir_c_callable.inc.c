@@ -27,10 +27,12 @@ static bool c_net_conn_wrapper(const XrLirModule *module, XrLirType type) {
 }
 static bool c_step_typed_arguments(LirC *c, uint32_t count, const XrLirType *types) {
     for (uint32_t p = 0; p < count; ++p)
-        if (types[p] == XR_LIR_U64 || types[p] == XR_LIR_ARRAY || types[p] == XR_LIR_ARRAY_REF ||
+        if (types[p] == XR_LIR_U64 || types[p] == XR_LIR_ARRAY || types[p] == XR_LIR_ARRAY_REF || types[p] == XR_LIR_SET_I64 ||
+            xr_lir_map_value_type(c->request->module, types[p]) ||
             c_net_conn_wrapper(c->request->module, types[p]) || c_callable_type(c, types[p], NULL)) return true;
     return false;
 }
+static bool c_step_struct_arguments(LirC *c, uint32_t function);
 static bool c_callable_can_step(const LirC *c, XrLirType type) {
     return type >= XR_LIR_TYPE_COUNT && c->constructed_types[type - XR_LIR_TYPE_COUNT].step_callable;
 }
@@ -117,11 +119,6 @@ static bool c_callable_signature_admit(LirC *c, XrLirCallableType signature) {
     }
     for (uint32_t p = 0; p < signature.parameter_count; ++p) {
         XrLirCallableParameter parameter = signature.parameters[p];
-        if (parameter.mode == XR_PARAM_MOVE &&
-            (c_managed_leaf(parameter.type) || xr_lir_boxed_type(c->request->module,parameter.type) ||
-             c_callable_type(c,parameter.type,NULL))) {
-            c_error(c,XR_LIR_C_UNSUPPORTED,"owned callable parameters require lifetime transport"); return false;
-        }
         if (!c_callable_parameter_type(c,parameter)) {
             c_error(c,XR_LIR_C_UNSUPPORTED,"callable parameter has no established native binding"); return false;
         }
@@ -485,7 +482,7 @@ static void c_callable_step_thunk(LirC *c, XrLirFunction function, XrLirFunction
     c_format(c,"    XrtTaskStep step = xrl_step_body%" PRIu32 "(NULL, (XrtTaskResult){0}",function.id);
     const uint32_t non_state = target.parameter_count - closure.state_capture;
     if (non_state) {
-        if (xr_lir_scoped_class_ref_target(c->request->module, f) || c_step_typed_arguments(c,non_state,target.parameter_types))
+        if (c_step_struct_arguments(c,function.id))
             c_format(c,", &(XrlStepArgs%" PRIu32 "){",function.id);
         else c_text(c,", (const int64_t[]){");
         for (uint32_t p=0; p<non_state; ++p) {
@@ -687,12 +684,7 @@ static void c_callable_invocation(LirC *c, const XrLirInstructionView *v, uint32
     if (owned && !step) c_callable_landing(c, v->result);
     for (uint32_t p = 1; p < v->operand_count; ++p) {
         c_text(c, ", ");
-        if (signature.parameters[p - 1].type == XR_LIR_I64_REF)
-            c_call_argument(c, XR_LIR_I64_REF, v->operands[p]);
-        else {
-            if (c_indirect_parameter(c, c_value_type(c, v->operands[p]))) c_text(c, "&");
-            c_value(c, v->operands[p]);
-        }
+        c_passed_argument(c, v, signature.parameters[p - 1].type, p);
     }
     if (xr_lir_callable_invocation_source(&signature))
         c_format(c, ", UINT32_C(%" PRIu32 ")", source);
@@ -744,9 +736,11 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
     } else if (v->op == XR_LIR_CALL_INDIRECT) {
         bool owned = v->result && c_values_owned_type(c,v->type);
         if (owned) c_values_ensure(c,source);
+        const bool moved = c_consumed_arguments_begin(c, v);
         c_text(c,"    "); if (v->result && !owned) { c_value(c,v->result); c_text(c," = "); }
         c_callable_invocation(c,v,source,false);
         c_text(c,");\n");
+        c_consumed_arguments_end(c, moved);
         if (c->runtime && !c_failure_status(c) && c_call_may_cancel(c, v)) c_status_leave(c, "    ");
     } else if (v->op == XR_LIR_FUNCTION_SCOPE_ENTER)
         c_format(c,"    v%" PRIu32 " = UINT32_C(%" PRIu32 ");\n",v->result,v->result);

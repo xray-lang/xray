@@ -235,7 +235,7 @@ static void hold_block(Hold *c, uint32_t block) {
         }
         /* An invoke terminates the block. Its arguments must stay unheld:
          * the callee takes their owners or the selected edge transfers them. */
-        if (v.op == XR_LIR_INVOKE) {
+        if (xr_lir_typed_invoke(v.op)) {
             for (uint32_t a = 0; a < v.operand_count; ++a) {
                 uint32_t value = v.operands[a];
                 if (c->parent[value]) c->borrowed[hold_find(c, value)] = 1;
@@ -300,7 +300,7 @@ static void hold_block(Hold *c, uint32_t block) {
                 uint32_t parameter = target.parameters[offset + a];
                 /* Invoke landings transfer or retire ordinary owners. Keep
                  * forwarded chains unheld so their drops need no unhold. */
-                if (v.op == XR_LIR_INVOKE && c->parent[argument])
+                if (xr_lir_typed_invoke(v.op) && c->parent[argument])
                     c->borrowed[hold_find(c, argument)] = 1;
                 c->failure[parameter] |= v.op == XR_LIR_FAIL_BR && e ? 1u : 2u;
                 if (v.op == XR_LIR_FAIL_BR && c->parent[argument] && !c->text[argument]) {
@@ -472,8 +472,8 @@ static void hold_project(void *context, uint32_t block, uint32_t ordinal, XrLirI
     }
 }
 
-/* A drop retires its operand; a direct call retires each operand that its
- * callee's consumed formal takes; SUM_NEW and SUM_WIDEN move each owner
+/* A drop retires its operand; a call retires each operand that its callee
+ * owns from then on; SUM_NEW and SUM_WIDEN move each owner
  * operand into their payload. */
 static bool hold_retired_by(const Hold *c, const XrLirInstructionView *v, uint32_t value) {
     if (v->op == XR_LIR_ARRAY_DROP || v->op == XR_LIR_STRING_DROP) return true;
@@ -482,11 +482,9 @@ static bool hold_retired_by(const Hold *c, const XrLirInstructionView *v, uint32
         return false;
     }
     if (xr_lir_string_role(c->input, v) == XR_LIR_STRING_OP_APPEND_OWNED && v->operands[0] == value) return true;
-    if (v->op != XR_LIR_CALL) return false;
-    XrLirFunctionView callee;
-    if (xr_lir_function_view(c->input, (XrLirFunction){c->input, v->callee}, &callee) != XR_LIR_OK) return false;
+    const XrLirFunctionData *function = &c->input->functions[c->function.id - 1];
     for (uint32_t a = 0; a < v->operand_count; ++a)
-        if (v->operands[a] == value && xr_lir_function_consumes(&callee, a)) return true;
+        if (v->operands[a] == value && xr_lir_internal_call_consumes(c->input, function, v, a)) return true;
     return false;
 }
 

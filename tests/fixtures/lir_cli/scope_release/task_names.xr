@@ -1,0 +1,54 @@
+// A task handle goes with the last of its names.
+import runtime
+import time
+
+const SIZE = 131072
+// A finished task keeps the text that it returned as long as a handle names it.
+fn text(n: i64) -> string {
+    var s = "0123456789abcdef"
+    for (i in 0..12) { s += s }
+    return s
+}
+fn live() -> i64 { return runtime.liveBytes() / SIZE }
+// The step that a finished task woke up, and the thread that ran the task,
+// hold the task a little longer than its handles do.
+fn say(name: string, held: i64) {
+    for (i in 0..5000) {
+        time.sleep(1)
+        if (live() == held) { break }
+    }
+    print("${name} ${live()}")
+}
+fn aliases() {
+    const first = go text(1)
+    print(len(await first))
+    {
+        const second = first
+        print(len(await second))
+        say("two names", 1)
+    }
+    say("one name", 1)
+}
+fn replaced() {
+    var t = go text(1)
+    print(len(await t))
+    say("first", 1)
+    t = go text(2)
+    print(len(await t))
+    say("second", 1)
+    const kept = t
+    t = go text(3)
+    print(len(await t))
+    say("both", 2)
+    t = kept
+    say("back", 1)
+}
+fn discarded() {
+    go text(1)
+    say("discarded", 0)
+}
+aliases()
+say("after", 0)
+replaced()
+say("after", 0)
+discarded()

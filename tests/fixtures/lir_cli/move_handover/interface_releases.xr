@@ -1,0 +1,71 @@
+class Holder {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) {
+        this.tx = tx
+    }
+}
+
+class Pipe {
+    holder: Holder?
+    rx: Receiver<i64>
+    init() {
+        const (tx, rx) = Channel<i64>(1)
+        this.holder = Holder(tx)
+        this.rx = rx
+    }
+    take() -> Holder {
+        const held = this.holder!
+        this.holder = null
+        return held
+    }
+}
+
+interface Taker {
+    take(holder: move Holder) -> bool
+}
+
+class Reader implements Taker {
+    init() {}
+    take(holder: move Holder) -> bool {
+        return holder.tx.isClosed()
+    }
+}
+
+class Keeper implements Taker {
+    kept: Array<Holder>
+    init() {
+        this.kept = []
+    }
+    take(holder: move Holder) -> bool {
+        this.kept.push(holder)
+        return len(this.kept) == 1
+    }
+}
+
+fn bound<T: Taker>(taker: T, give: bool) -> bool {
+    const pipe = Pipe()
+    const holder = pipe.take()
+    if (give) {
+        print(taker.take(move holder))
+        return pipe.rx.isClosed()
+    }
+    const open = !pipe.rx.isClosed()
+    print(holder.tx.isClosed())
+    return open
+}
+
+fn dispatched(at: i64) -> bool {
+    const takers = [Reader(), Keeper()]
+    const pipe = Pipe()
+    const holder = pipe.take()
+    print(takers[at].take(move holder))
+    const closed = pipe.rx.isClosed()
+    print(len(takers))
+    return closed
+}
+
+print(bound(Reader(), true))
+print(bound(Reader(), false))
+print(bound(Keeper(), true))
+print(dispatched(0))
+print(dispatched(1))

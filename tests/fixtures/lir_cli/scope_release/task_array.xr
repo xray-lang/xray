@@ -1,0 +1,37 @@
+// An array holds task handles of its own.
+import runtime
+import time
+
+const SIZE = 131072
+// A finished task keeps the text that it returned as long as a handle names it.
+fn text(n: i64) -> string {
+    var s = "0123456789abcdef"
+    for (i in 0..12) { s += s }
+    return s
+}
+fn live() -> i64 { return runtime.liveBytes() / SIZE }
+// The step that a finished task woke up, and the thread that ran the task,
+// hold the task a little longer than its handles do.
+fn say(name: string, held: i64) {
+    for (i in 0..5000) {
+        time.sleep(1)
+        if (live() == held) { break }
+    }
+    print("${name} ${live()}")
+}
+fn run() {
+    var all: Array<Task<string>> = []
+    for (i in 0..3) {
+        const t = go text(i)
+        all.push(t)
+    }
+    for (t in all) { print(len(await t)) }
+    say("all", 3)
+    const first = all[0]
+    print(len(await first))
+    all = []
+    say("one", 1)
+    print(len(await first))
+}
+run()
+say("left", 0)

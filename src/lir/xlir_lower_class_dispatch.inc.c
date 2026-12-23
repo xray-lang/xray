@@ -29,6 +29,36 @@ static bool lower_class_dispatch_return(Lower *c, XrLirBlock block, XrLirValue *
     return good && lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
 
+typedef struct LowerDispatchOwners {
+    const uint32_t *formals;
+    XrLirType *types;
+    XrLirValue *values;
+    uint32_t count;
+} LowerDispatchOwners;
+
+/* The helper owns each formal its arms consume, and an owner stays in its
+ * block: every block of the test chain receives the owners of the one before
+ * it. */
+static bool lower_class_dispatch_block(Lower *c, XrLirFunction dispatch, const LowerDispatchOwners *owners,
+    const XrXirFunction *signature, XrLirBlock *block) {
+    bool good = lower_build(c, xr_lir_add_block(c->module, dispatch, owners->types, owners->count, block));
+    for (uint32_t k = 0; good && k < owners->count; ++k) {
+        XrLirValue owner = {0};
+        XrLirArrayShape shape = {lower_array_element(c, signature->parameters[owners->formals[k]])};
+        if (owners->types[k] == XR_LIR_ARRAY)
+            good = lower_build(c, xr_lir_block_parameter(c->module, *block, k, &owner)) &&
+                lower_build(c, xr_lir_set_array_shape(c->module, owner, &shape));
+    }
+    return good;
+}
+static bool lower_class_dispatch_receive(Lower *c, XrLirBlock block, const LowerDispatchOwners *owners,
+    XrLirValue *arguments) {
+    bool good = true;
+    for (uint32_t k = 0; good && k < owners->count; ++k)
+        good = lower_build(c, xr_lir_block_parameter(c->module, block, k, &arguments[owners->formals[k]]));
+    return good;
+}
+
 /* One call site has one helper. A body can be lowered twice, for example when
  * it rewrites a parameter, and both copies call the helper of the site. */
 static bool lower_class_dispatch(LowerFunction *f, LowerClassCall *method,
@@ -44,11 +74,25 @@ static bool lower_class_dispatch(LowerFunction *f, LowerClassCall *method,
         *selected = (XrLirFunction){c->module, method->dispatch};
         return true;
     }
-    if (op->args[1] >= UINT32_MAX - *hidden) return lower_unsupported(c, "class dispatch parameter count");
+    /* The helper hands every arm the same owners. */
+    bool uniform = true;
+    for (uint32_t i = 0; i < method->override_count; ++i)
+        uniform &= !signature->consume_parameter_count ||
+            c->adopting[method->overrides[i]] == c->adopting[method->callee - 1];
+    if (!uniform || op->args[1] >= UINT32_MAX - *hidden)
+        return lower_unsupported(c, "class dispatch parameter count or ownership");
     uint32_t parameters = op->args[1] + 1, count = parameters + *hidden;
     XrLirType *types = lower_alloc(c, count, sizeof(*types));
     XrLirValue *arguments = lower_alloc(c, count, sizeof(*arguments));
-    bool good = types && arguments;
+    uint32_t *formals = NULL;
+    LowerDispatchOwners owners = {0};
+    bool good = types && arguments && lower_consumed_formals(c, method->callee - 1, false, &owners.count, &formals);
+    if (good) {
+        owners.formals = formals;
+        owners.types = lower_alloc(c, owners.count, sizeof(*owners.types));
+        owners.values = lower_alloc(c, owners.count, sizeof(*owners.values));
+        good = !owners.count || (owners.types && owners.values);
+    }
     XrLirType result = base->result;
     XrLirArrayShape array_result = {base->array_result};
     XrLirSource source = lower_source(c);
@@ -60,7 +104,8 @@ static bool lower_class_dispatch(LowerFunction *f, LowerClassCall *method,
         char name[64];
         int length = snprintf(name, sizeof(name), "class_dispatch_%u_%u", c->function, c->instruction);
         XrLirFunctionSpec spec = {.name=name,.name_length=(size_t)length,.parameters=types,
-            .parameter_count=count,.result=result,.kind=XR_LIR_FUNCTION_DEFINITION,.may_suspend=base->may_suspend};
+            .parameter_count=count,.result=result,.kind=XR_LIR_FUNCTION_DEFINITION,.may_suspend=base->may_suspend,
+            .consumed_parameters=formals,.consumed_parameter_count=owners.count};
         for (uint32_t i = 0; i < method->override_count; ++i)
             lower_merge_control(c, method->overrides[i], &spec);
         *selected = (XrLirFunction){0};
@@ -77,6 +122,14 @@ static bool lower_class_dispatch(LowerFunction *f, LowerClassCall *method,
             good = lower_build(c, xr_lir_set_array_shape(c->module, arguments[p], &shape));
         }
     }
+    for (uint32_t k = 0; good && k < owners.count; ++k) {
+        uint32_t p = formals[k];
+        owners.types[k] = types[p];
+        XrLirValue formal = arguments[p];
+        XrLirInstruction adopt = {.op=XR_LIR_PARAMETER_ADOPT,.type=types[p],.operands=&formal,
+            .operand_count=1,.source=source};
+        good = lower_build(c, xr_lir_emit_value(c->module, next, &adopt, &arguments[p]));
+    }
     for (uint32_t i = 0; good && i < method->override_count; ++i) {
         uint32_t target = method->overrides[i];
         XrLirType target_type = lower_type(c, c->source->functions[target].parameters[0]);
@@ -85,16 +138,23 @@ static bool lower_class_dispatch(LowerFunction *f, LowerClassCall *method,
         XrLirValue condition = {0};
         XrLirInstruction test = {.op=XR_LIR_CLASS_IS,.type=XR_LIR_I1,.bits=target_type,
             .operands=arguments,.operand_count=1,.source=source};
-        good = lower_build(c, xr_lir_add_block(c->module, *selected, NULL, 0, &matched)) &&
-            lower_build(c, xr_lir_add_block(c->module, *selected, NULL, 0, &next)) &&
+        for (uint32_t k = 0; k < owners.count; ++k) owners.values[k] = arguments[formals[k]];
+        good = lower_class_dispatch_block(c, *selected, &owners, signature, &matched) &&
+            lower_class_dispatch_block(c, *selected, &owners, signature, &next) &&
             lower_build(c, xr_lir_emit_value(c->module, current, &test, &condition));
         XrLirInstruction branch = {.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.operands=&condition,
-            .operand_count=1,.edge_count=2,.edges={{.target=matched},{.target=next}},.source=source};
+            .operand_count=1,.edge_count=2,.edges={{matched,owners.values,owners.count},
+                {next,owners.values,owners.count}},.source=source};
         good = good && lower_build(c, xr_lir_set_terminator(c->module, current, &branch)) &&
-            lower_class_dispatch_return(c, matched, arguments, receiver, target, parameters, result, source);
+            lower_class_dispatch_receive(c, matched, &owners, arguments) &&
+            lower_class_dispatch_return(c, matched, arguments, receiver, target, parameters, result, source) &&
+            lower_class_dispatch_receive(c, next, &owners, arguments);
     }
     if (good)
         good = lower_class_dispatch_return(c, next, arguments, receiver, method->callee - 1, parameters, result, source);
+    xr_free(owners.values);
+    xr_free(owners.types);
+    xr_free(formals);
     xr_free(arguments);
     xr_free(types);
     if (good) method->dispatch = selected->id;
