@@ -4,16 +4,15 @@
 from __future__ import annotations
 
 import argparse
-import ctypes
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import time
 
 
 def windows_peak_rss(proc: subprocess.Popen[bytes]) -> int:
+    import ctypes
     from ctypes import wintypes
 
     class Counters(ctypes.Structure):
@@ -41,84 +40,38 @@ def windows_peak_rss(proc: subprocess.Popen[bytes]) -> int:
     return int(counters.PeakWorkingSetSize) if ok else 0
 
 
-def linux_rss(pid: int) -> int:
-    status = Path(f"/proc/{pid}/status")
-    if not status.is_file():
-        return 0
-    try:
-        for line in status.read_text(encoding="ascii").splitlines():
-            if line.startswith(("VmHWM:", "VmRSS:")):
-                return int(line.split()[1]) * 1024
-    except (OSError, ValueError, IndexError):
-        return 0
-    return 0
+def wait_for_peak_rss(proc: subprocess.Popen[bytes]) -> int:
+    """Reap the process and return the peak resident size the OS recorded, in bytes.
 
+    The peak is read once, after the process has ended. Sampling a running
+    process misses the peak of one that ends between two samples, and reads
+    nothing at all from one that ends before the first.
 
-class _ProcTaskInfo(ctypes.Structure):
-    """Prefix of struct proc_taskinfo; only the first two fields are read."""
-
-    _fields_ = [
-        ("pti_virtual_size", ctypes.c_uint64),
-        ("pti_resident_size", ctypes.c_uint64),
-        ("pti_total_user", ctypes.c_uint64),
-        ("pti_total_system", ctypes.c_uint64),
-        ("pti_threads_user", ctypes.c_uint64),
-        ("pti_threads_system", ctypes.c_uint64),
-        ("pti_policy", ctypes.c_int32),
-        ("pti_faults", ctypes.c_int32),
-        ("pti_pageins", ctypes.c_int32),
-        ("pti_cow_faults", ctypes.c_int32),
-        ("pti_messages_sent", ctypes.c_int32),
-        ("pti_messages_received", ctypes.c_int32),
-        ("pti_syscalls_mach", ctypes.c_int32),
-        ("pti_syscalls_unix", ctypes.c_int32),
-        ("pti_csw", ctypes.c_int32),
-        ("pti_threadnum", ctypes.c_int32),
-        ("pti_numrunning", ctypes.c_int32),
-        ("pti_priority", ctypes.c_int32),
-    ]
-
-
-PROC_PIDTASKINFO = 4
-
-
-def macos_rss(pid: int) -> int:
-    """Current resident size via libproc.
-
-    There is no /proc on macOS, so the Linux reader returned 0 for every
-    sample and the caller could only conclude that memory was unmeasurable.
-    libproc reports the CURRENT resident size rather than a high-water mark,
-    which is why the caller samples in a loop and keeps the maximum.
+    Linux counts the image a process had before exec, which is a copy of this
+    script, so a program smaller than this script reports the size of this
+    script. That can only shorten the growth, by less than the script's size.
     """
-    libc = ctypes.CDLL("libc.dylib", use_errno=True)
-    info = _ProcTaskInfo()
-    written = libc.proc_pidinfo(
-        ctypes.c_int(pid),
-        ctypes.c_int(PROC_PIDTASKINFO),
-        ctypes.c_uint64(0),
-        ctypes.byref(info),
-        ctypes.c_int(ctypes.sizeof(info)),
-    )
-    return int(info.pti_resident_size) if written == ctypes.sizeof(info) else 0
-
-
-def unix_rss(pid: int) -> int:
-    return macos_rss(pid) if sys.platform == "darwin" else linux_rss(pid)
+    if os.name == "nt":
+        # Popen keeps the process handle open, and the counters stay readable
+        # through it after the process has ended.
+        proc.wait()
+        return windows_peak_rss(proc)
+    _, status, usage = os.wait4(proc.pid, 0)
+    proc.returncode = os.waitstatus_to_exitcode(status)
+    # macOS reports bytes, Linux and the BSDs report KiB.
+    return usage.ru_maxrss if sys.platform == "darwin" else usage.ru_maxrss * 1024
 
 
 def measured(command: list[str], cwd: Path) -> tuple[bytes, int]:
-    proc = subprocess.Popen(
+    with subprocess.Popen(
         command,
         cwd=cwd,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
-    )
-    peak = 0
-    while proc.poll() is None:
-        sample = windows_peak_rss(proc) if os.name == "nt" else unix_rss(proc.pid)
-        peak = max(peak, sample)
-        time.sleep(0.01)
-    output = proc.stdout.read() if proc.stdout else b""
+    ) as proc:
+        assert proc.stdout is not None
+        output = proc.stdout.read()
+        peak = wait_for_peak_rss(proc)
     if proc.returncode != 0:
         raise RuntimeError(f"workload failed ({' '.join(command)}): bytes={output.rstrip()!r}")
     if b"cell_churn_ok" not in output:
