@@ -223,7 +223,7 @@ static bool source_hash_construct(SourceContext *ctx, SourceNode *node, SourceVa
         if ((call.arg_accesses && call.arg_accesses[0] != XR_CALL_ARG_PLAIN) ||
             !source_is(call.arguments[0], XR_HIR_NODE_MAP))
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "hash construction argument must be its literal");
-        return source_map_literal(ctx, call.arguments[0], (SourceExpectedType){true, type, false, false}, value);
+        return source_map_literal(ctx, call.arguments[0], (SourceExpectedType){true, type, false}, value);
     }
     return source_recipe_group(ctx, (XrXirInstruction){XR_XIR_MAP_NEW,
         type, {0}, {0}, 0, {0}}, NULL, 0, value);

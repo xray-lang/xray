@@ -53,22 +53,17 @@ typedef struct XrXirTypedInterfaceView {
 typedef struct XrXirTypedConversionInput {
     XrXirTypedConversionOrigin origin;
     XrXirType actual,expected;
-    bool has_expected,infer_result,inferred,argument_bound;
+    bool has_expected,inferred,argument_bound;
     /* Only an authenticated prelude JSON.value call may select a container. */
     bool explicit_json_value;
     /* Borrowed only during checking. Never infer this authority from an enum shape. */
     const XrXirTypedInterfaceView *interface_view;
 } XrXirTypedConversionInput;
-/* Interning uses the caller's existing pool and allocation owner. The callback
- * may grow its node table; no pointer into that table survives the call. */
-typedef XrXirStatus (*XrXirTypedConversionIntern)(void *,const XrXirTypeNode *,XrXirType *);
 typedef struct XrXirTypedConversionContext {
     const XrXirCompileContext *compile;
     const XrXirTypes *types;
     const XrXirProofContext *proof;
     XrCompileRequestControl *control;
-    void *intern_owner;
-    XrXirTypedConversionIntern intern;
 } XrXirTypedConversionContext;
 /* Failure preserves output and the first request failure. Reason is static. */
 XR_FUNC const char *xr_xir_callable_mismatch(const XrXirTypes *types, XrXirType actual, XrXirType expected, bool open);

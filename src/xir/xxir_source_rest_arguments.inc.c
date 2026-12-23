@@ -29,7 +29,7 @@ static bool source_call_rest_pack(SourceContext *ctx,SourceNode *node,const Sour
         XrXirType expected=a==plan->rest_array?array:element;
         XrXirTypedConversion conversion;
         if(!source_conversion_plan(ctx,source_call_argument_syntax(call,a),plan->values[a].type,
-            (SourceExpectedType){true,expected,false,false},&conversion)||
+            (SourceExpectedType){true,expected,false},&conversion)||
             !source_conversion_emit(ctx,&conversion,&plan->values[a]))return false;
         if(plan->values[a].type!=expected)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"rest argument differs from its declared element type");

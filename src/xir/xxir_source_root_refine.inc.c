@@ -79,7 +79,7 @@ static bool source_root_reference(SourceContext *ctx, uint32_t f, uint32_t i,
      * compares the actual target against it after the root equations settle. */
     refined.flags |= (signature->flags & XR_XIR_CALLABLE_SENDABLE) ? XR_XIR_CALLABLE_ROOT_NONE :
         xr_xir_callable_root_flags(facts->requires_root, facts->unresolved, facts->requires_pinned);
-    if (ctx->bodies[target].infer_result && (!ctx->has_generics || !ctx->generics[target].parameter_count))
+    if (ctx->bodies[target].refines_result && (!ctx->has_generics || !ctx->generics[target].parameter_count))
         refined.result = ctx->functions[target].result;
     XrXirType type;
     return source_intern_type(ctx,refined,&type) && source_root_set(ctx,f,i,type,changed);
@@ -166,7 +166,7 @@ static bool source_root_instruction(SourceContext *ctx, uint32_t f, uint32_t i,
 }
 static bool source_root_results(SourceContext *ctx, uint32_t f, bool *changed) {
     XrXirFunction *body = &ctx->functions[f];
-    if (!ctx->bodies[f].infer_result || body->result == XR_XIR_UNIT) return true;
+    if (!ctx->bodies[f].refines_result || body->result == XR_XIR_UNIT) return true;
     XrXirType result = XR_XIR_UNIT;
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
@@ -283,7 +283,7 @@ static bool source_root_query_sync(SourceContext *ctx) {
     }
     for (uint32_t f = 0; f < ctx->function_count; ++f) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (!ctx->bodies[f].infer_result || !ctx->bodies[f].declaration) continue;
+        if (!ctx->bodies[f].refines_result || !ctx->bodies[f].declaration) continue;
         ctx->function = f; ctx->module = ctx->bodies[f].module;
         ((XrXirSourceDeclaration *)ctx->query.declarations)[ctx->bodies[f].declaration - 1].type = source_query_type(ctx,ctx->functions[f].result);
     }

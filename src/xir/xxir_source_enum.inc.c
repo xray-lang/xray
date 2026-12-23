@@ -171,7 +171,7 @@ static bool source_enum_construct(SourceContext *ctx,SourceNode *node,SourceEnum
         if(!source_hir_nominal_status(ctx,node,status,reason))return false;
         XrXirTypedNominalField field={0};if(!source_hir_nominal_field(ctx,node,shape,begin+at,&field))return false;
         SourceValue received;
-        if(!source_expression(ctx,provided->values[i],(SourceExpectedType){field.type!=XR_XIR_UNIT,field.type,false,false},&received))return false;
+        if(!source_expression(ctx,provided->values[i],(SourceExpectedType){field.type!=XR_XIR_UNIT,field.type,false},&received))return false;
         status=xr_xir_typed_body_nominal_supply(ctx->typed_body,plan,&pool,at,(XrXirTypedNominalValue){.type=received.type,.value=received.id},&reason);
         if(!source_hir_nominal_status(ctx,node,status,reason))return false;
         XrXirSourceRange range=source_query_range(ctx,node,NULL);

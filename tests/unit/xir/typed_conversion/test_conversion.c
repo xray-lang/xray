@@ -75,36 +75,6 @@ static void relations(void) {
         contains && reason && !strcmp(reason,"callable flow nesting exhausted"));
     CHECK(held(owner.resources)==before);xr_compile_resources_release(owner.resources);
 }
-typedef struct Intern {
-    XrXirTypes types;
-    XrCompileResources *resources;
-    XrXirTypeNode *nodes;
-    bool fail;
-} Intern;
-static XrXirStatus relocate(void *context,const XrXirTypeNode *node,XrXirType *output) {
-    Intern *pool=context;if(pool->fail)return XR_XIR_OUT_OF_MEMORY;
-    XrXirTypeNode *next=NULL;
-    CHECK(xr_compile_resources_calloc(pool->resources,pool->types.count+1,sizeof(*next),(void **)&next)==XR_COMPILE_RESOURCE_OK);
-    memcpy(next,pool->nodes,pool->types.count*sizeof(*next));next[pool->types.count]=*node;
-    memset(pool->nodes,0xa5,pool->types.count*sizeof(*next));xr_compile_resources_free(pool->nodes);
-    pool->nodes=next;pool->types.nodes=next;*output=(XrXirType)(256+pool->types.count++);return XR_XIR_OK;
-}
-static void open_result(void) {
-    XrXirCompileContext owner=context_new();uint64_t before=held(owner.resources);Intern pool={.resources=owner.resources};
-    CHECK(xr_compile_resources_calloc(owner.resources,2,sizeof(*pool.nodes),(void **)&pool.nodes)==XR_COMPILE_RESOURCE_OK);
-    pool.nodes[0]=(XrXirTypeNode){.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_NONE};
-    pool.nodes[1]=pool.nodes[0];pool.nodes[1].result=XR_XIR_UNIT;pool.nodes[1].flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED;
-    pool.types.nodes=pool.nodes;pool.types.count=2;
-    XrXirTypedConversionContext context={.compile=&owner,.types=&pool.types,.intern_owner=&pool,.intern=relocate};
-    XrXirTypedConversionInput input={.actual=(XrXirType)256,.expected=(XrXirType)257,.has_expected=true,.infer_result=true};
-    XrXirTypedConversion node={0};memset(&node,0xa5,sizeof(node));XrXirTypedConversion untouched=node;const char *reason=NULL;
-    pool.fail=true;
-    CHECK(xr_xir_typed_conversion_check(&context,&input,&node,&reason)==XR_XIR_OUT_OF_MEMORY && !memcmp(&node,&untouched,sizeof(node)));
-    pool.fail=false;
-    CHECK(xr_xir_typed_conversion_check(&context,&input,&node,&reason)==XR_XIR_OK && node.target==(XrXirType)258 &&
-        pool.types.count==3 && pool.nodes[2].result==XR_XIR_I64 && node.kind==XR_XIR_TYPED_CONVERSION_CALLABLE);
-    xr_compile_resources_free(pool.nodes);CHECK(held(owner.resources)==before);xr_compile_resources_release(owner.resources);
-}
 typedef struct Cancel {unsigned polls,trigger;} Cancel;
 static bool cancel(const void *context) {Cancel *state=(Cancel *)context;++state->polls;return state->trigger && state->polls>=state->trigger;}
 static void controls(void) {
@@ -230,6 +200,6 @@ static XrXirTypedConversion retired_conversion(void) {
     return conversion;
 }
 int main(void) {
-    relations();open_result();controls();closed_interface();nullable_ancestor();(void)retired_conversion();
+    relations();controls();closed_interface();nullable_ancestor();(void)retired_conversion();
     puts("Typed conversion HIR: complete contextual rules, preserved authority, controls and retired syntax to HIR PASS");return 0;
 }

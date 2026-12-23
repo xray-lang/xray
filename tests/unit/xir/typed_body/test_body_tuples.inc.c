@@ -38,7 +38,7 @@ static void tuple_receivers(void) {
     CHECK(xr_xir_typed_body_declarations(body,&declarations)==XR_XIR_OK);
     XrXirTypedBodyScope scope={0};XrXirTypedBodyOrigin origin={.function=0,.module=0,.node=41};
     CHECK(xr_xir_typed_body_scope(body,(XrXirTypedBodyScope){0},origin,NULL,&scope)==XR_XIR_OK);
-    XrXirTypedTupleExpected wanted[]={{XR_XIR_I64,true,false,false},{XR_XIR_UNIT,true,false,false},{XR_XIR_STRING,true,false,false}};
+    XrXirTypedTupleExpected wanted[]={{XR_XIR_I64,true,false},{XR_XIR_UNIT,true,false},{XR_XIR_STRING,true,false}};
     XrXirTypedTupleContextInput context_input={.types=&types,.fields=wanted,.count=3,.kind=XR_XIR_TYPED_TUPLE_EXACT};
     XrXirTypedTupleContext context={0};CHECK(xr_xir_typed_body_tuple_context(body,&context_input,NULL,&context,NULL)==XR_XIR_OK);
     memset(wanted,0xa5,sizeof(wanted));XrXirTypedTupleExpected expected={0};

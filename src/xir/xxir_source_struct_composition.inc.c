@@ -22,7 +22,7 @@ static bool source_struct_components(SourceContext *ctx,SourceNode *node,SourceN
             if(!source_hir_nominal_status(ctx,expression,status,reason))return false;
             XrXirTypedNominalField expected={0};
             if(!source_hir_nominal_field(ctx,expression,shape,field,&expected) ||
-                !source_expression(ctx,expression,(SourceExpectedType){expected.type!=XR_XIR_UNIT,expected.type,false,false},&value))return false;
+                !source_expression(ctx,expression,(SourceExpectedType){expected.type!=XR_XIR_UNIT,expected.type,false},&value))return false;
             component.name=(XrXirLiteral){names[c],(uint32_t)length};component.kind=XR_XIR_TYPED_NOMINAL_EXPLICIT_VALUE;
         } else {
             if(!expression || !source_is(expression, XR_HIR_NODE_SPREAD) || !source_only(ctx, expression))

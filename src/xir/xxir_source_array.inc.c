@@ -73,7 +73,7 @@ static bool source_array_static_receiver(SourceContext *ctx, SourceNode *node) {
         !source_native_type_shadowed(ctx, "Array");
 }
 static bool source_array_contextual_receiver(SourceContext *ctx, SourceNode *node, SourceExpectedType expected) {
-    if (!expected.present || expected.infer_result || !node || !source_is_name(node) ||
+    if (!expected.present || !node || !source_is_name(node) ||
         !xr_xir_type_is_array(&ctx->types, expected.type) || !source_text_same(ctx,node,source_variable_form(ctx, node).name,"Array"))
         return false;
     /* A binding inferred from its initializer has a fixed type at reassignment.
@@ -167,7 +167,7 @@ static bool source_array_known_element(SourceContext *ctx, const SourceNode *nod
     if (!source_known_type(ctx, node, &known)) return false;
     if (!known.present || !xr_xir_type_is_array(&ctx->types, known.type)) return true;
     const XrXirType element = xr_xir_array_element(&ctx->types, known.type);
-    if (!xr_xir_callable_signature(&ctx->types, element)) *output = (SourceExpectedType){true, element, false, true};
+    if (!xr_xir_callable_signature(&ctx->types, element)) *output = (SourceExpectedType){true, element, true};
     return true;
 }
 /* A fixed array owns its length in the type, so a literal either repeats one
@@ -180,7 +180,7 @@ static bool source_fixed_array_literal(SourceContext *ctx, SourceNode *node,
     XrXirType element = xr_xir_fixed_array_element(&ctx->types, expected.type);
     if (expected.present && (!length || !xr_xir_fixed_array_element_admitted(element)))
         return source_fail_feature(ctx, node, XR_XIR_BAD_TYPE, "this fixed array element");
-    SourceExpectedType element_type = {expected.present, element, false, expected.inferred};
+    SourceExpectedType element_type = {expected.present, element, expected.inferred};
     if (literal.is_repeat) {
         uint32_t count;
         if (!source_fixed_count(ctx, literal.repeat_count, &count)) return false;
@@ -232,7 +232,7 @@ static bool source_array_literal(SourceContext *ctx, SourceNode *node, SourceExp
         if (literal.elements[i] && source_is(literal.elements[i], XR_HIR_NODE_SPREAD))
             return source_array_spread_literal(ctx,node,expected,value);
     }
-    SourceExpectedType element = {expected.present,XR_XIR_UNIT, false, expected.inferred};
+    SourceExpectedType element = {expected.present,XR_XIR_UNIT, expected.inferred};
     if (expected.present) element.type = xr_xir_array_element(&ctx->types,expected.type);
     else if (!source_array_known_element(ctx, node, &element)) return false;
     if (!literal.count && !element.present)
@@ -242,9 +242,9 @@ static bool source_array_literal(SourceContext *ctx, SourceNode *node, SourceExp
     if (literal.count && (!elements || !entries)) return false;
     for (int i = 0; i < literal.count; ++i) {
         if (!source_collection_expression(ctx,literal.elements[i],element,!expected.present || expected.inferred,&elements[i])) return false;
-        if (!i && !element.present) element = (SourceExpectedType){true,elements[i].type, false, true};
+        if (!i && !element.present) element = (SourceExpectedType){true,elements[i].type, true};
         if(!i && expected.inferred && elements[i].type!=element.type) {
-            element=(SourceExpectedType){true,elements[i].type,false,true};expected.present=false;
+            element=(SourceExpectedType){true,elements[i].type,true};expected.present=false;
         }
         if ((!expected.present || expected.inferred) && !source_root_join_record(ctx,&elements[i])) return false;
         entries[i]=(XrXirTypedCollectionEntry){.value=elements[i].type};
@@ -297,7 +297,7 @@ static bool source_array_construct(SourceContext *ctx, SourceNode *node, SourceV
     if (!source_type(ctx, call.type_args[0], &element) || !source_array_element_type(ctx, element, &array) ||
         !source_native_array_declaration(ctx)) return false;
     if (call.arg_count == 1 && source_is_array(call.arguments[0])) {
-        if (!source_array_literal(ctx, call.arguments[0], (SourceExpectedType){true, array, false, false}, value)) return false;
+        if (!source_array_literal(ctx, call.arguments[0], (SourceExpectedType){true, array, false}, value)) return false;
         if (value->type != array) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array literal does not match the constructed element type");
         return true;
     }
@@ -305,10 +305,10 @@ static bool source_array_construct(SourceContext *ctx, SourceNode *node, SourceV
     if (!call.arg_count) ok = source_recipe_group(ctx, (XrXirInstruction) {XR_XIR_ARRAY_NEW, array, {0}, {0}, 0, {0}}, NULL, 0, value);
     else {
         SourceValue length, fill;
-        if (!source_expression(ctx, call.arguments[0], (SourceExpectedType){true, XR_XIR_I64, false, false}, &length)) return false;
+        if (!source_expression(ctx, call.arguments[0], (SourceExpectedType){true, XR_XIR_I64, false}, &length)) return false;
         if (length.type != XR_XIR_I64) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array length must be i64");
         if (call.arg_count == 2) {
-            if (!source_expression(ctx, call.arguments[1], (SourceExpectedType){true, element, false, false}, &fill)) return false;
+            if (!source_expression(ctx, call.arguments[1], (SourceExpectedType){true, element, false}, &fill)) return false;
             if (fill.type != element) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array fill must have the element type");
         } else if (!source_default_value(ctx, node, element, &fill)) return false;
         ok = source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_REPEAT, array, {length.id, fill.id}, {0}, 0, {0}}, value);
@@ -337,7 +337,7 @@ static bool source_array_get(SourceContext *ctx, SourceNode *node, SourceNode *r
     return source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_ARRAY_SHAPE,
             .parent=array.place,.type=array.type,.base=array.id},&shape) &&
         source_hir_place_emitted(ctx,&shape,NULL,ctx->bodies[ctx->function].count) &&
-        source_expression(ctx,index,(SourceExpectedType){true,shape.key,false,false},&at) &&
+        source_expression(ctx,index,(SourceExpectedType){true,shape.key,false},&at) &&
         source_array_get_values(ctx,node,array,at,member,value);
 }
 static bool source_array_set_values(SourceContext *ctx,SourceNode *node,SourceValue *args,

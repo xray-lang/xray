@@ -201,7 +201,7 @@
     "stderr": ""
   },
   "contextual_generic_callback_unknown_input": {
-    "source_error": ":2:0: error: closure parameter requires an annotation or complete callable context"
+    "source_error": ":2:17: error: the program does not tell the type of this parameter; write it"
   },
   "method_type_arg_arity": {
     "source_error": ":9:14: error: call requires its exact explicit type arguments or an omitted list"

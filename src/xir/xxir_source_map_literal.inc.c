@@ -50,7 +50,7 @@ static bool source_map_literal(SourceContext *ctx,SourceNode *node,SourceExpecte
             XrXirType context=XR_XIR_UNIT;
             if(known && !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_MAP,.element=key,.result=element},&context))return false;
             if(!source_collection_expression(ctx,source_only(ctx, expression),
-                (SourceExpectedType){known,context,false,expected.inferred},!expected.present || expected.inferred,&operands[used]))return false;
+                (SourceExpectedType){known,context,expected.inferred},!expected.present || expected.inferred,&operands[used]))return false;
             entries[n]=(XrXirTypedCollectionEntry){.value=operands[used].type,.spread=true};
             const XrXirTypeNode *source=xr_xir_type_node(&ctx->types,operands[used].type);
             if(source && source->kind==XR_XIR_TYPE_MAP && (!known ||
@@ -61,12 +61,12 @@ static bool source_map_literal(SourceContext *ctx,SourceNode *node,SourceExpecte
         } else {
             if(!map.values[n])return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Map literal entry has no value expression");
             if(!source_collection_expression(ctx,map.keys[n],
-                (SourceExpectedType){known,key,false,expected.inferred},!expected.present || expected.inferred,&operands[used]))
+                (SourceExpectedType){known,key,expected.inferred},!expected.present || expected.inferred,&operands[used]))
                 return source_map_bare_key_failure(ctx,map.keys[n]);
             XrXirConstantKey constant={0};
             if(!source_collection_key(ctx,map.keys[n],operands[used],&constant))return false;
             if(!known)key=operands[used].type;
-            if(!source_collection_expression(ctx,map.values[n],(SourceExpectedType){known,element,false,expected.inferred},
+            if(!source_collection_expression(ctx,map.values[n],(SourceExpectedType){known,element,expected.inferred},
                 !expected.present || expected.inferred,&operands[used+1]))return false;
             if(!known){element=operands[used+1].type;known=true;}
             if(!n && expected.inferred && (key!=operands[used].type || element!=operands[used+1].type)) {

@@ -20,7 +20,7 @@ static bool source_channel_construct(SourceContext *ctx,SourceNode *node,XrXirTy
         !source_endpoint_type(ctx, element, false, &fields[1].type) ||
         !source_hir_tuple_type(ctx, fields, 2, &type)) return false;
     if (capacity) {
-        if (!source_expression(ctx,capacity,(SourceExpectedType){true,XR_XIR_I64,false,false},&count)) return false;
+        if (!source_expression(ctx,capacity,(SourceExpectedType){true,XR_XIR_I64,false},&count)) return false;
     } else if (!source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64},&count)) return false;
     if (count.type!=XR_XIR_I64) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel capacity requires i64");
     return source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_CHANNEL_NEW,.type=type,.args={count.id,0}},value) &&
@@ -128,7 +128,7 @@ static bool source_channel_try_call(SourceContext *ctx,SourceNode *node,SourceVa
     if (!send) return source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_CHANNEL_TRY_RECV,.type=result,.args={receiver.id,0}},value) &&
         source_channel_member_reference(ctx,node,receiver.type,member);
     SourceValue operands[2]={receiver};
-    if (!source_expression(ctx,call.arguments[0],(SourceExpectedType){true,element,false,false},&operands[1])) return false;
+    if (!source_expression(ctx,call.arguments[0],(SourceExpectedType){true,element,false},&operands[1])) return false;
     if (operands[1].type!=element) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel message differs from its declared element type");
     return source_recipe_group(ctx,(XrXirInstruction){.op=XR_XIR_CHANNEL_TRY_SEND,.type=result},
         operands,element==XR_XIR_UNIT ? 1u : 2u,value) && source_channel_member_reference(ctx,node,receiver.type,member);
@@ -182,7 +182,7 @@ static bool source_channel_produce(SourceContext *ctx, SourceNode *node, SourceV
         !source_stream_argument_plain(&call, 0) || !source_stream_argument_plain(&call, 1))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "produce takes a capacity and a generator call");
     SourceValue capacity = {0}, iterator = {0};
-    if (!source_expression(ctx, call.arguments[0], (SourceExpectedType){true, XR_XIR_I64, false, false},
+    if (!source_expression(ctx, call.arguments[0], (SourceExpectedType){true, XR_XIR_I64, false},
         &capacity)) return false;
     if (capacity.type != XR_XIR_I64)
         return source_fail(ctx, call.arguments[0], XR_XIR_BAD_TYPE, "produce capacity requires i64");
@@ -191,7 +191,7 @@ static bool source_channel_produce(SourceContext *ctx, SourceNode *node, SourceV
         return source_fail(ctx, call.arguments[1], XR_XIR_BAD_TYPE,
             "produce requires a direct call of a generator function as its source");
     ctx->fresh_iterator = 0;
-    if (!source_expression(ctx, call.arguments[1], (SourceExpectedType){false, XR_XIR_UNIT, false, false},
+    if (!source_expression(ctx, call.arguments[1], (SourceExpectedType){false, XR_XIR_UNIT, false},
         &iterator)) return false;
     if (!ctx->fresh_iterator || iterator.id != ctx->fresh_iterator - 1u)
         return source_fail(ctx, call.arguments[1], XR_XIR_BAD_TYPE,
@@ -220,7 +220,7 @@ static bool source_channel_merge(SourceContext *ctx, SourceNode *node, SourceVal
     SourceValue *sources = source_alloc(ctx, count, sizeof(*sources));
     if (!sources) return false;
     for (uint32_t i = 0; i < count; ++i) {
-        if (!source_expression(ctx, literal->elements[i], (SourceExpectedType){true, receiver, false, false},
+        if (!source_expression(ctx, literal->elements[i], (SourceExpectedType){true, receiver, false},
             &sources[i])) return false;
         if (sources[i].type != receiver)
             return source_fail(ctx, literal->elements[i], XR_XIR_BAD_TYPE, "merge sources must be Receiver<i64>");

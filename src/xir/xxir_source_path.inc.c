@@ -116,7 +116,7 @@ static bool source_value_place_mode(SourceContext *ctx, SourceNode *node, Source
                 !source_hir_place_emitted(ctx,&shape,NULL,ctx->bodies[ctx->function].count))return false;
             XrXirType key=shape.key;SourceValue index;
             if (!source_expression(ctx,source_index_get_form(ctx, step).index,
-                (SourceExpectedType){true,key,false,false},&index)) return false;
+                (SourceExpectedType){true,key,false},&index)) return false;
             XrXirTypedPlaceAction action;
             if(!source_hir_place_check(ctx,step,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_INDEX,.parent=place->place,
                 .key=index.type,.selector=index.id},&action))return false;

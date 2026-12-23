@@ -23,7 +23,7 @@ typedef struct XrXirTypedTupleView {
 } XrXirTypedTupleView;
 typedef struct XrXirTypedTupleShape {const XrXirTypedBody *owner;uint32_t index;} XrXirTypedTupleShape;
 typedef struct XrXirTypedTupleContext {const XrXirTypedBody *owner;uint32_t index;} XrXirTypedTupleContext;
-typedef struct XrXirTypedTupleExpected {XrXirType type;bool present,infer_result,inferred;} XrXirTypedTupleExpected;
+typedef struct XrXirTypedTupleExpected {XrXirType type;bool present,inferred;} XrXirTypedTupleExpected;
 typedef enum XrXirTypedTupleContextKind {XR_XIR_TYPED_TUPLE_EXACT,XR_XIR_TYPED_TUPLE_PREFIX} XrXirTypedTupleContextKind;
 typedef struct XrXirTypedTupleContextInput {
     const XrXirTypes *types;
@@ -48,7 +48,6 @@ typedef struct XrXirTypedTupleConstructInput {
     XrXirTypedTupleShape shape;
     XrXirTypedTupleContext context;
     const XrXirTypedTupleValue *values;
-    const XrXirTypedConversionContext *conversion; /* Synchronous existing A2 owner. */
     uint32_t count,context_offset;
 } XrXirTypedTupleConstructInput;
 typedef struct XrXirTypedTupleFieldInput {

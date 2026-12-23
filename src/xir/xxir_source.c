@@ -131,8 +131,7 @@ static bool source_name_ready(const SourceName *name) {
 }
 typedef struct SourceErrorContext SourceErrorContext;
 typedef struct SourceErrorEdge SourceErrorEdge;
-/* `infer_result` leaves a callable context's result open so a closure's own body decides it. */
-typedef struct SourceExpectedType { bool present; XrXirType type; bool infer_result, inferred; } SourceExpectedType;
+typedef struct SourceExpectedType { bool present; XrXirType type; bool inferred; } SourceExpectedType;
 typedef struct SourceInteger { bool present, negative; uint64_t magnitude; } SourceInteger;
 
 typedef struct SourceDecimal { SourceNode *node; bool negative; } SourceDecimal;
@@ -281,7 +280,10 @@ typedef struct SourceFunction {
     const XrXirFunctionEffectContract *library_effect;
     SourceGenericParameter **type_parameters;
     uint32_t type_parameter_count;
-    bool infer_result, saw_return, constructor_captured, constructor_shared;
+    /* `refines_result`: what a returned function promises comes from the body.
+     * `open_result`: nothing tells the result, and the program is refused.
+     * `open_returned`: such a function has returned a value of this type before. */
+    bool refines_result, open_result, open_returned, constructor_captured, constructor_shared;
     uint32_t module, count, capacity;
     XrXirType *parameters;
     uint32_t *operands, operand_count, operand_capacity;
@@ -2257,7 +2259,7 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
                 if (call.arg_count != 1 || call.type_arg_count || !call.arguments ||
                     (call.arg_accesses && call.arg_accesses[0] != XR_CALL_ARG_PLAIN))
                     return source_fail(ctx, node, XR_XIR_BAD_TYPE, "string conversion takes one value");
-                return source_expression(ctx, call.arguments[0], (SourceExpectedType){false, XR_XIR_UNIT, false, false}, &input) &&
+                return source_expression(ctx, call.arguments[0], (SourceExpectedType){false, XR_XIR_UNIT, false}, &input) &&
                     source_string_conversion(ctx,node,input,XR_XIR_TYPED_CAST_TEXT,value);
             }
             if (source_text_same(ctx, NULL, name, "typeName")) {
@@ -2268,7 +2270,7 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
                 SourceNode *argument = call.arguments[0];
                 if (argument && source_is(argument, XR_HIR_NODE_NULL))
                     return source_string_literal(ctx, node, TYPE_NAME_NULL, strlen(TYPE_NAME_NULL), value);
-                return source_expression(ctx, call.arguments[0], (SourceExpectedType){false, XR_XIR_UNIT, false, false}, &input) &&
+                return source_expression(ctx, call.arguments[0], (SourceExpectedType){false, XR_XIR_UNIT, false}, &input) &&
                     source_type_name(ctx, node, input, value);
             }
             if (ctx->prelude_module==ctx->module+1 && source_text_same(ctx,node,name,"__contextCapture")) {
@@ -2501,7 +2503,7 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
     for (uint32_t i = 0; i < argument_count; ++i) {
         if (call.arg_accesses && call.arg_accesses[i] != XR_CALL_ARG_PLAIN)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "argument mode does not match the callable parameter");
-        if (!source_expression(ctx, call.arguments[i], (SourceExpectedType){false, XR_XIR_UNIT, false, false}, &args[i])) return false;
+        if (!source_expression(ctx, call.arguments[i], (SourceExpectedType){false, XR_XIR_UNIT, false}, &args[i])) return false;
     }
     for (uint32_t i = 0; i < argument_count; ++i) {
         if (args[i].type == XR_XIR_UNIT) {
@@ -2748,7 +2750,7 @@ static bool source_explicit_cast(SourceContext *ctx,SourceNode *node,SourceValue
         SourceInteger literal;
         if(!source_direct_integer(ctx,cast.expr,&literal))return false;
         XrXirTypedCastLiteralContext hint=xr_xir_typed_cast_literal_context(&target,literal.present,literal.negative,literal.magnitude);
-        context=(SourceExpectedType){hint.present,hint.type,false,false};
+        context=(SourceExpectedType){hint.present,hint.type,false};
     }
     return source_expression(ctx, cast.expr, context, &input) && source_cast_emit(ctx, node, &target, input, value);
 }
@@ -2815,7 +2817,7 @@ static bool source_conditional_check(SourceContext *ctx,SourceNode *node,XrXirTy
             source_interface_value(ctx,hint.type):NULL};
     XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
     XrXirProofContext proof={&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
-    XrXirTypedConversionContext context={&ctx->compile,&ctx->types,&proof,ctx->request,ctx,source_conversion_intern};
+    XrXirTypedConversionContext context={&ctx->compile,&ctx->types,&proof,ctx->request};
     const char *reason=NULL;
     XrXirStatus status=xr_xir_typed_conditional_check(&context,&input,output,&reason);
     return status==XR_XIR_OK || source_fail(ctx,node,status,reason);
@@ -3134,7 +3136,7 @@ static bool source_name_assignment(SourceContext *ctx, SourceNode *node, SourceV
         !source_hir_binding_emitted(ctx,&preparation,NULL,ctx->bodies[ctx->function].count))return false;
     if (!source_query_reference(ctx, node, symbol, symbol, XR_XIR_SOURCE_WRITE)) return false;
     if (!source_expression(ctx, source_assignment_form(ctx, node).value,
-        (SourceExpectedType){true, symbol->type, false, symbol->inferred}, &assigned)) return false;
+        (SourceExpectedType){true, symbol->type, symbol->inferred}, &assigned)) return false;
     if(symbol->kind==SOURCE_SLOT &&
         !source_module_union_storage(ctx,node,symbol->type,assigned.static_type)) return false;
     if (symbol->kind == SOURCE_UNIT_LOCAL) {
@@ -3223,7 +3225,7 @@ static bool expression_body(SourceContext *ctx,SourceNode *node,SourceExpectedTy
     return expression_structural_body(ctx,node,context,value);
 }
 static bool expression(SourceContext *ctx, SourceNode *node, SourceValue *value) {
-    return source_expression(ctx, node, (SourceExpectedType){false,XR_XIR_UNIT, false, false}, value);
+    return source_expression(ctx, node, (SourceExpectedType){false,XR_XIR_UNIT, false}, value);
 }
 #include "xxir_source_expression.inc.c"
 #include "xxir_source_destructure.inc.c"
@@ -4288,7 +4290,7 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
     body->generic_owner = ctx->bodies[outer].generic_owner;
     body->type_parameters = ctx->bodies[outer].type_parameters;
     body->type_parameter_count = ctx->bodies[outer].type_parameter_count;
-    body->infer_result = source_is(node, XR_HIR_NODE_CLOSURE) && !decl.return_type && (!context || expected.infer_result);
+    body->refines_result = source_is(node, XR_HIR_NODE_CLOSURE) && !decl.return_type && !context;
     ctx->generics[index].parameter_count = ctx->generics[outer].parameter_count;
     ctx->generics[index].constraints = ctx->generics[outer].constraints;
     ctx->generics[index].parameter_kinds = ctx->generics[outer].parameter_kinds;
@@ -4323,25 +4325,25 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
     SourceLoop *loop = ctx->loop; bool returned = ctx->returned;
     ctx->function = index; ctx->locals = ctx->scope = NULL; ctx->loop = NULL; ctx->returned = false;
     XrXirType type = XR_XIR_UNIT;
-    /* Where the place of a closure hides its context, the tree still knows its parameters. */
-    XrXirTypeNode inferred = {0};
-    XrXirType known;
-    bool typed = context != NULL;
-    if (!typed && source_tree_type(ctx, node->row.type, 0, &known) && xr_xir_callable_signature(&ctx->types, known)) {
-        inferred = *xr_xir_callable_signature(&ctx->types, known);
-        typed = inferred.parameter_count == (uint32_t)decl.param_count;
+    /* The program tree knows what the place of a closure leaves out. */
+    const XrXirTypeNode *known = NULL;
+    XrXirTypeNode own = {0};
+    SourceExpectedType tree = {0};
+    bool ok = context || !source_is(node, XR_HIR_NODE_CLOSURE) || source_known_type(ctx, node, &tree);
+    if (tree.present && xr_xir_callable_signature(&ctx->types, tree.type)) {
+        own = *xr_xir_callable_signature(&ctx->types, tree.type);
+        if (own.parameter_count == (uint32_t)decl.param_count) known = &own;
     }
-    bool ok = ctx->diagnostic.status == XR_XIR_OK &&
-        closure_parameters(ctx, node, &scan, parameters, context ? context : typed ? &inferred : NULL);
+    ok = ok && closure_parameters(ctx, node, &scan, parameters, context ? context : known);
     if (ok && decl.throws_clause.syntax != XR_THROWS_OMITTED)
         ok = source_error_clause_type(ctx, node, &decl.throws_clause, &ctx->functions[index].error_type);
-    else if (ok && source_is(node, XR_HIR_NODE_CLOSURE)) {
-        body->infer_errors = context == NULL;
-        ctx->functions[index].error_type = context ? context->element : XR_XIR_NEVER;
-    }
+    else if (ok && source_is(node, XR_HIR_NODE_CLOSURE))
+        ctx->functions[index].error_type = context ? context->element : known ? known->element : XR_XIR_ERROR;
     if (ok) {
         if (decl.return_type) ok = source_type(ctx, decl.return_type, &ctx->functions[index].result);
-        else if (context && !expected.infer_result) ctx->functions[index].result = context->result;
+        else if (context) ctx->functions[index].result = context->result;
+        else if (known) ctx->functions[index].result = known->result;
+        else body->open_result = body->refines_result;
     }
     /* A declaration states its result, so its signature is known before the body
      * and the body can name the function it belongs to. */
@@ -4366,6 +4368,8 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
     if(ok&&(ctx->identities[factory].promises&XR_XIR_FUNCTION_REST))ok=source_signature_rest(ctx,&type);
     if (ok) ok = source_authentic_reference_context(ctx, context, no_suspend, &type);
     body=&ctx->bodies[index];
+    if (ok && body->open_result && !context)
+        ok = source_fail(ctx, node, XR_XIR_BAD_TYPE, "the program does not tell what this function returns; write its result type");
     if (ok) {
         XrXirSourceType *query_parameters = decl.param_count ? source_alloc(ctx, (size_t) decl.param_count, sizeof(*query_parameters)) : NULL;
         ok = !decl.param_count || query_parameters;
@@ -4449,7 +4453,7 @@ static bool source_initialization_prepare(SourceContext *ctx,uint32_t function) 
         SourceValue value;XrXirType result=ctx->functions[function].result;
         SourceNode *expression=ctx->bodies[function].default_expression ? ctx->bodies[function].default_expression :
             source_field_decl_form(ctx, node).initializer;
-        if (!source_expression(ctx,expression,(SourceExpectedType){result!=XR_XIR_UNIT,result,false,false},&value) ||
+        if (!source_expression(ctx,expression,(SourceExpectedType){result!=XR_XIR_UNIT,result,false},&value) ||
             !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RETURN,XR_XIR_UNIT,{value.id,0},{0},0,{0}},NULL)) goto done;
         ctx->returned=true;
     } else {

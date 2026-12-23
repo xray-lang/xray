@@ -110,7 +110,7 @@ static bool source_slice_raw_bounds(SourceContext *ctx,SourceNode *node,SourceVa
     SourceNode *bounds[]={source_slice_expr_form(ctx, node).start,source_slice_expr_form(ctx, node).end};
     for (uint32_t i=0;i<2;++i) {
         if (bounds[i]) {
-            if (!source_expression(ctx,bounds[i],(SourceExpectedType){true,XR_XIR_I64,false,false},raw+i)) return false;
+            if (!source_expression(ctx,bounds[i],(SourceExpectedType){true,XR_XIR_I64,false},raw+i)) return false;
             if (raw[i].type!=XR_XIR_I64) return source_fail(ctx,bounds[i],XR_XIR_BAD_TYPE,"view bounds require exact i64 values");
         } else if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},raw+i)) return false;
     }

@@ -60,7 +60,7 @@ static bool source_copy_range(SourceContext *ctx,SourceNode *node,SourceNode *sl
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"copy range requires an i64, u8, u32 or u64 element");
         if (!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=element},&owned) ||
             !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_SLICE,.element=element},&readonly) ||
-            !source_slice(ctx,slice,(SourceExpectedType){true,readonly,false,false},&view) ||
+            !source_slice(ctx,slice,(SourceExpectedType){true,readonly,false},&view) ||
             !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_VIEW_COPY,owned,{view.id},{0},0,{0}},value))return false;
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_VIEW_END,XR_XIR_UNIT,{view.id},{0},0,{0}},NULL);
     }

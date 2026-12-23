@@ -38,7 +38,7 @@ static bool source_binary_check(SourceContext *ctx,SourceNode *site,uint32_t ope
         .argument_bound=ctx->effect_argument && ctx->effect_argument->owner==ctx->function && ctx->effect_argument->syntax==site};
     XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
     XrXirProofContext proof={&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
-    XrXirTypedConversionContext context={&ctx->compile,&ctx->types,&proof,ctx->request,ctx,source_conversion_intern};
+    XrXirTypedConversionContext context={&ctx->compile,&ctx->types,&proof,ctx->request};
     const char *reason=NULL;XrXirStatus status=xr_xir_typed_binary_check(&context,&input,output,&reason);
     return status==XR_XIR_OK || source_fail(ctx,site,status,reason);
 }

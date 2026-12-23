@@ -432,7 +432,7 @@ static bool source_array_spread_literal(SourceContext *ctx, SourceNode *node,
     SourceArrayLiteralPart *parts = source_recipe_storage(ctx,(size_t)literal.count,sizeof(*parts));
     XrXirTypedCollectionEntry *entries=source_alloc(ctx,(size_t)literal.count,sizeof(*entries));
     if (!parts || !entries) return false;
-    SourceExpectedType element = {expected.present,XR_XIR_UNIT,false,expected.inferred};
+    SourceExpectedType element = {expected.present,XR_XIR_UNIT,expected.inferred};
     XrXirType array = expected.present ? expected.type : XR_XIR_UNIT;
     if (expected.present) element.type = xr_xir_array_element(&ctx->types,array);
     for (int i = 0; i < literal.count; ++i) {
@@ -443,7 +443,7 @@ static bool source_array_spread_literal(SourceContext *ctx, SourceNode *node,
         if (parts[i].spread) {
             child = source_only(ctx, child);
             if (!child) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Array literal spread source is missing");
-            hint = (SourceExpectedType){element.present,array,false,element.inferred};
+            hint = (SourceExpectedType){element.present,array,element.inferred};
         }
         if (!source_collection_expression(ctx,child,hint,!expected.present || expected.inferred,&parts[i].value)) return false;
         entries[i]=(XrXirTypedCollectionEntry){.value=parts[i].value.type,.spread=parts[i].spread};
@@ -453,7 +453,7 @@ static bool source_array_spread_literal(SourceContext *ctx, SourceNode *node,
             actual = xr_xir_array_element(&ctx->types,actual);
         }
         if (!element.present || (!i && expected.inferred && actual!=element.type)) {
-            element = (SourceExpectedType){true,actual,false,true};
+            element = (SourceExpectedType){true,actual,true};
             if (!source_array_element_type(ctx,actual,&array)) return false;
             if(expected.inferred)expected.present=false;
         }

@@ -56,7 +56,7 @@ static bool source_iterator_call(SourceContext *ctx,SourceNode *node,SourceValue
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Iterator pull argument shape differs from its declaration");
     SourceValue index={0};
     if(nth && !source_expression(ctx,call.arguments[0],
-        (SourceExpectedType){true,XR_XIR_I64,false,false},&index)) return false;
+        (SourceExpectedType){true,XR_XIR_I64,false},&index)) return false;
     if(nth && index.type!=XR_XIR_I64)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Iterator nth index must be exact i64");
     XrXirOp operation=member->operation==XR_NATIVE_OPERATION_ITERATOR_HAS_NEXT ? XR_XIR_ITERATOR_HAS_NEXT :

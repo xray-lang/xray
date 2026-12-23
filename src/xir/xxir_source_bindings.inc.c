@@ -21,7 +21,7 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
         ctx->constant_initializer_owner = decl.is_const && source_constant_tree(ctx, decl.initializer, 0) ?
             ctx->function + 1 : 0;
         bool built=source_expression(ctx,decl.initializer,
-            (SourceExpectedType){decl.type_annotation!=NULL,annotation,false,false},&initial);
+            (SourceExpectedType){decl.type_annotation!=NULL,annotation,false},&initial);
         ctx->constant_initializer_owner = saved_constant;
         ctx->recursive_initializer=saved_initializer;ctx->recursive_name=saved_name;
         ctx->binding_site=saved_binding;
@@ -113,7 +113,7 @@ static bool source_nested_function(SourceContext *ctx, SourceNode *node) {
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "duplicate local name");
     }
     SourceValue value;
-    if (!source_closure(ctx, node, (SourceExpectedType){false, XR_XIR_UNIT, false, false}, &value)) return false;
+    if (!source_closure(ctx, node, (SourceExpectedType){false, XR_XIR_UNIT, false}, &value)) return false;
     if (!symbol) {
         symbol = source_alloc(ctx, 1, sizeof(*symbol));
         if (!symbol) return false;

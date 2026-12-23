@@ -92,7 +92,7 @@ static bool source_string_pattern_call(SourceContext *ctx,SourceNode *node,Sourc
     for(uint32_t p=0;p<count;++p) {
         if(call.arg_accesses && call.arg_accesses[p]!=XR_CALL_ARG_PLAIN)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a String pattern operation requires ordinary READ String arguments");
-        if(!source_expression(ctx,call.arguments[p],(SourceExpectedType){true,XR_XIR_STRING,false,false},arguments+p+1))return false;
+        if(!source_expression(ctx,call.arguments[p],(SourceExpectedType){true,XR_XIR_STRING,false},arguments+p+1))return false;
         if(arguments[p+1].type!=XR_XIR_STRING)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a String pattern operation requires String arguments");
     }

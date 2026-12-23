@@ -17,7 +17,7 @@ static bool source_throw(SourceContext *ctx,SourceNode *node) {
     uint32_t instruction=UINT32_MAX;
     if (ctx->bodies[ctx->function].error_context) {
         XrXirTypedConversion conversion;
-        if (!source_conversion_plan(ctx,node,value.type,(SourceExpectedType){true,XR_XIR_ERROR,false,false},&conversion) ||
+        if (!source_conversion_plan(ctx,node,value.type,(SourceExpectedType){true,XR_XIR_ERROR,false},&conversion) ||
             !source_conversion_emit(ctx,&conversion,&value)) return false;
         instruction=ctx->bodies[ctx->function].count;
         if(!source_error_edge(ctx,value))return false;

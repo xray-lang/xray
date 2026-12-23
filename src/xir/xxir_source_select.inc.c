@@ -58,7 +58,7 @@ static bool source_select_prepare(SourceContext *ctx,SourceNode *node,SourceSele
         if(arm.kind == XR_SELECT_DEFAULT||arm.kind == XR_SELECT_TIMEOUT) {
             plan->arms[a].tag=plan->channels;
             if(arm.kind == XR_SELECT_TIMEOUT&&!source_expression(ctx,arm.value,
-                (SourceExpectedType){true,XR_XIR_I64,false,false},plan->operands+plan->channels))return false;
+                (SourceExpectedType){true,XR_XIR_I64,false},plan->operands+plan->channels))return false;
             if(arm.kind == XR_SELECT_TIMEOUT&&plan->operands[plan->channels].type!=XR_XIR_I64)
                 return source_fail(ctx,arm.value,XR_XIR_BAD_TYPE,"select timeout requires i64 milliseconds");
         } else {
@@ -80,7 +80,7 @@ static bool source_select_prepare(SourceContext *ctx,SourceNode *node,SourceSele
                 };
                 uint32_t count = arm.kind == XR_SELECT_SEND ? 2u : 1u;
                 if (arm.kind == XR_SELECT_SEND && !source_expression(ctx,arm.value,
-                    (SourceExpectedType){true,element,false,false},payload+1)) return false;
+                    (SourceExpectedType){true,element,false},payload+1)) return false;
                 if (plan->count == 1 && arm.kind == XR_SELECT_SEND &&
                     (element == XR_XIR_I64 || element == XR_XIR_STRING)) {
                     if (payload[1].type != element)

@@ -7,10 +7,6 @@
  * xxir_source_conversion.inc.c - Context adapters and mechanical HIR lowering
  */
 #include "xxir_source_effect_bindings.inc.c"
-static XrXirStatus source_conversion_intern(void *owner,const XrXirTypeNode *node,XrXirType *type) {
-    SourceContext *ctx=owner;
-    return source_intern_type(ctx,*node,type)?XR_XIR_OK:ctx->diagnostic.status;
-}
 static XrXirStatus source_conversion_check_bound(SourceContext *ctx,SourceNode *site,XrXirType actual,
     SourceExpectedType expected,bool argument_bound,bool explicit_json_value,XrXirTypedConversion *output,const char **reason) {
     const XrXirTypedInterfaceView *view=ctx->interface_values && expected.present && actual!=expected.type?
@@ -18,13 +14,13 @@ static XrXirStatus source_conversion_check_bound(SourceContext *ctx,SourceNode *
     XrXirSourceRange range=source_query_range(ctx,site,NULL);
     XrXirTypedConversionInput input={.origin={site?source_origin(ctx, site):0,range.module,range.line,range.column,range.end_line,range.end_column},
         .actual=actual,.expected=expected.type,.has_expected=expected.present,
-        .infer_result=expected.infer_result,.inferred=expected.inferred,
+        .inferred=expected.inferred,
         .explicit_json_value=explicit_json_value,.interface_view=view,
         .argument_bound=argument_bound || (ctx->effect_argument && ctx->effect_argument->owner==ctx->function &&
             ctx->effect_argument->syntax==site)};
     XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
     XrXirProofContext proof={&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
-    XrXirTypedConversionContext context={&ctx->compile,&ctx->types,&proof,ctx->request,ctx,source_conversion_intern};
+    XrXirTypedConversionContext context={&ctx->compile,&ctx->types,&proof,ctx->request};
     return xr_xir_typed_conversion_check(&context,&input,output,reason);
 }
 static bool source_conversion_plan_bound(SourceContext *ctx,SourceNode *site,XrXirType actual,

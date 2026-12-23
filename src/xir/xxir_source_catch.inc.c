@@ -143,7 +143,6 @@ static bool source_dead_catch(SourceContext *ctx, SourceCatchClause *clause, Sou
     if (ok && region) ok=source_catch_snapshot(ctx,region);
     i = 0;
     for (SourceLoop *loop = ctx->loop; loop; loop = loop->parent) *loop = loops[i++];
-    probe.body.saw_return=body->saw_return;
     probe.body.initialization_regions=body->initialization_regions;
     return source_probe_end(ctx,&probe,ok);
 }

@@ -62,7 +62,7 @@ static bool source_generator_yield(SourceContext *ctx,SourceNode *node,bool top)
     XrXirType element=xr_xir_iterator_element(&ctx->types,ctx->functions[ctx->function].result);
     SourceValue value={0};
     if (!source_only(ctx, node) || !source_expression(ctx,source_only(ctx, node),
-        (SourceExpectedType){true,element,false,false},&value)) return false;
+        (SourceExpectedType){true,element,false},&value)) return false;
     if (value.type!=element) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"yield element differs from Iterator result");
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_GENERATOR_YIELD,XR_XIR_UNIT,
         {element==XR_XIR_UNIT ? 0 : value.id,0},{0},0,{0}},NULL);

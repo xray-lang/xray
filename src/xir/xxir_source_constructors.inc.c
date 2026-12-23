@@ -136,7 +136,7 @@ static bool source_constructor_field(SourceContext *ctx, SourceNode *node, const
         uint32_t before=ctx->bodies[ctx->function].count;
         return source_constructor_read(ctx,action.field,value)&&source_hir_place_emitted(ctx,&action,value,before);
     }
-    if(!source_expression(ctx,incoming,(SourceExpectedType){selected.type!=XR_XIR_UNIT,selected.type,false,false},value)||
+    if(!source_expression(ctx,incoming,(SourceExpectedType){selected.type!=XR_XIR_UNIT,selected.type,false},value)||
         !source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_WRITE,.parent=selected.place,
             .value=value->type,.failure="constructor field type mismatch"},&action))return false;
     uint32_t before=ctx->bodies[ctx->function].count;

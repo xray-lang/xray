@@ -296,24 +296,6 @@ typedef struct SourceCallArgumentCompletion {
     const SourceCallSolution *solution; /* NULL when the source writes the type arguments or none are needed */
 } SourceCallArgumentCompletion;
 
-/* A closure whose own result nothing tells still gets the parameters its place
- * declares, so that what is wrong inside of it can be said. */
-static bool source_call_open_callback_context(SourceContext *ctx, const SourceNode *argument,
-    const SourceCallSolution *solution, XrXirType formal, SourceExpectedType *output) {
-    const XrXirTypeNode *callable = xr_xir_callable_signature(&ctx->types, formal);
-    if (!argument || (!source_is(argument, XR_HIR_NODE_CLOSURE) && !source_is_name(argument) &&
-            !source_is(argument, XR_HIR_NODE_SPECIALIZE)) ||
-        !callable || (callable->flags & (XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_REST))) return true;
-    XrXirTypeNode header = *callable;
-    header.result = XR_XIR_UNIT;
-    XrXirType type;
-    if (!source_intern_type(ctx, header, &type)) return false;
-    if (!source_call_known(ctx, solution, type)) return true;
-    const SourceSubstitution partial = {solution->types, solution->count};
-    *output = (SourceExpectedType){.present = true, .infer_result = true};
-    return source_substitute(ctx, &partial, type, 0, &output->type);
-}
-
 static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
     const SourceCallArgumentCompletion *request,uint32_t a) {
     const SourceCallPlan *plan=request->plan;const SourceCallSyntax *call=request->call;
@@ -345,12 +327,8 @@ static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
     SourceExpression argument=source_call_argument_expression(ctx,call,a);
     bool escaping = plan->family==SOURCE_CALL_FUNCTION &&
         xr_xir_function_parameter_escaping(&ctx->functions[plan->declaration.function],parameter);
-    SourceExpectedType expected={false,XR_XIR_UNIT, false, false};
-    if (!source_call_known(ctx,solution,formal)) {
-        if (plan->family==SOURCE_CALL_FUNCTION && !access.consuming && !escaping && !plan->fixed_arguments &&
-            !source_call_rest_argument(plan,a) &&
-            !source_call_open_callback_context(ctx,argument.syntax,solution,formal,&expected)) return false;
-    } else {
+    SourceExpectedType expected={false,XR_XIR_UNIT, false};
+    if (source_call_known(ctx,solution,formal)) {
         if (plan->argument_contexts) expected=plan->argument_contexts[parameter];
         else {
             expected.present=true;
@@ -395,8 +373,9 @@ static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
     bool completed = source_expression_in(ctx,&argument,expected,value);
     ctx->effect_argument = previous_argument;
     if (!completed) return false;
-    if (!source_call_known(ctx,solution,formal) && xr_xir_callable_signature(&ctx->types,formal) &&
-        !xr_xir_callable_signature(&ctx->types,value->type))
+    const XrXirTypeNode *wanted=source_call_known(ctx,solution,formal) ? NULL : xr_xir_callable_signature(&ctx->types,formal);
+    const XrXirTypeNode *given=wanted ? xr_xir_callable_signature(&ctx->types,value->type) : NULL;
+    if (wanted && (!given || given->parameter_count!=wanted->parameter_count))
         return source_fail(ctx,argument.syntax,XR_XIR_BAD_TYPE,xr_xir_callable_mismatch(&ctx->types,value->type,formal,true));
     if (encode && !source_json_encoding_operand(ctx, argument.syntax, value)) return false;
     if (path_root) {
@@ -497,7 +476,7 @@ static bool source_call_conversions(SourceContext *ctx, SourceNode *node, const 
         bool generic_value=!request->fixed_generic_values && request->family==SOURCE_CALL_FUNCTION &&
             xir_effect_parameter_identity(request->formals[p],XR_XIR_EFFECT_PARAMETER_FIXED);
         if (!source_conversion_plan_bound(ctx,node,request->values[p+request->value_offset].type,
-            (SourceExpectedType){true,expected, false, false},generic_value,&recipe)) goto done;
+            (SourceExpectedType){true,expected, false},generic_value,&recipe)) goto done;
         if (!recipes && recipe.kind!=XR_XIR_TYPED_CONVERSION_IDENTITY) {
             recipes=source_scratch(ctx,request->count-p,sizeof(*recipes),true);
             if (!recipes) goto done;

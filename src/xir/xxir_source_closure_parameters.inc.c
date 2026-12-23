@@ -26,14 +26,19 @@ static bool closure_parameters(SourceContext *ctx, SourceNode *node, const Sourc
         if ((source_parameter_form(ctx, param).passing_mode != XR_PARAM_READ && source_parameter_form(ctx, param).passing_mode != XR_PARAM_REF && source_parameter_form(ctx, param).passing_mode!=XR_PARAM_MOVE) ||
             (source_parameter_form(ctx, param).default_value&&(source_item(ctx, node) != XR_HIR_DEF_FUNCTION||source_parameter_form(ctx, param).passing_mode==XR_PARAM_REF||source_parameter_form(ctx, param).is_rest)) || source_parameter_form(ctx, param).pattern ||
             (source_parameter_form(ctx, param).is_rest && (source_item(ctx, node) != XR_HIR_DEF_FUNCTION || i+1!=decl.param_count ||
-                source_parameter_form(ctx, param).passing_mode!=XR_PARAM_READ || !source_parameter_form(ctx, param).type)) || (!source_parameter_form(ctx, param).type && !context))
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "closure parameter requires an annotation or complete callable context");
+                source_parameter_form(ctx, param).passing_mode!=XR_PARAM_READ || !source_parameter_form(ctx, param).type)))
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this parameter form is not available in a function value");
         XrParamMode mode = source_parameter_mode(ctx, param, context, (uint32_t)i);
         if (context && (uint32_t)mode != context->parameters[i].mode)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "closure parameter mode differs from its callable context");
         bool by_reference = mode == XR_PARAM_REF;
         if (source_parameter_form(ctx, param).type) {
             if (!source_type(ctx, source_parameter_form(ctx, param).type, &type)) return false;
+        } else if (!context) {
+            /* The call around it told the tree what it passes, though not what it wants back. */
+            if (!source_tree_type(ctx, source_definition(ctx, param)->value, 0, &type))
+                return source_fail_at(ctx, source_parameter_form(ctx, param).line, source_parameter_form(ctx, param).column,
+                    XR_XIR_BAD_TYPE, "the program does not tell the type of this parameter; write it");
         } else {
             type = context->parameters[i].type;
             if (by_reference) type = xr_xir_cell_element(&ctx->types, type);
@@ -59,7 +64,7 @@ static bool closure_parameters(SourceContext *ctx, SourceNode *node, const Sourc
         if(!source_hir_parameter_declared(ctx,symbol))return false;
         source_query_binding_type(ctx, symbol);
         parameters[i] = (XrXirCallableParameter){physical, mode,
-            source_parameter_form(ctx, param).type ? source_type_ref_form(ctx, source_parameter_form(ctx, param).type).parameter_escaping : context->parameters[i].escaping};
+            source_parameter_form(ctx, param).type ? source_type_ref_form(ctx, source_parameter_form(ctx, param).type).parameter_escaping : context && context->parameters[i].escaping};
     }
     uint32_t escapes = 0;
     for (int i = 0; i < decl.param_count; ++i) escapes += parameters[i].escaping != 0;

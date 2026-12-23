@@ -65,7 +65,7 @@ static bool source_optional_chain(SourceContext *ctx,SourceNode *node,SourceValu
     XrXirType result=current.type;
     if(!xr_xir_type_is_nullable(&ctx->types,result) && !source_nullable_type(ctx,result,&result))return false;
     XrXirTypedConversion conversion;
-    if(!source_conversion_plan(ctx,node,current.type,(SourceExpectedType){true,result,false,false},&conversion) ||
+    if(!source_conversion_plan(ctx,node,current.type,(SourceExpectedType){true,result,false},&conversion) ||
         !source_conversion_emit(ctx,&conversion,&current))return false;
     if(!branch_count){*value=current;return true;}
     uint32_t yes_end=body->current_block.identity,yes_jump=body->count;

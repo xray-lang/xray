@@ -1,0 +1,6 @@
+// A function that does not write its result type takes it from its returns.
+const mixed = fn(n: i64) {
+    if (n > 0) { return n }
+    return "no"
+}
+print(mixed(1))

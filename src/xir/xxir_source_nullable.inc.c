@@ -10,11 +10,15 @@
  *   Each form inspects only the outermost Nullable layer; none requires the element to be
  *   comparable, and only the unwrapping forms can fail, with the null-unwrap panic.
  */
+static XrXirStatus source_nullable_intern(void *owner, const XrXirTypeNode *node, XrXirType *type) {
+    SourceContext *ctx = owner;
+    return source_intern_type(ctx, *node, type) ? XR_XIR_OK : ctx->diagnostic.status;
+}
 static bool source_nullable_prepare(SourceContext *ctx,SourceNode *site,XrXirTypedNullableInput input,
     XrXirTypedNullablePlan *output) {
     XrXirSourceRange range=source_query_range(ctx,site,NULL);
     input.origin=(XrXirTypedNullableOrigin){site?source_origin(ctx, site):0,range.module,range.line,range.column,range.end_line,range.end_column};
-    XrXirTypedNullableContext context={&ctx->types,ctx->request,ctx,source_conversion_intern};
+    XrXirTypedNullableContext context={&ctx->types,ctx->request,ctx,source_nullable_intern};
     const char *reason=NULL;XrXirStatus status=xr_xir_typed_nullable_prepare(&context,&input,output,&reason);
     return status==XR_XIR_OK || source_fail(ctx,site,status,reason);
 }
@@ -100,7 +104,7 @@ static bool source_coalesce(SourceContext *ctx,SourceNode *node,SourceExpectedTy
         .null_default=source_null_syntax(form.right)},&types))return false;
     if (types.kind==XR_XIR_TYPED_NULLABLE_IDENTITY) {
         XrXirType actual_default;
-        if (!source_nullable_dead_default(ctx,form.right,(SourceExpectedType){true,types.default_type,false, false},&actual_default) ||
+        if (!source_nullable_dead_default(ctx,form.right,(SourceExpectedType){true,types.default_type, false},&actual_default) ||
             !source_nullable_check(ctx,node,&types,actual_default,&typed)) return false;
         *value=subject;return true;
     }
@@ -117,7 +121,7 @@ static bool source_coalesce(SourceContext *ctx,SourceNode *node,SourceExpectedTy
     if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{0},0,{0}},NULL)) return false;
     uint32_t no_block=body->block_count;
     if (!begin_block(ctx)) return false;
-    if (!source_expression(ctx,form.right,(SourceExpectedType){true,result,false,false},&no)) return false;
+    if (!source_expression(ctx,form.right,(SourceExpectedType){true,result,false},&no)) return false;
     if (!source_nullable_check(ctx,node,&types,no.type,&typed)) return false;
     result=typed.result;
     uint32_t no_end=body->current_block.identity,no_jump=body->count;

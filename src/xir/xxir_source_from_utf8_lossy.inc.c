@@ -22,7 +22,7 @@ static bool source_from_utf8_lossy_call(SourceContext *ctx,SourceNode *node,Sour
     XrXirType slice;
     if (!source_intern_type(ctx,(XrXirTypeNode){XR_XIR_TYPE_SLICE,XR_XIR_U8,NULL,0,XR_XIR_UNIT,0,0,{0}},&slice)) return false;
     SourceValue argument;
-    if (!source_expression(ctx,call.arguments[0],(SourceExpectedType){true,slice,false,false},&argument)) return false;
+    if (!source_expression(ctx,call.arguments[0],(SourceExpectedType){true,slice,false},&argument)) return false;
     if (argument.type!=slice) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"lossy UTF-8 conversion requires Slice<u8>");
     uint32_t target=UINT32_MAX;
     for (uint32_t f=0;f<ctx->function_count;++f)

@@ -123,7 +123,7 @@ static bool source_comptime_thunk(SourceContext *ctx,SourceNode *node,SourceExpe
     return ok;
 }
 static bool source_comptime_expected_same(SourceContext *ctx,SourceNode *node,SourceExpectedType left,SourceExpectedType right) {
-    if (left.present!=right.present || left.infer_result!=right.infer_result || left.inferred!=right.inferred) return false;
+    if (left.present!=right.present || left.inferred!=right.inferred) return false;
     if (!ctx->comptime_input_types)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"comptime expected context has no live Source type owner");
     if (xr_xir_type_span(ctx->comptime_input_types,left.type) || xr_xir_type_span(&ctx->types,right.type)) {

@@ -54,7 +54,7 @@ static bool source_tuple_prefix(SourceContext *ctx,const SourceExpectedType *fie
     if(count&&!received)return false;
     for(uint32_t p=0;p<count;++p) {
         if(ctx->diagnostic.status!=XR_XIR_OK)return false;
-        received[p]=(XrXirTypedTupleExpected){fields[p].type,fields[p].present,fields[p].infer_result,fields[p].inferred};
+        received[p]=(XrXirTypedTupleExpected){fields[p].type,fields[p].present,fields[p].inferred};
     }
     XrXirTypedTupleContextInput input={.types=&ctx->types,.fields=received,.count=count,.kind=XR_XIR_TYPED_TUPLE_PREFIX};
     XrXirTypedTupleContext context={0};const char *reason=NULL;
@@ -79,7 +79,7 @@ static SourceExpectedType source_tuple_field_context(SourceContext *ctx,SourceNo
     if(index>=context->count||!xr_xir_typed_body_tuple_expected(ctx->typed_body,context->context,context->offset+index,&expected)) {
         source_fail(ctx,node,XR_XIR_BAD_TYPE,"Tuple literal requires an exact ordered arity context");return (SourceExpectedType){0};
     }
-    return (SourceExpectedType){expected.present,expected.type,expected.infer_result,expected.inferred};
+    return (SourceExpectedType){expected.present,expected.type,expected.inferred};
 }
 static bool source_tuple_shape(SourceContext *ctx,SourceNode *node,XrXirType type,XrXirTypedTupleShape *shape,XrXirTypedTupleInfo *info) {
     const char *reason=NULL;XrXirStatus status=xr_xir_typed_body_tuple_receive(ctx->typed_body,&ctx->types,type,ctx->request,shape,&reason);
@@ -94,10 +94,8 @@ static bool source_tuple_construct(SourceContext *ctx,SourceNode *node,XrXirType
     if(count&&!values)return false;
     for(uint32_t p=0;p<count;++p){if(ctx->diagnostic.status!=XR_XIR_OK)return false;values[p]=(XrXirTypedTupleValue){fields[p].type,fields[p].id};}
     XrXirTypedBodyScope scope={0};if(!source_hir_current_scope(ctx,&scope))return false;
-    XrXirTypedConversionContext conversion={.compile=&ctx->compile,.types=&ctx->types,.control=ctx->request,
-        .intern_owner=ctx,.intern=source_conversion_intern};
     XrXirTypedTupleConstructInput input={.types=&ctx->types,.scope=scope,.origin=source_hir_origin(ctx,node,0),.shape=shape,
-        .context=context?context->context:(XrXirTypedTupleContext){0},.values=values,.conversion=&conversion,
+        .context=context?context->context:(XrXirTypedTupleContext){0},.values=values,
         .count=count,.context_offset=context?context->offset:0};
     XrXirTypedTupleAction action;const char *reason=NULL;
     XrXirStatus status=xr_xir_typed_body_tuple_construct(ctx->typed_body,&input,ctx->request,&action,&reason);
@@ -176,7 +174,7 @@ static bool source_tuple_append(SourceContext *ctx,SourceNode *node,const Source
     XrXirTypedConversion conversion;
     if (!source_conversion_plan(ctx,node,element.type,hint,&conversion) ||
         !source_conversion_emit(ctx,&conversion,&element)) return false;
-    if ((!hint.present || hint.inferred || hint.infer_result) && !source_root_join_record(ctx,&element)) return false;
+    if ((!hint.present || hint.inferred) && !source_root_join_record(ctx,&element)) return false;
     SourceValue *grown=source_query_append(ctx,*fields,count,capacity,sizeof(**fields));
     if (!grown) return false;
     *fields=grown;grown[*count-1]=element;return true;
@@ -202,7 +200,7 @@ static bool source_tuple_expanded_literal(SourceContext *ctx,SourceNode *node,
             SourceExpectedType hint=source_tuple_field_context(ctx,child,context,count);
             if(ctx->diagnostic.status!=XR_XIR_OK)return false;
             if (!source_expression(ctx,child,hint,&element)) return false;
-            if ((!hint.present || hint.inferred || hint.infer_result) && !source_root_join_record(ctx,&element)) return false;
+            if ((!hint.present || hint.inferred) && !source_root_join_record(ctx,&element)) return false;
             SourceValue *grown=source_query_append(ctx,fields,&count,&capacity,sizeof(*fields));
             if (!grown) return false;
             fields=grown;fields[count-1]=element;continue;

@@ -61,7 +61,7 @@ static bool source_range_value(SourceContext *ctx,SourceNode *node,SourceValue *
         ctx->functions[constructor].parameter_count!=3)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"canonical Range constructor is invalid");
     SourceValue arguments[3];
-    const SourceExpectedType endpoint={true,XR_XIR_I64,false,false};
+    const SourceExpectedType endpoint={true,XR_XIR_I64,false};
     if(!source_expression(ctx,source_range_form(ctx, node).start,endpoint,&arguments[0]) ||
         !source_expression(ctx,source_range_form(ctx, node).end,endpoint,&arguments[1])) return false;
     if(arguments[0].type!=XR_XIR_I64 || arguments[1].type!=XR_XIR_I64)
@@ -84,7 +84,7 @@ static bool source_range_index(SourceContext *ctx,SourceNode *node,SourceValue r
     SourceValue key={0},length={0},start={0};
     if (!source_range_is(ctx,receiver.type))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"index requires the actual canonical Range declaration");
-    if (!source_expression(ctx,index,(SourceExpectedType){true,XR_XIR_I64,false,false},&key)) return false;
+    if (!source_expression(ctx,index,(SourceExpectedType){true,XR_XIR_I64,false},&key)) return false;
     if (key.type!=XR_XIR_I64) return source_fail(ctx,index,XR_XIR_BAD_TYPE,"Range index requires exact i64");
     uint32_t declaration=xr_xir_type_node(&ctx->types,receiver.type)->nominal.declaration;
     XrXirStatus status=library_range_record(&ctx->nominals.declarations[declaration]);

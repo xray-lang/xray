@@ -149,7 +149,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_tuple_context(XrXirTypedBody *body,const X
             status = body_poll(control);
         if (status != XR_XIR_OK)
             break;
-        fields[p]=input->from_type?(XrXirTypedTupleExpected){view.fields[p].type,true,false,input->inferred}:input->fields[p];
+        fields[p]=input->from_type?(XrXirTypedTupleExpected){view.fields[p].type,true,input->inferred}:input->fields[p];
         if(fields[p].present&&!body_tuple_type_known(body->types,fields[p].type))status=XR_XIR_BAD_TYPE;
     }
     HirBodyVector staged=body->tuple_contexts;
@@ -217,15 +217,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_tuple_construct(XrXirTypedBody *body,const
         if(input->values[p].type!=tuple.fields[p].type)return XR_XIR_BAD_TYPE;
         if(context&&context->fields[input->context_offset+p].present) {
             XrXirTypedTupleExpected expected=context->fields[input->context_offset+p];
-            if(expected.infer_result) {
-                if(!input->conversion||!input->conversion->compile||input->conversion->compile->resources!=body->resources||
-                    input->conversion->types!=body->types)return XR_XIR_BAD_STRUCTURE;
-                XrXirTypedConversion converted={0};XrXirTypedConversionInput conversion={.actual=input->values[p].type,
-                    .expected=expected.type,.has_expected=true,.infer_result=true,.inferred=expected.inferred};
-                status=xr_xir_typed_conversion_check(input->conversion,&conversion,&converted,reason);
-                if(status!=XR_XIR_OK)return status;
-                if(converted.target!=input->values[p].type)return XR_XIR_BAD_TYPE;
-            } else if(input->values[p].type!=expected.type)
+            if(input->values[p].type!=expected.type)
                 return body_tuple_failure(reason,XR_XIR_BAD_TYPE,"Tuple field does not satisfy its ordered context");
         }
     }

@@ -35,7 +35,7 @@ static bool source_comptime_library_results(SourceContext *ctx,const SourceConte
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             arguments[a]=(XrXirType)(XR_XIR_TYPE_PARAMETER_BASE+a);
         }
-        if (matched->expected.present!=site->expected.present || matched->expected.infer_result!=site->expected.infer_result ||
+        if (matched->expected.present!=site->expected.present ||
             matched->expected.inferred!=site->expected.inferred)
             return source_fail(ctx,site->syntax,XR_XIR_BAD_STRUCTURE,"library evaluation expected context changed");
         if (site->expected.present) {

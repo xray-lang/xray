@@ -127,16 +127,6 @@ XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionCont
         .declared_bound=input->actual};
     XrXirType expected=input->expected;
     if(input->has_expected) {
-        if(input->infer_result) {
-            const XrXirTypeNode *wanted=xr_xir_callable_signature(context->types,expected);
-            const XrXirTypeNode *provided=xr_xir_callable_signature(context->types,input->actual);
-            if(!wanted || !provided)
-                return conversion_failure(reason,XR_XIR_BAD_TYPE,"open callable result requires two callable types");
-            XrXirTypeNode resolved=*wanted;resolved.result=provided->result;
-            if(!context->intern)return conversion_failure(reason,XR_XIR_BAD_STRUCTURE,"conversion type interner is missing");
-            status=context->intern(context->intern_owner,&resolved,&expected);
-            if(status!=XR_XIR_OK)return conversion_failure(reason,status,"conversion result type could not be interned");
-        }
         if(input->argument_bound && xr_xir_callable_signature(context->types,input->actual) &&
             xr_xir_callable_signature(context->types,expected)) {
             status=xr_xir_compile_callable_weakening(context->compile,context->types,input->actual,expected);

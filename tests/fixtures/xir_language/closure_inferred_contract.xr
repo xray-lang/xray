@@ -1,0 +1,37 @@
+// What a function value returns and throws, when its place says nothing.
+enum Bad { Low, High }
+
+fn pick(n: i64) throws(Bad) -> i64 {
+    if (n < 0) { throw Bad.Low }
+    return n
+}
+
+fn show(n: i64) {
+    const task = go fn(n: i64) { return pick(n) * 2 }(n)
+    try {
+        print(await task)
+    } catch (e: Bad) {
+        print("bad")
+    }
+    const handled = fn(n: i64) {
+        try { return pick(n) } catch (e: Bad) { return -1 }
+    }
+    print(handled(n))
+    const asserted = (n: i64) => try! pick(n * n)
+    print(asserted(n))
+}
+
+const early = fn(n: i64) {
+    if (n > 0) { return }
+    print("early", n)
+}
+const label = fn(n: i64) {
+    if (n > 3) { return "big" }
+    return "small"
+}
+
+show(-3)
+show(4)
+early(1)
+early(0)
+print(label(2), label(7))
