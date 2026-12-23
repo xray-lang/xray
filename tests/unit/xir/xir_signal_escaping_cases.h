@@ -31,6 +31,7 @@ static void signal_escaping_contracts(void) {
     CHECK(!canonical->member->parameters[0].escaping && canonical->member->parameters[1].escaping);
     CHECK(strstr(canonical->member->signature, "handler: escaping fn(): ()"));
     static const char accepted[] =
+        "@native(\"xrt_sys_thread_pause\")\nfn __threadPause(microseconds: i64)\n"
         "export fn transfer(handler: escaping fn())->bool{return __onSignal(2,handler)}\n";
     XrXirSourceResult source = {0};
     XrXirSourceDiagnostic diagnostic = {0};
