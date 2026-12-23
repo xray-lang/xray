@@ -143,16 +143,15 @@ def relative_command(command: list[str], reference: Path, output: Path) -> None:
 def unsettled_series(command: list[str], reference: Path, output: Path) -> None:
     """A series that hops cannot become the number an isolated lane reports."""
     script = """
-import os, pathlib, sys, tempfile
-case, n = sys.argv[1:3]
+import pathlib, sys
+case, n, counter = sys.argv[1:4]
 n = int(n)
 previous, current = 0, 1
 for _ in range(n):
     previous, current = current, previous + current
 # Most samples of the five are stall-sized outliers, so the median itself is
-# raised; the run is identified by its parent so a later run cannot inherit
-# this counter.
-state = pathlib.Path(tempfile.gettempdir()) / ("xray-bench-hoppy-" + str(os.getppid()))
+# raised.
+state = pathlib.Path(counter)
 count = int(state.read_text()) + 1 if state.exists() else 1
 state.write_text(str(count))
 if count % 2 == 1:
@@ -161,9 +160,11 @@ if count % 2 == 1:
 sys.stdout.reconfigure(newline='\\n')
 print(previous)
 """
+    # A new directory: a counter that an earlier run left would shift the outliers.
+    counter = Path(tempfile.mkdtemp(prefix="unsettled-", dir=output)) / "count"
     candidates = output / "unsettled-candidate.json"
     candidates.write_text(json.dumps([{"name": "hoppy", "command": [
-        sys.executable, "-c", script, "{case}", "{n}"
+        sys.executable, "-c", script, "{case}", "{n}", str(counter)
     ]}]), encoding="utf-8")
     base = [sys.executable, str(Path(__file__).with_name("run.py")),
             "--reference", str(reference), "--output", str(output / "unsettled-run")]
