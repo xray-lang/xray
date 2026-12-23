@@ -38,11 +38,6 @@
 #include "xlir_loop_reads.h"
 #include "xlir_held_facts.h"
 
-_Static_assert(XR_LIR_TASK_OWNER_MAX == UINT8_MAX + 1u,
-    "LIR local Task owners fit the encoded slot width");
-_Static_assert(XRT_TASK_LOCAL_OWNER_MAX == UINT8_MAX + 1u,
-    "Native local Task owners fit the encoded slot width");
-
 typedef struct LirCConstructedType {
     XrLirTypeView shape;
     XrLirTypeLayout layout;
@@ -78,7 +73,7 @@ typedef struct LirC {
     uint32_t closure_count;
     uint32_t *seen;
     uint8_t *fixed_divisors, *used_literals, *used_map_literals, *callable_used;
-    uint32_t task_pc, task_owner_slots;
+    uint32_t task_pc;
     struct LirCTaskLive {
         uint32_t birth, last;
         uint8_t cell_use;
@@ -1108,7 +1103,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_ERROR_SNAPSHOT: case XR_LIR_TASK_ERROR_EXACT:
         case XR_LIR_TASK_LOCAL_LOOKUP: case XR_LIR_TASK_LOCAL_PUSH: case XR_LIR_TASK_LOCAL_POP:
         case XR_LIR_CONTEXT_CAPTURE: case XR_LIR_CONTEXT_SPREAD:
-        case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_TASK_POLL: case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_TRACK: case XR_LIR_TASK_CANCEL: case XR_LIR_TEST_DEADLINE: case XR_LIR_TASK_RELEASE: case XR_LIR_TASK_UNWIND_RELEASE: case XR_LIR_TASK_QUERY:
+        case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_TASK_POLL: case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_CANCEL: case XR_LIR_TEST_DEADLINE: case XR_LIR_TASK_RELEASE: case XR_LIR_TASK_UNWIND_RELEASE: case XR_LIR_TASK_QUERY:
         case XR_LIR_THREAD_JOIN: case XR_LIR_THREAD_DONE:
             if (v->op == XR_LIR_ERROR_IS || v->op == XR_LIR_ERROR_NARROW ||
                 v->op == XR_LIR_ERROR_SNAPSHOT || (v->op == XR_LIR_TASK_ERROR_EXACT && v->bits)) {

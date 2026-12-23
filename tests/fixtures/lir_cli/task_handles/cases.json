@@ -117,5 +117,6 @@
     "stderr": "[Uncaught Panic] E0430: array index out of range: 5 (length 1)\n"
   },
   "worker_argument": {"exit": 0, "stdout": "mixed\n40\n9\n9\n4\n", "stderr": ""},
-  "worker_outlives_owner": {"exit": 0, "stdout": "launched\nreturned\n5\n", "stderr": ""}
+  "worker_outlives_owner": {"exit": 0, "stdout": "launched\nreturned\n5\n", "stderr": ""},
+  "borrowed_text": {"exit": 0, "stdout": "3\nt42\n3\n", "stderr": ""}
 }

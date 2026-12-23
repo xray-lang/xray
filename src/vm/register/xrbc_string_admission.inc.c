@@ -11,7 +11,7 @@ enum { RBC_BITS, RBC_STRING_BORROWED, RBC_STRING_OWNED, RBC_CELL_BORROWED,
        RBC_ARRAY_REF_CELL, RBC_ARRAY_REF_STATE, RBC_ARRAY_REF_FORMAL, RBC_ARRAY_REF_CAPTURED,
        RBC_VIEW_FRAME, RBC_VIEW_CELL, RBC_VIEW_SLICE, RBC_VIEW_RETURNED, RBC_FUNCTION, RBC_FUNCTION_OWNED, RBC_CAPTURED_CELL,
        RBC_SLICE_BORROWED, RBC_HELD_WIDE, RBC_HELD_BYTE, RBC_TASK_OWNED, RBC_GROUP_OWNED,
-       RBC_TASK_BORROWED, RBC_TASK_TRACKED };
+       RBC_TASK_BORROWED };
 static bool rbc_function_state(uint8_t state) { return state == RBC_FUNCTION || state == RBC_FUNCTION_OWNED; }
 /* A task parameter, or a call argument, borrows an owner that outlives it. */
 static bool rbc_task_state(uint8_t state) { return state == RBC_TASK_OWNED || state == RBC_TASK_BORROWED; }
@@ -37,7 +37,6 @@ typedef struct RbcStringAdmission {
     uint8_t *aggregates;
     RbcValueEdgeState *value_edges;
     size_t value_edge_capacity;
-    uint32_t tracked_tasks;
     uint32_t unwinding; // Cancellations set aside and not yet restored.
     /* Outgoing spill arguments written since the last call. A run stays in
      * one block and ends at the CALL whose callee expects exactly that many. */
@@ -322,8 +321,7 @@ static uint32_t rbc_live_groups(const RbcStringAdmission *s) {
 static bool rbc_string_exit(const RbcStringAdmission *s) {
     if (rbc_scope_current(s)) return false;
     for (uint32_t r = 0; r < s->function->register_count; ++r)
-        if (s->state[r] == RBC_TASK_OWNED || s->state[r] == RBC_TASK_TRACKED ||
-            s->state[r] == RBC_STRING_OWNED || s->state[r] == RBC_CELL_OWNED ||
+        if (s->state[r] == RBC_TASK_OWNED || s->state[r] == RBC_STRING_OWNED || s->state[r] == RBC_CELL_OWNED ||
             s->state[r] == RBC_VIEW_FRAME || s->state[r] == RBC_VIEW_CELL ||
             s->state[r] == RBC_VIEW_SLICE || s->state[r] == RBC_VIEW_RETURNED) return false;
     return true;
@@ -412,31 +410,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         }
         case XR_RBC_TASK_YIELD: case XR_RBC_SLEEP:
             break;
-        case XR_RBC_TASK_TRACK:
-            if (s->state[v.a] != RBC_TASK_OWNED || s->origin[v.a] || rbc_live_groups(s)) return false;
-            for (uint32_t r = 0; r < f->register_count; ++r)
-                if ((r != v.a && s->state[r] == RBC_TASK_OWNED) ||
-                    (s->state[r] == RBC_TASK_TRACKED && s->origin[r] == v.b + 1)) return false;
-            s->state[v.a] = RBC_TASK_TRACKED;
-            rbc_task_forget_borrows(s, v.a);
-            s->origin[v.a] = v.b + 1;
-            ++s->tracked_tasks;
-            break;
-        case XR_RBC_TASK_AWAIT: {
-            bool owned = xr_rbc_consuming_await(v.c);
-            bool result = !v.c || v.c == XR_RBC_AWAIT_OWNED_I64;
-            if (result && !rbc_bits_destination(s,v.a)) return false;
-            if (owned) {
-                if (s->state[v.b] != RBC_TASK_TRACKED || !s->origin[v.b] ||
-                    s->origin[v.b] > XRT_TASK_LOCAL_OWNER_MAX || rbc_live_groups(s)) return false;
-                s->state[v.b] = RBC_EMPTY;
-                s->origin[v.b] = 0;
-                --s->tracked_tasks;
-            } else if (!rbc_task_state(s->state[v.b])) return false;
-            if (result) s->state[v.a] = RBC_BITS;
-            break;
-        }
-        case XR_RBC_THREAD_JOIN:
+        case XR_RBC_TASK_AWAIT: case XR_RBC_THREAD_JOIN:
             if (!rbc_task_state(s->state[v.b]) || (!v.c && !rbc_bits_destination(s,v.a))) return false;
             if (!v.c) s->state[v.a] = RBC_BITS;
             break;
@@ -579,7 +553,7 @@ static bool rbc_string_merge(RbcStringAdmission *to, const RbcStringAdmission *f
         *seen = *changed = true;
         return true;
     }
-    if (to->tracked_tasks != from->tracked_tasks || to->unwinding != from->unwinding) return false;
+    if (to->unwinding != from->unwinding) return false;
     uint32_t *to_scopes = rbc_scope_state(to), *from_scopes = rbc_scope_state(from);
     if (to_scopes && to_scopes[0] != from_scopes[0]) return false;
     RbcFunctionFlow *to_functions=rbc_function_liveness(to),*from_functions=rbc_function_liveness(from);
@@ -689,7 +663,7 @@ static bool rbc_string_merge(RbcStringAdmission *to, const RbcStringAdmission *f
         }
         if ((to->state[r] == RBC_STRING_BORROWED || rbc_cell_state(to->state[r]) ||
              rbc_function_state(to->state[r]) || to->state[r] == RBC_STATE_REFERENCE || to->state[r] == RBC_GROUP_OWNED ||
-             (xr_rbc_task_kind(kind) && (rbc_task_state(to->state[r]) || to->state[r] == RBC_TASK_TRACKED))) &&
+             (xr_rbc_task_kind(kind) && rbc_task_state(to->state[r]))) &&
             to->origin[r] != from->origin[r]) return false;
     }
     for (uint32_t i=0; i<from->function->spill_count; ++i) {
@@ -826,10 +800,10 @@ static XrRbcStatus rbc_string_graph_build(RbcStringGraph *g) {
     }
     for (size_t pc = 0; pc < f->code_count; ++pc)
         if (g->indices[pc] != UINT32_MAX) {
-            /* Registration and owner transfer belong to the adjacent spawn. */
+            /* Registration belongs to the adjacent spawn. */
             uint32_t word = f->code[pc];
             XrRbcOp op = xr_rbc_word_op(word);
-            if (op == XR_RBC_SCOPE_MEMBER || op == XR_RBC_TASK_TRACK)
+            if (op == XR_RBC_SCOPE_MEMBER)
                 return XR_RBC_INVALID;
             if (g->count == UINT32_MAX) return XR_RBC_INVALID;
             g->indices[pc] = (uint32_t)g->count++;
@@ -972,32 +946,6 @@ static bool rbc_string_propagate(RbcStringGraph *g, size_t target, bool backward
     return true;
 }
 
-static bool rbc_tracked_task_word(const RbcStringAdmission *s, XrRbcOperands v, size_t pc) {
-    switch (v.op) {
-    case XR_RBC_TASK_TRACK: case XR_RBC_JMP: case XR_RBC_MOV: case XR_RBC_RELOAD: case XR_RBC_SPILL:
-    case XR_RBC_LOADI: case XR_RBC_LOADK: case XR_RBC_OWNER_DROP: case XR_RBC_OWNER_COPY: case XR_RBC_OWNER_EDGE:
-    case XR_RBC_VALUE_BYTE_EDGE: case XR_RBC_VALUE_BYTE_COPY: case XR_RBC_VALUE_BYTE_DROP:
-    case XR_RBC_CANCEL_CLEAR:
-        return true;
-    case XR_RBC_TASK_AWAIT:
-        return xr_rbc_consuming_await(v.c);
-    case XR_RBC_VALUE_ACCESS: {
-        const XrRbcValueCode *code = rbc_value_code(s->module,s->function);
-        XrRbcValueOperation operation = code->accesses[v.immediate].operation;
-        if (operation == XR_RBC_VALUE_TASK_BYTES_RESULT || operation == XR_RBC_VALUE_DROP || operation == XR_RBC_VALUE_EDGE ||
-            operation == XR_RBC_VALUE_COPY || operation == XR_RBC_VALUE_MOVE) return true;
-        if (operation != XR_RBC_VALUE_TASK_OWNER_SPAWN) return false;
-        /* Both forms of spawn must immediately register their new owner. */
-        return pc + 1 < s->function->code_count && xr_rbc_word_op(s->function->code[pc + 1]) == XR_RBC_TASK_TRACK;
-    }
-    case XR_RBC_TASK_SPAWN: case XR_RBC_TASK_SPAWN_MAIN: case XR_RBC_TASK_SPAWN_PINNED:
-    case XR_RBC_TASK_SPAWN_BACKGROUND: case XR_RBC_TASK_SPAWN_MAIN_BACKGROUND: case XR_RBC_TASK_SPAWN_PINNED_BACKGROUND:
-        return pc + 1 < s->function->code_count && xr_rbc_word_op(s->function->code[pc + 1]) == XR_RBC_TASK_TRACK;
-    default:
-        return xr_rbc_op_is_branch(v.op);
-    }
-}
-
 static bool rbc_string_block(RbcStringGraph *g, uint32_t index) {
     const XrRbcFunction *f = g->work.function;
     const RbcStringIncoming *block = &g->incoming[index];
@@ -1006,7 +954,6 @@ static bool rbc_string_block(RbcStringGraph *g, uint32_t index) {
         uint32_t word = f->code[pc];
         XrRbcOperands v = {xr_rbc_word_op(word), (word >> 8) & 255,
             (word >> 16) & 255, word >> 24, word >> 16};
-        if (g->work.tracked_tasks && !rbc_tracked_task_word(&g->work,v,pc)) return false;
         if (xr_rbc_op_is_comparison(v.op) && !xr_rbc_op_is_immediate_comparison(v.op)) {
             return g->work.state[v.a] == RBC_BITS && g->work.state[v.b] == RBC_BITS &&
                 rbc_string_propagate(g, pc + 1, false) && rbc_string_propagate(g, pc + 2, false);

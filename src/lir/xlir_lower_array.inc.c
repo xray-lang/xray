@@ -66,7 +66,6 @@ static bool lower_class_byte_repeat(LowerFunction *f, uint32_t b, uint32_t *at, 
     for (uint32_t i = first; i <= last; ++i) {
         if (f->lexical.count && ((i != first && f->lexical.before[i] != UINT32_MAX) ||
             f->lexical.after[i] != UINT32_MAX)) return true;
-        if (f->array_task_release && f->array_task_release[i]) return true;
         if (f->array_values && f->array_values[body->parameter_count + i] != UINT32_MAX) return true;
     }
     if (!lower_scope_reference_uses(f->owner, body, &f->scope_reference_uses)) return false;

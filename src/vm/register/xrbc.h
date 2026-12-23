@@ -155,7 +155,6 @@
     X(THREAD_DONE, AB) \
     X(RUNE_FROM_I64, AB) \
     X(TASK_YIELD, NONE) \
-    X(TASK_TRACK, AB) \
     X(TEST_DEADLINE, NONE) \
     X(RUNE_IS_WHITESPACE, AB) \
     X(REPLACED_ERROR_LEAVE, NONE) \
@@ -332,13 +331,8 @@ typedef struct {
 /* The C operand of TASK_AWAIT and THREAD_JOIN identifies what the
  * continuation consumes. THREAD_JOIN never takes XR_RBC_AWAIT_COMPLETION. */
 typedef enum XrRbcAwaitMode {
-    XR_RBC_AWAIT_I64, XR_RBC_AWAIT_UNIT, XR_RBC_AWAIT_MANAGED, XR_RBC_AWAIT_COMPLETION,
-    XR_RBC_AWAIT_OWNED_I64, XR_RBC_AWAIT_OWNED_UNIT, XR_RBC_AWAIT_OWNED_BYTES
+    XR_RBC_AWAIT_I64, XR_RBC_AWAIT_UNIT, XR_RBC_AWAIT_MANAGED, XR_RBC_AWAIT_COMPLETION
 } XrRbcAwaitMode;
-
-static inline bool xr_rbc_consuming_await(uint32_t mode) {
-    return mode == XR_RBC_AWAIT_OWNED_I64 || mode == XR_RBC_AWAIT_OWNED_UNIT || mode == XR_RBC_AWAIT_OWNED_BYTES;
-}
 
 /* B of SCOPE_JOIN and C of SCOPE_JOIN_ERROR: how the path leaves its group. */
 typedef enum XrRbcScopeExit { XR_RBC_EXIT_NORMAL, XR_RBC_EXIT_EARLY, XR_RBC_EXIT_CANCELLED } XrRbcScopeExit;

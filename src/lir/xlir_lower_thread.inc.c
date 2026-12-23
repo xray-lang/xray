@@ -11,7 +11,7 @@
  *   A Thread handle is a task handle whose body never suspends. join blocks
  *   its caller and yields the body's result or raises its panic; done reads
  *   whether the body has finished. Neither suspends, so both are ordinary
- *   instructions, and a handle read out of an Array retires right after them.
+ *   instructions.
  */
 static bool lower_thread_instruction(LowerFunction *f, uint32_t block, uint32_t index, bool *handled) {
     Lower *c = f->owner;
@@ -27,6 +27,5 @@ static bool lower_thread_instruction(LowerFunction *f, uint32_t block, uint32_t 
         .source = lower_source_at(c, true)};
     if (!lower_build(c, read.type == XR_LIR_UNIT ? xr_lir_emit_effect(c->module, f->blocks[block], &read) :
         xr_lir_emit_value(c->module, f->blocks[block], &read, &f->values[result]))) return false;
-    if (!lower_fail_runtime(f, block)) return false;
-    return !f->array_task_release || lower_release_task_definition(f, block, f->array_task_release[index], false);
+    return lower_fail_runtime(f, block);
 }

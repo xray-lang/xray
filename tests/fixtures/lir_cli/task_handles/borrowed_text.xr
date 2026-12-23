@@ -1,0 +1,11 @@
+// An await is the first thing that these functions do, and only its result needs storage.
+fn text(n: i64) -> string { return "t${n}" }
+fn size(t: Task<string>) -> i64 { return len(await t) }
+fn show(t: Task<string>) { print(await t) }
+fn count(t: Task<Array<i64>>) -> i64 { return len(await t) }
+fn numbers(n: i64) -> Array<i64> { return [n, n + 1, n + 2] }
+const t = go text(42)
+const n = go numbers(1)
+print(size(t))
+show(t)
+print(count(n))

@@ -1,0 +1,54 @@
+// A cancelled wait runs the cleanups and then releases the task handles.
+import runtime
+import time
+
+const SIZE = 131072
+// A finished task keeps the text that it returned as long as a handle names it.
+fn text(n: i64) -> string {
+    var s = "0123456789abcdef"
+    for (i in 0..12) { s += s }
+    return s
+}
+fn live() -> i64 { return runtime.liveBytes() / SIZE }
+// The step that a finished task woke up, and the thread that ran the task,
+// hold the task a little longer than its handles do.
+fn say(name: string, held: i64) {
+    for (i in 0..5000) {
+        time.sleep(1)
+        if (live() == held) { break }
+    }
+    print("${name} ${live()}")
+}
+fn hold(ready: Sender<i64>, turns: i64) {
+    const a = go text(1)
+    print(len(await a))
+    defer { print("defer ${len(await a)}") }
+    for (i in 0..turns) {
+        const b = go text(i)
+        print(len(await b))
+        if (i == 1) {
+            const c = go text(i)
+            print(len(await c))
+            ready.send(1)
+            time.sleep(60000)
+            print("never ${len(await c)}")
+        }
+        time.sleep(1)
+        print("turn ${len(await b)}")
+    }
+    ready.send(1)
+    time.sleep(60000)
+    print("never ${len(await a)}")
+}
+fn run(turns: i64, held: i64) {
+    const (ready, seen) = Channel<i64>(1)
+    var t = go hold(ready, turns)
+    seen.recv()
+    say("holds", held)
+    t.cancel()
+    print(t.awaitResult().ordinal)
+    say("after", 0)
+}
+run(0, 1)
+run(1, 1)
+run(4, 3)

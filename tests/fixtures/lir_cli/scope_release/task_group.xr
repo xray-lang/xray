@@ -1,0 +1,39 @@
+// Inside a scope block a task handle still ends with its own block.
+import runtime
+import time
+
+const SIZE = 131072
+// A finished task keeps the text that it returned as long as a handle names it.
+fn text(n: i64) -> string {
+    var s = "0123456789abcdef"
+    for (i in 0..12) { s += s }
+    return s
+}
+fn live() -> i64 { return runtime.liveBytes() / SIZE }
+// The step that a finished task woke up, and the thread that ran the task,
+// hold the task a little longer than its handles do.
+fn say(name: string, held: i64) {
+    for (i in 0..5000) {
+        time.sleep(1)
+        if (live() == held) { break }
+    }
+    print("${name} ${live()}")
+}
+fn run() {
+    const a = go text(1)
+    print(len(await a))
+    scope {
+        const b = go text(2)
+        print(len(await b))
+        say("inside", 2)
+        for (i in 0..2) {
+            const c = go text(i)
+            print(len(await c))
+            say("turn ${len(await c)}", 3)
+        }
+        say("end ${len(await b)}", 2)
+    }
+    say("after ${len(await a)}", 1)
+}
+run()
+say("left", 0)

@@ -1,0 +1,76 @@
+// Only some ways hand the task handle over, and the binding ends with its block.
+import runtime
+import time
+
+const SIZE = 131072
+// A finished task keeps the text that it returned as long as a handle names it.
+fn text(n: i64) -> string {
+    var s = "0123456789abcdef"
+    for (i in 0..12) { s += s }
+    return s
+}
+fn live() -> i64 { return runtime.liveBytes() / SIZE }
+// The step that a finished task woke up, and the thread that ran the task,
+// hold the task a little longer than its handles do.
+fn say(name: string, held: i64) {
+    for (i in 0..5000) {
+        time.sleep(1)
+        if (live() == held) { break }
+    }
+    print("${name} ${live()}")
+}
+fn take(t: move Task<string>) -> i64 {
+    return len(await t)
+}
+fn pick(way: i64) {
+    {
+        const a = go text(1)
+        print(len(await a))
+        if (way == 1) { print(take(move a)) }
+        print("over")
+    }
+    say("after", 0)
+}
+fn again(way: i64) {
+    {
+        var a = go text(1)
+        const b = a
+        print(len(await a))
+        if (way > 0) { print(take(move a)) }
+        if (way > 1) { say("two ways", 1) }
+        print(len(await b))
+        say("still", 1)
+    }
+    say("after", 0)
+}
+fn turns() {
+    for (i in 0..4) {
+        const a = go text(i)
+        print(len(await a))
+        if (i == 1) { print(take(move a)) }
+        if (i == 2) { continue }
+        print("turn ${i}")
+    }
+    say("after", 0)
+}
+fn leave(way: i64) -> i64 {
+    const a = go text(1)
+    print(len(await a))
+    if (way == 1) {
+        print(take(move a))
+        return 1
+    }
+    if (way == 2) { print(take(move a)) }
+    print("over")
+    return 2
+}
+pick(0)
+pick(1)
+again(0)
+again(1)
+again(2)
+turns()
+print(leave(0))
+print(leave(1))
+print(leave(2))
+say("after", 0)

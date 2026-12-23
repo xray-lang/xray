@@ -63,7 +63,7 @@
   "task_local_worker_default": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "task_local_worker_shadow": {"source_error": ":8:5: error: the Task argument `key` must be Sendable: class `ContextKey` does not implement Sendable"},
   "match_then_await": {"exit": 0, "stdout": "worker-27\n0:worker-27\n1:worker-27\nworker-27\n", "stderr": ""},
-  "divergent_task_binding": {"lowering_error": ":6:5: task owner cannot be copied on an edge"},
+  "divergent_task_binding": {"lowering_error": ":6:5: conditional or repeated task owner construction is not supported by LIR lowering yet"},
   "task_local_return": {"exit": 0, "stdout": "19\n19\n7\n", "stderr": ""},
   "task_local_inherit": {"exit": 0, "stdout": "7\n10\n20\n", "stderr": ""},
   "task_local_loop": {"exit": 0, "stdout": "0\n1\n7\n", "stderr": ""},
@@ -321,7 +321,7 @@
   "unwind_unobserved_error_business": {
     "exit": 0,
     "stdout": "7\n",
-    "stderr": "[Unobserved Error] task #1 (fail), result 0 at {source}:12:11\n[Unobserved Error] task #2 (fail), result 0 at {source}:13:11\n"
+    "stderr": "[Unobserved Error] task #2 (fail), result 0 at {source}:13:11\n[Unobserved Error] task #1 (fail), result 0 at {source}:12:11\n"
   },
   "unwind_unobserved_error": {
     "exit": 1,

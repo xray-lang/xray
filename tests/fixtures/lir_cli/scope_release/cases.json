@@ -206,5 +206,45 @@
     "exit": 0,
     "stdout": "onetwoonefirst2\ntwoone\nabcchanged\nchanged\nchanged\nqchanged\nabababab\nab2ab\nbad abcabc\nchanged\n2\n[1, 7]\nwabcnwabc\n",
     "stderr": ""
+  },
+  "task_array": {
+    "exit": 0,
+    "stdout": "65536\n65536\n65536\nall 3\n65536\none 1\n65536\nleft 0\n",
+    "stderr": ""
+  },
+  "task_cancelled": {
+    "exit": 0,
+    "stdout": "65536\nholds 1\ndefer 65536\n2\nafter 0\n65536\n65536\nturn 65536\nholds 1\ndefer 65536\n2\nafter 0\n65536\n65536\nturn 65536\n65536\n65536\nholds 3\ndefer 65536\n2\nafter 0\n",
+    "stderr": ""
+  },
+  "task_errors": {
+    "exit": 0,
+    "stdout": "65536\n65536\n65536\nboth 131072\nkept 65536 1\n65536\n65536\ncaught 1 1\nkept 65536 1\n65536\n65536\ncaught 2 1\nkept 65536 1\nafter 0\n65536\n65536\nturn 65536 2\n65536\nturn 65536 2\n65536\nleft 0\nafter 0\n",
+    "stderr": ""
+  },
+  "task_group": {
+    "exit": 0,
+    "stdout": "65536\n65536\ninside 2\n65536\nturn 65536 3\n65536\nturn 65536 3\nend 65536 2\nafter 65536 1\nleft 0\n",
+    "stderr": ""
+  },
+  "task_handed_over": {
+    "exit": 0,
+    "stdout": "65536\none 1\n131072\ntaken 1\n65536\nnone 0\ntaken 1\n65536\nempty 0\n65536\nfilled 1\nafter 0\n",
+    "stderr": ""
+  },
+  "task_names": {
+    "exit": 0,
+    "stdout": "65536\n65536\ntwo names 1\none name 1\nafter 0\n65536\nfirst 1\n65536\nsecond 1\n65536\nboth 2\nback 1\nafter 0\ndiscarded 0\n",
+    "stderr": ""
+  },
+  "task_partly_handed_over": {
+    "exit": 0,
+    "stdout": "65536\nover\nafter 0\n65536\n65536\nover\nafter 0\n65536\n65536\nstill 1\nafter 0\n65536\n65536\n65536\nstill 1\nafter 0\n65536\n65536\ntwo ways 1\n65536\nstill 1\nafter 0\n65536\nturn 0\n65536\n65536\nturn 1\n65536\n65536\nturn 3\nafter 0\n65536\nover\n2\n65536\n65536\n1\n65536\n65536\nover\n2\nafter 0\n",
+    "stderr": ""
+  },
+  "task_turns": {
+    "exit": 0,
+    "stdout": "top 0\nend true 65536 2\ntop 0\ntop 0\nend true 65536 2\ntop 0\nafter 0\nkept 65536 1\n131072\nleft 0\n",
+    "stderr": ""
   }
 }

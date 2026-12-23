@@ -191,6 +191,8 @@ static bool lower_taken_owner(LowerFunction *f, uint32_t b, uint32_t value, XrLi
     XrLirValue source = {0};
     if (!lower_value(f, value, &source)) return false;
     *owner = source;
+    /* A Task handle keeps the value of its constructor under every name. */
+    if (xr_lir_task_handle(lower_value_type(f, source))) return true;
     if (value >= f->source->parameter_count && lower_reads_binding(f, value, source.id))
         return lower_managed_copy(f, b, source, owner) && lower_fail_runtime_forward(f, b, owner, 1);
     if (value >= f->source->parameter_count || lower_formal_adopted(c, c->function, f->consuming, value) ||

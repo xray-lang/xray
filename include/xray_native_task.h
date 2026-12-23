@@ -19,13 +19,6 @@ extern "C" {
  * holder owns one reference, so the record stays valid until the holder
  * releases it; NULL names no task. */
 typedef struct XrtTask *XrtTaskHandle;
-enum { XRT_TASK_LOCAL_OWNER_MAX = UINT8_MAX + 1u, XRT_TASK_LOCAL_OWNER_INLINE = 2 };
-/* Each occupied slot holds the actual owner of one ordinary Task handle. */
-typedef struct XrtTaskLocalOwners {
-    XrtTaskHandle *slots;
-    uint32_t count;
-    bool temporary;
-} XrtTaskLocalOwners;
 struct XrtManagedFrame;
 struct XrtValueImage;
 /* Borrow the compiled error value and return one independently owned Error.
@@ -369,16 +362,6 @@ XRAY_API bool xrt_native_thread_done(XrtTaskHandle, uint32_t source_id);
  * cancellable wait can also deliver the waiter's own cancellation. */
 XRAY_API XrtManagedStatus xrt_native_task_probe(XrtTaskHandle, bool cancellable,
     bool *ready, XrtTaskResult *output, uint32_t source_id);
-/* A first turn owns its own temporary storage. Move all occupied slots to
- * the continuation on suspension, or retire them on a failed return. */
-XRAY_API XrtManagedStatus xrt_native_task_local_owners_reserve(XrtTaskLocalOwners *,
-    XrtTaskHandle inline_slots[XRT_TASK_LOCAL_OWNER_INLINE], uint32_t count);
-XRAY_API void xrt_native_task_local_owners_move(XrtTaskLocalOwners *temporary, XrtTaskLocalOwners vacant);
-XRAY_API void xrt_native_task_local_owner_store(XrtTaskLocalOwners, uint32_t slot, XrtTaskHandle);
-XRAY_API XrtTaskHandle xrt_native_task_local_owner_take(XrtTaskLocalOwners *, uint32_t slot);
-XRAY_API void xrt_native_task_local_owners_drop(XrtTaskLocalOwners *);
-XRAY_API uint8_t xrt_native_task_await_complete_owned(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
-XRAY_API uint8_t xrt_native_task_await_complete_bytes(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
 /* Consume a pending request at a language cancellation checkpoint. */
 XRAY_API bool xrt_native_task_cancel_masked(void);
 XRAY_API bool xrt_native_task_mask_cleanup(void);

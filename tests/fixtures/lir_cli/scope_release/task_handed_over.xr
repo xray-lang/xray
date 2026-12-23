@@ -1,0 +1,50 @@
+// A task handle that a call takes is gone when the call returns.
+import runtime
+import time
+
+const SIZE = 131072
+// A finished task keeps the text that it returned as long as a handle names it.
+fn text(n: i64) -> string {
+    var s = "0123456789abcdef"
+    for (i in 0..12) { s += s }
+    return s
+}
+fn live() -> i64 { return runtime.liveBytes() / SIZE }
+// The step that a finished task woke up, and the thread that ran the task,
+// hold the task a little longer than its handles do.
+fn say(name: string, held: i64) {
+    for (i in 0..5000) {
+        time.sleep(1)
+        if (live() == held) { break }
+    }
+    print("${name} ${live()}")
+}
+fn take(t: move Task<string>) -> i64 {
+    const n = len(await t)
+    say("taken", n / 65536)
+    return n
+}
+fn borrow(t: Task<string>) -> i64 {
+    const u = t
+    var v = u
+    return len(await v) + len(await u)
+}
+fn hand() {
+    const a = go text(1)
+    print(len(await a))
+    say("one", 1)
+    print(borrow(a))
+    print(take(move a))
+    say("none", 0)
+}
+fn later() {
+    var t = go text(1)
+    print(take(move t))
+    say("empty", 0)
+    t = go text(2)
+    print(len(await t))
+    say("filled", 1)
+}
+hand()
+later()
+say("after", 0)

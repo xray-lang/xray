@@ -560,7 +560,7 @@ XR_RBC_CASE(TASK_SPAWN_PINNED_BACKGROUND) {
     uint32_t source = XR_RBC_SOURCE();
     RbcTaskGroup *group = NULL;
     if (!rbc_spawn_group(stack,function,pc,&group)) return XR_RBC_INVALID;
-    XrtManagedStatus status = rbc_reserve_task_owners(stack,function,pc);
+    XrtManagedStatus status = rbc_reserve_frame_task(stack);
     if (status == XRT_MANAGED_OK) status = rbc_value_publish_worker_plans(module,stack);
     XrRbcOp spawn = xr_rbc_word_op(instruction);
     bool main = spawn == XR_RBC_TASK_SPAWN_MAIN || spawn == XR_RBC_TASK_SPAWN_MAIN_BACKGROUND;
@@ -578,23 +578,12 @@ XR_RBC_CASE(TASK_SPAWN_PINNED_BACKGROUND) {
     if (group) ++pc;
     XR_RBC_NEXT();
 }
-XR_RBC_CASE(TASK_TRACK) {
-    XrtTaskHandle task = xr_rbc_task(XR_RBC_REG(XR_RBC_A()));
-    if (!rbc_take_frame_task(stack, XR_RBC_A(), task)) return XR_RBC_INVALID;
-    xrt_native_task_local_owner_store(stack->task_owners,XR_RBC_B(),task);
-    XR_RBC_NEXT();
-}
 XR_RBC_CASE(TASK_AWAIT) {
-    bool owned = xr_rbc_consuming_await(XR_RBC_C());
     XrtTaskHandle id = xr_rbc_task(XR_RBC_REG(XR_RBC_B()));
-    uint32_t slot = owned ? rbc_tracked_task_slot(stack,id) : XRT_TASK_LOCAL_OWNER_MAX;
-    if (owned && slot == XRT_TASK_LOCAL_OWNER_MAX) return XR_RBC_INVALID;
     if (rbc_cancel_point(stack, XR_RBC_SOURCE())) return rbc_failure_pending;
     XrtTaskResult value = {0};
     bool ready = false;
     XrtManagedStatus status = xrt_sched_poll(stack->scheduler, id, &ready, &value);
-    if (status != XRT_MANAGED_OK && owned)
-        xrt_sched_local_owners_drop(stack->scheduler, stack->task_owners);
     rbc_check_task(status, XR_RBC_SOURCE());
     if (!ready) {
         stack->task_wait = id;
@@ -606,43 +595,12 @@ XR_RBC_CASE(TASK_AWAIT) {
     /* A business-error probe and the value await can share a mark. The
      * completion probe alone must not retire it before the value is read. */
     if (XR_RBC_C() == XR_RBC_AWAIT_COMPLETION) XR_RBC_NEXT();
-    if (XR_RBC_C() == XR_RBC_AWAIT_OWNED_BYTES ||
-        (XR_RBC_C() == XR_RBC_AWAIT_MANAGED && function->register_kinds[XR_RBC_B()] == XR_RBC_TASK_BYTES)) {
-        if (xrt_native_task_result_status(value, XR_RBC_SOURCE())) return rbc_failure_pending;
-        RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
-        if (!activation || activation->depth != stack->depth || activation->awaited_kind != XRT_TASK_VALUE ||
-            value.kind != XRT_TASK_NULLABLE_ARRAY_U8) return XR_RBC_INVALID;
-        if (value.managed && !xrt_managed_retain(value.managed))
-            xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, XR_RBC_SOURCE());
-        activation->awaited_owner = value.managed;
-        activation->awaited_kind = value.kind;
-        if (owned) {
-            XR_RBC_REG(XR_RBC_B()) = 0;
-            if (xrt_native_task_await_complete_bytes(xrt_native_task_local_owner_take(&stack->task_owners, slot),
-                    value, XR_RBC_SOURCE())) return rbc_failure_pending;
-        }
-        frame->landing = 0;
-        XR_RBC_NEXT();
-    }
-    if (owned) {
-        XR_RBC_REG(XR_RBC_B()) = 0;
-        if (xrt_native_task_await_complete_owned(xrt_native_task_local_owner_take(&stack->task_owners, slot),
-                value, XR_RBC_SOURCE())) return rbc_failure_pending;
-        if (XR_RBC_C() == XR_RBC_AWAIT_OWNED_I64)
-            memcpy(&XR_RBC_REG(XR_RBC_A()), &value.value, sizeof(value.value));
-        frame->landing = 0;
-        XR_RBC_NEXT();
-    }
     if (xrt_native_task_result_status(value, XR_RBC_SOURCE())) return rbc_failure_pending;
     frame->landing = 0;
     if (XR_RBC_C() == XR_RBC_AWAIT_MANAGED) {
-        XrtTaskResultKind expected = function->register_kinds[XR_RBC_B()] == XR_RBC_TASK_STRING ? XRT_TASK_STRING : XRT_TASK_ARRAY_I64;
-        RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
-        if (!activation || activation->depth != stack->depth || activation->awaited_owner ||
-            value.kind != expected || !value.managed) return XR_RBC_INVALID;
-        if (!xrt_managed_retain(value.managed)) xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, XR_RBC_SOURCE());
-        activation->awaited_owner = value.managed;
-        activation->awaited_kind = value.kind;
+        XrRbcStatus received = rbc_values_receive(module, stack, value, function->register_kinds[XR_RBC_B()], false,
+            XR_RBC_SOURCE());
+        if (received != XR_RBC_OK) return received;
         XR_RBC_NEXT();
     }
     if (value.kind != XRT_TASK_VALUE) return XR_RBC_INVALID;
@@ -656,15 +614,9 @@ XR_RBC_CASE(THREAD_JOIN) {
     XrtTaskResult value = xrt_native_thread_join(xr_rbc_task(XR_RBC_REG(XR_RBC_B())), XR_RBC_SOURCE());
     if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
     if (XR_RBC_C() == XR_RBC_AWAIT_MANAGED) {
-        XrtTaskResultKind expected = function->register_kinds[XR_RBC_B()] == XR_RBC_TASK_STRING ? XRT_TASK_STRING : XRT_TASK_ARRAY_I64;
-        RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
-        if (!activation || activation->depth != stack->depth || activation->awaited_owner ||
-            value.kind != expected || !value.managed) {
-            if (xrt_task_managed_kind(value.kind)) xrt_managed_drop(value.managed);
-            return XR_RBC_INVALID;
-        }
-        activation->awaited_owner = value.managed;
-        activation->awaited_kind = value.kind;
+        XrRbcStatus received = rbc_values_receive(module, stack, value, function->register_kinds[XR_RBC_B()], true,
+            XR_RBC_SOURCE());
+        if (received != XR_RBC_OK) return received;
         XR_RBC_NEXT();
     }
     if (value.kind != XRT_TASK_VALUE) {

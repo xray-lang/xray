@@ -2085,29 +2085,16 @@ static void root_mask_landing(void *context) {
     xrt_task_dispatch = previous;
 }
 
-static void fail_while_saving_owned_await(void *context) {
-    XrtTaskHandle local[XRT_TASK_LOCAL_OWNER_INLINE];
-    XrtTaskLocalOwners owners = {0};
-    CHECK(xrt_native_task_local_owners_reserve(&owners, local, 1) == XRT_MANAGED_OK);
-    xrt_native_task_local_owner_store(owners,0,*(XrtTaskHandle *)context);
-    void *storage = NULL;
-    XrtManagedStatus status = xrt_native_task_frame_allocate_checked(sizeof(Frame), &storage);
-    CHECK(status == XRT_MANAGED_OOM && !storage);
-    xrt_native_task_local_owners_drop(&owners);
-    CHECK(!owners.slots && !owners.count);
-}
-
-static void complete_owned_await(void *context) {
-    XrtTaskHandle task = *(XrtTaskHandle *)context;
-    XrtTaskResult result = {0};
-    XrtTaskHandle local[XRT_TASK_LOCAL_OWNER_INLINE];
-    XrtTaskLocalOwners owners = {0};
-    CHECK(xrt_native_task_local_owners_reserve(&owners, local, 1) == XRT_MANAGED_OK);
-    xrt_native_task_local_owner_store(owners,0,task);
+/* Awaits a finished task the way generated code does: the outcome is read
+ * while the handle still names the task, then the handle goes. */
+static uint8_t complete_await(XrtTaskHandle task, XrtTaskResult *result) {
     bool ready = false;
-    CHECK(xrt_native_task_probe(task,true,&ready,&result,1)==XRT_MANAGED_OK && ready);
-    uint8_t status = xrt_native_task_await_complete_owned(xrt_native_task_local_owner_take(&owners,0),result,1);
-    CHECK(status == xrt_exec_current()->status && !owners.slots && !owners.count);
+    CHECK(xrt_native_task_probe(task,true,&ready,result,1)==XRT_MANAGED_OK && ready);
+    uint8_t status = xrt_native_task_result_status(*result,1);
+    CHECK(status == xrt_exec_current()->status);
+    if (status) xrt_native_task_unwind_release(task,1);
+    else xrt_native_task_release(task,1);
+    return status;
 }
 
 static XrtTaskResult fail_without_storage(const int64_t *args, uint32_t count) {
@@ -2128,74 +2115,6 @@ static void failure_without_storage(void *context) {
     CHECK(false);
 }
 
-static void owned_await_retirement(void *context) {
-    (void)context;
-    XrtScheduler *s = xrt_execution_tasks();
-    s->requested_workers = 1;
-    XrtTaskHandle task = NULL;
-    CHECK(xrt_sched_promise(s,&task) == XRT_MANAGED_OK);
-    xrt_billing_owner_fail_after(s->billing,0);
-    fail_while_saving_owned_await(&task);
-    xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
-    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
-
-    task = NULL;
-    CHECK(xrt_sched_promise(s,&task) == XRT_MANAGED_OK);
-    CHECK(xrt_sched_resolve(s,task,(XrtTaskResult){.kind=XRT_TASK_CANCELLED,.source_id=1}) == XRT_MANAGED_OK);
-    XrtTaskResult result = {0};
-    CHECK(xrt_sched_await(s,task,&result) == XRT_MANAGED_OK && result.kind == XRT_TASK_CANCELLED);
-    complete_owned_await(&task);
-    CHECK(xrt_exec_current()->status == XRT_STATUS_CANCEL);
-    XrtExecutionFailure failure = {0};
-    xrt_exec_take(xrt_exec_current(), &failure);
-    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
-        failure.detail.value.source_id == 1);
-    xrt_execution_failure_drop(&failure);
-    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
-
-    task = NULL;
-    CHECK(xrt_sched_promise(s,&task) == XRT_MANAGED_OK);
-    CHECK(xrt_sched_resolve(s,task,(XrtTaskResult){.value=42}) == XRT_MANAGED_OK);
-    complete_owned_await(&task);
-    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
-    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
-}
-
-static void fail_while_spawning_second_owner(void *context) {
-    XrtTaskHandle local[XRT_TASK_LOCAL_OWNER_INLINE];
-    XrtTaskLocalOwners owners = {0};
-    CHECK(xrt_native_task_local_owners_reserve(&owners, local, 2) == XRT_MANAGED_OK);
-    xrt_native_task_local_owner_store(owners,0,*(XrtTaskHandle *)context);
-    XrtTaskHandle second = NULL;
-    CHECK(xrt_sched_spawn(xrt_execution_tasks(),worker_frame_failure,NULL,0,NULL,0,&second) == XRT_MANAGED_OOM &&
-        !second);
-    xrt_native_task_local_owners_drop(&owners);
-    CHECK(!owners.slots && !owners.count);
-}
-
-static void fail_while_saving_local_owners(void *context) {
-    const XrtTaskLocalOwners *tasks = context;
-    XrtTaskHandle local[XRT_TASK_LOCAL_OWNER_INLINE];
-    XrtTaskLocalOwners owners = {0};
-    CHECK(xrt_native_task_local_owners_reserve(&owners, local, tasks->count) == XRT_MANAGED_OK);
-    for (uint32_t slot = 0; slot < tasks->count; ++slot)
-        xrt_native_task_local_owner_store(owners,slot,tasks->slots[slot]);
-    xrt_billing_owner_fail_after(xrt_execution_tasks()->billing,0);
-    void *storage = NULL;
-    XrtManagedStatus status = xrt_native_task_frame_allocate_checked(sizeof(Frame), &storage);
-    CHECK(status == XRT_MANAGED_OOM && !storage);
-    xrt_native_task_local_owners_drop(&owners);
-    CHECK(!owners.slots && !owners.count);
-}
-
-static void fail_while_reserving_task_owners(void *context) {
-    (void)context;
-    XrtTaskHandle local[XRT_TASK_LOCAL_OWNER_INLINE];
-    XrtTaskLocalOwners owners = {0};
-    XrtManagedStatus status = xrt_native_task_local_owners_reserve(&owners, local, 4);
-    CHECK(status == XRT_MANAGED_OOM && !owners.slots && !owners.count);
-}
-
 static XrtTaskStep released_ordinary_worker(void *context, uint32_t id, const int64_t *args, uint32_t count) {
     (void)id;
     (void)args;
@@ -2205,62 +2124,44 @@ static XrtTaskStep released_ordinary_worker(void *context, uint32_t id, const in
     return (XrtTaskStep){0};
 }
 
-static void overlapping_local_owner_retirement(void *context) {
+static void held_task_retirement(void *context) {
     (void)context;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 1;
-    XrtTaskHandle first = NULL;
-    CHECK(xrt_sched_promise(s,&first) == XRT_MANAGED_OK);
+    /* Neither a frame nor a second task can be had: the first one still goes. */
+    XrtTaskHandle task = NULL, second = NULL;
+    CHECK(xrt_sched_promise(s,&task) == XRT_MANAGED_OK);
     xrt_billing_owner_fail_after(s->billing,0);
-    fail_while_spawning_second_owner(&first);
-    xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
-    CHECK(!xrt_sched_live(s));
-
-    xrt_billing_owner_fail_after(s->billing,0);
-    fail_while_reserving_task_owners(NULL);
+    void *storage = NULL;
+    CHECK(xrt_native_task_frame_allocate_checked(sizeof(Frame), &storage) == XRT_MANAGED_OOM && !storage);
+    CHECK(xrt_sched_spawn(s,worker_frame_failure,NULL,0,NULL,0,&second) == XRT_MANAGED_OOM && !second);
+    xrt_native_task_unwind_release(task,1);
     xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
     CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
 
-    for (uint32_t count = 2; count <= 4; count += 2) {
-        XrtTaskHandle tasks[4] = {0};
-        for (uint32_t slot = 0; slot < count; ++slot)
-            CHECK(xrt_sched_promise(s,&tasks[slot]) == XRT_MANAGED_OK);
-        XrtTaskLocalOwners occupied = {tasks,count,false};
-        fail_while_saving_local_owners(&occupied);
-        xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
-        CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
-    }
+    task = NULL;
+    CHECK(xrt_sched_promise(s,&task) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_resolve(s,task,(XrtTaskResult){.kind=XRT_TASK_CANCELLED,.source_id=1}) == XRT_MANAGED_OK);
+    XrtTaskResult result = {0};
+    CHECK(xrt_sched_await(s,task,&result) == XRT_MANAGED_OK && result.kind == XRT_TASK_CANCELLED);
+    CHECK(complete_await(task,&result) == XRT_STATUS_CANCEL);
+    XrtExecutionFailure failure = {0};
+    xrt_exec_take(xrt_exec_current(), &failure);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
+        failure.detail.value.source_id == 1);
+    xrt_execution_failure_drop(&failure);
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
 
+    /* A task that nobody names any more still runs. */
     bool ran = false;
     XrtTaskHandle worker = NULL;
     CHECK(xrt_sched_spawn(s,released_ordinary_worker,&ran,0,NULL,0,&worker) == XRT_MANAGED_OK);
-    first = NULL;
-    CHECK(xrt_sched_promise(s,&first) == XRT_MANAGED_OK);
-    CHECK(xrt_sched_resolve(s,first,(XrtTaskResult){.value=17}) == XRT_MANAGED_OK);
-    XrtTaskHandle saved_slots[4] = {0};
-    XrtTaskLocalOwners saved = {saved_slots,4,false};
-    XrtTaskHandle local[XRT_TASK_LOCAL_OWNER_INLINE];
-    XrtTaskLocalOwners owners = {0};
-    CHECK(xrt_native_task_local_owners_reserve(&owners, local, saved.count) == XRT_MANAGED_OK);
-    xrt_native_task_local_owner_store(owners,0,worker);
-    /* A nested activation in the same execution must not alias a live
-     * caller's temporary storage, including its heap-backed slots. */
-    XrtTaskHandle inner[XRT_TASK_LOCAL_OWNER_INLINE];
-    XrtTaskLocalOwners nested = {0};
-    CHECK(xrt_native_task_local_owners_reserve(&nested, inner, 1) == XRT_MANAGED_OK);
-    xrt_native_task_local_owner_store(nested,0,first);
-    CHECK(owners.slots[0] == worker && nested.slots[0] == first && owners.slots != nested.slots);
-    xrt_native_task_local_owner_store(owners,3,xrt_native_task_local_owner_take(&nested,0));
-    CHECK(!nested.slots && !nested.count);
-    xrt_native_task_local_owners_move(&owners, saved);
-    CHECK(!owners.slots && !owners.count);
-    XrtTaskResult result = {0};
-    bool ready = false;
-    CHECK(xrt_native_task_probe(saved.slots[3],true,&ready,&result,1)==XRT_MANAGED_OK && ready && result.value == 17);
-    CHECK(xrt_native_task_await_complete_owned(xrt_native_task_local_owner_take(&saved,3),result,1) == XRT_STATUS_OK);
-    CHECK(saved.slots[0] == worker && !saved.slots[3] && xrt_sched_live(s) == 1);
-    xrt_native_task_local_owners_drop(&saved);
-    CHECK(!saved.slots[0] && !saved.slots[3] && xrt_sched_live(s) == 1);
+    task = NULL;
+    CHECK(xrt_sched_promise(s,&task) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_resolve(s,task,(XrtTaskResult){.value=17}) == XRT_MANAGED_OK);
+    CHECK(complete_await(task,&result) == XRT_STATUS_OK && result.value == 17 && xrt_sched_live(s) == 1);
+    xrt_native_task_release(worker,1);
+    CHECK(xrt_sched_live(s) == 1);
     CHECK(xrt_sched_settle(s) == XRT_MANAGED_OK && ran);
     CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
 }
@@ -2418,8 +2319,7 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded_owned(locations,&failure,parallel_map,NULL,&map_owner)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&map_owner));
     CHECK(xrt_run_embedded(locations,&failure,root_mask_landing,NULL)==XRT_EXECUTION_COMPLETED);
-    CHECK(xrt_run_embedded(locations,&failure,owned_await_retirement,NULL)==XRT_EXECUTION_COMPLETED);
-    CHECK(xrt_run_embedded(locations,&failure,overlapping_local_owner_retirement,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,held_task_retirement,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_resume,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,idle_monitor_parks,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,single_runner_threads,NULL)==XRT_EXECUTION_COMPLETED);
