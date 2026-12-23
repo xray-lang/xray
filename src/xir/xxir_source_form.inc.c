@@ -264,7 +264,8 @@ static SourceTypeRefForm source_type_ref_form(const SourceContext *ctx, const So
     if (callable) {
         form.callable_root = (XrCallableRootSyntax)row->detail;
         form.throws_clause.type = form.children[form.nchildren];
-        form.function_params = &ctx->tree->view.arguments[row->first_parameter];
+        /* The result stands behind the parameters. */
+        if (form.nchildren > 1) form.function_params = &ctx->tree->view.arguments[row->first_parameter];
     } else if (row->kind == XR_HIR_SYNTAX_FIXED_ARRAY) {
         form.fixed_length = (int)row->detail;
     }
