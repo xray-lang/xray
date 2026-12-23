@@ -44,26 +44,25 @@ static const XmcpGeneratedStdlibSymbol _symbols_base64[] = {
     {.name = "Base64Alphabet", .signature = "enum Base64Alphabet", .summary = "",},
     {.name = "Base64Alphabet.Standard", .signature = "Base64Alphabet.Standard", .summary = "Enum variant",},
     {.name = "Base64Alphabet.UrlSafe", .signature = "Base64Alphabet.UrlSafe", .summary = "Enum variant",},
-    {.name = "Base64DecodeOptions", .signature = "Base64DecodeOptions", .summary = "",},
-    {.name = "Base64DecodeOptions.alphabet", .signature = ": Base64Alphabet", .summary = "",},
-    {.name = "Base64DecodeOptions.init", .signature = "(): ()", .summary = "",},
-    {.name = "Base64DecodeOptions.padding", .signature = ": Base64PaddingPolicy", .summary = "",},
-    {.name = "Base64EncodeOptions", .signature = "Base64EncodeOptions", .summary = "",},
-    {.name = "Base64EncodeOptions.alphabet", .signature = ": Base64Alphabet", .summary = "",},
-    {.name = "Base64EncodeOptions.init", .signature = "(): ()", .summary = "",},
-    {.name = "Base64EncodeOptions.padding", .signature = ": bool", .summary = "",},
     {.name = "Base64Error", .signature = "enum Base64Error", .summary = "",},
     {.name = "Base64Error.InvalidByte", .signature = "Base64Error.InvalidByte { byteOffset: i64, value: u8 }", .summary = "Enum variant",},
     {.name = "Base64Error.InvalidLength", .signature = "Base64Error.InvalidLength { length: i64 }", .summary = "Enum variant",},
     {.name = "Base64Error.InvalidPadding", .signature = "Base64Error.InvalidPadding { byteOffset: i64 }", .summary = "Enum variant",},
     {.name = "Base64Error.NonCanonicalTrailingBits", .signature = "Base64Error.NonCanonicalTrailingBits { byteOffset: i64 }", .summary = "Enum variant",},
-    {.name = "Base64PaddingPolicy", .signature = "enum Base64PaddingPolicy", .summary = "",},
-    {.name = "Base64PaddingPolicy.Forbidden", .signature = "Base64PaddingPolicy.Forbidden", .summary = "Enum variant",},
-    {.name = "Base64PaddingPolicy.Optional", .signature = "Base64PaddingPolicy.Optional", .summary = "Enum variant",},
-    {.name = "Base64PaddingPolicy.Required", .signature = "Base64PaddingPolicy.Required", .summary = "Enum variant",},
-    {.name = "decode", .signature = "(text: string, options: Base64DecodeOptions = Base64DecodeOptions()) throws(Base64Error): Array<u8>", .summary = "",},
-    {.name = "encode", .signature = "(data: Slice<u8>, options: Base64EncodeOptions = Base64EncodeOptions()): string", .summary = "",},
-    {.name = "isValid", .signature = "(text: string, options: Base64DecodeOptions = Base64DecodeOptions()): bool", .summary = "",},
+    {.name = "Base64Options", .signature = "Base64Options", .summary = "",},
+    {.name = "Base64Options.alphabet", .signature = ": Base64Alphabet = Base64Alphabet.Standard", .summary = "",},
+    {.name = "Base64Options.padding", .signature = ": Base64Padding = Base64Padding.Required", .summary = "",},
+    {.name = "Base64Padding", .signature = "enum Base64Padding", .summary = "",},
+    {.name = "Base64Padding.Forbidden", .signature = "Base64Padding.Forbidden", .summary = "Enum variant",},
+    {.name = "Base64Padding.Optional", .signature = "Base64Padding.Optional", .summary = "Enum variant",},
+    {.name = "Base64Padding.Required", .signature = "Base64Padding.Required", .summary = "Enum variant",},
+    {.name = "STANDARD", .signature = ": Base64Options", .summary = "",},
+    {.name = "STANDARD_NO_PAD", .signature = ": Base64Options", .summary = "",},
+    {.name = "URL_SAFE", .signature = ": Base64Options", .summary = "",},
+    {.name = "URL_SAFE_NO_PAD", .signature = ": Base64Options", .summary = "",},
+    {.name = "decode", .signature = "(text: string, options: Base64Options = Base64Options{}) throws(Base64Error): Array<u8>", .summary = "",},
+    {.name = "encode", .signature = "(data: Slice<u8>, options: Base64Options = Base64Options{}): string", .summary = "",},
+    {.name = "isValid", .signature = "(text: string, options: Base64Options = Base64Options{}): bool", .summary = "",},
 };
 
 static const XmcpGeneratedStdlibSymbol _symbols_cluster[] = {
@@ -347,16 +346,15 @@ static const XmcpGeneratedStdlibSymbol _symbols_datetime[] = {
 };
 
 static const XmcpGeneratedStdlibSymbol _symbols_encoding[] = {
+    {.name = "ByteOrder", .signature = "enum ByteOrder", .summary = "",},
+    {.name = "ByteOrder.BigEndian", .signature = "ByteOrder.BigEndian", .summary = "Enum variant",},
+    {.name = "ByteOrder.LittleEndian", .signature = "ByteOrder.LittleEndian", .summary = "Enum variant",},
     {.name = "HexError", .signature = "enum HexError", .summary = "",},
     {.name = "HexError.InvalidDigit", .signature = "HexError.InvalidDigit { byteOffset: i64, value: u8 }", .summary = "Enum variant",},
     {.name = "HexError.OddLength", .signature = "HexError.OddLength { length: i64 }", .summary = "Enum variant",},
-    {.name = "Utf16DecodeOptions", .signature = "Utf16DecodeOptions", .summary = "",},
-    {.name = "Utf16DecodeOptions.consumeBom", .signature = ": bool", .summary = "",},
-    {.name = "Utf16DecodeOptions.init", .signature = "(): ()", .summary = "",},
-    {.name = "Utf16DecodeOptions.order", .signature = ": Endian", .summary = "",},
-    {.name = "Utf16EncodeOptions", .signature = "Utf16EncodeOptions", .summary = "",},
-    {.name = "Utf16EncodeOptions.init", .signature = "(): ()", .summary = "",},
-    {.name = "Utf16EncodeOptions.order", .signature = ": Endian", .summary = "",},
+    {.name = "Utf16Bom", .signature = "enum Utf16Bom", .summary = "",},
+    {.name = "Utf16Bom.Detect", .signature = "Utf16Bom.Detect", .summary = "Enum variant",},
+    {.name = "Utf16Bom.Ignore", .signature = "Utf16Bom.Ignore", .summary = "Enum variant",},
     {.name = "Utf16Error", .signature = "enum Utf16Error", .summary = "",},
     {.name = "Utf16Error.InvalidLowSurrogate", .signature = "Utf16Error.InvalidLowSurrogate { byteOffset: i64, value: i64 }", .summary = "Enum variant",},
     {.name = "Utf16Error.MissingLowSurrogate", .signature = "Utf16Error.MissingLowSurrogate { byteOffset: i64, value: i64 }", .summary = "Enum variant",},
@@ -365,8 +363,8 @@ static const XmcpGeneratedStdlibSymbol _symbols_encoding[] = {
     {.name = "hexDecode", .signature = "(hex: string) throws(HexError): Array<u8>", .summary = "",},
     {.name = "hexEncode", .signature = "(data: Slice<u8>): string", .summary = "",},
     {.name = "hexValid", .signature = "(hex: string): bool", .summary = "",},
-    {.name = "utf16Decode", .signature = "(data: Slice<u8>, options: Utf16DecodeOptions = Utf16DecodeOptions()) throws(Utf16Error): string", .summary = "",},
-    {.name = "utf16Encode", .signature = "(data: string, options: Utf16EncodeOptions = Utf16EncodeOptions()): Array<u8>", .summary = "",},
+    {.name = "utf16Decode", .signature = "(data: Slice<u8>, order: ByteOrder = ByteOrder.BigEndian, bom: Utf16Bom = Utf16Bom.Detect) throws(Utf16Error): string", .summary = "",},
+    {.name = "utf16Encode", .signature = "(text: string, order: ByteOrder = ByteOrder.BigEndian, writeBom: bool = false): Array<u8>", .summary = "",},
     {.name = "utf8Valid", .signature = "(data: Slice<u8>): bool", .summary = "",},
 };
 
@@ -1826,9 +1824,8 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
         .module = "base64",
         .summary = "Base64 encoding/decoding",
         .body =
-            "# base64 module\n" "\n" "Base64 encoding/decoding.\n" "\n" "Usage: `import base64` then call `base64.function()`.\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `base64.Base64Alphabet` | `enum Base64Alphabet` |  |\n" "| `base64.Base64Alphabet.Standard` | `Base64Alphabet.Standard` | Enum variant |\n" "| `base64.Base64Alphabet.UrlSafe` | `Base64Alphabet.UrlSafe` | Enum variant |\n" "| `Base64DecodeOptions` | `Base64DecodeOptions` |  |\n" "| `Base64DecodeOptions.alphabet` | `: Base64Alphabet` |  |\n" "| `Base64DecodeOptions.init` | `(): ()` |  |\n" "| `Base64DecodeOptions.padding` | `: Base64PaddingPolicy` |  |\n" "| `Base64EncodeOptions` | `Base64EncodeOptions` |  |\n" "| `Base64EncodeOptions.alphabet` | `: Base64Alphabet` |  |\n" "| `Base64EncodeOptions.init` | `(): ()` |  |\n" "| `Base64EncodeOptions.padding` | `: bool` |  |\n" "| `base64.Base64Error` | `enum Base64Error` |  |\n"
-            "| `base64.Base64Error.InvalidByte` | `Base64Error.InvalidByte { byteOffset: i64, value: u8 }` | Enum variant |\n" "| `base64.Base64Error.InvalidLength` | `Base64Error.InvalidLength { length: i64 }` | Enum variant |\n" "| `base64.Base64Error.InvalidPadding` | `Base64Error.InvalidPadding { byteOffset: i64 }` | Enum variant |\n" "| `base64.Base64Error.NonCanonicalTrailingBits` | `Base64Error.NonCanonicalTrailingBits { byteOffset: i64 }` | Enum variant |\n" "| `base64.Base64PaddingPolicy` | `enum Base64PaddingPolicy` |  |\n" "| `base64.Base64PaddingPolicy.Forbidden` | `Base64PaddingPolicy.Forbidden` | Enum variant |\n" "| `base64.Base64PaddingPolicy.Optional` | `Base64PaddingPolicy.Optional` | Enum variant |\n" "| `base64.Base64PaddingPolicy.Required` | `Base64PaddingPolicy.Required` | Enum variant |\n" "| `base64.decode` | `(text: string, options: Base64DecodeOptions = Base64DecodeOptions()) throws(Base64Error): Array<u8>` |  |\n"
-            "| `base64.encode` | `(data: Slice<u8>, options: Base64EncodeOptions = Base64EncodeOptions()): string` |  |\n" "| `base64.isValid` | `(text: string, options: Base64DecodeOptions = Base64DecodeOptions()): bool` |  |\n" "",
+            "# base64 module\n" "\n" "Base64 encoding/decoding.\n" "\n" "Usage: `import base64` then call `base64.function()`.\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `base64.Base64Alphabet` | `enum Base64Alphabet` |  |\n" "| `base64.Base64Alphabet.Standard` | `Base64Alphabet.Standard` | Enum variant |\n" "| `base64.Base64Alphabet.UrlSafe` | `Base64Alphabet.UrlSafe` | Enum variant |\n" "| `base64.Base64Error` | `enum Base64Error` |  |\n" "| `base64.Base64Error.InvalidByte` | `Base64Error.InvalidByte { byteOffset: i64, value: u8 }` | Enum variant |\n" "| `base64.Base64Error.InvalidLength` | `Base64Error.InvalidLength { length: i64 }` | Enum variant |\n" "| `base64.Base64Error.InvalidPadding` | `Base64Error.InvalidPadding { byteOffset: i64 }` | Enum variant |\n" "| `base64.Base64Error.NonCanonicalTrailingBits` | `Base64Error.NonCanonicalTrailingBits { byteOffset: i64 }` | Enum variant |\n" "| `Base64Options` | `Base64Options` |  |\n"
+            "| `Base64Options.alphabet` | `: Base64Alphabet = Base64Alphabet.Standard` |  |\n" "| `Base64Options.padding` | `: Base64Padding = Base64Padding.Required` |  |\n" "| `base64.Base64Padding` | `enum Base64Padding` |  |\n" "| `base64.Base64Padding.Forbidden` | `Base64Padding.Forbidden` | Enum variant |\n" "| `base64.Base64Padding.Optional` | `Base64Padding.Optional` | Enum variant |\n" "| `base64.Base64Padding.Required` | `Base64Padding.Required` | Enum variant |\n" "| `base64.STANDARD` | `: Base64Options` |  |\n" "| `base64.STANDARD_NO_PAD` | `: Base64Options` |  |\n" "| `base64.URL_SAFE` | `: Base64Options` |  |\n" "| `base64.URL_SAFE_NO_PAD` | `: Base64Options` |  |\n" "| `base64.decode` | `(text: string, options: Base64Options = Base64Options{}) throws(Base64Error): Array<u8>` |  |\n" "| `base64.encode` | `(data: Slice<u8>, options: Base64Options = Base64Options{}): string` |  |\n" "| `base64.isValid` | `(text: string, options: Base64Options = Base64Options{}): bool` |  |\n" "",
         .symbols = _symbols_base64,
         .symbol_count = (int)(sizeof(_symbols_base64) / sizeof(_symbols_base64[0])),
     },
@@ -1897,8 +1894,9 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
         .module = "encoding",
         .summary = "Character encoding conversion",
         .body =
-            "# encoding module\n" "\n" "Character encoding conversion.\n" "\n" "Usage: `import encoding` then call `encoding.function()`.\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `encoding.HexError` | `enum HexError` |  |\n" "| `encoding.HexError.InvalidDigit` | `HexError.InvalidDigit { byteOffset: i64, value: u8 }` | Enum variant |\n" "| `encoding.HexError.OddLength` | `HexError.OddLength { length: i64 }` | Enum variant |\n" "| `Utf16DecodeOptions` | `Utf16DecodeOptions` |  |\n" "| `Utf16DecodeOptions.consumeBom` | `: bool` |  |\n" "| `Utf16DecodeOptions.init` | `(): ()` |  |\n" "| `Utf16DecodeOptions.order` | `: Endian` |  |\n" "| `Utf16EncodeOptions` | `Utf16EncodeOptions` |  |\n" "| `Utf16EncodeOptions.init` | `(): ()` |  |\n" "| `Utf16EncodeOptions.order` | `: Endian` |  |\n" "| `encoding.Utf16Error` | `enum Utf16Error` |  |\n" "| `encoding.Utf16Error.InvalidLowSurrogate` | `Utf16Error.InvalidLowSurrogate { byteOffset: i64, value: i64 }` | Enum variant |\n"
-            "| `encoding.Utf16Error.MissingLowSurrogate` | `Utf16Error.MissingLowSurrogate { byteOffset: i64, value: i64 }` | Enum variant |\n" "| `encoding.Utf16Error.OddByteLength` | `Utf16Error.OddByteLength { length: i64 }` | Enum variant |\n" "| `encoding.Utf16Error.UnexpectedLowSurrogate` | `Utf16Error.UnexpectedLowSurrogate { byteOffset: i64, value: i64 }` | Enum variant |\n" "| `encoding.hexDecode` | `(hex: string) throws(HexError): Array<u8>` |  |\n" "| `encoding.hexEncode` | `(data: Slice<u8>): string` |  |\n" "| `encoding.hexValid` | `(hex: string): bool` |  |\n" "| `encoding.utf16Decode` | `(data: Slice<u8>, options: Utf16DecodeOptions = Utf16DecodeOptions()) throws(Utf16Error): string` |  |\n" "| `encoding.utf16Encode` | `(data: string, options: Utf16EncodeOptions = Utf16EncodeOptions()): Array<u8>` |  |\n" "| `encoding.utf8Valid` | `(data: Slice<u8>): bool` |  |\n" "",
+            "# encoding module\n" "\n" "Character encoding conversion.\n" "\n" "Usage: `import encoding` then call `encoding.function()`.\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `encoding.ByteOrder` | `enum ByteOrder` |  |\n" "| `encoding.ByteOrder.BigEndian` | `ByteOrder.BigEndian` | Enum variant |\n" "| `encoding.ByteOrder.LittleEndian` | `ByteOrder.LittleEndian` | Enum variant |\n" "| `encoding.HexError` | `enum HexError` |  |\n" "| `encoding.HexError.InvalidDigit` | `HexError.InvalidDigit { byteOffset: i64, value: u8 }` | Enum variant |\n" "| `encoding.HexError.OddLength` | `HexError.OddLength { length: i64 }` | Enum variant |\n" "| `encoding.Utf16Bom` | `enum Utf16Bom` |  |\n" "| `encoding.Utf16Bom.Detect` | `Utf16Bom.Detect` | Enum variant |\n" "| `encoding.Utf16Bom.Ignore` | `Utf16Bom.Ignore` | Enum variant |\n" "| `encoding.Utf16Error` | `enum Utf16Error` |  |\n"
+            "| `encoding.Utf16Error.InvalidLowSurrogate` | `Utf16Error.InvalidLowSurrogate { byteOffset: i64, value: i64 }` | Enum variant |\n" "| `encoding.Utf16Error.MissingLowSurrogate` | `Utf16Error.MissingLowSurrogate { byteOffset: i64, value: i64 }` | Enum variant |\n" "| `encoding.Utf16Error.OddByteLength` | `Utf16Error.OddByteLength { length: i64 }` | Enum variant |\n" "| `encoding.Utf16Error.UnexpectedLowSurrogate` | `Utf16Error.UnexpectedLowSurrogate { byteOffset: i64, value: i64 }` | Enum variant |\n" "| `encoding.hexDecode` | `(hex: string) throws(HexError): Array<u8>` |  |\n" "| `encoding.hexEncode` | `(data: Slice<u8>): string` |  |\n" "| `encoding.hexValid` | `(hex: string): bool` |  |\n" "| `encoding.utf16Decode` | `(data: Slice<u8>, order: ByteOrder = ByteOrder.BigEndian, bom: Utf16Bom = Utf16Bom.Detect) throws(Utf16Error): string` |  |\n" "| `encoding.utf16Encode` | `(text: string, order: ByteOrder = ByteOrder.BigEndian, writeBom: bool = false): Array<u8>` |  |\n"
+            "| `encoding.utf8Valid` | `(data: Slice<u8>): bool` |  |\n" "",
         .symbols = _symbols_encoding,
         .symbol_count = (int)(sizeof(_symbols_encoding) / sizeof(_symbols_encoding[0])),
     },

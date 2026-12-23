@@ -1,0 +1,51 @@
+fn joined(acc: move string, x: i64) -> string {
+    return acc + x.toString()
+}
+fn squares(xs: Array<i64>) -> Array<i64> {
+    const none: Array<i64> = []
+    return xs.reduce((acc, x) => {
+        acc.push(x * x)
+        return acc
+    }, none)
+}
+fn kept(xs: Array<i64>) -> i64 {
+    const seed: Array<i64> = [7]
+    const out = xs.reduce(fn(acc, x) {
+        acc.push(x)
+        return acc
+    }, seed)
+    return len(seed) * 100 + len(out)
+}
+fn early(xs: Array<i64>) -> string {
+    return xs.reduce(fn(acc: move string, x: i64) -> string {
+        if (x == 2) { return "reset" }
+        return acc + x.toString()
+    }, "s")
+}
+fn rows(xs: Array<i64>) -> string {
+    const none: Array<string> = []
+    const out = xs.reduce(fn(acc: move Array<string>, x: i64) -> Array<string> {
+        acc.push("r" + x.toString())
+        return acc
+    }, none)
+    return out.join(",")
+}
+fn byName(xs: Array<string>) -> i64 {
+    const none: Map<string, i64> = {}
+    const out = xs.reduce(fn(acc: move Map<string, i64>, x: string) -> Map<string, i64> {
+        acc[x] = len(x)
+        return acc
+    }, none)
+    return len(out)
+}
+const xs = [1, 2, 3]
+const empty: Array<i64> = []
+print(xs.reduce(joined, "n"))
+print(empty.reduce(joined, "none"))
+print(len(squares(xs)), squares(xs)[2])
+print(kept(xs))
+print(early(xs))
+print(xs.reduce(callback: (acc, x) => acc + x, initial: 4))
+print(xs.reduce(initial: "z", callback: joined))
+print(rows(xs))
+print(byName(["a", "bb", "a"]))

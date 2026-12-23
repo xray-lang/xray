@@ -3,13 +3,7 @@
 // agree on byte roundtrips, URL-safe policy, and typed error variants.
 
 import base64
-import {
-    Base64Alphabet,
-    Base64DecodeOptions,
-    Base64EncodeOptions,
-    Base64Error,
-    Base64PaddingPolicy
-} from base64
+import { Base64Error } from base64
 
 fn sameBytes(a: Array<u8>, b: Array<u8>) -> bool {
     if (len(a) != len(b)) { return false }
@@ -31,20 +25,6 @@ fn fuzzBytes(length: i64, seed: i64) -> Array<u8> {
         out[i] = (state & 255) as u8
     }
     return out
-}
-
-fn urlEncodeOptions() -> Base64EncodeOptions {
-    var options = Base64EncodeOptions()
-    options.alphabet = Base64Alphabet.UrlSafe
-    options.padding = false
-    return options
-}
-
-fn urlDecodeOptions() -> Base64DecodeOptions {
-    var options = Base64DecodeOptions()
-    options.alphabet = Base64Alphabet.UrlSafe
-    options.padding = Base64PaddingPolicy.Forbidden
-    return options
 }
 
 fn errorCode(text: string) -> i64 {
@@ -80,12 +60,15 @@ for (var length = 0; length <= 96; length++) {
     var standard = base64.decode(base64.encode(input[:]))
     if (!sameBytes(input, standard)) { roundtripOk = false }
 
-    var encodedUrl = base64.encode(input[:], urlEncodeOptions())
-    var decodedUrl = base64.decode(encodedUrl, urlDecodeOptions())
+    var encodedUrl = base64.encode(input[:], base64.URL_SAFE_NO_PAD)
+    var decodedUrl = base64.decode(encodedUrl, base64.URL_SAFE_NO_PAD)
     if (!sameBytes(input, decodedUrl)) { roundtripOk = false }
 }
 print(roundtripOk)
 print(errorCode("A"))
+print(errorCode("AAAAA=="))
+print(errorCode("!!!"))
+print(errorCode("A!A"))
 print(errorCode("!!!!"))
 print(errorCode("Q==="))
 print(errorCode("QR=="))

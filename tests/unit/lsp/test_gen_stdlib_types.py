@@ -21,11 +21,11 @@ class PureFunctionSignatures(unittest.TestCase):
             },
             "encoding": {
                 "hexDecode": "(hex: string) throws(HexError): Array<u8>",
-                "utf16Decode": "(data: Slice<u8>, options?: Utf16DecodeOptions) "
+                "utf16Decode": "(data: Slice<u8>, order?: ByteOrder, bom?: Utf16Bom) "
                                "throws(Utf16Error): string",
             },
             "base64": {
-                "decode": "(text: string, options?: Base64DecodeOptions) "
+                "decode": "(text: string, options?: Base64Options) "
                           "throws(Base64Error): Array<u8>",
             },
             "parallel": {
@@ -62,6 +62,13 @@ fn hidden(data: Slice<u8>) throws(MyError) -> i64 { return 2 }
             "plain": "(value: i64): i64",
             "fallible": "(data: Slice<u8>) throws(MyError): i64",
         })
+
+    def test_constants_carry_the_type_of_their_literal(self):
+        for value, expected in (("Options{ level: 3 }", "Options"), ("Options{}", "Options"), ('"text"', "string"),
+                                ("-1", "i64"), ("8.0", "f64"), ("true", "bool"), ("Options{}.level", "unknown"), ("compute()", "unknown")):
+            with self.subTest(value=value):
+                self.assertEqual(GENERATOR.infer_const_type(None, value), expected)
+        self.assertEqual(GENERATOR.infer_const_type("u8", "1"), "u8")
 
 
 if __name__ == "__main__":

@@ -841,7 +841,7 @@ Class根数据loan的实际无子权限证明也可观察Array包装：空Array�
 
 ### 17.65 普通ref闭包与真实捕获前缀
 
-普通函数表达式、箭头闭包和局部嵌套函数可声明ref参数，完整callable上下文也可为省略模式的参数提供ref模式。参数标注和上下文的模式、类型及数量必须一致；READ与REF以外的参数模式、默认值、模式解构和rest仍不因本族开放。调用仍要求真实可变place和显式ref实参，不能用普通值或不可变绑定冒充借用。
+普通函数表达式、箭头闭包和局部嵌套函数可声明ref参数，完整callable上下文也可为省略模式的参数提供ref或move模式。参数标注和上下文的模式、类型及数量必须一致；READ与REF以外的参数模式、默认值、模式解构和rest仍不因本族开放。调用仍要求真实可变place和显式ref实参，不能用普通值或不可变绑定冒充借用。
 
 闭包体的物理参数行先放真实捕获前缀，再放callable参数后缀。REF后缀的存储为Cell<元素>；共同验证器、Cell来源推导、effects调用边和Instance均按capture_count+p定位同一真实formal。拥有Cell捕获保持OWNED_CAPTURE来源，REF后缀保持SCOPED_REF来源；函数签名不授予捕获、拥有或访问权限。把scoped借用保存到拥有闭包仍拒绝，错配的前缀、后缀或实际捕获仍拒绝。
 
@@ -2186,7 +2186,7 @@ Original128M work,64MiB cumulative allocation,8MiB live,65536 steps/frame,128 de
 
 ### 17.65 Ordinary ref closures and authentic capture prefixes
 
-Ordinary function expressions, arrow closures and local nested functions may declare ref parameters. A complete callable context may supply ref mode when the parameter omits its mode. Annotated modes, types and arity must match that context. Other parameter modes, defaults, patterns and rest parameters gain no admission. Calls still require a real mutable place and an explicit ref argument; ordinary values and immutable bindings cannot impersonate a loan.
+Ordinary function expressions, arrow closures and local nested functions may declare ref parameters. A complete callable context may supply ref or move mode when the parameter omits its mode. Annotated modes, types and arity must match that context. Other parameter modes, defaults, patterns and rest parameters gain no admission. Calls still require a real mutable place and an explicit ref argument; ordinary values and immutable bindings cannot impersonate a loan.
 
 The closure body's physical parameter row contains authentic captures followed by the callable suffix. A REF suffix stores Cell<element>. The common verifier, Cell provenance derivation, effects edges and Instance locate the same actual formal at capture_count+p. Owned Cell captures retain OWNED_CAPTURE origins and REF suffixes retain SCOPED_REF origins; a signature grants neither capture ownership nor access authority. Saving a scoped borrow into an owned closure remains refused, as do mismatched prefixes, suffixes or actual captures.
 

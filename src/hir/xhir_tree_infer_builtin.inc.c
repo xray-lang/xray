@@ -172,6 +172,7 @@ typedef struct HirCallback {
     XrHirTypeId parameters[2];
     uint32_t count;
     XrHirTypeId result; /* zero when the callback says it */
+    bool takes_first;   /* the callback owns its first argument */
 } HirCallback;
 
 static bool callback_of(HirTyper *t, XrHirTypeId self, const XrNativeMemberDeclaration *member, HirCallback *output) {
@@ -181,15 +182,15 @@ static bool callback_of(HirTyper *t, XrHirTypeId self, const XrNativeMemberDecla
     XrHirTypeId element = xr_hir_type_id(node->element), value = xr_hir_type_id(node->result);
     XrHirTypeId index = scalar(XR_XIR_I64), truth = scalar(XR_XIR_BOOL), unit = scalar(XR_XIR_UNIT);
     switch (member->parameters[0].type) {
-    case XR_NATIVE_TERM_CALLBACK_MAP: *output = (HirCallback){{element, index}, 2, 0}; return true;
-    case XR_NATIVE_TERM_CALLBACK_PREDICATE_INDEXED: *output = (HirCallback){{element, index}, 2, truth}; return true;
-    case XR_NATIVE_TERM_CALLBACK_VISIT: *output = (HirCallback){{element, index}, 2, unit}; return true;
-    case XR_NATIVE_TERM_CALLBACK_PREDICATE: *output = (HirCallback){{element, 0}, 1, truth}; return true;
-    case XR_NATIVE_TERM_CALLBACK_KEY_VALUE_VISIT: *output = (HirCallback){{element, value}, 2, unit}; return true;
-    case XR_NATIVE_TERM_CALLBACK_ELEMENT_VISIT: *output = (HirCallback){{element, 0}, 1, unit}; return true;
-    case XR_NATIVE_TERM_CALLBACK_REDUCE: *output = (HirCallback){{0, element}, 2, 0}; return true;
+    case XR_NATIVE_TERM_CALLBACK_MAP: *output = (HirCallback){{element, index}, 2, 0, false}; return true;
+    case XR_NATIVE_TERM_CALLBACK_PREDICATE_INDEXED: *output = (HirCallback){{element, index}, 2, truth, false}; return true;
+    case XR_NATIVE_TERM_CALLBACK_VISIT: *output = (HirCallback){{element, index}, 2, unit, false}; return true;
+    case XR_NATIVE_TERM_CALLBACK_PREDICATE: *output = (HirCallback){{element, 0}, 1, truth, false}; return true;
+    case XR_NATIVE_TERM_CALLBACK_KEY_VALUE_VISIT: *output = (HirCallback){{element, value}, 2, unit, false}; return true;
+    case XR_NATIVE_TERM_CALLBACK_ELEMENT_VISIT: *output = (HirCallback){{element, 0}, 1, unit, false}; return true;
+    case XR_NATIVE_TERM_CALLBACK_REDUCE: *output = (HirCallback){{0, element}, 2, 0, true}; return true;
     default:
-        *output = (HirCallback){{element, element}, 2, index};
+        *output = (HirCallback){{element, element}, 2, index, false};
         return member->operation == XR_NATIVE_OPERATION_ARRAY_SORT;
     }
 }
@@ -203,7 +204,7 @@ static XrHirTypeId infer_callback(HirTyper *t, const HirPieces *pieces, uint32_t
         uint32_t count = parameters_of(t, node_at(t, callback)->data).count;
         bool known = count <= shape->count;
         for (uint32_t i = 0; known && i < count; ++i)
-            known = callable_parameter(t, shape->parameters[i], XR_PARAM_READ,
+            known = callable_parameter(t, shape->parameters[i], !i && shape->takes_first ? XR_PARAM_MOVE : XR_PARAM_READ,
                 xr_hir_pool_is(t->tree, shape->parameters[i], XR_XIR_TYPE_CALLABLE), &parameters[i]);
         wanted = known ? xr_hir_pool_add(t->tree, (XrXirTypeNode){.kind = XR_XIR_TYPE_CALLABLE,
             .element = XR_XIR_NEVER, .result = shape->result ? xr_hir_type_of(shape->result) : XR_XIR_UNIT,

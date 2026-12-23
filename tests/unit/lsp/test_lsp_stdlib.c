@@ -58,10 +58,10 @@ TEST(generated_encoding_types_track_pure_module_exports) {
     const XlspModuleInfo *encoding = xlsp_stdlib_find_module("encoding");
     ASSERT(encoding != NULL);
 
-    const XlspSymbolInfo *options = xlsp_stdlib_find_symbol(encoding, "Utf16EncodeOptions");
-    ASSERT(options != NULL);
-    ASSERT(options->kind == XLSP_SYM_CLASS);
-    ASSERT_STR_EQ(options->signature, "type Utf16EncodeOptions");
+    const XlspSymbolInfo *order = xlsp_stdlib_find_symbol(encoding, "ByteOrder");
+    ASSERT(order != NULL);
+    ASSERT(order->kind == XLSP_SYM_CLASS);
+    ASSERT_STR_EQ(order->signature, "type ByteOrder");
 
     ASSERT(xlsp_stdlib_find_symbol(encoding, "LE") == NULL);
     ASSERT(xlsp_stdlib_find_symbol(encoding, "BE") == NULL);
@@ -79,14 +79,18 @@ TEST(generated_throwing_pure_exports_preserve_signatures) {
     decode = xlsp_stdlib_find_symbol(encoding, "utf16Decode");
     ASSERT(decode != NULL);
     ASSERT_STR_EQ(decode->signature,
-                  "fn(data: Slice<u8>, options?: Utf16DecodeOptions) throws(Utf16Error): string");
+                  "fn(data: Slice<u8>, order?: ByteOrder, bom?: Utf16Bom) throws(Utf16Error): string");
 
     const XlspModuleInfo *base64 = xlsp_stdlib_find_module("base64");
     ASSERT(base64 != NULL);
     decode = xlsp_stdlib_find_symbol(base64, "decode");
     ASSERT(decode != NULL);
     ASSERT_STR_EQ(decode->signature,
-                  "fn(text: string, options?: Base64DecodeOptions) throws(Base64Error): Array<u8>");
+                  "fn(text: string, options?: Base64Options) throws(Base64Error): Array<u8>");
+    const XlspSymbolInfo *preset = xlsp_stdlib_find_symbol(base64, "URL_SAFE_NO_PAD");
+    ASSERT(preset != NULL);
+    ASSERT(preset->kind == XLSP_SYM_CONSTANT);
+    ASSERT_STR_EQ(preset->signature, "Base64Options");
 }
 
 TEST(generated_parallel_exports_preserve_effects) {

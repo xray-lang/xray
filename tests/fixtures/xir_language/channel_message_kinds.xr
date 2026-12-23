@@ -1,0 +1,108 @@
+// A channel carries every scalar in its own representation and every counted
+// value as one reference. Its ends are ordinary values too.
+const (moduleSender, moduleReceiver) = Channel<Array<string>>(1)
+
+class Holder {
+    end: Sender<Array<string>>
+
+    init(end: Sender<Array<string>>) {
+        this.end = end
+    }
+
+    push(text: string) {
+        this.end.send([text, text])
+    }
+}
+
+fn scalars() {
+    const (small, smallOut) = Channel<i32>(1)
+    small.send(-7)
+    print(smallOut.recvOr(0))
+    const (byte, byteOut) = Channel<u8>(1)
+    byte.send(200)
+    print(byteOut.recvOr(0))
+    const (single, singleOut) = Channel<f32>(1)
+    single.send(1.5)
+    print(singleOut.recvOr(0.0))
+    const (wide, wideOut) = Channel<u64>(1)
+    wide.send(18446744073709551615)
+    print(wideOut.recvOr(0))
+}
+
+fn containers() {
+    const (sets, setsOut) = Channel<Set<i64>>(1)
+    var members = Set<i64>()
+    members.add(3)
+    sets.send(move members)
+    match (setsOut.recv()) {
+        Recv.Value { value } => print(len(value)),
+        _                    => assert(false),
+    }
+    const (rows, rowsOut) = Channel<Array<Array<i64>>>(1)
+    rows.send([[1], [2, 3]])
+    match (rowsOut.recv()) {
+        Recv.Value { value } => print(value[1][1]),
+        _                    => assert(false),
+    }
+}
+
+// A request carries the end that its answer goes to.
+fn serveNumbers(requests: Receiver<Sender<i64>>) {
+    for (reply in requests) {
+        reply.send(42)
+    }
+}
+
+fn serveRows(requests: Receiver<Sender<Array<i64>>>) {
+    for (reply in requests) {
+        reply.send([1, 2, 3])
+    }
+}
+
+fn requests() {
+    const (numbers, numbersOut) = Channel<Sender<i64>>(1)
+    const first = go serveNumbers(numbersOut)
+    const (reply, answer) = Channel<i64>(1)
+    numbers.send(reply)
+    print(answer.recvOr(-1))
+    numbers.close()
+    await first
+    const (rows, rowsOut) = Channel<Sender<Array<i64>>>(1)
+    const second = go serveRows(rowsOut)
+    const (moved, last) = Channel<Array<i64>>(1)
+    rows.send(move moved)
+    match (last.recv()) {
+        Recv.Value { value } => print(len(value)),
+        _                    => assert(false),
+    }
+    rows.close()
+    await second
+    print(last.isClosed())
+}
+
+fn counter(end: Receiver<Array<string>>) -> fn() -> i64 {
+    return fn() -> i64 {
+        return match (end.tryRecv()) {
+            Recv.Value { value } => len(value),
+            _                    => -1,
+        }
+    }
+}
+
+fn places() {
+    const holder = Holder(moduleSender)
+    holder.push("x")
+    const count = counter(moduleReceiver)
+    print(count())
+    print(count())
+    const task = go fn() {
+        moduleSender.send(["a"])
+    }()
+    await task
+    print(count())
+}
+
+scalars()
+containers()
+requests()
+places()

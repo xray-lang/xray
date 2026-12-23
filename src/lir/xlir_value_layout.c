@@ -152,6 +152,11 @@ static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLir
         } else if (shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP || shape.kind == XR_LIR_TYPE_RECORD_MAP) {
             XrLirValueLayoutStatus status = need_type(set, shape.element, type);
             if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
+        } else if (shape.kind == XR_LIR_TYPE_SENDER || shape.kind == XR_LIR_TYPE_RECEIVER) {
+            if (xr_lir_channel_scalar(shape.element)) continue;
+            XrLirValueLayoutStatus status = need_shaped_type(set, shape.element,
+                xr_lir_channel_array_element(module, type), type);
+            if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
         } else if (shape.kind == XR_LIR_TYPE_CLASS) {
             XrLirValueLayoutStatus status = need_type(set, shape.element, type);
             XrLirType parent = xr_lir_class_parent(module, type);
@@ -225,8 +230,6 @@ static XrLirValueLayoutStatus scalar_spec(XrLirValueLayoutKey key, XrtValuePlanS
     case XR_LIR_F64: kind = XRT_VALUE_F64; size = alignment = 8; break;
     case XR_LIR_SENDER_STRING: kind = XRT_VALUE_SENDER_STRING; size = alignment = 8; break;
     case XR_LIR_RECEIVER_STRING: kind = XRT_VALUE_RECEIVER_STRING; size = alignment = 8; break;
-    case XR_LIR_SENDER_ARRAY_U8: kind = XRT_VALUE_SENDER_ARRAY_U8; size = alignment = 8; break;
-    case XR_LIR_RECEIVER_ARRAY_U8: kind = XRT_VALUE_RECEIVER_ARRAY_U8; size = alignment = 8; break;
     case XR_LIR_ATOMIC_F64: kind = XRT_VALUE_ATOMIC_F64; size = alignment = 8; break;
     case XR_LIR_ATOMIC_BOOL: kind = XRT_VALUE_ATOMIC_BOOL; size = alignment = 8; break;
     case XR_LIR_ATOMIC_I64: kind = XRT_VALUE_ATOMIC_I64; size = alignment = 8; break;
@@ -350,6 +353,16 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
         if (!xr_lir_cell_value_type(module, type, &cell)) return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
         *spec = (XrtValuePlanSpec){.kind=XRT_VALUE_CELL,.size=sizeof(void *),.alignment=alignof(void *),
             .owned_count=1,.element=dependency(set,cell.payload)};
+        return extent_add(scratch_bytes,1,sizeof(size_t)) ? XR_LIR_VALUE_LAYOUT_OK : XR_LIR_VALUE_LAYOUT_OVERFLOW;
+    }
+    if (shape.kind == XR_LIR_TYPE_SENDER || shape.kind == XR_LIR_TYPE_RECEIVER) {
+        /* Every scalar message travels as one integer word, so its ends share
+         * the plan of an integer channel. */
+        bool sending = shape.kind == XR_LIR_TYPE_SENDER, scalar = xr_lir_channel_scalar(shape.element);
+        *spec = (XrtValuePlanSpec){.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,
+            .kind=scalar ? (sending ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64) :
+                sending ? XRT_VALUE_SENDER : XRT_VALUE_RECEIVER,
+            .element=scalar ? NULL : shaped_dependency(set, shape.element, xr_lir_channel_array_element(module, type))};
         return extent_add(scratch_bytes,1,sizeof(size_t)) ? XR_LIR_VALUE_LAYOUT_OK : XR_LIR_VALUE_LAYOUT_OVERFLOW;
     }
     if (shape.kind == XR_LIR_TYPE_SLICE) {
@@ -498,7 +511,7 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
 static void fill_composite(const XrLirModule *module, const XrLirValueLayouts *set, XrLirType type,
     XrtValuePlanSpec *spec, void *scratch) {
     size_t *owned;
-    if (spec->kind == XRT_VALUE_CELL || spec->kind == XRT_VALUE_CLASS ||
+    if (spec->kind == XRT_VALUE_CELL || spec->kind == XRT_VALUE_CLASS || xrt_value_kind_is_channel_endpoint(spec->kind) ||
         spec->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || spec->kind == XRT_VALUE_MAP_STRING_RECORD) {
         owned = scratch; *owned = 0; spec->owned_offsets = owned;
         return;
@@ -715,6 +728,7 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_layouts_create(const XrLirModule 
         status = memory_status(xrt_value_plan_view(set->values[i].plan, &spec));
         if (status == XR_LIR_VALUE_LAYOUT_OK && (xrt_value_kind_has_fields(spec.kind) || spec.kind == XRT_VALUE_NULLABLE ||
             spec.kind == XRT_VALUE_CELL || spec.kind == XRT_VALUE_CLASS || spec.kind == XRT_VALUE_SUM ||
+            xrt_value_kind_is_channel_endpoint(spec.kind) ||
             spec.kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || spec.kind == XRT_VALUE_MAP_STRING_RECORD)) {
             XR_CHECK(set->type_count < set->constructed, "each ownership fact belongs to one generated constructed plan");
             set->types[set->type_count++] = (XrLirOwnershipTypeFact){(XrLirType)i, !xrt_value_spec_owner_free(&spec)};

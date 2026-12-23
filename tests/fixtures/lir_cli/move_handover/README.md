@@ -4,7 +4,7 @@ Each program gives a value it already owns to a `move` parameter, a task or a ch
 
 The expected output follows from the language rules: the callee owns the value, a value moved on one path is still released on the other, and a channel closes when its last sender is gone.
 
-The `_releases` programs give away an object that holds the only sender of a channel. The channel tells when the callee releases that object.
+The `_releases` programs give away an object that holds the only sender of a channel. The channel tells when the callee releases that object. In `channel_message_releases` the sender itself is the message.
 
 The `function_value` and `interface` programs reach the callee through a value: its type, or the interface, says that the argument is handed over. `moved_callback` hands over the function itself.
 

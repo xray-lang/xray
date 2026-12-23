@@ -75,7 +75,7 @@ static bool c_value_mark(LirC *c, uint8_t *needed, size_t count, XrLirType type)
     /* A channel endpoint needs its own row: a stream's receiver arrives
      * without the Channel pair whose layout would otherwise bring it in. */
     if ((type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type == XR_LIR_RUNE || type==XR_LIR_STRING || xr_lir_atomic_handle(type) ||
-        xr_lir_iterator_handle(type) || xr_lir_channel_endpoint(type) || xr_lir_map_element(type) ||
+        xr_lir_iterator_handle(type) || xr_lir_channel_endpoint(c->request->module, type) || xr_lir_map_element(type) ||
         xr_lir_failure_snapshot(type) || type==XR_LIR_SET_I64 || type >= XR_LIR_TYPE_COUNT)
         needed[type] = 1;
     return true;
@@ -123,10 +123,10 @@ static void c_values_prepare(LirC *c) {
             projected = true;
             if (!c_value_mark(c,needed,type_count,target.callable)) break;
         }
-        projected |= c_managed_leaf(view.result) || view.result >= XR_LIR_TYPE_COUNT;
+        projected |= c_managed_leaf(c, view.result) || view.result >= XR_LIR_TYPE_COUNT;
         if (!c_value_mark(c, needed, type_count, view.result)) break;
         for (uint32_t p = 0; p < view.parameter_count && c_request_poll(c); ++p) {
-            projected |= c_managed_leaf(view.parameter_types[p]) || view.parameter_types[p] >= XR_LIR_TYPE_COUNT;
+            projected |= c_managed_leaf(c, view.parameter_types[p]) || view.parameter_types[p] >= XR_LIR_TYPE_COUNT;
             if (!c_value_mark(c, needed, type_count, view.parameter_types[p])) break;
         }
         for (uint32_t v = 1; v <= view.value_count && c_request_poll(c); ++v) {
@@ -142,7 +142,7 @@ static void c_values_prepare(LirC *c) {
                 }
                 c_values_array_mark(module,needed,type_count,shape.element);
             }
-            projected |= c_managed_leaf(type) || type >= XR_LIR_TYPE_COUNT;
+            projected |= c_managed_leaf(c, type) || type >= XR_LIR_TYPE_COUNT;
             if (!c_value_mark(c, needed, type_count, type)) break;
         }
     }
@@ -153,7 +153,8 @@ static void c_values_prepare(LirC *c) {
     for (uint32_t i = 0; i < c->constructed_count; ++i) {
         XrLirTypeKind kind = c->constructed_types[i].shape.kind;
         if (kind == XR_LIR_TYPE_RECORD || kind == XR_LIR_TYPE_TUPLE || kind == XR_LIR_TYPE_NULLABLE ||
-            kind == XR_LIR_TYPE_CLASS) needed[XR_LIR_TYPE_COUNT + i] = 1;
+            kind == XR_LIR_TYPE_CLASS || kind == XR_LIR_TYPE_SENDER || kind == XR_LIR_TYPE_RECEIVER)
+            needed[XR_LIR_TYPE_COUNT + i] = 1;
         class_values |= kind == XR_LIR_TYPE_CLASS;
     }
     size_t count = 0;
@@ -190,14 +191,15 @@ static void c_values_prepare(LirC *c) {
     if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, 1, sizeof(*c->value_types), &memory))) return;
     c->value_types = memory; c_value_types_prepare(c, c->value_layouts, c->value_types);
 
-    bool dynamic_values = false, typed_maps = false;
+    bool dynamic_values = false, typed_maps = false, channels = false;
     for (size_t i = 0; c->value_types->rows && i < c->value_types->count && c_request_poll(c); ++i) {
         XrtValuePlanSpec spec = c->value_types->rows[i].spec;
         dynamic_values |= spec.dynamic_owners;
         typed_maps |= spec.kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || spec.kind == XRT_VALUE_MAP_STRING_RECORD;
+        channels |= spec.kind == XRT_VALUE_SENDER || spec.kind == XRT_VALUE_RECEIVER;
     }
     if ((c->state || environment_values || module->inline_array_count || c->tuple_displays || c->json_displays || class_values ||
-        c->error_metadata || dynamic_values || typed_maps) && c_request_poll(c)) {
+        c->error_metadata || dynamic_values || typed_maps || channels) && c_request_poll(c)) {
         c_value_layout_status(c, xr_lir_value_image_create(c->value_layouts, c->value_billing, &c->value_image));
         if (c->state && c_request_poll(c)) c_value_layout_status(c, xr_lir_state_projection_create(module, c->value_layouts,
             xr_lir_value_image_view(c->value_image), c->value_billing, &c->state_projection));
@@ -268,7 +270,7 @@ static bool c_values_owned_type(LirC *c, XrLirType type) {
         return xr_lir_type_layout(c->request->module, type, &layout) == XR_LIR_OK && layout.managed;
     }
     if (shape.kind == XR_LIR_TYPE_CALLABLE && !xr_lir_function_owner_type(c->request->module, type)) return false;
-    return c_managed_leaf(type) || (type >= XR_LIR_TYPE_COUNT &&
+    return c_managed_leaf(c, type) || (type >= XR_LIR_TYPE_COUNT &&
         type - XR_LIR_TYPE_COUNT < c->constructed_count && c->constructed_types[type - XR_LIR_TYPE_COUNT].layout.managed);
 }
 /* Large functions can retire hundreds of owners in succession. Use one
@@ -466,7 +468,7 @@ static bool c_values_private_scalars(LirC *c, const XrLirEdgeView *edge) {
     for (uint32_t a = 0; a < edge->argument_count; ++a) {
         XrLirType type = c_value_type(c, edge->arguments[a]);
         if (c->homes->values[edge->arguments[a]].type) {
-            if (!c_managed_leaf(type)) return false;
+            if (!c_managed_leaf(c, type)) return false;
             continue;
         }
         switch (type) {
@@ -582,7 +584,7 @@ static bool c_local_owner_slots(LirC *c) {
          * reserves an owner slot or participates in a local move. */
         if (!home->type || home->parameter || home->literal_borrow) continue;
         if (home->owner_count != 1 || home->value_home || home->view_workspace ||
-            home->first_owner >= c->homes->frame.slot_count || !c_managed_leaf(c_value_type(c, id))) return false;
+            home->first_owner >= c->homes->frame.slot_count || !c_managed_leaf(c, c_value_type(c, id))) return false;
     }
     for (uint32_t b = 0; b < f->block_count && c_request_poll(c); ++b) {
         const XrLirBlockData *block = &f->blocks[b];
@@ -1178,10 +1180,15 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return true;
     }
     if (v->op == XR_LIR_STRING_RETAIN) {
-        c_values_ensure(c, source);
+        bool local = c->owner_local && c->owner_local[v->result];
+        if (!local) c_values_ensure(c, source);
         c_text(c, "    { XrtManagedHeader *owner = "); c_value(c, v->operands[0]); c_text(c, ";\n");
         c_text(c, "        if (!xrt_managed_retain(owner))");
         c_managed_leave(c, "XRT_MANAGED_REFCOUNT", source);
+        if (local) {
+            c_text(c, "        "); c_value(c, v->result); c_text(c, " = owner;\n    }\n");
+            return true;
+        }
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_text(c, "owner);\n    }\n");
         return true;

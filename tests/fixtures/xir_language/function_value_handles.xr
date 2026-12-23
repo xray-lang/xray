@@ -1,0 +1,56 @@
+// A function value takes and returns the handles that tasks share.
+fn offers(give: fn(Sender<i64>) -> bool, tx: Sender<i64>) -> bool {
+    return give(tx)
+}
+
+fn ends(pick: fn(i64) -> Receiver<string>) -> bool {
+    return pick(1).isClosed()
+}
+
+fn rows(count: fn(Sender<Array<i64>>, Receiver<string>) -> i64, tx: Sender<Array<i64>>, rx: Receiver<string>) -> i64 {
+    return count(tx, rx)
+}
+
+fn flagged(read: fn(Atomic<bool>) -> bool, flag: Atomic<bool>) -> bool {
+    return read(flag)
+}
+
+fn level(pick: fn(i64) -> Atomic<f64>) -> f64 {
+    return pick(1).load()
+}
+
+fn run() {
+    const (tx, rx) = Channel<i64>(1)
+    const (words, text) = Channel<string>(1)
+    const (lists, seen) = Channel<Array<i64>>(1)
+    const value = 3
+    const offer = fn(end: Sender<i64>) -> bool {
+        return end.trySend(value) == SendResult.Sent
+    }
+    print(offers(offer, tx))
+    print(offers(offer, tx))
+    print(rx.recvOr(0))
+    print(ends(fn(x: i64) -> Receiver<string> {
+        return text
+    }))
+    words.close()
+    print(ends(fn(x: i64) -> Receiver<string> {
+        return text
+    }))
+    print(rows(fn(end: Sender<Array<i64>>, from: Receiver<string>) -> i64 {
+        return from.isClosed() && end.trySend([4, 5]) == SendResult.Sent ? 1 : 0
+    }, lists, text))
+    match (seen.recv()) {
+        Recv.Value { value } => print(len(value)),
+        _                    => assert(false),
+    }
+    print(flagged(fn(flag: Atomic<bool>) -> bool {
+        return flag.load()
+    }, Atomic<bool>(true)))
+    const half = Atomic<f64>(0.5)
+    print(level(fn(x: i64) -> Atomic<f64> {
+        return half
+    }))
+}
+
+run()

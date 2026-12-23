@@ -210,11 +210,11 @@ TEST(trailing_comment_on_block_decl) {
 
 TEST(reexport_format_preserves_module_identity_kind) {
     setup();
-    const char *src = "export { Base64EncodeOptions } from base64\n"
+    const char *src = "export { Base64Options } from base64\n"
                       "export * from \"./local_vectors\"\n";
     char *out = parse_and_format(src);
     ASSERT_NOT_NULL(out);
-    ASSERT_TRUE(contains(out, "export { Base64EncodeOptions } from base64\n"));
+    ASSERT_TRUE(contains(out, "export { Base64Options } from base64\n"));
     ASSERT_TRUE(contains(out, "export * from \"./local_vectors\"\n"));
     xr_compile_resources_free(out);
     teardown();

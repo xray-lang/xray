@@ -18,7 +18,7 @@ static bool closure_parameters(SourceContext *ctx, AstNode *node, const SourceCa
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"closure parameter scope was not reserved");
     SourceFunction *body = &ctx->bodies[ctx->function];
     FunctionDeclNode *decl = &node->as.function_expr;
-    if(!source_move_parameters(ctx,ctx->function,decl->params,(uint32_t)decl->param_count,scan->count))return false;
+    if(!source_move_parameters(ctx,ctx->function,decl->params,(uint32_t)decl->param_count,scan->count,context))return false;
     for (int i = 0; i < decl->param_count; ++i) {
         XrParamNode *param = decl->params[i];
         XrXirType type;
@@ -28,8 +28,7 @@ static bool closure_parameters(SourceContext *ctx, AstNode *node, const SourceCa
             (param->is_rest && (node->type!=AST_FUNCTION_DECL || i+1!=decl->param_count ||
                 param->passing_mode!=XR_PARAM_READ || !param->type)) || (!param->type && !context))
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "closure parameter requires an annotation or complete callable context");
-        XrParamMode mode = param->passing_mode;
-        if (context && mode == XR_PARAM_READ && context->parameters[i].mode==XR_PARAM_REF)mode=XR_PARAM_REF;
+        XrParamMode mode = source_parameter_mode(param, context, (uint32_t)i);
         if (context && (uint32_t)mode != context->parameters[i].mode)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "closure parameter mode differs from its callable context");
         bool by_reference = mode == XR_PARAM_REF;

@@ -1,10 +1,7 @@
 // encoding — hex + UTF-8 + UTF-16 conversions, pure Xray.
 //
-// hex works on explicit byte slices; UTF-16 encode/decode walk Unicode
-// code points and surrogate pairs with explicit endianness and BOM handling.
-// All algorithms are byte-indexed with bit ops, matching the RFC/Unicode rules.
-
-const HEX = "0123456789abcdef"
+// Binary data is Slice<u8> or Array<u8>, text is string. UTF-16 names its byte
+// order and its treatment of a byte order mark (BOM) in the arguments.
 
 // ---- hex ----
 
@@ -21,15 +18,20 @@ fn _hexVal(c: i64) -> i64 {
     return -1
 }
 
+// The lowercase digit of a nibble. Hex often carries keys and random tokens, so the
+// digit comes from arithmetic: the data neither indexes a table nor selects a branch.
+fn _hexDigit(n: i64) -> u8 {
+    return (n + 48 + (((9 - n) >> 63) & 39)) as u8
+}
+
 // Two lowercase hex digits per byte. The digits are ASCII, so the bytes are
 // always valid UTF-8.
 export fn hexEncode(data: Slice<u8>) -> string {
-    var alphabet: Slice<u8> = HEX.bytes()
     var out = Array<u8>(2 * len(data))
     for (var i = 0; i < len(data); i++) {
         var b = data[i] as i64
-        out[2 * i] = alphabet[b >> 4]
-        out[2 * i + 1] = alphabet[b & 15]
+        out[2 * i] = _hexDigit(b >> 4)
+        out[2 * i + 1] = _hexDigit(b & 15)
     }
     return try! string.fromUtf8(out[:])
 }
@@ -124,6 +126,20 @@ export fn utf8Valid(data: Slice<u8>) -> bool {
 
 // ---- UTF-16 ----
 
+export enum ByteOrder {
+    BigEndian,
+    LittleEndian
+}
+
+// Detect: a leading FE FF or FF FE selects the byte order and is removed. Without
+// one the requested order applies, as in RFC 2781 section 4.3.
+// Ignore: the text has no BOM. A leading U+FEFF, or U+FFFE in the other order, is
+// kept as a character, as sections 4.1 and 4.2 require for UTF-16BE and UTF-16LE.
+export enum Utf16Bom {
+    Detect,
+    Ignore
+}
+
 export enum Utf16Error {
     OddByteLength { length: i64 },
     UnexpectedLowSurrogate { byteOffset: i64, value: i64 },
@@ -131,73 +147,47 @@ export enum Utf16Error {
     InvalidLowSurrogate { byteOffset: i64, value: i64 }
 }
 
-export class Utf16DecodeOptions {
-    order: Endian
-    consumeBom: bool
-
-    init() {
-        this.order = Endian.LE
-        this.consumeBom = true
-    }
-}
-
-export class Utf16EncodeOptions {
-    order: Endian
-
-    init() {
-        this.order = Endian.LE
-    }
-}
-
-// Write a 16-bit code unit into Array<byte> in the requested endianness.
-fn putU16(out: ref Array<u8>, oi: i64, unit: i64, order: Endian) {
-    if (order == Endian.BE) {
-        out[oi] = ((unit >> 8) & 255) as u8
-        out[oi + 1] = (unit & 255) as u8
-    } else {
-        out[oi] = (unit & 255) as u8
-        out[oi + 1] = ((unit >> 8) & 255) as u8
-    }
-}
-
-// Read a 16-bit code unit from Slice<byte> in the requested endianness. The bytes are
-// promoted to int before shifting: a Array<byte> element is byte, so `<< 8` in the
-// byte domain would truncate the high byte to zero.
-fn getU16(src: Slice<u8>, i: i64, order: Endian) -> i64 {
-    var lo: i64 = src[i] as i64
-    var hi: i64 = src[i + 1] as i64
-    if (order == Endian.BE) {
-        return (lo << 8) | hi
-    }
-    return (hi << 8) | lo
-}
-
 // String storage is already strict UTF-8. Only leading bytes reach this helper.
-fn utf8Width(lead: i64) -> i64 {
+fn _utf8Width(lead: i64) -> i64 {
     if (lead < 0x80) { return 1 }
     if (lead < 0xE0) { return 2 }
     if (lead < 0xF0) { return 3 }
     return 4
 }
 
-export fn utf16Encode(data: string, options: Utf16EncodeOptions = Utf16EncodeOptions()) -> Array<u8> {
-    const order = options.order
-    const bytes = data.bytes()
+// The byte order becomes two shift amounts chosen once per call: the first byte
+// of a code unit holds bits `first`, the second bits `second`. No per-unit branch.
+fn _firstShift(order: ByteOrder) -> i64 {
+    return order == ByteOrder.BigEndian ? 8 : 0
+}
+
+// Encode text as UTF-16. With writeBom, U+FEFF comes first in the same byte order.
+// Without it a reader has to know the order: RFC 2781 section 4.3 reads unlabelled
+// text as big-endian.
+export fn utf16Encode(text: string, order: ByteOrder = ByteOrder.BigEndian, writeBom: bool = false) -> Array<u8> {
+    const first = _firstShift(order)
+    const second = 8 - first
+    var bytes: Slice<u8> = text.bytes()
     const length = len(bytes)
-    var units = 0
+    var units = writeBom ? 1 : 0
     var i = 0
     while (i < length) {
-        const width = utf8Width(bytes[i] as i64)
+        const width = _utf8Width(bytes[i] as i64)
         units = units + (width == 4 ? 2 : 1)
         i = i + width
     }
 
     var out = Array<u8>(units * 2)
-    var offset = 0
+    var o = 0
+    if (writeBom) {
+        out[0] = ((0xFEFF >> first) & 255) as u8
+        out[1] = ((0xFEFF >> second) & 255) as u8
+        o = 2
+    }
     i = 0
     while (i < length) {
         const lead = bytes[i] as i64
-        const width = utf8Width(lead)
+        const width = _utf8Width(lead)
         var scalar = lead
         if (width > 1) {
             scalar = lead & (0x7F >> width)
@@ -207,97 +197,76 @@ export fn utf16Encode(data: string, options: Utf16EncodeOptions = Utf16EncodeOpt
         }
         if (width == 4) {
             const supplementary = scalar - 0x10000
-            putU16(ref out, offset, 0xD800 + (supplementary >> 10), order)
-            putU16(ref out, offset + 2, 0xDC00 + (supplementary & 0x3FF), order)
-            offset = offset + 4
+            const high = 0xD800 + (supplementary >> 10)
+            const low = 0xDC00 + (supplementary & 0x3FF)
+            out[o] = ((high >> first) & 255) as u8
+            out[o + 1] = ((high >> second) & 255) as u8
+            out[o + 2] = ((low >> first) & 255) as u8
+            out[o + 3] = ((low >> second) & 255) as u8
+            o = o + 4
         } else {
-            putU16(ref out, offset, scalar, order)
-            offset = offset + 2
+            out[o] = ((scalar >> first) & 255) as u8
+            out[o + 1] = ((scalar >> second) & 255) as u8
+            o = o + 2
         }
         i = i + width
     }
     return out
 }
 
-// UTF-8 byte length of a code point.
-fn utf8Len(cp: i64) -> i64 {
-    if (cp < 0x80) { return 1 }
-    if (cp < 0x800) { return 2 }
-    if (cp < 0x10000) { return 3 }
-    return 4
-}
-
-// Encode a code point as UTF-8 into Array<byte>; returns the next write offset.
-fn putUtf8(out: ref Array<u8>, oi: i64, cp: i64) -> i64 {
-    if (cp < 0x80) {
-        out[oi] = cp as u8
-        return oi + 1
-    } else if (cp < 0x800) {
-        out[oi] = (0xC0 | (cp >> 6)) as u8
-        out[oi + 1] = (0x80 | (cp & 0x3F)) as u8
-        return oi + 2
-    } else if (cp < 0x10000) {
-        out[oi] = (0xE0 | (cp >> 12)) as u8
-        out[oi + 1] = (0x80 | ((cp >> 6) & 0x3F)) as u8
-        out[oi + 2] = (0x80 | (cp & 0x3F)) as u8
-        return oi + 3
-    }
-    out[oi] = (0xF0 | (cp >> 18)) as u8
-    out[oi + 1] = (0x80 | ((cp >> 12) & 0x3F)) as u8
-    out[oi + 2] = (0x80 | ((cp >> 6) & 0x3F)) as u8
-    out[oi + 3] = (0x80 | (cp & 0x3F)) as u8
-    return oi + 4
-}
-
-// Decode UTF-16 bytes to a string. Auto-detects a leading BOM (FE FF = BE,
-// FF FE = LE); without a BOM the options byte order selects byte order.
-export fn utf16Decode(data: Slice<u8>, options: Utf16DecodeOptions = Utf16DecodeOptions()) throws(Utf16Error) -> string {
-    var n = len(data)
+// Decode UTF-16 in one pass. A code unit yields at most three UTF-8 bytes and a
+// surrogate pair four, so three bytes for each unit always suffice; the string
+// takes the part that was written.
+export fn utf16Decode(data: Slice<u8>, order: ByteOrder = ByteOrder.BigEndian, bom: Utf16Bom = Utf16Bom.Detect) throws(Utf16Error) -> string {
+    const n = len(data)
     if (n % 2 != 0) { throw Utf16Error.OddByteLength { length: n } }
 
-    var opts = options
-    var order = opts.order
+    var first = _firstShift(order)
     var start = 0
-    if (n >= 2) {
-        var b0 = data[0]
-        var b1 = data[1]
-        if (b0 == 0xFE && b1 == 0xFF) {
-            order = Endian.BE
-            if (opts.consumeBom) { start = 2 }
-        } else if (b0 == 0xFF && b1 == 0xFE) {
-            order = Endian.LE
-            if (opts.consumeBom) { start = 2 }
+    if (bom == Utf16Bom.Detect && n >= 2) {
+        if (data[0] == 0xFE && data[1] == 0xFF) {
+            first = 8
+            start = 2
+        } else if (data[0] == 0xFF && data[1] == 0xFE) {
+            first = 0
+            start = 2
         }
     }
+    const second = 8 - first
 
-    // Pass 1: decode code units (with surrogate pairs) into code points.
-    var cps: Array<i64> = []
+    var out = Array<u8>((n - start) / 2 * 3)
+    var o = 0
     var i = start
-    while (i + 1 < n) {
-        var u = getU16(data, i, order)
-        var byteOffset = i
-        i = i + 2
-        if (u >= 0xDC00 && u <= 0xDFFF) {
-            throw Utf16Error.UnexpectedLowSurrogate { byteOffset: byteOffset, value: u }
-        }
-        if (u >= 0xD800 && u <= 0xDBFF) {
-            if (i + 1 >= n) { throw Utf16Error.MissingLowSurrogate { byteOffset: byteOffset, value: u } }
-            var u2 = getU16(data, i, order)
-            if (u2 >= 0xDC00 && u2 <= 0xDFFF) {
-                cps.push(0x10000 + ((u - 0xD800) << 10) + (u2 - 0xDC00))
-                i = i + 2
-                continue
+    while (i < n) {
+        const u = ((data[i] as i64) << first) | ((data[i + 1] as i64) << second)
+        if (u < 0x80) {
+            out[o] = u as u8
+            o = o + 1
+        } else if (u < 0x800) {
+            out[o] = (0xC0 | (u >> 6)) as u8
+            out[o + 1] = (0x80 | (u & 0x3F)) as u8
+            o = o + 2
+        } else if (u < 0xD800 || u > 0xDFFF) {
+            out[o] = (0xE0 | (u >> 12)) as u8
+            out[o + 1] = (0x80 | ((u >> 6) & 0x3F)) as u8
+            out[o + 2] = (0x80 | (u & 0x3F)) as u8
+            o = o + 3
+        } else {
+            if (u >= 0xDC00) { throw Utf16Error.UnexpectedLowSurrogate { byteOffset: i, value: u } }
+            if (i + 2 >= n) { throw Utf16Error.MissingLowSurrogate { byteOffset: i, value: u } }
+            const low = ((data[i + 2] as i64) << first) | ((data[i + 3] as i64) << second)
+            if (low < 0xDC00 || low > 0xDFFF) {
+                throw Utf16Error.InvalidLowSurrogate { byteOffset: i + 2, value: low }
             }
-            throw Utf16Error.InvalidLowSurrogate { byteOffset: i, value: u2 }
+            const point = 0x10000 + ((u - 0xD800) << 10) + (low - 0xDC00)
+            out[o] = (0xF0 | (point >> 18)) as u8
+            out[o + 1] = (0x80 | ((point >> 12) & 0x3F)) as u8
+            out[o + 2] = (0x80 | ((point >> 6) & 0x3F)) as u8
+            out[o + 3] = (0x80 | (point & 0x3F)) as u8
+            o = o + 4
+            i = i + 2
         }
-        cps.push(u)
+        i = i + 2
     }
-
-    // Pass 2: encode code points as UTF-8 and materialize the string.
-    var outLen = 0
-    for (var k = 0; k < len(cps); k++) { outLen = outLen + utf8Len(cps[k]) }
-    var out = Array<u8>(outLen)
-    var oi = 0
-    for (var k = 0; k < len(cps); k++) { oi = putUtf8(ref out, oi, cps[k]) }
-    return try! string.fromUtf8(out[:])
+    return try! string.fromUtf8(out[0:o])
 }

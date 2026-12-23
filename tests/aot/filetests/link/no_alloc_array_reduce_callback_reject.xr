@@ -1,4 +1,4 @@
-fn xray_no_alloc_array_reduce_allocating_callback(acc: i64, value: i64) -> i64 {
+fn xray_no_alloc_array_reduce_allocating_callback(acc: move i64, value: i64) -> i64 {
     var scratch: Array<i64> = []
     scratch.push(value)
     return acc + value + len(scratch)

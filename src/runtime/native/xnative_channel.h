@@ -37,12 +37,12 @@ XR_FUNC XrtManagedStatus xrt_channel_new(const XrtChannelTypes *, XrtValuePlan *
     int64_t capacity, uint32_t origin, XrtChannelPair *empty);
 /* Borrow the queue's actual payload plan while the endpoint is owned. */
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_plan(const XrtManagedHeader *, XrtValueKind);
-XR_FUNC const XrtValuePlan *xrt_channel_endpoint_string_plan(const XrtManagedHeader *, XrtValueKind);
+XR_FUNC const XrtValuePlan *xrt_channel_endpoint_owner_plan(const XrtManagedHeader *, bool sending);
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_i64_plan(const XrtManagedHeader *, XrtValueKind);
 XR_FUNC bool xrt_channel_endpoint_matches(const XrtManagedHeader *, XrtValueKind);
-XR_FUNC bool xrt_channel_byte_sender_owned_by(const XrtManagedHeader *, const XrtBillingOwner *);
-/* The caller has admitted the genuine String backing and keeps it live. */
-XR_FUNC XrtManagedStatus xrt_channel_try_send_string(XrtManagedHeader *sender, XrtManagedHeader *string,
+/* One counted reference crosses. A send that reports Sent has taken it over
+ * and leaves its place empty; any other outcome leaves it to the caller. */
+XR_FUNC XrtManagedStatus xrt_channel_try_send_owner(XrtManagedHeader *sender, XrtManagedHeader **owned,
     XrtChannelResult *);
 XR_FUNC XrtManagedStatus xrt_channel_close(XrtManagedHeader *endpoint);
 /* A stream is a channel fed by pump tasks (produce, merge). It takes over
@@ -82,17 +82,6 @@ XR_FUNC XrtManagedStatus xrt_channel_wait_recv(XrtManagedHeader *receiver, const
     XrtChannelWake, XrtChannelWait **empty);
 XR_FUNC XrtManagedStatus xrt_channel_wait_take(XrtChannelWait *, const XrtValuePlan *,
     void *empty, bool *ready, XrtChannelResult *);
-/* One owned byte-array receive in its active scheduler and billing domain.
- * A pending begin sets the private wake token. Finish consumes the token
- * and transfers one owner on Value. Unwinding drops the same wait token. */
-XR_FUNC XrtManagedStatus xrt_channel_array_u8_recv_begin(XrtScheduler *, XrtManagedHeader *,
-    XrtChannelI64Wait *, XrtManagedHeader **empty, XrtChannelResult *);
-XR_FUNC XrtManagedStatus xrt_channel_array_u8_recv_finish(XrtChannelI64Wait *,
-    XrtManagedHeader **empty, XrtChannelResult *);
-/* The register VM supplies its own cancellation checkpoint before this
- * step. Resume uses the already authenticated endpoint in the wait token. */
-XR_FUNC XrtChannelArrayU8Result xrt_channel_array_u8_recv_step(XrtExec *, XrtScheduler *, XrtManagedHeader *,
-    XrtChannelI64Wait *, uint32_t source);
 typedef enum XrtChannelDeadlineState {
     XRT_CHANNEL_DEADLINE_WAITING, XRT_CHANNEL_DEADLINE_DUE,
     XRT_CHANNEL_DEADLINE_BAD_CLOCK, XRT_CHANNEL_DEADLINE_CANCELLED
@@ -102,8 +91,17 @@ typedef enum XrtChannelDeadlineState {
  * one pass; completion already unlinked it, so no lock is taken. Returns
  * false, changing nothing, for any other waiter or state. */
 XR_FUNC bool xrt_channel_held_take(XrtChannelWait *, int64_t *value, bool *sending, XrtChannelResult *);
-XR_FUNC XrtChannelStringResult xrt_channel_string_begin(XrtExec *, XrtScheduler *, XrtManagedHeader *, bool sending,
-    XrtManagedHeader *, XrtChannelI64Wait *, uint32_t source);
+/* One blocking send or receive of a counted reference, without its
+ * cancellation checkpoint. A send takes the reference over whatever comes of
+ * it; a receive hands its reference to the caller. */
+XR_FUNC XrtChannelOwnerResult xrt_channel_owner_begin(XrtExec *, XrtScheduler *, XrtManagedHeader *, bool sending,
+    XrtManagedHeader *owned, XrtChannelI64Wait *, uint32_t source);
+/* A nonblocking send that empties the place of the reference it took over. */
+XR_FUNC uint32_t xrt_native_channel_send_owner(XrtExec *, XrtManagedHeader *sender, XrtManagedHeader **owned,
+    uint32_t source);
+/* A channel whose messages are the references ELEMENT describes. */
+XR_FUNC void xrt_channel_owner_new(int64_t capacity, const XrtValuePlan *element, XrtManagedHeader **sender,
+    XrtManagedHeader **receiver, uint32_t source);
 XR_FUNC bool xrt_channel_wait_finish(XrtChannelWait *, XrtChannelResult);
 XR_FUNC bool xrt_channel_wait_cancel(XrtChannelWait *);
 XR_FUNC void xrt_channel_wait_drop(XrtChannelWait *);
@@ -121,8 +119,8 @@ XR_FUNC bool xrt_channel_timed_yield(XrtScheduler *, XrtManagedHeader *endpoint,
     XrtChannelResult, XrtChannelI64Wait *empty);
 XR_FUNC XrtChannelI64Result xrt_channel_i64_timed_begin(XrtExec *, XrtScheduler *, XrtManagedHeader *endpoint, bool sending,
     int64_t value, int64_t milliseconds, XrtChannelI64Wait *empty, uint32_t source_id);
-XR_FUNC XrtChannelStringResult xrt_channel_string_timed_begin(XrtExec *, XrtScheduler *, XrtManagedHeader *endpoint,
-    bool sending, XrtManagedHeader *value, int64_t milliseconds, XrtChannelI64Wait *empty, uint32_t source_id);
+XR_FUNC XrtChannelOwnerResult xrt_channel_owner_timed_begin(XrtExec *, XrtScheduler *, XrtManagedHeader *endpoint,
+    bool sending, XrtManagedHeader *owned, int64_t milliseconds, XrtChannelI64Wait *empty, uint32_t source_id);
 /* The native begin without its cancellation checkpoint, for the register VM,
  * which decides cancellation from its own mask before each operation. */
 XR_FUNC XrtChannelI64Result xrt_channel_i64_begin(XrtExec *, XrtManagedHeader *endpoint, bool sending, int64_t value,

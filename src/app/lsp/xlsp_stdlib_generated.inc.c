@@ -21,16 +21,19 @@ static const XlspSymbolInfo g_xlsp_stdlib_coro_symbols[] = {
 
 // base64 module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_base64_symbols[] = {
-    {"encode", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>, options?: Base64EncodeOptions): string", "", NULL, 0},
-    {"decode", XLSP_SYM_FUNCTION, "fn(text: string, options?: Base64DecodeOptions) throws(Base64Error): Array<u8>", "", NULL, 0},
-    {"isValid", XLSP_SYM_FUNCTION, "fn(text: string, options?: Base64DecodeOptions): bool", "", NULL, 0},
+    {"encode", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>, options?: Base64Options): string", "", NULL, 0},
+    {"decode", XLSP_SYM_FUNCTION, "fn(text: string, options?: Base64Options) throws(Base64Error): Array<u8>", "", NULL, 0},
+    {"isValid", XLSP_SYM_FUNCTION, "fn(text: string, options?: Base64Options): bool", "", NULL, 0},
+    {"STANDARD", XLSP_SYM_CONSTANT, "Base64Options", "", NULL, 0},
+    {"STANDARD_NO_PAD", XLSP_SYM_CONSTANT, "Base64Options", "", NULL, 0},
+    {"URL_SAFE", XLSP_SYM_CONSTANT, "Base64Options", "", NULL, 0},
+    {"URL_SAFE_NO_PAD", XLSP_SYM_CONSTANT, "Base64Options", "", NULL, 0},
     {"Base64Alphabet", XLSP_SYM_CLASS, "type Base64Alphabet", "Enum type", NULL, 0},
-    {"Base64PaddingPolicy", XLSP_SYM_CLASS, "type Base64PaddingPolicy", "Enum type", NULL, 0},
+    {"Base64Padding", XLSP_SYM_CLASS, "type Base64Padding", "Enum type", NULL, 0},
     {"Base64Error", XLSP_SYM_CLASS, "type Base64Error", "Enum type", NULL, 0},
-    {"Base64EncodeOptions", XLSP_SYM_CLASS, "type Base64EncodeOptions", "Class type", NULL, 0},
-    {"Base64DecodeOptions", XLSP_SYM_CLASS, "type Base64DecodeOptions", "Class type", NULL, 0},
+    {"Base64Options", XLSP_SYM_CLASS, "type Base64Options", "Class type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_BASE64_SYMBOL_COUNT 8
+#define GEN_XLSP_STDLIB_BASE64_SYMBOL_COUNT 11
 
 // cluster module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_cluster_symbols[] = {
@@ -109,7 +112,7 @@ static const XlspSymbolInfo g_xlsp_stdlib_cluster_symbols[] = {
     {"MAX_MISSED_HEARTBEATS", XLSP_SYM_CONSTANT, "i64", "", NULL, 0},
     {"HEARTBEAT_TICK_MIN_MS", XLSP_SYM_CONSTANT, "i64", "", NULL, 0},
     {"TOMBSTONE_RETENTION_MS", XLSP_SYM_CONSTANT, "i64", "", NULL, 0},
-    {"PHI_THRESHOLD", XLSP_SYM_CONSTANT, "unknown", "", NULL, 0},
+    {"PHI_THRESHOLD", XLSP_SYM_CONSTANT, "f64", "", NULL, 0},
     {"PHI_WINDOW_SIZE", XLSP_SYM_CONSTANT, "i64", "", NULL, 0},
     {"PHI_MIN_SAMPLES", XLSP_SYM_CONSTANT, "i64", "", NULL, 0},
     {"DISCOVERY_MAGIC", XLSP_SYM_CONSTANT, "i64", "", NULL, 0},
@@ -198,12 +201,12 @@ static const XlspSymbolInfo g_xlsp_stdlib_encoding_symbols[] = {
     {"hexDecode", XLSP_SYM_FUNCTION, "fn(hex: string) throws(HexError): Array<u8>", "", NULL, 0},
     {"hexValid", XLSP_SYM_FUNCTION, "fn(hex: string): bool", "", NULL, 0},
     {"utf8Valid", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>): bool", "", NULL, 0},
-    {"utf16Encode", XLSP_SYM_FUNCTION, "fn(data: string, options?: Utf16EncodeOptions): Array<u8>", "", NULL, 0},
-    {"utf16Decode", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>, options?: Utf16DecodeOptions) throws(Utf16Error): string", "", NULL, 0},
+    {"utf16Encode", XLSP_SYM_FUNCTION, "fn(text: string, order?: ByteOrder, writeBom?: bool): Array<u8>", "", NULL, 0},
+    {"utf16Decode", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>, order?: ByteOrder, bom?: Utf16Bom) throws(Utf16Error): string", "", NULL, 0},
     {"HexError", XLSP_SYM_CLASS, "type HexError", "Enum type", NULL, 0},
+    {"ByteOrder", XLSP_SYM_CLASS, "type ByteOrder", "Enum type", NULL, 0},
+    {"Utf16Bom", XLSP_SYM_CLASS, "type Utf16Bom", "Enum type", NULL, 0},
     {"Utf16Error", XLSP_SYM_CLASS, "type Utf16Error", "Enum type", NULL, 0},
-    {"Utf16DecodeOptions", XLSP_SYM_CLASS, "type Utf16DecodeOptions", "Class type", NULL, 0},
-    {"Utf16EncodeOptions", XLSP_SYM_CLASS, "type Utf16EncodeOptions", "Class type", NULL, 0},
 };
 #define GEN_XLSP_STDLIB_ENCODING_SYMBOL_COUNT 10
 

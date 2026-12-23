@@ -13,20 +13,13 @@ static XrXirStatus source_conversion_intern(void *owner,const XrXirTypeNode *nod
 }
 static XrXirStatus source_conversion_check_bound(SourceContext *ctx,AstNode *site,XrXirType actual,
     SourceExpectedType expected,bool argument_bound,bool explicit_json_value,XrHirConversion *output,const char **reason) {
-    AstNode *root=site;
-    while(root && root->type==AST_GROUPING)root=root->as.grouping;
     const XrHirInterfaceView *view=ctx->interface_values && expected.present && actual!=expected.type?
         source_interface_value(ctx,expected.type):NULL;
-    bool moving=root && root->type==AST_MOVE_EXPR;
-    if(moving && view) {
-        if(reason)*reason="move conversion has no owned transfer recipe";
-        return XR_XIR_UNSUPPORTED;
-    }
     XrXirSourceRange range=source_query_range(ctx,site,NULL);
     XrHirConversionInput input={.origin={site?site->node_id:0,range.module,range.line,range.column,range.end_line,range.end_column},
         .actual=actual,.expected=expected.type,.has_expected=expected.present,
         .infer_result=expected.infer_result,.inferred=expected.inferred,
-        .move_expression=moving,.explicit_json_value=explicit_json_value,.interface_view=view,
+        .explicit_json_value=explicit_json_value,.interface_view=view,
         .argument_bound=argument_bound || (ctx->effect_argument && ctx->effect_argument->owner==ctx->function &&
             ctx->effect_argument->syntax==site)};
     XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);

@@ -25,47 +25,6 @@ fn xray_fixed_array_byte_slice(i: i64) -> i64 {
     return xs[i] as i64
 }
 
-fn xray_fixed_array_byte_slice_load_store(pos: i64) -> i64 {
-    var xs: [u8; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
-    var view: Slice<u8> = xs[:]
-    view.store<u16>(pos, 0x1234, Endian.LE)
-    return (view.load<u16>(pos, Endian.LE) as i64)
-}
-
-fn xray_fixed_array_byte_slice_wide_ints(pos: i64) -> i64 {
-    var xs: [u8; 32] = [
-        0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0,
-    ]
-    var view: Slice<u8> = xs[:]
-    view.store<u32>(pos, 0x01020304, Endian.BE)
-    view.store<u64>(8, 42, Endian.LE)
-    view.store<i16>(16, -2, Endian.LE)
-    view.store<i32>(18, -1234, Endian.LE)
-    view.store<i64>(24, -5, Endian.LE)
-    var a: u32 = view.load<u32>(pos, Endian.BE)
-    var b: u64 = view.load<u64>(8, Endian.LE)
-    var c: i16 = view.load<i16>(16, Endian.LE)
-    var d: i32 = view.load<i32>(18, Endian.LE)
-    var e: i64 = view.load<i64>(24, Endian.LE)
-    return (a as i64) + (b as i64) + (c as i64) + (d as i64) + (e as i64)
-}
-
-fn xray_fixed_array_byte_slice_wide_floats(pos: i64) -> f64 {
-    var xs: [u8; 16] = [
-        0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0,
-    ]
-    var view: Slice<u8> = xs[:]
-    view.store<f32>(pos, 1.5, Endian.LE)
-    view.store<f64>(8, -2.25, Endian.BE)
-    var a: f32 = view.load<f32>(pos, Endian.LE)
-    var b: f64 = view.load<f64>(8, Endian.BE)
-    return (a as f64) + b
-}
-
 fn xray_fixed_array_byte_slice_bulk() -> i64 {
     var dstBytes: [u8; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
     var srcBytes: [u8; 4] = [7, 7, 7, 7]

@@ -46,7 +46,8 @@ static void array_named_binding_receivers(void) {
     CHECK(xr_hir_body_array_accumulator(body,signature,XR_XIR_I64,NULL)==XR_XIR_OK);
     CHECK(xr_hir_body_array_accumulator(body,signature,XR_XIR_STRING,NULL)==XR_XIR_BAD_STRUCTURE);
     CHECK(xr_hir_body_callback_context(body,signature,input.collection_type,99,&shape)==XR_XIR_OK&&
-        shape.parameters[0]==XR_XIR_I64&&shape.result==XR_XIR_I64);
+        shape.parameters[0]==XR_XIR_I64&&shape.result==XR_XIR_I64&&
+        shape.modes[0]==XR_PARAM_MOVE&&shape.modes[1]==XR_PARAM_READ);
     xr_hir_body_free(body);xr_compile_resources_release(resources);CHECK(!physical_live&&!physical_bytes);
 }
 static void array_named_receivers(void) {
@@ -54,7 +55,7 @@ static void array_named_receivers(void) {
     XrCompileResources *resources=NULL;XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};
     CHECK(xr_compile_resources_new(&limits,&resources)==XR_COMPILE_RESOURCE_OK);
     XrXirCompileContext compile={.resources=resources,.limits=xr_xir_compile_default_limits()};
-    const char original[]="fn initial()->i64{return 10}\nfn addition()->fn(i64,i64)->i64{return (a,b)=>a+b}\n"
+    const char original[]="fn initial()->i64{return 10}\nfn addition()->fn(move i64,i64)->i64{return (a,b)=>a+b}\n"
         "fn main(){const xs=[1,2,3];print(xs.reduce(initial:initial(),callback:addition()));"
         "const ys=xs.map(callback:(item,index)=>item+index);print(ys[0])}\nmain()\n";
     char source[sizeof(original)];memcpy(source,original,sizeof(source));

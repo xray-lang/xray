@@ -60,8 +60,8 @@ def main():
             source.write_bytes(hierarchy + expression + b'\n')
             exercise(source, denial=b'expression cannot satisfy its declared type')
         source = work / "moving.xr"
-        source.write_bytes(hierarchy + b'fn bad(){var x=Leaf()\nvar y:Root?=move x}\n')
-        exercise(source, denial=b'move conversion has no owned transfer recipe')
+        source.write_bytes(hierarchy + b'fn wide(){var x=Leaf()\nx.n=7\nvar y:Root?=move x\nprint(y!.n)}\nwide()\n')
+        exercise(source, b"7\n")
         source = work / "interface.xr"
         source.write_bytes(b'interface Marker{bit()->i64}\nclass Leaf implements Marker{bit()->i64{return 1}}\n'
                            b'var bad:Marker?=Leaf()\n')

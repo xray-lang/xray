@@ -284,8 +284,15 @@ static bool lir_consumed_formal(const XrLirFunctionData *, uint32_t);
  * array and a map have their own, and a plain value has nothing to count. */
 static bool lir_counted_value(const XrLirModule *m, XrLirType type) {
     return xr_lir_failure_snapshot(type) || xr_lir_iterator_handle(type) || xr_lir_atomic_handle(type) ||
-        xr_lir_channel_endpoint(type) || (xr_lir_boxed_type(m, type) && xr_lir_block_owner_type(m, type)) ||
+        xr_lir_channel_endpoint(m, type) || (xr_lir_boxed_type(m, type) && xr_lir_block_owner_type(m, type)) ||
         xr_lir_cell_value_type(m, type, NULL) || xr_lir_function_owner_type(m, type);
+}
+
+/* Whether VALUE is the message of the sending end ENDPOINT. */
+static bool lir_channel_message(const XrLirModule *m, const XrLirFunctionData *f, XrLirType endpoint, uint32_t value) {
+    XrLirType message = xr_lir_channel_element(m, endpoint, true);
+    return message && f->values[value - 1].type == message && (message != XR_LIR_ARRAY ||
+        f->values[value - 1].array_element == xr_lir_channel_array_element(m, endpoint));
 }
 
 static bool lir_cfg_cell(const XrLirModule *m, XrLirType type);
@@ -364,9 +371,10 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 fields[0].type == XR_LIR_I64 && fields[1].type == XR_LIR_I1;
         }
         case XR_LIR_CHANNEL_NEW: return a == XR_LIR_I64 && xr_lir_channel_pair(m, v->type);
-        case XR_LIR_CHANNEL_RECV_OR: return a == XR_LIR_RECEIVER_I64 && b == XR_LIR_I64 && v->type == XR_LIR_I64;
-        case XR_LIR_CHANNEL_SEND: return v->type == XR_LIR_I64 &&
-            ((a == XR_LIR_SENDER_I64 && b == XR_LIR_I64) || (a == XR_LIR_SENDER_STRING && b == XR_LIR_STRING));
+        case XR_LIR_CHANNEL_RECV_OR:
+            return xr_lir_channel_scalar(b) && xr_lir_channel_element(m, a, false) == b && v->type == b;
+        case XR_LIR_CHANNEL_SEND:
+            return v->type == XR_LIR_I64 && lir_channel_message(m, f, a, v->operands[1]);
         case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
         case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_TRY_RECV: {
             bool send = v->op == XR_LIR_CHANNEL_TRY_SEND || v->op == XR_LIR_CHANNEL_SEND_TIMEOUT;
@@ -375,16 +383,12 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             const XrLirRecordField *fields = NULL;
             const XrLirSumVariant *variants = NULL;
             uint32_t count = 0, variant_count = 0;
-            XrLirType element = xr_lir_channel_element(a, send);
-            XrLirType array_element = element == XR_LIR_ARRAY ? XR_LIR_U8 : XR_LIR_TYPE_INVALID;
-            if (array_element && v->op == XR_LIR_CHANNEL_RECV &&
-                !xr_lir_task_continuation_result(f->result, f->array_result)) return false;
-            if (!element || (array_element && v->op != XR_LIR_CHANNEL_TRY_SEND &&
-                v->op != XR_LIR_CHANNEL_TRY_RECV && v->op != XR_LIR_CHANNEL_RECV) ||
-                (send && (b != element || (array_element && f->values[v->operands[1] - 1].array_element != array_element))) ||
+            XrLirType element = xr_lir_channel_element(m, a, send);
+            if (!element || (send && !lir_channel_message(m, f, a, v->operands[1])) ||
                 !xr_lir_sum_variants(m, v->type, &fields, &count, &variants, &variant_count) ||
                 variant_count != 4 || count != (send ? 0u : 1u)) return false;
-            return send || (fields[0].type == element && fields[0].array_element == array_element && variants[0].field_count == 1);
+            return send || (fields[0].type == element && fields[0].array_element == xr_lir_channel_array_element(m, a) &&
+                variants[0].field_count == 1);
         }
         case XR_LIR_SLEEP: return v->type == XR_LIR_UNIT && !v->operand_count && v->bits <= 1;
         case XR_LIR_BUFFER_ALLOC: {
@@ -426,9 +430,9 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                     (v->op == XR_LIR_BUFFER_PTR_COPY && input == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR)) &&
                 v->type == XR_LIR_UNIT && f->values[v->operands[2] - 1].type == XR_LIR_I64;
         }
-        case XR_LIR_CHANNEL_CLOSE: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_UNIT;
-        case XR_LIR_CHANNEL_CAPACITY: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_I64;
-        case XR_LIR_CHANNEL_IS_CLOSED: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_I1;
+        case XR_LIR_CHANNEL_CLOSE: return xr_lir_channel_endpoint(m, a) && v->type == XR_LIR_UNIT;
+        case XR_LIR_CHANNEL_CAPACITY: return xr_lir_channel_endpoint(m, a) && v->type == XR_LIR_I64;
+        case XR_LIR_CHANNEL_IS_CLOSED: return xr_lir_channel_endpoint(m, a) && v->type == XR_LIR_I1;
         case XR_LIR_ERROR_IS: case XR_LIR_ERROR_NARROW: {
             XrLirType target = (XrLirType)(v->bits >> 32);
             XrLirRecordIdentity identity = {0};
@@ -731,9 +735,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_ARRAY_BORROW:
             return v->type == XR_LIR_ARRAY_REF && (a == XR_LIR_ARRAY_CELL ||
                 (a == XR_LIR_STATE_REF && f->values[v->operands[0] - 1].state_reference.payload == XR_LIR_ARRAY &&
-                 f->values[v->operands[0] - 1].state_reference.mutable &&
-                 !xr_lir_internal_state_byte_sender_array(m, f->values[v->operands[0] - 1].state_reference.array_element,
-                    true)));
+                 f->values[v->operands[0] - 1].state_reference.mutable));
         case XR_LIR_ARRAY_REF_READ: return v->type == XR_LIR_ARRAY && a == XR_LIR_ARRAY_REF;
         case XR_LIR_ARRAY_REF_WRITE:
             return v->type == XR_LIR_UNIT && a == XR_LIR_ARRAY_REF && b == XR_LIR_ARRAY;
@@ -1477,7 +1479,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                 ((v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO) ||
                  (v->bits & ~(uint64_t)(XR_LIR_GO_MAY_SUSPEND | XR_LIR_GO_MAIN)))) goto invalid;
             if (actual->type == XR_LIR_I64) continue;
-            if (!mixed_parameters || xr_lir_channel_byte_array_endpoint(actual->type)) goto invalid;
+            if (!mixed_parameters) goto invalid;
             if (xr_lir_task_callable_argument(m, actual->type)) {
                 /* The function check follows the value to its constructors. */
                 XrLirCallableType signature;

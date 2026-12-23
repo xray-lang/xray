@@ -16,10 +16,3 @@ fn xray_native_size_fields(p: MutPtr<u8>) -> isize {
             })
     }
 }
-
-fn xray_native_size_unaligned(p: MutPtr<u8>) -> usize {
-    unsafe {
-        mem.store<usize>(p, 1, 91, Endian.LE)
-        return mem.load<usize>(p, 1, Endian.LE)
-    }
-}

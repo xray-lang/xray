@@ -1,7 +1,7 @@
-fn probe_endian_ordinal(flag: i64) -> i64 {
-    var e = Endian.LE
+fn probe_send_result_ordinal(flag: i64) -> i64 {
+    var e = SendResult.Sent
     if (flag != 0) {
-        e = Endian.BE
+        e = SendResult.Closed
     }
     return e.ordinal
 }

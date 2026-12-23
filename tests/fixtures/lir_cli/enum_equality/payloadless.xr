@@ -1,10 +1,10 @@
-fn choose(index: i64) -> Endian {
-    if (index == 0) { return Endian.Native }
-    if (index == 1) { return Endian.LE }
-    return Endian.BE
+fn choose(index: i64) -> Ordering {
+    if (index == 0) { return Ordering.Relaxed }
+    if (index == 1) { return Ordering.Acquire }
+    return Ordering.Release
 }
 
-fn compare(left: Endian, right: Endian) {
+fn compare(left: Ordering, right: Ordering) {
     print(left == right)
     print(left != right)
 }
@@ -14,7 +14,7 @@ fn exercise() {
     while (index < 3) {
         compare(choose(index), choose(2 - index))
         compare(choose(index), choose(index))
-        if (choose(index) == Endian.BE) { print(37) } else { print(73) }
+        if (choose(index) == Ordering.Release) { print(37) } else { print(73) }
         index = index + 1
     }
 }

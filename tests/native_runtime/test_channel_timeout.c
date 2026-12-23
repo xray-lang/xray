@@ -297,13 +297,13 @@ static void string_clock_failure(Fixture *f) {
             "xray: host clock monotonic read failed at timer.xr:1:1\n")) continue;
         XrtChannelI64Wait wait = {0};
         f->now = rewind ? good : 0;
-        (void)xrt_native_channel_string_recv_timeout_begin_status(pair.receiver, 9, &wait, 1);
+        (void)xrt_native_channel_owner_recv_timeout_begin_status(pair.receiver, 9, &wait, 1);
         CHECK(xrt_exec_current()->status == XRT_STATUS_OK && wait.ready);
         if (rewind) f->now -= MS;
         XrtTaskResult ready = {0};
         OK(xrt_sched_await(f->scheduler, wait.ready, &ready));
         CHECK(!xrt_native_task_result_status(ready, 1));
-        (void)xrt_native_channel_string_timed_finish_status(&wait, 1);
+        (void)xrt_native_channel_owner_timed_finish_status(&wait, 1);
         CHECK(false);
     }
     f->now = good;

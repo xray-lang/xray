@@ -1,0 +1,23 @@
+class Destination {
+    notifications: Sender<Array<u8>>
+    init(sender: Sender<Array<u8>>) {
+        this.notifications = sender
+    }
+}
+
+fn exercise() {
+    const (first, inbox) = Channel<Array<u8>>(1)
+    const (second, other) = Channel<Array<u8>>(1)
+    var values = [Destination(first)]
+    const message: Array<u8> = [17]
+    values[0].notifications.send(message)
+    match (inbox.recv()) {
+        Recv.Value { value } => print("${value[0] as i64} ${len(message) == 1}"),
+        _                    => assert(false),
+    }
+    values[0] = Destination(second)
+    print(other.isClosed())
+    first.close()
+    print(inbox.isClosed())
+}
+exercise()

@@ -161,8 +161,6 @@ XR_FUNC XrXirStatus xr_hir_conversion_check(const XrHirConversionContext *contex
                 if(status!=XR_XIR_OK)return conversion_failure(reason,status,"E0352: expression type is not exactly an admitted data-union member");
                 node.kind=XR_HIR_CONVERSION_DATA_UNION;
             } else if(xr_xir_class_is_subtype(context->types,input->actual,expected)) {
-                if(input->move_expression)
-                    return conversion_failure(reason,XR_XIR_UNSUPPORTED,"move conversion has no owned transfer recipe");
                 node.kind=XR_HIR_CONVERSION_COPY;node.declared_bound=expected;
             } else if(xr_xir_type_is_nullable(context->types,expected)) {
                 node.kind=XR_HIR_CONVERSION_NULLABLE;
@@ -172,8 +170,6 @@ XR_FUNC XrXirStatus xr_hir_conversion_check(const XrHirConversionContext *contex
                      * Never recurse into a second contextual conversion. */
                     if(!xr_xir_class_is_subtype(context->types,input->actual,element))
                         return conversion_failure(reason,XR_XIR_BAD_TYPE,"expression cannot satisfy its declared type");
-                    if(input->move_expression)
-                        return conversion_failure(reason,XR_XIR_UNSUPPORTED,"move conversion has no owned transfer recipe");
                     node.declared_bound=element;
                 } else if(!input->inferred) {
                     status=conversion_contains(context->types,input->actual,context->control,0,&node.copy_nullable_element,reason);

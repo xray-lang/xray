@@ -1,7 +1,7 @@
-enum Other { Native, LE, BE }
+enum Other { Relaxed, Acquire, Release, AcquireRelease, SeqCst }
 
-fn compare(left: Endian, right: Other) -> bool {
+fn compare(left: Ordering, right: Other) -> bool {
     return left == right
 }
 
-print(compare(Endian.LE, Other.LE))
+print(compare(Ordering.Acquire, Other.Acquire))

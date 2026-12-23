@@ -1,6 +1,6 @@
 schema = 1
 module = "base64"
-contract_revision = 2
+contract_revision = 3
 legacy_commit = "e50953853746185e1f2e8e2d6371898166c6a42a"
 legacy_oracle = "executable"
 legacy_cases_manifest = "tests/stdlib/contracts/base64/legacy_expected.jsonl"
@@ -16,8 +16,10 @@ legacy_public_surface = [
 intentional_semantic_changes = [
   "public encode accepts Slice<u8>",
   "decode returns Array<u8> and throws Base64Error on invalid input",
-  "URL-safe and padding policy are explicit options",
-  "encodeBytes/decodeToBytes/encodeUrl/decodeUrl aliases are removed"
+  "one Base64Options value selects the alphabet and the padding of both directions, and four presets name the common combinations",
+  "encodeBytes/decodeToBytes/encodeUrl/decodeUrl aliases are removed",
+  "decode reports the first foreign or misplaced symbol by position, then the length, the padding count and the unused bits",
+  "InvalidLength carries the length of the whole text, padding included"
 ]
 known_legacy_bugs = ["legacy decoder accepted non-canonical trailing bits"]
 equivalence = ["value", "error", "effect", "complexity"]

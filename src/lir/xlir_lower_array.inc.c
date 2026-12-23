@@ -282,7 +282,7 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
         XrLirType type = lower_value_type(f, args[0]);
         /* An element without a mutator through a borrowed slot is written in
          * a local binding whose Array then replaces the slot. */
-        if (type == XR_LIR_STATE_REF && mutation && !xr_lir_internal_local_channel_type(c->module, element) &&
+        if (type == XR_LIR_STATE_REF && mutation &&
             xr_lir_array_mutator(c->module, element, XR_LIR_ARRAY_REF, operation, &intrinsic) == XR_LIR_UNSUPPORTED &&
             xr_lir_array_mutator(c->module, element, XR_LIR_ARRAY_CELL, operation, &intrinsic) == XR_LIR_OK)
             state = args[0];

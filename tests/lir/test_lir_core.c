@@ -724,8 +724,14 @@ static void cancelled_wait_runs_its_cleanup(bool sleep) {
         OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_STRING_LITERAL, .type=string,
             .bits=literal.id}, &text));
         if (sleep) OK(xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op=XR_LIR_SLEEP, .bits=1, .type=XR_LIR_UNIT}));
-        else OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_CHANNEL_SEND, .type=XR_LIR_I64,
-            .operands=args, .operand_count=2}, &sent));
+        else {
+            /* The send takes the message, also when it ends cancelled. */
+            OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_STRING_RETAIN, .type=string,
+                .operands=&args[1], .operand_count=1}, &sent));
+            args[1] = sent;
+            OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_CHANNEL_SEND, .type=XR_LIR_I64,
+                .operands=args, .operand_count=2}, &sent));
+        }
         OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_FAIL_STATUS, .type=XR_LIR_U8}, &status));
         OK(xr_lir_set_terminator(m, entry, &(XrLirInstruction){.op=XR_LIR_FAIL_BR, .type=XR_LIR_UNIT,
             .operands=&status, .operand_count=1, .edges={{normal, &text, 1}, {landing, &text, 1}}, .edge_count=2}));

@@ -53,7 +53,7 @@ typedef struct XrHirInterfaceView {
 typedef struct XrHirConversionInput {
     XrHirConversionOrigin origin;
     XrXirType actual,expected;
-    bool has_expected,infer_result,inferred,argument_bound,move_expression;
+    bool has_expected,infer_result,inferred,argument_bound;
     /* Only an authenticated prelude JSON.value call may select a container. */
     bool explicit_json_value;
     /* Borrowed only during checking. Never infer this authority from an enum shape. */

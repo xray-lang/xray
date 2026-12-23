@@ -16,14 +16,12 @@ basic/array_data_ptr_unchecked	stale-source	Array member has no admitted value-o
 basic/atomic_aot_bridge	compiler-gap	task scope with an observed child or additional body operation is not supported by LIR lowering yet
 basic/builtin_methods	stale-source	String bytes cannot borrow a temporary receiver
 basic/builtin_runtime_string_split	stale-source	E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `prelude.String
-basic/byte_array_intrinsics	stale-source	indirect call has no generic declaration parameters
 basic/byte_array_tuple_stringbuilder	stale-source	integer literal is outside its contextual type
 basic/byte_array_write_cursor_shared_unchecked	stale-source	member receiver is not a nominal value
 basic/byte_array_write_cursor_unchecked	stale-source	member receiver is not a nominal value
 basic/byte_slice_common_prefix_safe	stale-source	member receiver is not a nominal value
 basic/byte_slice_fill_owner	stale-source	member receiver is not a nominal value
 basic/byte_slice_get_unchecked	stale-source	member receiver is not a nominal value
-basic/byte_slice_load_le	stale-source	ref parameter storage does not support a borrowed slice
 basic/byte_slice_mutation_owner	stale-source	indexed view assignment requires an admitted MutSlice
 basic/class_map_fields	compiler-gap	record field has no canonical physical carrier is not supported by LIR lowering yet
 basic/class_methods	compiler-gap	CLASS_METHOD_REF is not supported by LIR lowering yet
@@ -55,7 +53,6 @@ basic/map_float_typed_storage	compiler-gap	module slot payload type is not suppo
 basic/map_i64_typed_storage	compiler-gap	module slot payload type is not supported by LIR lowering yet
 basic/map_set_readonly_static_table	compiler-gap	module slot payload type is not supported by LIR lowering yet
 basic/map_subwidth_typed_storage	compiler-gap	module slot payload type is not supported by LIR lowering yet
-basic/mem_load_unaligned	stale-source	member receiver is not a nominal value
 basic/net_udp_multicast_bind	stale-source	E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `net.NetError`)
 basic/numeric_neg_owner	stale-source	integer operation requires its exact ordinary declaration
 basic/pod_slice_owner	stale-source	member receiver is not a nominal value

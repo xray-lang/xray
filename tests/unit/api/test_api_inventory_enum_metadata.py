@@ -71,6 +71,24 @@ export enum Envelope {
             [(entry["name"], entry["signature"]) for entry in items],
         )
 
+    def test_struct_fields_and_constants_keep_their_defaults_and_types(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            module = root / "stdlib/sample"
+            module.mkdir(parents=True)
+            (module / "sample.xr").write_text(
+                """export struct Options {
+    level: i64 = 3
+    name: string
+}
+export const FAST = Options{ level: 1, name: "fast" }
+""", encoding="utf-8")
+            items = api_inventory.collect_pure_stdlib(root)
+        self.assertEqual(
+            {"Options": "Options", "level": ": i64 = 3", "name": ": string", "FAST": ": Options"},
+            {entry["name"]: entry["signature"] for entry in items},
+        )
+
     def test_inventory_uses_surviving_source_declarations(self) -> None:
         inventory = api_inventory.build_inventory(ROOT)
         self.assertFalse(inventory["execution_authority"])

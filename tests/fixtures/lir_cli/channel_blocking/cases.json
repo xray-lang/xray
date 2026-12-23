@@ -44,7 +44,7 @@
     "stdout": "byte receive cleanup\n",
     "stderr": ""
   },
-  "byte_array_receive_result_refused": {"lowering_error": ":2:5: byte-array receive with an unsupported continuation result is not supported by LIR lowering yet"},
+  "byte_array_receive_result": {"exit": 0, "stdout": "2 255\n2 255\nclosed\n", "stderr": ""},
   "receiver_iteration": {"exit": 0, "stdout": "receiver\nkeep-17\nafter-17\n17\ndrained\n", "stderr": ""},
   "receiver_iteration_first": {"exit": 0, "stdout": "4\n5\n", "stderr": ""},
   "receiver_iteration_keyvalue": {"source_error": ":2:5: error: Receiver for-in binds its single received value"},

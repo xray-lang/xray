@@ -46,9 +46,10 @@ XR_FUNC XrtManagedStatus xrt_native_values_prepare_shared_billing(XrtValueRoot *
 XR_FUNC bool xrt_native_values_live_counters(const XrtValueRoot *, XrtManagedLiveValues *);
 /* Borrow the same pair of descriptors for native and bytecode operations in this root. */
 XR_FUNC XrtManagedStatus xrt_native_values_channel_i64(XrtValueRoot *, const XrtChannelTypes **, XrtValuePlan **);
-/* Prepare both endpoints atomically. Only the runtime entry reports physical failure. */
-XR_FUNC XrtManagedStatus xrt_native_values_channel_new(XrtValueRoot *, XrtValueKind, int64_t capacity,
-    uint32_t source, XrtManagedHeader **sender, XrtManagedHeader **receiver);
+/* Prepare both endpoints atomically: a channel of ELEMENT messages, or of the
+ * builtin kind without one. Only the runtime entry reports physical failure. */
+XR_FUNC XrtManagedStatus xrt_native_values_channel_new(XrtValueRoot *, XrtValueKind, const XrtValuePlan *element,
+    int64_t capacity, uint32_t source, XrtManagedHeader **sender, XrtManagedHeader **receiver);
 /* The execution has already created any frame presented for publication. */
 XR_FUNC XrtManagedRoot *xrt_native_values_existing_root(const XrtValueRoot *);
 /* Borrow the one cold setup owned by this execution context. All values keep

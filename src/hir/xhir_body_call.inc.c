@@ -33,17 +33,19 @@ static XrXirStatus body_native_callback_contract(XrHirBody *body,const XrHirSign
         if(member->operation!=XR_NATIVE_OPERATION_HASH_FOR_EACH||input->count!=1)return XR_XIR_BAD_STRUCTURE;
         const XrXirTypeNode *type=xr_xir_type_node(body->types,input->collection_type);
         uint32_t arity=owner==XR_NATIVE_DECLARATION_MAP?2u:1u;
-        *output=(XrHirNativeCallbackShape){{type->element,type->result},XR_XIR_UNIT,XR_XIR_NEVER,arity,arity,true};
+        *output=(XrHirNativeCallbackShape){{type->element,type->result},XR_XIR_UNIT,XR_XIR_NEVER,
+            {XR_PARAM_READ,XR_PARAM_READ},arity,arity,true};
         return XR_XIR_OK;
     }
     XrXirType element=xr_xir_array_element(body->types,input->collection_type);
-    XrHirNativeCallbackShape shape={{element,XR_XIR_I64},XR_XIR_BOOL,XR_XIR_NEVER,1,1,true};
+    XrHirNativeCallbackShape shape={{element,XR_XIR_I64},XR_XIR_BOOL,XR_XIR_NEVER,{XR_PARAM_READ,XR_PARAM_READ},1,1,true};
     switch(member->operation) {
     case XR_NATIVE_OPERATION_ARRAY_MAP:shape.has_result=false;shape.maximum=2;break;
     case XR_NATIVE_OPERATION_ARRAY_FILTER:shape.maximum=2;break;
     case XR_NATIVE_OPERATION_ARRAY_FOR_EACH:shape.result=XR_XIR_UNIT;shape.maximum=2;break;
     case XR_NATIVE_OPERATION_ARRAY_REDUCE:
-        shape=(XrHirNativeCallbackShape){{input->accumulator,element},input->accumulator,XR_XIR_NEVER,2,2,true};break;
+        shape=(XrHirNativeCallbackShape){{input->accumulator,element},input->accumulator,XR_XIR_NEVER,
+            {XR_PARAM_MOVE,XR_PARAM_READ},2,2,true};break;
     case XR_NATIVE_OPERATION_ARRAY_FIND:case XR_NATIVE_OPERATION_ARRAY_FIND_INDEX:
     case XR_NATIVE_OPERATION_ARRAY_EVERY:case XR_NATIVE_OPERATION_ARRAY_SOME:break;
     default:return XR_XIR_BAD_STRUCTURE;
@@ -216,9 +218,12 @@ static XrXirStatus body_native_callback(const XrHirBody *body,const HirBodySigna
     }
     for(uint32_t p=0;p<actual->parameter_count;++p) {
         XrXirStatus status=body_poll(control);if(status!=XR_XIR_OK)return status;
-        if(actual->parameters[p].type!=shape.parameters[p]||actual->parameters[p].mode!=XR_PARAM_READ) {
+        if(actual->parameters[p].type!=shape.parameters[p]||(XrParamMode)actual->parameters[p].mode!=shape.modes[p]) {
             if (reason)
-                *reason = "collection callback parameter type differs from the element";
+                *reason = actual->parameters[p].type!=shape.parameters[p] ?
+                    "collection callback parameter type differs from the element" :
+                    shape.modes[p]==XR_PARAM_MOVE ? "reduce hands its accumulator over: declare the first parameter as 'move'" :
+                    "collection callback reads this argument: declare its parameter without a mode";
             return XR_XIR_BAD_TYPE;
         }
     }

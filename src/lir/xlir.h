@@ -82,7 +82,6 @@ enum XrLirBuiltinType {
     XR_LIR_MAP_STRING_BOOL,
     XR_LIR_MAP_STRING_F64,
     XR_LIR_ITERATOR_RUNE,
-    XR_LIR_SENDER_ARRAY_U8, XR_LIR_RECEIVER_ARRAY_U8,
     XR_LIR_TASK_BYTES, /* A Task whose result is a nullable byte Array. */
     XR_LIR_TASK_BOOL,
     XR_LIR_TASK_AGGREGATE,
@@ -137,26 +136,6 @@ static inline XrLirType xr_lir_task_payload(XrLirType task) {
  * trailing State capability is injected by dispatch, outside the user span. */
 static inline uint32_t xr_lir_worker_arguments(uint32_t count, const XrLirType *types) {
     return count - (count && types && types[count - 1] == XR_LIR_STATE);
-}
-
-/* XR_LIR_ARRAY denotes the admitted Array<u8> payload. The operation also
- * verifies the Array operand or result field's exact element. */
-static inline XrLirType xr_lir_channel_element(XrLirType type, bool sending) {
-    const XrLirType integer_endpoint = sending ? XR_LIR_SENDER_I64 : XR_LIR_RECEIVER_I64;
-    const XrLirType string_endpoint = sending ? XR_LIR_SENDER_STRING : XR_LIR_RECEIVER_STRING;
-    const XrLirType byte_array_endpoint = sending ? XR_LIR_SENDER_ARRAY_U8 : XR_LIR_RECEIVER_ARRAY_U8;
-    if (type == integer_endpoint) return XR_LIR_I64;
-    if (type == string_endpoint) return XR_LIR_STRING;
-    if (type == byte_array_endpoint) return XR_LIR_ARRAY;
-    return XR_LIR_TYPE_INVALID;
-}
-
-static inline bool xr_lir_channel_endpoint(XrLirType type) {
-    return xr_lir_channel_element(type, true) || xr_lir_channel_element(type, false);
-}
-
-static inline bool xr_lir_channel_byte_array_endpoint(XrLirType type) {
-    return xr_lir_channel_element(type, true) == XR_LIR_ARRAY || xr_lir_channel_element(type, false) == XR_LIR_ARRAY;
 }
 
 /* An owned payload with no identity and no finalizer: Strings, String-keyed

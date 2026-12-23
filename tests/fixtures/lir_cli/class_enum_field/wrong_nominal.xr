@@ -1,10 +1,10 @@
-enum Other { Native, LE, BE }
+enum Other { InvalidSyntax, OutOfRange }
 final class State {
-    order: Endian
-    init() { this.order = Endian.LE }
+    order: NumberParseError
+    init() { this.order = NumberParseError.InvalidSyntax }
 }
 fn probe() {
     var state = State()
-    state.order = Other.BE
+    state.order = Other.OutOfRange
 }
 probe()

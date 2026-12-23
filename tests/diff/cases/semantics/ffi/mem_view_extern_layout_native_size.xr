@@ -14,20 +14,17 @@ extern "C" {
 
 fn main() {
     var raw = unsafe { malloc(mem.sizeOf<NativeSizeHeader>() as usize) }
-    var headers = unsafe { mem.slice<NativeSizeHeader>(raw, 1, raw) }
-
     unsafe {
-        mem.store<u64>(raw, mem.offsetOf<NativeSizeHeader>("length"), 37, Endian.Native)
-        mem.store<i64>(raw, mem.offsetOf<NativeSizeHeader>("delta"), -37, Endian.Native)
-    }
-    print(headers[0].length)
-    print(headers[0].delta)
-
-    unsafe {
-        mem.store<u64>(raw, mem.offsetOf<NativeSizeHeader>("length"), 91, Endian.Native)
-        mem.store<i64>(raw, mem.offsetOf<NativeSizeHeader>("delta"), -91, Endian.Native)
-        print(mem.load<u64>(raw, mem.offsetOf<NativeSizeHeader>("length"), Endian.Native))
-        print(mem.load<i64>(raw, mem.offsetOf<NativeSizeHeader>("delta"), Endian.Native))
+        mem.withSliceMut<NativeSizeHeader>(raw, 1, ref raw, fn(headers: ref Slice<NativeSizeHeader>) {
+            headers[0].length = 37
+            headers[0].delta = -37
+            print(headers[0].length)
+            print(headers[0].delta)
+            headers[0].length = 91
+            headers[0].delta = -91
+            print(headers[0].length)
+            print(headers[0].delta)
+        })
         free(raw)
     }
 }

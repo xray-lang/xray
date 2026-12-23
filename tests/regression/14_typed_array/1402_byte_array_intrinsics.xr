@@ -1,4 +1,5 @@
 /* Array<byte> intrinsic and capacity tests. */
+// overflow-checks: off
 
 @test
 fn test_byte_array_intrinsics_and_capacity() {
@@ -13,10 +14,6 @@ fn test_byte_array_intrinsics_and_capacity() {
     b[7] = 8
 
     var view: Slice<u8> = b[:]
-    var word32: u32 = view.load<u32>(0, Endian.LE)
-    var word64: u64 = view.load<u64>(0, Endian.LE)
-    expectEqual((word32 as i64), 67305985)
-    expectEqual((word64 as i64), 578437695752307201)
 
     var dst: Array<u8> = Array.withCapacity(6)
     expectEqual(len(dst), 0)
@@ -51,7 +48,7 @@ fn test_byte_array_intrinsics_and_capacity() {
     expectEqual(fill[1], 255)
     expectEqual(fill[3], 255)
     expectEqual(fill[4], 1)
-    fill.fill(7, -3, -1)
+    fill.fill(7, 3, 5)
     expectEqual(fill[2], 255)
     expectEqual(fill[3], 7)
     expectEqual(fill[4], 7)

@@ -1,64 +1,37 @@
 // 1180_base64_basic.xr - Base64 module Slice<byte>/Array<byte> API tests
 
 import base64
-import {
-    Base64Alphabet,
-    Base64DecodeOptions,
-    Base64EncodeOptions,
-    Base64Error,
-    Base64PaddingPolicy
-} from base64
+import { Base64Alphabet, Base64Error, Base64Options, Base64Padding } from base64
 
-fn encodeText(data: string, options: Base64EncodeOptions = Base64EncodeOptions()) -> string {
+const OPTIONAL_PADDING = Base64Options{ padding: Base64Padding.Optional }
+
+fn encodeText(data: string, options: Base64Options = Base64Options{}) -> string {
     var view: Slice<u8> = data.bytes()
     return base64.encode(view, options)
 }
 
-fn decodeText(data: string, options: Base64DecodeOptions = Base64DecodeOptions()) -> string {
+fn decodeText(data: string, options: Base64Options = Base64Options{}) throws(Base64Error | Utf8Error) -> string {
     var decoded = base64.decode(data, options)
-    return string.fromUtf8(decoded[:])!
+    return string.fromUtf8(decoded[:])
 }
 
-fn decodeFails(data: string, options: Base64DecodeOptions = Base64DecodeOptions()) -> bool {
+// The error of a rejected text with its position, or the length of the decoded bytes.
+fn outcome(text: string, options: Base64Options = Base64Options{}) -> string {
     try {
-        var decoded = base64.decode(data, options)
-        return len(decoded) < 0
+        var decoded = base64.decode(text, options)
+        return "ok ${len(decoded)}"
     } catch (e: Base64Error) {
-        return true
+        return match (e) {
+            Base64Error.InvalidLength { length } => "length ${length}",
+            Base64Error.InvalidByte { byteOffset: offset, value } => "byte ${offset} ${value}",
+            Base64Error.InvalidPadding { byteOffset: offset } => "padding ${offset}",
+            Base64Error.NonCanonicalTrailingBits { byteOffset: offset } => "trailing ${offset}",
+        }
     }
 }
 
-fn urlEncodeOptions() -> Base64EncodeOptions {
-    var options = Base64EncodeOptions()
-    options.alphabet = Base64Alphabet.UrlSafe
-    options.padding = false
-    return options
-}
-
-fn urlDecodeOptions() -> Base64DecodeOptions {
-    var options = Base64DecodeOptions()
-    options.alphabet = Base64Alphabet.UrlSafe
-    options.padding = Base64PaddingPolicy.Forbidden
-    return options
-}
-
-fn optionalDecodeOptions() -> Base64DecodeOptions {
-    var options = Base64DecodeOptions()
-    options.padding = Base64PaddingPolicy.Optional
-    return options
-}
-
-fn forbiddenDecodeOptions() -> Base64DecodeOptions {
-    var options = Base64DecodeOptions()
-    options.padding = Base64PaddingPolicy.Forbidden
-    return options
-}
-
-fn standardForbiddenDecodeOptions() -> Base64DecodeOptions {
-    var options = Base64DecodeOptions()
-    options.alphabet = Base64Alphabet.Standard
-    options.padding = Base64PaddingPolicy.Forbidden
-    return options
+fn decodeFails(data: string, options: Base64Options = Base64Options{}) -> bool {
+    return !outcome(data, options).startsWith("ok ")
 }
 
 // ===== encode / decode =====
@@ -70,13 +43,13 @@ fn test_encode_basic() {
 }
 
 @test
-fn test_decode_basic() {
+fn test_decode_basic() throws(Base64Error | Utf8Error) {
     var result = decodeText("SGVsbG8sIFdvcmxkIQ==")
     expectEqual(result, "Hello, World!")
 }
 
 @test
-fn test_roundtrip() {
+fn test_roundtrip() throws(Base64Error | Utf8Error) {
     var original = "xray language test 123!@#"
     var encoded = encodeText(original)
     var decoded = decodeText(encoded)
@@ -90,7 +63,7 @@ fn test_encode_empty() {
 }
 
 @test
-fn test_decode_empty() {
+fn test_decode_empty() throws(Base64Error | Utf8Error) {
     var result = decodeText("")
     expectEqual(result, "")
 }
@@ -114,7 +87,7 @@ fn test_encode_three_chars() {
 }
 
 @test
-fn test_encode_chinese() {
+fn test_encode_chinese() throws(Base64Error | Utf8Error) {
     var original = "你好世界"
     var encoded = encodeText(original)
     var decoded = decodeText(encoded)
@@ -130,7 +103,7 @@ fn test_encode_url_basic() {
     raw[1] = 255
     expectEqual(base64.encode(raw[:]), "+/8=")
 
-    var encoded = base64.encode(raw[:], urlEncodeOptions())
+    var encoded = base64.encode(raw[:], base64.URL_SAFE_NO_PAD)
     expectEqual(encoded, "-_8")
     expectEqual(encoded.contains("+"), false)
     expectEqual(encoded.contains("/"), false)
@@ -138,17 +111,17 @@ fn test_encode_url_basic() {
 }
 
 @test
-fn test_decode_url_roundtrip() {
+fn test_decode_url_roundtrip() throws(Base64Error | Utf8Error) {
     var original = "test data with special chars: +/="
-    var encoded = encodeText(original, urlEncodeOptions())
-    var decoded = decodeText(encoded, urlDecodeOptions())
+    var encoded = encodeText(original, base64.URL_SAFE_NO_PAD)
+    var decoded = decodeText(encoded, base64.URL_SAFE_NO_PAD)
     expectEqual(decoded, original)
 }
 
 @test
 fn test_url_alphabet_is_explicit() {
-    expectEqual(base64.isValid("SGVsbG8_", standardForbiddenDecodeOptions()), false)
-    expectEqual(base64.isValid("SGVsbG8_", urlDecodeOptions()), true)
+    expectEqual(base64.isValid("SGVsbG8_", base64.STANDARD_NO_PAD), false)
+    expectEqual(base64.isValid("SGVsbG8_", base64.URL_SAFE_NO_PAD), true)
 }
 
 // ===== isValid =====
@@ -205,17 +178,17 @@ fn test_required_padding_rejects_missing_padding() {
 }
 
 @test
-fn test_optional_padding_accepts_missing_padding() {
-    expectEqual(base64.isValid("QQ", optionalDecodeOptions()), true)
-    expectEqual(base64.isValid("QUI", optionalDecodeOptions()), true)
-    expectEqual(decodeText("QQ", optionalDecodeOptions()), "A")
-    expectEqual(decodeText("QUI", optionalDecodeOptions()), "AB")
+fn test_optional_padding_accepts_missing_padding() throws(Base64Error | Utf8Error) {
+    expectEqual(base64.isValid("QQ", OPTIONAL_PADDING), true)
+    expectEqual(base64.isValid("QUI", OPTIONAL_PADDING), true)
+    expectEqual(decodeText("QQ", OPTIONAL_PADDING), "A")
+    expectEqual(decodeText("QUI", OPTIONAL_PADDING), "AB")
 }
 
 @test
 fn test_forbidden_padding_rejects_padding() {
-    expectEqual(base64.isValid("QQ", forbiddenDecodeOptions()), true)
-    expectEqual(base64.isValid("QQ==", forbiddenDecodeOptions()), false)
+    expectEqual(base64.isValid("QQ", base64.STANDARD_NO_PAD), true)
+    expectEqual(base64.isValid("QQ==", base64.STANDARD_NO_PAD), false)
 }
 
 // ===== raw bytes =====
@@ -231,8 +204,8 @@ fn test_encode_bytes_basic() {
 }
 
 @test
-fn test_decode_to_bytes_basic() {
-    var bytes = base64.decode("SGVs", optionalDecodeOptions())
+fn test_decode_to_bytes_basic() throws(Base64Error) {
+    var bytes = base64.decode("SGVs", OPTIONAL_PADDING)
     expectEqual(len(bytes), 3)
     expectEqual(bytes[0], 72)
     expectEqual(bytes[1], 101)
@@ -240,7 +213,7 @@ fn test_decode_to_bytes_basic() {
 }
 
 @test
-fn test_byte_array_roundtrip() {
+fn test_byte_array_roundtrip() throws(Base64Error) {
     var original = Array<u8>(5)
     original[0] = 0
     original[1] = 127
@@ -272,7 +245,7 @@ fn test_encode_bytes_empty() {
 // ===== Edge cases =====
 
 @test
-fn test_long_string() {
+fn test_long_string() throws(Base64Error | Utf8Error) {
     var original = "a"
     var long = ""
     for (var i = 0; i < 1000; i++) {
@@ -284,7 +257,7 @@ fn test_long_string() {
 }
 
 @test
-fn test_binary_like_content() {
+fn test_binary_like_content() throws(Base64Error | Utf8Error) {
     var original = "\t\n\r special chars"
     var encoded = encodeText(original)
     var decoded = decodeText(encoded)
@@ -292,9 +265,143 @@ fn test_binary_like_content() {
 }
 
 @test
-fn test_no_padding_decode() {
+fn test_no_padding_decode() throws(Base64Error) {
     var withPad = base64.decode("QQ==")
-    var withoutPad = base64.decode("QQ", optionalDecodeOptions())
+    var withoutPad = base64.decode("QQ", OPTIONAL_PADDING)
     expectEqual(len(withPad), len(withoutPad))
     expectEqual(withPad[0], withoutPad[0])
+}
+
+// ===== Presets =====
+
+fn presetRoundtrip(options: Base64Options) throws(Base64Error | TestFailure) {
+    for (var length = 0; length <= 9; length++) {
+        var data = Array<u8>(length)
+        for (var i = 0; i < length; i++) { data[i] = (251 + 17 * i & 255) as u8 }
+        const text = base64.encode(data[:], options)
+        expect(base64.isValid(text, options))
+        var decoded = base64.decode(text, options)
+        expectEqual(len(decoded), length)
+        for (var i = 0; i < length; i++) { expectEqual(decoded[i], data[i]) }
+    }
+}
+
+@test
+fn test_presets_decode_what_they_encode() throws(Base64Error) {
+    presetRoundtrip(base64.STANDARD)
+    presetRoundtrip(base64.STANDARD_NO_PAD)
+    presetRoundtrip(base64.URL_SAFE)
+    presetRoundtrip(base64.URL_SAFE_NO_PAD)
+}
+
+// RFC 4648 section 10, plus two bytes that need the symbols of 62 and 63.
+@test
+fn test_presets_rfc4648_vectors() {
+    const plain = ["", "f", "fo", "foo", "foob", "fooba", "foobar"]
+    const padded = ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg==", "Zm9vYmE=", "Zm9vYmFy"]
+    const bare = ["", "Zg", "Zm8", "Zm9v", "Zm9vYg", "Zm9vYmE", "Zm9vYmFy"]
+    for (var i = 0; i < len(plain); i++) {
+        expectEqual(encodeText(plain[i], base64.STANDARD), padded[i])
+        expectEqual(encodeText(plain[i], base64.URL_SAFE), padded[i])
+        expectEqual(encodeText(plain[i], base64.STANDARD_NO_PAD), bare[i])
+        expectEqual(encodeText(plain[i], base64.URL_SAFE_NO_PAD), bare[i])
+    }
+    var high: Array<u8> = [251, 255]
+    expectEqual(base64.encode(high[:], base64.STANDARD), "+/8=")
+    expectEqual(base64.encode(high[:], base64.STANDARD_NO_PAD), "+/8")
+    expectEqual(base64.encode(high[:], base64.URL_SAFE), "-_8=")
+    expectEqual(base64.encode(high[:], base64.URL_SAFE_NO_PAD), "-_8")
+}
+
+@test
+fn test_changing_a_copy_leaves_the_preset() {
+    var options = base64.URL_SAFE
+    options.padding = Base64Padding.Forbidden
+    var high: Array<u8> = [251, 255]
+    expectEqual(base64.encode(high[:], options), "-_8")
+    expectEqual(base64.encode(high[:], base64.URL_SAFE), "-_8=")
+}
+
+@test
+fn test_optional_padding_encodes_like_required() {
+    var data: Array<u8> = [251, 255, 7, 9]
+    for (var length = 0; length <= 4; length++) {
+        const plain = base64.encode(data[0:length])
+        expectEqual(base64.encode(data[0:length], OPTIONAL_PADDING), plain)
+        expectEqual(base64.encode(data[0:length], Base64Options{
+            alphabet: Base64Alphabet.Standard, padding: Base64Padding.Required }), plain)
+    }
+}
+
+// The alphabets agree on every symbol except those of 62 and 63, in whole quads and
+// in both tail lengths. Each ASCII byte takes each position in turn.
+@test
+fn test_alphabets_differ_only_in_two_symbols() {
+    for (var c = 0; c < 128; c++) {
+        const symbol = string(rune(c))
+        for (text in [symbol + "AAA", "A" + symbol + "AA", "AA" + symbol + "A", "AAA" + symbol,
+                        symbol + "A", "A" + symbol, symbol + "AA", "A" + symbol + "A", "AA" + symbol]) {
+            const standard = outcome(text, base64.STANDARD_NO_PAD)
+            const urlSafe = outcome(text, base64.URL_SAFE_NO_PAD)
+            if (c == 43 || c == 47) {
+                expect(standard.startsWith("byte ") == false && urlSafe.startsWith("byte "))
+            } else if (c == 45 || c == 95) {
+                expect(standard.startsWith("byte ") && urlSafe.startsWith("byte ") == false)
+            } else {
+                expectEqual(standard, urlSafe)
+            }
+        }
+    }
+}
+
+// ===== Error order and positions =====
+
+@test
+fn test_error_first_foreign_symbol_by_position() {
+    expectEqual(outcome("!!!"), "byte 0 33")
+    expectEqual(outcome("A!A"), "byte 1 33")
+    expectEqual(outcome("QUJD!UJD"), "byte 4 33")
+    expectEqual(outcome("QUJDQ!=="), "byte 5 33")
+    expectEqual(outcome("!A==="), "byte 0 33")
+    expectEqual(outcome("é"), "byte 0 195")
+    expectEqual(outcome("-_8="), "byte 0 45")
+    expectEqual(outcome("+/8=", base64.URL_SAFE), "byte 0 43")
+    // A '=' before the trailing run is misplaced padding, not a foreign byte.
+    expectEqual(outcome("AB=C"), "padding 2")
+    expectEqual(outcome("A=!A"), "padding 1")
+    expectEqual(outcome("A!=A"), "byte 1 33")
+}
+
+@test
+fn test_error_length_counts_the_whole_text() {
+    expectEqual(outcome("A"), "length 1")
+    expectEqual(outcome("AAAAA"), "length 5")
+    expectEqual(outcome("AAAAA=="), "length 7")
+    expectEqual(outcome("Q==="), "length 4")
+    expectEqual(outcome("A", base64.STANDARD_NO_PAD), "length 1")
+}
+
+@test
+fn test_error_padding_count() {
+    expectEqual(outcome("QQ"), "padding 2")
+    expectEqual(outcome("QQ="), "padding 2")
+    expectEqual(outcome("QUI"), "padding 3")
+    expectEqual(outcome("QUI=="), "padding 3")
+    expectEqual(outcome("="), "padding 0")
+    expectEqual(outcome("AAAA="), "padding 4")
+    expectEqual(outcome("AA==="), "padding 2")
+    expectEqual(outcome("QQ=", OPTIONAL_PADDING), "padding 2")
+    expectEqual(outcome("AAAA=", OPTIONAL_PADDING), "padding 4")
+    expectEqual(outcome("QQ==", base64.STANDARD_NO_PAD), "padding 2")
+    expectEqual(outcome("AAAA=", base64.STANDARD_NO_PAD), "padding 4")
+}
+
+@test
+fn test_error_trailing_bits() {
+    expectEqual(outcome("AB=="), "trailing 1")
+    expectEqual(outcome("AAB="), "trailing 2")
+    expectEqual(outcome("QUJDQR=="), "trailing 5")
+    expectEqual(outcome("AB", base64.STANDARD_NO_PAD), "trailing 1")
+    // A wrong padding count is reported before the unused bits.
+    expectEqual(outcome("AB"), "padding 2")
 }

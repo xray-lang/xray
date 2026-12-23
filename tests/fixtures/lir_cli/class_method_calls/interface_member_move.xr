@@ -4,7 +4,8 @@ class B implements Score { init() {} score() -> i64 { return 2 } }
 class C implements Score { init() {} score() -> i64 { return 3 } }
 fn edit() {
     var values = [A(), B()]
-    var a = A()
-    values[0] = move a
+    var b = B()
+    values[0] = move b
+    print(values[0].score())
 }
 edit()

@@ -150,7 +150,7 @@ static void c_state_access(LirC *c, const XrLirInstructionView *v, uint32_t sour
                 c_values_replace_begin(c, v->result, source); c_text(c, "borrowed"); c_values_replace_end(c, source);
             } else c_format(c, "    memcpy(&v%" PRIu32 ", borrowed, sizeof(v%" PRIu32 "));\n", v->result, v->result);
             c_text(c, "    }\n");
-        } else if (c_managed_leaf(shape.payload) || xr_lir_json_map_element(c->request->module,shape.payload)) {
+        } else if (c_managed_leaf(c, shape.payload) || xr_lir_json_map_element(c->request->module,shape.payload)) {
             c_values_ensure(c, source);
             c_text(c, "    { XrtExternalOwner binding;\n"); c_state_require(c); c_text(c, "xrt_module_external_owner(");
             c_value(c, reference); c_text(c, ", 0, &binding)"); c_state_require_end(c, source);
@@ -166,7 +166,7 @@ static void c_state_access(LirC *c, const XrLirInstructionView *v, uint32_t sour
     } else if ((shape.payload == XR_LIR_MAP_STRING_I64 || shape.payload == XR_LIR_SET_I64) &&
         c->homes->values[v->operands[1]].parameter) {
         c_collection_binding_copy(c,reference,v->operands[1],source);
-    } else if (c_managed_leaf(shape.payload) || shape.payload == XR_LIR_UNIT || shape.payload >= XR_LIR_TYPE_COUNT) {
+    } else if (c_managed_leaf(c, shape.payload) || shape.payload == XR_LIR_UNIT || shape.payload >= XR_LIR_TYPE_COUNT) {
         c_state_require(c); c_text(c, "xrt_module_replace("); c_value(c, reference); c_text(c, ", ");
         if (shape.payload == XR_LIR_UNIT) c_text(c, "NULL");
         else { c_text(c, "&"); c_value(c, v->operands[1]); }
@@ -181,7 +181,7 @@ static void c_state_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     if (v->op == XR_LIR_STATE_GROUP_INITIALIZE) {
         XrLirType type = c_value_type(c, v->operands[1]);
         uint32_t count = c->constructed_types[type - XR_LIR_TYPE_COUNT].shape.count;
-        bool pair = xr_lir_state_channel_pair(c->request->module, type);
+        bool pair = xr_lir_channel_pair(c->request->module, type);
         c_state_require(c);
         c_text(c, pair ? "xrt_module_initialize_channel_pair(" : "xrt_module_initialize_scalar_group(");
         c_value(c, v->operands[0]);

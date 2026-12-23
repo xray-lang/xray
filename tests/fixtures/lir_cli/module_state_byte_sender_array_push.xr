@@ -1,0 +1,28 @@
+struct Subscription {
+    sender: Sender<Array<u8>>
+}
+
+var subscriptions: Array<Subscription> = []
+
+fn subscribe() -> Receiver<Array<u8>> {
+    const (sender, receiver) = Channel<Array<u8>>(1)
+    subscriptions.push(Subscription{sender: sender})
+    return receiver
+}
+
+fn verify() {
+    const first = subscribe()
+    const second = subscribe()
+    const message: Array<u8> = [7, 9]
+    for (subscription in subscriptions) {
+        assert(subscription.sender.trySend(message) == SendResult.Sent)
+    }
+    subscriptions.pop()
+    print("${first.isClosed()} ${second.isClosed()}")
+    match (second.recv()) {
+        Recv.Value { value } => print(value[1] as i64),
+        _                    => assert(false),
+    }
+}
+
+verify()

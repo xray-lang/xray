@@ -134,11 +134,6 @@
     "entry": "tests/fixtures/lir_cli/json_scalar/json_path_other_union_reject.xr",
     "origin": "entry"
   },
-  "test_lir_cli_module_state/byte-sender": {
-    "diagnostic": ":9:5: mutable borrow of module byte-sender array is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/module_state_byte_sender_borrow.xr",
-    "origin": "entry"
-  },
   "test_lir_test_deadline/declared": {
     "diagnostic": ":3:4: test deadline requires a synchronous action throwing only TestFailure is not supported by LIR lowering yet",
     "entry": "{work}/declared/test.xr",

@@ -371,12 +371,12 @@ static bool lower_widen_for_text(XrXirType type) {
     return type == XR_XIR_I8 || type == XR_XIR_I16 || type == XR_XIR_I32 || type == XR_XIR_U16;
 }
 static XrLirOp lower_retain_operation(XrLirType type) {
-    return type >= XR_LIR_TYPE_COUNT || xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) || xr_lir_iterator_handle(type) ? XR_LIR_VALUE_RETAIN : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_RETAIN :
-        xr_lir_map_element(type) ? XR_LIR_MAP_RETAIN : type == XR_LIR_SET_I64 ? XR_LIR_SET_RETAIN : XR_LIR_STRING_RETAIN;
+    return type == XR_LIR_STRING ? XR_LIR_STRING_RETAIN : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_RETAIN :
+        xr_lir_map_element(type) ? XR_LIR_MAP_RETAIN : type == XR_LIR_SET_I64 ? XR_LIR_SET_RETAIN : XR_LIR_VALUE_RETAIN;
 }
 static XrLirOp lower_drop_operation(XrLirType type) {
-    return type >= XR_LIR_TYPE_COUNT || xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) || xr_lir_iterator_handle(type) ? XR_LIR_VALUE_DROP : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_DROP :
-        xr_lir_map_element(type) ? XR_LIR_MAP_DROP : type == XR_LIR_SET_I64 ? XR_LIR_SET_DROP : XR_LIR_STRING_DROP;
+    return type == XR_LIR_STRING ? XR_LIR_STRING_DROP : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_DROP :
+        xr_lir_map_element(type) ? XR_LIR_MAP_DROP : type == XR_LIR_SET_I64 ? XR_LIR_SET_DROP : XR_LIR_VALUE_DROP;
 }
 static bool lower_map_type(const Lower *c, XrXirType type) {
     return xr_xir_type_is_map(c->source->types, type) &&
@@ -442,8 +442,7 @@ static XrLirType lower_type(const Lower *c, XrXirType type) {
         XrXirType element = xr_xir_channel_element(c->source->types, type);
         if (element == XR_XIR_I64) return sender ? XR_LIR_SENDER_I64 : XR_LIR_RECEIVER_I64;
         if (element == XR_XIR_STRING) return sender ? XR_LIR_SENDER_STRING : XR_LIR_RECEIVER_STRING;
-        if (lower_array_element(c, element) == XR_LIR_U8)
-            return sender ? XR_LIR_SENDER_ARRAY_U8 : XR_LIR_RECEIVER_ARRAY_U8;
+        return lower_constructed_type(c, type);
     }
     if (type == XR_XIR_JSON_VALUE) return c->json_scalar;
     if (type == XR_XIR_BUFFER_STORAGE) return c->buffer_storage;
@@ -773,6 +772,7 @@ static bool lower_sum_payload_carrier(Lower *c, XrXirType owner, XrXirType type,
     case XR_LIR_U8: case XR_LIR_U16: case XR_LIR_U32: case XR_LIR_U64:
     case XR_LIR_F32: case XR_LIR_F64: case XR_LIR_RUNE:
     case XR_LIR_STRING: case XR_LIR_MAP_STRING_I64: case XR_LIR_MAP_STRING_STRING: case XR_LIR_SET_I64:
+    case XR_LIR_SENDER_I64: case XR_LIR_RECEIVER_I64: case XR_LIR_SENDER_STRING: case XR_LIR_RECEIVER_STRING:
         *output = carrier; return true;
     case XR_LIR_ARRAY:
         *element = lower_array_element(c, type);
@@ -1100,6 +1100,7 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
     }
     XrXirTypeDescription description = {0};
     if (node && (node->kind == XR_XIR_TYPE_NULLABLE || node->kind == XR_XIR_TYPE_TUPLE ||
+        (xr_xir_type_kind_is_channel_endpoint(node->kind) && !lower_type(c, type)) ||
         (node->kind == XR_XIR_TYPE_NOMINAL && (xr_xir_type_is_class(c->source->types, type) ||
             lower_record_description(c, type, &description)))))
         return lower_receive_record_shapes(c, type);
@@ -1527,9 +1528,7 @@ static bool lower_state_layout(Lower *c) {
          * would lose the go that names its worker's business error. */
         if (xr_lir_task_handle(physical.payload) && lower_task_error(c, type) != XR_XIR_NEVER)
             return lower_unsupported(c, "module slot holding a task whose worker may throw");
-        if ((xr_lir_internal_local_channel_type(c->module, physical.array_element) &&
-                !xr_lir_internal_state_byte_sender_array(c->module, physical.array_element, physical.mutable)) ||
-            !xr_lir_internal_state_payload(c->module, physical.payload, &physical.size, &physical.alignment)) {
+        if (!xr_lir_internal_state_payload(c->module, physical.payload, &physical.size, &physical.alignment)) {
             XrLirSource source = lower_slot_source(c, s);
             lower_error_source(c, XR_LIR_UNSUPPORTED,
                 "module slot payload type is not supported by LIR lowering yet", &source);
@@ -1629,7 +1628,7 @@ static bool lower_script_local_uses(Lower *c) {
 static bool lower_channel_slot_pair(const Lower *c, uint32_t first, uint32_t count) {
     const XrXirSlot *slots = c->source->declarations->slots + first;
     return count == 2 && !slots[0].mutable && !slots[1].mutable &&
-        xr_lir_channel_element_for_pair(lower_type(c, slots[0].type), lower_type(c, slots[1].type)) != XR_LIR_TYPE_INVALID;
+        xr_lir_channel_element_for_pair(c->module, lower_type(c, slots[0].type), lower_type(c, slots[1].type)) != XR_LIR_TYPE_INVALID;
 }
 /* The value a script-local slot publishes is a fresh owner defined before
  * the publication: a go that is not a scope member, or a call that returns
@@ -2823,8 +2822,6 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             uint32_t value = f->operands[first + a];
             XrLirType formal = lower_type(c, worker->parameters[a]);
             if (formal == XR_LIR_I1 && xr_xir_operand_type(f, value) == XR_XIR_BOOL) continue;
-            if (xr_lir_channel_byte_array_endpoint(formal))
-                return lower_unsupported(c, "go byte-array channel endpoint argument");
             if (xr_lir_task_callable_argument(c->module, formal)) {
                 const XrXirTypeNode *shape = xr_xir_type_node(c->source->types, worker->parameters[a]);
                 if ((op->op != XR_XIR_GO && op->op != XR_XIR_SCOPED_GO) || !shape ||
@@ -4622,17 +4619,13 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         for (uint32_t n = 0; n < count; ++n)
             if (!lower_value(f, inputs[n], &args[n])) return false;
         XrLirType endpoint = lower_type(c, xr_xir_operand_type(f->source, inputs[0]));
-        if (channel != XR_LIR_CHANNEL_NEW && !xr_lir_channel_endpoint(endpoint))
+        if (channel != XR_LIR_CHANNEL_NEW && !xr_lir_channel_endpoint(c->module, endpoint))
             return lower_unsupported(c, "channel endpoint element type");
-        if (endpoint == XR_LIR_RECEIVER_STRING && channel == XR_LIR_CHANNEL_RECV_OR)
-            return lower_unsupported(c, "default-valued string channel receive");
-        if (endpoint == XR_LIR_RECEIVER_ARRAY_U8 && channel == XR_LIR_CHANNEL_RECV &&
-            !xr_lir_task_continuation_result(lower_type(c, f->source->result), lower_array_element(c, f->source->result)))
-            return lower_unsupported(c, "byte-array receive with an unsupported continuation result");
-        if (xr_lir_channel_byte_array_endpoint(endpoint) &&
-            (channel == XR_LIR_CHANNEL_SEND || channel == XR_LIR_CHANNEL_RECV_OR ||
-                channel == XR_LIR_CHANNEL_SEND_TIMEOUT || channel == XR_LIR_CHANNEL_RECV_TIMEOUT))
-            return lower_unsupported(c, "blocking byte-array channel operation");
+        if (channel == XR_LIR_CHANNEL_RECV_OR && xr_lir_channel_owner_message(c->module, endpoint, false))
+            return lower_unsupported(c, "default-valued channel receive of a reference");
+        /* The channel takes a reference over: the one that ends here, or one more. */
+        if (xr_lir_channel_send(channel) && xr_lir_channel_owner_message(c->module, endpoint, true) &&
+            !lower_ends_here(f, b, i, inputs[1], args[1]) && !lower_managed_copy(f, b, args[1], &args[1])) return false;
         XrLirInstruction call = {.op=channel, .type=lower_type(c, op->type),
             .operands=args, .operand_count=count, .source=lower_source(c)};
         if (channel == XR_LIR_CHANNEL_CLOSE)
@@ -5082,9 +5075,6 @@ static bool lower_array_borrow(LowerFunction *f, uint32_t b, XrLirValue *value) 
     const XrLirValueData *input = &c->module->functions[f->function.id - 1].values[value->id - 1];
     XrLirType type = input->type;
     if (type == XR_LIR_ARRAY_REF) return true;
-    if (type == XR_LIR_STATE_REF && xr_lir_internal_state_byte_sender_array(c->module,
-        input->state_reference.array_element, input->state_reference.mutable))
-        return lower_unsupported(c, "mutable borrow of module byte-sender array");
     XrLirInstruction borrow = {.op=XR_LIR_ARRAY_BORROW, .type=XR_LIR_ARRAY_REF,
         .operands=value, .operand_count=1, .source=lower_source(c)};
     XrLirValue output = {0};

@@ -1,7 +1,7 @@
 // 1300_encoding.xr - Encoding module tests
 
 import encoding
-import { HexError, Utf16DecodeOptions, Utf16EncodeOptions, Utf16Error } from encoding
+import { ByteOrder, HexError, Utf16Bom, Utf16Error } from encoding
 
 fn hexEncodeText(data: string) -> string {
     var view: Slice<u8> = data.bytes()
@@ -10,7 +10,7 @@ fn hexEncodeText(data: string) -> string {
 
 fn hexDecodeText(hex: string) throws(HexError) -> string {
     var bytes = encoding.hexDecode(hex)
-    return string.fromUtf8(bytes[:])!
+    return try! string.fromUtf8(bytes[:])
 }
 
 fn hexDecodeFails(hex: string) -> bool {
@@ -27,25 +27,23 @@ fn utf8ValidText(data: string) -> bool {
     return encoding.utf8Valid(view)
 }
 
-fn utf16EncodeOptions(order: Endian) -> Utf16EncodeOptions {
-    var options = Utf16EncodeOptions()
-    options.order = order
-    return options
+fn codePoints(text: string) -> string {
+    var points: Array<string> = []
+    for (r in text.runes()) { points.push(string(r.toUInt32() as i64)) }
+    return "[" + points.join(" ") + "]"
 }
 
-fn utf16Options(order: Endian, consumeBom: bool = true) -> Utf16DecodeOptions {
-    var options = Utf16DecodeOptions()
-    options.order = order
-    options.consumeBom = consumeBom
-    return options
-}
-
-fn utf16DecodeFails(data: Slice<u8>) -> bool {
+// The code points of the decoded text, or the error with its position and value.
+fn utf16Outcome(data: Slice<u8>, order: ByteOrder, bom: Utf16Bom = Utf16Bom.Detect) -> string {
     try {
-        var decoded = encoding.utf16Decode(data)
-        return len(decoded) < 0
+        return codePoints(encoding.utf16Decode(data, order: order, bom: bom))
     } catch (e: Utf16Error) {
-        return true
+        return match (e) {
+            Utf16Error.OddByteLength { length } => "odd ${length}",
+            Utf16Error.UnexpectedLowSurrogate { byteOffset: offset, value } => "unexpected ${offset} ${value}",
+            Utf16Error.MissingLowSurrogate { byteOffset: offset, value } => "missing ${offset} ${value}",
+            Utf16Error.InvalidLowSurrogate { byteOffset: offset, value } => "invalid ${offset} ${value}",
+        }
     }
 }
 
@@ -147,24 +145,26 @@ fn test_utf8_invalid_bytes() {
 
 @test
 fn test_utf16_encode_decode_le() throws(Utf16Error) {
-    var units = encoding.utf16Encode("AB")
-    expectEqual(len(units), 4)
+    var units = encoding.utf16Encode("AB", order: ByteOrder.LittleEndian)
     // LE: 'A' = 0x0041 -> [0x41, 0x00]
-    expectEqual(units[0], 0x41)
-    expectEqual(units[1], 0x00)
-    var decoded = encoding.utf16Decode(units[:])
-    expectEqual(decoded, "AB")
+    expectEqual(encoding.hexEncode(units[:]), "41004200")
+    expectEqual(encoding.utf16Decode(units[:], order: ByteOrder.LittleEndian), "AB")
 }
 
 @test
 fn test_utf16_encode_decode_be() throws(Utf16Error) {
-    var units = encoding.utf16Encode("AB", utf16EncodeOptions(Endian.BE))
-    expectEqual(len(units), 4)
+    var units = encoding.utf16Encode("AB", order: ByteOrder.BigEndian)
     // BE: 'A' = 0x0041 -> [0x00, 0x41]
-    expectEqual(units[0], 0x00)
-    expectEqual(units[1], 0x41)
-    var decoded = encoding.utf16Decode(units[:], utf16Options(Endian.BE))
-    expectEqual(decoded, "AB")
+    expectEqual(encoding.hexEncode(units[:]), "00410042")
+    expectEqual(encoding.utf16Decode(units[:], order: ByteOrder.BigEndian), "AB")
+}
+
+// RFC 2781 section 4.3 reads text without a label and without a BOM as big-endian.
+@test
+fn test_utf16_default_order_is_big_endian() throws(Utf16Error) {
+    var units = encoding.utf16Encode("A你")
+    expectEqual(encoding.hexEncode(units[:]), "00414f60")
+    expectEqual(encoding.utf16Decode(units[:]), "A你")
 }
 
 @test
@@ -179,46 +179,72 @@ fn test_utf16_cjk() throws(Utf16Error) {
 fn test_utf16_empty() throws(Utf16Error) {
     var units = encoding.utf16Encode("")
     expectEqual(len(units), 0)
-    var decoded = encoding.utf16Decode(units[:])
-    expectEqual(decoded, "")
+    expectEqual(encoding.utf16Decode(units[:]), "")
+    expectEqual(encoding.utf16Decode(units[:], bom: Utf16Bom.Ignore), "")
 }
 
 @test
 fn test_utf16_odd_length_invalid() {
-    var bytes = Array<u8>(1)
-    expectEqual(utf16DecodeFails(bytes[:]), true)
+    var bytes: Array<u8> = [0, 65, 0]
+    expectEqual(utf16Outcome(bytes[:], ByteOrder.BigEndian), "odd 3")
 }
 
 @test
 fn test_utf16_surrogate_errors() {
-    var low = Array<u8>(2)
-    low[0] = 0x00
-    low[1] = 0xDC
-    expectEqual(utf16DecodeFails(low[:]), true)
+    var low: Array<u8> = [0x00, 0xDC]
+    expectEqual(utf16Outcome(low[:], ByteOrder.LittleEndian), "unexpected 0 56320")
+    var missing: Array<u8> = [0x00, 0xD8]
+    expectEqual(utf16Outcome(missing[:], ByteOrder.LittleEndian), "missing 0 55296")
+    var invalid: Array<u8> = [0x00, 0xD8, 0x41, 0x00]
+    expectEqual(utf16Outcome(invalid[:], ByteOrder.LittleEndian), "invalid 2 65")
 
-    var missing = Array<u8>(2)
-    missing[0] = 0x00
-    missing[1] = 0xD8
-    expectEqual(utf16DecodeFails(missing[:]), true)
+    var lowBig: Array<u8> = [0x00, 0x41, 0xDC, 0x00]
+    expectEqual(utf16Outcome(lowBig[:], ByteOrder.BigEndian), "unexpected 2 56320")
+    var missingBig: Array<u8> = [0x00, 0x41, 0xD8, 0x3D]
+    expectEqual(utf16Outcome(missingBig[:], ByteOrder.BigEndian), "missing 2 55357")
+    var invalidBig: Array<u8> = [0xD8, 0x3D, 0x00, 0x41]
+    expectEqual(utf16Outcome(invalidBig[:], ByteOrder.BigEndian), "invalid 2 65")
+}
 
-    var invalid = Array<u8>(4)
-    invalid[0] = 0x00
-    invalid[1] = 0xD8
-    invalid[2] = 0x41
-    invalid[3] = 0x00
-    expectEqual(utf16DecodeFails(invalid[:]), true)
+// With Detect the BOM decides whatever order was requested. With Ignore the
+// requested order stays and the two bytes are a character. Python agrees: utf-16
+// gives the Detect results, utf-16-be and utf-16-le the Ignore results.
+@test
+fn test_utf16_little_endian_bom() {
+    var data: Array<u8> = [0xFF, 0xFE, 0x00, 0x41]
+    expectEqual(utf16Outcome(data[:], ByteOrder.BigEndian, Utf16Bom.Detect), "[16640]")
+    expectEqual(utf16Outcome(data[:], ByteOrder.LittleEndian, Utf16Bom.Detect), "[16640]")
+    expectEqual(utf16Outcome(data[:], ByteOrder.BigEndian, Utf16Bom.Ignore), "[65534 65]")
+    expectEqual(utf16Outcome(data[:], ByteOrder.LittleEndian, Utf16Bom.Ignore), "[65279 16640]")
 }
 
 @test
-fn test_utf16_bom_options() throws(Utf16Error) {
-    var bom = Array<u8>(4)
-    bom[0] = 0xFE
-    bom[1] = 0xFF
-    bom[2] = 0
-    bom[3] = 65
-    expectEqual(encoding.utf16Decode(bom[:]), "A")
-    var kept = encoding.utf16Decode(bom[:], utf16Options(Endian.BE, false))
-    expectEqual(len(kept), 2)
-    expectEqual(kept.runes().nth(0), '\u{FEFF}')
-    expectEqual(kept.runes().nth(1), 'A')
+fn test_utf16_big_endian_bom() {
+    var data: Array<u8> = [0xFE, 0xFF, 0x00, 0x41]
+    expectEqual(utf16Outcome(data[:], ByteOrder.BigEndian, Utf16Bom.Detect), "[65]")
+    expectEqual(utf16Outcome(data[:], ByteOrder.LittleEndian, Utf16Bom.Detect), "[65]")
+    expectEqual(utf16Outcome(data[:], ByteOrder.BigEndian, Utf16Bom.Ignore), "[65279 65]")
+    expectEqual(utf16Outcome(data[:], ByteOrder.LittleEndian, Utf16Bom.Ignore), "[65534 16640]")
+}
+
+@test
+fn test_utf16_only_bom() {
+    var little: Array<u8> = [0xFF, 0xFE]
+    expectEqual(utf16Outcome(little[:], ByteOrder.BigEndian), "[]")
+    expectEqual(utf16Outcome(little[:], ByteOrder.BigEndian, Utf16Bom.Ignore), "[65534]")
+    var big: Array<u8> = [0xFE, 0xFF]
+    expectEqual(utf16Outcome(big[:], ByteOrder.LittleEndian), "[]")
+    expectEqual(utf16Outcome(big[:], ByteOrder.LittleEndian, Utf16Bom.Ignore), "[65534]")
+}
+
+@test
+fn test_utf16_write_bom() throws(Utf16Error) {
+    var big = encoding.utf16Encode("A", writeBom: true)
+    expectEqual(encoding.hexEncode(big[:]), "feff0041")
+    var little = encoding.utf16Encode("A", order: ByteOrder.LittleEndian, writeBom: true)
+    expectEqual(encoding.hexEncode(little[:]), "fffe4100")
+    expectEqual(encoding.utf16Decode(big[:], order: ByteOrder.LittleEndian), "A")
+    expectEqual(encoding.utf16Decode(little[:]), "A")
+    var empty = encoding.utf16Encode("", writeBom: true)
+    expectEqual(encoding.hexEncode(empty[:]), "feff")
 }

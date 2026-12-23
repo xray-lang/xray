@@ -49,27 +49,6 @@ static void module_type_child(ModuleType *type, const ModuleType *child) {
     type->supported &= child->supported;
     if (child->depth >= type->depth) type->depth = child->depth + 1;
 }
-static bool module_local_byte_sender_array(const XrtValuePlanSpec *array, size_t *sender_offset) {
-    XrtValuePlanSpec row;
-    if (array->kind != XRT_VALUE_ARRAY_INLINE ||
-        xrt_value_plan_view(array->element, &row) != XRT_MANAGED_OK || row.kind != XRT_VALUE_RECORD) return false;
-    bool sender = false;
-    for (size_t i = 0; i < row.field_count; ++i) {
-        const XrtValueSlotSpec *field = &row.fields[i];
-        XrtValuePlanSpec leaf;
-        if (!field->name_length || xrt_value_plan_view(field->type, &leaf) != XRT_MANAGED_OK) return false;
-        switch (leaf.kind) {
-        case XRT_VALUE_SENDER_ARRAY_U8:
-            if (sender) return false;
-            sender = true;
-            *sender_offset = field->offset;
-            break;
-        case XRT_VALUE_I64: case XRT_VALUE_STRING: break;
-        default: return false;
-        }
-    }
-    return sender;
-}
 static XrtManagedStatus module_layout_types(XrtModuleLayout *layout, const XrtValueImage *image) {
     for (uint32_t i = 0; i < image->type_count; ++i) {
         ModuleType *type = &layout->types[i];
@@ -78,8 +57,6 @@ static XrtManagedStatus module_layout_types(XrtModuleLayout *layout, const XrtVa
         if (status != XRT_MANAGED_OK) return status;
         status = xrt_value_plan_view(type->plan, &type->spec);
         if (status != XRT_MANAGED_OK) return status;
-        type->local_byte_sender_array = xrt_value_plan_has_local_channel(type->plan) &&
-            module_local_byte_sender_array(&type->spec, &type->byte_sender_offset);
         type->depth = 1;
         type->supported = type->spec.kind <= XRT_VALUE_NULLABLE || type->spec.kind == XRT_VALUE_FUNCTION ||
             type->spec.kind == XRT_VALUE_MAP_STRING_STRING || type->spec.kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
@@ -104,11 +81,6 @@ static XrtManagedStatus module_layout_slots(XrtModuleLayout *layout) {
         XRT_PROVEN(slot->type && slot->type <= layout->view.type_count && slot->module < layout->view.module_count &&
             !(slot->flags & ~XRT_MODULE_SLOT_MUTABLE), "a compiled slot names its type and module");
         const ModuleType *type = &layout->types[slot->type - 1];
-        /* The direct slot ABI admits only its supported binding families; the
-         * LIR State verifier rejects every other member type. */
-        XRT_PROVEN((!xrt_value_plan_has_local_channel(type->plan) ||
-                (type->local_byte_sender_array && (slot->flags & XRT_MODULE_SLOT_MUTABLE))),
-            "a State slot holds a binding family the direct slot ABI supports");
         /* Lowering rejects member types the runtime cannot store. */
         bool aligned = module_align(&end, slot->alignment);
         XRT_PROVEN(type->supported && slot->size == type->spec.size && slot->alignment == type->spec.alignment &&

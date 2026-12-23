@@ -46,5 +46,4 @@ test_xir_public_cli_array_callback_calls | all | defect | A | 2026-12-22 | param
 test_xir_public_cli_checked_families | all | defect | A | 2026-12-22 | stdlib-checked-closure-20261222 | a checked library closure is refused
 test_xir_public_cli_library_calls | all | defect | A | 2026-12-22 | class-storage-20261222 | a class in this storage position is refused
 tsan_focused::1148_scope_race_stress | release | unimplemented | A | 2026-12-22 | scope-error-payload-20261222 | a scope error with fields is refused
-tsan_focused::1167_channel_explicit_transfer | release | unimplemented | A | 2026-12-22 | channel-managed-payload-20261222 | a channel of arrays is refused
 verify_contract_cli | all | unimplemented | A | 2026-12-22 | unwired-commands-20261222 | the command is not connected to the compiler

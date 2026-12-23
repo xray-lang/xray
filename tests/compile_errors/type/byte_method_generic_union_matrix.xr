@@ -3,18 +3,8 @@ fn genericArray<T>(values: Array<T>, src: Slice<T>) {
     values.repeatFrom(1, 1)
 }
 
-fn genericSlice<T>(values: Array<T>) {
-    var view: Slice<T> = values[:]
-    view.load<u16>(0, Endian.LE)
-    view.store<u16>(0, 1, Endian.LE)
-}
-
 fn inferredNonU8() {
     var values = [1, 2, 3]
     values.appendFrom(values[:])
     values.repeatFrom(1, 1)
-
-    var view: Slice<i64> = values[:]
-    view.load<u16>(0, Endian.LE)
-    view.store<u16>(0, 1, Endian.LE)
 }

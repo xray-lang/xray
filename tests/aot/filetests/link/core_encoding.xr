@@ -1,5 +1,5 @@
 import encoding
-import { HexError, Utf16DecodeOptions, Utf16EncodeOptions, Utf16Error } from encoding
+import { ByteOrder, HexError, Utf16Bom, Utf16Error } from encoding
 
 fn hexEncodeText(data: string) -> string {
     var view: Slice<u8> = data.bytes()
@@ -8,7 +8,7 @@ fn hexEncodeText(data: string) -> string {
 
 fn hexDecodeText(hex: string) throws(HexError) -> string {
     var bytes = encoding.hexDecode(hex)
-    return string.fromUtf8(bytes[:])!
+    return try! string.fromUtf8(bytes[:])
 }
 
 fn hexDecodeFails(hex: string) -> bool {
@@ -23,19 +23,6 @@ fn hexDecodeFails(hex: string) -> bool {
 fn utf8ValidText(data: string) -> bool {
     var view: Slice<u8> = data.bytes()
     return encoding.utf8Valid(view)
-}
-
-fn utf16EncodeOptions(order: Endian) -> Utf16EncodeOptions {
-    var options = Utf16EncodeOptions()
-    options.order = order
-    return options
-}
-
-fn utf16Options(order: Endian, consumeBom: bool = true) -> Utf16DecodeOptions {
-    var options = Utf16DecodeOptions()
-    options.order = order
-    options.consumeBom = consumeBom
-    return options
 }
 
 fn utf16DecodeFails(data: Slice<u8>) -> bool {
@@ -63,22 +50,22 @@ print(utf8ValidText("hello"))
 var invalidUtf8 = Array<u8>(1)
 invalidUtf8[0] = 0x80
 print(encoding.utf8Valid(invalidUtf8[:]))
-print(Endian.LE == Endian.LE)
-print(Endian.BE == Endian.BE)
+print(ByteOrder.LittleEndian == ByteOrder.LittleEndian)
+print(ByteOrder.BigEndian == ByteOrder.LittleEndian)
 
-var u16le = encoding.utf16Encode("AB")
+var u16le = encoding.utf16Encode("AB", order: ByteOrder.LittleEndian)
 print(len(u16le))
 print(u16le[0])
 print(u16le[1])
 print(u16le[2])
 print(u16le[3])
-print(encoding.utf16Decode(u16le[:]))
+print(encoding.utf16Decode(u16le[:], order: ByteOrder.LittleEndian))
 
-var u16be = encoding.utf16Encode("AB", utf16EncodeOptions(Endian.BE))
+var u16be = encoding.utf16Encode("AB", order: ByteOrder.BigEndian)
 print(u16be[0])
 print(u16be[1])
-print(encoding.utf16Decode(u16be[:], utf16Options(Endian.BE)))
-print(encoding.utf16Decode(u16be[:], utf16Options(Endian.BE, false)))
+print(encoding.utf16Decode(u16be[:], order: ByteOrder.BigEndian))
+print(encoding.utf16Decode(u16be[:], order: ByteOrder.BigEndian, bom: Utf16Bom.Ignore))
 
 var bom = Array<u8>(4)
 bom[0] = 254
@@ -86,6 +73,13 @@ bom[1] = 255
 bom[2] = 0
 bom[3] = 65
 print(encoding.utf16Decode(bom[:]))
-print(encoding.utf16Decode(bom[:], utf16Options(Endian.BE, false)) == "A")
+print(encoding.utf16Decode(bom[:], order: ByteOrder.LittleEndian))
+print(encoding.utf16Decode(bom[:], order: ByteOrder.BigEndian, bom: Utf16Bom.Ignore) == "A")
+var swapped: Array<u8> = [0xFF, 0xFE, 0x00, 0x41]
+const kept = encoding.utf16Decode(swapped[:], order: ByteOrder.BigEndian, bom: Utf16Bom.Ignore)
+print(encoding.hexEncode(kept.bytes()))
+var marked = encoding.utf16Encode("A", order: ByteOrder.LittleEndian, writeBom: true)
+print(encoding.hexEncode(marked[:]))
+print(encoding.utf16Decode(marked[:]))
 var odd = Array<u8>(1)
 print(utf16DecodeFails(odd[:]))

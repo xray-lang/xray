@@ -3282,23 +3282,21 @@ if(BUILD_TESTS)
     # P1: independent AOT VM-vs-native suite adopted into CTest with a tombstone
     # gate. Runs every tests/aot/{basic,modules,coro,negative} case and treats
     # EXACTLY the cases in tests/aot/TOMBSTONES.tsv as expected failures; any
-    # other failure fails the gate (fail-closed). Allowed to be slower than the
-    # main gate.
+    # other failure fails the gate (fail-closed).
     add_test(
         NAME aot_standalone_suite
         COMMAND ${CMAKE_COMMAND} -E env
                 XRAY_AOT_TOMBSTONE_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/TOMBSTONES.tsv
-                XRAY_AOT_TOMBSTONE_MAX=118
+                XRAY_AOT_TOMBSTONE_MAX=115
                 ${XRAY_PYTHON}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_aot_tests.py
                 $<TARGET_FILE:xray>
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
-    # See the asan_focused COST note. Measured ~196s.
     set_tests_properties(aot_standalone_suite PROPERTIES
         LABELS "aot;standalone;tombstone;task-220"
         PROCESSORS 4
-        COST 200
+        COST 30
         TIMEOUT 600
     )
 

@@ -25,7 +25,7 @@ static bool source_native_callback_context(SourceContext *ctx,AstNode *node,
     if (!parameters) return false;
     for (uint32_t p=0;p<count;++p) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        parameters[p]=(XrXirCallableParameter){shape->parameters[p],XR_PARAM_READ,
+        parameters[p]=(XrXirCallableParameter){shape->parameters[p],shape->modes[p],
             xr_xir_callable_signature(&ctx->types,shape->parameters[p]) != NULL &&
             !xr_xir_type_is_c_callable(&ctx->types,shape->parameters[p])};
     }

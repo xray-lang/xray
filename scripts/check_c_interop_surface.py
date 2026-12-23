@@ -147,20 +147,13 @@ LAYOUT_GATE_REQUIRED_MANIFEST_ENTRIES = {
 
 MEM_GATE_REQUIRED_FILES = {
     Path("tests/diff/task190_mem_cases.txt"),
-    Path("tests/diff/cases/semantics/stdlib/mem_load_store_scalar_shared_core.xr"),
-    Path("tests/diff/cases/semantics/stdlib/mem_load_store_unaligned_shared_core.xr"),
     Path("tests/diff/cases/semantics/stdlib/fixed_array_ptr_shared_core.xr"),
-    Path("tests/diff/cases/semantics/stdlib/mem_from_address_shared_core.xr"),
     Path("tests/diff/cases/semantics/stdlib/buffer_asbytes_write_rejected_shared_core.xr"),
     Path("tests/aot/filetests/cgen/mem_addr_rawptr_shape.xr"),
-    Path("tests/aot/filetests/cgen/mem_load_store_rawptr_shape.xr"),
 }
 
 MEM_GATE_REQUIRED_MANIFEST_ENTRIES = {
-    "tests/diff/cases/semantics/stdlib/mem_load_store_scalar_shared_core.xr",
-    "tests/diff/cases/semantics/stdlib/mem_load_store_unaligned_shared_core.xr",
     "tests/diff/cases/semantics/stdlib/fixed_array_ptr_shared_core.xr",
-    "tests/diff/cases/semantics/stdlib/mem_from_address_shared_core.xr",
     "tests/diff/cases/semantics/stdlib/buffer_asbytes_write_rejected_shared_core.xr",
 }
 
@@ -296,7 +289,7 @@ def check_layout_gate(root: Path) -> list[str]:
 
 
 def check_mem_gate(root: Path) -> list[str]:
-    """Validate the task-190 Ptr/MutPtr and mem.load/store focused fixture set."""
+    """Validate the task-190 Ptr/MutPtr focused fixture set."""
     return check_manifest_gate(
         root,
         MEM_GATE_REQUIRED_FILES,

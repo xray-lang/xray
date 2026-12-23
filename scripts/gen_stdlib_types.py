@@ -235,7 +235,7 @@ def normalize_function_signature(params, ret_type, error_type=None):
     return f"({normalize_params(params)}){effect}: {ret}"
 
 
-def infer_pure_const_type(annotation, value):
+def infer_const_type(annotation, value):
     if annotation:
         return normalize_type(annotation)
     v = (value or "").strip()
@@ -243,8 +243,13 @@ def infer_pure_const_type(annotation, value):
         return "string"
     if re.fullmatch(r'-?(?:0x[0-9A-Fa-f]+|\d+)', v):
         return "i64"
+    if re.fullmatch(r'-?\d+\.\d+', v):
+        return "f64"
     if v in ("true", "false"):
         return "bool"
+    literal = re.fullmatch(r'([A-Z][A-Za-z0-9_]*)\{(?:[^{}]*\})?', v)
+    if literal:
+        return literal.group(1)
     return "unknown"
 
 
@@ -324,7 +329,7 @@ def scan_pure_xray_module(filepath, module_name):
             continue
         constants[name] = {
             'name': name,
-            'signature': f": {infer_pure_const_type(match.group(2), match.group(3))}",
+            'signature': f": {infer_const_type(match.group(2), match.group(3))}",
             'doc': docs.get(name, ''),
         }
 

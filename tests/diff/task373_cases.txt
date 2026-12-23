@@ -62,7 +62,6 @@ tests/diff/cases/semantics/exception/panic_exception_shape_bounds.xr
 tests/diff/cases/semantics/exception/panic_exception_shape_divide.xr
 tests/diff/cases/semantics/exception/panic_exception_shape_fill.xr
 tests/diff/cases/semantics/exception/panic_exception_shape_length.xr
-tests/diff/cases/semantics/exception/panic_exception_shape_load.xr
 tests/diff/cases/semantics/exception/panic_exception_shape_modulo.xr
 tests/diff/cases/semantics/exception/panic_exception_shape_repeat.xr
 tests/diff/cases/semantics/exception/panic_exception_shape_write.xr

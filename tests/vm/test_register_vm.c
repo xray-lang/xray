@@ -1933,11 +1933,11 @@ static void test_borrowed_class_array_channel_admission(void) {
     CHECK(xr_rbc_module_admit(&module, locations) == XR_RBC_INVALID);
     types[1].alignment = align;
     CHECK(xr_rbc_module_admit(&module, locations) == XR_RBC_OK);
-    // A local endpoint is valid in a record, but must never escape through a class.
-    types[0].kind = XRT_VALUE_SENDER_ARRAY_U8;
+    /* An endpoint without a builtin message names the earlier row of its own. */
+    types[0].kind = XRT_VALUE_SENDER;
     CHECK(xr_rbc_module_admit(&module, locations) == XR_RBC_INVALID);
-    image.type_count = 2;
-    CHECK(xr_rbc_module_admit(&module, locations) == XR_RBC_OK);
+    types[0].element = 1;
+    CHECK(xr_rbc_module_admit(&module, locations) == XR_RBC_INVALID);
     xrt_locations_release(locations);
 }
 

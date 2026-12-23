@@ -2243,23 +2243,48 @@ static XrtManagedStatus rbc_channel_select(const XrRbcModule *module, XrRbcStack
     }
     return XRT_MANAGED_OK;
 }
-static bool rbc_channel_string_block(XrRbcStack *stack, XrtManagedHeader *endpoint, bool send,
-    XrtManagedHeader *value, XrtChannelStringResult *answer, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    if (stack->channel_wait.ready) {
-        *answer = xrt_native_channel_string_finish_status(&stack->channel_wait, source);
-        return exec->status == XRT_STATUS_OK;
-    } else {
-        *answer=xrt_channel_string_begin(exec,xrt_execution_tasks(),endpoint,send,value,&stack->channel_wait,source);
-        if (exec->status != XRT_STATUS_OK) return false;
-        if (stack->channel_wait.ready) {
-            stack->scheduler=xrt_execution_tasks();
-            stack->task_wait=stack->channel_wait.ready;
-            stack->task_wait_source=source;
-            return false;
-        }
-    }
+/* The reference that a send of VALUE hands over leaves its home here. */
+static XrtManagedStatus rbc_channel_message_take(RbcValueActivation *activation, uint32_t value, XrtManagedHeader **owned) {
+    size_t slot = rbc_value_home(activation->code, value)->first_owner;
+    XrtManagedHeader **home = xrt_managed_frame_local_owner(&activation->frame_locations, slot);
+    if (!home || !*home) return xrt_managed_slot_take(activation->frame, slot, owned);
+    *owned = xrt_managed_home_take(home);
+    return XRT_MANAGED_OK;
+}
+/* Parks the task when the operation that just began has to wait. */
+static bool rbc_channel_parks(XrRbcStack *stack, uint32_t source) {
+    if (!stack->channel_wait.ready) return false;
+    stack->scheduler = xrt_execution_tasks();
+    stack->task_wait = stack->channel_wait.ready;
+    stack->task_wait_source = source;
     return true;
+}
+/* An operation on a channel of references. True when it finished; a failure
+ * is left in the execution's status. */
+static bool rbc_channel_owner_step(XrRbcStack *stack, RbcValueActivation *activation, XrRbcValueAccess access,
+    XrtManagedHeader *endpoint, XrtChannelOwnerResult *answer, XrtManagedStatus *status, uint32_t source) {
+    XrtExec *exec = xrt_exec_current();
+    bool send = access.operation == XR_RBC_VALUE_CHANNEL_SEND || access.operation == XR_RBC_VALUE_CHANNEL_TRY_SEND ||
+        access.operation == XR_RBC_VALUE_CHANNEL_SEND_TIMEOUT;
+    bool timed = access.operation == XR_RBC_VALUE_CHANNEL_SEND_TIMEOUT || access.operation == XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT;
+    if (stack->channel_wait.ready) {
+        *answer = timed ? xrt_native_channel_owner_timed_finish_status(&stack->channel_wait, source) :
+            xrt_native_channel_owner_finish_status(&stack->channel_wait, source);
+        return exec->status == XRT_STATUS_OK && !(timed && rbc_channel_parks(stack, source));
+    }
+    XrtManagedHeader *owned = NULL;
+    if (send && (*status = rbc_channel_message_take(activation, access.other, &owned)) != XRT_MANAGED_OK) return false;
+    if (timed) {
+        int64_t ms;
+        memcpy(&ms, &rbc_value_register(stack, activation, send ? access.index : access.other)->bits, sizeof(ms));
+        *answer = send ? xrt_native_channel_owner_send_timeout_begin_status(endpoint, owned, ms, &stack->channel_wait, source) :
+            xrt_native_channel_owner_recv_timeout_begin_status(endpoint, ms, &stack->channel_wait, source);
+    } else if (access.operation == XR_RBC_VALUE_CHANNEL_TRY_SEND)
+        answer->tag = xrt_native_channel_owner_try_send(endpoint, owned, source);
+    else if (access.operation == XR_RBC_VALUE_CHANNEL_TRY_RECV)
+        answer->tag = xrt_native_channel_owner_try_recv(endpoint, &answer->value, source);
+    else *answer = xrt_channel_owner_begin(exec, xrt_execution_tasks(), endpoint, send, owned, &stack->channel_wait, source);
+    return exec->status == XRT_STATUS_OK && !rbc_channel_parks(stack, source);
 }
 
 static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *stack,
@@ -2270,9 +2295,16 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
         memcpy(&capacity,&rbc_value_register(stack,activation,access.source)->bits,sizeof(capacity));
         const XrtValueImageType *pair=&activation->image->types[result->type-1];
         uint32_t sender=activation->image->slots[pair->first_field].type;
-        XrtValueKind element = xrt_value_channel_element(activation->image->types[sender - 1].kind, true);
+        XrtValueKind message = rbc_channel_message(activation->image, sender);
         XrtManagedHeader *ends[2] = {0};
-        xrt_native_channel_new(capacity, element, &ends[0], &ends[1], source);
+        if (message == XRT_VALUE_I64 || message == XRT_VALUE_STRING)
+            xrt_native_channel_new(capacity, message, &ends[0], &ends[1], source);
+        else {
+            const XrtValuePlan *plan = NULL;
+            XrtManagedStatus planned = rbc_value_image_plan(module, stack, activation->image->types[sender - 1].element, &plan);
+            if (planned != XRT_MANAGED_OK) return planned;
+            xrt_channel_owner_new(capacity, plan, &ends[0], &ends[1], source);
+        }
         XrtManagedStatus stored = rbc_value_store_owner(activation, result->first_owner, XRT_MANAGED_OK, ends[0]);
         if (stored == XRT_MANAGED_OK) stored = rbc_value_store_owner(activation, result->first_owner + 1, XRT_MANAGED_OK, ends[1]);
         else xrt_managed_drop(ends[1]);
@@ -2285,6 +2317,7 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
     if (status!=XRT_MANAGED_OK) return status;
     XrtManagedHeader *endpoint=(XrtManagedHeader *)borrowed;
     XrtValueKind kind=rbc_value_kind(module,activation->code,access.source);
+    bool words = kind == XRT_VALUE_SENDER_I64 || kind == XRT_VALUE_RECEIVER_I64;
     switch (access.operation) {
     case XR_RBC_VALUE_CHANNEL_RECV_OR: {
         int64_t value = 0;
@@ -2295,14 +2328,11 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
         return XRT_MANAGED_OK;
     }
     case XR_RBC_VALUE_CHANNEL_SEND: {
-        if (kind==XRT_VALUE_SENDER_STRING) {
-            const XrtStringBacking *value=NULL;
-            status=rbc_value_string_borrow(activation,access.other,&value);
-            if (status!=XRT_MANAGED_OK) return status;
-            XrtChannelStringResult answer;
-            if (!rbc_channel_string_block(stack,endpoint,true,(XrtManagedHeader *)value,&answer,source)) return XRT_MANAGED_OK;
-            rbc_value_register(stack,activation,access.result)->bits=0;
-            return XRT_MANAGED_OK;
+        if (!words) {
+            XrtChannelOwnerResult answer;
+            if (rbc_channel_owner_step(stack,activation,access,endpoint,&answer,&status,source))
+                rbc_value_register(stack,activation,access.result)->bits=0;
+            return status;
         }
         int64_t value;
         memcpy(&value,&rbc_value_register(stack,activation,access.other)->bits,sizeof(value));
@@ -2335,76 +2365,25 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
     bool receive=access.operation==XR_RBC_VALUE_CHANNEL_RECV || access.operation==XR_RBC_VALUE_CHANNEL_TRY_RECV ||
         access.operation==XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT;
     bool timed=access.operation==XR_RBC_VALUE_CHANNEL_SEND_TIMEOUT || access.operation==XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT;
-    XrtValueKind element = xrt_value_channel_element(kind, !receive);
-    bool text = element == XRT_VALUE_STRING;
-    if (element == XRT_VALUE_ARRAY_U8) {
-        if (access.operation == XR_RBC_VALUE_CHANNEL_RECV) {
-            XrtScheduler *scheduler = xrt_execution_tasks();
-            XrtChannelArrayU8Result answer = xrt_channel_array_u8_recv_step(xrt_exec_current(), scheduler, endpoint,
-                &stack->channel_wait, source);
-            if (xrt_exec_current()->status != XRT_STATUS_OK) return XRT_MANAGED_OK;
-            if (stack->channel_wait.ready) {
-                stack->scheduler = scheduler;
-                stack->task_wait = stack->channel_wait.ready;
-                stack->task_wait_source = source;
-                return XRT_MANAGED_OK;
-            }
-            tag = answer.tag;
-            managed_value = answer.value;
-        } else if (receive) tag = xrt_native_channel_array_u8_try_recv(endpoint, &managed_value, source);
-        else {
-            RbcValueOrigin message = rbc_value_origin(activation, access.other);
-            const XrtManagedHeader *value = NULL;
-            if (!message.activation) return XRT_MANAGED_ARGUMENT;
-            status = rbc_value_borrow_header(message, rbc_value_home(message.activation->code, message.value), &value);
-            if (status != XRT_MANAGED_OK) return status;
-            tag = xrt_native_channel_array_u8_try_send(endpoint, (XrtManagedHeader *)value, source);
-        }
+    if (!words) {
+        XrtChannelOwnerResult answer={0};
+        if (!rbc_channel_owner_step(stack,activation,access,endpoint,&answer,&status,source)) return status;
+        tag=answer.tag;
+        managed_value=answer.value;
     } else if (timed) {
         int64_t ms;
         memcpy(&ms,&rbc_value_register(stack,activation,receive ? access.other : access.index)->bits,sizeof(ms));
-        if (text) {
-            XrtChannelStringResult answer;
-            if (stack->channel_wait.ready) answer=xrt_native_channel_string_timed_finish_status(&stack->channel_wait,source);
-            else if (receive) answer=xrt_native_channel_string_recv_timeout_begin_status(endpoint,ms,&stack->channel_wait,source);
-            else {
-                const XrtStringBacking *message=NULL;
-                status=rbc_value_string_borrow(activation,access.other,&message);
-                if (status!=XRT_MANAGED_OK) return status;
-                answer=xrt_native_channel_string_send_timeout_begin_status(endpoint,(XrtManagedHeader *)message,ms,&stack->channel_wait,source);
-            }
-            tag=answer.tag;
-            managed_value=answer.value;
-        } else {
-            XrtChannelI64Result answer;
-            if (stack->channel_wait.ready) answer=xrt_native_channel_i64_timed_finish_status(&stack->channel_wait,source);
-            else if (receive) answer=xrt_native_channel_i64_recv_timeout_begin_status(endpoint,ms,&stack->channel_wait,source);
-            else {
-                int64_t message;
-                memcpy(&message,&rbc_value_register(stack,activation,access.other)->bits,sizeof(message));
-                answer=xrt_native_channel_i64_send_timeout_begin_status(endpoint,message,ms,&stack->channel_wait,source);
-            }
-            tag=answer.tag;
-            number=answer.value;
+        XrtChannelI64Result answer;
+        if (stack->channel_wait.ready) answer=xrt_native_channel_i64_timed_finish_status(&stack->channel_wait,source);
+        else if (receive) answer=xrt_native_channel_i64_recv_timeout_begin_status(endpoint,ms,&stack->channel_wait,source);
+        else {
+            int64_t message;
+            memcpy(&message,&rbc_value_register(stack,activation,access.other)->bits,sizeof(message));
+            answer=xrt_native_channel_i64_send_timeout_begin_status(endpoint,message,ms,&stack->channel_wait,source);
         }
-        if (stack->channel_wait.ready) {
-            stack->scheduler=xrt_execution_tasks();
-            stack->task_wait=stack->channel_wait.ready;
-            stack->task_wait_source=source;
-            return XRT_MANAGED_OK;
-        }
-    } else if (kind==XRT_VALUE_RECEIVER_STRING) {
-        XrtChannelStringResult answer={0};
-        if (access.operation==XR_RBC_VALUE_CHANNEL_RECV) {
-            if (!rbc_channel_string_block(stack,endpoint,false,NULL,&answer,source)) return XRT_MANAGED_OK;
-        } else answer.tag=xrt_native_channel_string_try_recv(endpoint,&answer.value,source);
         tag=answer.tag;
-        managed_value=answer.value;
-    } else if (kind==XRT_VALUE_SENDER_STRING) {
-        const XrtStringBacking *message=NULL;
-        status=rbc_value_string_borrow(activation,access.other,&message);
-        if (status!=XRT_MANAGED_OK) return status;
-        tag=xrt_native_channel_string_try_send(endpoint,(XrtManagedHeader *)message,source);
+        number=answer.value;
+        if (rbc_channel_parks(stack,source)) return XRT_MANAGED_OK;
     } else if (access.operation==XR_RBC_VALUE_CHANNEL_RECV) {
         XrtChannelResult outcome;
         if (!rbc_channel_i64_block(stack,endpoint,false,&number,&outcome,source)) return XRT_MANAGED_OK;
@@ -2422,8 +2401,9 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
     out.address[sum->sum_tag]=(uint8_t)tag;
     if (receive && !tag) {
         uint8_t *payload=out.address+activation->image->slots[sum->first_field].offset;
-        if (text || element == XRT_VALUE_ARRAY_U8) memcpy(payload,&managed_value,sizeof(managed_value));
-        else memcpy(payload,&number,sizeof(number));
+        if (!words) memcpy(payload,&managed_value,sizeof(managed_value));
+        else if (!rbc_state_scalar_store(activation->image->types[activation->image->slots[sum->first_field].type-1].kind,
+            (uint64_t)number,payload)) return XRT_MANAGED_ARGUMENT;
     }
     return XRT_MANAGED_OK;
 }

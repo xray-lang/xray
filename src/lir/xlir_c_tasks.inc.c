@@ -95,11 +95,10 @@ static bool c_channel_checked(XrLirOp op) {
     return op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR;
 }
 
-/* An untimed i64 operation tells a failure apart in its answer. */
+/* An untimed operation on words tells a failure apart in its answer. */
 static bool c_channel_i64_answer(LirC *c, const XrLirInstructionView *v) {
     if (v->op != XR_LIR_CHANNEL_SEND && v->op != XR_LIR_CHANNEL_RECV && v->op != XR_LIR_CHANNEL_RECV_OR) return false;
-    XrLirType endpoint = c_value_type(c, v->operands[0]);
-    return endpoint != XR_LIR_SENDER_STRING && endpoint != XR_LIR_RECEIVER_STRING && endpoint != XR_LIR_RECEIVER_ARRAY_U8;
+    return !xr_lir_channel_owner_message(c->request->module, c_value_type(c, v->operands[0]), v->op == XR_LIR_CHANNEL_SEND);
 }
 
 static bool c_task_points(const XrLirInstructionView *v) {
@@ -274,7 +273,7 @@ static bool c_direct_payload_error_step(const LirC *c, uint32_t id) {
     if (!c_private_direct_step(c, id) || !c_step_inline_shape(c, f->error) ||
         xr_lir_fieldless_error(m, f->error, NULL)) return false;
     return f->result == XR_LIR_UNIT || (f->result >= XR_LIR_I1 && f->result <= XR_LIR_F64) || f->result == XR_LIR_RUNE ||
-        c_managed_leaf(f->result) || c_direct_class_result(m, f->result) ||
+        c_managed_leaf(c, f->result) || c_direct_class_result(m, f->result) ||
         c_step_inline_shape(c, f->result);
 }
 
@@ -301,34 +300,25 @@ static bool c_step_implicit_result_arg(const LirC *c, uint32_t id) {
 
 /* The direct result destination is an ABI argument even if Xray has no
  * source parameters. A scheduler callback still takes only frame/result. */
-static const char *c_channel_family(XrLirType endpoint) {
-    if (endpoint == XR_LIR_RECEIVER_ARRAY_U8) return "array_u8";
-    return endpoint == XR_LIR_SENDER_STRING || endpoint == XR_LIR_RECEIVER_STRING ? "string" : "i64";
-}
-
 /* The wait and the answer of every channel operation in a body. A wait inside
  * a loop is entered again by a jump, and GCC takes the address of a variable
  * of the block for a pointer that outlived it. */
 static void c_channel_state(LirC *c) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
-    bool i64 = false, string = false, bytes = false;
+    bool word = false, owner = false;
     for (uint32_t b = 0; b < f->block_count; ++b) {
         for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
             const XrLirInstructionView *v = &f->blocks[b].instructions[i].view;
             if (!c_channel_wait(v->op))
                 continue;
-            switch (c_value_type(c, v->operands[0])) {
-            case XR_LIR_RECEIVER_ARRAY_U8: bytes = true; break;
-            case XR_LIR_SENDER_STRING:
-            case XR_LIR_RECEIVER_STRING: string = true; break;
-            default: i64 = true; break;
-            }
+            if (xr_lir_channel_owner_message(c->request->module, c_value_type(c, v->operands[0]), xr_lir_channel_send(v->op)))
+                owner = true;
+            else word = true;
         }
     }
-    if (i64) c_text(c, "    XrtChannelI64Result xrl_i64_answer;\n    (void)&xrl_i64_answer;\n");
-    if (string) c_text(c, "    XrtChannelStringResult xrl_string_answer;\n    (void)&xrl_string_answer;\n");
-    if (bytes) c_text(c, "    XrtChannelArrayU8Result xrl_array_u8_answer;\n    (void)&xrl_array_u8_answer;\n");
-    if (i64 || string || bytes) c_text(c, "    XrtChannelI64Wait xrl_channel_pending;\n    (void)&xrl_channel_pending;\n");
+    if (word) c_text(c, "    XrtChannelI64Result xrl_i64_answer;\n    (void)&xrl_i64_answer;\n");
+    if (owner) c_text(c, "    XrtChannelOwnerResult xrl_owner_answer;\n    (void)&xrl_owner_answer;\n");
+    if (word || owner) c_text(c, "    XrtChannelI64Wait xrl_channel_pending;\n    (void)&xrl_channel_pending;\n");
 }
 
 static bool c_step_restores(const LirC *c) {
@@ -825,8 +815,8 @@ static bool c_step_struct_arguments(LirC *c, uint32_t function) {
     if (!c_direct_read_step(c, function)) return false;
     for (uint32_t p = 0; p < count; ++p)
         if (c_step_value_formal(c, f->parameter_types[p]) ||
-            (f->parameter_types[p] != XR_LIR_STRING && c_managed_leaf(f->parameter_types[p]) &&
-             !xr_lir_channel_endpoint(f->parameter_types[p]) && !xr_lir_task_atomic_argument(f->parameter_types[p])))
+            (f->parameter_types[p] != XR_LIR_STRING && c_managed_leaf(c, f->parameter_types[p]) &&
+             !xr_lir_channel_endpoint(c->request->module, f->parameter_types[p]) && !xr_lir_task_atomic_argument(f->parameter_types[p])))
             return true;
     return false;
 }
@@ -869,7 +859,7 @@ static bool c_task_managed_leaf(const LirC *c,uint32_t id) {
     XrLirType type=value->type;
     if (value->parameter && !value->block &&
         (xr_lir_task_class_argument(c->request->module,type) || c_task_class_formal(c, id))) return true;
-    return c_managed_leaf(type);
+    return c_managed_leaf(c, type);
 }
 
 static bool c_task_owned_leaf(const LirC *c, uint32_t id) {
@@ -902,9 +892,9 @@ static bool c_task_borrowed_parameter(LirC *c, uint32_t id) {
     const XrLirValueData *value = &f->values[id - 1];
     uint32_t count = xr_lir_worker_arguments(f->parameter_count, f->parameter_types);
     if (!value->parameter || value->block || c_task_consumed_formal(c, id)) return false;
-    if (xr_lir_channel_endpoint(value->type) || xr_lir_task_atomic_argument(value->type) ||
+    if (xr_lir_channel_endpoint(c->request->module, value->type) || xr_lir_task_atomic_argument(value->type) ||
         xr_lir_task_class_argument(c->request->module,value->type) || c_task_class_formal(c, id)) return true;
-    if (!c_managed_leaf(value->type)) return false;
+    if (!c_managed_leaf(c, value->type)) return false;
     return c_step_struct_arguments(c, c->function.id) ||
         (value->type == XR_LIR_STRING && c_tagged_arguments(c, f->generator, count, f->parameter_types));
 }
@@ -942,7 +932,7 @@ static bool c_task_value_parameter(LirC *c, uint32_t id) {
 static bool c_task_nullable_parameter(LirC *c, uint32_t id) {
     XrLirTypeView shape;
     return c_task_value_parameter(c, id) && xr_lir_type_view(c->request->module, c_value_type(c, id), &shape) == XR_LIR_OK &&
-        shape.kind == XR_LIR_TYPE_NULLABLE && (c_managed_leaf(shape.element) ||
+        shape.kind == XR_LIR_TYPE_NULLABLE && (c_managed_leaf(c, shape.element) ||
             xr_lir_class_reference_field_type(c->request->module, shape.element));
 }
 
@@ -983,9 +973,9 @@ static bool c_task_kept_formal(LirC *c, uint32_t id) {
     if (!c_task_borrowed_parameter(c, id)) return false;
     if (value->type == XR_LIR_ARRAY)
         return value->array_element >= XR_LIR_TYPE_COUNT || xr_lir_task_handle(value->array_element) ||
-            xr_lir_channel_endpoint(value->array_element);
+            xr_lir_channel_endpoint(c->request->module, value->array_element);
     XrLirType element = xr_lir_map_value_type(c->request->module, value->type);
-    return xr_lir_channel_endpoint(value->type) || xr_lir_task_class_argument(c->request->module, value->type) ||
+    return xr_lir_channel_endpoint(c->request->module, value->type) || xr_lir_task_class_argument(c->request->module, value->type) ||
         element >= XR_LIR_TYPE_COUNT;
 }
 static bool c_task_leaves(const XrLirBlockData *block, uint32_t instruction) {
@@ -1568,8 +1558,10 @@ static bool c_task_forwarded_function(const LirC *c, uint32_t value) {
 static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, uint32_t first, uint32_t count,
     const XrLirType *types) {
     c_text(c, "(const XrtTaskArgument[]){");
+    const XrLirModule *module = c->request->module;
     for (uint32_t a = 0; a < count; ++a) {
         const uint32_t operand = v->operands[first + a];
+        XrLirType sent = xr_lir_channel_element(module, types[a], true), received = xr_lir_channel_element(module, types[a], false);
         if (a) c_text(c, ", ");
         if (xr_lir_task_callable_argument(c->request->module, types[a])) {
             c_format(c, "{.kind=%s, %s.as.function=(const XrtFunction[]){", c_task_forwarded_function(c, operand) ?
@@ -1581,8 +1573,6 @@ static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, uint3
         }
         const char *kind;
         switch (types[a]) {
-        case XR_LIR_SENDER_I64: kind = "SENDER_I64"; break;
-        case XR_LIR_RECEIVER_I64: kind = "RECEIVER_I64"; break;
         case XR_LIR_SENDER_STRING: kind = "SENDER_STRING"; break;
         case XR_LIR_RECEIVER_STRING: kind = "RECEIVER_STRING"; break;
         case XR_LIR_STRING: kind = "STRING"; break;
@@ -1591,7 +1581,8 @@ static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, uint3
         case XR_LIR_I1: kind = "BOOL"; break;
         case XR_LIR_I64: kind = "I64"; break;
         default:
-            kind = xr_lir_task_handle(types[a]) ? "TASK" :
+            kind = xr_lir_channel_scalar(sent) ? "SENDER_I64" : xr_lir_channel_scalar(received) ? "RECEIVER_I64" :
+                xr_lir_task_handle(types[a]) ? "TASK" :
                 xr_lir_shared_class(c->request->module, types[a]) ? "SHARED_CLASS" :
                 xr_lir_net_argument_storage(c->request->module, types[a]) == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ? "NET_LISTENER" :
                 xr_lir_net_argument_storage(c->request->module, types[a]) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE ? "NET_CONN" : "MANAGED";
@@ -2083,11 +2074,9 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
     bool send = v->op == XR_LIR_CHANNEL_SEND || v->op == XR_LIR_CHANNEL_SEND_TIMEOUT;
     bool timed = v->op == XR_LIR_CHANNEL_SEND_TIMEOUT || v->op == XR_LIR_CHANNEL_RECV_TIMEOUT;
     ++c->task_pc;
-    XrLirType endpoint = c_value_type(c, v->operands[0]);
-    bool text = endpoint == XR_LIR_SENDER_STRING || endpoint == XR_LIR_RECEIVER_STRING;
-    bool bytes = endpoint == XR_LIR_RECEIVER_ARRAY_U8;
-    bool owned = text || bytes, scalar = c_channel_i64_answer(c, v);
-    const char *family = c_channel_family(endpoint);
+    XrLirType message = xr_lir_channel_element(c->request->module, c_value_type(c, v->operands[0]), send);
+    bool owned = !xr_lir_channel_scalar(message), scalar = c_channel_i64_answer(c, v);
+    const char *family = owned ? "owner" : "i64";
     /* The operation leaves its failure in the status: a failure edge reads
      * it, and without one the step leaves with it. A scalar answer names the
      * failure, so the common case needs no execution context. */
@@ -2098,7 +2087,9 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
     c_format(c, "      xrl_%s_answer = xrt_native_channel_%s_%s%s_begin_status(%s", family, family, send ? "send" : "recv",
         timed ? "_timeout" : "", timed ? "" : "xrl_tasks, ");
     c_value(c, v->operands[0]);
-    if (send) { c_text(c, ", "); c_value(c, v->operands[1]); }
+    if (send) c_text(c, ", ");
+    if (send && owned) c_passed_argument(c, v, message, 1);
+    else if (send) c_channel_word(c, message, v->operands[1]);
     if (timed) { c_text(c, ", "); c_value(c, v->operands[v->operand_count - 1]); }
     c_format(c, ", &xrl_channel_pending, %" PRIu32 ");\n", site);
     if (!failure) c_channel_leave_failed(c, scalar);
@@ -2122,19 +2113,23 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
     if (v->op == XR_LIR_CHANNEL_RECV_OR) {
         c_format(c, "      v%" PRIu32 " = xrl_i64_answer.tag == 3 ? ", v->result);
         c_value(c, v->operands[1]);
-        c_text(c, " : xrl_i64_answer.value;\n");
+        c_text(c, " : ");
+        c_channel_from_word(c, message, "xrl_i64_answer.value");
+        c_text(c, ";\n");
     } else if (send && timed) {
         c_format(c, "      v%" PRIu32 " = (%s){0}; v%" PRIu32 ".tag = (uint8_t)xrl_%s_answer.tag;\n",
             v->result, c_type(c, v->type), v->result, family);
-    } else if (text && send) c_format(c, "      (void)xrl_string_answer; v%" PRIu32 " = 0;\n", v->result);
-    else if (owned) {
+    } else if (send && owned) c_format(c, "      (void)xrl_owner_answer; v%" PRIu32 " = 0;\n", v->result);
+    else if (send) c_format(c, "      v%" PRIu32 " = xrl_i64_answer.value;\n", v->result);
+    else {
         c_text(c, "      "); c_value(c, v->result);
         c_format(c, " = (%s){0};\n      ", c_type(c, v->type)); c_value(c, v->result);
         c_format(c, ".tag = (uint8_t)xrl_%s_answer.tag;\n      ", family); c_value(c, v->result);
-        c_format(c, ".payload.variant0.f0 = xrl_%s_answer.value;\n", family);
-    } else if (send) c_format(c, "      v%" PRIu32 " = xrl_i64_answer.value;\n", v->result);
-    else c_format(c, "      v%" PRIu32 " = (%s){0};\n      v%" PRIu32 ".tag = (uint8_t)xrl_i64_answer.tag;\n"
-        "      v%" PRIu32 ".payload.variant0.f0 = xrl_i64_answer.value;\n", v->result, c_type(c, v->type), v->result, v->result);
+        c_text(c, ".payload.variant0.f0 = ");
+        if (owned) c_text(c, "xrl_owner_answer.value");
+        else c_channel_from_word(c, message, "xrl_i64_answer.value");
+        c_text(c, ";\n");
+    }
     c_text(c, "    }\n");
 }
 

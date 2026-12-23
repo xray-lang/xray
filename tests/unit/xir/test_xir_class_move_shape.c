@@ -4,11 +4,11 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * test_xir_class_move_shape.c - Common rejects copying a take into an ancestor
+ * test_xir_class_move_shape.c - A taken class value converts to an ancestor
  *
  * KEY CONCEPT:
  *   Real class declarations and constructor facts survive the Source session.
- *   Raw body mutations cannot turn an explicit take into an ancestor copy.
+ *   The conversion makes an owner of its own; the taken one is released apart.
  */
 #include "base/xmalloc.h"
 #include "toolchain/xcompiler_session.h"
@@ -223,24 +223,19 @@ static void class_move_case_init(const ClassMoveFixture *fixture,ClassMoveKind k
     function->blocks=&output->block;function->block_count=1;function->operands=NULL;function->operand_count=0;
 }
 
-static void class_move_copy_refusal(const ClassMoveFixture *fixture,ClassMoveCase *test) {
+static void class_move_copy_ancestor(const ClassMoveFixture *fixture,ClassMoveCase *test) {
     XrXirFunction *function=test->functions+test->function;
     XrXirType saved=function->result;CHECK(saved==fixture->dog);
     XrXirInstruction *copy=test->instructions+test->copy;
     CHECK(copy->op==XR_XIR_COPY && copy->type==saved);
     copy->type=fixture->base;function->result=fixture->base;
-    XrXirArtifact *rejected=NULL;XrXirDiagnostic diagnostic={0};
-    XrXirStatus status=xr_xir_compile_check_v2(fixture->context,&test->module,
-        xr_xir_compile_artifact_construction(fixture->source),&rejected,&diagnostic);
-    class_move_status("ancestor COPY refusal",status,&diagnostic);
-    CHECK(status==XR_XIR_UNSUPPORTED && diagnostic.status==status && !rejected);
-    CHECK(diagnostic.function==test->function && diagnostic.block==0 && diagnostic.instruction==test->copy);
+    xr_xir_compile_artifact_free(class_move_check(fixture,&test->module,"ancestor COPY of a take"));
     copy->type=saved;function->result=saved;
     XrXirArtifact *restored=class_move_check(fixture,&test->module,"restored same-type COPY");
     xr_xir_compile_artifact_free(restored);
 }
 
-static void class_move_retain_refusal(const ClassMoveFixture *fixture,XrXirArtifact *lowered,
+static void class_move_retain_ancestor(const ClassMoveFixture *fixture,XrXirArtifact *lowered,
     uint32_t function_id,uint32_t instruction) {
     const XrXirModule *module=xr_xir_compile_artifact_module(lowered);
     XrXirType base=class_move_class(module,"Base"),dog=class_move_class(module,"Dog");
@@ -272,9 +267,8 @@ static void class_move_retain_refusal(const ClassMoveFixture *fixture,XrXirArtif
     retain->type=base;function->result=base;
     XrXirDiagnostic diagnostic={0};
     XrXirStatus status=xr_xir_compile_artifact_verify(lowered,&diagnostic);
-    class_move_status("ancestor OWNED_RETAIN refusal",status,&diagnostic);
-    CHECK(status==XR_XIR_UNSUPPORTED && diagnostic.status==status);
-    CHECK(diagnostic.function==function_id && diagnostic.block==0 && diagnostic.instruction==instruction);
+    class_move_status("ancestor OWNED_RETAIN of a take",status,&diagnostic);
+    CHECK(status==XR_XIR_OK);
     retain->type=dog;function->result=dog;
     CHECK(xr_xir_compile_artifact_verify(lowered,NULL)==XR_XIR_OK);
 }
@@ -301,7 +295,7 @@ static void class_move_lowered(const ClassMoveFixture *fixture,const ClassMoveCa
     CHECK(physical!=source && physical->functions!=source->functions &&
         physical->functions[selected].instructions!=source->functions[test->function].instructions);
     CHECK(physical->functions[selected].instructions[test->copy].op==XR_XIR_OWNED_RETAIN);
-    if(kind!=CLASS_ORDINARY_COPY)class_move_retain_refusal(fixture,lowered,selected,test->copy);
+    if(kind!=CLASS_ORDINARY_COPY)class_move_retain_ancestor(fixture,lowered,selected,test->copy);
     xr_xir_compile_artifact_free(lowered);xr_xir_compile_artifact_free(specialized);
 }
 
@@ -309,7 +303,7 @@ static void class_move_case(const ClassMoveFixture *fixture,ClassMoveKind kind) 
     uint64_t held=class_move_held(fixture->context);ClassMoveCase test;
     class_move_case_init(fixture,kind,&test);
     XrXirArtifact *checked=class_move_check(fixture,&test.module,"raw COPY positive");
-    if(kind!=CLASS_ORDINARY_COPY)class_move_copy_refusal(fixture,&test);
+    if(kind!=CLASS_ORDINARY_COPY)class_move_copy_ancestor(fixture,&test);
     class_move_lowered(fixture,&test,checked,kind);
     xr_xir_compile_artifact_free(checked);xr_free(test.functions);
     CHECK(class_move_held(fixture->context)==held);
@@ -327,6 +321,6 @@ int main(int argc,char **argv) {
     for(uint32_t k=0;k<3;++k)class_move_case(&fixture,(ClassMoveKind)k);
     xr_xir_compile_artifact_free(fixture.source);
     CHECK(class_move_held(&context)==held);xr_compile_resources_release(context.resources);
-    puts("class Common COPY/OWNED_RETAIN: ordinary ancestor and same-type takes pass; take upcasts reject");
+    puts("class Common COPY/OWNED_RETAIN: ordinary values and takes convert to an ancestor");
     return 0;
 }

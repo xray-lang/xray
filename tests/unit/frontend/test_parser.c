@@ -1063,7 +1063,7 @@ TEST(parser_rejects_posthoc_local_export) {
 
 TEST(parser_reexport_preserves_module_identity_kind) {
     setup();
-    AstNode *program = parse_ok("export { Base64EncodeOptions } from base64\n"
+    AstNode *program = parse_ok("export { Base64Options } from base64\n"
                                 "export * from \"./local_vectors\"\n");
     ASSERT_EQ_INT(program->as.program.count, 2);
 
