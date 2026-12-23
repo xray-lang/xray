@@ -1,0 +1,65 @@
+// A temporary of a constructor ends with its statement: in a field initializer, in the body
+// and next to a catch clause that nothing can reach.
+import runtime
+
+// Each Token keeps one channel alive, so the shared storage counts live tokens.
+final class Token {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) { this.tx = tx }
+    size() -> i64 { return this.tx.capacity }
+}
+fn token() -> Token {
+    const (tx, rx) = Channel<i64>(1)
+    return Token(tx)
+}
+fn unit() -> i64 {
+    const base = runtime.sharedBytes()
+    const t = token()
+    const bytes = runtime.sharedBytes() - base
+    return bytes / t.size()
+}
+const UNIT = unit()
+fn live() -> i64 { return runtime.sharedBytes() / UNIT }
+
+fn use(t: Token, n: i64) -> i64 { return t.size() * 10 + n }
+
+final class Plain {
+    first: i64 = use(token(), live())
+    second: i64 = live()
+    third: i64
+    fourth: i64
+    init() {
+        this.third = use(token(), live())
+        this.fourth = live()
+    }
+}
+
+enum Failure { Wrong }
+fn small(n: i64) throws(Failure) -> i64 {
+    if (n > 100) { throw Failure.Wrong }
+    return n
+}
+final class Guarded {
+    value: i64
+    after: i64
+    init(add: i64) {
+        defer { print("leaving ${live()}") }
+        var got = 0
+        try { got = small(use(token(), live() + add)) }
+        catch (error) { got = use(token(), live()) }
+        catch (error: Failure) { got = use(token(), 2) }
+        this.value = got
+        this.after = live()
+    }
+}
+
+fn run() {
+    const plain = Plain()
+    print("${plain.first} ${plain.second} ${plain.third} ${plain.fourth}")
+    const kept = Guarded(0)
+    print("${kept.value} ${kept.after}")
+    const caught = Guarded(200)
+    print("${caught.value} ${caught.after}")
+    print("after ${live()}")
+}
+run()

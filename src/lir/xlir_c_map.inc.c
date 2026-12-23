@@ -465,7 +465,8 @@ static bool c_map_landing_round_trip(const LirC *c, const XrLirInstructionView *
     if (v->op == XR_LIR_MAP_CELL_DROP)
         return bindings && bindings[v->operands[0]].kind == XR_LIR_HOME_BINDING_LANDING;
     if (v->op == XR_LIR_MAP_DROP) return c_landing(c, v->operands[0]);
-    return v->op == XR_LIR_CELL_READ && v->type == XR_LIR_MAP_STRING_I64 && c_landing(c, v->result);
+    return (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_TAKE) && v->type == XR_LIR_MAP_STRING_I64 &&
+        c_landing(c, v->result);
 }
 static void c_json_map_literal_inputs(LirC *c, const XrLirInstructionView *v, XrLirMapLiteral literal) {
     c_format(c,"    XrtMapJsonValueInput xrl_map_inputs%" PRIu32 "[%" PRIu32 "] = {0};\n",v->result,literal.count);

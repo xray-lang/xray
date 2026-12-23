@@ -1,0 +1,56 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * https://www.xray-lang.org
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ *
+ * tree_source.h - Build the program tree of a short text
+ */
+#ifndef TREE_SOURCE_H
+#define TREE_SOURCE_H
+
+#include "../../test_framework.h"
+#include "frontend/parser/xast_api.h"
+#include "frontend/parser/xparse.h"
+#include "hir/xhir_tree.h"
+#include "toolchain/xcompiler_session.h"
+
+enum { TEXT_LIMIT = 4096 };
+
+typedef struct Source {
+    XrCompileResources *resources;
+    XrCompilerSession *session;
+    AstNode *program;
+    XrHirTree *tree;
+    const XrHirTreeView *view;
+} Source;
+
+static bool source_parse(Source *source, const char *text, XrCompileResourceLimits limits) {
+    *source = (Source){0};
+    return xr_compile_resources_new(&limits, &source->resources) == XR_COMPILE_RESOURCE_OK &&
+        xr_compile_session_new(source->resources, &source->session) == XR_COMPILE_RESOURCE_OK &&
+        xr_compile_parse_with_source(source->session, text, "main.xr", &source->program) == XR_PARSE_OK;
+}
+
+static XrCompileResourceStatus source_build(Source *source, XrCompileRequestControl *control) {
+    XrHirTreeModule module = {"main", source->program, NULL};
+    XrHirTreeInput input = {.resources = source->resources, .control = control, .modules = &module, .module_count = 1};
+    XrCompileResourceStatus status = xr_hir_tree_build(&input, &source->tree);
+    source->view = xr_hir_tree_view(source->tree);
+    return status;
+}
+
+static void source_close(Source *source) {
+    xr_hir_tree_free(source->tree);
+    xr_program_destroy(source->program);
+    xr_compile_session_free(source->session);
+    xr_compile_resources_release(source->resources);
+}
+
+static void put(char *out, const char *text) {
+    size_t used = strlen(out), length = strlen(text);
+    if (used + length < TEXT_LIMIT)
+        memcpy(out + used, text, length + 1);
+}
+
+#endif

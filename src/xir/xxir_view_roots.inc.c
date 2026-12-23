@@ -166,7 +166,7 @@ static XrXirStatus view_root_step(ViewRootQuery *q,ViewOriginPair site,ViewOrigi
         }
         break;
     }
-    case XR_XIR_CELL_NEW:return context.second ? XR_XIR_BAD_TYPE : view_root_emit(q,site,context,XR_XIR_VIEW_ROOT_CELL);
+    case XR_XIR_CELL_NEW:case XR_XIR_CELL_NEW_TAKE:return context.second ? XR_XIR_BAD_TYPE : view_root_emit(q,site,context,XR_XIR_VIEW_ROOT_CELL);
     case XR_XIR_SLOT_LOAD:
         if (xr_xir_type_is_cell(c->module->types,op->type)) {
             if (c->symbolic_parameters) return view_root_symbolic_slot(q,(uint32_t)op->immediate,context);

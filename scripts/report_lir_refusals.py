@@ -15,7 +15,6 @@ from xraytest.scheduler_cases import scheduler_inputs
 
 
 _FIXTURES = PurePosixPath("tests/fixtures/lir_cli")
-_TLS = "test_lir_cli_net_tls_checked"
 
 
 def _fixture_rows(root, folder, named=frozenset()):
@@ -39,16 +38,6 @@ def _fixture_rows(root, folder, named=frozenset()):
         if not (root / entry).is_file() or (root / entry).resolve() != root / entry:
             raise ValueError(f"Missing or redirected lowering fixture: {entry}")
         yield label, {"entry": entry, "origin": "entry", "diagnostic": row["lowering_error"]}
-
-
-def _provider(command):
-    positions = [i for i, arg in enumerate(command) if Path(arg).name == _TLS + ".py"]
-    if len(positions) != 1:
-        raise ValueError("Missing or duplicate TLS checker")
-    args = command[positions[0] + 1:]
-    if len(args) not in (3, 4) or not all(args):
-        raise ValueError("Unexpected TLS provider registration")
-    return len(args) == 4
 
 
 def _selections(command, option):
@@ -94,8 +83,6 @@ def _reports(registry, selected, root, extra):
                 if not named or label in named:
                     yield name, "fixture/" + row["entry"], row
             continue
-        if name == _TLS and _provider(command):
-            continue
         for key, row in extra.items():
             owner, label = key.split("/", 1)
             if owner == name and (not named or label in named):
@@ -110,9 +97,6 @@ def refusal_owners(registry, root):
         raise ValueError("Duplicate CTest registration")
     extra = read_catalogue(root / _FIXTURES / "lowering_refusals.json")
     required = set(extra)
-    if _TLS in tests and _provider(tests[_TLS].get("command", [])):
-        # A linked identity provider exercises successful TLS products.
-        required = {key for key in required if not key.startswith(_TLS + "/")}
     for manifest in (root / _FIXTURES).rglob("cases.json"):
         folder = manifest.parent.relative_to(root).as_posix()
         for _, row in _fixture_rows(root, folder):

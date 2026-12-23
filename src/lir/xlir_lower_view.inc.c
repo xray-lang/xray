@@ -233,13 +233,15 @@ static bool lower_view_instruction(LowerFunction *f, uint32_t block, uint32_t in
         XrLirInstruction length = {.op=XR_LIR_STRING_BYTE_LEN,.type=XR_LIR_I64,
             .operands=&text,.operand_count=1,.source=lower_source(c)};
         uint32_t consumer = f->source->parameter_count + byte_lengths[index].consumer - 1;
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &length, &f->values[consumer]));
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &length, &f->values[consumer])) &&
+            (!byte_lengths[index].release || lower_release(f, block, byte_lengths[index].release - 1));
     }
     if (op->op == XR_XIR_VIEW_NEW && byte_lengths && byte_lengths[index].receiver) {
         XrLirValue owner = {0};
         *handled = true;
         return lower_value(f, byte_lengths[index].receiver - 1, &owner) &&
-            lower_slice_call(f, block, XR_LIR_SLICE_OP_NEW, XR_LIR_U8, &owner, 1, &f->values[result]);
+            lower_slice_call(f, block, XR_LIR_SLICE_OP_NEW, XR_LIR_U8, &owner, 1, &f->values[result]) &&
+            (!byte_lengths[index].release || lower_release(f, block, byte_lengths[index].release - 1));
     }
     if (op->op == XR_XIR_CALL && c->lossy_utf8 && xir_lossy_utf8_callable(c->source, (uint32_t)op->immediate)) {
         XR_CHECK(op->args[1] == 1 && op->args[0] < f->source->operand_count,

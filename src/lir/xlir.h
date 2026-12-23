@@ -213,6 +213,9 @@ enum {
  * throw, is taken when the group itself had cancelled the member its body
  * waited for: that cancellation ends here and the group's error leaves. */
 enum { XR_LIR_AWAIT_CONSUME = 1, XR_LIR_AWAIT_LANDED = 2, XR_LIR_AWAIT_ABANDON = 4, XR_LIR_AWAIT_CANCELLED = 8 };
+/* TASK_RELEASE bits: only the wait that has just ended ever named the
+ * handle, so the delivered value goes with it and its receiver owns it alone. */
+enum { XR_LIR_RELEASE_DELIVERED = 1 };
 /* NULLABLE_UNWRAP bits: the producer proves the value present, so the
  * unwrap is no failure point; the backends still check it. */
 enum { XR_LIR_UNWRAP_PRESENT = 1 };
@@ -258,6 +261,12 @@ static inline bool xr_lir_generator_op(XrLirOp op) {
     return (op >= XR_LIR_GENERATOR_NEW && op <= XR_LIR_ITERATOR_CLOSE) ||
         op == XR_LIR_ITERATOR_NTH || op == XR_LIR_STRING_RUNES;
 }
+typedef enum XrLirRuneProperty {
+    XR_LIR_RUNE_LETTER,
+    XR_LIR_RUNE_NUMBER,
+    XR_LIR_RUNE_ALPHANUMERIC,
+    XR_LIR_RUNE_WHITESPACE
+} XrLirRuneProperty;
 typedef enum XrLirPredicate {
     XR_LIR_PREDICATE_NONE,
     XR_LIR_EQ,

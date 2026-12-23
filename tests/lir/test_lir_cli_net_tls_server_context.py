@@ -90,7 +90,7 @@ def retire(command, workspace, env, signal, cancel):
     finally:
         service.join(10)
     assert not service.is_alive() and observations == ["closed"], observations
-    assert result.stderr == b"" and result.stdout == (b"true\n3\ntrue\n0\n" if cancel else b"true\n42\ntrue\n0\n"), result
+    assert result.stderr == b"" and result.stdout == (b"true\n2\ntrue\n0\n" if cancel else b"true\n42\ntrue\n0\n"), result
 
 
 def main():
@@ -106,7 +106,7 @@ def main():
             if mode == "success":
                 tls.load_cert_chain(workspace / "client.pem", workspace / "client-key.pem")
             with socket.socket() as signal:
-                port = listen(signal)
+                port = listen(signal, 8)
                 source = workspace / "server.xr"
                 settings = f"const controlPort = {port}\nconst timeoutMs = {250 if mode == 'timeout' else 5000}\n"
                 settings += f"const attempts = {2 if mode == 'reject' else 1}\n"
@@ -124,7 +124,7 @@ def main():
         teardown = (root / "tests/fixtures/lir_cli/net_tls_transfer/server_context_retire.xr").read_text(encoding="utf-8")
         for cancel in (False, True):
             with socket.socket() as signal:
-                settings = f"const controlPort = {listen(signal)}\nconst cancel = {str(cancel).lower()}\n"
+                settings = f"const controlPort = {listen(signal, 8)}\nconst cancel = {str(cancel).lower()}\n"
                 source = workspace / "retire.xr"
                 source.write_text(settings + teardown, encoding="utf-8")
                 native = workspace / ("retire.exe" if os.name == "nt" else "retire")

@@ -49,13 +49,13 @@ static Adoption *adopting;
 static void verify_adoption(XrtManagedStatus failure) {
     const Adoption *state = adopting;
     /* Neither the transferred owners nor the still-local parameters have
-     * been unwound. At the bounds check b also has a local copy. */
+     * been unwound. At the bounds check only the local copy still owns b. */
     if (!state || adopt_mode >= 3 ||
         failure != (adopt_mode == 2 ? XRT_MANAGED_BOUNDS : XRT_MANAGED_OOM) ||
         *state->p0 != (adopt_mode == 0 ? state->watch0 : NULL) ||
         *state->p1 != (adopt_mode < 2 ? state->watch1 : NULL) ||
         atomic_load(&state->watch0->references) != 2 ||
-        atomic_load(&state->watch1->references) != (adopt_mode == 2 ? 3 : 2)) abort();
+        atomic_load(&state->watch1->references) != 2) abort();
     if (fputc('V', stderr) == EOF || fflush(stderr)) abort();
 }
 #define xrt_fatal_index(exec, site, index, length) do { \

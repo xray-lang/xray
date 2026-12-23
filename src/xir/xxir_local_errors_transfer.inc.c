@@ -7,9 +7,10 @@
  * xxir_local_errors_transfer.inc.c - Local error value and cell transfer
  */
 static void local_error_cells(LocalErrorCfg *cfg,uint64_t *row,uint32_t target,const uint64_t *value) {
-    for (uint32_t v=0;v<cfg->values;++v) {
+    for (uint32_t s=0;s<cfg->active;++s) {
+        const uint32_t v=cfg->tracked[s];
         if (!xr_xir_type_is_cell(&cfg->terms.types,cfg->types[v])) continue;
-        uint64_t *set=local_error_value(cfg,row,v);if (!set) continue;
+        uint64_t *set=local_error_value(cfg,row,v);
         memset(set,0,(size_t)cfg->words*sizeof(*set));
         if (target<cfg->values && cfg->roots[v]==cfg->roots[target])
             memcpy(set,value,(size_t)cfg->words*sizeof(*set));
@@ -17,10 +18,9 @@ static void local_error_cells(LocalErrorCfg *cfg,uint64_t *row,uint32_t target,c
     }
 }
 static void local_error_assign(LocalErrorCfg *cfg,uint64_t *row,uint32_t target,const uint64_t *value) {
-    for (uint32_t v=0;v<cfg->values;++v) {
-        if (cfg->roots[v]!=cfg->roots[target]) continue;
-        uint64_t *set=local_error_value(cfg,row,v);
-        if (set) memcpy(set,value,(size_t)cfg->words*sizeof(*set));
+    for (uint32_t s=0;s<cfg->active;++s) {
+        const uint32_t v=cfg->tracked[s];
+        if (cfg->roots[v]==cfg->roots[target]) memcpy(local_error_value(cfg,row,v),value,(size_t)cfg->words*sizeof(*value));
     }
 }
 static bool local_error_boundary(XrXirOp op) {
@@ -42,7 +42,7 @@ static XrXirStatus local_error_instruction(LocalErrorCfg *cfg,uint32_t index) {
     if (op->op==XR_XIR_PHI) return XR_XIR_OK;
     if (out) {
         memset(out,0,(size_t)cfg->words*sizeof(*out));
-        if (local_error_copy(op->op) || op->op==XR_XIR_CELL_NEW ||
+        if (local_error_copy(op->op) || xr_xir_op_makes_cell(op->op) ||
             op->op==XR_XIR_CELL_READ || op->op==XR_XIR_LOCAL_NEW || op->op==XR_XIR_LOCAL_READ ||
             op->op==XR_XIR_OWNED_LOCAL_NEW || op->op==XR_XIR_OWNED_LOCAL_READ ||
             op->op==XR_XIR_SCALAR_LOCAL_NEW || op->op==XR_XIR_SCALAR_LOCAL_READ) {
@@ -118,9 +118,10 @@ static bool local_error_filter(LocalErrorCfg *cfg,const XrXirInstruction *branch
         if (variant<0) return !yes;
     } else return true;
     if (value>=cfg->values || cfg->slots[value]==UINT32_MAX) return true;
-    for (uint32_t v=0;v<cfg->values;++v) {
+    for (uint32_t s=0;s<cfg->active;++s) {
+        const uint32_t v=cfg->tracked[s];
         if (cfg->roots[v]!=cfg->roots[value]) continue;
-        uint64_t *set=local_error_value(cfg,cfg->edge,v);if (!set) continue;
+        uint64_t *set=local_error_value(cfg,cfg->edge,v);
         if (yes && (set[0]&1)) { set[0]&=~UINT64_C(1);local_error_type(cfg,type,set); }
         for (uint32_t a=0;a<cfg->atom_count;++a) {
             bool match=cfg->atoms[a].type==type && (variant<0 || cfg->atoms[a].variant==(uint64_t)variant);

@@ -288,7 +288,7 @@ XR_FUNC XrXirStatus xr_hir_body_emit(XrHirBody *body,XrHirBodyUse handle,XrXirTy
         if (use->binding_kind == XR_HIR_BINDING_CAPTURE)
             binding->lexical_role = XIR_LEXICAL_CAPTURE;
         else if (binding->declaration.is_parameter &&
-            use->action.operation != XR_XIR_CELL_NEW && use->action.operation != XR_XIR_CELL_NEW_TAKE)
+            !xr_xir_op_makes_cell(use->action.operation))
             binding->lexical_role = binding->declaration.mode == XR_PARAM_REF ? XIR_LEXICAL_PARAMETER_REF :
                 binding->declaration.mode == XR_PARAM_MOVE ? XIR_LEXICAL_PARAMETER_MOVE : XIR_LEXICAL_PARAMETER_READ;
     }
@@ -532,7 +532,9 @@ XR_FUNC XrXirStatus xr_hir_body_project(XrHirBody *body,XrHirBodyUse handle,cons
         bool invoke=row->is_call&&((row->action.operation==XR_XIR_CALL&&projection->operation==XR_XIR_INVOKE)||
             (row->action.operation==XR_XIR_CALL_INDIRECT&&projection->operation==XR_XIR_INVOKE_INDIRECT));
         bool helper_invoke=row->nominal_helper&&(projection->operation==XR_XIR_INVOKE||projection->operation==XR_XIR_INVOKE_RESULT);
-        if(!invoke&&!helper_invoke&&(!row->foreign_slot||(projection->operation!=XR_XIR_CALL&&projection->operation!=XR_XIR_INVOKE_RESULT&&
+        /* The binding takes over a value that ends with its initializer. */
+        bool taken=row->initializes&&row->action.operation==XR_XIR_CELL_NEW&&projection->operation==XR_XIR_CELL_NEW_TAKE;
+        if(!invoke&&!helper_invoke&&!taken&&(!row->foreign_slot||(projection->operation!=XR_XIR_CALL&&projection->operation!=XR_XIR_INVOKE_RESULT&&
             projection->operation!=XR_XIR_INVOKE)))return XR_XIR_BAD_STRUCTURE;
     }
     if(row->is_call) {

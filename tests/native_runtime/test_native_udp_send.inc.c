@@ -133,7 +133,7 @@ static void send_udp_loopback(void *context) {
     uint8_t received[sizeof(packet) + 1] = {0};
     UdpSendProbe probe = {.bytes = packet, .length = sizeof(packet)};
     XrOsUdpDestination input = target;
-    CHECK(xrt_udp_send_begin(&probe.operation, poller, sender, binding.plan, &input, probe.length, 0) ==
+    CHECK(xrt_udp_send_begin(&probe.operation, poller, sender, &input, probe.length, 0) ==
         XRT_MANAGED_OK);
     input = (XrOsUdpDestination){0}; /* Only the copied address survives begin. */
     check_udp_send_result(scheduler, &probe, (int64_t)sizeof(packet));
@@ -141,20 +141,20 @@ static void send_udp_loopback(void *context) {
     CHECK(!memcmp(packet, received, sizeof(packet)));
 
     probe = (UdpSendProbe){0};
-    CHECK(xrt_udp_send_begin(&probe.operation, poller, sender, binding.plan, &target, 0, 0) == XRT_MANAGED_OK);
+    CHECK(xrt_udp_send_begin(&probe.operation, poller, sender, &target, 0, 0) == XRT_MANAGED_OK);
     check_udp_send_result(scheduler, &probe, 0);
     CHECK(xr_recv_timeout(test->receiver, received, sizeof(received), 1500) == 0);
 
     /* Supply one would-block result so the real poller and scheduler own a
      * registration. Neither a cancelled send nor an abandoned one emits bytes. */
     probe = (UdpSendProbe){.bytes=packet,.length=sizeof(packet),.wake_case=UDP_WAIT_CANCEL};
-    CHECK(xrt_udp_send_begin(&probe.operation, poller, sender, binding.plan, &target, probe.length, 0) ==
+    CHECK(xrt_udp_send_begin(&probe.operation, poller, sender, &target, probe.length, 0) ==
         XRT_MANAGED_OK);
     check_udp_send_result(scheduler, &probe, -1);
     int64_t cancelled = xrt_net_conn_last_code(sender, 1);
     CHECK(cancelled == XR_NETERR_CANCELLED && probe.result.cancellation.source_id == 1);
     probe = (UdpSendProbe){.bytes=packet,.length=sizeof(packet),.wake_case=UDP_WAIT_ABANDON};
-    CHECK(xrt_udp_send_begin(&probe.operation, poller, sender, binding.plan, &target, probe.length, 0) ==
+    CHECK(xrt_udp_send_begin(&probe.operation, poller, sender, &target, probe.length, 0) ==
         XRT_MANAGED_OK);
     check_udp_send_result(scheduler, &probe, 0);
     CHECK(xr_recv_timeout(test->receiver, received, sizeof(received), 0) == -1 &&
@@ -164,9 +164,9 @@ static void send_udp_loopback(void *context) {
      * must prevent both sends while allowing each to retire its own lease. */
     probe = (UdpSendProbe){.bytes = packet, .length = sizeof(packet)};
     XrtDatagram *abandoned = NULL;
-    CHECK(xrt_udp_send_begin(&probe.operation, poller, sender, binding.plan, &target, probe.length, 0) ==
+    CHECK(xrt_udp_send_begin(&probe.operation, poller, sender, &target, probe.length, 0) ==
         XRT_MANAGED_OK);
-    CHECK(xrt_udp_send_begin(&abandoned, poller, sender, binding.plan, &target, 0, 0) == XRT_MANAGED_OK);
+    CHECK(xrt_udp_send_begin(&abandoned, poller, sender, &target, 0, 0) == XRT_MANAGED_OK);
     xrt_net_conn_close(sender, 1);
     raw = xrt_net_conn_fd(sender, 1);
     CHECK(raw == -1);

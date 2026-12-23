@@ -457,7 +457,7 @@ static bool storage_is_handle(const XirStorageFlow *flow, uint32_t function, uin
 
 static bool storage_new_place(XrXirOp op) {
     return op == XR_XIR_LOCAL_NEW || op == XR_XIR_SCALAR_LOCAL_NEW || op == XR_XIR_OWNED_LOCAL_NEW ||
-        op == XR_XIR_LOCAL_UNINIT || op == XR_XIR_CELL_NEW || op == XR_XIR_CELL_NEW_TAKE;
+        op == XR_XIR_LOCAL_UNINIT || xr_xir_op_makes_cell(op);
 }
 
 static bool storage_read(XrXirOp op) {

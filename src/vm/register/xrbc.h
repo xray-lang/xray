@@ -135,7 +135,7 @@
     X(MAP_MEMO_KEEP, AB) \
     X(TASK_SPAWN, ABX) \
     X(TASK_AWAIT, ABC) \
-    X(TASK_RELEASE, A) \
+    X(TASK_RELEASE, AB) \
     X(TASK_UNWIND_RELEASE, A) \
     X(SLEEP, ABC) \
     X(SCOPE_BEGIN, A) \

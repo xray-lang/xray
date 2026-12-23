@@ -24,10 +24,11 @@ static void lower_string_update_block(LowerFunction *f, uint32_t b, const uint8_
         if (!f->promoted_arrays[binding] || cell == UINT32_MAX || f->cell_types[cell] != XR_LIR_STRING) continue;
         uint32_t previous = last_write[cell];
         last_write[cell] = i + 1;
-        if (op->op != XR_XIR_CELL_WRITE || i == block->first || op->args[1] != parameters + i - 1) continue;
-        const XrXirInstruction *concat = &source->instructions[i - 1];
-        if (concat->op != XR_XIR_CONCAT_STRING || uses[parameters + i - 1] != 1 ||
-            concat->args[0] < parameters + block->first || concat->args[0] >= parameters + i - 1) continue;
+        if (op->op != XR_XIR_CELL_WRITE || op->args[1] < parameters + block->first || op->args[1] >= parameters + i) continue;
+        uint32_t at = op->args[1] - parameters;
+        const XrXirInstruction *concat = &source->instructions[at];
+        if (concat->op != XR_XIR_CONCAT_STRING || uses[parameters + at] != 1 || xr_xir_next_operation(source, at + 1) != i ||
+            concat->args[0] < parameters + block->first || concat->args[0] >= parameters + at) continue;
         uint32_t read = concat->args[0] - parameters;
         const XrXirInstruction *left = &source->instructions[read];
         if (left->op != XR_XIR_CELL_READ || left->args[0] != binding ||
@@ -35,7 +36,7 @@ static void lower_string_update_block(LowerFunction *f, uint32_t b, const uint8_
         /* Promotion proves no other instruction can rebind this String.
          * Reuse its owner at the original concat, after the suffix ran. */
         f->string_updates[read] = LOWER_STRING_SKIP;
-        f->string_updates[i - 1] = LOWER_STRING_APPEND;
+        f->string_updates[at] = LOWER_STRING_APPEND;
         f->string_updates[i] = LOWER_STRING_SKIP;
     }
     for (uint32_t i = block->first; i < block->first + block->count; ++i) {
@@ -62,7 +63,7 @@ static bool lower_string_updates(LowerFunction *f) {
             const XrXirBlock *block = &source->blocks[b];
             for (uint32_t i = block->first; i < block->first + block->count; ++i) {
                 const XrXirInstruction *op = &source->instructions[i];
-                uint32_t count = lower_operand_count(source, op);
+                uint32_t count = op->op == XR_XIR_RELEASE ? 0 : lower_operand_count(source, op);
                 uint32_t stride = op->op == XR_XIR_PHI ? 2u : 1u;
                 for (uint32_t a = stride - 1; a < count; a += stride) {
                     uint32_t value = lower_operand_at(source, op, a);
@@ -100,7 +101,8 @@ static bool lower_string_append(LowerFunction *f, uint32_t b, uint32_t i, bool *
             if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &format, &arguments[1]))) return false;
         } else if (!lower_display(f, b, arguments[1], &arguments[1])) return false;
     }
-    uint32_t binding = update == LOWER_STRING_APPEND ? f->source->instructions[i + 1].args[0] : op->args[0];
+    uint32_t binding = update == LOWER_STRING_APPEND ? 
+        f->source->instructions[xr_xir_next_operation(f->source, i + 1)].args[0] : op->args[0];
     uint32_t cell = f->cell_for[binding];
     bool promoted = cell != UINT32_MAX;
     if (promoted) arguments[0] = f->current[cell];

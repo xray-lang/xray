@@ -27,7 +27,6 @@ typedef struct XirViewRelocation {
     const XrXirFunction *source;
     XrXirFunction *destination;
     const uint32_t *values,*boundaries;
-    uint32_t first_instruction,first_block;
 } XirViewRelocation;
 /* Complete ordinary type, SSA and return-origin admission are required on
  * this immutable producer generation. Input contains no VIEW_CLEANUP yet.
@@ -57,9 +56,7 @@ XR_FUNC void xir_compile_view_normalization_free(XirViewNormalization *normaliza
  * Standalone relocation maps cannot establish this completed stage. */
 XR_FUNC XrXirStatus xir_compile_view_normalization_matches(const XrXirCompileContext *,
     const XirViewNormalization *, const XrXirModule *, XrCompileRequestControl *);
-/* Mechanical relocation into producer-owned writable arrays, never a proof.
- * UINT32_MAX is retained only for detached, non-executable source snapshots.
- * Prefix arrays before first_instruction/first_block are already relocated. */
+/* Mechanical relocation into producer-owned writable arrays, never a proof. */
 XR_FUNC XrXirStatus xir_compile_view_relocate(const XrXirCompileContext *context,
     const XirViewRelocation *request);
 #endif // XXIR_VIEW_NORMALIZE_INTERNAL_H

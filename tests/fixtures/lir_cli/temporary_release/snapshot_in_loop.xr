@@ -1,0 +1,21 @@
+// A snapshot taken and finished in every iteration must not make every write copy the array.
+import runtime
+
+const MIB = 1048576
+fn grown(base: i64) -> i64 { return (runtime.liveBytes() - base + MIB / 2) / MIB }
+
+fn run() {
+    var a = Array<u8>(MIB)
+    const base = runtime.liveBytes()
+    var most = 0
+    var sum = 0
+    for (i in 0..4) {
+        const view = a
+        sum += view[i] as i64
+        a[i + 1] = 2
+        if (grown(base) > most) { most = grown(base) }
+    }
+    print("grown ${most}")
+    print(sum)
+}
+run()

@@ -91,16 +91,6 @@ XR_FUNC XrtManagedStatus xrt_listener_bind(XrtBillingOwner *billing, XrtManagedL
     return status;
 }
 
-static bool listener_storage(const XrtValuePlan *plan) {
-    XrtValuePlanSpec spec;
-    return xrt_value_plan_view(plan, &spec) == XRT_MANAGED_OK && spec.kind == XRT_VALUE_CLASS &&
-        spec.class_storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE;
-}
-
-XR_FUNC bool xrt_listener_matches(const XrtManagedHeader *owner, const XrtValuePlan *plan) {
-    return listener_storage(plan) && xrt_class_backing_matches(owner, plan);
-}
-
 /* Every operation of the library borrows the listener it works on. */
 static XrtListener *listener_owner(const XrtManagedHeader *header) {
     XRT_PROVEN(xrt_class_backing_storage(header, XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE),
@@ -163,13 +153,12 @@ XRAY_API int64_t xrt_net_listener_last_errno(const XrtManagedHeader *header, uin
     return xrt_listener_last_result(header).error;
 }
 
-XR_FUNC XrtManagedStatus xrt_listener_deadline(XrtManagedHeader *header, const XrtValuePlan *plan, uint64_t *output) {
-    XRT_PROVEN(output && xrt_listener_matches(header, plan), "a listener reports its deadline through its own plan");
-    XrtListener *owner = (XrtListener *)header;
+XR_FUNC uint64_t xrt_listener_deadline(const XrtManagedHeader *header) {
+    XrtListener *owner = listener_owner(header);
     xr_mutex_lock(&owner->lock);
-    *output = owner->deadline_ms;
+    const uint64_t deadline = owner->deadline_ms;
     xr_mutex_unlock(&owner->lock);
-    return XRT_MANAGED_OK;
+    return deadline;
 }
 
 XRAY_API bool xrt_net_listener_set_deadline(const XrtManagedHeader *header, int64_t deadline, uint32_t source_id) {
@@ -199,6 +188,8 @@ static XrtManagedStatus listener_prepare(XrtBoundClass binding, XrtManagedHeader
         listener->source = (XrOsAcceptSource){.descriptor=XR_INVALID_SOCKET};
         status = xrt_managed_commit(&pending, owner);
         if (status != XRT_MANAGED_OK) xr_mutex_destroy(&listener->lock);
+        else XRT_PROVEN(xrt_class_backing_storage(*owner, XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE),
+            "a listener opens with the listener class");
     }
     xrt_managed_abort(&pending);
     return status;
@@ -219,7 +210,7 @@ XR_FUNC XrtManagedStatus xrt_listener_open(XrtBoundClass binding, XrtListenerOpt
     XrtManagedHeader **empty) {
     XrtValueRoot *values = xrt_value_root_active();
     XRT_PROVEN(empty && !*empty && values && xrt_native_values_existing_root(values) &&
-        listener_storage(binding.plan) && xrt_class_ops_match(binding.ops, binding.plan),
+        xrt_class_ops_match(binding.ops, binding.plan),
         "a listener opens into an empty output of a live root from its bound class");
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(values, &billing);
@@ -277,22 +268,20 @@ static void accept_unlink(XrtListenerAccept *request) {
     request->link = NULL;
 }
 
-XR_FUNC bool xrt_listener_accept_billing(const XrtManagedHeader *header, const XrtValuePlan *plan,
-    const XrtBillingOwner *actor) {
-    return xrt_listener_matches(header, plan) &&
-        xrt_net_resource_billing(header, ((const XrtListener *)header)->execution_id, actor);
+XR_FUNC bool xrt_listener_accept_billing(const XrtManagedHeader *header, const XrtBillingOwner *actor) {
+    return xrt_net_resource_billing(header, listener_owner(header)->execution_id, actor);
 }
-XR_FUNC XrtManagedStatus xrt_listener_accept_start(XrtManagedHeader *header, const XrtValuePlan *listener_plan,
-    XrtBoundClass connection, uint64_t deadline_ms, XrtListenerAccept *request) {
+XR_FUNC XrtManagedStatus xrt_listener_accept_start(XrtManagedHeader *header, XrtBoundClass connection,
+    uint64_t deadline_ms, XrtListenerAccept *request) {
     XrtValueRoot *values = xrt_value_root_active();
     XrtManagedRoot *root = values ? xrt_native_values_existing_root(values) : NULL;
     XRT_PROVEN(root && request && !request->listener && request->result.status == XR_ACCEPT_UNUSED &&
-        xrt_listener_matches(header, listener_plan) && xrt_connect_socket_binding_matches(connection),
-        "an accept starts from an unused request with a listener and a connection class");
+        xrt_connect_socket_binding_matches(connection),
+        "an accept starts from an unused request with a connection class");
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(values, &billing);
     if (status != XRT_MANAGED_OK) return status;
-    if (!xrt_listener_accept_billing(header, listener_plan, billing) || billing != connection.ops->billing) return XRT_MANAGED_ARGUMENT;
+    if (!xrt_listener_accept_billing(header, billing) || billing != connection.ops->billing) return XRT_MANAGED_ARGUMENT;
     if (!xrt_managed_retain(header)) return XRT_MANAGED_REFCOUNT;
 
     XrtListener *owner = (XrtListener *)header;

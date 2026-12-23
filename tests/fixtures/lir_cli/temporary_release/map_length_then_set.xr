@@ -1,0 +1,16 @@
+// Reading the size of a map before an insertion must not copy the map.
+import runtime
+
+const MIB = 1048576
+fn grown(base: i64) -> i64 { return (runtime.liveBytes() - base + MIB / 2) / MIB }
+
+fn run() {
+    var m = Map<string, i64>()
+    for (i in 0..40000) { m.set("${i}", i) }
+    const base = runtime.liveBytes()
+    const n = len(m)
+    m.set("0", 7)
+    print("grown ${grown(base)}")
+    print(n + m["0"])
+}
+run()

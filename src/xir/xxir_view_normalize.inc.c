@@ -129,7 +129,6 @@ XR_FUNC void xir_compile_view_normalization_free(XirViewNormalization *n) {
     xr_compile_resources_free(n->functions);xr_compile_resources_free(n->bodies);xr_compile_resources_free(n);
 }
 static bool view_relocate_value(const XirViewRelocation *r,uint32_t *value) {
-    if (*value==UINT32_MAX) return true;
     if (*value>=(uint64_t)r->source->parameter_count+r->source->instruction_count) return false;
     *value=r->values[*value];
     return *value<(uint64_t)r->destination->parameter_count+r->destination->instruction_count;
@@ -143,11 +142,10 @@ XR_FUNC XrXirStatus xir_compile_view_relocate(const XrXirCompileContext *context
     if (!xir_compile_context_valid(context) || !r || !r->source || !r->destination || !r->module ||
         !r->values || !r->boundaries) return XR_XIR_BAD_STRUCTURE;
     const XrXirFunction *s=r->source;XrXirFunction *d=r->destination;
-    if (r->first_instruction>s->instruction_count || r->first_block>s->block_count ||
-        s->parameter_count!=d->parameter_count || s->block_count!=d->block_count ||
+    if (s->parameter_count!=d->parameter_count || s->block_count!=d->block_count ||
         !s->instructions || !s->blocks || !d->instructions || !d->blocks) return XR_XIR_BAD_STRUCTURE;
-    uint32_t start=r->boundaries[r->first_instruction];ViewLive counts={.module=r->module,.function=s};
-    for (uint32_t i=start;i<d->instruction_count;++i) {
+    ViewLive counts={.module=r->module,.function=s};
+    for (uint32_t i=0;i<d->instruction_count;++i) {
 
         XrXirInstruction *op=(XrXirInstruction *)d->instructions+i;
         if (xr_xir_op_uses_operand_table(op->op)) {
@@ -173,7 +171,7 @@ XR_FUNC XrXirStatus xir_compile_view_relocate(const XrXirCompileContext *context
             op->immediate=value;
         }
     }
-    for (uint32_t b=r->first_block;b<s->block_count;++b) {
+    for (uint32_t b=0;b<s->block_count;++b) {
 
         XrXirBlock *block=(XrXirBlock *)d->blocks+b;const XrXirBlock *old=s->blocks+b;
         block->first=r->boundaries[old->first];block->count=r->boundaries[old->first+old->count]-block->first;
@@ -238,7 +236,7 @@ static XrXirStatus view_normalize_body(const XrXirCompileContext *context,
     XR_CHECK(operands==plan->operands && count==source->instruction_count+plan->groups,"lifetime output matches its finite count");
     XrXirFunction *destination=n->bodies+f;destination->instructions=row->instructions;destination->instruction_count=count;
     destination->blocks=row->blocks;destination->operands=row->operands;destination->operand_count=operands;
-    XirViewRelocation relocation={module,source,destination,row->values,row->boundaries,0,0};
+    XirViewRelocation relocation={module,source,destination,row->values,row->boundaries};
     return xir_compile_view_relocate(context,&relocation);
 }
 static XrXirStatus view_normalize_verified(const XrXirCompileContext *context,

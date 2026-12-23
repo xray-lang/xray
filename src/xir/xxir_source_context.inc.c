@@ -157,6 +157,8 @@ typedef struct SourceContext {
     uint32_t **nominal_members, **nominal_variants;
     SourceName **nominal_sources, **nominal_methods;
     uint32_t type_capacity, nominal_capacity;
+    uint8_t *owner_kinds; /* By type: one plus what it owns, once asked. */
+    uint32_t *owner_work, owner_kind_count;
     XrHirInterfaceView *interface_values;
     uint32_t interface_value_first;
     XrXirSlot *slots;

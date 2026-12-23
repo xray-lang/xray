@@ -11,6 +11,7 @@
  */
 typedef struct InitializationNode {
     const XrXirFunction *function;
+    const XrXirInitializationRegion *region; /* Or NULL in the executable function. */
     const XrXirInstruction *op;
     uint32_t head, instruction, block;
     uint8_t state;
@@ -95,7 +96,7 @@ static XrXirStatus initialization_connect(InitializationGraph *graph) {
             uint32_t node=view->offset+i-view->first;
             while (owner+1<function->block_count && function->blocks[owner+1].first<=i) ++owner;
             graph->nodes[node].block=owner;
-            graph->nodes[node].function=function; graph->nodes[node].op=op; graph->nodes[node].instruction=i;
+            graph->nodes[node].function=function; graph->nodes[node].region=view->region; graph->nodes[node].op=op; graph->nodes[node].instruction=i;
             InitializationConnect connect = {graph, view};
             XrXirStatus status = xr_xir_instruction_flow_visit(function, i, owner,
                 XIR_INSTRUCTION_FLOW_ALL, initialization_successor, &connect);
@@ -117,6 +118,11 @@ static XrXirStatus initialization_connect(InitializationGraph *graph) {
     }
     return XR_XIR_OK;
 }
+/* Whether an operand of this node names one place of the executable function. */
+static bool initialization_names(const InitializationNode *node, uint32_t id, uint32_t place) {
+    if (!node->region) return id==place;
+    return id<node->function->parameter_count+node->function->instruction_count && node->region->values[id]==place;
+}
 static XrXirStatus initialization_solve(InitializationGraph *graph, uint32_t declaration,
     uint32_t place) {
     for (uint32_t n=0;n<graph->node_count;++n) graph->nodes[n].state=1;
@@ -132,8 +138,8 @@ static XrXirStatus initialization_solve(InitializationGraph *graph, uint32_t dec
                 const InitializationNode *source=&graph->nodes[edge->source];
                 uint8_t incoming=source->state;
                 if (edge->transfer && source->op) {
-                    if (source->instruction==declaration && source->op->op==XR_XIR_LOCAL_UNINIT) incoming=0;
-                    if (local_write(source->op->op) && source->op->args[0]==place) incoming=3;
+                    if (!source->region && source->instruction==declaration) incoming=0;
+                    if (local_write(source->op->op) && initialization_names(source,source->op->args[0],place)) incoming=3;
                 }
                 state=(uint8_t)((state&incoming&1)|((state|incoming)&2));
             }
@@ -150,7 +156,7 @@ static XrXirStatus initialization_reads(const InitializationGraph *graph, uint32
         const XrXirInstruction *op=node->op;
         if (!op) continue;
         context->location.instruction=node->instruction; context->location.block=node->block;
-        if (local_write(op->op) && op->args[0]==place) {
+        if (local_write(op->op) && initialization_names(node,op->args[0],place)) {
             if (readonly && (node->state&2)) {
                 context->location.reason=XR_XIR_DIAGNOSTIC_READONLY_WRITE;
                 return XR_XIR_BAD_VALUE;
@@ -169,7 +175,7 @@ static XrXirStatus initialization_reads(const InitializationGraph *graph, uint32
 
                 id=node->function->instructions[id-node->function->parameter_count].args[0];
             }
-            if (id!=place) continue;
+            if (!initialization_names(node,id,place)) continue;
             if (!(node->state&1)) {
                 context->location.reason=XR_XIR_DIAGNOSTIC_UNINITIALIZED_READ;
                 return XR_XIR_BAD_VALUE;

@@ -353,7 +353,7 @@ static void check_source_indirect_bounds(const XrXirModule *module,const XrXirFu
     uint32_t errors=0,origins=0;
     for (uint32_t i=0;i<function->instruction_count;++i) {
         const XrXirInstruction *op=&function->instructions[i];
-        CHECK(op->op!=XR_XIR_CELL_NEW);
+        CHECK(op->op!=XR_XIR_CELL_NEW && op->op!=XR_XIR_CELL_NEW_TAKE);
         if (op->op!=XR_XIR_CALL_INDIRECT) continue;
         CHECK(op->immediate>=0 && (uint64_t)op->immediate<=UINT32_MAX);
         uint32_t value=(uint32_t)op->immediate;

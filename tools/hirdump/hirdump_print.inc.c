@@ -107,7 +107,10 @@ static void print_payload(const XrHirTreeView *view, const XrHirNode *node) {
     }
 }
 
-static void print_node(const XrHirTreeView *view, XrHirId id, uint32_t depth) {
+static void print_pool_type(const DumpProgram *program, const XrXirTypes *pool, XrXirType type, uint32_t depth);
+
+static void print_node(const DumpProgram *program, XrHirId id, uint32_t depth) {
+    const XrHirTreeView *view = program->view;
     printf("%*s", (int)(depth * 2), "");
     if (!id) {
         puts("-");
@@ -118,15 +121,20 @@ static void print_node(const XrHirTreeView *view, XrHirId id, uint32_t depth) {
     print_payload(view, node);
     if (node->flags)
         printf(" flags=%x", node->flags);
-    printf(" @%u:%u\n", view->spans[id - 1].line, view->spans[id - 1].column);
+    printf(" @%u:%u", view->spans[id - 1].line, view->spans[id - 1].column);
+    if (node->type) {
+        printf(" : ");
+        print_pool_type(program, view->pool, xr_hir_type_of(node->type), 0);
+    }
+    putchar('\n');
     for (uint32_t i = 0; i < node->count; ++i)
-        print_node(view, view->links[node->first + i], depth + 1);
+        print_node(program, view->links[node->first + i], depth + 1);
 }
 
 /* The entry module comes first in the graph; its dependencies follow. */
 static void print_tree(const DumpProgram *program) {
     uint32_t entry = program->alone || program->graph->entry_index < 0 ? 0 : (uint32_t)program->graph->entry_index;
-    print_node(program->view, program->view->modules[entry].root, 0);
+    print_node(program, program->view->modules[entry].root, 0);
 }
 
 static void print_unresolved(const DumpProgram *program) {

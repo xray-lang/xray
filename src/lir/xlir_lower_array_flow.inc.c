@@ -64,7 +64,7 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
             uint32_t value = source->parameter_count + i;
             const XrXirInstruction *op = &source->instructions[i];
             f->value_blocks[value] = b;
-            if (!lower_cell_new(op->op)) continue;
+            if (!xr_xir_op_makes_cell(op->op)) continue;
             XrXirType payload = xr_xir_cell_element(c->source->types, op->type);
             bool promotable = lower_type(c, op->type) == XR_LIR_ARRAY_CELL ||
                 lower_type(c, op->type) == XR_LIR_MAP_STRING_I64_CELL || lower_string_map_type(c, payload) ||
@@ -86,8 +86,9 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
                 if (f->promoted_arrays[value] && !lower_moved_ref_argument(c, source, op, value)) {
                     XrXirType payload = xr_xir_cell_element(c->source->types, xr_xir_operand_type(source, value));
                     bool callable = xr_xir_type_is_callable(c->source->types, payload);
-                    if (a || (!lower_cell_read(op->op) && (callable || (!lower_cell_write(op->op) &&
-                        op->op != XR_XIR_CELL_STRING_APPEND && op->op != XR_XIR_CELL_PLACE))))
+                    if (a || (!lower_cell_read(op->op) && op->op != XR_XIR_RELEASE &&
+                        (callable || (!lower_cell_write(op->op) &&
+                            op->op != XR_XIR_CELL_STRING_APPEND && op->op != XR_XIR_CELL_PLACE))))
                         f->promoted_arrays[value] = 0;
                 }
                 if (value < source->parameter_count) continue;
@@ -222,11 +223,6 @@ static bool lower_buffer_pointer_liveness(LowerFunction *f, uint32_t block, uint
     return true;
 }
 
-/* Whether the entry block takes an owner of its own for a formal of TYPE,
- * which later uses then read instead. */
-static bool lower_formal_copied(Lower *c, XrXirType type) {
-    return type == XR_XIR_STRING || xr_lir_boxed_type(c->module, lower_type(c, type));
-}
 static bool lower_array_flow_values(LowerFunction *f) {
     Lower *c = f->owner;
     if (!f->array_values) return true;
@@ -250,9 +246,8 @@ static bool lower_array_flow_values(LowerFunction *f) {
                 if (f->value_blocks[value] == use_block || (parameter && !use_block)) continue;
                 if (f->array_values[value] != UINT32_MAX) continue;
                 /* A borrowed formal outlives every block of the call, so blocks
-                 * read it in place unless the entry replaces it. */
-                if (parameter && !lower_formal_adopted(c, c->function, f->consuming, value) &&
-                    !lower_formal_copied(c, source->parameters[value])) continue;
+                 * read it in place. */
+                if (parameter && !lower_formal_adopted(c, c->function, f->consuming, value)) continue;
                 const XrXirInstruction *definition = parameter ? NULL :
                     &source->instructions[value - source->parameter_count];
                 /* A caught error is a boxed owner when its exact enum owns a field. */

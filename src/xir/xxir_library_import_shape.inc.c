@@ -41,7 +41,7 @@ static bool library_catalog_map_local_set(const XrXirTypes *types, const XrXirFu
     if (place->op != XR_XIR_CELL_PLACE || place->args[0] < function->parameter_count ||
         place->args[0] - function->parameter_count >= function->instruction_count) return false;
     const XrXirInstruction *cell = &function->instructions[place->args[0] - function->parameter_count];
-    return cell->op == XR_XIR_CELL_NEW && xr_xir_cell_element(types, cell->type) == place->type;
+    return xr_xir_op_makes_cell(cell->op) && xr_xir_cell_element(types, cell->type) == place->type;
 }
 
 static bool library_catalog_record_map(const XrXirTypes *types, const XrXirFunction *function,
@@ -134,7 +134,7 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
     case XR_XIR_LOCAL_UNINIT:
     case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW:
     case XR_XIR_VIEW_LEN: case XR_XIR_VIEW_GET: case XR_XIR_VIEW_SET: case XR_XIR_VIEW_END:
-    case XR_XIR_VIEW_CLEANUP: case XR_XIR_VIEW_MOVE:
+    case XR_XIR_VIEW_CLEANUP: case XR_XIR_VIEW_MOVE: case XR_XIR_RELEASE:
     case XR_XIR_CELL_NEW:
     case XR_XIR_CELL_NEW_TAKE:
     case XR_XIR_CELL_WRITE_TAKE:

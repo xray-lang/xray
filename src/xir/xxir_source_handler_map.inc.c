@@ -22,14 +22,14 @@ static bool source_handler_selector(SourceContext *ctx,const SourceHandlerMap *m
         !source_handler_instruction(map,input->first,&output->first) ||
         !source_handler_instruction(map,input->accepted,&output->accepted)) return false;
     /* An interval is published only if its complete instruction sequence
-     * survives sealing unchanged. A future emitter must provide new facts. */
-    for (uint32_t i=input->first;i<input->accepted;++i) {
+     * survives sealing in order. Only releases can come between, and they
+     * decide nothing. A future emitter must provide new facts. */
+    for (uint32_t i=input->first,previous=output->first;i<input->accepted;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         uint32_t mapped=0;
-        if (!source_handler_instruction(map,i,&mapped) ||
-            mapped!=(uint64_t)output->first+i-input->first) return false;
+        if (!source_handler_instruction(map,i+1,&mapped) || mapped<=previous) return false;
+        previous=mapped;
     }
-    if ((uint64_t)output->first+input->accepted-input->first!=output->accepted) return false;
     output->rejected=UINT32_MAX;
     return input->rejected==UINT32_MAX || source_handler_instruction(map,input->rejected,&output->rejected);
 }

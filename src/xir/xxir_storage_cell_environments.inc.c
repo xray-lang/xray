@@ -211,7 +211,7 @@ static bool storage_cell_environment_expand(StorageEnvironmentProof *proof,
                 return false;
         } else {
             XrXirOp operation = row->operations[root - row->body->parameter_count].op;
-            if (operation != XR_XIR_CELL_NEW && operation != XR_XIR_CELL_NEW_TAKE)
+            if (!xr_xir_op_makes_cell(operation))
                 proof->remainder |= XIR_EXECUTION_REMAINDER_OPAQUE;
         }
         if (!storage_cell_environment_writes(proof, node, root))

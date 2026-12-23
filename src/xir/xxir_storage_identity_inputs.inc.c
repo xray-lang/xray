@@ -109,7 +109,7 @@ static bool storage_identity_input_expand(StorageEnvironmentProof *proof, uint32
         .target=node.target, .kind=STORAGE_ENVIRONMENT_VALUE});
     if (root >= row->body->parameter_count) {
         XrXirOp op = row->operations[root - row->body->parameter_count].op;
-        if (op != XR_XIR_CELL_NEW && op != XR_XIR_CELL_NEW_TAKE)
+        if (!xr_xir_op_makes_cell(op))
             proof->nodes[index].remainder = XIR_EXECUTION_REMAINDER_OPAQUE;
         return true;
     }

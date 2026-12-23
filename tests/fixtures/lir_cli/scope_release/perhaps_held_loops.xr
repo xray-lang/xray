@@ -1,0 +1,62 @@
+// A binding is handed over, filled again or left behind by an early exit inside a loop.
+import runtime
+fn eat(a: move Array<i64>) -> i64 { return len(a) }
+fn refill(n: i64) -> i64 {
+    var a = [1]
+    var sum = 0
+    for (i in 0..n) {
+        a.push(i)
+        if (i % 3 == 2) {
+            sum += eat(move a)
+            if (i % 2 == 0) { a = [7, 8]; sum += 1 }
+            else { a = [9] }
+        }
+    }
+    return sum + len(a)
+}
+fn leave(n: i64) -> i64 {
+    var sum = 0
+    for (i in 0..n) {
+        var a = [i, i]
+        for (k in 0..4) { a.push(k) }
+        if (i == 3) { sum += eat(move a); continue }
+        if (i == 5) { sum += eat(move a); break }
+        if (i > 1) { sum += eat(move a) }
+        sum += 1000
+    }
+    return sum
+}
+fn last(n: i64, stop: i64) -> i64 {
+    var a: Array<i64> = []
+    for (k in 0..n) { a.push(k) }
+    var sum = 0
+    for (i in 0..n) {
+        if (i == stop) { sum += eat(move a); break }
+        sum += i
+    }
+    return sum
+}
+fn text(n: i64) -> string {
+    var s = "a"
+    var out = ""
+    for (i in 0..n) {
+        s += "b"
+        if (i % 2 == 1) { out = s; s = "c" }
+    }
+    return "${out}|${s}"
+}
+fn both(way: i64) -> i64 {
+    var a = [1, 2]
+    if (way == 0) { return eat(move a) }
+    if (way == 1) { a = [3] } else { eat(move a); a = [4, 5, 6] }
+    a.push(9)
+    return len(a)
+}
+print(refill(20))
+print(leave(9))
+print(last(10, 4)); print(last(10, 40))
+print(text(7))
+print(both(0)); print(both(1)); print(both(2))
+const held = runtime.liveBytes()
+for (i in 0..300) { refill(20); leave(9); last(10, i % 12); text(7); both(i % 3) }
+print(runtime.liveBytes() - held < 4096)

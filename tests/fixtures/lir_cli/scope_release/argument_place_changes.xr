@@ -1,0 +1,57 @@
+// The place an argument was read from changes while the callee still reads it.
+final class Node {
+    name: string
+    tags: Array<i64>
+    init(name: string, tags: Array<i64>) { this.name = name; this.tags = tags }
+    rename(old: string) -> string {
+        this.name = "x" + "${len(old)}"
+        return old + this.name
+    }
+    retag(old: Array<i64>) -> i64 {
+        this.tags = [7]
+        return old[0] * 10 + this.tags[0]
+    }
+}
+struct Pair {
+    left: string
+    list: Array<i64>
+}
+enum Shape { None, Named { name: string } }
+var slots: Array<string> = ["a" + "1", "b" + "2"]
+var module_text = "m" + "4"
+fn popped(s: string) -> string { slots.clear(); slots.push("new" + s); return s + slots[0] }
+fn reset(s: string) -> string { module_text = "z" + s; return s + module_text }
+fn outer(s: string) -> string { return reset(s) + s }
+fn pair(p: Pair, slot: ref Pair) {
+    slot = Pair{left: "q" + p.left, list: [9]}
+    print(p.left + slot.left + "${p.list[0]}${slot.list[0]}")
+}
+fn shape(s: Shape, slot: ref Shape) {
+    slot = Shape.None
+    const r = match (s) { Shape.Named { name } => name + "!", _ => "none" }
+    print(r)
+}
+fn assign(s: string) -> string {
+    var t = s
+    t = t + "1"
+    t = s
+    return t + s
+}
+fn nested(s: string, n: i64) -> string {
+    if (n == 0) { return s }
+    return nested(s + "${n}", n - 1) + s
+}
+fn all() {
+    const n = Node("node" + "0", [1, 2])
+    print(n.rename(n.name)); print(n.name)
+    print(n.retag(n.tags)); print(len(n.tags))
+    print(popped(slots[0])); print(outer(module_text))
+    var p = Pair{left: "l" + "5", list: [3]}
+    const same = p
+    pair(same, ref p); print(p.left)
+    var h = Shape.Named { name: "s" + "6" }
+    const kept = h
+    shape(kept, ref h)
+    print(assign("t" + "7")); print(nested("u" + "8", 3))
+}
+all()

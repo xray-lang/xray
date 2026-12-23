@@ -10,10 +10,8 @@
  * so this program takes the address of each function.
  */
 #include "xray_native_array.h"
-#include "xray_native_connect.h"
+#include "xray_native_entries.h"
 #include "xray_native_overflow.h"
-#include "xray_native_net_tls.h"
-#include "xray_native_resolve.h"
 #include <cstdio>
 
 template <typename Function> static bool linked(Function *function) {
@@ -53,63 +51,23 @@ int main() {
     // xray_native_overflow.h
     every = linked(xrt_overflow_report) && every;
 
-    // xray_native_connect.h
-    every = linked(xrt_native_net_connect_begin) && every;
-    every = linked(xrt_native_net_connect_finish) && every;
-    every = linked(xrt_native_connect_drop) && every;
-    every = linked(xrt_net_read_into_prepare) && every;
-    every = linked(xrt_net_read_into_drop) && every;
-    every = linked(xrt_native_net_tcp_read_into_begin) && every;
-    every = linked(xrt_native_net_tcp_read_into_finish) && every;
-    every = linked(xrt_native_net_tcp_read_begin) && every;
-    every = linked(xrt_native_net_tcp_read_resume) && every;
-    every = linked(xrt_native_net_tcp_read_finish) && every;
-    every = linked(xrt_native_net_tcp_read_drop) && every;
-    every = linked(xrt_native_net_tcp_write_begin) && every;
-    every = linked(xrt_native_net_tcp_write_resume) && every;
-    every = linked(xrt_native_net_tcp_write_finish) && every;
-    every = linked(xrt_native_net_tcp_write_drop) && every;
-    every = linked(xrt_native_net_udp_receive_into_begin) && every;
-    every = linked(xrt_native_net_udp_receive_resume) && every;
-    every = linked(xrt_native_net_udp_receive_into_finish) && every;
-    every = linked(xrt_native_net_udp_receive_drop) && every;
-    every = linked(xrt_native_net_udp_send_begin) && every;
-    every = linked(xrt_native_net_udp_send_resume) && every;
-    every = linked(xrt_native_net_udp_send_finish) && every;
-    every = linked(xrt_native_net_udp_send_drop) && every;
-    every = linked(xrt_native_net_accept_begin) && every;
-    every = linked(xrt_native_net_accept_park) && every;
-    every = linked(xrt_native_net_accept_finish) && every;
-    every = linked(xrt_native_accept_drop) && every;
-#ifdef XRAY_TEST_NATIVE_TLS
-    // xray_native_net_tls.h
-    every = linked(xrt_native_tls_server_context) && every;
-    every = linked(xrt_native_net_tls_handshake_begin) && every;
-    every = linked(xrt_native_net_tls_handshake_server_begin) && every;
-    every = linked(xrt_native_net_tls_handshake_resume) && every;
-    every = linked(xrt_native_net_tls_handshake_finish) && every;
-    every = linked(xrt_native_net_tls_handshake_drop) && every;
-    every = linked(xrt_native_net_tls_negotiated_protocol) && every;
-    every = linked(xrt_native_net_tls_read_begin) && every;
-    every = linked(xrt_native_net_tls_read_resume) && every;
-    every = linked(xrt_native_net_tls_read_finish) && every;
-    every = linked(xrt_native_net_tls_read_drop) && every;
-    every = linked(xrt_native_net_stream_read_begin) && every;
-    every = linked(xrt_native_net_stream_read_resume) && every;
-    every = linked(xrt_native_net_stream_read_finish) && every;
-    every = linked(xrt_native_net_stream_read_drop) && every;
-    every = linked(xrt_native_net_stream_read_into_begin) && every;
-    every = linked(xrt_native_net_stream_read_into_finish) && every;
-    every = linked(xrt_native_net_stream_write_begin) && every;
-    every = linked(xrt_native_net_stream_write_resume) && every;
-    every = linked(xrt_native_net_stream_write_finish) && every;
-    every = linked(xrt_native_net_stream_write_drop) && every;
-#endif
-
-    // xray_native_resolve.h
-    every = linked(xrt_native_resolve_begin) && every;
-    every = linked(xrt_native_resolve_finish) && every;
-    every = linked(xrt_native_resolve_drop) && every;
+    // xray_native_entries.h
+    every = linked(xrt_net_resolve) && every;
+    every = linked(xrt_net_connect) && every;
+    every = linked(xrt_net_listen) && every;
+    every = linked(xrt_net_udp_bind) && every;
+    every = linked(xrt_net_accept) && every;
+    every = linked(xrt_net_read) && every;
+    every = linked(xrt_net_write) && every;
+    every = linked(xrt_net_udp_send) && every;
+    every = linked(xrt_net_udp_receive) && every;
+    every = linked(xrt_net_has_tls) && every;
+    every = linked(xrt_net_tls_protocol) && every;
+    every = linked(xrt_net_tls_client_context) && every;
+    every = linked(xrt_net_tls_server_context) && every;
+    every = linked(xrt_net_tls_connect) && every;
+    every = linked(xrt_net_tls_connect_with) && every;
+    every = linked(xrt_net_tls_accept) && every;
 
     if (!every) std::puts("a public function has no address");
     return every ? 0 : 1;

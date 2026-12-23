@@ -158,11 +158,11 @@ XR_FUNC void xrt_tls_connect_fail(XrtTlsConnect *pending, XrOsTlsStatus outcome)
     xrt_tls_connect_drop(pending);
 }
 
-static XrtManagedStatus tls_prepare_upgrade(XrtManagedHeader *owner, const XrtValuePlan *plan,
+static XrtManagedStatus tls_prepare_upgrade(XrtManagedHeader *owner,
     XrtTlsConnect *pending, XrtBillingOwner *billing) {
     XrtManagedStatus status = tls_prepare_stream(billing, &pending->stream);
     if (status != XRT_MANAGED_OK) return status;
-    status = xrt_connect_upgrade_begin(owner, plan, &pending->upgrade);
+    status = xrt_connect_upgrade_begin(owner, &pending->upgrade);
     if (status != XRT_MANAGED_OK) xrt_tls_connect_drop(pending);
     return status;
 }
@@ -183,7 +183,7 @@ static XrtManagedStatus tls_connect_begin(const XrtTlsConnectInput *input,
     TlsContextRole role, XrtTlsConnect *pending, XrOsTlsStatus *outcome) {
     XRT_PROVEN(input && input->connection && input->context && pending && !pending->stream &&
         !pending->upgrade.connection && !pending->deadline_ms && outcome &&
-        xrt_tls_context_ops_match(input->context->ops, input->context_plan),
+        xrt_class_backing_storage(input->context, XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE),
         "a TLS handshake starts from an empty preparation with a connection and a TLS context");
     const XrtTlsContext *context = (const XrtTlsContext *)input->context;
     if (!context->retire || context->role != role || (role == TLS_SERVER_CONTEXT &&
@@ -191,9 +191,9 @@ static XrtManagedStatus tls_connect_begin(const XrtTlsConnectInput *input,
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = tls_current_billing(&billing);
     if (status != XRT_MANAGED_OK) return status;
-    if (!input->connection->ops || !xrt_connect_io_billing(input->connection, input->connection_plan, billing) ||
+    if (!input->connection->ops || !xrt_connect_io_billing(input->connection, billing) ||
             input->context->ops->billing != billing) return XRT_MANAGED_ARGUMENT;
-    status = tls_prepare_upgrade(input->connection, input->connection_plan, pending, input->connection->ops->billing);
+    status = tls_prepare_upgrade(input->connection, pending, input->connection->ops->billing);
     if (status != XRT_MANAGED_OK) return status;
     XrtTlsStream *stream = (XrtTlsStream *)pending->stream;
     *outcome = role == TLS_SERVER_CONTEXT ?
@@ -226,7 +226,7 @@ static XrOsTlsStatus tls_default_client_policy(XrtBillingOwner *billing,
 #endif
 }
 
-XR_FUNC XrtManagedStatus xrt_tls_connect_default_begin(XrtManagedHeader *owner, const XrtValuePlan *plan,
+XR_FUNC XrtManagedStatus xrt_tls_connect_default_begin(XrtManagedHeader *owner,
     XrOsTlsClientOptions peer, const uint8_t *alpn, size_t alpn_length, XrtTlsConnect *pending,
     XrOsTlsStatus *outcome) {
     XRT_PROVEN(owner && pending && !pending->stream && !pending->upgrade.connection && !pending->deadline_ms && outcome,
@@ -234,8 +234,8 @@ XR_FUNC XrtManagedStatus xrt_tls_connect_default_begin(XrtManagedHeader *owner, 
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = tls_current_billing(&billing);
     if (status != XRT_MANAGED_OK) return status;
-    if (!owner->ops || !xrt_connect_io_billing(owner, plan, billing)) return XRT_MANAGED_ARGUMENT;
-    status = tls_prepare_upgrade(owner, plan, pending, owner->ops->billing);
+    if (!owner->ops || !xrt_connect_io_billing(owner, billing)) return XRT_MANAGED_ARGUMENT;
+    status = tls_prepare_upgrade(owner, pending, owner->ops->billing);
     if (status != XRT_MANAGED_OK) return status;
     XrOsTlsClientContext *policy = NULL;
     XrOsTlsClientContextOptions options = {.alpn=alpn,.alpn_length=alpn_length};
@@ -285,12 +285,12 @@ XR_FUNC XrtManagedStatus xrt_tls_connect_publish(XrtTlsConnect *pending) {
     return status;
 }
 
-XR_FUNC XrtManagedStatus xrt_tls_negotiated_protocol(XrtManagedHeader *connection, const XrtValuePlan *plan,
+XR_FUNC XrtManagedStatus xrt_tls_negotiated_protocol(XrtManagedHeader *connection,
     XrtTlsProtocol *protocol) {
     XRT_PROVEN(protocol, "a negotiated TLS protocol has a result");
     *protocol = (XrtTlsProtocol){0};
     XrtManagedHeader *carrier = NULL;
-    XrtManagedStatus status = xrt_connect_secure_acquire(connection, plan, &carrier);
+    XrtManagedStatus status = xrt_connect_secure_acquire(connection, &carrier);
     if (status == XRT_MANAGED_CLOSED) return XRT_MANAGED_OK;
     if (status != XRT_MANAGED_OK) return status;
     const XrtTlsStream *stream = xrt_tls_stream_borrow(carrier);

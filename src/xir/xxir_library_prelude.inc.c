@@ -172,7 +172,7 @@ static const XrXirBlock library_range_contains_blocks[]={
 };
 static const XrXirInstruction library_range_array_ops[]={
     {XR_XIR_ARRAY_NEW,XR_XIR_UNIT,{0,0},{0,0},0,{0}},
-    {XR_XIR_CELL_NEW,XR_XIR_UNIT,{1,0},{0,0},0,{0}},
+    {XR_XIR_CELL_NEW_TAKE,XR_XIR_UNIT,{1,0},{0,0},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_I64,{0,0},{0,0},0,{0}},
     {XR_XIR_CELL_NEW,XR_XIR_UNIT,{3,0},{0,0},0,{0}},
     {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{1,0},0,{0}},
@@ -204,6 +204,7 @@ static const XrXirInstruction library_range_array_ops[]={
     {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{8,0},0,{0}},
     {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{8,0},0,{0}},
     {XR_XIR_CELL_READ,XR_XIR_UNIT,{2,0},{0,0},0,{0}},
+    {XR_XIR_RELEASE,XR_XIR_UNIT,{2,0},{0,0},0,{0}},
     {XR_XIR_RETURN,XR_XIR_UNIT,{33,0},{0,0},0,{0}},
 };
 static const XrXirBlock library_range_array_blocks[]={
@@ -215,7 +216,7 @@ static const XrXirBlock library_range_array_blocks[]={
     {.first=25,.count=2},
     {.first=27,.count=4},
     {.first=31,.count=1},
-    {.first=32,.count=2},
+    {.first=32,.count=3},
 };
 static const XrXirInstruction library_range_string_ops[]={
     {XR_XIR_CLASS_GET,XR_XIR_BOOL,{0,0},{0,0},3,{0}},
@@ -224,25 +225,31 @@ static const XrXirInstruction library_range_string_ops[]={
     {XR_XIR_TO_STRING,XR_XIR_STRING,{3,0},{0,0},0,{0}},
     {XR_XIR_CONST_STRING,XR_XIR_STRING,{0,0},{0,0},0,{0}},
     {XR_XIR_CONCAT_STRING,XR_XIR_STRING,{4,5},{0,0},0,{0}},
+    {XR_XIR_RELEASE,XR_XIR_UNIT,{4,0},{0,0},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_I64,{0,0},{0,0},1,{0}},
-    {XR_XIR_TO_STRING,XR_XIR_STRING,{7,0},{0,0},0,{0}},
-    {XR_XIR_CONCAT_STRING,XR_XIR_STRING,{6,8},{0,0},0,{0}},
-    {XR_XIR_RETURN,XR_XIR_UNIT,{9,0},{0,0},0,{0}},
+    {XR_XIR_TO_STRING,XR_XIR_STRING,{8,0},{0,0},0,{0}},
+    {XR_XIR_CONCAT_STRING,XR_XIR_STRING,{6,9},{0,0},0,{0}},
+    {XR_XIR_RELEASE,XR_XIR_UNIT,{9,0},{0,0},0,{0}},
+    {XR_XIR_RELEASE,XR_XIR_UNIT,{6,0},{0,0},0,{0}},
+    {XR_XIR_RETURN,XR_XIR_UNIT,{10,0},{0,0},0,{0}},
     {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{3,0},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_I64,{0,0},{0,0},0,{0}},
-    {XR_XIR_TO_STRING,XR_XIR_STRING,{12,0},{0,0},0,{0}},
+    {XR_XIR_TO_STRING,XR_XIR_STRING,{15,0},{0,0},0,{0}},
     {XR_XIR_CONST_STRING,XR_XIR_STRING,{0,0},{0,0},0,{0}},
-    {XR_XIR_CONCAT_STRING,XR_XIR_STRING,{13,14},{0,0},0,{0}},
+    {XR_XIR_CONCAT_STRING,XR_XIR_STRING,{16,17},{0,0},0,{0}},
+    {XR_XIR_RELEASE,XR_XIR_UNIT,{16,0},{0,0},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_I64,{0,0},{0,0},1,{0}},
-    {XR_XIR_TO_STRING,XR_XIR_STRING,{16,0},{0,0},0,{0}},
-    {XR_XIR_CONCAT_STRING,XR_XIR_STRING,{15,17},{0,0},0,{0}},
-    {XR_XIR_RETURN,XR_XIR_UNIT,{18,0},{0,0},0,{0}},
+    {XR_XIR_TO_STRING,XR_XIR_STRING,{20,0},{0,0},0,{0}},
+    {XR_XIR_CONCAT_STRING,XR_XIR_STRING,{18,21},{0,0},0,{0}},
+    {XR_XIR_RELEASE,XR_XIR_UNIT,{21,0},{0,0},0,{0}},
+    {XR_XIR_RELEASE,XR_XIR_UNIT,{18,0},{0,0},0,{0}},
+    {XR_XIR_RETURN,XR_XIR_UNIT,{22,0},{0,0},0,{0}},
 };
 static const XrXirBlock library_range_string_blocks[]={
     {.count=2},
-    {.first=2,.count=8},
-    {.first=10,.count=1},
-    {.first=11,.count=8},
+    {.first=2,.count=11},
+    {.first=13,.count=1},
+    {.first=14,.count=11},
 };
 
 static const XrXirInstruction library_task_local_init_ops[]={
@@ -250,15 +257,17 @@ static const XrXirInstruction library_task_local_init_ops[]={
     {XR_XIR_LOCAL_WRITE,XR_XIR_UNIT,{1,0},{0,0},0,{0}},
     {XR_XIR_LOCAL_READ,XR_XIR_TYPE_PARAMETER_BASE,{1,0},{0,0},0,{0}},
     {XR_XIR_CLASS_NEW,XR_XIR_UNIT,{0,1},{0,0},0,{0}},
+    {XR_XIR_RELEASE,XR_XIR_UNIT,{3,0},{0,0},0,{0}},
     {XR_XIR_RETURN,XR_XIR_UNIT,{4,0},{0,0},0,{0}},
 };
-static const XrXirBlock library_task_local_init_blocks[]={{.count=5}};
+static const XrXirBlock library_task_local_init_blocks[]={{.count=6}};
 static const XrXirInstruction library_task_local_get_ops[]={
     {XR_XIR_TASK_LOCAL_LOOKUP,XR_XIR_UNIT,{0,0},{0,0},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_TYPE_PARAMETER_BASE,{1,0},{0,0},0,{0}},
+    {XR_XIR_RELEASE,XR_XIR_UNIT,{1,0},{0,0},0,{0}},
     {XR_XIR_RETURN,XR_XIR_UNIT,{2,0},{0,0},0,{0}},
 };
-static const XrXirBlock library_task_local_get_blocks[]={{.count=3}};
+static const XrXirBlock library_task_local_get_blocks[]={{.count=4}};
 static XrXirStatus library_prelude_body(const XrXirModule *module,
     const XrXirFunction *body,XrXirType owner,const XrXirInstruction *expected,uint32_t count,
     const XrXirBlock *blocks,uint32_t block_count,uint32_t first_operand,uint32_t operand_count) {
@@ -319,7 +328,7 @@ static XrXirStatus library_range_text_body(
     if (body->instruction_count != sizeof(expected) / sizeof(*expected) || !body->instructions ||
         !module->declarations->literals) return XR_XIR_BAD_STRUCTURE;
     memcpy(expected, library_range_string_ops, sizeof(expected));
-    const struct { uint32_t instruction; const char *text; } separators[] = {{4, "..="}, {13, ".."}};
+    const struct { uint32_t instruction; const char *text; } separators[] = {{4, "..="}, {16, ".."}};
     for (size_t s = 0; s < sizeof(separators) / sizeof(*separators); ++s) {
         uint32_t i = separators[s].instruction;
         int64_t literal = body->instructions[i].immediate;

@@ -11,11 +11,10 @@ static void tcp_read_release(XrtTcpRead *read) {
     xrt_billing_owner_drop(billing);
 }
 
-XR_FUNC XrtManagedStatus xrt_tcp_read_begin_billed(XrtTcpRead **empty, XrtNetPoller *poller, XrtManagedHeader *header,
-    const XrtValuePlan *plan, uint64_t deadline, XrtBillingOwner *billing) {
-    XRT_PROVEN(empty && !*empty && connect_storage(plan) && xrt_class_backing_matches(header, plan),
+XR_FUNC XrtManagedStatus xrt_tcp_read_begin_billed(XrtTcpRead **empty, XrtNetPoller *poller, XrtManagedHeader *header, uint64_t deadline, XrtBillingOwner *billing) {
+    XRT_PROVEN(empty && !*empty && connect_is_socket(header),
         "a TCP read starts with an empty output and a verified socket");
-    if (!xrt_connect_io_billing(header, plan, billing)) return XRT_MANAGED_ARGUMENT;
+    if (!xrt_connect_io_billing(header, billing)) return XRT_MANAGED_ARGUMENT;
     if (!xrt_net_poller_matches(poller, xrt_execution_tasks(), billing)) return XRT_MANAGED_ARGUMENT;
     void *memory = NULL;
     XrtManagedStatus status = xrt_managed_metadata_allocate(billing, sizeof(XrtTcpRead), &memory);
@@ -67,9 +66,8 @@ XR_FUNC XrtManagedStatus xrt_tcp_read_begin_billed(XrtTcpRead **empty, XrtNetPol
     return status;
 }
 
-XR_FUNC XrtManagedStatus xrt_tcp_read_begin(XrtTcpRead **empty, XrtNetPoller *poller, XrtManagedHeader *header,
-    const XrtValuePlan *plan, uint64_t deadline) {
-    return xrt_tcp_read_begin_billed(empty, poller, header, plan, deadline,
+XR_FUNC XrtManagedStatus xrt_tcp_read_begin(XrtTcpRead **empty, XrtNetPoller *poller, XrtManagedHeader *header, uint64_t deadline) {
+    return xrt_tcp_read_begin_billed(empty, poller, header, deadline,
         header ? header->ops->billing : NULL);
 }
 

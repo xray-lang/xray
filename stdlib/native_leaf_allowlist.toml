@@ -266,36 +266,11 @@ provider = "XIR admits the call in src/xir/xxir_source_mem.inc.c; neither LIR ba
 deletion_trigger = "when Xray can mark a store as one the optimiser may not elide or reorder, with the alignment difference between the two backends settled at the same time"
 
 # ============================================================================
-# net -- sockets, DNS and TLS
+# net -- the storage of sockets and TLS contexts
 # ============================================================================
 #
-# Both back ends call the same native runtime, src/runtime/native/xnative_net_*.c
-# and xnative_tls_*.c, which sit on the socket shims in `src/os/os_net.h`.
-#
-# A third of this module's leaves cross no host ABI at all: they read a field
-# of a runtime-owned socket handle, or a per-worker thread-local. Those are
-# `runtime_leaf`, because calling them `host_abi_leaf` would claim a syscall
-# boundary that is not there.
-
-[[leaf]]
-module = "net"
-symbol = "__tcpReadOwned"
-class = "host_abi_leaf"
-abi = "Read up to the requested number of TCP bytes under a deadline into an owned optional byte array."
-ownership = "fresh"
-effect = "nothrow,suspends"
-provider = "xrt_net_tcp_read_begin and xrt_native_net_tcp_read_finish in src/runtime/native/xnative_net_read.c own the pending receive and publish its byte array."
-deletion_trigger = "When a common owned stream read can preserve TCP readiness, deadline, EOF and error states."
-
-[[leaf]]
-module = "net"
-symbol = "__tlsReadOwned"
-class = "security_provider_leaf"
-abi = "Read decrypted bytes under a deadline into an owned optional byte array."
-ownership = "fresh"
-effect = "nothrow,suspends"
-provider = "src/runtime/native/xnative_tls_native.c drives xrt_tls_read_task_step and publishes the authenticated result."
-deletion_trigger = "When a general TLS stream API can preserve authenticated reads, EOF, deadlines and provider errors."
+# The operations are @native declarations in net.xr. Both back ends call the
+# same native runtime for them, src/runtime/native/xnative_net_*.c.
 
 [[leaf]]
 module = "net"
@@ -319,46 +294,6 @@ deletion_trigger = "when a generic opaque-provider resource can bind listener an
 
 [[leaf]]
 module = "net"
-symbol = "__accept"
-class = "host_abi_leaf"
-abi = "accept(2) -- on the Linux io_uring path with SOCK_NONBLOCK, i.e. accept4(2) semantics -- plus fcntl(2) F_SETFL and setsockopt(2) TCP_NODELAY on the accepted descriptor"
-ownership = "fresh"
-effect = "suspends"
-provider = "kernel accept(2); the wait parks the task on the runtime's readiness poller. Both engines call src/runtime/native/xnative_net_listener.c xrt_listener_accept_step"
-deletion_trigger = "when Xray source can issue the accept(2) call itself and register the resulting descriptor with the netpoll; the descriptor's non-blocking and TCP_NODELAY setup would move to net.xr at the same time"
-
-[[leaf]]
-module = "net"
-symbol = "__connectFd"
-class = "host_abi_leaf"
-abi = "socket(2), fcntl(2) F_SETFL, setsockopt(2) TCP_NODELAY, non-blocking connect(2), then getsockopt(2) SO_ERROR for the verdict; the io_uring path uses IORING_OP_CONNECT and reads the verdict from the completion instead"
-ownership = "fresh"
-effect = "suspends"
-provider = "kernel connect(2); the writability wait parks the task on the runtime's readiness poller. Both engines call src/runtime/native/xnative_connect.inc.c, which takes an address literal; net.xr resolves names first"
-deletion_trigger = "when Xray source can issue the connect(2) call itself and await writability through the netpoll; the SO_ERROR round trip is the connect verdict and cannot be split off first"
-
-[[leaf]]
-module = "net"
-symbol = "__hasTLS"
-class = "build_identity_leaf"
-abi = "none; reports whether a TLS provider was linked into this build"
-ownership = "none"
-effect = "nothrow"
-provider = "build configuration: whether the runtime was built with the OpenSSL provider in src/os/os_net_tls_openssl.c"
-deletion_trigger = "when the TLS provider is present in every supported build, so the question has one answer and net.xr can stop asking it -- or when build configuration becomes readable from Xray source"
-
-[[leaf]]
-module = "net"
-symbol = "__tlsNegotiatedProtocol"
-class = "security_provider_leaf"
-abi = "OpenSSL SSL_get0_alpn_selected(3); the VM copies the provider-owned byte view into an Xray string"
-ownership = "fresh"
-effect = "nothrow"
-provider = "OpenSSL's negotiated session state. Both engines call src/runtime/native/xnative_tls_native.c xrt_net_tls_protocol, which returns the exact ALPN bytes selected for a NetConn"
-deletion_trigger = "never while the TLS engine owns session negotiation state; this is the generic provider query used by any ALPN-based protocol"
-
-[[leaf]]
-module = "net"
 symbol = "__TlsContextStorage"
 class = "security_provider_leaf"
 abi = "OpenSSL SSL_CTX_free(3) through the native-body destroy hook"
@@ -366,106 +301,6 @@ ownership = "none"
 effect = "nothrow"
 provider = "an immutable private handle whose native body owns one OpenSSL SSL_CTX; server ALPN preference storage is attached to the SSL_CTX lifetime, and source TlsClientContext and TlsServerContext values retain the handle without exposing provider state"
 deletion_trigger = "when the language has a generic opaque-provider resource declaration that can bind a native destroy hook without a module-specific native class"
-
-[[leaf]]
-module = "net"
-symbol = "__newTlsClientContext"
-class = "security_provider_leaf"
-abi = "OpenSSL SSL_CTX_new(3), trust-store loading, optional certificate/private-key loading and SSL_CTX_set_alpn_protos(3)"
-ownership = "fresh"
-effect = "nothrow"
-provider = "OpenSSL context construction behind an immutable managed Xray resource; net.xr validates paths, chooses verification policy and encodes the protocol list into ALPN wire format"
-deletion_trigger = "never while OpenSSL owns TLS policy objects; this remains the resource factory for an audited security provider"
-
-[[leaf]]
-module = "net"
-symbol = "__newTlsServerContext"
-class = "security_provider_leaf"
-abi = "OpenSSL SSL_CTX_new(3), server certificate/private-key loading, optional peer trust-store loading and SSL_CTX_set_alpn_select_cb(3)"
-ownership = "fresh"
-effect = "nothrow"
-provider = "OpenSSL context construction behind an immutable managed Xray resource; net.xr validates paths, chooses verification policy and encodes the server-preference ALPN list, while the provider owns the wire bytes for the complete SSL_CTX lifetime"
-deletion_trigger = "never while OpenSSL owns TLS policy objects; this remains the resource factory for an audited security provider"
-
-[[leaf]]
-module = "net"
-symbol = "__readInto"
-class = "host_abi_leaf"
-abi = "read(2) (Win32 recv(2)) through the xr_socket_recv shim, or IORING_OP_RECV on the io_uring path; on the VM a TLS connection instead uses OpenSSL SSL_read(3) and SSL_get_error(3)"
-ownership = "none"
-effect = "suspends"
-provider = "kernel read; the readability wait is the Xray netpoll on the VM and under an AOT coroutine, select(2) otherwise. TLS exists on the VM only -- the AOT helper returns NETERR_TLS for a TLS connection"
-deletion_trigger = "when Xray source can issue the read(2) call itself and await readability through the netpoll, and the TLS branch has one implementation both backends share"
-
-[[leaf]]
-module = "net"
-symbol = "__resolveAll"
-class = "host_abi_leaf"
-abi = "getaddrinfo(3) and freeaddrinfo(3), with an inet_pton(3) fast path for literal addresses and inet_ntop(3) on the way out"
-ownership = "fresh"
-effect = "suspends"
-provider = "the platform resolver, getaddrinfo(3) in src/os/os_net_resolve.c, called on a blocking worker by src/runtime/native/xnative_task.c so the task parks"
-deletion_trigger = "when Xray source can issue the getaddrinfo(3) call itself, and the cache and the thread-pool offload are expressed once rather than existing on one backend only"
-
-[[leaf]]
-module = "net"
-symbol = "__tlsHandshake"
-class = "security_provider_leaf"
-abi = "OpenSSL SSL_CTX_set_alpn_protos(3), SSL_new(3), SSL_set_fd(3), SSL_set_tlsext_host_name(3) for SNI, SSL_connect(3) (the client-side SSL_do_handshake), SSL_get_error(3), and SSL_shutdown(3)/SSL_free(3) plus close(2) on failure"
-ownership = "none"
-effect = "suspends"
-provider = "OpenSSL. Both engines call src/runtime/native/xnative_tls_native.c xrt_net_tls_handshake_begin with the ALPN offer net.xr encoded; WANT_READ/WANT_WRITE park the task on the readiness poller"
-deletion_trigger = "never on the security grounds alone: a TLS handshake reimplemented in Xray would move certificate validation and the record layer out of an audited provider. The leaf changes only when the provider changes, and it can narrow once both backends link the same one"
-
-[[leaf]]
-module = "net"
-symbol = "__tlsClientHandshakeWithContext"
-class = "security_provider_leaf"
-abi = "OpenSSL SSL_new(3), SNI and hostname verification setup, SSL_connect(3), SSL_get_error(3), plus the scheduler netpoll wait ABI"
-ownership = "none"
-effect = "suspends"
-provider = "the generic non-blocking NetConn TLS provider parameterized by an immutable TlsClientContext managed by Xray source"
-deletion_trigger = "never while OpenSSL owns client TLS handshakes; it may merge with the default-context leaf when both backends share one provider ABI"
-
-[[leaf]]
-module = "net"
-symbol = "__tlsServerHandshakeWithContext"
-class = "security_provider_leaf"
-abi = "OpenSSL SSL_new(3), SSL_accept(3), SSL_select_next_proto(3), SSL_get_error(3), plus the scheduler netpoll wait ABI"
-ownership = "none"
-effect = "suspends"
-provider = "the generic non-blocking NetConn TLS provider parameterized by an immutable TlsServerContext managed by Xray source; server ALPN selection follows the context's preference order"
-deletion_trigger = "never while OpenSSL owns server TLS handshakes; it remains the audited security-provider boundary"
-
-[[leaf]]
-module = "net"
-symbol = "__udpRecvInto"
-class = "host_abi_leaf"
-abi = "recvfrom(2), then inet_ntop(3) and ntohs(3) to record the sender"
-ownership = "none"
-effect = "suspends"
-provider = "kernel recvfrom; the readability wait parks the task on the readiness poller. Both engines call src/runtime/native/xnative_net_read.c xrt_net_udp_receive_into_begin"
-deletion_trigger = "when Xray source can issue the recvfrom(2) call itself and await readability through the netpoll; the sender formatting would move to net.xr with it"
-
-[[leaf]]
-module = "net"
-symbol = "__udpSendTo"
-class = "host_abi_leaf"
-abi = "sendto(2)"
-ownership = "none"
-effect = "suspends"
-provider = "kernel sendto; the writability wait parks the task on the readiness poller. Both engines call src/runtime/native/xnative_net_write.c xrt_net_udp_send_begin, which takes an address literal"
-deletion_trigger = "when Xray source can issue the sendto(2) call itself and await writability through the netpoll"
-
-[[leaf]]
-module = "net"
-symbol = "__writeBytes"
-class = "host_abi_leaf"
-abi = "write(2) (Win32 send(2)) through the xr_socket_send shim, or IORING_OP_SEND on the io_uring path; on the VM a TLS connection instead uses OpenSSL SSL_write(3) and SSL_get_error(3)"
-ownership = "none"
-effect = "suspends"
-provider = "kernel write; the writability wait is the Xray netpoll on the VM and under an AOT coroutine, select(2) otherwise. TLS exists on the VM only -- the AOT helper returns NETERR_TLS for a TLS connection"
-deletion_trigger = "when Xray source can issue the write(2) call itself and await writability through the netpoll, and the TLS branch has one implementation both backends share"
 
 # ============================================================================
 # sys -- threads, signals and dynamic libraries
@@ -554,30 +389,8 @@ provider = "none today: LIR lowering refuses the call, so neither backend can re
 deletion_trigger = "when a thread-local value is an ordinary language feature, so that no id has to be handed out"
 
 # ============================================================================
-# time
+# sync
 # ============================================================================
-#
-# Both engines call the same runtime function for every leaf of this module.
-
-[[leaf]]
-module = "net"
-symbol = "__streamReadOwned"
-class = "host_abi_leaf"
-abi = "Read up to the requested number of bytes under a deadline through the current TCP or TLS transport into an owned optional byte array."
-ownership = "fresh"
-effect = "nothrow,suspends"
-provider = "xrt_net_stream_read_begin and xrt_net_stream_read_collect in src/runtime/native/xnative_tls_native.c own the pending receive and publish its byte array"
-deletion_trigger = "when Xray source can issue the read itself and choose the transport"
-
-[[leaf]]
-module = "net"
-symbol = "__tcpWrite"
-class = "host_abi_leaf"
-abi = "send(2) until the whole array is written, parking on writability, with exclusive use of the transport"
-ownership = "none"
-effect = "nothrow,suspends"
-provider = "xrt_net_tcp_write_begin in src/runtime/native/xnative_net_write.c and the drain loop in src/runtime/native/xnative_tcp_write.inc.c"
-deletion_trigger = "when Xray source can issue one send and hold the transport across a wait"
 
 [[leaf]]
 module = "sync"

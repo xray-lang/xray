@@ -6,49 +6,7 @@
  *
  * test_tree.c - Shapes, names and failures of the program tree
  */
-#include "../../test_framework.h"
-#include "frontend/parser/xast_api.h"
-#include "frontend/parser/xparse.h"
-#include "hir/xhir_tree.h"
-#include "toolchain/xcompiler_session.h"
-
-enum { TEXT_LIMIT = 4096 };
-
-typedef struct Source {
-    XrCompileResources *resources;
-    XrCompilerSession *session;
-    AstNode *program;
-    XrHirTree *tree;
-    const XrHirTreeView *view;
-} Source;
-
-static bool source_parse(Source *source, const char *text, XrCompileResourceLimits limits) {
-    *source = (Source){0};
-    return xr_compile_resources_new(&limits, &source->resources) == XR_COMPILE_RESOURCE_OK &&
-        xr_compile_session_new(source->resources, &source->session) == XR_COMPILE_RESOURCE_OK &&
-        xr_compile_parse_with_source(source->session, text, "main.xr", &source->program) == XR_PARSE_OK;
-}
-
-static XrCompileResourceStatus source_build(Source *source, XrCompileRequestControl *control) {
-    XrHirTreeModule module = {"main", source->program, NULL};
-    XrHirTreeInput input = {.resources = source->resources, .control = control, .modules = &module, .module_count = 1};
-    XrCompileResourceStatus status = xr_hir_tree_build(&input, &source->tree);
-    source->view = xr_hir_tree_view(source->tree);
-    return status;
-}
-
-static void source_close(Source *source) {
-    xr_hir_tree_free(source->tree);
-    xr_program_destroy(source->program);
-    xr_compile_session_free(source->session);
-    xr_compile_resources_release(source->resources);
-}
-
-static void put(char *out, const char *text) {
-    size_t used = strlen(out), length = strlen(text);
-    if (used + length < TEXT_LIMIT)
-        memcpy(out + used, text, length + 1);
-}
+#include "tree_source.h"
 
 /* `(kind detail children)`; a missing optional child is `-`. */
 static void put_node(const XrHirTreeView *view, XrHirId id, char *out) {
@@ -215,8 +173,8 @@ TEST(arguments_find_their_parameters) {
     ASSERT(fills("fn m() { f(b: 2.0, a: 1) }\n" PAIR, "function 2 1"));
     ASSERT(fills(REST "g(1)", "function 1"));
     ASSERT(fills(REST "g(1, 2, 3)", "function 1 2 2"));
-    ASSERT(fills(PAIR "const t = (1, 2.0)\nf(...t)", "function ?"));
-    ASSERT(fills(PAIR "const t = (1, 2)\nf(...t, 1)", "function ? ?"));
+    ASSERT(fills(PAIR "const t = (1, 2.0)\nf(...t)", "function 1"));
+    ASSERT(fills(PAIR "const t = (1, 2)\nf(...t, 1)", "function no fit"));
     ASSERT(fills(REST "const t = (1, 2)\ng(1, ...t, 3)", "function 1 2 2"));
 }
 
@@ -239,7 +197,9 @@ TEST(construction_runs_the_nearest_init) {
     ASSERT(fills(BASE "class D extends B { start() { super.run(y: 1, x: 2) } }", "method 2 1"));
     ASSERT(fills(BASE "class D extends B { start() { const f = fn() { super.run(1, 2) } } }", "method 1 2"));
     ASSERT(fills("class E { }\nE()", "unknown"));
-    ASSERT(fills(BASE "fn h(a: A) { a.run(1, 2) }", "unknown"));
+    ASSERT(fills(BASE "fn h(a: A) { a.run(1, 2) }", "method 1 2"));
+    ASSERT(fills(BASE "fn h(a: B) { a.run(y: 1, x: 2) }", "method 2 1"));
+    ASSERT(fills(BASE "fn h(a: B) { a.walk(1) }", "unknown"));
 }
 
 TEST(effects_wrap_their_body) {

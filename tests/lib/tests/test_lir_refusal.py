@@ -20,7 +20,7 @@ class RefusalOwners(unittest.TestCase):
     fixtures = "tests/fixtures/lir_cli"
     folder = fixtures + "/await_cancel"
     array = "test_lir_cli_array_native"
-    tls = "test_lir_cli_net_tls_checked"
+    module = "test_lir_cli_module_state"
     diagnostic = ":4:7: ARRAY_NEW is not supported by LIR lowering yet"
 
     def setUp(self):
@@ -40,15 +40,12 @@ class RefusalOwners(unittest.TestCase):
         extra = {
             self.array + "/reject_function_alias": {"entry": entry, "origin": "entry",
                                                     "diagnostic": self.diagnostic},
-            self.tls + "/handshake": {"entry": "{work}/main.xr", "origin": "net/net.xr",
-                                      "diagnostic": ":6:5: TLS handshake provider linkage is unsupported"},
+            self.module + "/library": {"entry": "{work}/main.xr", "origin": "io/io.xr",
+                                       "diagnostic": ":6:5: module borrow is unsupported"},
         }
         (self.root / self.fixtures / "lowering_refusals.json").write_text(json.dumps(extra), encoding="utf-8")
         self.array_test = self.command(self.array, "run_lir_array_native.py")
-        self.tls_test = {"name": self.tls, "command": [
-            "/usr/bin/python3", self.archived + "/tests/lir/test_lir_cli_net_tls_checked.py",
-            self.archived + "/build/tests/lir/test_lir_net_tls_checked", self.archived + "/build/xray",
-            self.archived]}
+        self.module_test = self.command(self.module, "run_lir_module_state.py")
         self.whole = self.invoke("all_cases")
         self.first = "fixture/" + self.folder + "/timeout_error_first.xr"
         self.second = "fixture/" + self.folder + "/timeout_unit_active_defer.xr"
@@ -81,14 +78,9 @@ class RefusalOwners(unittest.TestCase):
     def test_archived_case_filters_partition_local_fixture_inventory(self):
         first = self.invoke("first", "observe", "timeout_error_first")
         second = self.invoke("second", "timeout_unit_active_defer", "native_only")
-        self.assertEqual(self.owners(first, second, self.array_test, self.tls_test), {
+        self.assertEqual(self.owners(first, second, self.array_test, self.module_test), {
             self.first: "first", self.second: "second",
-            self.array + "/reject_function_alias": self.array, self.tls + "/handshake": self.tls})
-
-    def test_linked_tls_provider_removes_only_tls_refusals(self):
-        self.tls_test["command"].append(self.archived + "/build/tls_identity_driver")
-        self.assertEqual(self.owners(self.whole, self.array_test, self.tls_test), {
-            self.first: "all_cases", self.second: "all_cases", self.array + "/reject_function_alias": self.array})
+            self.array + "/reject_function_alias": self.array, self.module + "/library": self.module})
 
     def test_scheduler_keys_follow_the_draw_selection(self):
         folder = self.fixtures + "/invoke_defer/suspending"
@@ -132,7 +124,7 @@ class RefusalOwners(unittest.TestCase):
                                ("same name", (first, self.invoke("first", "timeout_unit_active_defer"))),
                                ("unknown", (self.whole, self.invoke("other", "unknown")))):
             with self.subTest(problem=problem), self.assertRaises(ValueError):
-                self.owners(self.array_test, self.tls_test, *tests)
+                self.owners(self.array_test, self.module_test, *tests)
 
     def test_duplicate_keys_cannot_hide_a_refusal_in_either_catalogue(self):
         for path in (self.root / self.folder / "cases.json", self.root / self.fixtures / "lowering_refusals.json"):
@@ -141,7 +133,7 @@ class RefusalOwners(unittest.TestCase):
                 first = next(iter(json.loads(text)))
                 path.write_text("{" + json.dumps(first) + ": {}," + text[1:], encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "Duplicate catalogue entry"):
-                    self.owners(self.whole, self.array_test, self.tls_test)
+                    self.owners(self.whole, self.array_test, self.module_test)
                 path.write_text(text, encoding="utf-8")
 
     def test_identical_duplicate_diagnostic_fields_are_rejected(self):
@@ -151,14 +143,14 @@ class RefusalOwners(unittest.TestCase):
         self.assertEqual(text.count(field), 1)
         path.write_text(text.replace(field, field + ", " + field), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "Duplicate catalogue entry lowering_error"):
-            self.owners(self.whole, self.array_test, self.tls_test)
+            self.owners(self.whole, self.array_test, self.module_test)
 
     def test_nested_and_default_fixture_directories_must_have_owners(self):
         nested = self.fixtures + "/invoke_defer/text"
         default = self.fixtures + "/invoke_try_assert"
         for folder in (nested, default):
             self.cases(self.root / folder, {"call": {"lowering_error": self.diagnostic}})
-        tests = [self.whole, self.array_test, self.tls_test, self.invoke("default", folder=None)]
+        tests = [self.whole, self.array_test, self.module_test, self.invoke("default", folder=None)]
         with self.assertRaises(ValueError):
             self.owners(*tests)
         owners = self.owners(*tests, self.invoke("nested", folder=nested))
@@ -166,19 +158,19 @@ class RefusalOwners(unittest.TestCase):
         self.assertEqual(owners["fixture/" + default + "/call.xr"], "default")
 
     def test_named_supplement_requires_an_owner_that_selects_its_case(self):
-        for tests in ((self.tls_test,), (self.array_test,)):
+        for tests in ((self.module_test,), (self.array_test,)):
             with self.subTest(tests=tests), self.assertRaises(ValueError):
                 self.owners(self.whole, *tests)
         self.array_test["command"].extend(["--case", "reject_function_reassign"])
         with self.assertRaises(ValueError):
-            self.owners(self.whole, self.array_test, self.tls_test)
+            self.owners(self.whole, self.array_test, self.module_test)
 
     def test_fixture_paths_cannot_escape_the_checkout(self):
         outside = self.root.parent / "outside"
         self.cases(outside, {"ordinary": {"exit": 0, "stdout": "1\n", "stderr": ""}})
         for folder in ("../outside", str(outside)):
             with self.subTest(folder=folder), self.assertRaises(ValueError):
-                self.owners(self.whole, self.array_test, self.tls_test, self.invoke("escape", folder=folder))
+                self.owners(self.whole, self.array_test, self.module_test, self.invoke("escape", folder=folder))
 
     def test_refusal_requires_an_entry_in_its_fixture_directory(self):
         folder = self.root / self.folder
@@ -187,7 +179,7 @@ class RefusalOwners(unittest.TestCase):
             (folder / "cases.json").write_text(json.dumps({label: {"lowering_error": self.diagnostic}}),
                                                 encoding="utf-8")
             with self.subTest(label=label), self.assertRaises(ValueError):
-                self.owners(self.whole, self.array_test, self.tls_test)
+                self.owners(self.whole, self.array_test, self.module_test)
 
 
 class LoweringRefusal(unittest.TestCase):
@@ -304,14 +296,11 @@ class LoweringRefusal(unittest.TestCase):
 
     def test_report_uses_only_registered_selected_cases(self):
         group = {"name": "group", "command": ["test.py", "--case", "input"]}
-        tls = {"name": "test_lir_cli_net_tls_checked",
-               "command": ["test_lir_cli_net_tls_checked.py", "root", "cli", "output"]}
-        registry = {"tests": [group, tls]}
-        cases = {self.key: {}, "group/other": {}, tls["name"] + "/handshake": {}}
+        named = {"name": "named", "command": ["named.py", "root", "cli", "output"]}
+        registry = {"tests": [group, named]}
+        cases = {self.key: {}, "group/other": {}, "named/refused": {}}
         with patch.object(audit, "additional_refusals", return_value=cases):
             self.assertEqual(list(audit.expected_reports(registry, {"group"})), [self.key])
-            self.assertEqual(list(audit.expected_reports(registry, {tls["name"]})), [tls["name"] + "/handshake"])
-            tls["command"].append("provider")
-            self.assertFalse(audit.expected_reports(registry, {tls["name"]}))
+            self.assertEqual(list(audit.expected_reports(registry, {"named"})), ["named/refused"])
             with self.assertRaises(ValueError):
                 audit.expected_reports(registry, {"unregistered"})

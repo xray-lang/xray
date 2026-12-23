@@ -281,19 +281,20 @@ static bool elide_lends(const Elide *c, const XrLirInstructionView *op, uint32_t
 /* The local pass above cannot see a release beyond FAIL_BR. Analyze
  * forwarded owners backwards from their drops. No parameter with a
  * read, a second incoming value, or an implicit edge result can disappear.
- * The queue processes each value once, without following arbitrary paths. */
+ * The queue processes each value once, without following arbitrary paths. A
+ * use of a copy that the local pass removed is a use of the owner it shares. */
 static void elide_flow_build(Elide *c, const XrLirFunctionData *f) {
     for (uint32_t v = 1; v <= f->value_count; ++v) {
         c->flow[v].lent = true;
-        if (c->root[v] != v) c->flow[c->root[v]].blocked = c->flow[v].blocked = true;
         if (c->borrowed[v] || f->values[v - 1].held) c->flow[v].blocked = true;
     }
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrLirBlockData *block = &f->blocks[b];
         for (uint32_t i = 0; i < block->instruction_count; ++i) {
             const XrLirInstructionView *op = &block->instructions[i].view;
+            if (c->omit[c->first[b + 1] + i]) continue;
             for (uint32_t a = 0; a < op->operand_count; ++a) {
-                ElideFlow *value = &c->flow[op->operands[a]];
+                ElideFlow *value = &c->flow[c->root[op->operands[a]]];
                 if (op->op == XR_LIR_STRING_DROP || op->op == XR_LIR_ARRAY_DROP || op->op == XR_LIR_MAP_DROP)
                     value->drop = true;
                 else {
@@ -307,7 +308,7 @@ static void elide_flow_build(Elide *c, const XrLirFunctionData *f) {
                 uint32_t offset = xr_lir_edge_parameter_offset(op, e);
                 for (uint32_t p = 0; p < offset; ++p) c->flow[next->parameters[p]].blocked = true;
                 for (uint32_t a = 0; a < edge->argument_count; ++a) {
-                    uint32_t source = edge->arguments[a], parameter = next->parameters[offset + a];
+                    uint32_t source = c->root[edge->arguments[a]], parameter = next->parameters[offset + a];
                     XrLirType type = f->values[source - 1].type;
                     if (type != XR_LIR_STRING && type != XR_LIR_ARRAY && type != XR_LIR_MAP_STRING_I64) continue;
                     ElideFlow *from = &c->flow[source], *to = &c->flow[parameter];
@@ -353,11 +354,10 @@ static void elide_flow_remove(Elide *c, uint32_t value) {
  * it. An owner its terminator still passes on was not consumed before, and a
  * parameter the caller only lends outlives the call. */
 static bool elide_outlives(const Elide *c, uint32_t source) {
-    uint32_t root = c->root[source];
-    if (c->flow[source].edges || c->flow[root].edges) return true;
-    if (c->borrowed[root] != ELIDE_PARAMETER) return false;
+    if (c->flow[source].edges) return true;
+    if (c->borrowed[source] != ELIDE_PARAMETER) return false;
     for (uint32_t p = 0; p < c->view.consumed_parameter_count; ++p)
-        if (c->view.parameters[c->view.consumed_parameters[p]] == root) return false;
+        if (c->view.parameters[c->view.consumed_parameters[p]] == source) return false;
     return true;
 }
 
@@ -380,7 +380,7 @@ static XrLirStatus elide_flow(Elide *c) {
                 if (!c->flow || !c->work) return XR_LIR_OUT_OF_MEMORY;
                 elide_flow_build(c, f);
             }
-            uint32_t source = op->operands[0], copy = op->result;
+            uint32_t source = c->root[op->operands[0]], copy = op->result;
             ElideFlow *old = &c->flow[source], *made = &c->flow[copy];
             /* Hand over the original owner after its final read, or lend it
              * out where no copy escapes the block. */

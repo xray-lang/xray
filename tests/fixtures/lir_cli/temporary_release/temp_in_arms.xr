@@ -1,0 +1,35 @@
+// What one arm makes ends with that arm; what an operand on every path makes ends with the statement.
+import runtime
+
+// Each Token keeps one channel alive, so the shared storage counts live tokens.
+final class Token {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) { this.tx = tx }
+    size() -> i64 { return this.tx.capacity }
+}
+fn token() -> Token {
+    const (tx, rx) = Channel<i64>(1)
+    return Token(tx)
+}
+fn unit() -> i64 {
+    const base = runtime.sharedBytes()
+    const t = token()
+    const bytes = runtime.sharedBytes() - base
+    return bytes / t.size()
+}
+const UNIT = unit()
+fn live() -> i64 { return runtime.sharedBytes() / UNIT }
+
+fn arms(c: bool) {
+    print((c ? token().size() : 0) * 10 + live())
+    print(token().size() * 10 + (c ? live() : live() + 5))
+    const both = token().size() == 1 && token().size() + live() == 3
+    const either = c || token().size() == 0
+    print("${both} ${either} ${live()}")
+    const none: Token? = c ? null : token()
+    const size = (none ?? token()).size()
+    print("${size} ${live()} ${none == null}")
+}
+arms(true)
+arms(false)
+print("after ${live()}")

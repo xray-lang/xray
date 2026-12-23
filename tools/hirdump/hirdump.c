@@ -27,6 +27,8 @@
 #include "module/xmodule_graph.h"
 #include "os/os_time.h"
 #include "toolchain/xcompiler_session.h"
+#include "types/xty_nominal.h"
+#include "types/xty_pool.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_prelude_identity.h"
 #include "xir/xxir_prelude_source_internal.h"
@@ -47,12 +49,15 @@ typedef struct DumpTotals {
     uint64_t calls, calls_agreed, calls_waiting, calls_implied, calls_disagreed;
     uint64_t parse_ns, build_ns, check_ns, tree_bytes;
     uint64_t kinds[XR_HIR_NODE_KIND_COUNT];
+    uint64_t types, types_elsewhere;
+    uint64_t type_agreed[XR_HIR_NODE_KIND_COUNT], type_waiting[XR_HIR_NODE_KIND_COUNT];
+    uint64_t type_different[XR_HIR_NODE_KIND_COUNT];
 } DumpTotals;
 
 typedef struct DumpOptions {
     const char *stdlib, *list;
     uint32_t repeat;
-    bool print, names, packets, unresolved, quiet, kinds;
+    bool print, names, packets, unresolved, waiting, quiet, kinds;
 } DumpOptions;
 
 typedef struct DumpProgram {
@@ -71,7 +76,7 @@ typedef struct DumpProgram {
     AstNode *alone; /* owned when no module graph could be built */
     XrHirTree *tree;
     const XrHirTreeView *view;
-    uint32_t prelude;
+    uint32_t prelude, json;
     uint32_t module; /* being walked */
     bool accepted;
 } DumpProgram;
@@ -96,7 +101,9 @@ static bool dump_graph(DumpProgram *program) {
     XrModuleResolverConfig config = {program->paths.stdlib, xr_source_authority_lockfile(program->authority), NULL};
     char *error = NULL;
     int index = -1;
+    int json = -1;
     XrModuleIdentityAuthority prelude = {XR_MODULE_IDENTITY_STDLIB, "prelude", NULL};
+    XrModuleIdentityAuthority json_types = {XR_MODULE_IDENTITY_STDLIB, "json", NULL};
     bool loaded =
         xr_compile_module_resolver_new(program->resources, &config, &program->resolver) == XR_MODULE_OK &&
         xr_compile_module_graph_new(program->resources, program->session, program->resolver, &program->graph) ==
@@ -105,6 +112,9 @@ static bool dump_graph(DumpProgram *program) {
             xr_source_authority_entry(program->authority), &error) == XR_MODULE_OK &&
         xr_compile_module_graph_include_logical_source(program->graph, &prelude, XIR_PRELUDE_LOGICAL, NULL,
             xir_prelude_source.text, &error) == XR_MODULE_OK &&
+        xr_compile_module_graph_include_logical_source(program->graph, &json_types, xir_json_types_logical, NULL,
+            xir_json_types_source, &error) == XR_MODULE_OK &&
+        xr_compile_module_graph_find(program->graph, xir_json_types_canonical, &json) == XR_MODULE_OK && json >= 0 &&
         xr_compile_module_graph_find(program->graph, XIR_PRELUDE_CANONICAL, &index) == XR_MODULE_OK && index >= 0;
     if (!loaded && !program->options->quiet) {
         const XrModuleSourceDiagnostic *parse = program->graph ? &program->graph->source_diagnostic : NULL;
@@ -117,6 +127,7 @@ static bool dump_graph(DumpProgram *program) {
     if (!loaded)
         return false;
     program->prelude = (uint32_t)index + 1;
+    program->json = (uint32_t)json + 1;
     size_t count = (size_t)program->graph->spec_count;
     program->module_count = (uint32_t)count;
     if (xr_compile_resources_calloc(program->resources, count, sizeof(*program->modules),
@@ -176,7 +187,7 @@ static bool dump_load(DumpProgram *program) {
 
 static bool dump_build(DumpProgram *program) {
     XrHirTreeInput input = {.resources = program->resources, .modules = program->modules,
-        .module_count = program->module_count, .prelude = program->prelude,
+        .module_count = program->module_count, .prelude = program->prelude, .json = program->json,
         .import = program->alone ? NULL : dump_import, .import_owner = program};
     uint64_t best = UINT64_MAX;
     XrCompileResourceStats before = {0}, after = {0};
@@ -219,6 +230,7 @@ static void dump_release(DumpProgram *program) {
 
 #include "hirdump_print.inc.c"
 #include "hirdump_coverage.inc.c"
+#include "hirdump_types.inc.c"
 #include "hirdump_names.inc.c"
 
 /* ---- Command line ---- */
@@ -268,13 +280,15 @@ static void print_totals(const DumpOptions *options, const DumpTotals *t) {
         t->nodes, t->unresolved, t->gaps, t->malformed, t->operators, t->misread);
     if (options->names)
         printf("accepted programs %" PRIu64 ", unresolved in them %" PRIu64 "; names compared %" PRIu64
-            ", same %" PRIu64 ", waiting for a type %" PRIu64 ", not written %" PRIu64 ", different %" PRIu64
+            ", same %" PRIu64 ", names waiting %" PRIu64 ", not written %" PRIu64 ", different %" PRIu64
             ", absent %" PRIu64 "\n",
             t->accepted, t->accepted_unresolved, t->names, t->agreed, t->waiting, t->implied, t->disagreed, t->absent);
     if (options->names)
-        printf("calls compared %" PRIu64 ", same arguments %" PRIu64 ", callee waiting %" PRIu64
+        printf("calls compared %" PRIu64 ", same arguments %" PRIu64 ", callees waiting %" PRIu64
             ", implied calls %" PRIu64 ", other arguments %" PRIu64 "\n", t->calls, t->calls_agreed, t->calls_waiting,
             t->calls_implied, t->calls_disagreed);
+    if (options->names)
+        print_types(t);
     printf("load %.3f ms, build %.3f ms, check %.3f ms, tree bytes %" PRIu64 "\n", (double)t->parse_ns / 1e6,
         (double)t->build_ns / 1e6, (double)t->check_ns / 1e6, t->tree_bytes);
 }
@@ -286,7 +300,7 @@ static void print_kinds(const DumpTotals *t) {
 }
 
 static int usage(void) {
-    fputs("usage: hirdump [--print] [--names] [--packets] [--unresolved] [--kinds] [--quiet]"
+    fputs("usage: hirdump [--print] [--names] [--packets] [--unresolved] [--waiting] [--kinds] [--quiet]"
         " [--repeat N] [--list FILE] [PATH...]\n", stderr);
     return 2;
 }
@@ -303,6 +317,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(name, "--names")) options.names = true;
         else if (!strcmp(name, "--packets")) options.packets = true;
         else if (!strcmp(name, "--unresolved")) options.unresolved = true;
+        else if (!strcmp(name, "--waiting")) options.names = options.waiting = true;
         else if (!strcmp(name, "--quiet")) options.quiet = true;
         else if (!strcmp(name, "--kinds")) options.kinds = true;
         else if (!strcmp(name, "--repeat") && first + 1 < argc)
@@ -325,7 +340,7 @@ int main(int argc, char **argv) {
         print_kinds(totals);
     bool passed = read && totals->programs > totals->unparsed && !totals->gaps && !totals->malformed &&
         !totals->misread && !totals->disagreed && !totals->absent && !totals->calls_disagreed &&
-        !totals->accepted_unresolved;
+        !totals->accepted_unresolved && !types_differ(totals);
     free(totals);
     return passed ? 0 : 1;
 }

@@ -119,9 +119,9 @@ static uint32_t operand_count_metadata(const XrXirTypes *types,const XrXirDeclar
     if (op->op == XR_XIR_SLOT_INIT || op->op == XR_XIR_SLOT_STORE)
         return declarations ? xr_xir_slot_payload_operands(declarations->slots,
             declarations->slot_count,op) : 1u;
-    if (op->op == XR_XIR_CELL_NEW || op->op == XR_XIR_CELL_READ || op->op==XR_XIR_CELL_NEW_TAKE || op->op==XR_XIR_CELL_TAKE ||
+    if (xr_xir_op_makes_cell(op->op) || op->op == XR_XIR_CELL_READ || op->op==XR_XIR_CELL_TAKE ||
         op->op == XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_WRITE_TAKE || op->op == XR_XIR_CELL_LOCAL_WRITE)
-        return xr_xir_cell_payload_operands(types,op->op == XR_XIR_CELL_NEW || op->op==XR_XIR_CELL_NEW_TAKE ? op->type : cell,op->op);
+        return xr_xir_cell_payload_operands(types,xr_xir_op_makes_cell(op->op) ? op->type : cell,op->op);
     if (xr_xir_op_uses_operand_table(op->op)) return op->args[1];
     if (op->op==XR_XIR_GENERATOR_YIELD) return xr_xir_iterator_element(types,result)!=XR_XIR_UNIT;
     return op->op == XR_XIR_RETURN ? (!generator && result != XR_XIR_UNIT) : op_rules[op->op].operands;
@@ -453,7 +453,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
         XrXirStatus status = requirement_shape(function, op, module, remaining);
         if (status != XR_XIR_OK) return status;
     }
-    if ((op->op == XR_XIR_CELL_NEW || op->op == XR_XIR_CELL_PROJECT) &&
+    if ((xr_xir_op_makes_cell(op->op) || op->op == XR_XIR_CELL_PROJECT) &&
         (!module->declarations || !xr_xir_type_is_cell(module->types, op->type))) return XR_XIR_BAD_TYPE;
     if (op->op == XR_XIR_CELL_READ && xr_xir_type_is_cell(module->types, op->type)) return XR_XIR_BAD_TYPE;
     if ((op->op == XR_XIR_NULLABLE_NONE || op->op == XR_XIR_NULLABLE_SOME) &&
@@ -530,7 +530,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
     } else if (op->op == XR_XIR_VIEW_NEW || op->op==XR_XIR_VIEW_REBORROW) {
         if (op->immediate!=0 && op->immediate!=1) return XR_XIR_BAD_STRUCTURE;
     } else if (op->op == XR_XIR_CELL_STRING_APPEND || op->op==XR_XIR_STRING_REPLACE || op->op == XR_XIR_CLEANUP_ENTER ||
-               op->op == XR_XIR_TASK_YIELD || op->op == XR_XIR_TASK_QUERY) {
+               op->op == XR_XIR_RELEASE || op->op == XR_XIR_TASK_YIELD || op->op == XR_XIR_TASK_QUERY) {
         if (op->immediate != 0 && op->immediate != 1) return XR_XIR_BAD_STRUCTURE;
     } else if (xr_xir_op_can_overflow(op->op)) {
         const int64_t kind = op->immediate & ~(int64_t)XR_XIR_WRITTEN_EVALUATED;
@@ -1477,11 +1477,25 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         XrXirStatus display=xir_display_type(&context->remaining,context->module->types,expected,NULL);
         if (display!=XR_XIR_OK) return display;
     }
-    if (op->op == XR_XIR_CELL_NEW || op->op==XR_XIR_CELL_NEW_TAKE) expected = xr_xir_cell_element(context->module->types, op->type);
+    if (xr_xir_op_makes_cell(op->op)) expected = xr_xir_cell_element(context->module->types, op->type);
     if (op->op == XR_XIR_CELL_READ || op->op==XR_XIR_CELL_TAKE) {
         expected = xr_xir_operand_type(function, op->args[0]);
         if (!xr_xir_type_is_cell(context->module->types, expected) ||
             xr_xir_cell_element(context->module->types, expected) != op->type) return XR_XIR_BAD_TYPE;
+    }
+    if (op->op == XR_XIR_RELEASE) {
+        expected = xr_xir_operand_type(function, op->args[0]);
+        const XrXirTypeNode *node = xr_xir_type_node(context->module->types, expected);
+        /* An instance keeps the releases of its template. A scalar argument
+         * leaves some of them nothing to do. The caller keeps what a formal
+         * without `move` names. */
+        if ((op->args[0] < function->parameter_count && xr_xir_declared_parameter_mode(context->module->types,
+                expected, function->consume_parameters, function->consume_parameter_count, op->args[0]) != XR_PARAM_MOVE) ||
+            xr_xir_place_kind(function, op->args[0]) != XR_XIR_PLACE_NONE ||
+            (node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE)) ||
+            (!xir_effect_evidence_is_closed(context->module) && context->module->stage != XR_XIR_LOWERED &&
+                !xr_xir_type_is_parameter(expected) && !xr_xir_type_is_owned(context->module->types, expected)))
+            return XR_XIR_BAD_TYPE;
     }
     if (op->op == XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_WRITE_TAKE) {
         expected = xr_xir_operand_type(function, op->args[0]);
@@ -1606,6 +1620,8 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
                 function->operands[op->args[0] + a] : op->args[a];
             XrXirStatus status = local_operand(context->module->types, function, op, id, a);
             if (status == XR_XIR_OK) status = value_use(function, graph, i, id, operand_type);
+            /* A way that has not made the value yet holds nothing to release. */
+            if (status == XR_XIR_BAD_DOMINANCE && op->op == XR_XIR_RELEASE && op->immediate) status = XR_XIR_OK;
             if (status != XR_XIR_OK)
                 return status;
         }
@@ -1615,6 +1631,7 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
 
 #include "xxir_initialization.inc.c"
 #include "xxir_move_flow.inc.c"
+#include "xxir_release_flow.inc.c"
 #include "xxir_task_binding_verify.inc.c"
 static XrXirStatus verify_function(const XrXirFunction *function, XrXirStage stage,
                                  VerifyContext *context, bool signature_constraints_proved) {
@@ -1642,6 +1659,8 @@ static XrXirStatus verify_function(const XrXirFunction *function, XrXirStage sta
         status = task_scope_uses(&graph,function,context);
     if (status == XR_XIR_OK)
         status = move_check(function,NULL,context);
+    if (status == XR_XIR_OK)
+        status = release_check(&graph,function,context);
     if (status == XR_XIR_OK)
         status = initialization_check(function, NULL, NULL, context);
     return status;

@@ -71,19 +71,19 @@ static XrtTaskStep start_tls_write_control(void *context, uint32_t role, const i
 
 /* A write that stops before its first record sends nothing, and the
  * connection stays usable. */
-static void cancel_unstarted_tls_write(XrtNetPoller *poller, XrtManagedHeader *owner, const XrtValuePlan *plan) {
+static void cancel_unstarted_tls_write(XrtNetPoller *poller, XrtManagedHeader *owner) {
     const uint8_t unsent = 0x21;
     XrtTlsWriteTask write = {0};
     XrtTlsWriteResult result = {0};
-    CHECK(xrt_tls_write_task_begin(&write, poller, owner, plan, 1, 0) == XRT_MANAGED_OK);
+    CHECK(xrt_tls_write_task_begin(&write, poller, owner, 1, 0) == XRT_MANAGED_OK);
     CHECK(!xrt_tls_write_task_step(&write, &unsent, 1, (XrtTaskResult){.kind=XRT_TASK_CANCELLED,.source_id=1}, 1));
     CHECK(xrt_tls_write_task_finish(&write, &result) == XRT_MANAGED_OK);
     CHECK(result.outcome == XR_OS_TLS_CANCELLED && !result.count);
     xrt_tls_write_task_drop(&write);
 }
 
-static void consume_tls_write(XrtNetPoller *poller, XrtManagedHeader *owner,
-    const XrtValuePlan *plan, XrtBillingOwner *billing, const char *mode) {
+static void consume_tls_write(XrtNetPoller *poller, XrtManagedHeader *owner, XrtBillingOwner *billing,
+    const char *mode) {
     const bool timeout_between = !strcmp(mode, "managed-async-write-timeout-between");
     const bool cancel_between = !strcmp(mode, "managed-async-write-cancel-between");
     const bool timeout = timeout_between || !strcmp(mode, "managed-async-write-timeout");
@@ -97,14 +97,14 @@ static void consume_tls_write(XrtNetPoller *poller, XrtManagedHeader *owner,
     TlsWriteProbe probe = {.bytes=bytes,.length=length,.close=close,
         .between=timeout_between || cancel_between};
     atomic_init(&probe.parked, false);
-    cancel_unstarted_tls_write(poller, owner, plan);
+    cancel_unstarted_tls_write(poller, owner);
     uint64_t now = xr_time_monotonic_ms();
     CHECK(xrt_net_conn_set_deadline(owner, (int64_t)now, 0, 1));
     if (timeout)
         CHECK(xrt_net_conn_set_deadline(owner, (int64_t)(now + 700), 1, 1));
-    CHECK(xrt_tls_write_task_begin(&probe.operation, poller, owner, plan, length, operation_deadline()) ==
+    CHECK(xrt_tls_write_task_begin(&probe.operation, poller, owner, length, operation_deadline()) ==
         XRT_MANAGED_OK);
-    check_busy_tls_read(poller, owner, plan);
+    check_busy_tls_read(poller, owner);
     CHECK(xrt_tls_write_task_finish(&probe.operation, &probe.result) == XRT_MANAGED_ARGUMENT);
     XrtScheduler *scheduler = xrt_execution_tasks();
     CHECK(xrt_sched_spawn(scheduler, start_tls_write, &probe, 0, NULL, 0, &probe.consumer) == XRT_MANAGED_OK);
@@ -137,7 +137,7 @@ static void consume_tls_write(XrtNetPoller *poller, XrtManagedHeader *owner,
 
     XrtTlsWriteTask empty = {0};
     XrtTlsWriteResult empty_result = {0};
-    CHECK(xrt_tls_write_task_begin(&empty, poller, owner, plan, 0, 0) == XRT_MANAGED_OK);
+    CHECK(xrt_tls_write_task_begin(&empty, poller, owner, 0, 0) == XRT_MANAGED_OK);
     CHECK(!xrt_tls_write_task_step(&empty, NULL, 0, (XrtTaskResult){0}, 1));
     CHECK(xrt_tls_write_task_finish(&empty, &empty_result) == XRT_MANAGED_OK);
     CHECK(empty_result.outcome == (interrupted ? XR_OS_TLS_CLOSED : XR_OS_TLS_WRITTEN) && !empty_result.count);

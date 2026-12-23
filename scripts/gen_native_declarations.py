@@ -1251,131 +1251,6 @@ def render_sys_thread_tokens(declarations):
     return lines, rows
 
 
-def render_net_resolver(declarations):
-    candidates = [row for row in declarations if row.module == 'net' and row.name == '__resolveAll']
-    if len(candidates) != 1:
-        raise ValueError('Net resolver requires its sole governed declaration')
-    row = candidates[0]
-    signature = '(host: string): Array<string>'
-    if (row.signature, row.argc, row.arg_spec, row.visibility, row.return_ownership,
-        row.layer, row.vm, row.vm_binding, row.aot, row.aot_direct, row.caps, row.effect,
-        row.allocation, row.link_object, row.aot_kind, row.vm_ifdef,
-        row.ret, row.semantic_intrinsic, row.provider_declaration) != (
-            signature, '1', 's', 'internal', 'fresh', 'runtime', 'net_resolve_all_yieldable',
-            'yieldable', 'xrt_net_resolve_all', True, ('coro', 'netpoll'), '',
-            '', '', 'method', '', 'value', False, None):
-        raise ValueError('Net resolver differs from its governed yieldable declaration')
-    return [
-        'static const XrNativeParameter xr_native_net_resolve_parameters[] = {',
-        '    {"host", "string", XR_NATIVE_TERM_STRING, false, false, false},',
-        '};',
-        'static const XrNativeMemberDeclaration xr_native_net_resolve = {',
-        '    1, "__resolveAll", ' + c_string(signature) + ', "Array<string>", 0, 0, XR_NATIVE_RECEIVER_READ,',
-        '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-        '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_resolve_parameters, 1, XR_NATIVE_TERM_ARRAY_STRING',
-        '};',
-    ], ['    {XR_NATIVE_CALLABLE_NET_RESOLVE_ALL, NULL, &xr_native_net_resolve, NULL, false, "net", '
-        '"stdlib/defs/core.def", FINGERPRINT}']
-
-
-def render_net_connect(declarations):
-    contracts = (
-        ('__connectFd', 'NET_CONNECT_FD', '__NetConnStorage', 'NET_CONN_STORAGE',
-         (('addr', 'string', 'STRING'), ('port', 'i64', 'I64'), ('deadlineMs', 'i64', 'I64')),
-         'fresh', 'net_connect_fd_yieldable', 'xrt_net_connect_fd', 'yieldable', ('coro', 'netpoll')),
-        ('__udpRecvInto', 'NET_UDP_RECEIVE', 'i64', 'I64',
-         (('conn', 'NetConn', 'NET_CONN'), ('buffer', 'ref Array<u8>', 'ARRAY_U8'), ('deadlineMs', 'i64', 'I64')),
-         '', 'net_udp_recv_into_yieldable', 'xrt_net_udp_recv_into', 'yieldable', ()),
-        ('__udpSendTo', 'NET_UDP_SEND', 'i64', 'I64',
-         (('conn', 'NetConn', 'NET_CONN'), ('data', 'Array<u8>', 'ARRAY_U8'), ('addr', 'string', 'STRING'),
-          ('port', 'i64', 'I64'), ('deadlineMs', 'i64', 'I64')),
-         '', 'net_udp_send_to_yieldable', 'xrt_net_udp_send_to', 'yieldable', ('coro', 'netpoll')),
-        ('__accept', 'NET_ACCEPT', '__NetConnStorage?', 'NULLABLE_NET_CONN_STORAGE',
-         (('listener', 'NetListener', 'NET_LISTENER'),),
-         'fresh', 'net_accept_handle_yieldable', 'xrt_net_accept', 'yieldable', ('coro', 'netpoll')),
-        ('__hasTLS', 'NET_HAS_TLS', 'bool', 'BOOL', (),
-         '', 'net_has_tls', 'xrt_net_has_tls', 'normal', ()),
-        ('__newTlsClientContext', 'NET_TLS_CLIENT_CONTEXT', '__TlsContextStorage?', 'NULLABLE_TLS_CONTEXT_STORAGE',
-         (('caFile', 'string', 'STRING'), ('certFile', 'string', 'STRING'), ('keyFile', 'string', 'STRING'),
-          ('verifyPeer', 'bool', 'BOOL'), ('alpnWire', 'Array<u8>', 'ARRAY_U8')),
-         'fresh', 'net_tls_client_context_new', 'xrt_net_tls_client_context_new', 'normal', ()),
-        ('__newTlsServerContext', 'NET_TLS_SERVER_CONTEXT', '__TlsContextStorage?', 'NULLABLE_TLS_CONTEXT_STORAGE',
-         (('certFile', 'string', 'STRING'), ('keyFile', 'string', 'STRING'), ('caFile', 'string', 'STRING'),
-          ('requireClientCertificate', 'bool', 'BOOL'), ('alpnWire', 'Array<u8>', 'ARRAY_U8')),
-         'fresh', 'net_tls_server_context_new', 'xrt_net_tls_server_context_new', 'normal', ()),
-        ('__tlsClientHandshakeWithContext', 'NET_TLS_CLIENT_HANDSHAKE_CONTEXT', 'i64', 'I64',
-         (('context', '__TlsContextStorage', 'TLS_CONTEXT_STORAGE'), ('conn', 'NetConn', 'NET_CONN'),
-          ('hostname', 'string', 'STRING'), ('deadlineMs', 'i64', 'I64')),
-         '', 'net_tls_client_handshake_context_yieldable', 'xrt_net_tls_client_handshake_context', 'yieldable', ('coro', 'netpoll')),
-        ('__tlsServerHandshakeWithContext', 'NET_TLS_SERVER_HANDSHAKE_CONTEXT', 'i64', 'I64',
-         (('context', '__TlsContextStorage', 'TLS_CONTEXT_STORAGE'), ('conn', 'NetConn', 'NET_CONN'),
-          ('deadlineMs', 'i64', 'I64')),
-         '', 'net_tls_server_handshake_context_yieldable', 'xrt_net_tls_server_handshake_context', 'yieldable', ('coro', 'netpoll')),
-        ('__tlsHandshake', 'NET_TLS_HANDSHAKE', 'i64', 'I64',
-         (('conn', 'NetConn', 'NET_CONN'), ('hostname', 'string', 'STRING'),
-          ('deadlineMs', 'i64', 'I64'), ('alpnWire', 'Array<u8>', 'ARRAY_U8')),
-         '', 'net_tls_handshake_yieldable', 'xrt_net_tls_handshake', 'yieldable', ('coro', 'netpoll')),
-        ('__tcpReadOwned', 'NET_TCP_READ_OWNED', 'Array<u8>?', 'NULLABLE_ARRAY_U8',
-         (('conn', 'NetConn', 'NET_CONN'), ('maximum', 'i64', 'I64'), ('deadlineMs', 'i64', 'I64')),
-         'fresh', '', '', 'yieldable', ('coro', 'netpoll')),
-        ('__tlsReadOwned', 'NET_TLS_READ_OWNED', 'Array<u8>?', 'NULLABLE_ARRAY_U8',
-         (('conn', 'NetConn', 'NET_CONN'), ('maximum', 'i64', 'I64'), ('deadlineMs', 'i64', 'I64')),
-         'fresh', '', '', 'yieldable', ('coro', 'netpoll')),
-        ('__streamReadOwned', 'NET_STREAM_READ_OWNED', 'Array<u8>?', 'NULLABLE_ARRAY_U8',
-         (('conn', 'NetConn', 'NET_CONN'), ('maximum', 'i64', 'I64'), ('deadlineMs', 'i64', 'I64')),
-         'fresh', '', '', 'yieldable', ('coro', 'netpoll')),
-        ('__tcpWrite', 'NET_TCP_WRITE', 'i64', 'I64',
-         (('conn', 'NetConn', 'NET_CONN'), ('data', 'Array<u8>', 'ARRAY_U8')),
-         '', '', '', 'yieldable', ('coro', 'netpoll')),
-        ('__writeBytes', 'NET_STREAM_WRITE', 'i64', 'I64',
-         (('conn', 'NetConn', 'NET_CONN'), ('data', 'Array<u8>', 'ARRAY_U8')),
-         '', 'net_write_bytes_yieldable', 'xrt_net_write_bytes', 'yieldable', ('coro', 'netpoll')),
-        ('__readInto', 'NET_READ_INTO', 'i64', 'I64',
-         (('conn', 'NetConn', 'NET_CONN'), ('buffer', 'ref Array<u8>', 'ARRAY_U8'), ('maxlen', 'i64', 'I64')),
-         '', 'net_read_into_yieldable', 'xrt_net_read_into', 'yieldable', ('coro', 'netpoll')),
-        ('__tlsNegotiatedProtocol', 'NET_TLS_PROTOCOL', 'string?', 'NULLABLE_STRING',
-         (('conn', 'NetConn', 'NET_CONN'),),
-         'fresh', 'net_tls_negotiated_protocol', 'xrt_net_tls_negotiated_protocol', 'normal', ()),
-    )
-    lines, rows = [], []
-    for name, identity, result, result_term, params, owner, vm, aot, binding, caps in contracts:
-        matches = [row for row in declarations if row.module == 'net' and row.name == name]
-        signature = '(' + ', '.join(p + ': ' + typ for p, typ, _ in params) + '): ' + result
-        if len(matches) != 1:
-            raise ValueError('Net requires its sole governed declaration: ' + name)
-        row = matches[0]
-        vm_ifdef = 'XR_ENABLE_TLS' if name == '__tlsHandshake' else ''
-        context_args = {'__newTlsClientContext': 'sssvv', '__newTlsServerContext': 'sssvv',
-                        '__tlsClientHandshakeWithContext': 'vvsv', '__tlsServerHandshakeWithContext': 'vvv'}
-        arg_spec = context_args.get(name, 'v' * len(params))
-        define = 'XRT_ENABLE_TLS' if name in context_args or name in {'__tlsHandshake', '__hasTLS'} else ''
-        if (row.signature, row.argc, row.arg_spec, row.visibility, row.return_ownership,
-            row.layer, row.vm, row.vm_binding, row.aot, row.aot_direct, row.caps, row.effect,
-            row.allocation, row.link_object, row.aot_kind, row.vm_ifdef,
-            row.define, row.ret, row.semantic_intrinsic, row.provider_declaration) != (
-                signature, str(len(params)), arg_spec, 'internal', owner, 'runtime',
-                vm, binding, aot, bool(aot), caps, '', '', '', 'method' if aot else '',
-                vm_ifdef, define, 'value', False, None):
-            raise ValueError('Net differs from its governed declaration: ' + name)
-        symbol = 'xr_native_' + identity.lower()
-        parameter_symbol = symbol + '_parameters' if params else 'NULL'
-        if params:
-            lines += ['static const XrNativeParameter ' + parameter_symbol + '[] = {']
-            lines += [f'    {{{c_string(p)}, {c_string(typ)}, XR_NATIVE_TERM_{term}, false, false, false}},'
-                      for p, typ, term in params]
-            lines += ['};']
-        lines += [
-            'static const XrNativeMemberDeclaration ' + symbol + ' = {',
-            f'    1, {c_string(name)}, {c_string(signature)}, {c_string(result)}, 0, 0, XR_NATIVE_RECEIVER_READ,',
-            '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-            f'    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, {parameter_symbol}, {len(params)}, XR_NATIVE_TERM_{result_term}',
-            '};',
-        ]
-        rows.append(f'    {{XR_NATIVE_CALLABLE_{identity}, NULL, &{symbol}, NULL, false, '
-                    '"net", "stdlib/defs/core.def", FINGERPRINT}')
-    return lines, rows
-
-
 def render_sys_dylibs(declarations):
     contracts = (
         ('__dylibOpen', '(path: Path): i64', 'SYS_DYLIB_OPEN', 'I64', 'i64', (('path', 'Path', 'PATH'),), 'sys_dylib_open'),
@@ -1585,12 +1460,6 @@ def render_callables(root, decoder, lossy, declarations):
     thread_lines, thread_rows = render_sys_thread_tokens(declarations)
     buffer_lines += thread_lines
     buffer_rows += thread_rows
-    net_lines, net_rows = render_net_resolver(declarations)
-    buffer_lines += net_lines
-    buffer_rows += net_rows
-    connect_lines, connect_rows = render_net_connect(declarations)
-    buffer_lines += connect_lines
-    buffer_rows += connect_rows
     dylib_lines, dylib_rows = render_sys_dylibs(declarations)
     buffer_lines += dylib_lines
     buffer_rows += dylib_rows
@@ -1625,7 +1494,8 @@ NATIVE_VALUES = {
     **{storage: ('CLASS + (int)XR_NATIVE_DECLARATION_' + identity, 'const struct XrtManagedHeader *',
                  'struct XrtManagedHeader *', 'window[%d].array', '.array = %s')
        for storage, identity in (('__FileStorage', 'FILE_STORAGE'), ('__NetConnStorage', 'NET_CONN_STORAGE'),
-                                 ('__NetListenerStorage', 'NET_LISTENER_STORAGE'))},
+                                 ('__NetListenerStorage', 'NET_LISTENER_STORAGE'),
+                                 ('__TlsContextStorage', 'TLS_CONTEXT_STORAGE'))},
 }
 NATIVE_FLAGS = {'ctfe': 'XR_NATIVE_ENTRY_CTFE', 'counts_values': 'XR_NATIVE_ENTRY_COUNTS_VALUES',
                 'suspends': 'XR_NATIVE_ENTRY_SUSPENDS', 'target': 'XR_NATIVE_ENTRY_TARGET'}

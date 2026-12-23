@@ -228,7 +228,7 @@ static XrXirStatus view_access_scalar_cell_apart(ViewAccess *a,uint32_t left,uin
         uint32_t index=root-a->body->parameter_count;
         if (index>=a->body->instruction_count) return XR_XIR_BAD_STRUCTURE;
         const XrXirInstruction *op=a->body->instructions+index;
-        if (op->op==XR_XIR_CELL_NEW) break;
+        if (xr_xir_op_makes_cell(op->op)) break;
         if ((op->op!=XR_XIR_COPY && op->op!=XR_XIR_OWNED_RETAIN) || op->args[0]>=root ||
             xr_xir_operand_type(a->body,op->args[0])!=type) return XR_XIR_OK;
         root=op->args[0];
@@ -244,7 +244,7 @@ static XrXirStatus view_access_scalar_cell_apart(ViewAccess *a,uint32_t left,uin
         if (index>=a->body->instruction_count) return XR_XIR_BAD_STRUCTURE;
         const XrXirInstruction *op=a->body->instructions+index;
         const XrXirTypeNode *array=xr_xir_type_node(types,xr_xir_cell_element(types,op->type));
-        if (op->op!=XR_XIR_CELL_NEW || !array || array->kind!=XR_XIR_TYPE_ARRAY ||
+        if (!xr_xir_op_makes_cell(op->op) || !array || array->kind!=XR_XIR_TYPE_ARRAY ||
             array->element!=view->element) return XR_XIR_OK;
     }
     *apart=true;return XR_XIR_OK;

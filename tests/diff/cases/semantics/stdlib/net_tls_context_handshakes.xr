@@ -1,0 +1,37 @@
+// Both sides of a TLS handshake through a context, over a loopback stream.
+// The files do not exist, so no context is made, with or without a TLS
+// provider. The handshakes must still compile: each suspends in a method that
+// takes the native storage of the context as an argument.
+
+import net
+import time
+
+fn serve(listener: net.NetListener) throws(net.NetError) {
+    net.setAcceptDeadline(listener, time.monotonic() + 5000)
+    const conn = net.accept(listener)!
+    defer { net.close(conn) }
+    const context = net.TlsServerContext.create("missing.pem", "missing.pem")
+    context.accept(conn, 1000)
+    print("accepted")
+}
+
+fn connect(port: i64) throws(net.NetError) {
+    const conn = net.dial("127.0.0.1", port)
+    defer { net.close(conn) }
+    const context = net.TlsClientContext.create("missing.pem")
+    context.upgrade(conn, "localhost", 1000)
+    print("connected")
+}
+
+const listener = try! net.listen(0, 4)
+try {
+    connect(net.port(listener))
+} catch (error: net.NetError) {
+    print("client", error)
+}
+try {
+    serve(listener)
+} catch (error: net.NetError) {
+    print("server", error)
+}
+net.close(listener)

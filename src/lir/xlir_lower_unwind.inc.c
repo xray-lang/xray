@@ -194,9 +194,12 @@ static bool lower_unwind_landing(LowerFunction *f, uint32_t b, bool terminator, 
     return *tree || (lower_error(f->owner, XR_LIR_VERIFY_ERROR, "a cancelled wait lost its cleanup"), false);
 }
 
+static bool lower_owner_empty(LowerFunction *, XrLirBlock, uint32_t, XrLirValue *);
+
 /* Builds the jump from landing FAILURE into block TARGET of a tree. ORIGINS
  * names, for each owner the landing received after the status, the value it
- * has at the wait. KEPT marks those that move on into the tree. */
+ * has at the wait. KEPT marks those that move on into the tree. An owner that
+ * this wait does not hold goes there empty. */
 static bool lower_unwind_enter(LowerFunction *f, uint32_t target, XrLirBlock failure, const XrLirValue *origins,
     uint32_t count, XrLirValue status, XrLirInstruction *jump, uint8_t *kept) {
     Lower *c = f->owner;
@@ -212,7 +215,10 @@ static bool lower_unwind_enter(LowerFunction *f, uint32_t target, XrLirBlock fai
     for (uint32_t cell = 0; cell < f->cell_count; ++cell) {
         if (!lower_block_state_parameter(f, target, cell)) continue;
         XrLirValue value = f->current[cell];
-        if (!value.id) return lower_error(c, XR_LIR_VERIFY_ERROR, "a cancellation cleanup reads no state"), false;
+        if (!value.id) {
+            if (!lower_owner_empty(f, failure, cell, &arguments[position++])) return false;
+            continue;
+        }
         const XrLirValueData *data = &c->module->functions[f->function.id - 1].values[value.id - 1];
         if (lower_managed_type(c, data->type) && (!data->parameter || data->block)) {
             uint32_t slot = 0;

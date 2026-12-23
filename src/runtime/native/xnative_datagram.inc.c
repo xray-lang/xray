@@ -20,14 +20,14 @@ struct XrtDatagram {
 };
 
 static XrtManagedStatus datagram_begin(XrtDatagram **empty, XrtNetPoller *poller,
-    XrtManagedHeader *header, const XrtValuePlan *plan, const XrOsUdpDestination *destination,
+    XrtManagedHeader *header, const XrOsUdpDestination *destination,
     size_t length, uint64_t deadline, bool receive) {
-    XRT_PROVEN(empty && !*empty && connect_storage(plan) && xrt_class_backing_matches(header, plan),
+    XRT_PROVEN(empty && !*empty && connect_is_socket(header),
         "a datagram starts with an empty output and a verified socket");
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(xrt_value_root_active(), &billing);
     if (status != XRT_MANAGED_OK) return status;
-    if (!xrt_connect_io_billing(header, plan, billing) ||
+    if (!xrt_connect_io_billing(header, billing) ||
         !xrt_net_poller_matches(poller, xrt_execution_tasks(), billing)) return XRT_MANAGED_ARGUMENT;
     void *memory = NULL;
     status = xrt_managed_metadata_allocate(billing, sizeof(XrtDatagram), &memory);
@@ -79,14 +79,14 @@ static XrtManagedStatus datagram_begin(XrtDatagram **empty, XrtNetPoller *poller
 }
 
 XR_FUNC XrtManagedStatus xrt_udp_send_begin(XrtDatagram **empty, XrtNetPoller *poller,
-    XrtManagedHeader *header, const XrtValuePlan *plan, const XrOsUdpDestination *destination,
+    XrtManagedHeader *header, const XrOsUdpDestination *destination,
     size_t length, uint64_t deadline) {
-    return datagram_begin(empty, poller, header, plan, destination, length, deadline, false);
+    return datagram_begin(empty, poller, header, destination, length, deadline, false);
 }
 
 XR_FUNC XrtManagedStatus xrt_udp_receive_begin(XrtDatagram **empty, XrtNetPoller *poller,
-    XrtManagedHeader *header, const XrtValuePlan *plan, size_t capacity, uint64_t deadline) {
-    return datagram_begin(empty, poller, header, plan, NULL, capacity, deadline, true);
+    XrtManagedHeader *header, size_t capacity, uint64_t deadline) {
+    return datagram_begin(empty, poller, header, NULL, capacity, deadline, true);
 }
 
 static void datagram_watch(XrtDatagram *io, XrtNetReadiness *waiting) {

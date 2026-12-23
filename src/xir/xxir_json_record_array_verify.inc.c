@@ -18,7 +18,7 @@ static const XrXirInstruction *json_array_reader_block(const XrXirFunction *body
 
 static bool json_array_reader_cell(const XrXirTypes *types, const XrXirFunction *body,
     const XrXirInstruction *cell, const XrXirInstruction *seed) {
-    return cell->op == XR_XIR_CELL_NEW && cell->args[0] == json_array_reader_id(body, seed) &&
+    return xr_xir_op_makes_cell(cell->op) && cell->args[0] == json_array_reader_id(body, seed) &&
         xr_xir_cell_element(types, cell->type) == seed->type;
 }
 

@@ -285,7 +285,7 @@ def main():
                                for x in command]
             observe_command.insert(1, internal)
             run(observe_command, cwd=root)
-            oom = 'VXR_RUN_6002: value operation rejected (status 3) at {source}:8:9-8:17\n'
+            oom = 'VXR_RUN_6002: value operation rejected (status 3) at {source}:7:4-7:10\n'
             bounds = 'V[Uncaught Panic] E0430: array index out of range: 9223372036854775807 (length 2)\n'
             for mode, diagnostic in enumerate((oom, oom, bounds)):
                 failure = subprocess.run([observed, str(mode)], cwd=root, capture_output=True, timeout=30)

@@ -174,6 +174,9 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
             v->bits == XR_LIR_SELECT_DEFAULT ? " default(" : " wait(");
         lir_print_values(p, v->operands, v->operand_count);
         lir_print_text(p, ")");
+    } else if (v->op == XR_LIR_TASK_RELEASE) {
+        lir_print_text(p, v->bits ? " delivered " : " ");
+        lir_print_value(p, v->operands[0]);
     } else if (v->op == XR_LIR_TASK_TRACK) {
         lir_print_format(p, " slot %" PRIu64 " ", v->bits);
         lir_print_value(p, v->operands[0]);
@@ -217,6 +220,10 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
         lir_print_type(p, m, displayed);
         lir_print_text(p, " ");
         if (v->op == XR_LIR_CALL_NATIVE) {
+            lir_print_format(p, "#%" PRIu64 ", ", v->bits);
+            lir_print_values(p, v->operands, v->operand_count);
+        }
+        else if (v->op == XR_LIR_RUNE_IS) {
             lir_print_format(p, "#%" PRIu64 ", ", v->bits);
             lir_print_values(p, v->operands, v->operand_count);
         }

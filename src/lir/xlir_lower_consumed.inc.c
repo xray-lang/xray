@@ -16,6 +16,7 @@
  *   for the call with a caller owner that dies there.
  */
 static bool lower_managed_copy(LowerFunction *, uint32_t, XrLirValue, XrLirValue *);
+static bool lower_reads_binding(const LowerFunction *, uint32_t, uint32_t);
 
 enum { LOWER_FORMAL_BORROWED, LOWER_FORMAL_CONSUMABLE, LOWER_FORMAL_CONSUMED };
 
@@ -174,18 +175,30 @@ static bool lower_store_takes(XrXirOp op) {
     return op == XR_XIR_CELL_NEW_TAKE || op == XR_XIR_CELL_WRITE_TAKE;
 }
 
+/* Where the owner of VALUE stands: its own name, or the state that carries it
+ * from block to block. */
+static XrLirValue *lower_owner_slot(LowerFunction *f, uint32_t value) {
+    uint32_t state = f->array_values ? f->array_values[value] : UINT32_MAX;
+    return state == UINT32_MAX ? &f->values[value] : &f->current[state];
+}
+
 /* VALUE leaves its binding, and the owner goes with it. Renaming emits
  * nothing: whoever would have released the binding now releases the result,
- * on every edge it reaches. Only a formal that the caller still owns has no
- * owner of its own to give away. */
+ * on every edge it reaches. Only a formal that the caller still owns, or a
+ * read that names its binding, has no owner of its own to give away. */
 static bool lower_taken_owner(LowerFunction *f, uint32_t b, uint32_t value, XrLirValue *owner) {
     Lower *c = f->owner;
     XrLirValue source = {0};
     if (!lower_value(f, value, &source)) return false;
     *owner = source;
+    if (value >= f->source->parameter_count && lower_reads_binding(f, value, source.id))
+        return lower_managed_copy(f, b, source, owner) && lower_fail_runtime_forward(f, b, owner, 1);
     if (value >= f->source->parameter_count || lower_formal_adopted(c, c->function, f->consuming, value) ||
-        lower_formal_copied(c, f->source->parameters[value]) ||
-        !lower_managed_type(c, lower_type(c, f->source->parameters[value]))) return true;
+        !lower_managed_type(c, lower_type(c, f->source->parameters[value]))) {
+        /* The state that carried the value on holds nothing from here. */
+        if (f->array_values && f->array_values[value] != UINT32_MAX) *lower_owner_slot(f, value) = (XrLirValue){0};
+        return true;
+    }
     return lower_managed_copy(f, b, source, owner) && lower_fail_runtime_forward(f, b, owner, 1);
 }
 
@@ -255,9 +268,11 @@ static bool lower_consuming_call(LowerFunction *f, uint32_t b, const XrXirInstru
     return true;
 }
 
-/* The entry block adopts each consumed formal before any other use. */
+/* The entry block adopts each consumed formal before any other use. That
+ * belongs to the declaration, not to an instruction of the body. */
 static bool lower_adopt_formals(LowerFunction *f) {
     Lower *c = f->owner;
+    c->instruction = UINT32_MAX;
     for (uint32_t p = 0; p < f->source->parameter_count; ++p) {
         if (!lower_formal_adopted(c, c->function, f->consuming, p)) continue;
         XrLirValue formal = f->values[p];

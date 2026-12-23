@@ -15,7 +15,7 @@ from test_lir_cli_net_tcp_read import confirm_binary, refuse
 
 MODULE = """
 export fn writeTcp(conn: NetConn, data: Array<u8>) -> i64 {
-    return __tcpWrite(conn, data)
+    return conn._write(data)
 }
 
 export fn send(port: i64) {
@@ -25,10 +25,10 @@ export fn send(port: i64) {
     print(writeTcp(conn, data))
     data[0] = 19 as u8
     assert(snapshot[0] == 255 as u8)
-    print(__tcpWrite(conn, Array<u8>()))
+    print(conn._write(Array<u8>()))
     print(conn._lastCode())
     conn._close()
-    print(__tcpWrite(conn, snapshot))
+    print(conn._write(snapshot))
     print(conn._lastCode())
 }
 
@@ -36,7 +36,7 @@ export fn backpressure(port: i64) {
     const conn = NetConn(__connectFd("127.0.0.1", port, time.monotonic() + 5000))
     const data = Array<u8>(16 * 1024 * 1024, 165 as u8)
     assert(conn._setDeadline(time.monotonic() + 800, 1))
-    const sent = __tcpWrite(conn, data)
+    const sent = conn._write(data)
     assert(sent > 0 && sent < len(data))
     print(sent)
     print(conn._lastCode())
@@ -60,7 +60,7 @@ fn waitWrite(port: i64, started: Atomic<i64>) -> i64 {
     const conn = NetConn(__connectFd("127.0.0.1", port, time.monotonic() + 5000))
     const data = Array<u8>(16 * 1024 * 1024, 165 as u8)
     started.store(1)
-    const sent = __tcpWrite(conn, data)
+    const sent = conn._write(data)
     conn._close()
     return sent
 }
@@ -157,7 +157,7 @@ def main():
             for native in (False, True):
                 drive(xray, source, workspace, env, mode, native=native)
 
-        module.write_text(shipped_net(root, MODULE.replace("__tcpWrite(", "writeBytes(")),
+        module.write_text(shipped_net(root, MODULE.replace("conn._write(", "writeBytes(conn, ")),
                           encoding="utf-8", newline="\n")
         for mode in ("send", "backpressure", "snapshot", "cancel"):
             print(f"public writeBytes {mode}", flush=True)
@@ -168,14 +168,11 @@ def main():
         source.write_text("import net\nnet.__writeBytes(null, Array<u8>())\n", encoding="utf-8", newline="\n")
         refuse(xray, source, workspace, env, b"import requires an exported declaration")
 
-        module.write_text(shipped_net(root, MODULE), encoding="utf-8", newline="\n")
-        source.write_text("import net\nnet.__tcpWrite(null, Array<u8>())\n", encoding="utf-8", newline="\n")
-        refuse(xray, source, workspace, env, b"import requires an exported declaration")
         source.write_text("import net\n", encoding="utf-8", newline="\n")
         module.write_text(shipped_net(root, MODULE.replace("export fn writeTcp", "export nosuspend fn writeTcp")),
                           encoding="utf-8", newline="\n")
         message = refuse(xray, source, workspace, env, b"declared no_suspend function may suspend")
-        assert b"__tcpWrite" in message, message
+        assert b"__writeBytes" in message, message
 
 
 if __name__ == "__main__":

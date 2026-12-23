@@ -228,12 +228,7 @@ XRAY_API void xrt_time_sleep(XrtNativeWait *wait, int64_t milliseconds, uint32_t
             *wait = (XrtNativeWait){.request=token.operation, .ready=token.ready, .operations=&operations};
         return;
     }
-    const XrtTaskResult wake = ((XrtSleepOperation *)wait->request)->wake;
-    if (wake.kind == XRT_TASK_CANCELLED) {
-        xrt_native_wait_drop(wait);
-        (void)xrt_native_task_result_status(wake, source);
-        return;
-    }
+    if (xrt_native_wait_cancelled(wait, ((XrtSleepOperation *)wait->request)->wake, source)) return;
     token = (XrtSleepWait){.operation=wait->request, .ready=XRT_TASK_PARKED};
     *wait = (XrtNativeWait){0};
     (void)sleep_finish(xrt_exec_current(), &token, source);
@@ -281,6 +276,12 @@ XRAY_API void xrt_native_wait_drop(XrtNativeWait *wait) {
     const XrtNativeWait held = *wait;
     *wait = (XrtNativeWait){0};
     if (held.request) held.operations->drop(held.request);
+}
+XR_FUNC bool xrt_native_wait_cancelled(XrtNativeWait *wait, XrtTaskResult wake, uint32_t source) {
+    if (wake.kind != XRT_TASK_CANCELLED) return false;
+    xrt_native_wait_drop(wait);
+    (void)xrt_native_task_result_status(wake, source);
+    return true;
 }
 XRAY_API void *xrt_native_wait_spill(size_t size, XrtNativeWait *wait, uint32_t source) {
     void *frame = NULL;

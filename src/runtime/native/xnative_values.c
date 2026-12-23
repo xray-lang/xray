@@ -1085,29 +1085,6 @@ static XrtManagedStatus native_class_bound_lookup(const XrtValueRoot *root, cons
     return xrt_value_image_class(bound->plans, type, binding);
 }
 
-XR_FUNC XrtManagedStatus xrt_native_tls_context_plan(const XrtValueImage *image, uint32_t type,
-    const XrtManagedHeader *owner, const XrtValuePlan **empty) {
-    XRT_PROVEN(image && type && owner && empty && !*empty, "a TLS context plan lookup fills an empty output");
-    XrtBoundClass binding = {0};
-    XrtManagedStatus status = native_class_bound_lookup(xrt_value_root_active(), image, type, &binding);
-    if (status != XRT_MANAGED_OK) return status;
-    if (owner->ops != binding.ops || !xrt_tls_context_ops_match(owner->ops, binding.plan)) return XRT_MANAGED_ARGUMENT;
-    *empty = binding.plan;
-    return XRT_MANAGED_OK;
-}
-
-XR_FUNC XrtManagedStatus xrt_native_net_conn_plan(const XrtValueImage *image, uint32_t type,
-    const XrtManagedHeader *owner, const XrtValuePlan **empty) {
-    XRT_PROVEN(image && type && owner && empty && !*empty, "a connection plan lookup fills an empty output");
-    XrtBoundClass binding = {0};
-    XrtManagedStatus status = native_class_bound_lookup(xrt_value_root_active(), image, type, &binding);
-    if (status != XRT_MANAGED_OK) return status;
-    XRT_PROVEN(xrt_connect_socket_binding_matches(binding) && xrt_class_backing_matches(owner, binding.plan),
-        "a connection is an instance of its bound socket class");
-    *empty = binding.plan;
-    return XRT_MANAGED_OK;
-}
-
 static XrtBoundClass native_class(XrtExec *exec, const XrtValueImage *image, uint32_t type, uint32_t source) {
     XrtBoundClass binding = {0};
     struct XrtNativeValues *values = native_values(exec, source);
@@ -1127,62 +1104,8 @@ XR_FUNC XrtManagedStatus xrt_native_values_bound_class_plan(const XrtValueRoot *
     if (status == XRT_MANAGED_OK) *empty = binding.plan;
     return status;
 }
-XRAY_API XrtManagedStatus xrt_native_net_connect_begin(XrtConnectWait *wait,
-    const XrtNativeConnectCall *call, XrtManagedHeader **empty, uint32_t source) {
-    XRT_PROVEN(call, "a connection names its call");
-    XrtBoundClass binding = {0};
-    struct XrtNativeValues *values = NULL;
-    XrtManagedStatus ready = native_values_prepare_root(xrt_value_root_current(source), &values);
-    if (ready == XRT_MANAGED_OK) ready = native_class_lookup(values, call->image, call->type, &binding);
-    if (ready != XRT_MANAGED_OK) return ready;
-    XrOsConnectStatus status;
-    return xrt_native_connect_begin(call->address, call->port, call->deadline, binding, wait, empty, &status);
-}
-
-XRAY_API XrtManagedStatus xrt_native_net_connect_finish(XrtConnectWait *wait, XrtManagedHeader **empty) {
-    XrOsConnectStatus status;
-    return xrt_native_connect_finish(wait, empty, &status);
-}
-
 static XR_NORET void native_host_fatal(XrtExec *exec, XrOsIoStatus status, uint32_t source) {
     xrt_fatal_value(exec, (XrtValueFailure){.status=xrt_host_io_failure(status), .source_id=source});
-}
-
-static XrtManagedStatus native_host_optional_element_status(struct XrtNativeValues *values,
-    const XrtValueImage *image, uint32_t type, const XrtValuePlan **element) {
-    const XrtModuleState *state = image == values->state_image ? values->state : NULL;
-    const XrtValuePlan *plan = NULL;
-    XrtManagedStatus status = native_capture_plan(values, image, state, (XrtManagedLease){0}, type, &plan);
-    if (status != XRT_MANAGED_OK) return status;
-    XrtValuePlanSpec spec;
-    const size_t owner = offsetof(XrtHostNullableOwner, owner);
-    bool viewed = xrt_value_plan_view(plan, &spec) == XRT_MANAGED_OK;
-    XRT_PROVEN(viewed && spec.kind == XRT_VALUE_NULLABLE &&
-        spec.size == sizeof(XrtHostNullableOwner) && spec.alignment == _Alignof(XrtHostNullableOwner) &&
-        spec.owned_count == 1 && spec.owned_offsets[0] == owner &&
-        spec.nullable.tag_offset == offsetof(XrtHostNullableOwner, present) && spec.nullable.payload_offset == owner,
-        "a host optional result type has the host nullable owner layout");
-    (void)viewed; (void)owner;
-    *element = spec.nullable.element;
-    return XRT_MANAGED_OK;
-}
-
-XR_FUNC XrtManagedStatus xrt_native_tls_context_result_binding(const XrtValueImage *image, uint32_t type,
-    XrtBoundClass *out) {
-    struct XrtNativeValues *values = NULL;
-    XrtManagedStatus status = native_values_prepare_root(xrt_value_root_active(), &values);
-    if (status != XRT_MANAGED_OK) return status;
-    const XrtValuePlan *element = NULL;
-    status = native_host_optional_element_status(values, image, type, &element);
-    if (status != XRT_MANAGED_OK) return status;
-    const uint32_t inner = image->types[type - 1].nullable_element;
-    XrtBoundClass binding = {0};
-    status = native_class_lookup(values, image, inner, &binding);
-    if (status != XRT_MANAGED_OK) return status;
-    XRT_PROVEN(out && binding.plan == element && xrt_tls_context_ops_match(binding.ops, binding.plan),
-        "a TLS context result uses its admitted optional element class");
-    *out = binding;
-    return XRT_MANAGED_OK;
 }
 
 /* A borrowed value must use the execution's existing binding. Lookup
@@ -1303,34 +1226,6 @@ XRAY_API uint8_t xrt_native_buffer_storage_resize(const XrtValueImage *image, ui
     XrtManagedStatus status = xrt_buffer_storage_resize(owner, binding, length, &resized);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
     return resized;
-}
-
-XRAY_API XrtManagedStatus xrt_native_net_accept_begin(XrtAcceptWait *wait,
-    const XrtNativeNetAcceptCall *call, XrtManagedHeader **empty, uint32_t source) {
-    XRT_PROVEN(call, "an accept names its call");
-    const XrtValuePlan *element = NULL;
-    struct XrtNativeValues *values = NULL;
-    XrtManagedStatus status = native_values_prepare_root(xrt_value_root_current(source), &values);
-    if (status == XRT_MANAGED_OK)
-        status = native_host_optional_element_status(values, call->image, call->result_type, &element);
-    if (status != XRT_MANAGED_OK) return status;
-    uint32_t type = call->image->types[call->result_type - 1].nullable_element;
-    XrtBoundClass connection = {0}, listener = {0};
-    status = native_class_lookup(values, call->image, type, &connection);
-    if (status != XRT_MANAGED_OK) return status;
-    XRT_PROVEN(connection.plan == element, "an accept returns its admitted optional connection class");
-    status = native_class_bound_lookup(xrt_value_root_active(), call->image, call->listener_type, &listener);
-    if (status != XRT_MANAGED_OK) return status;
-    XrtNativeAcceptCall request = {.listener=call->listener,.listener_plan=listener.plan,.connection=connection};
-    status = xrt_listener_deadline(call->listener, listener.plan, &request.deadline_ms);
-    XrOsAcceptResult result;
-    if (status == XRT_MANAGED_OK) status = xrt_native_accept_begin(&request, wait, &result, empty);
-    return status;
-}
-
-XRAY_API XrtManagedStatus xrt_native_net_accept_finish(XrtAcceptWait *wait, XrtManagedHeader **empty) {
-    XrOsAcceptResult result;
-    return xrt_native_accept_finish(wait, &result, empty);
 }
 
 XRAY_API int64_t xrt_os_total_memory(uint32_t source) {

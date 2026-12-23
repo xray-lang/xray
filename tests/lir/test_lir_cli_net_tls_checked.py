@@ -10,35 +10,28 @@ from threading import Event, Thread
 
 from test_lir_cli_net_connect import proc, run_product, shipped_net
 from test_lir_cli_net_tcp_read import confirm_binary
-from xraytest.lir_refusal import require_refusal as require_lowering
 from xraytest.tls import alert_reason
 
 
 MODULE = """export fn handshake(conn: NetConn, hostname: string, wire: Array<u8>) -> i64 {
-    return __tlsHandshake(conn, hostname, 0, wire)
+    return conn._connectTls(hostname, 0, wire)
 }
 export fn connect(port: i64) -> NetConn {
-    return NetConn(__connectFd("127.0.0.1", port, 0))
+    return NetConn(__connectFd("127.0.0.1", port, time.monotonic() + 5000))
 }
 fn clientPolicy(conn: NetConn, wire: Array<u8>) -> i64 {
-    const context = __newTlsClientContext("ca.pem", "", "", true, wire)
-    return __tlsClientHandshakeWithContext(context!, conn, "localhost", 1000)
+    const context = __newTlsClientContext("ca.pem", "", "", wire)
+    return conn._connectTlsWith(context!, "localhost", 1000)
 }
 fn serverPolicy(conn: NetConn, wire: Array<u8>) -> i64 {
     const context = __newTlsServerContext("server.pem", "key.pem", "ca.pem", true, wire)
-    return __tlsServerHandshakeWithContext(context!, conn, 1000)
+    return conn._acceptTls(context!, 1000)
 }
-export fn readOwned(conn: NetConn) -> Array<u8>? {
-    return __tlsReadOwned(conn, 4, 1000)
+export fn read(conn: NetConn) -> Array<u8>? {
+    return conn._read(4)
 }
-export fn readStream(conn: NetConn) -> Array<u8>? {
-    return __streamReadOwned(conn, 4, 1000)
-}
-export fn writeTcp(conn: NetConn, data: Array<u8>) -> i64 {
-    return __tcpWrite(conn, data)
-}
-export fn writeStream(conn: NetConn, data: Array<u8>) -> i64 {
-    return __writeBytes(conn, data)
+export fn write(conn: NetConn, data: Array<u8>) -> i64 {
+    return conn._write(data)
 }
 export nosuspend fn stopWrite(conn: NetConn) -> bool {
     return conn._shutdown(1)
@@ -57,6 +50,8 @@ INPUT = """import net
 const conn = net.connect(1)
 print(net.handshake(conn, "localhost", Array<u8>()))
 print(net.ioCode(conn))
+print(net.read(conn) == null)
+print(net.write(conn, Array<u8>()))
 print(net.listenerCode())
 """
 
@@ -77,7 +72,7 @@ export fn exercise(port: i64, hostname: string, timeout: i64) -> i64 {
     const conn = NetConn(storage)
     assert(!isTLS(conn))
     const wire = wireOffer()
-    const code = __tlsHandshake(conn, hostname, deadline, wire)
+    const code = conn._connectTls(hostname, deadline, wire)
     assert(isTLS(conn) == (code == 0))
     print(len(hostname))
     print(len(wire))
@@ -93,7 +88,7 @@ fn waitHandshake(port: i64, ready: Atomic<i64>) -> i64 {
     print(__connLastCode(storage))
     const conn = NetConn(storage)
     ready.store(1)
-    const outcome = __tlsHandshake(conn, "tls.xray.test", time.monotonic() + 5000, wireOffer())
+    const outcome = conn._connectTls("tls.xray.test", time.monotonic() + 5000, wireOffer())
     print(99)
     return outcome
 }
@@ -121,16 +116,16 @@ export fn ownedReads(port: i64) {
     const deadline = time.monotonic() + 5000
     const storage = __connectFd("127.0.0.1", port, deadline)
     const conn = NetConn(storage)
-    assert(__tlsHandshake(conn, "tls.xray.test", deadline, wireOffer()) == 0)
+    assert(conn._connectTls("tls.xray.test", deadline, wireOffer()) == 0)
     assert(readBytes(conn, 0) == null)
     assert(__connLastCode(storage) == 8)
     assert(isTLS(conn))
     assert(conn._setDeadline(time.monotonic(), 0))
-    assert(__tlsReadOwned(conn, 4, deadline) == null)
+    assert(conn._read(4) == null)
     print(__connLastCode(storage))
     assert(conn._setDeadline(0, 0))
-    const first = __tlsReadOwned(conn, 4, 0)!
-    const second = __tlsReadOwned(conn, 4, 0)!
+    const first = conn._read(4)!
+    const second = conn._read(4)!
     var edited = first
     edited[0] = 19 as u8
     print(len(first))
@@ -142,30 +137,30 @@ export fn ownedReads(port: i64) {
     print(len(second))
     print(second[0])
     print(second[1])
-    print(__tlsReadOwned(conn, 4, 0) == null)
+    print(len(conn._read(4)!) == 0)
     print(__connLastCode(storage))
     conn._close()
-    assert(__tlsReadOwned(conn, 4, 0) == null)
+    assert(conn._read(4) == null)
     print(__connLastCode(storage))
     print(runtime.liveHandles())
 }
 
-fn readFailure(port: i64, encrypted: i64, timeout: i64) -> i64 {
+fn readFailure(port: i64, timeout: i64) -> i64 {
     const deadline = time.monotonic() + 5000
     const storage = __connectFd("127.0.0.1", port, deadline)
     const conn = NetConn(storage)
-    if (encrypted != 0) { assert(__tlsHandshake(conn, "tls.xray.test", deadline, wireOffer()) == 0) }
-    assert(conn._setDeadline(deadline, 0))
-    const bytes = __tlsReadOwned(conn, 4, time.monotonic() + timeout)
+    assert(conn._connectTls("tls.xray.test", deadline, wireOffer()) == 0)
+    assert(conn._setDeadline(time.monotonic() + timeout, 0))
+    const bytes = conn._read(4)
     assert(bytes == null)
     print(__connLastCode(storage))
-    assert(__tlsReadOwned(conn, 4, 0) == null)
+    assert(conn._read(4) == null)
     print(__connLastCode(storage))
     return 0
 }
 
-export fn failRead(port: i64, encrypted: i64, timeout: i64) {
-    var task = go readFailure(port, encrypted, timeout)
+export fn failRead(port: i64, timeout: i64) {
+    var task = go readFailure(port, timeout)
     print(task.awaitResult().ordinal)
     print(runtime.liveHandles())
 }
@@ -174,11 +169,11 @@ fn waitRead(port: i64, ready: Atomic<i64>) -> i64 {
     const deadline = time.monotonic() + 5000
     const storage = __connectFd("127.0.0.1", port, deadline)
     const conn = NetConn(storage)
-    assert(__tlsHandshake(conn, "tls.xray.test", deadline, wireOffer()) == 0)
-    const first = __tlsReadOwned(conn, 1, deadline)!
+    assert(conn._connectTls("tls.xray.test", deadline, wireOffer()) == 0)
+    const first = conn._read(1)!
     print(first[0])
     ready.store(1)
-    const bytes = __tlsReadOwned(conn, 4, deadline)
+    const bytes = conn._read(4)
     print(99)
     return bytes == null ? 0 : 1
 }
@@ -201,7 +196,7 @@ PRODUCT_WRITE = """
 export fn exerciseWrite(port: i64, timeout: i64) {
     const deadline = time.monotonic() + 5000
     const conn = NetConn(__connectFd("127.0.0.1", port, deadline))
-    assert(__tlsHandshake(conn, "tls.xray.test", deadline, wireOffer()) == 0)
+    assert(conn._connectTls("tls.xray.test", deadline, wireOffer()) == 0)
     assert(isTLS(conn))
     const bytes = Array<u8>(16 * 1024 * 1024, 165 as u8)
     assert(conn._setDeadline(time.monotonic(), 0))
@@ -217,7 +212,7 @@ export fn exerciseWrite(port: i64, timeout: i64) {
 fn waitWrite(port: i64, started: Atomic<i64>) -> i64 {
     const deadline = time.monotonic() + 5000
     const conn = NetConn(__connectFd("127.0.0.1", port, deadline))
-    assert(__tlsHandshake(conn, "tls.xray.test", deadline, wireOffer()) == 0)
+    assert(conn._connectTls("tls.xray.test", deadline, wireOffer()) == 0)
     const bytes = Array<u8>(16 * 1024 * 1024, 165 as u8)
     assert(writeBytes(conn, Array<u8>([165])) == 1)
     started.store(1)
@@ -239,7 +234,7 @@ export fn cancelWrite(port: i64) {
 export fn encryptedShutdown(port: i64) {
     const deadline = time.monotonic() + 5000
     const conn = NetConn(__connectFd("127.0.0.1", port, deadline))
-    assert(__tlsHandshake(conn, "tls.xray.test", deadline, wireOffer()) == 0)
+    assert(conn._connectTls("tls.xray.test", deadline, wireOffer()) == 0)
     print(shutdownWrite(conn))
     print(conn._lastCode())
     print(isTLS(conn))
@@ -267,11 +262,11 @@ export fn secureProtocol(port: i64) {
     const conn = NetConn(__connectFd("127.0.0.1", port, deadline))
     assert(negotiatedProtocol(conn) == null)
     const wire = wireOffer()
-    assert(__tlsHandshake(conn, "tls.xray.test", deadline, wire) == 0)
+    assert(conn._connectTls("tls.xray.test", deadline, wire) == 0)
     const selected = negotiatedProtocol(conn)
     assert(conn._lastCode() == 0)
-    assert(__writeBytes(conn, Array<u8>(1, 33 as u8)) == 1)
-    assert(__streamReadOwned(conn, 1, deadline)![0] == 63 as u8)
+    assert(conn._write(Array<u8>(1, 33 as u8)) == 1)
+    assert(conn._read(1)![0] == 63 as u8)
     conn._close()
     if (selected != null) { print(selected!) } else { print("none") }
     print(negotiatedProtocol(conn) == null)
@@ -300,10 +295,8 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
             exercise = f"net.ownedReads({port})"
         elif mode == "read-cancel":
             exercise = f"net.cancelRead({port})"
-        elif mode in ("read-timeout", "read-truncated", "read-plain"):
-            encrypted = 0 if mode == "read-plain" else 1
-            timeout = 500 if mode == "read-timeout" else 5000
-            exercise = f"net.failRead({port}, {encrypted}, {timeout})"
+        elif mode in ("read-timeout", "read-truncated"):
+            exercise = f"net.failRead({port}, {500 if mode == 'read-timeout' else 5000})"
         elif mode == "write-cancel":
             exercise = f"net.cancelWrite({port})"
         elif mode == "shutdown-encrypted":
@@ -337,7 +330,7 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
                         while peer.recv(8192):
                             pass
                         observations.append("eof")
-                    elif mode in ("read-plain", "alpn-plain"):
+                    elif mode == "alpn-plain":
                         observations.append(peer.recv(1))
                     else:
                         with context.wrap_socket(peer, server_side=True, suppress_ragged_eofs=False) as encrypted:
@@ -425,7 +418,6 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
             "read-timeout": ["h2", "transport retired"],
             "read-truncated": ["h2", "tcp eof"],
             "read-cancel": ["h2", "transport retired"],
-            "read-plain": [b""],
             "shutdown-encrypted": ["h2", bytes([255, 128, 0, 65])],
             "alpn-selected": ["h2"],
             "alpn-none": [None],
@@ -441,7 +433,6 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
             "read-timeout": b"1\n2\n0\n0\n",
             "read-truncated": b"6\n2\n0\n0\n",
             "read-cancel": b"90\n2\n0\n",
-            "read-plain": b"2\n0\n",
             "shutdown-encrypted": b"false\n6\ntrue\n4\n0\n",
             "alpn-selected": b"h2\ntrue\n",
             "alpn-none": b"none\ntrue\n",
@@ -472,7 +463,7 @@ def verify_tls_products(xray, identity, root, module, source, workspace, env):
     context.set_alpn_protocols(["h2"])
     module.write_text(shipped_net(root, PRODUCT + MODULE), encoding="utf-8", newline="\n")
     cases = [(mode, "1") for mode in ("verified", "name", "trust", "deadline", "cancel")]
-    cases.extend((mode, "1") for mode in ("owned-read", "read-timeout", "read-truncated", "read-cancel", "read-plain"))
+    cases.extend((mode, "1") for mode in ("owned-read", "read-timeout", "read-truncated", "read-cancel"))
     cases.extend([("verified", "4"), ("cancel", "4"), ("owned-read", "4"), ("read-cancel", "4")])
     for mode, workers in cases:
         ca = "other.pem" if mode == "trust" else "ca.pem"
@@ -483,15 +474,7 @@ def verify_tls_products(xray, identity, root, module, source, workspace, env):
         assert register == native, mode
         print(f"{mode} workers={workers} register/native: {register!r}", flush=True)
 
-    module.write_text(shipped_net(root, PRODUCT.replace("__tlsReadOwned", "__streamReadOwned") + MODULE),
-                      encoding="utf-8", newline="\n")
     provider = dict(env, SSL_CERT_FILE=str(workspace / "ca.pem"), XRAY_WORKERS="1")
-    for mode in ("owned-read", "read-truncated", "read-cancel"):
-        register = run_tls_peer(xray, source, output, workspace, provider, context, mode, native=False)
-        native = run_tls_peer(xray, source, output, workspace, provider, context, mode, native=True)
-        assert register == native, mode
-        print(f"stream {mode} register/native: {register!r}", flush=True)
-
     module.write_text(shipped_net(root, PRODUCT + PRODUCT_WRITE + MODULE), encoding="utf-8", newline="\n")
     for mode in ("write-complete", "write-timeout", "write-cancel", "shutdown-encrypted"):
         register = run_tls_peer(xray, source, output, workspace, provider, context, mode, native=False)
@@ -530,6 +513,18 @@ def verify_tls_capability(xray, root, workspace, module, env, provider_linked):
         native = run_product([executable], workspace, env)
         assert register.stdout == native.stdout == b"true\n"
         assert register.stderr == native.stderr == b""
+
+    # No client goes without the verification of its peer.
+    source.write_text(
+        'import { NetError, TlsClientContext } from net\n'
+        'try { TlsClientContext.create(verifyPeer: false); print("made") }\n'
+        'catch (e: NetError) { print(e == NetError.Invalid, e == NetError.Tls) }\n',
+        encoding="utf-8", newline="\n")
+    register = run_product([xray, "run", source], workspace, env)
+    run_product([xray, "build", source, "-o", executable], workspace, env)
+    native = run_product([executable], workspace, env)
+    assert register.stdout == native.stdout == (b"true false\n" if provider_linked else b"false true\n"), register
+    assert register.stderr == native.stderr == b""
 
     module.write_text(shipped_net(root, """
 fn emptyPolicy() -> __TlsContextStorage? { return null }
@@ -577,17 +572,13 @@ def main():
         module.write_text(governed, encoding="utf-8", newline="\n")
         run_product([xray, "check", source], workspace, env)
         if identity is None:
+            # A product without TLS refuses the handshake when it runs.
             output = workspace / ("tls.exe" if os.name == "nt" else "tls")
-            vm = proc.run([xray, "run", source], cwd=workspace, env=env, timeout=30)
-            built = proc.run([xray, "build", source, "-o", output], cwd=workspace, env=env, timeout=30)
-            require_lowering(xray, "test_lir_cli_net_tls_checked/handshake", source, b"TLS handshake provider linkage",
-                             (vm, built), (output,), stdlib=stdlib)
-            source.write_text("import net\nnet.readOwned(net.connect(1))\n", encoding="utf-8", newline="\n")
-            vm = proc.run([xray, "run", source], cwd=workspace, env=env, timeout=30)
-            built = proc.run([xray, "build", source, "-o", output], cwd=workspace, env=env, timeout=30)
-            require_lowering(xray, "test_lir_cli_net_tls_checked/read", source, b"TLS read provider linkage",
-                             (vm, built), (output,), stdlib=stdlib)
-            source.write_text(INPUT, encoding="utf-8", newline="\n")
+            register = run_product([xray, "run", source], workspace, env)
+            run_product([xray, "build", source, "-o", output], workspace, env)
+            native = run_product([output], workspace, env)
+            assert register.stderr == native.stderr == b"", (register.stderr, native.stderr)
+            assert register.stdout == native.stdout == b"6\n4\ntrue\n-1\n0\n", (register.stdout, native.stdout)
 
         cmd = [xray, "check", source]
         module.write_text(governed.replace("export fn handshake", "export nosuspend fn handshake"),
@@ -602,29 +593,24 @@ def main():
             message = require_refusal(cmd, workspace, env, b"declared no_suspend function may suspend")
             assert callee.encode() in message, message
 
-        module.write_text(governed.replace("export fn readOwned", "export nosuspend fn readOwned"),
+        module.write_text(governed.replace("export fn read(", "export nosuspend fn read("),
                           encoding="utf-8", newline="\n")
         message = require_refusal(cmd, workspace, env, b"declared no_suspend function may suspend")
-        assert b"__tlsReadOwned" in message, message
+        assert b"__streamRead" in message, message
 
         module.write_text(governed.replace("wire: Array<u8>", "wire: Array<i64>"),
                           encoding="utf-8", newline="\n")
-        source.write_text(INPUT.replace("Array<u8>()", "Array<i64>()"), encoding="utf-8", newline="\n")
+        source.write_text(INPUT.replace("Array<u8>()", "Array<i64>()", 1), encoding="utf-8", newline="\n")
         message = require_refusal(cmd, workspace, env, b"expression cannot satisfy its declared type")
         assert b"net.xr:4:" in message, message
         source.write_text(INPUT, encoding="utf-8", newline="\n")
-
-        module.write_text(governed.replace("class NetConn implements Sendable {\n    private const _storage",
-                                           "class NetConn {\n    private _storage"),
-                          encoding="utf-8", newline="\n")
-        require_refusal(cmd, workspace, env, b"net native declaration differs from its contract")
 
         module.write_text(governed, encoding="utf-8", newline="\n")
         source.write_text(INPUT.replace('net.handshake(conn, "localhost",',
                                    'net.__tlsHandshake(conn, "localhost", 0,'),
                           encoding="utf-8", newline="\n")
         require_refusal(cmd, workspace, env, b"import requires an exported declaration")
-        source.write_text("import net\nnet.__tlsReadOwned(net.connect(1), 4, 1000)\n",
+        source.write_text("import net\nnet.__streamRead(net.connect(1), 4)\n",
                           encoding="utf-8", newline="\n")
         require_refusal(cmd, workspace, env, b"import requires an exported declaration")
         source.write_text("import net\nnet.__connIsTLS(net.connect(1))\n",

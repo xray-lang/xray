@@ -370,7 +370,7 @@ static void timed_test_trees(const char *root, const XrModuleIdentityAuthority *
                 trees += entry == tests[t].entry;
                 CHECK(entry == tests[t].entry || entry == XR_XIR_CLEANUP_ABANDON);
             }
-            CHECK((trees != 0) == (tests[t].timed && tests[t].open) && ends == (trees != 0));
+            CHECK((trees != 0) == (tests[t].timed && tests[t].open) && ends == (trees ? 1u : 0u));
         }
     }
     CHECK(seen == TESTS);

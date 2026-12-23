@@ -32,7 +32,7 @@ typedef struct LocalErrorCfg {
     XrXirInstruction *operations;
     XrXirType *types,*calls;
     const LocalErrorAtom *atoms;
-    uint32_t *slots,*roots,*queue;
+    uint32_t *slots,*tracked,*roots,*queue; /* tracked names the value of each slot. */
     uint8_t *reachable,*queued;
     uint64_t *states,*row,*edge,*snapshot,*temporary;
     uint32_t function,block,instruction,values,active,atom_count,words,pending,front,back;
@@ -50,7 +50,7 @@ static void *local_error_alloc(LocalErrorCfg *cfg,uint64_t count,size_t size,XrX
 static void local_error_free(LocalErrorCfg *cfg) {
     xr_compile_resources_free(cfg->operations);xr_compile_resources_free(cfg->types);
     xr_compile_resources_free(cfg->calls);
-    xr_compile_resources_free(cfg->slots);xr_compile_resources_free(cfg->roots);
+    xr_compile_resources_free(cfg->slots);xr_compile_resources_free(cfg->tracked);xr_compile_resources_free(cfg->roots);
     xr_compile_resources_free(cfg->queue);xr_compile_resources_free(cfg->reachable);
     xr_compile_resources_free(cfg->queued);xr_compile_resources_free(cfg->states);
     xr_compile_resources_free(cfg->row);xr_compile_resources_free(cfg->edge);
@@ -217,6 +217,10 @@ static XrXirStatus local_error_prepare(LocalErrorCfg *cfg) {
             if (local_error_copy(op->op) && op->args[0]<v) cfg->roots[v]=cfg->roots[op->args[0]];
         }
     }
+    cfg->tracked=local_error_alloc(cfg,cfg->active,sizeof(*cfg->tracked),&status);
+    if (status!=XR_XIR_OK) return status;
+    for (uint32_t v=0;v<cfg->values;++v)
+        if (cfg->slots[v]!=UINT32_MAX) cfg->tracked[cfg->slots[v]]=v;
     for (uint32_t i=0;i<cfg->head.instruction_count;++i) {
         status=local_error_call(cfg,&cfg->operations[i],&cfg->calls[i]);
         if (status!=XR_XIR_OK) { cfg->instruction=i;return local_error_failure(cfg,status); }

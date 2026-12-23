@@ -49,6 +49,7 @@ static XrXirStatus view_access_class_local_cell(ViewAccess *a,uint32_t cell,bool
     for(uint32_t i=0;i<a->body->instruction_count;++i) {
         status=xir_receive_step(a->cells?a->cells->control:NULL,&progress);if(status!=XR_XIR_OK)return status;
         const XrXirInstruction *op=&a->body->instructions[i];
+        if(op->op==XR_XIR_RELEASE)continue;
         for(uint32_t p=0;p<view_access_operands(a,op);++p) {
             uint32_t value=xr_xir_op_uses_operand_table(op->op)?a->body->operands[op->args[0]+p]:op->args[p];
             if(value==cell && ((op->op!=XR_XIR_CELL_READ && op->op!=XR_XIR_CELL_TAKE) || p))return XR_XIR_OK;
@@ -72,7 +73,7 @@ static XrXirStatus view_access_class_seed(ViewAccess *a,uint32_t value,bool *fre
             uint32_t cell=op->args[0];bool stable=false;
             status=view_access_class_local_cell(a,cell,&stable);if(status!=XR_XIR_OK || !stable)return status;
             const XrXirInstruction *owner=&a->body->instructions[cell-a->body->parameter_count];
-            if(owner->op!=XR_XIR_CELL_NEW || xr_xir_operand_type(a->body,owner->args[0])!=type)return XR_XIR_OK;
+            if(!xr_xir_op_makes_cell(owner->op) || xr_xir_operand_type(a->body,owner->args[0])!=type)return XR_XIR_OK;
             value=owner->args[0];continue;
         }
         if(op->op!=XR_XIR_CALL || op->immediate<0 || (uint64_t)op->immediate>=module->function_count)

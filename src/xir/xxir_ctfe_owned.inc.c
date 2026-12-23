@@ -120,7 +120,7 @@ static bool ctfe_storage_instruction(const XrXirModule *module,const XrXirFuncti
         op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_TUPLE_FIELD || op->op==XR_XIR_NULLABLE_UNWRAP ||
         op->op==XR_XIR_ARRAY_GET || op->op==XR_XIR_INDEX_PLACE || op->op==XR_XIR_PLACE_READ || op->op==XR_XIR_PHI || op->op==XR_XIR_LOCAL_UNINIT ||
         op->op==XR_XIR_OWNED_LOCAL_NEW || op->op==XR_XIR_OWNED_LOCAL_READ || op->op==XR_XIR_OWNED_RETAIN;
-    return (op->op==XR_XIR_CELL_PROJECT || op->op==XR_XIR_CELL_NEW || op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_PHI) &&
+    return (op->op==XR_XIR_CELL_PROJECT || xr_xir_op_makes_cell(op->op) || op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_PHI) &&
         ctfe_cell_type(module->types,op->type);
 }
 static void ctfe_owned_free(CtfeOwnedState *state) {
@@ -149,7 +149,7 @@ static void ctfe_owned_frame_clear(const ScalarRun *run) {
         xr_xir_owned_slot_clear(run->frame,run->layout->owned_offsets[i]);
 }
 static bool ctfe_cell_opcode(XrXirOp op) {
-    return op==XR_XIR_CELL_NEW || op==XR_XIR_CELL_READ || op==XR_XIR_CELL_WRITE || op==XR_XIR_CELL_LOCAL_WRITE || op==XR_XIR_CELL_STRING_APPEND;
+    return xr_xir_op_makes_cell(op) || op==XR_XIR_CELL_READ || op==XR_XIR_CELL_WRITE || op==XR_XIR_CELL_LOCAL_WRITE || op==XR_XIR_CELL_STRING_APPEND;
 }
 static XrXirCtfeStatus ctfe_cell_string_append_step(ScalarRun *run,uint32_t *cursor,CtfeOwnedState *state);
 static XrXirCtfeStatus ctfe_value_type_admit(ScalarRun *run,CtfeOwnedState *state,XrXirType type);
@@ -161,9 +161,9 @@ static XrXirCtfeStatus ctfe_cell_step(ScalarRun *run,uint32_t *cursor,CtfeOwnedS
     const XrXirInstruction *op=&run->function->instructions[*cursor];
     if(op->op==XR_XIR_CELL_STRING_APPEND) return ctfe_cell_string_append_step(run,cursor,state);
     uint32_t destination=run->function->parameter_count+*cursor;
-    XrXirType type=op->op==XR_XIR_CELL_NEW?op->type:xr_xir_operand_type(run->function,op->args[0]);
+    XrXirType type=xr_xir_op_makes_cell(op->op)?op->type:xr_xir_operand_type(run->function,op->args[0]);
     XrXirValue cell={0},value={0},result={0};
-    bool create=op->op==XR_XIR_CELL_NEW;
+    bool create=xr_xir_op_makes_cell(op->op);
     if (!create) cell=(XrXirValue){(uint32_t)type,0,
         xr_xir_scalar_load(run->frame,run->layout->offsets[op->args[0]])};
     XrXirCtfeStatus validation=ctfe_value_type_admit(run,state,type);
@@ -173,7 +173,7 @@ static XrXirCtfeStatus ctfe_cell_step(ScalarRun *run,uint32_t *cursor,CtfeOwnedS
     if (!create && !xr_xir_cell_in_domain(&cell,state->domain)) return XR_XIR_CTFE_BAD_ARTIFACT;
     bool projected=!create && xr_xir_cell_is_projection(&cell);
     if (op->op!=XR_XIR_CELL_READ && !xr_xir_cell_is_unit(run->module->types,type)) {
-        uint32_t id=op->args[op->op==XR_XIR_CELL_NEW?0:1];
+        uint32_t id=op->args[xr_xir_op_makes_cell(op->op)?0:1];
         value=(XrXirValue){(uint32_t)xr_xir_operand_type(run->function,id),0,
             xr_xir_scalar_load(run->frame,run->layout->offsets[id])};
     }
@@ -197,8 +197,11 @@ static XrXirCtfeStatus ctfe_cell_step(ScalarRun *run,uint32_t *cursor,CtfeOwnedS
         op->op==XR_XIR_CELL_READ?xr_xir_cell_authorized_read(&cell,&state->authority,&result):
         xr_xir_cell_authorized_write(&cell,&state->authority,&value,&admission);
     if (status!=XR_XIR_VALUE_OK) { xr_xir_value_drop(&result);return ctfe_value_status(status); }
-    if (create) xr_xir_owned_slot_move(run->frame,
-        run->layout->offsets[local?op->args[0]:destination],&result);
+    if (create) {
+        xr_xir_owned_slot_move(run->frame,run->layout->offsets[local?op->args[0]:destination],&result);
+        if (op->op==XR_XIR_CELL_NEW_TAKE && xr_xir_type_is_owned(run->module->types,value.type))
+            xr_xir_owned_slot_clear(run->frame,run->layout->offsets[op->args[0]]);
+    }
     else if (op->op==XR_XIR_CELL_READ && op->type!=XR_XIR_UNIT) {
         if (xr_xir_type_is_owned(run->module->types,op->type)) xr_xir_owned_slot_move(run->frame,run->layout->offsets[destination],&result);
         else xr_xir_scalar_store(run->frame,run->layout->offsets[destination],result.payload);

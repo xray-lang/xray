@@ -14,6 +14,7 @@
 #define XHIR_TREE_INTERNAL_H
 
 #include "xhir_tree.h"
+#include "../types/xty_nominal.h"
 
 typedef enum XrHirTableKind {
     XR_HIR_TABLE_MODULES,
@@ -33,6 +34,9 @@ typedef enum XrHirTableKind {
     XR_HIR_TABLE_BYTES,
     XR_HIR_TABLE_SYNTAX_NODES,
     XR_HIR_TABLE_UNRESOLVED,
+    XR_HIR_TABLE_POOL,
+    XR_HIR_TABLE_NOMINALS,
+    XR_HIR_TABLE_NOMINAL_DEFINITIONS,
     XR_HIR_TABLE_COUNT
 } XrHirTableKind;
 
@@ -46,12 +50,20 @@ typedef struct XrHirNameSlot {
     XrHirTextId name;
 } XrHirNameSlot;
 
+enum { XR_HIR_LINK_LIMIT = 64 }; /* aliases or base classes in a row */
+
+typedef struct XrHirPoolBlock XrHirPoolBlock;
+
 struct XrHirTree {
     XrCompileResources *resources;
     XrCompileResourceStatus status;
     XrHirTable tables[XR_HIR_TABLE_COUNT];
     uint32_t *text_index; uint32_t text_index_capacity;
     XrHirNameSlot *names; uint32_t name_count, name_capacity;
+    XrXirTypes pool; XrXirNominalTable pool_nominals;
+    uint32_t *pool_index; uint32_t pool_index_capacity;
+    XrHirPoolBlock *pool_blocks; /* vectors of the descriptors */
+    uint32_t prelude, json;      /* one-based modules, as given */
     XrHirTreeView view;
 };
 
@@ -65,6 +77,32 @@ XR_FUNC XrHirTextId xr_hir_tree_intern(XrHirTree *tree, const char *bytes, size_
 XR_FUNC XrHirDefId xr_hir_tree_name_add(XrHirTree *tree, XrHirDefId owner, XrHirTextId name,
     XrHirDefId definition);
 XR_FUNC XrHirDefId xr_hir_tree_name_find(const XrHirTree *tree, XrHirDefId owner, XrHirTextId name);
+
+/* ---- Constructed types ----
+ * A descriptor has one id. A zero operand is a type not known yet, and what is
+ * built from it is not known either. */
+XR_FUNC XrHirTypeId xr_hir_pool_add(XrHirTree *tree, XrXirTypeNode node);
+XR_FUNC XrHirTypeId xr_hir_pool_of(XrHirTree *tree, XrXirTypeKind kind, XrHirTypeId element);
+XR_FUNC XrHirTypeId xr_hir_pool_pair(XrHirTree *tree, XrXirTypeKind kind, XrHirTypeId element, XrHirTypeId result);
+XR_FUNC XrHirTypeId xr_hir_pool_optional(XrHirTree *tree, XrHirTypeId element);
+XR_FUNC XrHirTypeId xr_hir_pool_nominal(XrHirTree *tree, XrHirDefId definition, XrXirNominalKind kind,
+    const XrXirType *arguments, uint32_t count);
+/* A union of values, or of errors for the kind UNION. */
+XR_FUNC XrHirTypeId xr_hir_pool_union(XrHirTree *tree, XrXirTypeKind kind, const XrXirType *members, uint32_t count);
+XR_FUNC XrHirTypeId xr_hir_pool_substitute(XrHirTree *tree, XrHirTypeId type, const XrHirTypeId *with, uint32_t count);
+XR_FUNC const XrXirTypeNode *xr_hir_pool_node(const XrHirTree *tree, XrHirTypeId type);
+XR_FUNC bool xr_hir_pool_is(const XrHirTree *tree, XrHirTypeId type, XrXirTypeKind kind);
+XR_FUNC XrHirTypeId xr_hir_pool_element(const XrHirTree *tree, XrHirTypeId type);
+/* The definition a nominal type names, or zero. */
+XR_FUNC XrHirDefId xr_hir_pool_definition(const XrHirTree *tree, XrHirTypeId type);
+XR_FUNC void xr_hir_pool_free(XrHirTree *tree);
+
+/* Give every expression whose type follows from the declarations its type, and
+ * settle which member a value is asked for once the value has one. */
+XR_FUNC void xr_hir_tree_infer(XrHirTree *tree, XrCompileRequestControl *control);
+
+/* What a definition stands for once imports and aliases of names are followed. */
+XR_FUNC XrHirDefId xr_hir_tree_subject(const XrHirTree *tree, XrHirDefId definition);
 
 static inline bool xr_hir_tree_healthy(const XrHirTree *tree) {
     return tree->status == XR_COMPILE_RESOURCE_OK;

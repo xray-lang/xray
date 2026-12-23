@@ -28,7 +28,10 @@ static const uint32_t row_sizes[XR_HIR_TABLE_COUNT] = {
     [XR_HIR_TABLE_TEXTS] = sizeof(XrHirText),
     [XR_HIR_TABLE_BYTES] = 1,
     [XR_HIR_TABLE_SYNTAX_NODES] = sizeof(XrHirId),
-    [XR_HIR_TABLE_UNRESOLVED] = sizeof(XrHirUnresolved)
+    [XR_HIR_TABLE_UNRESOLVED] = sizeof(XrHirUnresolved),
+    [XR_HIR_TABLE_POOL] = sizeof(XrXirTypeNode),
+    [XR_HIR_TABLE_NOMINALS] = sizeof(XrXirNominalDeclaration),
+    [XR_HIR_TABLE_NOMINAL_DEFINITIONS] = sizeof(XrHirDefId)
 };
 
 static bool tree_fail(XrHirTree *tree, XrCompileResourceStatus status) {
@@ -180,6 +183,17 @@ XR_FUNC XrHirDefId xr_hir_tree_name_find(const XrHirTree *tree, XrHirDefId owner
     return tree->names[name_slot(tree->names, tree->name_capacity, owner, name)].definition;
 }
 
+XR_FUNC XrHirDefId xr_hir_tree_subject(const XrHirTree *tree, XrHirDefId definition) {
+    const XrHirTable *table = &tree->tables[XR_HIR_TABLE_DEFINITIONS];
+    for (uint32_t step = 0; step < XR_HIR_LINK_LIMIT && definition && definition <= table->count; ++step) {
+        XrHirDefId target = ((const XrHirDefinition *)table->rows)[definition - 1].target;
+        if (!target)
+            break;
+        definition = target;
+    }
+    return definition;
+}
+
 XR_FUNC void xr_hir_tree_free(XrHirTree *tree) {
     if (!tree)
         return;
@@ -187,6 +201,7 @@ XR_FUNC void xr_hir_tree_free(XrHirTree *tree) {
         xr_compile_resources_free(tree->tables[i].rows);
     xr_compile_resources_free(tree->text_index);
     xr_compile_resources_free(tree->names);
+    xr_hir_pool_free(tree);
     xr_compile_resources_free(tree);
 }
 

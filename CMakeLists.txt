@@ -1195,6 +1195,11 @@ add_subdirectory(src/lir)
 if(ENABLE_TLS)
     find_package(OpenSSL 3.0 QUIET COMPONENTS SSL Crypto)
 endif()
+# The runtime of a product has the network streams with TLS or those without.
+set(XRAY_PRODUCT_NET_TLS OFF)
+if((APPLE OR MSVC) AND ENABLE_TLS AND OPENSSL_USE_STATIC_LIBS)
+    set(XRAY_PRODUCT_NET_TLS ON)
+endif()
 add_subdirectory(src/runtime/native)
 add_subdirectory(src/vm/register)
 target_link_libraries(xray PRIVATE xray_compile_resources)
@@ -1375,7 +1380,7 @@ if(TARGET xray_stdlib_scalar_export)
     set(_native_link_target xray_stdlib_scalar_export)
 endif()
 set(_native_link_archive "$<TARGET_FILE:${_native_link_target}>")
-if((APPLE OR MSVC) AND ENABLE_TLS AND OPENSSL_USE_STATIC_LIBS)
+if(XRAY_PRODUCT_NET_TLS)
     if(NOT TARGET xray_native_tls_client)
         message(FATAL_ERROR "The static native SDK requires an OpenSSL TLS client")
     endif()
@@ -1432,13 +1437,8 @@ if((APPLE OR MSVC) AND ENABLE_TLS AND OPENSSL_USE_STATIC_LIBS)
         COMMENT "Assembling the static native SDK with its TLS provider"
         VERBATIM)
     add_custom_target(xray_native_tls_sdk DEPENDS "${_native_link_archive}")
-    target_compile_definitions(xray_lir_lower PRIVATE XR_PRODUCT_NET_TLS=1)
-    target_compile_definitions(xray_lir_c PRIVATE XR_PRODUCT_NET_TLS=1)
-    target_compile_definitions(xray_register_vm PRIVATE XR_PRODUCT_NET_TLS=1)
     target_link_libraries(xray_register_vm PRIVATE xray_native_tls_client)
     add_dependencies(xray xray_native_tls_sdk)
-    install(FILES include/xray_native_net_tls.h
-        DESTINATION lib/xray/native/include COMPONENT XrayRuntime)
     install(FILES "${XRAY_NATIVE_TLS_LICENSE}" DESTINATION lib/xray/native
         RENAME OpenSSL-LICENSE.txt COMPONENT XrayRuntime)
 endif()
@@ -1468,8 +1468,7 @@ install(FILES include/xray_native_runtime.h include/xray_native_state.h include/
     include/xray_native_managed.h include/xray_native_managed_root.h include/xray_native_place.h
     include/xray_native_value_image.h include/xray_native_values.h include/xray_native_string_value.h
     include/xray_native_function.h include/xray_native_task.h include/xray_native_task_array.h include/xray_native_channel.h
-    include/xray_native_iterator.h include/xray_native_resolve.h include/xray_native_connect.h
-    include/xray_native_overflow.h
+    include/xray_native_iterator.h include/xray_native_overflow.h
     DESTINATION lib/xray/native/include COMPONENT XrayRuntime)
 
 if(BUILD_TESTS)

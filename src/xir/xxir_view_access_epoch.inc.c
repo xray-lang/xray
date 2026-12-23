@@ -294,7 +294,7 @@ static XrXirStatus view_access_root_epoch(ViewAccess *a,const XrXirViewRootEvent
     if (root->kind!=XR_XIR_VIEW_ROOT_CELL || root->root_function!=a->function ||
         root->root_value<a->body->parameter_count ||
         root->root_value-a->body->parameter_count>=a->body->instruction_count) return XR_XIR_OK;
-    if (a->body->instructions[root->root_value-a->body->parameter_count].op!=XR_XIR_CELL_NEW) return XR_XIR_BAD_STRUCTURE;
+    if (!xr_xir_op_makes_cell(a->body->instructions[root->root_value-a->body->parameter_count].op)) return XR_XIR_BAD_STRUCTURE;
     ViewRootCheck *c=&a->resolver->check;uint64_t before=c->reserved,fixed=2u*sizeof(ViewAccessRootEpoch);
     if (before>c->context->limits.frame_bytes || fixed>c->context->limits.frame_bytes-before) return XR_XIR_BUDGET;
 

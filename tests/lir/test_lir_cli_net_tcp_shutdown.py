@@ -15,6 +15,7 @@ MODULE = """
 export fn exchange(port: i64) {
     const deadline = time.monotonic() + 5000
     const conn = NetConn(__connectFd("127.0.0.1", port, deadline))
+    assert(conn._setDeadline(deadline, 0))
     const alias = conn
     print(writeBytes(conn, Array<u8>([110, 97, 116, 105, 118, 101])))
     print(conn._shutdown(17))
@@ -22,10 +23,10 @@ export fn exchange(port: i64) {
     print(conn._lastCode())
     print(writeBytes(conn, Array<u8>([32])))
     var bytes = Array<u8>()
-    var chunk = __streamReadOwned(conn, 4, deadline)
+    var chunk = readBytes(conn, 4)
     while (chunk != null) {
         for (byte in chunk!) { bytes.push(byte) }
-        chunk = __streamReadOwned(conn, 4, deadline)
+        chunk = readBytes(conn, 4)
     }
     print(len(bytes))
     for (byte in bytes) { print(byte) }

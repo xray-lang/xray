@@ -25,7 +25,7 @@ static void lower_count_operand_uses(const Lower *c,const XrXirFunction *f,uint8
     };
     for (uint32_t i=0; i<f->instruction_count; ++i) {
         const XrXirInstruction *op=&f->instructions[i];
-        if (xr_xir_op_uses_owner_slots(op->op)) continue;
+        if (xr_xir_op_uses_owner_slots(op->op) || op->op==XR_XIR_RELEASE) continue;
         bool table=xr_xir_op_uses_operand_table(op->op);
         const uint32_t *args=op->args;
         uint32_t count=arity[op->op];
@@ -42,11 +42,11 @@ static void lower_count_operand_uses(const Lower *c,const XrXirFunction *f,uint8
         } else if (op->op==XR_XIR_SLOT_INIT || op->op==XR_XIR_SLOT_STORE) {
             const XrXirDeclarations *d=c->source->declarations;
             count=xr_xir_slot_payload_operands(d->slots,d->slot_count,op);
-        } else if (op->op==XR_XIR_CELL_NEW || op->op==XR_XIR_CELL_NEW_TAKE ||
+        } else if (xr_xir_op_makes_cell(op->op) ||
                    op->op==XR_XIR_CELL_READ || op->op==XR_XIR_CELL_TAKE ||
                    op->op==XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_WRITE_TAKE ||
                    op->op==XR_XIR_CELL_LOCAL_WRITE) {
-            XrXirType cell=op->op==XR_XIR_CELL_NEW || op->op==XR_XIR_CELL_NEW_TAKE ?
+            XrXirType cell=xr_xir_op_makes_cell(op->op) ?
                 op->type : xr_xir_operand_type(f,args[0]);
             count=xr_xir_cell_payload_operands(c->source->types,cell,op->op);
         }
@@ -79,12 +79,11 @@ static const XrXirInstruction *lower_forwarded_error_call(const XrXirFunction *f
         call->targets[1] == block ? call : NULL;
 }
 
-static bool lower_optional_result_join(const XrXirFunction *f,uint32_t block,
-    const XrXirInstruction *none) {
-    const XrXirInstruction *phi=&f->instructions[f->blocks[none[1].targets[0]].first];
-    if (phi->op!=XR_XIR_PHI || phi->type!=none->type || phi->args[1]!=4) return false;
+static bool lower_optional_result_join(const XrXirFunction *f,uint32_t block,uint32_t none,uint32_t join) {
+    const XrXirInstruction *phi=&f->instructions[f->blocks[join].first];
+    if (phi->op!=XR_XIR_PHI || phi->type!=f->instructions[none].type || phi->args[1]!=4) return false;
     const uint32_t *values=f->operands+phi->args[0];
-    uint32_t value=f->parameter_count+(uint32_t)(none-f->instructions);
+    uint32_t value=f->parameter_count+none;
     return (values[0]==block && values[1]==value) || (values[2]==block && values[3]==value);
 }
 
@@ -92,10 +91,12 @@ static bool lower_optional_error_shape(const Lower *c,const XrXirFunction *f,
     const uint8_t *uses,uint32_t block) {
     const XrXirBlock *join=&f->blocks[block];
     const XrXirInstruction *phi=&f->instructions[join->first];
-    if (join->count!=3 || uses[join->first] ||
-        phi[1].op!=XR_XIR_NULLABLE_NONE || !xr_xir_type_is_nullable(c->source->types,phi[1].type) ||
-        phi[2].op!=XR_XIR_JUMP ||
-        !lower_optional_result_join(f,block,phi+1))
+    uint32_t none=xr_xir_next_operation(f,join->first+1),last=join->first+join->count-1;
+    if (none>=last || uses[join->first] || xr_xir_next_operation(f,none+1)!=last ||
+        f->instructions[none].op!=XR_XIR_NULLABLE_NONE ||
+        !xr_xir_type_is_nullable(c->source->types,f->instructions[none].type) ||
+        f->instructions[last].op!=XR_XIR_JUMP ||
+        !lower_optional_result_join(f,block,none,f->instructions[last].targets[0]))
         return false;
     for (uint32_t a=0; a<phi->args[1]; a+=2) {
         const uint32_t *input=f->operands+phi->args[0]+a;

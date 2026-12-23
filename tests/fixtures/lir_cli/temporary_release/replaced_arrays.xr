@@ -1,0 +1,21 @@
+// Replaced arrays do not pile up in straight code.
+import runtime
+
+const MIB = 1048576
+fn grown(base: i64) -> i64 { return (runtime.liveBytes() - base + MIB / 2) / MIB }
+
+fn make(n: i64) -> Array<u8> {
+    var a = Array<u8>(MIB)
+    a[0] = n as u8
+    return a
+}
+fn run() {
+    const base = runtime.liveBytes()
+    var b = make(1)
+    b = make(2)
+    b = make(3)
+    b = make(4)
+    print("grown ${grown(base)}")
+    print(b[0])
+}
+run()

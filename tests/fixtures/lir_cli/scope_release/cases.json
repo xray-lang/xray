@@ -1,0 +1,210 @@
+{
+  "array_of_identities": {
+    "exit": 0,
+    "stdout": "1\nbody 1\nafter 0\n",
+    "stderr": ""
+  },
+  "cleanup_before_locals": {
+    "exit": 0,
+    "stdout": "body 1\ndefer 1\nafter 0\n",
+    "stderr": ""
+  },
+  "cleanup_consumes": {
+    "exit": 0,
+    "stdout": "body 1\ntook 1\nafter 0\n",
+    "stderr": ""
+  },
+  "consuming_parameter": {
+    "exit": 0,
+    "stdout": "body 1\nbranch 1\nafter 0\n",
+    "stderr": ""
+  },
+  "destructured_pair": {
+    "exit": 0,
+    "stdout": "body 2\n1\nbranch 2\nafter 0\n",
+    "stderr": ""
+  },
+  "endpoint_tuple_read": {
+    "exit": 0,
+    "stdout": "straight open\nbranch open\n",
+    "stderr": ""
+  },
+  "generator_left_early": {
+    "exit": 0,
+    "stdout": "item 1 true\nitem 2 true\nafter 0\n",
+    "stderr": ""
+  },
+  "held_over_wait": {
+    "exit": 0,
+    "stdout": "before 1\nwaited 1\nafter 0\n",
+    "stderr": ""
+  },
+  "if_condition": {
+    "exit": 0,
+    "stdout": "then 0\nafter 0\n",
+    "stderr": ""
+  },
+  "loop_break": {
+    "exit": 0,
+    "stdout": "end 2\nafter 1\n0\n",
+    "stderr": ""
+  },
+  "loop_iterations": {
+    "exit": 0,
+    "stdout": "top 0\nend 1\ntop 0\ntop 0\nend 1\nafter 0\n",
+    "stderr": ""
+  },
+  "match_payload": {
+    "exit": 0,
+    "stdout": "arm 1 1\nafter 0\n",
+    "stderr": ""
+  },
+  "match_subject": {
+    "exit": 0,
+    "stdout": "arm 1 1\nafter 0\n",
+    "stderr": ""
+  },
+  "moved_in_loop": {
+    "exit": 0,
+    "stdout": "took 1\nleft 0\nafter 0\nleft 1\nafter 0\n",
+    "stderr": ""
+  },
+  "moved_on_one_path": {
+    "exit": 0,
+    "stdout": "took 1\njoined 0\nafter 0\njoined 1\nafter 0\n",
+    "stderr": ""
+  },
+  "moved_then_filled": {
+    "exit": 0,
+    "stdout": "took 1\nempty 0\nfilled 1\nafter 0\n",
+    "stderr": ""
+  },
+  "nested_blocks": {
+    "exit": 0,
+    "stdout": "body 2\ninner 2\nbetween 1\nouter 1\n0\n",
+    "stderr": ""
+  },
+  "perhaps_held_errors": {
+    "exit": 0,
+    "stdout": "11\n0\n12\n0\n101\n0\ncleanup 0\n7\n0\ncleanup 1\n1\n0\ncleanup 2\nfailed\n0\n5\n0\n1\n0\n21\n0\n1\n2\n0\n",
+    "stderr": ""
+  },
+  "perhaps_held_kinds": {
+    "exit": 0,
+    "stdout": "124\n0\n100\n0\n21608\ntrue\n",
+    "stderr": ""
+  },
+  "perhaps_held_loops": {
+    "exit": 0,
+    "stdout": "33\n4024\n16\n45\ncbb|cb\n2\n2\n4\ntrue\n",
+    "stderr": ""
+  },
+  "perhaps_held_waits": {
+    "exit": 0,
+    "stdout": "14\n10\n0\n1\n5\n5\n0\n",
+    "stderr": ""
+  },
+  "return_from_loop": {
+    "exit": 0,
+    "stdout": "22\n0\n-1\n0\n",
+    "stderr": ""
+  },
+  "return_value_first": {
+    "exit": 0,
+    "stdout": "defer 1\n10\n0\n",
+    "stderr": ""
+  },
+  "reverse_order": {
+    "set_env": {"XRAY_WORKERS": "1"},
+    "exit": 0,
+    "stdout": "orders differ true\nreverse true\n",
+    "stderr": ""
+  },
+  "scope_body_sender": {
+    "exit": 0,
+    "stdout": "sum 3\njoined\n",
+    "stderr": ""
+  },
+  "scope_end_unused": {
+    "exit": 0,
+    "stdout": "body 1\nbranch 1\nafter 0\n",
+    "stderr": ""
+  },
+  "scope_end_used": {
+    "exit": 0,
+    "stdout": "body 1\n1\nafter 0\n0\n",
+    "stderr": ""
+  },
+  "scope_outer_owner": {
+    "exit": 0,
+    "stdout": "body 2\nmember 1\njoined 1\nafter 0\n",
+    "stderr": ""
+  },
+  "sender_held_over_branch": {
+    "exit": 0,
+    "stdout": "1\nstill open\n",
+    "stderr": ""
+  },
+  "set_on_one_path": {
+    "exit": 0,
+    "stdout": "joined 0\nafter 0\njoined 1\nafter 0\n",
+    "stderr": ""
+  },
+  "snapshot_kept": {
+    "exit": 0,
+    "stdout": "grown 1\n0\n1\n",
+    "stderr": ""
+  },
+  "struct_with_identity": {
+    "exit": 0,
+    "stdout": "4\nbody 1\nafter 0\n",
+    "stderr": ""
+  },
+  "throw_through_call": {
+    "exit": 0,
+    "stdout": "defer 1\n1\ndefer 1\ncaught 0\n",
+    "stderr": ""
+  },
+  "throw_to_handler": {
+    "exit": 0,
+    "stdout": "body 2\npassed 2\nafter 1\nbody 2\ncaught 1\nafter 1\n0\n",
+    "stderr": ""
+  },
+  "two_names_one_value": {
+    "exit": 0,
+    "stdout": "body 1\nkept 1\nafter 0\n",
+    "stderr": ""
+  },
+  "while_condition": {
+    "exit": 0,
+    "stdout": "body 0\nafter 0\n",
+    "stderr": ""
+  },
+  "cancelled_waits": {
+    "set_env": {"XRAY_WORKERS": "1"},
+    "exit": 0,
+    "stdout": "later 1\n2\nfirst 0\nlater 2\n2\nsecond 0\nround 1 2\ninner 3\nouter 1\n2\ninner 0\nmoved 2\n2\nkept 0\nmoved 1\n2\none 0\nmoved 1\n2\nagain 0\nmoved 0\n2\nboth 0\n",
+    "stderr": ""
+  },
+  "cancelled_kinds": {
+    "set_env": {"XRAY_WORKERS": "1"},
+    "exit": 0,
+    "stdout": "placed 2 2\n2\nfirst 0\nplaced 2 4\n2\nsecond 0\nwaited 1 4\npair1 2 3\n2\ngrouped 0\nadopted 1\n2\nadopts 0\nclosing 1 2\nclosed 1 3\n0\nclosing 0\n",
+    "stderr": ""
+  },
+  "shared_way_out": {
+    "exit": 0,
+    "stdout": "shared 0 0\nbehind 0\nshared 1 1\nbehind 0\nlast 1\nshared 2 1\nbehind 0\n",
+    "stderr": ""
+  },
+  "argument_place_changes": {
+    "exit": 0,
+    "stdout": "node0x5\nx5\n17\n1\na1newa1\nm4zm4m4\nl5ql539\nql5\ns6!\nt7t7\nu8321u832u83u8\n",
+    "stderr": ""
+  },
+  "argument_only_read": {
+    "exit": 0,
+    "stdout": "onetwoonefirst2\ntwoone\nabcchanged\nchanged\nchanged\nqchanged\nabababab\nab2ab\nbad abcabc\nchanged\n2\n[1, 7]\nwabcnwabc\n",
+    "stderr": ""
+  }
+}

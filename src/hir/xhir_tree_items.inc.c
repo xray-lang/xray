@@ -404,7 +404,7 @@ static HirCallable callable_of(const AstNode *syntax) {
         .type_count = f->type_param_count, .attributes = f->attributes, .attribute_count = f->attr_count,
         .origins = f->borrow_origins, .origin_count = f->borrow_origin_count, .origin_syntax = f->borrow_origin_syntax,
         .result = f->return_type, .throws = &f->throws_clause, .modifiers = f->modifiers, .body = f->body,
-        .flags = (f->is_generator ? XR_HIR_DEF_GENERATOR : 0u) | (f->is_extern ? XR_HIR_DEF_EXTERN : 0u),
+        .flags = f->is_extern ? XR_HIR_DEF_EXTERN : 0u,
         .extern_flags = f->extern_flags, .extern_abi = f->extern_abi};
 }
 
@@ -725,6 +725,13 @@ static void link_library_names(HirBuilder *b, uint32_t module) {
     }
 }
 
+/* The types of the JSON namespace lead to the module that declares them. */
+static void link_json_types(HirBuilder *b) {
+    XrHirDefId space = b->input->json ? xr_hir_tree_name_find(b->tree, 0, text_of(b, "JSON")) : 0;
+    for (XrHirDefId at = def_at(b, space)->first; at; at = def_at(b, at)->next)
+        def_at(b, at)->target = find_export(b, module_definition(b, b->input->json - 1), def_at(b, at)->name, true);
+}
+
 static void build_program(HirBuilder *b) {
     uint32_t count = b->input->module_count;
     declare_builtins(b);
@@ -740,6 +747,7 @@ static void build_program(HirBuilder *b) {
         declare_library_exports(b, m);
         link_library_names(b, m);
     }
+    link_json_types(b);
     for (uint32_t m = 0; m < count && healthy(b); ++m)
         link_module(b, m);
     for (uint32_t m = 0; m < count && healthy(b); ++m)

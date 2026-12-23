@@ -1,0 +1,17 @@
+// The locals of a scope body go before the scope waits, so the last sender in it ends the members.
+
+fn drain(rx: Receiver<i64>) {
+    var sum = 0
+    for (x in rx) { sum += x }
+    print("sum ${sum}")
+}
+fn run() {
+    scope {
+        const (tx, rx) = Channel<i64>(4)
+        go drain(rx)
+        tx.send(1)
+        tx.send(2)
+    }
+    print("joined")
+}
+run()

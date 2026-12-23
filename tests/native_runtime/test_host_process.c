@@ -15,6 +15,7 @@
 #include "runtime/native/xnative_values.h"
 #include "xray_native_entries.h"
 #include "xray_native_runtime.h"
+#include "xray_native_values.h"
 #include "os/os_thread.h"
 #include "os/os_time.h"
 #include <fcntl.h>

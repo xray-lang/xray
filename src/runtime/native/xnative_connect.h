@@ -12,34 +12,35 @@
 #include "xnative_host_nullable.h"
 #include "xnative_value_image.h"
 #include "xnative_net_ready.h"
-#include "xray_native_connect.h"
+#include "xray_native_task.h"
 
-/* An immediate outcome fills the empty output with its connection. A pending
- * wait owns the preallocated connection instead; finish moves it into the
- * empty output and drop releases it. The provider owns the socket until
- * completion transfers it. */
-XR_FUNC XrtManagedStatus xrt_native_connect_begin(const struct XrtStringBacking *, int64_t port,
-    int64_t deadline_ms, XrtBoundClass, XrtConnectWait *, XrtManagedHeader **empty, XrOsConnectStatus *);
-XR_FUNC XrtManagedStatus xrt_native_connect_finish(XrtConnectWait *, XrtManagedHeader **empty,
-    XrOsConnectStatus *);
+struct XrtStringBacking;
+/* A begin fills the output at once or leaves its request in the empty wait.
+ * After the wait, finish takes the output from there and ends the wait. The
+ * provider owns the socket of a connect until it completed. */
+XR_FUNC XrtManagedStatus xrt_connect_begin(XrtNativeWait *, XrtBoundClass, const struct XrtStringBacking *address,
+    int64_t port, int64_t deadline_ms, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_connect_finish(XrtNativeWait *, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_resolve_begin(XrtNativeWait *, const struct XrtStringBacking *host,
+    XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_resolve_finish(XrtNativeWait *, XrtManagedHeader **empty);
 /* An unexposed owner is prepared before connect or accept reaches the OS. */
 XR_FUNC int64_t xrt_net_actor_execution(const XrtBillingOwner *);
 XR_FUNC bool xrt_net_resource_billing(const XrtManagedHeader *, int64_t execution_id, const XrtBillingOwner *);
-XR_FUNC bool xrt_connect_io_billing(const XrtManagedHeader *, const XrtValuePlan *, const XrtBillingOwner *);
+XR_FUNC bool xrt_connect_io_billing(const XrtManagedHeader *, const XrtBillingOwner *);
 XR_FUNC bool xrt_connect_socket_binding_matches(XrtBoundClass);
 XR_FUNC XrtManagedStatus xrt_connect_socket_prepare(XrtBoundClass, XrtManagedHeader **empty);
 XR_FUNC void xrt_connect_socket_attach(XrtManagedHeader *, xr_socket_t *owned);
 /* A synchronous TCP borrow requires the caller to exclude explicit close
  * and ownership transfer. Upgrading and encrypted connections have no TCP loan. */
-XR_FUNC bool xrt_connect_socket_borrow(const XrtManagedHeader *, const XrtValuePlan *, xr_socket_t *descriptor);
+XR_FUNC bool xrt_connect_socket_borrow(const XrtManagedHeader *, xr_socket_t *descriptor);
 /* One snapshot belongs to the authenticated logical connection across TCP and TLS. */
 typedef struct XrtConnectDeadlines {
     uint64_t read_ms, write_ms;
 } XrtConnectDeadlines;
-XR_FUNC XrtManagedStatus xrt_connect_socket_deadlines(const XrtManagedHeader *, const XrtValuePlan *,
-    XrtConnectDeadlines *);
-XR_FUNC bool xrt_connect_socket_status(const XrtManagedHeader *, const XrtValuePlan *, XrOsConnectStatus *);
-XR_FUNC XrtManagedStatus xrt_connect_socket_record_invalid(XrtManagedHeader *, const XrtValuePlan *);
+XR_FUNC XrtManagedStatus xrt_connect_socket_deadlines(const XrtManagedHeader *, XrtConnectDeadlines *);
+XR_FUNC bool xrt_connect_socket_status(const XrtManagedHeader *, XrOsConnectStatus *);
+XR_FUNC void xrt_connect_socket_record_invalid(const XrtManagedHeader *);
 XR_FUNC XrtManagedStatus xrt_host_connect_bind(XrtBillingOwner *, XrtManagedLease, XrtManagedOps **);
 
 /* During upgrade the connection itself lends no plaintext descriptor.
@@ -50,8 +51,7 @@ typedef struct XrtConnectUpgrade {
     xr_socket_t descriptor;
     bool charged;
 } XrtConnectUpgrade;
-XR_FUNC XrtManagedStatus xrt_connect_upgrade_begin(XrtManagedHeader *, const XrtValuePlan *,
-    XrtConnectUpgrade *empty);
+XR_FUNC XrtManagedStatus xrt_connect_upgrade_begin(XrtManagedHeader *, XrtConnectUpgrade *empty);
 /* Only after the provider consumes the original descriptor. Move the existing
  * finalizer obligation to its managed encrypted owner in the same domain. */
 XR_FUNC bool xrt_connect_upgrade_move_charge(XrtConnectUpgrade *, XrtBillingOwner *);
@@ -62,13 +62,12 @@ XR_FUNC void xrt_connect_upgrade_watch(const XrtConnectUpgrade *, XrtNetReadines
 XR_FUNC bool xrt_connect_upgrade_live(const XrtConnectUpgrade *);
 XR_FUNC void xrt_connect_upgrade_drop(XrtConnectUpgrade *);
 XR_FUNC void xrt_connect_upgrade_fail(XrtConnectUpgrade *, XrNetErrorKind, int error);
-XR_FUNC XrtManagedStatus xrt_connect_secure_acquire(XrtManagedHeader *, const XrtValuePlan *,
-    XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_connect_secure_acquire(XrtManagedHeader *, XrtManagedHeader **empty);
 /* A closed TLS connection returns OK with no carrier. A live acquisition
  * snapshots the relevant directional deadline with its carrier. */
-XR_FUNC XrtManagedStatus xrt_connect_secure_read_acquire(XrtManagedHeader *, const XrtValuePlan *,
+XR_FUNC XrtManagedStatus xrt_connect_secure_read_acquire(XrtManagedHeader *,
     XrtManagedHeader **empty, uint64_t *deadline);
-XR_FUNC XrtManagedStatus xrt_connect_secure_write_acquire(XrtManagedHeader *, const XrtValuePlan *,
+XR_FUNC XrtManagedStatus xrt_connect_secure_write_acquire(XrtManagedHeader *,
     XrtManagedHeader **empty, uint64_t *deadline);
 /* A successful lock authorizes one nonblocking provider operation. A
  * published readiness pointer is borrowed from the task until it clears it. */
@@ -96,10 +95,8 @@ typedef struct XrtTcpReadResult {
 /* This operation keeps the authentic transport until finish or drop. The
  * caller's exclusively owned scratch span is used only during one recv, and
  * no destination pointer is retained by the task or readiness owner. */
-XR_FUNC XrtManagedStatus xrt_tcp_read_begin(XrtTcpRead **, XrtNetPoller *, XrtManagedHeader *,
-    const XrtValuePlan *, uint64_t absolute_deadline);
-XR_FUNC XrtManagedStatus xrt_tcp_read_begin_billed(XrtTcpRead **, XrtNetPoller *, XrtManagedHeader *,
-    const XrtValuePlan *, uint64_t absolute_deadline, XrtBillingOwner *actor);
+XR_FUNC XrtManagedStatus xrt_tcp_read_begin(XrtTcpRead **, XrtNetPoller *, XrtManagedHeader *, uint64_t absolute_deadline);
+XR_FUNC XrtManagedStatus xrt_tcp_read_begin_billed(XrtTcpRead **, XrtNetPoller *, XrtManagedHeader *, uint64_t absolute_deadline, XrtBillingOwner *actor);
 XR_FUNC XrtTaskHandle xrt_tcp_read_step(XrtTcpRead *, uint8_t *scratch, size_t capacity,
     XrtTaskResult wake, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_tcp_read_finish(XrtTcpRead **, XrtTcpReadResult *);
@@ -115,10 +112,8 @@ typedef struct XrtTcpWriteResult {
 
 /* The caller keeps the same byte contents and length live for every step.
  * The task owns the socket but keeps no caller or byte pointer when parked. */
-XR_FUNC XrtManagedStatus xrt_tcp_write_begin(XrtTcpWrite **, XrtNetPoller *, XrtManagedHeader *,
-    const XrtValuePlan *, size_t length, uint64_t absolute_deadline);
-XR_FUNC XrtManagedStatus xrt_tcp_write_begin_billed(XrtTcpWrite **, XrtNetPoller *, XrtManagedHeader *,
-    const XrtValuePlan *, size_t length, uint64_t absolute_deadline, XrtBillingOwner *actor);
+XR_FUNC XrtManagedStatus xrt_tcp_write_begin(XrtTcpWrite **, XrtNetPoller *, XrtManagedHeader *, size_t length, uint64_t absolute_deadline);
+XR_FUNC XrtManagedStatus xrt_tcp_write_begin_billed(XrtTcpWrite **, XrtNetPoller *, XrtManagedHeader *, size_t length, uint64_t absolute_deadline, XrtBillingOwner *actor);
 XR_FUNC XrtTaskHandle xrt_tcp_write_step(XrtTcpWrite *, const uint8_t *bytes, size_t length,
     XrtTaskResult wake, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_tcp_write_finish(XrtTcpWrite **, XrtTcpWriteResult *);
@@ -133,28 +128,11 @@ typedef struct XrtDatagramResult {
 
 /* The operation copies the destination and retains the connection. The caller
  * supplies the same bytes at each attempt; no byte pointer survives a wait. */
-XR_FUNC XrtManagedStatus xrt_udp_send_begin(XrtDatagram **, XrtNetPoller *, XrtManagedHeader *,
-    const XrtValuePlan *, const XrOsUdpDestination *, size_t length, uint64_t absolute_deadline);
+XR_FUNC XrtManagedStatus xrt_udp_send_begin(XrtDatagram **, XrtNetPoller *, XrtManagedHeader *, const XrOsUdpDestination *, size_t length, uint64_t absolute_deadline);
 XR_FUNC XrtTaskHandle xrt_udp_send_step(XrtDatagram *, const uint8_t *, size_t, XrtTaskResult wake, uint32_t source);
-XR_FUNC XrtManagedStatus xrt_udp_receive_begin(XrtDatagram **, XrtNetPoller *, XrtManagedHeader *,
-    const XrtValuePlan *, size_t capacity, uint64_t absolute_deadline);
+XR_FUNC XrtManagedStatus xrt_udp_receive_begin(XrtDatagram **, XrtNetPoller *, XrtManagedHeader *, size_t capacity, uint64_t absolute_deadline);
 XR_FUNC XrtTaskHandle xrt_udp_receive_step(XrtDatagram *, uint8_t *, size_t, XrtTaskResult wake, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_datagram_finish(XrtDatagram **, XrtDatagramResult *);
 XR_FUNC void xrt_datagram_drop(XrtDatagram **);
-
-XR_FUNC XrtManagedStatus xrt_net_tcp_write_begin(XrtNativeTcpWriteWait *, const XrtNativeTcpWriteCall *,
-    const XrtValuePlan *, uint32_t source);
-XR_FUNC XrtManagedStatus xrt_net_udp_send_begin(XrtNativeUdpSendWait *, const XrtNativeUdpSendCall *,
-    const XrtValuePlan *, uint32_t source);
-
-typedef struct XrtNetWriteInput {
-    XrtBillingOwner *billing;
-    XrtNetPoller *poller;
-    XrtManagedHeader *bytes;
-    XrtTaskResult cancellation;
-} XrtNetWriteInput;
-
-XR_FUNC XrtManagedStatus xrt_net_write_capture(XrtNetWriteInput *, XrtManagedHeader *connection,
-    XrtManagedHeader *bytes, const XrtValuePlan *, uint32_t source);
 
 #endif

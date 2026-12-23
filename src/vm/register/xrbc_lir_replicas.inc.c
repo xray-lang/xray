@@ -119,8 +119,11 @@ static size_t rbc_lir_loop_members(RbcLirReplicaWork *w, RbcLirLoop loop, size_t
 }
 
 /* Pick copies for the unassigned occurrences in one loop body, avoiding the
- * copies its inner loops already gave the same opcode. */
+ * copies its inner loops already gave the same opcode. When too few are left
+ * for one each, all of them share one handler: spread over several, every copy
+ * would still jump to several successors and learn from fewer jumps. */
 static void rbc_lir_loop_replicas(const RbcLirCompiler *c, const size_t *members, size_t count, uint8_t *copy) {
+    size_t wanted[XR_RBC_OP_COUNT] = {0};
     uint8_t used[XR_RBC_OP_COUNT] = {0};
     for (size_t pass = 0; pass < 2; ++pass) {
         for (size_t m = 0; m < count; ++m) {
@@ -128,16 +131,17 @@ static void rbc_lir_loop_replicas(const RbcLirCompiler *c, const size_t *members
             uint32_t op = xr_rbc_word_op(c->code[pc]);
             if (!xr_rbc_op_replicated(op) || rbc_lir_word_consumed(c->code, pc)) continue;
             if (!pass) {
-                if (copy[pc] != UINT8_MAX) used[op] |= (uint8_t)(1u << copy[pc]);
+                bool taken = copy[pc] != UINT8_MAX;
+                if (!taken || !(used[op] >> copy[pc] & 1u)) ++wanted[op];
+                if (taken) used[op] |= (uint8_t)(1u << copy[pc]);
                 continue;
             }
             if (copy[pc] != UINT8_MAX) continue;
             uint32_t pick = 0;
             while (pick <= XR_RBC_REPLICAS && (used[op] >> pick & 1u)) ++pick;
-            // More occurrences than copies: spread the rest by position.
-            if (pick > XR_RBC_REPLICAS) pick = (uint32_t)(m % (XR_RBC_REPLICAS + 1u));
+            if (pick > XR_RBC_REPLICAS) pick = 0;
             copy[pc] = (uint8_t)pick;
-            used[op] |= (uint8_t)(1u << pick);
+            if (wanted[op] <= XR_RBC_REPLICAS + 1u) used[op] |= (uint8_t)(1u << pick);
         }
     }
 }

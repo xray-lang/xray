@@ -1,0 +1,34 @@
+// When a later argument throws, the earlier temporaries are released before the handler runs.
+import runtime
+
+// Each Token keeps one channel alive, so the shared storage counts live tokens.
+final class Token {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) { this.tx = tx }
+    size() -> i64 { return this.tx.capacity }
+}
+fn token() -> Token {
+    const (tx, rx) = Channel<i64>(1)
+    return Token(tx)
+}
+fn unit() -> i64 {
+    const base = runtime.sharedBytes()
+    const t = token()
+    const bytes = runtime.sharedBytes() - base
+    return bytes / t.size()
+}
+const UNIT = unit()
+fn live() -> i64 { return runtime.sharedBytes() / UNIT }
+
+enum Fail { Bad }
+fn check(k: i64) throws(Fail) -> i64 {
+    if (k > 0) { throw Fail.Bad }
+    return live()
+}
+fn use(t: Token, n: i64) -> i64 { return t.size() * 10 + n }
+fn run(k: i64) {
+    try { print(use(token(), check(k))) } catch (e: Fail) { print("caught ${live()}") }
+    print("after ${live()}")
+}
+run(0)
+run(1)

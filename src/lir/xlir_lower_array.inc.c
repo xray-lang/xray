@@ -47,21 +47,23 @@ static bool lower_array_state_vacate(LowerFunction *f, uint32_t b, XrLirValue st
 
 /* Elide the snapshots only when the read and repeated value are private
  * to this uninterrupted write-back. The exact Class field is the binding. */
-static bool lower_class_byte_repeat(LowerFunction *f, uint32_t b, uint32_t first, bool *handled) {
+static bool lower_class_byte_repeat(LowerFunction *f, uint32_t b, uint32_t *at, bool *handled) {
+    uint32_t first = *at;
     const XrXirFunction *body = f->source;
     const XrXirBlock *block = &body->blocks[b];
     const XrXirInstruction *read = &body->instructions[first];
     *handled = false;
     if (read->op != XR_XIR_PLACE_READ ||
         block->first + block->count - first <= 3) return true;
-    const XrXirInstruction *repeat = read + 1, *write = repeat + 1;
+    uint32_t last = xr_xir_next_operation(body, first + 2);
+    const XrXirInstruction *repeat = read + 1, *write = &body->instructions[last];
     if (repeat->op != XR_XIR_BYTE_ARRAY_REPEAT || write->op != XR_XIR_PLACE_WRITE ||
         write->args[0] != read->args[0] || write->args[1] != body->parameter_count + first + 1 ||
         repeat->args[1] != 3 || body->operands[repeat->args[0]] != body->parameter_count + first) return true;
     const XrXirInstruction *intermediate = NULL;
     const XrXirInstruction *root = lower_class_place_root(body, read->args[0], &intermediate);
     if (!root || intermediate) return true;
-    for (uint32_t i = first; i <= first + 2; ++i) {
+    for (uint32_t i = first; i <= last; ++i) {
         if (f->lexical.count && ((i != first && f->lexical.before[i] != UINT32_MAX) ||
             f->lexical.after[i] != UINT32_MAX)) return true;
         if (f->array_task_release && f->array_task_release[i]) return true;
@@ -80,7 +82,10 @@ static bool lower_class_byte_repeat(LowerFunction *f, uint32_t b, uint32_t first
     XrLirInstruction effect = {.op=XR_LIR_CLASS_ARRAY_REPEAT_BYTES,.type=XR_LIR_UNIT,
         .operands=operands,.operand_count=3,.bits=(uint64_t)field->immediate,.source=lower_source(c)};
     *handled = true;
-    return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &effect));
+    *at = last;
+    if (!lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &effect))) return false;
+    for (uint32_t i = first + 2; i < last; ++i) if (!lower_release(f, b, i)) return false;
+    return true;
 }
 
 static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t i, bool *handled) {
@@ -203,7 +208,7 @@ static bool lower_array_private_use(LowerFunction *f, uint32_t b, uint32_t resul
 static bool lower_array_display_read(LowerFunction *f, uint32_t b, uint32_t i, uint32_t cell, uint32_t result) {
     const XrXirBlock *block = &f->source->blocks[b];
     if (f->cell_types[cell] == XR_LIR_ARRAY && i + 1 < block->first + block->count) {
-        const XrXirInstruction *next = &f->source->instructions[i + 1];
+        const XrXirInstruction *next = &f->source->instructions[xr_xir_next_operation(f->source, i + 1)];
         if (next->op == XR_XIR_TO_STRING && next->args[0] == result) {
             bool direct;
             if (!lower_array_private_use(f, b, result, &direct)) return false;
@@ -231,8 +236,7 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
         if (cell != UINT32_MAX) {
             if (op->op == XR_XIR_PLACE_READ)
                 return lower_array_display_read(f, b, i, cell, result);
-            if (!lower_value(f, op->args[1], &args[1])) return false;
-            return lower_managed_copy(f, b, args[1], &f->current[cell]);
+            return lower_state_assign(f, b, cell, op->args[1]);
         }
         if (!lower_value(f, op->args[0], &args[0])) return false;
         bool read = op->op == XR_XIR_PLACE_READ;
@@ -292,7 +296,7 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
     uint32_t intrinsic = 0;
     bool mutation = xr_lir_array_binding_update(operation);
     XrLirType element = lower_array_element(c, array);
-    XrLirValue state = {0};
+    XrLirValue state = {0}, binding = count ? args[0] : (XrLirValue){0};
     if (good && !constructor) {
         XrLirType type = lower_value_type(f, args[0]);
         /* An element without a mutator through a borrowed slot is written in
@@ -314,15 +318,15 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
             good = lower_array_read(f, b, args[0], &args[0]);
             XrLirInstruction construct = {.op = XR_LIR_CELL_NEW, .type = XR_LIR_ARRAY_CELL,
                 .operands = args, .operand_count = 1, .source = lower_source(c)};
-            XrLirValue binding = {0};
-            if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &construct, &binding));
+            XrLirValue local = {0};
+            if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &construct, &local));
             if (good && (type == XR_LIR_ARRAY || state.id)) {
                 XrLirInstruction drop = {.op = XR_LIR_ARRAY_DROP, .type = XR_LIR_UNIT,
                     .operands = args, .operand_count = 1, .source = lower_source(c)};
                 good = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &drop));
             }
             if (good && state.id) good = lower_array_state_vacate(f, b, state, element);
-            args[0] = binding;
+            args[0] = local;
         } else if (type != XR_LIR_ARRAY_CELL && type != XR_LIR_ARRAY_REF)
             good = lower_unsupported(c, "Array mutation without a mutable binding");
     }
@@ -346,6 +350,7 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
     if (good) good = lower_build(c, call.type == XR_LIR_UNIT
         ? xr_lir_emit_effect(c->module, f->blocks[b], &call)
         : xr_lir_emit_value(c->module, f->blocks[b], &call, &f->values[result]));
+    if (good && !constructor && !mutation) good = lower_snapshot_end(f, b, binding, args[0]);
     if (good && mutation && (cell != UINT32_MAX || state.id)) {
         XrLirValue updated = {0};
         good = lower_array_read(f, b, args[0], &updated);

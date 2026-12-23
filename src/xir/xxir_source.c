@@ -1221,8 +1221,8 @@ static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, Source
             if (input >= parameters && input - parameters < body->count && body->recipes[input - parameters].root.kind == 2)
                 body->recipes[input - parameters].root.peer = own;
         }
-    } else if (op.op == XR_XIR_CELL_NEW || op.op==XR_XIR_CELL_NEW_TAKE || op.op == XR_XIR_CELL_WRITE || op.op==XR_XIR_CELL_WRITE_TAKE) {
-        bool construct=op.op==XR_XIR_CELL_NEW||op.op==XR_XIR_CELL_NEW_TAKE;
+    } else if (xr_xir_op_makes_cell(op.op) || op.op == XR_XIR_CELL_WRITE || op.op==XR_XIR_CELL_WRITE_TAKE) {
+        bool construct=xr_xir_op_makes_cell(op.op);
         uint32_t input = op.args[construct?0:1], parameters = ctx->functions[ctx->function].parameter_count;
         if (input >= parameters && input - parameters < body->count && body->recipes[input - parameters].root.kind == 2)
             body->recipes[input - parameters].root.peer = construct ? own : op.args[0];
@@ -3883,7 +3883,6 @@ static bool source_resolved_identity(SourceContext *ctx, const XrModuleSpec *spe
 #include "xxir_source_entry.inc.c"
 
 #include "xxir_source_sys.inc.c"
-#include "xxir_source_net.inc.c"
 #include "xxir_source_internal_storage.inc.c"
 static bool collect_declarations(SourceContext *ctx) {
     uint32_t count = (uint32_t) ctx->graph->spec_count, functions = count + (ctx->linkage_kind == XR_XIR_PROGRAM), slots = 0, nominals = 0, interfaces = 0;
@@ -4013,14 +4012,6 @@ static bool collect_declarations(SourceContext *ctx) {
         if(natives>UINT32_MAX-capacity)return source_fail(ctx,NULL,XR_XIR_OVERFLOW,"sys native callable capacity overflow");
         capacity+=natives;
     }
-    for (uint32_t m = 0; m < count; ++m) {
-        if (!source_request_poll(ctx, NULL)) return false;
-        if (!source_net_module(ctx, m)) continue;
-        const uint32_t natives = (uint32_t)(sizeof(xir_net_native_ids) / sizeof(*xir_net_native_ids));
-        if (natives > UINT32_MAX - capacity)
-            return source_fail(ctx, NULL, XR_XIR_OVERFLOW, "net native callable capacity overflow");
-        capacity += natives;
-    }
     if (!ctx->core_factory && capacity <= UINT32_MAX - 15) capacity += 15;
     if (readers>UINT32_MAX-capacity) return source_fail(ctx,NULL,XR_XIR_BUDGET,"binding reader capacity exhausted");
     capacity+=readers;
@@ -4104,8 +4095,7 @@ static bool collect_declarations(SourceContext *ctx) {
         for (SourceName *p = ctx->names[m]; p; p = p->next)
             if (p->kind == SOURCE_IMPORT && !source_import_selectors(ctx,p)) return false;
     }
-    return source_mem_declare(ctx) && source_sys_declare(ctx) &&
-        source_net_declare(ctx);
+    return source_mem_declare(ctx) && source_sys_declare(ctx);
 }
 static bool source_parameter_promise(SourceContext *ctx, uint32_t function, uint32_t parameter) {
     SourceFunction *body = &ctx->bodies[function];
@@ -4134,7 +4124,7 @@ static bool finish_body(SourceContext *ctx) {
             function->result != XR_XIR_UNIT) return source_fail(ctx, body->node, XR_XIR_BAD_TYPE, "value function requires a return");
         if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_RETURN, XR_XIR_UNIT, {0, 0}, {0, 0}, 0, {0}}, NULL)) return false;
     }
-    return source_region_emit(ctx,function,true);
+    return source_region_emit(ctx,function,NULL);
 }
 typedef struct SourceCapture {
     struct SourceCapture *next;

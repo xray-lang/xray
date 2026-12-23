@@ -296,7 +296,8 @@ static XrHirId build_for_in(HirBuilder *b, const AstNode *syntax) {
     XrHirId node = open_node(b, XR_HIR_NODE_FOR_IN, syntax);
     XrHirTextId label = text_of(b, loop->label);
     node_at(b, node)->data = label;
-    node_at(b, node)->flags |= loop->is_tuple_head ? XR_HIR_FLAG_TUPLE_HEAD : 0u;
+    node_at(b, node)->flags |= (loop->is_tuple_head ? XR_HIR_FLAG_TUPLE_HEAD : 0u) |
+        (loop->is_keyvalue ? XR_HIR_FLAG_PAIR : 0u);
     XrHirId collection = build(b, loop->collection);
     uint32_t scope = scope_begin(b), mark = children_begin(b);
     XrHirSyntaxId type = type_syntax(b, loop->item_type);
@@ -428,7 +429,9 @@ static XrHirId build_statement(HirBuilder *b, const AstNode *syntax) {
     case AST_BREAK_STMT: case AST_CONTINUE_STMT: return build_exit(b, syntax);
     case AST_RETURN_STMT: return build_return(b, syntax);
     case AST_THROW_STMT: return build_unary(b, XR_HIR_NODE_THROW, syntax, syntax->as.throw_stmt.expression);
-    case AST_YIELD_STMT: return build_unary(b, XR_HIR_NODE_YIELD, syntax, syntax->as.yield_stmt.value);
+    case AST_YIELD_STMT:
+        def_at(b, b->function)->flags |= XR_HIR_DEF_GENERATOR;
+        return build_unary(b, XR_HIR_NODE_YIELD, syntax, syntax->as.yield_stmt.value);
     case AST_DEFER_STMT: return build_wrapped(b, XR_HIR_NODE_DEFER, syntax, syntax->as.defer_stmt.body);
     case AST_TRY_CATCH: return build_handle(b, syntax);
     case AST_SELECT_STMT: return build_select(b, syntax);

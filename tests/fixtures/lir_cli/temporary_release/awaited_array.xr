@@ -1,0 +1,15 @@
+// The temporary task handle goes with its statement, so the received array has one owner.
+import runtime
+
+const MIB = 1048576
+fn grown(base: i64) -> i64 { return (runtime.liveBytes() - base + MIB / 2) / MIB }
+
+fn make() -> Array<i64> { return Array<i64>(MIB / 8) }
+fn run() {
+    const base = runtime.liveBytes()
+    var a = await go make()
+    a[0] = 1
+    print("grown ${grown(base)}")
+    print(a[0])
+}
+run()

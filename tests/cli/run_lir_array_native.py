@@ -599,7 +599,7 @@ def main() -> None:
             for body in (scalar, indexed):
                 assert not any(token in body for token in ("xrl_frame", "xrl_payload", "xrl_root"))
                 owners, moves, clears = local_retirement(body)
-                assert not moves and len(clears) == len(owners) + (2 if body == scalar else 0)
+                assert not moves and len(clears) == len(owners) + (body == scalar)
         # The original large-case oracles check both length and element 299.
         # Keep that executed span check independent of C literal spelling.
         for ordinal, compiler in enumerate(args.compiler or [None]):

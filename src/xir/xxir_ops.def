@@ -327,3 +327,7 @@ XR_XIR_OP(CLEANUP_EXIT,7,UNIT,1,0,0)
 XR_XIR_OP(CLEANUP_ABANDON,7,UNIT,1,0,0)
 /* Every cleanup of a cancelled wait has run; the function ends cancelled. */
 XR_XIR_OP(UNWIND,7,UNIT,0,0,1)
+/* Give up one owned reference: an SSA value that owns its storage, or an owned
+ * Cell, which keeps its place and can be written again. The owner is empty
+ * afterwards. A type parameter releases what its argument owns, if anything. */
+XR_XIR_OP(RELEASE,7,UNIT,1,0,0)

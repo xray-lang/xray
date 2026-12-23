@@ -1,0 +1,18 @@
+// Updating an element through a ref parameter must not split an array that has one owner. The first call settles whatever the initializer left behind.
+import runtime
+
+const MIB = 1048576
+fn grown(base: i64) -> i64 { return (runtime.liveBytes() - base + MIB / 2) / MIB }
+
+fn bump(a: ref Array<u8>, i: i64) -> i64 {
+    const base = runtime.liveBytes()
+    a[i] = a[i] + 1
+    return grown(base)
+}
+fn run() {
+    var a = Array<u8>(MIB)
+    bump(ref a, 3)
+    print("grown ${bump(ref a, 3)}")
+    print(a[3])
+}
+run()

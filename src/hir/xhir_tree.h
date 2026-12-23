@@ -22,6 +22,7 @@
 #include "../base/xcompile_request.h"
 #include "../base/xcompile_resources.h"
 #include "../base/xdefs.h"
+#include "../types/xty_node.h"
 
 struct AstNode;
 
@@ -29,6 +30,7 @@ typedef uint32_t XrHirId;       /* node */
 typedef uint32_t XrHirDefId;    /* definition */
 typedef uint32_t XrHirSyntaxId; /* written type */
 typedef uint32_t XrHirTextId;   /* interned bytes */
+typedef uint32_t XrHirTypeId;   /* one more than a type of the pool; zero is not known */
 
 typedef enum XrHirNodeClass {
     XR_HIR_CLASS_EXPRESSION,
@@ -92,6 +94,7 @@ typedef enum XrHirNodeClass {
     X(CANCELLED, EXPRESSION, "cancelled") \
     X(MOVE, EXPRESSION, "move")                      /* value */ \
     X(COPY, EXPRESSION, "copy")                      /* value */ \
+    X(CONVERT, EXPRESSION, "convert")                /* value; `type` is what its place needs */ \
     X(UNSAFE, EXPRESSION, "unsafe")                  /* value or block */ \
     X(TRY, EXPRESSION, "try")                        /* value */ \
     X(BLOCK, STATEMENT, "block")                     /* statements */ \
@@ -170,7 +173,8 @@ enum {
     XR_HIR_FLAG_BACKGROUND = 1u << 17,   /* GO */
     XR_HIR_FLAG_PINNED = 1u << 18,       /* GO */
     XR_HIR_FLAG_LINKED = 1u << 19,       /* GO */
-    XR_HIR_FLAG_FORBIDDEN = 1u << 20     /* CATCH: header the language refuses */
+    XR_HIR_FLAG_FORBIDDEN = 1u << 20,    /* CATCH: header the language refuses */
+    XR_HIR_FLAG_PAIR = 1u << 21          /* FOR_IN: two names are written; `_` is one without a node */
 };
 
 typedef enum XrHirPoison {
@@ -188,10 +192,12 @@ typedef struct XrHirSpan {
     uint32_t line, column, end_line, end_column;
 } XrHirSpan;
 
+/* A node comes before the nodes under it, and no other node stands among
+ * those. CONVERT nodes are the exception: they come after every module. */
 typedef struct XrHirNode {
     uint32_t kind, flags;
     uint32_t origin;      /* syntax node; zero only when the module has none */
-    uint32_t type;        /* zero until types are assigned */
+    XrHirTypeId type;     /* of an expression; zero while unknown */
     uint32_t first, count; /* children in the link table; first is zero-based */
     uint32_t data;
     uint32_t member;      /* one-based row of the written member name, if there is one */
@@ -263,6 +269,8 @@ typedef struct XrHirDefinition {
     XrHirId node;    /* item or binding node */
     XrHirDefId target;
     uint32_t signature; /* one-based row, when there is more to say than a type */
+    uint32_t nominal;   /* one-based pool declaration of a type in use */
+    XrHirTypeId value;  /* what a value holds; zero while unknown */
 } XrHirDefinition;
 
 typedef struct XrHirAttribute {
@@ -306,20 +314,21 @@ typedef struct XrHirCall {
     XrHirDefId callable;     /* the declared function, method or `init` that runs; zero while unknown */
     XrHirSyntaxId arguments; /* list of written type arguments */
     uint32_t first_argument; /* zero-based; one row per argument child */
-    bool fits;               /* the arguments fill the parameters of `callable` */
+    bool fits;               /* the arguments fill the parameters of what runs */
 } XrHirCall;
 
 typedef struct XrHirArgument {
     uint32_t access; /* XrCallArgAccess */
     XrHirTextId label;
-    uint32_t parameter; /* one-based parameter of the callable; zero while unknown */
+    uint32_t parameter; /* one-based; the first one a spread fills, or zero when it fills none */
     uint32_t line, column;
 } XrHirArgument;
 
 typedef struct XrHirMemberName {
     XrHirTextId name;
     uint32_t line, column;
-    XrHirDefId target; /* zero until the owner's type is known */
+    XrHirDefId target;            /* the declared member; zero while unknown */
+    uint32_t native_type, native; /* or that of a built-in type, by its declared ids */
 } XrHirMemberName;
 
 typedef struct XrHirLiteralValue {
@@ -410,7 +419,16 @@ typedef struct XrHirTreeView {
     const char *bytes; uint32_t byte_count;
     const XrHirId *syntax_nodes; uint32_t syntax_node_count;
     const XrHirUnresolved *unresolved; uint32_t unresolved_count;
+    const XrXirTypes *pool;     /* every constructed type an expression has */
+    const XrHirDefId *nominals; /* definition of each nominal declaration of the pool */
 } XrHirTreeView;
+
+static inline XrHirTypeId xr_hir_type_id(XrXirType type) {
+    return (XrHirTypeId)type + 1;
+}
+static inline XrXirType xr_hir_type_of(XrHirTypeId type) {
+    return (XrXirType)(type - 1);
+}
 
 /* One parsed module. The program is borrowed for the build only. All modules
  * of one build come from one compiler session, so a syntax id names one node
@@ -432,6 +450,7 @@ typedef struct XrHirTreeInput {
     const XrHirTreeModule *modules;
     uint32_t module_count;
     uint32_t prelude; /* one-based module whose exports every other module sees; zero for none */
+    uint32_t json;    /* one-based module that declares the types of the JSON namespace; zero for none */
     XrHirImportFn import;
     void *import_owner;
 } XrHirTreeInput;

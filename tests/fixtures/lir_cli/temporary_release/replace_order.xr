@@ -1,0 +1,33 @@
+// The old value is alive while the new one is computed and gone right after.
+import runtime
+
+// Each Token keeps one channel alive, so the shared storage counts live tokens.
+final class Token {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) { this.tx = tx }
+    size() -> i64 { return this.tx.capacity }
+}
+fn token() -> Token {
+    const (tx, rx) = Channel<i64>(1)
+    return Token(tx)
+}
+fn unit() -> i64 {
+    const base = runtime.sharedBytes()
+    const t = token()
+    const bytes = runtime.sharedBytes() - base
+    return bytes / t.size()
+}
+const UNIT = unit()
+fn live() -> i64 { return runtime.sharedBytes() / UNIT }
+
+fn next(tag: string) -> Token {
+    print("${tag} ${live()}")
+    return token()
+}
+fn run() {
+    var t = next("first")
+    t = next("second")
+    print("after ${live()}")
+    print(t.size())
+}
+run()

@@ -8,14 +8,6 @@
  */
 #include "xxir_view_normalize_internal.h"
 #include "xxir_source_view_construction.inc.c"
-typedef struct SourceViewRegionMap {
-    const XrXirInitializationRegion *source;
-    XrXirInitializationRegion *destination;
-    const XrXirFunction *old_function;
-    XrXirFunction *new_function;
-    const uint32_t *values,*boundaries;
-    bool ready;
-} SourceViewRegionMap;
 static void *source_view_copy(SourceContext *ctx,const void *input,size_t count,size_t element) {
     if (!count) return NULL;
     void *output=source_alloc(ctx,count,element);
@@ -119,93 +111,28 @@ static bool source_view_roots(SourceContext *ctx,uint32_t f,const XirViewNormali
     }
     return true;
 }
-static bool source_view_region_build(SourceContext *ctx,const XrXirModule *module,
-    SourceViewRegionMap *row,const SourceViewRegionMap *parent) {
-    const XrXirInitializationRegion *old=row->source;const XrXirFunction *source=&old->function;
-    const XrXirFunction *p=parent->new_function;uint32_t first=old->first_instruction;
-    if (first>source->instruction_count || first>parent->old_function->instruction_count ||
-        old->first_block>p->block_count || source->parameter_count!=p->parameter_count ||
-        old->checkpoint>parent->old_function->instruction_count)
-        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"Source detached lifetime prefix is invalid");
-    uint32_t prefix=parent->boundaries[first];uint64_t total=(uint64_t)prefix+source->instruction_count-first;
-    if (total>UINT32_MAX-source->parameter_count) return source_fail(ctx,NULL,XR_XIR_BUDGET,"Source detached lifetime output exhausted");
-    uint32_t *values=source_alloc(ctx,(size_t)source->parameter_count+source->instruction_count,sizeof(*values));
-    uint32_t *boundaries=source_alloc(ctx,(size_t)source->instruction_count+1u,sizeof(*boundaries));
-    XrXirInstruction *instructions=source_alloc(ctx,(uint32_t)total,sizeof(*instructions));
-    XrXirBlock *blocks=source_view_copy(ctx,source->blocks,source->block_count,sizeof(*blocks));
-    if (!values || !boundaries || !instructions || !blocks) return false;
-    for (uint32_t i=0;i<source->parameter_count;++i) values[i]=i;
-    for (uint32_t i=0;i<source->instruction_count;++i) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        boundaries[i]=i<first?parent->boundaries[i]:prefix+i-first;
-        values[source->parameter_count+i]=i<first?parent->values[source->parameter_count+i]:source->parameter_count+prefix+i-first;
+/* A snapshot keeps its code; only its names of the executable function move. */
+static bool source_view_regions(SourceContext *ctx,const XirViewNormalizedFunction *map,uint32_t parameters,SourceFunction *body) {
+    const XrXirInitializationRegion *sources=body->initialization_regions;
+    XrXirInitializationRegion **tail=&body->initialization_regions;
+    for (const XrXirInitializationRegion *source=sources;source;source=source->next) {
+        uint32_t values=parameters+source->function.instruction_count;
+        XrXirInitializationRegion *copy=source_view_copy(ctx,source,1,sizeof(*copy));
+        if (!copy) return false;
+        *tail=copy;tail=&copy->next;
+        copy->values=source_view_copy(ctx,source->values,(size_t)values+1u,sizeof(*copy->values));
+        if (!copy->values) return false;
+        for (uint32_t v=0;v<values;++v)
+            if (!source_view_value(ctx,map,parameters,&copy->values[v])) return false;
+        if (!copy->parent) copy->checkpoint=map->boundaries[copy->checkpoint];
     }
-    boundaries[source->instruction_count]=(uint32_t)total;
-    uint64_t operands=0;
-    for (uint32_t i=0;i<(uint32_t)total;++i) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        instructions[i]=i<prefix?p->instructions[i]:source->instructions[first+i-prefix];
-        if (i<prefix && instructions[i].op==XR_XIR_VIEW_CLEANUP) instructions[i].args[0]=instructions[i].args[1]=0;
-        if (xr_xir_op_uses_operand_table(instructions[i].op)) operands+=instructions[i].args[1];
+    for (XrXirInitializationRegion *copy=body->initialization_regions;copy;copy=copy->next) {
+        if (!copy->parent) continue;
+        XrXirInitializationRegion *parent=body->initialization_regions;
+        for (const XrXirInitializationRegion *source=sources;source!=copy->parent;source=source->next) parent=parent->next;
+        copy->parent=parent;
     }
-    if (operands>UINT32_MAX) return source_fail(ctx,NULL,XR_XIR_BUDGET,"Source detached lifetime operands exhausted");
-    uint32_t *data=operands?source_alloc(ctx,(size_t)operands,sizeof(*data)):NULL;if (operands && !data) return false;
-    uint32_t at=0;
-    for (uint32_t i=0;i<(uint32_t)total;++i) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        XrXirInstruction *op=instructions+i;if (!xr_xir_op_uses_operand_table(op->op)) continue;
-        const XrXirFunction *origin=i<prefix?p:source;
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (op->args[1]) memcpy(data+at,origin->operands+op->args[0],(size_t)op->args[1]*sizeof(*data));
-        op->args[0]=op->args[1]?at:0;at+=op->args[1];
-    }
-    for (uint32_t b=0;b<old->first_block;++b) blocks[b]=p->blocks[b];
-    XrXirInitializationRegion *result=row->destination;result->function=*source;
-    result->function.instructions=instructions;result->function.instruction_count=(uint32_t)total;
-    result->function.blocks=blocks;result->function.operands=data;result->function.operand_count=(uint32_t)operands;
-    result->first_instruction=prefix;result->checkpoint=parent->boundaries[old->checkpoint];
-    XirViewRelocation relocation={module,source,&result->function,values,boundaries,first,old->first_block};
-    XrXirStatus status=xir_compile_view_relocate(&ctx->compile,&relocation);
-    if (status!=XR_XIR_OK) return source_fail(ctx,NULL,status,"Source detached lifetime relocation failed");
-    row->old_function=source;row->new_function=&result->function;row->values=values;row->boundaries=boundaries;row->ready=true;
     return true;
-}
-static bool source_view_regions(SourceContext *ctx,uint32_t f,const XirViewNormalization *n,SourceFunction *body) {
-    uint32_t count=0;const XrXirInitializationRegion *regions=body->initialization_regions;
-    for (const XrXirInitializationRegion *r=regions;r;r=r->next) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (count == UINT32_MAX - 1u)
-            return source_fail(ctx, NULL, XR_XIR_BUDGET,
-                               "Source detached lifetime count exhausted");
-        ++count;
-    }
-    if (!count) return true;
-    SourceViewRegionMap *maps=source_alloc(ctx,(size_t)count+1u,sizeof(*maps));
-    if (!maps) return false;
-    maps[0]=(SourceViewRegionMap){NULL,NULL,ctx->functions+f,n->bodies+f,n->functions[f].values,n->functions[f].boundaries,true};
-    uint32_t i=1;
-    for (const XrXirInitializationRegion *r=regions;r;r=r->next,++i) {
-        maps[i].source=r;maps[i].destination=source_view_copy(ctx,r,1,sizeof(*r));if (!maps[i].destination) return false;
-    }
-    uint32_t pending=count;
-    while (pending) {
-        uint32_t before=pending;
-        for (uint32_t r=1;r<=count;++r) {
-            if (!((ctx)->diagnostic.status == XR_XIR_OK))
-                return false;
-            if (maps[r].ready)
-                continue;
-            for (uint32_t p=0;p<=count;++p) {
-                if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-                if (!maps[p].ready || maps[p].source!=maps[r].source->parent) continue;
-                if (!source_view_region_build(ctx,&n->module,maps+r,maps+p)) return false;
-                maps[r].destination->parent=maps[p].destination;--pending;break;
-            }
-        }
-        if (pending==before) return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"Source detached lifetime parents are cyclic or absent");
-    }
-    for (uint32_t r=1;r<=count;++r) maps[r].destination->next=r<count?maps[r+1u].destination:NULL;
-    body->initialization_regions=maps[1].destination;body->initialization_parent=NULL;return true;
 }
 static SourceRootQuery *source_view_queries(SourceContext *ctx,const XirViewNormalization *n) {
     SourceRootQuery *head=NULL,**next=&head;
@@ -362,7 +289,7 @@ static XrXirStatus source_view_normalize(SourceContext *ctx,const XrXirModule *m
         functions[f].blocks=source_view_copy(ctx,functions[f].blocks,functions[f].block_count,sizeof(*functions[f].blocks));
         functions[f].operands=source_view_copy(ctx,functions[f].operands,functions[f].operand_count,sizeof(*functions[f].operands));
         if (!functions[f].instructions || !functions[f].blocks || (functions[f].operand_count && !functions[f].operands) ||
-            !source_view_roots(ctx,f,n,bodies+f) || !source_view_regions(ctx,f,n,bodies+f) ||
+            !source_view_roots(ctx,f,n,bodies+f) || !source_view_regions(ctx,n->functions+f,functions[f].parameter_count,bodies+f) ||
             !source_view_debug(ctx,f,n,bodies+f)) goto source_failure;
         bodies[f].count=functions[f].instruction_count;bodies[f].operands=(uint32_t *)functions[f].operands;
         bodies[f].operand_count=bodies[f].operand_capacity=functions[f].operand_count;

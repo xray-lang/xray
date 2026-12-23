@@ -107,6 +107,7 @@ static inline bool xir_stringable_body(const XrXirModule *m,uint32_t index,XrXir
         if (op->args[1] || op->targets[0] || op->targets[1] || op->immediate ||
             op->type_arguments[0] || op->type_arguments[1]) return false;
         if (op->op==XR_XIR_VIEW_CLEANUP && !op->args[0] && op->type==XR_XIR_UNIT) continue;
+        if (op->op==XR_XIR_RELEASE && op->args[0]!=value && op->type==XR_XIR_UNIT) continue;
         if ((op->op==XR_XIR_COPY || (op->op==XR_XIR_OWNED_RETAIN && type==XR_XIR_STRING)) &&
             op->type==type && op->args[0]==value) value=1u+i;
         else if (op->op==XR_XIR_TO_STRING && !converted && type==XR_XIR_I64 &&

@@ -63,11 +63,6 @@ XR_FUNC XrtManagedStatus xrt_native_values_bound_class_plan(const XrtValueRoot *
     const XrtValueImage *, uint32_t type, const XrtValuePlan **empty);
 /* Resolve the TLS context result without publishing a partial binding. */
 struct XrtBoundClass;
-XR_FUNC XrtManagedStatus xrt_native_tls_context_result_binding(const XrtValueImage *, uint32_t, struct XrtBoundClass *);
-XR_FUNC XrtManagedStatus xrt_native_tls_context_plan(const XrtValueImage *, uint32_t, const XrtManagedHeader *,
-    const XrtValuePlan **);
-XR_FUNC XrtManagedStatus xrt_native_net_conn_plan(const XrtValueImage *, uint32_t type, const XrtManagedHeader *,
-    const XrtValuePlan **empty);
 /* Private generated-C and register entry points for a never-throwing String cursor. */
 struct XrtStringBacking;
 XRAY_API XrtManagedHeader *xrt_native_iterator_rune_new(const struct XrtStringBacking *, uint32_t);

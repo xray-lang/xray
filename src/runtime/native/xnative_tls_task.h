@@ -16,7 +16,6 @@ typedef struct XrtTlsHandshakeTask {
     XrtBillingOwner *wait_billing;
     XrtNetReadiness *waiting;
     XrtTlsConnect pending;
-    const XrtValuePlan *connection_plan;
     XrtTaskResult cancellation;
     XrtManagedStatus status;
     XrOsTlsStatus outcome;
@@ -26,7 +25,7 @@ typedef struct XrtTlsHandshakeTask {
 /* This moves the exclusive client or server handshake to the task only
  * after an exact connection, poller and billing domain check. */
 XR_FUNC XrtManagedStatus xrt_tls_handshake_task_adopt(XrtTlsHandshakeTask *, XrtNetPoller *,
-    XrtTlsConnect *, const XrtValuePlan *);
+    XrtTlsConnect *);
 XR_FUNC XrtTaskHandle xrt_tls_handshake_task_step(XrtTlsHandshakeTask *, XrtTaskResult wake, uint32_t source);
 /* A true request revokes the original alias. Readiness and transport retire
  * before task result acknowledges the aborted handshake. */
@@ -42,7 +41,6 @@ typedef struct XrtTlsReadTask {
     XrtBillingOwner *wait_billing;
     XrtNetReadiness *waiting;
     XrtManagedHeader *connection, *carrier;
-    const XrtValuePlan *plan;
     XrtTlsStream *stream;
     XrtTaskResult cancellation;
     uint64_t deadline;
@@ -56,8 +54,7 @@ typedef struct XrtTlsReadResult {
     XrtTaskResult cancellation;
 } XrtTlsReadResult;
 
-XR_FUNC XrtManagedStatus xrt_tls_read_task_begin(XrtTlsReadTask *, XrtNetPoller *, XrtManagedHeader *,
-    const XrtValuePlan *, size_t maximum, uint64_t deadline);
+XR_FUNC XrtManagedStatus xrt_tls_read_task_begin(XrtTlsReadTask *, XrtNetPoller *, XrtManagedHeader *, size_t maximum, uint64_t deadline);
 /* Returns PARKED for a genuine descriptor registration, YIELD while its
  * provider is leaving delivery, or NULL after terminal acknowledgement. */
 XR_FUNC XrtTaskHandle xrt_tls_read_task_step(XrtTlsReadTask *, XrtTaskResult wake, uint32_t source);
@@ -86,7 +83,6 @@ typedef struct XrtTlsWriteTask {
     XrtBillingOwner *wait_billing;
     XrtNetReadiness *waiting;
     XrtManagedHeader *connection, *carrier;
-    const XrtValuePlan *plan;
     XrtTlsStream *stream;
     uint64_t deadline;
     size_t length;
@@ -94,8 +90,7 @@ typedef struct XrtTlsWriteTask {
     bool record_active, completed, delivered;
 } XrtTlsWriteTask;
 
-XR_FUNC XrtManagedStatus xrt_tls_write_task_begin(XrtTlsWriteTask *, XrtNetPoller *, XrtManagedHeader *,
-    const XrtValuePlan *, size_t length, uint64_t deadline);
+XR_FUNC XrtManagedStatus xrt_tls_write_task_begin(XrtTlsWriteTask *, XrtNetPoller *, XrtManagedHeader *, size_t length, uint64_t deadline);
 XR_FUNC XrtTaskHandle xrt_tls_write_task_step(XrtTlsWriteTask *, const uint8_t *, size_t length,
     XrtTaskResult wake, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_tls_write_task_finish(XrtTlsWriteTask *, XrtTlsWriteResult *);

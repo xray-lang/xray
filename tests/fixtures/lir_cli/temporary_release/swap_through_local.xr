@@ -1,0 +1,20 @@
+// Rotating two buffers through a local leaves each with one owner.
+import runtime
+
+const MIB = 1048576
+fn grown(base: i64) -> i64 { return (runtime.liveBytes() - base + MIB / 2) / MIB }
+
+fn run() {
+    var a = Array<u8>(MIB)
+    var b = Array<u8>(MIB)
+    const base = runtime.liveBytes()
+    for (i in 0..3) {
+        const t = a
+        a = b
+        b = t
+        b[i] = 1
+    }
+    print("grown ${grown(base)}")
+    print(a[1] + b[0] + b[2])
+}
+run()

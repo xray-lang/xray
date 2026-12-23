@@ -18,9 +18,7 @@ typedef struct XrtTlsConnect {
 } XrtTlsConnect;
 typedef struct XrtTlsConnectInput {
     XrtManagedHeader *connection;
-    const XrtValuePlan *connection_plan;
     const XrtManagedHeader *context;
-    const XrtValuePlan *context_plan;
     XrOsTlsClientOptions peer;
 } XrtTlsConnectInput;
 
@@ -37,7 +35,7 @@ XR_FUNC XrtManagedStatus xrt_tls_connect_begin(const XrtTlsConnectInput *, XrtTl
 /* The server input carries only the peer deadline. Its context determines
  * certificate verification policy. A role mismatch retains the TCP loan. */
 XR_FUNC XrtManagedStatus xrt_tls_accept_begin(const XrtTlsConnectInput *, XrtTlsConnect *, XrOsTlsStatus *);
-XR_FUNC XrtManagedStatus xrt_tls_connect_default_begin(XrtManagedHeader *, const XrtValuePlan *,
+XR_FUNC XrtManagedStatus xrt_tls_connect_default_begin(XrtManagedHeader *,
     XrOsTlsClientOptions peer, const uint8_t *alpn, size_t alpn_length, XrtTlsConnect *, XrOsTlsStatus *);
 /* The caller verifies that suspension and cancellation have settled before
  * taking the second step. Only a verified provider can be published. */
@@ -54,7 +52,7 @@ XR_FUNC XrtManagedStatus xrt_tls_handshake_code(XrOsTlsStatus, XrNetErrorKind *)
 typedef struct XrtTlsProtocol {
     uint8_t bytes[UINT8_MAX], length;
 } XrtTlsProtocol;
-XR_FUNC XrtManagedStatus xrt_tls_negotiated_protocol(XrtManagedHeader *, const XrtValuePlan *, XrtTlsProtocol *);
+XR_FUNC XrtManagedStatus xrt_tls_negotiated_protocol(XrtManagedHeader *, XrtTlsProtocol *);
 
 /* The caller retains the managed carrier and serializes provider operations.
  * The descriptor is only a readiness identity for the encrypted transport. */

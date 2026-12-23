@@ -41,6 +41,9 @@ typedef struct XrLirValueHome {
      * nothing. Any other literal has an ordinary home that its definition
      * fills with one more reference to the same String. */
     bool literal_borrow;
+    /* Some way here passed an empty owner, so the slot may hold nothing. The
+     * value is only released, or passed on to another one like it. */
+    bool vacant;
     /* A scalar Array read from this one-based immutable module slot. The
      * result only feeds synchronous reads and never acquires an owner home. */
     uint32_t module_array_slot;
