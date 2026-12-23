@@ -222,7 +222,7 @@ fn selections() {
 }
 fn returning() -> Array<i64> {
     var value = [42]
-    scope { go worker(1); return move value }
+    scope { go worker(1); return value }
 }
 fn leaving() {
     var i = 0

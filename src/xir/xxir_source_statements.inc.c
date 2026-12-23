@@ -167,6 +167,9 @@ static bool source_statement_body(SourceContext *ctx, AstNode *node, bool top) {
         if (source_constructor_active(ctx)) return source_constructor_return(ctx, node);
         if (top || !ctx->bodies[ctx->function].node || node->as.return_stmt.value_count > 1)
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid return placement or arity");
+        if (node->as.return_stmt.value_count && node->as.return_stmt.values[0]->type == AST_MOVE_EXPR)
+            return source_fail(ctx, node->as.return_stmt.values[0], XR_XIR_BAD_STRUCTURE,
+                "E0356: return move is not allowed; return the value directly");
         SourceValue value = {0};
         SourceFunction *body = &ctx->bodies[ctx->function];
         bool generator=(ctx->identities[ctx->function].promises & XR_XIR_FUNCTION_GENERATOR)!=0;

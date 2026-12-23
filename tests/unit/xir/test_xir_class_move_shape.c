@@ -33,8 +33,8 @@ static const char class_move_source[] =
     " extra:i64\n"
     " init(value:i64,extra:i64){super(value);this.extra=extra}\n"
     "}\n"
-    "export fn valueProbe(value:move Dog)->Dog{return move value}\n"
-    "export fn cellProbe(value:Dog)->Dog{var owned=value;return move owned}\n"
+    "export fn valueProbe(value:move Dog)->Dog{var owned=move value;return owned}\n"
+    "export fn cellProbe(value:Dog)->Dog{var owned=value;var taken=move owned;return taken}\n"
     "export fn ancestorProbe(value:Dog)->Base{return value}\n"
     "fn main()->i64{return 42}\n";
 

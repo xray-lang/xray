@@ -8,7 +8,7 @@ class Buffer {
 
 fn make(value: i64) -> Buffer {
     var original = Buffer(value)
-    return move original
+    return original
 }
 
 fn consume(buffer: move Buffer) -> i64 {
