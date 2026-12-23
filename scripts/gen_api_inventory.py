@@ -989,25 +989,21 @@ def collect_pure_stdlib(root: Path) -> list[dict[str, Any]]:
     return out
 
 
-def collect_native_declaration(root: Path, path: Path, text: str,
-                         doc_surface: str, doc_module: str) -> list[dict[str, Any]]:
-    header, members = gen_native_declarations.parse_source(text)
-    identity, name, binders, line, column = header
-    owner = {1: ("Array", "array.xr"), 2: ("string", "string.xr"),
-             10: ("Map", "map.xr"), 11: ("Set", "set.xr"),
-             12: ("i64", "i64.xr"), 13: ("f64", "f64.xr"),
-             14: ("bool", "bool.xr"), 15: ("rune", "rune.xr")}.get(identity)
-    if not owner or name != owner[0] or path != root / "stdlib/types" / owner[1]:
-        raise ValueError("native declaration identity does not belong to this source path")
-    header_text = text.splitlines()[line - 1]
-    signature = header_text[header_text.index(name):].rsplit("{", 1)[0].strip()
-    declaration = item(category="native-type", namespace=name, name=name, kind="type",
-                       signature=signature, source=rel(root, path), line=line,
-                       doc_surface=doc_surface, doc_module=doc_module)
-    declaration.update(native_type_id=identity, declaration_kind=header_text.split()[0], column=column,
-                       generic_parameter_count=len(binders), generic_parameter_names=list(binders))
+def native_type_items(root: Path, path: Path, text: str, native: gen_native_declarations.NativeType,
+                      cards: set[str]) -> list[dict[str, Any]]:
+    doc_module = native.name.lower() if native.name.lower() in cards else ""
+    doc = {"doc_surface": "stdlib" if doc_module else "", "doc_module": doc_module}
+    header = text.splitlines()[native.line - 1]
+    declaration = item(category="native-type", namespace=native.name, name=native.name, kind="type",
+                       signature=header[header.index(native.name):].rsplit("{", 1)[0].strip(),
+                       source=rel(root, path), line=native.line, **doc)
+    declaration.update(native_type_id=native.number, declaration_kind=header.split()[0], column=native.column,
+                       generic_parameter_count=len(native.binder), generic_parameter_names=list(native.binder))
     out = [declaration]
-    for member_id, member in enumerate(members, 1):
+    for member_id, member in enumerate(native.members, 1):
+        if not member.public:
+            continue
+        signature, kind = member.signature, "field"
         if member.method:
             parsed = parse_signature_tail(member.signature, 0)
             if parsed is None:
@@ -1015,15 +1011,12 @@ def collect_native_declaration(root: Path, path: Path, text: str,
             params, result = parsed
             signature = normalize_signature(params, result, source_throws_clause(member.signature, 0))
             kind = "static-method" if member.static else "method"
-        else:
-            signature = member.signature
-            kind = "field"
-        entry = item(category="native-type", namespace=name, name=member.name, kind=kind,
-                     signature=signature, source=rel(root, path), line=member.line,
-                     doc_surface=doc_surface, doc_module=doc_module)
-        entry.update(native_type_id=identity, native_member_id=member_id,
-                     column=member.column, receiver=member.receiver.lower(),
+        entry = item(category="native-type", namespace=native.name, name=member.name, kind=kind,
+                     signature=signature, source=rel(root, path), line=member.line, **doc)
+        entry.update(native_type_id=native.number, native_member_id=member_id, column=member.column,
                      operation=member.operation, xir_admitted=member.operation != "NONE")
+        if not member.static:
+            entry["receiver"] = member.receiver.lower()
         out.append(entry)
     return out
 
@@ -1034,9 +1027,9 @@ def collect_native_types(root: Path) -> list[dict[str, Any]]:
     for path in sorted((root / "stdlib/types").glob("*.xr")):
         text = path.read_text(encoding="utf-8")
         if gen_native_declarations.TYPE_MARKER.search(text):
-            doc_module = path.stem if path.stem in cards else ""
-            out.extend(collect_native_declaration(root, path, text,
-                                            "stdlib" if doc_module else "", doc_module))
+            for native in gen_native_declarations.parse_source(text):
+                if native.members:
+                    out.extend(native_type_items(root, path, text, native, cards))
             continue
         for match in CLASS_RE.finditer(text):
             class_name = match.group(1)

@@ -13,13 +13,13 @@ import gen_native_declarations as schema
 import embed_native_types as embed
 
 
-TYPES = ('array', 'string', 'map', 'set', 'i64', 'f64', 'bool', 'rune')
+FILES = ('array', 'string', 'map', 'set', 'i64', 'f64', 'bool', 'rune', 'atomic', 'coroutine', 'channel', 'iterator',
+         'thread')
 # What no back end can run yet.
 WITHOUT_OPERATION = {
-    'array': {'ptr', 'mutPtr', 'iterator', 'entriesIterator'},
-    'string': {'sliceBytes'},
-    'map': {'iterator', 'entriesIterator', 'toString'}, 'set': {'iterator', 'toString'},
-    'i64': {'toBigInt'}, 'f64': {'toFixed'}, 'bool': set(), 'rune': set(),
+    'Array': {'ptr', 'mutPtr', 'iterator', 'entriesIterator'}, 'string': {'sliceBytes'},
+    'Map': {'iterator', 'entriesIterator', 'toString'}, 'Set': {'iterator', 'toString'},
+    'i64': {'toBigInt'}, 'f64': {'toFixed'}, 'Iterator': {'iterator', 'toString'},
 }
 
 
@@ -30,13 +30,13 @@ def declared(body, head='struct Sample<T, E: Error> {'):
 class NativeDeclarations(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.sources = {stem: (ROOT / f'stdlib/types/{stem}.xr').read_text(encoding='utf-8') for stem in TYPES}
+        cls.sources = {stem: (ROOT / f'stdlib/types/{stem}.xr').read_text(encoding='utf-8') for stem in FILES}
         cls.source = cls.sources['array']
         cls.prelude = (ROOT / 'stdlib/prelude/builtin_symbols.def').read_text(encoding='utf-8')
 
     def member(self, line):
-        _, (member,) = schema.parse_source(declared('    ' + line))
-        return member
+        (native,) = schema.parse_source(declared('    @native("sample_member", builtin)\n    ' + line))
+        return native.members[0]
 
     def test_fresh_deterministic_owned_projection(self):
         first, second = schema.render(ROOT), schema.render(ROOT)
@@ -45,27 +45,30 @@ class NativeDeclarations(unittest.TestCase):
             self.assertEqual((ROOT / name).read_text(encoding='utf-8'), text)
 
     def test_every_type_declares_its_number_and_its_members(self):
-        expected = {'array': (1, 'Array', ('T',), 34), 'string': (2, 'string', (), 19), 'map': (10, 'Map', ('K', 'V'), 13),
-                    'set': (11, 'Set', ('T',), 15), 'i64': (12, 'i64', (), 29), 'f64': (13, 'f64', (), 4),
-                    'bool': (14, 'bool', (), 3), 'rune': (15, 'rune', (), 6)}
-        table = (ROOT / 'src/shared/xnative_declaration.h').read_text(encoding='utf-8')
-        for stem, source in self.sources.items():
-            header, members = schema.parse_source(source)
+        expected = {'Array': (1, ('T',), 34), 'string': (2, (), 19), 'Atomic': (3, ('T',), 10), 'Task': (5, ('T', 'E'), 12),
+                    'Channel': (6, ('T',), 0), 'Iterator': (9, ('T', 'E'), 5), 'Map': (10, ('K', 'V'), 13),
+                    'Set': (11, ('T',), 15), 'i64': (12, (), 29), 'f64': (13, (), 4), 'bool': (14, (), 3),
+                    'rune': (15, (), 6), 'Sender': (25, ('T',), 6), 'Receiver': (26, ('T',), 7), 'Thread': (27, ('T',), 2)}
+        operations = (ROOT / 'src/shared/xnative_declaration.h').read_text(encoding='utf-8')
+        found = schema.declared_types(ROOT)
+        self.assertEqual({native.name: (native.number, native.binder, len(native.members)) for _, _, native in found}, expected)
+        self.assertEqual({path.stem for path, _, _ in found}, set(FILES))
+        for _, source, native in found:
             rows = source.splitlines()
-            with self.subTest(type=stem):
-                self.assertEqual((*header[:3], len(members)), expected[stem])
-                self.assertTrue(rows[header[3] - 1][header[4] - 1:].startswith(header[1]))
-                self.assertEqual({member.name for member in members if member.operation == 'NONE'}, WITHOUT_OPERATION[stem])
-                for member in members:
+            with self.subTest(type=native.name):
+                self.assertTrue(rows[native.line - 1][native.column - 1:].startswith(native.name))
+                self.assertEqual({member.name for member in native.members if member.operation == 'NONE'},
+                                 WITHOUT_OPERATION.get(native.name, set()))
+                for member in native.members:
                     self.assertTrue(rows[member.line - 1][member.column - 1:].startswith(member.name), member.name)
-                    self.assertIn('XR_NATIVE_OPERATION_' + member.operation, table)
+                    self.assertIn('XR_NATIVE_OPERATION_' + member.operation, operations)
 
     def test_a_line_declares_its_whole_member(self):
         member = self.member('ref push(value: T) -> ()')
         self.assertEqual((member.name, member.receiver, member.static, member.method, member.public, member.result),
                          ('push', 'REF', False, True, True, ('tuple', ())))
         self.assertEqual(member.parameters, [('value', ('name', 'T', ()), False, False)])
-        self.assertEqual((member.line, member.column, member.signature), (3, 9, '(value: T) -> ()'))
+        self.assertEqual((member.line, member.column, member.signature), (4, 9, '(value: T) -> ()'))
         member = self.member('private static __of(...values: Array<T>) throws(E) -> T?')
         self.assertEqual((member.name, member.receiver, member.static, member.public), ('__of', 'READ', True, False))
         self.assertEqual((member.parameters[0][2:], member.error), ((False, True), ('name', 'E', ())))
@@ -98,24 +101,46 @@ class NativeDeclarations(unittest.TestCase):
 
     def test_a_source_outside_the_grammar_is_rejected(self):
         accepted = declared('    @native("array_get", builtin)\n    get(index: i64) -> T')
-        self.assertEqual(schema.parse_source(accepted)[1][0].operation, 'ARRAY_GET')
+        self.assertEqual(schema.parse_source(accepted)[0].members[0].operation, 'ARRAY_GET')
         unimplemented = accepted.replace('builtin', 'unimplemented')
-        self.assertEqual(schema.parse_source(unimplemented)[1][0].operation, 'NONE')
+        self.assertEqual(schema.parse_source(unimplemented)[0].members[0].operation, 'NONE')
         for before, after in [('get(', 'get'), ('-> T', '-> '), ('-> T', '-> Array<T'), ('index: i64', 'index: i64, index: T'),
                               ('get(', 'static ref get('), ('index: i64', 'value@index: i64'), ('index: i64', 'index: move i64'),
-                              ('-> T', '-> T\n    get: i64'), ('-> T', '-> T extra'), ('array_get', 'ARRAY_GET'),
+                              ('-> T', '-> T\n    @native("other", builtin)\n    get: i64'), ('-> T', '-> T\n    other: i64'), ('-> T', '-> T extra'), ('array_get', 'ARRAY_GET'),
                               ('builtin', 'suspends'), (', builtin', ''), ('    @native', '    @native("other", builtin)\n    @native'),
                               ('// @native-type id=1', ''), ('// @native-type id=1', '// @native-type id=1\n// @native-type id=2'),
-                              ('struct Sample', 'type Sample'), ('\n}\n', '\n'), ('\n}\n', '\n}\nclass Other {\n}\n'),
-                              ('    get(index: i64) -> T\n', '')]:
+                              ('struct Sample', 'type Sample'), ('\n}\n', '\n'), ('\n}\n', '\n}\nclass Other {\n}\n'), ('@native(', '// @native('),
+                              ('    get(index: i64) -> T\n', ''), ('struct Sample<T, E: Error> {', 'struct Sample<T, E: Error> { }')]:
             changed = accepted.replace(before, after)
             with self.subTest(after=after), self.assertRaises(ValueError):
                 self.assertNotEqual(changed, accepted)
                 schema.parse_source(changed)
 
-    def test_an_enum_above_the_type_is_not_part_of_it(self):
-        header, members = schema.parse_source('enum Error {\n    Bad,\n}\n' + declared('    size: i64'))
-        self.assertEqual((header[1], [member.name for member in members]), ('Sample', ['size']))
+    def test_a_file_declares_several_types(self):
+        source = ('enum Failure<T> {\n    Bad(T),\n}\n' + declared('') + '// @native-type id=2\nfn Pair<T>(count?: i64) -> (T, T)\n' +
+                  declared('    @native("other_size", builtin)\n    size: i64', 'class Other {').replace('id=1', 'id=3'))
+        found = schema.parse_source(source)
+        self.assertEqual([(native.number, native.name, native.binder, [member.operation for member in native.members])
+                          for native in found],
+                         [(1, 'Sample', ('T', 'E'), []), (2, 'Pair', ('T',), []), (3, 'Other', (), ['OTHER_SIZE'])])
+
+    def test_a_type_has_one_number_and_the_arity_of_the_prelude(self):
+        with tempfile.TemporaryDirectory(prefix='xray-native-types-') as directory:
+            root = Path(directory)
+            for relative in ['stdlib/types/map.xr', 'stdlib/types/set.xr', 'stdlib/prelude/builtin_symbols.def']:
+                target = root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes((ROOT / relative).read_bytes())
+            self.assertEqual([native.name for _, _, native in schema.declared_types(root)], ['Map', 'Set'])
+            path = root / 'stdlib/types/set.xr'
+            for before, after, read in [('id=11', 'id=10', schema.declared_types),
+                                        ('Set<T: Hashable>', 'Set<T: Hashable, U>',
+                                         lambda root: schema.render_types(root, schema.TypeRows()))]:
+                changed = self.sources['set'].replace(before, after)
+                self.assertNotEqual(changed, self.sources['set'])
+                path.write_text(changed, encoding='utf-8')
+                with self.subTest(after=after), self.assertRaises(ValueError):
+                    read(root)
 
     def test_legacy_embedding_preserves_unchanged_outputs(self):
         with tempfile.TemporaryDirectory(prefix='xray-native-embedding-') as directory:
@@ -137,40 +162,6 @@ class NativeDeclarations(unittest.TestCase):
             self.assertNotEqual(output.stat().st_mtime_ns, expected[1])
             subprocess.run([sys.executable, str(Path(embed.__file__)), str(root), '--check', str(output)],
                            check=True, capture_output=True)
-
-    def test_iterator_identity_has_exact_pull_recipes(self):
-        rows = schema.render_iterator_identity(ROOT)
-        self.assertEqual(rows, schema.render_iterator_identity(ROOT))
-        projected = '\n'.join(rows)
-        self.assertIn('9, XR_NATIVE_DECLARATION_IDENTITY, "Iterator", xr_native_iterator_type_parameters, 2', projected)
-        self.assertIn('xr_native_iterator_type_parameters[] = {"T", "E"};', projected)
-        self.assertIn('() throws(E) -> bool', projected)
-        self.assertIn('() throws(E) -> T', projected)
-        self.assertEqual(projected.count('XR_NATIVE_OPERATION_NONE'), 2)
-        self.assertEqual(projected.count('XR_NATIVE_OPERATION_ITERATOR_HAS_NEXT'), 1)
-        self.assertEqual(projected.count('XR_NATIVE_OPERATION_ITERATOR_NEXT'), 1)
-        self.assertEqual(projected.count('XR_NATIVE_OPERATION_ITERATOR_NTH'), 1)
-        self.assertNotIn('XR_NATIVE_OPERATION_ARRAY_', projected)
-        with tempfile.TemporaryDirectory(prefix='xray-iterator-identity-') as directory:
-            root = Path(directory)
-            for relative in ['stdlib/types/iterator.xr', 'stdlib/prelude/builtin_symbols.def']:
-                target = root / relative
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes((ROOT / relative).read_bytes())
-            source = root / 'stdlib/types/iterator.xr'
-            original = source.read_text(encoding='utf-8')
-            self.assertEqual(schema.render_iterator_identity(root), rows)
-            for old, new in [('next() throws(E) -> T', 'next() throws(E) -> i64'),
-                             ('Iterator<T, E: Error = Never>', 'Iterator<T, E: Error>'),
-                             ('hasNext() throws(E)', 'hasNext()'),
-                             ('next() throws(E)', 'next() throws(Error)'),
-                             ('iterator() -> Iterator<T, E>', 'iterator() -> Iterator<T>'),
-                             ('// @lowered\n    nth(', '// removed\n    nth('),
-                             ('// @lowered\n    hasNext()', '// removed\n    hasNext()'),
-                             ('// Built-in', '// @native-type id=6\n// Built-in')]:
-                source.write_text(original.replace(old, new, 1), encoding='utf-8')
-                with self.assertRaises(ValueError):
-                    schema.render_iterator_identity(root)
 
     def test_projection_omits_retired_class_and_keeps_range(self):
         outputs = schema.render(ROOT)
@@ -233,55 +224,6 @@ class NativeDeclarations(unittest.TestCase):
                     self.assertEqual(target.stat().st_mtime_ns, expected[relative][1], relative)
                 else:
                     self.assertNotEqual(target.stat().st_mtime_ns, expected[relative][1], relative)
-
-    def test_channel_identity_covers_complete_source_with_exact_execution_recipes(self):
-        with tempfile.TemporaryDirectory(prefix='xray-channel-identity-') as directory:
-            root = Path(directory)
-            for relative in ['stdlib/types/channel.xr', 'stdlib/prelude/builtin_symbols.def']:
-                target = root / relative
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes((ROOT / relative).read_bytes())
-            source_path = root / 'stdlib/types/channel.xr'
-            source = source_path.read_text(encoding='utf-8')
-            original = '\n'.join(schema.render_channel_identity(root))
-            for identity, name in [(6, 'Channel'), (25, 'Sender'), (26, 'Receiver')]:
-                self.assertIn(f'{identity}, XR_NATIVE_DECLARATION_IDENTITY, "{name}", xr_native_channel_type_parameters, 1,', original)
-            self.assertIn('xr_native_sender_members, 6', original)
-            self.assertIn('xr_native_receiver_members, 7', original)
-            self.assertIn('xr_native_channel_type_parameters[] = {"T"};', original)
-            self.assertEqual(original.count('XR_NATIVE_OPERATION_NONE'), 0)
-            for operation in ['CHANNEL_CAPACITY', 'CHANNEL_IS_CLOSED', 'CHANNEL_CLOSE', 'CHANNEL_TRY_SEND',
-                              'CHANNEL_TRY_RECV', 'CHANNEL_SEND', 'CHANNEL_RECV', 'CHANNEL_RECV_OR',
-                              'CHANNEL_SEND_TIMEOUT', 'CHANNEL_RECV_TIMEOUT']:
-                owners = 2 if operation in ('CHANNEL_CAPACITY', 'CHANNEL_IS_CLOSED', 'CHANNEL_CLOSE') else 1
-                self.assertEqual(original.count('XR_NATIVE_OPERATION_' + operation + ','), owners, operation)
-            for member in ['sendTimeout', 'recvTimeout']:
-                rows = [row for row in original.splitlines() if '"' + member + '",' in row]
-                self.assertEqual(len(rows), 1)
-                operation = 'CHANNEL_SEND_TIMEOUT' if member == 'sendTimeout' else 'CHANNEL_RECV_TIMEOUT'
-                self.assertIn('XR_NATIVE_OPERATION_' + operation, rows[0])
-            for before, after in [('send(value: T)', 'send(value: i64)'),
-                                  ('sendTimeout(value: T, timeout: i64)', 'sendTimeout(value: T, timeout: i32)'),
-                                  ('recvTimeout(timeout: i64)', 'recvTimeout()'),
-                                  ('recvTimeout(timeout: i64) -> Recv<T>', 'recvTimeout(timeout: i64) -> T'),
-                                  ('capacity: i64', 'capacity: i32'),
-                                  ('recv() -> Recv<T>', 'recv() -> T'),
-                                  ('class Sender<T>', 'class Channel<T>'),
-                                  ('class Receiver<T>', 'class Receiver'),
-                                  ('(Sender<T>, Receiver<T>)', '(Receiver<T>, Sender<T>)'),
-                                  ('isClosed() -> bool', 'isClosed: bool'),
-                                  ('tryRecv() -> Recv<T>', 'trySend(value: T) -> SendResult'),
-                                  ('send(value: T)', 'send(value: T) throws(SendResult)'),
-                                  ('close()', 'ref close()'),
-                                  ('fn Channel<T>', '// @native-operation CHANNEL_NEW\nfn Channel<T>')]:
-                with self.subTest(before=before):
-                    mutated = source.replace(before, after)
-                    self.assertNotEqual(mutated, source)
-                    source_path.write_text(mutated, encoding='utf-8')
-                    with self.assertRaises(ValueError):
-                        schema.render_channel_identity(root)
-            source_path.write_text('// Full source provenance.\n' + source, encoding='utf-8')
-            self.assertNotEqual('\n'.join(schema.render_channel_identity(root)), original)
 
     def test_channel_result_registry_has_exact_payload_and_variant_authority(self):
         with tempfile.TemporaryDirectory(prefix='xray-channel-results-') as directory:

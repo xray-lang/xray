@@ -1,16 +1,12 @@
 // Prelude JSON namespace — implemented by compiler/runtime builtins. JSON is
 // never a value type; source annotations use JSON.Value or JSON.Object.
 class JSON {
-    // @lowered
     static parse<T: JSON.Decodable>(text: string, unknown?: JSON.UnknownFields) throws(JSON.ParseError) -> T
     static parseObject(text: string) throws(JSON.ParseError) -> JSON.Object
     static parseValue(text: string) throws(JSON.ParseError) -> JSON.Value
-    // @lowered
     static parseWithRest<T>(text: string,
                             nestedUnknownFields?: JSON.UnknownFields) -> JSON.WithRest<T>
-    // @lowered
     static decode<T>(value: JSON.Value, unknown?: JSON.UnknownFields) -> T?
-    // @lowered
     static decodeObject<T>(value: JSON.Object, unknown?: JSON.UnknownFields) -> T?
     static stringify<T: JSON.Encodable>(value: T, indent?: i64) throws(JSON.EncodeError) -> string
     static value<T: JSON.Encodable>(value: T) -> JSON.Value

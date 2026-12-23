@@ -19,7 +19,6 @@
 
 typedef enum XrNativeDeclarationKind {
     XR_NATIVE_DECLARATION_UNSPECIFIED, XR_NATIVE_DECLARATION_VALUE,
-    XR_NATIVE_DECLARATION_IDENTITY,
     /* An opaque storage class carries no fields: the host owns the body and the
      * source layer only names the type. */
     XR_NATIVE_DECLARATION_STORAGE
@@ -207,6 +206,8 @@ typedef enum XrNativeOperation {
     XR_NATIVE_OPERATION_INTEGER_OVERFLOWING_MUL,
     XR_NATIVE_OPERATION_STRING_FROM_UTF8_LOSSY,
     XR_NATIVE_OPERATION_STRING_BYTES,
+    XR_NATIVE_OPERATION_TASK_ALL_BEGIN,
+    XR_NATIVE_OPERATION_TASK_FIRST_BEGIN,
     XR_NATIVE_OPERATION_COUNT
 } XrNativeOperation;
 typedef struct XrNativeParameter {

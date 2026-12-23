@@ -12,23 +12,39 @@ enum SendResult {
     Closed,
 }
 // Create an unbuffered channel by default. Both endpoints share the queue.
+// @native-type id=6
 fn Channel<T>(capacity: i64 = 0) -> (Sender<T>, Receiver<T>)
 
+// @native-type id=25
 class Sender<T> {
+    @native("channel_capacity", builtin)
     capacity: i64
+    @native("channel_is_closed", builtin)
     isClosed() -> bool
+    @native("channel_send", builtin)
     send(value: T)
+    @native("channel_try_send", builtin)
     trySend(value: T) -> SendResult
+    @native("channel_send_timeout", builtin)
     sendTimeout(value: T, timeout: i64) -> SendResult
+    @native("channel_close", builtin)
     close()
 }
 
+// @native-type id=26
 class Receiver<T> {
+    @native("channel_capacity", builtin)
     capacity: i64
+    @native("channel_is_closed", builtin)
     isClosed() -> bool
+    @native("channel_recv", builtin)
     recv() -> Recv<T>
+    @native("channel_recv_or", builtin)
     recvOr(default: T) -> T
+    @native("channel_try_recv", builtin)
     tryRecv() -> Recv<T>
+    @native("channel_recv_timeout", builtin)
     recvTimeout(timeout: i64) -> Recv<T>
+    @native("channel_close", builtin)
     close()
 }

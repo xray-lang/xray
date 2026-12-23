@@ -8,8 +8,9 @@ from pathlib import Path
 import re
 
 
-TYPE_MARKER = re.compile(r'^\s*//\s*@native-type\s+id=([1-9][0-9]*)\s*$', re.M)
-OP_MARKER = re.compile(r'// @native-operation ([A-Z][A-Z_0-9]*)\b')
+TYPE_MARKER = re.compile(r'^// @native-type id=([1-9][0-9]*)$', re.M)
+# A function makes values of a type that has no members of its own.
+TYPE_HEADER = re.compile(r'(?:(?:struct|class) (\w+)(?:<([\w: ,&=]+)>)? \{|fn (\w+)<([\w, ]+)>\(.*\) -> .+)')
 # The operation of the member below. `builtin`: the compiler expands it. `unimplemented`: no back end has it.
 NATIVE_MEMBER = re.compile(r'@native\("([a-z][a-z0-9_]*)", (builtin|unimplemented)\)')
 IDENT = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
@@ -137,6 +138,16 @@ class Member:
     operation: str = 'NONE'
 
 
+@dataclass
+class NativeType:
+    number: int
+    name: str
+    binder: tuple
+    line: int
+    column: int
+    members: list
+
+
 class TypeRows:
     """The types that declarations write, each one once. Row 0 is no type."""
     PLAIN = {'Never': 'NEVER', 'bool': 'BOOL', 'i64': 'I64', 'u8': 'U8', 'u32': 'U32', 'f64': 'F64', 'rune': 'RUNE',
@@ -262,284 +273,87 @@ def member_of(number, raw, operation='NONE'):
 
 
 def parse_source(source):
-    """The number, name, type parameters and place of the type that a file declares, and its members.
-
-    An enum above the type is a companion that names the errors of its members.
-    """
-    marks = TYPE_MARKER.findall(source)
-    if len(marks) != 1:
-        raise ValueError('a native type needs exactly one number')
-    header, members, operation, companion, closed = None, [], None, False, False
-    for number, raw in enumerate(source.splitlines(), 1):
+    """The types that a file declares. The line above such a type gives its number, and the one above a member its
+    operation. An enum has no number: it names errors or answers of the members, and the prelude declares it."""
+    found, number, current, operation, companion = [], None, None, None, False
+    for row, raw in enumerate(source.splitlines(), 1):
         line = raw.strip()
-        if line.startswith('//'):
-            if '@native-operation' in line:
-                operation = OP_MARKER.match(line)
-                if not operation or header is None or closed:
-                    raise ValueError('misplaced or invalid operation: ' + line)
-                operation = operation[1]
-        elif line.startswith('@native'):
-            declared = NATIVE_MEMBER.fullmatch(line)
-            if not declared or header is None or closed or operation:
-                raise ValueError('misplaced or invalid operation: ' + line)
-            operation = declared[1].upper() if declared[2] == 'builtin' else 'NONE'
-        elif companion or header is None and line.startswith('enum '):
-            companion = line != '}'
-        elif not line:
+        mark = TYPE_MARKER.match(line)
+        if mark:
+            if number or current or companion:
+                raise ValueError('misplaced type number: ' + line)
+            number = int(mark[1])
+        elif not line or line.startswith('//'):
             continue
-        elif closed:
-            raise ValueError('trailing native declaration contents: ' + line)
-        elif header is None:
-            match = re.fullmatch(r'(?:struct|class) (\w+)(?:<([\w: ,]+)>)? \{', line)
-            if not match:
-                raise ValueError('expected a type: ' + line)
-            binder = tuple(part.split(':')[0].strip() for part in match[2].split(',')) if match[2] else ()
-            header = (int(marks[0]), match[1], binder, number, len(raw[:raw.index(match[1])].encode('utf-8')) + 1)
+        elif companion or not current and not number and re.fullmatch(r'enum \w+(<[\w: ,]+>)? \{', line):
+            companion = line != '}'
+        elif not current:
+            match = TYPE_HEADER.fullmatch(line)
+            if not match or not number:
+                raise ValueError('expected a type with a number: ' + line)
+            name, binder = match[1] or match[3], match[2] or match[4]
+            current = NativeType(number, name, tuple(part.split(':')[0].strip() for part in binder.split(','))
+                                 if binder else (), row, len(raw[:raw.index(name)].encode('utf-8')) + 1, [])
+            found.append(current)
+            number, current = None, current if match[1] else None
         elif line == '}':
             if operation:
                 raise ValueError('an operation without a member: ' + operation)
-            closed = True
+            current = None
+        elif line.startswith('@native'):
+            match = NATIVE_MEMBER.fullmatch(line)
+            if not match or operation:
+                raise ValueError('misplaced or invalid operation: ' + line)
+            operation = match[1].upper() if match[2] == 'builtin' else 'NONE'
         else:
-            member = member_of(number, raw, operation or 'NONE')
-            if any(other.name == member.name for other in members):
+            if not operation:
+                raise ValueError('a member without an operation: ' + line)
+            member = member_of(row, raw, operation)
+            if any(other.name == member.name for other in current.members):
                 raise ValueError('duplicate member: ' + member.name)
-            members.append(member)
+            current.members.append(member)
             operation = None
-    if not closed:
+    if number or current or companion:
         raise ValueError('incomplete native type')
-    return header, members
+    return found
 
 
-def render_type(root, stem, types):
-    path = root / f'stdlib/types/{stem}.xr'
-    source = path.read_text(encoding='utf-8').replace('\r\n', '\n')
-    header, members = parse_source(source)
-    identity, name, binder, line, column = header
-    if (stem, identity, name) not in (('array', 1, 'Array'), ('string', 2, 'string'),
-                                     ('map', 10, 'Map'), ('set', 11, 'Set'),
-                                     ('i64', 12, 'i64'), ('f64', 13, 'f64'),
-                                     ('bool', 14, 'bool'), ('rune', 15, 'rune')):
-        raise ValueError('native source path does not own this declaration identity')
-    lines = member_rows(stem, members, binder, types)
-    digest = hashlib.sha256(source.encode()).digest()
-    if binder:
-        lines.append(f'static const char *const xr_native_{stem}_type_parameters[] = ' +
-                     '{' + ', '.join(c_string(name) for name in binder) + '};')
-    type_parameters = f'xr_native_{stem}_type_parameters' if binder else 'NULL'
-    lines += [f'static const XrNativeTypeDeclaration xr_native_{stem} = {{',
-              f'    {identity}, XR_NATIVE_DECLARATION_VALUE, {c_string(name)}, {type_parameters}, {len(binder)},',
-              f'    "stdlib/types/{stem}.xr", "xray-native:prelude/{name}", {{{{{", ".join(str(b) for b in digest)}}}}},',
-              f'    {line}, {column}, xr_native_{stem}_members, {len(members)}', '};', '']
-    return lines, header, members
+def declared_types(root):
+    """Every type of the standard library that has a number, with its path and source."""
+    found = [(path, source, native) for path in sorted((root / 'stdlib/types').glob('*.xr'))
+             for source in [path.read_text(encoding='utf-8').replace('\r\n', '\n')] if TYPE_MARKER.search(source)
+             for native in parse_source(source)]
+    if len({native.number for _, _, native in found}) != len(found):
+        raise ValueError('two types have one number')
+    return sorted(found, key=lambda row: row[2].number)
+
+
+def render_types(root, types):
+    prelude = (root / 'stdlib/prelude/builtin_symbols.def').read_text(encoding='utf-8')
+    lines = []
+    for path, source, native in declared_types(root):
+        for arity in re.findall(rf'XR_BUILTIN_(?:PRELUDE_)?TYPE\("{native.name}",\s*(\d+)', prelude):
+            if int(arity) != len(native.binder):
+                raise ValueError(f'the prelude registers {native.name} with another number of type parameters')
+        stem = native.name.lower()
+        if native.members:
+            lines += member_rows(stem, native.members, native.binder, types)
+        if native.binder:
+            lines.append(f'static const char *const xr_native_{stem}_type_parameters[] = ' +
+                         '{' + ', '.join(c_string(name) for name in native.binder) + '};')
+        lines += [f'static const XrNativeTypeDeclaration xr_native_{stem} = {{',
+                  f'    {native.number}, XR_NATIVE_DECLARATION_VALUE, {c_string(native.name)}, ' +
+                  (f'xr_native_{stem}_type_parameters' if native.binder else 'NULL') + f', {len(native.binder)},',
+                  f'    "{path.relative_to(root).as_posix()}", "xray-native:prelude/{native.name}", ' +
+                  f'{{{{{", ".join(str(byte) for byte in hashlib.sha256(source.encode()).digest())}}}}},',
+                  f'    {native.line}, {native.column}, ' +
+                  (f'xr_native_{stem}_members' if native.members else 'NULL') + f', {len(native.members)}', '};']
+    return lines
 
 
 def variant_member(number, raw, name, parameters=()):
     """A variant of an enum the prelude declares."""
     return Member(name, name, number, raw.index(name) + 1, 'READ', True, False, True, list(parameters), None)
-
-
-def render_atomic_identities(root, types):
-    source = (root / 'stdlib/types/atomic.xr').read_text(encoding='utf-8').replace('\r\n', '\n')
-    lines = [line.strip() for line in source.splitlines() if line.strip() and not line.strip().startswith('//')]
-    expected = [
-        'class Atomic<T: AtomicValue> {',
-        'load(ordering?: Ordering) -> T',
-        'store(value: T, ordering?: Ordering)',
-        'add(delta: T, ordering?: Ordering) where T: AtomicNumber',
-        'sub(delta: T, ordering?: Ordering) where T: AtomicNumber',
-        'fetchAdd(delta: T, ordering?: Ordering) -> T where T: AtomicNumber',
-        'fetchSub(delta: T, ordering?: Ordering) -> T where T: AtomicNumber',
-        'swap(value: T, ordering?: Ordering) -> T',
-        'compareExchange(expected: T, desired: T, ordering?: Ordering) -> (T, bool)',
-        'toggle(ordering?: Ordering) -> bool where T: AtomicBoolean',
-        'toString() -> string', '}']
-    if lines != expected:
-        raise ValueError('Atomic declaration differs from its frozen closed contract')
-    operations = ['LOAD','STORE','ADD','SUB','FETCH_ADD','FETCH_SUB','SWAP','COMPARE_EXCHANGE','TOGGLE','TO_STRING']
-    members = [member_of(number, raw, 'ATOMIC_' + operation) for (number, raw), operation in
-               zip([row for row in enumerate(source.splitlines(), 1) if row[1].strip() in lines[1:-1]], operations)]
-    output = member_rows('atomic', members, ('T',), types)
-    digest = hashlib.sha256(source.encode()).digest()
-    output += ['static const char *const xr_native_atomic_type_parameters[] = {"T"};',
-        'static const XrNativeTypeDeclaration xr_native_atomic = {',
-        '    3, XR_NATIVE_DECLARATION_IDENTITY, "Atomic", xr_native_atomic_type_parameters, 1,',
-        '    "stdlib/types/atomic.xr", "xray-native:prelude/Atomic", {{' + ', '.join(str(b) for b in digest) + '}},',
-        '    2, 7, xr_native_atomic_members, 10', '};']
-    prelude = (root / 'stdlib/prelude/builtin_symbols.def').read_text(encoding='utf-8').replace('\r\n', '\n')
-    match = re.search(r'XR_BUILTIN_ENUM\("Ordering",\s*0,\s*ORDERING,(.*?)\n\n', prelude, re.S)
-    variants = re.findall(r'XR_BUILTIN_ENUM_VARIANT\("([^" ]+)",\s*NONE\)', match.group(1)) if match else []
-    canonical = ['Relaxed','Acquire','Release','AcquireRelease','SeqCst']
-    expected_variants = ''.join('XR_BUILTIN_ENUM_VARIANT("'+v+'",NONE)' for v in canonical) + ')'
-    if variants != canonical or ''.join(match.group(1).split()) != expected_variants:
-        raise ValueError('Ordering registry differs from canonical variant identity')
-    ordering_line, ordering_raw = next((number, raw) for number, raw in enumerate(prelude.splitlines(), 1)
-                                      if 'XR_BUILTIN_ENUM("Ordering",' in raw)
-    located = [next((number, raw) for number, raw in enumerate(prelude.splitlines(), 1)
-                    if 'XR_BUILTIN_ENUM_VARIANT("'+name+'",' in raw) for name in variants]
-    output += member_rows('ordering', [variant_member(*row, name) for row, name in zip(located, variants)], (), types)
-    digest = hashlib.sha256(prelude.encode()).digest()
-    output += ['static const XrNativeTypeDeclaration xr_native_ordering = {',
-        '    4, XR_NATIVE_DECLARATION_VALUE, "Ordering", NULL, 0,',
-        '    "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Ordering", {{' + ', '.join(str(b) for b in digest) + '}},',
-        f'    {ordering_line}, {ordering_raw.index("Ordering")+1}, xr_native_ordering_members, 5', '};']
-    return output
-
-def render_task_identity(root, types):
-    """Bind the governed handle and its single admitted cancellation recipe."""
-    source = (root / 'stdlib/types/coroutine.xr').read_text(encoding='utf-8').replace('\r\n', '\n')
-    prelude = (root / 'stdlib/prelude/builtin_symbols.def').read_text(encoding='utf-8')
-    bindings = re.findall(r'^\s*XR_BUILTIN_TYPE\("Task",\s*([0-9]+)\)\s*$', prelude, re.M)
-    registrations = re.findall(r'XR_BUILTIN_[A-Z_]+\(\s*"Task"', prelude)
-    if bindings != ['2'] or len(registrations) != 1:
-        raise ValueError('Task registry needs one exact value-and-error binding')
-    if re.search(r'@native-|@lowered', source):
-        raise ValueError('Task declaration grants no native member operation')
-    rows = [(number, raw) for number, raw in enumerate(source.splitlines(), 1)
-            if raw.strip() and not raw.strip().startswith('//')]
-    expected = [
-        'enum TaskResult<T, E: Error> {', 'Success { value: T },', 'Error { error: E },',
-        'Cancelled,', '}',
-        'class Task<T: Sendable, E: Error & Sendable = Never> {', 'ref cancel()',
-        'ref poll() -> TaskResult<T, E>?', 'ref awaitResult() -> TaskResult<T, E>', '}',
-    ]
-    expected[-1:-1] = [
-        'private static __allBegin(tasks: Array<Task<T, E>>) -> Task<Array<T>, E>',
-        'private static __firstBegin(tasks: Array<Task<T, E>>) -> Task<T, E>',
-        'static all(tasks: Array<Task<T, E>>) throws(E) -> Array<T>',
-        'static first(tasks: Array<Task<T, E>>) throws(E) -> T',
-        'static timeout(task: Task<T, E>, milliseconds: i64) throws(E | Timeout) -> T',
-        'static checkpoint()',
-        'static isCancelled() -> bool',
-        'static isMain() -> bool',
-        'static yieldNow()',
-    ]
-    if [raw.strip() for _, raw in rows] != expected:
-        raise ValueError('Task source differs from its complete governed declaration')
-    task_header = next(i for i, text in enumerate(expected) if text.startswith("class Task<"))
-    operations = {'cancel': 'TASK_CANCEL', 'poll': 'TASK_POLL', 'awaitResult': 'TASK_AWAIT_RESULT', 'all': 'TASK_ALL',
-                  'first': 'TASK_FIRST', 'timeout': 'TASK_TIMEOUT', 'checkpoint': 'TASK_CHECKPOINT',
-                  'isCancelled': 'TASK_IS_CANCELLED', 'isMain': 'TASK_IS_MAIN', 'yieldNow': 'TASK_YIELD'}
-    members = [member_of(number, raw, 'NONE') for number, raw in rows[task_header+1:-1]]
-    for member in members:
-        member.operation = operations.get(member.name, 'NONE')
-    output = member_rows('task', members, ('T', 'E'), types)
-    number, raw = rows[task_header]
-    digest = hashlib.sha256(source.encode('utf-8')).digest()
-    output += ['static const char *const xr_native_task_type_parameters[] = {"T", "E"};',
-        'static const XrNativeTypeDeclaration xr_native_task = {',
-        '    5, XR_NATIVE_DECLARATION_IDENTITY, "Task", xr_native_task_type_parameters, 2,',
-        '    "stdlib/types/coroutine.xr", "xray-native:prelude/Task", {{' +
-        ', '.join(str(byte) for byte in digest) + '}},',
-        f'    {number}, {len(raw[:raw.index("Task")].encode("utf-8")) + 1}, xr_native_task_members, {len(members)}', '};']
-    return output
-
-
-
-def render_thread_identity(root, types):
-    """Bind the governed OS-thread handle and its two admitted members."""
-    path = 'stdlib/types/thread.xr'
-    source = (root / path).read_text(encoding='utf-8').replace('\r\n', '\n')
-    prelude = (root / 'stdlib/prelude/builtin_symbols.def').read_text(encoding='utf-8')
-    if len(re.findall(r'XR_BUILTIN_[A-Z_]+\(\s*"Thread"', prelude)) != 1:
-        raise ValueError('Thread registry needs one exact prelude binding')
-    rows = [(number, raw) for number, raw in enumerate(source.splitlines(), 1)
-            if raw.strip() and not raw.strip().startswith('//')]
-    expected = ['class Thread<T: Sendable> {', 'done: bool', 'join() -> T', '}']
-    if [raw.strip() for _, raw in rows] != expected:
-        raise ValueError('Thread source differs from its complete governed declaration')
-    members = [member_of(*row, operation) for row, operation in zip(rows[1:-1], ('THREAD_DONE', 'THREAD_JOIN'))]
-    output = member_rows('thread', members, ('T',), types)
-    number, raw = rows[0]
-    digest = hashlib.sha256(source.encode('utf-8')).digest()
-    output += ['static const char *const xr_native_thread_type_parameters[] = {"T"};',
-        'static const XrNativeTypeDeclaration xr_native_thread = {',
-        '    27, XR_NATIVE_DECLARATION_IDENTITY, "Thread", xr_native_thread_type_parameters, 1,',
-        f'    "{path}", "xray-native:prelude/Thread", {{{{' +
-        ', '.join(str(byte) for byte in digest) + '}},',
-        f'    {number}, {len(raw[:raw.index("Thread")].encode("utf-8")) + 1}, xr_native_thread_members, 2', '};']
-    return output
-
-
-def render_iterator_identity(root, types=None):
-    """Bind the complete declaration and its compiler-owned pull recipes."""
-    source = (root / 'stdlib/types/iterator.xr').read_text(encoding='utf-8').replace('\r\n', '\n')
-    prelude = (root / 'stdlib/prelude/builtin_symbols.def').read_text(encoding='utf-8')
-    binding = re.findall(r'XR_BUILTIN_PRELUDE_TYPE\("Iterator",\s*2,\s*XR_TINSTANCE,\s*GENERIC_2\)', prelude)
-    registrations = re.findall(r'XR_BUILTIN_[A-Z_]+\(\s*"Iterator"', prelude)
-    if len(binding) != 1 or len(registrations) != 1:
-        raise ValueError('Iterator registry needs one exact value-and-error binding')
-    if re.search(r'@native-', source):
-        raise ValueError('Iterator identity grants no native member operation')
-    rows = [(number, raw) for number, raw in enumerate(source.splitlines(), 1)
-            if raw.strip() and not raw.strip().startswith('//')]
-    expected = ['class Iterator<T, E: Error = Never> {', 'hasNext() throws(E) -> bool', 'next() throws(E) -> T',
-                'nth(index: i64) throws(E) -> T', 'iterator() -> Iterator<T, E>', 'toString() -> string', '}']
-    if [raw.strip() for _, raw in rows] != expected:
-        raise ValueError('Iterator source differs from its complete governed declaration')
-    operations = {'hasNext': 'ITERATOR_HAS_NEXT', 'next': 'ITERATOR_NEXT', 'nth': 'ITERATOR_NTH'}
-    members = [member_of(number, raw, 'NONE') for number, raw in rows[1:-1]]
-    for member in members:
-        member.operation = operations.get(member.name, 'NONE')
-        if member.name in operations and source.splitlines()[member.line - 2].strip() != '// @lowered':
-            raise ValueError('Iterator pull operation requires its exact lowered signature')
-    output = member_rows('iterator', members, ('T', 'E'), types or TypeRows())
-    number, raw = rows[0]
-    digest = hashlib.sha256(source.encode('utf-8')).digest()
-    output += ['static const char *const xr_native_iterator_type_parameters[] = {"T", "E"};',
-        'static const XrNativeTypeDeclaration xr_native_iterator = {',
-        '    9, XR_NATIVE_DECLARATION_IDENTITY, "Iterator", xr_native_iterator_type_parameters, 2,',
-        '    "stdlib/types/iterator.xr", "xray-native:prelude/Iterator", {{' +
-        ', '.join(str(byte) for byte in digest) + '}},',
-        f'    {number}, {len(raw[:raw.index("Iterator")].encode("utf-8")) + 1}, xr_native_iterator_members, 5', '};']
-    return output
-
-
-def render_channel_identity(root, types=None):
-    path = 'stdlib/types/channel.xr'
-    source = (root / path).read_text(encoding='utf-8')
-    prelude = (root / 'stdlib/prelude/builtin_symbols.def').read_text(encoding='utf-8')
-    endpoints = {
-        'Sender': (25, ['capacity: i64', 'isClosed() -> bool', 'send(value: T)',
-                        'trySend(value: T) -> SendResult',
-                        'sendTimeout(value: T, timeout: i64) -> SendResult', 'close()']),
-        'Receiver': (26, ['capacity: i64', 'isClosed() -> bool', 'recv() -> Recv<T>',
-                          'recvOr(default: T) -> T', 'tryRecv() -> Recv<T>',
-                          'recvTimeout(timeout: i64) -> Recv<T>', 'close()']),
-    }
-    if re.search(r'@native-|@lowered', source):
-        raise ValueError('Channel endpoints require governed declaration recipes')
-    rows = [(line, raw) for line, raw in enumerate(source.splitlines(), 1)
-            if raw.strip() and not raw.strip().startswith('//')]
-    expected = ['enum Recv<T> {', 'Value { value: T },', 'Empty,', 'Timeout,', 'Closed,', '}',
-                'enum SendResult {', 'Sent,', 'Full,', 'Timeout,', 'Closed,', '}',
-                'fn Channel<T>(capacity: i64 = 0) -> (Sender<T>, Receiver<T>)']
-    for name, (_, signatures) in endpoints.items():
-        bindings = re.findall(r'^\s*XR_BUILTIN_TYPE\("' + name + r'",\s*1\)\s*$', prelude, re.M)
-        if len(bindings) != 1:
-            raise ValueError(f'{name} requires one unary builtin type declaration')
-        expected.extend([f'class {name}<T> {{', *signatures, '}'])
-    if [raw.strip() for _, raw in rows] != expected:
-        raise ValueError('Channel source differs from its constructor and endpoint contracts')
-    digest = ', '.join(str(byte) for byte in hashlib.sha256(source.encode('utf-8')).digest())
-    types = types or TypeRows()
-    output = ['static const char *const xr_native_channel_type_parameters[] = {"T"};']
-    def identity(name, declaration_id, line, raw, members, count):
-        output.extend([f'static const XrNativeTypeDeclaration xr_native_{name.lower()} = {{',
-            f'    {declaration_id}, XR_NATIVE_DECLARATION_IDENTITY, "{name}", xr_native_channel_type_parameters, 1,',
-            f'    "{path}", "xray-native:prelude/{name}", ' + '{{' + digest + '}},',
-            f'    {line}, {raw.index(name) + 1}, {members}, {count}', '};'])
-    identity('Channel', 6, *rows[12], 'NULL', 0)
-    offset = 13
-    for name, (declaration_id, signatures) in endpoints.items():
-        count = len(signatures)
-        prefix = name.lower()
-        members = [member_of(*row, 'NONE') for row in rows[offset + 1:offset + 1 + count]]
-        for member in members:
-            member.operation = 'CHANNEL_' + re.sub('([A-Z])', r'_\1', member.name).upper()
-        output.extend(member_rows(prefix, members, ('T',), types))
-        identity(name, declaration_id, *rows[offset], f'xr_native_{prefix}_members', count)
-        offset += count + 2
-    return output
 
 
 def channel_result_rows(root):
@@ -573,13 +387,13 @@ def channel_result_rows(root):
 def render_channel_result_identities(root, types):
     prelude, rows = channel_result_rows(root);digest=hashlib.sha256(prelude.encode('utf-8')).digest();lines=[]
     for name, _, variants, native_id, arity in rows:
-        if native_id not in (7,8,17,18,19):continue
-        variable={7:'recv', 8:'send_result', 17:'utf8_error', 18:'cancelled', 19:'task_result'}[native_id]
+        if native_id not in (4,7,8,17,18,19):continue
+        variable={4:'ordering', 7:'recv', 8:'send_result', 17:'utf8_error', 18:'cancelled', 19:'task_result'}[native_id]
         line,raw=next((number,raw) for number,raw in enumerate(prelude.splitlines(),1) if 'XR_BUILTIN_ENUM("'+name+'",' in raw)
         fields = {'TYPE_PARAM_0': [('value', ('name', 'T', ()), False, False)],
                   'ERROR': [('error', ('name', 'E', ()), False, False)], 'NONE': []}
         located = [next((number,raw) for number,raw in enumerate(prelude.splitlines(),1)
-                        if 'XR_BUILTIN_ENUM_VARIANT("'+variant+'", '+payload+')' in raw and number>=line)
+                        if re.search(r'XR_BUILTIN_ENUM_VARIANT\("'+variant+r'",\s*'+payload+r'\)', raw) and number>=line)
                    for variant, payload in variants]
         lines += member_rows(variable, [variant_member(*row, variant, fields[payload]) for row, (variant, payload) in
                                         zip(located, variants)], ('T', 'E')[:arity], types)
@@ -709,7 +523,7 @@ def render_intrinsics(root):
         if not 0 < identity <= 0xffffffff or identity in used:
             raise ValueError('invalid or duplicate intrinsic ID')
         used.add(identity)
-        _, _, members = render_type(root, stem, TypeRows())
+        members = next(native.members for _, _, native in declared_types(root) if native.name == stem)
         matches = [i for i, member in enumerate(members) if member.operation == operation]
         if len(matches) != 1:
             raise ValueError('intrinsic requires one canonical member: ' + operation)
@@ -974,17 +788,13 @@ def render(root):
     sys.path.insert(0, str(root / 'tools' / 'stdlibgen'))
     types = TypeRows()
     lines = []
-    for stem in ('array', 'string', 'i64', 'f64', 'bool', 'rune'):
-        lines += render_type(root, stem, types)[0]
-    for part in (render_atomic_identities, render_task_identity, render_thread_identity, render_channel_identity,
-                 render_channel_result_identities, render_iterator_identity):
-        lines += part(root, types)
-    lines += render_type(root, 'map', types)[0] + render_type(root, 'set', types)[0]
+    lines += render_types(root, types)
+    lines += render_channel_result_identities(root, types)
     lines += render_net_storage_identities(root)
     lines += render_host_storage_identities(root)
     lines += render_internal_storage_table(root)
     lines += render_intrinsics(root)
-    _, _, string_members = render_type(root, 'string', types)
+    string_members = next(native.members for _, _, native in declared_types(root) if native.name == 'string')
     decoder = next(i for i, m in enumerate(string_members) if m.operation == 'STRING_FROM_UTF8')
     lossy = next(i for i, m in enumerate(string_members) if m.name == 'fromUtf8Lossy')
     lines += render_callables(decoder, lossy)

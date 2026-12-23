@@ -5,17 +5,30 @@ enum TaskResult<T, E: Error> {
     Error { error: E },
     Cancelled,
 }
+// @native-type id=5
 class Task<T: Sendable, E: Error & Sendable = Never> {
+    @native("task_cancel", builtin)
     ref cancel()
+    @native("task_poll", builtin)
     ref poll() -> TaskResult<T, E>?
+    @native("task_await_result", builtin)
     ref awaitResult() -> TaskResult<T, E>
+    @native("task_all_begin", builtin)
     private static __allBegin(tasks: Array<Task<T, E>>) -> Task<Array<T>, E>
+    @native("task_first_begin", builtin)
     private static __firstBegin(tasks: Array<Task<T, E>>) -> Task<T, E>
+    @native("task_all", builtin)
     static all(tasks: Array<Task<T, E>>) throws(E) -> Array<T>
+    @native("task_first", builtin)
     static first(tasks: Array<Task<T, E>>) throws(E) -> T
+    @native("task_timeout", builtin)
     static timeout(task: Task<T, E>, milliseconds: i64) throws(E | Timeout) -> T
+    @native("task_checkpoint", builtin)
     static checkpoint()
+    @native("task_is_cancelled", builtin)
     static isCancelled() -> bool
+    @native("task_is_main", builtin)
     static isMain() -> bool
+    @native("task_yield", builtin)
     static yieldNow()
 }

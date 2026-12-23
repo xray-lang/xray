@@ -3,7 +3,10 @@
 // task could. There is no constructor and no static member. join waits
 // without suspending and returns the body's result, or raises its panic; it
 // may be called again. The end of the program waits for every thread.
+// @native-type id=27
 class Thread<T: Sendable> {
+    @native("thread_done", builtin)
     done: bool
+    @native("thread_join", builtin)
     join() -> T
 }

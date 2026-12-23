@@ -44,7 +44,8 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.path = ROOT / "stdlib/types/array.xr"
         cls.source = cls.path.read_text(encoding="utf-8")
-        cls.header, cls.members = declarations.parse_source(cls.source)
+        (cls.native,) = declarations.parse_source(cls.source)
+        cls.members = cls.native.members
         cls.items = [entry for entry in inventory.collect_native_types(ROOT)
                      if entry["namespace"] == "Array"]
 
@@ -82,7 +83,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             ("capacity", "ARRAY_CAPACITY", "read"),
             ("appendFrom", "ARRAY_BYTE_APPEND", "ref"),
             ("repeatFrom", "ARRAY_BYTE_REPEAT", "ref"),
-            ("withCapacity", "ARRAY_WITH_CAPACITY", "read"),
+            ("withCapacity", "ARRAY_WITH_CAPACITY", None),
             ("reserve", "ARRAY_RESERVE", "ref"),
             ("get", "ARRAY_GET", "read"),
             ("set", "ARRAY_SET", "ref"),
@@ -116,7 +117,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             with self.subTest(name=name):
                 entry = admitted[name]
                 self.assertEqual(operation, entry["operation"])
-                self.assertEqual(receiver, entry["receiver"])
+                self.assertEqual(receiver, entry.get("receiver"))
         unadmitted = [entry for entry in members if not entry["xir_admitted"]]
         self.assertEqual(4, len(unadmitted))
         self.assertEqual({"ptr", "mutPtr",
@@ -133,7 +134,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
                 self.assertEqual(member.line, entry["line"])
                 self.assertEqual(member.column, entry["column"])
                 self.assertEqual("stdlib/types/array.xr", entry["source"])
-                self.assertEqual(member.receiver.lower(), entry["receiver"])
+                self.assertEqual(None if member.static else member.receiver.lower(), entry.get("receiver"))
         self.assertEqual("(index: i64, value: T): ()", actual["set"]["signature"])
         self.assertEqual("(callback: fn(item: T, index: i64) -> U): Array<U>", actual["map"]["signature"])
         self.assertEqual("(value: T, start?: i64, end?: i64): Array<T>", actual["fill"]["signature"])
@@ -153,7 +154,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
     def test_string_identity_contracts_and_member_completeness(self) -> None:
         path = ROOT / "stdlib/types/string.xr"
         source = path.read_text(encoding="utf-8")
-        header, members = declarations.parse_source(source)
+        members = declarations.parse_source(source)[0].members
         entries = [entry for entry in inventory.collect_native_types(ROOT) if entry["namespace"] == "string"]
         self.assertEqual(len(entries), 20)
         declaration = next(entry for entry in entries if entry["kind"] == "type")
@@ -191,27 +192,17 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         self.assertEqual((actual["bytes"]["native_member_id"], actual["bytes"]["signature"],
                           actual["bytes"]["operation"]), (18, "(): Slice<u8>", "STRING_BYTES"))
 
-    def test_native_identity_rejects_relocated_declarations(self) -> None:
-        with self.assertRaises(ValueError):
-            inventory.collect_native_declaration(ROOT, self.path.with_name("imposter.xr"),
-                self.source, "stdlib", "array")
-        string_path = ROOT / "stdlib/types/string.xr"
-        with self.assertRaises(ValueError):
-            inventory.collect_native_declaration(ROOT, string_path.with_name("imposter.xr"),
-                string_path.read_text(encoding="utf-8"), "stdlib", "string")
-
-    def test_collector_uses_shared_parser_and_rejects_invalid_admission(self) -> None:
+    def test_every_native_file_goes_through_the_shared_parser(self) -> None:
         with patch.object(declarations, "parse_source", wraps=declarations.parse_source) as parse:
-            inventory.collect_native_types(ROOT)
-        sources = ("array", "string", "map", "set", "i64", "f64", "bool", "rune")
-        self.assertCountEqual(parse.call_args_list, [
-            call((ROOT / "stdlib/types" / (name + ".xr")).read_text(encoding="utf-8"))
-            for name in sources])
-        for source in (self.source.replace("struct Array", "struct List"),
-                       self.source.replace("get(index: i64)", "get(index: i64"),
+            entries = inventory.collect_native_types(ROOT)
+        files = [path.read_text(encoding="utf-8") for path in sorted((ROOT / "stdlib/types").glob("*.xr"))]
+        self.assertEqual(parse.call_args_list, [call(text) for text in files if "// @native-type id=" in text])
+        for private in ("__allBegin", "__firstBegin"):
+            self.assertNotIn(private, {entry["name"] for entry in entries})
+        for source in (self.source.replace("get(index: i64)", "get(index: i64"),
                        self.source.replace("array_push", "ARRAY_PUSH")):
             with self.subTest(source=source[:80]), self.assertRaises(ValueError):
-                inventory.collect_native_declaration(ROOT, self.path, source, "stdlib", "array")
+                declarations.parse_source(source)
 
     def test_rune_predicates(self) -> None:
         rows = inventory.collect_native_types(ROOT)
@@ -237,9 +228,6 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
                 source = ROOT / "stdlib/types" / (name.lower() + ".xr")
                 self.assertTrue(all(row["source"] == source.relative_to(ROOT).as_posix()
                                     for row in rows))
-                with self.assertRaises(ValueError):
-                    inventory.collect_native_declaration(ROOT, source.with_name("imposter.xr"),
-                        source.read_text(encoding="utf-8"), "", "")
 
 
 class TaskReceiverInventoryTest(unittest.TestCase):

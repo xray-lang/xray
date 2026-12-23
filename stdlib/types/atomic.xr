@@ -1,13 +1,24 @@
 // Built-in Atomic<T> type; implemented by the runtime.
+// @native-type id=3
 class Atomic<T: AtomicValue> {
+    @native("atomic_load", builtin)
     load(ordering?: Ordering) -> T
+    @native("atomic_store", builtin)
     store(value: T, ordering?: Ordering)
+    @native("atomic_add", builtin)
     add(delta: T, ordering?: Ordering) where T: AtomicNumber
+    @native("atomic_sub", builtin)
     sub(delta: T, ordering?: Ordering) where T: AtomicNumber
+    @native("atomic_fetch_add", builtin)
     fetchAdd(delta: T, ordering?: Ordering) -> T where T: AtomicNumber
+    @native("atomic_fetch_sub", builtin)
     fetchSub(delta: T, ordering?: Ordering) -> T where T: AtomicNumber
+    @native("atomic_swap", builtin)
     swap(value: T, ordering?: Ordering) -> T
+    @native("atomic_compare_exchange", builtin)
     compareExchange(expected: T, desired: T, ordering?: Ordering) -> (T, bool)
+    @native("atomic_toggle", builtin)
     toggle(ordering?: Ordering) -> bool where T: AtomicBoolean
+    @native("atomic_to_string", builtin)
     toString() -> string
 }
