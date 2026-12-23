@@ -1187,7 +1187,7 @@ static void replica_reset(XrRbcProgram *program) {
 /* Repeated opcodes inside one loop body run on distinct dispatch copies, so
  * each copy's indirect jump has one successor. Inner loops choose first;
  * jump pairs that comparisons consume and EQI folded into a float comparison
- * keep the base handler; more occurrences than copies reuse them. */
+ * keep the base handler; more occurrences than free copies share one. */
 static void dispatch_replicas(void) {
     XrRbcProgram *program = callable(
         "fn run(n:i64)->i64 {\n"
@@ -1234,7 +1234,7 @@ static void dispatch_replicas(void) {
     module = xr_rbc_program_view(program);
     replica_words(module);
     replica_spread(module, XR_RBC_ADDI, XR_RBC_ADDI, &occurrences, &distinct);
-    CHECK(occurrences == 7 && distinct == XR_RBC_REPLICAS + 1);
+    CHECK(occurrences == 7 && distinct == 1);
     CHECK(run(program, 4) == 4 * 21 && run(program, 7) == 7 * 21);
     replica_reset(program);
     CHECK(run(program, 4) == 4 * 21);
