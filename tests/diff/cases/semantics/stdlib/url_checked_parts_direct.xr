@@ -118,3 +118,7 @@ print(len(wire), wire.startsWith("a%20%C3%A9%2Ba"), url.decode(wire) == long)
 const form = url.encodeForm(long)
 print(len(form), form.startsWith("a+%C3%A9%2Ba"), url.decodeForm(form) == long)
 print(url.encode(""), url.decode("%"), url.decode("%4"), url.decodeForm("%2b+%zz"))
+
+// The work of removing ".." grows with the length of the path.
+const many = "a/".repeat(20000) + "../".repeat(20000)
+print(try! url.resolve("http://h/", many + "z"))

@@ -562,21 +562,27 @@ fn removeDotSegments(path: string) -> string {
     if (!rooted) {
         while (next < len(segments) && (segments[next] == "." || segments[next] == "..")) { next++ }
     }
+    // The first `kept` entries are the output. A removed segment stays behind
+    // them, as Array.pop costs a pass over the array.
     var out: Array<string> = []
+    var kept = 0
     for (; next < len(segments); next++) {
         const segment = segments[next]
-        if (segment != "." && segment != "..") {
-            out.push(segment)
-            continue
-        }
-        if (segment == ".." && len(out) > 0) {
-            out.pop()
+        const dots = segment == "." || segment == ".."
+        if (segment == ".." && kept > 0) {
+            kept--
             // What follows the first segment starts with its "/".
-            if (len(out) == 0) { rooted = true }
+            if (kept == 0) { rooted = true }
         }
-        if (next + 1 == len(segments)) { out.push("") }
+        if (dots && next + 1 < len(segments)) { continue }
+        const written = dots ? "" : segment
+        if (kept == len(out)) { out.push(written) }
+        else { out[kept] = written }
+        kept++
     }
-    return rooted ? "/" + out.join("/") : out.join("/")
+    var used: Array<string> = []
+    for (var i = 0; i < kept; i++) { used.push(out[i]) }
+    return rooted ? "/" + used.join("/") : used.join("/")
 }
 
 // The merge of RFC 3986 section 5.2.3: a reference path joins the base path
