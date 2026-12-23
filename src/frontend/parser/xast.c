@@ -998,10 +998,11 @@ AstNode *xr_ast_array_repeat_literal(XrCompilerSession *session, AstNode *value,
 }
 
 // Create spread expression node: `...expr`.
-AstNode *xr_ast_spread_expr(XrCompilerSession *session, AstNode *expr, int line) {
+AstNode *xr_ast_spread_expr(XrCompilerSession *session, AstNode *expr, int line, int column) {
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
     AstNode *node = alloc_node(session, AST_SPREAD_EXPR, line);
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
+    node->column = column;
     node->as.spread_expr.expr = expr;
     return node;
 }

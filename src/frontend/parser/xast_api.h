@@ -164,7 +164,7 @@ XR_FUNC AstNode *xr_ast_tuple_literal(XrCompilerSession *session, AstNode **elem
 // Create spread element node: `...expr` (only valid as a tuple-literal
 // element or as a function-call argument). The wrapped expression must
 // evaluate to a tuple of statically known arity.
-XR_FUNC AstNode *xr_ast_spread_expr(XrCompilerSession *session, AstNode *expr, int line);
+XR_FUNC AstNode *xr_ast_spread_expr(XrCompilerSession *session, AstNode *expr, int line, int column);
 
 // Create Map literal node
 XR_FUNC AstNode *xr_ast_map_literal(XrCompilerSession *session, AstNode **keys, AstNode **values,

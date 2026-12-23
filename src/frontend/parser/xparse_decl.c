@@ -1288,7 +1288,7 @@ AstNode *xr_parse_call_argument_with_access(Parser *parser, XrCallArgAccess *out
     if (!xr_parser_healthy(parser)) return NULL;
     if (out_access)
         *out_access = XR_CALL_ARG_PLAIN;
-    int line = parser->current.line;
+    int line = parser->current.line, column = parser->current.column;
     XrCallArgAccess marker_access = XR_CALL_ARG_PLAIN;
     if (xr_parse_call_argument_access_marker_starts(parser, &marker_access)) {
         XrNameSpan marker_span = {parser->current.line, parser->current.column};
@@ -1321,7 +1321,7 @@ AstNode *xr_parse_call_argument_with_access(Parser *parser, XrCallArgAccess *out
         if (!xr_parser_healthy(parser)) return NULL;
         if (!inner)
             return NULL;
-        return xr_ast_spread_expr(parser->compiler_session, inner, line);
+        return xr_ast_spread_expr(parser->compiler_session, inner, line, column);
     }
     if (xr_parser_match(parser, TK_UNDERSCORE)) {
         return xr_ast_variable(parser->compiler_session, "_", line);
@@ -1531,7 +1531,7 @@ XR_FUNC AstNode *xr_parse_call_expr(Parser *parser, AstNode *callee) {
 static AstNode *parse_array_element(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     if (xr_parser_check(parser, TK_DOT_DOT_DOT)) {
-        int elem_line = parser->current.line;
+        const Token mark = parser->current;
         do {
             xr_parser_advance(parser);
             if (!xr_parser_healthy(parser)) return NULL;
@@ -1540,7 +1540,7 @@ static AstNode *parse_array_element(Parser *parser) {
         if (!xr_parser_healthy(parser)) return NULL;
         if (!inner)
             return NULL;
-        return xr_ast_spread_expr(parser->compiler_session, inner, elem_line);
+        return xr_ast_spread_expr(parser->compiler_session, inner, mark.line, mark.column);
     }
     return xr_parse_expression(parser);
 }
@@ -1597,9 +1597,8 @@ AstNode *xr_parse_map_literal(Parser *parser) {
         if (xr_parser_match(parser, TK_DOT_DOT_DOT)) {
             AstNode *inner = xr_parse_expression(parser);
             if (!xr_parser_healthy(parser) || !inner) return NULL;
-            value = xr_ast_spread_expr(parser->compiler_session, inner, key_token.line);
+            value = xr_ast_spread_expr(parser->compiler_session, inner, key_token.line, key_token.column);
             if (!xr_parser_healthy(parser) || !value) return NULL;
-            value->column = key_token.column;
             value_token = key_token;
         } else {
             key = xr_parse_expression(parser);
