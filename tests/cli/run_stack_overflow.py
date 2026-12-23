@@ -7,10 +7,14 @@ the program with status 1 and a report that names the recursing function. C
 code reaches the 8 MiB on the main thread, on workers, on pinned threads and
 on the spare worker that runs while another task blocks, and XRAY_STACK_MB
 widens the threads the runtime creates.
+
+The list of names in the generated C holds every function on the way to a
+recursion and leaves out those whose listing only costs speed.
 """
 
 import argparse
 import os
+import re
 from pathlib import Path
 import shutil
 import sys
@@ -22,6 +26,14 @@ from xraytest import proc
 HEADER = b"[Fatal] stack overflow\n"
 DEEP = b"21250\n" * 3
 DEPTH = b"7168\n" * 5 + b"300\n"
+
+
+LISTED = re.compile(r'\(void \(\*\)\(void\)\)(xrl_\w+), ((?:"[^"]*" ?)+),')
+NAMES = {
+    "names.xr": (b"529714\n13\n", ["<closure>", "<init>", "calledTwice", "leadsToRecursion", "main", "mutualInner",
+                                   "mutualOuter", "recursesThroughCallback", "recursive", "runsCallback"]),
+    "names_leaf_callback.xr": (b"333\n", []),
+}
 
 
 def product_name(stem):
@@ -84,6 +96,30 @@ def check_xray(runner, fixtures):
         if task: runner.expect_overflow(f"{backend} forever_task", task, b"\n    in down (", b"\n    in run")
 
 
+def listed_names(text):
+    """The functions the list names by their own address, not through the
+    functions that start tasks or the program."""
+    table = text.partition("xrl_functions[] = {")[2].partition("\n};")[0]
+    rows = [(symbol, "".join(re.findall(r'"([^"]*)"', name))) for symbol, name in LISTED.findall(table)]
+    assert rows and len(rows) == table.count("{"), table
+    return sorted({re.sub(r"closure\d+", "closure", name) for symbol, name in rows if re.match(r"xrl_f\d", symbol)})
+
+
+def check_names(runner, fixtures):
+    """Which functions the generated C lists for the report."""
+    cwd = runner.work / "names"
+    shutil.copytree(fixtures / "stack_overflow", cwd)
+    for source, (output, names) in NAMES.items():
+        product = runner.build(cwd, source)
+        if product: runner.expect_output(f"native {source}", runner.run([product], cwd), output)
+        runner.expect_output(f"vm {source}", runner.run([runner.binary, "run", source], cwd), output)
+        runner.checked += 1
+        generated = cwd / (source + ".c")
+        result = runner.run([runner.binary, "build", "-c", source, "-o", generated], cwd)
+        listed = listed_names(generated.read_text(encoding="utf-8")) if result[0] == 0 else None
+        if listed != names: runner.failures.append((source, "expected the listed names " + repr(names), listed, result))
+
+
 def check_c(runner, fixtures):
     """C code called from Xray, which only native programs run."""
     cwd = runner.work / "c"
@@ -117,6 +153,7 @@ def main():
     work = Path(tempfile.mkdtemp(prefix="stack-", dir=args.output.resolve()))
     runner = Runner(args.binary.resolve(), args.compiler, work)
     check_xray(runner, fixtures)
+    check_names(runner, fixtures)
     check_c(runner, fixtures)
     if runner.failures:
         for failure in runner.failures:
