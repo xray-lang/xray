@@ -1,0 +1,4 @@
+// The step of a loop that always leaves its body early never runs. It is
+// checked all the same.
+fn add(a: i64, b: i64) -> i64 { return a + b }
+for (var i = 0; i < 1; add(2, "3")) { break }

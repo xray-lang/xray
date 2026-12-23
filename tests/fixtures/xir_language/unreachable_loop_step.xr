@@ -1,0 +1,31 @@
+// The body of each loop leaves before the step, so the step never runs.
+fn first(a: i64) -> i64 { return a }
+fn add(a: i64, b: i64, c: i64) -> i64 { return a + b + c }
+fn calls() {
+    const n = first(6)
+    for (var i = 0; i < 1; add(2, 3, 4)) { break }
+    print(n)
+}
+calls()
+
+enum Fault { Bad }
+fn fail(n: i64) throws(Fault) -> i64 {
+    if (n > 0) { throw Fault.Bad }
+    return n
+}
+fn failing() -> string {
+    try {
+        for (var i = 0; i < 1; fail(3)) { break }
+        return "done"
+    } catch (e) {
+        return "caught"
+    }
+}
+print(failing())
+
+fn returning(limit: i64) -> i64 {
+    var total = 0
+    for (var i = 0; i < limit; total += add(i, i, i)) { return total }
+    return -1
+}
+print(returning(2), returning(0))

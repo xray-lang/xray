@@ -3437,19 +3437,43 @@ static bool source_step(SourceContext *ctx, SourceNode *node) {
         source_increment(ctx,node) : expression(ctx,node,&ignored);
     return ok && source_full_expression(ctx,node,enclosing,false);
 }
+/* What a function had before code that is built only to be checked. */
+typedef struct SourceProbe { SourceFunction body; XrXirGeneric generic; bool returned; } SourceProbe;
+static SourceProbe source_probe_begin(SourceContext *ctx) {
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    const SourceProbe probe = {*body, ctx->generics[ctx->function], ctx->returned};
+    /* Unreachable code leads to no handler, and adds no error to what the
+     * handlers around it can receive. */
+    body->error_context = NULL;
+    body->catch_inference_boundary = body->local_handler;
+    return probe;
+}
+/* Drops the code. The arrays that grew meanwhile keep their current owners, and
+ * deferred checks own their spans, so live argument counts rewind. */
+static bool source_probe_end(SourceContext *ctx, SourceProbe *probe, bool ok) {
+    SourceFunction *body = &ctx->bodies[ctx->function], *saved = &probe->body;
+    if (ok) ok = source_plan_discard(ctx, saved->expression_count);
+    saved->recipe_storage = body->recipe_storage;
+    saved->expressions = body->expressions;
+    saved->expression_count = body->expression_count;
+    if (ok) ok = source_hir_discard_to(ctx, saved->typed_projections);
+    saved->operands = body->operands;
+    saved->operand_capacity = body->operand_capacity;
+    saved->debug_bindings = body->debug_bindings;
+    saved->debug_binding_capacity = body->debug_binding_capacity;
+    probe->generic.arguments = ctx->generics[ctx->function].arguments;
+    saved->type_capacity = body->type_capacity;
+    saved->pending_errors = body->pending_errors;
+    saved->try_regions = body->try_regions;
+    *body = *saved;
+    ctx->generics[ctx->function] = probe->generic;
+    ctx->returned = probe->returned;
+    return ok;
+}
 static bool check_dead_step(SourceContext *ctx, SourceNode *node) {
     if (!node) return true;
-    SourceFunction *body = &ctx->bodies[ctx->function];
-    SourceFunction saved = *body;
-    XrXirGeneric generic = ctx->generics[ctx->function];
-    bool returned = ctx->returned;
-    bool result = begin_block(ctx) && source_step(ctx, node);
-    if (result) result=source_plan_discard(ctx,saved.expression_count);
-    saved.recipe_storage=body->recipe_storage;
-    saved.expressions=body->expressions;saved.expression_count=body->expression_count;
-    if(result)result=source_hir_discard_to(ctx,saved.typed_projections);
-    *body = saved; ctx->generics[ctx->function] = generic; ctx->returned = returned;
-    return result;
+    SourceProbe probe = source_probe_begin(ctx);
+    return source_probe_end(ctx, &probe, begin_block(ctx) && source_step(ctx, node));
 }
 static bool patch_exits(SourceContext *ctx, SourcePatch *patch, uint32_t target) {
     for (; patch; patch = patch->next) {

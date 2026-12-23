@@ -123,9 +123,8 @@ static bool source_catch_snapshot(SourceContext *ctx, XrXirInitializationRegion 
 }
 static bool source_dead_catch(SourceContext *ctx, SourceCatchClause *clause, SourceMatchArm *arm,
     XrXirType type, uint32_t checkpoint) {
-    SourceFunction *body = &ctx->bodies[ctx->function], saved = *body;
-    XrXirGeneric generic = ctx->generics[ctx->function];
-    bool returned = ctx->returned;
+    SourceProbe probe = source_probe_begin(ctx);
+    SourceFunction *body = &ctx->bodies[ctx->function];
     uint32_t count = 0;
     for (SourceLoop *loop = ctx->loop; loop; loop = loop->parent) ++count;
     SourceLoop *loops = count ? source_alloc(ctx,count,sizeof(*loops)) : NULL;
@@ -140,29 +139,13 @@ static bool source_dead_catch(SourceContext *ctx, SourceCatchClause *clause, Sou
         region->first_instruction=body->count; region->first_block=body->block_count;
         body->initialization_parent=region;
     }
-    body->error_context = NULL;
-    /* Probe unreachable handlers for diagnostics without contributing errors
-     * to the inference of enclosing, reachable handlers. */
-    body->catch_inference_boundary=body->local_handler;
     bool ok = begin_block(ctx) && source_catch_body(ctx,clause,arm,(SourceValue){.id=UINT32_MAX,.type=type,.place={0}},true,NULL,NULL);
     if (ok && region) ok=source_catch_snapshot(ctx,region);
     i = 0;
     for (SourceLoop *loop = ctx->loop; loop; loop = loop->parent) *loop = loops[i++];
-    saved.saw_return = body->saw_return;
-    saved.initialization_regions=body->initialization_regions;
-    if (ok) ok=source_plan_discard(ctx,saved.expression_count);
-    saved.recipe_storage=body->recipe_storage;
-    saved.expressions=body->expressions;saved.expression_count=body->expression_count;
-    if(ok)ok=source_hir_discard_to(ctx,saved.typed_projections);
-    /* Discard probe instructions while keeping the current owners of grown
-     * arrays. Deferred checks own their spans, so live argument counts rewind. */
-    saved.operands=body->operands;saved.operand_capacity=body->operand_capacity;
-    saved.debug_bindings=body->debug_bindings;saved.debug_binding_capacity=body->debug_binding_capacity;
-    generic.arguments=ctx->generics[ctx->function].arguments;
-    saved.type_capacity=body->type_capacity;
-    saved.pending_errors=body->pending_errors;saved.try_regions=body->try_regions;
-    *body = saved; ctx->generics[ctx->function] = generic; ctx->returned = returned;
-    return ok;
+    probe.body.saw_return=body->saw_return;
+    probe.body.initialization_regions=body->initialization_regions;
+    return source_probe_end(ctx,&probe,ok);
 }
 static bool source_catch_join(SourceContext *ctx, uint32_t *joins, uint32_t *count) {
     if (ctx->returned) return true;
