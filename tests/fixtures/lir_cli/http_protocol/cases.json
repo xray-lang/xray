@@ -1,0 +1,27 @@
+{
+  "redirect": {
+    "exit": 0,
+    "stdout": "301 POST: GET http://a.test/next strip=false drop=true\n302 POST: GET http://a.test/next strip=false drop=true\n303 POST: GET http://a.test/next strip=false drop=true\n303 PUT: GET http://a.test/next strip=false drop=true\n303 HEAD: HEAD http://a.test/next strip=false drop=false\n301 PUT: PUT http://a.test/next strip=false drop=false\n302 GET: GET http://a.test/next strip=false drop=false\n307 POST: POST http://a.test/next strip=false drop=false\n308 POST: POST http://a.test/next strip=false drop=false\nother host: GET http://b.test/next strip=true drop=false\nother port: GET http://a.test:8080/next strip=true drop=false\nother scheme: GET https://a.test/next strip=true drop=false\nsame origin: GET http://a.test:80/next strip=false drop=false\nGET /next HTTP/1.1|X-Trace: kept|Host: b.test|User-Agent: xray-http/1.0|Accept: */*|Connection: keep-alive|Accept-Encoding: gzip, deflate||\n",
+    "stderr": ""
+  },
+  "message_parse": {
+    "exit": 0,
+    "stdout": "张三\nhello\n74\n79\né€😀\n€\nü\n90\nhost: true\nempty host: true\nno host: false\ntwo hosts: false\nblank in host: false\nuserinfo in host: false\npath in host: false\nipv6 host: true\nno host in 1.0: true\ncontrol in target: false\ncontrol in header: false\ntab in header: true\nrequest: true\ncontrol in path: false\ntab in path: false\ntab in authority: false\nuserinfo in authority: false\n",
+    "stderr": ""
+  },
+  "cookie_expiry": {
+    "exit": 0,
+    "stdout": "session: false false\none minute: false true\nzero: true true\nminus one: true true\nvery old: true true\nolder than time: true true\nhuge: false false\nlargest: false false\nbad age: false false\nsigned age: false false\nempty age: false false\nepoch: true true\npast: true true\nbad date: false false\nbad after good: false true\nage first: false true\nage last: false true\nzero over future: true true\n1\nsid=secret\n0\n",
+    "stderr": ""
+  },
+  "response_build": {
+    "exit": 0,
+    "stdout": "200: HTTP/1.1 200 OK|Content-Type: text/plain; charset=utf-8|Content-Length: 2|Connection: keep-alive||hi\n204: HTTP/1.1 204 No Content|Connection: keep-alive||\n204 with body: HTTP/1.1 204 No Content|Connection: close||\n304: HTTP/1.1 304 Not Modified|Connection: keep-alive||\n103: HTTP/1.1 103 Early Hints|Connection: keep-alive||\n205: HTTP/1.1 205 Reset Content|Content-Type: text/plain; charset=utf-8|Content-Length: 0|Connection: keep-alive||\ntext/plain; charset=utf-8\ntext/html\ntext/plain; charset=utf-8\nfalse\napplication/json; charset=utf-8\n1\n",
+    "stderr": ""
+  },
+  "form_data": {
+    "exit": 0,
+    "stdout": "true\ntrue\ntrue\ntrue\n12\nfalse\n0\n",
+    "stderr": ""
+  }
+}

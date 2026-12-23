@@ -1,0 +1,26 @@
+// Built responses, RFC 9110 sections 6.4.1, 8.3 and 8.6: a status without
+// content announces neither a length nor a type.
+import http
+import { Headers, responseText, textResponse } from http
+
+fn show(label: string, built: string?) {
+    print("${label}: ${built == null ? "null" : try! built!.replaceAll("\r\n", "|")}")
+}
+
+show("200", responseText(200, "hi"))
+show("204", responseText(204))
+show("204 with body", responseText(204, "ignored", "text/plain", null, false))
+show("304", responseText(304))
+show("103", responseText(103))
+show("205", responseText(205))
+
+print(textResponse("hi").headers.get("Content-Type")!)
+var given = Headers()
+given.add("content-type", "text/html")
+print(textResponse("<p>", 200, given).headers.getAll("Content-Type").join(","))
+var other = Headers()
+other.add("X-Trace", "one")
+print(textResponse("hi", 200, other).headers.get("Content-Type")!)
+print(other.contains("Content-Type"))
+print(http.jsonResponse([1, 2], 200, other).headers.get("Content-Type")!)
+print(len(other.entries()))

@@ -1,0 +1,45 @@
+// Request and response text: framing counts bytes, and an HTTP/1.1 request
+// names its host exactly once (RFC 9112 sections 3.2 and 6).
+import http
+import { parseRequestHead, parseRequestText, parseResponseText, requestText } from http
+
+const request = "POST /submit HTTP/1.1\r\nHost: a.test\r\nX-User: 张三\r\nContent-Length: 5\r\n\r\nhello"
+const parsed = parseRequestText(request)!
+print(parsed.getHeader("X-User")!)
+print(parsed.body)
+print(parsed.head.headerBytes)
+print(parsed.consumedBytes)
+
+const response = "HTTP/1.1 200 OK\r\nX-User: é€😀\r\nTransfer-Encoding: chunked\r\n\r\n3\r\n€\r\n0\r\nX-End: ü\r\n\r\n"
+const answer = parseResponseText(response)!
+print(answer.getHeader("X-User")!)
+print(answer.body)
+print(answer.getTrailer("X-End")!)
+print(answer.consumedBytes)
+
+fn accepted(label: string, head: string) {
+    print("${label}: ${parseRequestHead(head) != null}")
+}
+
+accepted("host", "GET / HTTP/1.1\r\nHost: a.test\r\n\r\n")
+accepted("empty host", "GET / HTTP/1.1\r\nHost:\r\n\r\n")
+accepted("no host", "GET / HTTP/1.1\r\n\r\n")
+accepted("two hosts", "GET / HTTP/1.1\r\nHost: a.test\r\nHost: b.test\r\n\r\n")
+accepted("blank in host", "GET / HTTP/1.1\r\nHost: a.test b.test\r\n\r\n")
+accepted("userinfo in host", "GET / HTTP/1.1\r\nHost: user@a.test\r\n\r\n")
+accepted("path in host", "GET / HTTP/1.1\r\nHost: a.test/x\r\n\r\n")
+accepted("ipv6 host", "GET / HTTP/1.1\r\nHost: [::1]:8080\r\n\r\n")
+accepted("no host in 1.0", "GET / HTTP/1.0\r\n\r\n")
+accepted("control in target", "GET /a\x01b HTTP/1.1\r\nHost: a.test\r\n\r\n")
+accepted("control in header", "GET / HTTP/1.1\r\nHost: a.test\r\nX-A: a\x00b\r\n\r\n")
+accepted("tab in header", "GET / HTTP/1.1\r\nHost: a.test\r\nX-A: a\tb\r\n\r\n")
+
+fn built(label: string, path: string, host: string) {
+    print("${label}: ${requestText("GET", path, null, "", host) != null}")
+}
+
+built("request", "/a?b=c", "a.test:81")
+built("control in path", "/a\x7Fb", "a.test")
+built("tab in path", "/a\tb", "a.test")
+built("tab in authority", "/", "a.test\tb")
+built("userinfo in authority", "/", "u@a.test")

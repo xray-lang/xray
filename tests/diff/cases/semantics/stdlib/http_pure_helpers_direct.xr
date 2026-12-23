@@ -32,7 +32,7 @@ print(json.endsWith("{\"error\":\"no\"}"))
 
 var empty = responseText(204)!
 print(empty.contains("HTTP/1.1 204 No Content\r\n"))
-print(empty.contains("Content-Length: 0\r\n"))
+print(!empty.contains("Content-Length"))
 print(empty.endsWith("\r\n\r\n"))
 
 var custom = responseText(201, "created", "text/custom", withHeader("X-Trace", "abc"), false)!

@@ -28,8 +28,8 @@ GET
 false
 true
 https://b.test/next
-POST
+GET
 true
-false
+true
 false
 true
