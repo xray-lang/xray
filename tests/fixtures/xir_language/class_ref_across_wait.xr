@@ -1,6 +1,13 @@
 // A class variable passed by ref keeps its owner while the task waits. A
 // cancelled wait gives it up behind the cleanups of its scope.
+//
+// The task names the wait it goes to next on a channel, and only the named
+// wait is cancelled. That wait outlasts the test, so a late cancellation
+// still finds the task there.
 import time
+
+const PASS = 1
+const HOLD = 100000
 
 class Holder {
     tx: Sender<i64>
@@ -14,20 +21,27 @@ fn state(rx: Receiver<i64>) -> string {
     }
 }
 fn touch(h: ref Holder) -> i64 { const g = h; h = g; return 1 }
-fn worker(rx: Receiver<i64>, tx: move Sender<i64>, wait: i64) {
+fn worker(rx: Receiver<i64>, tx: move Sender<i64>, next: Sender<i64>, first: i64) {
     defer { print("defer sees", state(rx)) }
-    time.sleep(wait)
+    next.send(0)
+    time.sleep(first)
     var h = Holder(move tx)
     print(touch(ref h))
-    time.sleep(100000)
+    next.send(1)
+    time.sleep(HOLD)
     print("not reached")
 }
-fn run(wait: i64) {
+// Take what the task sends until it goes to the given wait.
+fn reach(wait: i64, next: Receiver<i64>) {
+    while (next.recvOr(wait) != wait) {}
+}
+fn run(wait: i64, first: i64) {
     const (tx, rx) = Channel<i64>(1)
-    var task = go worker(rx, move tx, wait)
-    time.sleep(30)
+    const (told, next) = Channel<i64>(1)
+    var task = go worker(rx, move tx, told, first)
+    reach(wait, next)
     task.cancel()
     print(task.awaitResult().ordinal, state(rx))
 }
-run(1)
-run(100000)
+run(1, PASS)
+run(0, HOLD)
