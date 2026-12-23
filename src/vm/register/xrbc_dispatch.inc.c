@@ -795,6 +795,7 @@ XR_RBC_CASE(TASK_RELEASE) {
     XrtTaskHandle task = xr_rbc_task(XR_RBC_REG(XR_RBC_A()));
     if (!rbc_take_frame_task(stack, XR_RBC_A(), task)) return XR_RBC_INVALID;
     XR_RBC_REG(XR_RBC_A()) = 0;
+    if (XR_RBC_B()) xrt_sched_drop_delivered(stack->scheduler, task);
     rbc_check_task(xrt_sched_release(stack->scheduler, task), XR_RBC_SOURCE());
     if (!stack->scheduler->disposing) xrt_sched_drain_releases(stack->scheduler);
     XR_RBC_NEXT();

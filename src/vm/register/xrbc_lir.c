@@ -1787,7 +1787,7 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     case XR_LIR_TASK_CANCEL:
         return rbc_lir_emit(c, XR_RBC_TASK_CANCEL, c->slots[i->operands[0]], 0, 0, 0);
     case XR_LIR_TASK_RELEASE:
-        return rbc_lir_emit(c, XR_RBC_TASK_RELEASE, c->slots[i->operands[0]], 0, 0, 0);
+        return rbc_lir_emit(c, XR_RBC_TASK_RELEASE, c->slots[i->operands[0]], (uint32_t)i->bits, 0, 0);
     case XR_LIR_TASK_UNWIND_RELEASE:
         return rbc_lir_emit(c, XR_RBC_TASK_UNWIND_RELEASE, c->slots[i->operands[0]], 0, 0, 0);
     case XR_LIR_TASK_TIMEOUT_UNIT:

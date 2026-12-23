@@ -499,6 +499,12 @@ static XrLirStatus hold_emit(Hold *c, XrLirCopyEmitter *emitter, bool hold, uint
     return xr_lir_copy_emit(emitter, op, text ? XR_LIR_STRING : XR_LIR_ARRAY,
         hold ? c->mutated[hold_find(c, value)] : 0, &value, 1, value);
 }
+/* A received owner is held behind the releases that open its block: until
+ * then the finished task still shares what it delivered. */
+static bool hold_receives(const Hold *c, uint32_t block, uint32_t ordinal) {
+    for (uint32_t n = 0; n < ordinal; ++n) if (hold_view(c, block, n).op != XR_LIR_TASK_RELEASE) return false;
+    return hold_view(c, block, ordinal).op != XR_LIR_TASK_RELEASE;
+}
 static XrLirStatus hold_around(void *context, XrLirCopyEmitter *emitter, uint32_t block, uint32_t ordinal, bool after) {
     Hold *c = context;
     size_t at = c->first[block] + ordinal;
@@ -508,7 +514,7 @@ static XrLirStatus hold_around(void *context, XrLirCopyEmitter *emitter, uint32_
         v.operands[0] : c->source[at]);
     if (!after) {
         c->unheld_count = 0;
-        if (!ordinal) {
+        if (hold_receives(c, block, ordinal)) {
             XrLirBlockView entry;
             xr_lir_block_view(c->input, (XrLirBlock){c->input, c->function.id, block}, &entry);
             for (uint32_t p = 0; p < entry.parameter_count; ++p) {

@@ -1144,7 +1144,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_STATE_GROUP_INITIALIZE && v->op != XR_LIR_SLICE_CLEANUP &&
         v->op != XR_LIR_SLICE_FORMAL_CLEANUP && v->op != XR_LIR_MAP_LITERAL_NEW &&
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&
-        v->op != XR_LIR_STRING_HOLD && v->op != XR_LIR_CHANNEL_SELECT && v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_TASK_POLL && v->op != XR_LIR_TASK_TRACK &&
+        v->op != XR_LIR_STRING_HOLD && v->op != XR_LIR_CHANNEL_SELECT && v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_TASK_RELEASE && v->op != XR_LIR_TASK_POLL && v->op != XR_LIR_TASK_TRACK &&
         v->op != XR_LIR_SLEEP && v->op != XR_LIR_TASK_QUERY &&
         v->op != XR_LIR_SCOPE_JOIN && !xr_lir_await_landed(v) && !(v->op == XR_LIR_NULLABLE_UNWRAP && v->bits == XR_LIR_UNWRAP_PRESENT) && v->bits)
         goto invalid;
@@ -1445,7 +1445,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_TASK_RELEASE || v->op == XR_LIR_TASK_UNWIND_RELEASE || v->op == XR_LIR_TASK_CANCEL) {
-        if (v->type != XR_LIR_UNIT || !xr_lir_task_handle(f->values[v->operands[0] - 1].type)) goto invalid;
+        if (v->type != XR_LIR_UNIT || !xr_lir_task_handle(f->values[v->operands[0] - 1].type) ||
+            (v->bits && (v->op != XR_LIR_TASK_RELEASE || v->bits != XR_LIR_RELEASE_DELIVERED))) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_SCOPE_BEGIN) {

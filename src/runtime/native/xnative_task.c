@@ -447,7 +447,8 @@ static void record_clear(XrtScheduler *s,XrtTask *t) {
     else if (t->step.drop_frame) t->step.drop_frame(t->step.frame);
     if (t->held) xrt_channel_held_free(s,t->held);
     task_drop_frame_root(t);
-    if (entered && xrt_task_managed_kind(t->step.result.kind)) xrt_managed_drop(t->step.result.managed);
+    if (entered && xrt_task_managed_kind(t->step.result.kind) && t->step.result.managed)
+        xrt_managed_drop(t->step.result.managed);
     binding_task_clear(s,t);
     XrtTaskCold *cold=task_cold_existing(t);
     if (cold) {
@@ -2273,6 +2274,23 @@ XRAY_API void xrt_native_task_release(XrtTaskHandle id,uint32_t source) {
     XrtManagedStatus status = xrt_sched_release(s,id);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec,status,source);
     if (!s->disposing) xrt_sched_drain_releases(s);
+}
+/* The step that the end of a wait resumed pins the finished task until it
+ * ends, and the runner that finished the task may still do so. Neither reads
+ * the value again. */
+XR_FUNC void xrt_sched_drop_delivered(XrtScheduler *s,XrtTaskHandle id) {
+    if (s->disposing) return;
+    XrtTask *t=task_of(s,id);
+    XRT_PROVEN(t && atomic_load_explicit(&t->state,memory_order_acquire)==TASK_DONE,
+        "a delivered value comes from a finished task");
+    if (!t->entered || !xrt_task_managed_kind(t->step.result.kind)) return;
+    XrtManagedHeader *value=t->step.result.managed;
+    t->step.result.managed=NULL;
+    if (value) xrt_managed_drop(value);
+}
+XRAY_API void xrt_native_task_release_delivered(XrtTaskHandle id,uint32_t source) {
+    xrt_sched_drop_delivered(xrt_execution_tasks(),id);
+    xrt_native_task_release(id,source);
 }
 XRAY_API void xrt_native_task_unwind_release(XrtTaskHandle id,uint32_t source) {
     check_status(xrt_sched_unwind_release(xrt_execution_tasks(),id),source);

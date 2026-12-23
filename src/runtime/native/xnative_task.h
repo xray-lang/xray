@@ -487,6 +487,9 @@ XR_FUNC XrtManagedStatus xrt_sched_task_timeout(XrtScheduler *, XrtTaskHandle in
     int64_t milliseconds, uint32_t source, XrtTaskHandle *empty);
 XR_FUNC XrtManagedStatus xrt_sched_retain(XrtScheduler *, XrtTaskHandle);
 XR_FUNC XrtManagedStatus xrt_sched_release(XrtScheduler *, XrtTaskHandle);
+/* Drops the value a finished task delivered to the only wait that can name
+ * it, before that wait releases its handle. */
+XR_FUNC void xrt_sched_drop_delivered(XrtScheduler *, XrtTaskHandle);
 XR_FUNC XrtManagedStatus xrt_sched_unwind_release(XrtScheduler *, XrtTaskHandle);
 /* A lease lets a runtime value keep task handles that it may outlive the
  * scheduler with: released while the scheduler lives, forgotten after. */

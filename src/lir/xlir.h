@@ -213,6 +213,9 @@ enum {
  * throw, is taken when the group itself had cancelled the member its body
  * waited for: that cancellation ends here and the group's error leaves. */
 enum { XR_LIR_AWAIT_CONSUME = 1, XR_LIR_AWAIT_LANDED = 2, XR_LIR_AWAIT_ABANDON = 4, XR_LIR_AWAIT_CANCELLED = 8 };
+/* TASK_RELEASE bits: only the wait that has just ended ever named the
+ * handle, so the delivered value goes with it and its receiver owns it alone. */
+enum { XR_LIR_RELEASE_DELIVERED = 1 };
 /* NULLABLE_UNWRAP bits: the producer proves the value present, so the
  * unwrap is no failure point; the backends still check it. */
 enum { XR_LIR_UNWRAP_PRESENT = 1 };

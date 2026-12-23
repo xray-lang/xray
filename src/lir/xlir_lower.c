@@ -5718,13 +5718,19 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
 static bool lower_managed_copy(LowerFunction *, uint32_t, XrLirValue, XrLirValue *);
 #include "xlir_lower_string.inc.c"
 #include "xlir_lower_view.inc.c"
-static bool lower_release_task_definition(LowerFunction *f, uint32_t b, uint32_t definition) {
+static bool lower_release_task_definition(LowerFunction *f, uint32_t b, uint32_t definition, bool awaited) {
     if (!definition) return true;
     uint32_t owner = f->source->parameter_count + definition - 1;
     XrLirValue value = {0};
     if (!lower_value(f, owner, &value)) return false;
+    /* A handle that came from its own spawn and ends with its await had no
+     * other name; one read out of an array has. */
+    const XrXirInstruction *made = &f->source->instructions[definition - 1];
+    const XrXirTypes *types = f->owner->source->types;
+    bool delivered = awaited && xr_xir_op_is_spawn(made->op) &&
+        xr_xir_type_is_owned(types, xr_xir_task_element(types, made->type));
     XrLirInstruction release = {.op=XR_LIR_TASK_RELEASE, .type=XR_LIR_UNIT, .operands=&value,
-        .operand_count=1, .source=lower_source(f->owner)};
+        .operand_count=1, .bits=delivered ? XR_LIR_RELEASE_DELIVERED : 0, .source=lower_source(f->owner)};
     return lower_build(f->owner, xr_lir_emit_effect(f->owner->module, f->blocks[b], &release));
 }
 
@@ -5813,7 +5819,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             f->values[p] = retained;
         }
     }
-    if (f->array_task_resume && !lower_release_task_definition(f, b, f->array_task_resume[b])) return false;
+    if (f->array_task_resume && !lower_release_task_definition(f, b, f->array_task_resume[b], true)) return false;
     uint32_t position = f->phis[b] + (lower_invoke_parameter(f,b) != XR_LIR_TYPE_INVALID);
     if (f->cell_count)
         memset(f->current, 0, (size_t) f->cell_count * sizeof(*f->current));
@@ -5918,7 +5924,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
         /* A Thread read retires its Array-read owner itself, after the read. */
         if (!handled && !lower_thread_instruction(f, b, i, &handled)) return false;
         if (f->array_task_release && op->op != XR_XIR_THREAD_JOIN && op->op != XR_XIR_THREAD_DONE &&
-            !lower_release_task_definition(f, b, f->array_task_release[i])) return false;
+            !lower_release_task_definition(f, b, f->array_task_release[i], false)) return false;
         if (!handled && lower_binding_storage(f, op)) {
             XrLirValue arguments[2] = {{0}};
             bool create = lower_cell_new(op->op), read = lower_cell_read(op->op);
@@ -6034,7 +6040,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
              * edge can retire the handle of a proven discard. */
             if (f->task_lifetimes && f->task_lifetimes[i] == LOWER_TASK_DISCARDED &&
                 ((lower_can_cancel(f) && !lower_fail_runtime(f, b)) ||
-                    !lower_release_task_definition(f, b, i + 1))) return false;
+                    !lower_release_task_definition(f, b, i + 1, false))) return false;
             if (f->task_lifetimes && f->task_lifetimes[i] >= LOWER_TASK_FIRST_SLOT) {
                 XrLirInstruction track = {.op=XR_LIR_TASK_TRACK,.type=XR_LIR_UNIT,
                     .source=lower_source(c),.bits=f->task_lifetimes[i] - LOWER_TASK_FIRST_SLOT,
@@ -6728,8 +6734,13 @@ static bool lower_task_lifetimes(LowerFunction *f) {
                 if (!lower_array_task_owner(f, &body->instructions[def])) continue;
                 f->array_task_release[i] = def + 1;
             } else {
-                if (!lower_array_task_owner(f, &body->instructions[def]) || incoming[op->targets[0]] != 1) continue;
-                f->array_task_resume[op->targets[0]] = def + 1;
+                /* The handle of `await go f()` has no other name either. Its
+                 * landings are the only ways on, and each of them ends it. */
+                bool spawned = status == XR_XIR_OK && xr_xir_op_is_spawn(body->instructions[def].op);
+                uint32_t edges = lower_edge_count(f->owner, body, op);
+                if (incoming[op->targets[0]] != 1 || (spawned ? edges > 1 && incoming[op->targets[1]] != 1 :
+                    !lower_array_task_owner(f, &body->instructions[def]))) continue;
+                for (uint32_t e = 0; e < (spawned ? edges : 1u); ++e) f->array_task_resume[op->targets[e]] = def + 1;
             }
             f->task_lifetimes[def] = LOWER_TASK_TEMPORARY;
         }

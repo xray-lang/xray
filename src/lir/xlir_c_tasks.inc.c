@@ -2605,8 +2605,8 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_TASK_RELEASE || v->op == XR_LIR_TASK_UNWIND_RELEASE) {
         if (c->task_live && c->task_live[arg].spilled)
             c_format(c, "    if (frame) frame->v%" PRIu32 " = 0;\n", arg);
-        c_format(c, "    %s(v%" PRIu32 ", %" PRIu32 ");\n", v->op == XR_LIR_TASK_RELEASE ?
-            "xrt_native_task_release" : "xrt_native_task_unwind_release", arg, site);
+        c_format(c, "    xrt_native_task_%s(v%" PRIu32 ", %" PRIu32 ");\n", v->op != XR_LIR_TASK_RELEASE ?
+            "unwind_release" : v->bits ? "release_delivered" : "release", arg, site);
         return;
     }
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
