@@ -1,0 +1,18 @@
+class Box {
+    v: i64
+
+    init(v: i64) {
+        this.v = v
+    }
+}
+
+fn take(b: move Box) -> i64 {
+    return b.v
+}
+
+fn work() -> i64 {
+    const b = Box(3)
+    return take(move b)
+}
+
+print(work())

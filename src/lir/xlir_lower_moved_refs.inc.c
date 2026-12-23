@@ -127,7 +127,7 @@ static void lower_moved_ref_promotions(LowerFunction *f) {
         for (uint32_t a = 0; a < op->args[1]; ++a) {
             uint32_t value = source->operands[op->args[0] + a];
             const XrXirInstruction *binding = lower_place_definition(source, value);
-            if (binding && binding->op == XR_XIR_CELL_NEW && lower_moved_ref(f->owner, binding->type) == XR_LIR_ARRAY)
+            if (binding && lower_cell_new(binding->op) && lower_moved_ref(f->owner, binding->type) == XR_LIR_ARRAY)
                 f->promoted_arrays[value] = lower_module_cell(f->owner, f->owner->function, value) == UINT32_MAX;
         }
     }

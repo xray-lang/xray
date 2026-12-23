@@ -1,0 +1,10 @@
+fn take(m: move Map<string, i64>) -> i64 {
+    return len(m)
+}
+
+fn work() -> i64 {
+    var m: Map<string, i64> = { "a": 1 }
+    return take(move m)
+}
+
+print(work())

@@ -36,8 +36,6 @@ static bool lower_array_place_consumer(XrXirOp op, uint32_t a) {
         op == XR_XIR_HASH_KEYS || op == XR_XIR_HASH_VALUES);
 }
 
-static bool lower_array_take_call(const Lower *c, uint32_t instruction, uint32_t argument);
-
 static bool lower_array_flow_inventory(LowerFunction *f) {
     Lower *c = f->owner;
     const XrXirFunction *source = f->source;
@@ -47,11 +45,7 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
     for (uint32_t i = 0; !needed && i < source->instruction_count; ++i) {
         XrXirType type = lower_error_operand(c, source, source->parameter_count + i);
         XrXirType element = xr_xir_cell_element(c->source->types, type);
-        XrXirOp op = source->instructions[i].op;
-        needed = element == XR_XIR_STRING ||
-            (op == XR_XIR_CELL_TAKE && xr_xir_type_is_class(c->source->types, type)) ||
-            (op == XR_XIR_CELL_NEW_TAKE && xr_xir_type_is_class(c->source->types, element)) ||
-            (source->block_count > 1 && (lower_managed_type(c, lower_type(c, type)) ||
+        needed = element == XR_XIR_STRING || (source->block_count > 1 && (lower_managed_type(c, lower_type(c, type)) ||
             lower_managed_type(c, lower_type(c, element)))) ||
             xr_xir_type_is_callable(c->source->types, element);
     }
@@ -64,27 +58,21 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
         return false;
     for (uint32_t v = 0; v < f->value_count; ++v)
         f->array_values[v] = f->array_places[v] = f->value_blocks[v] = UINT32_MAX;
-    uint32_t unpaired_takes = 0;
     for (uint32_t b = 0; b < source->block_count; ++b) if (f->reachable[b]) {
         const XrXirBlock *block = &source->blocks[b];
         for (uint32_t i = block->first; i < block->first + block->count; ++i) {
             uint32_t value = source->parameter_count + i;
             const XrXirInstruction *op = &source->instructions[i];
             f->value_blocks[value] = b;
-            if (op->op == XR_XIR_CELL_TAKE) ++unpaired_takes;
-            if (op->op != XR_XIR_CELL_NEW && op->op != XR_XIR_CELL_NEW_TAKE) continue;
+            if (!lower_cell_new(op->op)) continue;
             XrXirType payload = xr_xir_cell_element(c->source->types, op->type);
-            bool promotable = op->op == XR_XIR_CELL_NEW_TAKE ? lower_local_array_move_type(c, payload) :
-                lower_type(c, op->type) == XR_LIR_ARRAY_CELL ||
+            bool promotable = lower_type(c, op->type) == XR_LIR_ARRAY_CELL ||
                 lower_type(c, op->type) == XR_LIR_MAP_STRING_I64_CELL || lower_string_map_type(c, payload) ||
                 xr_xir_type_is_callable(c->source->types, payload) || payload == XR_XIR_STRING;
-            f->promoted_arrays[value] = (promotable || xr_xir_type_is_class(c->source->types, payload)) &&
-                lower_module_cell(c, c->function, value) == UINT32_MAX;
+            f->promoted_arrays[value] = promotable && lower_module_cell(c, c->function, value) == UINT32_MAX;
         }
     }
     lower_moved_ref_promotions(f);
-    uint8_t *paired_takes = unpaired_takes ? lower_alloc(c, f->value_count, 1) : NULL;
-    if (unpaired_takes && !paired_takes) return false;
     /* Only identity-free uses may remove a Cell. An ordinary call or a Cell
      * alias keeps the original binding for its synchronous borrower. */
     for (uint32_t b = 0; b < source->block_count; ++b) if (f->reachable[b]) {
@@ -98,56 +86,19 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
                 if (f->promoted_arrays[value] && !lower_moved_ref_argument(c, source, op, value)) {
                     XrXirType payload = xr_xir_cell_element(c->source->types, xr_xir_operand_type(source, value));
                     bool callable = xr_xir_type_is_callable(c->source->types, payload);
-                    bool place = op->op == XR_XIR_CELL_PLACE && !xr_xir_type_is_class(c->source->types, payload);
-                    if (a || (op->op != XR_XIR_CELL_READ && op->op != XR_XIR_CELL_TAKE &&
-                        (callable || (op->op != XR_XIR_CELL_WRITE && op->op != XR_XIR_CELL_STRING_APPEND && !place))))
+                    if (a || (!lower_cell_read(op->op) && (callable || (!lower_cell_write(op->op) &&
+                        op->op != XR_XIR_CELL_STRING_APPEND && op->op != XR_XIR_CELL_PLACE))))
                         f->promoted_arrays[value] = 0;
                 }
                 if (value < source->parameter_count) continue;
                 const XrXirInstruction *definition = &source->instructions[value - source->parameter_count];
-                /* Each take forwards exactly one owner in its defining block. */
-                if (definition->op == XR_XIR_CELL_TAKE) {
-                    bool class_take = xr_xir_type_is_class(c->source->types, definition->type);
-                    bool owner_use = op->op == XR_XIR_CELL_NEW_TAKE && !a;
-                    if (class_take) owner_use |= (op->op == XR_XIR_CLASS_METHOD_REF && !a) ||
-                        op->op == XR_XIR_RETURN || op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE ||
-                        lower_net_launch_move(c, op, a, definition);
-                    else owner_use |= lower_array_take_call(c, i, a);
-                    if (!paired_takes || f->value_blocks[value] != b ||
-                        !owner_use || paired_takes[value]) {
-                        xr_free(paired_takes);
-                        c->block = b;
-                        c->instruction = i;
-                        return lower_unsupported(c, class_take ? "Class move without one local ownership use" :
-                            "Array move without one local Cell initializer or consuming Array call");
-                    }
-                    paired_takes[value] = 1;
-                    --unpaired_takes;
-                }
                 if (definition->op == XR_XIR_CELL_PLACE && !lower_array_place_consumer(op->op, a))
                     f->promoted_arrays[definition->args[0]] = 0;
             }
         }
     }
-    if (unpaired_takes) {
-        bool class_take = false;
-        for (uint32_t i = 0; i < source->instruction_count; ++i) {
-            uint32_t value = source->parameter_count + i;
-            if (source->instructions[i].op != XR_XIR_CELL_TAKE ||
-                f->value_blocks[value] == UINT32_MAX || paired_takes[value]) continue;
-            c->block = f->value_blocks[value];
-            c->instruction = i;
-            class_take = xr_xir_type_is_class(c->source->types, source->instructions[i].type);
-            break;
-        }
-        xr_free(paired_takes);
-        return lower_unsupported(c, class_take ? "Class move without one local ownership use" :
-            "Array move without one local Cell initializer or consuming Array call");
-    }
-    xr_free(paired_takes);
     return true;
 }
-
 /* ERROR_NARROW of an exact enum and ERROR_ERASE lower to their operand's own
  * LIR value, so an alias shares its root's state instead of carrying the owner
  * a second time. Narrowing an error union projects a member: a value of its own. */

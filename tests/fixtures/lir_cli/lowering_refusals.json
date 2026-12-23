@@ -64,29 +64,9 @@
     "entry": "{work}/program.xr",
     "origin": "entry"
   },
-  "test_lir_cli_array_native/reject_array_move_discard": {
-    "diagnostic": ":3:5: Array move without one local Cell initializer or consuming Array call is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/array_lower/reject_array_move_discard.xr",
-    "origin": "entry"
-  },
   "test_lir_cli_array_native/reject_array_move_observed_source": {
-    "diagnostic": ":8:9: Array move requires a local Cell without observed identity is not supported by LIR lowering yet",
+    "diagnostic": ":8:9: move out of a binding with physical storage is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_array_move_observed_source.xr",
-    "origin": "entry"
-  },
-  "test_lir_cli_array_native/reject_array_move_observed_target": {
-    "diagnostic": ":7:9: Array move requires a local Cell without observed identity is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/array_lower/reject_array_move_observed_target.xr",
-    "origin": "entry"
-  },
-  "test_lir_cli_array_native/reject_array_move_return": {
-    "diagnostic": ":3:5: Array move without one local Cell initializer or consuming Array call is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/array_lower/reject_array_move_return.xr",
-    "origin": "entry"
-  },
-  "test_lir_cli_array_native/reject_array_move_suspending_call": {
-    "diagnostic": ":13:5: Array move without one local Cell initializer or consuming Array call is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/array_lower/reject_array_move_suspending_call.xr",
     "origin": "entry"
   },
   "test_lir_cli_array_native/reject_class_i64_ref_call_nested": {

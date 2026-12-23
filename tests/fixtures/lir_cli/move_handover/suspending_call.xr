@@ -2,9 +2,9 @@ fn pause() {
     Task.yieldNow()
 }
 
-fn takeBytes(data: move Array<u8>) -> u8 {
+fn takeBytes(data: move Array<u8>) -> i64 {
     pause()
-    return data[1]
+    return data[1] as i64
 }
 
 fn run() {

@@ -1,0 +1,10 @@
+fn take(xs: move Array<i64>) -> i64 {
+    return len(xs)
+}
+
+fn work() -> i64 {
+    const xs = [1, 2]
+    return take(move xs)
+}
+
+print(work())

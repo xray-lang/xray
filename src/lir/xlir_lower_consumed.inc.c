@@ -49,13 +49,6 @@ static bool lower_direct_call(const Lower *c, uint32_t function, uint32_t instru
         !lower_core_assertion(c, (uint32_t)op->immediate);
 }
 
-static bool lower_array_take_call(const Lower *c, uint32_t instruction, uint32_t argument) {
-    if (!lower_direct_call(c, c->function, instruction)) return false;
-    uint32_t callee = (uint32_t)c->source->functions[c->function].instructions[instruction].immediate;
-    return c->consuming[callee].id && argument < c->source->functions[callee].parameter_count &&
-        c->consumed[callee][argument] == LOWER_FORMAL_ARRAY_MOVE;
-}
-
 /* A formal is consumed when some use takes an owner from it: a binding
  * initializer, an assignment, a return, a merge, or a consumed argument of
  * another twin. The last rule is closed by fixpoint over the call graph. */
@@ -94,7 +87,7 @@ static bool lower_consumed_inventory(Lower *c) {
             bool eligible = true;
             for (uint32_t i = 0; i < body->consume_parameter_count && eligible; ++i) {
                 uint32_t p = body->consume_parameters[i];
-                eligible = lower_local_array_move_type(c, body->parameters[p]) && lower_consumable_formal(c, f, p);
+                eligible = lower_type(c, body->parameters[p]) == XR_LIR_ARRAY && lower_consumable_formal(c, f, p);
             }
             if (!eligible) continue;
             c->consumed[f] = lower_alloc(c, body->parameter_count, 1);
@@ -179,6 +172,25 @@ static bool lower_declare_consuming(Lower *c, uint32_t index) {
     return good;
 }
 
+static bool lower_owner_take(XrXirOp op) {
+    return op == XR_XIR_VALUE_TAKE || op == XR_XIR_CELL_TAKE;
+}
+
+/* VALUE leaves its binding, and the owner goes with it. Renaming emits
+ * nothing: whoever would have released the binding now releases the result,
+ * on every edge it reaches. Only a formal that the caller still owns has no
+ * owner of its own to give away. */
+static bool lower_taken_owner(LowerFunction *f, uint32_t b, uint32_t value, XrLirValue *owner) {
+    Lower *c = f->owner;
+    XrLirValue source = {0};
+    if (!lower_value(f, value, &source)) return false;
+    *owner = source;
+    if (value >= f->source->parameter_count || lower_array_formal_adopted(f, value) ||
+        lower_formal_copied(c, f->source->parameters[value]) ||
+        !lower_managed_type(c, lower_type(c, f->source->parameters[value]))) return true;
+    return lower_managed_copy(f, b, source, owner) && lower_fail_runtime_forward(f, b, owner, 1);
+}
+
 /* Select the twin and supply one owner for each consumed formal. */
 static bool lower_consuming_call(LowerFunction *f, uint32_t b, const XrXirInstruction *call,
     XrLirValue *arguments, XrLirFunction *selected) {
@@ -192,7 +204,7 @@ static bool lower_consuming_call(LowerFunction *f, uint32_t b, const XrXirInstru
         if (mode == LOWER_FORMAL_ARRAY_MOVE) {
             uint32_t argument = lower_operand_at(f->source, call, p);
             if (argument >= f->source->parameter_count &&
-                f->source->instructions[argument - f->source->parameter_count].op == XR_XIR_CELL_TAKE) continue;
+                lower_owner_take(f->source->instructions[argument - f->source->parameter_count].op)) continue;
         }
         XrLirValue copy = {0};
         if (!lower_managed_copy(f, b, arguments[p], &copy)) return false;

@@ -1,0 +1,10 @@
+fn take(s: move string) -> i64 {
+    return len(s)
+}
+
+fn work(n: i64) -> i64 {
+    var s = "ab" + n.toString()
+    return take(move s)
+}
+
+print(work(7))

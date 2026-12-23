@@ -1,0 +1,15 @@
+fn take(xs: move Array<i64>) -> i64 {
+    return len(xs)
+}
+
+fn joined(give: bool) -> i64 {
+    const xs = [1, 2]
+    var n = 0
+    if (give) {
+        n = take(move xs)
+    }
+    return n
+}
+
+print(joined(true))
+print(joined(false))

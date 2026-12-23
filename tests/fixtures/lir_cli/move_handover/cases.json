@@ -1,7 +1,37 @@
 {
+  "class": {
+    "exit": 0,
+    "stdout": "3\n",
+    "stderr": ""
+  },
+  "const_array": {
+    "exit": 0,
+    "stdout": "2\n",
+    "stderr": ""
+  },
+  "const_array_one_branch": {
+    "exit": 0,
+    "stdout": "2\n0\n",
+    "stderr": ""
+  },
   "one_branch": {
     "exit": 0,
     "stdout": "2\n2\n2\n0\n",
+    "stderr": ""
+  },
+  "ref_class_array": {
+    "exit": 0,
+    "stdout": "1\n",
+    "stderr": ""
+  },
+  "sender_shared_with_task": {
+    "exit": 0,
+    "stdout": "7\n",
+    "stderr": ""
+  },
+  "suspending_call": {
+    "exit": 0,
+    "stdout": "17\n",
     "stderr": ""
   },
   "var_array": {
@@ -14,19 +44,19 @@
     "stdout": "3\n",
     "stderr": ""
   },
-  "var_string_array": {
-    "exit": 0,
-    "stdout": "2\n",
-    "stderr": ""
-  },
-  "ref_class_array": {
+  "var_map": {
     "exit": 0,
     "stdout": "1\n",
     "stderr": ""
   },
-  "sender_shared_with_task": {
+  "var_string": {
     "exit": 0,
-    "stdout": "7\n",
+    "stdout": "3\n",
+    "stderr": ""
+  },
+  "var_string_array": {
+    "exit": 0,
+    "stdout": "2\n",
     "stderr": ""
   }
 }
