@@ -1,0 +1,18 @@
+// A float in a JSON document has the text that string() gives it, at every
+// depth and through every way to encode it, and reads back as a float.
+@derive(JSON)
+struct Reading {
+    value: f64
+    more: Array<f64>
+}
+
+const values: Array<f64> = [10.0, 120.0, -7.0, 0.0, -0.0, 0.1, 1e15, 1e16, 1e21, 0.0001, 0.00001, 5e-324, 1.7976931348623157e308]
+print(try! JSON.stringify(values))
+for (value in values) {
+    const text = try! JSON.stringify(value)
+    const back = try! JSON.parseValue(text)
+    print(text, text == string(value), JSON.isFloat(back), (try! JSON.stringify(back)) == text)
+}
+print(try! JSON.stringify(Reading{ value: 10.0, more: [1e2, 2.5] }))
+print(try! JSON.stringify({ "a": 30.0, "b": 3 }))
+print(try! JSON.stringify(try! JSON.parseValue("[1e1, 1E+2, 12e-1, 100, 1e16]")))

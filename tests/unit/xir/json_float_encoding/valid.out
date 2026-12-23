@@ -1,8 +1,20 @@
-1e15
-1.0
--0.0
-true
-true
-true
-true
-1000000000000000.0
+10.0 true
+120.0 true
+1000000000000000.0 true
+9999999999999998.0 true
+1e+16 true
+123456789.125 true
+0.0001 true
+0.00012 true
+1e-5 true
+1.5e-7 true
+0.1 true
+1.0 true
+0.0 true
+-0.0 true
+-10.0 true
+1250000000.0 true
+5e-324 true
+2.2250738585072014e-308 true
+1.7976931348623157e+308 true
+-1e+300 true

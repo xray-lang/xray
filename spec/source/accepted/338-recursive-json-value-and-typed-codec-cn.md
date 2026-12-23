@@ -67,7 +67,7 @@
 
 `JSON.parseValue` 和 `JSON.parseObject` 均声明 `throws(JSON.ParseError)`。每层对象在当前对象范围内按解码后的成员名判重，重复时抛 `DuplicateField`。整数词形进入 `i64`，含小数点或指数的词形进入 `f64`，超出对应类别范围时抛 `OutOfRange`。坏文法抛 `InvalidSyntax`，`JSON.parseObject` 接到可解码的非对象根时抛 `TypeMismatch`。`JSON.isValid` 只检查文法。
 
-公开 `JSON.stringify<T: JSON.Encodable>(value, indent?)` 声明 `throws(JSON.EncodeError)`。任意层的 NaN、正无穷或负无穷均使整次调用抛出 `JSON.EncodeError.NonFiniteNumber`，编码结果在完整成功后才返回。JSON 空值编码为 `null`。有限 `f64` 在可按位回读并保留浮点种类与零符号的合法表示中，选择最短的完整词形，长度计入符号、小数点和完整指数。示例包括 `1e15`、`1.0`、`0.0` 和 `-0.0`，整数 `1` 编码为 `1`。
+公开 `JSON.stringify<T: JSON.Encodable>(value, indent?)` 声明 `throws(JSON.EncodeError)`。任意层的 NaN、正无穷或负无穷均使整次调用抛出 `JSON.EncodeError.NonFiniteNumber`，编码结果在完整成功后才返回。JSON 空值编码为 `null`。有限 `f64` 的文本与 `string(value)` 相同：用最少的有效数字，按位回读得到原值，并保留浮点种类与零符号。十进制指数在 `[-4, 16)` 内时用定点写法，整数值以 `.0` 结尾，其余用指数写法。示例包括 `10.0`、`1000000000000000.0`、`1e+16`、`1e-5`、`0.0` 和 `-0.0`，整数 `1` 编码为 `1`。
 
 下列是静态旧行为线索，不是本任务已选的新规则，也不是动态验证结论；只就冲突／空缺补齐最小决定，不能重问第 2 节。
 
