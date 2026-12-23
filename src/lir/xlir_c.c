@@ -2590,12 +2590,19 @@ static void c_direct_error_edge(LirC *c, const XrLirInstructionView *v, const ch
     c_text(c, "    if (");
     if (dispatch) c_format(c, "%s->status != XRT_STATUS_OK || ", c_exec(c));
     c_format(c, "(%s.kind == XRT_TASK_ERROR && !%s.failure)) {\n", result, result);
-    /* A failed step produced no error value. */
+    /* A failed step produced no error value. The handler tests the status
+     * before it reads one, but MSVC refuses a local that only some paths set. */
     if (dispatch) c_format(c, "      if (%s->status == XRT_STATUS_OK) {\n", c_exec(c));
     c_format(c, "      if (!%s.ready)", slot);
     c_managed_leave(c, "XRT_MANAGED_ARGUMENT", site);
-    c_step_staged_take(c, failed.parameters[0], slot, site);
-    if (dispatch) c_text(c, "      }\n");
+    const uint32_t error = failed.parameters[0];
+    c_step_staged_take(c, error, slot, site);
+    if (dispatch) {
+        c_text(c, "      }");
+        if (!c_step_owning_row(c, error))
+            c_format(c, " else memset(&v%" PRIu32 ", 0, sizeof(v%" PRIu32 "));", error, error);
+        c_text(c, "\n");
+    }
     c_edge(c, &v->edges[1], 2, site, 1);
     c_text(c, "    }\n");
 }
