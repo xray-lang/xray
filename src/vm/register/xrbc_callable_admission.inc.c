@@ -48,7 +48,8 @@ static bool rbc_callable_signature_home_type(const XrtValueImage *image, uint32_
         (image && image->types && type && type <= image->type_count &&
             (xrt_value_image_json_scalar_map_shape(image,type-1) ||
              rbc_callable_payloadless_sum_signature(&image->types[type - 1]) ||
-             image->types[type - 1].kind == XRT_VALUE_ATOMIC_I64 ||
+             xrt_value_kind_is_atomic(image->types[type - 1].kind) ||
+             xrt_value_kind_is_channel_endpoint(image->types[type - 1].kind) ||
              xrt_value_image_json_scalar_shape(image, type - 1)));
 }
 
