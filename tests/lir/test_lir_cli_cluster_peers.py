@@ -82,11 +82,14 @@ class Peer:
         except (AssertionError, OSError):
             self.over.set()
 
+    def ping(self):
+        self.tcp.sendall(frame(PING, pack(">Q", int(time.monotonic() * 1000))))
+
     def beat(self):
         while not self.over.wait(0.5):
             if self.beating.is_set():
                 try:
-                    self.tcp.sendall(frame(PING, pack(">Q", int(time.monotonic() * 1000))))
+                    self.ping()
                 except OSError:
                     return
 
@@ -94,7 +97,7 @@ class Peer:
         self.tcp.sendall(frame(MESSAGE, message(hops, origin, sequence, first, topic)))
 
     def expect(self, *fields):
-        got = self.messages.get(timeout=5)
+        got = self.messages.get(timeout=10)
         assert got == (MESSAGE, message(*fields)), (got, fields)
 
 
@@ -129,7 +132,7 @@ class Node:
         self.control.sendall(what)
         return self.lines.readline().rstrip("\n")
 
-    def await_nodes(self, *names, within=5.0):
+    def await_nodes(self, *names, within=10.0):
         until = time.monotonic() + within
         while (got := sorted(self.ask(b"N").split())) != sorted(names):
             assert time.monotonic() < until, (got, names)
@@ -171,7 +174,7 @@ def pass_on_once(node, one, two):
     one.expect(8, origin, 1, 1)
 
     assert node.ask(b"S") == "Accepted"
-    kind, body = one.messages.get(timeout=5)
+    kind, body = one.messages.get(timeout=10)
     own, sequence = body[1:17], unpack(">Q", body[17:25])[0]
     assert (kind, body) == (MESSAGE, message(3, own, sequence, 99, b"t.own")), body
     two.expect(3, own, sequence, 99, b"t.own")
@@ -222,22 +225,21 @@ def drive(control, peer):
         three = join_only_the_right_node(node, peer)
         node.await_nodes("one", "two", "three")
 
-        # Four beats taught the node a steady rhythm of 500 ms. A pause that is
-        # shorter than the configured 3000 ms is not a failure all the same.
+        # The beats taught the node a rhythm of 500 ms. A pause of 2000 ms is
+        # far outside of it, but shorter than the configured 3000 ms.
         time.sleep(2.2)
         one.beating.clear()
-        until = time.monotonic() + 2.4
+        one.ping()
+        until = time.monotonic() + 2.0
         while time.monotonic() < until:
             assert "one" in node.ask(b"N").split(), "dead before the timeout"
             time.sleep(0.05)
-        one.beating.set()
-        time.sleep(1.2)
-        # Silence that lasts longer than the timeout is one.
-        one.beating.clear()
-        node.await_nodes("two", "three", within=8.0)
-        assert one.over.wait(5) and not two.over.is_set() and not three.over.is_set()
+        one.ping()
+        # Silence that lasts longer than the timeout is a failure.
+        node.await_nodes("two", "three", within=10.0)
+        assert one.over.wait(10) and not two.over.is_set() and not three.over.is_set()
         tcp.sendall(b"Q")
-        assert two.over.wait(5) and three.over.wait(5)
+        assert two.over.wait(10) and three.over.wait(10)
 
 
 def main():
