@@ -73,6 +73,8 @@ INCLUDE_RULES: tuple[IncludeRule, ...] = (
                 "analyzer/ includes codegen/:", "analyzer/ does not include codegen/"),
     IncludeRule("R7: codegen/ -> format/", "frontend/codegen", r".*format/",
                 "codegen/ includes format/:", "codegen/ does not include format/"),
+    IncludeRule("R11: hir/ -> xir/", "hir", r"(.*/)?(xxir\w*|xir/.*)\.",
+                "hir/ includes a header of XIR:", "hir/ does not include XIR"),
 )
 
 AST_FIELD = re.compile(r"^[^/]*\bcompile_type(_legacy)?\s*[;,\[]")

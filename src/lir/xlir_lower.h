@@ -13,7 +13,7 @@
 #ifndef XLIR_LOWER_H
 #define XLIR_LOWER_H
 #include "xlir.h"
-#include "xir/xxir_declarations.h"
+#include "types/xty_declarations.h"
 #include "shared/xr_overflow_checks.h"
 
 typedef struct XrXirArtifact XrXirArtifact;

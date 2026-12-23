@@ -12,7 +12,7 @@
 #include "xxir_defaults_internal.h"
 #include "xxir_metadata_domain_internal.h"
 #include "../types/xcompile_memory.h"
-#include "xxir_declarations.h"
+#include "../types/xty_declarations.h"
 #include "../types/xty_constraints.h"
 #include "../types/xty_pool.h"
 #include "../types/xty_nominal.h"

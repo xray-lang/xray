@@ -5,15 +5,14 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_declarations.h - Module identities, literal bytes and instance slot types
+ * xty_declarations.h - Module identities, literal bytes and instance slot types
  *
  * KEY CONCEPT:
  *   Compiler stages and sealed programs share one declaration schema.
  */
-#ifndef XXIR_DECLARATIONS_H
-#define XXIR_DECLARATIONS_H
-#include "xxir_value.h"
-#include "../types/xty_node.h"
+#ifndef XTY_DECLARATIONS_H
+#define XTY_DECLARATIONS_H
+#include "xty_interface.h"
 
 typedef enum XrXirConstantKeyKind { XR_XIR_KEY_DYNAMIC,XR_XIR_KEY_SCALAR,XR_XIR_KEY_STRING,XR_XIR_KEY_ENUM } XrXirConstantKeyKind;
 /* Eligibility comes from checked syntax, independently of optimizer folding.
@@ -54,7 +53,20 @@ typedef enum XrXirTestRole {
     XR_XIR_TEST_ROLE_BEFORE_ALL, XR_XIR_TEST_ROLE_AFTER_ALL,
     XR_XIR_TEST_ROLE_BEFORE_EACH, XR_XIR_TEST_ROLE_AFTER_EACH
 } XrXirTestRole;
-typedef struct XrXirImplementationTable XrXirImplementationTable;
+typedef struct XrXirImplementationBinding {
+    XrXirInterfaceApplication requirement;
+    uint32_t member, function;
+} XrXirImplementationBinding;
+typedef struct XrXirImplementation {
+    uint32_t nominal_declaration;
+    XrXirInterfaceApplication interface;
+    const XrXirImplementationBinding *bindings;
+    uint32_t binding_count;
+} XrXirImplementation;
+typedef struct XrXirImplementationTable {
+    const XrXirImplementation *records;
+    uint32_t count;
+} XrXirImplementationTable;
 
 typedef struct XrXirFunctionIdentity {
     uint32_t module, exported, nominal_owner, member_access;
@@ -158,6 +170,9 @@ typedef struct XrXirDeclarations {
     XrXirTypeBindings type_bindings[XR_XIR_BIND_FAMILIES];
 } XrXirDeclarations;
 
+/* The caller proves both rows in range. A module imports itself. */
+XR_FUNC bool xr_xir_module_imports(const XrXirDeclarations *declarations, uint32_t from, uint32_t target);
+XR_FUNC bool xr_xir_module_same_scope(const XrXirDeclarations *declarations, uint32_t from, uint32_t target);
 XR_FUNC bool xr_xir_imports_type(const XrXirDeclarations *scope,uint32_t caller,
     uint32_t owner,XrXirBindingFamily family,uint32_t declaration);
 
@@ -181,8 +196,4 @@ static inline const XrXirParameterNames *xr_xir_parameter_names_find(
     }
     return NULL;
 }
-/* Anonymous and structurally valid non-module identities do not prove a foreign package. */
-XR_FUNC bool xir_compile_module_known_foreign_package(const XrXirDeclarations *declarations,
-    uint32_t origin, uint32_t target);
-
-#endif // XXIR_DECLARATIONS_H
+#endif // XTY_DECLARATIONS_H

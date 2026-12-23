@@ -409,4 +409,8 @@ XR_FUNC XrXirStatus xir_check(const XrXirCompileContext *context,const XrXirModu
 XR_FUNC XrXirStatus xir_module_declarations_verify(const XrXirCompileContext *context,
     const XrXirModule *module, XrCompileRequestControl *control);
 
+/* Anonymous and structurally valid non-module identities do not prove a foreign package. */
+XR_FUNC bool xir_compile_module_known_foreign_package(const XrXirDeclarations *declarations,
+    uint32_t origin, uint32_t target);
+
 #endif // XXIR_INTERNAL_H

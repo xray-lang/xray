@@ -38,6 +38,7 @@ add_library(compile_owner_core STATIC
     "${XR_ROOT}/src/xir/xxir_constraint_proof.c"
     "${XR_ROOT}/src/types/xty_interface.c"
     "${XR_ROOT}/src/types/xty_interface_members.c"
+    "${XR_ROOT}/src/types/xty_declarations.c"
     "${XR_ROOT}/src/xir/xxir_implementation.c"
     "${XR_ROOT}/src/xir/xxir_implementation_verify.c"
     "${XR_ROOT}/src/xir/xxir_type_layout.c"

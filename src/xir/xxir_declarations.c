@@ -110,14 +110,6 @@ XR_FUNC bool xir_compile_module_known_foreign_package(const XrXirDeclarations *d
         memcmp(left.namespace_id, right.namespace_id, left.namespace_length);
 }
 
-XR_FUNC bool xr_xir_module_same_scope(const XrXirDeclarations *d, uint32_t from, uint32_t target) {
-    if (!d || !d->modules || from >= d->module_count || target >= d->module_count) return false;
-    uint32_t a = d->modules[from].lexical_scope, b = d->modules[target].lexical_scope;
-    if (a > d->module_count || b > d->module_count) return false;
-    if (a && d->modules[a - 1].lexical_scope) return false;
-    if (b && d->modules[b - 1].lexical_scope) return false;
-    return (a ? a - 1 : from) == (b ? b - 1 : target);
-}
 XR_FUNC XrXirStatus xr_xir_compile_declarations_active(const XrXirCompileContext *context,
     const XrXirDeclarations *d,uint32_t *order,uint8_t *active,uint32_t *count) {
     if(!xir_compile_context_valid(context) || !d || !d->module_count || !d->modules || !order || !active || !count || *count ||
@@ -139,13 +131,6 @@ XR_FUNC XrXirStatus xr_xir_compile_declarations_active(const XrXirCompileContext
         uint32_t id=order[i];if(active[id])order[(*count)++]=id;
     }
     return XR_XIR_OK;
-}
-bool xr_xir_module_imports(const XrXirDeclarations *d, uint32_t from, uint32_t target) {
-    if (from == target) return true;
-    const XrXirSourceModule *module = &d->modules[from];
-    for (uint32_t i = 0; i < module->dependency_count; ++i)
-        if (module->dependencies[i] == target) return true;
-    return false;
 }
 XrXirType xr_xir_operand_type(const XrXirFunction *function, uint32_t value) {
     if (value < function->parameter_count) return function->parameters[value];

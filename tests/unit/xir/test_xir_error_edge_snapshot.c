@@ -12,7 +12,7 @@
  */
 #include "xir_construction_fixture.h"
 #include "xir/xxir_effects.h"
-#include "xir/xxir_declarations.h"
+#include "types/xty_declarations.h"
 #include "base/xmalloc.h"
 #include <stdio.h>
 #include <stdlib.h>

@@ -13,7 +13,7 @@
 #include "../types/xty_data_union.h"
 #include "../types/xty_class_hierarchy_internal.h"
 #include "xxir_implementation.h"
-#include "xxir_declarations.h"
+#include "../types/xty_declarations.h"
 #include "xxir_pointer.h"
 #include "../types/xcompile_memory.h"
 #include "../base/xchecks.h"

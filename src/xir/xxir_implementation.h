@@ -16,20 +16,6 @@
 #include "../types/xty_interface.h"
 #include "../base/xcompile_request.h"
 
-typedef struct XrXirImplementationBinding {
-    XrXirInterfaceApplication requirement;
-    uint32_t member, function;
-} XrXirImplementationBinding;
-typedef struct XrXirImplementation {
-    uint32_t nominal_declaration;
-    XrXirInterfaceApplication interface;
-    const XrXirImplementationBinding *bindings;
-    uint32_t binding_count;
-} XrXirImplementation;
-struct XrXirImplementationTable {
-    const XrXirImplementation *records;
-    uint32_t count;
-};
 /* NULL is the only empty table. Nested arrays use NULL iff count is zero.
  * Copies require verified identities and preserve the source type pool IDs.
  * Control is borrowed synchronously and never retained. Failure preserves output. */

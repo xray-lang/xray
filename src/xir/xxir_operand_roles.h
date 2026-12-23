@@ -12,7 +12,7 @@
 #ifndef XXIR_OPERAND_ROLES_H
 #define XXIR_OPERAND_ROLES_H
 #include "xxir.h"
-#include "xxir_declarations.h"
+#include "../types/xty_declarations.h"
 #include "../types/xty_pool.h"
 
 /* A new Cell shares its first value with another owner, or takes it over. */

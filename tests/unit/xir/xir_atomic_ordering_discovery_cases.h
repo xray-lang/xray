@@ -8,7 +8,7 @@
  */
 #ifndef XIR_ATOMIC_ORDERING_DISCOVERY_CASES_H
 #define XIR_ATOMIC_ORDERING_DISCOVERY_CASES_H
-#include "xir/xxir_declarations.h"
+#include "types/xty_declarations.h"
 #include "shared/xnative_declaration.h"
 static void atomic_ordering_dependencies(void) {
     char foreign[XR_TEST_PATH_MAX];CHECK(snprintf(foreign,sizeof(foreign),"%s/foreign.xr",directory_path)>0);

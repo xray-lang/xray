@@ -10,7 +10,7 @@
 #include "../types/xty_pool.h"
 #include "../types/xty_nominal.h"
 #include "xxir_implementation.h"
-#include "xxir_declarations.h"
+#include "../types/xty_declarations.h"
 #include "xxir_key.h"
 #include "xxir_constant_key.h"
 #include "../types/xcompile_memory.h"

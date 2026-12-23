@@ -11,7 +11,7 @@
 #define XLIR_TEST_PLAN_H
 
 #include "xlir_source.h"
-#include "xir/xxir_declarations.h"
+#include "types/xty_declarations.h"
 
 typedef struct XrLirTestPlan XrLirTestPlan;
 
