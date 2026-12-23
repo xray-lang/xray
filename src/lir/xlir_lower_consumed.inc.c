@@ -265,9 +265,11 @@ static bool lower_consuming_call(LowerFunction *f, uint32_t b, const XrXirInstru
     return true;
 }
 
-/* The entry block adopts each consumed formal before any other use. */
+/* The entry block adopts each consumed formal before any other use. That
+ * belongs to the declaration, not to an instruction of the body. */
 static bool lower_adopt_formals(LowerFunction *f) {
     Lower *c = f->owner;
+    c->instruction = UINT32_MAX;
     for (uint32_t p = 0; p < f->source->parameter_count; ++p) {
         if (!lower_formal_adopted(c, c->function, f->consuming, p)) continue;
         XrLirValue formal = f->values[p];
