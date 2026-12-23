@@ -590,7 +590,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
                 bindings[i->result].kind == XR_LIR_HOME_BINDING_LANDING) ||
             (i->op == XR_LIR_MAP_CELL_DROP && bindings[i->operands[0]].kind == XR_LIR_HOME_BINDING_LANDING));
         bool landing_owner = (i->op == XR_LIR_MAP_DROP && c->homes->values[i->operands[0]].landing) ||
-            (i->op == XR_LIR_CELL_READ && i->type == XR_LIR_MAP_STRING_I64 && c->homes->values[i->result].landing);
+            (xr_lir_cell_load(i->op) && i->type == XR_LIR_MAP_STRING_I64 && c->homes->values[i->result].landing);
         if (landing_cell || landing_owner) { *handled = true; return true; }
     }
     switch (i->op) {
@@ -817,6 +817,11 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.index = target;
         break;
     }
+    case XR_LIR_OWNER_EMPTY:
+        access.operation = XR_RBC_VALUE_DROP;
+        access.source = access.result;
+        access.result = 0;
+        break;
     case XR_LIR_STRING_DROP:
         if (c->homes && c->homes->values[access.source].literal_borrow) {
             *handled=true;

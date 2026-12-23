@@ -1,0 +1,55 @@
+// An error, a cleanup and a match arm leave a binding that may or may not still hold its value.
+import runtime
+final class Token {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) { this.tx = tx }
+    size() -> i64 { return this.tx.capacity }
+}
+enum Fail { Bad { code: i64 } }
+fn token() -> Token {
+    const (tx, rx) = Channel<i64>(1)
+    return Token(tx)
+}
+fn eat(t: move Token, fail: bool) throws(Fail) -> i64 {
+    if (fail) { throw Fail.Bad { code: 3 } }
+    return t.size()
+}
+fn caught(way: i64) -> i64 {
+    const t = token()
+    var r = 0
+    try {
+        if (way > 0) { r = eat(move t, way == 2) }
+        r += 10
+    } catch (e: Fail) { r += 100 }
+    r += 1
+    return r
+}
+fn through(way: i64) throws(Fail) -> i64 {
+    const t = token()
+    defer { print("cleanup ${way}") }
+    if (way == 1) { return eat(move t, false) }
+    if (way == 2) { return eat(move t, true) }
+    return 7
+}
+fn matched(way: i64) -> i64 {
+    const t = token()
+    var r = 0
+    match (way) {
+        0 => { r = 5; r += 0 },
+        1 => { try { r = eat(move t, false) } catch (e: Fail) { r = 9 }; r += 0 },
+        _ => { r = t.size() + 20; r += 0 }
+    }
+    return r
+}
+fn consumed(t: move Token, way: bool) -> i64 {
+    if (way) { try { return eat(move t, false) } catch (e: Fail) { return 8 } }
+    return 2
+}
+const before = runtime.sharedBytes()
+for (w in 0..3) { print(caught(w)); print(runtime.sharedBytes() - before) }
+for (w in 0..3) {
+    try { print(through(w)) } catch (e: Fail) { print("failed") }
+    print(runtime.sharedBytes() - before)
+}
+for (w in 0..3) { print(matched(w)); print(runtime.sharedBytes() - before) }
+print(consumed(token(), true)); print(consumed(token(), false)); print(runtime.sharedBytes() - before)

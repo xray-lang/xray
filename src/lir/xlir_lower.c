@@ -274,6 +274,7 @@ typedef struct LowerFunction {
      * Iterator across blocks, UINT32_MAX for any other slot. */
     uint32_t *slot_cells;
     uint8_t *reachable, *use, *define, *live;
+    uint8_t *holds; /* block and cell -> some way into the block can hold it; absent when that is certain */
     uint8_t *deadline_checks;
     uint8_t *local_uses, *string_updates, *scope_reference_uses;
     uint32_t value_count, cell_count, ordered, frame_cell_count, retired_value_count;
@@ -3786,6 +3787,7 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->use);
     xr_free(f->define);
     xr_free(f->live);
+    xr_free(f->holds);
 }
 static bool lower_automatic_test_deadline(const Lower *c, uint32_t function) {
     for (uint32_t i = 0; i < c->deadline_role_count; ++i)
@@ -4019,6 +4021,7 @@ static bool lower_cell_index(LowerFunction *f, uint32_t value, uint32_t *index) 
     return true;
 }
 
+#include "xlir_lower_holds.inc.c"
 static bool lower_liveness(LowerFunction *f) {
     Lower *c = f->owner;
     const XrXirFunction *source = f->source;
@@ -4037,7 +4040,7 @@ static bool lower_liveness(LowerFunction *f) {
     if (f->unwind.targets) f->unwind.defined = lower_alloc(c, pairs, 1);
     if (f->unwind.targets && f->task_predecessors) f->unwind.tasks = lower_alloc(c, pairs, sizeof(*f->unwind.tasks));
     if (!f->use || !f->define || !f->live || !f->states || !f->current ||
-        (f->unwind.targets && (!f->unwind.defined || (f->task_predecessors && !f->unwind.tasks))))
+        (f->unwind.targets && (!f->unwind.defined || (f->task_predecessors && !f->unwind.tasks))) || !lower_holds(f))
         return false;
     for (uint32_t p = 0; f->array_values && p < source->parameter_count; ++p)
         if (f->array_values[p] != UINT32_MAX) f->define[f->array_values[p]] = 1;
@@ -4088,7 +4091,10 @@ static bool lower_liveness(LowerFunction *f) {
                 if (lower_managed_storage(f, op) || lower_binding_storage(f, op)) continue;
                 if (lower_module_cell(c, c->function, lower_state_new(op->op)
                         ? source->parameter_count + i : op->args[0]) != UINT32_MAX) continue;
-                if (!lower_state_new(op->op) && !lower_state_read(op->op) &&
+                bool released = op->op == XR_XIR_RELEASE &&
+                    xr_xir_type_is_cell(c->source->types, xr_xir_operand_type(source, op->args[0])) &&
+                    f->cell_for[op->args[0]] != UINT32_MAX;
+                if (!lower_state_new(op->op) && !lower_state_read(op->op) && !released &&
                     !lower_state_write(op->op) && op->op != XR_XIR_CELL_STRING_APPEND)
                     continue;
                 if (lower_unit_cell_access(c, source, op) ||
@@ -4101,11 +4107,11 @@ static bool lower_liveness(LowerFunction *f) {
                         &cell))
                     return false;
                 size_t at = (size_t) b * f->cell_count + cell;
-                if (lower_state_read(op->op) || op->op == XR_XIR_CELL_STRING_APPEND) {
+                if (lower_state_read(op->op) || released || op->op == XR_XIR_CELL_STRING_APPEND) {
                     if (!f->define[at])
                         f->use[at] = 1;
                     /* A take reads the incoming owner and kills the binding on this path. */
-                    if (op->op == XR_XIR_CELL_STRING_APPEND || op->op == XR_XIR_CELL_TAKE)
+                    if (op->op == XR_XIR_CELL_STRING_APPEND || released || op->op == XR_XIR_CELL_TAKE)
                         f->define[at] = 1;
                 } else
                     f->define[at] = 1;
@@ -4128,7 +4134,7 @@ static bool lower_liveness(LowerFunction *f) {
                     for (uint32_t e = 0; e < lower_edge_count(f->owner,f->source,term); ++e)
                         needed =
                             needed || f->live[(size_t) term->targets[e] * f->cell_count + cell];
-                if (needed && !f->live[at]) {
+                if (needed && !f->live[at] && (!f->holds || f->holds[at])) {
                     f->live[at] = 1;
                     changed = true;
                 }
@@ -4354,6 +4360,10 @@ static XrLirOp lower_comparison_operation(XrXirType operand) {
     if (operand == XR_XIR_STRING) return XR_LIR_STRING_EQUAL;
     return XR_LIR_ICMP;
 }
+static XrLirRuneProperty lower_rune_property(XrXirOp op) {
+    return op == XR_XIR_RUNE_IS_LETTER ? XR_LIR_RUNE_LETTER : op == XR_XIR_RUNE_IS_NUMBER ? XR_LIR_RUNE_NUMBER :
+        op == XR_XIR_RUNE_IS_ALPHANUMERIC ? XR_LIR_RUNE_ALPHANUMERIC : XR_LIR_RUNE_WHITESPACE;
+}
 static XrLirOp lower_operation(const LowerFunction *f, const XrXirInstruction *op) {
     switch (op->op) {
         case XR_XIR_CONST_BOOL:
@@ -4364,13 +4374,10 @@ static XrLirOp lower_operation(const LowerFunction *f, const XrXirInstruction *o
         case XR_XIR_INTEGER_TO_RUNE:
             return XR_LIR_RUNE_FROM_I64;
         case XR_XIR_RUNE_IS_LETTER:
-            return XR_LIR_RUNE_IS_LETTER;
         case XR_XIR_RUNE_IS_NUMBER:
-            return XR_LIR_RUNE_IS_NUMBER;
         case XR_XIR_RUNE_IS_ALPHANUMERIC:
-            return XR_LIR_RUNE_IS_ALPHANUMERIC;
         case XR_XIR_RUNE_IS_WHITESPACE:
-            return XR_LIR_RUNE_IS_WHITESPACE;
+            return XR_LIR_RUNE_IS;
         case XR_XIR_RUNE_TO_INTEGER:
             return XR_LIR_RUNE_ORDINAL;
         case XR_XIR_ADD_INT:
@@ -5184,11 +5191,11 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
             instruction.bits &= (UINT64_C(1) << width) - 1;
         }
     } else {
+        if (instruction.op == XR_LIR_RUNE_IS) instruction.bits = lower_rune_property(op->op);
         instruction.operand_count =
             op->op == XR_XIR_NEG_FLOAT || op->op == XR_XIR_CONVERT_NUMBER ||
             op->op == XR_XIR_INTEGER_TO_RUNE || op->op == XR_XIR_RUNE_TO_INTEGER ||
-            op->op == XR_XIR_RUNE_IS_LETTER || op->op == XR_XIR_RUNE_IS_NUMBER ||
-            op->op == XR_XIR_RUNE_IS_ALPHANUMERIC || op->op == XR_XIR_RUNE_IS_WHITESPACE ? 1u : 2u;
+            instruction.op == XR_LIR_RUNE_IS ? 1u : 2u;
         for (uint32_t a = 0; a < instruction.operand_count; ++a)
             if (!lower_value(f, op->args[a], &operands[a]))
                 return false;
@@ -5563,6 +5570,7 @@ static bool lower_script_local_read(LowerFunction *f, uint32_t b, uint32_t cell,
     }
     return lower_managed_copy(f, b, f->current[cell], &f->values[result]);
 }
+static bool lower_read_takes(const LowerFunction *, uint32_t, uint32_t);
 static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, bool *handled) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];
@@ -5687,7 +5695,7 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
             if (payload == XR_XIR_UNIT) instruction.operand_count = 1;
         }
     } else {
-        instruction.op = create ? XR_LIR_CELL_NEW : op->op == XR_XIR_CELL_TAKE ? XR_LIR_CELL_TAKE :
+        instruction.op = create ? XR_LIR_CELL_NEW : read && lower_read_takes(f, b, i) ? XR_LIR_CELL_TAKE :
             read ? XR_LIR_CELL_READ : XR_LIR_CELL_WRITE;
         if (create) {
             XrXirType element = xr_xir_cell_element(c->source->types, op->type);
@@ -5808,18 +5816,6 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
     c->block = b;
     c->instruction = block->first;
     if (f->unwind.resumed && f->unwind.resumed[b] && !lower_unwind_effect(f, b, XR_LIR_UNWIND_END, NULL, 0)) return false;
-    /* A nominal Map copied into the entry frame may fail before the
-     * first source operation. Keep those pieces in the entry's own range. */
-    if (!b) {
-        for (uint32_t p = 0; p < f->source->parameter_count; ++p) {
-            if (lower_formal_adopted(c, c->function, f->consuming, p) ||
-                !lower_formal_copied(c, f->source->parameters[p])) continue;
-            XrLirValue retained = {0};
-            if (!lower_managed_copy(f, b, f->values[p], &retained) ||
-                !lower_fail_runtime_forward(f, b, &retained, 1)) return false;
-            f->values[p] = retained;
-        }
-    }
     if (f->array_task_resume && !lower_release_task_definition(f, b, f->array_task_resume[b], true)) return false;
     uint32_t position = f->phis[b] + (lower_invoke_parameter(f,b) != XR_LIR_TYPE_INVALID);
     if (f->cell_count)
@@ -5938,7 +5934,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             if (create && !xr_lir_class_ref_payload(c->module, binding_type))
                 binding_type = c->owned_bindings && c->owned_bindings[c->function] &&
                     c->owned_bindings[c->function][result] ? lower_owned_cell_type(c, op->type) : XR_LIR_I64_CELL;
-            bool take = op->op == XR_XIR_CELL_TAKE && lower_managed_type(c, binding_type);
+            bool take = read && lower_read_takes(f, b, i) && lower_managed_type(c, binding_type);
             XrLirInstruction binding = {.op=create ? XR_LIR_CELL_NEW : take ? XR_LIR_CELL_TAKE :
                 read ? XR_LIR_CELL_READ : XR_LIR_CELL_WRITE,
                 .type=create || read ? binding_type : XR_LIR_UNIT, .operands=arguments,
@@ -5961,7 +5957,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                     lower_error(c, XR_LIR_VERIFY_ERROR, "Cell read has no SSA state");
                     return false;
                 }
-                if (op->op == XR_XIR_CELL_TAKE) {
+                if (lower_read_takes(f, b, i)) {
                     f->values[result] = f->current[cell];
                     f->current[cell] = (XrLirValue){0};
                 } else if (lower_managed_type(f->owner, f->cell_types[cell])) {
@@ -6131,10 +6127,7 @@ static bool lower_edge_arguments(LowerFunction *f, uint32_t from, uint32_t targe
     for (uint32_t cell = 0; cell < f->cell_count; ++cell)
         if (lower_block_state_parameter(f,target,cell)) {
             XrLirValue state = f->states[(size_t) from * f->cell_count + cell];
-            if (!state.id) {
-                lower_error(c, XR_LIR_VERIFY_ERROR, "Cell edge has no SSA state");
-                return false;
-            }
+            if (!state.id && !lower_owner_empty(f, f->blocks[from], cell, &state)) return false;
             arguments[position++] = state;
         }
     if (status) arguments[position++] = f->unwind.status[f->unwind.sources[from] - 1];

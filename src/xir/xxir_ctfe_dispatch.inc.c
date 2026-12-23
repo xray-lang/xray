@@ -50,7 +50,9 @@ static XrXirCtfeStatus ctfe_call_step(CtfeCallExecution *execution,XirScalarCore
         ++frame->state.instruction;return XR_XIR_CTFE_OK;
     }
     if (op->op==XR_XIR_RELEASE) {
-        if (xr_xir_type_is_owned(run->module->types,xr_xir_operand_type(run->function,op->args[0])))
+        /* A Cell goes with its frame. Nothing here can tell when its content does. */
+        XrXirType released=xr_xir_operand_type(run->function,op->args[0]);
+        if (xr_xir_type_is_owned(run->module->types,released) && !xr_xir_type_is_cell(run->module->types,released))
             xr_xir_owned_slot_clear(run->frame,run->layout->offsets[op->args[0]]);
         ++frame->state.instruction;return XR_XIR_CTFE_OK;
     }

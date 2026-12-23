@@ -8,7 +8,8 @@
  *
  * KEY CONCEPT:
  *   Most values are released in the block that defines them and no other block
- *   may name them. The rest get a bit each, which their definition clears.
+ *   may name them. The rest get a bit each, which their definition clears. A
+ *   Cell always gets one, because a whole write fills it again.
  */
 #define RELEASE_HELD (UINT32_MAX - 1u)
 #define RELEASE_GONE UINT32_MAX
@@ -26,9 +27,12 @@ static bool release_is_gone(const ReleaseFlow *flow, uint32_t value, uint32_t bl
         return state == RELEASE_GONE || block != (value < parameters ? 0 : flow->owner[value - parameters]);
     return state && (flow->now[(state - 1) / 64] >> ((state - 1) % 64) & 1);
 }
+static bool release_fills(const XrXirInstruction *op) {
+    return op->op == XR_XIR_CELL_WRITE || op->op == XR_XIR_CELL_WRITE_TAKE || op->op == XR_XIR_CELL_LOCAL_WRITE;
+}
 static void release_step(ReleaseFlow *flow, uint32_t instruction) {
     const XrXirInstruction *op = &flow->function->instructions[instruction];
-    uint32_t defined = flow->states[flow->function->parameter_count + instruction];
+    uint32_t defined = flow->states[release_fills(op) ? op->args[0] : flow->function->parameter_count + instruction];
     if (defined && defined < RELEASE_HELD) flow->now[(defined - 1) / 64] &= ~(UINT64_C(1) << ((defined - 1) % 64));
     uint32_t state = op->op == XR_XIR_RELEASE ? flow->states[op->args[0]] : 0;
     if (state && state < RELEASE_HELD) flow->now[(state - 1) / 64] |= UINT64_C(1) << ((state - 1) % 64);
@@ -65,7 +69,9 @@ static XrXirStatus release_uses(ReleaseFlow *flow, uint32_t b, VerifyContext *co
         const XrXirInstruction *op = &function->instructions[i];
         uint32_t count = op->op == XR_XIR_PHI ? 0 : operand_count(function, op, context->module);
         context->location.instruction = i;
-        for (uint32_t a = 0; a < count; ++a)
+        /* A release of what is perhaps held asks nothing of the ways to it. */
+        if (op->op == XR_XIR_RELEASE && op->immediate) count = 0;
+        for (uint32_t a = release_fills(op); a < count; ++a)
             if (release_is_gone(flow, xr_xir_op_uses_operand_table(op->op) ? function->operands[op->args[0] + a] :
                     op->args[a], b)) return XR_XIR_BAD_VALUE;
         if ((op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT) &&
@@ -88,12 +94,13 @@ static XrXirStatus release_check(const Graph *graph, const XrXirFunction *functi
     XrXirStatus status = XR_XIR_OK;
     for (uint32_t i = 0; i < function->instruction_count; ++i) {
         const XrXirInstruction *op = &function->instructions[i];
-        if (op->op != XR_XIR_RELEASE ||
-            xr_xir_type_is_cell(context->module->types, xr_xir_operand_type(function, op->args[0]))) continue;
+        if (op->op != XR_XIR_RELEASE) continue;
         if (!flow.states && !(flow.states = xir_compile_calloc(&context->remaining,
             (size_t) function->parameter_count + function->instruction_count, sizeof(*flow.states), &status))) return status;
         uint32_t value = op->args[0], *state = &flow.states[value];
-        bool own = graph->owner[i] == (value < function->parameter_count ? 0 : graph->owner[value - function->parameter_count]);
+        uint32_t home = value < function->parameter_count ? 0 : graph->owner[value - function->parameter_count];
+        bool own = graph->owner[i] == home &&
+            !xr_xir_type_is_cell(context->module->types, xr_xir_operand_type(function, value));
         if (own && !*state) *state = RELEASE_HELD;
         else if (!own && (!*state || *state >= RELEASE_HELD)) *state = ++flow.bits;
     }

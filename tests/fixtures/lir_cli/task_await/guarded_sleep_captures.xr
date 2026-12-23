@@ -10,9 +10,15 @@ fn work(sender: Sender<i64>, other: Sender<i64>) -> i64 {
     return 9
 }
 fn run() {
-    const (tx, rx) = Channel<i64>(2)
-    var t = go work(tx, tx)
-    print(t.awaitResult().ordinal)
-    print(rx.isClosed())
+    const (_, idle) = Channel<i64>(1)
+    var held = idle
+    {
+        const (tx, rx) = Channel<i64>(2)
+        held = rx
+        var t = go work(tx, tx)
+        print(t.awaitResult().ordinal)
+    }
+    // The named sender ended with its block, so a kept one would show here.
+    print(held.isClosed())
 }
 run()

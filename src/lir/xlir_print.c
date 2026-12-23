@@ -223,6 +223,10 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
             lir_print_format(p, "#%" PRIu64 ", ", v->bits);
             lir_print_values(p, v->operands, v->operand_count);
         }
+        else if (v->op == XR_LIR_RUNE_IS) {
+            lir_print_format(p, "#%" PRIu64 ", ", v->bits);
+            lir_print_values(p, v->operands, v->operand_count);
+        }
         else if (v->op == XR_LIR_CONST)
             lir_print_constant(p, v->type, v->bits);
         else

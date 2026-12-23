@@ -19,6 +19,7 @@ typedef struct ReleaseFlowCase {
 /* Parameters: value 0 is a string of the caller, value 1 a flag. */
 #define RELEASE_JOIN(value) {XR_XIR_CONCAT_STRING,XR_XIR_STRING,{value,0},{0},0,{0}}
 #define RELEASE_END(value) {XR_XIR_RELEASE,XR_XIR_UNIT,{value,0},{0},0,{0}}
+#define RELEASE_PERHAPS(value,perhaps) {XR_XIR_RELEASE,XR_XIR_UNIT,{value,0},{0},perhaps,{0}}
 #define RELEASE_TAKE(value) {XR_XIR_VALUE_TAKE,XR_XIR_STRING,{value,0},{0},0,{0}}
 #define RELEASE_JUMP(target) {XR_XIR_JUMP,XR_XIR_UNIT,{0},{target,0},0,{0}}
 #define RELEASE_SPLIT(yes,no) {XR_XIR_BRANCH,XR_XIR_UNIT,{1,0},{yes,no},0,{0}}
@@ -46,6 +47,24 @@ static const ReleaseFlowCase release_flow_table[] = {
         {RELEASE_JOIN(0), RELEASE_JUMP(1), RELEASE_SPLIT(2,3), RELEASE_TAKE(2), RELEASE_END(5), RELEASE_JUMP(1), RELEASE_RETURN(0)}},
     {"after its take", XR_XIR_BAD_VALUE, 1, {{.count=4}},
         {RELEASE_JOIN(0), RELEASE_TAKE(2), RELEASE_END(2), RELEASE_RETURN(3)}},
+    {"behind a take in one arm", XR_XIR_BAD_VALUE, 4,
+        {{.count=2}, {.first=2,.count=3}, {.first=5,.count=1}, {.first=6,.count=2}},
+        {RELEASE_JOIN(0), RELEASE_SPLIT(1,2), RELEASE_TAKE(2), RELEASE_END(4), RELEASE_JUMP(3), RELEASE_JUMP(3),
+            RELEASE_END(2), RELEASE_RETURN(0)}},
+    {"of what is perhaps held behind a take in one arm", XR_XIR_OK, 4,
+        {{.count=2}, {.first=2,.count=3}, {.first=5,.count=1}, {.first=6,.count=2}},
+        {RELEASE_JOIN(0), RELEASE_SPLIT(1,2), RELEASE_TAKE(2), RELEASE_END(4), RELEASE_JUMP(3), RELEASE_JUMP(3),
+            RELEASE_PERHAPS(2,1), RELEASE_RETURN(0)}},
+    {"of what is perhaps held before a use", XR_XIR_BAD_VALUE, 1, {{.count=4}},
+        {RELEASE_JOIN(0), RELEASE_PERHAPS(2,1), RELEASE_JOIN(2), RELEASE_RETURN(4)}},
+    {"in a form that does not exist", XR_XIR_BAD_STRUCTURE, 1, {{.count=3}},
+        {RELEASE_JOIN(0), RELEASE_PERHAPS(2,2), RELEASE_RETURN(0)}},
+    {"perhaps behind a way that made nothing", XR_XIR_OK, 4,
+        {{.count=1}, {.first=1,.count=2}, {.first=3,.count=1}, {.first=4,.count=2}},
+        {RELEASE_SPLIT(1,2), RELEASE_JOIN(0), RELEASE_JUMP(3), RELEASE_JUMP(3), RELEASE_PERHAPS(3,1), RELEASE_RETURN(0)}},
+    {"for sure behind a way that made nothing", XR_XIR_BAD_DOMINANCE, 4,
+        {{.count=1}, {.first=1,.count=2}, {.first=3,.count=1}, {.first=4,.count=2}},
+        {RELEASE_SPLIT(1,2), RELEASE_JOIN(0), RELEASE_JUMP(3), RELEASE_JUMP(3), RELEASE_END(3), RELEASE_RETURN(0)}},
     {"what the caller keeps", XR_XIR_BAD_TYPE, 1, {{.count=2}}, {RELEASE_END(0), RELEASE_RETURN(0)}},
     {"what owns nothing", XR_XIR_BAD_TYPE, 1, {{.count=2}}, {RELEASE_END(1), RELEASE_RETURN(0)}},
 };
@@ -67,6 +86,7 @@ static void release_flow_cases(void) {
 }
 #undef RELEASE_JOIN
 #undef RELEASE_END
+#undef RELEASE_PERHAPS
 #undef RELEASE_TAKE
 #undef RELEASE_JUMP
 #undef RELEASE_SPLIT

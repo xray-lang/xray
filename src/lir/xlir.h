@@ -261,6 +261,12 @@ static inline bool xr_lir_generator_op(XrLirOp op) {
     return (op >= XR_LIR_GENERATOR_NEW && op <= XR_LIR_ITERATOR_CLOSE) ||
         op == XR_LIR_ITERATOR_NTH || op == XR_LIR_STRING_RUNES;
 }
+typedef enum XrLirRuneProperty {
+    XR_LIR_RUNE_LETTER,
+    XR_LIR_RUNE_NUMBER,
+    XR_LIR_RUNE_ALPHANUMERIC,
+    XR_LIR_RUNE_WHITESPACE
+} XrLirRuneProperty;
 typedef enum XrLirPredicate {
     XR_LIR_PREDICATE_NONE,
     XR_LIR_EQ,

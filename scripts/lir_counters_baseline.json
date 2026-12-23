@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "counts": {
-    "lower_unsupported_calls": 362,
-    "lir_operations": 244,
+    "lower_unsupported_calls": 361,
+    "lir_operations": 242,
     "stdlib_name_comparisons": 0,
     "other_unsupported_sites": 49
   },

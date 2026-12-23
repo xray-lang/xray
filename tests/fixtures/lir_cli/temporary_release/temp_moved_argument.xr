@@ -11,13 +11,17 @@ fn make(n: i64) -> Array<i64> {
 // Each made Array of a thousand numbers counts as two.
 fn live(before: i64) -> i64 { return (runtime.liveBytes() - before) / 4000 }
 
-fn show(xs: move Array<i64>, n: i64, before: i64) { print("callee", len(xs), n, live(before)) }
+fn show(xs: move Array<i64>, n: i64, before: i64) {
+    const held = live(before)
+    print("callee", len(xs), n, held)
+}
 fn few(n: i64) throws(Refused) -> i64 {
     if (n > 3) { throw Refused.Now }
     return n
 }
 fn refuse(xs: move Array<i64>, before: i64) throws(Refused) {
-    print("refused", len(xs), live(before))
+    const held = live(before)
+    print("refused", len(xs), held)
     throw Refused.Now
 }
 fn across(flag: bool, n: i64, before: i64) throws(Refused) {

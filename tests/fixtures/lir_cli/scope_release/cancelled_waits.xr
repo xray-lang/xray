@@ -1,0 +1,132 @@
+// The waits of a function share one cleanup, which releases what each of them held.
+import runtime
+import time
+
+// Each Token keeps one channel alive, so the shared storage counts live tokens.
+final class Token {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) { this.tx = tx }
+    size() -> i64 { return this.tx.capacity }
+}
+fn token() -> Token {
+    const (tx, rx) = Channel<i64>(1)
+    return Token(tx)
+}
+fn unit() -> i64 {
+    const before = runtime.sharedBytes()
+    const t = token()
+    const bytes = runtime.sharedBytes() - before
+    return bytes / t.size()
+}
+const UNIT = unit()
+fn live() -> i64 { return runtime.sharedBytes() / UNIT }
+fn say(name: string, base: i64) { print("${name} ${live() - base}") }
+// The caller cancels the task when it reports that it goes to sleep.
+fn rest(ready: Sender<i64>) {
+    ready.send(1)
+    time.sleep(60000)
+}
+
+// The second wait finds one binding more than the first.
+fn later(ready: Sender<i64>, base: i64, first: bool) {
+    const a = token()
+    defer { say("later", base) }
+    if (first) { rest(ready) }
+    const b = token()
+    rest(ready)
+    say("never", a.size() + b.size())
+}
+// Bindings of inner blocks go before the cleanup of the outer one.
+fn inner(ready: Sender<i64>, base: i64) {
+    const a = token()
+    defer { say("outer", base) }
+    for (i in 0..3) {
+        const b = token()
+        if (i == 1) {
+            const c = token()
+            defer { say("inner", base) }
+            rest(ready)
+            say("never", c.size())
+        }
+        say("round ${b.size()}", base)
+    }
+    say("never", a.size())
+}
+// Some ways hand a binding over or fill it again in front of the wait.
+fn moved(ready: Sender<i64>, base: i64, way: i64) {
+    const a = token()
+    var b = token()
+    defer { say("moved", base) }
+    if (way > 0) { eat(move a) }
+    if (way > 1) { b = token() }
+    if (way > 2) { eat(move b) }
+    rest(ready)
+    say("never", way)
+}
+fn eat(t: move Token) -> i64 { return t.size() }
+fn run() {
+    {
+        const (ready, seen) = Channel<i64>(1)
+        const base = live()
+        var task = go later(ready, base, true)
+        seen.recv()
+        task.cancel()
+        print(task.awaitResult().ordinal)
+        say("first", base)
+    }
+    {
+        const (ready, seen) = Channel<i64>(1)
+        const base = live()
+        var task = go later(ready, base, false)
+        seen.recv()
+        task.cancel()
+        print(task.awaitResult().ordinal)
+        say("second", base)
+    }
+    {
+        const (ready, seen) = Channel<i64>(1)
+        const base = live()
+        var task = go inner(ready, base)
+        seen.recv()
+        task.cancel()
+        print(task.awaitResult().ordinal)
+        say("inner", base)
+    }
+    {
+        const (ready, seen) = Channel<i64>(1)
+        const base = live()
+        var task = go moved(ready, base, 0)
+        seen.recv()
+        task.cancel()
+        print(task.awaitResult().ordinal)
+        say("kept", base)
+    }
+    {
+        const (ready, seen) = Channel<i64>(1)
+        const base = live()
+        var task = go moved(ready, base, 1)
+        seen.recv()
+        task.cancel()
+        print(task.awaitResult().ordinal)
+        say("one", base)
+    }
+    {
+        const (ready, seen) = Channel<i64>(1)
+        const base = live()
+        var task = go moved(ready, base, 2)
+        seen.recv()
+        task.cancel()
+        print(task.awaitResult().ordinal)
+        say("again", base)
+    }
+    {
+        const (ready, seen) = Channel<i64>(1)
+        const base = live()
+        var task = go moved(ready, base, 3)
+        seen.recv()
+        task.cancel()
+        print(task.awaitResult().ordinal)
+        say("both", base)
+    }
+}
+run()

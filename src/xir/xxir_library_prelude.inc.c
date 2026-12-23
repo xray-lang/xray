@@ -204,6 +204,7 @@ static const XrXirInstruction library_range_array_ops[]={
     {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{8,0},0,{0}},
     {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{8,0},0,{0}},
     {XR_XIR_CELL_READ,XR_XIR_UNIT,{2,0},{0,0},0,{0}},
+    {XR_XIR_RELEASE,XR_XIR_UNIT,{2,0},{0,0},0,{0}},
     {XR_XIR_RETURN,XR_XIR_UNIT,{33,0},{0,0},0,{0}},
 };
 static const XrXirBlock library_range_array_blocks[]={
@@ -215,7 +216,7 @@ static const XrXirBlock library_range_array_blocks[]={
     {.first=25,.count=2},
     {.first=27,.count=4},
     {.first=31,.count=1},
-    {.first=32,.count=2},
+    {.first=32,.count=3},
 };
 static const XrXirInstruction library_range_string_ops[]={
     {XR_XIR_CLASS_GET,XR_XIR_BOOL,{0,0},{0,0},3,{0}},
@@ -263,9 +264,10 @@ static const XrXirBlock library_task_local_init_blocks[]={{.count=6}};
 static const XrXirInstruction library_task_local_get_ops[]={
     {XR_XIR_TASK_LOCAL_LOOKUP,XR_XIR_UNIT,{0,0},{0,0},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_TYPE_PARAMETER_BASE,{1,0},{0,0},0,{0}},
+    {XR_XIR_RELEASE,XR_XIR_UNIT,{1,0},{0,0},0,{0}},
     {XR_XIR_RETURN,XR_XIR_UNIT,{2,0},{0,0},0,{0}},
 };
-static const XrXirBlock library_task_local_get_blocks[]={{.count=3}};
+static const XrXirBlock library_task_local_get_blocks[]={{.count=4}};
 static XrXirStatus library_prelude_body(const XrXirModule *module,
     const XrXirFunction *body,XrXirType owner,const XrXirInstruction *expected,uint32_t count,
     const XrXirBlock *blocks,uint32_t block_count,uint32_t first_operand,uint32_t operand_count) {

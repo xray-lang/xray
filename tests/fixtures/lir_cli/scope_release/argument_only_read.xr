@@ -1,0 +1,64 @@
+// A string or an aggregate that a function only reads stays with its caller.
+import time
+enum Shape { None, Named { name: string, tags: Array<i64> } }
+struct Box {
+    name: string
+    list: Array<i64>
+}
+var shared = "one"
+fn change(s: string, t: Shape) -> string {
+    shared = "two" + s
+    const u = match (t) { Shape.Named { name, tags } => "${name}${len(tags)}", _ => "none" }
+    return s + shared + u
+}
+fn through(s: string, slot: ref string) -> string {
+    slot = "changed"
+    return s + slot
+}
+fn keep(s: string) -> string { return s }
+fn both(a: string, b: string, way: bool) -> string { return way ? a : b }
+fn loop(s: string, n: i64) -> string {
+    var out = s
+    for (i in 0..n) { out = out + s; if (len(out) > 9) { out = s } }
+    return out
+}
+fn waits(s: string) -> string {
+    time.sleep(1)
+    const r = s + "n"
+    time.sleep(1)
+    return r + s
+}
+fn caught(s: string) -> string {
+    var r = ""
+    try {
+        const v = parse(s)
+        r = s + "${v}"
+    } catch (e: Bad) {
+        r = "bad " + s
+    }
+    return r + s
+}
+enum Bad { Long, Short }
+fn parse(s: string) throws(Bad) -> i64 {
+    if (len(s) > 2) { throw Bad.Long }
+    return len(s)
+}
+fn hold(s: string) -> Iterator<i64> { yield len(s); yield len(s + "!") ; yield len(s) }
+fn closure(s: string) -> string { const f = () => s + "?"; return f() + f() }
+fn field(b: Box) -> Box { return b }
+fn list(s: string) -> Array<string> { return [s, s] }
+class Cells { list: Array<i64> = [1, 2] }
+fn store(c: Cells, second: bool) { c.list[second ? 1 : 0] = 7 }
+fn all() {
+    print(change(shared, Shape.Named { name: "first", tags: [1, 2] })); print(shared)
+    var local = "abc"
+    const seen = local
+    print(through(seen, ref local)); print(local)
+    print(keep(local)); print(both("p", "q" + local, false)); print(loop("ab", 7))
+    print(caught("ab")); print(caught("abc"))
+    print(field(Box{name: local, list: [3]}).name); print(len(list(local)))
+    const cells = Cells()
+    store(cells, true); print(cells.list)
+}
+all()
+print(await go waits("w" + "abc"))

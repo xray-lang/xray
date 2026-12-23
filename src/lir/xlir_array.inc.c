@@ -713,6 +713,7 @@ XR_FUNC XrLirType xr_lir_internal_array_result(const XrLirModule *m,
                 xr_lir_map_value_type(m,entry->parameters[0]);
         return m->array_intrinsics ? m->array_intrinsics[index].result_element : XR_LIR_TYPE_INVALID;
     }
+    if (v->op == XR_LIR_OWNER_EMPTY) return (XrLirType)v->bits;
     /* A joined Thread's Array has the element its handle family names. */
     if (input && v->op == XR_LIR_THREAD_JOIN && input->type == XR_LIR_TASK_ARRAY_I64) return XR_LIR_I64;
     if (input && (v->op == XR_LIR_CELL_NEW || xr_lir_cell_load(v->op) || v->op == XR_LIR_ARRAY_RETAIN ||

@@ -1,0 +1,16 @@
+// A snapshot that is read later is a real second owner: the write copies once.
+import runtime
+
+const MIB = 1048576
+fn grown(base: i64) -> i64 { return (runtime.liveBytes() - base + MIB / 2) / MIB }
+
+fn run() {
+    var a = Array<u8>(MIB)
+    const base = runtime.liveBytes()
+    const old = a
+    a[0] = 1
+    print("grown ${grown(base)}")
+    print(old[0])
+    print(a[0])
+}
+run()

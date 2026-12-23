@@ -28,6 +28,20 @@ static bool lower_owner_drop(LowerFunction *f, uint32_t b, XrLirValue *held) {
     return good;
 }
 
+/* What an edge carries for a cell that this way gave up: an owner that holds
+ * nothing. The block behind it releases what the other ways bring. */
+static bool lower_owner_empty(LowerFunction *f, XrLirBlock block, uint32_t cell, XrLirValue *output) {
+    Lower *c = f->owner;
+    XrLirType type = f->cell_types[cell];
+    if (!xr_lir_block_owner_type(c->module, type)) {
+        lower_error(c, XR_LIR_VERIFY_ERROR, "Cell edge has no SSA state");
+        return false;
+    }
+    const XrLirInstruction empty = {.op=XR_LIR_OWNER_EMPTY, .type=type,
+        .bits=type == XR_LIR_ARRAY ? f->cell_elements[cell] : 0, .source=lower_source(c)};
+    return lower_build(c, xr_lir_emit_value(c->module, block, &empty, output));
+}
+
 /* An operation that read BINDING for itself ends that snapshot, so the next
  * write finds one owner less. */
 static bool lower_snapshot_end(LowerFunction *f, uint32_t b, XrLirValue binding, XrLirValue snapshot) {
@@ -59,14 +73,50 @@ static bool lower_reads_binding(const LowerFunction *f, uint32_t value, uint32_t
     return (place != UINT32_MAX && f->current[place].id == id) || (from < f->value_count && f->values[from].id == id);
 }
 
+/* A binding that kept its storage gives up its content. The storage itself
+ * follows its last use, and a later write fills it again. */
+static bool lower_physical_release(LowerFunction *f, uint32_t b, uint32_t value, XrXirType element, bool perhaps) {
+    XrLirValue cell = {0}, held = {0};
+    if (!lower_released_type(f->owner, element) || lower_module_cell(f->owner, f->owner->function, value) != UINT32_MAX)
+        return true;
+    if (perhaps) {
+        /* The edge of a way that made no storage has none to pass on, so each
+         * way that did make it ends it there. */
+        bool before = false;
+        if (!lower_made_before(f, value, b, &before)) return false;
+        if (!before) return true;
+    }
+    if (!lower_value(f, value, &cell)) return false;
+    XrLirInstruction take = {.op=XR_LIR_CELL_TAKE, .type=lower_type(f->owner, element), .bits=perhaps,
+        .operands=&cell, .operand_count=1, .source=lower_source(f->owner)};
+    return lower_build(f->owner, xr_lir_emit_value(f->owner->module, f->blocks[b], &take, &held)) &&
+        lower_owner_drop(f, b, &held);
+}
+
+/* Whether the read of a binding at I hands its owner over: it is a take, or
+ * the binding is released before anything else happens. */
+static bool lower_read_takes(const LowerFunction *f, uint32_t b, uint32_t i) {
+    const XrXirInstruction *read = &f->source->instructions[i], *next = read + 1;
+    const XrXirInstruction *end = f->source->instructions + f->source->blocks[b].first + f->source->blocks[b].count;
+    if (read->op != XR_XIR_CELL_READ) return read->op == XR_XIR_CELL_TAKE;
+    while (next < end && next->op == XR_XIR_RELEASE && next->args[0] != read->args[0]) ++next;
+    return next < end && next->op == XR_XIR_RELEASE;
+}
+
 static bool lower_release(LowerFunction *f, uint32_t b, uint32_t i) {
     uint32_t value = f->source->instructions[i].args[0];
     const XrXirTypes *types = f->owner->source->types;
     XrXirType type = xr_xir_operand_type(f->source, value);
     if (xr_xir_type_is_cell(types, type)) {
         uint32_t cell = f->cell_for[value];
-        if (cell == UINT32_MAX) return lower_unsupported(f->owner, "release of an observed binding");
-        return lower_state_replace(f, b, cell, xr_xir_cell_element(types, type), (XrLirValue){0});
+        XrXirType element = xr_xir_cell_element(types, type);
+        if (cell != UINT32_MAX) return lower_state_replace(f, b, cell, element, (XrLirValue){0});
+        uint32_t first = f->source->blocks[b].first, before = i;
+        while (before > first && f->source->instructions[before - 1].op == XR_XIR_RELEASE) --before;
+        const XrXirInstruction *read = &f->source->instructions[before - (before > first)];
+        /* That read took the owner already. */
+        if (read->op == XR_XIR_CELL_READ && read->args[0] == value) return true;
+        return lower_physical_release(f, b, value, element, f->source->instructions[i].immediate != 0);
     }
     if (!lower_released_type(f->owner, type)) return true;
     XrLirValue *held = lower_owner_slot(f, value);

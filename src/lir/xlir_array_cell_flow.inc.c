@@ -144,8 +144,10 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
             uint32_t owner = flow->owners[id - 1];
             if (!lir_cfg_cell_value(flow->module, f, value) && !lir_cfg_reference(flow->module, type) &&
                 (type != XR_LIR_STRING_REF || !owner)) continue;
-            /* Only a write and a release accept a Cell whose owner left. */
-            uint8_t ready = lir_cfg_cell_release(v->op) || (v->op == XR_LIR_CELL_WRITE && !a) ?
+            /* Only a write, a release and the take that expects it accept a
+             * Cell whose owner left. */
+            uint8_t ready = lir_cfg_cell_release(v->op) || (v->op == XR_LIR_CELL_WRITE && !a) ||
+                    (v->op == XR_LIR_CELL_TAKE && v->bits) ?
                 LIR_ARRAY_CELL_OWNED | LIR_ARRAY_CELL_VACANT : LIR_ARRAY_CELL_OWNED;
             if (owner && (!flow->current[owner - 1] || (flow->current[owner - 1] & ~ready)))
                 return xr_lir_internal_error(d, "Managed Cell use follows release or precedes initialization",

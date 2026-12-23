@@ -1,0 +1,35 @@
+// A binding that may or may not still hold its value crosses waits and the yields of a generator.
+import time
+import runtime
+final class Token {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) { this.tx = tx }
+    size() -> i64 { return this.tx.capacity }
+}
+fn token() -> Token {
+    const (tx, rx) = Channel<i64>(1)
+    return Token(tx)
+}
+fn eat(t: move Token) -> i64 { return t.size() }
+fn list(a: move Array<i64>) -> i64 { return len(a) }
+fn waits(n: i64) -> i64 {
+    const t = token()
+    var a = [1, 2, 3]
+    var r = 0
+    if (n == 1) { r = eat(move t) + list(move a) }
+    time.sleep(1)
+    r += 10
+    time.sleep(1)
+    return r
+}
+fn gen(way: bool) -> Iterator<i64> {
+    const t = token()
+    if (way) { yield eat(move t) }
+    yield 5
+    yield 6
+}
+const before = runtime.sharedBytes()
+print(await go waits(1)); print(await go waits(0))
+print(runtime.sharedBytes() - before)
+for (w in [true, false]) { for (x in gen(w)) { print(x); if (x == 5) { break } } }
+print(runtime.sharedBytes() - before)

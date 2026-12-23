@@ -46,7 +46,7 @@
   },
   "sender_shared_with_task": {
     "exit": 0,
-    "stdout": "7\n",
+    "stdout": "7\nopen\n",
     "stderr": ""
   },
   "suspending_call": {

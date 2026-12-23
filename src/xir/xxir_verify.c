@@ -530,7 +530,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
     } else if (op->op == XR_XIR_VIEW_NEW || op->op==XR_XIR_VIEW_REBORROW) {
         if (op->immediate!=0 && op->immediate!=1) return XR_XIR_BAD_STRUCTURE;
     } else if (op->op == XR_XIR_CELL_STRING_APPEND || op->op==XR_XIR_STRING_REPLACE || op->op == XR_XIR_CLEANUP_ENTER ||
-               op->op == XR_XIR_TASK_YIELD || op->op == XR_XIR_TASK_QUERY) {
+               op->op == XR_XIR_RELEASE || op->op == XR_XIR_TASK_YIELD || op->op == XR_XIR_TASK_QUERY) {
         if (op->immediate != 0 && op->immediate != 1) return XR_XIR_BAD_STRUCTURE;
     } else if (xr_xir_op_can_overflow(op->op)) {
         const int64_t kind = op->immediate & ~(int64_t)XR_XIR_WRITTEN_EVALUATED;
@@ -1620,6 +1620,8 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
                 function->operands[op->args[0] + a] : op->args[a];
             XrXirStatus status = local_operand(context->module->types, function, op, id, a);
             if (status == XR_XIR_OK) status = value_use(function, graph, i, id, operand_type);
+            /* A way that has not made the value yet holds nothing to release. */
+            if (status == XR_XIR_BAD_DOMINANCE && op->op == XR_XIR_RELEASE && op->immediate) status = XR_XIR_OK;
             if (status != XR_XIR_OK)
                 return status;
         }
