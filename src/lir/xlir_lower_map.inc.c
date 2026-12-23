@@ -69,8 +69,7 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
         uint32_t cell = f->array_places ? f->array_places[op->args[0]] : UINT32_MAX;
         if (cell != UINT32_MAX) {
             if (op->op == XR_XIR_PLACE_READ) return lower_managed_copy(f, block, f->current[cell], &f->values[result]);
-            XrLirValue input = {0};
-            return lower_value(f, op->args[1], &input) && lower_managed_copy(f, block, input, &f->current[cell]);
+            return lower_state_assign(f, block, cell, op->args[1]);
         }
         XrLirValue args[2] = {{0}};
         if (!lower_value(f, op->args[0], &args[0])) return false;
@@ -139,6 +138,7 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
     for (uint32_t n = 0; n < count && good; ++n)
         if (!n && cell != UINT32_MAX) args[n] = f->current[cell];
         else good = lower_value(f, grouped ? f->source->operands[op->args[0] + n] : op->args[n], &args[n]);
+    const XrLirValue binding = count ? args[0] : (XrLirValue){0};
     if (good && !construct) {
         XrLirType receiver = lower_value_type(f, args[0]);
         XrLirCellType captured;
@@ -170,6 +170,7 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
     if (good) good = lower_build(c, call.type == XR_LIR_UNIT ?
         xr_lir_emit_effect(c->module, f->blocks[block], &call) :
         xr_lir_emit_value(c->module, f->blocks[block], &call, &f->values[result]));
+    if (good && !construct && !mutation) good = lower_snapshot_end(f, block, binding, args[0]);
     xr_free(args);
     return good;
 }

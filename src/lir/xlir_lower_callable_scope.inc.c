@@ -88,8 +88,9 @@ static bool lower_lexical_invoke_exit(const XrXirFunction *body, const XirLexica
     const XrXirInstruction *invoke = &body->instructions[event->instruction];
     if ((invoke->op != XR_XIR_INVOKE && invoke->op != XR_XIR_INVOKE_INDIRECT) || invoke->targets[1] >= body->block_count) return false;
     const XrXirBlock *failure = &body->blocks[invoke->targets[1]];
-    if (failure->count != 2) return false;
-    const XrXirInstruction *error = &body->instructions[failure->first], *exit = error + 1;
+    uint32_t last = failure->first + failure->count - 1;
+    if (failure->count < 2 || xr_xir_next_operation(body, failure->first + 1) != last) return false;
+    const XrXirInstruction *error = &body->instructions[failure->first], *exit = &body->instructions[last];
     return error->op == XR_XIR_INVOKE_ERROR && error->immediate == event->instruction &&
         (exit->op == XR_XIR_PANIC_ERROR || exit->op == XR_XIR_THROW) &&
         exit->args[0] == body->parameter_count + failure->first;

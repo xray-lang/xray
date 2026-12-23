@@ -65,7 +65,7 @@ static const char *lower_text_call_uses(Lower *c, const XrXirFunction *f, uint32
      * every ordinary operand as well as the separately encoded callee. */
     for (uint32_t i = first; i < f->instruction_count; ++i) {
         const XrXirInstruction *op = &f->instructions[i];
-        if (xr_xir_op_uses_owner_slots(op->op)) continue;
+        if (xr_xir_op_uses_owner_slots(op->op) || op->op == XR_XIR_RELEASE) continue;
         if (i == first || lower_text_call_target(c, f, op)) plan[i] = i + 1;
         uint32_t count = xir_instruction_operand_count(f, op, c->source);
         bool table = xr_xir_op_uses_operand_table(op->op);
