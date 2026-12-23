@@ -49,7 +49,14 @@ class Panic(Exception):
 
 
 class TooBig(Exception):
-    """The program outgrew its budget; the generator draws another one."""
+    """The program outgrew its budget; the generator draws another one.
+
+    It ends the program where it happens, too: a panic in a cleanup would hide it.
+    """
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        finish(EXIT_TOO_BIG, reason)
 
 
 class Thrown(Exception):
@@ -323,10 +330,7 @@ class Cell:
 def run(program) -> None:
     """Run a twin and exit with the status the harness expects."""
     sys.setrecursionlimit(20_000)
-    try:
-        program()
-    except TooBig as reason:
-        finish(EXIT_TOO_BIG, reason.args[0])
+    program()
     finish(EXIT_OK)
 
 

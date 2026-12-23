@@ -213,6 +213,16 @@ class Semantics(unittest.TestCase):
             with self.assertRaisesRegex(twin.Panic, code):
                 act()
 
+    def test_a_budget_ends_the_program_before_its_cleanup(self):
+        ends = []
+        with mock.patch.object(twin, "finish", new=lambda *end: ends.append(end)):
+            with self.assertRaises(twin.Panic):
+                try:
+                    twin.bounded("x" * (twin.MAX_LENGTH + 1))
+                finally:
+                    twin.at((1,), 1)
+        self.assertEqual(ends[0], (twin.EXIT_TOO_BIG, "length"))
+
     def test_float_division_never_stops(self):
         self.assertEqual(twin.div("f64", 1.0, 0.0), math.inf)
         self.assertEqual(twin.div("f64", 1.0, -0.0), -math.inf)
