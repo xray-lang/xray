@@ -219,12 +219,6 @@ static XrHirTypeId native_error(HirTyper *t, XrHirTypeId self, const XrNativeMem
     return member->error ? declared_type(t, self, 0, member->error) : scalar(XR_XIR_NEVER);
 }
 
-/* The table writes i64 for these, and they keep the width of the integer. */
-static bool keeps_width(XrNativeOperation operation) {
-    return operation == XR_NATIVE_OPERATION_INTEGER_BYTESWAP || operation == XR_NATIVE_OPERATION_INTEGER_ROTATE_LEFT ||
-        operation == XR_NATIVE_OPERATION_INTEGER_ROTATE_RIGHT;
-}
-
 static XrHirTypeId call_native(HirTyper *t, XrHirId node, XrHirTypeId self, const XrNativeMemberDeclaration *member) {
     HirCallback shape;
     if (!member->is_static && callback_of(t, self, member, &shape) &&
@@ -239,8 +233,7 @@ static XrHirTypeId call_native(HirTyper *t, XrHirId node, XrHirTypeId self, cons
             listed.types[i] = xr_hir_pool_optional(t->tree, listed.types[i]);
     }
     (void)read_listed(t, node, &listed, 0);
-    return gives(t, keeps_width(member->operation) ? self : declared_type(t, self, 0, member->result),
-        native_error(t, self, member));
+    return gives(t, declared_type(t, self, 0, member->result), native_error(t, self, member));
 }
 
 /* The members of a raw pointer, which no native declaration lists. */

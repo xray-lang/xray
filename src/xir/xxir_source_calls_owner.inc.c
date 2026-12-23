@@ -192,7 +192,7 @@ static XrXirStatus query_call_signature(SourceQueryCopy *copy,const XrXirSourceC
                     xr_native_shape_is(native->result,XR_NATIVE_SHAPE_NULLABLE)?xr_xir_nullable_element(view->types,result)==type:
                     source_overflowing_type_of(view->types,result,type);
             } else receiver=source_integer_bit_operation(native->operation)&&
-                result==(source_bits_preserve_type(native->operation)?type:XR_XIR_I64);
+                result==(xr_native_shape_is(native->result,XR_NATIVE_SHAPE_SELF)?type:XR_XIR_I64);
             receiver=receiver&&xr_xir_type_is_integer(type)&&
                 (!signature->parameter_count||signature->parameters[0].type==argument);
         }

@@ -403,9 +403,7 @@ static bool source_integer_ground_result(SourceContext *ctx,AstNode *node,
     XrXirType type=XR_XIR_UNIT;
     const XrNativeShape *shape=xr_native_shape(member->result);
     switch (shape->kind) {
-    case XR_NATIVE_SHAPE_I64:
-        type=source_bits_preserve_type(member->operation) ? receiver.type : XR_XIR_I64;
-        break;
+    case XR_NATIVE_SHAPE_I64: type=XR_XIR_I64;break;
     case XR_NATIVE_SHAPE_SELF: type=receiver.type;break;
     case XR_NATIVE_SHAPE_NULLABLE:
         if (!source_nullable_type(ctx,receiver.type,&type)) return false;

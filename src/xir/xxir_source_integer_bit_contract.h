@@ -13,16 +13,13 @@
 #include "../shared/xnative_declaration.h"
 #include "../types/xty_pool.h"
 
-static inline bool source_bits_preserve_type(XrNativeOperation operation) {
-    return operation==XR_NATIVE_OPERATION_INTEGER_BYTESWAP ||
-        operation==XR_NATIVE_OPERATION_INTEGER_ROTATE_LEFT || operation==XR_NATIVE_OPERATION_INTEGER_ROTATE_RIGHT;
-}
 static inline bool source_integer_bit_operation(XrNativeOperation operation) {
     switch (operation) {
     case XR_NATIVE_OPERATION_INTEGER_POPCOUNT: case XR_NATIVE_OPERATION_INTEGER_LEADING_ZEROS:
-    case XR_NATIVE_OPERATION_INTEGER_TRAILING_ZEROS:
+    case XR_NATIVE_OPERATION_INTEGER_TRAILING_ZEROS: case XR_NATIVE_OPERATION_INTEGER_BYTESWAP:
+    case XR_NATIVE_OPERATION_INTEGER_ROTATE_LEFT: case XR_NATIVE_OPERATION_INTEGER_ROTATE_RIGHT:
         return true;
-    default: return source_bits_preserve_type(operation);
+    default: return false;
     }
 }
 /* Whether the operand and the value have the receiver's own type. */

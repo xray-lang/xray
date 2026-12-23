@@ -10,6 +10,8 @@ import re
 
 TYPE_MARKER = re.compile(r'^\s*//\s*@native-type\s+id=([1-9][0-9]*)\s*$', re.M)
 OP_MARKER = re.compile(r'// @native-operation ([A-Z][A-Z_0-9]*)\b')
+# The operation of the member below. `builtin`: the compiler expands it. `unimplemented`: no back end has it.
+NATIVE_MEMBER = re.compile(r'@native\("([a-z][a-z0-9_]*)", (builtin|unimplemented)\)')
 IDENT = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
 TOKENS = re.compile(r'\s*(\.\.\.|->|[A-Za-z_][A-Za-z0-9_]*|[<>()?,:|])')
 
@@ -276,6 +278,11 @@ def parse_source(source):
                 if not operation or header is None or closed:
                     raise ValueError('misplaced or invalid operation: ' + line)
                 operation = operation[1]
+        elif line.startswith('@native'):
+            declared = NATIVE_MEMBER.fullmatch(line)
+            if not declared or header is None or closed or operation:
+                raise ValueError('misplaced or invalid operation: ' + line)
+            operation = declared[1].upper() if declared[2] == 'builtin' else 'NONE'
         elif companion or header is None and line.startswith('enum '):
             companion = line != '}'
         elif not line:
@@ -878,6 +885,8 @@ def native_declarations(root):
         text = path.read_text(encoding='utf-8')
         relative = path.relative_to(library).as_posix()
         module = relative.split('/')[0]
+        if module == 'types':
+            continue
         rows = list(NATIVE_DECLARATION.finditer(text))
         if len(rows) != len(re.findall(r'^\s*@native\b', text, re.M)):
             raise ValueError(f'{relative}: @native needs "symbol" and a one-line private fn without a body')

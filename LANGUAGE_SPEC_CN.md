@@ -6877,8 +6877,8 @@ BigInt 使用 `123n` 字面量或 `i64.toBigInt()`；JSON 使用 `JSON.parse<T>`
 | `addOverflows(other)` / `subOverflows(other)` / `mulOverflows(other)` | `(i64) -> bool` | 仅报告有符号溢出（要结果用 `checked*`） |
 | `popcount()` | `() -> i64` | 二补码位表示中置位的个数 |
 | `leadingZeros()` / `trailingZeros()` | `() -> i64` | 前导/后缀零比特数（`0` 返回 `64`） |
-| `byteswap()` | `() -> i64` | 反转字节序 |
-| `rotateLeft(n)` / `rotateRight(n)` | `(i64) -> i64` | 循环移位（`n` 按模 64） |
+| `byteswap()` | `() -> Self` | 反转字节序 |
+| `rotateLeft(n)` / `rotateRight(n)` | `(i64) -> Self` | 循环移位（`n` 按模 64） |
 
 表中的 `Self` 是接收者的类型。这些方法适用于 `i8`..`i64` 和 `u8`..`u64`，参数必须与接收者同型，需要时先写 `as`。
 

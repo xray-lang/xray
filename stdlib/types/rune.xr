@@ -1,16 +1,16 @@
 // Built-in Unicode scalar type. A rune is always a valid Unicode scalar value.
 // @native-type id=15
 class rune {
-    // @native-operation RUNE_TO_U32 allocation=no_heap failures=none ownership=owned
+    @native("rune_to_u32", builtin)
     toUInt32() -> u32
-    // @native-operation RUNE_TO_STRING allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("rune_to_string", builtin)
     toString() -> string
-    // @native-operation RUNE_IS_LETTER allocation=no_heap failures=none ownership=owned
+    @native("rune_is_letter", builtin)
     isLetter() -> bool
-    // @native-operation RUNE_IS_NUMBER allocation=no_heap failures=none ownership=owned
+    @native("rune_is_number", builtin)
     isNumber() -> bool
-    // @native-operation RUNE_IS_ALPHANUMERIC allocation=no_heap failures=none ownership=owned
+    @native("rune_is_alphanumeric", builtin)
     isAlphanumeric() -> bool
-    // @native-operation RUNE_IS_WHITESPACE allocation=no_heap failures=none ownership=owned
+    @native("rune_is_whitespace", builtin)
     isWhitespace() -> bool
 }

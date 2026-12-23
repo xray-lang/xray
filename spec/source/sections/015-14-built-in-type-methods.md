@@ -29,8 +29,8 @@ order: 015
 | `addOverflows(other)` / `subOverflows(other)` / `mulOverflows(other)` | `(i64) -> bool` | 仅报告有符号溢出（要结果用 `checked*`） |
 | `popcount()` | `() -> i64` | 二补码位表示中置位的个数 |
 | `leadingZeros()` / `trailingZeros()` | `() -> i64` | 前导/后缀零比特数（`0` 返回 `64`） |
-| `byteswap()` | `() -> i64` | 反转字节序 |
-| `rotateLeft(n)` / `rotateRight(n)` | `(i64) -> i64` | 循环移位（`n` 按模 64） |
+| `byteswap()` | `() -> Self` | 反转字节序 |
+| `rotateLeft(n)` / `rotateRight(n)` | `(i64) -> Self` | 循环移位（`n` 按模 64） |
 
 表中的 `Self` 是接收者的类型。这些方法适用于 `i8`..`i64` 和 `u8`..`u64`，参数必须与接收者同型，需要时先写 `as`。
 
@@ -427,8 +427,8 @@ This section summarizes the methods, signatures, and behavior of each built-in t
 | `addOverflows(other)` / `subOverflows(other)` / `mulOverflows(other)` | `(i64) -> bool` | reports signed overflow only (use `checked*` for the value) |
 | `popcount()` | `() -> i64` | number of set bits in the two's-complement representation |
 | `leadingZeros()` / `trailingZeros()` | `() -> i64` | leading/trailing zero bit count (`0` yields `64`) |
-| `byteswap()` | `() -> i64` | reverses the byte order |
-| `rotateLeft(n)` / `rotateRight(n)` | `(i64) -> i64` | bit rotation (`n` taken modulo 64) |
+| `byteswap()` | `() -> Self` | reverses the byte order |
+| `rotateLeft(n)` / `rotateRight(n)` | `(i64) -> Self` | bit rotation (`n` taken modulo 64) |
 
 `Self` in the table is the type of the receiver. These methods exist on `i8`..`i64` and `u8`..`u64`, and the argument must have the receiver's type; write `as` first where it does not.
 

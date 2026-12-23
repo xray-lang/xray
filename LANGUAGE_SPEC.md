@@ -6927,8 +6927,8 @@ This section summarizes the methods, signatures, and behavior of each built-in t
 | `addOverflows(other)` / `subOverflows(other)` / `mulOverflows(other)` | `(i64) -> bool` | reports signed overflow only (use `checked*` for the value) |
 | `popcount()` | `() -> i64` | number of set bits in the two's-complement representation |
 | `leadingZeros()` / `trailingZeros()` | `() -> i64` | leading/trailing zero bit count (`0` yields `64`) |
-| `byteswap()` | `() -> i64` | reverses the byte order |
-| `rotateLeft(n)` / `rotateRight(n)` | `(i64) -> i64` | bit rotation (`n` taken modulo 64) |
+| `byteswap()` | `() -> Self` | reverses the byte order |
+| `rotateLeft(n)` / `rotateRight(n)` | `(i64) -> Self` | bit rotation (`n` taken modulo 64) |
 
 `Self` in the table is the type of the receiver. These methods exist on `i8`..`i64` and `u8`..`u64`, and the argument must have the receiver's type; write `as` first where it does not.
 

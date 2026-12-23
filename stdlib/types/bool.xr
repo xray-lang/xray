@@ -1,12 +1,10 @@
 // Built-in bool type — implementation in src/runtime/value/xbool_methods.c
 // @native-type id=14
 class bool {
-    // @native-operation BOOL_TO_STRING allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("bool_to_string", builtin)
     toString() -> string
-    // @native-operation BOOL_PARSE allocation=may_heap failures=allocation,retain,limit ownership=owned
-    // @lowered
+    @native("bool_parse", builtin)
     static parse(text: string) throws(NumberParseError) -> bool
-    // @native-operation BOOL_TRY_PARSE allocation=may_heap failures=allocation,retain,limit ownership=owned
-    // @lowered
+    @native("bool_try_parse", builtin)
     static tryParse(text: string) -> bool?
 }

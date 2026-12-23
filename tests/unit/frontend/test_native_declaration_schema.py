@@ -97,11 +97,14 @@ class NativeDeclarations(unittest.TestCase):
                 number(text)
 
     def test_a_source_outside_the_grammar_is_rejected(self):
-        accepted = declared('    // @native-operation ARRAY_GET\n    get(index: i64) -> T')
+        accepted = declared('    @native("array_get", builtin)\n    get(index: i64) -> T')
         self.assertEqual(schema.parse_source(accepted)[1][0].operation, 'ARRAY_GET')
+        unimplemented = accepted.replace('builtin', 'unimplemented')
+        self.assertEqual(schema.parse_source(unimplemented)[1][0].operation, 'NONE')
         for before, after in [('get(', 'get'), ('-> T', '-> '), ('-> T', '-> Array<T'), ('index: i64', 'index: i64, index: T'),
                               ('get(', 'static ref get('), ('index: i64', 'value@index: i64'), ('index: i64', 'index: move i64'),
-                              ('-> T', '-> T\n    get: i64'), ('-> T', '-> T extra'), ('ARRAY_GET', 'array_get'),
+                              ('-> T', '-> T\n    get: i64'), ('-> T', '-> T extra'), ('array_get', 'ARRAY_GET'),
+                              ('builtin', 'suspends'), (', builtin', ''), ('    @native', '    @native("other", builtin)\n    @native'),
                               ('// @native-type id=1', ''), ('// @native-type id=1', '// @native-type id=1\n// @native-type id=2'),
                               ('struct Sample', 'type Sample'), ('\n}\n', '\n'), ('\n}\n', '\n}\nclass Other {\n}\n'),
                               ('    get(index: i64) -> T\n', '')]:
