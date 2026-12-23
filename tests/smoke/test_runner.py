@@ -1,8 +1,10 @@
 """Regression tests for a smoke gate that must never hide a product failure."""
 import hashlib
 import json
+import os
 import sys
 import tempfile
+import time
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -277,6 +279,24 @@ class ServerSessionTests(unittest.TestCase):
         for connections in (0, 2):
             with self.subTest(connections=connections):
                 self.assertNotEqual(self.run_session(self.requests, connections).returncode, 0)
+
+    @unittest.skipUnless(sys.platform == "darwin", "only macOS refuses to signal an ended process")
+    def test_a_server_may_end_right_before_it_is_stopped(self):
+        def look(server):
+            """Say that the server runs, but return only once it has ended and nobody has reaped it."""
+            limit = time.monotonic() + 10
+            while time.monotonic() < limit:
+                try:
+                    os.killpg(server.pid, 0)
+                except PermissionError:
+                    return None
+                time.sleep(0.01)
+            self.fail("the server did not end")
+
+        with patch.object(server_session, "_talk", return_value="no reply"), \
+                patch.object(server_session.subprocess.Popen, "poll", look):
+            actual = self.run_session(self.requests, script="print('bye')")
+        self.assertEqual((actual.returncode, actual.stdout, actual.stderr), (1, b"bye\n", b"no reply\n"))
 
     def test_an_instrumented_build_stretches_the_limit(self):
         slow = "import time; time.sleep(1)\n" + SERVER
