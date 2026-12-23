@@ -128,7 +128,7 @@ static XrHirSyntaxId given_interfaces(HirBuilder *b, const XrHirOutline *outline
     for (uint32_t i = 0; i < count && healthy(b); ++i) {
         if (made && made->records[i].nominal_declaration != nominal)
             continue;
-        const XrXirInterfaceApplication *row = made ? &made->records[i].interface : &extends->parents[i];
+        const XrXirInterfaceApplication *row = made ? &made->records[i].application : &extends->parents[i];
         list = list ? list : open_type(b, XR_HIR_SYNTAX_LIST);
         add_child(b, given_name(b, outline, outline_interface(b, outline, row->declaration), row->arguments,
             row->argument_count));
