@@ -136,16 +136,6 @@ def main() -> None:
             program = module_source.read_bytes() + b"\n" + source.read_bytes()
             source = work / source.name
             source.write_bytes(program)
-        if "stdlib_class" in first_case:
-            # Exercise the shipped declaration when its transport dependencies
-            # require providers outside the current execution profile.
-            module, class_name = first_case["stdlib_class"]
-            text = (root / "stdlib" / module / f"{module}.xr").read_text(encoding="utf-8")
-            start = text.index(f"export final class {class_name} {{")
-            end = text.index("\n}", start) + 2
-            program = text[start:end] + "\n" + source.read_text(encoding="utf-8")
-            source = work / source.name
-            source.write_text(program, encoding="utf-8")
         lowering_error = first_case.get("lowering_error")
         native_lowering_error = first_case.get("native_lowering_error")
         products = work
