@@ -109,7 +109,7 @@ static const XlspSymbolInfo g_xlsp_stdlib_cluster_symbols[] = {
     {"MAX_MISSED_HEARTBEATS", XLSP_SYM_CONSTANT, "i64", "", NULL, 0},
     {"HEARTBEAT_TICK_MIN_MS", XLSP_SYM_CONSTANT, "i64", "", NULL, 0},
     {"TOMBSTONE_RETENTION_MS", XLSP_SYM_CONSTANT, "i64", "", NULL, 0},
-    {"PHI_THRESHOLD", XLSP_SYM_CONSTANT, "unknown", "", NULL, 0},
+    {"PHI_THRESHOLD", XLSP_SYM_CONSTANT, "f64", "", NULL, 0},
     {"PHI_WINDOW_SIZE", XLSP_SYM_CONSTANT, "i64", "", NULL, 0},
     {"PHI_MIN_SAMPLES", XLSP_SYM_CONSTANT, "i64", "", NULL, 0},
     {"DISCOVERY_MAGIC", XLSP_SYM_CONSTANT, "i64", "", NULL, 0},

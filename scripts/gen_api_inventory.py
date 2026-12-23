@@ -22,7 +22,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import builtin_symbols  # noqa: E402  (repo-local helper, needs the path above)
 import gen_native_declarations  # noqa: E402
-from gen_stdlib_types import PURE_ENUM_PATTERN  # noqa: E402
+from gen_stdlib_types import PURE_ENUM_PATTERN, infer_const_type  # noqa: E402
 from inventory_enum_migration import lex, matching_pairs, split_payload_fields  # noqa: E402
 
 
@@ -308,21 +308,6 @@ def source_throws_clause(text: str, open_index: int) -> str:
     return "throws(" + " ".join(text[tail + 1:end].strip().split()) + ")" if end >= 0 else ""
 
 
-def infer_const_type(value: str, annotation: str | None) -> str:
-    if annotation:
-        return annotation.strip()
-    value = value.strip()
-    if value.startswith('"'):
-        return "string"
-    if value in {"true", "false"}:
-        return "bool"
-    if re.fullmatch(r"-?(?:0x[0-9A-Fa-f]+|\d+)", value):
-        return "i64"
-    if re.fullmatch(r"-?\d+\.\d+", value):
-        return "f64"
-    return "unknown"
-
-
 def parse_exported_names(text: str) -> list[str]:
     """Return names whose own top-level declaration carries `export`.
 
@@ -369,7 +354,7 @@ MEMBER_METHOD_RE = re.compile(
     r"(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?P<generics><[^>]+>)?\s*\("
 )
 MEMBER_SIGNATURE_START_RE = MEMBER_METHOD_RE
-MEMBER_FIELD_RE = re.compile(r"^\s*(?:const\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([^=\n]+)$")
+MEMBER_FIELD_RE = re.compile(r"^\s*(?:const\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([^=\n]+(?:=[^\n]+)?)$")
 
 
 def parse_signature_tail(line: str, open_index: int) -> tuple[str, str | None] | None:
@@ -975,7 +960,7 @@ def collect_pure_stdlib(root: Path) -> list[dict[str, Any]]:
                     namespace=module,
                     name=name,
                     kind="const",
-                    signature=f": {infer_const_type(match.group(3), match.group(2))}",
+                    signature=f": {infer_const_type(match.group(2), match.group(3))}",
                     source=rel(root, path),
                     line=line_for_offset(text, match.start()),
                     doc_surface=surface,
