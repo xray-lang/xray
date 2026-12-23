@@ -42,7 +42,7 @@ typedef enum XrHirNodeClass {
 /* Kind, class and spelling. The comment gives the children in order and what
  * `data` names; a child written [x] is zero when the source leaves it out. */
 #define XR_HIR_NODE_KINDS(X) \
-    X(POISON, EXPRESSION, "poison")                  /* what could be built; reason */ \
+    X(POISON, EXPRESSION, "poison")                  /* what could be built; reason and the kind it would be */ \
     X(NULL, EXPRESSION, "null") \
     X(BOOL, EXPRESSION, "bool")                      /* zero or one */ \
     X(INT, EXPRESSION, "int")                        /* literal */ \
@@ -76,10 +76,10 @@ typedef enum XrHirNodeClass {
     X(SLICE, EXPRESSION, "slice")                    /* object, [start], [end] */ \
     X(CALL, EXPRESSION, "call")                      /* callee, arguments; call row */ \
     X(CLOSURE, EXPRESSION, "closure")                /* FUNCTION item; definition */ \
-    X(ARRAY, EXPRESSION, "array")                    /* elements */ \
+    X(ARRAY, EXPRESSION, "array")                    /* elements; first range row, one for each */ \
     X(ARRAY_REPEAT, EXPRESSION, "array-repeat")      /* value, count */ \
     X(TUPLE, EXPRESSION, "tuple")                    /* elements */ \
-    X(MAP, EXPRESSION, "map")                        /* key and value pairs */ \
+    X(MAP, EXPRESSION, "map")                        /* key and value pairs; first range row, one for each */ \
     X(SPREAD, EXPRESSION, "spread")                  /* value */ \
     X(AGGREGATE, EXPRESSION, "aggregate")            /* type, field values; first member row */ \
     X(VARIANT, EXPRESSION, "variant")                /* variant, field values; first member row */ \
@@ -100,7 +100,7 @@ typedef enum XrHirNodeClass {
     X(BLOCK, STATEMENT, "block")                     /* statements */ \
     X(EVALUATE, STATEMENT, "evaluate")               /* value */ \
     X(BIND, STATEMENT, "bind")                       /* [initial value]; definition */ \
-    X(DESTRUCTURE, STATEMENT, "destructure")         /* value, a BIND or ASSIGN for each named element; arity */ \
+    X(DESTRUCTURE, STATEMENT, "destructure")         /* value, then a BIND, ASSIGN, DESTRUCTURE or zero for each element */ \
     X(IF, STATEMENT, "if")                           /* condition, then, [else] */ \
     X(LOOP, STATEMENT, "loop")                       /* [condition], body, [step]; label */ \
     X(FOR_IN, STATEMENT, "for-in")                   /* first BIND, [second BIND], collection, body; label */ \
@@ -132,8 +132,8 @@ typedef enum XrHirNodeClass {
     X(PARAMETER, ITEM, "parameter")                  /* [default], [DESTRUCTURE]; definition */ \
     X(TYPE, ITEM, "type")                            /* members; definition */ \
     X(MEMBER, ITEM, "member")                        /* [initial value]; definition */ \
-    X(IMPORT, ITEM, "import")                        /* module definition */ \
-    X(EXPORT, ITEM, "export")                        /* module definition */ \
+    X(IMPORT, ITEM, "import")                        /* import row */ \
+    X(EXPORT, ITEM, "export")                        /* import row */ \
     X(ASSEMBLY, ITEM, "assembly")                    /* text */
 
 typedef enum XrHirNodeKind {
@@ -174,7 +174,13 @@ enum {
     XR_HIR_FLAG_PINNED = 1u << 18,       /* GO */
     XR_HIR_FLAG_LINKED = 1u << 19,       /* GO */
     XR_HIR_FLAG_FORBIDDEN = 1u << 20,    /* CATCH: header the language refuses */
-    XR_HIR_FLAG_PAIR = 1u << 21          /* FOR_IN: two names are written; `_` is one without a node */
+    XR_HIR_FLAG_PAIR = 1u << 21,         /* FOR_IN: two names are written; `_` is one without a node */
+    XR_HIR_FLAG_DECLARES = 1u << 22,     /* DESTRUCTURE: the names are new */
+    XR_HIR_FLAG_MUTABLE = 1u << 23,      /* DESTRUCTURE: declared with var */
+    XR_HIR_FLAG_MARKED = 1u << 24,       /* REFERENCE, THIS: the root of a place written after ref or move */
+    XR_HIR_FLAG_COUNTED = 1u << 25,      /* BLOCK, LOOP: written for (a; b; c); the block holds what `a` declares */
+    XR_HIR_FLAG_PATH = 1u << 26,         /* VARIANT_SHAPE: written without a list of fields */
+    XR_HIR_FLAG_TYPED = 1u << 27         /* FOR_IN: the first name has a written type */
 };
 
 typedef enum XrHirPoison {
@@ -188,6 +194,15 @@ typedef enum XrHirPoison {
     XR_HIR_POISON_COUNT
 } XrHirPoison;
 
+/* The two parts of the data of a POISON node. Its member row keeps the name or
+ * label that means nothing. */
+static inline uint32_t xr_hir_poison_reason(uint32_t data) {
+    return data & 0xffu;
+}
+static inline uint32_t xr_hir_poison_kind(uint32_t data) {
+    return data >> 8;
+}
+
 typedef struct XrHirSpan {
     uint32_t line, column, end_line, end_column;
 } XrHirSpan;
@@ -200,7 +215,8 @@ typedef struct XrHirNode {
     XrHirTypeId type;     /* of an expression; zero while unknown */
     uint32_t first, count; /* children in the link table; first is zero-based */
     uint32_t data;
-    uint32_t member;      /* one-based row of the written member name, if there is one */
+    uint32_t member;      /* one-based row of the written member name, or of the `for` or the
+                           * mark that a FOR_IN or a MARKED node was written with */
 } XrHirNode;
 
 typedef enum XrHirDefKind {
@@ -253,7 +269,9 @@ enum {
     XR_HIR_DEF_REST = 1u << 19,
     XR_HIR_DEF_MODULE_LEVEL = 1u << 20, /* BINDING */
     XR_HIR_DEF_READ_ONLY = 1u << 21,    /* PROPERTY */
-    XR_HIR_DEF_FORWARD = 1u << 22       /* IMPORT: exported without being visible here */
+    XR_HIR_DEF_FORWARD = 1u << 22,      /* IMPORT: exported without being visible here */
+    XR_HIR_DEF_RENAMED = 1u << 23,      /* IMPORT: named with `as` */
+    XR_HIR_DEF_TYPE_INIT = 1u << 24     /* METHOD: runs once for the type */
 };
 
 typedef struct XrHirDefinition {
@@ -264,7 +282,7 @@ typedef struct XrHirDefinition {
     XrHirDefId parent, next, first, last; /* owner, sibling, members */
     XrHirTextId name;
     uint32_t origin;
-    XrHirSpan range; /* the name token; empty when nothing was written */
+    XrHirSpan range; /* the name token, or the written mode of a receiver; empty when nothing was written */
     XrHirSyntaxId type;
     XrHirId node;    /* item or binding node */
     XrHirDefId target;
@@ -274,7 +292,7 @@ typedef struct XrHirDefinition {
 } XrHirDefinition;
 
 typedef struct XrHirAttribute {
-    uint32_t kind, timeout, derive, panic_code; /* AttributeKind and its fields */
+    uint32_t kind, timeout, derive, panic_code, native; /* AttributeKind and its fields */
     XrHirTextId text;
 } XrHirAttribute;
 
@@ -289,6 +307,11 @@ typedef struct XrHirSignature {
     XrHirSyntaxId result;
     uint32_t throws_syntax; /* XrThrowsSyntax */
     XrHirSyntaxId throws_type;
+    uint32_t throws_line, throws_column;
+    XrHirDefId first_type_parameter; uint32_t type_parameter_count; /* consecutive definitions */
+    XrHirDefId receiver;
+    uint32_t leading;         /* members of a type before its methods, or methods before the properties */
+    uint32_t native;          /* one-based attribute row that names the operation behind a declaration */
     XrHirSyntaxId base;       /* class being extended */
     XrHirSyntaxId interfaces; /* list */
     XrHirSyntaxId conditions; /* list of constrained type parameters */
@@ -363,21 +386,35 @@ typedef enum XrHirSyntaxKind {
 enum {
     XR_HIR_SYNTAX_NO_SUSPEND = 1u << 0,
     XR_HIR_SYNTAX_ESCAPING = 1u << 1,
-    XR_HIR_SYNTAX_REST_LAST = 1u << 2
+    XR_HIR_SYNTAX_REST_LAST = 1u << 2,
+    XR_HIR_SYNTAX_LENDS = 1u << 3 /* a function type that says what its result borrows from */
 };
 
 /* A type as written, with its names resolved. */
 typedef struct XrHirTypeSyntax {
     uint32_t kind, flags;
-    uint32_t detail;     /* scalar, or callable root of a function */
-    uint32_t throws_syntax;
+    uint32_t detail;     /* scalar, callable root of a function, or the length when it is a literal */
+    uint32_t throws_syntax, throws_line, throws_column;
     XrHirTextId name;    /* whole spelling, qualifier included */
+    XrHirTextId qualifier; /* the module in front of a constructed or extended type */
     XrHirDefId target;   /* zero for an unknown name */
     XrHirId length;
     uint32_t first, count; /* children in the link table */
     uint32_t first_parameter; /* function: one argument row for each parameter */
-    XrHirSpan range;
+    XrHirSpan range;     /* of the last name */
+    uint32_t line, column; /* where the type starts */
 } XrHirTypeSyntax;
+
+/* What an import or export statement says. Its definitions are consecutive
+ * and follow the member rows. */
+typedef struct XrHirImport {
+    XrHirTextId specifier;
+    uint32_t end_line, end_column; /* right after the specifier */
+    XrHirDefId module;             /* zero while unknown */
+    XrHirDefId first_definition;
+    uint32_t first_member, member_count; /* selected names; none for the whole module */
+    bool whole;                    /* EXPORT: written with `*` */
+} XrHirImport;
 
 typedef struct XrHirText {
     uint32_t offset, length;
@@ -415,6 +452,8 @@ typedef struct XrHirTreeView {
     const XrHirArgument *arguments; uint32_t argument_count;
     const XrHirMemberName *members; uint32_t member_count;
     const XrHirLiteralValue *literals; uint32_t literal_count;
+    const XrHirImport *imports; uint32_t import_count;
+    const XrHirSpan *ranges; uint32_t range_count; /* written extents, parentheses included */
     const XrHirText *texts; uint32_t text_count;
     const char *bytes; uint32_t byte_count;
     const XrHirId *syntax_nodes; uint32_t syntax_node_count;
@@ -430,9 +469,9 @@ static inline XrXirType xr_hir_type_of(XrHirTypeId type) {
     return (XrXirType)(type - 1);
 }
 
-/* One parsed module. The program is borrowed for the build only. All modules
- * of one build come from one compiler session, so a syntax id names one node
- * in all of them. */
+/* One module. The program is borrowed for the build only, and a module that
+ * has none declares nothing here. All modules of one build come from one
+ * compiler session, so a syntax id names one node in all of them. */
 typedef struct XrHirTreeModule {
     const char *name;
     const struct AstNode *program;

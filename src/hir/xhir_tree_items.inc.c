@@ -54,7 +54,8 @@ static void declare_methods(HirBuilder *b, XrHirDefId owner, AstNode *const *met
             def_at(b, member)->flags = (method->is_static ? XR_HIR_DEF_STATIC : 0u) |
                 (method->is_private ? XR_HIR_DEF_PRIVATE : 0u) | (method->is_protected ? XR_HIR_DEF_PROTECTED : 0u) |
                 (method->is_override ? XR_HIR_DEF_OVERRIDE : 0u) | (method->is_getter ? XR_HIR_DEF_GETTER : 0u) |
-                (method->is_setter ? XR_HIR_DEF_SETTER : 0u) | (method->is_operator ? XR_HIR_DEF_OPERATOR : 0u);
+                (method->is_setter ? XR_HIR_DEF_SETTER : 0u) | (method->is_operator ? XR_HIR_DEF_OPERATOR : 0u) |
+                (method->is_static_constructor ? XR_HIR_DEF_TYPE_INIT : 0u);
         declare_member(b, owner, member);
     }
 }
@@ -170,8 +171,11 @@ static void declare_imports(HirBuilder *b, const AstNode *syntax) {
         const char *name = member ? (member->alias ? member->alias : member->name) : import->alias;
         XrNameSpan at = member ? (member->alias ? member->alias_span : member->name_span) :
             import->alias_span.line ? import->alias_span : import->module_name_span;
-        declare_in(b, b->module_def, define(b, XR_HIR_DEF_IMPORT, b->module_def, name, syntax,
-            name_span(at.line, at.column, name)));
+        XrHirDefId local = define(b, XR_HIR_DEF_IMPORT, b->module_def, name, syntax,
+            name_span(at.line, at.column, name));
+        if (member ? member->alias != NULL : import->alias_span.line > 0)
+            def_at(b, local)->flags |= XR_HIR_DEF_RENAMED;
+        declare_in(b, b->module_def, local);
     }
 }
 
@@ -182,7 +186,8 @@ static void declare_exports(HirBuilder *b, const AstNode *syntax) {
         const ReexportMember *member = &export->reexport_members[i];
         XrHirDefId forward = define(b, XR_HIR_DEF_IMPORT, b->module_def,
             member->alias ? member->alias : member->name, syntax, (XrHirSpan){0});
-        def_at(b, forward)->flags = XR_HIR_DEF_EXPORTED | XR_HIR_DEF_FORWARD;
+        def_at(b, forward)->flags = XR_HIR_DEF_EXPORTED | XR_HIR_DEF_FORWARD |
+            (member->alias ? XR_HIR_DEF_RENAMED : 0u);
         declare_in(b, b->module_def, forward);
     }
 }
@@ -194,9 +199,15 @@ static void enter_module(HirBuilder *b, uint32_t module) {
     b->loop = NULL;
 }
 
+static const ProgramNode *program_of(const HirBuilder *b, uint32_t module) {
+    static const ProgramNode none;
+    const AstNode *program = b->input->modules[module].program;
+    return program ? &program->as.program : &none;
+}
+
 static void declare_module(HirBuilder *b, uint32_t module) {
     enter_module(b, module);
-    const ProgramNode *program = &b->input->modules[module].program->as.program;
+    const ProgramNode *program = program_of(b, module);
     for (int i = 0; i < program->count && healthy(b); ++i) {
         const AstNode *syntax = program->statements[i];
         if (!syntax)
@@ -239,7 +250,7 @@ static XrHirDefId imported_module(HirBuilder *b, const char *specifier) {
 static void link_module(HirBuilder *b, uint32_t module) {
     enter_module(b, module);
     XrHirDefId at = def_at(b, b->module_def)->first;
-    const ProgramNode *program = &b->input->modules[module].program->as.program;
+    const ProgramNode *program = program_of(b, module);
     for (int i = 0; i < program->count && healthy(b); ++i) {
         const AstNode *syntax = program->statements[i];
         bool import = syntax && syntax->type == AST_IMPORT_STMT;
@@ -271,7 +282,7 @@ static void link_module(HirBuilder *b, uint32_t module) {
 /* An alias of a plain name stands for it, so `Alias.member` can be decided. */
 static void link_aliases(HirBuilder *b, uint32_t module) {
     enter_module(b, module);
-    const ProgramNode *program = &b->input->modules[module].program->as.program;
+    const ProgramNode *program = program_of(b, module);
     for (int i = 0; i < program->count && healthy(b); ++i) {
         const AstNode *syntax = program->statements[i];
         if (!syntax || syntax->type != AST_TYPE_ALIAS)
@@ -289,16 +300,20 @@ static void link_aliases(HirBuilder *b, uint32_t module) {
 
 /* ---- Building ---- */
 
+/* Gives the one-based row. */
+static uint32_t attribute_row(HirBuilder *b, const XrAttribute *attribute) {
+    XrHirTextId text = attribute ? text_of(b, attribute->str_arg) : 0;
+    XrHirAttribute *row = xr_hir_tree_append(b->tree, XR_HIR_TABLE_ATTRIBUTES, 1);
+    if (row && attribute)
+        *row = (XrHirAttribute){attribute->kind, attribute->timeout > 0 ? (uint32_t)attribute->timeout : 0,
+            attribute->derive_flags, attribute->panic_code, attribute->native_flags, text};
+    return row ? row_count(b, XR_HIR_TABLE_ATTRIBUTES) : 0;
+}
+
 static void attribute_rows(HirBuilder *b, XrAttribute *const *attributes, int count, XrHirSignature *signature) {
     signature->first_attribute = row_count(b, XR_HIR_TABLE_ATTRIBUTES);
-    for (int i = 0; i < count && healthy(b); ++i) {
-        const XrAttribute *attribute = attributes ? attributes[i] : NULL;
-        XrHirTextId text = attribute ? text_of(b, attribute->str_arg) : 0;
-        XrHirAttribute *row = xr_hir_tree_append(b->tree, XR_HIR_TABLE_ATTRIBUTES, 1);
-        if (row && attribute)
-            *row = (XrHirAttribute){attribute->kind, attribute->timeout > 0 ? (uint32_t)attribute->timeout : 0,
-                attribute->derive_flags, attribute->panic_code, text};
-    }
+    for (int i = 0; i < count && healthy(b); ++i)
+        (void)attribute_row(b, attributes ? attributes[i] : NULL);
     signature->attribute_count = count > 0 ? (uint32_t)count : 0;
 }
 
@@ -331,8 +346,10 @@ static void finish_binding(HirBuilder *b, const AstNode *syntax, XrHirDefId defi
 
 /* Type parameters see each other in their constraints. */
 static void type_parameters(HirBuilder *b, XrHirDefId owner, const AstNode *syntax, XrGenericParam *const *parameters,
-    int count) {
+    int count, XrHirSignature *signature) {
     XrHirDefId first = row_count(b, XR_HIR_TABLE_DEFINITIONS) + 1;
+    signature->first_type_parameter = count > 0 ? first : 0;
+    signature->type_parameter_count = count > 0 ? (uint32_t)count : 0;
     for (int i = 0; i < count && healthy(b); ++i) {
         const char *name = parameters && parameters[i] ? parameters[i]->name : NULL;
         bind_local(b, define(b, XR_HIR_DEF_TYPE_PARAMETER, owner, name, syntax, (XrHirSpan){0}));
@@ -377,6 +394,8 @@ typedef struct HirCallable {
     const char *extern_abi;
     bool receiver;
     XrParamMode receiver_mode;
+    XrNameSpan receiver_at;
+    const XrAttribute *native;
 } HirCallable;
 
 static HirCallable callable_of(const AstNode *syntax) {
@@ -389,7 +408,8 @@ static HirCallable callable_of(const AstNode *syntax) {
             .result = m->return_type, .throws = &m->throws_clause, .modifiers = m->modifiers, .body = m->body,
             .base = m->base_args, .base_count = m->base_arg_count,
             .operator_kind = m->is_operator ? (uint32_t)m->op_type : 0,
-            .receiver = !m->is_static && !m->is_static_constructor, .receiver_mode = m->receiver_mode};
+            .receiver = !m->is_static && !m->is_static_constructor, .receiver_mode = m->receiver_mode,
+            .receiver_at = m->receiver_mode_span};
     }
     if (syntax->type == AST_INTERFACE_METHOD) {
         const InterfaceMethodNode *m = &syntax->as.interface_method;
@@ -397,7 +417,8 @@ static HirCallable callable_of(const AstNode *syntax) {
             .type_count = m->type_param_count, .attributes = m->attributes, .attribute_count = m->attr_count,
             .origins = m->borrow_origins, .origin_count = m->borrow_origin_count,
             .origin_syntax = m->borrow_origin_syntax, .result = m->return_type, .throws = &m->throws_clause,
-            .modifiers = m->modifiers, .receiver = true, .receiver_mode = m->receiver_mode};
+            .modifiers = m->modifiers, .receiver = true, .receiver_mode = m->receiver_mode,
+            .receiver_at = m->receiver_mode_span};
     }
     const FunctionDeclNode *f = &syntax->as.function_decl;
     return (HirCallable){.parameters = f->params, .parameter_count = f->param_count, .types = f->type_params,
@@ -405,15 +426,17 @@ static HirCallable callable_of(const AstNode *syntax) {
         .origins = f->borrow_origins, .origin_count = f->borrow_origin_count, .origin_syntax = f->borrow_origin_syntax,
         .result = f->return_type, .throws = &f->throws_clause, .modifiers = f->modifiers, .body = f->body,
         .flags = f->is_extern ? XR_HIR_DEF_EXTERN : 0u,
-        .extern_flags = f->extern_flags, .extern_abi = f->extern_abi};
+        .extern_flags = f->extern_flags, .extern_abi = f->extern_abi, .native = f->native};
 }
 
-/* A default sees the parameters before it and not the ones after. */
+/* A default sees the parameters before it and not the ones after. The node
+ * stands at the written mode, and the definition at the name. */
 static XrHirId build_parameter(HirBuilder *b, const AstNode *owner, const XrParamNode *parameter) {
     XrHirId node = open_hidden(b, XR_HIR_NODE_PARAMETER, owner);
     XrHirSpan at = name_span(parameter->line, parameter->column, parameter->name);
-    if (node && at.line)
-        ((XrHirSpan *)b->tree->tables[XR_HIR_TABLE_SPANS].rows)[node - 1] = at;
+    if (healthy(b) && node)
+        ((XrHirSpan *)b->tree->tables[XR_HIR_TABLE_SPANS].rows)[node - 1] =
+            position_span(parameter->mode_span.line, parameter->mode_span.column);
     XrHirSyntaxId type = type_syntax(b, parameter->type);
     XrHirId initial = build(b, parameter->default_value), parts = 0;
     XrHirDefId definition = define(b, XR_HIR_DEF_PARAMETER, b->function, parameter->name, owner, at);
@@ -426,6 +449,8 @@ static XrHirId build_parameter(HirBuilder *b, const AstNode *owner, const XrPara
     bind_local(b, definition);
     if (parameter->pattern) {
         parts = open_hidden(b, XR_HIR_NODE_DESTRUCTURE, owner);
+        set_span(b, parts, (XrHirSpan){(uint32_t)parameter->pattern->line, (uint32_t)parameter->pattern->column,
+            (uint32_t)parameter->pattern->end_line, (uint32_t)parameter->pattern->end_column});
         XrHirId whole = open_hidden(b, XR_HIR_NODE_REFERENCE, owner);
         node_at(b, whole)->data = definition;
         uint32_t mark = children_begin(b);
@@ -456,21 +481,27 @@ static XrHirId build_function(HirBuilder *b, const AstNode *syntax, XrHirDefId d
     XrHirDefId outer_function = b->function, outer_receiver = b->receiver;
     HirLoop *outer_loop = b->loop;
     uint32_t outer_alternatives = b->alternatives, scope = scope_begin(b), mark = children_begin(b);
-    type_parameters(b, definition, syntax, callable.types, callable.type_count);
+    XrHirSignature signature = {.throws_syntax = callable.throws->syntax, .origin_syntax = callable.origin_syntax,
+        .throws_line = position_span(callable.throws->line, 1).line,
+        .throws_column = position_span(callable.throws->column, 1).line,
+        .operator_kind = callable.operator_kind, .extern_flags = callable.extern_flags};
+    type_parameters(b, definition, syntax, callable.types, callable.type_count, &signature);
     b->function = definition;
     b->loop = NULL;
     b->alternatives = 0;
     if (syntax->type == AST_METHOD_DECL || syntax->type == AST_INTERFACE_METHOD) {
         b->receiver = callable.receiver ?
-            define(b, XR_HIR_DEF_RECEIVER, definition, "this", syntax, (XrHirSpan){0}) : 0;
+            define(b, XR_HIR_DEF_RECEIVER, definition, "this", syntax,
+                position_span(callable.receiver_at.line, callable.receiver_at.column)) : 0;
         def_at(b, b->receiver)->mode = (uint8_t)callable.receiver_mode;
     }
     add_child(b, 0);
     add_child(b, 0);
     for (int i = 0; i < callable.parameter_count && healthy(b); ++i)
         add_child(b, callable.parameters[i] ? build_parameter(b, syntax, callable.parameters[i]) : 0);
-    XrHirSignature signature = {.throws_syntax = callable.throws->syntax, .origin_syntax = callable.origin_syntax,
-        .operator_kind = callable.operator_kind, .extern_flags = callable.extern_flags};
+    signature.receiver = b->receiver && syntax->type != AST_FUNCTION_DECL && syntax->type != AST_FUNCTION_EXPR ?
+        b->receiver : 0;
+    signature.native = callable.native ? attribute_row(b, callable.native) : 0;
     signature.result = type_syntax(b, callable.result);
     signature.throws_type = type_syntax(b, callable.throws->type);
     signature.conditions = condition_list(b, callable.conditions, callable.condition_count);
@@ -541,8 +572,8 @@ static XrHirSyntaxId base_type(HirBuilder *b, const ClassDeclNode *decl, const A
     XrHirTextId name = text_of(b, decl->super_name);
     XrHirDefId owner = decl->super_module ? subject_of(b, find_name(b, text_of(b, decl->super_module), false)) : 0;
     XrHirDefId target = decl->super_module ? find_export(b, owner, name, true) : find_name(b, name, true);
+    set_type_name(b, type, decl->super_module, decl->super_name);
     if (healthy(b) && type) {
-        type_at(b, type)->name = name;
         type_at(b, type)->target = target;
         if (!target)
             unresolved(b, 0, type, XR_HIR_POISON_UNKNOWN_NAME, name, span_of(syntax));
@@ -559,30 +590,33 @@ static XrHirId build_type_item(HirBuilder *b, const AstNode *syntax, XrHirDefId 
     XrHirSignature signature = {0};
     if (syntax->type == AST_TYPE_ALIAS) {
         const TypeAliasNode *alias = &syntax->as.type_alias;
-        type_parameters(b, definition, syntax, alias->type_params, alias->type_param_count);
+        type_parameters(b, definition, syntax, alias->type_params, alias->type_param_count, &signature);
         XrHirSyntaxId type = type_syntax(b, alias->resolved_type);
         def_at(b, definition)->type = type;
     } else if (syntax->type == AST_ENUM_DECL) {
         const EnumDeclNode *decl = &syntax->as.enum_decl;
-        type_parameters(b, definition, syntax, decl->type_params, decl->type_param_count);
+        type_parameters(b, definition, syntax, decl->type_params, decl->type_param_count, &signature);
         signature.interfaces = type_list(b, decl->interfaces, decl->interface_count);
         attribute_rows(b, decl->attributes, decl->attr_count, &signature);
         build_members(b, &at, decl->members, decl->member_count);
+        signature.leading = b->pending_count - mark;
         build_members(b, &at, decl->methods, decl->method_count);
     } else if (syntax->type == AST_INTERFACE_DECL) {
         const InterfaceDeclNode *decl = &syntax->as.interface_decl;
-        type_parameters(b, definition, syntax, decl->type_params, decl->type_param_count);
+        type_parameters(b, definition, syntax, decl->type_params, decl->type_param_count, &signature);
         signature.interfaces = type_list(b, decl->extends, decl->extends_count);
         build_members(b, &at, decl->methods, decl->method_count);
+        signature.leading = b->pending_count - mark;
         build_members(b, &at, decl->properties, decl->property_count);
     } else {
         const ClassDeclNode *decl = &syntax->as.class_decl;
-        type_parameters(b, definition, syntax, decl->type_params, decl->type_param_count);
+        type_parameters(b, definition, syntax, decl->type_params, decl->type_param_count, &signature);
         signature.base = base_type(b, decl, syntax);
         signature.interfaces = type_list(b, decl->interfaces, decl->interface_count);
         signature.alignment = decl->explicit_align;
         attribute_rows(b, decl->attributes, decl->attr_count, &signature);
         build_members(b, &at, decl->fields, decl->field_count);
+        signature.leading = b->pending_count - mark;
         build_members(b, &at, decl->methods, decl->method_count);
     }
     set_signature(b, definition, &signature);
@@ -591,16 +625,45 @@ static XrHirId build_type_item(HirBuilder *b, const AstNode *syntax, XrHirDefId 
     return node;
 }
 
-/* `definition` is zero for a statement that declares nothing by itself. */
+static uint32_t add_import(HirBuilder *b, const char *specifier, XrHirImport row) {
+    row.specifier = text_of(b, specifier);
+    row.module = imported_module(b, specifier);
+    XrHirImport *added = xr_hir_tree_append(b->tree, XR_HIR_TABLE_IMPORTS, 1);
+    if (added)
+        *added = row;
+    return row_count(b, XR_HIR_TABLE_IMPORTS);
+}
+
+static uint32_t import_row(HirBuilder *b, const ImportStmtNode *import, XrHirDefId definition) {
+    uint32_t first = row_count(b, XR_HIR_TABLE_MEMBERS) + 1;
+    for (int i = 0; i < import->member_count && healthy(b); ++i)
+        member_row(b, import->members[i].name, import->members[i].name_span);
+    XrHirSpan end = position_span(import->specifier_end.line, import->specifier_end.column);
+    return add_import(b, import->module_name, (XrHirImport){.end_line = end.line, .end_column = end.column,
+        .first_definition = definition, .first_member = import->member_count ? first : 0,
+        .member_count = (uint32_t)import->member_count});
+}
+
+static uint32_t export_row(HirBuilder *b, const ExportStmtNode *export, XrHirDefId definition) {
+    uint32_t first = row_count(b, XR_HIR_TABLE_MEMBERS) + 1;
+    for (int i = 0; i < export->reexport_count && healthy(b); ++i)
+        member_row(b, export->reexport_members[i].name, (XrNameSpan){0, 0});
+    return add_import(b, export->from_path, (XrHirImport){.first_definition = export->reexport_count ? definition : 0,
+        .first_member = export->reexport_count ? first : 0, .member_count = (uint32_t)export->reexport_count,
+        .whole = export->is_reexport_all});
+}
+
+/* `definition` is zero for a statement that declares nothing by itself, and
+ * the first one of an import or export. */
 static XrHirId build_item(HirBuilder *b, const AstNode *syntax, XrHirDefId definition) {
     switch (syntax->type) {
     case AST_FUNCTION_DECL: return build_function(b, syntax, definition);
     case AST_IMPORT_STMT: case AST_EXPORT_STMT: {
         bool import = syntax->type == AST_IMPORT_STMT;
         XrHirId node = open_node(b, import ? XR_HIR_NODE_IMPORT : XR_HIR_NODE_EXPORT, syntax);
-        XrHirDefId module = imported_module(b,
-            import ? syntax->as.import_stmt.module_name : syntax->as.export_stmt.from_path);
-        node_at(b, node)->data = module;
+        uint32_t row = import ? import_row(b, &syntax->as.import_stmt, definition) :
+            export_row(b, &syntax->as.export_stmt, definition);
+        node_at(b, node)->data = row;
         return node;
     }
     case AST_GLOBAL_ASM: {
@@ -615,20 +678,21 @@ static XrHirId build_item(HirBuilder *b, const AstNode *syntax, XrHirDefId defin
 
 static void build_module(HirBuilder *b, uint32_t module) {
     enter_module(b, module);
-    const AstNode *program = b->input->modules[module].program;
+    const ProgramNode *program = program_of(b, module);
     uint32_t first = row_count(b, XR_HIR_TABLE_NODES) + 1, first_type = row_count(b, XR_HIR_TABLE_TYPES) + 1;
-    XrHirId root = open_node(b, XR_HIR_NODE_MODULE, program);
+    XrHirId root = open_node(b, XR_HIR_NODE_MODULE, b->input->modules[module].program);
     node_at(b, root)->data = b->module_def;
     def_at(b, b->module_def)->node = root;
     uint32_t mark = children_begin(b);
     XrHirDefId at = def_at(b, b->module_def)->first;
-    for (int i = 0; i < program->as.program.count && healthy(b); ++i) {
-        const AstNode *syntax = program->as.program.statements[i];
+    for (int i = 0; i < program->count && healthy(b); ++i) {
+        const AstNode *syntax = program->statements[i];
         if (!syntax)
             continue;
         bool declares = syntax->type == AST_FUNCTION_DECL || syntax->type == AST_CLASS_DECL ||
             syntax->type == AST_STRUCT_DECL || syntax->type == AST_UNION_DECL || syntax->type == AST_ENUM_DECL ||
-            syntax->type == AST_INTERFACE_DECL || syntax->type == AST_TYPE_ALIAS;
+            syntax->type == AST_INTERFACE_DECL || syntax->type == AST_TYPE_ALIAS ||
+            syntax->type == AST_IMPORT_STMT || (syntax->type == AST_EXPORT_STMT && syntax->as.export_stmt.reexport_count);
         add_child(b, declares ? build_item(b, syntax, next_member(b, &at, syntax)) : build(b, syntax));
     }
     children_end(b, root, mark);

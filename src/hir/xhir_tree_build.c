@@ -100,6 +100,10 @@ static XrHirSpan span_of(const AstNode *node) {
     return span;
 }
 
+static XrHirSpan position_span(int line, int column) {
+    return line > 0 && column > 0 ? (XrHirSpan){(uint32_t)line, (uint32_t)column, 0, 0} : (XrHirSpan){0};
+}
+
 static XrHirSpan name_span(int line, int column, const char *name) {
     XrHirSpan span = {0};
     if (line > 0 && column > 0 && name) {
@@ -195,6 +199,18 @@ static uint32_t member_row(HirBuilder *b, const char *name, XrNameSpan span) {
     return row_count(b, XR_HIR_TABLE_MEMBERS);
 }
 
+static void set_span(HirBuilder *b, XrHirId node, XrHirSpan span) {
+    if (healthy(b) && node && span.line)
+        ((XrHirSpan *)b->tree->tables[XR_HIR_TABLE_SPANS].rows)[node - 1] = span;
+}
+
+/* The first of `count` new rows for written extents, or zero. */
+static XrHirSpan *range_rows(HirBuilder *b, int count, uint32_t *first) {
+    XrHirSpan *rows = count > 0 ? xr_hir_tree_append(b->tree, XR_HIR_TABLE_RANGES, (uint32_t)count) : NULL;
+    *first = rows ? row_count(b, XR_HIR_TABLE_RANGES) - (uint32_t)count + 1 : 0;
+    return rows;
+}
+
 /* A run of member rows, one for each written field. Gives the first ordinal. */
 static uint32_t member_rows(HirBuilder *b, char *const *names, const XrNameSpan *spans, int count) {
     uint32_t first = row_count(b, XR_HIR_TABLE_MEMBERS) + 1;
@@ -209,14 +225,20 @@ static void unresolved(HirBuilder *b, XrHirId node, XrHirSyntaxId syntax, XrHirP
     if (row)
         *row = (XrHirUnresolved){node, syntax, reason, b->module, name, at.line, at.column};
     if (node) {
+        node_at(b, node)->data = reason | node_at(b, node)->kind << 8;
         node_at(b, node)->kind = XR_HIR_NODE_POISON;
-        node_at(b, node)->data = reason;
     }
 }
 
-static XrHirId poison(HirBuilder *b, const AstNode *syntax, XrHirPoison reason) {
-    XrHirId node = open_node(b, XR_HIR_NODE_POISON, syntax);
-    unresolved(b, node, 0, reason, 0, span_of(syntax));
+/* A node that would be of `kind` if `name` meant something. */
+static XrHirId poison(HirBuilder *b, const AstNode *syntax, XrHirNodeKind kind, XrHirPoison reason, const char *name) {
+    XrHirId node = open_node(b, kind, syntax);
+    XrHirTextId text = text_of(b, name);
+    if (text) {
+        uint32_t member = member_row(b, name, (XrNameSpan){0, 0});
+        node_at(b, node)->member = member;
+    }
+    unresolved(b, node, 0, reason, text, span_of(syntax));
     return node;
 }
 
@@ -381,6 +403,8 @@ static void refer(HirBuilder *b, XrHirId node, const char *name, XrHirSpan at) {
     XrHirTextId text = text_of(b, name);
     XrHirDefId definition = find_name(b, text, false);
     if (!definition) {
+        uint32_t member = member_row(b, name, (XrNameSpan){(int)at.line, (int)at.column});
+        node_at(b, node)->member = member;
         unresolved(b, node, 0, XR_HIR_POISON_UNKNOWN_NAME, text, at);
         return;
     }
@@ -417,6 +441,8 @@ static void publish(XrHirTree *tree) {
     VIEW(arguments, argument_count, XR_HIR_TABLE_ARGUMENTS);
     VIEW(members, member_count, XR_HIR_TABLE_MEMBERS);
     VIEW(literals, literal_count, XR_HIR_TABLE_LITERALS);
+    VIEW(imports, import_count, XR_HIR_TABLE_IMPORTS);
+    VIEW(ranges, range_count, XR_HIR_TABLE_RANGES);
     VIEW(texts, text_count, XR_HIR_TABLE_TEXTS);
     VIEW(bytes, byte_count, XR_HIR_TABLE_BYTES);
     VIEW(syntax_nodes, syntax_node_count, XR_HIR_TABLE_SYNTAX_NODES);
@@ -434,7 +460,7 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_build(const XrHirTreeInput *input, X
         input->json > input->module_count)
         return XR_COMPILE_RESOURCE_BAD_ARGUMENT;
     for (uint32_t i = 0; i < input->module_count; ++i)
-        if (!input->modules[i].program || input->modules[i].program->type != AST_PROGRAM)
+        if (input->modules[i].program && input->modules[i].program->type != AST_PROGRAM)
             return XR_COMPILE_RESOURCE_BAD_ARGUMENT;
     XrHirTree *tree = NULL;
     XrCompileResourceStatus status =

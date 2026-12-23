@@ -63,7 +63,8 @@ static size_t collect_places(const DumpProgram *program, DumpPlace *places) {
             if (!field && node->kind != XR_HIR_NODE_REFERENCE && node->kind != XR_HIR_NODE_THIS &&
                 node->kind != XR_HIR_NODE_NAME)
                 continue;
-            const XrHirMemberName *member = node->member ? &view->members[node->member - 1] : NULL;
+            const XrHirMemberName *member = node->member && !(node->flags & XR_HIR_FLAG_MARKED) ?
+                &view->members[node->member - 1] : NULL;
             if (member && !member->line)
                 member = NULL;
             uint32_t line = member ? member->line : view->spans[i].line;

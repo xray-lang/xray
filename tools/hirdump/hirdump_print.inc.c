@@ -74,7 +74,7 @@ static void print_payload(const XrHirTreeView *view, const XrHirNode *node) {
         break;
     case XR_HIR_NODE_REFERENCE: case XR_HIR_NODE_THIS: case XR_HIR_NODE_BIND: case XR_HIR_NODE_NAME:
     case XR_HIR_NODE_CLOSURE: case XR_HIR_NODE_FUNCTION: case XR_HIR_NODE_PARAMETER: case XR_HIR_NODE_TYPE:
-    case XR_HIR_NODE_MEMBER: case XR_HIR_NODE_MODULE: case XR_HIR_NODE_IMPORT: case XR_HIR_NODE_EXPORT:
+    case XR_HIR_NODE_MEMBER: case XR_HIR_NODE_MODULE:
         print_definition(view, node->data);
         break;
     case XR_HIR_NODE_CAST: case XR_HIR_NODE_TYPE_TEST: case XR_HIR_NODE_TYPE_NAME: case XR_HIR_NODE_SPECIALIZE:
@@ -95,8 +95,13 @@ static void print_payload(const XrHirTreeView *view, const XrHirNode *node) {
         printf(" of %%%u", node->data);
         break;
     case XR_HIR_NODE_POISON:
-        printf(" %s", xr_hir_poison_name(node->data));
+        printf(" %s", xr_hir_poison_name(xr_hir_poison_reason(node->data)));
         break;
+    case XR_HIR_NODE_IMPORT: case XR_HIR_NODE_EXPORT:
+        putchar(' ');
+        print_text(view, view->imports[node->data - 1].specifier);
+        break;
+    case XR_HIR_NODE_ARRAY: case XR_HIR_NODE_MAP: break;
     default:
         if (node->data)
             printf(" %u", node->data);

@@ -62,17 +62,21 @@ static void destructure_elements(HirBuilder *b, XrHirId holder, const XrDestruct
     const AstNode *origin, bool declares, uint32_t flags) {
     bool array = pattern->type == PATTERN_ARRAY;
     int count = array || pattern->type == PATTERN_TUPLE ? pattern->as.array.element_count : 0;
-    node_at(b, holder)->data = (uint32_t)count;
-    node_at(b, holder)->flags |= array ? XR_HIR_FLAG_ARRAY_FORM : 0u;
+    node_at(b, holder)->flags |= (array ? XR_HIR_FLAG_ARRAY_FORM : 0u) | (declares ? XR_HIR_FLAG_DECLARES : 0u) |
+        (flags & XR_HIR_DEF_MUTABLE ? XR_HIR_FLAG_MUTABLE : 0u);
     for (int i = 0; i < count && healthy(b); ++i) {
         const XrDestructurePattern *element = pattern->as.array.elements[i];
-        if (!element || element->type == PATTERN_SKIP)
+        if (!element || element->type == PATTERN_SKIP) {
+            add_child(b, 0);
             continue;
+        }
         bool nested = element->type != PATTERN_IDENTIFIER;
         XrHirNodeKind kind = nested ? XR_HIR_NODE_DESTRUCTURE : declares ? XR_HIR_NODE_BIND : XR_HIR_NODE_ASSIGN;
         XrHirId node = open_hidden(b, kind, origin);
-        XrHirSpan at = nested ? span_of(origin) :
+        XrHirSpan at = nested ? (XrHirSpan){(uint32_t)element->line, (uint32_t)element->column,
+                (uint32_t)element->end_line, (uint32_t)element->end_column} :
             name_span(element->line, element->column, element->as.identifier.name);
+        set_span(b, node, at);
         XrHirId place = kind == XR_HIR_NODE_ASSIGN ?
             name_place(b, origin, element->as.identifier.name, at) : 0;
         XrHirId part = open_hidden(b, XR_HIR_NODE_PROJECT, origin);
@@ -100,7 +104,7 @@ static XrHirId build_destructure(HirBuilder *b, const AstNode *syntax) {
     const XrDestructurePattern *pattern =
         declares ? syntax->as.destructure_decl.pattern : syntax->as.destructure_assign.pattern;
     if (!pattern)
-        return poison(b, syntax, XR_HIR_POISON_BAD_SYNTAX);
+        return poison(b, syntax, XR_HIR_NODE_DESTRUCTURE, XR_HIR_POISON_BAD_SYNTAX, NULL);
     XrHirId node = open_node(b, XR_HIR_NODE_DESTRUCTURE, syntax);
     uint32_t mark = children_begin(b);
     add_child(b, build(b, declares ? syntax->as.destructure_decl.initializer : syntax->as.destructure_assign.value));
@@ -133,6 +137,7 @@ static XrHirId build_pattern_atom(HirBuilder *b, const AstNode *syntax) {
     }
     bool path = value && (value->type == AST_MEMBER_ACCESS || value->type == AST_ENUM_ACCESS);
     XrHirId node = open_node(b, path ? XR_HIR_NODE_VARIANT_SHAPE : XR_HIR_NODE_VALUE, syntax);
+    node_at(b, node)->flags |= path ? XR_HIR_FLAG_PATH : 0u;
     return close_node(b, node, build(b, value), 0, 0, 1);
 }
 
@@ -204,7 +209,7 @@ static XrHirId build_match(HirBuilder *b, const AstNode *syntax) {
     for (int i = 0; i < match->arm_count && healthy(b); ++i) {
         const AstNode *syntax_arm = match->arms[i];
         if (!syntax_arm || syntax_arm->type != AST_MATCH_ARM) {
-            add_child(b, poison(b, syntax_arm, XR_HIR_POISON_BAD_SYNTAX));
+            add_child(b, poison(b, syntax_arm, XR_HIR_NODE_ARM, XR_HIR_POISON_BAD_SYNTAX, NULL));
             continue;
         }
         uint32_t scope = scope_begin(b);
@@ -265,11 +270,14 @@ static XrHirId build_loop(HirBuilder *b, const AstNode *syntax) {
     const AstNode *initializer = counted ? loop->initializer : NULL;
     uint32_t scope = scope_begin(b), mark = children_begin(b);
     XrHirId outer = initializer ? open_node(b, XR_HIR_NODE_BLOCK, syntax) : 0;
-    if (outer)
+    if (outer) {
+        node_at(b, outer)->flags |= XR_HIR_FLAG_COUNTED;
         add_child(b, build(b, initializer));
+    }
     XrHirId node = outer ? open_hidden(b, XR_HIR_NODE_LOOP, syntax) : open_node(b, XR_HIR_NODE_LOOP, syntax);
     XrHirTextId label = text_of(b, counted ? loop->label : syntax->as.while_stmt.label);
     node_at(b, node)->data = label;
+    node_at(b, node)->flags |= counted ? XR_HIR_FLAG_COUNTED : 0u;
     XrHirId condition = build(b, counted ? loop->condition : syntax->as.while_stmt.condition);
     XrHirId body = build_loop_body(b, node, label, counted ? loop->body : syntax->as.while_stmt.body);
     close_node(b, node, condition, body, counted ? build(b, loop->increment) : 0, 3);
@@ -297,7 +305,9 @@ static XrHirId build_for_in(HirBuilder *b, const AstNode *syntax) {
     XrHirTextId label = text_of(b, loop->label);
     node_at(b, node)->data = label;
     node_at(b, node)->flags |= (loop->is_tuple_head ? XR_HIR_FLAG_TUPLE_HEAD : 0u) |
-        (loop->is_keyvalue ? XR_HIR_FLAG_PAIR : 0u);
+        (loop->is_keyvalue ? XR_HIR_FLAG_PAIR : 0u) | (loop->item_type ? XR_HIR_FLAG_TYPED : 0u);
+    uint32_t keyword = member_row(b, NULL, loop->keyword_span);
+    node_at(b, node)->member = keyword;
     XrHirId collection = build(b, loop->collection);
     uint32_t scope = scope_begin(b), mark = children_begin(b);
     XrHirSyntaxId type = type_syntax(b, loop->item_type);
@@ -313,13 +323,15 @@ static XrHirId build_for_in(HirBuilder *b, const AstNode *syntax) {
 
 static XrHirId build_exit(HirBuilder *b, const AstNode *syntax) {
     bool leaves = syntax->type == AST_BREAK_STMT;
-    XrHirTextId label = text_of(b, leaves ? syntax->as.break_stmt.label : syntax->as.continue_stmt.label);
+    const char *name = leaves ? syntax->as.break_stmt.label : syntax->as.continue_stmt.label;
+    XrHirTextId label = text_of(b, name);
+    XrHirNodeKind kind = leaves ? XR_HIR_NODE_BREAK : XR_HIR_NODE_CONTINUE;
     const HirLoop *loop = b->loop;
     while (loop && label && loop->label != label)
         loop = loop->parent;
     if (!loop)
-        return poison(b, syntax, XR_HIR_POISON_UNKNOWN_LOOP);
-    XrHirId node = open_node(b, leaves ? XR_HIR_NODE_BREAK : XR_HIR_NODE_CONTINUE, syntax);
+        return poison(b, syntax, kind, XR_HIR_POISON_UNKNOWN_LOOP, name);
+    XrHirId node = open_node(b, kind, syntax);
     node_at(b, node)->data = loop->node;
     return node;
 }
@@ -363,7 +375,7 @@ static XrHirId build_select(HirBuilder *b, const AstNode *syntax) {
     for (int i = 0; i < select->case_count && healthy(b); ++i) {
         const AstNode *syntax_arm = select->cases[i];
         if (!syntax_arm || syntax_arm->type != AST_SELECT_CASE) {
-            add_child(b, poison(b, syntax_arm, XR_HIR_POISON_BAD_SYNTAX));
+            add_child(b, poison(b, syntax_arm, XR_HIR_NODE_SELECT_ARM, XR_HIR_POISON_BAD_SYNTAX, NULL));
             continue;
         }
         const SelectCaseNode *arm = &syntax_arm->as.select_case;
@@ -455,7 +467,7 @@ static XrHirId build_statement(HirBuilder *b, const AstNode *syntax) {
     case AST_PATTERN_MULTI: case AST_PATTERN_TUPLE: case AST_PATTERN_ARRAY: return build_pattern_group(b, syntax);
     case AST_PATTERN_ADT: return build_pattern_variant(b, syntax);
     case AST_PATTERN_TYPE: return build_pattern_type(b, syntax);
-    default: return poison(b, syntax, XR_HIR_POISON_BAD_SYNTAX);
+    default: return poison(b, syntax, XR_HIR_NODE_POISON, XR_HIR_POISON_BAD_SYNTAX, NULL);
     }
 }
 

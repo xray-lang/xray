@@ -158,25 +158,35 @@ static XrHirId build_typed(HirBuilder *b, const AstNode *syntax) {
 
 /* ---- Names ---- */
 
+/* `at` is where the ref or move of a place is written, if it has one. */
+static void mark_place(HirBuilder *b, XrHirId node, const char *name, XrNameSpan at) {
+    if (!at.line)
+        return;
+    uint32_t mark = member_row(b, name, at);
+    node_at(b, node)->flags |= XR_HIR_FLAG_MARKED;
+    node_at(b, node)->member = mark;
+}
+
 static XrHirId build_variable(HirBuilder *b, const AstNode *syntax) {
     XrHirId node = open_node(b, XR_HIR_NODE_REFERENCE, syntax);
     refer(b, node, syntax->as.variable.name, span_of(syntax));
+    mark_place(b, node, syntax->as.variable.name, syntax->as.variable.access_marker_span);
     return node;
 }
 
 /* A place the source names without a syntax node of its own, as in `x = 1`. */
 static XrHirId name_place(HirBuilder *b, const AstNode *origin, const char *name, XrHirSpan at) {
     XrHirId node = open_hidden(b, XR_HIR_NODE_REFERENCE, origin);
-    if (node && at.line)
-        ((XrHirSpan *)b->tree->tables[XR_HIR_TABLE_SPANS].rows)[node - 1] = at;
+    set_span(b, node, at);
     refer(b, node, name, at);
     return node;
 }
 
 static XrHirId build_this(HirBuilder *b, const AstNode *syntax) {
     if (!b->receiver)
-        return poison(b, syntax, XR_HIR_POISON_NO_RECEIVER);
+        return poison(b, syntax, XR_HIR_NODE_THIS, XR_HIR_POISON_NO_RECEIVER, NULL);
     XrHirId node = open_node(b, XR_HIR_NODE_THIS, syntax);
+    mark_place(b, node, NULL, syntax->as.this_expr.access_marker_span);
     node_at(b, node)->data = b->receiver;
     note_capture(b, node, b->receiver);
     return node;
@@ -353,10 +363,12 @@ static XrHirId build_new(HirBuilder *b, const AstNode *syntax) {
     } else {
         target = find_name(b, name, false);
     }
+    set_type_name(b, type, made->module_name, made->class_name);
     if (healthy(b)) {
-        type_at(b, type)->name = name;
         type_at(b, type)->target = target;
         type_at(b, type)->range = at;
+        type_at(b, type)->line = at.line;
+        type_at(b, type)->column = at.column;
         node_at(b, callee)->data = type;
         if (!target)
             unresolved(b, 0, type, XR_HIR_POISON_UNKNOWN_NAME, name, at);
@@ -459,6 +471,13 @@ static XrHirId build_elements(HirBuilder *b, const AstNode *syntax) {
             syntax->as.array_literal.repeat_count);
     bool array = syntax->type == AST_ARRAY_LITERAL;
     XrHirId node = open_node(b, array ? XR_HIR_NODE_ARRAY : XR_HIR_NODE_TUPLE, syntax);
+    const XrExpressionSpan *spans = array ? syntax->as.array_literal.element_spans : NULL;
+    uint32_t first;
+    XrHirSpan *rows = range_rows(b, spans ? syntax->as.array_literal.count : 0, &first);
+    for (int i = 0; rows && i < syntax->as.array_literal.count; ++i)
+        rows[i] = (XrHirSpan){(uint32_t)spans[i].start.line, (uint32_t)spans[i].start.column,
+            (uint32_t)spans[i].end.line, (uint32_t)spans[i].end.column};
+    node_at(b, node)->data = first;
     uint32_t mark = children_begin(b);
     if (array)
         add_children(b, syntax->as.array_literal.elements, syntax->as.array_literal.count);
@@ -470,6 +489,16 @@ static XrHirId build_elements(HirBuilder *b, const AstNode *syntax) {
 static XrHirId build_map(HirBuilder *b, const AstNode *syntax) {
     const MapLiteralNode *map = &syntax->as.map_literal;
     XrHirId node = open_node(b, XR_HIR_NODE_MAP, syntax);
+    uint32_t first;
+    XrHirSpan *rows = range_rows(b, map->entry_spans && map->count > 0 && map->count < INT32_MAX / 2 ?
+        map->count * 2 : 0, &first);
+    for (int i = 0; rows && i < map->count; ++i) {
+        const XrMapLiteralEntrySpan *entry = &map->entry_spans[i];
+        rows[2 * i] = (XrHirSpan){(uint32_t)entry->key.line, (uint32_t)entry->key.column, 0, 0};
+        rows[2 * i + 1] = (XrHirSpan){(uint32_t)entry->value.line, (uint32_t)entry->value.column,
+            (uint32_t)entry->value_end.line, (uint32_t)entry->value_end.column};
+    }
+    node_at(b, node)->data = first;
     uint32_t mark = children_begin(b);
     for (int i = 0; i < map->count && healthy(b); ++i) {
         add_child(b, build(b, map->keys[i]));
@@ -556,7 +585,7 @@ static XrHirId build_update(HirBuilder *b, const AstNode *syntax) {
     const CompoundAssignmentNode *compound = &syntax->as.compound_assignment;
     uint32_t op = !step ? compound_operator(compound->op) : syntax->type == AST_INC ? XR_HIR_ADD : XR_HIR_SUBTRACT;
     if (op == XR_HIR_OPERATOR_COUNT)
-        return poison(b, syntax, XR_HIR_POISON_BAD_SYNTAX);
+        return poison(b, syntax, XR_HIR_NODE_UPDATE, XR_HIR_POISON_BAD_SYNTAX, NULL);
     XrHirId node = open_node(b, XR_HIR_NODE_UPDATE, syntax), place = 0;
     node_at(b, node)->flags |= step ? XR_HIR_FLAG_STEP : XR_HIR_FLAG_COMPOUND;
     if (!step && compound->object) {

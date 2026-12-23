@@ -59,6 +59,26 @@ static XrHirDefId find_type(HirBuilder *b, const char *name) {
     return kind == XR_HIR_DEF_MODULE ? find_export(b, owner, text_of(b, dot + 1), true) : 0;
 }
 
+/* A name that the parser keeps in two parts, spelled `module.name`. */
+static void set_type_name(HirBuilder *b, XrHirSyntaxId type, const char *module, const char *name) {
+    XrHirTextId qualifier = text_of(b, module), text = module ? 0 : text_of(b, name);
+    size_t prefix = module ? strlen(module) : 0, length = prefix + 1 + strlen(name);
+    char *bytes = NULL;
+    uint32_t capacity = 0;
+    if (module && length < UINT32_MAX &&
+        xr_hir_tree_reserve(b->tree, (void **)&bytes, &capacity, (uint32_t)length + 1, 1)) {
+        memcpy(bytes, module, prefix);
+        bytes[prefix] = '.';
+        memcpy(bytes + prefix + 1, name, length - prefix - 1);
+        text = xr_hir_tree_intern(b->tree, bytes, length);
+        xr_compile_resources_free(bytes);
+    }
+    if (!healthy(b))
+        return;
+    type_at(b, type)->name = text;
+    type_at(b, type)->qualifier = qualifier;
+}
+
 static void name_type(HirBuilder *b, XrHirSyntaxId type, const char *name, XrHirSpan at) {
     XrHirDefId target = find_type(b, name);
     XrHirTextId text = text_of(b, name);
@@ -86,7 +106,8 @@ static void function_type(HirBuilder *b, XrHirSyntaxId type, const XrTypeRef *sy
     row->first_parameter = first;
     row->detail = syntax->callable_root;
     row->flags |= (syntax->requires_nosuspend ? XR_HIR_SYNTAX_NO_SUSPEND : 0u) |
-        (syntax->function_rest ? XR_HIR_SYNTAX_REST_LAST : 0u);
+        (syntax->function_rest ? XR_HIR_SYNTAX_REST_LAST : 0u) |
+        (syntax->borrow_origin_syntax || syntax->borrow_origin_count ? XR_HIR_SYNTAX_LENDS : 0u);
 }
 
 static XrHirSyntaxKind type_kind(const XrTypeRef *type) {
@@ -116,9 +137,13 @@ static XrHirSyntaxId type_syntax(HirBuilder *b, const XrTypeRef *type) {
     XrHirSyntaxId id = open_type(b, type_kind(type));
     if (id) {
         XrHirTypeSyntax *row = type_at(b, id);
-        row->detail = type->scalar_rep;
+        row->detail = type->kind == XR_TREF_FIXED_ARRAY ? (uint32_t)type->fixed_length : type->scalar_rep;
+        row->line = type->line > 0 ? (uint32_t)type->line : 0;
+        row->column = type->column > 0 ? (uint32_t)type->column : 0;
         row->flags = type->parameter_escaping ? XR_HIR_SYNTAX_ESCAPING : 0;
         row->throws_syntax = type->throws_clause.syntax;
+        row->throws_line = type->throws_clause.line > 0 ? (uint32_t)type->throws_clause.line : 0;
+        row->throws_column = type->throws_clause.column > 0 ? (uint32_t)type->throws_clause.column : 0;
         row->range = type->name_span.line ?
             (XrHirSpan){(uint32_t)type->name_span.line, (uint32_t)type->name_span.column,
                 (uint32_t)type->name_span.line, (uint32_t)(type->name_span.column + type->name_span.length)} :

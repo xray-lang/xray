@@ -29,7 +29,7 @@ static void put_node(const XrHirTreeView *view, XrHirId id, char *out) {
         detail = xr_hir_tree_text(view, view->members[node->member - 1].name, NULL);
         break;
     case XR_HIR_NODE_POISON:
-        detail = xr_hir_poison_name(node->data);
+        detail = xr_hir_poison_name(xr_hir_poison_reason(node->data));
         break;
     default:
         break;
@@ -233,7 +233,7 @@ TEST(declarations_hold_their_parts) {
 
 TEST(destructuring_evaluates_once) {
     ASSERT(shape_is("const (a, _, b) = (1, 2, 3)",
-        "(destructure (tuple (int) (int) (int)) (bind a (project (held))) (bind b (project (held))))"));
+        "(destructure (tuple (int) (int) (int)) (bind a (project (held))) - (bind b (project (held))))"));
 }
 
 TEST(alternatives_bind_one_name) {
@@ -319,7 +319,7 @@ static const char *entry_calls(const char *entry, const char *library, char *sha
             while (target && view->definitions[target - 1].target)
                 target = view->definitions[target - 1].target;
             result = target ? xr_hir_def_kind_name(view->definitions[target - 1].kind) :
-                xr_hir_poison_name(callee->data);
+                xr_hir_poison_name(xr_hir_poison_reason(callee->data));
         }
     }
     xr_program_destroy(imported);
