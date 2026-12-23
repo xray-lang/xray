@@ -1,0 +1,8 @@
+import log
+import { LogFormat } from log
+
+log.setFormat(LogFormat.JSON)
+log.enableAsync(true)
+log.info("first")
+log.fatal("last\nline", {"ratio": f64.tryParse("1e400")!})
+print("not reached")

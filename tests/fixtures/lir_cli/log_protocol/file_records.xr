@@ -1,0 +1,14 @@
+// A file gets one line for each call, too.
+import io
+import log
+
+fn write() {
+    const file = try! io.createTempFile()
+    log.setOutput(file)
+    log.info("one\nERROR forged", {"a": "x\ny"})
+    log.error("two")
+    const content = try! io.readFile(file)
+    print(content)
+    try! io.remove(file)
+}
+write()

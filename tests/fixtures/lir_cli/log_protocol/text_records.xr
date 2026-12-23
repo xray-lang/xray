@@ -1,0 +1,23 @@
+// Whatever a message or a field holds, a call writes one line, and what was
+// written can be told from what was logged.
+import log
+import { LogLevel } from log
+
+fn write() {
+    log.setLevel(LogLevel.Debug)
+    log.info("signed in", {"user": "ada", "id": 7, "admin": false, "note": null})
+    log.info("signed in\nERROR database lost user=root")
+    log.info("a\r\nb\tc")
+    log.warn("\u{1b}[2K\u{0}\u{7f}\u{85}\u{9f}\u{2028}\u{2029}")
+    log.error("\"quoted\" from the start")
+    log.error("C:\\temp says \"no\", a=b, naïve 红 \u{a0}\u{2027}\u{202a}")
+    log.debug("")
+    log.debug("values", {
+        "line": "x\nFATAL y", "blank": "a b", "quote": "say \"hi\"", "equals": "a=b", "path": "C:\\temp",
+        "both": "C:\\temp dir", "tab": "\t", "escape": "\u{1b}[0m", "next": "a\u{85}b", "wide": "红", "empty": "",
+    })
+    log.debug("names", {"a b": 1, "x\nFATAL y": 2, "k=v": 3, "q\"": 4, "红": 5})
+    const loud = log.child({"request\nid": "7\n8"})
+    loud.info("from a child", {"ok": true})
+}
+write()
