@@ -1,0 +1,12 @@
+class ErrorBox {
+    kind: NumberParseError
+    init() { this.kind = NumberParseError.InvalidSyntax }
+}
+export fn consumerAnswer() -> i64 {
+    const box = ErrorBox()
+    const kind: NumberParseError = box.kind
+    const syntax: NumberParseError = NumberParseError.InvalidSyntax
+    const range: NumberParseError = NumberParseError.OutOfRange
+    return 42
+}
+assert(consumerAnswer() == 42)

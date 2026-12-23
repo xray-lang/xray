@@ -586,12 +586,10 @@ wrong-diagnostic type/is_target_not_runtime_testable.xr
 wrong-diagnostic type/is_union_target_rejected.xr
 wrong-diagnostic type/map_index_key_type_mismatch.xr
 wrong-diagnostic type/mem_load_rejects_unsupported_type.xr
-wrong-diagnostic type/mem_load_requires_endian_type.xr
 wrong-diagnostic type/mem_load_requires_type_arg.xr
 wrong-diagnostic type/mem_load_requires_unsafe.xr
 wrong-diagnostic type/mem_pointer_constructor_requires_integer.xr
 wrong-diagnostic type/mem_pointer_constructor_requires_type_arg.xr
-wrong-diagnostic type/mem_pointer_load_requires_native_endian.xr
 wrong-diagnostic type/mem_removed_address_bridge_names.xr
 wrong-diagnostic type/mem_slice_requires_unsafe.xr
 wrong-diagnostic type/mem_store_requires_mut_pointer.xr

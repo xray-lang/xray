@@ -34,7 +34,6 @@
     "Array.resize(length, fill) requires fill value"
 #define XR_ERROR_CORE_ARRAY_RESIZE_FAILED_MSG "Array.resize failed"
 #define XR_ERROR_CORE_ARRAY_SLICE_PUSH_MSG "cannot push to array slice"
-#define XR_ERROR_CORE_BYTE_SLICE_ENDIAN_EXPECTS_MSG "Slice<u8> load/store expects Endian"
 #define XR_ERROR_CORE_BYTE_SLICE_LOAD_OFFSET_EXPECTS_MSG                                           \
     "Slice<u8>.load<T>() expects integer offset"
 #define XR_ERROR_CORE_BYTE_SLICE_LOAD_U16_EXPECTS_MSG                                              \

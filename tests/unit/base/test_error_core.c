@@ -41,8 +41,6 @@ TEST(error_core_defines_bytes_messages) {
     ASSERT_STR_EQ(XR_ERROR_CORE_BYTE_ARRAY_CONSTRUCTOR_FILL_EXPECTS_MSG,
                   "Array<u8>(length, fill): both args must be integers");
     ASSERT_STR_EQ(XR_ERROR_CORE_SLICE_BOUNDS_EXPECTS_MSG, "slice bounds must be integers");
-    ASSERT_STR_EQ(XR_ERROR_CORE_BYTE_SLICE_ENDIAN_EXPECTS_MSG,
-                  "Slice<u8> load/store expects Endian");
     ASSERT_STR_EQ(XR_ERROR_CORE_BYTE_SLICE_LOAD_OFFSET_EXPECTS_MSG,
                   "Slice<u8>.load<T>() expects integer offset");
     ASSERT_STR_EQ(XR_ERROR_CORE_BYTE_SLICE_LOAD_U16_EXPECTS_MSG,

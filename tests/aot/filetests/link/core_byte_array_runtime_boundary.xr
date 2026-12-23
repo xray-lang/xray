@@ -10,13 +10,6 @@ fn run_bytes_boundary() {
     bytes[7] = 8
     print(len(bytes))
     var view: Slice<u8> = bytes[:]
-    var word16: u16 = view.load<u16>(0, Endian.LE)
-    var word32: u32 = view.load<u32>(0, Endian.LE)
-    var word64: u64 = view.load<u64>(0, Endian.LE)
-    view.store<u16>(6, 0x0a09, Endian.LE)
-    print((word16 as i64))
-    print((word32 as i64))
-    print((word64 as i64))
     print(bytes[6])
 
     var dst: Array<u8> = Array.withCapacity(6)

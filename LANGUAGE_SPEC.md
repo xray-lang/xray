@@ -817,7 +817,6 @@ This table lists names available without an import. It is generated from `stdlib
 | Symbol | Variants |
 |--|--|
 | `Ordering` | `Relaxed` \| `Acquire` \| `Release` \| `AcquireRelease` \| `SeqCst` |
-| `Endian` | `Native` \| `LE` \| `BE` |
 | `Utf8Error` | `InvalidUtf8` |
 | `Cancelled` | `Cancelled` |
 | `Timeout` | `Timeout` |

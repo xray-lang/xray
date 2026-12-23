@@ -818,7 +818,6 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | 符号 | 变体 |
 |--|--|
 | `Ordering` | `Relaxed` \| `Acquire` \| `Release` \| `AcquireRelease` \| `SeqCst` |
-| `Endian` | `Native` \| `LE` \| `BE` |
 | `Utf8Error` | `InvalidUtf8` |
 | `Cancelled` | `Cancelled` |
 | `Timeout` | `Timeout` |

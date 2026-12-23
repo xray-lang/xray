@@ -1,5 +1,5 @@
 final class State {
-    order: Endian?
+    order: NumberParseError?
     init() { this.order = null }
 }
 fn probe() { const state = State(); print(91) }

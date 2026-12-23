@@ -13,9 +13,9 @@ fn xrayEnumToStringStatic(flag: i64) -> i64 {
 }
 
 fn xrayPreludeEnumToStringStatic(flag: i64) -> i64 {
-    var e = Endian.LE
+    var e = Ordering.Relaxed
     if (flag != 0) {
-        e = Endian.BE
+        e = Ordering.SeqCst
     }
     print(e.toString())
     return e.ordinal

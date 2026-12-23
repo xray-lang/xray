@@ -186,11 +186,6 @@ XR_BUILTIN_ENUM("Ordering", 0, ORDERING,
                 XR_BUILTIN_ENUM_VARIANT("AcquireRelease", NONE)
                 XR_BUILTIN_ENUM_VARIANT("SeqCst", NONE))
 
-XR_BUILTIN_ENUM("Endian", 0, ENDIAN,
-                XR_BUILTIN_ENUM_VARIANT("Native", NONE)
-                XR_BUILTIN_ENUM_VARIANT("LE", NONE)
-                XR_BUILTIN_ENUM_VARIANT("BE", NONE))
-
 XR_BUILTIN_ENUM("Utf8Error", 0, UTF8_ERROR,
                 XR_BUILTIN_ENUM_VARIANT("InvalidUtf8", NONE))
 

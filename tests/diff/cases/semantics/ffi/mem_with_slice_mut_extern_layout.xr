@@ -22,8 +22,9 @@ fn main() {
     }
     print(result)
     unsafe {
-        print(mem.load<u64>(raw, mem.offsetOf<Header>("length"), Endian.Native))
-        print(mem.load<i64>(raw, mem.offsetOf<Header>("delta"), Endian.Native))
+        var headers = mem.slice<Header>(raw, 1, raw)
+        print(headers[0].length)
+        print(headers[0].delta)
         free(raw)
     }
 }

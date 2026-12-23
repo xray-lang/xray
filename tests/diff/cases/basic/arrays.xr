@@ -51,10 +51,6 @@ fn main() {
     packet[6] = 7
     packet[7] = 8
     var packetView: Slice<u8> = packet[:]
-    var packet32: u32 = packetView.load<u32>(0, Endian.LE)
-    var packet64: u64 = packetView.load<u64>(0, Endian.LE)
-    print((packet32 as i64))
-    print((packet64 as i64))
     var copied: Array<u8> = Array.withCapacity(6)
     copied.appendFrom(packetView[1:4])
     print(copied[0])
