@@ -3155,6 +3155,10 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         const XrXirFunction *target = &c->source->functions[callee];
         bool owned = placement == XIR_CLOSURE_OWNED || lower_capture_owns_atomic(c, op) ||
             lower_resumable_environment(c, op);
+        /* Module state is lent to an environment in the frame only. Neither
+         * back end can keep it in an environment that has an owner. */
+        if (owned && lower_hidden_state(c, callee))
+            return lower_unsupported(c, "function value that reads module state and leaves its function");
         /* Borrow State only for the ordinary activation. Checked suspension
          * facts include the actual callbacks at calls in the creator. */
         if (lower_hidden_state(c, callee) && !lower_empty_error(target->error_type)) {

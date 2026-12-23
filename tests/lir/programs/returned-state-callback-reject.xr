@@ -1,0 +1,12 @@
+// A function that reads module state passes the checker as a result. No back
+// end runs it there, although each one can lend it to a call.
+var state: i64 = 1
+
+fn step(value: i64) -> i64 { return value + state }
+
+fn apply(callback: fn(i64) -> i64) -> i64 { return callback(41) }
+
+fn pick() -> fn(i64) -> i64 { return step }
+
+print(apply(step))
+print(pick()(41))

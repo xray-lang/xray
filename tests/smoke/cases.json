@@ -206,7 +206,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "demos/06-networking/http_server.xr:31:1: instruction type or signature mismatch"
+        "first_diagnostic": "demos/06-networking/http_server.xr:31:1: function value that reads module state and leaves its function is not supported by LIR lowering yet"
       }
     },
     {
@@ -846,7 +846,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "demos/06-networking/http_server.xr:31:1: instruction type or signature mismatch"
+        "first_diagnostic": "demos/06-networking/http_server.xr:31:1: function value that reads module state and leaves its function is not supported by LIR lowering yet"
       }
     },
     {

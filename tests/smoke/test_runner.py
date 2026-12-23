@@ -145,7 +145,12 @@ class LoweringGapTests(unittest.TestCase):
             lines = (self.root / "src/lir" / file).read_text(encoding="utf-8").splitlines()
             return next(i for i, value in enumerate(lines, 1) if text in value)
 
-        site = line("xlir_lower.c", 'lower_unsupported(c, "go worker argument type")')
+        # The recorded diagnostic names the refusal that the compiler makes. An
+        # internal error of the lowering has no such statement.
+        self.position, _, message = detail.partition(": ")
+        feature, supported, _ = message.partition(" is not supported by LIR lowering yet")
+        self.assertTrue(supported, message)
+        site = line("xlir_lower.c", f'lower_unsupported(c, "{feature}")')
         fatal = line("xlir_source.c", 'XR_CHECK(false, "lowering must implement every accepted program")')
         self.error = (b"compiler defect: Checked program rejected by LIR\nprogram: " +
                       str(self.source).encode() + b"\n" + self.ordinary +
@@ -200,7 +205,8 @@ class LoweringGapTests(unittest.TestCase):
                     result(self.abort, b"", self.error, timed_out=True), result(self.abort, b"x", self.error),
                     result(self.abort, b"", self.error + b"extra\n"),
                     result(self.abort, b"", self.error.replace(b"program: ", b"program: other")),
-                    result(self.abort, b"", self.error.replace(b":994:21:", b":994:22:")),
+                    result(self.abort, b"", self.error.replace(f":{self.position}: ".encode(),
+                                                               f":{self.position}0: ".encode())),
                     result(self.abort, b"", self.error.replace(b"site: xlir_lower", b"site: xlir_missing")),
                     result(self.abort, b"", self.error.replace(b"Check failed", b"other"))):
             self.assertEqual(self.execute(self.cases[0], bad)["status"], "fail")

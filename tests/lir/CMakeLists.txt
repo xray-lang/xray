@@ -738,9 +738,10 @@ set(lir_refuse_value-ref-capture "FUNCTION_REF captured physical binding transpo
 set(lir_refuse_float-narrowing "numeric conversion involving a narrow scalar")
 set(lir_refuse_nullable-callable "invalid LIR construction argument")
 set(lir_refuse_error-rethrow "INVOKE is not supported")
-set(lir_refuse_module-capture-callback "instruction type or signature mismatch")
+set(lir_refuse_module-capture-callback "function value that reads module state and leaves its function")
+set(lir_refuse_returned-state-callback "function value that reads module state and leaves its function")
 foreach(reason IN ITEMS value-ref-throws value-ref-suspends value-ref-capture float-narrowing nullable-callable
-        error-rethrow module-capture-callback)
+        error-rethrow module-capture-callback returned-state-callback)
     set(program ${reason}-reject)
     string(REPLACE "-" "_" case "lir_${program}")
     add_test(NAME ${case} COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"

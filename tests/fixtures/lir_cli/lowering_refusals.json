@@ -10,7 +10,7 @@
     "origin": "entry"
   },
   "lir_module_capture_callback_reject/module-capture-callback-reject": {
-    "diagnostic": ":6:7: instruction type or signature mismatch",
+    "diagnostic": ":6:7: function value that reads module state and leaves its function is not supported by LIR lowering yet",
     "entry": "tests/lir/programs/module-capture-callback-reject.xr",
     "origin": "entry"
   },
@@ -65,7 +65,7 @@
     "origin": "entry"
   },
   "smoke/demos/06-networking/http_server.xr": {
-    "diagnostic": ":31:1: instruction type or signature mismatch",
+    "diagnostic": ":31:1: function value that reads module state and leaves its function is not supported by LIR lowering yet",
     "entry": "demos/06-networking/http_server.xr",
     "origin": "entry"
   },
