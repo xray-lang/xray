@@ -138,14 +138,14 @@ static void managed_realpath_projection(void) {
         XrtExecutionFailure failure = {0};
         realpath_probe = &cases[i];
         if (cases[i].failure == XR_XIR_VALUE_IO || cases[i].failure == XR_XIR_VALUE_OOM) {
-            VM_FATAL(xrt_run_embedded_host_text(owner, &failure, realpath_publish, &cases[i], &values),
+            VM_FATAL(xrt_run_embedded_owned(owner, &failure, realpath_publish, &cases[i], &values),
                 cases[i].failure == XR_XIR_VALUE_IO ? VALUE_AT(10,"realpath.xr") : VALUE_AT(3,"realpath.xr"));
             realpath_probe = NULL;
             continue;
         }
         XrtExecutionStatus status = cases[i].failure == XR_XIR_VALUE_OK
-            ? xrt_run_process_owned(owner, &failure, realpath_publish, &cases[i], &values, true)
-            : xrt_run_embedded_host_text(owner, &failure, realpath_publish, &cases[i], &values);
+            ? xrt_run_process_owned(owner, &failure, realpath_publish, &cases[i], &values)
+            : xrt_run_embedded_owned(owner, &failure, realpath_publish, &cases[i], &values);
         realpath_probe = NULL;
         CHECK(cases[i].saw_provider && xrt_value_root_empty(&values));
         if (cases[i].failure == XR_XIR_VALUE_OK) CHECK(status == XRT_EXECUTION_COMPLETED);

@@ -69,6 +69,17 @@ fn skipped() { assert(false) }
 ''',
         }, 0, "--jobs", "1", contains=("2 passed", "1 skipped"))
 
+    def test_host_path_results_run_in_a_test_process(self):
+        self.invoke({"main_test.xr": '''import io
+@test
+fn paths() throws(io.IoError) {
+    const dir = io.createTempDir()
+    assert(io.isDir(io.realpath(dir)))
+    io.removeAll(dir)
+    assert(!io.exists(dir))
+}
+'''}, 0, "--jobs", "1", contains=("1 passed",))
+
     def test_process_per_file_and_per_expected_panic(self):
         source = '''import os
 import "./shared"

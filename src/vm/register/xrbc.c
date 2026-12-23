@@ -3093,7 +3093,7 @@ typedef struct XrRbcRunHooks {
     XrtMetadataCloser test_close;
     XrRbcHostedRoot *host;
     XrtTestActionOptions test_budget;
-    bool host_text, process_owned;
+    bool process_owned;
 } XrRbcRunHooks;
 
 static XrRbcOutcome *rbc_execution_run(XrRbcExecution *execution, XrRbcRunHooks hooks) {
@@ -3108,15 +3108,12 @@ static XrRbcOutcome *rbc_execution_run(XrRbcExecution *execution, XrRbcRunHooks 
             hooks.test_budget);
     } else if (hooks.process_owned) {
         status = xrt_run_process_owned(outcome->locations, &outcome->failure, xr_rbc_root, execution,
-            &execution->values, hooks.host_text);
+            &execution->values);
     } else {
         XrtSynchronousRoot root = hooks.host ? rbc_hosted_root : xr_rbc_root;
         void *context = hooks.host ? (void *)hooks.host : execution;
-        status = hooks.host_text ?
-            xrt_run_embedded_host_text(outcome->locations, &outcome->failure, root, context,
-                &execution->values) :
-            xrt_run_embedded_owned_controlled(outcome->locations, &outcome->failure, root, context,
-                &execution->values, hooks.control);
+        status = xrt_run_embedded_owned_controlled(outcome->locations, &outcome->failure, root, context,
+            &execution->values, hooks.control);
     }
     if (status == XRT_EXECUTION_FAILURE && outcome->failure.kind == XRT_FAILURE_CLEANUP_DOUBLE)
         outcome->status = XR_RBC_CLEANUP_DOUBLE_FAILURE;
@@ -3151,18 +3148,14 @@ XR_FUNC XrRbcOutcome *xr_rbc_execution_run_controlled(XrRbcExecution *execution,
 }
 
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_hosted(XrRbcExecution *execution, const XrtHostLoop *loop,
-    XrtSynchronousRoot run_host, void *context, bool host_text) {
+    XrtSynchronousRoot run_host, void *context) {
     if (!loop || !loop->post || !loop->quit || !run_host) return NULL;
     XrRbcHostedRoot host = {.execution=execution,.loop=*loop,.run_host=run_host,.context=context};
-    return rbc_execution_run(execution, (XrRbcRunHooks){.host=&host,.host_text=host_text});
+    return rbc_execution_run(execution, (XrRbcRunHooks){.host=&host});
 }
 
-XR_FUNC XrRbcOutcome *xr_rbc_execution_run_host_text(XrRbcExecution *execution) {
-    return rbc_execution_run(execution, (XrRbcRunHooks){.host_text=true});
-}
-
-XR_FUNC XrRbcOutcome *xr_rbc_execution_run_process_owned(XrRbcExecution *execution, bool host_text) {
-    return rbc_execution_run(execution, (XrRbcRunHooks){.host_text=host_text, .process_owned=true});
+XR_FUNC XrRbcOutcome *xr_rbc_execution_run_process_owned(XrRbcExecution *execution) {
+    return rbc_execution_run(execution, (XrRbcRunHooks){.process_owned=true});
 }
 
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_test_action(XrRbcExecution *execution,

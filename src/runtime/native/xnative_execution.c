@@ -66,7 +66,6 @@ typedef struct XrtExecutionBinding {
      * untouched output otherwise need not contain any initialized fields. */
     XrtValueRoot *strings;
     const XrtHostExecutionControl *host_control;
-    bool host_text;
     XrtScheduler *tasks;
     XrtRootResultGuard *result_guard;
     XrtTestActionDeadline *test_deadline;
@@ -149,7 +148,7 @@ XR_FUNC XrtExecutionLoan xrt_execution_loan_capture(void) {
     const XrtExecutionBinding *binding = current_execution;
     if (!binding || !binding->tasks) return (XrtExecutionLoan){0};
     return (XrtExecutionLoan){.tasks=binding->tasks,.values=binding->tasks->values,
-        .map=binding->map,.host_control=binding->host_control,.host_text=binding->host_text,
+        .map=binding->map,.host_control=binding->host_control,
         .stdout_guard=xrt_stdout_get_guard()};
 }
 
@@ -160,7 +159,7 @@ XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *loan, struct XrtMana
         "a substitute binds the execution only while it has the lease");
     XrtExecutionBinding binding = {.worker_state=xrt_native_values_worker_state(loan->values),
         .map=loan->map,.failure=failure,.strings=loan->values,
-        .host_control=loan->host_control,.host_text=loan->host_text,.tasks=loan->tasks};
+        .host_control=loan->host_control,.tasks=loan->tasks};
     const XrtStdoutBinding previous_stdout = xrt_stdout_get_guard();
     const XrtValueBinding previous_values = xrt_value_root_bind((XrtValueBinding){.root=loan->values,
         .sources=loan->map.count,.frames=frames,.metadata=metadata});
@@ -1298,15 +1297,8 @@ XR_FUNC void xrt_execution_failure_drop(XrtExecutionFailure *failure) {
     xrt_managed_drop(message);
     error_snapshot_drop(error);
 }
-XR_FUNC bool xrt_execution_has_host_text(uint32_t source_id) {
-    const XrtExecutionBinding *binding = current_execution;
-    XRT_PROVEN(!binding || source_id <= binding->map.count, "a host text operation names the active map");
-    (void)source_id;
-    return binding && binding->host_text;
-}
 XR_FUNC XrtStatus xrt_execution_link_result(XrtExec *exec, const XrtManagedHeader *path, bool follow,
     uint32_t source_id, XrtManagedHeader **empty) {
-    if (!xrt_execution_has_host_text(source_id)) xrt_fatal_status(exec, XR_XIR_VALUE_UNSUPPORTED, source_id);
     XrtHostLinkResult result = xrt_host_link_text_publish(path, follow, source_id, empty);
     if (exec->status != XRT_STATUS_OK) return exec->status;
     if (result.managed != XRT_MANAGED_OK) xrt_fatal_managed(exec, result.managed, source_id);
@@ -1316,8 +1308,8 @@ XR_FUNC XrtStatus xrt_execution_link_result(XrtExec *exec, const XrtManagedHeade
 }
 
 XR_FUNC XR_NORET void xrt_fatal_temp(XrtExec *exec, uint32_t source_id) {
-    XR_CHECK(exec && exec_binding(exec)->host_text && source_id <= exec_binding(exec)->map.count,
-        "a failed rollback belongs to its admitted host operation");
+    XR_CHECK(exec && exec_binding(exec) && source_id <= exec_binding(exec)->map.count,
+        "a failed rollback belongs to the active host operation");
     execution_fatal(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_TEMP, .temp_source=source_id});
 }
 XR_FUNC const XrtSourceLocation *xrt_execution_location(uint32_t source_id) {
@@ -1364,7 +1356,6 @@ typedef struct XrtExecutionHooks {
     const XrtTaskRuntime *runtime;
     XrtMetadataCloser close_metadata;
     const XrtHostExecutionControl *control;
-    bool host_text;
     const XrtTestRetirementHook *retirement;
     XrtRootResultGuard *result_guard;
     XrtTestActionOptions test_budget;
@@ -1446,7 +1437,7 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     XrtExecutionBinding binding = {
         .worker_state=xrt_native_values_worker_state(strings), .map = *map, .previous = current_execution,
         .failure = failure,  .strings = strings,
-        .host_control = hooks.control, .host_text = hooks.host_text, .tasks = tasks,
+        .host_control = hooks.control, .tasks = tasks,
         .result_guard = hooks.result_guard, .test_deadline = deadline, .root_driver = true};
     bind_execution(&binding);
     const XrtValueBinding previous_strings = xrt_value_root_bind((XrtValueBinding){.root=strings,.sources=map->count});
@@ -1630,8 +1621,7 @@ static bool source_map_valid(const XrtSourceMap *map) {
 }
 
 static bool execution_tracks_live_values(uint32_t flags) {
-    XR_CHECK(!(flags & ~(uint32_t)(XRT_EXECUTION_TRACK_LIVE_VALUES | XRT_EXECUTION_HOST_TEXT)),
-        "unknown execution flags");
+    XR_CHECK(!(flags & ~(uint32_t)XRT_EXECUTION_TRACK_LIVE_VALUES), "unknown execution flags");
     return (flags & XRT_EXECUTION_TRACK_LIVE_VALUES) != 0;
 }
 
@@ -1643,7 +1633,7 @@ XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot roo
     XrtExecutionFailure failure = {0};
     /* A failed drain leaves the handle owned until standalone process exit. */
     const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close,
-        .runtime=runtime, .owns_process=true, .host_text=(flags & XRT_EXECUTION_HOST_TEXT) != 0};
+        .runtime=runtime, .owns_process=true};
     if (run_bound(map, &failure, root, context, &strings, hooks) == XRT_EXECUTION_FAILURE)
         native_failure_exit(map, &failure);
 }
@@ -1683,7 +1673,7 @@ XRAY_API void xrt_run_standalone_state(const XrtSourceMap *map, XrtSynchronousSt
     xrt_native_values_use_state(&values, state, spec->values);
     XrtStateInvocation invocation = {root, context, state};
     const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close,
-        .runtime=runtime, .owns_process=true, .host_text=(flags & XRT_EXECUTION_HOST_TEXT) != 0};
+        .runtime=runtime, .owns_process=true};
     XrtExecutionStatus result = run_bound(map, &failure, state_root_invoke, &invocation, &values, hooks);
     xrt_module_state_drop(&state);
     if (result == XRT_EXECUTION_FAILURE) native_failure_exit(map, &failure);
@@ -1716,10 +1706,8 @@ static XrtExecutionStatus run_embedded_owned(const XrtLocationOwner *locations,
 }
 
 XR_FUNC XrtExecutionStatus xrt_run_process_owned(const XrtLocationOwner *locations,
-    XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings,
-    bool host_text) {
-    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .host_text=host_text,
-        .owns_process=true};
+    XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings) {
+    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .owns_process=true};
     return run_embedded_owned(locations, failure, root, context, strings, hooks);
 }
 
@@ -1943,11 +1931,6 @@ XR_FUNC XrtExecutionStatus xrt_test_session_run_native_controlled(XrtTestSession
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native_with_retirement_hook(XrtTestSession *session,
     uint32_t action, const XrtTestRetirementHook *hook, XrtExecutionFailure *failure) {
     return run_native_test_action(session, action, hook, NULL, failure, NULL);
-}
-XR_FUNC XrtExecutionStatus xrt_run_embedded_host_text(const XrtLocationOwner *locations,
-    XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings) {
-    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .host_text=true};
-    return run_embedded_owned(locations, failure, root, context, strings, hooks);
 }
 
 static int panic_write(void *context, const void *bytes, size_t length) {

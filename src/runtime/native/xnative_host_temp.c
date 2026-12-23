@@ -170,7 +170,6 @@ XR_FUNC XrtHostTempResult xrt_host_temp_publish(const XrtManagedHeader *root, bo
 XR_FUNC XrtHostTempResult xrt_execution_temp_result(XrtExec *exec,
     const XrtManagedHeader *root, bool directory, const XrtBoundClass *path, bool (*current)(void *), void *context,
     uint32_t source_id, XrtManagedHeader **empty) {
-    if (!xrt_execution_has_host_text(source_id)) return (XrtHostTempResult){.host=XR_OS_IO_UNSUPPORTED};
     XrtHostTempRetry *retry = NULL;
     XrtHostTempResult result = xrt_host_temp_publish(root, directory, path, current, context, source_id,
         &retry, empty);

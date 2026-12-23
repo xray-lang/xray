@@ -267,9 +267,9 @@ XR_FUNC XrtExecutionStatus xrt_run_embedded(const XrtLocationOwner *locations,
  * handle stays in the owner for close-only retry via xrt_value_root_drain. */
 XR_FUNC XrtExecutionStatus xrt_run_embedded_owned(const XrtLocationOwner *locations,
     XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings);
-/* Process ownership and permission for host text operations are independent. */
+/* As above, for the one execution that owns the process. */
 XR_FUNC XrtExecutionStatus xrt_run_process_owned(const XrtLocationOwner *, XrtExecutionFailure *,
-    XrtSynchronousRoot, void *context, XrtValueRoot *, bool host_text);
+    XrtSynchronousRoot, void *context, XrtValueRoot *);
 /* The host owns a stable descriptor and live context for the synchronous
  * call. The callback observes the request through that context. Neither the
  * Root nor a pending close retains the descriptor or the context. */
@@ -345,13 +345,9 @@ XR_FUNC XrtExecutionStatus xrt_run_embedded_test_action(const XrtLocationOwner *
     const XrtTestRetirementHook *, const XrtHostExecutionControl *, XrtTestActionOptions);
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native_with_retirement_hook(XrtTestSession *, uint32_t,
     const XrtTestRetirementHook *, XrtExecutionFailure *);
-/* Host text operations require an explicit grant before any host effect. */
-XR_FUNC XrtExecutionStatus xrt_run_embedded_host_text(const XrtLocationOwner *,
-    XrtExecutionFailure *, XrtSynchronousRoot, void *context, XrtValueRoot *);
 XR_FUNC XrtHostTempResult xrt_execution_temp_result(XrtExec *,
     const XrtManagedHeader *root, bool directory, const XrtBoundClass *path, bool (*current)(void *), void *context,
     uint32_t source_id, XrtManagedHeader **empty);
-XR_FUNC bool xrt_execution_has_host_text(uint32_t source_id);
 /* Both backends publish a nullable text or Path only on OK status. */
 XR_FUNC XrtStatus xrt_execution_link_result(XrtExec *, const XrtManagedHeader *path, bool follow,
     uint32_t source_id, XrtManagedHeader **empty);
@@ -378,7 +374,6 @@ typedef struct XrtExecutionLoan {
     XrtValueRoot *values;
     XrtSourceMap map;
     const XrtHostExecutionControl *host_control;
-    bool host_text;
     XrtStdoutBinding stdout_guard;
 } XrtExecutionLoan;
 XR_FUNC XrtExecutionLoan xrt_execution_loan_capture(void);

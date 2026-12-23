@@ -304,7 +304,6 @@ int main(int argc, char **argv) {
         fprintf(stderr, "root roams: %d, expected %s\n", actual, roams);
         return 1;
     }
-    const bool host_text = hosted && xr_rbc_program_receives_text_result(program);
     int result = 0;
     for (unsigned i = 0; i < (twice ? 2u : 1u) && !result; ++i) {
         XrRbcExecution *execution = NULL;
@@ -313,7 +312,7 @@ int main(int argc, char **argv) {
         LirHostLoopFixture host = {0};
         if (status == XR_RBC_OK && hosted) {
             const XrtHostLoop loop = host_loop_fixture(&host);
-            outcome = xr_rbc_execution_run_hosted(execution, &loop, host_loop_run, &host, host_text);
+            outcome = xr_rbc_execution_run_hosted(execution, &loop, host_loop_run, &host);
             host_loop_destroy(&host);
         } else if (status == XR_RBC_OK && execution_deadline) {
             outcome = run_with_execution_deadline(execution);

@@ -226,7 +226,6 @@ static void c_host_text_result(LirC *c, const XrLirInstructionView *v, uint32_t 
     const XrtValueImage *image = xr_lir_value_image_view(c->value_image);
     XR_CHECK(image->types[home->type - 1].kind == XRT_VALUE_NULLABLE && home->owner_count == 1,
         "verified text result has one Nullable owner");
-    c->host_text_result = true;
     c_values_ensure(c, source);
     c_nullable_home_open(c);
     c_format(c, "xrt_native_host_text_result(UINT32_C(%" PRIu64 "), &(XrtNativeHostTextResult){"

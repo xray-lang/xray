@@ -309,11 +309,11 @@ static void json_taken_lifetime(const char *stdlib) {
     CHECK(xr_rbc_execution_free(&panicking) == XR_OS_IO_OK && !panicking);
     XrtBillingOwner *billing = NULL;
     XrtHostLoop loop = {.post=json_host_idle, .quit=json_host_idle, .ctx=NULL};
-    VM_FATAL_ARG(xr_rbc_execution_run_hosted(rollback, &loop, json_host_deny_final_allocation, &billing, false),
+    VM_FATAL_ARG(xr_rbc_execution_run_hosted(rollback, &loop, json_host_deny_final_allocation, &billing),
         VM_VALUE_FAILURE(3, "unknown source"), stdlib);
     /* A cancellation discards the staged value without thawing it, even
      * when the same allocator refuses all further requests. */
-    outcome = xr_rbc_execution_run_hosted(rollback, &loop, json_host_cancel_after_staging, &billing, false);
+    outcome = xr_rbc_execution_run_hosted(rollback, &loop, json_host_cancel_after_staging, &billing);
     CHECK(billing && xr_rbc_execution_root_retired(rollback));
     XrXirValueStatus failure;
     uint32_t source;

@@ -737,9 +737,7 @@ XR_FUNC XrRbcOutcome *xr_rbc_execution_run_controlled(XrRbcExecution *, const Xr
  * execution. The host callback returns normally, and a parked guest failure
  * is delivered through the ordinary owned outcome after uninstall. */
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_hosted(XrRbcExecution *, const XrtHostLoop *,
-    XrtSynchronousRoot run_host, void *context, bool host_text);
-/* Explicitly grant access to admitted host text operations. */
-XR_FUNC XrRbcOutcome *xr_rbc_execution_run_host_text(XrRbcExecution *);
+    XrtSynchronousRoot run_host, void *context);
 XR_FUNC void xr_rbc_execution_enable_fatal_trace(XrRbcExecution *);
 /* Success consumes *execution. A failed native close preserves the retired
  * execution for another free attempt and cannot restart the guest. */

@@ -143,7 +143,7 @@ XRAY_API const XrtSourceMap xrt_standalone_source_map;
 // one completed root call. Invalid map/root violates a host precondition and
 // aborts before guest execution, without a specified guest configuration code.
 /* Only an admitted nullable-text leaf enables host text operations. */
-enum { XRT_EXECUTION_TRACK_LIVE_VALUES = 1u, XRT_EXECUTION_HOST_TEXT = 2u };
+enum { XRT_EXECUTION_TRACK_LIVE_VALUES = 1u };
 /* The generated entry supplies the scheduler for every program that
  * can use it. A closed synchronous program without such operations passes
  * NULL. Both run with the same execution binding and failure semantics. */

@@ -126,8 +126,6 @@ XR_FUNC int cmd_run(const XrCliInvocation *inv) {
     xr_source_authority_close(authority);
     xr_lir_lowered_free(&lowered);
     xr_compile_resources_release(resources);
-    /* Preparation moves the admitted value code into its execution image. */
-    const bool host_text = xr_rbc_program_receives_text_result(program);
     if (result == XR_CLI_EXIT_OK) {
         /* Never a null vector: the program has these arguments, even none. */
         static char *const no_arguments[] = {NULL};
@@ -137,7 +135,7 @@ XR_FUNC int cmd_run(const XrCliInvocation *inv) {
         const char *backtrace=getenv("XRAY_BACKTRACE");
         if (status==XR_RBC_OK && backtrace && !strcmp(backtrace,"1")) xr_rbc_execution_enable_fatal_trace(execution);
         XrRbcOutcome *outcome = status == XR_RBC_OK ?
-            xr_rbc_execution_run_process_owned(execution, host_text) : NULL;
+            xr_rbc_execution_run_process_owned(execution) : NULL;
         if (status == XR_RBC_OK) status = xr_rbc_outcome_status(outcome);
         XrOsIoStatus retired = xr_rbc_execution_free(&execution);
         xr_rbc_program_destroy(program);

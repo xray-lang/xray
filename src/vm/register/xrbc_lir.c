@@ -3367,9 +3367,6 @@ static XrRbcCompileStatus rbc_test_session_compile(const XrLirModule *input,
     XrRbcCompileStatus status = session->entries && (!deadlines.count || session->deadline_milliseconds)
         ? rbc_compile(input, initializer, selection, &session->program, d)
         : rbc_lir_error(d, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot allocate test session roles", (XrLirSource){0});
-    if (status == XR_RBC_COMPILE_OK && xr_rbc_program_receives_text_result(session->program))
-        status = rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED, "test session requires synchronous actions without host text receiving",
-            (XrLirSource){0});
     if (status == XR_RBC_COMPILE_OK) {
         const XrRbcModule *module = &session->program->module;
         XrRbcCodeLease code = module->code_lease;
@@ -3561,23 +3558,6 @@ XR_FUNC XrRbcStatus xr_rbc_program_prepare(const XrRbcProgram *p, const uint64_t
     return xr_rbc_module_prepare_admitted(&p->module, 0, arguments, count, p->locations, output);
 }
 
-XR_FUNC bool xr_rbc_program_receives_text_result(const XrRbcProgram *program) {
-    if (!program) return false;
-    /* Compilation may already have published the value code into the borrowed
-     * module view; preparation moves it again, so both owners are accepted. */
-    const XrRbcValueCode *const *codes = program->value_codes ?
-        (const XrRbcValueCode *const *)program->value_codes : program->module.borrowed_value_codes;
-    const size_t count = program->value_codes ? program->module.function_count :
-        program->module.borrowed_value_code_count;
-    if (!codes) return false;
-    for (size_t f = 0; f < count; ++f) {
-        const XrRbcValueCode *code = codes[f];
-        if (!code || !code->accesses) continue;
-        for (size_t a = 0; a < code->access_count; ++a)
-            if (code->accesses[a].operation == XR_RBC_VALUE_HOST_TEXT_RESULT) return true;
-    }
-    return false;
-}
 XR_FUNC const XrRbcModule *xr_rbc_program_view(const XrRbcProgram *program) {
     return program ? &program->module : NULL;
 }

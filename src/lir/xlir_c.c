@@ -139,7 +139,7 @@ typedef struct LirC {
      * its failure edge; 0 elsewhere. */
     uint32_t leave_edge;
     bool pending_return;
-    bool host_path_pair, host_text_result, host_directory, json_host_result;
+    bool host_path_pair, host_directory, json_host_result;
     bool program_arguments; /* main records its arguments for the host functions it calls */
     XrLirStateLayout state_layout;
     XrtBillingOwner *value_billing;
@@ -647,14 +647,12 @@ static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
         (v->op == XR_LIR_CELL_WRITE && c_value_type(c, v->operands[0]) == XR_LIR_STRING_CELL);
 }
 static const char *c_execution_flags(const LirC *c) {
-    if (c->host_text_result) return c->track_live_values ?
-        "XRT_EXECUTION_TRACK_LIVE_VALUES | XRT_EXECUTION_HOST_TEXT" : "XRT_EXECUTION_HOST_TEXT";
     return c->track_live_values ? "XRT_EXECUTION_TRACK_LIVE_VALUES" : "0";
 }
 
 static const char *c_task_runtime(const LirC *c) {
     return c->tasks || c->task_services || c->channels || c->atomics || c->connector ||
-        c->host_text_result || c->host_directory || c->test_deadlines.count ?
+        c->host_directory || c->test_deadlines.count ?
         "xrt_task_runtime()" : "NULL";
 }
 
@@ -4097,9 +4095,7 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     if (c.status == XR_LIR_C_OK) c_task_calls(&c);
     if (c.status == XR_LIR_C_OK && c_task_step(&c, request->entry.id))
         c_error(&c, XR_LIR_C_UNSUPPORTED, "C entry requires a synchronous root driver for the selected task step");
-    if (c.status == XR_LIR_C_OK && action_count && c.host_text_result)
-        c_error(&c, XR_LIR_C_UNSUPPORTED, "test session requires synchronous actions without host text receiving");
-    if (c.status == XR_LIR_C_OK && c.json_host_result && (c.tasks || c.host_text_result || c.host_directory))
+    if (c.status == XR_LIR_C_OK && c.json_host_result && (c.tasks || c.host_directory))
         c_error(&c, XR_LIR_C_UNSUPPORTED, "private host JSON result requires a synchronous closed root");
     if (c.status == XR_LIR_C_OK)
         c_values_prepare(&c);

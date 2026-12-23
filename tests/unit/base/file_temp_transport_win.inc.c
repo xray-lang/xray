@@ -19,7 +19,7 @@ typedef struct TempTransportProbe {
     XrtHostTempResult result;
     bool low_level;
     unsigned entered, returned, checked_current;
-    bool unsupported, success;
+    bool success;
 } TempTransportProbe;
 
 static const char transport_path[] = "temp-transport.xr";
@@ -51,7 +51,7 @@ static int temp_transport_effect(TempTransportProbe *probe) {
     if (probe->active) {
         XrtExecutionFailure inner_failure;
         unsigned nested = 0;
-        CHECK(xrt_run_embedded_host_text(probe->locations, &inner_failure, temp_transport_visit,
+        CHECK(xrt_run_embedded_owned(probe->locations, &inner_failure, temp_transport_visit,
             &nested, probe->active) == XRT_EXECUTION_INVALID && !nested);
     }
     enum { RESULT, STAGE, NAME, COUNT };
@@ -87,7 +87,6 @@ static int temp_transport_effect(TempTransportProbe *probe) {
     ++probe->returned;
     if (made) slot_keep(frame, RESULT, made);
     const XrtManagedHeader *after = NULL;
-    probe->unsupported = admitted.host == XR_OS_IO_UNSUPPORTED && admitted.managed == XRT_MANAGED_OK;
     CHECK(xrt_place_borrow(result, &after) == XRT_MANAGED_OK && *(uint8_t *)payload == 1);
     if (probe->success) {
         CHECK(admitted.host == XR_OS_IO_OK && admitted.managed == XRT_MANAGED_OK && admitted.present);
@@ -142,7 +141,7 @@ static int temp_transport_keep(const char *root, const XrtLocationOwner *locatio
     TempTransportProbe probe = {.root=root,.success=true};
     unsigned calls = temp_create_calls;
     temp_created_fixture = temp_transport_capture;
-    XrtExecutionStatus status = xrt_run_embedded_host_text(locations, &failure, temp_transport_entry, &probe, &values);
+    XrtExecutionStatus status = xrt_run_embedded_owned(locations, &failure, temp_transport_entry, &probe, &values);
     temp_created_fixture = NULL;
     CHECK(status == XRT_EXECUTION_COMPLETED && probe.returned == 1 && temp_create_calls == calls + 1);
     CHECK(xrt_billing_owner_stats(probe.billing).blocks == 1);
@@ -163,17 +162,12 @@ static int temp_transport_embedded(const char *root) {
     XrtLocationOwner *locations = NULL;
     CHECK(xrt_locations_create(&transport_location, 1, &locations) == XRT_LOCATION_OK);
     XrtExecutionFailure failure;
-    TempTransportProbe probe = {.root=root};
     unsigned attempts = temp_create_calls;
     temp_transport_prepare();
-    CHECK(xrt_run_embedded(locations, &failure, temp_transport_entry, &probe) == XRT_EXECUTION_COMPLETED);
-    CHECK(probe.unsupported && probe.entered == 1 && probe.returned == 1 && !probe.checked_current &&
-        temp_create_calls == attempts && !transport_blocked);
-    xrt_billing_owner_drop(probe.billing);
 
     XrtValueRoot values = {0};
-    probe = (TempTransportProbe){.root=root,.locations=locations,.active=&values,.low_level=true};
-    CHECK(xrt_run_embedded_host_text(locations, &failure, temp_transport_entry, &probe, &values) ==
+    TempTransportProbe probe = {.root=root,.locations=locations,.active=&values,.low_level=true};
+    CHECK(xrt_run_embedded_owned(locations, &failure, temp_transport_entry, &probe, &values) ==
         XRT_EXECUTION_FAILURE);
     CHECK(xrt_value_root_empty(&values) && failure.kind == XRT_FAILURE_VALUE && failure.detail.value.source_id == 1);
     CHECK(failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
@@ -244,27 +238,18 @@ static int temp_transport_program(XrRbcProgram **program) {
 static int temp_transport_rbc(const char *root) {
     XrRbcProgram *program = NULL;
     CHECK(temp_transport_program(&program));
-    XrRbcExecution *plain = NULL, *receiving = NULL;
-    CHECK(xr_rbc_program_prepare(program, NULL, 0, &plain) == XR_RBC_OK);
-    CHECK(xr_rbc_program_prepare(program, NULL, 0, &receiving) == XR_RBC_OK);
+    XrRbcExecution *execution = NULL;
+    CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
     xr_rbc_program_destroy(program);
-    TempTransportProbe probe = {.root=root};
+    TempTransportProbe probe = {.root=root,.low_level=true};
     const unsigned attempts = temp_create_calls;
     temp_transport_prepare();
     transport_output = &probe;
-    XrRbcOutcome *outcome = xr_rbc_execution_run(plain);
-    CHECK(outcome && xr_rbc_outcome_status(outcome) == XR_RBC_OK && probe.unsupported &&
-        probe.returned == 1 && !probe.checked_current && temp_create_calls == attempts);
-    CHECK(xr_rbc_outcome_free(&outcome) && !outcome);
-    xr_rbc_execution_free(&plain);
-    xrt_billing_owner_drop(probe.billing);
-
-    probe = (TempTransportProbe){.root=root,.low_level=true};
-    outcome = xr_rbc_execution_run_host_text(receiving);
+    XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
     transport_output = NULL;
     CHECK(outcome && xr_rbc_outcome_status(outcome) == XR_RBC_VALUE_FAILURE);
-    CHECK(!xr_rbc_execution_run_host_text(receiving));
-    CHECK(xr_rbc_execution_free(&receiving) == XR_OS_IO_OK && !receiving);
+    CHECK(!xr_rbc_execution_run(execution));
+    CHECK(xr_rbc_execution_free(&execution) == XR_OS_IO_OK && !execution);
     XrXirValueStatus status;
     uint32_t source_id;
     const XrtLocationOwner *locations = NULL;
@@ -296,7 +281,7 @@ static int temp_transport_child(void) {
         CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
         xr_rbc_program_destroy(program);
         transport_output = &probe;
-        (void)xr_rbc_execution_run_host_text(execution);
+        (void)xr_rbc_execution_run(execution);
     } else {
         XrtLocationOwner *locations = NULL;
         XrtExecutionFailure failure = {0};
@@ -306,7 +291,7 @@ static int temp_transport_child(void) {
             unsigned entered = 0;
             (void)xrt_run_embedded(locations, &failure, temp_transport_ordinary_failure, &entered);
         } else {
-            (void)xrt_run_embedded_host_text(locations, &failure, temp_transport_entry, &probe, &values);
+            (void)xrt_run_embedded_owned(locations, &failure, temp_transport_entry, &probe, &values);
         }
     }
     return 0;
