@@ -453,7 +453,7 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
         spec->parameter_count, spec->kind == XR_LIR_FUNCTION_DEFINITION && !spec->error &&
             !spec->initializer_module && !spec->generator)) return false;
     if (spec->consumed_parameter_count && (!spec->consumed_parameters || spec->kind != XR_LIR_FUNCTION_DEFINITION ||
-        spec->error || spec->initializer_module)) return false;
+        spec->initializer_module)) return false;
     for (uint32_t i = 0; i < spec->consumed_parameter_count; ++i) {
         uint32_t p = spec->consumed_parameters[i];
         if (p >= spec->parameter_count || (i && p <= spec->consumed_parameters[i - 1]) ||

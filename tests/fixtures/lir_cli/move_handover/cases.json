@@ -29,6 +29,11 @@
     "stdout": "3214\n0\n1452\n52\n",
     "stderr": ""
   },
+  "into_throwing_call": {
+    "exit": 0,
+    "stdout": "2\n",
+    "stderr": ""
+  },
   "one_branch": {
     "exit": 0,
     "stdout": "2\n2\n2\n0\n",
@@ -47,6 +52,11 @@
   "suspending_call": {
     "exit": 0,
     "stdout": "17\n",
+    "stderr": ""
+  },
+  "throwing_callee_releases": {
+    "exit": 0,
+    "stdout": "1\ntrue\nrefused true\ntrue\n",
     "stderr": ""
   },
   "var_array": {

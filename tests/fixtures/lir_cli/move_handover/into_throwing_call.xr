@@ -1,0 +1,22 @@
+enum E {
+    Bad
+}
+
+fn keep(data: move Array<i64>) throws(E) -> Array<i64> {
+    if (len(data) == 0) {
+        throw E.Bad
+    }
+    return data
+}
+
+fn main2() throws(E) {
+    var a = [1, 2]
+    const b = keep(move a)
+    print(len(b))
+}
+
+try {
+    main2()
+} catch (e) {
+    print("err")
+}

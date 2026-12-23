@@ -44,7 +44,7 @@ static bool lower_consuming_candidate(Lower *c, uint32_t index) {
     const XrXirFunction *f = &c->source->functions[index];
     const XrXirFunctionIdentity *identity = &c->source->declarations->functions[index];
     if (!c->active[index] || !f->block_count || lower_core_assertion(c, index) ||
-        (c->library.symbol && index == c->library.function) || lower_function_error(c, index) ||
+        (c->library.symbol && index == c->library.function) ||
         c->initializer_owner[index] != UINT32_MAX || identity->capture_count ||
         (c->closure_types && c->closure_types[index]))
         return false;
@@ -99,6 +99,7 @@ static bool lower_consumed_inventory(Lower *c) {
             c->adopting[f] = !lower_generator_body(c, f) && !(c->worker_modes && c->worker_modes[f]);
             continue;
         }
+        if (lower_function_error(c, f)) continue;
         for (uint32_t p = 0; p < body->parameter_count; ++p) {
             if (!lower_consumable_formal(c, f, p)) continue;
             if (!c->consumed[f]) {

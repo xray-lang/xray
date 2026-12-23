@@ -1,0 +1,46 @@
+class Holder {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) {
+        this.tx = tx
+    }
+}
+
+class Pipe {
+    holder: Holder?
+    rx: Receiver<i64>
+    init() {
+        const (tx, rx) = Channel<i64>(1)
+        this.holder = Holder(tx)
+        this.rx = rx
+    }
+    take() -> Holder {
+        const held = this.holder!
+        this.holder = null
+        return held
+    }
+}
+
+enum Refused {
+    Now
+}
+
+fn submit(holder: move Holder, refuse: bool) throws(Refused) -> i64 {
+    if (refuse) {
+        throw Refused.Now
+    }
+    return 1
+}
+
+fn failing(refuse: bool) -> bool {
+    const pipe = Pipe()
+    const holder = pipe.take()
+    try {
+        print(submit(move holder, refuse))
+    } catch (error) {
+        print("refused", pipe.rx.isClosed())
+    }
+    return pipe.rx.isClosed()
+}
+
+print(failing(false))
+print(failing(true))

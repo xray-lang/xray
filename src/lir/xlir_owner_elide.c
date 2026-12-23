@@ -134,7 +134,7 @@ static bool elide_consumes(const XrLirModule *m, XrLirFunction function, const X
         return xr_lir_value_type(m, (XrLirValue){m, function.id, v->operands[a]}, &type) == XR_LIR_OK &&
             xr_lir_block_owner_type(m, type);
     }
-    if (v->op != XR_LIR_CALL) return false;
+    if (v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE) return false;
     XrLirFunctionView callee;
     if (xr_lir_function_view(m, (XrLirFunction){m, v->callee}, &callee) != XR_LIR_OK) return false;
     return xr_lir_function_consumes(&callee, a);

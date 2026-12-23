@@ -2104,6 +2104,7 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
         c_format(c,"    v%" PRIu32 " = (%s){0};\n",failure.parameters[0],c_type(c,callee.error));
     /* Like a guarded division, keep both verified guest continuations
      * visible even when MSVC inlines a call with a constant argument. */
+    if (!indirect) c_consumed_arguments_begin(c, &callee, v);
     c_text(c,"    { volatile uint8_t xrl_status = ");
     if (indirect) {
         c_callable_entry(c, v->operands[0], false);
@@ -2118,8 +2119,8 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
         }
     }
     for (uint32_t a = indirect; a < v->operand_count; ++a) {
-        XrLirType type = indirect ? signature.parameters[a - 1].type : callee.parameter_types[a];
-        c_call_argument(c, type, v->operands[a]);
+        if (indirect) c_call_argument(c, signature.parameters[a - 1].type, v->operands[a]);
+        else c_consumed_argument(c, &callee, v, a);
         c_text(c,", ");
     }
     if (callee.result != XR_LIR_UNIT && !owned) c_format(c,"&v%" PRIu32 ", ",normal.parameters[0]);
@@ -2139,6 +2140,7 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
         c_format(c, "        if (xrl_status == UINT8_C(0)) goto bb%" PRIu32 ";\n"
             "        goto bb%" PRIu32 ";\n    }\n",
             v->edges[0].target, v->edges[1].target);
+        c_consumed_arguments_end(c, &callee);
         return;
     }
     c_text(c, "        if (xrl_status == UINT8_C(0)) {\n");
@@ -2146,6 +2148,7 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
     c_text(c, "        }\n");
     c_edge(c, &v->edges[1], 2, source, xr_lir_edge_parameter_offset(v, 1));
     c_text(c, "    }\n");
+    c_consumed_arguments_end(c, &callee);
 }
 
 static const char *c_channel_element(XrLirType type) {

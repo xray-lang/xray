@@ -613,7 +613,7 @@ static bool lir_home_retires(const XrLirModule *module, const XrLirInstructionVi
     case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD: case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD:
     case XR_LIR_RET:
         return a == 0;
-    case XR_LIR_CALL: {
+    case XR_LIR_CALL: case XR_LIR_INVOKE: {
         XrLirFunctionView callee;
         return xr_lir_function_view(module, (XrLirFunction){module, v->callee}, &callee) == XR_LIR_OK &&
             xr_lir_function_consumes(&callee, a);

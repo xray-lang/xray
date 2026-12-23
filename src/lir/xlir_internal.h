@@ -136,6 +136,13 @@ typedef struct XrLirFunctionData {
     uint32_t task_name_offset, task_name_length;
     uint32_t task_error_literal; /* Nonzero for a worker with an owned error payload. */
 } XrLirFunctionData;
+
+/* Whether the function takes the reference of its argument at PARAMETER. */
+static inline bool xr_lir_internal_consumes(const XrLirFunctionData *f, uint32_t parameter) {
+    for (uint32_t i = 0; i < f->consumed_parameter_count; ++i)
+        if (f->consumed_parameters[i] == parameter) return true;
+    return false;
+}
 typedef struct XrLirLiteralData {
     uint8_t *bytes;
     size_t length;

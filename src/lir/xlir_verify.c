@@ -1115,11 +1115,8 @@ static bool lir_consumed_formal(const XrLirFunctionData *f, uint32_t id) {
 }
 /* The callee formal receiving operand ordinal a takes the operand's reference. */
 static bool lir_call_consumes(const XrLirModule *m, const XrLirInstructionView *v, uint32_t a) {
-    if (v->op != XR_LIR_CALL || !v->callee || v->callee > m->function_count) return false;
-    const XrLirFunctionData *callee = &m->functions[v->callee - 1];
-    for (uint32_t c = 0; c < callee->consumed_parameter_count; ++c)
-        if (callee->consumed_parameters[c] == a) return true;
-    return false;
+    return (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) && v->callee && v->callee <= m->function_count &&
+        xr_lir_internal_consumes(&m->functions[v->callee - 1], a);
 }
 
 /* Held operations take their held owner as operand zero; hold takes it unheld. */
@@ -1215,7 +1212,8 @@ static bool lir_invoke_forwarded(const XrLirModule *m, const XrLirFunctionData *
     for (uint32_t a = 0; a < v->operand_count; ++a) {
         uint32_t id = v->operands[a];
         const XrLirValueData *actual = &f->values[id - 1];
-        if (!xr_lir_invoke_edge_owner_type(m, actual->type) || (actual->parameter && !actual->block)) continue;
+        if (!xr_lir_invoke_edge_owner_type(m, actual->type) || (actual->parameter && !actual->block) ||
+            lir_call_consumes(m, v, a)) continue;
         bool forwarded = false;
         for (uint32_t p = 0; p < forwarded_count; ++p)
             forwarded |= v->edges[0].arguments[p] == id;

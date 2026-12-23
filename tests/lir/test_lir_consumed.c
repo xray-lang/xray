@@ -181,6 +181,51 @@ static XrLirStatus cell_steps(const char *steps, char reason[192]) {
     return finish(&b, reason);
 }
 
+/* A throwing callee takes its argument on both edges, so neither may carry it. */
+static XrLirStatus consuming_invoke(bool carried, char reason[192]) {
+    Build b = {0};
+    OK(xr_lir_array_module_create(NULL, &b.m));
+    uint32_t create = 0;
+    OK(xr_lir_array_operation(b.m, XR_LIR_I64, XR_LIR_ARRAY_OP_NEW, &create));
+    XrLirType error = XR_LIR_TYPE_INVALID;
+    OK(xr_lir_error_sum_type(b.m, &(XrLirRecordIdentity){.module="fixture",.module_length=7,.name="Failure",.name_length=7},
+        NULL, 0, &(XrLirSumVariant){.name="Missing",.name_length=7}, 1, &error));
+    const XrLirType array = XR_LIR_ARRAY, failure[] = {error, XR_LIR_ARRAY};
+    const uint32_t carries = carried ? 1 : 0;
+    const uint32_t first = 0;
+    XrLirFunction take = {0}, run = {0};
+    OK(xr_lir_declare_function(b.m, &(XrLirFunctionSpec){.name="take",.name_length=4,.parameters=&array,
+        .parameter_count=1,.result=XR_LIR_UNIT,.error=error,.consumed_parameters=&first,
+        .consumed_parameter_count=1}, &take));
+    OK(xr_lir_declare_function(b.m, &(XrLirFunctionSpec){.name="run",.name_length=3,.result=XR_LIR_UNIT}, &run));
+    XrLirBlock entry = body(&b, take);
+    XrLirValue incoming = formal(&b, take, 0, true);
+    drop(&b, entry, value(&b, entry, (XrLirInstruction){.op=XR_LIR_PARAMETER_ADOPT,.type=XR_LIR_ARRAY,
+        .operands=&incoming,.operand_count=1}));
+    ret(&b, entry, NULL);
+
+    entry = body(&b, run);
+    XrLirBlock normal = {0}, failed = {0};
+    OK(xr_lir_add_block(b.m, run, &array, carries, &normal));
+    OK(xr_lir_add_block(b.m, run, failure, 1 + carries, &failed));
+    XrLirValue owner = value(&b, entry, (XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC,.type=XR_LIR_ARRAY,
+        .intrinsic=create});
+    OK(xr_lir_set_terminator(b.m, entry, &(XrLirInstruction){.op=XR_LIR_INVOKE,.type=XR_LIR_UNIT,.callee=take,
+        .operands=&owner,.operand_count=1,.edge_count=2,
+        .edges={{normal, &owner, carries}, {failed, &owner, carries}}}));
+    for (uint32_t e = 0; e < 2; ++e) {
+        XrLirBlock landing = e ? failed : normal;
+        if (carried) {
+            XrLirValue late = {0};
+            OK(xr_lir_block_parameter(b.m, landing, e, &late));
+            OK(xr_lir_set_array_shape(b.m, late, &(XrLirArrayShape){XR_LIR_I64}));
+            drop(&b, landing, late);
+        }
+        ret(&b, landing, NULL);
+    }
+    return finish(&b, reason);
+}
+
 typedef struct Text { char bytes[8192]; size_t length; } Text;
 static bool text_write(void *context, const char *bytes, size_t length) {
     Text *t = context;
@@ -249,6 +294,9 @@ int main(void) {
         CHECK(cell_steps(vacant[i], reason) == XR_LIR_VERIFY_ERROR);
         CHECK(!strcmp(reason, "Managed Cell use follows release or precedes initialization"));
     }
+    OK(consuming_invoke(false, reason));
+    CHECK(consuming_invoke(true, reason) == XR_LIR_VERIFY_ERROR);
+    CHECK(!strcmp(reason, "Managed edge requires a distinct owned reference"));
     puts("consumed formals: one leading entry adopt, owned call operands, dead sources transfer and live ones copy; "
         "borrowed, reused or aliased operands, stray adopts and late adopts refuse");
     return 0;

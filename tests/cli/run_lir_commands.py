@@ -371,7 +371,7 @@ def main() -> None:
                      "map_reads", "map_state_and_call", "map_state_edits", "map_snapshots", "map_records",
                      "invoke_owned_record", "invoke_dynamic_result", "decode_exact", "null_comparison", "enum_decode",
                      "enum_array_decode", "enum_encode", "invoke_owned_input",
-                     "borrow_register_pressure", "optional_business_error", "invoke_borrowed_array",
+                     "borrow_register_pressure", "optional_business_error", "invoke_borrowed_array", "invoke_move_array",
                      "json_path_carrier", "public_record_parse", "invoke_live_record", "public_nested_record_parse",
                      "invoke_live_json_object", "public_loop_path_edit",
                      "loop_path_edit_active_cleanup"):
@@ -449,7 +449,6 @@ def main() -> None:
             (json_fixtures / "enum_encode_private_reject.xr",
              b"JSON enum conversion requires a visible declaration"),
             (json_fixtures / "invoke_record_type_reject.xr", b"expression cannot satisfy its declared type"),
-            (json_fixtures / "invoke_move_array_reject.xr", b"INVOKE is not supported by LIR lowering yet"),
             (json_fixtures / "encode_unmarked_class_reject.xr", b"JSON encoding of a class requires @derive(JSON)"),
             (json_fixtures / "encode_derived_private_read_reject.xr", b"field access is not permitted"),
             (json_fixtures / "json_path_other_union_reject.xr", b"ARRAY_NEW is not supported by LIR lowering yet"),
@@ -459,7 +458,7 @@ def main() -> None:
         ):
             name = "json-" + source.stem
             executable = work / (name + (".exe" if os.name == "nt" else ""))
-            lowering = source.stem in ("invoke_move_array_reject", "json_path_other_union_reject")
+            lowering = source.stem == "json_path_other_union_reject"
             status = lowering_exit(binary) if lowering else 1
             vm = run(name + "-vm", [binary, "run", source], status)
             refused = run(name + "-build", [binary, "build", "--native", source, "-o", executable], status)
