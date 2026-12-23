@@ -1,0 +1,13 @@
+// A callback that cannot reach a recursion does not put the function that
+// runs it, or itself, in the native overflow report.
+fn runsCallback(f: fn(i64) -> i64, n: i64) -> i64 {
+    var total = 0
+    for (var i = 0; i < n; i++) { total = (total + f(i)) % 1000003 }
+    return total
+}
+
+fn callsWithLeaf(n: i64) -> i64 {
+    return runsCallback((step) => step * 7 + n, n)
+}
+
+print(callsWithLeaf(9))
