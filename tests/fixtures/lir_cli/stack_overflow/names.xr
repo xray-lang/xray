@@ -1,0 +1,47 @@
+// Which functions the native overflow report can name. A function that has
+// one call and cannot reach a recursion is left out, so that the C compiler
+// can merge it into its caller; every function on the way to a recursion
+// stays.
+fn calledOnce(n: i64) -> i64 {
+    var total = n
+    for (var i = 0; i < 3; i++) { total = (total * 31 + i) % 1000003 }
+    return total
+}
+
+fn calledTwice(n: i64) -> i64 {
+    var total = n
+    for (var i = 0; i < 5; i++) { total = (total * 17 + i) % 1000003 }
+    return total
+}
+
+fn recursive(n: i64) -> i64 {
+    if (n <= 0) { return calledTwice(n) }
+    return (recursive(n - 1) + n) % 1000003
+}
+
+fn mutualInner(n: i64) -> i64 {
+    return (mutualOuter(n - 1) + calledTwice(n)) % 1000003
+}
+
+fn mutualOuter(n: i64) -> i64 {
+    if (n <= 0) { return calledOnce(n) }
+    return (mutualInner(n - 1) + n) % 1000003
+}
+
+fn leadsToRecursion(n: i64) -> i64 {
+    return recursive(n) + mutualOuter(n)
+}
+
+fn runsCallback(f: fn(i64) -> i64, n: i64) -> i64 {
+    var total = 0
+    for (var i = 0; i < n; i++) { total = (total + f(i)) % 1000003 }
+    return total
+}
+
+fn recursesThroughCallback(n: i64) -> i64 {
+    if (n <= 0) { return 1 }
+    return runsCallback((step) => recursesThroughCallback(n - 1 - step), 2)
+}
+
+print(leadsToRecursion(10))
+print(recursesThroughCallback(5))
