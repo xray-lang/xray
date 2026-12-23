@@ -2016,6 +2016,7 @@ static void string_loop_owners(void) {
         xr_lir_module_destroy(m);
     }
 }
+/* Attack 4 fills and empties a Cell in front of the branches, which is valid. */
 static void string_sequential_owners(void) {
     for(unsigned attack=0;attack<5;++attack) {
         XrLirModule *m=NULL;OK(xr_lir_module_create(NULL,&m));XrLirType flag=XR_LIR_I1,owned=XR_LIR_STRING;
@@ -2044,8 +2045,9 @@ static void string_sequential_owners(void) {
             }
             current=join;OK(xr_lir_block_parameter(m,join,0,&value));
         }
-        test_return(m,current,value);CHECK(xr_lir_verify(m,NULL)==(attack?XR_LIR_VERIFY_ERROR:XR_LIR_OK));
-        if(!attack)OK(xr_lir_module_finish(m,NULL));
+        bool valid=!attack||attack==4;
+        test_return(m,current,value);CHECK(xr_lir_verify(m,NULL)==(valid?XR_LIR_OK:XR_LIR_VERIFY_ERROR));
+        if(valid)OK(xr_lir_module_finish(m,NULL));
         xr_lir_module_destroy(m);
     }
 }
@@ -2099,6 +2101,8 @@ static void frame_cell_read(XrLirModule *m, XrLirBlock block, XrLirValue cell) {
     XrLirInstruction drop={.op=XR_LIR_STRING_DROP,.type=XR_LIR_UNIT,.operands=&text,.operand_count=1};
     OK(xr_lir_emit_effect(m,block,&drop));
 }
+/* Attack 2 releases the Cell twice on one arm. It is empty by then, so the
+ * second release does nothing. */
 static void frame_string_cells(void) {
     for (unsigned attack=0; attack<8; ++attack) {
         XrLirModule *m=NULL;OK(xr_lir_module_create(NULL,&m));
@@ -2138,8 +2142,10 @@ static void frame_string_cells(void) {
             if (attack==7 && !arm) test_branch(m,block,entry,NULL,0);
             else test_return(m,block,test_constant(m,block,XR_LIR_I64,arm));
         }
-        bool valid = attack == 0 || attack == 6;
-        CHECK(xr_lir_verify(m,NULL)==(valid?XR_LIR_OK:XR_LIR_VERIFY_ERROR));
+        bool valid = attack == 0 || attack == 2 || attack == 6;
+        XrLirStatus status = xr_lir_verify(m,NULL);
+        if (status != (valid ? XR_LIR_OK : XR_LIR_VERIFY_ERROR)) fprintf(stderr, "frame Cell attack %u: %d\n", attack, (int)status);
+        CHECK(status == (valid ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
         if (valid) {
             OK(xr_lir_module_finish(m,NULL));
             XrLirModule *copy=NULL;OK(xr_lir_rebuild(m,&copy));OK(xr_lir_verify(copy,NULL));xr_lir_module_destroy(copy);

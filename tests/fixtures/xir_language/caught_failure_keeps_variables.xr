@@ -1,0 +1,48 @@
+// A failed call leaves the variables of the surrounding scopes as they are.
+enum Fault { Bad }
+
+fn risky(i: i64) throws(Fault) -> i64 {
+    if (i % 2 == 0) { throw Fault.Bad }
+    return i
+}
+
+fn keep(m: ref Map<string, i64>, i: i64) { m["k"] = i }
+
+fn grow(xs: ref Array<i64>, i: i64) { xs.push(i) }
+
+fn last_in_catch(count: i64) -> i64 {
+    var sum = 0
+    for (i in 0..count) {
+        var m: Map<string, i64> = {"a": i}
+        keep(ref m, i)
+        try { sum += risky(i) } catch (e) { sum += m["a"] * 100 }
+    }
+    return sum
+}
+
+fn inner(count: i64) -> i64 {
+    var sum = 0
+    for (i in 0..count) {
+        var m: Map<string, i64> = {"a": i}
+        for (j in 0..3) {
+            try { sum += risky(j) } catch (e) { m["b"] = j }
+            keep(ref m, j)
+        }
+        sum += len(m)
+    }
+    return sum
+}
+
+fn after_ref(count: i64) -> i64 {
+    var xs = [1, 2]
+    grow(ref xs, 3)
+    try {
+        const r = risky(count)
+        xs.push(r)
+    } catch (e) { return 0 - len(xs) }
+    return len(xs)
+}
+
+print(last_in_catch(4))
+print(inner(3))
+print(after_ref(1), after_ref(2))

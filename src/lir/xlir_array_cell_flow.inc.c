@@ -15,13 +15,13 @@
  */
 enum { LIR_ARRAY_CELL_EMPTY = 1, LIR_ARRAY_CELL_OWNED = 2 };
 static bool lir_cfg_cell(const XrLirModule *m, XrLirType type) {
-    return type == XR_LIR_ARRAY_CELL || xr_lir_map_local_cell(m, type) || type==XR_LIR_SET_I64_CELL;
+    return type == XR_LIR_STRING_CELL || type == XR_LIR_ARRAY_CELL || xr_lir_map_local_cell(m, type) ||
+        type == XR_LIR_SET_I64_CELL;
 }
 static bool lir_cfg_cell_value(const XrLirModule *m, const XrLirFunctionData *f, const XrLirValueData *value) {
     const XrLirInstructionView *producer = xr_lir_class_ref_payload(m, value->type) ?
         xr_lir_internal_value_definition(f, (uint32_t)(value - f->values) + 1) : NULL;
-    return lir_cfg_cell(m, value->type) || (value->type == XR_LIR_STRING_CELL && value->block) ||
-        (producer && producer->op == XR_LIR_CELL_NEW);
+    return lir_cfg_cell(m, value->type) || (producer && producer->op == XR_LIR_CELL_NEW);
 }
 static bool lir_cfg_reference(const XrLirModule *m, XrLirType type) {
     return type == XR_LIR_ARRAY_REF || type == XR_LIR_MAP_STRING_I64_REF || type==XR_LIR_SET_I64_REF ||

@@ -8,9 +8,11 @@
  */
 #include "lir/xlir_internal.h"
 
-/* Each edge of a call retires a Cell of its caller once, whatever it holds. */
+/* Each edge of a call retires a Cell of its caller, whatever it holds. A
+ * retired Cell is empty: retiring it again does nothing, and reading it is an
+ * error. */
 static void array_cell_invoke_landing(void) {
-    enum { BYTES, INTEGERS, DOUBLE_RETIRE, MODES };
+    enum { BYTES, INTEGERS, RETIRE_AGAIN, READ_RETIRED, MODES };
     for (unsigned mode = BYTES; mode < MODES; ++mode) {
         XrLirModule *m = NULL;
         OK(xr_lir_array_module_create(NULL, &m));
@@ -56,7 +58,14 @@ static void array_cell_invoke_landing(void) {
         OK(xr_lir_emit_effect(m, success, &retire));
         OK(xr_lir_set_terminator(m, success, &ret));
         OK(xr_lir_emit_effect(m, failed, &retire));
-        if (mode == DOUBLE_RETIRE) OK(xr_lir_emit_effect(m, failed, &retire));
+        if (mode == RETIRE_AGAIN) OK(xr_lir_emit_effect(m, failed, &retire));
+        if (mode == READ_RETIRED) {
+            XrLirValue late = {0};
+            OK(xr_lir_emit_value(m, failed, &(XrLirInstruction){.op = XR_LIR_CELL_READ,
+                .type = XR_LIR_ARRAY, .operands = &cell, .operand_count = 1}, &late));
+            OK(xr_lir_emit_effect(m, failed, &(XrLirInstruction){.op = XR_LIR_ARRAY_DROP,
+                .type = XR_LIR_UNIT, .operands = &late, .operand_count = 1}));
+        }
         OK(xr_lir_block_parameter(m, failed, 0, &received));
         OK(xr_lir_set_terminator(m, failed, &(XrLirInstruction){.op = XR_LIR_BR,
             .type = XR_LIR_UNIT, .edges = {{panic, &received, 1}}, .edge_count = 1}));
@@ -68,8 +77,8 @@ static void array_cell_invoke_landing(void) {
             .source = {"frame.xr", 8, 2, 1, 2, 4}}));
         XrLirDiagnostic diagnostic = {0};
         XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
-        CHECK(status == (mode == DOUBLE_RETIRE ? XR_LIR_VERIFY_ERROR : XR_LIR_OK));
-        if (mode == DOUBLE_RETIRE) CHECK(strstr(diagnostic.message, "use follows release"));
+        CHECK(status == (mode == READ_RETIRED ? XR_LIR_VERIFY_ERROR : XR_LIR_OK));
+        if (mode == READ_RETIRED) CHECK(strstr(diagnostic.message, "use follows release"));
         xr_lir_module_destroy(m);
     }
 }

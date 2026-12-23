@@ -289,9 +289,6 @@ static bool lir_counted_value(const XrLirModule *m, XrLirType type) {
 }
 
 static bool lir_cfg_cell(const XrLirModule *m, XrLirType type);
-static bool lir_managed_cell(const XrLirModule *m, XrLirType type) {
-    return type == XR_LIR_STRING_CELL || lir_cfg_cell(m, type);
-}
 static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFunctionData *f,
                                          const XrLirInstructionView *v) {
     XrLirType a = v->operand_count ? f->values[v->operands[0] - 1].type : XR_LIR_TYPE_INVALID;
@@ -664,7 +661,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 (v->type == XR_LIR_ARRAY_CELL && a == XR_LIR_ARRAY);
         }
         case XR_LIR_CELL_READ: case XR_LIR_CELL_TAKE: {
-            if (v->op == XR_LIR_CELL_TAKE && !lir_managed_cell(m, a) && !xr_lir_class_ref_payload(m, a)) return false;
+            if (v->op == XR_LIR_CELL_TAKE && !lir_cfg_cell(m, a) && !xr_lir_class_ref_payload(m, a)) return false;
             if (v->bits > 1) return false;
             XrLirCellType cell;
             if (xr_lir_cell_type_view(m, a, &cell) == XR_LIR_OK)
@@ -2339,7 +2336,7 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
     const LirGraph *g, uint8_t *owned, uint32_t *borrowed, XrLirDiagnostic *d) {
     bool managed = false, array_cells = false, string_references = false;
     for (uint32_t i = 0; i < f->value_count; ++i) {
-        managed |= xr_lir_block_owner_type(m, f->values[i].type) || lir_managed_cell(m, f->values[i].type);
+        managed |= xr_lir_block_owner_type(m, f->values[i].type) || lir_cfg_cell(m, f->values[i].type);
         array_cells |= lir_cfg_cell_value(m, f, &f->values[i]) || lir_cfg_reference(m, f->values[i].type);
         string_references |= f->values[i].type == XR_LIR_STRING_REF;
     }
@@ -2362,7 +2359,7 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
             if (g->rank[term->edges[e].target - 1] <= g->rank[b]) {
                 for (uint32_t a = 0; a < term->edges[e].argument_count; ++a) {
                     XrLirType type = f->values[term->edges[e].arguments[a] - 1].type;
-                    if (lir_managed_cell(m, type))
+                    if (lir_cfg_cell(m, type))
                         return xr_lir_internal_error(d, "loop-carried managed transfer is not supported", function, b + 1, 0, &term->source);
                 }
             }

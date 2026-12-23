@@ -69,15 +69,17 @@ static void set_stage_transactions(const XrLirValueHomes *homes, XrtBillingOwner
     xrt_billing_owner_fail_after(billing,SIZE_MAX);
     MANAGED(xrt_managed_root_destroy(&root)); xrt_backing_types_drop(&types);
 }
+/* Mode 2 releases the Cell a second time, which releases nothing. */
 static void set_block_cells(void) {
-    for (unsigned invalid=0;invalid<4;++invalid) {
-        SetLirFixture c=set_block_cell_fixture(invalid); XrLirDiagnostic diagnostic={0};
+    for (unsigned mode=0;mode<4;++mode) {
+        unsigned invalid=mode==2 ? 0 : mode;
+        SetLirFixture c=set_block_cell_fixture(mode); XrLirDiagnostic diagnostic={0};
         XrLirStatus status=xr_lir_module_finish(c.module,&diagnostic);
         if (status!=(invalid ? XR_LIR_VERIFY_ERROR : XR_LIR_OK))
-            fprintf(stderr,"Set block Cell mode %u status %u: %s\n",invalid,(unsigned)status,diagnostic.message);
+            fprintf(stderr,"Set block Cell mode %u status %u: %s\n",mode,(unsigned)status,diagnostic.message);
         CHECK(status==(invalid ? XR_LIR_VERIFY_ERROR : XR_LIR_OK));
         if (invalid==1) CHECK(strstr(diagnostic.message,"reconstruction requires an empty lifetime"));
-        if (invalid>=2) CHECK(strstr(diagnostic.message,"use follows release"));
+        if (invalid==3) CHECK(strstr(diagnostic.message,"use follows release"));
         if (!invalid) OK(xr_lir_verify(c.module,NULL));
         xr_lir_module_destroy(c.module);
     }

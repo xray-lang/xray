@@ -1,0 +1,8 @@
+defer sees open
+2 closed
+defer sees open
+2 closed
+exit sees open
+1 closed
+exit sees open
+0 closed
