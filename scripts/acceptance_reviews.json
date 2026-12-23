@@ -82,6 +82,7 @@
   "tests/fixtures/xir_integer_methods/resources.xr": {"input": "bf06b779c7c257648599206e191ff3eb0afcba8e6428320a02309efef640e4d8"},
   "tests/fixtures/xir_root_effects/lexical_scopes.xr": {"input": "6b2b9cc386731428dc2bd23f558f519c5295562b6c6519ba45991e9f9f044d2e"},
   "tests/lir/programs/guarded-wait-release.xr": {"removed": "c08f263890a368f79cd0a7a0e0fbe341880d3638843193620d40a6a14a4e69a0"},
+  "tests/lir/programs/host-rmdir-control.xr": {"removed": "18d5817b416e87983fa32360bff6ae5b5d6ce237480a8549d1868d2bfd17710b"},
   "tests/lir/programs/suspending-array-ref.xr": {"input": "e074a537d7d3d12f5ce1ff22cae1d880d2460a984435d51ebba73c9c111e7972"},
   "tests/lir/programs/value-ref-cleanup.xr": {"input": "e86afe645fa155994cf09ba77750fb7c504064fa2572fa121fc3811da9ae9354"},
   "tests/lir/programs/value-ref-defer-reject.xr": {"removed": "e3dbe715855f748206e84980980b1f9715cc8bcfe1a57183613eb63308528269"},
