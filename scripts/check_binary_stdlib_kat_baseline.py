@@ -43,8 +43,12 @@ BASELINES = (
             'expectEqual(result, "QUJD")',
             'expectEqual(base64.isValid("A"), false)',
             "base64.encode(bytes[:])",
-            'base64.decode("SGVs", optionalDecodeOptions())',
+            'base64.decode("SGVs", OPTIONAL_PADDING)',
             'expect(decodeFails("!!!!"))',
+            'expectEqual(outcome("A!A"), "byte 1 33")',
+            'expectEqual(outcome("AAAAA=="), "length 7")',
+            'expectEqual(outcome("AAAA="), "padding 4")',
+            'expectEqual(outcome("AB=="), "trailing 1")',
         ),
     ),
     Baseline(

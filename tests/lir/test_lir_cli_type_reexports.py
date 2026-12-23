@@ -36,12 +36,12 @@ def main():
             elif native.exists():
                 raise AssertionError(f"unexpected artifact for {source}")
 
-        (work / "options.xr").write_bytes(b'export { Base64EncodeOptions as Options } from base64\n')
+        (work / "options.xr").write_bytes(b'export { Base64Options as Options, Base64Padding as Padding } from base64\n')
         entry = work / "options_only.xr"
-        entry.write_bytes(b'import { Base64EncodeOptions as Aliased } from base64\n'
-                          b'import { Options as Alias } from "./options"\n'
-                          b"var x=Alias()\nx.padding=false\nvar y=Aliased()\n"
-                          b"print(x.padding, y.padding)\n")
+        entry.write_bytes(b'import { Base64Options as Aliased } from base64\n'
+                          b'import { Options as Alias, Padding } from "./options"\n'
+                          b"var x=Alias{}\nx.padding=Padding.Forbidden\nvar y=Aliased{}\n"
+                          b"print(x.padding==Padding.Required, y.padding==Padding.Required)\n")
         exercise(entry, b"false true\n")
         (work / "owner.xr").write_bytes(
             b"export struct Box { value:i64 init(v:i64){this.value=v} }\n"

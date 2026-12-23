@@ -86,7 +86,11 @@ TEST(generated_throwing_pure_exports_preserve_signatures) {
     decode = xlsp_stdlib_find_symbol(base64, "decode");
     ASSERT(decode != NULL);
     ASSERT_STR_EQ(decode->signature,
-                  "fn(text: string, options?: Base64DecodeOptions) throws(Base64Error): Array<u8>");
+                  "fn(text: string, options?: Base64Options) throws(Base64Error): Array<u8>");
+    const XlspSymbolInfo *preset = xlsp_stdlib_find_symbol(base64, "URL_SAFE_NO_PAD");
+    ASSERT(preset != NULL);
+    ASSERT(preset->kind == XLSP_SYM_CONSTANT);
+    ASSERT_STR_EQ(preset->signature, "Base64Options");
 }
 
 TEST(generated_parallel_exports_preserve_effects) {

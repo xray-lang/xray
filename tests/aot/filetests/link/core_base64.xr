@@ -1,23 +1,17 @@
 import base64
-import {
-    Base64Alphabet,
-    Base64DecodeOptions,
-    Base64EncodeOptions,
-    Base64Error,
-    Base64PaddingPolicy
-} from base64
+import { Base64Error, Base64Options, Base64Padding } from base64
 
-fn encodeText(data: string, options: Base64EncodeOptions = Base64EncodeOptions()) -> string {
+fn encodeText(data: string, options: Base64Options = Base64Options{}) -> string {
     var view: Slice<u8> = data.bytes()
     return base64.encode(view, options)
 }
 
-fn decodeText(data: string, options: Base64DecodeOptions = Base64DecodeOptions()) -> string {
+fn decodeText(data: string, options: Base64Options = Base64Options{}) throws(Base64Error | Utf8Error) -> string {
     var decoded = base64.decode(data, options)
-    return string.fromUtf8(decoded[:])!
+    return string.fromUtf8(decoded[:])
 }
 
-fn decodeFails(data: string, options: Base64DecodeOptions = Base64DecodeOptions()) -> bool {
+fn decodeFails(data: string, options: Base64Options = Base64Options{}) -> bool {
     try {
         var decoded = base64.decode(data, options)
         return len(decoded) < 0
@@ -26,30 +20,10 @@ fn decodeFails(data: string, options: Base64DecodeOptions = Base64DecodeOptions(
     }
 }
 
-fn urlEncodeOptions() -> Base64EncodeOptions {
-    var options = Base64EncodeOptions()
-    options.alphabet = Base64Alphabet.UrlSafe
-    options.padding = false
-    return options
-}
-
-fn urlDecodeOptions() -> Base64DecodeOptions {
-    var options = Base64DecodeOptions()
-    options.alphabet = Base64Alphabet.UrlSafe
-    options.padding = Base64PaddingPolicy.Forbidden
-    return options
-}
-
-fn optionalDecodeOptions() -> Base64DecodeOptions {
-    var options = Base64DecodeOptions()
-    options.padding = Base64PaddingPolicy.Optional
-    return options
-}
-
 print(encodeText("Hello"))
 print(decodeText("SGVsbG8="))
-print(encodeText("AB", urlEncodeOptions()))
-print(decodeText("QUI", urlDecodeOptions()))
+print(encodeText("AB", base64.URL_SAFE_NO_PAD))
+print(decodeText("QUI", base64.URL_SAFE_NO_PAD))
 print(decodeFails("A"))
 print(base64.isValid("SGVsbG8="))
 
@@ -59,7 +33,7 @@ bytes[1] = 101
 bytes[2] = 108
 print(base64.encode(bytes[:]))
 
-var decoded = base64.decode("SGVs", optionalDecodeOptions())
+var decoded = base64.decode("SGVs", Base64Options{ padding: Base64Padding.Optional })
 print(len(decoded))
 print(decoded[0])
 print(decoded[1])

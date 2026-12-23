@@ -1,5 +1,5 @@
 import base64
-import { Base64Alphabet, Base64DecodeOptions, Base64EncodeOptions, Base64Error, Base64PaddingPolicy } from base64
+import { Base64Alphabet, Base64Error, Base64Options, Base64Padding } from base64
 
 fn vector(plain: string, encoded: string) {
     assert(base64.encode(plain.bytes()) == encoded)
@@ -18,23 +18,23 @@ fn verify() {
     vector("foobar", "Zm9vYmFy")
 
     const input = Array<u8>([251, 255])
-    const enc = Base64EncodeOptions()
-    assert(base64.encode(input[:]) == "+/8=")
-    enc.alphabet = Base64Alphabet.UrlSafe
-    assert(base64.encode(input[:], enc) == "-_8=")
-    enc.padding = false
-    assert(base64.encode(input[:], enc) == "-_8")
+    var options = Base64Options{}
+    assert(base64.encode(input[:], options) == "+/8=")
+    options.alphabet = Base64Alphabet.UrlSafe
+    assert(base64.encode(input[:], options) == "-_8=")
+    assert(base64.encode(input[:], base64.URL_SAFE_NO_PAD) == "-_8")
 
-    const dec = Base64DecodeOptions()
-    assert(!base64.isValid("-_8=", dec))
-    dec.alphabet = Base64Alphabet.UrlSafe
-    assert(base64.isValid("-_8=", dec))
-    assert(!base64.isValid("-_8", dec))
-    dec.padding = Base64PaddingPolicy.Optional
-    assert(base64.isValid("-_8=", dec) && base64.isValid("-_8", dec))
-    dec.padding = Base64PaddingPolicy.Forbidden
-    assert(!base64.isValid("-_8=", dec) && base64.isValid("-_8", dec))
-    const decoded = try! base64.decode("-_8", dec)
+    assert(!base64.isValid("-_8="))
+    assert(base64.isValid("-_8=", options))
+    assert(!base64.isValid("-_8", options))
+    options.padding = Base64Padding.Optional
+    assert(base64.encode(input[:], options) == "-_8=")
+    assert(base64.isValid("-_8=", options) && base64.isValid("-_8", options))
+    options.padding = Base64Padding.Forbidden
+    assert(base64.encode(input[:], options) == "-_8")
+    assert(!base64.isValid("-_8=", options) && base64.isValid("-_8", options))
+    assert(base64.encode(input[:], base64.URL_SAFE) == "-_8=")
+    const decoded = try! base64.decode("-_8", options)
     assert(len(decoded) == 2 && decoded[0] == 251 && decoded[1] == 255)
 
     var checksum = 0
@@ -54,10 +54,10 @@ fn verify() {
     print("standard, URL-safe and all bytes")
 }
 
-fn reject(text: string) {
-    assert(!base64.isValid(text))
+fn reject(text: string, options: Base64Options = Base64Options{}) {
+    assert(!base64.isValid(text, options))
     try {
-        base64.decode(text)
+        base64.decode(text, options)
         assert(false)
     } catch (error: Base64Error) {
         match (error) {
@@ -71,7 +71,15 @@ fn reject(text: string) {
 
 verify()
 reject("A")
+reject("AAAAA==")
+reject("Q===")
 reject("A!AA")
+reject("!!!")
+reject("A!A")
 reject("AA=A")
+reject("QQ")
+reject("AAAA=")
+reject("QQ==", base64.STANDARD_NO_PAD)
+reject("QQ=", Base64Options{ padding: Base64Padding.Optional })
 reject("AB==")
 reject("AAB=")

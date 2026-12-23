@@ -1,19 +1,24 @@
-// base64 - RFC 4648 Base64 encoding/decoding, pure Xray.
+// base64 - RFC 4648 Base64, pure Xray.
 //
-// Public binary input is always Slice<byte>. Decoding returns owned bytes and
-// reports recoverable user-input failures through Base64Error instead of null.
+// Binary data is Slice<u8> or Array<u8>, text is string. One Base64Options value
+// describes both directions, so a preset decodes exactly what it encodes. Decoding
+// makes a single pass over the text: every byte is validated as it is decoded.
 
 export enum Base64Alphabet {
     Standard,
     UrlSafe
 }
 
-export enum Base64PaddingPolicy {
+// Required: encode writes '=', decode demands the canonical count.
+// Optional: encode writes '=', decode accepts no padding or the canonical count.
+// Forbidden: encode writes none, decode rejects any '='.
+export enum Base64Padding {
     Required,
     Optional,
     Forbidden
 }
 
+// InvalidLength.length is the length of the whole text, padding included.
 export enum Base64Error {
     InvalidLength { length: i64 },
     InvalidByte { byteOffset: i64, value: u8 },
@@ -21,106 +26,100 @@ export enum Base64Error {
     NonCanonicalTrailingBits { byteOffset: i64 }
 }
 
-export class Base64EncodeOptions {
-    alphabet: Base64Alphabet
-    padding: bool
-
-    init() {
-        this.alphabet = Base64Alphabet.Standard
-        this.padding = true
-    }
+export struct Base64Options {
+    alphabet: Base64Alphabet = Base64Alphabet.Standard
+    padding: Base64Padding = Base64Padding.Required
 }
 
-export class Base64DecodeOptions {
-    alphabet: Base64Alphabet
-    padding: Base64PaddingPolicy
+export const STANDARD = Base64Options{}
+export const STANDARD_NO_PAD = Base64Options{ padding: Base64Padding.Forbidden }
+export const URL_SAFE = Base64Options{ alphabet: Base64Alphabet.UrlSafe }
+export const URL_SAFE_NO_PAD = Base64Options{ alphabet: Base64Alphabet.UrlSafe, padding: Base64Padding.Forbidden }
 
-    init() {
-        this.alphabet = Base64Alphabet.Standard
-        this.padding = Base64PaddingPolicy.Required
-    }
-}
+const STANDARD_SYMBOLS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+const URL_SAFE_SYMBOLS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 
-const STANDARD_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-const URL_SAFE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-
-fn _decodeChar(c: i64, alphabet: Base64Alphabet) -> i64 {
+// The value of a symbol, or -1 for a byte outside the alphabet. The two alphabets
+// differ only in the symbols of 62 and 63.
+fn _standardValue(c: i64) -> i64 {
     if (c >= 65 && c <= 90) { return c - 65 }    // A-Z -> 0..25
     if (c >= 97 && c <= 122) { return c - 71 }   // a-z -> 26..51
     if (c >= 48 && c <= 57) { return c + 4 }     // 0-9 -> 52..61
-    if (alphabet == Base64Alphabet.Standard) {
-        if (c == 43) { return 62 }               // '+'
-        if (c == 47) { return 63 }               // '/'
-    } else {
-        if (c == 45) { return 62 }               // '-'
-        if (c == 95) { return 63 }               // '_'
-    }
+    if (c == 43) { return 62 }                   // '+'
+    if (c == 47) { return 63 }                   // '/'
     return -1
 }
 
-// Shared non-throwing scanner result:
-//   kind: 0 valid, 1 length, 2 byte, 3 padding, 4 trailing bits
-//   arg: error length/offset; byteValue: InvalidByte payload
-//   end/rem/outLen: validated decode plan
-fn _scan(text: string, options: Base64DecodeOptions) -> (i64, i64, u8, i64, i64, i64) {
-    var src: Slice<u8> = text.bytes()
-    var end = len(src)
-    while (end > 0 && src[end - 1] == 61) { end = end - 1 }
-
-    var zero: u8 = 0
-    var paddingCount = len(src) - end
-    var rem = end % 4
-    if (paddingCount > 2) {
-        return (3, end, zero, 0, 0, 0)
-    }
-    for (var i = 0; i < end; i++) {
-        if (src[i] == 61) {
-            return (3, i, zero, 0, 0, 0)
-        }
-    }
-    if (rem == 1) {
-        return (1, end, zero, 0, 0, 0)
-    }
-    if (options.padding == Base64PaddingPolicy.Forbidden && paddingCount > 0) {
-        return (3, end, zero, 0, 0, 0)
-    }
-    if (rem == 0) {
-        if (paddingCount > 0) {
-            return (3, end, zero, 0, 0, 0)
-        }
-    } else {
-        var requiredPadding = 2
-        if (rem == 3) { requiredPadding = 1 }
-        if (options.padding == Base64PaddingPolicy.Required && paddingCount != requiredPadding) {
-            return (3, end, zero, 0, 0, 0)
-        }
-        if (options.padding == Base64PaddingPolicy.Optional &&
-            paddingCount != 0 && paddingCount != requiredPadding) {
-            return (3, end, zero, 0, 0, 0)
-        }
-    }
-
-    for (var i = 0; i < end; i++) {
-        if (_decodeChar(src[i] as i64, options.alphabet) < 0) {
-            return (2, i, src[i], 0, 0, 0)
-        }
-    }
-    if (rem == 2 && (_decodeChar(src[end - 1] as i64, options.alphabet) & 15) != 0) {
-        return (4, end - 1, zero, 0, 0, 0)
-    }
-    if (rem == 3 && (_decodeChar(src[end - 1] as i64, options.alphabet) & 3) != 0) {
-        return (4, end - 1, zero, 0, 0, 0)
-    }
-
-    var outLen = (end / 4) * 3
-    if (rem == 2) { outLen = outLen + 1 }
-    else if (rem == 3) { outLen = outLen + 2 }
-    return (0, 0, zero, end, rem, outLen)
+fn _urlSafeValue(c: i64) -> i64 {
+    if (c >= 65 && c <= 90) { return c - 65 }
+    if (c >= 97 && c <= 122) { return c - 71 }
+    if (c >= 48 && c <= 57) { return c + 4 }
+    if (c == 45) { return 62 }                   // '-'
+    if (c == 95) { return 63 }                   // '_'
+    return -1
 }
 
-fn _encodeAlpha(data: Slice<u8>, alphabet: Base64Alphabet, padding: bool) -> string {
-    const symbolsText = alphabet == Base64Alphabet.UrlSafe ? URL_SAFE_ALPHABET : STANDARD_ALPHABET
+fn _value(c: u8, urlSafe: bool) -> i64 {
+    return urlSafe ? _urlSafeValue(c as i64) : _standardValue(c as i64)
+}
+
+// Throw for the first byte in [from, end) that is outside the alphabet. A '=' there
+// is not part of the trailing run, so it is misplaced padding.
+fn _checkSymbols(src: Slice<u8>, from: i64, end: i64, urlSafe: bool) throws(Base64Error) {
+    for (var i = from; i < end; i++) {
+        if (_value(src[i], urlSafe) < 0) {
+            if (src[i] == 61) { throw Base64Error.InvalidPadding { byteOffset: i } }
+            throw Base64Error.InvalidByte { byteOffset: i, value: src[i] }
+        }
+    }
+}
+
+// Decode the whole quads in [0, full) into a new array of outLen bytes, leaving room
+// for the tail. An empty result means some byte is outside the alphabet; the caller
+// then finds it. Each alphabet has its own loop, so that the per-byte work carries
+// no alphabet decision.
+fn _standardQuads(src: Slice<u8>, full: i64, outLen: i64) -> Array<u8> {
+    var out = Array<u8>(outLen)
+    var i = 0
+    var o = 0
+    while (i < full) {
+        const c0 = _standardValue(src[i] as i64)
+        const c1 = _standardValue(src[i + 1] as i64)
+        const c2 = _standardValue(src[i + 2] as i64)
+        const c3 = _standardValue(src[i + 3] as i64)
+        if ((c0 | c1 | c2 | c3) < 0) { return Array<u8>(0) }
+        out[o] = (((c0 << 2) | (c1 >> 4)) & 255) as u8
+        out[o + 1] = ((((c1 & 15) << 4) | (c2 >> 2)) & 255) as u8
+        out[o + 2] = ((((c2 & 3) << 6) | c3) & 255) as u8
+        o = o + 3
+        i = i + 4
+    }
+    return out
+}
+
+fn _urlSafeQuads(src: Slice<u8>, full: i64, outLen: i64) -> Array<u8> {
+    var out = Array<u8>(outLen)
+    var i = 0
+    var o = 0
+    while (i < full) {
+        const c0 = _urlSafeValue(src[i] as i64)
+        const c1 = _urlSafeValue(src[i + 1] as i64)
+        const c2 = _urlSafeValue(src[i + 2] as i64)
+        const c3 = _urlSafeValue(src[i + 3] as i64)
+        if ((c0 | c1 | c2 | c3) < 0) { return Array<u8>(0) }
+        out[o] = (((c0 << 2) | (c1 >> 4)) & 255) as u8
+        out[o + 1] = ((((c1 & 15) << 4) | (c2 >> 2)) & 255) as u8
+        out[o + 2] = ((((c2 & 3) << 6) | c3) & 255) as u8
+        o = o + 3
+        i = i + 4
+    }
+    return out
+}
+
+export fn encode(data: Slice<u8>, options: Base64Options = Base64Options{}) -> string {
+    const symbolsText = options.alphabet == Base64Alphabet.UrlSafe ? URL_SAFE_SYMBOLS : STANDARD_SYMBOLS
     const symbols = symbolsText.bytes()
+    const padding = options.padding != Base64Padding.Forbidden
     const n = len(data)
     const rem = n % 3
     const full = n - rem
@@ -156,55 +155,47 @@ fn _encodeAlpha(data: Slice<u8>, alphabet: Base64Alphabet, padding: bool) -> str
     return try! string.fromUtf8(out[:])
 }
 
-fn _decodeValidated(src: Slice<u8>, end: i64, rem: i64, outLen: i64,
-                    options: Base64DecodeOptions) -> Array<u8> {
-    var out = Array<u8>(outLen)
-    var oi = 0
-    var i = 0
-    while (i + 4 <= end) {
-        var c0 = _decodeChar(src[i] as i64, options.alphabet)
-        var c1 = _decodeChar(src[i + 1] as i64, options.alphabet)
-        var c2 = _decodeChar(src[i + 2] as i64, options.alphabet)
-        var c3 = _decodeChar(src[i + 3] as i64, options.alphabet)
-        out[oi] = (((c0 << 2) | (c1 >> 4)) & 255) as u8
-        out[oi + 1] = ((((c1 & 15) << 4) | (c2 >> 2)) & 255) as u8
-        out[oi + 2] = ((((c2 & 3) << 6) | c3) & 255) as u8
-        oi = oi + 3
-        i = i + 4
+// The trailing run of '=' is set aside first. The rest of the text is then judged in
+// this order: the first byte outside the alphabet, a length that no padding can
+// complete, the padding count, and non-zero unused bits in the last symbol.
+export fn decode(text: string, options: Base64Options = Base64Options{}) throws(Base64Error) -> Array<u8> {
+    const src = text.bytes()
+    const n = len(src)
+    const urlSafe = options.alphabet == Base64Alphabet.UrlSafe
+    var end = n
+    while (end > 0 && src[end - 1] == 61) { end = end - 1 }
+    const rem = end % 4
+    const full = end - rem
+    const tailAt = full / 4 * 3
+    const outLen = rem < 2 ? tailAt : tailAt + rem - 1
+
+    var out = urlSafe ? _urlSafeQuads(src, full, outLen) : _standardQuads(src, full, outLen)
+    if (len(out) != outLen) { _checkSymbols(src, 0, full, urlSafe) }
+    _checkSymbols(src, full, end, urlSafe)
+    if (rem == 1) { throw Base64Error.InvalidLength { length: n } }
+
+    const pad = n - end
+    const canonical = rem == 0 ? 0 : 4 - rem
+    const accepted = match (options.padding) {
+        Base64Padding.Required => pad == canonical,
+        Base64Padding.Optional => pad == 0 || pad == canonical,
+        Base64Padding.Forbidden => pad == 0
     }
-    if (rem == 2) {
-        var c0 = _decodeChar(src[i] as i64, options.alphabet)
-        var c1 = _decodeChar(src[i + 1] as i64, options.alphabet)
-        out[oi] = (((c0 << 2) | (c1 >> 4)) & 255) as u8
-    } else if (rem == 3) {
-        var c0 = _decodeChar(src[i] as i64, options.alphabet)
-        var c1 = _decodeChar(src[i + 1] as i64, options.alphabet)
-        var c2 = _decodeChar(src[i + 2] as i64, options.alphabet)
-        out[oi] = (((c0 << 2) | (c1 >> 4)) & 255) as u8
-        out[oi + 1] = ((((c1 & 15) << 4) | (c2 >> 2)) & 255) as u8
-    }
+    if (!accepted) { throw Base64Error.InvalidPadding { byteOffset: end } }
+    if (rem == 0) { return out }
+
+    const c0 = _value(src[full], urlSafe)
+    const c1 = _value(src[full + 1], urlSafe)
+    const c2 = rem == 3 ? _value(src[full + 2], urlSafe) : 0
+    const unused = rem == 3 ? c2 & 3 : c1 & 15
+    if (unused != 0) { throw Base64Error.NonCanonicalTrailingBits { byteOffset: end - 1 } }
+    out[tailAt] = (((c0 << 2) | (c1 >> 4)) & 255) as u8
+    if (rem == 3) { out[tailAt + 1] = ((((c1 & 15) << 4) | (c2 >> 2)) & 255) as u8 }
     return out
 }
 
-fn _decodeImpl(text: string, options: Base64DecodeOptions) throws(Base64Error) -> Array<u8> {
-    var scan = _scan(text, options)
-    if (scan[0] == 1) { throw Base64Error.InvalidLength { length: scan[1] } }
-    if (scan[0] == 2) { throw Base64Error.InvalidByte { byteOffset: scan[1], value: scan[2] } }
-    if (scan[0] == 3) { throw Base64Error.InvalidPadding { byteOffset: scan[1] } }
-    if (scan[0] == 4) { throw Base64Error.NonCanonicalTrailingBits { byteOffset: scan[1] } }
-
-    var src: Slice<u8> = text.bytes()
-    return _decodeValidated(src, scan[3], scan[4], scan[5], options)
-}
-
-export fn encode(data: Slice<u8>, options: Base64EncodeOptions = Base64EncodeOptions()) -> string {
-    return _encodeAlpha(data, options.alphabet, options.padding)
-}
-
-export fn decode(text: string, options: Base64DecodeOptions = Base64DecodeOptions()) throws(Base64Error) -> Array<u8> {
-    return _decodeImpl(text, options)
-}
-
-export fn isValid(text: string, options: Base64DecodeOptions = Base64DecodeOptions()) -> bool {
-    return _scan(text, options)[0] == 0
+// True exactly when decode with the same arguments returns. The bytes are discarded,
+// so call decode directly when they are needed.
+export fn isValid(text: string, options: Base64Options = Base64Options{}) -> bool {
+    return (try? decode(text, options)) != null
 }

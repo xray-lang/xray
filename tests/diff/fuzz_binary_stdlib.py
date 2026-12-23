@@ -3,8 +3,10 @@
 
 The harness generates one type-correct Xray program from random byte strings,
 then checks both VM and AOT output against Python's independent RFC 4648, hex,
-and strict UTF-8 implementations. A mismatch keeps the generated source when
---keep-dir is supplied so the seed is directly reproducible.
+and strict UTF-8 implementations. Base64 runs under every preset, and a second
+program decodes damaged texts and compares each error with its position. A
+mismatch keeps the generated source when --keep-dir is supplied so the seed is
+directly reproducible.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import difflib
 import os
 import random
 import shutil
+import string
 import subprocess
 import sys
 import tempfile
@@ -45,68 +48,131 @@ def random_cases(seed: int, count: int) -> list[bytes]:
     return cases
 
 
+PRESETS = ("STANDARD", "STANDARD_NO_PAD", "URL_SAFE", "URL_SAFE_NO_PAD")
+STANDARD_SYMBOLS = string.ascii_uppercase + string.ascii_lowercase + string.digits + "+/"
+URL_SAFE_SYMBOLS = STANDARD_SYMBOLS[:-2] + "-_"
+
+
+def preset_texts(data: bytes) -> list[str]:
+    """Python's encoding of the data under each preset, in the order of PRESETS."""
+    standard = base64.b64encode(data).decode("ascii")
+    url = base64.urlsafe_b64encode(data).decode("ascii")
+    return [standard, standard.rstrip("="), url, url.rstrip("=")]
+
+
 def generate_program(cases: list[bytes]) -> tuple[str, bytes]:
-    lines = [
-        "import base64",
-        "import encoding",
-        "import { Base64Alphabet, Base64DecodeOptions, Base64EncodeOptions, "
-        "Base64PaddingPolicy } from base64",
-        "",
-        "fn urlEncodeOptions() -> Base64EncodeOptions {",
-        "    var options = Base64EncodeOptions()",
-        "    options.alphabet = Base64Alphabet.UrlSafe",
-        "    options.padding = false",
-        "    return options",
-        "}",
-        "",
-        "fn urlDecodeOptions() -> Base64DecodeOptions {",
-        "    var options = Base64DecodeOptions()",
-        "    options.alphabet = Base64Alphabet.UrlSafe",
-        "    options.padding = Base64PaddingPolicy.Forbidden",
-        "    return options",
-        "}",
-        "",
-    ]
+    lines = ["import base64", "import encoding", ""]
     expected: list[str] = []
 
     for index, data in enumerate(cases):
-        standard = base64.b64encode(data).decode("ascii")
-        url = base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
         hexed = data.hex()
         if data:
             values = ", ".join(str(value) for value in data)
             lines.append(f"var data{index}: Array<u8> = [{values}]")
         else:
             lines.append(f"var data{index} = Array<u8>(0)")
+        for number, (preset, text) in enumerate(zip(PRESETS, preset_texts(data))):
+            lines.extend(
+                [
+                    f"print(base64.encode(data{index}[:], base64.{preset}))",
+                    f'var decoded{index}_{number} = base64.decode("{text}", base64.{preset})',
+                    f"print(encoding.hexEncode(decoded{index}_{number}[:]))",
+                ]
+            )
+            expected.extend((text, hexed))
         lines.extend(
             [
-                f"print(base64.encode(data{index}[:]))",
-                f'var standardDecoded{index} = base64.decode("{standard}")',
-                f"print(encoding.hexEncode(standardDecoded{index}[:]))",
-                f"print(base64.encode(data{index}[:], urlEncodeOptions()))",
-                f'var urlDecoded{index} = base64.decode("{url}", urlDecodeOptions())',
-                f"print(encoding.hexEncode(urlDecoded{index}[:]))",
                 f"print(encoding.hexEncode(data{index}[:]))",
                 f"print(encoding.utf8Valid(data{index}[:]))",
                 "",
             ]
         )
-        expected.extend((standard, hexed, url, hexed, hexed, xray_bool(strict_utf8(data))))
+        expected.extend((hexed, xray_bool(strict_utf8(data))))
 
+    return "\n".join(lines) + "\n", ("\n".join(expected) + "\n").encode()
+
+
+def base64_outcome(text: str, url_safe: bool, padding: str) -> str:
+    """The decoded bytes, or the first violated rule with its position."""
+    symbols = URL_SAFE_SYMBOLS if url_safe else STANDARD_SYMBOLS
+    body = text.rstrip("=")
+    for offset, symbol in enumerate(body):
+        if symbol not in symbols:
+            return f"padding {offset}" if symbol == "=" else f"byte {offset} {ord(symbol)}"
+    if len(body) % 4 == 1:
+        return f"length {len(text)}"
+    canonical = -len(body) % 4
+    accepted = {"Required": {canonical}, "Optional": {0, canonical}, "Forbidden": {0}}[padding]
+    if len(text) - len(body) not in accepted:
+        return f"padding {len(body)}"
+    data = base64.b64decode(body + "=" * canonical, altchars=b"-_" if url_safe else None)
+    if preset_texts(data)[3 if url_safe else 1] != body:
+        return f"trailing {len(body) - 1}"
+    return f"ok {data.hex()}"
+
+
+def malformed_text(rng: random.Random) -> str:
+    """A valid encoding with up to three edits, so that most texts break one rule."""
+    text = list(rng.choice(preset_texts(rng.randbytes(rng.randrange(12)))))
+    for _ in range(rng.randrange(4)):
+        at = rng.randrange(len(text) + 1)
+        edit = rng.randrange(3)
+        if edit == 0:
+            text.insert(at, rng.choice("=!-_+/A"))
+        elif edit == 1 and text:
+            del text[at % len(text)]
+        elif text:
+            text[at % len(text)] = rng.choice("=~BQw")
+    return "".join(text)
+
+
+def generate_malformed_program(seed: int, count: int) -> tuple[str, bytes]:
+    rng = random.Random(seed)
+    lines = [
+        "import base64",
+        "import encoding",
+        "import { Base64Alphabet, Base64Error, Base64Options, Base64Padding } from base64",
+        "",
+        "fn outcome(text: string, options: Base64Options) -> string {",
+        "    try {",
+        "        var decoded = base64.decode(text, options)",
+        '        return "ok ${encoding.hexEncode(decoded[:])}"',
+        "    } catch (e: Base64Error) {",
+        "        return match (e) {",
+        '            Base64Error.InvalidLength { length } => "length ${length}",',
+        '            Base64Error.InvalidByte { byteOffset: offset, value } => "byte ${offset} ${value}",',
+        '            Base64Error.InvalidPadding { byteOffset: offset } => "padding ${offset}",',
+        '            Base64Error.NonCanonicalTrailingBits { byteOffset: offset } => "trailing ${offset}"',
+        "        }",
+        "    }",
+        "}",
+        "",
+        "fn check(text: string, options: Base64Options) {",
+        "    const result = outcome(text, options)",
+        "    print(result)",
+        '    assert(base64.isValid(text, options) == result.startsWith("ok "))',
+        "}",
+        "",
+    ]
+    expected = []
+    for _ in range(count):
+        text = malformed_text(rng)
+        url_safe = rng.random() < 0.5
+        padding = rng.choice(("Required", "Optional", "Forbidden"))
+        alphabet = "UrlSafe" if url_safe else "Standard"
+        lines.append(f'check("{text}", Base64Options{{ alphabet: Base64Alphabet.{alphabet}, '
+                     f"padding: Base64Padding.{padding} }})")
+        expected.append(base64_outcome(text, url_safe, padding))
     return "\n".join(lines) + "\n", ("\n".join(expected) + "\n").encode()
 
 
 def generate_invalid_program() -> tuple[str, bytes]:
     lines = [
-        "import base64",
         "import encoding",
-        'print(base64.isValid("A"))',
-        'print(base64.isValid("QR=="))',
-        'print(base64.isValid("AA=A"))',
         'print(encoding.hexValid("0g"))',
         'print(encoding.hexValid("abc"))',
     ]
-    return "\n".join(lines) + "\n", b"false\nfalse\nfalse\nfalse\nfalse\n"
+    return "\n".join(lines) + "\n", b"false\nfalse\n"
 
 
 def run(command: list[str], cwd: Path) -> subprocess.CompletedProcess[bytes]:
@@ -169,6 +235,7 @@ def main() -> int:
         programs.append((f"chunk_{chunk_index}", source, expected))
     invalid_source, invalid_expected = generate_invalid_program()
     programs.append(("invalid", invalid_source, invalid_expected))
+    programs.append(("malformed", *generate_malformed_program(args.seed, 25 * args.count)))
 
     ok = True
     for label, source, expected in programs:

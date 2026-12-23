@@ -1,50 +1,26 @@
 // AOT direct-call Base64 helpers must match VM tagged dispatch.
 import base64
-import {
-    Base64Alphabet,
-    Base64DecodeOptions,
-    Base64EncodeOptions,
-    Base64Error,
-    Base64PaddingPolicy
-} from base64
+import { Base64Error, Base64Options, Base64Padding } from base64
 
-fn encodeText(data: string, options: Base64EncodeOptions = Base64EncodeOptions()) -> string {
+const OPTIONAL_PADDING = Base64Options{ padding: Base64Padding.Optional }
+
+fn encodeText(data: string, options: Base64Options = Base64Options{}) -> string {
     var view: Slice<u8> = data.bytes()
     return base64.encode(view, options)
 }
 
-fn decodeText(data: string, options: Base64DecodeOptions = Base64DecodeOptions()) throws(Base64Error | Utf8Error) -> string {
+fn decodeText(data: string, options: Base64Options = Base64Options{}) throws(Base64Error | Utf8Error) -> string {
     var decoded = base64.decode(data, options)
     return string.fromUtf8(decoded[:])
 }
 
-fn decodeFails(data: string, options: Base64DecodeOptions = Base64DecodeOptions()) -> bool {
+fn decodeFails(data: string, options: Base64Options = Base64Options{}) -> bool {
     try {
         var decoded = base64.decode(data, options)
         return len(decoded) < 0
     } catch (e: Base64Error) {
         return true
     }
-}
-
-fn urlEncodeOptions() -> Base64EncodeOptions {
-    var options = Base64EncodeOptions()
-    options.alphabet = Base64Alphabet.UrlSafe
-    options.padding = false
-    return options
-}
-
-fn urlDecodeOptions() -> Base64DecodeOptions {
-    var options = Base64DecodeOptions()
-    options.alphabet = Base64Alphabet.UrlSafe
-    options.padding = Base64PaddingPolicy.Forbidden
-    return options
-}
-
-fn optionalDecodeOptions() -> Base64DecodeOptions {
-    var options = Base64DecodeOptions()
-    options.padding = Base64PaddingPolicy.Optional
-    return options
 }
 
 print(encodeText("Hello, World!"))
@@ -54,9 +30,9 @@ print(decodeText(""))
 print(encodeText("A"))
 print(encodeText("AB"))
 print(encodeText("ABC"))
-print(encodeText("test data with special chars: +/=", urlEncodeOptions()))
-print(decodeText(encodeText("test data with special chars: +/=", urlEncodeOptions()),
-                 urlDecodeOptions()))
+print(encodeText("test data with special chars: +/=", base64.URL_SAFE_NO_PAD))
+print(decodeText(encodeText("test data with special chars: +/=", base64.URL_SAFE_NO_PAD),
+                 base64.URL_SAFE_NO_PAD))
 print(decodeFails("A"))
 print(decodeFails("Q==="))
 
@@ -85,10 +61,10 @@ print(base64.isValid("QQ=="))
 print(base64.isValid(""))
 print(base64.isValid("QQ"))
 print(base64.isValid("QUI"))
-print(base64.isValid("QQ", optionalDecodeOptions()))
-print(base64.isValid("QUI", optionalDecodeOptions()))
+print(base64.isValid("QQ", OPTIONAL_PADDING))
+print(base64.isValid("QUI", OPTIONAL_PADDING))
 print(base64.isValid("not valid base64!!!"))
 print(base64.isValid("A"))
 print(base64.isValid("Q==="))
 print(base64.isValid("SGVsbG8_"))
-print(base64.isValid("SGVsbG8_", urlDecodeOptions()))
+print(base64.isValid("SGVsbG8_", base64.URL_SAFE_NO_PAD))

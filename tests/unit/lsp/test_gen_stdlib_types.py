@@ -25,7 +25,7 @@ class PureFunctionSignatures(unittest.TestCase):
                                "throws(Utf16Error): string",
             },
             "base64": {
-                "decode": "(text: string, options?: Base64DecodeOptions) "
+                "decode": "(text: string, options?: Base64Options) "
                           "throws(Base64Error): Array<u8>",
             },
             "parallel": {
