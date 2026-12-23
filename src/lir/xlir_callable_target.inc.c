@@ -6,6 +6,18 @@
  *
  * xlir_callable_target.inc.c - Authentic code signatures and capture prefixes
  */
+XR_FUNC bool xr_lir_internal_callee_consumes(const XrLirModule *m, XrLirOp op, uint32_t callee,
+    XrLirType callable, uint32_t a) {
+    if (op == XR_LIR_CALL || op == XR_LIR_INVOKE)
+        return callee && callee <= m->function_count && xr_lir_internal_consumes(&m->functions[callee - 1], a);
+    XrLirCallableType signature;
+    return a && (op == XR_LIR_CALL_INDIRECT || op == XR_LIR_INVOKE_INDIRECT) &&
+        xr_lir_callable_type_view(m, callable, &signature) == XR_LIR_OK && a <= signature.parameter_count &&
+        signature.parameters[a - 1].mode == XR_PARAM_MOVE;
+}
+
+/* A function value has no block owner of its own, so its formal always
+ * borrows the environment that the caller's scope keeps. */
 XR_FUNC bool xr_lir_internal_callable_parameters_valid(const XrLirModule *module,
     const XrLirType *parameters, uint32_t count, const XrLirFunctionCallableParameter *rows,
     uint32_t row_count, bool implicit_borrows) {
@@ -23,8 +35,7 @@ XR_FUNC bool xr_lir_internal_callable_parameters_valid(const XrLirModule *module
         if (next == row_count) return false;
         XrLirFunctionCallableParameter row = rows[next++];
         if (row.parameter != p || row.contract.type != parameters[p] || row.contract.array_element ||
-            !xr_param_mode_is_valid(row.contract.mode) || row.contract.mode == XR_PARAM_REF ||
-            (signature.throws && (row.contract.mode != XR_PARAM_READ || row.contract.escaping))) return false;
+            row.contract.mode != XR_PARAM_READ || (signature.throws && row.contract.escaping)) return false;
     }
     return next == row_count;
 }
@@ -49,8 +60,7 @@ XR_FUNC bool xr_lir_internal_closure_target_valid(const XrLirModule *m,
         (target.capture_count || target.state_capture || function->generator || function->initializer_module))
         return false;
     if (signature.throws && (!xr_lir_internal_throwing_callable_abi(m, &signature) ||
-        function->initializer_module || target.capture_count ||
-        function->consumed_parameter_count)) return false;
+        function->initializer_module || target.capture_count)) return false;
     if (assertion && (target.capture_count || target.state_capture ||
         !xr_lir_assertion_entry_signature(function->parameter_types, function->parameter_count, function->result) ||
         !xr_lir_callable_invocation_source(&signature))) return false;
@@ -60,10 +70,15 @@ XR_FUNC bool xr_lir_internal_closure_target_valid(const XrLirModule *m,
         if (xr_lir_class_ref_payload(m, function->parameter_types[p]) ||
             function->parameter_types[p] == XR_LIR_I64_REF || function->parameter_types[p] == XR_LIR_MAP_STRING_I64_CELL ||
             function->parameter_types[p] == XR_LIR_MAP_STRING_I64_REF) return false;
-    uint32_t contract = 0;
+    /* Whoever calls through the signature hands over exactly the owners that
+     * the target adopts. Captures stay with the environment. */
+    uint32_t contract = 0, moved = 0;
     for (uint32_t p = 0; p < signature.parameter_count; ++p) {
         uint32_t parameter = target.capture_count + p;
-        if (signature.parameters[p].type != function->parameter_types[parameter] ||
+        bool owned = signature.parameters[p].mode == XR_PARAM_MOVE;
+        moved += owned;
+        if (owned != xr_lir_internal_consumes(function, parameter) ||
+            signature.parameters[p].type != function->parameter_types[parameter] ||
             (xr_lir_internal_array_type(signature.parameters[p].type) &&
                 signature.parameters[p].array_element != function->values[parameter].array_element)) return false;
         while (contract < function->callable_parameter_count &&
@@ -75,7 +90,7 @@ XR_FUNC bool xr_lir_internal_closure_target_valid(const XrLirModule *m,
                 return false;
         }
     }
-    return true;
+    return moved == function->consumed_parameter_count;
 }
 
 XR_FUNC XrLirStatus xr_lir_set_closure_target(XrLirModule *m, XrLirFunction function,

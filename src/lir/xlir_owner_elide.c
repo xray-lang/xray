@@ -126,7 +126,7 @@ static XrLirOp elide_release(const Elide *c, const XrLirInstructionView *v) {
             (XrLirValue){c->input, c->function.id, v->result}, &shape) != XR_LIR_OK) return XR_LIR_OP_INVALID;
     return xr_lir_identity_free_owner(v->type, shape.element) ? release : XR_LIR_OP_INVALID;
 }
-/* A direct CALL whose callee formal at ordinal a takes the operand's reference,
+/* A call whose callee takes the reference of its operand at ordinal a,
  * or a SUM_NEW or SUM_WIDEN that moves the owner operand into its payload. */
 static bool elide_consumes(const XrLirModule *m, XrLirFunction function, const XrLirInstructionView *v, uint32_t a) {
     if (v->op == XR_LIR_SUM_NEW || v->op == XR_LIR_SUM_WIDEN) {
@@ -134,10 +134,7 @@ static bool elide_consumes(const XrLirModule *m, XrLirFunction function, const X
         return xr_lir_value_type(m, (XrLirValue){m, function.id, v->operands[a]}, &type) == XR_LIR_OK &&
             xr_lir_block_owner_type(m, type);
     }
-    if (v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE) return false;
-    XrLirFunctionView callee;
-    if (xr_lir_function_view(m, (XrLirFunction){m, v->callee}, &callee) != XR_LIR_OK) return false;
-    return xr_lir_function_consumes(&callee, a);
+    return xr_lir_internal_call_consumes(m, &m->functions[function.id - 1], v, a);
 }
 /* No kept instruction in [from, to) of this block reads an owner sharing root. */
 static bool elide_unread(const Elide *c, XrLirBlock block, uint32_t from, uint32_t to, uint32_t root) {

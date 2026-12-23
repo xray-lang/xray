@@ -8,6 +8,7 @@
  */
 #include "lir/xlir_array.h"
 #include "lir/xlir_builder.h"
+#include "lir/xlir_callable.h"
 #include "lir/xlir_owner_elide.h"
 #include "lir/xlir_print.h"
 #include "lir/xlir_rebuild.h"
@@ -28,7 +29,6 @@ typedef enum ConsumedMode {
     CONSUMED_NO_ADOPT,          /* the callee reads its consumed formal directly */
     CONSUMED_ADOPT_TWICE,       /* the callee adopts its formal twice */
     CONSUMED_ADOPT_BORROWED,    /* the callee adopts a formal it only borrows */
-    CONSUMED_FUNCTION_REF,      /* a function value names a consuming body */
     CONSUMED_ADOPT_LATE,        /* another operation runs before the adopt */
     CONSUMED_MODE_COUNT
 } ConsumedMode;
@@ -125,8 +125,6 @@ static XrLirStatus consumed_build(ConsumedMode mode, XrLirModule **output, char 
         XrLirValue sum[] = {result, later};
         result = value(&b, entry, (XrLirInstruction){.op=XR_LIR_ADD,.type=XR_LIR_I64,.operands=sum,.operand_count=2});
     }
-    if (mode == CONSUMED_FUNCTION_REF)
-        (void)value(&b, entry, (XrLirInstruction){.op=XR_LIR_FUNCTION_REF,.type=XR_LIR_I64,.callee=take});
     drop(&b, entry, array);
     ret(&b, entry, &result);
 
@@ -226,6 +224,50 @@ static XrLirStatus consuming_invoke(bool carried, char reason[192]) {
     return finish(&b, reason);
 }
 
+/* The type of a function value says who releases the argument: the callee
+ * behind `fn(move Array)`, the caller otherwise. A body that disagrees with
+ * MOVES is no target. RELEASED drops the owner in the caller after the call. */
+static XrLirStatus indirect_call(bool moves, bool adopts, bool released, char reason[192]) {
+    Build b = {0};
+    OK(xr_lir_array_module_create(NULL, &b.m));
+    uint32_t create = 0;
+    OK(xr_lir_array_operation(b.m, XR_LIR_I64, XR_LIR_ARRAY_OP_NEW, &create));
+    XrLirCallableParameter parameter = {.type=XR_LIR_ARRAY,.array_element=XR_LIR_I64,
+        .mode=moves ? XR_PARAM_MOVE : XR_PARAM_READ};
+    XrLirType callable = XR_LIR_TYPE_INVALID;
+    OK(xr_lir_callable_type(b.m, &(XrLirCallableType){.parameters=&parameter,.parameter_count=1,
+        .result=XR_LIR_UNIT}, &callable));
+    const XrLirType array = XR_LIR_ARRAY;
+    const uint32_t first = 0;
+    XrLirFunction take = {0}, run = {0};
+    OK(xr_lir_declare_function(b.m, &(XrLirFunctionSpec){.name="take",.name_length=4,.parameters=&array,
+        .parameter_count=1,.result=XR_LIR_UNIT,.consumed_parameters=adopts ? &first : NULL,
+        .consumed_parameter_count=adopts ? 1u : 0u}, &take));
+    OK(xr_lir_declare_function(b.m, &(XrLirFunctionSpec){.name="run",.name_length=3,.result=XR_LIR_UNIT}, &run));
+    XrLirValue incoming = formal(&b, take, 0, true);
+    b.emit = xr_lir_set_closure_target(b.m, take, (XrLirClosureTarget){.callable=callable});
+    if (b.emit != XR_LIR_OK) {
+        snprintf(reason, 192, "target refused");
+        xr_lir_module_destroy(b.m);
+        return b.emit;
+    }
+    XrLirBlock entry = body(&b, take);
+    if (adopts) drop(&b, entry, value(&b, entry, (XrLirInstruction){.op=XR_LIR_PARAMETER_ADOPT,.type=XR_LIR_ARRAY,
+        .operands=&incoming,.operand_count=1}));
+    ret(&b, entry, NULL);
+
+    entry = body(&b, run);
+    XrLirValue owner = value(&b, entry, (XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC,.type=XR_LIR_ARRAY,
+        .intrinsic=create});
+    XrLirValue operands[] = {value(&b, entry, (XrLirInstruction){.op=XR_LIR_FUNCTION_REF,.type=callable,
+        .callee=take}), owner};
+    effect(&b, entry, (XrLirInstruction){.op=XR_LIR_CALL_INDIRECT,.type=XR_LIR_UNIT,
+        .operands=operands,.operand_count=2});
+    if (released) drop(&b, entry, owner);
+    ret(&b, entry, NULL);
+    return finish(&b, reason);
+}
+
 typedef struct Text { char bytes[8192]; size_t length; } Text;
 static bool text_write(void *context, const char *bytes, size_t length) {
     Text *t = context;
@@ -276,7 +318,6 @@ int main(void) {
         [CONSUMED_NO_ADOPT] = "consumed formal requires exactly one entry adopt",
         [CONSUMED_ADOPT_TWICE] = "consumed formal requires exactly one entry adopt",
         [CONSUMED_ADOPT_BORROWED] = "construction refused",
-        [CONSUMED_FUNCTION_REF] = "construction refused",
         [CONSUMED_ADOPT_LATE] = "consumed formal adopt follows another operation"};
     for (ConsumedMode mode = CONSUMED_BORROWED_ACTUAL; mode < CONSUMED_MODE_COUNT; ++mode) {
         XrLirModule *rejected = NULL;
@@ -297,7 +338,16 @@ int main(void) {
     OK(consuming_invoke(false, reason));
     CHECK(consuming_invoke(true, reason) == XR_LIR_VERIFY_ERROR);
     CHECK(!strcmp(reason, "Managed edge requires a distinct owned reference"));
+    OK(indirect_call(true, true, false, reason));
+    OK(indirect_call(false, false, true, reason));
+    CHECK(indirect_call(true, true, true, reason) == XR_LIR_VERIFY_ERROR);
+    CHECK(!strcmp(reason, "Managed use follows release or precedes ownership"));
+    CHECK(indirect_call(false, false, false, reason) == XR_LIR_VERIFY_ERROR);
+    CHECK(!strcmp(reason, "Managed owner requires release or result transfer"));
+    CHECK(indirect_call(true, false, false, reason) == XR_LIR_INVALID_ARGUMENT && !strcmp(reason, "target refused"));
+    CHECK(indirect_call(false, true, true, reason) == XR_LIR_INVALID_ARGUMENT && !strcmp(reason, "target refused"));
     puts("consumed formals: one leading entry adopt, owned call operands, dead sources transfer and live ones copy; "
-        "borrowed, reused or aliased operands, stray adopts and late adopts refuse");
+        "borrowed, reused or aliased operands, stray adopts and late adopts refuse; "
+        "a function value hands over exactly what its type moves");
     return 0;
 }

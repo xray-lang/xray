@@ -1,0 +1,81 @@
+struct Size {
+    n: i64
+}
+
+enum Failure {
+    TooLong
+}
+
+fn total(xs: move Array<i64>) -> i64 {
+    xs.push(10)
+    var sum = 0
+    for (x in xs) {
+        sum = sum + x
+    }
+    return sum
+}
+
+fn count(xs: move Array<i64>) -> i64 {
+    return len(xs)
+}
+
+fn measure(text: move string, limit: i64) throws(Failure) -> Size {
+    if (len(text) > limit) {
+        throw Failure.TooLong
+    }
+    return Size{n: len(text)}
+}
+
+fn apply(f: fn(move Array<i64>) -> i64, xs: move Array<i64>) -> i64 {
+    return f(move xs)
+}
+
+fn literal(n: i64) -> i64 {
+    const take = fn(xs: move Array<i64>) -> i64 { return len(xs) + n }
+    const xs = [1, 2, n]
+    return take(move xs)
+}
+
+fn chosen(n: i64, sum: bool) -> i64 {
+    const f = sum ? total : count
+    var xs = [1, n]
+    xs.push(3)
+    return f(move xs)
+}
+
+fn oneBranch(n: i64, give: bool) -> i64 {
+    const f = total
+    var xs = [1, n]
+    if (give) {
+        return f(move xs)
+    }
+    xs.push(5)
+    return len(xs)
+}
+
+fn kept(n: i64) -> i64 {
+    const xs = [1, n]
+    const given = apply(total, xs)
+    return given + len(xs)
+}
+
+fn sent(f: fn(move string, i64) throws(Failure) -> Size, n: i64) -> i64 {
+    const text = "text ${n}"
+    const rest = "rest ${n}"
+    try {
+        const size = f(move text, 7)
+        return size.n
+    } catch (e) {
+        return -len(rest)
+    }
+}
+
+print(literal(4))
+print(chosen(2, true))
+print(chosen(2, false))
+print(oneBranch(2, true))
+print(oneBranch(2, false))
+print(apply(total, [1, 2]))
+print(kept(2))
+print(sent(measure, 5))
+print(sent(measure, 12345))

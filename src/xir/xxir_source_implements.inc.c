@@ -162,13 +162,13 @@ done:
     return ok;
 }
 /* fn(P...) -> R as the language spells a callable type; a unit result is left out. */
-static void source_signature_text(SourceContext *ctx, XrValueFormatSink sink, const XrXirType *parameters,
-    size_t stride, uint32_t count, XrXirType result) {
+static void source_signature_text(SourceContext *ctx, XrValueFormatSink sink,
+    const XrXirCallableParameter *parameters, uint32_t count, XrXirType result) {
     source_obligation_text(sink, "fn(");
     for (uint32_t p = 0; p < count; ++p) {
         if (p) source_obligation_text(sink, ", ");
-        if (!source_type_text(ctx, sink, *(const XrXirType *) ((const char *) parameters + p * stride), 0, true))
-            source_obligation_text(sink, "?");
+        if (parameters[p].mode == XR_PARAM_MOVE) source_obligation_text(sink, "move ");
+        if (!source_type_text(ctx, sink, parameters[p].type, 0, true)) source_obligation_text(sink, "?");
     }
     source_obligation_text(sink, ")");
     if (result == XR_XIR_UNIT) return;
@@ -210,11 +210,15 @@ static bool source_witness_message(SourceContext *ctx, const XrXirImplementation
         snprintf(head, sizeof(head), "does not match signature required by interface '%.*s': expected '",
             (int) interface->name.length, (const char *) interface->name.bytes);
         source_obligation_text(sink, head);
-        const void *parameters = signature->parameter_count ? &signature->parameters[0].type : NULL;
-        source_signature_text(ctx, sink, parameters, sizeof(signature->parameters[0]),
-            signature->parameter_count, signature->result);
+        source_signature_text(ctx, sink, signature->parameters, signature->parameter_count, signature->result);
         source_obligation_text(sink, "', found '");
-        source_signature_text(ctx, sink, f->parameters + 1, sizeof(f->parameters[0]), f->parameter_count - 1, f->result);
+        uint32_t found = f->parameter_count - 1;
+        XrXirCallableParameter *actual = found ? source_alloc(ctx, found, sizeof(*actual)) : NULL;
+        if (found && !actual) return false;
+        for (uint32_t p = 0; p < found; ++p)
+            actual[p] = (XrXirCallableParameter){f->parameters[p + 1], xr_xir_declared_parameter_mode(&ctx->types,
+                f->parameters[p + 1], f->consume_parameters, f->consume_parameter_count, p + 1), 0};
+        source_signature_text(ctx, sink, actual, found, f->result);
         source_obligation_text(sink, "'");
     }
     message[text.used] = 0;

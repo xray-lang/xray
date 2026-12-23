@@ -1513,10 +1513,18 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             (!rbc_value_home(code,a.source)->parameter ||
                 rbc_value_landing_owner(xr_rbc_module_value_image(module),code,a.source)) &&
             rbc_value_home(code,a.source)->owner_count == 1 && rbc_value_string_borrow_operand(module,code,a.other);
-    case XR_RBC_VALUE_PARAMETER_ADOPT:
-        return !a.other && !a.index && !a.count && !a.window && rbc_value_owner(module,code,a.result,true) &&
-            rbc_value_home(code,a.source)->parameter && !rbc_value_home(code,a.result)->parameter &&
-            rbc_value_home(code,a.result)->type==rbc_value_home(code,a.source)->type;
+    case XR_RBC_VALUE_PARAMETER_ADOPT: {
+        if (a.other || a.index || a.count || a.window || !rbc_value_owner(module,code,a.result,true) ||
+            !rbc_value_home(code,a.source)->parameter || rbc_value_home(code,a.result)->parameter ||
+            rbc_value_home(code,a.result)->type!=rbc_value_home(code,a.source)->type) return false;
+        if (!function->callable) return true;
+        /* A call through a function value lends every argument whose type
+         * does not declare a move, and the environment lends its captures. */
+        const XrRbcCallableType *signature=&module->callable_types[function->callable-1];
+        uint32_t formal=rbc_value_home(code,a.source)->parameter-1;
+        return formal>=function->capture_count && formal-function->capture_count<signature->parameter_count &&
+            signature->parameters[formal-function->capture_count].mode==XR_PARAM_MOVE;
+    }
     case XR_RBC_VALUE_COPY: case XR_RBC_VALUE_MOVE: {
         /* A field borrowed from its sum becomes an owner of its own. */
         const XrLirValueHome *from=rbc_value_home(code,a.source);

@@ -174,6 +174,11 @@ static bool source_release_takes(const SourceReleases *r, const XrXirInstruction
             function->parameters[callee] : r->body->recipes[callee - r->parameters].instruction.type);
         return signature && argument < signature->parameter_count && signature->parameters[argument].mode == XR_PARAM_MOVE;
     }
+    if (op->op == XR_XIR_CALL_REQUIREMENT) {
+        const XrXirTypeNode *signature = argument ? xr_xir_callable_signature(&ctx->types,
+            ctx->types.interfaces->declarations[op->targets[0]].methods[op->targets[1]].signature) : NULL;
+        return signature && signature->parameters[argument - 1].mode == XR_PARAM_MOVE;
+    }
     if (op->op != XR_XIR_CALL && op->op != XR_XIR_INVOKE && !xr_xir_op_is_spawn(op->op)) return false;
     uint32_t prefix = xr_xir_op_is_scoped_spawn(op->op) ? 1u : 0u;
     const XrXirFunction *callee = &ctx->functions[op->immediate];

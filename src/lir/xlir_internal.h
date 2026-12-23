@@ -143,6 +143,15 @@ static inline bool xr_lir_internal_consumes(const XrLirFunctionData *f, uint32_t
         if (f->consumed_parameters[i] == parameter) return true;
     return false;
 }
+/* Whether a call hands over the owner of its operand A. A direct CALLEE names
+ * its consumed formals. A function value of type CALLABLE is operand zero and
+ * declares the owned positions in its signature. */
+bool xr_lir_internal_callee_consumes(const XrLirModule *, XrLirOp, uint32_t callee, XrLirType callable, uint32_t a);
+static inline bool xr_lir_internal_call_consumes(const XrLirModule *m, const XrLirFunctionData *f,
+    const XrLirInstructionView *v, uint32_t a) {
+    return a < v->operand_count &&
+        xr_lir_internal_callee_consumes(m, v->op, v->callee, f->values[v->operands[0] - 1].type, a);
+}
 typedef struct XrLirLiteralData {
     uint8_t *bytes;
     size_t length;

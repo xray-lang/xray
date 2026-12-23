@@ -516,7 +516,7 @@ static bool signature_valid(const XrtValueSignatureSpec *signature, const XrtVal
         bool scoped_bytes = parameter.type->view.kind == XRT_VALUE_MUTABLE_WINDOW_U8;
         if ((scoped_bytes && (signature->parameter_count != 1 || signature->result->view.kind != XRT_VALUE_UNIT ||
                 (signature->flags & XRT_VALUE_C_ABI) || parameter.mode != XR_PARAM_READ || parameter.escaping)) ||
-            (error && (parameter.mode != XR_PARAM_READ || parameter.escaping ||
+            (error && (parameter.mode == XR_PARAM_REF || parameter.escaping ||
                 (parameter.type->view.kind != XRT_VALUE_STRING && parameter.type->view.kind != XRT_VALUE_BOOL &&
                  parameter.type->view.kind != XRT_VALUE_I64 &&
                  !scoped_bytes && !signature_fieldless(parameter.type)))) ||

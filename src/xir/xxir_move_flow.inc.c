@@ -25,6 +25,11 @@ static bool move_call_parameter(const XrXirModule *module,const XrXirFunction *f
             xr_xir_operand_type(function,(uint32_t)op->immediate));
         return signature&&argument<signature->parameter_count&&signature->parameters[argument].mode==XR_PARAM_MOVE;
     }
+    if(op->op==XR_XIR_CALL_REQUIREMENT&&argument) {
+        const XrXirTypeNode *signature=xr_xir_callable_signature(module->types,
+            module->types->interfaces->declarations[op->targets[0]].methods[op->targets[1]].signature);
+        return signature->parameters[argument-1].mode==XR_PARAM_MOVE;
+    }
     return false;
 }
 /* A released Cell is empty until the next whole write, as after a take. */

@@ -68,11 +68,11 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
         bool nullable_array = xr_lir_nullable_array_element(c->module, parameters[p].type) != XR_LIR_TYPE_INVALID;
         if (!parameters[p].type || parameters[p].type == XR_LIR_U32 || parameters[p].array_element == XR_LIR_RUNE)
             good = lower_unsupported(c, "callable parameter physical type");
-        else if (c_abi && nullable_array) good = lower_unsupported(c, "nullable Array callable requires the Xray ABI");
+        else if (c_abi && (nullable_array || parameters[p].mode == XR_PARAM_MOVE))
+            good = lower_unsupported(c, nullable_array ? "nullable Array callable requires the Xray ABI" :
+                "moved callable parameter requires the Xray ABI");
         else if (c_abi && (parameters[p].type == XR_LIR_MAP_STRING_BOOL || parameters[p].type == XR_LIR_MAP_STRING_F64))
             good = lower_unsupported(c, "Bool Map callable requires the Xray ABI");
-        else if (parameters[p].mode == XR_PARAM_MOVE)
-            good = lower_unsupported(c, "callable parameter that owns its argument");
     }
     XrLirCallableType shape = {.parameters=parameters, .parameter_count=node->parameter_count,
         .result=result_type, .result_element=lower_array_element(c, node->result),

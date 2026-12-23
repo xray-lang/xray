@@ -393,7 +393,7 @@ static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
     XrXirType formal=source_call_argument_type(plan,a);
     AstNode *access_site=references[a]?source_call_argument_syntax(call,a):node;
     const char *access_failure=references[a]?"a ref parameter requires a ref argument":requirement?
-        "interface method argument must be read":"direct call arguments must use the declared READ contract";
+        "interface method arguments must use their declared modes":"direct call arguments must use the declared READ contract";
     XrHirBodyAction access={0};
     if(source_call_rest_argument(plan,a) && source_call_argument_access(call,a)!=XR_CALL_ARG_PLAIN)
         return source_fail(ctx,access_site,XR_XIR_BAD_TYPE,"rest arguments require READ values");
@@ -457,7 +457,7 @@ static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
          * grow the type pool and cannot retain this descriptor. */
         escaping=signature->parameters[parameter].escaping!=0;
         callback_context=!(signature->flags&XR_XIR_CALLABLE_C_ABI) &&
-            signature->parameters[parameter].mode==XR_PARAM_READ &&
+            signature->parameters[parameter].mode!=XR_PARAM_REF &&
             xr_xir_callable_signature(&ctx->types,signature->parameters[parameter].type) &&
             !xr_xir_type_is_c_callable(&ctx->types,signature->parameters[parameter].type);
     }

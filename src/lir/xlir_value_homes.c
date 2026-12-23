@@ -606,18 +606,16 @@ static bool lir_home_chain_transfers(LirHomeCompiler *c, const XrLirOwnershipPla
 /* Operand a of v ends that owner here: a release, a return, an owned
  * append's consumed source, a hold or unhold handoff, or a consumed call
  * argument. */
-static bool lir_home_retires(const XrLirModule *module, const XrLirInstructionView *v, uint32_t a) {
+static bool lir_home_retires(const XrLirModule *module, const XrLirFunctionData *f,
+    const XrLirInstructionView *v, uint32_t a) {
     switch (v->op) {
     case XR_LIR_HELD_DROP:
     case XR_LIR_ARRAY_DROP: case XR_LIR_STRING_DROP: case XR_LIR_MAP_DROP: case XR_LIR_VALUE_DROP:
     case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD: case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD:
     case XR_LIR_RET:
         return a == 0;
-    case XR_LIR_CALL: case XR_LIR_INVOKE: {
-        XrLirFunctionView callee;
-        return xr_lir_function_view(module, (XrLirFunction){module, v->callee}, &callee) == XR_LIR_OK &&
-            xr_lir_function_consumes(&callee, a);
-    }
+    case XR_LIR_CALL: case XR_LIR_INVOKE: case XR_LIR_CALL_INDIRECT: case XR_LIR_INVOKE_INDIRECT:
+        return xr_lir_internal_call_consumes(module, f, v, a);
     default:
         return a == 0 && xr_lir_string_role(module, v) == XR_LIR_STRING_OP_APPEND_OWNED;
     }
@@ -643,7 +641,7 @@ static bool lir_home_chain_disjoint(LirHomeCompiler *c, const XrLirFunctionData 
             const XrLirInstructionView *v = &block->instructions[n].view;
             for (uint32_t a = 0; a < v->operand_count; ++a) {
                 uint32_t value = v->operands[a];
-                if (chains[value].parent && lir_home_retires(c->input, v, a))
+                if (chains[value].parent && lir_home_retires(c->input, f, v, a))
                     live_in_block[lir_home_chain_root(chains, value)] = 0;
             }
             if (!v->result || !chains[v->result].parent) continue;

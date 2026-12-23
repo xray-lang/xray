@@ -1,0 +1,16 @@
+interface Taker {
+    take(xs: move Array<i64>) -> i64
+}
+
+class First implements Taker {
+    init() {}
+    take(xs: move Array<i64>) -> i64 { return xs[0] }
+}
+
+fn bound<T: Taker>(taker: T) -> i64 {
+    const xs = [1, 2]
+    const first = taker.take(move xs)
+    return first + len(xs)
+}
+
+print(bound(First()))

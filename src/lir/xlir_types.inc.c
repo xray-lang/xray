@@ -1281,7 +1281,7 @@ XR_FUNC bool xr_lir_internal_throwing_callable_abi(const XrLirModule *m,
         !xr_lir_fieldless_error(m, signature->error_type, NULL)) return false;
     for (uint32_t p = 0; p < signature->parameter_count; ++p) {
         XrLirCallableParameter parameter = signature->parameters[p];
-        if (parameter.mode != XR_PARAM_READ || parameter.escaping || parameter.array_element) return false;
+        if (parameter.mode == XR_PARAM_REF || parameter.escaping || parameter.array_element) return false;
         if (parameter.type == XR_LIR_STRING || parameter.type == XR_LIR_I1 || parameter.type == XR_LIR_I64)
             continue;
         const XrLirTypeData *row = xr_lir_internal_constructed_data(m, parameter.type);

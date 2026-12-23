@@ -435,20 +435,26 @@ static void c_call_argument(LirC *c, XrLirType formal, uint32_t actual) {
         c_text(c,"(XrlI64Ref){.address="); c_value(c,actual); c_text(c,"}");
     }
 }
+static bool c_argument_consumed(const LirC *c, const XrLirInstructionView *v, uint32_t a) {
+    const XrLirModule *m = c->request->module;
+    return xr_lir_internal_call_consumes(m, &m->functions[c->function.id - 1], v, a);
+}
 /* Each consumed argument leaves the caller's slot before the call, so the
- * callee's adopted owner is the only record of that reference. */
-static void c_consumed_arguments_begin(LirC *c, const XrLirFunctionView *callee, const XrLirInstructionView *v) {
-    if (!callee->consumed_parameter_count) return;
-    c_text(c, "    {\n");
-    for (uint32_t k = 0; k < callee->consumed_parameter_count && c->status == XR_LIR_C_OK; ++k) {
-        uint32_t a = callee->consumed_parameters[k];
+ * callee's adopted owner is the only record of that reference. The scope of
+ * those moved values stays open until the matching end. */
+static bool c_consumed_arguments_begin(LirC *c, const XrLirInstructionView *v) {
+    bool open = false;
+    for (uint32_t a = 0; a < v->operand_count && c->status == XR_LIR_C_OK; ++a) {
+        if (!c_argument_consumed(c, v, a)) continue;
+        if (!open) c_text(c, "    {\n");
+        open = true;
         if (a + 1 == c->landing_argument) continue;
         const XrLirValueHome *home = c->homes ? &c->homes->values[v->operands[a]] : NULL;
         if (!home || (!home->owner_count && !home->value_home) || home->parameter) {
             c_error(c, XR_LIR_C_INVALID_LIR, "consumed argument has no owner home");
-            return;
+            break;
         }
-        if (c_managed_leaf(callee->parameter_types[a])) {
+        if (c_managed_leaf(c_value_type(c, v->operands[a]))) {
             c_format(c, "    XrtManagedHeader *xrl_moved%" PRIu32 " = xrt_managed_home_take(", a);
             c_frame_owner(c, home->first_owner); c_text(c, ");\n");
         } else {
@@ -459,13 +465,14 @@ static void c_consumed_arguments_begin(LirC *c, const XrLirFunctionView *callee,
             c_format(c, ", 0, sizeof(xrl_moved%" PRIu32 "));\n", a);
         }
     }
+    return open;
 }
-static void c_consumed_argument(LirC *c, const XrLirFunctionView *callee, const XrLirInstructionView *v, uint32_t a) {
-    if (!xr_lir_function_consumes(callee, a)) c_call_argument(c, callee->parameter_types[a], v->operands[a]);
-    else c_format(c, "%sxrl_moved%" PRIu32, c_indirect_parameter(c, callee->parameter_types[a]) ? "&" : "", a);
+static void c_passed_argument(LirC *c, const XrLirInstructionView *v, XrLirType formal, uint32_t a) {
+    if (!c_argument_consumed(c, v, a)) c_call_argument(c, formal, v->operands[a]);
+    else c_format(c, "%sxrl_moved%" PRIu32, c_indirect_parameter(c, formal) ? "&" : "", a);
 }
-static void c_consumed_arguments_end(LirC *c, const XrLirFunctionView *callee) {
-    if (callee->consumed_parameter_count) c_text(c, "    }\n");
+static void c_consumed_arguments_end(LirC *c, bool open) {
+    if (open) c_text(c, "    }\n");
 }
 static bool c_slice_type(const LirC *c, XrLirType type) {
     return type >= XR_LIR_TYPE_COUNT && type - XR_LIR_TYPE_COUNT < c->constructed_count &&
@@ -1200,11 +1207,6 @@ static void c_admit(LirC *c) {
                 c->view.error)) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "scalar export requires a runtime-free call closure");
             return;
-        }
-        for (uint32_t p = 0; p < c->view.callable_parameter_count; ++p) {
-            XrLirCallableParameter contract = c->view.callable_parameters[p].contract;
-            if (contract.mode != XR_PARAM_READ)
-                c_error(c, XR_LIR_C_UNSUPPORTED, "owned callable invocation parameters require lifetime transport");
         }
         if (!c_request_poll(c))
             return;
@@ -2043,7 +2045,7 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
         c_format(c,"    v%" PRIu32 " = (%s){0};\n",failure.parameters[0],c_type(c,callee.error));
     /* Like a guarded division, keep both verified guest continuations
      * visible even when MSVC inlines a call with a constant argument. */
-    if (!indirect) c_consumed_arguments_begin(c, &callee, v);
+    const bool moved = c_consumed_arguments_begin(c, v);
     c_text(c,"    { volatile uint8_t xrl_status = ");
     if (indirect) {
         c_callable_entry(c, v->operands[0], false);
@@ -2058,8 +2060,7 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
         }
     }
     for (uint32_t a = indirect; a < v->operand_count; ++a) {
-        if (indirect) c_call_argument(c, signature.parameters[a - 1].type, v->operands[a]);
-        else c_consumed_argument(c, &callee, v, a);
+        c_passed_argument(c, v, indirect ? signature.parameters[a - 1].type : callee.parameter_types[a], a);
         c_text(c,", ");
     }
     if (callee.result != XR_LIR_UNIT && !owned) c_format(c,"&v%" PRIu32 ", ",normal.parameters[0]);
@@ -2079,7 +2080,7 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
         c_format(c, "        if (xrl_status == UINT8_C(0)) goto bb%" PRIu32 ";\n"
             "        goto bb%" PRIu32 ";\n    }\n",
             v->edges[0].target, v->edges[1].target);
-        c_consumed_arguments_end(c, &callee);
+        c_consumed_arguments_end(c, moved);
         return;
     }
     c_text(c, "        if (xrl_status == UINT8_C(0)) {\n");
@@ -2087,7 +2088,7 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
     c_text(c, "        }\n");
     c_edge(c, &v->edges[1], 2, source, xr_lir_edge_parameter_offset(v, 1));
     c_text(c, "    }\n");
-    c_consumed_arguments_end(c, &callee);
+    c_consumed_arguments_end(c, moved);
 }
 
 static const char *c_channel_element(XrLirType type) {
@@ -3249,7 +3250,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_CALL: {
             XrLirFunctionView callee;
             xr_lir_function_view(c->request->module, (XrLirFunction){c->request->module, v->callee}, &callee);
-            c_consumed_arguments_begin(c, &callee, v);
+            const bool moved = c_consumed_arguments_begin(c, v);
             c_text(c, "    ");
             if (v->result)
                 c_format(c, "v%" PRIu32 " = ", v->result);
@@ -3272,14 +3273,14 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                     c_text(c, ", ");
                 if (callee.extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION && a == 1)
                     c_text(c, "(const XrtStringBacking *)");
-                c_consumed_argument(c, &callee, v, a);
+                c_passed_argument(c, v, callee.parameter_types[a], a);
             }
             if (runtime) {
                 uint32_t id = c_located(&v->source) ? ++c->location_cursor : 0;
                 c_format(c, "%sUINT32_C(%" PRIu32 ")", v->operand_count ? ", " : "", id);
             }
             c_text(c, ");\n");
-            c_consumed_arguments_end(c, &callee);
+            c_consumed_arguments_end(c, moved);
             if (c_call_may_cancel(c, v)) {
                 if (callee.kind == XR_LIR_FUNCTION_DEFINITION && c_root_driver(c, c->function.id) &&
                     c_root_driver(c, v->callee)) c_root_driven(c, "    ");

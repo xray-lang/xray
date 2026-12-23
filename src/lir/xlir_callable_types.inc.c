@@ -86,8 +86,9 @@ static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallab
             (parameter.type >= XR_LIR_TYPE_COUNT && m->types[parameter.type - XR_LIR_TYPE_COUNT].shape.kind == XR_LIR_TYPE_CLASS &&
                 !xr_lir_class_callback_signature(m, type)) ||
             !xr_param_mode_is_valid(parameter.mode) ||
-            ((c_abi || parameter.mode != XR_PARAM_READ) && (xr_lir_inline_array_ordinal(m, parameter.array_element) ||
+            ((c_abi || parameter.mode == XR_PARAM_REF) && (xr_lir_inline_array_ordinal(m, parameter.array_element) ||
                 xr_lir_nullable_array_element(m, parameter.type))) ||
+            (parameter.mode == XR_PARAM_MOVE && (c_abi || !xr_lir_block_owner_type(m, parameter.type))) ||
             !lir_callable_array_shape(m, parameter.type, parameter.array_element, ordinal)) return false;
         const XrLirTypeData *carrier = xr_lir_internal_constructed_data(m, parameter.type);
         if (carrier && carrier->shape.kind == XR_LIR_TYPE_SLICE &&

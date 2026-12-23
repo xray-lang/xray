@@ -970,11 +970,6 @@ static bool lir_consumed_formal(const XrLirFunctionData *f, uint32_t id) {
         if (f->parameters[f->consumed_parameters[c]] == id) return true;
     return false;
 }
-/* The callee formal receiving operand ordinal a takes the operand's reference. */
-static bool lir_call_consumes(const XrLirModule *m, const XrLirInstructionView *v, uint32_t a) {
-    return (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) && v->callee && v->callee <= m->function_count &&
-        xr_lir_internal_consumes(&m->functions[v->callee - 1], a);
-}
 
 /* Held operations take their held owner as operand zero; hold takes it unheld. */
 static bool lir_held_operation(XrLirOp op) {
@@ -1070,7 +1065,7 @@ static bool lir_invoke_forwarded(const XrLirModule *m, const XrLirFunctionData *
         uint32_t id = v->operands[a];
         const XrLirValueData *actual = &f->values[id - 1];
         if (!xr_lir_invoke_edge_owner_type(m, actual->type) || (actual->parameter && !actual->block) ||
-            lir_call_consumes(m, v, a)) continue;
+            xr_lir_internal_call_consumes(m, f, v, a)) continue;
         bool forwarded = false;
         for (uint32_t p = 0; p < forwarded_count; ++p)
             forwarded |= v->edges[0].arguments[p] == id;
@@ -1329,10 +1324,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                 message = "typed Task formals require a direct call";
                 goto invalid;
             }
-            /* A function value has one calling convention: every formal borrows.
-             * A generator body is reached only through its Iterator. */
-            if (target->test_error_boundary || target->test_deadline_guarded ||
-                target->consumed_parameter_count || target->generator) goto invalid;
+            /* A generator body is reached only through its Iterator. */
+            if (target->test_error_boundary || target->test_deadline_guarded || target->generator) goto invalid;
         }
         if (!xr_lir_internal_callable_instruction(m, f, v) ||
             (v->op == XR_LIR_INVOKE_INDIRECT && !lir_invoke_forwarded(m, f, v))) goto invalid;
@@ -2534,7 +2527,7 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
             /* A consuming call takes one distinct block owner per consumed
              * formal; no other operand of the same call may alias it. */
             for (uint32_t a = 0; a < v->operand_count; ++a) {
-                if (!lir_call_consumes(m, v, a)) continue;
+                if (!xr_lir_internal_call_consumes(m, f, v, a)) continue;
                 uint32_t id = v->operands[a];
                 for (uint32_t o = 0; o < v->operand_count; ++o)
                     if (o != a && v->operands[o] == id)

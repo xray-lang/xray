@@ -332,10 +332,10 @@
     "source_error": ":5:17: error: interface dispatch requires positional arguments"
   },
   "interface_read_ref": {
-    "source_error": ":6:17: error: interface method requires ordinary read arguments"
+    "source_error": ":6:17: error: interface method arguments must use their declared modes"
   },
   "interface_read_move": {
-    "source_error": ":6:17: error: interface method requires ordinary read arguments"
+    "source_error": ":6:17: error: interface method arguments must use their declared modes"
   },
   "interface_member_edit": {
     "exit": 0,

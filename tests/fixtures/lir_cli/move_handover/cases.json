@@ -34,9 +34,29 @@
     "stdout": "3214\n0\n1452\n52\n",
     "stderr": ""
   },
+  "function_value": {
+    "exit": 0,
+    "stdout": "7\n16\n3\n13\n3\n13\n15\n6\n-10\n",
+    "stderr": ""
+  },
+  "function_value_releases": {
+    "exit": 0,
+    "stdout": "1\ntrue\n1\ntrue\n2\ntrue\n1\n1\ntrue\n1\ntrue\n1\ntrue\n",
+    "stderr": ""
+  },
   "generic_method": {
     "exit": 0,
     "stdout": "3\nab3\n1 2\nx2 y2\n",
+    "stderr": ""
+  },
+  "interface_releases": {
+    "exit": 0,
+    "stdout": "false\ntrue\nfalse\ntrue\ntrue\nfalse\nfalse\n2\ntrue\ntrue\n2\nfalse\n",
+    "stderr": ""
+  },
+  "interface_value": {
+    "exit": 0,
+    "stdout": "11\n18\n64\n46\n",
     "stderr": ""
   },
   "into_throwing_call": {
@@ -52,6 +72,11 @@
   "method_releases": {
     "exit": 0,
     "stdout": "false\nrelayed 1\ntrue\n1\ntrue\nrefused true\ntrue\nfalse\ngiven true\ntrue\nfalse kept false\ntrue\nfalse\ntrue\n3\ntrue\n",
+    "stderr": ""
+  },
+  "moved_callback": {
+    "exit": 0,
+    "stdout": "6\n11\n7\n-1\n8\n",
     "stderr": ""
   },
   "one_branch": {

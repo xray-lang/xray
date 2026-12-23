@@ -199,7 +199,6 @@ def compile_one(row: dict, *, root: Path, binary: Path, scratch: Path, jobs: int
 C_DIAGNOSTICS = {
     "operation has no admitted portable C implementation",
     "C value has no receiving physical projection",
-    "owned callable parameters require lifetime transport",
     "suspending callable requires scalar captures and parameters",
     "suspending call has an unsupported result or error payload",
     "task continuation parameter type",

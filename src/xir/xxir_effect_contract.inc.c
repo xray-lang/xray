@@ -439,7 +439,7 @@ static XrXirStatus effect_contract_requirement_bound(const XrXirCompileContext *
     const XrXirInterfaceMethod *method=&interface->methods[op->targets[1]];
     const XrXirTypeNode *signature=xr_xir_callable_signature(module->types,method->signature);
     if (!signature || method->receiver || parameter>signature->parameter_count ||
-        !signature->parameters || signature->parameters[parameter-1].mode ||
+        !signature->parameters || signature->parameters[parameter-1].mode==XR_PARAM_REF ||
         interface->parameter_count>65536 ||
         method->own_parameter_count>65536-interface->parameter_count) return XR_XIR_BAD_TYPE;
     uint32_t total=interface->parameter_count+method->own_parameter_count;

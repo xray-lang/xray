@@ -8,7 +8,9 @@
  */
 #include "../vm/vm_death.h"
 #include "base/xmalloc.h"
+#include "lir/xlir_array.h"
 #include "lir/xlir_builder.h"
+#include "lir/xlir_callable.h"
 #include "lir/xlir_internal.h"
 #include "lir/xlir_verify.h"
 #include "lir/xlir_map.h"
@@ -434,6 +436,81 @@ static void nullable_scalar_callback(XrLirType type, uint64_t bits, bool forward
     CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_OK);
     xr_free(accesses);
     execute(program, 1);
+}
+/* A body adopts an argument only when its callable type moves it. The same code
+ * adopting its lent argument would release what the caller still owns. */
+static void moved_array_callback(void) {
+    CArrayFixture c = {0};
+    OK(xr_lir_array_module_create(NULL, &c.module));
+    uint32_t create = 0, length = 0;
+    OK(xr_lir_array_operation(c.module, XR_LIR_I64, XR_LIR_ARRAY_OP_NEW, &create));
+    OK(xr_lir_array_operation(c.module, XR_LIR_I64, XR_LIR_ARRAY_OP_LEN, &length));
+    XrLirCallableParameter contract[] = {{.type=XR_LIR_ARRAY, .array_element=XR_LIR_I64},
+        {.type=XR_LIR_ARRAY, .array_element=XR_LIR_I64, .mode=XR_PARAM_MOVE}};
+    XrLirType arrays[] = {XR_LIR_ARRAY, XR_LIR_ARRAY}, callable = XR_LIR_TYPE_INVALID;
+    OK(xr_lir_callable_type(c.module, &(XrLirCallableType){.result=XR_LIR_I64,
+        .parameters=contract, .parameter_count=2}, &callable));
+    XrLirFunction target = {0}, root = {0};
+    XrLirBlock block = {0};
+    uint32_t consumed = 1;
+    OK(xr_lir_declare_function(c.module, &(XrLirFunctionSpec){.name="take", .name_length=4, .result=XR_LIR_I64,
+        .parameters=arrays, .parameter_count=2, .consumed_parameters=&consumed, .consumed_parameter_count=1}, &target));
+    XrLirValue lent[2] = {{0}}, count = {0}, args[3] = {{0}};
+    for (uint32_t p = 0; p < 2; ++p) {
+        OK(xr_lir_function_parameter(c.module, target, p, &lent[p]));
+        OK(xr_lir_set_array_shape(c.module, lent[p], &(XrLirArrayShape){XR_LIR_I64}));
+    }
+    OK(xr_lir_set_closure_target(c.module, target, (XrLirClosureTarget){.callable=callable}));
+    OK(xr_lir_define_function(c.module, target));
+    OK(xr_lir_add_block(c.module, target, NULL, 0, &block));
+    OK(xr_lir_set_entry(c.module, target, block));
+    XrLirInstruction drop = {.op=XR_LIR_ARRAY_DROP, .type=XR_LIR_UNIT, .operand_count=1};
+    XrLirValue owner = ca_value(&c, block, XR_LIR_PARAMETER_ADOPT, XR_LIR_ARRAY, &lent[1], 1);
+    OK(xr_lir_emit_value(c.module, block, &(XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC, .type=XR_LIR_I64,
+        .intrinsic=length, .operands=&owner, .operand_count=1}, &count));
+    drop.operands = &owner;
+    OK(xr_lir_emit_effect(c.module, block, &drop));
+    ca_return(&c, block, ca_binary(&c, block, XR_LIR_ADD, count, ca_constant(&c, block, 42)));
+    OK(xr_lir_declare_function(c.module, &(XrLirFunctionSpec){.name="root", .name_length=4,
+        .result=XR_LIR_I64}, &root));
+    OK(xr_lir_define_function(c.module, root));
+    OK(xr_lir_add_block(c.module, root, NULL, 0, &block));
+    OK(xr_lir_set_entry(c.module, root, block));
+    OK(xr_lir_emit_value(c.module, block, &(XrLirInstruction){.op=XR_LIR_FUNCTION_REF,
+        .type=callable, .callee=target}, &args[0]));
+    for (uint32_t p = 1; p < 3; ++p)
+        OK(xr_lir_emit_value(c.module, block, &(XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC, .type=XR_LIR_ARRAY,
+            .intrinsic=create}, &args[p]));
+    XrLirValue result = ca_value(&c, block, XR_LIR_CALL_INDIRECT, XR_LIR_I64, args, 3);
+    drop.operands = &args[1];
+    OK(xr_lir_emit_effect(c.module, block, &drop));
+    ca_return(&c, block, result);
+    OK(xr_lir_module_finish(c.module, NULL));
+    XrRbcProgram *program = compile(c.module, root);
+    xr_lir_module_destroy(c.module);
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    const XrtLocationOwner *locations = xr_rbc_program_locations(program);
+    const XrRbcCodeOwner *producer = xr_rbc_module_code_owner(module);
+    CHECK(producer && module->function_count == 2 && producer->value_codes[1]);
+    XrRbcModule view = *module;
+    XrRbcCodeOwner receiver = *producer;
+    XrRbcValueCode callee = *producer->value_codes[1];
+    XrRbcValueCode *codes[] = {producer->value_codes[0], &callee};
+    XrRbcValueAccess *accesses = xr_malloc(callee.access_count * sizeof(*accesses));
+    CHECK(accesses && callee.parameter_count == 2);
+    memcpy(accesses, callee.accesses, callee.access_count * sizeof(*accesses));
+    callee.accesses = accesses;
+    receiver.module = &view;
+    receiver.value_codes = codes;
+    view.code_lease.owner = &receiver;
+    CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_OK);
+    size_t adopt = 0;
+    while (adopt < callee.access_count && accesses[adopt].operation != XR_RBC_VALUE_PARAMETER_ADOPT) ++adopt;
+    CHECK(adopt < callee.access_count && accesses[adopt].source == callee.parameters[1]);
+    accesses[adopt].source = callee.parameters[0];
+    CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
+    xr_free(accesses);
+    execute(program, 42);
 }
 static void mixed_scalar_callback(XrLirType scalar, uint64_t maximum) {
     CArrayFixture c = {0};
@@ -1455,6 +1532,7 @@ int main(int argc, char **argv) {
     mixed_scalar_callback(XR_LIR_RUNE, UINT32_C(0x10ffff));
     mixed_scalar_callback(XR_LIR_F32, UINT32_C(0x7f800000));
     nullable_array_direct_boundary();
+    moved_array_callback();
     owned_zero_capture();
     supported_and_rejected_captures();
     owned_map_captures();
