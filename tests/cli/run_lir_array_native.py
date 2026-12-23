@@ -27,7 +27,7 @@ def main() -> None:
     parser.add_argument("--case", action="append", default=[], help="run only this fixture (repeatable)")
     args = parser.parse_args()
     cases = ("callable_values", "callable_contracts", "callable_frames", "callable_owned", "callable_compose", "callable_compose_weaken",
-             "capture_forms", "callable_string_binding",
+             "capture_forms", "callable_string_binding", "callable_string_pass", "callable_string_rebind", "callable_owner_rebind",
              "callable_inline_array_parameter", "callable_inline_array_result", "inline_tuple_callable_roundtrip",
              "inline_aggregate_callable_roundtrip",
              "factory_bindings", "factory_loop", "factory_transfer_temporaries",
@@ -189,8 +189,6 @@ def main() -> None:
     }
 
     lower_refusals = {
-        "reject_string_callback_rebind": b"String closure binding has an observable use",
-        "reject_string_callback_pass": b"String closure binding has an observable use",
         "reject_string_capture_write": b"String closure capture requires read-only access",
         "reject_string_capture_forward": b"String closure capture requires read-only access",
         "reject_scalar_ref_indirect_suspend": b"scalar reference callback requires a synchronous integer leaf",
@@ -202,8 +200,7 @@ def main() -> None:
         "reject_class_recursive_store": b"CLASS_SET is not supported",
         "reject_class_recursive_ref": b"FIELD_PLACE is not supported",
         "reject_class_mutable_bool_array_field": b"record field has no canonical physical carrier",
-        "reject_function_reassign": b"owned mutable function binding extent",
-        "reject_function_alias": b"FUNCTION_REF captured physical binding transport",
+        "reject_function_alias": b"function parameter type",
         "reject_function_ref": b"COPY is not supported",
         "reject_tuple_unit": b"Tuple field has no canonical inline value carrier",
         "reject_nullable_class_union": b"Nullable payload has no inline POD layout",

@@ -53,15 +53,11 @@ typedef struct XrLirClosureTarget {
     bool scoped_class_ref;
 } XrLirClosureTarget;
 
-/* FUNCTION_SCOPE_ENTER borrows an optional parent scope operand and produces
- * a local scope handle. No parent means the current function activation.
- * FUNCTION_SCOPE_LEAVE consumes that scope and optionally keeps one Fn value
- * into its parent before retirement, producing that same exact Fn type.
- * FUNCTION_BIND receives an independent owner in its first scope operand;
- * its second operand and result have the same Fn type. bits names the local
- * binding identity, ordered by declaration within that scope. Scope handles
- * cannot be parameters, results or edge data. One BIND producer declares one
- * key in that scope. Updating a captured Cell keeps that Cell's own identity. */
+/* A function value is an owner like any other managed value. A formal is the
+ * exception, because the caller keeps what it names, and so is a FUNCTION_REF
+ * into the frame of its own function. That one is used in place, unless it
+ * captures nothing but State: then it only names code. FUNCTION_WEAKEN gives
+ * what an owner names one more owner with a wider type. */
 
 /* Construction copies the complete signature and preserves output on failure.
  * Constructed dependencies must already belong to this receiving module.

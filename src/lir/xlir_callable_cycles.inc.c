@@ -6,6 +6,11 @@
  *
  * xlir_callable_cycles.inc.c - Final construction multiplicity on the CFG
  */
+static bool lir_callable_extent(size_t *bytes, size_t count, size_t stride) {
+    if (stride && count > (SIZE_MAX - *bytes) / stride) return false;
+    *bytes += count * stride;
+    return true;
+}
 typedef struct LirCallableCycleNode {
     uint32_t index, low, parent, edge;
     bool active, cyclic;
@@ -107,7 +112,7 @@ static bool lir_frame_construction_lingers(const XrLirFunctionData *f, uint32_t 
                 case XR_LIR_FUNCTION_REF:
                     if (v->bits != XR_LIR_CLOSURE_FRAME) return true;
                     break;
-                case XR_LIR_FUNCTION_WEAKEN: case XR_LIR_FUNCTION_BIND:
+                case XR_LIR_FUNCTION_WEAKEN:
                     break;
                 default: return true;
                 }
@@ -116,17 +121,4 @@ static bool lir_frame_construction_lingers(const XrLirFunctionData *f, uint32_t 
             }
         }
     return false;
-}
-static XrLirStatus lir_callable_construction_reentry(const XrLirFunctionData *f,
-    XrLirCallableValueFact *rows,const uint8_t *multiplicity) {
-    for (uint32_t v = 0; v < f->value_count; ++v) {
-        XrLirCallableValueFact *row = &rows[v + 1];
-        if (row->operation == XR_LIR_FUNCTION_REF && row->constructor_storage == XR_LIR_CLOSURE_FRAME && row->capture_count) {
-            XR_CHECK(row->block && row->block <= f->block_count, "a final constructor names its verified block");
-            if (!multiplicity) return XR_LIR_VERIFY_ERROR;
-            row->environment_may_linger = multiplicity[row->block - 1] != 0 &&
-                lir_frame_construction_lingers(f, v + 1);
-        }
-    }
-    return XR_LIR_OK;
 }

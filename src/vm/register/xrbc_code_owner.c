@@ -91,7 +91,6 @@ XR_FUNC const XrRbcCodeOwner *xr_rbc_module_code_owner_compared(const XrRbcModul
         raw->aggregate_types!=module->aggregate_types || raw->aggregate_type_count!=module->aggregate_type_count ||
         raw->callable_types!=module->callable_types || raw->callable_type_count!=module->callable_type_count ||
         raw->callable_results!=module->callable_results || raw->callable_result_count!=module->callable_result_count ||
-        raw->function_scopes!=module->function_scopes || raw->function_scope_count!=module->function_scope_count ||
         raw->function_callable_parameters!=module->function_callable_parameters ||
         raw->function_callable_parameter_count!=module->function_callable_parameter_count ||
         raw->state_spec!=module->state_spec || raw->state_entry!=module->state_entry ||

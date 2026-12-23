@@ -183,7 +183,7 @@ static XrXirStatus buffer_scoped_reference(const XrXirModule *module,const XrXir
             status=xir_receive_step(control,&progress);if (status!=XR_XIR_OK) return status;
             uint32_t value=table?body->operands[op->args[0]+p]:op->args[p];
             status=buffer_scoped_alias(body,&value,control,&progress);if (status!=XR_XIR_OK) return status;
-            if (value!=reference) continue;
+            if (value!=reference || op->op==XR_XIR_RELEASE) continue;
             if (table || p || (op->op!=XR_XIR_COPY && op->op!=XR_XIR_OWNED_RETAIN && op->op!=XR_XIR_FUNCTION_WEAKEN))
                 return XR_XIR_BAD_TYPE;
         }

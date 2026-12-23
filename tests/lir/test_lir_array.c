@@ -40,7 +40,6 @@
 #include "lir_callable_execution_cases.h"
 #include "lir_callable_factory_cases.h"
 #include "lir_callable_composition_cases.h"
-#include "lir_captured_cell_cases.h"
 #include "lir_tuple_cases.h"
 #include "lir_map_cases.h"
 #include "lir_c_cell_fixture.h"
@@ -1049,8 +1048,7 @@ static void array_c_output(const char *name, const char *path) {
     else if (!strcmp(name, "function-reference")) callable_fixture(&m, &root);
     else if (!strcmp(name, "function-frame")) callable_fixture_capture(&m, &root, true);
     else if (!strcmp(name, "function-owned")) callable_fixture_capture(&m, &root, 3);
-    else if (!strcmp(name, "function-owned-return")) callable_factory_fixture(&m, &root, false);
-    else if (!strcmp(name, "function-scoped-owned-return")) callable_factory_fixture_mode(&m, &root, false, true);
+    else if (!strcmp(name, "function-owned-return")) callable_factory_fixture(&m, &root);
     else if (!strcmp(name,"callable-weaken")) callable_direct_weak_fixture(&m,&root);
     else if (!strcmp(name,"callable-nonentry-frame") || !strcmp(name,"callable-loop-before-frame")) {
         XrLirValue reference = {0};
@@ -1075,10 +1073,8 @@ static void array_c_output(const char *name, const char *path) {
         FrameScalarCellFixture f=frame_scalar_cell_fixture(FRAME_SCALAR_CELL_VALID);
         m=f.module;root=f.root;OK(xr_lir_module_finish(m,NULL));
     }
-    else if (!strcmp(name,"cell-i64-frame")) callable_cell_c_fixture(&m,&root,false,false);
-    else if (!strcmp(name,"cell-i64-owned")) callable_cell_c_fixture(&m,&root,false,true);
-    else if (!strcmp(name,"cell-map-frame")) callable_cell_c_fixture(&m,&root,true,false);
-    else if (!strcmp(name,"cell-map-owned")) callable_cell_c_fixture(&m,&root,true,true);
+    else if (!strcmp(name,"cell-i64-owned")) callable_cell_c_fixture(&m,&root,false);
+    else if (!strcmp(name,"cell-map-owned")) callable_cell_c_fixture(&m,&root,true);
     else if (!strcmp(name,"tuple-frame-capture")) tuple_frame_c_fixture(&m,&root);
     else if (!strncmp(name,"map-literal-",12)) {
         unsigned mode = !strcmp(name,"map-literal-spread") ? 1u : !strcmp(name,"map-literal-empty") ? 2u :
@@ -1487,13 +1483,12 @@ int main(int argc, char **argv) {
     byte_record_words();
     array_c_output("tuple-frame-capture",NULL);
     callable_owned_factory_cases();
-    captured_cell_frame_extent();
-    for (unsigned shape = 0; shape < 4; ++shape) {
+    for (unsigned map = 0; map < 2; ++map) {
         XrLirModule *cell_module = NULL; XrLirFunction cell_root = {0};
-        callable_cell_c_fixture(&cell_module,&cell_root,(shape & 1) != 0,(shape & 2) != 0);
-        callable_c_supported(cell_module,cell_root,(shape & 2) != 0); xr_lir_module_destroy(cell_module);
+        callable_cell_c_fixture(&cell_module,&cell_root,map != 0);
+        callable_rbc_i64(cell_module,cell_root,42);
+        callable_c_supported(cell_module,cell_root,true); xr_lir_module_destroy(cell_module);
     }
-    callable_owned_edge_binding();
     view_receiving_owners();
     view_reject_exclusive_owner_access();
     callable_backend_frontier();

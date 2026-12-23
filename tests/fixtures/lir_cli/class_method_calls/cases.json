@@ -51,7 +51,9 @@
     "stderr": ""
   },
   "match_callback_return": {
-    "lowering_error": ":3:4: owned function lexical extent is unresolved is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "42\n",
+    "stderr": ""
   },
   "match_callback_field": {
     "exit": 0,

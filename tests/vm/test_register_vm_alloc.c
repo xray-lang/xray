@@ -644,18 +644,17 @@ static void parallel_capture_fields(void) {
     XrRbcModule module = {.functions=&entry,.function_count=1,.borrowed_value_image=&image};
     XrRbcCallableEntry fn = {.environment_type=2};
     RbcFunctionCall call = {.binding={.owner=owner},.entry=&fn,.captures=bytes};
-    XrtModuleState *state = NULL;
     uint64_t out = 73;
-    XR_CHECK(rbc_parallel_arguments(&module, NULL, &call, &out, &state) == XRT_MANAGED_OK && out == 1,
+    XR_CHECK(rbc_parallel_arguments(&module, &call, &out) == XRT_MANAGED_OK && out == 1,
         "the environment supplies the captured Bool");
     out = 73;
     field.offset = 1;
-    XR_CHECK(rbc_parallel_arguments(&module, NULL, &call, &out, &state) == XRT_MANAGED_ARGUMENT && out == 73,
+    XR_CHECK(rbc_parallel_arguments(&module, &call, &out) == XRT_MANAGED_ARGUMENT && out == 73,
         "invalid Bool rejected without publishing a result");
     field.offset = 0;
     types[0].kind = XRT_VALUE_UNIT;
     XR_CHECK(rbc_state_scalar_load(XRT_VALUE_UNIT, bytes, &out) && out == 73, "Unit has no register");
-    XR_CHECK(rbc_parallel_arguments(&module, NULL, &call, &out, &state) == XRT_MANAGED_ARGUMENT && out == 73,
+    XR_CHECK(rbc_parallel_arguments(&module, &call, &out) == XRT_MANAGED_ARGUMENT && out == 73,
         "Unit cannot provide a scalar capture");
     xrt_managed_drop(owner);
     XrtBillingStats after = xrt_billing_owner_stats(billing);

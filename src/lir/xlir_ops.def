@@ -72,9 +72,6 @@ XR_LIR_OP(NULLABLE_UNWRAP, "nullable_unwrap", 1)
 XR_LIR_OP(FUNCTION_REF, "function_ref", -1)
 XR_LIR_OP(CALL_INDIRECT, "call_indirect", -1)
 /* Scope handles borrow one actual synchronous lexical or temporary owner. */
-XR_LIR_OP(FUNCTION_SCOPE_ENTER, "function_scope_enter", -1)
-XR_LIR_OP(FUNCTION_SCOPE_LEAVE, "function_scope_leave", -1)
-XR_LIR_OP(FUNCTION_BIND, "function_bind", 2)
 XR_LIR_OP(STATE_GROUP_INITIALIZE, "state_group_initialize", -1)
 XR_LIR_OP(FUNCTION_WEAKEN, "function_weaken", 1)
 /* bits names a local Slice resource target, not a readable SSA operand. */

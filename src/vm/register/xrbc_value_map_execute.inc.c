@@ -420,7 +420,7 @@ static XrtManagedStatus rbc_map_read(const XrRbcModule *module, XrRbcStack *stac
         map = (const XrtMapBacking *)rbc_map_borrow_local_slot(locations, access->source - 1);
     } else {
         const RbcMapParameter *parameter = access->window != UINT32_MAX ?
-            &activation->parameter_storage[access->window].map : NULL;
+            &activation->map_parameters[access->window] : NULL;
         if (parameter && parameter->address) {
             memcpy(&map, parameter->address, sizeof(map));
         } else {

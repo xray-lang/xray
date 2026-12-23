@@ -26,7 +26,6 @@
 #include "xlir_range.h"
 #include "xlir_map.h"
 #include "xlir_ownership.h"
-#include "xlir_callable_facts.h"
 #include "xlir_slice_facts.h"
 
 enum { XR_LIR_ARRAY_VALUE_FAMILIES = 5, XR_LIR_ARRAY_TASK_FAMILIES = 3,
@@ -128,7 +127,6 @@ typedef struct XrLirFunctionData {
     uint32_t block_count, block_capacity;
     XrLirValueData *values;
     uint32_t value_count, value_capacity;
-    uint32_t scope_count;
     uint8_t *block_multiplicity; /* Owned only after complete immutable admission. */
     uint32_t *block_cleanup_rank; /* Borrowed aligned tail of block_multiplicity. */
     uint32_t block_multiplicity_count;
@@ -220,7 +218,6 @@ struct XrLirModule {
     uint32_t state_entry;
     uint32_t startup_entry, startup_module_count;
     bool state_layout_set;
-    XrLirCallableFacts *callable_facts;
     XrLirSliceFacts *slice_facts;
 };
 
@@ -490,7 +487,8 @@ XR_FUNC bool xr_lir_internal_callable_parameters_valid(const XrLirModule *, cons
     const XrLirFunctionCallableParameter *, uint32_t, bool);
 XR_FUNC bool xr_lir_internal_callable_instruction(const XrLirModule *,
     const XrLirFunctionData *, const XrLirInstructionView *);
-XR_FUNC bool xr_lir_internal_callable_persistent(const XrLirModule *, const XrLirFunctionData *, uint32_t);
+/* A value that its function reads without owning it. */
+XR_FUNC bool xr_lir_internal_unowned_value(const XrLirFunctionData *, uint32_t);
 /* The constructor receives facts from the same scope-verification pass. This
  * is not an alternate admission path or a caller-selectable trust flag. */
 XR_FUNC XrLirStatus xr_lir_internal_finish_verify(XrLirModule *, XrLirDiagnostic *);
@@ -803,6 +801,7 @@ static inline bool xr_lir_record_rune_enum(const XrLirModule *m, XrLirType type)
 static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType type) {
     XrLirTypeView shape = {0};
     if (type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_ATOMIC_I64 ||
+        xr_lir_function_owner_type(m, type) || xr_lir_cell_value_type(m, type, NULL) ||
         xr_lir_json_scalar_type(m, type) || xr_lir_map_value_type(m, type) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)) ||
         xr_lir_invoke_owned_sum_type(m, type) || xr_lir_internal_task_result(m, type) ||

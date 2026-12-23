@@ -203,14 +203,6 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
                 c_managed_leave(c, "XRT_MANAGED_ARGUMENT", source);
             }
             if (v->op == XR_LIR_SUM_TAKE) { c_sum_take(c, v, variant); return; }
-            if (callable) {
-                c_values_replace_begin(c, v->result, source);
-                c_text(c, "&(");
-                c_value(c, v->operands[0]);
-                c_format(c, ".payload.variant%zu.f%" PRIu64 ")", variant, at);
-                c_values_replace_end(c, source);
-                return;
-            }
             c_format(c, "    v%" PRIu32 " = ", v->result);
             c_value(c, v->operands[0]);
             c_format(c, ".payload.variant%zu.f%" PRIu64 ";\n", variant, at);
@@ -251,17 +243,6 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
     }
     if (!wrote) c_text(c, "0");
     c_text(c, "};\n");
-    XrLirCallableType signature;
-    if (variant.field_count == 1 &&
-        xr_lir_callable_type_view(c->request->module, c_value_type(c, v->operands[0]), &signature) == XR_LIR_OK) {
-        c_format(c, "      XrtManagedHeader *lease = input.payload.variant%" PRIu64 ".f%u.owner;\n",
-            v->bits, (unsigned)variant.field_begin);
-        /* A verified callback has an owner. Retain it before the tag becomes
-         * visible. This variant has no other fields to roll back. */
-        if (c_value_paranoid()) c_text(c, "      if (!lease) abort();\n");
-        c_text(c, "      if (!xrt_managed_retain(lease))");
-        c_managed_leave(c, "XRT_MANAGED_REFCOUNT", source);
-    }
     c_sum_publish(c, v);
 }
 

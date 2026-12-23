@@ -94,7 +94,7 @@ static void callable_raw_receiving(const XrRbcProgram *program) {
     CallableRawFixture raw=callable_raw_fixture(program);
     CHECK(raw.original->function_count==3 && raw.original->callable_type_count==1);
     callable_raw_positive(&raw,program);
-    for (unsigned scenario=0;scenario<16;++scenario) {
+    for (unsigned scenario=0;scenario<14;++scenario) {
         callable_raw_reset(&raw);
         uint32_t reference=callable_raw_constructor(&raw);
         XrRbcValueAccess *constructor=&raw.accesses[reference];
@@ -112,16 +112,14 @@ static void callable_raw_receiving(const XrRbcProgram *program) {
                 }
             CHECK(replaced);
         }
-        if (scenario==6) raw.values[constructor->result].transport=XR_LIR_CALLABLE_TRANSPORT_OWNED;
+        if (scenario==6) raw.values[constructor->result].owner_count=1;
         if (scenario==7) raw.values[constructor->result].offset=raw.homes.frame.payload_size;
         if (scenario==8) raw.bytes[raw.values[constructor->result].first_bytes].size=sizeof(uint64_t);
         if (scenario==9) raw.values[constructor->result].first_owner=0;
         if (scenario==10) raw.values[constructor->result].borrow_source=constructor->result;
-        if (scenario==11) raw.events[constructor->other-1].callable_materialize=true;
-        if (scenario==12) raw.events[constructor->other-1].transfer_mode=XR_LIR_OWNERSHIP_TRANSFER_BORROW;
-        if (scenario==13) raw.entries[constructor->index].kind=XR_RBC_CALLABLE_ENTRY_ASSERT_CONDITION;
-        if (scenario==14) raw.entries[constructor->index].physical_function=UINT32_MAX;
-        if (scenario==15) constructor->operation=XR_RBC_VALUE_ASSERT_CONDITION;
+        if (scenario==11) raw.entries[constructor->index].kind=XR_RBC_CALLABLE_ENTRY_ASSERT_CONDITION;
+        if (scenario==12) raw.entries[constructor->index].physical_function=UINT32_MAX;
+        if (scenario==13) constructor->operation=XR_RBC_VALUE_ASSERT_CONDITION;
         XrRbcExecution *execution=NULL;
         CHECK(xr_rbc_module_prepare(&raw.module,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID);
         CHECK(!execution);

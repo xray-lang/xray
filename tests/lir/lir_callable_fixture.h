@@ -72,6 +72,10 @@ static void callable_fixture_capture(XrLirModule **output, XrLirFunction *root, 
         .operands=actuals, .operand_count=2};
     XrLirValue result = {0};
     OK(xr_lir_emit_value(c.module, block, &call, &result));
+    XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT, .operands=&callback, .operand_count=1};
+    if (capture >= 3) OK(xr_lir_emit_effect(c.module, block, &drop));
+    drop.operands = &captured;
+    if (capture == 4) OK(xr_lir_emit_effect(c.module, block, &drop));
     ca_return(&c, block, result);
     OK(xr_lir_module_finish(c.module, NULL));
     *output = c.module;

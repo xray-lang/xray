@@ -1249,10 +1249,28 @@ XR_FUNC bool xr_lir_task_owner_argument(const XrLirModule *m, XrLirType type) {
         xr_lir_map_value_type(m, type) || xr_lir_task_atomic_argument(type) || xr_lir_task_class_argument(m, type);
 }
 
+/* A function value owns its environment and a Cell value owns its payload. A C
+ * function pointer owns nothing. */
+XR_FUNC bool xr_lir_function_owner_type(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
+    return data && data->shape.kind == XR_LIR_TYPE_CALLABLE && !(data->callable.flags & XR_LIR_CALLABLE_C_ABI);
+}
+
 XR_FUNC bool xr_lir_block_owner_type(const XrLirModule *m, XrLirType type) {
-    return xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ||
+    return xr_lir_function_owner_type(m, type) || xr_lir_cell_value_type(m, type, NULL) || xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ||
         xr_lir_iterator_handle(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_value_type(m, type) ||
         type == XR_LIR_SET_I64 || xr_lir_boxed_type(m, type);
+}
+
+/* What an environment can keep: a scalar word, one counted reference, a
+ * function value or a JSON value. */
+XR_FUNC bool xr_lir_environment_type(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
+    return type == XR_LIR_I1 || type == XR_LIR_I64 || type == XR_LIR_U8 || type == XR_LIR_U64 || type == XR_LIR_F64 ||
+        type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_SET_I64 || xr_lir_map_value_type(m, type) ||
+        xr_lir_channel_endpoint(type) || xr_lir_atomic_handle(type) || xr_lir_function_owner_type(m, type) ||
+        xr_lir_cell_value_type(m, type, NULL) || xr_lir_json_scalar_type(m, type) ||
+        (data && data->shape.kind == XR_LIR_TYPE_CLASS && !data->class_payload_only);
 }
 
 XR_FUNC bool xr_lir_internal_throwing_callable_abi(const XrLirModule *m,

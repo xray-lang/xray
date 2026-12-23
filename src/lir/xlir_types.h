@@ -212,6 +212,8 @@ static inline bool xr_lir_string_receive_layout(const XrLirModule *module, XrLir
  * in the function as possibly live across the split. Cells and references
  * keep their own lifetime rules and are not included. */
 XR_FUNC bool xr_lir_block_owner_type(const XrLirModule *, XrLirType);
+XR_FUNC bool xr_lir_function_owner_type(const XrLirModule *, XrLirType);
+XR_FUNC bool xr_lir_environment_type(const XrLirModule *, XrLirType);
 /* Selects the common inline plan for named and positional aggregate values,
  * including Nullable over an inline aggregate. It does not imply ownership. */
 XR_FUNC bool xr_lir_inline_aggregate_type(const XrLirModule *, XrLirType);

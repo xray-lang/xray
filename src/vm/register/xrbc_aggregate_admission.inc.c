@@ -165,12 +165,12 @@ static bool rbc_aggregate_metadata_valid(const XrRbcModule *module, const XrRbcF
                 if (!rbc_aggregate_bits_location(f, f->aggregate_operands[access.first + p])) return false;
             continue;
         }
-        if (access.operation >= XR_RBC_FUNCTION_REFERENCE && access.operation <= XR_RBC_CAPTURED_CELL_BIND) {
+        if (access.operation >= XR_RBC_FUNCTION_REFERENCE && access.operation <= XR_RBC_FUNCTION_RETURN) {
             if (!rbc_callable_access_valid(module, f, access)) return false;
             continue;
         }
         /* Owning String results and boxed values require the common typed
-         * owner homes; pure code tokens retain their separate scope checks. */
+         * owner homes. */
         if (access.operation == XR_RBC_STRING_LIBRARY || access.operation == XR_RBC_AGGREGATE_DISPLAY) return false;
         if (xr_rbc_nullable_operation(access.operation)) {
             if (!rbc_nullable_access_valid(module, f, access)) return false;

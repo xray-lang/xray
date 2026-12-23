@@ -197,8 +197,9 @@ XR_UNUSED static bool module_function_valid(const XrtValuePlanSpec *spec, const 
     XrtFunction function;
     memcpy(&function, value, sizeof(function));
     if (!function.entry) return false;
-    /* A C function is its entry alone and owns no environment. */
-    if (!function.owner) return spec->signature.flags & XRT_VALUE_C_ABI;
+    /* A function without captures has no environment of its own. One that
+     * reads module state names that state, which outlives its slots. */
+    if (!function.owner) return !(spec->signature.flags & XRT_VALUE_C_ABI) || !function.environment;
     XrtEnvironmentBorrow environment = {0};
     if (xrt_environment_borrow_owned(function.owner, &environment) != XRT_MANAGED_OK) return false;
     XrtValuePlanSpec shape, signature;

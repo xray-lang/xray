@@ -39,10 +39,6 @@ add_executable(test_lir_callable_bytecode test_lir_callable_bytecode.c)
 target_link_libraries(test_lir_callable_bytecode PRIVATE xray_lir_bytecode)
 add_test(NAME lir_callable_bytecode COMMAND test_lir_callable_bytecode)
 set_tests_properties(lir_callable_bytecode PROPERTIES LABELS "unit;lir;vm" TIMEOUT 30)
-add_executable(test_lir_callable_facts test_lir_callable_facts.c)
-target_link_libraries(test_lir_callable_facts PRIVATE xray_lir_value_layout)
-add_test(NAME lir_callable_facts COMMAND test_lir_callable_facts)
-set_tests_properties(lir_callable_facts PROPERTIES LABELS "unit;lir;ownership" TIMEOUT 30)
 add_executable(test_lir_inline test_lir_inline.c)
 target_link_libraries(test_lir_inline PRIVATE xray_lir_c xray_lir_bytecode)
 add_dependencies(test_lir_inline xray_native_runtime)
@@ -118,7 +114,7 @@ if(TARGET xray_stdlib_scalar_export AND XRAY_STDLIB_CHECKED_INTERFACE_C)
     endif()
     add_dependencies(test_lir_c test_lir_math_archive)
 endif()
-foreach(target test_lir_assertion test_lir_binding_homes test_lir_callable_bytecode test_lir_callable_facts test_lir_carriers test_lir_inline test_lir_inline_faults test_lir_sccp test_lir_sccp_faults test_lir_rebuild test_lir_rebuild_faults test_lir_owner_elide lir_c_run lir_pipeline_eval test_lir_c test_lir_c_faults test_lir_core test_lir_source_input test_lir_lower test_lir_lower_allocations test_lir_lower_allocations_l3
+foreach(target test_lir_assertion test_lir_binding_homes test_lir_callable_bytecode test_lir_carriers test_lir_inline test_lir_inline_faults test_lir_sccp test_lir_sccp_faults test_lir_rebuild test_lir_rebuild_faults test_lir_owner_elide lir_c_run lir_pipeline_eval test_lir_c test_lir_c_faults test_lir_core test_lir_source_input test_lir_lower test_lir_lower_allocations test_lir_lower_allocations_l3
         ${lir_math_archive_driver}
         test_lir_allocations test_lir_allocations_l3 test_lir_block_facts_faults test_lir_print test_lir_print_allocations test_lir_state test_lir_state_projection test_lir_value_layout test_lir_value_image test_lir_array test_lir_array_faults test_lir_array_hold test_lir_array_hold_source test_lir_consumed
         test_lir_ownership test_lir_ownership_faults test_lir_c_value_types test_lir_c_value_transfers lir_host_stat_control lir_host_remove_control lir_test_suite_vm test_lir_test_deadline lir_catalog_root_driver test_lir_net_tls_checked)
@@ -734,7 +730,7 @@ foreach(program IN ITEMS record-scalar-widths value-ref-parameters value-ref-own
 endforeach()
 set(lir_refuse_throws "INVOKE is not supported")
 set(lir_refuse_suspends "by-value ref parameter of a function that may be cancelled")
-set(lir_refuse_capture "FUNCTION_REF captured physical binding transport")
+set(lir_refuse_capture "captured binding without a reference carrier")
 foreach(reason IN ITEMS throws suspends capture)
     set(program value-ref-${reason}-reject)
     add_test(NAME lir_value_ref_${reason}_reject COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"

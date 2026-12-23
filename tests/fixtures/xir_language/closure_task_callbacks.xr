@@ -1,0 +1,54 @@
+// A task keeps the callback it was given, and so does the scope around it.
+import time
+
+fn call(cb: escaping sendable fn() -> i64) { print(cb()) }
+fn pass(cb: escaping sendable fn() -> i64) {
+    scope { go call(cb) }
+    scope { go call(cb) }
+    print(cb())
+}
+fn group(value: i64) {
+    const cb: sendable fn() -> i64 = fn() -> i64 { return value }
+    scope { go call(cb) }
+    pass(fn() -> i64 { return value + 2 })
+}
+group(4)
+
+final class Gate {
+    private const _busy: Atomic<bool>
+    private const _name: string
+    init(busy: Atomic<bool>, name: string) {
+        this._busy = busy
+        this._name = name
+    }
+    run() -> i64 {
+        defer { this._busy.store(false, Ordering.Release) }
+        print(this._name)
+        Task.checkpoint()
+        print(this._name)
+        return 42
+    }
+}
+fn worker(busy: Atomic<bool>, name: string) -> i64 {
+    const gate = Gate(busy, name)
+    return gate.run()
+}
+
+fn main() {
+    const busy: Atomic<bool> = Atomic(true)
+    var task = go worker(busy, "gate")
+    print(task.awaitResult().ordinal)
+    print(busy.load(Ordering.Acquire))
+}
+main()
+
+fn resumed() {
+    var greeting = "hi"
+    const say = () => greeting + "!"
+    print(say())
+    greeting = "yo"
+    time.sleep(1)
+    const kept = "after " + greeting
+    print(kept)
+}
+resumed()

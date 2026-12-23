@@ -27,59 +27,33 @@ XR_FUNC bool xr_lir_callable_accepts(const XrLirModule *module, XrLirType expect
         xr_lir_callable_type_view(module, actual, &b) == XR_LIR_OK && lir_callable_result_matches(&a, &b);
 }
 
-static bool lir_callable_parameter_persistent(const XrLirFunctionData *f, uint32_t parameter,
-    uint32_t *ordered) {
-    if (parameter < f->closure.capture_count) return true;
+/* Whether the callee may keep the function value that it gets here. */
+static bool lir_callable_parameter_escapes(const XrLirFunctionData *f, uint32_t parameter) {
     uint32_t first = 0, count = f->callable_parameter_count;
-    if (ordered) {
-        first = *ordered;
-        while (first < count && f->callable_parameters[first].parameter < parameter) ++first;
-        *ordered = first;
-    } else
-        while (count) {
-            uint32_t middle = first + count / 2;
-            if (f->callable_parameters[middle].parameter < parameter) {
-                count -= middle - first + 1;
-                first = middle + 1;
-            } else count = middle - first;
-        }
+    while (count) {
+        uint32_t middle = first + count / 2;
+        if (f->callable_parameters[middle].parameter < parameter) {
+            count -= middle - first + 1;
+            first = middle + 1;
+        } else count = middle - first;
+    }
     return first < f->callable_parameter_count &&
         f->callable_parameters[first].parameter == parameter && f->callable_parameters[first].contract.escaping;
 }
 
-/* One seed rule serves validation and the constructor's memoized snapshot.
- * parameter is one-based, zero requests discovery, UINT64_MAX excludes a formal.
- * An alias returns false plus next; a terminal seed returns next=0. */
-static bool lir_callable_persistence_seed(const XrLirFunctionData *f, uint32_t value,
-    uint64_t parameter, uint32_t *next) {
-    *next = 0;
-    const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, value);
-    if (!definition) {
-        if (!parameter)
-            for (uint32_t p = 0; p < f->parameter_count; ++p)
-                if (f->parameters[p] == value) { parameter = p + 1; break; }
-        return parameter && parameter != UINT64_MAX && parameter <= f->parameter_count &&
-            lir_callable_parameter_persistent(f, (uint32_t)(parameter - 1), NULL);
-    }
-    if (definition->op == XR_LIR_FUNCTION_REF)
-        return definition->bits == XR_LIR_CLOSURE_OWNED || !definition->operand_count;
-    if (definition->op == XR_LIR_CALL || definition->op == XR_LIR_CALL_INDIRECT ||
-        definition->op == XR_LIR_STATE_READ || definition->op == XR_LIR_SUM_GET) return true;
-    if (definition->op == XR_LIR_FUNCTION_WEAKEN) *next = definition->operands[0];
-    else if ((definition->op == XR_LIR_FUNCTION_BIND || definition->op == XR_LIR_FUNCTION_SCOPE_LEAVE) &&
-             definition->operand_count == 2) *next = definition->operands[1];
-    return false;
+/* The result has the environment of the operand. */
+static bool lir_callable_alias(XrLirOp op) {
+    return op == XR_LIR_FUNCTION_WEAKEN || op == XR_LIR_VALUE_RETAIN;
 }
 
-/* Unresolved block arguments keep the existing closed escaping boundary. */
-XR_FUNC bool xr_lir_internal_callable_persistent(const XrLirModule *m,
-    const XrLirFunctionData *f, uint32_t value) {
-    (void)m;
-    for (uint32_t steps = 0; value && value <= f->value_count && steps < f->value_count; ++steps) {
-        uint32_t next = 0;
-        bool persistent = lir_callable_persistence_seed(f, value, 0, &next);
-        if (!next) return persistent;
-        value = next;
+XR_FUNC bool xr_lir_internal_unowned_value(const XrLirFunctionData *f, uint32_t value) {
+    for (uint32_t steps = 0; steps <= f->value_count; ++steps) {
+        const XrLirValueData *row = &f->values[value - 1];
+        if (row->parameter) return !row->block;
+        const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, value);
+        if (definition->op == XR_LIR_FUNCTION_REF) return definition->bits == XR_LIR_CLOSURE_FRAME;
+        if (definition->op != XR_LIR_FUNCTION_WEAKEN) return false;
+        value = definition->operands[0];
     }
     return false;
 }
@@ -104,11 +78,10 @@ XR_FUNC bool xr_lir_internal_callable_instruction(const XrLirModule *m,
             if (actual->type != target->parameter_types[p] ||
                 (xr_lir_internal_array_type(actual->type) &&
                     actual->array_element != target->values[p].array_element)) return false;
-            if (xr_lir_json_scalar_type(m, actual->type) && v->bits != XR_LIR_CLOSURE_OWNED) return false;
-            XrLirCallableType captured;
-            if (xr_lir_callable_type_view(m, actual->type, &captured) == XR_LIR_OK &&
-                (v->bits != XR_LIR_CLOSURE_OWNED || !xr_lir_internal_callable_persistent(m, f, v->operands[p])))
-                return false;
+            /* A frame environment keeps bytes only. What it borrows belongs to
+             * a caller, or to another value that never leaves this frame. */
+            if (v->bits == XR_LIR_CLOSURE_FRAME && xr_lir_block_owner_type(m, actual->type) &&
+                !xr_lir_internal_unowned_value(f, v->operands[p])) return false;
         }
         return !closure.state_capture ||
             (v->bits == XR_LIR_CLOSURE_FRAME &&
@@ -129,8 +102,6 @@ XR_FUNC bool xr_lir_internal_callable_instruction(const XrLirModule *m,
                     !xr_lir_callable_accepts(m, signature.parameters[p].type, argument->type)) ||
                 (xr_lir_internal_array_type(argument->type) &&
                     argument->array_element != signature.parameters[p].array_element)) return false;
-            if (signature.parameters[p].escaping &&
-                !xr_lir_internal_callable_persistent(m, f, v->operands[p + 1])) return false;
         }
     }
     return true;

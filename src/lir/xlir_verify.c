@@ -109,7 +109,7 @@ XR_FUNC bool xr_lir_typed_timeout_shape(const XrLirModule *m, const XrLirFunctio
 
 static const char *const lir_type_names[] = {"invalid", "unit", "i1",  "i8",  "i16", "i32", "i64",
                                              "u8", "u16", "u32", "u64", "f32", "f64", "ptr", "i64_cell",
-                                             "string", "string_cell", "state", "state_ref", "array", "array_cell", "array_ref", "view_frame", "view_cell", "slice_i64", "string_ref", "function_scope",
+                                             "string", "string_cell", "state", "state_ref", "array", "array_cell", "array_ref", "view_frame", "view_cell", "slice_i64", "string_ref",
                                              "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64", "sender_i64", "receiver_i64", "task_unit", "task_group", "sender_string", "receiver_string", "atomic_i64", "atomic_bool", "task_string", "atomic_f64", "panic_info", "erased_error", "task_array_i64", "iterator_i64", "json_container", "map_json_cell", "rune", "map_string_bool", "map_string_f64", "iterator_rune"};
 static const char *const lir_op_names[] = {
     "invalid",
@@ -445,7 +445,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 (xr_lir_fieldless_error(m, v->type, NULL) ? !v->bits :
                     v->bits <= UINT32_MAX && xr_lir_error_literal_matches(m, v->type, (uint32_t)v->bits));
         case XR_LIR_VALUE_RETAIN:
-            return v->type == a && (xr_lir_failure_snapshot(a) || xr_lir_iterator_handle(a) || xr_lir_atomic_handle(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
+            return v->type == a && (xr_lir_failure_snapshot(a) || xr_lir_iterator_handle(a) || xr_lir_atomic_handle(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) ||
+                xr_lir_cell_value_type(m, a, NULL) || xr_lir_function_owner_type(m, a));
         case XR_LIR_TASK_LOCAL_LOOKUP: return a==v->type && xr_lir_class_payload(m,a,NULL);
         case XR_LIR_TASK_LOCAL_PUSH: return a==b && v->type==XR_LIR_UNIT && xr_lir_class_payload(m,a,NULL);
         case XR_LIR_TASK_LOCAL_POP: return v->type==XR_LIR_UNIT;
@@ -469,7 +470,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return xr_lir_block_owner_type(m, v->type) && (v->type == XR_LIR_ARRAY ? v->bits <= UINT32_MAX &&
                 xr_lir_internal_array_element(m, (XrLirType)v->bits) : !v->bits);
         case XR_LIR_VALUE_DROP:
-            return v->type == XR_LIR_UNIT && (xr_lir_failure_snapshot(a) || xr_lir_iterator_handle(a) || xr_lir_atomic_handle(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
+            return v->type == XR_LIR_UNIT && (xr_lir_failure_snapshot(a) || xr_lir_iterator_handle(a) || xr_lir_atomic_handle(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) ||
+                xr_lir_cell_value_type(m, a, NULL) || xr_lir_function_owner_type(m, a));
         case XR_LIR_PROTECTED_I64_CALL:
             return !v->callee && !v->bits && !v->edge_count &&
                 v->source.path && v->source.line && v->source.column && lir_protected_i64_callback(m, a, v->type) &&
@@ -544,21 +546,6 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return (xr_lir_writable_class_array_element_supported(element) || xr_lir_class_replaceable_inline_element(m, element)) &&
                 b == XR_LIR_ARRAY && input->array_element == element;
         }
-        case XR_LIR_FUNCTION_SCOPE_ENTER:
-            return v->type == XR_LIR_FUNCTION_SCOPE && v->operand_count <= 1 &&
-                (!v->operand_count || a == XR_LIR_FUNCTION_SCOPE);
-        case XR_LIR_FUNCTION_SCOPE_LEAVE: {
-            XrLirCallableType signature;
-            return a == XR_LIR_FUNCTION_SCOPE && (v->operand_count == 1 ? v->type == XR_LIR_UNIT :
-                v->operand_count == 2 && v->type == b && (xr_lir_callable_type_view(m, b, &signature) == XR_LIR_OK ||
-                    xr_lir_cell_value_type(m,b,NULL)));
-        }
-        case XR_LIR_FUNCTION_BIND: {
-            XrLirCallableType signature;
-            return a == XR_LIR_FUNCTION_SCOPE && v->type == b && v->bits < UINT32_MAX &&
-                (xr_lir_callable_type_view(m, b, &signature) == XR_LIR_OK ||
-                    xr_lir_cell_value_type(m,b,NULL));
-        }
         case XR_LIR_FIXED_ARRAY_NEW: {
             XrLirTypeView shape;
             if (xr_lir_type_view(m, v->type, &shape) != XR_LIR_OK ||
@@ -594,7 +581,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 XrLirRecordField field = fields[variant->field_begin + n];
                 XrLirCallableType signature;
                 if (field.type >= XR_LIR_TYPE_COUNT && xr_lir_callable_type_view(m, field.type, &signature) == XR_LIR_OK &&
-                    (variant->field_count != 1 || !xr_lir_internal_callable_persistent(m, f, v->operands[n])))
+                    variant->field_count != 1)
                     return false;
                 if (field.type == XR_LIR_JSON_CONTAINER) {
                     if (!xr_lir_json_scalar_type(m, v->type)) return false;
@@ -1063,8 +1050,7 @@ static bool lir_invoke_forwarded(const XrLirModule *m, const XrLirFunctionData *
             (size_t)forwarded_count * sizeof(*v->edges[0].arguments)))) return false;
     for (uint32_t a = 0; a < v->operand_count; ++a) {
         uint32_t id = v->operands[a];
-        const XrLirValueData *actual = &f->values[id - 1];
-        if (!xr_lir_invoke_edge_owner_type(m, actual->type) || (actual->parameter && !actual->block) ||
+        if (!xr_lir_invoke_edge_owner_type(m, f->values[id - 1].type) || xr_lir_internal_unowned_value(f, id) ||
             xr_lir_internal_call_consumes(m, f, v, a)) continue;
         bool forwarded = false;
         for (uint32_t p = 0; p < forwarded_count; ++p)
@@ -1074,8 +1060,8 @@ static bool lir_invoke_forwarded(const XrLirModule *m, const XrLirFunctionData *
     for (uint32_t p=0; p<forwarded_count; ++p) {
         uint32_t forwarded = v->edges[0].arguments[p];
         if (!forwarded || forwarded > f->value_count) return false;
-        const XrLirValueData *owner = &f->values[forwarded - 1];
-        if (!xr_lir_invoke_forward_owner_type(m, v->op, owner->type) || (owner->parameter && !owner->block))
+        if (!xr_lir_invoke_forward_owner_type(m, v->op, f->values[forwarded - 1].type) ||
+            xr_lir_internal_unowned_value(f, forwarded))
             return false;
     }
     return true;
@@ -1123,7 +1109,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_MODULE_READY && v->op != XR_LIR_STATE_CONSTRUCT &&
         v->op != XR_LIR_STATE_INITIALIZE && v->op != XR_LIR_STATE_REFERENCE &&
         v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_SCOPE_BEGIN &&
-        v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_FUNCTION_BIND &&
+        v->op != XR_LIR_FUNCTION_REF &&
         v->op != XR_LIR_RECORD_FIELD && v->op != XR_LIR_CLASS_FIELD &&
         v->op != XR_LIR_CLASS_IS && v->op != XR_LIR_RUNE_IS && v->op != XR_LIR_OWNER_EMPTY &&
         v->op != XR_LIR_CELL_TAKE &&
@@ -1489,36 +1475,11 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             if (actual->type == XR_LIR_I64) continue;
             if (!mixed_parameters || xr_lir_channel_byte_array_endpoint(actual->type)) goto invalid;
             if (xr_lir_task_callable_argument(m, actual->type)) {
-                uint32_t value = v->operands[a + prefix];
-                const XrLirInstructionView *origin = xr_lir_internal_value_definition(f, value);
-                while (origin) {
-                    uint32_t source;
-                    if (origin->op == XR_LIR_FUNCTION_WEAKEN && origin->operand_count == 1)
-                        source = origin->operands[0];
-                    else if (origin->op == XR_LIR_FUNCTION_BIND && origin->operand_count == 2)
-                        source = origin->operands[1];
-                    else break;
-                    if (!source || source >= value) goto invalid;
-                    value = source;
-                    origin = xr_lir_internal_value_definition(f, value);
-                }
+                /* The function check follows the value to its constructors. */
                 XrLirCallableType signature;
                 if (xr_lir_callable_type_view(m, actual->type, &signature) != XR_LIR_OK ||
                     (signature.flags & XR_LIR_CALLABLE_C_ABI) || (v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO) ||
                     (v->bits & ~((uint64_t)XR_LIR_GO_MAY_SUSPEND))) goto invalid;
-                if (!origin) {
-                    const XrLirValueData *formal = &f->values[value - 1];
-                    if (!(signature.flags & XR_LIR_CALLABLE_SENDABLE) || !formal->parameter ||
-                        formal->instruction >= f->parameter_count || f->parameters[formal->instruction] != value ||
-                        formal->instruction < f->closure.capture_count ||
-                        !lir_callable_parameter_persistent(f, formal->instruction, NULL)) goto invalid;
-                    continue;
-                }
-                if (origin->op != XR_LIR_FUNCTION_REF) goto invalid;
-                for (uint32_t p = 0; p < origin->operand_count; ++p) {
-                    uint32_t capture_value = origin->operands[p];
-                    if (!capture_value || capture_value > f->value_count || f->values[capture_value - 1].type != XR_LIR_I64) goto invalid;
-                }
                 continue;
             }
             if (actual->type == XR_LIR_ARRAY &&
@@ -1536,12 +1497,6 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             (v->op==XR_LIR_INVOKE && (!!callee->initializer_module!=(function==m->startup_entry)) &&
                 !(function==m->startup_entry && callee->result==XR_LIR_UNIT && lir_test_failure(m,callee->error))))
             goto invalid;
-        for (uint32_t p = 0; p < callee->callable_parameter_count; ++p) {
-            XrLirFunctionCallableParameter parameter = callee->callable_parameters[p];
-            if ((parameter.contract.escaping || parameter.parameter < callee->closure.capture_count) &&
-                parameter.parameter < v->operand_count &&
-                !xr_lir_internal_callable_persistent(m, f, v->operands[parameter.parameter])) goto invalid;
-        }
         if (!lir_signature_matches(m, f, v, callee->parameter_types, callee->parameter_count,
                                    callee->result))
             goto invalid;
@@ -1696,11 +1651,9 @@ static bool lir_failure_forward(const XrLirFunctionData *f, const XrLirInstructi
 }
 
 static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t *seen,
-                                   bool *scopes, XrLirDiagnostic *d) {
+                                   XrLirDiagnostic *d) {
     const XrLirFunctionData *f = &m->functions[index];
-    uint32_t scope_count = 0;
     for (uint32_t p = 0; p < f->parameter_count; ++p) {
-        *scopes |= xr_lir_cell_value_type(m,f->parameter_types[p],NULL);
         if (!lir_definition(f, seen, f->parameters[p], f->parameter_types[p], 0, p, true))
             return xr_lir_internal_error(d, "function parameter definition is inconsistent",
                                          index + 1, 0, 0, NULL);
@@ -1715,20 +1668,16 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
         for (uint32_t p = 0; p < block->parameter_count; ++p) {
             uint32_t id = block->parameters[p];
             if (!id || id > f->value_count ||
-                f->values[id - 1].type == XR_LIR_FUNCTION_SCOPE || f->values[id - 1].type == XR_LIR_I64_REF ||
+                f->values[id - 1].type == XR_LIR_I64_REF ||
                 f->values[id - 1].type == XR_LIR_MAP_JSON_CELL ||
                 xr_lir_local_map_binding_payload(m, f->values[id - 1].type) ||
                 !xr_lir_internal_type_valid(m, f->values[id - 1].type, false) ||
                 !lir_definition(f, seen, id, f->values[id - 1].type, b + 1, p, true))
                 return xr_lir_internal_error(d, "block parameter definition is inconsistent",
                                              index + 1, b + 1, 0, NULL);
-            *scopes |= xr_lir_cell_value_type(m,f->values[id - 1].type,NULL);
         }
         for (uint32_t i = 0; i < block->instruction_count; ++i) {
             const XrLirInstructionView *v = &block->instructions[i].view;
-            *scopes |= v->op == XR_LIR_FUNCTION_SCOPE_ENTER || v->op == XR_LIR_FUNCTION_SCOPE_LEAVE ||
-                v->op == XR_LIR_FUNCTION_BIND || xr_lir_cell_value_type(m,v->type,NULL);
-            scope_count += v->op == XR_LIR_FUNCTION_SCOPE_ENTER;
             if (v->op == XR_LIR_CELL_NEW && b + 1 != f->entry && !xr_lir_class_ref_payload(m, v->type) &&
                 v->type != XR_LIR_I64_CELL && v->type != XR_LIR_ARRAY_CELL &&
                 v->type != XR_LIR_STRING_CELL && !xr_lir_map_local_cell(m, v->type) && v->type != XR_LIR_SET_I64_CELL &&
@@ -1770,8 +1719,6 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
                                          index + 1, b + 1, i + 1, &v->source);
         }
     }
-    if (scope_count != f->scope_count)
-        return xr_lir_internal_error(d, "scope producer count is inconsistent", index + 1, 0, 0, NULL);
     for (uint32_t v = 0; v < f->value_count; ++v)
         if (!seen[v])
             return xr_lir_internal_error(d, "value has no definition", index + 1, 0, 0, NULL);
@@ -2243,8 +2190,7 @@ static bool lir_test_deadline_paths(const XrLirFunctionData *f, const LirGraph *
 }
 
 static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f) {
-    if (f->result == XR_LIR_FUNCTION_SCOPE ||
-        xr_lir_class_ref_payload(m, f->result) ||
+    if (xr_lir_class_ref_payload(m, f->result) ||
         xr_lir_map_local_cell(m, f->result) ||
         f->result == XR_LIR_MAP_STRING_I64_REF || f->result == XR_LIR_SET_I64_CELL || f->result == XR_LIR_SET_I64_REF) return false;
     if (!f->name || !f->name_length || !xr_lir_internal_type_valid(m, f->result, true) ||
@@ -2290,7 +2236,7 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
     uint32_t class_refs = 0;
     for (uint32_t p = 0; p < f->parameter_count; ++p) {
         XrLirType type = f->parameter_types[p];
-        if (!xr_lir_internal_type_valid(m, type, false) || type == XR_LIR_FUNCTION_SCOPE ||
+        if (!xr_lir_internal_type_valid(m, type, false) ||
             type == XR_LIR_MAP_JSON_CELL || xr_lir_local_map_binding_payload(m, type) ||
             (type == XR_LIR_I64_REF && f->kind != XR_LIR_FUNCTION_DEFINITION))
             return false;
@@ -2439,6 +2385,15 @@ static bool lir_borrow_live(const XrLirFunctionData *f, const uint8_t *owned, ui
     const XrLirValueData *source = &f->values[root - 1];
     return owned[root - 1] || (source->parameter && !source->block);
 }
+/* A Map reference names the payload of its Cell, so it serves only while this
+ * block owns the Cell or a caller lends it. */
+static bool lir_map_reference_live(const XrLirModule *m, const XrLirFunctionData *f, const uint8_t *owned, uint32_t id) {
+    if (f->values[id - 1].type != XR_LIR_MAP_STRING_I64_REF) return true;
+    const XrLirInstructionView *borrow = xr_lir_internal_value_definition(f, id);
+    return !borrow || borrow->op != XR_LIR_MAP_BORROW ||
+        !xr_lir_cell_value_type(m, f->values[borrow->operands[0] - 1].type, NULL) ||
+        lir_borrow_live(f, owned, borrow->operands[0]);
+}
 static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function,
     const LirGraph *g, uint8_t *owned, uint32_t *borrowed, XrLirDiagnostic *d) {
     bool managed = false, cells = false, array_cells = false, string_references = false;
@@ -2489,7 +2444,8 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
             bool transfer = lir_plan_transfer(m, f, v) != 0;
             for (uint32_t a = 0; a < v->operand_count; ++a) {
                 uint32_t id = v->operands[a];
-                const XrLirValueData *value = &f->values[id - 1];
+                if (!lir_map_reference_live(m, f, owned, id))
+                    return xr_lir_internal_error(d, "Map reference outlives its Cell", function, b + 1, i + 1, &v->source);
                 if (borrowed[id - 1]) {
                     if (!lir_borrow_live(f, owned, borrowed[id - 1]))
                         return xr_lir_internal_error(d, "borrowed sum field outlives its sum", function, b + 1, i + 1, &v->source);
@@ -2498,8 +2454,8 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
                 } else if (owned[id - 1] == LIR_OWNED_TAKEN &&
                     (a || lir_plan_transfer(m, f, v) != XR_LIR_OWNERSHIP_RELEASE)) {
                     return xr_lir_internal_error(d, "a sum is used after a field take before its release", function, b + 1, i + 1, &v->source);
-                } else if (xr_lir_block_owner_type(m, value->type) &&
-                    (!value->parameter || value->block) && !owned[id - 1])
+                } else if (!owned[id - 1] && xr_lir_block_owner_type(m, f->values[id - 1].type) &&
+                    !xr_lir_internal_unowned_value(f, id))
                     return xr_lir_internal_error(d, "Managed use follows release or precedes ownership", function, b + 1, i + 1, &v->source);
             }
             if (transfer) {
@@ -2543,7 +2499,8 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
             if (lir_plan_result_borrow(m, v)) {
                 uint32_t source = v->operands[0];
                 borrowed[v->result - 1] = borrowed[source - 1] ? borrowed[source - 1] : source;
-            } else if (v->result && xr_lir_block_owner_type(m, v->type)) {
+            } else if (v->result && xr_lir_block_owner_type(m, v->type) &&
+                !xr_lir_internal_unowned_value(f, v->result)) {
                 owned[v->result - 1] = 1;
             }
         }
@@ -2697,10 +2654,9 @@ static XrLirStatus lir_held_chains(const XrLirModule *m, const XrLirFunctionData
     return lir_held_writers(f, function, d);
 }
 
-#include "xlir_callable_facts.inc.c"
+#include "xlir_callable_cycles.inc.c"
+#include "xlir_callable_bounds.inc.c"
 #include "xlir_slice_facts.inc.c"
-#include "xlir_cell_verify.inc.c"
-#include "xlir_callable_scope_verify.inc.c"
 #include "xlir_slice_verify.inc.c"
 #include "xlir_fail_facts.inc.c"
 
@@ -2769,7 +2725,7 @@ static XrLirStatus lir_startup_inventory(const XrLirModule *m,XrLirDiagnostic *d
     return status;
 }
 
-static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d, XrLirCallableFacts **facts,
+static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d,
     XrLirBlockConstructionFacts *multiplicity) {
     if (d)
         memset(d, 0, sizeof(*d));
@@ -2893,18 +2849,13 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
         for (uint32_t value = 0; value < f->value_count; ++value)
             if (!xr_lir_internal_type_valid(m, f->values[value].type, true))
                 return xr_lir_internal_error(d, "SSA value type is invalid", index + 1, 0, 0, NULL);
-        if (f->kind == XR_LIR_FUNCTION_EXTERNAL) {
-            XrLirStatus status = lir_callable_facts_capture(m, f, index + 1, (LirCallableGeometry){0}, facts);
-            if (status != XR_LIR_OK) return lir_status_error(d, status, "callable description allocation failed");
-            continue;
-        }
+        if (f->kind == XR_LIR_FUNCTION_EXTERNAL) continue;
         uint8_t *seen = f->value_count ? xr_malloc(f->value_count) : NULL;
         if (f->value_count && !seen)
             return lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "LIR verifier allocation failed");
         if (seen)
             memset(seen, 0, f->value_count);
-        bool scopes = false;
-        XrLirStatus status = lir_definitions(m, index, seen, &scopes, d);
+        XrLirStatus status = lir_definitions(m, index, seen, d);
         if (status != XR_LIR_OK) { xr_free(seen); return status; }
         LirGraph graph = {0};
         status = lir_graph_create(f, &graph);
@@ -2929,11 +2880,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
         if (status == XR_LIR_OK) status = lir_fail_shape(f, index + 1, d);
         if (status == XR_LIR_OK) status = lir_unwind_depths(f, index + 1, &graph, d);
         if (status == XR_LIR_OK) status = lir_held_chains(m, f, index + 1, d);
-        if (status == XR_LIR_OK && scopes)
-            status = lir_callable_scopes(m, f, index + 1, &graph, d, facts);
-        else if (status == XR_LIR_OK)
-            status = lir_callable_facts_capture(m, f, index + 1,
-                (LirCallableGeometry){.multiplicity=graph.multiplicity}, facts);
+        if (status == XR_LIR_OK) status = lir_callable_bounds(m, f, index + 1, seen, d);
         xr_free(seen);
         if (status == XR_LIR_OK) {
             lir_graph_dominators(&graph);
@@ -3137,28 +3084,24 @@ static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagn
     return status;
 }
 
-static XrLirStatus lir_verify(const XrLirModule *m, XrLirDiagnostic *d,XrLirCallableFacts **facts,
+static XrLirStatus lir_verify(const XrLirModule *m, XrLirDiagnostic *d,
     XrLirBlockConstructionFacts *multiplicity) {
-    XrLirCallableFacts *temporary=NULL;
-    XrLirCallableFacts **receiving=facts ? facts : m && m->slice_facts ? &temporary : NULL;
-    XrLirStatus status=lir_verify_structure(m,d,receiving,multiplicity);
+    XrLirStatus status=lir_verify_structure(m,d,multiplicity);
     if (status == XR_LIR_OK) status = lir_verify_yield_paths(m,d);
     if (status == XR_LIR_OK) status = lir_verify_sync_borrow_paths(m,d,false);
     if (status == XR_LIR_OK) status = lir_verify_sync_borrow_paths(m,d,true);
-    /* Every target's canonical captures are complete before the one loan pass.
-     * Independent verification owns its receiving copy until that pass ends. */
+    /* Every target's captures are verified before the one loan pass. */
     for (uint32_t f=0;status == XR_LIR_OK && f<m->function_count;++f) {
-        status=lir_slice_function(m,&m->functions[f],f+1,receiving ? *receiving : NULL,d);
+        status=lir_slice_function(m,&m->functions[f],f+1,d);
         if (status != XR_LIR_OK && d && d->status == XR_LIR_OK) {
             lir_status_error(d,status,"Slice loan receiving failed");d->function=f+1;
         }
     }
-    xr_lir_callable_facts_destroy(temporary);
     return status;
 }
 
 XR_FUNC XrLirStatus xr_lir_verify(const XrLirModule *m, XrLirDiagnostic *d) {
-    XrLirStatus status = lir_verify(m, d, NULL, NULL);
+    XrLirStatus status = lir_verify(m, d, NULL);
     return status == XR_LIR_OK ? lir_fail_facts(m, d) : status;
 }
 /* The producer retires its own metadata allocation, including when a builder
@@ -3168,16 +3111,14 @@ XR_FUNC void xr_lir_internal_block_multiplicity_free(uint8_t *multiplicity) {
 }
 
 XR_FUNC XrLirStatus xr_lir_internal_finish_verify(XrLirModule *m, XrLirDiagnostic *d) {
-    if (!m || m->finished || m->callable_facts)
-        return lir_status_error(d, XR_LIR_INVALID_STATE, "callable construction is already published");
-    XrLirCallableFacts *pending = NULL;
+    if (!m || m->finished)
+        return lir_status_error(d, XR_LIR_INVALID_STATE, "module is already published");
     XrLirBlockConstructionFacts *multiplicity=m->function_count ? xr_calloc(m->function_count,sizeof(*multiplicity)) : NULL;
     if (m->function_count && !multiplicity)
         return lir_status_error(d,XR_LIR_OUT_OF_MEMORY,"cannot own block construction multiplicity");
-    XrLirStatus status = lir_verify(m, d, &pending, multiplicity);
+    XrLirStatus status = lir_verify(m, d, multiplicity);
     if (status == XR_LIR_OK) status = lir_fail_facts(m, d);
     if (status == XR_LIR_OK) {
-        m->callable_facts = pending;
         for (uint32_t f=0;f<m->function_count;++f) {
             XR_CHECK(!m->functions[f].block_multiplicity,"finished block facts publish once into their actual function");
             m->functions[f].block_multiplicity=multiplicity[f].may_repeat;
@@ -3186,7 +3127,6 @@ XR_FUNC XrLirStatus xr_lir_internal_finish_verify(XrLirModule *m, XrLirDiagnosti
             multiplicity[f]=(XrLirBlockConstructionFacts){0};
         }
     }
-    else xr_lir_callable_facts_destroy(pending);
     for (uint32_t f=0;f<m->function_count;++f) xr_free(multiplicity[f].may_repeat);
     xr_free(multiplicity);
     return status;

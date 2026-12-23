@@ -58,7 +58,6 @@ enum XrLirBuiltinType {
     XR_LIR_VIEW_CELL,
     XR_LIR_SLICE_I64,
     XR_LIR_STRING_REF,
-    XR_LIR_FUNCTION_SCOPE,
     XR_LIR_MAP_STRING_I64,
     XR_LIR_MAP_STRING_I64_CELL,
     XR_LIR_MAP_STRING_I64_REF,
@@ -343,7 +342,6 @@ typedef struct XrLirFunctionView {
     uint32_t native_entry;
     const struct XrLirFunctionCallableParameter *callable_parameters;
     uint32_t callable_parameter_count;
-    uint32_t scope_count;
     XrLirType error;
     uint32_t initializer_module; /* One-based module ordinal for a typed initializer. */
     /* Sorted formals whose caller transfers one owned reference to this body. */

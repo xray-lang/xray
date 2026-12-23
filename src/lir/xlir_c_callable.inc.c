@@ -36,40 +36,6 @@ static bool c_step_struct_arguments(LirC *c, uint32_t function);
 static bool c_callable_can_step(const LirC *c, XrLirType type) {
     return type >= XR_LIR_TYPE_COUNT && c->constructed_types[type - XR_LIR_TYPE_COUNT].step_callable;
 }
-static bool c_callable_fact(LirC *c, uint32_t value, XrLirCallableValueFact *output) {
-    XrLirCallableFunctionFacts facts = {0};
-    if (xr_lir_callable_facts_function(c->request->module->callable_facts,c->function.id,&facts) != XR_LIR_OK ||
-        !value || value > facts.value_count || !facts.values || !facts.values[value].type) {
-        c_error(c,XR_LIR_C_INVALID_LIR,"callable value lost its final constructor fact"); return false;
-    }
-    *output = facts.values[value];
-    return true;
-}
-static void c_callable_events_prepare(LirC *c) {
-    xr_compile_resources_free(c->callable_events); c->callable_events = NULL; c->callable_scope_event = 0;
-    if (!c->homes || !c->callables) return;
-    bool found = false;
-    for (size_t i = 0; i < c->homes->event_count && c_request_poll(c); ++i)
-        found |= c->homes->events[i].kind == XR_LIR_OWNERSHIP_CALLABLE_VALUE;
-    if (!found || !c_request_poll(c)) return;
-    void *memory = NULL;
-    if (!c_resource(c,xr_compile_resources_calloc(c->request->resources,(size_t)c->view.value_count + 1,
-        sizeof(*c->callable_events),&memory))) return;
-    c->callable_events = memory;
-    for (size_t i = 0; i < c->homes->event_count && c_request_poll(c); ++i) {
-        const XrLirHomeEvent *event = &c->homes->events[i];
-        if (event->kind != XR_LIR_OWNERSHIP_CALLABLE_VALUE) continue;
-        if (!event->source || event->source > c->view.value_count || c->callable_events[event->source]) {
-            c_error(c,XR_LIR_C_INVALID_LIR,"callable value has no unique final event"); return;
-        }
-        ((const XrLirHomeEvent **)c->callable_events)[event->source] = event;
-    }
-}
-static const XrLirHomeEvent *c_callable_event(LirC *c, uint32_t value) {
-    const XrLirHomeEvent *event = c->callable_events && value <= c->view.value_count ? c->callable_events[value] : NULL;
-    if (!event) c_error(c,XR_LIR_C_INVALID_LIR,"callable production has no final transport event");
-    return event;
-}
 /* A checked State-only constructor has no stack-backed capture. The
  * existing root State remains alive until its scheduler activations join. */
 static bool c_callable_state_context(const LirC *c, const XrLirInstructionView *v) {
@@ -82,8 +48,7 @@ static bool c_i64_ref_point(LirC *c, const XrLirInstructionView *v) {
 }
 static bool c_callable_point(LirC *c, const XrLirInstructionView *v) {
     return v->op == XR_LIR_FUNCTION_REF || v->op == XR_LIR_CALL_INDIRECT ||
-        v->op == XR_LIR_INVOKE_INDIRECT || v->op == XR_LIR_PROTECTED_I64_CALL || v->op == XR_LIR_FUNCTION_WEAKEN || v->op == XR_LIR_FUNCTION_SCOPE_ENTER ||
-        v->op == XR_LIR_FUNCTION_SCOPE_LEAVE || v->op == XR_LIR_FUNCTION_BIND ||
+        v->op == XR_LIR_INVOKE_INDIRECT || v->op == XR_LIR_PROTECTED_I64_CALL || v->op == XR_LIR_FUNCTION_WEAKEN ||
         (v->op == XR_LIR_CELL_NEW && v->type == XR_LIR_I64_CELL) ||
         ((v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE) &&
          c_value_type(c, v->operands[0]) == XR_LIR_I64_CELL) || c_i64_ref_point(c,v);
@@ -138,19 +103,10 @@ static bool c_callable_admit(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_FUNCTION_REF) {
         XrLirFunctionView target;
         xr_lir_function_view(c->request->module,(XrLirFunction){c->request->module,v->callee},&target);
-        XrLirCallableValueFact fact;
-        if (!c_callable_fact(c,v->result,&fact)) return false;
-        if (fact.kind != XR_LIR_SCOPED_VALUE_FUNCTION || fact.type != v->type ||
-            fact.operation != v->op || fact.constructor_storage != v->bits || fact.known_target != v->callee ||
-            fact.block != c->block || fact.instruction != c->instruction || fact.capture_count != v->operand_count) {
-            c_error(c,XR_LIR_C_INVALID_LIR,"callable constructor changed after its final facts were sealed"); return false;
-        }
-        bool owned = fact.transport == XR_LIR_CALLABLE_TRANSPORT_OWNED;
-        bool assertion = target.kind == XR_LIR_FUNCTION_EXTERNAL && target.extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION;
-        if ((fact.transport != XR_LIR_CALLABLE_TRANSPORT_FRAME && !owned) ||
-            (target.kind != XR_LIR_FUNCTION_DEFINITION && !assertion)) {
-            c_error(c, XR_LIR_C_UNSUPPORTED, "escaping callable environments require owned lifetime transport");
-            return false;
+        const bool owned = v->bits == XR_LIR_CLOSURE_OWNED;
+        const bool assertion = target.kind == XR_LIR_FUNCTION_EXTERNAL && target.extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION;
+        if (target.kind != XR_LIR_FUNCTION_DEFINITION && !assertion) {
+            c_error(c, XR_LIR_C_UNSUPPORTED, "function value names no compiled definition"); return false;
         }
         XrLirClosureTarget closure;
         XrLirCallableType signature;
@@ -159,42 +115,20 @@ static bool c_callable_admit(LirC *c, const XrLirInstructionView *v) {
             c_error(c,XR_LIR_C_INVALID_LIR,"callable reference has no verified target signature"); return false;
         }
         if (!c_callable_signature_admit(c,signature)) return false;
-        if (owned && closure.state_capture) {
-            c_error(c,XR_LIR_C_UNSUPPORTED,"escaping State captures require an admitted acyclic lifetime"); return false;
-        }
         c->runtime |= owned;
-        if (v->operand_count) {
-            if (!owned && fact.environment_may_linger) {
-                c_error(c,XR_LIR_C_UNSUPPORTED,"a closure of an earlier round is used after its captures are written again"); return false;
+        for (uint32_t p = 0; p < closure.capture_count; ++p) {
+            XrLirType type = c_value_type(c,v->operands[p]);
+            XrLirTypeLayout layout;
+            if (owned) {
+                if (xr_lir_environment_type(c->request->module, type)) continue;
+                c_error(c,XR_LIR_C_UNSUPPORTED,"heap environment capture has no value plan"); return false;
             }
-            for (uint32_t p = 0; p < v->operand_count; ++p) {
-                XrLirType type = c_value_type(c,v->operands[p]); XrLirTypeLayout layout;
-                if (owned) {
-                    bool scalar = type == XR_LIR_I1 || type == XR_LIR_I64 || type == XR_LIR_U8 || type == XR_LIR_U64 || type == XR_LIR_F64;
-                    bool callable = c_callable_type(c,type,NULL);
-                    if (callable) {
-                        XrLirCallableValueFact capture;
-                        if (!c_callable_fact(c,v->operands[p],&capture)) return false;
-                        if (capture.transport != XR_LIR_CALLABLE_TRANSPORT_OWNED && capture.transport != XR_LIR_CALLABLE_TRANSPORT_BORROW) {
-                            c_error(c,XR_LIR_C_UNSUPPORTED,"escaping callable capture has no owning lifetime"); return false;
-                        }
-                    }
-                    if (!scalar && type != XR_LIR_STRING && type != XR_LIR_MAP_STRING_I64 &&
-                        type != XR_LIR_ATOMIC_I64 && !callable && !c_cell_type(c,type,NULL) &&
-                        !xr_lir_json_scalar_type(c->request->module,type)) {
-                        c_error(c,XR_LIR_C_UNSUPPORTED,"escaping capture has no admitted environment value plan"); return false;
-                    }
-                    continue;
-                }
-                if (type == XR_LIR_I64_CELL || type == XR_LIR_STATE || type == XR_LIR_STATE_REF ||
-                    c_callable_type(c,type,NULL) || c_cell_type(c,type,NULL)) continue;
-                /* The emitted Frame field uses its common natural layout.
-                 * With no owner leaves it needs only a value snapshot. */
-                if (xr_lir_inline_aggregate_type(c->request->module,type) &&
-                    !xr_lir_boxed_type(c->request->module,type)) continue;
-                if (xr_lir_type_layout(c->request->module,type,&layout) != XR_LIR_OK || layout.managed) {
-                    c_error(c,XR_LIR_C_UNSUPPORTED,"Frame capture requires an established borrowed payload lifetime"); return false;
-                }
+            /* The verifier proved that nothing here owns an owner that this
+             * environment names. A field uses its common natural layout. */
+            if (type == XR_LIR_I64_CELL || type == XR_LIR_STATE_REF || xr_lir_block_owner_type(c->request->module,type) ||
+                xr_lir_inline_aggregate_type(c->request->module,type)) continue;
+            if (xr_lir_type_layout(c->request->module,type,&layout) != XR_LIR_OK || layout.managed) {
+                c_error(c,XR_LIR_C_UNSUPPORTED,"Frame capture requires an established borrowed payload lifetime"); return false;
             }
         }
         if (!c->callable_used) {
@@ -706,14 +640,12 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         return;
     }
     if (v->op == XR_LIR_FUNCTION_REF) {
-        const XrLirHomeEvent *event = c_callable_event(c,v->result);
-        if (!event) return;
         const bool state_context = c_callable_state_context(c, v);
         for (uint32_t p = 0; !state_context && p < v->operand_count; ++p) {
             c_format(c,"    xrl_env_%" PRIu32 ".c%" PRIu32 " = ",v->result,p);
             c_value(c,v->operands[p]); c_text(c,";\n");
         }
-        if (event->callable_transport == XR_LIR_CALLABLE_TRANSPORT_OWNED) {
+        if (v->bits == XR_LIR_CLOSURE_OWNED) {
             c_callable_owned_constructor(c,v,source); return;
         }
         c_format(c,"    v%" PRIu32 " = (XrtFunction){&xrl_entry_%" PRIu32 ", ",v->result,v->callee);
@@ -742,20 +674,12 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         c_text(c,");\n");
         c_consumed_arguments_end(c, moved);
         if (c->runtime && !c_failure_status(c) && c_call_may_cancel(c, v)) c_status_leave(c, "    ");
-    } else if (v->op == XR_LIR_FUNCTION_SCOPE_ENTER)
-        c_format(c,"    v%" PRIu32 " = UINT32_C(%" PRIu32 ");\n",v->result,v->result);
-    else if (v->op == XR_LIR_FUNCTION_WEAKEN || v->op == XR_LIR_FUNCTION_BIND ||
-        (v->op == XR_LIR_FUNCTION_SCOPE_LEAVE && v->result)) {
-        const XrLirHomeEvent *event = c_callable_event(c,v->result);
-        if (!event) return;
-        uint32_t value = v->operands[v->operand_count-1];
-        if (event->transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_COPY) {
-            c_values_replace_begin(c,v->result,source); c_text(c,"&"); c_value(c,value); c_values_replace_end(c,source);
-        } else if (event->transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_MOVE) {
-            c_values_ensure(c,source); c_text(c,"    {\n"); c_callable_move(c,v->result,value,source); c_text(c,"    }\n");
-        } else if (event->transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_BORROW) {
-            c_text(c,"    "); c_value(c,v->result); c_text(c," = "); c_value(c,value); c_text(c,";\n");
-        } else c_error(c,XR_LIR_C_INVALID_LIR,"callable alias has no final transfer mode");
+    } else if (v->op == XR_LIR_FUNCTION_WEAKEN) {
+        if (c->homes && c->homes->values[v->result].owner_count) {
+            c_values_replace_begin(c,v->result,source); c_text(c,"&"); c_value(c,v->operands[0]); c_values_replace_end(c,source);
+        } else {
+            c_text(c,"    "); c_value(c,v->result); c_text(c," = "); c_value(c,v->operands[0]); c_text(c,";\n");
+        }
     } else if (v->op == XR_LIR_CELL_NEW) {
         XR_CHECK(v->type==XR_LIR_I64_CELL,"only a scalar Cell lives in the C frame");
         c_format(c,"    xrl_cell_%" PRIu32 " = ",v->result); c_value(c,v->operands[0]);
@@ -764,9 +688,5 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         c_format(c,"    v%" PRIu32 " = *",v->result); c_value(c,v->operands[0]); c_text(c,";\n");
     } else if (v->op == XR_LIR_CELL_WRITE) {
         c_text(c,"    *"); c_value(c,v->operands[0]); c_text(c," = "); c_value(c,v->operands[1]); c_text(c,";\n");
-    }
-    if (v->op == XR_LIR_FUNCTION_SCOPE_LEAVE) {
-        c_callable_scope_release(c);
-        c_cell_scope_release(c);
     }
 }

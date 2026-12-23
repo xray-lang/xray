@@ -47,7 +47,7 @@ static void slice_cleanup_bytecode(void) {
         CHECK(formal==((shape==SLICE_CLEANUP_CALL_BEFORE || shape==SLICE_CLEANUP_CALL_AFTER)?2u:0u));
         XrRbcModule foreign=*module;foreign.code_lease=(XrRbcCodeLease){0};XrRbcExecution *execution=NULL;
         CHECK(xr_rbc_module_prepare(&foreign,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
-        foreign=*module;++foreign.function_scope_count;
+        foreign=*module;++foreign.callable_type_count;
         CHECK(xr_rbc_module_prepare(&foreign,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
         /* The execution owns the same common events after both creators retire. */
         xr_lir_module_destroy(c.module);execute(program,(uint64_t)c.expected);

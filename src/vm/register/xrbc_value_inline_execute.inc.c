@@ -46,14 +46,16 @@ static XrtManagedStatus rbc_class_string_replace(const XrRbcModule *module, XrRb
     memcpy(&incoming,input.address,sizeof(incoming));
     return xrt_class_string_field_replace(field,incoming.owner,incoming.present,true);
 }
-/* Whether the Header leaf at offset lies inside a Nullable payload of this
- * row, where an absent value leaves the leaf NULL. Records and tuples are
+/* Whether the Header leaf at offset may be NULL: it lies inside a Nullable
+ * payload of this row, which can be absent, or belongs to a function value,
+ * which owns nothing when it captures nothing. Records and tuples are
  * searched through the field holding the offset; any other row holds its
  * leaves unconditionally. */
 static bool rbc_value_leaf_optional(const XrtValueImage *image,uint32_t type,size_t offset,uint32_t depth) {
     if (!type || type>image->type_count || depth>=64) return false;
     const XrtValueImageType *row=&image->types[type-1];
     if (row->kind==XRT_VALUE_NULLABLE) return offset>=row->nullable_payload;
+    if (row->kind==XRT_VALUE_FUNCTION) return true;
     if (!xrt_value_kind_has_fields(row->kind) || !image->slots || row->first_field>image->slot_count ||
         row->field_count>image->slot_count-row->first_field) return false;
     for (uint32_t f=0;f<row->field_count;++f) {
@@ -66,9 +68,9 @@ static bool rbc_value_leaf_optional(const XrtValueImage *image,uint32_t type,siz
 }
 /* A sum whose owners its tag selects takes each owner operand's reference:
  * the operand's own home is emptied, then the payload is published into the
- * result's empty row. Owner-free fields stay plain copies. A leaf inside an
- * absent Optional is NULL and owns nothing to take; every other leaf must
- * hold the owner it moves. */
+ * result's empty row. Owner-free fields stay plain copies. A leaf that may be
+ * NULL has nothing to take then; every other leaf must hold the owner it
+ * moves. */
 static XrtManagedStatus rbc_value_operand_take(RbcValueActivation *activation,uint32_t operand) {
     const XrLirValueHome *from=rbc_value_home(activation->code,operand);
     if (!from || from->parameter || !activation->payload) return XRT_MANAGED_ARGUMENT;
@@ -287,16 +289,6 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             XrtManagedStatus status=rbc_value_inline_pack(module,stack,activation,
                 value,slot.type,snapshot+slot.offset);
             if (status!=XRT_MANAGED_OK) return status;
-        }
-        if (access.count == 1) {
-            XrtValueImageSlot slot=activation->image->slots[type->first_field+variant.first_field];
-            if (activation->image->types[slot.type-1].kind == XRT_VALUE_FUNCTION) {
-                XrtFunction value;
-                if (slot.offset > type->size || sizeof(value) > type->size - slot.offset) return XRT_MANAGED_ARGUMENT;
-                memcpy(&value,snapshot+slot.offset,sizeof(value));
-                if (!value.owner) return XRT_MANAGED_ARGUMENT;
-                return rbc_value_inline_replace(module,stack,(RbcValueOrigin){activation,access.result},snapshot);
-            }
         }
         if (type->dynamic_owners) return rbc_value_sum_publish(module,stack,activation,access,type,variant,snapshot);
         return rbc_value_inline_replace(module,stack,

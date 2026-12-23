@@ -64,8 +64,8 @@ static bool lower_fail_admitted_padded(const LowerFunction *f, uint32_t b, bool 
         if (!lower_can_cancel(f) || !(xr_lir_task_handle(type) || !xr_lir_block_owner_type(f->owner->module, type) ||
             lower_fail_release(f, type) != XR_LIR_OP_INVALID)) return false;
     }
-    /* A physical Cell is dropped by the pad of each edge. A captured
-     * identity retires when the landing leaves its lexical extent. */
+    /* A physical Cell is dropped by the pad of each edge. A Cell with an
+     * owner count crosses the edge like any other owner. */
     for (uint32_t block = 0; block < function->block_count; ++block)
         for (uint32_t i = 0; i < function->blocks[block].instruction_count; ++i) {
             const XrLirInstructionView *v = &function->blocks[block].instructions[i].view;
@@ -172,8 +172,6 @@ static bool lower_fail_landing(LowerFunction *f, uint32_t b, XrLirBlock failure,
         good = good && lower_build(c, xr_lir_emit_effect(c->module, failure, &drop));
     }
     good = good && lower_task_releases(f, failure, XR_LIR_TASK_UNWIND_RELEASE, tree ? lower_task_kept(f, tree - 1) : 0) &&
-        lower_lexical_unwind_to(f, failure, f->lexical.current,
-            tree && f->lexical.count ? f->lexical.incoming[tree - 1] : 0) &&
         lower_build(c, xr_lir_set_terminator(c->module, failure, &leave));
     if (leave.edge_count) xr_free((void *)leave.edges[0].arguments);
     xr_free(kept);

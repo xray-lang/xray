@@ -155,18 +155,24 @@ static bool rbc_value_container(const XrRbcModule *module,const XrRbcValueCode *
 static bool rbc_value_function(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value,bool destination) {
     const XrLirValueHome *home=rbc_value_home(code,value);
     const XrtValueImage *image=xr_rbc_module_value_image(module);
-    if (!home || !image || !home->type || home->type>image->type_count ||
-        code->locations[value].kind!=XR_RBC_VALUE_NOWHERE) return false;
+    if (!home || !image || !home->type || home->type>image->type_count) return false;
     const XrtValueImageType *type=&image->types[home->type-1];
     if (type->kind!=XRT_VALUE_FUNCTION || type->size!=sizeof(XrtFunction) ||
         type->alignment!=_Alignof(XrtFunction) || type->owned_count!=1 ||
         image->owned_offsets[type->first_owned]!=offsetof(XrtFunction,owner) || home->size!=type->size) return false;
-    bool owned=home->transport==XR_LIR_CALLABLE_TRANSPORT_OWNED;
-    if ((!owned && home->transport!=XR_LIR_CALLABLE_TRANSPORT_FRAME &&
-            home->transport!=XR_LIR_CALLABLE_TRANSPORT_BORROW) || home->owner_count!=(owned ? 1u : 0u) ||
-        (!owned && home->first_owner!=SIZE_MAX)) return false;
-    return !destination || (!home->parameter && home->offset!=SIZE_MAX &&
-        (!owned || home->first_owner<code->homes->frame.slot_count));
+    /* A value without an owner is a formal, a reference in this frame, or a
+     * field that its sum keeps, read at the address its register holds. */
+    if (home->owner_count>1 || (!home->owner_count && home->first_owner!=SIZE_MAX)) return false;
+    if (home->borrow_source) return !destination && !home->owner_count &&
+        code->locations[value].kind==XR_RBC_VALUE_REGISTER;
+    return code->locations[value].kind==XR_RBC_VALUE_NOWHERE &&
+        (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
+            (!home->owner_count || home->first_owner<code->homes->frame.slot_count)));
+}
+/* A C function is its entry alone, so its value has nothing to own. */
+static bool rbc_value_c_function(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value) {
+    return rbc_value_function(module,code,value,false) &&
+        (xr_rbc_module_value_image(module)->types[rbc_value_home(code,value)->type-1].flags&XRT_VALUE_C_ABI);
 }
 static bool rbc_value_cell(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value,bool destination) {
     if (!xr_rbc_module_code_owner(module)) return false;
@@ -174,7 +180,7 @@ static bool rbc_value_cell(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrtValueImage *image=xr_rbc_module_value_image(module);
     if (!home || !home->type || !image || !image->types || home->type>image->type_count ||
         code->locations[value].kind!=XR_RBC_VALUE_NOWHERE || home->size!=sizeof(XrtManagedHeader *) ||
-        home->transport!=XR_LIR_CALLABLE_TRANSPORT_NONE || home->borrow_source || home->environment_type || home->view_workspace)
+        home->borrow_source || home->environment_type || home->view_workspace)
         return false;
     const XrtValueImageType *type=&image->types[home->type-1];
     if (type->kind!=XRT_VALUE_CELL || type->size!=sizeof(XrtManagedHeader *) || type->alignment!=_Alignof(XrtManagedHeader *) ||
@@ -184,13 +190,13 @@ static bool rbc_value_cell(const XrRbcModule *module,const XrRbcValueCode *code,
     XrtValueKind payload=image->types[type->element-1].kind;
     if (payload!=XRT_VALUE_I64 && payload!=XRT_VALUE_MAP_STRING_I64) return false;
     if (home->parameter)
-        return !destination && home->cell_transport==XR_LIR_CELL_TRANSPORT_BORROW && !home->owner_count &&
+        return !destination && !home->owner_count &&
             home->offset==SIZE_MAX && home->first_owner==SIZE_MAX && home->parameter<=code->parameter_count &&
             code->parameters && code->parameters[home->parameter-1]==value && home->byte_count==1 &&
             code->homes->bytes && home->first_bytes<code->homes->byte_count &&
             !code->homes->bytes[home->first_bytes].offset && code->homes->bytes[home->first_bytes].size==home->size;
     const XrtManagedFrameSpec *frame=&code->homes->frame;
-    if (home->cell_transport!=XR_LIR_CELL_TRANSPORT_OWNED || home->owner_count!=1 || home->byte_count ||
+    if (home->owner_count!=1 || home->byte_count ||
         !code->homes->owned_frame_needed || !frame->owned_offsets || frame->payload_alignment<type->alignment) return false;
     return home->first_owner<frame->slot_count && !(home->offset%type->alignment) && home->offset<=frame->payload_size &&
         home->size<=frame->payload_size-home->offset && frame->owned_offsets[home->first_owner]==home->offset;
@@ -233,10 +239,10 @@ static bool rbc_value_inline(const XrRbcModule *module,const XrRbcValueCode *cod
     if (!home || !home->type || !image || !image->types || home->type>image->type_count) return false;
     const XrtValueImageType *type=&image->types[home->type-1];
     if (xrt_value_image_record_has_atomic_field(image, type)) return false;
-    /* A value with fields, a Nullable or a sum borrowed from its sum is read
+    /* A value with fields, a Nullable, a sum or a function borrowed from its sum is read
      * in place through its address; it can never be a destination. */
     if (home->borrow_source && (type->dynamic_owners || xrt_value_kind_has_fields(type->kind) ||
-        type->kind==XRT_VALUE_NULLABLE || type->kind==XRT_VALUE_SUM))
+        type->kind==XRT_VALUE_NULLABLE || type->kind==XRT_VALUE_SUM || type->kind==XRT_VALUE_FUNCTION))
         return !destination && code->locations[value].kind==XR_RBC_VALUE_REGISTER && !home->value_home &&
             !home->owner_count && home->size==type->size;
     if (code->locations[value].kind!=XR_RBC_VALUE_NOWHERE) return false;
@@ -435,10 +441,9 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
         if (kind == XRT_VALUE_FUNCTION) {
             const XrLirValueHome *incoming = rbc_value_home(caller, args[p]);
             if (a.window || !incoming || incoming->type != home->type) return false;
-            if (incoming->transport != XR_LIR_CALLABLE_TRANSPORT_OWNED) {
+            if (incoming->parameter) {
                 const XrtValueImage *image = xr_rbc_module_value_image(module);
-                if (incoming->transport != XR_LIR_CALLABLE_TRANSPORT_BORROW || !incoming->parameter ||
-                    incoming->parameter > caller->parameter_count || !caller->parameters ||
+                if (incoming->parameter > caller->parameter_count || !caller->parameters ||
                     caller->parameters[incoming->parameter - 1] != args[p] ||
                     incoming->parameter - 1 < function->capture_count ||
                     !rbc_callable_parameter_owned(module, function, incoming->parameter - 1) ||
@@ -667,28 +672,14 @@ static bool rbc_value_inline_operand(const XrRbcModule *, const XrRbcValueCode *
 #include "xrbc_value_map_admission.inc.c"
 #include "xrbc_value_set_admission.inc.c"
 #include "xrbc_value_slice_admission.inc.c"
-static const XrLirHomeWorkspace *rbc_value_cell_stage(const XrRbcValueCode *code,XrLirHomeTransfer transfer) {
-    const XrLirValueHomes *homes=code->homes;
-    if (!homes || !homes->workspaces || transfer.borrowed_owner_workspace>=homes->workspace_count) return NULL;
-    const XrLirHomeWorkspace *workspace=&homes->workspaces[transfer.borrowed_owner_workspace];
-    const XrLirValueHome *source=rbc_value_home(code,transfer.source),*target=rbc_value_home(code,transfer.target);
-    if (!source || !target || !source->parameter || workspace->kind!=XR_LIR_HOME_WORKSPACE_CELL_BORROW_STAGE ||
-        workspace->type!=source->type || workspace->value!=transfer.source || !workspace->block || !workspace->instruction ||
-        !homes->frame.owned_offsets || workspace->first_owner>=homes->frame.slot_count ||
-        workspace->first_owner==target->first_owner ||
-        workspace->offset%_Alignof(XrtManagedHeader *) || workspace->offset>homes->frame.payload_size ||
-        sizeof(XrtManagedHeader *)>homes->frame.payload_size-workspace->offset ||
-        homes->frame.owned_offsets[workspace->first_owner]!=workspace->offset) return NULL;
-    return workspace;
-}
 static const XrLirHomeWorkspace *rbc_value_header_stage(const XrRbcValueCode *code,XrLirHomeTransfer transfer) {
     const XrLirValueHomes *homes=code ? code->homes : NULL;
     if (!homes || !homes->workspaces || transfer.borrowed_owner_workspace>=homes->workspace_count) return NULL;
     const XrLirHomeWorkspace *workspace=&homes->workspaces[transfer.borrowed_owner_workspace];
     const XrLirValueHome *source=rbc_value_home(code,transfer.source),*target=rbc_value_home(code,transfer.target);
-    if (!source || !target || !source->parameter || source->cell_transport || source->transport || source->view_storage ||
+    if (!source || !target || !source->parameter || source->view_storage ||
         source->owner_count!=1 || source->offset!=SIZE_MAX || source->first_owner!=SIZE_MAX ||
-        target->parameter || target->cell_transport || target->transport || target->view_storage || target->owner_count!=1 ||
+        target->parameter || target->view_storage || target->owner_count!=1 ||
         source->type!=target->type || target->offset==SIZE_MAX ||
         transfer.transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_COPY ||
         transfer.hold_transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_NONE ||
@@ -739,16 +730,6 @@ static bool rbc_value_edge_valid(const XrRbcModule *module,const XrRbcValueCode 
                 if (!stage || stage->block!=edge->block) return false;
                 continue;
             }
-            if (rbc_value_cell(module,code,target,true)) {
-                if (!rbc_value_cell(module,code,source,false) || transfer.transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_COPY ||
-                    transfer.source_storage!=XR_LIR_SLICE_STORAGE_NONE || transfer.hold_transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_NONE || transfer.source_workspace || transfer.target_workspace)
-                    return false;
-                if (from->parameter) {
-                    const XrLirHomeWorkspace *stage=rbc_value_cell_stage(code,transfer);
-                    if (!stage || stage->block!=edge->block) return false;
-                } else if (transfer.borrowed_owner_workspace!=SIZE_MAX) return false;
-                continue;
-            }
             if (rbc_value_slice(module,code,target)) {
                 if (!rbc_value_slice(module,code,source) || transfer.transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_BORROW ||
                     transfer.hold_transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_COPY ||
@@ -761,10 +742,7 @@ static bool rbc_value_edge_valid(const XrRbcModule *module,const XrRbcValueCode 
             } else if (transfer.borrowed_owner_workspace!=SIZE_MAX) return false;
             else if (transfer.source_storage!=XR_LIR_SLICE_STORAGE_NONE || transfer.hold_transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_NONE ||
                 transfer.source_workspace || transfer.target_workspace) return false;
-            else if (to->transport!=XR_LIR_CALLABLE_TRANSPORT_NONE) {
-                if (to->borrow_source || transfer.transfer_mode!=(from->transport==XR_LIR_CALLABLE_TRANSPORT_OWNED ?
-                        XR_LIR_OWNERSHIP_TRANSFER_COPY : XR_LIR_OWNERSHIP_TRANSFER_BORROW)) return false;
-            } else if (transfer.transfer_mode!=(to->owner_count ?
+            else if (transfer.transfer_mode!=(to->owner_count ?
                     XR_LIR_OWNERSHIP_TRANSFER_MOVE : XR_LIR_OWNERSHIP_TRANSFER_NONE)) return false;
         } else if (from && from->type) return false;
     }
@@ -1476,7 +1454,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return function->source_ids && function->source_id_count == function->code_count &&
             function->source_ids[pc] && rbc_class_i64_ref_call_valid(module, code, function, a);
     case XR_RBC_VALUE_FUNCTION_NEW: case XR_RBC_VALUE_FUNCTION_CALL:
-    case XR_RBC_VALUE_FUNCTION_ALIAS: case XR_RBC_VALUE_FUNCTION_SCOPE_EXIT:
+    case XR_RBC_VALUE_FUNCTION_ALIAS:
         return rbc_value_function_access_valid(module,code,function,a);
     case XR_RBC_VALUE_STRING_LITERAL:
         /* A borrowed literal reads the execution's table; any other literal
@@ -1528,13 +1506,18 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_COPY: case XR_RBC_VALUE_MOVE: {
         /* A field borrowed from its sum becomes an owner of its own. */
         const XrLirValueHome *from=rbc_value_home(code,a.source);
-        if (a.operation==XR_RBC_VALUE_COPY && from && from->borrow_source && !rbc_value_function(module,code,a.source,false))
-            return !a.other && rbc_value_field_borrow(module,code,function,a.source,from->borrow_source,from->type) &&
-                rbc_value_owner(module,code,a.result,true) && rbc_value_home(code,a.result)->type==from->type;
+        if (a.other || !rbc_value_owner(module,code,a.result,true)) return false;
+        const XrLirValueHome *to=rbc_value_home(code,a.result);
+        /* A copy of a function can take a weaker signature. */
+        bool callable=a.operation==XR_RBC_VALUE_COPY && rbc_value_function(module,code,a.result,true);
+        if (callable ? to->owner_count!=1 || !rbc_value_function(module,code,a.source,false) ||
+                !rbc_callable_accepts(module,rbc_value_signature(module,code,a.result),rbc_value_signature(module,code,a.source)) :
+            !from || from->type!=to->type) return false;
+        if (a.operation==XR_RBC_VALUE_COPY && from->borrow_source)
+            return rbc_value_field_borrow(module,code,function,a.source,from->borrow_source,from->type);
+        return rbc_value_owner(module,code,a.source,false) &&
+            (a.operation==XR_RBC_VALUE_COPY || !from->parameter);
     }
-        return !a.other && !rbc_value_function(module,code,a.result,false) && !rbc_value_cell(module,code,a.result,false) &&
-            rbc_value_owner(module,code,a.result,true) && rbc_value_owner(module,code,a.source,false) &&
-            rbc_value_home(code,a.result)->type==rbc_value_home(code,a.source)->type && (a.operation == XR_RBC_VALUE_COPY || !rbc_value_home(code,a.source)->parameter);
     case XR_RBC_VALUE_TASK_LOCAL_POP:
         return owned && !a.source && !a.other && !a.result && !a.index;
     case XR_RBC_VALUE_CONTEXT_SPREAD: {
@@ -1572,7 +1555,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_inline(module,code,a.source,false) && rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
     }
     case XR_RBC_VALUE_DROP:
-        return !a.result && !a.other && !rbc_value_cell(module,code,a.source,false) && rbc_value_owner(module,code,a.source,false) &&
+        return !a.result && !a.other && rbc_value_owner(module,code,a.source,false) &&
             !rbc_value_home(code,a.source)->parameter &&
             (!rbc_value_function(module,code,a.source,false) || rbc_value_home(code,a.source)->owner_count==1);
     case XR_RBC_VALUE_PRINT: {
@@ -1931,10 +1914,10 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             return !a.index && rbc_value_exact_home(module, code, a.source, result_type, false);
         if (rbc_value_slice(module,code,a.source)) return rbc_value_slice_return_valid(module,code,a);
         if (rbc_value_function(module,code,a.source,false) || rbc_value_cell(module,code,a.source,false)) {
-            const XrLirHomeEvent *event=rbc_value_event(code,a.index,XR_LIR_OWNERSHIP_RETURN_TRANSFER);
-            return event && event->source==a.source && code->homes->result_type==rbc_value_home(code,a.source)->type &&
-                (!rbc_value_cell(module,code,a.source,false) || rbc_value_cell_event(module,code,event,a.source)) &&
-                (event->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_COPY || event->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_MOVE);
+            /* Only a value with an owner of its own leaves its function. */
+            const XrLirValueHome *home=rbc_value_home(code,a.source);
+            return !a.index && result_type==home->type &&
+                (home->owner_count==1 || rbc_value_c_function(module,code,a.source));
         }
         if (a.index) return false;
         if (function->aggregate_result_type)

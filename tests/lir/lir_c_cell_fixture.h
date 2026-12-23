@@ -1,5 +1,7 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License. */
-static void callable_cell_c_fixture(XrLirModule **output, XrLirFunction *root, bool map, bool owned) {
+/* A Cell captured by an environment on the heap. The worker holds two names of
+ * it across an edge and changes it through the one that its environment lends. */
+static void callable_cell_c_fixture(XrLirModule **output, XrLirFunction *root, bool map) {
     CArrayFixture c = {0}; OK(xr_lir_module_create(NULL,&c.module));
     if (map) OK(xr_lir_map_catalog_install(c.module,false,false,false,false,false));
     XrLirType payload = map ? XR_LIR_MAP_STRING_I64 : XR_LIR_I64, cell = 0, callable = 0, optional = 0;
@@ -15,10 +17,8 @@ static void callable_cell_c_fixture(XrLirModule **output, XrLirFunction *root, b
     OK(xr_lir_add_block(c.module,worker,NULL,0,&entry)); OK(xr_lir_set_entry(c.module,worker,entry));
     XrLirType types[] = {cell,cell}; OK(xr_lir_add_block(c.module,worker,types,2,&join));
     OK(xr_lir_function_parameter(c.module,worker,0,&formal));
-    XrLirValue outer = callable_fixture_scope(&c,entry,(XrLirValue){0}), inner = callable_fixture_scope(&c,entry,outer);
-    XrLirValue bind[] = {outer,formal}, bound = ca_value(&c,entry,XR_LIR_FUNCTION_BIND,cell,bind,2);
-    XrLirValue kept = callable_fixture_leave(&c,entry,inner,formal,cell);
-    XrLirValue arguments[] = {formal,formal};
+    XrLirValue arguments[2] = {{0}};
+    for (unsigned n = 0; n < 2; ++n) arguments[n] = ca_value(&c,entry,XR_LIR_VALUE_RETAIN,cell,&formal,1);
     XrLirInstruction branch = {.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edge_count=1,.edges={{join,arguments,2}}};
     OK(xr_lir_set_terminator(c.module,entry,&branch));
     XrLirValue first = {0}, second = {0};
@@ -45,10 +45,8 @@ static void callable_cell_c_fixture(XrLirModule **output, XrLirFunction *root, b
         XrLirValue received = ca_value(&c,join,XR_LIR_CELL_READ,payload,&second,1);
         answer = ca_binary(&c,join,XR_LIR_SUB,ca_binary(&c,join,XR_LIR_ADD,original,received),ca_constant(&c,join,40));
     }
-    XrLirValue copy = ca_value(&c,join,XR_LIR_VALUE_RETAIN,cell,&bound,1);
-    ca_effect(&c,join,XR_LIR_VALUE_DROP,copy);
-    (void)kept;
-    (void)callable_fixture_leave(&c,join,outer,(XrLirValue){0},XR_LIR_UNIT); ca_return(&c,join,answer);
+    ca_effect(&c,join,XR_LIR_VALUE_DROP,second); ca_effect(&c,join,XR_LIR_VALUE_DROP,first);
+    ca_return(&c,join,answer);
     OK(xr_lir_declare_function(c.module,&(XrLirFunctionSpec){.name="root",.name_length=4,.result=XR_LIR_I64},root));
     OK(xr_lir_define_function(c.module,*root));
     OK(xr_lir_add_block(c.module,*root,NULL,0,&entry)); OK(xr_lir_set_entry(c.module,*root,entry));
@@ -56,7 +54,8 @@ static void callable_cell_c_fixture(XrLirModule **output, XrLirFunction *root, b
     XrLirValue identity = ca_value(&c,entry,XR_LIR_CELL_NEW,cell,&seed,1), function = {0};
     if (map) ca_effect(&c,entry,XR_LIR_MAP_DROP,seed);
     OK(xr_lir_emit_value(c.module,entry,&(XrLirInstruction){.op=XR_LIR_FUNCTION_REF,.type=callable,.callee=worker,
-        .operands=&identity,.operand_count=1,.bits=owned ? XR_LIR_CLOSURE_OWNED : XR_LIR_CLOSURE_FRAME,.source=ca_source()},&function));
+        .operands=&identity,.operand_count=1,.bits=XR_LIR_CLOSURE_OWNED,.source=ca_source()},&function));
     answer = ca_value(&c,entry,XR_LIR_CALL_INDIRECT,XR_LIR_I64,&function,1);
+    ca_effect(&c,entry,XR_LIR_VALUE_DROP,function); ca_effect(&c,entry,XR_LIR_VALUE_DROP,identity);
     ca_return(&c,entry,answer); OK(xr_lir_module_finish(c.module,NULL)); *output = c.module;
 }

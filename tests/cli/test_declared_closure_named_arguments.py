@@ -5,11 +5,7 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.lir_refusal import lowering_exit, require_refusal
 
 
 def command(args: list[str], status: int = 0) -> subprocess.CompletedProcess:
@@ -50,20 +46,9 @@ def main() -> None:
         source = root / "program.xr"
         native = root / ("program.exe" if os.name == "nt" else "program")
         output = root / "program.c"
-        for index, (text, expected) in enumerate(positives):
+        for text, expected in positives:
             source.write_text(text + "\n", encoding="utf-8")
             command([binary, "check", str(source)])
-            if index in (2, 4, 6):
-                # Passing a closure as another closure's environment is outside
-                # the current LIR carrier. The same positional inputs reject.
-                rejected = root / f"refused-{index}.exe"
-                status = lowering_exit(binary)
-                vm = command([binary, "run", str(source)], status)
-                built = command([binary, "build", str(source), "-o", str(rejected)], status)
-                require_refusal(binary, f"test_declared_closure_named_arguments/{index}", source,
-                                b"FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
-                                (vm, built), (rejected,))
-                continue
             assert command([binary, "run", str(source)]).stdout.replace(b"\r\n", b"\n") == expected
             command([binary, "build", str(source), "-o", str(native)])
             assert command([str(native)]).stdout.replace(b"\r\n", b"\n") == expected
@@ -95,7 +80,7 @@ def main() -> None:
                 command([binary, "build", "--c-only", str(source), "-o", str(output)])
                 products.append(output.read_bytes())
             assert products[0] == products[1], "named closure arguments changed generated C"
-    print("Declared closure names: thirteen checked declarations, seven VM/native products, three existing LIR boundaries, seven exact diagnostics and three byte-identical C pairs PASS")
+    print("Declared closure names: thirteen checked declarations, ten VM/native products, seven exact diagnostics and three byte-identical C pairs PASS")
 
 
 if __name__ == "__main__":

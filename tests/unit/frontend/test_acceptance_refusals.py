@@ -117,9 +117,9 @@ class RefusalTests(unittest.TestCase):
                     refusals.verify_emission(item, generated, root, compiler(root))
 
     def test_reviewed_inventory_and_exact_four_commands_on_both_compilers(self):
-        self.assertEqual(len(refusals.RULES), 23)
+        self.assertEqual(len(refusals.RULES), 20)
         self.assertEqual(Counter(": error:" in r["current"] for r in refusals.RULES.values()),
-                         {True: 15, False: 8})
+                         {True: 15, False: 5})
         self.assertEqual(refusals.RULES[SOURCE]["prior"], ":1:25: error: name is not an initialized value")
         self.assertEqual(refusals.RULES[SOURCE]["current"],
                          ":1:44: error: expression cannot satisfy its declared type")
@@ -151,7 +151,7 @@ class RefusalTests(unittest.TestCase):
         after = gate.runner.summarize(rows)
         self.assertEqual((before["programs"], before["check"]), (0, 0))
         self.assertCountEqual(before["supplemental"], refusals.RULES)
-        self.assertEqual((after["programs"], after["check"]), (23, 8))
+        self.assertEqual((after["programs"], after["check"]), (20, 5))
         self.assertEqual(after["supplemental"], [])
         for totals in (before, after):
             for name in ("vm", "build", "native", "agreement", "equal", "semantic_pairs"):

@@ -1,0 +1,25 @@
+// A C function value is its entry alone: nothing retains or releases it.
+fn next(v: i64) -> i64 { return v + 1 }
+fn twice(v: i64) -> i64 { return v * 2 }
+fn same(f: CFn<fn(i64) -> i64>) -> CFn<fn(i64) -> i64> { return f }
+fn pick(k: i64) -> CFn<fn(i64) -> i64> { return k > 1 ? next : twice }
+fn made() -> CFn<fn(i64) -> i64> { return next }
+const kept = same(next)
+const direct: CFn<fn(i64) -> i64> = twice
+fn apply(f: CFn<fn(i64) -> i64>, n: i64) -> i64 { return f(n) }
+fn loop(n: i64) -> i64 {
+    var f: CFn<fn(i64) -> i64> = next
+    var sum = 0
+    for (i in 0..n) {
+        sum += f(i)
+        f = i % 2 == 0 ? same(twice) : pick(i)
+    }
+    return sum
+}
+fn read() -> i64 { return kept(10) + direct(10) }
+print(same(next)(3))
+print(pick(1)(5), pick(2)(5))
+print(made()(1))
+print(apply(kept, 8), apply(same(direct), 8))
+print(loop(6))
+print(read())

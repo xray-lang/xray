@@ -157,12 +157,7 @@ static bool lir_home_temporary(LirHomeBuilder *b, XrLirValueHome *home) {
     if (xr_lir_value_layouts_at(b->layouts, home->type - 1, &key, &plan) != XR_LIR_VALUE_LAYOUT_OK ||
         xrt_value_plan_view(plan, &spec) != XRT_MANAGED_OK)
         return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT, "owned temporary lost its receiving layout");
-    bool borrowed = home->transport == XR_LIR_CALLABLE_TRANSPORT_FRAME || home->transport == XR_LIR_CALLABLE_TRANSPORT_BORROW ||
-        home->cell_transport == XR_LIR_CELL_TRANSPORT_BORROW;
-    if (borrowed) { spec.owned_count = 0; spec.owned_offsets = NULL; }
-    if (!lir_home_reserve(b, &spec, &home->temporary_offset, &home->temporary_first_owner)) return false;
-    if (borrowed) home->temporary_first_owner = SIZE_MAX;
-    return true;
+    return lir_home_reserve(b, &spec, &home->temporary_offset, &home->temporary_first_owner);
 }
 static bool lir_home_slice(LirHomeBuilder *b, XrLirValueHome *home, uint32_t value) {
     if (home->parameter) {
@@ -358,46 +353,27 @@ static bool lir_home_binding_input(LirHomeBuilder *b, XrLirOwnershipFact fact) {
         return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"borrowed binding copy lost its incoming formal");
     return true;
 }
-static bool lir_home_callable_rows(LirHomeBuilder *b, const XrLirOwnershipPlan *ownership, XrLirValueHome *values) {
-    XrLirOwnershipFunction function;
-    if (xr_lir_ownership_function_at(ownership,b->compiler.function.id,&function) != XR_LIR_OK)
-        return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"callable transport lost its ownership snapshot");
-    for (uint32_t n = 0; n < function.fact_count; ++n) {
-        XrLirOwnershipFact fact;
-        if (xr_lir_ownership_fact_at(ownership,function.fact_offset + n,&fact) != XR_LIR_OK)
-            return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"callable transport fact disappeared");
-        if (fact.kind == XR_LIR_OWNERSHIP_CELL_VALUE) {
-            XrLirCellType cell;
-            if (!fact.value || fact.value > b->compiler.view.value_count ||
-                !xr_lir_cell_value_type(b->compiler.input,fact.type,&cell) || cell.payload != fact.cell_payload ||
-                (fact.cell_transport != XR_LIR_CELL_TRANSPORT_BORROW && fact.cell_transport != XR_LIR_CELL_TRANSPORT_OWNED))
-                return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"Cell transport lost its exact payload or source");
-            XrtValuePlanSpec payload; uint32_t ordinal;
-            if (!lir_home_spec(b,(XrLirValueLayoutKey){cell.payload,0,0},&payload,&ordinal)) return false;
-            values[fact.value].cell_payload_type = ordinal + 1;
-            values[fact.value].cell_transport = fact.cell_transport;
-            continue;
-        }
-        if (fact.kind != XR_LIR_OWNERSHIP_CALLABLE_VALUE) continue;
-        if (!fact.value || fact.value > b->compiler.view.value_count || fact.target_value > b->compiler.view.value_count)
-            return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"callable transport names an invalid SSA value");
-        XrLirValueHome *home = &values[fact.value];
-        home->transport = fact.callable_transport;
-        home->borrow_source = home->transport == XR_LIR_CALLABLE_TRANSPORT_OWNED ? 0 : fact.target_value;
-        if (home->transport == XR_LIR_CALLABLE_TRANSPORT_MIXED || home->transport == XR_LIR_CALLABLE_TRANSPORT_NONE)
-            return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_UNSUPPORTED,"mixed callable transport requires explicit owning and borrowing edge handling");
-        if (home->transport == XR_LIR_CALLABLE_TRANSPORT_OWNED && fact.callable_operation == XR_LIR_FUNCTION_REF) {
-            if (!fact.callable_function || fact.callable_function > xr_lir_function_count(b->compiler.input))
-                return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"owning constructor lost its exact environment target");
-            XrLirClosureTarget target;
-            if (xr_lir_closure_target_view(b->compiler.input,(XrLirFunction){b->compiler.input,fact.callable_function},&target) != XR_LIR_OK)
-                return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"owning constructor has no exact target signature");
-            const XrtValuePlan *plan = NULL;
-            if (xr_lir_value_layouts_lookup(b->layouts,(XrLirValueLayoutKey){target.callable,0,fact.callable_function},
-                    &plan,&home->environment_type) != XR_LIR_VALUE_LAYOUT_OK)
-                return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"owning constructor lost its common environment projection");
-        }
+/* The payload of a Cell and the environment of a heap constructor have rows of
+ * their own in the receiving image. */
+static bool lir_home_identity_rows(LirHomeBuilder *b, XrLirValueHome *home, XrLirType type,
+    const XrLirInstructionView *definition) {
+    XrLirCellType cell;
+    if (xr_lir_cell_value_type(b->compiler.input, type, &cell)) {
+        XrtValuePlanSpec payload;
+        uint32_t ordinal;
+        if (!lir_home_spec(b, (XrLirValueLayoutKey){cell.payload, 0, 0}, &payload, &ordinal)) return false;
+        home->cell_payload_type = ordinal + 1;
+        return true;
     }
+    if (!definition || definition->op != XR_LIR_FUNCTION_REF || definition->bits != XR_LIR_CLOSURE_OWNED) return true;
+    XrLirClosureTarget target;
+    const XrtValuePlan *plan = NULL;
+    if (xr_lir_closure_target_view(b->compiler.input,
+            (XrLirFunction){b->compiler.input, definition->callee}, &target) != XR_LIR_OK ||
+        xr_lir_value_layouts_lookup(b->layouts, (XrLirValueLayoutKey){target.callable, 0, definition->callee},
+            &plan, &home->environment_type) != XR_LIR_VALUE_LAYOUT_OK)
+        return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT,
+            "heap closure constructor lost its environment layout");
     return true;
 }
 static bool lir_home_borrows_literal_key(const XrLirModule *module, const XrLirInstructionView *view) {
@@ -1099,7 +1075,7 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
     for (size_t v = 0; v < count; ++v) values[v] = (XrLirValueHome){.type=0,
         .offset=SIZE_MAX, .first_owner=SIZE_MAX, .temporary_offset=SIZE_MAX, .temporary_first_owner=SIZE_MAX,
         .view_parameter=UINT32_MAX};
-    if (!lir_home_callable_rows(b,ownership,values) || !lir_home_stationary_owners(b, ownership, values, count)) return false;
+    if (!lir_home_stationary_owners(b, ownership, values, count)) return false;
     if (!lir_home_landing(b, values, count) || !lir_home_static_borrows(c, values, count)) return false;
     for (size_t index = 1; index <= c->view.value_count; ++index) {
         uint32_t v = (uint32_t)index;
@@ -1139,15 +1115,11 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
             if (!lir_home_reserve_value(b, home->type, &home->offset, &home->value_home)) return false;
             continue;
         }
-        bool callable = spec.kind == XRT_VALUE_FUNCTION;
-        bool cell = spec.kind == XRT_VALUE_CELL;
-        bool borrowed = callable && (home->transport == XR_LIR_CALLABLE_TRANSPORT_FRAME ||
-            home->transport == XR_LIR_CALLABLE_TRANSPORT_BORROW);
-        borrowed |= cell && home->cell_transport == XR_LIR_CELL_TRANSPORT_BORROW;
-        if (cell && (!home->cell_transport || !home->cell_payload_type))
-            return lir_home_fail(c,XR_LIR_VALUE_LAYOUT_ARGUMENT,"Cell value has no verified identity transport");
-        if (callable && !home->transport)
-            return lir_home_fail(c,XR_LIR_VALUE_LAYOUT_UNSUPPORTED,"callable value has no verified transport fact");
+        if (!lir_home_identity_rows(b, home, type, definition)) return false;
+        /* A C function is its entry alone. */
+        bool borrowed = (spec.kind == XRT_VALUE_FUNCTION && (spec.signature.flags & XRT_VALUE_C_ABI)) ||
+            ((spec.kind == XRT_VALUE_FUNCTION || spec.kind == XRT_VALUE_CELL) &&
+                xr_lir_internal_unowned_value(&c->input->functions[c->function.id - 1], v));
         if (borrowed) { home->owner_count = 0; spec.owned_count = 0; spec.owned_offsets = NULL; }
         for (uint32_t p = 0; p < c->view.parameter_count; ++p)
             if (c->view.parameters[p] == v) home->parameter = p + 1;
@@ -1212,28 +1184,9 @@ static int lir_home_edge_order(const void *left, const void *right) {
     if (a->edge != c->edge) return a->edge < c->edge ? -1 : 1;
     return a->argument < c->argument ? -1 : a->argument != c->argument;
 }
-static bool lir_home_cell_stage(LirHomeBuilder *b, const XrLirValueHome *source,
-    const XrLirValueHome *target, XrLirHomeWorkspace workspace, XrLirHomeTransfer *transfer) {
-    if (source->cell_transport != XR_LIR_CELL_TRANSPORT_BORROW ||
-        target->cell_transport != XR_LIR_CELL_TRANSPORT_OWNED) return true;
-    if (!source->parameter || source->owner_count || source->first_owner != SIZE_MAX ||
-        target->owner_count != 1 || transfer->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_COPY)
-        return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"borrowed Cell edge lost its actual formal COPY");
-    const XrtValuePlan *plan = NULL; XrLirValueLayoutKey key; XrtValuePlanSpec spec;
-    if (xr_lir_value_layouts_at(b->layouts,target->type - 1,&key,&plan) != XR_LIR_VALUE_LAYOUT_OK ||
-        xrt_value_plan_view(plan,&spec) != XRT_MANAGED_OK || spec.kind != XRT_VALUE_CELL ||
-        spec.owned_count != 1 || spec.owned_offsets[0] != 0)
-        return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"borrowed Cell stage lost its same-image identity plan");
-    workspace.kind = XR_LIR_HOME_WORKSPACE_CELL_BORROW_STAGE;
-    workspace.type = target->type; workspace.value = transfer->source;
-    workspace.temporary_offset = workspace.temporary_first_owner = SIZE_MAX;
-    if (!lir_home_reserve(b,&spec,&workspace.offset,&workspace.first_owner)) return false;
-    transfer->borrowed_owner_workspace = b->workspaces.count;
-    return lir_home_append(b,&b->workspaces,&workspace);
-}
 static bool lir_home_header_stage(LirHomeBuilder *b, const XrLirValueHome *source,
     const XrLirValueHome *target, XrLirHomeWorkspace workspace, XrLirHomeTransfer *transfer) {
-    if (!source->parameter || source->cell_transport || source->view_storage) return true;
+    if (!source->parameter || source->view_storage) return true;
     const XrtValuePlan *plan = NULL; XrLirValueLayoutKey key; XrtValuePlanSpec spec;
     if (xr_lir_value_layouts_at(b->layouts,source->type - 1,&key,&plan) != XR_LIR_VALUE_LAYOUT_OK ||
         xrt_value_plan_view(plan,&spec) != XRT_MANAGED_OK)
@@ -1354,8 +1307,6 @@ static bool lir_home_positions(LirHomeBuilder *b, const XrLirHomeEvent *const *s
                         .target_workspace=slice ? values[target.parameters[p + offset]].view_workspace : 0,
                         .borrowed_owner_workspace=SIZE_MAX,
                         .source_storage=slice ? values[edge.arguments[p]].view_storage : XR_LIR_SLICE_STORAGE_NONE};
-                    if (!lir_home_cell_stage(b,&values[transfer.source],&values[transfer.target],
-                        (XrLirHomeWorkspace){.block=id.id,.instruction=n + 1},&transfer)) return false;
                     if (!lir_home_header_stage(b,&values[transfer.source],&values[transfer.target],
                         (XrLirHomeWorkspace){.block=id.id,.instruction=n + 1},&transfer)) return false;
                     if (slice && !lir_home_slice_stage(b,&values[transfer.source],&values[transfer.target],
@@ -1369,7 +1320,7 @@ static bool lir_home_positions(LirHomeBuilder *b, const XrLirHomeEvent *const *s
     }
     return position == selected_count || lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "selected transfer has no matching edge");
 }
-/* Callable and ordinary owner events are collected independently. Sort only
+/* Loan and ordinary owner events are collected independently. Sort only
  * their existing positions once, then merge while projecting real LIR edges. */
 static bool lir_home_edges(LirHomeBuilder *b) {
     size_t count = 0;
@@ -1489,18 +1440,16 @@ static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *owner
             .argument=fact.argument,.edge=fact.edge,.target_block=fact.target_block,.target=fact.target_value,
             .operation=fact.set_operation ? (uint32_t)fact.set_operation :
                 fact.string_operation ? (uint32_t)fact.string_operation :
-                fact.cell_transport ? (uint32_t)fact.cell_operation :
-                fact.kind >= XR_LIR_OWNERSHIP_CALLABLE_VALUE ? (uint32_t)fact.callable_operation :
+                fact.kind == XR_LIR_OWNERSHIP_CELL_OPERATION ? (uint32_t)fact.cell_operation :
                 fact.kind == XR_LIR_OWNERSHIP_MAP_OPERATION ? (uint32_t)fact.map_operation : (uint32_t)fact.array_operation,
-            .callable_function=fact.callable_function,.callable_scope=fact.callable_scope,
-            .callable_transport=fact.callable_transport,.callable_materialize=fact.callable_materialize,.transfer_mode=fact.transfer_mode,
+            .transfer_mode=fact.transfer_mode,
             .view_operation=fact.view_operation,.view_workspace=view_workspace,.view_cleanup=fact.view_cleanup,
             .hold_transfer_mode=fact.hold_transfer_mode,
             .view_storage=fact.view_storage,.view_parameter=fact.view_parameter,
-            .cell_operation=fact.cell_operation,.cell_transport=fact.cell_transport,.cell_scope=fact.cell_scope,
+            .cell_operation=fact.cell_operation,
             .forwarding_mode=fact.forwarding_mode,.forwarding_drop=fact.forwarding_drop,
             .array_result=fact.array_result,.array_index=fact.array_index,.array_item=fact.array_item};
-        if (fact.cell_transport) {
+        if (fact.cell_operation) {
             if (!fact.value || fact.value > b->homes->value_count || !b->homes->values[fact.value].cell_payload_type)
                 return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"Cell event lost its actual identity home");
             row.cell_type = b->homes->values[fact.value].type;
@@ -1530,8 +1479,7 @@ static bool lir_home_direct_header_row(const LirHomeBuilder *b, XrLirHomeTransfe
         transfer.borrowed_owner_workspace != SIZE_MAX) return false;
     const XrLirValueHome *from = &homes->values[transfer.source], *to = &homes->values[transfer.target];
     if (!from->type || from->type != to->type || from->parameter || to->parameter ||
-        from->borrow_source || to->borrow_source || from->transport || to->transport ||
-        from->cell_transport || to->cell_transport || from->view_workspace || to->view_workspace ||
+        from->borrow_source || to->borrow_source || from->view_workspace || to->view_workspace ||
         from->view_storage || to->view_storage || from->owner_count != 1 || to->owner_count != 1 ||
         from->byte_count || to->byte_count || from->size != sizeof(XrtManagedHeader *) || to->size != from->size)
         return false;

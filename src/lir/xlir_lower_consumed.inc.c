@@ -55,7 +55,10 @@ static bool lower_consuming_candidate(Lower *c, uint32_t index) {
 }
 static bool lower_consumable_formal(Lower *c, uint32_t index, uint32_t p) {
     const XrXirFunction *f = &c->source->functions[index];
-    if (c->owned_bindings && c->owned_bindings[index] && c->owned_bindings[index][p]) return false;
+    /* An environment in the frame borrows what it captures from a caller. */
+    for (uint32_t i = 0; i < f->instruction_count; ++i)
+        for (uint32_t a = 0; f->instructions[i].op == XR_XIR_FUNCTION_REF && a < f->instructions[i].args[1]; ++a)
+            if (f->operands[f->instructions[i].args[0] + a] == p) return false;
     return xr_lir_identity_free_owner(lower_type(c, f->parameters[p]), lower_array_element(c, f->parameters[p]));
 }
 static bool lower_direct_call(const Lower *c, uint32_t function, uint32_t instruction) {
@@ -191,6 +194,9 @@ static bool lower_taken_owner(LowerFunction *f, uint32_t b, uint32_t value, XrLi
     XrLirValue source = {0};
     if (!lower_value(f, value, &source)) return false;
     *owner = source;
+    if (xr_lir_function_owner_type(c->module, lower_value_type(f, source)) && lower_unowned_value(f, source))
+        return lower_frame_closure(f, source) ||
+            (lower_managed_copy(f, b, source, owner) && lower_fail_runtime_forward(f, b, owner, 1));
     /* A Task handle keeps the value of its constructor under every name. */
     if (xr_lir_task_handle(lower_value_type(f, source))) return true;
     if (value >= f->source->parameter_count && lower_reads_binding(f, value, source.id))
@@ -228,8 +234,7 @@ static bool lower_argument_ends(LowerFunction *f, uint32_t b, uint32_t value, Xr
     uint32_t i = value - f->source->parameter_count;
     *ends = lower_owner_take(f->source->instructions[i].op);
     if (*ends) return true;
-    const XrLirValueData *data = &f->owner->module->functions[f->function.id - 1].values[owner.id - 1];
-    if (data->parameter && !data->block) return true;
+    if (lower_unowned_value(f, owner)) return true;
     if (!lower_scope_reference_uses(f->owner, f->source, &f->scope_reference_uses)) return false;
     if (f->scope_reference_uses[i] != 1) return true;
     const XrXirInstruction *term = lower_term(f->owner, f->source, b);
@@ -245,6 +250,20 @@ static bool lower_argument_ends(LowerFunction *f, uint32_t b, uint32_t value, Xr
     for (uint32_t n = 0; n < f->cell_count; ++n)
         if (n != cell && f->current[n].id == owner.id) return true;
     *ends = true;
+    return true;
+}
+
+/* RESULT names what VALUE names. That is the same value when nothing owns it
+ * here, and when nothing else reads it. Otherwise RESULT needs an owner. */
+static bool lower_same_value(LowerFunction *f, uint32_t b, uint32_t value, XrLirValue owner, uint32_t result, bool *same) {
+    XrLirType type = lower_value_type(f, owner);
+    bool ends = false;
+    *same = !lower_managed_type(f->owner, type) ||
+        (xr_lir_function_owner_type(f->owner->module, type) && lower_unowned_value(f, owner));
+    if (!*same && !lower_argument_ends(f, b, value, owner, &ends)) return false;
+    if (ends) *lower_owner_slot(f, value) = f->values[value] = (XrLirValue){0};
+    *same |= ends;
+    if (*same) f->values[result] = owner;
     return true;
 }
 

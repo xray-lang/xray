@@ -133,7 +133,7 @@ static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLir
         XrLirType limit = (XrLirType)(XR_LIR_TYPE_COUNT + set->constructed);
         XrLirValueLayoutStatus status = need_type(set,target->closure.callable,limit);
         for (uint32_t p = 0; p < target->closure.capture_count && status == XR_LIR_VALUE_LAYOUT_OK; ++p)
-            status = need_type(set,target->parameter_types[p],limit);
+            status = need_shaped_type(set, target->parameter_types[p], target->values[p].array_element, limit);
         if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
     }
     for (size_t row = XR_LIR_TYPE_COUNT + set->constructed; row-- > XR_LIR_TYPE_COUNT;) {
@@ -281,15 +281,10 @@ static XrLirValueLayoutStatus environment_spec(const XrLirModule *module, const 
         .entry={function,dependency(set,target->closure.callable)}};
     for (uint32_t p = 0; p < target->closure.capture_count; ++p) {
         XrtValuePlanSpec child;
-        if (xrt_value_plan_view(dependency(set,target->parameter_types[p]),&child) != XRT_MANAGED_OK)
-            return XR_LIR_VALUE_LAYOUT_ARGUMENT;
-        const bool json = xrt_value_plan_json_capture(&child);
-        if (child.kind != XRT_VALUE_BOOL && child.kind != XRT_VALUE_I64 && child.kind != XRT_VALUE_U8 &&
-            child.kind != XRT_VALUE_U64 && child.kind != XRT_VALUE_F64 && child.kind != XRT_VALUE_FUNCTION &&
-            child.kind != XRT_VALUE_STRING && child.kind != XRT_VALUE_MAP_STRING_I64 &&
-            child.kind != XRT_VALUE_CELL && child.kind != XRT_VALUE_ATOMIC_I64 && !json)
-            return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
-        spec->dynamic_owners |= json;
+        if (xrt_value_plan_view(shaped_dependency(set, target->parameter_types[p], target->values[p].array_element),
+                &child) != XRT_MANAGED_OK) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+        if (!xrt_value_plan_capture(&child)) return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
+        spec->dynamic_owners |= child.dynamic_owners;
         if (child.alignment > spec->alignment) spec->alignment = child.alignment;
         if (!align_size(&spec->size,child.alignment) || !extent_add(&spec->size,child.size,1) ||
             !extent_add(&spec->owned_count,child.owned_count,1)) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
@@ -307,7 +302,8 @@ static void fill_environment(const XrLirModule *module, const XrLirValueLayouts 
     spec->captures = captures; spec->owned_offsets = spec->owned_count ? owned : NULL;
     size_t offset = 0, leaves = 0;
     for (uint32_t p = 0; p < target->closure.capture_count; ++p) {
-        const XrtValuePlan *plan = dependency(set,target->parameter_types[p]); XrtValuePlanSpec child;
+        const XrtValuePlan *plan = shaped_dependency(set, target->parameter_types[p], target->values[p].array_element);
+        XrtValuePlanSpec child;
         XR_CHECK(xrt_value_plan_view(plan,&child) == XRT_MANAGED_OK && align_size(&offset,child.alignment),
             "environment offsets were checked before receiving scratch allocation");
         captures[p] = (XrtValueSlotSpec){.type = plan, .offset = offset};

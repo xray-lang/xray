@@ -13,7 +13,8 @@
  *   that follows finds one owner less. Every exit runs the cleanups of a scope
  *   as code of that scope, so the first recipe outside of it comes after them.
  *   A cancelled wait runs them in its unwind tree. Several waits share a tree,
- *   so it releases what any of them holds.
+ *   so it releases what any of them holds. A closure can still use a variable
+ *   that it captures when nothing else does, so its scope keeps that one.
  */
 #include "xxir_owner_type.h"
 
@@ -71,6 +72,7 @@ typedef struct SourceReleases {
     uint32_t *run;   /* The first later recipe of another full expression, or the end of the block. */
     uint32_t *leave; /* The first later recipe outside of the scope, or the end of the block. */
     uint32_t *wait;  /* The first recipe from here on that a cancellation can end, or the end of the block. */
+    uint32_t *captured; /* By value: whether a closure captures it. */
     SourceReleaseTree statements;
     uint32_t entry;  /* The block that the function starts with. */
     uint32_t *rows_at; /* The first row to release in front of a recipe. */
@@ -268,13 +270,13 @@ static bool source_release_within(const SourceReleases *r, uint32_t recipe, cons
         source_release_in_statement(r, here->lexical_parent_statement, value->end);
 }
 
-/* The type of what one owner ends. Functions and iterators follow scopes of
- * their own, and an error follows its handler. */
+/* The type of what one owner ends. Iterators follow scopes of their own, and
+ * an error follows its handler. */
 static XrXirOwnerKind source_release_kind(const SourceReleases *r, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(&r->ctx->types, type);
     if (type == XR_XIR_UNIT || type == XR_XIR_BUFFER_STORAGE || type == XR_XIR_ERROR ||
-        (node && (node->kind == XR_XIR_TYPE_CELL || node->kind == XR_XIR_TYPE_CALLABLE ||
-            node->kind == XR_XIR_TYPE_ITERATOR || node->kind == XR_XIR_TYPE_UNION))) return XR_XIR_OWNER_NONE;
+        (node && (node->kind == XR_XIR_TYPE_CELL || node->kind == XR_XIR_TYPE_ITERATOR ||
+            node->kind == XR_XIR_TYPE_UNION))) return XR_XIR_OWNER_NONE;
     XrXirOwnerKind kind = source_owner_kind(r->ctx, type);
     return kind == XR_XIR_OWNER_STORAGE || kind == XR_XIR_OWNER_IDENTITY ? kind : XR_XIR_OWNER_NONE;
 }
@@ -310,11 +312,20 @@ static void source_release_bindings(SourceReleases *r) {
     }
 }
 
+static void source_release_captures(SourceReleases *r) {
+    for (uint32_t i = 0; i < r->body->count; ++i) {
+        const XrXirInstruction *op = &r->body->recipes[i].instruction;
+        for (uint32_t a = 0; op->op == XR_XIR_FUNCTION_REF && a < op->args[1]; ++a)
+            r->captured[r->body->operands[op->args[0] + a]] = 1;
+    }
+}
+
 static bool source_release_inventory(SourceReleases *r) {
     SourceFunction *body = r->body;
     const XrXirFunction *function = &r->ctx->functions[r->ctx->function];
     uint32_t root = body->typed_scope.owner ? body->typed_scope.index : SOURCE_RELEASE_NONE;
     source_release_bindings(r);
+    source_release_captures(r);
     for (uint32_t p = 0; p < r->parameters; ++p) {
         XrXirType type = function->parameters[p];
         XrXirOwnerKind kind = xr_xir_declared_parameter_mode(&r->ctx->types, type, function->consume_parameters,
@@ -331,7 +342,8 @@ static bool source_release_inventory(SourceReleases *r) {
             bool cell = xr_xir_op_makes_cell(op->op);
             uint32_t id = r->parameters + i;
             if (!source_release_defines(r, i) || (cell && r->scope[id] == SOURCE_RELEASE_NONE)) continue;
-            XrXirOwnerKind kind = source_release_kind(r, cell ? xr_xir_cell_element(&r->ctx->types, op->type) : op->type);
+            XrXirOwnerKind kind = cell && r->captured[id] ? XR_XIR_OWNER_IDENTITY :
+                source_release_kind(r, cell ? xr_xir_cell_element(&r->ctx->types, op->type) : op->type);
             if (kind == XR_XIR_OWNER_NONE) continue;
             source_release_add(r, (SourceOwner) {.id = id, .block = b, .since = i, .cell = cell,
                 .end = body->recipes[i].lexical_statement, .shared = source_release_reads_place(op->op)}, kind);
@@ -358,8 +370,7 @@ static void source_release_borrows(SourceReleases *r, uint32_t recipe) {
         /* A copy can be all that is left of what it copies. */
         value->shared = source->shared || (op->op != XR_XIR_COPY && source->end == value->end);
     }
-    if (op->op != XR_XIR_FUNCTION_REF && (op->type == XR_XIR_UNIT ||
-        source_owner_kind(r->ctx, op->type) != XR_XIR_OWNER_BORROWED)) return;
+    if (op->type == XR_XIR_UNIT || source_owner_kind(r->ctx, op->type) != XR_XIR_OWNER_BORROWED) return;
     for (uint32_t a = 0; a < count; ++a)
         if ((source = source_release_owner(r, ids[a]))) source->untracked = true;
 }
@@ -778,7 +789,7 @@ static bool source_release_plan(SourceContext *ctx, SourceReleasePlan *plan) {
         .result = ctx->functions[ctx->function].result,
         .timed = ctx->identities[ctx->function].test_timeout_milliseconds != 0};
     size_t values = (size_t) r.parameters + body->count;
-    uint32_t *rows = source_scratch(ctx, values * 8, sizeof(*rows), true);
+    uint32_t *rows = source_scratch(ctx, values * 9, sizeof(*rows), true);
     r.values = source_scratch(ctx, values, sizeof(*r.values), false);
     bool ok = rows && r.values;
     if (ok) {
@@ -790,6 +801,7 @@ static bool source_release_plan(SourceContext *ctx, SourceReleasePlan *plan) {
         r.run = r.write + values;
         r.leave = r.run + values;
         r.wait = r.leave + values;
+        r.captured = r.wait + values;
         memset(r.rows_at, 0xff, body->count * sizeof(*r.rows_at));
         memset(r.scope, 0xff, values * sizeof(*r.scope));
         while (!source_release_live_block(&r, r.entry) || body->blocks[r.entry].runtime) ++r.entry;

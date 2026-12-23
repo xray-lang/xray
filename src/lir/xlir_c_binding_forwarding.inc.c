@@ -50,7 +50,7 @@ static bool c_binding_forward_geometry(LirC *c, const XrLirHomeEvent *event,
     if (binding->kind!=XR_LIR_HOME_BINDING_LOCAL || binding->parameter || binding->source ||
         !binding->type || binding->type!=value->type ||
         binding->type>c->value_types->count || value->parameter || value->borrow_source || value->owner_count!=1 ||
-        value->size!=sizeof(XrtManagedHeader *) || value->byte_count || value->transport || value->cell_transport ||
+        value->size!=sizeof(XrtManagedHeader *) || value->byte_count ||
         value->view_workspace || value->view_storage) return false;
     const XrtValuePlanSpec *spec=&c->value_types->rows[binding->type-1].spec;
     if ((map ? spec->kind!=XRT_VALUE_MAP_STRING_I64 : !xrt_value_kind_is_array(spec->kind)) ||

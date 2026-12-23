@@ -344,7 +344,7 @@ typedef enum XrRbcRegisterKind {
     XR_RBC_ARRAY_U8, XR_RBC_ARRAY_U64, XR_RBC_ARRAY_U8_CELL, XR_RBC_ARRAY_U64_CELL,
     XR_RBC_ARRAY_I64_REF, XR_RBC_ARRAY_STRING_REF, XR_RBC_ARRAY_U8_REF, XR_RBC_ARRAY_U64_REF,
     XR_RBC_VIEW_FRAME, XR_RBC_VIEW_CELL, XR_RBC_SLICE_I64, XR_RBC_STRING_REF, XR_RBC_FUNCTION,
-    XR_RBC_I64_BINDING, XR_RBC_CAPTURED_CELL, XR_RBC_CAPTURED_CELL_BORROW,
+    XR_RBC_I64_BINDING,
     XR_RBC_MAP_STRING_I64, XR_RBC_MAP_STRING_I64_CELL, XR_RBC_MAP_STRING_I64_REF,
     XR_RBC_SET_I64, XR_RBC_BOXED, XR_RBC_ARRAY_F64, XR_RBC_ARRAY_F64_CELL, XR_RBC_ARRAY_F64_REF,
     XR_RBC_TASK_I64, XR_RBC_TASK_UNIT, XR_RBC_TASK_GROUP, XR_RBC_TASK_STRING, XR_RBC_TASK_ARRAY_I64,
@@ -401,11 +401,6 @@ typedef enum XrRbcAggregateOperation {
     XR_RBC_AGGREGATE_STATE_CONSTRUCT, XR_RBC_AGGREGATE_STATE_INITIALIZE,
     XR_RBC_AGGREGATE_DISPLAY, XR_RBC_STRING_LIBRARY, XR_RBC_RANGE_CHECK, XR_RBC_AGGREGATE_CALL, XR_RBC_AGGREGATE_RETURN,
     XR_RBC_FUNCTION_REFERENCE, XR_RBC_FUNCTION_CALL, XR_RBC_FUNCTION_RETURN,
-    XR_RBC_FUNCTION_OWNED_REFERENCE, XR_RBC_FUNCTION_SCOPE_RETURN,
-    XR_RBC_FUNCTION_SCOPE_ENTER, XR_RBC_FUNCTION_SCOPE_LEAVE, XR_RBC_FUNCTION_BIND,
-    XR_RBC_FUNCTION_STATE_READ, XR_RBC_FUNCTION_STATE_WRITE,
-    XR_RBC_FUNCTION_STATE_CONSTRUCT, XR_RBC_FUNCTION_STATE_INITIALIZE,
-    XR_RBC_CAPTURED_CELL_NEW, XR_RBC_CAPTURED_CELL_READ, XR_RBC_CAPTURED_CELL_WRITE, XR_RBC_CAPTURED_CELL_BIND,
     XR_RBC_BOXED_NEW, XR_RBC_BOXED_RETAIN, XR_RBC_BOXED_DROP,
     XR_RBC_BOXED_FIELD, XR_RBC_BOXED_PRESENT, XR_RBC_BOXED_TAKE,
     XR_RBC_BOXED_STATE_READ, XR_RBC_BOXED_STATE_WRITE,
@@ -425,10 +420,6 @@ typedef struct XrRbcAggregateAccess {
 typedef struct XrRbcEnvironment {
     uint32_t callee, offset, producer;
 } XrRbcEnvironment;
-typedef struct XrRbcFunctionScopes {
-    const uint32_t *parents;
-    uint32_t count;
-} XrRbcFunctionScopes;
 
 typedef struct {
     const uint32_t *code;
@@ -615,10 +606,6 @@ typedef struct {
     XrRbcCodeLease code_lease;
     const uint32_t *callable_results;
     size_t callable_result_count;
-    // A scope cap projects into this owned directory, outside scalar registers.
-    // Parent zero names the activation; other ordinals are one-based here.
-    const XrRbcFunctionScopes *function_scopes;
-    size_t function_scope_count;
     const XrRbcFunctionCallableParameters *function_callable_parameters;
     size_t function_callable_parameter_count;
     /* Explicit immutable typed descriptions share the raw caller's code

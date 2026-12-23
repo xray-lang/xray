@@ -24,11 +24,11 @@ typedef struct XrLirValueHome {
      * producer needs only the destination home. SIZE_MAX if absent. */
     size_t temporary_offset, temporary_first_owner;
     size_t first_bytes, byte_count;
-    /* Callable rows keep the same type id as their signature plan, while the
-     * actual slot inventory follows this verified transport. Frame/formal
-     * borrows have no registered owner leaves, including a borrowed non-NULL
-     * Env pointer. environment_type names a constructor's same-image Env. */
-    XrLirCallableTransport transport;
+    /* A function value that the frame only reads keeps the type id of its
+     * signature plan without an owner slot: a formal, or a frame closure whose
+     * offset still names its own bytes. borrow_source names the sum whose
+     * payload this value reads in place. environment_type names the same-image
+     * environment that a heap constructor fills. */
     uint32_t borrow_source, environment_type;
     /* One-based existing workspace ordinal, zero for an unowned formal or a
      * non-View. The natural value's owner_count remains zero and first_owner
@@ -55,9 +55,8 @@ typedef struct XrLirValueHome {
      * parameter names the landing formal and stationary_owner the chain. */
     bool landing;
     /* Cell's actual payload plan is in this same receiving layout image.
-     * Borrowed Cell formals have no owner slot or offset. */
+     * A Cell formal has no owner slot or offset. */
     uint32_t cell_payload_type;
-    XrLirCellTransport cell_transport;
     XrLirSliceStorage view_storage;
     /* Exact zero-based physical formal ordinal, UINT32_MAX for local keepers. */
     uint32_t view_parameter;
@@ -80,8 +79,8 @@ typedef struct XrLirHomeTransfer {
      * remain BORROW; these one-based workspace ordinals describe physical RC. */
     XrLirOwnershipTransferMode hold_transfer_mode;
     uint32_t source_workspace, target_workspace;
-    /* SIZE_MAX is absent. A borrowed Cell/Slice/Set formal's logical COPY first
-     * retains into its real CELL/VIEW/HEADER_BORROW_STAGE owner. After all
+    /* SIZE_MAX is absent. A borrowed Slice/Set formal's logical COPY first
+     * retains into its real VIEW/HEADER_BORROW_STAGE owner. After all
      * staging succeeds the edge MOVEs that owner into its destination. The
      * formal never acquires a slot. */
     size_t borrowed_owner_workspace;
@@ -124,7 +123,6 @@ typedef struct XrLirHomeBinding {
 } XrLirHomeBinding;
 typedef enum XrLirHomeWorkspaceKind {
     XR_LIR_HOME_WORKSPACE_VIEW_HOLD = 1,
-    XR_LIR_HOME_WORKSPACE_CELL_BORROW_STAGE,
     /* One real Header-only slot. Logical formal COPY first retains all
      * sources here before one physical edge MOVE publication. */
     XR_LIR_HOME_WORKSPACE_VIEW_BORROW_STAGE,
@@ -148,9 +146,6 @@ typedef struct XrLirHomeWorkspace {
 typedef struct XrLirHomeEvent {
     uint32_t kind, block, instruction, source, argument, edge, target_block, target;
     uint32_t operation;
-    uint32_t callable_function, callable_scope;
-    XrLirCallableTransport callable_transport;
-    bool callable_materialize;
     XrLirOwnershipTransferMode transfer_mode;
     /* VALUE names its receiving workspace; END names the source workspace.
      * Selected edges carry both workspace ordinals in HomeTransfer instead. */
@@ -162,8 +157,6 @@ typedef struct XrLirHomeEvent {
     XrLirCellOperation cell_operation;
     /* One-based receiving Cell and payload image ids, not compiler type ids. */
     uint32_t cell_type, cell_payload_type;
-    XrLirCellTransport cell_transport;
-    uint32_t cell_scope;
     XrLirSliceStorage view_storage;
     uint32_t view_parameter;
     /* Consumers use this bounded candidate; ordinary events and homes stay live.

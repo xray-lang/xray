@@ -15,7 +15,7 @@
     "origin": "entry"
   },
   "lir_value_ref_capture_reject/value-ref-capture-reject": {
-    "diagnostic": ":5:9: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
+    "diagnostic": ":5:16: captured binding without a reference carrier is not supported by LIR lowering yet",
     "entry": "tests/lir/programs/value-ref-capture-reject.xr",
     "origin": "entry"
   },
@@ -49,21 +49,6 @@
     "entry": "demos/06-networking/http_server.xr",
     "origin": "entry"
   },
-  "test_declared_closure_named_arguments/2": {
-    "diagnostic": ":1:78: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
-    "entry": "{work}/program.xr",
-    "origin": "entry"
-  },
-  "test_declared_closure_named_arguments/4": {
-    "diagnostic": ":1:78: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
-    "entry": "{work}/program.xr",
-    "origin": "entry"
-  },
-  "test_declared_closure_named_arguments/6": {
-    "diagnostic": ":1:80: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
-    "entry": "{work}/program.xr",
-    "origin": "entry"
-  },
   "test_lir_cli_array_native/reject_class_i64_ref_call_nested": {
     "diagnostic": ":8:45: class field reference requires a synchronous integer leaf",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_class_i64_ref_call_nested.xr",
@@ -95,13 +80,8 @@
     "origin": "entry"
   },
   "test_lir_cli_array_native/reject_function_alias": {
-    "diagnostic": ":3:11: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
+    "diagnostic": ":3:19: function parameter type is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_function_alias.xr",
-    "origin": "entry"
-  },
-  "test_lir_cli_array_native/reject_function_reassign": {
-    "diagnostic": ":4:4: owned mutable function binding extent is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/array_lower/reject_function_reassign.xr",
     "origin": "entry"
   },
   "test_lir_cli_array_native/reject_function_ref": {
@@ -132,16 +112,6 @@
   "test_lir_cli_array_native/reject_scalar_ref_indirect_suspend": {
     "diagnostic": ":2:41: scalar reference callback requires a synchronous integer leaf",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_scalar_ref_indirect_suspend.xr",
-    "origin": "entry"
-  },
-  "test_lir_cli_array_native/reject_string_callback_pass": {
-    "diagnostic": ":5:11: String closure binding has an observable use is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/array_lower/reject_string_callback_pass.xr",
-    "origin": "entry"
-  },
-  "test_lir_cli_array_native/reject_string_callback_rebind": {
-    "diagnostic": ":2:9: String closure binding has an observable use is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/array_lower/reject_string_callback_rebind.xr",
     "origin": "entry"
   },
   "test_lir_cli_array_native/reject_string_capture_forward": {
@@ -202,11 +172,6 @@
   "test_lir_test_suite_catalog/string-map-indirect": {
     "diagnostic": ":4:22: String Map callable signature is not supported by LIR lowering yet",
     "entry": "{work}/demos/07-advanced/testing.xr",
-    "origin": "entry"
-  },
-  "test_scheduler_stress/invoke_defer/suspending/indirect_callable": {
-    "diagnostic": ":12:4: owned mutable function binding extent is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/invoke_defer/suspending/indirect_callable.xr",
     "origin": "entry"
   }
 }

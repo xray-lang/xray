@@ -223,7 +223,7 @@ static bool lower_unwind_enter(LowerFunction *f, uint32_t target, XrLirBlock fai
             continue;
         }
         const XrLirValueData *data = &c->module->functions[f->function.id - 1].values[value.id - 1];
-        if (lower_managed_type(c, data->type) && (!data->parameter || data->block)) {
+        if (lower_managed_type(c, data->type) && !xr_lir_internal_unowned_value(&c->module->functions[f->function.id - 1], value.id)) {
             uint32_t slot = 0;
             while (slot < count && origins[slot].id != value.id) ++slot;
             if (slot == count || data->held)

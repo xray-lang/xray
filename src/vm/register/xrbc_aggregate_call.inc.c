@@ -82,33 +82,23 @@ static bool xr_rbc_callable_target(const XrRbcModule *module, const XrRbcStack *
     return false;
 }
 
-#include "xrbc_callable_scope.inc.c"
-
 static XR_NOINLINE XrRbcStatus xr_rbc_aggregate_control(const XrRbcModule *module, XrRbcStack *stack,
     const XrRbcFunction *function, uint32_t index, uint32_t source, size_t pc) {
     (void)source;
     XrRbcAggregateAccess access = function->aggregate_accesses[index];
     size_t parent = stack->depth - 1;
     XrRbcFrame *frame = &stack->frames[parent];
-    if (access.operation >= XR_RBC_FUNCTION_SCOPE_ENTER && access.operation <= XR_RBC_FUNCTION_BIND) {
-        uint64_t token = access.count ? stack->slots[frame->base + access.source].bits : 0;
-        XrRbcStatus status = xr_rbc_closure_scope_step(module, stack, function, access,
-            access.count ? &token : NULL, source);
-        if (status == XR_RBC_OK) {
-            if (access.count) stack->slots[frame->base + access.result.index].bits = token;
-            frame->pc = pc;
-        }
-        return status;
-    }
-
-    if (access.operation == XR_RBC_FUNCTION_RETURN || access.operation == XR_RBC_FUNCTION_SCOPE_RETURN) {
+    if (access.operation == XR_RBC_FUNCTION_RETURN) {
         XrRbcRegister result = access.count ? stack->slots[frame->base + access.source] : (XrRbcRegister){0};
         if (function->callable && !xr_rbc_callable_scalar_valid(module->callable_types[function->callable - 1].result, result.bits))
             return XR_RBC_INVALID;
-        XrRbcStatus status = xr_rbc_closure_scope_return(module, stack,
-            function->result_kind == XR_RBC_FUNCTION ? &result.bits : NULL,
-            function->result_kind == XR_RBC_FUNCTION ? access.slot : 0, source);
-        if (status != XR_RBC_OK) return status;
+        if (function->result_kind == XR_RBC_FUNCTION) {
+            uint32_t callee;
+            size_t environment;
+            if (!access.slot || (result.bits & 1u) ||
+                !xr_rbc_callable_target(module, stack, result.bits, &callee, &environment) ||
+                !rbc_callable_accepts(module, access.slot, module->functions[callee].callable)) return XR_RBC_INVALID;
+        }
         if (parent) stack->slots[stack->frames[parent - 1].base + frame->destination] = result;
         else stack->slots[0] = result;
         stack->cell_count = frame->cell_base;
@@ -207,8 +197,6 @@ static XR_NOINLINE XrRbcStatus xr_rbc_aggregate_control(const XrRbcModule *modul
         xr_rbc_aggregate_pack(type, bytes, stack->aggregate_result);
         stack->slots[0] = (XrRbcRegister){0};
     }
-    XrRbcStatus status = xr_rbc_closure_scope_return(module, stack, NULL, 0, source);
-    if (status != XR_RBC_OK) return status;
     stack->cell_count = frame->cell_base;
     stack->spill_count = frame->spill_base;
     rbc_drop_frame_tasks_after(stack, parent);

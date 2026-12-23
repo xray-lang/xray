@@ -1,0 +1,67 @@
+import runtime
+fn take(s: move string) -> i64 { return len(s) }
+fn a(seed: string) {
+    const text = seed + "1"
+    const read = () => text + "!"
+    print(read())
+    print(take(move text))
+}
+fn b(seed: string) -> string {
+    const read = () => seed + "?"
+    const other = read
+    print(read())
+    return other()
+}
+fn c(seed: string) {
+    var out = ""
+    {
+        const inner = seed + "2"
+        const read = () => inner + "#"
+        out = read()
+    }
+    const later = seed + "3"
+    const show = () => later + "$"
+    const copy = later
+    print(show())
+    print(copy)
+    print(out)
+}
+fn d(seed: string) -> i64 {
+    const text = seed + "4"
+    const read = () => text + "%"
+    const n = take(text)
+    print(read())
+    return n
+}
+fn hold(f: escaping fn() -> string) -> fn() -> string { return f }
+fn e(seed: string) {
+    const text = seed + "5"
+    const read = () => text + "&"
+    const kept = hold(read)
+    print(read())
+    print(kept())
+}
+fn two(seed: string) {
+    const text = seed + "x"
+    const one = () => text + "1"
+    {
+        const other = () => text + "2"
+        print(other())
+        print(one())
+    }
+    const third = () => text + "3"
+    print(third())
+    print(one())
+}
+fn round() {
+    a("a")
+    print(b("b"))
+    c("c")
+    print(d("d"))
+    e("e")
+    two("t")
+}
+round()
+const before = runtime.liveBytes()
+round()
+print(runtime.liveBytes() - before)

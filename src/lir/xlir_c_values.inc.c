@@ -109,18 +109,13 @@ static void c_values_prepare(LirC *c) {
     for (uint32_t i = 0; i < c->closure_count && c_request_poll(c); ++i) {
         XrLirFunction function = {module, c->closure[i]}; XrLirFunctionView view;
         xr_lir_function_view(module, function, &view);
-        XrLirCallableFunctionFacts callables = {0};
-        if (module->callable_facts && xr_lir_callable_facts_function(module->callable_facts,function.id,&callables) != XR_LIR_OK) {
-            c_error(c,XR_LIR_C_INVALID_LIR,"C value roots lost final callable facts"); break;
-        }
-        for (uint32_t v = 0; callables.values && v < callables.value_count && c_request_poll(c); ++v) {
-            const XrLirCallableValueFact *fact = &callables.values[v + 1];
-            if (fact->operation != XR_LIR_FUNCTION_REF || fact->transport != XR_LIR_CALLABLE_TRANSPORT_OWNED) continue;
-            if (!fact->known_target || fact->known_target > function_count) {
-                c_error(c,XR_LIR_C_INVALID_LIR,"owning callable has no exact environment target"); break;
+        const XrLirFunctionData *body = &module->functions[function.id - 1];
+        for (uint32_t b = 0; b < body->block_count && c_request_poll(c); ++b)
+            for (uint32_t n = 0; n < body->blocks[b].instruction_count; ++n) {
+                const XrLirInstructionView *made = &body->blocks[b].instructions[n].view;
+                if (made->op == XR_LIR_FUNCTION_REF && made->bits == XR_LIR_CLOSURE_OWNED)
+                    environments[made->callee - 1] = 1;
             }
-            environments[fact->known_target - 1] = 1;
-        }
         if (c->callable_used && c->callable_used[function.id - 1]) {
             XrLirClosureTarget target = {0};
             XR_CHECK(xr_lir_closure_target_view(module,function,&target) == XR_LIR_OK && target.callable,
@@ -272,6 +267,7 @@ static bool c_values_owned_type(LirC *c, XrLirType type) {
         XrLirTypeLayout layout = {0};
         return xr_lir_type_layout(c->request->module, type, &layout) == XR_LIR_OK && layout.managed;
     }
+    if (shape.kind == XR_LIR_TYPE_CALLABLE && !xr_lir_function_owner_type(c->request->module, type)) return false;
     return c_managed_leaf(type) || (type >= XR_LIR_TYPE_COUNT &&
         type - XR_LIR_TYPE_COUNT < c->constructed_count && c->constructed_types[type - XR_LIR_TYPE_COUNT].layout.managed);
 }

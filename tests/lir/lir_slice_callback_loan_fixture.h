@@ -28,7 +28,7 @@ typedef enum SliceCallbackLoanCase {
     SLICE_CALLBACK_LOAN_ALIAS,SLICE_CALLBACK_LOAN_INDIRECT_ALIAS,
     SLICE_CALLBACK_LOAN_INCOMPLETE,SLICE_CALLBACK_LOAN_MISSING_INVOKE,
     SLICE_CALLBACK_LOAN_MISSING_RELAY,SLICE_CALLBACK_LOAN_LOCAL,
-    SLICE_CALLBACK_LOAN_PHI,SLICE_CALLBACK_LOAN_DERIVED,SLICE_CALLBACK_LOAN_INDIRECT_SLICE,
+    SLICE_CALLBACK_LOAN_PHI,SLICE_CALLBACK_LOAN_EDGE,SLICE_CALLBACK_LOAN_DERIVED,SLICE_CALLBACK_LOAN_INDIRECT_SLICE,
     SLICE_CALLBACK_LOAN_CASE_COUNT
 } SliceCallbackLoanCase;
 typedef struct SliceCallbackLoanFixture { XrLirModule *module;XrLirFunction root,invoke,relay; } SliceCallbackLoanFixture;
@@ -132,10 +132,32 @@ static SliceCallbackLoanFixture slice_callback_loan_fixture(XrLirType element,Sl
             .type=slice,.intrinsic=role,.operands=bounds,.operand_count=4});
         callback_loan_effect(invoke,(XrLirInstruction){.op=XR_LIR_SLICE_FORMAL_CLEANUP,.type=XR_LIR_UNIT,.bits=part.id});
     }
-    if (shape==SLICE_CALLBACK_LOAN_PHI) {
+    /* One function that crosses an edge is still that function. Two that meet
+     * in a block are neither of them. */
+    bool joining=shape==SLICE_CALLBACK_LOAN_PHI || shape==SLICE_CALLBACK_LOAN_EDGE;
+    if (joining) {
         XrLirBlock joined={0};OK(xr_lir_add_block(m,c.invoke,&callback,1,&joined));
-        OK(xr_lir_set_terminator(m,invoke,&(XrLirInstruction){.op=XR_LIR_BR,.type=XR_LIR_UNIT,
-            .edge_count=1,.edges={{joined,&cb,1}}}));invoke=joined;OK(xr_lir_block_parameter(m,joined,0,&cb));
+        cb=callback_loan_value(invoke,(XrLirInstruction){.op=XR_LIR_VALUE_RETAIN,.type=callback,.operands=&cb,.operand_count=1});
+        XrLirInstruction select={.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edge_count=1,.edges={{joined,&cb,1}}};
+        XrLirValue flag={0},other={0};
+        if (shape==SLICE_CALLBACK_LOAN_PHI) {
+            XrLirFunction idle={0};XrLirBlock body=callback_loan_function(m,"loan_idle",NULL,0,&idle);
+            OK(xr_lir_set_closure_target(m,idle,(XrLirClosureTarget){.callable=callback}));
+            callback_loan_return(body,callback_loan_value(body,(XrLirInstruction){.op=XR_LIR_CONST,.type=XR_LIR_I64}));
+            XrLirBlock kept={0},replaced={0};
+            OK(xr_lir_add_block(m,c.invoke,&callback,1,&kept));OK(xr_lir_add_block(m,c.invoke,&callback,1,&replaced));
+            flag=callback_loan_value(invoke,(XrLirInstruction){.op=XR_LIR_CONST,.type=XR_LIR_I1,.bits=1});
+            OK(xr_lir_set_terminator(m,invoke,&(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.operands=&flag,
+                .operand_count=1,.edge_count=2,.edges={{kept,&cb,1},{replaced,&cb,1}}}));
+            OK(xr_lir_block_parameter(m,replaced,0,&other));
+            callback_loan_effect(replaced,(XrLirInstruction){.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=&other,.operand_count=1});
+            other=callback_loan_value(replaced,(XrLirInstruction){.op=XR_LIR_FUNCTION_REF,.type=callback,.callee=idle});
+            other=callback_loan_value(replaced,(XrLirInstruction){.op=XR_LIR_VALUE_RETAIN,.type=callback,.operands=&other,.operand_count=1});
+            select.edges[0].arguments=&other;
+            OK(xr_lir_set_terminator(m,replaced,&select));
+            OK(xr_lir_block_parameter(m,kept,0,&cb));select.edges[0].arguments=&cb;invoke=kept;
+        }
+        OK(xr_lir_set_terminator(m,invoke,&select));invoke=joined;OK(xr_lir_block_parameter(m,joined,0,&cb));
     }
     XrLirValue local={0},local_cell={0};
     if (shape==SLICE_CALLBACK_LOAN_LOCAL) {
@@ -150,6 +172,8 @@ static SliceCallbackLoanFixture slice_callback_loan_fixture(XrLirType element,Sl
         local=callback_loan_value(invoke,(XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC,.type=slice,.intrinsic=role,.operands=bounds,.operand_count=3});
     }
     result=callback_loan_value(invoke,(XrLirInstruction){.op=XR_LIR_CALL_INDIRECT,.type=XR_LIR_I64,.operands=&cb,.operand_count=1});
+    if (joining)
+        callback_loan_effect(invoke,(XrLirInstruction){.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=&cb,.operand_count=1});
     uint32_t get=0;OK(xr_lir_slice_operation(m,XR_LIR_SLICE_OP_GET,element,0,&get));
     XrLirValue first=callback_loan_value(invoke,(XrLirInstruction){.op=XR_LIR_CONST,.type=XR_LIR_I64});
     XrLirValue read[]={live_part,first};XrLirValue selected=callback_loan_value(invoke,(XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC,

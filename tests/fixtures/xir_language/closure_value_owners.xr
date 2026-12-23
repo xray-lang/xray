@@ -1,0 +1,48 @@
+// The owner of each function value is released once, on every path.
+import runtime
+fn make(n: i64) -> fn(i64) -> i64 { 
+    const text = string(n) + "-long-enough-to-live-on-the-heap"
+    return fn(x: i64) -> i64 { return x + n + len(text) }
+}
+fn use(f: move fn(i64) -> i64) -> i64 { return f(1) }
+fn twice(f: move fn(i64) -> i64) -> i64 { 
+    const kept = f
+    return f(1) + kept(2)
+}
+fn again(f: move fn(i64) -> i64) -> i64 { return use(move f) }
+fn round() -> i64 {
+    const g = make(9)
+    return use(make(5)) + twice(make(6)) + again(make(7)) + use(move g)
+}
+print(round())
+const w = runtime.liveBytes()
+print(round() + round())
+print(runtime.liveBytes() - w)
+
+enum Refused { Negative }
+fn apply(f: nosuspend fn(i64) -> i64, n: i64) throws(Refused) -> i64 {
+    if (n < 0) { throw Refused.Negative }
+    return f(n)
+}
+fn counted() {
+    var sum = 1
+    const add: nosuspend fn(i64) -> i64 = v => { sum += v; return sum }
+    print(try! apply(add, 4))
+    try { print(apply(add, -1)) } catch (Refused.Negative) { print(sum) }
+    print(try! apply(add, 5))
+}
+counted()
+
+fn replaced(n: i64) -> i64 {
+    var current = make(1)
+    var total = 0
+    for (i in 0..n) {
+        total += current(i)
+        if (i % 2 == 0) { current = make(i) }
+    }
+    return total
+}
+print(replaced(6))
+const settled = runtime.liveBytes()
+print(replaced(6))
+print(runtime.liveBytes() - settled)

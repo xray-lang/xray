@@ -75,8 +75,10 @@ static XrtManagedHeader *task_argument_owner(const XrtTaskArgument *stored) {
 static bool task_function_matches(const XrtFunction *binding, bool forwarded) {
     XrtEnvironmentBorrow environment = {0};
     XrtValuePlanSpec shape, signature;
-    if (!binding || !binding->entry || !binding->owner ||
-        xrt_environment_borrow_owned(binding->owner, &environment) != XRT_MANAGED_OK ||
+    if (!binding || !binding->entry) return false;
+    /* Without captures there is nothing that the task could share. */
+    if (!binding->owner) return !binding->environment;
+    if (xrt_environment_borrow_owned(binding->owner, &environment) != XRT_MANAGED_OK ||
         binding->environment != (uintptr_t)environment.payload ||
         !xrt_value_plan_matches_native_entry(environment.plan, binding->entry) ||
         xrt_value_plan_view(environment.plan, &shape) != XRT_MANAGED_OK ||
@@ -187,7 +189,8 @@ static XrtTaskHandle spawn_arguments(XrtExec *exec, XrtNativeTaskOwnedStart work
         } else if (value.kind == XRT_TASK_ARGUMENT_FUNCTION || value.kind == XRT_TASK_ARGUMENT_FORWARDED_FUNCTION) {
             if (!task_function_matches(value.as.function, value.kind == XRT_TASK_ARGUMENT_FORWARDED_FUNCTION))
                 status = XRT_MANAGED_ARGUMENT;
-            else if (!xrt_managed_retain(value.as.function->owner)) status = XRT_MANAGED_REFCOUNT;
+            else if (!value.moved && value.as.function->owner && !xrt_managed_retain(value.as.function->owner))
+                status = XRT_MANAGED_REFCOUNT;
             if (status != XRT_MANAGED_OK) {
                 drop_task_arguments(values);
                 xrt_fatal_managed(exec, status, source);

@@ -64,20 +64,14 @@ static bool rbc_nullable_transfer(RbcStringAdmission *s, XrRbcAggregateAccess ac
 
 static bool rbc_aggregate_transfer(RbcStringAdmission *s, uint32_t index) {
     XrRbcAggregateAccess access = s->function->aggregate_accesses[index];
-    if ((access.operation >= XR_RBC_CAPTURED_CELL_NEW && access.operation <= XR_RBC_CAPTURED_CELL_BIND) ||
-        (access.operation >= XR_RBC_FUNCTION_STATE_READ && access.operation <= XR_RBC_FUNCTION_STATE_INITIALIZE) ||
-        access.operation == XR_RBC_FUNCTION_OWNED_REFERENCE) return false;
-    if (access.operation >= XR_RBC_FUNCTION_SCOPE_ENTER && access.operation <= XR_RBC_FUNCTION_BIND)
-        return rbc_callable_scope_transfer(s, access);
     if (access.operation == XR_RBC_RANGE_CHECK) {
         for (uint32_t p = 0; p < 3; ++p)
             if (rbc_array_state(s, s->function->aggregate_operands[access.first + p]) != RBC_BITS) return false;
         return true;
     }
-    if (access.operation == XR_RBC_FUNCTION_RETURN || access.operation == XR_RBC_FUNCTION_SCOPE_RETURN)
+    if (access.operation == XR_RBC_FUNCTION_RETURN)
         return rbc_string_step(s, (XrRbcOperands){.op=access.count ? XR_RBC_RET : XR_RBC_RET0, .a=access.source});
     if (access.operation == XR_RBC_FUNCTION_REFERENCE) {
-        uint32_t frame_scope = 0;
         if (access.destination) {
             for (uint32_t p = 0; p < access.count; ++p) {
                 XrRbcArrayLocation location = s->function->aggregate_operands[access.first + p];
@@ -97,8 +91,6 @@ static bool rbc_aggregate_transfer(RbcStringAdmission *s, uint32_t index) {
             RBC_FUNCTION_OWNED : RBC_FUNCTION;
         s->origin[r] = access.slot;
         rbc_environment_register_define(s, r, access.destination ? rbc_environment_bit(access.destination) : 0);
-        rbc_scope_define(s, r, s->state[r] == RBC_FUNCTION && rbc_scope_captured_cells(s->function) ?
-            frame_scope : rbc_scope_current(s));
         return true;
     }
     if (access.operation == XR_RBC_FUNCTION_CALL) {
@@ -140,7 +132,6 @@ static bool rbc_aggregate_transfer(RbcStringAdmission *s, uint32_t index) {
         return true;
     }
     if (access.operation == XR_RBC_AGGREGATE_RETURN) {
-        if (rbc_scope_current(s)) return false;
         if (!s->aggregates[access.source]) return false;
         for (uint32_t r = 0; r < s->function->register_count; ++r)
             if (s->state[r] == RBC_STRING_OWNED || s->state[r] == RBC_CELL_OWNED) return false;

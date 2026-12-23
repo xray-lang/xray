@@ -120,6 +120,12 @@ static XrtManagedStatus rbc_owned_plan_matches(const XrRbcCodeOwner *code,
                 (image->types[row->element-1].kind==XRT_VALUE_I64 ||
                  image->types[row->element-1].kind==XRT_VALUE_MAP_STRING_I64) &&
                 rbc_owned_dependency(plans,row->element,view.element,current);
+        } else if (xrt_value_kind_is_channel_endpoint(row->kind) || xrt_value_kind_is_atomic(row->kind) ||
+            row->kind==XRT_VALUE_MAP_STRING_STRING || row->kind==XRT_VALUE_MAP_STRING_BOOL ||
+            row->kind==XRT_VALUE_MAP_STRING_F64 || row->kind==XRT_VALUE_MAP_STRING_JSON_SCALAR ||
+            row->kind==XRT_VALUE_MAP_STRING_RECORD) {
+            /* A header that a capture shares; its row, if any, comes earlier. */
+            valid=row->element ? rbc_owned_dependency(plans,row->element,view.element,current) : !view.element;
         } else valid=row->kind==XRT_VALUE_UNIT || row->kind==XRT_VALUE_BOOL || row->kind==XRT_VALUE_I64 ||
             row->kind==XRT_VALUE_U8 || row->kind==XRT_VALUE_U64 || row->kind==XRT_VALUE_F64 || row->kind==XRT_VALUE_SET_I64 ||
             row->kind==XRT_VALUE_ARRAY_F64 || row->kind==XRT_VALUE_JSON_CONTAINER ||
@@ -156,8 +162,7 @@ static XrtManagedStatus rbc_owned_function_borrow(const XrtFunction *binding, Rb
         const XrtValueImageType *row = &code->values->types[entry->environment_type - 1];
         for (uint32_t i = 0; i < row->capture_count; ++i) {
             uint32_t type = code->values->slots[row->first_capture + i].type;
-            if (!rbc_json_capture_type(code->values, type) ||
-                !rbc_owned_capture_slot(code->values, entry->environment_type, i, type)) continue;
+            if (!row->dynamic_owners || !rbc_json_capture_type(code->values, type)) continue;
             if (json_type && (json_type != type || json_plan != shape.captures[i].type))
                 return XRT_MANAGED_ARGUMENT;
             json_type = type;

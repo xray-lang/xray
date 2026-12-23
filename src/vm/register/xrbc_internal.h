@@ -64,14 +64,9 @@ static inline bool xr_rbc_aggregate_return_word(const XrRbcAggregateAccess *acce
     size_t count, uint32_t word) {
     return xr_rbc_word_op(word) == XR_RBC_AGGREGATE_ACCESS && accesses && (word >> 16) < count &&
         (accesses[word >> 16].operation == XR_RBC_AGGREGATE_RETURN ||
-         accesses[word >> 16].operation == XR_RBC_FUNCTION_RETURN ||
-         accesses[word >> 16].operation == XR_RBC_FUNCTION_SCOPE_RETURN);
+         accesses[word >> 16].operation == XR_RBC_FUNCTION_RETURN);
 }
 #include "shared/xr_pod_state.h"
-
-static inline XrRbcFunctionScopes rbc_function_scopes(const XrRbcModule *module, const XrRbcFunction *function) {
-    return module->function_scopes ? module->function_scopes[function - module->functions] : (XrRbcFunctionScopes){0};
-}
 
 /* Rune arrays use typed value homes and have no scalar register kind. */
 enum { XR_RBC_ARRAY_FAMILY_COUNT = XRT_BACKING_ARRAY_U32 + 1 };

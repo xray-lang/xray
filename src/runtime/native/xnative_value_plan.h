@@ -343,6 +343,20 @@ static inline bool xrt_value_plan_json_capture(const XrtValuePlanSpec *shape) {
     return shape->kind == XRT_VALUE_SUM && shape->json_scalar && shape->dynamic_owners &&
         shape->sum.variant_count == XR_XIR_JSON_ARM_COUNT;
 }
+/* What an environment can keep: a scalar word, one counted reference, a
+ * function value or a JSON value. */
+static inline bool xrt_value_plan_capture(const XrtValuePlanSpec *shape) {
+    switch (shape->kind) {
+    case XRT_VALUE_BOOL: case XRT_VALUE_I64: case XRT_VALUE_U8: case XRT_VALUE_U64: case XRT_VALUE_F64:
+    case XRT_VALUE_FUNCTION: return true;
+    case XRT_VALUE_NULLABLE: case XRT_VALUE_ERASED_ERROR: return false;
+    default: break;
+    }
+    if (xrt_value_kind_is_iterator(shape->kind)) return false;
+    if (shape->kind == XRT_VALUE_SUM) return xrt_value_plan_json_capture(shape);
+    return shape->size == sizeof(XrtManagedHeader *) && shape->owned_count == 1 && !shape->owned_offsets[0] &&
+        !xrt_value_kind_has_fields(shape->kind);
+}
 /* This describes, but does not acquire, a reference. RuntimeTypePlan takes its
  * own reference when it receives the lease; ValuePlan never owns that plan. */
 XR_FUNC XrtManagedLease xrt_value_plan_lease(XrtValuePlan *);

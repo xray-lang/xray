@@ -239,20 +239,10 @@ static void callable_allocation_failures(XrLirModule *module, XrLirFunction root
     attempts = 0;
 }
 
-static void callable_factory_failures(bool scopes) {
+static void callable_factory_failures(void) {
     XrLirModule *module=NULL; XrLirFunction root={0};
-    callable_factory_fixture_mode(&module,&root,false,scopes);
-    callable_allocation_failures(module, root, 137, scopes ? "scoped factory" : "factory");
-}
-
-static void callable_frame_factory_rejection(void) {
-    XrLirModule *module=NULL; XrLirFunction root={0};
-    callable_factory_fixture(&module,&root,true);
-    XrRbcProgram *program=NULL;
-    // A captured Frame closure cannot outlive the factory activation.
-    CHECK(xr_rbc_compile(module,root,&program,NULL)==XR_RBC_COMPILE_UNSUPPORTED);
-    CHECK(!program && !live_allocations);
-    xr_lir_module_destroy(module);
+    callable_factory_fixture(&module,&root);
+    callable_allocation_failures(module, root, 137, "factory");
 }
 
 static void callable_compiler_failures(void) {
@@ -307,7 +297,7 @@ static void callable_mutable_frame_storage(void) {
         xr_rbc_outcome_bits(outcome,&result) && result==42);
     CHECK(attempts == before);
     CHECK(!execution->stack.depth && !execution->stack.cell_count);
-    CHECK(!execution->stack.values && !execution->stack.closure_scope_count);
+    CHECK(!execution->stack.values);
     fail_at = SIZE_MAX;
     xr_rbc_execution_free(&execution);
     xr_rbc_outcome_free(&outcome);
@@ -1410,9 +1400,7 @@ int main(int argc, char **argv) {
     slice_compiler_failures();
     callable_compiler_failures();
     callable_mutable_frame_storage();
-    callable_factory_failures(false);
-    callable_factory_failures(true);
-    callable_frame_factory_rejection();
+    callable_factory_failures();
     display_compiler_failures();
     compiled_source_maps();
     frame_cfg_compiler_failures();

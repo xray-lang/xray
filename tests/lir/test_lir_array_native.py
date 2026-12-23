@@ -371,7 +371,7 @@ def main():
                 'map-literal-empty': 0,
                 'map-literal-duplicate': duplicate, 'map-literal-unknown-duplicate': unknown_duplicate,
                 'callable-nonentry-frame': 42, 'callable-loop-before-frame': 42,
-                'cell-i64-frame': 42, 'cell-i64-owned': 42, 'cell-map-frame': 42, 'cell-map-owned': 42,
+                'cell-i64-owned': 42, 'cell-map-owned': 42,
                 'callable-weaken': 42, 'i64': 1202, 'string': 511, 'large': 1500, 'state-i64': 1202,
                 'state-string': 511, 'state-layout': 9, 'return-i64': 13, 'return-string': 7,
                 'array-spills': 44850, 'array-spills-string': 1500,

@@ -52,9 +52,7 @@ static void compare_internal(const XrLirOwnershipRequest *request, const XrLirOw
             a.value == b.value && a.argument == b.argument && a.edge == b.edge && a.target_block == b.target_block &&
             a.target_value == b.target_value && a.type == b.type && a.array_element == b.array_element &&
             a.array_operation == b.array_operation && a.map_operation == b.map_operation &&
-            a.callable_transport==b.callable_transport && a.callable_operation==b.callable_operation &&
-            a.callable_function==b.callable_function && a.callable_scope==b.callable_scope &&
-            a.callable_materialize==b.callable_materialize && a.transfer_mode==b.transfer_mode &&
+            a.transfer_mode==b.transfer_mode &&
             a.string_operation==b.string_operation && a.forwarding_mode==b.forwarding_mode &&
             a.forwarding_drop==b.forwarding_drop && a.array_result==b.array_result &&
             a.array_index==b.array_index && a.array_item==b.array_item);
@@ -74,7 +72,6 @@ static uint64_t digest(const XrLirOwnershipPlan *plan) {
         uint32_t fields[] = {(uint32_t)f.kind, f.function, f.block, f.instruction,
             f.value, f.argument, f.edge, f.target_block, f.target_value, f.type,
             f.array_element, (uint32_t)f.array_operation, (uint32_t)f.map_operation,
-            (uint32_t)f.callable_transport,(uint32_t)f.callable_operation,f.callable_function,f.callable_scope,f.callable_materialize,
             (uint32_t)f.transfer_mode,(uint32_t)f.string_operation,(uint32_t)f.forwarding_mode,f.forwarding_drop,
             f.array_result,f.array_index,f.array_item};
         for (size_t p = 0; p < sizeof(fields) / sizeof(fields[0]); ++p)
@@ -578,7 +575,7 @@ static void unmodeled_constructed(void) {
     XrLirInstruction ret={.op=XR_LIR_RET,.type=XR_LIR_UNIT}; OK(xr_lir_set_terminator(m,block,&ret)); OK(xr_lir_module_finish(m,NULL));
     XrLirOwnershipPlan *plan=NULL; OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=m},&plan,NULL));
     XrLirOwnershipFunction view; OK(xr_lir_ownership_function_at(plan,1,&view));
-    CHECK(view.unmodeled==(XR_LIR_OWNERSHIP_UNMODELED_CELL|XR_LIR_OWNERSHIP_UNMODELED_CALLABLE|XR_LIR_OWNERSHIP_UNMODELED_CONSTRUCTED));
+    CHECK(view.unmodeled==(XR_LIR_OWNERSHIP_UNMODELED_CELL|XR_LIR_OWNERSHIP_UNMODELED_CONSTRUCTED));
     xr_lir_module_destroy(m); xr_lir_ownership_plan_destroy(plan);
 }
 static void string_bindings(void) {

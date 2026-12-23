@@ -8,8 +8,8 @@
  */
 enum { RBC_BITS, RBC_STRING_BORROWED, RBC_STRING_OWNED, RBC_CELL_BORROWED,
        RBC_CELL_OWNED, RBC_EMPTY, RBC_STATE_BORROWED, RBC_STATE_REFERENCE,
-       RBC_ARRAY_REF_CELL, RBC_ARRAY_REF_STATE, RBC_ARRAY_REF_FORMAL, RBC_ARRAY_REF_CAPTURED,
-       RBC_VIEW_FRAME, RBC_VIEW_CELL, RBC_VIEW_SLICE, RBC_VIEW_RETURNED, RBC_FUNCTION, RBC_FUNCTION_OWNED, RBC_CAPTURED_CELL,
+       RBC_ARRAY_REF_CELL, RBC_ARRAY_REF_STATE, RBC_ARRAY_REF_FORMAL,
+       RBC_VIEW_FRAME, RBC_VIEW_CELL, RBC_VIEW_SLICE, RBC_VIEW_RETURNED, RBC_FUNCTION, RBC_FUNCTION_OWNED,
        RBC_SLICE_BORROWED, RBC_HELD_WIDE, RBC_HELD_BYTE, RBC_TASK_OWNED, RBC_GROUP_OWNED,
        RBC_TASK_BORROWED };
 static bool rbc_function_state(uint8_t state) { return state == RBC_FUNCTION || state == RBC_FUNCTION_OWNED; }
@@ -20,11 +20,10 @@ static bool rbc_task_state(uint8_t state) { return state == RBC_TASK_OWNED || st
  * each held word requires its element width. Any other write ends it. */
 static bool rbc_held_state(uint8_t state) { return state == RBC_HELD_WIDE || state == RBC_HELD_BYTE; }
 typedef struct RbcSpillState { uint32_t origin; uint8_t state; } RbcSpillState;
-/* For a function value, scope is its storage class and lexical the scope that
- * owns it. An edge passes both to the argument it fills. */
 typedef struct RbcValueEdgeState {
     RbcSpillState value;
-    uint32_t scope, lexical;
+    /* For a function value, who keeps its environment. */
+    uint8_t storage;
     bool worker_function;
     uint64_t environments;
 } RbcValueEdgeState;
@@ -64,7 +63,7 @@ typedef struct RbcStringGraph {
 
 static uint32_t rbc_live_groups(const RbcStringAdmission *);
 
-#include "xrbc_callable_scope_transfer.inc.c"
+#include "xrbc_callable_flow.inc.c"
 
 static bool rbc_string_state(uint8_t state) {
     return state == RBC_STRING_BORROWED || state == RBC_STRING_OWNED;
@@ -146,15 +145,6 @@ static bool rbc_strings_value(RbcStringAdmission *s, XrRbcOperands v) {
             state[v.a] = state[v.b];
             return true;
         }
-        if (state[v.b] == RBC_CAPTURED_CELL) {
-            XrRbcRegisterKind kind = rbc_register_kind(s->function, v.a);
-            if (kind != rbc_register_kind(s->function, v.b)) return false;
-            state[v.a] = RBC_CAPTURED_CELL;
-            s->origin[v.a] = s->origin[v.b];
-            uint32_t *scopes = rbc_scope_state(s);
-            if (scopes) scopes[v.a + 1] = scopes[v.b + 1];
-            return true;
-        }
         if (rbc_register_kind(s->function, v.a) == XR_RBC_I64_BINDING && state[v.b] == RBC_BITS) {
             state[v.a] = RBC_BITS;
             s->origin[v.a] = 0;
@@ -166,8 +156,6 @@ static bool rbc_strings_value(RbcStringAdmission *s, XrRbcOperands v) {
                     !rbc_callable_accepts(s->module, s->function->register_callables[v.a], s->origin[v.b]))) ||
                 state[v.a] == RBC_STRING_OWNED || state[v.a] == RBC_CELL_OWNED) return false;
             state[v.a] = state[v.b];
-            uint32_t *scopes = rbc_scope_state(s);
-            if (scopes) scopes[v.a + 1] = scopes[v.b + 1];
             rbc_environment_register_define(s, v.a, rbc_environment_register(s, v.b));
             s->origin[v.a] = kind == XR_RBC_FUNCTION ? s->function->register_callables[v.a] : s->origin[v.b];
             return true;
@@ -305,10 +293,7 @@ static bool rbc_strings_call(RbcStringAdmission *s, XrRbcOperands v) {
         rbc_managed_kind(callee->result_kind) ? RBC_STRING_OWNED : RBC_BITS;
     s->origin[v.a] = callee->result_kind == XR_RBC_FUNCTION ? s->module->callable_results[v.immediate] :
         (s->state[v.a] == RBC_BITS ? 0 : callee->result_kind);
-    if (callee->result_kind == XR_RBC_FUNCTION) {
-        rbc_scope_define(s, v.a, rbc_scope_current(s));
-        rbc_environment_register_define(s, v.a, 0);
-    }
+    if (callee->result_kind == XR_RBC_FUNCTION) rbc_environment_register_define(s, v.a, 0);
     return true;
 }
 /* Groups nest and close innermost first, so the count of the live ones is
@@ -319,7 +304,6 @@ static uint32_t rbc_live_groups(const RbcStringAdmission *s) {
     return count;
 }
 static bool rbc_string_exit(const RbcStringAdmission *s) {
-    if (rbc_scope_current(s)) return false;
     for (uint32_t r = 0; r < s->function->register_count; ++r)
         if (s->state[r] == RBC_TASK_OWNED || s->state[r] == RBC_STRING_OWNED || s->state[r] == RBC_CELL_OWNED ||
             s->state[r] == RBC_VIEW_FRAME || s->state[r] == RBC_VIEW_CELL ||
@@ -554,8 +538,6 @@ static bool rbc_string_merge(RbcStringAdmission *to, const RbcStringAdmission *f
         return true;
     }
     if (to->unwinding != from->unwinding) return false;
-    uint32_t *to_scopes = rbc_scope_state(to), *from_scopes = rbc_scope_state(from);
-    if (to_scopes && to_scopes[0] != from_scopes[0]) return false;
     RbcFunctionFlow *to_functions=rbc_function_liveness(to),*from_functions=rbc_function_liveness(from);
     const XrRbcValueCode *typed=xr_rbc_module_value_code(from->module,(uint32_t)(from->function-from->module->functions));
     for (uint32_t v=1;to_functions && v<=typed->value_count;++v) {
@@ -563,12 +545,8 @@ static bool rbc_string_merge(RbcStringAdmission *to, const RbcStringAdmission *f
         if (a.storage && b.storage) {
             merged.storage=a.storage>b.storage ? a.storage : b.storage;
             merged.worker_function = a.worker_function && b.worker_function;
-            XrRbcFunctionScopes shape=rbc_function_scopes(from->module,from->function);
-            if (rbc_scope_contains(shape,a.scope,b.scope)) merged.scope=b.scope;
-            else if (rbc_scope_contains(shape,b.scope,a.scope)) merged.scope=a.scope;
-            else return false;
         }
-        if (merged.storage!=a.storage || merged.scope!=a.scope || merged.worker_function!=a.worker_function) { to_functions[v]=merged; *changed=true; }
+        if (merged.storage!=a.storage || merged.worker_function!=a.worker_function) { to_functions[v]=merged; *changed=true; }
         uint64_t mask = rbc_environment_value(to, v), joined = mask | rbc_environment_value(from, v);
         if (merged.storage && joined != mask) { rbc_environment_value_define(to, v, joined); *changed = true; }
     }
@@ -603,31 +581,19 @@ static bool rbc_string_merge(RbcStringAdmission *to, const RbcStringAdmission *f
             }
             continue;
         }
-        if ((((kind == XR_RBC_FUNCTION || kind == XR_RBC_CALL_WINDOW) &&
-                rbc_function_state(to->state[r]) && rbc_function_state(from->state[r])) ||
-             ((kind == XR_RBC_CAPTURED_CELL || kind == XR_RBC_CAPTURED_CELL_BORROW) &&
-                to->state[r] == RBC_CAPTURED_CELL && from->state[r] == RBC_CAPTURED_CELL) ||
-             ((kind == XR_RBC_MAP_STRING_I64_REF || kind == XR_RBC_CALL_WINDOW) &&
-                to->state[r] == RBC_ARRAY_REF_CAPTURED && from->state[r] == RBC_ARRAY_REF_CAPTURED)) &&
+        if ((kind == XR_RBC_FUNCTION || kind == XR_RBC_CALL_WINDOW) &&
+            rbc_function_state(to->state[r]) && rbc_function_state(from->state[r]) &&
             to->origin[r] == from->origin[r]) {
-            if (to_scopes && to_scopes[r + 1] != from_scopes[r + 1]) {
-                XrRbcFunctionScopes shape = rbc_function_scopes(from->module, from->function);
-                if (rbc_scope_contains(shape, to_scopes[r + 1], from_scopes[r + 1])) {
-                    to_scopes[r + 1] = from_scopes[r + 1];
-                    *changed = true;
-                } else if (!rbc_scope_contains(shape, from_scopes[r + 1], to_scopes[r + 1])) return false;
-            }
             uint8_t joined = to->state[r] == from->state[r] ? to->state[r] : RBC_FUNCTION;
             if (to->state[r] != joined) { to->state[r] = joined; *changed = true; }
             uint64_t mask = rbc_environment_register(to, r), environments = mask | rbc_environment_register(from, r);
-            if (rbc_function_state(joined) && environments != mask) {
+            if (environments != mask) {
                 rbc_environment_register_define(to, r, environments);
                 *changed = true;
             }
             continue;
         }
-        if (kind == XR_RBC_FUNCTION || kind == XR_RBC_I64_BINDING || kind == XR_RBC_CAPTURED_CELL ||
-            kind == XR_RBC_CAPTURED_CELL_BORROW || xr_rbc_view_kind(kind) || kind == XR_RBC_STATE ||
+        if (kind == XR_RBC_FUNCTION || kind == XR_RBC_I64_BINDING || xr_rbc_view_kind(kind) || kind == XR_RBC_STATE ||
             kind == XR_RBC_STATE_REF || kind == XR_RBC_MAP_STRING_I64_REF || kind == XR_RBC_STRING_REF ||
             xr_rbc_array_ref_family(kind) < XR_RBC_ARRAY_FAMILY_COUNT) {
             if (to->state[r] != from->state[r] ||
@@ -839,36 +805,8 @@ static XrRbcStatus rbc_string_graph_build(RbcStringGraph *g) {
     if (homes == SIZE_MAX) return XR_RBC_OUT_OF_MEMORY;
     if (homes) {
         if (rows > SIZE_MAX / homes) return XR_RBC_OUT_OF_MEMORY;
-        size_t binding_count = 0;
-        if (rbc_function_scopes(g->work.module, f).count)
-            for (size_t n = 0; n < f->aggregate_access_count; ++n)
-                binding_count += f->aggregate_accesses[n].operation == XR_RBC_FUNCTION_BIND ||
-                    f->aggregate_accesses[n].operation == XR_RBC_CAPTURED_CELL_BIND;
-        for (size_t n=0;typed && n<typed->access_count;++n)
-            binding_count+=typed->accesses[n].operation==XR_RBC_VALUE_FUNCTION_ALIAS && typed->accesses[n].other;
-        size_t bytes = rows * homes;
-        if (binding_count > (SIZE_MAX - bytes) / (2 * sizeof(uint32_t))) return XR_RBC_OUT_OF_MEMORY;
-        g->aggregates = xr_calloc(bytes + binding_count * 2 * sizeof(uint32_t), 1);
+        g->aggregates = xr_calloc(rows * homes, 1);
         if (!g->aggregates) return XR_RBC_OUT_OF_MEMORY;
-        if (binding_count) {
-            uint32_t *bindings = (uint32_t *)(g->aggregates + bytes);
-            size_t count = 0;
-            for (size_t n = 0; n < f->aggregate_access_count; ++n) {
-                XrRbcAggregateAccess access = f->aggregate_accesses[n];
-                if (access.operation != XR_RBC_FUNCTION_BIND && access.operation != XR_RBC_CAPTURED_CELL_BIND) continue;
-                bindings[count * 2] = access.destination;
-                bindings[count++ * 2 + 1] = access.window;
-            }
-            for (size_t n=0;typed && n<typed->access_count;++n) {
-                XrRbcValueAccess access=typed->accesses[n];
-                if (access.operation!=XR_RBC_VALUE_FUNCTION_ALIAS || !access.other) continue;
-                bindings[count*2]=access.other;
-                bindings[count++*2+1]=access.window;
-            }
-            qsort(bindings, count, 2 * sizeof(*bindings), rbc_scope_binding_compare);
-            for (size_t n = 1; n < count; ++n)
-                if (!rbc_scope_binding_compare(bindings + (n - 1) * 2, bindings + n * 2)) return XR_RBC_INVALID;
-        }
         g->work.aggregates = g->aggregates;
         for (size_t b = 0; b < g->count; ++b)
             g->incoming[b].state.aggregates = g->aggregates + (b + 1) * homes;
@@ -880,10 +818,13 @@ static XrRbcStatus rbc_string_graph_build(RbcStringGraph *g) {
         uint32_t value=typed->parameters[p];
         if (rbc_value_function(g->work.module,typed,value,false)) {
             uint32_t signature = rbc_value_signature(g->work.module, typed, value);
-            bool transferable = p >= f->capture_count && rbc_callable_parameter_owned(g->work.module, f, p) &&
+            bool owned = rbc_callable_parameter_owned(g->work.module, f, p) ||
+                rbc_value_c_function(g->work.module, typed, value);
+            bool transferable = p >= f->capture_count && owned &&
                 signature && signature <= g->work.module->callable_type_count &&
                 (g->work.module->callable_types[signature - 1].flags & XRT_VALUE_SENDABLE);
-            functions[value] = (RbcFunctionFlow){.storage=2, .worker_function=transferable};
+            functions[value] = (RbcFunctionFlow){
+                .storage=owned ? RBC_CLOSURE_OWNED : RBC_CLOSURE_BORROWED, .worker_function=transferable};
         }
     }
     bool split = rbc_callable_split_formals(g->work.module, f);
@@ -902,11 +843,6 @@ static XrRbcStatus rbc_string_graph_build(RbcStringGraph *g) {
         if (r < f->parameter_count && kind == XR_RBC_I64_BINDING) {
             g->work.state[r] = RBC_CELL_BORROWED;
             if (!rbc_cell_parameter_origin(r, &g->work.origin[r])) return XR_RBC_INVALID;
-        }
-        if (r < f->parameter_count && kind == XR_RBC_CAPTURED_CELL_BORROW) {
-            if (r >= f->capture_count || f->captures[r].kind != XR_RBC_CALLABLE_CELL) return XR_RBC_INVALID;
-            g->work.state[r] = RBC_CAPTURED_CELL;
-            g->work.origin[r] = f->captures[r].type;
         }
         if (r < f->parameter_count && rbc_managed_kind(kind)) g->work.state[r] = RBC_STRING_BORROWED;
         if (r < f->parameter_count && kind == XR_RBC_STATE) g->work.state[r] = RBC_STATE_BORROWED;
@@ -1021,7 +957,7 @@ static XrRbcStatus xr_rbc_strings_valid(const XrRbcModule *module, const XrRbcFu
     }
     bool managed = code != NULL ||
         rbc_managed_kind(f->result_kind) || f->array_access_count != 0;
-    bool range = rbc_function_scopes(module, f).count != 0;
+    bool range = false;
     for (size_t n = 0; n < f->aggregate_access_count; ++n) {
         range |= f->aggregate_accesses[n].operation == XR_RBC_RANGE_CHECK;
     }
@@ -1031,7 +967,6 @@ static XrRbcStatus xr_rbc_strings_valid(const XrRbcModule *module, const XrRbcFu
         managed |= f->register_kinds[r] == XR_RBC_TASK_GROUP || xr_rbc_task_handle(f->register_kinds[r]) || rbc_managed_kind(f->register_kinds[r]) || f->register_kinds[r] == XR_RBC_MAP_STRING_I64_REF || f->register_kinds[r] == XR_RBC_STRING_CELL ||
             f->register_kinds[r] == XR_RBC_STRING_REF || f->register_kinds[r] == XR_RBC_STATE || f->register_kinds[r] == XR_RBC_STATE_REF ||
             f->register_kinds[r] == XR_RBC_FUNCTION || f->register_kinds[r] == XR_RBC_I64_BINDING ||
-            f->register_kinds[r] == XR_RBC_CAPTURED_CELL || f->register_kinds[r] == XR_RBC_CAPTURED_CELL_BORROW ||
             xr_rbc_view_kind(f->register_kinds[r]) ||
             rbc_array_kind(f->register_kinds[r]) || rbc_array_cell_kind(f->register_kinds[r]) ||
             xr_rbc_array_ref_family(f->register_kinds[r]) < XR_RBC_ARRAY_FAMILY_COUNT;

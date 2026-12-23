@@ -29,45 +29,26 @@ static uint32_t lir_slice_actual(LirSliceActuals actuals,uint32_t parameter) {
     parameter -= actuals.capture_count;
     return parameter < actuals.argument_count ? actuals.arguments[parameter] : 0;
 }
-static const XrLirCallableValueFact *lir_slice_constructor(LirSliceCallable *c,uint32_t value,
+static const XrLirInstructionView *lir_slice_constructor(LirSliceCallable *c,uint32_t value,
     uint32_t earlier_than,LirSliceActuals *actuals) {
-    const XrLirCallableFunctionFacts *facts=&c->flow->callables;
-    if (!value || value > facts->value_count || !facts->values) return NULL;
-    const XrLirCallableValueFact *alias=&facts->values[value];
-    uint32_t origin=alias->origin;
-    if (alias->kind != XR_LIR_SCOPED_VALUE_FUNCTION || !alias->known_target ||
-        !origin || origin > facts->value_count || (earlier_than && origin >= earlier_than)) return NULL;
-    const XrLirCallableValueFact *row=&facts->values[origin];
+    uint32_t origin=c->flow->origins[value];
+    if (!origin || (earlier_than && origin >= earlier_than)) return NULL;
     const XrLirInstructionView *op=xr_lir_internal_value_definition(c->function,origin);
-    if (row->operation != XR_LIR_FUNCTION_REF || !op || op->op != XR_LIR_FUNCTION_REF ||
-        row->known_target != alias->known_target || op->callee != row->known_target ||
-        !row->known_target || row->known_target > c->module->function_count ||
-        row->first_capture > facts->capture_count || row->capture_count > facts->capture_count-row->first_capture ||
-        row->capture_count != op->operand_count) return NULL;
-    const XrLirFunctionData *target=&c->module->functions[row->known_target-1];
-    if (target->kind != XR_LIR_FUNCTION_DEFINITION || !target->closure.callable ||
-        row->capture_count != target->closure.capture_count + target->closure.state_capture) return NULL;
-    for (uint32_t p=0;p<row->capture_count;++p)
-        if (facts->captures[row->first_capture+p] != op->operands[p]) return NULL;
-    *actuals=(LirSliceActuals){.captures=row->capture_count ? facts->captures+row->first_capture : NULL,
+    if (!op || op->op != XR_LIR_FUNCTION_REF) return NULL;
+    const XrLirFunctionData *target=&c->module->functions[op->callee-1];
+    if (target->kind != XR_LIR_FUNCTION_DEFINITION || !target->closure.callable) return NULL;
+    *actuals=(LirSliceActuals){.captures=op->operands,
         .capture_count=target->closure.capture_count,.parameter_count=target->parameter_count,
-        .state=target->closure.state_capture ? facts->captures[row->first_capture+target->closure.capture_count] : 0};
-    return row;
+        .state=target->closure.state_capture ? op->operands[target->closure.capture_count] : 0};
+    return op;
 }
 static bool lir_slice_conditional_formal(const LirSliceCallable *c,uint32_t value,uint32_t earlier_than) {
-    const XrLirCallableFunctionFacts *facts=&c->flow->callables;
-    if (!c->effects.callback_loans_complete || !facts->values || !value || value>facts->value_count) return false;
-    const XrLirCallableValueFact *alias=&facts->values[value];
-    uint32_t origin=alias->origin;
-    if (alias->kind!=XR_LIR_SCOPED_VALUE_FUNCTION || alias->known_target ||
-        alias->transport!=XR_LIR_CALLABLE_TRANSPORT_BORROW || !origin || origin>facts->value_count ||
-        (earlier_than && origin>=earlier_than)) return false;
-    const XrLirCallableValueFact *formal=&facts->values[origin];
-    uint32_t parameter=formal->parameter;
-    if (formal->kind!=XR_LIR_SCOPED_VALUE_FUNCTION || formal->block || !parameter ||
-        parameter>c->function->parameter_count || formal->persistent || formal->known_target ||
-        formal->transport!=XR_LIR_CALLABLE_TRANSPORT_BORROW ||
-        c->function->parameters[parameter-1]!=origin || parameter-1<c->function->closure.capture_count) return false;
+    uint32_t origin=c->flow->origins[value];
+    if (!c->effects.callback_loans_complete || !origin || (earlier_than && origin>=earlier_than)) return false;
+    const XrLirValueData *formal=&c->function->values[origin-1];
+    if (!formal->parameter || formal->block || formal->instruction<c->function->closure.capture_count ||
+        lir_callable_parameter_escapes(c->function,formal->instruction)) return false;
+    uint32_t parameter=formal->instruction+1;
     XrLirCallableType signature;
     if (xr_lir_callable_type_view(c->module,formal->type,&signature)!=XR_LIR_OK ||
         (signature.flags&XR_LIR_CALLABLE_C_ABI)) return false;
@@ -98,11 +79,10 @@ static bool lir_slice_conditional_formal(const LirSliceCallable *c,uint32_t valu
 }
 static bool lir_slice_enqueue_callable(LirSliceCallable *c,uint32_t value,uint32_t earlier_than) {
     LirSliceActuals actuals;
-    const XrLirCallableValueFact *row=lir_slice_constructor(c,value,earlier_than,&actuals);
-    if (!row) return lir_slice_conditional_formal(c,value,earlier_than);
-    uint32_t origin=c->flow->callables.values[value].origin;
+    if (!lir_slice_constructor(c,value,earlier_than,&actuals)) return lir_slice_conditional_formal(c,value,earlier_than);
+    uint32_t origin=c->flow->origins[value];
     if (!c->flow->callable_seen[origin]) {
-        XR_CHECK(c->count < c->flow->callables.value_count,
+        XR_CHECK(c->count < c->function->value_count,
             "each actual callable constructor enters the bounded effect queue once");
         c->flow->callable_seen[origin]=1;
         c->flow->callable_queue[c->count++]=origin;
@@ -170,7 +150,6 @@ static LirSliceCallableCheck lir_slice_apply_callable(LirSliceCallable *c,uint32
 }
 static LirSliceCallableCheck lir_slice_callable_check(const XrLirModule *m,const XrLirFunctionData *f,uint32_t function,
     const XrLirInstructionView *v,LirSliceFlow *flow) {
-    if (!flow->callable_queue || !flow->callable_seen) return LIR_SLICE_CALLABLE_UNKNOWN;
     LirSliceCallable c={.module=m,.function=f,.flow=flow,.function_id=function};
     if (xr_lir_slice_facts_view(m->slice_facts,&c.effects) != XR_LIR_OK) return LIR_SLICE_CALLABLE_UNKNOWN;
     LirSliceCallableCheck status;
@@ -190,21 +169,21 @@ static LirSliceCallableCheck lir_slice_callable_check(const XrLirModule *m,const
         status=lir_slice_apply_callable(&c,v->callee,actuals,0);
     } else {
         LirSliceActuals actuals;
-        const XrLirCallableValueFact *row=lir_slice_constructor(&c,v->operands[0],0,&actuals);
+        const XrLirInstructionView *row=lir_slice_constructor(&c,v->operands[0],0,&actuals);
         if (!row) {
             status=lir_slice_unknown_arguments(&c,v);
             if (status==LIR_SLICE_CALLABLE_SAFE && !lir_slice_conditional_formal(&c,v->operands[0],0))
                 status=LIR_SLICE_CALLABLE_UNKNOWN;
         } else {
             actuals.arguments=v->operands+1; actuals.argument_count=v->operand_count-1;
-            status=lir_slice_apply_callable(&c,row->known_target,actuals,flow->callables.values[v->operands[0]].origin);
+            status=lir_slice_apply_callable(&c,row->callee,actuals,flow->origins[v->operands[0]]);
         }
     }
     while (status == LIR_SLICE_CALLABLE_SAFE && c.first < c.count) {
         uint32_t value=flow->callable_queue[c.first++]; LirSliceActuals actuals;
-        const XrLirCallableValueFact *row=lir_slice_constructor(&c,value,0,&actuals);
+        const XrLirInstructionView *row=lir_slice_constructor(&c,value,0,&actuals);
         if (!row) {status=LIR_SLICE_CALLABLE_UNKNOWN;break;}
-        status=lir_slice_apply_callable(&c,row->known_target,actuals,value);
+        status=lir_slice_apply_callable(&c,row->callee,actuals,value);
     }
 done:
     /* Reset only touched constructors, not every SSA value at every call. */
