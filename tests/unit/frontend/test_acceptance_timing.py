@@ -17,6 +17,7 @@ FIB, RARE, STORED = (CALL + case + ".xr" for case in ("fib", "rare", "stored"))
 ALLOC, COMPUTE, SLEEP = (SCHED + case + ".xr" for case in ("alloc", "compute", "sleep"))
 RUNES = "tests/unicode/17.0.0/rune_iterator_baseline.xr"
 REGEX = "tests/benchmarks/stdlib/regex/engine_workload.xr"
+CHAIN, SPAWN = (f"tests/benchmarks/coro/{case}/{case}.xr" for case in ("chain_spawn", "spawn"))
 MASK = (1 << 64) - 1
 
 
@@ -77,7 +78,8 @@ def regex_output(durations):
 
 class TimingTests(unittest.TestCase):
     def test_reviewed_raw_files(self):
-        self.assertEqual(set(PROGRAMS), {FIB, RARE, STORED, ALLOC, COMPUTE, SLEEP, RUNES, REGEX})
+        self.assertEqual(set(PROGRAMS), {FIB, RARE, STORED, ALLOC, COMPUTE, SLEEP, RUNES, REGEX,
+                                         CHAIN, SPAWN})
         for path, digest in PROGRAMS.items():
             self.assertEqual(hashlib.sha256((ROOT / path).read_bytes()).hexdigest(), digest, path)
 
@@ -173,6 +175,34 @@ class TimingTests(unittest.TestCase):
         for bad in (blocks[1] + blocks[0] + b"".join(blocks[2:]), raw[:-7], raw[2:], raw + b"0\n",
                     raw[:-1], raw[:-9] + b"3\n" + raw[-7:], raw + b"\n", raw.replace(b"\n", b"\r\n")):
             self.assertFalse(matches(ALLOC, bad, exact))
+
+    def test_spawn_rate_follows_from_the_elapsed_time(self):
+        chain = ("=== Chain Spawn 测试 ===\n链深度: 100000\n结果: 100000\n正确: true\n"
+                 "时间: 370 ms\n速度: 270270 spawns/sec\n").encode()
+        spawn = ("=== 协程创建测试 ===\n协程数量: 1000000\n"
+                 "总时间: 1620 ms\n速度: 617283 协程/秒\n").encode()
+        for key, raw, elapsed, rate in ((CHAIN, chain, 370, 270270), (SPAWN, spawn, 1620, 617283)):
+            with self.subTest(key):
+                self.assertTrue(matches(key, raw, window(elapsed * 1_000_000)))
+                # Two floored readings can differ by up to a millisecond more than the interval.
+                self.assertTrue(matches(key, raw, window((elapsed - 1) * 1_000_000 + 1)))
+                self.assertFalse(matches(key, raw, window((elapsed - 1) * 1_000_000)))
+                field, value = f"{elapsed} ms".encode(), f"速度: {rate} ".encode()
+                self.assertIn(field, raw)
+                self.assertIn(value, raw)
+                zero = raw[:raw.index("速度".encode())].replace(field, b"0 ms") + "速度: 太快无法测量\n".encode()
+                self.assertTrue(matches(key, zero, window(1)))
+                for bad in (b"0 ms", f"{elapsed - 1} ms".encode(), f"0{elapsed} ms".encode(), f"-{elapsed} ms".encode(),
+                            f"{elapsed}.0 ms".encode(), f"{elapsed}  ms".encode(), b" ms", f"{elapsed} us".encode()):
+                    self.assertFalse(matches(key, raw.replace(field, bad), window(10**10)), bad)
+                for bad in (raw.replace(value, f"速度: {rate + 1} ".encode()), raw.replace(b"100000", b"100001", 1),
+                            zero.replace(b"0 ms", b"1 ms"), raw[:-1], raw + b"\n", raw * 2, b"", b"\n" + raw,
+                            raw.replace(b"\n", b"\r\n"), b"".join(raw.splitlines(keepends=True)[:-1])):
+                    self.assertFalse(matches(key, bad, window(10**10)), bad)
+        self.assertFalse(matches(CHAIN, chain.replace(b"true", b"false"), window(10**10)))
+        self.assertFalse(matches(CHAIN, chain.replace("结果: 100000".encode(), "结果: 99999".encode()), window(10**10)))
+        self.assertFalse(matches(CHAIN, spawn, window(10**10)))
+        self.assertFalse(matches(SPAWN, chain, window(10**10)))
 
     def test_requires_this_commands_monotonic_window(self):
         raw = b"8\n39088169\n1\n"

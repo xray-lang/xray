@@ -173,7 +173,7 @@ class Semantics(unittest.TestCase):
         self.assertEqual(results, sorted(rows, key=lambda r: r["id"]))
 
     def test_pinned_catalog(self):
-        self.assertEqual(len(semantics._RULES), 21)
+        self.assertEqual(len(semantics._RULES), 24)
         programs = []
         for key in semantics._RULES:
             with self.subTest(key=key):
