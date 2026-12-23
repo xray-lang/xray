@@ -11,7 +11,8 @@
  *   may name them. The rest get a bit each, which their definition clears. A
  *   Cell always gets one, because a whole write fills it again.
  */
-enum { RELEASE_HELD = UINT32_MAX - 1, RELEASE_GONE = UINT32_MAX };
+#define RELEASE_HELD (UINT32_MAX - 1u)
+#define RELEASE_GONE UINT32_MAX
 typedef struct ReleaseFlow {
     const XrXirFunction *function;
     const uint32_t *owner; /* The block of each instruction. */

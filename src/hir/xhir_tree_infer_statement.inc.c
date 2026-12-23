@@ -477,8 +477,10 @@ static XrHirTypeId infer_match(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
         XrHirId arm = child_of(t, node, i), pattern = child_of(t, arm, 0);
         t->here.facts = region.facts;
         t->here.ended = false;
-        if (node_at(t, pattern)->kind == XR_HIR_NODE_TYPE_SHAPE)
-            t->here.facts = test_member(t, read, written_type(t, node_at(t, pattern)->data)).facts[1];
+        if (node_at(t, pattern)->kind == XR_HIR_NODE_TYPE_SHAPE) {
+            const HirOutcomes outcomes = test_member(t, read, written_type(t, node_at(t, pattern)->data));
+            t->here.facts = outcomes.facts[1];
+        }
         visit_pattern(t, pattern, value);
         (void)infer_child(t, arm, 1, HIR_FREE);
         XrHirTypeId type = infer_tail(t, arm, 2, wanted);

@@ -1157,7 +1157,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         goto invalid;
     if (v->op == XR_LIR_UNWIND_BEGIN || v->op == XR_LIR_UNWIND_CONTINUE || v->op == XR_LIR_UNWIND_END ||
         v->op == XR_LIR_CANCEL_MASK || v->op == XR_LIR_CANCEL_UNMASK) {
-        if (v->edge_count || v->type != (v->op == XR_LIR_CANCEL_MASK ? XR_LIR_I1 : XR_LIR_UNIT) || v->bits) goto invalid;
+        if (v->edge_count || v->type != (XrLirType) (v->op == XR_LIR_CANCEL_MASK ? XR_LIR_I1 : XR_LIR_UNIT) || v->bits) goto invalid;
         if (v->op == XR_LIR_CANCEL_UNMASK) {
             const XrLirInstructionView *mask = xr_lir_internal_value_definition(f, v->operands[0]);
             if (!mask || mask->op != XR_LIR_CANCEL_MASK) goto invalid;
