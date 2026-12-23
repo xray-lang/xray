@@ -85,7 +85,7 @@ static uint32_t source_recipe_value_count(SourceContext *ctx, const XrXirInstruc
     if (op->op == XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(&ctx->types, op->type)) return 0;
     if (op->op == XR_XIR_SLOT_INIT || op->op == XR_XIR_SLOT_STORE)
         return xr_xir_slot_payload_operands(ctx->slots, ctx->slot_count, op);
-    if (op->op == XR_XIR_CELL_NEW) return xr_xir_cell_payload_operands(&ctx->types, op->type, op->op);
+    if (xr_xir_op_makes_cell(op->op)) return xr_xir_cell_payload_operands(&ctx->types, op->type, op->op);
     if (op->op == XR_XIR_CELL_WRITE || op->op == XR_XIR_CELL_LOCAL_WRITE) {
         const SourceFunction *body = &ctx->bodies[ctx->function];
         const XrXirFunction *function = &ctx->functions[ctx->function];
@@ -225,7 +225,8 @@ static void source_release_borrows(SourceReleases *r, uint32_t recipe) {
     SourceTemporary *value = source_release_owner(r, r->parameters + recipe);
     if (value && value->shared && source) {
         value->since = source->shared ? source->since : value->since;
-        value->shared = source->shared || source->statement == value->statement;
+        /* A copy can be all that is left of what it copies. */
+        value->shared = source->shared || (op->op != XR_XIR_COPY && source->statement == value->statement);
     }
     if (op->op != XR_XIR_FUNCTION_REF && (op->type == XR_XIR_UNIT ||
         source_owner_kind(r->ctx, op->type) != XR_XIR_OWNER_BORROWED)) return;
@@ -347,8 +348,14 @@ static uint32_t source_release_entry(const SourceReleases *r, uint32_t b) {
 static uint32_t source_release_point(const SourceReleases *r, uint32_t b, const SourceTemporary *value, uint32_t from) {
     const XrXirBlock *block = &r->body->blocks[b].block;
     uint32_t end = block->first + block->count;
-    if (value->last > from && value->last <= end) from = value->last;
-    while (value->statement && from < end && source_release_within(r, from, value->statement)) from = r->run[from];
+    bool kept = false;
+    if (value->last > from && value->last <= end) {
+        /* The value lives on in the copy or in the binding made of it. */
+        XrXirOp use = r->body->recipes[value->last - 1].instruction.op;
+        kept = use == XR_XIR_COPY || use == XR_XIR_CELL_NEW;
+        from = value->last;
+    }
+    while (!kept && value->statement && from < end && source_release_within(r, from, value->statement)) from = r->run[from];
     XrXirOp last = r->body->recipes[end - 1].instruction.op;
     bool ends = from + 1 == end && (last == XR_XIR_PANIC_ERROR || last == XR_XIR_MATCH_FAIL);
     return from < end && !ends ? from : SOURCE_RELEASE_NONE;
@@ -559,6 +566,22 @@ static bool source_release_flow(SourceReleases *r) {
     return ok;
 }
 
+/* A new binding takes over the value that ends with its initializer. */
+static void source_release_hand_over(SourceReleases *r, uint32_t b) {
+    const XrXirBlock *block = &r->body->blocks[b].block;
+    for (uint32_t i = block->first; i + 1 < block->first + block->count; ++i) {
+        XrXirInstruction *op = &r->body->recipes[i].instruction;
+        if (op->op != XR_XIR_CELL_NEW) continue;
+        for (uint32_t *link = &r->rows_at[i + 1]; *link != SOURCE_RELEASE_NONE; link = &r->rows[*link].next)
+            if (r->parameters + r->rows[*link].recipe == op->args[0]) {
+                *link = r->rows[*link].next;
+                op->op = XR_XIR_CELL_NEW_TAKE;
+                --r->row_count;
+                break;
+            }
+    }
+}
+
 /* Decide which values the function releases in front of each recipe. */
 static bool source_release_plan(SourceContext *ctx, SourceReleasePlan *plan) {
     SourceFunction *body = &ctx->bodies[ctx->function];
@@ -583,6 +606,8 @@ static bool source_release_plan(SourceContext *ctx, SourceReleasePlan *plan) {
     for (uint32_t b = 0; ok && r.value_count && b < body->block_count; ++b)
         if (source_release_live_block(&r, b)) ok = source_release_local(&r, b);
     ok = ok && source_release_flow(&r);
+    for (uint32_t b = 0; ok && r.row_count && b < body->block_count; ++b)
+        if (source_release_live_block(&r, b)) source_release_hand_over(&r, b);
     if (ok && r.row_count > ctx->remaining_instructions)
         ok = source_fail(ctx, body->node, XR_XIR_BUDGET, "instruction budget exhausted");
     xr_compile_resources_free(r.values);

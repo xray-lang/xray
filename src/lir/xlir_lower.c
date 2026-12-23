@@ -5050,7 +5050,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         bool ends = false;
         if (!lower_value(f, op->args[0], &owner) || !lower_argument_ends(f, b, op->args[0], owner, &ends)) return false;
         if (ends) {
-            f->values[op->args[0]] = (XrLirValue){0};
+            *lower_owner_slot(f, op->args[0]) = f->values[op->args[0]] = (XrLirValue){0};
             f->values[result] = owner;
             return true;
         }

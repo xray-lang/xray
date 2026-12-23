@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xir_release_flow_cases.h - A release ends one owner once, on every path
+ * xir_release_flow_cases.h - A release or a take ends one owner once, on every path
  */
 #ifndef XIR_RELEASE_FLOW_CASES_H
 #define XIR_RELEASE_FLOW_CASES_H
@@ -19,6 +19,7 @@ typedef struct ReleaseFlowCase {
 /* Parameters: value 0 is a string of the caller, value 1 a flag. */
 #define RELEASE_JOIN(value) {XR_XIR_CONCAT_STRING,XR_XIR_STRING,{value,0},{0},0,{0}}
 #define RELEASE_END(value) {XR_XIR_RELEASE,XR_XIR_UNIT,{value,0},{0},0,{0}}
+#define RELEASE_TAKE(value) {XR_XIR_VALUE_TAKE,XR_XIR_STRING,{value,0},{0},0,{0}}
 #define RELEASE_JUMP(target) {XR_XIR_JUMP,XR_XIR_UNIT,{0},{target,0},0,{0}}
 #define RELEASE_SPLIT(yes,no) {XR_XIR_BRANCH,XR_XIR_UNIT,{1,0},{yes,no},0,{0}}
 #define RELEASE_RETURN(value) {XR_XIR_RETURN,XR_XIR_UNIT,{value,0},{0},0,{0}}
@@ -38,6 +39,13 @@ static const ReleaseFlowCase release_flow_table[] = {
         {RELEASE_JOIN(0), RELEASE_SPLIT(1,2), RELEASE_END(2), RELEASE_JUMP(3), RELEASE_JUMP(3), RELEASE_RETURN(2)}},
     {"again in each turn", XR_XIR_BAD_VALUE, 4, {{.count=2}, {.first=2,.count=1}, {.first=3,.count=2}, {.first=5,.count=1}},
         {RELEASE_JOIN(0), RELEASE_JUMP(1), RELEASE_SPLIT(2,3), RELEASE_END(2), RELEASE_JUMP(1), RELEASE_RETURN(0)}},
+    {"by the take of a value made in the same block", XR_XIR_OK, 4,
+        {{.count=1}, {.first=1,.count=1}, {.first=2,.count=4}, {.first=6,.count=1}},
+        {RELEASE_JUMP(1), RELEASE_SPLIT(2,3), RELEASE_JOIN(0), RELEASE_TAKE(4), RELEASE_END(5), RELEASE_JUMP(1), RELEASE_RETURN(0)}},
+    {"by a take in each turn", XR_XIR_BAD_VALUE, 4, {{.count=2}, {.first=2,.count=1}, {.first=3,.count=3}, {.first=6,.count=1}},
+        {RELEASE_JOIN(0), RELEASE_JUMP(1), RELEASE_SPLIT(2,3), RELEASE_TAKE(2), RELEASE_END(5), RELEASE_JUMP(1), RELEASE_RETURN(0)}},
+    {"after its take", XR_XIR_BAD_VALUE, 1, {{.count=4}},
+        {RELEASE_JOIN(0), RELEASE_TAKE(2), RELEASE_END(2), RELEASE_RETURN(3)}},
     {"what the caller keeps", XR_XIR_BAD_TYPE, 1, {{.count=2}}, {RELEASE_END(0), RELEASE_RETURN(0)}},
     {"what owns nothing", XR_XIR_BAD_TYPE, 1, {{.count=2}}, {RELEASE_END(1), RELEASE_RETURN(0)}},
 };
@@ -59,6 +67,7 @@ static void release_flow_cases(void) {
 }
 #undef RELEASE_JOIN
 #undef RELEASE_END
+#undef RELEASE_TAKE
 #undef RELEASE_JUMP
 #undef RELEASE_SPLIT
 #undef RELEASE_RETURN

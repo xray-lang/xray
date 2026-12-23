@@ -812,7 +812,7 @@ static void map_capture_facts(const XrXirSourceResult *result,const char *path) 
             CHECK(op->args[1]==1 && op->args[0]<body->operand_count && (uint64_t)op->immediate<module->function_count);
             uint32_t cell=body->operands[op->args[0]];
             CHECK(cell>=body->parameter_count && cell-body->parameter_count<body->instruction_count);
-            CHECK(body->instructions[cell-body->parameter_count].op==XR_XIR_CELL_NEW);
+            CHECK(body->instructions[cell-body->parameter_count].op==XR_XIR_CELL_NEW_TAKE);
             ++bindings;
             const XrXirFunction *target=&module->functions[op->immediate];
             for (uint32_t n=0;n<target->instruction_count;++n) {

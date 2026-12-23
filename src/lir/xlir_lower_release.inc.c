@@ -69,8 +69,7 @@ static bool lower_release(LowerFunction *f, uint32_t b, uint32_t i) {
         return lower_state_replace(f, b, cell, xr_xir_cell_element(types, type), (XrLirValue){0});
     }
     if (!lower_released_type(f->owner, type)) return true;
-    uint32_t state = f->array_values ? f->array_values[value] : UINT32_MAX;
-    XrLirValue *held = state == UINT32_MAX ? &f->values[value] : &f->current[state];
+    XrLirValue *held = lower_owner_slot(f, value);
     if (!held->id || lower_reads_binding(f, value, held->id)) {
         *held = (XrLirValue){0};
         return true;

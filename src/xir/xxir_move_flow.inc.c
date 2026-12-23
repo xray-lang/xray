@@ -236,17 +236,36 @@ static XrXirStatus move_availability(InitializationGraph *graph,uint32_t value,b
     context->location.related=0;
     return XR_XIR_OK;
 }
+/* How often each value is used, with two for every larger number. */
+static uint8_t *move_uses(const XrXirFunction *function,VerifyContext *context,XrXirStatus *status) {
+    uint8_t *uses=xir_compile_calloc(&context->remaining,(size_t)function->parameter_count+function->instruction_count,
+        sizeof(*uses),status);
+    for(uint32_t i=0;uses&&i<function->instruction_count;++i) {
+        const XrXirInstruction *op=&function->instructions[i];
+        bool table=xr_xir_op_uses_operand_table(op->op),phi=op->op==XR_XIR_PHI;
+        for(uint32_t a=phi,count=operand_count(function,op,context->module);a<count;a+=phi?2:1) {
+            uint8_t *used=&uses[table?function->operands[op->args[0]+a]:op->args[a]];
+            *used=(uint8_t)(*used?2:1);
+        }
+        if(op->op==XR_XIR_CALL_INDIRECT||op->op==XR_XIR_INVOKE_INDIRECT)uses[(uint32_t)op->immediate]=2;
+    }
+    return uses;
+}
 static XrXirStatus move_check(const XrXirFunction *function,const uint8_t *waits,VerifyContext *context) {
-    InitializationGraph graph={.waits=waits};uint8_t *aliases=NULL;XrXirStatus status=XR_XIR_OK;
-    uint32_t values=function->parameter_count+function->instruction_count;
+    InitializationGraph graph={.waits=waits};uint8_t *aliases=NULL,*uses=NULL;XrXirStatus status=XR_XIR_OK;
+    uint32_t values=function->parameter_count+function->instruction_count,block=0;
     for(uint32_t i=0;i<function->instruction_count&&status==XR_XIR_OK;++i) {
+        while(i-function->blocks[block].first>=function->blocks[block].count)++block;
         const XrXirInstruction *op=&function->instructions[i];uint32_t count=operand_count(function,op,context->module);
         for(uint32_t a=0;a<count&&status==XR_XIR_OK;++a) {
             if(!move_consumes(context->module,function,op,a))continue;
             uint32_t value=xr_xir_op_uses_operand_table(op->op)?function->operands[op->args[0]+a]:op->args[a];
             bool cell=op->op==XR_XIR_CELL_TAKE||op->op==XR_XIR_RELEASE;
             status=move_source(function,value,cell,context);
+            if(status==XR_XIR_OK&&!uses)uses=move_uses(function,context,&status);
             if(status!=XR_XIR_OK)break;
+            /* Each run of the block makes this value anew, and nothing else uses it. */
+            if(!cell&&value>=function->parameter_count+function->blocks[block].first&&uses[value]==1)continue;
             if(!graph.nodes) {
                 status=initialization_allocate(&graph,function,NULL,&context->remaining);
                 if(status==XR_XIR_OK)status=initialization_connect(&graph);
@@ -258,7 +277,7 @@ static XrXirStatus move_check(const XrXirFunction *function,const uint8_t *waits
             }
         }
     }
-    xr_compile_resources_free(aliases);initialization_free(&graph);return status;
+    xr_compile_resources_free(uses);xr_compile_resources_free(aliases);initialization_free(&graph);return status;
 }
 XR_FUNC XrXirStatus xir_compile_unwind_values_check(const XrXirCompileContext *compile_context, const XrXirModule *module,
     uint32_t function, const uint8_t *waits, XrXirDiagnostic *diagnostic) {
