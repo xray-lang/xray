@@ -142,7 +142,7 @@ static bool lower_class_target_fits(const Lower *c, const XrXirFunction *body,
         XrXirType expected = callee->parameters[p + 1];
         XrParamMode mode = xr_xir_declared_parameter_mode(c->source->types, expected,
             callee->consume_parameters, callee->consume_parameter_count, p + 1);
-        if (expected != signature->parameters[p].type || mode != signature->parameters[p].mode ||
+        if (expected != signature->parameters[p].type || (uint32_t)mode != signature->parameters[p].mode ||
             expected != xr_xir_operand_type(body, body->operands[call->args[0] + p])) return false;
         /* The method owns a moved argument, as a function does. */
         if (mode == XR_PARAM_MOVE || (call->op == XR_XIR_INVOKE_INDIRECT && lower_invoke_array_ref(c, expected)))
