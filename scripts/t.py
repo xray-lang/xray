@@ -206,8 +206,7 @@ TIERS: Dict[str, Tuple[str, str, str]] = {
            "VM/AOT differential, AOT suites, sanitizers"),
     # + differential and AOT, including the generated-C UBSan lane. This is the
     # tier that can actually catch a backend divergence.
-    "t2": ("", "aot_standalone_suite|asan_focused|lsan_strict",
-           "ASan/LSan lanes, aot_standalone_suite"),
+    "t2": ("", "asan_focused|lsan_strict", "ASan/LSan lanes"),
     "t3": ("", "", ""),
 }
 
