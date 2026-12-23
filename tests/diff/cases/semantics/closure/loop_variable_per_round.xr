@@ -1,0 +1,69 @@
+// A `var` of a loop body is a new variable in every round. Closures, ref
+// arguments and waits in the round all see the same one.
+import time
+
+fn add(total: ref i64, step: i64) { total += step }
+
+fn captured() {
+    for (i in 0..3) {
+        var sum = i * 100
+        const more = fn(step: i64) { sum += step }
+        more(1)
+        add(ref sum, 10)
+        more(2)
+        print("captured", i, sum)
+    }
+}
+
+fn passed_to_callback() {
+    var round = 0
+    while (round < 3) {
+        round += 1
+        var base = round
+        if (round == 2) { base = 50 }
+        print("callback", [1, 2].reduce((x, y) => x + y + base, 0))
+        base += 1
+    }
+}
+
+fn across_a_wait() {
+    for (i in 0..3) {
+        var count = i
+        add(ref count, 1)
+        time.sleep(1)
+        add(ref count, 1)
+        print("wait", count)
+    }
+}
+
+fn nested() {
+    for (i in 0..2) {
+        var outer = i
+        for (j in 0..2) {
+            var inner = j
+            const both = fn(step: i64) -> i64 { outer += step; inner += step; return outer * 10 + inner }
+            print("nested", both(1), both(1))
+        }
+    }
+}
+
+captured()
+passed_to_callback()
+across_a_wait()
+nested()
+
+fn call(f: fn(i64) -> i64, x: i64) -> i64 { return f(x) }
+fn twice(f: fn(i64) -> i64, x: i64) -> i64 { return call(f, x) + call(f, x) }
+
+// A callee, and what it calls in turn, runs the closure of this round.
+fn handed_down(times: i64) {
+    for (i in 0..2) {
+        var total = i * times
+        const add = (step: i64) => { total += step; return total }
+        print("handed", twice(add, 1), call(add, 10), total)
+        if (times == 2) { handed_down(1) }
+        print("still", total, twice((step: i64) => total * step, 2))
+    }
+}
+
+handed_down(2)

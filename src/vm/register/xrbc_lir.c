@@ -929,19 +929,6 @@ static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *m
                 xr_lir_instruction_view(input, block, n, &i);
                 d->block = block.id;
                 d->instruction = n + 1;
-                if (i.op==XR_LIR_CELL_NEW && i.type==XR_LIR_I64_CELL) {
-                    bool may_repeat=true;
-                    if (xr_lir_block_may_repeat(input,block,&may_repeat)!=XR_LIR_OK) {
-                        rbc_lir_error(d,XR_RBC_COMPILE_INVALID,
-                            "Frame scalar Cell lost its finished block construction fact",i.source);
-                        goto rejected;
-                    }
-                    if (may_repeat) {
-                        rbc_lir_error(d,XR_RBC_COMPILE_UNSUPPORTED,
-                            "Frame scalar Cell constructor may repeat in this activation",i.source);
-                        goto rejected;
-                    }
-                }
                 if (i.op == XR_LIR_FUNCTION_REF && i.bits==XR_LIR_CLOSURE_FRAME && i.operand_count) {
                     if (!facts) {
                         XrLirStatus status=xr_lir_callable_facts_create(input,&facts);

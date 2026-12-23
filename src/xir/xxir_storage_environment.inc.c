@@ -237,3 +237,71 @@ static XrXirStatus storage_hidden_restriction(XirStorageFlow *flow, const XirExe
     xr_compile_resources_free(proof.index); xr_compile_resources_free(proof.queue);
     return status;
 }
+
+/* A callee can run a closure that this call hands it. The function that owns
+ * the captured Cell stands still at the call, so the age that a passed
+ * callable has there holds for as long as the callee runs. */
+static XrXirStatus storage_passed_capture_age(XirStorageFlow *flow, const XirExecutionSite *entry,
+                                              uint32_t occurrence, uint32_t allocation,
+                                              uint32_t *ages) {
+    const XrXirTypes *types = xir_execution_types(flow->execution);
+    uint32_t reached = 0;
+    for (uint32_t s = flow->rows[entry->function].site_heads[entry->instruction];
+         s != UINT32_MAX && storage_step(flow); s = flow->sites[s].next) {
+        XirExecutionSite call = flow->sites[s].site;
+        for (uint32_t p = 0; p < call.argument_count && storage_step(flow); ++p) {
+            XirExecutionArgument passed = {0};
+            XrXirStatus status = xir_execution_argument(flow->execution, &call, p, &passed);
+            if (status != XR_XIR_OK) return status;
+            if (passed.cell || !xr_xir_type_is_callable(types, passed.type)) continue;
+            XirStorageValuePoint point = {entry->function, entry->instruction,
+                {passed.function, passed.value, passed.environment}, XIR_STORAGE_BEFORE};
+            uint32_t found = 0;
+            status = storage_occurrence_reach(flow, &point, occurrence, allocation, &found);
+            if (status != XR_XIR_OK) return status;
+            reached |= found;
+        }
+    }
+    if (flow->status == XR_XIR_OK && !reached) return storage_reference_pending(flow, XIR_EXECUTION_REMAINDER_OPAQUE);
+    *ages = reached;
+    return flow->status;
+}
+
+static XrXirStatus storage_call_capture_age(XirStorageFlow *flow, const XirExecutionSite *site,
+                                            XirExecutionArgument actual, uint32_t *ages) {
+    uint32_t allocation = 0;
+    uint32_t parameters = flow->rows[actual.function].body->parameter_count;
+    if (!storage_repeated_cell(flow, actual.function, actual.value, &allocation)) {
+        *ages = 1;
+        return flow->status;
+    }
+    /* A direct call passes the captured Cell itself, as it is at the call. */
+    if (site->receiver_function == UINT32_MAX && actual.function == site->function &&
+        actual.environment == XIR_EXECUTION_CURRENT_ENVIRONMENT) {
+        *ages = 1;
+        return storage_temporal_handle(flow, actual.function, site->instruction, XIR_STORAGE_BEFORE,
+                                       actual.value) ? XR_XIR_OK : flow->status;
+    }
+    if (site->reference == UINT32_MAX || actual.function != site->function ||
+        actual.environment != XIR_EXECUTION_CURRENT_ENVIRONMENT ||
+        site->capture_environment != XIR_EXECUTION_CURRENT_ENVIRONMENT)
+        return storage_reference_pending(flow, XIR_EXECUTION_REMAINDER_OPAQUE);
+    XirExecutionSite capture = {0};
+    XrXirStatus status =
+        xir_execution_site(flow->execution, XIR_EXECUTION_CALL, site->reference, &capture);
+    if (status != XR_XIR_OK)
+        return status;
+    if (capture.function != site->function || capture.instruction == UINT32_MAX)
+        return storage_reference_pending(flow, XIR_EXECUTION_REMAINDER_OPAQUE);
+    if (site->kind == XIR_EXECUTION_CALLBACK_ENTRY && site->entry_context != XIR_EXECUTION_CURRENT_ENVIRONMENT)
+        return storage_passed_capture_age(flow, site, parameters + capture.instruction, allocation, ages);
+    if (site->receiver_function != site->function)
+        return storage_reference_pending(flow, XIR_EXECUTION_REMAINDER_OPAQUE);
+    XirStorageValuePoint point = {
+        site->function,
+        site->instruction,
+        {site->receiver_function, site->receiver_value, site->environment},
+        XIR_STORAGE_BEFORE};
+    return storage_occurrence_ages(flow, &point, parameters + capture.instruction, allocation,
+                                   ages);
+}

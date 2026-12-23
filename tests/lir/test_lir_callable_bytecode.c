@@ -967,7 +967,10 @@ static void late_frame_scalar_cells(void) {
         CHECK(mask==7); sparse=true;
     }
     CHECK(sparse); xr_lir_module_destroy(c.module); execute(program,73);
-    const FrameScalarCellCase rejected[]={FRAME_SCALAR_CELL_LOOP,FRAME_SCALAR_CELL_UNINITIALIZED};
+    /* The left block never ends, so this one is only compiled. */
+    c=frame_scalar_cell_fixture(FRAME_SCALAR_CELL_LOOP);OK(xr_lir_module_finish(c.module,NULL));
+    program=compile(c.module,c.root);xr_lir_module_destroy(c.module);xr_rbc_program_destroy(program);
+    const FrameScalarCellCase rejected[]={FRAME_SCALAR_CELL_KEPT,FRAME_SCALAR_CELL_UNINITIALIZED};
     for (size_t n=0;n<2;++n) {
         c=frame_scalar_cell_fixture(rejected[n]);
         CHECK(xr_lir_module_finish(c.module,NULL)!=XR_LIR_OK); xr_lir_module_destroy(c.module);

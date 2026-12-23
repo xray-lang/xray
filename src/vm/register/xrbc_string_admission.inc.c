@@ -954,7 +954,7 @@ static XrRbcStatus rbc_string_graph_build(RbcStringGraph *g) {
     return XR_RBC_OK;
 }
 
-#include "xrbc_cell_cfg.inc.c"
+#include "xrbc_cell_constructors.inc.c"
 
 /* IN facts never come from this mutable transfer state. A later predecessor
  * can remove scalar guarantees and must schedule a fresh evaluation. */
@@ -1123,7 +1123,7 @@ static XrRbcStatus xr_rbc_strings_valid(const XrRbcModule *module, const XrRbcFu
             f->spill_count != 0 || f->aggregate_value_count != 0 ||
             f->environment_count != 0};
     XrRbcStatus status = rbc_string_graph_build(&g);
-    if (status==XR_RBC_OK) status=rbc_cell_constructors(&g);
+    if (status==XR_RBC_OK) status=rbc_cell_constructors(g.work.function);
     if (status == XR_RBC_OK) {
         /* This initial merge remains a virtual predecessor even for a jump to
          * pc zero. A cycle cannot manufacture definitions for the first entry. */

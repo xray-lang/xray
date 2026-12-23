@@ -77,12 +77,13 @@ static XrLirStatus lir_block_multiplicity_create(const XrLirFunctionData *f,bool
     for (uint32_t b=0;b<f->block_count;++b) multiplicity[b]=(uint8_t)nodes[b].cyclic;
     xr_free(nodes);*empty=(XrLirBlockConstructionFacts){multiplicity,rank,f->block_count};return XR_LIR_OK;
 }
-/* A constructor in a loop writes the same Frame environment again. That is
- * safe while nothing can still see the value of the last round. In SSA each
- * use after the constructor sees the new value, so an old one survives only
- * by passing through a block parameter or by being stored. Synchronous calls
- * borrow it, and an alias or a Frame closure over it obeys the same rule. */
-static bool lir_frame_environment_lingers(const XrLirFunctionData *f, uint32_t value) {
+/* A constructor in a loop writes the same Frame environment or scalar Cell
+ * again. That is safe while nothing can still see the one of the last round.
+ * In SSA each use after the constructor sees the new value, so an old one
+ * survives only by passing through a block parameter or by being stored.
+ * Synchronous calls borrow it, an access to a Cell keeps nothing, and an alias
+ * or a Frame closure over it obeys the same rule. */
+static bool lir_frame_construction_lingers(const XrLirFunctionData *f, uint32_t value) {
     enum { ALIASES = 8 };
     uint32_t alias[ALIASES] = {value};
     for (uint32_t n = 0, count = 1; n < count; ++n)
@@ -98,7 +99,10 @@ static bool lir_frame_environment_lingers(const XrLirFunctionData *f, uint32_t v
                 if (!used) continue;
                 switch (v->op) {
                 case XR_LIR_CALL: case XR_LIR_INVOKE: case XR_LIR_CALL_INDIRECT: case XR_LIR_INVOKE_INDIRECT:
-                case XR_LIR_PROTECTED_I64_CALL:
+                case XR_LIR_PROTECTED_I64_CALL: case XR_LIR_CELL_READ:
+                    continue;
+                case XR_LIR_CELL_WRITE:
+                    if (v->operands[1] == alias[n]) return true;
                     continue;
                 case XR_LIR_FUNCTION_REF:
                     if (v->bits != XR_LIR_CLOSURE_FRAME) return true;
@@ -121,7 +125,7 @@ static XrLirStatus lir_callable_construction_reentry(const XrLirFunctionData *f,
             XR_CHECK(row->block && row->block <= f->block_count, "a final constructor names its verified block");
             if (!multiplicity) return XR_LIR_VERIFY_ERROR;
             row->environment_may_linger = multiplicity[row->block - 1] != 0 &&
-                lir_frame_environment_lingers(f, v + 1);
+                lir_frame_construction_lingers(f, v + 1);
         }
     }
     return XR_LIR_OK;

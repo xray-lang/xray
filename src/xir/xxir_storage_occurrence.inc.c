@@ -444,32 +444,3 @@ static bool storage_temporal_handle(XirStorageFlow *flow, uint32_t function, uin
     }
     return flow->status == XR_XIR_OK;
 }
-
-static XrXirStatus storage_call_capture_age(XirStorageFlow *flow, const XirExecutionSite *site,
-                                            XirExecutionArgument actual, uint32_t *ages) {
-    uint32_t allocation = 0;
-    uint32_t parameters = flow->rows[actual.function].body->parameter_count;
-    if (!storage_repeated_cell(flow, actual.function, actual.value, &allocation)) {
-        *ages = 1;
-        return flow->status;
-    }
-    if (site->reference == UINT32_MAX || site->receiver_function != site->function ||
-        actual.function != site->function ||
-        actual.environment != XIR_EXECUTION_CURRENT_ENVIRONMENT ||
-        site->capture_environment != XIR_EXECUTION_CURRENT_ENVIRONMENT)
-        return storage_reference_pending(flow, XIR_EXECUTION_REMAINDER_OPAQUE);
-    XirExecutionSite capture = {0};
-    XrXirStatus status =
-        xir_execution_site(flow->execution, XIR_EXECUTION_CALL, site->reference, &capture);
-    if (status != XR_XIR_OK)
-        return status;
-    if (capture.function != site->function || capture.instruction == UINT32_MAX)
-        return storage_reference_pending(flow, XIR_EXECUTION_REMAINDER_OPAQUE);
-    XirStorageValuePoint point = {
-        site->function,
-        site->instruction,
-        {site->receiver_function, site->receiver_value, site->environment},
-        XIR_STORAGE_BEFORE};
-    return storage_occurrence_ages(flow, &point, parameters + capture.instruction, allocation,
-                                   ages);
-}

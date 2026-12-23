@@ -1,0 +1,25 @@
+captured 0 13
+captured 1 113
+captured 2 213
+callback 5
+callback 103
+callback 9
+wait 2
+wait 3
+wait 4
+nested 11 22
+nested 32 43
+nested 21 32
+nested 42 53
+handed 3 12 12
+handed 3 12 12
+still 12 48
+handed 5 13 13
+still 13 52
+still 12 48
+handed 7 14 14
+handed 3 12 12
+still 12 48
+handed 5 13 13
+still 13 52
+still 14 56

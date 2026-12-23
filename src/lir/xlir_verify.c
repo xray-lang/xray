@@ -2605,6 +2605,7 @@ static XrLirStatus lir_uses(const XrLirFunctionData *f, uint32_t function, const
         }
     return XR_LIR_OK;
 }
+static bool lir_frame_construction_lingers(const XrLirFunctionData *f, uint32_t value);
 static XrLirStatus lir_frame_cell_constructors(const XrLirFunctionData *f,uint32_t function,
     const LirGraph *graph,XrLirDiagnostic *diagnostic) {
     if (!graph->multiplicity) return XR_LIR_VERIFY_ERROR;
@@ -2613,8 +2614,8 @@ static XrLirStatus lir_frame_cell_constructors(const XrLirFunctionData *f,uint32
         const XrLirBlockData *block=f->blocks+b;
         for (uint32_t i=0;i<block->instruction_count;++i) {
             const XrLirInstructionView *v=&block->instructions[i].view;
-            if (v->op==XR_LIR_CELL_NEW && v->type==XR_LIR_I64_CELL)
-                return xr_lir_internal_error(diagnostic,"Frame scalar Cell construction may repeat in this activation",
+            if (v->op==XR_LIR_CELL_NEW && v->type==XR_LIR_I64_CELL && lir_frame_construction_lingers(f,v->result))
+                return xr_lir_internal_error(diagnostic,"Frame scalar Cell is rebuilt while its last round may still be used",
                     function,b+1,i+1,&v->source);
         }
     }

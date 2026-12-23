@@ -1311,10 +1311,12 @@ static void frame_scalar_cell_admission(void) {
         bool repeat=true;
         CHECK(xr_lir_block_may_repeat(f.module,f.left,&repeat)==XR_LIR_INVALID_STATE && repeat);
         XrLirDiagnostic diagnostic={0};XrLirStatus status=xr_lir_module_finish(f.module,&diagnostic);
-        if (kind!=FRAME_SCALAR_CELL_VALID) {
+        if (kind==FRAME_SCALAR_CELL_KEPT || kind==FRAME_SCALAR_CELL_UNINITIALIZED) {
             CHECK(status==XR_LIR_VERIFY_ERROR);
-            CHECK(strstr(diagnostic.message,kind==FRAME_SCALAR_CELL_LOOP?"may repeat":"does not dominate"));
+            CHECK(strstr(diagnostic.message,kind==FRAME_SCALAR_CELL_KEPT?"last round":"does not dominate"));
             CHECK(xr_lir_block_may_repeat(f.module,f.left,&repeat)!=XR_LIR_OK && repeat);
+        } else if (kind==FRAME_SCALAR_CELL_LOOP) {
+            OK(status);repeat=false;OK(xr_lir_block_may_repeat(f.module,f.left,&repeat));CHECK(repeat);
         } else {
             OK(status);XrLirBlock blocks[]={f.entry,f.left,f.right,f.join};
             for (size_t b=0;b<sizeof(blocks)/sizeof(*blocks);++b) {
@@ -1323,16 +1325,17 @@ static void frame_scalar_cell_admission(void) {
             XrLirModule *other=NULL;OK(xr_lir_module_create(NULL,&other));repeat=true;
             CHECK(xr_lir_block_may_repeat(other,f.left,&repeat)==XR_LIR_INVALID_ARGUMENT && repeat);
             xr_lir_module_destroy(other);
-            /* Independent verification must read the changed CFG, even when
-             * this deliberately corrupted internal owner has an old cache. */
-            XrLirFunctionData *function=&f.module->functions[f.choose.id-1];
-            XrLirBlockData *left=&function->blocks[f.left.id-1];
-            XrLirEdgeView *edge=&left->instructions[left->instruction_count-1].view.edges[0];
-            XrLirEdgeView original=*edge;
-            edge->target=f.left.id;edge->argument_count=0;edge->arguments=NULL;
-            CHECK(xr_lir_verify(f.module,&diagnostic)==XR_LIR_VERIFY_ERROR);
-            CHECK(strstr(diagnostic.message,"may repeat"));
-            *edge=original;
+            if (kind==FRAME_SCALAR_CELL_SELECTED) {
+                /* Independent verification must read the changed CFG, even when
+                 * this deliberately corrupted internal owner has an old cache. */
+                XrLirFunctionData *function=&f.module->functions[f.choose.id-1];
+                XrLirBlockData *join=&function->blocks[f.join.id-1];
+                XrLirEdgeView *edge=&join->instructions[join->instruction_count-1].view.edges[0];
+                edge->target=f.left.id;
+                CHECK(xr_lir_verify(f.module,&diagnostic)==XR_LIR_VERIFY_ERROR);
+                CHECK(strstr(diagnostic.message,"last round"));
+                edge->target=f.done.id;
+            }
         }
         xr_lir_module_destroy(f.module);
     }

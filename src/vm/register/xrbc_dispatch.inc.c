@@ -194,10 +194,9 @@ XR_RBC_CASE(CELL_NEW) {
     uint32_t ordinal = instruction >> 16;
     if (ordinal>=function->cell_count) return XR_RBC_INVALID;
     size_t index = frame->cell_base + ordinal;
-    if (stack->cell_ready[index]) return XR_RBC_INVALID;
     stack->cells[index].bits = XR_RBC_REG(XR_RBC_A());
+    frame->initialized_cells += !stack->cell_ready[index];
     stack->cell_ready[index]=1;
-    ++frame->initialized_cells;
     XR_RBC_REG(XR_RBC_A()) = (uint64_t)index + 1;
     XR_RBC_NEXT();
 }

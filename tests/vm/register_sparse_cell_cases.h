@@ -30,10 +30,15 @@ static void test_sparse_cell_ordinals(void) {
     emit(code,6,XR_RBC_CELL_READ,2,1,0);
     immediate(code,4,XR_RBC_CELL_NEW,1,0);
     reject_prepare(&module,0,NULL,0);
-    immediate(code,4,XR_RBC_CELL_NEW,1,1);
-    CHECK(xr_rbc_jump(code,0,1,8));
+    // A constructor in a loop starts the same Cell again with its new value.
+    immediate(code,0,XR_RBC_LOADI,0,3);
+    emit(code,1,XR_RBC_MOV,1,0,0);
+    immediate(code,2,XR_RBC_CELL_NEW,1,0);
+    emit(code,3,XR_RBC_CELL_READ,2,1,0);
+    CHECK(xr_rbc_encode(code+4,(XrRbcOperands){XR_RBC_SUBI,0,0,0,1}));
+    immediate(code,5,XR_RBC_GTI,0,0);
     CHECK(xr_rbc_jump(code+6,6,1,8));
-    reject_prepare(&module,0,NULL,0);
+    CHECK(execute(&module,0,NULL,0,&bits)==XR_RBC_OK && bits==1);
     uint32_t caller[6],callee[5];
     immediate(caller,0,XR_RBC_LOADI,0,40); immediate(caller,1,XR_RBC_CELL_NEW,0,0);
     emit(caller,2,XR_RBC_MOV,2,0,0); immediate(caller,3,XR_RBC_CALL,1,1);

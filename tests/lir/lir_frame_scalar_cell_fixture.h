@@ -9,12 +9,16 @@
 #ifndef LIR_FRAME_SCALAR_CELL_FIXTURE_H
 #define LIR_FRAME_SCALAR_CELL_FIXTURE_H
 typedef enum FrameScalarCellCase {
-    FRAME_SCALAR_CELL_VALID, FRAME_SCALAR_CELL_LOOP, FRAME_SCALAR_CELL_UNINITIALIZED
+    FRAME_SCALAR_CELL_VALID,
+    FRAME_SCALAR_CELL_LOOP, /* The left block starts its Cells again. */
+    FRAME_SCALAR_CELL_SELECTED, /* The join reads the Cell that an edge hands over. */
+    FRAME_SCALAR_CELL_KEPT, /* The same, and the join leads back to the left block. */
+    FRAME_SCALAR_CELL_UNINITIALIZED
 } FrameScalarCellCase;
 typedef struct FrameScalarCellFixture {
     XrLirModule *module;
     XrLirFunction root, choose;
-    XrLirBlock entry, left, right, join;
+    XrLirBlock entry, left, right, join, done;
 } FrameScalarCellFixture;
 
 static XrLirValue frame_scalar_cell_call(CArrayFixture *c,XrLirBlock block,XrLirFunction target,
@@ -52,7 +56,8 @@ static FrameScalarCellFixture frame_scalar_cell_fixture(FrameScalarCellCase kind
     OK(xr_lir_define_function(c.module,f.choose));
     OK(xr_lir_add_block(c.module,f.choose,NULL,0,&f.entry));OK(xr_lir_set_entry(c.module,f.choose,f.entry));
     OK(xr_lir_add_block(c.module,f.choose,NULL,0,&f.left));OK(xr_lir_add_block(c.module,f.choose,NULL,0,&f.right));
-    XrLirType join_type=kind==FRAME_SCALAR_CELL_UNINITIALIZED?XR_LIR_I64_CELL:XR_LIR_I64;
+    const bool handed=kind==FRAME_SCALAR_CELL_SELECTED || kind==FRAME_SCALAR_CELL_KEPT;
+    XrLirType join_type=handed || kind==FRAME_SCALAR_CELL_UNINITIALIZED?XR_LIR_I64_CELL:XR_LIR_I64;
     OK(xr_lir_add_block(c.module,f.choose,&join_type,1,&f.join));XrLirValue flag={0};
     OK(xr_lir_function_parameter(c.module,f.choose,0,&flag));
     OK(xr_lir_set_terminator(c.module,f.entry,&(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,
@@ -65,7 +70,7 @@ static FrameScalarCellFixture frame_scalar_cell_fixture(FrameScalarCellCase kind
     (void)ca_value(&c,f.left,XR_LIR_CALL_INDIRECT,XR_LIR_I64,&callback,1);
     XrLirValue value=ca_value(&c,f.left,XR_LIR_CALL_INDIRECT,XR_LIR_I64,&callback,1);
     XrLirValue other=ca_value(&c,f.left,XR_LIR_CELL_READ,XR_LIR_I64,&second,1);
-    XrLirValue left=kind==FRAME_SCALAR_CELL_UNINITIALIZED?first:ca_binary(&c,f.left,XR_LIR_ADD,value,other);
+    XrLirValue left=join_type==XR_LIR_I64_CELL?first:ca_binary(&c,f.left,XR_LIR_ADD,value,other);
     XrLirInstruction branch={.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edge_count=1,.edges={{f.join,&left,1}}};
     if (kind==FRAME_SCALAR_CELL_LOOP) branch.edges[0]=(XrLirEdge){f.left,NULL,0};
     OK(xr_lir_set_terminator(c.module,f.left,&branch));
@@ -74,10 +79,17 @@ static FrameScalarCellFixture frame_scalar_cell_fixture(FrameScalarCellCase kind
     callback=frame_scalar_cell_callback(&c,f.right,worker,callable,later);
     XrLirValue right=ca_value(&c,f.right,XR_LIR_CALL_INDIRECT,XR_LIR_I64,&callback,1);
     if (kind==FRAME_SCALAR_CELL_UNINITIALIZED) right=first;
+    if (handed) right=later;
     branch.edges[0]=(XrLirEdge){f.join,&right,1};OK(xr_lir_set_terminator(c.module,f.right,&branch));
     XrLirValue joined={0};OK(xr_lir_block_parameter(c.module,f.join,0,&joined));
-    if (kind==FRAME_SCALAR_CELL_UNINITIALIZED) joined=ca_value(&c,f.join,XR_LIR_CELL_READ,XR_LIR_I64,&joined,1);
-    ca_return(&c,f.join,joined);
+    if (join_type==XR_LIR_I64_CELL) joined=ca_value(&c,f.join,XR_LIR_CELL_READ,XR_LIR_I64,&joined,1);
+    f.done=f.join;
+    if (handed) {
+        OK(xr_lir_add_block(c.module,f.choose,NULL,0,&f.done));
+        OK(xr_lir_set_terminator(c.module,f.join,&(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.operands=&flag,
+            .operand_count=1,.edge_count=2,.edges={{kind==FRAME_SCALAR_CELL_KEPT?f.left:f.done,NULL,0},{f.done,NULL,0}}}));
+    }
+    ca_return(&c,f.done,joined);
     OK(xr_lir_declare_function(c.module,&(XrLirFunctionSpec){.name="root",.name_length=4,.result=XR_LIR_I64},&f.root));
     OK(xr_lir_define_function(c.module,f.root));OK(xr_lir_add_block(c.module,f.root,NULL,0,&body));
     OK(xr_lir_set_entry(c.module,f.root,body));
