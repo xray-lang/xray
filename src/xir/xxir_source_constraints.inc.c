@@ -38,12 +38,11 @@ static SourceName *source_interface_name(SourceContext *ctx, SourceNode *node, c
 }
 static bool source_interface_reference(SourceContext *ctx, const SourceTypeRef *ref,
     uint32_t binding, uint32_t target) {
-    XrTypeNameSpan span = source_type_ref_form(ctx, ref).name_span;
-    if (!span.line && !span.column && !span.length) return true;
-    if (span.line <= 0 || span.column <= 0 || span.length <= 0 || span.length > INT_MAX - span.column ||
-        !binding || !target)
+    const XrHirSpan span = source_type_ref_form(ctx, ref).name_span;
+    if (!span.end_line) return true;
+    if (!span.line || !span.column || span.end_column <= span.column || span.end_column > INT_MAX || !binding || !target)
         return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "interface reference token is invalid");
-    XrXirSourceRange range = {ctx->module, span.line, span.column, span.line, span.column + span.length};
+    XrXirSourceRange range = {ctx->module, (int)span.line, (int)span.column, (int)span.line, (int)span.end_column};
     /* Constraints can be checked more than once. One written token keeps one
      * binding/target observation, independently of semantic replay. */
     for (uint32_t i = 0; i < ctx->query.reference_count; ++i) {
@@ -61,8 +60,8 @@ static bool source_interface_reference(SourceContext *ctx, const SourceTypeRef *
 }
 static bool source_interface_application(SourceContext *ctx, SourceNode *node,
     const SourceTypeRef *ref, XrXirInterfaceApplication *output) {
-    if (!ref || (source_type_ref_form(ctx, ref).kind != XR_TREF_NAMED && source_type_ref_form(ctx, ref).kind != XR_TREF_GENERIC) ||
-        !source_type_ref_form(ctx, ref).name || (source_type_ref_form(ctx, ref).kind == XR_TREF_NAMED && source_type_ref_form(ctx, ref).nchildren) ||
+    if (!ref || (!source_is_type_name(ref) && !source_is_type_with_arguments(ref)) ||
+        !source_type_ref_form(ctx, ref).name || (source_is_type_name(ref) && source_type_ref_form(ctx, ref).nchildren) ||
         (source_type_ref_form(ctx, ref).nchildren && !source_type_ref_form(ctx, ref).children))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "interface application requires an explicit named interface");
     uint32_t binding = 0;
@@ -145,7 +144,7 @@ static bool source_written_constraints(SourceContext *ctx, SourceNode *node, Sou
     for (int i = 0; i < parameter.constraint_count; ++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         const SourceTypeRef *ref = parameter.constraints[i];
-        if (ref && source_type_ref_form(ctx, ref).kind == XR_TREF_NAMED && !source_type_ref_form(ctx, ref).nchildren && source_type_ref_form(ctx, ref).name) {
+        if (ref && source_is_type_name(ref) && !source_type_ref_form(ctx, ref).nchildren && source_type_ref_form(ctx, ref).name) {
             uint32_t marker = source_text_same(ctx, NULL, source_type_ref_form(ctx, ref).name, "Sendable") ? XR_XIR_CONSTRAINT_SENDABLE :
                 source_text_same(ctx, NULL, source_type_ref_form(ctx, ref).name, "Error") ? XR_XIR_CONSTRAINT_ERROR : source_predicate_marker(ctx,source_type_ref_form(ctx, ref).name);
             if (marker) { result.markers |= marker; continue; }

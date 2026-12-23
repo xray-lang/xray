@@ -21,7 +21,7 @@ static bool source_pointer_access(SourceContext *ctx,SourceNode *node,XrXirType 
     return true;
 }
 static bool source_pointer_namespace(SourceContext *ctx,SourceNode *node) {
-    return node && source_form(ctx, node)==AST_NEW_EXPR && source_new_expr_form(ctx, node).is_type_namespace &&
+    return node && source_is_construction(ctx, node) && source_new_expr_form(ctx, node).is_type_namespace &&
         !source_new_expr_form(ctx, node).module_name && source_new_expr_form(ctx, node).class_name &&
         (source_text_same(ctx,node,source_new_expr_form(ctx, node).class_name,"Ptr") ||
          source_text_same(ctx,node,source_new_expr_form(ctx, node).class_name,"MutPtr")) &&

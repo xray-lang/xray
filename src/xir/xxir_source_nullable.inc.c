@@ -29,46 +29,33 @@ static bool source_nullable_value(SourceContext *ctx,SourceNode *site,XrXirTyped
     return source_nullable_prepare(ctx,site,input,&plan) && source_nullable_check(ctx,site,&plan,XR_XIR_UNIT,&typed) &&
         source_recipe_record(ctx,xr_xir_typed_nullable_instruction(&typed,operand),value);
 }
-static bool source_null_syntax(SourceContext *ctx,const SourceNode *node) {
-    uint32_t depth=0;
-    while (node && source_form(ctx, node)==AST_GROUPING) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (++depth>=128) return source_fail(ctx,(SourceNode *)node,XR_XIR_BUDGET,"null grouping depth exhausted");
-        node=source_grouping_form(ctx, node);
-    }
-    return node && source_form(ctx, node)==AST_LITERAL_NULL;
+static bool source_null_syntax(const SourceNode *node) {
+    return node && source_is(node, XR_HIR_NODE_NULL);
 }
-/* Grouping preserves the null literal's exact nullable context. */
-static bool source_null_literal(SourceContext *ctx,const SourceExpressionPlan *plan) {
-    return plan && source_null_syntax(ctx,plan->syntax);
+static bool source_null_literal(const SourceExpressionPlan *plan) {
+    return plan && source_null_syntax(plan->syntax);
 }
 static bool source_null_discard(SourceContext *ctx,SourceExpressionPlan *plan) {
-    uint32_t depth=0;
-    while (plan) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        plan->state=SOURCE_TERM_DISCARDED;
-        if (source_form(ctx, plan->syntax)!=AST_GROUPING) return source_form(ctx, plan->syntax)==AST_LITERAL_NULL;
-        if (++depth>=128) return source_fail(ctx,plan->syntax,XR_XIR_BUDGET,"null grouping depth exhausted");
-        plan=plan->left;
-    }
-    return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"null grouping has no collected child");
+    if (ctx->diagnostic.status != XR_XIR_OK || !plan) return false;
+    plan->state=SOURCE_TERM_DISCARDED;
+    return source_null_syntax(plan->syntax);
 }
 /* Presence does not require an equality contract for the element. */
-static bool source_null_comparison(SourceContext *ctx,const SourceExpressionPlan *plan) {
+static bool source_null_comparison(const SourceExpressionPlan *plan) {
     return plan && plan->left && plan->right &&
-        (source_null_literal(ctx,plan->left) != source_null_literal(ctx,plan->right));
+        (source_null_literal(plan->left) != source_null_literal(plan->right));
 }
 static bool source_null_test(SourceContext *ctx, SourceNode *node, SourceValue *value) {
     SourceExpressionPlan *plan = ctx->active_expression;
-    bool null_on_left = source_null_literal(ctx,plan->left);
+    bool null_on_left = source_null_literal(plan->left);
     SourceExpressionPlan *subject = null_on_left ? plan->right : plan->left;
     if (!source_null_discard(ctx,null_on_left?plan->left:plan->right)) return false;
     SourceValue operand;
     if (!source_plan_complete(ctx, subject, &operand)) return false;
     /* JSON.Value? still compares its outer presence, even when its payload is JSON null. */
     if (operand.type == XR_XIR_JSON_VALUE)
-        return source_json_compare_arm(ctx, operand, XR_XIR_JSON_NULL_ARM, source_form(ctx, node) == AST_BINARY_EQ, value);
-    return source_nullable_value(ctx,node,(XrXirTypedNullableInput){.role=source_form(ctx, node)==AST_BINARY_EQ?
+        return source_json_compare_arm(ctx, operand, XR_XIR_JSON_NULL_ARM, source_operator(node) == XR_HIR_EQUAL, value);
+    return source_nullable_value(ctx,node,(XrXirTypedNullableInput){.role=source_operator(node) == XR_HIR_EQUAL?
         XR_XIR_TYPED_NULLABLE_EQUAL_NULL:XR_XIR_TYPED_NULLABLE_UNEQUAL_NULL,.source=operand.type},operand.id,value);
 }
 static bool source_unwrap_value(SourceContext *ctx, SourceNode *node, SourceValue nullable, SourceValue *value) {
@@ -134,10 +121,10 @@ static bool source_coalesce(SourceContext *ctx,SourceNode *node,SourceExpectedTy
             --plan->read_claims;
         }
         if(!source_nullable_prepare(ctx,node,(XrXirTypedNullableInput){.role=XR_XIR_TYPED_NULLABLE_DEAD_DEFAULT,
-            .source=subject.type,.default_base=element,.null_default=source_null_syntax(ctx,source_binary_form(ctx, node).right)},&types))return false;
+            .source=subject.type,.default_base=element,.null_default=source_null_syntax(source_binary_form(ctx, node).right)},&types))return false;
     } else if(!source_nullable_prepare(ctx,node,(XrXirTypedNullableInput){.role=XR_XIR_TYPED_NULLABLE_COALESCE,
         .source=subject.type,.has_expected=expected.present,.expected=expected.type,
-        .null_default=source_null_syntax(ctx,source_binary_form(ctx, node).right)},&types))return false;
+        .null_default=source_null_syntax(source_binary_form(ctx, node).right)},&types))return false;
     if (types.kind==XR_XIR_TYPED_NULLABLE_IDENTITY) {
         if(!claimed)source_read_forward(plan,plan->left);
         XrXirType actual_default;

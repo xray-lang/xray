@@ -202,19 +202,19 @@ static bool source_iteration_tuple_head(SourceContext *ctx,SourceNode *node) {
     SourceForInStmtForm loop = source_for_in_stmt_form(ctx, node);
     if (!loop.is_tuple_head) return true;
     const SourceNode *block=loop.body;
-    if (!block || source_form(ctx, block)!=AST_BLOCK || source_block_form(ctx, block).count<1 || !source_block_form(ctx, block).statements)
+    if (!block || !source_is_block(block) || source_block_form(ctx, block).count<1 || !source_block_form(ctx, block).statements)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Tuple loop body is missing its declaration");
     const SourceNode *binding=source_block_form(ctx, block).statements[0];
-    if (!binding || source_form(ctx, binding)!=AST_DESTRUCTURE_DECL || !source_destructure_decl_form(ctx, binding).is_const)
+    if (!binding || !source_is_destructure_binding(binding) || !source_destructure_decl_form(ctx, binding).is_const)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Tuple loop needs its readonly declaration");
     const SourceDestructure *pattern=source_destructure_decl_form(ctx, binding).pattern;
-    if (!pattern || source_destructure_form(ctx, pattern).type!=PATTERN_TUPLE || source_destructure_form(ctx, pattern).as.array.element_count<0 ||
+    if (!pattern || !source_takes_tuple(pattern) || source_destructure_form(ctx, pattern).as.array.element_count<0 ||
         (source_destructure_form(ctx, pattern).as.array.element_count && !source_destructure_form(ctx, pattern).as.array.elements))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Tuple loop needs a flat Tuple pattern");
     for (int i=0;i<source_destructure_form(ctx, pattern).as.array.element_count;++i) {
         const SourceDestructure *field=source_destructure_form(ctx, pattern).as.array.elements[i];
         if (!source_request_poll(ctx,node)) return false;
-        if (!field || (source_destructure_form(ctx, field).type!=PATTERN_IDENTIFIER && source_destructure_form(ctx, field).type!=PATTERN_SKIP))
+        if (!field || (!source_takes_name(field) && !source_takes_nothing(field)))
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Tuple loop requires names or discards");
     }
     return true;
@@ -231,7 +231,7 @@ static bool source_for_in(SourceContext *ctx, SourceNode *node) {
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"for-in binding shape is invalid");
     if (syntax.is_keyvalue && !source_text_same(ctx, NULL, syntax.item_name, "_") && source_text_same(ctx, NULL, syntax.item_name, syntax.value_name))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"for-in binding names must be distinct");
-    bool counting = syntax.collection && source_form(ctx, syntax.collection) == AST_RANGE;
+    bool counting = syntax.collection && source_is(syntax.collection, XR_HIR_NODE_RANGE);
     bool inclusive = counting && source_range_form(ctx, syntax.collection).inclusive_end;
     if (counting && syntax.is_keyvalue)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"a range for-in binds one name");

@@ -43,22 +43,9 @@ static bool source_error_type(const SourceTypeRef *type, void *pointer) {
 static bool source_error_syntax(SourceContext *ctx, SourceNode *node) {
     SourceErrorSyntax scan = {ctx, node};
     SourceThrowsClause clause = {.syntax = XR_THROWS_OMITTED};
-    switch (source_form(ctx, node)) {
-    case AST_FUNCTION_DECL: case AST_FUNCTION_EXPR:
-        clause = source_function_decl_form(ctx, node).throws_clause; break;
-    case AST_METHOD_DECL:
-        clause = source_method_decl_form(ctx, node).throws_clause; break;
-    case AST_INTERFACE_METHOD:
-        clause = source_interface_method_form(ctx, node).throws_clause; break;
-    case AST_TRY_EXPR:
-        if (source_try_expr_form(ctx, node).mode == XR_TRY_ASSERT ||
-            source_try_expr_form(ctx, node).mode == XR_TRY_OPTIONAL) return true;
-        return source_error_syntax_fail(&scan, source_span(ctx, node).line, source_span(ctx, node).column,
-            source_try_expr_form(ctx, node).mode == XR_TRY_OPTIONAL ? "try? expressions are not yet supported by the compiler" :
-            source_try_expr_form(ctx, node).mode == XR_TRY_ASSERT ? "try! expressions are not yet supported by the compiler" :
-            "try expressions are not yet supported by the compiler");
-    default: break;
-    }
+    if (source_is(node, XR_HIR_NODE_TRY)) return true;
+    if (source_is(node, XR_HIR_NODE_CLOSURE)) clause = source_throws(ctx, source_only(ctx, node));
+    else if (source_is(node, XR_HIR_NODE_FUNCTION)) clause = source_throws(ctx, node);
     if (!source_error_clause(&scan, &clause)) return false;
     if (!source_each_type_ref(ctx, node, source_error_type, &scan))
         return ctx->diagnostic.status != XR_XIR_OK ? false :

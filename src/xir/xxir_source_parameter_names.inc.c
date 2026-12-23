@@ -64,7 +64,7 @@ static bool source_parameter_names_finish(SourceContext *ctx) {
         SourceFunction body=ctx->bodies[f];
         XrXirFunctionIdentity identity=ctx->identities[f];
         SourceNode *node=body.node;
-        bool declared=node && (source_form(ctx, node)==AST_FUNCTION_DECL || source_form(ctx, node)==AST_METHOD_DECL);
+        bool declared=node && (source_item(ctx, node) == XR_HIR_DEF_FUNCTION || source_is_method(ctx, node));
         if(!body.call_parameter_namespace && (!declared || body.default_expression ||
             identity.method_kind==XR_XIR_MEMBER_HELPER || identity.method_kind==XR_XIR_MATERIALIZER ||
             identity.method_kind==XR_XIR_CONSTRUCTOR_FIELDS))continue;

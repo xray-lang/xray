@@ -61,8 +61,8 @@ static bool source_cleanup_end(SourceContext *ctx, const SourceCleanupBody *save
     return begin_block(ctx);
 }
 static bool source_defer(SourceContext *ctx, SourceNode *node) {
-    SourceNode *block = source_defer_stmt_form(ctx, node).body;
-    if (!block || source_form(ctx, block) != AST_BLOCK || !ctx->bodies[ctx->function].lexical_depth)
+    SourceNode *block = source_only(ctx, node);
+    if (!block || !source_is_block(block) || !ctx->bodies[ctx->function].lexical_depth)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "defer requires an enclosing real block and a block body");
     SourceCleanupBody saved;
     return source_cleanup_begin(ctx, node, &saved) && statement(ctx, block, false) &&

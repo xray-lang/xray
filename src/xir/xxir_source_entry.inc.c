@@ -6,14 +6,12 @@
  *
  * xxir_source_entry.inc.c - Entry-file ownership of executable statements
  */
-static bool source_module_declaration(const SourceContext *ctx, const SourceNode *node) {
-    switch (source_form(ctx, node)) {
-    case AST_IMPORT_STMT: case AST_EXPORT_STMT:
-    case AST_VAR_DECL: case AST_CONST_DECL: case AST_DESTRUCTURE_DECL:
-    case AST_FUNCTION_DECL: case AST_CLASS_DECL: case AST_STRUCT_DECL:
-    case AST_UNION_DECL: case AST_ENUM_DECL: case AST_INTERFACE_DECL:
-    case AST_TYPE_ALIAS: case AST_GLOBAL_ASM:
+static bool source_module_declaration(const SourceNode *node) {
+    switch (source_kind(node)) {
+    case XR_HIR_NODE_IMPORT: case XR_HIR_NODE_EXPORT: case XR_HIR_NODE_BIND:
+    case XR_HIR_NODE_FUNCTION: case XR_HIR_NODE_TYPE: case XR_HIR_NODE_ASSEMBLY:
         return true;
+    case XR_HIR_NODE_DESTRUCTURE: return source_is_destructure_binding(node);
     default: return false;
     }
 }
@@ -29,7 +27,7 @@ static bool source_module_entry_check(SourceContext *ctx, const SourceNode *prog
         SourceNode *node=source_program_form(ctx, program).statements[i];
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (!node) return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"module statement is missing");
-        if (!source_module_declaration(ctx, node))
+        if (!source_module_declaration(node))
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,
                 "E0335: imported modules allow only declarations and state initialization; move the statement to the entry file");
     }

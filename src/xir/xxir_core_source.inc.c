@@ -30,12 +30,12 @@ static bool source_core_contract(SourceContext *ctx) {
         const XrCoreIntrinsicDesc *desc=xr_core_intrinsic_by_id((XrCoreBuiltinId)f);
         SourceNode *node=ctx->bodies[f].node;
         uint32_t message=f==2?2:1, count=message+(f==1?1:3);
-        if (!node || source_form(ctx, node)!=AST_FUNCTION_DECL || !source_is_exported(ctx, node) ||
+        if (!node || source_item(ctx, node) != XR_HIR_DEF_FUNCTION || !source_is_exported(ctx, node) ||
             !desc || strcmp(owner->name,desc->source_name) || owner->parameter_count!=count ||
             !owner->parameters || owner->parameters[message]!=XR_XIR_STRING ||
             owner->result!=XR_XIR_UNIT || owner->error_type!=(f==1?XR_XIR_NEVER:failure) ||
             (f!=1 && (owner->parameters[message+1]!=XR_XIR_I64 || owner->parameters[message+2]!=XR_XIR_I64)) ||
-            source_form(ctx, source_function_decl_form(ctx, node).body)!=AST_BLOCK || source_block_form(ctx, source_function_decl_form(ctx, node).body).count)
+            !source_is_block(source_function_decl_form(ctx, node).body) || source_block_form(ctx, source_function_decl_form(ctx, node).body).count)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"core assertion declaration is invalid");
         if (f==2) {
             if (owner->parameters[0]!=XR_XIR_TYPE_PARAMETER_BASE || owner->parameters[1]!=XR_XIR_TYPE_PARAMETER_BASE ||

@@ -45,8 +45,8 @@ static bool source_move_parameters(SourceContext *ctx,uint32_t index,
     return true;
 }
 static bool source_move(SourceContext *ctx,SourceNode *node,SourceValue *output) {
-    SourceNode *position=source_move_expr_form(ctx, node).expr;
-    if(!position||source_form(ctx, position)!=AST_VARIABLE)
+    SourceNode *position=source_only(ctx, node);
+    if(!position||!source_is_name(position))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"move requires a whole local identifier");
     SourceName *binding=visible_name(ctx,source_variable_form(ctx, position).name);
     if(!source_local_name(binding)||binding->binding_function!=ctx->function)

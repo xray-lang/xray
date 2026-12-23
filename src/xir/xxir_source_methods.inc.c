@@ -37,7 +37,7 @@ static bool source_static_select(SourceContext *ctx, SourceNode *node, SourceNam
     SourceNode *path = member.object; SourceTypeArguments arguments = {0};
     /* A resolved value binding shadows a nominal of the same spelling.
      * Imports, type paths and unbound prelude names still need full selection. */
-    if (source_form(ctx, path)==AST_VARIABLE && source_name_ready(receiver))
+    if (source_is_name(path) && source_name_ready(receiver))
         return ctx->diagnostic.status==XR_XIR_OK;
     SourceName *owner = NULL, *binding = NULL;
     if (!source_nominal_path(ctx, path, &arguments, &binding, &owner)) return false;
@@ -208,7 +208,7 @@ static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue
         (xr_xir_type_is_pointer(&ctx->types,ctx->functions[method->index].result) ||
          (returned && returned->kind==XR_XIR_TYPE_SLICE))) {
         SourceNode *object=source_member_access_form(ctx, call.callee).object;
-        SourceName *binding=object && (source_form(ctx, object)==AST_VARIABLE || source_form(ctx, object)==AST_THIS_EXPR)?source_ref_binding(ctx,object):NULL;
+        SourceName *binding=object && (source_is_name(object) || source_is(object, XR_HIR_NODE_THIS))?source_ref_binding(ctx,object):NULL;
         if (!binding || (binding->kind!=SOURCE_LOCAL && binding->kind!=SOURCE_SLOT) || binding->construction)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Buffer borrowing requires one stable receiver binding");
     }
@@ -379,33 +379,33 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
     for (uint32_t d = 0; d < ctx->nominals.count; ++d) {
         SourceName *owner = ctx->nominal_sources[d];
         if (owner->checked_library || xir_native_opaque_storage(ctx->nominals.declarations[d].native.native_id)) continue;
-        bool enumeration = source_form(ctx, owner->node) == AST_ENUM_DECL;
+        bool enumeration = source_item(ctx, owner->node) == XR_HIR_DEF_ENUM;
         SourceNominalDeclaration declaration;
         if (!source_nominal_declaration(ctx,owner->node,&declaration)) return false;
         ctx->module = owner->module;
         for (int m = 0; m < declaration.method_count; ++m) {
             SourceNode *node = declaration.methods[m];
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            if (!node || source_form(ctx, node) != AST_METHOD_DECL)
+            if (!node || !source_is_method(ctx, node))
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"nominal method declaration is malformed");
             SourceMethodDeclForm method = source_method_decl_form(ctx, node);
-            if (method.is_nosuspend && (source_form(ctx, owner->node) != AST_CLASS_DECL || method.is_constructor))
+            if (method.is_nosuspend && (source_item(ctx, owner->node) != XR_HIR_DEF_CLASS || method.is_constructor))
                 return source_fail(ctx, node, XR_XIR_BAD_TYPE, "nosuspend fn requires an ordinary class method");
             if (method.is_constructor) {
                 if (enumeration) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"enum variants provide construction");
                 if (!source_constructor_declare(ctx, owner, node, next)) return false;
                 continue;
             }
-            if (source_form(ctx, owner->node) == AST_CLASS_DECL && !method.is_static &&
+            if (source_item(ctx, owner->node) == XR_HIR_DEF_CLASS && !method.is_static &&
                 (method.receiver_mode == XR_PARAM_REF || method.receiver_mode == XR_PARAM_MOVE))
                 return source_fail_position(ctx, node, method.receiver_mode_span.line, method.receiver_mode_span.column,
                     XR_XIR_BAD_TYPE, method.receiver_mode == XR_PARAM_REF ?
                     "class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)" :
                     "class methods cannot declare a move receiver (remove 'move' to use the object by reference)");
             bool by_reference = method.receiver_mode == XR_PARAM_REF && !method.is_static &&
-                source_form(ctx, owner->node) != AST_CLASS_DECL;
+                source_item(ctx, owner->node) != XR_HIR_DEF_CLASS;
             if ((method.is_private && method.is_protected) ||
-                (method.is_override && (source_form(ctx, owner->node)!=AST_CLASS_DECL || method.is_static || method.type_param_count ||
+                (method.is_override && (source_item(ctx, owner->node) != XR_HIR_DEF_CLASS || method.is_static || method.type_param_count ||
                     !ctx->nominals.declarations[d].parent)) || method.is_getter || method.is_setter || method.is_static_constructor ||
                 method.is_variadic || (method.is_operator && !source_mem_method_contract(ctx,owner,&method)) ||
                 (method.receiver_mode != XR_PARAM_READ && !by_reference) || method.attr_count ||

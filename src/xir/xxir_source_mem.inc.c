@@ -33,7 +33,7 @@ static bool source_mem_method_contract(SourceContext *ctx,SourceName *owner,cons
         method->receiver_mode!=XR_PARAM_READ) return false;
     if (method->is_operator)
         return !method->borrow_origin_syntax && !method->borrow_origin_count &&
-            method->op_type==OPTYPE_LEN && source_text_same(ctx,NULL,method->name,"__operator_len");
+            source_text_same(ctx,NULL,method->name,"__operator_len");
     return method->borrow_origin_syntax==XR_BORROW_ORIGIN_EXPLICIT_SET && method->borrow_origin_count==1 &&
         method->borrow_origins && method->borrow_origins[0].kind==AST_BORROW_ORIGIN_RECEIVER &&
         source_text_same(ctx,NULL,method->name,"asBytes");

@@ -120,7 +120,7 @@ static bool source_interface_arguments(SourceContext *ctx,SourceNode *node,const
         /* Completing an expression may relocate the type pool. */
         XrXirCallableParameter formal=xr_xir_callable_signature(&ctx->types,type)->parameters[p];
         bool plain=source_call_argument_access(&syntax,p)==XR_CALL_ARG_PLAIN;
-        if(!arg || source_form(ctx, arg)==AST_SPREAD_EXPR || (!plain &&
+        if(!arg || source_is(arg, XR_HIR_NODE_SPREAD) || (!plain &&
             (formal.mode!=XR_PARAM_MOVE || source_call_argument_access(&syntax,p)!=XR_CALL_ARG_MOVE)))
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"interface method arguments must use their declared modes");
         if(!source_plan_expression(ctx,arg,(SourceExpectedType){.present=true,.type=formal.type},&args[p+1]))return false;

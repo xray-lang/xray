@@ -22,18 +22,18 @@ typedef struct SourceCallSyntax {
     int type_arg_count;
     struct SourceCallExpansion *expanded;
     SourceNode *reference_receiver;
-    XrCallArgLabel *arg_labels;
+    SourceArgumentLabel *arg_labels;
 } SourceCallSyntax;
 static bool source_call_syntax(SourceContext *ctx,SourceNode *node,SourceCallSyntax *output) {
     *output=(SourceCallSyntax){0};
     if (!node || !((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-    if (source_form(ctx, node)==AST_CALL_EXPR) {
+    if (source_is_call(ctx, node)) {
         SourceCallExprForm call = source_call_expr_form(ctx, node);
         *output=(SourceCallSyntax){call.arguments,call.arg_accesses,call.arg_count,call.type_args,call.type_arg_count,NULL,NULL,call.arg_labels};
-    } else if (source_form(ctx, node)==AST_NEW_EXPR && !source_new_expr_form(ctx, node).is_type_namespace) {
+    } else if (source_is_construction(ctx, node) && !source_new_expr_form(ctx, node).is_type_namespace) {
         SourceNewExprForm call = source_new_expr_form(ctx, node);
         *output=(SourceCallSyntax){call.arguments,call.arg_accesses,call.arg_count,call.type_args,call.type_arg_count,NULL,NULL,call.arg_labels};
-    } else if(source_form(ctx, node)==AST_SUPER_CALL && !source_super_call_form(ctx, node).method_name) {
+    } else if(source_is_super_call(ctx, node) && !source_super_call_form(ctx, node).method_name) {
         SourceSuperCallForm call = source_super_call_form(ctx, node);
         *output=(SourceCallSyntax){call.arguments,call.arg_accesses,call.arg_count,NULL,0,NULL,NULL,call.arg_labels};
     } else return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"direct call requires its authentic syntax");
@@ -295,7 +295,7 @@ static bool source_reference_argument_syntax(SourceContext *ctx, uint32_t index,
     const bool *references, const SourceReferencePlan *plan,const SourceCallSyntax *call,SourceValue *value) {
     SourceNode *argument=source_call_argument_syntax(call,index);
     SourceNode *root=source_ref_root_syntax(ctx,argument);
-    if (!root || (source_form(ctx, root)!=AST_VARIABLE && source_form(ctx, root)!=AST_THIS_EXPR))
+    if (!root || (!source_is_name(root) && !source_is(root, XR_HIR_NODE_THIS)))
         return source_fail(ctx,argument,XR_XIR_BAD_TYPE,"ref argument requires an authentic named place root");
     SourceName *symbol=source_ref_binding(ctx,argument);
     if (!symbol) return source_fail(ctx,argument,XR_XIR_BAD_TYPE,"ref argument does not name a binding");
@@ -306,7 +306,7 @@ static bool source_reference_argument_syntax(SourceContext *ctx, uint32_t index,
         if (references[earlier] &&
             !source_reference_disjoint(ctx,source_call_argument_syntax(call,earlier),argument)) return false;
     }
-    XrNameSpan marker = source_form(ctx, root) == AST_THIS_EXPR ? source_this_expr_form(ctx, root).access_marker_span :
+    XrNameSpan marker = source_is(root, XR_HIR_NODE_THIS) ? source_this_expr_form(ctx, root).access_marker_span :
         source_variable_form(ctx, root).access_marker_span;
     return source_query_ref_argument(ctx,symbol->declaration,marker) &&
         source_reference_place_planned(ctx,argument,plan,value);
@@ -333,7 +333,7 @@ static bool source_call_collect_arguments(SourceContext *ctx,const SourceCallPla
         arguments[a].value=NULL;
         if (plan->json_edit_root && parameter == 0) {
             arguments[a].reference = NULL;
-            if (source_form(ctx, call->arguments[a]) == AST_INDEX_GET)
+            if (source_is_index(ctx, call->arguments[a]))
                 ok = source_reference_effects(ctx, call->arguments[a], &arguments[a].reference);
             continue;
         }
@@ -357,9 +357,8 @@ typedef struct SourceCallArgumentCompletion {
 
 static bool source_call_open_callback_context(SourceContext *ctx,SourceNode *argument,
     XrXirInferenceState *state,XrXirType formal,SourceExpectedType *output) {
-    while (argument && source_form(ctx, argument)==AST_GROUPING) argument=source_grouping_form(ctx, argument);
-    if (!argument || (source_form(ctx, argument)!=AST_FUNCTION_EXPR && source_form(ctx, argument)!=AST_VARIABLE &&
-        source_form(ctx, argument)!=AST_FUNCTION_REF)) return true;
+    if (!argument || (!source_is(argument, XR_HIR_NODE_CLOSURE) && !source_is_name(argument) &&
+        !source_is(argument, XR_HIR_NODE_SPECIALIZE))) return true;
     const XrXirTypeNode *callable=xr_xir_callable_signature(&ctx->types,formal);
     if (!callable || (callable->flags & (XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_REST))) return true;
 

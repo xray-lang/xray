@@ -14,6 +14,7 @@
 #ifndef XAST_TYPES_H
 #define XAST_TYPES_H
 
+#include "../../shared/xr_source_words.h"
 #include <stdbool.h>
 
 // Operator types for operator overloading
@@ -231,24 +232,6 @@ typedef enum {
     LITERAL_KIND_BOOL,
     LITERAL_KIND_NULL
 } LiteralKind;
-
-// Attribute types
-typedef enum {
-    ATTR_NONE = 0,
-    ATTR_TEST,          // @test
-    ATTR_TEST_SKIP,     // @test(skip)
-    ATTR_TEST_TIMEOUT,  // @test(timeout: N)
-    ATTR_TEST_PANICS,   // @test(panics: "E0430")
-    ATTR_BEFORE_EACH,   // @before_each
-    ATTR_AFTER_EACH,    // @after_each
-    ATTR_BEFORE_ALL,    // @before_all
-    ATTR_AFTER_ALL,     // @after_all
-    ATTR_DEPRECATED,    // @deprecated or @deprecated("message")
-    ATTR_DERIVE,        // @derive(...) — opt-in generated capability metadata
-    ATTR_INLINE,        // @inline — request native call-boundary expansion
-    ATTR_NOINLINE,      // @noinline — preserve a native function boundary
-    ATTR_NATIVE,        // @native("c_symbol") — library function implemented in C; not a public attribute
-} AttributeKind;
 
 // Destructuring pattern types (flat only, no nesting)
 typedef enum {

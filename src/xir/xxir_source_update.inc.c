@@ -76,10 +76,10 @@ static bool source_struct_set(SourceContext *ctx, SourceNode *node, SourceValue 
         !source_plan_expression(ctx, set.value, (SourceExpectedType){member.type != XR_XIR_UNIT,member.type, false, false}, value)) return false;
     return source_member_store(ctx,&member,*value,"field assignment type mismatch");
 }
-static bool source_member_compound(SourceContext *ctx, SourceNode *node, AstNodeType operation, SourceValue *value) {
+static bool source_member_compound(SourceContext *ctx, SourceNode *node, uint32_t operation, SourceValue *value) {
     SourceCompoundAssignmentForm assignment = source_compound_assignment_form(ctx, node);
     SourceMemberPlace member = {0}; SourceValue left, right;
-    bool shift = operation == AST_BINARY_LSHIFT || operation == AST_BINARY_RSHIFT;
+    bool shift = operation == XR_HIR_SHIFT_LEFT || operation == XR_HIR_SHIFT_RIGHT;
     if (!source_member_place(ctx, node, assignment.object, assignment.name, 3, &member) ||
         !source_member_read(ctx, &member, &left) ||
         !source_plan_expression(ctx, assignment.value, (SourceExpectedType){shift ? XR_XIR_UNIT : member.type != XR_XIR_UNIT,shift ? XR_XIR_UNIT : member.type, false, false}, &right) ||
@@ -89,21 +89,7 @@ static bool source_member_compound(SourceContext *ctx, SourceNode *node, AstNode
 static bool source_compound(SourceContext *ctx, SourceNode *node, SourceValue *value) {
     SourceCompoundAssignmentForm assignment = source_compound_assignment_form(ctx, node);
     if (!assignment.name) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "compound assignment requires a target");
-    AstNodeType operation;
-    switch (assignment.op) {
-    case TK_PLUS_ASSIGN: operation = AST_BINARY_ADD; break;
-    case TK_MINUS_ASSIGN: operation = AST_BINARY_SUB; break;
-    case TK_MUL_ASSIGN: operation = AST_BINARY_MUL; break;
-    case TK_DIV_ASSIGN: operation = AST_BINARY_DIV; break;
-    case TK_MOD_ASSIGN: operation = AST_BINARY_MOD; break;
-    case TK_AND_ASSIGN: operation = AST_BINARY_BAND; break;
-    case TK_OR_ASSIGN: operation = AST_BINARY_BOR; break;
-    case TK_XOR_ASSIGN: operation = AST_BINARY_BXOR; break;
-    case TK_LSHIFT_ASSIGN: operation = AST_BINARY_LSHIFT; break;
-    case TK_RSHIFT_ASSIGN: operation = AST_BINARY_RSHIFT; break;
-    default: return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "unknown compound assignment");
-    }
-    if (assignment.object) return source_member_compound(ctx, node, operation, value);
+    if (assignment.object) return source_member_compound(ctx, node, assignment.operation, value);
     SourceName *symbol = visible_name(ctx, assignment.name);
     if(!symbol)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"compound assignment requires a mutable binding");
     XrXirTypedBindingAction qualification;
@@ -111,29 +97,26 @@ static bool source_compound(SourceContext *ctx, SourceNode *node, SourceValue *v
         !source_hir_binding_emitted(ctx,&qualification,NULL,ctx->bodies[ctx->function].count))return false;
     if (!source_query_reference(ctx, node, symbol, symbol, XR_XIR_SOURCE_READ_WRITE)) return false;
     SourceValue left, right;
-
-    bool shift = operation == AST_BINARY_LSHIFT || operation == AST_BINARY_RSHIFT;
+    bool shift = assignment.operation == XR_HIR_SHIFT_LEFT || assignment.operation == XR_HIR_SHIFT_RIGHT;
     if (!source_binding_read(ctx, symbol, &left) || !source_plan_expression(ctx, assignment.value, (SourceExpectedType){shift ? XR_XIR_UNIT : symbol->type != XR_XIR_UNIT,shift ? XR_XIR_UNIT : symbol->type, false, false}, &right) ||
-        !source_binary_apply(ctx, node, operation, left, right, value)) return false;
+        !source_binary_apply(ctx, node, assignment.operation, left, right, value)) return false;
     return source_binding_write_reason(ctx,node,symbol,*value,"compound assignment cannot narrow its result");
 }
 /* Only scalar/string reads and literal template parts prove that the RHS
  * cannot rebind the receiver. Calls and member getters keep ordinary ordering. */
 static bool source_string_append_rhs(SourceContext *ctx, SourceNode *node, unsigned depth) {
-    /* Inspect the underlying expression while keeping its grouping for lowering. */
-    while (node && source_form(ctx, node) == AST_GROUPING) node = source_grouping_form(ctx, node);
     if (!node || depth >= 64) return false;
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-    if (source_form(ctx, node) == AST_LITERAL_STRING) return true;
-    if (source_form(ctx, node) == AST_LITERAL_INT || source_form(ctx, node) == AST_LITERAL_FLOAT ||
-        source_form(ctx, node) == AST_LITERAL_TRUE || source_form(ctx, node) == AST_LITERAL_FALSE || source_form(ctx, node) == AST_LITERAL_RUNE)
+    if (source_is(node, XR_HIR_NODE_STRING)) return true;
+    if (source_is(node, XR_HIR_NODE_INT) || source_is(node, XR_HIR_NODE_FLOAT) ||
+        source_is(node, XR_HIR_NODE_BOOL) || source_is(node, XR_HIR_NODE_RUNE))
         return depth != 0;
-    if (source_form(ctx, node) == AST_VARIABLE) {
+    if (source_is_name(node)) {
         SourceName *symbol = visible_name(ctx, source_variable_form(ctx, node).name);
         return symbol && (symbol->type == XR_XIR_STRING || (depth && (symbol->type == XR_XIR_BOOL ||
             symbol->type == XR_XIR_RUNE || xr_xir_type_is_number(symbol->type))));
     }
-    if (source_form(ctx, node) != AST_TEMPLATE_STRING || source_template_str_form(ctx, node).part_count < 0) return false;
+    if (!source_is(node, XR_HIR_NODE_CONCAT) || source_template_str_form(ctx, node).part_count < 0) return false;
     for (int part = 0; part < source_template_str_form(ctx, node).part_count; ++part)
         if (!source_string_append_rhs(ctx, source_template_str_form(ctx, node).parts[part], depth + 1)) return false;
     return true;
@@ -141,28 +124,28 @@ static bool source_string_append_rhs(SourceContext *ctx, SourceNode *node, unsig
 /* One scalar interpolation needs no temporary String. Multiple nonempty parts
  * still finish their complete RHS before the receiver is published once. */
 static SourceNode *source_string_append_scalar(SourceContext *ctx, SourceNode *node) {
-    if (source_form(ctx, node) != AST_TEMPLATE_STRING) return NULL;
+    if (!source_is(node, XR_HIR_NODE_CONCAT)) return NULL;
     SourceNode *scalar = NULL;
     for (int i = 0; i < source_template_str_form(ctx, node).part_count; ++i) {
         SourceNode *part = source_template_str_form(ctx, node).parts[i];
-        if (source_form(ctx, part) == AST_LITERAL_STRING && !source_literal_form(ctx, part).string_length) continue;
+        if (source_is(part, XR_HIR_NODE_STRING) && !source_literal_form(ctx, part).string_length) continue;
         if (scalar) return NULL;
         scalar = part;
     }
     if (!scalar) return NULL;
-    if (source_form(ctx, scalar) == AST_VARIABLE) {
+    if (source_is_name(scalar)) {
         SourceName *symbol = visible_name(ctx, source_variable_form(ctx, scalar).name);
         return symbol && (symbol->type == XR_XIR_BOOL || symbol->type == XR_XIR_RUNE ||
             xr_xir_type_is_number(symbol->type)) ? scalar : NULL;
     }
-    return source_form(ctx, scalar) == AST_LITERAL_INT || source_form(ctx, scalar) == AST_LITERAL_FLOAT ||
-        source_form(ctx, scalar) == AST_LITERAL_TRUE || source_form(ctx, scalar) == AST_LITERAL_FALSE ||
-        source_form(ctx, scalar) == AST_LITERAL_RUNE ? scalar : NULL;
+    return source_is(scalar, XR_HIR_NODE_INT) || source_is(scalar, XR_HIR_NODE_FLOAT) ||
+        source_is(scalar, XR_HIR_NODE_BOOL) ||
+        source_is(scalar, XR_HIR_NODE_RUNE) ? scalar : NULL;
 }
 static bool source_string_append_scalar_query(SourceContext *ctx, SourceNode *node) {
     for (int i = 0; i < source_template_str_form(ctx, node).part_count; ++i) {
         SourceNode *part = source_template_str_form(ctx, node).parts[i];
-        if (source_form(ctx, part) == AST_LITERAL_STRING && !source_literal_form(ctx, part).string_length &&
+        if (source_is(part, XR_HIR_NODE_STRING) && !source_literal_form(ctx, part).string_length &&
             !source_query_expression(ctx, part, XR_XIR_STRING)) return false;
     }
     return source_query_expression(ctx, node, XR_XIR_STRING);
@@ -172,17 +155,17 @@ static bool source_string_append_statement(SourceContext *ctx, SourceNode *node,
     if (!node) return true;
     SourceNode *concat = NULL, *left = NULL, *right;
     const char *name;
-    if (source_form(ctx, node) == AST_COMPOUND_ASSIGNMENT) {
+    if (source_is_compound(node)) {
         SourceCompoundAssignmentForm assignment = source_compound_assignment_form(ctx, node);
-        if (assignment.object || assignment.op != TK_PLUS_ASSIGN) return true;
+        if (assignment.object || assignment.operation != XR_HIR_ADD) return true;
         name = assignment.name;
         right = assignment.value;
-    } else if (source_form(ctx, node) == AST_ASSIGNMENT) {
+    } else if (source_is_name_assignment(ctx, node)) {
         name = source_assignment_form(ctx, node).name;
         concat = source_assignment_form(ctx, node).value;
-        if (!concat || source_form(ctx, concat) != AST_BINARY_ADD) return true;
+        if (!concat || source_operator(concat) != XR_HIR_ADD) return true;
         left = source_binary_form(ctx, concat).left;
-        if (!left || source_form(ctx, left) != AST_VARIABLE || !source_variable_form(ctx, left).name) return true;
+        if (!left || !source_is_name(left) || !source_variable_form(ctx, left).name) return true;
         right = source_binary_form(ctx, concat).right;
     } else return true;
     if (!name) return true;

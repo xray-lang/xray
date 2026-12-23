@@ -242,7 +242,7 @@ static XrXirStatus source_generation_prepare(XrXirSourceGenerations *owner,
         status=generation_identity(owner,record);
     } else status=generation_source(owner,text,record);
     if (status!=XR_XIR_OK) goto done;
-    XrCompileResourceStatus opened=ast ? xr_compile_session_new_with_state(xr_compiler_arena_compile_state(ast->input.program->as.program.arena),&session) :
+    XrCompileResourceStatus opened=ast ? xr_compile_session_new_with_state(xr_module_source_ast_state(ast->input.program),&session) :
         xr_compile_session_new(owner->config.context.resources,&session);
     if (opened==XR_COMPILE_RESOURCE_OK && repl && repl->request)
         opened=xr_compile_session_bind_request(session,repl->request);

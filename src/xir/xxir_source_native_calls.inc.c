@@ -24,7 +24,7 @@ static bool source_native_call_shape(SourceContext *ctx,SourceNativeCallShape *s
 static bool source_array_call_signature(SourceContext *ctx,SourceNode *node,
     const SourceNativeCallShape *shape,XrXirType result) {
     if (!ctx->call_observations) return true;
-    if(!node||source_form(ctx, node)!=AST_CALL_EXPR)return true;
+    if(!node||!source_is_call(ctx, node))return true;
     XrXirSourceRange range=source_query_token_range(ctx,node);
     uint32_t selected=UINT32_MAX,target=0;
     for(uint32_t i=ctx->calls.count;i;i--) {

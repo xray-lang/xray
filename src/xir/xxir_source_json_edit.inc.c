@@ -50,7 +50,7 @@ static bool source_json_edit_capture_member(SourceContext *ctx, SourceNode *site
     if (!receiver || source_constructor_receiver(ctx, receiver))
         return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "JSON path editing requires a writable nominal field");
     XrXirType receiver_type;
-    if (source_form(ctx, receiver) == AST_MEMBER_ACCESS) {
+    if (source_is_member(ctx, receiver)) {
         SourceNode *steps[128];
         uint32_t count;
         SourceName *root;
@@ -60,14 +60,14 @@ static bool source_json_edit_capture_member(SourceContext *ctx, SourceNode *site
         receiver_type = source_symbol_type(ctx, root);
         while (count) {
             SourceNode *step = steps[--count];
-            if (source_form(ctx, step) != AST_MEMBER_ACCESS || !xr_xir_type_is_struct(&ctx->types, receiver_type))
+            if (!source_is_member(ctx, step) || !xr_xir_type_is_struct(&ctx->types, receiver_type))
                 return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "nested JSON record edits require struct fields");
             if (!source_path_step_type(ctx, step, &receiver_type)) return false;
         }
         if (!xr_xir_type_is_struct(&ctx->types, receiver_type))
             return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "nested JSON record edits require struct fields");
     } else {
-        if (source_ref_root_syntax(ctx, receiver) != receiver && source_form(ctx, receiver) != AST_CALL_EXPR)
+        if (source_ref_root_syntax(ctx, receiver) != receiver && !source_is_call(ctx, receiver))
             return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "JSON path editing requires a writable nominal field");
         if (!source_path_type(ctx, receiver, &receiver_type)) return false;
         if (receiver_type != XR_XIR_UNIT && !xr_xir_type_is_struct(&ctx->types, receiver_type) &&
@@ -85,9 +85,9 @@ static bool source_json_edit_capture_member(SourceContext *ctx, SourceNode *site
 static bool source_json_edit_capture(SourceContext *ctx, SourceNode *site,
     const SourceReferencePlan *selectors, SourceJsonEditRoot *root) {
     root->syntax = site;
-    if (source_form(ctx, site) == AST_MEMBER_ACCESS)
+    if (source_is_member(ctx, site))
         return source_json_edit_capture_member(ctx, site, &root->member);
-    if (source_form(ctx, site) == AST_INDEX_GET) {
+    if (source_is_index(ctx, site)) {
         SourceNode *base = source_index_get_form(ctx, site).array;
         if (!selectors || selectors->syntax != site || selectors->owner != ctx->function ||
             selectors->count != 1 || source_ref_root_syntax(ctx, base) != base)
@@ -115,7 +115,7 @@ static bool source_json_edit_capture(SourceContext *ctx, SourceNode *site,
 
 static bool source_json_edit_read(SourceContext *ctx, const SourceJsonEditRoot *root, SourceValue *value) {
     if (root->binding) return source_binding_read(ctx, root->binding, value);
-    if (source_form(ctx, root->syntax) == AST_MEMBER_ACCESS) return source_member_read(ctx, &root->member, value);
+    if (source_is_member(ctx, root->syntax)) return source_member_read(ctx, &root->member, value);
     if (xr_xir_array_element(&ctx->types, root->container.type) == XR_XIR_JSON_VALUE)
         return source_array_get_values(ctx, root->syntax, root->container, root->key, NULL, value);
     XrXirTypedPlaceAction action;
@@ -145,7 +145,7 @@ static bool source_json_edit_store_index(SourceContext *ctx, const SourceJsonEdi
 }
 
 static bool source_json_edit_publish(SourceContext *ctx, const SourceJsonEditRoot *root, SourceValue updated) {
-    bool field = source_form(ctx, root->syntax) == AST_MEMBER_ACCESS;
+    bool field = source_is_member(ctx, root->syntax);
     if (!field && !root->binding) return source_json_edit_store_index(ctx, root, updated);
     XrXirType type = field ? root->member.type : root->binding->type;
     if (type != XR_XIR_JSON_VALUE &&

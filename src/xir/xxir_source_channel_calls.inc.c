@@ -27,7 +27,7 @@ static bool source_channel_construct(SourceContext *ctx,SourceNode *node,XrXirTy
         source_query_target_token_reference(ctx,node,ctx->channel_constructor.declaration,XR_XIR_SOURCE_CALL);
 }
 static bool source_channel_constructor_element(SourceContext *ctx,SourceTypeRef *ref,XrXirType *element) {
-    if (ref && source_type_ref_form(ctx, ref).kind==XR_TREF_NULL) { *element=XR_XIR_UNIT; return true; }
+    if (ref && source_type_kind(ref) == XR_HIR_SYNTAX_NULL) { *element=XR_XIR_UNIT; return true; }
     return ref && source_type(ctx,ref,element);
 }
 static bool source_channel_context_element(SourceContext *ctx, SourceExpectedType expected, XrXirType *element) {
@@ -43,7 +43,7 @@ static bool source_channel_context_construct(SourceContext *ctx,SourceNode *node
     XrXirType element;
     if (!source_channel_context_element(ctx, expected, &element))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel construction requires a contextual element type");
-    return source_channel_construct(ctx,node,element,source_channel_new_form(ctx, node).buffer_size,value);
+    return source_channel_construct(ctx,node,element,source_only(ctx, node),value);
 }
 static bool source_channel_explicit_construct(SourceContext *ctx,SourceNode *node,SourceValue *value) {
     SourceNewExprForm call = source_new_expr_form(ctx, node);
@@ -172,10 +172,6 @@ static bool source_channel_member(SourceContext *ctx,SourceNode *node,SourceValu
 static bool source_stream_argument_plain(const SourceCallExprForm *call, int index) {
     return !call->arg_accesses || call->arg_accesses[index] == XR_CALL_ARG_PLAIN;
 }
-static SourceNode *source_stream_ungrouped(const SourceContext *ctx, SourceNode *node) {
-    while (node && source_form(ctx, node) == AST_GROUPING) node = source_grouping_form(ctx, node);
-    return node;
-}
 /* produce(capacity, source) moves an Iterator into a pump task. Its source
  * must be a direct call of a generator function: the Iterator it makes is
  * fresh and unstarted, and nothing else can own it, which is what makes it
@@ -190,8 +186,8 @@ static bool source_channel_produce(SourceContext *ctx, SourceNode *node, SourceV
         &capacity)) return false;
     if (capacity.type != XR_XIR_I64)
         return source_fail(ctx, call.arguments[0], XR_XIR_BAD_TYPE, "produce capacity requires i64");
-    SourceNode *source = source_stream_ungrouped(ctx, call.arguments[1]);
-    if (!source || source_form(ctx, source) != AST_CALL_EXPR)
+    SourceNode *source = call.arguments[1];
+    if (!source || !source_is_call(ctx, source))
         return source_fail(ctx, call.arguments[1], XR_XIR_BAD_TYPE,
             "produce requires a direct call of a generator function as its source");
     ctx->fresh_iterator = 0;
@@ -213,9 +209,9 @@ static bool source_channel_merge(SourceContext *ctx, SourceNode *node, SourceVal
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     if (call.type_arg_count || call.arg_count != 1 || !call.arguments || !source_stream_argument_plain(&call, 0))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "merge takes one list of receivers");
-    SourceNode *list = source_stream_ungrouped(ctx, call.arguments[0]);
+    SourceNode *list = call.arguments[0];
     SourceArrayLiteralForm written = {0}, *literal = NULL;
-    if (list && source_form(ctx, list) == AST_ARRAY_LITERAL) { written = source_array_literal_form(ctx, list); literal = &written; }
+    if (list && source_is_array(list)) { written = source_array_literal_form(ctx, list); literal = &written; }
     if (!literal || literal->is_repeat || literal->count < 1 || literal->count > 65536 || !literal->elements)
         return source_fail(ctx, call.arguments[0], XR_XIR_BAD_TYPE, "merge requires a list literal of receivers");
     uint32_t count = (uint32_t)literal->count;

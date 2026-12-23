@@ -16,7 +16,7 @@ static bool source_ground_binding(SourceContext *ctx,SourceNode *node,SourceName
     SourceExpectedType *output,uint32_t *read_claims) {
     if (ctx->diagnostic.status!=XR_XIR_OK) return false;
     if (!binding) return true;
-    if (source_form(ctx, node)==AST_VARIABLE && binding->kind==SOURCE_IMPORT)
+    if (source_is_name(node) && binding->kind==SOURCE_IMPORT)
         return source_exported_const_ground(ctx,binding,binding->imported,output);
     if (binding->kind==SOURCE_UNIT_LOCAL || binding->kind==SOURCE_UNIT_SLOT) {
         *output=(SourceExpectedType){true,XR_XIR_UNIT,false,false};
@@ -33,46 +33,44 @@ static bool source_ground_read_type(SourceContext *ctx, SourceNode *node, uint32
     if (read_claims) *read_claims = 0;
     if (!node || !((ctx)->diagnostic.status == XR_XIR_OK)) return node==NULL;
     if (!source_ground_depth(ctx,node,depth)) return false;
-    if (source_form(ctx, node)==AST_GROUPING)
-        return source_ground_read_type(ctx, source_grouping_form(ctx, node), depth+1, output, read_claims);
-    if (source_form(ctx, node)==AST_FORCE_UNWRAP) {
+    if (source_is(node, XR_HIR_NODE_OPTIONAL_FORCE)) {
         uint32_t claims;
-        if (!source_ground_read_type(ctx, source_unary_form(ctx, node).operand, depth+1, output, &claims)) return false;
+        if (!source_ground_read_type(ctx, source_only(ctx, node), depth+1, output, &claims)) return false;
         /* Flow narrowing already removed any layers this read can claim. */
         if (claims) --claims;
         else if (output->present) output->type = xr_xir_typed_nullable_force_hint(&ctx->types, output->type);
         if (read_claims) *read_claims = claims;
         return true;
     }
-    if (source_form(ctx, node)==AST_IS_EXPR) {
+    if (source_is(node, XR_HIR_NODE_TYPE_TEST)) {
         /* A runtime class-identity test always yields Bool. */
         *output=(SourceExpectedType){true,XR_XIR_BOOL,false,false};return true;
     }
-    if(source_form(ctx, node)==AST_FIXED_BYTES_LITERAL) {
+    if(source_is(node, XR_HIR_NODE_BYTES)) {
         if(!source_fixed_literal_type(ctx,node,&output->type))return false;
         output->present=true;return true;
     }
-    if (source_form(ctx, node)==AST_COPY_EXPR) {
-        if (!source_ground_type(ctx,source_unary_form(ctx, node).operand,depth+1,output)) return false;
+    if (source_is(node, XR_HIR_NODE_COPY)) {
+        if (!source_ground_type(ctx,source_only(ctx, node),depth+1,output)) return false;
         return !output->present || source_copy_result_type(ctx,output->type,&output->type);
     }
-    if (source_form(ctx, node)==AST_MOVE_EXPR) return source_ground_type(ctx,source_move_expr_form(ctx, node).expr,depth+1,output);
-    if (source_form(ctx, node)==AST_UNSAFE_EXPR) {
-        SourceNode *block=source_unsafe_expr_form(ctx, node).operand;
-        if (!block || source_form(ctx, block)!=AST_BLOCK) return true;
+    if (source_is(node, XR_HIR_NODE_MOVE)) return source_ground_type(ctx,source_only(ctx, node),depth+1,output);
+    if (source_is(node, XR_HIR_NODE_UNSAFE)) {
+        SourceNode *block=source_only(ctx, node);
+        if (!block || !source_is_block(block)) return true;
         int count=source_block_form(ctx, block).count;
         SourceNode *last=count?source_block_form(ctx, block).statements[count-1]:NULL;
-        if (last && source_form(ctx, last)==AST_EXPR_STMT) return source_ground_type(ctx,source_expr_stmt_form(ctx, last),depth+1,output);
+        if (last && source_is(last, XR_HIR_NODE_EVALUATE)) return source_ground_type(ctx,source_only(ctx, last),depth+1,output);
         *output=(SourceExpectedType){true,XR_XIR_UNIT,false,false};return true;
     }
-    if (source_form(ctx, node)==AST_COMPTIME_EXPR) {
-        SourceNode *child=source_comptime_expr_form(ctx, node).expr;
-        if (!child || source_form(ctx, child)==AST_BLOCK) return true;
-        if (source_form(ctx, child)==AST_LITERAL_TRUE || source_form(ctx, child)==AST_LITERAL_FALSE) {
+    if (source_is(node, XR_HIR_NODE_COMPTIME)) {
+        SourceNode *child=source_only(ctx, node);
+        if (!child || source_is_block(child)) return true;
+        if (source_is(child, XR_HIR_NODE_BOOL)) {
             *output=(SourceExpectedType){true,XR_XIR_BOOL,false,false};return true;
         }
-        if (source_form(ctx, child)==AST_CALL_EXPR && source_call_expr_form(ctx, child).callee &&
-            source_form(ctx, source_call_expr_form(ctx, child).callee)==AST_VARIABLE) {
+        if (source_is_call(ctx, child) && source_call_expr_form(ctx, child).callee &&
+            source_is_name(source_call_expr_form(ctx, child).callee)) {
             SourceName *binding=visible_name(ctx,source_variable_form(ctx, source_call_expr_form(ctx, child).callee).name);
             if (binding && binding->kind==SOURCE_FUNCTION && !ctx->generics[binding->index].parameter_count)
                 *output=(SourceExpectedType){true,ctx->functions[binding->index].result,false,false};
@@ -82,14 +80,14 @@ static bool source_ground_read_type(SourceContext *ctx, SourceNode *node, uint32
          * facts stay unknown and cannot bind a runtime local into a thunk. */
         return true;
     }
-    if (source_form(ctx, node)==AST_AWAIT_EXPR) {
+    if (source_is(node, XR_HIR_NODE_AWAIT)) {
         SourceExpectedType task;
         if (!source_ground_type(ctx,source_await_expr_form(ctx, node).expr,depth+1,&task)) return false;
         const XrXirTypeNode *type=task.present ? xr_xir_type_node(&ctx->types,task.type) : NULL;
         if (type && type->kind==XR_XIR_TYPE_TASK) *output=(SourceExpectedType){true,type->element,false, false};
         return true;
     }
-    if (source_form(ctx, node)==AST_GO_EXPR) {
+    if (source_is(node, XR_HIR_NODE_GO)) {
         SourceName *binding,*target;
         if (!source_go_target(ctx,node,&binding,&target)) return false;
         if (target && !ctx->generics[target->index].parameter_count) {
@@ -99,11 +97,11 @@ static bool source_ground_read_type(SourceContext *ctx, SourceNode *node, uint32
         }
         return true;
     }
-    if (source_form(ctx, node)==AST_VARIABLE || source_form(ctx, node)==AST_THIS_EXPR) {
-        SourceName *binding=visible_name(ctx,source_form(ctx, node)==AST_VARIABLE ? source_variable_form(ctx, node).name : "this");
+    if (source_is_name(node) || source_is(node, XR_HIR_NODE_THIS)) {
+        SourceName *binding=visible_name(ctx,source_is_name(node) ? source_variable_form(ctx, node).name : "this");
         return source_ground_binding(ctx,node,binding,output,read_claims);
     }
-    if (source_form(ctx, node)==AST_INDEX_GET) {
+    if (source_is_index(ctx, node)) {
         SourceExpectedType receiver;
         if (!source_ground_type(ctx,source_index_get_form(ctx, node).array,depth+1,&receiver)) return false;
         if (receiver.present && xr_xir_typed_tuple_kind(&ctx->types,receiver.type)!=XR_XIR_TYPED_TUPLE_OTHER) {
@@ -127,9 +125,9 @@ static bool source_ground_read_type(SourceContext *ctx, SourceNode *node, uint32
         return true;
     }
     SourceNode *member=node;
-    bool call=source_form(ctx, node)==AST_CALL_EXPR;
+    bool call=source_is_call(ctx, node);
     if (call) member=source_call_expr_form(ctx, node).callee;
-    if (call && member && source_form(ctx, member)==AST_VARIABLE) {
+    if (call && member && source_is_name(member)) {
         SourceName *binding=visible_name(ctx,source_variable_form(ctx, member).name);
         if (binding && (binding->kind==SOURCE_LOCAL || binding->kind==SOURCE_SLOT)) {
             const XrXirTypeNode *signature=xr_xir_callable_signature(&ctx->types,binding->type);
@@ -137,7 +135,7 @@ static bool source_ground_read_type(SourceContext *ctx, SourceNode *node, uint32
         }
         return true;
     }
-    if (!member || source_form(ctx, member)!=AST_MEMBER_ACCESS) return true;
+    if (!member || !source_is_member(ctx, member)) return true;
     if (call && source_string_static_receiver(ctx,member)) {
         bool from_rune=source_text_same(ctx,node,source_member_access_form(ctx, member).name,"fromRune");
         bool join=source_text_same(ctx,node,source_member_access_form(ctx, member).name,"join");
@@ -170,7 +168,7 @@ static bool source_ground_read_type(SourceContext *ctx, SourceNode *node, uint32
         output->present=true;return true;
     }
     SourceNode *object=source_member_access_form(ctx, member).object;
-    bool named=object && source_form(ctx, object)==AST_VARIABLE;
+    bool named=object && source_is_name(object);
     SourceName *binding=named ? visible_name(ctx,source_variable_form(ctx, object).name) : NULL;
     if (ctx->diagnostic.status!=XR_XIR_OK) return false;
     if (binding && binding->kind==SOURCE_MODULE) {
@@ -209,12 +207,10 @@ static bool source_ground_read_type(SourceContext *ctx, SourceNode *node, uint32
         if (!source_ground_depth(ctx,object,depth+1) ||
             !source_ground_binding(ctx,object,binding,&receiver,NULL)) return false;
     } else if (!source_ground_type(ctx,object,depth+1,&receiver)) return false;
-    /* A literal can supply the receiver of a cursor without evaluating it.
-     * The recursive ground read already bounded the grouping depth. */
+    /* A literal can supply the receiver of a cursor without evaluating it. */
     if (call && !receiver.present) {
         SourceNode *base=source_member_access_form(ctx, member).object;
-        while (base && source_form(ctx, base)==AST_GROUPING) base=source_grouping_form(ctx, base);
-        if (base && source_form(ctx, base)==AST_LITERAL_STRING && source_text_same(ctx,node,source_member_access_form(ctx, member).name,"runes"))
+        if (base && source_is(base, XR_HIR_NODE_STRING) && source_text_same(ctx,node,source_member_access_form(ctx, member).name,"runes"))
             receiver=(SourceExpectedType){true,XR_XIR_STRING,false,false};
     }
     if (call && receiver.present && receiver.type==XR_XIR_STRING) {

@@ -38,13 +38,8 @@ static bool source_display_names(SourceContext *ctx,uint32_t declaration,SourceG
 static bool source_display_nominal_names(SourceContext *ctx,const SourceName *owner) {
     if(!owner||!owner->node||!owner->declaration||owner->checked_library)return true;
     SourceNode *node=owner->node;SourceGenericParameter **parameters=NULL;int count=0;
-    switch(source_form(ctx, node)) {
-    case AST_STRUCT_DECL:parameters=source_class_decl_form(ctx, node).type_params;count=source_class_decl_form(ctx, node).type_param_count;break;
-    case AST_CLASS_DECL:parameters=source_class_decl_form(ctx, node).type_params;count=source_class_decl_form(ctx, node).type_param_count;break;
-    case AST_ENUM_DECL:parameters=source_enum_decl_form(ctx, node).type_params;count=source_enum_decl_form(ctx, node).type_param_count;break;
-    case AST_INTERFACE_DECL:parameters=source_interface_decl_form(ctx, node).type_params;count=source_interface_decl_form(ctx, node).type_param_count;break;
-    default:return true;
-    }
+    if(!source_is(node, XR_HIR_NODE_TYPE))return true;
+    parameters=source_written_parameters(ctx,node,&count);
     if(count<0)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"display generic count is invalid");
     return source_display_names(ctx,owner->declaration,parameters,(uint32_t)count);
 }
@@ -54,7 +49,7 @@ static bool source_display_interface_names(SourceContext *ctx,const SourceName *
     for(int m=0;m<decl.method_count;++m) {
         if(!((ctx)->diagnostic.status == XR_XIR_OK))return false;
         SourceNode *node=decl.methods[m];
-        if(!node||source_form(ctx, node)!=AST_INTERFACE_METHOD)
+        if(!node||!source_is_interface_method(ctx, node))
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"display interface method is invalid");
         SourceInterfaceMethodForm method = source_interface_method_form(ctx, node);
         if(decl.type_param_count<0||method.type_param_count<0||(uint32_t)method.type_param_count>65536||
@@ -76,11 +71,11 @@ static bool source_display_names_publish(SourceContext *ctx) {
         if(!((ctx)->diagnostic.status == XR_XIR_OK))return false;
         const SourceFunction *body=&ctx->bodies[f];
         /* A field initializer inherits its nominal scope; the field itself declares no type parameters. */
-        uint32_t declaration=body->node&&source_form(ctx, body->node)==AST_FIELD_DECL?body->generic_owner:body->declaration;
+        uint32_t declaration=body->node&&source_item(ctx, body->node) == XR_HIR_DEF_FIELD?body->generic_owner:body->declaration;
         uint32_t count=body->type_parameter_count;
         /* Closed comptime thunks retain lexical binders for reconstruction,
          * while their published declarations have no generic parameters. */
-        if(body->node&&source_form(ctx, body->node)==AST_COMPTIME_EXPR) {
+        if(body->node&&source_is(body->node, XR_HIR_NODE_COMPTIME)) {
             count=ctx->generics[f].parameter_count;
             if(count&&count!=body->type_parameter_count)
                 return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"display comptime generic owner diverged");

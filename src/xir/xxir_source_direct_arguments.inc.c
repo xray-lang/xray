@@ -48,14 +48,14 @@ static bool source_expectation_owner(const SourceContext *ctx,uint32_t index) {
  * follow them so omission of the message still selects the ordinary default.
  * The binding pass rejects attempts to supply either coordinate twice. */
 static bool source_expectation_coordinates(SourceContext *ctx,SourceNode *node,SourceCallSyntax *syntax) {
-    const SourceNode *callee=source_form(ctx, node)==AST_CALL_EXPR?source_call_expr_form(ctx, node).callee:NULL;
+    const SourceNode *callee=source_is_call(ctx, node)?source_call_expr_form(ctx, node).callee:NULL;
     if (!callee || source_span(ctx, callee).line<=0 || source_span(ctx, callee).column<=0)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"test expectation has no call location");
     uint32_t count=(uint32_t)syntax->arg_count;
     if (count>3) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"too many test expectation arguments");
     SourceNode **arguments=source_alloc(ctx,count+2,sizeof(*arguments));
     XrCallArgAccess *accesses=source_alloc(ctx,count+2,sizeof(*accesses));
-    XrCallArgLabel *labels=source_alloc(ctx,count+2,sizeof(*labels));
+    SourceArgumentLabel *labels=source_alloc(ctx,count+2,sizeof(*labels));
     if (!arguments || !accesses || !labels) return false;
     for (uint32_t a=0;a<count;++a) {
         arguments[a]=syntax->arguments[a];

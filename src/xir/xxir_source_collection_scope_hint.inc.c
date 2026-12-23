@@ -16,21 +16,10 @@ static bool source_collection_alias_at(SourceNode *node,void *opaque) {
     if(node==lookup->site){lookup->found=true;lookup->shadowed=lookup->active_shadowed;return true;}
     if(lookup->depth==128)return source_fail(ctx,node,XR_XIR_BUDGET,"collection constructor scope depth exhausted");
     SourceGenericParameter **parameters=NULL;int count=0;
-    switch(source_form(lookup->ctx, node)) {
-    case AST_FUNCTION_DECL:case AST_FUNCTION_EXPR:
-        parameters=source_function_decl_form(lookup->ctx, node).type_params;count=source_function_decl_form(lookup->ctx, node).type_param_count;break;
-    case AST_CLASS_DECL:case AST_STRUCT_DECL:
-        parameters=source_class_decl_form(lookup->ctx, node).type_params;count=source_class_decl_form(lookup->ctx, node).type_param_count;break;
-    case AST_ENUM_DECL:
-        parameters=source_enum_decl_form(lookup->ctx, node).type_params;count=source_enum_decl_form(lookup->ctx, node).type_param_count;break;
-    case AST_METHOD_DECL:
-        parameters=source_method_decl_form(lookup->ctx, node).type_params;count=source_method_decl_form(lookup->ctx, node).type_param_count;break;
-    case AST_INTERFACE_DECL:
-        parameters=source_interface_decl_form(lookup->ctx, node).type_params;count=source_interface_decl_form(lookup->ctx, node).type_param_count;break;
-    case AST_INTERFACE_METHOD:
-        parameters=source_interface_method_form(lookup->ctx, node).type_params;count=source_interface_method_form(lookup->ctx, node).type_param_count;break;
-    default:break;
-    }
+    /* An alias declares its parameters for its own type alone, which is expanded where it is used. */
+    if(source_is(node, XR_HIR_NODE_CLOSURE))parameters=source_written_parameters(ctx,source_only(ctx,node),&count);
+    else if(source_item(ctx,node)!=XR_HIR_DEF_NONE && source_item(ctx,node)!=XR_HIR_DEF_ALIAS)
+        parameters=source_written_parameters(ctx,node,&count);
     if(count<0 || (count && !parameters))return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"collection constructor generic scope is malformed");
     bool saved=lookup->active_shadowed;
     for(int n=0;n<count;++n) {
@@ -40,7 +29,7 @@ static bool source_collection_alias_at(SourceNode *node,void *opaque) {
     }
     /* The parser registers an alias in its enclosing scope before its RHS.
      * Type-alias RHS type references are already expanded parser-owned data. */
-    if(source_form(lookup->ctx, node)==AST_TYPE_ALIAS && source_text_same(ctx,node,source_type_alias_form(lookup->ctx, node).name,lookup->name))
+    if(source_item(lookup->ctx, node) == XR_HIR_DEF_ALIAS && source_text_same(ctx,node,source_type_alias_form(lookup->ctx, node).name,lookup->name))
         lookup->active_shadowed=true;
     if(ctx->diagnostic.status!=XR_XIR_OK)return false;
     ++lookup->depth;

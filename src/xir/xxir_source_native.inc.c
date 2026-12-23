@@ -68,10 +68,10 @@ static bool source_array_element_type(SourceContext *ctx, XrXirType element, XrX
     XrXirStatus status;
     if (ctx->type_scope.active) {
         SourceNode *node = ctx->type_scope.node;
-        const char *name = source_form(ctx, node) == AST_INTERFACE_DECL ? source_interface_decl_form(ctx, node).name :
-            source_form(ctx, node) == AST_CLASS_DECL ? source_class_decl_form(ctx, node).name :
-            source_form(ctx, node) == AST_STRUCT_DECL ? source_class_decl_form(ctx, node).name :
-            source_form(ctx, node) == AST_ENUM_DECL ? source_enum_decl_form(ctx, node).name : NULL;
+        const char *name = source_item(ctx, node) == XR_HIR_DEF_INTERFACE ? source_interface_decl_form(ctx, node).name :
+            source_item(ctx, node) == XR_HIR_DEF_CLASS ? source_class_decl_form(ctx, node).name :
+            source_item(ctx, node) == XR_HIR_DEF_STRUCT ? source_class_decl_form(ctx, node).name :
+            source_item(ctx, node) == XR_HIR_DEF_ENUM ? source_enum_decl_form(ctx, node).name : NULL;
         SourceName *owner = name ? find_name(ctx, ctx->names[ctx->module], name) : NULL;
         if (!owner || owner->node != node || (owner->kind != SOURCE_INTERFACE && owner->kind != SOURCE_NOMINAL))
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"type scope has no authentic declaration owner");
@@ -82,7 +82,7 @@ static bool source_array_element_type(SourceContext *ctx, XrXirType element, XrX
             if (owner->kind != SOURCE_INTERFACE || member >= (uint32_t)source_interface_decl_form(ctx, node).method_count)
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"type scope method owner is invalid");
             SourceNode *method = source_interface_decl_form(ctx, node).methods[member];
-            if (!method || source_form(ctx, method) != AST_INTERFACE_METHOD || source_interface_method_form(ctx, method).type_param_count < 0 ||
+            if (!method || !source_is_interface_method(ctx, method) || source_interface_method_form(ctx, method).type_param_count < 0 ||
                 (uint32_t)source_interface_method_form(ctx, method).type_param_count > 65536 - count)
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"type scope method parameters are invalid");
             count += (uint32_t)source_interface_method_form(ctx, method).type_param_count;
@@ -174,13 +174,13 @@ static bool source_native_type_shadowed(SourceContext *ctx, const char *name) {
     for (int i = 0; i < source_program_form(ctx, module).count; ++i) {
         SourceNode *node = source_program_form(ctx, module).statements[i];
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return true;
-        const char *declared = source_form(ctx, node) == AST_FUNCTION_DECL ? source_function_decl_form(ctx, node).name :
-            source_form(ctx, node) == AST_CLASS_DECL ? source_class_decl_form(ctx, node).name :
-            source_form(ctx, node) == AST_STRUCT_DECL ? source_class_decl_form(ctx, node).name :
-            source_form(ctx, node) == AST_ENUM_DECL ? source_enum_decl_form(ctx, node).name :
-            source_form(ctx, node) == AST_VAR_DECL || source_form(ctx, node) == AST_CONST_DECL ? source_var_decl_form(ctx, node).name : NULL;
+        const char *declared = source_item(ctx, node) == XR_HIR_DEF_FUNCTION ? source_function_decl_form(ctx, node).name :
+            source_item(ctx, node) == XR_HIR_DEF_CLASS ? source_class_decl_form(ctx, node).name :
+            source_item(ctx, node) == XR_HIR_DEF_STRUCT ? source_class_decl_form(ctx, node).name :
+            source_item(ctx, node) == XR_HIR_DEF_ENUM ? source_enum_decl_form(ctx, node).name :
+            source_is(node, XR_HIR_NODE_BIND) ? source_var_decl_form(ctx, node).name : NULL;
         if (declared && source_text_same(ctx, NULL, declared, name)) return true;
-        if (source_form(ctx, node) == AST_IMPORT_STMT) {
+        if (source_is(node, XR_HIR_NODE_IMPORT)) {
             SourceImportStmtForm import = source_import_stmt_form(ctx, node);
             if (!import.member_count && import.alias && source_text_same(ctx, NULL, import.alias, name)) return true;
             for (int m = 0; m < import.member_count; ++m) {

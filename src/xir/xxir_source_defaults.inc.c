@@ -11,7 +11,7 @@ static bool source_hir_nominal_declarations(SourceContext *ctx) {
         if(symbol->checked_library) {
             if(!imports[d].construction)return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library nominal construction owner is missing");
             input.imported=&imports[d];
-        } else if(symbol->node&&(source_form(ctx, symbol->node)==AST_STRUCT_DECL||source_form(ctx, symbol->node)==AST_CLASS_DECL)) {
+        } else if(symbol->node&&(source_item(ctx, symbol->node) == XR_HIR_DEF_STRUCT||source_item(ctx, symbol->node) == XR_HIR_DEF_CLASS)) {
             SourceClassDeclForm source = source_class_decl_form(ctx, symbol->node);
             uint32_t count=ctx->nominals.declarations[d].field_count;
             uint32_t *initializers=count?source_alloc(ctx,count,sizeof(*initializers)):NULL;if(count&&!initializers)return false;
@@ -25,7 +25,7 @@ static bool source_hir_nominal_declarations(SourceContext *ctx) {
             input.field_initializers=initializers;
             for(int m=0;m<source.method_count;++m) {
                 if(!source_request_poll(ctx,source.methods[m]))return false;
-                if(source_form(ctx, source.methods[m])==AST_METHOD_DECL&&source_method_decl_form(ctx, source.methods[m]).is_constructor)input.explicit_initializer=true;
+                if(source_is_method(ctx, source.methods[m])&&source_method_decl_form(ctx, source.methods[m]).is_constructor)input.explicit_initializer=true;
             }
         }
         const char *reason=NULL;XrXirStatus status=xr_xir_typed_body_nominal_declare(ctx->typed_body,&input,ctx->request,&reason);

@@ -138,7 +138,7 @@ static bool source_block_functions(SourceContext *ctx, SourceNode *block) {
     for (int i = 0; i < source_block_form(ctx, block).count; ++i) {
         SourceNode *node = source_block_form(ctx, block).statements[i];
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (!node || source_form(ctx, node) != AST_FUNCTION_DECL) continue;
+        if (!node || source_item(ctx, node) != XR_HIR_DEF_FUNCTION) continue;
         for (SourceName *p = ctx->locals; p != ctx->scope; p = p->next) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             if (source_text_same(ctx, NULL, p->name, source_function_decl_form(ctx, node).name))

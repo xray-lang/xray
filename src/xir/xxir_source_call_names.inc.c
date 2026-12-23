@@ -30,7 +30,7 @@ static XrXirStatus source_hir_call_names(void *data, const XrXirTypedSignatureIn
             *output=(XrXirTypedCallDeclarationNames){entry->row.names,entry->row.count};return XR_XIR_OK;
         }
         node = ctx->interface_sources[owner]->node;
-        if (!node || source_form(ctx, node) != AST_INTERFACE_DECL || member >= (uint32_t)source_interface_decl_form(ctx, node).method_count)
+        if (!node || source_item(ctx, node) != XR_HIR_DEF_INTERFACE || member >= (uint32_t)source_interface_decl_form(ctx, node).method_count)
             return XR_XIR_BAD_STRUCTURE;
         node = source_interface_decl_form(ctx, node).methods[member];
     } else if (signature->family == XR_XIR_TYPED_CALL_FUNCTION || signature->family == XR_XIR_TYPED_CALL_CONSTRUCTOR) {
@@ -49,13 +49,13 @@ static XrXirStatus source_hir_call_names(void *data, const XrXirTypedSignatureIn
     }
     SourceParameter **parameters = NULL;
     int count = 0;
-    if (node && source_form(ctx, node) == AST_METHOD_DECL) {
+    if (node && source_is_method(ctx, node)) {
         parameters = source_method_decl_form(ctx, node).params; count = source_method_decl_form(ctx, node).param_count;
-    } else if (node && source_form(ctx, node) == AST_FUNCTION_DECL) {
+    } else if (node && source_item(ctx, node) == XR_HIR_DEF_FUNCTION) {
         parameters = source_function_decl_form(ctx, node).params; count = source_function_decl_form(ctx, node).param_count;
-    } else if (node && source_form(ctx, node) == AST_INTERFACE_METHOD) {
+    } else if (node && source_is_interface_method(ctx, node)) {
         parameters = source_interface_method_form(ctx, node).params; count = source_interface_method_form(ctx, node).param_count;
-    } else if (node && source_form(ctx, node) == AST_FUNCTION_EXPR) {
+    } else if (node && source_is(node, XR_HIR_NODE_CLOSURE)) {
         return XR_XIR_BAD_TYPE;
     } else if (signature->count != signature->parameter_offset) {
         return XR_XIR_BAD_STRUCTURE;

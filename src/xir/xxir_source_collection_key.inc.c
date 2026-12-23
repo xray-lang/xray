@@ -27,10 +27,10 @@ static bool source_collection_key_copy(SourceContext *ctx,XrXirConstantKey input
 }
 static SourceName *source_constant_binding(SourceContext *ctx, SourceNode *node) {
     SourceName *binding=NULL;
-    if(source_form(ctx, node)==AST_VARIABLE) {
+    if(source_is_name(node)) {
         binding=visible_name(ctx,source_variable_form(ctx, node).name);
         if(binding && binding->kind==SOURCE_IMPORT)binding=imported_declaration(ctx,binding,binding->imported);
-    } else if(source_form(ctx, node)==AST_MEMBER_ACCESS && source_form(ctx, source_member_access_form(ctx, node).object)==AST_VARIABLE) {
+    } else if(source_is_member(ctx, node) && source_is_name(source_member_access_form(ctx, node).object)) {
         SourceName *owner=visible_name(ctx,source_variable_form(ctx, source_member_access_form(ctx, node).object).name);
         if(owner && owner->kind==SOURCE_MODULE)binding=imported_declaration(ctx,owner,source_member_access_form(ctx, node).name);
     }
@@ -38,7 +38,6 @@ static SourceName *source_constant_binding(SourceContext *ctx, SourceNode *node)
 }
 static bool source_collection_key(SourceContext *ctx,SourceNode *node,SourceValue value,XrXirConstantKey *output) {
     *output=(XrXirConstantKey){0};
-    while(node && source_form(ctx, node)==AST_GROUPING)node=source_grouping_form(ctx, node);
     if(!node)return true;
     SourceName *binding=source_constant_binding(ctx,node);
     if(ctx->diagnostic.status!=XR_XIR_OK)return false;
@@ -48,13 +47,13 @@ static bool source_collection_key(SourceContext *ctx,SourceNode *node,SourceValu
             *output=(XrXirConstantKey){.kind=XR_XIR_KEY_SCALAR,.bits=(uint64_t)binding->static_integer};
         return true;
     }
-    bool comptime=source_form(ctx, node)==AST_COMPTIME_EXPR;
-    bool arithmetic=source_form(ctx, node)>=AST_BINARY_ADD && source_form(ctx, node)<=AST_BINARY_RSHIFT;
-    bool scalar=(binding && xr_xir_type_is_number(value.type)) || arithmetic || source_form(ctx, node)==AST_LITERAL_INT || source_form(ctx, node)==AST_LITERAL_FLOAT ||
-        source_form(ctx, node)==AST_LITERAL_RUNE || source_form(ctx, node)==AST_LITERAL_TRUE || source_form(ctx, node)==AST_LITERAL_FALSE ||
-        source_form(ctx, node)==AST_UNARY_NEG || source_form(ctx, node)==AST_UNARY_BNOT;
-    bool text=source_form(ctx, node)==AST_LITERAL_STRING || source_form(ctx, node)==AST_BINARY_ADD || source_form(ctx, node)==AST_TEMPLATE_STRING;
-    bool variant=source_form(ctx, node)==AST_MEMBER_ACCESS || source_form(ctx, node)==AST_NEW_EXPR || source_form(ctx, node)==AST_CALL_EXPR;
+    bool comptime=source_is(node, XR_HIR_NODE_COMPTIME);
+    bool arithmetic=source_is_arithmetic(node);
+    bool scalar=(binding && xr_xir_type_is_number(value.type)) || arithmetic || source_is(node, XR_HIR_NODE_INT) || source_is(node, XR_HIR_NODE_FLOAT) ||
+        source_is(node, XR_HIR_NODE_RUNE) || source_is(node, XR_HIR_NODE_BOOL) ||
+        source_operator(node) == XR_HIR_NEGATE || source_operator(node) == XR_HIR_COMPLEMENT;
+    bool text=source_is(node, XR_HIR_NODE_STRING) || source_operator(node) == XR_HIR_ADD || source_is(node, XR_HIR_NODE_CONCAT);
+    bool variant=source_is_member(ctx, node) || source_is_construction(ctx, node) || source_is_call(ctx, node);
     if(!comptime && !scalar && !text && !variant)return true;
     uint32_t parameters=ctx->functions[ctx->function].parameter_count;
     SourceFunction *body=&ctx->bodies[ctx->function];

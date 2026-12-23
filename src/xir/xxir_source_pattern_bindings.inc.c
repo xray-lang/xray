@@ -17,10 +17,10 @@ typedef struct SourceMatchArm {
 } SourceMatchArm;
 /* Only the enum tag can reject this pattern. Payload bindings become live
  * together on the accepted edge, never while sibling patterns are tested. */
-static bool source_pattern_flat_variant(const SourceContext *ctx, const SourceMatchArm *arm) {
+static bool source_pattern_flat_variant(const SourceMatchArm *arm) {
     if (arm->count != 1) return false;
     const SourceMatchPattern *variant = arm->patterns;
-    if (!variant->selection.owner || source_form(ctx, variant->node) != AST_PATTERN_ADT) return false;
+    if (!variant->selection.owner || !source_is_variant_pattern(variant->node)) return false;
     for (uint32_t i = 0; i < variant->count; ++i) {
         const SourceMatchPattern *field = variant->fields[i];
         if (field && !field->binding && !field->any) return false;
@@ -79,10 +79,10 @@ static bool source_match_normalize_arms(SourceContext *ctx, SourceNode *node, Xr
     for (uint32_t i=0;i<count;++i) {
         SourceNode *arm=match.arms[i];
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (!arm || source_form(ctx, arm)!=AST_MATCH_ARM || !source_match_arm_form(ctx, arm).pattern)
+        if (!arm || !source_is(arm, XR_HIR_NODE_ARM) || !source_match_arm_form(ctx, arm).pattern)
             return source_fail(ctx,arm,XR_XIR_BAD_STRUCTURE,"invalid match arm");
         SourceNode *pattern=source_match_arm_form(ctx, arm).pattern;
-        int alternatives=source_form(ctx, pattern)==AST_PATTERN_MULTI?source_pattern_multi_form(ctx, pattern).count:1;
+        int alternatives=source_is(pattern, XR_HIR_NODE_ALTERNATIVES)?source_pattern_multi_form(ctx, pattern).count:1;
         if (alternatives<=0 || (uint32_t)alternatives>UINT32_MAX/2-total)
             return source_fail(ctx,pattern,XR_XIR_BUDGET,"pattern alternative capacity exhausted");
         arms[i].count=(uint32_t)alternatives; total+=arms[i].count;
@@ -97,13 +97,13 @@ static bool source_match_normalize_arms(SourceContext *ctx, SourceNode *node, Xr
         SourceMatchArmForm arm = source_match_arm_form(ctx, match.arms[i]); SourceNode *root=arm.pattern;
         /* A trailing default after named variants is still an ordinary arm.
          * Keep its body in the checked control flow, including moves and effects. */
-        if (complete && !(explicit_variants && i+1==count && !arm.guard && source_form(ctx, root)==AST_PATTERN_WILDCARD))
+        if (complete && !(explicit_variants && i+1==count && !arm.guard && source_is(root, XR_HIR_NODE_ANY)))
             return source_fail(ctx,root,XR_XIR_BAD_STRUCTURE,"unreachable match arm is not admitted");
         XrXirTypedBodyScope previous_scope={0};
         if (!source_hir_scope_declare(ctx,match.arms[i],&previous_scope,&arms[i].typed_scope)) return false;
         ctx->bodies[ctx->function].typed_scope=arms[i].typed_scope;
         for (uint32_t j=0;j<arms[i].count;++j) {
-            SourceNode *pattern=source_form(ctx, root)==AST_PATTERN_MULTI?source_pattern_multi_form(ctx, root).patterns[j]:root;
+            SourceNode *pattern=source_is(root, XR_HIR_NODE_ALTERNATIVES)?source_pattern_multi_form(ctx, root).patterns[j]:root;
             if (!source_match_pattern(ctx,pattern,type,&arms[i].patterns[j],0) ||
                 !source_pattern_bindings(ctx,&arms[i].patterns[j],&arms[i],j,0)) return false;
             for (SourceName *p=arms[i].bindings;p;p=p->next) {

@@ -21,13 +21,13 @@ static bool source_sys_module(SourceContext *ctx, uint32_t module) {
 /* True for the callee sys.Thread.spawn, where sys names the standard sys
  * module whatever the import calls it. */
 static bool source_thread_spawn_callee(SourceContext *ctx, SourceNode *callee) {
-    if (!callee || source_form(ctx, callee) != AST_MEMBER_ACCESS || !source_text_same(ctx, NULL, source_member_access_form(ctx, callee).name, "spawn"))
+    if (!callee || !source_is_member(ctx, callee) || !source_text_same(ctx, NULL, source_member_access_form(ctx, callee).name, "spawn"))
         return false;
     SourceNode *type = source_member_access_form(ctx, callee).object;
-    if (!type || source_form(ctx, type) != AST_MEMBER_ACCESS || !source_text_same(ctx, NULL, source_member_access_form(ctx, type).name, "Thread"))
+    if (!type || !source_is_member(ctx, type) || !source_text_same(ctx, NULL, source_member_access_form(ctx, type).name, "Thread"))
         return false;
     SourceNode *module = source_member_access_form(ctx, type).object;
-    if (!module || source_form(ctx, module) != AST_VARIABLE) return false;
+    if (!module || !source_is_name(module)) return false;
     SourceName *binding = visible_name(ctx, source_variable_form(ctx, module).name);
     return binding && binding->kind == SOURCE_MODULE && source_sys_module(ctx, binding->module);
 }
@@ -76,7 +76,7 @@ static bool source_native_thread_type(SourceContext *ctx, SourceTypeRef *ref, Xr
     ++ctx->depth;
     XrXirType element = XR_XIR_UNIT;
     bool ok = true;
-    if (!source_type_ref_form(ctx, ref).children[0] || source_type_ref_form(ctx, source_type_ref_form(ctx, ref).children[0]).kind != XR_TREF_NULL) ok = source_type(ctx, source_type_ref_form(ctx, ref).children[0], &element);
+    if (!source_type_ref_form(ctx, ref).children[0] || source_type_kind(source_type_ref_form(ctx, ref).children[0]) != XR_HIR_SYNTAX_NULL) ok = source_type(ctx, source_type_ref_form(ctx, ref).children[0], &element);
     --ctx->depth;
     if (!ok || !source_thread_type(ctx, NULL, element, type)) return false;
     XrXirSourceRange range = {ctx->module, source_type_ref_form(ctx, ref).line, source_type_ref_form(ctx, ref).column, source_type_ref_form(ctx, ref).line, source_type_ref_form(ctx, ref).column};
@@ -138,10 +138,6 @@ static bool source_thread_spawn(SourceContext *ctx, SourceNode *node, SourceExpe
         return source_fail(ctx, node, XR_XIR_BAD_TYPE,
             "sys.Thread.spawn takes one body: a function value with no parameters or a direct call");
     SourceNode *body = call.arguments[0];
-    for (uint32_t depth = 0; body && source_form(ctx, body) == AST_GROUPING; ++depth) {
-        if (depth >= 128) return source_fail(ctx, node, XR_XIR_BUDGET, "sys.Thread.spawn body depth exhausted");
-        body = source_grouping_form(ctx, body);
-    }
     if (!body) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "sys.Thread.spawn lost its body");
     SourceExpectedType child = {0};
     const XrXirTypeNode *expected = context.present ? xr_xir_type_node(&ctx->types, context.type) : NULL;
@@ -150,8 +146,8 @@ static bool source_thread_spawn(SourceContext *ctx, SourceNode *node, SourceExpe
     SourceName *binding = NULL, *target = NULL;
     SourceDirectArguments prepared = {0};
     uint32_t function = UINT32_MAX;
-    if (source_form(ctx, body) == AST_CALL_EXPR) {
-        if (!source_spawn_target(ctx, node, body, &binding, &target) ||
+    if (source_is_call(ctx, body)) {
+        if (!source_spawn_target(ctx, body, &binding, &target) ||
             !source_spawn_arguments(ctx, node, body, target, child,
                 "sys.Thread.spawn argument access mode is not admitted", &function, &prepared)) return false;
     } else if (!source_go_value_arguments(ctx, body, body, NULL, &function, &prepared)) return false;

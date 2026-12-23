@@ -14,7 +14,7 @@
  * a declaration that shadows the type is not considered here. */
 static XrXirType source_decimal_static_spelling(SourceContext *ctx, const SourceMemberAccessForm *member) {
     SourceNode *object = member->object;
-    if (!object || source_form(ctx, object) != AST_VARIABLE || !source_variable_form(ctx, object).name) return XR_XIR_UNIT;
+    if (!object || !source_is_name(object) || !source_variable_form(ctx, object).name) return XR_XIR_UNIT;
     if (!source_text_same(ctx, NULL, member->name, "parse") && !source_text_same(ctx, NULL, member->name, "tryParse"))
         return XR_XIR_UNIT;
     const char *name = source_variable_form(ctx, object).name;

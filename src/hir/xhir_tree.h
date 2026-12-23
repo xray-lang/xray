@@ -22,6 +22,7 @@
 #include "../base/xcompile_request.h"
 #include "../base/xcompile_resources.h"
 #include "../base/xdefs.h"
+#include "../shared/xr_source_words.h"
 #include "../types/xty_node.h"
 
 struct AstNode;

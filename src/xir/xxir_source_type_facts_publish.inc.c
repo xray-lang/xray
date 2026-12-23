@@ -16,7 +16,7 @@ static bool source_type_fact(SourceContext *ctx,XrXirSourceTypeFact *facts,const
     XrXirSourceTypeFact *fact=&facts[name->declaration-1];
     if(fact->kind!=XR_XIR_SOURCE_TYPE_NONE)return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"source type identity is duplicated");
     XrXirSourceTypeFact value={kind,index,{0},false};const SourceNode *node=name->node;
-    if(node&&(source_form(ctx, node)==AST_CLASS_DECL||source_form(ctx, node)==AST_STRUCT_DECL||source_form(ctx, node)==AST_ENUM_DECL||source_form(ctx, node)==AST_INTERFACE_DECL)){
+    if(node&&(source_item(ctx, node) == XR_HIR_DEF_CLASS||source_item(ctx, node) == XR_HIR_DEF_STRUCT||source_item(ctx, node) == XR_HIR_DEF_ENUM||source_item(ctx, node) == XR_HIR_DEF_INTERFACE)){
         XrXirSourceRange range={name->module,source_span(ctx, node).line,source_span(ctx, node).column,source_span(ctx, node).end_line,source_span(ctx, node).end_column};
         const XrXirSourceDeclarationSyntax *syntax=&ctx->syntax.declarations[name->declaration-1];
         if(range.line>0&&range.column>0&&range.end_line>=range.line&&range.end_column>0&&

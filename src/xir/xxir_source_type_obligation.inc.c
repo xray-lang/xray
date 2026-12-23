@@ -212,18 +212,18 @@ static bool source_fail_position(SourceContext *ctx, SourceNode *node, int line,
 /* The written parameter list of a declared function or method. */
 static SourceParameter **source_obligation_params(const SourceContext *ctx, SourceNode *node, uint32_t *count, SourceTypeRef **result) {
     *count = 0; *result = NULL;
-    if (node && source_form(ctx, node) == AST_FUNCTION_DECL) {
+    if (node && source_item(ctx, node) == XR_HIR_DEF_FUNCTION) {
         *count = (uint32_t) source_function_decl_form(ctx, node).param_count; *result = source_function_decl_form(ctx, node).return_type;
         return source_function_decl_form(ctx, node).params;
     }
-    if (node && source_form(ctx, node) == AST_METHOD_DECL) {
+    if (node && source_is_method(ctx, node)) {
         *count = (uint32_t) source_method_decl_form(ctx, node).param_count; *result = source_method_decl_form(ctx, node).return_type;
         return source_method_decl_form(ctx, node).params;
     }
     return NULL;
 }
 static SourceNode *source_obligation_field(const SourceContext *ctx, SourceName *owner, XrXirLiteral name) {
-    if (!owner || !owner->node || (source_form(ctx, owner->node) != AST_CLASS_DECL && source_form(ctx, owner->node) != AST_STRUCT_DECL)) return NULL;
+    if (!owner || !owner->node || (source_item(ctx, owner->node) != XR_HIR_DEF_CLASS && source_item(ctx, owner->node) != XR_HIR_DEF_STRUCT)) return NULL;
     SourceClassDeclForm syntax = source_class_decl_form(ctx, owner->node);
     for (int f = 0; f < syntax.field_count; ++f) {
         const char *written = source_field_decl_form(ctx, syntax.fields[f]).name;

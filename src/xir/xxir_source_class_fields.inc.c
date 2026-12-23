@@ -40,7 +40,7 @@ static bool source_field_build_rows(SourceContext *ctx,SourceFieldBuild *build) 
     SourceName *symbol=build->symbol;SourceClassDeclForm *syntax=build->syntax;
     for(uint32_t own=0;own<(uint32_t)syntax->field_count;++own) {
         SourceNode *node=syntax->fields[own];uint32_t f=build->prefix+own;
-        if(source_form(ctx, node)!=AST_FIELD_DECL)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"field declaration is missing");
+        if(source_item(ctx, node) != XR_HIR_DEF_FIELD)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"field declaration is missing");
         SourceFieldDeclForm field = source_field_decl_form(ctx, node);
         if(!field.field_type || field.is_static || field.is_final || field.is_flexible || field.is_weak)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"stored field contract is not admitted");
@@ -108,7 +108,7 @@ static bool source_nominal_fields(SourceContext *ctx,SourceName *symbol,uint8_t 
         if(!source_request_poll(ctx,symbol->node))return false;
         state[symbol->index]=1;ctx->module=symbol->module;ctx->function=symbol->module;
         SourceName *parent=NULL;
-        if(source_form(ctx, symbol->node)==AST_CLASS_DECL && source_class_decl_form(ctx, symbol->node).super_name) {
+        if(source_item(ctx, symbol->node) == XR_HIR_DEF_CLASS && source_class_decl_form(ctx, symbol->node).super_name) {
             SourceClassDeclForm derived=source_class_decl_form(ctx, symbol->node);
             parent=source_class_parent(ctx,symbol,&derived);
             if(!parent)return false;

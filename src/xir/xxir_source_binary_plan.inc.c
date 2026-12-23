@@ -6,29 +6,29 @@
  *
  * xxir_source_binary_plan.inc.c - Syntax adapters and mechanical binary lowering
  */
-static bool source_binary_operator(AstNodeType syntax,XrXirTypedBinaryOperator *operation) {
-    switch(syntax) {
-    case AST_BINARY_ADD:*operation=XR_XIR_TYPED_BINARY_ADD;break;
-    case AST_BINARY_SUB:*operation=XR_XIR_TYPED_BINARY_SUB;break;
-    case AST_BINARY_MUL:*operation=XR_XIR_TYPED_BINARY_MUL;break;
-    case AST_BINARY_DIV:*operation=XR_XIR_TYPED_BINARY_DIV;break;
-    case AST_BINARY_MOD:*operation=XR_XIR_TYPED_BINARY_REM;break;
-    case AST_BINARY_BAND:*operation=XR_XIR_TYPED_BINARY_AND;break;
-    case AST_BINARY_BOR:*operation=XR_XIR_TYPED_BINARY_OR;break;
-    case AST_BINARY_BXOR:*operation=XR_XIR_TYPED_BINARY_XOR;break;
-    case AST_BINARY_LSHIFT:*operation=XR_XIR_TYPED_BINARY_SHL;break;
-    case AST_BINARY_RSHIFT:*operation=XR_XIR_TYPED_BINARY_SHR;break;
-    case AST_BINARY_EQ:*operation=XR_XIR_TYPED_BINARY_EQ;break;
-    case AST_BINARY_NE:*operation=XR_XIR_TYPED_BINARY_NE;break;
-    case AST_BINARY_LT:*operation=XR_XIR_TYPED_BINARY_LT;break;
-    case AST_BINARY_LE:*operation=XR_XIR_TYPED_BINARY_LE;break;
-    case AST_BINARY_GT:*operation=XR_XIR_TYPED_BINARY_GT;break;
-    case AST_BINARY_GE:*operation=XR_XIR_TYPED_BINARY_GE;break;
+static bool source_binary_operator(uint32_t operator,XrXirTypedBinaryOperator *operation) {
+    switch(operator) {
+    case XR_HIR_ADD:*operation=XR_XIR_TYPED_BINARY_ADD;break;
+    case XR_HIR_SUBTRACT:*operation=XR_XIR_TYPED_BINARY_SUB;break;
+    case XR_HIR_MULTIPLY:*operation=XR_XIR_TYPED_BINARY_MUL;break;
+    case XR_HIR_DIVIDE:*operation=XR_XIR_TYPED_BINARY_DIV;break;
+    case XR_HIR_REMAINDER:*operation=XR_XIR_TYPED_BINARY_REM;break;
+    case XR_HIR_BIT_AND:*operation=XR_XIR_TYPED_BINARY_AND;break;
+    case XR_HIR_BIT_OR:*operation=XR_XIR_TYPED_BINARY_OR;break;
+    case XR_HIR_BIT_XOR:*operation=XR_XIR_TYPED_BINARY_XOR;break;
+    case XR_HIR_SHIFT_LEFT:*operation=XR_XIR_TYPED_BINARY_SHL;break;
+    case XR_HIR_SHIFT_RIGHT:*operation=XR_XIR_TYPED_BINARY_SHR;break;
+    case XR_HIR_EQUAL:*operation=XR_XIR_TYPED_BINARY_EQ;break;
+    case XR_HIR_UNEQUAL:*operation=XR_XIR_TYPED_BINARY_NE;break;
+    case XR_HIR_LESS:*operation=XR_XIR_TYPED_BINARY_LT;break;
+    case XR_HIR_LESS_EQUAL:*operation=XR_XIR_TYPED_BINARY_LE;break;
+    case XR_HIR_GREATER:*operation=XR_XIR_TYPED_BINARY_GT;break;
+    case XR_HIR_GREATER_EQUAL:*operation=XR_XIR_TYPED_BINARY_GE;break;
     default:return false;
     }
     return true;
 }
-static bool source_binary_check(SourceContext *ctx,SourceNode *site,AstNodeType operation,
+static bool source_binary_check(SourceContext *ctx,SourceNode *site,uint32_t operation,
     XrXirType left,XrXirType right,XrXirTypedBinary *output) {
     XrXirTypedBinaryOperator logical;
     if(!source_binary_operator(operation,&logical))return source_fail(ctx,site,XR_XIR_BAD_STRUCTURE,"unknown arithmetic operator");
@@ -47,7 +47,7 @@ static bool source_binary_emit(SourceContext *ctx,const XrXirTypedBinary *node,
     return source_conversion_emit(ctx,&node->left,&left) && source_conversion_emit(ctx,&node->right,&right) &&
         source_recipe_record(ctx,xr_xir_typed_binary_instruction(node,left.id,right.id),value);
 }
-static bool source_binary_apply(SourceContext *ctx,SourceNode *node,AstNodeType operation,
+static bool source_binary_apply(SourceContext *ctx,SourceNode *node,uint32_t operation,
     SourceValue left,SourceValue right,SourceValue *value) {
     XrXirTypedBinary typed;
     return source_binary_check(ctx,node,operation,left.type,right.type,&typed) && source_binary_emit(ctx,&typed,left,right,value);

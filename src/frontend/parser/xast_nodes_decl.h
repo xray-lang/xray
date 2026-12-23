@@ -66,16 +66,6 @@ static inline bool xr_function_is_nosuspend(const XrFunctionModifiers *modifiers
     return modifiers && modifiers->nosuspend.span.line;
 }
 
-typedef enum XrExternFunctionFlags {
-    XR_EXTERN_UNSAFE_BLOCK = 1u,
-    XR_EXTERN_SAFE = 2u,
-    XR_EXTERN_MAIN = 4u,
-    XR_EXTERN_BLOCKS = 8u,
-    XR_EXTERN_REENTERS = 16u,
-    /* Runs only on the thread of a pinned task, the root or a main task. */
-    XR_EXTERN_PINNED = 32u
-} XrExternFunctionFlags;
-
 typedef struct FunctionDeclNode {
     char *name;
     XrParamNode **params;

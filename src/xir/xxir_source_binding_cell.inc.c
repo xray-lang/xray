@@ -90,30 +90,14 @@ static bool source_binding_prepare(SourceContext *ctx,SourceName *symbol,SourceV
         SourceNode *origin = symbol->node;
         SourceNode *initializer = NULL;
         if (origin) {
-            switch (source_form(ctx, origin)) {
-                case AST_VAR_DECL: case AST_CONST_DECL:
-                    initializer = source_var_decl_form(ctx, origin).initializer;
-                    break;
-                case AST_DESTRUCTURE_DECL:
-                    initializer = source_destructure_decl_form(ctx, origin).initializer;
-                    break;
-                case AST_EXPR_STMT:
-                    initializer = source_expr_stmt_form(ctx, origin);
-                    break;
-                default:
-                    break;
-            }
+            if (source_is(origin, XR_HIR_NODE_BIND) || source_is(origin, XR_HIR_NODE_EVALUATE) ||
+                source_is_destructure_binding(origin)) initializer = source_only(ctx, origin);
         }
-        /* Find a positioned operand through grouping and postfix syntax. */
+        /* Find a positioned operand through postfix syntax. */
         while (initializer) {
-            SourceNode *operand = NULL;
-            switch (source_form(ctx, initializer)) {
-                case AST_GROUPING: operand = source_grouping_form(ctx, initializer); break;
-                case AST_SLICE_EXPR: operand = source_slice_expr_form(ctx, initializer).source; break;
-                case AST_CALL_EXPR: operand = source_call_expr_form(ctx, initializer).callee; break;
-                case AST_MEMBER_ACCESS: operand = source_member_access_form(ctx, initializer).object; break;
-                default: break;
-            }
+            SourceNode *operand = source_is_call(ctx, initializer) ? source_call_expr_form(ctx, initializer).callee :
+                source_is(initializer, XR_HIR_NODE_SLICE) || source_is_member(ctx, initializer) ?
+                source_only(ctx, initializer) : NULL;
             if (!operand) break;
             initializer = operand;
         }

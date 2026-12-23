@@ -92,7 +92,7 @@ static bool source_tree_fill(SourceContext *ctx, SourceTree *tree) {
     for (uint32_t a = 0; a < view->argument_count; ++a) {
         const XrHirArgument *row = &view->arguments[a];
         tree->accesses[a] = (XrCallArgAccess)row->access;
-        tree->labels[a] = (XrCallArgLabel){row->label ? (char *)view->bytes + view->texts[row->label - 1].offset : NULL,
+        tree->labels[a] = (SourceArgumentLabel){row->label ? view->bytes + view->texts[row->label - 1].offset : NULL,
             {(int)row->line, (int)row->column}};
     }
     for (uint32_t m = 0; m < view->member_count; ++m) {
@@ -179,7 +179,7 @@ static void source_walk_type_parameters(SourceWalk *walk, SourceGenericParameter
 }
 static void source_walk_callable(SourceWalk *walk, const SourceNode *node) {
     const SourceMethodDeclForm form = source_method_decl_form(walk->ctx, node);
-    const bool interface = source_form(walk->ctx, node) == AST_INTERFACE_METHOD;
+    const bool interface = source_is_interface_method(walk->ctx, node);
     for (int i = 0; i < form.param_count; ++i) {
         const SourceParameterForm parameter = source_parameter_form(walk->ctx, form.params[i]);
         if (walk->type) source_walk_type(walk, parameter.type);
@@ -201,13 +201,12 @@ static void source_walk_call(SourceWalk *walk, const SourceNode *node) {
         return;
     }
     const SourceCallExprForm form = source_call_expr_form(walk->ctx, node);
-    const AstNodeType kind = source_call_kind(walk->ctx, node);
-    if (kind == AST_CALL_EXPR) {
-        source_walk_node(walk, form.callee);
-        source_walk_types(walk, form.type_args, form.type_arg_count);
-    } else if (kind == AST_NEW_EXPR) {
+    if (source_is_construction(walk->ctx, node)) {
         const SourceNewExprForm made = source_new_expr_form(walk->ctx, node);
         source_walk_types(walk, made.type_args, made.type_arg_count);
+    } else if (!source_is_super_call(walk->ctx, node)) {
+        source_walk_node(walk, form.callee);
+        source_walk_types(walk, form.type_args, form.type_arg_count);
     }
     source_walk_nodes(walk, form.arguments, form.arg_count);
 }
@@ -219,8 +218,8 @@ static void source_walk_update(SourceWalk *walk, const SourceNode *node) {
 }
 static void source_walk_statement(SourceWalk *walk, const SourceNode *node) {
     const SourceContext *ctx = walk->ctx;
-    switch (source_form(ctx, node)) {
-    case AST_FOR_STMT: {
+    switch (source_kind(node)) {
+    case XR_HIR_NODE_BLOCK: case XR_HIR_NODE_LOOP: {
         const SourceForStmtForm form = source_for_stmt_form(ctx, node);
         source_walk_node(walk, form.initializer);
         source_walk_node(walk, form.condition);
@@ -228,14 +227,14 @@ static void source_walk_statement(SourceWalk *walk, const SourceNode *node) {
         source_walk_node(walk, form.body);
         return;
     }
-    case AST_FOR_IN_STMT: {
+    case XR_HIR_NODE_FOR_IN: {
         const SourceForInStmtForm form = source_for_in_stmt_form(ctx, node);
         source_walk_type(walk, form.item_type);
         source_walk_node(walk, form.collection);
         source_walk_node(walk, form.body);
         return;
     }
-    case AST_TRY_CATCH: {
+    case XR_HIR_NODE_HANDLE: {
         const SourceTryCatchForm form = source_try_catch_form(ctx, node);
         source_walk_node(walk, form.try_body);
         for (int i = 0; i < form.catch_count; ++i) {
@@ -246,7 +245,7 @@ static void source_walk_statement(SourceWalk *walk, const SourceNode *node) {
         }
         return;
     }
-    case AST_SELECT_CASE: {
+    case XR_HIR_NODE_SELECT_ARM: {
         const SourceSelectCaseForm form = source_select_case_form(ctx, node);
         source_walk_node(walk, form.channel);
         source_walk_node(walk, form.value);

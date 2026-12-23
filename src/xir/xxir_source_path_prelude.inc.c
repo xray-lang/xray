@@ -17,8 +17,8 @@ static bool source_discovery_name(SourcePreludeScan *scan,const char *name) {
 static bool source_destructure_shadows(SourcePreludeScan *scan, const SourceDestructure *pattern, unsigned depth) {
     if (!pattern || !source_request_poll(scan->ctx, NULL)) return false;
     if (depth >= 128) return source_fail(scan->ctx, NULL, XR_XIR_BUDGET, "binding discovery depth exhausted");
-    if (source_destructure_form(scan->ctx, pattern).type == PATTERN_IDENTIFIER) return source_discovery_name(scan, source_destructure_form(scan->ctx, pattern).as.identifier.name);
-    if (source_destructure_form(scan->ctx, pattern).type != PATTERN_TUPLE && source_destructure_form(scan->ctx, pattern).type != PATTERN_ARRAY) return false;
+    if (source_takes_name(pattern)) return source_discovery_name(scan, source_destructure_form(scan->ctx, pattern).as.identifier.name);
+    if (!source_takes_tuple(pattern) && !source_takes_array(pattern)) return false;
     if (source_destructure_form(scan->ctx, pattern).as.array.element_count < 0 || (source_destructure_form(scan->ctx, pattern).as.array.element_count && !source_destructure_form(scan->ctx, pattern).as.array.elements))
         return source_fail(scan->ctx, NULL, XR_XIR_BAD_STRUCTURE, "binding discovery fields are missing");
     for (int i = 0; i < source_destructure_form(scan->ctx, pattern).as.array.element_count; ++i) {
@@ -29,16 +29,10 @@ static bool source_destructure_shadows(SourcePreludeScan *scan, const SourceDest
 }
 static bool source_discovery_shadow(SourcePreludeScan *scan,SourceNode *node) {
     SourceContext *ctx=scan->ctx;
-    const char *name=source_form(scan->ctx, node)==AST_CLASS_DECL?source_class_decl_form(scan->ctx, node).name:
-        source_form(scan->ctx, node)==AST_STRUCT_DECL?source_class_decl_form(scan->ctx, node).name:
-        source_form(scan->ctx, node)==AST_ENUM_DECL?source_enum_decl_form(scan->ctx, node).name:
-        source_form(scan->ctx, node)==AST_FUNCTION_DECL?source_function_decl_form(scan->ctx, node).name:
-        source_form(scan->ctx, node)==AST_TYPE_ALIAS?source_type_alias_form(scan->ctx, node).name:
-        source_form(scan->ctx, node)==AST_VAR_DECL||source_form(scan->ctx, node)==AST_CONST_DECL?source_var_decl_form(scan->ctx, node).name:NULL;
-    if(source_discovery_name(scan,name))return true;
-    if (scan->kind == SOURCE_DISCOVER_JSON && source_form(scan->ctx, node) == AST_DESTRUCTURE_DECL)
+    if(source_discovery_name(scan,source_declared_name(ctx,node)))return true;
+    if (scan->kind == SOURCE_DISCOVER_JSON && source_is_destructure_binding(node))
         return source_destructure_shadows(scan, source_destructure_decl_form(scan->ctx, node).pattern, 0);
-    if(source_form(scan->ctx, node)==AST_IMPORT_STMT) {
+    if(source_is(node, XR_HIR_NODE_IMPORT)) {
         SourceImportStmtForm import = source_import_stmt_form(scan->ctx, node);
         if(!import.member_count)return source_discovery_name(scan,import.alias);
         for(int i=0;i<import.member_count;++i) {
@@ -55,17 +49,17 @@ static bool source_match_shadows(SourcePreludeScan *scan, SourceNode *pattern, u
     if (pattern->row.kind == XR_HIR_NODE_NAME) return source_discovery_name(scan, source_variable_form(scan->ctx, pattern).name);
     SourceNode **fields = NULL;
     int count = 0;
-    switch (source_form(scan->ctx, pattern)) {
-    case AST_PATTERN_TYPE: return source_discovery_name(scan, source_pattern_type_form(scan->ctx, pattern).binding_name);
-    case AST_PATTERN_MULTI:
+    switch (source_kind(pattern)) {
+    case XR_HIR_NODE_TYPE_SHAPE: return source_discovery_name(scan, source_pattern_type_form(scan->ctx, pattern).binding_name);
+    case XR_HIR_NODE_ALTERNATIVES:
         if (source_pattern_multi_form(scan->ctx, pattern).count <= 0 || !source_pattern_multi_form(scan->ctx, pattern).patterns)
             return source_fail(scan->ctx, pattern, XR_XIR_BAD_STRUCTURE, "multi-pattern discovery fields are missing");
         return source_match_shadows(scan, source_pattern_multi_form(scan->ctx, pattern).patterns[0], depth + 1);
-    case AST_PATTERN_ARRAY:
+    case XR_HIR_NODE_ARRAY_SHAPE:
         if (source_discovery_name(scan, source_pattern_array_form(scan->ctx, pattern).rest_name)) return true;
         fields = source_pattern_array_form(scan->ctx, pattern).patterns; count = source_pattern_array_form(scan->ctx, pattern).count; break;
-    case AST_PATTERN_TUPLE: fields = source_pattern_tuple_form(scan->ctx, pattern).patterns; count = source_pattern_tuple_form(scan->ctx, pattern).count; break;
-    case AST_PATTERN_ADT: fields = source_pattern_adt_form(scan->ctx, pattern).patterns; count = source_pattern_adt_form(scan->ctx, pattern).count; break;
+    case XR_HIR_NODE_TUPLE_SHAPE: fields = source_pattern_tuple_form(scan->ctx, pattern).patterns; count = source_pattern_tuple_form(scan->ctx, pattern).count; break;
+    case XR_HIR_NODE_VARIANT_SHAPE: fields = source_pattern_adt_form(scan->ctx, pattern).patterns; count = source_pattern_adt_form(scan->ctx, pattern).count; break;
     default: return false;
     }
     if (count < 0 || (count && !fields))
@@ -86,11 +80,13 @@ static bool source_scan_without(SourcePreludeScan *scan, SourceNode *node, const
 /* Keep type annotations, initializers and default producers in their outer scope.
  * Only omit children where the source binding is already in scope. */
 static bool source_json_scoped_children(SourcePreludeScan *scan, SourceNode *node) {
-    switch (source_form(scan->ctx, node)) {
-    case AST_FUNCTION_DECL: case AST_FUNCTION_EXPR: case AST_METHOD_DECL: {
-        bool method = source_form(scan->ctx, node) == AST_METHOD_DECL;
-        SourceParameter **params = method ? source_method_decl_form(scan->ctx, node).params : source_function_decl_form(scan->ctx, node).params;
-        int count = method ? source_method_decl_form(scan->ctx, node).param_count : source_function_decl_form(scan->ctx, node).param_count;
+    switch (source_kind(node)) {
+    case XR_HIR_NODE_FUNCTION: case XR_HIR_NODE_CLOSURE: {
+        if (source_is_interface_method(scan->ctx, node)) break;
+        const bool method = source_is_member_function(scan->ctx, node);
+        int count;
+        SourceParameter **params = source_parameters(scan->ctx,
+            source_is(node, XR_HIR_NODE_CLOSURE) ? source_only(scan->ctx, node) : node, &count);
         for (int i = 0; i < count; ++i) {
             if (!source_request_poll(scan->ctx, node)) return false;
             if (!source_discovery_name(scan, source_parameter_form(scan->ctx, params[i]).name) && !source_destructure_shadows(scan, source_parameter_form(scan->ctx, params[i]).pattern, 0)) continue;
@@ -108,27 +104,28 @@ static bool source_json_scoped_children(SourcePreludeScan *scan, SourceNode *nod
         }
         break;
     }
-    case AST_FOR_IN_STMT: {
+    case XR_HIR_NODE_FOR_IN: {
         SourceForInStmtForm loop = source_for_in_stmt_form(scan->ctx, node);
         if (source_discovery_name(scan, loop.item_name) || (loop.is_keyvalue && source_discovery_name(scan, loop.value_name))) {
             return source_scan_without(scan, node, loop.body);
         }
         break;
     }
-    case AST_FOR_STMT: {
+    case XR_HIR_NODE_BLOCK: case XR_HIR_NODE_LOOP: {
+        if (!source_is_counted_loop(node)) break;
         SourceNode *initializer = source_for_stmt_form(scan->ctx, node).initializer;
         if (initializer && source_discovery_shadow(scan, initializer)) return source_scoped_type_scan(initializer, scan);
         break;
     }
-    case AST_SELECT_CASE:
+    case XR_HIR_NODE_SELECT_ARM:
         if (source_select_case_form(scan->ctx, node).kind == XR_SELECT_RECV && source_discovery_name(scan, source_select_case_form(scan->ctx, node).var_name)) {
             return source_scan_without(scan, node, source_select_case_form(scan->ctx, node).body);
         }
         break;
-    case AST_MATCH_ARM:
+    case XR_HIR_NODE_ARM:
         if (source_match_shadows(scan, source_match_arm_form(scan->ctx, node).pattern, 0)) return source_scoped_type_scan(source_match_arm_form(scan->ctx, node).pattern, scan);
         break;
-    case AST_TRY_CATCH: {
+    case XR_HIR_NODE_HANDLE: {
         SourceTryCatchForm attempt = source_try_catch_form(scan->ctx, node);
         if (!source_scoped_type_scan(attempt.try_body, scan)) return false;
         for (int i = 0; i < attempt.catch_count && !scan->needed; ++i) {
@@ -149,21 +146,16 @@ static bool source_scoped_type_scan(SourceNode *node,void *pointer) {
     if(!source_request_poll(scan->ctx,node))return false;
     if(scan->depth==128)return source_fail(scan->ctx,node,XR_XIR_BUDGET,"namespace or type discovery depth exhausted");
     SourceGenericParameter **parameters=NULL;int count=0;
-    if(source_form(scan->ctx, node)==AST_FUNCTION_DECL||source_form(scan->ctx, node)==AST_FUNCTION_EXPR) {
-        parameters=source_function_decl_form(scan->ctx, node).type_params;count=source_function_decl_form(scan->ctx, node).type_param_count;
-    } else if(source_form(scan->ctx, node)==AST_CLASS_DECL||source_form(scan->ctx, node)==AST_STRUCT_DECL) {
-        parameters=source_class_decl_form(scan->ctx, node).type_params;count=source_class_decl_form(scan->ctx, node).type_param_count;
-    } else if(source_form(scan->ctx, node)==AST_METHOD_DECL) {
-        parameters=source_method_decl_form(scan->ctx, node).type_params;count=source_method_decl_form(scan->ctx, node).type_param_count;
-    }
+    if(source_is(node, XR_HIR_NODE_CLOSURE))parameters=source_written_parameters(scan->ctx,source_only(scan->ctx,node),&count);
+    else if(source_item(scan->ctx, node)!=XR_HIR_DEF_NONE)parameters=source_written_parameters(scan->ctx,node,&count);
     if(count<0||(count&&!parameters))return source_fail(scan->ctx,node,XR_XIR_BAD_TYPE,"namespace or type scope is malformed");
     for(int i=0;i<count;++i)
         if(parameters[i]&&source_discovery_name(scan,source_generic_parameter_form(scan->ctx, parameters[i]).name))return true;
-    if(source_form(scan->ctx, node)==AST_PROGRAM) {
+    if(source_is(node, XR_HIR_NODE_MODULE)) {
         for(int i=0;i<source_program_form(scan->ctx, node).count;++i)
             if(source_discovery_shadow(scan,source_program_form(scan->ctx, node).statements[i]))return scan->ctx->diagnostic.status==XR_XIR_OK;
     }
-    if(source_form(scan->ctx, node)==AST_BLOCK) {
+    if(source_is_block(node)) {
         ++scan->depth;bool valid=true;
         for(int i=0;i<source_block_form(scan->ctx, node).count&&!scan->needed;++i) {
             SourceNode *item=source_block_form(scan->ctx, node).statements[i];
@@ -172,9 +164,9 @@ static bool source_scoped_type_scan(SourceNode *node,void *pointer) {
         }
         --scan->depth;return valid&&scan->ctx->diagnostic.status==XR_XIR_OK;
     }
-    if (scan->kind == SOURCE_DISCOVER_JSON && source_form(scan->ctx, node) == AST_MEMBER_ACCESS) {
+    if (scan->kind == SOURCE_DISCOVER_JSON && source_is_member(scan->ctx, node)) {
         SourceMemberAccessForm member = source_member_access_form(scan->ctx, node);
-        if (member.object && source_form(scan->ctx, member.object) == AST_VARIABLE &&
+        if (member.object && source_is_name(member.object) &&
             source_text_same(scan->ctx, node, source_variable_form(scan->ctx, member.object).name, "JSON")) {
             if (source_json_nominal_name(scan->ctx, member.name)) scan->json_owners |= SOURCE_JSON_TYPES;
             if (source_text_same(scan->ctx, node, member.name, "isValid")) scan->json_owners |= SOURCE_JSON_SYNTAX;

@@ -68,7 +68,7 @@ static bool source_call_recipe_append(SourceContext *ctx,XrXirInstruction op,Sou
     SourceFunction *body=&ctx->bodies[ctx->function];
     XrXirSourceDebugPoint *debug=&body->recipes[body->count-1].debug;
     const SourceNode *call=ctx->active_expression->syntax;
-    if (debug->statement && call && source_form(ctx, call)==AST_CALL_EXPR) {
+    if (debug->statement && call && source_is_call(ctx, call)) {
         const SourceNode *callee=source_call_expr_form(ctx, call).callee;
         if (callee && source_span(ctx, callee).line>0 && source_span(ctx, callee).column>0) {
             debug->call_line=source_span(ctx, callee).line;

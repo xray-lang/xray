@@ -17,7 +17,7 @@
 #include "../types/xty_pool.h"
 #include "xxir_value.h"
 #include "base/xsha256.h"
-#include "frontend/parser/xast.h"
+#include "shared/xr_source_words.h"
 #include "hir/xhir_tree.h"
 #include "module/xmodule_graph.h"
 #include "toolchain/xcompiler_session.h"

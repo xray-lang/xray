@@ -7,7 +7,7 @@
  * xxir_source_interfaces.inc.c - Abstract source declarations without bodies
  */
 static bool source_interface_declare(SourceContext *ctx, SourceNode *node) {
-    if (!node || source_form(ctx, node) != AST_INTERFACE_DECL)
+    if (!node || source_item(ctx, node) != XR_HIR_DEF_INTERFACE)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "interface declaration required");
     SourceInterfaceDeclForm declaration = source_interface_decl_form(ctx, node);
     if (source_text_same(ctx,node,declaration.name,"Sendable"))
@@ -69,7 +69,7 @@ static bool source_interface_method_scope(SourceContext *ctx, SourceName *owner,
     source_interface_scope(ctx,owner);
     SourceInterfaceDeclForm parent = source_interface_decl_form(ctx, owner->node);
     SourceNode *node = parent.methods[member];
-    if (!node || source_form(ctx, node) != AST_INTERFACE_METHOD)
+    if (!node || !source_is_interface_method(ctx, node))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"interface method declaration required");
     SourceInterfaceMethodForm method = source_interface_method_form(ctx, node);
     uint32_t prefix = (uint32_t)parent.type_param_count;
@@ -130,7 +130,7 @@ static bool source_interface_method_query(SourceContext *ctx, SourceName *owner,
 static bool source_interface_method(SourceContext *ctx, SourceName *owner,
     uint32_t member, XrXirInterfaceMethod *output) {
     SourceNode *node = source_interface_decl_form(ctx, owner->node).methods[member];
-    if (!node || source_form(ctx, node) != AST_INTERFACE_METHOD)
+    if (!node || !source_is_interface_method(ctx, node))
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "interface method declaration required");
     SourceInterfaceMethodForm method = source_interface_method_form(ctx, node);
     if (method.receiver_mode != XR_PARAM_READ || method.attr_count ||

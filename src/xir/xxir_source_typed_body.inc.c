@@ -234,7 +234,7 @@ static bool source_hir_value_declared(SourceContext *ctx,SourceNode *node,Source
 #include "xxir_source_default_projection.inc.c"
 
 static bool source_hir_declared_function(SourceContext *ctx,SourceNode *node,SourceName *symbol,SourceValue value) {
-    if(!node||source_form(ctx, node)!=AST_FUNCTION_DECL)return true;
+    if(!node||source_item(ctx, node) != XR_HIR_DEF_FUNCTION)return true;
     SourceFunction *body=&ctx->bodies[ctx->function];
     uint32_t parameters=ctx->functions[ctx->function].parameter_count;
     if(value.id<parameters||value.id-parameters>=body->count||!body->typed_projections)

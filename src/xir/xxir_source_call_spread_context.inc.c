@@ -14,9 +14,7 @@ static bool source_call_spread_field_plans(SourceContext *ctx,SourceNode *node,
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"call field plan vector is inconsistent");
     if (!node || !((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (depth>=128) return source_fail(ctx,node,XR_XIR_BUDGET,"call field planning depth exhausted");
-    if (source_form(ctx, node)==AST_GROUPING)
-        return source_call_spread_field_plans(ctx,source_grouping_form(ctx, node),plans,limit,at,depth+1);
-    if (source_form(ctx, node)!=AST_TUPLE_LITERAL) {
+    if (!source_is(node, XR_HIR_NODE_TUPLE)) {
         uint32_t width=0;
         if (!source_call_spread_shape(ctx,node,depth+1,&width)) return false;
         if (width>limit-*at)
@@ -28,8 +26,8 @@ static bool source_call_spread_field_plans(SourceContext *ctx,SourceNode *node,
     for (int i=0;i<tuple.count;++i) {
         SourceNode *child=tuple.elements[i];
         if (!child || !((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (source_form(ctx, child)==AST_SPREAD_EXPR) {
-            if (!source_call_spread_field_plans(ctx,source_spread_expr_form(ctx, child).expr,plans,limit,at,depth+1)) return false;
+        if (source_is(child, XR_HIR_NODE_SPREAD)) {
+            if (!source_call_spread_field_plans(ctx,source_only(ctx, child),plans,limit,at,depth+1)) return false;
         } else {
             if (*at>=limit)
                 return source_fail(ctx,child,XR_XIR_BAD_STRUCTURE,"call field plan exceeds its static Tuple");
@@ -40,8 +38,8 @@ static bool source_call_spread_field_plans(SourceContext *ctx,SourceNode *node,
     }
     return true;
 }
-static SourceExpressionPlan *source_call_argument_value_plan(const SourceContext *ctx, SourceExpressionPlan *argument) {
-    if (source_form(ctx, argument->syntax)==AST_SPREAD_EXPR && argument->call_projection) {
+static SourceExpressionPlan *source_call_argument_value_plan(SourceExpressionPlan *argument) {
+    if (source_is(argument->syntax, XR_HIR_NODE_SPREAD) && argument->call_projection) {
         SourceCallProjection *projection=argument->call_projection;
         SourceCallSpread *spread=projection->spread;
         if (spread->field_plans && spread->field_plans[projection->field])

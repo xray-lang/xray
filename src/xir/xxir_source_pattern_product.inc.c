@@ -56,7 +56,7 @@ static bool source_pattern_product_description(SourceContext *ctx,XrXirType type
 }
 static bool source_pattern_product(SourceContext *ctx,SourceNode *node,XrXirType type,
     SourceMatchPattern *out,uint32_t depth) {
-    if (source_form(ctx, node)!=AST_PATTERN_TUPLE)
+    if (!source_is(node, XR_HIR_NODE_TUPLE_SHAPE))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"tuple pattern requires its own syntax");
     int count=source_pattern_tuple_form(ctx, node).count;
     SourceNode **patterns=source_pattern_tuple_form(ctx, node).patterns;

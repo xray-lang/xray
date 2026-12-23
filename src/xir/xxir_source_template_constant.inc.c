@@ -9,10 +9,9 @@
 static XrXirStatus source_comptime_value_status(XrXirValueStatus);
 
 static SourceConstantObject source_constant_object(SourceContext *ctx, SourceNode *node, XrXirType type) {
-    while (node && source_form(ctx, node) == AST_GROUPING) node = source_grouping_form(ctx, node);
-    if (node && source_form(ctx, node) == AST_LITERAL_NULL && xr_xir_type_is_nullable(&ctx->types, type))
+    if (node && source_is(node, XR_HIR_NODE_NULL) && xr_xir_type_is_nullable(&ctx->types, type))
         return (SourceConstantObject){.is_null=true};
-    if (node && source_form(ctx, node) == AST_COMPTIME_EXPR)
+    if (node && source_is(node, XR_HIR_NODE_COMPTIME))
         return (SourceConstantObject){.value=source_closed_operand(ctx, node)};
     SourceName *binding = node ? source_constant_binding(ctx, node) : NULL;
     if (binding && !binding->mutable && binding->type == type) return binding->constant_object;

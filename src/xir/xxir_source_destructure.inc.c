@@ -23,8 +23,8 @@ static bool source_destructure_collect(SourceContext *ctx,SourceNode *node,
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"product binding pattern is missing");
     if (depth>=128)
         return source_fail(ctx,node,XR_XIR_BUDGET,"product binding nesting exhausted");
-    if (source_destructure_form(ctx, pattern).type==PATTERN_SKIP) return true;
-    if (source_destructure_form(ctx, pattern).type==PATTERN_IDENTIFIER) {
+    if (source_takes_nothing(pattern)) return true;
+    if (source_takes_name(pattern)) {
         size_t length=0;
         if (source_destructure_form(ctx, pattern).as.identifier.type || !source_destructure_form(ctx, pattern).as.identifier.name ||
             !source_text_length(ctx,node,source_destructure_form(ctx, pattern).as.identifier.name,&length) || !length ||
@@ -41,7 +41,7 @@ static bool source_destructure_collect(SourceContext *ctx,SourceNode *node,
         plan->fields=fields;fields[plan->count-1]=(SourceDestructureField){.pattern=pattern};
         return true;
     }
-    bool tuple=source_destructure_form(ctx, pattern).type==PATTERN_TUPLE,array=source_destructure_form(ctx, pattern).type==PATTERN_ARRAY;
+    bool tuple=source_takes_tuple(pattern),array=source_takes_array(pattern);
     int count=tuple || array ? source_destructure_form(ctx, pattern).as.array.element_count : -1;
     if (array && depth)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Array binding requires a flat declaration pattern");
@@ -50,7 +50,7 @@ static bool source_destructure_collect(SourceContext *ctx,SourceNode *node,
     for (int i=0;i<count;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         const SourceDestructure *child=source_destructure_form(ctx, pattern).as.array.elements[i];
-        if (array && (!child || (source_destructure_form(ctx, child).type!=PATTERN_IDENTIFIER && source_destructure_form(ctx, child).type!=PATTERN_SKIP)))
+        if (array && (!child || (!source_takes_name(child) && !source_takes_nothing(child))))
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Array binding requires names or discards");
         if (!source_destructure_collect(ctx,node,child,plan,depth+1)) return false;
     }
@@ -58,7 +58,7 @@ static bool source_destructure_collect(SourceContext *ctx,SourceNode *node,
 }
 static bool source_destructure_pattern(SourceContext *ctx,SourceNode *node,SourceDestructurePlan *plan) {
     const SourceDestructure *pattern=source_destructure_decl_form(ctx, node).pattern;
-    if (!pattern || (source_destructure_form(ctx, pattern).type!=PATTERN_TUPLE && source_destructure_form(ctx, pattern).type!=PATTERN_ARRAY) ||
+    if (!pattern || (!source_takes_tuple(pattern) && !source_takes_array(pattern)) ||
         !source_destructure_decl_form(ctx, node).initializer)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"product binding and initializer required");
     return source_destructure_collect(ctx,node,pattern,plan,0);
@@ -76,7 +76,7 @@ static bool source_destructure_array_length(SourceContext *ctx,SourceNode *node,
             {initial.id},{0},0,{0}},&length) &&
         source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,
             {0},{0},count,{0}},&expected) &&
-        source_binary_apply(ctx,node,AST_BINARY_EQ,length,expected,&condition) &&
+        source_binary_apply(ctx,node,XR_HIR_EQUAL,length,expected,&condition) &&
         source_string_literal(ctx,node,text,sizeof(text)-1,&message) &&
         source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ASSERT_CONDITION,XR_XIR_UNIT,
             {condition.id,message.id},{0},0,{0}},NULL);
@@ -103,13 +103,13 @@ static bool source_destructure_project(SourceContext *ctx,SourceNode *node,
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"product binding pattern is missing");
     if (depth>=128)
         return source_fail(ctx,node,XR_XIR_BUDGET,"product binding nesting exhausted");
-    if (source_destructure_form(ctx, pattern).type==PATTERN_SKIP) return true;
-    if (source_destructure_form(ctx, pattern).type==PATTERN_IDENTIFIER) {
+    if (source_takes_nothing(pattern)) return true;
+    if (source_takes_name(pattern)) {
         if (plan->next>=plan->count || plan->fields[plan->next].pattern!=pattern)
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"product binding inventory mismatch");
         plan->fields[plan->next].value=initial;plan->fields[plan->next++].type=initial.type;return true;
     }
-    bool tuple=source_destructure_form(ctx, pattern).type==PATTERN_TUPLE,array=source_destructure_form(ctx, pattern).type==PATTERN_ARRAY;
+    bool tuple=source_takes_tuple(pattern),array=source_takes_array(pattern);
     if (!tuple && !array)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"product binding requires a Tuple or Array pattern");
     uint32_t count=(uint32_t)source_destructure_form(ctx, pattern).as.array.element_count;
     if (tuple) {
@@ -122,7 +122,7 @@ static bool source_destructure_project(SourceContext *ctx,SourceNode *node,
     }
     for (uint32_t i=0;i<count;++i) {
         SourceValue value;const SourceDestructure *child=source_destructure_form(ctx, pattern).as.array.elements[i];
-        if (array && source_destructure_form(ctx, child).type==PATTERN_SKIP) continue;
+        if (array && source_takes_nothing(child)) continue;
         if (tuple) {
             if (!source_tuple_projection(ctx,node,initial,i,&value)) return false;
         } else {

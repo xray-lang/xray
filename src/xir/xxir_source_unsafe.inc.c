@@ -32,8 +32,8 @@ static bool source_unsafe_value(SourceContext *ctx,SourceNode *node,uint32_t fun
 }
 static bool source_unsafe_expression(SourceContext *ctx,SourceNode *node,
     SourceExpectedType expected,SourceValue *value) {
-    SourceNode *block=source_unsafe_expr_form(ctx, node).operand;
-    if (!block || source_form(ctx, block)!=AST_BLOCK)
+    SourceNode *block=source_only(ctx, node);
+    if (!block || !source_is_block(block))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"unsafe requires a lexical block");
     if (ctx->depth>=128 || ctx->bodies[ctx->function].unsafe_depth==UINT32_MAX)
         return source_fail(ctx,node,XR_XIR_BUDGET,"unsafe expression depth exhausted");
@@ -45,8 +45,8 @@ static bool source_unsafe_expression(SourceContext *ctx,SourceNode *node,
     bool ok=source_block_functions(ctx,block);*value=(SourceValue){.type=XR_XIR_UNIT};
     for (int i=0;ok && i<source_block_form(ctx, block).count;++i) {
         SourceNode *part=source_block_form(ctx, block).statements[i];
-        bool tail=i+1==source_block_form(ctx, block).count && source_form(ctx, part)==AST_EXPR_STMT;
-        ok=tail?source_plan_expression(ctx,source_expr_stmt_form(ctx, part),expected,value):statement(ctx,part,false);
+        bool tail=i+1==source_block_form(ctx, block).count && source_is(part, XR_HIR_NODE_EVALUATE);
+        ok=tail?source_plan_expression(ctx,source_only(ctx, part),expected,value):statement(ctx,part,false);
     }
     --ctx->bodies[function].unsafe_depth;--ctx->bodies[function].lexical_depth;--ctx->depth;
     ctx->locals=locals;ctx->scope=scope;

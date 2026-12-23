@@ -8,12 +8,11 @@
  */
 static bool source_plan_soft_numeric(SourceContext *ctx,SourceExpressionPlan *plan,bool *soft) {
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-    *soft=plan->integer.present || plan->decimal.node || source_form(ctx, plan->syntax)==AST_TERNARY;
+    *soft=plan->integer.present || plan->decimal.node || source_is(plan->syntax, XR_HIR_NODE_CONDITIONAL);
     if (*soft || !plan->left) return true;
     bool left=false,right=false;
     if (!source_plan_soft_numeric(ctx,plan->left,&left)) return false;
-    if (source_form(ctx, plan->syntax)==AST_GROUPING) {*soft=left;return true;}
-    if (!plan->right || (source_form(ctx, plan->syntax)>=AST_BINARY_EQ && source_form(ctx, plan->syntax)<=AST_BINARY_GE)) return true;
+    if (!plan->right || (source_is_comparison(plan->syntax))) return true;
     if (!source_plan_soft_numeric(ctx,plan->right,&right)) return false;
     *soft=left && right;return true;
 }
@@ -38,7 +37,7 @@ static bool source_plan_conditional_recipe(SourceContext *ctx,SourceExpressionPl
 static bool source_plan_binary_recipe(SourceContext *ctx,SourceExpressionPlan *plan,
     SourceExpressionPlan *left,SourceExpressionPlan *right) {
     XrXirTypedBinary recipe;
-    if (!source_binary_check(ctx,plan->syntax,source_form(ctx, plan->syntax),left->ground_type,right->ground_type,&recipe)) return false;
+    if (!source_binary_check(ctx,plan->syntax,source_operator(plan->syntax),left->ground_type,right->ground_type,&recipe)) return false;
     if (ctx->diagnostic.status!=XR_XIR_OK) return false;
     SourceExpressionStorage *storage=ctx->bodies[ctx->function].expressions;
     if (!storage || plan->owner!=ctx->function)
@@ -61,21 +60,19 @@ static bool source_plan_binary_recipe(SourceContext *ctx,SourceExpressionPlan *p
  * of literals alone is not such a case: an expected type settles it. */
 static bool source_plan_awaits_check(const SourceContext *ctx, const SourceExpressionPlan *plan) {
     if (plan->type_ready || source_literal_operand(ctx, plan->syntax,0)) return false;
-    AstNodeType type=source_form(ctx, plan->syntax);
     if (!plan->left) return true;
-    if (type==AST_GROUPING) return source_plan_awaits_check(ctx, plan->left);
-    if (!plan->right || (type!=AST_TERNARY && (type<AST_BINARY_ADD || type>AST_BINARY_GE))) return true;
+    if (!plan->right || (!source_is(plan->syntax, XR_HIR_NODE_CONDITIONAL) && !source_is(plan->syntax, XR_HIR_NODE_BINARY))) return true;
     return source_plan_awaits_check(ctx, plan->left) || source_plan_awaits_check(ctx, plan->right);
 }
 static bool source_literal_has_decimal(const SourceContext *ctx, const SourceExpressionPlan *plan) {
     if (plan->decimal.node) return true;
     if (!plan->left || !source_literal_operand(ctx, plan->syntax,0)) return false;
-    bool shift=source_form(ctx, plan->syntax)==AST_BINARY_LSHIFT || source_form(ctx, plan->syntax)==AST_BINARY_RSHIFT;
+    bool shift=source_operator(plan->syntax) == XR_HIR_SHIFT_LEFT || source_operator(plan->syntax) == XR_HIR_SHIFT_RIGHT;
     return source_literal_has_decimal(ctx, plan->left) || (!shift && plan->right && source_literal_has_decimal(ctx, plan->right));
 }
 static bool source_plan_binary_prepare(SourceContext *ctx,SourceExpressionPlan *plan,SourceExpectedType hint,bool defaults) {
     if (plan->state==SOURCE_TERM_GROUND) return true;
-    if (source_form(ctx, plan->syntax)==AST_TERNARY && plan->left && plan->right) {
+    if (source_is(plan->syntax, XR_HIR_NODE_CONDITIONAL) && plan->left && plan->right) {
         if (plan->conditional) return true;
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (!source_plan_binary_prepare(ctx,plan->left,hint,defaults) ||
@@ -85,14 +82,8 @@ static bool source_plan_binary_prepare(SourceContext *ctx,SourceExpressionPlan *
         if (!plan->left->type_ready || !plan->right->type_ready) return true;
         return source_plan_conditional_recipe(ctx,plan,hint);
     }
-    if (source_form(ctx, plan->syntax)==AST_GROUPING && plan->left) {
-        if (!source_plan_binary_prepare(ctx,plan->left,hint,defaults) ||
-            !source_plan_numeric_prepare(ctx,plan->left,hint,defaults)) return false;
-        if (plan->left->type_ready) {plan->type_ready=true;plan->ground_type=plan->left->ground_type;}
-        return true;
-    }
-    if ((source_form(ctx, plan->syntax)==AST_UNARY_NEG || source_form(ctx, plan->syntax)==AST_UNARY_BNOT) && plan->left) {
-        if (hint.present && !(source_form(ctx, plan->syntax)==AST_UNARY_NEG ? xr_xir_type_is_number(hint.type) :
+    if ((source_operator(plan->syntax) == XR_HIR_NEGATE || source_operator(plan->syntax) == XR_HIR_COMPLEMENT) && plan->left) {
+        if (hint.present && !(source_operator(plan->syntax) == XR_HIR_NEGATE ? xr_xir_type_is_number(hint.type) :
             xr_xir_type_is_integer(hint.type))) hint=(SourceExpectedType){0};
         if (!source_plan_binary_prepare(ctx,plan->left,hint,defaults) ||
             !source_plan_numeric_prepare(ctx,plan->left,hint,defaults)) return false;
@@ -101,15 +92,15 @@ static bool source_plan_binary_prepare(SourceContext *ctx,SourceExpressionPlan *
     }
     /* Logical and other structural plans own their type and control flow.
      * Only declared arithmetic, bitwise and comparison nodes take an operator recipe. */
-    if (source_form(ctx, plan->syntax)<AST_BINARY_ADD || source_form(ctx, plan->syntax)>AST_BINARY_GE) return true;
+    if (!source_is(plan->syntax, XR_HIR_NODE_BINARY)) return true;
     if (plan->binary || !plan->left || !plan->right) return true;
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     SourceExpressionPlan *left=plan->left,*right=plan->right;
     /* The expected type of a comparison is Bool and says nothing about its operands. */
-    if (source_form(ctx, plan->syntax)>=AST_BINARY_EQ) hint=(SourceExpectedType){0};
+    if (source_is_comparison(plan->syntax)) hint=(SourceExpectedType){0};
     bool left_literal=left->integer.present || left->decimal.node;
     bool right_literal=right->integer.present || right->decimal.node;
-    bool shift=source_form(ctx, plan->syntax)==AST_BINARY_LSHIFT || source_form(ctx, plan->syntax)==AST_BINARY_RSHIFT;
+    bool shift=source_operator(plan->syntax) == XR_HIR_SHIFT_LEFT || source_operator(plan->syntax) == XR_HIR_SHIFT_RIGHT;
     bool literals=source_literal_operand(ctx, left->syntax,0),other=source_literal_operand(ctx, right->syntax,0);
     if (shift) {literals=left_literal;other=right_literal;}
     if (defaults && !hint.present && !left->type_ready && !right->type_ready && literals!=other)
@@ -142,9 +133,9 @@ static bool source_plan_binary_prepare(SourceContext *ctx,SourceExpressionPlan *
 /* Node setup does not keep its temporaries alive during child collection. */
 static bool source_plan_collect_header(SourceContext *ctx,SourceNode *node,SourceExpectedType context,
     SourceFunction *body,SourceExpressionPlan *plan) {
-    if (source_form(ctx, node)==AST_THIS_EXPR || source_form(ctx, node)==AST_VARIABLE) {
-        plan->binding=visible_name(ctx,source_form(ctx, node)==AST_THIS_EXPR ? "this" : source_variable_form(ctx, node).name);
-        if (!plan->binding && source_form(ctx, node) == AST_VARIABLE)
+    if (source_is(node, XR_HIR_NODE_THIS) || source_is_name(node)) {
+        plan->binding=visible_name(ctx,source_is(node, XR_HIR_NODE_THIS) ? "this" : source_variable_form(ctx, node).name);
+        if (!plan->binding && source_is_name(node))
             plan->binding = source_builtin_value(ctx, node, source_variable_form(ctx, node).name);
         if (source_name_ready(plan->binding)) {
             SourceNarrowing fact={0,XR_XIR_UNIT};
@@ -157,15 +148,15 @@ static bool source_plan_collect_header(SourceContext *ctx,SourceNode *node,Sourc
             }
             plan->type_ready=true;plan->ground_type=source_refined_type(ctx,plan->binding,fact);
         }
-    } else if (source_form(ctx, node)==AST_LITERAL_TRUE || source_form(ctx, node)==AST_LITERAL_FALSE || source_form(ctx, node)==AST_LITERAL_STRING || source_form(ctx, node)==AST_LITERAL_RUNE) {
-        plan->type_ready=true;plan->ground_type=source_form(ctx, node)==AST_LITERAL_STRING ? XR_XIR_STRING : source_form(ctx, node)==AST_LITERAL_RUNE ? XR_XIR_RUNE : XR_XIR_BOOL;
-    } else if (source_form(ctx, node)==AST_NEW_EXPR && source_new_expr_form(ctx, node).class_name) {
+    } else if (source_is(node, XR_HIR_NODE_BOOL) || source_is(node, XR_HIR_NODE_STRING) || source_is(node, XR_HIR_NODE_RUNE)) {
+        plan->type_ready=true;plan->ground_type=source_is(node, XR_HIR_NODE_STRING) ? XR_XIR_STRING : source_is(node, XR_HIR_NODE_RUNE) ? XR_XIR_RUNE : XR_XIR_BOOL;
+    } else if (source_is_construction(ctx, node) && source_new_expr_form(ctx, node).class_name) {
         plan->binding=visible_name(ctx,source_new_expr_form(ctx, node).module_name ?
             source_new_expr_form(ctx, node).module_name : source_new_expr_form(ctx, node).class_name);
         if(!plan->binding && !source_new_expr_form(ctx, node).module_name &&
             source_prelude_class_name(ctx,node,source_new_expr_form(ctx, node).class_name))
             plan->binding=source_prelude_lookup(ctx,source_new_expr_form(ctx, node).class_name);
-    } else if (source_form(ctx, node)==AST_CALL_EXPR && source_call_expr_form(ctx, node).callee && source_form(ctx, source_call_expr_form(ctx, node).callee)==AST_VARIABLE) {
+    } else if (source_is_call(ctx, node) && source_call_expr_form(ctx, node).callee && source_is_name(source_call_expr_form(ctx, node).callee)) {
         plan->binding=visible_name(ctx,source_variable_form(ctx, source_call_expr_form(ctx, node).callee).name);
         if(!plan->binding && source_prelude_class_name(ctx,node,source_variable_form(ctx, source_call_expr_form(ctx, node).callee).name))
             plan->binding=source_prelude_lookup(ctx,source_variable_form(ctx, source_call_expr_form(ctx, node).callee).name);
@@ -173,7 +164,7 @@ static bool source_plan_collect_header(SourceContext *ctx,SourceNode *node,Sourc
             plan->type_ready=true;plan->ground_type=ctx->functions[plan->binding->index].result;
         }
     }
-    if(source_form(ctx, node)==AST_RANGE) {
+    if(source_is(node, XR_HIR_NODE_RANGE)) {
         if(!source_range_type(ctx,node,&plan->ground_type)) return false;
         plan->type_ready=true;
     }
@@ -190,11 +181,21 @@ static bool source_plan_collect_header(SourceContext *ctx,SourceNode *node,Sourc
     }
     return true;
 }
+static bool source_plan_collect_negation(SourceContext *ctx,SourceExpressionPlan *plan,SourceExpressionPlan *parent) {
+    SourceNode *node=plan->syntax;
+    /* Only an operand of literals can still take a type from outside. */
+    if (plan->integer.present || plan->decimal.node || !source_literal_operand(ctx, node,0)) return true;
+    if (ctx->depth>=128) return source_fail(ctx,node,XR_XIR_BUDGET,"expression collection depth exhausted");
+    ctx->active_expression=plan;++ctx->depth;
+    plan->left=source_plan_collect(ctx,source_only(ctx, node),(SourceExpectedType){0});
+    --ctx->depth;ctx->active_expression=parent;
+    return plan->left!=NULL;
+}
 static SourceExpressionPlan *source_plan_collect_structural(SourceContext *ctx,SourceExpressionPlan *plan,
     SourceExpectedType context,SourceExpressionPlan *parent) {
     SourceNode *node=plan->syntax;
-    switch(source_form(ctx, node)) {
-    case AST_RANGE: {
+    switch(source_kind(node)) {
+    case XR_HIR_NODE_RANGE: {
         if(ctx->depth>=128) {source_fail(ctx,node,XR_XIR_BUDGET,"range expression depth exhausted");return NULL;}
         SourceExpectedType endpoint={true,XR_XIR_I64,false,false};
         ctx->active_expression=plan;++ctx->depth;
@@ -207,7 +208,8 @@ static SourceExpressionPlan *source_plan_collect_structural(SourceContext *ctx,S
         if(!plan->left || !plan->right) return NULL;
         break;
     }
-    case AST_ASSIGNMENT: {
+    case XR_HIR_NODE_ASSIGN: {
+        if (!source_is_name_assignment(ctx, node)) break;
         SourceName *binding=visible_name(ctx,source_assignment_form(ctx, node).name);plan->binding=binding;
         SourceExpectedType hint={binding!=NULL,binding?binding->type:XR_XIR_UNIT,false, binding && binding->inferred};
         ctx->active_expression=plan;
@@ -225,16 +227,7 @@ static SourceExpressionPlan *source_plan_collect_structural(SourceContext *ctx,S
         }
         break;
     }
-    case AST_UNARY_NEG:case AST_UNARY_BNOT:
-        /* Only an operand of literals can still take a type from outside. */
-        if (plan->integer.present || plan->decimal.node || !source_literal_operand(ctx, node,0)) break;
-        if (ctx->depth>=128) {source_fail(ctx,node,XR_XIR_BUDGET,"expression collection depth exhausted");return NULL;}
-        ctx->active_expression=plan;++ctx->depth;
-        plan->left=source_plan_collect(ctx,source_unary_form(ctx, node).operand,(SourceExpectedType){0});
-        --ctx->depth;ctx->active_expression=parent;
-        if (!plan->left) return NULL;
-        break;
-    case AST_IS_EXPR: {
+    case XR_HIR_NODE_TYPE_TEST: {
         /* `is` observes its scrutinee as a plain value; it never stores it. */
         if (ctx->depth>=128) {source_fail(ctx,node,XR_XIR_BUDGET,"expression collection depth exhausted");return NULL;}
         ctx->active_expression=plan;++ctx->depth;
@@ -243,15 +236,17 @@ static SourceExpressionPlan *source_plan_collect_structural(SourceContext *ctx,S
         if (!plan->left) return NULL;
         break;
     }
-    case AST_FORCE_UNWRAP:case AST_NULLISH_COALESCE:case AST_UNARY_NOT:
-    case AST_BINARY_AND:case AST_BINARY_OR: {
+    case XR_HIR_NODE_UNARY:
+        if (source_operator(node) != XR_HIR_NOT) return source_plan_collect_negation(ctx,plan,parent) ? plan : NULL;
+        /* fallthrough */
+    case XR_HIR_NODE_OPTIONAL_FORCE: case XR_HIR_NODE_OPTIONAL_ELSE: case XR_HIR_NODE_LOGICAL: {
         if (ctx->depth>=128) {source_fail(ctx,node,XR_XIR_BUDGET,"expression collection depth exhausted");return NULL;}
         ctx->active_expression=plan;++ctx->depth;
-        bool unary=source_form(ctx, node)==AST_FORCE_UNWRAP || source_form(ctx, node)==AST_UNARY_NOT;
-        plan->left=source_plan_collect(ctx,unary?source_unary_form(ctx, node).operand:source_binary_form(ctx, node).left,(SourceExpectedType){0});
-        if (plan->left && (source_form(ctx, node)==AST_BINARY_AND || source_form(ctx, node)==AST_BINARY_OR)) {
+        bool unary=source_is(node, XR_HIR_NODE_OPTIONAL_FORCE) || source_operator(node) == XR_HIR_NOT;
+        plan->left=source_plan_collect(ctx,unary?source_only(ctx, node):source_binary_form(ctx, node).left,(SourceExpectedType){0});
+        if (plan->left && (source_operator(node) == XR_HIR_AND || source_operator(node) == XR_HIR_OR)) {
             SourceFact *saved=ctx->facts;SourceEpoch *saved_epochs=ctx->epochs;
-            if (source_condition_enter(ctx,plan->left,source_form(ctx, node)==AST_BINARY_AND))
+            if (source_condition_enter(ctx,plan->left,source_operator(node) == XR_HIR_AND))
                 {
                 plan->right=source_plan_collect(ctx,source_binary_form(ctx, node).right,(SourceExpectedType){0});
                 if (plan->right && !source_condition_prepare(ctx,plan->right)) plan->right=NULL;
@@ -259,18 +254,18 @@ static SourceExpressionPlan *source_plan_collect_structural(SourceContext *ctx,S
             ctx->facts=saved;ctx->epochs=saved_epochs;
         }
         --ctx->depth;ctx->active_expression=parent;
-        if (!plan->left || ((source_form(ctx, node)==AST_BINARY_AND || source_form(ctx, node)==AST_BINARY_OR) && !plan->right)) return NULL;
-        if (source_form(ctx, node)==AST_FORCE_UNWRAP && plan->left->type_ready) {
+        if (!plan->left || ((source_operator(node) == XR_HIR_AND || source_operator(node) == XR_HIR_OR) && !plan->right)) return NULL;
+        if (source_is(node, XR_HIR_NODE_OPTIONAL_FORCE) && plan->left->type_ready) {
             source_read_forward(plan,plan->left);
             plan->type_ready=true;plan->ground_type=plan->left->ground_type;
             if (plan->read_claims) --plan->read_claims;
             else plan->ground_type=xr_xir_typed_nullable_force_hint(&ctx->types,plan->ground_type);
-        }else if (source_form(ctx, node)!=AST_NULLISH_COALESCE && source_form(ctx, node)!=AST_FORCE_UNWRAP) {
-            plan->type_ready=true;plan->ground_type=xr_xir_typed_boolean_result_type(source_boolean_operation(source_form(ctx, node)));
+        }else if (!source_is(node, XR_HIR_NODE_OPTIONAL_ELSE) && !source_is(node, XR_HIR_NODE_OPTIONAL_FORCE)) {
+            plan->type_ready=true;plan->ground_type=xr_xir_typed_boolean_result_type(source_boolean_operation(source_operator(node)));
         }
         break;
     }
-    case AST_MATCH_EXPR:
+    case XR_HIR_NODE_MATCH:
         if (ctx->depth>=128) {source_fail(ctx,node,XR_XIR_BUDGET,"expression collection depth exhausted");return NULL;}
         ctx->active_expression=plan;++ctx->depth;
         plan->left=source_plan_collect(ctx,source_match_expr_form(ctx, node).expr,(SourceExpectedType){false,XR_XIR_UNIT, false, false});
@@ -278,7 +273,7 @@ static SourceExpressionPlan *source_plan_collect_structural(SourceContext *ctx,S
         --ctx->depth;ctx->active_expression=parent;
         if (!match_ok) return NULL;
         break;
-    case AST_TERNARY:
+    case XR_HIR_NODE_CONDITIONAL:
         if (ctx->depth>=128) {source_fail(ctx,node,XR_XIR_BUDGET,"expression collection depth exhausted");return NULL;}
         ctx->active_expression=plan;++ctx->depth;
         plan->condition=source_plan_collect(ctx,source_ternary_form(ctx, node).condition,(SourceExpectedType){false,XR_XIR_UNIT, false, false});
@@ -295,19 +290,15 @@ static SourceExpressionPlan *source_plan_collect_structural(SourceContext *ctx,S
         --ctx->depth;ctx->active_expression=parent;
         if (!plan->condition || !plan->left || !plan->right || !source_plan_binary_prepare(ctx,plan,(SourceExpectedType){false,XR_XIR_UNIT, false, false},false)) return NULL;
         break;
-    case AST_TRY_EXPR:
-        if (source_try_expr_form(ctx, node).mode!=XR_TRY_ASSERT &&
-            source_try_expr_form(ctx, node).mode!=XR_TRY_OPTIONAL) {
-            source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"try expression mode is not yet supported");return NULL;
-        }
+    case XR_HIR_NODE_TRY:
         if (ctx->depth>=128) {source_fail(ctx,node,XR_XIR_BUDGET,"try expression depth exhausted");return NULL;}
         ctx->active_expression=plan;++ctx->depth;
         plan->left=source_plan_collect(ctx,source_try_expr_form(ctx, node).operand,
-            source_try_expr_form(ctx, node).mode==XR_TRY_OPTIONAL && !source_null_syntax(ctx,source_try_expr_form(ctx, node).operand) ?
+            !source_try_expr_form(ctx, node).asserts && !source_null_syntax(source_try_expr_form(ctx, node).operand) ?
                 (SourceExpectedType){0} : context);
         --ctx->depth;ctx->active_expression=parent;
         if (!plan->left) return NULL;
-        if (source_try_expr_form(ctx, node).mode==XR_TRY_OPTIONAL && context.present &&
+        if (!source_try_expr_form(ctx, node).asserts && context.present &&
             xr_xir_type_is_nullable(&ctx->types,context.type) && !plan->left->type_ready) {
             SourceExpectedType element={true,xr_xir_nullable_element(&ctx->types,context.type),false,false};
             if (!source_plan_binary_prepare(ctx,plan->left,element,false) ||
@@ -315,7 +306,7 @@ static SourceExpressionPlan *source_plan_collect_structural(SourceContext *ctx,S
         }
         if (plan->left->type_ready) {
             plan->ground_type=plan->left->ground_type;
-            if (source_try_expr_form(ctx, node).mode==XR_TRY_OPTIONAL &&
+            if (!source_try_expr_form(ctx, node).asserts &&
                 !xr_xir_type_is_nullable(&ctx->types,plan->ground_type) &&
                 !source_nullable_type(ctx,plan->ground_type,&plan->ground_type)) return NULL;
             plan->type_ready=true;
@@ -341,22 +332,20 @@ static SourceExpressionPlan *source_plan_collect(SourceContext *ctx, SourceNode 
     plan->parent=parent && parent->owner==ctx->function ? parent : NULL;
     plan->syntax=node;plan->owner=ctx->function;plan->identity=body->expression_count++;
     if (!source_plan_collect_header(ctx,node,context,body,plan)) return NULL;
-    if (source_form(ctx, node)!=AST_GROUPING && (source_form(ctx, node)<AST_BINARY_ADD || source_form(ctx, node)>AST_BINARY_GE))
+    if (!source_is(node, XR_HIR_NODE_BINARY))
         return source_plan_collect_structural(ctx,plan,context,parent);
-    if (source_form(ctx, node)==AST_GROUPING && (plan->integer.present || plan->decimal.node)) return plan;
     if (ctx->depth>=128) {source_fail(ctx,node,XR_XIR_BUDGET,"expression collection depth exhausted");return NULL;}
     ctx->active_expression=plan;++ctx->depth;
-    plan->left=source_plan_collect(ctx,source_form(ctx, node)==AST_GROUPING ? source_grouping_form(ctx, node) : source_binary_form(ctx, node).left,(SourceExpectedType){false,XR_XIR_UNIT, false, false});
-    if (plan->left && source_form(ctx, node)!=AST_GROUPING) {
+    plan->left=source_plan_collect(ctx,source_binary_form(ctx, node).left,(SourceExpectedType){false,XR_XIR_UNIT, false, false});
+    if (plan->left) {
         SourceFact *facts=ctx->facts;SourceEpoch *epochs=ctx->epochs;
         if (source_planned_effects(ctx,plan->left,0))
             plan->right=source_plan_collect(ctx,source_binary_form(ctx, node).right,(SourceExpectedType){false,XR_XIR_UNIT,false, false});
         ctx->facts=facts;ctx->epochs=epochs;
     }
     --ctx->depth;ctx->active_expression=parent;
-    if (!plan->left || (source_form(ctx, node)!=AST_GROUPING && !plan->right) || !source_plan_binary_prepare(ctx,plan,(SourceExpectedType){false,XR_XIR_UNIT, false, false},false)) return NULL;
-    if (source_form(ctx, node)==AST_GROUPING) source_read_forward(plan,plan->left);
-    if (source_form(ctx, node)>=AST_BINARY_EQ && source_form(ctx, node)<=AST_BINARY_GE) {plan->type_ready=true;plan->ground_type=XR_XIR_BOOL;}
+    if (!plan->left || !plan->right || !source_plan_binary_prepare(ctx,plan,(SourceExpectedType){false,XR_XIR_UNIT, false, false},false)) return NULL;
+    if (source_is_comparison(node)) {plan->type_ready=true;plan->ground_type=XR_XIR_BOOL;}
     return plan;
 }
 /* Conversion and observation locals do not span recursive value completion. */
@@ -389,8 +378,6 @@ static bool source_plan_complete_finish(SourceContext *ctx,SourceExpressionPlan 
     result=result && source_initializer_conversion(ctx,node,&checked_conversion,&plan->value) && source_query_expression(ctx,node,plan->value.type);
     if (result && source_root_type(ctx,plan->value.type))
         result = source_root_query_record(ctx,plan->value.id,ctx->query.expression_count - 1,true,false);
-    if (result && source_form(ctx, node)==AST_GROUPING && plan->left)
-        plan->condition_flow=plan->left->condition_flow;
     if (result && plan->value.type==XR_XIR_BOOL && !plan->condition_flow)
         result=source_condition_capture(ctx,plan);
     if (result) {
@@ -410,7 +397,7 @@ static bool source_plan_complete(SourceContext *ctx, SourceExpressionPlan *plan,
     SourceNode *node=plan->syntax;
     if (ctx->depth>=128) return source_fail(ctx,node,XR_XIR_BUDGET,"source expression depth exhausted");
     SourceExpectedType context=plan->expected;
-    if (plan->read_binding && (source_form(ctx, node)==AST_VARIABLE || source_form(ctx, node)==AST_THIS_EXPR)) {
+    if (plan->read_binding && (source_is_name(node) || source_is(node, XR_HIR_NODE_THIS))) {
         uint64_t epoch=source_epoch(ctx,ctx->epochs,plan->read_binding);
         if (ctx->diagnostic.status!=XR_XIR_OK) return false;
         if (plan->read_epoch!=epoch && (plan->read_prefix || plan->read_member)) {
@@ -425,11 +412,11 @@ static bool source_plan_complete(SourceContext *ctx, SourceExpressionPlan *plan,
     }
     SourceExpressionPlan *parent=ctx->active_expression;
     SourceFunction *body=&ctx->bodies[plan->owner];
-    SourceTryRegion *region=source_form(ctx, node)==AST_TRY_EXPR ? source_try_region_begin(ctx,node) : NULL;
-    if (source_form(ctx, node)==AST_TRY_EXPR && !region) return false;
+    SourceTryRegion *region=source_is(node, XR_HIR_NODE_TRY) ? source_try_region_begin(ctx,node) : NULL;
+    if (source_is(node, XR_HIR_NODE_TRY) && !region) return false;
     plan->entry=body->block_count ? body->current_block : (SourceBlockReference){ctx->function,0};
     plan->state=SOURCE_TERM_CHECKING;ctx->active_expression=plan;++ctx->depth;
-    bool result=source_form(ctx, node)==AST_SPREAD_EXPR && plan->call_projection ? source_call_projection_complete(ctx,plan,&plan->value) :
+    bool result=source_is(node, XR_HIR_NODE_SPREAD) && plan->call_projection ? source_call_projection_complete(ctx,plan,&plan->value) :
         plan->numeric.kind ? source_hir_literal_emit(ctx,&plan->numeric,&plan->value) :
         (plan->integer.present ? source_integer(ctx,node,&plan->integer,context,&plan->value) : plan->decimal.node ?
         source_decimal(ctx,&plan->decimal,context,&plan->value) : expression_body(ctx,node,context,&plan->value));
@@ -446,9 +433,8 @@ static bool source_collection_expression(SourceContext *ctx,SourceNode *node,Sou
     if(!inferred || !expected.present)return source_plan_expression(ctx,node,expected,value);
     if(!source_request_poll(ctx,node))return false;
     SourceExpectedType context=expected;
-    SourceNode *root=node;while(root && source_form(ctx, root)==AST_GROUPING)root=source_grouping_form(ctx, root);
-    if(root && ((source_form(ctx, root)==AST_ARRAY_LITERAL && !xr_xir_type_is_array(&ctx->types,expected.type)) ||
-        (source_form(ctx, root)==AST_MAP_LITERAL && !xr_xir_type_is_map(&ctx->types,expected.type))))context=(SourceExpectedType){0};
+    if((source_is_array(node) && !xr_xir_type_is_array(&ctx->types,expected.type)) ||
+        (source_is(node, XR_HIR_NODE_MAP) && !xr_xir_type_is_map(&ctx->types,expected.type)))context=(SourceExpectedType){0};
     SourceExpectedType ground={0};
     if(!source_ground_type(ctx,node,0,&ground))return false;
     if(ground.present && ground.type!=expected.type) {

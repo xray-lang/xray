@@ -16,8 +16,8 @@ typedef struct SourceScopeScan {SourceContext *ctx;uint32_t count,depth;} Source
 static bool source_scope_member(SourceNode *node,void *pointer) {
     SourceScopeScan *scan=pointer;
     if(!node||!source_request_poll(scan->ctx,node))return node==NULL;
-    if(source_form(scan->ctx, node)==AST_FUNCTION_DECL||source_form(scan->ctx, node)==AST_FUNCTION_EXPR||source_form(scan->ctx, node)==AST_METHOD_DECL||source_form(scan->ctx, node)==AST_SCOPE_BLOCK)return true;
-    if(source_form(scan->ctx, node)==AST_GO_EXPR) {
+    if(source_item(scan->ctx, node) == XR_HIR_DEF_FUNCTION||source_is(node, XR_HIR_NODE_CLOSURE)||source_is_method(scan->ctx, node)||source_is(node, XR_HIR_NODE_TASK_SCOPE))return true;
+    if(source_is(node, XR_HIR_NODE_GO)) {
         if(scan->count==UINT32_MAX)return source_fail(scan->ctx,node,XR_XIR_OVERFLOW,"scope member count overflow");
         ++scan->count;
     }
@@ -100,7 +100,7 @@ static bool source_scope_unwind(SourceContext *ctx,SourceNode *node,const Source
 }
 static bool source_task_scope(SourceContext *ctx,SourceNode *node) {
     SourceScopeBlockForm scope = source_scope_block_form(ctx, node);SourceFunction *body=ctx->bodies+ctx->function;
-    if(!scope.body||source_form(ctx, scope.body)!=AST_BLOCK||body->cleanup_depth||
+    if(!scope.body||!source_is_block(scope.body)||body->cleanup_depth||
         (scope.scope_mode!=XR_SOURCE_SCOPE_NORMAL&&scope.scope_mode!=XR_SOURCE_SCOPE_ISOLATED))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"scope requires a real lexical block and supported mode");
     SourceScopeScan scan={ctx,0,0};if(!source_scope_member(scope.body,&scan))return false;

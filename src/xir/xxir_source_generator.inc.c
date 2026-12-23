@@ -15,8 +15,8 @@ static bool source_generator_scan(SourceNode *node,void *opaque) {
     SourceGeneratorScan *scan=opaque;
     if (!node) return true;
     if (!((scan->ctx)->diagnostic.status == XR_XIR_OK)) return false;
-    if (source_form(scan->ctx, node)==AST_FUNCTION_DECL || source_form(scan->ctx, node)==AST_FUNCTION_EXPR || source_form(scan->ctx, node)==AST_METHOD_DECL) return true;
-    if (source_form(scan->ctx, node)==AST_YIELD_STMT) scan->found=true;
+    if (source_item(scan->ctx, node) == XR_HIR_DEF_FUNCTION || source_is(node, XR_HIR_NODE_CLOSURE) || source_is_method(scan->ctx, node)) return true;
+    if (source_is(node, XR_HIR_NODE_YIELD)) scan->found=true;
     if (scan->depth>=128) return source_fail(scan->ctx,node,XR_XIR_BUDGET,"generator body depth exhausted");
     ++scan->depth;
     bool ok=source_each_child(scan->ctx, node,source_generator_scan,scan);
@@ -30,7 +30,7 @@ static bool source_function_generates(SourceContext *ctx, uint32_t index) {
         return true;
     SourceNode *node = ctx->bodies[index].node;
     const XrXirTypeNode *result = xr_xir_type_node(&ctx->types, ctx->functions[index].result);
-    if (!node || source_form(ctx, node) != AST_FUNCTION_DECL || !result || result->kind != XR_XIR_TYPE_ITERATOR) return false;
+    if (!node || source_item(ctx, node) != XR_HIR_DEF_FUNCTION || !result || result->kind != XR_XIR_TYPE_ITERATOR) return false;
     SourceGeneratorScan scan = {ctx, 0, false};
     return source_generator_scan(source_function_decl_form(ctx, node).body, &scan) && scan.found;
 }
@@ -40,7 +40,7 @@ static bool source_generator_declaration(SourceContext *ctx,SourceNode *node,uin
     const XrXirTypeNode *result=xr_xir_type_node(&ctx->types,function->result);
     if (!result || result->kind!=XR_XIR_TYPE_ITERATOR) return true;
     SourceGeneratorScan scan={ctx,0,false};
-    SourceNode *body=source_form(ctx, node)==AST_METHOD_DECL ? source_method_decl_form(ctx, node).body : source_function_decl_form(ctx, node).body;
+    SourceNode *body=source_is_method(ctx, node) ? source_method_decl_form(ctx, node).body : source_function_decl_form(ctx, node).body;
     if (!source_generator_scan(body,&scan)) return false;
     if (!scan.found) return true;
     if (function->error_type!=XR_XIR_NEVER)
@@ -61,7 +61,7 @@ static bool source_generator_yield(SourceContext *ctx,SourceNode *node,bool top)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"yield requires its own Iterator-result generator body");
     XrXirType element=xr_xir_iterator_element(&ctx->types,ctx->functions[ctx->function].result);
     SourceValue value={0};
-    if (!source_yield_stmt_form(ctx, node).value || !source_plan_expression(ctx,source_yield_stmt_form(ctx, node).value,
+    if (!source_only(ctx, node) || !source_plan_expression(ctx,source_only(ctx, node),
         (SourceExpectedType){true,element,false,false},&value)) return false;
     if (value.type!=element) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"yield element differs from Iterator result");
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_GENERATOR_YIELD,XR_XIR_UNIT,

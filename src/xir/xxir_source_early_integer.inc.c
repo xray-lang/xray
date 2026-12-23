@@ -25,17 +25,7 @@ static bool source_integer_input_name(void *opaque, const char *name) {
         if ((i & 63) == 0 && !source_request_poll(inputs->ctx, NULL)) return false;
         if (inputs->included[i]) continue;
         SourceNode *candidate = inputs->program.statements[i];
-        const char *declared = NULL;
-        switch (source_form(inputs->ctx, candidate)) {
-        case AST_FUNCTION_DECL: declared = source_function_decl_form(inputs->ctx, candidate).name; break;
-        case AST_VAR_DECL: case AST_CONST_DECL: declared = source_var_decl_form(inputs->ctx, candidate).name; break;
-        case AST_CLASS_DECL: declared = source_class_decl_form(inputs->ctx, candidate).name; break;
-        case AST_STRUCT_DECL: declared = source_class_decl_form(inputs->ctx, candidate).name; break;
-        case AST_ENUM_DECL: declared = source_enum_decl_form(inputs->ctx, candidate).name; break;
-        case AST_INTERFACE_DECL: declared = source_interface_decl_form(inputs->ctx, candidate).name; break;
-        case AST_TYPE_ALIAS: declared = source_type_alias_form(inputs->ctx, candidate).name; break;
-        default: break;
-        }
+        const char *declared = source_declared_name(inputs->ctx, candidate);
         if (declared && source_text_same(inputs->ctx, candidate, name, declared)) {
             inputs->included[i] = true;
             inputs->pending[inputs->count++] = candidate;
@@ -66,7 +56,7 @@ static bool source_integer_input_node(SourceNode *node, void *opaque) {
     if (!node) return true;
     if (inputs->depth >= 128 || !source_request_poll(inputs->ctx, node))
         return source_fail(inputs->ctx, node, XR_XIR_BUDGET, "static integer dependency depth exceeded");
-    const char *member = source_form(inputs->ctx, node) == AST_MEMBER_ACCESS ? source_member_access_form(inputs->ctx, node).name : NULL;
+    const char *member = source_is_member(inputs->ctx, node) ? source_member_access_form(inputs->ctx, node).name : NULL;
     if (member) {
         for (int i = 0; i < inputs->nominal_methods; ++i) {
             if ((i & 63) == 0 && !source_request_poll(inputs->ctx, node)) return false;
@@ -78,16 +68,14 @@ static bool source_integer_input_node(SourceNode *node, void *opaque) {
         }
     }
     const char *name = NULL;
-    switch (source_form(inputs->ctx, node)) {
-    case AST_NEW_EXPR: name = source_new_expr_form(inputs->ctx, node).class_name; break;
-    case AST_STRUCT_LITERAL: {
+    if (source_is_construction(inputs->ctx, node)) {
+        name = source_new_expr_form(inputs->ctx, node).class_name;
+    } else if (source_is(node, XR_HIR_NODE_AGGREGATE)) {
         const SourceNode *path = source_struct_literal_form(inputs->ctx, node).type_path;
-        name = path && source_form(inputs->ctx, path) == AST_MEMBER_ACCESS ?
+        name = path && source_is_member(inputs->ctx, path) ?
             source_member_access_form(inputs->ctx, path).name : path ? source_written_name(inputs->ctx, path) : NULL;
-        break;
-    }
-    case AST_CLASS_DECL: name = source_class_decl_form(inputs->ctx, node).super_name; break;
-    default: break;
+    } else if (source_item(inputs->ctx, node) == XR_HIR_DEF_CLASS) {
+        name = source_class_decl_form(inputs->ctx, node).super_name;
     }
     if (!source_integer_input_name(inputs, name)) return false;
     ++inputs->depth;
@@ -105,8 +93,8 @@ static bool source_integer_input_node(SourceNode *node, void *opaque) {
 static SourceNode *source_integer_nominal_entry(SourceIntegerInputs *inputs, int index,
     SourceNode *decl, SourceNode *owner, SourceNode *entry) {
     SourceContext *stage = inputs->ctx;
-    if (!owner || source_form(inputs->ctx, owner) != AST_METHOD_DECL ||
-        (source_form(inputs->ctx, decl) != AST_CLASS_DECL && source_form(inputs->ctx, decl) != AST_STRUCT_DECL)) return decl;
+    if (!owner || !source_is_method(inputs->ctx, owner) ||
+        (source_item(inputs->ctx, decl) != XR_HIR_DEF_CLASS && source_item(inputs->ctx, decl) != XR_HIR_DEF_STRUCT)) return decl;
     SourceClassDeclForm nominal = source_class_decl_form(inputs->ctx, decl);
     SourceMethodDeclForm method = source_method_decl_form(inputs->ctx, owner);
     if (nominal.interface_count || method.is_override || (nominal.super_name && method.is_constructor) ||
@@ -165,12 +153,10 @@ static bool source_integer_program(SourceContext *stage, SourceNode *ast, Source
     inputs.program.statements = statements;
     for (int i = 0; i < original.count; ++i) {
         SourceNode *decl = statements[i];
-        switch (source_form(stage, decl)) {
-        case AST_IMPORT_STMT: case AST_EXPORT_STMT: case AST_DESTRUCTURE_DECL:
+        if (source_is(decl, XR_HIR_NODE_IMPORT) || source_is(decl, XR_HIR_NODE_EXPORT) ||
+            source_is_destructure_binding(decl)) {
             inputs.included[i] = true;
             inputs.pending[inputs.count++] = decl;
-            break;
-        default: break;
         }
     }
     inputs.pending[inputs.count++] = site;
@@ -217,7 +203,7 @@ static bool source_integer_graph(SourceContext *stage, XrModuleGraph *graph, uin
         }
         if (source_owned_checked(&specs[m]) || (required[m] && (uint32_t)m != module)) continue;
         SourceNode *root = stage->roots[m];
-        if (!root || source_form(stage, root) != AST_PROGRAM)
+        if (!root || !source_is(root, XR_HIR_NODE_MODULE))
             return source_fail(stage, site, XR_XIR_BAD_STRUCTURE, "static integer module has no source program");
         if ((uint32_t)m == module) {
             if (!source_integer_program(stage, root, site, owner, &stage->roots[m])) return false;

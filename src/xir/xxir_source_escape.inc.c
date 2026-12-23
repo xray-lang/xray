@@ -8,10 +8,10 @@ static bool source_escape_prepare(SourceContext *ctx) {
         SourceNode *node = ctx->bodies[f].node;
         SourceParameter *const *parameters = NULL;
         uint32_t count = 0;
-        if (node && (source_form(ctx, node) == AST_FUNCTION_DECL || source_form(ctx, node) == AST_FUNCTION_EXPR)) {
+        if (node && (source_item(ctx, node) == XR_HIR_DEF_FUNCTION || source_is(node, XR_HIR_NODE_CLOSURE))) {
             parameters = source_function_decl_form(ctx, node).params;
             count = (uint32_t)source_function_decl_form(ctx, node).param_count;
-        } else if (node && source_form(ctx, node) == AST_METHOD_DECL) {
+        } else if (node && source_is_method(ctx, node)) {
             parameters = source_method_decl_form(ctx, node).params;
             count = (uint32_t)source_method_decl_form(ctx, node).param_count;
         }

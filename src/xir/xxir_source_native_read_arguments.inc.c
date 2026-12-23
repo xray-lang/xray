@@ -21,7 +21,7 @@ static bool source_native_read_declaration(SourceContext *ctx,SourceNode *node,u
     if(!identity)return true;
     SourceNode *callee=source_call_expr_form(ctx, node).callee;
     const XrNativeTypeDeclaration *owner=xr_native_declaration_by_id(identity);
-    const XrNativeMemberDeclaration *member=callee&&source_form(ctx, callee)==AST_MEMBER_ACCESS?
+    const XrNativeMemberDeclaration *member=callee&&source_is_member(ctx, callee)?
         source_native_member(ctx,owner,source_member_access_form(ctx, callee).name):NULL;
     if(!member)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"native READ call has no actual declaration");
     plan->declaration.native_owner=identity;plan->declaration.native_member=member;return true;
@@ -30,7 +30,7 @@ static bool source_native_read_arguments(SourceContext *ctx,SourceNode *node,con
     if(!input)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"native READ input is missing");
     const XrXirType *parameters=input->parameters;uint32_t minimum=input->minimum,maximum=input->maximum;
     SourceValue *values=input->values;uint32_t *supplied=input->supplied;const char *diagnostic=input->diagnostic;
-    if (!node || source_form(ctx, node)!=AST_CALL_EXPR || minimum>maximum ||
+    if (!node || !source_is_call(ctx, node) || minimum>maximum ||
         (maximum && (!parameters || !values)) || !supplied)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"native READ parameter vector is inconsistent");
     SourceCallSyntax syntax;

@@ -244,8 +244,8 @@ static bool source_witness_failure(SourceContext *ctx, const XrXirImplementation
     if (ctx->diagnostic.status != XR_XIR_OK) return false;
     SourceNode *method = ctx->bodies[site->function].node;
     SourceThrowsClause throws = {0};
-    if (method && source_form(ctx, method) == AST_METHOD_DECL) throws = source_method_decl_form(ctx, method).throws_clause;
-    else if (method && source_form(ctx, method) == AST_FUNCTION_DECL) throws = source_function_decl_form(ctx, method).throws_clause;
+    if (method && source_is_method(ctx, method)) throws = source_method_decl_form(ctx, method).throws_clause;
+    else if (method && source_item(ctx, method) == XR_HIR_DEF_FUNCTION) throws = source_function_decl_form(ctx, method).throws_clause;
     bool at_throws = explained && site->part == XR_XIR_SITE_ERROR && throws.line > 0;
     return source_fail_position(ctx, method ? method : owner->node, at_throws ? throws.line : 0,
         at_throws ? throws.column : 0, status, explained ? message : fallback);

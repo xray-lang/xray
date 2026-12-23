@@ -32,20 +32,17 @@ static bool count_labelled_child(SourceNode *child, void *pointer) {
     return ok;
 }
 static SourceNode *source_labelled_loop_body(const SourceContext *ctx, SourceNode *node) {
-    switch (source_form(ctx, node)) {
-    case AST_WHILE_STMT: return source_while_stmt_form(ctx, node).body;
-    case AST_FOR_STMT: return source_for_stmt_form(ctx, node).body;
-    case AST_FOR_IN_STMT: return source_for_in_stmt_form(ctx, node).body;
-    default: return NULL;
-    }
+    if (source_is(node, XR_HIR_NODE_FOR_IN)) return source_for_in_stmt_form(ctx, node).body;
+    if (source_is_while(node)) return source_while_stmt_form(ctx, node).body;
+    return source_is_counted_loop(node) ? source_for_stmt_form(ctx, node).body : NULL;
 }
 static bool count_closure_children(SourceNode *node, SourceClosureCount *scan, bool function) {
     if (!scan->validate_loop_labels) return source_each_child(scan->ctx, node, count_closures, scan);
     SourceLoop *outside = scan->loop;
     bool outside_cleanup = scan->in_cleanup;
-    bool separate = function || source_form(scan->ctx, node) == AST_DEFER_STMT || source_form(scan->ctx, node) == AST_COMPTIME_EXPR;
+    bool separate = function || source_is(node, XR_HIR_NODE_DEFER) || source_is(node, XR_HIR_NODE_COMPTIME);
     SourceLoop *active = separate ? NULL : outside;
-    bool in_cleanup = separate ? source_form(scan->ctx, node) == AST_DEFER_STMT : outside_cleanup;
+    bool in_cleanup = separate ? source_is(node, XR_HIR_NODE_DEFER) : outside_cleanup;
     const char *label = source_loop_label(scan->ctx, node);
     if (!source_loop_label_allowed(scan->ctx, node, active, label)) return false;
     const char *target = source_loop_exit_label(scan->ctx, node);
@@ -69,35 +66,35 @@ static bool count_closures(SourceNode *node, void *pointer) {
     if (!((scan->ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (!source_error_syntax(scan->ctx, node)) return false;
     /* A module-level declaration is a direct child of the program node, at depth one. */
-    bool closure = source_form(scan->ctx, node) == AST_FUNCTION_EXPR ||
-        (source_form(scan->ctx, node) == AST_FUNCTION_DECL && scan->depth > 1);
+    bool closure = source_is(node, XR_HIR_NODE_CLOSURE) ||
+        (source_item(scan->ctx, node) == XR_HIR_DEF_FUNCTION && scan->depth > 1);
     if (scan->depth == 128 || (closure && scan->count == scan->ctx->compile.limits.functions))
         return source_fail(scan->ctx,node,XR_XIR_BUDGET,"closure declaration budget exhausted");
     if (closure) ++scan->count;
-    bool function=source_form(scan->ctx, node)==AST_FUNCTION_EXPR || source_form(scan->ctx, node)==AST_FUNCTION_DECL || source_form(scan->ctx, node)==AST_METHOD_DECL;
+    bool function=source_is(node, XR_HIR_NODE_CLOSURE) || source_item(scan->ctx, node) == XR_HIR_DEF_FUNCTION || source_is_method(scan->ctx, node);
     bool outer_yield=scan->yielded;if(function) scan->yielded=false;
-    if(source_form(scan->ctx, node)==AST_YIELD_STMT) scan->yielded=true;
-    if (source_form(scan->ctx, node)==AST_COMPTIME_EXPR) {
+    if(source_is(node, XR_HIR_NODE_YIELD)) scan->yielded=true;
+    if (source_is(node, XR_HIR_NODE_COMPTIME)) {
         if (scan->comptime==scan->ctx->compile.limits.functions)
             return source_fail(scan->ctx,node,XR_XIR_BUDGET,"comptime helper capacity exhausted");
         ++scan->comptime;
     }
-    if (source_form(scan->ctx, node) == AST_MEMBER_ACCESS) {
+    if (source_is_member(scan->ctx, node)) {
         if (scan->helpers == UINT32_MAX)
             return source_fail(scan->ctx,node,XR_XIR_BUDGET,"synthetic helper capacity exhausted");
         ++scan->helpers;
     }
-    SourceParameter **parameters = source_form(scan->ctx, node) == AST_FUNCTION_DECL ? source_function_decl_form(scan->ctx, node).params :
-        source_form(scan->ctx, node) == AST_METHOD_DECL ? source_method_decl_form(scan->ctx, node).params : NULL;
-    int count = source_form(scan->ctx, node) == AST_FUNCTION_DECL ? source_function_decl_form(scan->ctx, node).param_count :
-        source_form(scan->ctx, node) == AST_METHOD_DECL ? source_method_decl_form(scan->ctx, node).param_count : 0;
+    SourceParameter **parameters = source_item(scan->ctx, node) == XR_HIR_DEF_FUNCTION ? source_function_decl_form(scan->ctx, node).params :
+        source_is_method(scan->ctx, node) ? source_method_decl_form(scan->ctx, node).params : NULL;
+    int count = source_item(scan->ctx, node) == XR_HIR_DEF_FUNCTION ? source_function_decl_form(scan->ctx, node).param_count :
+        source_is_method(scan->ctx, node) ? source_method_decl_form(scan->ctx, node).param_count : 0;
     for (int p = 0; p < count; ++p) {
         if (!((scan->ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (source_parameter_form(scan->ctx, parameters[p]).default_value) {
             if (scan->defaults == scan->ctx->compile.limits.functions)
                 return source_fail(scan->ctx, node, XR_XIR_BUDGET, "default argument function budget exhausted");
             ++scan->defaults;
-            if(source_form(scan->ctx, node)==AST_FUNCTION_DECL&&closure)++scan->nested_defaults;
+            if(source_item(scan->ctx, node) == XR_HIR_DEF_FUNCTION&&closure)++scan->nested_defaults;
         }
     }
     ++scan->depth;
@@ -108,7 +105,7 @@ static bool count_closures(SourceNode *node, void *pointer) {
             return source_fail(scan->ctx,node,XR_XIR_BUDGET,"generator factory inventory exhausted");
         ++scan->count;
     }
-    if((source_form(scan->ctx, node)==AST_METHOD_DECL || (source_form(scan->ctx, node)==AST_FUNCTION_DECL && !closure)) && scan->yielded) {
+    if((source_is_method(scan->ctx, node) || (source_item(scan->ctx, node) == XR_HIR_DEF_FUNCTION && !closure)) && scan->yielded) {
         if(scan->helpers==UINT32_MAX)
             return source_fail(scan->ctx,node,XR_XIR_BUDGET,"generator method factory inventory exhausted");
         ++scan->helpers;

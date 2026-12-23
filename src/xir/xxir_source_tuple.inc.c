@@ -21,9 +21,9 @@ static bool source_tuple_subscript(SourceContext *ctx, SourceNode *index, XrXirT
  * no operand for the index. Only the committed read publishes references. */
 static bool source_tuple_index_references(SourceNode *node, void *owner) {
     SourceContext *ctx = owner;
-    if (!node || source_form(ctx, node) == AST_LITERAL_INT) return true;
+    if (!node || source_is(node, XR_HIR_NODE_INT)) return true;
     if (!source_request_poll(ctx, node)) return false;
-    if (source_form(ctx, node) == AST_COMPTIME_EXPR) {
+    if (source_is(node, XR_HIR_NODE_COMPTIME)) {
         SourceValue evaluated;
         SourceEarlyInteger *fact = source_integer_fact(ctx, node);
         SourceExpectedType expected = {0};
@@ -31,13 +31,13 @@ static bool source_tuple_index_references(SourceNode *node, void *owner) {
             expected = (SourceExpectedType){.present=true,.type=fact->hint};
         return source_plan_expression(ctx, node, expected, &evaluated);
     }
-    if (source_form(ctx, node) == AST_MEMBER_ACCESS) {
+    if (source_is_member(ctx, node)) {
         SourceName *module = visible_name(ctx, source_variable_form(ctx, source_member_access_form(ctx, node).object).name);
         SourceName *target = imported_declaration(ctx, module, source_member_access_form(ctx, node).name);
         return target && source_query_module_qualifier(ctx, node, module) &&
             source_query_reference(ctx, node, module, target, XR_XIR_SOURCE_READ);
     }
-    if (source_form(ctx, node) == AST_VARIABLE) {
+    if (source_is_name(node)) {
         SourceName *binding = visible_name(ctx, source_variable_form(ctx, node).name);
         SourceName *target = binding && binding->kind == SOURCE_IMPORT ?
             imported_declaration(ctx, binding, binding->imported) : binding;
@@ -143,7 +143,7 @@ static bool source_tuple_literal(SourceContext *ctx,SourceNode *node,SourceExpec
         return source_tuple_expanded_literal(ctx,node,expected,value);
     for (int i=0;i<literal.count;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (literal.elements[i] && source_form(ctx, literal.elements[i])==AST_SPREAD_EXPR)
+        if (literal.elements[i] && source_is(literal.elements[i], XR_HIR_NODE_SPREAD))
             return source_tuple_expanded_literal(ctx,node,expected,value);
     }
     uint32_t count=(uint32_t)literal.count;
@@ -167,17 +167,12 @@ static bool source_tuple_spread_value(SourceContext *ctx,SourceNode *node,
     const SourceTuplePrefix *context,SourceValue *value) {
     SourceExpressionPlan *plan=source_plan_collect(ctx,node,(SourceExpectedType){0});
     if (!plan) return false;
-    SourceExpressionPlan *literal=plan;
-    while (source_form(ctx, literal->syntax)==AST_GROUPING && literal->left) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        literal=literal->left;
-    }
     /* A literal consumes its own statically expanded prefix. The enclosing
      * literal checks total arity; no speculative value evaluation is needed. */
-    if (context && source_form(ctx, literal->syntax)==AST_TUPLE_LITERAL) {
+    if (context && source_is(plan->syntax, XR_HIR_NODE_TUPLE)) {
         SourceTuplePrefix *owned=source_recipe_storage(ctx,1,sizeof(*owned));
         if (!owned) return false;
-        *owned=*context;literal->tuple_prefix=owned;
+        *owned=*context;plan->tuple_prefix=owned;
     }
     return source_plan_complete(ctx,plan,value);
 }
@@ -210,7 +205,7 @@ static bool source_tuple_expanded_literal(SourceContext *ctx,SourceNode *node,
         SourceNode *child=literal.elements[i];SourceValue element;
         if (!child || !((ctx)->diagnostic.status == XR_XIR_OK))
             return child ? false : source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Tuple literal entry is missing");
-        if (source_form(ctx, child)!=AST_SPREAD_EXPR) {
+        if (!source_is(child, XR_HIR_NODE_SPREAD)) {
             if (count>=65536) return source_fail(ctx,child,XR_XIR_BUDGET,"Tuple expanded arity exhausted");
             SourceExpectedType hint=source_tuple_field_context(ctx,child,context,count);
             if(ctx->diagnostic.status!=XR_XIR_OK)return false;
@@ -227,7 +222,7 @@ static bool source_tuple_expanded_literal(SourceContext *ctx,SourceNode *node,
             if (!grown) return false;
             fields=grown;fields[count-1]=element;continue;
         }
-        child=source_spread_expr_form(ctx, child).expr;
+        child=source_only(ctx, child);
         if (!child) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Tuple spread source is missing");
         SourceTuplePrefix tail={context?context->context:(XrXirTypedTupleContext){0},context?context->offset+count:0,
             context?context->count-count:0,context&&context->plans?context->plans+count:NULL};

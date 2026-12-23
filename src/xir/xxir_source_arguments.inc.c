@@ -120,9 +120,9 @@ static bool source_argument_functions(SourceContext *ctx, uint32_t *next) {
         SourceNode *node = body->node;
         SourceParameter **parameters = NULL;
         uint32_t count = 0, offset = 0;
-        if (source_form(ctx, node) == AST_FUNCTION_DECL) {
+        if (source_item(ctx, node) == XR_HIR_DEF_FUNCTION) {
             parameters = source_function_decl_form(ctx, node).params; count = (uint32_t)source_function_decl_form(ctx, node).param_count;
-        } else if (source_form(ctx, node) == AST_METHOD_DECL) {
+        } else if (source_is_method(ctx, node)) {
             parameters = source_method_decl_form(ctx, node).params; count = (uint32_t)source_method_decl_form(ctx, node).param_count;
             offset = source_method_decl_form(ctx, node).is_constructor || source_method_decl_form(ctx, node).is_static ? 0 : 1;
         } else continue;

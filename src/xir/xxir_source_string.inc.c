@@ -122,7 +122,7 @@ static bool source_string_static_reference(SourceContext *ctx,SourceNode *node,
 }
 static bool source_string_static_receiver(SourceContext *ctx,SourceNode *callee) {
     SourceNode *object=source_member_access_form(ctx, callee).object;
-    return object && source_form(ctx, object)==AST_VARIABLE &&
+    return object && source_is_name(object) &&
         source_text_same(ctx,callee,source_variable_form(ctx, object).name,"string") &&
         !source_native_type_shadowed(ctx,"string");
 }

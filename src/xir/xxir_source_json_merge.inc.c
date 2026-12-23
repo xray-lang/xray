@@ -23,7 +23,7 @@ static SourceName *source_json_merge_declaration(SourceContext *ctx, SourceNode 
 static bool source_json_merge_call(SourceContext *ctx, SourceNode *node, SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     if (call.arg_count != 1 || !call.arguments || !call.arguments[0] ||
-        source_form(ctx, call.arguments[0]) == AST_SPREAD_EXPR ||
+        source_is(call.arguments[0], XR_HIR_NODE_SPREAD) ||
         (call.arg_accesses && call.arg_accesses[0] != XR_CALL_ARG_PLAIN) || call.type_arg_count > 1 ||
         (call.type_arg_count && (!call.type_args || !call.type_args[0])))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.merge requires a READ WithRest value and at most one type argument");

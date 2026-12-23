@@ -7,7 +7,7 @@ static bool source_json_rest_arguments(SourceContext *ctx, SourceNode *node, XrX
     bool bound[2] = {0}, named = false;
     for (int i = 0; i < call.arg_count; ++i) {
         SourceNode *argument = call.arguments[i];
-        if (!argument || source_form(ctx, argument) == AST_SPREAD_EXPR ||
+        if (!argument || source_is(argument, XR_HIR_NODE_SPREAD) ||
             (call.arg_accesses && call.arg_accesses[i] != XR_CALL_ARG_PLAIN))
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.parseWithRest requires READ arguments");
         const char *label = call.arg_labels ? call.arg_labels[i].name : NULL;

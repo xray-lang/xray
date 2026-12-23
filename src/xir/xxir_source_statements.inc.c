@@ -11,12 +11,12 @@
  * NULL with an OK status means the path names no declaration. */
 static SourceName *source_provide_key_symbol(SourceContext *ctx, SourceNode *key) {
     SourceName *symbol = NULL;
-    if (source_form(ctx, key) == AST_VARIABLE) {
+    if (source_is_name(key)) {
         symbol = visible_name(ctx, source_variable_form(ctx, key).name);
         if (symbol && symbol->kind == SOURCE_IMPORT)
             symbol = imported_declaration(ctx, symbol, symbol->imported);
-    } else if (source_form(ctx, key) == AST_MEMBER_ACCESS && source_member_access_form(ctx, key).object &&
-               source_form(ctx, source_member_access_form(ctx, key).object) == AST_VARIABLE) {
+    } else if (source_is_member(ctx, key) && source_member_access_form(ctx, key).object &&
+               source_is_name(source_member_access_form(ctx, key).object)) {
         SourceName *space = visible_name(ctx, source_variable_form(ctx, source_member_access_form(ctx, key).object).name);
         /* Evaluating the key records the qualifier reference; resolving here does not. */
         if (space && space->kind == SOURCE_MODULE)
@@ -49,7 +49,7 @@ static bool source_provide_keys(SourceContext *ctx, SourceNode *node) {
             bindings[i].spread = true;
             continue;
         }
-        if (source_form(ctx, key) != AST_VARIABLE && source_form(ctx, key) != AST_MEMBER_ACCESS)
+        if (!source_is_name(key) && !source_is_member(ctx, key))
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid provide binding");
         SourceName *symbol = source_provide_key_symbol(ctx, key);
         if (ctx->diagnostic.status != XR_XIR_OK) return false;
@@ -95,51 +95,51 @@ static bool source_provide_keys(SourceContext *ctx, SourceNode *node) {
 static bool source_statement_body(SourceContext *ctx, SourceNode *node, bool top) {
     if (!node || !((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (ctx->returned) return source_unreachable_statement(ctx, node);
-    switch (source_form(ctx, node)) {
-    case AST_SCOPE_BLOCK: return source_task_scope(ctx,node);
-    case AST_SELECT_STMT: {
+    switch (source_kind(node)) {
+    case XR_HIR_NODE_TASK_SCOPE: return source_task_scope(ctx,node);
+    case XR_HIR_NODE_SELECT: {
         ++ctx->flow_alternatives;
         bool selected=source_facts_kill(ctx,node)&&source_select(ctx,node);
         --ctx->flow_alternatives;
         return selected&&source_facts_kill(ctx,node);
     }
-    case AST_DEFER_STMT: return source_defer(ctx, node);
-    case AST_TRY_CATCH: {
+    case XR_HIR_NODE_DEFER: return source_defer(ctx, node);
+    case XR_HIR_NODE_HANDLE: {
         /* Handlers are alternative paths: no fact about a binding they write survives, and none is learned inside. */
         ++ctx->flow_alternatives;
         bool tried = source_facts_kill(ctx, node) && source_try(ctx, node);
         --ctx->flow_alternatives;
         return tried && source_facts_kill(ctx, node);
     }
-    case AST_IF_STMT: return source_if(ctx, node);
-    case AST_WHILE_STMT:
+    case XR_HIR_NODE_IF: return source_if(ctx, node);
+    case XR_HIR_NODE_LOOP:
+        if (source_is_counted_loop(node)) return source_for(ctx, node);
         if (!source_loop_label_allowed(ctx,node,ctx->loop,source_while_stmt_form(ctx, node).label)) return false;
         return source_loop(ctx, node, source_while_stmt_form(ctx, node).condition, source_while_stmt_form(ctx, node).body, NULL);
-    case AST_FOR_STMT: return source_for(ctx, node);
-    case AST_FOR_IN_STMT: {
+    case XR_HIR_NODE_FOR_IN: {
         ++ctx->flow_alternatives;
         bool iterated = source_facts_kill(ctx, node) && source_for_in(ctx, node);
         --ctx->flow_alternatives;
         return iterated && source_facts_kill(ctx, node);
     }
-    case AST_INC: case AST_DEC: return source_increment(ctx, node);
-    case AST_BREAK_STMT: case AST_CONTINUE_STMT: return source_loop_exit(ctx, node);
-    case AST_FUNCTION_DECL: return top ? source_repl_function_binding(ctx,node) : source_nested_function(ctx,node);
-    case AST_TYPE_ALIAS: return true;
-    case AST_IMPORT_STMT: case AST_EXPORT_STMT: case AST_STRUCT_DECL: case AST_CLASS_DECL: case AST_ENUM_DECL: case AST_INTERFACE_DECL:
+    case XR_HIR_NODE_UPDATE:
+        return source_is_step(node) ? source_increment(ctx, node) : source_fail_syntax(ctx, node, "statement");
+    case XR_HIR_NODE_BREAK: case XR_HIR_NODE_CONTINUE: return source_loop_exit(ctx, node);
+    case XR_HIR_NODE_FUNCTION: return top ? source_repl_function_binding(ctx,node) : source_nested_function(ctx,node);
+    case XR_HIR_NODE_TYPE:
+        if (source_item(ctx, node) == XR_HIR_DEF_ALIAS) return true;
+        if (source_item(ctx, node) == XR_HIR_DEF_UNION) return source_fail_syntax(ctx, node, "statement");
+        /* fallthrough */
+    case XR_HIR_NODE_IMPORT: case XR_HIR_NODE_EXPORT:
         return top || source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "nested declarations are not admitted");
-    case AST_VAR_DECL: case AST_CONST_DECL: return source_binding(ctx, node, top);
-    case AST_DESTRUCTURE_DECL: return source_destructure_binding(ctx,node,top);
-    case AST_DESTRUCTURE_ASSIGN: return source_tuple_assignment(ctx,node);
-    case AST_EXPR_STMT: {
-        SourceValue value; SourceNode *expr=source_expr_stmt_form(ctx, node);
-        SourceNode *operand = expr;
-        for (uint32_t depth = ctx->depth; source_form(ctx, operand) == AST_GROUPING; ++depth) {
-            if (depth >= 128) return source_fail(ctx,operand,XR_XIR_BUDGET,"expression statement grouping depth exhausted");
-            operand = source_grouping_form(ctx, operand);
-        }
-        bool spawn = source_form(ctx, operand) == AST_GO_EXPR && source_go_expr_form(ctx, operand).spawn_kind == XR_SPAWN_COROUTINE;
-        bool discarded = spawn && source_go_expr_form(ctx, operand).explicit_discard;
+    case XR_HIR_NODE_BIND: return source_binding(ctx, node, top);
+    case XR_HIR_NODE_DESTRUCTURE:
+        return source_is_destructure_binding(node) ? source_destructure_binding(ctx,node,top) :
+            source_tuple_assignment(ctx,node);
+    case XR_HIR_NODE_EVALUATE: {
+        SourceValue value; SourceNode *expr=source_only(ctx, node);
+        bool spawn = source_is(expr, XR_HIR_NODE_GO) && !source_go_expr_form(ctx, expr).thread;
+        bool discarded = spawn && source_go_expr_form(ctx, expr).explicit_discard;
         if (top && node == ctx->repl_tail && !discarded) return source_repl_result(ctx,node);
         if (spawn) {
             if (!expression(ctx,expr,&value)) return false;
@@ -153,21 +153,21 @@ static bool source_statement_body(SourceContext *ctx, SourceNode *node, bool top
         bool appended = false;
         if (!source_string_append_statement(ctx, expr, &appended)) return false;
         if (appended) return true;
-        if (source_form(ctx, expr)!=AST_MATCH_EXPR) return expression(ctx,expr,&value);
+        if (!source_is(expr, XR_HIR_NODE_MATCH)) return expression(ctx,expr,&value);
         SourceExpressionPlan *plan=source_plan_collect(ctx,expr,(SourceExpectedType){false,XR_XIR_UNIT, false, false});
         if (!plan) return false;
         plan->statement_match=true;
         return source_plan_complete(ctx,plan,&value);
     }
-    case AST_THROW_STMT: return source_throw(ctx,node);
-    case AST_YIELD_STMT: return source_generator_yield(ctx,node,top);
-    case AST_RETURN_STMT: {
+    case XR_HIR_NODE_THROW: return source_throw(ctx,node);
+    case XR_HIR_NODE_YIELD: return source_generator_yield(ctx,node,top);
+    case XR_HIR_NODE_RETURN: {
         if (ctx->bodies[ctx->function].cleanup_depth)
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "E0395: defer cannot return from its owning function");
         if (source_constructor_active(ctx)) return source_constructor_return(ctx, node);
         if (top || !ctx->bodies[ctx->function].node || source_return_stmt_form(ctx, node).value_count > 1)
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid return placement or arity");
-        if (source_return_stmt_form(ctx, node).value_count && source_form(ctx, source_return_stmt_form(ctx, node).values[0]) == AST_MOVE_EXPR)
+        if (source_return_stmt_form(ctx, node).value_count && source_is(source_return_stmt_form(ctx, node).values[0], XR_HIR_NODE_MOVE))
             return source_fail(ctx, source_return_stmt_form(ctx, node).values[0], XR_XIR_BAD_STRUCTURE,
                 "E0356: return move is not allowed; return the value directly");
         SourceValue value = {0};
@@ -184,8 +184,9 @@ static bool source_statement_body(SourceContext *ctx, SourceNode *node, bool top
         ctx->returned = true;
         return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_RETURN, XR_XIR_UNIT, {value.type == XR_XIR_UNIT ? 0 : value.id, 0}, {0, 0}, 0, {0}}, NULL);
     }
-    case AST_PROVIDE_BLOCK: case AST_BLOCK: {
-        SourceNode *provide=source_form(ctx, node)==AST_PROVIDE_BLOCK?node:NULL;
+    case XR_HIR_NODE_PROVIDE: case XR_HIR_NODE_BLOCK: {
+        if (source_is_counted_loop(node)) return source_for(ctx, node);
+        SourceNode *provide=source_is(node, XR_HIR_NODE_PROVIDE)?node:NULL;
         if(provide) node=source_provide_block_form(ctx, provide).body;
         if (ctx->depth >= 128) return source_fail(ctx, node, XR_XIR_BUDGET, "source block depth exhausted");
         SourceName *saved = ctx->locals, *scope = ctx->scope;
@@ -209,7 +210,7 @@ static bool statement(SourceContext *ctx, SourceNode *node, bool top) {
     ctx->debug_point=(XrXirSourceDebugPoint){0};ctx->debug_function=ctx->function;
     ctx->debug_entry=false;ctx->debug_jump_entry=false;
     XrXirSourceRange range=source_query_range(ctx,node,NULL);
-    if (node && source_form(ctx, node)!=AST_BLOCK && source_form(ctx, node)!=AST_TRY_CATCH && range.line>0 && range.column>0) {
+    if (node && !source_is_block(node) && !source_is(node, XR_HIR_NODE_HANDLE) && range.line>0 && range.column>0) {
         if (source_origin(ctx, node)==UINT32_MAX || !((ctx)->diagnostic.status == XR_XIR_OK)) {
             ctx->debug_point=saved;ctx->debug_function=function;
             ctx->debug_entry=entry;ctx->debug_jump_entry=jump_entry;
@@ -217,13 +218,13 @@ static bool statement(SourceContext *ctx, SourceNode *node, bool top) {
         }
         ctx->debug_point=(XrXirSourceDebugPoint){.range=range,.statement=source_origin(ctx, node)+1};
         ctx->debug_entry=true;
-        ctx->debug_jump_entry=source_form(ctx, node)==AST_BREAK_STMT || source_form(ctx, node)==AST_CONTINUE_STMT || source_form(ctx, node)==AST_THROW_STMT;
+        ctx->debug_jump_entry=source_is(node, XR_HIR_NODE_BREAK) || source_is(node, XR_HIR_NODE_CONTINUE) || source_is(node, XR_HIR_NODE_THROW);
     }
     bool temporary = node && !ctx->returned &&
-        (source_form(ctx, node)==AST_VAR_DECL || source_form(ctx, node)==AST_CONST_DECL ||
-         source_form(ctx, node)==AST_DESTRUCTURE_DECL || source_form(ctx, node)==AST_DESTRUCTURE_ASSIGN ||
-         source_form(ctx, node)==AST_EXPR_STMT || source_form(ctx, node)==AST_INC || source_form(ctx, node)==AST_DEC ||
-         source_form(ctx, node)==AST_RETURN_STMT || source_form(ctx, node)==AST_THROW_STMT || source_form(ctx, node)==AST_YIELD_STMT);
+        (source_is(node, XR_HIR_NODE_BIND) ||
+         source_is(node, XR_HIR_NODE_DESTRUCTURE) ||
+         source_is(node, XR_HIR_NODE_EVALUATE) || source_is_step(node) ||
+         source_is(node, XR_HIR_NODE_RETURN) || source_is(node, XR_HIR_NODE_THROW) || source_is(node, XR_HIR_NODE_YIELD));
     SourceFullExpression parent=ctx->bodies[ctx->function].expression;
     bool ok=(!temporary || source_full_expression(ctx,node,parent,true)) && source_statement_body(ctx,node,top);
     if (ok && temporary && !ctx->returned) ok=source_full_expression(ctx,node,parent,false);

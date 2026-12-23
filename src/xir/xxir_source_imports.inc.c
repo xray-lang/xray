@@ -181,7 +181,7 @@ static bool source_import_selectors(SourceContext *ctx,SourceName *binding) {
     /* History imports retain the binding and its target. Their parser ranges
      * belong to the original generation, which already recorded the selector. */
     if (ctx->graph->specs[ctx->module].representation == XR_MODULE_CHECKED_HISTORY) return true;
-    if (!binding->node || source_form(ctx, binding->node) != AST_IMPORT_STMT)
+    if (!binding->node || !source_is(binding->node, XR_HIR_NODE_IMPORT))
         return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "source import has no parser declaration");
     SourceImportStmtForm decl = source_import_stmt_form(ctx, binding->node);
     for(int i=0;i<decl.member_count;++i) {

@@ -22,33 +22,33 @@ static bool source_recursive_binding_scan(SourceNode *node,void *opaque) {
     if(!node || !scan->readonly)return true;
     if(scan->depth>=128){scan->readonly=false;return true;}
     const char *written=NULL;
-    switch(source_form(scan->ctx, node)) {
-    case AST_VARIABLE:
-        if(source_text_same(scan->ctx,node,source_variable_form(scan->ctx, node).name,scan->name))scan->referenced=true;
+    switch(source_kind(node)) {
+    case XR_HIR_NODE_NAME:case XR_HIR_NODE_REFERENCE:case XR_HIR_NODE_FIELD:
+        if(source_is_member(scan->ctx, node)) {
+            const SourceNode *object=source_only(scan->ctx, node);
+            if(object && source_is_name(object))written=source_written_name(scan->ctx, object);
+        } else if(source_is_name(node) && source_text_same(scan->ctx,node,source_variable_form(scan->ctx, node).name,scan->name))scan->referenced=true;
         break;
-    case AST_ASSIGNMENT:written=source_assignment_form(scan->ctx, node).name;break;
-    case AST_COMPOUND_ASSIGNMENT:written=source_compound_assignment_form(scan->ctx, node).name;break;
-    case AST_INC:written=source_inc_form(scan->ctx, node).name;break;
-    case AST_DEC:written=source_inc_form(scan->ctx, node).name;break;
-    case AST_VAR_DECL:case AST_CONST_DECL:
+    case XR_HIR_NODE_ASSIGN:
+        if(source_is_name_assignment(scan->ctx, node))written=source_assignment_form(scan->ctx, node).name;
+        break;
+    case XR_HIR_NODE_UPDATE:written=source_written_update(scan->ctx, node);break;
+    case XR_HIR_NODE_BIND:
         if(node!=scan->binding)written=source_var_decl_form(scan->ctx, node).name;
         break;
-    case AST_DESTRUCTURE_ASSIGN:case AST_DESTRUCTURE_DECL:
-    case AST_MOVE_EXPR:case AST_UNSAFE_EXPR:case AST_MATCH_EXPR:
-    case AST_TRY_CATCH:case AST_FOR_IN_STMT:
+    case XR_HIR_NODE_DESTRUCTURE:case XR_HIR_NODE_MOVE:case XR_HIR_NODE_UNSAFE:case XR_HIR_NODE_MATCH:
+    case XR_HIR_NODE_HANDLE:case XR_HIR_NODE_FOR_IN:
         scan->readonly=false;return true;
-    case AST_FUNCTION_DECL:case AST_FUNCTION_EXPR: {
+    case XR_HIR_NODE_FUNCTION:case XR_HIR_NODE_CLOSURE: {
+        if(source_is_member_function(scan->ctx, node))break;
         SourceFunctionDeclForm decl = source_function_decl_form(scan->ctx, node);
-        if(source_form(scan->ctx, node)==AST_FUNCTION_DECL)written=decl.name;
+        if(source_item(scan->ctx, node) == XR_HIR_DEF_FUNCTION)written=decl.name;
         for(int i=0;i<decl.param_count;++i)
             if(source_text_same(scan->ctx,node,source_parameter_form(scan->ctx, decl.params[i]).name,scan->name))scan->readonly=false;
         break;
     }
-    case AST_MEMBER_ACCESS:
-        if(source_member_access_form(scan->ctx, node).object && source_form(scan->ctx, source_member_access_form(scan->ctx, node).object)==AST_VARIABLE)
-            written=source_variable_form(scan->ctx, source_member_access_form(scan->ctx, node).object).name;
-        break;
-    case AST_CALL_EXPR:
+    case XR_HIR_NODE_CALL:case XR_HIR_NODE_OPTIONAL_SCOPE:
+        if(!source_is_call(scan->ctx, node))break;
         for(int i=0;i<source_call_expr_form(scan->ctx, node).arg_count;++i)
             if(source_call_expr_form(scan->ctx, node).arg_accesses && source_call_expr_form(scan->ctx, node).arg_accesses[i]!=XR_CALL_ARG_PLAIN)
                 scan->readonly=false;
@@ -63,8 +63,8 @@ static bool source_recursive_binding_scan(SourceNode *node,void *opaque) {
 }
 static bool source_recursive_binding_readonly(SourceContext *ctx,SourceNode *binding) {
     SourceNode *initial=source_var_decl_form(ctx, binding).initializer,*owner=ctx->bodies[ctx->function].node;
-    if(!initial || source_form(ctx, initial)!=AST_FUNCTION_EXPR || !source_function_decl_form(ctx, initial).return_type ||
-        !owner || (source_form(ctx, owner)!=AST_FUNCTION_EXPR && source_form(ctx, owner)!=AST_FUNCTION_DECL) ||
+    if(!initial || !source_is(initial, XR_HIR_NODE_CLOSURE) || !source_function_decl_form(ctx, initial).return_type ||
+        !owner || (!source_is(owner, XR_HIR_NODE_CLOSURE) && source_item(ctx, owner) != XR_HIR_DEF_FUNCTION) ||
         visible_name(ctx,source_var_decl_form(ctx, binding).name))return false;
     SourceRecursiveBindingScan scan={ctx,binding,source_var_decl_form(ctx, binding).name,0,true,false};
     if(!source_recursive_binding_scan(initial,&scan) || !scan.readonly || !scan.referenced)return false;

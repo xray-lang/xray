@@ -13,7 +13,7 @@
 static bool source_string_runes_signature(SourceContext *ctx,SourceNode *node,
     XrXirType receiver,const XrNativeMemberDeclaration *member,XrXirType *type) {
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING);
-    if(!node || source_form(ctx, node)!=AST_CALL_EXPR)
+    if(!node || !source_is_call(ctx, node))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Rune producer requires its actual call");
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     if(!native || !member || receiver!=XR_XIR_STRING || member->operation!=XR_NATIVE_OPERATION_STRING_RUNES ||

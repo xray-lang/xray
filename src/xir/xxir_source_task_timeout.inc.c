@@ -5,14 +5,9 @@
  * Licensed under the MIT License
  */
 static bool source_timeout_read_argument(SourceContext *ctx,SourceNode *site,SourceNode *argument) {
-    for(uint32_t depth=0;argument&&source_form(ctx, argument)==AST_GROUPING;++depth) {
-        if(depth>=128)return source_fail(ctx,site,XR_XIR_BUDGET,"Task timeout argument nesting exhausted");
-        if(!(depth%64u)&&!source_request_poll(ctx,site))return false;
-        argument=source_grouping_form(ctx, argument);
-    }
-    if(!argument||source_form(ctx, argument)==AST_MOVE_EXPR||
-        (source_form(ctx, argument)==AST_VARIABLE&&source_variable_form(ctx, argument).access_marker_span.line>0)||
-        (source_form(ctx, argument)==AST_THIS_EXPR&&source_this_expr_form(ctx, argument).access_marker_span.line>0))
+    if(!argument||source_is(argument, XR_HIR_NODE_MOVE)||
+        (source_is_name(argument)&&source_variable_form(ctx, argument).access_marker_span.line>0)||
+        (source_is(argument, XR_HIR_NODE_THIS)&&source_this_expr_form(ctx, argument).access_marker_span.line>0))
         return source_fail(ctx,site,XR_XIR_BAD_TYPE,"Task.timeout takes ordinary readonly Task and i64 arguments");
     return true;
 }

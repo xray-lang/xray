@@ -23,13 +23,13 @@ static bool source_constructor_scan(SourceNode *node, void *pointer) {
     if (!node || scan->shared) return true;
     if (!((scan->ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (scan->depth == 128) return source_fail(scan->ctx, node, XR_XIR_BUDGET, "constructor capture depth exhausted");
-    if (source_form(scan->ctx, node) == AST_FUNCTION_EXPR && !scan->cleanup) return true;
-    if (scan->cleanup && (source_form(scan->ctx, node) == AST_THIS_EXPR ||
-        (source_form(scan->ctx, node) == AST_VARIABLE && source_text_same(scan->ctx, node, source_variable_form(scan->ctx, node).name, "this")))) {
+    if (source_is(node, XR_HIR_NODE_CLOSURE) && !scan->cleanup) return true;
+    if (scan->cleanup && (source_is(node, XR_HIR_NODE_THIS) ||
+        (source_is_name(node) && source_text_same(scan->ctx, node, source_variable_form(scan->ctx, node).name, "this")))) {
         scan->shared = true; return true;
     }
     bool cleanup = scan->cleanup;
-    scan->cleanup |= source_form(scan->ctx, node) == AST_DEFER_STMT;
+    scan->cleanup |= source_is(node, XR_HIR_NODE_DEFER);
     ++scan->depth;
     bool ok = source_each_child(scan->ctx, node, source_constructor_scan, scan);
     --scan->depth; scan->cleanup = cleanup;
@@ -37,11 +37,11 @@ static bool source_constructor_scan(SourceNode *node, void *pointer) {
 }
 static bool source_constructor_active(SourceContext *ctx) {
     SourceNode *node = ctx->bodies[ctx->function].node;
-    return node && source_form(ctx, node) == AST_METHOD_DECL && source_method_decl_form(ctx, node).is_constructor;
+    return node && source_is_method(ctx, node) && source_method_decl_form(ctx, node).is_constructor;
 }
 static SourceName *source_constructor_receiver(SourceContext *ctx, SourceNode *node) {
-    if (!node || (source_form(ctx, node) != AST_THIS_EXPR &&
-        (source_form(ctx, node) != AST_VARIABLE || !source_text_same(ctx, NULL, source_variable_form(ctx, node).name, "this")))) return NULL;
+    if (!node || (!source_is(node, XR_HIR_NODE_THIS) &&
+        (!source_is_name(node) || !source_text_same(ctx, NULL, source_variable_form(ctx, node).name, "this")))) return NULL;
     SourceName *symbol = visible_name(ctx, "this");
     return symbol && symbol->construction ? symbol : NULL;
 }
@@ -59,7 +59,7 @@ static bool source_constructor_this_type(SourceContext *ctx, XrXirType *type) {
 static bool source_constructor_field_owner(SourceContext *ctx, XrXirType *type) {
     if (ctx->diagnostic.status != XR_XIR_OK) return false;
     SourceNode *node=ctx->bodies[ctx->function].node;
-    if(node && source_form(ctx, node)==AST_CLASS_DECL) {
+    if(node && source_item(ctx, node) == XR_HIR_DEF_CLASS) {
         *type=ctx->nominal_sources[ctx->identities[ctx->function].nominal_owner-1]->type;
         return true;
     }
@@ -99,7 +99,7 @@ static bool source_constructor_value(SourceContext *ctx, SourceValue *value) {
     return source_hir_nominal_construct(ctx,ctx->bodies[ctx->function].node,&(SourceNominalEmission){type,0,fields,count},value);
 }
 static bool source_constructor_return(SourceContext *ctx, SourceNode *node) {
-    if (node && source_form(ctx, node) == AST_RETURN_STMT && source_return_stmt_form(ctx, node).value_count)
+    if (node && source_is(node, XR_HIR_NODE_RETURN) && source_return_stmt_form(ctx, node).value_count)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "constructor return must be implicit or bare");
     SourceFunction *body = &ctx->bodies[ctx->function];
     if (body->frontier) {
@@ -303,7 +303,7 @@ static bool source_constructor_invoke(SourceContext *ctx, SourceNode *node,
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "constructor arity or authority mismatch");
     SourceName called = *target;
     if (ctx->bodies[index].checked_library ||
-        (ctx->bodies[index].node && source_form(ctx, ctx->bodies[index].node) == AST_METHOD_DECL))
+        (ctx->bodies[index].node && source_is_method(ctx, ctx->bodies[index].node)))
         called.declaration = ctx->bodies[index].declaration;
     if (!source_query_reference(ctx, call->reference, binding, &called, XR_XIR_SOURCE_CALL)) return false;
     SourceSubstitution substitution = {nominal.nominal.arguments, nominal.nominal.argument_count};

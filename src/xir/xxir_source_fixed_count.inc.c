@@ -35,7 +35,7 @@ typedef struct SourceLayoutIntegers {
 
 static SourceIntegerDeclaration *source_layout_integer(SourceContext *ctx, uint32_t module, SourceNode *decl) {
     SourceNode *ast = source_module_root(ctx, module);
-    if (!ast || source_form(ctx, ast) != AST_PROGRAM || source_program_form(ctx, ast).count <= 0) return NULL;
+    if (!ast || !source_is(ast, XR_HIR_NODE_MODULE) || source_program_form(ctx, ast).count <= 0) return NULL;
     if (!ctx->layout_integers) {
         ctx->layout_integers = source_alloc(ctx, ctx->module_count, sizeof(*ctx->layout_integers));
         if (!ctx->layout_integers) return NULL;
@@ -59,20 +59,20 @@ static SourceIntegerDeclaration *source_layout_integer(SourceContext *ctx, uint3
     return entry;
 }
 
-static XrXirArithmetic source_integer_operator(AstNodeType op) {
+static XrXirArithmetic source_integer_operator(uint32_t op) {
     static const XrXirArithmetic operations[] = {
-        [AST_BINARY_ADD - AST_BINARY_ADD] = XR_XIR_ARITH_ADD,
-        [AST_BINARY_SUB - AST_BINARY_ADD] = XR_XIR_ARITH_SUB,
-        [AST_BINARY_MUL - AST_BINARY_ADD] = XR_XIR_ARITH_MUL,
-        [AST_BINARY_DIV - AST_BINARY_ADD] = XR_XIR_ARITH_DIV,
-        [AST_BINARY_MOD - AST_BINARY_ADD] = XR_XIR_ARITH_REM,
-        [AST_BINARY_BAND - AST_BINARY_ADD] = XR_XIR_ARITH_AND,
-        [AST_BINARY_BOR - AST_BINARY_ADD] = XR_XIR_ARITH_OR,
-        [AST_BINARY_BXOR - AST_BINARY_ADD] = XR_XIR_ARITH_XOR,
-        [AST_BINARY_LSHIFT - AST_BINARY_ADD] = XR_XIR_ARITH_SHL,
-        [AST_BINARY_RSHIFT - AST_BINARY_ADD] = XR_XIR_ARITH_SHR
+        [XR_HIR_ADD] = XR_XIR_ARITH_ADD,
+        [XR_HIR_SUBTRACT] = XR_XIR_ARITH_SUB,
+        [XR_HIR_MULTIPLY] = XR_XIR_ARITH_MUL,
+        [XR_HIR_DIVIDE] = XR_XIR_ARITH_DIV,
+        [XR_HIR_REMAINDER] = XR_XIR_ARITH_REM,
+        [XR_HIR_BIT_AND] = XR_XIR_ARITH_AND,
+        [XR_HIR_BIT_OR] = XR_XIR_ARITH_OR,
+        [XR_HIR_BIT_XOR] = XR_XIR_ARITH_XOR,
+        [XR_HIR_SHIFT_LEFT] = XR_XIR_ARITH_SHL,
+        [XR_HIR_SHIFT_RIGHT] = XR_XIR_ARITH_SHR
     };
-    return operations[op - AST_BINARY_ADD];
+    return operations[op];
 }
 
 static bool source_early_integer(SourceContext *, SourceNode *, XrXirType, SourceStaticInteger *);
@@ -97,7 +97,7 @@ static bool source_static_integer_name(SourceContext *ctx, SourceNode *node, uns
     uint32_t owner_module = ctx->module;
     SourceName *binding = NULL;
     bool imported = false;
-    if (source_form(ctx, node) == AST_VARIABLE) {
+    if (source_is_name(node)) {
         name = source_variable_form(ctx, node).name;
         binding = visible_name(ctx, name);
         if (binding && binding->kind == SOURCE_IMPORT) {
@@ -105,7 +105,7 @@ static bool source_static_integer_name(SourceContext *ctx, SourceNode *node, uns
             name = binding->imported;
             imported = true;
         }
-    } else if (source_form(ctx, source_member_access_form(ctx, node).object) == AST_VARIABLE) {
+    } else if (source_is_name(source_member_access_form(ctx, node).object)) {
         SourceName *owner = visible_name(ctx, source_variable_form(ctx, source_member_access_form(ctx, node).object).name);
         if (!owner || owner->kind != SOURCE_MODULE) return false;
         owner_module = owner->module;
@@ -127,28 +127,28 @@ static bool source_static_integer_name(SourceContext *ctx, SourceNode *node, uns
         }
     }
     bool deferred = ctx->require_static_integer && binding && binding->node &&
-        source_form(ctx, binding->node) == AST_CONST_DECL && xr_xir_type_is_integer(binding->type);
+        source_is_constant(ctx, binding->node) && xr_xir_type_is_integer(binding->type);
     if (!ctx->declarations_building && !deferred) return false;
     /* Record fields and function signatures can precede slot installation.
      * Only a real const declaration can provide an early layout fact. */
     SourceNode *declaration = binding ? binding->node : NULL;
     if (!binding) {
         SourceNode *ast = source_module_root(ctx, owner_module);
-        if (!ast || source_form(ctx, ast) != AST_PROGRAM) return false;
+        if (!ast || !source_is(ast, XR_HIR_NODE_MODULE)) return false;
         for (int i = 0; i < source_program_form(ctx, ast).count; ++i) {
             if (!*steps || !source_request_poll(ctx, node)) return false;
             --*steps;
             SourceNode *candidate = source_program_form(ctx, ast).statements[i];
-            if (source_form(ctx, candidate) == AST_CONST_DECL && source_text_same(ctx, node, source_var_decl_form(ctx, candidate).name, name)) {
+            if (source_is_constant(ctx, candidate) && source_text_same(ctx, node, source_var_decl_form(ctx, candidate).name, name)) {
                 declaration = candidate;
                 break;
             }
         }
     }
-    if (!declaration || source_form(ctx, declaration) != AST_CONST_DECL || (imported && !source_is_exported(ctx, declaration))) return false;
+    if (!declaration || !source_is_constant(ctx, declaration) || (imported && !source_is_exported(ctx, declaration))) return false;
     SourceVarDeclForm decl = source_var_decl_form(ctx, declaration);
     XrXirType hint = XR_XIR_UNIT;
-    if (decl.type_annotation && (source_type_ref_form(ctx, decl.type_annotation).kind != XR_TREF_SCALAR ||
+    if (decl.type_annotation && (source_type_kind(decl.type_annotation) != XR_HIR_SYNTAX_SCALAR ||
         !source_type(ctx, decl.type_annotation, &hint) || !xr_xir_type_is_integer(hint))) return false;
     SourceIntegerDeclaration *entry = NULL;
     if (ctx->require_static_integer && (!binding || binding->kind == SOURCE_SLOT)) {
@@ -179,13 +179,11 @@ static bool source_static_integer(SourceContext *ctx, SourceNode *node, XrXirTyp
     unsigned depth, uint32_t *steps, SourceStaticInteger *out) {
     if (!node || depth >= 128 || !*steps || !source_request_poll(ctx, node)) return false;
     --*steps;
-    if (source_form(ctx, node) == AST_COMPTIME_EXPR && ctx->require_static_integer)
+    if (source_is(node, XR_HIR_NODE_COMPTIME) && ctx->require_static_integer)
         return source_early_integer(ctx, node, hint, out);
-    if (source_form(ctx, node) == AST_GROUPING)
-        return source_static_integer(ctx, source_grouping_form(ctx, node), hint, depth + 1, steps, out);
-    if (source_form(ctx, node) == AST_VARIABLE || source_form(ctx, node) == AST_MEMBER_ACCESS)
+    if (source_is_name(node) || source_is_member(ctx, node))
         return source_static_integer_name(ctx, node, depth, steps, out);
-    if (source_form(ctx, node) == AST_LITERAL_INT || source_form(ctx, node) == AST_UNARY_NEG) {
+    if (source_is(node, XR_HIR_NODE_INT) || source_operator(node) == XR_HIR_NEGATE) {
         SourceInteger literal;
         if (!source_direct_integer(ctx, node, &literal)) return false;
         if (literal.present) {
@@ -201,17 +199,17 @@ static bool source_static_integer(SourceContext *ctx, SourceNode *node, XrXirTyp
         }
     }
     SourceStaticInteger left, right;
-    if (source_form(ctx, node) == AST_UNARY_NEG || source_form(ctx, node) == AST_UNARY_BNOT) {
-        if (!source_static_integer(ctx, source_unary_form(ctx, node).operand, hint, depth + 1, steps, &left)) return false;
+    if (source_operator(node) == XR_HIR_NEGATE || source_operator(node) == XR_HIR_COMPLEMENT) {
+        if (!source_static_integer(ctx, source_only(ctx, node), hint, depth + 1, steps, &left)) return false;
         uint64_t bits = (uint64_t)left.value;
-        bits = source_form(ctx, node) == AST_UNARY_NEG ? UINT64_C(0) - bits : ~bits;
+        bits = source_operator(node) == XR_HIR_NEGATE ? UINT64_C(0) - bits : ~bits;
         *out = left;
         out->value = xr_integer_signed_from_bits(xr_integer_convert_bits(bits, 64, false,
             (uint8_t)xr_xir_integer_bits(left.type), xr_xir_integer_signed(left.type)));
         return true;
     }
-    if (source_form(ctx, node) < AST_BINARY_ADD || source_form(ctx, node) > AST_BINARY_RSHIFT) return false;
-    bool shift = source_form(ctx, node) == AST_BINARY_LSHIFT || source_form(ctx, node) == AST_BINARY_RSHIFT;
+    if (!source_is_arithmetic(node)) return false;
+    bool shift = source_operator(node) == XR_HIR_SHIFT_LEFT || source_operator(node) == XR_HIR_SHIFT_RIGHT;
     bool have_left = source_static_integer(ctx, source_binary_form(ctx, node).left, hint, depth + 1, steps, &left);
     if (!have_left && shift) return false;
     XrXirType right_hint = shift ? XR_XIR_UNIT : (have_left && !left.literal ? left.type : hint);
@@ -224,7 +222,7 @@ static bool source_static_integer(SourceContext *ctx, SourceNode *node, XrXirTyp
     XrXirType type = !shift && xr_xir_integer_bits(right.type) > xr_xir_integer_bits(left.type) ? right.type : left.type;
     out->type = type;
     out->literal = left.literal && (shift || right.literal);
-    return xr_xir_integer_arithmetic(xr_xir_integer_format(type), source_integer_operator(source_form(ctx, node)),
+    return xr_xir_integer_arithmetic(xr_xir_integer_format(type), source_integer_operator(source_operator(node)),
         left.value, right.value, &out->value) == XR_XIR_RUN_OK;
 }
 static bool source_fold_integer(SourceContext *ctx, SourceNode *node, XrXirType hint, SourceStaticInteger *out) {

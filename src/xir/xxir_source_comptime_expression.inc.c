@@ -37,19 +37,19 @@ static XrXirStatus source_comptime_value_status(XrXirValueStatus status) {
 #include "xxir_source_comptime_tuple.inc.c"
 
 static bool source_comptime_body(SourceContext *ctx,SourceNode *site,SourceExpectedType expected) {
-    SourceNode *child=site?source_comptime_expr_form(ctx, site).expr:NULL;SourceValue value={0};
+    SourceNode *child=site?source_only(ctx, site):NULL;SourceValue value={0};
     if (!child) return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"comptime has no expression");
     bool unit_block=false;
-    if (source_form(ctx, child)==AST_BLOCK) {
+    if (source_is_block(child)) {
         if (!source_block_functions(ctx,child)) return false;
         ++ctx->bodies[ctx->function].lexical_depth;
         int count=source_block_form(ctx, child).count;
-        bool tail=count && source_form(ctx, source_block_form(ctx, child).statements[count-1])==AST_EXPR_STMT;
+        bool tail=count && source_is(source_block_form(ctx, child).statements[count-1], XR_HIR_NODE_EVALUATE);
         int statements=tail?count-1:count;
         for (int s=0;s<statements;++s) if (!statement(ctx,source_block_form(ctx, child).statements[s],false)) return false;
         if (ctx->returned)
             return source_fail(ctx,child,XR_XIR_BAD_TYPE,"comptime block cannot return from its enclosing function");
-        if (tail) child=source_expr_stmt_form(ctx, source_block_form(ctx, child).statements[count-1]);
+        if (tail) child=source_only(ctx, source_block_form(ctx, child).statements[count-1]);
         else { value=(SourceValue){.id=0,.type=XR_XIR_UNIT,.place={0}};unit_block=true; }
     }
     if (expected.present && !source_comptime_result_type(ctx,child,expected.type)) expected=(SourceExpectedType){0};

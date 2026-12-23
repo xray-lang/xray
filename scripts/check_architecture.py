@@ -41,6 +41,8 @@ LAYERS = {
     "api": FOUNDATION | {"module", "toolchain", "types", "xir"},
     "app": FOUNDATION | {"api", "frontend", "lir", "module", "runtime", "toolchain", "types", "vm", "xir"},
 }
+# A checker reads the program tree and never what the parser produced.
+FORBIDDEN_HEADERS = {"xir": "src/frontend/parser/"}
 # The value layouts these files share with the compiler still live in xir.
 LAYER_EXCEPTIONS = {
     ("src/runtime/native/xnative_execution.c", "src/xir/xxir_panic.h"),
@@ -106,6 +108,8 @@ def check(root: Path) -> list[str]:
             continue
         for match in INCLUDE.finditer(text):
             target = resolve(path, match.group(1), files, by_name)
+            if target and target.startswith(FORBIDDEN_HEADERS.get(layer, "-")):
+                problems.append(f"{path}: {layer} must not include {target}")
             if target is None or layer_of(target) in (layer, *LAYERS[layer]):
                 continue
             edge = (path, target)

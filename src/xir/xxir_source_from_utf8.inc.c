@@ -12,9 +12,9 @@
 static bool source_from_utf8_argument(SourceContext *ctx, SourceNode *node,
     XrXirType slice, SourceValue *argument) {
     SourceExpectedType expected = {.present=true, .type=slice};
-    if (!node || source_form(ctx, node) != AST_SLICE_EXPR || source_slice_expr_form(ctx, node).start ||
+    if (!node || !source_is(node, XR_HIR_NODE_SLICE) || source_slice_expr_form(ctx, node).start ||
         source_slice_expr_form(ctx, node).end || !source_slice_expr_form(ctx, node).source ||
-        source_form(ctx, source_slice_expr_form(ctx, node).source) != AST_FORCE_UNWRAP)
+        !source_is(source_slice_expr_form(ctx, node).source, XR_HIR_NODE_OPTIONAL_FORCE))
         return source_plan_expression(ctx, node, expected, argument);
 
     SourceValue array, operands[3];

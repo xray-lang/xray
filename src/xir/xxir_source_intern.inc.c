@@ -276,7 +276,7 @@ static bool source_reference_promise(SourceContext *ctx, SourceNode *node,
         const XrXirTypeNode *actual = xr_xir_callable_signature(&ctx->types, *type);
         const XrXirFunctionIdentity *identity = &ctx->identities[function];
         if (function >= ctx->first_closure || identity->native_callable || identity->nominal_owner ||
-            !ctx->bodies[function].node || source_form(ctx, ctx->bodies[function].node) != AST_FUNCTION_DECL ||
+            !ctx->bodies[function].node || source_item(ctx, ctx->bodies[function].node) != XR_HIR_DEF_FUNCTION ||
             source_function_decl_form(ctx, ctx->bodies[function].node).is_extern)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "CFn requires a module-level noncapturing function declaration");
         if (!actual || actual->element != XR_XIR_NEVER || actual->result != context->result ||

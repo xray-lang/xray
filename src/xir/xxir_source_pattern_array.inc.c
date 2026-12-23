@@ -14,7 +14,7 @@ static bool source_pattern_array(SourceContext *ctx,SourceNode *node,XrXirType t
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Array pattern requires an exact Array type");
     if (array.count<0 || (array.count && !array.patterns) ||
         (!array.has_rest && (array.rest_name || array.rest_binding)) ||
-        (array.rest_name && (!array.rest_binding || source_form(ctx, array.rest_binding)!=AST_VARIABLE)))
+        (array.rest_name && (!array.rest_binding || !source_is_name(array.rest_binding))))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Array pattern children or tail binding are missing");
     bool bound_tail=array.rest_name && !source_text_same(ctx,node,array.rest_name,"_");
     out->array=true;out->array_prefix=(uint32_t)array.count;
@@ -28,7 +28,7 @@ static bool source_pattern_array(SourceContext *ctx,SourceNode *node,XrXirType t
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         SourceNode *syntax=array.patterns[i];
         if (!syntax) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Array pattern element is missing");
-        if (source_form(ctx, syntax)!=AST_PATTERN_WILDCARD && syntax->row.kind!=XR_HIR_NODE_NAME)
+        if (!source_is(syntax, XR_HIR_NODE_ANY) && syntax->row.kind!=XR_HIR_NODE_NAME)
             return source_fail(ctx,syntax,XR_XIR_BAD_TYPE,"Array element patterns require bindings or wildcards");
         SourceMatchPattern *child=source_alloc(ctx,1,sizeof(*child));
         if (!child || !source_match_pattern(ctx,syntax,element,child,depth+1)) return false;
@@ -51,7 +51,7 @@ static bool source_match_array_payload(SourceContext *ctx,SourceMatchPattern *pa
         SourceValue length,condition;
         if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_LEN,XR_XIR_I64,
                 {receiver.id},{0},0,{0}},&length) ||
-            !source_binary_apply(ctx,pattern->node,pattern->low==pattern->high?AST_BINARY_EQ:AST_BINARY_GE,
+            !source_binary_apply(ctx,pattern->node,pattern->low==pattern->high?XR_HIR_EQUAL:XR_HIR_GREATER_EQUAL,
                 length,prefix,&condition) || !source_match_test(ctx,condition,true,failures)) return false;
     }
     /* The length branch dominates every element read and tail construction. */

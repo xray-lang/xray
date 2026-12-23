@@ -55,7 +55,7 @@ static SourceRefOverlap source_ref_paths_from(SourceContext *ctx, const SourceRe
     SourceRefOverlap overlap = SOURCE_REF_CONTAINED;
     for (; a < first->count && b < second->count; ++a, ++b) {
         SourceNode *left = first->steps[a], *right = second->steps[b];
-        if (source_form(ctx, left) != AST_MEMBER_ACCESS || source_form(ctx, right) != AST_MEMBER_ACCESS) {
+        if (!source_is_member(ctx, left) || !source_is_member(ctx, right)) {
             overlap = SOURCE_REF_INDEXED;
             continue;
         }
@@ -67,7 +67,7 @@ static SourceRefOverlap source_ref_paths_from(SourceContext *ctx, const SourceRe
 /* A field step selects storage inside a class object when its receiver is a
  * class; an unknown receiver type is treated as one. */
 static bool source_ref_object_step(SourceContext *ctx, const SourceRefPath *path, uint32_t level) {
-    if (source_form(ctx, path->steps[level]) != AST_MEMBER_ACCESS) return false;
+    if (!source_is_member(ctx, path->steps[level])) return false;
     XrXirType receiver = path->receivers[level];
     return receiver == XR_XIR_UNIT || xr_xir_type_is_class(&ctx->types,receiver);
 }

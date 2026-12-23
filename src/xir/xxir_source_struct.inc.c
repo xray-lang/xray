@@ -23,11 +23,11 @@ typedef struct SourceNominalDeclaration {
 static bool source_nominal_declaration(SourceContext *ctx, SourceNode *node, SourceNominalDeclaration *output) {
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (!node || !output) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"nominal declaration is missing");
-    if (source_form(ctx, node) == AST_ENUM_DECL) {
+    if (source_item(ctx, node) == XR_HIR_DEF_ENUM) {
         SourceEnumDeclForm d = source_enum_decl_form(ctx, node);
         *output = (SourceNominalDeclaration){d.type_params,d.type_param_count,d.methods,
             d.method_count,d.interfaces,d.interface_count};
-    } else if (source_form(ctx, node) == AST_STRUCT_DECL || source_form(ctx, node) == AST_CLASS_DECL) {
+    } else if (source_item(ctx, node) == XR_HIR_DEF_STRUCT || source_item(ctx, node) == XR_HIR_DEF_CLASS) {
         SourceClassDeclForm d = source_class_decl_form(ctx, node);
         *output = (SourceNominalDeclaration){d.type_params,d.type_param_count,d.methods,
             d.method_count,d.interfaces,d.interface_count};
@@ -116,7 +116,7 @@ static bool source_nominal_apply(SourceContext *ctx, SourceName *symbol, SourceT
     ++ctx->depth;
     for (uint32_t i=0;i<count;++i) {
         if (ctx->diagnostic.status!=XR_XIR_OK) {--ctx->depth;return false;}
-        bool unit=task_result && !i && arguments[i] && source_type_ref_form(ctx, arguments[i]).kind==XR_TREF_NULL;
+        bool unit=task_result && !i && arguments[i] && source_type_kind(arguments[i]) == XR_HIR_SYNTAX_NULL;
         if (unit) types[i]=XR_XIR_UNIT;
         bool ok=unit || ((markers[i] & XR_XIR_CONSTRAINT_ERROR) ?
             source_error_type_ref(ctx,arguments[i],&types[i]) : source_type(ctx,arguments[i],&types[i]));
@@ -306,7 +306,7 @@ static bool source_struct_declare(SourceContext *ctx, SourceNode *node) {
     return true;
 }
 static bool source_sendable_marker(SourceContext *ctx,const SourceTypeRef *ref) {
-    return ref && source_type_ref_form(ctx, ref).kind==XR_TREF_NAMED && !source_type_ref_form(ctx, ref).nchildren && source_type_ref_form(ctx, ref).name &&
+    return ref && source_is_type_name(ref) && !source_type_ref_form(ctx, ref).nchildren && source_type_ref_form(ctx, ref).name &&
         source_text_same(ctx,NULL,source_type_ref_form(ctx, ref).name,"Sendable");
 }
 static bool source_class_declare(SourceContext *ctx, SourceNode *node) {
@@ -319,7 +319,7 @@ static bool source_class_declare(SourceContext *ctx, SourceNode *node) {
     uint32_t constructors=0;
     for (int i=0;i<decl.method_count;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (source_form(ctx, decl.methods[i]) == AST_METHOD_DECL && source_method_decl_form(ctx, decl.methods[i]).is_constructor) ++constructors;
+        if (source_is_method(ctx, decl.methods[i]) && source_method_decl_form(ctx, decl.methods[i]).is_constructor) ++constructors;
     }
     if (constructors>1) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a class has at most one constructor");
     if (!source_nominal_declare(ctx,node,decl.name,decl.type_params,
@@ -346,7 +346,7 @@ static bool source_struct_fields(SourceContext *ctx) {
     for(uint32_t m=0;m<(uint32_t)ctx->graph->spec_count;++m)
         for(SourceName *symbol=ctx->names[m];symbol;symbol=symbol->next) {
             if(symbol->kind!=SOURCE_NOMINAL || symbol->checked_library || !symbol->node ||
-                (source_form(ctx, symbol->node)!=AST_STRUCT_DECL && source_form(ctx, symbol->node)!=AST_CLASS_DECL))continue;
+                (source_item(ctx, symbol->node) != XR_HIR_DEF_STRUCT && source_item(ctx, symbol->node) != XR_HIR_DEF_CLASS))continue;
             if(!source_nominal_fields(ctx,symbol,state,stack,count))return false;
         }
     return true;
@@ -369,7 +369,7 @@ static bool source_struct_default_functions(SourceContext *ctx, uint32_t *next) 
         for (SourceName *symbol = ctx->names[m]; symbol; symbol = symbol->next) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             if (symbol->kind != SOURCE_NOMINAL || symbol->checked_library ||
-                xir_native_opaque_storage(ctx->nominals.declarations[symbol->index].native.native_id) || !symbol->node || (source_form(ctx, symbol->node) != AST_STRUCT_DECL && source_form(ctx, symbol->node) != AST_CLASS_DECL)) continue;
+                xir_native_opaque_storage(ctx->nominals.declarations[symbol->index].native.native_id) || !symbol->node || (source_item(ctx, symbol->node) != XR_HIR_DEF_STRUCT && source_item(ctx, symbol->node) != XR_HIR_DEF_CLASS)) continue;
             SourceClassDeclForm decl = source_class_decl_form(ctx, symbol->node);
             const XrXirNominalDeclaration *nominal = &ctx->nominals.declarations[symbol->index];
             uint32_t prefix=nominal->parent?ctx->nominals.declarations[nominal->parent-1].field_count:0;
@@ -431,10 +431,10 @@ static bool source_struct_field(SourceContext *ctx,SourceNode *node,XrXirType ty
 static bool source_struct_construct(SourceContext *ctx,SourceNode *node,SourceNode *path,
     const char *const *names,SourceNode **values,int field_count,SourceTypeRef **type_args,int type_arg_count,SourceValue *value) {
     SourceName *symbol=NULL,*binding=NULL;
-    if(path&&source_form(ctx, path)==AST_VARIABLE) {
+    if(path&&source_is_name(path)) {
         binding=visible_name(ctx,source_variable_form(ctx, path).name);symbol=source_nominal_name(ctx,source_variable_form(ctx, path).name);
-    } else if(path&&source_form(ctx, path)==AST_MEMBER_ACCESS&&source_member_access_form(ctx, path).object&&
-              source_form(ctx, source_member_access_form(ctx, path).object)==AST_VARIABLE) {
+    } else if(path&&source_is_member(ctx, path)&&source_member_access_form(ctx, path).object&&
+              source_is_name(source_member_access_form(ctx, path).object)) {
         const char *space=source_variable_form(ctx, source_member_access_form(ctx, path).object).name;
         binding=visible_name(ctx,space);
         if(binding&&binding->kind==SOURCE_MODULE)symbol=imported_declaration(ctx,binding,source_member_access_form(ctx, path).name);
@@ -476,7 +476,7 @@ static bool source_struct_construct(SourceContext *ctx,SourceNode *node,SourceNo
         source_hir_nominal_emit(ctx,node,&action,value);
 }
 static bool source_struct_literal(SourceContext *ctx, SourceNode *node, SourceValue *value) {
-    if (source_form(ctx, node) == AST_STRUCT_LITERAL) {
+    if (source_is(node, XR_HIR_NODE_AGGREGATE)) {
         SourceStructLiteralForm literal = source_struct_literal_form(ctx, node);
         return source_struct_construct(ctx, node, literal.type_path, literal.field_names,
             literal.field_values, literal.field_count, literal.type_args, literal.type_arg_count, value);

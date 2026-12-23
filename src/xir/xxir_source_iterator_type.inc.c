@@ -55,7 +55,7 @@ static bool source_native_iterator_type(SourceContext *ctx, SourceTypeRef *ref, 
     if (ctx->depth >= 128) return source_fail(ctx, NULL, XR_XIR_BUDGET, "source type depth exhausted");
     ++ctx->depth; XrXirType element,error=XR_XIR_NEVER;
     bool ok = true;
-    if (source_type_ref_form(ctx, ref).children[0] && source_type_ref_form(ctx, source_type_ref_form(ctx, ref).children[0]).kind == XR_TREF_NULL) element = XR_XIR_UNIT;
+    if (source_type_ref_form(ctx, ref).children[0] && source_type_kind(source_type_ref_form(ctx, ref).children[0]) == XR_HIR_SYNTAX_NULL) element = XR_XIR_UNIT;
     else ok = source_type(ctx, source_type_ref_form(ctx, ref).children[0], &element);
     if (ok && source_type_ref_form(ctx, ref).nchildren==2) ok=source_error_type_ref(ctx,source_type_ref_form(ctx, ref).children[1],&error);
     --ctx->depth;

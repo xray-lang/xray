@@ -17,10 +17,9 @@ static bool source_copy_result_type(SourceContext *ctx,XrXirType input,XrXirType
 }
 static bool source_copy_position(SourceContext *ctx,SourceNode *node) {
     for(uint32_t depth=0;node && depth<128;++depth) {
-        if(source_form(ctx, node)==AST_VARIABLE || source_form(ctx, node)==AST_THIS_EXPR)return true;
-        if(source_form(ctx, node)==AST_GROUPING)node=source_grouping_form(ctx, node);
-        else if(source_form(ctx, node)==AST_MEMBER_ACCESS)node=source_member_access_form(ctx, node).object;
-        else if(source_form(ctx, node)==AST_INDEX_GET)node=source_index_get_form(ctx, node).array;
+        if(source_is_name(node) || source_is(node, XR_HIR_NODE_THIS))return true;
+        if(source_is_member(ctx, node))node=source_member_access_form(ctx, node).object;
+        else if(source_is_index(ctx, node))node=source_index_get_form(ctx, node).array;
         else return source_fail(ctx,node,XR_XIR_BAD_TYPE,"copy requires a named value position");
     }
     return source_fail(ctx,node,XR_XIR_BAD_TYPE,"copy position is missing or too deep");
@@ -45,11 +44,7 @@ static bool source_copy_range_type(SourceContext *ctx,SourceNode *node,XrXirType
 }
 static bool source_copy_range(SourceContext *ctx,SourceNode *node,SourceNode *slice,SourceValue *value) {
     SourceNode *root=source_slice_expr_form(ctx, slice).source;
-    while (root && source_form(ctx, root)==AST_GROUPING) {
-        if (!source_request_poll(ctx,node)) return false;
-        root=source_grouping_form(ctx, root);
-    }
-    if (!root || source_form(ctx, root)!=AST_VARIABLE)
+    if (!root || !source_is_name(root))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"copy range requires a stable named Array position");
     SourceName *binding=visible_name(ctx,source_variable_form(ctx, root).name);
     if (!binding || (binding->kind!=SOURCE_LOCAL && binding->kind!=SOURCE_SLOT))
@@ -84,13 +79,8 @@ static bool source_copy_range(SourceContext *ctx,SourceNode *node,SourceNode *sl
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_VIEW_END,XR_XIR_UNIT,{view.id},{0},0,{0}},NULL);
 }
 static bool source_copy(SourceContext *ctx,SourceNode *node,SourceExpectedType expected,SourceValue *value) {
-    SourceNode *range=source_unary_form(ctx, node).operand;
-    for (uint32_t depth=0;range && source_form(ctx, range)==AST_GROUPING && depth<128;++depth) {
-        if (!source_request_poll(ctx,range))return false;
-        range=source_grouping_form(ctx, range);
-    }
-    if (range && source_form(ctx, range)==AST_SLICE_EXPR)return source_copy_range(ctx,node,range,value);
-    SourceNode *position=source_unary_form(ctx, node).operand;SourceValue input;
+    SourceNode *position=source_only(ctx, node);SourceValue input;
+    if (position && source_is(position, XR_HIR_NODE_SLICE))return source_copy_range(ctx,node,position,value);
     SourceExpectedType declared;
     XrXirType result=XR_XIR_UNIT;
     if (!source_copy_position(ctx,position) || !source_ground_type(ctx,position,0,&declared) ||

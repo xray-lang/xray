@@ -68,28 +68,27 @@ static bool source_array_member_reference(SourceContext *ctx, SourceNode *node,
 }
 #include "xxir_source_native_calls.inc.c"
 static bool source_array_static_receiver(SourceContext *ctx, SourceNode *node) {
-    return node && source_form(ctx, node) == AST_NEW_EXPR && source_new_expr_form(ctx, node).is_type_namespace &&
+    return node && source_is_construction(ctx, node) && source_new_expr_form(ctx, node).is_type_namespace &&
         source_new_expr_form(ctx, node).class_name && source_text_same(ctx, NULL, source_new_expr_form(ctx, node).class_name, "Array") &&
         !source_native_type_shadowed(ctx, "Array");
 }
 static bool source_array_contextual_receiver(SourceContext *ctx, SourceNode *node, SourceExpectedType expected) {
-    if (!expected.present || expected.infer_result || !node || source_form(ctx, node) != AST_VARIABLE ||
+    if (!expected.present || expected.infer_result || !node || !source_is_name(node) ||
         !xr_xir_type_is_array(&ctx->types, expected.type) || !source_text_same(ctx,node,source_variable_form(ctx, node).name,"Array"))
         return false;
     /* A binding inferred from its initializer has a fixed type at reassignment.
      * Inferred hints from other collection elements cannot select the owner. */
     if (expected.inferred) {
         const SourceExpressionPlan *site = ctx->active_expression;
-        while (site && site->parent && source_form(ctx, site->parent->syntax) == AST_GROUPING) site = site->parent;
         const SourceExpressionPlan *assignment = site ? site->parent : NULL;
-        if (!assignment || source_form(ctx, assignment->syntax) != AST_ASSIGNMENT || assignment->left != site ||
+        if (!assignment || !source_is_name_assignment(ctx, assignment->syntax) || assignment->left != site ||
             !assignment->binding || assignment->binding->type != expected.type) return false;
     }
     return !source_native_type_shadowed(ctx, "Array");
 }
 static bool source_array_static_type(SourceContext *ctx, SourceNode *node, XrXirType context, XrXirType *type) {
     XrXirType element = XR_XIR_UNIT;
-    if (source_form(ctx, node) == AST_VARIABLE) {
+    if (source_is_name(node)) {
         element = xr_xir_array_element(&ctx->types, context);
     } else {
         SourceNewExprForm space = source_new_expr_form(ctx, node);
@@ -118,7 +117,7 @@ static bool source_array_static_call(SourceContext *ctx, SourceNode *node, XrXir
         source_array_call_signature(ctx,node,&(SourceNativeCallShape){type,&capacity.type,1},value->type);
 }
 static SourceName *source_array_root(SourceContext *ctx, SourceNode *node) {
-    if (!node || source_form(ctx, node) != AST_VARIABLE) return NULL;
+    if (!node || !source_is_name(node)) return NULL;
     SourceName *root = visible_name(ctx, source_variable_form(ctx, node).name);
     return root && (root->kind == SOURCE_LOCAL || root->kind == SOURCE_SLOT) &&
         xr_xir_type_is_array(&ctx->types, root->type) ? root : NULL;
@@ -142,10 +141,10 @@ static bool source_array_read_place(SourceContext *ctx, SourceNode *node, Source
 }
 static bool source_array_plain_index(SourceContext *ctx, SourceNode *index) {
     if (!index) return false;
-    if (source_form(ctx, index) == AST_LITERAL_INT) return true;
-    if (source_form(ctx, index) == AST_UNARY_NEG && source_unary_form(ctx, index).operand &&
-        source_form(ctx, source_unary_form(ctx, index).operand) == AST_LITERAL_INT) return true;
-    if (source_form(ctx, index) != AST_VARIABLE) return false;
+    if (source_is(index, XR_HIR_NODE_INT)) return true;
+    if (source_operator(index) == XR_HIR_NEGATE && source_only(ctx, index) &&
+        source_is(source_only(ctx, index), XR_HIR_NODE_INT)) return true;
+    if (!source_is_name(index)) return false;
     SourceName *name = visible_name(ctx, source_variable_form(ctx, index).name);
     /* A module slot can still be uninitialized in a call made by its initializer. */
     return name && name->kind == SOURCE_LOCAL && name->type == XR_XIR_I64;
@@ -168,13 +167,12 @@ static bool source_array_class_context(SourceContext *ctx,SourceArrayLiteralForm
     for(int i=0;i<literal->count;++i) {
         SourceNode *node=literal->elements[i];
         if(!source_request_poll(ctx,node))return false;
-        while(node && source_form(ctx, node)==AST_GROUPING)node=source_grouping_form(ctx, node);
         SourceExpectedType type={0};
         if(!source_ground_type(ctx,node,0,&type))return false;
-        if(!type.present && node && source_form(ctx, node)==AST_CALL_EXPR) {
+        if(!type.present && node && source_is_call(ctx, node)) {
             SourceNode *callee=source_call_expr_form(ctx, node).callee;SourceName *symbol=NULL;
-            if(callee && source_form(ctx, callee)==AST_VARIABLE)symbol=visible_name(ctx,source_variable_form(ctx, callee).name);
-            else if(callee && source_form(ctx, callee)==AST_MEMBER_ACCESS && source_form(ctx, source_member_access_form(ctx, callee).object)==AST_VARIABLE) {
+            if(callee && source_is_name(callee))symbol=visible_name(ctx,source_variable_form(ctx, callee).name);
+            else if(callee && source_is_member(ctx, callee) && source_is_name(source_member_access_form(ctx, callee).object)) {
                 SourceName *module=visible_name(ctx,source_variable_form(ctx, source_member_access_form(ctx, callee).object).name);
                 if(module && module->kind==SOURCE_MODULE)symbol=imported_declaration(ctx,module,source_member_access_form(ctx, callee).name);
             }
@@ -256,7 +254,7 @@ static bool source_array_literal(SourceContext *ctx, SourceNode *node, SourceExp
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array literal cannot satisfy a non-Array context");
     for (int i = 0; i < literal.count; ++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (literal.elements[i] && source_form(ctx, literal.elements[i]) == AST_SPREAD_EXPR)
+        if (literal.elements[i] && source_is(literal.elements[i], XR_HIR_NODE_SPREAD))
             return source_array_spread_literal(ctx,node,expected,value);
     }
     SourceExpectedType element = {expected.present,XR_XIR_UNIT, false, expected.inferred};
@@ -323,7 +321,7 @@ static bool source_array_construct(SourceContext *ctx, SourceNode *node, SourceV
     XrXirType element, array;
     if (!source_type(ctx, call.type_args[0], &element) || !source_array_element_type(ctx, element, &array) ||
         !source_native_array_declaration(ctx)) return false;
-    if (call.arg_count == 1 && source_form(ctx, call.arguments[0]) == AST_ARRAY_LITERAL) {
+    if (call.arg_count == 1 && source_is_array(call.arguments[0])) {
         if (!source_array_literal(ctx, call.arguments[0], (SourceExpectedType){true, array, false, false}, value)) return false;
         if (value->type != array) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array literal does not match the constructed element type");
         return true;
@@ -429,7 +427,7 @@ static bool source_array_call(SourceContext *ctx, SourceNode *node, const Source
         if (setting) {
             if (!source_array_receiver(ctx,access.object,NULL,true,&args[0])) return false;
         } else if (evaluated) args[0]=*evaluated;
-        else if (call.arg_count==1 && call.arguments[0] && source_form(ctx, call.arguments[0])!=AST_SPREAD_EXPR) {
+        else if (call.arg_count==1 && call.arguments[0] && !source_is(call.arguments[0], XR_HIR_NODE_SPREAD)) {
             if (!source_array_receiver(ctx,access.object,call.arguments[0],false,&args[0])) return false;
         } else if (!expression(ctx,access.object,&args[0])) return false;
         XrXirTypedPlaceAction shape;
@@ -479,13 +477,8 @@ static bool source_length(SourceContext *ctx, SourceNode *node,
         (call.arg_accesses && call.arg_accesses[0] != XR_CALL_ARG_PLAIN))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "len requires one ordinary value operand");
     SourceValue array;
-    SourceNode *operand = call.arguments[0];
-    while (operand && source_form(ctx, operand) == AST_GROUPING) {
-        if (!source_request_poll(ctx, operand)) return false;
-        operand = source_grouping_form(ctx, operand);
-    }
     const SourceNode *previous = ctx->byte_length_operand;
-    ctx->byte_length_operand = operand;
+    ctx->byte_length_operand = call.arguments[0];
     bool received = source_array_receiver(ctx, call.arguments[0], NULL, false, &array);
     ctx->byte_length_operand = previous;
     if (!received) return false;

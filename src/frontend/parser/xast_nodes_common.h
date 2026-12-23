@@ -28,6 +28,7 @@
 #include "xerror_syntax.h"
 #include "../lexer/xlex.h"
 #include "../../shared/xr_derive_flags.h"
+#include "../../shared/xr_source_words.h"
 
 typedef struct AstNode AstNode;
 typedef struct XrType XrType;
@@ -36,12 +37,6 @@ struct XrArena;
 
 /* ========== Leaf / shared primitives ========== */
 
-/* Exact source position of one identifier token. The identifier spelling
- * supplies the length, so a separate end position would duplicate data. */
-typedef struct XrNameSpan {
-    int line;
-    int column;
-} XrNameSpan;
 typedef struct XrExpressionSpan { XrNameSpan start,end; } XrExpressionSpan;
 
 /* Labels are syntax owned by the AST arena, in written argument order.

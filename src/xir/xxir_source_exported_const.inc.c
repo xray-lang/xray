@@ -12,7 +12,7 @@
  *   Common verification and Instance receiving independently prove permission.
  */
 static bool source_exported_const_syntax(SourceContext *ctx,SourceNode *node) {
-    return !ctx->interactive && node && source_form(ctx, node)==AST_CONST_DECL && source_is_exported(ctx, node) && source_var_decl_form(ctx, node).is_const;
+    return !ctx->interactive && node && source_is_constant(ctx, node) && source_is_exported(ctx, node) && source_var_decl_form(ctx, node).is_const;
 }
 static bool source_exported_const(SourceContext *ctx,const SourceName *name) {
     if (!name || (name->kind!=SOURCE_SLOT && name->kind!=SOURCE_UNIT_SLOT) || name->mutable || name->index>=ctx->slot_count)

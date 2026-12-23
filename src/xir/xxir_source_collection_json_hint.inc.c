@@ -2,7 +2,6 @@
  * A JSON repair is offered only for an available namespace and real coercions. */
 static SourceNode *source_collection_binding_site(SourceContext *ctx,SourceNode *node) {
     SourceNode *binding=ctx->binding_site,*initializer=binding?source_var_decl_form(ctx, binding).initializer:NULL;
-    while(initializer && source_form(ctx, initializer)==AST_GROUPING)initializer=source_grouping_form(ctx, initializer);
     return binding && initializer==node?binding:node;
 }
 static bool source_collection_json_hint(SourceContext *ctx,SourceNode *node,

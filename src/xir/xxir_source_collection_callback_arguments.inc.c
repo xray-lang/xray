@@ -11,13 +11,9 @@
 static bool source_native_callback_context(SourceContext *ctx,SourceNode *node,
     SourceExpressionPlan *argument,const XrXirTypedNativeCallbackShape *shape,SourceExpectedType *output) {
     *output=(SourceExpectedType){0};
-    SourceExpressionPlan *original=source_call_argument_value_plan(ctx, argument);
+    SourceExpressionPlan *original=source_call_argument_value_plan(argument);
     SourceNode *literal=original->syntax;
-    while (literal && source_form(ctx, literal)==AST_GROUPING) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        literal=source_grouping_form(ctx, literal);
-    }
-    if (!literal || source_form(ctx, literal)!=AST_FUNCTION_EXPR) return true;
+    if (!literal || !source_is(literal, XR_HIR_NODE_CLOSURE)) return true;
     uint32_t count=(uint32_t)source_function_decl_form(ctx, literal).param_count;
     if (count<shape->minimum || count>shape->maximum)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"collection callback takes a different number of parameters");
@@ -60,7 +56,7 @@ static bool source_collection_callback_arguments(SourceContext *ctx,SourceNode *
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Array method requires its declared arguments");
     if (recipe==SOURCE_ARRAY_REDUCE) {
         uint32_t initial_argument=plan.named_arguments?plan.binding.formal_arguments[1]:1;
-        SourceExpressionPlan *argument=source_call_argument_value_plan(ctx, syntax.expanded->entries[initial_argument].plan.value);
+        SourceExpressionPlan *argument=source_call_argument_value_plan(syntax.expanded->entries[initial_argument].plan.value);
         if (!source_plan_binary_prepare(ctx,argument,(SourceExpectedType){0},true) ||
             !source_plan_numeric_prepare(ctx,argument,(SourceExpectedType){0},true)) return false;
         if (!argument->type_ready)

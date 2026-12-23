@@ -8,7 +8,7 @@
  */
 static bool source_throw(SourceContext *ctx,SourceNode *node) {
     SourceValue value={0};
-    if (!expression(ctx,source_throw_stmt_form(ctx, node).expression,&value)) return false;
+    if (!expression(ctx,source_only(ctx, node),&value)) return false;
     XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
     XrXirProofContext context={&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
     XrXirStatus status=xr_xir_compile_type_markers_prove(&ctx->compile,&context,value.type,XR_XIR_CONSTRAINT_ERROR);

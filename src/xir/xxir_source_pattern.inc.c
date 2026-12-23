@@ -66,7 +66,7 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
     if (!node || !((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (depth>=128) return source_fail(ctx,node,XR_XIR_BUDGET,"pattern depth exhausted");
     out->node=node; out->type=type;
-    if (source_form(ctx, node)==AST_PATTERN_RANGE) {
+    if (source_is(node, XR_HIR_NODE_INTERVAL)) {
         SourcePatternRangeForm range = source_pattern_range_form(ctx, node);
         if (!xr_xir_type_is_integer(type)) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"range pattern requires integer fields");
         if (!source_pattern_integer_key(ctx,range.start,type,&out->low) ||
@@ -82,13 +82,13 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
         if (node->row.kind==XR_HIR_NODE_NAME) out->binding=node;
         return true;
     }
-    if (source_form(ctx, node)==AST_PATTERN_ARRAY) return source_pattern_array(ctx,node,type,out,depth);
-    if (source_form(ctx, node)==AST_PATTERN_TUPLE)
+    if (source_is(node, XR_HIR_NODE_ARRAY_SHAPE)) return source_pattern_array(ctx,node,type,out,depth);
+    if (source_is(node, XR_HIR_NODE_TUPLE_SHAPE))
         return source_pattern_product(ctx,node,type,out,depth);
     /* `is T` over a synthesized enum is one variant test. The canonical member
      * ordinal is the variant ordinal, so coverage sees the same constructor
      * space as a named enum. */
-    if (source_form(ctx, node)==AST_PATTERN_TYPE) {
+    if (source_is(node, XR_HIR_NODE_TYPE_SHAPE)) {
         if (!xr_xir_data_union_shape(&ctx->types,type))
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"type pattern requires a data-union scrutinee");
         XrXirType target=XR_XIR_UNIT;
@@ -112,24 +112,24 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
         return true;
     }
     SourceNode *path=NULL; SourcePatternAdtForm shape={0}, *payload=NULL;
-    if (source_form(ctx, node)==AST_PATTERN_ADT) {shape=source_pattern_adt_form(ctx, node);payload=&shape;path=payload->variant;}
-    else if (source_form(ctx, node)==AST_PATTERN_LITERAL) path=source_pattern_literal_form(ctx, node).value;
-    if (path && (source_form(ctx, path)==AST_LITERAL_TRUE || source_form(ctx, path)==AST_LITERAL_FALSE)) {
+    if (source_is_variant_pattern(node)) {shape=source_pattern_adt_form(ctx, node);payload=&shape;path=payload->variant;}
+    else if (source_is_value_pattern(node)) path=source_only(ctx, node);
+    if (path && (source_is(path, XR_HIR_NODE_BOOL))) {
         if (type!=XR_XIR_BOOL) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"bool pattern requires bool");
-        out->boolean=true; out->truth=source_form(ctx, path)==AST_LITERAL_TRUE;
+        out->boolean=true; out->truth=path->row.data;
         return source_query_expression(ctx,path,type);
     }
     SourceNode *atom=path;
-    if (atom && source_form(ctx, atom)==AST_UNARY_NEG) atom=source_unary_form(ctx, atom).operand;
-    if (atom && (source_form(ctx, atom)==AST_LITERAL_INT || source_form(ctx, atom)==AST_LITERAL_FLOAT ||
-        (atom==path && (source_form(ctx, atom)==AST_LITERAL_STRING || source_form(ctx, atom)==AST_LITERAL_RUNE)))) {
-        bool admitted=source_form(ctx, atom)==AST_LITERAL_INT?(xr_xir_type_is_integer(type) || xr_xir_float_bits(type)):
-            source_form(ctx, atom)==AST_LITERAL_FLOAT?xr_xir_float_bits(type)!=0:
-            source_form(ctx, atom)==AST_LITERAL_RUNE?type==XR_XIR_RUNE:type==XR_XIR_STRING;
+    if (atom && source_operator(atom) == XR_HIR_NEGATE) atom=source_only(ctx, atom);
+    if (atom && (source_is(atom, XR_HIR_NODE_INT) || source_is(atom, XR_HIR_NODE_FLOAT) ||
+        (atom==path && (source_is(atom, XR_HIR_NODE_STRING) || source_is(atom, XR_HIR_NODE_RUNE))))) {
+        bool admitted=source_is(atom, XR_HIR_NODE_INT)?(xr_xir_type_is_integer(type) || xr_xir_float_bits(type)):
+            source_is(atom, XR_HIR_NODE_FLOAT)?xr_xir_float_bits(type)!=0:
+            source_is(atom, XR_HIR_NODE_RUNE)?type==XR_XIR_RUNE:type==XR_XIR_STRING;
         if (!admitted) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"literal pattern type differs from its field");
         out->literal=path;
         uint64_t bits=0;
-        if (source_form(ctx, atom)==AST_LITERAL_INT) {
+        if (source_is(atom, XR_HIR_NODE_INT)) {
             SourceInteger integer;
             if (!source_direct_integer(ctx,path,&integer) || !integer.present) return false;
             SourceNumericRequest request={&integer,NULL,{true,type,false,false},true};XrXirTypedLiteral checked={0};
@@ -140,7 +140,7 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
                 out->interval=true;
                 out->low=(bits&source_pattern_integer_max(type))^source_pattern_integer_bias(type); out->high=out->low;
             }
-        } else if (source_form(ctx, atom)==AST_LITERAL_FLOAT) {
+        } else if (source_is(atom, XR_HIR_NODE_FLOAT)) {
             SourceDecimal decimal;
             if (!source_direct_decimal(ctx,path,&decimal) || !decimal.node) return false;
             SourceNumericRequest request={NULL,&decimal,{true,type,false,false},true};XrXirTypedLiteral checked={0};
@@ -151,7 +151,7 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
         if (!source_copy_bytes(ctx, path, &out->literal_payload, &bits, sizeof(bits))) return false;
         return source_query_expression(ctx,path,type);
     }
-    if (!xr_xir_type_is_enum(&ctx->types,type) || !path || source_form(ctx, path)!=AST_MEMBER_ACCESS)
+    if (!xr_xir_type_is_enum(&ctx->types,type) || !path || !source_is_member(ctx, path))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"pattern family is not admitted");
     SourceTypeArguments arguments={0}; SourceName *owner=NULL,*binding=NULL;
     if (!source_nominal_path(ctx,source_member_access_form(ctx, path).object,&arguments,&binding,&owner)) return false;

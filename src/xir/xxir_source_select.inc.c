@@ -27,10 +27,10 @@ static bool source_select_prepare(SourceContext *ctx,SourceNode *node,SourceSele
     for(uint32_t a=0;a<plan->count;++a) {
         if(!(a%64u)&&!source_request_poll(ctx,node))return false;
         SourceNode *arm_node=syntax.cases[a];
-        if(!arm_node||source_form(ctx, arm_node)!=AST_SELECT_CASE)
+        if(!arm_node||!source_is(arm_node, XR_HIR_NODE_SELECT_ARM))
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"select arm has no syntax owner");
         SourceSelectCaseForm arm = source_select_case_form(ctx, arm_node);
-        if(!arm.body||source_form(ctx, arm.body)!=AST_BLOCK)
+        if(!arm.body||!source_is_block(arm.body))
             return source_fail(ctx,arm_node,XR_XIR_BAD_STRUCTURE,"select arm requires a real block");
         if(arm.kind == XR_SELECT_DEFAULT || arm.kind == XR_SELECT_TIMEOUT) {
             if(plan->mode||arm.channel||arm.var_name||((arm.value != NULL) != (arm.kind == XR_SELECT_TIMEOUT)))
@@ -147,7 +147,7 @@ static bool source_select(SourceContext *ctx,SourceNode *node) {
             SourceValue ordinal,condition;
             if(!source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,
                 .immediate=plan.arms[a].tag},&ordinal)||
-                !source_binary_apply(ctx,node,AST_BINARY_EQ,tag,ordinal,&condition))return false;
+                !source_binary_apply(ctx,node,XR_HIR_EQUAL,tag,ordinal,&condition))return false;
             branch=body->count;
             if(!source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_BRANCH,.type=XR_XIR_UNIT,
                 .args={condition.id},.targets={body->block_count,0}},NULL)||!begin_block(ctx))return false;

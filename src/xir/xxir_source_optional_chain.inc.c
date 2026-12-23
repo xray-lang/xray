@@ -25,7 +25,7 @@ static bool source_optional_chain(SourceContext *ctx,SourceNode *node,SourceValu
     if(node->row.kind!=XR_HIR_NODE_OPTIONAL_SCOPE)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"optional index and call chains are not implemented");
     uint32_t count=0;SourceNode *root=node;
-    while(root && source_form(ctx, root)==AST_OPTIONAL_CHAIN) {
+    while(root && source_is_optional_link(ctx, root)) {
         if(!(count%64) && !source_request_poll(ctx,root))return false;
         if(++count>=128)return source_fail(ctx,node,XR_XIR_BUDGET,"optional chain depth exhausted");
         if(source_optional_chain_form(ctx, root).chain_type!=0 || !source_optional_chain_form(ctx, root).name || source_optional_chain_form(ctx, root).index)

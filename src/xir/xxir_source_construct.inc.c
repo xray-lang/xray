@@ -60,8 +60,8 @@ static bool source_slot_facts_prepare(SourceContext *ctx,XrXirSlotFacts *output)
                 continue;
             }
             if (ctx->slots[slot].module!=m || name->checked_library || !name->node || (!name->hidden &&
-                source_form(ctx, name->node)!=AST_VAR_DECL && source_form(ctx, name->node)!=AST_CONST_DECL &&
-                source_form(ctx, name->node)!=AST_DESTRUCTURE_DECL))
+                !source_is(name->node, XR_HIR_NODE_BIND) &&
+                !source_is_destructure_binding(name->node)))
                 return source_fail(ctx,name->node,XR_XIR_BAD_STRUCTURE,"source slot has no declaration facts");
             uint32_t exported=!name->hidden && source_is_exported(ctx, name->node);
             size_t length=source_text_size(ctx,name->name);
@@ -184,7 +184,7 @@ static bool source_item_reserve(SourceContext *ctx,SourceNode *node,XrHirItemSpe
     return source_item_resource(ctx,node,xr_hir_items_reserve(ctx->items,&spec,out?out:&ignored));
 }
 static bool source_parameter_items(SourceContext *ctx,uint32_t module,SourceNode *node,uint32_t parent) {
-    bool method=source_form(ctx, node)==AST_METHOD_DECL,requirement=source_form(ctx, node)==AST_INTERFACE_METHOD;
+    bool method=source_is_method(ctx, node),requirement=source_is_interface_method(ctx, node);
     int count=method?source_method_decl_form(ctx, node).param_count:
         requirement?source_interface_method_form(ctx, node).param_count:source_function_decl_form(ctx, node).param_count;
     SourceParameter **parameters=method?source_method_decl_form(ctx, node).params:
@@ -206,7 +206,7 @@ static bool source_nominal_parameter_items(SourceContext *ctx,uint32_t module,So
     for(int m=0;m<declaration.method_count;++m) {
         SourceNode *method=declaration.methods[m];
         if(!source_request_poll(ctx,method))return false;
-        if(!method||source_form(ctx, method)!=AST_METHOD_DECL)
+        if(!method||!source_is_method(ctx, method))
             return source_fail(ctx,method,XR_XIR_BAD_STRUCTURE,"nominal method declaration is malformed");
         const char *name=source_method_decl_form(ctx, method).is_constructor?"init":source_method_decl_form(ctx, method).name;
         if(!name||!*name)return source_fail(ctx,method,XR_XIR_BAD_STRUCTURE,"method name is missing");
@@ -224,7 +224,7 @@ static bool source_interface_parameter_items(SourceContext *ctx,uint32_t module,
     for(int m=0;m<declaration.method_count;++m) {
         SourceNode *method=declaration.methods[m];
         if(!source_request_poll(ctx,method))return false;
-        if(!method||source_form(ctx, method)!=AST_INTERFACE_METHOD)
+        if(!method||!source_is_interface_method(ctx, method))
             return source_fail(ctx,method,XR_XIR_BAD_STRUCTURE,"interface method declaration is malformed");
         const char *name=source_interface_method_form(ctx, method).name;
         if(!name||!*name)return source_fail(ctx,method,XR_XIR_BAD_STRUCTURE,"interface method name is missing");
@@ -246,16 +246,16 @@ static bool source_closure_parameter_items(SourceNode *node,void *pointer) {
     if(walk->depth==128)
         return source_fail(ctx,node,XR_XIR_BUDGET,"parameter scope depth exhausted");
     uint32_t parent=walk->parent;
-    bool closure=source_form(walk->ctx, node)==AST_FUNCTION_EXPR||(source_form(walk->ctx, node)==AST_FUNCTION_DECL&&walk->depth);
+    bool closure=source_is(node, XR_HIR_NODE_CLOSURE)||(source_item(walk->ctx, node) == XR_HIR_DEF_FUNCTION&&walk->depth);
     if(closure) {
         uint32_t item=0;
         /* Scope markers are keyed by AST identity and never enter a name namespace. */
         XrHirItemSpec spec={"$closure",walk->module,parent,source_origin(walk->ctx, node),source_span(walk->ctx, node).line,source_span(walk->ctx, node).column,
-            source_form(walk->ctx, node)==AST_FUNCTION_DECL?XR_HIR_ITEM_NAMED_FUNCTION_SCOPE:XR_HIR_ITEM_PARAMETER_SCOPE};
+            source_item(walk->ctx, node) == XR_HIR_DEF_FUNCTION?XR_HIR_ITEM_NAMED_FUNCTION_SCOPE:XR_HIR_ITEM_PARAMETER_SCOPE};
         if(!source_item_reserve(ctx,node,spec,&item)||
             !source_parameter_items(ctx,walk->module,node,item+1))return false;
         walk->parent=item+1;
-    } else if(source_form(walk->ctx, node)==AST_METHOD_DECL) {
+    } else if(source_is_method(walk->ctx, node)) {
         uint32_t item=0;
         if(!xr_hir_items_find_scope(ctx->items,walk->module,source_origin(walk->ctx, node),&item))
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"method parameter scope was not reserved");
@@ -306,30 +306,23 @@ static bool source_items_prepare(SourceContext *ctx) {
         const uint8_t zero[32]={0};const uint8_t *revision=memcmp(spec->source_content_fingerprint.bytes,zero,32)?spec->source_content_fingerprint.bytes:NULL;
         if(!source_item_resource(ctx,NULL,xr_hir_items_source(ctx->items,m,spec->source_path,
             spec->source_text,spec->source_length,revision)))return false;
-        SourceNode *ast=source_module_root(ctx, m);if(!ast||source_form(ctx, ast)!=AST_PROGRAM)continue;
+        SourceNode *ast=source_module_root(ctx, m);if(!ast||!source_is(ast, XR_HIR_NODE_MODULE))continue;
         for(int i=0;i<source_program_form(ctx, ast).count;++i) {
             SourceNode *node=source_program_form(ctx, ast).statements[i];const char *name=NULL;uint32_t parent=0;
             if(!source_request_poll(ctx,node))return false;
-            switch(source_form(ctx, node)) {
-            case AST_FUNCTION_DECL:name=source_function_decl_form(ctx, node).name;break;
-            case AST_VAR_DECL:case AST_CONST_DECL:name=source_var_decl_form(ctx, node).name;break;
-            case AST_STRUCT_DECL:name=source_class_decl_form(ctx, node).name;break;
-            case AST_CLASS_DECL:name=source_class_decl_form(ctx, node).name;break;
-            case AST_ENUM_DECL:name=source_enum_decl_form(ctx, node).name;break;
-            case AST_INTERFACE_DECL:name=source_interface_decl_form(ctx, node).name;break;
-            default:break;
-            }
+            if(source_item(ctx, node)!=XR_HIR_DEF_ALIAS&&source_item(ctx, node)!=XR_HIR_DEF_UNION)
+                name=source_declared_name(ctx,node);
             if(name&&*name) {
                 uint32_t item=0;
                 XrHirItemSpec item_spec={name,m,0,source_origin(ctx, node),source_span(ctx, node).line,source_span(ctx, node).column,XR_HIR_ITEM_DECLARATION};
                 if(!source_item_reserve(ctx,node,item_spec,&item))return false;
                 parent=item+1;
-                if(source_form(ctx, node)==AST_FUNCTION_DECL&&!source_parameter_items(ctx,m,node,item+1))return false;
-                if((source_form(ctx, node)==AST_STRUCT_DECL||source_form(ctx, node)==AST_CLASS_DECL||source_form(ctx, node)==AST_ENUM_DECL)&&
+                if(source_item(ctx, node) == XR_HIR_DEF_FUNCTION&&!source_parameter_items(ctx,m,node,item+1))return false;
+                if((source_item(ctx, node) == XR_HIR_DEF_STRUCT||source_item(ctx, node) == XR_HIR_DEF_CLASS||source_item(ctx, node) == XR_HIR_DEF_ENUM)&&
                     !source_nominal_parameter_items(ctx,m,node,item+1))return false;
-                if(source_form(ctx, node)==AST_INTERFACE_DECL&&!source_interface_parameter_items(ctx,m,node,item+1))return false;
+                if(source_item(ctx, node) == XR_HIR_DEF_INTERFACE&&!source_interface_parameter_items(ctx,m,node,item+1))return false;
             }
-            if(source_form(ctx, node)==AST_DESTRUCTURE_DECL) {
+            if(source_is_destructure_binding(node)) {
                 SourceDestructurePlan plan={0};
                 if(!source_destructure_pattern(ctx,node,&plan))return false;
                 for(uint32_t f=0;f<plan.count;++f) {
@@ -338,8 +331,8 @@ static bool source_items_prepare(SourceContext *ctx) {
                     if(!source_item_reserve(ctx,node,item_spec,NULL))return false;
                 }
             }
-            if(source_form(ctx, node)==AST_EXPORT_STMT && !source_reexport_items(ctx,node))return false;
-            if(source_form(ctx, node)==AST_IMPORT_STMT) {
+            if(source_is(node, XR_HIR_NODE_EXPORT) && !source_reexport_items(ctx,node))return false;
+            if(source_is(node, XR_HIR_NODE_IMPORT)) {
                 SourceImportStmtForm import = source_import_stmt_form(ctx, node);
                 XrNameSpan binding=source_import_binding_span(ctx,&import,0);
                 XrHirItemSpec item_spec={import.alias,m,0,source_origin(ctx, node),binding.line,binding.column,XR_HIR_ITEM_DECLARATION};
@@ -375,10 +368,10 @@ static const char *source_suspend_parameter_name(SourceContext *ctx, uint32_t fu
     SourceNode *node = body->node;
     SourceParameter *const *parameters = NULL;
     uint32_t count = 0;
-    if (node && (source_form(ctx, node) == AST_FUNCTION_DECL || source_form(ctx, node) == AST_FUNCTION_EXPR)) {
+    if (node && (source_item(ctx, node) == XR_HIR_DEF_FUNCTION || source_is(node, XR_HIR_NODE_CLOSURE))) {
         parameters = source_function_decl_form(ctx, node).params;
         count = (uint32_t)source_function_decl_form(ctx, node).param_count;
-    } else if (node && source_form(ctx, node) == AST_METHOD_DECL) {
+    } else if (node && source_is_method(ctx, node)) {
         parameters = source_method_decl_form(ctx, node).params;
         count = (uint32_t)source_method_decl_form(ctx, node).param_count;
     }

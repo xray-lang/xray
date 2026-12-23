@@ -513,6 +513,9 @@ XR_FUNC XrModuleStatus xr_compile_module_graph_build_logical_source(XrModuleGrap
     if (!graph || !graph->resources || graph->spec_count) return XR_MODULE_INVALID;
     return graph_include_logical_input(graph,authority,logical,path,(GraphLogicalInput){source,NULL},error);
 }
+XR_FUNC XrCompileState *xr_module_source_ast_state(const AstNode *program) {
+    return xr_compiler_arena_compile_state(program->as.program.arena);
+}
 XR_FUNC XrModuleStatus xr_compile_module_graph_build_ast(XrModuleGraph *graph,
     const XrModuleSourceAstInput *input, char **error) {
     if (!graph || !graph->resources || graph->spec_count || !input || !input->program ||
@@ -520,7 +523,7 @@ XR_FUNC XrModuleStatus xr_compile_module_graph_build_ast(XrModuleGraph *graph,
         input->program->as.program.count < 0 ||
         input->program->as.program.capacity < input->program->as.program.count ||
         (input->program->as.program.count && !input->program->as.program.statements)) return XR_MODULE_INVALID;
-    XrCompileState *state = xr_compiler_arena_compile_state(input->program->as.program.arena);
+    XrCompileState *state = xr_module_source_ast_state(input->program);
     if (!state || (state != xr_compile_session_compile_state(graph->compiler_session) &&
         xr_compile_state_has_sessions(state))) return XR_MODULE_INVALID;
     /* The caller pins detached input syntax through this synchronous build.

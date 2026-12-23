@@ -25,9 +25,9 @@ static bool source_struct_components(SourceContext *ctx,SourceNode *node,SourceN
                 !source_plan_expression(ctx,expression,(SourceExpectedType){expected.type!=XR_XIR_UNIT,expected.type,false,false},&value))return false;
             component.name=(XrXirLiteral){names[c],(uint32_t)length};component.kind=XR_XIR_TYPED_NOMINAL_EXPLICIT_VALUE;
         } else {
-            if(!expression || source_form(ctx, expression)!=AST_SPREAD_EXPR || !source_spread_expr_form(ctx, expression).expr)
+            if(!expression || !source_is(expression, XR_HIR_NODE_SPREAD) || !source_only(ctx, expression))
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"struct spread expression is missing");
-            if(!source_plan_expression(ctx,source_spread_expr_form(ctx, expression).expr,(SourceExpectedType){0},&value))return false;
+            if(!source_plan_expression(ctx,source_only(ctx, expression),(SourceExpectedType){0},&value))return false;
             const XrXirTypeNode *type=xr_xir_type_node(&ctx->types,value.type);
             if(type && type->kind==XR_XIR_TYPE_NOMINAL &&
                 !source_hir_nominal_shape(ctx,expression,value.type,&component.shape,NULL))return false;

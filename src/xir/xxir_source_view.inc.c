@@ -32,12 +32,11 @@ static bool source_string_bytes_call(SourceContext *ctx,SourceNode *node,SourceV
     if (!source_string_bytes_type(ctx,&result) ||
         !source_string_value_reference(ctx,call.callee,member,result)) return false;
     SourceNode *syntax=source_member_access_form(ctx, call.callee).object;
-    while (syntax && source_form(ctx, syntax)==AST_GROUPING) syntax=source_grouping_form(ctx, syntax);
-    SourceName *binding=syntax && source_form(ctx, syntax)==AST_VARIABLE ? visible_name(ctx,source_variable_form(ctx, syntax).name) : NULL;
+    SourceName *binding=syntax && source_is_name(syntax) ? visible_name(ctx,source_variable_form(ctx, syntax).name) : NULL;
     bool named=binding && (binding->kind==SOURCE_LOCAL || binding->kind==SOURCE_SLOT) &&
         binding->type==XR_XIR_STRING;
     if (!named && ctx->byte_length_operand!=node) {
-        const char *message=syntax && (source_form(ctx, syntax)==AST_VARIABLE || source_form(ctx, syntax)==AST_MEMBER_ACCESS) ?
+        const char *message=syntax && (source_is_name(syntax) || source_is_member(ctx, syntax)) ?
             "String bytes has no admitted stable receiver binding" : "String bytes cannot borrow a temporary receiver";
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,message);
     }
@@ -52,13 +51,9 @@ static bool source_string_bytes_call(SourceContext *ctx,SourceNode *node,SourceV
 }
 static bool source_slice_root(SourceContext *ctx,SourceNode *node,uint32_t view_kind,
     SourceValue *root,bool *reborrow) {
-    while (node && source_form(ctx, node)==AST_GROUPING) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        node=source_grouping_form(ctx, node);
-    }
-    if (!node || source_form(ctx, node)!=AST_VARIABLE) {
+    if (!node || !source_is_name(node)) {
         SourceNode *location = node;
-        if (node && source_form(ctx, node) == AST_INDEX_GET && source_span(ctx, node).column <= 0 &&
+        if (node && source_is_index(ctx, node) && source_span(ctx, node).column <= 0 &&
                 source_index_get_form(ctx, node).index && source_span(ctx, source_index_get_form(ctx, node).index).line > 0 &&
                 source_span(ctx, source_index_get_form(ctx, node).index).column > 0)
             location = source_index_get_form(ctx, node).index;

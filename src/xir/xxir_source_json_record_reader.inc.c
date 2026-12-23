@@ -3,7 +3,7 @@
 static bool source_json_record_reader_body(SourceContext *ctx, SourceNode *site, uint32_t function,
     const SourceJsonClassSchema *classes, XrXirOp mode) {
     SourceNode *call = site;
-    if (source_form(ctx, site) != AST_CALL_EXPR) {
+    if (!source_is_call(ctx, site)) {
         call = source_make_site(ctx, site);
         if (!call) return false;
     }

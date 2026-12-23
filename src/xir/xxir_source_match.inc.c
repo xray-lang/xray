@@ -21,14 +21,9 @@ typedef struct SourceMatchPlan {
 static bool source_match_arm_narrow(SourceContext *ctx,const SourceExpressionPlan *scrutinee,
     const SourceMatchArm *arm,const SourceFact **pushed) {
     *pushed=NULL;
-    if (arm->count!=1 || !arm->patterns[0].node || source_form(ctx, arm->patterns[0].node)!=AST_PATTERN_TYPE) return true;
-    const SourceExpressionPlan *read=scrutinee;
-    for (uint32_t depth=0;read && source_form(ctx, read->syntax)==AST_GROUPING;++depth) {
-        if (depth>=128) return source_fail(ctx,read->syntax,XR_XIR_BUDGET,"match scrutinee grouping depth exhausted");
-        read=read->left;
-    }
+    if (arm->count!=1 || !arm->patterns[0].node || !source_is(arm->patterns[0].node, XR_HIR_NODE_TYPE_SHAPE)) return true;
     SourceFactEvidence matched={0};SourceFact *before=ctx->facts;
-    if (!source_member_fact_collect(ctx,read,arm->patterns[0].type,&matched,NULL) ||
+    if (!source_member_fact_collect(ctx,scrutinee,arm->patterns[0].type,&matched,NULL) ||
         !source_fact_apply(ctx,&matched)) return false;
     if (ctx->facts!=before) *pushed=ctx->facts;
     return true;
@@ -80,13 +75,13 @@ static bool source_match_prepare(SourceContext *ctx, SourceExpressionPlan *plan)
         SourceMatchArmForm arm = source_match_arm_form(ctx, match.arms[i]);
         /* More general arms may reject their input after binding a payload.
          * They need separate exit edges before we can publish lexical facts. */
-        if (arm.guard || source_form(ctx, arm.body)==AST_BLOCK || !source_pattern_flat_variant(ctx, &prepared->arms[i]))
+        if (arm.guard || source_is_block(arm.body) || !source_pattern_flat_variant(&prepared->arms[i]))
             prepared->flat=false;
         const SourceFact *narrowed=NULL;
         if (!source_match_arm_narrow(ctx,plan->left,&prepared->arms[i],&narrowed)) return false;
         if (arm.guard && !(prepared->guards[i]=source_plan_collect(ctx,arm.guard,(SourceExpectedType){false,XR_XIR_UNIT, false, false}))) return false;
         /* A block introduces declarations in sequence; collect it at that lexical event. */
-        if (source_form(ctx, arm.body)!=AST_BLOCK) {
+        if (!source_is_block(arm.body)) {
             prepared->values[i]=source_plan_collect(ctx,arm.body,(SourceExpectedType){false,XR_XIR_UNIT, false, false});
             if (!prepared->values[i]) return false;
             if (!prepared->values[i]->type_ready) ready=false;
@@ -155,16 +150,16 @@ static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern
     if (pattern->binding) return source_match_bind(ctx,pattern->symbol,receiver);
     if (pattern->any) return true;
     if (pattern->boolean) return !test || source_match_test(ctx,receiver,pattern->truth,failures);
-    if (source_form(ctx, pattern->node)==AST_PATTERN_RANGE) {
+    if (source_is(pattern->node, XR_HIR_NODE_INTERVAL)) {
         if (!test) return true;
         SourceValue low,high,condition;
         if (pattern->empty) return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_BOOL,XR_XIR_BOOL,{0},{0},0, {0}},&condition) &&
             source_match_test(ctx,condition,true,failures);
         return source_pattern_integer_value(ctx,pattern->type,pattern->low,&low) &&
-            source_binary_apply(ctx,pattern->node,AST_BINARY_GE,receiver,low,&condition) &&
+            source_binary_apply(ctx,pattern->node,XR_HIR_GREATER_EQUAL,receiver,low,&condition) &&
             source_match_test(ctx,condition,true,failures) &&
             source_pattern_integer_value(ctx,pattern->type,pattern->high,&high) &&
-            source_binary_apply(ctx,pattern->node,AST_BINARY_LE,receiver,high,&condition) &&
+            source_binary_apply(ctx,pattern->node,XR_HIR_LESS_EQUAL,receiver,high,&condition) &&
             source_match_test(ctx,condition,true,failures);
     }
     if (pattern->literal) {
@@ -173,7 +168,7 @@ static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern
             if (!source_literal(ctx,pattern->literal,&literal)) return false;
         } else if (!source_recipe_record(ctx,(XrXirInstruction){xr_xir_float_bits(pattern->type)?XR_XIR_CONST_FLOAT:XR_XIR_CONST_INT,
             pattern->type,{0},{0},pattern->literal_payload, {0}},&literal)) return false;
-        return !test || (source_binary_apply(ctx,pattern->node,AST_BINARY_EQ,receiver,literal,&condition) &&
+        return !test || (source_binary_apply(ctx,pattern->node,XR_HIR_EQUAL,receiver,literal,&condition) &&
             source_match_test(ctx,condition,true,failures));
     }
     if (pattern->array) return source_match_array_payload(ctx,pattern,receiver,test,failures);
@@ -190,7 +185,7 @@ static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern
     }
     /* A synthesized-enum member test is one tag comparison; a Class-only member
      * set lowers to one nominal identity read. Both are XR_XIR_DATA_UNION_IS. */
-    if (pattern->node && source_form(ctx, pattern->node)==AST_PATTERN_TYPE) {
+    if (pattern->node && source_is(pattern->node, XR_HIR_NODE_TYPE_SHAPE)) {
         SourceValue condition;
         if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_DATA_UNION_IS,XR_XIR_BOOL,
             {receiver.id,0},{0},(int64_t)pattern->type,{0}},&condition) ||
@@ -217,12 +212,12 @@ static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern
 #include "xxir_source_match_alternatives.inc.c"
 static bool source_match_body(SourceContext *ctx, SourceNode *node, SourceExpectedType expected,
     SourceExpectedType task_context, SourceValue *value) {
-    if (source_form(ctx, node) != AST_BLOCK) return source_task_expression(ctx, node, expected, task_context, value);
+    if (!source_is_block(node)) return source_task_expression(ctx, node, expected, task_context, value);
     *value=(SourceValue){.id=0,.type=XR_XIR_UNIT,.place={0}};
     for (int i=0;i<source_block_form(ctx, node).count;++i) {
         SourceNode *part=source_block_form(ctx, node).statements[i];
-        if (i+1==source_block_form(ctx, node).count && source_form(ctx, part)==AST_EXPR_STMT)
-            return source_task_expression(ctx, source_expr_stmt_form(ctx, part), expected, task_context, value);
+        if (i+1==source_block_form(ctx, node).count && source_is(part, XR_HIR_NODE_EVALUATE))
+            return source_task_expression(ctx, source_only(ctx, part), expected, task_context, value);
         if (!statement(ctx,part,false)) return false;
         if (ctx->returned) {
             if (i+1!=source_block_form(ctx, node).count) return source_fail(ctx,part,XR_XIR_BAD_STRUCTURE,"unreachable match statements are not admitted");

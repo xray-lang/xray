@@ -27,9 +27,9 @@ static bool source_collection_snippets(SourceContext *ctx,SourceNode *node,Sourc
         XrNameSpan first={source_span(ctx, value).line,source_span(ctx, value).column};
         XrNameSpan end={source_span(ctx, value).end_line,source_span(ctx, value).end_column};
         const XrHirSpan *extent=NULL;
-        if(source_form(ctx, node)==AST_MAP_LITERAL && source_map_literal_form(ctx, node).entry_spans)
+        if(source_is(node, XR_HIR_NODE_MAP) && source_map_literal_form(ctx, node).entry_spans)
             extent=&source_map_literal_form(ctx, node).entry_spans[2*n+1];
-        else if(source_form(ctx, node)==AST_ARRAY_LITERAL && source_array_literal_form(ctx, node).element_spans)
+        else if(source_is_array(node) && source_array_literal_form(ctx, node).element_spans)
             extent=&source_array_literal_form(ctx, node).element_spans[n];
         if(extent){first=source_range_start(extent);end=(XrNameSpan){(int)extent->end_line,(int)extent->end_column};}
         if(first.line<=0 || first.column<=0 || end.line<=0 || end.column<=0 ||
@@ -52,7 +52,7 @@ static bool source_collection_hint_prepare(SourceContext *ctx,SourceNode *node,c
     }
     if(map)for(uint32_t n=0;n<input->count;++n) {
         SourceNode *key=source_map_literal_form(ctx, node).keys[n];
-        if(!key || source_form(ctx, key)!=AST_LITERAL_STRING || !source_literal_form(ctx, key).string_length ||
+        if(!key || !source_is(key, XR_HIR_NODE_STRING) || !source_literal_form(ctx, key).string_length ||
             memchr(source_literal_form(ctx, key).raw_value.string_val,0,source_literal_form(ctx, key).string_length))return true;
         if(source_literal_form(ctx, key).string_length>UINT32_MAX)return source_fail(ctx,node,XR_XIR_BUDGET,"field spelling exceeds format limit");
         uint32_t length=(uint32_t)source_literal_form(ctx, key).string_length;
@@ -74,7 +74,6 @@ static bool source_collection_hint_prepare(SourceContext *ctx,SourceNode *node,c
         return ctx->diagnostic.status==XR_XIR_OK;
     const char *name="Record";SourceNode *binding=ctx->binding_site;
     SourceNode *initializer=binding?source_var_decl_form(ctx, binding).initializer:NULL;
-    while(initializer && source_form(ctx, initializer)==AST_GROUPING)initializer=source_grouping_form(ctx, initializer);
     if(binding && initializer==node) {
         size_t length=source_text_size(ctx,source_var_decl_form(ctx, binding).name);
         char *owned=source_alloc(ctx,length+1,1);if(!owned || !source_copy_bytes(ctx,node,owned,source_var_decl_form(ctx, binding).name,length))return false;

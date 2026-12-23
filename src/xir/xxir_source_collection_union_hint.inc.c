@@ -36,9 +36,8 @@ static bool source_collection_key_spelling_available(SourceContext *ctx,SourceNo
 /* A collection literal takes its type from its context, and a union context
  * does not pick a member for it, so a declared union would not type such an
  * element. No union repair is offered for a collection holding one. */
-static bool source_collection_context_literal(const SourceContext *ctx, SourceNode *item) {
-    for(uint32_t depth=0;item && source_form(ctx, item)==AST_GROUPING && depth<128;++depth)item=source_grouping_form(ctx, item);
-    return item && (source_form(ctx, item)==AST_ARRAY_LITERAL || source_form(ctx, item)==AST_MAP_LITERAL);
+static bool source_collection_context_literal(SourceNode *item) {
+    return item && (source_is_array(item) || source_is(item, XR_HIR_NODE_MAP));
 }
 static bool source_collection_union_hint(SourceContext *ctx,SourceNode *node,
     const XrXirTypedCollectionInput *input,SourceCollectionUnionHint *out) {
@@ -48,11 +47,11 @@ static bool source_collection_union_hint(SourceContext *ctx,SourceNode *node,
     if(!constructor_visible)return true;
     XrXirType *values=source_alloc(ctx,input->count,sizeof(*values));if(!values)return false;
     bool map=input->kind==XR_XIR_TYPED_COLLECTION_MAP;XrXirType key=XR_XIR_UNIT;
-    if(source_form(ctx, node)!=(map?AST_MAP_LITERAL:AST_ARRAY_LITERAL))return true;
+    if(!(map?source_is(node, XR_HIR_NODE_MAP):source_is_array(node)))return true;
     SourceNode **items=map?source_map_literal_form(ctx, node).values:source_array_literal_form(ctx, node).elements;
     uint32_t written=(uint32_t)(map?source_map_literal_form(ctx, node).count:source_array_literal_form(ctx, node).count);
     for(uint32_t n=0;n<input->count && n<written;++n)
-        if(!input->entries[n].spread && source_collection_context_literal(ctx, items[n]))return true;
+        if(!input->entries[n].spread && source_collection_context_literal(items[n]))return true;
     for(uint32_t n=0;n<input->count;++n) {
         if(!source_request_poll(ctx,node))return false;
         XrXirTypedCollection entry={0};XrXirTypedCollectionError error={0};

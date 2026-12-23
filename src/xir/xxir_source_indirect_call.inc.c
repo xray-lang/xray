@@ -28,7 +28,7 @@ static bool source_indirect_call(SourceContext *ctx,SourceNode *node,SourceValue
     plan.declaration.callable=callee.type;plan.declaration.callee_value=callee.id;
     uint32_t declaration_target=0,declaration_captures=0;
     SourceNode *callee_node=source_call_expr_form(ctx, node).callee;
-    if(callee_node&&source_form(ctx, callee_node)==AST_VARIABLE) {
+    if(callee_node&&source_is_name(callee_node)) {
         SourceName *binding=visible_name(ctx,source_variable_form(ctx, callee_node).name);
         if(binding&&xr_xir_typed_body_binding_function_info(ctx->typed_body,binding->typed_binding,&declaration_target,&declaration_captures))
             plan.declaration.declaration_binding=binding->typed_binding;

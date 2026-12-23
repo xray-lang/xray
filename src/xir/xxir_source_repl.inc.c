@@ -12,26 +12,25 @@ static bool source_repl_select_tail(SourceContext *ctx) {
         !ctx->self_unit->interactive || ctx->linkage_kind!=XR_XIR_PROGRAM)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"interactive input requires its real Source record");
     SourceNode *program=source_module_root(ctx, (uint32_t)ctx->graph->entry_index);
-    if(!program || source_form(ctx, program)!=AST_PROGRAM || source_program_form(ctx, program).count<0)
+    if(!program || !source_is(program, XR_HIR_NODE_MODULE) || source_program_form(ctx, program).count<0)
         return source_fail(ctx,program,XR_XIR_BAD_STRUCTURE,"interactive input has no complete Program AST");
     if(ctx->type_query && source_program_form(ctx, program).count!=1)
         return source_fail(ctx,program,XR_XIR_BAD_STRUCTURE,"type inspection requires exactly one expression");
     if(!source_program_form(ctx, program).count)return true;
     SourceNode *tail=source_program_form(ctx, program).statements[source_program_form(ctx, program).count-1];
     if(ctx->type_query) {
-        if(!tail || source_form(ctx, tail)!=AST_EXPR_STMT || !source_expr_stmt_form(ctx, tail))
+        if(!tail || !source_is(tail, XR_HIR_NODE_EVALUATE) || !source_only(ctx, tail))
             return source_fail(ctx,tail,XR_XIR_BAD_STRUCTURE,"type inspection requires an expression");
         ctx->repl_tail=tail;return true;
     }
-    if(!tail || source_form(ctx, tail)!=AST_EXPR_STMT || !source_expr_stmt_form(ctx, tail))return true;
-    switch(source_form(ctx, source_expr_stmt_form(ctx, tail))) {
-    case AST_ASSIGNMENT:case AST_COMPOUND_ASSIGNMENT:case AST_INC:case AST_DEC:return true;
-    default:ctx->repl_tail=tail;return true;
-    }
+    if(!tail || !source_is(tail, XR_HIR_NODE_EVALUATE) || !source_only(ctx, tail))return true;
+    const SourceNode *shown=source_only(ctx, tail);
+    if(!source_is_name_assignment(ctx,shown) && !source_is(shown, XR_HIR_NODE_UPDATE))ctx->repl_tail=tail;
+    return true;
 }
 static bool source_repl_result(SourceContext *ctx,SourceNode *tail) {
     SourceValue initial={0};
-    if(!expression(ctx,source_expr_stmt_form(ctx, tail),&initial))return false;
+    if(!expression(ctx,source_only(ctx, tail),&initial))return false;
     if(ctx->type_query && !source_type_name(ctx,tail,initial,&initial))return false;
     if(initial.type==XR_XIR_UNIT)return true;
     if(ctx->repl_result || ctx->slot_count>=ctx->slot_capacity || !ctx->self_unit->serial)

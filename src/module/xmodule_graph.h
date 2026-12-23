@@ -213,6 +213,8 @@ typedef struct XrModuleSourceAstInput {
  * Failure leaves the tree with the caller and any partial discovery in graph. */
 XR_FUNC XrModuleStatus xr_compile_module_graph_build_ast(XrModuleGraph *graph,
     const XrModuleSourceAstInput *input, char **out_err);
+/* The compilation that owns the arena of a parsed program. */
+XR_FUNC struct XrCompileState *xr_module_source_ast_state(const struct AstNode *program);
 
 /* Include exact caller-owned logical source under the same typed authority
  * rules as build_logical_source. The original entry is preserved. Reusing a

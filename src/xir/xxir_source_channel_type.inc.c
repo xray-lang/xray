@@ -60,7 +60,7 @@ static bool source_native_channel_type(SourceContext *ctx, SourceTypeRef *ref, X
     if (ctx->depth >= 128) return source_fail(ctx, NULL, XR_XIR_BUDGET, "source type depth exhausted");
     ++ctx->depth; XrXirType element;
     bool ok = true;
-    if (source_type_ref_form(ctx, ref).children[0] && source_type_ref_form(ctx, source_type_ref_form(ctx, ref).children[0]).kind == XR_TREF_NULL) element = XR_XIR_UNIT;
+    if (source_type_ref_form(ctx, ref).children[0] && source_type_kind(source_type_ref_form(ctx, ref).children[0]) == XR_HIR_SYNTAX_NULL) element = XR_XIR_UNIT;
     else ok = source_type(ctx, source_type_ref_form(ctx, ref).children[0], &element);
     --ctx->depth;
     if (!ok || !source_endpoint_type(ctx, element, sender, type)) return false;

@@ -32,9 +32,9 @@ static bool source_catch_binding_name(SourceContext *ctx, const SourceCatchClaus
  * alternatives are checked against that type exactly as match patterns are
  * checked against a scrutinee. */
 static bool source_catch_pattern_type(SourceContext *ctx, SourceNode *pattern, XrXirType *type) {
-    SourceNode *path = source_form(ctx, pattern) == AST_PATTERN_ADT ? source_pattern_adt_form(ctx, pattern).variant :
-        source_form(ctx, pattern) == AST_PATTERN_LITERAL ? source_pattern_literal_form(ctx, pattern).value : NULL;
-    if (!path || source_form(ctx, path) != AST_MEMBER_ACCESS || !source_member_access_form(ctx, path).object)
+    SourceNode *path = source_is_variant_pattern(pattern) ? source_pattern_adt_form(ctx, pattern).variant :
+        source_is_value_pattern(pattern) ? source_only(ctx, pattern) : NULL;
+    if (!path || !source_is_member(ctx, path) || !source_member_access_form(ctx, path).object)
         return source_fail(ctx, pattern, XR_XIR_BAD_TYPE, "catch pattern must name an enum variant");
     SourceTypeArguments arguments = {0}; SourceName *owner = NULL, *binding = NULL;
     if (!source_nominal_path(ctx, source_member_access_form(ctx, path).object, &arguments, &binding, &owner)) return false;
@@ -48,7 +48,7 @@ static bool source_catch_pattern_type(SourceContext *ctx, SourceNode *pattern, X
 static bool source_catch_pattern(SourceContext *ctx, SourceNode *root, XrXirType *type, SourceMatchArm *arm) {
     uint32_t count = 1;
     SourceNode **alternatives = &root;
-    if (source_form(ctx, root) == AST_PATTERN_MULTI) {
+    if (source_is(root, XR_HIR_NODE_ALTERNATIVES)) {
         if (source_pattern_multi_form(ctx, root).count <= 0 || !source_pattern_multi_form(ctx, root).patterns)
             return source_fail(ctx, root, XR_XIR_BAD_STRUCTURE, "catch pattern requires alternatives");
         count = (uint32_t)source_pattern_multi_form(ctx, root).count;
@@ -86,7 +86,7 @@ static bool source_catch_body(SourceContext *ctx, SourceCatchClause *clause, Sou
     SourceName *locals = ctx->locals, *scope = ctx->scope;
     XrXirTypedBodyScope typed_scope=ctx->bodies[ctx->function].typed_scope;
     if (arm && arm->typed_scope.owner) {
-        if (error.id != UINT32_MAX && test_pattern && source_pattern_flat_variant(ctx, arm)) {
+        if (error.id != UINT32_MAX && test_pattern && source_pattern_flat_variant(arm)) {
             if (!source_match_variant_test(ctx,arm->patterns->selection.variant,error,failures)) return false;
             test_pattern = false;
         }

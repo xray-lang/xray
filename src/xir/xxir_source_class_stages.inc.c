@@ -17,18 +17,18 @@ static bool source_class_stage_scan(SourceNode *node,void *pointer) {
     SourceClassStageScan *scan=pointer;
     if(!node || !scan->eligible)return true;
     if(scan->depth==128)return source_fail(scan->ctx,node,XR_XIR_BUDGET,"constructor field transaction depth exhausted");
-    if(source_form(scan->ctx, node)==AST_FUNCTION_EXPR || source_form(scan->ctx, node)==AST_DEFER_STMT) {scan->eligible=false;return true;}
-    if(source_form(scan->ctx, node)==AST_THIS_EXPR || (source_form(scan->ctx, node)==AST_VARIABLE &&
+    if(source_is(node, XR_HIR_NODE_CLOSURE) || source_is(node, XR_HIR_NODE_DEFER)) {scan->eligible=false;return true;}
+    if(source_is(node, XR_HIR_NODE_THIS) || (source_is_name(node) &&
         source_text_same(scan->ctx,node,source_variable_form(scan->ctx, node).name,"this"))) {
-        if(!scan->parent || !((source_form(scan->ctx, scan->parent)==AST_MEMBER_ACCESS && source_member_access_form(scan->ctx, scan->parent).object==node) ||
-                (source_form(scan->ctx, scan->parent)==AST_MEMBER_SET && source_member_set_form(scan->ctx, scan->parent).object==node)))
+        if(!scan->parent || !((source_is_member(scan->ctx, scan->parent) && source_member_access_form(scan->ctx, scan->parent).object==node) ||
+                (source_is_member_assignment(scan->ctx, scan->parent) && source_member_set_form(scan->ctx, scan->parent).object==node)))
             scan->eligible=false;
         return true;
     }
-    if(source_form(scan->ctx, node)==AST_MEMBER_ACCESS && scan->parent && source_form(scan->ctx, scan->parent)==AST_CALL_EXPR &&
+    if(source_is_member(scan->ctx, node) && scan->parent && source_is_call(scan->ctx, scan->parent) &&
         source_call_expr_form(scan->ctx, scan->parent).callee==node &&
-        (source_form(scan->ctx, source_member_access_form(scan->ctx, node).object)==AST_THIS_EXPR ||
-        (source_form(scan->ctx, source_member_access_form(scan->ctx, node).object)==AST_VARIABLE &&
+        (source_is(source_member_access_form(scan->ctx, node).object, XR_HIR_NODE_THIS) ||
+        (source_is_name(source_member_access_form(scan->ctx, node).object) &&
             source_text_same(scan->ctx,node,source_variable_form(scan->ctx, source_member_access_form(scan->ctx, node).object).name,"this")))) {
         scan->eligible=false;return true;
     }
@@ -37,12 +37,12 @@ static bool source_class_stage_scan(SourceNode *node,void *pointer) {
     --scan->depth;scan->parent=parent;return ok;
 }
 static bool source_class_stage_layout(SourceContext *ctx,SourceNode *node) {
-    if(!node || source_form(ctx, node)!=AST_CLASS_DECL)return false;
+    if(!node || source_item(ctx, node) != XR_HIR_DEF_CLASS)return false;
     SourceClassDeclForm type = source_class_decl_form(ctx, node);
     if(type.type_param_count || type.explicit_final)return false;
     for(int i=0;i<type.interface_count;++i)if(source_sendable_marker(ctx,type.interfaces[i]))return false;
     for(int f=0;f<type.field_count;++f)
-        if(source_form(ctx, type.fields[f])!=AST_FIELD_DECL || source_field_decl_form(ctx, type.fields[f]).is_private ||
+        if(source_item(ctx, type.fields[f]) != XR_HIR_DEF_FIELD || source_field_decl_form(ctx, type.fields[f]).is_private ||
             source_field_decl_form(ctx, type.fields[f]).is_protected)return false;
     return true;
 }
@@ -50,7 +50,7 @@ static bool source_class_stage_eligible(SourceContext *ctx,SourceNode *node) {
     if(!source_class_stage_layout(ctx,node))return false;
     SourceClassDeclForm type = source_class_decl_form(ctx, node);
     for(int m=0;m<type.method_count;++m) {
-        if(source_form(ctx, type.methods[m])!=AST_METHOD_DECL || !source_method_decl_form(ctx, type.methods[m]).is_constructor)continue;
+        if(!source_is_method(ctx, type.methods[m]) || !source_method_decl_form(ctx, type.methods[m]).is_constructor)continue;
         SourceMethodDeclForm method = source_method_decl_form(ctx, type.methods[m]);
         if(method.is_private || method.is_protected || method.throws_clause.syntax!=XR_THROWS_OMITTED)return false;
         SourceClassStageScan scan={ctx,NULL,0,true};
@@ -123,7 +123,7 @@ static bool source_class_stage_call(SourceContext *ctx,SourceNode *node,uint32_t
 static bool source_class_stage_wrapper(SourceContext *ctx) {
     SourceFunction *body=&ctx->bodies[ctx->function];uint32_t helper=body->constructor_stage-1;
     XrXirFunction function=ctx->functions[ctx->function];
-    if(source_form(ctx, body->node)==AST_METHOD_DECL && !source_constructor_parameters(ctx))return false;
+    if(source_is_method(ctx, body->node) && !source_constructor_parameters(ctx))return false;
     SourceValue *arguments=function.parameter_count?source_alloc(ctx,function.parameter_count,sizeof(*arguments)):NULL;
     if(function.parameter_count&&!arguments)return false;
     for(uint32_t p=0;p<function.parameter_count;++p)arguments[p]=(SourceValue){.id=p,.type=function.parameters[p]};
@@ -142,7 +142,7 @@ static bool source_class_field_defaults(SourceContext *ctx,uint32_t first) {
     uint32_t owner=ctx->identities[ctx->function].nominal_owner-1,count=ctx->nominals.declarations[owner].field_count;
     XrXirType type;
     if(!source_constructor_field_owner(ctx,&type))return false;
-    bool implicit=source_form(ctx, body->node)==AST_CLASS_DECL;
+    bool implicit=source_item(ctx, body->node) == XR_HIR_DEF_CLASS;
     XrXirTypedNominalDefaults defaults=source_hir_nominal_defaults(ctx,owner);
     if(ctx->diagnostic.status!=XR_XIR_OK)return false;
     if(first>count || defaults.count!=count || (count && !defaults.fields))
@@ -217,11 +217,11 @@ static bool source_class_implicit_derived(SourceContext *ctx,SourceName *owner,u
 static bool source_class_super(SourceContext *ctx,SourceNode *node,SourceValue *value) {
     SourceFunction *body=&ctx->bodies[ctx->function];
     if(ctx->identities[ctx->function].method_kind!=XR_XIR_CONSTRUCTOR_FIELDS ||
-        !body->node || source_form(ctx, body->node)!=AST_METHOD_DECL || body->constructor_super || source_super_call_form(ctx, node).method_name)
+        !body->node || !source_is_method(ctx, body->node) || body->constructor_super || source_super_call_form(ctx, node).method_name)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"super requires the initial parent field transaction");
     SourceNode *block=source_method_decl_form(ctx, body->node).body;
-    SourceNode *first=block && source_form(ctx, block)==AST_BLOCK && source_block_form(ctx, block).count?source_block_form(ctx, block).statements[0]:NULL;
-    if(first && source_form(ctx, first)==AST_EXPR_STMT)first=source_expr_stmt_form(ctx, first);
+    SourceNode *first=block && source_is_block(block) && source_block_form(ctx, block).count?source_block_form(ctx, block).statements[0]:NULL;
+    if(first && source_is(first, XR_HIR_NODE_EVALUATE))first=source_only(ctx, first);
     uint32_t owner=ctx->identities[ctx->function].nominal_owner-1,parent=ctx->nominals.declarations[owner].parent;
     if(!parent || first!=node)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"super must be the first derived constructor statement");
     uint32_t constructor,helper;

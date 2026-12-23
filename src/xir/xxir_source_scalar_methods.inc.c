@@ -53,11 +53,10 @@ static bool source_scalar_ground_result(SourceContext *ctx,SourceNode *node,
     SourceExpectedType receiver,SourceExpectedType *output) {
     if (!receiver.present) {
         SourceNode *object=source_member_access_form(ctx, source_call_expr_form(ctx, node).callee).object;
-        while (object && source_form(ctx, object)==AST_GROUPING) object=source_grouping_form(ctx, object);
         if (!object) return true;
-        if (source_form(ctx, object)==AST_LITERAL_TRUE || source_form(ctx, object)==AST_LITERAL_FALSE)
+        if (source_is(object, XR_HIR_NODE_BOOL))
             receiver=(SourceExpectedType){true,XR_XIR_BOOL,false,false};
-        else if (source_form(ctx, object)==AST_LITERAL_RUNE)
+        else if (source_is(object, XR_HIR_NODE_RUNE))
             receiver=(SourceExpectedType){true,XR_XIR_RUNE,false,false};
         else {
             SourceDecimal decimal;

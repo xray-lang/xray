@@ -10,13 +10,9 @@
 #ifndef XERROR_SYNTAX_H
 #define XERROR_SYNTAX_H
 
-struct XrTypeRef;
+#include "../../shared/xr_source_words.h"
 
-typedef enum XrThrowsSyntax {
-    XR_THROWS_OMITTED,
-    XR_THROWS_ERASED,
-    XR_THROWS_TYPED
-} XrThrowsSyntax;
+struct XrTypeRef;
 
 /* Omission and erased throws have different meanings even without a type ref.
  * The type belongs to the same parse arena as the declaration or function type. */

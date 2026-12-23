@@ -24,8 +24,8 @@ static bool closure_parameters(SourceContext *ctx, SourceNode *node, const Sourc
         XrXirType type;
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if ((source_parameter_form(ctx, param).passing_mode != XR_PARAM_READ && source_parameter_form(ctx, param).passing_mode != XR_PARAM_REF && source_parameter_form(ctx, param).passing_mode!=XR_PARAM_MOVE) ||
-            (source_parameter_form(ctx, param).default_value&&(source_form(ctx, node)!=AST_FUNCTION_DECL||source_parameter_form(ctx, param).passing_mode==XR_PARAM_REF||source_parameter_form(ctx, param).is_rest)) || source_parameter_form(ctx, param).pattern ||
-            (source_parameter_form(ctx, param).is_rest && (source_form(ctx, node)!=AST_FUNCTION_DECL || i+1!=decl.param_count ||
+            (source_parameter_form(ctx, param).default_value&&(source_item(ctx, node) != XR_HIR_DEF_FUNCTION||source_parameter_form(ctx, param).passing_mode==XR_PARAM_REF||source_parameter_form(ctx, param).is_rest)) || source_parameter_form(ctx, param).pattern ||
+            (source_parameter_form(ctx, param).is_rest && (source_item(ctx, node) != XR_HIR_DEF_FUNCTION || i+1!=decl.param_count ||
                 source_parameter_form(ctx, param).passing_mode!=XR_PARAM_READ || !source_parameter_form(ctx, param).type)) || (!source_parameter_form(ctx, param).type && !context))
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "closure parameter requires an annotation or complete callable context");
         XrParamMode mode = source_parameter_mode(ctx, param, context, (uint32_t)i);

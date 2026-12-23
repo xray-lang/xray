@@ -20,20 +20,20 @@ static XrXirSourceRange source_query_name_span(SourceContext *ctx,XrNameSpan spa
     return (XrXirSourceRange){ctx->module,span.line,span.column,span.line,span.column+(int)length};
 }
 static XrXirSourceRange source_query_token_range(SourceContext *ctx,SourceNode *node) {
-    while(node&&(source_form(ctx, node)==AST_CALL_EXPR||source_form(ctx, node)==AST_ENUM_CONSTRUCT)) {
+    while(node&&(source_is_call(ctx, node)||source_is(node, XR_HIR_NODE_VARIANT))) {
         if(!((ctx)->diagnostic.status == XR_XIR_OK))return (XrXirSourceRange){ctx->module,0,0,0,0};
-        node=source_form(ctx, node)==AST_CALL_EXPR?source_call_expr_form(ctx, node).callee:source_enum_construct_form(ctx, node).type_path;
+        node=source_is_call(ctx, node)?source_call_expr_form(ctx, node).callee:source_enum_construct_form(ctx, node).type_path;
     }
-    if(node&&source_form(ctx, node)==AST_MEMBER_ACCESS&&source_member_access_form(ctx, node).name_span.line)
+    if(node&&source_is_member(ctx, node)&&source_member_access_form(ctx, node).name_span.line)
         return source_query_name_span(ctx,source_member_access_form(ctx, node).name_span,source_member_access_form(ctx, node).name);
-    if(node&&source_form(ctx, node)==AST_MEMBER_SET&&source_member_set_form(ctx, node).name_span.line)
+    if(node&&source_is_member_assignment(ctx, node)&&source_member_set_form(ctx, node).name_span.line)
         return source_query_name_span(ctx,source_member_set_form(ctx, node).name_span,source_member_set_form(ctx, node).member);
-    if(node&&source_form(ctx, node)==AST_COMPOUND_ASSIGNMENT&&source_compound_assignment_form(ctx, node).name_span.line)
+    if(node&&source_is_compound(node)&&source_compound_assignment_form(ctx, node).name_span.line)
         return source_query_name_span(ctx,source_compound_assignment_form(ctx, node).name_span,source_compound_assignment_form(ctx, node).name);
     if(node&&source_span(ctx, node).line>0&&source_span(ctx, node).column>0&&
-        (source_form(ctx, node)==AST_ASSIGNMENT||source_form(ctx, node)==AST_VARIABLE||source_form(ctx, node)==AST_THIS_EXPR)) {
-        const char *name=source_form(ctx, node)==AST_ASSIGNMENT?source_assignment_form(ctx, node).name:
-            source_form(ctx, node)==AST_VARIABLE?source_variable_form(ctx, node).name:"this";
+        (source_is_name_assignment(ctx, node)||source_is_name(node)||source_is(node, XR_HIR_NODE_THIS))) {
+        const char *name=source_is_name_assignment(ctx, node)?source_assignment_form(ctx, node).name:
+            source_is_name(node)?source_variable_form(ctx, node).name:"this";
         return source_query_name_span(ctx,(XrNameSpan){source_span(ctx, node).line,source_span(ctx, node).column},name);
     }
     /* Other reference collection sites already carry one spelling node or an

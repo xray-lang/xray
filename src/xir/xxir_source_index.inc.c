@@ -74,11 +74,10 @@ static bool source_view_index_set(SourceContext *ctx,SourceNode *node,SourceValu
 }
 static bool source_fixed_index_set(SourceContext *ctx, SourceNode *node, SourceNode *receiver,
     XrXirType type, SourceValue *value) {
-    while (source_form(ctx, receiver) == AST_GROUPING) receiver = source_grouping_form(ctx, receiver);
-    bool field = source_form(ctx, receiver) == AST_MEMBER_ACCESS;
+    bool field = source_is_member(ctx, receiver);
     SourceNode *root = field ? source_member_access_form(ctx, receiver).object : receiver;
-    SourceName *symbol = root && source_form(ctx, root) == AST_VARIABLE ? visible_name(ctx,source_variable_form(ctx, root).name) :
-        field && root && source_form(ctx, root) == AST_THIS_EXPR ? visible_name(ctx,"this") : NULL;
+    SourceName *symbol = root && source_is_name(root) ? visible_name(ctx,source_variable_form(ctx, root).name) :
+        field && root && source_is(root, XR_HIR_NODE_THIS) ? visible_name(ctx,"this") : NULL;
     if (!symbol || (field && (symbol->construction || !xr_xir_type_is_struct(&ctx->types,symbol->type))))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"fixed array index assignment requires a mutable stored binding");
     SourceName binding = {0};

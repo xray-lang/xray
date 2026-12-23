@@ -11,21 +11,16 @@
  */
 /* The declaration a spawned call names directly, or none when its callee is a
  * value. */
-static bool source_spawn_target(SourceContext *ctx, SourceNode *report, SourceNode *call, SourceName **binding,
+static bool source_spawn_target(SourceContext *ctx, SourceNode *call, SourceName **binding,
     SourceName **target) {
     SourceNode *callee = source_call_expr_form(ctx, call).callee;
-    for (uint32_t depth = 0; callee && source_form(ctx, callee) == AST_GROUPING; ++depth) {
-        if (depth >= 128) return source_fail(ctx, report, XR_XIR_BUDGET, "go declaration path depth exhausted");
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        callee = source_grouping_form(ctx, callee);
-    }
     *binding = NULL; *target = NULL;
-    if (callee && source_form(ctx, callee) == AST_VARIABLE) {
+    if (callee && source_is_name(callee)) {
         *binding = visible_name(ctx, source_variable_form(ctx, callee).name); *target = *binding;
         if (*target && (*target)->kind == SOURCE_IMPORT)
             *target = imported_declaration(ctx, *target, (*target)->imported);
-    } else if (callee && source_form(ctx, callee) == AST_MEMBER_ACCESS && source_member_access_form(ctx, callee).object &&
-        source_form(ctx, source_member_access_form(ctx, callee).object) == AST_VARIABLE) {
+    } else if (callee && source_is_member(ctx, callee) && source_member_access_form(ctx, callee).object &&
+        source_is_name(source_member_access_form(ctx, callee).object)) {
         *binding = visible_name(ctx, source_variable_form(ctx, source_member_access_form(ctx, callee).object).name);
         if (*binding && (*binding)->kind == SOURCE_MODULE)
             *target = imported_declaration(ctx, *binding, source_member_access_form(ctx, callee).name);
@@ -36,9 +31,9 @@ static bool source_spawn_target(SourceContext *ctx, SourceNode *report, SourceNo
 static bool source_go_target(SourceContext *ctx, SourceNode *node, SourceName **binding, SourceName **target) {
     SourceGoExprForm go = source_go_expr_form(ctx, node);
     SourceNode *call = go.expr;
-    if (go.name || go.link_mode || go.spawn_kind != XR_SPAWN_COROUTINE || !call || source_form(ctx, call) != AST_CALL_EXPR)
+    if (go.name || go.linked || go.thread || !call || !source_is_call(ctx, call))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "go requires an ordinary direct function call");
-    return source_spawn_target(ctx, node, call, binding, target);
+    return source_spawn_target(ctx, call, binding, target);
 }
 /* Resolve the evaluated value, never a callable type or a declaration name.
  * Copy its physical environment before argument evaluation grows recipe pools.
@@ -237,17 +232,12 @@ static bool source_task_result_hint(SourceContext *ctx, SourceExpressionPlan *pl
     if (!plan) return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "Task result plan is missing");
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (depth >= 128) return source_fail(ctx, plan->syntax, XR_XIR_BUDGET, "Task result inference depth exhausted");
-    switch (source_form(ctx, plan->syntax)) {
-    case AST_GO_EXPR: case AST_CALL_EXPR: case AST_MATCH_EXPR:
-        plan->task_element_context = context;
-        return true;
-    case AST_GROUPING:
-        return !plan->left || source_task_result_hint(ctx, plan->left, context, depth + 1);
-    case AST_TERNARY:
+    if (source_is(plan->syntax, XR_HIR_NODE_CONDITIONAL))
         return source_task_result_hint(ctx, plan->left, context, depth + 1) &&
             source_task_result_hint(ctx, plan->right, context, depth + 1);
-    default: return true;
-    }
+    if (source_is(plan->syntax, XR_HIR_NODE_GO) || source_is(plan->syntax, XR_HIR_NODE_MATCH) ||
+        source_is_call(ctx, plan->syntax)) plan->task_element_context = context;
+    return true;
 }
 static bool source_task_expression(SourceContext *ctx, SourceNode *node, SourceExpectedType expected,
     SourceExpectedType task_context, SourceValue *value) {

@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Written operands and typed provenance feed one strict constructor. */
 static bool source_map_bare_key_failure(SourceContext *ctx,SourceNode *key) {
-    if(!key || source_form(ctx, key)!=AST_VARIABLE || !source_variable_form(ctx, key).name || ctx->report ||
+    if(!key || !source_is_name(key) || !source_variable_form(ctx, key).name || ctx->report ||
         (ctx->diagnostic.status!=XR_XIR_BAD_VALUE && ctx->diagnostic.status!=XR_XIR_BAD_TYPE))return false;
     XrXirStatus allocation=XR_XIR_OK;
     char *hint=source_map_bare_key_hint(ctx,key,&allocation);
@@ -45,11 +45,11 @@ static bool source_map_literal(SourceContext *ctx,SourceNode *node,SourceExpecte
         if(width>65536-used)return source_fail(ctx,node,XR_XIR_BUDGET,"Map literal operands exceed format limit");
         if(spread) {
             SourceNode *expression=map.values[n];
-            if(!expression || source_form(ctx, expression)!=AST_SPREAD_EXPR)
+            if(!expression || !source_is(expression, XR_HIR_NODE_SPREAD))
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Map spread has no source expression");
             XrXirType context=XR_XIR_UNIT;
             if(known && !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_MAP,.element=key,.result=element},&context))return false;
-            if(!source_collection_expression(ctx,source_spread_expr_form(ctx, expression).expr,
+            if(!source_collection_expression(ctx,source_only(ctx, expression),
                 (SourceExpectedType){known,context,false,expected.inferred},!expected.present || expected.inferred,&operands[used]))return false;
             entries[n]=(XrXirTypedCollectionEntry){.value=operands[used].type,.spread=true};
             const XrXirTypeNode *source=xr_xir_type_node(&ctx->types,operands[used].type);

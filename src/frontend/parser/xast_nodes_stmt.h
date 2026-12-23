@@ -239,14 +239,6 @@ typedef struct ChannelNewNode {
     AstNode *buffer_size;
 } ChannelNewNode;
 
-typedef enum XrSelectArmKind {
-    XR_SELECT_RECV,
-    XR_SELECT_SEND,
-    XR_SELECT_CLOSED,
-    XR_SELECT_DEFAULT,
-    XR_SELECT_TIMEOUT
-} XrSelectArmKind;
-
 typedef struct SelectCaseNode {
     char *var_name;
     AstNode *channel;
@@ -274,10 +266,6 @@ typedef struct DeferStmtNode {
     AstNode *body;
 } DeferStmtNode;
 
-/* Value one is the retired linked mode and must never alias isolated. */
-typedef enum XrSourceScopeMode {
-    XR_SOURCE_SCOPE_NORMAL = 0, XR_SOURCE_SCOPE_ISOLATED = 2
-} XrSourceScopeMode;
 /* A NULL key marks a `...value` entry that spreads a context snapshot. */
 typedef struct ProvideBinding {
     AstNode *key, *value;

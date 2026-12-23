@@ -12,9 +12,10 @@
  */
 #ifndef XXIR_SOURCE_SYNTAX_H
 #define XXIR_SOURCE_SYNTAX_H
-#include "../frontend/parser/xast.h"
-#include "../frontend/parser/xtype_ref.h"
 #include "../hir/xhir_tree.h"
+#include "../shared/xr_native_type_core.h"
+#include "../shared/xr_param_mode.h"
+#include "../shared/xr_view_origin.h"
 typedef struct SourceContext SourceContext;
 typedef struct SourceNode { XrHirNode row; } SourceNode;
 typedef SourceNode SourceParameter, SourceCatchClause, SourceDestructure;
@@ -28,6 +29,7 @@ typedef struct SourceThrowsClause {
     SourceTypeRef *type;
     int line, column;
 } SourceThrowsClause;
+typedef struct SourceArgumentLabel { const char *name; XrNameSpan span; } SourceArgumentLabel;
 typedef struct SourceImportMember {
     const char *name, *alias;
     XrNameSpan name_span, alias_span;
@@ -52,7 +54,6 @@ typedef struct SourceFixedBytesLiteralForm {
     bool append_nul;
 } SourceFixedBytesLiteralForm;
 typedef struct SourceBinaryForm { SourceNode *left, *right; } SourceBinaryForm;
-typedef struct SourceUnaryForm { SourceNode *operand; } SourceUnaryForm;
 typedef struct SourceBlockForm { SourceNode **statements; int count; } SourceBlockForm;
 typedef SourceBlockForm SourceProgramForm;
 typedef struct SourceVarDeclForm {
@@ -67,7 +68,7 @@ typedef struct SourceAssignmentForm { const char *name; SourceNode *value; } Sou
 typedef struct SourceCompoundAssignmentForm {
     const char *name;
     XrNameSpan name_span;
-    XrTokenType op;
+    uint32_t operation; /* XrHirOperator */
     SourceNode *value, *object;
 } SourceCompoundAssignmentForm;
 typedef struct SourceIncDecForm { const char *name; } SourceIncDecForm;
@@ -85,7 +86,6 @@ typedef struct SourceForInStmtForm {
     SourceNode *collection, *body;
 } SourceForInStmtForm;
 typedef struct SourceBreakStmtForm { const char *label; } SourceBreakStmtForm;
-typedef SourceBreakStmtForm SourceContinueStmtForm;
 typedef struct SourceFunctionDeclForm {
     const char *name;
     SourceParameter **params;
@@ -106,7 +106,7 @@ typedef struct SourceFunctionDeclForm {
 typedef struct SourceCallExprForm {
     SourceNode *callee, **arguments;
     XrCallArgAccess *arg_accesses;
-    XrCallArgLabel *arg_labels;
+    SourceArgumentLabel *arg_labels;
     int arg_count;
     SourceTypeRef **type_args;
     int type_arg_count;
@@ -119,7 +119,6 @@ typedef struct SourceFunctionRefForm {
 typedef struct SourceReturnStmtForm { SourceNode **values; int value_count; } SourceReturnStmtForm;
 typedef struct SourceIsExprForm { SourceNode *expr; SourceTypeRef *type; } SourceIsExprForm;
 typedef struct SourceAsExprForm { SourceNode *expr; SourceTypeRef *type; bool is_safe; } SourceAsExprForm;
-typedef struct SourceComptimeExprForm { SourceNode *expr; } SourceComptimeExprForm;
 typedef struct SourceArrayLiteralForm {
     SourceNode **elements;
     const XrHirSpan *element_spans;
@@ -128,7 +127,6 @@ typedef struct SourceArrayLiteralForm {
     bool is_repeat;
 } SourceArrayLiteralForm;
 typedef struct SourceTupleLiteralForm { SourceNode **elements; int count; } SourceTupleLiteralForm;
-typedef struct SourceSpreadExprForm { SourceNode *expr; } SourceSpreadExprForm;
 typedef struct SourceIndexGetForm { SourceNode *array, *index; } SourceIndexGetForm;
 typedef struct SourceIndexSetForm { SourceNode *array, *index, *value; } SourceIndexSetForm;
 typedef struct SourceSliceExprForm { SourceNode *source, *start, *end; } SourceSliceExprForm;
@@ -173,7 +171,6 @@ typedef struct SourceInterfaceDeclForm {
     SourceGenericParameter **type_params;
     int type_param_count;
 } SourceInterfaceDeclForm;
-typedef struct SourceInterfacePropertyForm { SourceTypeRef *prop_type; } SourceInterfacePropertyForm;
 typedef struct SourceFieldDeclForm {
     const char *name;
     SourceTypeRef *field_type;
@@ -191,7 +188,6 @@ typedef struct SourceMethodDeclForm {
     SourceTypeRef **conditions; /* a type parameter and its bounds */
     XrNameSpan receiver_mode_span;
     XrParamMode receiver_mode;
-    OperatorType op_type;
     XrBorrowOriginSyntaxState borrow_origin_syntax;
     int param_count, borrow_origin_count, attr_count, base_arg_count, type_param_count, condition_count;
     bool is_constructor, is_override, is_static, is_private, is_protected, is_getter, is_setter;
@@ -202,7 +198,7 @@ typedef struct SourceNewExprForm {
     const char *module_name, *class_name;
     SourceNode **arguments;
     XrCallArgAccess *arg_accesses;
-    XrCallArgLabel *arg_labels;
+    SourceArgumentLabel *arg_labels;
     int arg_count;
     SourceTypeRef **type_args;
     int type_arg_count;
@@ -213,7 +209,7 @@ typedef struct SourceSuperCallForm {
     const char *method_name;
     SourceNode **arguments;
     XrCallArgAccess *arg_accesses;
-    XrCallArgLabel *arg_labels;
+    SourceArgumentLabel *arg_labels;
     int arg_count;
 } SourceSuperCallForm;
 typedef struct SourceMemberSetForm {
@@ -240,8 +236,7 @@ typedef struct SourceTryCatchForm {
     SourceCatchClause **catch_clauses;
     int catch_count;
 } SourceTryCatchForm;
-typedef struct SourceTryExprForm { SourceNode *operand; XrTryMode mode; } SourceTryExprForm;
-typedef struct SourceThrowStmtForm { SourceNode *expression; } SourceThrowStmtForm;
+typedef struct SourceTryExprForm { SourceNode *operand; bool asserts; } SourceTryExprForm;
 typedef struct SourceImportStmtForm {
     const char *module_name, *alias;
     const XrHirImport *row;
@@ -262,7 +257,6 @@ typedef struct SourceDestructureDeclForm {
 typedef struct SourceDestructureAssignForm { SourceDestructure *pattern; SourceNode *value; } SourceDestructureAssignForm;
 typedef struct SourceMatchExprForm { SourceNode *expr, **arms; int arm_count; } SourceMatchExprForm;
 typedef struct SourceMatchArmForm { SourceNode *pattern, *guard, *body; } SourceMatchArmForm;
-typedef struct SourcePatternLiteralForm { SourceNode *value; } SourcePatternLiteralForm;
 typedef struct SourceRangeForm { SourceNode *start, *end; bool inclusive_end; } SourceRangeForm;
 typedef SourceRangeForm SourcePatternRangeForm;
 typedef struct SourcePatternMultiForm { SourceNode **patterns; int count; } SourcePatternMultiForm;
@@ -296,32 +290,25 @@ typedef struct SourceTypeAliasForm {
 typedef struct SourceGoExprForm {
     SourceNode *expr;
     const char *name;
-    uint8_t link_mode, spawn_kind;
-    bool explicit_discard, main_domain, background, pinned;
+    bool linked, thread, explicit_discard, main_domain, background, pinned;
 } SourceGoExprForm;
 typedef struct SourceAwaitExprForm {
     SourceNode *expr, *timeout, *into;
     bool is_any, is_all, is_any_success;
 } SourceAwaitExprForm;
-typedef struct SourceChannelNewForm { SourceNode *buffer_size; } SourceChannelNewForm;
 typedef struct SourceSelectStmtForm { SourceNode **cases; int case_count; } SourceSelectStmtForm;
 typedef struct SourceSelectCaseForm {
     const char *var_name;
     SourceNode *channel, *value, *body;
     XrSelectArmKind kind;
 } SourceSelectCaseForm;
-typedef struct SourceYieldStmtForm { SourceNode *value; } SourceYieldStmtForm;
-typedef struct SourceDeferStmtForm { SourceNode *body; } SourceDeferStmtForm;
 typedef struct SourceScopeBlockForm { SourceNode *body; uint8_t scope_mode; } SourceScopeBlockForm;
 typedef struct SourceProvideBlockForm {
     const SourceProvideBinding *bindings;
     int count;
     SourceNode *body;
 } SourceProvideBlockForm;
-typedef struct SourceMoveExprForm { SourceNode *expr; } SourceMoveExprForm;
-typedef struct SourceUnsafeExprForm { SourceNode *operand; } SourceUnsafeExprForm;
 typedef struct SourceTypeRefForm {
-    uint8_t kind, scalar_rep;
     int nchildren;
     int line, column;
     bool function_rest, parameter_escaping, requires_nosuspend, lends;
@@ -332,7 +319,7 @@ typedef struct SourceTypeRefForm {
     const char *name;
     const XrHirArgument *function_params; /* the mode of each is its access */
     SourceTypeRef **children;
-    XrTypeNameSpan name_span;
+    XrHirSpan name_span;
 } SourceTypeRefForm;
 typedef struct SourceParameterForm {
     const char *name;
@@ -352,7 +339,6 @@ typedef struct SourceCatchClauseForm {
     bool forbidden_header;
 } SourceCatchClauseForm;
 typedef struct SourceDestructureForm {
-    PatternType type;
     struct {
         struct { SourceDestructure **elements; int element_count; } array;
         struct { const char *name; SourceTypeRef *type; } identifier;
@@ -373,7 +359,7 @@ typedef struct SourceTree {
     void *links;                 /* a SourceNode or SourceTypeRef pointer for each link */
     SourceGenericParameter **parameters; /* one for each definition */
     XrCallArgAccess *accesses;   /* one for each argument row */
-    XrCallArgLabel *labels;
+    SourceArgumentLabel *labels;
     const char **names;          /* one for each member row */
     XrNameSpan *name_spans;
 } SourceTree;

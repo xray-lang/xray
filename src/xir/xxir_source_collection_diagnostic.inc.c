@@ -80,24 +80,22 @@ static bool source_collection_types_text(SourceContext *ctx,XrValueFormatSink si
 static bool source_collection_literal_retargetable(SourceContext *ctx,SourceNode *node,bool map,uint32_t depth) {
     if(!source_request_poll(ctx,node))return false;
     if(depth>=128)return source_fail(ctx,node,XR_XIR_BUDGET,"collection repair syntax depth exhausted");
-    if(node && source_form(ctx, node)==AST_GROUPING)
-        return source_collection_literal_retargetable(ctx,source_grouping_form(ctx, node),map,depth+1);
-    if(!node || source_form(ctx, node)!=(map?AST_MAP_LITERAL:AST_ARRAY_LITERAL))return false;
+    if(!node || !(map?source_is(node, XR_HIR_NODE_MAP):source_is_array(node)))return false;
     if(!map && source_array_literal_form(ctx, node).is_repeat)return false;
     uint32_t count=(uint32_t)(map?source_map_literal_form(ctx, node).count:source_array_literal_form(ctx, node).count);
     SourceNode **items=map?source_map_literal_form(ctx, node).values:source_array_literal_form(ctx, node).elements;
     for(uint32_t n=0;n<count;++n) {
         if(!source_request_poll(ctx,node))return false;
         SourceNode *item=items[n];
-        if(item && source_form(ctx, item)==AST_SPREAD_EXPR &&
-            !source_collection_literal_retargetable(ctx,source_spread_expr_form(ctx, item).expr,map,depth+1))return false;
+        if(item && source_is(item, XR_HIR_NODE_SPREAD) &&
+            !source_collection_literal_retargetable(ctx,source_only(ctx, item),map,depth+1))return false;
     }
     return true;
 }
 static bool source_collection_spread_retargetable(SourceContext *ctx,SourceNode *node,bool map,uint32_t ordinal) {
     SourceNode *item=map?source_map_literal_form(ctx, node).values[ordinal]:source_array_literal_form(ctx, node).elements[ordinal];
-    return item && source_form(ctx, item)==AST_SPREAD_EXPR &&
-        source_collection_literal_retargetable(ctx,source_spread_expr_form(ctx, item).expr,map,0);
+    return item && source_is(item, XR_HIR_NODE_SPREAD) &&
+        source_collection_literal_retargetable(ctx,source_only(ctx, item),map,0);
 }
 #include "xxir_source_collection_union_hint.inc.c"
 #include "xxir_source_collection_json_hint.inc.c"
@@ -143,7 +141,7 @@ static bool source_collection_type_failure(SourceContext *ctx,SourceNode *node,c
         second=source_range_start(&source_array_literal_form(ctx, node).element_spans[error.second]);
     }
     XrXirStatus allocation=XR_XIR_OK;
-    char *quote=map && key && source_form(ctx, b)==AST_VARIABLE && source_variable_form(ctx, b).name?
+    char *quote=map && key && source_is_name(b) && source_variable_form(ctx, b).name?
         source_map_bare_key_hint(ctx,b,&allocation):NULL;
     if(allocation!=XR_XIR_OK)return source_fail(ctx,b,allocation,"Map key diagnostic allocation failed");
     const XrModuleSpec *source=&ctx->graph->specs[ctx->module];XrFrontendReport *report=NULL;uint32_t id=0;

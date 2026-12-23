@@ -506,10 +506,10 @@ static bool source_array_spread_literal(SourceContext *ctx, SourceNode *node,
     for (int i = 0; i < literal.count; ++i) {
         SourceNode *child = literal.elements[i];
         if (!child) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Array literal entry is missing");
-        parts[i].spread = source_form(ctx, child) == AST_SPREAD_EXPR;
+        parts[i].spread = source_is(child, XR_HIR_NODE_SPREAD);
         SourceExpectedType hint = element;
         if (parts[i].spread) {
-            child = source_spread_expr_form(ctx, child).expr;
+            child = source_only(ctx, child);
             if (!child) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Array literal spread source is missing");
             hint = (SourceExpectedType){element.present,array,false,element.inferred};
         }
@@ -535,7 +535,7 @@ static bool source_array_spread_literal(SourceContext *ctx, SourceNode *node,
         return source_collection_type_failure(ctx,node,&input,error);
     if(status==XR_XIR_BAD_TYPE && error.kind==XR_XIR_TYPED_COLLECTION_SPREAD_SOURCE) {
         SourceNode *site=literal.elements[error.second];
-        if(site && source_form(ctx, site)==AST_SPREAD_EXPR)site=source_spread_expr_form(ctx, site).expr;
+        if(site && source_is(site, XR_HIR_NODE_SPREAD))site=source_only(ctx, site);
         return source_fail(ctx,site,XR_XIR_BAD_TYPE,"Array literal spread requires an Array value");
     }
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"Array literal elements require one exact type");
