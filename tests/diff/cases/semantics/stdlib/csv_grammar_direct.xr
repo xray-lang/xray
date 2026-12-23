@@ -1,0 +1,90 @@
+// csv follows RFC 4180: comments are no records, blanks are trimmed outside
+// quotes only, and a quote belongs at the start of a field. The expected rows
+// and places come from a second implementation of these rules, whose rows
+// agree with Python's csv module on text without comments and trimming.
+import csv
+import { CsvDelimiter, CsvDocument, CsvError, CsvErrorKind, CsvHeader, CsvParseReport } from csv
+
+fn kindName(kind: CsvErrorKind) -> string {
+    return match (kind) {
+        CsvErrorKind.UnterminatedQuote => "UnterminatedQuote",
+        CsvErrorKind.InvalidEscape => "InvalidEscape",
+        CsvErrorKind.FieldCountMismatch => "FieldCountMismatch",
+    }
+}
+
+fn show(name: string, report: CsvParseReport) {
+    print(name)
+    for (row in report.document.rows) { print("  [" + row.join("][") + "]") }
+    for (d in report.diagnostics) {
+        print("  ${kindName(d.kind)} byte ${d.byteOffset} line ${d.line} record ${d.record} column ${d.column}")
+    }
+}
+
+fn parsed(text: string, trim: bool = false, comment: string = "", skip: i64 = 0) -> CsvParseReport {
+    return try! csv.parseReport(text, trimFields: trim, commentPrefix: comment, skipRecords: skip)
+}
+
+show("a comment holds no data", parsed("# note,\"open\na,b\n  # kept\n", comment: "#"))
+show("a comment is no record", parsed("# one\n\na,b\n# two\n1,2\n3\n", comment: "#", skip: 1))
+show("a quoted field is no comment", parsed("\"#a\",b\n#c,d\n", comment: "#"))
+show("a comment after blanks", parsed("  # x,y,z\n a , b \n", trim: true, comment: "#"))
+try {
+    const wide = csv.parse("# a,b,c,d\n1,2\n", commentPrefix: "#", maxColumns: 2)
+    print("columns of a comment do not count ${len(wide.rows)}")
+} catch (e: CsvError) { print("refused") }
+
+show("blanks inside quotes stay", parsed("\"  hello  \",x\n", trim: true))
+show("blanks around quotes go", parsed(" \"a,b\"\t,\t\"c\" \n  d e  ,\n", trim: true))
+show("blanks count without trimFields", parsed(" a ,b \n"))
+show("text after a quote and blanks", parsed("\"a\" b ,c\n", trim: true))
+
+show("a quote inside a field", parsed("a\"b,c\nd \"x\" e,é\"\n"))
+show("a quote after a blank", parsed("a, \"b\"\n"))
+show("text after the closing quote", parsed("\"a\"b\"c,d\n"))
+show("an open quote", parsed("x,y\na,\"b\nc"))
+show("fields of the second line", parsed("a,b\n1\r\n2,3,4\r5,6"))
+
+fn detected(text: string, comment: string = "", skip: i64 = 0) {
+    const report = try! csv.parseReport(text, delimiter: CsvDelimiter.Auto, commentPrefix: comment, skipRecords: skip)
+    print("[${report.delimiter}] ${len(report.document.rows)} ${len(report.diagnostics)}")
+}
+detected("id,desc\n1,a;b;c;d\n2,e;f;g;h\n")
+detected("# a;b;c\n# a;b;c\n# a;b;c\n1,2\n", comment: "#")
+detected("\"a;b\"|\"c;d\"\n\"e;f;g\"|h\n")
+detected("5\" pipe;3\n6\" pipe;4\n")
+detected("title: a;b;c\nx\ty\n1\t2\n", skip: 1)
+detected("alone\n")
+detected("a|b;c;d")
+var long = "a;b;c,d\n".repeat(20000)
+detected(long)
+
+fn strict(text: string) {
+    try {
+        print("rows ${len(csv.parse(text).rows)}")
+    } catch (e: CsvError) {
+        print(match (e) {
+            CsvError.InvalidEscape { byteOffset, line } => "InvalidEscape ${byteOffset} line ${line}",
+            CsvError.UnterminatedQuote { byteOffset, line } => "UnterminatedQuote ${byteOffset} line ${line}",
+            CsvError.FieldCountMismatch { byteOffset, line } => "FieldCountMismatch ${byteOffset} line ${line}",
+            CsvError.FieldLimitExceeded { limit } => "FieldLimitExceeded ${limit}",
+            _ => "another error",
+        })
+    }
+}
+strict("a\"b,c\n\"open")
+strict("a,b\n1\n\"open")
+// The first mistake ends a strict parse, so the field behind it that is over
+// the limit is not reached.
+strict("a,b\n1\n" + "x".repeat(2000000))
+strict("a,b\n" + "x".repeat(2000000) + ",1\n")
+
+const document = CsvDocument()
+document.headers = ["plain", " blank", "tab\t"]
+document.rows.push(["a\"b\"", "é,ü", "\"\""])
+document.rows.push(["", "line\nbreak", "\u{FEFF}mark"])
+document.rows.push(["\r", "#", "x y"])
+const wire = try! csv.stringify(document)
+print(wire.replaceAll("\n", "|").replaceAll("\r", "^").replaceAll("\t", "~").replaceAll("\u{FEFF}", "BOM"))
+const again = try! csv.parse(wire, header: CsvHeader.FirstRow, trimFields: true)
+print(again.headers == document.headers, again.rows == document.rows)
