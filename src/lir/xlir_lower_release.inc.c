@@ -67,7 +67,7 @@ static bool lower_state_assign(LowerFunction *f, uint32_t b, uint32_t cell, uint
 /* A direct form can read a binding without taking an owner of its own. */
 static bool lower_reads_binding(const LowerFunction *f, uint32_t value, uint32_t id) {
     const XrXirInstruction *read = lower_place_definition(f->source, value);
-    if (!read || lower_grouped_operands(read->op)) return false;
+    if (!read || lower_grouped_operands(read->op) || !lower_operand_count(f->source, read)) return false;
     uint32_t from = read->args[0], place = lower_state_read(read->op) ? f->cell_for[from] :
         read->op == XR_XIR_PLACE_READ && f->array_places ? f->array_places[from] : UINT32_MAX;
     return (place != UINT32_MAX && f->current[place].id == id) || (from < f->value_count && f->values[from].id == id);
@@ -93,20 +93,37 @@ static bool lower_physical_release(LowerFunction *f, uint32_t b, uint32_t value,
         lower_owner_drop(f, b, &held);
 }
 
+/* Whether VALUE is released before anything happens behind instruction I. */
+static bool lower_ends_behind(const LowerFunction *f, uint32_t b, uint32_t i, uint32_t value) {
+    const XrXirInstruction *next = &f->source->instructions[i + 1];
+    const XrXirInstruction *end = f->source->instructions + f->source->blocks[b].first + f->source->blocks[b].count;
+    while (next < end && next->op == XR_XIR_RELEASE && next->args[0] != value) ++next;
+    return next < end && next->op == XR_XIR_RELEASE;
+}
+
 /* Whether the read of a binding at I hands its owner over: it is a take, or
  * the binding is released before anything else happens. */
 static bool lower_read_takes(const LowerFunction *f, uint32_t b, uint32_t i) {
-    const XrXirInstruction *read = &f->source->instructions[i], *next = read + 1;
-    const XrXirInstruction *end = f->source->instructions + f->source->blocks[b].first + f->source->blocks[b].count;
+    const XrXirInstruction *read = &f->source->instructions[i];
     if (read->op != XR_XIR_CELL_READ && read->op != XR_XIR_LOCAL_READ) return read->op == XR_XIR_CELL_TAKE;
-    while (next < end && next->op == XR_XIR_RELEASE && next->args[0] != read->args[0]) ++next;
-    return next < end && next->op == XR_XIR_RELEASE;
+    return lower_ends_behind(f, b, i, read->args[0]);
+}
+
+/* The error at I keeps its representation under another static type. It takes
+ * the owner over from one that ends here, and is one more owner otherwise. */
+static bool lower_error_renamed(LowerFunction *f, uint32_t b, uint32_t i, XrLirValue *result) {
+    uint32_t value = f->source->instructions[i].args[0];
+    if (!lower_value(f, value, result)) return false;
+    if (!lower_managed_type(f->owner, lower_value_type(f, *result))) return true;
+    if (!lower_ends_behind(f, b, i, value)) return lower_managed_copy(f, b, *result, result);
+    *lower_owner_slot(f, value) = f->values[value] = (XrLirValue){0};
+    return true;
 }
 
 static bool lower_release(LowerFunction *f, uint32_t b, uint32_t i) {
     uint32_t value = f->source->instructions[i].args[0];
     const XrXirTypes *types = f->owner->source->types;
-    XrXirType type = xr_xir_operand_type(f->source, value);
+    XrXirType type = lower_error_operand(f->owner, f->source, value);
     bool shared = lower_owned_cell(f->owner, f->owner->function, value);
     if (lower_released_place(f, value) && !shared) {
         uint32_t cell = f->cell_for[value];

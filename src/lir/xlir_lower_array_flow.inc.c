@@ -108,24 +108,6 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
     }
     return true;
 }
-/* ERROR_NARROW of an exact enum and ERROR_ERASE lower to their operand's own
- * LIR value, so an alias shares its root's state instead of carrying the owner
- * a second time. Narrowing an error union projects a member: a value of its own. */
-static uint32_t lower_catch_alias_root(const Lower *c, const XrXirFunction *source, uint32_t value) {
-    while (value >= source->parameter_count) {
-        const XrXirInstruction *op = &source->instructions[value - source->parameter_count];
-        if (op->op != XR_XIR_ERROR_NARROW && op->op != XR_XIR_ERROR_ERASE) break;
-        if (op->op == XR_XIR_ERROR_NARROW) {
-            XrXirType caught = lower_catch_type(c, source, op->args[0]);
-            /* Both a union projection and an erased payload copy introduce
-             * an independent owner, not an alias of the incoming error. */
-            if (caught == XR_XIR_ERROR || lower_is_error_union(c, caught)) break;
-        }
-        value = op->args[0];
-    }
-    return value;
-}
-
 static void lower_array_flow_cell(LowerFunction *f, uint32_t value, XrXirType type) {
     XR_DCHECK(f->cell_count < f->value_count, "each managed state has a distinct source value");
     uint32_t cell = f->cell_count++;
@@ -268,7 +250,7 @@ static bool lower_array_flow_values(LowerFunction *f) {
                      /* A method that is called at once makes no function value. */
                      definition->op == XR_XIR_CLASS_METHOD_REF))) continue;
                 bool cell = lower_owned_cell(c, c->function, value);
-                uint32_t root = cell ? lower_captured_cell(source, value) : lower_catch_alias_root(c, source, value);
+                uint32_t root = cell ? lower_captured_cell(source, value) : value;
                 if (cell && root < source->parameter_count) continue;
                 if (root != value && root >= source->parameter_count) {
                     if (f->array_values[root] == UINT32_MAX)

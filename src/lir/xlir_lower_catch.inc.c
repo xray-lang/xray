@@ -519,6 +519,7 @@ static void lower_free_error_plans(Lower *c) {
 
 /* A catch binding or a proved exit projects an active variant field. The
  * read borrows the field for this block, so an owned member takes its own copy. */
+static bool lower_error_renamed(LowerFunction *, uint32_t, uint32_t, XrLirValue *);
 static bool lower_catch_member(LowerFunction *f,uint32_t block,uint32_t value,XrXirType type,uint32_t variant,
     XrLirValue *result) {
     Lower *c = f->owner;
@@ -552,7 +553,8 @@ static bool lower_catch_value(LowerFunction *f, uint32_t block, const XrXirInstr
     bool member = op->op != XR_XIR_ERROR_ERASE && lower_error_union_member(c, lower_catch_type(c, f->source, op->args[0]),
         op->op == XR_XIR_ERROR_IS ? (XrXirType)op->immediate : op->type, &variant);
     if (op->op == XR_XIR_ERROR_NARROW && member) return lower_catch_member(f, block, op->args[0], op->type, variant, result);
-    if (op->op != XR_XIR_ERROR_IS) return lower_value(f, op->args[0], result);
+    if (op->op != XR_XIR_ERROR_IS)
+        return lower_error_renamed(f, block, (uint32_t)(op - f->source->instructions), result);
     if (member) {
         XrLirValue input = {0}, tag = {0}, ordinal = {0};
         XrLirInstruction read = {.op = XR_LIR_SUM_TAG, .type = XR_LIR_I64, .operands = &input, .operand_count = 1,

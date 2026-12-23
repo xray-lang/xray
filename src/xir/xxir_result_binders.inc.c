@@ -28,12 +28,12 @@ static bool result_throw_recipe(const XrXirModule *m, uint32_t f) {
         function->parameters[2]!=XR_XIR_I64 || function->parameters[3]!=XR_XIR_I64 ||
         function->operand_count!=3 || !function->operands || function->operands[0]!=1 ||
         function->operands[1]!=2 || function->operands[2]!=3 || function->block_count != 4 || !function->blocks ||
-        function->instruction_count != 7 || !function->instructions) return false;
+        function->instruction_count != 8 || !function->instructions) return false;
     const XrXirTypeNode *action = xr_xir_callable_signature(m->types,function->parameters[0]);
     if (!action || action->parameter_count || action->parameters || action->element != XR_XIR_TYPE_PARAMETER_BASE+1 ||
         action->flags != XR_XIR_CALLABLE_ROOT_UNRESOLVED || action->parameter_span != 2 ||
         action->result != XR_XIR_TYPE_PARAMETER_BASE) return false;
-    const XrXirBlock blocks[] = {{.count=1},{.first=1,.count=1},{.first=2,.count=3},{.first=5,.count=2}};
+    const XrXirBlock blocks[] = {{.count=1},{.first=1,.count=1},{.first=2,.count=3},{.first=5,.count=3}};
     for (uint32_t b = 0; b < 4; ++b) {
         const XrXirBlock *a = &function->blocks[b];
         if (a->first != blocks[b].first || a->count != blocks[b].count ||
@@ -46,9 +46,10 @@ static bool result_throw_recipe(const XrXirModule *m, uint32_t f) {
         {XR_XIR_ENUM_NEW,function->error_type,{0,3},{0},0,{0}},
         {XR_XIR_THROW,XR_XIR_UNIT,{7},{0},0,{0}},
         {XR_XIR_INVOKE_ERROR,XR_XIR_ERROR,{0},{0},1,{0}},
+        {XR_XIR_RELEASE,XR_XIR_UNIT,{9},{0},0,{0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}}
     };
-    for (uint32_t i = 0; i < 7; ++i)
+    for (uint32_t i = 0; i < 8; ++i)
         if (!result_instruction(&function->instructions[i],instructions[i])) return false;
     return true;
 }

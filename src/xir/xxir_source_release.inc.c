@@ -165,8 +165,6 @@ static bool source_release_takes(const SourceReleases *r, const XrXirInstruction
     case XR_XIR_RETURN: case XR_XIR_THROW: case XR_XIR_GENERATOR_YIELD: case XR_XIR_VALUE_TAKE: case XR_XIR_CELL_NEW_TAKE:
     case XR_XIR_CELL_TAKE:
         return !argument;
-    /* The error keeps its owner when only its static type changes. */
-    case XR_XIR_ERROR_ERASE: case XR_XIR_ERROR_NARROW: return true;
     case XR_XIR_CELL_WRITE_TAKE: return argument == 1;
     default: break;
     }
@@ -271,11 +269,9 @@ static bool source_release_within(const SourceReleases *r, uint32_t recipe, cons
         source_release_in_statement(r, here->lexical_parent_statement, value->end);
 }
 
-/* The type of what one owner ends. An error follows its handler. */
 static XrXirOwnerKind source_release_kind(const SourceReleases *r, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(&r->ctx->types, type);
-    if (type == XR_XIR_UNIT || type == XR_XIR_ERROR ||
-        (node && (node->kind == XR_XIR_TYPE_CELL || node->kind == XR_XIR_TYPE_UNION))) return XR_XIR_OWNER_NONE;
+    if (type == XR_XIR_UNIT || (node && node->kind == XR_XIR_TYPE_CELL)) return XR_XIR_OWNER_NONE;
     XrXirOwnerKind kind = source_owner_kind(r->ctx, type);
     return kind == XR_XIR_OWNER_STORAGE || kind == XR_XIR_OWNER_IDENTITY ? kind : XR_XIR_OWNER_NONE;
 }
@@ -285,8 +281,7 @@ static bool source_release_defines(const SourceReleases *r, uint32_t recipe) {
     XrXirOp op = r->body->recipes[recipe].instruction.op;
     /* The value of a checked call arrives with the marker of its normal edge. */
     return !source_recipe_roles[op].edges && (xr_xir_place_op_kind(op) == XR_XIR_PLACE_NONE || op == XR_XIR_LOCAL_UNINIT) &&
-        op != XR_XIR_CONST_STRING && op != XR_XIR_INVOKE_ERROR && op != XR_XIR_ERROR_NARROW && op != XR_XIR_ERROR_ERASE &&
-        op != XR_XIR_SCOPE_BEGIN;
+        op != XR_XIR_CONST_STRING && op != XR_XIR_SCOPE_BEGIN;
 }
 
 static void source_release_add(SourceReleases *r, SourceOwner value, XrXirOwnerKind kind) {
@@ -344,8 +339,10 @@ static bool source_release_inventory(SourceReleases *r) {
             XrXirOwnerKind kind = cell && r->captured[id] ? XR_XIR_OWNER_IDENTITY :
                 source_release_kind(r, cell ? xr_xir_cell_element(&r->ctx->types, op->type) : op->type);
             if (kind == XR_XIR_OWNER_NONE) continue;
-            source_release_add(r, (SourceOwner) {.id = id, .block = b, .since = i,
-                .cell = cell || empty, .empty = empty, .end = empty ? 0 : body->recipes[i].lexical_statement, .shared = source_release_reads_place(op->op)}, kind);
+            /* A handler gives the error up as soon as it is done with it. */
+            bool caught = op->type == XR_XIR_ERROR || op->op == XR_XIR_ERROR_NARROW;
+            source_release_add(r, (SourceOwner) {.id = id, .block = b, .since = i, .cell = cell || empty, .empty = empty,
+                .end = empty || caught ? 0 : body->recipes[i].lexical_statement, .shared = source_release_reads_place(op->op)}, kind);
         }
     }
     return r->ctx->diagnostic.status == XR_XIR_OK;

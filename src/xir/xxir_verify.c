@@ -1496,8 +1496,8 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
                 function->instructions[op->args[0] - function->parameter_count].op != XR_XIR_LOCAL_UNINIT) ||
             (node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE)) ||
             (!xir_effect_evidence_is_closed(context->module) && context->module->stage != XR_XIR_LOWERED &&
-                !xr_xir_type_is_parameter(expected) && !xr_xir_type_is_owned(context->module->types, expected)))
-            return XR_XIR_BAD_TYPE;
+                expected != XR_XIR_ERROR && !xr_xir_type_is_parameter(expected) &&
+                !xr_xir_type_is_owned(context->module->types, expected))) return XR_XIR_BAD_TYPE;
     }
     if (op->op == XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_WRITE_TAKE) {
         expected = xr_xir_operand_type(function, op->args[0]);
