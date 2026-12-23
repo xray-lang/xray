@@ -11,7 +11,6 @@
 #include "xir/xxir_generic.h"
 #include "xir/xxir_internal.h"
 #include "xir/xxir_implementation_verify.h"
-#include "xir/xxir_lexical.h"
 #include "xir/xxir_source_query_internal.h"
 #include "types/xty_pool.h"
 #include "xir/xxir_view_types_internal.h"
@@ -963,7 +962,7 @@ static void text_binary_rewind(const XrXirSourceRequest *request) {
     text_effect_node_cancellation(result.checked);
     xr_xir_compile_source_result_free(&result);text_physical_zero();
 }
-static void text_lexical_nesting(const XrXirSourceRequest *request) {
+static void text_expression_nesting(const XrXirSourceRequest *request) {
     /* The callback is four full expressions deep. The conditional return
      * leaves the surrounding arms, while the other path finishes normally. */
     static const char source[] =
@@ -988,7 +987,7 @@ static void text_lexical_nesting(const XrXirSourceRequest *request) {
     CHECK(calls==1&&returns==2);
     xr_xir_compile_source_result_free(&result);text_physical_zero();
 }
-static void text_lexical_rewind(const XrXirSourceRequest *request) {
+static void text_step_rewind(const XrXirSourceRequest *request) {
     /* A discarded step must not split the later statements or add an
      * extra temporary. The final print spans an allocation boundary. */
     static const char source[] =
@@ -1003,62 +1002,36 @@ static void text_lexical_rewind(const XrXirSourceRequest *request) {
     for(uint32_t f=0;f<module->function_count;++f) {
         const XrXirFunction *fn=&module->functions[f];
         if(fn->name_length!=6||memcmp(fn->name,"invoke",6))continue;
-        XirLexicalFunction row={0};
-        CHECK(xr_xir_compile_lexical_function(result.checked,f,&row)==XR_XIR_OK);
-        uint32_t live=0,started=0,ended=0,returned=0,breaks=0;
-        for(uint32_t i=0;i<row.event_count;++i) {
-            const XirLexicalEvent *event=&row.events[i];
-            if(event->kind==XIR_LEXICAL_TEMP_BEGIN) {
-                CHECK(!live&&event->statement);
-                live=event->statement;++started;
-            } else if(event->kind==XIR_LEXICAL_TEMP_END||event->kind==XIR_LEXICAL_RETURN) {
-                CHECK(live&&event->statement==live);
-                live=0;
-                if(event->kind==XIR_LEXICAL_RETURN)++returned;
-                else ++ended;
-            } else if(event->kind==XIR_LEXICAL_BREAK)++breaks;
-        }
-        CHECK(!live&&started==8&&ended==7&&returned==1&&breaks==1);
+        uint32_t calls=0;
+        for(uint32_t i=0;i<fn->instruction_count;++i)calls+=fn->instructions[i].op==XR_XIR_CALL_INDIRECT;
+        CHECK(calls==5);
         ++found;
     }
     CHECK(found==1);
     xr_xir_compile_source_result_free(&result);text_physical_zero();
 }
-static void match_lexical_facts(const XrXirSourceResult *result,const char *path) {
+static void match_payload_facts(const XrXirSourceResult *result,const char *path) {
     const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
     CHECK(path && module && result->snapshot);
     unsigned found=0;
     for (uint32_t f=0;f<module->function_count;++f) {
         const XrXirFunction *body=&module->functions[f];
         if (body->name_length!=4 || memcmp(body->name,"pick",4)) continue;
-        XirLexicalFunction row={0};
-        CHECK(xr_xir_compile_lexical_function(result->checked,f,&row)==XR_XIR_OK);
         const XrXirInstruction *test=NULL;
         for (uint32_t i=0;i<body->instruction_count;++i)
             if (body->instructions[i].op==XR_XIR_BRANCH) { CHECK(!test);test=&body->instructions[i]; }
         CHECK(test && test->targets[0]!=test->targets[1]);
         for (uint32_t arm=0;arm<2;++arm) {
-            uint32_t block=test->targets[arm],scope=UINT32_MAX,fields=0,leaves=0;
-            CHECK(block<body->block_count);
-            for (uint32_t i=0;i<row.event_count;++i) {
-                const XirLexicalEvent *e=&row.events[i];
-                if (e->block!=block) continue;
-                if (e->kind==XIR_LEXICAL_ENTER) {
-                    CHECK(scope==UINT32_MAX && e->instruction==body->blocks[block].first);
-                    scope=e->scope;
-                } else if (e->kind==XIR_LEXICAL_BIND) {
-                    CHECK(e->scope==scope && e->binding<row.binding_count && !leaves);
-                    CHECK(row.bindings[e->binding].scope==scope && row.bindings[e->binding].value==e->value);
-                    CHECK(e->value>=body->parameter_count && e->value-body->parameter_count<body->instruction_count);
-                    const XrXirInstruction *get=&body->instructions[e->value-body->parameter_count];
-                    CHECK(get->op==XR_XIR_ENUM_GET && get->immediate==arm && get->args[1]==fields);
-                    ++fields;
-                } else if (e->kind==XIR_LEXICAL_LEAVE) {
-                    CHECK(scope==e->scope && fields==2);
-                    ++leaves;
-                }
+            uint32_t fields=0;
+            CHECK(test->targets[arm]<body->block_count);
+            const XrXirBlock *block=&body->blocks[test->targets[arm]];
+            for (uint32_t i=block->first;i<block->first+block->count;++i) {
+                const XrXirInstruction *get=&body->instructions[i];
+                if (get->op!=XR_XIR_ENUM_GET) continue;
+                CHECK(get->immediate==arm && get->args[1]==fields);
+                ++fields;
             }
-            CHECK(scope<row.scope_count && leaves==1 && fields==2);
+            CHECK(fields==2);
         }
         ++found;
     }
@@ -1083,42 +1056,36 @@ static void text_match_complex_arms(const XrXirSourceRequest *request) {
     const XrXirModule *module=xr_xir_compile_artifact_module(result.checked);
     CHECK(module && result.snapshot);
     static const char *const names[]={"guarded","block","nested","wrapped","pair","bound"};
-    unsigned omitted=0;
+    unsigned found=0;
     for(uint32_t f=0;f<module->function_count;++f) {
         const XrXirFunction *body=&module->functions[f];
         for (unsigned n=0;n<sizeof(names)/sizeof(names[0]);++n) {
             if (body->name_length!=strlen(names[n]) || memcmp(body->name,names[n],body->name_length)) continue;
-            XirLexicalFunction row={0};
-            CHECK(xr_xir_compile_lexical_function(result.checked,f,&row)==XR_XIR_UNRESOLVED);
-            omitted|=1u<<n;
+            found|=1u<<n;
         }
     }
-    CHECK(omitted==(1u<<(sizeof(names)/sizeof(names[0])))-1);
+    CHECK(found==(1u<<(sizeof(names)/sizeof(names[0])))-1);
     xr_xir_compile_source_result_free(&result);text_physical_zero();
 }
 
-static void selective_lexical_facts(const XrXirSourceResult *result,const char *path) {
+static void scalar_and_callable_facts(const XrXirSourceResult *result,const char *path) {
     const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
     CHECK(path && module && result->snapshot);
-    unsigned retained=0,omitted=0;
+    /* A local that holds a callable has a Cell. It ends with the function. */
+    unsigned found=0;
     for (uint32_t f=0;f<module->function_count;++f) {
         const XrXirFunction *body=&module->functions[f];
-        XirLexicalFunction row={0};
-        if (body->name_length==6 && !memcmp(body->name,"scalar",6)) {
-            CHECK(xr_xir_compile_lexical_function(result->checked,f,&row)==XR_XIR_UNRESOLVED);
-            CHECK(!row.scopes && !row.bindings && !row.events);
-            ++omitted;
-        } else if (body->name_length==4 && !memcmp(body->name,"keep",4)) {
-            CHECK(xr_xir_compile_lexical_function(result->checked,f,&row)==XR_XIR_OK);
-            CHECK(row.scope_count && row.binding_count>=2 && row.event_count);
-            for (uint32_t b=0;b<row.binding_count;++b) {
-                const XirLexicalBinding *binding=&row.bindings[b];
-                CHECK(binding->key.function==f && binding->scope<row.scope_count && binding->order==b);
-            }
-            ++retained;
+        bool keep=body->name_length==4 && !memcmp(body->name,"keep",4);
+        if (!keep && (body->name_length!=6 || memcmp(body->name,"scalar",6))) continue;
+        uint32_t cells=0,releases=0;
+        for (uint32_t i=0;i<body->instruction_count;++i) {
+            cells+=body->instructions[i].op==(keep ? XR_XIR_CELL_NEW_TAKE : XR_XIR_CELL_NEW);
+            releases+=body->instructions[i].op==XR_XIR_RELEASE;
         }
+        CHECK(cells==1 && releases==(keep ? 1u : 0u));
+        ++found;
     }
-    CHECK(omitted==1 && retained==1);
+    CHECK(found==2);
 }
 /* Function, parameters and locals cross the first four name blocks. The
  * outer binding remains visible after the nested return and scope exit. */
@@ -1704,15 +1671,15 @@ int main(int argc,char **argv) {
         text_allocations(&request,ordered,sizeof(ordered)-1,rune_sort_facts);
         text_allocations(&request,joined,sizeof(joined)-1,enum_join_facts);
         text_allocations(&request,iterated,sizeof(iterated)-1,string_iteration_facts);
-        text_allocations(&request,mixed,sizeof(mixed)-1,selective_lexical_facts);
+        text_allocations(&request,mixed,sizeof(mixed)-1,scalar_and_callable_facts);
         static const char match_scopes[] =
             "enum Choice{A{v:string,n:i64},B{v:string,n:i64}}\n"
             "fn pick(x:Choice,cb:fn(i64)->i64)->i64{return match(x){"
             "Choice.A{n,v}=>cb(n),Choice.B{v,n}=>cb(n+1)}}\n";
-        text_allocations(&request,match_scopes,sizeof(match_scopes)-1,match_lexical_facts);
+        text_allocations(&request,match_scopes,sizeof(match_scopes)-1,match_payload_facts);
         text_match_complex_arms(&request);
-        text_lexical_rewind(&request);
-        text_lexical_nesting(&request);
+        text_step_rewind(&request);
+        text_expression_nesting(&request);
         text_binary_rewind(&request);
         text_allocations(&request,fixed,sizeof(fixed)-1,fixed_facts);
         text_allocations(&request,field,sizeof(field)-1,fixed_field_facts);

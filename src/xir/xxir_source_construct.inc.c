@@ -9,7 +9,6 @@
 /* Dense construction facts freeze before Built enters the common checker.
  * The producer's bookkeeping supplies bindings, not independent authority. */
 #include "xxir_source_generator_methods.inc.c"
-#include "xxir_source_lexical.inc.c"
 static bool source_mem_return_facts(SourceContext *ctx,XrXirBorrowReturns *output) {
     XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
     XrXirBorrowReturn *rows=source_alloc(ctx,ctx->function_count,sizeof(*rows));
@@ -941,7 +940,7 @@ static void source_construct(SourceContext *ctx, XrXirSourceResult *output) {
         source_instance_literals_finish(ctx) && source_materialization_finish(ctx) && source_check_record_alignments(ctx) &&
         source_class_carriers(ctx) && source_local_errors_finish(ctx) &&
         source_class_implicit_stages_check(ctx,first_implicit_stage,last_implicit_stage) &&
-        source_parameter_names_finish(ctx) && source_typed_body_finish(ctx) && source_effect_prepare(ctx) && source_construction_ready(ctx) && source_semantic_prepare(ctx) && source_lexical_prepare(ctx) && source_view_prepare(ctx) && source_lexical_refresh(ctx,NULL) && source_borrow_calls(ctx)) {
+        source_parameter_names_finish(ctx) && source_typed_body_finish(ctx) && source_effect_prepare(ctx) && source_construction_ready(ctx) && source_semantic_prepare(ctx) && source_view_prepare(ctx) && source_borrow_calls(ctx)) {
         source_release_retired_arrays(ctx);
         if (!source_quiescent_storage(ctx)){xr_hir_body_end(ctx->typed_body);return;}
         XrXirDeclarations declarations;

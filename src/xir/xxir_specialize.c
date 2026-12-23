@@ -837,7 +837,6 @@ static bool spec_hashable_type(SpecContext *c,uint32_t type_index) {
     c->hashable_witnesses[c->hashable_witness_count++]=(XrXirHashableWitness){type,equals,hash};
     return true;
 }
-#include "xxir_specialize_lexical.inc.c"
 static XrXirStatus spec_provenance(SpecContext *c, XrXirProvenance **output) {
     XrXirStatus allocation_status = XR_XIR_OK;
     uint64_t bytes = (uint64_t)c->count * sizeof(XrXirOrigin);
@@ -852,10 +851,6 @@ static XrXirStatus spec_provenance(SpecContext *c, XrXirProvenance **output) {
     }
     XrXirProvenance evidence = {.kind=c->evaluation?XR_XIR_EVIDENCE_EVALUATION:XR_XIR_EVIDENCE_INSTANCE,
         .source=(XrXirArtifact *)c->source_artifact,.origins=origins,.count=c->count};
-    if (!spec_lexical(c,&evidence.lexical)) {
-        xr_compile_resources_free(origins);
-        return c->diagnostic.status==XR_XIR_OK ? XR_XIR_BAD_STRUCTURE : c->diagnostic.status;
-    }
     if (c->evaluation) evidence.evaluation=*c->evaluation;
     const XrXirEffects *source_read=c->effects?c->effects:c->verification_effects;
     XrXirStatus status = source_read ? xr_xir_compile_provenance_copy_source_effects(

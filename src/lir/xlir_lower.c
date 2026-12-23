@@ -1,3 +1,5 @@
+#include <stdio.h>
+#include <stdlib.h>
 /*
  * xray - Lightweight typed scripting with native concurrency
  * https://www.xray-lang.org
@@ -46,7 +48,6 @@
 #include "../xir/xxir_parallel_auth.h"
 #include "shared/xr_atomic_order.h"
 #include "../xir/xxir_closure_placement.h"
-#include "../xir/xxir_lexical.h"
 #include "../xir/xxir_instruction_flow.h"
 #include "../xir/xxir_effect_module_export_internal.h"
 #include "../xir/xxir_native_callable.h"
@@ -2653,7 +2654,7 @@ static bool lower_buffer_pointer_admit(Lower *c, const XrXirFunction *f, const X
 
 /* A direct go already carries the worker and its scalar captures. The
  * unobserved literal's Frame would only duplicate those values. Keep the
- * checked reference itself for lexical, placement and Sendable proofs. */
+ * checked reference itself for the placement and Sendable proofs. */
 static bool lower_direct_worker_reference(Lower *c, const XrXirBlock *block,
     const XrXirFunction *f, const XrXirInstruction *op) {
     if (op->op != XR_XIR_FUNCTION_REF || op + 1 >= f->instructions + block->first + block->count)
@@ -2672,8 +2673,7 @@ static bool lower_direct_worker_reference(Lower *c, const XrXirBlock *block,
             lir_pod_scalar(lower_type(c, xr_xir_operand_type(f, capture))) >= XR_POD_SCALAR_COUNT)
             return false;
     }
-    XirLexicalFunction lexical = {0};
-    return xr_xir_compile_lexical_function(c->request->closed, c->function, &lexical) == XR_XIR_OK;
+    return true;
 }
 
 /* Cell<Unit> carries no data operand. Keep the checked Cell in XIR and omit
@@ -5705,7 +5705,7 @@ static bool lower_body_instruction(LowerFunction *f, uint32_t b, uint32_t *at) {
     }
     if (op->op == XR_XIR_ERROR_IS || op->op == XR_XIR_ERROR_NARROW || op->op == XR_XIR_ERROR_ERASE) {
         if (!lower_catch_value(f,b,op,&f->values[result])) return false;
-        /* A union member projection is a state of its own; an alias rewrites its root's same value. */
+        /* A member read from an error union has a state of its own. */
         if (f->array_values && f->array_values[result] != UINT32_MAX)
             f->current[f->array_values[result]] = f->values[result];
         return true;
@@ -6537,7 +6537,18 @@ static bool lower_parallel_range_body(Lower *c, XrLirFunction function, XrLirOp 
     return lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
 
+static void dbg_xir(const Lower *c, uint32_t index) {
+    const XrXirFunction *b = &c->source->functions[index]; uint32_t pc = b->parameter_count;
+    fprintf(stderr, "FN %u params %u\n", index, pc);
+    for (uint32_t k = 0; k < b->block_count; ++k) { fprintf(stderr, " b%u unwind %u\n", k, b->blocks[k].unwind);
+      for (uint32_t q = b->blocks[k].first; q < b->blocks[k].first + b->blocks[k].count; ++q) { const XrXirInstruction *o = &b->instructions[q];
+        const char *nm = xr_xir_op_name(o->op);
+        fprintf(stderr, "  v%u %s t%u args %u %u imm %lld -> %u %u", pc + q, nm ? nm : "?", o->type, o->args[0], o->args[1], (long long)o->immediate, o->targets[0], o->targets[1]);
+        if (nm && o->args[1] && o->args[1] < 12 && o->args[0] + o->args[1] <= b->operand_count) { fprintf(stderr, "  ["); for (uint32_t z = 0; z < o->args[1]; ++z) fprintf(stderr, " %u", b->operands[o->args[0] + z]); fprintf(stderr, " ]"); }
+        fprintf(stderr, "\n"); } }
+}
 static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
+    if (getenv("XRX") && !consuming) dbg_xir(c, index);
     c->function = index;
     c->block = 0;
     c->instruction = UINT32_MAX;

@@ -210,7 +210,9 @@
     "source_error": ":3:17: error: E0327: unknown named argument"
   },
   "method_named": {
-    "lowering_error": ":3:11: CLASS_METHOD_REF is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "route\n",
+    "stderr": ""
   },
   "path_override_present": {
     "exit": 0,

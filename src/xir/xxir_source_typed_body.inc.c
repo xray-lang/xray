@@ -45,8 +45,7 @@ static bool source_hir_scope_root(SourceContext *ctx) {
         source_hir_origin(ctx,function->node,0),ctx->request,&root);
     if (status!=XR_XIR_OK)return source_fail(ctx,function->node,status,"typed function scope receive failed");
     function->typed_scope=root;
-    return source_lexical_event(ctx,(XirLexicalEvent){.kind=XIR_LEXICAL_ENTER,
-        .scope=root.index,.target=UINT32_MAX,.binding=UINT32_MAX,.value=UINT32_MAX});
+    return source_nesting(ctx,SOURCE_NESTING_SCOPE,root.index,UINT32_MAX);
 }
 static bool source_hir_scope_declare(SourceContext *ctx, AstNode *node,
     XrHirBodyScope *previous, XrHirBodyScope *scope) {
@@ -59,9 +58,7 @@ static bool source_hir_scope_declare(SourceContext *ctx, AstNode *node,
 static bool source_hir_scope_activate(SourceContext *ctx, XrHirBodyScope scope,
     XrHirBodyScope previous) {
     ctx->bodies[ctx->function].typed_scope = scope;
-    return source_lexical_event(ctx, (XirLexicalEvent){.kind=XIR_LEXICAL_ENTER,
-        .scope=scope.index, .target=previous.owner ? previous.index : UINT32_MAX,
-        .binding=UINT32_MAX, .value=UINT32_MAX});
+    return source_nesting(ctx, SOURCE_NESTING_SCOPE, scope.index, previous.owner ? previous.index : UINT32_MAX);
 }
 static bool source_hir_scope_enter(SourceContext *ctx,AstNode *node,XrHirBodyScope *previous) {
     XrHirBodyScope scope = {0};
@@ -69,11 +66,6 @@ static bool source_hir_scope_enter(SourceContext *ctx,AstNode *node,XrHirBodySco
         source_hir_scope_activate(ctx,scope,*previous);
 }
 static void source_hir_scope_leave(SourceContext *ctx,XrHirBodyScope previous) {
-    SourceFunction *body = &ctx->bodies[ctx->function];
-    if (!ctx->returned && body->typed_scope.owner && ctx->diagnostic.status == XR_XIR_OK)
-        source_lexical_event(ctx, (XirLexicalEvent){.kind=XIR_LEXICAL_LEAVE,
-            .scope=body->typed_scope.index, .target=previous.owner ? previous.index : UINT32_MAX,
-            .binding=UINT32_MAX, .value=UINT32_MAX});
     ctx->bodies[ctx->function].typed_scope=previous;
 }
 /* Leave a scope for the code after it. The cleanups that were registered above
@@ -207,7 +199,7 @@ static bool source_hir_binding_emitted(SourceContext *ctx,const XrHirBindingActi
         function->block_count?function->current_block.identity:UINT32_MAX,checked.formal,checked.argument,type,
         instruction,value&&value->type!=XR_XIR_UNIT&&value->id!=UINT32_MAX,false,spare};
     function->typed_projections=projection;
-    return source_lexical_binding_event(ctx, action, value);
+    return source_nesting_binding(ctx, action->use, value);
 }
 static bool source_hir_discard_to(SourceContext *ctx,const SourceHirProjection *stop) {
     SourceFunction *body=&ctx->bodies[ctx->function];

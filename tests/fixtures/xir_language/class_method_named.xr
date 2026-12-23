@@ -1,0 +1,34 @@
+// A method that has a name keeps the receiver it was taken from until the
+// name ends, also after a variable that held the receiver changed.
+class Holder {
+    tx: Sender<i64>
+    init(tx: move Sender<i64>) { this.tx = tx }
+    size() -> i64 { return 1 }
+}
+fn state(rx: Receiver<i64>) -> string {
+    match (rx.tryRecv()) {
+        Recv.Empty => { return "open" },
+        Recv.Closed => { return "closed" },
+        _ => { return "value" },
+    }
+}
+fn named(rx: Receiver<i64>, tx: move Sender<i64>) {
+    const m = Holder(move tx).size
+    print(m())
+    print("held", state(rx))
+}
+fn replaced(rx: Receiver<i64>, tx: move Sender<i64>) {
+    const (other, _) = Channel<i64>(1)
+    var h = Holder(move tx)
+    const m = h.size
+    print(m())
+    h = Holder(move other)
+    print("held", state(rx), h.size())
+}
+fn unnamed(rx: Receiver<i64>, tx: move Sender<i64>) {
+    print(Holder(move tx).size(), state(rx))
+    print("ended", state(rx))
+}
+{ const (tx, rx) = Channel<i64>(1); named(rx, move tx); print(state(rx)) }
+{ const (tx, rx) = Channel<i64>(1); replaced(rx, move tx); print(state(rx)) }
+{ const (tx, rx) = Channel<i64>(1); unnamed(rx, move tx); print(state(rx)) }

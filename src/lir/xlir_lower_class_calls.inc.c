@@ -47,25 +47,6 @@ static void lower_class_instruction_uses(const Lower *c, const XrXirFunction *bo
     }
 }
 
-static void lower_class_lexical_uses(const XrXirFunction *body, const XirLexicalFunction *lexical,
-    uint8_t *uses) {
-    for (uint32_t n = 0; n < lexical->binding_count; ++n)
-        lower_class_note_use(body,uses,lexical->bindings[n].value);
-    for (uint32_t n = 0; n < lexical->event_count; ++n) {
-        const XirLexicalEvent *event = &lexical->events[n];
-        lower_class_note_use(body,uses,event->value);
-        uint32_t producer = event->instruction;
-        if (event->position == XIR_LEXICAL_BEFORE && producer) --producer;
-        else if (event->position != XIR_LEXICAL_AFTER) continue;
-        if (producer >= body->instruction_count || body->instructions[producer].op != XR_XIR_CLASS_METHOD_REF)
-            continue;
-        if (event->kind == XIR_LEXICAL_LEAVE || event->kind == XIR_LEXICAL_TEMP_END ||
-            ((event->kind == XIR_LEXICAL_TAKE || event->kind == XIR_LEXICAL_REPLACE) &&
-             event->value == body->instructions[producer].args[0]))
-            uses[producer] = 2;
-    }
-}
-
 static bool lower_class_immediate_call(const XrXirFunction *body, uint32_t producer) {
     const XrXirInstruction *call = &body->instructions[producer + 1];
     return body->instructions[producer].op == XR_XIR_CLASS_METHOD_REF &&
@@ -293,20 +274,9 @@ static bool lower_class_calls_plan(Lower *c, uint32_t function) {
     if (!lower_class_call_status(c,status)) return false;
     LowerClassCallPlan *plan = &c->class_calls[function];
     plan->planned = true;
-    /* A body without lexical rows has no event that could end the receiver
-     * between the reference and the call that follows it. */
-    XirLexicalFunction lexical = {0};
-    /* Lexical facts only show that a method value has a name. A body without
-     * them still calls directly: a call right after its only reference sees
-     * the receiver of that reference, named or not. */
-    status = xr_xir_compile_lexical_function(closed,function,&lexical);
-    if (status != XR_XIR_OK && status != XR_XIR_UNRESOLVED) return lower_class_call_status(c,status);
-    status = XR_XIR_OK;
-
     uint8_t *uses = xir_compile_calloc(context,body->instruction_count,1,&status);
     if (!lower_class_call_status(c,status)) return false;
     lower_class_instruction_uses(c,body,uses);
-    lower_class_lexical_uses(body,&lexical,uses);
     for (uint32_t b = 0; b < body->block_count && status == XR_XIR_OK; ++b) {
         const XrXirBlock *block = &body->blocks[b];
         if (block->count < 2) continue;

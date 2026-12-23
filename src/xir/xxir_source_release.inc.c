@@ -221,8 +221,8 @@ static bool source_release_live_block(const SourceReleases *r, uint32_t block) {
 }
 
 static uint32_t *source_release_parent(const SourceReleaseTree *tree, uint32_t name) {
-    uint32_t copy = name & ~SOURCE_LEXICAL_COPY;
-    if (name & SOURCE_LEXICAL_COPY) return copy < tree->total - tree->count ? &tree->parents[tree->count + copy] : NULL;
+    uint32_t copy = name & ~SOURCE_NAME_COPY;
+    if (name & SOURCE_NAME_COPY) return copy < tree->total - tree->count ? &tree->parents[tree->count + copy] : NULL;
     return name - tree->base < tree->count ? &tree->parents[name - tree->base] : NULL;
 }
 
@@ -230,9 +230,9 @@ static uint32_t *source_release_parent(const SourceReleaseTree *tree, uint32_t n
 static bool source_release_tree(SourceReleases *r) {
     SourceReleaseTree *tree = &r->statements;
     uint32_t first = UINT32_MAX, last = 0;
-    for (const SourceLexicalEvent *event = r->body->lexical_events; event; event = event->next) {
-        uint32_t name = event->event.statement;
-        if (event->event.kind != XIR_LEXICAL_TEMP_BEGIN || name & SOURCE_LEXICAL_COPY) continue;
+    for (const SourceNesting *nesting = r->body->nestings; nesting; nesting = nesting->next) {
+        uint32_t name = nesting->name;
+        if (nesting->kind != SOURCE_NESTING_EXPRESSION || name & SOURCE_NAME_COPY) continue;
         if (name < first) first = name;
         if (name > last) last = name;
     }
@@ -241,10 +241,9 @@ static bool source_release_tree(SourceReleases *r) {
     if (!tree->total) return true;
     tree->parents = source_scratch(r->ctx, tree->total, sizeof(*tree->parents), true);
     if (!tree->parents) return false;
-    for (const SourceLexicalEvent *event = r->body->lexical_events; event; event = event->next) {
-        uint32_t *parent = event->event.kind == XIR_LEXICAL_TEMP_BEGIN ?
-            source_release_parent(tree, event->event.statement) : NULL;
-        if (parent) *parent = event->event.parent_statement;
+    for (const SourceNesting *nesting = r->body->nestings; nesting; nesting = nesting->next) {
+        uint32_t *parent = nesting->kind == SOURCE_NESTING_EXPRESSION ? source_release_parent(tree, nesting->name) : NULL;
+        if (parent) *parent = nesting->within;
     }
     return true;
 }
@@ -262,10 +261,10 @@ static bool source_release_in_scope(const SourceReleases *r, uint32_t name, uint
     while (name != UINT32_MAX && name != in) {
         XrHirBodyScope parent = {0};
         XrHirBodyOrigin origin;
-        if (name & SOURCE_LEXICAL_COPY) {
-            name = r->body->scope_copies[name & ~SOURCE_LEXICAL_COPY].parent;
+        if (name & SOURCE_NAME_COPY) {
+            name = r->body->scope_copies[name & ~SOURCE_NAME_COPY].parent;
         } else {
-            name = xr_hir_body_lexical_scope(r->ctx->typed_body, name, &parent, &origin) && parent.owner ?
+            name = xr_hir_body_scope_origin(r->ctx->typed_body, name, &parent, &origin) && parent.owner ?
                 parent.index : UINT32_MAX;
         }
     }
@@ -317,12 +316,19 @@ static void source_release_add(SourceReleases *r, SourceOwner value, XrXirOwnerK
 }
 
 /* Two names of one value keep it until the outer one ends. */
+static void source_release_name(SourceReleases *r, uint32_t value, uint32_t within) {
+    uint32_t *scope = &r->scope[value];
+    if (*scope == SOURCE_RELEASE_NONE || source_release_in_scope(r, *scope, within)) *scope = within;
+}
+
 static void source_release_bindings(SourceReleases *r) {
-    for (const SourceLexicalEvent *event = r->body->lexical_events; event; event = event->next) {
-        if (event->event.kind != XIR_LEXICAL_BIND || event->event.value == UINT32_MAX) continue;
-        uint32_t *scope = &r->scope[event->event.value];
-        if (*scope == SOURCE_RELEASE_NONE || source_release_in_scope(r, *scope, event->event.target))
-            *scope = event->event.target;
+    for (const SourceNesting *nesting = r->body->nestings; nesting; nesting = nesting->next)
+        if (nesting->kind == SOURCE_NESTING_BINDING) source_release_name(r, nesting->name, nesting->within);
+    /* A method that has a name keeps the receiver it was taken from. */
+    for (uint32_t i = 0; i < r->body->count; ++i) {
+        const XrXirInstruction *op = &r->body->recipes[i].instruction;
+        uint32_t scope = r->scope[r->parameters + i];
+        if (op->op == XR_XIR_CLASS_METHOD_REF && scope != SOURCE_RELEASE_NONE) source_release_name(r, op->args[0], scope);
     }
 }
 

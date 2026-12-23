@@ -37,7 +37,6 @@ static bool source_error_edge(SourceContext *ctx, SourceValue value) {
         uint32_t frontier=body->frontier;body->frontier=handler->frontier;
         bool ok=begin_block(ctx);body->frontier=frontier;if(!ok)return false;
         if(!source_recipe_append(ctx,(XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT},NULL))return false;
-        body->recipes[producer+1].crosses=true;
     }
     *edge=(SourceErrorEdge){handler->edges,body->current_block.identity,body->count-1,value,UINT32_MAX,source,producer};
     handler->edges=edge;++handler->count;return true;

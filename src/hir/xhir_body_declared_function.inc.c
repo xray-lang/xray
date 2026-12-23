@@ -117,7 +117,7 @@ static XrXirStatus body_declared_capture_projection(const XrHirBody *body,const 
         if(!(visited++%64)){XrXirStatus status=body_poll(control);if(status!=XR_XIR_OK)return status;}
         HirBodyBinding parameter=body->bindings[link-1];
         link=parameter.next_at_node;
-        if(!parameter.capture_source.owner||parameter.lexical_role!=XIR_LEXICAL_CAPTURE||
+        if(!parameter.capture_source.owner||
             parameter.declaration.key.node!=node||
             parameter.declaration.key.module!=module)continue;
         uint32_t receiver=parameter.declaration.origin.function;

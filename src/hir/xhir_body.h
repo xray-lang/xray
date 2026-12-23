@@ -283,6 +283,12 @@ XR_FUNC void xr_hir_body_end(XrHirBody *);
 XR_FUNC bool xr_hir_body_live(const XrHirBody *);
 XR_FUNC XrXirStatus xr_hir_body_scope(XrHirBody *,XrHirBodyScope,
     XrHirBodyOrigin,XrCompileRequestControl *,XrHirBodyScope *);
+/* The scope that another one stands in, or one without an owner, and the
+ * source text that opened it. */
+XR_FUNC bool xr_hir_body_scope_origin(const XrHirBody *, uint32_t scope, XrHirBodyScope *parent, XrHirBodyOrigin *);
+/* The scope of the binding that this use gives its first value. It has no
+ * owner when the use declares nothing, or nothing in a function. */
+XR_FUNC bool xr_hir_body_declared_scope(const XrHirBody *, XrHirBodyUse, XrHirBodyScope *);
 /* A declaration is received once; later uses retrieve its owned facts rather
  * than supplying fresh mutability, storage or parameter-mode assertions. */
 XR_FUNC XrXirStatus xr_hir_body_binding_find(const XrHirBody *,XrHirBindingKey,

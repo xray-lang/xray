@@ -20,7 +20,6 @@
 #include "xxir_stringable_internal.h"
 #include "../hir/xhir_items.h"
 #include "../hir/xhir_body.h"
-#include "../hir/xhir_lexical.h"
 #include "../hir/xhir_escape.h"
 #include "../hir/xhir_tuple.h"
 #include "../hir/xhir_nominal.h"
@@ -200,14 +199,9 @@ typedef struct SourceInstructionRecipe {
     /* One plus the frontier that this exit returns to, or zero. The cleanups
      * registered above it are copied in front of the target at emission. */
     uint32_t leave;
-    bool crosses; /* This jump ends every scope that its target is not in. */
     /* One plus the error value that this exit carries to a handler, or zero. */
     uint32_t error;
 } SourceInstructionRecipe;
-typedef struct SourceLexicalInstruction {
-    uint32_t scope,statement,parent_statement;
-    bool crosses;
-} SourceLexicalInstruction;
 typedef struct SourceBlockRecipe {
     XrXirBlock block;
     uint32_t frontier, owner, identity, runtime;
@@ -268,11 +262,16 @@ _Static_assert(_Alignof(SourceMemory)>=_Alignof(SourceRecipeStorage) &&
 _Static_assert(_Alignof(SourceRecipeStorage)>=_Alignof(SourceExpressionStorage) &&
     _Alignof(SourceRecipeStorage)>=_Alignof(XrHirBinary),
     "recipe storage must align expression blocks and binary records");
-typedef struct SourceLexicalEvent {
-    struct SourceLexicalEvent *next;
-    XirLexicalEvent event;
-    uint32_t offset;
-} SourceLexicalEvent;
+/* One scope, full expression or binding of the source, and what it stands in.
+ * A scope and an expression name the one around them. A binding names its value
+ * and the scope of its declaration. The plan of the releases reads from these
+ * notes how long a value lives. */
+typedef enum SourceNestingKind { SOURCE_NESTING_SCOPE, SOURCE_NESTING_EXPRESSION, SOURCE_NESTING_BINDING } SourceNestingKind;
+typedef struct SourceNesting {
+    struct SourceNesting *next;
+    uint32_t block, name, within;
+    SourceNestingKind kind;
+} SourceNesting;
 
 /* A registered cleanup and the blocks built from its body. The blocks and
  * recipes are contiguous. `exit` ends the body, or is UINT32_MAX when control
@@ -294,17 +293,16 @@ typedef struct SourceCleanup {
     uint32_t unwind; /* Where a cancelled wait behind it continues, once known. */
 } SourceCleanup;
 
-/* A copied cleanup owns its scopes, bindings and full expressions. Their
- * identities carry this bit and index the tables of their function. */
-#define SOURCE_LEXICAL_COPY UINT32_C(0x80000000)
+/* A copied cleanup owns its scopes and full expressions. Their identities carry
+ * this bit and index the tables of their function. */
+#define SOURCE_NAME_COPY UINT32_C(0x80000000)
 typedef struct SourceScopeCopy { uint32_t original, parent; } SourceScopeCopy;
-typedef struct SourceBindingCopy { uint32_t original, scope, value; } SourceBindingCopy;
 
-typedef struct SourceLexicalTemporary {
+typedef struct SourceFullExpression {
     /* Each enclosing emitter saves its own pair across nested expression
-     * emission. Recipes and events only observe the current pair. */
+     * emission. Recipes only observe the current pair. */
     uint32_t statement, parent_statement;
-} SourceLexicalTemporary;
+} SourceFullExpression;
 typedef struct SourceFunction {
     XrXirLiteral *call_parameter_names;
     /* The body only creates and returns its generator's Iterator. */
@@ -312,13 +310,10 @@ typedef struct SourceFunction {
     bool call_parameter_namespace;
     XrHirBodyScope typed_scope;
     SourceHirProjection *typed_projections;
-    SourceLexicalEvent *lexical_events;
-    SourceLexicalTemporary lexical_temporary;
-    XirLexicalFunction lexical;
-    SourceLexicalInstruction *lexical_instructions;
-    bool lexical_unresolved, lexical_required;
-    /* Unused slots following lexical_events. A body snapshot restores both. */
-    uint8_t lexical_spare;
+    SourceNesting *nestings;
+    SourceFullExpression expression;
+    /* Unused slots following nestings. A body snapshot restores both. */
+    uint8_t nesting_spare;
     AstNode *node, *type_owner;
     const AstNode *no_closure_writes; /* Exact body proved free of closure writes by N-11.4. */
     bool checked_library;
@@ -335,8 +330,7 @@ typedef struct SourceFunction {
     SourceCleanup *cleanups;
     uint32_t cleanup_depth; /* Nonzero while a cleanup body is being built. */
     SourceScopeCopy *scope_copies;
-    SourceBindingCopy *binding_copies;
-    uint32_t scope_copy_count, scope_copy_capacity, binding_copy_count, binding_copy_capacity;
+    uint32_t scope_copy_count, scope_copy_capacity;
     uint32_t statement_copies;
     SourceBlockReference current_block;
     SourceInstructionRecipe *recipes;
@@ -1149,8 +1143,7 @@ static bool source_type_ref(SourceContext *ctx, XrTypeRef *ref, XrXirType *type)
 }
 #include "xxir_source_local_errors.inc.c"
 static bool source_hir_current_scope(SourceContext *, XrHirBodyScope *);
-static bool source_lexical_refresh(SourceContext *,bool *);
-#include "xxir_source_lexical_events.inc.c"
+#include "xxir_source_nesting.inc.c"
 #include "xxir_source_region_emit.inc.c"
 static bool begin_block(SourceContext *ctx) {
     SourceFunction *body = &ctx->bodies[ctx->function];
@@ -1196,10 +1189,6 @@ static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, Source
     if (result) *result = (SourceValue) {.id=ctx->functions[ctx->function].parameter_count + body->count, .type=op.type,.place={0}};
     uint32_t environment=0;
     if (!source_debug_environment(ctx,&environment)) return false;
-    if (op.op==XR_XIR_RETURN && !source_lexical_event(ctx,(XirLexicalEvent){
-        .kind=XIR_LEXICAL_RETURN,.scope=lexical_scope.index,.target=UINT32_MAX,
-        .binding=UINT32_MAX,.value=ctx->functions[ctx->function].result==XR_XIR_UNIT ? UINT32_MAX : op.args[0]}))
-        return false;
     body->recipes[body->count] = (SourceInstructionRecipe) {
         op,
         ctx->function,
@@ -1208,7 +1197,7 @@ static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, Source
         ctx->debug_function == ctx->function ? ctx->debug_point
                                              : (XrXirSourceDebugPoint) {.flags = 0},
         lexical_scope.index,
-        body->lexical_temporary.statement, body->lexical_temporary.parent_statement, 0, false, 0};
+        body->expression.statement, body->expression.parent_statement, 0, 0};
     body->recipes[body->count].debug.environment=environment;
     if (ctx->debug_function==ctx->function && ctx->debug_entry && (op.op!=XR_XIR_JUMP || ctx->debug_jump_entry)) {
         body->recipes[body->count].debug.flags=XR_XIR_SOURCE_DEBUG_ENTRY;
@@ -1236,10 +1225,7 @@ static bool source_leave(SourceContext *ctx, uint32_t target, uint32_t frontier)
     SourceFunction *body = &ctx->bodies[ctx->function];
     if (!source_recipe_append(ctx, (XrXirInstruction){.op=XR_XIR_JUMP, .type=XR_XIR_UNIT, .targets={target}}, NULL))
         return false;
-    if (body->frontier != frontier) {
-        body->recipes[body->count - 1].leave = frontier + 1;
-        body->recipes[body->count - 1].crosses = true;
-    }
+    if (body->frontier != frontier) body->recipes[body->count - 1].leave = frontier + 1;
     return true;
 }
 #include "xxir_source_typed_body.inc.c"
@@ -3442,12 +3428,12 @@ static bool source_if(SourceContext *ctx, AstNode *node) {
     SourceValue condition;
     SourceExpressionPlan *condition_plan=source_plan_collect(ctx,node->as.if_stmt.condition,(SourceExpectedType){0});
     if (!condition_plan) return false;
-    SourceLexicalTemporary enclosing=ctx->bodies[ctx->function].lexical_temporary;
-    if (!source_lexical_temporary(ctx,node->as.if_stmt.condition,enclosing,true) ||
+    SourceFullExpression enclosing=ctx->bodies[ctx->function].expression;
+    if (!source_full_expression(ctx,node->as.if_stmt.condition,enclosing,true) ||
         !source_plan_complete(ctx,condition_plan,&condition)) return false;
     XrHirBoolean typed;
     if (!source_boolean_check(ctx,node,XR_HIR_BOOLEAN_IF,&condition,&typed) ||
-        !source_lexical_temporary(ctx,node->as.if_stmt.condition,enclosing,false)) return false;
+        !source_full_expression(ctx,node->as.if_stmt.condition,enclosing,false)) return false;
     SourceFunction *body = &ctx->bodies[ctx->function];
     if (!body->block_count && !begin_block(ctx)) return false;
     uint32_t branch = body->count, yes = body->block_count;
@@ -3503,12 +3489,12 @@ static bool source_increment(SourceContext *ctx, AstNode *node) {
 static bool source_step(SourceContext *ctx, AstNode *node) {
     if (!node) return true;
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-    SourceLexicalTemporary enclosing=ctx->bodies[ctx->function].lexical_temporary;
-    if (!source_lexical_temporary(ctx,node,enclosing,true)) return false;
+    SourceFullExpression enclosing=ctx->bodies[ctx->function].expression;
+    if (!source_full_expression(ctx,node,enclosing,true)) return false;
     SourceValue ignored;
     bool ok=node->type == AST_INC || node->type == AST_DEC ?
         source_increment(ctx,node) : expression(ctx,node,&ignored);
-    return ok && source_lexical_temporary(ctx,node,enclosing,false);
+    return ok && source_full_expression(ctx,node,enclosing,false);
 }
 static bool check_dead_step(SourceContext *ctx, AstNode *node) {
     if (!node) return true;
@@ -3578,18 +3564,18 @@ static bool source_loop(SourceContext *ctx, AstNode *node, AstNode *condition_no
     uint32_t condition_block = body->block_count;
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {condition_block, 0}, 0, {0}}, NULL) || !begin_block(ctx)) return false;
     SourceValue condition;SourceExpressionPlan *condition_plan=NULL;
-    SourceLexicalTemporary enclosing={0};
+    SourceFullExpression enclosing={0};
     if (condition_node) {
         condition_plan=source_plan_collect(ctx,condition_node,(SourceExpectedType){0});
         if (!condition_plan) return false;
-        enclosing=body->lexical_temporary;
-        if (!source_lexical_temporary(ctx,condition_node,enclosing,true) ||
+        enclosing=body->expression;
+        if (!source_full_expression(ctx,condition_node,enclosing,true) ||
             !source_plan_complete(ctx,condition_plan,&condition)) return false;
     }
     else if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONST_BOOL, XR_XIR_BOOL, {0}, {0}, 1, {0}}, &condition)) return false;
     XrHirBoolean typed;
     if (!source_boolean_check(ctx,node,XR_HIR_BOOLEAN_LOOP,&condition,&typed)) return false;
-    if (condition_node && !source_lexical_temporary(ctx,condition_node,enclosing,false)) return false;
+    if (condition_node && !source_full_expression(ctx,condition_node,enclosing,false)) return false;
     uint32_t branch = body->count, entry = body->block_count;
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_BRANCH, XR_XIR_UNIT, {condition.id, 0}, {entry, 0}, 0, {0}}, NULL) || !begin_block(ctx) ||
         (condition_plan && !source_condition_enter(ctx,condition_plan,true))) return false;
@@ -3634,12 +3620,7 @@ static bool source_loop_exit(SourceContext *ctx, AstNode *node) {
     *patch = (SourcePatch) {*head, ctx->bodies[ctx->function].count}; *head = patch;
     ctx->returned = true;
     if (ctx->bodies[ctx->function].frontier != target) return source_leave(ctx, 0, target);
-    XirLexicalEvent event = {.kind=stop ? XIR_LEXICAL_BREAK : XIR_LEXICAL_CONTINUE,
-        .scope=ctx->bodies[ctx->function].typed_scope.index,
-        .target=loop->lexical_scope.index, .binding=UINT32_MAX, .value=UINT32_MAX,
-        .statement=ctx->debug_point.statement};
-    return source_lexical_event(ctx, event) &&
-        source_recipe_record(ctx, (XrXirInstruction) {.op=XR_XIR_JUMP, .type=XR_XIR_UNIT}, NULL);
+    return source_recipe_record(ctx, (XrXirInstruction) {.op=XR_XIR_JUMP, .type=XR_XIR_UNIT}, NULL);
 }
 #include "xxir_source_cleanup.inc.c"
 #include "xxir_source_iteration.inc.c"
