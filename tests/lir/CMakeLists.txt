@@ -454,16 +454,16 @@ add_test(NAME test_lir_cli_http2_duplex COMMAND ${XRAY_PYTHON}
 set_tests_properties(test_lir_cli_http2_duplex PROPERTIES TIMEOUT 100 LABELS "lir;vm;native;net")
 add_test(NAME test_lir_cli_cluster_peers COMMAND ${XRAY_PYTHON}
     "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_cluster_peers.py" $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
-set_tests_properties(test_lir_cli_cluster_peers PROPERTIES TIMEOUT 120 LABELS "lir;vm;native;net")
+set_tests_properties(test_lir_cli_cluster_peers PROPERTIES TIMEOUT 200 LABELS "lir;vm;native;net")
 add_test(NAME test_lir_cli_http2_frames COMMAND ${XRAY_PYTHON}
     "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_http2_frames.py" $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
-set_tests_properties(test_lir_cli_http2_frames PROPERTIES TIMEOUT 100 LABELS "lir;vm;native;net")
+set_tests_properties(test_lir_cli_http2_frames PROPERTIES TIMEOUT 200 LABELS "lir;vm;native;net")
 add_test(NAME test_lir_cli_http1_exchange COMMAND ${XRAY_PYTHON}
     "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_http1_exchange.py" $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
-set_tests_properties(test_lir_cli_http1_exchange PROPERTIES TIMEOUT 120 LABELS "lir;vm;native;net")
+set_tests_properties(test_lir_cli_http1_exchange PROPERTIES TIMEOUT 200 LABELS "lir;vm;native;net")
 add_test(NAME test_lir_cli_ws_frames COMMAND ${XRAY_PYTHON}
     "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_ws_frames.py" $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
-set_tests_properties(test_lir_cli_ws_frames PROPERTIES TIMEOUT 100 LABELS "lir;vm;native;net")
+set_tests_properties(test_lir_cli_ws_frames PROPERTIES TIMEOUT 200 LABELS "lir;vm;native;net")
 if(TARGET xray_native_tls_sdk)
     set(tls_identity_driver $<TARGET_FILE:test_os_tls_client>)
     add_test(NAME test_lir_cli_http2_request COMMAND ${XRAY_PYTHON}

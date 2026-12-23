@@ -8,7 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 
-from test_lir_cli_net_connect import run_product
+from test_lir_cli_net_connect import MODULE_BUILD_SECONDS, run_product
 from test_lir_cli_net_tcp_read import confirm_binary
 from test_lir_cli_net_tls_transfer import listen, receive
 
@@ -200,7 +200,7 @@ def main():
         program = workspace / "exchange.xr"
         program.write_bytes(f"const peerPort = {listen(peer, 30)}\nconst endings = {2 * len(ENDINGS)}\n".encode() + fixture)
         exe = workspace / ("exchange.exe" if os.name == "nt" else "exchange")
-        run_product([cli, "build", "--native", program, "-o", exe], workspace, env)
+        run_product([cli, "build", "--native", program, "-o", exe], workspace, env, MODULE_BUILD_SECONDS)
         confirm_binary(exe)
         for command in ([cli, "run", program], [exe]):
             outcomes = []

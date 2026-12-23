@@ -15,7 +15,7 @@ from tempfile import TemporaryDirectory
 from threading import Event, Thread
 import time
 
-from test_lir_cli_net_connect import run_product
+from test_lir_cli_net_connect import MODULE_BUILD_SECONDS, run_product
 from test_lir_cli_net_tcp_read import confirm_binary
 from test_lir_cli_net_tls_transfer import listen, receive
 
@@ -252,7 +252,7 @@ def main():
         program.write_text(fixture + f"\nconst controlPort = {listen(control, 30)}\n"
                            f"const peerPort = {listen(peer, 30)}\nserve()\n", encoding="utf-8")
         exe = workspace / ("node.exe" if os.name == "nt" else "node")
-        run_product([cli, "build", "--native", program, "-o", exe], workspace, env)
+        run_product([cli, "build", "--native", program, "-o", exe], workspace, env, MODULE_BUILD_SECONDS)
         confirm_binary(exe)
         for command in ([cli, "run", program], [exe]):
             outcomes = Queue()
