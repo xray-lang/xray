@@ -1,5 +1,3 @@
-#include <stdio.h>
-#include <stdlib.h>
 /*
  * xray - Lightweight typed scripting with native concurrency
  * https://www.xray-lang.org
@@ -6537,18 +6535,7 @@ static bool lower_parallel_range_body(Lower *c, XrLirFunction function, XrLirOp 
     return lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
 
-static void dbg_xir(const Lower *c, uint32_t index) {
-    const XrXirFunction *b = &c->source->functions[index]; uint32_t pc = b->parameter_count;
-    fprintf(stderr, "FN %u params %u\n", index, pc);
-    for (uint32_t k = 0; k < b->block_count; ++k) { fprintf(stderr, " b%u unwind %u\n", k, b->blocks[k].unwind);
-      for (uint32_t q = b->blocks[k].first; q < b->blocks[k].first + b->blocks[k].count; ++q) { const XrXirInstruction *o = &b->instructions[q];
-        const char *nm = xr_xir_op_name(o->op);
-        fprintf(stderr, "  v%u %s t%u args %u %u imm %lld -> %u %u", pc + q, nm ? nm : "?", o->type, o->args[0], o->args[1], (long long)o->immediate, o->targets[0], o->targets[1]);
-        if (nm && o->args[1] && o->args[1] < 12 && o->args[0] + o->args[1] <= b->operand_count) { fprintf(stderr, "  ["); for (uint32_t z = 0; z < o->args[1]; ++z) fprintf(stderr, " %u", b->operands[o->args[0] + z]); fprintf(stderr, " ]"); }
-        fprintf(stderr, "\n"); } }
-}
 static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
-    if (getenv("XRX") && !consuming) dbg_xir(c, index);
     c->function = index;
     c->block = 0;
     c->instruction = UINT32_MAX;
