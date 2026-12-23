@@ -1,0 +1,74 @@
+// A local of every owned kind is handed over on one way only and released at the end on the other.
+import runtime
+final class Token {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) { this.tx = tx }
+    size() -> i64 { return this.tx.capacity }
+}
+struct Pair {
+    token: Token
+    name: string
+}
+enum Choice { None, One { t: Token }, Text { s: string } }
+fn token() -> Token {
+    const (tx, rx) = Channel<i64>(1)
+    return Token(tx)
+}
+fn channels() -> i64 { return runtime.sharedBytes() }
+fn eat_token(t: move Token) -> i64 { return t.size() }
+fn eat_text(s: move string) -> i64 { return len(s) }
+fn eat_list(a: move Array<i64>) -> i64 { return len(a) }
+fn eat_tokens(a: move Array<Token>) -> i64 { return len(a) }
+fn eat_map(m: move Map<string, i64>) -> i64 { return len(m) }
+fn eat_set(s: move Set<i64>) -> i64 { return len(s) }
+fn eat_pair(p: move Pair) -> i64 { return p.token.size() }
+fn eat_choice(c: move Choice) -> i64 {
+    match (c) {
+        Choice.One { t } => { return t.size() },
+        Choice.Text { s } => { return len(s) },
+        Choice.None => { return 0 }
+    }
+}
+fn eat_maybe(t: move Token?) -> i64 { return t == null ? 0 : 1 }
+fn eat_sender(tx: move Sender<i64>) -> i64 { return tx.capacity }
+fn one(way: bool) -> i64 {
+    var sum = 0
+    const t = token()
+    const s = "text ${way}"
+    var a = [1, 2, 3]
+    const l = [token(), token()]
+    var m: Map<string, i64> = {"a": 1}
+    var u = Set<i64>()
+    u.add(4)
+    const p = Pair{token: token(), name: "pair ${way}"}
+    const c = Choice.One { t: token() }
+    const n: Token? = token()
+    const (tx, rx) = Channel<i64>(2)
+    a.push(4)
+    m["b"] = 2
+    if (way) {
+        sum += eat_token(move t)
+        sum += eat_text(move s)
+        sum += eat_list(move a)
+        sum += eat_tokens(move l)
+        sum += eat_map(move m)
+        sum += eat_set(move u)
+        sum += eat_pair(move p)
+        sum += eat_choice(move c)
+        sum += eat_maybe(move n)
+        sum += eat_sender(move tx)
+    }
+    sum += 100
+    return sum
+}
+const before = channels()
+print(one(true))
+print(channels() - before)
+print(one(false))
+print(channels() - before)
+const held = runtime.liveBytes()
+var i = 0
+var total = 0
+while (i < 200) { total += one(i % 3 == 0); i += 1 }
+print(total)
+print(runtime.liveBytes() - held < 4096)

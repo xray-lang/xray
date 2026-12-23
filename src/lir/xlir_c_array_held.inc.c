@@ -152,8 +152,17 @@ static void c_held_move(LirC *c, uint32_t from, uint32_t to) {
 static void c_held_load(LirC *c, uint32_t value) {
     uint32_t s = c_held_slot(c, value);
     c_text(c, "    { XrtArrayBacking *array = (XrtArrayBacking *)"); c_value(c, value);
-    c_format(c, ";\n      xrl_he%" PRIu32 " = array->elements; xrl_hn%" PRIu32 " = array->length; xrl_hc%" PRIu32
-        " = array->capacity; }\n    xrl_hd%" PRIu32 " = false;\n", s, s, s, s);
+    /* Nothing reads the view of an owner that may be gone. */
+    bool vacant = c->homes->values[value].vacant;
+    c_text(c, vacant ? ";\n      if (array) {" : ";\n     ");
+    c_format(c, " xrl_he%" PRIu32 " = array->elements; xrl_hn%" PRIu32 " = array->length; xrl_hc%" PRIu32
+        " = array->capacity; }%s\n    xrl_hd%" PRIu32 " = false;\n", s, s, s, vacant ? " }" : "", s);
+}
+static void c_held_count(LirC *c, uint32_t value, const char *backing) {
+    c_format(c, "    xrl_hu%" PRIu32 " = ", c_held_slot(c, value));
+    if (c->homes->values[value].vacant) { c_value(c, value); c_text(c, " && "); }
+    c_format(c, "atomic_load_explicit(&((%s *)", backing); c_value(c, value);
+    c_text(c, ")->managed.references, memory_order_relaxed) == 1;\n");
 }
 static void c_held_flush(LirC *c, uint32_t value) {
     uint32_t s = c_held_slot(c, value);
@@ -329,8 +338,10 @@ static void c_held_entry(LirC *c, const XrLirEdgeView *edge, const XrLirBlockVie
 static void c_held_text_load(LirC *c, uint32_t value) {
     uint32_t s = c_held_slot(c, value);
     c_text(c, "    { XrtStringBacking *text = (XrtStringBacking *)"); c_value(c, value);
-    c_format(c, ";\n      xrl_he%" PRIu32 " = (unsigned char *)text->bytes; xrl_hn%" PRIu32 " = text->length; xrl_hc%"
-        PRIu32 " = text->capacity; xrl_hr%" PRIu32 " = text->length - text->runes; }\n", s, s, s, s);
+    bool vacant = c->homes->values[value].vacant;
+    c_text(c, vacant ? ";\n      if (text) {" : ";\n     ");
+    c_format(c, " xrl_he%" PRIu32 " = (unsigned char *)text->bytes; xrl_hn%" PRIu32 " = text->length; xrl_hc%"
+        PRIu32 " = text->capacity; xrl_hr%" PRIu32 " = text->length - text->runes; }%s\n", s, s, s, s, vacant ? " }" : "");
 }
 /* An append leaves the backing fields to a later write-back. It is recorded
  * after both of its paths have rejoined: one that went through the runtime
@@ -377,8 +388,7 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
         c_held_move(c, held, v->result);
         c_held_text_load(c, v->result);
         c_format(c, "    xrl_hd%" PRIu32 " = false;\n", c_held_slot(c, v->result));
-        c_format(c, "    xrl_hu%" PRIu32 " = atomic_load_explicit(&((XrtStringBacking *)", c_held_slot(c, v->result));
-        c_value(c, v->result); c_text(c, ")->managed.references, memory_order_relaxed) == 1;\n");
+        c_held_count(c, v->result, "XrtStringBacking");
         return;
     case XR_LIR_STRING_UNHOLD:
         if (!c_landing(c, v->result)) c_values_ensure(c, source);
@@ -489,8 +499,7 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         if (!c_landing(c, v->result)) c_values_ensure(c, source);
         c_held_move(c, held, v->result);
         c_held_load(c, v->result);
-        c_format(c, "    xrl_hu%" PRIu32 " = atomic_load_explicit(&((XrtArrayBacking *)", c_held_slot(c, v->result));
-        c_value(c, v->result); c_text(c, ")->managed.references, memory_order_relaxed) == 1;\n");
+        c_held_count(c, v->result, "XrtArrayBacking");
         return;
     case XR_LIR_ARRAY_UNHOLD:
         if (!c_landing(c, v->result)) c_values_ensure(c, source);

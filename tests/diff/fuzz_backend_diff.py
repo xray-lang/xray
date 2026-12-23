@@ -127,18 +127,13 @@ KNOWN_DEFECTS = (
     Known("a store into the array of an object cannot compute its index by a branch",
           "class C { xs: Array<i64> = [1, 2] }\nfn f(c: C, b: bool) { c.xs[b ? 1 : 0] = 7 }\nconst c = C()\nf(c, true)\n"
           "print(c.xs)\n", Outcome("ok", "", b"[1, 7]\n"), "refused", "managed alias across blocks"),
-    Known("an array passed by ref cannot be changed after a call that may fail",
-          "enum E { A }\nfn g(v: i64) throws(E) -> i64 { return v }\nfn h(a: ref Array<i64>) {}\nfn f() {\n    var v = [1]\n"
-          "    h(ref v)\n    try {\n        print(g(1))\n        v.push(1)\n    } catch (e) {}\n}\nf()\n",
-          Outcome("ok", "", b"1\n"), "refused", "Managed Cell owner requires release", tolerated=True),
     Known("an unused product of two equal products cannot be compiled",
           'fn f(v: i64) {\n    const w = (v * v) * (v * v)\n    print("x")\n}\nf(1)\n', Outcome("ok", "", b"x\n"),
           "refused", "value numbering failed", tolerated=True),
-    Known("a Map bound in a loop and last used in a handler has no sound lifetime",
-          'enum E { A }\nfn g(v: i64) throws(E) -> i64 {\n    if (v > 1) { throw E.A }\n    return v\n}\n'
-          'for (x in 0..3) {\n    var m: Map<string, i64> = {"a": x}\n    try { print(g(x)) } catch (e) { m["b"] = 1 }\n}\n',
-          Outcome("ok", "", b"0\n1\n"), "refused",
-          "Managed Cell reconstruction|managed Cell retirement across invoke", tolerated=True),
+    Known("a Map bound in a loop cannot be changed in an inner loop after a call that may fail",
+          'enum E { A }\nfn g(v: i64) throws(E) -> i64 { return v }\nfor (n in 0..2) {\n'
+          '    var m: Map<string, i64> = {"a": n}\n    for (x in [1, 2]) { print(try! g(x)); m["b"] = 1 }\n}\n',
+          Outcome("ok", "", b"1\n2\n1\n2\n"), "refused", "managed Cell retirement across invoke", tolerated=True),
     Known("a nullable scalar variable cannot enter the handler of a call that may fail",
           "enum E { A }\nfn g(v: i64) throws(E) -> i64 {\n    if (v > 1) { throw E.A }\n    return v\n}\n"
           "fn f() {\n    var k: bool? = false\n    try { print(g(1)) } catch (h) {}\n    print(k)\n}\nf()\n",

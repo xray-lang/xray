@@ -6136,10 +6136,7 @@ static bool lower_edge_arguments(LowerFunction *f, uint32_t from, uint32_t targe
     for (uint32_t cell = 0; cell < f->cell_count; ++cell)
         if (lower_block_state_parameter(f,target,cell)) {
             XrLirValue state = f->states[(size_t) from * f->cell_count + cell];
-            if (!state.id) {
-                lower_error(c, XR_LIR_VERIFY_ERROR, "Cell edge has no SSA state");
-                return false;
-            }
+            if (!state.id && !lower_owner_empty(f, from, cell, &state)) return false;
             arguments[position++] = state;
         }
     if (status) arguments[position++] = f->unwind.status[f->unwind.sources[from] - 1];

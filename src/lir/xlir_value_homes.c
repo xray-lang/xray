@@ -692,6 +692,7 @@ static bool lir_home_chain_producer(const XrLirFunctionData *f, uint32_t id) {
     case XR_LIR_STRING_REPLACE:
     /* A held segment split from its owner chain starts at hold or unhold. */
     case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD:
+    case XR_LIR_OWNER_EMPTY:
         return true;
     /* Reading a String Cell or module String copies the binding's owner
      * into this value's own home. */
@@ -710,7 +711,8 @@ static bool lir_home_chain_producer(const XrLirFunctionData *f, uint32_t id) {
 static bool lir_home_endpoint_chain_start(const XrLirFunctionData *f, uint32_t id) {
     const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, id);
     return definition && xr_lir_channel_endpoint(definition->type) &&
-        (definition->op == XR_LIR_VALUE_RETAIN || definition->op == XR_LIR_RECORD_FIELD);
+        (definition->op == XR_LIR_VALUE_RETAIN || definition->op == XR_LIR_RECORD_FIELD ||
+            definition->op == XR_LIR_OWNER_EMPTY);
 }
 
 static bool lir_home_container_chain_start(const XrLirModule *module, const XrLirFunctionData *f, uint32_t id) {
@@ -723,6 +725,7 @@ static bool lir_home_container_chain_start(const XrLirModule *module, const XrLi
     case XR_LIR_RECORD_NEW: case XR_LIR_ARRAY_REF_READ: case XR_LIR_MAP_REF_READ:
     case XR_LIR_CLASS_FIELD: case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
     case XR_LIR_NULLABLE_UNWRAP: case XR_LIR_GENERATOR_NEW: case XR_LIR_STRING_RUNES:
+    case XR_LIR_OWNER_EMPTY:
         return !xr_lir_channel_endpoint(definition->type);
     case XR_LIR_CELL_READ: case XR_LIR_CELL_TAKE:
         /* A read produces an independent snapshot, unless the verified
@@ -1387,12 +1390,45 @@ static bool lir_home_edges(LirHomeBuilder *b) {
     xr_free(selected);
     return result;
 }
+/* An empty owner, or one taken from a binding that some way emptied before,
+ * leaves every value that an edge, a hold or an unhold fills from it perhaps
+ * empty as well. */
+static void lir_home_vacancies(LirHomeBuilder *b) {
+    const XrLirFunctionData *f = &b->compiler.input->functions[b->compiler.function.id - 1];
+    XrLirValueHome *homes = (XrLirValueHome *)b->homes->values;
+    bool changed = false;
+    for (uint32_t v = 1; v <= f->value_count; ++v) {
+        const XrLirInstructionView *made = xr_lir_internal_value_definition(f, v);
+        homes[v].vacant = made && (made->op == XR_LIR_OWNER_EMPTY ||
+            (made->op == XR_LIR_CELL_TAKE && made->bits));
+        changed |= homes[v].vacant;
+    }
+    while (changed) {
+        changed = false;
+        for (uint32_t block = 0; block < f->block_count; ++block)
+            for (uint32_t n = 0; n < f->blocks[block].instruction_count; ++n) {
+                const XrLirInstructionView *v = &f->blocks[block].instructions[n].view;
+                if (lir_home_hold_op(v->op) && homes[v->operands[0]].vacant && !homes[v->result].vacant)
+                    changed = homes[v->result].vacant = true;
+                for (uint32_t e = 0; e < v->edge_count; ++e) {
+                    const XrLirBlockData *target = &f->blocks[v->edges[e].target - 1];
+                    uint32_t first = xr_lir_edge_parameter_offset(v, e);
+                    for (uint32_t a = 0; a < v->edges[e].argument_count; ++a) {
+                        XrLirValueHome *into = &homes[target->parameters[first + a]];
+                        if (homes[v->edges[e].arguments[a]].vacant && !into->vacant)
+                            changed = into->vacant = true;
+                    }
+                }
+            }
+    }
+}
 static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *ownership) {
     XrLirOwnershipFunction function;
     if (xr_lir_ownership_function_at(ownership, b->compiler.function.id, &function) != XR_LIR_OK)
         return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT, "function has no verified ownership inventory");
     b->homes->unmodeled = function.unmodeled;
     if (!lir_home_values(b,ownership) || !lir_home_bindings(b)) return false;
+    lir_home_vacancies(b);
     for (uint32_t i = 0; i < function.fact_count; ++i) {
         XrLirOwnershipFact fact;
         if (xr_lir_ownership_fact_at(ownership, function.fact_offset + i, &fact) != XR_LIR_OK)

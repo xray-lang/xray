@@ -817,6 +817,11 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.index = target;
         break;
     }
+    case XR_LIR_OWNER_EMPTY:
+        access.operation = XR_RBC_VALUE_DROP;
+        access.source = access.result;
+        access.result = 0;
+        break;
     case XR_LIR_STRING_DROP:
         if (c->homes && c->homes->values[access.source].literal_borrow) {
             *handled=true;

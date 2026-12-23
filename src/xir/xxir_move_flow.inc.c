@@ -191,7 +191,8 @@ static XrXirStatus move_availability(InitializationGraph *graph,uint32_t value,b
     }
     for(uint32_t n=0;n<graph->node_count;++n) {
         const InitializationNode *node=&graph->nodes[n];const XrXirInstruction *op=node->op;
-        if(!op)continue;
+        /* A release of what is perhaps held asks nothing of the ways to it. */
+        if(!op||(op->op==XR_XIR_RELEASE&&op->immediate))continue;
         context->location.instruction=node->instruction;context->location.block=node->block;
         bool write=cell&&(op->op==XR_XIR_CELL_WRITE||op->op==XR_XIR_CELL_WRITE_TAKE||op->op==XR_XIR_CELL_LOCAL_WRITE);
         bool executing=op->op==XR_XIR_CALL||op->op==XR_XIR_INVOKE||op->op==XR_XIR_CALL_INDIRECT||

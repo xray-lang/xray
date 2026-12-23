@@ -68,6 +68,8 @@ static XrXirStatus release_uses(ReleaseFlow *flow, uint32_t b, VerifyContext *co
         const XrXirInstruction *op = &function->instructions[i];
         uint32_t count = op->op == XR_XIR_PHI ? 0 : operand_count(function, op, context->module);
         context->location.instruction = i;
+        /* A release of what is perhaps held asks nothing of the ways to it. */
+        if (op->op == XR_XIR_RELEASE && op->immediate) count = 0;
         for (uint32_t a = release_fills(op); a < count; ++a)
             if (release_is_gone(flow, xr_xir_op_uses_operand_table(op->op) ? function->operands[op->args[0] + a] :
                     op->args[a], b)) return XR_XIR_BAD_VALUE;

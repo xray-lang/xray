@@ -64,6 +64,16 @@
     "stdout": "arm 1 1\nafter 0\n",
     "stderr": ""
   },
+  "moved_in_loop": {
+    "exit": 0,
+    "stdout": "took 1\nleft 0\nafter 0\nleft 1\nafter 0\n",
+    "stderr": ""
+  },
+  "moved_on_one_path": {
+    "exit": 0,
+    "stdout": "took 1\njoined 0\nafter 0\njoined 1\nafter 0\n",
+    "stderr": ""
+  },
   "moved_then_filled": {
     "exit": 0,
     "stdout": "took 1\nempty 0\nfilled 1\nafter 0\n",
@@ -72,6 +82,26 @@
   "nested_blocks": {
     "exit": 0,
     "stdout": "body 2\ninner 2\nbetween 1\nouter 1\n0\n",
+    "stderr": ""
+  },
+  "perhaps_held_errors": {
+    "exit": 0,
+    "stdout": "11\n0\n12\n0\n101\n0\ncleanup 0\n7\n0\ncleanup 1\n1\n0\ncleanup 2\nfailed\n0\n5\n0\n1\n0\n21\n0\n1\n2\n0\n",
+    "stderr": ""
+  },
+  "perhaps_held_kinds": {
+    "exit": 0,
+    "stdout": "124\n0\n100\n0\n21608\ntrue\n",
+    "stderr": ""
+  },
+  "perhaps_held_loops": {
+    "exit": 0,
+    "stdout": "33\n4024\n16\n45\ncbb|cb\n2\n2\n4\ntrue\n",
+    "stderr": ""
+  },
+  "perhaps_held_waits": {
+    "exit": 0,
+    "stdout": "14\n10\n0\n1\n5\n5\n0\n",
     "stderr": ""
   },
   "return_from_loop": {

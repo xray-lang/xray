@@ -959,7 +959,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_NULLABLE_IS_SOME: case XR_LIR_NULLABLE_UNWRAP:
         case XR_LIR_FIXED_ARRAY_NEW: case XR_LIR_FIXED_ARRAY_GET:
         case XR_LIR_FIXED_ARRAY_UPDATE:
-        case XR_LIR_CLASS_IS:
+        case XR_LIR_CLASS_IS: case XR_LIR_OWNER_EMPTY:
         case XR_LIR_CONST: case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL:
         case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR:
         case XR_LIR_SHL: case XR_LIR_SHR:
@@ -3219,14 +3219,20 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_value(c, v->operands[0]);
             c_text(c, ";\n");
             break;
+        case XR_LIR_OWNER_EMPTY:
+            /* The home of a value holds nothing until the value is made. */
+            if (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS) {
+                c_text(c, "    "); c_value(c, v->result); c_text(c, " = NULL;\n");
+            }
+            break;
         case XR_LIR_RUNE_IS:
         case XR_LIR_RUNE_FROM_I64: {
-            uint32_t location = c_located(&v->source) ? ++c->location_cursor : 0;
-            c_text(c, "    ");
-            c_value(c, v->result);
             static const char *const properties[] = {
                 [XR_LIR_RUNE_LETTER]="is_letter", [XR_LIR_RUNE_NUMBER]="is_number",
                 [XR_LIR_RUNE_ALPHANUMERIC]="is_alphanumeric", [XR_LIR_RUNE_WHITESPACE]="is_whitespace"};
+            uint32_t location = c_located(&v->source) ? ++c->location_cursor : 0;
+            c_text(c, "    ");
+            c_value(c, v->result);
             c_format(c, " = xrt_native_rune_%s(%s, ", v->op == XR_LIR_RUNE_IS ? properties[v->bits] : "from_i64",
                 c_exec(c));
             c_value(c, v->operands[0]);

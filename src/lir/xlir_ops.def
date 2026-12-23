@@ -300,6 +300,10 @@ XR_LIR_OP(BUFFER_PTR_MOVE, "buffer_ptr_move", 3)
 XR_LIR_OP(MEM_FENCE, "mem_fence", 1)
 /* bits is the XrLirRuneProperty to test. */
 XR_LIR_OP(RUNE_IS, "rune_is", 1)
+/* An owner that holds nothing. An edge passes it for a value that this way
+ * gave up while another way still holds it. Releasing it does nothing. bits is
+ * the element type of an Array. */
+XR_LIR_OP(OWNER_EMPTY, "owner_empty", 0)
 
 /* Borrow one verified worker callback for a bounded count of consecutive indices. */
 XR_LIR_OP(PARALLEL_RANGE, "parallel_range", 4)

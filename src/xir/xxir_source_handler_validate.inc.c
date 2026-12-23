@@ -16,7 +16,7 @@ static bool source_selector_value(const XrXirFunction *body,const XrXirSourceDeb
 /* The caller has admitted this immutable function in its complete module.
  * These checks classify synthetic cleanup; they grant no storage authority. */
 static bool source_handler_cleanup_shape(const XrXirFunction *body,const XrXirInstruction *op) {
-    if (op->type!=XR_XIR_UNIT || op->immediate ||
+    if (op->type!=XR_XIR_UNIT || op->immediate<0 || op->immediate>(op->op==XR_XIR_RELEASE) ||
         op->targets[0] || op->targets[1] || op->type_arguments[0] || op->type_arguments[1]) return false;
     if (op->op==XR_XIR_RELEASE)
         return op->args[0]<(uint64_t)body->parameter_count+body->instruction_count && !op->args[1];

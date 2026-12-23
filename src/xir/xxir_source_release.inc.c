@@ -37,7 +37,10 @@ typedef struct SourceOwner {
     bool untracked;     /* Something this pass does not follow borrows from it. */
 } SourceOwner;
 
-typedef struct SourceReleaseRow { uint32_t next, value; } SourceReleaseRow;
+typedef struct SourceReleaseRow {
+    uint32_t next, value;
+    bool perhaps; /* Some way to here handed the value over. */
+} SourceReleaseRow;
 
 /* The full expression around each one. The rows of the copies follow the
  * written ones. Zero is the parent of an outermost one. */
@@ -71,9 +74,13 @@ typedef struct SourceReleases {
     uint32_t bit_count, words;
     uint64_t *live;  /* What each block and the ones behind it still use. */
     uint64_t *held;  /* What every way into each block still holds. */
+    uint64_t *some;  /* What some way into each block still holds. */
+    uint64_t *made;  /* What every way into each block has made. */
     uint64_t *fills; /* The Cells that each block writes as a whole. */
     uint64_t *fresh; /* Those whose old content it never uses. */
     uint64_t *need, *joined, *out; /* Behind the block under work: used, merged into a PHI, held. */
+    uint64_t *left; /* Perhaps held at its end. */
+    uint64_t *come; /* Made on every way to its end. */
     bool *reached;
     SourceReleaseRow *rows;
     uint32_t row_count, row_capacity;
@@ -452,7 +459,7 @@ static uint32_t source_release_point(const SourceReleases *r, uint32_t b, const 
 }
 
 /* The rows at one recipe run from the newest value to the oldest. */
-static bool source_release_row(SourceReleases *r, uint32_t at, const SourceOwner *value) {
+static bool source_release_row(SourceReleases *r, uint32_t at, const SourceOwner *value, bool perhaps) {
     if (r->row_count == r->row_capacity) {
         uint32_t capacity = r->row_capacity ? r->row_capacity * 2 : r->value_count + 8;
         SourceReleaseRow *rows = source_scratch(r->ctx, capacity, sizeof(*rows), false);
@@ -464,7 +471,7 @@ static bool source_release_row(SourceReleases *r, uint32_t at, const SourceOwner
     }
     uint32_t *link = &r->rows_at[at];
     while (*link != SOURCE_RELEASE_NONE && r->rows[*link].value > value->id) link = &r->rows[*link].next;
-    r->rows[r->row_count] = (SourceReleaseRow) {*link, value->id};
+    r->rows[r->row_count] = (SourceReleaseRow) {*link, value->id, perhaps};
     *link = r->row_count++;
     return true;
 }
@@ -501,7 +508,7 @@ static bool source_release_own(SourceReleases *r, uint32_t b, SourceOwner *value
         (!used || r->write[value->last - 1] <= value->since))
         value->extent = SOURCE_EXTENT_USE;
     uint32_t at = source_release_point(r, b, value, from);
-    if (at != SOURCE_RELEASE_NONE) return source_release_row(r, at, value);
+    if (at != SOURCE_RELEASE_NONE) return source_release_row(r, at, value, false);
     value->bit = 0;
     return true;
 }
@@ -564,22 +571,30 @@ static void source_release_liveness(SourceReleases *r) {
     }
 }
 
-/* Follow one held value through a block. It leaves with the block when
- * nothing in there takes it over and its time has not come. */
-static bool source_release_through(SourceReleases *r, uint32_t b, uint32_t bit, uint32_t from, bool record) {
+/* Follow one value through a block that holds it, or PERHAPS does. It leaves
+ * with the block when nothing in there takes it over and its time has not
+ * come. */
+static bool source_release_through(SourceReleases *r, uint32_t b, uint32_t bit, uint32_t from, bool perhaps,
+    bool record) {
     const XrXirBlock *block = &r->body->blocks[b].block;
     const SourceOwner *value = &r->values[r->bits[bit]];
     bool used = value->last > from && value->last <= block->first + block->count;
     uint32_t at = SOURCE_RELEASE_NONE;
     if (used && value->taken) return true;
     if (!source_release_has(r->need, bit) && !source_release_has(r->joined, bit)) at = source_release_point(r, b, value, from);
-    if (at == SOURCE_RELEASE_NONE) source_release_put(r->out, bit);
-    else if (record) return source_release_row(r, at, value);
+    if (at == SOURCE_RELEASE_NONE) source_release_put(perhaps ? r->left : r->out, bit);
+    else if (record) return source_release_row(r, at, value, perhaps);
     return true;
 }
 
+/* The scope of the binding goes on behind the edge to TARGET. */
+static bool source_release_kept(const SourceReleases *r, uint32_t target, uint32_t bit) {
+    const SourceOwner *value = &r->values[r->bits[bit]];
+    return value->extent == SOURCE_EXTENT_SCOPE && source_release_within(r, source_release_entry(r, target), value);
+}
+
 /* A function exit releases the rest. So does the end of an arm, for what the
- * other ways into the block behind it do not hold. */
+ * other ways into the block behind it do not hold and no scope keeps. */
 static bool source_release_leave(SourceReleases *r, uint32_t b) {
     const XrXirBlock *block = &r->body->blocks[b].block;
     uint32_t end = block->first + block->count - 1;
@@ -587,42 +602,45 @@ static bool source_release_leave(SourceReleases *r, uint32_t b) {
     bool jump = last->op == XR_XIR_JUMP;
     if (!jump && last->op != XR_XIR_RETURN && last->op != XR_XIR_THROW && last->op != XR_XIR_UNWIND) return true;
     for (uint32_t w = 0; w < r->words; ++w) {
-        uint64_t rest = r->out[w];
+        uint64_t rest = r->out[w] | r->left[w];
         if (jump) rest &= ~(r->held[(size_t) last->targets[0] * r->words + w] | r->need[w] | r->joined[w]);
-        for (; rest; rest &= rest - 1)
-            if (!source_release_row(r, end, &r->values[r->bits[w * 64 + (uint32_t) __builtin_ctzll(rest)]])) return false;
+        for (; rest; rest &= rest - 1) {
+            uint32_t bit = w * 64 + (uint32_t) __builtin_ctzll(rest);
+            if (jump && source_release_kept(r, last->targets[0], bit)) continue;
+            if (!source_release_row(r, end, &r->values[r->bits[bit]], source_release_has(r->left, bit))) return false;
+        }
     }
     return true;
 }
 
 static bool source_release_block(SourceReleases *r, uint32_t b, bool record) {
     const XrXirBlock *block = &r->body->blocks[b].block;
-    const uint64_t *held = &r->held[(size_t) b * r->words], *fills = &r->fills[(size_t) b * r->words];
+    size_t row = (size_t) b * r->words;
+    const uint64_t *held = &r->held[row], *some = &r->some[row], *made = &r->made[row], *fills = &r->fills[row];
     uint32_t entry = source_release_entry(r, b);
     source_release_scan(r, b);
     source_release_behind(r, b);
     memset(r->out, 0, r->words * sizeof(*r->out));
+    memset(r->left, 0, r->words * sizeof(*r->left));
+    memcpy(r->come, made, r->words * sizeof(*r->come));
     for (uint32_t w = 0; w < r->words; ++w)
-        for (uint64_t rest = held[w] | fills[w]; rest; rest &= rest - 1)
-            if (!source_release_through(r, b, w * 64 + (uint32_t) __builtin_ctzll(rest), entry, record))
-                return false;
+        for (uint64_t sure = held[w] | fills[w], rest = sure | (some[w] & made[w]); rest; rest &= rest - 1) {
+            uint32_t bit = (uint32_t) __builtin_ctzll(rest);
+            if (!source_release_through(r, b, w * 64 + bit, entry, !(sure >> bit & 1), record)) return false;
+        }
     for (uint32_t i = block->first; i < block->first + block->count; ++i) {
         const SourceOwner *value = source_release_owner(r, r->parameters + i);
         uint32_t bit = source_release_bit(r, value);
-        if (bit != SOURCE_RELEASE_NONE && value->id == r->parameters + i &&
-            !source_release_through(r, b, bit, i < entry ? entry : i + 1, record)) return false;
+        if (bit == SOURCE_RELEASE_NONE || value->id != r->parameters + i) continue;
+        source_release_put(r->come, bit);
+        if (!source_release_through(r, b, bit, i < entry ? entry : i + 1, false, record)) return false;
     }
     return !record || source_release_leave(r, b);
 }
 
-/* The scope of a merged binding goes on behind the PHI, which made a copy. */
-static bool source_release_kept(const SourceReleases *r, uint32_t target, uint32_t bit) {
-    const SourceOwner *value = &r->values[r->bits[bit]];
-    return value->extent == SOURCE_EXTENT_SCOPE && source_release_within(r, source_release_entry(r, target), value);
-}
-
 /* Meet what one block holds at its end into every block behind it. A value
- * that a PHI takes over on the way does not arrive. */
+ * that a PHI takes over on the way does not arrive, unless its scope goes on:
+ * then the PHI made a copy. */
 static bool source_release_meet(SourceReleases *r, uint32_t b) {
     const SourceBlockRecipe *block = &r->body->blocks[b];
     const XrXirInstruction *last = &r->body->recipes[block->block.first + block->block.count - 1].instruction;
@@ -630,7 +648,8 @@ static bool source_release_meet(SourceReleases *r, uint32_t b) {
     bool changed = false;
     for (uint32_t e = 0; e < edges + (block->block.unwind != 0); ++e) {
         uint32_t target = e < edges ? last->targets[e] : block->block.unwind - 1;
-        uint64_t *held = &r->held[(size_t) target * r->words];
+        uint64_t *held = &r->held[(size_t) target * r->words], *some = &r->some[(size_t) target * r->words];
+        uint64_t *made = &r->made[(size_t) target * r->words];
         const uint64_t *live = &r->live[(size_t) target * r->words];
         changed |= !r->reached[target];
         r->reached[target] = true;
@@ -643,6 +662,16 @@ static bool source_release_meet(SourceReleases *r, uint32_t b) {
             }
             changed |= (held[w] & ~arrives) != 0;
             held[w] &= arrives;
+            changed |= (made[w] & ~r->come[w]) != 0;
+            made[w] &= r->come[w];
+            /* What the other ways gave up can still be held on this one. */
+            uint64_t rest = e < edges ? (arrives | r->left[w]) & ~(held[w] | some[w]) : 0;
+            for (; rest; rest &= rest - 1) {
+                uint32_t bit = w * 64 + (uint32_t) __builtin_ctzll(rest);
+                if (last->op == XR_XIR_JUMP && !source_release_kept(r, target, bit)) continue;
+                source_release_put(some, bit);
+                changed = true;
+            }
         }
     }
     return changed;
@@ -659,9 +688,9 @@ static bool source_release_flow(SourceReleases *r) {
     if (!r->bit_count) return true;
     r->words = (r->bit_count + 63) / 64;
     size_t cells = (size_t) blocks * r->words;
-    if (cells > SIZE_MAX / 4 - 3 * (size_t) r->words)
+    if (cells > SIZE_MAX / 6 - 5 * (size_t) r->words)
         return source_fail(ctx, NULL, XR_XIR_BUDGET, "owner release flow exhausted");
-    uint64_t *sets = source_scratch(ctx, 4 * cells + 3 * (size_t) r->words, sizeof(*sets), true);
+    uint64_t *sets = source_scratch(ctx, 6 * cells + 5 * (size_t) r->words, sizeof(*sets), true);
     r->reached = source_scratch(ctx, blocks, sizeof(*r->reached), true);
     bool ok = sets && r->reached;
     if (ok) {
@@ -669,15 +698,23 @@ static bool source_release_flow(SourceReleases *r) {
         r->held = sets + cells;
         r->fills = r->held + cells;
         r->fresh = r->fills + cells;
-        r->need = r->fresh + cells;
+        r->some = r->fresh + cells;
+        r->made = r->some + cells;
+        r->need = r->made + cells;
         r->joined = r->need + r->words;
         r->out = r->joined + r->words;
+        r->left = r->out + r->words;
+        r->come = r->left + r->words;
         source_release_liveness(r);
         memset(r->held, 0xff, cells * sizeof(*r->held));
         memset(&r->held[(size_t) r->entry * r->words], 0, r->words * sizeof(*r->held));
+        memset(r->made, 0xff, cells * sizeof(*r->made));
+        memset(&r->made[(size_t) r->entry * r->words], 0, r->words * sizeof(*r->made));
         for (uint32_t p = 0; p < r->parameters; ++p) {
             uint32_t bit = source_release_bit(r, source_release_owner(r, p));
-            if (bit != SOURCE_RELEASE_NONE) source_release_put(&r->held[(size_t) r->entry * r->words], bit);
+            if (bit == SOURCE_RELEASE_NONE) continue;
+            source_release_put(&r->held[(size_t) r->entry * r->words], bit);
+            source_release_put(&r->made[(size_t) r->entry * r->words], bit);
         }
         r->reached[r->entry] = true;
     }

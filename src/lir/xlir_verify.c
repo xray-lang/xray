@@ -465,6 +465,9 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 v->bits && xr_lir_type_view(m, (XrLirType)v->bits, &target) == XR_LIR_OK &&
                 target.kind == XR_LIR_TYPE_CLASS;
         }
+        case XR_LIR_OWNER_EMPTY:
+            return xr_lir_block_owner_type(m, v->type) && (v->type == XR_LIR_ARRAY ? v->bits <= UINT32_MAX &&
+                xr_lir_internal_array_element(m, (XrLirType)v->bits) : !v->bits);
         case XR_LIR_VALUE_DROP:
             return v->type == XR_LIR_UNIT && (xr_lir_failure_snapshot(a) || xr_lir_iterator_handle(a) || xr_lir_atomic_handle(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
         case XR_LIR_PROTECTED_I64_CALL:
@@ -669,6 +672,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         }
         case XR_LIR_CELL_READ: case XR_LIR_CELL_TAKE: {
             if (v->op == XR_LIR_CELL_TAKE && !lir_managed_cell(m, a) && !xr_lir_class_ref_payload(m, a)) return false;
+            if (v->bits > 1) return false;
             XrLirCellType cell;
             if (xr_lir_cell_type_view(m, a, &cell) == XR_LIR_OK)
                 return (cell.payload == XR_LIR_I64 || cell.payload == XR_LIR_MAP_STRING_I64) && v->type == cell.payload;
@@ -1126,7 +1130,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_SCOPE_BEGIN &&
         v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_FUNCTION_BIND &&
         v->op != XR_LIR_RECORD_FIELD && v->op != XR_LIR_CLASS_FIELD &&
-        v->op != XR_LIR_CLASS_IS && v->op != XR_LIR_RUNE_IS &&
+        v->op != XR_LIR_CLASS_IS && v->op != XR_LIR_RUNE_IS && v->op != XR_LIR_OWNER_EMPTY &&
+        v->op != XR_LIR_CELL_TAKE &&
         v->op != XR_LIR_PANIC_ERROR && v->op != XR_LIR_UNCAUGHT_ERROR &&
         v->op != XR_LIR_ERROR_IS && v->op != XR_LIR_ERROR_NARROW && v->op != XR_LIR_TASK_ERROR_EXACT &&
         v->op != XR_LIR_ERROR_SNAPSHOT &&
