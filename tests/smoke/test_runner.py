@@ -230,8 +230,10 @@ class LoweringGapTests(unittest.TestCase):
         self.assertFalse(reports)
 
 
+# TCPServer, since HTTPServer looks up the name of its address when it binds, and
+# that can take seconds on a machine without a resolver for it.
 SERVER = """
-import http.server, sys
+import http.server, socketserver, sys
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         body = b"moved" if self.path == "/old" else b"hello"
@@ -242,7 +244,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
     def log_message(self, *args): pass
 print("listening on 3000".replace("3000", sys.argv[1]), flush=True)
-server = http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), Handler)
+server = socketserver.TCPServer(("127.0.0.1", int(sys.argv[1])), Handler)
 for _ in range(int(sys.argv[2])): server.handle_request()
 """
 
