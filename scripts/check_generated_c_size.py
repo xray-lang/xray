@@ -32,6 +32,12 @@ BOUNDARY = re.compile(rb"^[ \t]*#(?:\\\r?\n|[^\n])*|//[^\n]*|/\*.*?\*/|" + STRIN
 LOCATION = re.compile(rb'\s*\{\s*(' + STRING + rb'),\s*(\d+),')
 NAME = re.compile(rb'\s*\{\s*\(void \(\*\)\(void\)\)(\w+),\s*((?:' + STRING + rb'\s*)+),\s*(\d+)\s*\},')
 NUMBER = re.compile("[0-9]+")
+# The name of an instance ends with its declaration and its types, as in
+# wrap$286:3. A helper that the compiler makes for a type can hold the type's
+# number between underscores.
+INSTANCE = re.compile(r"\$[0-9]+(?::[0-9]+)*")
+HELPER = re.compile(r"(?:xrt|class_dispatch)_\w*")
+HELPER_NUMBER = re.compile(r"(?<=_)[0-9]+(?=_|$)")
 DIGEST = re.compile("[0-9a-f]{64}")
 # An exact alignment looks at every pair of equal functions. One input has 80,000
 # functions in four crowds of equal ones; the others have at most 1,500 functions.
@@ -87,6 +93,13 @@ def source_names(body: bytes) -> dict[str, str]:
         require(symbol not in names and len(label) == int(match[3]), f"invalid source name for {symbol}")
         names[symbol] = label.decode("utf-8")
     return names
+
+
+def stable_name(name: str) -> str:
+    """Drop the numbers that move when an earlier type or declaration changes."""
+    if HELPER.fullmatch(name):
+        return HELPER_NUMBER.sub("#", name)
+    return INSTANCE.sub(lambda part: NUMBER.sub("#", part[0]), name)
 
 
 def inspect_c(raw: bytes, roots: tuple[Path, ...] = ()) -> dict:
@@ -517,7 +530,11 @@ def match_functions(before: dict, after: dict) -> tuple[dict[str, str], list[tup
     def by_signature(fn):
         return fn["kind"], fn["signature"]
 
-    old, new = ([dict(fn, symbol=symbol, kind=NUMBER.sub("#", symbol))
+    def entry(symbol, fn):
+        named = {"source_name": stable_name(fn["source_name"])} if "source_name" in fn else {}
+        return dict(fn, symbol=symbol, kind=NUMBER.sub("#", symbol), **named)
+
+    old, new = ([entry(symbol, fn)
                  for symbol, fn in sorted(functions.items(), key=lambda pair: pair[1]["offset"])]
                 for functions in (before, after))
     pairs, origin, ambiguous = {}, {}, []

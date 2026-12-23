@@ -270,6 +270,19 @@ class Comparison(unittest.TestCase):
                 self.assertEqual((len(pairs), ambiguous), (size.EXACT_ALIGNMENT, []))
                 self.assertLess(max(positions), size.EXACT_ALIGNMENT // 10)
 
+    def test_numbers_that_the_compiler_puts_into_a_name_do_not_identify_a_function(self):
+        for form in (b"xrt_json_encode_union_%d", b"xrt_nullable_enum_%d_equal", b"class_dispatch_%d_1", b"wrap$%d:7"):
+            bodies = b"return 1;", b"return f(2); " * 9, b"while (g(3)) {} " * 90
+            before = [(b"xrl_f%d" % n, form % n, body) for n, body in enumerate(bodies)]
+            after = [(b"xrl_f9", b"added", b"return 0;")]
+            after += [(b"xrl_f%d" % (n - 1), form % (n - 1), body) for n, body in enumerate(bodies, 2)]
+            with self.subTest(form=form):
+                self.assertEqual(self.functions(before, after), ({"matched": 3, "removed": 0, "added": 1}, []))
+        # These numbers are the program's own, or name a type.
+        for old, new in ((b"crc_32", b"crc_64"), (b"xrt_nullable_i32_equal", b"xrt_nullable_i64_equal")):
+            counts, _ = self.functions([(b"xrl_f1", old, b"return 1;")], [(b"xrl_f1", new, b"return 1;")])
+            self.assertEqual(counts["matched"], 0)
+
     def test_different_names_never_match(self):
         counts, errors = self.functions([(b"xrl_f1", b"open", b"return 1;")], [(b"xrl_f1", b"close", b"return 1;")])
         self.assertEqual(counts, {"matched": 0, "removed": 1, "added": 1})
