@@ -172,7 +172,7 @@ AREAS: Tuple[Area, ...] = (
     Area(("tests/aot/filetests/*",),
          "native programs that only the acceptance corpus measures"),
     Area(("tests/diff/*",), "VM/native differential corpus",
-         tests=("backend_diff", "backend_diff_deterministic", "backend_diff_liveness",
+         tests=("backend_diff", "backend_diff_liveness",
                 "task190_extern_backend_diff", "task190_layout_backend_diff",
                 "task190_mem_backend_diff")),
     Area(("src/vm/*",), "register VM: bytecode execution of LIR",

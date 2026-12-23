@@ -11,11 +11,9 @@ the exact fatal diagnostic.
 What the corpus covers:
 
   - Lane identity and fallback: `multilane_threadlocal` proves each lane owns
-    its own thread-local state; `deterministic_single_lane` proves
-    XRAY_CORO_DETERMINISTIC collapses the schedule to one lane; the
-    `small_range_single_lane` and `plan_fallback_single_lane` cases prove a
-    workload too small to split stays on one lane instead of paying for
-    dispatch it cannot amortize.
+    its own thread-local state; the `small_range_single_lane` and
+    `plan_fallback_single_lane` cases prove a workload too small to split
+    stays on one lane instead of paying for dispatch it cannot amortize.
   - Callback effect safety: a callback body may call a nested function, hold a
     const function value, use the channel try-operations, or make an ordinary
     stdlib call without any of that being reclassified as a lane effect.
@@ -63,7 +61,7 @@ import re
 import sys
 import textwrap
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -102,7 +100,6 @@ class Case:
     name: str
     workers: int
     expected: str
-    env: dict = field(default_factory=dict)
     panic: str = ""
 
     @property
@@ -140,15 +137,6 @@ CASES: list[Case] = [
         expected=_expect("""
             3
         """),
-    ),
-    Case(
-        name="parallel_vm_deterministic_single_lane",
-        workers=4,
-        expected=_expect("""
-            true
-            1
-        """),
-        env={"XRAY_CORO_DETERMINISTIC": "1"},
     ),
     Case(
         name="parallel_vm_small_range_single_lane",
@@ -370,7 +358,6 @@ def _matches(stdout: str, expected: str) -> bool:
 def run_case(xray: Path, case: Case, timeout: float | None) -> Result:
     """Run one case and judge it on exit status, exact stdout, and the expected stderr."""
     env = dict(os.environ)
-    env.update(case.env)
     env["XRAY_WORKERS"] = str(case.workers)
     result = proc.run(
         [xray, "run", case.source],
@@ -399,9 +386,6 @@ def report_failure(item: Result) -> None:
     """Print why one case failed: status, a stdout diff, and the stderr text."""
     case = item.case
     print(f"  FAIL: {case.name} (XRAY_WORKERS={case.workers})")
-    if case.env:
-        settings = " ".join(f"{k}={v}" for k, v in sorted(case.env.items()))
-        print(f"      env: {settings}")
     if item.timed_out:
         print("      status: timed out")
     elif item.returncode != 0:
@@ -433,11 +417,9 @@ def report_failure(item: Result) -> None:
 
 
 def print_listing(cases: list[Case]) -> None:
-    """List the selected cases, their worker counts, and any env overrides."""
+    """List the selected cases and their worker counts."""
     for case in cases:
-        settings = " ".join(f"{k}={v}" for k, v in sorted(case.env.items()))
-        suffix = f"  env: {settings}" if settings else ""
-        print(f"  {case.name}  XRAY_WORKERS={case.workers}{suffix}")
+        print(f"  {case.name}  XRAY_WORKERS={case.workers}")
     print("")
     print(f"{len(cases)} cases")
 

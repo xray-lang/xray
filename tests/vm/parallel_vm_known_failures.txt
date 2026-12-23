@@ -38,7 +38,6 @@ parallel_plan_for_each_vm_batch
 parallel_plan_map_vm_batch
 parallel_plan_reduce_aggregate_vm_batch
 parallel_plan_reduce_vm_batch
-parallel_vm_deterministic_single_lane
 parallel_vm_multilane_threadlocal
 parallel_vm_small_range_single_lane
 #

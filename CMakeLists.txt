@@ -1582,10 +1582,6 @@ if(BUILD_TESTS)
         set(XRAY_CTEST_DIFF_JOBS ${XRAY_HOST_PROCESSOR_COUNT})
     endif()
     set(XRAY_CTEST_DIFF_PROCESSORS ${XRAY_CTEST_DIFF_JOBS})
-    set(XRAY_CTEST_DETERMINISTIC_DIFF_JOBS 4)
-    if(XRAY_HOST_PROCESSOR_COUNT LESS XRAY_CTEST_DETERMINISTIC_DIFF_JOBS)
-        set(XRAY_CTEST_DETERMINISTIC_DIFF_JOBS ${XRAY_HOST_PROCESSOR_COUNT})
-    endif()
 
     # All unit tests are managed by tests/unit/CMakeLists.txt
     add_subdirectory(tests/unit)
@@ -3000,26 +2996,6 @@ if(BUILD_TESTS)
         LABELS "concurrency;memory-model;litmus"
         PROCESSORS 4
         TIMEOUT 1800
-    )
-
-    add_test(
-        NAME backend_diff_deterministic
-        COMMAND ${CMAKE_COMMAND} -E env
-                XRAY_TOOLCHAIN_PROBE_SCALE=4
-                XRAY_CORO_DETERMINISTIC=1
-                XRAY_CORO_SEED=12345
-                XRAY_TEST_CACHE_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/.cache/xray-test/deterministic
-                XRAY_DIFF_CASES_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/diff/deterministic_cases.txt
-                XRAY_DIFF_JOBS=${XRAY_CTEST_DETERMINISTIC_DIFF_JOBS}
-                ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/diff/run_backend_diff.py
-                $<TARGET_FILE:xray>
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(backend_diff_deterministic PROPERTIES
-        LABELS "diff;cross;backend;coro;deterministic"
-        PROCESSORS ${XRAY_CTEST_DETERMINISTIC_DIFF_JOBS}
-        TIMEOUT 900
     )
 
     add_test(

@@ -189,13 +189,8 @@ def run_positive(config: Config, xr_file: Path, ws: workspace.Workspace) -> Case
     bin_dir = config.bin_cache / f"{safe}-{case_key}"
     bin_out = bin_dir / "aot"
 
-    # The run cache records that this binary already matched for this argv and
-    # coroutine-scheduling configuration; a different seed is a different run.
-    run_key = cache.mix([
-        "args:" + "\0".join(args),
-        "XRAY_CORO_DETERMINISTIC=" + os.environ.get("XRAY_CORO_DETERMINISTIC", ""),
-        "XRAY_CORO_SEED=" + os.environ.get("XRAY_CORO_SEED", ""),
-    ])
+    # The run cache records that this binary already matched for this argv.
+    run_key = cache.mix(["args:" + "\0".join(args)])
     run_dir = bin_dir / f"run-{run_key}"
 
     ok, detail = build_native(config, xr_file, bin_out, ws)
