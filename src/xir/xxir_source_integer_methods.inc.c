@@ -382,39 +382,3 @@ static bool source_integer_call(SourceContext *ctx,SourceNode *node,
     return source_primitive_member_reference(ctx,call.callee,native,member) &&
         source_native_read_signature(ctx,node,receiver.type,member,&parameter,supplied,value->type,&display);
 }
-static bool source_integer_ground_result(SourceContext *ctx,SourceNode *node,
-    SourceExpectedType receiver,SourceExpectedType *output) {
-    if (!receiver.present) {
-        SourceInteger integer;
-        SourceNode *object=source_member_access_form(ctx, source_call_expr_form(ctx, node).callee).object;
-        if (!source_direct_integer(ctx,object,&integer)) return false;
-        if (!integer.present) return true;
-        XrXirTypedLiteral recipe={0};
-        SourceNumericRequest request={&integer,NULL,{false,XR_XIR_UNIT,false,false},true};
-        if (!source_hir_literal(ctx,object,&request,&recipe)) return false;
-        receiver=(SourceExpectedType){true,recipe.type,false,false};
-    }
-    if (!xr_xir_type_is_integer(receiver.type)) return true;
-    const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_INTEGER);
-    if (!source_native_admit(ctx,native)) return false;
-    const XrNativeMemberDeclaration *member=source_native_member(ctx,native,
-        source_member_access_form(ctx, source_call_expr_form(ctx, node).callee).name);
-    if (!member || member->operation==XR_NATIVE_OPERATION_NONE || member->is_static || !member->is_method) return true;
-    XrXirType type=XR_XIR_UNIT;
-    const XrNativeShape *shape=xr_native_shape(member->result);
-    switch (shape->kind) {
-    case XR_NATIVE_SHAPE_I64: type=XR_XIR_I64;break;
-    case XR_NATIVE_SHAPE_SELF: type=receiver.type;break;
-    case XR_NATIVE_SHAPE_NULLABLE:
-        if (!source_nullable_type(ctx,receiver.type,&type)) return false;
-        break;
-    case XR_NATIVE_SHAPE_TUPLE:
-        if (!source_overflowing_type(ctx,receiver.type,&type)) return false;
-        break;
-    case XR_NATIVE_SHAPE_BOOL: type=XR_XIR_BOOL;break;
-    case XR_NATIVE_SHAPE_STRING: type=XR_XIR_STRING;break;
-    case XR_NATIVE_SHAPE_F64: type=XR_XIR_F64;break;
-    default: return true;
-    }
-    *output=(SourceExpectedType){true,type,false,false};return true;
-}

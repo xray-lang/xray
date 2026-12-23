@@ -20,7 +20,7 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
         uint32_t saved_constant = ctx->constant_initializer_owner;
         ctx->constant_initializer_owner = decl.is_const && source_constant_tree(ctx, decl.initializer, 0) ?
             ctx->function + 1 : 0;
-        bool built=source_plan_expression(ctx,decl.initializer,
+        bool built=source_expression(ctx,decl.initializer,
             (SourceExpectedType){decl.type_annotation!=NULL,annotation,false,false},&initial);
         ctx->constant_initializer_owner = saved_constant;
         ctx->recursive_initializer=saved_initializer;ctx->recursive_name=saved_name;

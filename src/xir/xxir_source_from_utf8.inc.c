@@ -15,7 +15,7 @@ static bool source_from_utf8_argument(SourceContext *ctx, SourceNode *node,
     if (!node || !source_is(node, XR_HIR_NODE_SLICE) || source_slice_expr_form(ctx, node).start ||
         source_slice_expr_form(ctx, node).end || !source_slice_expr_form(ctx, node).source ||
         !source_is(source_slice_expr_form(ctx, node).source, XR_HIR_NODE_OPTIONAL_FORCE))
-        return source_plan_expression(ctx, node, expected, argument);
+        return source_expression(ctx, node, expected, argument);
 
     SourceValue array, operands[3];
     XrXirType cell;

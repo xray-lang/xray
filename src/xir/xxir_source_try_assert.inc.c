@@ -10,13 +10,13 @@
  *   The operand retains its declared error channel until its actual invoke
  *   landing converts the owned error. Nested functions have separate bodies.
  */
-static bool source_try_assert(SourceContext *ctx, const SourceNode *syntax, SourceExpressionPlan *operand, SourceValue *value) {
+static bool source_try_assert(SourceContext *ctx, const SourceNode *syntax, SourceExpectedType context, SourceValue *value) {
     uint32_t owner=ctx->function;
     SourceErrorContext *outer=ctx->bodies[owner].error_context;
     SourceErrorContext handler={.frontier=ctx->bodies[owner].frontier,.asserted=true,
         .assertion={ctx->module,source_span(ctx, syntax).line,source_span(ctx, syntax).column,source_span(ctx, syntax).end_line,source_span(ctx, syntax).end_column}};
     ctx->bodies[owner].error_context=&handler;
-    bool complete=source_plan_complete(ctx,operand,value);
+    bool complete=source_expression(ctx,source_try_expr_form(ctx, syntax).operand,context,value);
     ctx->bodies[owner].error_context=outer;
     return complete;
 }

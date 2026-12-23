@@ -256,7 +256,7 @@ static bool source_task_await(SourceContext *ctx, SourceNode *node, SourceValue 
     if (!await.expr || await.timeout || await.into || await.is_any || await.is_all || await.is_any_success)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "await requires one Task without aggregation or timeout");
     SourceValue task;
-    return source_plan_expression(ctx, await.expr, (SourceExpectedType){0}, &task) &&
+    return source_expression(ctx, await.expr, (SourceExpectedType){0}, &task) &&
         source_task_await_value(ctx,node,task,value);
 }
 

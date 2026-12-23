@@ -20,11 +20,9 @@ static XrXirStatus nullable_poll(XrCompileRequestControl *control,const char **r
     XrXirStatus status=control?xir_compile_resource_status(xr_compile_request_control_poll(control)):XR_XIR_OK;
     return status==XR_XIR_OK?status:nullable_failure(reason,status,"source request interrupted");
 }
-XR_FUNC XrXirStatus xr_xir_typed_nullable_null_hint(const XrXirTypedNullableContext *context,XrXirType base,
+/* A null beside a known value has that value's type with one optional layer. */
+static XrXirStatus nullable_null_type(const XrXirTypedNullableContext *context,XrXirType base,
     XrXirType *output,const char **reason) {
-    if(reason)*reason=NULL;
-    if(!context || !context->types || !output)
-        return nullable_failure(reason,XR_XIR_BAD_STRUCTURE,"nullable expression input is missing");
     if(xr_xir_type_is_nullable(context->types,base)) {*output=base;return XR_XIR_OK;}
     if(xr_xir_type_is_cell(context->types,base))
         return nullable_failure(reason,XR_XIR_BAD_TYPE,"nullable element must be an ordinary value type");
@@ -40,7 +38,7 @@ static XrXirStatus nullable_default(const XrXirTypedNullableContext *context,con
     XrXirType base=input->role==XR_XIR_TYPED_NULLABLE_DEAD_DEFAULT?input->default_base:input->source;
     plan->kind=XR_XIR_TYPED_NULLABLE_IDENTITY;plan->has_default=true;plan->default_type=base;
     if(!input->null_default)return XR_XIR_OK;
-    return xr_xir_typed_nullable_null_hint(context,base,&plan->default_type,reason);
+    return nullable_null_type(context,base,&plan->default_type,reason);
 }
 XR_FUNC XrXirStatus xr_xir_typed_nullable_prepare(const XrXirTypedNullableContext *context,const XrXirTypedNullableInput *input,
     XrXirTypedNullablePlan *output,const char **reason) {
@@ -98,7 +96,4 @@ XR_FUNC XrXirInstruction xr_xir_typed_nullable_instruction(const XrXirTypedNulla
     XrXirOp operation=node->kind==XR_XIR_TYPED_NULLABLE_NONE?XR_XIR_NULLABLE_NONE:
         node->kind==XR_XIR_TYPED_NULLABLE_PRESENCE?XR_XIR_NULLABLE_IS_SOME:XR_XIR_NULLABLE_UNWRAP;
     return (XrXirInstruction){operation,node->result,{node->kind==XR_XIR_TYPED_NULLABLE_NONE?0:operand,0},{0},node->immediate,{0}};
-}
-XR_FUNC XrXirType xr_xir_typed_nullable_force_hint(const XrXirTypes *types,XrXirType source) {
-    return xr_xir_type_is_nullable(types,source)?xr_xir_nullable_element(types,source):source;
 }

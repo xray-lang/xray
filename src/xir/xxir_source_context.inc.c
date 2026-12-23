@@ -208,14 +208,14 @@ struct SourceContext {
     SourceMaterialization *materializations,*materialization_tail;
     uint32_t materialization_begin,materialization_count;
     uint32_t comptime_capacity,comptime_count,comptime_matched;
-    SourceExpressionPlan *active_expression;
+    const SourceExpression *active_expression;
     XrXirSourceDebugPoint debug_point;
     uint32_t debug_function;
     bool debug_entry, debug_jump_entry;
     SourceName **debug_names;
     uint32_t debug_name_capacity;
-    /* This exact argument plan owns the pre-loss role, never its children. */
-    SourceExpressionPlan *effect_argument;
+    /* This exact argument owns the pre-loss role, never its children. */
+    const SourceExpression *effect_argument;
     SourceLoop *loop;
     SourceTaskScope *task_scope;
     bool returned, has_generics, query_ready;
@@ -247,7 +247,7 @@ struct SourceContext {
 typedef struct SourceEmissionScope {
     uint32_t function,module,depth;
     SourceName *locals,*scope;
-    SourceExpressionPlan *active,*argument;
+    const SourceExpression *active,*argument;
     SourceLoop *loop;
     SourceTypeScope types;
     bool returned;

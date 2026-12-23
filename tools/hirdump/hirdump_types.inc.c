@@ -17,7 +17,7 @@
  */
 typedef enum DumpRole {
     DUMP_ROLE_PLAIN,
-    DUMP_ROLE_OPERAND, /* of an operator or a condition */
+    DUMP_ROLE_OPERAND, /* of an operator */
     DUMP_ROLE_ELEMENT, /* of an array; the interface all elements share comes after */
     DUMP_ROLE_LENT,    /* a function value that the call does not keep */
     DUMP_ROLE_TRIED,   /* under `try!`, which the tree converts as a whole */
@@ -263,7 +263,6 @@ static uint8_t role_of(const DumpTypes *types, const XrHirNode *node, uint32_t c
     const XrHirTreeView *view = types->program->view;
     switch ((XrHirNodeKind)node->kind) {
     case XR_HIR_NODE_BINARY: return node->flags & XR_HIR_FLAG_SYNTHESIZED ? DUMP_ROLE_PLAIN : DUMP_ROLE_OPERAND;
-    case XR_HIR_NODE_CONDITIONAL: return DUMP_ROLE_OPERAND;
     case XR_HIR_NODE_ARRAY: return DUMP_ROLE_ELEMENT;
     case XR_HIR_NODE_TRY: return node->flags & XR_HIR_FLAG_ASSERT ? DUMP_ROLE_TRIED : DUMP_ROLE_PLAIN;
     case XR_HIR_NODE_CALL: return child && lends_argument(view, node, child - 1) ? DUMP_ROLE_LENT : DUMP_ROLE_PLAIN;

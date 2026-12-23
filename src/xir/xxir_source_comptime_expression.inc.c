@@ -54,7 +54,7 @@ static bool source_comptime_body(SourceContext *ctx,SourceNode *site,SourceExpec
     }
     if (expected.present && !source_comptime_result_type(ctx,child,expected.type)) expected=(SourceExpectedType){0};
     if (ctx->diagnostic.status!=XR_XIR_OK) return false;
-    if (!unit_block && !source_plan_expression(ctx,child,expected,&value)) return false;
+    if (!unit_block && !source_expression(ctx,child,expected,&value)) return false;
     if (!source_comptime_result_type(ctx,child,value.type))
         return source_fail(ctx,site,XR_XIR_BAD_TYPE,"comptime result must belong to an admitted closed value family");
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;

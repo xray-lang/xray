@@ -22,12 +22,12 @@ static bool source_struct_components(SourceContext *ctx,SourceNode *node,SourceN
             if(!source_hir_nominal_status(ctx,expression,status,reason))return false;
             XrXirTypedNominalField expected={0};
             if(!source_hir_nominal_field(ctx,expression,shape,field,&expected) ||
-                !source_plan_expression(ctx,expression,(SourceExpectedType){expected.type!=XR_XIR_UNIT,expected.type,false,false},&value))return false;
+                !source_expression(ctx,expression,(SourceExpectedType){expected.type!=XR_XIR_UNIT,expected.type,false,false},&value))return false;
             component.name=(XrXirLiteral){names[c],(uint32_t)length};component.kind=XR_XIR_TYPED_NOMINAL_EXPLICIT_VALUE;
         } else {
             if(!expression || !source_is(expression, XR_HIR_NODE_SPREAD) || !source_only(ctx, expression))
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"struct spread expression is missing");
-            if(!source_plan_expression(ctx,source_only(ctx, expression),(SourceExpectedType){0},&value))return false;
+            if(!source_expression(ctx,source_only(ctx, expression),(SourceExpectedType){0},&value))return false;
             const XrXirTypeNode *type=xr_xir_type_node(&ctx->types,value.type);
             if(type && type->kind==XR_XIR_TYPE_NOMINAL &&
                 !source_hir_nominal_shape(ctx,expression,value.type,&component.shape,NULL))return false;

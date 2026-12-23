@@ -11,17 +11,22 @@
 #include "xxir_source_pattern_bindings.inc.c"
 typedef struct SourceMatchPlan {
     SourceMatchArm *arms;
-    SourceExpressionPlan **guards, **values;
     uint32_t count;
     bool exhaustive, flat;
 } SourceMatchPlan;
-/* Pattern declarations own lexical identity before any runtime payload exists. */
-static bool source_match_prepare(SourceContext *ctx, SourceExpressionPlan *plan) {
-    if (plan->match || !plan->left->type_ready) return true;
-    SourceNode *node=plan->syntax;SourceMatchExprForm match = source_match_expr_form(ctx, node);
+/* More general arms may reject their input after binding a payload. They need
+ * separate exit edges before we can publish lexical facts. */
+static bool source_match_arm_flat(SourceContext *ctx, SourceNode *node, const SourceMatchArm *pattern) {
+    const SourceMatchArmForm arm = source_match_arm_form(ctx, node);
+    if (arm.guard || source_is_block(arm.body) || !source_pattern_flat_variant(pattern)) return false;
+    for (const SourceName *symbol = pattern->bindings; symbol; symbol = symbol->next)
+        if (source_root_type(ctx, symbol->type)) return false;
+    return true;
+}
+static bool source_match_prepare(SourceContext *ctx, SourceNode *node, XrXirType type, SourceMatchPlan *output) {
+    SourceMatchExprForm match = source_match_expr_form(ctx, node);
     if (match.arm_count<=0 || (uint32_t)match.arm_count>UINT32_MAX/2)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"match requires arms and a scrutinee");
-    XrXirType type=plan->left->ground_type;
     if(source_interface_value(ctx,type))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"interface value does not expose a variant");
     if (source_pattern_product_kind(ctx,type)==XR_XIR_OP_COUNT && !xr_xir_type_is_enum(&ctx->types,type) &&
@@ -29,45 +34,11 @@ static bool source_match_prepare(SourceContext *ctx, SourceExpressionPlan *plan)
         type!=XR_XIR_BOOL && type!=XR_XIR_RUNE && type!=XR_XIR_STRING &&
         !xr_xir_type_is_number(type) && !xr_xir_type_is_array(&ctx->types,type))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"match scrutinee family is not admitted");
-    SourceMatchPlan *prepared=source_recipe_storage(ctx,1,sizeof(*prepared));
-    if (!prepared) return false;
-    prepared->count=(uint32_t)match.arm_count;
-    prepared->flat=xr_xir_type_is_enum(&ctx->types,type);
-    if (!source_match_normalize_arms(ctx,node,type,&prepared->arms,&prepared->exhaustive)) return false;
-    prepared->guards=source_recipe_storage(ctx,prepared->count,sizeof(*prepared->guards));
-    prepared->values=source_recipe_storage(ctx,prepared->count,sizeof(*prepared->values));
-    if (!prepared->guards || !prepared->values) return false;
-    SourceName *saved=ctx->locals,*scope=ctx->scope;bool ready=true;XrXirType result=XR_XIR_UNIT;
-    XrXirTypedBodyScope typed_scope=ctx->bodies[ctx->function].typed_scope;
-    for (uint32_t i=0;i<prepared->count;++i) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        ctx->locals=saved;ctx->scope=saved;ctx->bodies[ctx->function].typed_scope=prepared->arms[i].typed_scope;
-        for (SourceName *symbol=prepared->arms[i].bindings;symbol;symbol=symbol->next) {
-            if (prepared->flat && source_root_type(ctx,symbol->type)) prepared->flat=false;
-            if (ctx->diagnostic.status!=XR_XIR_OK) return false;
-            SourceName *bound=source_recipe_storage(ctx,1,sizeof(*bound));
-            if (!bound) return false;
-            *bound=*symbol;bound->next=ctx->locals;ctx->locals=bound;
-        }
-        SourceMatchArmForm arm = source_match_arm_form(ctx, match.arms[i]);
-        /* More general arms may reject their input after binding a payload.
-         * They need separate exit edges before we can publish lexical facts. */
-        if (arm.guard || source_is_block(arm.body) || !source_pattern_flat_variant(&prepared->arms[i]))
-            prepared->flat=false;
-        if (arm.guard && !(prepared->guards[i]=source_plan_collect(ctx,arm.guard,(SourceExpectedType){false,XR_XIR_UNIT, false, false}))) return false;
-        /* A block introduces declarations in sequence; collect it at that lexical event. */
-        if (!source_is_block(arm.body)) {
-            prepared->values[i]=source_plan_collect(ctx,arm.body,(SourceExpectedType){false,XR_XIR_UNIT, false, false});
-            if (!prepared->values[i]) return false;
-            if (!prepared->values[i]->type_ready) ready=false;
-            else if (!i) result=prepared->values[i]->ground_type;
-            else if (result!=prepared->values[i]->ground_type) ready=false;
-        } else ready=false;
-    }
-    ctx->locals=saved;ctx->scope=scope;
-    ctx->bodies[ctx->function].typed_scope=typed_scope;plan->match=prepared;
-    if (ready) {plan->type_ready=true;plan->ground_type=result;}
-    return true;
+    *output=(SourceMatchPlan){.count=(uint32_t)match.arm_count,.flat=xr_xir_type_is_enum(&ctx->types,type)};
+    if (!source_match_normalize_arms(ctx,node,type,&output->arms,&output->exhaustive)) return false;
+    for (uint32_t i=0;i<output->count && output->flat;++i)
+        output->flat=source_match_arm_flat(ctx,match.arms[i],&output->arms[i]);
+    return ctx->diagnostic.status == XR_XIR_OK;
 }
 static bool source_match_bind(SourceContext *ctx, SourceName *symbol, SourceValue value) {
     if(!symbol)return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"pattern binding type is inconsistent");
@@ -185,12 +156,12 @@ static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern
 }
 #include "xxir_source_match_alternatives.inc.c"
 static bool source_match_body(SourceContext *ctx, SourceNode *node, SourceExpectedType expected, SourceValue *value) {
-    if (!source_is_block(node)) return source_plan_expression(ctx, node, expected, value);
+    if (!source_is_block(node)) return source_expression(ctx, node, expected, value);
     *value=(SourceValue){.id=0,.type=XR_XIR_UNIT,.place={0}};
     for (int i=0;i<source_block_form(ctx, node).count;++i) {
         SourceNode *part=source_block_form(ctx, node).statements[i];
         if (i+1==source_block_form(ctx, node).count && source_is(part, XR_HIR_NODE_EVALUATE))
-            return source_plan_expression(ctx, source_only(ctx, part), expected, value);
+            return source_expression(ctx, source_only(ctx, part), expected, value);
         if (!statement(ctx,part,false)) return false;
         if (ctx->returned) {
             if (i+1!=source_block_form(ctx, node).count) return source_fail(ctx,part,XR_XIR_BAD_STRUCTURE,"unreachable match statements are not admitted");
@@ -201,12 +172,9 @@ static bool source_match_body(SourceContext *ctx, SourceNode *node, SourceExpect
 }
 static bool source_match(SourceContext *ctx, SourceNode *node, SourceExpectedType expected, bool result_required, SourceValue *value) {
     SourceMatchExprForm match = source_match_expr_form(ctx, node); SourceValue receiver;
-    SourceExpressionPlan *plan=ctx->active_expression;
-    if (!plan || plan->syntax!=node || !plan->left || !source_plan_complete(ctx,plan->left,&receiver)) return false;
-    if (!source_match_prepare(ctx,plan)) return false;
-    SourceMatchPlan *prepared=plan->match;
-    if (!prepared) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"match scrutinee type is not ready");
-    uint32_t count=prepared->count;SourceMatchArm *patterns=prepared->arms;bool exhaustive=prepared->exhaustive;
+    SourceMatchPlan plan;
+    if (!expression(ctx,match.expr,&receiver) || !source_match_prepare(ctx,node,receiver.type,&plan)) return false;
+    uint32_t count=plan.count;SourceMatchArm *patterns=plan.arms;bool exhaustive=plan.exhaustive;
     SourceValue *inputs=source_recipe_storage(ctx,count*2,sizeof(*inputs)); uint32_t *jumps=source_recipe_storage(ctx,count,sizeof(*jumps));
     if (!inputs || !jumps) return false;
     SourceFunction *body=&ctx->bodies[ctx->function];
@@ -218,7 +186,7 @@ static bool source_match(SourceContext *ctx, SourceNode *node, SourceExpectedTyp
         SourceMatchArmForm arm = source_match_arm_form(ctx, match.arms[i]); SourceMatchFailure *failures=NULL;
         ctx->locals=saved; ctx->scope=saved;
         bool test=i+1<count || !exhaustive;
-        if (prepared->flat) {
+        if (plan.flat) {
             if (test && !source_match_variant_test(ctx,patterns[i].patterns->selection.variant,receiver,&failures))
                 return false;
             test=false;
@@ -227,16 +195,13 @@ static bool source_match(SourceContext *ctx, SourceNode *node, SourceExpectedTyp
         if (!source_match_alternatives(ctx,&patterns[i],receiver,test,&failures)) return false;
         if (arm.guard) {
             SourceValue condition;
-            if (!source_plan_complete(ctx,prepared->guards[i],&condition)) return false;
+            if (!expression(ctx,arm.guard,&condition)) return false;
             if (condition.type!=XR_XIR_BOOL) return source_fail(ctx,arm.guard,XR_XIR_BAD_TYPE,"match guard requires bool");
             if (!source_match_test(ctx,condition,true,&failures)) return false;
         }
         SourceValue output;
-        if (prepared->values[i]) {
-            prepared->values[i]->expected=expected;
-            if (!source_plan_complete(ctx,prepared->values[i],&output)) return false;
-        } else if (!source_match_body(ctx,arm.body,expected,&output)) return false;
-        if (prepared->flat || body->frontier!=entry) {
+        if (!source_match_body(ctx,arm.body,expected,&output)) return false;
+        if (plan.flat || body->frontier!=entry) {
             if (!source_scope_end(ctx,typed_scope,entry)) return false;
         } else body->typed_scope=typed_scope;
         if (!ctx->returned) {

@@ -4,20 +4,17 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_source_numeric_plan.inc.c - Numeric syntax scheduling and typed HIR consumption
+ * xxir_source_numeric_literal.inc.c - Numeric literals of the type of their place
  */
 typedef struct SourceNumericRequest {
     const SourceInteger *integer;
     const SourceDecimal *decimal;
     SourceExpectedType expected;
-    bool permit_default;
 } SourceNumericRequest;
 static bool source_hir_literal(SourceContext *ctx,SourceNode *site,
     const SourceNumericRequest *request,XrXirTypedLiteral *output) {
     if((!request->integer)==(!request->decimal))
         return source_fail(ctx,site,XR_XIR_BAD_STRUCTURE,"numeric plan requires one exact literal domain");
-    /* Context propagation precedes checking. No typed HIR is published here. */
-    if(!request->expected.present && !request->permit_default)return true;
     XrXirSourceRange range=source_query_range(ctx,site,NULL);
     XrXirTypedLiteralInput input={.origin={site?source_origin(ctx, site):0,range.module,range.line,range.column,range.end_line,range.end_column},
         .expected=request->expected.present,.expected_type=request->expected.type,.decimal=request->decimal!=NULL};
@@ -35,11 +32,11 @@ static bool source_hir_literal_emit(SourceContext *ctx,const XrXirTypedLiteral *
     return source_recipe_record(ctx,xr_xir_typed_literal_instruction(literal),value);
 }
 static bool source_decimal(SourceContext *ctx,const SourceDecimal *literal,SourceExpectedType expected,SourceValue *value) {
-    SourceNumericRequest request={NULL,literal,expected,true};XrXirTypedLiteral checked={0};
+    SourceNumericRequest request={NULL,literal,expected};XrXirTypedLiteral checked={0};
     return source_hir_literal(ctx,literal->node,&request,&checked) && source_hir_literal_emit(ctx,&checked,value);
 }
 static bool source_integer(SourceContext *ctx,SourceNode *node,const SourceInteger *literal,
     SourceExpectedType expected,SourceValue *value) {
-    SourceNumericRequest request={literal,NULL,expected,true};XrXirTypedLiteral checked={0};
+    SourceNumericRequest request={literal,NULL,expected};XrXirTypedLiteral checked={0};
     return source_hir_literal(ctx,node,&request,&checked) && source_hir_literal_emit(ctx,&checked,value);
 }

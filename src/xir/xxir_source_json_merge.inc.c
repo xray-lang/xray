@@ -44,7 +44,7 @@ static bool source_json_merge_call(SourceContext *ctx, SourceNode *node, SourceV
         expected.present = true;
     }
     SourceValue parts;
-    if (!source_plan_expression(ctx, call.arguments[0], expected, &parts)) return false;
+    if (!source_expression(ctx, call.arguments[0], expected, &parts)) return false;
     const XrXirTypeNode *type = xr_xir_type_node(&ctx->types, parts.type);
     if (!type || type->kind != XR_XIR_TYPE_NOMINAL || type->nominal.declaration != declaration->index ||
         type->nominal.argument_count != 1 || !type->nominal.arguments || (expected.present && expected.type != parts.type))

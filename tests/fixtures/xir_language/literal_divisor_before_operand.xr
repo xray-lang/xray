@@ -1,0 +1,10 @@
+// The left operand is made of literals and takes the type of the right one.
+// It still runs first, so its division traps before the right operand runs.
+fn beside(a: i32) -> i32 {
+    print("right")
+    return -a
+}
+fn chosen(zero: bool, a: i32) -> i32 { return (6 / (zero ? 0 : 2)) * beside(a) }
+fn optional(small: bool) -> i64? { return (small ? 1 : 2) * 3 }
+print(chosen(false, 4), optional(true) ?? 0, 1.5 * (1 + 2))
+print((6 / (1 - 1)) * beside(1))

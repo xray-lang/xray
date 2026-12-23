@@ -26,7 +26,7 @@ static bool source_json_rest_arguments(SourceContext *ctx, SourceNode *node, XrX
         const SourceExpectedType expected = {.present=true,.type=parameter == 0 ? XR_XIR_STRING : policy};
         XrXirTypedConversion conversion;
         SourceValue *actual = &arguments[parameter];
-        if (!source_plan_expression(ctx, argument, expected, actual) ||
+        if (!source_expression(ctx, argument, expected, actual) ||
             !source_conversion_plan(ctx, argument, actual->type, expected, &conversion) ||
             !source_conversion_emit(ctx, &conversion, actual)) return false;
     }

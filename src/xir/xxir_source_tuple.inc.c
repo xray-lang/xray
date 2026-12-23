@@ -29,7 +29,7 @@ static bool source_tuple_index_references(SourceNode *node, void *owner) {
         SourceExpectedType expected = {0};
         if (fact && fact->hint != XR_XIR_UNIT)
             expected = (SourceExpectedType){.present=true,.type=fact->hint};
-        return source_plan_expression(ctx, node, expected, &evaluated);
+        return source_expression(ctx, node, expected, &evaluated);
     }
     if (source_is_member(ctx, node)) {
         SourceName *module = visible_name(ctx, source_variable_form(ctx, source_member_access_form(ctx, node).object).name);
@@ -48,10 +48,8 @@ static bool source_tuple_index_references(SourceNode *node, void *owner) {
 typedef struct SourceTuplePrefix {
     XrXirTypedTupleContext context;
     uint32_t offset,count;
-    SourceExpressionPlan *const *plans;
 } SourceTuplePrefix;
-static bool source_tuple_prefix(SourceContext *ctx,const SourceExpectedType *fields,uint32_t count,
-    SourceExpressionPlan *const *plans,SourceTuplePrefix *out) {
+static bool source_tuple_prefix(SourceContext *ctx,const SourceExpectedType *fields,uint32_t count,SourceTuplePrefix *out) {
     XrXirTypedTupleExpected *received=count?source_alloc(ctx,count,sizeof(*received)):NULL;
     if(count&&!received)return false;
     for(uint32_t p=0;p<count;++p) {
@@ -62,7 +60,7 @@ static bool source_tuple_prefix(SourceContext *ctx,const SourceExpectedType *fie
     XrXirTypedTupleContext context={0};const char *reason=NULL;
     XrXirStatus status=xr_xir_typed_body_tuple_context(ctx->typed_body,&input,ctx->request,&context,&reason);
     if(status!=XR_XIR_OK)return source_fail(ctx,NULL,status,reason?reason:"Tuple prefix receive failed");
-    *out=(SourceTuplePrefix){context,0,count,plans};return true;
+    *out=(SourceTuplePrefix){context,0,count};return true;
 }
 static bool source_tuple_context(SourceContext *ctx,SourceNode *node,SourceExpectedType expected,
     uint32_t count,SourceTuplePrefix *out) {
@@ -73,7 +71,7 @@ static bool source_tuple_context(SourceContext *ctx,SourceNode *node,SourceExpec
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,status==XR_XIR_BAD_TYPE?
         "Tuple literal requires an exact ordered arity context":reason?reason:"Tuple context receive failed");
     uint32_t size=0;if(!xr_xir_typed_body_tuple_context_size(ctx->typed_body,context,&size))return false;
-    *out=(SourceTuplePrefix){context,0,size,NULL};return true;
+    *out=(SourceTuplePrefix){context,0,size};return true;
 }
 static SourceExpectedType source_tuple_field_context(SourceContext *ctx,SourceNode *node,const SourceTuplePrefix *context,uint32_t index) {
     if(!context)return (SourceExpectedType){.inferred=true};
@@ -155,7 +153,7 @@ static bool source_tuple_literal(SourceContext *ctx,SourceNode *node,SourceExpec
         SourceNode *child=literal.elements[i];SourceValue element={0};
         if (!child) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Tuple literal entry is missing");
         SourceExpectedType hint=source_tuple_field_context(ctx,node,expected.present?&context:NULL,i);
-        if (!source_plan_expression(ctx,child,hint,&element)) return false;
+        if (!source_expression(ctx,child,hint,&element)) return false;
         fields[i]=(XrXirCallableParameter){element.type,0,0};
         values[i]=element;
     }
@@ -165,16 +163,10 @@ static bool source_tuple_literal(SourceContext *ctx,SourceNode *node,SourceExpec
 }
 static bool source_tuple_spread_value(SourceContext *ctx,SourceNode *node,
     const SourceTuplePrefix *context,SourceValue *value) {
-    SourceExpressionPlan *plan=source_plan_collect(ctx,node,(SourceExpectedType){0});
-    if (!plan) return false;
     /* A literal consumes its own statically expanded prefix. The enclosing
      * literal checks total arity; no speculative value evaluation is needed. */
-    if (context && source_is(plan->syntax, XR_HIR_NODE_TUPLE)) {
-        SourceTuplePrefix *owned=source_recipe_storage(ctx,1,sizeof(*owned));
-        if (!owned) return false;
-        *owned=*context;plan->tuple_prefix=owned;
-    }
-    return source_plan_complete(ctx,plan,value);
+    SourceExpression self = {.syntax = node, .tuple_prefix = source_is(node, XR_HIR_NODE_TUPLE) ? context : NULL};
+    return source_expression_in(ctx, &self, (SourceExpectedType){0}, value);
 }
 static bool source_tuple_append(SourceContext *ctx,SourceNode *node,const SourceTuplePrefix *context,
     SourceValue element,SourceValue **fields,uint32_t *count,uint32_t *capacity) {
@@ -209,15 +201,8 @@ static bool source_tuple_expanded_literal(SourceContext *ctx,SourceNode *node,
             if (count>=65536) return source_fail(ctx,child,XR_XIR_BUDGET,"Tuple expanded arity exhausted");
             SourceExpectedType hint=source_tuple_field_context(ctx,child,context,count);
             if(ctx->diagnostic.status!=XR_XIR_OK)return false;
-            SourceExpressionPlan *prepared=context && context->plans ? context->plans[count] : NULL;
-            if (prepared) {
-                if (prepared->syntax!=child)
-                    return source_fail(ctx,child,XR_XIR_BAD_STRUCTURE,"Tuple field plan no longer owns its original syntax");
-                prepared->expected=hint;
-                if (!source_plan_complete(ctx,prepared,&element)) return false;
-            } else if (!source_plan_expression(ctx,child,hint,&element)) return false;
+            if (!source_expression(ctx,child,hint,&element)) return false;
             if ((!hint.present || hint.inferred || hint.infer_result) && !source_root_join_record(ctx,&element)) return false;
-            /* The ordinary expression plan already consumed this conversion. */
             SourceValue *grown=source_query_append(ctx,fields,&count,&capacity,sizeof(*fields));
             if (!grown) return false;
             fields=grown;fields[count-1]=element;continue;
@@ -225,7 +210,7 @@ static bool source_tuple_expanded_literal(SourceContext *ctx,SourceNode *node,
         child=source_only(ctx, child);
         if (!child) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Tuple spread source is missing");
         SourceTuplePrefix tail={context?context->context:(XrXirTypedTupleContext){0},context?context->offset+count:0,
-            context?context->count-count:0,context&&context->plans?context->plans+count:NULL};
+            context?context->count-count:0};
         if(context) {
             XrXirTypedTupleContext sliced={0};XrXirStatus status=xr_xir_typed_body_tuple_context_slice(ctx->typed_body,
                 context->context,tail.offset,tail.count,ctx->request,&sliced);

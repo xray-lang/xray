@@ -46,7 +46,7 @@ static bool source_unsafe_expression(SourceContext *ctx,SourceNode *node,
     for (int i=0;ok && i<source_block_form(ctx, block).count;++i) {
         SourceNode *part=source_block_form(ctx, block).statements[i];
         bool tail=i+1==source_block_form(ctx, block).count && source_is(part, XR_HIR_NODE_EVALUATE);
-        ok=tail?source_plan_expression(ctx,source_only(ctx, part),expected,value):statement(ctx,part,false);
+        ok=tail?source_expression(ctx,source_only(ctx, part),expected,value):statement(ctx,part,false);
     }
     --ctx->bodies[function].unsafe_depth;--ctx->bodies[function].lexical_depth;--ctx->depth;
     ctx->locals=locals;ctx->scope=scope;

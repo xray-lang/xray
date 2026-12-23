@@ -22,18 +22,6 @@ static bool source_exported_const(SourceContext *ctx,const SourceName *name) {
     return !ctx->slots[slot].mutable && ctx->slot_fact_present && ctx->slot_fact_present[slot] &&
         ctx->slot_facts[slot].slot==slot && ctx->slot_facts[slot].exported==1;
 }
-static bool source_exported_const_ground(SourceContext *ctx,SourceName *binding,const char *name,SourceExpectedType *output) {
-    SourceName *target=imported_declaration(ctx,binding,name);
-    if(ctx->diagnostic.status!=XR_XIR_OK)return false;
-    if(!source_exported_const(ctx,target))return true;
-    if(source_name_ready(target))*output=(SourceExpectedType){true,target->type,false,false};
-    else if(target->node && source_var_decl_form(ctx, target->node).type_annotation) {
-        XrXirType type=XR_XIR_UNIT;
-        if(!source_type(ctx,source_var_decl_form(ctx, target->node).type_annotation,&type))return false;
-        *output=(SourceExpectedType){true,type,false,false};
-    }
-    return true;
-}
 static bool source_imported_slot_type(SourceContext *ctx,SourceNode *node,const SourceName *target,XrXirType *type) {
     if(!source_exported_const(ctx,target) || !source_name_ready(target) ||
         !ctx->slot_fact_present || !ctx->slot_fact_present[target->index] ||

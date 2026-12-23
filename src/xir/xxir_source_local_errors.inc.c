@@ -296,8 +296,8 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
     } else return true;
     SourceNode *node=ctx->active_expression && ctx->active_expression->owner==ctx->function ?
         ctx->active_expression->syntax : ctx->bodies[ctx->function].node;
-    for (SourceExpressionPlan *plan=ctx->active_expression;plan && plan->owner==ctx->function;plan=plan->parent)
-        if (source_is(plan->syntax, XR_HIR_NODE_TRY)) {node=plan->syntax;break;}
+    for (const SourceExpression *around = ctx->active_expression; around && around->owner == ctx->function; around = around->parent)
+        if (source_is(around->syntax, XR_HIR_NODE_TRY)) { node = around->syntax; break; }
     if (target!=UINT32_MAX) {
         SourceFunction *body=&ctx->bodies[ctx->function];
         if (ctx->bodies[target].infer_initializer) {

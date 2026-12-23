@@ -24,7 +24,7 @@ static bool source_atomic_construct(SourceContext *ctx,SourceNode *node,SourceNo
     if (!native || native->id!=XR_NATIVE_DECLARATION_ATOMIC || !source_native_atomic_declaration(ctx))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Atomic declaration authority is not admitted");
     SourceValue initial={0};XrXirType type=XR_XIR_UNIT;
-    if (!source_plan_expression(ctx,input,expected,&initial) ||
+    if (!source_expression(ctx,input,expected,&initial) ||
         (expected.present && initial.type!=expected.type)) return false;
     if (!source_atomic_prove(ctx,node,initial.type,XR_XIR_CONSTRAINT_ATOMIC_VALUE) ||
         !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ATOMIC,.element=initial.type},&type)) return false;
@@ -121,12 +121,12 @@ static bool source_atomic_call(SourceContext *ctx,SourceNode *node,SourceValue r
         if (call.arg_accesses && call.arg_accesses[p]!=XR_CALL_ARG_PLAIN)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Atomic method operands are ordinary values");
         if (p<required) {
-            if (!source_plan_expression(ctx,call.arguments[p],(SourceExpectedType){true,element,false, false},&operands[p+1])) return false;
+            if (!source_expression(ctx,call.arguments[p],(SourceExpectedType){true,element,false, false},&operands[p+1])) return false;
             if (operands[p+1].type!=element) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Atomic method operand must have the exact element type");
         } else {
             XrXirType expected=XR_XIR_UNIT;
             if (!source_ordering_type(ctx,&expected) || !source_nullable_type(ctx,expected,&expected) ||
-                !source_plan_expression(ctx,call.arguments[p],(SourceExpectedType){true,expected,false, false},&operands[p+1])) return false;
+                !source_expression(ctx,call.arguments[p],(SourceExpectedType){true,expected,false, false},&operands[p+1])) return false;
             XrXirType ordering=operands[p+1].type;
             if (!xr_xir_type_is_nullable(&ctx->types,ordering) ||
                 !xr_xir_nominal_native_ordering(&ctx->types,xr_xir_nullable_element(&ctx->types,ordering)))

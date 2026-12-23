@@ -133,7 +133,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
     uint32_t parameters=ctx->functions[ctx->function].parameter_count;
     if (body->region_sealed || body->count>UINT32_MAX-parameters)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"source region is not open");
-    if (!source_region_expressions(ctx,seal) || !source_cleanup_expand(ctx,seal)) return false;
+    if (!source_cleanup_expand(ctx,seal)) return false;
     /* A template has been copied to every exit that runs it and is not code. */
     uint32_t live_blocks=0,live_count=0,live_operands=0;
     for (uint32_t b=0;b<body->block_count;++b) {

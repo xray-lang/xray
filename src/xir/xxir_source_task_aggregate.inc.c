@@ -143,7 +143,7 @@ static bool source_task_aggregate_call(SourceContext *ctx,SourceNode *node,Sourc
         (source_is(argument, XR_HIR_NODE_THIS)&&source_this_expr_form(ctx, argument).access_marker_span.line>0))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task aggregate takes an ordinary readonly Array argument");
     SourceValue input,task;
-    return source_plan_expression(ctx,call.arguments[0],(SourceExpectedType){0},&input)&&
+    return source_expression(ctx,call.arguments[0],(SourceExpectedType){0},&input)&&
         source_task_aggregate_begin(ctx,node,id,input,&task)&&
         source_task_aggregate_reference(ctx,call.callee,member)&&source_task_await_value(ctx,node,task,output);
 }

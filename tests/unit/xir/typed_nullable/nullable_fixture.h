@@ -187,7 +187,7 @@ static const NullableRefusal nullable_refusals[]={
     {"claimed_default","fn f(value:i64\077)->i64{if(value!=null){return value\077\077\"bad\"};return 0}\n","expression cannot satisfy its declared type",XR_SOURCE_REJECTED,1,53},
     {"nullable_default","fn f(value:i64\077)->i64\077{return value\077\077\"bad\"}\n","expression cannot satisfy its declared type",XR_SOURCE_REJECTED,1,38},
     {"default_signedness","fn f(value:i64\077,other:u64)->i64{return value\077\077other}\n","expression cannot satisfy its declared type",XR_SOURCE_REJECTED,1,47},
-    {"null_ordering","fn f(value:i64\077)->bool{return value<null}\n","operator requires a declared concrete operand contract",XR_SOURCE_REJECTED,1,0},
+    {"null_ordering","fn f(value:i64\077)->bool{return value<null}\n","null can only be compared with == and !=",XR_SOURCE_REJECTED,1,0},
     {"nullable_truth","fn f(value:bool\077){if(value){}}\n","if requires bool",XR_SOURCE_REJECTED,1,19},
     {"assignment_invalidates","fn f(value:i64\077)->i64{var saved=value;if(saved!=null){saved=null;return saved+1};return 0}\n","operator requires a declared concrete operand contract",XR_SOURCE_REJECTED,1,78},
 };

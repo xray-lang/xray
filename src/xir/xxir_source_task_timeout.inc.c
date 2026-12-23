@@ -23,7 +23,7 @@ static bool source_task_timeout_call(SourceContext *ctx,SourceNode *node,
         !source_timeout_read_argument(ctx,node,call.arguments[1]))return false;
     SourceValue input={0},duration={0};
     if(!expression(ctx,call.arguments[0],&input)||
-        !source_plan_expression(ctx,call.arguments[1],(SourceExpectedType){true,XR_XIR_I64,false,false},&duration))return false;
+        !source_expression(ctx,call.arguments[1],(SourceExpectedType){true,XR_XIR_I64,false,false},&duration))return false;
     const XrXirTypeNode *type=xr_xir_type_node(&ctx->types,input.type);
     if(!type||type->kind!=XR_XIR_TYPE_TASK||duration.type!=XR_XIR_I64)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task.timeout requires its Task and i64 duration");

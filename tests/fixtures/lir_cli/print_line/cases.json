@@ -45,7 +45,7 @@
     "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:10:5\n"
   },
   "unit_wrong": {
-    "source_error": ":4:5: error: expression cannot satisfy its declared type"
+    "source_error": ":4:9: error: expression cannot satisfy its declared type"
   },
   "unit_immutable": {
     "source_error": ":4:5: error: assignment requires a mutable binding"

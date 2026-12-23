@@ -20,11 +20,11 @@ static bool source_channel_timed_call(SourceContext *ctx,SourceNode *node,Source
     if (send ? !source_channel_send_type(ctx,&result) : !source_channel_recv_type(ctx,element,&result)) return false;
     SourceValue operands[3]={receiver},message={0};uint32_t physical=1;
     if (send) {
-        if (!source_plan_expression(ctx,call.arguments[0],(SourceExpectedType){true,element,false,false},&message)) return false;
+        if (!source_expression(ctx,call.arguments[0],(SourceExpectedType){true,element,false,false},&message)) return false;
         if (message.type!=element) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel message differs from its declared element type");
         if (element!=XR_XIR_UNIT) operands[physical++]=message;
     }
-    if (!source_plan_expression(ctx,call.arguments[count-1],(SourceExpectedType){true,XR_XIR_I64,false,false},&operands[physical])) return false;
+    if (!source_expression(ctx,call.arguments[count-1],(SourceExpectedType){true,XR_XIR_I64,false,false},&operands[physical])) return false;
     if (operands[physical].type!=XR_XIR_I64) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel timeout requires i64 milliseconds");
     return source_recipe_group(ctx,(XrXirInstruction){.op=send ? XR_XIR_CHANNEL_SEND_TIMEOUT : XR_XIR_CHANNEL_RECV_TIMEOUT,.type=result},
         operands,physical+1,value) && source_channel_member_reference(ctx,node,receiver.type,member);

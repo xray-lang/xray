@@ -57,7 +57,7 @@ static bool source_select_prepare(SourceContext *ctx,SourceNode *node,SourceSele
         SourceSelectCaseForm arm = source_select_case_form(ctx, plan->arms[a].node);
         if(arm.kind == XR_SELECT_DEFAULT||arm.kind == XR_SELECT_TIMEOUT) {
             plan->arms[a].tag=plan->channels;
-            if(arm.kind == XR_SELECT_TIMEOUT&&!source_plan_expression(ctx,arm.value,
+            if(arm.kind == XR_SELECT_TIMEOUT&&!source_expression(ctx,arm.value,
                 (SourceExpectedType){true,XR_XIR_I64,false,false},plan->operands+plan->channels))return false;
             if(arm.kind == XR_SELECT_TIMEOUT&&plan->operands[plan->channels].type!=XR_XIR_I64)
                 return source_fail(ctx,arm.value,XR_XIR_BAD_TYPE,"select timeout requires i64 milliseconds");
@@ -79,7 +79,7 @@ static bool source_select_prepare(SourceContext *ctx,SourceNode *node,SourceSele
                     {value->type, XR_PARAM_READ, 0}, {element, XR_PARAM_READ, 0}
                 };
                 uint32_t count = arm.kind == XR_SELECT_SEND ? 2u : 1u;
-                if (arm.kind == XR_SELECT_SEND && !source_plan_expression(ctx,arm.value,
+                if (arm.kind == XR_SELECT_SEND && !source_expression(ctx,arm.value,
                     (SourceExpectedType){true,element,false,false},payload+1)) return false;
                 if (plan->count == 1 && arm.kind == XR_SELECT_SEND &&
                     (element == XR_XIR_I64 || element == XR_XIR_STRING)) {

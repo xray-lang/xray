@@ -136,7 +136,7 @@ static bool source_constructor_field(SourceContext *ctx, SourceNode *node, const
         uint32_t before=ctx->bodies[ctx->function].count;
         return source_constructor_read(ctx,action.field,value)&&source_hir_place_emitted(ctx,&action,value,before);
     }
-    if(!source_plan_expression(ctx,incoming,(SourceExpectedType){selected.type!=XR_XIR_UNIT,selected.type,false,false},value)||
+    if(!source_expression(ctx,incoming,(SourceExpectedType){selected.type!=XR_XIR_UNIT,selected.type,false,false},value)||
         !source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_WRITE,.parent=selected.place,
             .value=value->type,.failure="constructor field type mismatch"},&action))return false;
     uint32_t before=ctx->bodies[ctx->function].count;
@@ -279,7 +279,7 @@ static bool source_constructor_invoke(SourceContext *ctx, SourceNode *node,
             (call->accesses && call->accesses[0] != XR_CALL_ARG_PLAIN))
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "protected slot requires one initializer in its defining module");
         SourceValue initial;
-        if (!source_plan_expression(ctx, call->arguments[0], (SourceExpectedType){0}, &initial)) return false;
+        if (!source_expression(ctx, call->arguments[0], (SourceExpectedType){0}, &initial)) return false;
         XrXirDeclarations declarations;
         XrXirModule module = source_module_view(ctx, &declarations);
         XrXirStatus status = xr_xir_compile_type_constraints(&ctx->compile, &module, ctx->function, initial.type,
@@ -333,9 +333,9 @@ static bool source_constructor_call(SourceContext *ctx, SourceNode *node, Source
         (uint32_t)syntax.arg_count, binding, target, type};
     return source_constructor_invoke(ctx, node, &call, value);
 }
-static bool source_constructor_new(SourceContext *ctx, SourceNode *node, SourceValue *value) {
+static bool source_constructor_new(SourceContext *ctx, SourceNode *node, SourceName *binding, SourceValue *value) {
     SourceNewExprForm syntax = source_new_expr_form(ctx, node);
-    SourceName *binding = ctx->active_expression->binding, *target = binding;
+    SourceName *target = binding;
     if (syntax.is_type_namespace || syntax.arg_count < 0 || syntax.arg_count > 65536 ||
         syntax.type_arg_count < 0 || syntax.type_arg_count > 65536 ||
         (syntax.arg_count && !syntax.arguments) || !syntax.class_name)

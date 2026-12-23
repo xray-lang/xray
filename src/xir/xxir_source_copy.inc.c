@@ -83,10 +83,10 @@ static bool source_copy(SourceContext *ctx,SourceNode *node,SourceExpectedType e
     if (position && source_is(position, XR_HIR_NODE_SLICE))return source_copy_range(ctx,node,position,value);
     SourceExpectedType declared;
     XrXirType result=XR_XIR_UNIT;
-    if (!source_copy_position(ctx,position) || !source_ground_type(ctx,position,0,&declared) ||
+    if (!source_copy_position(ctx,position) || !source_known_type(ctx,position,&declared) ||
         !source_copy_result_type(ctx,declared.type,&result)) return false;
     if (declared.present && result!=declared.type) expected=(SourceExpectedType){0};
-    if (!source_plan_expression(ctx,position,expected,&input) ||
+    if (!source_expression(ctx,position,expected,&input) ||
         !source_copy_result_type(ctx,input.type,&result) || !source_copy_type(ctx,node,result)) return false;
     if (result!=input.type)
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_VIEW_COPY,result,{input.id},{0},0,{0}},value);

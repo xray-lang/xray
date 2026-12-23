@@ -4,31 +4,8 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_source_region_seal.inc.c - Verify region expressions and publish owned observations
+ * xxir_source_region_seal.inc.c - Publish what a complete region observed
  */
-static bool source_region_expressions(SourceContext *ctx,bool seal) {
-    SourceFunction *body=&ctx->bodies[ctx->function];
-    uint32_t expressions=0;
-    for (SourceExpressionStorage *storage=body->expressions;storage;storage=storage->next) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (!storage->count || storage->count>32 || storage->count>body->expression_count-expressions)
-            return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"expression region storage is invalid");
-        for (uint32_t e=0;e<storage->count;++e) {
-            if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            SourceExpressionPlan *plan=&storage->expressions[e];
-            if (plan->owner!=ctx->function || (seal && plan->state!=SOURCE_TERM_GROUND && plan->state!=SOURCE_TERM_DISCARDED) ||
-                plan->identity>=body->expression_count || plan->entry.owner!=ctx->function ||
-                (plan->state==SOURCE_TERM_GROUND && (plan->exit.owner!=ctx->function ||
-                 plan->entry.identity>=body->block_count || plan->exit.identity>=body->block_count)) ||
-                (plan->parent && plan->parent->owner!=ctx->function))
-                return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"expression region is unresolved or has a foreign owner");
-        }
-        expressions+=storage->count;
-    }
-    if (expressions!=body->expression_count)
-        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"expression region count is invalid");
-    return true;
-}
 /* Copies share the type arguments of their template, which itself is gone.
  * The emitted table lists the arguments of each instruction once, in order. */
 static bool source_region_type_arguments(SourceContext *ctx,XrXirInstruction *instructions,uint32_t count) {
@@ -102,7 +79,6 @@ static bool source_region_seal(SourceContext *ctx,const uint32_t *map,uint32_t v
         SourceRecipeStorage *storage=body->recipe_storage;body->recipe_storage=storage->next;
         source_release_private(storage);
     }
-    body->expressions=NULL;body->expression_count=0;
     body->recipes=NULL;body->blocks=NULL;body->capacity=0;body->block_capacity=0;
     return true;
 }

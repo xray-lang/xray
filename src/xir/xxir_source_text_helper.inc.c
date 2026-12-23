@@ -59,7 +59,7 @@ static bool source_text_helper(SourceContext *ctx,SourceNode *node,const SourceT
     SourceName *locals=ctx->locals,*scope=ctx->scope;
     SourceTypeScope type_scope=ctx->type_scope;uint32_t debug_function=ctx->debug_function;
     XrXirSourceDebugPoint debug_point=ctx->debug_point;bool debug_entry=ctx->debug_entry,debug_jump=ctx->debug_jump_entry;
-    SourceExpressionPlan *expression=ctx->active_expression,*argument=ctx->effect_argument;
+    const SourceExpression *expression=ctx->active_expression,*argument=ctx->effect_argument;
     ctx->function=index;ctx->returned=false;ctx->loop=NULL;ctx->locals=ctx->scope=NULL;
     ctx->type_scope=(SourceTypeScope){0};ctx->debug_function=index;
     ctx->debug_point=(XrXirSourceDebugPoint){0};ctx->debug_entry=ctx->debug_jump_entry=false;

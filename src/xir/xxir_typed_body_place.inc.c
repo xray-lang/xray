@@ -116,7 +116,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_place(XrXirTypedBody *body,const XrXirType
             row.writable=true;action.operation=XR_XIR_INVALID;
         }
         break;
-    case XR_XIR_TYPED_PLACE_HINT_SHAPE:case XR_XIR_TYPED_PLACE_ARRAY_SHAPE:case XR_XIR_TYPED_PLACE_SHAPE:case XR_XIR_TYPED_PLACE_INDEX:case XR_XIR_TYPED_PLACE_INDEX_READ:case XR_XIR_TYPED_PLACE_INDEX_WRITE: {
+    case XR_XIR_TYPED_PLACE_ARRAY_SHAPE:case XR_XIR_TYPED_PLACE_SHAPE:case XR_XIR_TYPED_PLACE_INDEX:case XR_XIR_TYPED_PLACE_INDEX_READ:case XR_XIR_TYPED_PLACE_INDEX_WRITE: {
         const XrXirTypeNode *view=xr_xir_type_node(body->types,row.type);
         if(input->kind==XR_XIR_TYPED_PLACE_INDEX_WRITE&&view&&
             (view->kind==XR_XIR_TYPE_SLICE||view->kind==XR_XIR_TYPE_MUT_SLICE)) {
@@ -130,7 +130,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_place(XrXirTypedBody *body,const XrXirType
         }
         action.key=map?xr_xir_map_key(body->types,row.type):XR_XIR_I64;
         action.type=map?xr_xir_map_element(body->types,row.type):xr_xir_array_element(body->types,row.type);
-        if(input->kind!=XR_XIR_TYPED_PLACE_SHAPE&&input->kind!=XR_XIR_TYPED_PLACE_ARRAY_SHAPE&&input->kind!=XR_XIR_TYPED_PLACE_HINT_SHAPE&&input->key!=action.key){status=body_place_failure(input,reason,"indexed place requires its exact key type");break;}
+        if(input->kind!=XR_XIR_TYPED_PLACE_SHAPE&&input->kind!=XR_XIR_TYPED_PLACE_ARRAY_SHAPE&&input->key!=action.key){status=body_place_failure(input,reason,"indexed place requires its exact key type");break;}
         if(input->kind==XR_XIR_TYPED_PLACE_INDEX_WRITE&&(!row.writable||input->value!=action.type)) {
             status=body_place_failure(input,reason,"indexed assignment requires exact key and element types");break;
         }
@@ -159,7 +159,6 @@ XR_FUNC XrXirStatus xr_xir_typed_body_place(XrXirTypedBody *body,const XrXirType
     default:return XR_XIR_BAD_STRUCTURE;
     }
     if(status!=XR_XIR_OK)return status;
-    if(input->kind==XR_XIR_TYPED_PLACE_HINT_SHAPE){*output=action;return body_poll(control);}
     uint32_t parent_value=input->parent.owner?row.value:input->base;
     bool carrier=input->kind==XR_XIR_TYPED_PLACE_TEMPORARY||input->kind==XR_XIR_TYPED_PLACE_MEMBER||input->kind==XR_XIR_TYPED_PLACE_CONSTRUCTOR;
     row.materialized=carrier;row.value=carrier?parent_value:0;

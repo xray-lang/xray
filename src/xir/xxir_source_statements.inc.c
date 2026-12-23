@@ -76,7 +76,7 @@ static bool source_provide_keys(SourceContext *ctx, SourceNode *node) {
             return source_fail(ctx,key,XR_XIR_BAD_STRUCTURE,"canonical ContextKey initializer is missing");
         SourceValue provided;
         if (!source_copy_type(ctx, block.bindings[i].value, element) ||
-            !source_plan_expression(ctx, block.bindings[i].value, (SourceExpectedType){true,element,false,false}, &provided))
+            !source_expression(ctx, block.bindings[i].value, (SourceExpectedType){true,element,false,false}, &provided))
             return false;
         XrXirInstruction init={.op=XR_XIR_CALL,.type=value.type,.immediate=constructor};
         bindings[i].key=value;
@@ -138,10 +138,8 @@ static bool source_statement_body(SourceContext *ctx, SourceNode *node, bool top
         if (!source_string_append_statement(ctx, expr, &appended)) return false;
         if (appended) return true;
         if (!source_is(expr, XR_HIR_NODE_MATCH)) return expression(ctx,expr,&value);
-        SourceExpressionPlan *plan=source_plan_collect(ctx,expr,(SourceExpectedType){false,XR_XIR_UNIT, false, false});
-        if (!plan) return false;
-        plan->statement_match=true;
-        return source_plan_complete(ctx,plan,&value);
+        SourceExpression match = {.syntax = expr, .statement = true};
+        return source_expression_in(ctx, &match, (SourceExpectedType){0}, &value);
     }
     case XR_HIR_NODE_THROW: return source_throw(ctx,node);
     case XR_HIR_NODE_YIELD: return source_generator_yield(ctx,node,top);
@@ -159,7 +157,7 @@ static bool source_statement_body(SourceContext *ctx, SourceNode *node, bool top
         bool generator=(ctx->identities[ctx->function].promises & XR_XIR_FUNCTION_GENERATOR)!=0;
         XrXirType completion=generator ? XR_XIR_UNIT : ctx->functions[ctx->function].result;
         XrXirType expected = body->infer_result ? XR_XIR_UNIT : completion;
-        if (source_return_stmt_form(ctx, node).value_count && !source_plan_expression(ctx, source_return_stmt_form(ctx, node).values[0], (SourceExpectedType){!body->infer_result,expected, false, false}, &value)) return false;
+        if (source_return_stmt_form(ctx, node).value_count && !source_expression(ctx, source_return_stmt_form(ctx, node).values[0], (SourceExpectedType){!body->infer_result,expected, false, false}, &value)) return false;
         if (body->infer_result && !body->saw_return) ctx->functions[ctx->function].result = value.type;
         body->saw_return = true;
         if (value.type != (generator ? XR_XIR_UNIT : ctx->functions[ctx->function].result))

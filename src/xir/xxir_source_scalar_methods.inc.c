@@ -49,32 +49,3 @@ static bool source_scalar_call(SourceContext *ctx,SourceNode *node,SourceValue r
     default: return source_fail(ctx,node,XR_XIR_BAD_TYPE,"scalar operation has no admitted recipe");
     }
 }
-static bool source_scalar_ground_result(SourceContext *ctx,SourceNode *node,
-    SourceExpectedType receiver,SourceExpectedType *output) {
-    if (!receiver.present) {
-        SourceNode *object=source_member_access_form(ctx, source_call_expr_form(ctx, node).callee).object;
-        if (!object) return true;
-        if (source_is(object, XR_HIR_NODE_BOOL))
-            receiver=(SourceExpectedType){true,XR_XIR_BOOL,false,false};
-        else if (source_is(object, XR_HIR_NODE_RUNE))
-            receiver=(SourceExpectedType){true,XR_XIR_RUNE,false,false};
-        else {
-            SourceDecimal decimal;
-            if (!source_direct_decimal(ctx,object,&decimal)) return false;
-            if (!decimal.node) return true;
-            XrXirTypedLiteral recipe={0};
-            SourceNumericRequest request={NULL,&decimal,{false,XR_XIR_UNIT,false,false},true};
-            if (!source_hir_literal(ctx,object,&request,&recipe)) return false;
-            receiver=(SourceExpectedType){true,recipe.type,false,false};
-        }
-    }
-    uint32_t identity=source_scalar_identity(receiver.type);
-    if (!identity) return true;
-    const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(identity);
-    if (!source_native_admit(ctx,native)) return false;
-    const XrNativeMemberDeclaration *member=source_native_member(ctx,native,source_member_access_form(ctx, source_call_expr_form(ctx, node).callee).name);
-    if (!member || member->operation==XR_NATIVE_OPERATION_NONE || member->is_static || !member->is_method) return true;
-    XrXirType type;
-    if (!source_native_shape_type(ctx,member->result,&type)) return false;
-    *output=(SourceExpectedType){true,type,false,false};return true;
-}

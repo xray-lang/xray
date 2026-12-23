@@ -42,10 +42,6 @@ typedef struct XrXirTypedNullableContext {
     void *intern_owner;
     XrXirTypedNullableIntern intern;
 } XrXirTypedNullableContext;
-/* A bare null beside a known value needs exactly one outer nullable layer.
- * This supplies a type hint only, before checking the actual null operand. */
-XR_FUNC XrXirStatus xr_xir_typed_nullable_null_hint(const XrXirTypedNullableContext *,XrXirType,
-    XrXirType *,const char **reason);
 typedef struct XrXirTypedNullablePlan {
     XrXirTypedNullableOrigin origin;
     XrXirTypedNullableRole role;
@@ -71,6 +67,4 @@ XR_FUNC XrXirStatus xr_xir_typed_nullable_prepare(const XrXirTypedNullableContex
 XR_FUNC XrXirStatus xr_xir_typed_nullable_check(const XrXirTypedNullablePlan *,XrXirType,
     XrCompileRequestControl *,XrXirTypedNullable *,const char **reason);
 XR_FUNC XrXirInstruction xr_xir_typed_nullable_instruction(const XrXirTypedNullable *,uint32_t operand);
-/* Classification only; no checked node or operand qualification is produced. */
-XR_FUNC XrXirType xr_xir_typed_nullable_force_hint(const XrXirTypes *,XrXirType);
 #endif // XXIR_TYPED_NULLABLE_H

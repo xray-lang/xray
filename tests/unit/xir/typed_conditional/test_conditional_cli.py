@@ -45,13 +45,13 @@ def main():
         common = ':1:0: error: conditional requires a common admitted type'
         rejected = [
             ('signed', 'fn f(t:bool,a:u8,b:i64){var y=t?a:b}', common),
-            ('early', 'fn f(t:i64,a:bool,b:string){var y=t?a:b}', common),
+            ('early', 'fn f(t:i64,a:bool,b:string){var y=t?a:b}', ':1:0: error: conditional requires bool'),
             ('condition', 'fn f(t:i64){var y=t?1:2}', ':1:0: error: conditional requires bool'),
             ('missing', 'fn f(t:bool){var y=t?null:null}', ':1:22: error: null requires an exact nullable context'),
             ('narrow', 'fn f(t:bool,a:i8,b:i64)->i8{return t?a:b}',
-             ':1:0: error: expression cannot satisfy its declared type'),
+             ':1:40: error: expression cannot satisfy its declared type'),
             ('late', 'fn small()->i8{return 1}\nfn large()->i64{return 2}\n'
-             'fn f(t:bool)->i8{return t?small():large()}', ':3:0: error: expression cannot satisfy its declared type'),
+             'fn f(t:bool)->i8{return t?small():large()}', ':3:35: error: expression cannot satisfy its declared type'),
         ]
         for name, text, message in rejected:
             path = folder / f'{name}.xr'

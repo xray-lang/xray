@@ -26,7 +26,7 @@ static bool source_json_record_reader_body(SourceContext *ctx, SourceNode *site,
     ctx->debug_function = UINT32_MAX;
     ctx->debug_entry = ctx->debug_jump_entry = false;
 
-    SourceExpressionPlan expression = {.owner=function,.syntax=call};
+    SourceExpression expression = {.owner=function,.syntax=call};
     ctx->active_expression = &expression;
     const XrXirFunction *declaration = &ctx->functions[function];
     SourceValue formals[] = {{.id=0,.type=declaration->parameters[0]},

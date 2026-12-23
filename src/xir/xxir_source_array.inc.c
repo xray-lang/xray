@@ -79,10 +79,11 @@ static bool source_array_contextual_receiver(SourceContext *ctx, SourceNode *nod
     /* A binding inferred from its initializer has a fixed type at reassignment.
      * Inferred hints from other collection elements cannot select the owner. */
     if (expected.inferred) {
-        const SourceExpressionPlan *site = ctx->active_expression;
-        const SourceExpressionPlan *assignment = site ? site->parent : NULL;
-        if (!assignment || !source_is_name_assignment(ctx, assignment->syntax) || assignment->left != site ||
-            !assignment->binding || assignment->binding->type != expected.type) return false;
+        const SourceExpression *site = ctx->active_expression, *assignment = site ? site->parent : NULL;
+        if (!assignment || !source_is_name_assignment(ctx, assignment->syntax) ||
+            source_assignment_form(ctx, assignment->syntax).value != site->syntax) return false;
+        const SourceName *binding = visible_name(ctx, source_assignment_form(ctx, assignment->syntax).name);
+        if (!binding || binding->type != expected.type) return false;
     }
     return !source_native_type_shadowed(ctx, "Array");
 }
@@ -160,39 +161,13 @@ static bool source_array_receiver(SourceContext *ctx, SourceNode *node, SourceNo
 }
 static bool source_array_spread_literal(SourceContext *ctx, SourceNode *node,
     SourceExpectedType expected, SourceValue *value);
-/* The complete element type is chosen before any element is evaluated.
- * Calls still pass their ordinary argument, visibility and ownership checks. */
-static bool source_array_class_context(SourceContext *ctx,SourceArrayLiteralForm *literal,SourceExpectedType *output) {
-    XrXirType common=XR_XIR_UNIT;
-    for(int i=0;i<literal->count;++i) {
-        SourceNode *node=literal->elements[i];
-        if(!source_request_poll(ctx,node))return false;
-        SourceExpectedType type={0};
-        if(!source_ground_type(ctx,node,0,&type))return false;
-        if(!type.present && node && source_is_call(ctx, node)) {
-            SourceNode *callee=source_call_expr_form(ctx, node).callee;SourceName *symbol=NULL;
-            if(callee && source_is_name(callee))symbol=visible_name(ctx,source_variable_form(ctx, callee).name);
-            else if(callee && source_is_member(ctx, callee) && source_is_name(source_member_access_form(ctx, callee).object)) {
-                SourceName *module=visible_name(ctx,source_variable_form(ctx, source_member_access_form(ctx, callee).object).name);
-                if(module && module->kind==SOURCE_MODULE)symbol=imported_declaration(ctx,module,source_member_access_form(ctx, callee).name);
-            }
-            if(symbol && symbol->kind==SOURCE_IMPORT)symbol=imported_declaration(ctx,symbol,symbol->imported);
-            if(symbol && symbol->kind==SOURCE_NOMINAL && !ctx->nominals.declarations[symbol->index].parameter_count)
-                type=(SourceExpectedType){true,symbol->type,false,true};
-            else if(symbol && symbol->kind==SOURCE_FUNCTION && !ctx->generics[symbol->index].parameter_count)
-                type=(SourceExpectedType){true,ctx->functions[symbol->index].result,false,true};
-        }
-        if(!type.present || !xr_xir_type_is_class(&ctx->types,type.type))return true;
-        if(!i)common=type.type;
-        else {
-            XrXirStatus status=xir_compile_class_common_base(&ctx->types,common,type.type,&common,ctx->request);
-            /* A failed ancestry join supplies no context. Check every child
-             * before diagnosing the complete set of actual element types. */
-            if(status==XR_XIR_BAD_TYPE)return true;
-            if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"Array class elements require one complete common ancestor");
-        }
-    }
-    if(literal->count)*output=(SourceExpectedType){true,common,false,true};
+/* The program tree chose the element type from all elements. */
+static bool source_array_known_element(SourceContext *ctx, const SourceNode *node, SourceExpectedType *output) {
+    SourceExpectedType known;
+    if (!source_known_type(ctx, node, &known)) return false;
+    if (!known.present || !xr_xir_type_is_array(&ctx->types, known.type)) return true;
+    const XrXirType element = xr_xir_array_element(&ctx->types, known.type);
+    if (!xr_xir_callable_signature(&ctx->types, element)) *output = (SourceExpectedType){true, element, false, true};
     return true;
 }
 /* A fixed array owns its length in the type, so a literal either repeats one
@@ -259,7 +234,7 @@ static bool source_array_literal(SourceContext *ctx, SourceNode *node, SourceExp
     }
     SourceExpectedType element = {expected.present,XR_XIR_UNIT, false, expected.inferred};
     if (expected.present) element.type = xr_xir_array_element(&ctx->types,expected.type);
-    else if(!source_array_class_context(ctx,&literal,&element))return false;
+    else if (!source_array_known_element(ctx, node, &element)) return false;
     if (!literal.count && !element.present)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "empty Array literal needs an element context");
     SourceValue *elements = literal.count ? source_alloc(ctx, (size_t) literal.count, sizeof(*elements)) : NULL;
@@ -330,10 +305,10 @@ static bool source_array_construct(SourceContext *ctx, SourceNode *node, SourceV
     if (!call.arg_count) ok = source_recipe_group(ctx, (XrXirInstruction) {XR_XIR_ARRAY_NEW, array, {0}, {0}, 0, {0}}, NULL, 0, value);
     else {
         SourceValue length, fill;
-        if (!source_plan_expression(ctx, call.arguments[0], (SourceExpectedType){true, XR_XIR_I64, false, false}, &length)) return false;
+        if (!source_expression(ctx, call.arguments[0], (SourceExpectedType){true, XR_XIR_I64, false, false}, &length)) return false;
         if (length.type != XR_XIR_I64) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array length must be i64");
         if (call.arg_count == 2) {
-            if (!source_plan_expression(ctx, call.arguments[1], (SourceExpectedType){true, element, false, false}, &fill)) return false;
+            if (!source_expression(ctx, call.arguments[1], (SourceExpectedType){true, element, false, false}, &fill)) return false;
             if (fill.type != element) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array fill must have the element type");
         } else if (!source_default_value(ctx, node, element, &fill)) return false;
         ok = source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_REPEAT, array, {length.id, fill.id}, {0}, 0, {0}}, value);
@@ -362,7 +337,7 @@ static bool source_array_get(SourceContext *ctx, SourceNode *node, SourceNode *r
     return source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_ARRAY_SHAPE,
             .parent=array.place,.type=array.type,.base=array.id},&shape) &&
         source_hir_place_emitted(ctx,&shape,NULL,ctx->bodies[ctx->function].count) &&
-        source_plan_expression(ctx,index,(SourceExpectedType){true,shape.key,false,false},&at) &&
+        source_expression(ctx,index,(SourceExpectedType){true,shape.key,false,false},&at) &&
         source_array_get_values(ctx,node,array,at,member,value);
 }
 static bool source_array_set_values(SourceContext *ctx,SourceNode *node,SourceValue *args,

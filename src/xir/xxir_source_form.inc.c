@@ -105,12 +105,6 @@ static uint32_t source_operator(const SourceNode *node) {
 static bool source_is_arithmetic(const SourceNode *node) {
     return source_operator(node) <= XR_HIR_SHIFT_RIGHT;
 }
-static bool source_is_comparison(const SourceNode *node) {
-    return source_is(node, XR_HIR_NODE_BINARY) && !source_is_arithmetic(node);
-}
-static bool source_is_shift(const SourceNode *node) {
-    return source_operator(node) == XR_HIR_SHIFT_LEFT || source_operator(node) == XR_HIR_SHIFT_RIGHT;
-}
 /* A name on its own: a value that is read or a pattern that binds. */
 static bool source_is_name(const SourceNode *node) {
     return source_is(node, XR_HIR_NODE_NAME) || (source_is(node, XR_HIR_NODE_REFERENCE) && !node->row.count);

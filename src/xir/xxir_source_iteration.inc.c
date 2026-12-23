@@ -168,7 +168,7 @@ static bool source_range_bounds(SourceContext *ctx, SourceNode *node, SourceValu
     SourceRangeForm range = source_range_form(ctx, source_for_in_stmt_form(ctx, node).collection);
     if (!range.start || !range.end) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"range requires both endpoints");
     SourceExpectedType expected = {true,XR_XIR_I64, false, false};
-    if (!source_plan_expression(ctx,range.start,expected,start) || !source_plan_expression(ctx,range.end,expected,end)) return false;
+    if (!source_expression(ctx,range.start,expected,start) || !source_expression(ctx,range.end,expected,end)) return false;
     if (start->type != XR_XIR_I64 || end->type != XR_XIR_I64)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"range endpoints must be i64");
     return true;

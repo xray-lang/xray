@@ -95,7 +95,7 @@ typedef struct SourceJsonEditRoot {
     SourceMemberPlace member;
     uint32_t argument;
 } SourceJsonEditRoot;
-static bool source_json_edit_capture(SourceContext *, SourceNode *, const SourceReferencePlan *, SourceJsonEditRoot *);
+static bool source_json_edit_capture(SourceContext *, SourceNode *, SourceJsonEditRoot *);
 static bool source_json_edit_read(SourceContext *, const SourceJsonEditRoot *, SourceValue *);
 typedef struct SourceCallPlan {
     SourceCallFamily family;
@@ -250,12 +250,6 @@ static bool source_hir_call_native_finish(SourceContext *ctx,const SourceCallPla
         &(XrXirInstruction){XR_XIR_INVALID,XR_XIR_UNIT,{0},{0},0,{0}},ctx->request,&use,&action);
     return status==XR_XIR_OK||source_fail(ctx,NULL,status,"native call arguments have no complete typed owner");
 }
-typedef union SourceCallArgumentPlan {
-    SourceExpressionPlan *value;
-    SourceReferencePlan *reference;
-} SourceCallArgumentPlan;
-_Static_assert(sizeof(SourceCallArgumentPlan) == sizeof(SourceExpressionPlan *) &&
-    _Alignof(SourceCallArgumentPlan) == _Alignof(SourceExpressionPlan *),"argument plan storage layout");
 #include "xxir_source_call_solution.inc.c"
 #include "xxir_source_call_spread.inc.c"
 #include "xxir_source_call_display.inc.c"
@@ -263,7 +257,7 @@ _Static_assert(sizeof(SourceCallArgumentPlan) == sizeof(SourceExpressionPlan *) 
  * call admission establishes actual exclusive access after argument preparation;
  * its place must not overlap the ref receiver or any earlier ref argument. */
 static bool source_reference_argument_syntax(SourceContext *ctx, uint32_t index,
-    const bool *references, const SourceReferencePlan *plan,const SourceCallSyntax *call,SourceValue *value) {
+    const bool *references, const SourceCallSyntax *call, SourceValue *value) {
     SourceNode *argument=source_call_argument_syntax(call,index);
     SourceNode *root=source_ref_root_syntax(ctx,argument);
     if (!root || (!source_is_name(root) && !source_is(root, XR_HIR_NODE_THIS)))
@@ -280,47 +274,24 @@ static bool source_reference_argument_syntax(SourceContext *ctx, uint32_t index,
     XrNameSpan marker = source_is(root, XR_HIR_NODE_THIS) ? source_this_expr_form(ctx, root).access_marker_span :
         source_variable_form(ctx, root).access_marker_span;
     return source_query_ref_argument(ctx,symbol->declaration,marker) &&
-        source_reference_place_planned(ctx,argument,plan,value);
+        source_reference_place(ctx,argument,value);
 }
-/* Values complete once, in source order. */
-static bool source_call_collect_arguments(SourceContext *ctx,const SourceCallPlan *plan,
-    const SourceCallSyntax *call,SourceCallArgumentPlan *arguments,bool *references) {
-    if (call->expanded) {
-        for (uint32_t a=0;a<(uint32_t)call->arg_count;++a) {
-            if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            arguments[a]=call->expanded->entries[a].plan;
-            references[a]=call->expanded->entries[a].reference;
-        }
-        return true;
+/* Which arguments lend a place instead of a value. */
+static bool source_call_references(SourceContext *ctx,const SourceCallPlan *plan,
+    const SourceCallSyntax *call,bool *references) {
+    for (uint32_t a=0;a<(uint32_t)call->arg_count;++a) {
+        if (ctx->diagnostic.status != XR_XIR_OK) return false;
+        if (call->expanded) { references[a]=call->expanded->entries[a].reference; continue; }
+        XrXirTypedBodyAction action={0};
+        if (!source_call_rest_argument(plan,a) && !source_hir_call_use(ctx,NULL,plan,(XrXirTypedCallUseInput){
+            .kind=XR_XIR_TYPED_CALL_PLAN,.formal=source_call_argument_parameter(plan,a)},NULL,&action)) return false;
+        references[a]=action.reference;
     }
-    bool ok=true;
-    for (uint32_t a=0;ok && a<(uint32_t)call->arg_count;++a) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) {ok=false;break;}
-        uint32_t parameter=source_call_argument_parameter(plan,a);
-        XrXirTypedBodyAction parameter_action={0};
-        if(!source_call_rest_argument(plan,a)&&!source_hir_call_use(ctx,NULL,plan,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_PLAN,.formal=parameter},NULL,&parameter_action)){ok=false;break;}
-        references[a]=parameter_action.reference;
-        arguments[a].value=NULL;
-        if (plan->json_edit_root && parameter == 0) {
-            arguments[a].reference = NULL;
-            if (source_is_index(ctx, call->arguments[a]))
-                ok = source_reference_effects(ctx, call->arguments[a], &arguments[a].reference);
-            continue;
-        }
-        if (references[a]) {
-            /* The place recipe completes these same selector plans once. */
-            ok=source_reference_effects(ctx,call->arguments[a],&arguments[a].reference);
-        } else {
-            arguments[a].value=source_plan_collect(ctx,call->arguments[a],(SourceExpectedType){false,XR_XIR_UNIT,false, false});
-            ok=arguments[a].value!=NULL;
-        }
-    }
-    return ok && ctx->diagnostic.status==XR_XIR_OK;
+    return true;
 }
 typedef struct SourceCallArgumentCompletion {
     const SourceCallPlan *plan;
     const SourceCallSyntax *call;
-    SourceCallArgumentPlan *arguments;
     const bool *references;
     const SourceCallSolution *solution; /* NULL when the source writes the type arguments or none are needed */
 } SourceCallArgumentCompletion;
@@ -346,7 +317,7 @@ static bool source_call_open_callback_context(SourceContext *ctx, const SourceNo
 static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
     const SourceCallArgumentCompletion *request,uint32_t a) {
     const SourceCallPlan *plan=request->plan;const SourceCallSyntax *call=request->call;
-    SourceCallArgumentPlan *arguments=request->arguments;const bool *references=request->references;
+    const bool *references=request->references;
     const SourceCallSolution *solution=request->solution;
     bool requirement=plan->family==SOURCE_CALL_REQUIREMENT;
     if (!source_call_spread_events(ctx,node,call,plan,solution,a)) return false;
@@ -362,23 +333,23 @@ static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
         .formal=parameter,.argument=a,.access=source_call_argument_access(call,a),.failure=access_failure},NULL,&access))return false;
     if (references[a]) {
         SourceValue *reference=&plan->values[a+plan->value_offset];
-        if (!source_reference_argument_syntax(ctx,a,references,arguments[a].reference,call,reference)) return false;
+        if (!source_reference_argument_syntax(ctx,a,references,call,reference)) return false;
         return source_hir_call_use(ctx,source_call_argument_syntax(call,a),plan,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_VALUE,
             .formal=parameter,.argument=a,.failure="indirect argument type mismatch"},reference,NULL);
     }
     if (plan->json_edit_root && parameter == 0) {
         SourceNode *root = source_call_argument_syntax(call, a);
         plan->json_edit_root->argument = a;
-        return source_json_edit_capture(ctx, root, arguments[a].reference, plan->json_edit_root);
+        return source_json_edit_capture(ctx, root, plan->json_edit_root);
     }
-    SourceExpressionPlan *argument=arguments[a].value;
+    SourceExpression argument=source_call_argument_expression(ctx,call,a);
     bool escaping = plan->family==SOURCE_CALL_FUNCTION &&
         xr_xir_function_parameter_escaping(&ctx->functions[plan->declaration.function],parameter);
     SourceExpectedType expected={false,XR_XIR_UNIT, false, false};
     if (!source_call_known(ctx,solution,formal)) {
         if (plan->family==SOURCE_CALL_FUNCTION && !access.consuming && !escaping && !plan->fixed_arguments &&
             !source_call_rest_argument(plan,a) &&
-            !source_call_open_callback_context(ctx,argument->syntax,solution,formal,&expected)) return false;
+            !source_call_open_callback_context(ctx,argument.syntax,solution,formal,&expected)) return false;
     } else {
         if (plan->argument_contexts) expected=plan->argument_contexts[parameter];
         else {
@@ -395,11 +366,10 @@ static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
     bool path_root = plan->json_path_root && parameter == 0;
     if (encode || path_root) {
         expected = plan->json_input;
-        if (!expected.present && !source_json_encoding_hint(ctx, argument->syntax, &expected)) return false;
+        if (!expected.present && !source_json_encoding_hint(ctx, argument.syntax, &expected)) return false;
     }
     SourceValue *value=&plan->values[a+plan->value_offset];
-    argument->expected=expected;
-    SourceExpressionPlan *previous_argument = ctx->effect_argument;
+    const SourceExpression *previous_argument = ctx->effect_argument;
     /* Escaping parameters receive their fixed bound before shared checking. */
     bool callback_context=plan->family!=SOURCE_CALL_INDIRECT;
     if(plan->family==SOURCE_CALL_INDIRECT) {
@@ -419,19 +389,20 @@ static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
     bool callback = callback_context && !escaping && !plan->fixed_arguments && expected.present &&
         xr_xir_callable_signature(&ctx->types,expected.type);
     if (callback) {
-        ctx->effect_argument = argument;
+        argument.owner = ctx->function;
+        ctx->effect_argument = &argument;
     }
-    bool completed = source_plan_complete(ctx,argument,value);
+    bool completed = source_expression_in(ctx,&argument,expected,value);
     ctx->effect_argument = previous_argument;
     if (!completed) return false;
     if (!source_call_known(ctx,solution,formal) && xr_xir_callable_signature(&ctx->types,formal) &&
         !xr_xir_callable_signature(&ctx->types,value->type))
-        return source_fail(ctx,argument->syntax,XR_XIR_BAD_TYPE,xr_xir_callable_mismatch(&ctx->types,value->type,formal,true));
-    if (encode && !source_json_encoding_operand(ctx, argument->syntax, value)) return false;
+        return source_fail(ctx,argument.syntax,XR_XIR_BAD_TYPE,xr_xir_callable_mismatch(&ctx->types,value->type,formal,true));
+    if (encode && !source_json_encoding_operand(ctx, argument.syntax, value)) return false;
     if (path_root) {
         if (value->type != XR_XIR_JSON_VALUE && !xr_xir_json_object_type(&ctx->types, value->type))
-            return source_fail(ctx, argument->syntax, XR_XIR_BAD_TYPE, "JSON path requires a JSON.Value or JSON.Object root");
-        if (!source_json_carrier(ctx, argument->syntax, value)) return false;
+            return source_fail(ctx, argument.syntax, XR_XIR_BAD_TYPE, "JSON path requires a JSON.Value or JSON.Object root");
+        if (!source_json_carrier(ctx, argument.syntax, value)) return false;
     }
     XrXirTypedBodyAction consuming={0};
     if(!source_call_rest_argument(plan,a)&&!source_hir_call_use(ctx,node,plan,
@@ -468,11 +439,9 @@ static bool source_call_plan_arguments(SourceContext *ctx, SourceNode *node,
         source_retire_array(ctx,markers);
     }
     uint32_t argument_count=(uint32_t)call->arg_count;
-    SourceCallArgumentPlan *arguments=argument_count ? source_recipe_storage(ctx,argument_count,sizeof(*arguments)) : NULL;
     bool *references=argument_count ? source_recipe_storage(ctx,argument_count,sizeof(*references)) : NULL;
-    if (argument_count && (!arguments || !references)) goto done;
-    if (!source_call_collect_arguments(ctx,plan,call,arguments,references)) goto done;
-    SourceCallArgumentCompletion completion={plan,call,arguments,references,inferred?&solution:NULL};
+    if ((argument_count && !references) || !source_call_references(ctx,plan,call,references)) goto done;
+    SourceCallArgumentCompletion completion={plan,call,references,inferred?&solution:NULL};
     for (uint32_t a=0;a<argument_count;++a)
         if (!source_call_complete_argument(ctx,node,&completion,a)) goto done;
     if (!source_call_spread_events(ctx,node,call,plan,completion.solution,argument_count)) goto done;

@@ -120,7 +120,7 @@ static bool source_decimal_static_call(SourceContext *ctx, SourceNode *node, XrX
         (call.arg_accesses && call.arg_accesses[0] != XR_CALL_ARG_PLAIN))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, conversion->contract);
     SourceValue input;
-    if (!source_plan_expression(ctx, call.arguments[0], (SourceExpectedType){true, XR_XIR_STRING, false, false}, &input))
+    if (!source_expression(ctx, call.arguments[0], (SourceExpectedType){true, XR_XIR_STRING, false, false}, &input))
         return false;
     if (input.type != XR_XIR_STRING) return source_fail(ctx, node, XR_XIR_BAD_TYPE, conversion->contract);
     if (!source_decimal_member_reference(ctx, query, call.callee, native, member,

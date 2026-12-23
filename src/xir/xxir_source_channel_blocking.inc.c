@@ -20,7 +20,7 @@ static bool source_channel_blocking_call(SourceContext *ctx,SourceNode *node,Sou
     if (receive && !source_channel_recv_type(ctx,element,&result)) return false;
     SourceValue operands[2]={receiver},completion={0};
     if (!receive) {
-        if (!source_plan_expression(ctx,call.arguments[0],(SourceExpectedType){true,element,false,false},&operands[1])) return false;
+        if (!source_expression(ctx,call.arguments[0],(SourceExpectedType){true,element,false,false},&operands[1])) return false;
         if (operands[1].type!=element) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel argument differs from its declared element type");
     }
     XrXirInstruction op={.op=send ? XR_XIR_CHANNEL_SEND : receive ? XR_XIR_CHANNEL_RECV : XR_XIR_CHANNEL_RECV_OR,.type=result};

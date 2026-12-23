@@ -73,7 +73,7 @@ static bool source_struct_set(SourceContext *ctx, SourceNode *node, SourceValue 
     if (source_constructor_receiver(ctx, set.object)) return source_constructor_field(ctx, node, set.member, value, set.value);
     SourceMemberPlace member = {0};
     if (!source_member_place(ctx, node, set.object, set.member, 1, &member) ||
-        !source_plan_expression(ctx, set.value, (SourceExpectedType){member.type != XR_XIR_UNIT,member.type, false, false}, value)) return false;
+        !source_expression(ctx, set.value, (SourceExpectedType){member.type != XR_XIR_UNIT,member.type, false, false}, value)) return false;
     return source_member_store(ctx,&member,*value,"field assignment type mismatch");
 }
 static bool source_member_compound(SourceContext *ctx, SourceNode *node, uint32_t operation, SourceValue *value) {
@@ -82,7 +82,7 @@ static bool source_member_compound(SourceContext *ctx, SourceNode *node, uint32_
     bool shift = operation == XR_HIR_SHIFT_LEFT || operation == XR_HIR_SHIFT_RIGHT;
     if (!source_member_place(ctx, node, assignment.object, assignment.name, 3, &member) ||
         !source_member_read(ctx, &member, &left) ||
-        !source_plan_expression(ctx, assignment.value, (SourceExpectedType){shift ? XR_XIR_UNIT : member.type != XR_XIR_UNIT,shift ? XR_XIR_UNIT : member.type, false, false}, &right) ||
+        !source_expression(ctx, assignment.value, (SourceExpectedType){shift ? XR_XIR_UNIT : member.type != XR_XIR_UNIT,shift ? XR_XIR_UNIT : member.type, false, false}, &right) ||
         !source_binary_apply(ctx, node, operation, left, right, value)) return false;
     return source_member_store(ctx,&member,*value,"compound assignment cannot narrow its result");
 }
@@ -98,7 +98,7 @@ static bool source_compound(SourceContext *ctx, SourceNode *node, SourceValue *v
     if (!source_query_reference(ctx, node, symbol, symbol, XR_XIR_SOURCE_READ_WRITE)) return false;
     SourceValue left, right;
     bool shift = assignment.operation == XR_HIR_SHIFT_LEFT || assignment.operation == XR_HIR_SHIFT_RIGHT;
-    if (!source_binding_read(ctx, symbol, &left) || !source_plan_expression(ctx, assignment.value, (SourceExpectedType){shift ? XR_XIR_UNIT : symbol->type != XR_XIR_UNIT,shift ? XR_XIR_UNIT : symbol->type, false, false}, &right) ||
+    if (!source_binding_read(ctx, symbol, &left) || !source_expression(ctx, assignment.value, (SourceExpectedType){shift ? XR_XIR_UNIT : symbol->type != XR_XIR_UNIT,shift ? XR_XIR_UNIT : symbol->type, false, false}, &right) ||
         !source_binary_apply(ctx, node, assignment.operation, left, right, value)) return false;
     return source_binding_write_reason(ctx,node,symbol,*value,"compound assignment cannot narrow its result");
 }
@@ -200,7 +200,7 @@ static bool source_string_append_statement(SourceContext *ctx, SourceNode *node,
                 (!concat || source_query_expression(ctx, concat, XR_XIR_STRING)) &&
                 source_query_expression(ctx, node, XR_XIR_STRING);
     }
-    return source_plan_expression(ctx, right, (SourceExpectedType){true, XR_XIR_STRING, false, false}, &suffix) &&
+    return source_expression(ctx, right, (SourceExpectedType){true, XR_XIR_STRING, false, false}, &suffix) &&
         source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CELL_STRING_APPEND, XR_XIR_UNIT,
             {cell.id, suffix.id}, {0}, 0, {0}}, NULL) &&
         (!concat || source_query_expression(ctx, concat, XR_XIR_STRING)) &&

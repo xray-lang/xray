@@ -68,6 +68,12 @@ static XrHirTypeId literal_type(HirTyper *t, bool decimal, XrHirTypeId wanted) {
     return xr_xir_float_bits(place) || (!decimal && xr_xir_type_is_integer(place)) ? wanted : fallback;
 }
 
+/* What an operator asks of an operand of digits: a number, also where the
+ * result goes into an optional or a union. */
+static XrHirTypeId number_wanted(HirTyper *t, uint8_t digits, XrHirTypeId wanted) {
+    return wanted == HIR_FREE ? wanted : literal_type(t, digits & HIR_DECIMAL, wanted);
+}
+
 /* ---- Operators ---- */
 
 /* The type both operands of `op` are brought to; the left one's for a shift. */
@@ -137,9 +143,8 @@ static XrHirTypeId enter_operator(HirTyper *t, HirOperator *op, XrHirTypeId want
     if (row->kind == XR_HIR_NODE_LOGICAL)
         return HIR_FREE;
     if (is_shift(code))
-        return wanted;
-    if (code >= XR_HIR_EQUAL)
-        wanted = HIR_FREE;
+        return digits ? number_wanted(t, digits, wanted) : HIR_FREE;
+    wanted = code < XR_HIR_EQUAL && digits && beside ? number_wanted(t, digits | beside, wanted) : HIR_FREE;
     if (is_null(t, left) || (digits && !beside)) {
         const uint32_t before = t->here.facts;
         t->here.facts = without_writes(t, before, left, last_inside(t, left));
@@ -149,7 +154,7 @@ static XrHirTypeId enter_operator(HirTyper *t, HirOperator *op, XrHirTypeId want
         t->here.facts = before;
         return op->right;
     }
-    op->hint = digits && beside ? wanted : HIR_FREE;
+    op->hint = wanted;
     if (digits && beside && wanted == HIR_FREE && (digits | beside) & HIR_DECIMAL)
         op->hint = scalar(XR_XIR_F64);
     return op->hint;
@@ -227,12 +232,11 @@ static XrHirTypeId infer_unary(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
         set_outcomes(t, node, (HirOutcomes){{outcomes.facts[1], outcomes.facts[0]}});
         return scalar(XR_XIR_BOOL);
     }
-    bool literal = digits_of(t, child_of(t, node, 0));
-    if (literal && wanted && wanted != HIR_FREE && !xr_hir_pool_node(t->tree, wanted) &&
-        !(op == XR_HIR_NEGATE ? xr_xir_type_is_number(xr_hir_type_of(wanted)) :
-            xr_xir_type_is_integer(xr_hir_type_of(wanted))))
+    const uint8_t digits = digits_of(t, child_of(t, node, 0));
+    wanted = digits ? number_wanted(t, digits, wanted) : HIR_FREE;
+    if (op == XR_HIR_COMPLEMENT && xr_xir_float_bits(xr_hir_type_of(wanted)))
         wanted = HIR_FREE;
-    return infer(t, child_of(t, node, 0), literal ? wanted : HIR_FREE);
+    return infer(t, child_of(t, node, 0), wanted);
 }
 
 static XrHirTypeId infer_conditional(HirTyper *t, XrHirId node, XrHirTypeId wanted) {

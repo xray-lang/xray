@@ -82,17 +82,21 @@ static XrXirStatus fail_intern(void *owner,const XrXirTypeNode *node,XrXirType *
     *output=XR_XIR_I64;
     return *(const XrXirStatus *)owner;
 }
-static void nullable_hints(const XrXirTypes *types) {
+/* A null default takes the type of the value that it stands beside. */
+static void null_defaults(const XrXirTypes *types) {
     XrXirStatus status=XR_XIR_OUT_OF_MEMORY;
     XrXirTypedNullableContext context={.types=types,.intern=fail_intern,.intern_owner=&status};
-    XrXirType hint=XR_XIR_STRING,nullable=(XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE;
-    CHECK(xr_xir_typed_nullable_null_hint(&context,XR_XIR_I64,&hint,NULL)==XR_XIR_OUT_OF_MEMORY && hint==XR_XIR_STRING);
+    XrXirType nullable=(XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE;
+    XrXirTypedNullableInput input={.role=XR_XIR_TYPED_NULLABLE_DEAD_DEFAULT,.source=XR_XIR_I64,.default_base=XR_XIR_I64,.null_default=true};
+    XrXirTypedNullablePlan plan={.default_type=XR_XIR_STRING};
+    CHECK(xr_xir_typed_nullable_prepare(&context,&input,&plan,NULL)==XR_XIR_OUT_OF_MEMORY && plan.default_type==XR_XIR_STRING);
     status=XR_XIR_BUDGET;
-    CHECK(xr_xir_typed_nullable_null_hint(&context,XR_XIR_I64,&hint,NULL)==XR_XIR_BUDGET && hint==XR_XIR_STRING);
-    CHECK(xr_xir_typed_nullable_null_hint(&context,nullable,&hint,NULL)==XR_XIR_OK && hint==nullable);
+    CHECK(xr_xir_typed_nullable_prepare(&context,&input,&plan,NULL)==XR_XIR_BUDGET && plan.default_type==XR_XIR_STRING);
+    input.default_base=nullable;
+    CHECK(xr_xir_typed_nullable_prepare(&context,&input,&plan,NULL)==XR_XIR_OK && plan.default_type==nullable);
     const char *reason=NULL;
-    XrXirType cell=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+2);
-    CHECK(xr_xir_typed_nullable_null_hint(&context,cell,&hint,&reason)==XR_XIR_BAD_TYPE && hint==nullable);
+    input.default_base=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+2);
+    CHECK(xr_xir_typed_nullable_prepare(&context,&input,&plan,&reason)==XR_XIR_BAD_TYPE && plan.default_type==nullable);
     CHECK(reason && !strcmp(reason,"nullable element must be an ordinary value type"));
 }
 static bool cancel(const void *owner) {
@@ -127,7 +131,7 @@ int main(void) {
         {.kind=XR_XIR_TYPE_CELL,.element=XR_XIR_I64}};
     XrXirTypes types={.nodes=nodes,.count=3};
     XrXirTypedConversionContext context={.compile=&owner,.types=&types};
-    relations(&context);bounds(&context);nullable_hints(&types);controls(context);
+    relations(&context);bounds(&context);null_defaults(&types);controls(context);
     CHECK(xr_compile_resources_stats(owner.resources,&after)==XR_COMPILE_RESOURCE_OK && before.held_bytes==after.held_bytes);
     xr_compile_resources_release(owner.resources);
     return 0;

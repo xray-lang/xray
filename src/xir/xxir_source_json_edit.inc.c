@@ -82,22 +82,22 @@ static bool source_json_edit_capture_member(SourceContext *ctx, SourceNode *site
     return source_query_expression(ctx, site, member->type);
 }
 
-static bool source_json_edit_capture(SourceContext *ctx, SourceNode *site,
-    const SourceReferencePlan *selectors, SourceJsonEditRoot *root) {
+static bool source_json_edit_capture(SourceContext *ctx, SourceNode *site, SourceJsonEditRoot *root) {
     root->syntax = site;
     if (source_is_member(ctx, site))
         return source_json_edit_capture_member(ctx, site, &root->member);
     if (source_is_index(ctx, site)) {
         SourceNode *base = source_index_get_form(ctx, site).array;
-        if (!selectors || selectors->syntax != site || selectors->owner != ctx->function ||
-            selectors->count != 1 || source_ref_root_syntax(ctx, base) != base)
+        if (source_ref_root_syntax(ctx, base) != base)
             return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "JSON path editing requires a direct writable container index");
         if (!source_value_place(ctx, base, &root->container)) return false;
         if (!xr_xir_json_object_type(&ctx->types, root->container.type) &&
             xr_xir_array_element(&ctx->types, root->container.type) != XR_XIR_JSON_VALUE)
             return source_fail(ctx, site, XR_XIR_BAD_TYPE,
                 "indexed JSON edit root requires a JSON.Object or Array<JSON.Value> container");
-        return source_plan_complete(ctx, selectors->selectors[0], &root->key) &&
+        const XrXirType key = xr_xir_type_is_array(&ctx->types, root->container.type) ? XR_XIR_I64 : XR_XIR_STRING;
+        return source_expression(ctx, source_index_get_form(ctx, site).index,
+            (SourceExpectedType){.present = true, .type = key}, &root->key) &&
             source_query_expression(ctx, site, XR_XIR_JSON_VALUE);
     }
 

@@ -45,7 +45,6 @@ static void relations(void) {
         for(unsigned forced=0;forced<2;++forced) {
             input.role=forced?XR_XIR_TYPED_NULLABLE_FORCE:XR_XIR_TYPED_NULLABLE_UNWRAP;node=checked(&context,input,XR_XIR_UNIT);
             CHECK(node.kind==XR_XIR_TYPED_NULLABLE_ELEMENT && node.result==elements[i] && xr_xir_typed_nullable_instruction(&node,13).op==XR_XIR_NULLABLE_UNWRAP);
-            CHECK(xr_xir_typed_nullable_force_hint(&types,present[i])==elements[i]);
         }
         input.role=XR_XIR_TYPED_NULLABLE_COALESCE;input.has_expected=false;node=checked(&context,input,elements[i]);
         CHECK(node.kind==XR_XIR_TYPED_NULLABLE_BRANCH && node.result==elements[i] && node.unwrap_present);
@@ -58,7 +57,7 @@ static void relations(void) {
         XR_XIR_U64,XR_XIR_F32,XR_XIR_F64,XR_XIR_STRING,XR_XIR_RUNE,(XrXirType)258,(XrXirType)260};
     for(size_t i=0;i<sizeof(nonnull)/sizeof(nonnull[0]);++i) {
         XrXirTypedNullableInput input={.role=XR_XIR_TYPED_NULLABLE_FORCE,.source=nonnull[i]};XrXirTypedNullable node=checked(&context,input,XR_XIR_UNIT);
-        CHECK(node.kind==XR_XIR_TYPED_NULLABLE_IDENTITY && node.result==nonnull[i] && xr_xir_typed_nullable_force_hint(&types,nonnull[i])==nonnull[i]);
+        CHECK(node.kind==XR_XIR_TYPED_NULLABLE_IDENTITY && node.result==nonnull[i]);
         input.role=XR_XIR_TYPED_NULLABLE_COALESCE;node=checked(&context,input,nonnull[i]);CHECK(node.kind==XR_XIR_TYPED_NULLABLE_IDENTITY && node.result==nonnull[i]);
         const XrXirTypedNullableRole rejected[]={XR_XIR_TYPED_NULLABLE_NULL,XR_XIR_TYPED_NULLABLE_EQUAL_NULL,XR_XIR_TYPED_NULLABLE_UNEQUAL_NULL,XR_XIR_TYPED_NULLABLE_UNWRAP};
         const char *messages[]={"null requires an exact nullable context","comparison with null requires a nullable operand",

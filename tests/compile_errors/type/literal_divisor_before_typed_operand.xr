@@ -1,3 +1,0 @@
-// This division always traps, and must do so before the right operand runs.
-fn f(a: i32) -> i32 { return (6 / (1 - 1)) * -a }
-print(f(1))
