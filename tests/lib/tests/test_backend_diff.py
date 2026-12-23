@@ -163,6 +163,20 @@ class SidecarTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "requires a VM-only policy"):
             rbd.backend_cases.read_policy(self.case)
 
+    def test_posix_case_is_skipped_on_windows_only(self):
+        sidecar = self.case.with_suffix(".xr.backends.json")
+        sidecar.write_text('{"posix": 1}', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "posix must be true or false"):
+            rbd.backend_cases.read_policy(self.case)
+        sidecar.write_text('{"posix": true}', encoding="utf-8")
+        self.assertEqual(rbd.backend_cases.read_policy(self.case), rbd.backend_cases.BackendPolicy(posix=True))
+        config = mock.Mock(backends=[], required_cases=())
+        for windows, status in ((True, "needs POSIX"), (False, "need >=2 backends")):
+            with mock.patch.object(rbd.platform, "IS_WINDOWS", windows):
+                result = rbd.run_case(config, 1, self.case)
+            self.assertEqual(result.status, "skip")
+            self.assertIn(status, result.output)
+
     def test_args_first_line_split(self):
         (self.dir / "c.args").write_text("--a --b c\n", encoding="utf-8")
         self.assertEqual(rbd.read_args(self.case), ["--a", "--b", "c"])

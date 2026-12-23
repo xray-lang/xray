@@ -387,6 +387,8 @@ def run_case(config: RunnerConfig, order: int, case: Path) -> CaseResult:
     # left-justify padding adds nothing once the field overflows, which ran the
     # longest case paths straight into the word "FAIL" with no space between.
     prefix = f"  {name:<84} "
+    if policy.posix and platform.IS_WINDOWS:
+        return CaseResult(order, "skip", prefix + "SKIP (needs POSIX)", name)
     try:
         death = read_death(case)
     except (OSError, ValueError) as exc:
@@ -582,7 +584,10 @@ def binary_cache_hot(config: RunnerConfig, selected: list[tuple[int, Path]]) -> 
     if not kinds:
         return True
     for _order, case in selected:
-        case_backends = backend_cases.read_policy(case).backends
+        policy = backend_cases.read_policy(case)
+        if policy.posix and platform.IS_WINDOWS:
+            continue
+        case_backends = policy.backends
         rel = rel_path(case)
         key = cache.dir_key(case.parent, CASE_DIR_GLOBS)
         for kind in kinds:
