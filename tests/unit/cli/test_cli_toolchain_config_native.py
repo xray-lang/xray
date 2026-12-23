@@ -70,7 +70,9 @@ with tempfile.TemporaryDirectory(prefix="selection-中-", dir=parent) as directo
     run("caller-path-overrides-stored-path", broken, 0, options=("--native", "--cc", str(compiler), "--verbose"))
     run("retired-caller-provider-rejected", 'schema = 1\n[native]\nprovider = "zig"\n',
         2, "unknown option '--toolchain'", options=("--toolchain", "msvc", "--cc", str(compiler)))
-    run("caller-path-does-not-bypass-stored-provider", 'schema = 1\n[native]\nprovider = "zig"\n',
-        1, "Zig automatic native compilation is temporarily unavailable", options=("--cc", str(compiler)))
+    for name, stored_provider in (("unsupported", "zig"), ("foreign", foreign)):
+        run(f"caller-path-replaces-{name}-stored-provider",
+            f'schema = 1\n[native]\nprovider = "{stored_provider}"\n', 0,
+            options=("--cc", str(compiler), "--verbose"))
 output = parent / "records.json"
 output.write_text(json.dumps(records, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

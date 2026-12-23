@@ -54,7 +54,8 @@ XR_FUNC const XrCliToolchainConfigView *xr_cli_toolchain_config_view(const XrCli
 XR_FUNC void xr_cli_toolchain_config_free(XrCliToolchainConfig *owner);
 /* Choose the compiler of a build for this host. The stored entry is the one for
  * the host triple, or else the one saved as "native". A compiler path from the
- * caller replaces the stored path but not the stored provider.
+ * caller replaces the whole entry: its provider is the one that the compiler
+ * itself reports, unless the caller names a provider too.
  * Result strings borrow the supplied snapshot or explicit arguments. */
 XR_FUNC XrCliToolchainConfigStatus xr_cli_toolchain_choose(
     const XrCliToolchainConfigView *preferences, const char *host,
