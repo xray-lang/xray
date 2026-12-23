@@ -1,6 +1,7 @@
 """Regression tests for a smoke gate that must never hide a product failure."""
 import hashlib
 import json
+import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 import run_smoke as smoke
 import report_lir_refusals as audit
+import server_session
 import suite_catalog
 from test_crypto_catalog import CryptoCatalogTests
 from xray_crypto_suite import SOURCE as CRYPTO_SOURCE
@@ -133,9 +135,18 @@ class LoweringGapTests(unittest.TestCase):
         self.path = "demos/06-networking/http_server.xr"
         self.source = self.root / self.path
         self.spec = smoke.discover(self.root)[self.path]
-        cases = json.loads((self.root / "tests/smoke/cases.json").read_bytes())["cases"]
-        self.cases = [case for case in cases if case["path"] == self.path]
-        self.assertEqual([case["mode"] for case in self.cases], ["check", "build-run"])
+        # No example is refused now, so the runner is tested with a refusal of its own.
+        fixture = {"diagnostic": ":994:21: go worker argument type is not supported by LIR lowering yet",
+                   "entry": self.path, "origin": "http/http.xr"}
+        gap = {"feature": "F02", "first_diagnostic": "stdlib/http/http.xr" + fixture["diagnostic"]}
+        common = {"path": self.path, "expect": "gap", "exit_code": 1,
+                  "stdout": "tests/smoke/expected/empty.txt", "gap": gap}
+        self.cases = [dict(common, id=self.path, mode="check"),
+                      dict(common, id="native:" + self.path, mode="build-run")]
+        for module in (smoke.lir_refusal, audit):
+            replaced = patch.object(module, "additional_refusals", return_value={"smoke/" + self.path: fixture})
+            replaced.start()
+            self.addCleanup(replaced.stop)
         origin, _, detail = self.cases[0]["gap"]["first_diagnostic"].partition(":")
         self.ordinary = f"{self.root / origin}:{detail}\n".encode()
         self.configure("ON")
@@ -217,6 +228,66 @@ class LoweringGapTests(unittest.TestCase):
         self.assertEqual(len(smoke.report_refusals(self.cases, rows, reports.append)), 2)
         self.assertEqual([row["status"] for row in rows], ["fail", "fail"])
         self.assertFalse(reports)
+
+
+SERVER = """
+import http.server, sys
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b"moved" if self.path == "/old" else b"hello"
+        self.send_response(302 if self.path == "/old" else 200)
+        self.send_header("Location", "/new")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *args): pass
+print("listening on 3000".replace("3000", sys.argv[1]), flush=True)
+server = http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), Handler)
+for _ in range(int(sys.argv[2])): server.handle_request()
+"""
+
+
+class ServerSessionTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(__file__).resolve().parents[2]
+        self.requests = [{"method": "GET", "path": "/", "status": 200, "reply": "hello"},
+                         {"method": "GET", "path": "/old", "status": 302, "reply": "moved",
+                          "headers": {"Location": "/new"}}]
+
+    def run_session(self, requests, connections=1000):
+        port = server_session.free_port()
+        argv = [sys.executable, "-c", SERVER, port, connections]
+        return server_session.run({"port": 3000, "requests": requests}, port, argv,
+                                  cwd=self.root, env=dict(smoke.os.environ), timeout=20)
+
+    def test_every_reply_matches_and_the_port_is_the_written_one(self):
+        actual = self.run_session(self.requests)
+        self.assertEqual((actual.returncode, actual.stdout), (0, b"listening on 3000\n"))
+
+    def test_a_different_reply_fails_and_names_the_request(self):
+        for field, value in (("status", 201), ("reply", "other"), ("headers", {"Location": "/"})):
+            with self.subTest(field=field):
+                actual = self.run_session([self.requests[0], dict(self.requests[1], **{field: value})])
+                self.assertEqual(actual.returncode, 1)
+                self.assertTrue(actual.stderr.startswith(b"GET /old: expected "), actual.stderr)
+
+    def test_a_server_that_ends_fails(self):
+        for connections in (0, 2):
+            with self.subTest(connections=connections):
+                self.assertNotEqual(self.run_session(self.requests, connections).returncode, 0)
+
+    def test_a_session_requires_its_whole_shape(self):
+        example = {"id": "server", "session": "session.json"}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "session.json"
+            for bad in ({"port": 3000, "requests": []}, {"port": "3000", "requests": self.requests},
+                        {"port": 3000, "requests": [{"method": "GET", "path": "/", "status": 200}]},
+                        {"port": 3000, "requests": [dict(self.requests[0], retries=2)]}):
+                path.write_text(json.dumps(bad), encoding="utf-8")
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    server_session.load(example, Path(directory))
+        with self.assertRaises(ValueError):
+            server_session.on_port({"port": 3000}, "server.listen(80)", 4000)
 
 
 class CryptoAcceptanceTests(unittest.TestCase):

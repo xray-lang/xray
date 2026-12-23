@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from xray_progress import SINGLE_WORKER_BYTE_CASES, fixed_metrics
 from suite_catalog import SOURCE as TESTING_SOURCE, SuiteCommands, expected_catalog
 from xray_crypto_suite import CryptoCommands, expected_catalog as expected_crypto_catalog
+import server_session
 from trace_oracle import ChannelTrace, expected_channels, expected_traces, verify_pairs
 
 
@@ -117,6 +118,7 @@ def load_cases(manifest: Path, root: Path, sources: dict[str, Source]) -> list[d
             raise ValueError(f"{name}: stdout oracle is absent from the complete trace set")
         expected_catalog(case, root)
         expected_crypto_catalog(case, root)
+        server_session.load(case, root)
         if case["expect"] == "pass":
             if case["exit_code"] != 0 or "gap" in case:
                 raise ValueError(f"{name}: pass must exit zero without a gap allowance")
@@ -152,6 +154,8 @@ def load_cases(manifest: Path, root: Path, sources: dict[str, Source]) -> list[d
             raise ValueError(f"{case['id']}: native and VM must share the complete channel oracle")
         if case.get("suite") != primary[path].get("suite"):
             raise ValueError(f"{case['id']}: native and VM must share the same suite catalog")
+        if case.get("session") != primary[path].get("session"):
+            raise ValueError(f"{case['id']}: native and VM must share the same server session")
         if case.get("crypto_suite") != primary[path].get("crypto_suite"):
             raise ValueError(f"{case['id']}: native and VM must share the complete crypto suite")
     return sorted(cases, key=lambda case: case["id"])
@@ -247,6 +251,12 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
         source = work / "source.xr"
         source.write_text(spec.text, encoding="utf-8", newline="\n")
     source_sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
+    session, port = server_session.load(case, root), 0
+    if session is not None:
+        port = server_session.free_port()
+        text = server_session.on_port(session, source.read_text(encoding="utf-8"), port)
+        source = work / "source.xr"
+        source.write_text(text, encoding="utf-8", newline="\n")
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
     commands = []
     checks = [overflow_checks(source)] if checked else []
@@ -254,7 +264,10 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
     def invoke(stage: str, command: list, *, cwd=root, workers: int | None = None) -> proc.ProcResult:
         started_command = time.monotonic()
         env = environment if workers is None else dict(environment, XRAY_WORKERS=str(workers))
-        result = proc.run(command, cwd=cwd, env=env, timeout=timeout)
+        if stage == "run" and session is not None:
+            result = server_session.run(session, port, command, cwd=cwd, env=env, timeout=timeout)
+        else:
+            result = proc.run(command, cwd=cwd, env=env, timeout=timeout)
         (logs / f"{stage}.stdout").write_bytes(result.stdout)
         (logs / f"{stage}.stderr").write_bytes(result.stderr)
         commands.append({"stage": stage, "argv": [str(arg) for arg in command],

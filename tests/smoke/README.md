@@ -63,6 +63,13 @@ fail the differential check. Missing output or a failed companion fails the
 other side too. The runner never sorts lines, normalizes output, or learns a
 golden trace from execution.
 
+A server example runs until it is stopped, so its two cases share a `session`
+file: the port that the example is written with and the requests to send. The
+runner rewrites only that port to a free one, waits until the program accepts
+a connection, compares the status, body and named headers of every reply, and
+stops the program. A reply that differs, a server that accepts no connection
+and a server that ends on its own all fail the case.
+
 The channels example uses a source-bound `stdout_channels` catalog instead of
 enumerating fanout assignments. It checks all nine fixed prefix lines, all
 nine jobs exactly once, worker IDs 1–3 and the complete two-line suffix. Each

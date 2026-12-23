@@ -44,11 +44,6 @@
     "entry": "tests/fixtures/set_i64_physical/unsupported/string.xr",
     "origin": "entry"
   },
-  "smoke/demos/06-networking/http_server.xr": {
-    "diagnostic": ":31:1: instruction type or signature mismatch",
-    "entry": "demos/06-networking/http_server.xr",
-    "origin": "entry"
-  },
   "test_lir_cli_array_native/reject_class_i64_ref_call_nested": {
     "diagnostic": ":8:45: class field reference requires a synchronous integer leaf",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_class_i64_ref_call_nested.xr",
