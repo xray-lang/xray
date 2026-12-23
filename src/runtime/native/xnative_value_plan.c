@@ -45,7 +45,6 @@ struct XrtValuePlan {
     bool class_payload_only;
     bool callback_enum;
     bool collection_union;
-    bool local_channel;
     /* Nesting of dynamic sums and nullable gates, including this plan. */
     uint32_t owner_depth;
     XrtBillingOwner *billing;
@@ -238,18 +237,6 @@ static bool record_map_kind(XrtValueKind kind) {
 static bool optional_record_map_field(const XrtValuePlanSpec *spec) {
     return spec->kind == XRT_VALUE_NULLABLE &&
         spec->nullable.element->view.kind == XRT_VALUE_MAP_STRING_RECORD;
-}
-
-XR_FUNCDEF bool xrt_value_plan_has_local_channel(const XrtValuePlan *plan) {
-    return plan && plan->local_channel;
-}
-
-static bool plan_local_channel(const XrtValuePlanSpec *spec) {
-    if (xrt_value_kind_is_local_channel(spec->kind) || xrt_value_plan_has_local_channel(spec->element) ||
-        xrt_value_plan_has_local_channel(spec->nullable.element)) return true;
-    for (size_t f = 0; f < spec->field_count; ++f)
-        if (xrt_value_plan_has_local_channel(spec->fields[f].type)) return true;
-    return false;
 }
 
 static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
@@ -546,8 +533,13 @@ static bool nullable_valid(const XrtValuePlanSpec *spec) {
         if (spec->owned_offsets[i] != spec->nullable.payload_offset + element->view.owned_offsets[i]) return false;
     return true;
 }
+/* A message other than a scalar or a String is one counted reference. */
+static bool channel_message_valid(const XrtValuePlan *message) {
+    return message && message->view.size == sizeof(XrtManagedHeader *) && message->view.owned_count == 1 &&
+        !message->view.owned_offsets[0] && !message->view.dynamic_owners && message->view.kind != XRT_VALUE_STRING;
+}
 static bool class_payload_valid(const XrtValuePlanSpec *spec) {
-    if (!spec->element || spec->element->view.kind != XRT_VALUE_RECORD || spec->element->local_channel ||
+    if (!spec->element || spec->element->view.kind != XRT_VALUE_RECORD ||
         spec->element->view.record_scalar_optionals || spec->element->view.record_json_fields ||
         spec->element->view.record_array_rows || spec->element->view.record_enum_tags)
         return false;
@@ -726,7 +718,10 @@ static bool spec_valid(const XrtValuePlanSpec *spec, bool recursive_array, const
         (spec->kind != XRT_VALUE_CELL && spec->kind != XRT_VALUE_ARRAY_INLINE &&
             spec->kind != XRT_VALUE_CLASS && spec->kind != XRT_VALUE_FIXED_INT &&
             spec->kind != XRT_VALUE_MAP_STRING_JSON_SCALAR && spec->kind != XRT_VALUE_MAP_STRING_RECORD &&
-            spec->kind != XRT_VALUE_FUNCTION && spec->element) ||
+            spec->kind != XRT_VALUE_FUNCTION && spec->kind != XRT_VALUE_SENDER &&
+            spec->kind != XRT_VALUE_RECEIVER && spec->element) ||
+        ((spec->kind == XRT_VALUE_SENDER || spec->kind == XRT_VALUE_RECEIVER) &&
+            !channel_message_valid(spec->element)) ||
         (spec->kind != XRT_VALUE_CLASS && (spec->class_parent || spec->class_storage)) ||
         (spec->kind != XRT_VALUE_FIXED_INT && spec->count)) return false;
     for (size_t i = 0; i < spec->owned_count; ++i) {
@@ -829,7 +824,6 @@ static XrtManagedStatus plan_allocate(XrtBillingOwner *billing, const XrtValuePl
     atomic_init(&plan->native_entry, NULL);
     plan->checked_leaf_owners = false;
     plan->collection_union = false;
-    plan->local_channel = false;
     plan->class_payload_only = false;
     plan->callback_enum = false;
     plan->owner_depth = 0;
@@ -870,7 +864,6 @@ static void plan_facts(XrtValuePlan *plan) {
     plan->checked_leaf_owners = plan_has_checked_leaf_owners(spec);
     plan->callback_enum = record_callback_enum(spec);
     plan->collection_union = xrt_value_plan_collection_union(spec);
-    plan->local_channel = plan_local_channel(spec);
     /* Class construction checks these tags before publishing the payload. The
      * bare row cannot be embedded through a transport that omits that check. */
     plan->class_payload_only = plan_has_class_only_fields(spec);
@@ -897,8 +890,8 @@ XR_FUNCDEF bool xrt_value_plan_admits(const XrtValuePlanSpec *spec,
         const XrtValuePlan *field = spec->fields[n].type;
         if (!field) recursive = true;
         else if (!xrt_value_array_sum_field(field->view.kind) &&
-            (field->local_channel || (!class_reference_array(&field->view) &&
-                (field->view.kind != XRT_VALUE_CLASS || field->view.class_storage)))) return false;
+            !class_reference_array(&field->view) &&
+            (field->view.kind != XRT_VALUE_CLASS || field->view.class_storage)) return false;
     }
     return recursive && spec_valid(spec, false, &handle);
 }
@@ -958,8 +951,8 @@ XR_FUNCDEF XrtManagedStatus xrt_value_plan_recursive_array_sum_new(XrtBillingOwn
         const XrtValuePlan *field = spec->fields[n].type;
         if (!field) ++backedges;
         else XRT_PROVEN(xrt_value_array_sum_field(field->view.kind) ||
-            (!field->local_channel && (class_reference_array(&field->view) ||
-                (field->view.kind == XRT_VALUE_CLASS && !field->view.class_storage))),
+            class_reference_array(&field->view) ||
+            (field->view.kind == XRT_VALUE_CLASS && !field->view.class_storage),
             "a recursive sum field has an admitted family");
     }
     XRT_PROVEN(backedges, "a recursive sum refers back to its Array at least once");

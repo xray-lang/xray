@@ -11,7 +11,6 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.lir_refusal import lowering_exit, require_refusal
 from xraytest.artifacts import complete_native_artifacts
 
 
@@ -51,12 +50,13 @@ def main() -> None:
                  "module_state_scalar_enum", "module_state_scalar_union", "module_state_scalar_reload",
                  "module_state_channel_pair", "module_state_optional_group", "module_state_rune", "module_state_unit",
                  "module_state_json_nested_arrays", "module_state_nullable_array_elements",
-                 "module_state_byte_sender_array", "module_state_unrelated_main_slot", "module_state_restricted_main_slot",
+                 "module_state_byte_sender_array", "module_state_byte_sender_array_push",
+                 "module_state_unrelated_main_slot", "module_state_byte_sender_main_read",
                  "module_state_string_sender_array_push", "module_state_string_map",
                  "module_state_unpublished", "module_state_unpublished_cycle",
                  "module_state_unpublished_const", "module_state_unpublished_array"):
         source = fixtures / (name + ".xr")
-        negative = name.startswith("module_state_unpublished") or name == "module_state_restricted_main_slot"
+        negative = name.startswith("module_state_unpublished")
         expected_exit = 1 if negative else 0
         expected = b"" if negative else source.with_suffix(".out").read_bytes()
         executable = work / (name + (".exe" if os.name == "nt" else ""))
@@ -105,17 +105,11 @@ def main() -> None:
         ("module_state_scalar_enum_wrong_type", b"expression cannot satisfy its declared type"),
         ("module_initializer_enum_error_wrong_type", b"expression cannot satisfy its declared type"),
         ("module_state_byte_sender_worker", b"GO target requires the current instance root execution"),
-        ("module_state_byte_sender_borrow", b"mutable borrow of module byte-sender array"),
     ):
         source = fixtures / (name + ".xr")
         executable = work / (name + (".exe" if os.name == "nt" else ""))
-        lowering = name == "module_state_byte_sender_borrow"
-        status = lowering_exit(binary) if lowering else 1
-        vm = run(name + "-vm", [str(binary), "run", str(source)], status)
-        native = run(name + "-build", [str(binary), "build", "--native", str(source), "-o", str(executable)], status)
-        if lowering:
-            require_refusal(binary, "test_lir_cli_module_state/byte-sender", source, diagnostic,
-                            (vm, native), (executable,))
+        vm = run(name + "-vm", [str(binary), "run", str(source)], 1)
+        native = run(name + "-build", [str(binary), "build", "--native", str(source), "-o", str(executable)], 1)
         assert vm.stdout == native.stdout == b"" and vm.stderr == native.stderr and diagnostic in vm.stderr
         assert not executable.exists()
 

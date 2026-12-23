@@ -35,7 +35,7 @@ static inline bool lir_builtin_or_fixed_type(const XrLirModule *module, XrLirTyp
 
 static inline bool lir_definition_type(const XrLirModule *module, XrLirType type) {
     if (xr_lir_inline_aggregate_type(module, type) || xr_lir_class_payload(module, type, NULL) ||
-        xr_lir_json_map_element(module,type)) return true;
+        xr_lir_json_map_element(module,type) || xr_lir_channel_endpoint(module, type)) return true;
     if (lir_builtin_or_fixed_type(module, type)) return true;
     /* A sum whose fields own anything is a boxed owner like a managed record. */
     XrLirTypeView sum = {0};

@@ -52,7 +52,7 @@ typedef enum XrtValueKind {
     XRT_VALUE_ARRAY_RUNE,
     XRT_VALUE_MUTABLE_WINDOW_U8, XRT_VALUE_SLICE_U64, XRT_VALUE_MUTABLE_WINDOW_U64,
     XRT_VALUE_ARRAY_U32, XRT_VALUE_SLICE_U32, XRT_VALUE_MUTABLE_WINDOW_U32,
-    XRT_VALUE_SENDER_ARRAY_U8, XRT_VALUE_RECEIVER_ARRAY_U8,
+    XRT_VALUE_SENDER, XRT_VALUE_RECEIVER,
     XRT_VALUE_MUTABLE_WINDOW_I64,
     XRT_VALUE_KIND_COUNT
 } XrtValueKind;
@@ -73,19 +73,23 @@ static inline int xrt_value_task_key_leaf(XrtValueKind kind) {
 static inline int xrt_value_kind_is_atomic(XrtValueKind kind) {
     return kind == XRT_VALUE_ATOMIC_I64 || kind == XRT_VALUE_ATOMIC_BOOL || kind == XRT_VALUE_ATOMIC_F64;
 }
-static inline XrtValueKind xrt_value_channel_element(XrtValueKind kind, int sending) {
-    if (kind == (sending ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64)) return XRT_VALUE_I64;
-    if (kind == (sending ? XRT_VALUE_SENDER_STRING : XRT_VALUE_RECEIVER_STRING)) return XRT_VALUE_STRING;
-    if (kind == (sending ? XRT_VALUE_SENDER_ARRAY_U8 : XRT_VALUE_RECEIVER_ARRAY_U8)) return XRT_VALUE_ARRAY_U8;
-    return XRT_VALUE_KIND_COUNT;
+/* The I64 endpoints carry any scalar as one word. SENDER and RECEIVER carry
+ * one counted reference whose type is their element row. */
+static inline int xrt_value_kind_is_sender(XrtValueKind kind) {
+    return kind == XRT_VALUE_SENDER_I64 || kind == XRT_VALUE_SENDER_STRING || kind == XRT_VALUE_SENDER;
+}
+static inline int xrt_value_kind_is_receiver(XrtValueKind kind) {
+    return kind == XRT_VALUE_RECEIVER_I64 || kind == XRT_VALUE_RECEIVER_STRING || kind == XRT_VALUE_RECEIVER;
 }
 static inline int xrt_value_kind_is_channel_endpoint(XrtValueKind kind) {
-    return xrt_value_channel_element(kind, 1) != XRT_VALUE_KIND_COUNT ||
-        xrt_value_channel_element(kind, 0) != XRT_VALUE_KIND_COUNT;
+    return xrt_value_kind_is_sender(kind) || xrt_value_kind_is_receiver(kind);
 }
-static inline int xrt_value_kind_is_local_channel(XrtValueKind kind) {
-    return xrt_value_channel_element(kind, 1) == XRT_VALUE_ARRAY_U8 ||
-        xrt_value_channel_element(kind, 0) == XRT_VALUE_ARRAY_U8;
+/* The message kind an endpoint names by itself; XRT_VALUE_KIND_COUNT when its
+ * element row names the message. */
+static inline XrtValueKind xrt_value_channel_message(XrtValueKind kind) {
+    if (kind == XRT_VALUE_SENDER_I64 || kind == XRT_VALUE_RECEIVER_I64) return XRT_VALUE_I64;
+    if (kind == XRT_VALUE_SENDER_STRING || kind == XRT_VALUE_RECEIVER_STRING) return XRT_VALUE_STRING;
+    return XRT_VALUE_KIND_COUNT;
 }
 /* Mutability received from the Checked field for the admitted Class Array
  * path. A flag describes the field and leaves access to the checked operation. */

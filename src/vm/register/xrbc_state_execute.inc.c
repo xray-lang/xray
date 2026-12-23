@@ -24,9 +24,8 @@ static XrtManagedStatus xr_rbc_state_caches(XrtModuleLayout *layout, XrtModuleSt
     return XRT_MANAGED_OK;
 }
 
-/* Bind a published slot on its first instruction in this execution. An
- * unrelated main task can share the layout while lacking access to a
- * root-local slot. Its own accesses still pass through the State guard. */
+/* Bind a published slot on its first instruction in this execution. A read
+ * of a slot that is not ready still passes through the State guard. */
 static XR_AINLINE XrtModuleAccess *rbc_published_slot(XrtModuleAccess *accesses,
     XrtModuleState *state, uint32_t slot, uint32_t source) {
     XrtModuleAccess *access = &accesses[(size_t)slot * 2 + 1];

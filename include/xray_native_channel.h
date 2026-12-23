@@ -5,6 +5,7 @@
  */
 #ifndef XRAY_NATIVE_CHANNEL_H
 #define XRAY_NATIVE_CHANNEL_H
+#include <string.h>
 #include "xray_native_managed_root.h"
 #include "xray_native_task.h"
 #include "xray_native_value_image.h"
@@ -17,11 +18,15 @@ extern "C" {
  * before either endpoint can be published. */
 XRAY_API void xrt_native_channel_new(int64_t capacity, XrtValueKind element, XrtManagedHeader **sender,
     XrtManagedHeader **receiver, uint32_t source);
-/* Successful nonblocking receives transfer the payload to the caller. */
-XRAY_API uint32_t xrt_native_channel_string_try_send(XrtManagedHeader *, XrtManagedHeader *value, uint32_t source);
-XRAY_API uint32_t xrt_native_channel_string_try_recv(XrtManagedHeader *, XrtManagedHeader **value, uint32_t source);
-XRAY_API uint32_t xrt_native_channel_array_u8_try_send(XrtManagedHeader *, XrtManagedHeader *value, uint32_t source);
-XRAY_API uint32_t xrt_native_channel_array_u8_try_recv(XrtManagedHeader *, XrtManagedHeader **value, uint32_t source);
+/* A channel whose messages are the references that row ELEMENT of the image
+ * describes. */
+XRAY_API void xrt_native_channel_owner_new(int64_t capacity, const XrtValueImage *, uint32_t element,
+    XrtManagedHeader **sender, XrtManagedHeader **receiver, uint32_t source);
+/* The owner forms carry one counted reference: a String, an Array, a Map or
+ * any other value that is one. A send takes the reference over whatever comes
+ * of it, and a receive that completes hands one to the caller. */
+XRAY_API uint32_t xrt_native_channel_owner_try_send(XrtManagedHeader *, XrtManagedHeader *owned, uint32_t source);
+XRAY_API uint32_t xrt_native_channel_owner_try_recv(XrtManagedHeader *, XrtManagedHeader **empty, uint32_t source);
 XRAY_API uint32_t xrt_native_channel_i64_try_send(XrtManagedHeader *, int64_t value, uint32_t source_id);
 XRAY_API uint32_t xrt_native_channel_i64_try_recv(XrtManagedHeader *, int64_t *value, uint32_t source_id);
 typedef struct XrtChannelI64Wait {
@@ -30,6 +35,28 @@ typedef struct XrtChannelI64Wait {
     /* Cancellation mask of the step that parks on this token. */
     bool masked;
 } XrtChannelI64Wait;
+/* A channel of any scalar carries words; a real travels as its bits. */
+static inline int64_t xrt_channel_f64_word(double value) {
+    int64_t word;
+    memcpy(&word, &value, sizeof(word));
+    return word;
+}
+static inline double xrt_channel_word_f64(int64_t word) {
+    double value;
+    memcpy(&value, &word, sizeof(value));
+    return value;
+}
+static inline int64_t xrt_channel_f32_word(float value) {
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    return (int64_t)bits;
+}
+static inline float xrt_channel_word_f32(int64_t word) {
+    uint32_t bits = (uint32_t)word;
+    float value;
+    memcpy(&value, &bits, sizeof(value));
+    return value;
+}
 /* Both members fill a register, so a result passes through calls unchanged. */
 typedef struct XrtChannelI64Result {
     uint64_t tag;
@@ -40,30 +67,19 @@ typedef struct XrtChannelI64Result {
  * execution context only after a failure. */
 #define XRT_CHANNEL_ANSWER_FAILED UINT64_C(255)
 
-/* An owned byte array is present only on Recv.Value. The wait token uses
- * the same spill and drop contract as the other blocking channel forms. */
-typedef struct XrtChannelArrayU8Result { uint32_t tag; XrtManagedHeader *value; } XrtChannelArrayU8Result;
-/* Each blocking begin and finish raises a failure; its _status form leaves
- * the failure in the execution's status for a caller with a failure edge. */
-XRAY_API XrtChannelArrayU8Result xrt_native_channel_array_u8_recv_begin_status(XrtScheduler *, XrtManagedHeader *,
+/* Each blocking begin and finish leaves a failure in the execution's status.
+ * The wait token uses the same spill and drop contract as the i64 forms. */
+typedef struct XrtChannelOwnerResult { uint32_t tag; XrtManagedHeader *value; } XrtChannelOwnerResult;
+XRAY_API XrtChannelOwnerResult xrt_native_channel_owner_send_begin_status(XrtScheduler *, XrtManagedHeader *,
+    XrtManagedHeader *owned, XrtChannelI64Wait *empty, uint32_t source);
+XRAY_API XrtChannelOwnerResult xrt_native_channel_owner_recv_begin_status(XrtScheduler *, XrtManagedHeader *,
     XrtChannelI64Wait *empty, uint32_t source);
-XRAY_API XrtChannelArrayU8Result xrt_native_channel_array_u8_finish_status(XrtChannelI64Wait *, uint32_t source);
-
-/* A successful string receive transfers one managed owner to the caller.
- * Pending string waits use the same registration and cancellation token. */
-typedef struct XrtChannelStringResult { uint32_t tag; XrtManagedHeader *value; } XrtChannelStringResult;
-XRAY_API XrtChannelStringResult xrt_native_channel_string_send_begin_status(XrtScheduler *, XrtManagedHeader *,
-    XrtManagedHeader *, XrtChannelI64Wait *empty, uint32_t source);
-XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_begin_status(XrtScheduler *, XrtManagedHeader *,
-    XrtChannelI64Wait *empty, uint32_t source);
-XRAY_API XrtChannelStringResult xrt_native_channel_string_finish_status(XrtChannelI64Wait *, uint32_t source);
-/* Status forms of the timed String operations: a failure stays in the
- * execution's status for the caller to leave with. */
-XRAY_API XrtChannelStringResult xrt_native_channel_string_send_timeout_begin_status(XrtManagedHeader *,
-    XrtManagedHeader *, int64_t ms, XrtChannelI64Wait *, uint32_t source);
-XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_timeout_begin_status(XrtManagedHeader *, int64_t ms,
+XRAY_API XrtChannelOwnerResult xrt_native_channel_owner_finish_status(XrtChannelI64Wait *, uint32_t source);
+XRAY_API XrtChannelOwnerResult xrt_native_channel_owner_send_timeout_begin_status(XrtManagedHeader *,
+    XrtManagedHeader *owned, int64_t ms, XrtChannelI64Wait *, uint32_t source);
+XRAY_API XrtChannelOwnerResult xrt_native_channel_owner_recv_timeout_begin_status(XrtManagedHeader *, int64_t ms,
     XrtChannelI64Wait *, uint32_t source);
-XRAY_API XrtChannelStringResult xrt_native_channel_string_timed_finish_status(XrtChannelI64Wait *, uint32_t source);
+XRAY_API XrtChannelOwnerResult xrt_native_channel_owner_timed_finish_status(XrtChannelI64Wait *, uint32_t source);
 /* A begin is a cancellation checkpoint: a pending cancellation of the running
  * task is delivered before the operation is attempted. The scheduler is the
  * one xrt_native_task_scheduler returns. A zero-initialized

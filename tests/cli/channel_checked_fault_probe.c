@@ -59,7 +59,7 @@ static void observe_construct(int64_t capacity, XrtValueKind element, XrtManaged
     XrtBillingOwner *billing = active_billing();
     XrtBillingStats before = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 1);
-    XrtManagedStatus status = xrt_native_values_channel_new(xrt_value_root_active(), element, capacity,
+    XrtManagedStatus status = xrt_native_values_channel_new(xrt_value_root_active(), element, NULL, capacity,
         origin, sender_out, receiver_out);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     XrtBillingStats after = xrt_billing_owner_stats(billing);

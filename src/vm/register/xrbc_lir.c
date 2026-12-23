@@ -590,7 +590,7 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
     for (uint32_t value = 1; value <= v->value_count; ++value) {
         XrLirType type;
         if (xr_lir_value_type(input, (XrLirValue) {input, f.id, value}, &type) != XR_LIR_OK ||
-            (!rbc_lir_scalar(type) && !xr_lir_channel_endpoint(type) && !xr_lir_failure_snapshot(type) && !xr_lir_atomic_handle(type) && !xr_lir_iterator_handle(type) && !xr_lir_task_handle(type) && type != XR_LIR_TASK_GROUP && type != XR_LIR_I64_CELL && type != XR_LIR_I64_REF && type != XR_LIR_STRING && type != XR_LIR_STRING_CELL &&
+            (!rbc_lir_scalar(type) && !xr_lir_channel_endpoint(input, type) && !xr_lir_failure_snapshot(type) && !xr_lir_atomic_handle(type) && !xr_lir_iterator_handle(type) && !xr_lir_task_handle(type) && type != XR_LIR_TASK_GROUP && type != XR_LIR_I64_CELL && type != XR_LIR_I64_REF && type != XR_LIR_STRING && type != XR_LIR_STRING_CELL &&
              type != XR_LIR_STATE && type != XR_LIR_STATE_REF &&
              type != XR_LIR_VIEW_FRAME && type != XR_LIR_VIEW_CELL && type != XR_LIR_SLICE_I64 &&
              !xr_lir_map_value_type(input,type) && !xr_lir_map_local_cell(input, type) && type != XR_LIR_MAP_STRING_I64_REF &&
@@ -606,7 +606,7 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
         if (type == XR_LIR_STATE_REF) {
             XrLirStateReference shape = {0};
             if (xr_lir_state_reference_view(input, (XrLirValue){input, f.id, value}, &shape) != XR_LIR_OK ||
-                (!xr_lir_channel_endpoint(shape.payload) && !xr_lir_atomic_handle(shape.payload) && shape.payload != XR_LIR_STRING && shape.payload != XR_LIR_ARRAY &&
+                (!xr_lir_channel_endpoint(input, shape.payload) && !xr_lir_atomic_handle(shape.payload) && shape.payload != XR_LIR_STRING && shape.payload != XR_LIR_ARRAY &&
                  shape.payload != XR_LIR_MAP_STRING_I64 && shape.payload != XR_LIR_MAP_STRING_STRING &&
                  shape.payload != XR_LIR_SET_I64 &&
                  !rbc_lir_scalar(shape.payload) && shape.payload != XR_LIR_UNIT &&

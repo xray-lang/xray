@@ -716,7 +716,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_nested_set(XrtPlace binding
     const XrtRuntimeTypeSpec *layout = array_inline_type(ops, &shape);
     if (shape.kind == XRT_VALUE_CLASS) {
         const XrtValuePlan *expected = layout->code.context;
-        if (shape.class_storage || xrt_value_plan_has_local_channel(expected) ||
+        if (shape.class_storage ||
             !xrt_class_backing_assignable(item, expected)) return XRT_MANAGED_ARGUMENT;
     } else if (!array_inline_collection_row(&shape) || !array_inline_collection_row_valid(&shape, &item))
         return XRT_MANAGED_ARGUMENT;

@@ -657,19 +657,20 @@ static void local_byte_sender_array_state(void) {
     const size_t owner_offsets[] = {0, offsetof(Route, sender)};
     const XrtValueImageSlot route_fields[] = {
         {.type=1,.offset=offsetof(Route,token),.name_length=5},
-        {.type=2,.offset=offsetof(Route,sender),.name_offset=5,.name_length=6},
+        {.type=3,.offset=offsetof(Route,sender),.name_offset=5,.name_length=6},
     };
     const XrtValueImageType route_types[] = {
         {.kind=XRT_VALUE_I64,.size=sizeof(int64_t),.alignment=alignof(int64_t)},
-        {.kind=XRT_VALUE_SENDER_ARRAY_U8,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1},
+        {.kind=XRT_VALUE_ARRAY_U8,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1},
+        {.kind=XRT_VALUE_SENDER,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=2},
         {.kind=XRT_VALUE_RECORD,.size=sizeof(Route),.alignment=alignof(Route),
             .first_owned=1,.owned_count=1,.field_count=2},
-        {.kind=XRT_VALUE_ARRAY_INLINE,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=3},
+        {.kind=XRT_VALUE_ARRAY_INLINE,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=4},
     };
-    const XrtValueImage route_image = {.types=route_types,.type_count=4,.slots=route_fields,.slot_count=2,
+    const XrtValueImage route_image = {.types=route_types,.type_count=5,.slots=route_fields,.slot_count=2,
         .owned_offsets=owner_offsets,.owned_count=2,.names="tokensender",.name_bytes=11};
     const XrtModuleSpec module = {0};
-    const XrtModuleSlotSpec slot = {0,4,XRT_MODULE_SLOT_MUTABLE,0,sizeof(void *),alignof(void *)};
+    const XrtModuleSlotSpec slot = {0,5,XRT_MODULE_SLOT_MUTABLE,0,sizeof(void *),alignof(void *)};
     const XrtModuleLayoutSpec spec = {&route_image,&module,1,NULL,0,&slot,1,sizeof(void *),alignof(void *)};
     XrtModuleLayout *layout = NULL, *other_layout = NULL;
     OK(xrt_module_layout_new(billing, &spec, (XrtManagedLease){0}, &layout));
@@ -677,8 +678,8 @@ static void local_byte_sender_array_state(void) {
     XrtModuleState *state = NULL;
     OK(xrt_module_state_new(layout, billing, &state));
     XrtBoundInlineArray binding = {0}, other_binding = {0};
-    OK(xrt_module_state_inline_array(state, 4, &binding));
-    OK(xrt_module_layout_inline_array(other_layout, 4, &other_binding));
+    OK(xrt_module_state_inline_array(state, 5, &binding));
+    OK(xrt_module_layout_inline_array(other_layout, 5, &other_binding));
     CHECK(binding.element != other_binding.element);
     const XrtValuePlanSpec byte_spec = {.kind=XRT_VALUE_ARRAY_U8,.size=sizeof(void *),
         .alignment=alignof(void *),.owned_offsets=owner_offsets,.owned_count=1};

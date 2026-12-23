@@ -176,7 +176,6 @@ XR_FUNC void xrt_value_plan_drop(XrtValuePlan *);
 XR_FUNC bool xrt_value_plan_bind_native_entry(XrtValuePlan *, const void *);
 XR_FUNC bool xrt_value_plan_matches_native_entry(const XrtValuePlan *, const void *);
 XR_FUNC XrtManagedStatus xrt_value_plan_view(const XrtValuePlan *, XrtValuePlanSpec *);
-XR_FUNC bool xrt_value_plan_has_local_channel(const XrtValuePlan *);
 /* Ordinary record plans with fixed ownership may back an immutable row box. */
 XR_FUNC bool xrt_value_plan_fixed_record(const XrtValuePlan *, XrtValuePlanSpec *);
 
@@ -301,8 +300,7 @@ static inline bool xrt_value_plan_array_sum(const XrtValuePlanSpec *spec, bool a
     for (size_t f = 0; f < spec->field_count; ++f) {
         XrtValuePlanSpec child;
         if (xrt_value_plan_view(spec->fields[f].type, &child) != XRT_MANAGED_OK) return false;
-        bool class_leaf = array_row && child.kind == XRT_VALUE_CLASS && !child.class_storage &&
-            !xrt_value_plan_has_local_channel(spec->fields[f].type);
+        bool class_leaf = array_row && child.kind == XRT_VALUE_CLASS && !child.class_storage;
         if (!class_leaf && !xrt_value_array_sum_field(child.kind)) return false;
         dynamic |= class_leaf || child.kind == XRT_VALUE_STRING || xrt_value_kind_is_scalar_array(child.kind);
     }

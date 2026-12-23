@@ -263,7 +263,8 @@ static uint32_t c_owner_local_root(const LirC *c, uint32_t id) {
  * life is one stretch of its own block: only quiet operations run until its
  * release, and nothing else names it. No failure exit or suspension point
  * can then observe it, so it never needs a Frame slot to be found and
- * released by. */
+ * released by. The reference retained for the send right behind it is such
+ * an owner as well, since the send takes it before anything can fail. */
 static bool c_owner_locals(LirC *c) {
     xr_compile_resources_free(c->owner_local); c->owner_local = NULL;
     if (!c->homes || !c->homes->values) return true;
@@ -298,12 +299,19 @@ static bool c_owner_locals(LirC *c) {
         for (uint32_t i = 0; i < view.instruction_count; ++i) {
             XrLirInstructionView take;
             xr_lir_instruction_view(c->request->module, block, i, &take);
-            if (take.op != XR_LIR_SUM_TAKE) continue;
+            if (take.op != XR_LIR_SUM_TAKE && take.op != XR_LIR_STRING_RETAIN) continue;
             uint32_t r = take.result;
             const XrLirValueHome *home = &c->homes->values[r];
             if (home->owner_count != 1 || home->value_home || home->parameter || home->landing ||
                 home->borrow_source || home->literal_borrow || c_owner_local_root(c, r) != r ||
                 (c->homes->bindings && c->homes->bindings[r].kind != XR_LIR_HOME_BINDING_NONE)) continue;
+            if (take.op == XR_LIR_STRING_RETAIN) {
+                XrLirInstructionView send;
+                if (i + 1 == view.instruction_count) continue;
+                xr_lir_instruction_view(c->request->module, block, i + 1, &send);
+                owner[r] = xr_lir_channel_send(send.op) && send.operands[1] == r && seen[r] == 1;
+                continue;
+            }
             uint32_t named = 0;
             bool released = false;
             for (uint32_t j = i + 1; j < view.instruction_count && !released; ++j) {

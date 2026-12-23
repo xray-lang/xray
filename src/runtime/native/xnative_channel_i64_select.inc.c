@@ -160,8 +160,7 @@ static XrtChannelI64SelectResult channel_i64_select_begin(XrtExec *exec, const X
         bool send = kind == XRT_CHANNEL_ARM_SEND;
         bool text = arms[i].kind >= XRT_SELECT_STRING_RECEIVE;
         XRT_PROVEN(!send || !text || xrt_backing_string_matches(arms[i].text), "a String send arm carries a String");
-        const XrtValuePlan *plan = text ? xrt_channel_endpoint_string_plan(arms[i].endpoint,
-            send ? XRT_VALUE_SENDER_STRING : XRT_VALUE_RECEIVER_STRING) :
+        const XrtValuePlan *plan = text ? xrt_channel_endpoint_owner_plan(arms[i].endpoint, send) :
             xrt_channel_endpoint_i64_plan(arms[i].endpoint, send ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64);
         inputs[i] = (XrtChannelArm){.kind=kind, .endpoint=arms[i].endpoint, .element=plan,
             .message=send ? (text ? (const void *)&arms[i].text : (const void *)&arms[i].value) : NULL};

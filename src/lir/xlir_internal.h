@@ -84,7 +84,7 @@ static inline XrLirOp xr_lir_internal_failure_release(const XrLirModule *m, XrLi
     if (type == XR_LIR_STRING) return XR_LIR_STRING_DROP;
     if (type == XR_LIR_SET_I64) return XR_LIR_SET_DROP;
     if (xr_lir_map_element(type)) return XR_LIR_MAP_DROP;
-    if (xr_lir_channel_endpoint(type) || xr_lir_iterator_handle(type) || xr_lir_channel_pair(m, type) ||
+    if (xr_lir_channel_endpoint(m, type) || xr_lir_iterator_handle(type) || xr_lir_channel_pair(m, type) ||
         xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type))
         return XR_LIR_VALUE_DROP;
     /* A constructed value retires through its value image like any drop. */
@@ -143,7 +143,8 @@ static inline bool xr_lir_internal_consumes(const XrLirFunctionData *f, uint32_t
 }
 /* Whether a call hands over the owner of its operand A. A direct CALLEE names
  * its consumed formals. A function value of type CALLABLE is operand zero and
- * declares the owned positions in its signature. */
+ * declares the owned positions in its signature. A send, whose sender is
+ * operand zero, hands over a message that is a reference. */
 bool xr_lir_internal_callee_consumes(const XrLirModule *, XrLirOp, uint32_t callee, XrLirType callable, uint32_t a);
 static inline bool xr_lir_internal_call_consumes(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirInstructionView *v, uint32_t a) {
@@ -173,7 +174,6 @@ typedef struct XrLirTypeData {
     bool inline_display;
     bool error_sendable; /* Checked proved Sendable for every variant. */
     bool class_payload_only; /* A row with fields admitted only in class payloads. */
-    bool local_channel; /* An owned path reaches a channel with local-only endpoints. */
     bool callback_arm; /* At least one variant stores a persistent closure. */
     bool plain; /* A record, tuple, sum or optional without any reference in it. */
 } XrLirTypeData;
@@ -431,11 +431,6 @@ static inline const XrLirTypeData *xr_lir_internal_constructed_data(const XrLirM
         type - XR_LIR_TYPE_COUNT >= m->type_count) return NULL;
     return &m->types[type - XR_LIR_TYPE_COUNT];
 }
-static inline bool xr_lir_internal_local_channel_type(const XrLirModule *m, XrLirType type) {
-    const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
-    return data ? data->local_channel : xr_lir_channel_byte_array_endpoint(type);
-}
-XR_FUNC bool xr_lir_internal_state_byte_sender_array(const XrLirModule *, XrLirType element, bool mutable);
 XR_FUNC bool xr_lir_internal_type_valid(const XrLirModule *, XrLirType type, bool unit);
 XR_FUNC bool xr_lir_internal_types_valid(const XrLirModule *);
 static inline bool xr_lir_internal_optional_i64_field(const XrLirModule *m, XrLirType type) {

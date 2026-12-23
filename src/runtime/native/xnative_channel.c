@@ -42,6 +42,10 @@ typedef struct ChannelQueue {
     /* Where the channel was made, for diagnostics; zero when unknown. */
     uint32_t origin;
     XrtValueKind element_kind;
+    /* A row is one counted reference, which crosses as a word. */
+    bool owned;
+    /* A thaw is walking the buffered rows. */
+    bool thawing;
     /* A stream fed by pump tasks keeps their handles under a lease. A pump
      * that fails leaves a copy of its failure, under the lock and before it
      * releases the sender, so every receive that reads the end sees it.
@@ -152,17 +156,19 @@ static void channel_end_drop(XrtManagedHeader *header, void *unused) {
     }
 }
 
-/* Buffered values outlive the execution when an endpoint does. Elements are
- * Integers or Strings, so thawing never reaches another channel. */
+/* Buffered values outlive the execution when an endpoint does. A message can
+ * lead back to its own channel, whose rows the outer walk already covers. */
 static XrtManagedStatus channel_end_thaw(XrtManagedHeader *header, void *unused) {
     (void)unused;
     ChannelQueue *q = ((ChannelEndpoint *)header)->queue;
-    if (!q || !q->rows) return XRT_MANAGED_OK;
+    if (!q || !q->rows || q->thawing) return XRT_MANAGED_OK;
+    q->thawing = true;
     XrChannelBufferState buffered = q->ring;
     uint32_t slot;
     XrtManagedStatus status = XRT_MANAGED_OK;
     while (status == XRT_MANAGED_OK && xr_channel_buffer_pop(&buffered, &slot))
         status = xrt_value_thaw(q->element, channel_slot(q->rows, q->stride, slot));
+    q->thawing = false;
     return status;
 }
 
@@ -255,8 +261,11 @@ XR_FUNC XrtStatus xrt_channel_stream_end(XrtExec *exec, XrtManagedHeader *receiv
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
     if (!xrt_managed_synchronized_matches(owner, &channel_end_key)) return NULL;
     const ChannelEndpoint *end = (const ChannelEndpoint *)owner;
-    XrtValueKind element = xrt_value_channel_element(kind, end->sender);
-    return end->queue && end->queue->element_kind == element ? end->queue->element : NULL;
+    const ChannelQueue *q = end->queue;
+    if (!q || !(end->sender ? xrt_value_kind_is_sender(kind) : xrt_value_kind_is_receiver(kind))) return NULL;
+    XrtValueKind message = xrt_value_channel_message(kind);
+    bool builtin = q->element_kind == XRT_VALUE_I64 || q->element_kind == XRT_VALUE_STRING;
+    return (message == XRT_VALUE_KIND_COUNT ? !builtin : q->element_kind == message) ? q->element : NULL;
 }
 
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_i64_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
@@ -264,14 +273,12 @@ XR_FUNC const XrtValuePlan *xrt_channel_endpoint_i64_plan(const XrtManagedHeader
         xrt_channel_endpoint_plan(owner, kind) : NULL;
 }
 
-XR_FUNC bool xrt_channel_byte_sender_owned_by(const XrtManagedHeader *owner, const XrtBillingOwner *billing) {
-    return billing && xrt_channel_endpoint_plan(owner, XRT_VALUE_SENDER_ARRAY_U8) &&
-        ((const ChannelEndpoint *)owner)->queue->billing == billing;
-}
-
-XR_FUNC const XrtValuePlan *xrt_channel_endpoint_string_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
-    return kind == XRT_VALUE_SENDER_STRING || kind == XRT_VALUE_RECEIVER_STRING ?
-        xrt_channel_endpoint_plan(owner, kind) : NULL;
+/* The payload plan of an endpoint in the given direction whose messages are
+ * counted references. */
+XR_FUNC const XrtValuePlan *xrt_channel_endpoint_owner_plan(const XrtManagedHeader *owner, bool sending) {
+    if (!xrt_managed_synchronized_matches(owner, &channel_end_key)) return NULL;
+    const ChannelEndpoint *end = (const ChannelEndpoint *)owner;
+    return end->queue && end->queue->owned && end->sender == sending ? end->queue->element : NULL;
 }
 
 XR_FUNC bool xrt_channel_endpoint_matches(const XrtManagedHeader *owner, XrtValueKind kind) {
@@ -344,7 +351,8 @@ XR_FUNC XrtManagedStatus xrt_channel_new(const XrtChannelTypes *types, XrtValueP
     ChannelQueue *q = memory;
     *q = (ChannelQueue){.billing = types->billing, .element = element, .rows = rows,
         .stride = stride, .alignment = shape.alignment, .bytes = bytes, .capacity = (uint32_t)capacity, .ring = {.capacity = (uint32_t)capacity},
-        .origin = origin, .element_kind = shape.kind};
+        .origin = origin, .element_kind = shape.kind,
+        .owned = stride == sizeof(XrtManagedHeader *) && shape.owned_count == 1 && !shape.dynamic_owners};
     atomic_init(&q->ends, 2);
     xr_lock_init(&q->locked);
     ChannelEndpoint *tx = (ChannelEndpoint *)pair.sender;
@@ -397,35 +405,30 @@ static XrtManagedStatus queue_copy(const ChannelQueue *q, const void *source, vo
     memcpy(empty, source, sizeof(int64_t));
     return XRT_MANAGED_OK;
 }
-/* An i64 or a String reference is one word, moved into an empty home. */
 /* A move hands over an owner the queue already holds into an empty home:
- * it cannot fail. */
+ * it cannot fail. An i64 or a counted reference is one word. */
 static void queue_move(const ChannelQueue *q, void *source, void *empty) {
-    if (q->element_kind != XRT_VALUE_I64 && q->element_kind != XRT_VALUE_STRING) {
+    if (q->element_kind != XRT_VALUE_I64 && !q->owned) {
         XrtManagedStatus moved = xrt_value_move_empty(q->element, source, empty);
         XRT_PROVEN(moved == XRT_MANAGED_OK, "a queued value moves into an empty home");
         (void)moved;
         return;
     }
-    if (q->element_kind == XRT_VALUE_STRING) {
+    if (q->owned) {
         XrtManagedHeader *home;
         memcpy(&home, empty, sizeof(home));
-        XRT_PROVEN(!home, "a received String moves into an empty home");
+        XRT_PROVEN(!home, "a received reference moves into an empty home");
         (void)home;
     }
     memcpy(empty, source, sizeof(int64_t));
     memset(source, 0, sizeof(int64_t));
 }
-static XrtManagedStatus copy_send(const ChannelQueue *q, const void *value, void *empty,
-    XrtManagedPublication *publication, bool admitted_string) {
-    if (admitted_string) {
-        XrtManagedHeader *string, *previous;
-        memcpy(&string, value, sizeof(string));
-        memcpy(&previous, empty, sizeof(previous));
-        XRT_PROVEN(!previous, "a sent String is copied into an empty slot");
-        (void)previous;
-        if (!xr_signed_rc_retain_published_leaf(&string->references)) return XRT_MANAGED_REFCOUNT;
-        memcpy(empty, &string, sizeof(string));
+/* A moved send hands over the word it names; any other copies its value. */
+static XrtManagedStatus send_value(const ChannelQueue *q, const void *value, void *empty,
+    XrtManagedPublication *publication, bool moved) {
+    if (moved) {
+        XRT_PROVEN(q->owned, "only a counted reference moves into its slot");
+        memcpy(empty, value, sizeof(int64_t));
         return XRT_MANAGED_OK;
     }
     XrtManagedStatus status = queue_copy(q, value, empty);
@@ -436,13 +439,13 @@ static XrtManagedStatus copy_send(const ChannelQueue *q, const void *value, void
 }
 
 static XrtManagedStatus channel_send_locked(ChannelQueue *q, const void *value, XrtChannelResult *result,
-    XrtChannelWait **notify, XrtChannelSelection *exclude, XrtManagedPublication *publication, bool admitted_string) {
+    XrtChannelWait **notify, XrtChannelSelection *exclude, XrtManagedPublication *publication, bool moved) {
     XrtChannelWait *peer;
     if (q->sender_closed) *result = XRT_CHANNEL_CLOSED;
     else if (q->receiver_closed) *result = XRT_CHANNEL_NO_RECEIVERS;
     else if ((peer = channel_peer(&q->receivers, exclude, true))) {
         if (q->stride) {
-            XrtManagedStatus status = copy_send(q, value, peer->value, publication, admitted_string);
+            XrtManagedStatus status = send_value(q, value, peer->value, publication, moved);
             if (status != XRT_MANAGED_OK) {
                 if (peer->offer) {
                     offer_reject(peer);
@@ -461,8 +464,8 @@ static XrtManagedStatus channel_send_locked(ChannelQueue *q, const void *value, 
         uint32_t slot;
         XR_CHECK(xr_channel_buffer_push(&next, &slot), "a ready send reserves a FIFO slot");
         if (q->stride) {
-            XrtManagedStatus status = copy_send(q, value, channel_slot(q->rows, q->stride, slot),
-                publication, admitted_string);
+            XrtManagedStatus status = send_value(q, value, channel_slot(q->rows, q->stride, slot),
+                publication, moved);
             if (status != XRT_MANAGED_OK) return status;
         }
         q->ring = next;
@@ -501,7 +504,7 @@ static XrtManagedStatus channel_recv_locked(ChannelQueue *q, void *empty, XrtCha
     return XRT_MANAGED_OK;
 }
 
-/* The common one-word cases, an i64 or a String reference the caller owns,
+/* The common one-word cases, an i64 or a counted reference the caller owns,
  * decided exactly as the general operations decide them, on an open queue
  * without watchers: a plain peer (not a select offer) first in line gives or
  * takes the word, a free row takes it, a filled row gives it while no sender
@@ -554,36 +557,34 @@ static XR_AINLINE ChannelWordStep channel_word_fast_locked(ChannelQueue *q, bool
     *completed = peer;
     return CHANNEL_WORD_DONE;
 }
-/* A blocking one-word send or receive under the lock, by the general
- * operations when the common cases do not apply. Those copy a sent String
- * reference, so consumed tells whether the caller's own was moved. */
+/* A one-word send or receive under the lock, by the general operations when
+ * the common cases do not apply. A send that reports Sent has taken over the
+ * caller's word; any other outcome leaves it. */
 static XrtManagedStatus channel_word_locked(ChannelQueue *q, bool sending, int64_t *value,
-    XrtChannelResult *result, XrtChannelWait **notify, bool *consumed) {
+    XrtChannelResult *result, XrtChannelWait **notify) {
     XrtChannelWait *peer = NULL;
-    *consumed = false;
     switch (channel_word_fast_locked(q, sending, false, value, &peer)) {
     case CHANNEL_WORD_DONE:
         if (peer) {
             peer->next = *notify;
             *notify = peer;
         }
-        *consumed = sending;
         *result = sending ? XRT_CHANNEL_SENT : XRT_CHANNEL_VALUE;
         return XRT_MANAGED_OK;
     case CHANNEL_WORD_BLOCKED:
         *result = sending ? XRT_CHANNEL_FULL : XRT_CHANNEL_EMPTY;
         return XRT_MANAGED_OK;
     default:
-        return sending ? channel_send_locked(q, value, result, notify, NULL, NULL,
-            q->element_kind == XRT_VALUE_STRING) : channel_recv_locked(q, value, result, notify, NULL);
+        return sending ? channel_send_locked(q, value, result, notify, NULL, NULL, q->owned) :
+            channel_recv_locked(q, value, result, notify, NULL);
     }
 }
 
 static XrtManagedStatus try_send_admitted(ChannelQueue *q, const void *value, XrtChannelResult *result,
-    XrtManagedPublication *publication, bool admitted_string) {
+    XrtManagedPublication *publication, bool moved) {
     XrtChannelWait *notify = NULL;
     channel_lock(q);
-    XrtManagedStatus status = channel_send_locked(q, value, result, &notify, NULL, publication, admitted_string);
+    XrtManagedStatus status = channel_send_locked(q, value, result, &notify, NULL, publication, moved);
     channel_unlock(q);
     if (publication) xrt_managed_publication_discard(publication);
     wait_notify(notify);
@@ -628,12 +629,24 @@ XR_FUNC XrtManagedStatus xrt_channel_try_send(XrtManagedHeader *sender, const Xr
         try_send_admitted(q, value, result, NULL, false) : try_send_graph(q, value, result);
 }
 
-XR_FUNC XrtManagedStatus xrt_channel_try_send_string(XrtManagedHeader *sender, XrtManagedHeader *string,
+/* A reference about to cross to another task takes a shared count, and so
+ * does everything it owns. */
+static XrtManagedStatus channel_owner_publish(const ChannelQueue *q, XrtManagedHeader *owner) {
+    /* A message that has been shared before is the common one. */
+    if (XR_LIKELY(xr_signed_rc_read(&owner->references) < 0)) return XRT_MANAGED_OK;
+    return xrt_managed_publish(q->billing, owner);
+}
+XR_FUNC XrtManagedStatus xrt_channel_try_send_owner(XrtManagedHeader *sender, XrtManagedHeader **owned,
     XrtChannelResult *result) {
     ChannelEndpoint *end = channel_endpoint(sender);
-    XRT_PROVEN(end && end->sender && end->queue->element_kind == XRT_VALUE_STRING && string && result,
-        "a String send names a String sender and its value");
-    return try_send_admitted(end->queue, &string, result, NULL, true);
+    XRT_PROVEN(end && end->sender && end->queue->owned && owned && *owned && result,
+        "a reference is sent through an endpoint whose messages are references");
+    int64_t word = 0;
+    memcpy(&word, owned, sizeof(*owned));
+    XrtManagedStatus status = channel_owner_publish(end->queue, *owned);
+    if (status == XRT_MANAGED_OK) status = try_send_admitted(end->queue, &word, result, NULL, true);
+    if (status == XRT_MANAGED_OK && *result == XRT_CHANNEL_SENT) *owned = NULL;
+    return status;
 }
 
 XR_FUNC XrtManagedStatus xrt_channel_try_recv(XrtManagedHeader *receiver, const XrtValuePlan *element,

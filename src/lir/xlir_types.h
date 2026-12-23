@@ -35,7 +35,11 @@ typedef enum XrLirTypeKind {
     XR_LIR_TYPE_ARRAY_ELEMENT,
     XR_LIR_TYPE_RECORD_MAP,
     XR_LIR_TYPE_LOCAL_MAP_BINDING,
-    XR_LIR_TYPE_CLASS_REF
+    XR_LIR_TYPE_CLASS_REF,
+    /* The two ends of a channel. The element is the message. Channels of
+     * integers and of Strings keep their builtin numbers instead. */
+    XR_LIR_TYPE_SENDER,
+    XR_LIR_TYPE_RECEIVER
 } XrLirTypeKind;
 
 typedef struct XrLirTypeView {
@@ -276,6 +280,37 @@ static inline bool xr_lir_task_continuation_result(XrLirType type, XrLirType arr
         (type == XR_LIR_ARRAY && array_element == XR_LIR_I64);
 }
 
+/* A message is one scalar, or one counted reference that a task may hold as
+ * an argument. An Array message keeps its element. */
+XR_FUNC XrLirStatus xr_lir_channel_type(XrLirModule *, bool sending, XrLirType message, XrLirType array_element,
+    XrLirType *output);
+/* The message that an end with this direction transports, or no type. */
+static inline XrLirType xr_lir_channel_element(const XrLirModule *module, XrLirType type, bool sending) {
+    if (type < XR_LIR_TYPE_COUNT) {
+        if (type == (sending ? XR_LIR_SENDER_I64 : XR_LIR_RECEIVER_I64)) return XR_LIR_I64;
+        return type == (sending ? XR_LIR_SENDER_STRING : XR_LIR_RECEIVER_STRING) ? XR_LIR_STRING : XR_LIR_TYPE_INVALID;
+    }
+    XrLirTypeView shape;
+    return xr_lir_type_view(module, type, &shape) == XR_LIR_OK &&
+        shape.kind == (sending ? XR_LIR_TYPE_SENDER : XR_LIR_TYPE_RECEIVER) ? shape.element : XR_LIR_TYPE_INVALID;
+}
+XR_FUNC XrLirType xr_lir_channel_array_element(const XrLirModule *, XrLirType endpoint);
+static inline bool xr_lir_channel_endpoint(const XrLirModule *module, XrLirType type) {
+    return xr_lir_channel_element(module, type, true) || xr_lir_channel_element(module, type, false);
+}
+/* Whether the messages of a channel are scalar words. */
+static inline bool xr_lir_channel_scalar(XrLirType message) {
+    return (message >= XR_LIR_I1 && message <= XR_LIR_F64) || message == XR_LIR_RUNE;
+}
+/* Whether the messages of ENDPOINT are counted references. */
+static inline bool xr_lir_channel_owner_message(const XrLirModule *module, XrLirType endpoint, bool sending) {
+    XrLirType message = xr_lir_channel_element(module, endpoint, sending);
+    return message && !xr_lir_channel_scalar(message);
+}
+static inline bool xr_lir_channel_send(XrLirOp op) {
+    return op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_TRY_SEND || op == XR_LIR_CHANNEL_SEND_TIMEOUT;
+}
+
 typedef enum XrLirChannelArm {
     XR_LIR_SELECT_INVALID, XR_LIR_SELECT_RECEIVE, XR_LIR_SELECT_SEND, XR_LIR_SELECT_CLOSED,
     XR_LIR_SELECT_STRING_RECEIVE, XR_LIR_SELECT_STRING_SEND, XR_LIR_SELECT_STRING_CLOSED
@@ -300,9 +335,12 @@ static inline XrLirChannelArm xr_lir_channel_select_arm(const XrLirModule *modul
     return XR_LIR_SELECT_INVALID;
 }
 
-static inline XrLirType xr_lir_channel_element_for_pair(XrLirType sender, XrLirType receiver) {
-    XrLirType element = xr_lir_channel_element(sender, true);
-    return element == xr_lir_channel_element(receiver, false) ? element : XR_LIR_TYPE_INVALID;
+static inline XrLirType xr_lir_channel_element_for_pair(const XrLirModule *module, XrLirType sender,
+    XrLirType receiver) {
+    XrLirType element = xr_lir_channel_element(module, sender, true);
+    return element == xr_lir_channel_element(module, receiver, false) &&
+        xr_lir_channel_array_element(module, sender) == xr_lir_channel_array_element(module, receiver) ?
+        element : XR_LIR_TYPE_INVALID;
 }
 static inline XrLirType xr_lir_channel_pair_element(const XrLirModule *module, XrLirType type) {
     const XrLirRecordField *fields = NULL;
@@ -311,14 +349,10 @@ static inline XrLirType xr_lir_channel_pair_element(const XrLirModule *module, X
     if (type < XR_LIR_TYPE_COUNT || xr_lir_type_view(module, type, &shape) != XR_LIR_OK ||
         shape.kind != XR_LIR_TYPE_TUPLE || xr_lir_aggregate_fields(module, type, &fields, &count) != XR_LIR_OK ||
         count != 2) return XR_LIR_TYPE_INVALID;
-    return xr_lir_channel_element_for_pair(fields[0].type, fields[1].type);
+    return xr_lir_channel_element_for_pair(module, fields[0].type, fields[1].type);
 }
 static inline bool xr_lir_channel_pair(const XrLirModule *module, XrLirType type) {
     return xr_lir_channel_pair_element(module, type) != XR_LIR_TYPE_INVALID;
-}
-static inline bool xr_lir_state_channel_pair(const XrLirModule *module, XrLirType type) {
-    XrLirType element = xr_lir_channel_pair_element(module, type);
-    return element == XR_LIR_I64 || element == XR_LIR_STRING;
 }
 XR_FUNC XrLirStatus xr_lir_type_layout(const XrLirModule *, XrLirType, XrLirTypeLayout *);
 XR_FUNC XrLirStatus xr_lir_type_scalar(const XrLirModule *, XrLirType, uint32_t ordinal,

@@ -1,0 +1,30 @@
+fn take(receiver: Receiver<Array<u8>>) -> Recv<Array<u8>> {
+    return receiver.recv()
+}
+
+fn deliver(sender: Sender<Array<u8>>, payload: Array<u8>) {
+    sender.send(payload)
+}
+
+fn show(message: Recv<Array<u8>>) {
+    match (message) {
+        Recv.Value { value } => print("${len(value)} ${value[1] as i64}"),
+        Recv.Closed          => print("closed"),
+        _                    => assert(false),
+    }
+}
+
+fn verify() {
+    const (sender, receiver) = Channel<Array<u8>>(1)
+    const payload: Array<u8> = [17, 255]
+    sender.send(payload)
+    show(take(receiver))
+    // The root waits here, and the result leaves the call that resumed.
+    const delivery = go deliver(sender, payload)
+    show(take(receiver))
+    await delivery
+    sender.close()
+    show(take(receiver))
+}
+
+verify()

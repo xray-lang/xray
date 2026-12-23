@@ -1163,9 +1163,9 @@
     "stderr": "[Uncaught Panic] E0430: array index out of range: 2 (length 1)\n"
   },
   "warm_main": {
-    "exit": 1,
-    "stdout": "0\n",
-    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+    "exit": 0,
+    "stdout": "0\n0\n",
+    "stderr": ""
   },
   "state_string": {
     "exit": 0,

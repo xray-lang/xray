@@ -292,7 +292,7 @@ XR_FUNC XrtManagedStatus xrt_channel_select_outcome(XrtChannelSelection *s,
         "a selected receive arm delivered its value");
     if (arm->endpoint->queue->element_kind == XRT_VALUE_I64)
         return xrt_channel_select_take(s, arm->endpoint->queue->element, &received->value);
-    const XrtValuePlan *plan = xrt_channel_endpoint_string_plan(&arm->endpoint->header, XRT_VALUE_RECEIVER_STRING);
+    const XrtValuePlan *plan = xrt_channel_endpoint_owner_plan(&arm->endpoint->header, false);
     return xrt_channel_select_take(s, plan, &received->text);
 }
 
@@ -659,11 +659,6 @@ XR_FUNC XrtTaskWait xrt_channel_park_wait(XrtParkRevoke revoke, const void *cont
         const ChannelHeld *h = context;
         if (h->wait.endpoint) *origin = h->wait.endpoint->queue->origin;
         return h->wait.sending ? XRT_WAIT_SEND : XRT_WAIT_RECEIVE;
-    }
-    if (revoke == parked_receive_revoke) {
-        const XrtChannelWait *wait = context;
-        *origin = wait->endpoint->queue->origin;
-        return XRT_WAIT_RECEIVE;
     }
     return revoke == select_revoke || revoke == select_decided_revoke ? XRT_WAIT_SELECT : XRT_WAIT_PARKED;
 }

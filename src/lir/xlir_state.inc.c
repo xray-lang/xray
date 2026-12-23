@@ -25,28 +25,7 @@ XR_FUNC bool xr_lir_state_owned_sum(const XrLirModule *m, XrLirType type) {
     return true;
 }
 
-XR_FUNC bool xr_lir_internal_state_byte_sender_array(const XrLirModule *m, XrLirType element, bool mutable) {
-    XrLirRecordIdentity identity;
-    const XrLirRecordField *fields = NULL;
-    uint32_t count = 0;
-    if (!mutable || xr_lir_record_identity(m, element, &identity) != XR_LIR_OK || !identity.name_length ||
-        xr_lir_aggregate_fields(m, element, &fields, &count) != XR_LIR_OK) return false;
-    bool sender = false;
-    for (uint32_t i = 0; i < count; ++i) {
-        switch (fields[i].type) {
-        case XR_LIR_SENDER_ARRAY_U8:
-            if (sender) return false;
-            sender = true;
-            break;
-        case XR_LIR_I64: case XR_LIR_STRING: break;
-        default: return false;
-        }
-    }
-    return sender;
-}
-
 XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *m, XrLirType type, uint32_t *size, uint32_t *alignment) {
-    if (xr_lir_internal_local_channel_type(m, type)) return false;
     switch (type) {
     case XR_LIR_UNIT: *size = 0; *alignment = 1; return true;
     case XR_LIR_I1: case XR_LIR_I8: case XR_LIR_U8: *size = 1; *alignment = 1; return true;
@@ -66,7 +45,8 @@ XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *m, XrLirType type,
             payload = optional.element;
             if (xr_lir_record_map_element(m, payload)) return false;
         }
-        if (xr_lir_inline_aggregate_type(m, type) || xr_lir_class_payload(m, type, NULL) || xr_lir_json_map_element(m,type)) {
+        if (xr_lir_inline_aggregate_type(m, type) || xr_lir_class_payload(m, type, NULL) ||
+            xr_lir_json_map_element(m,type) || xr_lir_channel_endpoint(m, type)) {
             *size = sizeof(void *); *alignment = _Alignof(void *); return true;
         }
         XrLirTypeView view;
@@ -131,8 +111,6 @@ static bool lir_state_layout_shape(const XrLirModule *m, const XrLirStateLayout 
         if (slot->module >= layout->module_count ||
             (slot->payload == XR_LIR_ARRAY ? !xr_lir_internal_array_element(m, slot->array_element) :
                 slot->array_element != XR_LIR_TYPE_INVALID) ||
-            (xr_lir_internal_local_channel_type(m, slot->array_element) &&
-                !xr_lir_internal_state_byte_sender_array(m, slot->array_element, slot->mutable)) ||
             !xr_lir_internal_state_payload(m, slot->payload, &size, &alignment) ||
             slot->size != size || slot->alignment != alignment ||
             alignment > layout->payload_alignment || slot->offset % alignment ||
@@ -190,8 +168,6 @@ XR_FUNC XrLirStatus xr_lir_set_state_reference(XrLirModule *m, XrLirValue value,
     if (!f || !value.id || value.id > f->value_count || !shape ||
         (shape->payload == XR_LIR_ARRAY ? !xr_lir_internal_array_element(m, shape->array_element) :
             shape->array_element != XR_LIR_TYPE_INVALID) ||
-        (xr_lir_internal_local_channel_type(m, shape->array_element) &&
-            !xr_lir_internal_state_byte_sender_array(m, shape->array_element, shape->mutable)) ||
         !xr_lir_internal_state_payload(m, shape->payload, &size, &alignment))
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     XrLirValueData *v = &f->values[value.id - 1];

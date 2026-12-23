@@ -18,13 +18,13 @@ typedef struct ChannelHeldTimer {
     uint64_t generation;
     _Atomic(bool) done;
 } ChannelHeldTimer;
-/* A held waiter is the blocking one-word operation, an i64 or a String
+/* A held waiter is the blocking one-word operation, an i64 or a counted
  * reference, of one parked task or root. Each parker makes its own with its
  * first blocking operation and keeps it, so it is charged once and never per
  * operation: a parker has at most one such operation in flight. While in use
  * it owns its endpoint, since the blocking operation may be the program's
  * last use of that end, which must stay open until the operation completes.
- * A word it owns, a String not yet sent or one received and not yet taken,
+ * A word it owns, a reference not yet sent or one received and not yet taken,
  * goes with the operation. Completion unparks the owner outside the lock, and
  * the owner does not resume before that wakeup. */
 typedef struct ChannelHeld {
@@ -70,10 +70,10 @@ XR_FUNC void xrt_channel_held_free(XrtScheduler *s, void *held) {
     xrt_managed_metadata_free(s->billing, h, sizeof(*h));
 }
 static void held_drop_word(ChannelHeld *h) {
-    XrtManagedHeader *string = NULL;
-    memcpy(&string, &h->scalar, sizeof(string));
+    XrtManagedHeader *owner = NULL;
+    memcpy(&owner, &h->scalar, sizeof(owner));
     h->scalar = 0;
-    xrt_managed_drop(string);
+    xrt_managed_drop(owner);
 }
 /* Before a timed waiter is used again: its deadline is unlinked, or the
  * notification that took it is done with the waiter. */
@@ -86,7 +86,7 @@ static XR_NOINLINE void held_timer_stop(ChannelHeld *h) {
 static XR_AINLINE void held_recycle(XrtChannelWait *w) {
     if (XR_UNLIKELY(w->timed)) held_timer_stop((ChannelHeld *)w);
     ChannelEndpoint *end = w->endpoint;
-    if (XR_UNLIKELY(w->owns_value) && end->queue->element_kind == XRT_VALUE_STRING) held_drop_word((ChannelHeld *)w);
+    if (XR_UNLIKELY(w->owns_value) && end->queue->owned) held_drop_word((ChannelHeld *)w);
     w->owns_value = false;
     w->endpoint = NULL;
     xrt_managed_release(&end->header);
@@ -136,41 +136,14 @@ static XrtManagedStatus endpoint_share(ChannelEndpoint *end) {
     return xrt_managed_publish(end->queue->billing, &end->header);
 }
 
-/* The generic waiter owns its result and wake context. Its notification
- * reference survives a wake that immediately resumes the receiving task. */
-typedef struct ChannelParkedReceive {
-    XrtChannelWait wait;
-    XrtScheduler *scheduler;
-    XrtTaskPark park;
-} ChannelParkedReceive;
-_Static_assert(alignof(ChannelParkedReceive) == alignof(XrtChannelWait), "parked receive uses waiter alignment");
-
-static void parked_receive_ready(void *context) {
-    const ChannelParkedReceive *receive = context;
-    xrt_sched_unpark(receive->scheduler, receive->park);
-}
-
-static void parked_once_unpin(void *context) {
-    ChannelParkedReceive *receive = context;
-    xrt_sched_unpin(receive->scheduler, receive->park.task);
-}
-
-static bool parked_receive_revoke(void *context) {
-    return xrt_channel_wait_cancel(context);
-}
-
 static XrtManagedStatus wait_new(ChannelEndpoint *end, const XrtValuePlan *plan, const void *message,
-    XrtChannelWake wake, XrtScheduler *scheduler, XrtChannelWait **empty) {
+    XrtChannelWake wake, XrtChannelWait **empty) {
     XRT_PROVEN(end && empty && !*empty && plan == end->queue->element &&
         (message || !end->sender || !end->queue->stride) &&
         (wake.lease.retain != NULL) == (wake.lease.drop != NULL),
         "a channel wait names its endpoint's element plan, its message and a complete lease");
     ChannelQueue *q = end->queue;
-    XR_DCHECK(!scheduler || (!end->sender && q->stride &&
-        (q->element_kind == XRT_VALUE_ARRAY_U8 || q->element_kind == XRT_VALUE_I64)),
-        "the owned scheduled wait receives a byte array or Once token");
-    size_t offset = 0, bytes = scheduler ? sizeof(ChannelParkedReceive) : sizeof(XrtChannelWait);
-    size_t alignment = alignof(XrtChannelWait);
+    size_t offset = 0, bytes = sizeof(XrtChannelWait), alignment = alignof(XrtChannelWait);
     if (q->stride) {
         alignment = wait_alignment(q);
         /* Channel element alignment is a validated power of two. */
@@ -187,9 +160,7 @@ static XrtManagedStatus wait_new(ChannelEndpoint *end, const XrtValuePlan *plan,
         xrt_managed_metadata_free_aligned(q->billing, block, bytes, alignment);
         return XRT_MANAGED_REFCOUNT;
     }
-    ChannelParkedReceive *receive = scheduler ? block : NULL;
-    if (receive) *receive = (ChannelParkedReceive){.scheduler=scheduler};
-    XrtChannelWait *w = receive ? &receive->wait : block;
+    XrtChannelWait *w = block;
     *w = (XrtChannelWait){.endpoint=end, .value=offset ? (uint8_t *)block + offset : NULL};
     atomic_init(&w->refs, 1);
     if (wake.lease.retain && !wake.lease.retain(wake.lease.context)) {
@@ -209,29 +180,12 @@ static XrtManagedStatus wait_new(ChannelEndpoint *end, const XrtValuePlan *plan,
     if (status != XRT_MANAGED_OK) { wait_release(w); return status; }
 
     XrtChannelWait *notify = NULL;
-    bool root = scheduler && !xrt_task_current(scheduler);
-    if (root) xrt_sched_lock(scheduler);
     channel_lock(q);
     XrtChannelResult first = XRT_CHANNEL_EMPTY;
     status = end->sender ? channel_send_locked(q, w->value, &first, &notify, NULL, NULL, false) :
         channel_recv_locked(q, w->value, &first, &notify, NULL);
     w->result = (uint8_t)first;
     bool blocked = status == XRT_MANAGED_OK && (first == XRT_CHANNEL_FULL || first == XRT_CHANNEL_EMPTY);
-    /* Arm while the queue still proves the receive is empty, before another
-     * task can see the waiter. A failed arm leaves the queue untouched. */
-    XrtTask *pinned = NULL;
-    if (receive && blocked) {
-        XrtTask *actor = q->element_kind == XRT_VALUE_I64 ? xrt_task_current(scheduler) : NULL;
-        if (actor) {
-            status = xrt_sched_pin(actor);
-            if (status == XRT_MANAGED_OK) pinned = actor;
-        }
-        if (status == XRT_MANAGED_OK)
-            status = xrt_sched_park_arm(scheduler, parked_receive_revoke, w, &receive->park);
-        if (status == XRT_MANAGED_OK)
-            w->wake = (ChannelWaitWake){.ready=parked_receive_ready, .context=receive,
-                .drop=pinned ? parked_once_unpin : NULL};
-    }
     if (status == XRT_MANAGED_OK) {
         atomic_fetch_add_explicit(&w->refs, 1, memory_order_relaxed);
         if (blocked) {
@@ -248,12 +202,8 @@ static XrtManagedStatus wait_new(ChannelEndpoint *end, const XrtValuePlan *plan,
         *empty = w;
     }
     channel_unlock(q);
-    if (root) xrt_sched_unlock(scheduler);
     wait_notify(notify);
-    if (status != XRT_MANAGED_OK) {
-        if (pinned) xrt_sched_unpin(scheduler, pinned);
-        wait_release(w);
-    }
+    if (status != XRT_MANAGED_OK) wait_release(w);
     return status;
 }
 
@@ -356,13 +306,13 @@ XR_FUNC XrtManagedStatus xrt_channel_wait_send(XrtManagedHeader *sender, const X
     const void *message, XrtChannelWake wake, XrtChannelWait **empty) {
     ChannelEndpoint *end = channel_endpoint(sender);
     XRT_PROVEN(end && end->sender, "a send wait names a sender");
-    return wait_new(end, plan, message, wake, NULL, empty);
+    return wait_new(end, plan, message, wake, empty);
 }
 XR_FUNC XrtManagedStatus xrt_channel_wait_recv(XrtManagedHeader *receiver, const XrtValuePlan *plan,
     XrtChannelWake wake, XrtChannelWait **empty) {
     ChannelEndpoint *end = channel_endpoint(receiver);
     XRT_PROVEN(end && !end->sender, "a receive wait names a receiver");
-    return wait_new(end, plan, NULL, wake, NULL, empty);
+    return wait_new(end, plan, NULL, wake, empty);
 }
 XR_FUNC XrtManagedStatus xrt_channel_wait_take(XrtChannelWait *w, const XrtValuePlan *plan,
     void *empty, bool *ready, XrtChannelResult *result) {
@@ -379,87 +329,6 @@ XR_FUNC XrtManagedStatus xrt_channel_wait_take(XrtChannelWait *w, const XrtValue
     }
     channel_unlock(q);
     return XRT_MANAGED_OK;
-}
-
-static XrtManagedStatus byte_receive_take(XrtChannelWait *wait, XrtManagedHeader **empty,
-    XrtChannelResult *result) {
-    bool ready = false;
-    XrtManagedStatus status = xrt_channel_wait_take(wait, wait->endpoint->queue->element, empty, &ready, result);
-    XRT_PROVEN(status != XRT_MANAGED_OK || ready, "a settled byte receive has its result");
-    return status;
-}
-
-static XrtManagedStatus byte_receive_check_owner(const ChannelQueue *queue) {
-    /* A register worker has its own bound value root. The scheduler's
-     * billing keeps tasks, while only the active root owns this endpoint. */
-    XrtValueRoot *active = xrt_value_root_active();
-    XRT_PROVEN(active && active->managed, "a byte receive runs in a root that holds native values");
-    XrtBillingOwner *billing = NULL;
-    XrtManagedStatus status = xrt_native_values_prepare(active, &billing);
-    if (status != XRT_MANAGED_OK) return status;
-    XRT_PROVEN(queue->billing == billing, "a byte receive drains an endpoint of its active root");
-    return XRT_MANAGED_OK;
-}
-
-XR_FUNC XrtManagedStatus xrt_channel_array_u8_recv_begin(XrtScheduler *scheduler, XrtManagedHeader *receiver,
-    XrtChannelI64Wait *wait, XrtManagedHeader **empty, XrtChannelResult *result) {
-    const XrtValuePlan *plan = xrt_channel_endpoint_plan(receiver, XRT_VALUE_RECEIVER_ARRAY_U8);
-    XRT_PROVEN(scheduler && scheduler == xrt_execution_tasks() && scheduler->core && !scheduler->disposing &&
-        plan && wait && !wait->operation && !wait->ready && empty && !*empty && result,
-        "a byte receive starts from an empty wait on a byte receiver of a live scheduler");
-    ChannelEndpoint *end = (ChannelEndpoint *)receiver;
-    XrtManagedStatus status = atomic_load_explicit(&scheduler->fault, memory_order_relaxed);
-    if (status != XRT_MANAGED_OK) return status;
-    status = byte_receive_check_owner(end->queue);
-    if (status != XRT_MANAGED_OK) return status;
-    /* The receive that spends the last of the budget completes through a
-     * waiter that wakes at once, so the task goes to the back of the queue. */
-    XrtTask *t = xrt_task_current(scheduler);
-    bool yields = t && t->budget <= 1u;
-    if (!yields) {
-        status = xrt_channel_try_recv(receiver, plan, empty, result);
-        if (status != XRT_MANAGED_OK) return status;
-        if (*result != XRT_CHANNEL_EMPTY) {
-            if (t) --t->budget;
-            return XRT_MANAGED_OK;
-        }
-    } else t->budget = XRT_TASK_BUDGET;
-
-    XrtChannelWait *operation = NULL;
-    status = wait_new(end, plan, NULL, (XrtChannelWake){0}, scheduler, &operation);
-    if (status != XRT_MANAGED_OK) return status;
-    ChannelParkedReceive *receive = (ChannelParkedReceive *)operation;
-    if (yields && !receive->park.epoch && !scheduler->disposing &&
-        xrt_sched_park_arm(scheduler, parked_receive_revoke, operation, &receive->park) == XRT_MANAGED_OK) {
-        operation->wake = (ChannelWaitWake){.ready=parked_receive_ready, .context=receive};
-        t->yielded = true;
-        xrt_sched_unpark(scheduler, receive->park);
-    }
-    if (receive->park.epoch) {
-        *wait = (XrtChannelI64Wait){.operation=operation, .ready=XRT_TASK_PARKED,
-            .masked=xrt_sched_cancel_masked(scheduler)};
-        return XRT_MANAGED_OK;
-    }
-    status = byte_receive_take(operation, empty, result);
-    xrt_channel_wait_drop(operation);
-    return status;
-}
-
-XR_FUNC XrtManagedStatus xrt_channel_array_u8_recv_finish(XrtChannelI64Wait *wait,
-    XrtManagedHeader **empty, XrtChannelResult *result) {
-    XRT_PROVEN(wait && wait->ready == XRT_TASK_PARKED && wait->operation &&
-        wait->operation->wake.ready == parked_receive_ready && empty && !*empty && result,
-        "a byte receive finishes a parked receive into an empty output");
-    const ChannelParkedReceive *receive = (const ChannelParkedReceive *)wait->operation;
-    XrtScheduler *scheduler = xrt_execution_tasks();
-    XRT_PROVEN(scheduler && receive->scheduler == scheduler, "a byte receive finishes in its own execution");
-    XRT_PROVEN(receive->park.task ? receive->park.task == xrt_task_current(scheduler) :
-        !xrt_task_current(scheduler) || xrt_task_current(scheduler)->root_continuation,
-        "a byte receive finishes in the task that parked it");
-    XrtManagedStatus status = byte_receive_check_owner(wait->operation->endpoint->queue);
-    if (status == XRT_MANAGED_OK) status = byte_receive_take(wait->operation, empty, result);
-    if (status == XRT_MANAGED_OK) xrt_native_channel_i64_wait_drop(wait);
-    return status;
 }
 
 XR_FUNC bool xrt_channel_held_take(XrtChannelWait *w, int64_t *value, bool *sending, XrtChannelResult *result) {
@@ -551,9 +420,8 @@ static XR_NOINLINE XrtChannelI64Result channel_i64_begin_rest(XrtExec *exec, Xrt
     for (;;) {
         XrtChannelWait *notify = NULL, *parked = NULL;
         XrtChannelResult outcome;
-        bool consumed;
         ChannelHeld *h = held_of(s, t);
-        XrtManagedStatus status = channel_word_locked(q, sending, &value, &outcome, &notify, &consumed);
+        XrtManagedStatus status = channel_word_locked(q, sending, &value, &outcome, &notify);
         if (channel_i64_blocked(status, outcome) && h) {
             parked = channel_i64_park_link(s, h, end, sending, value, &status);
             if (parked) wait_complete_all_locked(&q->watchers, XRT_CHANNEL_EMPTY, &notify);
@@ -675,26 +543,35 @@ static XrtChannelI64Result channel_i64_admit(XrtExec *exec, XrtScheduler *s, Xrt
     }
     return result;
 }
-/* A String reference that a send took and did not hand on goes back. The
- * caller still holds its own, so this is never the last. */
-static void channel_string_word_drop(int64_t *word) {
-    XrtManagedHeader *string = NULL;
-    memcpy(&string, word, sizeof(string));
+/* A reference that a send took over and did not hand on ends here. */
+static void channel_owner_word_drop(int64_t *word) {
+    XrtManagedHeader *owner = NULL;
+    memcpy(&owner, word, sizeof(owner));
     *word = 0;
-    if (string) xrt_managed_drop(string);
+    xrt_managed_drop(owner);
 }
-static XrtChannelStringResult channel_string_word_result(XrtExec *exec, bool sending, XrtChannelResult outcome,
+static XrtChannelOwnerResult channel_owner_word_result(XrtExec *exec, bool sending, XrtChannelResult outcome,
     int64_t word, uint32_t source) {
-    XrtChannelStringResult answer = {0};
+    XrtChannelOwnerResult answer = {0};
     if (!sending && outcome == XRT_CHANNEL_VALUE) memcpy(&answer.value, &word, sizeof(answer.value));
     else answer.tag = (uint32_t)xrt_channel_i64_outcome(exec, sending, outcome, 0, source).tag;
     return answer;
 }
-/* Every String operation the common cases do not complete or park: entered
+/* The word a send of OWNED starts with: published, since another task may
+ * take it at once. */
+static int64_t channel_owner_word(XrtExec *exec, const ChannelQueue *q, XrtManagedHeader *owned, uint32_t source) {
+    XRT_PROVEN(owned, "a send hands over a reference");
+    XrtManagedStatus status = channel_owner_publish(q, owned);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
+    int64_t word = 0;
+    memcpy(&word, &owned, sizeof(owned));
+    return word;
+}
+/* Every reference operation the common cases do not complete or park: entered
  * locked with nothing changed and, for a send, owning the word. Each attempt
- * either moves the word, or copies it and drops it after, or parks with it;
- * every report and failure below drops a word still owned first. */
-static XR_NOINLINE XrtChannelStringResult channel_string_rest(XrtExec *exec, XrtScheduler *s, ChannelEndpoint *end,
+ * hands the word on, parks with it or keeps it; a word still owned when the
+ * operation ends is dropped before the outcome is reported. */
+static XR_NOINLINE XrtChannelOwnerResult channel_owner_rest(XrtExec *exec, XrtScheduler *s, ChannelEndpoint *end,
     bool sending, int64_t word, XrtChannelI64Wait *empty, uint32_t source) {
     ChannelQueue *q = end->queue;
     XrtTask *t = xrt_task_current(s);
@@ -708,25 +585,16 @@ static XR_NOINLINE XrtChannelStringResult channel_string_rest(XrtExec *exec, Xrt
     for (;;) {
         XrtChannelWait *notify = NULL, *parked = NULL;
         XrtChannelResult outcome;
-        bool consumed;
         ChannelHeld *h = held_of(s, t);
-        XrtManagedStatus status = channel_word_locked(q, sending, &word, &outcome, &notify, &consumed);
+        XrtManagedStatus status = channel_word_locked(q, sending, &word, &outcome, &notify);
         if (channel_i64_blocked(status, outcome) && h) {
             parked = channel_i64_park_link(s, h, end, sending, word, &status);
-            if (parked) {
-                consumed = sending;
-                wait_complete_all_locked(&q->watchers, XRT_CHANNEL_EMPTY, &notify);
-            }
+            if (parked) wait_complete_all_locked(&q->watchers, XRT_CHANNEL_EMPTY, &notify);
         }
         channel_unlock(q);
         wait_notify(notify);
-        if (consumed) word = 0;
         bool blocked = channel_i64_blocked(status, outcome);
-        if (sending && (status != XRT_MANAGED_OK || !blocked)) channel_string_word_drop(&word);
-        if (status == XRT_MANAGED_OK && !parked && blocked) {
-            status = held_make(s, t);
-            if (status != XRT_MANAGED_OK && sending) channel_string_word_drop(&word);
-        }
+        if (status == XRT_MANAGED_OK && !parked && blocked) status = held_make(s, t);
         if (status != XRT_MANAGED_OK) {
             if (!t) xrt_sched_unlock(s);
             xrt_fatal_managed(exec, status, source);
@@ -734,39 +602,31 @@ static XR_NOINLINE XrtChannelStringResult channel_string_rest(XrtExec *exec, Xrt
         if (parked) {
             *empty = (XrtChannelI64Wait){.operation=parked, .ready=XRT_TASK_PARKED, .masked=xrt_sched_cancel_masked(s)};
             if (!t) xrt_sched_unlock(s);
-            return (XrtChannelStringResult){0};
+            return (XrtChannelOwnerResult){0};
         }
         if (!blocked) {
             if (!t) xrt_sched_unlock(s);
+            /* Dropping runs a destructor, so no lock is held. */
+            if (sending && outcome != XRT_CHANNEL_SENT) channel_owner_word_drop(&word);
             if (t && !--t->budget && channel_budget_yield(s, t, end, sending, word, outcome, empty))
-                return (XrtChannelStringResult){0};
-            return channel_string_word_result(exec, sending, outcome, word, source);
+                return (XrtChannelOwnerResult){0};
+            return channel_owner_word_result(exec, sending, outcome, word, source);
         }
         channel_lock(q);
     }
 }
-/* One blocking String send or receive of the running task, or of the root
- * when no task runs: the one-word operation on a String reference. A send
- * first takes a published reference of its own, which the queue or the peer
- * keeps; a receive hands its reference to the caller. */
-XR_FUNC XrtChannelStringResult xrt_channel_string_begin(XrtExec *exec, XrtScheduler *s, XrtManagedHeader *endpoint,
-    bool sending, XrtManagedHeader *value, XrtChannelI64Wait *empty, uint32_t source) {
+/* One blocking send or receive of a counted reference by the running task, or
+ * by the root when no task runs: the one-word operation on that reference. */
+XR_FUNC XrtChannelOwnerResult xrt_channel_owner_begin(XrtExec *exec, XrtScheduler *s, XrtManagedHeader *endpoint,
+    bool sending, XrtManagedHeader *owned, XrtChannelI64Wait *empty, uint32_t source) {
     ChannelEndpoint *end = channel_endpoint(endpoint);
     XRT_PROVEN(s && channel_i64_wait_empty(empty) && end && end->sender == sending && end->queue &&
-        end->queue->element_kind == XRT_VALUE_STRING && (!sending || xrt_backing_string_matches(value)) &&
-        s->values && !s->disposing, "a String channel operation names an endpoint of its direction");
+        end->queue->owned && s->values && !s->disposing,
+        "a reference channel operation names an endpoint of its direction");
     XrtManagedStatus fault = atomic_load_explicit(&s->fault, memory_order_relaxed);
-    if (fault != XRT_MANAGED_OK) {
-        xrt_fatal_managed(exec, fault, source);
-    }
-    int64_t word = 0;
-    if (sending) {
-        if (!xr_signed_rc_retain_published_leaf(&value->references)) {
-            xrt_fatal_managed(exec, XRT_MANAGED_REFCOUNT, source);
-        }
-        memcpy(&word, &value, sizeof(value));
-    }
+    if (fault != XRT_MANAGED_OK) xrt_fatal_managed(exec, fault, source);
     ChannelQueue *q = end->queue;
+    int64_t word = sending ? channel_owner_word(exec, q, owned, source) : 0;
     XrtChannelWait *peer = NULL;
     channel_lock(q);
     ChannelWordStep step = channel_word_fast_locked(q, sending, true, &word, &peer);
@@ -776,8 +636,8 @@ XR_FUNC XrtChannelStringResult xrt_channel_string_begin(XrtExec *exec, XrtSchedu
         if (peer) channel_i64_deliver_held((ChannelHeld *)peer);
         if (XR_UNLIKELY(t && !--t->budget) && channel_budget_yield(s, t, end, sending, word,
                 sending ? XRT_CHANNEL_SENT : XRT_CHANNEL_VALUE, empty))
-            return (XrtChannelStringResult){0};
-        return channel_string_word_result(exec, sending, sending ? XRT_CHANNEL_SENT : XRT_CHANNEL_VALUE, word, source);
+            return (XrtChannelOwnerResult){0};
+        return channel_owner_word_result(exec, sending, sending ? XRT_CHANNEL_SENT : XRT_CHANNEL_VALUE, word, source);
     }
     /* A task parks on its own held waiter without the scheduler lock. */
     ChannelHeld *h = t ? t->held : NULL;
@@ -787,10 +647,10 @@ XR_FUNC XrtChannelStringResult xrt_channel_string_begin(XrtExec *exec, XrtSchedu
         if (parked) {
             channel_unlock(q);
             *empty = (XrtChannelI64Wait){.operation=parked, .ready=XRT_TASK_PARKED, .masked=t->native_cancel_mask};
-            return (XrtChannelStringResult){0};
+            return (XrtChannelOwnerResult){0};
         }
     }
-    return channel_string_rest(exec, s, end, sending, word, empty, source);
+    return channel_owner_rest(exec, s, end, sending, word, empty, source);
 }
 /* A timed operation reports Timeout and Closed as regular outcomes. */
 static XrtChannelI64Result channel_i64_timed_outcome(XrtExec *exec, bool sending, XrtChannelResult outcome,
@@ -872,8 +732,7 @@ XR_FUNC bool xrt_channel_timed_yield(XrtScheduler *s, XrtManagedHeader *endpoint
  * held waiter as the untimed operation does, and the deadline is armed
  * without the scheduler lock once the waiter is linked. Returns the status;
  * when parked, empty is filled, and otherwise the attempt completed with
- * *outcome. A String send's word is consumed when *word is zero; parking
- * consumes it. */
+ * *outcome. Parking and a completed send take over a sent word. */
 static XrtManagedStatus channel_word_timed(XrtScheduler *s, ChannelEndpoint *end, bool sending, int64_t *word,
     int64_t ms, XrtChannelI64Wait *empty, XrtChannelResult *outcome) {
     ChannelQueue *q = end->queue;
@@ -882,20 +741,15 @@ static XrtManagedStatus channel_word_timed(XrtScheduler *s, ChannelEndpoint *end
     XrtManagedStatus status;
     for (;;) {
         XrtChannelWait *notify = NULL, *parked = NULL;
-        bool consumed = false;
         ChannelHeld *h = held_of(s, t);
         channel_lock(q);
-        status = channel_word_locked(q, sending, word, outcome, &notify, &consumed);
+        status = channel_word_locked(q, sending, word, outcome, &notify);
         if (channel_i64_blocked(status, *outcome) && h && h->timer) {
             parked = channel_i64_park_link(s, h, end, sending, *word, &status);
-            if (parked) {
-                consumed = sending;
-                wait_complete_all_locked(&q->watchers, XRT_CHANNEL_EMPTY, &notify);
-            }
+            if (parked) wait_complete_all_locked(&q->watchers, XRT_CHANNEL_EMPTY, &notify);
         }
         channel_unlock(q);
         wait_notify(notify);
-        if (consumed) *word = 0;
         if (parked) {
             *empty = (XrtChannelI64Wait){.operation=parked, .ready=XRT_TASK_PARKED, .masked=xrt_sched_cancel_masked(s)};
             atomic_store_explicit(&h->timer->done, false, memory_order_relaxed);
@@ -929,28 +783,19 @@ XR_FUNC XrtChannelI64Result xrt_channel_i64_timed_begin(XrtExec *exec, XrtSchedu
         return (XrtChannelI64Result){0};
     return channel_i64_timed_outcome(exec, sending, outcome, value, source);
 }
-XR_FUNC XrtChannelStringResult xrt_channel_string_timed_begin(XrtExec *exec, XrtScheduler *s,
-    XrtManagedHeader *endpoint, bool sending, XrtManagedHeader *value, int64_t ms, XrtChannelI64Wait *empty,
+XR_FUNC XrtChannelOwnerResult xrt_channel_owner_timed_begin(XrtExec *exec, XrtScheduler *s,
+    XrtManagedHeader *endpoint, bool sending, XrtManagedHeader *owned, int64_t ms, XrtChannelI64Wait *empty,
     uint32_t source) {
     ChannelEndpoint *end = channel_endpoint(endpoint);
     XRT_PROVEN(s && channel_i64_wait_empty(empty) && end && end->sender == sending && end->queue &&
-        end->queue->element_kind == XRT_VALUE_STRING && (!sending || xrt_backing_string_matches(value)),
-        "a String channel operation names an endpoint of its direction");
-    int64_t word = 0;
-    if (sending) {
-        if (!xr_signed_rc_retain_published_leaf(&value->references)) {
-            xrt_fatal_managed(exec, XRT_MANAGED_REFCOUNT, source);
-        }
-        memcpy(&word, &value, sizeof(value));
-    }
+        end->queue->owned, "a reference channel operation names an endpoint of its direction");
+    int64_t word = sending ? channel_owner_word(exec, end->queue, owned, source) : 0;
     XrtChannelResult outcome = XRT_CHANNEL_TIMED_OUT;
     XrtManagedStatus status = channel_word_timed(s, end, sending, &word, ms, empty, &outcome);
-    if (sending) channel_string_word_drop(&word);
-    if (status != XRT_MANAGED_OK) {
-        xrt_fatal_managed(exec, status, source);
-    }
-    if (empty->operation) return (XrtChannelStringResult){0};
-    XrtChannelStringResult answer = {0};
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
+    if (empty->operation) return (XrtChannelOwnerResult){0};
+    if (sending && outcome != XRT_CHANNEL_SENT) channel_owner_word_drop(&word);
+    XrtChannelOwnerResult answer = {0};
     if (!sending && outcome == XRT_CHANNEL_VALUE) memcpy(&answer.value, &word, sizeof(answer.value));
     /* The timed outcomes are the small tags both result shapes share. */
     else answer.tag = (uint32_t)channel_i64_timed_outcome(exec, sending, outcome, 0, source).tag;

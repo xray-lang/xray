@@ -204,6 +204,8 @@ static void c_values_replace_arguments(LirC *, uint32_t);
 static void c_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static uint32_t c_failure_status(const LirC *);
 static bool c_channel_i64_answer(LirC *, const XrLirInstructionView *);
+static void c_channel_word(LirC *, XrLirType, uint32_t);
+static void c_channel_from_word(LirC *, XrLirType, const char *);
 static void c_leave_pending(LirC *c, const char *indent);
 static void c_managed_leave(LirC *, const char *, uint32_t);
 static const char *c_exec(LirC *);
@@ -304,13 +306,13 @@ static void c_format(LirC *c, const char *format, ...) {
     }
     va_end(again);
 }
-static bool c_managed_leaf(XrLirType type) {
-    return xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ||
+static bool c_managed_leaf(const LirC *c, XrLirType type) {
+    return xr_lir_channel_endpoint(c->request->module, type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ||
         xr_lir_iterator_handle(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_element(type) ||
         type == XR_LIR_SET_I64;
 }
 static const char *c_builtin_type(XrLirType type) {
-    if (xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ||
+    if (xr_lir_channel_endpoint(NULL, type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ||
         xr_lir_iterator_handle(type)) return "XrtManagedHeader *";
     if (xr_lir_task_handle(type)) return "XrtTaskHandle";
     if (type == XR_LIR_TASK_GROUP) return "XrtTaskScope *";
@@ -447,8 +449,13 @@ static bool c_consumed_arguments_begin(LirC *c, const XrLirInstructionView *v) {
             c_error(c, XR_LIR_C_INVALID_LIR, "consumed argument has no owner home");
             break;
         }
-        if (c_managed_leaf(c_value_type(c, v->operands[a]))) {
-            c_format(c, "    XrtManagedHeader *xrl_moved%" PRIu32 " = xrt_managed_home_take(", a);
+        if (c_managed_leaf(c, c_value_type(c, v->operands[a]))) {
+            c_format(c, "    XrtManagedHeader *xrl_moved%" PRIu32 " = ", a);
+            if (c->owner_local && c->owner_local[v->operands[a]]) {
+                c_value(c, v->operands[a]); c_text(c, ";\n");
+                continue;
+            }
+            c_text(c, "xrt_managed_home_take(");
             c_frame_owner(c, home->first_owner); c_text(c, ");\n");
         } else {
             /* The whole value leaves, and zero bytes are its empty home. */
@@ -1538,7 +1545,7 @@ static void c_signature(LirC *c, bool definition) {
                     continue;
                 }
                 XrLirType type = c->view.parameter_types[p];
-                bool owner = xr_lir_channel_endpoint(type) || type == XR_LIR_STRING || xr_lir_task_atomic_argument(type) ||
+                bool owner = xr_lir_channel_endpoint(c->request->module, type) || type == XR_LIR_STRING || xr_lir_task_atomic_argument(type) ||
                     xr_lir_task_class_argument(c->request->module,type);
                 c_format(c, "    %s p%" PRIu32 " = args ? args[%" PRIu32 "]%s : %s; (void)p%" PRIu32 ";\n",
                     owner ? "XrtManagedHeader *" : "int64_t", p, p,
@@ -1849,7 +1856,7 @@ static void c_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
     xr_lir_block_view(c->request->module, target, &block);
     XR_DCHECK(block.parameter_count == edge->argument_count + offset, "validated edge matches its target");
     for (uint32_t a = 0; a < edge->argument_count; ++a)
-        if (!local && c_managed_leaf(c_value_type(c, edge->arguments[a])) &&
+        if (!local && c_managed_leaf(c, c_value_type(c, edge->arguments[a])) &&
             !xr_lir_home_stationary_edge(c->homes, edge->arguments[a], block.parameters[a + offset])) {
             c_error(c, XR_LIR_C_INVALID_LIR, "owned edge lost its common transfer");
             return;
@@ -2076,59 +2083,90 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
     c_consumed_arguments_end(c, moved);
 }
 
-static const char *c_channel_element(XrLirType type) {
-    switch (type) {
-    case XR_LIR_I64: return "XRT_VALUE_I64";
-    case XR_LIR_STRING: return "XRT_VALUE_STRING";
-    case XR_LIR_ARRAY: return "XRT_VALUE_ARRAY_U8";
-    default: return NULL;
-    }
+/* The word that carries scalar message VALUE of TYPE, and the way back. */
+static void c_channel_word(LirC *c, XrLirType type, uint32_t value) {
+    c_text(c, type == XR_LIR_F64 ? "xrt_channel_f64_word(" : type == XR_LIR_F32 ? "xrt_channel_f32_word(" :
+        type == XR_LIR_I64 ? "(" : "(int64_t)(");
+    c_value(c, value);
+    c_text(c, ")");
 }
-
-static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
-    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-    if (v->op == XR_LIR_CHANNEL_NEW) {
-        const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;
-        if (!home || home->owner_count != 2 || home->first_owner == SIZE_MAX) {
-            c_error(c, XR_LIR_C_INVALID_LIR, "channel construction requires two managed endpoint homes");
+static void c_channel_from_word(LirC *c, XrLirType type, const char *word) {
+    if (type == XR_LIR_F64 || type == XR_LIR_F32) c_format(c, "xrt_channel_word_%s(%s)", type == XR_LIR_F32 ? "f32" : "f64", word);
+    else if (type == XR_LIR_I1) c_format(c, "%s != 0", word);
+    else if (type == XR_LIR_I64) c_text(c, word);
+    else c_format(c, "(%s)%s", c_type(c, type), word);
+}
+static void c_channel_new(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    const XrLirModule *m = c->request->module;
+    const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;
+    XrLirType message = xr_lir_channel_pair_element(m, v->type);
+    if (!message || !home || home->owner_count != 2 || home->first_owner == SIZE_MAX) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "channel construction requires two managed endpoint homes");
+        return;
+    }
+    c_values_ensure(c, source);
+    c_text(c, "    { XrtManagedHeader *xrl_sender = NULL, *xrl_receiver = NULL;\n");
+    if (xr_lir_channel_scalar(message) || message == XR_LIR_STRING) {
+        c_text(c, "    xrt_native_channel_new(");
+        c_value(c, v->operands[0]);
+        c_text(c, message == XR_LIR_STRING ? ", XRT_VALUE_STRING" : ", XRT_VALUE_I64");
+    } else {
+        const XrLirRecordField *ends = NULL;
+        const XrtValuePlan *plan = NULL;
+        uint32_t count = 0, row = 0;
+        if (xr_lir_aggregate_fields(m, v->type, &ends, &count) != XR_LIR_OK || xr_lir_value_layouts_lookup(c->value_layouts,
+                (XrLirValueLayoutKey){message, xr_lir_channel_array_element(m, ends[0].type), 0}, &plan, &row) != XR_LIR_VALUE_LAYOUT_OK) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "channel construction requires the layout of its messages");
             return;
         }
-        const char *element = c_channel_element(xr_lir_channel_pair_element(c->request->module, v->type));
-        if (!element) { c_error(c, XR_LIR_C_INVALID_LIR, "missing Channel payload for construction"); return; }
-        c_values_ensure(c, source);
-        c_text(c, "    { XrtManagedHeader *xrl_sender = NULL, *xrl_receiver = NULL;\n"
-            "    xrt_native_channel_new(");
+        c_text(c, "    xrt_native_channel_owner_new(");
         c_value(c, v->operands[0]);
-        c_format(c, ", %s, &xrl_sender, &xrl_receiver, %" PRIu32 ");\n", element, source);
-        c_frame_home_store(c, home->first_owner);
-        c_text(c, "xrl_sender);\n");
-        c_frame_home_store(c, home->first_owner + 1);
-        c_text(c, "xrl_receiver); }\n");
-        return;
-    } else if (v->op == XR_LIR_CHANNEL_TRY_RECV || v->op == XR_LIR_CHANNEL_TRY_SEND) {
+        c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 ")", row);
+    }
+    c_format(c, ", &xrl_sender, &xrl_receiver, %" PRIu32 ");\n", source);
+    c_frame_home_store(c, home->first_owner);
+    c_text(c, "xrl_sender);\n");
+    c_frame_home_store(c, home->first_owner + 1);
+    c_text(c, "xrl_receiver); }\n");
+}
+static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
+    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    if (v->op == XR_LIR_CHANNEL_NEW) { c_channel_new(c, v, source); return; }
+    if (v->op == XR_LIR_CHANNEL_TRY_RECV || v->op == XR_LIR_CHANNEL_TRY_SEND) {
         bool send = v->op == XR_LIR_CHANNEL_TRY_SEND;
-        XrLirType element = xr_lir_channel_element(c_value_type(c, v->operands[0]), send);
-        if (!element) { c_error(c, XR_LIR_C_INVALID_LIR, "missing Channel payload for operation"); return; }
-        const char *family = element == XR_LIR_ARRAY ? "array_u8" : element == XR_LIR_STRING ? "string" : "i64";
-        if (element != XR_LIR_I64 && !send) c_values_ensure(c, source);
+        XrLirType message = xr_lir_channel_element(c->request->module, c_value_type(c, v->operands[0]), send);
+        if (!message) { c_error(c, XR_LIR_C_INVALID_LIR, "missing Channel payload for operation"); return; }
+        bool scalar = xr_lir_channel_scalar(message), word = scalar && message != XR_LIR_I64 && !send;
+        const char *family = scalar ? "i64" : "owner";
+        if (!scalar && !send) c_values_ensure(c, source);
+        const bool moved = c_consumed_arguments_begin(c, v);
         c_text(c, "    ");
         c_value(c, v->result);
-        c_format(c, " = (%s){0};\n    ", c_type(c, v->type));
+        c_format(c, " = (%s){0};\n    %s", c_type(c, v->type), word ? "{ int64_t xrl_word = 0;\n    " : "");
         c_value(c, v->result);
         c_format(c, ".tag = (uint8_t)xrt_native_channel_%s_try_%s(", family, send ? "send" : "recv");
-    } else {
-        c_text(c, "    ");
-        if (v->result) c_format(c, "v%" PRIu32 " = ", v->result);
-        c_format(c, "xrt_native_channel_%s(", v->op == XR_LIR_CHANNEL_CLOSE ? "close" :
-            v->op == XR_LIR_CHANNEL_CAPACITY ? "capacity" : "is_closed");
+        c_value(c, v->operands[0]);
+        c_text(c, ", ");
+        if (!send && word) c_text(c, "&xrl_word");
+        else if (!send) { c_text(c, "&"); c_value(c, v->result); c_text(c, ".payload.variant0.f0"); }
+        else if (scalar) c_channel_word(c, message, v->operands[1]);
+        else c_passed_argument(c, v, message, 1);
+        c_format(c, ", %" PRIu32 ");\n", source);
+        if (word) {
+            c_text(c, "    ");
+            c_value(c, v->result);
+            c_text(c, ".payload.variant0.f0 = ");
+            c_channel_from_word(c, message, "xrl_word");
+            c_text(c, "; }\n");
+        }
+        c_consumed_arguments_end(c, moved);
+        return;
     }
+    c_text(c, "    ");
+    if (v->result) c_format(c, "v%" PRIu32 " = ", v->result);
+    c_format(c, "xrt_native_channel_%s(", v->op == XR_LIR_CHANNEL_CLOSE ? "close" :
+        v->op == XR_LIR_CHANNEL_CAPACITY ? "capacity" : "is_closed");
     c_value(c, v->operands[0]);
-    if (v->op == XR_LIR_CHANNEL_TRY_SEND) { c_text(c, ", "); c_value(c, v->operands[1]); }
-    if (v->op == XR_LIR_CHANNEL_TRY_RECV) {
-        c_text(c, ", &");
-        c_value(c, v->result);
-        c_text(c, ".payload.variant0.f0");
-    }
     c_format(c, ", %" PRIu32 ");\n", source);
 }
 
@@ -3383,7 +3421,7 @@ static void c_root_unpin(LirC *c) {
     if (c->tasks && !c->root_pinned) c_text(c, "    xrt_native_task_root_unpin();\n");
 }
 static void c_standalone_root(LirC *c, XrLirType result) {
-    if (c_managed_leaf(result)) { c_values_root(c); return; }
+    if (c_managed_leaf(c, result)) { c_values_root(c); return; }
     const char *type = c_type(c, result);
     XR_DCHECK(type != NULL && c->runtime, "a bound root keeps its admitted result type");
     c->function = c->request->entry;
@@ -3423,7 +3461,7 @@ static void c_standalone_root(LirC *c, XrLirType result) {
 
 static void c_hosted_entry(LirC *c, XrLirType result) {
     bool has_result = result != XR_LIR_UNIT;
-    bool managed_result = c_managed_leaf(result);
+    bool managed_result = c_managed_leaf(c, result);
     const char *type = managed_result ? "XrtManagedHeader *" : c_type(c, result);
     c_text(c, "\ntypedef struct XrlHostedEntry {\n"
         "    XrtHostLoop loop;\n"
@@ -3798,7 +3836,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
             for (uint32_t k = 0; k < c->view.consumed_parameter_count && c_request_poll(c); ++k) {
                 uint32_t p = c->view.consumed_parameters[k];
                 if (c_landing_formal(c, p)) continue;
-                if (c_managed_leaf(c->view.parameter_types[p])) {
+                if (c_managed_leaf(c, c->view.parameter_types[p])) {
                     c_format(c, "    if (p%" PRIu32 ") xrt_managed_home_clear(&p%" PRIu32 ");\n", p, p);
                     continue;
                 }
@@ -4041,7 +4079,7 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
         /* Every argument belongs to the program, whatever it looks like. */
         c_text(&c, c.program_arguments ? "\nint main(int argc, char **argv) {\n"
             "    xrt_native_program_arguments(argc, argv);\n" : "\nint main(void) {\n");
-        c_text(&c, c_managed_leaf(entry.result) ? "    xrt_managed_drop(xray_lir_entry());\n    return 0;\n}\n" :
+        c_text(&c, c_managed_leaf(&c, entry.result) ? "    xrt_managed_drop(xray_lir_entry());\n    return 0;\n}\n" :
             "    (void)xray_lir_entry();\n    return 0;\n}\n");
     }
     c_verify_text(&c);

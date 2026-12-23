@@ -37,8 +37,6 @@ typedef struct ModuleType {
     XrtValuePlanSpec spec;
     size_t depth;
     bool supported;
-    bool local_byte_sender_array;
-    size_t byte_sender_offset;
 } ModuleType;
 struct XrtModuleLayout {
     _Atomic(int32_t) references;
@@ -131,18 +129,10 @@ static bool module_reference_valid(const XrtModuleRef *reference) {
 static bool module_slot_mutable(const XrtModuleState *state, uint32_t slot) {
     return (state->layout->view.slots[slot].flags & XRT_MODULE_SLOT_MUTABLE) != 0;
 }
-static bool module_slot_accessible(const XrtModuleState *state, uint32_t slot) {
-    if (!module_slot_type(state, slot)->local_byte_sender_array) return true;
-    XrtScheduler *scheduler = xrt_execution_tasks();
-    if (!scheduler) return true; /* A synchronous host uses its explicitly owned State. */
-    const XrtTask *task = xrt_task_current(scheduler);
-    return task ? task->root_continuation : xrt_execution_root_driver(scheduler);
-}
 XRAY_API bool xrt_module_reference_ready(const XrtModuleRef *reference) {
     if (!module_reference_valid(reference)) return false;
     const XrtModuleState *state = reference->state;
     uint32_t slot = reference->slot;
-    if (!module_slot_accessible(state, slot)) return false;
     if (reference->required_flags == SLOT_CONSTRUCTED || module_slot_mutable(state, slot))
         return (state->flags[slot] & reference->required_flags) == reference->required_flags;
     /* Read the slot ticket before acquiring the commit that protects its
@@ -168,26 +158,16 @@ static XrtManagedStatus module_binding_guard(void *context, XrtPlaceAction actio
     (void)reference; (void)action;
     return XRT_MANAGED_OK;
 }
-static XrtManagedStatus module_byte_sender_array_copy_guard(void *context, XrtPlaceAction action) {
-    XRT_PROVEN(action == XRT_PLACE_COPY_FROM, "a byte-sender State Array is only copied out of its place");
-    return module_binding_guard(context, action);
-}
 XRAY_API XrtModuleStatus xrt_module_external_owner(const XrtModuleRef *reference, size_t leaf,
     XrtExternalOwner *out) {
     XRT_PROVEN(out && module_reference_valid(reference), "a State binding has a reference and output");
-    XRT_PROVEN(module_slot_accessible(reference->state, reference->slot),
-        "the compiler confines byte-sender State members to the root execution");
     XrtModuleState *state = reference->state;
     const ModuleType *type = module_slot_type(state, reference->slot);
     const XrtValuePlanSpec *spec = &type->spec;
     XRT_PROVEN(leaf < spec->owned_count, "a State binding names an owned leaf");
-    /* The ordinary external place may take an independent snapshot. Only
-     * the checked State replacement publishes this local-channel array. */
-    XrtManagedStatus (*guard)(void *, XrtPlaceAction) = type->local_byte_sender_array ?
-        module_byte_sender_array_copy_guard : module_binding_guard;
     *out = (XrtExternalOwner){(XrtManagedHeader **)((uint8_t *)module_payload(state, reference->slot) +
         spec->owned_offsets[leaf]), module_frozen_slot(reference) ? NULL : &state->busy,
-        guard, (void *)reference, NULL};
+        module_binding_guard, (void *)reference, NULL};
     return XRT_MANAGED_OK;
 }
 /* The caller has admitted the complete typed binding, including its immutable
@@ -252,31 +232,10 @@ XR_UNUSED static bool module_leaf_valid(const XrtValuePlanSpec *spec, const XrtV
     if (spec->kind == XRT_VALUE_FUNCTION) return module_function_valid(spec, value);
     return true;
 }
-XR_UNUSED static bool module_local_senders_valid(const XrtModuleState *state, const ModuleType *type,
-    const XrtManagedHeader *owner) {
-    const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
-    if (array->length > array->capacity || array->length > INT64_MAX) return false;
-    for (size_t i = 0; i < array->length; ++i) {
-        const void *row = NULL;
-        if (xrt_array_backing_inline_at(array, type->spec.element, (int64_t)i, &row) != XRT_MANAGED_OK) return false;
-        XrtManagedHeader *sender;
-        memcpy(&sender, (const uint8_t *)row + type->byte_sender_offset, sizeof(sender));
-        if (!xrt_channel_byte_sender_owned_by(sender, state->billing)) return false;
-    }
-    return true;
-}
 /* Traverse retained plans with a bounded, preallocated stack. No recursive
  * callbacks, compiler pool queries or independent physical layout are needed. */
 static void module_validate(XrtModuleState *state, const ModuleType *type, void *value) {
     size_t depth = 1;
-    if (type->local_byte_sender_array) {
-        XrtManagedHeader *owner;
-        memcpy(&owner, value, sizeof(owner));
-        XRT_PROVEN(xrt_array_backing_inline_matches(owner, type->spec.element) &&
-            module_local_senders_valid(state, type, owner), "a local sender Array holds this State's senders");
-        (void)owner;
-        return;
-    }
     state->validation[0] = (ModuleValidation){type->spec, value, 0, type->plan};
     while (depth) {
         ModuleValidation *top = &state->validation[depth - 1];
@@ -529,8 +488,6 @@ XRAY_API XrtModuleStatus xrt_module_construct(XrtModuleState *state, uint32_t sl
     const XrtModuleSlotSpec *spec = &state->layout->view.slots[slot];
     XRT_PROVEN((spec->flags & XRT_MODULE_SLOT_MUTABLE) && !state->flags[slot] &&
         state->modules[spec->module] == MODULE_INITIALIZING, "its initializer constructs a mutable member once");
-    XRT_PROVEN(module_slot_accessible(state, slot),
-        "the compiler confines byte-sender State members to the root execution");
     XrtManagedStatus status = module_initial_copy(state, slot, value);
     if (status != XRT_MANAGED_OK) return status;
     state->flags[slot] = SLOT_CONSTRUCTED;
@@ -695,17 +652,14 @@ XRAY_API XrtModuleStatus xrt_module_initialize_channel_pair(XrtModuleState *stat
     uint32_t module = state->layout->view.slots[first].module;
     XRT_PROVEN(state->modules[module] == MODULE_INITIALIZING, "its initializer sets a channel pair");
     memcpy(owners, values, sizeof(owners));
-    bool text = module_slot_type(state, first)->spec.kind == XRT_VALUE_SENDER_STRING;
-    const XrtValueKind kinds[] = {text ? XRT_VALUE_SENDER_STRING : XRT_VALUE_SENDER_I64,
-        text ? XRT_VALUE_RECEIVER_STRING : XRT_VALUE_RECEIVER_I64};
     for (uint32_t n = 0; n < 2; ++n) {
         const XrtModuleSlotSpec *slot = &state->layout->view.slots[first + n];
+        XrtValueKind kind = module_slot_type(state, first + n)->spec.kind;
         XRT_PROVEN(slot->module == module && !slot->flags && !state->flags[first + n] &&
-            module_slot_type(state, first + n)->spec.kind == kinds[n] &&
-            xrt_channel_endpoint_matches(owners[n], kinds[n]), "a channel pair holds its two endpoints");
-        (void)slot;
+            (n ? xrt_value_kind_is_receiver(kind) : xrt_value_kind_is_sender(kind)) &&
+            xrt_channel_endpoint_matches(owners[n], kind), "a channel pair holds its two endpoints");
+        (void)slot; (void)kind;
     }
-    (void)kinds;
     if (!xrt_managed_retain(owners[0])) return XRT_MANAGED_REFCOUNT;
     if (!xrt_managed_retain(owners[1])) {
         xrt_managed_drop(owners[0]);

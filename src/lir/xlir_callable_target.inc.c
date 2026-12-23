@@ -12,6 +12,7 @@ XR_FUNC bool xr_lir_internal_callee_consumes(const XrLirModule *m, XrLirOp op, u
     if (op == XR_LIR_CALL || op == XR_LIR_INVOKE || op == XR_LIR_GO || op == XR_LIR_SCOPED_GO)
         return callee && callee <= m->function_count &&
             xr_lir_internal_consumes(&m->functions[callee - 1], a - (op == XR_LIR_SCOPED_GO));
+    if (xr_lir_channel_send(op)) return a == 1 && xr_lir_channel_owner_message(m, callable, true);
     XrLirCallableType signature;
     return a && (op == XR_LIR_CALL_INDIRECT || op == XR_LIR_INVOKE_INDIRECT) &&
         xr_lir_callable_type_view(m, callable, &signature) == XR_LIR_OK && a <= signature.parameter_count &&

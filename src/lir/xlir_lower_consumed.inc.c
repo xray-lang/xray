@@ -233,15 +233,21 @@ static bool lower_owner_leaves(LowerFunction *f, uint32_t value, XrLirValue owne
         !lower_unowned_value(f, owner) && !lower_reads_binding(f, value, owner.id);
 }
 
+/* Whether the operation at I may take the OWNER that stands for VALUE, since
+ * VALUE ends there. Its later release then finds nothing. */
+static bool lower_ends_here(LowerFunction *f, uint32_t b, uint32_t i, uint32_t value, XrLirValue owner) {
+    if (!lower_managed_type(f->owner, lower_value_type(f, owner)) || !lower_owner_leaves(f, value, owner) ||
+        (!lower_literal(f, value) && !lower_ends_behind(f, b, i, value))) return false;
+    *lower_owner_slot(f, value) = f->values[value] = (XrLirValue){0};
+    return true;
+}
+
 /* RESULT of the operation at I names what VALUE names. That is the same value
  * when nothing owns it here, and when VALUE ends there. */
 static bool lower_same_value(LowerFunction *f, uint32_t b, uint32_t i, uint32_t value, XrLirValue owner, uint32_t result) {
     XrLirType type = lower_value_type(f, owner);
-    bool ends = lower_managed_type(f->owner, type) && lower_owner_leaves(f, value, owner) &&
-        (lower_literal(f, value) || lower_ends_behind(f, b, i, value));
-    if (!ends && lower_managed_type(f->owner, type) &&
+    if (!lower_ends_here(f, b, i, value, owner) && lower_managed_type(f->owner, type) &&
         !(xr_lir_function_owner_type(f->owner->module, type) && lower_unowned_value(f, owner))) return false;
-    if (ends) *lower_owner_slot(f, value) = f->values[value] = (XrLirValue){0};
     f->values[result] = owner;
     return true;
 }

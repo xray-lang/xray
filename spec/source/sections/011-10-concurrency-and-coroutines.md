@@ -240,7 +240,7 @@ const pair: (Sender<i64>, Receiver<i64>) = Channel(3)   // 元素类型由类型
 
 完整类型及操作族的当前实现资格见 §17。
 
-**载荷所有权**：两端均要求 copyable、storable、Sendable 的 `T`。发送普通值保持逻辑副本，Array 后续修改相互隔离；class 和同步句柄保持其共享身份，不复制对象身份，也不以 `const` 代替 Sendable 证明。
+**载荷所有权**：两端均要求 copyable、storable、Sendable 的 `T`。发送普通值保持逻辑副本，Array 后续修改相互隔离；class 和同步句柄保持其共享身份，不复制对象身份，也不以 `const` 代替 Sendable 证明。`send(move x)` 交出 `x` 本身，不复制内容，此后 `x` 不可用；发送没有完成时（发送端已关闭、接收端全部消失或发送任务被取消），已交出的值随这次发送释放。`trySend`、`sendTimeout` 和 `select` 的发送分支不接受 `move`。
 
 函数参数、字段和返回类型写 `Sender<T>` 或 `Receiver<T>`。发送方法仅属于发送端，接收方法及迭代仅属于接收端。
 
@@ -854,7 +854,7 @@ Capacity defaults to zero. The element type must be known at construction: write
 
 Current implementation qualification of complete type and operation families is specified in §17.
 
-**Payload ownership**: Both endpoints require copyable, storable, Sendable `T`. Sending an ordinary value preserves a logical copy, including independent later Array mutations. Class and synchronization handles retain their shared identity; sending does not clone identity, and `const` never substitutes for Sendable evidence.
+**Payload ownership**: Both endpoints require copyable, storable, Sendable `T`. Sending an ordinary value preserves a logical copy, including independent later Array mutations. Class and synchronization handles retain their shared identity; sending does not clone identity, and `const` never substitutes for Sendable evidence. `send(move x)` hands over `x` itself without copying its contents, and `x` is unavailable afterwards; when the send does not complete, because the sender is closed, every receiver is gone or the sending task is cancelled, the value handed over is released with that send. `trySend`, `sendTimeout` and a send arm of `select` do not accept `move`.
 
 Parameters, fields and return types use `Sender<T>` or `Receiver<T>`. Send methods belong to the sender. Receive methods and iteration belong to the receiver.
 

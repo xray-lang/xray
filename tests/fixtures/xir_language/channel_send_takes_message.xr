@@ -1,0 +1,143 @@
+// A channel takes the message that a send hands over, whatever becomes of it.
+import time
+
+fn numbers(first: i64) -> Array<i64> {
+    var items: Array<i64> = []
+    for (i in 0..3) {
+        items.push(first + i)
+    }
+    return items
+}
+
+fn total(items: Array<i64>) -> i64 {
+    var sum = 0
+    for (item in items) {
+        sum += item
+    }
+    return sum
+}
+
+// Buffered: the receiver edits what it took.
+fn buffered() {
+    const (tx, rx) = Channel<Array<i64>>(2)
+    var first = numbers(1)
+    var second = numbers(10)
+    tx.send(move first)
+    tx.send(move second)
+    tx.close()
+    for (message in rx) {
+        var mine = message
+        mine.push(100)
+        print(total(mine))
+    }
+}
+
+// Unbuffered: the sender waits while the message is on its way.
+fn produce(tx: move Sender<Array<i64>>) {
+    for (round in 0..3) {
+        var items = numbers(round)
+        tx.send(move items)
+    }
+}
+
+fn rendezvous() {
+    const (tx, rx) = Channel<Array<i64>>(0)
+    const task = go produce(move tx)
+    for (message in rx) {
+        print(total(message))
+    }
+    await task
+}
+
+// The sender keeps its own value when the send only reads it.
+fn shared() {
+    const (tx, rx) = Channel<Array<i64>>(1)
+    var items = numbers(5)
+    tx.send(items)
+    items[0] = 0
+    match (rx.recv()) {
+        Recv.Value { value } => print("${value[0]} ${items[0]}"),
+        _                    => assert(false),
+    }
+}
+
+// A channel that refuses the message ends its reference; the caller still has one.
+fn refused() {
+    const (tx, rx) = Channel<Array<i64>>(1)
+    const items = numbers(7)
+    print(tx.trySend(items) == SendResult.Sent)
+    print(tx.trySend(items) == SendResult.Full)
+    rx.close()
+    print(tx.trySend(items) == SendResult.Closed)
+    print(total(items))
+}
+
+fn strings() {
+    const (tx, rx) = Channel<string>(1)
+    var text = "moved"
+    text = text + " text"
+    tx.send(move text)
+    match (rx.recv()) {
+        Recv.Value { value } => print(value),
+        _                    => assert(false),
+    }
+}
+
+fn maps() {
+    const (tx, rx) = Channel<Map<string, i64>>(1)
+    var counts: Map<string, i64> = { "one": 1 }
+    counts["two"] = 2
+    tx.send(move counts)
+    match (rx.recv()) {
+        Recv.Value { value } => print(len(value)),
+        _                    => assert(false),
+    }
+}
+
+fn scalars() {
+    const (tx, rx) = Channel<f64>(2)
+    tx.send(7.5)
+    tx.send(-0.0)
+    print(rx.recvOr(0.0))
+    print(1.0 / rx.recvOr(1.0) < 0.0)
+    const (flag, seen) = Channel<bool>(1)
+    flag.send(true)
+    print(seen.recvOr(false))
+}
+
+// A cancelled send ends the message it was still holding.
+fn blocked(tx: move Sender<Array<i64>>) {
+    var items = numbers(3)
+    tx.send(move items)
+    print("not reached")
+}
+
+fn cancelledSend() {
+    const (tx, rx) = Channel<Array<i64>>(0)
+    var task = go blocked(move tx)
+    time.sleep(5)
+    task.cancel()
+    print(task.awaitResult().ordinal)
+    print(rx.isClosed())
+}
+
+fn timedSend() {
+    const (tx, rx) = Channel<Array<i64>>(1)
+    const items = numbers(1)
+    print(tx.sendTimeout(items, 5) == SendResult.Sent)
+    print(tx.sendTimeout(items, 5) == SendResult.Timeout)
+    match (rx.recvTimeout(5)) {
+        Recv.Value { value } => print(total(value)),
+        _                    => assert(false),
+    }
+}
+
+buffered()
+rendezvous()
+shared()
+refused()
+strings()
+maps()
+scalars()
+cancelledSend()
+timedSend()

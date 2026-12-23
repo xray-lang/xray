@@ -291,8 +291,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_ITERATOR_NTH: case XR_RBC_VALUE_ITERATOR_CLOSE:
     case XR_RBC_VALUE_CHANNEL_NEW: case XR_RBC_VALUE_CHANNEL_TRY_SEND: case XR_RBC_VALUE_CHANNEL_TRY_RECV:
     case XR_RBC_VALUE_CHANNEL_CAPACITY: case XR_RBC_VALUE_CHANNEL_IS_CLOSED: case XR_RBC_VALUE_CHANNEL_CLOSE: {
-        XrtValueKind element = xrt_value_channel_element(rbc_value_kind(state->module, code, access.source), true);
-        bool managed_message = element == XRT_VALUE_STRING || element == XRT_VALUE_ARRAY_U8;
+        XrtValueKind sender = rbc_value_kind(state->module, code, access.source);
+        bool managed_message = xrt_value_kind_is_sender(sender) && sender != XRT_VALUE_SENDER_I64;
         return rbc_value_flow_read(state,code,access.source,&incoming) &&
             (!access.other || (managed_message ? rbc_value_flow_read(state,code,access.other,&incoming) :
                 rbc_value_flow_bits(state,code,access.other))) &&

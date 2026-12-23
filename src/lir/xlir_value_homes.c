@@ -76,7 +76,7 @@ static bool lir_home_key(const XrLirModule *module, XrLirFunction function,
             shape.kind == XR_LIR_TYPE_RECORD_MAP ||
             xr_lir_cell_value_type(module,type,NULL);
     }
-    if (!plain && !xr_lir_channel_endpoint(type) && !xr_lir_failure_snapshot(type) && !xr_lir_atomic_handle(type) &&
+    if (!plain && !xr_lir_channel_endpoint(module, type) && !xr_lir_failure_snapshot(type) && !xr_lir_atomic_handle(type) &&
         !xr_lir_iterator_handle(type) && type != XR_LIR_STRING && type != XR_LIR_ARRAY && !xr_lir_map_element(type) &&
         type != XR_LIR_SET_I64) return false;
     *key = (XrLirValueLayoutKey){type, 0, 0};
@@ -592,6 +592,7 @@ static bool lir_home_retires(const XrLirModule *module, const XrLirFunctionData 
         return a == 0;
     case XR_LIR_CALL: case XR_LIR_INVOKE: case XR_LIR_CALL_INDIRECT: case XR_LIR_INVOKE_INDIRECT:
     case XR_LIR_GO: case XR_LIR_SCOPED_GO:
+    case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_SEND_TIMEOUT:
         return xr_lir_internal_call_consumes(module, f, v, a);
     default:
         return a == 0 && xr_lir_string_role(module, v) == XR_LIR_STRING_OP_APPEND_OWNED;
@@ -637,7 +638,7 @@ static bool lir_home_chain_disjoint(LirHomeCompiler *c, const XrLirFunctionData 
 static bool lir_home_chain_type(const LirHomeBuilder *builder, const XrLirValueData *value) {
     const XrLirModule *module = builder->compiler.input;
     XrLirType type = value->type;
-    if (xr_lir_identity_free_owner(type, value->array_element) || xr_lir_channel_endpoint(type) ||
+    if (xr_lir_identity_free_owner(type, value->array_element) || xr_lir_channel_endpoint(module, type) ||
         xr_lir_iterator_handle(type) || xr_lir_map_value_type(module, type)) return true;
     if (type == XR_LIR_ARRAY) return xr_lir_invoke_array_owner_element(module, value->array_element);
     XrLirTypeView shape;
@@ -683,9 +684,9 @@ static bool lir_home_chain_producer(const XrLirFunctionData *f, uint32_t id) {
 
 /* An endpoint chain starts where an instruction stores its own retained
  * reference in the value's home: a retain or a record field read. */
-static bool lir_home_endpoint_chain_start(const XrLirFunctionData *f, uint32_t id) {
+static bool lir_home_endpoint_chain_start(const XrLirModule *module, const XrLirFunctionData *f, uint32_t id) {
     const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, id);
-    return definition && xr_lir_channel_endpoint(definition->type) &&
+    return definition && xr_lir_channel_endpoint(module, definition->type) &&
         (definition->op == XR_LIR_VALUE_RETAIN || definition->op == XR_LIR_RECORD_FIELD ||
             definition->op == XR_LIR_OWNER_EMPTY);
 }
@@ -701,7 +702,7 @@ static bool lir_home_container_chain_start(const XrLirModule *module, const XrLi
     case XR_LIR_CLASS_FIELD: case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
     case XR_LIR_NULLABLE_UNWRAP: case XR_LIR_GENERATOR_NEW: case XR_LIR_STRING_RUNES:
     case XR_LIR_OWNER_EMPTY:
-        return !xr_lir_channel_endpoint(definition->type);
+        return !xr_lir_channel_endpoint(module, definition->type);
     case XR_LIR_CELL_READ: case XR_LIR_CELL_TAKE:
         /* A read produces an independent snapshot, unless the verified
          * last-use handoff already attached it to the input chain. */
@@ -747,7 +748,7 @@ static bool lir_home_chain_build(LirHomeBuilder *builder, const XrLirOwnershipPl
         if (!value->parameter && !chains[v].handoff_source) {
             chains[v].producer = v;
             chains[v].rejected = !lir_home_chain_producer(f, v) &&
-                !lir_home_container_chain_start(c->input, f, v) && !lir_home_endpoint_chain_start(f, v);
+                !lir_home_container_chain_start(c->input, f, v) && !lir_home_endpoint_chain_start(c->input, f, v);
         }
     }
     for (uint32_t v = 1; v <= f->value_count; ++v) {
