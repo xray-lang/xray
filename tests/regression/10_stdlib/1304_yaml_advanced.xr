@@ -261,12 +261,12 @@ fn test_escape_sequences() throws(YamlError) {
 @test
 fn test_quoted_values_and_keys_share_escape_rules() throws(YamlError) {
     const data = "\"x\\0y\": \"x\\x00y\"\nflow: {\"x\\x00y\": 'it''s', 'don''t': \"\\xE9\\U0001F642\"}"
-    const node = yaml.parseStrict(data)
+    const node = yaml.parse(data)
     expectEqual(getStr(node, "x\0y"), "x\0y")
     const flow = getV(node, "flow")
     expectEqual(getStr(flow, "x\0y"), "it's")
     expectEqual(getStr(flow, "don't"), "é🙂")
-    const standalone = yaml.parseStrict(yaml.stringify(yaml.stringValue("x\0y")))
+    const standalone = yaml.parse(yaml.stringify(yaml.stringValue("x\0y")))
     expectEqual(yaml.asString(standalone)!, "x\0y")
 }
 
@@ -290,7 +290,7 @@ fn test_quoted_escape_diagnostic_byte_positions_and_recovery() throws(YamlError)
     expectEqual(yaml.asString(yaml.at(getV(block, "value"), 1)!)!, "tail")
     expectEqual(getStr(report.data, "end"), "yes")
     try {
-        const parsed = yaml.parseStrict(data)
+        const parsed = yaml.parse(data)
         expect(false)
     } catch (YamlError.InvalidScalar { line, column, message }) {
         expectEqual(line, 2)
@@ -313,7 +313,7 @@ fn test_quoted_malformed_scalar_forms() {
         expect(report.diagnostics[0].kind == yaml.YamlErrorKind.InvalidScalar)
         expectEqual(report.diagnostics[0].line, lines[i])
         expectEqual(report.diagnostics[0].column, columns[i])
-        expect((try? yaml.parse(malformed[i], strict: true)) == null)
+        expect((try? yaml.parse(malformed[i])) == null)
     }
 
     const recovered = yaml.parseReport("root:\n  \"ok\"\n  next: hidden\nend: kept")
@@ -340,7 +340,7 @@ fn test_stringify_value() throws(YamlError) {
 }
 
 @test
-fn test_stringify_nested_value() {
+fn test_stringify_nested_value() throws(YamlError) {
     const server = yaml.mappingValue(["host", "port"],
         [yaml.stringValue("localhost"), yaml.intValue(8080)])!
     var features: Array<YamlValue> = []
@@ -367,7 +367,7 @@ fn test_stringify_value_roundtrip() throws(YamlError) {
 // ===== Stringify Mapping =====
 
 @test
-fn test_stringify_mapping() {
+fn test_stringify_mapping() throws(YamlError) {
     const m = yaml.mappingValue(["key1", "key2"],
         [yaml.stringValue("val1"), yaml.intValue(42)])!
     var result = yaml.stringify(m)
@@ -409,7 +409,7 @@ fn test_inline_comments() throws(YamlError) {
 @test
 fn test_comments_following_multibyte_scalars() throws(YamlError) {
     const data = "语言: \"中文#😀\" # comment\nsymbol: \"escaped\\\" # inside\" # outside\nplain: Ω#value"
-    const doc = yaml.parseStrict(data)
+    const doc = yaml.parse(data)
     expectEqual(getStr(doc, "语言"), "中文#😀")
     expectEqual(getStr(doc, "symbol"), "escaped\" # inside")
     expectEqual(getStr(doc, "plain"), "Ω#value")

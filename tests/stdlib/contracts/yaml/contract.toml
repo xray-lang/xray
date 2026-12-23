@@ -16,6 +16,8 @@ intentional_semantic_changes = [
   "YAML parse/stringify semantics are owned by stdlib/yaml/yaml.xr as the sole source",
   "the value domain is the typed YamlValue enum (null/bool/int/float/string/binary/sequence/mapping/tagged/alias), wider than JSON",
   "parse failures raise typed YamlError; unsupported features are typed errors, never silently coerced to string/Json",
+  "parse is always strict; the strict parameter and parseStrict are gone, and any node can be the document",
+  "stringify raises YamlError for a value nested deeper than parse accepts and for a mapping with unequal keys and values",
   "JSON interop is an explicit, fallible conversion rather than an implicit lossy projection",
 ]
 known_legacy_bugs = [
@@ -33,7 +35,7 @@ new_behavior = "parse returns the typed YamlValue enum covering the YAML value d
 [[legacy_behavior]]
 id = "typed-parse-errors"
 classification = "required"
-new_behavior = "parse with strict=true and parseStrict raise typed YamlError on malformed input. Malformed quoted scalars report InvalidScalar with a one-based line and UTF-8 byte column. parseReport retains recoverable data and diagnostics."
+new_behavior = "parse and parseAll raise typed YamlError at the first mistake. Malformed quoted scalars report InvalidScalar with a one-based line and UTF-8 byte column. parseReport retains recoverable data and diagnostics."
 
 [[legacy_behavior]]
 id = "stringify-roundtrip"

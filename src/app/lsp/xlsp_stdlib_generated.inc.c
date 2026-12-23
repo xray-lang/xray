@@ -815,13 +815,12 @@ static const XlspSymbolInfo g_xlsp_stdlib_yaml_symbols[] = {
     {"mappingValue", XLSP_SYM_FUNCTION, "fn(keys: Array<string>, values: Array<YamlValue>): YamlValue?", "", NULL, 0},
     {"taggedValue", XLSP_SYM_FUNCTION, "fn(tag: YamlTag, value: YamlValue): YamlValue", "", NULL, 0},
     {"aliasValue", XLSP_SYM_FUNCTION, "fn(name: string): YamlValue", "", NULL, 0},
-    {"parse", XLSP_SYM_FUNCTION, "fn(data: string, strict?: bool) throws(YamlError): YamlValue", "", NULL, 0},
-    {"parseStrict", XLSP_SYM_FUNCTION, "fn(data: string) throws(YamlError): YamlValue", "", NULL, 0},
+    {"parse", XLSP_SYM_FUNCTION, "fn(data: string) throws(YamlError): YamlValue", "", NULL, 0},
     {"parseReport", XLSP_SYM_FUNCTION, "fn(data: string): YamlParseReport", "", NULL, 0},
     {"parseAll", XLSP_SYM_FUNCTION, "fn(data: string) throws(YamlError): Array<YamlValue>", "", NULL, 0},
-    {"parseFile", XLSP_SYM_FUNCTION, "fn(path: Path, strict?: bool) throws(YamlError): YamlValue", "", NULL, 0},
-    {"stringify", XLSP_SYM_FUNCTION, "fn(value: YamlValue, indent?: i64): string", "", NULL, 0},
-    {"writeFile", XLSP_SYM_FUNCTION, "fn(path: Path, value: YamlValue) throws(IoError): ()", "", NULL, 0},
+    {"parseFile", XLSP_SYM_FUNCTION, "fn(path: Path) throws(YamlError): YamlValue", "", NULL, 0},
+    {"stringify", XLSP_SYM_FUNCTION, "fn(value: YamlValue, indent?: i64) throws(YamlError): string", "", NULL, 0},
+    {"writeFile", XLSP_SYM_FUNCTION, "fn(path: Path, value: YamlValue) throws(IoError | YamlError): ()", "", NULL, 0},
     {"YamlAnchor", XLSP_SYM_CLASS, "type YamlAnchor", "Class type", NULL, 0},
     {"YamlTag", XLSP_SYM_CLASS, "type YamlTag", "Class type", NULL, 0},
     {"YamlValue", XLSP_SYM_CLASS, "type YamlValue", "Enum type", NULL, 0},
@@ -830,7 +829,7 @@ static const XlspSymbolInfo g_xlsp_stdlib_yaml_symbols[] = {
     {"YamlError", XLSP_SYM_CLASS, "type YamlError", "Enum type", NULL, 0},
     {"YamlParseReport", XLSP_SYM_CLASS, "type YamlParseReport", "Class type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_YAML_SYMBOL_COUNT 38
+#define GEN_XLSP_STDLIB_YAML_SYMBOL_COUNT 37
 
 static const XlspModuleInfo g_xlsp_stdlib_modules[] = {
     {"Coro", "Coro standard library module", g_xlsp_stdlib_coro_symbols, GEN_XLSP_STDLIB_CORO_SYMBOL_COUNT},

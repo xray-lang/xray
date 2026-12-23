@@ -10,7 +10,7 @@ fn exercise() {
 
     const target = path.Path("yaml-api-roundtrip.tmp")
     try! yaml.writeFile(target, parsed)
-    const roundTrip = try! yaml.parseFile(target, strict: true)
+    const roundTrip = try! yaml.parseFile(target)
     print(yaml.asInt(yaml.get(roundTrip, "item")!)!)
     try! io.remove(target)
     try {
@@ -20,7 +20,7 @@ fn exercise() {
     }
 
     try {
-        yaml.parseStrict("items: [!unsupported item]")
+        yaml.parse("items: [!unsupported item]")
     } catch (error: YamlError) {
         print(match (error) { YamlError.UnsupportedTag { message } => len(message) > 0, _ => false })
     }

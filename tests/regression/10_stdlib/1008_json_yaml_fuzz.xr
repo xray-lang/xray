@@ -1,7 +1,7 @@
 // Bounded parser stress for JSON and the typed YAML ADT.
 
 import yaml
-import { YamlValue } from yaml
+import { YamlValue, YamlError } from yaml
 
 fn get_int(value: YamlValue, key: string) -> i64 {
     return yaml.asInt(yaml.get(value, key)!) ?? -1
@@ -32,7 +32,7 @@ fn test_json_wide_objects() {
 }
 
 @test
-fn test_yaml_typed_roundtrip() {
+fn test_yaml_typed_roundtrip() throws(YamlError) {
     var source = "name: xray\nversion: 2\nitems: [one, two]"
     var parsed = yaml.parse(source)
     expectEqual(yaml.asString(yaml.get(parsed, "name")!), "xray")

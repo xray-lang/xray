@@ -14,14 +14,14 @@ fn runContract() {
     emit("yaml-value-domain", valuesOk)
     var rejected = false
     try {
-        yaml.parseStrict("not-a-mapping")
+        yaml.parse("[not, closed")
     } catch (e: YamlError) {
         rejected = true
     }
     emit("typed-parse-errors", rejected)
     const mapping = yaml.mappingValue(["name", "version"],
         [yaml.stringValue("xray"), yaml.intValue(2)])!
-    const round = try! yaml.parse(yaml.stringify(mapping))
+    const round = try! yaml.parse(try! yaml.stringify(mapping))
     emit("stringify-roundtrip", yaml.asString(yaml.get(round, "name")!)! == "xray" &&
         yaml.asInt(yaml.get(round, "version")!)! == 2)
 }

@@ -1,0 +1,109 @@
+["https://example.com", "12:30:00", {"a": "b:c"}]
+-42
+{"-foo": 1, "bar": -1}
+{"a:1": null, "b": 2, "c": 3}
+rejected InvalidMapping 1:4
+rejected InvalidSyntax 1:4
+[1, 2]
+{"a": 1}
+"hello"
+"one\ntwo\n"
+"text"
+{"a": 1}
+rejected InvalidSyntax 1:1
+rejected InvalidSyntax 2:1
+{"steps": [{"run": "a"}, {"run": "b"}], "name": "ci"}
+rejected InvalidMapping 3:2
+{"base": {"host": "h", "port": 1}, "use": {"host": "h", "port": 1}}
+[[1], "x", [[1], "x"], {"key": "v"}, {"key": "w"}]
+rejected UndefinedAlias 1:4
+rejected UndefinedAlias 1:8
+rejected InvalidSyntax 2:1
+{"a": [1, {"b": "x y"}, {"c": 2}]}
+rejected InvalidSyntax 1:4
+rejected InvalidSyntax 1:1
+rejected InvalidScalar 1:6
+rejected InvalidSyntax 1:5
+rejected InvalidSyntax 1:3
+rejected InvalidSyntax 1:5
+{"a": "x\n\ny", "b": 1}
+{"a": "x\n\ny\n", "b": 1}
+{"a": "x\n\ny\n\n\n", "b": 1}
+{"a": "x\ny", "b": 1}
+{"a": "x\ny\n", "b": 1}
+{"a": "x\ny\n\n\n", "b": 1}
+{"a": "", "b": "\n", "c": ""}
+{"a": ""}
+{"a": "x"}
+{"a": " x\ny"}
+[" x\n\n", " y\n"]
+{"a": "one two\nthree\n  four\n\nfive\n"}
+rejected InvalidScalar 1:4
+rejected InvalidScalar 3:1
+{"a": "one\n---\n...\ntwo\n", "b": 1}
+rejected InvalidScalar 1:1
+[{"a": 1, "b": 2}, {"c": 3, "d": {"e": 4}}]
+[[1, 2], [[3]]]
+rejected InvalidMapping 3:3
+rejected InvalidMapping 2:3
+rejected InvalidSyntax 2:1
+{"a": "one two\nthree", "b": "x\ny zw", "c": "p q"}
+rejected InvalidScalar 1:4
+rejected InvalidSyntax 1:23
+[null, null, null, null, "nULL"]
+[true, true, false, "yes", "tRUE"]
+[123, 5, 0, 31, 15, "1_0"]
+[1.0, 0.5, -1500.0, 1000.0, "1e", "1.2.3", "2024-01-02"]
+[.inf, -.inf, .inf, ".nAN", "+.nan"]
+"9223372036854775808"
+rejected UnsupportedFeature 1:1
+rejected UnsupportedFeature 1:1
+rejected UnsupportedTag 1:1
+rejected InvalidScalar 1:4
+rejected InvalidMapping 2:5
+document {"a": "x\n---\ny\n"}
+document [2]
+document "third"
+document null
+document null
+rejected
+{"a": [1, 2], "b": null, "c": "x", "d": 4}
+InvalidSyntax 1:4
+UndefinedAlias 2:4
+InvalidScalar 4:7
+!custom
+- 1
+- 2
+|
+!custom 1|
+- !custom
+  - 1
+  - 2
+-
+  k: !custom
+    - 1
+    - 2
+  e: !custom []
+|
+a node cannot have two tags
+"true": 0
+"null": 1
+"-": 2
+"-a": 3
+"123": 4
+"a b": 5
+"": 6
+"No": 7
+"y": 8
+k-1: 9
+"é": 10
+|
+true
+"\u0000\u0001\t\n\r\u001B\"\\\u007F\u0080\u0085 é\u2028\uFEFF😀"|
+true
+!!binary AP8QIA==|
+a mapping needs one value for each key
+true
+too deep 0:0
+rejected MaxDepthExceeded 1:515
+rejected MaxDepthExceeded 1:258

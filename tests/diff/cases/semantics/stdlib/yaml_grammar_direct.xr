@@ -1,0 +1,188 @@
+// yaml.parse reads one YAML 1.2 document and raises the first mistake. The
+// expected values are derived by hand from the grammar of YAML 1.2.2; places
+// are lines and UTF-8 bytes from 1.
+import yaml
+import { YamlErrorKind, YamlError, YamlTag, YamlValue } from yaml
+
+fn dump(value: YamlValue) -> string {
+    match (value) {
+        YamlValue.Sequence { items } => {
+            var parts: Array<string> = []
+            for (item in items) { parts.push(dump(item)) }
+            return "[" + parts.join(", ") + "]"
+        },
+        YamlValue.Mapping { keys, values } => {
+            var parts: Array<string> = []
+            for (var i = 0; i < len(keys); i++) {
+                parts.push(try! yaml.stringify(yaml.stringValue(keys[i])) + ": " + dump(values[i]))
+            }
+            return "{" + parts.join(", ") + "}"
+        },
+        _ => { return try! yaml.stringify(value) },
+    }
+}
+
+fn kindName(kind: YamlErrorKind) -> string {
+    return match (kind) {
+        YamlErrorKind.InvalidMapping => "InvalidMapping",
+        YamlErrorKind.InvalidScalar => "InvalidScalar",
+        YamlErrorKind.InvalidSyntax => "InvalidSyntax",
+        YamlErrorKind.MaxDepthExceeded => "MaxDepthExceeded",
+        YamlErrorKind.UndefinedAlias => "UndefinedAlias",
+        YamlErrorKind.UnsupportedTag => "UnsupportedTag",
+        YamlErrorKind.UnsupportedFeature => "UnsupportedFeature",
+    }
+}
+
+fn show(document: string) {
+    try {
+        print(dump(yaml.parse(document)))
+    } catch (error: YamlError) {
+        const first = yaml.parseReport(document).diagnostics[0]
+        print("rejected ${kindName(first.kind)} ${first.line}:${first.column}")
+    }
+}
+
+// A ':' or '-' is an indicator only before a gap.
+show("- https://example.com\n- 12:30:00\n- a: b:c\n")
+show("-42")
+show("-foo: 1\nbar: -1\n")
+show("{a:1, b: 2, \"c\":3}")
+show("a: b: c")
+show("a: - b")
+
+// Any node can be the document.
+show("[1, 2]")
+show("{a: 1}")
+show("hello")
+show("|\n one\n two\n")
+show("--- text\n...\n")
+show("%YAML 1.2\n---\na: 1\n")
+show("%YAML 1.2\na: 1\n")
+show("a: 1\n---\nb: 2\n")
+
+// A sequence may stand at the column of its key.
+show("steps:\n- run: a\n- run: b\nname: ci\n")
+show("a:\n  - 1\n - 2\n")
+
+// An anchor names a block collection, and an unknown alias is an error.
+show("base: &def\n  host: h\n  port: 1\nuse: *def\n")
+show("- &s\n  - 1\n- &t x\n- [*s, *t]\n- &k key: v\n- *k : w\n")
+show("a: *missing")
+show("a: &x [*x]")
+show("--- &a 1\n--- *a\n")
+
+// A flow collection may span lines and must be closed.
+show("a: [\n  1, # one\n  {b: x\n    y},\n  c: 2,\n]\n")
+show("a: [1, 2\nb: {x: 1\n")
+show("[1, 2")
+show("[\"a\" \"b\"]")
+show("[a, , b]")
+show("[a}")
+show("[a] b")
+
+// The chomping mark decides about the line breaks at the end.
+show("a: |-\n  x\n\n  y\n\n\nb: 1\n")
+show("a: |\n  x\n\n  y\n\n\nb: 1\n")
+show("a: |+\n  x\n\n  y\n\n\nb: 1\n")
+show("a: >-\n  x\n\n  y\n\n\nb: 1\n")
+show("a: >\n  x\n\n  y\n\n\nb: 1\n")
+show("a: >+\n  x\n\n  y\n\n\nb: 1\n")
+show("a: |-\nb: |+\n\nc: >\n")
+show("a: |")
+show("a: |\n  x")
+show("a: |2-\n   x\n  y\n")
+show("- |1+ # comment\n  x\n\n- >1\n  y\n")
+show("a: >\n  one\n  two\n\n  three\n    four\n\n  five\n")
+show("a: |x\n  y\n")
+show("a: |\n   \n  x\n")
+
+// A document marker stands at the start of a line outside block text.
+show("a: |\n  one\n  ---\n  ...\n  two\nb: 1\n")
+show("\"a\n--- b\"")
+
+// The first key of an entry sets the column of the others.
+show("-   a: 1\n    b: 2\n-  c: 3\n   d:\n      e: 4\n")
+show("- - 1\n  - 2\n- - - 3\n")
+show("a:\n    b: 1\n  c: 2\n")
+show("a: 1\n b: 2\n")
+show("a:\n\tb: 1\n")
+
+// Plain and quoted text folds its lines.
+show("a: one\n  two\n\n  three\nb: \"x\n\n  y \\\n  z\\\n  w\"\nc: 'p\n  q'\n")
+show("a: \"x\nb: 1\n")
+
+// Plain text has the types of the core schema.
+show("[null, Null, NULL, ~, , ]")
+show("[null, Null, NULL, ~, nULL]")
+show("[true, True, FALSE, yes, tRUE]")
+show("[0123, +5, -0, 0x1F, 0o17, 1_0]")
+show("[1., .5, -1.5e3, 1e3, 1e, 1.2.3, 2024-01-02]")
+show("[.inf, -.INF, +.Inf, .nAN, +.nan]")
+show("9223372036854775808")
+
+// What the value model cannot hold is reported.
+show("? a\n: b\n")
+show("[a]: b")
+show("!!str 1")
+show("a: @b")
+show("just\ntext: 1\n")
+
+// parseAll reads every document. Anchors end with their document.
+fn showAll(stream: string) {
+    try {
+        for (document in yaml.parseAll(stream)) { print("document " + dump(document)) }
+    } catch (error: YamlError) { print("rejected") }
+}
+showAll("---\na: |\n  x\n  ---\n  y\n---\n- 2\n...\n# note\nthird")
+showAll("---\n---\n")
+showAll("--- &a 1\n--- *a\n")
+showAll("")
+
+// parseReport reads on after a mistake.
+const report = yaml.parseReport("a: [1, 2\nb: *none\nc:\n  \"x\" y\n  z: 1\nd: 4\n")
+print(dump(report.data))
+for (item in report.diagnostics) { print("${kindName(item.kind)} ${item.line}:${item.column}") }
+
+// The writer keeps the content of a tagged collection, quotes what another
+// reader could take for something else, and escapes control characters.
+fn write(value: YamlValue) {
+    try {
+        print(yaml.stringify(value) + "|")
+    } catch (error: YamlError) {
+        match (error) {
+            YamlError.MaxDepthExceeded { line, column } => { print("too deep ${line}:${column}") },
+            YamlError.InvalidMapping { message } => { print(message) },
+            YamlError.UnsupportedTag { message } => { print(message) },
+            _ => { print("another error") },
+        }
+    }
+}
+fn tagged(value: YamlValue) -> YamlValue { return yaml.taggedValue(YamlTag("!", "custom"), value) }
+const pair = yaml.sequenceValue([yaml.intValue(1), yaml.intValue(2)])
+write(tagged(pair))
+write(tagged(yaml.intValue(1)))
+write(yaml.sequenceValue([tagged(pair), yaml.mappingValue(["k", "e"], [tagged(pair), tagged(yaml.sequenceValue([]))])!]))
+write(tagged(tagged(pair)))
+const names = ["true", "null", "-", "-a", "123", "a b", "", "No", "y", "k-1", "é"]
+var numbers: Array<YamlValue> = []
+for (var i = 0; i < len(names); i++) { numbers.push(yaml.intValue(i)) }
+const keyed = yaml.mappingValue(names, numbers)!
+write(keyed)
+print(yaml.keys(try! yaml.parse(try! yaml.stringify(keyed))) == names)
+const special = "\u{0}\u{1}\t\n\r\u{1B}\"\\\u{7F}\u{80}\u{85}\u{A0}é\u{2028}\u{FEFF}😀"
+write(yaml.stringValue(special))
+print(yaml.asString(try! yaml.parse(try! yaml.stringify(yaml.stringValue(special))))! == special)
+write(yaml.binaryValue([0, 255, 16, 32]))
+write(YamlValue.Mapping { keys: ["a"], values: [] })
+
+fn nested(depth: i64) -> YamlValue {
+    var value = yaml.intValue(7)
+    for (var i = 0; i < depth; i++) { value = yaml.sequenceValue([value]) }
+    return value
+}
+const deepest = try! yaml.stringify(nested(256))
+print(dump(try! yaml.parse(deepest)) == dump(nested(256)))
+write(nested(400))
+show("- ".repeat(300))
+show("[".repeat(300))

@@ -1,5 +1,5 @@
 {
   "module": "yaml",
   "summary": "YAML parsing",
-  "lead": "YAML parsing. Malformed quoted scalars produce an InvalidScalar diagnostic with a one-based line and UTF-8 byte column. parse with strict: true and parseStrict throw the diagnostic as YamlError. parseReport retains the recoverable data and diagnostics."
+  "lead": "YAML parsing. Malformed quoted scalars produce an InvalidScalar diagnostic with a one-based line and UTF-8 byte column. parse and parseAll throw the first diagnostic as YamlError. parseReport retains the recoverable data and diagnostics. Tags, explicit keys and collections as keys are reported as unsupported. stringify throws YamlError for a value that is nested too deeply or is no valid mapping."
 }

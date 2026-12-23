@@ -48,7 +48,7 @@ fn exerciseYaml() {
     print(yaml.asInt(yaml.get(docs[0], "a")!) ?? -1)
     print(yaml.asInt(yaml.get(docs[1], "b")!) ?? -1)
 
-    var strict = try! yaml.parseStrict("name: Alice\nage: 30")
+    var strict = try! yaml.parse("name: Alice\nage: 30")
     print(yaml.asString(yaml.get(strict, "name")!) ?? "")
 
     var report = yaml.parseReport("name: Alice\nage: 30")
@@ -57,7 +57,7 @@ fn exerciseYaml() {
 
     const root = yaml.mappingValue(["name", "version", "debug"],
         [yaml.stringValue("xray"), yaml.intValue(1), yaml.boolValue(false)])!
-    var out = yaml.stringify(root)
+    var out = try! yaml.stringify(root)
     var reparsed = try! yaml.parse(out)
     print(yaml.asString(yaml.get(reparsed, "name")!) ?? "")
     print(yaml.asInt(yaml.get(reparsed, "version")!) ?? -1)

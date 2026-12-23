@@ -8,7 +8,7 @@ fn exercise() {
     const sequence = yaml.sequenceValue(elements)
     const values: Array<YamlValue> = [yaml.stringValue("xray"), sequence]
     const document = yaml.mappingValue(["name", "items"], values)!
-    print(yaml.stringify(document, indent: 2) + "...")
+    print(try! yaml.stringify(document, indent: 2) + "...")
 }
 
 exercise()

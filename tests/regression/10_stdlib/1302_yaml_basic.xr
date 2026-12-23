@@ -15,7 +15,7 @@ fn atInt(v: YamlValue, i: i64) -> i64 { return yaml.asInt(yaml.at(v, i)!) ?? -1 
 @test
 fn test_parse_basic() throws(YamlError) {
     var data = "name: Alice\nage: 30\nactive: true"
-    var obj = yaml.parse(data, strict: true)
+    var obj = yaml.parse(data)
     expectEqual(getStr(obj, "name"), "Alice")
     expectEqual(getInt(obj, "age"), 30)
     expectEqual(getBool(obj, "active"), true)
