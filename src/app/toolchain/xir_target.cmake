@@ -21,7 +21,6 @@ if(WIN32 OR XR_XIR_POSIX_SDK_ARCHITECTURE)
     add_library(xray_xir_target STATIC
         ${CMAKE_CURRENT_LIST_DIR}/xtc_xir_target.c
         ${CMAKE_CURRENT_LIST_DIR}/xtc_xir_sysroot.c
-        ${CMAKE_CURRENT_LIST_DIR}/xtc_xir_images.c
         ${CMAKE_CURRENT_LIST_DIR}/../../base/xsha256.c
         ${CMAKE_CURRENT_LIST_DIR}/../../base/xutf8.c)
     target_link_libraries(xray_xir_target PUBLIC xray_compile_resources)

@@ -9,6 +9,7 @@
 #ifndef XTC_DEPENDENCIES_H
 #define XTC_DEPENDENCIES_H
 #include "xtc_xir_target.h"
+#include "base/xcompile_resources.h"
 
 typedef enum XrDependencyFormat {
     XR_DEPENDENCY_MSVC_SOURCE_1_2,

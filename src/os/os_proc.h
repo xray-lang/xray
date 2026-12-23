@@ -56,8 +56,7 @@ typedef enum XrOsProcStatus {
     XR_PROC_MEMORY_LIMIT, XR_PROC_OVERFLOW
 } XrOsProcStatus;
 
-/* Callbacks are mandatory. The context is borrowed during spawn, and until
- * close when image observation is enabled.
+/* Callbacks are mandatory. The context is borrowed during spawn.
  * Compiler callers pass their ledger; execution callers explicitly choose
  * their allocation policy. No allocation policy is selected implicitly. */
 typedef struct XrProcMemory {
@@ -67,29 +66,6 @@ typedef struct XrProcMemory {
 } XrProcMemory;
 XR_FUNC XrProcMemory xr_proc_system_memory(void);
 XR_FUNC XrOsProcStatus xr_proc_last_error(void);
-
-typedef enum XrProcImageMode {
-    XR_PROC_IMAGES_NONE, XR_PROC_IMAGES_WINDOWS_TREE
-} XrProcImageMode;
-/* ROOT revokes remaining group execution after root EXIT is acknowledged.
- * Image events and job accounting still have to drain normally. */
-typedef enum XrProcCompletionPolicy {
-    XR_PROC_COMPLETE_TREE, XR_PROC_COMPLETE_ROOT
-} XrProcCompletionPolicy;
-typedef enum XrProcImageKind {
-    XR_PROC_IMAGE_EXECUTABLE, XR_PROC_IMAGE_DLL
-} XrProcImageKind;
-typedef struct XrProcImageEvent {
-    XrProcId pid;
-    XrProcImageKind kind;
-    /* A real Windows file HANDLE, borrowed only during observe. Duplicate it
-     * inside the callback to retain it; never close this borrowed handle. */
-    intptr_t file_handle;
-} XrProcImageEvent;
-typedef struct XrProcImageObserver {
-    void *context;
-    XrOsProcStatus (*observe)(void *context, const XrProcImageEvent *event);
-} XrProcImageObserver;
 
 typedef struct XrProcSpawnOptions {
     XrProcMemory memory;
@@ -108,9 +84,6 @@ typedef struct XrProcSpawnOptions {
     XrPipeHandle stderr_write;
     bool detached;
     bool new_process_group;
-    XrProcImageMode image_mode;
-    XrProcImageObserver image_observer;
-    XrProcCompletionPolicy completion_policy;
     /* Windows console children run without creating or inheriting a console.
      * This is independent of process-group ownership; GUI windows are outside
      * this request. POSIX spawn does not create a console window. */
@@ -127,22 +100,6 @@ typedef struct XrProcSpawnOptions {
     bool *directory_refused;
 } XrProcSpawnOptions;
 
-typedef struct XrProcImagePumpResult {
-    bool drained;
-    bool progressed;
-} XrProcImagePumpResult;
-
-/* Image observation requires a non-detached owned group. Its memory policy
- * and observer are copied, and their contexts remain borrowed until close.
- * Spawn/pump/wait/close use the creating thread. A thread cannot own two
- * active image roots; callbacks cannot recursively pump or close their root.
- * Each pump requests at most a 1 ms event wait and processes at most one event.
- * OS scheduling can exceed that request. Progressed means one
- * event was continued; idle polls can sleep without throttling queued events.
- * Failure preserves the entire output and is sticky until close. Drained means all observed debuggees
- * exited, not that these facts confer target authority. */
-XR_FUNC XrOsProcStatus xr_proc_pump_images(XrProcId pid, XrProcImagePumpResult *output);
-
 /* Failure preserves output. Successful waits consume ordinary child owners. Group IDs require close
  * after wait, including failed waits; close terminates remaining descendants.
  * Detached IDs are informational and must not be waited or closed. */
@@ -150,7 +107,7 @@ XR_FUNC XrOsProcStatus xr_proc_spawn(const char *prog, const char *const argv[],
     const XrProcSpawnOptions *options, XrProcId *output);
 /* Only an owned new_process_group request can be closed. */
 XR_FUNC int xr_proc_close(XrProcId pid);
-/* Release an owned non-observed Windows group without terminating its leader
+/* Release an owned Windows group without terminating its leader
  * or descendants. Serialize all operations on that group. Release allocates
  * nothing. Its reservation refuses competing or reentrant wait, close, kill
  * and release until the OS job-policy transaction settles.
@@ -159,8 +116,8 @@ XR_FUNC int xr_proc_close(XrProcId pid);
  * kill-on-close policy is revoked and *owner becomes XR_PROC_INVALID. A later
  * handle-close error reports IO with *owner already invalid: target execution
  * has been released and must not be aborted as though the transfer had failed.
- * Success does not grant another owner or a waitable PID. Image-observed groups
- * and POSIX release are unsupported and preserve *owner. */
+ * Success does not grant another owner or a waitable PID. POSIX release is
+ * unsupported and preserves *owner. */
 XR_FUNC XrOsProcStatus xr_proc_release(XrProcId *owner);
 
 // Wait for the child identified by `pid` to exit. Blocks until the

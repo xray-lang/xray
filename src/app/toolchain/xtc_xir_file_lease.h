@@ -10,6 +10,7 @@
 #ifndef XTC_XIR_FILE_LEASE_H
 #define XTC_XIR_FILE_LEASE_H
 #include "xtc_xir_target.h"
+#include "../../base/xcompile_resources.h"
 #include <stdbool.h>
 #include <wchar.h>
 

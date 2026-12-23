@@ -141,7 +141,6 @@ static void processes(void) {
         XrProcessSpec spec; XrToolchainProcess *process = NULL; XrProcessResult result = {0};
         xtc_process_spec_init(&spec, "/bin/sh", 30000);
         spec.environment_source = XTC_PROCESS_ENV_EXPLICIT; spec.cwd = "/";
-        spec.completion_policy = i % 2 ? XR_PROC_COMPLETE_ROOT : XR_PROC_COMPLETE_TREE;
         spec.argv[1] = "-c"; spec.argv[2] = i % 4 < 2 ? "exit 0" : "exit 3";
         CHECK(xtc_process_prepare(resources, &spec, &process) == XTC_PROCESS_OK);
         XrProcessDiagnostic diagnostic = {0};

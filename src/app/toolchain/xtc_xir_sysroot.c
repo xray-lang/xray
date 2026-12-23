@@ -15,7 +15,7 @@
 #include "../../base/xchecks.h"
 #include <string.h>
 struct XtcXirFileLease {
-    XrXirTargetSnapshot storage;
+    XtcXirLeaseStorage storage;
     XtcXirLock *lock;
     bool directory;
     XtcXirFileFacts file;
@@ -29,7 +29,6 @@ struct XtcXirFileLease {
 #ifdef XR_OS_WINDOWS
 #include <windows.h>
 #include "xtc_xir_sysroot_windows.inc.c"
-#include "xtc_xir_hash_proof.inc.c"
 #include "xtc_xir_file_lease_windows.inc.c"
 #else
 #include "xtc_xir_file_lease_posix.inc.c"
@@ -38,7 +37,7 @@ XR_FUNC XrXirTargetStatus xtc_xir_file_lease_read(XtcXirFileLease *lease, size_t
     void **owned_bytes, size_t *length) {
     if (!lease || lease->directory) return XR_XIR_TARGET_INVALID;
 #ifdef XR_OS_WINDOWS
-    return xtc_xir_sysroot_read(&lease->storage, lease->lock, lease->file.length, limit, owned_bytes, length);
+    return file_lease_windows_read(lease, limit, owned_bytes, length);
 #else
     return file_lease_posix_read(lease, limit, owned_bytes, length);
 #endif
@@ -54,7 +53,9 @@ XR_FUNC const XtcXirDirectoryFacts *xtc_xir_file_lease_directory_facts(const Xtc
 }
 XR_FUNC void xtc_xir_file_lease_free(XtcXirFileLease *lease) {
     if (!lease) return;
-    xtc_xir_sysroot_close(&lease->storage);
+#ifdef XR_OS_WINDOWS
+    sysroot_close(&lease->storage);
+#endif
     while (lease->storage.memory) {
         XtcXirMemory *memory = lease->storage.memory; lease->storage.memory = memory->next;
         xr_compile_resources_free(memory);

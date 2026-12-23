@@ -8,8 +8,8 @@
  * xtc_xir_file_lease_windows.inc.c - Role-neutral leases using sysroot ownership
  */
 static XrXirTargetStatus file_lease_open(XrCompileResources *resources, const char *path,
-    bool directory,XtcXirHashProofCache *cache,XtcXirFileLease **output) {
-    if (!resources || !path || !output || *output || (cache && cache->resources!=resources)) return XR_XIR_TARGET_INVALID;
+    bool directory, XtcXirFileLease **output) {
+    if (!resources || !path || !output || *output) return XR_XIR_TARGET_INVALID;
     void *memory = NULL;
     XrCompileResourceStatus allocated = xr_compile_resources_calloc(resources, 1, sizeof(XtcXirFileLease), &memory);
     if (allocated != XR_COMPILE_RESOURCE_OK)
@@ -18,52 +18,36 @@ static XrXirTargetStatus file_lease_open(XrCompileResources *resources, const ch
             allocated == XR_COMPILE_RESOURCE_OUT_OF_MEMORY ? XR_XIR_TARGET_OUT_OF_MEMORY : XR_XIR_TARGET_INVALID;
     XtcXirFileLease *lease = memory;
     lease->storage.resources = resources; lease->directory = directory;
-    XrXirTargetSnapshot *storage = &lease->storage;
+    XtcXirLeaseStorage *storage = &lease->storage;
     const char *canonical = NULL;
-    bool owned_scratch=cache!=NULL;
-    if(owned_scratch) {
-        void *scratch=NULL;
-        XrCompileResourceStatus made=xr_compile_resources_alloc(resources,XTC_XIR_TARGET_PATH_LIMIT*sizeof(wchar_t),&scratch);
-        if(made!=XR_COMPILE_RESOURCE_OK)xtc_xir_target_fail(storage,made==XR_COMPILE_RESOURCE_MEMORY_LIMIT ? XR_XIR_TARGET_MEMORY_LIMIT :
-        made==XR_COMPILE_RESOURCE_OVERFLOW ? XR_XIR_TARGET_OVERFLOW :made==XR_COMPILE_RESOURCE_OUT_OF_MEMORY?XR_XIR_TARGET_OUT_OF_MEMORY:XR_XIR_TARGET_INVALID);
-        storage->scratch=scratch;
-    } else storage->scratch=xtc_xir_target_allocate(storage,XTC_XIR_TARGET_PATH_LIMIT*sizeof(wchar_t));
+    storage->scratch = xtc_xir_target_allocate(storage, XTC_XIR_TARGET_PATH_LIMIT * sizeof(wchar_t));
     if (storage->scratch && sysroot_open_path(storage, path, directory, &canonical, &lease->lock)) {
         if (directory) {
             if (sysroot_id(storage, lease->lock->handle, &lease->directory_facts.volume, lease->directory_facts.file_id) &&
                 storage->status == XR_XIR_TARGET_OK) {
                 lease->directory_facts.path = canonical; lease->directory_facts.native_path = lease->lock->path;
             }
-        } else {
-            XrXirTargetFile file = {0};
-            if (sysroot_hash_with_proof(storage, lease->lock, &file,cache) && storage->status == XR_XIR_TARGET_OK) {
-                lease->file.path = canonical; lease->file.length = file.length;
-                memcpy(lease->file.digest, file.digest, sizeof(lease->file.digest));
-            }
-        }
+        } else if (sysroot_hash(storage, lease->lock, &lease->file)) lease->file.path = canonical;
     }
-    if(owned_scratch) { xr_compile_resources_free(storage->scratch);storage->scratch=NULL; }
     XrXirTargetStatus status = storage->status;
     if (status != XR_XIR_TARGET_OK) { xtc_xir_file_lease_free(lease); return status; }
     *output = lease; return XR_XIR_TARGET_OK;
 }
 XR_FUNC XrXirTargetStatus xtc_xir_file_lease_open(XrCompileResources *resources,
     const char *path, XtcXirFileLease **output) {
-    return file_lease_open(resources,path,false,NULL,output);
-}
-XR_FUNC XrXirTargetStatus xtc_xir_file_lease_open_with_proof(XrCompileResources *resources,
-    const char *path,XtcXirHashProofCache *cache,XtcXirFileLease **output) {
-    if(!cache)return XR_XIR_TARGET_INVALID;
-    return file_lease_open(resources,path,false,cache,output);
+    return file_lease_open(resources, path, false, output);
 }
 XR_FUNC XrXirTargetStatus xtc_xir_file_lease_directory_open(XrCompileResources *resources,
     const char *path, XtcXirFileLease **output) {
-    return file_lease_open(resources,path,true,NULL,output);
+    return file_lease_open(resources, path, true, output);
 }
-XR_FUNC XrXirTargetStatus xtc_xir_sysroot_read(XrXirTargetSnapshot *storage,
-    XtcXirLock *lock, uint64_t file_length, size_t limit, void **owned_bytes, size_t *length) {
-    if (!storage || !lock || lock->directory || !limit || !owned_bytes || *owned_bytes || !length || *length)
-        return XR_XIR_TARGET_INVALID;
+static XrXirTargetStatus file_lease_windows_read(XtcXirFileLease *lease, size_t limit,
+    void **owned_bytes, size_t *length) {
+    XR_DCHECK(!lease->directory && lease->lock, "only file leases are read");
+    XtcXirLeaseStorage *storage = &lease->storage;
+    const XtcXirLock *lock = lease->lock;
+    uint64_t file_length = lease->file.length;
+    if (!limit || !owned_bytes || *owned_bytes || !length || *length) return XR_XIR_TARGET_INVALID;
     if (storage->status != XR_XIR_TARGET_OK) return storage->status;
     if (file_length > SIZE_MAX) {
         xtc_xir_target_fail(storage, XR_XIR_TARGET_OVERFLOW); return storage->status;
