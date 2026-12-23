@@ -32,9 +32,7 @@
 #include "xnative_host_process.h"
 #include "xnative_host_file.h"
 #include "xnative_host_nullable.h"
-#include "xnative_host_stat.h"
 #include "xnative_host_io.h"
-#include "xnative_host_temp.h"
 #include "xnative_execution.h"
 #include "shared/xerror_codes.h"
 #include "shared/xnative_host_leaf.h"
@@ -1568,23 +1566,14 @@ XRAY_API XrtManagedStatus xrt_native_net_accept_finish(XrtAcceptWait *wait, XrtM
 
 XRAY_API XrtManagedHeader *xrt_native_host_file_open_read(uint32_t callable, const XrtNativeFileOpenRead *call,
     uint32_t source) {
-    uint32_t native_class_id = xr_native_host_path_result_class(callable);
-    XRT_PROVEN(call && native_class_id && xrt_backing_string_matches(call->path),
-        "the compiler pairs a path query with its callable and a String path");
+    XRT_PROVEN(call && xr_native_host_shape(callable) == XR_NATIVE_HOST_FILE_OPEN_READ &&
+        xrt_backing_string_matches(call->path), "the compiler pairs a file open with its callable and a String path");
     XrtExec *exec = xrt_exec_current();
-    XrtBoundClass binding = native_class_id == XR_NATIVE_DECLARATION_FILE_STORAGE ?
-        native_file_class(exec, call->image, call->type, source) : native_class(exec, call->image, call->type, source);
+    XrtBoundClass binding = native_file_class(exec, call->image, call->type, source);
     const XrtValuePlan *element = native_host_optional_element(exec, call->image, call->result_type, source);
     XRT_PROVEN(element == binding.plan, "the optional result holds the queried class");
     (void)element;
     XrtManagedHeader *made = NULL;
-    if (native_class_id == XR_NATIVE_DECLARATION_FILE_STAT) {
-        XrtHostStatResult stat = xrt_host_stat_result(binding, call->path, source, &made);
-        if (stat.host != XR_OS_IO_OK && !xrt_host_io_withdrawn(stat.host))
-            native_host_fatal(exec, stat.host, source);
-        else if (stat.managed != XRT_MANAGED_OK) xrt_fatal_managed(exec, stat.managed, source);
-        return made;
-    }
     XrtHostFileOpen opened = xrt_host_file_open_current(binding, (const XrtStringBacking *)call->path,
         false, false, source, &made);
     return native_host_file_opened(opened, made, source);
@@ -1612,39 +1601,6 @@ XRAY_API XrtManagedHeader *xrt_native_host_file_read(uint32_t callable, const Xr
     if (read.managed != XRT_MANAGED_OK) xrt_fatal_managed(exec, read.managed, source);
     else if (read.host != XR_OS_IO_OK && !xrt_host_io_withdrawn(read.host))
         native_host_fatal(exec, read.host, source);
-    return made;
-}
-
-XRAY_API XrtManagedHeader *xrt_native_host_text_result(uint32_t callable, const XrtNativeHostTextResult *call,
-    uint32_t source) {
-    XRT_PROVEN(call && xrt_backing_string_matches(call->operand), "a host text query takes a String operand");
-    XrtExec *exec = xrt_exec_current();
-    const bool directory = callable == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR;
-    const XrtValuePlan *optional = native_host_optional_element(exec, call->image, call->result_type, source);
-    XrtBoundClass path = {0};
-    if (directory || callable == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_FILE) {
-        const uint32_t type = call->image->types[call->result_type - 1].nullable_element;
-        XRT_PROVEN(xrt_value_image_io_path_shape(call->image, type), "a temporary path query yields a Path");
-        path = native_class(exec, call->image, type, source);
-        XRT_PROVEN(path.plan == optional,
-            "the Path class is the optional element");
-    }
-#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
-    XrtValuePlanSpec element;
-    XR_CHECK(directory || callable == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_FILE ||
-        (xrt_value_plan_view(optional, &element) == XRT_MANAGED_OK && element.kind == XRT_VALUE_STRING),
-        "a host text query yields an optional String");
-#endif
-    (void)optional;
-    XrtManagedHeader *made = NULL;
-    if (callable == XR_NATIVE_CALLABLE_IO_READLINK || callable == XR_NATIVE_CALLABLE_IO_REALPATH) {
-        bool follow = callable == XR_NATIVE_CALLABLE_IO_REALPATH;
-        (void)xrt_execution_link_result(exec, call->operand, follow, source, &made);
-        return made;
-    }
-    XRT_PROVEN(callable == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR || callable == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_FILE,
-        "the remaining host text queries create temporary paths");
-    (void)xrt_execution_temp_path(exec, call->operand, directory, &path, source, &made);
     return made;
 }
 
@@ -1751,60 +1707,6 @@ XRAY_API double xrt_os_uptime(uint32_t source) {
     XrOsIoStatus status = xr_os_io_uptime(&seconds);
     if (status != XR_OS_IO_OK) native_host_fatal(xrt_exec_current(), status, source);
     return seconds;
-}
-
-XRAY_API int64_t xrt_native_host_directory_open(const XrtManagedHeader *path, uint32_t source) {
-    XRT_PROVEN(xrt_backing_string_matches(path), "a directory opens at a String path");
-    const XrtStringBacking *text = (const XrtStringBacking *)path;
-    int64_t token = 0;
-    XrOsIoStatus status = xrt_host_directory_open((XrOsPathSpan){text->bytes, text->length}, &token);
-    if (status != XR_OS_IO_OK) {
-        if (!xrt_host_io_withdrawn(status)) native_host_fatal(xrt_exec_current(), status, source);
-        return 0;
-    }
-    return token;
-}
-
-static XrtManagedStatus directory_next_prepare(XrtValueRoot *execution, const XrtNativeDirectoryNext *call,
-    const XrtBackingTypes **types) {
-    XRT_PROVEN(call, "a directory read has its call record");
-    const XrtValuePlan *element = NULL;
-    XrtManagedStatus status = native_host_optional_element_status(execution->managed, call->image,
-        call->result_type, &element);
-    if (status != XRT_MANAGED_OK) return status;
-    XrtValuePlanSpec spec;
-    bool viewed = xrt_value_plan_view(element, &spec) == XRT_MANAGED_OK;
-    XRT_PROVEN(viewed && spec.kind == XRT_VALUE_STRING, "a directory entry is an optional String");
-    (void)viewed;
-    return xrt_native_values_backings(execution, types);
-}
-
-XRAY_API XrtManagedHeader *xrt_native_host_directory_next(const XrtNativeDirectoryNext *call, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    (void)native_values(exec, source);
-    XrtManagedHeader *made = NULL;
-    const XrtBackingTypes *types = NULL;
-    XrtManagedStatus status = directory_next_prepare(xrt_value_root_current(source), call, &types);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
-
-    XrtHostDirectoryName name = {0};
-    XrOsIoStatus host = xrt_host_directory_next(call->token, &name);
-    /* A refused read is an empty entry with the reason recorded; the end of
-     * the directory is one without. */
-    if (host == XR_OS_IO_END || host == XR_OS_IO_IO) return NULL;
-    if (xrt_host_io_withdrawn(host)) return NULL;
-    if (host != XR_OS_IO_OK) native_host_fatal(exec, host, source);
-    status = xrt_string_backing_create(types, name.text.bytes, name.text.length, 0, &made);
-    xrt_host_directory_name_drop(&name);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
-    return made;
-}
-
-XRAY_API bool xrt_native_host_directory_close(int64_t token, uint32_t source) {
-    bool closed = false;
-    XrOsIoStatus status = xrt_host_directory_close(token, &closed);
-    if (status != XR_OS_IO_OK) native_host_fatal(xrt_exec_current(), status, source);
-    return closed;
 }
 
 XRAY_API XrtManagedHeader *xrt_native_host_file_standard(uint32_t callable,
@@ -2346,23 +2248,6 @@ XRAY_API XrtManagedHeader *xrt_native_class_string_field_copy(const XrtNativeCla
     if (status == XRT_MANAGED_OK) status = xrt_class_string_field_copy(&access, present, &made);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     return made;
-}
-static const XrtValuePlan *native_host_path_plan(const XrtValueImage *image, uint32_t type, uint32_t source) {
-    XRT_PROVEN(xrt_value_image_io_path_shape(image, type), "a host path mutation takes a Path");
-    const XrtValuePlan *plan = NULL;
-    XrtManagedStatus status = xrt_native_values_bound_class_plan(xrt_value_root_active(), image, type, &plan);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-    return plan;
-}
-XRAY_API bool xrt_native_host_chdir(const XrtManagedHeader *path, const XrtValueImage *image,
-    uint32_t type, uint32_t source) {
-    const XrtValuePlan *plan = native_host_path_plan(image, type, source);
-    return plan && xrt_host_chdir_bound(path, plan, source);
-}
-XRAY_API bool xrt_native_host_chmod(const XrtManagedHeader *path, const XrtValueImage *image,
-    uint32_t type, int64_t mode, uint32_t source) {
-    const XrtValuePlan *plan = native_host_path_plan(image, type, source);
-    return plan && xrt_host_chmod_bound(path, plan, mode, source);
 }
 
 XRAY_API void xrt_native_class_string_field_replace(const XrtNativeClassField *field,

@@ -20,15 +20,14 @@ typedef struct XrtHostTempResult {
 } XrtHostTempResult;
 
 /* The current callback returns normally and cannot reenter guest code. A kept
- * path puts its result in the true-empty output: a String, or an instance of
- * path when one is given for a directory. Every other outcome leaves the
+ * path puts its String in the true-empty output. Every other outcome leaves the
  * output empty and releases the prepared result before return. The caller
  * supplies an empty retry owner and assumes any remaining rollback obligation
  * even if the call fails. Occupied outputs are rejected before any host
  * operation and retain their original owners. */
 XR_FUNC XrtHostTempResult xrt_host_temp_publish(const XrtManagedHeader *root, bool directory,
-    const XrtBoundClass *path, bool (*current)(void *), void *context, uint32_t source_id,
-    XrtHostTempRetry **retained, XrtManagedHeader **empty);
+    bool (*current)(void *), void *context, uint32_t source_id, XrtHostTempRetry **retained,
+    XrtManagedHeader **empty);
 
 /* An unsuccessful low-level rollback preserves the handle for another attempt. */
 XR_FUNC XrOsIoStatus xrt_host_temp_retry(XrtHostTempRetry **);

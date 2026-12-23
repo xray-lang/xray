@@ -123,7 +123,6 @@ enum {
     XRT_VALUE_TASK_LOCAL_KEY = 8u,
     XRT_VALUE_RECORD_SCALAR_OPTIONALS = 16u,
     XRT_VALUE_RECORD_JSON_FIELDS = 32u,
-    XRT_VALUE_IO_PATH = 64u,
     /* The sealed Context class: one immutable i64 holding a retained binding chain. */
     XRT_VALUE_CONTEXT_SNAPSHOT = 128u,
     /* Signature rows keep XRT_VALUE_SENDABLE in the same flags word, so the

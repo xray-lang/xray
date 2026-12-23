@@ -168,10 +168,6 @@ XRAY_API void xrt_native_class_array_field_push_f64(const XrtNativeClassField *,
     double item, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_set_string(const XrtNativeClassField *,
     int64_t index, const XrtStringBacking *item, uint32_t source_id);
-/* Executes a numbered synchronous path operation. The String is borrowed for
- * this call only. A host refusal returns false with OK status. Cancellation
- * returns false after releasing temporary state and records its source. */
-XRAY_API bool xrt_native_host_path_bool(uint32_t callable, const XrtStringBacking *, uint32_t source_id);
 typedef struct XrtNativeFileOpen {
     const XrtValueImage *image;
     uint32_t type;
@@ -219,33 +215,6 @@ XRAY_API int64_t xrt_native_host_file_write(uint32_t callable, const XrtNativeFi
 /* Records what main received. A program that calls host functions
  * does this before its entry. */
 XRAY_API void xrt_native_program_arguments(int count, char **values);
-/* The admitted Path home must match the canonical type in its receiving image. */
-XRAY_API bool xrt_native_host_chdir(const XrtManagedHeader *, const XrtValueImage *, uint32_t type, uint32_t source_id);
-XRAY_API bool xrt_native_host_chmod(const XrtManagedHeader *, const XrtValueImage *, uint32_t type, int64_t mode,
-    uint32_t source_id);
-typedef struct XrtNativeHostTextResult {
-    const XrtValueImage *image;
-    uint32_t result_type;
-    const XrtManagedHeader *operand;
-} XrtNativeHostTextResult;
-/* A textual host leaf returns the owned text it produced, or NULL for None
- * when the host refuses; the caller stores it in its Nullable home. A missing receiving binding or a transport allocation failure
- * ends the execution instead, because neither can promise the empty optional.
- * The callable decides which primitive runs; the operand is the borrowed text
- * argument that primitive consumes. */
-XRAY_API XrtManagedHeader *xrt_native_host_text_result(uint32_t callable, const XrtNativeHostTextResult *,
-    uint32_t source_id);
-typedef struct XrtNativeDirectoryNext {
-    const XrtValueImage *image;
-    uint32_t result_type;
-    int64_t token;
-} XrtNativeDirectoryNext;
-/* The directory token belongs to the current execution root. Next returns
- * the owned name for the caller's Nullable home; only actual end-of-stream
- * returns NULL for None. */
-XRAY_API int64_t xrt_native_host_directory_open(const XrtManagedHeader *path, uint32_t source_id);
-XRAY_API XrtManagedHeader *xrt_native_host_directory_next(const XrtNativeDirectoryNext *, uint32_t source_id);
-XRAY_API bool xrt_native_host_directory_close(int64_t token, uint32_t source_id);
 /* String producers return one new complete owner for the caller to store.
  * Inputs are borrowed until return only. */
 XRAY_API XrtManagedHeader *xrt_native_string_create(const char *bytes, size_t length, uint32_t source_id);

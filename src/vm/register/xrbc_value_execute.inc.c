@@ -2136,70 +2136,6 @@ static XrtManagedStatus rbc_value_buffer_binding(XrRbcStack *stack, uint32_t typ
         XRT_PROVEN(binding->ops->billing == stack->values->billing, "a Buffer class bills the running execution");
     return status;
 }
-static XrtManagedStatus rbc_value_host_text_result(XrRbcStack *stack,
-    RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
-    const XrtStringBacking *operand = NULL;
-    XrtManagedStatus status = rbc_value_string_borrow(activation, access.source, &operand);
-    if (status != XRT_MANAGED_OK) return status;
-    const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
-    XrtManagedHeader *made = NULL;
-    if (access.index == XR_NATIVE_CALLABLE_IO_READLINK || access.index == XR_NATIVE_CALLABLE_IO_REALPATH) {
-        bool follow = access.index == XR_NATIVE_CALLABLE_IO_REALPATH;
-        if (xrt_execution_link_result(xrt_exec_current(), (const XrtManagedHeader *)operand,
-                follow, source, &made) != XRT_STATUS_OK) return XRT_MANAGED_OK;
-        return rbc_value_store_nullable(activation, home, XRT_MANAGED_OK, made);
-    }
-    if (access.index != XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR && access.index != XR_NATIVE_CALLABLE_IO_MAKE_TEMP_FILE)
-        return XRT_MANAGED_ARGUMENT;
-    const bool directory = access.index == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR;
-    XrtBoundClass path = {0};
-    const XrtValueImage *image = activation->image;
-    if (!image || !home->type || home->type > image->type_count) return XRT_MANAGED_ARGUMENT;
-    const uint32_t type = image->types[home->type - 1].nullable_element;
-    if (!xrt_value_image_io_path_shape(image, type)) return XRT_MANAGED_ARGUMENT;
-    const XrRbcValueClassResolver resolver = {.stack=stack};
-    status = rbc_value_class_binding(&resolver, type, &path);
-    if (status != XRT_MANAGED_OK) return status;
-    XrtExec *exec = xrt_exec_current();
-    if (xrt_execution_temp_path(exec, (const XrtManagedHeader *)operand, directory, &path,
-            source, &made) != XRT_STATUS_OK) return XRT_MANAGED_OK;
-    return rbc_value_store_nullable(activation, home, XRT_MANAGED_OK, made);
-}
-
-static XrtNativeDirectoryNext rbc_value_directory_destination(RbcValueActivation *activation, uint32_t value,
-    int64_t token) {
-    const XrLirValueHome *home = rbc_value_home(activation->code, value);
-    return (XrtNativeDirectoryNext){.image=activation->image, .result_type=home->type, .token=token};
-}
-
-static XrtManagedStatus rbc_value_host_directory(XrRbcStack *stack,
-    RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
-    if (access.index == XR_NATIVE_CALLABLE_IO_DIR_OPEN) {
-        XrRbcRegister *result = rbc_value_register(stack, activation, access.result);
-        if (!result) return XRT_MANAGED_ARGUMENT;
-        const XrtStringBacking *path = NULL;
-        XrtManagedStatus status = rbc_value_string_borrow(activation, access.source, &path);
-        if (status == XRT_MANAGED_OK)
-            result->bits = (uint64_t)xrt_native_host_directory_open((const XrtManagedHeader *)path, source);
-        return status;
-    }
-    const XrRbcRegister *operand = rbc_value_register(stack, activation, access.source);
-    if (!operand) return XRT_MANAGED_ARGUMENT;
-    int64_t token;
-    memcpy(&token, &operand->bits, sizeof(token));
-    if (access.index == XR_NATIVE_CALLABLE_IO_DIR_CLOSE) {
-        XrRbcRegister *result = rbc_value_register(stack, activation, access.result);
-        if (!result) return XRT_MANAGED_ARGUMENT;
-        result->bits = xrt_native_host_directory_close(token, source);
-        return XRT_MANAGED_OK;
-    }
-    if (access.index != XR_NATIVE_CALLABLE_IO_DIR_NEXT) return XRT_MANAGED_ARGUMENT;
-    const XrtNativeDirectoryNext next = rbc_value_directory_destination(activation,access.result,token);
-    XrtManagedHeader *made = xrt_native_host_directory_next(&next, source);
-    if (xrt_exec_current()->status != XRT_STATUS_OK) return XRT_MANAGED_OK;
-    return rbc_value_store_nullable(activation, rbc_value_home(activation->code, access.result), XRT_MANAGED_OK, made);
-}
-
 static XrtManagedStatus rbc_value_host_file_read(XrRbcStack *stack, RbcValueActivation *activation,
     XrRbcValueAccess access, XrtBoundClass binding, const XrtManagedHeader *file, uint32_t source) {
     XrRbcRegister *maximum = rbc_value_register(stack, activation, access.other);
@@ -2278,11 +2214,6 @@ static XrtManagedStatus rbc_value_host_file(const XrRbcModule *module, XrRbcStac
             if (status != XRT_MANAGED_OK) return status;
             if (!xrt_backing_string_matches((const XrtManagedHeader *)path)) return XRT_MANAGED_ARGUMENT;
             XrtManagedHeader *made = NULL;
-            if (xr_native_host_shape(access.index) == XR_NATIVE_HOST_FILE_STAT) {
-                XrtHostStatResult stat = xrt_host_stat_result(binding, (const XrtManagedHeader *)path, source, &made);
-                rbc_host_file_settle(stat.host, source);
-                return rbc_value_store_nullable(activation, home, stat.managed, made);
-            }
             XrtHostFileOpen result = xrt_host_file_open_current(binding, path, false, false, source, &made);
             if (result.managed == XRT_MANAGED_OK) rbc_host_file_settle(result.host, source);
             return rbc_value_store_nullable(activation, home, result.managed, made);
@@ -3829,27 +3760,6 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         }
         break;
     }
-    case XR_RBC_VALUE_HOST_CHDIR: case XR_RBC_VALUE_HOST_CHMOD: {
-        const bool chmod = access.operation == XR_RBC_VALUE_HOST_CHMOD;
-        const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
-        const XrtManagedHeader *path = NULL;
-        XrRbcRegister *output = rbc_value_register(stack, activation, access.result);
-        const XrRbcRegister *operand = chmod ? rbc_value_register(stack, activation, access.other) : NULL;
-        if (!home || !output || (chmod && !operand)) return XR_RBC_INVALID;
-        int64_t mode = 0;
-        if (operand) memcpy(&mode, &operand->bits, sizeof(mode));
-        XrtBoundClass binding = {0};
-        const XrRbcValueClassResolver classes = {.stack=stack};
-        status = rbc_value_plan_set(module, stack);
-        if (status == XRT_MANAGED_OK) status = rbc_value_class_binding(&classes, home->type, &binding);
-        if (status == XRT_MANAGED_OK)
-            status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), home, &path);
-        if (status == XRT_MANAGED_OK)
-            output->bits = chmod ? xrt_host_chmod_bound(path, binding.plan, mode, source) :
-                xrt_host_chdir_bound(path, binding.plan, source);
-        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
-        break;
-    }
     case XR_RBC_VALUE_HOST_PIPE_READ: case XR_RBC_VALUE_HOST_PIPE_WRITE: {
         bool write = access.operation == XR_RBC_VALUE_HOST_PIPE_WRITE;
         if (stack->guarded_wait) {
@@ -3893,14 +3803,6 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
         break;
     }
-    case XR_RBC_VALUE_HOST_TEXT_RESULT:
-        status = rbc_value_host_text_result(stack, activation, access, source);
-        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
-        break;
-    case XR_RBC_VALUE_HOST_DIRECTORY:
-        status = rbc_value_host_directory(stack, activation, access, source);
-        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
-        break;
     case XR_RBC_VALUE_PROTECTED_SLOT_READ: {
         RbcValueOrigin origin = rbc_value_origin(activation, access.source);
         if (!origin.activation) return XR_RBC_INVALID;
@@ -3948,19 +3850,6 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             status = xrt_protected_i64_create(binding.ops, initial, &made);
         }
         status = rbc_value_store_owner(activation, home->first_owner, status, made);
-        break;
-    }
-    case XR_RBC_VALUE_HOST_PATH_BOOL: {
-        const XrtStringBacking *path = NULL, *destination = NULL;
-        status = rbc_value_string_borrow(activation, access.source, &path);
-        if (status == XRT_MANAGED_OK && access.other)
-            status = rbc_value_string_borrow(activation, access.other, &destination);
-        XrRbcRegister *output = rbc_value_register(stack, activation, access.result);
-        if (!output) status = XRT_MANAGED_ARGUMENT;
-        if (status == XRT_MANAGED_OK)
-            output->bits = access.other ? xrt_native_host_path_pair_bool(access.index, path, destination, source) :
-                xrt_native_host_path_bool(access.index, path, source);
-        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
         break;
     }
     case XR_RBC_VALUE_I64_TRY_PARSE:

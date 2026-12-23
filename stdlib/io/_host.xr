@@ -57,6 +57,9 @@ export fn failure(reason: i64, path: string, action: string) -> IoError {
     }
 }
 
+@native("xrt_io_chdir")
+fn __chdir(path: string) -> bool
+
 export fn changeDirectory(path: Path) throws(IoError) {
-    if (!__chdir(path)) { throw failure(__ioRefusal(), path.raw, "enter") }
+    if (!__chdir(path.raw)) { throw failure(__ioRefusal(), path.raw, "enter") }
 }

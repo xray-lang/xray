@@ -135,7 +135,7 @@ XR_FUNC XrXirStatus xir_nominal_result_access(const XrXirCompileContext *compile
         }
     }
     if (access == XR_XIR_NOMINAL_TYPE) return XR_XIR_OK;
-    if(xir_native_opaque_nominal(identity.native.native_id) && access!=XR_XIR_NOMINAL_READ)
+    if(xir_native_opaque_storage(identity.native.native_id) && access!=XR_XIR_NOMINAL_READ)
         return XR_XIR_BAD_TYPE;
     if (access == XR_XIR_NOMINAL_CONSTRUCT && identity.kind == XR_XIR_NOMINAL_STRUCT &&
         (identity.flags & XR_XIR_NOMINAL_MODULE_LITERAL) && !xr_xir_module_same_scope(scope, caller->module, declaring_module))

@@ -11,25 +11,11 @@
  *   substitute for the declaring function's normal public field-read access.
  */
 #include "xxir_io_native.h"
-static bool source_io_module_file(SourceContext *ctx,uint32_t module,const char *file) {
+static bool source_io_module(SourceContext *ctx,uint32_t module) {
     const XrModuleSpec *spec=&ctx->graph->specs[module];
     return spec->authority.kind==XR_MODULE_IDENTITY_STDLIB && spec->authority.namespace_id &&
         source_text_same(ctx,NULL,spec->authority.namespace_id,"io") && spec->logical_path &&
-        source_text_same(ctx,NULL,spec->logical_path,file);
-}
-static bool source_io_module(SourceContext *ctx,uint32_t module) {
-    return source_io_module_file(ctx,module,"io/io.xr");
-}
-#include "xxir_source_file_stat.inc.c"
-static bool source_io_types(SourceContext *ctx) {
-    uint32_t saved=ctx->module;
-    for(uint32_t m=0;m<ctx->module_count;++m) {
-        if(!source_request_poll(ctx,NULL))return false;
-        if(!source_io_module(ctx,m) || source_owned_checked(&ctx->graph->specs[m]))continue;
-        ctx->module=m;XrXirType type=XR_XIR_UNIT;
-        if(!source_file_stat_declare(ctx,&type))return false;
-    }
-    ctx->module=saved;return true;
+        source_text_same(ctx,NULL,spec->logical_path,"io/io.xr");
 }
 /* Project the exact governed terms into the current module's type arena. */
 static bool source_io_file_type(SourceContext *ctx, XrNativeTypeTerm term, XrXirType *type) {
@@ -65,30 +51,15 @@ static bool source_io_file_types(SourceContext *ctx, const XirIoFileTerms *terms
 }
 static bool source_io_declare(SourceContext *ctx) {
     uint32_t saved_module=ctx->module,saved_function=ctx->function;
-    static const uint32_t ids[]={XR_NATIVE_CALLABLE_IO_CHMOD,XR_NATIVE_CALLABLE_IO_CHDIR,XR_NATIVE_CALLABLE_IO_STAT,
-        XR_NATIVE_CALLABLE_IO_MKDIR,XR_NATIVE_CALLABLE_IO_RMDIR,XR_NATIVE_CALLABLE_IO_REMOVE,
-        XR_NATIVE_CALLABLE_IO_RENAME,XR_NATIVE_CALLABLE_IO_UTIME_NOW,XR_NATIVE_CALLABLE_IO_SYMLINK,
-        XR_NATIVE_CALLABLE_IO_READLINK,XR_NATIVE_CALLABLE_IO_REALPATH,
-        XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR,XR_NATIVE_CALLABLE_IO_MAKE_TEMP_FILE,
-        XR_NATIVE_CALLABLE_IO_DIR_OPEN,XR_NATIVE_CALLABLE_IO_DIR_NEXT,XR_NATIVE_CALLABLE_IO_DIR_CLOSE,
-        XR_NATIVE_CALLABLE_IO_FILE_OPEN,XR_NATIVE_CALLABLE_IO_FILE_OPEN_WRITE,XR_NATIVE_CALLABLE_IO_FILE_READ,
+    static const uint32_t ids[]={XR_NATIVE_CALLABLE_IO_FILE_OPEN,XR_NATIVE_CALLABLE_IO_FILE_OPEN_WRITE,XR_NATIVE_CALLABLE_IO_FILE_READ,
         XR_NATIVE_CALLABLE_IO_FILE_WRITE,XR_NATIVE_CALLABLE_IO_FILE_WRITE_STR,XR_NATIVE_CALLABLE_IO_FILE_FLUSH,
         XR_NATIVE_CALLABLE_IO_FILE_CLOSE,XR_NATIVE_CALLABLE_IO_FILE_STANDARD};
     for(uint32_t m=0;m<ctx->module_count;++m) {
         if(!source_request_poll(ctx,NULL))return false;
-        const bool host=source_io_module_file(ctx,m,"io/_host.xr");
-        if((!host && !source_io_module(ctx,m)) || source_owned_checked(&ctx->graph->specs[m]))continue;
-        ctx->module=m;XrXirType file_stat=XR_XIR_UNIT,optional_string=XR_XIR_UNIT;
-        if(!host) {
-            SourceName *carrier=find_name(ctx,ctx->names[m],"__FileStat");
-            if(!carrier || carrier->kind!=SOURCE_NOMINAL || !xir_file_stat_type(&ctx->types,carrier->type))
-                return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"io file metadata identity is missing");
-            if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=carrier->type},&file_stat))return false;
-        }
-        if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=XR_XIR_STRING},&optional_string))return false;
+        if(!source_io_module(ctx,m) || source_owned_checked(&ctx->graph->specs[m]))continue;
+        ctx->module=m;
         for(uint32_t n=0;n<sizeof(ids)/sizeof(*ids);++n) {
             uint32_t id=ids[n];const XirIoNativeContract *contract=xir_io_native_contract(id);
-            if(xir_io_host_leaf(id)!=host)continue;
             uint32_t count=contract->count;
             const XrNativeCallableDeclaration *native=xr_native_callable_by_id(id);
             if(!native || !native->member || !native->member->name)
@@ -99,20 +70,7 @@ static bool source_io_declare(SourceContext *ctx) {
             XrXirType *parameters=count?source_alloc(ctx,count,sizeof(*parameters)):NULL;
             if(count && !parameters)return false;
             XrXirType result=XR_XIR_UNIT;
-            const XirIoFileTerms *terms=xir_io_file_terms_of(id);
-            if(terms) {
-                if(!source_io_file_types(ctx,terms,count,parameters,&result))return false;
-            } else {
-                XrXirType path=XR_XIR_UNIT;
-                if(!source_path_prelude_type(ctx,&path))return false;
-                bool temporary=id==XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR || id==XR_NATIVE_CALLABLE_IO_MAKE_TEMP_FILE;
-                for(uint32_t p=0;p<count;++p)parameters[p]=p<contract->paths?path:temporary?XR_XIR_STRING:XR_XIR_I64;
-                bool text=id==XR_NATIVE_CALLABLE_IO_READLINK || id==XR_NATIVE_CALLABLE_IO_REALPATH || id==XR_NATIVE_CALLABLE_IO_DIR_NEXT;
-                if (temporary) {
-                    if (!source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=path}, &result))
-                        return false;
-                } else result=id==XR_NATIVE_CALLABLE_IO_STAT?file_stat:text?optional_string:id==XR_NATIVE_CALLABLE_IO_DIR_OPEN?XR_XIR_I64:XR_XIR_BOOL;
-            }
+            if(!source_io_file_types(ctx,xir_io_file_terms_of(id),count,parameters,&result))return false;
             if(!xir_io_native_signature(id,&ctx->types,parameters,count,result,XR_XIR_NEVER))
                 return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"io callable differs from its governed signature");
             const char *name=source_owned_text(ctx,native->member->name);

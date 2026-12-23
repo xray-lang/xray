@@ -5,7 +5,6 @@ import argparse
 from contextlib import contextmanager
 import os
 from pathlib import Path
-import shutil
 import stat
 import subprocess
 import sys
@@ -50,16 +49,6 @@ def lines(*texts):
     return "".join(text + "\n" for text in texts).encode("utf-8")
 
 
-def observer_stdlib(work, root, fixtures):
-    # The copied canonical module gives the fixtures access to private leaves.
-    stdlib = work / "stdlib"
-    shutil.copytree(root / "stdlib", stdlib)
-    with (stdlib / "io/io.xr").open("ab") as module:
-        for observer in ("file_stat_observer.xr", "rmdir_observer.xr"):
-            module.write(b"\n" + (fixtures / observer).read_bytes())
-    return stdlib
-
-
 def link_directory(directory):
     target = directory / "target-dir"
     target.mkdir()
@@ -88,19 +77,15 @@ def identity_links(directory):
         (directory / "dangling").symlink_to("missing-target")
 
 
-def check_stat_observer(work, stdlib, binary, run):
+def check_stat_observer(work, fixtures, binary, run):
     directory = work / "stat-observer"
     directory.mkdir()
     data_file = directory / "元数据.txt"
     data_file.write_bytes(b"measure\0size")
     link = link_directory(directory)
-    fixture = directory / "observe.xr"
-    fixture.write_text('import { observeFileStat } from io\nimport path\n'
-                       'observeFileStat(path.from("元数据.txt"))\n'
-                       'observeFileStat(path.from("link-dir"))\n'
-                       'observeFileStat(path.from("absent"))\n', encoding="utf-8")
+    fixture = fixtures / "file_stat_observer.xr"
     output = directory / ("observer.exe" if os.name == "nt" else "observer")
-    built = run([binary, "build", fixture, "-o", output], directory, "observe-build", stdlib=stdlib)
+    built = run([binary, "build", fixture, "-o", output], directory, "observe-build")
     assert built[0] == 0 and not built[2], built
 
     def snapshot():
@@ -111,7 +96,7 @@ def check_stat_observer(work, stdlib, binary, run):
         # A host indexer or scanner may read a new file at any moment and move
         # its access time. Every other field is the same in both snapshots.
         before = snapshot()
-        code, printed, errors = run(command, directory, "observe-" + backend, stdlib=stdlib)
+        code, printed, errors = run(command, directory, "observe-" + backend)
         after = snapshot()
         rows = printed.decode("ascii").splitlines()
         assert (code, errors, len(rows)) == (0, b"", len(before)), (backend, code, rows, errors)
@@ -259,27 +244,26 @@ def main() -> None:
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
     args.output.mkdir(parents=True, exist_ok=True)
 
-    def run(command, cwd, stem, limit=False, stdlib=None):
+    def run(command, cwd, stem, limit=False):
         out, err = cwd / (stem + ".stdout"), cwd / (stem + ".stderr")
-        env = dict(environment, XRAY_STDLIB_PATH=str(stdlib)) if stdlib is not None else environment
         with out.open("xb") as stdout, err.open("xb") as stderr:
             with file_descriptor_limit(limit):
-                status = run_child(list(map(str, command)), cwd=cwd, env=env,
+                status = run_child(list(map(str, command)), cwd=cwd, env=environment,
                                    stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, timeout=30)
         return status, out.read_bytes(), err.read_bytes()
 
     old_time_ns = 946684800 * 10**9
 
-    def run_path_case(command, cwd, name, *, limit=False, stdlib=None):
+    def run_path_case(command, cwd, name, *, limit=False):
         if name != "touch":
-            return run(command, cwd, "run", limit=limit, stdlib=stdlib)
+            return run(command, cwd, "run", limit=limit)
         # The refused request must not reach the file its path starts with.
         # Scope the observation to the program itself, because the native
         # compiler works in this same directory. A touch sets both times, but
         # only the modification time is safe from other readers on the host.
         sentinel = cwd / "file"
         os.utime(sentinel, ns=(old_time_ns, old_time_ns))
-        result = run(command, cwd, "run", limit=limit, stdlib=stdlib)
+        result = run(command, cwd, "run", limit=limit)
         after = sentinel.stat()
         assert after.st_mtime_ns == old_time_ns, (name, cwd.name, old_time_ns, after.st_mtime_ns)
         return result
@@ -289,17 +273,14 @@ def main() -> None:
         check_long_relative_path(work, fixtures, binary, run)
         check_chmod(work, fixtures, binary, run)
         check_symlink(work, fixtures, binary, run)
-        stdlib = observer_stdlib(work, root, fixtures)
-        private_types = ("file_storage_private", "file_stat_private")
         chdir_rejections = ("chdir_string", "chdir_unrelated")
         # A path through a file is not found on Windows, which looks at the
         # parent only as a directory that might be there.
         through_file = "no such file: file/child" if os.name == "nt" else "not a directory: file/child"
-        for name in ("mkdir", "mkdirp", "chdir", *chdir_rejections, "rename", "recovered_mutation", "remove", "rmdir",
+        for name in ("mkdir", "mkdirp", "chdir", *chdir_rejections, "rename", "recovered_mutation", "remove",
                      "touch", "symlink_same_directory", "file_open_write", "file_open_refused", "file_stat",
-                     "file_stat_public", "file_identity", *private_types):
+                     "file_stat_public", "file_identity", "file_storage_private"):
             source = fixtures / (name + ".xr")
-            mirrored = stdlib if name == "rmdir" else None
             vm_dir, native_dir = work / (name + "-vm"), work / (name + "-native")
             for cwd in (vm_dir, native_dir):
                 cwd.mkdir()
@@ -315,15 +296,12 @@ def main() -> None:
                     (cwd / "occupied").write_bytes(b"existing")
                 if name in ("rename", "remove", "recovered_mutation"):
                     (cwd / "must-stay").write_bytes(b"untouched")
-                if name in ("remove", "rmdir"):
+                if name == "remove":
                     (cwd / "nonempty").mkdir()
                     (cwd / "nonempty" / "child").write_bytes(b"nonempty")
-                if name == "remove":
                     (cwd / "删除.txt").write_bytes(b"removed\x00file")
                     link_directory(cwd)
                     (cwd / "target-dir" / "sentinel").write_bytes(b"linked file")
-                if name == "rmdir":
-                    (cwd / "空目录").mkdir()
                 if name == "touch":
                     (cwd / "文件.txt").write_bytes(b"before\0after")
                     (cwd / "目录").mkdir()
@@ -338,13 +316,13 @@ def main() -> None:
                 if name == "file_identity":
                     identity_links(cwd)
             limited = name == "file_open_write"
-            vm = run_path_case([binary, "run", source], vm_dir, name, limit=limited, stdlib=mirrored)
+            vm = run_path_case([binary, "run", source], vm_dir, name, limit=limited)
             output = native_dir / ("program.exe" if os.name == "nt" else "program")
-            built = run([binary, "build", source, "-o", output], native_dir, "build", stdlib=mirrored)
+            built = run([binary, "build", source, "-o", output], native_dir, "build")
             if name in chdir_rejections:
                 assert vm == built and vm[0] == 1 and not vm[1] and not output.exists(), (name, vm, built)
                 assert b"error: expression cannot satisfy its declared type" in vm[2], (name, vm)
-            elif name in private_types:
+            elif name == "file_storage_private":
                 assert vm == built, (name, vm, built)
                 assert vm[0] == 1 and not vm[1] and not output.exists(), (name, vm)
                 assert b"import requires an exported declaration" in vm[2], vm
@@ -370,7 +348,6 @@ def main() -> None:
                     "remove": ("done", "no such file: 删除.txt", "cannot remove nonempty: directory is not empty",
                                "done", "no such file: link-dir",
                                "cannot remove must-stay\0ignored: path contains a NUL byte"),
-                    "rmdir": ("true", "false", "false", "false", "false"),
                     "touch": ("done", "done", "done", "no such file: missing/child",
                               "cannot touch file\0suffix: path contains a NUL byte"),
                     "symlink_same_directory": ("done",),
@@ -410,9 +387,6 @@ def main() -> None:
                         assert not (cwd / "删除.txt").exists() and not os.path.lexists(cwd / "link-dir"), name
                         assert (cwd / "nonempty" / "child").read_bytes() == b"nonempty", name
                         assert (cwd / "target-dir" / "sentinel").read_bytes() == b"linked file", name
-                    elif name == "rmdir":
-                        assert not (cwd / "空目录").exists(), name
-                        assert (cwd / "nonempty" / "child").read_bytes() == b"nonempty", name
                     elif name == "symlink_same_directory":
                         link = cwd / "missing"
                         assert link.is_symlink() and os.readlink(link) == "file"
@@ -435,7 +409,7 @@ def main() -> None:
                         assert not (cwd / "不存在").exists(), name
             assert all((cwd / "file").read_bytes() == b"keep" for cwd in (vm_dir, native_dir)), name
             print(f"{name}: VM and native agree on output, exit and filesystem effects")
-        check_stat_observer(work, stdlib, binary, run)
+        check_stat_observer(work, fixtures, binary, run)
 
 
 if __name__ == "__main__":

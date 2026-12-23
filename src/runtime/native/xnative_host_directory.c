@@ -6,13 +6,17 @@
  *
  * xnative_host_directory.c - Directory tokens owned by one execution root
  */
+#include "xray_native_entries.h"
 #include "xnative_host_directory.h"
 #include "xnative_execution.h"
 #include "xnative_host_io.h"
 #include "xnative_managed.h"
+#include "xnative_status.h"
+#include "xnative_string_backing.h"
 #include "xnative_values.h"
 #include "base/xchecks.h"
 #include "base/xplatform.h"
+#include "xray_native_values.h"
 
 struct XrtHostDirectory {
     XrtHostDirectory *next;
@@ -219,4 +223,35 @@ XR_FUNC XrOsIoStatus xrt_host_directory_drain(XrtHostDirectories *list, XrtBilli
         if (!result.consumed) break;
     }
     return status;
+}
+
+XRAY_API int64_t xrt_io_directory_open(const XrtStringBacking *path, uint32_t source_id) {
+    XRT_PROVEN(path && xrt_backing_string_matches(&path->managed), "a directory opens at a String path");
+    int64_t token = 0;
+    const XrOsIoStatus status = xrt_host_directory_open((XrOsPathSpan){path->bytes, path->length}, &token);
+    if (status != XR_OS_IO_OK && !xrt_host_io_withdrawn(status))
+        xrt_fatal_status(xrt_exec_current(), xrt_host_io_failure(status), source_id);
+    return token;
+}
+
+/* A refused read answers no name and records its reason; the end of the
+ * directory records none. */
+XRAY_API XrtManagedHeader *xrt_io_directory_next(int64_t cursor, uint32_t source_id) {
+    const XrtHostValues values = xrt_host_values(source_id);
+    XrtHostDirectoryName name = {0};
+    const XrOsIoStatus host = xrt_host_directory_next(cursor, &name);
+    if (host == XR_OS_IO_END || host == XR_OS_IO_IO || xrt_host_io_withdrawn(host)) return NULL;
+    if (host != XR_OS_IO_OK) xrt_fatal_status(xrt_exec_current(), xrt_host_io_failure(host), source_id);
+    XrtManagedHeader *made = NULL;
+    const XrtManagedStatus status = xrt_string_backing_create(values.types, name.text.bytes, name.text.length, 0, &made);
+    xrt_host_directory_name_drop(&name);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source_id);
+    return made;
+}
+
+XRAY_API bool xrt_io_directory_close(int64_t cursor, uint32_t source_id) {
+    bool closed = false;
+    const XrOsIoStatus status = xrt_host_directory_close(cursor, &closed);
+    if (status != XR_OS_IO_OK) xrt_fatal_status(xrt_exec_current(), xrt_host_io_failure(status), source_id);
+    return closed;
 }

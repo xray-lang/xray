@@ -11,7 +11,7 @@
  *   Field-name indices contain ordinals and never reorder the payload.
  */
 #include "shared/xr_utf8_core.h"
-#include "shared/xnative_host_leaf.h"
+#include "shared/xnative_declaration.h"
 
 static bool lir_record_text_valid(const char *text, uint32_t length) {
     return text && length && !memchr(text, 0, length) &&
@@ -32,7 +32,6 @@ static bool lir_record_argument_valid(const XrLirModule *m, XrLirRecordArgument 
 /* The types whose physical payload the runtime defines. */
 static bool lir_native_type(uint32_t native_id) {
     switch (native_id) {
-    case XR_NATIVE_DECLARATION_FILE_STAT:
     case XR_NATIVE_DECLARATION_FILE_STORAGE: case XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE:
     case XR_NATIVE_DECLARATION_NET_CONN_STORAGE: case XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE:
     case XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE:
@@ -56,23 +55,10 @@ static bool lir_record_identity_valid(const XrLirModule *m, const XrLirRecordIde
     return true;
 }
 
-static bool lir_record_payload_identity_valid(const XrLirModule *m, const XrLirRecordIdentity *identity,
-    const XrLirRecordField *fields, uint32_t count, bool class_only) {
+static bool lir_record_payload_identity_valid(const XrLirRecordIdentity *identity, uint32_t count, bool class_only) {
     if (identity->native_id == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE ||
         identity->native_id == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE) return !count && !class_only;
-    if (identity->native_id != XR_NATIVE_DECLARATION_FILE_STAT)
-        return !class_only || (!identity->native_id && !identity->flags);
-    if (!class_only || count != XR_NATIVE_FILE_STAT_FIELD_COUNT) return false;
-    for (uint32_t i = 0; i < count; ++i) {
-        const XrLirRecordField *field = &fields[i];
-        if (field->flags || field->array_element) return false;
-        XrNativeTypeTerm type = field->type == XR_LIR_I64 ? XR_NATIVE_TERM_I64 :
-            field->type == XR_LIR_I1 ? XR_NATIVE_TERM_BOOL :
-            xr_lir_internal_optional_i64_field(m, field->type) ? XR_NATIVE_TERM_NULLABLE_I64 : XR_NATIVE_TERM_UNADMITTED;
-        if (type == XR_NATIVE_TERM_UNADMITTED || xr_native_file_stat_field(i, field->name, field->name_length) != type)
-            return false;
-    }
-    return true;
+    return !class_only || (!identity->native_id && !identity->flags);
 }
 
 static bool lir_record_declaration_equal(const XrLirRecordIdentity *a, const XrLirRecordIdentity *b) {

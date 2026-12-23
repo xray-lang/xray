@@ -17,7 +17,7 @@ static bool source_implementation_applications(SourceContext *ctx) {
     }
     for (uint32_t d = 0; d < ctx->nominals.count; ++d) {
         SourceName *owner = ctx->nominal_sources[d];
-        if (owner->checked_library || xir_native_opaque_nominal(ctx->nominals.declarations[d].native.native_id)) continue;
+        if (owner->checked_library || xir_native_opaque_storage(ctx->nominals.declarations[d].native.native_id)) continue;
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         SourceNominalDeclaration declaration;
         if (!source_nominal_declaration(ctx,owner->node,&declaration)) return false;
@@ -50,7 +50,7 @@ static bool source_implementation_applications(SourceContext *ctx) {
     bool ok = true;
     for (uint32_t d = 0; d < ctx->nominals.count && ok; ++d) {
         SourceName *owner = ctx->nominal_sources[d];
-        if (owner->checked_library || xir_native_opaque_nominal(ctx->nominals.declarations[d].native.native_id)) continue;
+        if (owner->checked_library || xir_native_opaque_storage(ctx->nominals.declarations[d].native.native_id)) continue;
         SourceNominalDeclaration declaration;
         if (!source_nominal_declaration(ctx,owner->node,&declaration)) { ok = false; break; }
         ctx->module = owner->module;

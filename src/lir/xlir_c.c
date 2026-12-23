@@ -139,7 +139,7 @@ typedef struct LirC {
      * its failure edge; 0 elsewhere. */
     uint32_t leave_edge;
     bool pending_return;
-    bool host_path_pair, host_directory, json_host_result;
+    bool json_host_result;
     bool program_arguments; /* main records its arguments for the host functions it calls */
     XrLirStateLayout state_layout;
     XrtBillingOwner *value_billing;
@@ -641,7 +641,7 @@ static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
         v->op == XR_LIR_STRING_ORDER ||
         v->op == XR_LIR_STRING_LAST_INDEX_OF ||
         v->op == XR_LIR_ASSERT_CONDITION ||
-        v->op == XR_LIR_HOST_PATH_BOOL || v->op == XR_LIR_NET_UDP_PEER_HOST) return true;
+        v->op == XR_LIR_NET_UDP_PEER_HOST) return true;
     return (v->op == XR_LIR_CELL_NEW && v->type == XR_LIR_STRING_CELL) ||
         (v->op == XR_LIR_CELL_READ && v->type == XR_LIR_STRING) ||
         (v->op == XR_LIR_CELL_WRITE && c_value_type(c, v->operands[0]) == XR_LIR_STRING_CELL);
@@ -652,7 +652,7 @@ static const char *c_execution_flags(const LirC *c) {
 
 static const char *c_task_runtime(const LirC *c) {
     return c->tasks || c->task_services || c->channels || c->atomics || c->connector ||
-        c->host_directory || c->test_deadlines.count ?
+        c->test_deadlines.count ?
         "xrt_task_runtime()" : "NULL";
 }
 
@@ -801,7 +801,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     /* These synchronous operations also use task storage or cancellation.
      * They do not by themselves turn the function into a task step. */
     switch (v->op) {
-    case XR_LIR_HOST_PATH_BOOL: case XR_LIR_HOST_PATH_CLASS: case XR_LIR_HOST_CHDIR: case XR_LIR_HOST_CHMOD:
+    case XR_LIR_HOST_PATH_CLASS:
         c->task_services = true;
         break;
     default: break;
@@ -892,7 +892,6 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             c_visit(c, v->callee);
             if (v->type == XR_LIR_UNIT) c->seen[v->callee - 1] |= LIR_C_UNIT_FIELD_TARGET;
         }
-        c->host_directory |= v->op == XR_LIR_HOST_DIRECTORY;
         return;
     }
     if (c_sum_point(v)) {
@@ -948,9 +947,6 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             if (!xr_lir_consumable_type(v->type)) c_error(c, XR_LIR_C_UNSUPPORTED, "adopted formal has no owner home");
             break;
         case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD: case XR_LIR_STRING_HELD_APPEND: case XR_LIR_STRING_HELD_LEN:
-            break;
-        case XR_LIR_HOST_PATH_BOOL:
-            c->host_path_pair |= v->operand_count == 2;
             break;
         case XR_LIR_CALL_INTRINSIC: {
             XrLirArrayIntrinsic shape = {0};
@@ -3639,7 +3635,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
     if (c->callables) c_text(c,"#include \"xray_native_function.h\"\n");
     if (c->runtime || c->runtime_header)
         c_text(c, "#include \"xray_native_runtime.h\"\n\n");
-    if (c->string_values || c->arrays || c->maps || c->sets || c->inline_values || c->views || c->cells || c->host_directory)
+    if (c->string_values || c->arrays || c->maps || c->sets || c->inline_values || c->views || c->cells)
         c_text(c, "#include <string.h>\n#include \"xray_native_values.h\"\n#include \"xray_native_place.h\"\n\n");
     else if (c->atomics || c->tasks || c->task_timeouts || c->iterators || c->sum_projection)
         c_text(c, "#include \"xray_native_values.h\"\n");
@@ -3668,9 +3664,6 @@ static void c_emit(LirC *c, XrLirType root_result) {
      * it is unreachable. The state at a function's opening brace counts. */
     c_text(c, "#if defined(_MSC_VER) && !defined(__clang__)\n"
         "#pragma warning(disable : 4702 4723)\n#endif\n\n");
-    if (c->host_path_pair)
-        c_text(c, "extern bool xrt_native_host_path_pair_bool(uint32_t, "
-            "const XrtStringBacking *, const XrtStringBacking *, uint32_t);\n\n");
     if (c->json_displays)
         c_text(c, "extern XrtManagedHeader *xrt_native_json_scalar_display_create("
             "const XrtValueImage *, uint32_t, const void *, uint32_t);\n\n");
@@ -4095,7 +4088,7 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     if (c.status == XR_LIR_C_OK) c_task_calls(&c);
     if (c.status == XR_LIR_C_OK && c_task_step(&c, request->entry.id))
         c_error(&c, XR_LIR_C_UNSUPPORTED, "C entry requires a synchronous root driver for the selected task step");
-    if (c.status == XR_LIR_C_OK && c.json_host_result && (c.tasks || c.host_directory))
+    if (c.status == XR_LIR_C_OK && c.json_host_result && c.tasks)
         c_error(&c, XR_LIR_C_UNSUPPORTED, "private host JSON result requires a synchronous closed root");
     if (c.status == XR_LIR_C_OK)
         c_values_prepare(&c);

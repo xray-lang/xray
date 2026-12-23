@@ -68,7 +68,7 @@ static int temp_managed_operation(TempManagedWitness *witness) {
     const unsigned calls = temp_create_calls;
     if (witness->mode == TEMP_MANAGED_CREATE) {
         XrtManagedHeader *occupied = (XrtManagedHeader *)old;
-        XrtHostTempResult rejected = xrt_host_temp_publish(path, true, NULL, NULL, NULL, 1, &witness->retry, &occupied);
+        XrtHostTempResult rejected = xrt_host_temp_publish(path, true, NULL, NULL, 1, &witness->retry, &occupied);
         CHECK(rejected.managed == XRT_MANAGED_ARGUMENT && occupied == old && !witness->retry &&
             temp_create_calls == calls);
     }
@@ -85,8 +85,7 @@ static int temp_managed_operation(TempManagedWitness *witness) {
     }
 #endif
     XrtManagedHeader *made = NULL;
-    XrtHostTempResult result = xrt_host_temp_publish(path, true, NULL,
-        temp_managed_current, witness, 1, &witness->retry, &made);
+    XrtHostTempResult result = xrt_host_temp_publish(path, true, temp_managed_current, witness, 1, &witness->retry, &made);
 #if defined(XR_OS_WINDOWS)
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     temp_fail_preparation = NULL;
@@ -136,7 +135,7 @@ static int temp_managed_operation(TempManagedWitness *witness) {
         XrtHostTempRetry *pending = witness->retry;
         XrtManagedHeader *empty = NULL;
         unsigned checks = witness->current_checks;
-        XrtHostTempResult refused = xrt_host_temp_publish(path, true, NULL, temp_managed_current,
+        XrtHostTempResult refused = xrt_host_temp_publish(path, true, temp_managed_current,
             witness, 1, &witness->retry, &empty);
         CHECK(refused.managed == XRT_MANAGED_ARGUMENT && witness->retry == pending && !empty &&
             witness->current_checks == checks && temp_create_calls == calls + attempted);

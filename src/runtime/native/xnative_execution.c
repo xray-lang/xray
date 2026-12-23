@@ -1297,16 +1297,6 @@ XR_FUNC void xrt_execution_failure_drop(XrtExecutionFailure *failure) {
     xrt_managed_drop(message);
     error_snapshot_drop(error);
 }
-XR_FUNC XrtStatus xrt_execution_link_result(XrtExec *exec, const XrtManagedHeader *path, bool follow,
-    uint32_t source_id, XrtManagedHeader **empty) {
-    XrtHostLinkResult result = xrt_host_link_text_publish(path, follow, source_id, empty);
-    if (exec->status != XRT_STATUS_OK) return exec->status;
-    if (result.managed != XRT_MANAGED_OK) xrt_fatal_managed(exec, result.managed, source_id);
-    if (xrt_host_io_withdrawn(result.host)) return XRT_STATUS_OK;
-    if (result.host != XR_OS_IO_OK) xrt_fatal_status(exec, xrt_host_io_failure(result.host), source_id);
-    return XRT_STATUS_OK;
-}
-
 XR_FUNC XR_NORET void xrt_fatal_temp(XrtExec *exec, uint32_t source_id) {
     XR_CHECK(exec && exec_binding(exec) && source_id <= exec_binding(exec)->map.count,
         "a failed rollback belongs to the active host operation");

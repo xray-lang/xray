@@ -75,9 +75,6 @@ static bool source_hir_nominal_construct_at(SourceContext *ctx,AstNode *node,XrH
     XrXirType type=emission->type;const SourceValue *values=emission->values;uint32_t count=emission->count;
     const XrXirTypeNode *native=xr_xir_type_node(&ctx->types,type);
     if(native && native->kind==XR_XIR_TYPE_NOMINAL &&
-        ctx->nominals.declarations[native->nominal.declaration].native.native_id==XR_NATIVE_DECLARATION_FILE_STAT)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"file metadata can only be produced by its native query");
-    if(native && native->kind==XR_XIR_TYPE_NOMINAL &&
         xir_native_opaque_storage(ctx->nominals.declarations[native->nominal.declaration].native.native_id))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"opaque native storage can only be returned by its native query");
     XrHirNominalShape shape={0};XrHirBodyScope scope={0};

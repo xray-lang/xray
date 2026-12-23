@@ -32,14 +32,8 @@ static bool source_hashable_prepare(SourceContext *ctx) {
     for(uint32_t d=0;d<ctx->nominals.count;++d) {
         SourceName *owner=ctx->nominal_sources[d];
         if(owner->checked_library)continue;
-        if(xir_native_opaque_nominal(ctx->nominals.declarations[d].native.native_id)) {
-            /* These governed carriers have no source AST or guest methods. A
-             * matching numeric tag alone does not authorize skipping either. */
-            if(!xir_native_opaque_storage(ctx->nominals.declarations[d].native.native_id) &&
-                !xir_file_stat_type(&ctx->types,owner->type))
-                return source_fail(ctx,owner->node,XR_XIR_BAD_STRUCTURE,"Hashable native owner identity is malformed");
-            continue;
-        }
+        /* The storage classes have no source AST and no guest methods. */
+        if(xir_native_opaque_storage(ctx->nominals.declarations[d].native.native_id))continue;
         SourceNominalDeclaration declaration;
         if(!source_nominal_declaration(ctx,owner->node,&declaration))return false;
         ctx->module=owner->module;

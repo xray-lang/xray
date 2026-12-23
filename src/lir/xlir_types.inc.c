@@ -691,7 +691,7 @@ XR_FUNC bool xr_lir_internal_types_valid(const XrLirModule *m) {
             (type.shape.kind == XR_LIR_TYPE_RECORD ?
                 (!lir_record_fields_valid(m, type.fields, type.shape.count, n, type.class_payload_only,
                      &class_payload_only) || !lir_record_identity_valid(m,&type.record,n) ||
-                 !lir_record_payload_identity_valid(m, &type.record, type.fields, type.shape.count, class_payload_only) ||
+                 !lir_record_payload_identity_valid(&type.record, type.shape.count, class_payload_only) ||
                  !lir_record_name_index_valid(&type)) :
                 ((type.shape.kind != XR_LIR_TYPE_TUPLE && type.shape.kind != XR_LIR_TYPE_SUM && type.fields) ||
                  (type.shape.kind != XR_LIR_TYPE_SUM && (
@@ -764,7 +764,7 @@ static XrLirStatus lir_intern_type(XrLirModule *m, XrLirTypeView shape,
         if (!lir_record_fields_valid(m, fields, shape.count, m->type_count, nominal.allow_class_fields,
                 &class_payload_only) ||
             !lir_record_identity_valid(m,record,m->type_count) ||
-            !lir_record_payload_identity_valid(m, record, fields, shape.count, class_payload_only))
+            !lir_record_payload_identity_valid(record, shape.count, class_payload_only))
             return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
         LirDeclarationKey key = {.record = record};
         XrLirDeclarationIndex names = m->record_declarations;
@@ -1120,12 +1120,6 @@ static const XrLirRecordField *lir_role_field(const XrLirModule *m, XrLirType ty
         !xr_lir_class_storage(m, type) && xr_lir_record_identity(m, payload, identity) == XR_LIR_OK &&
         identity->role == role && xr_lir_aggregate_fields(m, payload, &fields, &count) == XR_LIR_OK && count == 1 ?
         fields : NULL;
-}
-
-XR_FUNC bool xr_lir_host_path_class(const XrLirModule *m, XrLirType type) {
-    XrLirRecordIdentity identity;
-    const XrLirRecordField *text = lir_role_field(m, type, XR_LIR_TYPE_ROLE_PATH, &identity);
-    return text && text->type == XR_LIR_STRING && text->flags == XR_LIR_RECORD_MUTABLE;
 }
 
 /* The socket a class wraps in its single private field, or 0. Only the module

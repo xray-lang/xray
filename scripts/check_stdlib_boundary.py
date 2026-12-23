@@ -455,13 +455,12 @@ def check_l2_thinning(root: Path) -> list[str]:
     if triggers != expected_triggers:
         errors.append("regex reassessment triggers must match the task-256 terminal decision")
 
-    # One leaf changes the working directory of the process. The check is about
-    # the whole tree: any reintroduction of the retired runtime symbol is a
-    # second authority, wherever it lands.
-    if len(re.findall(r"(?m)^\s+fn\s+__chdir\s*\{", core_def)) != 1 or any(
-        re.search(r"\bxrt_os_chdir\b", text) for _, text in repository_text(root)
-    ):
-        errors.append("the working directory must change through the one __chdir leaf")
+    # One declaration changes the working directory of the process. The check
+    # is about the whole tree: any reintroduction of the retired runtime symbol
+    # is a second authority, wherever it lands.
+    declared = sum(text.count('@native("xrt_io_chdir")') for path, text in repository_text(root) if path.suffix == ".xr")
+    if declared != 1 or any(re.search(r"\bxrt_os_chdir\b", text) for _, text in repository_text(root)):
+        errors.append("the working directory must change through the one __chdir declaration")
     return errors
 
 

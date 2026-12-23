@@ -330,7 +330,7 @@ static XrLirType lir_native_value_type(XrNativeValue value) {
 }
 static XrLirType lir_native_value_element(XrNativeValue value) {
     return value == XR_NATIVE_VALUE_BYTES ? XR_LIR_U8 : value == XR_NATIVE_VALUE_STRINGS ? XR_LIR_STRING :
-        value == XR_NATIVE_VALUE_FLOATS ? XR_LIR_F64 : XR_LIR_TYPE_INVALID;
+        value == XR_NATIVE_VALUE_INTS ? XR_LIR_I64 : value == XR_NATIVE_VALUE_FLOATS ? XR_LIR_F64 : XR_LIR_TYPE_INVALID;
 }
 XrLirType xr_lir_internal_native_result_element(const XrLirInstructionView *v) {
     const XrNativeEntry *entry = v->bits <= UINT32_MAX ? xr_native_entry((uint32_t)v->bits) : NULL;

@@ -346,7 +346,7 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
             .owned_count=1,.element=dependency(set,shape.element),.class_parent=parent ? dependency(set,parent) : NULL,
             .class_storage=xr_lir_class_storage(module,type),.task_local_key=xr_lir_task_key_argument(module,type),
             .net_wrapper_storage=xr_lir_net_argument_storage(module,type),
-            .io_path=xr_lir_host_path_class(module,type),.context_snapshot=xr_lir_context_class(module,type)};
+            .context_snapshot=xr_lir_context_class(module,type)};
         return extent_add(scratch_bytes,1,sizeof(size_t)) ? XR_LIR_VALUE_LAYOUT_OK : XR_LIR_VALUE_LAYOUT_OVERFLOW;
     }
     if (shape.kind == XR_LIR_TYPE_CELL) {

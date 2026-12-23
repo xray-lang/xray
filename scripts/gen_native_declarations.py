@@ -1485,34 +1485,6 @@ def render_sys_pin_to_cpu(declarations):
             '"sys", "stdlib/defs/core.def", FINGERPRINT}']
 
 
-def file_stat_fields(root):
-    import sys
-    sys.path.insert(0, str(root / 'tools/stdlibgen'))
-    from stdlibgen import parse_handles
-    candidates = [h for h in parse_handles(root) if h.module == 'io' and h.name == '__FileStat']
-    expected = tuple(zip(('size', 'mode', 'mtime', 'atime', 'ctime', 'uid', 'gid',
-                         'isFile', 'isDir', 'isSymlink', 'device', 'inode'),
-                        ('i64',) * 5 + ('i64?',) * 2 + ('bool',) * 3 + ('i64',) * 2))
-    if len(candidates) != 1 or tuple((f.name, f.type) for f in candidates[0].fields) != expected or not all(f.is_const for f in candidates[0].fields):
-        raise ValueError('File metadata requires its exact immutable governed fields')
-    terms = {'i64': 'I64', 'i64?': 'NULLABLE_I64', 'bool': 'BOOL'}
-    return [(name, type_text, terms[type_text]) for name, type_text in expected]
-
-
-def render_file_stat_identity(root, fields):
-    digest = hashlib.sha256((root / 'stdlib/defs/core.def').read_text(encoding='utf-8').encode('utf-8')).digest()
-    fingerprint = '{{' + ','.join(str(b) for b in digest) + '}}'
-    lines = ['static const XrNativeMemberDeclaration xr_native_file_stat_members[] = {']
-    for index, (name, type_text, term) in enumerate(fields):
-        lines += ['    {' + str(index + 1) + ', ' + c_string(name) + ', ' + c_string(': ' + type_text) + ', ' + c_string(type_text) + ', 0, 0, XR_NATIVE_RECEIVER_READ,',
-                  '        false, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-                  '        "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_' + term + '},']
-    return lines + ['};', 'static const XrNativeTypeDeclaration xr_native_file_stat = {',
-        '    XR_NATIVE_DECLARATION_FILE_STAT, XR_NATIVE_DECLARATION_IDENTITY, "__FileStat", NULL, 0,',
-        '    "stdlib/defs/core.def", "xray.native-type.v1/io/__FileStat", ' + fingerprint + ', 0, 0,',
-        '    xr_native_file_stat_members, ' + str(len(fields)), '};']
-
-
 def render_internal_storage_table(root):
     """Every internal native class, with the module that alone may name it."""
     import sys
@@ -1605,81 +1577,9 @@ def render_host_storage_identities(root):
     return lines
 
 
-def render_io_callables(declarations):
-    contracts = (
-        ('__chmod', '(path: Path, mode: i64): bool', 'pv', 'io_chmod', 'xrt_io_chmod_value', 'IO_CHMOD'),
-        ('__chdir', '(path: Path): bool', 'p', 'io_chdir', 'xrt_io_chdir', 'IO_CHDIR'),
-        ('__stat', '(path: Path): __FileStat?', 'p', 'io_stat', '', 'IO_STAT'),
-        ('__mkdir', '(path: Path): bool', 'p', 'io_mkdir', 'xrt_io_mkdir', 'IO_MKDIR'),
-        ('__rmdir', '(path: Path): bool', 'p', 'io_rmdir', 'xrt_io_rmdir', 'IO_RMDIR'),
-        ('__remove', '(path: Path): bool', 'p', 'io_remove', 'xrt_io_remove', 'IO_REMOVE'),
-        ('__rename', '(old: Path, new: Path): bool', 'pp', 'io_rename', 'xrt_io_rename', 'IO_RENAME'),
-        ('__utimeNow', '(path: Path): bool', 'p', 'io_utime_now', 'xrt_io_utime_now', 'IO_UTIME_NOW'),
-        ('__symlink', '(source: Path, link: Path): bool', 'pp', 'io_symlink', 'xrt_io_symlink', 'IO_SYMLINK'),
-        ('__readlink', '(path: Path): string?', 'p', 'io_readlink', 'xrt_io_readlink', 'IO_READLINK'),
-        ('__realpath', '(path: Path): string?', 'p', 'io_realpath', 'xrt_io_realpath', 'IO_REALPATH'),
-        ('__makeTempDir', '(root: string): Path?', 's', 'io_make_temp_dir', 'xrt_io_make_temp_dir', 'IO_MAKE_TEMP_DIR'),
-        ('__makeTempFile', '(root: string): Path?', 's', 'io_make_temp_file', 'xrt_io_make_temp_file', 'IO_MAKE_TEMP_FILE'),
-        ('__dirOpen', '(path: Path): i64', 'p', 'io_dirOpen', 'xrt_io_dir_open', 'IO_DIR_OPEN'),
-        ('__dirNext', '(handle: i64): string?', 'i', 'io_dirNext', 'xrt_io_dir_next', 'IO_DIR_NEXT'),
-        ('__dirClose', '(handle: i64): bool', 'i', 'io_dirClose', 'xrt_io_dir_close', 'IO_DIR_CLOSE'),
-    )
-    lines, rows = [], []
-    for ordinal, (name, signature, arguments, vm, aot, identity) in enumerate(contracts, 1):
-        candidates = [row for row in declarations if row.module == 'io' and row.name == name]
-        if len(candidates) != 1:
-            raise ValueError('Filesystem callable requires its sole governed declaration: ' + name)
-        row = candidates[0]
-        stat = identity == 'IO_STAT'
-        text_result = identity in ('IO_READLINK', 'IO_REALPATH', 'IO_MAKE_TEMP_DIR', 'IO_MAKE_TEMP_FILE', 'IO_DIR_NEXT')
-        if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
-                row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct,
-                row.aot_kind, row.link_object, row.vm_binding, row.vm_ifdef, row.define,
-                row.ret, row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind) != (
-                signature, str(len(arguments)), arguments, 'internal', '', '', 'fresh' if stat or text_result else '', 'system', vm,
-                aot, not stat, '' if stat else 'method', '', 'normal', '', '', 'value', False, None, (), ''):
-            raise ValueError('Filesystem callable differs from its complete source contract: ' + name)
-        symbol = 'xr_native_' + identity.lower()
-        result, term = ('__FileStat?', 'NULLABLE_FILE_STAT') if stat else ('bool', 'BOOL')
-        if identity in ('IO_MAKE_TEMP_DIR', 'IO_MAKE_TEMP_FILE'):
-            result, term = 'Path?', 'NULLABLE_PATH'
-        elif text_result:
-            result, term = 'string?', 'NULLABLE_STRING'
-        elif identity == 'IO_DIR_OPEN':
-            result, term = 'i64', 'I64'
-        lines += ['static const XrNativeParameter ' + symbol + '_parameters[] = {']
-        if identity in ('IO_MAKE_TEMP_DIR', 'IO_MAKE_TEMP_FILE'):
-            lines += ['    {"root", "string", XR_NATIVE_TERM_STRING, false, false, false},']
-        elif identity in ('IO_DIR_NEXT', 'IO_DIR_CLOSE'):
-            lines += ['    {"handle", "i64", XR_NATIVE_TERM_I64, false, false, false},']
-        elif identity == 'IO_RENAME':
-            lines += ['    {"old", "Path", XR_NATIVE_TERM_PATH, false, false, false},',
-                      '    {"new", "Path", XR_NATIVE_TERM_PATH, false, false, false},']
-        elif identity == 'IO_SYMLINK':
-            lines += ['    {"source", "Path", XR_NATIVE_TERM_PATH, false, false, false},',
-                      '    {"link", "Path", XR_NATIVE_TERM_PATH, false, false, false},']
-        else:
-            lines += ['    {"path", "Path", XR_NATIVE_TERM_PATH, false, false, false},']
-            if len(arguments) == 2:
-                lines += ['    {"mode", "i64", XR_NATIVE_TERM_I64, false, false, false},']
-        lines += ['};', 'static const XrNativeMemberDeclaration ' + symbol + ' = {',
-            '    ' + str(ordinal) + ', ' + c_string(name) + ', ' + c_string(signature) + ', ' + c_string(result) + ', 0, 0, XR_NATIVE_RECEIVER_READ,',
-            '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-            '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, ' + symbol + '_parameters, ' + str(len(arguments)) + ', XR_NATIVE_TERM_' + term, '};']
-        rows += ['    {XR_NATIVE_CALLABLE_' + identity + ', NULL, &' + symbol + ', NULL, false, "io", "stdlib/defs/core.def", FINGERPRINT}']
-    return lines, rows
-
-
-def render_host_leaves(declarations, stat_fields):
+def render_host_leaves(declarations):
     implementations = {
-        '__mkdir': ('blocking-path-bool', 'XR_NATIVE_BLOCKING_PATH_BOOL(XR_NATIVE_CALLABLE_IO_MKDIR, xr_os_io_path_mkdir)'),
-        '__rmdir': ('blocking-path-bool', 'XR_NATIVE_BLOCKING_PATH_BOOL(XR_NATIVE_CALLABLE_IO_RMDIR, xr_os_io_path_rmdir)'),
-        '__remove': ('blocking-path-bool', 'XR_NATIVE_BLOCKING_OWNED_PATH_BOOL(XR_NATIVE_CALLABLE_IO_REMOVE, xr_os_io_path_remove)'),
-        '__utimeNow': ('blocking-path-bool', 'XR_NATIVE_BLOCKING_OWNED_PATH_BOOL(XR_NATIVE_CALLABLE_IO_UTIME_NOW, xr_os_io_path_utime_now)'),
-        '__rename': ('blocking-path-pair-bool', 'XR_NATIVE_BLOCKING_PATH_PAIR_BOOL(XR_NATIVE_CALLABLE_IO_RENAME, xr_os_io_path_rename)'),
-        '__symlink': ('blocking-path-pair-bool', 'XR_NATIVE_BLOCKING_PATH_PAIR_BOOL(XR_NATIVE_CALLABLE_IO_SYMLINK, xr_os_io_path_symlink)'),
         '__fileOpen': ('blocking-file-open-read', 'XR_NATIVE_BLOCKING_FILE_OPEN_READ(XR_NATIVE_CALLABLE_IO_FILE_OPEN)'),
-        '__stat': ('blocking-file-stat', 'XR_NATIVE_BLOCKING_FILE_STAT(XR_NATIVE_CALLABLE_IO_STAT)'),
         '__fileOpenWrite': ('blocking-file-open-write', 'XR_NATIVE_BLOCKING_FILE_OPEN_WRITE(XR_NATIVE_CALLABLE_IO_FILE_OPEN_WRITE)'),
         '__fileClose': ('blocking-file-close', 'XR_NATIVE_BLOCKING_FILE_CLOSE(XR_NATIVE_CALLABLE_IO_FILE_CLOSE)'),
         '__fileFlush': ('blocking-file-flush', 'XR_NATIVE_BLOCKING_FILE_FLUSH(XR_NATIVE_CALLABLE_IO_FILE_FLUSH)'),
@@ -1687,19 +1587,8 @@ def render_host_leaves(declarations, stat_fields):
         '__fileRead': ('blocking-file-read', 'XR_NATIVE_BLOCKING_FILE_READ(XR_NATIVE_CALLABLE_IO_FILE_READ)'),
         '__fileWrite': ('blocking-file-write-bytes', 'XR_NATIVE_BLOCKING_FILE_WRITE(XR_NATIVE_CALLABLE_IO_FILE_WRITE, BYTES)'),
         '__fileWriteStr': ('blocking-file-write-string', 'XR_NATIVE_BLOCKING_FILE_WRITE(XR_NATIVE_CALLABLE_IO_FILE_WRITE_STR, STRING)'),
-        '__dirOpen': ('blocking-directory', 'XR_NATIVE_BLOCKING_DIRECTORY(XR_NATIVE_CALLABLE_IO_DIR_OPEN)'),
-        '__dirNext': ('blocking-directory', 'XR_NATIVE_BLOCKING_DIRECTORY(XR_NATIVE_CALLABLE_IO_DIR_NEXT)'),
-        '__dirClose': ('blocking-directory', 'XR_NATIVE_BLOCKING_DIRECTORY(XR_NATIVE_CALLABLE_IO_DIR_CLOSE)'),
-        '__makeTempDir': ('blocking-text-result', 'XR_NATIVE_BLOCKING_TEXT_RESULT(XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR)'),
-        '__makeTempFile': ('blocking-text-result', 'XR_NATIVE_BLOCKING_TEXT_RESULT(XR_NATIVE_CALLABLE_IO_MAKE_TEMP_FILE)'),
-        '__readlink': ('blocking-text-result', 'XR_NATIVE_BLOCKING_TEXT_RESULT(XR_NATIVE_CALLABLE_IO_READLINK)'),
-        '__realpath': ('blocking-text-result', 'XR_NATIVE_BLOCKING_TEXT_RESULT(XR_NATIVE_CALLABLE_IO_REALPATH)'),
     }
     lines = ['/* Generated by gen_native_declarations.py; do not edit. */']
-    lines += ['#ifndef XR_NATIVE_FILE_STAT_FIELDS', '#define XR_NATIVE_FILE_STAT_FIELDS(X) ' + '\\']
-    fields = [f'    X({c_string(name)}, {term})' for name, _, term in stat_fields]
-    lines += [field + ' \\' if i + 1 < len(fields) else field for i, field in enumerate(fields)]
-    lines += ['#endif', '']
     for row in declarations:
         if not row.host_leaf:
             continue
@@ -1889,9 +1778,6 @@ def render_callables(root, decoder, lossy, declarations):
     cpu_lines, cpu_rows = render_sys_pin_to_cpu(declarations)
     buffer_lines += cpu_lines
     buffer_rows += cpu_rows
-    io_lines, io_rows = render_io_callables(declarations)
-    buffer_lines += io_lines
-    buffer_rows += io_rows
     handle_lines, handle_rows = render_io_file_callables(declarations)
     buffer_lines += handle_lines
     buffer_rows += handle_rows
@@ -1919,7 +1805,7 @@ NATIVE_VALUES = {
                '(const XrtStringBacking *)window[%d].string', '.string = %s'),
     **{f'Array<{element}>': (value, 'const struct XrtManagedHeader *', 'struct XrtManagedHeader *',
                              'window[%d].array', '.array = %s')
-       for element, value in (('u8', 'BYTES'), ('string', 'STRINGS'), ('f64', 'FLOATS'))},
+       for element, value in (('u8', 'BYTES'), ('string', 'STRINGS'), ('i64', 'INTS'), ('f64', 'FLOATS'))},
 }
 NATIVE_FLAGS = {'ctfe': 'XR_NATIVE_ENTRY_CTFE', 'counts_values': 'XR_NATIVE_ENTRY_COUNTS_VALUES',
                 'target': 'XR_NATIVE_ENTRY_TARGET'}
@@ -2013,7 +1899,6 @@ def render(root):
     sys.path.insert(0, str(root / 'tools' / 'stdlibgen'))
     from stdlibgen import parse_defs
     declarations = parse_defs(root)
-    stat_fields = file_stat_fields(root)
     lines = ['/* Generated by gen_native_declarations.py; do not edit. */']
     array_lines, header, members = render_type(root, "array")
     string_lines, _, _ = render_type(root, "string")
@@ -2023,7 +1908,6 @@ def render(root):
         generated, _, _ = render_type(root, stem)
         scalar_lines += generated
     lines += array_lines + string_lines + integer_lines + scalar_lines + render_atomic_identities(root) + render_task_identity(root) + render_thread_identity(root) + render_channel_identity(root) + render_channel_result_identities(root) + render_iterator_identity(root) + render_type(root, 'map')[0] + render_type(root, 'set')[0]
-    lines += render_file_stat_identity(root, stat_fields)
     lines += render_net_storage_identities(root)
     lines += render_host_storage_identities(root)
     lines += render_internal_storage_table(root)
@@ -2033,7 +1917,7 @@ def render(root):
     lossy = next(i for i, m in enumerate(string_members) if m.name == 'fromUtf8Lossy')
     lines += render_callables(root, decoder, lossy, declarations)
     return {'src/shared/xprelude_source.inc.c': render_prelude_source(root),
-            'src/shared/xnative_host_leaves.inc.h': render_host_leaves(declarations, stat_fields),
+            'src/shared/xnative_host_leaves.inc.h': render_host_leaves(declarations),
             'src/shared/xnative_declarations.inc.c': '\n'.join(lines) + '\n',
             **render_registry(root)}
 

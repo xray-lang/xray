@@ -60,7 +60,6 @@ static bool c_record_point(const XrLirInstructionView *v) {
         v->op == XR_LIR_HOST_FILE_OPEN_WRITE || v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_WRITE ||
         v->op == XR_LIR_HOST_FILE_STANDARD || v->op == XR_LIR_HOST_FILE_FLUSH ||
         v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ ||
-        v->op == XR_LIR_HOST_TEXT_RESULT || v->op == XR_LIR_HOST_DIRECTORY || v->op == XR_LIR_HOST_CHDIR || v->op == XR_LIR_HOST_CHMOD ||
         v->op == XR_LIR_CLASS_REFERENCE_CLEAR || v->op == XR_LIR_CLASS_SCALAR_WRITE || v->op == XR_LIR_CLASS_STRING_WRITE ||
         v->op == XR_LIR_CLASS_ARRAY_SHIFT_I64 || v->op == XR_LIR_CLASS_ARRAY_WRITE || v->op == XR_LIR_CLASS_ARRAY_PUSH ||
         v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES || v->op == XR_LIR_CLASS_ARRAY_SET ||
@@ -221,50 +220,6 @@ static void c_class_owner_field(LirC *c, const XrLirInstructionView *v, uint32_t
     c_frame_home_replace(c, home->first_owner);
     c_text(c, "xrl_made);\n    }\n");
 }
-static void c_host_text_result(LirC *c, const XrLirInstructionView *v, uint32_t source) {
-    const XrLirValueHome *home = &c->homes->values[v->result];
-    const XrtValueImage *image = xr_lir_value_image_view(c->value_image);
-    XR_CHECK(image->types[home->type - 1].kind == XRT_VALUE_NULLABLE && home->owner_count == 1,
-        "verified text result has one Nullable owner");
-    c_values_ensure(c, source);
-    c_nullable_home_open(c);
-    c_format(c, "xrt_native_host_text_result(UINT32_C(%" PRIu64 "), &(XrtNativeHostTextResult){"
-        ".image=&xrl_value_image, .result_type=UINT32_C(%" PRIu32 "), .operand=(const XrtManagedHeader *)",
-        v->bits, home->type);
-    c_value(c, v->operands[0]);
-    c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
-    c_status_leave(c, "      ");
-    c_nullable_home_close(c, v->result);
-}
-static void c_host_directory(LirC *c, const XrLirInstructionView *v, uint32_t source) {
-    if (v->bits == XR_NATIVE_CALLABLE_IO_DIR_OPEN) {
-        c_format(c, "    v%" PRIu32 " = xrt_native_host_directory_open((const XrtManagedHeader *)", v->result);
-        c_value(c, v->operands[0]);
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-        c_status_leave(c, "    ");
-        return;
-    }
-    if (v->bits == XR_NATIVE_CALLABLE_IO_DIR_CLOSE) {
-        c_format(c, "    v%" PRIu32 " = xrt_native_host_directory_close(", v->result);
-        c_value(c, v->operands[0]);
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-        c_status_leave(c, "    ");
-        return;
-    }
-    XR_CHECK(v->bits == XR_NATIVE_CALLABLE_IO_DIR_NEXT, "verified directory operation has a known callable");
-    const XrLirValueHome *home = &c->homes->values[v->result];
-    const XrtValueImage *image = xr_lir_value_image_view(c->value_image);
-    XR_CHECK(image->types[home->type - 1].kind == XRT_VALUE_NULLABLE, "verified directory next yields a Nullable");
-    c_values_ensure(c, source);
-    c_nullable_home_open(c);
-    c_text(c, "xrt_native_host_directory_next(");
-    c_format(c, "&(XrtNativeDirectoryNext){.image=&xrl_value_image, .result_type=UINT32_C(%" PRIu32 "), .token=",
-        home->type);
-    c_value(c, v->operands[0]);
-    c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
-    c_status_leave(c, "      ");
-    c_nullable_home_close(c, v->result);
-}
 
 /* A replaced value home is released first; its source is a distinct value. */
 static void c_record_value_copy_begin(LirC *c, const XrLirValueHome *home) {
@@ -308,31 +263,8 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         return;
     }
-    if (v->op == XR_LIR_HOST_DIRECTORY) {
-        c_host_directory(c, v, source);
-        return;
-    }
-    if (v->op == XR_LIR_HOST_CHDIR || v->op == XR_LIR_HOST_CHMOD) {
-        const bool chmod = v->op == XR_LIR_HOST_CHMOD;
-        const XrLirValueHome *object = &c->homes->values[v->operands[0]];
-        c_values_ensure(c, source);
-        c_format(c, "    v%" PRIu32 " = %s(", v->result, chmod ? "xrt_native_host_chmod" : "xrt_native_host_chdir");
-        c_value(c, v->operands[0]);
-        c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 ")", object->type);
-        if (chmod) {
-            c_text(c, ", ");
-            c_value(c, v->operands[1]);
-        }
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-        c_status_leave(c, "    ");
-        return;
-    }
     if (v->op == XR_LIR_CALL_NATIVE) {
         c_native_call(c, v, source);
-        return;
-    }
-    if (v->op == XR_LIR_HOST_TEXT_RESULT) {
-        c_host_text_result(c, v, source);
         return;
     }
     if (v->op == XR_LIR_HOST_FILE_OPEN_WRITE || v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_WRITE ||

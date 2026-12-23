@@ -97,7 +97,6 @@ static inline uint32_t xr_lir_sum_tag_size(uint32_t variant_count) {
  * decides, and lowering carries the fact: no rule reads it from a name. */
 typedef enum XrLirTypeRole {
     XR_LIR_TYPE_ROLE_NONE,
-    XR_LIR_TYPE_ROLE_PATH,           /* Names a file for a host operation. */
     XR_LIR_TYPE_ROLE_CONTEXT,        /* Owns a snapshot of task-local bindings. */
     XR_LIR_TYPE_ROLE_TASK_LOCAL_KEY, /* Selects one task-local binding. */
     XR_LIR_TYPE_ROLE_TIMEOUT,        /* The error of an expired wait. */
@@ -191,7 +190,6 @@ XR_FUNC bool xr_lir_class_payload(const XrLirModule *, XrLirType, XrLirType *);
 /* A synchronous capability over the caller's original Class binding. */
 XR_FUNC XrLirStatus xr_lir_class_ref_type(XrLirModule *, XrLirType, XrLirType *);
 XR_FUNC XrLirType xr_lir_class_ref_payload(const XrLirModule *, XrLirType);
-XR_FUNC bool xr_lir_host_path_class(const XrLirModule *, XrLirType);
 XR_FUNC uint32_t xr_lir_class_storage(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_class_protected_slot_field(const XrLirModule *, XrLirType receiver, uint64_t field);
 /* Zero means a root class. This fact grants no implicit upcast or dispatch. */

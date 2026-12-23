@@ -15,7 +15,6 @@
 #include "base/xchecks.h"
 #include "xnative_locations.h"
 #include "xnative_host_temp.h"
-#include "xnative_host_links.h"
 #include "os/os_native_output.h"
 #include "xnative_value.h"
 #include "xnative_managed.h"
@@ -346,13 +345,8 @@ XR_FUNC XrtExecutionStatus xrt_run_embedded_test_action(const XrtLocationOwner *
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native_with_retirement_hook(XrtTestSession *, uint32_t,
     const XrtTestRetirementHook *, XrtExecutionFailure *);
 XR_FUNC XrtHostTempResult xrt_execution_temp_result(XrtExec *,
-    const XrtManagedHeader *root, bool directory, const XrtBoundClass *path, bool (*current)(void *), void *context,
+    const XrtManagedHeader *root, bool directory, bool (*current)(void *), void *context,
     uint32_t source_id, XrtManagedHeader **empty);
-/* Both backends publish a nullable text or Path only on OK status. */
-XR_FUNC XrtStatus xrt_execution_link_result(XrtExec *, const XrtManagedHeader *path, bool follow,
-    uint32_t source_id, XrtManagedHeader **empty);
-XR_FUNC XrtStatus xrt_execution_temp_path(XrtExec *, const XrtManagedHeader *root, bool directory,
-    const XrtBoundClass *path, uint32_t source_id, XrtManagedHeader **empty);
 XR_FUNC XR_NORET void xrt_fatal_temp(XrtExec *, uint32_t source_id);
 XR_FUNC void xrt_temp_failure_report(const XrtSourceLocation *source);
 

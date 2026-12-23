@@ -75,8 +75,9 @@ static int mutation_directories_and_rename(void) {
     CHECK(xr_os_io_path_mkdir(&policy, mutation_span(directory_utf8), NULL, &changed) == XR_OS_IO_OK && changed);
     CHECK(xr_os_io_path_mkdir(&policy, mutation_span(paths.utf8), NULL, &changed) == XR_OS_IO_OK && !changed &&
         xr_io_refusal() == XR_IO_NOT_DIRECTORY);
-    CHECK(xr_os_io_path_rmdir(&policy, mutation_span(directory_utf8), test_current, &changed) == XR_OS_IO_OK && changed);
-    CHECK(xr_os_io_path_rmdir(&policy, mutation_span(directory_utf8), NULL, &changed) == XR_OS_IO_OK && !changed &&
+    XrOsFileMetadataOwner owner = {0};
+    CHECK(xr_os_io_path_remove(&policy, mutation_span(directory_utf8), test_current, &owner, &changed) == XR_OS_IO_OK && changed);
+    CHECK(xr_os_io_path_remove(&policy, mutation_span(directory_utf8), NULL, &owner, &changed) == XR_OS_IO_OK && !changed &&
         xr_io_refusal() == XR_IO_NOT_FOUND);
     CHECK(xr_os_io_path_rename(&policy, mutation_span(paths.utf8), mutation_span(protected_utf8),
         test_current, &changed) == XR_OS_IO_OK && !changed && xr_io_refusal() == XR_IO_ALREADY_EXISTS);
@@ -93,7 +94,7 @@ static int mutation_directories_and_rename(void) {
     CHECK(xr_os_io_path_rename(&policy, mutation_span(paths.utf8), (XrOsPathSpan){bad, sizeof(bad)},
         NULL, &changed) == XR_OS_IO_BAD_ARGUMENT && changed && !metadata_memory.live && !kernel_handles);
     CHECK(GetFileAttributesW(paths.extended) != INVALID_FILE_ATTRIBUTES);
-    puts("file mutation: Unicode long paths, existing mkdir, empty rmdir, no-replace rename and complete second span");
+    puts("file mutation: Unicode long paths, existing mkdir, empty directory removal, no-replace rename and complete second span");
     return 1;
 }
 static int mutation_timestamps_and_faults(void) {
@@ -208,9 +209,7 @@ int main(void) {
         xr_os_io_path_rename(&policy, from, to, NULL, &changed) == XR_OS_IO_OK && changed &&
         xr_os_io_path_rename(&policy, from, to, NULL, &changed) == XR_OS_IO_OK && !changed &&
         xr_io_refusal() == XR_IO_NOT_FOUND &&
-        xr_os_io_path_rmdir(&policy, to, NULL, &changed) == XR_OS_IO_OK && changed &&
-        xr_os_io_path_rmdir(&policy, to, NULL, &changed) == XR_OS_IO_OK && !changed &&
-        xr_io_refusal() == XR_IO_NOT_FOUND &&
+        xr_os_io_path_remove(&policy, to, NULL, &owner, &changed) == XR_OS_IO_OK && changed &&
         xr_os_io_path_remove(&policy, to, NULL, &owner, &changed) == XR_OS_IO_OK && !changed &&
         xr_io_refusal() == XR_IO_NOT_FOUND &&
         xr_os_io_path_mkdir(&policy, to, NULL, &changed) == XR_OS_IO_OK && changed &&

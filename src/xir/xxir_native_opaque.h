@@ -30,7 +30,4 @@ static inline bool xir_native_sendable_storage(uint32_t id) {
         id == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
 }
 
-static inline bool xir_native_opaque_nominal(uint32_t id) {
-    return id == XR_NATIVE_DECLARATION_FILE_STAT || xir_native_opaque_storage(id);
-}
 #endif // XXIR_NATIVE_OPAQUE_H

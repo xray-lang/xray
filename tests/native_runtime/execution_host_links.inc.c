@@ -55,53 +55,15 @@ static void realpath_text(const XrtManagedHeader *owner, const char *expected) {
 
 static void realpath_publish(void *context) {
     const RealpathProbe *probe = context;
-    enum { RESULT, STAGE, PATH, SLOT_COUNT };
-    static const size_t owned[] = {0, offsetof(XrtHostNullableOwner, owner)};
-    static const XrtValueImageType types[] = {
-        {.kind=XRT_VALUE_STRING, .size=sizeof(void *), .alignment=_Alignof(void *), .owned_count=1},
-        {.kind=XRT_VALUE_NULLABLE, .size=sizeof(XrtHostNullableOwner), .alignment=_Alignof(XrtHostNullableOwner),
-            .owned_count=1, .first_owned=1, .nullable_element=1, .nullable_payload=offsetof(XrtHostNullableOwner, owner)},
-    };
-    static const XrtValueImage image = {.types=types, .type_count=2, .owned_offsets=owned, .owned_count=2};
-    const size_t owner = offsetof(XrtHostNullableOwner, owner);
-    const size_t offsets[] = {owner, sizeof(XrtHostNullableOwner) + owner, SIZE_MAX};
-    const XrtManagedFrameSpec spec = {.slot_count=SLOT_COUNT, .payload_size=2 * sizeof(XrtHostNullableOwner),
-        .payload_alignment=_Alignof(XrtHostNullableOwner), .owned_offsets=offsets};
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
-    void *payload = NULL;
-    if (!managed_ok(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload))) return;
-    if (!slot_text(frame, PATH, ".", 1)) return;
-    const XrtNativeHostTextResult call = {&image, 2, host_environment_slot(frame, PATH)};
-    if (probe->cancel_in_projection) {
-        XrtHostNullableOwner *value = payload;
-        if (!slot_text(frame, RESULT, "prior", 5)) return;
-        value->present = 1;
-        XrtManagedHeader *made = NULL;
-        XrtHostLinkResult cancelled = xrt_host_link_text_publish(call.operand, true, 1, &made);
-        CHECK(cancelled.host == XR_OS_IO_CANCELLED && cancelled.managed == XRT_MANAGED_OK);
-        CHECK(!made && value->present && !host_environment_slot(frame, STAGE));
-        realpath_text(host_environment_slot(frame, RESULT), "prior");
-        if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
-        return;
-    }
-    XrtManagedHeader *result = xrt_native_host_text_result(XR_NATIVE_CALLABLE_IO_REALPATH, &call, 1);
-    if (probe->failure != XR_XIR_VALUE_OK) {
-        CHECK(!result && xrt_exec_current()->status != XRT_STATUS_OK);
-        CHECK(!host_environment_slot(frame, STAGE) && !host_environment_slot(frame, RESULT));
-        if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
-        return;
-    }
-    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
-    slot_keep(frame, RESULT, result);
-    ((XrtHostNullableOwner *)payload)->present = result != NULL;
-    CHECK(probe->failure == XR_XIR_VALUE_OK);
-    const XrtHostNullableOwner *value = payload;
-    CHECK(!host_environment_slot(frame, STAGE));
-    if (probe->expected) {
-        CHECK(value->present);
-        realpath_text(host_environment_slot(frame, RESULT), probe->expected);
-    } else CHECK(!value->present && !host_environment_slot(frame, RESULT));
+    if (!managed_ok(xrt_managed_frame_enter(root, 1, &frame)) || !slot_text(frame, 0, ".", 1)) return;
+    XrtManagedHeader *result = xrt_io_realpath((const XrtStringBacking *)host_environment_slot(frame, 0), 1);
+    CHECK(probe->failure == XR_XIR_VALUE_OK && xrt_exec_current()->status == XRT_STATUS_OK);
+    if (probe->cancel_in_projection) CHECK(!result && xr_io_refusal() == XR_IO_WITHDRAWN);
+    if (probe->expected) realpath_text(result, probe->expected);
+    else CHECK(!result);
+    xrt_managed_drop(result);
     if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
 }
 

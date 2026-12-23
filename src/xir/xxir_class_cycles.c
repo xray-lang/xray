@@ -6,7 +6,6 @@
  * xxir_class_cycles.c - Strong ownership edges of specialized types
  */
 #include "xxir_class_cycles.h"
-#include "xxir_file_stat_native.h"
 #include "xxir_internal.h"
 #include "xxir_native_callable.h"
 #include "xxir_nominal.h"
@@ -96,8 +95,6 @@ static uint32_t class_cycle_edge_count(const ClassCycleWalk *walk, uint32_t inde
                 native == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE) &&
             !parent && !fields && !node->nominal.field_count &&
             xir_native_nominal_identity(types, (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + index), native)) return 0;
-        if (native == XR_NATIVE_DECLARATION_FILE_STAT &&
-            xir_file_stat_type(types, (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + index))) return fields;
         if (!native && node->nominal.field_count == fields && (!fields || node->nominal.fields)) return fields;
         break;
     }

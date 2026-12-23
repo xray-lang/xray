@@ -76,12 +76,12 @@ static int temp_transport_effect(TempTransportProbe *probe) {
     XrtManagedHeader *made = NULL;
     XrtExec *exec = xrt_exec_current();
     if (probe->low_level) {
-        probe->result = xrt_host_temp_publish(name, true, NULL, temp_transport_current, probe, 1, &probe->retry, &made);
+        probe->result = xrt_host_temp_publish(name, true, temp_transport_current, probe, 1, &probe->retry, &made);
         CHECK(!made && probe->retry && probe->result.host == XR_OS_IO_CANCELLED);
         CHECK(xrt_fail_cancel(exec, 1) == XRT_STATUS_CANCEL);
         return 1;
     }
-    XrtHostTempResult admitted = xrt_execution_temp_result(exec, name, true, NULL, temp_transport_current, probe,
+    XrtHostTempResult admitted = xrt_execution_temp_result(exec, name, true, temp_transport_current, probe,
         1, &made);
     if (exec->status != XRT_STATUS_OK) return 1;
     ++probe->returned;

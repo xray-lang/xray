@@ -13,7 +13,6 @@
 #include "base/xsha256.h"
 #include "xir/xxir_generic.h"
 #include "xir/xxir_class_cycles.h"
-#include "xir/xxir_file_stat_native.h"
 #include "xir/xxir_type_description.h"
 #include "xir/xxir_types.h"
 #include "xir/xxir_type_arena_internal.h"
@@ -724,90 +723,6 @@ static void callback_cycle_facts(const char *stdlib_path) {
     xr_compile_resources_release(resources);
 }
 
-static void file_stat_cycle_facts(const char *stdlib_path) {
-    static const char path_source[] =
-        "export class Path{raw:string\ninit(raw:string){this.raw=raw}}\n";
-    static const char io_source[] =
-        "import {Path} from path\n"
-        "export fn exists(path: Path) -> bool { return __stat(path) != null }\n"
-        "print(exists(Path(\"fixture\")))\n";
-    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
-    XrXirCompileContext context = {.limits=xr_xir_compile_default_limits()};
-    CHECK(xr_compile_resources_new(&limits, &context.resources) == XR_COMPILE_RESOURCE_OK);
-    XrOsIoPolicy policy = xr_compile_io_policy(context.resources);
-    char *root = NULL, *io_path = NULL, *path_path = NULL;
-    /* Named imports canonicalize the stdlib root before consulting the overlay. */
-    XrOsIoStatus path_status = xr_realpath_owned(&policy, stdlib_path, &root);
-    if (path_status != XR_OS_IO_OK)
-        fprintf(stderr, "file stat stdlib root %s: I/O status %u\n", stdlib_path, (unsigned)path_status);
-    CHECK(path_status == XR_OS_IO_OK);
-    CHECK(xr_path_join_owned(&policy, root, "io/io.xr", &io_path) == XR_OS_IO_OK);
-    CHECK(xr_path_join_owned(&policy, root, "path/path.xr", &path_path) == XR_OS_IO_OK);
-    const XrModuleIdentityAuthority io = {XR_MODULE_IDENTITY_STDLIB, "io", root};
-    const XrModuleOverlayInput overlays[] = {
-        {io, "io/io.xr", io_path, io_source, sizeof(io_source) - 1},
-        {{XR_MODULE_IDENTITY_STDLIB, "path", root}, "path/path.xr", path_path, path_source, sizeof(path_source) - 1}
-    };
-
-    XrCompilerSession *session = NULL;
-    CHECK(xr_compile_session_new(context.resources, &session) == XR_COMPILE_RESOURCE_OK);
-    const XrXirSourceRequest request = {.session=session, .entry_path=io_path, .authority=&io,
-        .context=&context, .stdlib_path=root, .linkage_kind=XR_XIR_PROGRAM, .target=XR_XIR_HOST_TARGET};
-    XrXirSourceResult source = {0};
-    XrXirSourceDiagnostic diagnostic = {0};
-    XrXirStatus status = xr_xir_compile_source_check_overlay(&request, overlays,
-        sizeof(overlays) / sizeof(*overlays), &source, &diagnostic, NULL);
-    if (status != XR_XIR_OK)
-        fprintf(stderr, "file stat overlay %s: source status %u:%d:%d: %s\n",
-            io_path, (unsigned)status, diagnostic.line, diagnostic.column, diagnostic.message);
-    XIR_OK(status);
-    XrXirArtifact *closed = NULL;
-    XIR_OK(xr_xir_compile_specialize(source.checked, &closed, NULL, NULL));
-    const XrXirModule *module = xr_xir_compile_artifact_module(closed);
-    XrXirType type = XR_XIR_UNIT;
-    for (uint32_t f = 0; f < module->function_count; ++f) {
-        if (module->declarations->functions[f].native_callable != XR_NATIVE_CALLABLE_IO_STAT) continue;
-        XrXirType result = module->functions[f].result;
-        CHECK(type == XR_XIR_UNIT && xir_file_stat_nullable(module->types, result));
-        type = xr_xir_type_node(module->types, result)->element;
-    }
-    CHECK(type != XR_XIR_UNIT);
-    XrXirClassCycles *cycles = NULL;
-    XIR_OK(xr_xir_class_cycles_build(closed, &cycles, NULL));
-    XrXirClassCycleKind kind = XR_XIR_CLASS_CYCLE_UNKNOWN;
-    XIR_OK(xr_xir_class_cycles_query(cycles, closed, type, &kind));
-    CHECK(kind == XR_XIR_CLASS_CYCLE_ACYCLIC);
-    xr_xir_class_cycles_free(cycles);
-
-    XrXirTypes altered_types = *module->types;
-    XrXirNominalTable altered_table = *altered_types.nominals;
-    CHECK(altered_table.declarations);
-    size_t bytes = altered_table.count * sizeof(*altered_table.declarations);
-    XrXirNominalDeclaration *declarations = xr_malloc(bytes);
-    CHECK(declarations);
-    memcpy(declarations, altered_table.declarations, bytes);
-    uint32_t index = xr_xir_type_node(module->types, type)->nominal.declaration;
-    declarations[index].native.source_fingerprint[0] ^= 1;
-    altered_table.declarations = declarations;
-    altered_types.nominals = &altered_table;
-    XrXirArtifact altered = *closed;
-    altered.module.types = &altered_types;
-    cycles = NULL;
-    XIR_OK(xr_xir_class_cycles_build(&altered, &cycles, NULL));
-    XIR_OK(xr_xir_class_cycles_query(cycles, &altered, type, &kind));
-    CHECK(kind == XR_XIR_CLASS_CYCLE_UNKNOWN);
-    xr_xir_class_cycles_free(cycles);
-    xr_free(declarations);
-
-    xr_xir_compile_artifact_free(closed);
-    xr_xir_compile_source_result_free(&source);
-    xr_compile_session_free(session);
-    xr_compile_resources_free(path_path);
-    xr_compile_resources_free(io_path);
-    xr_compile_resources_free(root);
-    xr_compile_resources_release(context.resources);
-}
-
 typedef struct InputCancel {
     size_t polls, stop;
 } InputCancel;
@@ -1242,7 +1157,6 @@ int main(int argc, char **argv) {
     evaluation_origin_rejected();
     class_cycle_facts();
     callback_cycle_facts(argv[1]);
-    file_stat_cycle_facts(argv[1]);
     module_interface_fingerprints(argv[1]);
     return 0;
 }

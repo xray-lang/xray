@@ -1001,7 +1001,7 @@ static void opaque_storage_layout(uint32_t native_id, const char *owner, const c
         LIR(xr_lir_module_create(NULL, &module));
         XrLirRecordIdentity identity = {.module=owner,.module_length=(uint32_t)strlen(owner),.name=name,
             .name_length=(uint32_t)strlen(name),.native_id=native_id};
-        if (example == WITH_ROLE) identity.role = XR_LIR_TYPE_ROLE_PATH;
+        if (example == WITH_ROLE) identity.role = XR_LIR_TYPE_ROLE_CONTEXT;
         identity.exported = example == EXPORTED;
         XrLirType type = XR_LIR_TYPE_INVALID;
         XrLirStatus status;

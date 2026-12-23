@@ -24,7 +24,7 @@
 typedef enum XrNativeValue {
     XR_NATIVE_VALUE_UNIT, XR_NATIVE_VALUE_BOOL, XR_NATIVE_VALUE_I64, XR_NATIVE_VALUE_F64,
     XR_NATIVE_VALUE_STRING, XR_NATIVE_VALUE_BYTES /* Array<u8> */, XR_NATIVE_VALUE_STRINGS /* Array<string> */,
-    XR_NATIVE_VALUE_FLOATS /* Array<f64> */
+    XR_NATIVE_VALUE_INTS /* Array<i64> */, XR_NATIVE_VALUE_FLOATS /* Array<f64> */
 } XrNativeValue;
 
 typedef enum XrNativeEntryFlags {

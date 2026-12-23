@@ -4061,7 +4061,7 @@ static bool collect_declarations(SourceContext *ctx) {
     for(uint32_t m=0;m<count;++m) {
         if(!source_request_poll(ctx,NULL))return false;
         if(!source_io_module(ctx,m) || source_owned_checked(&ctx->graph->specs[m]))continue;
-        uint32_t natives=(uint32_t)(sizeof(xir_io_native_contracts)/sizeof(*xir_io_native_contracts));
+        uint32_t natives=(uint32_t)(sizeof(xir_io_file_contracts)/sizeof(*xir_io_file_contracts));
         if(natives>UINT32_MAX-capacity)return source_fail(ctx,NULL,XR_XIR_OVERFLOW,"io native callable capacity overflow");
         capacity+=natives;
     }
@@ -4099,7 +4099,7 @@ static bool collect_declarations(SourceContext *ctx) {
         }
     }
     if (!source_library_metadata(ctx) || !source_history_bindings(ctx,true) || !source_bind_reexports(ctx)) return false;
-    if (!source_io_types(ctx) || !source_internal_storage_declare(ctx) || !source_nominal_constraints(ctx) || !source_interface_constraints(ctx) ||
+    if (!source_internal_storage_declare(ctx) || !source_nominal_constraints(ctx) || !source_interface_constraints(ctx) ||
         !source_interface_signatures(ctx) || !source_struct_fields(ctx) || !source_enum_fields(ctx) ||
         !source_class_field_capabilities(ctx)) return false;
     if (!source_struct_defaultability(ctx)) return false;

@@ -1313,21 +1313,7 @@ def parse_def_metadata(
 
             host_leaf = str(props.get("host_leaf", ""))
             host_signatures = {
-                "host-bytes": {
-                    "__envValue": "(name: string): Array<u8>?",
-                    "__environmentBlock": "(): Array<u8>?",
-                    "__workingDirectory": "(): Array<u8>?",
-                    "__accountName": "(): Array<u8>?",
-                    "__accountHome": "(): Array<u8>?",
-                    "__argumentBlock": "(): Array<u8>?",
-                },
-                "owned-string-query": {"__hostname": "(): string"},
-                "blocking-path-bool": {"__mkdir": "(path: Path): bool", "__rmdir": "(path: Path): bool",
-                                       "__remove": "(path: Path): bool", "__utimeNow": "(path: Path): bool"},
-                "blocking-path-pair-bool": {"__rename": "(old: Path, new: Path): bool",
-                                            "__symlink": "(source: Path, link: Path): bool"},
                 "blocking-file-open-read": {"__fileOpen": "(path: Path): __FileStorage?"},
-                "blocking-file-stat": {"__stat": "(path: Path): __FileStat?"},
                 "blocking-file-open-write": {"__fileOpenWrite": "(path: Path, append: bool): __FileStorage?"},
                 "blocking-file-close": {"__fileClose": "(file: __FileStorage): bool"},
                 "blocking-file-flush": {"__fileFlush": "(file: __FileStorage): bool"},
@@ -1335,20 +1321,8 @@ def parse_def_metadata(
                 "blocking-file-read": {"__fileRead": "(file: __FileStorage, maxBytes: i64): Array<u8>?"},
                 "blocking-file-write-bytes": {"__fileWrite": "(file: __FileStorage, data: Array<u8>, offset: i64): i64"},
                 "blocking-file-write-string": {"__fileWriteStr": "(file: __FileStorage, data: string, offset: i64): i64"},
-                "blocking-directory": {
-                    "__dirOpen": "(path: Path): i64",
-                    "__dirNext": "(handle: i64): string?",
-                    "__dirClose": "(handle: i64): bool",
-                },
-                "blocking-text-result": {
-                    "__makeTempDir": "(root: string): Path?",
-                    "__makeTempFile": "(root: string): Path?",
-                    "__readlink": "(path: Path): string?",
-                    "__realpath": "(path: Path): string?",
-                },
             }
-            host_module = "os" if host_leaf in ("host-bytes", "owned-string-query") else "io"
-            if host_leaf and (signature != (host_signatures.get(host_leaf) or {}).get(current_name) or current_module != host_module or
+            if host_leaf and (signature != (host_signatures.get(host_leaf) or {}).get(current_name) or current_module != "io" or
                               visibility != "internal"):
                 raise SystemExit(f"{path}:{line_no}: invalid host leaf ABI for {current_module}.{current_name}")
             entries.append(

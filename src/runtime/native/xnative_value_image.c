@@ -130,8 +130,6 @@ static bool image_shape(const XrtValueImage *image, bool *has_backings) {
             return false;
         if ((type->flags & XRT_VALUE_TASK_LOCAL_KEY) && !xrt_value_image_task_key_shape(image, i+1))
             return false;
-        if ((type->flags & XRT_VALUE_IO_PATH) && !xrt_value_image_io_path_shape(image, i + 1))
-            return false;
         if ((type->flags & XRT_VALUE_CONTEXT_SNAPSHOT) && !xrt_value_image_context_shape(image, i + 1))
             return false;
         uint32_t record_flags = type->flags &
@@ -204,7 +202,7 @@ static XrtValuePlanSpec image_plan(XrtValueImagePlans *set, const XrtValueImage 
             type->variant_count ? scratch->variants : NULL, type->variant_count},
         .signature={type->parameter_count ? scratch->parameters : NULL, type->parameter_count,
             image_dependency(set, type->result), type->flags & ~(uint32_t)(XRT_VALUE_INLINE_DISPLAY |
-                XRT_VALUE_NET_HANDLE | XRT_VALUE_TASK_LOCAL_KEY | XRT_VALUE_RECORD_SCALAR_OPTIONALS | XRT_VALUE_RECORD_JSON_FIELDS | XRT_VALUE_IO_PATH |
+                XRT_VALUE_NET_HANDLE | XRT_VALUE_TASK_LOCAL_KEY | XRT_VALUE_RECORD_SCALAR_OPTIONALS | XRT_VALUE_RECORD_JSON_FIELDS |
                 XRT_VALUE_RECORD_ARRAY_ROWS | XRT_VALUE_RECORD_ENUM_TAGS |
                 XRT_VALUE_CONTEXT_SNAPSHOT),
             type->throws != 0},

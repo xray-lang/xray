@@ -21,7 +21,6 @@
 #include "xnative_connect.h"
 #include "xnative_net_listener.h"
 #include "xnative_buffer_storage.h"
-#include "xnative_host_stat.h"
 #include "xnative_tls_context_storage.h"
 #include "shared/xnative_declaration.h"
 #include "xnative_managed_root.h"
@@ -553,47 +552,11 @@ static bool nullable_valid(const XrtValuePlanSpec *spec) {
         if (spec->owned_offsets[i] != spec->nullable.payload_offset + element->view.owned_offsets[i]) return false;
     return true;
 }
-static bool host_stat_optional_i64(const XrtValuePlanSpec *spec) {
-    XrtValuePlanSpec element;
-    return spec->kind == XRT_VALUE_NULLABLE && spec->size == sizeof(XrtHostStatOptionalI64) &&
-        spec->alignment == _Alignof(XrtHostStatOptionalI64) &&
-        spec->nullable.tag_offset == offsetof(XrtHostStatOptionalI64, present) &&
-        spec->nullable.payload_offset == offsetof(XrtHostStatOptionalI64, value) &&
-        xrt_value_plan_view(spec->nullable.element, &element) == XRT_MANAGED_OK && element.kind == XRT_VALUE_I64;
-}
-
-XR_FUNC bool xrt_host_stat_row_matches(const XrtValuePlanSpec *spec) {
-    static const size_t offsets[] = {offsetof(XrtHostStatRow, size), offsetof(XrtHostStatRow, mode),
-        offsetof(XrtHostStatRow, mtime), offsetof(XrtHostStatRow, atime), offsetof(XrtHostStatRow, ctime),
-        offsetof(XrtHostStatRow, uid), offsetof(XrtHostStatRow, gid), offsetof(XrtHostStatRow, is_file),
-        offsetof(XrtHostStatRow, is_dir), offsetof(XrtHostStatRow, is_symlink), offsetof(XrtHostStatRow, device),
-        offsetof(XrtHostStatRow, inode)};
-    if (!spec || spec->kind != XRT_VALUE_RECORD || spec->owned_count || spec->size != sizeof(XrtHostStatRow) ||
-        spec->alignment != _Alignof(XrtHostStatRow) || !spec->fields ||
-        spec->field_count != sizeof(offsets) / sizeof(*offsets)) return false;
-    _Static_assert(sizeof(offsets) / sizeof(*offsets) == XR_NATIVE_FILE_STAT_FIELD_COUNT,
-        "the immutable file metadata row and its governed schema match");
-    for (uint32_t i = 0; i < XR_NATIVE_FILE_STAT_FIELD_COUNT; ++i) {
-        const XrtValueSlotSpec *slot = &spec->fields[i];
-        XrtValuePlanSpec field;
-        if (slot->flags || slot->offset != offsets[i] ||
-            xrt_value_plan_view(slot->type, &field) != XRT_MANAGED_OK || field.owned_count) return false;
-        XrNativeTypeTerm type = field.kind == XRT_VALUE_I64 ? XR_NATIVE_TERM_I64 :
-            field.kind == XRT_VALUE_BOOL ? XR_NATIVE_TERM_BOOL :
-            host_stat_optional_i64(&field) ? XR_NATIVE_TERM_NULLABLE_I64 : XR_NATIVE_TERM_UNADMITTED;
-        if (type == XR_NATIVE_TERM_UNADMITTED || xr_native_file_stat_field(i, slot->name, slot->name_length) != type)
-            return false;
-    }
-    return true;
-}
-
 static bool class_payload_valid(const XrtValuePlanSpec *spec) {
     if (!spec->element || spec->element->view.kind != XRT_VALUE_RECORD || spec->element->local_channel ||
         spec->element->view.record_scalar_optionals || spec->element->view.record_json_fields ||
         spec->element->view.record_array_rows || spec->element->view.record_enum_tags)
         return false;
-    if (spec->class_storage == XR_NATIVE_DECLARATION_FILE_STAT)
-        return !spec->class_parent && xrt_host_stat_row_matches(&spec->element->view);
     if (spec->class_storage) {
         bool storage = spec->class_storage == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE ||
             spec->class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE ||
@@ -1447,12 +1410,11 @@ XR_UNUSED static bool class_row_valid(const XrtValuePlan *payload, const void *r
 }
 /* Owners the row borrows stay pinned while synchronous allocator callbacks
  * run, and are unpinned whether or not construction succeeds. */
-static XrtManagedStatus class_create(XrtManagedOps *ops, const void *row, uint32_t storage,
-    const XrtValuePlan *expected, XrtManagedHeader **empty) {
+XR_FUNCDEF XrtManagedStatus xrt_class_create(XrtManagedOps *ops, const void *row, XrtManagedHeader **empty) {
     const XrtRuntimeTypeSpec *physical = xrt_managed_ops_producer_spec(ops, class_plan_retain, class_plan_drop);
     XRT_PROVEN(physical, "class Ops come from the class producer");
     const XrtValuePlan *plan = physical->code.context;
-    XRT_PROVEN(plan->view.class_storage == storage && (!expected || plan == expected), "a class row matches its bound plan");
+    XRT_PROVEN(!plan->view.class_storage, "a native storage is not made from a row");
     const XrtValuePlan *payload = plan->view.element;
     XRT_PROVEN(row && !((uintptr_t)row % payload->view.alignment), "a class row is aligned");
     XRT_PROVEN(class_row_valid(payload, row), "every class field holds a value of its declared type");
@@ -1464,14 +1426,6 @@ static XrtManagedStatus class_create(XrtManagedOps *ops, const void *row, uint32
     if (status == XRT_MANAGED_OK) status = xrt_managed_construct(ops, physical->fixed_size, &construction, empty);
     class_finish(&context);
     return status;
-}
-XR_FUNCDEF XrtManagedStatus xrt_class_create(XrtManagedOps *ops, const void *row, XrtManagedHeader **empty) {
-    return class_create(ops, row, 0, NULL, empty);
-}
-XR_FUNCDEF XrtManagedStatus xrt_host_stat_class_create(XrtBoundClass binding, const XrtHostStatRow *row,
-    XrtManagedHeader **empty) {
-    XRT_PROVEN(binding.plan, "a host stat class is bound");
-    return class_create(binding.ops, row, XR_NATIVE_DECLARATION_FILE_STAT, binding.plan, empty);
 }
 static const XrtValuePlan *class_backing_plan(const XrtManagedHeader *owner) {
     const XrtRuntimeTypeSpec *physical = xrt_managed_producer_spec(owner, class_plan_retain, class_plan_drop);

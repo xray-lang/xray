@@ -34,17 +34,17 @@ static bool file_mutation_current(const XrOsIoPolicy *policy, bool (*current)(vo
     return !current || current(policy->context) || io_status(io, XR_OS_IO_CANCELLED);
 }
 
-static XrOsIoStatus file_mutation_directory(const XrOsIoPolicy *policy, XrOsPathSpan path,
-    bool (*current)(void *), bool create, bool *output) {
+XR_FUNC XrOsIoStatus xr_os_io_path_mkdir(const XrOsIoPolicy *policy,
+    XrOsPathSpan path, bool (*current)(void *), bool *output) {
     if (!io_policy_valid(policy) || !output) return XR_OS_IO_BAD_ARGUMENT;
     XrIoContext io = {policy, XR_OS_IO_OK};
     wchar_t *wide = NULL; bool refused = false, changed = false;
     io_status(&io, file_mutation_locator(policy, path, current, &wide, &refused));
     if (io.status == XR_OS_IO_OK && !refused && file_mutation_current(policy, current, &io)) {
-        changed = create ? CreateDirectoryW(wide, NULL) != 0 : RemoveDirectoryW(wide) != 0;
+        changed = CreateDirectoryW(wide, NULL) != 0;
         if (!changed) {
             DWORD error = GetLastError();
-            if (create && (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS)) {
+            if (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS) {
                 DWORD attributes = GetFileAttributesW(wide);
                 if (attributes == INVALID_FILE_ATTRIBUTES) io_status(&io, io_windows_refused(GetLastError()));
                 else if (attributes & FILE_ATTRIBUTE_DIRECTORY) changed = true;
@@ -55,14 +55,6 @@ static XrOsIoStatus file_mutation_directory(const XrOsIoPolicy *policy, XrOsPath
     io_free(&io, wide);
     if (io.status == XR_OS_IO_OK) *output = changed;
     return io.status;
-}
-XR_FUNC XrOsIoStatus xr_os_io_path_mkdir(const XrOsIoPolicy *policy,
-    XrOsPathSpan path, bool (*current)(void *), bool *output) {
-    return file_mutation_directory(policy, path, current, true, output);
-}
-XR_FUNC XrOsIoStatus xr_os_io_path_rmdir(const XrOsIoPolicy *policy,
-    XrOsPathSpan path, bool (*current)(void *), bool *output) {
-    return file_mutation_directory(policy, path, current, false, output);
 }
 XR_FUNC XrOsIoStatus xr_os_io_path_rename(const XrOsIoPolicy *policy,
     XrOsPathSpan old_path, XrOsPathSpan new_path, bool (*current)(void *), bool *output) {

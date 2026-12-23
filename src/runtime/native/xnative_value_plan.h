@@ -100,7 +100,6 @@ typedef struct XrtValuePlanSpec {
     uint32_t net_wrapper_storage;
     bool task_local_key; /* Sealed canonical key with a verified immutable leaf. */
     bool context_snapshot; /* Sealed Context class whose i64 field owns a task's bindings. */
-    bool io_path; /* Canonical Path class received by the exclusive directory leaf. */
     bool record_scalar_optionals; /* Inline value row with at least one scalar optional field. */
     bool record_json_fields; /* Inline value row with at least one authenticated JSON.Value field. */
     bool record_array_rows; /* An inline value record owns a snapshot of an Array of value records. */

@@ -220,7 +220,7 @@ int main(int argc,char **argv) {
     XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,true};XrXirCompileContext compile={0};
     CHECK(xr_compile_resources_new(&limits,&compile.resources)==XR_COMPILE_RESOURCE_OK);
     compile.limits=xr_xir_compile_default_limits();
-    native_file_stat_discovery(&compile);
+    native_storage_discovery(&compile);
     no_nominal_specialization(&compile);
     source_failures(&compile,producer);fprintf(stderr,"Hashable phase unused origin\n");fflush(stderr);
     unused_origin_argument_refusal(&compile);

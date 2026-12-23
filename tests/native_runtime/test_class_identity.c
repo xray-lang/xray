@@ -23,7 +23,6 @@
 #include "runtime/native/xnative_value_image.h"
 #include "runtime/native/xnative_class_array.h"
 #include "runtime/native/xnative_host_nullable.h"
-#include "runtime/native/xnative_host_stat.h"
 #include "runtime/native/xnative_buffer_storage.h"
 #include "os/os_thread.h"
 #include "runtime/native/xnative_managed.h"
@@ -101,88 +100,6 @@ static XrtManagedStatus class_into(XrtManagedFrame *frame, size_t slot, XrtManag
     xrt_managed_drop(made);
     return status;
 }
-static void file_stat_payload_facts(void) {
-    XrtBillingOwner *billing = NULL;
-    OK(xrt_billing_owner_new(NULL, SIZE_MAX, &billing));
-    XrtValuePlan *integer = NULL, *boolean = NULL, *nullable = NULL, *record = NULL;
-    const XrtValuePlanSpec i64 = {.kind=XRT_VALUE_I64, .size=8, .alignment=8};
-    const XrtValuePlanSpec flag = {.kind=XRT_VALUE_BOOL, .size=1, .alignment=1};
-    OK(xrt_value_plan_new(billing, &i64, &integer));
-    OK(xrt_value_plan_new(billing, &flag, &boolean));
-    const XrtValuePlanSpec optional_i64 = {.kind=XRT_VALUE_NULLABLE, .size=16, .alignment=8,
-        .nullable={.tag_offset=0, .payload_offset=8, .element=integer}};
-    OK(xrt_value_plan_new(billing, &optional_i64, &nullable));
-    XrtValueSlotSpec fields[] = {
-        {integer, 0, "size", 4, 0}, {integer, 8, "mode", 4, 0}, {integer, 16, "mtime", 5, 0},
-        {integer, 24, "atime", 5, 0}, {integer, 32, "ctime", 5, 0}, {nullable, 40, "uid", 3, 0},
-        {nullable, 56, "gid", 3, 0}, {boolean, 72, "isFile", 6, 0}, {boolean, 73, "isDir", 5, 0},
-        {boolean, 74, "isSymlink", 9, 0}, {integer, 80, "device", 6, 0}, {integer, 88, "inode", 5, 0},
-    };
-    const XrtValuePlanSpec type = {.kind=XRT_VALUE_RECORD, .size=96, .alignment=8,
-        .fields=fields, .field_count=sizeof(fields) / sizeof(*fields)};
-    OK(xrt_value_plan_new(billing, &type, &record));
-    XrtValuePlanSpec received;
-    OK(xrt_value_plan_view(record, &received));
-    CHECK(xrt_host_stat_row_matches(&received));
-    const size_t owner_offset = 0;
-    XrtValuePlanSpec stat_class = {.kind=XRT_VALUE_CLASS, .size=sizeof(XrtManagedHeader *),
-        .alignment=alignof(XrtManagedHeader *), .owned_offsets=&owner_offset, .owned_count=1,
-        .element=record, .class_storage=XR_NATIVE_DECLARATION_FILE_STAT};
-    XrtValuePlan *stat_plan = NULL;
-    OK(xrt_value_plan_new(billing, &stat_class, &stat_plan));
-
-    fields[5].type = boolean;
-    CHECK(!xrt_host_stat_row_matches(&type));
-    fields[5].type = nullable;
-    fields[0].flags = XRT_VALUE_FIELD_MUTABLE;
-    CHECK(!xrt_host_stat_row_matches(&type));
-    fields[0].flags = 0;
-    fields[6].offset = 57;
-    CHECK(!xrt_host_stat_row_matches(&type));
-    CHECK(xrt_host_stat_row_matches(&received));
-    fields[6].offset = 56;
-
-    const XrOsFileMetadata metadata = {.present=true, .size=42, .mode=0644, .mtime=-30, .atime=40, .ctime=50,
-        .uid={true, 0}, .gid={false, 13}, .is_file=true, .is_dir=false, .is_symlink=true, .device=-7, .inode=99};
-    XrtHostStatRow row;
-    memset(&row, 0xa5, sizeof(row));
-    xrt_host_stat_row(&metadata, &row);
-    CHECK(row.size == 42 && row.mode == 0644 && row.mtime == -30 && row.atime == 40 && row.ctime == 50);
-    CHECK(row.uid.present == 1 && row.uid.value == 0 && row.gid.present == 0 && row.gid.value == 0);
-    CHECK(row.is_file == 1 && row.is_dir == 0 && row.is_symlink == 1 && row.device == -7 && row.inode == 99);
-    unsigned char expected[96] = {0};
-    const int64_t required[] = {42, 0644, -30, 40, 50}, identity[] = {-7, 99};
-    memcpy(expected, required, sizeof(required));
-    memcpy(expected + 80, identity, sizeof(identity));
-    expected[40] = expected[72] = expected[74] = 1;
-    CHECK(sizeof(row) == sizeof(expected) && !memcmp(&row, expected, sizeof(expected)));
-
-    XrtManagedOps *ops = NULL;
-    XrtManagedRoot *root = NULL;
-    XrtManagedFrame *frame = NULL;
-    OK(xrt_class_backing_bind(billing, stat_plan, &ops));
-    OK(xrt_managed_root_new(billing, &root));
-    OK(xrt_managed_frame_enter(root, 1, &frame));
-    XrtManagedHeader *stat = NULL;
-    OK(xrt_host_stat_class_create((XrtBoundClass){stat_plan, ops}, &row, &stat));
-    OK(xrt_managed_slot_replace(frame, 0, &stat));
-    XrtManagedHeader *object = NULL;
-    const XrtValuePlan *field_type = NULL;
-    const void *field = NULL;
-    OK(xrt_managed_slot_borrow(frame, 0, &object));
-    OK(xrt_class_field_borrow(object, stat_plan, 0, &field_type, &field));
-    CHECK(field_type == integer && *(const int64_t *)field == 42);
-    OK(xrt_managed_root_destroy(&root));
-    xrt_managed_ops_drop(ops);
-    xrt_value_plan_drop(stat_plan);
-
-    xrt_value_plan_drop(record);
-    xrt_value_plan_drop(nullable);
-    xrt_value_plan_drop(integer);
-    xrt_value_plan_drop(boolean);
-    xrt_billing_owner_drop(billing);
-}
-
 typedef struct StringClassRow {
     XrtManagedHeader *plain;
     XrtHostNullableOwner optional;
@@ -1508,7 +1425,6 @@ int main(int argc, char **argv) {
     class_string_matrix_edits(false);
     class_string_matrix_edits(true);
     inline_class_append();
-    file_stat_payload_facts();
     string_field_transactions();
     optional_class_field_clear();
     XrtValueRoot owner = {0};

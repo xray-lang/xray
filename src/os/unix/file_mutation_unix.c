@@ -16,7 +16,7 @@
 static bool file_mutation_current(const XrOsIoPolicy *policy, bool (*current)(void *), XrIoContext *io) {
     return !current || current(policy->context) || io_status(io, XR_OS_IO_CANCELLED);
 }
-typedef enum FileMutationKind { FILE_MUTATION_MKDIR, FILE_MUTATION_RMDIR, FILE_MUTATION_REMOVE,
+typedef enum FileMutationKind { FILE_MUTATION_MKDIR, FILE_MUTATION_REMOVE,
     FILE_MUTATION_UTIME } FileMutationKind;
 static XrOsIoStatus file_mutation_one(const XrOsIoPolicy *policy, XrOsPathSpan path,
     bool (*current)(void *), FileMutationKind kind, bool *output) {
@@ -28,7 +28,6 @@ static XrOsIoStatus file_mutation_one(const XrOsIoPolicy *policy, XrOsPathSpan p
         int result;
         switch (kind) {
         case FILE_MUTATION_MKDIR: result = mkdir(terminated, 0755); break;
-        case FILE_MUTATION_RMDIR: result = rmdir(terminated); break;
         case FILE_MUTATION_REMOVE: result = remove(terminated); break;
         case FILE_MUTATION_UTIME: result = utimensat(AT_FDCWD, terminated, NULL, 0); break;
         default: result = -1; errno = EINVAL; break;
@@ -51,10 +50,6 @@ static XrOsIoStatus file_mutation_one(const XrOsIoPolicy *policy, XrOsPathSpan p
 XR_FUNC XrOsIoStatus xr_os_io_path_mkdir(const XrOsIoPolicy *policy,
     XrOsPathSpan path, bool (*current)(void *), bool *output) {
     return file_mutation_one(policy, path, current, FILE_MUTATION_MKDIR, output);
-}
-XR_FUNC XrOsIoStatus xr_os_io_path_rmdir(const XrOsIoPolicy *policy,
-    XrOsPathSpan path, bool (*current)(void *), bool *output) {
-    return file_mutation_one(policy, path, current, FILE_MUTATION_RMDIR, output);
 }
 XR_FUNC XrOsIoStatus xr_os_io_path_remove(const XrOsIoPolicy *policy,
     XrOsPathSpan path, bool (*current)(void *), XrOsFileMetadataOwner *owner, bool *output) {

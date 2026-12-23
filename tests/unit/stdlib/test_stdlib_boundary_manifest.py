@@ -183,14 +183,13 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
 
     def test_module_native_entries_are_bound_by_a_generated_binder(self) -> None:
         manifest = load_manifest(ROOT)
-        io_module = manifest.by_name["io"]
+        net_module = manifest.by_name["net"]
         binders = native_entry_binder_modules(ROOT)
         # Every module with generated native entries belongs here. Keep the
         # complete set explicit so a newly generated binder cannot silently
         # bypass the generic loader's boundary inventory.
         self.assertEqual(
             {
-                "io",
                 "mem",
                 "net",
                 "sys",
@@ -198,12 +197,12 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
             },
             set(binders),
         )
-        self.assertIn("io", source_modules(ROOT))
+        self.assertIn("net", source_modules(ROOT))
         self.assertEqual(
-            "xr_stdlib_vm_bind_io_generated",
-            binders.get("io"),
+            "xr_stdlib_vm_bind_net_generated",
+            binders.get("net"),
         )
-        self.assertTrue(io_module.get("private_native_sources"))
+        self.assertTrue(net_module.get("private_native_sources"))
 
     def test_no_module_is_loaded_by_a_c_factory(self) -> None:
         """The loader is generic: no module may have a C factory written for it."""
@@ -327,7 +326,7 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
         # One entry at a time crosses the host; order and recursion do not.
         self.assertIn("names.sort()", source)
         for native in ("__dirOpen", "__dirNext", "__dirClose"):
-            self.assertEqual(1, definitions.count(f"  fn {native} {{"))
+            self.assertEqual(1, source.count(f"\nfn {native}("))
         for retired in ("__cwd", "__readDir", "lastError"):
             self.assertNotIn(retired, source)
             self.assertNotIn(f"  fn {retired} {{", definitions)

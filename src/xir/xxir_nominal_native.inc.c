@@ -10,7 +10,6 @@
  * KEY CONCEPT:
  *   A native record never replaces declaration shape or module authority.
  */
-#include "xxir_file_stat_native.h"
 static XrXirStatus nominal_native_name(
     XrXirLiteral actual, const char *expected) {
     size_t length = 0;
@@ -34,8 +33,6 @@ static XrXirStatus nominal_native_verify(
         }
         return XR_XIR_OK;
     }
-    if(record->native_id==XR_NATIVE_DECLARATION_FILE_STAT)
-        return xir_file_stat_header(identity)?XR_XIR_OK:XR_XIR_BAD_STRUCTURE;
     if(xir_native_opaque_storage(record->native_id)) {
         const XrNativeTypeDeclaration *storage=xr_native_declaration_by_id(record->native_id);
         if(!storage || storage->kind!=XR_NATIVE_DECLARATION_STORAGE ||

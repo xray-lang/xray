@@ -326,14 +326,13 @@ static const XlspSymbolInfo g_xlsp_stdlib_io_symbols[] = {
     {"readDirRecursive", XLSP_SYM_FUNCTION, "fn(path: Path) throws(Failure): Array<Path>", "", NULL, 0},
     {"remove", XLSP_SYM_FUNCTION, "fn(path: Path) throws(Failure): ()", "", NULL, 0},
     {"removeAll", XLSP_SYM_FUNCTION, "fn(path: Path) throws(Failure): ()", "", NULL, 0},
-    {"__FileStat", XLSP_SYM_CLASS, "type __FileStat", "Native handle type", NULL, 0},
     {"FileStat", XLSP_SYM_CLASS, "type FileStat", "Class type", NULL, 0},
     {"OpenMode", XLSP_SYM_CLASS, "type OpenMode", "Enum type", NULL, 0},
     {"File", XLSP_SYM_CLASS, "type File", "Class type", NULL, 0},
     {"BufReader", XLSP_SYM_CLASS, "type BufReader", "Class type", NULL, 0},
     {"BufWriter", XLSP_SYM_CLASS, "type BufWriter", "Class type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_IO_SYMBOL_COUNT 37
+#define GEN_XLSP_STDLIB_IO_SYMBOL_COUNT 36
 
 // log module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_log_symbols[] = {

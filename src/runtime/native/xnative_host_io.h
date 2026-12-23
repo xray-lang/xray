@@ -36,11 +36,4 @@ XR_FUNC bool xrt_host_io_withdrawn(XrOsIoStatus);
 XR_FUNC bool xrt_host_io_begin(const char *path, size_t length);
 /* Runtime resource tokens never recycle or alias another resource family. */
 XR_FUNC int64_t xrt_host_token_reserve(unsigned consecutive);
-/* Private entry shared by the register VM and matching generated C. */
-XRAY_API bool xrt_native_host_path_pair_bool(uint32_t callable, const XrtStringBacking *,
-    const XrtStringBacking *, uint32_t source_id);
-/* The caller resolved the canonical Path in the owning backend's class arena. */
-struct XrtValuePlan;
-XR_FUNC bool xrt_host_chdir_bound(const XrtManagedHeader *, const struct XrtValuePlan *, uint32_t source_id);
-XR_FUNC bool xrt_host_chmod_bound(const XrtManagedHeader *, const struct XrtValuePlan *, int64_t mode, uint32_t source_id);
 #endif // XNATIVE_HOST_IO_H

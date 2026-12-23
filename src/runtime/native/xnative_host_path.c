@@ -20,7 +20,6 @@
 #include "os/os_fs.h"
 #include "os/xcwd_owned.h"
 #include "os/xfullpath_owned.h"
-#include "shared/xnative_host_leaf.h"
 #include "xray_native_values.h"
 #include <limits.h>
 
@@ -143,147 +142,113 @@ static bool host_path_request_current(void *context) {
     return !request->control || request->control->current(request->control->context);
 }
 
-/* False with the failure recorded in exec when the host refuses the request. */
-static bool host_path_bool(XrtExec *exec, uint32_t callable, const XrtStringBacking *text,
-    const XrtStringBacking *destination, uint32_t source_id) {
-    XrtValueRoot *root = xrt_value_root_current(source_id);
-    bool owned_handle = callable == XR_NATIVE_CALLABLE_IO_REMOVE || callable == XR_NATIVE_CALLABLE_IO_UTIME_NOW;
-    bool controlled = owned_handle || callable == XR_NATIVE_CALLABLE_IO_RMDIR ||
-        callable == XR_NATIVE_CALLABLE_IO_SYMLINK || callable == XR_NATIVE_CALLABLE_IO_MKDIR ||
-        callable == XR_NATIVE_CALLABLE_IO_RENAME;
-    XRT_PROVEN(text && xr_native_blocking_path_count(callable) == (destination ? 2u : 1u) &&
-        (!controlled || xrt_backing_string_matches((const XrtManagedHeader *)text)),
-        "the compiler pairs a path query with its callable and String operands");
-    if (!xrt_host_io_begin(text->bytes, text->length) ||
-        (destination && !xrt_host_io_begin(destination->bytes, destination->length))) return false;
-    XrtBillingOwner *billing = NULL;
-    XrOsFileMetadataOwner *owner = NULL;
-    XrtManagedStatus prepared = xrt_native_values_prepare(root, &billing);
-#if defined(XR_OS_WINDOWS)
-    if (prepared == XRT_MANAGED_OK && owned_handle)
-        prepared = xrt_native_values_metadata_reserve(root, billing, &owner);
-#else
-    XrOsFileMetadataOwner local = {0};
-    if (owned_handle) owner = &local;
-#endif
-    if (prepared != XRT_MANAGED_OK) {
-        xrt_fatal_managed(exec, prepared, source_id);
-    }
-    HostPathRequest request = {xrt_host_io_policy(billing), xrt_execution_host_control()};
-    XrOsIoPolicy policy = controlled ?
-        (XrOsIoPolicy){&request, host_path_request_allocate, host_path_request_free} : request.billed;
-    bool (*current)(void *) = controlled ? host_path_request_current : NULL;
-    XrOsPathSpan path = {text->bytes, text->length};
-    XrOsIoStatus status;
-    bool result = false;
-    switch (callable) {
-#define XR_NATIVE_BLOCKING_PATH_BOOL(id, implementation) \
-    case id: status = implementation(&policy, path, current, &result); break;
-#define XR_NATIVE_BLOCKING_OWNED_PATH_BOOL(id, implementation) \
-    case id: status = implementation(&policy, path, current, owner, &result); break;
-#define XR_NATIVE_BLOCKING_PATH_PAIR_BOOL(id, implementation) \
-    case id: { \
-        XrOsPathSpan target = {destination->bytes, destination->length}; \
-        status = implementation(&policy, path, target, current, &result); break; \
-    }
-#define XR_NATIVE_BLOCKING_FILE_OPEN_READ(id)
-#define XR_NATIVE_BLOCKING_FILE_STAT(id)
-#define XR_NATIVE_BLOCKING_FILE_OPEN_WRITE(id)
-#define XR_NATIVE_BLOCKING_FILE_CLOSE(id)
-#define XR_NATIVE_BLOCKING_FILE_FLUSH(id)
-#define XR_NATIVE_FILE_STANDARD(id)
-#define XR_NATIVE_BLOCKING_FILE_READ(id)
-#define XR_NATIVE_BLOCKING_FILE_WRITE(id, kind)
-#define XR_NATIVE_BLOCKING_TEXT_RESULT(id)
-#define XR_NATIVE_BLOCKING_DIRECTORY(id)
-#include "shared/xnative_host_leaves.inc.h"
-#undef XR_NATIVE_BLOCKING_DIRECTORY
-#undef XR_NATIVE_FILE_STAT_FIELDS
-#undef XR_NATIVE_BLOCKING_TEXT_RESULT
-#undef XR_NATIVE_BLOCKING_FILE_WRITE
-#undef XR_NATIVE_BLOCKING_FILE_READ
-#undef XR_NATIVE_BLOCKING_FILE_CLOSE
-#undef XR_NATIVE_BLOCKING_FILE_FLUSH
-#undef XR_NATIVE_FILE_STANDARD
-#undef XR_NATIVE_BLOCKING_FILE_OPEN_WRITE
-#undef XR_NATIVE_BLOCKING_FILE_OPEN_READ
-#undef XR_NATIVE_BLOCKING_FILE_STAT
-#undef XR_NATIVE_BLOCKING_PATH_PAIR_BOOL
-#undef XR_NATIVE_BLOCKING_OWNED_PATH_BOOL
-#undef XR_NATIVE_BLOCKING_PATH_BOOL
-    default: status = XR_OS_IO_BAD_ARGUMENT; break;
-    }
-    XR_CHECK(status != XR_OS_IO_OK || !owner || !owner->handle,
-        "host path mutation must close before reporting success");
-#if defined(XR_OS_WINDOWS)
-    if (owner) xrt_native_values_metadata_finish(root, owner);
-#else
-    XR_CHECK(!local.handle, "POSIX path mutation owns no metadata handle");
-#endif
+/* One request against the paths of a file system. The policy context is the
+ * request itself: an operation allocates and asks the host through it. */
+typedef struct HostPathCall {
+    XrtValueRoot *root;
+    XrtBillingOwner *billing;
+    HostPathRequest request;
+    XrOsIoPolicy policy;
+} HostPathCall;
+
+static XrOsPathSpan host_path_span(const XrtStringBacking *path) {
+    return (XrOsPathSpan){path->bytes, path->length};
+}
+
+/* False when no file system can name a path; the reason is recorded. */
+static bool host_path_begin(HostPathCall *call, const XrtStringBacking *path, const XrtStringBacking *second,
+    uint32_t source_id) {
+    XRT_PROVEN(path && xrt_backing_string_matches(&path->managed) &&
+        (!second || xrt_backing_string_matches(&second->managed)), "a path operation takes Strings");
+    if (!xrt_host_io_begin(path->bytes, path->length) ||
+        (second && !xrt_host_io_begin(second->bytes, second->length))) return false;
+    call->root = xrt_value_root_current(source_id);
+    const XrtManagedStatus status = xrt_native_values_prepare(call->root, &call->billing);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source_id);
+    call->request = (HostPathRequest){xrt_host_io_policy(call->billing), xrt_execution_host_control()};
+    call->policy = (XrOsIoPolicy){&call->request, host_path_request_allocate, host_path_request_free};
+    return true;
+}
+
+static bool host_path_end(XrOsIoStatus status, bool changed, uint32_t source_id) {
     if (xrt_host_io_withdrawn(status)) return false;
-    if (status != XR_OS_IO_OK) xrt_fatal_status(exec, xrt_host_io_failure(status), source_id);
-    return result;
-}
-
-XRAY_API bool xrt_native_host_path_bool(uint32_t callable, const XrtStringBacking *text, uint32_t source_id) {
-    return host_path_bool(xrt_exec_current(), callable, text, NULL, source_id);
-}
-
-XRAY_API bool xrt_native_host_path_pair_bool(uint32_t callable, const XrtStringBacking *text,
-    const XrtStringBacking *destination, uint32_t source_id) {
-    if (!xrt_backing_string_matches((const XrtManagedHeader *)text) ||
-        !xrt_backing_string_matches((const XrtManagedHeader *)destination)) {
-        xrt_fatal_status(xrt_exec_current(), XR_XIR_VALUE_BAD_ARGUMENT, source_id);
-    }
-    return host_path_bool(xrt_exec_current(), callable, text, destination, source_id);
-}
-
-static XrOsIoStatus host_mutation_path(const XrtStringBacking *text, HostPathRequest *request,
-    const int64_t *mode, bool *changed) {
-    if (!xrt_host_io_begin(text->bytes, text->length)) return XR_OS_IO_OK;
-    if (!host_path_request_current(request)) return XR_OS_IO_CANCELLED;
-
-    const XrOsIoPolicy policy = {request, host_path_request_allocate, host_path_request_free};
-    void *scratch = NULL;
-    XrOsIoStatus status = policy.alloc(policy.context, text->length + 1, &scratch);
-    if (status != XR_OS_IO_OK) return status;
-    memcpy(scratch, text->bytes, text->length + 1);
-    status = mode ? xr_os_io_chmod(&policy, scratch, *mode, host_path_request_current, changed) :
-        xr_os_io_chdir(&policy, scratch, host_path_request_current, changed);
-    policy.free(policy.context, scratch);
-    return status;
-}
-
-static bool host_mutation_bound(const XrtManagedHeader *path, const XrtValuePlan *type,
-    const int64_t *mode, uint32_t source) {
-    const XrtClassFieldAccess raw = {(XrtManagedHeader *)path, type, 0};
-    XrtManagedHeader *text = NULL;
-    XrtManagedStatus managed = xrt_class_string_field_copy(&raw, NULL, &text);
-    if (managed != XRT_MANAGED_OK) {
-        xrt_fatal_managed(xrt_exec_current(), managed, source);
-    }
-    XR_CHECK(xrt_backing_string_matches(text),
-        "the verified Path projection has an owned String while crossing the host boundary");
-    XrtBillingOwner *billing = NULL;
-    managed = xrt_native_values_prepare(xrt_value_root_current(source), &billing);
-    if (managed != XRT_MANAGED_OK) {
-        xrt_managed_drop(text);
-        xrt_fatal_managed(xrt_exec_current(), managed, source);
-    }
-
-    HostPathRequest request = {xrt_host_io_policy(billing), xrt_execution_host_control()};
-    bool changed = false;
-    const XrOsIoStatus status = host_mutation_path((const XrtStringBacking *)text, &request, mode, &changed);
-    xrt_managed_drop(text);
-    if (xrt_host_io_withdrawn(status)) return false;
-    if (status != XR_OS_IO_OK) xrt_fatal_status(xrt_exec_current(), xrt_host_io_failure(status), source);
+    if (status != XR_OS_IO_OK) xrt_fatal_status(xrt_exec_current(), xrt_host_io_failure(status), source_id);
     return changed;
 }
 
-XR_FUNC bool xrt_host_chdir_bound(const XrtManagedHeader *path, const XrtValuePlan *type, uint32_t source) {
-    return host_mutation_bound(path, type, NULL, source);
+XRAY_API bool xrt_io_mkdir(const XrtStringBacking *path, uint32_t source_id) {
+    HostPathCall call = {0};
+    if (!host_path_begin(&call, path, NULL, source_id)) return false;
+    bool changed = false;
+    const XrOsIoStatus status = xr_os_io_path_mkdir(&call.policy, host_path_span(path),
+        host_path_request_current, &changed);
+    return host_path_end(status, changed, source_id);
 }
 
-XR_FUNC bool xrt_host_chmod_bound(const XrtManagedHeader *path, const XrtValuePlan *type, int64_t mode, uint32_t source) {
-    return host_mutation_bound(path, type, &mode, source);
+XRAY_API bool xrt_io_chdir(const XrtStringBacking *path, uint32_t source_id) {
+    HostPathCall call = {0};
+    if (!host_path_begin(&call, path, NULL, source_id)) return false;
+    bool changed = false;
+    const XrOsIoStatus status = xr_os_io_chdir(&call.policy, path->bytes, host_path_request_current, &changed);
+    return host_path_end(status, changed, source_id);
+}
+
+XRAY_API bool xrt_io_chmod(const XrtStringBacking *path, int64_t mode, uint32_t source_id) {
+    HostPathCall call = {0};
+    if (!host_path_begin(&call, path, NULL, source_id)) return false;
+    bool changed = false;
+    const XrOsIoStatus status = xr_os_io_chmod(&call.policy, path->bytes, mode, host_path_request_current, &changed);
+    return host_path_end(status, changed, source_id);
+}
+
+XRAY_API bool xrt_io_rename(const XrtStringBacking *source, const XrtStringBacking *target, uint32_t source_id) {
+    HostPathCall call = {0};
+    if (!host_path_begin(&call, source, target, source_id)) return false;
+    bool changed = false;
+    const XrOsIoStatus status = xr_os_io_path_rename(&call.policy, host_path_span(source), host_path_span(target),
+        host_path_request_current, &changed);
+    return host_path_end(status, changed, source_id);
+}
+
+XRAY_API bool xrt_io_symlink(const XrtStringBacking *source, const XrtStringBacking *link, uint32_t source_id) {
+    HostPathCall call = {0};
+    if (!host_path_begin(&call, source, link, source_id)) return false;
+    bool changed = false;
+    const XrOsIoStatus status = xr_os_io_path_symlink(&call.policy, host_path_span(source), host_path_span(link),
+        host_path_request_current, &changed);
+    return host_path_end(status, changed, source_id);
+}
+
+typedef XrOsIoStatus (*HostPathMutation)(const XrOsIoPolicy *, XrOsPathSpan, bool (*)(void *),
+    XrOsFileMetadataOwner *, bool *);
+
+/* A mutation that opens a handle on Windows. The execution keeps a handle
+ * that did not close, and closes it when it drains. */
+static bool host_path_mutate(HostPathMutation mutate, const XrtStringBacking *path, uint32_t source_id) {
+    HostPathCall call = {0};
+    if (!host_path_begin(&call, path, NULL, source_id)) return false;
+#if defined(XR_OS_WINDOWS)
+    XrOsFileMetadataOwner *owner = NULL;
+    const XrtManagedStatus reserved = xrt_native_values_metadata_reserve(call.root, call.billing, &owner);
+    if (reserved != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), reserved, source_id);
+#else
+    XrOsFileMetadataOwner local = {0}, *owner = &local;
+#endif
+    bool changed = false;
+    const XrOsIoStatus status = mutate(&call.policy, host_path_span(path), host_path_request_current, owner, &changed);
+    XR_CHECK(status != XR_OS_IO_OK || !owner->handle, "a path mutation closes its handle before it reports success");
+#if defined(XR_OS_WINDOWS)
+    xrt_native_values_metadata_finish(call.root, owner);
+#else
+    XR_CHECK(!owner->handle, "a POSIX path mutation owns no handle");
+#endif
+    return host_path_end(status, changed, source_id);
+}
+
+XRAY_API bool xrt_io_remove(const XrtStringBacking *path, uint32_t source_id) {
+    return host_path_mutate(xr_os_io_path_remove, path, source_id);
+}
+
+XRAY_API bool xrt_io_utime_now(const XrtStringBacking *path, uint32_t source_id) {
+    return host_path_mutate(xr_os_io_path_utime_now, path, source_id);
 }

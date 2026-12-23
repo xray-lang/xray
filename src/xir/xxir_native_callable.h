@@ -125,7 +125,7 @@ static inline bool xir_native_value_is(const XrXirTypes *types, XrNativeValue va
     if (value > XR_NATIVE_VALUE_STRING)
         return xr_xir_type_is_array(types, type) && xr_xir_array_element(types, type) ==
             (value == XR_NATIVE_VALUE_BYTES ? XR_XIR_U8 : value == XR_NATIVE_VALUE_STRINGS ? XR_XIR_STRING :
-                XR_XIR_F64);
+                value == XR_NATIVE_VALUE_INTS ? XR_XIR_I64 : XR_XIR_F64);
     return type == (value == XR_NATIVE_VALUE_UNIT ? XR_XIR_UNIT : value == XR_NATIVE_VALUE_BOOL ? XR_XIR_BOOL :
         value == XR_NATIVE_VALUE_I64 ? XR_XIR_I64 : value == XR_NATIVE_VALUE_F64 ? XR_XIR_F64 : XR_XIR_STRING);
 }

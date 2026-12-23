@@ -310,7 +310,6 @@ XR_FUNC XrXirStatus xr_hir_body_nominal_schedule(XrHirBody *body,uint32_t functi
             const XrNativeTypeDeclaration *native =
                 xr_native_declaration_by_id(body->types->nominals->declarations[d].native.native_id);
             if(row.imported||row.explicit_initializer||available[d]||
-                body->types->nominals->declarations[d].native.native_id==XR_NATIVE_DECLARATION_FILE_STAT ||
                 (native && native->kind==XR_NATIVE_DECLARATION_STORAGE) ||
                 (row.kind!=XR_XIR_NOMINAL_STRUCT&&row.kind!=XR_XIR_NOMINAL_CLASS))continue;
             /* The direct parent's constructor supplies the inherited prefix

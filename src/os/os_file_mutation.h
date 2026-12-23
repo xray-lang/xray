@@ -19,13 +19,11 @@ typedef struct XrOsPathSpan { const char *text; size_t length; } XrOsPathSpan;
  * entry and immediately before each actual mutation. Caller checks again
  * after return; completed side effects are not rolled back or replayed.
  * Existing-directory mkdir succeeds; any other existing entry is
- * NOT_DIRECTORY. Rmdir never recursively walks a target.
+ * NOT_DIRECTORY.
  * Rename never silently copies across volumes: Windows refuses an existing
  * destination while POSIX retains native replacement semantics. Both spans
  * are validated and converted before attempting the rename. */
 XR_FUNC XrOsIoStatus xr_os_io_path_mkdir(const XrOsIoPolicy *policy,
-    XrOsPathSpan path, bool (*current)(void *context), bool *output);
-XR_FUNC XrOsIoStatus xr_os_io_path_rmdir(const XrOsIoPolicy *policy,
     XrOsPathSpan path, bool (*current)(void *context), bool *output);
 XR_FUNC XrOsIoStatus xr_os_io_path_rename(const XrOsIoPolicy *policy,
     XrOsPathSpan old_path, XrOsPathSpan new_path, bool (*current)(void *context), bool *output);

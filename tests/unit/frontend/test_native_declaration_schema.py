@@ -654,6 +654,12 @@ class NativeEntryDeclarations(unittest.TestCase):
         self.assertIn('XRAY_API struct XrtManagedHeader *xrt_a(uint32_t source_id);', outputs['include/xray_native_entries.h'])
         self.assertIn('.result=XR_NATIVE_VALUE_STRINGS, .nullable=true}', outputs['src/shared/xnative_registry.inc.c'])
 
+    def test_every_array_element_has_its_kind(self):
+        for element, kind in (('u8', 'BYTES'), ('string', 'STRINGS'), ('i64', 'INTS'), ('f64', 'FLOATS')):
+            outputs = schema.render_registry(self.library(f'@native("xrt_a")\nfn __a() -> Array<{element}>\n'))
+            with self.subTest(element=element):
+                self.assertIn('.result=XR_NATIVE_VALUE_' + kind, outputs['src/shared/xnative_registry.inc.c'])
+
     def test_a_target_fact_has_a_row_and_no_function(self):
         root = self.library('@native("arch.Aarch64", target)\nfn __arm() -> bool\n')
         registry = root / 'src/shared/xr_target_query_registry_gen.h'
@@ -807,65 +813,6 @@ class CpuCallableSchemaTests(unittest.TestCase):
                 with self.subTest(name=name, field=field), self.assertRaises(ValueError):
                     schema.render_sys_pin_to_cpu([replace(item, **{field: value}) if item is row else item
                                                  for item in self.declarations])
-
-
-class IoCallableSchemaTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        sys.path.insert(0, str(ROOT / 'tools/stdlibgen'))
-        from stdlibgen import parse_defs
-        cls.declarations = parse_defs(ROOT)
-
-    def test_exact_filesystem_contract_and_runtime_only_rows(self):
-        lines, rows = schema.render_io_callables(self.declarations)
-        identities = ('CHMOD', 'CHDIR', 'STAT', 'MKDIR', 'RMDIR', 'REMOVE', 'RENAME', 'UTIME_NOW',
-                      'SYMLINK', 'READLINK', 'REALPATH', 'MAKE_TEMP_DIR', 'MAKE_TEMP_FILE', 'DIR_OPEN', 'DIR_NEXT', 'DIR_CLOSE')
-        self.assertEqual(len(rows), len(identities))
-        for row, identity in zip(rows, identities):
-            self.assertIn('XR_NATIVE_CALLABLE_IO_' + identity + ', NULL,', row)
-        for row in rows:
-            self.assertIn('NULL, false, "io", "stdlib/defs/core.def", FINGERPRINT', row)
-        text = '\n'.join(lines)
-        self.assertIn('"__chmod", "(path: Path, mode: i64): bool", "bool"', text)
-        self.assertIn('"__chdir", "(path: Path): bool", "bool"', text)
-        self.assertEqual(text.count('{"path", "Path", XR_NATIVE_TERM_PATH, false, false, false}'), 10)
-        self.assertIn('{"mode", "i64", XR_NATIVE_TERM_I64, false, false, false}', text)
-        self.assertIn('{"old", "Path", XR_NATIVE_TERM_PATH, false, false, false}', text)
-        self.assertIn('{"new", "Path", XR_NATIVE_TERM_PATH, false, false, false}', text)
-        self.assertIn('{"source", "Path", XR_NATIVE_TERM_PATH, false, false, false}', text)
-        self.assertIn('{"link", "Path", XR_NATIVE_TERM_PATH, false, false, false}', text)
-        self.assertEqual(text.count('{"root", "string", XR_NATIVE_TERM_STRING, false, false, false}'), 2)
-        self.assertIn('"__makeTempDir", "(root: string): Path?", "Path?"', text)
-        self.assertIn('"__makeTempFile", "(root: string): Path?", "Path?"', text)
-        self.assertEqual(text.count('1, XR_NATIVE_TERM_NULLABLE_STRING'), 3)
-        self.assertEqual(text.count('1, XR_NATIVE_TERM_NULLABLE_PATH'), 2)
-        self.assertIn('"__dirOpen", "(path: Path): i64", "i64"', text)
-        self.assertIn('"__dirNext", "(handle: i64): string?", "string?"', text)
-        self.assertIn('"__dirClose", "(handle: i64): bool", "bool"', text)
-        self.assertEqual(text.count('{"handle", "i64", XR_NATIVE_TERM_I64, false, false, false}'), 2)
-        self.assertIn('XR_NATIVE_TERM_NULLABLE_FILE_STAT', text)
-        self.assertEqual(text.count('XR_NATIVE_ALLOCATION_UNKNOWN'), len(identities))
-
-    def test_missing_duplicate_and_single_contract_changes_are_rejected(self):
-        for name in ('__chmod', '__chdir', '__stat', '__mkdir', '__rmdir', '__remove', '__rename', '__utimeNow',
-                     '__symlink', '__readlink', '__realpath', '__makeTempDir', '__makeTempFile', '__dirOpen', '__dirNext', '__dirClose'):
-            row = next(item for item in self.declarations if item.module == 'io' and item.name == name)
-            for changed in ([item for item in self.declarations if item is not row], self.declarations + [row]):
-                with self.subTest(name=name), self.assertRaises(ValueError):
-                    schema.render_io_callables(changed)
-            for field, value in [('module', 'other'), ('signature', '(path: string): bool'), ('argc', '9'),
-                                 ('arg_spec', 's'), ('visibility', 'public'), ('effect', 'nothrow'),
-                                 ('allocation', 'no_heap'), ('return_ownership', 'fresh'), ('layer', 'core'),
-                                 ('vm', 'other'), ('aot', 'other'), ('aot_direct', False), ('aot_kind', 'builtin'),
-                                 ('link_object', 'other'), ('vm_binding', 'yieldable'), ('vm_ifdef', 'OTHER'),
-                                 ('define', 'OTHER'), ('ret', 'i64'), ('semantic_intrinsic', True),
-                                 ('provider_declaration', object()), ('caps', ('task',)), ('suspension_kind', 'task')]:
-                if value == getattr(row, field):
-                    value = True if field == 'aot_direct' else ''
-                with self.subTest(name=name, field=field), self.assertRaises(ValueError):
-                    schema.render_io_callables([replace(item, **{field: value}) if item is row else item
-                                                for item in self.declarations])
-
 
 
 class OsPipeTransferDeclarations(unittest.TestCase):

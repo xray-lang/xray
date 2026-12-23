@@ -21,7 +21,7 @@
 #include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_managed.h"
 #include "runtime/native/xnative_host_io.h"
-#include "runtime/native/xnative_host_links.h"
+#include "os/os_file_links.h"
 #include "runtime/native/xnative_host_pipe.h"
 #include "runtime/native/xnative_host_stat.h"
 #include "runtime/native/xnative_host_temp.h"
@@ -553,7 +553,7 @@ static void host_path_root(void *context) {
     XrtManagedHeader *text = NULL;
     if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &text))) return;
     xrt_billing_owner_fail_after(call->billing, call->allowance);
-    CHECK(!xrt_native_host_path_bool(XR_NATIVE_CALLABLE_IO_MKDIR, (const XrtStringBacking *)text, 1));
+    CHECK(!xrt_io_mkdir((const XrtStringBacking *)text, 1));
     CHECK(false);
     if (!managed_ok(xrt_managed_frame_leave(active, frame))) return;
 }
@@ -871,35 +871,21 @@ static bool managed_chdir_current(void *context) {
 }
 
 static void managed_chdir_root(void *context) {
-    static const size_t offsets[] = {0};
-    static const XrtValueImageSlot raw_fields[] = {
-        {.type=1, .flags=XRT_VALUE_FIELD_MUTABLE, .name_length=3},
-    };
-    static const XrtValueImageType types[] = {
-        {.kind=XRT_VALUE_STRING, .size=sizeof(void *), .alignment=_Alignof(void *), .owned_count=1},
-        {.kind=XRT_VALUE_RECORD, .size=sizeof(void *), .alignment=_Alignof(void *), .owned_count=1, .field_count=1},
-        {.kind=XRT_VALUE_CLASS, .size=sizeof(void *), .alignment=_Alignof(void *), .owned_count=1,
-            .element=2, .flags=XRT_VALUE_IO_PATH},
-    };
-    static const XrtValueImage image = {.types=types, .type_count=3, .owned_offsets=offsets, .owned_count=1,
-        .slots=raw_fields, .slot_count=1, .names="raw", .name_bytes=3};
     HostChdirProbe *probe = context;
     XrtManagedRoot *root = test_root();
     if (!root) return;
     XrtManagedFrame *frame = NULL;
-    if (!managed_ok(xrt_managed_frame_enter(root, 2, &frame))) return;
+    if (!managed_ok(xrt_managed_frame_enter(root, 1, &frame))) return;
     const size_t length = strlen(probe->directory);
     char bytes[64];
     CHECK(length + 2 <= sizeof(bytes));
     memcpy(bytes, probe->directory, length + 1);
     bytes[length + 1] = 'x';
     if (!slot_text(frame, 0, bytes, length + (probe->invalid_span ? 2u : 0u))) return;
-    XrtManagedHeader *raw = NULL, *target = NULL;
-    if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &raw))) return;
-    slot_keep(frame, 1, xrt_native_class_create(&image, 3, &raw, 1));
-    if (!managed_ok(xrt_managed_slot_borrow(frame, 1, &target))) return;
+    XrtManagedHeader *target = NULL;
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &target))) return;
     if (!managed_ok(xrt_native_values_prepare(xrt_value_root_current(1), &probe->billing))) return;
-    probe->changed = xrt_native_host_chdir(target, &image, 3, 1);
+    probe->changed = xrt_io_chdir((const XrtStringBacking *)target, 1);
     CHECK(!probe->invalid_span || (!probe->changed && xr_io_refusal() == XR_IO_NUL_IN_PATH));
     if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
 }
@@ -933,22 +919,27 @@ static void managed_host_chdir(void) {
     }
 
     XrtLocationOwner *where = locations("host-chdir-control.xr");
-    static const unsigned expected_polls[] = {1, 2, 3, 3, 1, 0};
-    for (unsigned scenario = 0; scenario < sizeof(expected_polls) / sizeof(*expected_polls); ++scenario) {
-        if (vm_death_name && scenario < 4) continue;
+    enum { CHDIR_COMMITTED = 2, CHDIR_INVALID, CHDIR_WITHOUT_MEMORY };
+    static const unsigned expected_polls[] = {1, 2, 2, 0};
+#if defined(XR_OS_WINDOWS)
+    const unsigned scenarios = CHDIR_WITHOUT_MEMORY + 1; /* The wide path allocates. */
+#else
+    const unsigned scenarios = CHDIR_WITHOUT_MEMORY;
+#endif
+    for (unsigned scenario = vm_death_name ? CHDIR_WITHOUT_MEMORY : 0; scenario < scenarios; ++scenario) {
         XrtValueRoot root = {0};
         XrtExecutionFailure failure = {0};
-        HostChdirProbe probe = {.directory=directory, .allowed=scenario, .fail_storage=scenario == 4,
-            .invalid_span=scenario == 5};
+        HostChdirProbe probe = {.directory=directory, .allowed=scenario,
+            .fail_storage=scenario == CHDIR_WITHOUT_MEMORY, .invalid_span=scenario == CHDIR_INVALID};
         const XrtHostExecutionControl control = {managed_chdir_current, &probe};
-        if (scenario == 4) {
+        if (scenario == CHDIR_WITHOUT_MEMORY) {
             VM_FATAL_ARG(xrt_run_embedded_owned_controlled(where, &failure, managed_chdir_root, &probe, &root,
                 &control), VALUE_AT(3, "host-chdir-control.xr"), directory);
             continue;
         }
         const XrtExecutionStatus run = xrt_run_embedded_owned_controlled(where, &failure,
             managed_chdir_root, &probe, &root, &control);
-        const bool committed = scenario == 3;
+        const bool committed = scenario == CHDIR_COMMITTED;
         FILE *observed = fopen(marker, "rb");
         CHECK((observed != NULL) == committed);
         if (observed) {
@@ -961,7 +952,7 @@ static void managed_host_chdir(void) {
         }
         /* Before the change a withdrawal refuses it. Once made, it is reported. */
         CHECK(run == XRT_EXECUTION_COMPLETED && probe.changed == committed);
-        CHECK(xr_io_refusal() == (scenario == 5 ? XR_IO_NUL_IN_PATH : committed ? XR_IO_DONE : XR_IO_WITHDRAWN));
+        CHECK(xr_io_refusal() == (scenario == CHDIR_INVALID ? XR_IO_NUL_IN_PATH : committed ? XR_IO_DONE : XR_IO_WITHDRAWN));
         CHECK(probe.polls == expected_polls[scenario] && xrt_value_root_empty(&root));
         xrt_execution_failure_drop(&failure);
     }
@@ -1910,9 +1901,8 @@ static void revoked_link_query(void *context) {
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     if (!managed_ok(xrt_managed_frame_enter(root, 1, &frame)) || !slot_text(frame, 0, ".", 1)) return;
-    XrtManagedHeader *made = NULL;
-    XrtHostLinkResult result = xrt_host_link_text_publish(host_environment_slot(frame, 0), follow, 1, &made);
-    CHECK(result.host == XR_OS_IO_CANCELLED && result.managed == XRT_MANAGED_OK && !made && !result.present);
+    const XrtStringBacking *path = (const XrtStringBacking *)host_environment_slot(frame, 0);
+    CHECK(!(follow ? xrt_io_realpath(path, 1) : xrt_io_readlink(path, 1)) && xr_io_refusal() == XR_IO_WITHDRAWN);
     if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
 }
 
@@ -3532,7 +3522,7 @@ int main(int argc, char **argv) {
         REJECT_PROVEN("a process launch uses String paths and arrays of String",
             xrt_os_process_spawn(NULL, NULL, NULL, NULL, NULL, 0, 0, 0, XRT_PROCESS_PROGRAM, 1));
         REJECT_PROVEN("a temporary creation has both output addresses",
-            xrt_host_temp_publish(NULL, false, NULL, NULL, NULL, 1, NULL, NULL));
+            xrt_host_temp_publish(NULL, false, NULL, NULL, 1, NULL, NULL));
         REJECT_PROVEN("a local class loan names a plain class and its destination",
             xrt_native_local_class_ref(NULL, 0, (XrtPlace){0}, &(XrtScopedFrameSlot){0}));
         REJECT_PROVEN("a local class loan has binding and place addresses",

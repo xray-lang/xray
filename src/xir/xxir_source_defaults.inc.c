@@ -47,7 +47,7 @@ static bool source_struct_constructors(SourceContext *ctx,uint32_t *next) {
         SourceName *symbol=ctx->nominal_sources[d];
         /* An opaque host-owned nominal has no source declaration and no
          * constructor: the native query that produced it owns the body. */
-        if(symbol->checked_library || xir_native_opaque_nominal(ctx->nominals.declarations[d].native.native_id))continue;
+        if(symbol->checked_library || xir_native_opaque_storage(ctx->nominals.declarations[d].native.native_id))continue;
         if(!source_request_poll(ctx,symbol->node))return false;
         XrHirNominalDefaults defaults=source_hir_nominal_defaults(ctx,d);if(ctx->diagnostic.status!=XR_XIR_OK)return false;
         if(!defaults.available)continue;

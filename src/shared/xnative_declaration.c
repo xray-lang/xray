@@ -59,7 +59,6 @@ const XrNativeTypeDeclaration *xr_native_declaration_by_id(uint32_t id) {
         id == xr_native_utf8_error.id ? &xr_native_utf8_error :
         id == xr_native_cancelled.id ? &xr_native_cancelled :
         id == xr_native_task_result.id ? &xr_native_task_result :
-        id == xr_native_file_stat.id ? &xr_native_file_stat :
         id == xr_native_net_conn_storage.id ? &xr_native_net_conn_storage :
         id == xr_native_net_listener_storage.id ? &xr_native_net_listener_storage :
         id == xr_native_tls_context_storage.id ? &xr_native_tls_context_storage :
@@ -76,7 +75,7 @@ XR_FUNC const XrNativeTypeDeclaration *xr_native_declaration_by_name(const char 
         &xr_native_channel, &xr_native_sender, &xr_native_receiver, &xr_native_recv, &xr_native_send_result, &xr_native_iterator,
         &xr_native_map, &xr_native_set, &xr_native_i64, &xr_native_f64,
         &xr_native_bool, &xr_native_rune, &xr_native_utf8_error, &xr_native_cancelled,
-        &xr_native_task_result, &xr_native_file_stat, &xr_native_net_conn_storage,
+        &xr_native_task_result, &xr_native_net_conn_storage,
         &xr_native_net_listener_storage, &xr_native_tls_context_storage, &xr_native_file_storage, &xr_native_protected_slot_storage};
     for (size_t i = 0; i < sizeof(declarations) / sizeof(*declarations); ++i) {
         if (native_text_equal(name, declarations[i]->name)) return declarations[i];

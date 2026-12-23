@@ -655,9 +655,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_HOST_FILE_OPEN_WRITE || i->op == XR_LIR_HOST_FILE_CLOSE || i->op == XR_LIR_HOST_FILE_WRITE ||
         i->op == XR_LIR_HOST_FILE_STANDARD || i->op == XR_LIR_HOST_FILE_FLUSH ||
         i->op == XR_LIR_HOST_PATH_CLASS || i->op == XR_LIR_HOST_FILE_READ ||
-        i->op == XR_LIR_HOST_CHDIR || i->op == XR_LIR_HOST_CHMOD || i->op == XR_LIR_NET_RESOLVE ||
-        i->op == XR_LIR_HOST_TEXT_RESULT || i->op == XR_LIR_HOST_DIRECTORY ||
-        i->op == XR_LIR_CALL_NATIVE ||
+        i->op == XR_LIR_NET_RESOLVE || i->op == XR_LIR_CALL_NATIVE ||
         i->op == XR_LIR_NET_UDP_PEER_HOST || i->op == XR_LIR_NET_UDP_PEER_PORT ||
         i->op == XR_LIR_NET_CONNECT || i->op == XR_LIR_NET_SOCKET_FD || i->op == XR_LIR_NET_SOCKET_ERRNO ||
         i->op == XR_LIR_NET_CONN_CODE || i->op == XR_LIR_NET_CONN_CLOSE ||
@@ -803,7 +801,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_STRING_INDEX_OF: case XR_LIR_STRING_TEST: case XR_LIR_STRING_LAST_INDEX_OF:
     case XR_LIR_STRING_ORDER:
     case XR_LIR_I64_TRY_PARSE: case XR_LIR_F64_TRY_PARSE: case XR_LIR_BOOL_TRY_PARSE:
-    case XR_LIR_ASSERT_CONDITION: case XR_LIR_HOST_PATH_BOOL:
+    case XR_LIR_ASSERT_CONDITION:
         return true;
     case XR_LIR_FNEG: case XR_LIR_FCAST: {
         XrLirType source = XR_LIR_TYPE_INVALID;

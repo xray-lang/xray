@@ -1159,7 +1159,8 @@ static bool rbc_channel_access_valid(const XrRbcModule *module,const XrRbcValueC
 /* The image kind of a managed value that a native declaration names. */
 static XrtValueKind rbc_native_value_kind(XrNativeValue kind) {
     return kind == XR_NATIVE_VALUE_STRING ? XRT_VALUE_STRING : kind == XR_NATIVE_VALUE_BYTES ? XRT_VALUE_ARRAY_U8 :
-        kind == XR_NATIVE_VALUE_STRINGS ? XRT_VALUE_ARRAY_STRING : XRT_VALUE_ARRAY_F64;
+        kind == XR_NATIVE_VALUE_STRINGS ? XRT_VALUE_ARRAY_STRING :
+        kind == XR_NATIVE_VALUE_INTS ? XRT_VALUE_ARRAY_I64 : XRT_VALUE_ARRAY_F64;
 }
 static bool rbc_value_native(const XrRbcModule *module, const XrRbcValueCode *code,
     const XrRbcFunction *function, uint32_t value, XrNativeValue kind, bool result) {
@@ -1636,20 +1637,14 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_host_nullable_backing(module, code, a.result, rbc_native_value_kind(entry->result)) :
             rbc_value_native(module, code, function, a.result, entry->result, true);
     }
-    case XR_RBC_VALUE_HOST_PATH_BOOL: {
-        uint32_t paths = xr_native_blocking_path_count(a.index);
-        return paths == (a.other ? 2u : 1u) && rbc_value_string(module,code,a.source,false) &&
-            (!a.other || rbc_value_string(module,code,a.other,false)) &&
-            rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
-    }
     case XR_RBC_VALUE_HOST_FILE_OPEN_WRITE:
         return xr_native_host_shape(a.index) == XR_NATIVE_HOST_FILE_OPEN_WRITE &&
             rbc_value_string(module,code,a.source,false) && rbc_value_scalar(code,function,a.other,XR_RBC_BITS) &&
             rbc_value_file_storage(module,code,a.result,true);
     case XR_RBC_VALUE_HOST_PATH_CLASS: {
-        uint32_t storage = xr_native_host_path_result_class(a.index);
         const XrtValueImageType *type = rbc_value_host_nullable_element(module, code, a.result);
-        return !a.other && storage && type && type->kind == XRT_VALUE_CLASS && type->class_storage == storage &&
+        return !a.other && xr_native_host_shape(a.index) == XR_NATIVE_HOST_FILE_OPEN_READ && type &&
+            type->kind == XRT_VALUE_CLASS && type->class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE &&
             rbc_value_string(module, code, a.source, false);
     }
     case XR_RBC_VALUE_NET_RESOLVE:
@@ -1969,16 +1964,6 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return xr_native_host_shape(a.index) == XR_NATIVE_HOST_FILE_READ &&
             rbc_value_file_storage(module, code, a.source, false) && rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
             rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_ARRAY_U8);
-    case XR_RBC_VALUE_HOST_CHDIR: case XR_RBC_VALUE_HOST_CHMOD: {
-        const bool chmod = a.operation == XR_RBC_VALUE_HOST_CHMOD;
-        const uint32_t callable = chmod ? XR_NATIVE_CALLABLE_IO_CHMOD : XR_NATIVE_CALLABLE_IO_CHDIR;
-        if (!owned || a.index != callable || a.first || a.count || a.window ||
-            !rbc_value_inline(module, code, a.source, false) ||
-            (chmod ? !rbc_value_scalar(code, function, a.other, XR_RBC_BITS) : a.other != 0)) return false;
-        const XrLirValueHome *home = rbc_value_home(code, a.source);
-        return xrt_value_image_io_path_shape(xr_rbc_module_value_image(module), home->type) &&
-            rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
-    }
     case XR_RBC_VALUE_HOST_PIPE_READ:
         return owned && !a.first && !a.count && !a.window &&
             a.index == XR_NATIVE_CALLABLE_OS_PIPE_READ && xr_rbc_module_code_owner(module) &&
@@ -1992,31 +1977,6 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_array(module, code, a.other, false) &&
             rbc_value_kind(module, code, a.other) == XRT_VALUE_ARRAY_U8 &&
             rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
-    case XR_RBC_VALUE_HOST_TEXT_RESULT:
-        if (a.index == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR || a.index == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_FILE) {
-            const XrtValueImageType *path = rbc_value_host_nullable_element(module, code, a.result);
-            const XrtValueImage *image = xr_rbc_module_value_image(module);
-            return !a.other && rbc_value_string(module, code, a.source, false) && path &&
-                xrt_value_image_io_path_shape(image, (uint32_t)(path - image->types) + 1);
-        }
-        return !a.other && xr_native_host_shape(a.index) == XR_NATIVE_HOST_TEXT_RESULT &&
-            rbc_value_string(module, code, a.source, false) &&
-            rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_STRING);
-    case XR_RBC_VALUE_HOST_DIRECTORY:
-        if (a.other || xr_native_host_shape(a.index) != XR_NATIVE_HOST_DIRECTORY ||
-            !xr_rbc_module_code_owner(module)) return false;
-        switch (a.index) {
-        case XR_NATIVE_CALLABLE_IO_DIR_OPEN:
-            return rbc_value_string(module, code, a.source, false) &&
-                rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
-        case XR_NATIVE_CALLABLE_IO_DIR_NEXT:
-            return rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
-                rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_STRING);
-        case XR_NATIVE_CALLABLE_IO_DIR_CLOSE:
-            return rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
-                rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
-        default: return false;
-        }
     case XR_RBC_VALUE_HOST_FILE_STANDARD:
         return !a.other && xr_native_host_shape(a.index) == XR_NATIVE_HOST_FILE_STANDARD &&
             rbc_value_inline(module, code, a.result, true) && rbc_value_file_storage(module, code, a.result, false) &&

@@ -1,20 +1,27 @@
-export fn observeFileStat(target: Path) {
-    const result = __stat(target)
-    print(result != null)
-    if (result == null) { return }
-    const snapshot = result!
-    print(snapshot.size)
-    print(snapshot.mode)
-    print(snapshot.mtime)
-    print(snapshot.atime)
-    print(snapshot.ctime)
-    const uid = snapshot.uid
-    const gid = snapshot.gid
+import io
+import { IoError } from io
+import { Path } from path
+
+fn observe(target: Path) throws(IoError) {
+    print(io.exists(target))
+    if (!io.exists(target)) { return }
+    const found = io.stat(target)
+    print(found.size)
+    print(found.mode)
+    print(found.mtime)
+    print(found.atime)
+    print(found.ctime)
+    const uid = found.uid
+    const gid = found.gid
     print(uid != null)
     if (uid != null) { print(uid!) }
     print(gid != null)
     if (gid != null) { print(gid!) }
-    print(snapshot.isFile)
-    print(snapshot.isDir)
-    print(snapshot.isSymlink)
+    print(found.isFile)
+    print(found.isDir)
+    print(found.isSymlink)
 }
+
+try! observe(Path("元数据.txt"))
+try! observe(Path("link-dir"))
+try! observe(Path("absent"))

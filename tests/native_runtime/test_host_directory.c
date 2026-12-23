@@ -9,9 +9,9 @@
 #include "base/xio_refusal.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_host_directory.h"
-#include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_managed.h"
 #include "runtime/native/xnative_values.h"
+#include "xray_native_entries.h"
 #include "xray_native_values.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,31 +39,20 @@ static size_t directory_finalizers(void) {
     return xrt_billing_finalizer_count(billing);
 }
 
-/* The Nullable home lives in a Frame so execution retirement releases it. */
-static XrtNativeDirectoryNext receiving_frame(XrtHostNullableOwner **destination) {
-    static const size_t owned[] = {0, offsetof(XrtHostNullableOwner, owner)};
-    static const XrtValueImageType types[] = {
-        {.kind=XRT_VALUE_STRING,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1},
-        {.kind=XRT_VALUE_NULLABLE,.size=sizeof(XrtHostNullableOwner),.alignment=_Alignof(XrtHostNullableOwner),
-            .owned_count=1,.first_owned=1,.nullable_element=1,.nullable_payload=offsetof(XrtHostNullableOwner, owner)}
-    };
-    static const XrtValueImage image = {.types=types,.type_count=2,.owned_offsets=owned,.owned_count=2};
-    const size_t offsets[] = {offsetof(XrtHostNullableOwner, owner)};
-    const XrtManagedFrameSpec spec = {.slot_count=1, .payload_size=sizeof(XrtHostNullableOwner),
-        .payload_alignment=_Alignof(XrtHostNullableOwner), .owned_offsets=offsets};
-    XrtManagedRoot *root = xrt_native_managed_root(NEXT_SOURCE);
+/* The name lives in a Frame so execution retirement releases it. */
+static XrtManagedFrame *receiving_frame(void) {
     XrtManagedFrame *frame = NULL;
-    void *payload = NULL;
-    CHECK(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload) == XRT_MANAGED_OK);
-    *destination = payload;
-    return (XrtNativeDirectoryNext){&image, 2, 0};
+    CHECK(xrt_managed_frame_enter(xrt_native_managed_root(NEXT_SOURCE), 1, &frame) == XRT_MANAGED_OK);
+    return frame;
 }
 
-/* Like generated code: store the name, or None at the end. */
-static void next_into(const XrtNativeDirectoryNext *call, XrtHostNullableOwner *destination) {
-    XrtManagedHeader *made = xrt_native_host_directory_next(call, NEXT_SOURCE);
-    xrt_managed_home_replace(&destination->owner, made);
-    destination->present = made != NULL;
+/* Stores the next name in the Frame and returns it, or NULL at the end. */
+static const XrtStringBacking *next_name(XrtManagedFrame *frame, int64_t token) {
+    XrtManagedHeader *made = xrt_io_directory_next(token, NEXT_SOURCE);
+    const XrtStringBacking *name = (const XrtStringBacking *)made;
+    CHECK(xrt_managed_slot_replace(frame, 0, &made) == XRT_MANAGED_OK);
+    xrt_managed_drop(made);
+    return name;
 }
 
 static XrtBillingOwner *execution_billing(void) {
@@ -74,45 +63,41 @@ static XrtBillingOwner *execution_billing(void) {
 
 static void stale_next(void *context) {
     (void)context;
-    XrtHostNullableOwner *destination = NULL;
-    XrtNativeDirectoryNext call = receiving_frame(&destination);
-    next_into(&call, destination);
+    (void)next_name(receiving_frame(), 0);
 }
 
 static void repeated_close(void *context) {
     (void)context;
     int64_t token = 0;
     CHECK(xrt_host_directory_open(current_path, &token) == XR_OS_IO_OK && token > 0);
-    (void)xrt_native_host_directory_close(token, CLOSE_SOURCE);
+    (void)xrt_io_directory_close(token, CLOSE_SOURCE);
     CHECK(xrt_exec_current()->status == XRT_STATUS_OK && !directory_finalizers());
-    (void)xrt_native_host_directory_close(token, CLOSE_SOURCE);
+    (void)xrt_io_directory_close(token, CLOSE_SOURCE);
 }
 
-static void next_without_plan_memory(void *context) {
+/* The name fails to be allocated in the provider, then as a String. */
+static void next_without_memory(size_t allowance) {
+    int64_t token = 0;
+    CHECK(xrt_host_directory_open(current_path, &token) == XR_OS_IO_OK && token > 0);
+    XrtManagedFrame *frame = receiving_frame();
+    CHECK(next_name(frame, token));
+    xrt_billing_owner_fail_after(execution_billing(), allowance);
+    (void)next_name(frame, token);
+}
+static void next_without_provider_memory(void *context) {
     (void)context;
-    XrtHostNullableOwner *destination = NULL;
-    XrtNativeDirectoryNext call = receiving_frame(&destination);
-    CHECK(xrt_host_directory_open(current_path, &call.token) == XR_OS_IO_OK && call.token > 0);
-    xrt_billing_owner_fail_after(execution_billing(), 0);
-    next_into(&call, destination);
+    next_without_memory(0);
 }
-
 static void next_without_name_memory(void *context) {
     (void)context;
-    XrtHostNullableOwner *destination = NULL;
-    XrtNativeDirectoryNext call = receiving_frame(&destination);
-    CHECK(xrt_host_directory_open(current_path, &call.token) == XR_OS_IO_OK && call.token > 0);
-    next_into(&call, destination);
-    CHECK(destination->present == 1 && destination->owner);
-    xrt_billing_owner_fail_after(execution_billing(), 1); /* The provider allocates the name first. */
-    next_into(&call, destination);
+    next_without_memory(1);
 }
 
 static void fatal_directory_calls(void) {
     static const struct { XrtSynchronousRoot invoke; const char *report; } cases[] = {
         {stale_next, VM_VALUE_FAILURE(1, "directory.xr:2:8")},
         {repeated_close, VM_VALUE_FAILURE(1, "directory.xr:5:9")},
-        {next_without_plan_memory, VM_VALUE_FAILURE(3, "directory.xr:2:8")},
+        {next_without_provider_memory, VM_VALUE_FAILURE(3, "directory.xr:2:8")},
         {next_without_name_memory, VM_VALUE_FAILURE(3, "directory.xr:2:8")}
     };
     for (size_t n = 0; n < sizeof(cases) / sizeof(*cases); ++n) {
@@ -132,13 +117,12 @@ static bool host_directory_current(void *unused) {
  * releases the cursor all the same. */
 static void withdrawn_calls(void *context) {
     (void)context;
-    XrtHostNullableOwner *destination = NULL;
-    XrtNativeDirectoryNext call = receiving_frame(&destination);
-    CHECK(xrt_host_directory_open(current_path, &call.token) == XR_OS_IO_OK && call.token > 0);
+    int64_t token = 0;
+    CHECK(xrt_host_directory_open(current_path, &token) == XR_OS_IO_OK && token > 0);
     directory_withdrawn = true;
-    CHECK(!xrt_native_host_directory_next(&call, NEXT_SOURCE));
+    CHECK(!xrt_io_directory_next(token, NEXT_SOURCE));
     CHECK(xrt_io_refusal(NEXT_SOURCE) == XR_IO_WITHDRAWN && directory_finalizers() == 1);
-    CHECK(xrt_native_host_directory_close(call.token, CLOSE_SOURCE) && !directory_finalizers());
+    CHECK(xrt_io_directory_close(token, CLOSE_SOURCE) && !directory_finalizers());
     CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
 }
 
@@ -343,8 +327,8 @@ static void withdrawn_close(void *context) {
     cancelled = test->before;
     cancel_after_close = !test->before;
     busy_cleanup_token = second;
-    CHECK(xrt_native_host_directory_close(second, 0) && cancelled && !busy_cleanup_token && live_handles == 1);
-    CHECK(xrt_native_host_directory_close(first, 0) && !live_handles && close_calls == attempts + 2);
+    CHECK(xrt_io_directory_close(second, 0) && cancelled && !busy_cleanup_token && live_handles == 1);
+    CHECK(xrt_io_directory_close(first, 0) && !live_handles && close_calls == attempts + 2);
     CHECK(polls == previous_polls && xrt_exec_current()->status == XRT_STATUS_OK);
     invalid_token(first);
 }
@@ -354,7 +338,7 @@ static void refused_close(void *context) {
     int64_t token = open_directory();
     failed_closes = 1;
     unsigned attempts = close_calls, previous_polls = polls;
-    CHECK(!xrt_native_host_directory_close(token, CLOSE_SOURCE));
+    CHECK(!xrt_io_directory_close(token, CLOSE_SOURCE));
     CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
     CHECK(live_handles == 1 && failed_handle && close_calls == attempts + 1 && polls == previous_polls);
 }
@@ -604,20 +588,16 @@ static void unix_directory(void *context) {
     XrtHostDirectoryName stale = {0};
     CHECK(xrt_host_directory_next(token, &stale) == XR_OS_IO_BAD_ARGUMENT && empty_name(&stale));
     CHECK(xrt_host_directory_close(token, &closed) == XR_OS_IO_BAD_ARGUMENT && closed);
-    XrtHostNullableOwner *destination = NULL;
-    XrtNativeDirectoryNext call = receiving_frame(&destination);
-    CHECK(xrt_host_directory_open(current_path, &call.token) == XR_OS_IO_OK && call.token > token);
+    int64_t again = 0;
+    CHECK(xrt_host_directory_open(current_path, &again) == XR_OS_IO_OK && again > token);
     CHECK(directory_finalizers() == 1);
-    next_into(&call, destination);
-    CHECK(destination->present && destination->owner);
+    XrtManagedFrame *frame = receiving_frame();
     bool found = false;
-    do {
-        const XrtStringBacking *name = (const XrtStringBacking *)destination->owner;
-        CHECK(name && name->length);
+    for (const XrtStringBacking *name; (name = next_name(frame, again)) != NULL;) {
+        CHECK(name->length);
         found = found || (name->length == length && !memcmp(name->bytes, test->expected, length));
-        next_into(&call, destination);
-    } while (destination->present);
-    CHECK(found && !destination->owner);
+    }
+    CHECK(found);
     CHECK(!xrt_value_root_empty(xrt_value_root_active()));
 }
 #else
