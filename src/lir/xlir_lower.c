@@ -3955,8 +3955,7 @@ static bool lower_liveness(LowerFunction *f) {
                 if (lower_managed_storage(f, op) || lower_binding_storage(f, op)) continue;
                 if (lower_module_cell(c, c->function, lower_state_new(op->op)
                         ? source->parameter_count + i : op->args[0]) != UINT32_MAX) continue;
-                bool released = op->op == XR_XIR_RELEASE &&
-                    xr_xir_type_is_cell(c->source->types, xr_xir_operand_type(source, op->args[0])) &&
+                bool released = op->op == XR_XIR_RELEASE && lower_released_place(f, op->args[0]) &&
                     f->cell_for[op->args[0]] != UINT32_MAX;
                 if (!lower_state_new(op->op) && !lower_state_read(op->op) && !released &&
                     !lower_state_write(op->op) && op->op != XR_XIR_CELL_STRING_APPEND)
@@ -5951,7 +5950,7 @@ static bool lower_edge_arguments(LowerFunction *f, uint32_t from, uint32_t targe
             if (f->source->operands[phi->args[0] + a] == from) {
                 uint32_t input = f->source->operands[phi->args[0] + a + 1];
                 found = true;
-                /* A query reads no literal, which would make an owner. */
+                /* A query makes no owner, neither a literal nor an empty one. */
                 if (!emit && lower_literal(f, input)) break;
                 if (!lower_value(f, input, &arguments[p])) return false;
                 XrXirType into = phi->type == XR_XIR_ERROR ?
@@ -5975,7 +5974,7 @@ static bool lower_edge_arguments(LowerFunction *f, uint32_t from, uint32_t targe
     for (uint32_t cell = 0; cell < f->cell_count; ++cell)
         if (lower_block_state_parameter(f,target,cell)) {
             XrLirValue state = f->states[(size_t) from * f->cell_count + cell];
-            if (!state.id && !lower_owner_empty(f, f->blocks[from], cell, &state)) return false;
+            if (!state.id && emit && !lower_owner_empty(f, f->blocks[from], cell, &state)) return false;
             arguments[position++] = state;
         }
     if (status) arguments[position++] = f->unwind.status[f->unwind.sources[from] - 1];

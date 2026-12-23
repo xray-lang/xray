@@ -17,6 +17,12 @@ static uint32_t lower_value_cell(const LowerFunction *f, uint32_t value) {
     return cell != UINT32_MAX ? cell : f->cell_for[value];
 }
 
+/* Whether a release of VALUE ends what a place of this function holds. */
+static bool lower_released_place(const LowerFunction *f, uint32_t value) {
+    return xr_xir_type_is_cell(f->owner->source->types, xr_xir_operand_type(f->source, value)) ||
+        xr_xir_place_kind(f->source, value) == XR_XIR_PLACE_LOCAL;
+}
+
 static bool lower_holds_into(LowerFunction *f, uint32_t target, const uint8_t *held) {
     uint8_t *into = &f->holds[(size_t)target * f->cell_count];
     bool changed = false;
@@ -44,7 +50,7 @@ static bool lower_holds_block(LowerFunction *f, uint32_t b, uint8_t *held) {
             uint32_t cell = lower_value_cell(f, lower_operand_at(source, op, a));
             if (cell != UINT32_MAX) held[cell] = !ends;
         }
-        if (made != UINT32_MAX) held[made] = 1;
+        if (made != UINT32_MAX) held[made] = op->op != XR_XIR_LOCAL_UNINIT;
     }
     for (uint32_t e = 0; term && e < lower_edge_count(f->owner, source, term); ++e)
         changed |= lower_holds_into(f, term->targets[e], held);

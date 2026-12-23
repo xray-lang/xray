@@ -98,7 +98,7 @@ static bool lower_physical_release(LowerFunction *f, uint32_t b, uint32_t value,
 static bool lower_read_takes(const LowerFunction *f, uint32_t b, uint32_t i) {
     const XrXirInstruction *read = &f->source->instructions[i], *next = read + 1;
     const XrXirInstruction *end = f->source->instructions + f->source->blocks[b].first + f->source->blocks[b].count;
-    if (read->op != XR_XIR_CELL_READ) return read->op == XR_XIR_CELL_TAKE;
+    if (read->op != XR_XIR_CELL_READ && read->op != XR_XIR_LOCAL_READ) return read->op == XR_XIR_CELL_TAKE;
     while (next < end && next->op == XR_XIR_RELEASE && next->args[0] != read->args[0]) ++next;
     return next < end && next->op == XR_XIR_RELEASE;
 }
@@ -108,9 +108,9 @@ static bool lower_release(LowerFunction *f, uint32_t b, uint32_t i) {
     const XrXirTypes *types = f->owner->source->types;
     XrXirType type = xr_xir_operand_type(f->source, value);
     bool shared = lower_owned_cell(f->owner, f->owner->function, value);
-    if (xr_xir_type_is_cell(types, type) && !shared) {
+    if (lower_released_place(f, value) && !shared) {
         uint32_t cell = f->cell_for[value];
-        XrXirType element = xr_xir_cell_element(types, type);
+        XrXirType element = xr_xir_type_is_cell(types, type) ? xr_xir_cell_element(types, type) : type;
         if (cell != UINT32_MAX) return lower_state_replace(f, b, cell, element, (XrLirValue){0});
         uint32_t first = f->source->blocks[b].first, before = i;
         while (before > first && f->source->instructions[before - 1].op == XR_XIR_RELEASE) --before;
