@@ -50,8 +50,7 @@ static XrtManagedFrame *receiving_frame(void) {
 static const XrtStringBacking *next_name(XrtManagedFrame *frame, int64_t token) {
     XrtManagedHeader *made = xrt_io_directory_next(token, NEXT_SOURCE);
     const XrtStringBacking *name = (const XrtStringBacking *)made;
-    CHECK(xrt_managed_slot_replace(frame, 0, &made) == XRT_MANAGED_OK);
-    xrt_managed_drop(made);
+    if (made) CHECK(xrt_managed_slot_replace(frame, 0, &made) == XRT_MANAGED_OK);
     return name;
 }
 

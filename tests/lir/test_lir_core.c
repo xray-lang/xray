@@ -1862,10 +1862,11 @@ static void literal_ownership(void) {
     for (uint32_t attack = 1; attack <= 6; ++attack) CHECK(!literal_program(attack));
 }
 
+/* An array has a type of its module, and an entry that uses one is not declared as a function. */
 static XrLirType native_type(XrNativeValue value) {
     static const XrLirType types[] = {[XR_NATIVE_VALUE_UNIT] = XR_LIR_UNIT, [XR_NATIVE_VALUE_BOOL] = XR_LIR_I1,
         [XR_NATIVE_VALUE_I64] = XR_LIR_I64, [XR_NATIVE_VALUE_F64] = XR_LIR_F64, [XR_NATIVE_VALUE_STRING] = XR_LIR_STRING};
-    return types[value];
+    return value < sizeof(types) / sizeof(*types) ? types[value] : XR_LIR_TYPE_INVALID;
 }
 /* A declaration must carry the exact symbol and types of its registry entry. */
 static void native_signatures(void) {
