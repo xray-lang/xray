@@ -13,7 +13,7 @@ typedef struct SourceMatchArm {
     SourceMatchPattern *patterns;
     uint32_t count;
     SourceName *bindings;
-    XrHirBodyScope typed_scope;
+    XrXirTypedBodyScope typed_scope;
 } SourceMatchArm;
 /* Only the enum tag can reject this pattern. Payload bindings become live
  * together on the accepted edge, never while sibling patterns are tested. */
@@ -50,7 +50,7 @@ static bool source_pattern_bindings(SourceContext *ctx, SourceMatchPattern *patt
             arm->bindings=symbol;
             if (!source_query_declare(ctx,symbol,XR_XIR_SOURCE_BINDING,ctx->bodies[ctx->function].declaration,
                 source_query_range(ctx,node,name))) return false;
-            XrHirBodyBinding binding={0};if(!source_hir_binding_register(ctx,symbol,&binding))return false;
+            XrXirTypedBodyBinding binding={0};if(!source_hir_binding_register(ctx,symbol,&binding))return false;
             source_query_binding_type(ctx,symbol);
         } else {
             if (!symbol || symbol->type!=pattern->type)
@@ -99,7 +99,7 @@ static bool source_match_normalize_arms(SourceContext *ctx, AstNode *node, XrXir
          * Keep its body in the checked control flow, including moves and effects. */
         if (complete && !(explicit_variants && i+1==count && !arm->guard && root->type==AST_PATTERN_WILDCARD))
             return source_fail(ctx,root,XR_XIR_BAD_STRUCTURE,"unreachable match arm is not admitted");
-        XrHirBodyScope previous_scope={0};
+        XrXirTypedBodyScope previous_scope={0};
         if (!source_hir_scope_declare(ctx,match->arms[i],&previous_scope,&arms[i].typed_scope)) return false;
         ctx->bodies[ctx->function].typed_scope=arms[i].typed_scope;
         for (uint32_t j=0;j<arms[i].count;++j) {

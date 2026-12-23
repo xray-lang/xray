@@ -113,7 +113,7 @@ static bool source_class_stage_call(SourceContext *ctx,AstNode *node,uint32_t he
     if(!source_hir_call_prepare(ctx,node,&plan,function.parameter_count))return false;
     for(uint32_t p=0;p<function.parameter_count;++p) {
         uint32_t mode=xr_xir_declared_parameter_mode(&ctx->types,function.parameters[p],function.consume_parameters,function.consume_parameter_count,p);
-        XrHirCallUseInput input={.kind=XR_HIR_CALL_ACCESS,.formal=p,.argument=p,
+        XrXirTypedCallUseInput input={.kind=XR_XIR_TYPED_CALL_ACCESS,.formal=p,.argument=p,
             .access=mode==XR_PARAM_MOVE?XR_CALL_ARG_MOVE:mode==XR_PARAM_REF?XR_CALL_ARG_REF:XR_CALL_ARG_PLAIN};
         if(!source_hir_call_use(ctx,node,&plan,input,NULL,NULL))return false;
     }
@@ -143,7 +143,7 @@ static bool source_class_field_defaults(SourceContext *ctx,uint32_t first) {
     XrXirType type;
     if(!source_constructor_field_owner(ctx,&type))return false;
     bool implicit=body->node->type==AST_CLASS_DECL;
-    XrHirNominalDefaults defaults=source_hir_nominal_defaults(ctx,owner);
+    XrXirTypedNominalDefaults defaults=source_hir_nominal_defaults(ctx,owner);
     if(ctx->diagnostic.status!=XR_XIR_OK)return false;
     if(first>count || defaults.count!=count || (count && !defaults.fields))
         return source_fail(ctx,body->node,XR_XIR_BAD_STRUCTURE,"class field defaults have no matching owner");

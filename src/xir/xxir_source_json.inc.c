@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * JSON is a compiler prelude namespace, never a Class or a value binding.
  */
-#include "../hir/xhir_conversion.h"
+#include "xxir_typed_conversion.h"
 #include "xxir_prelude_source_internal.h"
 static bool source_json_namespace_available(SourceContext *ctx) {
     if(source_native_type_shadowed(ctx,"JSON"))return false;
@@ -165,8 +165,8 @@ static bool source_json_test_arm(SourceContext *ctx, SourceValue input,
 
 static bool source_json_null(SourceContext *ctx,AstNode *site,SourceValue *output) {
     XrXirSourceRange range=source_query_range(ctx,site,NULL);
-    XrHirConversionOrigin origin={site->node_id,range.module,range.line,range.column,range.end_line,range.end_column};
+    XrXirTypedConversionOrigin origin={site->node_id,range.module,range.line,range.column,range.end_line,range.end_column};
     XrXirInstruction instruction={0};const char *reason=NULL;
-    XrXirStatus status=xr_hir_json_null_check(origin,true,XR_XIR_JSON_VALUE,ctx->request,&instruction,&reason);
+    XrXirStatus status=xr_xir_typed_json_null_check(origin,true,XR_XIR_JSON_VALUE,ctx->request,&instruction,&reason);
     return status==XR_XIR_OK?source_recipe_record(ctx,instruction,output):source_fail(ctx,site,status,reason);
 }

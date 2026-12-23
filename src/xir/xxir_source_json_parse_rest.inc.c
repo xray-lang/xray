@@ -24,7 +24,7 @@ static bool source_json_rest_arguments(SourceContext *ctx, AstNode *node, XrXirT
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.parseWithRest has multiple arguments for one parameter");
         bound[parameter] = true;
         const SourceExpectedType expected = {.present=true,.type=parameter == 0 ? XR_XIR_STRING : policy};
-        XrHirConversion conversion;
+        XrXirTypedConversion conversion;
         SourceValue *actual = &arguments[parameter];
         if (!source_plan_expression(ctx, argument, expected, actual) ||
             !source_conversion_plan(ctx, argument, actual->type, expected, &conversion) ||

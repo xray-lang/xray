@@ -62,8 +62,8 @@ static bool source_binding(SourceContext *ctx, AstNode *node, bool top) {
         symbol->inferred=!decl->type_annotation;symbol->annotation=annotation;symbol->has_annotation=decl->type_annotation!=NULL;
         if (symbol->inferred && !source_root_join_record(ctx,&initial)) return false;
         if (!source_binding_prepare(ctx, symbol, &initial)) return false;
-        XrHirBindingAction publication;
-        if(!source_hir_binding_use(ctx,node,symbol,XR_HIR_BINDING_PUBLISH,initial,&publication))return false;
+        XrXirTypedBindingAction publication;
+        if(!source_hir_binding_use(ctx,node,symbol,XR_XIR_TYPED_BINDING_PUBLISH,initial,&publication))return false;
         uint32_t before=ctx->bodies[ctx->function].count;
         return source_recipe_record(ctx,(XrXirInstruction){publication.operation,XR_XIR_UNIT,
             {publication.physical==XR_XIR_UNIT?0:initial.id},{0},publication.location,{0}},NULL)&&
@@ -86,10 +86,10 @@ static bool source_binding(SourceContext *ctx, AstNode *node, bool top) {
     symbol->direct_borrowed=direct_borrowed;
     if(!source_query_declare(ctx,symbol,XR_XIR_SOURCE_BINDING,ctx->bodies[ctx->function].declaration,
         source_query_range(ctx,node,symbol->name)))return false;
-    XrHirBodyBinding binding={0};if(!source_hir_binding_register(ctx,symbol,&binding))return false;
-    XrHirBindingAction initialization;
+    XrXirTypedBodyBinding binding={0};if(!source_hir_binding_register(ctx,symbol,&binding))return false;
+    XrXirTypedBindingAction initialization;
     if(!decl->type_annotation&&!decl->is_const&&!source_root_join_record(ctx,&initial))return false;
-    if(!source_hir_binding_use(ctx,node,symbol,XR_HIR_BINDING_INITIALIZE,initial,&initialization))return false;
+    if(!source_hir_binding_use(ctx,node,symbol,XR_XIR_TYPED_BINDING_INITIALIZE,initial,&initialization))return false;
     uint32_t before=ctx->bodies[ctx->function].count;
     if(initialization.operation!=XR_XIR_INVALID&&
         !source_recipe_record(ctx,(XrXirInstruction){initialization.operation,initialization.physical,
@@ -97,7 +97,7 @@ static bool source_binding(SourceContext *ctx, AstNode *node, bool top) {
     if(!source_hir_binding_emitted(ctx,&initialization,&initial,before))return false;
     if(initialization.operation!=XR_XIR_INVALID&&decl->type_annotation&&initial.type!=XR_XIR_UNIT)
         ctx->bodies[ctx->function].recipes[initial.id-ctx->functions[ctx->function].parameter_count].root.kind=1;
-    symbol->index=initialization.route==XR_HIR_BINDING_UNIT?UINT32_MAX:initial.id;
+    symbol->index=initialization.route==XR_XIR_TYPED_BINDING_UNIT?UINT32_MAX:initial.id;
     symbol->next=ctx->locals;ctx->locals=symbol;
     source_query_binding_type(ctx,symbol);
     return source_facts_assign(ctx, symbol, initial_some);

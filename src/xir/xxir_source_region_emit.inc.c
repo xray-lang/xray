@@ -11,7 +11,7 @@
  *   consumer maps their value, control and cleanup references without rechecking AST.
  */
 #include "xxir_operand_roles.h"
-static bool source_hir_default_projection(SourceContext *,SourceValue,XrHirBodyProjection *);
+static bool source_hir_default_projection(SourceContext *,SourceValue,XrXirTypedBodyProjection *);
 static bool begin_block(SourceContext *);
 static bool source_recipe_append(SourceContext *,XrXirInstruction,SourceValue *);
 typedef struct SourceRecipeRole { uint8_t values, edges; } SourceRecipeRole;
@@ -306,7 +306,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
         if(body->cleanups && ((use->instruction && use->recipe<value_count && map[use->recipe]==UINT32_MAX) ||
             (use->has_value && use->value<value_count && map[use->value]==UINT32_MAX) ||
             (use->block<body->block_count && blocks[use->block]==UINT32_MAX))) {
-            XrXirStatus retired=xr_hir_body_retire(ctx->typed_body,use->use);
+            XrXirStatus retired=xr_xir_typed_body_retire(ctx->typed_body,use->use);
             if(retired!=XR_XIR_OK){source_fail(ctx,NULL,retired,"typed cleanup use has no owner");goto done;}
             continue;
         }
@@ -315,7 +315,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
         if(use->block!=UINT32_MAX&&!source_region_id(blocks,body->block_count,use->block,&block))goto invalid;
         if(use->instruction&&(recipe==UINT32_MAX||recipe<parameters))goto invalid;
         XrXirDeclarations collection_declarations={0};
-        XrHirBodyProjection projection={.function=ctx->function,
+        XrXirTypedBodyProjection projection={.function=ctx->function,
             .instruction=use->instruction?recipe-parameters:UINT32_MAX,.block=block,
             .value=value,.source_value=use->value,.formal=use->formal,.argument=use->argument,
             .source_value_map=map,.source_value_count=value_count,
@@ -348,7 +348,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
         }
         if(use->defaulted&&!source_hir_default_projection(ctx,(SourceValue){.id=use->value,.type=use->type},&projection))goto done;
         const char *reason=NULL;
-        XrXirStatus status=xr_hir_body_project(ctx->typed_body,use->use,&projection,ctx->request,&reason);
+        XrXirStatus status=xr_xir_typed_body_project(ctx->typed_body,use->use,&projection,ctx->request,&reason);
         if(status!=XR_XIR_OK) {
             source_fail(ctx,NULL,status,reason?reason:"typed projection has no current owner");goto done;
         }

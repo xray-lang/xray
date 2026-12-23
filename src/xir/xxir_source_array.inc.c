@@ -126,9 +126,9 @@ static SourceName *source_array_root(SourceContext *ctx, AstNode *node) {
 static bool source_array_read_place(SourceContext *ctx, AstNode *node, SourceName *root, SourceValue *place) {
     if(root&&root->kind==SOURCE_SLOT&&root->module!=ctx->bodies[ctx->function].module&&ctx->history)
         return source_query_reference(ctx,node,root,root,XR_XIR_SOURCE_READ)&&source_binding_read(ctx,root,place);
-    XrHirBodyBinding binding={0};if(root&&!source_hir_binding_receive(ctx,root,&binding))return false;
-    XrHirPlaceAction action;
-    if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_BORROW_ROOT,.root=binding},&action))return false;
+    XrXirTypedBodyBinding binding={0};if(root&&!source_hir_binding_receive(ctx,root,&binding))return false;
+    XrXirTypedPlaceAction action;
+    if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_BORROW_ROOT,.root=binding},&action))return false;
     if(!source_query_reference(ctx,node,root,root,XR_XIR_SOURCE_READ))return false;
     uint32_t before=ctx->bodies[ctx->function].count;bool ok;
     if(action.operation==XR_XIR_SLOT_PLACE)
@@ -265,7 +265,7 @@ static bool source_array_literal(SourceContext *ctx, AstNode *node, SourceExpect
     if (!literal->count && !element.present)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "empty Array literal needs an element context");
     SourceValue *elements = literal->count ? source_alloc(ctx, (size_t) literal->count, sizeof(*elements)) : NULL;
-    XrHirCollectionEntry *entries=literal->count?source_alloc(ctx,(size_t)literal->count,sizeof(*entries)):NULL;
+    XrXirTypedCollectionEntry *entries=literal->count?source_alloc(ctx,(size_t)literal->count,sizeof(*entries)):NULL;
     if (literal->count && (!elements || !entries)) return false;
     for (int i = 0; i < literal->count; ++i) {
         if (!source_collection_expression(ctx,literal->elements[i],element,!expected.present || expected.inferred,&elements[i])) return false;
@@ -274,25 +274,25 @@ static bool source_array_literal(SourceContext *ctx, AstNode *node, SourceExpect
             element=(SourceExpectedType){true,elements[i].type,false,true};expected.present=false;
         }
         if ((!expected.present || expected.inferred) && !source_root_join_record(ctx,&elements[i])) return false;
-        entries[i]=(XrHirCollectionEntry){.value=elements[i].type};
+        entries[i]=(XrXirTypedCollectionEntry){.value=elements[i].type};
     }
-    XrHirCollectionInput input={.kind=XR_HIR_COLLECTION_ARRAY,.expected=expected.type,.has_expected=expected.present,
+    XrXirTypedCollectionInput input={.kind=XR_XIR_TYPED_COLLECTION_ARRAY,.expected=expected.type,.has_expected=expected.present,
         .entries=entries,.count=(uint32_t)literal->count};
-    XrHirCollection checked={0};XrHirCollectionError error={0};
-    XrXirStatus status=xr_hir_collection_check(&ctx->compile,&ctx->types,&input,ctx->request,&checked,&error);
-    if(status==XR_XIR_BAD_TYPE && (!expected.present || expected.inferred) && error.kind==XR_HIR_COLLECTION_VALUE_TYPE) {
+    XrXirTypedCollection checked={0};XrXirTypedCollectionError error={0};
+    XrXirStatus status=xr_xir_typed_collection_check(&ctx->compile,&ctx->types,&input,ctx->request,&checked,&error);
+    if(status==XR_XIR_BAD_TYPE && (!expected.present || expected.inferred) && error.kind==XR_XIR_TYPED_COLLECTION_VALUE_TYPE) {
         if(!expected.present && xr_xir_type_is_class(&ctx->types,error.expected) &&
             xr_xir_type_is_class(&ctx->types,error.actual)) {
-            XrHirArrayInterface shared={0};
-            status=xr_hir_array_shared_interface(&ctx->compile,&ctx->types,&ctx->implementations,&input,ctx->request,&shared);
+            XrXirTypedArrayInterface shared={0};
+            status=xr_xir_typed_array_shared_interface(&ctx->compile,&ctx->types,&ctx->implementations,&input,ctx->request,&shared);
             if(status!=XR_XIR_OK)return source_fail(ctx,node,status,status==XR_XIR_UNSUPPORTED?
                 "interface array requires a non-exported interface without parents and non-exported classes without subclasses":
                 "Array interface witness lookup failed");
             if(shared.declaration) {
                 bool converted=source_interface_array(ctx,node,&shared,elements,entries);
-                xr_hir_array_interface_free(&shared);
+                xr_xir_typed_array_interface_free(&shared);
                 if(!converted)return false;
-                status=xr_hir_collection_check(&ctx->compile,&ctx->types,&input,ctx->request,&checked,&error);
+                status=xr_xir_typed_collection_check(&ctx->compile,&ctx->types,&input,ctx->request,&checked,&error);
             } else status=XR_XIR_BAD_TYPE;
         }
         if(status==XR_XIR_BAD_TYPE)return source_collection_type_failure(ctx,node,&input,error);
@@ -347,8 +347,8 @@ static bool source_array_get_values(SourceContext *ctx, AstNode *node, SourceVal
     SourceValue at, const XrNativeMemberDeclaration *member, SourceValue *value) {
     if (!member) member = source_array_member(ctx, node, "get");
     if (!member || member->operation != XR_NATIVE_OPERATION_ARRAY_GET) return false;
-    XrHirPlaceAction action;
-    if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_INDEX_READ,.parent=array.place,
+    XrXirTypedPlaceAction action;
+    if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_INDEX_READ,.parent=array.place,
         .type=array.type,.base=array.id,.key=at.type,.selector=at.id},&action))return false;
     uint32_t before=ctx->bodies[ctx->function].count;
     return source_recipe_record(ctx,(XrXirInstruction){action.operation,action.type,{array.id,at.id},{0},0,{0}},value)&&
@@ -360,15 +360,15 @@ static bool source_array_get(SourceContext *ctx, AstNode *node, AstNode *receive
     SourceValue array = {0}, at;
     if (evaluated) array = *evaluated;
     else if (!source_array_receiver(ctx, receiver, index, false, &array)) return false;
-    XrHirPlaceAction shape;
-    return source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_ARRAY_SHAPE,
+    XrXirTypedPlaceAction shape;
+    return source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_ARRAY_SHAPE,
             .parent=array.place,.type=array.type,.base=array.id},&shape) &&
         source_hir_place_emitted(ctx,&shape,NULL,ctx->bodies[ctx->function].count) &&
         source_plan_expression(ctx,index,(SourceExpectedType){true,shape.key,false,false},&at) &&
         source_array_get_values(ctx,node,array,at,member,value);
 }
 static bool source_array_set_values(SourceContext *ctx,AstNode *node,SourceValue *args,
-    const XrHirPlaceAction *action,SourceValue *value) {
+    const XrXirTypedPlaceAction *action,SourceValue *value) {
     const XrNativeMemberDeclaration *member=source_array_member(ctx,node,"set");
     if(!member||member->operation!=XR_NATIVE_OPERATION_ARRAY_SET)return false;
     uint32_t before=ctx->bodies[ctx->function].count;
@@ -400,7 +400,7 @@ static bool source_array_call(SourceContext *ctx, AstNode *node, const SourceVal
         SourceValue array;
         if (evaluated) array = *evaluated;
         else if (!expression(ctx, access->object, &array)) return false;
-        return source_scalar_text(ctx, node, array, XR_HIR_CAST_TEXT, value) &&
+        return source_scalar_text(ctx, node, array, XR_XIR_TYPED_CAST_TEXT, value) &&
             source_array_member_reference(ctx, node, member) &&
             source_array_call_signature(ctx, node, &(SourceNativeCallShape){array.type, NULL, 0}, value->type);
     }
@@ -432,16 +432,16 @@ static bool source_array_call(SourceContext *ctx, AstNode *node, const SourceVal
         else if (call->arg_count==1 && call->arguments[0] && call->arguments[0]->type!=AST_SPREAD_EXPR) {
             if (!source_array_receiver(ctx,access->object,call->arguments[0],false,&args[0])) return false;
         } else if (!expression(ctx,access->object,&args[0])) return false;
-        XrHirPlaceAction shape;
-        if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_ARRAY_SHAPE,.parent=args[0].place,
+        XrXirTypedPlaceAction shape;
+        if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_ARRAY_SHAPE,.parent=args[0].place,
             .type=args[0].type,.base=args[0].id,.failure="Array method receiver is not an Array"},&shape)||
             !source_hir_place_emitted(ctx,&shape,NULL,ctx->bodies[ctx->function].count))return false;
         XrXirType parameters[]={shape.key,shape.type};
         uint32_t count=setting ? 2u : 1u;
         if (member->parameter_count!=count || !source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=parameters,.minimum=count,.maximum=count,
         .values=&args[1],.supplied=&supplied,.diagnostic="Array method requires its declared arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY})) return false;
-        XrHirPlaceAction action;
-        if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=setting?XR_HIR_PLACE_INDEX_WRITE:XR_HIR_PLACE_INDEX_READ,
+        XrXirTypedPlaceAction action;
+        if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=setting?XR_XIR_TYPED_PLACE_INDEX_WRITE:XR_XIR_TYPED_PLACE_INDEX_READ,
             .parent=args[0].place,.type=args[0].type,.base=args[0].id,.key=args[1].type,.selector=args[1].id,
             .value=setting?args[2].type:XR_XIR_UNIT,.value_id=setting?args[2].id:0},&action))return false;
         uint32_t before=ctx->bodies[ctx->function].count;

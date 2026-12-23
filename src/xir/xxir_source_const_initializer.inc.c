@@ -3,7 +3,7 @@
  * A call or runtime operand keeps the surrounding expression on the normal path.
  * Explicit comptime sites receive their literal in the ordinary checked replay. */
 static const XrXirValue *source_closed_operand(SourceContext *, AstNode *);
-static bool source_binary_emit(SourceContext *, const XrHirBinary *, SourceValue, SourceValue, SourceValue *);
+static bool source_binary_emit(SourceContext *, const XrXirTypedBinary *, SourceValue, SourceValue, SourceValue *);
 static bool source_constant_tree(SourceContext *ctx, AstNode *node, unsigned depth) {
     if (!node || !source_request_poll(ctx, node)) return false;
     if (depth >= 128)
@@ -65,7 +65,7 @@ static bool source_constant_evaluated(SourceContext *ctx) {
     return true;
 }
 
-static bool source_constant_binary(SourceContext *ctx, AstNode *node, const XrHirBinary *binary,
+static bool source_constant_binary(SourceContext *ctx, AstNode *node, const XrXirTypedBinary *binary,
     SourceValue left, SourceValue right, SourceValue *out, bool *folded) {
     *folded = false;
     if (node->type < AST_BINARY_ADD || node->type > AST_BINARY_RSHIFT ||
@@ -114,8 +114,8 @@ static bool source_constant_binary(SourceContext *ctx, AstNode *node, const XrHi
 /* Use the conversion already selected by HIR, including a declaration's
  * contextual widening. Keep its canonical bits available to later aliases. */
 static bool source_initializer_conversion(SourceContext *ctx, AstNode *node,
-    const XrHirConversion *conversion, SourceValue *value) {
-    if (source_constant_context(ctx) && conversion->kind == XR_HIR_CONVERSION_NUMBER) {
+    const XrXirTypedConversion *conversion, SourceValue *value) {
+    if (source_constant_context(ctx) && conversion->kind == XR_XIR_TYPED_CONVERSION_NUMBER) {
         XrXirConstantKey key;
         if (!source_collection_key(ctx, node, *value, &key)) return false;
         if (key.kind == XR_XIR_KEY_SCALAR) {

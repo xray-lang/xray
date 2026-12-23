@@ -311,7 +311,7 @@ done:
     xr_frontend_report_free(report);xr_hir_items_free(ctx.items);ctx.items=NULL;
     xr_compile_resources_free(error);
     xr_xir_compile_construction_free(ctx.construction);
-    xr_hir_body_free(ctx.typed_body);ctx.typed_body=NULL;
+    xr_xir_typed_body_free(ctx.typed_body);ctx.typed_body=NULL;
     xr_xir_compile_effects_free(ctx.semantic_prepare);ctx.semantic_prepare=NULL;
     xr_xir_escape_builder_free(ctx.escape_builder);ctx.escape_builder=NULL;
     source_release_retired_arrays(&ctx);

@@ -24,11 +24,11 @@ static bool source_effect_argument_bound(SourceContext *ctx, SourceValue value,
     if (producer->root.kind != 5) return true;
     if (producer->instruction.op != XR_XIR_COPY || producer->instruction.type != value.type)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"callback argument lost its actual COPY producer");
-    XrHirConversionInput input={.actual=value.type,.expected=declared,.has_expected=true,.argument_bound=true};
-    XrHirConversionContext context={.compile=&ctx->compile,.types=&ctx->types,.control=ctx->request};
-    XrHirConversion conversion={0};const char *reason=NULL;
-    XrXirStatus status=xr_hir_conversion_check(&context,&input,&conversion,&reason);
-    if(status==XR_XIR_OK && conversion.root!=XR_HIR_CONVERSION_ROOT_ARGUMENT)status=XR_XIR_BAD_TYPE;
+    XrXirTypedConversionInput input={.actual=value.type,.expected=declared,.has_expected=true,.argument_bound=true};
+    XrXirTypedConversionContext context={.compile=&ctx->compile,.types=&ctx->types,.control=ctx->request};
+    XrXirTypedConversion conversion={0};const char *reason=NULL;
+    XrXirStatus status=xr_xir_typed_conversion_check(&context,&input,&conversion,&reason);
+    if(status==XR_XIR_OK && conversion.root!=XR_XIR_TYPED_CONVERSION_ROOT_ARGUMENT)status=XR_XIR_BAD_TYPE;
     if (status != XR_XIR_OK) return source_fail(ctx,NULL,status,
         "callback argument no longer satisfies the final declaration shape");
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;

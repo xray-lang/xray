@@ -38,9 +38,9 @@ static bool source_comptime_result_value(SourceContext *ctx,AstNode *node,
             xr_xir_value_argument(value,NULL,type);
     const XrXirTypeArena *arena=xr_xir_value_arena(value);
     const XrXirTypes *types=xr_xir_compile_type_arena_types(arena);
-    XrHirTupleView tuple={0};bool ordered=xr_hir_tuple_kind(types,type)==XR_HIR_TUPLE_ORDERED;
+    XrXirTypedTupleView tuple={0};bool ordered=xr_xir_typed_tuple_kind(types,type)==XR_XIR_TYPED_TUPLE_ORDERED;
     if(ordered) {
-        XrXirStatus status=xr_hir_tuple_view(types,type,ctx->request,&tuple,NULL);
+        XrXirStatus status=xr_xir_typed_tuple_view(types,type,ctx->request,&tuple,NULL);
         if(status!=XR_XIR_OK) {
             /* Structural refusal keeps the caller's existing first diagnostic;
              * an interrupted request must survive the boolean bridge. */
@@ -192,7 +192,7 @@ static bool source_comptime_constant(SourceContext *ctx,AstNode *node,
                 for (uint32_t i=0;i<count;++i) { if (!((ctx)->diagnostic.status == XR_XIR_OK)) { ok=false;goto done; }fields[i]=(XrXirCallableParameter){tuple->nominal.fields[begin+i],0,0}; }
             } else if (nullable) fields[0]=(XrXirCallableParameter){tuple->element,0,0};
             else {
-                XrHirTupleView shape={0};XrXirStatus status=xr_hir_tuple_view(&ctx->types,target,ctx->request,&shape,NULL);
+                XrXirTypedTupleView shape={0};XrXirStatus status=xr_xir_typed_tuple_view(&ctx->types,target,ctx->request,&shape,NULL);
                 if(status!=XR_XIR_OK) {ok=source_fail(ctx,node,status,"comptime Tuple shape receiving failed");break;}
                 if(!source_copy_bytes(ctx,node,fields,shape.fields,(size_t)count*sizeof(*fields))) {ok=false;break;}
             }

@@ -15,34 +15,34 @@ static bool source_member_place(SourceContext *ctx, AstNode *node, AstNode *obje
     if (self) {
         member->constructor = true;
         XrXirType receiver=self->type;
-        XrHirPlaceAction field;
+        XrXirTypedPlaceAction field;
         if(!source_struct_field(ctx,node,receiver,name,access,&member->field,&member->type)||
-            !source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_CONSTRUCTOR,.value=receiver,
+            !source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_CONSTRUCTOR,.value=receiver,
                 .type=member->type,.field=member->field,.access=access},&field)||
             !source_hir_place_emitted(ctx,&field,NULL,ctx->bodies[ctx->function].count))return false;
         member->typed=field.place;member->type=field.type;return true;
     }
     XrXirType receiver_type;
     if (!source_path_type(ctx,object,&receiver_type)) return false;
-    XrHirPlaceAction route;
-    if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_ROUTE,.type=receiver_type},&route)||
+    XrXirTypedPlaceAction route;
+    if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_ROUTE,.type=receiver_type},&route)||
         !source_hir_place_emitted(ctx,&route,NULL,ctx->bodies[ctx->function].count))return false;
     if(route.object_root) {
         if (!expression(ctx,object,&member->place)) return false;
-        XrHirPlaceAction identity,field;
-        if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_TEMPORARY,
+        XrXirTypedPlaceAction identity,field;
+        if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_TEMPORARY,
             .type=member->place.type,.base=member->place.id},&identity)||
             !source_hir_place_emitted(ctx,&identity,&member->place,ctx->bodies[ctx->function].count)||
             !source_struct_field(ctx,node,member->place.type,name,access,&member->field,&member->type)||
-            !source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_MEMBER,.parent=identity.place,
+            !source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_MEMBER,.parent=identity.place,
                 .type=member->type,.field=member->field,.access=access},&field)||
             !source_hir_place_emitted(ctx,&field,NULL,ctx->bodies[ctx->function].count))return false;
         member->typed=field.place;member->type=field.type;return true;
     }
     if (!source_value_place(ctx,object,&member->place) ||
         !source_struct_field(ctx,node,member->place.type,name,access,&member->field,&member->type)) return false;
-    XrHirPlaceAction field;
-    if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_FIELD,.parent=member->place.place,
+    XrXirTypedPlaceAction field;
+    if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_FIELD,.parent=member->place.place,
         .type=member->type,.field=member->field,.access=access},&field))return false;
     uint32_t before=ctx->bodies[ctx->function].count;
     if(!source_recipe_record(ctx,(XrXirInstruction){field.operation,field.type,{field.location},{0},field.immediate,{0}},&member->place)||
@@ -51,8 +51,8 @@ static bool source_member_place(SourceContext *ctx, AstNode *node, AstNode *obje
 }
 static bool source_member_read(SourceContext *ctx,const SourceMemberPlace *member,SourceValue *value) {
     AstNode *node=ctx->active_expression?ctx->active_expression->syntax:NULL;
-    XrHirPlaceAction action;
-    if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_READ,.parent=member->typed},&action))return false;
+    XrXirTypedPlaceAction action;
+    if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_READ,.parent=member->typed},&action))return false;
     uint32_t before=ctx->bodies[ctx->function].count;
     bool ok=member->constructor?source_constructor_read(ctx,action.field,value):
         source_recipe_record(ctx,(XrXirInstruction){action.operation,action.type,{action.location},{0},action.immediate,{0}},value);
@@ -60,8 +60,8 @@ static bool source_member_read(SourceContext *ctx,const SourceMemberPlace *membe
 }
 static bool source_member_store(SourceContext *ctx,const SourceMemberPlace *member,SourceValue value,const char *failure) {
     AstNode *node=ctx->active_expression?ctx->active_expression->syntax:NULL;
-    XrHirPlaceAction action;
-    if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_WRITE,.parent=member->typed,
+    XrXirTypedPlaceAction action;
+    if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_WRITE,.parent=member->typed,
         .value=value.type,.failure=failure},&action))return false;
     uint32_t before=ctx->bodies[ctx->function].count;
     bool ok=member->constructor?source_constructor_store(ctx,action.field,value):
@@ -106,8 +106,8 @@ static bool source_compound(SourceContext *ctx, AstNode *node, SourceValue *valu
     if (assignment->object) return source_member_compound(ctx, node, operation, value);
     SourceName *symbol = visible_name(ctx, assignment->name);
     if(!symbol)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"compound assignment requires a mutable binding");
-    XrHirBindingAction qualification;
-    if(!source_hir_binding_use(ctx,node,symbol,XR_HIR_BINDING_COMPOUND,(SourceValue){0},&qualification)||
+    XrXirTypedBindingAction qualification;
+    if(!source_hir_binding_use(ctx,node,symbol,XR_XIR_TYPED_BINDING_COMPOUND,(SourceValue){0},&qualification)||
         !source_hir_binding_emitted(ctx,&qualification,NULL,ctx->bodies[ctx->function].count))return false;
     if (!source_query_reference(ctx, node, symbol, symbol, XR_XIR_SOURCE_READ_WRITE)) return false;
     SourceValue left, right;
@@ -199,8 +199,8 @@ static bool source_string_append_statement(SourceContext *ctx, AstNode *node, bo
     *handled = true;
     SourceValue cell = {0}, suffix = {0};
     if (left) {
-        XrHirBindingAction assignment;
-        if (!source_hir_binding_use(ctx, node, symbol, XR_HIR_BINDING_ASSIGN, (SourceValue){0}, &assignment) ||
+        XrXirTypedBindingAction assignment;
+        if (!source_hir_binding_use(ctx, node, symbol, XR_XIR_TYPED_BINDING_ASSIGN, (SourceValue){0}, &assignment) ||
             !source_hir_binding_emitted(ctx, &assignment, NULL, ctx->bodies[ctx->function].count) ||
             !source_query_reference(ctx, left, symbol, symbol, XR_XIR_SOURCE_READ) ||
             !source_query_expression(ctx, left, XR_XIR_STRING)) return false;

@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * A default has at most one completed outer argument conversion. */
-static bool source_hir_default_projection(SourceContext *ctx,SourceValue value,XrHirBodyProjection *out) {
+static bool source_hir_default_projection(SourceContext *ctx,SourceValue value,XrXirTypedBodyProjection *out) {
     SourceFunction *body=&ctx->bodies[ctx->function];
     uint32_t parameters=ctx->functions[ctx->function].parameter_count,id=value.id;
     if(id<parameters||id-parameters>=body->count)goto invalid;

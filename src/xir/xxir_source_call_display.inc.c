@@ -19,7 +19,7 @@ static bool source_call_display_complete(SourceContext *ctx,AstNode *node,Source
     uint32_t expanded_count=(uint32_t)expanded->arg_count;
     uint32_t *logical=expanded_count?source_alloc(ctx,expanded_count,sizeof(*logical)):NULL;
     if(expanded_count&&!logical)return false;
-    XrXirStatus status=xr_hir_body_call_argument_formals(ctx->typed_body,plan->signature,ctx->request,logical,expanded_count);
+    XrXirStatus status=xr_xir_typed_body_call_argument_formals(ctx->typed_body,plan->signature,ctx->request,logical,expanded_count);
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"call display has no actual typed argument");
     if(plan->caller_coordinates) {
         if(expanded_count<2)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"missing expectation coordinates");

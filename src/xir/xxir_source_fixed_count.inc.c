@@ -189,11 +189,11 @@ static bool source_static_integer(SourceContext *ctx, AstNode *node, XrXirType h
         SourceInteger literal;
         if (!source_direct_integer(ctx, node, &literal)) return false;
         if (literal.present) {
-            XrHirLiteralInput input = {.expected = hint != XR_XIR_UNIT, .expected_type = hint,
+            XrXirTypedLiteralInput input = {.expected = hint != XR_XIR_UNIT, .expected_type = hint,
                 .negative = literal.negative, .magnitude = literal.magnitude};
-            XrHirLiteral checked;
+            XrXirTypedLiteral checked;
             const char *reason;
-            XrXirStatus status = xr_hir_literal_check(&ctx->types, &input, ctx->request, &checked, &reason);
+            XrXirStatus status = xr_xir_typed_literal_check(&ctx->types, &input, ctx->request, &checked, &reason);
             if (status != XR_XIR_OK)
                 return status == XR_XIR_BAD_TYPE ? false : source_fail(ctx, node, status, reason);
             *out = (SourceStaticInteger){xr_integer_signed_from_bits(checked.bits), checked.type, true};

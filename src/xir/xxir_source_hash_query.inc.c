@@ -58,8 +58,8 @@ static bool source_hash_query_projection(SourceContext *ctx,SourceHashQueryTypes
         if (!fields) return false;
         fields[0]=(XrXirCallableParameter){key,0,0};fields[1]=(XrXirCallableParameter){element,0,0};
         SourceHashTupleReceiver receiver={ctx,query};
-        XrHirTuplePool pool={&ctx->compile,query->types,ctx->request,&receiver,source_hash_query_tuple_intern};
-        const char *reason=NULL;XrXirStatus status=xr_hir_tuple_type(&pool,fields,2,&element,&reason);
+        XrXirTypedTuplePool pool={&ctx->compile,query->types,ctx->request,&receiver,source_hash_query_tuple_intern};
+        const char *reason=NULL;XrXirStatus status=xr_xir_typed_tuple_type(&pool,fields,2,&element,&reason);
         if(status!=XR_XIR_OK)return source_fail(ctx,NULL,status,reason?reason:"native query Tuple receiving failed");
     }
     return source_hash_query_intern(ctx,query,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=element},output);

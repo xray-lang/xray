@@ -16,7 +16,7 @@ static bool source_index_get(SourceContext *ctx, AstNode *node, SourceValue *val
     AstNode *receiver = node->as.index_get.array, *index = node->as.index_get.index;
     SourceValue container = {0}, key = {0};
     if (!source_array_receiver(ctx, receiver, index, false, &container)) return false;
-    if (xr_hir_tuple_kind(&ctx->types, container.type) != XR_HIR_TUPLE_OTHER) {
+    if (xr_xir_typed_tuple_kind(&ctx->types, container.type) != XR_XIR_TYPED_TUPLE_OTHER) {
         uint32_t field;
         return source_tuple_subscript(ctx, index, container.type, &field) &&
             source_tuple_index_references(index, ctx) &&
@@ -44,12 +44,12 @@ static bool source_index_get(SourceContext *ctx, AstNode *node, SourceValue *val
     }
     if (!xr_xir_type_is_map(&ctx->types, container.type))
         return source_array_get(ctx, node, receiver, index, &container, NULL, value);
-    XrHirPlaceAction shape,action;
-    if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_SHAPE,.parent=container.place,
+    XrXirTypedPlaceAction shape,action;
+    if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_SHAPE,.parent=container.place,
         .type=container.type,.base=container.id},&shape)||
         !source_hir_place_emitted(ctx,&shape,NULL,ctx->bodies[ctx->function].count)||
         !source_plan_expression(ctx,index,(SourceExpectedType){true,shape.key,false,false},&key)||
-        !source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_INDEX_READ,.parent=container.place,
+        !source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_INDEX_READ,.parent=container.place,
             .type=container.type,.base=container.id,.key=key.type,.selector=key.id,.failure="Map index requires its exact key type"},&action))return false;
     uint32_t before=ctx->bodies[ctx->function].count;
     return source_recipe_record(ctx,(XrXirInstruction){action.operation,action.type,{container.id,key.id},{0},0,{0}},value)&&
@@ -63,8 +63,8 @@ static bool source_view_index_set(SourceContext *ctx,AstNode *node,SourceValue *
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"indexed view assignment requires an admitted MutSlice");
     if(!source_plan_expression(ctx,node->as.index_set.index,(SourceExpectedType){true,XR_XIR_I64,false,false},args+1)||
         !source_plan_expression(ctx,node->as.index_set.value,(SourceExpectedType){true,element,false,false},args+2))return false;
-    XrHirPlaceAction action;
-    if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_INDEX_WRITE,
+    XrXirTypedPlaceAction action;
+    if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_INDEX_WRITE,
         .type=args[0].type,.base=args[0].id,.key=args[1].type,.selector=args[1].id,
         .value=args[2].type,.value_id=args[2].id},&action))return false;
     uint32_t before=ctx->bodies[ctx->function].count;
@@ -91,8 +91,8 @@ static bool source_fixed_index_set(SourceContext *ctx, AstNode *node, AstNode *r
         if (!source_query_expression(ctx,receiver,member.type)) return false;
     } else {
         binding = *symbol;
-        XrHirBindingAction preparation;
-        if (!source_hir_binding_use(ctx,node,&binding,XR_HIR_BINDING_ASSIGN,(SourceValue){0},&preparation) ||
+        XrXirTypedBindingAction preparation;
+        if (!source_hir_binding_use(ctx,node,&binding,XR_XIR_TYPED_BINDING_ASSIGN,(SourceValue){0},&preparation) ||
             !source_hir_binding_emitted(ctx,&preparation,NULL,ctx->bodies[ctx->function].count) ||
             !source_query_reference(ctx,receiver,&binding,&binding,XR_XIR_SOURCE_READ_WRITE)) return false;
     }
@@ -116,7 +116,7 @@ static bool source_index_set(SourceContext *ctx, AstNode *node, SourceValue *val
     SourceExpectedType receiver={0};
     AstNode *target=node->as.index_set.array;
     if (!source_ground_type(ctx,target,0,&receiver)) return false;
-    if (receiver.present && xr_hir_tuple_kind(&ctx->types, receiver.type) == XR_HIR_TUPLE_ORDERED)
+    if (receiver.present && xr_xir_typed_tuple_kind(&ctx->types, receiver.type) == XR_XIR_TYPED_TUPLE_ORDERED)
         return source_fail(ctx, target, XR_XIR_BAD_TYPE, "E0373: Tuple fields are immutable");
     if (receiver.present && xr_xir_type_is_fixed_array(&ctx->types,receiver.type))
         return source_fixed_index_set(ctx,node,target,receiver.type,value);
@@ -131,13 +131,13 @@ static bool source_index_set(SourceContext *ctx, AstNode *node, SourceValue *val
         *value=args[2];return true;
     }
     if (!source_array_receiver(ctx, node->as.index_set.array, NULL, true, args)) return false;
-    XrHirPlaceAction shape,action;
-    if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_SHAPE,.parent=args[0].place,
+    XrXirTypedPlaceAction shape,action;
+    if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_SHAPE,.parent=args[0].place,
         .type=args[0].type,.failure="indexed writable receiver is not an Array or Map"},&shape)||
         !source_hir_place_emitted(ctx,&shape,NULL,ctx->bodies[ctx->function].count)||
         !source_plan_expression(ctx,node->as.index_set.index,(SourceExpectedType){true,shape.key,false,false},args+1)||
         !source_plan_expression(ctx,node->as.index_set.value,(SourceExpectedType){true,shape.type,false,false},args+2)||
-        !source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_INDEX_WRITE,.parent=args[0].place,
+        !source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_INDEX_WRITE,.parent=args[0].place,
             .key=args[1].type,.selector=args[1].id,.value=args[2].type,.value_id=args[2].id,
             .failure="indexed assignment requires exact key and element types"},&action))return false;
     if(action.operation==XR_XIR_ARRAY_SET)return source_array_set_values(ctx,node,args,&action,value);

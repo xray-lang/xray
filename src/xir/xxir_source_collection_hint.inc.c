@@ -41,10 +41,10 @@ static bool source_collection_snippets(SourceContext *ctx,AstNode *node,AstNode 
     }
     return true;
 }
-static bool source_collection_hint_prepare(SourceContext *ctx,AstNode *node,const XrHirCollectionInput *input,
-    XrHirCollectionError error,SourceCollectionHint *out) {
-    *out=(SourceCollectionHint){0};bool map=input->kind==XR_HIR_COLLECTION_MAP;
-    if(map && error.kind==XR_HIR_COLLECTION_KEY_TYPE)return true;
+static bool source_collection_hint_prepare(SourceContext *ctx,AstNode *node,const XrXirTypedCollectionInput *input,
+    XrXirTypedCollectionError error,SourceCollectionHint *out) {
+    *out=(SourceCollectionHint){0};bool map=input->kind==XR_XIR_TYPED_COLLECTION_MAP;
+    if(map && error.kind==XR_XIR_TYPED_COLLECTION_KEY_TYPE)return true;
     if(!map)for(uint32_t n=0;n<input->count;++n) {
         if(!source_request_poll(ctx,node))return false;
         if(input->entries[n].spread)return true;
@@ -60,11 +60,11 @@ static bool source_collection_hint_prepare(SourceContext *ctx,AstNode *node,cons
         if(!valid)return true;
     }
     if(map) {
-        XrHirCollectionEntry *keys=source_alloc(ctx,input->count,sizeof(*keys));if(!keys)return false;
+        XrXirTypedCollectionEntry *keys=source_alloc(ctx,input->count,sizeof(*keys));if(!keys)return false;
         for(uint32_t n=0;n<input->count;++n){keys[n]=input->entries[n];keys[n].value=XR_XIR_I64;}
-        XrHirCollectionInput unique={.kind=XR_HIR_COLLECTION_MAP,.entries=keys,.count=input->count};
-        XrHirCollection checked;XrHirCollectionError error_key;
-        XrXirStatus status=xr_hir_collection_check(&ctx->compile,&ctx->types,&unique,ctx->request,&checked,&error_key);
+        XrXirTypedCollectionInput unique={.kind=XR_XIR_TYPED_COLLECTION_MAP,.entries=keys,.count=input->count};
+        XrXirTypedCollection checked;XrXirTypedCollectionError error_key;
+        XrXirStatus status=xr_xir_typed_collection_check(&ctx->compile,&ctx->types,&unique,ctx->request,&checked,&error_key);
         if(status==XR_XIR_BAD_TYPE)return true;
         if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"field spelling uniqueness could not be checked");
     }
@@ -83,7 +83,7 @@ static bool source_collection_hint_prepare(SourceContext *ctx,AstNode *node,cons
     *out=(SourceCollectionHint){map,!map,name,values};return true;
 }
 static bool source_collection_hint_text(SourceContext *ctx,XrValueFormatSink sink,AstNode *node,
-    const XrHirCollectionInput *input,SourceCollectionHint hint) {
+    const XrXirTypedCollectionInput *input,SourceCollectionHint hint) {
     if(hint.tuple) {
         if(!xr_value_format_text(sink,"for a fixed number of elements, use a tuple: ("))return false;
         for(uint32_t n=0;n<input->count;++n)

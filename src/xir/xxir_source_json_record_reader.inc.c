@@ -138,11 +138,11 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
             return source_fail(ctx, site, XR_XIR_UNSUPPORTED,
                 "generic JSON.parseWithRest cannot yet validate nested class constructors");
         if (element) {
-            XrHirNominalShape shape = {0};
-            XrHirNominalInfo info = {0};
+            XrXirTypedNominalShape shape = {0};
+            XrXirTypedNominalInfo info = {0};
             if (!source_hir_nominal_shape(ctx, site, schema, &shape, &info)) return false;
             for (uint32_t f = 0; f < info.count; ++f) {
-                XrHirNominalField field;
+                XrXirTypedNominalField field;
                 if (!source_request_poll(ctx, site) ||
                     !source_hir_nominal_field(ctx, site, shape, f, &field)) return false;
                 if (!xr_xir_json_implicit_scalar(field.type) &&
@@ -199,10 +199,10 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
 static bool source_json_parse_closed_record(SourceContext *ctx, AstNode *site,
     const SourceDirectArguments *call, SourceValue *value) {
     uint32_t reader;
-    XrHirBodySignature signature = {0};
+    XrXirTypedBodySignature signature = {0};
     if (!source_json_record_reader_for(ctx, site, call->result, XR_XIR_INVOKE_JSON_PARSE, &reader) ||
         !source_json_record_call(ctx, site, reader, call->values, call->count, value, &signature)) return false;
-    XrXirStatus status = xr_hir_body_json_record_arguments(ctx->typed_body, call->signature,
+    XrXirStatus status = xr_xir_typed_body_json_record_arguments(ctx->typed_body, call->signature,
         signature, call->result, ctx->request);
     return status == XR_XIR_OK || source_fail(ctx, site, status, "JSON record reader lost its bound arguments");
 }

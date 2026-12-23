@@ -57,8 +57,8 @@ static bool source_closed_nominal_fields(SourceContext *ctx,AstNode *node,XrXirT
     const XrXirTypeNode *found=xr_xir_type_node(&ctx->types,type);
     if (!found || found->kind!=XR_XIR_TYPE_NOMINAL || found->parameter_span || found->nominal.declaration>=ctx->nominals.count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"comptime nominal type is not closed");
-    XrXirNominalType nominal=found->nominal;XrHirNominalView shape={0};
-    XrXirStatus status=xr_hir_nominal_view(&ctx->types,type,ctx->request,&shape,NULL);
+    XrXirNominalType nominal=found->nominal;XrXirTypedNominalView shape={0};
+    XrXirStatus status=xr_xir_typed_nominal_view(&ctx->types,type,ctx->request,&shape,NULL);
     if(!source_hir_nominal_status(ctx,node,status,"comptime nominal arguments changed"))return false;
     if (nominal.field_count==shape.field_count) return true;
     if (nominal.field_count || nominal.fields)
@@ -66,11 +66,11 @@ static bool source_closed_nominal_fields(SourceContext *ctx,AstNode *node,XrXirT
     uint32_t count=shape.field_count;
     XrXirType *fields=source_alloc(ctx,count,sizeof(*fields));
     if (count && !fields) return false;
-    XrHirNominalPool pool=source_hir_nominal_pool(ctx);
+    XrXirTypedNominalPool pool=source_hir_nominal_pool(ctx);
     /* Only current declaration types and actual closed arguments derive the
      * cache. A value arena supplies neither Source fields nor access rights. */
     for (uint32_t f=0;f<count;++f) {
-        status=xr_hir_nominal_field_type(&pool,type,f,&fields[f],NULL);
+        status=xr_xir_typed_nominal_field_type(&pool,type,f,&fields[f],NULL);
         if(!source_hir_nominal_status(ctx,node,status,"comptime nominal field receiving failed"))return false;
         if (xr_xir_type_span(&ctx->types,fields[f]))
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"comptime nominal field remains open");
@@ -83,10 +83,10 @@ static bool source_comptime_nominal_shape(SourceContext *ctx,AstNode *node,const
     XrXirType target,SourceComptimeNominalShape *output) {
     if (!source_closed_nominal_fields(ctx,node,target) || !source_comptime_nominal_admit(ctx,node,target)) return false;
     const XrXirTypeArena *arena=xr_xir_value_arena(value);const XrXirTypes *source=xr_xir_compile_type_arena_types(arena);
-    XrHirNominalView received={0},expected={0};
-    XrXirStatus status=xr_hir_nominal_view(source,(XrXirType)value->type,ctx->request,&received,NULL);
+    XrXirTypedNominalView received={0},expected={0};
+    XrXirStatus status=xr_xir_typed_nominal_view(source,(XrXirType)value->type,ctx->request,&received,NULL);
     if(!source_hir_nominal_status(ctx,node,status,"comptime nominal source shape receiving failed"))return false;
-    status=xr_hir_nominal_view(&ctx->types,target,ctx->request,&expected,NULL);
+    status=xr_xir_typed_nominal_view(&ctx->types,target,ctx->request,&expected,NULL);
     if(!source_hir_nominal_status(ctx,node,status,"comptime nominal target shape receiving failed"))return false;
     const XrXirTypeNode *from=xr_xir_type_node(source,(XrXirType)value->type),*to=xr_xir_type_node(&ctx->types,target);
     if (!from || !to || from->kind!=XR_XIR_TYPE_NOMINAL || to->kind!=XR_XIR_TYPE_NOMINAL ||
@@ -103,7 +103,7 @@ static bool source_comptime_nominal_shape(SourceContext *ctx,AstNode *node,const
         if (xr_xir_enum_variant(value,&output->variant)!=XR_XIR_VALUE_OK || xr_xir_enum_borrow(value,&borrowed)!=XR_XIR_VALUE_OK)
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"comptime enum is invalid");
         if(output->variant>=expected.variant_count)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"comptime enum variant changed");
-        XrXirNominalVariant variant={0};status=xr_hir_nominal_variant(&ctx->types,target,output->variant,ctx->request,&variant,NULL);
+        XrXirNominalVariant variant={0};status=xr_xir_typed_nominal_variant(&ctx->types,target,output->variant,ctx->request,&variant,NULL);
         if(!source_hir_nominal_status(ctx,node,status,"comptime enum variant receiving failed"))return false;
         if (variant.field_count!=borrowed.field_count)
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"comptime enum variant changed");

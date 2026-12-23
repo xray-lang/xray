@@ -81,10 +81,10 @@ static bool source_value_place_mode(SourceContext *ctx, AstNode *node, SourceVal
     SourceNarrowing fact=source_symbol_fact(ctx,root);
     XrXirType root_type=source_refined_type(ctx,root,fact);
     bool narrowed = root && root_type != root->type;
-    XrHirBodyBinding binding={0};
+    XrXirTypedBodyBinding binding={0};
     if(root&&!source_hir_binding_receive(ctx,root,&binding))return false;
-    XrHirPlaceAction root_action;
-    if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_ROOT,
+    XrXirTypedPlaceAction root_action;
+    if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_ROOT,
         .root=binding,.type=root_type,.reference=reference},&root_action))return false;
     bool object_root=root_action.object_root;
     SourceName saved = *root;
@@ -117,21 +117,21 @@ static bool source_value_place_mode(SourceContext *ctx, AstNode *node, SourceVal
     while (count) {
         AstNode *step = steps[--count];
         if (step->type == AST_MEMBER_ACCESS) {
-            XrHirPlaceAction receiver_action;
-            if(!source_hir_place_check(ctx,step,(XrHirPlaceInput){.kind=XR_HIR_PLACE_FIELD_BASE,.parent=place->place},&receiver_action)||
+            XrXirTypedPlaceAction receiver_action;
+            if(!source_hir_place_check(ctx,step,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_FIELD_BASE,.parent=place->place},&receiver_action)||
                 !source_hir_place_emitted(ctx,&receiver_action,NULL,ctx->bodies[ctx->function].count))return false;
             uint32_t field; XrXirType type;
             if(!source_struct_field(ctx,step,receiver_action.type,step->as.member_access.name,3,&field,&type))return false;
-            XrHirPlaceAction action;
-            if(!source_hir_place_check(ctx,step,(XrHirPlaceInput){.kind=XR_HIR_PLACE_FIELD,
+            XrXirTypedPlaceAction action;
+            if(!source_hir_place_check(ctx,step,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_FIELD,
                 .parent=place->place,.type=type,.field=field,.access=3},&action))return false;
             uint32_t before=ctx->bodies[ctx->function].count;
             if(!source_recipe_record(ctx,(XrXirInstruction){action.operation,action.type,{place->id},{0},action.immediate,{0}},place)||
                 !source_hir_place_emitted(ctx,&action,place,before))return false;
             place->place=action.place;
         } else {
-            XrHirPlaceAction shape;
-            if(!source_hir_place_check(ctx,step,(XrHirPlaceInput){.kind=XR_HIR_PLACE_SHAPE,.parent=place->place},&shape)||
+            XrXirTypedPlaceAction shape;
+            if(!source_hir_place_check(ctx,step,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_SHAPE,.parent=place->place},&shape)||
                 !source_hir_place_emitted(ctx,&shape,NULL,ctx->bodies[ctx->function].count))return false;
             XrXirType key=shape.key;SourceValue index;
             if (plan) {
@@ -145,8 +145,8 @@ static bool source_value_place_mode(SourceContext *ctx, AstNode *node, SourceVal
                 if (!source_plan_complete(ctx,index_plan,&index)) return false;
             } else if (!source_plan_expression(ctx,step->as.index_get.index,
                 (SourceExpectedType){true,key,false,false},&index)) return false;
-            XrHirPlaceAction action;
-            if(!source_hir_place_check(ctx,step,(XrHirPlaceInput){.kind=XR_HIR_PLACE_INDEX,.parent=place->place,
+            XrXirTypedPlaceAction action;
+            if(!source_hir_place_check(ctx,step,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_INDEX,.parent=place->place,
                 .key=index.type,.selector=index.id},&action))return false;
             uint32_t before=ctx->bodies[ctx->function].count;
             if(!source_recipe_record(ctx,(XrXirInstruction){action.operation,action.type,{place->id,index.id},{0},0,{0}},place)||
@@ -175,11 +175,11 @@ static bool source_reference_place_planned(SourceContext *ctx, AstNode *node,
     }
     SourceValue place={0}; XrXirType physical;
     if (!source_value_place_mode(ctx,node,&place,true,plan)) return false;
-    XrHirPlaceAction leaf;
-    if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_REF_LEAF,.parent=place.place},&leaf)||
+    XrXirTypedPlaceAction leaf;
+    if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_REF_LEAF,.parent=place.place},&leaf)||
         !source_hir_place_emitted(ctx,&leaf,NULL,ctx->bodies[ctx->function].count)||!source_cell_type(ctx,leaf.type,&physical))return false;
-    XrHirPlaceAction action;
-    if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_REFERENCE,
+    XrXirTypedPlaceAction action;
+    if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_REFERENCE,
         .parent=place.place,.type=physical},&action))return false;
     uint32_t before=ctx->bodies[ctx->function].count;
     return source_recipe_record(ctx,(XrXirInstruction){action.operation,action.type,{place.id,0},{0},0,{0}},cell)&&
@@ -210,8 +210,8 @@ static bool source_reference_effects(SourceContext *ctx, AstNode *node, SourceRe
         if (step->type!=AST_INDEX_GET) continue;
         XrXirType container = XR_XIR_UNIT;
         if (!source_path_type(ctx,step->as.index_get.array,&container)) return false;
-        XrHirPlaceAction hint;
-        if(!source_hir_place_check(ctx,step,(XrHirPlaceInput){.kind=XR_HIR_PLACE_HINT_SHAPE,.type=container,
+        XrXirTypedPlaceAction hint;
+        if(!source_hir_place_check(ctx,step,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_HINT_SHAPE,.type=container,
             .failure="indexed ref requires an Array or Map"},&hint))return false;
         XrXirType key=hint.key;
         SourceExpressionPlan *index=source_plan_collect(ctx,step->as.index_get.index,

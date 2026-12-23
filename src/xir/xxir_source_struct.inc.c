@@ -389,12 +389,12 @@ static bool source_struct_default_functions(SourceContext *ctx, uint32_t *next) 
                 bool visible = nominal->exported && !(nominal->fields[f].flags & (XR_XIR_FIELD_PRIVATE | XR_XIR_FIELD_PROTECTED));
                 ctx->identities[index] = (XrXirFunctionIdentity) {.module = m, .exported = visible,
                     .nominal_owner = symbol->index + 1, .method_kind = XR_XIR_MEMBER_HELPER};
-                XrHirNominalFunction origin={0};XrHirNominalFunctionSource producer={index,ctx->bodies[index].declaration};
-                XrXirStatus status=xr_hir_body_nominal_function_source(ctx->typed_body,&producer,ctx->request,&origin);
+                XrXirTypedNominalFunction origin={0};XrXirTypedNominalFunctionSource producer={index,ctx->bodies[index].declaration};
+                XrXirStatus status=xr_xir_typed_body_nominal_function_source(ctx->typed_body,&producer,ctx->request,&origin);
                 if(!source_hir_nominal_status(ctx,node,status,"field helper source declaration changed"))return false;
-                XrHirNominalFunctionInput input={.declaration=symbol->index,.function=index,.field=f,
-                    .kind=XR_HIR_NOMINAL_FIELD_DEFAULT,.source=origin};
-                if(!source_hir_nominal_status(ctx,node,xr_hir_body_nominal_bind(ctx->typed_body,&input,ctx->request),"field helper binding changed"))return false;
+                XrXirTypedNominalFunctionInput input={.declaration=symbol->index,.function=index,.field=f,
+                    .kind=XR_XIR_TYPED_NOMINAL_FIELD_DEFAULT,.source=origin};
+                if(!source_hir_nominal_status(ctx,node,xr_xir_typed_body_nominal_bind(ctx->typed_body,&input,ctx->request),"field helper binding changed"))return false;
             }
         }
     }
@@ -402,25 +402,25 @@ static bool source_struct_default_functions(SourceContext *ctx, uint32_t *next) 
 }
 static bool source_struct_field(SourceContext *ctx,AstNode *node,XrXirType type,
     const char *name,unsigned write,uint32_t *index,XrXirType *field_type) {
-    XrHirPlaceAction base;
-    if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_SELECT,.value=type,.type=type,.field=UINT32_MAX},&base)||
+    XrXirTypedPlaceAction base;
+    if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_SELECT,.value=type,.type=type,.field=UINT32_MAX},&base)||
         !source_hir_place_emitted(ctx,&base,NULL,ctx->bodies[ctx->function].count))return false;
-    XrHirNominalShape shape={0};XrHirNominalInfo info={0};
+    XrXirTypedNominalShape shape={0};XrXirTypedNominalInfo info={0};
     if(!source_hir_nominal_shape(ctx,node,base.type,&shape,&info))return false;
     size_t length=source_text_size(ctx,name);if(length>UINT32_MAX)return source_fail(ctx,node,XR_XIR_BUDGET,"field name size exhausted");
     uint32_t field=0;const char *reason=NULL;
-    XrXirStatus status=xr_hir_body_nominal_find(ctx->typed_body,shape,(XrXirLiteral){name,(uint32_t)length},ctx->request,&field,&reason);
+    XrXirStatus status=xr_xir_typed_body_nominal_find(ctx->typed_body,shape,(XrXirLiteral){name,(uint32_t)length},ctx->request,&field,&reason);
     /* Values reach a context key only through provide; say so instead of "unknown field". */
     if(status==XR_XIR_BAD_TYPE && source_text_same(ctx,node,name,"set") && source_context_key_type(ctx,type))
         return source_fail(ctx,node,status,"ContextKey has no set; bind a value with provide (key: value) { }");
     if(!source_hir_nominal_status(ctx,node,status,reason))return false;
-    XrHirPlaceAction selected;
-    if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_SELECT,.value=type,
+    XrXirTypedPlaceAction selected;
+    if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_SELECT,.value=type,
         .type=info.fields[field].declared,.field=field,.access=write},&selected)||
         !source_hir_place_emitted(ctx,&selected,NULL,ctx->bodies[ctx->function].count))return false;
-    XrHirNominalField received={0};if(!source_hir_nominal_field(ctx,node,shape,field,&received))return false;
-    XrHirPlaceAction resolved;
-    if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_RESOLVED_FIELD,.value=type,
+    XrXirTypedNominalField received={0};if(!source_hir_nominal_field(ctx,node,shape,field,&received))return false;
+    XrXirTypedPlaceAction resolved;
+    if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_RESOLVED_FIELD,.value=type,
         .type=received.type,.field=field,.access=write},&resolved)||
         !source_hir_place_emitted(ctx,&resolved,NULL,ctx->bodies[ctx->function].count))return false;
     *index=resolved.field;*field_type=resolved.type;
@@ -442,36 +442,36 @@ static bool source_struct_construct(SourceContext *ctx,AstNode *node,AstNode *pa
     }
     if(!symbol||symbol->kind!=SOURCE_NOMINAL||symbol->index>=ctx->nominals.count||type_arg_count<0||field_count<0)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"struct literal requires an admitted nominal declaration");
-    XrHirNominalShape shape={0};XrHirNominalInfo info={0};XrHirBodyScope scope={0};
+    XrXirTypedNominalShape shape={0};XrXirTypedNominalInfo info={0};XrXirTypedBodyScope scope={0};
     if(!source_hir_nominal_shape(ctx,node,symbol->type,&shape,&info)||!source_hir_current_scope(ctx,&scope))return false;
     uint32_t explicit_count=0;
     if(field_count && (!names || !values))return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"struct literal components are missing");
     for(int f=0;f<field_count;++f)explicit_count+=names[f]!=NULL;
-    XrHirNominalPlan plan={0};const char *reason=NULL;
-    XrHirNominalPlanInput input={.shape=shape,.scope=scope,.origin=source_hir_origin(ctx,node,symbol->declaration),
-        .count=explicit_count,.kind=XR_HIR_NOMINAL_STRUCT_LITERAL,.application_pending=true};
-    XrXirStatus status=xr_hir_body_nominal_begin(ctx->typed_body,&input,ctx->request,&plan,&reason);
+    XrXirTypedNominalPlan plan={0};const char *reason=NULL;
+    XrXirTypedNominalPlanInput input={.shape=shape,.scope=scope,.origin=source_hir_origin(ctx,node,symbol->declaration),
+        .count=explicit_count,.kind=XR_XIR_TYPED_NOMINAL_STRUCT_LITERAL,.application_pending=true};
+    XrXirStatus status=xr_xir_typed_body_nominal_begin(ctx->typed_body,&input,ctx->request,&plan,&reason);
     if(!source_hir_nominal_status(ctx,node,status,reason))return false;
     XrXirType instance_type;
     if(!source_nominal_apply(ctx,symbol,type_args,(uint32_t)type_arg_count,&instance_type)||
         !source_hir_nominal_shape(ctx,node,instance_type,&shape,&info))return false;
-    status=xr_hir_body_nominal_apply(ctx->typed_body,plan,shape,ctx->request,&reason);
+    status=xr_xir_typed_body_nominal_apply(ctx->typed_body,plan,shape,ctx->request,&reason);
     if(!source_hir_nominal_status(ctx,node,status,reason))return false;
-    XrHirNominalPool pool=source_hir_nominal_pool(ctx);
+    XrXirTypedNominalPool pool=source_hir_nominal_pool(ctx);
     if(!source_struct_components(ctx,node,symbol,shape,plan,names,values,(uint32_t)field_count))return false;
     for(uint32_t f=0;f<info.count;++f) {
-        bool missing=false;status=xr_hir_body_nominal_missing(ctx->typed_body,plan,f,ctx->request,&missing,&reason);
+        bool missing=false;status=xr_xir_typed_body_nominal_missing(ctx->typed_body,plan,f,ctx->request,&missing,&reason);
         if (!source_hir_nominal_status(ctx, node, status, reason))
             return false;
         if (!missing)
             continue;
-        SourceValue field;XrHirBodyUse producer={0};
+        SourceValue field;XrXirTypedBodyUse producer={0};
         if(!source_hir_nominal_helper(ctx,node,instance_type,f,&field,&producer))return false;
-        status=xr_hir_body_nominal_supply(ctx->typed_body,plan,&pool,f,(XrHirNominalValue){.type=field.type,.value=field.id,.producer=producer},&reason);
+        status=xr_xir_typed_body_nominal_supply(ctx->typed_body,plan,&pool,f,(XrXirTypedNominalValue){.type=field.type,.value=field.id,.producer=producer},&reason);
         if(!source_hir_nominal_status(ctx,node,status,reason)||!source_query_target_selected_reference(ctx,source_query_range(ctx,node,NULL),
             (XrXirSourceRange){ctx->module,0,0,0,0},ctx->nominal_members[symbol->index][f],XR_XIR_SOURCE_READ))return false;
     }
-    XrHirNominalAction action;status=xr_hir_body_nominal_complete(ctx->typed_body,plan,&pool,&action,&reason);
+    XrXirTypedNominalAction action;status=xr_xir_typed_body_nominal_complete(ctx->typed_body,plan,&pool,&action,&reason);
     return source_hir_nominal_status(ctx,node,status,reason)&&source_query_reference(ctx,path,binding,symbol,XR_XIR_SOURCE_TYPE_USE)&&
         source_hir_nominal_emit(ctx,node,&action,value);
 }
@@ -499,7 +499,7 @@ static bool source_class_carriers(SourceContext *ctx) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         XrXirType id=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+t);
         if (!xr_xir_type_is_class(&ctx->types,id)) continue;
-        XrHirNominalShape shape={0};XrHirNominalInfo info={0};
+        XrXirTypedNominalShape shape={0};XrXirTypedNominalInfo info={0};
         if(!source_hir_nominal_shape(ctx,NULL,id,&shape,&info))return false;
         SourceName *symbol=ctx->nominal_sources[info.declaration];
         /* Worker-visible slots need the declaration's actual field types
@@ -508,7 +508,7 @@ static bool source_class_carriers(SourceContext *ctx) {
             !ctx->nominals.declarations[info.declaration].native.native_id &&
             !xr_xir_type_span(&ctx->types,id) && !source_closed_nominal_fields(ctx,symbol->node,id)) return false;
         for (uint32_t f=0;f<info.count;++f) {
-            XrHirNominalField received={0};if(!source_hir_nominal_field(ctx,symbol->node,shape,f,&received))return false;
+            XrXirTypedNominalField received={0};if(!source_hir_nominal_field(ctx,symbol->node,shape,f,&received))return false;
             XrXirType field=received.type;
             if (!xr_xir_type_span(&ctx->types,field)) {
                 XrXirStatus status=xr_xir_compile_class_field_verify(&ctx->compile, &ctx->types, field);

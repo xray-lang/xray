@@ -41,13 +41,13 @@ static bool source_collection_context_literal(AstNode *item) {
     return item && (item->type==AST_ARRAY_LITERAL || item->type==AST_MAP_LITERAL);
 }
 static bool source_collection_union_hint(SourceContext *ctx,AstNode *node,
-    const XrHirCollectionInput *input,SourceCollectionUnionHint *out) {
+    const XrXirTypedCollectionInput *input,SourceCollectionUnionHint *out) {
     *out=(SourceCollectionUnionHint){0};
     bool constructor_visible=false;
-    if(!source_collection_union_constructor_visible(ctx,node,input->kind==XR_HIR_COLLECTION_MAP,&constructor_visible))return false;
+    if(!source_collection_union_constructor_visible(ctx,node,input->kind==XR_XIR_TYPED_COLLECTION_MAP,&constructor_visible))return false;
     if(!constructor_visible)return true;
     XrXirType *values=source_alloc(ctx,input->count,sizeof(*values));if(!values)return false;
-    bool map=input->kind==XR_HIR_COLLECTION_MAP;XrXirType key=XR_XIR_UNIT;
+    bool map=input->kind==XR_XIR_TYPED_COLLECTION_MAP;XrXirType key=XR_XIR_UNIT;
     if(node->type!=(map?AST_MAP_LITERAL:AST_ARRAY_LITERAL))return true;
     AstNode **items=map?node->as.map_literal.values:node->as.array_literal.elements;
     uint32_t written=(uint32_t)(map?node->as.map_literal.count:node->as.array_literal.count);
@@ -55,8 +55,8 @@ static bool source_collection_union_hint(SourceContext *ctx,AstNode *node,
         if(!input->entries[n].spread && source_collection_context_literal(items[n]))return true;
     for(uint32_t n=0;n<input->count;++n) {
         if(!source_request_poll(ctx,node))return false;
-        XrHirCollection entry={0};XrHirCollectionError error={0};
-        XrXirStatus projected=xr_hir_collection_entry_types(&ctx->types,input->kind,&input->entries[n],&entry,&error);
+        XrXirTypedCollection entry={0};XrXirTypedCollectionError error={0};
+        XrXirStatus projected=xr_xir_typed_collection_entry_types(&ctx->types,input->kind,&input->entries[n],&entry,&error);
         if(projected==XR_XIR_BAD_TYPE)return true;
         if(projected!=XR_XIR_OK)return source_fail(ctx,node,projected,"collection repair lost its typed entry");
         if(map && n && entry.key!=key)return true;

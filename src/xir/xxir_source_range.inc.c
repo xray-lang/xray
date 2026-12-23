@@ -72,7 +72,7 @@ static bool source_range_value(SourceContext *ctx,AstNode *node,SourceValue *val
         .function_parameters=ctx->functions[constructor].parameters,.declaration={.function=constructor}};
     if(!source_hir_call_prepare(ctx,node,&call,3))return false;
     for(uint32_t p=0;p<3;++p) {
-        XrHirCallUseInput input={.kind=XR_HIR_CALL_ACCESS,.formal=p,.argument=p,.access=XR_CALL_ARG_PLAIN};
+        XrXirTypedCallUseInput input={.kind=XR_XIR_TYPED_CALL_ACCESS,.formal=p,.argument=p,.access=XR_CALL_ARG_PLAIN};
         if(!source_hir_call_use(ctx,node,&call,input,NULL,NULL))return false;
     }
     return source_constructor_emit(ctx,node,&(SourceConstructorEmission){type,constructor,3,arguments,call.signature},value);

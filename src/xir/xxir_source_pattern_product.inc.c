@@ -15,10 +15,10 @@ typedef struct SourcePatternProduct {
     SourceProductField *fields;
     uint32_t count;
     XrXirOp operation;
-    XrHirNominalShape shape;
+    XrXirTypedNominalShape shape;
 } SourcePatternProduct;
 static XrXirOp source_pattern_product_kind(SourceContext *ctx,XrXirType type) {
-    if (xr_hir_tuple_kind(&ctx->types,type)!=XR_HIR_TUPLE_OTHER) return XR_XIR_TUPLE_FIELD;
+    if (xr_xir_typed_tuple_kind(&ctx->types,type)!=XR_XIR_TYPED_TUPLE_OTHER) return XR_XIR_TUPLE_FIELD;
     if (xr_xir_type_is_struct(&ctx->types,type)) return XR_XIR_STRUCT_GET;
     if (xr_xir_type_is_class(&ctx->types,type)) return XR_XIR_CLASS_GET;
     return XR_XIR_OP_COUNT;
@@ -30,13 +30,13 @@ static bool source_pattern_product_description(SourceContext *ctx,XrXirType type
     if (product->operation==XR_XIR_OP_COUNT)
         return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"product pattern requires statically known fields");
     bool nominal=product->operation==XR_XIR_STRUCT_GET || product->operation==XR_XIR_CLASS_GET;
-    XrHirNominalInfo info={0};
-    XrHirTupleView tuple={0};
+    XrXirTypedNominalInfo info={0};
+    XrXirTypedTupleView tuple={0};
     if (nominal) {
         if(!source_hir_nominal_shape(ctx,NULL,type,&product->shape,&info))return false;
         product->count=info.count;
     } else {
-        XrXirStatus status=xr_hir_tuple_view(&ctx->types,type,ctx->request,&tuple,NULL);
+        XrXirStatus status=xr_xir_typed_tuple_view(&ctx->types,type,ctx->request,&tuple,NULL);
         if(status!=XR_XIR_OK)return source_fail(ctx,NULL,status,"product pattern requires statically known fields");
         product->count=tuple.count;
     }
@@ -46,7 +46,7 @@ static bool source_pattern_product_description(SourceContext *ctx,XrXirType type
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         SourceProductField *field=&product->fields[f];field->selection=f;
         if (nominal) {
-            XrHirNominalField received={0};if(!source_hir_nominal_field(ctx,NULL,product->shape,f,&received))return false;
+            XrXirTypedNominalField received={0};if(!source_hir_nominal_field(ctx,NULL,product->shape,f,&received))return false;
             field->name=received.name;field->type=received.type;
         } else {
             field->type=tuple.fields[f].type;
@@ -62,7 +62,7 @@ static bool source_pattern_product(SourceContext *ctx,AstNode *node,XrXirType ty
     AstNode **patterns=node->as.pattern_tuple.patterns;
     if (count<0 || (count && !patterns))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"tuple pattern children are missing");
-    XrXirStatus status=xr_hir_tuple_arity(&ctx->types,type,(uint32_t)count,ctx->request,NULL);
+    XrXirStatus status=xr_xir_typed_tuple_arity(&ctx->types,type,(uint32_t)count,ctx->request,NULL);
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"Tuple pattern requires its exact ordered arity");
     if (!source_pattern_product_description(ctx,type,&out->product)) return false;
     SourcePatternProduct *product=out->product;out->count=product->count;

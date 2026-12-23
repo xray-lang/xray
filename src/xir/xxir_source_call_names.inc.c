@@ -10,13 +10,13 @@
  *   Signature identities select declarations. Call-site labels never select or
  *   manufacture the parameter namespace passed to the HIR owner.
  */
-static XrXirStatus source_hir_call_names(void *data, const XrHirSignatureInput *signature,
-                                      XrHirCallDeclarationNames *output) {
+static XrXirStatus source_hir_call_names(void *data, const XrXirTypedSignatureInput *signature,
+                                      XrXirTypedCallDeclarationNames *output) {
     SourceContext *ctx = data;
     if (ctx->diagnostic.status != XR_XIR_OK) return ctx->diagnostic.status;
     AstNode *node = NULL;
     XrXirLiteral *cached = NULL;
-    bool requirement = signature->family == XR_HIR_CALL_REQUIREMENT;
+    bool requirement = signature->family == XR_XIR_TYPED_CALL_REQUIREMENT;
     if (requirement) {
         uint32_t owner = signature->interface_declaration, member = signature->interface_member;
         if (owner >= ctx->interfaces.count || !ctx->interface_sources || !ctx->interface_sources[owner])
@@ -27,24 +27,24 @@ static XrXirStatus source_hir_call_names(void *data, const XrHirSignatureInput *
         if (entries && entries[member].present) {
             const SourceImportedParameterNames *entry=&entries[member];
             if (signature->parameter_offset || entry->row.count!=signature->count) return XR_XIR_BAD_STRUCTURE;
-            *output=(XrHirCallDeclarationNames){entry->row.names,entry->row.count};return XR_XIR_OK;
+            *output=(XrXirTypedCallDeclarationNames){entry->row.names,entry->row.count};return XR_XIR_OK;
         }
         node = ctx->interface_sources[owner]->node;
         if (!node || node->type != AST_INTERFACE_DECL || member >= (uint32_t)node->as.interface_decl.method_count)
             return XR_XIR_BAD_STRUCTURE;
         node = node->as.interface_decl.methods[member];
-    } else if (signature->family == XR_HIR_CALL_FUNCTION || signature->family == XR_HIR_CALL_CONSTRUCTOR) {
+    } else if (signature->family == XR_XIR_TYPED_CALL_FUNCTION || signature->family == XR_XIR_TYPED_CALL_CONSTRUCTOR) {
         if (signature->function >= ctx->function_count) return XR_XIR_BAD_STRUCTURE;
         SourceFunction declaration = ctx->bodies[signature->function];
         node = declaration.node;
         cached = declaration.call_parameter_names;
         if (declaration.call_parameter_namespace) {
-            *output=(XrHirCallDeclarationNames){cached,signature->count};return XR_XIR_OK;
+            *output=(XrXirTypedCallDeclarationNames){cached,signature->count};return XR_XIR_OK;
         }
         if (declaration.checked_library) return XR_XIR_BAD_TYPE;
     } else return XR_XIR_BAD_TYPE;
     if (cached) {
-        *output = (XrHirCallDeclarationNames){cached, signature->count};
+        *output = (XrXirTypedCallDeclarationNames){cached, signature->count};
         return XR_XIR_OK;
     }
     XrParamNode **parameters = NULL;
@@ -84,6 +84,6 @@ static XrXirStatus source_hir_call_names(void *data, const XrHirSignatureInput *
         ctx->bodies[signature->function].call_parameter_names = names;
         ctx->bodies[signature->function].call_parameter_namespace = true;
     }
-    *output = (XrHirCallDeclarationNames){names, signature->count};
+    *output = (XrXirTypedCallDeclarationNames){names, signature->count};
     return XR_XIR_OK;
 }

@@ -285,7 +285,7 @@ class AutoRoutingTest(unittest.TestCase):
     )
     GENERAL_SOURCE_PATHS = (
         "src/frontend/parser/xparse.c",
-        "src/hir/xhir_body.c",
+        "src/hir/xhir_tree.c",
         "src/toolchain/xcompiler_session.c",
         "src/app/toolchain/xtc_host_toolchain.c",
     )

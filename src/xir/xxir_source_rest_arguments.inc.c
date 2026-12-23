@@ -27,7 +27,7 @@ static bool source_call_rest_pack(SourceContext *ctx,AstNode *node,const SourceC
     for(uint32_t a=first;a<count;++a) {
         if(!source_request_poll(ctx,node))return false;
         XrXirType expected=a==plan->rest_array?array:element;
-        XrHirConversion conversion;
+        XrXirTypedConversion conversion;
         if(!source_conversion_plan(ctx,source_call_argument_syntax(call,a),plan->values[a].type,
             (SourceExpectedType){true,expected,false,false},&conversion)||
             !source_conversion_emit(ctx,&conversion,&plan->values[a]))return false;
@@ -48,9 +48,9 @@ static bool source_call_rest_pack(SourceContext *ctx,AstNode *node,const SourceC
             !source_array_append_snapshot(ctx,place,plan->values[plan->rest_array],zero)||
             !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_READ,array,{store.id},{0},0,{0}},&packed))return false;
     }
-    if(!source_hir_call_use(ctx,node,plan,(XrHirCallUseInput){.kind=XR_HIR_CALL_ACCESS,
+    if(!source_hir_call_use(ctx,node,plan,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_ACCESS,
         .formal=last,.argument=last,.access=XR_CALL_ARG_PLAIN},NULL,NULL)||
-        !source_hir_call_use(ctx,node,plan,(XrHirCallUseInput){.kind=XR_HIR_CALL_VALUE,
+        !source_hir_call_use(ctx,node,plan,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_VALUE,
         .formal=last,.argument=last},&packed,NULL))return false;
     physical[last]=packed;return true;
 }

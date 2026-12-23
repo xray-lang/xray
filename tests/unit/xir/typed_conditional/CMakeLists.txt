@@ -1,0 +1,18 @@
+add_executable(test_xir_typed_conditional test_conditional.c)
+add_executable(test_xir_typed_conditional_source test_conditional_source.c)
+target_compile_definitions(test_xir_typed_conditional_source PRIVATE XR_CONDITIONAL_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
+foreach(target test_xir_typed_conditional test_xir_typed_conditional_source)
+    target_link_libraries(${target} PRIVATE xray_xir_source)
+    set_target_properties(${target} PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /WX /utf-8)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -pedantic)
+    endif()
+    add_test(NAME ${target} COMMAND ${target})
+    set_tests_properties(${target} PROPERTIES TIMEOUT 120 LABELS "unit;xir;types;ownership")
+endforeach()
+add_test(NAME xir_typed_conditional_cli COMMAND ${XRAY_PYTHON} -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_conditional_cli.py" --binary $<TARGET_FILE:xray>)
+set_tests_properties(xir_typed_conditional_cli PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE
+    LABELS "unit;xir;types;cli;native")

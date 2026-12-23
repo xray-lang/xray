@@ -57,10 +57,10 @@ static bool source_buffer_scoped_call(SourceContext *ctx,AstNode *node,
         .result=signature.result,.values=&view};
     invoke.declaration.callable=callback.type;invoke.declaration.callee_value=callback.id;
     if (!source_hir_call_prepare(ctx,node,&invoke,1) ||
-        !source_hir_call_use(ctx,node,&invoke,(XrHirCallUseInput){.kind=XR_HIR_CALL_PLAN,.formal=0},NULL,NULL) ||
-        !source_hir_call_use(ctx,node,&invoke,(XrHirCallUseInput){.kind=XR_HIR_CALL_ACCESS,.formal=0,.argument=0,
+        !source_hir_call_use(ctx,node,&invoke,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_PLAN,.formal=0},NULL,NULL) ||
+        !source_hir_call_use(ctx,node,&invoke,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_ACCESS,.formal=0,.argument=0,
             .access=XR_CALL_ARG_PLAIN},NULL,NULL) ||
-        !source_hir_call_use(ctx,node,&invoke,(XrHirCallUseInput){.kind=XR_HIR_CALL_VALUE,.formal=0,.argument=0},&view,NULL) ||
+        !source_hir_call_use(ctx,node,&invoke,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_VALUE,.formal=0,.argument=0},&view,NULL) ||
         !source_hir_call_commit(ctx,node,&invoke,&view,1,1) ||
         !source_hir_call_group(ctx,invoke.signature,(XrXirInstruction){.op=XR_XIR_CALL_INDIRECT,
             .type=signature.result,.immediate=callback.id},&view,output)) return false;

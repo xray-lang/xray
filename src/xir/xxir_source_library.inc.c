@@ -577,7 +577,7 @@ static bool source_library_function(SourceContext *ctx, const XrXirModule *libra
         if (ctx->identities[target].method_kind==XR_XIR_CONSTRUCTOR) {
             if (source_hir_nominal_defaults(ctx,owner).constructor)
                 return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library constructor identity is duplicated");
-            if(!source_hir_nominal_bind(ctx,NULL,owner,target,XR_HIR_NOMINAL_EXPLICIT,UINT32_MAX))return false;
+            if(!source_hir_nominal_bind(ctx,NULL,owner,target,XR_XIR_TYPED_NOMINAL_EXPLICIT,UINT32_MAX))return false;
         }
         return true;
     }
@@ -678,7 +678,7 @@ static bool source_library_initializers(SourceContext *ctx, const XrXirModule *l
     for (uint32_t n=0; table && n<table->count; ++n) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         uint32_t target=map->unit->nominals[n];
-        XrXirStatus status=xr_hir_body_nominal_import_bind(ctx->typed_body,target,map->functions,map->function_count,ctx->request);
+        XrXirStatus status=xr_xir_typed_body_nominal_import_bind(ctx->typed_body,target,map->functions,map->function_count,ctx->request);
         if(!source_hir_nominal_status(ctx,NULL,status,"library construction helper mapping is inconsistent"))return false;
     }
     return true;

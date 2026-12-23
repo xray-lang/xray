@@ -9,7 +9,7 @@
  * KEY CONCEPT: A closure header receives context without evaluating its captures.
  */
 static bool source_native_callback_context(SourceContext *ctx,AstNode *node,
-    SourceExpressionPlan *argument,const XrHirNativeCallbackShape *shape,SourceExpectedType *output) {
+    SourceExpressionPlan *argument,const XrXirTypedNativeCallbackShape *shape,SourceExpectedType *output) {
     *output=(SourceExpectedType){0};
     SourceExpressionPlan *original=source_call_argument_value_plan(argument);
     AstNode *literal=original->syntax;
@@ -73,11 +73,11 @@ static bool source_collection_callback_arguments(SourceContext *ctx,AstNode *nod
         if (accumulator==XR_XIR_UNIT)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"reduce initial value cannot be unit");
         parameters[1]=accumulator;contexts[1]=(SourceExpectedType){true,accumulator,false,false};
-        XrXirStatus status=xr_hir_body_array_accumulator(ctx->typed_body,plan.signature,accumulator,ctx->request);
+        XrXirStatus status=xr_xir_typed_body_array_accumulator(ctx->typed_body,plan.signature,accumulator,ctx->request);
         if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"reduce accumulator has no typed declaration owner");
     }
-    XrHirNativeCallbackShape shape;
-    if(xr_hir_body_callback_context(ctx->typed_body,plan.signature,array.type,array.id,&shape)!=XR_XIR_OK)
+    XrXirTypedNativeCallbackShape shape;
+    if(xr_xir_typed_body_callback_context(ctx->typed_body,plan.signature,array.type,array.id,&shape)!=XR_XIR_OK)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"collection callback context has no actual receiver");
     uint32_t callback_argument=plan.named_arguments?plan.binding.formal_arguments[0]:0;
     if (!source_native_callback_context(ctx,node,syntax.expanded->entries[callback_argument].plan.value,&shape,&contexts[0])) return false;
@@ -88,8 +88,8 @@ static bool source_collection_callback_arguments(SourceContext *ctx,AstNode *nod
     if (!source_call_plan_arguments(ctx,node,&plan,&syntax,NULL)) return false;
     SourceValue *ordered=plan.named_arguments?plan.ordered_values:values;
     for(uint32_t p=0;p<count;++p) {
-        XrHirBodyAction actual;
-        XrHirCallUseInput input={.kind=XR_HIR_CALL_FINAL,.formal=p,.argument=source_call_final_argument(&plan,p),
+        XrXirTypedBodyAction actual;
+        XrXirTypedCallUseInput input={.kind=XR_XIR_TYPED_CALL_FINAL,.formal=p,.argument=source_call_final_argument(&plan,p),
             .check_type=p!=0,.expected=parameters[p]};
         if(!source_hir_call_use(ctx,node,&plan,input,&ordered[p],&actual))return false;
         if(!p)callback->arity=actual.argument_count;

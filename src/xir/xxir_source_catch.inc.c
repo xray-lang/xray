@@ -56,7 +56,7 @@ static bool source_catch_pattern(SourceContext *ctx, AstNode *root, XrXirType *t
         alternatives = root->as.pattern_multi.patterns;
     }
     if (!alternatives[0] || !source_catch_pattern_type(ctx, alternatives[0], type)) return false;
-    XrHirBodyScope previous = {0};
+    XrXirTypedBodyScope previous = {0};
     if (!source_hir_scope_declare(ctx,root,&previous,&arm->typed_scope)) return false;
     ctx->bodies[ctx->function].typed_scope = arm->typed_scope;
     arm->count = count; arm->bindings = NULL;
@@ -85,7 +85,7 @@ static bool source_catch_placeholders(SourceContext *ctx, const SourceMatchArm *
 static bool source_catch_body(SourceContext *ctx, XrCatchClause *clause, SourceMatchArm *arm,
     SourceValue error, bool test_pattern, SourceMatchFailure **failures, uint32_t *accepted) {
     SourceName *locals = ctx->locals, *scope = ctx->scope;
-    XrHirBodyScope typed_scope=ctx->bodies[ctx->function].typed_scope;
+    XrXirTypedBodyScope typed_scope=ctx->bodies[ctx->function].typed_scope;
     if (arm && arm->typed_scope.owner) {
         if (error.id != UINT32_MAX && test_pattern && source_pattern_flat_variant(arm)) {
             if (!source_match_variant_test(ctx,arm->patterns->selection.variant,error,failures)) return false;
@@ -93,7 +93,7 @@ static bool source_catch_body(SourceContext *ctx, XrCatchClause *clause, SourceM
         }
         if (!source_hir_scope_activate(ctx,arm->typed_scope,typed_scope)) return false;
     }
-    else {XrHirBodyScope previous={0};if(!source_hir_scope_enter(ctx,clause->body,&previous))return false;}
+    else {XrXirTypedBodyScope previous={0};if(!source_hir_scope_enter(ctx,clause->body,&previous))return false;}
     if (clause->var_name) {
         SourceName *binding = source_alloc(ctx,1,sizeof(*binding));
         if (!binding) return false;

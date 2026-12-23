@@ -194,7 +194,7 @@ static bool source_method_call(SourceContext *ctx, AstNode *node, SourceValue re
         /* The dispatch site uses the receiver's static type before ABI argument conversion. */
         if(!source_direct_arguments(ctx,node,&direct,&prepared)||prepared.receiver_count!=1||!prepared.count||
             !source_class_method_reference(ctx,node->as.call_expr.callee,receiver,method,&bound))return false;
-        XrXirStatus status=xr_hir_body_call_method(ctx->typed_body,prepared.signature,bound.type,bound.id,ctx->request);
+        XrXirStatus status=xr_xir_typed_body_call_method(ctx->typed_body,prepared.signature,bound.type,bound.id,ctx->request);
         if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"method dispatch lost its declared argument owner");
         uint32_t reference_before=ctx->query.reference_count;
         return source_query_target_token_reference(ctx,node->as.call_expr.callee,method->declaration,XR_XIR_SOURCE_CALL)&&
@@ -293,7 +293,7 @@ static bool source_member_value(SourceContext *ctx, AstNode *node, SourceName *b
         return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_CAPACITY, XR_XIR_I64,
             {receiver.id, 0}, {0}, 0, {0}}, value) && source_array_member_reference(ctx, node, member);
     }
-    if (xr_hir_tuple_kind(&ctx->types, receiver.type) == XR_HIR_TUPLE_ORDERED)
+    if (xr_xir_typed_tuple_kind(&ctx->types, receiver.type) == XR_XIR_TYPED_TUPLE_ORDERED)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0368: Tuple fields require a compile-time integer subscript");
     if ((uint32_t)receiver.type >= XR_XIR_TYPE_PARAMETER_BASE &&
         (uint32_t)receiver.type < XR_XIR_TYPE_PARAMETER_LIMIT) {

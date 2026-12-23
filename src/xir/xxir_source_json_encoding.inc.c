@@ -4,7 +4,7 @@ static bool source_json_carrier(SourceContext *ctx, AstNode *site, SourceValue *
     if (input->type == XR_XIR_RUNE &&
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_TO_STRING,
             .type=XR_XIR_STRING,.args={input->id}}, input)) return false;
-    XrHirConversion conversion;
+    XrXirTypedConversion conversion;
     const SourceExpectedType expected = {.present=true,.type=XR_XIR_JSON_VALUE};
     const char *reason = NULL;
     XrXirStatus status = source_conversion_check_bound(ctx, site, input->type, expected, false, true,
@@ -41,7 +41,7 @@ static bool source_json_encode_array(SourceContext *ctx, AstNode *site, SourceVa
     XrXirType element = xr_xir_array_element(&ctx->types, input.type);
     if (!source_array_element_type(ctx, XR_XIR_JSON_VALUE, &array) ||
         !source_cell_type(ctx, array, &cell) || !source_native_array_declaration(ctx)) return false;
-    XrHirCollectionInput literal = {.kind=XR_HIR_COLLECTION_ARRAY,.expected=array,.has_expected=true};
+    XrXirTypedCollectionInput literal = {.kind=XR_XIR_TYPED_COLLECTION_ARRAY,.expected=array,.has_expected=true};
     SourceValue seed, store, place, zero, length;
     SourceCounter counter;
     if (!source_collection_construct(ctx, site, &literal, array, NULL, 0, 0, &seed) ||
@@ -104,29 +104,29 @@ static bool source_json_encode_map(SourceContext *ctx, AstNode *site, SourceValu
 
 static bool source_json_encode_tuple(SourceContext *ctx, AstNode *site, SourceValue input,
     unsigned budget, SourceValue *output) {
-    XrHirTupleShape shape = {0};
-    XrHirTupleInfo info = {0};
+    XrXirTypedTupleShape shape = {0};
+    XrXirTypedTupleInfo info = {0};
     XrXirType array;
     if (!source_tuple_shape(ctx, site, input.type, &shape, &info) ||
         !source_array_element_type(ctx, XR_XIR_JSON_VALUE, &array) || !source_native_array_declaration(ctx))
         return false;
     SourceValue *values = source_alloc(ctx, info.count, sizeof(*values));
-    XrHirCollectionEntry *entries = source_alloc(ctx, info.count, sizeof(*entries));
+    XrXirTypedCollectionEntry *entries = source_alloc(ctx, info.count, sizeof(*entries));
     if (!values || !entries) return false;
     for (uint32_t i = 0; i < info.count; ++i) {
         if (!source_request_poll(ctx, site) || !source_tuple_projection(ctx, site, input, i, &values[i]) ||
             !source_json_encode_payload(ctx, site, budget - 1, &values[i])) return false;
-        entries[i] = (XrHirCollectionEntry){.value=XR_XIR_JSON_VALUE};
+        entries[i] = (XrXirTypedCollectionEntry){.value=XR_XIR_JSON_VALUE};
     }
-    XrHirCollectionInput literal = {.kind=XR_HIR_COLLECTION_ARRAY,.expected=array,.has_expected=true,
+    XrXirTypedCollectionInput literal = {.kind=XR_XIR_TYPED_COLLECTION_ARRAY,.expected=array,.has_expected=true,
         .entries=entries,.count=info.count};
     return source_collection_construct(ctx, site, &literal, array, values, info.count, 0, output);
 }
 
 static bool source_json_encode_record(SourceContext *ctx, AstNode *site, SourceValue input,
     unsigned budget, SourceValue *result) {
-    XrHirNominalShape shape = {0};
-    XrHirNominalInfo info = {0};
+    XrXirTypedNominalShape shape = {0};
+    XrXirTypedNominalInfo info = {0};
     if (!source_hir_nominal_shape(ctx, site, input.type, &shape, &info)) return false;
     if (info.kind == XR_XIR_NOMINAL_CLASS && !(info.flags & XR_XIR_NOMINAL_DERIVE_JSON))
         return source_fail(ctx, site, XR_XIR_BAD_TYPE, "JSON encoding of a class requires @derive(JSON)");
@@ -140,14 +140,14 @@ static bool source_json_encode_record(SourceContext *ctx, AstNode *site, SourceV
     if (!native || !source_native_hash_declaration(ctx, native, &declaration)) return false;
 
     SourceValue *operands = info.count ? source_alloc(ctx, (size_t)info.count * 2, sizeof(*operands)) : NULL;
-    XrHirCollectionEntry *entries = info.count ? source_alloc(ctx, info.count, sizeof(*entries)) : NULL;
+    XrXirTypedCollectionEntry *entries = info.count ? source_alloc(ctx, info.count, sizeof(*entries)) : NULL;
     XrXirMapLiteralOrigin *origins = info.count ? source_alloc(ctx, info.count, sizeof(*origins)) : NULL;
     if (info.count && (!operands || !entries || !origins)) return false;
 
     uint32_t count = 0;
     XrXirSourceRange location = source_query_range(ctx, site, NULL);
     for (uint32_t index = 0; index < info.count; ++index) {
-        XrHirNominalField field;
+        XrXirTypedNominalField field;
         if (!source_request_poll(ctx, site) || !source_hir_nominal_field(ctx, site, shape, index, &field))
             return false;
         XirJsonFieldAccess access = xir_json_encoding_field(info.flags, field.flags);
@@ -161,7 +161,7 @@ static bool source_json_encode_record(SourceContext *ctx, AstNode *site, SourceV
             !source_string_literal(ctx, site, owned.string.bytes, owned.string.length, &entry[0]) ||
             !source_hir_nominal_get(ctx, site, input, index, 0, &entry[1])) return false;
         if (!source_json_encode_payload(ctx, site, budget - 1, &entry[1])) return false;
-        entries[count] = (XrHirCollectionEntry){.key=XR_XIR_STRING,.value=XR_XIR_JSON_VALUE,.constant=owned};
+        entries[count] = (XrXirTypedCollectionEntry){.key=XR_XIR_STRING,.value=XR_XIR_JSON_VALUE,.constant=owned};
         origins[count++] = (XrXirMapLiteralOrigin){0,(uint32_t)location.line,(uint32_t)location.column};
     }
 
@@ -170,7 +170,7 @@ static bool source_json_encode_record(SourceContext *ctx, AstNode *site, SourceV
     if (length > UINT32_MAX) return source_fail(ctx, site, XR_XIR_BUDGET, "Map source path exceeds format limit");
     uint32_t ordinal;
     XrXirMapLiteral provenance = {{path,(uint32_t)length},origins,count,ctx->module};
-    XrHirCollectionInput literal = {.kind=XR_HIR_COLLECTION_MAP,.expected=object,.has_expected=true,
+    XrXirTypedCollectionInput literal = {.kind=XR_XIR_TYPED_COLLECTION_MAP,.expected=object,.has_expected=true,
         .entries=entries,.count=count};
     return source_map_literal_append(ctx, site, &provenance, &ordinal) &&
         source_collection_construct(ctx, site, &literal, object, operands, 2 * count, ordinal, result);
@@ -237,7 +237,7 @@ static bool source_json_encode_payload(SourceContext *ctx, AstNode *site, unsign
     if (xr_xir_type_is_array(&ctx->types, input->type) &&
         xr_xir_array_element(&ctx->types, input->type) != XR_XIR_JSON_VALUE &&
         !source_json_encode_array(ctx, site, *input, budget, input)) return false;
-    if (xr_hir_tuple_kind(&ctx->types, input->type) == XR_HIR_TUPLE_ORDERED &&
+    if (xr_xir_typed_tuple_kind(&ctx->types, input->type) == XR_XIR_TYPED_TUPLE_ORDERED &&
         !source_json_encode_tuple(ctx, site, *input, budget, input)) return false;
     return source_json_carrier(ctx, site, input);
 }

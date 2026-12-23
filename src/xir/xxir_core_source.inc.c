@@ -79,8 +79,8 @@ static void source_core_dispose(SourceContext *ctx,SourceContext *parent) {
     }
     xr_frontend_report_free(ctx->report);ctx->report=NULL;
     xr_hir_items_free(ctx->items);ctx->items=NULL;
-    xr_hir_body_end(ctx->typed_body);
-    xr_hir_body_free(ctx->typed_body);ctx->typed_body=NULL;
+    xr_xir_typed_body_end(ctx->typed_body);
+    xr_xir_typed_body_free(ctx->typed_body);ctx->typed_body=NULL;
     xr_xir_compile_effects_free(ctx->semantic_prepare);ctx->semantic_prepare=NULL;
     xr_xir_escape_builder_free(ctx->escape_builder);ctx->escape_builder=NULL;
     source_release_retired_arrays(ctx);
