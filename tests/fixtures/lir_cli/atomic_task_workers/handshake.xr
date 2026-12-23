@@ -27,10 +27,13 @@ fn reportPhase(phase: Atomic<i64>) -> i64 {
     return 0
 }
 
+// The limit only ends the wait when one worker runs both tasks. With two
+// workers it must outlast the time that a busy machine keeps the other task
+// from running, so it lasts for seconds.
 fn run() {
     const phase = Atomic(0)
-    const waiter = go waitForReply(phase, 8000000)
-    const publisher = go publishReply(phase, 8000000)
+    const waiter = go waitForReply(phase, 2000000000)
+    const publisher = go publishReply(phase, 2000000000)
     const waiting = await waiter
     const published = await publisher
     print(waiting + published)
