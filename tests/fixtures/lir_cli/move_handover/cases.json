@@ -24,6 +24,11 @@
     "stdout": "2\n0\n",
     "stderr": ""
   },
+  "constructor_releases": {
+    "exit": 0,
+    "stdout": "false\n2 true\nfalse\n7 true\nfalse false\nrefused true\n",
+    "stderr": ""
+  },
   "edited_bindings": {
     "exit": 0,
     "stdout": "3214\n0\n1452\n52\n",

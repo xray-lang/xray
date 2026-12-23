@@ -171,8 +171,6 @@ typedef struct XrHirSignatureInput {
     uint32_t function,count,receiver_count,parameter_offset,interface_declaration,interface_member,callee_value;
     XrXirType callable,receiver_type;
     const XrXirType *native_parameters;
-    const XrCallArgAccess *constructor_accesses;
-    uint32_t constructor_argument_count;
     XrXirType collection_type,accumulator,callback_error;
     const struct XrNativeMemberDeclaration *native_member;
     uint32_t native_owner;

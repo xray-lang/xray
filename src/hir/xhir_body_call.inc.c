@@ -119,14 +119,6 @@ XR_FUNC XrXirStatus xr_hir_body_signature(XrHirBody *body,const XrHirSignatureIn
         if(count&&!input->native_parameters)return XR_XIR_BAD_STRUCTURE;
         function_parameters=input->native_parameters;
     } else return XR_XIR_BAD_STRUCTURE;
-    if(input->family==XR_HIR_CALL_CONSTRUCTOR)for(uint32_t a=0;a<input->constructor_argument_count;++a) {
-        if(!(a%64)){XrXirStatus status=body_poll(control);if(status!=XR_XIR_OK)return status;}
-        if(input->constructor_accesses&&input->constructor_accesses[a]!=XR_CALL_ARG_PLAIN) {
-            if (reason)
-                *reason = "constructor argument requires a value";
-            return XR_XIR_BAD_TYPE;
-        }
-    }
     if(count&&(sizeof(XrXirCallableParameter)+2)>SIZE_MAX/count)return XR_XIR_OVERFLOW;
     XrXirCallableParameter *parameters=NULL;XrXirStatus status=body_poll(control);
     if(status==XR_XIR_OK&&count)status=xir_compile_resource_status(xr_compile_resources_alloc(body->resources,
@@ -178,7 +170,7 @@ XR_FUNC XrXirStatus xr_hir_body_signature(XrHirBody *body,const XrHirSignatureIn
         for(uint32_t p=0;p<count;++p)row.native_optional[p]=native->parameters[p].optional?1:0;
         row.native_variadic=count&&native->parameters[count-1].variadic;
     }
-    row.declaration.constructor_accesses=NULL;row.declaration.constructor_argument_count=0;row.declaration.native_member=NULL;
+    row.declaration.native_member=NULL;
     ((HirBodySignature *)body->signatures.items)[body->signatures.count]=row;
     *output=(XrHirBodySignature){body,body->signatures.count++};return XR_XIR_OK;
 }
