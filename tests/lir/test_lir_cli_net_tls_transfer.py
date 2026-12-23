@@ -8,14 +8,15 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 from time import sleep
 
-from test_lir_cli_net_connect import run_product
+from test_lir_cli_net_connect import proc, run_product
 from test_lir_cli_net_tcp_read import confirm_binary
 
 
 def listen(sock, timeout):
+    """The peer waits as much longer as the product under test may take."""
     sock.bind(("127.0.0.1", 0))
     sock.listen(2)
-    sock.settimeout(timeout)
+    sock.settimeout(proc.scaled_timeout(timeout))
     return sock.getsockname()[1]
 
 
