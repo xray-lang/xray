@@ -39,6 +39,7 @@ typedef struct SourceOwner {
     bool taken;         /* The last use takes it over. */
     bool shared;        /* A place owned the same object when this one was read. */
     bool untracked;     /* The program keeps it. */
+    bool reader;        /* It keeps storage that another value owns, and lends nothing. */
 } SourceOwner;
 
 /* A view reads what another value owns, so each use of the view uses the owner. */
@@ -197,9 +198,10 @@ static bool source_release_takes(const SourceReleases *r, const XrXirInstruction
             callee->consume_parameter_count, argument - prefix) == XR_PARAM_MOVE;
 }
 
-/* The operands of one operation. A PHI reads its operands on the edges. */
+/* The operands of one operation. A PHI reads its operands on the edges, and a
+ * cleanup retires views without reading them. */
 static uint32_t source_release_operands(const SourceReleases *r, const XrXirInstruction *op, const uint32_t **ids) {
-    if (op->op == XR_XIR_PHI) return 0;
+    if (op->op == XR_XIR_PHI || op->op == XR_XIR_VIEW_CLEANUP) return 0;
     if (!xr_xir_op_uses_operand_table(op->op)) {
         *ids = op->args;
         return source_recipe_value_count(r->ctx, op, r->result);
@@ -281,6 +283,8 @@ static bool source_release_within(const SourceReleases *r, uint32_t recipe, cons
 static XrXirOwnerKind source_release_kind(const SourceReleases *r, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(&r->ctx->types, type);
     if (type == XR_XIR_UNIT || (node && node->kind == XR_XIR_TYPE_CELL)) return XR_XIR_OWNER_NONE;
+    /* A pointer reads a buffer and keeps the storage that it points into. */
+    if (node && (node->kind == XR_XIR_TYPE_PTR || node->kind == XR_XIR_TYPE_MUT_PTR)) return XR_XIR_OWNER_STORAGE;
     XrXirOwnerKind kind = source_owner_kind(r->ctx, type);
     return kind == XR_XIR_OWNER_STORAGE || kind == XR_XIR_OWNER_IDENTITY ? kind : XR_XIR_OWNER_NONE;
 }
@@ -291,6 +295,12 @@ static bool source_release_defines(const SourceReleases *r, uint32_t recipe) {
     /* The value of a checked call arrives with the marker of its normal edge. */
     return !source_recipe_roles[op].edges && (xr_xir_place_op_kind(op) == XR_XIR_PLACE_NONE || op == XR_XIR_LOCAL_UNINIT) &&
         op != XR_XIR_CONST_STRING && op != XR_XIR_SCOPE_BEGIN;
+}
+
+/* A view can stay in a binding, and a closure can capture it. */
+static bool source_release_views(const SourceReleases *r, XrXirType type) {
+    XrXirType held = xr_xir_type_is_cell(&r->ctx->types, type) ? xr_xir_cell_element(&r->ctx->types, type) : type;
+    return held != XR_XIR_UNIT && source_owner_kind(r->ctx, held) == XR_XIR_OWNER_BORROWED;
 }
 
 static void source_release_add(SourceReleases *r, SourceOwner value, XrXirOwnerKind kind) {
@@ -351,7 +361,8 @@ static bool source_release_inventory(SourceReleases *r) {
             /* A handler gives the error up as soon as it is done with it. */
             bool caught = op->type == XR_XIR_ERROR || op->op == XR_XIR_ERROR_NARROW;
             source_release_add(r, (SourceOwner) {.id = id, .block = b, .since = i, .cell = cell || empty, .empty = empty,
-                .end = empty || caught ? 0 : body->recipes[i].lexical_statement, .shared = source_release_reads_place(op->op)}, kind);
+                .end = empty || caught ? 0 : body->recipes[i].lexical_statement, .shared = source_release_reads_place(op->op),
+                .reader = source_release_views(r, op->type)}, kind);
         }
     }
     return r->ctx->diagnostic.status == XR_XIR_OK;
@@ -375,16 +386,11 @@ static bool source_release_loan(SourceReleases *r, uint32_t value, uint32_t owne
 
 /* TO reads what FROM owns or reads itself. */
 static bool source_release_lend(SourceReleases *r, uint32_t from, uint32_t to) {
-    if (r->owner[from] && r->owner[from] != r->owner[to] && !source_release_loan(r, to, r->owner[from])) return false;
+    const SourceOwner *owner = source_release_owner(r, from);
+    if (owner && !owner->reader && r->owner[from] != r->owner[to] && !source_release_loan(r, to, r->owner[from])) return false;
     for (uint32_t n = r->lent[from]; n; n = r->loans[n - 1].next)
         if (!source_release_loan(r, to, r->loans[n - 1].owner)) return false;
     return true;
-}
-
-/* A view can stay in a binding, and a closure can capture it. */
-static bool source_release_views(const SourceReleases *r, XrXirType type) {
-    XrXirType held = xr_xir_type_is_cell(&r->ctx->types, type) ? xr_xir_cell_element(&r->ctx->types, type) : type;
-    return held != XR_XIR_UNIT && source_owner_kind(r->ctx, held) == XR_XIR_OWNER_BORROWED;
 }
 
 /* Note what one recipe borrows, or stores of a borrow. */
