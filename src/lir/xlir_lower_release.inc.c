@@ -11,14 +11,6 @@
  *   release named. A value that a direct form never made owns nothing here.
  */
 
-/* The physical owners that an explicit release ends. A Task handle has no
- * storage here and ends with its names. */
-static bool lower_released_type(const Lower *c, XrXirType type) {
-    const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
-    return lower_managed_type(c, lower_type(c, type)) &&
-        (!node || node->kind != XR_XIR_TYPE_TASK);
-}
-
 /* Ends HELD and leaves its slot empty. */
 static bool lower_owner_drop(LowerFunction *f, uint32_t b, XrLirValue *held) {
     XrLirInstruction drop = {.op=lower_drop_operation(lower_value_type(f, *held)), .type=XR_LIR_UNIT,
@@ -64,10 +56,11 @@ static bool lower_state_assign(LowerFunction *f, uint32_t b, uint32_t cell, uint
         lower_state_replace(f, b, cell, xr_xir_operand_type(f->source, value), next);
 }
 
-/* A direct form can read a binding without taking an owner of its own. */
+/* A direct form can read a binding without taking an owner of its own. What
+ * takes the owner has it under a new name. */
 static bool lower_reads_binding(const LowerFunction *f, uint32_t value, uint32_t id) {
     const XrXirInstruction *read = lower_place_definition(f->source, value);
-    if (!read || lower_grouped_operands(read->op) || !lower_operand_count(f->source, read)) return false;
+    if (!read || read->op == XR_XIR_VALUE_TAKE || read->op == XR_XIR_CELL_TAKE || lower_grouped_operands(read->op) || !lower_operand_count(f->source, read)) return false;
     uint32_t from = read->args[0], place = lower_state_read(read->op) ? f->cell_for[from] :
         read->op == XR_XIR_PLACE_READ && f->array_places ? f->array_places[from] : UINT32_MAX;
     return (place != UINT32_MAX && f->current[place].id == id) || (from < f->value_count && f->values[from].id == id);

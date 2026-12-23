@@ -66,8 +66,8 @@ static bool lower_class_byte_repeat(LowerFunction *f, uint32_t b, uint32_t *at, 
     for (uint32_t i = first; i <= last; ++i) {
         if (f->array_values && f->array_values[body->parameter_count + i] != UINT32_MAX) return true;
     }
-    if (!lower_scope_reference_uses(f->owner, body, &f->scope_reference_uses)) return false;
-    if (f->scope_reference_uses[first] != 1 || f->scope_reference_uses[first + 1] != 1) return true;
+    if (!lower_ends_behind(f, b, first + 1, body->parameter_count + first) ||
+        !lower_ends_behind(f, b, last, body->parameter_count + first + 1)) return true;
 
     Lower *c = f->owner;
     const XrXirInstruction *field = lower_place_definition(body, read->args[0]);
@@ -188,31 +188,15 @@ static bool lower_array_held_write(LowerFunction *f, uint32_t b, XrLirValue *arg
         lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &unhold, result));
 }
 
-/* A sole local use either transfers a fresh constructor into its binding
- * or displays an immediately preceding read without publishing an alias. */
-static bool lower_array_private_use(LowerFunction *f, uint32_t b, uint32_t result, bool *private_use) {
-    *private_use = false;
-    if (result < f->source->parameter_count || (f->array_values && f->array_values[result] != UINT32_MAX))
-        return true;
-    uint32_t i = result - f->source->parameter_count;
-    const XrXirBlock *block = &f->source->blocks[b];
-    if (i < block->first || i - block->first >= block->count) return true;
-    if (!lower_scope_reference_uses(f->owner, f->source, &f->scope_reference_uses)) return false;
-    *private_use = f->scope_reference_uses[i] == 1;
-    return true;
-}
-
+/* Text made from a binding reads it in place when nothing else reads that snapshot. */
 static bool lower_array_display_read(LowerFunction *f, uint32_t b, uint32_t i, uint32_t cell, uint32_t result) {
     const XrXirBlock *block = &f->source->blocks[b];
     if (f->cell_types[cell] == XR_LIR_ARRAY && i + 1 < block->first + block->count) {
-        const XrXirInstruction *next = &f->source->instructions[xr_xir_next_operation(f->source, i + 1)];
-        if (next->op == XR_XIR_TO_STRING && next->args[0] == result) {
-            bool direct;
-            if (!lower_array_private_use(f, b, result, &direct)) return false;
-            if (direct) {
-                f->values[result] = f->current[cell];
-                return true;
-            }
+        uint32_t next = xr_xir_next_operation(f->source, i + 1);
+        const XrXirInstruction *reader = &f->source->instructions[next];
+        if (reader->op == XR_XIR_TO_STRING && reader->args[0] == result && lower_ends_behind(f, b, next, result)) {
+            f->values[result] = f->current[cell];
+            return true;
         }
     }
     return lower_managed_copy(f, b, f->current[cell], &f->values[result]);

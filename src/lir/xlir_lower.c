@@ -274,7 +274,7 @@ typedef struct LowerFunction {
     uint8_t *reachable, *use, *define, *live;
     uint8_t *holds; /* block and cell -> some way into the block can hold it; absent when that is certain */
     uint8_t *deadline_checks;
-    uint8_t *local_uses, *string_updates, *scope_reference_uses;
+    uint8_t *local_uses, *string_updates, *reference_uses;
     uint32_t value_count, cell_count, ordered, frame_cell_count, retired_value_count;
     /* Whether a binding of this function lowers to a Managed Cell. */
     bool managed_cells;
@@ -2157,32 +2157,20 @@ static bool lower_invoke_consumes_error(const Lower *c, const XrXirFunction *f,
 
 #include "xlir_lower_optional_error.inc.c"
 
-static void lower_scope_note_reference(const XrXirFunction *body, uint8_t *uses, uint32_t value) {
-    if (value >= body->parameter_count && value - body->parameter_count < body->instruction_count)
-        uses[value - body->parameter_count] = 2;
-}
-
 /* Direct scope submission receives the worker declaration and its arguments.
- * Elide only an unobserved, nonallocating reference. Count indirect callees and
- * lexical uses too, since neither is an ordinary instruction operand. */
-static bool lower_scope_reference_uses(Lower *c, const XrXirFunction *body, uint8_t **cache) {
+ * Elide only an unobserved, nonallocating reference. Count indirect callees
+ * too, which no ordinary instruction operand names. */
+static bool lower_reference_uses(Lower *c, const XrXirFunction *body, uint8_t **cache) {
     if (*cache) return true;
     uint8_t *uses = *cache = lower_alloc(c, body->instruction_count, 1);
     if (!uses) return false;
     lower_count_operand_uses(c, body, uses);
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
         const XrXirInstruction *op = &body->instructions[i];
-        if (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT)
-            lower_scope_note_reference(body, uses, (uint32_t)op->immediate);
+        uint32_t callee = (uint32_t)op->immediate - body->parameter_count;
+        if ((op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT) &&
+            (uint32_t)op->immediate >= body->parameter_count && callee < body->instruction_count) uses[callee] = 2;
     }
-    XirLexicalFunction lexical = {0};
-    XrXirStatus status = xr_xir_compile_lexical_function(c->request->closed, c->function, &lexical);
-    if (status != XR_XIR_OK && status != XR_XIR_UNRESOLVED)
-        return lower_unsupported(c, "scope worker binding provenance");
-    for (uint32_t i = 0; i < lexical.binding_count; ++i)
-        lower_scope_note_reference(body, uses, lexical.bindings[i].value);
-    for (uint32_t i = 0; i < lexical.event_count; ++i)
-        lower_scope_note_reference(body, uses, lexical.events[i].value);
     return true;
 }
 
@@ -3349,7 +3337,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     uint32_t count = 1;
     queue[0] = 0;
     seen[0] = 1;
-    uint8_t *scope_reference_uses = NULL;
+    uint8_t *reference_uses = NULL;
     bool unit_cells_checked = false;
     bool good = true;
     for (uint32_t at = 0; at < count && good; ++at) {
@@ -3365,8 +3353,8 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             c->instruction = i;
             const XrXirInstruction *instruction = &f->instructions[i];
             if (lower_direct_worker_reference(c, block, f, instruction)) {
-                if (!lower_scope_reference_uses(c, f, &scope_reference_uses)) { good = false; break; }
-                if (lower_unused_scope_reference(c, f, i, scope_reference_uses)) continue;
+                if (!lower_reference_uses(c, f, &reference_uses)) { good = false; break; }
+                if (lower_unused_scope_reference(c, f, i, reference_uses)) continue;
             }
             if (instruction->op == XR_XIR_SCOPE_BEGIN) continue;
             if (!lower_admit_instruction(c, f, instruction, &unit_cells_checked)) {
@@ -3394,7 +3382,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     }
     xr_free(seen);
     xr_free(queue);
-    xr_free(scope_reference_uses);
+    xr_free(reference_uses);
     return good;
 }
 
@@ -3617,7 +3605,7 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->array_cells.define);
     xr_free(f->array_cells.live);
     xr_free(f->local_uses);
-    xr_free(f->scope_reference_uses);
+    xr_free(f->reference_uses);
     xr_free(f->string_updates);
     xr_free(f->frame_cells);
     xr_free(f->promoted_arrays);
@@ -3977,8 +3965,10 @@ static bool lower_liveness(LowerFunction *f) {
                     /* A take reads the incoming owner and kills the binding on this path. */
                     if (op->op == XR_XIR_CELL_STRING_APPEND || released || op->op == XR_XIR_CELL_TAKE)
                         f->define[at] = 1;
-                } else
+                } else {
+                    if (!f->define[at] && f->holds && f->holds[at] && lower_replaces(f, op)) f->use[at] = 1;
                     f->define[at] = 1;
+                }
             }
         }
     bool changed = true;
@@ -4917,9 +4907,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrLirValue input = {0};
         if (!lower_value(f, op->args[0], &input)) return false;
         if (lower_value_type(f, input) == lower_type(c, op->type)) {
-            bool same = false;
-            return lower_same_value(f, b, op->args[0], input, result, &same) &&
-                (same || lower_managed_copy(f, b, input, &f->values[result]));
+            return lower_same_value(f, b, i, op->args[0], input, result) ||
+                lower_managed_copy(f, b, input, &f->values[result]);
         }
         XrLirInstruction weaken = {.op=XR_LIR_FUNCTION_WEAKEN, .type=lower_type(c, op->type),
             .operands=&input, .operand_count=1, .source=lower_source(c)};
@@ -4930,14 +4919,13 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         return lower_value(f, op->args[0], &f->values[result]);
     if (op->op == XR_XIR_COPY && op->type == xr_xir_operand_type(f->source, op->args[0])) {
         XrLirValue owner = {0};
-        bool same = false;
-        if (!lower_value(f, op->args[0], &owner) || !lower_same_value(f, b, op->args[0], owner, result, &same)) return false;
-        if (same) return true;
+        if (!lower_value(f, op->args[0], &owner)) return false;
+        if (lower_same_value(f, b, i, op->args[0], owner, result)) return true;
     }
     if (op->op == XR_XIR_FUNCTION_REF) {
         if (lower_direct_worker_reference(c, &f->source->blocks[b], f->source, op)) {
-            if (!lower_scope_reference_uses(c, f->source, &f->scope_reference_uses)) return false;
-            if (lower_unused_scope_reference(c, f->source, i, f->scope_reference_uses)) return true;
+            if (!lower_reference_uses(c, f->source, &f->reference_uses)) return false;
+            if (lower_unused_scope_reference(c, f->source, i, f->reference_uses)) return true;
         }
         uint32_t callee = (uint32_t)op->immediate, hidden = lower_hidden_state(c, callee);
         if (op->args[1] > UINT32_MAX - hidden) return lower_unsupported(c, "function capture count");
@@ -5795,18 +5783,12 @@ static bool lower_body_instruction(LowerFunction *f, uint32_t b, uint32_t *at) {
             XrLirValue input = {0}, next = {0};
             uint32_t stored = op->args[lower_state_new(op->op) ? 0 : 1];
             if (!lower_value(f, stored, &input)) return false;
-            bool fresh = false;
-            if (lower_state_new(op->op) && f->cell_types[cell] == XR_LIR_ARRAY && stored >= f->source->parameter_count) {
-                XrXirOp def = f->source->instructions[stored - f->source->parameter_count].op;
-                if ((def == XR_XIR_ARRAY_NEW || def == XR_XIR_ARRAY_REPEAT || def == XR_XIR_ARRAY_WITH_CAPACITY) &&
-                    !lower_array_private_use(f, b, stored, &fresh)) return false;
-            }
             if (lower_store_takes(op->op)) {
                 if (!lower_taken_owner(f, b, stored, &next)) return false;
-            } else if (fresh) {
-                /* The constructor's only use receives its owner, which leaves its name. */
-                next = input;
-                f->values[stored] = (XrLirValue){0};
+            } else if (!xr_lir_task_handle(f->cell_types[cell]) && lower_ends_behind(f, b, i, stored)) {
+                /* The binding receives the owner instead of one more. */
+                if (!lower_taken_owner(f, b, stored, &next)) return false;
+                *lower_owner_slot(f, stored) = f->values[stored] = (XrLirValue){0};
             } else if (lower_managed_type(f->owner, f->cell_types[cell])) {
                 /* The binding changes only after the new owner crossed
                  * the success edge. A landing still sees the old owner. */
