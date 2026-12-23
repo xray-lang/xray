@@ -55,7 +55,6 @@ OVERSIZE = {
     "src/runtime/native/xnative_values.c",
     "src/shared/xr_string_core.h",
     "src/vm/register/xrbc.c",
-    "src/vm/register/xrbc.h",
     "src/vm/register/xrbc_lir.c",
     "src/vm/register/xrbc_value_execute.inc.c",
     "src/xir/xxir_effect_check.inc.c",
