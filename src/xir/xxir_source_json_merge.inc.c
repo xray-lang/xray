@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Combine an authenticated WithRest value with its uncopied rest snapshot. */
-static SourceName *source_json_merge_declaration(SourceContext *ctx, AstNode *node, XrXirType object) {
+static SourceName *source_json_merge_declaration(SourceContext *ctx, SourceNode *node, XrXirType object) {
     SourceName *merge = source_json_declaration(ctx, ctx->json_merge_module, "jsonMergeObjectRest");
     if (merge && merge->kind == SOURCE_FUNCTION && source_declaration_exported(ctx, merge)) {
         const uint32_t index = merge->index;
@@ -20,14 +20,14 @@ static SourceName *source_json_merge_declaration(SourceContext *ctx, AstNode *no
     return NULL;
 }
 
-static bool source_json_merge_call(SourceContext *ctx, AstNode *node, SourceValue *value) {
-    const CallExprNode *call = &node->as.call_expr;
-    if (call->arg_count != 1 || !call->arguments || !call->arguments[0] ||
-        call->arguments[0]->type == AST_SPREAD_EXPR ||
-        (call->arg_accesses && call->arg_accesses[0] != XR_CALL_ARG_PLAIN) || call->type_arg_count > 1 ||
-        (call->type_arg_count && (!call->type_args || !call->type_args[0])))
+static bool source_json_merge_call(SourceContext *ctx, SourceNode *node, SourceValue *value) {
+    SourceCallExprForm call = source_call_expr_form(ctx, node);
+    if (call.arg_count != 1 || !call.arguments || !call.arguments[0] ||
+        source_form(ctx, call.arguments[0]) == AST_SPREAD_EXPR ||
+        (call.arg_accesses && call.arg_accesses[0] != XR_CALL_ARG_PLAIN) || call.type_arg_count > 1 ||
+        (call.type_arg_count && (!call.type_args || !call.type_args[0])))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.merge requires a READ WithRest value and at most one type argument");
-    const char *label = call->arg_labels ? call->arg_labels[0].name : NULL;
+    const char *label = call.arg_labels ? call.arg_labels[0].name : NULL;
     if (label && !source_text_same(ctx, node, label, "parts"))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.merge has no parameter with this label");
 
@@ -35,16 +35,16 @@ static bool source_json_merge_call(SourceContext *ctx, AstNode *node, SourceValu
     if (!declaration || declaration->kind != SOURCE_NOMINAL)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.merge requires the governed WithRest declaration");
     SourceExpectedType expected = {0};
-    if (call->type_arg_count) {
+    if (call.type_arg_count) {
         XrXirType *argument = source_alloc(ctx, 1, sizeof(*argument));
-        if (!argument || !source_type(ctx, call->type_args[0], argument) ||
+        if (!argument || !source_type(ctx, call.type_args[0], argument) ||
             !source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NOMINAL,
                 .nominal={.declaration=declaration->index,.arguments=argument,.argument_count=1}}, &expected.type))
             return false;
         expected.present = true;
     }
     SourceValue parts;
-    if (!source_plan_expression(ctx, call->arguments[0], expected, &parts)) return false;
+    if (!source_plan_expression(ctx, call.arguments[0], expected, &parts)) return false;
     const XrXirTypeNode *type = xr_xir_type_node(&ctx->types, parts.type);
     if (!type || type->kind != XR_XIR_TYPE_NOMINAL || type->nominal.declaration != declaration->index ||
         type->nominal.argument_count != 1 || !type->nominal.arguments || (expected.present && expected.type != parts.type))
@@ -73,6 +73,6 @@ static bool source_json_merge_call(SourceContext *ctx, AstNode *node, SourceValu
     } else if (element != object && !source_json_encode_record(ctx, node, arguments[0], 128, &arguments[0])) {
         return false;
     }
-    return source_query_reference(ctx, call->callee, merge, merge, XR_XIR_SOURCE_CALL) &&
+    return source_query_reference(ctx, call.callee, merge, merge, XR_XIR_SOURCE_CALL) &&
         source_json_record_call(ctx, node, merge->index, arguments, 2, value, NULL);
 }

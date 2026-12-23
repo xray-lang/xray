@@ -10,7 +10,7 @@
  *   The ordinary Array expression owns evaluation and element inference. The
  *   constructor inserts its snapshot into a fresh Set through existing places.
  */
-static bool source_set_construct(SourceContext *ctx, AstNode *node,
+static bool source_set_construct(SourceContext *ctx, SourceNode *node,
     SourceExpectedType expected, SourceValue *value) {
     SourceCallSyntax call;
     if (!source_call_syntax(ctx, node, &call)) return false;
@@ -21,9 +21,8 @@ static bool source_set_construct(SourceContext *ctx, AstNode *node,
     if (expected.present && xr_xir_type_is_nullable(&ctx->types, expected.type))
         expected.type = xr_xir_nullable_element(&ctx->types, expected.type);
     if (call.type_arg_count) {
-        XrTypeRef reference = {.kind=XR_TREF_GENERIC, .name="Set", .children=call.type_args,
-            .nchildren=1, .line=node->line, .column=node->column};
-        if (!source_native_hash_type(ctx, &reference, &type)) return false;
+        SourceTypeRef *reference = source_make_type(ctx, "Set", call.type_args, 1, node);
+        if (!reference || !source_native_hash_type(ctx, reference, &type)) return false;
         element = xr_xir_type_node(&ctx->types, type)->element;
     } else if (expected.present && xr_xir_type_is_set(&ctx->types, expected.type)) {
         type = expected.type;

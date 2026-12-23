@@ -26,7 +26,7 @@ static const SourceStringPattern source_string_patterns[SOURCE_STRING_PATTERNS]=
 };
 typedef struct SourceReexport {
     struct SourceReexport *next;
-    AstNode *node;
+    SourceNode *node;
     uint32_t *items;
 } SourceReexport;
 typedef struct SourceFunctionValue {
@@ -98,11 +98,12 @@ typedef struct SourceJsonRecordReader {
 
 typedef struct SourceContext {
     XrModuleGraph *graph;
+    SourceNode **roots; /* What each module declares, when a stage reads less than the module says. */
     struct SourceEarlyInteger *early_integers;
     struct SourceLayoutIntegers *layout_integers;
     struct SourceContext *integer_parent;
     bool require_static_integer;
-    AstNode *integer_site;
+    SourceNode *integer_site;
     XrXirType integer_site_type;
     const XrNativePackagePlan *native_package; /* Borrowed for this project file check. */
     XrXirEscapeBuilder *escape_builder; /* Synchronous single-inventory lifetime observer. */
@@ -176,11 +177,11 @@ typedef struct SourceContext {
     SourceReexport **reexports;
     XrXirTypeBindings type_bindings[XR_XIR_BIND_FAMILIES];
     uint32_t type_binding_capacity[XR_XIR_BIND_FAMILIES];
-    AstNode *recursive_initializer;
-    AstNode *binding_site;
+    SourceNode *recursive_initializer;
+    SourceNode *binding_site;
     uint32_t constant_initializer_owner; /* Function ordinal + 1, during a constant-form initializer. */
     /* Only the exact operand of the active builtin len can elide a temporary String byte loan. */
-    const AstNode *byte_length_operand;
+    const SourceNode *byte_length_operand;
     const char *recursive_name;
     SourceFact *facts;
     SourceEpoch *epochs;
@@ -192,7 +193,7 @@ typedef struct SourceContext {
     bool core_factory, binding_readers;
     bool interactive, type_query;
     const char *module_scope;
-    AstNode *repl_tail;
+    SourceNode *repl_tail;
     SourceName *repl_result;
     SourceFunctionValue *function_values;
     uint32_t *binding_reads, *binding_writes, *binding_pushes;
@@ -233,7 +234,7 @@ typedef struct SourceContext {
     uint32_t json_dynamic_module, json_encode_module, json_require_module, json_edit_module, json_merge_module, json_rest_module;
     XrXirJsonCodecSite json_parse;
     bool has_json_parse;
-    AstNode *json_parse_call;
+    SourceNode *json_parse_call;
     struct SourceJsonRecordReader *json_record_readers;
     uint32_t atomic_module, atomic_declaration, atomic_members[10];
     uint32_t task_module, task_declaration, task_members[3];

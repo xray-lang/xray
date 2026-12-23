@@ -11,8 +11,8 @@
  *   Source imports read the real immutable slot through a direct dependency.
  *   Common verification and Instance receiving independently prove permission.
  */
-static bool source_exported_const_syntax(SourceContext *ctx,AstNode *node) {
-    return !ctx->interactive && node && node->type==AST_CONST_DECL && node->is_exported && node->as.var_decl.is_const;
+static bool source_exported_const_syntax(SourceContext *ctx,SourceNode *node) {
+    return !ctx->interactive && node && source_form(ctx, node)==AST_CONST_DECL && source_is_exported(ctx, node) && source_var_decl_form(ctx, node).is_const;
 }
 static bool source_exported_const(SourceContext *ctx,const SourceName *name) {
     if (!name || (name->kind!=SOURCE_SLOT && name->kind!=SOURCE_UNIT_SLOT) || name->mutable || name->index>=ctx->slot_count)
@@ -27,14 +27,14 @@ static bool source_exported_const_ground(SourceContext *ctx,SourceName *binding,
     if(ctx->diagnostic.status!=XR_XIR_OK)return false;
     if(!source_exported_const(ctx,target))return true;
     if(source_name_ready(target))*output=(SourceExpectedType){true,target->type,false,false};
-    else if(target->node && target->node->as.var_decl.type_annotation) {
+    else if(target->node && source_var_decl_form(ctx, target->node).type_annotation) {
         XrXirType type=XR_XIR_UNIT;
-        if(!source_type(ctx,target->node->as.var_decl.type_annotation,&type))return false;
+        if(!source_type(ctx,source_var_decl_form(ctx, target->node).type_annotation,&type))return false;
         *output=(SourceExpectedType){true,type,false,false};
     }
     return true;
 }
-static bool source_imported_slot_type(SourceContext *ctx,AstNode *node,const SourceName *target,XrXirType *type) {
+static bool source_imported_slot_type(SourceContext *ctx,SourceNode *node,const SourceName *target,XrXirType *type) {
     if(!source_exported_const(ctx,target) || !source_name_ready(target) ||
         !ctx->slot_fact_present || !ctx->slot_fact_present[target->index] ||
         ctx->slot_facts[target->index].slot!=target->index || ctx->slot_facts[target->index].exported!=1 ||
@@ -47,7 +47,7 @@ static bool source_imported_slot_type(SourceContext *ctx,AstNode *node,const Sou
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"imported slot requires a direct module dependency");
     *type=target->type;return true;
 }
-static bool source_imported_value(SourceContext *ctx,AstNode *node,SourceName *binding,
+static bool source_imported_value(SourceContext *ctx,SourceNode *node,SourceName *binding,
     SourceName *target,SourceExpectedType expected,SourceValue *value) {
     if (target && target->kind==SOURCE_IMPORT)target=imported_declaration(ctx,target,target->imported);
     if (!target || (target->kind!=SOURCE_SLOT && target->kind!=SOURCE_UNIT_SLOT))

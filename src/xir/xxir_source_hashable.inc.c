@@ -1,11 +1,11 @@
 #include "../types/xty_native_opaque.h"
 /* Builtin contract discovery supplies candidate IDs. Common signature and
  * obligation verification supplies their meaning, including conditional bounds. */
-static bool source_hashable_marker(SourceContext *ctx,const XrTypeRef *ref) {
-    return ref && ref->kind==XR_TREF_NAMED && !ref->nchildren && ref->name &&
-        source_predicate_marker(ctx,ref->name)==XR_XIR_CONSTRAINT_HASHABLE;
+static bool source_hashable_marker(SourceContext *ctx,const SourceTypeRef *ref) {
+    return ref && source_type_ref_form(ctx, ref).kind==XR_TREF_NAMED && !source_type_ref_form(ctx, ref).nchildren && source_type_ref_form(ctx, ref).name &&
+        source_predicate_marker(ctx,source_type_ref_form(ctx, ref).name)==XR_XIR_CONSTRAINT_HASHABLE;
 }
-static bool source_hashable_owner_marker(SourceContext *ctx,SourceName *owner,const XrTypeRef *ref) {
+static bool source_hashable_owner_marker(SourceContext *ctx,SourceName *owner,const SourceTypeRef *ref) {
     SourceTypeScope scope=ctx->type_scope;uint32_t module=ctx->module;
     SourceNominalDeclaration declaration;
     if(!source_nominal_declaration(ctx,owner->node,&declaration))return false;

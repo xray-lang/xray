@@ -20,15 +20,15 @@ static bool source_sys_module(SourceContext *ctx, uint32_t module) {
 }
 /* True for the callee sys.Thread.spawn, where sys names the standard sys
  * module whatever the import calls it. */
-static bool source_thread_spawn_callee(SourceContext *ctx, AstNode *callee) {
-    if (!callee || callee->type != AST_MEMBER_ACCESS || !source_text_same(ctx, NULL, callee->as.member_access.name, "spawn"))
+static bool source_thread_spawn_callee(SourceContext *ctx, SourceNode *callee) {
+    if (!callee || source_form(ctx, callee) != AST_MEMBER_ACCESS || !source_text_same(ctx, NULL, source_member_access_form(ctx, callee).name, "spawn"))
         return false;
-    AstNode *type = callee->as.member_access.object;
-    if (!type || type->type != AST_MEMBER_ACCESS || !source_text_same(ctx, NULL, type->as.member_access.name, "Thread"))
+    SourceNode *type = source_member_access_form(ctx, callee).object;
+    if (!type || source_form(ctx, type) != AST_MEMBER_ACCESS || !source_text_same(ctx, NULL, source_member_access_form(ctx, type).name, "Thread"))
         return false;
-    AstNode *module = type->as.member_access.object;
-    if (!module || module->type != AST_VARIABLE) return false;
-    SourceName *binding = visible_name(ctx, module->as.variable.name);
+    SourceNode *module = source_member_access_form(ctx, type).object;
+    if (!module || source_form(ctx, module) != AST_VARIABLE) return false;
+    SourceName *binding = visible_name(ctx, source_variable_form(ctx, module).name);
     return binding && binding->kind == SOURCE_MODULE && source_sys_module(ctx, binding->module);
 }
 static bool source_native_thread_declaration(SourceContext *ctx) {
@@ -60,29 +60,29 @@ static bool source_native_thread_declaration(SourceContext *ctx) {
     record->type = (XrXirSourceType) {(XrXirType) XR_XIR_TYPE_PARAMETER_BASE, ctx->thread_declaration, true};
     return true;
 }
-static bool source_thread_type(SourceContext *ctx, AstNode *node, XrXirType element, XrXirType *type) {
+static bool source_thread_type(SourceContext *ctx, SourceNode *node, XrXirType element, XrXirType *type) {
     if (xr_xir_type_is_cell(&ctx->types, element))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Thread element is not admitted in this source slice");
     return source_native_thread_declaration(ctx) && source_intern_type(ctx,
         (XrXirTypeNode) {.kind = XR_XIR_TYPE_TASK, .element = element, .result = XR_XIR_NEVER,
             .flags = XR_XIR_TASK_THREAD}, type);
 }
-static bool source_native_thread_type(SourceContext *ctx, XrTypeRef *ref, XrXirType *type) {
-    const XrNativeTypeDeclaration *native = source_native_find(ctx, ref->name);
-    if (!native || native->id != XR_NATIVE_DECLARATION_THREAD || ref->nchildren != 1 || !ref->children ||
-        source_native_type_shadowed(ctx, ref->name))
+static bool source_native_thread_type(SourceContext *ctx, SourceTypeRef *ref, XrXirType *type) {
+    const XrNativeTypeDeclaration *native = source_native_find(ctx, source_type_ref_form(ctx, ref).name);
+    if (!native || native->id != XR_NATIVE_DECLARATION_THREAD || source_type_ref_form(ctx, ref).nchildren != 1 || !source_type_ref_form(ctx, ref).children ||
+        source_native_type_shadowed(ctx, source_type_ref_form(ctx, ref).name))
         return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "type name does not bind the governed Thread declaration");
     if (ctx->depth >= 128) return source_fail(ctx, NULL, XR_XIR_BUDGET, "source type depth exhausted");
     ++ctx->depth;
     XrXirType element = XR_XIR_UNIT;
     bool ok = true;
-    if (!ref->children[0] || ref->children[0]->kind != XR_TREF_NULL) ok = source_type(ctx, ref->children[0], &element);
+    if (!source_type_ref_form(ctx, ref).children[0] || source_type_ref_form(ctx, source_type_ref_form(ctx, ref).children[0]).kind != XR_TREF_NULL) ok = source_type(ctx, source_type_ref_form(ctx, ref).children[0], &element);
     --ctx->depth;
     if (!ok || !source_thread_type(ctx, NULL, element, type)) return false;
-    XrXirSourceRange range = {ctx->module, ref->line, ref->column, ref->line, ref->column};
+    XrXirSourceRange range = {ctx->module, source_type_ref_form(ctx, ref).line, source_type_ref_form(ctx, ref).column, source_type_ref_form(ctx, ref).line, source_type_ref_form(ctx, ref).column};
     return source_query_target_reference(ctx, range, ctx->thread_declaration, XR_XIR_SOURCE_TYPE_USE);
 }
-static bool source_thread_member_reference(SourceContext *ctx, AstNode *node, const XrNativeMemberDeclaration *member) {
+static bool source_thread_member_reference(SourceContext *ctx, SourceNode *node, const XrNativeMemberDeclaration *member) {
     if (!member->id || member->id > sizeof(ctx->thread_members) / sizeof(ctx->thread_members[0]))
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "Thread member identity is not admitted");
     uint32_t slot = member->id - 1;
@@ -107,16 +107,16 @@ static bool source_thread_member_reference(SourceContext *ctx, AstNode *node, co
 }
 /* join waits for the body and gives its result, or raises its panic; done
  * says whether the body has ended. Neither suspends. */
-static bool source_thread_member(SourceContext *ctx, AstNode *node, SourceValue receiver, bool method, SourceValue *value) {
+static bool source_thread_member(SourceContext *ctx, SourceNode *node, SourceValue receiver, bool method, SourceValue *value) {
     if (!source_native_thread_declaration(ctx)) return false;
-    AstNode *name_node = method ? node->as.call_expr.callee : node;
+    SourceNode *name_node = method ? source_call_expr_form(ctx, node).callee : node;
     const XrNativeTypeDeclaration *native = xr_native_declaration_by_id(XR_NATIVE_DECLARATION_THREAD);
-    const XrNativeMemberDeclaration *member = source_native_member(ctx, native, name_node->as.member_access.name);
+    const XrNativeMemberDeclaration *member = source_native_member(ctx, native, source_member_access_form(ctx, name_node).name);
     if (!member) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "unknown Thread member");
     if (member->is_method != method)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, member->is_method ?
             "Thread method must be called with parentheses" : "Thread property cannot be called as a method");
-    if (method && (node->as.call_expr.arg_count || node->as.call_expr.type_arg_count || node->as.call_expr.default_arg_count))
+    if (method && (source_call_expr_form(ctx, node).arg_count || source_call_expr_form(ctx, node).type_arg_count || source_call_expr_form(ctx, node).default_arg_count))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Thread method accepts no arguments");
     const XrXirTypeNode *handle = xr_xir_type_node(&ctx->types, receiver.type);
     XrXirInstruction op = {.args = {receiver.id, 0}};
@@ -131,16 +131,16 @@ static bool source_thread_member(SourceContext *ctx, AstNode *node, SourceValue 
  * function value that takes no arguments, such as a function literal, or a
  * direct call whose arguments are evaluated here, as go evaluates them. It
  * may not throw; its result crosses to the joiner, so it is Sendable. */
-static bool source_thread_spawn(SourceContext *ctx, AstNode *node, SourceExpectedType context, SourceValue *value) {
-    CallExprNode *call = &node->as.call_expr;
-    if (call->type_arg_count || call->default_arg_count || call->arg_count != 1 || !call->arguments ||
-        (call->arg_accesses && call->arg_accesses[0] != XR_CALL_ARG_PLAIN))
+static bool source_thread_spawn(SourceContext *ctx, SourceNode *node, SourceExpectedType context, SourceValue *value) {
+    SourceCallExprForm call = source_call_expr_form(ctx, node);
+    if (call.type_arg_count || call.default_arg_count || call.arg_count != 1 || !call.arguments ||
+        (call.arg_accesses && call.arg_accesses[0] != XR_CALL_ARG_PLAIN))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE,
             "sys.Thread.spawn takes one body: a function value with no parameters or a direct call");
-    AstNode *body = call->arguments[0];
-    for (uint32_t depth = 0; body && body->type == AST_GROUPING; ++depth) {
+    SourceNode *body = call.arguments[0];
+    for (uint32_t depth = 0; body && source_form(ctx, body) == AST_GROUPING; ++depth) {
         if (depth >= 128) return source_fail(ctx, node, XR_XIR_BUDGET, "sys.Thread.spawn body depth exhausted");
-        body = body->as.grouping;
+        body = source_grouping_form(ctx, body);
     }
     if (!body) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "sys.Thread.spawn lost its body");
     SourceExpectedType child = {0};
@@ -150,7 +150,7 @@ static bool source_thread_spawn(SourceContext *ctx, AstNode *node, SourceExpecte
     SourceName *binding = NULL, *target = NULL;
     SourceDirectArguments prepared = {0};
     uint32_t function = UINT32_MAX;
-    if (body->type == AST_CALL_EXPR) {
+    if (source_form(ctx, body) == AST_CALL_EXPR) {
         if (!source_spawn_target(ctx, node, body, &binding, &target) ||
             !source_spawn_arguments(ctx, node, body, target, child,
                 "sys.Thread.spawn argument access mode is not admitted", &function, &prepared)) return false;
@@ -162,6 +162,6 @@ static bool source_thread_spawn(SourceContext *ctx, AstNode *node, SourceExpecte
     XrXirInstruction op = {XR_XIR_GO_PINNED, XR_XIR_UNIT, {0}, {0}, function, {0}};
     return source_thread_type(ctx, body, prepared.result, &op.type) &&
         source_type_arguments(ctx, body, prepared.substitution.types, prepared.substitution.count, &op) &&
-        (!target || source_query_reference(ctx, body->as.call_expr.callee, binding, target, XR_XIR_SOURCE_CALL)) &&
+        (!target || source_query_reference(ctx, source_call_expr_form(ctx, body).callee, binding, target, XR_XIR_SOURCE_CALL)) &&
         source_hir_call_group(ctx, prepared.signature, op, prepared.values, value);
 }

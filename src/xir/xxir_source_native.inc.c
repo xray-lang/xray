@@ -26,7 +26,7 @@ static bool source_query_target_reference(SourceContext *ctx, XrXirSourceRange r
     uint32_t declaration, XrXirSourceAccess access) {
     return source_query_target_selected_reference(ctx,range,range,declaration,access);
 }
-static bool source_query_target_token_reference(SourceContext *ctx, AstNode *node,
+static bool source_query_target_token_reference(SourceContext *ctx, SourceNode *node,
     uint32_t declaration, XrXirSourceAccess access) {
     XrXirSourceRange selection=source_query_token_range(ctx,node);
     return ctx->diagnostic.status==XR_XIR_OK&&source_query_target_selected_reference(ctx,
@@ -67,11 +67,11 @@ static bool source_array_element_type(SourceContext *ctx, XrXirType element, XrX
     XrXirModule module = source_module_view(ctx,&declarations);
     XrXirStatus status;
     if (ctx->type_scope.active) {
-        AstNode *node = ctx->type_scope.node;
-        const char *name = node->type == AST_INTERFACE_DECL ? node->as.interface_decl.name :
-            node->type == AST_CLASS_DECL ? node->as.class_decl.name :
-            node->type == AST_STRUCT_DECL ? node->as.struct_decl.name :
-            node->type == AST_ENUM_DECL ? node->as.enum_decl.name : NULL;
+        SourceNode *node = ctx->type_scope.node;
+        const char *name = source_form(ctx, node) == AST_INTERFACE_DECL ? source_interface_decl_form(ctx, node).name :
+            source_form(ctx, node) == AST_CLASS_DECL ? source_class_decl_form(ctx, node).name :
+            source_form(ctx, node) == AST_STRUCT_DECL ? source_class_decl_form(ctx, node).name :
+            source_form(ctx, node) == AST_ENUM_DECL ? source_enum_decl_form(ctx, node).name : NULL;
         SourceName *owner = name ? find_name(ctx, ctx->names[ctx->module], name) : NULL;
         if (!owner || owner->node != node || (owner->kind != SOURCE_INTERFACE && owner->kind != SOURCE_NOMINAL))
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"type scope has no authentic declaration owner");
@@ -79,13 +79,13 @@ static bool source_array_element_type(SourceContext *ctx, XrXirType element, XrX
             ctx->nominals.declarations[owner->index].parameter_count;
         if (ctx->type_scope.interface_member) {
             uint32_t member = ctx->type_scope.interface_member - 1;
-            if (owner->kind != SOURCE_INTERFACE || member >= (uint32_t)node->as.interface_decl.method_count)
+            if (owner->kind != SOURCE_INTERFACE || member >= (uint32_t)source_interface_decl_form(ctx, node).method_count)
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"type scope method owner is invalid");
-            AstNode *method = node->as.interface_decl.methods[member];
-            if (!method || method->type != AST_INTERFACE_METHOD || method->as.interface_method.type_param_count < 0 ||
-                (uint32_t)method->as.interface_method.type_param_count > 65536 - count)
+            SourceNode *method = source_interface_decl_form(ctx, node).methods[member];
+            if (!method || source_form(ctx, method) != AST_INTERFACE_METHOD || source_interface_method_form(ctx, method).type_param_count < 0 ||
+                (uint32_t)source_interface_method_form(ctx, method).type_param_count > 65536 - count)
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"type scope method parameters are invalid");
-            count += (uint32_t)method->as.interface_method.type_param_count;
+            count += (uint32_t)source_interface_method_form(ctx, method).type_param_count;
         }
         status = element != XR_XIR_UNIT && !xr_xir_type_is_cell(&ctx->types,element) &&
             xr_xir_type_span(&ctx->types,element) <= count ? XR_XIR_OK : XR_XIR_BAD_TYPE;
@@ -162,49 +162,49 @@ static bool source_native_type_shadowed(SourceContext *ctx, const char *name) {
     if (find_name(ctx, ctx->locals, name) || find_name(ctx, ctx->names[ctx->module], name) ||
         source_history_name(ctx,name)) return true;
     int count;
-    XrGenericParam **parameters = source_type_parameters(ctx, &count);
+    SourceGenericParameter **parameters = source_type_parameters(ctx, &count);
     for (int i = 0; i < count; ++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return true;
-        if (source_text_same(ctx, NULL, name, parameters[i]->name)) return true;
+        if (source_text_same(ctx, NULL, name, source_generic_parameter_form(ctx, parameters[i]).name)) return true;
     }
     /* Source still needs the hoist scan. Checked declarations have already
      * been loaded into the module's names above and carry no source AST. */
-    AstNode *module = ctx->module < (uint32_t)ctx->graph->spec_count ? ctx->graph->specs[ctx->module].ast : NULL;
+    SourceNode *module = ctx->module < (uint32_t)ctx->graph->spec_count ? source_module_root(ctx, ctx->module) : NULL;
     if (!module) return false;
-    for (int i = 0; i < module->as.program.count; ++i) {
-        AstNode *node = module->as.program.statements[i];
+    for (int i = 0; i < source_program_form(ctx, module).count; ++i) {
+        SourceNode *node = source_program_form(ctx, module).statements[i];
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return true;
-        const char *declared = node->type == AST_FUNCTION_DECL ? node->as.function_decl.name :
-            node->type == AST_CLASS_DECL ? node->as.class_decl.name :
-            node->type == AST_STRUCT_DECL ? node->as.struct_decl.name :
-            node->type == AST_ENUM_DECL ? node->as.enum_decl.name :
-            node->type == AST_VAR_DECL || node->type == AST_CONST_DECL ? node->as.var_decl.name : NULL;
+        const char *declared = source_form(ctx, node) == AST_FUNCTION_DECL ? source_function_decl_form(ctx, node).name :
+            source_form(ctx, node) == AST_CLASS_DECL ? source_class_decl_form(ctx, node).name :
+            source_form(ctx, node) == AST_STRUCT_DECL ? source_class_decl_form(ctx, node).name :
+            source_form(ctx, node) == AST_ENUM_DECL ? source_enum_decl_form(ctx, node).name :
+            source_form(ctx, node) == AST_VAR_DECL || source_form(ctx, node) == AST_CONST_DECL ? source_var_decl_form(ctx, node).name : NULL;
         if (declared && source_text_same(ctx, NULL, declared, name)) return true;
-        if (node->type == AST_IMPORT_STMT) {
-            ImportStmtNode *import = &node->as.import_stmt;
-            if (!import->member_count && import->alias && source_text_same(ctx, NULL, import->alias, name)) return true;
-            for (int m = 0; m < import->member_count; ++m) {
+        if (source_form(ctx, node) == AST_IMPORT_STMT) {
+            SourceImportStmtForm import = source_import_stmt_form(ctx, node);
+            if (!import.member_count && import.alias && source_text_same(ctx, NULL, import.alias, name)) return true;
+            for (int m = 0; m < import.member_count; ++m) {
                 if (!((ctx)->diagnostic.status == XR_XIR_OK)) return true;
-                const char *alias = import->members[m].alias ? import->members[m].alias : import->members[m].name;
+                const char *alias = import.members[m].alias ? import.members[m].alias : import.members[m].name;
                 if (source_text_same(ctx, NULL, alias, name)) return true;
             }
         }
     }
     return false;
 }
-static bool source_native_array_type(SourceContext *ctx, XrTypeRef *ref, XrXirType *type) {
-    const XrNativeTypeDeclaration *native = source_native_find(ctx,ref->name);
-    if (!native || native->id != XR_NATIVE_DECLARATION_ARRAY || (ref->nchildren < 0 || (uint32_t)ref->nchildren != native->parameter_count) ||
-        !ref->children || source_native_type_shadowed(ctx, ref->name))
+static bool source_native_array_type(SourceContext *ctx, SourceTypeRef *ref, XrXirType *type) {
+    const XrNativeTypeDeclaration *native = source_native_find(ctx,source_type_ref_form(ctx, ref).name);
+    if (!native || native->id != XR_NATIVE_DECLARATION_ARRAY || (source_type_ref_form(ctx, ref).nchildren < 0 || (uint32_t)source_type_ref_form(ctx, ref).nchildren != native->parameter_count) ||
+        !source_type_ref_form(ctx, ref).children || source_native_type_shadowed(ctx, source_type_ref_form(ctx, ref).name))
         return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "type name does not bind the governed Array declaration");
     if (ctx->depth >= 128) return source_fail(ctx, NULL, XR_XIR_BUDGET, "source type depth exhausted");
     ++ctx->depth;
     XrXirType element;
-    bool ok = source_type(ctx, ref->children[0], &element);
+    bool ok = source_type(ctx, source_type_ref_form(ctx, ref).children[0], &element);
     --ctx->depth;
     if (!ok || !source_array_element_type(ctx, element, type) || !source_native_array_declaration(ctx)) return false;
-    XrXirSourceRange range = {ctx->module, ref->line, ref->column, ref->line, 0};
-    if (range.column > 0 && source_text_size(ctx, ref->name) <= (size_t) (INT_MAX - range.column))
-        range.end_column = range.column + (int) source_text_size(ctx, ref->name);
+    XrXirSourceRange range = {ctx->module, source_type_ref_form(ctx, ref).line, source_type_ref_form(ctx, ref).column, source_type_ref_form(ctx, ref).line, 0};
+    if (range.column > 0 && source_text_size(ctx, source_type_ref_form(ctx, ref).name) <= (size_t) (INT_MAX - range.column))
+        range.end_column = range.column + (int) source_text_size(ctx, source_type_ref_form(ctx, ref).name);
     return source_query_target_reference(ctx, range, ctx->array_declaration, XR_XIR_SOURCE_TYPE_USE);
 }

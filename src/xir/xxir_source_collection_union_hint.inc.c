@@ -6,7 +6,7 @@ typedef struct SourceCollectionUnionHint {
     XrXirType key;
     bool present;
 } SourceCollectionUnionHint;
-static bool source_collection_key_spelling_available(SourceContext *ctx,AstNode *site,XrXirType type,uint32_t depth) {
+static bool source_collection_key_spelling_available(SourceContext *ctx,SourceNode *site,XrXirType type,uint32_t depth) {
     if(!source_request_poll(ctx,site))return false;
     if(depth>=128)return source_fail(ctx,site,XR_XIR_BUDGET,"collection key spelling depth exhausted");
     if(source_scalar_type_name(type))return true;
@@ -27,7 +27,7 @@ static bool source_collection_key_spelling_available(SourceContext *ctx,AstNode 
     if(ctx->diagnostic.status!=XR_XIR_OK)return false;
     if(!resolved || resolved->index!=current.nominal.declaration)return false;
     SourceCollectionAliasLookup lookup={.ctx=ctx,.site=site,.name=name};
-    if(!source_collection_alias_at(ctx->graph->specs[ctx->module].ast,&lookup))return false;
+    if(!source_collection_alias_at(source_module_root(ctx, ctx->module),&lookup))return false;
     if(!lookup.found || lookup.shadowed)return false;
     for(uint32_t n=0;n<current.nominal.argument_count;++n)
         if(!source_collection_key_spelling_available(ctx,site,current.nominal.arguments[n],depth+1))return false;
@@ -36,11 +36,11 @@ static bool source_collection_key_spelling_available(SourceContext *ctx,AstNode 
 /* A collection literal takes its type from its context, and a union context
  * does not pick a member for it, so a declared union would not type such an
  * element. No union repair is offered for a collection holding one. */
-static bool source_collection_context_literal(AstNode *item) {
-    for(uint32_t depth=0;item && item->type==AST_GROUPING && depth<128;++depth)item=item->as.grouping;
-    return item && (item->type==AST_ARRAY_LITERAL || item->type==AST_MAP_LITERAL);
+static bool source_collection_context_literal(const SourceContext *ctx, SourceNode *item) {
+    for(uint32_t depth=0;item && source_form(ctx, item)==AST_GROUPING && depth<128;++depth)item=source_grouping_form(ctx, item);
+    return item && (source_form(ctx, item)==AST_ARRAY_LITERAL || source_form(ctx, item)==AST_MAP_LITERAL);
 }
-static bool source_collection_union_hint(SourceContext *ctx,AstNode *node,
+static bool source_collection_union_hint(SourceContext *ctx,SourceNode *node,
     const XrXirTypedCollectionInput *input,SourceCollectionUnionHint *out) {
     *out=(SourceCollectionUnionHint){0};
     bool constructor_visible=false;
@@ -48,11 +48,11 @@ static bool source_collection_union_hint(SourceContext *ctx,AstNode *node,
     if(!constructor_visible)return true;
     XrXirType *values=source_alloc(ctx,input->count,sizeof(*values));if(!values)return false;
     bool map=input->kind==XR_XIR_TYPED_COLLECTION_MAP;XrXirType key=XR_XIR_UNIT;
-    if(node->type!=(map?AST_MAP_LITERAL:AST_ARRAY_LITERAL))return true;
-    AstNode **items=map?node->as.map_literal.values:node->as.array_literal.elements;
-    uint32_t written=(uint32_t)(map?node->as.map_literal.count:node->as.array_literal.count);
+    if(source_form(ctx, node)!=(map?AST_MAP_LITERAL:AST_ARRAY_LITERAL))return true;
+    SourceNode **items=map?source_map_literal_form(ctx, node).values:source_array_literal_form(ctx, node).elements;
+    uint32_t written=(uint32_t)(map?source_map_literal_form(ctx, node).count:source_array_literal_form(ctx, node).count);
     for(uint32_t n=0;n<input->count && n<written;++n)
-        if(!input->entries[n].spread && source_collection_context_literal(items[n]))return true;
+        if(!input->entries[n].spread && source_collection_context_literal(ctx, items[n]))return true;
     for(uint32_t n=0;n<input->count;++n) {
         if(!source_request_poll(ctx,node))return false;
         XrXirTypedCollection entry={0};XrXirTypedCollectionError error={0};

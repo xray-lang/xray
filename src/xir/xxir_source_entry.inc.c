@@ -6,8 +6,8 @@
  *
  * xxir_source_entry.inc.c - Entry-file ownership of executable statements
  */
-static bool source_module_declaration(const AstNode *node) {
-    switch (node->type) {
+static bool source_module_declaration(const SourceContext *ctx, const SourceNode *node) {
+    switch (source_form(ctx, node)) {
     case AST_IMPORT_STMT: case AST_EXPORT_STMT:
     case AST_VAR_DECL: case AST_CONST_DECL: case AST_DESTRUCTURE_DECL:
     case AST_FUNCTION_DECL: case AST_CLASS_DECL: case AST_STRUCT_DECL:
@@ -17,19 +17,19 @@ static bool source_module_declaration(const AstNode *node) {
     default: return false;
     }
 }
-static bool source_module_entry_check(SourceContext *ctx, const AstNode *program) {
+static bool source_module_entry_check(SourceContext *ctx, const SourceNode *program) {
     if (ctx->linkage_kind==XR_XIR_PROGRAM && ctx->module==(uint32_t)ctx->graph->entry_index)
         return true;
-    if (program->as.program.count<0 || (program->as.program.count && !program->as.program.statements))
+    if (source_program_form(ctx, program).count<0 || (source_program_form(ctx, program).count && !source_program_form(ctx, program).statements))
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"module statement inventory is missing");
     /* Library roots have no program entry; their initializers are declarations
      * too. Inspect only direct children, so initializer and function bodies keep
      * their ordinary construction rules. */
-    for (int i=0;i<program->as.program.count;++i) {
-        AstNode *node=program->as.program.statements[i];
+    for (int i=0;i<source_program_form(ctx, program).count;++i) {
+        SourceNode *node=source_program_form(ctx, program).statements[i];
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (!node) return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"module statement is missing");
-        if (!source_module_declaration(node))
+        if (!source_module_declaration(ctx, node))
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,
                 "E0335: imported modules allow only declarations and state initialization; move the statement to the entry file");
     }

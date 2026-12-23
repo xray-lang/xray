@@ -9,14 +9,14 @@
  * KEY CONCEPT:
  *   Declaration authority and definition-context proof precede operation recipes.
  */
-static bool source_atomic_prove(SourceContext *ctx, AstNode *node, XrXirType element, uint32_t marker) {
+static bool source_atomic_prove(SourceContext *ctx, SourceNode *node, XrXirType element, uint32_t marker) {
     XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
     XrXirStatus status=xr_xir_compile_type_constraints(&ctx->compile,&module,ctx->function,
         element,(XrXirConstraint){.markers=marker});
     if (status==XR_XIR_OK) status=xr_xir_compile_type_access(&ctx->compile,&module,ctx->function,element);
     return status==XR_XIR_OK || source_fail(ctx,node,status,"Atomic operation requires its definition-context constraint");
 }
-static bool source_atomic_construct(SourceContext *ctx,AstNode *node,AstNode *input,
+static bool source_atomic_construct(SourceContext *ctx,SourceNode *node,SourceNode *input,
     SourceExpectedType expected,SourceValue *value) {
     if (!input || source_native_type_shadowed(ctx,"Atomic"))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"constructor does not bind the governed Atomic declaration");
@@ -31,28 +31,28 @@ static bool source_atomic_construct(SourceContext *ctx,AstNode *node,AstNode *in
     return source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_ATOMIC_NEW,.type=type,.args={initial.id,0}},value) &&
         source_query_target_token_reference(ctx,node,ctx->atomic_declaration,XR_XIR_SOURCE_CALL);
 }
-static bool source_atomic_inferred_construct(SourceContext *ctx,AstNode *node,
+static bool source_atomic_inferred_construct(SourceContext *ctx,SourceNode *node,
     SourceExpectedType context,SourceValue *value) {
-    CallExprNode *call=&node->as.call_expr;
-    if (call->type_arg_count<0 || call->type_arg_count>1 || call->default_arg_count || call->arg_count!=1 || !call->arguments ||
-        (call->arg_accesses && call->arg_accesses[0]!=XR_CALL_ARG_PLAIN))
+    SourceCallExprForm call = source_call_expr_form(ctx, node);
+    if (call.type_arg_count<0 || call.type_arg_count>1 || call.default_arg_count || call.arg_count!=1 || !call.arguments ||
+        (call.arg_accesses && call.arg_accesses[0]!=XR_CALL_ARG_PLAIN))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Atomic construction requires one ordinary initial value");
     SourceExpectedType expected={false,XR_XIR_UNIT,false, false};
-    if (call->type_arg_count) {
-        if (!call->type_args || !source_type(ctx,call->type_args[0],&expected.type)) return false;
+    if (call.type_arg_count) {
+        if (!call.type_args || !source_type(ctx,call.type_args[0],&expected.type)) return false;
         expected.present=true;
     } else if (context.present && xr_xir_type_is_atomic(&ctx->types,context.type))
         expected=(SourceExpectedType){true,xr_xir_atomic_element(&ctx->types,context.type),false, false};
-    return source_atomic_construct(ctx,node,call->arguments[0],expected,value);
+    return source_atomic_construct(ctx,node,call.arguments[0],expected,value);
 }
-static bool source_atomic_explicit_construct(SourceContext *ctx,AstNode *node,SourceValue *value) {
-    NewExprNode *call=&node->as.new_expr;
-    if (call->is_type_namespace || call->module_name || call->type_arg_count!=1 || !call->type_args ||
-        call->arg_count!=1 || !call->arguments || (call->arg_accesses && call->arg_accesses[0]!=XR_CALL_ARG_PLAIN))
+static bool source_atomic_explicit_construct(SourceContext *ctx,SourceNode *node,SourceValue *value) {
+    SourceNewExprForm call = source_new_expr_form(ctx, node);
+    if (call.is_type_namespace || call.module_name || call.type_arg_count!=1 || !call.type_args ||
+        call.arg_count!=1 || !call.arguments || (call.arg_accesses && call.arg_accesses[0]!=XR_CALL_ARG_PLAIN))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Atomic<T> construction requires one element type and initial value");
     XrXirType element=XR_XIR_UNIT;
-    return source_type(ctx,call->type_args[0],&element) &&
-        source_atomic_construct(ctx,node,call->arguments[0],(SourceExpectedType){true,element,false, false},value);
+    return source_type(ctx,call.type_args[0],&element) &&
+        source_atomic_construct(ctx,node,call.arguments[0],(SourceExpectedType){true,element,false, false},value);
 }
 static XrXirOp source_atomic_operation(XrNativeOperation operation) {
     switch (operation) {
@@ -69,7 +69,7 @@ static XrXirOp source_atomic_operation(XrNativeOperation operation) {
     default:return XR_XIR_INVALID;
     }
 }
-static bool source_atomic_member_reference(SourceContext *ctx,AstNode *node,
+static bool source_atomic_member_reference(SourceContext *ctx,SourceNode *node,
     const XrNativeMemberDeclaration *member) {
     if (!member->id || member->id>10)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Atomic member identity is invalid");
@@ -99,34 +99,34 @@ static bool source_atomic_member_reference(SourceContext *ctx,AstNode *node,
     }
     return source_query_target_token_reference(ctx,node,ctx->atomic_members[index],XR_XIR_SOURCE_CALL);
 }
-static bool source_atomic_call(SourceContext *ctx,AstNode *node,SourceValue receiver,SourceValue *value) {
-    CallExprNode *call=&node->as.call_expr;
+static bool source_atomic_call(SourceContext *ctx,SourceNode *node,SourceValue receiver,SourceValue *value) {
+    SourceCallExprForm call = source_call_expr_form(ctx, node);
     if (!source_native_atomic_declaration(ctx)) return false;
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_ATOMIC);
-    const XrNativeMemberDeclaration *member=source_native_member(ctx,native,call->callee->as.member_access.name);
+    const XrNativeMemberDeclaration *member=source_native_member(ctx,native,source_member_access_form(ctx, call.callee).name);
     XrXirOp operation=member ? source_atomic_operation(member->operation) : XR_XIR_INVALID;
     if (!member || !member->is_public || operation==XR_XIR_INVALID)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Atomic member has no admitted operation contract");
     uint32_t required=xr_xir_atomic_required_operands(operation)-1;
     uint32_t maximum=operation==XR_XIR_ATOMIC_TO_STRING ? required : required+1;
-    if (call->arg_count<0 || (uint32_t)call->arg_count<required || (uint32_t)call->arg_count>maximum ||
-        call->type_arg_count || call->default_arg_count || (call->arg_count && !call->arguments))
+    if (call.arg_count<0 || (uint32_t)call.arg_count<required || (uint32_t)call.arg_count>maximum ||
+        call.type_arg_count || call.default_arg_count || (call.arg_count && !call.arguments))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Atomic method requires its declared value operands and optional ordering");
     XrXirType element=xr_xir_atomic_element(&ctx->types,receiver.type);
     uint32_t marker=operation==XR_XIR_ATOMIC_TOGGLE ? XR_XIR_CONSTRAINT_ATOMIC_BOOLEAN :
         operation>=XR_XIR_ATOMIC_ADD && operation<=XR_XIR_ATOMIC_FETCH_SUB ? XR_XIR_CONSTRAINT_ATOMIC_NUMBER : XR_XIR_CONSTRAINT_ATOMIC_VALUE;
     if (!source_atomic_prove(ctx,node,element,marker)) return false;
     SourceValue operands[4]={receiver};
-    for (uint32_t p=0;p<(uint32_t)call->arg_count;++p) {
-        if (call->arg_accesses && call->arg_accesses[p]!=XR_CALL_ARG_PLAIN)
+    for (uint32_t p=0;p<(uint32_t)call.arg_count;++p) {
+        if (call.arg_accesses && call.arg_accesses[p]!=XR_CALL_ARG_PLAIN)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Atomic method operands are ordinary values");
         if (p<required) {
-            if (!source_plan_expression(ctx,call->arguments[p],(SourceExpectedType){true,element,false, false},&operands[p+1])) return false;
+            if (!source_plan_expression(ctx,call.arguments[p],(SourceExpectedType){true,element,false, false},&operands[p+1])) return false;
             if (operands[p+1].type!=element) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Atomic method operand must have the exact element type");
         } else {
             XrXirType expected=XR_XIR_UNIT;
             if (!source_ordering_type(ctx,&expected) || !source_nullable_type(ctx,expected,&expected) ||
-                !source_plan_expression(ctx,call->arguments[p],(SourceExpectedType){true,expected,false, false},&operands[p+1])) return false;
+                !source_plan_expression(ctx,call.arguments[p],(SourceExpectedType){true,expected,false, false},&operands[p+1])) return false;
             XrXirType ordering=operands[p+1].type;
             if (!xr_xir_type_is_nullable(&ctx->types,ordering) ||
                 !xr_xir_nominal_native_ordering(&ctx->types,xr_xir_nullable_element(&ctx->types,ordering)))
@@ -141,6 +141,6 @@ static bool source_atomic_call(SourceContext *ctx,AstNode *node,SourceValue rece
         fields[0]=(XrXirCallableParameter){element,0,0};fields[1]=(XrXirCallableParameter){XR_XIR_BOOL,0,0};
         if (!source_hir_tuple_type(ctx,fields,2,&result)) return false;
     }
-    return source_recipe_group(ctx,(XrXirInstruction){.op=operation,.type=result},operands,(uint32_t)call->arg_count+1,value) &&
+    return source_recipe_group(ctx,(XrXirInstruction){.op=operation,.type=result},operands,(uint32_t)call.arg_count+1,value) &&
         source_atomic_member_reference(ctx,node,member);
 }

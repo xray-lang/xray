@@ -17,20 +17,20 @@ typedef struct SourceNativeReadInput {
     const char *diagnostic;
     SourceCallDisplayBinding *display;
 } SourceNativeReadInput;
-static bool source_native_read_declaration(SourceContext *ctx,AstNode *node,uint32_t identity,SourceCallPlan *plan) {
+static bool source_native_read_declaration(SourceContext *ctx,SourceNode *node,uint32_t identity,SourceCallPlan *plan) {
     if(!identity)return true;
-    AstNode *callee=node->as.call_expr.callee;
+    SourceNode *callee=source_call_expr_form(ctx, node).callee;
     const XrNativeTypeDeclaration *owner=xr_native_declaration_by_id(identity);
-    const XrNativeMemberDeclaration *member=callee&&callee->type==AST_MEMBER_ACCESS?
-        source_native_member(ctx,owner,callee->as.member_access.name):NULL;
+    const XrNativeMemberDeclaration *member=callee&&source_form(ctx, callee)==AST_MEMBER_ACCESS?
+        source_native_member(ctx,owner,source_member_access_form(ctx, callee).name):NULL;
     if(!member)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"native READ call has no actual declaration");
     plan->declaration.native_owner=identity;plan->declaration.native_member=member;return true;
 }
-static bool source_native_read_arguments(SourceContext *ctx,AstNode *node,const SourceNativeReadInput *input) {
+static bool source_native_read_arguments(SourceContext *ctx,SourceNode *node,const SourceNativeReadInput *input) {
     if(!input)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"native READ input is missing");
     const XrXirType *parameters=input->parameters;uint32_t minimum=input->minimum,maximum=input->maximum;
     SourceValue *values=input->values;uint32_t *supplied=input->supplied;const char *diagnostic=input->diagnostic;
-    if (!node || node->type!=AST_CALL_EXPR || minimum>maximum ||
+    if (!node || source_form(ctx, node)!=AST_CALL_EXPR || minimum>maximum ||
         (maximum && (!parameters || !values)) || !supplied)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"native READ parameter vector is inconsistent");
     SourceCallSyntax syntax;
@@ -61,7 +61,7 @@ static bool source_native_read_arguments(SourceContext *ctx,AstNode *node,const 
     *supplied=(uint32_t)syntax.arg_count;
     return true;
 }
-static bool source_native_read_signature(SourceContext *ctx,AstNode *node,XrXirType owner,
+static bool source_native_read_signature(SourceContext *ctx,SourceNode *node,XrXirType owner,
     const XrNativeMemberDeclaration *member,const XrXirType *types,uint32_t count,XrXirType result,
     const SourceCallDisplayBinding *display) {
     if(!ctx->call_observations)return true;
@@ -100,7 +100,7 @@ typedef struct SourceNativeVariadicReadInput {
     uint32_t *supplied;
     const char *diagnostic;
 } SourceNativeVariadicReadInput;
-static bool source_native_variadic_read_arguments(SourceContext *ctx,AstNode *node,const SourceNativeVariadicReadInput *input) {
+static bool source_native_variadic_read_arguments(SourceContext *ctx,SourceNode *node,const SourceNativeVariadicReadInput *input) {
     if(!input)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"native variadic READ input is missing");
     XrXirType parameter=input->parameter;SourceValue **values=input->values;
     uint32_t *supplied=input->supplied;const char *diagnostic=input->diagnostic;

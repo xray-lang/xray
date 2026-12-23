@@ -13,7 +13,7 @@
  *   An unsafe function is called by name inside such a block and never becomes
  *   a value, because an ordinary callable type cannot carry its condition.
  */
-static bool source_unsafe_fail(SourceContext *ctx,AstNode *node,uint32_t function,const char *format) {
+static bool source_unsafe_fail(SourceContext *ctx,SourceNode *node,uint32_t function,const char *format) {
     const XrXirFunction *body=&ctx->functions[function];
     const uint32_t shown=body->name_length<80?body->name_length:80;
     char message[192];
@@ -21,19 +21,19 @@ static bool source_unsafe_fail(SourceContext *ctx,AstNode *node,uint32_t functio
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"unsafe function name exceeds its diagnostic");
     return source_fail(ctx,node,XR_XIR_BAD_TYPE,message);
 }
-static bool source_unsafe_call(SourceContext *ctx,AstNode *node,uint32_t function) {
+static bool source_unsafe_call(SourceContext *ctx,SourceNode *node,uint32_t function) {
     if (!(ctx->identities[function].promises&XR_XIR_FUNCTION_UNSAFE) ||
         ctx->bodies[ctx->function].unsafe_depth) return true;
     return source_unsafe_fail(ctx,node,function,"call to unsafe function '%.*s' requires an unsafe block");
 }
-static bool source_unsafe_value(SourceContext *ctx,AstNode *node,uint32_t function) {
+static bool source_unsafe_value(SourceContext *ctx,SourceNode *node,uint32_t function) {
     if (!(ctx->identities[function].promises&XR_XIR_FUNCTION_UNSAFE)) return true;
     return source_unsafe_fail(ctx,node,function,"unsafe function '%.*s' cannot be used as a value; call it directly");
 }
-static bool source_unsafe_expression(SourceContext *ctx,AstNode *node,
+static bool source_unsafe_expression(SourceContext *ctx,SourceNode *node,
     SourceExpectedType expected,SourceValue *value) {
-    AstNode *block=node->as.unsafe_expr.operand;
-    if (!block || block->type!=AST_BLOCK)
+    SourceNode *block=source_unsafe_expr_form(ctx, node).operand;
+    if (!block || source_form(ctx, block)!=AST_BLOCK)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"unsafe requires a lexical block");
     if (ctx->depth>=128 || ctx->bodies[ctx->function].unsafe_depth==UINT32_MAX)
         return source_fail(ctx,node,XR_XIR_BUDGET,"unsafe expression depth exhausted");
@@ -43,10 +43,10 @@ static bool source_unsafe_expression(SourceContext *ctx,AstNode *node,
     ctx->scope=locals;++ctx->depth;++ctx->bodies[function].lexical_depth;
     ++ctx->bodies[function].unsafe_depth;
     bool ok=source_block_functions(ctx,block);*value=(SourceValue){.type=XR_XIR_UNIT};
-    for (int i=0;ok && i<block->as.block.count;++i) {
-        AstNode *part=block->as.block.statements[i];
-        bool tail=i+1==block->as.block.count && part->type==AST_EXPR_STMT;
-        ok=tail?source_plan_expression(ctx,part->as.expr_stmt,expected,value):statement(ctx,part,false);
+    for (int i=0;ok && i<source_block_form(ctx, block).count;++i) {
+        SourceNode *part=source_block_form(ctx, block).statements[i];
+        bool tail=i+1==source_block_form(ctx, block).count && source_form(ctx, part)==AST_EXPR_STMT;
+        ok=tail?source_plan_expression(ctx,source_expr_stmt_form(ctx, part),expected,value):statement(ctx,part,false);
     }
     --ctx->bodies[function].unsafe_depth;--ctx->bodies[function].lexical_depth;--ctx->depth;
     ctx->locals=locals;ctx->scope=scope;

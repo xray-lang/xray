@@ -12,13 +12,13 @@
  */
 struct SourceComptimeSite {
     SourceComptimeSite *next;
-    AstNode *syntax;
+    SourceNode *syntax;
     uint32_t module,owner,declaration,helper;
     SourceExpectedType expected;
     XrXirValue value;
     uint32_t result_arity;
 };
-static const XrXirValue *source_closed_operand(SourceContext *ctx, AstNode *node) {
+static const XrXirValue *source_closed_operand(SourceContext *ctx, SourceNode *node) {
     for (const SourceComptimeSite *s = ctx->comptime_input; s; s = s->next) {
         if (!source_request_poll(ctx, node)) return NULL;
         if (s->syntax == node && s->module == ctx->module && s->owner == ctx->function)
@@ -26,7 +26,7 @@ static const XrXirValue *source_closed_operand(SourceContext *ctx, AstNode *node
     }
     return NULL;
 }
-static bool source_comptime_failure(SourceContext *ctx,AstNode *node,XrXirCtfeStatus status);
+static bool source_comptime_failure(SourceContext *ctx,SourceNode *node,XrXirCtfeStatus status);
 static XrXirStatus source_comptime_value_status(XrXirValueStatus status) {
     return status==XR_XIR_VALUE_OK?XR_XIR_OK:
         status==XR_XIR_VALUE_OOM?XR_XIR_OUT_OF_MEMORY:
@@ -36,20 +36,20 @@ static XrXirStatus source_comptime_value_status(XrXirValueStatus status) {
 }
 #include "xxir_source_comptime_tuple.inc.c"
 
-static bool source_comptime_body(SourceContext *ctx,AstNode *site,SourceExpectedType expected) {
-    AstNode *child=site?site->as.comptime_expr.expr:NULL;SourceValue value={0};
+static bool source_comptime_body(SourceContext *ctx,SourceNode *site,SourceExpectedType expected) {
+    SourceNode *child=site?source_comptime_expr_form(ctx, site).expr:NULL;SourceValue value={0};
     if (!child) return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"comptime has no expression");
     bool unit_block=false;
-    if (child->type==AST_BLOCK) {
+    if (source_form(ctx, child)==AST_BLOCK) {
         if (!source_block_functions(ctx,child)) return false;
         ++ctx->bodies[ctx->function].lexical_depth;
-        int count=child->as.block.count;
-        bool tail=count && child->as.block.statements[count-1]->type==AST_EXPR_STMT;
+        int count=source_block_form(ctx, child).count;
+        bool tail=count && source_form(ctx, source_block_form(ctx, child).statements[count-1])==AST_EXPR_STMT;
         int statements=tail?count-1:count;
-        for (int s=0;s<statements;++s) if (!statement(ctx,child->as.block.statements[s],false)) return false;
+        for (int s=0;s<statements;++s) if (!statement(ctx,source_block_form(ctx, child).statements[s],false)) return false;
         if (ctx->returned)
             return source_fail(ctx,child,XR_XIR_BAD_TYPE,"comptime block cannot return from its enclosing function");
-        if (tail) child=child->as.block.statements[count-1]->as.expr_stmt;
+        if (tail) child=source_expr_stmt_form(ctx, source_block_form(ctx, child).statements[count-1]);
         else { value=(SourceValue){.id=0,.type=XR_XIR_UNIT,.place={0}};unit_block=true; }
     }
     if (expected.present && !source_comptime_result_type(ctx,child,expected.type)) expected=(SourceExpectedType){0};
@@ -77,7 +77,7 @@ static bool source_comptime_open_body(SourceContext *ctx,uint32_t function,bool 
     }
     return true;
 }
-static bool source_comptime_thunk(SourceContext *ctx,AstNode *node,SourceExpectedType expected,uint32_t *output) {
+static bool source_comptime_thunk(SourceContext *ctx,SourceNode *node,SourceExpectedType expected,uint32_t *output) {
     uint32_t outer=ctx->function;
     if (ctx->function_count>=ctx->function_capacity || ctx->comptime_count>=ctx->comptime_capacity)
         return source_fail(ctx,node,XR_XIR_BUDGET,"comptime function inventory exhausted");
@@ -122,7 +122,7 @@ static bool source_comptime_thunk(SourceContext *ctx,AstNode *node,SourceExpecte
     if (ok) *output=f;
     return ok;
 }
-static bool source_comptime_expected_same(SourceContext *ctx,AstNode *node,SourceExpectedType left,SourceExpectedType right) {
+static bool source_comptime_expected_same(SourceContext *ctx,SourceNode *node,SourceExpectedType left,SourceExpectedType right) {
     if (left.present!=right.present || left.infer_result!=right.infer_result || left.inferred!=right.inferred) return false;
     if (!ctx->comptime_input_types)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"comptime expected context has no live Source type owner");
@@ -140,7 +140,7 @@ static bool source_comptime_expected_same(SourceContext *ctx,AstNode *node,Sourc
     }
     return source_comptime_type_matches(ctx,node,ctx->comptime_input_types,left.type,right.type);
 }
-static bool source_comptime_call(SourceContext *ctx,AstNode *node,uint32_t helper,SourceValue *value) {
+static bool source_comptime_call(SourceContext *ctx,SourceNode *node,uint32_t helper,SourceValue *value) {
     XrXirInstruction call={XR_XIR_CALL,ctx->functions[helper].result,{0},{0},helper,{0}};
     uint32_t count=ctx->generics[helper].parameter_count;
     XrXirType *arguments=count?source_alloc(ctx,count,sizeof(*arguments)):NULL;
@@ -152,7 +152,7 @@ static bool source_comptime_call(SourceContext *ctx,AstNode *node,uint32_t helpe
     if (count && !source_type_arguments(ctx,node,arguments,count,&call)) return false;
     return source_recipe_record(ctx,call,value);
 }
-static bool source_comptime_expression(SourceContext *ctx,AstNode *node,SourceExpectedType expected,SourceValue *value) {
+static bool source_comptime_expression(SourceContext *ctx,SourceNode *node,SourceExpectedType expected,SourceValue *value) {
     if (node == ctx->integer_site && ctx->integer_site_type != XR_XIR_UNIT)
         expected = (SourceExpectedType){.present=true,.type=ctx->integer_site_type};
     uint32_t owner=ctx->function,module=ctx->module,helper=UINT32_MAX;

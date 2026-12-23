@@ -10,37 +10,37 @@
  *   A ref parameter names the caller's Cell while queries expose its element.
  *   Contextual modes do not invent source tokens or capture authority.
  */
-static bool closure_parameters(SourceContext *ctx, AstNode *node, const SourceCaptureScan *scan,
+static bool closure_parameters(SourceContext *ctx, SourceNode *node, const SourceCaptureScan *scan,
     XrXirCallableParameter *parameters, const XrXirTypeNode *context) {
     if (!source_capture_parameters(ctx, node, scan)) return false;
     uint32_t scope=0;
-    if(!xr_hir_items_find_scope(ctx->items,ctx->module,node->node_id,&scope))
+    if(!xr_hir_items_find_scope(ctx->items,ctx->module,source_origin(ctx, node),&scope))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"closure parameter scope was not reserved");
     SourceFunction *body = &ctx->bodies[ctx->function];
-    FunctionDeclNode *decl = &node->as.function_expr;
-    if(!source_move_parameters(ctx,ctx->function,decl->params,(uint32_t)decl->param_count,scan->count,context))return false;
-    for (int i = 0; i < decl->param_count; ++i) {
-        XrParamNode *param = decl->params[i];
+    SourceFunctionDeclForm decl = source_function_decl_form(ctx, node);
+    if(!source_move_parameters(ctx,ctx->function,decl.params,(uint32_t)decl.param_count,scan->count,context))return false;
+    for (int i = 0; i < decl.param_count; ++i) {
+        SourceParameter *param = decl.params[i];
         XrXirType type;
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if ((param->passing_mode != XR_PARAM_READ && param->passing_mode != XR_PARAM_REF && param->passing_mode!=XR_PARAM_MOVE) ||
-            (param->default_value&&(node->type!=AST_FUNCTION_DECL||param->passing_mode==XR_PARAM_REF||param->is_rest)) || param->pattern ||
-            (param->is_rest && (node->type!=AST_FUNCTION_DECL || i+1!=decl->param_count ||
-                param->passing_mode!=XR_PARAM_READ || !param->type)) || (!param->type && !context))
+        if ((source_parameter_form(ctx, param).passing_mode != XR_PARAM_READ && source_parameter_form(ctx, param).passing_mode != XR_PARAM_REF && source_parameter_form(ctx, param).passing_mode!=XR_PARAM_MOVE) ||
+            (source_parameter_form(ctx, param).default_value&&(source_form(ctx, node)!=AST_FUNCTION_DECL||source_parameter_form(ctx, param).passing_mode==XR_PARAM_REF||source_parameter_form(ctx, param).is_rest)) || source_parameter_form(ctx, param).pattern ||
+            (source_parameter_form(ctx, param).is_rest && (source_form(ctx, node)!=AST_FUNCTION_DECL || i+1!=decl.param_count ||
+                source_parameter_form(ctx, param).passing_mode!=XR_PARAM_READ || !source_parameter_form(ctx, param).type)) || (!source_parameter_form(ctx, param).type && !context))
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "closure parameter requires an annotation or complete callable context");
-        XrParamMode mode = source_parameter_mode(param, context, (uint32_t)i);
+        XrParamMode mode = source_parameter_mode(ctx, param, context, (uint32_t)i);
         if (context && (uint32_t)mode != context->parameters[i].mode)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "closure parameter mode differs from its callable context");
         bool by_reference = mode == XR_PARAM_REF;
-        if (param->type) {
-            if (!source_type(ctx, param->type, &type)) return false;
+        if (source_parameter_form(ctx, param).type) {
+            if (!source_type(ctx, source_parameter_form(ctx, param).type, &type)) return false;
         } else {
             type = context->parameters[i].type;
             if (by_reference) type = xr_xir_cell_element(&ctx->types, type);
         }
         if (type == XR_XIR_UNIT && !by_reference)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "closure parameter cannot be unit");
-        if(param->is_rest) {
+        if(source_parameter_form(ctx, param).is_rest) {
             if(!source_array_element_type(ctx,type,&type))return false;
             ctx->identities[ctx->function].promises|=XR_XIR_FUNCTION_REST;
         }
@@ -51,22 +51,22 @@ static bool closure_parameters(SourceContext *ctx, AstNode *node, const SourceCa
         XrXirType physical=type;
         if (by_reference && !source_ref_parameter_type(ctx, param, type, &physical)) return false;
         body->parameters[symbol->index]=physical;
-        XrXirSourceRange range = {ctx->module, param->line, param->column, param->line, 0};
-        if (param->column > 0 && source_text_size(ctx, param->name) <= (size_t)(INT_MAX - param->column))
-            range.end_column = param->column + (int)source_text_size(ctx, param->name);
+        XrXirSourceRange range = {ctx->module, source_parameter_form(ctx, param).line, source_parameter_form(ctx, param).column, source_parameter_form(ctx, param).line, 0};
+        if (source_parameter_form(ctx, param).column > 0 && source_text_size(ctx, source_parameter_form(ctx, param).name) <= (size_t)(INT_MAX - source_parameter_form(ctx, param).column))
+            range.end_column = source_parameter_form(ctx, param).column + (int)source_text_size(ctx, source_parameter_form(ctx, param).name);
         if (!source_query_declare(ctx, symbol, XR_XIR_SOURCE_PARAMETER, body->declaration, range) ||
-            !source_query_mode(ctx, symbol->declaration, param->passing_mode, param->mode_span)) return false;
+            !source_query_mode(ctx, symbol->declaration, source_parameter_form(ctx, param).passing_mode, source_parameter_form(ctx, param).mode_span)) return false;
         if(!source_hir_parameter_declared(ctx,symbol))return false;
         source_query_binding_type(ctx, symbol);
         parameters[i] = (XrXirCallableParameter){physical, mode,
-            param->type ? param->type->parameter_escaping : context->parameters[i].escaping};
+            source_parameter_form(ctx, param).type ? source_type_ref_form(ctx, source_parameter_form(ctx, param).type).parameter_escaping : context->parameters[i].escaping};
     }
     uint32_t escapes = 0;
-    for (int i = 0; i < decl->param_count; ++i) escapes += parameters[i].escaping != 0;
+    for (int i = 0; i < decl.param_count; ++i) escapes += parameters[i].escaping != 0;
     uint32_t *ordinals = escapes ? source_alloc(ctx, escapes, sizeof(*ordinals)) : NULL;
     if (escapes && !ordinals) return false;
     uint32_t at = 0;
-    for (uint32_t i = 0; i < (uint32_t)decl->param_count; ++i)
+    for (uint32_t i = 0; i < (uint32_t)decl.param_count; ++i)
         if (parameters[i].escaping) ordinals[at++] = scan->count + i;
     ctx->functions[ctx->function].escaping_parameter_count = escapes;
     ctx->functions[ctx->function].escaping_parameters = ordinals;

@@ -11,11 +11,11 @@
  *   The complete common receiver independently verifies every declaration.
  */
 /* A parameter that names no mode takes the one its place asks for. */
-static XrParamMode source_parameter_mode(const XrParamNode *parameter,const XrXirTypeNode *context,uint32_t p) {
-    return context&&parameter->passing_mode==XR_PARAM_READ?(XrParamMode)context->parameters[p].mode:parameter->passing_mode;
+static XrParamMode source_parameter_mode(const SourceContext *ctx, const SourceParameter *parameter,const XrXirTypeNode *context,uint32_t p) {
+    return context&&source_parameter_form(ctx, parameter).passing_mode==XR_PARAM_READ?(XrParamMode)context->parameters[p].mode:source_parameter_form(ctx, parameter).passing_mode;
 }
 static bool source_move_parameters(SourceContext *ctx,uint32_t index,
-    XrParamNode *const *parameters,uint32_t count,uint32_t offset,const XrXirTypeNode *context) {
+    SourceParameter *const *parameters,uint32_t count,uint32_t offset,const XrXirTypeNode *context) {
     if(index>=ctx->function_count || (count&&!parameters) ||
         offset>ctx->functions[index].parameter_count || count!=ctx->functions[index].parameter_count-offset ||
         (context&&context->parameter_count!=count))
@@ -23,10 +23,10 @@ static bool source_move_parameters(SourceContext *ctx,uint32_t index,
     uint32_t consumes=0, escapes=0;
     for(uint32_t p=0;p<count;++p) {
         if(!(p&63u)&&!source_request_poll(ctx,NULL))return false;
-        if(!parameters[p] || !xr_param_mode_is_valid(parameters[p]->passing_mode))
+        if(!parameters[p] || !xr_param_mode_is_valid(source_parameter_form(ctx, parameters[p]).passing_mode))
             return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"parameter passing mode is invalid");
-        consumes+=source_parameter_mode(parameters[p],context,p)==XR_PARAM_MOVE;
-        escapes+=parameters[p]->type && parameters[p]->type->parameter_escaping;
+        consumes+=source_parameter_mode(ctx, parameters[p],context,p)==XR_PARAM_MOVE;
+        escapes+=source_parameter_form(ctx, parameters[p]).type && source_type_ref_form(ctx, source_parameter_form(ctx, parameters[p]).type).parameter_escaping;
     }
     uint32_t *ordinals=consumes?source_alloc(ctx,consumes,sizeof(*ordinals)):NULL;
     if(consumes&&!ordinals)return false;
@@ -35,8 +35,8 @@ static bool source_move_parameters(SourceContext *ctx,uint32_t index,
     uint32_t at=0, escape_at=0;
     for(uint32_t p=0;p<count;++p) {
         if(!(p&63u)&&!source_request_poll(ctx,NULL))return false;
-        if(source_parameter_mode(parameters[p],context,p)==XR_PARAM_MOVE)ordinals[at++]=offset+p;
-        if(parameters[p]->type && parameters[p]->type->parameter_escaping)escaping[escape_at++]=offset+p;
+        if(source_parameter_mode(ctx, parameters[p],context,p)==XR_PARAM_MOVE)ordinals[at++]=offset+p;
+        if(source_parameter_form(ctx, parameters[p]).type && source_type_ref_form(ctx, source_parameter_form(ctx, parameters[p]).type).parameter_escaping)escaping[escape_at++]=offset+p;
     }
     ctx->functions[index].consume_parameters=ordinals;
     ctx->functions[index].consume_parameter_count=consumes;
@@ -44,11 +44,11 @@ static bool source_move_parameters(SourceContext *ctx,uint32_t index,
     ctx->functions[index].escaping_parameters=escaping;
     return true;
 }
-static bool source_move(SourceContext *ctx,AstNode *node,SourceValue *output) {
-    AstNode *position=node->as.move_expr.expr;
-    if(!position||position->type!=AST_VARIABLE)
+static bool source_move(SourceContext *ctx,SourceNode *node,SourceValue *output) {
+    SourceNode *position=source_move_expr_form(ctx, node).expr;
+    if(!position||source_form(ctx, position)!=AST_VARIABLE)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"move requires a whole local identifier");
-    SourceName *binding=visible_name(ctx,position->as.variable.name);
+    SourceName *binding=visible_name(ctx,source_variable_form(ctx, position).name);
     if(!source_local_name(binding)||binding->binding_function!=ctx->function)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"move requires the current function's owned local");
     uint32_t flags=0;XrXirStatus status=xr_xir_compile_view_type_flags(&ctx->compile,&ctx->types,binding->type,&flags);

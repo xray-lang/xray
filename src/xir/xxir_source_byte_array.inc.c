@@ -10,13 +10,13 @@
  *   An append edits the receiver place. A repeat builds its candidate before the
  *   single checked destination publication.
  */
-static bool source_byte_array_call(SourceContext *ctx,AstNode *node,
+static bool source_byte_array_call(SourceContext *ctx,SourceNode *node,
     const XrNativeMemberDeclaration *member,SourceValue *value) {
     bool repeat=member->operation==XR_NATIVE_OPERATION_ARRAY_BYTE_REPEAT;
     uint32_t count=repeat?2u:1u,supplied=0;
     SourceValue root,args[2]={{0}},current,candidate;
     XrXirType parameters[2]={XR_XIR_I64,XR_XIR_I64},view_type=XR_XIR_UNIT;
-    if (!source_value_place(ctx,node->as.call_expr.callee->as.member_access.object,&root)) return false;
+    if (!source_value_place(ctx,source_member_access_form(ctx, source_call_expr_form(ctx, node).callee).object,&root)) return false;
     if (!xr_xir_type_is_array(&ctx->types,root.type) || xr_xir_array_element(&ctx->types,root.type)!=XR_XIR_U8)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"byte bulk methods require an exact writable Array<u8>");
     if (!repeat) {

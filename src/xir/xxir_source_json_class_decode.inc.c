@@ -27,7 +27,7 @@ typedef struct SourceJsonPendingRecord {
 
 typedef struct SourceJsonClassReceiver {
     SourceContext *ctx;
-    AstNode *node;
+    SourceNode *node;
     const XrXirProofContext *proof;
     SourceJsonClassSchema *classes;
 } SourceJsonClassReceiver;
@@ -37,7 +37,7 @@ static bool source_initialization_prepare(SourceContext *, uint32_t);
 /* Concrete parse expansions without a generic Decodable witness can share
  * the scalar default once the verified body proves the independent public
  * UnknownFields.Reject value. */
-static bool source_json_class_parse_default(SourceContext *ctx, AstNode *node, uint32_t parser) {
+static bool source_json_class_parse_default(SourceContext *ctx, SourceNode *node, uint32_t parser) {
     const XrXirDefaultBinding *binding = NULL;
     if (!source_default_binding_get(ctx, node, parser, 1, &binding)) return false;
     if (!binding || binding->function >= ctx->function_count)
@@ -59,7 +59,7 @@ static bool source_json_class_parse_default(SourceContext *ctx, AstNode *node, u
     return true;
 }
 
-static bool source_json_receive_constructor(SourceContext *ctx, AstNode *node, XrXirType type,
+static bool source_json_receive_constructor(SourceContext *ctx, SourceNode *node, XrXirType type,
     const XrXirProofContext *proof, SourceJsonDecodeClass *plan) {
     XrXirTypedNominalShape shape = {0};
     XrXirTypedNominalInfo info = {0};
@@ -134,7 +134,7 @@ static XrXirStatus source_json_receive_class(void *owner, XrXirType type) {
     return XR_XIR_OK;
 }
 
-static bool source_json_concrete_schema(SourceContext *ctx, AstNode *node, XrXirType type,
+static bool source_json_concrete_schema(SourceContext *ctx, SourceNode *node, XrXirType type,
     const XrXirProofContext *proof, SourceJsonClassSchema **classes) {
     SourceJsonClassReceiver receiver = {.ctx=ctx,.node=node,.proof=proof};
     XrXirStatus status = xir_compile_json_constructor_schema(&ctx->compile, proof, type,
@@ -162,7 +162,7 @@ static uint32_t source_json_public_nominal_owner(const SourceContext *ctx, const
     return owner.module;
 }
 
-static XrXirStatus source_json_class_argument(SourceContext *ctx, AstNode *node,
+static XrXirStatus source_json_class_argument(SourceContext *ctx, SourceNode *node,
     const XrXirProofContext *proof, uint32_t forwarder, uint32_t parameter, XrXirType type) {
     bool rest = xir_json_rest_forwarder_parameter(proof->module, forwarder) == parameter;
     XrXirType schema = xir_json_constructor_reader_schema(&ctx->types, type);
@@ -206,7 +206,7 @@ static const SourceJsonDecodeClass *source_json_find_class(const SourceJsonClass
     return NULL;
 }
 
-static bool source_json_decode_class_call(SourceContext *ctx, AstNode *node, SourceJsonDecodeClass plan,
+static bool source_json_decode_class_call(SourceContext *ctx, SourceNode *node, SourceJsonDecodeClass plan,
     const SourceValue *fields, uint32_t count, SourceValue *output) {
     SourceValue *arguments = count ? source_alloc(ctx, count, sizeof(*arguments)) : NULL;
     if (count && !arguments) return false;
@@ -224,7 +224,7 @@ static bool source_json_decode_class_call(SourceContext *ctx, AstNode *node, Sou
         &(SourceConstructorEmission){plan.type,plan.constructor,count,arguments,call.signature}, output);
 }
 
-static bool source_json_decode_default_member(SourceContext *, AstNode *, XrXirType, uint32_t, SourceValue *);
+static bool source_json_decode_default_member(SourceContext *, SourceNode *, XrXirType, uint32_t, SourceValue *);
 
 static bool source_json_decode_phi(SourceContext *ctx, uint32_t first_block, SourceValue first,
     uint32_t second_block, SourceValue second, SourceValue *output) {
@@ -255,7 +255,7 @@ static bool source_json_pending_slot(SourceContext *ctx, SourceValue *slot, bool
 
 /* Carry validated leaves through optional branches with one nullable layer.
  * Inner presence tests stay available, including when an outer branch was skipped. */
-static bool source_json_pending_fields(SourceContext *ctx, AstNode *node, SourceJsonPendingRecord *record,
+static bool source_json_pending_fields(SourceContext *ctx, SourceNode *node, SourceJsonPendingRecord *record,
     SourceJsonPendingJoin **joins) {
     if (record->nullable && !source_json_pending_slot(ctx, &record->is_null, true, false, joins)) return false;
     if (record->missing.type == XR_XIR_BOOL && !source_json_pending_slot(ctx, &record->missing, true, false, joins))
@@ -287,7 +287,7 @@ static bool source_json_pending_fields(SourceContext *ctx, AstNode *node, Source
     return true;
 }
 
-static bool source_json_stage_optional(SourceContext *ctx, AstNode *node, SourceGuard guard,
+static bool source_json_stage_optional(SourceContext *ctx, SourceNode *node, SourceGuard guard,
     XrXirType type, SourceValue is_null, SourceJsonPendingRecord *record) {
     if (!record || (!record->class_plan && !record->collection && !xr_xir_type_is_struct(&ctx->types, record->type)) || record->nullable ||
         xr_xir_nullable_element(&ctx->types, type) != record->type)
@@ -324,11 +324,11 @@ static bool source_json_stage_optional(SourceContext *ctx, AstNode *node, Source
     return true;
 }
 
-static bool source_json_finish_record(SourceContext *, AstNode *, const SourceJsonPendingRecord *, SourceValue *);
-static bool source_json_finish_fields(SourceContext *, AstNode *, const SourceJsonPendingRecord *, SourceValue *);
-static bool source_json_finish_pending_collection(SourceContext *, AstNode *, const SourceJsonPendingRecord *, SourceValue *);
+static bool source_json_finish_record(SourceContext *, SourceNode *, const SourceJsonPendingRecord *, SourceValue *);
+static bool source_json_finish_fields(SourceContext *, SourceNode *, const SourceJsonPendingRecord *, SourceValue *);
+static bool source_json_finish_pending_collection(SourceContext *, SourceNode *, const SourceJsonPendingRecord *, SourceValue *);
 
-static bool source_json_finish_required_default(SourceContext *ctx, AstNode *node, XrXirType owner,
+static bool source_json_finish_required_default(SourceContext *ctx, SourceNode *node, XrXirType owner,
     uint32_t field, const SourceJsonPendingRecord *record, SourceValue *output) {
     SourceFunction *body = &ctx->bodies[ctx->function];
     uint32_t branch = body->count, absent = body->block_count;
@@ -349,7 +349,7 @@ static bool source_json_finish_required_default(SourceContext *ctx, AstNode *nod
     return source_json_decode_phi(ctx, absent_block, fallback, present_block, provided, output);
 }
 
-static bool source_json_finish_child_default(SourceContext *ctx, AstNode *node, XrXirType type,
+static bool source_json_finish_child_default(SourceContext *ctx, SourceNode *node, XrXirType type,
     uint32_t field, SourceValue missing, SourceValue *slot) {
     if (missing.type != XR_XIR_BOOL)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON class field default lost its omission test");
@@ -363,7 +363,7 @@ static bool source_json_finish_child_default(SourceContext *ctx, AstNode *node, 
     return source_guard_close(ctx, &guard) && source_json_decode_phi(ctx, supplied, *slot, omitted, fallback, slot);
 }
 
-static bool source_json_finish_fields(SourceContext *ctx, AstNode *node,
+static bool source_json_finish_fields(SourceContext *ctx, SourceNode *node,
     const SourceJsonPendingRecord *record, SourceValue *output) {
     for (uint32_t f = 0; f < record->count; ++f) {
         if (!source_request_poll(ctx, node)) return false;
@@ -394,7 +394,7 @@ static bool source_json_finish_fields(SourceContext *ctx, AstNode *node,
 }
 
 /* Only the input's success block may turn staged fields into class instances. */
-static bool source_json_finish_record(SourceContext *ctx, AstNode *node,
+static bool source_json_finish_record(SourceContext *ctx, SourceNode *node,
     const SourceJsonPendingRecord *record, SourceValue *output) {
     if (!record->nullable) return source_json_finish_fields(ctx, node, record, output);
     SourceValue absent, payload, present;

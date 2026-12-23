@@ -8,30 +8,30 @@
  */
 /* The enclosing region owns these plans and their selectors until sealing. */
 struct SourceReferencePlan {
-    AstNode *syntax;
+    SourceNode *syntax;
     uint32_t owner, count;
     SourceExpressionPlan **selectors;
 };
 _Static_assert(sizeof(SourceReferencePlan) % _Alignof(SourceExpressionPlan *) == 0 &&
     _Alignof(SourceReferencePlan) >= _Alignof(SourceExpressionPlan *),"selector plan view alignment");
-static bool source_path_nodes(SourceContext *ctx, AstNode *node, AstNode **steps,
+static bool source_path_nodes(SourceContext *ctx, SourceNode *node, SourceNode **steps,
     uint32_t *count, SourceName **root) {
     *count = 0; *root = NULL;
-    while (node && (node->type == AST_MEMBER_ACCESS || node->type == AST_INDEX_GET)) {
+    while (node && (source_form(ctx, node) == AST_MEMBER_ACCESS || source_form(ctx, node) == AST_INDEX_GET)) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (*count >= 128 - ctx->depth)
             return source_fail(ctx,node,XR_XIR_BUDGET,"source place depth exhausted");
         steps[(*count)++] = node;
-        node = node->type == AST_MEMBER_ACCESS ? node->as.member_access.object : node->as.index_get.array;
+        node = source_form(ctx, node) == AST_MEMBER_ACCESS ? source_member_access_form(ctx, node).object : source_index_get_form(ctx, node).array;
     }
-    if (node && (node->type == AST_VARIABLE || node->type == AST_THIS_EXPR))
-        *root = visible_name(ctx,node->type == AST_THIS_EXPR ? "this" : node->as.variable.name);
+    if (node && (source_form(ctx, node) == AST_VARIABLE || source_form(ctx, node) == AST_THIS_EXPR))
+        *root = visible_name(ctx,source_form(ctx, node) == AST_THIS_EXPR ? "this" : source_variable_form(ctx, node).name);
     return true;
 }
 /* One declared step of a place: the element of an indexed container or the
  * field of a struct or class. An undeclared step leaves the type UNIT. */
-static bool source_path_step_type(SourceContext *ctx, AstNode *step, XrXirType *type) {
-    if (step->type == AST_INDEX_GET) {
+static bool source_path_step_type(SourceContext *ctx, SourceNode *step, XrXirType *type) {
+    if (source_form(ctx, step) == AST_INDEX_GET) {
         *type = xr_xir_type_is_array(&ctx->types,*type) ? xr_xir_array_element(&ctx->types,*type) :
             xr_xir_type_is_map(&ctx->types,*type) ? xr_xir_map_element(&ctx->types,*type) : XR_XIR_UNIT;
         return true;
@@ -43,7 +43,7 @@ static bool source_path_step_type(SourceContext *ctx, AstNode *step, XrXirType *
     const XrXirNominalDeclaration *decl = &ctx->nominals.declarations[container->nominal.declaration];
     SourceSubstitution substitution = {container->nominal.arguments,container->nominal.argument_count};
     *type = XR_XIR_UNIT;
-    const char *name = step->as.member_access.name;
+    const char *name = source_member_access_form(ctx, step).name;
     for (uint32_t f = 0; f < decl->field_count; ++f) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         const XrXirNominalField *field = &decl->fields[f];
@@ -54,8 +54,8 @@ static bool source_path_step_type(SourceContext *ctx, AstNode *step, XrXirType *
 }
 /* Method selection inspects declarations without evaluating a receiver or index.
  * Actual place construction independently checks access and records references. */
-static bool source_path_type(SourceContext *ctx, AstNode *node, XrXirType *type) {
-    AstNode *steps[128]; uint32_t count; SourceName *root;
+static bool source_path_type(SourceContext *ctx, SourceNode *node, XrXirType *type) {
+    SourceNode *steps[128]; uint32_t count; SourceName *root;
     *type = XR_XIR_UNIT;
     if (!source_path_nodes(ctx,node,steps,&count,&root)) return false;
     if (!root || (root->kind != SOURCE_LOCAL && root->kind != SOURCE_SLOT)) return true;
@@ -66,12 +66,12 @@ static bool source_path_type(SourceContext *ctx, AstNode *node, XrXirType *type)
     }
     return true;
 }
-static bool source_value_place_mode(SourceContext *ctx, AstNode *node, SourceValue *place,
+static bool source_value_place_mode(SourceContext *ctx, SourceNode *node, SourceValue *place,
     bool reference, const SourceReferencePlan *plan) {
-    AstNode *steps[128]; uint32_t count; SourceName *root;
+    SourceNode *steps[128]; uint32_t count; SourceName *root;
     if (!source_path_nodes(ctx,node,steps,&count,&root)) return false;
     if (!reference && count == 1 && root && root->construction &&
-        steps[0]->type == AST_MEMBER_ACCESS && xr_xir_type_is_class(&ctx->types, root->type))
+        source_form(ctx, steps[0]) == AST_MEMBER_ACCESS && xr_xir_type_is_class(&ctx->types, root->type))
         return source_constructor_array_place(ctx, steps[0], root->type, place);
     uint32_t selector = 0;
     if (plan && (!reference || plan->owner != ctx->function || plan->syntax != node || !plan->count ||
@@ -88,8 +88,8 @@ static bool source_value_place_mode(SourceContext *ctx, AstNode *node, SourceVal
         .root=binding,.type=root_type,.reference=reference},&root_action))return false;
     bool object_root=root_action.object_root;
     SourceName saved = *root;
-    AstNode *base = count ? steps[count - 1] : node;
-    if (count) base = base->type == AST_MEMBER_ACCESS ? base->as.member_access.object : base->as.index_get.array;
+    SourceNode *base = count ? steps[count - 1] : node;
+    if (count) base = source_form(ctx, base) == AST_MEMBER_ACCESS ? source_member_access_form(ctx, base).object : source_index_get_form(ctx, base).array;
     if (!source_query_reference(ctx,base,root,root,object_root ? XR_XIR_SOURCE_READ : XR_XIR_SOURCE_READ_WRITE)) return false;
     uint32_t root_before=ctx->bodies[ctx->function].count;
     if (object_root) {
@@ -115,13 +115,13 @@ static bool source_value_place_mode(SourceContext *ctx, AstNode *node, SourceVal
     if(!source_hir_place_emitted(ctx,&root_action,place,root_before))return false;
     place->place=root_action.place;
     while (count) {
-        AstNode *step = steps[--count];
-        if (step->type == AST_MEMBER_ACCESS) {
+        SourceNode *step = steps[--count];
+        if (source_form(ctx, step) == AST_MEMBER_ACCESS) {
             XrXirTypedPlaceAction receiver_action;
             if(!source_hir_place_check(ctx,step,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_FIELD_BASE,.parent=place->place},&receiver_action)||
                 !source_hir_place_emitted(ctx,&receiver_action,NULL,ctx->bodies[ctx->function].count))return false;
             uint32_t field; XrXirType type;
-            if(!source_struct_field(ctx,step,receiver_action.type,step->as.member_access.name,3,&field,&type))return false;
+            if(!source_struct_field(ctx,step,receiver_action.type,source_member_access_form(ctx, step).name,3,&field,&type))return false;
             XrXirTypedPlaceAction action;
             if(!source_hir_place_check(ctx,step,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_FIELD,
                 .parent=place->place,.type=type,.field=field,.access=3},&action))return false;
@@ -139,11 +139,11 @@ static bool source_value_place_mode(SourceContext *ctx, AstNode *node, SourceVal
                     return source_fail(ctx,step,XR_XIR_BAD_STRUCTURE,"reference selector plan is incomplete");
                 SourceExpressionPlan *index_plan = plan->selectors[selector++];
                 if (!index_plan || index_plan->owner != ctx->function ||
-                    index_plan->syntax != step->as.index_get.index || index_plan->state != SOURCE_TERM_UNRESOLVED ||
+                    index_plan->syntax != source_index_get_form(ctx, step).index || index_plan->state != SOURCE_TERM_UNRESOLVED ||
                     !index_plan->expected.present || index_plan->expected.type != key)
                     return source_fail(ctx,step,XR_XIR_BAD_STRUCTURE,"reference selector plan does not match its path");
                 if (!source_plan_complete(ctx,index_plan,&index)) return false;
-            } else if (!source_plan_expression(ctx,step->as.index_get.index,
+            } else if (!source_plan_expression(ctx,source_index_get_form(ctx, step).index,
                 (SourceExpectedType){true,key,false,false},&index)) return false;
             XrXirTypedPlaceAction action;
             if(!source_hir_place_check(ctx,step,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_INDEX,.parent=place->place,
@@ -160,12 +160,12 @@ static bool source_value_place_mode(SourceContext *ctx, AstNode *node, SourceVal
     return true;
 }
 
-static bool source_value_place(SourceContext *ctx, AstNode *node, SourceValue *place) {
+static bool source_value_place(SourceContext *ctx, SourceNode *node, SourceValue *place) {
     return source_value_place_mode(ctx,node,place,false,NULL);
 }
-static bool source_reference_place_planned(SourceContext *ctx, AstNode *node,
+static bool source_reference_place_planned(SourceContext *ctx, SourceNode *node,
     const SourceReferencePlan *plan, SourceValue *cell) {
-    AstNode *root_node=source_ref_root_syntax(ctx,node);
+    SourceNode *root_node=source_ref_root_syntax(ctx,node);
     SourceName *root=source_ref_binding(ctx,node);
     if(!source_hir_reference(ctx,node,root,root_node!=node,"ref requires a mutable stored binding"))return false;
     if (root_node==node) {
@@ -185,16 +185,16 @@ static bool source_reference_place_planned(SourceContext *ctx, AstNode *node,
     return source_recipe_record(ctx,(XrXirInstruction){action.operation,action.type,{place.id,0},{0},0,{0}},cell)&&
         source_hir_place_emitted(ctx,&action,cell,before);
 }
-static bool source_reference_place(SourceContext *ctx, AstNode *node, SourceValue *cell) {
+static bool source_reference_place(SourceContext *ctx, SourceNode *node, SourceValue *cell) {
     return source_reference_place_planned(ctx,node,NULL,cell);
 }
-static bool source_reference_effects(SourceContext *ctx, AstNode *node, SourceReferencePlan **output) {
-    AstNode *steps[128]; uint32_t count, selectors = 0; SourceName *root;
+static bool source_reference_effects(SourceContext *ctx, SourceNode *node, SourceReferencePlan **output) {
+    SourceNode *steps[128]; uint32_t count, selectors = 0; SourceName *root;
     *output = NULL;
     if (!source_path_nodes(ctx,node,steps,&count,&root)) return false;
     for (uint32_t step = 0; step < count; ++step) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (steps[step]->type == AST_INDEX_GET) ++selectors;
+        if (source_form(ctx, steps[step]) == AST_INDEX_GET) ++selectors;
     }
     if (!selectors) return true;
     /* The bounded path fixes one pointer per real selector; the call's union
@@ -206,15 +206,15 @@ static bool source_reference_effects(SourceContext *ctx, AstNode *node, SourceRe
     plan->selectors = (SourceExpressionPlan **)(plan + 1);
     uint32_t selector = 0;
     while (count) {
-        AstNode *step=steps[--count];
-        if (step->type!=AST_INDEX_GET) continue;
+        SourceNode *step=steps[--count];
+        if (source_form(ctx, step)!=AST_INDEX_GET) continue;
         XrXirType container = XR_XIR_UNIT;
-        if (!source_path_type(ctx,step->as.index_get.array,&container)) return false;
+        if (!source_path_type(ctx,source_index_get_form(ctx, step).array,&container)) return false;
         XrXirTypedPlaceAction hint;
         if(!source_hir_place_check(ctx,step,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_HINT_SHAPE,.type=container,
             .failure="indexed ref requires an Array or Map"},&hint))return false;
         XrXirType key=hint.key;
-        SourceExpressionPlan *index=source_plan_collect(ctx,step->as.index_get.index,
+        SourceExpressionPlan *index=source_plan_collect(ctx,source_index_get_form(ctx, step).index,
             (SourceExpectedType){true,key,false,false});
         if (!index || !source_planned_effects(ctx,index,0)) return false;
         plan->selectors[selector++] = index;

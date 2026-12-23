@@ -43,7 +43,7 @@ static bool source_native_task_declaration(SourceContext *ctx) {
     }
     return true;
 }
-static bool source_task_type(SourceContext *ctx, AstNode *node, XrXirType element, XrXirType error, XrXirType *type) {
+static bool source_task_type(SourceContext *ctx, SourceNode *node, XrXirType element, XrXirType error, XrXirType *type) {
     if (xr_xir_type_is_cell(&ctx->types, element))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Task element is not admitted in this source slice");
     if (!ctx->type_scope.active) {
@@ -60,19 +60,19 @@ static bool source_task_type(SourceContext *ctx, AstNode *node, XrXirType elemen
     return source_native_task_declaration(ctx) && source_intern_type(ctx,
         (XrXirTypeNode) {.kind = XR_XIR_TYPE_TASK, .element = element, .result = error}, type);
 }
-static bool source_native_task_type(SourceContext *ctx, XrTypeRef *ref, XrXirType *type) {
-    const XrNativeTypeDeclaration *native = source_native_find(ctx, ref->name);
-    if (!native || native->id != XR_NATIVE_DECLARATION_TASK || (ref->nchildren != 1 && ref->nchildren != 2) || !ref->children ||
-        source_native_type_shadowed(ctx, ref->name))
+static bool source_native_task_type(SourceContext *ctx, SourceTypeRef *ref, XrXirType *type) {
+    const XrNativeTypeDeclaration *native = source_native_find(ctx, source_type_ref_form(ctx, ref).name);
+    if (!native || native->id != XR_NATIVE_DECLARATION_TASK || (source_type_ref_form(ctx, ref).nchildren != 1 && source_type_ref_form(ctx, ref).nchildren != 2) || !source_type_ref_form(ctx, ref).children ||
+        source_native_type_shadowed(ctx, source_type_ref_form(ctx, ref).name))
         return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "type name does not bind the governed Task declaration");
     if (ctx->depth >= 128) return source_fail(ctx, NULL, XR_XIR_BUDGET, "source type depth exhausted");
     ++ctx->depth; XrXirType element,error=XR_XIR_NEVER;
     bool ok = true;
-    if (ref->children[0] && ref->children[0]->kind == XR_TREF_NULL) element = XR_XIR_UNIT;
-    else ok = source_type(ctx, ref->children[0], &element);
-    if (ok && ref->nchildren==2) ok=source_error_type_ref(ctx,ref->children[1],&error);
+    if (source_type_ref_form(ctx, ref).children[0] && source_type_ref_form(ctx, source_type_ref_form(ctx, ref).children[0]).kind == XR_TREF_NULL) element = XR_XIR_UNIT;
+    else ok = source_type(ctx, source_type_ref_form(ctx, ref).children[0], &element);
+    if (ok && source_type_ref_form(ctx, ref).nchildren==2) ok=source_error_type_ref(ctx,source_type_ref_form(ctx, ref).children[1],&error);
     --ctx->depth;
     if (!ok || !source_task_type(ctx, NULL, element, error, type)) return false;
-    XrXirSourceRange range = {ctx->module, ref->line, ref->column, ref->line, ref->column};
+    XrXirSourceRange range = {ctx->module, source_type_ref_form(ctx, ref).line, source_type_ref_form(ctx, ref).column, source_type_ref_form(ctx, ref).line, source_type_ref_form(ctx, ref).column};
     return source_query_target_reference(ctx, range, ctx->task_declaration, XR_XIR_SOURCE_TYPE_USE);
 }

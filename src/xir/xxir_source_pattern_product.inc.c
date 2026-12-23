@@ -54,12 +54,12 @@ static bool source_pattern_product_description(SourceContext *ctx,XrXirType type
     }
     *output=product;return true;
 }
-static bool source_pattern_product(SourceContext *ctx,AstNode *node,XrXirType type,
+static bool source_pattern_product(SourceContext *ctx,SourceNode *node,XrXirType type,
     SourceMatchPattern *out,uint32_t depth) {
-    if (node->type!=AST_PATTERN_TUPLE)
+    if (source_form(ctx, node)!=AST_PATTERN_TUPLE)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"tuple pattern requires its own syntax");
-    int count=node->as.pattern_tuple.count;
-    AstNode **patterns=node->as.pattern_tuple.patterns;
+    int count=source_pattern_tuple_form(ctx, node).count;
+    SourceNode **patterns=source_pattern_tuple_form(ctx, node).patterns;
     if (count<0 || (count && !patterns))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"tuple pattern children are missing");
     XrXirStatus status=xr_xir_typed_tuple_arity(&ctx->types,type,(uint32_t)count,ctx->request,NULL);

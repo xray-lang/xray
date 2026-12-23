@@ -28,12 +28,12 @@ static bool source_binary_operator(AstNodeType syntax,XrXirTypedBinaryOperator *
     }
     return true;
 }
-static bool source_binary_check(SourceContext *ctx,AstNode *site,AstNodeType operation,
+static bool source_binary_check(SourceContext *ctx,SourceNode *site,AstNodeType operation,
     XrXirType left,XrXirType right,XrXirTypedBinary *output) {
     XrXirTypedBinaryOperator logical;
     if(!source_binary_operator(operation,&logical))return source_fail(ctx,site,XR_XIR_BAD_STRUCTURE,"unknown arithmetic operator");
     XrXirSourceRange range=source_query_range(ctx,site,NULL);
-    XrXirTypedBinaryInput input={.origin={site?site->node_id:0,range.module,range.line,range.column,range.end_line,range.end_column},
+    XrXirTypedBinaryInput input={.origin={site?source_origin(ctx, site):0,range.module,range.line,range.column,range.end_line,range.end_column},
         .operation=logical,.left=left,.right=right,
         .argument_bound=ctx->effect_argument && ctx->effect_argument->owner==ctx->function && ctx->effect_argument->syntax==site};
     XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
@@ -47,7 +47,7 @@ static bool source_binary_emit(SourceContext *ctx,const XrXirTypedBinary *node,
     return source_conversion_emit(ctx,&node->left,&left) && source_conversion_emit(ctx,&node->right,&right) &&
         source_recipe_record(ctx,xr_xir_typed_binary_instruction(node,left.id,right.id),value);
 }
-static bool source_binary_apply(SourceContext *ctx,AstNode *node,AstNodeType operation,
+static bool source_binary_apply(SourceContext *ctx,SourceNode *node,AstNodeType operation,
     SourceValue left,SourceValue right,SourceValue *value) {
     XrXirTypedBinary typed;
     return source_binary_check(ctx,node,operation,left.type,right.type,&typed) && source_binary_emit(ctx,&typed,left,right,value);

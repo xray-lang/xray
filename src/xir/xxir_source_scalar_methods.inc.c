@@ -13,18 +13,18 @@ static uint32_t source_scalar_identity(XrXirType type) {
         type==XR_XIR_BOOL ? XR_NATIVE_DECLARATION_BOOLEAN :
         type==XR_XIR_RUNE ? XR_NATIVE_DECLARATION_RUNE : 0;
 }
-static bool source_scalar_call(SourceContext *ctx,AstNode *node,SourceValue receiver,SourceValue *value) {
+static bool source_scalar_call(SourceContext *ctx,SourceNode *node,SourceValue receiver,SourceValue *value) {
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(source_scalar_identity(receiver.type));
     if (!native || !source_native_admit(ctx,native)) return false;
-    CallExprNode *call=&node->as.call_expr;
-    const XrNativeMemberDeclaration *member=source_native_member(ctx,native,call->callee->as.member_access.name);
+    SourceCallExprForm call = source_call_expr_form(ctx, node);
+    const XrNativeMemberDeclaration *member=source_native_member(ctx,native,source_member_access_form(ctx, call.callee).name);
     if (!member || !member->is_public || !member->is_method || member->is_static ||
         member->receiver!=XR_NATIVE_RECEIVER_READ || member->operation==XR_NATIVE_OPERATION_NONE ||
-        member->parameter_count || call->type_arg_count || call->default_arg_count)
+        member->parameter_count || call.type_arg_count || call.default_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"scalar method requires its exact admitted ordinary declaration");
     bool text=member->operation==XR_NATIVE_OPERATION_FLOAT_TO_STRING ||
         member->operation==XR_NATIVE_OPERATION_BOOL_TO_STRING || member->operation==XR_NATIVE_OPERATION_RUNE_TO_STRING;
-    if (!source_primitive_member_reference(ctx,call->callee,native,member)) return false;
+    if (!source_primitive_member_reference(ctx,call.callee,native,member)) return false;
     uint32_t supplied;
     if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.supplied=&supplied,.diagnostic="scalar method requires its exact admitted ordinary declaration",.native_owner=native->id})) return false;
     if (text) return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_TO_STRING,XR_XIR_STRING,{receiver.id,0},{0},0,{0}},value);
@@ -49,15 +49,15 @@ static bool source_scalar_call(SourceContext *ctx,AstNode *node,SourceValue rece
     default: return source_fail(ctx,node,XR_XIR_BAD_TYPE,"scalar operation has no admitted recipe");
     }
 }
-static bool source_scalar_ground_result(SourceContext *ctx,AstNode *node,
+static bool source_scalar_ground_result(SourceContext *ctx,SourceNode *node,
     SourceExpectedType receiver,SourceExpectedType *output) {
     if (!receiver.present) {
-        AstNode *object=node->as.call_expr.callee->as.member_access.object;
-        while (object && object->type==AST_GROUPING) object=object->as.grouping;
+        SourceNode *object=source_member_access_form(ctx, source_call_expr_form(ctx, node).callee).object;
+        while (object && source_form(ctx, object)==AST_GROUPING) object=source_grouping_form(ctx, object);
         if (!object) return true;
-        if (object->type==AST_LITERAL_TRUE || object->type==AST_LITERAL_FALSE)
+        if (source_form(ctx, object)==AST_LITERAL_TRUE || source_form(ctx, object)==AST_LITERAL_FALSE)
             receiver=(SourceExpectedType){true,XR_XIR_BOOL,false,false};
-        else if (object->type==AST_LITERAL_RUNE)
+        else if (source_form(ctx, object)==AST_LITERAL_RUNE)
             receiver=(SourceExpectedType){true,XR_XIR_RUNE,false,false};
         else {
             SourceDecimal decimal;
@@ -73,7 +73,7 @@ static bool source_scalar_ground_result(SourceContext *ctx,AstNode *node,
     if (!identity) return true;
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(identity);
     if (!source_native_admit(ctx,native)) return false;
-    const XrNativeMemberDeclaration *member=source_native_member(ctx,native,node->as.call_expr.callee->as.member_access.name);
+    const XrNativeMemberDeclaration *member=source_native_member(ctx,native,source_member_access_form(ctx, source_call_expr_form(ctx, node).callee).name);
     if (!member || member->operation==XR_NATIVE_OPERATION_NONE || member->is_static || !member->is_method) return true;
     XrXirType type;
     if (!source_native_shape_type(ctx,member->result,&type)) return false;

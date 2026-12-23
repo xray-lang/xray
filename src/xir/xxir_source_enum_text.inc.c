@@ -9,7 +9,7 @@
  * KEY CONCEPT:
  *   Tag-only selection never reads payloads or grants construction authority.
  */
-static bool source_enum_spelling(SourceContext *ctx, AstNode *node,
+static bool source_enum_spelling(SourceContext *ctx, SourceNode *node,
     const XrXirTypeDescription *description, uint32_t variant, bool qualified, XrXirLiteral *text) {
     const XrXirLiteral *name = &description->variants[variant].name;
     uint64_t length = name->length;
@@ -29,7 +29,7 @@ static bool source_enum_spelling(SourceContext *ctx, AstNode *node,
     *text = (XrXirLiteral){bytes,(uint32_t)length};
     return true;
 }
-static bool source_enum_text_literal(SourceContext *ctx, AstNode *node,
+static bool source_enum_text_literal(SourceContext *ctx, SourceNode *node,
     const XrXirTypeDescription *description, uint32_t variant, bool qualified, SourceValue *value) {
     XrXirLiteral text;
     return source_enum_spelling(ctx, node, description, variant, qualified, &text) &&
@@ -39,7 +39,7 @@ typedef enum SourceEnumText {
     SOURCE_ENUM_NAME, SOURCE_ENUM_TOSTRING, SOURCE_ENUM_DISPLAY, SOURCE_ENUM_JSON_NAME
 } SourceEnumText;
 
-static bool source_json_enum_declaration(SourceContext *ctx, AstNode *node,
+static bool source_json_enum_declaration(SourceContext *ctx, SourceNode *node,
     const XrXirTypeDescription *description) {
     if (description->nominal_kind != XR_XIR_NOMINAL_ENUM || !description->definition ||
         description->definition->native.native_id || description->field_count ||
@@ -52,7 +52,7 @@ static bool source_json_enum_declaration(SourceContext *ctx, AstNode *node,
     return true;
 }
 
-static bool source_enum_text(SourceContext *ctx, AstNode *node, SourceValue receiver,
+static bool source_enum_text(SourceContext *ctx, SourceNode *node, SourceValue receiver,
     SourceEnumText rendering, SourceValue *value) {
     if(source_interface_value(ctx,receiver.type))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"value has no admitted builtin display");

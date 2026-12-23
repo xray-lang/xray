@@ -1,16 +1,16 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Read a concrete record and preserve only unknown top-level members. */
-static bool source_json_rest_arguments(SourceContext *ctx, AstNode *node, XrXirType policy, SourceValue *arguments) {
-    const CallExprNode *call = &node->as.call_expr;
-    if (call->arg_count < 1 || call->arg_count > 2 || !call->arguments)
+static bool source_json_rest_arguments(SourceContext *ctx, SourceNode *node, XrXirType policy, SourceValue *arguments) {
+    SourceCallExprForm call = source_call_expr_form(ctx, node);
+    if (call.arg_count < 1 || call.arg_count > 2 || !call.arguments)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.parseWithRest requires text and an optional nested field policy");
     bool bound[2] = {0}, named = false;
-    for (int i = 0; i < call->arg_count; ++i) {
-        AstNode *argument = call->arguments[i];
-        if (!argument || argument->type == AST_SPREAD_EXPR ||
-            (call->arg_accesses && call->arg_accesses[i] != XR_CALL_ARG_PLAIN))
+    for (int i = 0; i < call.arg_count; ++i) {
+        SourceNode *argument = call.arguments[i];
+        if (!argument || source_form(ctx, argument) == AST_SPREAD_EXPR ||
+            (call.arg_accesses && call.arg_accesses[i] != XR_CALL_ARG_PLAIN))
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.parseWithRest requires READ arguments");
-        const char *label = call->arg_labels ? call->arg_labels[i].name : NULL;
+        const char *label = call.arg_labels ? call.arg_labels[i].name : NULL;
         unsigned parameter = (unsigned)i;
         if (label) {
             named = true;
@@ -36,14 +36,14 @@ static bool source_json_rest_arguments(SourceContext *ctx, AstNode *node, XrXirT
         .type=policy}, NULL, 0, &arguments[1]);
 }
 
-static bool source_json_rest_type(SourceContext *ctx, AstNode *node, SourceExpectedType context,
+static bool source_json_rest_type(SourceContext *ctx, SourceNode *node, SourceExpectedType context,
     uint32_t owner, XrXirType *record, XrXirType *result) {
-    const CallExprNode *call = &node->as.call_expr;
-    if (call->type_arg_count > 1 || (call->type_arg_count && (!call->type_args || !call->type_args[0])))
+    SourceCallExprForm call = source_call_expr_form(ctx, node);
+    if (call.type_arg_count > 1 || (call.type_arg_count && (!call.type_args || !call.type_args[0])))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.parseWithRest expects one type argument");
-    if (call->type_arg_count) {
+    if (call.type_arg_count) {
         XrXirType *argument = source_alloc(ctx, 1, sizeof(*argument));
-        if (!argument || !source_type(ctx, call->type_args[0], argument)) return false;
+        if (!argument || !source_type(ctx, call.type_args[0], argument)) return false;
         *record = *argument;
         return source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NOMINAL,
             .nominal={.declaration=owner,.arguments=argument,.argument_count=1}}, result);
@@ -57,7 +57,7 @@ static bool source_json_rest_type(SourceContext *ctx, AstNode *node, SourceExpec
     return true;
 }
 
-static bool source_json_parse_rest_value(SourceContext *ctx, AstNode *node, XrXirType record, XrXirType result,
+static bool source_json_parse_rest_value(SourceContext *ctx, SourceNode *node, XrXirType record, XrXirType result,
     const SourceValue arguments[2], const SourceJsonClassSchema *classes, SourceValue *value) {
     XrXirType strings, flags, bytes, bools, floats, values, object, int_map, string_map, bool_map, float_map;
     if (!source_array_element_type(ctx, XR_XIR_STRING, &strings) ||
@@ -141,7 +141,7 @@ static bool source_json_parse_rest_value(SourceContext *ctx, AstNode *node, XrXi
         source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){result,0,fields,2}, value);
 }
 
-static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, SourceExpectedType context, SourceValue *value) {
+static bool source_json_parse_rest_call(SourceContext *ctx, SourceNode *node, SourceExpectedType context, SourceValue *value) {
     SourceName *wrapper = source_json_nominal(ctx, "JSON", "WithRest");
     SourceName *policy = source_json_nominal(ctx, "JSON", "UnknownFields");
     if (!wrapper || !policy)

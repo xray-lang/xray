@@ -99,7 +99,7 @@ static bool source_implementation_promises(SourceContext *ctx, uint32_t function
     }
     return true;
 }
-static bool source_implementation_signature(SourceContext *ctx, AstNode *node,
+static bool source_implementation_signature(SourceContext *ctx, SourceNode *node,
     const XrXirImplementationBinding *binding, uint32_t nominal_count, XrXirType *signature) {
     const XrXirInterfaceMethod *method =
         &ctx->interfaces.declarations[binding->requirement.declaration].methods[binding->member];
@@ -242,12 +242,13 @@ static bool source_witness_failure(SourceContext *ctx, const XrXirImplementation
     ctx->function = saved;
     ctx->module = owner->module;
     if (ctx->diagnostic.status != XR_XIR_OK) return false;
-    AstNode *method = ctx->bodies[site->function].node;
-    const XrThrowsClause *throws = !method ? NULL : method->type == AST_METHOD_DECL ? &method->as.method_decl.throws_clause :
-        method->type == AST_FUNCTION_DECL ? &method->as.function_decl.throws_clause : NULL;
-    bool at_throws = explained && site->part == XR_XIR_SITE_ERROR && throws && throws->line > 0;
-    return source_fail_position(ctx, method ? method : owner->node, at_throws ? throws->line : 0,
-        at_throws ? throws->column : 0, status, explained ? message : fallback);
+    SourceNode *method = ctx->bodies[site->function].node;
+    SourceThrowsClause throws = {0};
+    if (method && source_form(ctx, method) == AST_METHOD_DECL) throws = source_method_decl_form(ctx, method).throws_clause;
+    else if (method && source_form(ctx, method) == AST_FUNCTION_DECL) throws = source_function_decl_form(ctx, method).throws_clause;
+    bool at_throws = explained && site->part == XR_XIR_SITE_ERROR && throws.line > 0;
+    return source_fail_position(ctx, method ? method : owner->node, at_throws ? throws.line : 0,
+        at_throws ? throws.column : 0, status, explained ? message : fallback);
 }
 static bool source_implementations_bind(SourceContext *ctx) {
     XrXirDeclarations declarations;

@@ -12,28 +12,32 @@
  */
 /* The scalar this spelling names. Discovery asks before any name is bound, so
  * a declaration that shadows the type is not considered here. */
-static XrXirType source_decimal_static_spelling(SourceContext *ctx, const MemberAccessNode *member) {
-    AstNode *object = member->object;
-    if (!object || object->type != AST_VARIABLE || !object->as.variable.name) return XR_XIR_UNIT;
+static XrXirType source_decimal_static_spelling(SourceContext *ctx, const SourceMemberAccessForm *member) {
+    SourceNode *object = member->object;
+    if (!object || source_form(ctx, object) != AST_VARIABLE || !source_variable_form(ctx, object).name) return XR_XIR_UNIT;
     if (!source_text_same(ctx, NULL, member->name, "parse") && !source_text_same(ctx, NULL, member->name, "tryParse"))
         return XR_XIR_UNIT;
-    const char *name = object->as.variable.name;
+    const char *name = source_variable_form(ctx, object).name;
     return source_text_same(ctx, object, name, "f64") ? XR_XIR_F64 :
         source_text_same(ctx, object, name, "bool") ? XR_XIR_BOOL :
         source_text_same(ctx, object, name, "i64") ? XR_XIR_I64 : XR_XIR_UNIT;
 }
-static XrXirType source_decimal_static_receiver(SourceContext *ctx, const MemberAccessNode *member) {
+static XrXirType source_decimal_spelling(SourceContext *ctx, const SourceNode *node) {
+    SourceMemberAccessForm member = source_member_access_form(ctx, node);
+    return source_decimal_static_spelling(ctx, &member);
+}
+static XrXirType source_decimal_static_receiver(SourceContext *ctx, const SourceMemberAccessForm *member) {
     XrXirType scalar = source_decimal_static_spelling(ctx, member);
-    return scalar != XR_XIR_UNIT && source_native_type_shadowed(ctx, member->object->as.variable.name) ?
+    return scalar != XR_XIR_UNIT && source_native_type_shadowed(ctx, source_variable_form(ctx, member->object).name) ?
         XR_XIR_UNIT : scalar;
 }
-static bool source_decimal_member_reference(SourceContext *ctx, SourceDecimalQuery *query, AstNode *node,
+static bool source_decimal_member_reference(SourceContext *ctx, SourceDecimalQuery *query, SourceNode *node,
     const XrNativeTypeDeclaration *native, const XrNativeMemberDeclaration *member, uint32_t *declaration) {
     if (!query->declaration) query->declaration = source_primitive_declaration(ctx,native);
     if (!query->declaration) return false;
     if (!*declaration) *declaration = source_primitive_member_declaration(ctx,query->declaration,member);
     if (!*declaration) return false;
-    return source_query_target_token_reference(ctx, node->as.member_access.object, query->declaration, XR_XIR_SOURCE_READ) &&
+    return source_query_target_token_reference(ctx, source_member_access_form(ctx, node).object, query->declaration, XR_XIR_SOURCE_READ) &&
         source_query_target_token_reference(ctx, node, *declaration, XR_XIR_SOURCE_CALL);
 }
 /* What one scalar's pair of conversions declares and executes. */
@@ -110,25 +114,25 @@ static bool source_decimal_parse_body(SourceContext *ctx, const SourceTextHelper
     }
     return source_decimal_throw(ctx, helper->error, INVALID_SYNTAX) && finish_body(ctx);
 }
-static bool source_decimal_static_call(SourceContext *ctx, AstNode *node, XrXirType scalar, SourceValue *value) {
-    CallExprNode *call = &node->as.call_expr;
+static bool source_decimal_static_call(SourceContext *ctx, SourceNode *node, XrXirType scalar, SourceValue *value) {
+    SourceCallExprForm call = source_call_expr_form(ctx, node);
     const SourceDecimalConversion *conversion = source_decimal_conversions;
     while (conversion->scalar != scalar) ++conversion;
     SourceDecimalQuery *query = scalar == XR_XIR_I64 ? &ctx->i64_parse :
         scalar == XR_XIR_BOOL ? &ctx->bool_parse : &ctx->f64_parse;
     const XrNativeTypeDeclaration *native = xr_native_declaration_by_id(conversion->native);
     if (!query->declaration && !source_native_admit(ctx,native)) return false;
-    const XrNativeMemberDeclaration *member = source_native_member(ctx, native, call->callee->as.member_access.name);
+    const XrNativeMemberDeclaration *member = source_native_member(ctx, native, source_member_access_form(ctx, call.callee).name);
     bool throws = member && member->operation == conversion->parse;
     if (!member || (!throws && member->operation != conversion->try_parse) ||
-        call->arg_count != 1 || !call->arguments || call->type_arg_count || call->default_arg_count ||
-        (call->arg_accesses && call->arg_accesses[0] != XR_CALL_ARG_PLAIN))
+        call.arg_count != 1 || !call.arguments || call.type_arg_count || call.default_arg_count ||
+        (call.arg_accesses && call.arg_accesses[0] != XR_CALL_ARG_PLAIN))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, conversion->contract);
     SourceValue input;
-    if (!source_plan_expression(ctx, call->arguments[0], (SourceExpectedType){true, XR_XIR_STRING, false, false}, &input))
+    if (!source_plan_expression(ctx, call.arguments[0], (SourceExpectedType){true, XR_XIR_STRING, false, false}, &input))
         return false;
     if (input.type != XR_XIR_STRING) return source_fail(ctx, node, XR_XIR_BAD_TYPE, conversion->contract);
-    if (!source_decimal_member_reference(ctx, query, call->callee, native, member,
+    if (!source_decimal_member_reference(ctx, query, call.callee, native, member,
             throws ? &query->parse : &query->try_parse)) return false;
     if (!throws) return source_decimal_try(ctx, conversion, input, value);
     SourceName *error = source_prelude_name(ctx, "NumberParseError");

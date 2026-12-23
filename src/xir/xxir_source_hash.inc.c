@@ -61,7 +61,7 @@ static XrXirSourceType source_hash_shape(SourceContext *ctx, uint32_t type,
     }
     return (XrXirSourceType){output, parent, true};
 }
-static bool source_hash_reference(SourceContext *ctx, AstNode *node,
+static bool source_hash_reference(SourceContext *ctx, SourceNode *node,
     const XrNativeTypeDeclaration *native, const XrNativeMemberDeclaration *member) {
     SourceHashDeclarations *owner = source_hash_declarations(ctx, native);
     if (!owner) return false;
@@ -130,23 +130,23 @@ static bool source_hash_query_types(SourceContext *ctx) {
     if (query.types) ctx->query.types=query.types;
     return true;
 }
-static bool source_hash_call(SourceContext *ctx, AstNode *node, const SourceValue *evaluated,
+static bool source_hash_call(SourceContext *ctx, SourceNode *node, const SourceValue *evaluated,
     XrXirType receiver_type, SourceValue *value) {
-    CallExprNode *call = &node->as.call_expr;
-    MemberAccessNode *access = &call->callee->as.member_access;
+    SourceCallExprForm call = source_call_expr_form(ctx, node);
+    SourceMemberAccessForm access = source_member_access_form(ctx, call.callee);
     const XrNativeTypeDeclaration *native = source_hash_native(ctx, receiver_type);
-    const XrNativeMemberDeclaration *member = native ? source_native_member(ctx, native, access->name) : NULL;
+    const XrNativeMemberDeclaration *member = native ? source_native_member(ctx, native, access.name) : NULL;
     if (!member || member->operation == XR_NATIVE_OPERATION_NONE || !member->is_method || member->is_static || !member->is_public)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "hash member has no admitted operation contract");
-    if (call->type_arg_count || call->default_arg_count || call->arg_count < 0 || member->parameter_count>2)
+    if (call.type_arg_count || call.default_arg_count || call.arg_count < 0 || member->parameter_count>2)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "hash method requires its declared ordinary arguments");
     if (member->operation == XR_NATIVE_OPERATION_HASH_FOR_EACH)
         return source_hash_for_each(ctx, node, evaluated, receiver_type, value) &&
-            source_hash_reference(ctx, call->callee, native, member);
+            source_hash_reference(ctx, call.callee, native, member);
     SourceValue operands[3] = {{0}};
     bool write = member->receiver == XR_NATIVE_RECEIVER_REF;
     if (evaluated && !write) operands[0] = *evaluated;
-    else if (!source_array_receiver(ctx, access->object, NULL, write, &operands[0])) return false;
+    else if (!source_array_receiver(ctx, access.object, NULL, write, &operands[0])) return false;
     if (operands[0].type != receiver_type) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "hash receiver type changed during planning");
     const XrXirTypeNode *container = xr_xir_type_node(&ctx->types, receiver_type);
     /* Planning an argument can grow the type pool. Copy both identities first. */
@@ -198,27 +198,26 @@ static bool source_hash_call(SourceContext *ctx, AstNode *node, const SourceValu
     bool ok = op == XR_XIR_MAP_SET ? source_recipe_group(ctx,
         (XrXirInstruction){op, result, {0}, {0}, 0, {0}}, operands, 3, value) :
         source_recipe_record(ctx, (XrXirInstruction){op, result, {operands[0].id, supplied ? operands[1].id : 0}, {0}, 0, {0}}, value);
-    return ok && source_hash_reference(ctx, call->callee, native, member);
+    return ok && source_hash_reference(ctx, call.callee, native, member);
 }
 #include "xxir_source_map_literal.inc.c"
-static bool source_set_construct(SourceContext *ctx, AstNode *node,
+static bool source_set_construct(SourceContext *ctx, SourceNode *node,
     SourceExpectedType expected, SourceValue *value);
-static bool source_hash_construct(SourceContext *ctx, AstNode *node, SourceValue *value) {
-    NewExprNode *call = &node->as.new_expr;
-    const XrNativeTypeDeclaration *native = call->class_name ? source_native_find(ctx, call->class_name) : NULL;
+static bool source_hash_construct(SourceContext *ctx, SourceNode *node, SourceValue *value) {
+    SourceNewExprForm call = source_new_expr_form(ctx, node);
+    const XrNativeTypeDeclaration *native = call.class_name ? source_native_find(ctx, call.class_name) : NULL;
     if (!native || native->id != XR_NATIVE_DECLARATION_MAP ||
-        call->is_type_namespace || call->module_name || call->type_arg_count != (int)native->parameter_count ||
-        !call->type_args || call->arg_count < 0 || call->arg_count > 1 || (call->arg_count && !call->arguments))
+        call.is_type_namespace || call.module_name || call.type_arg_count != (int)native->parameter_count ||
+        !call.type_args || call.arg_count < 0 || call.arg_count > 1 || (call.arg_count && !call.arguments))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "hash construction requires its exact type arguments and optional literal");
-    XrTypeRef reference = {.kind = XR_TREF_GENERIC, .name = call->class_name, .children = call->type_args,
-        .nchildren = (uint8_t)call->type_arg_count, .line = node->line, .column = node->column};
+    SourceTypeRef *reference = source_make_type(ctx, call.class_name, call.type_args, call.type_arg_count, node);
     XrXirType type = XR_XIR_UNIT;
-    if (!source_native_hash_type(ctx, &reference, &type)) return false;
-    if (call->arg_count) {
-        if ((call->arg_accesses && call->arg_accesses[0] != XR_CALL_ARG_PLAIN) ||
-            call->arguments[0]->type != AST_MAP_LITERAL)
+    if (!reference || !source_native_hash_type(ctx, reference, &type)) return false;
+    if (call.arg_count) {
+        if ((call.arg_accesses && call.arg_accesses[0] != XR_CALL_ARG_PLAIN) ||
+            source_form(ctx, call.arguments[0]) != AST_MAP_LITERAL)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "hash construction argument must be its literal");
-        return source_map_literal(ctx, call->arguments[0], (SourceExpectedType){true, type, false, false}, value);
+        return source_map_literal(ctx, call.arguments[0], (SourceExpectedType){true, type, false, false}, value);
     }
     return source_recipe_group(ctx, (XrXirInstruction){XR_XIR_MAP_NEW,
         type, {0}, {0}, 0, {0}}, NULL, 0, value);

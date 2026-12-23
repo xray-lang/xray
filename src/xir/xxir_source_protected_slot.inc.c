@@ -9,16 +9,16 @@
  * The callback stays visible to effect and root analysis. Only the immediate
  * ref argument can use the logical loan, which has no storable address.
  */
-static bool source_protected_slot_call(SourceContext *ctx, AstNode *node, SourceValue slot, SourceValue *output) {
-    CallExprNode *call = &node->as.call_expr;
-    if (call->type_arg_count != 1 || !call->type_args || call->arg_count != 1 ||
-        !call->arguments || (call->arg_accesses && call->arg_accesses[0] != XR_CALL_ARG_PLAIN) ||
-        (call->arg_labels && call->arg_labels[0].name))
+static bool source_protected_slot_call(SourceContext *ctx, SourceNode *node, SourceValue slot, SourceValue *output) {
+    SourceCallExprForm call = source_call_expr_form(ctx, node);
+    if (call.type_arg_count != 1 || !call.type_args || call.arg_count != 1 ||
+        !call.arguments || (call.arg_accesses && call.arg_accesses[0] != XR_CALL_ARG_PLAIN) ||
+        (call.arg_labels && call.arg_labels[0].name))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "private slot write requires its payload type and callback");
     XrXirType payload = XR_XIR_UNIT, reference = XR_XIR_UNIT;
     SourceValue callback = {0}, loan = {0};
-    if (!source_type(ctx, call->type_args[0], &payload) || !source_cell_type(ctx, payload, &reference) ||
-        !expression(ctx, call->arguments[0], &callback)) return false;
+    if (!source_type(ctx, call.type_args[0], &payload) || !source_cell_type(ctx, payload, &reference) ||
+        !expression(ctx, call.arguments[0], &callback)) return false;
     const XrXirTypeNode *signature = xr_xir_callable_signature(&ctx->types, callback.type);
     if (!signature || signature->parameter_count != 1 || !signature->parameters ||
         signature->parameters[0].mode != XR_PARAM_REF || signature->parameters[0].escaping ||

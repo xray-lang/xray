@@ -78,21 +78,21 @@ static bool source_string_pattern_body(SourceContext *ctx,const SourceTextHelper
     return helper->operation==XR_NATIVE_OPERATION_STRING_SPLIT?source_string_split_body(ctx,helper->result,helper->error):
         source_string_replace_body(ctx,helper->error,helper->operation==XR_NATIVE_OPERATION_STRING_REPLACE_ALL);
 }
-static bool source_string_pattern_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
+static bool source_string_pattern_call(SourceContext *ctx,SourceNode *node,SourceValue receiver,
     const XrNativeMemberDeclaration *member,SourceValue *output) {
-    const CallExprNode *call=&node->as.call_expr;
+    SourceCallExprForm call = source_call_expr_form(ctx, node);
     const SourceStringPattern *pattern=NULL;
     for(uint32_t p=0;p<SOURCE_STRING_PATTERNS;++p)
         if(source_string_patterns[p].operation==member->operation)pattern=source_string_patterns+p;
     uint32_t count=pattern?pattern->parameters-1:0;
-    if(!pattern || receiver.type!=XR_XIR_STRING || member->parameter_count!=count || call->arg_count!=(int)count || !call->arguments ||
-        call->type_arg_count || call->default_arg_count)
+    if(!pattern || receiver.type!=XR_XIR_STRING || member->parameter_count!=count || call.arg_count!=(int)count || !call.arguments ||
+        call.type_arg_count || call.default_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a String pattern operation requires its declared arguments");
     SourceValue arguments[3]={receiver};
     for(uint32_t p=0;p<count;++p) {
-        if(call->arg_accesses && call->arg_accesses[p]!=XR_CALL_ARG_PLAIN)
+        if(call.arg_accesses && call.arg_accesses[p]!=XR_CALL_ARG_PLAIN)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a String pattern operation requires ordinary READ String arguments");
-        if(!source_plan_expression(ctx,call->arguments[p],(SourceExpectedType){true,XR_XIR_STRING,false,false},arguments+p+1))return false;
+        if(!source_plan_expression(ctx,call.arguments[p],(SourceExpectedType){true,XR_XIR_STRING,false,false},arguments+p+1))return false;
         if(arguments[p+1].type!=XR_XIR_STRING)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a String pattern operation requires String arguments");
     }
@@ -108,6 +108,6 @@ static bool source_string_pattern_call(SourceContext *ctx,AstNode *node,SourceVa
             .name=pattern->helper,.signature=pattern->signature,.parameters=pattern->parameters,
             .operation=pattern->operation,.result=result,.error=error_type,
             .body=source_string_pattern_body},&target) ||
-        !source_string_value_reference(ctx,call->callee,member,result))return false;
+        !source_string_value_reference(ctx,call.callee,member,result))return false;
     return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_CALL,result,{0},{0},target,{0}},arguments,count+1,output);
 }

@@ -52,7 +52,7 @@ static bool source_view_prepare(SourceContext *ctx) {
         status=xir_effects_defer_lifetime(&ctx->compile,ctx->semantic_prepare,&diagnostic);
     }
     if (status==XR_XIR_OK) return true;
-    AstNode *site=NULL;
+    SourceNode *site=NULL;
     if (diagnostic.function<ctx->function_count) {
         site=ctx->bodies[diagnostic.function].node;ctx->module=ctx->bodies[diagnostic.function].module;
     }

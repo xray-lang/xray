@@ -9,7 +9,7 @@
  */
 typedef struct SourceErrorSyntax {
     SourceContext *ctx;
-    AstNode *node;
+    SourceNode *node;
 } SourceErrorSyntax;
 
 static bool source_error_syntax_fail(SourceErrorSyntax *scan, int line, int column,
@@ -23,43 +23,44 @@ static bool source_error_syntax_fail(SourceErrorSyntax *scan, int line, int colu
     return false;
 }
 
-static bool source_error_clause(SourceErrorSyntax *scan, const XrThrowsClause *clause) {
+static bool source_error_clause(SourceErrorSyntax *scan, const SourceThrowsClause *clause) {
     if (clause->syntax == XR_THROWS_OMITTED || clause->syntax == XR_THROWS_ERASED ||
         (clause->syntax == XR_THROWS_TYPED && clause->type)) return true;
     return source_error_syntax_fail(scan, clause->line, clause->column,
         "throws clause is not yet supported by the compiler");
 }
 
-static bool source_error_type(const XrTypeRef *type, void *pointer) {
+static bool source_error_type(const SourceTypeRef *type, void *pointer) {
     SourceErrorSyntax *scan = pointer;
-    if (!((scan->ctx)->diagnostic.status == XR_XIR_OK) || !source_error_clause(scan, &type->throws_clause))
+    const SourceThrowsClause clause = source_type_ref_form(scan->ctx, type).throws_clause;
+    if (!((scan->ctx)->diagnostic.status == XR_XIR_OK) || !source_error_clause(scan, &clause))
         return false;
     return scan->ctx->diagnostic.status == XR_XIR_OK;
 }
 
 /* Declaration inventory visits unreachable bodies and unused declarations too.
  * Reject before semantic construction so no consumer can erase a new clause. */
-static bool source_error_syntax(SourceContext *ctx, AstNode *node) {
+static bool source_error_syntax(SourceContext *ctx, SourceNode *node) {
     SourceErrorSyntax scan = {ctx, node};
-    const XrThrowsClause *clause = NULL;
-    switch (node->type) {
+    SourceThrowsClause clause = {.syntax = XR_THROWS_OMITTED};
+    switch (source_form(ctx, node)) {
     case AST_FUNCTION_DECL: case AST_FUNCTION_EXPR:
-        clause = &node->as.function_decl.throws_clause; break;
+        clause = source_function_decl_form(ctx, node).throws_clause; break;
     case AST_METHOD_DECL:
-        clause = &node->as.method_decl.throws_clause; break;
+        clause = source_method_decl_form(ctx, node).throws_clause; break;
     case AST_INTERFACE_METHOD:
-        clause = &node->as.interface_method.throws_clause; break;
+        clause = source_interface_method_form(ctx, node).throws_clause; break;
     case AST_TRY_EXPR:
-        if (node->as.try_expr.mode == XR_TRY_ASSERT ||
-            node->as.try_expr.mode == XR_TRY_OPTIONAL) return true;
-        return source_error_syntax_fail(&scan, node->line, node->column,
-            node->as.try_expr.mode == XR_TRY_OPTIONAL ? "try? expressions are not yet supported by the compiler" :
-            node->as.try_expr.mode == XR_TRY_ASSERT ? "try! expressions are not yet supported by the compiler" :
+        if (source_try_expr_form(ctx, node).mode == XR_TRY_ASSERT ||
+            source_try_expr_form(ctx, node).mode == XR_TRY_OPTIONAL) return true;
+        return source_error_syntax_fail(&scan, source_span(ctx, node).line, source_span(ctx, node).column,
+            source_try_expr_form(ctx, node).mode == XR_TRY_OPTIONAL ? "try? expressions are not yet supported by the compiler" :
+            source_try_expr_form(ctx, node).mode == XR_TRY_ASSERT ? "try! expressions are not yet supported by the compiler" :
             "try expressions are not yet supported by the compiler");
     default: break;
     }
-    if (clause && !source_error_clause(&scan, clause)) return false;
-    if (!xr_ast_for_each_type_ref(node, source_error_type, &scan))
+    if (!source_error_clause(&scan, &clause)) return false;
+    if (!source_each_type_ref(ctx, node, source_error_type, &scan))
         return ctx->diagnostic.status != XR_XIR_OK ? false :
             source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "error syntax type traversal failed");
     return true;

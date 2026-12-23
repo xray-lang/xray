@@ -9,11 +9,11 @@
  * KEY CONCEPT:
  *   A source root remains a real Cell operand; a view never becomes an Array.
  */
-static bool source_string_bytes_contract(const AstNode *node,XrXirType receiver,
+static bool source_string_bytes_contract(const SourceContext *ctx, const SourceNode *node,XrXirType receiver,
     const XrNativeMemberDeclaration *member) {
-    const CallExprNode *call=&node->as.call_expr;
+    SourceCallExprForm call = source_call_expr_form(ctx, node);
     return receiver==XR_XIR_STRING && member && member->operation==XR_NATIVE_OPERATION_STRING_BYTES &&
-        !call->arg_count && !call->type_arg_count && !call->default_arg_count;
+        !call.arg_count && !call.type_arg_count && !call.default_arg_count;
 }
 
 static bool source_string_bytes_type(SourceContext *ctx,XrXirType *result) {
@@ -23,21 +23,21 @@ static bool source_string_bytes_type(SourceContext *ctx,XrXirType *result) {
 /* The fixed lowered declaration grants only this real readonly view recipe.
  * A writable binding keeps its actual Cell root; other immutable String values
  * are retained in a local Cell whose lifetime is checked and normalized. */
-static bool source_string_bytes_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
+static bool source_string_bytes_call(SourceContext *ctx,SourceNode *node,SourceValue receiver,
     const XrNativeMemberDeclaration *member,SourceValue *value) {
-    const CallExprNode *call=&node->as.call_expr;
-    if (!source_string_bytes_contract(node,receiver.type,member))
+    SourceCallExprForm call = source_call_expr_form(ctx, node);
+    if (!source_string_bytes_contract(ctx, node,receiver.type,member))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"bytes requires its exact lowered readonly String declaration");
     XrXirType result,cell;
     if (!source_string_bytes_type(ctx,&result) ||
-        !source_string_value_reference(ctx,call->callee,member,result)) return false;
-    AstNode *syntax=call->callee->as.member_access.object;
-    while (syntax && syntax->type==AST_GROUPING) syntax=syntax->as.grouping;
-    SourceName *binding=syntax && syntax->type==AST_VARIABLE ? visible_name(ctx,syntax->as.variable.name) : NULL;
+        !source_string_value_reference(ctx,call.callee,member,result)) return false;
+    SourceNode *syntax=source_member_access_form(ctx, call.callee).object;
+    while (syntax && source_form(ctx, syntax)==AST_GROUPING) syntax=source_grouping_form(ctx, syntax);
+    SourceName *binding=syntax && source_form(ctx, syntax)==AST_VARIABLE ? visible_name(ctx,source_variable_form(ctx, syntax).name) : NULL;
     bool named=binding && (binding->kind==SOURCE_LOCAL || binding->kind==SOURCE_SLOT) &&
         binding->type==XR_XIR_STRING;
     if (!named && ctx->byte_length_operand!=node) {
-        const char *message=syntax && (syntax->type==AST_VARIABLE || syntax->type==AST_MEMBER_ACCESS) ?
+        const char *message=syntax && (source_form(ctx, syntax)==AST_VARIABLE || source_form(ctx, syntax)==AST_MEMBER_ACCESS) ?
             "String bytes has no admitted stable receiver binding" : "String bytes cannot borrow a temporary receiver";
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,message);
     }
@@ -50,21 +50,21 @@ static bool source_string_bytes_call(SourceContext *ctx,AstNode *node,SourceValu
         if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},arguments+i)) return false;
     return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_VIEW_NEW,result,{0},{0},1,{0}},arguments,3,value);
 }
-static bool source_slice_root(SourceContext *ctx,AstNode *node,uint32_t view_kind,
+static bool source_slice_root(SourceContext *ctx,SourceNode *node,uint32_t view_kind,
     SourceValue *root,bool *reborrow) {
-    while (node && node->type==AST_GROUPING) {
+    while (node && source_form(ctx, node)==AST_GROUPING) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        node=node->as.grouping;
+        node=source_grouping_form(ctx, node);
     }
-    if (!node || node->type!=AST_VARIABLE) {
-        AstNode *location = node;
-        if (node && node->type == AST_INDEX_GET && node->column <= 0 &&
-                node->as.index_get.index && node->as.index_get.index->line > 0 &&
-                node->as.index_get.index->column > 0)
-            location = node->as.index_get.index;
+    if (!node || source_form(ctx, node)!=AST_VARIABLE) {
+        SourceNode *location = node;
+        if (node && source_form(ctx, node) == AST_INDEX_GET && source_span(ctx, node).column <= 0 &&
+                source_index_get_form(ctx, node).index && source_span(ctx, source_index_get_form(ctx, node).index).line > 0 &&
+                source_span(ctx, source_index_get_form(ctx, node).index).column > 0)
+            location = source_index_get_form(ctx, node).index;
         return source_fail(ctx,location,XR_XIR_BAD_TYPE,"projected view root has not completed Source admission");
     }
-    SourceName *binding=visible_name(ctx,node->as.variable.name);
+    SourceName *binding=visible_name(ctx,source_variable_form(ctx, node).name);
     if (!binding || (binding->kind!=SOURCE_LOCAL && binding->kind!=SOURCE_SLOT))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"borrowed range requires a stable typed binding");
     XrXirType read_type=source_symbol_type(ctx,binding);
@@ -111,8 +111,8 @@ static bool source_slice_bound(SourceContext *ctx,SourceValue raw,SourceValue le
         !source_guard_close(ctx,&guard)) return false;
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_READ,XR_XIR_I64,{storage.id},{0},0,{0}},result);
 }
-static bool source_slice_raw_bounds(SourceContext *ctx,AstNode *node,SourceValue raw[2]) {
-    AstNode *bounds[]={node->as.slice_expr.start,node->as.slice_expr.end};
+static bool source_slice_raw_bounds(SourceContext *ctx,SourceNode *node,SourceValue raw[2]) {
+    SourceNode *bounds[]={source_slice_expr_form(ctx, node).start,source_slice_expr_form(ctx, node).end};
     for (uint32_t i=0;i<2;++i) {
         if (bounds[i]) {
             if (!source_plan_expression(ctx,bounds[i],(SourceExpectedType){true,XR_XIR_I64,false,false},raw+i)) return false;
@@ -121,9 +121,9 @@ static bool source_slice_raw_bounds(SourceContext *ctx,AstNode *node,SourceValue
     }
     return true;
 }
-static bool source_slice_bounds(SourceContext *ctx,AstNode *node,SourceValue length,
+static bool source_slice_bounds(SourceContext *ctx,SourceNode *node,SourceValue length,
     const SourceValue raw[2],SourceValue output[2]) {
-    AstNode *bounds[]={node->as.slice_expr.start,node->as.slice_expr.end};SourceValue zero;
+    SourceNode *bounds[]={source_slice_expr_form(ctx, node).start,source_slice_expr_form(ctx, node).end};SourceValue zero;
     if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},&zero)) return false;
     for (uint32_t i=0;i<2;++i) {
         if (bounds[i]) {if (!source_slice_bound(ctx,raw[i],length,zero,output+i)) return false;}
@@ -138,13 +138,13 @@ static bool source_slice_bounds(SourceContext *ctx,AstNode *node,SourceValue len
         !source_guard_close(ctx,&guard)) return false;
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_READ,XR_XIR_I64,{start.id},{0},0,{0}},output);
 }
-static bool source_slice(SourceContext *ctx,AstNode *node,SourceExpectedType expected,SourceValue *value) {
+static bool source_slice(SourceContext *ctx,SourceNode *node,SourceExpectedType expected,SourceValue *value) {
     XrXirType target=expected.type;
     if (expected.present && xr_xir_type_is_nullable(&ctx->types,target)) target=xr_xir_nullable_element(&ctx->types,target);
     uint32_t kind=0;XrXirType element=XR_XIR_UNIT;
     if (!expected.present || !source_view_shape(ctx,target,&kind,&element))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"slice expression requires an explicit Slice or MutSlice target type");
-    AstNode *syntax=node->as.slice_expr.source;SourceValue args[3]={{0}};bool reborrow=false;
+    SourceNode *syntax=source_slice_expr_form(ctx, node).source;SourceValue args[3]={{0}};bool reborrow=false;
     if (!source_slice_root(ctx,syntax,kind,args,&reborrow)) return false;
     XrXirType source_element=XR_XIR_UNIT;uint32_t parent_kind=0;
     if (reborrow) {
@@ -164,7 +164,7 @@ static bool source_slice(SourceContext *ctx,AstNode *node,SourceExpectedType exp
     if (reborrow) {
         args[1]=raw[0];args[2]=raw[1];
         return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_VIEW_REBORROW,target,{0},{0},
-            node->as.slice_expr.end?0:1,{0}},args,3,value);
+            source_slice_expr_form(ctx, node).end?0:1,{0}},args,3,value);
     }
     if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_READ,
         xr_xir_cell_element(&ctx->types,args[0].type),{args[0].id},{0},0,{0}},&current) ||

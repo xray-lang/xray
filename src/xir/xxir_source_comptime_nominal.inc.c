@@ -46,13 +46,13 @@ static bool source_comptime_nominal_identities(SourceContext *ctx,const XrXirTyp
     }
     return true;
 }
-static bool source_comptime_nominal_admit(SourceContext *ctx,AstNode *node,XrXirType target) {
+static bool source_comptime_nominal_admit(SourceContext *ctx,SourceNode *node,XrXirType target) {
     XrXirCtfeStatus status=xr_xir_compile_ctfe_type_admit(&ctx->compile,&ctx->types,target);
     return status==XR_XIR_CTFE_OK || source_comptime_failure(ctx,node,status);
 }
 
 typedef struct SourceComptimeNominalShape { uint32_t count,begin,variant; } SourceComptimeNominalShape;
-static bool source_closed_nominal_fields(SourceContext *ctx,AstNode *node,XrXirType type) {
+static bool source_closed_nominal_fields(SourceContext *ctx,SourceNode *node,XrXirType type) {
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     const XrXirTypeNode *found=xr_xir_type_node(&ctx->types,type);
     if (!found || found->kind!=XR_XIR_TYPE_NOMINAL || found->parameter_span || found->nominal.declaration>=ctx->nominals.count)
@@ -79,7 +79,7 @@ static bool source_closed_nominal_fields(SourceContext *ctx,AstNode *node,XrXirT
     XrXirTypeNode *owned=(XrXirTypeNode *)&ctx->types.nodes[(uint32_t)type-XR_XIR_CONSTRUCTED_TYPE_BASE];
     owned->nominal.fields=fields;owned->nominal.field_count=count;return true;
 }
-static bool source_comptime_nominal_shape(SourceContext *ctx,AstNode *node,const XrXirValue *value,
+static bool source_comptime_nominal_shape(SourceContext *ctx,SourceNode *node,const XrXirValue *value,
     XrXirType target,SourceComptimeNominalShape *output) {
     if (!source_closed_nominal_fields(ctx,node,target) || !source_comptime_nominal_admit(ctx,node,target)) return false;
     const XrXirTypeArena *arena=xr_xir_value_arena(value);const XrXirTypes *source=xr_xir_compile_type_arena_types(arena);
@@ -111,7 +111,7 @@ static bool source_comptime_nominal_shape(SourceContext *ctx,AstNode *node,const
     }
     return true;
 }
-static bool source_comptime_nominal_get(SourceContext *ctx,AstNode *node,SourceComptimeTupleFrame *frame,XrXirValue *output) {
+static bool source_comptime_nominal_get(SourceContext *ctx,SourceNode *node,SourceComptimeTupleFrame *frame,XrXirValue *output) {
     if (!source_comptime_nominal_admit(ctx,node,frame->target)) return false;
     XrXirValueStatus status;
     if (frame->enumeration) {

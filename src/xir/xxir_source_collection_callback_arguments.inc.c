@@ -8,17 +8,17 @@
  *
  * KEY CONCEPT: A closure header receives context without evaluating its captures.
  */
-static bool source_native_callback_context(SourceContext *ctx,AstNode *node,
+static bool source_native_callback_context(SourceContext *ctx,SourceNode *node,
     SourceExpressionPlan *argument,const XrXirTypedNativeCallbackShape *shape,SourceExpectedType *output) {
     *output=(SourceExpectedType){0};
-    SourceExpressionPlan *original=source_call_argument_value_plan(argument);
-    AstNode *literal=original->syntax;
-    while (literal && literal->type==AST_GROUPING) {
+    SourceExpressionPlan *original=source_call_argument_value_plan(ctx, argument);
+    SourceNode *literal=original->syntax;
+    while (literal && source_form(ctx, literal)==AST_GROUPING) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        literal=literal->as.grouping;
+        literal=source_grouping_form(ctx, literal);
     }
-    if (!literal || literal->type!=AST_FUNCTION_EXPR) return true;
-    uint32_t count=(uint32_t)literal->as.function_expr.param_count;
+    if (!literal || source_form(ctx, literal)!=AST_FUNCTION_EXPR) return true;
+    uint32_t count=(uint32_t)source_function_decl_form(ctx, literal).param_count;
     if (count<shape->minimum || count>shape->maximum)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"collection callback takes a different number of parameters");
     XrXirCallableParameter *parameters=source_alloc(ctx,count,sizeof(*parameters));
@@ -33,7 +33,7 @@ static bool source_native_callback_context(SourceContext *ctx,AstNode *node,
     if (!source_signature(ctx,parameters,count,shape->has_result ? shape->result : XR_XIR_UNIT,shape->error,&expected)) return false;
     *output=(SourceExpectedType){true,expected,!shape->has_result,false};return true;
 }
-static bool source_collection_callback_arguments(SourceContext *ctx,AstNode *node,
+static bool source_collection_callback_arguments(SourceContext *ctx,SourceNode *node,
     SourceArrayRecipe recipe,SourceValue array,SourceArrayCallback *callback,SourceValue *initial) {
     uint32_t count=recipe==SOURCE_ARRAY_REDUCE ? 2 : 1;
     XrXirType parameters[2]={XR_XIR_UNIT,XR_XIR_UNIT};
@@ -48,7 +48,7 @@ static bool source_collection_callback_arguments(SourceContext *ctx,AstNode *nod
         xr_xir_type_is_map(&ctx->types,array.type)?XR_NATIVE_DECLARATION_MAP:
         xr_xir_type_is_set(&ctx->types,array.type)?XR_NATIVE_DECLARATION_SET:0;
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(identity);
-    const XrNativeMemberDeclaration *member=source_native_member(ctx,native,node->as.call_expr.callee->as.member_access.name);
+    const XrNativeMemberDeclaration *member=source_native_member(ctx,native,source_member_access_form(ctx, source_call_expr_form(ctx, node).callee).name);
     if (!member || (identity==XR_NATIVE_DECLARATION_ARRAY?source_array_recipe(member->operation)!=recipe:
             member->operation!=XR_NATIVE_OPERATION_HASH_FOR_EACH||recipe!=SOURCE_ARRAY_FOR_EACH) ||
         !source_native_callback_error(ctx,node,native,member,&plan.declaration.callback_error)) return false;
@@ -60,7 +60,7 @@ static bool source_collection_callback_arguments(SourceContext *ctx,AstNode *nod
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Array method requires its declared arguments");
     if (recipe==SOURCE_ARRAY_REDUCE) {
         uint32_t initial_argument=plan.named_arguments?plan.binding.formal_arguments[1]:1;
-        SourceExpressionPlan *argument=source_call_argument_value_plan(syntax.expanded->entries[initial_argument].plan.value);
+        SourceExpressionPlan *argument=source_call_argument_value_plan(ctx, syntax.expanded->entries[initial_argument].plan.value);
         if (!source_plan_binary_prepare(ctx,argument,(SourceExpectedType){0},true) ||
             !source_plan_numeric_prepare(ctx,argument,(SourceExpectedType){0},true)) return false;
         if (!argument->type_ready)

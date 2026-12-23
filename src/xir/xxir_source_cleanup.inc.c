@@ -19,7 +19,7 @@ typedef struct SourceCleanupBody {
     uint32_t marker, parent, first_block, scope, unsafe_depth;
 } SourceCleanupBody;
 
-static bool source_cleanup_begin(SourceContext *ctx, AstNode *node, SourceCleanupBody *saved) {
+static bool source_cleanup_begin(SourceContext *ctx, SourceNode *node, SourceCleanupBody *saved) {
     SourceFunction *body = &ctx->bodies[ctx->function];
     if (body->cleanup_depth == UINT32_MAX)
         return source_fail(ctx, node, XR_XIR_BUDGET, "cleanup nesting exhausted");
@@ -60,15 +60,15 @@ static bool source_cleanup_end(SourceContext *ctx, const SourceCleanupBody *save
     body->frontier = saved->marker + 1;
     return begin_block(ctx);
 }
-static bool source_defer(SourceContext *ctx, AstNode *node) {
-    AstNode *block = node->as.defer_stmt.body;
-    if (!block || block->type != AST_BLOCK || !ctx->bodies[ctx->function].lexical_depth)
+static bool source_defer(SourceContext *ctx, SourceNode *node) {
+    SourceNode *block = source_defer_stmt_form(ctx, node).body;
+    if (!block || source_form(ctx, block) != AST_BLOCK || !ctx->bodies[ctx->function].lexical_depth)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "defer requires an enclosing real block and a block body");
     SourceCleanupBody saved;
     return source_cleanup_begin(ctx, node, &saved) && statement(ctx, block, false) &&
         source_cleanup_end(ctx, &saved);
 }
-static bool source_provide_cleanup(SourceContext *ctx, AstNode *node) {
+static bool source_provide_cleanup(SourceContext *ctx, SourceNode *node) {
     SourceCleanupBody saved;
     return source_cleanup_begin(ctx, node, &saved) &&
         source_recipe_append(ctx, (XrXirInstruction){.op=XR_XIR_TASK_LOCAL_POP,.type=XR_XIR_UNIT}, NULL) &&

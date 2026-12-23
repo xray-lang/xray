@@ -13,13 +13,13 @@
 struct SourceMaterialization {
     SourceMaterialization *next;
     SourceName *owner;
-    AstNode *site;
+    SourceNode *site;
     XrXirValue value;
     XrXirType type;
     uint32_t function,caller;
     uint32_t nominal,module;
 };
-static bool source_materialization_receive(SourceContext *ctx,AstNode *node,
+static bool source_materialization_receive(SourceContext *ctx,SourceNode *node,
     const XrXirValue *value,XrXirType type,SourceValue *output,bool *handled) {
     *handled=false;
     const XrXirTypeNode *target=xr_xir_type_node(&ctx->types,type);

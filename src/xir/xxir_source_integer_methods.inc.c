@@ -79,7 +79,7 @@ static uint32_t source_primitive_member_declaration(SourceContext *ctx, uint32_t
     row->parameters = parameters; row->parameter_count = member->parameter_count;
     return symbol.declaration;
 }
-static bool source_primitive_member_reference(SourceContext *ctx, AstNode *node,
+static bool source_primitive_member_reference(SourceContext *ctx, SourceNode *node,
     const XrNativeTypeDeclaration *native,const XrNativeMemberDeclaration *member) {
     uint32_t parent = source_primitive_declaration(ctx,native);
     uint32_t declaration = parent ? source_primitive_member_declaration(ctx,parent,member) : 0;
@@ -261,13 +261,13 @@ static bool source_integer_saturating_result(SourceContext *ctx,XrXirOp operatio
     }
     return source_integer_pick(ctx,overflow,limit,result,value);
 }
-static bool source_integer_text_literal(SourceContext *ctx,AstNode *node,
+static bool source_integer_text_literal(SourceContext *ctx,SourceNode *node,
     const char *text,size_t length,SourceValue *value) {
     uint32_t literal;
     return source_literal_append(ctx,node,text,length,&literal) && source_recipe_record(ctx,
         (XrXirInstruction){XR_XIR_CONST_STRING,XR_XIR_STRING,{0},{0},literal,{0}},value);
 }
-static bool source_integer_hex(SourceContext *ctx, AstNode *node, SourceValue receiver, SourceValue *value) {
+static bool source_integer_hex(SourceContext *ctx, SourceNode *node, SourceValue receiver, SourceValue *value) {
     XrXirType cell;
     SourceValue zero, negative, magnitude, positive_prefix, negative_prefix, prefix, store;
     SourceValue bound, last, four, mask, one, none, visible, ten, number, letter;
@@ -314,12 +314,12 @@ static bool source_integer_hex(SourceContext *ctx, AstNode *node, SourceValue re
         source_guard_close(ctx, &guard) && source_counter_close(ctx, &counter) &&
         source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CELL_READ,XR_XIR_STRING,{store.id,0},{0},0,{0}}, value);
 }
-static bool source_integer_call(SourceContext *ctx,AstNode *node,
+static bool source_integer_call(SourceContext *ctx,SourceNode *node,
     SourceValue receiver,SourceValue *value) {
-    CallExprNode *call = &node->as.call_expr;
+    SourceCallExprForm call = source_call_expr_form(ctx, node);
     const XrNativeTypeDeclaration *native = xr_native_declaration_by_id(XR_NATIVE_DECLARATION_INTEGER);
     if (!source_native_admit(ctx,native)) return false;
-    const XrNativeMemberDeclaration *member = source_native_member(ctx,native,call->callee->as.member_access.name);
+    const XrNativeMemberDeclaration *member = source_native_member(ctx,native,source_member_access_form(ctx, call.callee).name);
     if (!member || !member->is_public || member->is_static || !member->is_method ||
         member->receiver != XR_NATIVE_RECEIVER_READ)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"integer member has no admitted value-operation contract");
@@ -342,9 +342,9 @@ static bool source_integer_call(SourceContext *ctx,AstNode *node,
     if ((!unary && !extreme && !bits && operation == XR_XIR_INVALID) ||
         ((absolute || extreme || hex || control==SOURCE_INTEGER_OVERFLOW) &&
             receiver.type != XR_XIR_I64) ||
-        call->type_arg_count || call->default_arg_count)
+        call.type_arg_count || call.default_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"integer operation requires its exact ordinary declaration");
-    if (!bits && !own && !source_primitive_member_reference(ctx,call->callee,native,member)) return false;
+    if (!bits && !own && !source_primitive_member_reference(ctx,call.callee,native,member)) return false;
     XrXirType parameter=own ? receiver.type : XR_XIR_I64;SourceValue other={0};uint32_t supplied;
     SourceCallDisplayBinding display={0};
     if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=&parameter,.minimum=unary ? 0u : 1u,.maximum=unary ? 0u : 1u,
@@ -354,7 +354,7 @@ static bool source_integer_call(SourceContext *ctx,AstNode *node,
         if (rotation && other.type!=XR_XIR_I64)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"rotation count requires i64");
         return source_integer_bits(ctx,member->operation,receiver,other,value) &&
-            source_primitive_member_reference(ctx,call->callee,native,member) &&
+            source_primitive_member_reference(ctx,call.callee,native,member) &&
             source_native_read_signature(ctx,node,receiver.type,member,&parameter,supplied,value->type,&display);
     }
     if (absolute) return source_integer_abs(ctx,receiver,value);
@@ -379,14 +379,14 @@ static bool source_integer_call(SourceContext *ctx,AstNode *node,
                 (XrXirInstruction){XR_XIR_TUPLE_NEW,pair,{0},{0},0,{0}},fields,2,value)) return false;
         } else if (!source_integer_saturating_result(ctx,operation,receiver,other,overflow,computed,value)) return false;
     }
-    return source_primitive_member_reference(ctx,call->callee,native,member) &&
+    return source_primitive_member_reference(ctx,call.callee,native,member) &&
         source_native_read_signature(ctx,node,receiver.type,member,&parameter,supplied,value->type,&display);
 }
-static bool source_integer_ground_result(SourceContext *ctx,AstNode *node,
+static bool source_integer_ground_result(SourceContext *ctx,SourceNode *node,
     SourceExpectedType receiver,SourceExpectedType *output) {
     if (!receiver.present) {
         SourceInteger integer;
-        AstNode *object=node->as.call_expr.callee->as.member_access.object;
+        SourceNode *object=source_member_access_form(ctx, source_call_expr_form(ctx, node).callee).object;
         if (!source_direct_integer(ctx,object,&integer)) return false;
         if (!integer.present) return true;
         XrXirTypedLiteral recipe={0};
@@ -398,7 +398,7 @@ static bool source_integer_ground_result(SourceContext *ctx,AstNode *node,
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_INTEGER);
     if (!source_native_admit(ctx,native)) return false;
     const XrNativeMemberDeclaration *member=source_native_member(ctx,native,
-        node->as.call_expr.callee->as.member_access.name);
+        source_member_access_form(ctx, source_call_expr_form(ctx, node).callee).name);
     if (!member || member->operation==XR_NATIVE_OPERATION_NONE || member->is_static || !member->is_method) return true;
     XrXirType type=XR_XIR_UNIT;
     const XrNativeShape *shape=xr_native_shape(member->result);

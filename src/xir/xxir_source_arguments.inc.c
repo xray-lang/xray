@@ -11,7 +11,7 @@
  */
 /* The source arena owns the single sorted declaration relation. Import remapping
  * may reorder owners, so insertion never assumes producer traversal order. */
-static bool source_default_binding_add(SourceContext *ctx, AstNode *node,
+static bool source_default_binding_add(SourceContext *ctx, SourceNode *node,
     uint32_t owner, uint32_t ordinal, uint32_t helper) {
     uint32_t count = ctx->defaults.count, position = 0;
     const XrXirDefaultBinding *old = ctx->defaults.records;
@@ -42,14 +42,14 @@ static bool source_default_binding_add(SourceContext *ctx, AstNode *node,
     ctx->defaults = (XrXirDefaultTable){records, count + 1};
     return true;
 }
-static bool source_default_binding_get(SourceContext *ctx, AstNode *node,
+static bool source_default_binding_get(SourceContext *ctx, SourceNode *node,
     uint32_t owner, uint32_t ordinal, const XrXirDefaultBinding **binding) {
     XrXirDeclarations declarations;
     XrXirModule module = source_module_view(ctx, &declarations);
     XrXirStatus status = xr_xir_compile_default_lookup(&ctx->compile, &module, owner, ordinal, binding);
     return status == XR_XIR_OK || source_fail(ctx, node, status, "parameter default lookup failed");
 }
-static bool source_argument_arity(SourceContext *ctx, AstNode *node, uint32_t index, uint32_t supplied) {
+static bool source_argument_arity(SourceContext *ctx, SourceNode *node, uint32_t index, uint32_t supplied) {
     uint32_t count = ctx->functions[index].parameter_count;
     if (ctx->identities[index].promises & XR_XIR_FUNCTION_REST) --count;
     if (supplied > count) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "too many call arguments");
@@ -60,7 +60,7 @@ static bool source_argument_arity(SourceContext *ctx, AstNode *node, uint32_t in
     }
     return true;
 }
-static bool source_argument_default(SourceContext *ctx, AstNode *node, uint32_t index, uint32_t parameter,
+static bool source_argument_default(SourceContext *ctx, SourceNode *node, uint32_t index, uint32_t parameter,
     SourceSubstitution *substitution, SourceValue *value) {
     const XrXirDefaultBinding *binding = NULL;
     if (!source_default_binding_get(ctx, node, index, parameter, &binding)) return false;
@@ -70,15 +70,15 @@ static bool source_argument_default(SourceContext *ctx, AstNode *node, uint32_t 
         source_substitute(ctx, substitution, ctx->functions[index].parameters[parameter], 0, &op.type) &&
         source_type_arguments(ctx, node, substitution->types, substitution->count, &op) && source_recipe_record(ctx, op, value);
 }
-static bool source_owner_argument_functions(SourceContext *ctx,uint32_t f,XrParamNode **parameters,
+static bool source_owner_argument_functions(SourceContext *ctx,uint32_t f,SourceParameter **parameters,
     uint32_t count,uint32_t offset,uint32_t *next) {
-    SourceFunction *body=&ctx->bodies[f];AstNode *node=body->node;
+    SourceFunction *body=&ctx->bodies[f];SourceNode *node=body->node;
     bool seen = false;
         for (uint32_t p = 0; p < count; ++p) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            AstNode *expression = parameters[p]->default_value;
+            SourceNode *expression = source_parameter_form(ctx, parameters[p]).default_value;
             if (!expression) {
-                if (parameters[p]->is_rest) continue;
+                if (source_parameter_form(ctx, parameters[p]).is_rest) continue;
                 if (seen) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "default parameters must be a trailing suffix");
                 continue;
             }
@@ -108,23 +108,23 @@ static bool source_owner_argument_functions(SourceContext *ctx,uint32_t f,XrPara
     return true;
 }
 static bool source_nested_argument_functions(SourceContext *ctx,uint32_t function) {
-    AstNode *node=ctx->bodies[function].node;
-    return source_owner_argument_functions(ctx,function,node->as.function_decl.params,
-        (uint32_t)node->as.function_decl.param_count,ctx->identities[function].capture_count,&ctx->next_nested_default);
+    SourceNode *node=ctx->bodies[function].node;
+    return source_owner_argument_functions(ctx,function,source_function_decl_form(ctx, node).params,
+        (uint32_t)source_function_decl_form(ctx, node).param_count,ctx->identities[function].capture_count,&ctx->next_nested_default);
 }
 static bool source_argument_functions(SourceContext *ctx, uint32_t *next) {
     uint32_t end = *next;
     for (uint32_t f = (uint32_t)ctx->graph->spec_count; f < end; ++f) {
         SourceFunction *body = &ctx->bodies[f];
         if (body->checked_library || ctx->identities[f].method_kind == XR_XIR_CONSTRUCTOR_FIELDS) continue;
-        AstNode *node = body->node;
-        XrParamNode **parameters = NULL;
+        SourceNode *node = body->node;
+        SourceParameter **parameters = NULL;
         uint32_t count = 0, offset = 0;
-        if (node->type == AST_FUNCTION_DECL) {
-            parameters = node->as.function_decl.params; count = (uint32_t)node->as.function_decl.param_count;
-        } else if (node->type == AST_METHOD_DECL) {
-            parameters = node->as.method_decl.params; count = (uint32_t)node->as.method_decl.param_count;
-            offset = node->as.method_decl.is_constructor || node->as.method_decl.is_static ? 0 : 1;
+        if (source_form(ctx, node) == AST_FUNCTION_DECL) {
+            parameters = source_function_decl_form(ctx, node).params; count = (uint32_t)source_function_decl_form(ctx, node).param_count;
+        } else if (source_form(ctx, node) == AST_METHOD_DECL) {
+            parameters = source_method_decl_form(ctx, node).params; count = (uint32_t)source_method_decl_form(ctx, node).param_count;
+            offset = source_method_decl_form(ctx, node).is_constructor || source_method_decl_form(ctx, node).is_static ? 0 : 1;
         } else continue;
         if(!source_owner_argument_functions(ctx,f,parameters,count,offset,next))return false;
     }

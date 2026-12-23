@@ -32,9 +32,9 @@ static bool source_hir_body_begin(SourceContext *ctx) {
     if(status!=XR_XIR_OK){xr_xir_typed_body_end(ctx->typed_body);return source_fail(ctx,NULL,status,"nominal declaration owner is missing");}
     return true;
 }
-static XrXirTypedBodyOrigin source_hir_origin(SourceContext *ctx,AstNode *node,uint32_t binding) {
+static XrXirTypedBodyOrigin source_hir_origin(SourceContext *ctx,SourceNode *node,uint32_t binding) {
     XrXirSourceRange range=source_query_range(ctx,node,NULL);
-    return (XrXirTypedBodyOrigin){ctx->function,ctx->module,node?node->node_id:0,binding,
+    return (XrXirTypedBodyOrigin){ctx->function,ctx->module,node?source_origin(ctx, node):0,binding,
         range.line,range.column,range.end_line,range.end_column};
 }
 static bool source_hir_scope_root(SourceContext *ctx) {
@@ -47,7 +47,7 @@ static bool source_hir_scope_root(SourceContext *ctx) {
     function->typed_scope=root;
     return source_nesting(ctx,SOURCE_NESTING_SCOPE,root.index,UINT32_MAX);
 }
-static bool source_hir_scope_declare(SourceContext *ctx, AstNode *node,
+static bool source_hir_scope_declare(SourceContext *ctx, SourceNode *node,
     XrXirTypedBodyScope *previous, XrXirTypedBodyScope *scope) {
     if (!source_hir_scope_root(ctx)) return false;
     *previous = ctx->bodies[ctx->function].typed_scope;
@@ -60,7 +60,7 @@ static bool source_hir_scope_activate(SourceContext *ctx, XrXirTypedBodyScope sc
     ctx->bodies[ctx->function].typed_scope = scope;
     return source_nesting(ctx, SOURCE_NESTING_SCOPE, scope.index, previous.owner ? previous.index : UINT32_MAX);
 }
-static bool source_hir_scope_enter(SourceContext *ctx,AstNode *node,XrXirTypedBodyScope *previous) {
+static bool source_hir_scope_enter(SourceContext *ctx,SourceNode *node,XrXirTypedBodyScope *previous) {
     XrXirTypedBodyScope scope = {0};
     return source_hir_scope_declare(ctx,node,previous,&scope) &&
         source_hir_scope_activate(ctx,scope,*previous);
@@ -94,7 +94,7 @@ static bool source_hir_binding_register(SourceContext *ctx,SourceName *symbol,Xr
     /* Local parameters/captures historically left this unused field zero.
      * Their real producer now records its actual physical declaration module. */
     if(binding_function!=UINT32_MAX)symbol->module=ctx->bodies[binding_function].module;
-    XrXirTypedBindingKey key={symbol->module,symbol->declaration,symbol->node?symbol->node->node_id:0,parent,binding_function,binding_function==UINT32_MAX?symbol->index:UINT32_MAX};
+    XrXirTypedBindingKey key={symbol->module,symbol->declaration,symbol->node?source_origin(ctx, symbol->node):0,parent,binding_function,binding_function==UINT32_MAX?symbol->index:UINT32_MAX};
     bool found=false;XrXirStatus lookup=xr_xir_typed_body_binding_find(ctx->typed_body,key,ctx->request,out,&found);
     if(lookup!=XR_XIR_OK)return source_fail(ctx,symbol->node,lookup,"typed declaration lookup interrupted");
     if(found){symbol->binding_function=binding_function;symbol->typed_binding=*out;return true;}
@@ -138,7 +138,7 @@ static bool source_hir_binding_receive(SourceContext *ctx,const SourceName *symb
         return source_fail(ctx,symbol->node,XR_XIR_BAD_STRUCTURE,"typed binding was not registered by its declaration producer");
     *out=symbol->typed_binding;return true;
 }
-static bool source_hir_binding_use(SourceContext *ctx,AstNode *node,const SourceName *symbol,
+static bool source_hir_binding_use(SourceContext *ctx,SourceNode *node,const SourceName *symbol,
     XrXirTypedBindingUseKind kind,SourceValue value,XrXirTypedBindingAction *out) {
     XrXirTypedBodyBinding binding={0};if(!source_hir_binding_receive(ctx,symbol,&binding))return false;
     XrXirTypedBodyScope use_scope={0};if(!source_hir_current_scope(ctx,&use_scope))return false;
@@ -147,7 +147,7 @@ static bool source_hir_binding_use(SourceContext *ctx,AstNode *node,const Source
     return status==XR_XIR_OK||source_fail(ctx,node,status,reason?reason:"typed binding use failed");
 }
 static bool source_hir_binding_emitted(SourceContext *,const XrXirTypedBindingAction *,const SourceValue *,uint32_t);
-static bool source_hir_reference(SourceContext *ctx,AstNode *node,SourceName *symbol,bool projected,const char *failure) {
+static bool source_hir_reference(SourceContext *ctx,SourceNode *node,SourceName *symbol,bool projected,const char *failure) {
     if(!symbol)return source_fail(ctx,node,XR_XIR_BAD_TYPE,failure);
     XrXirTypedBodyBinding binding={0};if(!source_hir_binding_receive(ctx,symbol,&binding))return false;
     XrXirTypedBodyScope use_scope={0};if(!source_hir_current_scope(ctx,&use_scope))return false;
@@ -202,7 +202,7 @@ static bool source_hir_discard_to(SourceContext *ctx,const SourceHirProjection *
     }
     return true;
 }
-static bool source_hir_place_check(SourceContext *ctx,AstNode *node,XrXirTypedPlaceInput input,XrXirTypedPlaceAction *action) {
+static bool source_hir_place_check(SourceContext *ctx,SourceNode *node,XrXirTypedPlaceInput input,XrXirTypedPlaceAction *action) {
     SourceFunction *function=&ctx->bodies[ctx->function];
     if(!source_hir_scope_root(ctx))return false;
     input.types=&ctx->types;input.scope=function->typed_scope;input.origin=source_hir_origin(ctx,node,0);
@@ -225,7 +225,7 @@ static bool source_hir_parameter_declared(SourceContext *ctx,SourceName *symbol)
     } else ctx->bodies[ctx->function].parameters[symbol->index]=action.physical;
     return source_hir_binding_emitted(ctx,&action,&parameter,before);
 }
-static bool source_hir_value_declared(SourceContext *ctx,AstNode *node,SourceName *symbol,SourceValue value) {
+static bool source_hir_value_declared(SourceContext *ctx,SourceNode *node,SourceName *symbol,SourceValue value) {
     XrXirTypedBodyBinding binding={0};if(!source_hir_binding_register(ctx,symbol,&binding))return false;
     XrXirTypedBindingAction action;
     if(!source_hir_binding_use(ctx,node,symbol,XR_XIR_TYPED_BINDING_INITIALIZE,value,&action))return false;
@@ -233,8 +233,8 @@ static bool source_hir_value_declared(SourceContext *ctx,AstNode *node,SourceNam
 }
 #include "xxir_source_default_projection.inc.c"
 
-static bool source_hir_declared_function(SourceContext *ctx,AstNode *node,SourceName *symbol,SourceValue value) {
-    if(!node||node->type!=AST_FUNCTION_DECL)return true;
+static bool source_hir_declared_function(SourceContext *ctx,SourceNode *node,SourceName *symbol,SourceValue value) {
+    if(!node||source_form(ctx, node)!=AST_FUNCTION_DECL)return true;
     SourceFunction *body=&ctx->bodies[ctx->function];
     uint32_t parameters=ctx->functions[ctx->function].parameter_count;
     if(value.id<parameters||value.id-parameters>=body->count||!body->typed_projections)
@@ -257,7 +257,7 @@ static bool source_hir_declared_function(SourceContext *ctx,AstNode *node,Source
     return true;
 }
 
-static bool source_hir_function_reference(SourceContext *ctx,AstNode *node,uint32_t target,SourceValue value) {
+static bool source_hir_function_reference(SourceContext *ctx,SourceNode *node,uint32_t target,SourceValue value) {
     XrXirTypedFunctionReferenceInput input={.types=&ctx->types,.origin=source_hir_origin(ctx,node,0),
         .callable=value.type,.function=target,.value=value.id};
     if(!source_hir_current_scope(ctx,&input.scope))return false;

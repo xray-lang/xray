@@ -11,15 +11,15 @@ static XrXirStatus source_hir_nominal_resolve(void *owner,const XrXirType *argum
 static XrXirTypedNominalPool source_hir_nominal_pool(SourceContext *ctx) {
     return (XrXirTypedNominalPool){&ctx->compile,&ctx->types,ctx->request,ctx,source_hir_nominal_resolve};
 }
-static bool source_hir_nominal_status(SourceContext *ctx,AstNode *node,XrXirStatus status,const char *reason) {
+static bool source_hir_nominal_status(SourceContext *ctx,SourceNode *node,XrXirStatus status,const char *reason) {
     return status==XR_XIR_OK||source_fail(ctx,node,status,reason?reason:"nominal receiving failed");
 }
-static bool source_hir_nominal_shape(SourceContext *ctx,AstNode *node,XrXirType type,XrXirTypedNominalShape *shape,XrXirTypedNominalInfo *info) {
+static bool source_hir_nominal_shape(SourceContext *ctx,SourceNode *node,XrXirType type,XrXirTypedNominalShape *shape,XrXirTypedNominalInfo *info) {
     const char *reason=NULL;XrXirStatus status=xr_xir_typed_body_nominal_receive(ctx->typed_body,&ctx->types,type,ctx->request,shape,&reason);
     if(!source_hir_nominal_status(ctx,node,status,reason))return false;
     return !info||xr_xir_typed_body_nominal_info(ctx->typed_body,*shape,info)||source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"nominal shape has no owner");
 }
-static bool source_hir_nominal_field(SourceContext *ctx,AstNode *node,XrXirTypedNominalShape shape,uint32_t field,XrXirTypedNominalField *out) {
+static bool source_hir_nominal_field(SourceContext *ctx,SourceNode *node,XrXirTypedNominalShape shape,uint32_t field,XrXirTypedNominalField *out) {
     XrXirTypedNominalPool pool=source_hir_nominal_pool(ctx);const char *reason=NULL;
     XrXirStatus status=xr_xir_typed_body_nominal_field(ctx->typed_body,shape,&pool,field,out,&reason);
     return source_hir_nominal_status(ctx,node,status,reason);
@@ -29,13 +29,13 @@ static XrXirTypedNominalDefaults source_hir_nominal_defaults(SourceContext *ctx,
     if(!xr_xir_typed_body_nominal_defaults(ctx->typed_body,declaration,&result))source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"nominal default declaration has no owner");
     return result;
 }
-static bool source_hir_nominal_bind(SourceContext *ctx,AstNode *node,uint32_t declaration,uint32_t function,
+static bool source_hir_nominal_bind(SourceContext *ctx,SourceNode *node,uint32_t declaration,uint32_t function,
     XrXirTypedNominalFunctionKind kind,uint32_t field) {
     XrXirTypedNominalFunctionInput input={.declaration=declaration,.function=function,.field=field,
         .source_declaration=ctx->bodies[function].declaration,.kind=kind};
     return source_hir_nominal_status(ctx,node,xr_xir_typed_body_nominal_bind(ctx->typed_body,&input,ctx->request),"nominal helper declaration identity changed");
 }
-static bool source_hir_nominal_emit(SourceContext *ctx,AstNode *node,const XrXirTypedNominalAction *action,SourceValue *value) {
+static bool source_hir_nominal_emit(SourceContext *ctx,SourceNode *node,const XrXirTypedNominalAction *action,SourceValue *value) {
     uint32_t before=ctx->bodies[ctx->function].count;
     uint32_t initial_block=ctx->bodies[ctx->function].block_count?ctx->bodies[ctx->function].current_block.identity:0;
     if(action->operation==XR_XIR_INVALID)*value=(SourceValue){.id=UINT32_MAX,.type=action->type};
@@ -70,7 +70,7 @@ static bool source_hir_nominal_emit(SourceContext *ctx,AstNode *node,const XrXir
     return true;
 }
 typedef struct SourceNominalEmission {XrXirType type;uint32_t variant;const SourceValue *values;uint32_t count;} SourceNominalEmission;
-static bool source_hir_nominal_construct_at(SourceContext *ctx,AstNode *node,XrXirTypedBodyOrigin origin,
+static bool source_hir_nominal_construct_at(SourceContext *ctx,SourceNode *node,XrXirTypedBodyOrigin origin,
     const SourceNominalEmission *emission,SourceValue *value) {
     XrXirType type=emission->type;const SourceValue *values=emission->values;uint32_t count=emission->count;
     const XrXirTypeNode *native=xr_xir_type_node(&ctx->types,type);
@@ -86,10 +86,10 @@ static bool source_hir_nominal_construct_at(SourceContext *ctx,AstNode *node,XrX
     XrXirStatus status=xr_xir_typed_body_nominal_construct(ctx->typed_body,&input,ctx->request,&action,&reason);
     return source_hir_nominal_status(ctx,node,status,reason)&&source_hir_nominal_emit(ctx,node,&action,value);
 }
-static bool source_hir_nominal_construct(SourceContext *ctx,AstNode *node,const SourceNominalEmission *emission,SourceValue *value) {
+static bool source_hir_nominal_construct(SourceContext *ctx,SourceNode *node,const SourceNominalEmission *emission,SourceValue *value) {
     return source_hir_nominal_construct_at(ctx,node,source_hir_origin(ctx,node,0),emission,value);
 }
-static bool source_hir_nominal_get_use(SourceContext *ctx,AstNode *node,SourceValue receiver,uint32_t field,
+static bool source_hir_nominal_get_use(SourceContext *ctx,SourceNode *node,SourceValue receiver,uint32_t field,
     uint32_t variant,SourceValue *value,XrXirTypedBodyUse *use) {
     XrXirTypedNominalShape shape={0};XrXirTypedBodyScope scope={0};
     if(!source_hir_nominal_shape(ctx,node,receiver.type,&shape,NULL)||!source_hir_current_scope(ctx,&scope))return false;
@@ -105,10 +105,10 @@ static bool source_hir_nominal_get_use(SourceContext *ctx,AstNode *node,SourceVa
     if(use)*use=action.use;
     return true;
 }
-static bool source_hir_nominal_get(SourceContext *ctx,AstNode *node,SourceValue receiver,uint32_t field,uint32_t variant,SourceValue *value) {
+static bool source_hir_nominal_get(SourceContext *ctx,SourceNode *node,SourceValue receiver,uint32_t field,uint32_t variant,SourceValue *value) {
     return source_hir_nominal_get_use(ctx,node,receiver,field,variant,value,NULL);
 }
-static bool source_hir_nominal_helper(SourceContext *ctx,AstNode *node,XrXirType type,uint32_t field,SourceValue *value,XrXirTypedBodyUse *use) {
+static bool source_hir_nominal_helper(SourceContext *ctx,SourceNode *node,XrXirType type,uint32_t field,SourceValue *value,XrXirTypedBodyUse *use) {
     XrXirTypedNominalShape shape={0};XrXirTypedBodyScope scope={0};
     if(!source_hir_nominal_shape(ctx,node,type,&shape,NULL)||!source_hir_current_scope(ctx,&scope))return false;
     XrXirTypedNominalPool pool=source_hir_nominal_pool(ctx);XrXirTypedNominalAction action;const char *reason=NULL;

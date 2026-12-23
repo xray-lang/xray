@@ -11,7 +11,7 @@
  *   Argument completion precedes the loan. The callback remains an ordinary
  *   typed call, so its errors, suspension and root obligations stay visible.
  */
-static bool source_buffer_scoped_call(SourceContext *ctx,AstNode *node,
+static bool source_buffer_scoped_call(SourceContext *ctx,SourceNode *node,
     const SourceName *module,SourceValue *output) {
     if (!module || module->kind!=SOURCE_MODULE || !source_mem_module(ctx,module->module))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Buffer scope requires the canonical memory module");

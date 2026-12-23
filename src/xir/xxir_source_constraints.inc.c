@@ -6,14 +6,14 @@
  *
  * xxir_source_constraints.inc.c - Declaration-scoped interface applications
  */
-static SourceName *source_interface_name(SourceContext *ctx, AstNode *node, const char *name,
+static SourceName *source_interface_name(SourceContext *ctx, SourceNode *node, const char *name,
     uint32_t *binding) {
     if (!name || !*name) return NULL;
     int count = 0;
-    XrGenericParam **parameters = source_type_parameters(ctx, &count);
+    SourceGenericParameter **parameters = source_type_parameters(ctx, &count);
     for (int p = 0; p < count; ++p) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return NULL;
-        if (source_text_same(ctx, NULL, parameters[p]->name, name)) {
+        if (source_text_same(ctx, NULL, source_generic_parameter_form(ctx, parameters[p]).name, name)) {
             source_fail(ctx, node, XR_XIR_BAD_TYPE, "interface requirement names a type parameter"); return NULL;
         }
     }
@@ -36,9 +36,9 @@ static SourceName *source_interface_name(SourceContext *ctx, AstNode *node, cons
     }
     return symbol && symbol->kind == SOURCE_INTERFACE ? symbol : NULL;
 }
-static bool source_interface_reference(SourceContext *ctx, const XrTypeRef *ref,
+static bool source_interface_reference(SourceContext *ctx, const SourceTypeRef *ref,
     uint32_t binding, uint32_t target) {
-    XrTypeNameSpan span = ref->name_span;
+    XrTypeNameSpan span = source_type_ref_form(ctx, ref).name_span;
     if (!span.line && !span.column && !span.length) return true;
     if (span.line <= 0 || span.column <= 0 || span.length <= 0 || span.length > INT_MAX - span.column ||
         !binding || !target)
@@ -59,18 +59,18 @@ static bool source_interface_reference(SourceContext *ctx, const XrTypeRef *ref,
     *record = (XrXirSourceReference) {range, binding, target, XR_XIR_SOURCE_TYPE_USE};
     return source_query_syntax_reference(ctx, range);
 }
-static bool source_interface_application(SourceContext *ctx, AstNode *node,
-    const XrTypeRef *ref, XrXirInterfaceApplication *output) {
-    if (!ref || (ref->kind != XR_TREF_NAMED && ref->kind != XR_TREF_GENERIC) ||
-        !ref->name || (ref->kind == XR_TREF_NAMED && ref->nchildren) ||
-        (ref->nchildren && !ref->children))
+static bool source_interface_application(SourceContext *ctx, SourceNode *node,
+    const SourceTypeRef *ref, XrXirInterfaceApplication *output) {
+    if (!ref || (source_type_ref_form(ctx, ref).kind != XR_TREF_NAMED && source_type_ref_form(ctx, ref).kind != XR_TREF_GENERIC) ||
+        !source_type_ref_form(ctx, ref).name || (source_type_ref_form(ctx, ref).kind == XR_TREF_NAMED && source_type_ref_form(ctx, ref).nchildren) ||
+        (source_type_ref_form(ctx, ref).nchildren && !source_type_ref_form(ctx, ref).children))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "interface application requires an explicit named interface");
     uint32_t binding = 0;
-    SourceName *symbol = source_interface_name(ctx, node, ref->name, &binding);
+    SourceName *symbol = source_interface_name(ctx, node, source_type_ref_form(ctx, ref).name, &binding);
     if (!symbol) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "constraint name does not resolve to an interface");
     const XrXirInterfaceDeclaration *declaration = &ctx->interfaces.declarations[symbol->index];
     uint32_t index = symbol->index, target = symbol->declaration;
-    uint32_t count = ref->nchildren;
+    uint32_t count = source_type_ref_form(ctx, ref).nchildren;
     if (count != declaration->parameter_count)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "interface application requires its exact explicit arguments");
     XrXirType *arguments = count ? source_alloc(ctx, count, sizeof(*arguments)) : NULL;
@@ -82,7 +82,7 @@ static bool source_interface_application(SourceContext *ctx, AstNode *node,
     for (uint32_t a=0;a<count;++a) {
         if (ctx->diagnostic.status!=XR_XIR_OK) return false;
         bool ok=(markers[a] & XR_XIR_CONSTRAINT_ERROR) ?
-            source_error_type_ref(ctx,ref->children[a],&arguments[a]) : source_type(ctx,ref->children[a],&arguments[a]);
+            source_error_type_ref(ctx,source_type_ref_form(ctx, ref).children[a],&arguments[a]) : source_type(ctx,source_type_ref_form(ctx, ref).children[a],&arguments[a]);
         if (!ok) return false;
         if (arguments[a]==XR_XIR_UNIT || xr_xir_type_is_cell(&ctx->types,arguments[a]))
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"interface argument must be an admitted value type");
@@ -111,9 +111,9 @@ static uint32_t source_builtin_hashable_marker(SourceContext *ctx, const char *n
 static uint32_t source_predicate_marker(SourceContext *ctx, const char *name) {
     if (!name || visible_name(ctx,name)) return 0;
     int count = 0;
-    XrGenericParam **parameters = source_type_parameters(ctx,&count);
+    SourceGenericParameter **parameters = source_type_parameters(ctx,&count);
     for (int p = 0; p < count; ++p)
-        if (source_text_same(ctx, NULL, parameters[p]->name, name)) return 0;
+        if (source_text_same(ctx, NULL, source_generic_parameter_form(ctx, parameters[p]).name, name)) return 0;
     if (source_text_same(ctx, NULL, name, "JSON.Encodable"))
         return source_json_namespace_available(ctx) ? XR_XIR_CONSTRAINT_JSON_ENCODABLE : 0;
     if (source_text_same(ctx, NULL, name, "JSON.Decodable"))
@@ -133,23 +133,23 @@ static uint32_t source_predicate_marker(SourceContext *ctx, const char *name) {
 #undef XR_XIR_PREDICATE_ATOMIC_BOOLEAN
     return 0;
 }
-static bool source_parameter_constraints(SourceContext *ctx, AstNode *node,
-    const XrGenericParam *parameter, XrXirConstraint *output) {
-    if (!parameter || !parameter->name || !*parameter->name ||
-        source_text_same(ctx, NULL, parameter->name, "Sendable") || source_text_same(ctx, NULL, parameter->name, "Error") ||
-        parameter->constraint_count < 0 || parameter->constraint_count > 65536 ||
-        (parameter->constraint_count && !parameter->constraints))
+static bool source_parameter_constraints(SourceContext *ctx, SourceNode *node,
+    const SourceGenericParameter *parameter, XrXirConstraint *output) {
+    if (!parameter || !source_generic_parameter_form(ctx, parameter).name || !*source_generic_parameter_form(ctx, parameter).name ||
+        source_text_same(ctx, NULL, source_generic_parameter_form(ctx, parameter).name, "Sendable") || source_text_same(ctx, NULL, source_generic_parameter_form(ctx, parameter).name, "Error") ||
+        source_generic_parameter_form(ctx, parameter).constraint_count < 0 || source_generic_parameter_form(ctx, parameter).constraint_count > 65536 ||
+        (source_generic_parameter_form(ctx, parameter).constraint_count && !source_generic_parameter_form(ctx, parameter).constraints))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "generic parameter contract is not admitted");
     XrXirConstraint result = {0};
-    XrXirInterfaceApplication *applications = parameter->constraint_count ?
-        source_alloc(ctx, (uint32_t)parameter->constraint_count, sizeof(*applications)) : NULL;
-    if (parameter->constraint_count && !applications) return false;
-    for (int i = 0; i < parameter->constraint_count; ++i) {
+    XrXirInterfaceApplication *applications = source_generic_parameter_form(ctx, parameter).constraint_count ?
+        source_alloc(ctx, (uint32_t)source_generic_parameter_form(ctx, parameter).constraint_count, sizeof(*applications)) : NULL;
+    if (source_generic_parameter_form(ctx, parameter).constraint_count && !applications) return false;
+    for (int i = 0; i < source_generic_parameter_form(ctx, parameter).constraint_count; ++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        const XrTypeRef *ref = parameter->constraints[i];
-        if (ref && ref->kind == XR_TREF_NAMED && !ref->nchildren && ref->name) {
-            uint32_t marker = source_text_same(ctx, NULL, ref->name, "Sendable") ? XR_XIR_CONSTRAINT_SENDABLE :
-                source_text_same(ctx, NULL, ref->name, "Error") ? XR_XIR_CONSTRAINT_ERROR : source_predicate_marker(ctx,ref->name);
+        const SourceTypeRef *ref = source_generic_parameter_form(ctx, parameter).constraints[i];
+        if (ref && source_type_ref_form(ctx, ref).kind == XR_TREF_NAMED && !source_type_ref_form(ctx, ref).nchildren && source_type_ref_form(ctx, ref).name) {
+            uint32_t marker = source_text_same(ctx, NULL, source_type_ref_form(ctx, ref).name, "Sendable") ? XR_XIR_CONSTRAINT_SENDABLE :
+                source_text_same(ctx, NULL, source_type_ref_form(ctx, ref).name, "Error") ? XR_XIR_CONSTRAINT_ERROR : source_predicate_marker(ctx,source_type_ref_form(ctx, ref).name);
             if (marker) { result.markers |= marker; continue; }
         }
         XrXirInterfaceApplication application = {0};
@@ -165,7 +165,7 @@ static bool source_parameter_constraints(SourceContext *ctx, AstNode *node,
     result.interfaces = result.interface_count ? applications : NULL;
     *output = result; return true;
 }
-static bool source_constraint_conjunction(SourceContext *ctx, AstNode *node,
+static bool source_constraint_conjunction(SourceContext *ctx, SourceNode *node,
     XrXirConstraint left, XrXirConstraint right, XrXirConstraint *output) {
     if (right.interface_count > UINT32_MAX - left.interface_count)
         return source_fail(ctx,node,XR_XIR_BUDGET,"constraint application count exhausted");

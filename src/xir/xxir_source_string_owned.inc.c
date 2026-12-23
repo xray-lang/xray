@@ -9,7 +9,7 @@
  * KEY CONCEPT: Repetition doubles complete UTF-8 strings in at most 64 rounds.
  */
 #include "xxir_source_string_value.inc.c"
-static bool source_string_repeat(SourceContext *ctx,AstNode *node,
+static bool source_string_repeat(SourceContext *ctx,SourceNode *node,
     SourceValue receiver,SourceValue count,SourceValue *value) {
     XrXirType text_cell,number_cell;
     SourceValue empty,output,chunk,remaining,zero,one,bound,length,nonempty;
@@ -56,14 +56,14 @@ static bool source_string_repeat(SourceContext *ctx,AstNode *node,
         !source_guard_close(ctx,&present)) return false;
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_READ,XR_XIR_STRING,{output.id},{0},0,{0}},value);
 }
-static bool source_string_owned_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
+static bool source_string_owned_call(SourceContext *ctx,SourceNode *node,SourceValue receiver,
     const XrNativeMemberDeclaration *member,SourceValue *value) {
-    CallExprNode *call=&node->as.call_expr;
+    SourceCallExprForm call = source_call_expr_form(ctx, node);
     bool repeat=member->operation==XR_NATIVE_OPERATION_STRING_REPEAT;
-    if (receiver.type!=XR_XIR_STRING || call->type_arg_count || call->default_arg_count)
+    if (receiver.type!=XR_XIR_STRING || call.type_arg_count || call.default_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"owned string operation requires its exact ordinary declaration");
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING);
-    if (!source_primitive_member_reference(ctx,call->callee,native,member)) return false;
+    if (!source_primitive_member_reference(ctx,call.callee,native,member)) return false;
     XrXirType parameter=XR_XIR_I64;SourceValue count={0};uint32_t supplied;
     if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=&parameter,.minimum=repeat ? 1u : 0u,.maximum=repeat ? 1u : 0u,
         .values=&count,.supplied=&supplied,.diagnostic="owned string operation requires its exact ordinary declaration",.native_owner=XR_NATIVE_DECLARATION_STRING})) return false;

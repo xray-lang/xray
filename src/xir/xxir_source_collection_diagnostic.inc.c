@@ -15,8 +15,8 @@ static bool source_type_text(SourceContext *ctx,XrValueFormatSink sink,XrXirType
     if(type==XR_XIR_NEVER)return xr_value_format_text(sink,"Never")!=0;
     if(type==XR_XIR_BUFFER_STORAGE)return xr_value_format_text(sink,"__BufferStorage")!=0;
     if((uint32_t)type>=XR_XIR_TYPE_PARAMETER_BASE && (uint32_t)type<XR_XIR_TYPE_PARAMETER_LIMIT) {
-        int count=0;XrGenericParam **parameters=source_type_parameters(ctx,&count);uint32_t index=(uint32_t)type-XR_XIR_TYPE_PARAMETER_BASE;
-        if(index<(uint32_t)count)return xr_value_format_text(sink,parameters[index]->name)!=0;
+        int count=0;SourceGenericParameter **parameters=source_type_parameters(ctx,&count);uint32_t index=(uint32_t)type-XR_XIR_TYPE_PARAMETER_BASE;
+        if(index<(uint32_t)count)return xr_value_format_text(sink,source_generic_parameter_form(ctx, parameters[index]).name)!=0;
         char text[32];int length=snprintf(text,sizeof(text),"T%u",index);
         return length>0 && (size_t)length<sizeof(text) && xr_value_format_write(sink,text,(size_t)length);
     }
@@ -77,31 +77,31 @@ static bool source_collection_types_text(SourceContext *ctx,XrValueFormatSink si
 #include "xxir_source_collection_hint.inc.c"
 /* A contextual literal can retarget its own elements. A stored collection
  * cannot acquire an element conversion merely because it is spread. */
-static bool source_collection_literal_retargetable(SourceContext *ctx,AstNode *node,bool map,uint32_t depth) {
+static bool source_collection_literal_retargetable(SourceContext *ctx,SourceNode *node,bool map,uint32_t depth) {
     if(!source_request_poll(ctx,node))return false;
     if(depth>=128)return source_fail(ctx,node,XR_XIR_BUDGET,"collection repair syntax depth exhausted");
-    if(node && node->type==AST_GROUPING)
-        return source_collection_literal_retargetable(ctx,node->as.grouping,map,depth+1);
-    if(!node || node->type!=(map?AST_MAP_LITERAL:AST_ARRAY_LITERAL))return false;
-    if(!map && node->as.array_literal.is_repeat)return false;
-    uint32_t count=(uint32_t)(map?node->as.map_literal.count:node->as.array_literal.count);
-    AstNode **items=map?node->as.map_literal.values:node->as.array_literal.elements;
+    if(node && source_form(ctx, node)==AST_GROUPING)
+        return source_collection_literal_retargetable(ctx,source_grouping_form(ctx, node),map,depth+1);
+    if(!node || source_form(ctx, node)!=(map?AST_MAP_LITERAL:AST_ARRAY_LITERAL))return false;
+    if(!map && source_array_literal_form(ctx, node).is_repeat)return false;
+    uint32_t count=(uint32_t)(map?source_map_literal_form(ctx, node).count:source_array_literal_form(ctx, node).count);
+    SourceNode **items=map?source_map_literal_form(ctx, node).values:source_array_literal_form(ctx, node).elements;
     for(uint32_t n=0;n<count;++n) {
         if(!source_request_poll(ctx,node))return false;
-        AstNode *item=items[n];
-        if(item && item->type==AST_SPREAD_EXPR &&
-            !source_collection_literal_retargetable(ctx,item->as.spread_expr.expr,map,depth+1))return false;
+        SourceNode *item=items[n];
+        if(item && source_form(ctx, item)==AST_SPREAD_EXPR &&
+            !source_collection_literal_retargetable(ctx,source_spread_expr_form(ctx, item).expr,map,depth+1))return false;
     }
     return true;
 }
-static bool source_collection_spread_retargetable(SourceContext *ctx,AstNode *node,bool map,uint32_t ordinal) {
-    AstNode *item=map?node->as.map_literal.values[ordinal]:node->as.array_literal.elements[ordinal];
-    return item && item->type==AST_SPREAD_EXPR &&
-        source_collection_literal_retargetable(ctx,item->as.spread_expr.expr,map,0);
+static bool source_collection_spread_retargetable(SourceContext *ctx,SourceNode *node,bool map,uint32_t ordinal) {
+    SourceNode *item=map?source_map_literal_form(ctx, node).values[ordinal]:source_array_literal_form(ctx, node).elements[ordinal];
+    return item && source_form(ctx, item)==AST_SPREAD_EXPR &&
+        source_collection_literal_retargetable(ctx,source_spread_expr_form(ctx, item).expr,map,0);
 }
 #include "xxir_source_collection_union_hint.inc.c"
 #include "xxir_source_collection_json_hint.inc.c"
-static bool source_collection_type_failure(SourceContext *ctx,AstNode *node,const XrXirTypedCollectionInput *input,XrXirTypedCollectionError error) {
+static bool source_collection_type_failure(SourceContext *ctx,SourceNode *node,const XrXirTypedCollectionInput *input,XrXirTypedCollectionError error) {
     bool map=input->kind==XR_XIR_TYPED_COLLECTION_MAP,key=error.kind==XR_XIR_TYPED_COLLECTION_KEY_TYPE;
     if(error.first>=input->count || error.second>=input->count)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"collection type error has no source ordinal");
     SourceCollectionHint hint={0};if(!source_collection_hint_prepare(ctx,node,input,error,&hint))return false;
@@ -130,20 +130,20 @@ static bool source_collection_type_failure(SourceContext *ctx,AstNode *node,cons
             texts[n].used=0;
         }
     }
-    AstNode **items=map?(key?node->as.map_literal.keys:node->as.map_literal.values):node->as.array_literal.elements;
-    AstNode *a=items[error.first],*b=items[error.second];
-    if(map){if(!a)a=node->as.map_literal.values[error.first];if(!b)b=node->as.map_literal.values[error.second];}
+    SourceNode **items=map?(key?source_map_literal_form(ctx, node).keys:source_map_literal_form(ctx, node).values):source_array_literal_form(ctx, node).elements;
+    SourceNode *a=items[error.first],*b=items[error.second];
+    if(map){if(!a)a=source_map_literal_form(ctx, node).values[error.first];if(!b)b=source_map_literal_form(ctx, node).values[error.second];}
     if(!a || !b)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"collection type error lost its source occurrence");
-    XrNameSpan first={a->line,a->column},second={b->line,b->column};
-    if(map && node->as.map_literal.entry_spans) {
-        XrMapLiteralEntrySpan x=node->as.map_literal.entry_spans[error.first],y=node->as.map_literal.entry_spans[error.second];
+    XrNameSpan first={source_span(ctx, a).line,source_span(ctx, a).column},second={source_span(ctx, b).line,source_span(ctx, b).column};
+    if(map && source_map_literal_form(ctx, node).entry_spans) {
+        XrMapLiteralEntrySpan x=source_map_literal_form(ctx, node).entry_spans[error.first],y=source_map_literal_form(ctx, node).entry_spans[error.second];
         first=key?x.key:x.value;second=key?y.key:y.value;
-    } else if(!map && node->as.array_literal.element_spans) {
-        first=node->as.array_literal.element_spans[error.first].start;
-        second=node->as.array_literal.element_spans[error.second].start;
+    } else if(!map && source_array_literal_form(ctx, node).element_spans) {
+        first=source_array_literal_form(ctx, node).element_spans[error.first].start;
+        second=source_array_literal_form(ctx, node).element_spans[error.second].start;
     }
     XrXirStatus allocation=XR_XIR_OK;
-    char *quote=map && key && b->type==AST_VARIABLE && b->as.variable.name?
+    char *quote=map && key && source_form(ctx, b)==AST_VARIABLE && source_variable_form(ctx, b).name?
         source_map_bare_key_hint(ctx,b,&allocation):NULL;
     if(allocation!=XR_XIR_OK)return source_fail(ctx,b,allocation,"Map key diagnostic allocation failed");
     const XrModuleSpec *source=&ctx->graph->specs[ctx->module];XrFrontendReport *report=NULL;uint32_t id=0;
@@ -153,12 +153,12 @@ static bool source_collection_type_failure(SourceContext *ctx,AstNode *node,cons
         XrFrontendLabel labels[4]={{texts[1].bytes,xr_frontend_report_location(report,id,first.line,first.column,NULL)}};
         uint32_t label_count=1;
         if(shape_hint)labels[label_count++]=(XrFrontendLabel){texts[2].bytes,
-            xr_frontend_report_location(report,id,node->line,node->column,NULL)};
-        AstNode *site=source_collection_binding_site(ctx,node);
+            xr_frontend_report_location(report,id,source_span(ctx, node).line,source_span(ctx, node).column,NULL)};
+        SourceNode *site=source_collection_binding_site(ctx,node);
         if(json_hint)labels[label_count++]=(XrFrontendLabel){texts[json_index].bytes,
-            xr_frontend_report_location(report,id,site->line,site->column,NULL)};
+            xr_frontend_report_location(report,id,source_span(ctx, site).line,source_span(ctx, site).column,NULL)};
         if(union_hint.present)labels[label_count++]=(XrFrontendLabel){texts[union_index].bytes,
-            xr_frontend_report_location(report,id,site->line,site->column,NULL)};
+            xr_frontend_report_location(report,id,source_span(ctx, site).line,source_span(ctx, site).column,NULL)};
         if(quote)labels[label_count++]=(XrFrontendLabel){quote,
             xr_frontend_report_location(report,id,second.line,second.column,NULL)};
         status=xr_frontend_report_add(report,XR_ERR_COLLECTION_LITERAL_TYPES,texts[0].bytes,

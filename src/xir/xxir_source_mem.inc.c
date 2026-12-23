@@ -28,7 +28,7 @@ static bool source_mem_buffer(SourceContext *ctx,uint32_t ordinal) {
         decl->fields[0].type==XR_XIR_BUFFER_STORAGE && (decl->fields[0].flags&XR_XIR_FIELD_PRIVATE) &&
         source_text_same(ctx,NULL,owner->name,"Buffer");
 }
-static bool source_mem_method_contract(SourceContext *ctx,SourceName *owner,const MethodDeclNode *method) {
+static bool source_mem_method_contract(SourceContext *ctx,SourceName *owner,const SourceMethodDeclForm *method) {
     if (!source_mem_buffer(ctx,owner->index) || method->is_static || method->param_count ||
         method->receiver_mode!=XR_PARAM_READ) return false;
     if (method->is_operator)

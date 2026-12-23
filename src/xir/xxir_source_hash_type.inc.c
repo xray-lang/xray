@@ -74,17 +74,17 @@ static bool source_native_hash_declaration(SourceContext *ctx,
     *output = owner->declaration;
     return true;
 }
-static bool source_native_hash_type(SourceContext *ctx, XrTypeRef *ref, XrXirType *type) {
-    const XrNativeTypeDeclaration *native = source_native_find(ctx, ref->name);
+static bool source_native_hash_type(SourceContext *ctx, SourceTypeRef *ref, XrXirType *type) {
+    const XrNativeTypeDeclaration *native = source_native_find(ctx, source_type_ref_form(ctx, ref).name);
     if (!native || (native->id != XR_NATIVE_DECLARATION_MAP && native->id != XR_NATIVE_DECLARATION_SET) ||
-        (ref->nchildren < 0 || (uint32_t)ref->nchildren != native->parameter_count) || !ref->children || source_native_type_shadowed(ctx, ref->name))
+        (source_type_ref_form(ctx, ref).nchildren < 0 || (uint32_t)source_type_ref_form(ctx, ref).nchildren != native->parameter_count) || !source_type_ref_form(ctx, ref).children || source_native_type_shadowed(ctx, source_type_ref_form(ctx, ref).name))
         return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "type name does not bind a governed hash container declaration");
     if (ctx->depth >= 128) return source_fail(ctx, NULL, XR_XIR_BUDGET, "source type depth exhausted");
     XrXirType arguments[2] = {XR_XIR_UNIT, XR_XIR_UNIT};
     ++ctx->depth;
     bool ok = true;
     for (uint32_t p = 0; ok && p < native->parameter_count; ++p) {
-        ok = source_type(ctx, ref->children[p], &arguments[p]);
+        ok = source_type(ctx, source_type_ref_form(ctx, ref).children[p], &arguments[p]);
         if (ok && (arguments[p] == XR_XIR_UNIT || xr_xir_type_is_cell(&ctx->types, arguments[p])))
             ok = source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "hash container argument must be an ordinary copyable storable type");
     }
@@ -94,8 +94,8 @@ static bool source_native_hash_type(SourceContext *ctx, XrTypeRef *ref, XrXirTyp
     uint32_t declaration = 0;
     if (!source_intern_type(ctx, (XrXirTypeNode) {.kind = kind, .element = arguments[0], .result = arguments[1]}, type) ||
         !source_native_hash_declaration(ctx, native, &declaration)) return false;
-    XrXirSourceRange range = {ctx->module, ref->line, ref->column, ref->line, ref->column};
-    size_t length = source_text_size(ctx, ref->name);
+    XrXirSourceRange range = {ctx->module, source_type_ref_form(ctx, ref).line, source_type_ref_form(ctx, ref).column, source_type_ref_form(ctx, ref).line, source_type_ref_form(ctx, ref).column};
+    size_t length = source_text_size(ctx, source_type_ref_form(ctx, ref).name);
     if (range.column > 0 && length <= (size_t) (INT_MAX - range.column)) range.end_column += (int) length;
     return source_query_target_reference(ctx, range, declaration, XR_XIR_SOURCE_TYPE_USE);
 }

@@ -6,7 +6,7 @@
  *
  * xxir_source_indirect_call.inc.c - Signature-owned ordinary argument plans
  */
-static bool source_indirect_call(SourceContext *ctx,AstNode *node,SourceValue callee,SourceValue *value) {
+static bool source_indirect_call(SourceContext *ctx,SourceNode *node,SourceValue callee,SourceValue *value) {
     const XrXirTypeNode *found=xr_xir_callable_signature(&ctx->types,callee.type);
     if (!found) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"indirect call requires its declared signature");
     XrXirTypeNode signature=*found;uint32_t count=signature.parameter_count;
@@ -27,9 +27,9 @@ static bool source_indirect_call(SourceContext *ctx,AstNode *node,SourceValue ca
     }
     plan.declaration.callable=callee.type;plan.declaration.callee_value=callee.id;
     uint32_t declaration_target=0,declaration_captures=0;
-    AstNode *callee_node=node->as.call_expr.callee;
-    if(callee_node&&callee_node->type==AST_VARIABLE) {
-        SourceName *binding=visible_name(ctx,callee_node->as.variable.name);
+    SourceNode *callee_node=source_call_expr_form(ctx, node).callee;
+    if(callee_node&&source_form(ctx, callee_node)==AST_VARIABLE) {
+        SourceName *binding=visible_name(ctx,source_variable_form(ctx, callee_node).name);
         if(binding&&xr_xir_typed_body_binding_function_info(ctx->typed_body,binding->typed_binding,&declaration_target,&declaration_captures))
             plan.declaration.declaration_binding=binding->typed_binding;
     }

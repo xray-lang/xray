@@ -12,7 +12,7 @@
 #include "xxir_source_ast_owner.h"
 #include "xxir_module_interface.h"
 typedef struct SourceInputCapture {
-    AstNode *ast;
+    struct AstNode *ast;
     uint32_t module;
     SourceSemanticEnvironment *semantic;
 } SourceInputCapture;
@@ -41,7 +41,7 @@ typedef struct SourceInput {
     size_t overlay_count;
     bool prelude_factory;
     SourceInputCapture *capture;
-    AstNode *ast;
+    struct AstNode *ast;
     const XrXirSourceAstOwner *ast_owner;
     bool ast_input;
     bool binding_readers;

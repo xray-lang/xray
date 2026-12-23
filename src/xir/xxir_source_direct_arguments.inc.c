@@ -12,9 +12,9 @@
  */
 #include "xxir_type_inference.h"
 typedef struct SourceJsonClassSchema SourceJsonClassSchema;
-static bool source_json_concrete_schema(SourceContext *, AstNode *, XrXirType,
+static bool source_json_concrete_schema(SourceContext *, SourceNode *, XrXirType,
     const XrXirProofContext *, SourceJsonClassSchema **);
-static bool source_json_class_parse_default(SourceContext *, AstNode *, uint32_t);
+static bool source_json_class_parse_default(SourceContext *, SourceNode *, uint32_t);
 
 typedef struct SourceDirectRequest {
     uint32_t function;
@@ -23,7 +23,7 @@ typedef struct SourceDirectRequest {
     SourceExpectedType expected_result;
     bool fixed_generic_values;
     /* The place syntax of a ref receiver, NULL for a value receiver. */
-    AstNode *reference_receiver;
+    SourceNode *reference_receiver;
     bool json_encoding, json_path_root, json_path_projection;
     SourceJsonClassSchema **json_parse_classes;
     SourceJsonEditRoot *json_edit_root;
@@ -47,33 +47,31 @@ static bool source_expectation_owner(const SourceContext *ctx,uint32_t index) {
 /* Keep the caller's operands and labels in order. Two private, named literals
  * follow them so omission of the message still selects the ordinary default.
  * The binding pass rejects attempts to supply either coordinate twice. */
-static bool source_expectation_coordinates(SourceContext *ctx,AstNode *node,SourceCallSyntax *syntax) {
-    const AstNode *callee=node->type==AST_CALL_EXPR?node->as.call_expr.callee:NULL;
-    if (!callee || callee->line<=0 || callee->column<=0)
+static bool source_expectation_coordinates(SourceContext *ctx,SourceNode *node,SourceCallSyntax *syntax) {
+    const SourceNode *callee=source_form(ctx, node)==AST_CALL_EXPR?source_call_expr_form(ctx, node).callee:NULL;
+    if (!callee || source_span(ctx, callee).line<=0 || source_span(ctx, callee).column<=0)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"test expectation has no call location");
     uint32_t count=(uint32_t)syntax->arg_count;
     if (count>3) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"too many test expectation arguments");
-    AstNode **arguments=source_alloc(ctx,count+2,sizeof(*arguments));
+    SourceNode **arguments=source_alloc(ctx,count+2,sizeof(*arguments));
     XrCallArgAccess *accesses=source_alloc(ctx,count+2,sizeof(*accesses));
     XrCallArgLabel *labels=source_alloc(ctx,count+2,sizeof(*labels));
-    AstNode *coordinates=source_alloc(ctx,2,sizeof(*coordinates));
-    if (!arguments || !accesses || !labels || !coordinates) return false;
+    if (!arguments || !accesses || !labels) return false;
     for (uint32_t a=0;a<count;++a) {
         arguments[a]=syntax->arguments[a];
         if (syntax->arg_accesses) accesses[a]=syntax->arg_accesses[a];
         if (syntax->arg_labels) labels[a]=syntax->arg_labels[a];
     }
     for (uint32_t i=0;i<2;++i) {
-        coordinates[i].type=AST_LITERAL_INT;
-        coordinates[i].as.literal.int_bits=(uint64_t)(i?callee->column:callee->line);
-        arguments[count+i]=&coordinates[i];
+        arguments[count+i]=source_make_integer(ctx,(uint64_t)(i?source_span(ctx, callee).column:source_span(ctx, callee).line));
+        if (!arguments[count+i]) return false;
         labels[count+i].name=i?"__column":"__line";
     }
     syntax->arguments=arguments;syntax->arg_accesses=accesses;syntax->arg_labels=labels;
     syntax->arg_count+=2;
     return true;
 }
-static bool source_direct_arguments(SourceContext *ctx, AstNode *node,
+static bool source_direct_arguments(SourceContext *ctx, SourceNode *node,
     const SourceDirectRequest *request, SourceDirectArguments *output) {
     *output = (SourceDirectArguments){0};
     if (!source_unsafe_call(ctx,node,request->function)) return false;
@@ -214,7 +212,7 @@ done:
     return ok;
 }
 
-static bool source_direct_signature_names(SourceContext *ctx,AstNode *node,XrXirSourceCallSignature *signature) {
+static bool source_direct_signature_names(SourceContext *ctx,SourceNode *node,XrXirSourceCallSignature *signature) {
     uint32_t owner=signature->owner_type.generic_owner;
     if(owner&&signature->result.generic_owner&&owner!=signature->result.generic_owner)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"call signature result owner diverged");
@@ -230,7 +228,7 @@ static bool source_direct_signature_names(SourceContext *ctx,AstNode *node,XrXir
     SourceFunction body=ctx->bodies[ctx->function];
     uint32_t count=ctx->type_scope.active?ctx->type_scope.count:body.type_parameter_count;
     uint32_t actual=ctx->type_scope.active?ctx->type_scope.generic_owner:body.generic_owner;
-    XrGenericParam **parameters=ctx->type_scope.active?ctx->type_scope.parameters:body.type_parameters;
+    SourceGenericParameter **parameters=ctx->type_scope.active?ctx->type_scope.parameters:body.type_parameters;
     if(owner!=actual||owner>ctx->query.declaration_count||!parameters||!count||
         count!=ctx->query.declarations[owner-1].generic_parameter_count)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"call signature generic names have no owner");
@@ -238,10 +236,10 @@ static bool source_direct_signature_names(SourceContext *ctx,AstNode *node,XrXir
     for(uint32_t p=0;p<count;++p) {
         size_t length=0;
         if(!parameters[p])return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"call signature generic parameter is missing");
-        if(!source_text_length(ctx,node,parameters[p]->name,&length))return false;
+        if(!source_text_length(ctx,node,source_generic_parameter_form(ctx, parameters[p]).name,&length))return false;
         if(!length)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"call signature generic name is empty");
         char *name=source_alloc(ctx,length+1,1);
-        if(!name||!source_copy_bytes(ctx,node,name,parameters[p]->name,length+1))return false;
+        if(!name||!source_copy_bytes(ctx,node,name,source_generic_parameter_form(ctx, parameters[p]).name,length+1))return false;
         names[p]=name;
     }
     signature->type_parameters=names;signature->type_parameter_count=count;signature->type_parameter_owner=owner;
@@ -250,7 +248,7 @@ static bool source_direct_signature_names(SourceContext *ctx,AstNode *node,XrXir
 
 /* The CALL reference is appended only after nested arguments have finished.
  * Retain its ordinal, never an array element pointer across metadata growth. */
-static bool source_direct_call_signature(SourceContext *ctx,AstNode *node,uint32_t function,
+static bool source_direct_call_signature(SourceContext *ctx,SourceNode *node,uint32_t function,
     const SourceDirectArguments *prepared,uint32_t reference_before) {
     if (!ctx->call_observations) return true;
     if(ctx->query.reference_count==reference_before)return true;

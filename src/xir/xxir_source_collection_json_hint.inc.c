@@ -1,11 +1,11 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * A JSON repair is offered only for an available namespace and real coercions. */
-static AstNode *source_collection_binding_site(SourceContext *ctx,AstNode *node) {
-    AstNode *binding=ctx->binding_site,*initializer=binding?binding->as.var_decl.initializer:NULL;
-    while(initializer && initializer->type==AST_GROUPING)initializer=initializer->as.grouping;
+static SourceNode *source_collection_binding_site(SourceContext *ctx,SourceNode *node) {
+    SourceNode *binding=ctx->binding_site,*initializer=binding?source_var_decl_form(ctx, binding).initializer:NULL;
+    while(initializer && source_form(ctx, initializer)==AST_GROUPING)initializer=source_grouping_form(ctx, initializer);
     return binding && initializer==node?binding:node;
 }
-static bool source_collection_json_hint(SourceContext *ctx,AstNode *node,
+static bool source_collection_json_hint(SourceContext *ctx,SourceNode *node,
     const XrXirTypedCollectionInput *input,bool *output) {
     *output=false;
     if(input->kind!=XR_XIR_TYPED_COLLECTION_MAP)return true;
@@ -24,15 +24,15 @@ static bool source_collection_json_hint(SourceContext *ctx,AstNode *node,
     if(ctx->diagnostic.status!=XR_XIR_OK)return false;
     if(available) {
         SourceCollectionAliasLookup lookup={.ctx=ctx,.site=node,.name="JSON"};
-        if(!source_collection_alias_at(ctx->graph->specs[ctx->module].ast,&lookup))return false;
+        if(!source_collection_alias_at(source_module_root(ctx, ctx->module),&lookup))return false;
         if(!lookup.found)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"JSON repair lost its lexical site");
         available=!lookup.shadowed;
     }
     *output=available;return true;
 }
-static bool source_collection_json_text(SourceContext *ctx,XrValueFormatSink sink,AstNode *node) {
-    AstNode *binding=source_collection_binding_site(ctx,node);
-    const char *name=binding!=node?binding->as.var_decl.name:"value";
+static bool source_collection_json_text(SourceContext *ctx,XrValueFormatSink sink,SourceNode *node) {
+    SourceNode *binding=source_collection_binding_site(ctx,node);
+    const char *name=binding!=node?source_var_decl_form(ctx, binding).name:"value";
     return xr_value_format_text(sink,"for JSON data, declare the type: var ") &&
         xr_value_format_text(sink,name) && xr_value_format_text(sink,": JSON.Object = {...}");
 }

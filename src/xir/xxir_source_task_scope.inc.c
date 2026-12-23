@@ -13,20 +13,20 @@
  *   has no wait of its own.
  */
 typedef struct SourceScopeScan {SourceContext *ctx;uint32_t count,depth;} SourceScopeScan;
-static bool source_scope_member(AstNode *node,void *pointer) {
+static bool source_scope_member(SourceNode *node,void *pointer) {
     SourceScopeScan *scan=pointer;
     if(!node||!source_request_poll(scan->ctx,node))return node==NULL;
-    if(node->type==AST_FUNCTION_DECL||node->type==AST_FUNCTION_EXPR||node->type==AST_METHOD_DECL||node->type==AST_SCOPE_BLOCK)return true;
-    if(node->type==AST_GO_EXPR) {
+    if(source_form(scan->ctx, node)==AST_FUNCTION_DECL||source_form(scan->ctx, node)==AST_FUNCTION_EXPR||source_form(scan->ctx, node)==AST_METHOD_DECL||source_form(scan->ctx, node)==AST_SCOPE_BLOCK)return true;
+    if(source_form(scan->ctx, node)==AST_GO_EXPR) {
         if(scan->count==UINT32_MAX)return source_fail(scan->ctx,node,XR_XIR_OVERFLOW,"scope member count overflow");
         ++scan->count;
     }
     if(scan->depth==128)return source_fail(scan->ctx,node,XR_XIR_BUDGET,"scope syntax depth exhausted");
-    ++scan->depth;bool ok=xr_ast_for_each_child(node,source_scope_member,scan);--scan->depth;return ok;
+    ++scan->depth;bool ok=source_each_child(scan->ctx, node,source_scope_member,scan);--scan->depth;return ok;
 }
 /* A scope that ends by an error or a cancellation abandons its children. The
  * reason it ends for is already decided, so a child's own error is dropped. */
-static bool source_scope_cleanup(SourceContext *ctx,AstNode *node,SourceValue group) {
+static bool source_scope_cleanup(SourceContext *ctx,SourceNode *node,SourceValue group) {
     SourceCleanupBody saved;
     if(!source_cleanup_begin(ctx,node,&saved))return false;
     uint32_t origin=ctx->bodies[ctx->function].count,error=ctx->bodies[ctx->function].block_count;
@@ -47,7 +47,7 @@ typedef enum SourceScopeJoin {
 } SourceScopeJoin;
 /* The join of a new block. It leaves the block behind a join without an error
  * open. A join that completes has drained the group, whichever way it ends. */
-static bool source_scope_join(SourceContext *ctx,AstNode *node,const SourceTaskScope *scope,SourceScopeJoin kind) {
+static bool source_scope_join(SourceContext *ctx,SourceNode *node,const SourceTaskScope *scope,SourceScopeJoin kind) {
     SourceFunction *body=ctx->bodies+ctx->function;
     body->frontier=scope->outer;
     if(!begin_block(ctx))return false;
@@ -64,7 +64,7 @@ static bool source_scope_join(SourceContext *ctx,AstNode *node,const SourceTaskS
     ok=ok&&begin_block(ctx);
     body->error_context=saved;return ok;
 }
-static bool source_task_scope_transfer(SourceContext *ctx,AstNode *node,uint32_t frontier) {
+static bool source_task_scope_transfer(SourceContext *ctx,SourceNode *node,uint32_t frontier) {
     for(SourceTaskScope *scope=ctx->task_scope;scope;scope=scope->parent) {
         if(!source_request_poll(ctx,node))return false;
         /* User cleanups above this exact group frontier precede its drain. */
@@ -87,7 +87,7 @@ static bool source_scope_waits(const SourceContext *ctx,const SourceFunction *bo
  * the reason for the cancellation, and then its error leaves the scope like any
  * other member error. Without one the task itself was cancelled: the expansion
  * leads the last block to the cleanup around the scope. */
-static bool source_scope_unwind(SourceContext *ctx,AstNode *node,const SourceTaskScope *scope) {
+static bool source_scope_unwind(SourceContext *ctx,SourceNode *node,const SourceTaskScope *scope) {
     SourceFunction *body=ctx->bodies+ctx->function;
     SourceCleanup *cleanup=source_cleanup_at(body,scope->frontier);
     if(!cleanup)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"scope has no cleanup");
@@ -98,23 +98,23 @@ static bool source_scope_unwind(SourceContext *ctx,AstNode *node,const SourceTas
     body->blocks[cleanup->unwind_join].unwinding=body->blocks[body->block_count-1].unwinding=true;
     return source_recipe_append(ctx,(XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT},NULL);
 }
-static bool source_task_scope(SourceContext *ctx,AstNode *node) {
-    ScopeBlockNode *scope=&node->as.scope_block;SourceFunction *body=ctx->bodies+ctx->function;
-    if(!scope->body||scope->body->type!=AST_BLOCK||body->cleanup_depth||
-        (scope->scope_mode!=XR_SOURCE_SCOPE_NORMAL&&scope->scope_mode!=XR_SOURCE_SCOPE_ISOLATED))
+static bool source_task_scope(SourceContext *ctx,SourceNode *node) {
+    SourceScopeBlockForm scope = source_scope_block_form(ctx, node);SourceFunction *body=ctx->bodies+ctx->function;
+    if(!scope.body||source_form(ctx, scope.body)!=AST_BLOCK||body->cleanup_depth||
+        (scope.scope_mode!=XR_SOURCE_SCOPE_NORMAL&&scope.scope_mode!=XR_SOURCE_SCOPE_ISOLATED))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"scope requires a real lexical block and supported mode");
-    SourceScopeScan scan={ctx,0,0};if(!source_scope_member(scope->body,&scan))return false;
+    SourceScopeScan scan={ctx,0,0};if(!source_scope_member(scope.body,&scan))return false;
     if(!scan.count)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"scope has no direct go member; use an ordinary block");
     uint32_t frontier=body->frontier;
     SourceTaskScope group={.parent=ctx->task_scope,.function=ctx->function,.handler=body->local_handler,
-        .body_error=XR_XIR_NEVER,.child_error=XR_XIR_NEVER,.mode=scope->scope_mode,.error_context=body->error_context};
+        .body_error=XR_XIR_NEVER,.child_error=XR_XIR_NEVER,.mode=scope.scope_mode,.error_context=body->error_context};
     if(!source_task_type(ctx,node,XR_XIR_UNIT,XR_XIR_NEVER,&group.group.type))return false;
     group.begin=body->count;
-    if(!source_recipe_append(ctx,(XrXirInstruction){XR_XIR_SCOPE_BEGIN,group.group.type,{0},{0},scope->scope_mode,{0}},&group.group))return false;
+    if(!source_recipe_append(ctx,(XrXirInstruction){XR_XIR_SCOPE_BEGIN,group.group.type,{0},{0},scope.scope_mode,{0}},&group.group))return false;
     group.outer=frontier;
     if(!source_scope_cleanup(ctx,node,group.group))return false;
     group.frontier=body->frontier;
-    ctx->task_scope=&group;bool ok=statement(ctx,scope->body,false);ctx->task_scope=group.parent;
+    ctx->task_scope=&group;bool ok=statement(ctx,scope.body,false);ctx->task_scope=group.parent;
     if(ok&&group.body_error!=XR_XIR_NEVER)
         ok=source_local_accept(ctx,node,group.body_error,group.handler,false);
     if(ok&&group.child_error!=XR_XIR_NEVER) {

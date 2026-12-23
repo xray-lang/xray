@@ -19,7 +19,7 @@ static bool source_range_is(SourceContext *ctx,XrXirType type) {
 }
 /* Count, endpoint membership and display use the authenticated prelude
  * bodies. None confers an interface witness on a type with a matching name. */
-static bool source_range_query(SourceContext *ctx,AstNode *node,SourceValue receiver,
+static bool source_range_query(SourceContext *ctx,SourceNode *node,SourceValue receiver,
     const char *name,const SourceValue *argument,XrXirType result,SourceValue *value) {
     const XrXirTypeNode *nominal=xr_xir_type_node(&ctx->types,receiver.type);
     SourceName *method=find_name(ctx,ctx->nominal_methods[nominal->nominal.declaration],name);
@@ -36,12 +36,12 @@ static bool source_range_query(SourceContext *ctx,AstNode *node,SourceValue rece
     if(argument)arguments[1]=*argument;
     return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_CALL,result,{0},{0},method->index,{0}},arguments,count,value);
 }
-static bool source_range_length(SourceContext *ctx,AstNode *node,SourceValue receiver,SourceValue *value) {
+static bool source_range_length(SourceContext *ctx,SourceNode *node,SourceValue receiver,SourceValue *value) {
     if(!source_range_is(ctx,receiver.type))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"len requires the actual canonical Range declaration");
     return source_range_query(ctx,node,receiver,"count",NULL,XR_XIR_I64,value);
 }
-static bool source_range_type(SourceContext *ctx,AstNode *node,XrXirType *type) {
+static bool source_range_type(SourceContext *ctx,SourceNode *node,XrXirType *type) {
     SourceName *name=source_prelude_name(ctx,"Range");
     if(!name || name->kind!=SOURCE_NOMINAL || name->module+1!=ctx->prelude_module)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"canonical Range is outside this module's authority");
@@ -49,7 +49,7 @@ static bool source_range_type(SourceContext *ctx,AstNode *node,XrXirType *type) 
     if(status!=XR_XIR_OK) return source_fail(ctx,node,status,"canonical Range fields are invalid");
     *type=name->type;return true;
 }
-static bool source_range_value(SourceContext *ctx,AstNode *node,SourceValue *value) {
+static bool source_range_value(SourceContext *ctx,SourceNode *node,SourceValue *value) {
     SourceExpressionPlan *plan=ctx->active_expression;
     XrXirType type;
     if(!source_range_type(ctx,node,&type)) return false;
@@ -67,7 +67,7 @@ static bool source_range_value(SourceContext *ctx,AstNode *node,SourceValue *val
     if(arguments[0].type!=XR_XIR_I64 || arguments[1].type!=XR_XIR_I64)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"range endpoints must be i64");
     if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_BOOL,XR_XIR_BOOL,{0},{0},
-        node->as.range.inclusive_end?1:0,{0}},&arguments[2])) return false;
+        source_range_form(ctx, node).inclusive_end?1:0,{0}},&arguments[2])) return false;
     SourceCallPlan call={.family=SOURCE_CALL_CONSTRUCTOR,
         .function_parameters=ctx->functions[constructor].parameters,.declaration={.function=constructor}};
     if(!source_hir_call_prepare(ctx,node,&call,3))return false;
@@ -79,8 +79,8 @@ static bool source_range_value(SourceContext *ctx,AstNode *node,SourceValue *val
 }
 /* The authenticated canonical constructor/count bodies establish immutable unit
  * steps. Indexing reads the captured receiver after evaluating its index once. */
-static bool source_range_index(SourceContext *ctx,AstNode *node,SourceValue receiver,
-    AstNode *index,SourceValue *value) {
+static bool source_range_index(SourceContext *ctx,SourceNode *node,SourceValue receiver,
+    SourceNode *index,SourceValue *value) {
     SourceValue key={0},length={0},start={0};
     if (!source_range_is(ctx,receiver.type))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"index requires the actual canonical Range declaration");

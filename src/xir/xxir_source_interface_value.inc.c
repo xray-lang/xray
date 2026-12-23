@@ -18,7 +18,7 @@ static bool source_interface_injection(SourceContext *ctx,const XrXirTypedConver
     SourceNominalEmission emission={conversion->target,conversion->interface_variant,value,1};
     return source_hir_nominal_construct_at(ctx,NULL,origin,&emission,value);
 }
-static bool source_interface_view_declare(SourceContext *ctx,AstNode *node,XrXirTypedInterfaceView *view) {
+static bool source_interface_view_declare(SourceContext *ctx,SourceNode *node,XrXirTypedInterfaceView *view) {
     uint32_t d=ctx->nominals.count,count=view->count;
     if(d>=ctx->nominal_capacity || d-ctx->interface_value_first>=ctx->interfaces.count)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"interface view has no reserved declaration");
@@ -55,9 +55,9 @@ static bool source_interface_view_declare(SourceContext *ctx,AstNode *node,XrXir
     view->type=owner->type;
     return true;
 }
-static bool source_interface_array(SourceContext *ctx,AstNode *node,const XrXirTypedArrayInterface *shared,
+static bool source_interface_array(SourceContext *ctx,SourceNode *node,const XrXirTypedArrayInterface *shared,
     SourceValue *elements,XrXirTypedCollectionEntry *entries) {
-    uint32_t count=(uint32_t)node->as.array_literal.count,requirement=shared->declaration-1;
+    uint32_t count=(uint32_t)source_array_literal_form(ctx, node).count,requirement=shared->declaration-1;
     if(!ctx->implementations_ready || ctx->linkage_kind!=XR_XIR_PROGRAM ||
         ctx->interface_sources[requirement]->module!=ctx->module ||
         ctx->interfaces.declarations[requirement].parent_count)
@@ -97,14 +97,14 @@ static bool source_interface_array(SourceContext *ctx,AstNode *node,const XrXirT
     for(uint32_t i=0;i<count;++i) {
         if(!source_request_poll(ctx,node))return false;
         SourceNominalEmission emission={view->type,shared->ordinals[i],&elements[i],1};
-        if(!source_hir_nominal_construct(ctx,node->as.array_literal.elements[i],&emission,&elements[i]))return false;
+        if(!source_hir_nominal_construct(ctx,source_array_literal_form(ctx, node).elements[i],&emission,&elements[i]))return false;
         entries[i].value=view->type;
     }
     return true;
 }
 /* The receiver has already been evaluated. Complete each argument once in
  * source order against the requirement before branching on the receiver tag. */
-static bool source_interface_arguments(SourceContext *ctx,AstNode *node,const XrXirTypedInterfaceCall *call,
+static bool source_interface_arguments(SourceContext *ctx,SourceNode *node,const XrXirTypedInterfaceCall *call,
     SourceValue **values) {
     SourceCallSyntax syntax;
     if(!source_call_syntax(ctx,node,&syntax))return false;
@@ -116,11 +116,11 @@ static bool source_interface_arguments(SourceContext *ctx,AstNode *node,const Xr
     SourceValue *args=source_recipe_storage(ctx,(uint32_t)syntax.arg_count+1,sizeof(*args));
     if(!args)return false;
     for(uint32_t p=0;p<(uint32_t)syntax.arg_count;++p) {
-        AstNode *arg=syntax.arguments[p];
+        SourceNode *arg=syntax.arguments[p];
         /* Completing an expression may relocate the type pool. */
         XrXirCallableParameter formal=xr_xir_callable_signature(&ctx->types,type)->parameters[p];
         bool plain=source_call_argument_access(&syntax,p)==XR_CALL_ARG_PLAIN;
-        if(!arg || arg->type==AST_SPREAD_EXPR || (!plain &&
+        if(!arg || source_form(ctx, arg)==AST_SPREAD_EXPR || (!plain &&
             (formal.mode!=XR_PARAM_MOVE || source_call_argument_access(&syntax,p)!=XR_CALL_ARG_MOVE)))
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"interface method arguments must use their declared modes");
         if(!source_plan_expression(ctx,arg,(SourceExpectedType){.present=true,.type=formal.type},&args[p+1]))return false;
@@ -131,7 +131,7 @@ static bool source_interface_arguments(SourceContext *ctx,AstNode *node,const Xr
     *values=args;
     return true;
 }
-static bool source_interface_invoke(SourceContext *ctx,AstNode *node,const XrXirTypedInterfaceCall *call,
+static bool source_interface_invoke(SourceContext *ctx,SourceNode *node,const XrXirTypedInterfaceCall *call,
     uint32_t implementation,SourceValue *args,SourceValue *out) {
     XrXirDeclarations declarations;
     XrXirModule module=source_module_view(ctx,&declarations);
@@ -154,10 +154,10 @@ static bool source_interface_invoke(SourceContext *ctx,AstNode *node,const XrXir
         source_hir_call_group(ctx,plan.signature,(XrXirInstruction){.op=XR_XIR_CALL,
             .type=call->result,.immediate=target},args,out);
 }
-static bool source_interface_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
+static bool source_interface_call(SourceContext *ctx,SourceNode *node,SourceValue receiver,
     const XrXirTypedInterfaceView *view,SourceValue *value) {
-    AstNode *callee=node->as.call_expr.callee;
-    const char *name=callee->as.member_access.name;
+    SourceNode *callee=source_call_expr_form(ctx, node).callee;
+    const char *name=source_member_access_form(ctx, callee).name;
     size_t length=source_text_size(ctx,name);
     if(length>UINT32_MAX)return source_fail(ctx,node,XR_XIR_BUDGET,"interface method name exceeds its limit");
     XrXirTypedInterfaceCall call={0};

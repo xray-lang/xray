@@ -9,7 +9,7 @@
  * KEY CONCEPT:
  *   One evaluated logical container feeds the existing loop and cleanup machinery.
  */
-static bool source_iteration_binding(SourceContext *ctx, AstNode *node,
+static bool source_iteration_binding(SourceContext *ctx, SourceNode *node,
     const char *name, SourceValue value) {
     if (source_text_same(ctx, NULL, name, "_")) return true;
     SourceName *symbol = source_alloc(ctx,1,sizeof(*symbol));
@@ -24,15 +24,15 @@ static bool source_iteration_binding(SourceContext *ctx, AstNode *node,
     source_query_binding_type(ctx,symbol);
     return true;
 }
-static bool source_for_in_body(SourceContext *ctx, AstNode *node,
+static bool source_for_in_body(SourceContext *ctx, SourceNode *node,
     SourceValue index, SourceValue element) {
-    ForInStmtNode *loop = &node->as.for_in_stmt;
+    SourceForInStmtForm loop = source_for_in_stmt_form(ctx, node);
     SourceName *saved = ctx->locals, *scope = ctx->scope;
     XrXirTypedBodyScope typed_scope={0};if(!source_hir_scope_enter(ctx,node,&typed_scope))return false;
     ctx->scope = saved;
-    bool ok = source_iteration_binding(ctx,node,loop->item_name,loop->is_keyvalue ? index : element) &&
-        (!loop->is_keyvalue || source_iteration_binding(ctx,node,loop->value_name,element)) &&
-        scoped_statement(ctx,loop->body);
+    bool ok = source_iteration_binding(ctx,node,loop.item_name,loop.is_keyvalue ? index : element) &&
+        (!loop.is_keyvalue || source_iteration_binding(ctx,node,loop.value_name,element)) &&
+        scoped_statement(ctx,loop.body);
     ctx->locals=saved;ctx->scope=scope;source_hir_scope_leave(ctx,typed_scope);
     return ok;
 }
@@ -41,8 +41,8 @@ static bool source_for_in_body(SourceContext *ctx, AstNode *node,
 
 /* Blocking recv produces only Value or Closed on its normal path. Testing
  * the governed Value arm before projecting it keeps the owner in the body. */
-static bool source_receiver_loop(SourceContext *ctx, AstNode *node, SourceValue receiver) {
-    if (node->as.for_in_stmt.is_keyvalue)
+static bool source_receiver_loop(SourceContext *ctx, SourceNode *node, SourceValue receiver) {
+    if (source_for_in_stmt_form(ctx, node).is_keyvalue)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Receiver for-in binds its single received value");
     XrXirType element_type = xr_xir_channel_element(&ctx->types,receiver.type), recv_type;
     if (!source_channel_recv_type(ctx,element_type,&recv_type)) return false;
@@ -65,7 +65,7 @@ static bool source_receiver_loop(SourceContext *ctx, AstNode *node, SourceValue 
     SourceValue element = {.id=UINT32_MAX,.type=XR_XIR_UNIT};
     if (element_type != XR_XIR_UNIT && !source_hir_nominal_get(ctx,node,received,0,0,&element)) return false;
     SourceLoop loop = {.parent=ctx->loop,.frontier=body->frontier,.lexical_scope=body->typed_scope,
-        .label=node->as.for_in_stmt.label};
+        .label=source_for_in_stmt_form(ctx, node).label};
     ctx->loop = &loop;
     bool ok = source_for_in_body(ctx,node,(SourceValue){0},element);
     ctx->loop = loop.parent;
@@ -134,10 +134,10 @@ static bool source_counter_break(SourceContext *ctx) {
     ctx->returned = true;
     return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {0}, 0, {0}}, NULL);
 }
-static bool source_map_iteration_types(SourceContext *ctx, AstNode *node,
+static bool source_map_iteration_types(SourceContext *ctx, SourceNode *node,
     SourceValue receiver, XrXirType *key, XrXirType *element) {
     const XrXirTypeNode *map=xr_xir_type_node(&ctx->types,receiver.type);
-    if(!map || map->kind!=XR_XIR_TYPE_MAP || !node->as.for_in_stmt.is_keyvalue)
+    if(!map || map->kind!=XR_XIR_TYPE_MAP || !source_for_in_stmt_form(ctx, node).is_keyvalue)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Map for-in requires a direct key/value binding");
     XrXirType first=map->element,second=map->result;
     const XrNativeTypeDeclaration *native=source_hash_native(ctx,receiver.type);
@@ -147,7 +147,7 @@ static bool source_map_iteration_types(SourceContext *ctx, AstNode *node,
     if(!source_native_hash_declaration(ctx,native,&declaration)) return false;
     *key=first;*element=second;return true;
 }
-static bool source_map_iteration(SourceContext *ctx, AstNode *node, SourceValue receiver) {
+static bool source_map_iteration(SourceContext *ctx, SourceNode *node, SourceValue receiver) {
     XrXirType key_type,element_type;
     SourceValue length,zero,key,element;
     if(!source_map_iteration_types(ctx,node,receiver,&key_type,&element_type) ||
@@ -155,7 +155,7 @@ static bool source_map_iteration(SourceContext *ctx, AstNode *node, SourceValue 
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},&zero)) return false;
     SourceCounter counter;
     if(!source_counter_open(ctx,zero,length,false,&counter)) return false;
-    counter.loop.label = source_loop_label(node);
+    counter.loop.label = source_loop_label(ctx, node);
     bool ok=source_recipe_record(ctx,(XrXirInstruction){XR_XIR_HASH_KEY_AT,key_type,
         {receiver.id,counter.index.id},{0},0,{0}},&key) &&
         source_recipe_record(ctx,(XrXirInstruction){XR_XIR_MAP_VALUE_AT,element_type,
@@ -164,11 +164,11 @@ static bool source_map_iteration(SourceContext *ctx, AstNode *node, SourceValue 
     return ok && source_counter_close(ctx,&counter);
 }
 /* `a..b` and `a..=b` count an i64 cursor; both endpoints are evaluated once, start first. */
-static bool source_range_bounds(SourceContext *ctx, AstNode *node, SourceValue *start, SourceValue *end) {
-    RangeNode *range = &node->as.for_in_stmt.collection->as.range;
-    if (!range->start || !range->end) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"range requires both endpoints");
+static bool source_range_bounds(SourceContext *ctx, SourceNode *node, SourceValue *start, SourceValue *end) {
+    SourceRangeForm range = source_range_form(ctx, source_for_in_stmt_form(ctx, node).collection);
+    if (!range.start || !range.end) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"range requires both endpoints");
     SourceExpectedType expected = {true,XR_XIR_I64, false, false};
-    if (!source_plan_expression(ctx,range->start,expected,start) || !source_plan_expression(ctx,range->end,expected,end)) return false;
+    if (!source_plan_expression(ctx,range.start,expected,start) || !source_plan_expression(ctx,range.end,expected,end)) return false;
     if (start->type != XR_XIR_I64 || end->type != XR_XIR_I64)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"range endpoints must be i64");
     return true;
@@ -176,8 +176,8 @@ static bool source_range_bounds(SourceContext *ctx, AstNode *node, SourceValue *
 /* The stored Range is one evaluated snapshot. Its public fields and
  * contains(end) distinguish the two endpoint conventions without using the
  * private flag, a saturating count, or arithmetic past either i64 limit. */
-static bool source_stored_range_loop(SourceContext *ctx,AstNode *node,SourceValue range) {
-    if(node->as.for_in_stmt.is_keyvalue)
+static bool source_stored_range_loop(SourceContext *ctx,SourceNode *node,SourceValue range) {
+    if(source_for_in_stmt_form(ctx, node).is_keyvalue)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"a range for-in binds one name");
     uint32_t declaration=xr_xir_type_node(&ctx->types,range.type)->nominal.declaration;
     XrXirStatus status=library_range_record(&ctx->nominals.declarations[declaration]);
@@ -188,7 +188,7 @@ static bool source_stored_range_loop(SourceContext *ctx,AstNode *node,SourceValu
         !source_hir_nominal_get(ctx,node,range,1,0,&bound) ||
         !source_range_query(ctx,node,range,"contains",&bound,XR_XIR_BOOL,&inclusive) ||
         !source_counter_open(ctx,first,bound,true,&counter))return false;
-    counter.loop.label=source_loop_label(node);
+    counter.loop.label=source_loop_label(ctx, node);
     SourceGuard final,excluded;
     bool ok=source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_EQ_INT,.type=XR_XIR_BOOL,
         .args={counter.index.id,bound.id}},&at_end) &&
@@ -198,42 +198,42 @@ static bool source_stored_range_loop(SourceContext *ctx,AstNode *node,SourceValu
     ctx->loop=counter.loop.parent;
     return ok && source_counter_close(ctx,&counter);
 }
-static bool source_iteration_tuple_head(SourceContext *ctx,AstNode *node) {
-    const ForInStmtNode *loop=&node->as.for_in_stmt;
-    if (!loop->is_tuple_head) return true;
-    const AstNode *block=loop->body;
-    if (!block || block->type!=AST_BLOCK || block->as.block.count<1 || !block->as.block.statements)
+static bool source_iteration_tuple_head(SourceContext *ctx,SourceNode *node) {
+    SourceForInStmtForm loop = source_for_in_stmt_form(ctx, node);
+    if (!loop.is_tuple_head) return true;
+    const SourceNode *block=loop.body;
+    if (!block || source_form(ctx, block)!=AST_BLOCK || source_block_form(ctx, block).count<1 || !source_block_form(ctx, block).statements)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Tuple loop body is missing its declaration");
-    const AstNode *binding=block->as.block.statements[0];
-    if (!binding || binding->type!=AST_DESTRUCTURE_DECL || !binding->as.destructure_decl.is_const)
+    const SourceNode *binding=source_block_form(ctx, block).statements[0];
+    if (!binding || source_form(ctx, binding)!=AST_DESTRUCTURE_DECL || !source_destructure_decl_form(ctx, binding).is_const)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Tuple loop needs its readonly declaration");
-    const XrDestructurePattern *pattern=binding->as.destructure_decl.pattern;
-    if (!pattern || pattern->type!=PATTERN_TUPLE || pattern->as.array.element_count<0 ||
-        (pattern->as.array.element_count && !pattern->as.array.elements))
+    const SourceDestructure *pattern=source_destructure_decl_form(ctx, binding).pattern;
+    if (!pattern || source_destructure_form(ctx, pattern).type!=PATTERN_TUPLE || source_destructure_form(ctx, pattern).as.array.element_count<0 ||
+        (source_destructure_form(ctx, pattern).as.array.element_count && !source_destructure_form(ctx, pattern).as.array.elements))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Tuple loop needs a flat Tuple pattern");
-    for (int i=0;i<pattern->as.array.element_count;++i) {
-        const XrDestructurePattern *field=pattern->as.array.elements[i];
+    for (int i=0;i<source_destructure_form(ctx, pattern).as.array.element_count;++i) {
+        const SourceDestructure *field=source_destructure_form(ctx, pattern).as.array.elements[i];
         if (!source_request_poll(ctx,node)) return false;
-        if (!field || (field->type!=PATTERN_IDENTIFIER && field->type!=PATTERN_SKIP))
+        if (!field || (source_destructure_form(ctx, field).type!=PATTERN_IDENTIFIER && source_destructure_form(ctx, field).type!=PATTERN_SKIP))
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Tuple loop requires names or discards");
     }
     return true;
 }
-static bool source_for_in(SourceContext *ctx, AstNode *node) {
-    ForInStmtNode *syntax = &node->as.for_in_stmt;
-    if (!source_loop_label_allowed(ctx,node,ctx->loop,syntax->label) ||
+static bool source_for_in(SourceContext *ctx, SourceNode *node) {
+    SourceForInStmtForm syntax = source_for_in_stmt_form(ctx, node);
+    if (!source_loop_label_allowed(ctx,node,ctx->loop,syntax.label) ||
         !source_iteration_tuple_head(ctx,node)) return false;
-    if (syntax->item_type || (syntax->is_tuple_head && syntax->is_keyvalue))
-        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,syntax->label ?
+    if (syntax.item_type || (syntax.is_tuple_head && syntax.is_keyvalue))
+        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,syntax.label ?
             "for-in requires a single or direct pair binding without annotation" :
             "for-in requires an unlabelled single or direct pair binding without annotation");
-    if (!syntax->item_name || (syntax->is_keyvalue && !syntax->value_name) || !syntax->body)
+    if (!syntax.item_name || (syntax.is_keyvalue && !syntax.value_name) || !syntax.body)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"for-in binding shape is invalid");
-    if (syntax->is_keyvalue && !source_text_same(ctx, NULL, syntax->item_name, "_") && source_text_same(ctx, NULL, syntax->item_name, syntax->value_name))
+    if (syntax.is_keyvalue && !source_text_same(ctx, NULL, syntax.item_name, "_") && source_text_same(ctx, NULL, syntax.item_name, syntax.value_name))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"for-in binding names must be distinct");
-    bool counting = syntax->collection && syntax->collection->type == AST_RANGE;
-    bool inclusive = counting && syntax->collection->as.range.inclusive_end;
-    if (counting && syntax->is_keyvalue)
+    bool counting = syntax.collection && source_form(ctx, syntax.collection) == AST_RANGE;
+    bool inclusive = counting && source_range_form(ctx, syntax.collection).inclusive_end;
+    if (counting && syntax.is_keyvalue)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"a range for-in binds one name");
     SourceValue array = {0}, bound, first;
     XrXirType element_type = XR_XIR_I64;
@@ -244,7 +244,7 @@ static bool source_for_in(SourceContext *ctx, AstNode *node) {
         const XrXirTypeNode *iter=xr_xir_type_node(&ctx->types,array.type);
         if(iter && iter->kind==XR_XIR_TYPE_ITERATOR) return source_iterator_loop(ctx,node,array,false);
         if(iter && iter->kind==XR_XIR_TYPE_RECEIVER) return source_receiver_loop(ctx,node,array);
-        if(iter && iter->kind==XR_XIR_TYPE_MAP && syntax->is_keyvalue)
+        if(iter && iter->kind==XR_XIR_TYPE_MAP && syntax.is_keyvalue)
             return source_map_iteration(ctx,node,array);
         if (iter && iter->kind==XR_XIR_TYPE_NOMINAL && source_range_is(ctx,array.type))
             return source_stored_range_loop(ctx,node,array);
@@ -260,7 +260,7 @@ static bool source_for_in(SourceContext *ctx, AstNode *node) {
     }
     SourceCounter counter;
     if (!source_counter_open(ctx,first,bound,inclusive,&counter)) return false;
-    counter.loop.label = syntax->label;
+    counter.loop.label = syntax.label;
     SourceValue element = counter.index;
     if (!counting && !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_GET,element_type,{array.id,counter.index.id},{0},0,{0}},&element)) return false;
     bool ok = source_for_in_body(ctx,node,counter.index,element);

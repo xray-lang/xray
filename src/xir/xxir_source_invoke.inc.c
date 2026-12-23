@@ -54,12 +54,12 @@ static bool source_call_recipe_append(SourceContext *ctx,XrXirInstruction op,Sou
     if (!source_recipe_append(ctx,op,result)) return false;
     if (xr_xir_op_can_overflow(op.op) && op.immediate!=XR_XIR_WRITTEN_NONE && ctx->active_expression) {
         XrXirSourceDebugPoint *point=&ctx->bodies[ctx->function].recipes[ctx->bodies[ctx->function].count-1].debug;
-        const AstNode *written=ctx->active_expression->syntax;
-        if (written && written->line>0 && written->column>0) {
+        const SourceNode *written=ctx->active_expression->syntax;
+        if (written && source_span(ctx, written).line>0 && source_span(ctx, written).column>0) {
             /* A default value belongs to no statement. */
             if (!point->statement) point->range.module=ctx->module;
-            point->call_line=written->line;
-            point->call_column=written->column;
+            point->call_line=source_span(ctx, written).line;
+            point->call_column=source_span(ctx, written).column;
         }
         return true;
     }
@@ -67,12 +67,12 @@ static bool source_call_recipe_append(SourceContext *ctx,XrXirInstruction op,Sou
          op.op!=XR_XIR_INVOKE_INDIRECT) || !ctx->active_expression) return true;
     SourceFunction *body=&ctx->bodies[ctx->function];
     XrXirSourceDebugPoint *debug=&body->recipes[body->count-1].debug;
-    const AstNode *call=ctx->active_expression->syntax;
-    if (debug->statement && call && call->type==AST_CALL_EXPR) {
-        const AstNode *callee=call->as.call_expr.callee;
-        if (callee && callee->line>0 && callee->column>0) {
-            debug->call_line=callee->line;
-            debug->call_column=callee->column;
+    const SourceNode *call=ctx->active_expression->syntax;
+    if (debug->statement && call && source_form(ctx, call)==AST_CALL_EXPR) {
+        const SourceNode *callee=source_call_expr_form(ctx, call).callee;
+        if (callee && source_span(ctx, callee).line>0 && source_span(ctx, callee).column>0) {
+            debug->call_line=source_span(ctx, callee).line;
+            debug->call_column=source_span(ctx, callee).column;
         }
     }
     return true;

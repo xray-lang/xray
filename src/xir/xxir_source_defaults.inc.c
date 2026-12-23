@@ -11,21 +11,21 @@ static bool source_hir_nominal_declarations(SourceContext *ctx) {
         if(symbol->checked_library) {
             if(!imports[d].construction)return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library nominal construction owner is missing");
             input.imported=&imports[d];
-        } else if(symbol->node&&(symbol->node->type==AST_STRUCT_DECL||symbol->node->type==AST_CLASS_DECL)) {
-            ClassDeclNode *source=symbol->node->type==AST_CLASS_DECL?&symbol->node->as.class_decl:&symbol->node->as.struct_decl;
+        } else if(symbol->node&&(source_form(ctx, symbol->node)==AST_STRUCT_DECL||source_form(ctx, symbol->node)==AST_CLASS_DECL)) {
+            SourceClassDeclForm source = source_class_decl_form(ctx, symbol->node);
             uint32_t count=ctx->nominals.declarations[d].field_count;
             uint32_t *initializers=count?source_alloc(ctx,count,sizeof(*initializers)):NULL;if(count&&!initializers)return false;
             uint32_t parent=ctx->nominals.declarations[d].parent;
             uint32_t prefix=parent?ctx->nominals.declarations[parent-1].field_count:0;
-            for(uint32_t own=0;own<(uint32_t)source->field_count;++own) {
+            for(uint32_t own=0;own<(uint32_t)source.field_count;++own) {
                 uint32_t f=prefix+own;
-                if(!source_request_poll(ctx,source->fields[own]))return false;
-                if(source->fields[own]->as.field_decl.initializer)initializers[f]=ctx->nominal_members[d][f];
+                if(!source_request_poll(ctx,source.fields[own]))return false;
+                if(source_field_decl_form(ctx, source.fields[own]).initializer)initializers[f]=ctx->nominal_members[d][f];
             }
             input.field_initializers=initializers;
-            for(int m=0;m<source->method_count;++m) {
-                if(!source_request_poll(ctx,source->methods[m]))return false;
-                if(source->methods[m]->type==AST_METHOD_DECL&&source->methods[m]->as.method_decl.is_constructor)input.explicit_initializer=true;
+            for(int m=0;m<source.method_count;++m) {
+                if(!source_request_poll(ctx,source.methods[m]))return false;
+                if(source_form(ctx, source.methods[m])==AST_METHOD_DECL&&source_method_decl_form(ctx, source.methods[m]).is_constructor)input.explicit_initializer=true;
             }
         }
         const char *reason=NULL;XrXirStatus status=xr_xir_typed_body_nominal_declare(ctx->typed_body,&input,ctx->request,&reason);
@@ -63,7 +63,7 @@ static bool source_struct_constructors(SourceContext *ctx,uint32_t *next) {
     }
     return true;
 }
-static bool source_default_value(SourceContext *ctx,AstNode *node,XrXirType type,SourceValue *value) {
+static bool source_default_value(SourceContext *ctx,SourceNode *node,XrXirType type,SourceValue *value) {
     if (ctx->diagnostic.status != XR_XIR_OK)
         return false;
     XrXirTypedNominalShape shape = {0};
@@ -83,13 +83,13 @@ static bool source_struct_constructor_body(SourceContext *ctx) {
     uint32_t d=ctx->identities[ctx->function].nominal_owner-1;SourceName *symbol=ctx->nominal_sources[d];
     uint32_t parent=ctx->nominals.declarations[d].parent;
     if(parent)return source_class_implicit_derived(ctx,symbol,parent);
-    ClassDeclNode *source=symbol->node->type==AST_CLASS_DECL?&symbol->node->as.class_decl:&symbol->node->as.struct_decl;
+    SourceClassDeclForm source = source_class_decl_form(ctx, symbol->node);
     XrXirTypedNominalShape shape={0};XrXirTypedNominalInfo info={0};
     if(!source_hir_nominal_shape(ctx,symbol->node,symbol->type,&shape,&info))return false;
     SourceValue *fields=info.count?source_alloc(ctx,info.count,sizeof(*fields)):NULL;if(info.count&&!fields)return false;
     XrXirTypedNominalDefaults defaults=source_hir_nominal_defaults(ctx,d);if(ctx->diagnostic.status!=XR_XIR_OK)return false;
     for(uint32_t f=0;f<info.count;++f) {
-        AstNode *field=source->fields[f];if(!source_request_poll(ctx,field))return false;
+        SourceNode *field=source.fields[f];if(!source_request_poll(ctx,field))return false;
         if(defaults.fields[f]) {
             if(!source_hir_nominal_helper(ctx,field,symbol->type,f,&fields[f],NULL))return false;
         } else {

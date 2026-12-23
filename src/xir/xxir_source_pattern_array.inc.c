@@ -7,28 +7,28 @@
  * xxir_source_pattern_array.inc.c - Length-tested Array bindings and owned tails
  */
 static bool source_pattern_array_tail(SourceContext *,SourceValue,SourceValue,SourceValue *);
-static bool source_pattern_array(SourceContext *ctx,AstNode *node,XrXirType type,
+static bool source_pattern_array(SourceContext *ctx,SourceNode *node,XrXirType type,
     SourceMatchPattern *out,uint32_t depth) {
-    PatternArrayNode *array=&node->as.pattern_array;
+    SourcePatternArrayForm array = source_pattern_array_form(ctx, node);
     if (!xr_xir_type_is_array(&ctx->types,type))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Array pattern requires an exact Array type");
-    if (array->count<0 || (array->count && !array->patterns) ||
-        (!array->has_rest && (array->rest_name || array->rest_binding)) ||
-        (array->rest_name && (!array->rest_binding || array->rest_binding->type!=AST_VARIABLE)))
+    if (array.count<0 || (array.count && !array.patterns) ||
+        (!array.has_rest && (array.rest_name || array.rest_binding)) ||
+        (array.rest_name && (!array.rest_binding || source_form(ctx, array.rest_binding)!=AST_VARIABLE)))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Array pattern children or tail binding are missing");
-    bool bound_tail=array->rest_name && !source_text_same(ctx,node,array->rest_name,"_");
-    out->array=true;out->array_prefix=(uint32_t)array->count;
+    bool bound_tail=array.rest_name && !source_text_same(ctx,node,array.rest_name,"_");
+    out->array=true;out->array_prefix=(uint32_t)array.count;
     out->interval=true;out->low=out->array_prefix;
-    out->high=array->has_rest ? INT64_MAX : out->low;
+    out->high=array.has_rest ? INT64_MAX : out->low;
     out->count=out->array_prefix+(bound_tail?1u:0u);
     out->fields=out->count ? source_alloc(ctx,out->count,sizeof(*out->fields)) : NULL;
     if (out->count && !out->fields) return false;
     XrXirType element=xr_xir_array_element(&ctx->types,type);
     for (uint32_t i=0;i<out->array_prefix;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        AstNode *syntax=array->patterns[i];
+        SourceNode *syntax=array.patterns[i];
         if (!syntax) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Array pattern element is missing");
-        if (syntax->type!=AST_PATTERN_WILDCARD && !source_pattern_binding(syntax))
+        if (source_form(ctx, syntax)!=AST_PATTERN_WILDCARD && !source_pattern_binding(ctx, syntax))
             return source_fail(ctx,syntax,XR_XIR_BAD_TYPE,"Array element patterns require bindings or wildcards");
         SourceMatchPattern *child=source_alloc(ctx,1,sizeof(*child));
         if (!child || !source_match_pattern(ctx,syntax,element,child,depth+1)) return false;
@@ -37,7 +37,7 @@ static bool source_pattern_array(SourceContext *ctx,AstNode *node,XrXirType type
     if (bound_tail) {
         SourceMatchPattern *tail=source_alloc(ctx,1,sizeof(*tail));
         if (!tail) return false;
-        *tail=(SourceMatchPattern){.node=array->rest_binding,.binding=array->rest_binding,.type=type,.any=true};
+        *tail=(SourceMatchPattern){.node=array.rest_binding,.binding=array.rest_binding,.type=type,.any=true};
         out->fields[out->array_prefix]=tail;
     }
     return source_native_array_declaration(ctx);

@@ -10,7 +10,7 @@
  *   The argument has already been evaluated. Only its outer presence selects
  *   the String result. A present byte array uses the ordinary array formatter.
  */
-static bool source_nullable_text(SourceContext *ctx, AstNode *node, SourceValue argument,
+static bool source_nullable_text(SourceContext *ctx, SourceNode *node, SourceValue argument,
     XrXirType element, SourceValue *value) {
     SourceValue present, some, none;
     if (!source_recipe_record(ctx, (XrXirInstruction){XR_XIR_NULLABLE_IS_SOME,

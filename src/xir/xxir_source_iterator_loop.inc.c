@@ -6,17 +6,17 @@
  *
  * xxir_source_iterator_loop.inc.c - Lexical Iterator loops and authenticated cleanup
  */
-static bool source_iterator_cleanup(SourceContext *ctx,AstNode *node,SourceValue iterator) {
+static bool source_iterator_cleanup(SourceContext *ctx,SourceNode *node,SourceValue iterator) {
     SourceCleanupBody saved;SourceValue ignored;
     return source_cleanup_begin(ctx,node,&saved) &&
         source_iterator_consume(ctx,node,iterator,(SourceValue){0},XR_XIR_ITERATOR_CLOSE,&ignored) &&
         source_cleanup_end(ctx,&saved);
 }
-static bool source_iterator_loop(SourceContext *ctx,AstNode *node,SourceValue iterator,bool direct_string) {
-    const ForInStmtNode *syntax=&node->as.for_in_stmt;
-    if(syntax->is_keyvalue && !direct_string)
+static bool source_iterator_loop(SourceContext *ctx,SourceNode *node,SourceValue iterator,bool direct_string) {
+    SourceForInStmtForm syntax = source_for_in_stmt_form(ctx, node);
+    if(syntax.is_keyvalue && !direct_string)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Iterator for-in binds its single produced value");
-    bool indexed=syntax->is_keyvalue && !source_text_same(ctx,NULL,syntax->item_name,"_");
+    bool indexed=syntax.is_keyvalue && !source_text_same(ctx,NULL,syntax.item_name,"_");
     SourceValue ordinal={0},index={0};
     if(indexed) {
         XrXirType cell;
@@ -46,7 +46,7 @@ static bool source_iterator_loop(SourceContext *ctx,AstNode *node,SourceValue it
                 .args={ordinal.id,next.id}},NULL)) return false;
     }
     SourceLoop loop={.parent=ctx->loop,.frontier=body->frontier,.lexical_scope=body->typed_scope,
-        .label=node->as.for_in_stmt.label};
+        .label=source_for_in_stmt_form(ctx, node).label};
     ctx->loop=&loop;
     bool ok=source_for_in_body(ctx,node,index,element);ctx->loop=loop.parent;
     if(!ok || (!ctx->returned && !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{head},0,{0}},NULL)) ||

@@ -6,7 +6,7 @@
  *
  * xxir_source_generator_closure.inc.c - Ordinary closure factories own latent producer creation
  */
-static bool source_generator_closure_factory(SourceContext *ctx,AstNode *node,uint32_t producer,
+static bool source_generator_closure_factory(SourceContext *ctx,SourceNode *node,uint32_t producer,
     bool no_suspend,uint32_t *target) {
     if(ctx->next_closure>=ctx->closure_limit)
         return source_fail(ctx,node,XR_XIR_BUDGET,"generator closure factory capacity exhausted");

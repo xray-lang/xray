@@ -8,11 +8,11 @@
 
 static XrXirStatus source_comptime_value_status(XrXirValueStatus);
 
-static SourceConstantObject source_constant_object(SourceContext *ctx, AstNode *node, XrXirType type) {
-    while (node && node->type == AST_GROUPING) node = node->as.grouping;
-    if (node && node->type == AST_LITERAL_NULL && xr_xir_type_is_nullable(&ctx->types, type))
+static SourceConstantObject source_constant_object(SourceContext *ctx, SourceNode *node, XrXirType type) {
+    while (node && source_form(ctx, node) == AST_GROUPING) node = source_grouping_form(ctx, node);
+    if (node && source_form(ctx, node) == AST_LITERAL_NULL && xr_xir_type_is_nullable(&ctx->types, type))
         return (SourceConstantObject){.is_null=true};
-    if (node && node->type == AST_COMPTIME_EXPR)
+    if (node && source_form(ctx, node) == AST_COMPTIME_EXPR)
         return (SourceConstantObject){.value=source_closed_operand(ctx, node)};
     SourceName *binding = node ? source_constant_binding(ctx, node) : NULL;
     if (binding && !binding->mutable && binding->type == type) return binding->constant_object;
@@ -24,7 +24,7 @@ typedef struct SourceTemplatePart {
     char scalar[XR_XIR_SCALAR_TEXT_BYTES];
 } SourceTemplatePart;
 
-static bool source_constant_object_text(SourceContext *ctx, AstNode *node, const XrXirValue *object, XrXirLiteral *out) {
+static bool source_constant_object_text(SourceContext *ctx, SourceNode *node, const XrXirValue *object, XrXirLiteral *out) {
     const XrXirTypeArena *arena = xr_xir_value_arena(object);
     XrXirDomain *domain = NULL;
     XrXirValueStatus status = xr_xir_compile_value_domain_borrow(ctx->compile.resources, object, arena, &domain);
@@ -46,7 +46,7 @@ static bool source_constant_object_text(SourceContext *ctx, AstNode *node, const
     return ok;
 }
 
-static bool source_template_part(SourceContext *ctx, AstNode *node, SourceValue input, SourceTemplatePart *part, bool *known) {
+static bool source_template_part(SourceContext *ctx, SourceNode *node, SourceValue input, SourceTemplatePart *part, bool *known) {
     XrXirConstantKey key;
     if (!source_collection_key(ctx, node, input, &key)) return false;
     *known = true;
@@ -89,7 +89,7 @@ static bool source_template_part(SourceContext *ctx, AstNode *node, SourceValue 
     return ctx->diagnostic.status == XR_XIR_OK;
 }
 
-static bool source_template_literal(SourceContext *ctx, AstNode *node, const SourceTemplatePart *parts, int count, SourceValue *value) {
+static bool source_template_literal(SourceContext *ctx, SourceNode *node, const SourceTemplatePart *parts, int count, SourceValue *value) {
     uint32_t length = 0;
     for (int i = 0; i < count; ++i) {
         if (!(i % 64) && !source_request_poll(ctx, node)) return false;

@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Checked collection operands receive an owning HIR use before emission. */
-static bool source_collection_construct(SourceContext *ctx,AstNode *node,const XrXirTypedCollectionInput *literal,
+static bool source_collection_construct(SourceContext *ctx,SourceNode *node,const XrXirTypedCollectionInput *literal,
     XrXirType type,const SourceValue *values,uint32_t count,uint32_t ordinal,SourceValue *out) {
     XrXirTypedCollectionValue *operands=count?source_alloc(ctx,count,sizeof(*operands)):NULL;
     if(count && !operands)return false;

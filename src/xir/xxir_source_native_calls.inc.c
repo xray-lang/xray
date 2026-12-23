@@ -21,10 +21,10 @@ static bool source_native_call_shape(SourceContext *ctx,SourceNativeCallShape *s
     if(count&&(!owned||!source_copy_bytes(ctx,NULL,owned,parameters,count*sizeof(*owned))))return false;
     *shape=(SourceNativeCallShape){receiver,owned,count};return true;
 }
-static bool source_array_call_signature(SourceContext *ctx,AstNode *node,
+static bool source_array_call_signature(SourceContext *ctx,SourceNode *node,
     const SourceNativeCallShape *shape,XrXirType result) {
     if (!ctx->call_observations) return true;
-    if(!node||node->type!=AST_CALL_EXPR)return true;
+    if(!node||source_form(ctx, node)!=AST_CALL_EXPR)return true;
     XrXirSourceRange range=source_query_token_range(ctx,node);
     uint32_t selected=UINT32_MAX,target=0;
     for(uint32_t i=ctx->calls.count;i;i--) {

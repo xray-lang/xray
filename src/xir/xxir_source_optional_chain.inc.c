@@ -10,39 +10,39 @@
  *   One evaluated receiver feeds ordinary typed field reads. Every absent
  *   receiver exits the entire suffix through one nullable result block.
  */
-static bool source_optional_receiver_check(SourceContext *ctx,AstNode *site,
+static bool source_optional_receiver_check(SourceContext *ctx,SourceNode *site,
     XrXirType receiver,bool *unwrap) {
-    const OptionalChainNode *link=&site->as.optional_chain;
-    if(link->chain_type!=0 || !link->name || link->index)
+    SourceOptionalChainForm link = source_optional_chain_form(ctx, site);
+    if(link.chain_type!=0 || !link.name || link.index)
         return source_fail(ctx,site,XR_XIR_BAD_TYPE,"optional index and call chains are not implemented");
     *unwrap=xr_xir_type_is_nullable(&ctx->types,receiver);
-    if(*unwrap && link->implicit_link)
+    if(*unwrap && link.implicit_link)
         return source_fail(ctx,site,XR_XIR_BAD_TYPE,"nullable field requires explicit optional access");
     return true;
 }
-static bool source_optional_chain(SourceContext *ctx,AstNode *node,SourceValue *value) {
-    uint32_t count=0;AstNode *root=node;
-    while(root && root->type==AST_OPTIONAL_CHAIN) {
+static bool source_optional_chain(SourceContext *ctx,SourceNode *node,SourceValue *value) {
+    uint32_t count=0;SourceNode *root=node;
+    while(root && source_form(ctx, root)==AST_OPTIONAL_CHAIN) {
         if(!(count%64) && !source_request_poll(ctx,root))return false;
         if(++count>=128)return source_fail(ctx,node,XR_XIR_BUDGET,"optional chain depth exhausted");
-        if(root->as.optional_chain.chain_type!=0 || !root->as.optional_chain.name || root->as.optional_chain.index)
+        if(source_optional_chain_form(ctx, root).chain_type!=0 || !source_optional_chain_form(ctx, root).name || source_optional_chain_form(ctx, root).index)
             return source_fail(ctx,root,XR_XIR_BAD_TYPE,"optional index and call chains are not implemented");
-        root=root->as.optional_chain.object;
+        root=source_optional_chain_form(ctx, root).object;
     }
     if(!root)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"optional chain has no receiver");
-    AstNode **links=source_alloc(ctx,count,sizeof(*links));
+    SourceNode **links=source_alloc(ctx,count,sizeof(*links));
     uint32_t *branches=source_alloc(ctx,count,sizeof(*branches));
     if(!links || !branches)return false;
-    AstNode *link=node;
+    SourceNode *link=node;
     for(uint32_t i=count;i;--i) {
         if(!(i%64) && !source_request_poll(ctx,link))return false;
-        links[i-1]=link;link=link->as.optional_chain.object;
+        links[i-1]=link;link=source_optional_chain_form(ctx, link).object;
     }
     SourceValue current;
     if(!expression(ctx,root,&current))return false;
     SourceFunction *body=&ctx->bodies[ctx->function];uint32_t branch_count=0;
     for(uint32_t i=0;i<count;++i) {
-        AstNode *site=links[i];bool unwrap=false;
+        SourceNode *site=links[i];bool unwrap=false;
         if(!(i%64) && !source_request_poll(ctx,site))return false;
         if(!source_optional_receiver_check(ctx,site,current.type,&unwrap))return false;
         if(unwrap) {
@@ -56,7 +56,7 @@ static bool source_optional_chain(SourceContext *ctx,AstNode *node,SourceValue *
             if(!source_unwrap_value(ctx,site,current,&current))return false;
         }
         uint32_t field=0;XrXirType type;
-        if(!source_struct_field(ctx,site,current.type,site->as.optional_chain.name,false,&field,&type) ||
+        if(!source_struct_field(ctx,site,current.type,source_optional_chain_form(ctx, site).name,false,&field,&type) ||
             !source_hir_nominal_get(ctx,site,current,field,0,&current))return false;
     }
     XrXirType result=current.type;

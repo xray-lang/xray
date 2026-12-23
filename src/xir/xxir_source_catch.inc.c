@@ -15,16 +15,15 @@
 #include "base/xunicode.h"
 #include "base/xutf8.h"
 
-static bool source_catch_binding_name(SourceContext *ctx, const XrCatchClause *clause) {
-    if (clause->pattern || clause->type || !clause->var_name) return true;
-    size_t length = source_text_size(ctx, clause->var_name);
+static bool source_catch_binding_name(SourceContext *ctx, const SourceCatchClause *clause) {
+    if (source_catch_clause_form(ctx, clause).pattern || source_catch_clause_form(ctx, clause).type || !source_catch_clause_form(ctx, clause).var_name) return true;
+    size_t length = source_text_size(ctx, source_catch_clause_form(ctx, clause).var_name);
     if (ctx->diagnostic.status != XR_XIR_OK) return false;
     uint32_t first = 0;
-    (void)xr_utf8_decode(clause->var_name, length, &first);
+    (void)xr_utf8_decode(source_catch_clause_form(ctx, clause).var_name, length, &first);
     if (!xr_unicode_is_upper(first)) return true;
-    AstNode site = {0};
-    site.line = clause->var_line; site.column = clause->var_column;
-    return source_fail(ctx, &site, XR_XIR_BAD_TYPE,
+    return source_fail_at(ctx, source_catch_clause_form(ctx, clause).var_line,
+        source_catch_clause_form(ctx, clause).var_column, XR_XIR_BAD_TYPE,
         "E0334: bare catch name must not start with an uppercase letter; use catch (e: TypeName) to filter by type");
 }
 
@@ -32,13 +31,13 @@ static bool source_catch_binding_name(SourceContext *ctx, const XrCatchClause *c
  * static type arguments, so a generic enum states them there; the remaining
  * alternatives are checked against that type exactly as match patterns are
  * checked against a scrutinee. */
-static bool source_catch_pattern_type(SourceContext *ctx, AstNode *pattern, XrXirType *type) {
-    AstNode *path = pattern->type == AST_PATTERN_ADT ? pattern->as.pattern_adt.variant :
-        pattern->type == AST_PATTERN_LITERAL ? pattern->as.pattern_literal.value : NULL;
-    if (!path || path->type != AST_MEMBER_ACCESS || !path->as.member_access.object)
+static bool source_catch_pattern_type(SourceContext *ctx, SourceNode *pattern, XrXirType *type) {
+    SourceNode *path = source_form(ctx, pattern) == AST_PATTERN_ADT ? source_pattern_adt_form(ctx, pattern).variant :
+        source_form(ctx, pattern) == AST_PATTERN_LITERAL ? source_pattern_literal_form(ctx, pattern).value : NULL;
+    if (!path || source_form(ctx, path) != AST_MEMBER_ACCESS || !source_member_access_form(ctx, path).object)
         return source_fail(ctx, pattern, XR_XIR_BAD_TYPE, "catch pattern must name an enum variant");
     SourceTypeArguments arguments = {0}; SourceName *owner = NULL, *binding = NULL;
-    if (!source_nominal_path(ctx, path->as.member_access.object, &arguments, &binding, &owner)) return false;
+    if (!source_nominal_path(ctx, source_member_access_form(ctx, path).object, &arguments, &binding, &owner)) return false;
     if (!owner || owner->kind != SOURCE_NOMINAL ||
         ctx->nominals.declarations[owner->index].kind != XR_XIR_NOMINAL_ENUM)
         return source_fail(ctx, pattern, XR_XIR_BAD_TYPE, "catch pattern must name a visible enum variant");
@@ -46,14 +45,14 @@ static bool source_catch_pattern_type(SourceContext *ctx, AstNode *pattern, XrXi
         return source_fail(ctx, pattern, XR_XIR_BAD_TYPE, "catch pattern must state the enum's type arguments");
     return source_nominal_apply(ctx, owner, arguments.refs, arguments.count, type);
 }
-static bool source_catch_pattern(SourceContext *ctx, AstNode *root, XrXirType *type, SourceMatchArm *arm) {
+static bool source_catch_pattern(SourceContext *ctx, SourceNode *root, XrXirType *type, SourceMatchArm *arm) {
     uint32_t count = 1;
-    AstNode **alternatives = &root;
-    if (root->type == AST_PATTERN_MULTI) {
-        if (root->as.pattern_multi.count <= 0 || !root->as.pattern_multi.patterns)
+    SourceNode **alternatives = &root;
+    if (source_form(ctx, root) == AST_PATTERN_MULTI) {
+        if (source_pattern_multi_form(ctx, root).count <= 0 || !source_pattern_multi_form(ctx, root).patterns)
             return source_fail(ctx, root, XR_XIR_BAD_STRUCTURE, "catch pattern requires alternatives");
-        count = (uint32_t)root->as.pattern_multi.count;
-        alternatives = root->as.pattern_multi.patterns;
+        count = (uint32_t)source_pattern_multi_form(ctx, root).count;
+        alternatives = source_pattern_multi_form(ctx, root).patterns;
     }
     if (!alternatives[0] || !source_catch_pattern_type(ctx, alternatives[0], type)) return false;
     XrXirTypedBodyScope previous = {0};
@@ -82,37 +81,37 @@ static bool source_catch_placeholders(SourceContext *ctx, const SourceMatchArm *
             !source_match_bind(ctx, symbol, (SourceValue){.id=UINT32_MAX, .type=symbol->type,.place={0}})) return false;
     return true;
 }
-static bool source_catch_body(SourceContext *ctx, XrCatchClause *clause, SourceMatchArm *arm,
+static bool source_catch_body(SourceContext *ctx, SourceCatchClause *clause, SourceMatchArm *arm,
     SourceValue error, bool test_pattern, SourceMatchFailure **failures, uint32_t *accepted) {
     SourceName *locals = ctx->locals, *scope = ctx->scope;
     XrXirTypedBodyScope typed_scope=ctx->bodies[ctx->function].typed_scope;
     if (arm && arm->typed_scope.owner) {
-        if (error.id != UINT32_MAX && test_pattern && source_pattern_flat_variant(arm)) {
+        if (error.id != UINT32_MAX && test_pattern && source_pattern_flat_variant(ctx, arm)) {
             if (!source_match_variant_test(ctx,arm->patterns->selection.variant,error,failures)) return false;
             test_pattern = false;
         }
         if (!source_hir_scope_activate(ctx,arm->typed_scope,typed_scope)) return false;
     }
-    else {XrXirTypedBodyScope previous={0};if(!source_hir_scope_enter(ctx,clause->body,&previous))return false;}
-    if (clause->var_name) {
+    else {XrXirTypedBodyScope previous={0};if(!source_hir_scope_enter(ctx,source_catch_clause_form(ctx, clause).body,&previous))return false;}
+    if (source_catch_clause_form(ctx, clause).var_name) {
         SourceName *binding = source_alloc(ctx,1,sizeof(*binding));
         if (!binding) return false;
-        *binding = (SourceName){.next=locals,.name=clause->var_name,.imported=NULL,.node=clause->body,.kind=SOURCE_LOCAL,
+        *binding = (SourceName){.next=locals,.name=source_catch_clause_form(ctx, clause).var_name,.imported=NULL,.node=source_catch_clause_form(ctx, clause).body,.kind=SOURCE_LOCAL,
             .index=error.id,.module=ctx->module,.type=error.type,.mutable=false,
             .construction=false,.declaration=0,.inferred=false,.checked_library=false};
         ctx->locals = binding;
-        XrXirSourceRange range = {ctx->module,clause->var_line,clause->var_column,
-            clause->var_line,clause->var_column+(uint32_t)source_text_size(ctx, clause->var_name)};
+        XrXirSourceRange range = {ctx->module,source_catch_clause_form(ctx, clause).var_line,source_catch_clause_form(ctx, clause).var_column,
+            source_catch_clause_form(ctx, clause).var_line,source_catch_clause_form(ctx, clause).var_column+(uint32_t)source_text_size(ctx, source_catch_clause_form(ctx, clause).var_name)};
         if (!source_query_declare(ctx,binding,XR_XIR_SOURCE_BINDING,ctx->bodies[ctx->function].declaration,range)) return false;
-        if(!source_hir_value_declared(ctx,clause->body,binding,error))return false;
+        if(!source_hir_value_declared(ctx,source_catch_clause_form(ctx, clause).body,binding,error))return false;
         source_query_binding_type(ctx,binding);
-    } else if (clause->pattern) {
+    } else if (source_catch_clause_form(ctx, clause).pattern) {
         bool bound = error.id == UINT32_MAX ? source_catch_placeholders(ctx,arm) :
             source_match_alternatives(ctx,arm,error,test_pattern,failures);
         if (!bound) return false;
     }
     if (accepted) *accepted=ctx->bodies[ctx->function].count;
-    bool ok = scoped_statement(ctx,clause->body);
+    bool ok = scoped_statement(ctx,source_catch_clause_form(ctx, clause).body);
     ctx->locals = locals; ctx->scope = scope;source_hir_scope_leave(ctx,typed_scope);return ok;
 }
 static bool source_catch_snapshot(SourceContext *ctx, XrXirInitializationRegion *region) {
@@ -122,7 +121,7 @@ static bool source_catch_snapshot(SourceContext *ctx, XrXirInitializationRegion 
     region->next=body->initialization_regions; body->initialization_regions=region;
     return true;
 }
-static bool source_dead_catch(SourceContext *ctx, XrCatchClause *clause, SourceMatchArm *arm,
+static bool source_dead_catch(SourceContext *ctx, SourceCatchClause *clause, SourceMatchArm *arm,
     XrXirType type, uint32_t checkpoint) {
     SourceFunction *body = &ctx->bodies[ctx->function], saved = *body;
     XrXirGeneric generic = ctx->generics[ctx->function];
@@ -172,20 +171,20 @@ static bool source_catch_join(SourceContext *ctx, uint32_t *joins, uint32_t *cou
     joins[(*count)++] = ctx->bodies[ctx->function].count;
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{0},0,{0}},NULL);
 }
-static bool source_catch_accept(SourceContext *ctx,XrCatchClause *clause,uint32_t instruction) {
+static bool source_catch_accept(SourceContext *ctx,SourceCatchClause *clause,uint32_t instruction) {
     SourceFunction *body=&ctx->bodies[ctx->function];
-    if (instruction>=body->count) return source_fail(ctx,clause->body,XR_XIR_BAD_STRUCTURE,"catch acceptance lacks an instruction");
+    if (instruction>=body->count) return source_fail(ctx,source_catch_clause_form(ctx, clause).body,XR_XIR_BAD_STRUCTURE,"catch acceptance lacks an instruction");
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     XrXirSourceDebugPoint *point=&body->recipes[instruction].debug;
     if (!point->statement) {
-        if (clause->body->node_id==UINT32_MAX) return source_fail(ctx,clause->body,XR_XIR_BUDGET,"catch source identity exhausted");
-        point->range=(XrXirSourceRange){ctx->module,clause->var_line,clause->var_column,0,0};
-        point->statement=clause->body->node_id+1;
+        if (source_origin(ctx, source_catch_clause_form(ctx, clause).body)==UINT32_MAX) return source_fail(ctx,source_catch_clause_form(ctx, clause).body,XR_XIR_BUDGET,"catch source identity exhausted");
+        point->range=(XrXirSourceRange){ctx->module,source_catch_clause_form(ctx, clause).var_line,source_catch_clause_form(ctx, clause).var_column,0,0};
+        point->statement=source_origin(ctx, source_catch_clause_form(ctx, clause).body)+1;
     }
     point->flags|=XR_XIR_SOURCE_DEBUG_HANDLER_ACCEPT;return true;
 }
 typedef struct SourceCatchDispatch {
-    TryCatchNode *attempt;
+    SourceTryCatchForm *attempt;
     const XrXirType *types, *bindings;
     SourceMatchArm *patterns;
     const bool *irrefutable;
@@ -194,14 +193,14 @@ typedef struct SourceCatchDispatch {
     SourceHandlerRecipe *route;
 } SourceCatchDispatch;
 static bool source_catch_dispatch(SourceContext *ctx,const SourceCatchDispatch *dispatch) {
-    TryCatchNode *attempt=dispatch->attempt;const XrXirType *types=dispatch->types;
+    SourceTryCatchForm *attempt=dispatch->attempt;const XrXirType *types=dispatch->types;
     SourceMatchArm *patterns=dispatch->patterns;SourceValue error=dispatch->error;
     uint32_t checkpoint=dispatch->checkpoint,*joins=dispatch->joins,*count=dispatch->count;
     SourceHandlerRecipe *route=dispatch->route;
     SourceFunction *body = &ctx->bodies[ctx->function];
     bool consumed = false, inferred = false;
     for (int i = 0; i < attempt->catch_count; ++i) {
-        XrCatchClause *clause = attempt->catch_clauses[i];
+        SourceCatchClause *clause = attempt->catch_clauses[i];
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (consumed) {
             if (!source_dead_catch(ctx,clause,&patterns[i],types[i],checkpoint)) return false;
@@ -255,17 +254,17 @@ static XrXirStatus source_catch_type_proof(SourceContext *ctx, XrXirType type) {
     XrXirStatus status = xr_xir_compile_type_markers_prove(&ctx->compile, &context, type, XR_XIR_CONSTRAINT_ERROR);
     return status == XR_XIR_OK ? xr_xir_compile_type_access(&ctx->compile, &view, ctx->function, type) : status;
 }
-static bool source_catch_error_coverage(SourceContext *ctx,TryCatchNode *attempt,
+static bool source_catch_error_coverage(SourceContext *ctx,SourceTryCatchForm *attempt,
     const XrXirType *types,const SourceMatchArm *patterns,int limit,bool *complete) {
     for (int i=0;i<limit;++i) {
-        XrCatchClause *clause=attempt->catch_clauses[i];
-        complete[i]=!clause->pattern;
-        if (!clause->pattern) continue;
+        SourceCatchClause *clause=attempt->catch_clauses[i];
+        complete[i]=!source_catch_clause_form(ctx, clause).pattern;
+        if (!source_catch_clause_form(ctx, clause).pattern) continue;
         uint32_t rows=0;
         for (int j=0;j<limit;++j) {
             if (types[j]!=types[i]) continue;
             if (patterns[j].count>UINT32_MAX-rows)
-                return source_fail(ctx,clause->body,XR_XIR_BUDGET,"catch pattern coverage exhausted");
+                return source_fail(ctx,source_catch_clause_form(ctx, clause).body,XR_XIR_BUDGET,"catch pattern coverage exhausted");
             rows+=patterns[j].count;
         }
         SourceMatchPattern **matrix=rows ? source_alloc(ctx,rows,sizeof(*matrix)) : NULL;
@@ -279,34 +278,32 @@ static bool source_catch_error_coverage(SourceContext *ctx,TryCatchNode *attempt
     }
     return true;
 }
-static bool source_try(SourceContext *ctx, AstNode *node) {
-    TryCatchNode *attempt = &node->as.try_catch;
-    if (attempt->catch_count < 1 || !attempt->catch_clauses)
+static bool source_try(SourceContext *ctx, SourceNode *node) {
+    SourceTryCatchForm attempt = source_try_catch_form(ctx, node);
+    if (attempt.catch_count < 1 || !attempt.catch_clauses)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"try requires error handlers");
-    XrXirType *types = source_alloc(ctx,attempt->catch_count,sizeof(*types));
-    SourceMatchArm *patterns = source_alloc(ctx,attempt->catch_count,sizeof(*patterns));
-    uint32_t *joins = source_alloc(ctx,(size_t)attempt->catch_count+1,sizeof(*joins)), count = 0;
+    XrXirType *types = source_alloc(ctx,attempt.catch_count,sizeof(*types));
+    SourceMatchArm *patterns = source_alloc(ctx,attempt.catch_count,sizeof(*patterns));
+    uint32_t *joins = source_alloc(ctx,(size_t)attempt.catch_count+1,sizeof(*joins)), count = 0;
     if (!types || !patterns || !joins) return false;
     int infer_clause=-1;
-    for (int i = 0; i < attempt->catch_count; ++i) {
-        XrCatchClause *clause = attempt->catch_clauses[i]; types[i] = XR_XIR_ERROR;
+    for (int i = 0; i < attempt.catch_count; ++i) {
+        SourceCatchClause *clause = attempt.catch_clauses[i]; types[i] = XR_XIR_ERROR;
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (!clause || !clause->body || (clause->pattern && clause->var_name))
+        if (!clause || !source_catch_clause_form(ctx, clause).body || (source_catch_clause_form(ctx, clause).pattern && source_catch_clause_form(ctx, clause).var_name))
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"malformed catch clause");
-        if (clause->forbidden_header) {
-            AstNode site = {0};
-            site.line = clause->var_line;
-            site.column = clause->var_column;
-            return source_fail(ctx,&site,XR_XIR_BAD_TYPE,"E0337: panic cannot be caught");
+        if (source_catch_clause_form(ctx, clause).forbidden_header) {
+            return source_fail_at(ctx,source_catch_clause_form(ctx, clause).var_line,
+                source_catch_clause_form(ctx, clause).var_column,XR_XIR_BAD_TYPE,"E0337: panic cannot be caught");
         }
         if (!source_catch_binding_name(ctx,clause)) return false;
         /* A pattern's own path names its enum; the parser's head annotation is
          * only an analyzer hint and is never read here. */
-        if (clause->pattern) {
-            if (!source_catch_pattern(ctx,clause->pattern,&types[i],&patterns[i])) return false;
-        } else if (clause->type && (!source_type(ctx,clause->type,&types[i]) || !xr_xir_type_is_enum(&ctx->types,types[i])))
+        if (source_catch_clause_form(ctx, clause).pattern) {
+            if (!source_catch_pattern(ctx,source_catch_clause_form(ctx, clause).pattern,&types[i],&patterns[i])) return false;
+        } else if (source_catch_clause_form(ctx, clause).type && (!source_type(ctx,source_catch_clause_form(ctx, clause).type,&types[i]) || !xr_xir_type_is_enum(&ctx->types,types[i])))
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"typed catch requires a concrete enum type");
-        if (types[i]==XR_XIR_ERROR && clause->var_name && infer_clause<0) infer_clause=i;
+        if (types[i]==XR_XIR_ERROR && source_catch_clause_form(ctx, clause).var_name && infer_clause<0) infer_clause=i;
         if (types[i] != XR_XIR_ERROR) {
             XrXirStatus status = source_catch_type_proof(ctx,types[i]);
             if (status != XR_XIR_OK) return source_fail(ctx,node,status,"catch target lacks its definition-time type proof");
@@ -320,24 +317,24 @@ static bool source_try(SourceContext *ctx, AstNode *node) {
     if (!handler.route) return false;
     handler.route->propagation=UINT32_MAX;
     body->error_context=&handler;
-    bool *complete=source_alloc(ctx,attempt->catch_count,sizeof(*complete));
+    bool *complete=source_alloc(ctx,attempt.catch_count,sizeof(*complete));
     if (!complete) return false;
-    if (!source_catch_error_coverage(ctx,attempt,types,patterns,attempt->catch_count,complete)) return false;
+    if (!source_catch_error_coverage(ctx,&attempt,types,patterns,attempt.catch_count,complete)) return false;
     SourceLocalHandler *local=source_alloc(ctx,1,sizeof(*local));
     if (!local) return false;
     *local=(SourceLocalHandler){.previous=body->local_handler,.types=types,.complete=complete,
-        .count=(uint32_t)attempt->catch_count,.infer_binding=infer_clause>=0,.incoming=XR_XIR_NEVER};
+        .count=(uint32_t)attempt.catch_count,.infer_binding=infer_clause>=0,.incoming=XR_XIR_NEVER};
     body->local_handler=local;
     SourceTryRegion *region=source_try_region_begin(ctx,node);
     if (!region)return false;
-    bool ok = scoped_statement(ctx,attempt->try_body);
+    bool ok = scoped_statement(ctx,attempt.try_body);
     body->active_try=region->parent;
     body->local_handler=local->previous;
     body->error_context = outer;
     if (!ok) return false;
     if (!handler.count) {
-        for (int i = 0; i < attempt->catch_count; ++i)
-            if (!source_dead_catch(ctx,attempt->catch_clauses[i],&patterns[i],types[i],checkpoint)) return false;
+        for (int i = 0; i < attempt.catch_count; ++i)
+            if (!source_dead_catch(ctx,attempt.catch_clauses[i],&patterns[i],types[i],checkpoint)) return false;
         return true;
     }
     if (!source_catch_join(ctx,joins,&count)) return false;
@@ -356,22 +353,22 @@ static bool source_try(SourceContext *ctx, AstNode *node) {
         if (!source_recipe_group(ctx,(XrXirInstruction){XR_XIR_PHI,XR_XIR_ERROR,{0},{0},0,{0}},inputs,handler.count*2,&error)) return false;
         SourceHandlerRecipe *route=handler.route;
         if (body->handler_count==UINT32_MAX) return source_fail(ctx,node,XR_XIR_BUDGET,"source handler identity exhausted");
-        route->selectors=source_alloc(ctx,attempt->catch_count,sizeof(*route->selectors));if (!route->selectors) return false;
+        route->selectors=source_alloc(ctx,attempt.catch_count,sizeof(*route->selectors));if (!route->selectors) return false;
         route->identity=++body->handler_count;route->error=error.id;
         route->next=body->handler_recipes;body->handler_recipes=route;
         const XrXirType *bindings=types;
         bool *irrefutable=NULL;
         if (infer_clause>=0 && local->incoming!=XR_XIR_NEVER && local->incoming!=XR_XIR_ERROR) {
-            bool *prefix=source_alloc(ctx,attempt->catch_count,sizeof(*prefix));
-            if (!prefix || !source_catch_error_coverage(ctx,attempt,types,patterns,infer_clause,prefix)) return false;
+            bool *prefix=source_alloc(ctx,attempt.catch_count,sizeof(*prefix));
+            if (!prefix || !source_catch_error_coverage(ctx,&attempt,types,patterns,infer_clause,prefix)) return false;
             SourceLocalHandler preceding={.types=types,.complete=prefix,.count=(uint32_t)infer_clause};
             XrXirType remaining;
             if (!source_local_escape(ctx,node,local->incoming,&preceding,false,&remaining)) return false;
             if (xr_xir_type_is_enum(&ctx->types,remaining) &&
                 source_catch_type_proof(ctx,remaining)==XR_XIR_OK) {
-                XrXirType *inferred=source_alloc(ctx,attempt->catch_count,sizeof(*inferred));
+                XrXirType *inferred=source_alloc(ctx,attempt.catch_count,sizeof(*inferred));
                 if (!inferred) return false;
-                for (int i=0;i<attempt->catch_count;++i) inferred[i]=types[i];
+                for (int i=0;i<attempt.catch_count;++i) inferred[i]=types[i];
                 inferred[infer_clause]=remaining;
                 bindings=inferred;
                 irrefutable=prefix;
@@ -379,13 +376,13 @@ static bool source_try(SourceContext *ctx, AstNode *node) {
                  * last pattern for that type needs no final payload test.
                  * Its type guard still forwards every other error. */
                 for (int i=0;i<infer_clause;++i) {
-                    if (!attempt->catch_clauses[i]->pattern) continue;
+                    if (!source_catch_clause_form(ctx, attempt.catch_clauses[i]).pattern) continue;
                     for (int j=i+1;j<infer_clause;++j)
                         if (types[j]==types[i]) { irrefutable[i]=false;break; }
                 }
             }
         }
-        SourceCatchDispatch dispatch={attempt,types,bindings,patterns,irrefutable,error,checkpoint,joins,&count,route};
+        SourceCatchDispatch dispatch={&attempt,types,bindings,patterns,irrefutable,error,checkpoint,joins,&count,route};
         if (!source_catch_dispatch(ctx,&dispatch)) return false;
     }
     ctx->returned = count == 0;

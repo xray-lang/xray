@@ -19,9 +19,9 @@ static bool source_fact_subject(const SourceContext *ctx,const SourceName *symbo
     return symbol && (symbol->kind==SOURCE_LOCAL || (symbol->kind==SOURCE_SLOT && !symbol->mutable &&
         symbol->module==ctx->bodies[ctx->function].module));
 }
-static bool source_null_syntax(SourceContext *ctx,const AstNode *node);
+static bool source_null_syntax(SourceContext *ctx,const SourceNode *node);
 static uint32_t source_fact_depth(SourceContext *ctx,const SourceName *binding);
-static bool source_unwrap_value(SourceContext *ctx, AstNode *node, SourceValue nullable, SourceValue *value);
+static bool source_unwrap_value(SourceContext *ctx, SourceNode *node, SourceValue nullable, SourceValue *value);
 /* prefix counts the Nullable layers known present. member, when not Unit, is the one
  * data-union member the value under those layers is known to hold. */
 typedef struct SourceFact { struct SourceFact *next; SourceName *binding; uint32_t prefix; uint64_t epoch; XrXirType member; } SourceFact;
@@ -33,7 +33,7 @@ static void source_read_forward(SourceExpressionPlan *target,const SourceExpress
     target->present_prefix=source->present_prefix;target->read_epoch=source->read_epoch;
 }
 
-static const SourceExpressionPlan *source_existing_plan(SourceContext *ctx,const AstNode *syntax) {
+static const SourceExpressionPlan *source_existing_plan(SourceContext *ctx,const SourceNode *syntax) {
     const SourceFunction *body=&ctx->bodies[ctx->function];
     for (const SourceExpressionStorage *storage=body->expressions;storage;storage=storage->next)
         for (uint32_t e=storage->count;e;--e) {
@@ -56,24 +56,24 @@ typedef struct SourceWriteScan {
     uint32_t depth;
     bool closure_only, inside_closure, found, may_write;
     bool local_storage; /* Conservative whole-region scan, including every dead branch. */
-    AstNode *hidden_body;
+    SourceNode *hidden_body;
 } SourceWriteScan;
 /* Pattern targets are not expression children in the AST walker. Unknown
  * assignment shapes conservatively prevent narrowing and direct storage. */
-static bool source_tuple_assignment_writes(SourceWriteScan *scan,AstNode *node,bool *writes) {
-    const XrDestructurePattern *pattern=node->as.destructure_assign.pattern;*writes=true;
-    if (!pattern || pattern->type!=PATTERN_TUPLE || pattern->as.array.element_count<0 ||
-        (pattern->as.array.element_count && !pattern->as.array.elements)) return true;
-    for (int i=0;i<pattern->as.array.element_count;++i) {
+static bool source_tuple_assignment_writes(SourceWriteScan *scan,SourceNode *node,bool *writes) {
+    const SourceDestructure *pattern=source_destructure_assign_form(scan->ctx, node).pattern;*writes=true;
+    if (!pattern || source_destructure_form(scan->ctx, pattern).type!=PATTERN_TUPLE || source_destructure_form(scan->ctx, pattern).as.array.element_count<0 ||
+        (source_destructure_form(scan->ctx, pattern).as.array.element_count && !source_destructure_form(scan->ctx, pattern).as.array.elements)) return true;
+    for (int i=0;i<source_destructure_form(scan->ctx, pattern).as.array.element_count;++i) {
         if (!source_request_poll(scan->ctx,node)) return false;
-        const XrDestructurePattern *field=pattern->as.array.elements[i];
-        if (!field || (field->type!=PATTERN_SKIP && field->type!=PATTERN_IDENTIFIER)) return true;
-        if (field->type==PATTERN_IDENTIFIER && (!field->as.identifier.name ||
-            source_text_same(scan->ctx,node,field->as.identifier.name,scan->name))) return true;
+        const SourceDestructure *field=source_destructure_form(scan->ctx, pattern).as.array.elements[i];
+        if (!field || (source_destructure_form(scan->ctx, field).type!=PATTERN_SKIP && source_destructure_form(scan->ctx, field).type!=PATTERN_IDENTIFIER)) return true;
+        if (source_destructure_form(scan->ctx, field).type==PATTERN_IDENTIFIER && (!source_destructure_form(scan->ctx, field).as.identifier.name ||
+            source_text_same(scan->ctx,node,source_destructure_form(scan->ctx, field).as.identifier.name,scan->name))) return true;
     }
     *writes=false;return true;
 }
-static bool source_write_scan(AstNode *node, void *pointer) {
+static bool source_write_scan(SourceNode *node, void *pointer) {
     SourceWriteScan *scan = pointer;
     if (!node || scan->found) return true;
     if (!((scan->ctx)->diagnostic.status == XR_XIR_OK)) return false;
@@ -81,18 +81,18 @@ static bool source_write_scan(AstNode *node, void *pointer) {
     if(node==scan->hidden_body)return true;
     if (scan->depth == 128) return source_fail(scan->ctx, node, XR_XIR_BUDGET, "write scan depth exhausted");
     bool counted = !scan->closure_only || scan->inside_closure;
-    if (!scan->local_storage && !scan->closure_only && node->type==AST_NULLISH_COALESCE) {
+    if (!scan->local_storage && !scan->closure_only && source_form(scan->ctx, node)==AST_NULLISH_COALESCE) {
         const SourceExpressionPlan *plan=source_existing_plan(scan->ctx,node);
         if (scan->ctx->diagnostic.status!=XR_XIR_OK) return false;
         if (source_default_is_dead(scan->ctx,plan)) {
-            ++scan->depth;bool ok=source_write_scan(node->as.binary.left,scan);--scan->depth;return ok;
+            ++scan->depth;bool ok=source_write_scan(source_binary_form(scan->ctx, node).left,scan);--scan->depth;return ok;
         }
     }
-    if (scan->local_storage && scan->inside_closure && node->type==AST_VARIABLE &&
-        source_text_same(scan->ctx,node,node->as.variable.name,scan->name)) {scan->found=true;return true;}
+    if (scan->local_storage && scan->inside_closure && source_form(scan->ctx, node)==AST_VARIABLE &&
+        source_text_same(scan->ctx,node,source_variable_form(scan->ctx, node).name,scan->name)) {scan->found=true;return true;}
     const char *written = NULL;
-    switch (node->type) {
-    case AST_ASSIGNMENT: written = node->as.assignment.name; break;
+    switch (source_form(scan->ctx, node)) {
+    case AST_ASSIGNMENT: written = source_assignment_form(scan->ctx, node).name; break;
     case AST_DESTRUCTURE_ASSIGN: {
         bool writes=false;
         if (counted) scan->may_write=true;
@@ -100,32 +100,32 @@ static bool source_write_scan(AstNode *node, void *pointer) {
         if (writes) {scan->found=true;return true;}
         break;
     }
-    case AST_COMPOUND_ASSIGNMENT: if (!node->as.compound_assignment.object) written = node->as.compound_assignment.name; break;
-    case AST_INC: written = node->as.inc.name; break;
-    case AST_DEC: written = node->as.dec.name; break;
+    case AST_COMPOUND_ASSIGNMENT: if (!source_compound_assignment_form(scan->ctx, node).object) written = source_compound_assignment_form(scan->ctx, node).name; break;
+    case AST_INC: written = source_inc_form(scan->ctx, node).name; break;
+    case AST_DEC: written = source_inc_form(scan->ctx, node).name; break;
     case AST_CALL_EXPR: {
-        CallExprNode *call = &node->as.call_expr;
-        for (int a = 0; counted && a < call->arg_count; ++a) {
-            if (!call->arg_accesses || call->arg_accesses[a]!=XR_CALL_ARG_REF) continue;
+        SourceCallExprForm call = source_call_expr_form(scan->ctx, node);
+        for (int a = 0; counted && a < call.arg_count; ++a) {
+            if (!call.arg_accesses || call.arg_accesses[a]!=XR_CALL_ARG_REF) continue;
             scan->may_write=true;
-            AstNode *root=source_ref_root_syntax(scan->ctx,call->arguments[a]);
+            SourceNode *root=source_ref_root_syntax(scan->ctx,call.arguments[a]);
             if (scan->ctx->diagnostic.status!=XR_XIR_OK) return false;
-            if (scan->local_storage && (!root || root->type!=AST_VARIABLE)) {scan->found=true;return true;}
-            if (root && root->type==AST_VARIABLE &&
-                source_text_same(scan->ctx,node,root->as.variable.name,scan->name)) {scan->found=true;return true;}
+            if (scan->local_storage && (!root || source_form(scan->ctx, root)!=AST_VARIABLE)) {scan->found=true;return true;}
+            if (root && source_form(scan->ctx, root)==AST_VARIABLE &&
+                source_text_same(scan->ctx,node,source_variable_form(scan->ctx, root).name,scan->name)) {scan->found=true;return true;}
         }
         break;
     }
     case AST_NEW_EXPR: {
-        const NewExprNode *call=&node->as.new_expr;
-        for (int a=0;counted && !call->is_type_namespace && a<call->arg_count;++a) {
-            if (!call->arg_accesses || call->arg_accesses[a]!=XR_CALL_ARG_REF) continue;
+        SourceNewExprForm call = source_new_expr_form(scan->ctx, node);
+        for (int a=0;counted && !call.is_type_namespace && a<call.arg_count;++a) {
+            if (!call.arg_accesses || call.arg_accesses[a]!=XR_CALL_ARG_REF) continue;
             scan->may_write=true;
-            AstNode *root=source_ref_root_syntax(scan->ctx,call->arguments[a]);
+            SourceNode *root=source_ref_root_syntax(scan->ctx,call.arguments[a]);
             if (scan->ctx->diagnostic.status!=XR_XIR_OK) return false;
-            if (scan->local_storage && (!root || root->type!=AST_VARIABLE)) {scan->found=true;return true;}
-            if (root && root->type==AST_VARIABLE &&
-                source_text_same(scan->ctx,node,root->as.variable.name,scan->name)) {scan->found=true;return true;}
+            if (scan->local_storage && (!root || source_form(scan->ctx, root)!=AST_VARIABLE)) {scan->found=true;return true;}
+            if (root && source_form(scan->ctx, root)==AST_VARIABLE &&
+                source_text_same(scan->ctx,node,source_variable_form(scan->ctx, root).name,scan->name)) {scan->found=true;return true;}
         }
         break;
     }
@@ -135,22 +135,22 @@ static bool source_write_scan(AstNode *node, void *pointer) {
         scan->may_write=true;
         if (source_text_same(scan->ctx,node,written,scan->name)) {scan->found=true;return true;}
     }
-    bool inside = scan->inside_closure;AstNode *hidden=scan->hidden_body;
-    if(scan->local_storage && (node->type==AST_FUNCTION_EXPR || node->type==AST_FUNCTION_DECL)) {
-        const FunctionDeclNode *function=node->type==AST_FUNCTION_EXPR?&node->as.function_expr:&node->as.function_decl;
-        if(function->param_count<0 || (function->param_count&&!function->params))
+    bool inside = scan->inside_closure;SourceNode *hidden=scan->hidden_body;
+    if(scan->local_storage && (source_form(scan->ctx, node)==AST_FUNCTION_EXPR || source_form(scan->ctx, node)==AST_FUNCTION_DECL)) {
+        SourceFunctionDeclForm function = source_function_decl_form(scan->ctx, node);
+        if(function.param_count<0 || (function.param_count&&!function.params))
             return source_fail(scan->ctx,node,XR_XIR_BAD_STRUCTURE,"write scan has no actual parameter bindings");
-        for(int p=0;p<function->param_count;++p) {
+        for(int p=0;p<function.param_count;++p) {
             if(!source_request_poll(scan->ctx,node))return false;
-            const XrParamNode *parameter=function->params[p];
-            if(parameter && !parameter->pattern && parameter->name &&
-                source_text_same(scan->ctx,node,parameter->name,scan->name))scan->hidden_body=function->body;
+            const SourceParameter *parameter=function.params[p];
+            if(parameter && !source_parameter_form(scan->ctx, parameter).pattern && source_parameter_form(scan->ctx, parameter).name &&
+                source_text_same(scan->ctx,node,source_parameter_form(scan->ctx, parameter).name,scan->name))scan->hidden_body=function.body;
         }
     }
-    if (node->type == AST_FUNCTION_EXPR || node->type == AST_FUNCTION_DECL || node->type == AST_DEFER_STMT ||
-        (scan->local_storage && node->type==AST_METHOD_DECL)) scan->inside_closure = true;
+    if (source_form(scan->ctx, node) == AST_FUNCTION_EXPR || source_form(scan->ctx, node) == AST_FUNCTION_DECL || source_form(scan->ctx, node) == AST_DEFER_STMT ||
+        (scan->local_storage && source_form(scan->ctx, node)==AST_METHOD_DECL)) scan->inside_closure = true;
     ++scan->depth;
-    bool ok = xr_ast_for_each_child(node, source_write_scan, scan);
+    bool ok = source_each_child(scan->ctx, node, source_write_scan, scan);
     --scan->depth; scan->inside_closure = inside;scan->hidden_body=hidden;
     return ok || source_fail(scan->ctx, node, XR_XIR_BAD_STRUCTURE, "unknown syntax in write scan");
 }
@@ -162,7 +162,7 @@ static bool source_write_scan(AstNode *node, void *pointer) {
 static bool source_local_borrowed_storage(SourceContext *ctx,const SourceName *symbol,bool *direct) {
     *direct=false;
     if (!symbol || symbol->kind!=SOURCE_LOCAL || !symbol->mutable || symbol->construction ||
-        !symbol->node || symbol->node->type!=AST_VAR_DECL) return true;
+        !symbol->node || source_form(ctx, symbol->node)!=AST_VAR_DECL) return true;
     const XrXirTypeNode *shape=xr_xir_type_node(&ctx->types,symbol->type);
     if (!shape || (shape->kind!=XR_XIR_TYPE_SLICE && shape->kind!=XR_XIR_TYPE_MUT_SLICE &&
         shape->kind!=XR_XIR_TYPE_TUPLE && shape->kind!=XR_XIR_TYPE_NULLABLE &&
@@ -171,15 +171,15 @@ static bool source_local_borrowed_storage(SourceContext *ctx,const SourceName *s
     XrXirStatus status=xr_xir_compile_view_type_flags(&ctx->compile,&ctx->types,symbol->type,&flags);
     if (status!=XR_XIR_OK) return source_fail(ctx,symbol->node,status,"local borrowed storage type flags failed");
     if (!flags && !xr_xir_type_is_pointer(&ctx->types,symbol->type)) return true;
-    const SourceFunction *body=&ctx->bodies[ctx->function];AstNode *region=NULL;
+    const SourceFunction *body=&ctx->bodies[ctx->function];SourceNode *region=NULL;
     if (ctx->function<(uint32_t)ctx->graph->spec_count && ctx->function==ctx->module) {
-        AstNode *ast=ctx->graph->specs[ctx->module].ast;
-        if (ast && ast->type==AST_PROGRAM) region=ast;
-    } else if (body->node) switch (body->node->type) {
-    case AST_FUNCTION_DECL: region=body->node->as.function_decl.body;break;
-    case AST_FUNCTION_EXPR: region=body->node->as.function_expr.body;break;
-    case AST_METHOD_DECL: region=body->node->as.method_decl.body;break;
-    case AST_DEFER_STMT: region=body->node->as.defer_stmt.body;break;
+        SourceNode *ast=source_module_root(ctx, ctx->module);
+        if (ast && source_form(ctx, ast)==AST_PROGRAM) region=ast;
+    } else if (body->node) switch (source_form(ctx, body->node)) {
+    case AST_FUNCTION_DECL: region=source_function_decl_form(ctx, body->node).body;break;
+    case AST_FUNCTION_EXPR: region=source_function_decl_form(ctx, body->node).body;break;
+    case AST_METHOD_DECL: region=source_method_decl_form(ctx, body->node).body;break;
+    case AST_DEFER_STMT: region=source_defer_stmt_form(ctx, body->node).body;break;
     default:break;
     }
     if (!region) return true; /* An incomplete or opaque region grants nothing. */
@@ -196,10 +196,10 @@ static bool source_narrowable(SourceContext *ctx, SourceName *symbol, bool *narr
     /* A module const has no writer to find. */
     if (symbol->kind == SOURCE_SLOT) { *narrowable = true; return true; }
     /* The function's own declaration is not a closure of itself, so scan its body block. */
-    AstNode *owner = ctx->bodies[ctx->function].node, *body = NULL;
-    if (owner && owner->type == AST_FUNCTION_DECL) body = owner->as.function_decl.body;
-    else if (owner && owner->type == AST_FUNCTION_EXPR) body = owner->as.function_expr.body;
-    else if (owner && owner->type == AST_METHOD_DECL) body = owner->as.method_decl.body;
+    SourceNode *owner = ctx->bodies[ctx->function].node, *body = NULL;
+    if (owner && source_form(ctx, owner) == AST_FUNCTION_DECL) body = source_function_decl_form(ctx, owner).body;
+    else if (owner && source_form(ctx, owner) == AST_FUNCTION_EXPR) body = source_function_decl_form(ctx, owner).body;
+    else if (owner && source_form(ctx, owner) == AST_METHOD_DECL) body = source_method_decl_form(ctx, owner).body;
     /* Only a complete, name-independent absence proof belongs to the body.
      * Even an unrelated ref argument needs fresh projection depth checks.
      * A positive hit short-circuits and cannot establish anything for another
@@ -299,7 +299,7 @@ static XrXirType source_symbol_type(SourceContext *ctx,const SourceName *symbol)
  * two-member union has a unique remaining member on the false edge. */
 static bool source_member_fact_collect(SourceContext *ctx,const SourceExpressionPlan *read,
     XrXirType target,SourceFactEvidence *matched,SourceFactEvidence *remaining) {
-    if (!read || !read->read_binding || read->syntax->type!=AST_VARIABLE) return true;
+    if (!read || !read->read_binding || source_form(ctx, read->syntax)!=AST_VARIABLE) return true;
     SourceName *binding=read->read_binding;bool narrowable;
     if (!source_narrowable(ctx,binding,&narrowable)) return false;
     if (!narrowable || read->read_epoch!=source_epoch(ctx,ctx->epochs,binding) || read->read_declared!=binding->type ||
@@ -330,7 +330,7 @@ static bool source_fact_collect(SourceContext *ctx,SourceFactEvidence *present,c
  * planning and completion, which may observe different writes. */
 static bool source_condition_facts(SourceContext *ctx,const SourceExpressionPlan *condition,
     SourceFactEvidence edges[2]) {
-    AstNodeType kind=condition->syntax->type;
+    AstNodeType kind=source_form(ctx, condition->syntax);
     const SourceExpressionPlan *read=condition->left;
     if (kind==AST_BINARY_EQ || kind==AST_BINARY_NE) {
         const SourceExpressionPlan *right=condition->right;
@@ -339,16 +339,16 @@ static bool source_condition_facts(SourceContext *ctx,const SourceExpressionPlan
         if (a==b) return true;
         if (a) read=right;
     } else if (kind!=AST_IS_EXPR) return true;
-    for (uint32_t depth=1;read && read->syntax->type==AST_GROUPING;++depth) {
+    for (uint32_t depth=1;read && source_form(ctx, read->syntax)==AST_GROUPING;++depth) {
         if (ctx->diagnostic.status!=XR_XIR_OK) return false;
         if (depth>=128) return source_fail(ctx,read->syntax,XR_XIR_BUDGET,"condition grouping depth exhausted");
         read=read->left;
     }
-    if (!read || read->syntax->type!=AST_VARIABLE) return true;
+    if (!read || source_form(ctx, read->syntax)!=AST_VARIABLE) return true;
     if (kind!=AST_IS_EXPR) return source_fact_collect(ctx,&edges[kind==AST_BINARY_NE],read);
     if (read->type_ready && read->ground_type==XR_XIR_JSON_VALUE) return true;
     XrXirType target=XR_XIR_UNIT;
-    if (!source_type(ctx,condition->syntax->as.is_expr.type,&target)) return false;
+    if (!source_type(ctx,source_is_expr_form(ctx, condition->syntax).type,&target)) return false;
     return source_member_fact_collect(ctx,read,target,&edges[1],&edges[0]);
 }
 static bool source_fact_apply(SourceContext *ctx,const SourceFactEvidence *edge) {
@@ -409,7 +409,7 @@ static bool source_facts_join(SourceContext *ctx,SourceFact *first,SourceEpoch *
     }
     ctx->facts=saved;ctx->epochs=joined_epochs;*joined=result;return true;
 }
-static bool source_facts_kill(SourceContext *ctx,AstNode *region) {
+static bool source_facts_kill(SourceContext *ctx,SourceNode *region) {
     for (SourceFact *fact=ctx->facts;fact;fact=fact->next) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (!fact->prefix && !fact->member) continue;
@@ -422,16 +422,16 @@ static bool source_facts_kill(SourceContext *ctx,AstNode *region) {
     return ctx->diagnostic.status==XR_XIR_OK;
 }
 /* Planning and completion use the same directional join rule. */
-static bool source_condition_combine(SourceContext *ctx,AstNode *node,SourceConditionFlow *left,
+static bool source_condition_combine(SourceContext *ctx,SourceNode *node,SourceConditionFlow *left,
     SourceConditionFlow *right,SourceConditionFlow **output) {
-    if (!left || (node->type!=AST_UNARY_NOT && !right))
+    if (!left || (source_form(ctx, node)!=AST_UNARY_NOT && !right))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"logical operand has no condition flow");
     SourceConditionFlow *flow=source_alloc(ctx,1,sizeof(*flow));if (!flow) return false;
-    if (node->type==AST_UNARY_NOT) {
+    if (source_form(ctx, node)==AST_UNARY_NOT) {
         flow->facts[0]=left->facts[1];flow->epochs[0]=left->epochs[1];
         flow->facts[1]=left->facts[0];flow->epochs[1]=left->epochs[0];
     } else {
-        unsigned direct=node->type==AST_BINARY_AND?1u:0u,joined=1u-direct;
+        unsigned direct=source_form(ctx, node)==AST_BINARY_AND?1u:0u,joined=1u-direct;
         flow->facts[direct]=right->facts[direct];flow->epochs[direct]=right->epochs[direct];
         if (!source_facts_join(ctx,left->facts[joined],left->epochs[joined],
                 right->facts[joined],right->epochs[joined],&flow->facts[joined])) return false;
@@ -446,7 +446,7 @@ static bool source_condition_combine(SourceContext *ctx,AstNode *node,SourceCond
 static bool source_planned_effects(SourceContext *ctx,const SourceExpressionPlan *plan,uint32_t depth) {
     if (!plan || !((ctx)->diagnostic.status == XR_XIR_OK)) return plan==NULL;
     if (depth>=128) return source_fail(ctx,plan->syntax,XR_XIR_BUDGET,"assignment planning depth exhausted");
-    switch (plan->syntax->type) {
+    switch (source_form(ctx, plan->syntax)) {
     /* These expression leaves cannot write any binding. A ref argument is
      * accounted for by its enclosing call, never by the variable read. */
     case AST_VARIABLE:case AST_THIS_EXPR:
@@ -470,7 +470,7 @@ static bool source_planned_effects(SourceContext *ctx,const SourceExpressionPlan
         return source_planned_effects(ctx,plan->left,depth+1);
     case AST_NULLISH_COALESCE:
         if (!source_planned_effects(ctx,plan->left,depth+1)) return false;
-        return source_default_is_dead(ctx,plan) || source_facts_kill(ctx,plan->syntax->as.binary.right);
+        return source_default_is_dead(ctx,plan) || source_facts_kill(ctx,source_binary_form(ctx, plan->syntax).right);
     case AST_BINARY_ADD:case AST_BINARY_SUB:case AST_BINARY_MUL:case AST_BINARY_DIV:case AST_BINARY_MOD:
     case AST_BINARY_EQ:case AST_BINARY_NE:case AST_BINARY_LT:case AST_BINARY_LE:case AST_BINARY_GT:case AST_BINARY_GE:
         return source_planned_effects(ctx,plan->left,depth+1) && source_planned_effects(ctx,plan->right,depth+1);
@@ -480,15 +480,15 @@ static bool source_planned_effects(SourceContext *ctx,const SourceExpressionPlan
 static bool source_condition_prepare(SourceContext *ctx,SourceExpressionPlan *plan) {
     if (plan->planning_flow || plan->condition_flow) return true;
     SourceFact *facts=ctx->facts;SourceEpoch *epochs=ctx->epochs;bool ok=true;
-    AstNode *node=plan->syntax;
-    if (node->type==AST_GROUPING) {
+    SourceNode *node=plan->syntax;
+    if (source_form(ctx, node)==AST_GROUPING) {
         ok=plan->left && source_condition_prepare(ctx,plan->left);
         if (ok) plan->planning_flow=plan->left->planning_flow;
-    } else if (node->type==AST_UNARY_NOT || node->type==AST_BINARY_AND || node->type==AST_BINARY_OR) {
+    } else if (source_form(ctx, node)==AST_UNARY_NOT || source_form(ctx, node)==AST_BINARY_AND || source_form(ctx, node)==AST_BINARY_OR) {
         ok=plan->left && source_condition_prepare(ctx,plan->left);
-        if (ok && node->type!=AST_UNARY_NOT) ok=plan->right && source_condition_prepare(ctx,plan->right);
+        if (ok && source_form(ctx, node)!=AST_UNARY_NOT) ok=plan->right && source_condition_prepare(ctx,plan->right);
         if (ok) ok=source_condition_combine(ctx,node,plan->left->planning_flow,
-            node->type==AST_UNARY_NOT?NULL:plan->right->planning_flow,&plan->planning_flow);
+            source_form(ctx, node)==AST_UNARY_NOT?NULL:plan->right->planning_flow,&plan->planning_flow);
     } else {
         ok=source_planned_effects(ctx,plan,0) && source_condition_capture(ctx,plan);
         if (ok) {plan->planning_flow=plan->condition_flow;plan->condition_flow=NULL;}
@@ -503,19 +503,19 @@ static bool source_facts_assign(SourceContext *ctx,SourceName *binding,uint32_t 
     return source_fact_push(ctx,binding,ctx->flow_alternatives?0:prefix);
 }
 typedef struct SourceBreakScan { SourceContext *ctx; uint32_t depth; bool found; } SourceBreakScan;
-static bool source_break_scan(AstNode *node, void *pointer) {
+static bool source_break_scan(SourceNode *node, void *pointer) {
     SourceBreakScan *scan = pointer;
     if (!node || scan->found) return true;
     if (!((scan->ctx)->diagnostic.status == XR_XIR_OK)) return false;
-    if (node->type == AST_BREAK_STMT) { scan->found = true; return true; }
+    if (source_form(scan->ctx, node) == AST_BREAK_STMT) { scan->found = true; return true; }
     if (scan->depth == 128) return source_fail(scan->ctx, node, XR_XIR_BUDGET, "break scan depth exhausted");
     ++scan->depth;
-    bool ok = xr_ast_for_each_child(node, source_break_scan, scan);
+    bool ok = source_each_child(scan->ctx, node, source_break_scan, scan);
     --scan->depth;
     return ok || source_fail(scan->ctx, node, XR_XIR_BAD_STRUCTURE, "unknown syntax in break scan");
 }
 /* A loop that can break leaves with the facts of the break point, so its exit condition proves nothing. */
-static bool source_has_break(SourceContext *ctx, AstNode *region, bool *found) {
+static bool source_has_break(SourceContext *ctx, SourceNode *region, bool *found) {
     SourceBreakScan scan = {ctx, 0, false};
     *found = false;
     if (region && !source_break_scan(region, &scan)) return false;

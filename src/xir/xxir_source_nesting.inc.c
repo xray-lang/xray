@@ -24,16 +24,16 @@ static bool source_nesting(SourceContext *ctx, SourceNestingKind kind, uint32_t 
     return true;
 }
 
-static bool source_full_expression(SourceContext *ctx, AstNode *node, SourceFullExpression enclosing, bool begin) {
+static bool source_full_expression(SourceContext *ctx, SourceNode *node, SourceFullExpression enclosing, bool begin) {
     if (!node) return true;
-    if (node->node_id == UINT32_MAX)
+    if (source_origin(ctx, node) == UINT32_MAX)
         return source_fail(ctx, node, XR_XIR_BUDGET, "full expression identity exhausted");
     SourceFunction *body = &ctx->bodies[ctx->function];
     if (begin) {
-        body->expression = (SourceFullExpression){node->node_id + 1, enclosing.statement};
-        return source_nesting(ctx, SOURCE_NESTING_EXPRESSION, node->node_id + 1, enclosing.statement);
+        body->expression = (SourceFullExpression){source_origin(ctx, node) + 1, enclosing.statement};
+        return source_nesting(ctx, SOURCE_NESTING_EXPRESSION, source_origin(ctx, node) + 1, enclosing.statement);
     }
-    if (body->expression.statement != node->node_id + 1 || body->expression.parent_statement != enclosing.statement)
+    if (body->expression.statement != source_origin(ctx, node) + 1 || body->expression.parent_statement != enclosing.statement)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "full expression lost the one around it");
     body->expression = enclosing;
     return true;

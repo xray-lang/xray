@@ -48,22 +48,22 @@ static bool source_endpoint_type(SourceContext *ctx, XrXirType element, bool sen
         (XrXirTypeNode) {.kind = sender ? XR_XIR_TYPE_SENDER : XR_XIR_TYPE_RECEIVER, .element = element}, type);
 }
 
-static bool source_native_channel_type(SourceContext *ctx, XrTypeRef *ref, XrXirType *type) {
-    const XrNativeTypeDeclaration *native = source_native_find(ctx, ref->name);
+static bool source_native_channel_type(SourceContext *ctx, SourceTypeRef *ref, XrXirType *type) {
+    const XrNativeTypeDeclaration *native = source_native_find(ctx, source_type_ref_form(ctx, ref).name);
     if (native && native->id == XR_NATIVE_DECLARATION_CHANNEL)
         return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint");
     if (!native || (native->id != XR_NATIVE_DECLARATION_SENDER && native->id != XR_NATIVE_DECLARATION_RECEIVER) ||
-        ref->nchildren != 1 || !ref->children || source_native_type_shadowed(ctx, ref->name))
+        source_type_ref_form(ctx, ref).nchildren != 1 || !source_type_ref_form(ctx, ref).children || source_native_type_shadowed(ctx, source_type_ref_form(ctx, ref).name))
         return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "channel endpoint requires one element type");
     bool sender = native->id == XR_NATIVE_DECLARATION_SENDER;
     SourceChannelDeclaration *owner = sender ? &ctx->sender : &ctx->receiver;
     if (ctx->depth >= 128) return source_fail(ctx, NULL, XR_XIR_BUDGET, "source type depth exhausted");
     ++ctx->depth; XrXirType element;
     bool ok = true;
-    if (ref->children[0] && ref->children[0]->kind == XR_TREF_NULL) element = XR_XIR_UNIT;
-    else ok = source_type(ctx, ref->children[0], &element);
+    if (source_type_ref_form(ctx, ref).children[0] && source_type_ref_form(ctx, source_type_ref_form(ctx, ref).children[0]).kind == XR_TREF_NULL) element = XR_XIR_UNIT;
+    else ok = source_type(ctx, source_type_ref_form(ctx, ref).children[0], &element);
     --ctx->depth;
     if (!ok || !source_endpoint_type(ctx, element, sender, type)) return false;
-    XrXirSourceRange range = {ctx->module, ref->line, ref->column, ref->line, ref->column};
+    XrXirSourceRange range = {ctx->module, source_type_ref_form(ctx, ref).line, source_type_ref_form(ctx, ref).column, source_type_ref_form(ctx, ref).line, source_type_ref_form(ctx, ref).column};
     return source_query_target_reference(ctx, range, owner->declaration, XR_XIR_SOURCE_TYPE_USE);
 }

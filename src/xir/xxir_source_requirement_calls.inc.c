@@ -11,7 +11,7 @@
  *   evaluates each argument once before complete tuple proof and publication.
  */
 #include "xxir_type_inference.h"
-static bool source_reify_type(SourceContext *ctx, AstNode *site,
+static bool source_reify_type(SourceContext *ctx, SourceNode *site,
     const XrXirTypes *pool, XrXirType input, XrXirType *output) {
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     const XrXirTypeNode *found = xr_xir_type_node(pool,input);
@@ -41,7 +41,7 @@ static bool source_reify_type(SourceContext *ctx, AstNode *site,
     --ctx->depth;
     return ok && source_intern_type(ctx,node,output);
 }
-static bool source_reify_application(SourceContext *ctx, AstNode *site,
+static bool source_reify_application(SourceContext *ctx, SourceNode *site,
     const XrXirTypes *pool, const XrXirInterfaceApplication *input, XrXirInterfaceApplication *output) {
     XrXirType *arguments = input->argument_count ? source_alloc(ctx,input->argument_count,sizeof(*arguments)) : NULL;
     if (input->argument_count && !arguments) return false;
@@ -50,7 +50,7 @@ static bool source_reify_application(SourceContext *ctx, AstNode *site,
     *output = (XrXirInterfaceApplication){input->declaration,arguments,input->argument_count};
     return true;
 }
-static bool source_requirement_prove(SourceContext *ctx, AstNode *node,
+static bool source_requirement_prove(SourceContext *ctx, SourceNode *node,
     uint32_t member, XrXirInterfaceApplication application, SourceSubstitution substitution,
     XrXirType *signature) {
     const XrXirInterfaceMethod *method = &ctx->interfaces.declarations[application.declaration].methods[member];
@@ -79,7 +79,7 @@ typedef struct SourceRequirementSelection {
     XrXirInterfaceApplication application;
     uint32_t member;
 } SourceRequirementSelection;
-static bool source_requirement_select(SourceContext *ctx, AstNode *node,
+static bool source_requirement_select(SourceContext *ctx, SourceNode *node,
     SourceValue receiver, const char *name, SourceRequirementSelection *output) {
     uint32_t parameter = (uint32_t)receiver.type - XR_XIR_TYPE_PARAMETER_BASE;
     const XrXirGeneric *generic = &ctx->generics[ctx->function];
@@ -114,13 +114,13 @@ done:
     xr_xir_compile_interface_closure_free(closure);
     return ok;
 }
-static bool source_requirement_call(SourceContext *ctx, AstNode *node,
+static bool source_requirement_call(SourceContext *ctx, SourceNode *node,
     SourceValue receiver, SourceExpectedType result_context, SourceValue *value) {
-    CallExprNode *call = &node->as.call_expr;
-    if (call->arg_count < 0 || (call->arg_count && !call->arguments))
+    SourceCallExprForm call = source_call_expr_form(ctx, node);
+    if (call.arg_count < 0 || (call.arg_count && !call.arguments))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"interface method arguments are malformed");
     SourceRequirementSelection selected = {0};
-    if (!source_requirement_select(ctx,node,receiver,call->callee->as.member_access.name,&selected)) return false;
+    if (!source_requirement_select(ctx,node,receiver,source_member_access_form(ctx, call.callee).name,&selected)) return false;
     XrXirInterfaceApplication application = selected.application;
     bool ok = false;
     XrXirType signature;
@@ -129,8 +129,8 @@ static bool source_requirement_call(SourceContext *ctx, AstNode *node,
     XrXirTypeNode formal = *xr_xir_callable_signature(&ctx->types,method->signature);
     uint32_t own = method->own_parameter_count, parent = application.argument_count;
     const XrXirConstraint *own_constraints=method->constraints;
-    if (parent > 65536 || own > 65536-parent || call->type_arg_count < 0 ||
-        (call->type_arg_count && ((uint32_t)call->type_arg_count != own || !call->type_args))) {
+    if (parent > 65536 || own > 65536-parent || call.type_arg_count < 0 ||
+        (call.type_arg_count && ((uint32_t)call.type_arg_count != own || !call.type_args))) {
         source_fail(ctx,node,XR_XIR_BAD_TYPE,"interface method requires its exact explicit type arguments or an omitted list"); goto done;
     }
     uint32_t count = parent+own;
@@ -164,7 +164,7 @@ static bool source_requirement_call(SourceContext *ctx, AstNode *node,
     XrXirInstruction op = {XR_XIR_CALL_REQUIREMENT,callable.result,{0},
         {application.declaration,selected.member},0,{0}};
     ok = source_type_arguments(ctx,node,substitution.types,substitution.count,&op) &&
-        source_query_target_token_reference(ctx,call->callee,
+        source_query_target_token_reference(ctx,call.callee,
             ctx->interface_member_declarations[application.declaration][selected.member],XR_XIR_SOURCE_CALL) &&
         source_hir_call_group(ctx,plan.signature,op,arguments,value);
 done:

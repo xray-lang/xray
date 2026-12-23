@@ -79,7 +79,7 @@ static bool source_instance_literal(SourceContext *ctx,uint32_t index) {
     const XrXirOrigin *origin=&view->checked->module.provenance->origins[view->instance_function];
     if (origin->argument_count!=ctx->generics[definition].parameter_count)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"instance Source binder changed");
-    AstNode *node=ctx->bodies[definition].node;
+    SourceNode *node=ctx->bodies[definition].node;
     XrXirType *arguments=source_receive_alloc(ctx,origin->argument_count,sizeof(*arguments));
     if (origin->argument_count && !arguments) return false;
     const XrXirTypes *from=view->checked->module.types;

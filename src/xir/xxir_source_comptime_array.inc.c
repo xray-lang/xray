@@ -11,7 +11,7 @@
  *   Element observation and receiving use the original compiler ledger.
  */
 #include "xxir_compile_domain.h"
-static bool source_comptime_observation(SourceContext *ctx,AstNode *node,const XrXirValue *value,
+static bool source_comptime_observation(SourceContext *ctx,SourceNode *node,const XrXirValue *value,
     XrXirValueAdmission *output) {
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     const XrXirTypeArena *arena=xr_xir_value_arena(value);XrXirDomain *domain=NULL;
@@ -20,7 +20,7 @@ static bool source_comptime_observation(SourceContext *ctx,AstNode *node,const X
     *output=(XrXirValueAdmission){.arena=arena,.domain=domain,.scratch_bytes=XR_XIR_CTFE_MAX_FRAME_BYTES};
     return true;
 }
-static bool source_comptime_array_measure(SourceContext *ctx,AstNode *node,const XrXirValue *value,
+static bool source_comptime_array_measure(SourceContext *ctx,SourceNode *node,const XrXirValue *value,
     XrXirType target,int64_t *length,int64_t *capacity) {
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     XrXirValueAdmission admission={0};if (!source_comptime_observation(ctx,node,value,&admission)) return false;
@@ -43,7 +43,7 @@ static bool source_comptime_array_begin(SourceContext *ctx,SourceComptimeTupleFr
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_PLACE,frame->target,{frame->store.id},{0},0,{0}},&frame->place)) return false;
     return true;
 }
-static bool source_comptime_array_get(SourceContext *ctx,AstNode *node,SourceComptimeTupleFrame *frame,
+static bool source_comptime_array_get(SourceContext *ctx,SourceNode *node,SourceComptimeTupleFrame *frame,
     uint32_t index,XrXirValue *output) {
     int64_t length=0,capacity=0;
     if (!source_comptime_array_measure(ctx,node,&frame->value,frame->target,&length,&capacity)) return false;

@@ -25,7 +25,7 @@ typedef struct SourceCallProjection {
     bool rest;
 } SourceCallProjection;
 typedef struct SourceCallEntry {
-    AstNode *syntax;
+    SourceNode *syntax;
     XrCallArgAccess access;
     SourceCallArgumentPlan plan;
     bool reference;
@@ -36,42 +36,42 @@ typedef struct SourceCallExpansion {
     uint32_t spread_count,next_spread;
     uint32_t entry_capacity;
 } SourceCallExpansion;
-static bool source_ground_type(SourceContext *ctx,AstNode *node,uint32_t depth,SourceExpectedType *output);
-static AstNode *source_call_argument_syntax(const SourceCallSyntax *call,uint32_t index) {
+static bool source_ground_type(SourceContext *ctx,SourceNode *node,uint32_t depth,SourceExpectedType *output);
+static SourceNode *source_call_argument_syntax(const SourceCallSyntax *call,uint32_t index) {
     return call->expanded ? call->expanded->entries[index].syntax : call->arguments[index];
 }
 static XrCallArgAccess source_call_argument_access(const SourceCallSyntax *call,uint32_t index) {
     return call->expanded ? call->expanded->entries[index].access :
         call->arg_accesses ? call->arg_accesses[index] : XR_CALL_ARG_PLAIN;
 }
-static SourceName *source_call_spread_function(SourceContext *ctx,AstNode *callee) {
+static SourceName *source_call_spread_function(SourceContext *ctx,SourceNode *callee) {
     SourceName *binding=NULL;
-    if (callee && callee->type==AST_VARIABLE) binding=visible_name(ctx,callee->as.variable.name);
-    else if (callee && callee->type==AST_MEMBER_ACCESS && callee->as.member_access.object &&
-        callee->as.member_access.object->type==AST_VARIABLE) {
-        SourceName *space=visible_name(ctx,callee->as.member_access.object->as.variable.name);
-        if (space && space->kind==SOURCE_MODULE) binding=imported_declaration(ctx,space,callee->as.member_access.name);
+    if (callee && source_form(ctx, callee)==AST_VARIABLE) binding=visible_name(ctx,source_variable_form(ctx, callee).name);
+    else if (callee && source_form(ctx, callee)==AST_MEMBER_ACCESS && source_member_access_form(ctx, callee).object &&
+        source_form(ctx, source_member_access_form(ctx, callee).object)==AST_VARIABLE) {
+        SourceName *space=visible_name(ctx,source_variable_form(ctx, source_member_access_form(ctx, callee).object).name);
+        if (space && space->kind==SOURCE_MODULE) binding=imported_declaration(ctx,space,source_member_access_form(ctx, callee).name);
     }
     if (binding && binding->kind==SOURCE_IMPORT) binding=imported_declaration(ctx,binding,binding->imported);
     return binding && binding->kind==SOURCE_FUNCTION ? binding : NULL;
 }
 /* Shape facts reserve operands only. Completion checks the real tuple type
  * and every declaration, conversion and access through the ordinary plan. */
-static bool source_call_spread_shape_kind(SourceContext *ctx,AstNode *node,uint32_t depth,uint32_t *arity,bool *array) {
+static bool source_call_spread_shape_kind(SourceContext *ctx,SourceNode *node,uint32_t depth,uint32_t *arity,bool *array) {
     if(array)*array=false;
     if (!node || !((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (depth>=128) return source_fail(ctx,node,XR_XIR_BUDGET,"call spread shape depth exhausted");
-    if (array && node->type==AST_ARRAY_LITERAL) {*array=true;*arity=1;return true;}
-    if (node->type==AST_GROUPING) return source_call_spread_shape_kind(ctx,node->as.grouping,depth+1,arity,array);
-    if (node->type==AST_TUPLE_LITERAL) {
-        const TupleLiteralNode *tuple=&node->as.tuple_literal;
-        if (tuple->count<0 || (tuple->count && !tuple->elements))
+    if (array && source_form(ctx, node)==AST_ARRAY_LITERAL) {*array=true;*arity=1;return true;}
+    if (source_form(ctx, node)==AST_GROUPING) return source_call_spread_shape_kind(ctx,source_grouping_form(ctx, node),depth+1,arity,array);
+    if (source_form(ctx, node)==AST_TUPLE_LITERAL) {
+        SourceTupleLiteralForm tuple = source_tuple_literal_form(ctx, node);
+        if (tuple.count<0 || (tuple.count && !tuple.elements))
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"call spread Tuple entries are missing");
         *arity=0;
-        for (int f=0;f<tuple->count;++f) {
-            AstNode *field=tuple->elements[f];uint32_t count=1;
+        for (int f=0;f<tuple.count;++f) {
+            SourceNode *field=tuple.elements[f];uint32_t count=1;
             if (!field) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"call spread Tuple entry is missing");
-            if (field->type==AST_SPREAD_EXPR && !source_call_spread_shape_kind(ctx,field->as.spread_expr.expr,depth+1,&count,NULL)) return false;
+            if (source_form(ctx, field)==AST_SPREAD_EXPR && !source_call_spread_shape_kind(ctx,source_spread_expr_form(ctx, field).expr,depth+1,&count,NULL)) return false;
             if (!((ctx)->diagnostic.status == XR_XIR_OK) || count>65536-*arity)
                 return source_fail(ctx,node,XR_XIR_BUDGET,"call expanded arity exhausted");
             *arity+=count;
@@ -80,8 +80,8 @@ static bool source_call_spread_shape_kind(SourceContext *ctx,AstNode *node,uint3
     }
     SourceExpectedType ground;
     if (!source_ground_type(ctx,node,depth,&ground)) return false;
-    if (ground.present && node->type==AST_VARIABLE) {
-        SourceName *binding=visible_name(ctx,node->as.variable.name);
+    if (ground.present && source_form(ctx, node)==AST_VARIABLE) {
+        SourceName *binding=visible_name(ctx,source_variable_form(ctx, node).name);
         uint32_t claims=source_fact_depth(ctx,binding);
         if (ctx->diagnostic.status!=XR_XIR_OK) return false;
         for (uint32_t c=0;c<claims && xr_xir_type_is_nullable(&ctx->types,ground.type);++c) {
@@ -89,27 +89,27 @@ static bool source_call_spread_shape_kind(SourceContext *ctx,AstNode *node,uint3
             ground.type=xr_xir_nullable_element(&ctx->types,ground.type);
         }
     }
-    if (!ground.present && node->type==AST_CALL_EXPR) {
-        const CallExprNode *call=&node->as.call_expr;
-        SourceName *binding=source_call_spread_function(ctx,call->callee);
+    if (!ground.present && source_form(ctx, node)==AST_CALL_EXPR) {
+        SourceCallExprForm call = source_call_expr_form(ctx, node);
+        SourceName *binding=source_call_spread_function(ctx,call.callee);
         if (ctx->diagnostic.status!=XR_XIR_OK) return false;
         if (binding) {
             XrXirType result=ctx->functions[binding->index].result;
             uint32_t parameters=ctx->generics[binding->index].parameter_count;
-            if (call->type_arg_count && (uint32_t)call->type_arg_count==parameters && call->type_args) {
+            if (call.type_arg_count && (uint32_t)call.type_arg_count==parameters && call.type_args) {
                 XrXirType *types=source_alloc(ctx,parameters,sizeof(*types));
                 if (!types) return false;
                 for (uint32_t p=0;p<parameters;++p)
-                    if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_type(ctx,call->type_args[p],&types[p])) return false;
+                    if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_type(ctx,call.type_args[p],&types[p])) return false;
                 if (!source_substitute(ctx,&(SourceSubstitution){types,parameters},result,0,&result)) return false;
             } else if ((uint32_t)result>=XR_XIR_TYPE_PARAMETER_BASE &&
                 (uint32_t)result-XR_XIR_TYPE_PARAMETER_BASE<parameters) {
                 const XrXirFunction *function=&ctx->functions[binding->index];
-                uint32_t count=call->arg_count>0 ? (uint32_t)call->arg_count : 0;
+                uint32_t count=call.arg_count>0 ? (uint32_t)call.arg_count : 0;
                 for (uint32_t a=0;a<count && a<function->parameter_count;++a) {
                     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-                    if (function->parameters[a]==result && call->arguments[a]->type!=AST_SPREAD_EXPR)
-                        return source_call_spread_shape_kind(ctx,call->arguments[a],depth+1,arity,array);
+                    if (function->parameters[a]==result && source_form(ctx, call.arguments[a])!=AST_SPREAD_EXPR)
+                        return source_call_spread_shape_kind(ctx,call.arguments[a],depth+1,arity,array);
                 }
             }
             ground=(SourceExpectedType){true,result,false,false};
@@ -121,34 +121,34 @@ static bool source_call_spread_shape_kind(SourceContext *ctx,AstNode *node,uint3
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"call spread requires a statically known Tuple");
     *arity=tuple.count;return true;
 }
-static bool source_call_spread_shape(SourceContext *ctx,AstNode *node,uint32_t depth,uint32_t *arity) {
+static bool source_call_spread_shape(SourceContext *ctx,SourceNode *node,uint32_t depth,uint32_t *arity) {
     return source_call_spread_shape_kind(ctx,node,depth,arity,NULL);
 }
-static bool source_call_spread_field_hints(SourceContext *ctx,AstNode *node,uint32_t count,
+static bool source_call_spread_field_hints(SourceContext *ctx,SourceNode *node,uint32_t count,
     uint32_t depth,XrXirType *types,bool *known) {
     if (!node || !((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (depth>=128) return source_fail(ctx,node,XR_XIR_BUDGET,"call spread field depth exhausted");
-    if (node->type==AST_GROUPING)
-        return source_call_spread_field_hints(ctx,node->as.grouping,count,depth+1,types,known);
-    if (node->type==AST_TUPLE_LITERAL) {
-        const TupleLiteralNode *tuple=&node->as.tuple_literal;uint32_t at=0;
-        for (int i=0;i<tuple->count;++i) {
-            AstNode *child=tuple->elements[i];uint32_t width=1;
+    if (source_form(ctx, node)==AST_GROUPING)
+        return source_call_spread_field_hints(ctx,source_grouping_form(ctx, node),count,depth+1,types,known);
+    if (source_form(ctx, node)==AST_TUPLE_LITERAL) {
+        SourceTupleLiteralForm tuple = source_tuple_literal_form(ctx, node);uint32_t at=0;
+        for (int i=0;i<tuple.count;++i) {
+            SourceNode *child=tuple.elements[i];uint32_t width=1;
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            if (child->type==AST_SPREAD_EXPR) {
-                if (!source_call_spread_shape(ctx,child->as.spread_expr.expr,depth+1,&width)) return false;
+            if (source_form(ctx, child)==AST_SPREAD_EXPR) {
+                if (!source_call_spread_shape(ctx,source_spread_expr_form(ctx, child).expr,depth+1,&width)) return false;
                 if (width>count-at) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"call spread field exceeds its static shape");
-                if (width && !source_call_spread_field_hints(ctx,child->as.spread_expr.expr,width,depth+1,types+at,known+at)) return false;
+                if (width && !source_call_spread_field_hints(ctx,source_spread_expr_form(ctx, child).expr,width,depth+1,types+at,known+at)) return false;
             } else {
                 if (at>=count) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"call spread field exceeds its static shape");
                 SourceExpectedType hint={0};
-                if (child->type==AST_LITERAL_STRING || child->type==AST_LITERAL_RUNE ||
-                    child->type==AST_LITERAL_TRUE || child->type==AST_LITERAL_FALSE)
-                    hint=(SourceExpectedType){true,child->type==AST_LITERAL_STRING ? XR_XIR_STRING :
-                        child->type==AST_LITERAL_RUNE ? XR_XIR_RUNE : XR_XIR_BOOL,false,false};
+                if (source_form(ctx, child)==AST_LITERAL_STRING || source_form(ctx, child)==AST_LITERAL_RUNE ||
+                    source_form(ctx, child)==AST_LITERAL_TRUE || source_form(ctx, child)==AST_LITERAL_FALSE)
+                    hint=(SourceExpectedType){true,source_form(ctx, child)==AST_LITERAL_STRING ? XR_XIR_STRING :
+                        source_form(ctx, child)==AST_LITERAL_RUNE ? XR_XIR_RUNE : XR_XIR_BOOL,false,false};
                 else if (!source_ground_type(ctx,child,depth+1,&hint)) return false;
-                if (hint.present && xr_xir_type_is_nullable(&ctx->types,hint.type) && child->type==AST_VARIABLE) {
-                    SourceName *binding=visible_name(ctx,child->as.variable.name);
+                if (hint.present && xr_xir_type_is_nullable(&ctx->types,hint.type) && source_form(ctx, child)==AST_VARIABLE) {
+                    SourceName *binding=visible_name(ctx,source_variable_form(ctx, child).name);
                     if (source_fact_depth(ctx,binding)) hint.present=false;
                 }
                 if (ctx->diagnostic.status!=XR_XIR_OK) return false;
@@ -173,7 +173,7 @@ static bool source_call_spread_field_hints(SourceContext *ctx,AstNode *node,uint
 }
 /* Recipe storage never moves a published plan. Only this private entry vector
  * grows; projections retain stable spread records rather than entry pointers. */
-static bool source_call_expand_reserve(SourceContext *ctx,AstNode *node,
+static bool source_call_expand_reserve(SourceContext *ctx,SourceNode *node,
     SourceCallExpansion *expanded,uint32_t count,uint32_t required) {
     if (required>65536 || count>required)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"call entry capacity exceeds its checked arity");
@@ -189,7 +189,7 @@ static bool source_call_expand_reserve(SourceContext *ctx,AstNode *node,
     return true;
 }
 #include "xxir_source_call_spread_context.inc.c"
-static bool source_call_expand(SourceContext *ctx,AstNode *node,SourceCallSyntax *call,
+static bool source_call_expand(SourceContext *ctx,SourceNode *node,SourceCallSyntax *call,
     SourceCallPlan *formal,uint32_t parameter_count) {
     formal->display_syntax=call;
     if(formal->family!=SOURCE_CALL_NATIVE_CALLBACK&&!source_hir_call_prepare(ctx,node,formal,parameter_count))return false;
@@ -199,7 +199,7 @@ static bool source_call_expand(SourceContext *ctx,AstNode *node,SourceCallSyntax
     bool present=formal->argument_contexts!=NULL||formal->rest_count||formal->named_arguments;
     for (int a=0;a<call->arg_count;++a) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (call->arguments[a] && call->arguments[a]->type==AST_SPREAD_EXPR) present=true;
+        if (call->arguments[a] && source_form(ctx, call->arguments[a])==AST_SPREAD_EXPR) present=true;
     }
     if (!present) return true;
     SourceCallExpansion *expanded=source_recipe_storage(ctx,1,sizeof(*expanded));
@@ -212,15 +212,15 @@ static bool source_call_expand(SourceContext *ctx,AstNode *node,SourceCallSyntax
     if ((expanded->entry_capacity && !expanded->entries) || (call->arg_count && !expanded->spreads)) return false;
     SourceFact *facts=ctx->facts;SourceEpoch *epochs=ctx->epochs;uint32_t count=0;bool ok=false;
     for (int a=0;a<call->arg_count;++a) {
-        AstNode *input=call->arguments[a];
+        SourceNode *input=call->arguments[a];
         if (!input || !((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
         XrCallArgAccess access=call->arg_accesses ? call->arg_accesses[a] : XR_CALL_ARG_PLAIN;
         SourceCallSpread *spread=NULL;SourceExpressionPlan *array_plan=NULL;uint32_t arity=1;
-        if (input->type==AST_SPREAD_EXPR) {
+        if (source_form(ctx, input)==AST_SPREAD_EXPR) {
             if (access!=XR_CALL_ARG_PLAIN) {source_fail(ctx,input,XR_XIR_BAD_TYPE,"call spread supplies ordinary READ values");goto done;}
             spread=&expanded->spreads[expanded->spread_count++];spread->first=count;
-            if (!input->as.spread_expr.expr) {source_fail(ctx,input,XR_XIR_BAD_STRUCTURE,"call spread source is missing");goto done;}
-            spread->source=source_plan_collect(ctx,input->as.spread_expr.expr,(SourceExpectedType){0});
+            if (!source_spread_expr_form(ctx, input).expr) {source_fail(ctx,input,XR_XIR_BAD_STRUCTURE,"call spread source is missing");goto done;}
+            spread->source=source_plan_collect(ctx,source_spread_expr_form(ctx, input).expr,(SourceExpectedType){0});
             if (!spread->source) goto done;
             XrXirType ground=spread->source->ground_type;
             for (uint32_t claim=0;claim<spread->source->read_claims && xr_xir_type_is_nullable(&ctx->types,ground);++claim) {
@@ -234,7 +234,7 @@ static bool source_call_expand(SourceContext *ctx,AstNode *node,SourceCallSyntax
                 XrXirStatus status=xr_xir_typed_tuple_view(&ctx->types,ground,ctx->request,&known_shape,NULL);
                 if(status!=XR_XIR_OK){source_fail(ctx,input,status,"call spread hint shape is invalid");goto done;}
                 arity=known_shape.count;
-            } else if (!source_call_spread_shape_kind(ctx,input->as.spread_expr.expr,0,&arity,
+            } else if (!source_call_spread_shape_kind(ctx,source_spread_expr_form(ctx, input).expr,0,&arity,
                 formal->rest_count&&a+1==call->arg_count?&array:NULL)) goto done;
             if(array) {
                 array_plan=spread->source;--expanded->spread_count;spread=NULL;formal->rest_array=count;
@@ -247,14 +247,14 @@ static bool source_call_expand(SourceContext *ctx,AstNode *node,SourceCallSyntax
                 if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
                 if (known) {spread->known_fields[f]=known_shape.fields[f].type;spread->field_known[f]=true;}
             }
-            if (!known && arity && !source_call_spread_field_hints(ctx,input->as.spread_expr.expr,arity,0,
+            if (!known && arity && !source_call_spread_field_hints(ctx,source_spread_expr_form(ctx, input).expr,arity,0,
                     spread->known_fields,spread->field_known)) goto done;
             spread->count=arity;
             if (formal->argument_contexts && arity) {
                 spread->field_plans=source_recipe_storage(ctx,arity,sizeof(*spread->field_plans));
                 if (!spread->field_plans) goto done;
                 SourceFact *field_facts=ctx->facts;SourceEpoch *field_epochs=ctx->epochs;uint32_t at=0;
-                bool prepared=source_call_spread_field_plans(ctx,input->as.spread_expr.expr,
+                bool prepared=source_call_spread_field_plans(ctx,source_spread_expr_form(ctx, input).expr,
                     spread->field_plans,arity,&at,0);
                 ctx->facts=field_facts;ctx->epochs=field_epochs;
                 if (!prepared || at!=arity) goto done;
@@ -264,7 +264,7 @@ static bool source_call_expand(SourceContext *ctx,AstNode *node,SourceCallSyntax
 append_entry:;
         uint32_t bound_parameter = count + formal->parameter_offset;
         if (!source_call_binding_item(ctx,node,formal,call,(uint32_t)a,arity,
-                input->type==AST_SPREAD_EXPR,&bound_parameter)) goto done;
+                source_form(ctx, input)==AST_SPREAD_EXPR,&bound_parameter)) goto done;
         if (formal->parameter_offset>parameter_count || arity>parameter_count-formal->parameter_offset-count) {
             source_fail(ctx,input,XR_XIR_BAD_TYPE,"too many call arguments");goto done;
         }
@@ -288,7 +288,7 @@ append_entry:;
                     source_fail(ctx,input,XR_XIR_BAD_TYPE,"a spread cannot supply the writable JSON root");
                     goto done;
                 }
-                if (input->type == AST_INDEX_GET && !source_reference_effects(ctx, input, &entry->plan.reference))
+                if (source_form(ctx, input) == AST_INDEX_GET && !source_reference_effects(ctx, input, &entry->plan.reference))
                     goto done;
                 continue;
             }
@@ -334,7 +334,7 @@ static bool source_call_projection_complete(SourceContext *ctx,SourceExpressionP
     return source_recipe_record(ctx,(XrXirInstruction){action.operation,action.target,{tuple.id,0},{0},action.field,{0}},value)&&
         source_hir_binding_emitted(ctx,&(XrXirTypedBindingAction){.use=use},value,before);
 }
-static bool source_call_spread_events(SourceContext *ctx,AstNode *node,const SourceCallSyntax *call,
+static bool source_call_spread_events(SourceContext *ctx,SourceNode *node,const SourceCallSyntax *call,
     const SourceCallPlan *formal,XrXirInferenceState *state,uint32_t position) {
     if (!call->expanded) return true;
     while (call->expanded->next_spread<call->expanded->spread_count) {
@@ -347,11 +347,11 @@ static bool source_call_spread_events(SourceContext *ctx,AstNode *node,const Sou
         spread->prepared=true;
         if (!spread->count) {SourceValue empty;if (!source_call_spread_read(ctx,spread,&empty)) return false;continue;}
         SourceExpressionPlan *literal=spread->source;
-        while (literal->syntax->type==AST_GROUPING && literal->left) {
+        while (source_form(ctx, literal->syntax)==AST_GROUPING && literal->left) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             literal=literal->left;
         }
-        if (literal->syntax->type!=AST_TUPLE_LITERAL) continue;
+        if (source_form(ctx, literal->syntax)!=AST_TUPLE_LITERAL) continue;
         if (formal->argument_contexts) {
             if (!source_call_spread_context(ctx,spread,literal,formal)) return false;
             continue;

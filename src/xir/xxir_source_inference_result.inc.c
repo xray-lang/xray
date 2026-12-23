@@ -11,7 +11,7 @@
  *   the original call result still undergoes the existing authorized conversion.
  */
 #include "xxir_type_inference.h"
-static bool source_inference_result(SourceContext *ctx, AstNode *site,
+static bool source_inference_result(SourceContext *ctx, SourceNode *site,
     XrXirInferenceState *state, XrXirType formal, SourceExpectedType context) {
     /* Presence is independent of the expected type, including Unit. */
     if (!context.present) return true;

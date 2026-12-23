@@ -28,14 +28,14 @@ static bool source_core_contract(SourceContext *ctx) {
         const XrXirFunction *owner=&ctx->functions[f];
         const XrXirGeneric *generic=&ctx->generics[f];
         const XrCoreIntrinsicDesc *desc=xr_core_intrinsic_by_id((XrCoreBuiltinId)f);
-        AstNode *node=ctx->bodies[f].node;
+        SourceNode *node=ctx->bodies[f].node;
         uint32_t message=f==2?2:1, count=message+(f==1?1:3);
-        if (!node || node->type!=AST_FUNCTION_DECL || !node->is_exported ||
+        if (!node || source_form(ctx, node)!=AST_FUNCTION_DECL || !source_is_exported(ctx, node) ||
             !desc || strcmp(owner->name,desc->source_name) || owner->parameter_count!=count ||
             !owner->parameters || owner->parameters[message]!=XR_XIR_STRING ||
             owner->result!=XR_XIR_UNIT || owner->error_type!=(f==1?XR_XIR_NEVER:failure) ||
             (f!=1 && (owner->parameters[message+1]!=XR_XIR_I64 || owner->parameters[message+2]!=XR_XIR_I64)) ||
-            node->as.function_decl.body->type!=AST_BLOCK || node->as.function_decl.body->as.block.count)
+            source_form(ctx, source_function_decl_form(ctx, node).body)!=AST_BLOCK || source_block_form(ctx, source_function_decl_form(ctx, node).body).count)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"core assertion declaration is invalid");
         if (f==2) {
             if (owner->parameters[0]!=XR_XIR_TYPE_PARAMETER_BASE || owner->parameters[1]!=XR_XIR_TYPE_PARAMETER_BASE ||
@@ -378,7 +378,7 @@ static bool source_core_install(SourceContext *ctx, const SourceContext *core,
 /* There is no external syntax, resource or identity input at this boundary.
  * The signature and default expression are parsed from one immutable source;
  * ordinary checking then qualifies the internally bound executable body. */
-static bool source_core_load(SourceContext *ctx, AstNode *site) {
+static bool source_core_load(SourceContext *ctx, SourceNode *site) {
     SourceContext core={0};
     core.compile=ctx->compile; core.target=ctx->target; core.request=ctx->request; core.linkage_kind=XR_XIR_LIBRARY; core.core_factory=true;
     core.remaining_blocks=core.compile.limits.blocks;
@@ -420,7 +420,7 @@ static bool source_core_load(SourceContext *ctx, AstNode *site) {
     return ok;
 }
 
-static SourceName *source_core_assertion(SourceContext *ctx, AstNode *site, uint32_t intrinsic) {
+static SourceName *source_core_assertion(SourceContext *ctx, SourceNode *site, uint32_t intrinsic) {
     if (!ctx->assertion && !source_core_load(ctx,site)) return NULL;
     SourceName *symbol=intrinsic==XR_CORE_BUILTIN_ASSERT ? ctx->assertion :
         intrinsic==XR_CORE_BUILTIN_EXPECT ? ctx->expect :

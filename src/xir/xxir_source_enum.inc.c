@@ -6,65 +6,65 @@
  *
  * xxir_source_enum.inc.c - Declaration-owned enum payload construction
  */
-static bool source_enum_declare(SourceContext *ctx, AstNode *node) {
-    EnumDeclNode *d = &node->as.enum_decl;
-    if (d->type_param_count < 0 || d->type_param_count > 65536 || d->member_count <= 0 ||
-        d->method_count < 0 || (d->method_count && !d->methods) ||
-        d->interface_count < 0 || (d->interface_count && !d->interfaces) || d->attr_count)
+static bool source_enum_declare(SourceContext *ctx, SourceNode *node) {
+    SourceEnumDeclForm d = source_enum_decl_form(ctx, node);
+    if (d.type_param_count < 0 || d.type_param_count > 65536 || d.member_count <= 0 ||
+        d.method_count < 0 || (d.method_count && !d.methods) ||
+        d.interface_count < 0 || (d.interface_count && !d.interfaces) || d.attr_count)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "enum declaration contract is not admitted");
-    return source_nominal_declare(ctx, node, d->name, d->type_params,
-        (uint32_t)d->type_param_count, XR_XIR_NOMINAL_ENUM);
+    return source_nominal_declare(ctx, node, d.name, d.type_params,
+        (uint32_t)d.type_param_count, XR_XIR_NOMINAL_ENUM);
 }
 static bool source_enum_fields(SourceContext *ctx) {
     for (uint32_t d = 0; d < ctx->nominals.count; ++d) {
         SourceName *owner = ctx->nominal_sources[d];
         if (owner->checked_library || ctx->nominals.declarations[d].kind!=XR_XIR_NOMINAL_ENUM) continue;
-        if (!owner->node || owner->node->type!=AST_ENUM_DECL)
+        if (!owner->node || source_form(ctx, owner->node)!=AST_ENUM_DECL)
             return source_fail(ctx,owner->node,XR_XIR_BAD_STRUCTURE,"enum fields require their actual declaration owner");
-        EnumDeclNode *source = &owner->node->as.enum_decl;
+        SourceEnumDeclForm source = source_enum_decl_form(ctx, owner->node);
         ctx->module = owner->module; ctx->function = owner->module;
-        ctx->type_scope = (SourceTypeScope){true,owner->node,source->type_params,
-            (uint32_t)source->type_param_count,source->type_param_count ? owner->declaration : 0,0};
+        ctx->type_scope = (SourceTypeScope){true,owner->node,source.type_params,
+            (uint32_t)source.type_param_count,source.type_param_count ? owner->declaration : 0,0};
         uint32_t count = 0;
-        for (int v = 0; v < source->member_count; ++v) {
-            AstNode *member = source->members[v];
+        for (int v = 0; v < source.member_count; ++v) {
+            SourceNode *member = source.members[v];
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            if (member->type == AST_ENUM_MEMBER && source_text_same(ctx, NULL, member->as.enum_member.name, "variants"))
+            if (source_form(ctx, member) == AST_ENUM_MEMBER && source_text_same(ctx, NULL, source_enum_member_form(ctx, member).name, "variants"))
                 return source_fail(ctx,member,XR_XIR_BAD_TYPE,"variant conflicts with enum type metadata member");
-            if (member->type != AST_ENUM_MEMBER || member->as.enum_member.payload_count < 0 ||
-                (uint32_t)member->as.enum_member.payload_count > UINT32_MAX - count)
+            if (source_form(ctx, member) != AST_ENUM_MEMBER || source_enum_member_form(ctx, member).payload_count < 0 ||
+                (uint32_t)source_enum_member_form(ctx, member).payload_count > UINT32_MAX - count)
                 return source_fail(ctx, member, XR_XIR_BAD_TYPE, "invalid enum payload declaration");
-            count += (uint32_t)member->as.enum_member.payload_count;
+            count += (uint32_t)source_enum_member_form(ctx, member).payload_count;
         }
-        XrXirNominalVariant *variants = source_alloc(ctx, (uint32_t)source->member_count, sizeof(*variants));
-        uint32_t *variant_ids = source_alloc(ctx, (uint32_t)source->member_count + 3, sizeof(*variant_ids));
+        XrXirNominalVariant *variants = source_alloc(ctx, (uint32_t)source.member_count, sizeof(*variants));
+        uint32_t *variant_ids = source_alloc(ctx, (uint32_t)source.member_count + 3, sizeof(*variant_ids));
         XrXirNominalField *fields = count ? source_alloc(ctx, count, sizeof(*fields)) : NULL;
         XrXirType *types = count ? source_alloc(ctx, count, sizeof(*types)) : NULL;
         uint32_t *members = count ? source_alloc(ctx, count, sizeof(*members)) : NULL;
         if (!variants || !variant_ids || (count && (!fields || !types || !members))) return false;
         ctx->nominal_variants[d] = variant_ids; ctx->nominal_members[d] = members;
         XrXirNominalDeclaration *record = (XrXirNominalDeclaration *)&ctx->nominals.declarations[d];
-        record->variants = variants; record->variant_count = (uint32_t)source->member_count;
+        record->variants = variants; record->variant_count = (uint32_t)source.member_count;
         record->fields = fields; record->field_count = count;
         uint32_t next = 0;
         for (uint32_t v = 0; v < record->variant_count; ++v) {
-            AstNode *node = source->members[v]; EnumMemberNode *member = &node->as.enum_member;
+            SourceNode *node = source.members[v]; SourceEnumMemberForm member = source_enum_member_form(ctx, node);
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            variants[v] = (XrXirNominalVariant) {{member->name,(uint32_t)source_text_size(ctx, member->name)},next,(uint32_t)member->payload_count};
-            SourceName variant = {0}; variant.name = source_owned_text(ctx, member->name); variant.node = node; variant.type = owner->type;
+            variants[v] = (XrXirNominalVariant) {{member.name,(uint32_t)source_text_size(ctx, member.name)},next,(uint32_t)member.payload_count};
+            SourceName variant = {0}; variant.name = source_owned_text(ctx, member.name); variant.node = node; variant.type = owner->type;
             if (!variant.name || !source_query_declare(ctx, &variant, XR_XIR_SOURCE_MEMBER, owner->declaration,
-                source_query_range(ctx, node, member->name))) return false;
+                source_query_range(ctx, node, member.name))) return false;
             source_query_binding_type(ctx, &variant); variant_ids[v] = variant.declaration;
-            for (int f = 0; f < member->payload_count; ++f, ++next) {
-                if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_type(ctx, member->payload_types[f], &types[next]) || types[next] == XR_XIR_UNIT)
+            for (int f = 0; f < member.payload_count; ++f, ++next) {
+                if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_type(ctx, member.payload_types[f], &types[next]) || types[next] == XR_XIR_UNIT)
                     return source_fail(ctx, node, XR_XIR_BAD_TYPE, "enum payload requires an admitted value type");
                 XrXirType logical=types[next];
                 if (record->native.native_id==XR_NATIVE_DECLARATION_TASK_RESULT && next==1)
                     types[next]=XR_XIR_ERROR;
-                const char *name = member->payload_names[f];
+                const char *name = member.payload_names[f];
                 fields[next] = (XrXirNominalField) {{name,(uint32_t)source_text_size(ctx, name)},types[next],0};
                 SourceName field = {0}; field.name = source_owned_text(ctx, name); field.node = node; field.type = logical;
-                XrNameSpan span = member->payload_name_spans[f];
+                XrNameSpan span = member.payload_name_spans[f];
                 XrXirSourceRange range = {ctx->module,span.line,span.column,span.line,span.column};
                 if (span.column > 0 && source_text_size(ctx, name) <= (size_t)(INT_MAX - span.column)) range.end_column += (int)source_text_size(ctx, name);
                 if (!field.name || !source_query_declare(ctx, &field, XR_XIR_SOURCE_MEMBER, variant.declaration, range)) return false;
@@ -90,58 +90,58 @@ static bool source_enum_fields(SourceContext *ctx) {
     }
     return true;
 }
-static bool source_nominal_path(SourceContext *ctx, AstNode *path, SourceTypeArguments *arguments,
+static bool source_nominal_path(SourceContext *ctx, SourceNode *path, SourceTypeArguments *arguments,
     SourceName **binding_out, SourceName **owner_out) {
-    AstNode *node = path;
-    if (path->type == AST_FUNCTION_REF) {
-        if (path->as.function_ref.type_arg_count < 0)
+    SourceNode *node = path;
+    if (source_form(ctx, path) == AST_FUNCTION_REF) {
+        if (source_function_ref_form(ctx, path).type_arg_count < 0)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "invalid static owner type arguments");
-        arguments->refs = path->as.function_ref.type_args;
-        arguments->count = (uint32_t)path->as.function_ref.type_arg_count;
-        path = path->as.function_ref.callee;
+        arguments->refs = source_function_ref_form(ctx, path).type_args;
+        arguments->count = (uint32_t)source_function_ref_form(ctx, path).type_arg_count;
+        path = source_function_ref_form(ctx, path).callee;
     }
     SourceName *owner = NULL, *binding = NULL;
-    if (path->type == AST_NEW_EXPR && path->as.new_expr.is_type_namespace) {
-        NewExprNode *space = &path->as.new_expr;
-        if (space->module_name || space->arg_count || space->type_arg_count < 0 || !space->class_name)
+    if (source_form(ctx, path) == AST_NEW_EXPR && source_new_expr_form(ctx, path).is_type_namespace) {
+        SourceNewExprForm space = source_new_expr_form(ctx, path);
+        if (space.module_name || space.arg_count || space.type_arg_count < 0 || !space.class_name)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "invalid static type namespace");
-        binding = owner = visible_name(ctx, space->class_name);
-        if (!owner) binding = owner = source_prelude_lookup(ctx, space->class_name);
+        binding = owner = visible_name(ctx, space.class_name);
+        if (!owner) binding = owner = source_prelude_lookup(ctx, space.class_name);
         if (owner && owner->kind == SOURCE_IMPORT) owner = imported_declaration(ctx, owner, owner->imported);
-        arguments->refs = space->type_args; arguments->count = (uint32_t)space->type_arg_count;
-    } else if (path->type == AST_VARIABLE) {
-        binding = owner = visible_name(ctx, path->as.variable.name);
-        if (!owner) binding = owner = source_prelude_lookup(ctx, path->as.variable.name);
+        arguments->refs = space.type_args; arguments->count = (uint32_t)space.type_arg_count;
+    } else if (source_form(ctx, path) == AST_VARIABLE) {
+        binding = owner = visible_name(ctx, source_variable_form(ctx, path).name);
+        if (!owner) binding = owner = source_prelude_lookup(ctx, source_variable_form(ctx, path).name);
         if (owner && owner->kind == SOURCE_IMPORT) owner = imported_declaration(ctx, owner, owner->imported);
-    } else if (path->type == AST_MEMBER_ACCESS && path->as.member_access.object->type == AST_VARIABLE) {
-        binding = visible_name(ctx, path->as.member_access.object->as.variable.name);
+    } else if (source_form(ctx, path) == AST_MEMBER_ACCESS && source_form(ctx, source_member_access_form(ctx, path).object) == AST_VARIABLE) {
+        binding = visible_name(ctx, source_variable_form(ctx, source_member_access_form(ctx, path).object).name);
         if (binding && binding->kind == SOURCE_MODULE)
-            owner = imported_declaration(ctx, binding, path->as.member_access.name);
+            owner = imported_declaration(ctx, binding, source_member_access_form(ctx, path).name);
         else if (!binding)
-            binding = owner = source_json_nominal(ctx, path->as.member_access.object->as.variable.name,
-                path->as.member_access.name);
+            binding = owner = source_json_nominal(ctx, source_variable_form(ctx, source_member_access_form(ctx, path).object).name,
+                source_member_access_form(ctx, path).name);
     }
     if (ctx->diagnostic.status != XR_XIR_OK) return false;
     *binding_out = binding; *owner_out = owner; return true;
 }
-typedef struct SourceEnumSelection { SourceName *owner, *binding; AstNode *path; XrXirType type; uint32_t variant; } SourceEnumSelection;
-typedef struct SourceEnumFields { char **names; AstNode **values; XrNameSpan *spans; int count; } SourceEnumFields;
-static bool source_enum_select(SourceContext *ctx, AstNode *node, SourceEnumSelection *selected) {
-    if (!node || node->type != AST_MEMBER_ACCESS) return true;
+typedef struct SourceEnumSelection { SourceName *owner, *binding; SourceNode *path; XrXirType type; uint32_t variant; } SourceEnumSelection;
+typedef struct SourceEnumFields { char **names; SourceNode **values; XrNameSpan *spans; int count; } SourceEnumFields;
+static bool source_enum_select(SourceContext *ctx, SourceNode *node, SourceEnumSelection *selected) {
+    if (!node || source_form(ctx, node) != AST_MEMBER_ACCESS) return true;
     SourceTypeArguments arguments = {0}; SourceName *owner = NULL, *binding = NULL;
-    AstNode *path = node->as.member_access.object;
+    SourceNode *path = source_member_access_form(ctx, node).object;
     if (!source_nominal_path(ctx, path, &arguments, &binding, &owner)) return false;
     if (!owner || owner->kind != SOURCE_NOMINAL || ctx->nominals.declarations[owner->index].kind != XR_XIR_NOMINAL_ENUM) return true;
-    size_t length=source_text_size(ctx,node->as.member_access.name);
+    size_t length=source_text_size(ctx,source_member_access_form(ctx, node).name);
     if(length>UINT32_MAX)return source_fail(ctx,node,XR_XIR_BUDGET,"variant name size exhausted");
     XrXirTypedNominalSelection variant={0};XrXirStatus status=xr_xir_typed_nominal_variant_find(&ctx->types,owner->type,
-        (XrXirLiteral){node->as.member_access.name,(uint32_t)length},ctx->request,&variant);
+        (XrXirLiteral){source_member_access_form(ctx, node).name,(uint32_t)length},ctx->request,&variant);
     if(!source_hir_nominal_status(ctx,node,status,"enum variant receiving failed"))return false;
     if(variant.present) {
         if(!source_nominal_apply(ctx,owner,arguments.refs,arguments.count,&selected->type))return false;
         selected->owner=owner;selected->binding=binding;selected->path=path;selected->variant=variant.index;return true;
     }
-    SourceName *method = find_name(ctx,ctx->nominal_methods[owner->index],node->as.member_access.name);
+    SourceName *method = find_name(ctx,ctx->nominal_methods[owner->index],source_member_access_form(ctx, node).name);
     if (method) {
         const XrXirFunctionIdentity *identity = source_method_identity(ctx,node,method);
         if (!identity) return false;
@@ -149,7 +149,7 @@ static bool source_enum_select(SourceContext *ctx, AstNode *node, SourceEnumSele
     }
     return source_fail(ctx,node,XR_XIR_BAD_TYPE,"unknown enum variant or static method");
 }
-static bool source_enum_construct(SourceContext *ctx,AstNode *node,SourceEnumSelection *selected,
+static bool source_enum_construct(SourceContext *ctx,SourceNode *node,SourceEnumSelection *selected,
     const SourceEnumFields *provided,SourceValue *value) {
     XrXirTaskResultType outcome={0};
     bool task_result=xr_xir_task_result_type_info(&ctx->types,selected->type,&outcome);
@@ -186,10 +186,10 @@ static bool source_enum_construct(SourceContext *ctx,AstNode *node,SourceEnumSel
         source_query_target_token_reference(ctx,node,ctx->nominal_variants[selected->owner->index][selected->variant],XR_XIR_SOURCE_READ)&&
         source_hir_nominal_emit(ctx,node,&action,value);
 }
-static bool source_enum_literal(SourceContext *ctx, AstNode *node, SourceValue *value) {
-    EnumConstructNode *literal = &node->as.enum_construct; SourceEnumSelection selected = {0};
-    if (!source_enum_select(ctx,literal->variant_path,&selected)) return false;
+static bool source_enum_literal(SourceContext *ctx, SourceNode *node, SourceValue *value) {
+    SourceEnumConstructForm literal = source_enum_construct_form(ctx, node); SourceEnumSelection selected = {0};
+    if (!source_enum_select(ctx,literal.variant_path,&selected)) return false;
     if (!selected.owner) return source_struct_literal(ctx,node,value);
-    SourceEnumFields fields = {literal->field_names,literal->field_values,literal->field_name_spans,literal->field_count};
+    SourceEnumFields fields = {literal.field_names,literal.field_values,literal.field_name_spans,literal.field_count};
     return source_enum_construct(ctx,node,&selected,&fields,value);
 }

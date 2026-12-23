@@ -10,7 +10,7 @@
  *   Both actual Source constructions use the original finite ledger. Only the
  *   final independent Built checking and query publication become output.
  */
-static bool source_comptime_failure(SourceContext *ctx,AstNode *node,XrXirCtfeStatus status) {
+static bool source_comptime_failure(SourceContext *ctx,SourceNode *node,XrXirCtfeStatus status) {
     XrXirStatus mapped=status==XR_XIR_CTFE_OUT_OF_MEMORY?XR_XIR_OUT_OF_MEMORY:
         status==XR_XIR_CTFE_MEMORY_LIMIT?XR_XIR_MEMORY_LIMIT:
         status==XR_XIR_CTFE_OVERFLOW?XR_XIR_OVERFLOW:
@@ -162,7 +162,7 @@ static bool source_comptime_evaluate(SourceContext *ctx,const XrXirArtifact *che
     }
     if (!expected) return true;
     if (ctx->linkage_kind==XR_XIR_LIBRARY) return source_comptime_evaluate_library(ctx,checked);
-    AstNode *entry=ctx->comptime_sites ? ctx->comptime_sites->syntax : NULL;
+    SourceNode *entry=ctx->comptime_sites ? ctx->comptime_sites->syntax : NULL;
     if (ctx->comptime_sites) ctx->module=ctx->comptime_sites->module;
     XrXirArtifact *closed=NULL;
     /* Whole-program specialization remains independent of the physical CTFE scope. */

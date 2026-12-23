@@ -11,7 +11,7 @@ static uint32_t source_call_rest_prefix(const SourceCallPlan *plan,const SourceC
     uint32_t supplied=(uint32_t)call->arg_count-(plan->rest_array!=UINT32_MAX?1u:0u);
     return supplied<plan->rest_count-1?supplied:plan->rest_count-1;
 }
-static bool source_call_rest_pack(SourceContext *ctx,AstNode *node,const SourceCallPlan *plan,
+static bool source_call_rest_pack(SourceContext *ctx,SourceNode *node,const SourceCallPlan *plan,
     const SourceCallSyntax *call,SourceValue *physical) {
     uint32_t first=source_call_rest_prefix(plan,call),last=plan->rest_count-1;
     uint32_t count=(uint32_t)call->arg_count,ordinary=count-(plan->rest_array!=UINT32_MAX?1u:0u);

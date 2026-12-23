@@ -23,13 +23,13 @@ typedef enum SourceRefOverlap {
 /* Selectors run root-first; each records the declared type it selects from,
  * UNIT when that type is not known. */
 typedef struct SourceRefPath {
-    AstNode *steps[128];
+    SourceNode *steps[128];
     XrXirType receivers[128];
     uint32_t count;
     SourceName *root;
 } SourceRefPath;
-static bool source_ref_path(SourceContext *ctx, AstNode *node, SourceRefPath *path) {
-    AstNode *steps[128]; uint32_t count;
+static bool source_ref_path(SourceContext *ctx, SourceNode *node, SourceRefPath *path) {
+    SourceNode *steps[128]; uint32_t count;
     if (!source_path_nodes(ctx,node,steps,&count,&path->root)) return false;
     if (!path->root)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"ref argument requires an authentic named place root");
@@ -54,12 +54,12 @@ static SourceRefOverlap source_ref_paths_from(SourceContext *ctx, const SourceRe
     const SourceRefPath *second, uint32_t b) {
     SourceRefOverlap overlap = SOURCE_REF_CONTAINED;
     for (; a < first->count && b < second->count; ++a, ++b) {
-        AstNode *left = first->steps[a], *right = second->steps[b];
-        if (left->type != AST_MEMBER_ACCESS || right->type != AST_MEMBER_ACCESS) {
+        SourceNode *left = first->steps[a], *right = second->steps[b];
+        if (source_form(ctx, left) != AST_MEMBER_ACCESS || source_form(ctx, right) != AST_MEMBER_ACCESS) {
             overlap = SOURCE_REF_INDEXED;
             continue;
         }
-        if (!source_text_same(ctx,left,left->as.member_access.name,right->as.member_access.name))
+        if (!source_text_same(ctx,left,source_member_access_form(ctx, left).name,source_member_access_form(ctx, right).name))
             return SOURCE_REF_DISJOINT;
     }
     return overlap;
@@ -67,7 +67,7 @@ static SourceRefOverlap source_ref_paths_from(SourceContext *ctx, const SourceRe
 /* A field step selects storage inside a class object when its receiver is a
  * class; an unknown receiver type is treated as one. */
 static bool source_ref_object_step(SourceContext *ctx, const SourceRefPath *path, uint32_t level) {
-    if (path->steps[level]->type != AST_MEMBER_ACCESS) return false;
+    if (source_form(ctx, path->steps[level]) != AST_MEMBER_ACCESS) return false;
     XrXirType receiver = path->receivers[level];
     return receiver == XR_XIR_UNIT || xr_xir_type_is_class(&ctx->types,receiver);
 }
@@ -96,10 +96,10 @@ static bool source_ref_classes_related(SourceContext *ctx, XrXirType first, XrXi
  * both receivers are one object; that needs a run-time identity check, which
  * compiled code cannot perform yet, so such a call is rejected rather than
  * admitted unchecked. */
-static bool source_reference_disjoint(SourceContext *ctx, AstNode *earlier, AstNode *later) {
+static bool source_reference_disjoint(SourceContext *ctx, SourceNode *earlier, SourceNode *later) {
     SourceRefPath first, second;
     if (!source_ref_path(ctx,earlier,&first) || !source_ref_path(ctx,later,&second)) return false;
-    AstNode *site = source_ref_root_syntax(ctx,later);
+    SourceNode *site = source_ref_root_syntax(ctx,later);
     if (!site) return source_fail(ctx,later,XR_XIR_BAD_TYPE,"ref argument requires an authentic named place root");
     if (first.root == second.root) {
         SourceRefOverlap overlap = source_ref_paths_from(ctx,&first,0,&second,0);

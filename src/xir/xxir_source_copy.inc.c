@@ -15,17 +15,17 @@ static bool source_copy_result_type(SourceContext *ctx,XrXirType input,XrXirType
     if (!node || node->kind!=XR_XIR_TYPE_SLICE || !source_copy_window_element(node->element)) return true;
     return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=node->element},output);
 }
-static bool source_copy_position(SourceContext *ctx,AstNode *node) {
+static bool source_copy_position(SourceContext *ctx,SourceNode *node) {
     for(uint32_t depth=0;node && depth<128;++depth) {
-        if(node->type==AST_VARIABLE || node->type==AST_THIS_EXPR)return true;
-        if(node->type==AST_GROUPING)node=node->as.grouping;
-        else if(node->type==AST_MEMBER_ACCESS)node=node->as.member_access.object;
-        else if(node->type==AST_INDEX_GET)node=node->as.index_get.array;
+        if(source_form(ctx, node)==AST_VARIABLE || source_form(ctx, node)==AST_THIS_EXPR)return true;
+        if(source_form(ctx, node)==AST_GROUPING)node=source_grouping_form(ctx, node);
+        else if(source_form(ctx, node)==AST_MEMBER_ACCESS)node=source_member_access_form(ctx, node).object;
+        else if(source_form(ctx, node)==AST_INDEX_GET)node=source_index_get_form(ctx, node).array;
         else return source_fail(ctx,node,XR_XIR_BAD_TYPE,"copy requires a named value position");
     }
     return source_fail(ctx,node,XR_XIR_BAD_TYPE,"copy position is missing or too deep");
 }
-static bool source_copy_type(SourceContext *ctx,AstNode *node,XrXirType type) {
+static bool source_copy_type(SourceContext *ctx,SourceNode *node,XrXirType type) {
     if(type==XR_XIR_UNIT)return true;
     uint32_t borrowed=0;
     XrXirStatus status=xr_xir_compile_view_type_flags(&ctx->compile,&ctx->types,type,&borrowed);
@@ -37,21 +37,21 @@ static bool source_copy_type(SourceContext *ctx,AstNode *node,XrXirType type) {
     status=xr_xir_compile_type_storage_prove(&ctx->compile,&proof,type);
     return status==XR_XIR_OK || source_fail(ctx,node,status,"copy requires an ordinary copyable value");
 }
-static bool source_copy_range_type(SourceContext *ctx,AstNode *node,XrXirType array,XrXirType *view) {
+static bool source_copy_range_type(SourceContext *ctx,SourceNode *node,XrXirType array,XrXirType *view) {
     XrXirType element=xr_xir_array_element(&ctx->types,array);
     if (!xr_xir_type_is_array(&ctx->types,array) || !source_copy_window_element(element))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"copy range requires an Array of i64, u8, u32 or u64");
     return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_SLICE,.element=element},view);
 }
-static bool source_copy_range(SourceContext *ctx,AstNode *node,AstNode *slice,SourceValue *value) {
-    AstNode *root=slice->as.slice_expr.source;
-    while (root && root->type==AST_GROUPING) {
+static bool source_copy_range(SourceContext *ctx,SourceNode *node,SourceNode *slice,SourceValue *value) {
+    SourceNode *root=source_slice_expr_form(ctx, slice).source;
+    while (root && source_form(ctx, root)==AST_GROUPING) {
         if (!source_request_poll(ctx,node)) return false;
-        root=root->as.grouping;
+        root=source_grouping_form(ctx, root);
     }
-    if (!root || root->type!=AST_VARIABLE)
+    if (!root || source_form(ctx, root)!=AST_VARIABLE)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"copy range requires a stable named Array position");
-    SourceName *binding=visible_name(ctx,root->as.variable.name);
+    SourceName *binding=visible_name(ctx,source_variable_form(ctx, root).name);
     if (!binding || (binding->kind!=SOURCE_LOCAL && binding->kind!=SOURCE_SLOT))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"copy range requires a stable typed Array binding");
     if (binding->kind==SOURCE_SLOT && binding->module!=ctx->bodies[ctx->function].module)
@@ -83,14 +83,14 @@ static bool source_copy_range(SourceContext *ctx,AstNode *node,AstNode *slice,So
     /* Materialization owns its elements before ending this temporary loan. */
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_VIEW_END,XR_XIR_UNIT,{view.id},{0},0,{0}},NULL);
 }
-static bool source_copy(SourceContext *ctx,AstNode *node,SourceExpectedType expected,SourceValue *value) {
-    AstNode *range=node->as.unary.operand;
-    for (uint32_t depth=0;range && range->type==AST_GROUPING && depth<128;++depth) {
+static bool source_copy(SourceContext *ctx,SourceNode *node,SourceExpectedType expected,SourceValue *value) {
+    SourceNode *range=source_unary_form(ctx, node).operand;
+    for (uint32_t depth=0;range && source_form(ctx, range)==AST_GROUPING && depth<128;++depth) {
         if (!source_request_poll(ctx,range))return false;
-        range=range->as.grouping;
+        range=source_grouping_form(ctx, range);
     }
-    if (range && range->type==AST_SLICE_EXPR)return source_copy_range(ctx,node,range,value);
-    AstNode *position=node->as.unary.operand;SourceValue input;
+    if (range && source_form(ctx, range)==AST_SLICE_EXPR)return source_copy_range(ctx,node,range,value);
+    SourceNode *position=source_unary_form(ctx, node).operand;SourceValue input;
     SourceExpectedType declared;
     XrXirType result=XR_XIR_UNIT;
     if (!source_copy_position(ctx,position) || !source_ground_type(ctx,position,0,&declared) ||

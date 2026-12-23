@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Project typed values through ordinary HIR into the canonical JSON carrier. */
-static bool source_json_carrier(SourceContext *ctx, AstNode *site, SourceValue *input) {
+static bool source_json_carrier(SourceContext *ctx, SourceNode *site, SourceValue *input) {
     if (input->type == XR_XIR_RUNE &&
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_TO_STRING,
             .type=XR_XIR_STRING,.args={input->id}}, input)) return false;
@@ -13,9 +13,9 @@ static bool source_json_carrier(SourceContext *ctx, AstNode *site, SourceValue *
         source_fail(ctx, site, status, reason);
 }
 
-static bool source_json_encode_payload(SourceContext *, AstNode *, unsigned, SourceValue *);
+static bool source_json_encode_payload(SourceContext *, SourceNode *, unsigned, SourceValue *);
 
-static bool source_json_encode_optional(SourceContext *ctx, AstNode *site, SourceValue input,
+static bool source_json_encode_optional(SourceContext *ctx, SourceNode *site, SourceValue input,
     unsigned budget, SourceValue *output) {
     XrXirType element = xr_xir_nullable_element(&ctx->types, input.type);
     SourceValue present, null, payload;
@@ -35,7 +35,7 @@ static bool source_json_encode_optional(SourceContext *ctx, AstNode *site, Sourc
     return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_PHI,.type=XR_XIR_JSON_VALUE}, inputs, 4, output);
 }
 
-static bool source_json_encode_array(SourceContext *ctx, AstNode *site, SourceValue input,
+static bool source_json_encode_array(SourceContext *ctx, SourceNode *site, SourceValue input,
     unsigned budget, SourceValue *output) {
     XrXirType array, cell;
     XrXirType element = xr_xir_array_element(&ctx->types, input.type);
@@ -61,7 +61,7 @@ static bool source_json_encode_array(SourceContext *ctx, AstNode *site, SourceVa
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=array,.args={store.id}}, output);
 }
 
-static bool source_json_encode_map(SourceContext *ctx, AstNode *site, SourceValue input,
+static bool source_json_encode_map(SourceContext *ctx, SourceNode *site, SourceValue input,
     XrXirType element, unsigned budget, SourceValue *output) {
     XrXirType object, cell, key_array, optional = XR_XIR_UNIT;
     uint32_t declaration;
@@ -102,7 +102,7 @@ static bool source_json_encode_map(SourceContext *ctx, AstNode *site, SourceValu
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=object,.args={store.id}}, output);
 }
 
-static bool source_json_encode_tuple(SourceContext *ctx, AstNode *site, SourceValue input,
+static bool source_json_encode_tuple(SourceContext *ctx, SourceNode *site, SourceValue input,
     unsigned budget, SourceValue *output) {
     XrXirTypedTupleShape shape = {0};
     XrXirTypedTupleInfo info = {0};
@@ -123,7 +123,7 @@ static bool source_json_encode_tuple(SourceContext *ctx, AstNode *site, SourceVa
     return source_collection_construct(ctx, site, &literal, array, values, info.count, 0, output);
 }
 
-static bool source_json_encode_record(SourceContext *ctx, AstNode *site, SourceValue input,
+static bool source_json_encode_record(SourceContext *ctx, SourceNode *site, SourceValue input,
     unsigned budget, SourceValue *result) {
     XrXirTypedNominalShape shape = {0};
     XrXirTypedNominalInfo info = {0};
@@ -176,7 +176,7 @@ static bool source_json_encode_record(SourceContext *ctx, AstNode *site, SourceV
         source_collection_construct(ctx, site, &literal, object, operands, 2 * count, ordinal, result);
 }
 
-static bool source_json_encode_union(SourceContext *ctx, AstNode *site, SourceValue input,
+static bool source_json_encode_union(SourceContext *ctx, SourceNode *site, SourceValue input,
     unsigned budget, SourceValue *output) {
     const XrXirTypeNode *shape = xr_xir_type_node(&ctx->types, input.type);
     uint32_t count = shape->parameter_count;
@@ -216,7 +216,7 @@ static bool source_json_encode_union(SourceContext *ctx, AstNode *site, SourceVa
     return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_PHI,.type=XR_XIR_JSON_VALUE}, arms, count * 2, output);
 }
 
-static bool source_json_encode_payload(SourceContext *ctx, AstNode *site, unsigned budget, SourceValue *input) {
+static bool source_json_encode_payload(SourceContext *ctx, SourceNode *site, unsigned budget, SourceValue *input) {
     if (!budget)
         return source_fail(ctx, site, XR_XIR_BUDGET, "JSON encoding schema depth exhausted");
     if (xr_xir_type_is_nullable(&ctx->types, input->type))
@@ -242,6 +242,6 @@ static bool source_json_encode_payload(SourceContext *ctx, AstNode *site, unsign
     return source_json_carrier(ctx, site, input);
 }
 
-static bool source_json_encoding_operand(SourceContext *ctx, AstNode *site, SourceValue *input) {
+static bool source_json_encoding_operand(SourceContext *ctx, SourceNode *site, SourceValue *input) {
     return source_json_encode_payload(ctx, site, XIR_JSON_ENCODING_DEPTH, input);
 }

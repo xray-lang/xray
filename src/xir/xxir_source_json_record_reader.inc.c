@@ -1,12 +1,11 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Closed record readers keep exact construction within its declaration module. */
-static bool source_json_record_reader_body(SourceContext *ctx, AstNode *site, uint32_t function,
+static bool source_json_record_reader_body(SourceContext *ctx, SourceNode *site, uint32_t function,
     const SourceJsonClassSchema *classes, XrXirOp mode) {
-    AstNode *call = site;
-    if (site->type != AST_CALL_EXPR) {
-        call = source_alloc(ctx, 1, sizeof(*call));
+    SourceNode *call = site;
+    if (source_form(ctx, site) != AST_CALL_EXPR) {
+        call = source_make_site(ctx, site);
         if (!call) return false;
-        *call = (AstNode){.type=AST_CALL_EXPR,.line=site->line,.column=site->column};
     }
     SourceEmissionScope saved = source_emission_scope(ctx);
     SourceTaskScope *task_scope = ctx->task_scope;
@@ -79,7 +78,7 @@ static bool source_json_record_reader_body(SourceContext *ctx, AstNode *site, ui
     return ok;
 }
 
-static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrXirType result,
+static bool source_json_record_reader_for(SourceContext *ctx, SourceNode *site, XrXirType result,
     XrXirOp mode, uint32_t *output) {
     const bool materialized = xr_xir_op_json_materialized_decode(mode);
     const bool rest = mode == XR_XIR_JSON_PARSE_WITH_REST;
@@ -163,7 +162,7 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
     if (ctx->function_count >= ctx->function_capacity)
         return source_fail(ctx, site, XR_XIR_BUDGET, "JSON record reader function budget exhausted");
     SourceJsonRecordReader *entry = source_alloc(ctx, 1, sizeof(*entry));
-    AstNode *declaration = source_alloc(ctx, 1, sizeof(*declaration));
+    SourceNode *declaration = source_make_function(ctx, site);
     char *name = source_alloc(ctx, 40, 1);
     XrXirLiteral *names = source_alloc(ctx, 2, sizeof(*names));
     XrXirType *parameters = source_alloc(ctx, 2, sizeof(*parameters));
@@ -181,8 +180,6 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
         .error_type=materialized || rest ? XR_XIR_NEVER : parser->error_type};
     ctx->identities[function] = (XrXirFunctionIdentity){.module=ctx->module};
     /* This generated ordinary declaration supplies its own propagation scope. */
-    *declaration = (AstNode){.type=AST_FUNCTION_DECL,.line=site->line,.column=site->column,
-        .as.function_decl={.body=site}};
     ctx->bodies[function].node = declaration;
     ctx->bodies[function].module = ctx->module;
     names[0] = materialized ? (XrXirLiteral){"value",5} : (XrXirLiteral){"text",4};
@@ -196,7 +193,7 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
     return true;
 }
 
-static bool source_json_parse_closed_record(SourceContext *ctx, AstNode *site,
+static bool source_json_parse_closed_record(SourceContext *ctx, SourceNode *site,
     const SourceDirectArguments *call, SourceValue *value) {
     uint32_t reader;
     XrXirTypedBodySignature signature = {0};
@@ -362,7 +359,7 @@ static bool source_json_binder_reads(SourceContext *ctx, const XrXirDeclarations
 }
 
 static bool source_json_prepare_reader(SourceContext *ctx, const XrXirDeclarations *declarations,
-    AstNode *site, uint32_t caller, uint32_t target, const XrXirJsonRecordReader *candidate, unsigned modes) {
+    SourceNode *site, uint32_t caller, uint32_t target, const XrXirJsonRecordReader *candidate, unsigned modes) {
     uint32_t parser_module = ctx->json_parse_module - 1, types_module = ctx->json_types_module - 1;
     uint32_t requester = declarations->functions[caller].module;
     if (!xr_xir_module_imports(declarations, requester, declarations->functions[target].module) ||
@@ -393,7 +390,7 @@ static bool source_json_prepare_reader(SourceContext *ctx, const XrXirDeclaratio
 
 /* A collection has no nominal owner. Its exact worker belongs to the
  * canonical JSON parser's module. */
-static bool source_json_prepare_scalar_tree(SourceContext *ctx, AstNode *site, uint32_t caller, XrXirType result,
+static bool source_json_prepare_scalar_tree(SourceContext *ctx, SourceNode *site, uint32_t caller, XrXirType result,
     unsigned modes) {
     SourceEmissionScope saved = source_emission_scope(ctx);
     ctx->function = caller;
@@ -415,9 +412,9 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
         if (!source_request_poll(ctx, NULL)) return false;
         if (ctx->bodies[f].checked_library || ctx->generics[f].parameter_count || ctx->identities[f].nominal_owner) continue;
         uint32_t module_id = ctx->identities[f].module;
-        AstNode *site = ctx->bodies[f].node;
+        SourceNode *site = ctx->bodies[f].node;
         if (!site && module_id < (uint32_t)ctx->graph->spec_count && ctx->modules[module_id].initializer == f)
-            site = ctx->graph->specs[module_id].ast;
+            site = source_module_root(ctx, module_id);
         if (!site) continue;
         for (uint32_t i = 0; i < ctx->functions[f].instruction_count; ++i) {
             if (!(i % 64) && !source_request_poll(ctx, NULL)) return false;

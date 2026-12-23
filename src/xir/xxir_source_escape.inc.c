@@ -5,21 +5,21 @@ static bool source_escape_prepare(SourceContext *ctx) {
     if (ctx->function_count && !declarations) return false;
     for (uint32_t f = 0; f < ctx->function_count; ++f) {
         if (!source_request_poll(ctx, NULL)) return false;
-        AstNode *node = ctx->bodies[f].node;
-        XrParamNode *const *parameters = NULL;
+        SourceNode *node = ctx->bodies[f].node;
+        SourceParameter *const *parameters = NULL;
         uint32_t count = 0;
-        if (node && (node->type == AST_FUNCTION_DECL || node->type == AST_FUNCTION_EXPR)) {
-            parameters = node->as.function_decl.params;
-            count = (uint32_t)node->as.function_decl.param_count;
-        } else if (node && node->type == AST_METHOD_DECL) {
-            parameters = node->as.method_decl.params;
-            count = (uint32_t)node->as.method_decl.param_count;
+        if (node && (source_form(ctx, node) == AST_FUNCTION_DECL || source_form(ctx, node) == AST_FUNCTION_EXPR)) {
+            parameters = source_function_decl_form(ctx, node).params;
+            count = (uint32_t)source_function_decl_form(ctx, node).param_count;
+        } else if (node && source_form(ctx, node) == AST_METHOD_DECL) {
+            parameters = source_method_decl_form(ctx, node).params;
+            count = (uint32_t)source_method_decl_form(ctx, node).param_count;
         }
         uint32_t physical = ctx->functions[f].parameter_count;
         if (count > physical) continue;
         const char **names = count ? source_alloc(ctx, count, sizeof(*names)) : NULL;
         if (count && !names) return false;
-        for (uint32_t p = 0; p < count; ++p) names[p] = parameters[p]->name;
+        for (uint32_t p = 0; p < count; ++p) names[p] = source_parameter_form(ctx, parameters[p]).name;
         declarations[f] = (XrXirEscapeDeclaration){names, count, physical - count};
     }
     XrXirDeclarations identities;
@@ -31,7 +31,7 @@ static bool source_escape_prepare(SourceContext *ctx) {
 }
 
 static void source_escape_failure(SourceContext *ctx, XrXirStatus status, XrXirEscapeDiagnostic diagnostic) {
-    AstNode *site = NULL;
+    SourceNode *site = NULL;
     if (diagnostic.function < ctx->function_count) {
         SourceFunction *body = &ctx->bodies[diagnostic.function];
         site = body->node;

@@ -45,7 +45,7 @@ static bool source_try_optional(SourceContext *ctx,SourceExpressionPlan *plan,So
     SourceValue error,none;
     if (!source_recipe_group(ctx,(XrXirInstruction){XR_XIR_PHI,XR_XIR_ERROR,{0},{0},0,{0}},
         inputs,handler.count*2,&error)) return false;
-    if (body->handler_count==UINT32_MAX || plan->syntax->node_id==UINT32_MAX)
+    if (body->handler_count==UINT32_MAX || source_origin(ctx, plan->syntax)==UINT32_MAX)
         return source_fail(ctx,plan->syntax,XR_XIR_BUDGET,"optional handler identity exhausted");
     route->selectors=source_alloc(ctx,1,sizeof(*route->selectors));
     if (!route->selectors) return false;
@@ -54,7 +54,7 @@ static bool source_try_optional(SourceContext *ctx,SourceExpressionPlan *plan,So
     uint32_t accepted=body->count;
     if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_NULLABLE_NONE,result,{0},{0},0,{0}},&none)) return false;
     XrXirSourceDebugPoint *point=&body->recipes[accepted].debug;
-    point->statement=plan->syntax->node_id+1;point->range=source_query_range(ctx,plan->syntax,NULL);
+    point->statement=source_origin(ctx, plan->syntax)+1;point->range=source_query_range(ctx,plan->syntax,NULL);
     point->flags|=XR_XIR_SOURCE_DEBUG_HANDLER_ACCEPT;
     route->selectors[0]=(XrXirSourceDebugSelector){accepted,accepted,UINT32_MAX};route->selector_count=1;
     uint32_t failure=body->current_block.identity,end=body->count;

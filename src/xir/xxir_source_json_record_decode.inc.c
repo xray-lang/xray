@@ -37,10 +37,10 @@ static bool source_json_decode_count(SourceContext *ctx, SourceJsonDecodeRecord 
     return !decode->explicit_policy || source_guard_close(ctx, &strict);
 }
 
-static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+static bool source_json_decode_value(SourceContext *ctx, SourceNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, SourceValue input, unsigned depth, SourceValue *output, SourceJsonPendingRecord **deferred);
 
-static bool source_json_decode_member(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+static bool source_json_decode_member(SourceContext *ctx, SourceNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, SourceValue object, SourceValue key, unsigned depth, SourceValue *output,
     SourceJsonPendingRecord **deferred) {
     SourceValue member;
@@ -49,7 +49,7 @@ static bool source_json_decode_member(SourceContext *ctx, AstNode *node, SourceJ
         source_json_decode_value(ctx, node, decode, type, member, depth, output, deferred);
 }
 
-static bool source_json_decode_nullable_record(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+static bool source_json_decode_nullable_record(SourceContext *ctx, SourceNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, SourceValue input, unsigned depth, SourceJsonPendingRecord **deferred) {
     if (!depth) return source_fail(ctx, node, XR_XIR_BUDGET, "JSON record decoding schema depth exhausted");
     SourceValue is_null, payload;
@@ -67,7 +67,7 @@ static bool source_json_decode_can_stage(SourceContext *ctx, const SourceJsonDec
         (decode->nested_collections && source_json_collection_element(&ctx->types, type, true));
 }
 
-static bool source_json_decode_optional_member(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+static bool source_json_decode_optional_member(SourceContext *ctx, SourceNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, bool defaulted, SourceValue object, SourceValue key, SourceValue present, unsigned depth,
     SourceValue *expected, SourceValue *output, SourceJsonPendingRecord **deferred) {
     SourceFunction *body = &ctx->bodies[ctx->function];
@@ -125,7 +125,7 @@ static bool source_json_decode_optional_member(SourceContext *ctx, AstNode *node
         source_json_decode_phi(ctx, absent, fewer, found, *expected, expected);
 }
 
-static bool source_json_decode_default_member(SourceContext *ctx, AstNode *node, XrXirType record,
+static bool source_json_decode_default_member(SourceContext *ctx, SourceNode *node, XrXirType record,
     uint32_t field, SourceValue *staged) {
     SourceFunction *body = &ctx->bodies[ctx->function];
     XrXirType type = xr_xir_nullable_element(&ctx->types, staged->type);
@@ -151,7 +151,7 @@ static bool source_json_decode_default_member(SourceContext *ctx, AstNode *node,
     return source_json_decode_phi(ctx, omitted_end, fallback, found, supplied, staged);
 }
 
-static bool source_json_decode_fields(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+static bool source_json_decode_fields(SourceContext *ctx, SourceNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, SourceValue object, unsigned depth, SourceValue *output,
     SourceJsonPendingRecord **deferred) {
     const SourceJsonDecodeClass *class_plan = source_json_find_class(decode->classes, type);
@@ -208,7 +208,7 @@ static bool source_json_decode_fields(SourceContext *ctx, AstNode *node, SourceJ
     return source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){type,0,fields,info.count}, output);
 }
 
-static bool source_json_decode_optional_value(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+static bool source_json_decode_optional_value(SourceContext *ctx, SourceNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, XrXirType element, SourceValue input, unsigned depth, SourceValue *output) {
     /* A present JSON null is itself a valid JSON.Value. */
     if (element == XR_XIR_JSON_VALUE)
@@ -255,7 +255,7 @@ static bool source_json_decode_array_input(SourceContext *ctx, SourceJsonDecodeR
             .args={input.id},.immediate=XR_XIR_JSON_ARRAY_ARM}, values);
 }
 
-static bool source_json_decode_scalar_map_row(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+static bool source_json_decode_scalar_map_row(SourceContext *ctx, SourceNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, SourceValue input, SourceValue *output) {
     XrXirType scalar = xr_xir_json_scalar_map_element(&ctx->types, type);
     const char *name = scalar == XR_XIR_I64 ? "jsonDecodeIntegerMapValue" :
@@ -287,7 +287,7 @@ static bool source_json_decode_scalar_map_row(SourceContext *ctx, AstNode *node,
 
 /* Publish the array only after every input element has matched. The shared
  * decode failure edge retires the private cell and any constructed elements. */
-static bool source_json_decode_array(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+static bool source_json_decode_array(SourceContext *ctx, SourceNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, XrXirType element, SourceValue input, unsigned depth, SourceValue *output) {
     XrXirType cell;
     SourceValue values, seed, store, place, zero, length;
@@ -312,7 +312,7 @@ static bool source_json_decode_array(SourceContext *ctx, AstNode *node, SourceJs
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=type,.args={store.id}}, output);
 }
 
-static bool source_json_decode_record_array(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+static bool source_json_decode_record_array(SourceContext *ctx, SourceNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, XrXirType element, SourceValue input, unsigned depth, SourceValue *output,
     SourceJsonPendingRecord **deferred) {
     SourceValue values, item, row;
@@ -347,7 +347,7 @@ static bool source_json_decode_map_keys(SourceContext *ctx, SourceJsonDecodeReco
 }
 
 /* Snapshot key order, then validate every row before applying any default. */
-static bool source_json_decode_record_map(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+static bool source_json_decode_record_map(SourceContext *ctx, SourceNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, XrXirType element, SourceValue input, unsigned depth, SourceValue *output,
     SourceJsonPendingRecord **deferred) {
     XrXirType key_array;
@@ -368,7 +368,7 @@ static bool source_json_decode_record_map(SourceContext *ctx, AstNode *node, Sou
 
 /* Walk the source Object's ordered keys and build into a private mutable
  * binding. Only the fully matched result leaves the decoder. */
-static bool source_json_decode_i64_map(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+static bool source_json_decode_i64_map(SourceContext *ctx, SourceNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, SourceValue input, unsigned depth, SourceValue *output) {
     XrXirType key_array, cell;
     const XrNativeTypeDeclaration *native = source_hash_native(ctx, type);
@@ -397,7 +397,7 @@ static bool source_json_decode_i64_map(SourceContext *ctx, AstNode *node, Source
 
 /* Stage typed values in the same order as the owned key snapshot. The
  * completed vectors are the only inputs to Map publication. */
-static bool source_json_decode_scalar_map(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+static bool source_json_decode_scalar_map(SourceContext *ctx, SourceNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, XrXirType element, SourceValue input, unsigned depth, SourceValue *output) {
     XrXirType key_array, array, cell;
     SourceValue object, keys, seed, store, place, zero, length;
@@ -432,7 +432,7 @@ static bool source_json_decode_scalar_map(SourceContext *ctx, AstNode *node, Sou
 
 /* The concrete Decodable proof excludes payloads. Only the selected
  * declaration name constructs a value, through the ordinary nominal action. */
-static bool source_json_decode_enum(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+static bool source_json_decode_enum(SourceContext *ctx, SourceNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, SourceValue spelling, SourceValue *output) {
     XrXirTypeDescription description = {0};
     XrXirStatus status = xr_xir_compile_type_description(&ctx->compile, &ctx->types, type, &description);
@@ -480,7 +480,7 @@ static bool source_json_decode_enum(SourceContext *ctx, AstNode *node, SourceJso
     return ok;
 }
 
-static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+static bool source_json_decode_value(SourceContext *ctx, SourceNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, SourceValue input, unsigned depth, SourceValue *output,
     SourceJsonPendingRecord **deferred) {
     if (!depth) return source_fail(ctx, node, XR_XIR_BUDGET, "JSON record decoding schema depth exhausted");
@@ -547,7 +547,7 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
     return true;
 }
 
-static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirType type, SourceValue input,
+static bool source_json_decode_checked(SourceContext *ctx, SourceNode *node, XrXirType type, SourceValue input,
     const SourceValue *policy, bool direct_array, bool checked_reader, SourceValue *output) {
     XrXirDeclarations declarations;
     XrXirModule module = source_module_view(ctx, &declarations);
@@ -621,7 +621,7 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
     return source_json_decode_phi(ctx, present_block, present, missing_block, missing, output);
 }
 
-static SourceName *source_json_record_match_reader(SourceContext *ctx, AstNode *node, XrXirType error) {
+static SourceName *source_json_record_match_reader(SourceContext *ctx, SourceNode *node, XrXirType error) {
     SourceName *check = source_json_declaration(ctx, ctx->json_require_module, "jsonRequireRecordMatch");
     if (check && check->kind == SOURCE_FUNCTION && source_declaration_exported(ctx, check)) {
         const uint32_t index = check->index;
@@ -640,7 +640,7 @@ static SourceName *source_json_record_match_reader(SourceContext *ctx, AstNode *
     return NULL;
 }
 
-static bool source_json_require_checked(SourceContext *ctx, AstNode *node, XrXirType target, XrXirType error,
+static bool source_json_require_checked(SourceContext *ctx, SourceNode *node, XrXirType target, XrXirType error,
     SourceName *reader, bool deferred, SourceValue *value) {
     SourceName *check = source_json_record_match_reader(ctx, node, error);
     SourceValue raw, decoded, matched, result;

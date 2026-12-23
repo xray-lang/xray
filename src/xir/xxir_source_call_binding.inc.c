@@ -10,7 +10,7 @@
  *   The source bridge reports checked binding failures and permutes completed
  *   values. Name matching and missing-parameter decisions belong to HIR.
  */
-static bool source_call_binding_failure(SourceContext *ctx, AstNode *node,
+static bool source_call_binding_failure(SourceContext *ctx, SourceNode *node,
     const SourceCallSyntax *call, uint32_t source, XrXirStatus status, XrXirTypedCallBindingError error) {
     if (error.kind == XR_XIR_TYPED_CALL_BIND_OK)
         return source_fail(ctx, node, status, "call binding has no declaration-owned parameter namespace");
@@ -26,20 +26,17 @@ static bool source_call_binding_failure(SourceContext *ctx, AstNode *node,
     case XR_XIR_TYPED_CALL_BIND_MISSING: message = "E0327: required parameter is not supplied"; break;
     default: return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "unknown call binding failure");
     }
-    AstNode site = {0};
-    if (node) { site.line = node->line; site.column = node->column; }
+    SourceSpan site = node ? source_span(ctx, node) : (SourceSpan){0};
     if (source < (uint32_t)call->arg_count) {
-        if (call->arguments[source]) {
-            site.line = call->arguments[source]->line; site.column = call->arguments[source]->column;
-        }
+        if (call->arguments[source]) site = source_span(ctx, call->arguments[source]);
         if (call->arg_labels && call->arg_labels[source].span.line > 0) {
             site.line = call->arg_labels[source].span.line; site.column = call->arg_labels[source].span.column;
         }
     }
-    return source_fail(ctx, &site, status, message);
+    return source_fail_at(ctx, site.line, site.column, status, message);
 }
 
-static bool source_call_binding_begin(SourceContext *ctx, AstNode *node,
+static bool source_call_binding_begin(SourceContext *ctx, SourceNode *node,
     SourceCallPlan *plan, const SourceCallSyntax *call) {
     if (!call->arg_labels) return true;
     XrXirTypedCallBindingError error = {0};
@@ -53,7 +50,7 @@ static bool source_call_binding_begin(SourceContext *ctx, AstNode *node,
     return true;
 }
 
-static bool source_call_binding_item(SourceContext *ctx, AstNode *node, SourceCallPlan *plan,
+static bool source_call_binding_item(SourceContext *ctx, SourceNode *node, SourceCallPlan *plan,
     const SourceCallSyntax *call, uint32_t source, uint32_t arity, bool spread, uint32_t *formal) {
     if (!plan->named_arguments) return true;
     const char *name = call->arg_labels[source].name;
@@ -65,7 +62,7 @@ static bool source_call_binding_item(SourceContext *ctx, AstNode *node, SourceCa
     return status == XR_XIR_OK || source_call_binding_failure(ctx, node, call, source, status, error);
 }
 
-static bool source_call_binding_complete(SourceContext *ctx, AstNode *node,
+static bool source_call_binding_complete(SourceContext *ctx, SourceNode *node,
     SourceCallPlan *plan, const SourceCallSyntax *call, uint32_t count) {
     if (!plan->named_arguments) return true;
     XrXirTypedCallBindingError error = {0};
@@ -79,7 +76,7 @@ static bool source_call_binding_complete(SourceContext *ctx, AstNode *node,
     return plan->values != NULL;
 }
 
-static bool source_call_binding_values(SourceContext *ctx, AstNode *node, const SourceCallPlan *plan) {
+static bool source_call_binding_values(SourceContext *ctx, SourceNode *node, const SourceCallPlan *plan) {
     if (!plan->named_arguments) return true;
     if (!plan->ordered_values || !plan->binding.argument_formals || !plan->values)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "call binding lost its argument storage");

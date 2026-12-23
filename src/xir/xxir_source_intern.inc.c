@@ -40,7 +40,7 @@ static SourceName *source_name_allocate(SourceContext *ctx) {
     return &ctx->name_block[ctx->name_used++];
 }
 static SourceName *source_name_bind(SourceContext *ctx,SourceName **head,const char *name,
-    AstNode *node,uint32_t item) {
+    SourceNode *node,uint32_t item) {
     SourceName *symbol=source_name_allocate(ctx);
     if(!symbol)return NULL;
     if(item&&!xr_hir_items_bind(ctx->items,item-1,symbol)) {
@@ -49,38 +49,38 @@ static SourceName *source_name_bind(SourceContext *ctx,SourceName **head,const c
     symbol->name=name;symbol->node=node;symbol->hir_item=item;
     symbol->next=*head;*head=symbol;return symbol;
 }
-static bool source_method_parameter_scope(SourceContext *ctx,AstNode *node,uint32_t *out) {
+static bool source_method_parameter_scope(SourceContext *ctx,SourceNode *node,uint32_t *out) {
     uint32_t item=0;
-    if(!xr_hir_items_find_scope(ctx->items,ctx->module,node->node_id,&item))
+    if(!xr_hir_items_find_scope(ctx->items,ctx->module,source_origin(ctx, node),&item))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"method parameter scope was not reserved");
     *out=item+1;return true;
 }
 /* Requirements claim the same declarations without creating body bindings. */
-static bool source_parameter_item(SourceContext *ctx,AstNode *node,const XrParamNode *param,
+static bool source_parameter_item(SourceContext *ctx,SourceNode *node,const SourceParameter *param,
     uint32_t parent,uint32_t *item) {
-    XrHirItemSpec spec={param->name,ctx->module,parent,node->node_id,param->line,param->column,XR_HIR_ITEM_PARAMETER};
+    XrHirItemSpec spec={source_parameter_form(ctx, param).name,ctx->module,parent,source_origin(ctx, node),source_parameter_form(ctx, param).line,source_parameter_form(ctx, param).column,XR_HIR_ITEM_PARAMETER};
     XrCompileResourceStatus status=xr_hir_items_claim(ctx->items,&spec,item);
     if(status!=XR_COMPILE_RESOURCE_OK)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"parameter declaration was not reserved");
     return true;
 }
-static SourceName *source_parameter_name(SourceContext *ctx,AstNode *node,const XrParamNode *param,
+static SourceName *source_parameter_name(SourceContext *ctx,SourceNode *node,const SourceParameter *param,
     uint32_t parent) {
     uint32_t item=0;
     if(!source_parameter_item(ctx,node,param,parent,&item))return NULL;
-    return source_name_bind(ctx,&ctx->locals,param->name,node,item+1);
+    return source_name_bind(ctx,&ctx->locals,source_parameter_form(ctx, param).name,node,item+1);
 }
 static SourceName *source_member_name(SourceContext *ctx,SourceName *owner,SourceName **head,
-    AstNode *node,const char *name) {
+    SourceNode *node,const char *name) {
     uint32_t item=0;
-    XrHirItemSpec spec={name,owner->module,owner->hir_item,node->node_id,node->line,node->column,
+    XrHirItemSpec spec={name,owner->module,owner->hir_item,source_origin(ctx, node),source_span(ctx, node).line,source_span(ctx, node).column,
         XR_HIR_ITEM_METHOD};
     if(!owner->hir_item||xr_hir_items_claim(ctx->items,&spec,&item)!=XR_COMPILE_RESOURCE_OK) {
         source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"method declaration was not reserved");return NULL;
     }
     return source_name_bind(ctx,head,name,node,item+1);
 }
-static SourceName *add_name(SourceContext *ctx, SourceName **head, const char *name, AstNode *node) {
+static SourceName *add_name(SourceContext *ctx, SourceName **head, const char *name, SourceNode *node) {
     if (!name || !*name || find_name(ctx, *head, name)) {
         source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "duplicate or empty declaration name");
         return NULL;
@@ -88,7 +88,7 @@ static SourceName *add_name(SourceContext *ctx, SourceName **head, const char *n
     return source_name_bind(ctx, head, name, node, 0);
 }
 /* The declaration's owner supplies the module ordinal directly. */
-static SourceName *add_module_name(SourceContext *ctx, uint32_t module, const char *name, AstNode *node) {
+static SourceName *add_module_name(SourceContext *ctx, uint32_t module, const char *name, SourceNode *node) {
     if (!ctx->names || module >= ctx->module_count) {
         source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid declaration owner module");
         return NULL;
@@ -101,8 +101,8 @@ static SourceName *add_module_name(SourceContext *ctx, uint32_t module, const ch
     SourceName **head = &ctx->names[module];
     if (!ctx->items || !name || !*name) return add_name(ctx, head, name, node);
     uint32_t item = 0;
-    XrHirItemSpec spec = {name, module, 0, node ? node->node_id : 0,
-        node ? node->line : 0, node ? node->column : 0, XR_HIR_ITEM_DECLARATION};
+    XrHirItemSpec spec = {name, module, 0, node ? source_origin(ctx, node) : 0,
+        node ? source_span(ctx, node).line : 0, node ? source_span(ctx, node).column : 0, XR_HIR_ITEM_DECLARATION};
     XrCompileResourceStatus status = xr_hir_items_claim(ctx->items, &spec, &item);
     if (status != XR_COMPILE_RESOURCE_OK || xr_hir_items_errors(ctx->items)) {
         source_fail(ctx, node, status == XR_COMPILE_RESOURCE_MEMORY_LIMIT ? XR_XIR_MEMORY_LIMIT :
@@ -113,11 +113,11 @@ static SourceName *add_module_name(SourceContext *ctx, uint32_t module, const ch
     }
     return source_name_bind(ctx, head, name, node, item + 1);
 }
-static bool source_type(SourceContext *ctx, XrTypeRef *ref, XrXirType *type);
+static bool source_type(SourceContext *ctx, SourceTypeRef *ref, XrXirType *type);
 static bool source_nominal_type(SourceContext *ctx, const char *name, XrXirType *type);
 static SourceName *source_nominal_name(SourceContext *ctx, const char *name);
-static bool source_error_type_ref(SourceContext *ctx,XrTypeRef *ref,XrXirType *output);
-static bool source_nominal_arguments(SourceContext *ctx, const char *name, XrTypeRef **arguments,
+static bool source_error_type_ref(SourceContext *ctx,SourceTypeRef *ref,XrXirType *output);
+static bool source_nominal_arguments(SourceContext *ctx, const char *name, SourceTypeRef **arguments,
     uint32_t count, XrXirType *type);
 static bool source_intern_type_raw(SourceContext *ctx, XrXirTypeNode node, XrXirType *type) {
     uint32_t span = xr_xir_type_span(&ctx->types,
@@ -269,15 +269,15 @@ static bool source_authentic_reference_context(SourceContext *ctx,
     if (no_suspend) signature.flags |= XR_XIR_CALLABLE_NO_SUSPEND;
     return source_intern_type(ctx, signature, type);
 }
-static bool source_reference_promise(SourceContext *ctx, AstNode *node,
+static bool source_reference_promise(SourceContext *ctx, SourceNode *node,
     uint32_t function, SourceExpectedType expected, XrXirType *type) {
     const XrXirTypeNode *context = expected.present ? xr_xir_callable_signature(&ctx->types, expected.type) : NULL;
     if (context && (context->flags & XR_XIR_CALLABLE_C_ABI)) {
         const XrXirTypeNode *actual = xr_xir_callable_signature(&ctx->types, *type);
         const XrXirFunctionIdentity *identity = &ctx->identities[function];
         if (function >= ctx->first_closure || identity->native_callable || identity->nominal_owner ||
-            !ctx->bodies[function].node || ctx->bodies[function].node->type != AST_FUNCTION_DECL ||
-            ctx->bodies[function].node->as.function_decl.is_extern)
+            !ctx->bodies[function].node || source_form(ctx, ctx->bodies[function].node) != AST_FUNCTION_DECL ||
+            source_function_decl_form(ctx, ctx->bodies[function].node).is_extern)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "CFn requires a module-level noncapturing function declaration");
         if (!actual || actual->element != XR_XIR_NEVER || actual->result != context->result ||
             actual->parameter_count != context->parameter_count || (actual->flags & XR_XIR_CALLABLE_REST))
@@ -310,14 +310,14 @@ static bool source_cell_type(SourceContext *ctx, XrXirType element, XrXirType *t
     return source_intern_type(ctx, (XrXirTypeNode) {XR_XIR_TYPE_CELL, element,
         NULL, 0, XR_XIR_UNIT, 0, 0, {0}}, type);
 }
-static bool source_ref_parameter_type(SourceContext *ctx, const XrParamNode *parameter,
+static bool source_ref_parameter_type(SourceContext *ctx, const SourceParameter *parameter,
     XrXirType element, XrXirType *physical) {
     const XrXirTypeNode *node = xr_xir_type_node(&ctx->types, element);
     if (node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE)) {
         if (ctx->diagnostic.status == XR_XIR_OK) {
             source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "ref parameter storage does not support a borrowed slice");
-            ctx->diagnostic.line = parameter->line;
-            ctx->diagnostic.column = parameter->column;
+            ctx->diagnostic.line = source_parameter_form(ctx, parameter).line;
+            ctx->diagnostic.column = source_parameter_form(ctx, parameter).column;
         }
         return false;
     }
@@ -328,7 +328,7 @@ static bool source_nullable_type(SourceContext *ctx, XrXirType element, XrXirTyp
         return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"nullable element must be an ordinary value type");
     return source_intern_type(ctx,(XrXirTypeNode){XR_XIR_TYPE_NULLABLE,element,NULL,0,XR_XIR_UNIT,0,0,{0}},type);
 }
-static XrGenericParam **source_type_parameters(SourceContext *ctx, int *count) {
+static SourceGenericParameter **source_type_parameters(SourceContext *ctx, int *count) {
     if (ctx->type_scope.active) {
         *count = (int)ctx->type_scope.count;
         return ctx->type_scope.parameters;

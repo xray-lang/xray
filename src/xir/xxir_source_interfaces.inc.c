@@ -6,31 +6,31 @@
  *
  * xxir_source_interfaces.inc.c - Abstract source declarations without bodies
  */
-static bool source_interface_declare(SourceContext *ctx, AstNode *node) {
-    if (!node || node->type != AST_INTERFACE_DECL)
+static bool source_interface_declare(SourceContext *ctx, SourceNode *node) {
+    if (!node || source_form(ctx, node) != AST_INTERFACE_DECL)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "interface declaration required");
-    InterfaceDeclNode *declaration = &node->as.interface_decl;
-    if (source_text_same(ctx,node,declaration->name,"Sendable"))
+    SourceInterfaceDeclForm declaration = source_interface_decl_form(ctx, node);
+    if (source_text_same(ctx,node,declaration.name,"Sendable"))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Sendable is a reserved intrinsic marker, not an ordinary interface");
-    if (declaration->type_param_count < 0 || declaration->type_param_count > 65536 ||
-        declaration->extends_count < 0 || declaration->method_count < 0 || declaration->property_count ||
-        (declaration->type_param_count && !declaration->type_params) ||
-        (declaration->extends_count && !declaration->extends) || (declaration->method_count && !declaration->methods))
+    if (declaration.type_param_count < 0 || declaration.type_param_count > 65536 ||
+        declaration.extends_count < 0 || declaration.method_count < 0 || declaration.property_count ||
+        (declaration.type_param_count && !declaration.type_params) ||
+        (declaration.extends_count && !declaration.extends) || (declaration.method_count && !declaration.methods))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "interface declaration contract is not admitted");
-    for (int p = 0; p < declaration->type_param_count; ++p) {
-        const XrGenericParam *parameter = declaration->type_params[p];
+    for (int p = 0; p < declaration.type_param_count; ++p) {
+        const SourceGenericParameter *parameter = declaration.type_params[p];
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (!parameter || !parameter->name || !*parameter->name)
+        if (!parameter || !source_generic_parameter_form(ctx, parameter).name || !*source_generic_parameter_form(ctx, parameter).name)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "interface type parameter is malformed");
         for (int earlier = 0; earlier < p; ++earlier) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            if (source_text_same(ctx, NULL, parameter->name, declaration->type_params[earlier]->name))
+            if (source_text_same(ctx, NULL, source_generic_parameter_form(ctx, parameter).name, source_generic_parameter_form(ctx, declaration.type_params[earlier]).name))
                 return source_fail(ctx, node, XR_XIR_BAD_TYPE, "duplicate interface type parameter");
         }
     }
-    SourceName *symbol = add_module_name(ctx, ctx->module, declaration->name, node);
+    SourceName *symbol = add_module_name(ctx, ctx->module, declaration.name, node);
     if (!symbol) return false;
-    uint32_t count = (uint32_t)declaration->type_param_count;
+    uint32_t count = (uint32_t)declaration.type_param_count;
     XrXirConstraint *constraints = count ? source_alloc(ctx, count, sizeof(*constraints)) : NULL;
     if (count && !constraints) return false;
     symbol->kind = SOURCE_INTERFACE; symbol->module = ctx->module; symbol->index = ctx->interfaces.count++;
@@ -38,18 +38,18 @@ static bool source_interface_declare(SourceContext *ctx, AstNode *node) {
     const char *module = ctx->modules[ctx->module].name;
     XrXirInterfaceDeclaration *record = (XrXirInterfaceDeclaration *)&ctx->interfaces.declarations[symbol->index];
     *record = (XrXirInterfaceDeclaration){{module,(uint32_t)source_text_size(ctx, module)},
-        {declaration->name,(uint32_t)source_text_size(ctx, declaration->name)},node->is_exported,constraints,count,NULL,0,NULL,0};
+        {declaration.name,(uint32_t)source_text_size(ctx, declaration.name)},source_is_exported(ctx, node),constraints,count,NULL,0,NULL,0};
     if (!source_query_declare(ctx, symbol, XR_XIR_SOURCE_TYPE, 0,
-        source_query_range(ctx, node, declaration->name))) return false;
+        source_query_range(ctx, node, declaration.name))) return false;
     XrXirSourceDeclaration *query = (XrXirSourceDeclaration *)&ctx->query.declarations[symbol->declaration - 1];
     query->generic_parameter_count = count; query->generic_constraints = constraints;
     return true;
 }
 static void source_interface_scope(SourceContext *ctx, SourceName *owner) {
-    InterfaceDeclNode *declaration = &owner->node->as.interface_decl;
+    SourceInterfaceDeclForm declaration = source_interface_decl_form(ctx, owner->node);
     ctx->module = owner->module;
-    ctx->type_scope = (SourceTypeScope){true,owner->node,declaration->type_params,
-        (uint32_t)declaration->type_param_count,declaration->type_param_count ? owner->declaration : 0,0};
+    ctx->type_scope = (SourceTypeScope){true,owner->node,declaration.type_params,
+        (uint32_t)declaration.type_param_count,declaration.type_param_count ? owner->declaration : 0,0};
 }
 static bool source_interface_constraints(SourceContext *ctx) {
     SourceTypeScope saved = ctx->type_scope;
@@ -67,26 +67,26 @@ static bool source_interface_constraints(SourceContext *ctx) {
 }
 static bool source_interface_method_scope(SourceContext *ctx, SourceName *owner, uint32_t member) {
     source_interface_scope(ctx,owner);
-    InterfaceDeclNode *parent = &owner->node->as.interface_decl;
-    AstNode *node = parent->methods[member];
-    if (!node || node->type != AST_INTERFACE_METHOD)
+    SourceInterfaceDeclForm parent = source_interface_decl_form(ctx, owner->node);
+    SourceNode *node = parent.methods[member];
+    if (!node || source_form(ctx, node) != AST_INTERFACE_METHOD)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"interface method declaration required");
-    InterfaceMethodNode *method = &node->as.interface_method;
-    uint32_t prefix = (uint32_t)parent->type_param_count;
-    if (method->type_param_count < 0 || (uint32_t)method->type_param_count > 65536 - prefix ||
-        (method->type_param_count && !method->type_params))
+    SourceInterfaceMethodForm method = source_interface_method_form(ctx, node);
+    uint32_t prefix = (uint32_t)parent.type_param_count;
+    if (method.type_param_count < 0 || (uint32_t)method.type_param_count > 65536 - prefix ||
+        (method.type_param_count && !method.type_params))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"interface method parameter scope is malformed");
-    uint32_t own = (uint32_t)method->type_param_count, count = prefix + own;
-    XrGenericParam **parameters = count ? source_alloc(ctx,count,sizeof(*parameters)) : NULL;
+    uint32_t own = (uint32_t)method.type_param_count, count = prefix + own;
+    SourceGenericParameter **parameters = count ? source_alloc(ctx,count,sizeof(*parameters)) : NULL;
     if (count && !parameters) return false;
     for (uint32_t p = 0; p < count; ++p) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        XrGenericParam *parameter = p < prefix ? parent->type_params[p] : method->type_params[p-prefix];
-        if (!parameter || !parameter->name || !*parameter->name)
+        SourceGenericParameter *parameter = p < prefix ? parent.type_params[p] : method.type_params[p-prefix];
+        if (!parameter || !source_generic_parameter_form(ctx, parameter).name || !*source_generic_parameter_form(ctx, parameter).name)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"interface method type parameter is malformed");
         for (uint32_t earlier = 0; earlier < p; ++earlier) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            if (source_text_same(ctx, NULL, parameter->name, parameters[earlier]->name))
+            if (source_text_same(ctx, NULL, source_generic_parameter_form(ctx, parameter).name, source_generic_parameter_form(ctx, parameters[earlier]).name))
                 return source_fail(ctx,node,XR_XIR_BAD_TYPE,"interface method type parameter duplicates or shadows a parameter");
         }
         parameters[p] = parameter;
@@ -129,17 +129,17 @@ static bool source_interface_method_query(SourceContext *ctx, SourceName *owner,
 }
 static bool source_interface_method(SourceContext *ctx, SourceName *owner,
     uint32_t member, XrXirInterfaceMethod *output) {
-    AstNode *node = owner->node->as.interface_decl.methods[member];
-    if (!node || node->type != AST_INTERFACE_METHOD)
+    SourceNode *node = source_interface_decl_form(ctx, owner->node).methods[member];
+    if (!node || source_form(ctx, node) != AST_INTERFACE_METHOD)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "interface method declaration required");
-    InterfaceMethodNode *method = &node->as.interface_method;
-    if (method->receiver_mode != XR_PARAM_READ || method->attr_count ||
-        method->borrow_origin_count || method->borrow_origin_syntax || method->param_count < 0 ||
-        method->param_count > 65536 || (method->param_count && !method->params))
+    SourceInterfaceMethodForm method = source_interface_method_form(ctx, node);
+    if (method.receiver_mode != XR_PARAM_READ || method.attr_count ||
+        method.borrow_origin_count || method.borrow_origin_syntax || method.param_count < 0 ||
+        method.param_count > 65536 || (method.param_count && !method.params))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "interface method contract is not admitted");
     uint32_t parameter_scope=0;
     if(!source_method_parameter_scope(ctx,node,&parameter_scope))return false;
-    SourceName *symbol = source_member_name(ctx,owner,&ctx->interface_members[owner->index],node,method->name);
+    SourceName *symbol = source_member_name(ctx,owner,&ctx->interface_members[owner->index],node,method.name);
     if (!symbol) return false;
     symbol->kind = SOURCE_INTERFACE; symbol->index = member; symbol->module = owner->module;
     if (!source_query_declare(ctx, symbol, XR_XIR_SOURCE_MEMBER, owner->declaration,
@@ -147,45 +147,45 @@ static bool source_interface_method(SourceContext *ctx, SourceName *owner,
     if (!source_query_syntax_role(ctx, symbol->declaration, XR_XIR_SOURCE_SYNTAX_METHOD, 0)) return false;
     ctx->interface_member_declarations[owner->index][member] = symbol->declaration;
     if (!source_interface_method_scope(ctx,owner,member)) return false;
-    uint32_t own = (uint32_t)method->type_param_count;
+    uint32_t own = (uint32_t)method.type_param_count;
     XrXirConstraint *constraints = own ? source_alloc(ctx,own,sizeof(*constraints)) : NULL;
     if (own && !constraints) return false;
     for (uint32_t p = 0; p < own; ++p)
-        if (!source_parameter_constraints(ctx,node,method->type_params[p],&constraints[p])) return false;
-    uint32_t count = (uint32_t)method->param_count;
+        if (!source_parameter_constraints(ctx,node,method.type_params[p],&constraints[p])) return false;
+    uint32_t count = (uint32_t)method.param_count;
     XrXirCallableParameter *parameters = count ? source_alloc(ctx, count, sizeof(*parameters)) : NULL;
     if (count && !parameters) return false;
     for (uint32_t p = 0; p < count; ++p) {
-        XrParamNode *parameter = method->params[p];
+        SourceParameter *parameter = method.params[p];
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (!parameter || !parameter->name || !*parameter->name || source_text_same(ctx, NULL, parameter->name, "this") ||
-            !parameter->type || parameter->pattern ||
-            (parameter->passing_mode != XR_PARAM_READ && parameter->passing_mode != XR_PARAM_MOVE) ||
-            parameter->is_rest || parameter->default_value)
+        if (!parameter || !source_parameter_form(ctx, parameter).name || !*source_parameter_form(ctx, parameter).name || source_text_same(ctx, NULL, source_parameter_form(ctx, parameter).name, "this") ||
+            !source_parameter_form(ctx, parameter).type || source_parameter_form(ctx, parameter).pattern ||
+            (source_parameter_form(ctx, parameter).passing_mode != XR_PARAM_READ && source_parameter_form(ctx, parameter).passing_mode != XR_PARAM_MOVE) ||
+            source_parameter_form(ctx, parameter).is_rest || source_parameter_form(ctx, parameter).default_value)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "interface method parameter contract is not admitted");
         uint32_t item=0;
         if(!source_parameter_item(ctx,node,parameter,parameter_scope,&item))return false;
-        if (!source_type(ctx, parameter->type, &parameters[p].type)) return false;
-        parameters[p].mode=parameter->passing_mode;
-        parameters[p].escaping=parameter->type->parameter_escaping;
+        if (!source_type(ctx, source_parameter_form(ctx, parameter).type, &parameters[p].type)) return false;
+        parameters[p].mode=source_parameter_form(ctx, parameter).passing_mode;
+        parameters[p].escaping=source_type_ref_form(ctx, source_parameter_form(ctx, parameter).type).parameter_escaping;
         if (parameters[p].type == XR_XIR_UNIT)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "interface method parameter must be a value type");
     }
     XrXirType result, signature, error;
-    if (!source_type(ctx, method->return_type, &result) ||
-        !source_error_clause_type(ctx,node,&method->throws_clause,&error) ||
+    if (!source_type(ctx, method.return_type, &result) ||
+        !source_error_clause_type(ctx,node,&method.throws_clause,&error) ||
         !source_signature(ctx, parameters, count, result, error, &signature)) return false;
-    if (xr_function_is_nosuspend(method->modifiers)) {
+    if (xr_function_is_nosuspend(method.modifiers)) {
         XrXirTypeNode declared = *xr_xir_callable_signature(&ctx->types, signature);
         declared.flags |= XR_XIR_CALLABLE_NO_SUSPEND;
         if (!source_intern_type(ctx, declared, &signature)) return false;
     }
-    *output = (XrXirInterfaceMethod){{method->name,(uint32_t)source_text_size(ctx, method->name)},signature,0,own,constraints};
+    *output = (XrXirInterfaceMethod){{method.name,(uint32_t)source_text_size(ctx, method.name)},signature,0,own,constraints};
     return source_interface_method_query(ctx, owner, member, output);
 }
 static bool source_interface_signature(SourceContext *ctx, SourceName *owner) {
-    InterfaceDeclNode *declaration = &owner->node->as.interface_decl;
-    uint32_t parents = (uint32_t)declaration->extends_count, methods = (uint32_t)declaration->method_count;
+    SourceInterfaceDeclForm declaration = source_interface_decl_form(ctx, owner->node);
+    uint32_t parents = (uint32_t)declaration.extends_count, methods = (uint32_t)declaration.method_count;
     XrXirInterfaceApplication *applications = parents ? source_alloc(ctx, parents, sizeof(*applications)) : NULL;
     XrXirInterfaceMethod *members = methods ? source_alloc(ctx, methods, sizeof(*members)) : NULL;
     uint32_t *identities = methods ? source_alloc(ctx, methods, sizeof(*identities)) : NULL;
@@ -193,7 +193,7 @@ static bool source_interface_signature(SourceContext *ctx, SourceName *owner) {
     ctx->interface_member_declarations[owner->index] = identities;
     for (uint32_t p = 0; p < parents; ++p)
         if (!((ctx)->diagnostic.status == XR_XIR_OK) ||
-            !source_interface_application(ctx, owner->node, declaration->extends[p], &applications[p])) return false;
+            !source_interface_application(ctx, owner->node, declaration.extends[p], &applications[p])) return false;
     for (uint32_t m = 0; m < methods; ++m)
         if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_interface_method(ctx, owner, m, &members[m])) return false;
     XrXirInterfaceDeclaration *record = (XrXirInterfaceDeclaration *)&ctx->interfaces.declarations[owner->index];

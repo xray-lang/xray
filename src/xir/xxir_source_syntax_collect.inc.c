@@ -19,22 +19,22 @@ static XrXirSourceRange source_query_name_span(SourceContext *ctx,XrNameSpan spa
     }
     return (XrXirSourceRange){ctx->module,span.line,span.column,span.line,span.column+(int)length};
 }
-static XrXirSourceRange source_query_token_range(SourceContext *ctx,AstNode *node) {
-    while(node&&(node->type==AST_CALL_EXPR||node->type==AST_ENUM_CONSTRUCT)) {
+static XrXirSourceRange source_query_token_range(SourceContext *ctx,SourceNode *node) {
+    while(node&&(source_form(ctx, node)==AST_CALL_EXPR||source_form(ctx, node)==AST_ENUM_CONSTRUCT)) {
         if(!((ctx)->diagnostic.status == XR_XIR_OK))return (XrXirSourceRange){ctx->module,0,0,0,0};
-        node=node->type==AST_CALL_EXPR?node->as.call_expr.callee:node->as.enum_construct.variant_path;
+        node=source_form(ctx, node)==AST_CALL_EXPR?source_call_expr_form(ctx, node).callee:source_enum_construct_form(ctx, node).variant_path;
     }
-    if(node&&node->type==AST_MEMBER_ACCESS&&node->as.member_access.name_span.line)
-        return source_query_name_span(ctx,node->as.member_access.name_span,node->as.member_access.name);
-    if(node&&node->type==AST_MEMBER_SET&&node->as.member_set.name_span.line)
-        return source_query_name_span(ctx,node->as.member_set.name_span,node->as.member_set.member);
-    if(node&&node->type==AST_COMPOUND_ASSIGNMENT&&node->as.compound_assignment.name_span.line)
-        return source_query_name_span(ctx,node->as.compound_assignment.name_span,node->as.compound_assignment.name);
-    if(node&&node->line>0&&node->column>0&&
-        (node->type==AST_ASSIGNMENT||node->type==AST_VARIABLE||node->type==AST_THIS_EXPR)) {
-        const char *name=node->type==AST_ASSIGNMENT?node->as.assignment.name:
-            node->type==AST_VARIABLE?node->as.variable.name:"this";
-        return source_query_name_span(ctx,(XrNameSpan){node->line,node->column},name);
+    if(node&&source_form(ctx, node)==AST_MEMBER_ACCESS&&source_member_access_form(ctx, node).name_span.line)
+        return source_query_name_span(ctx,source_member_access_form(ctx, node).name_span,source_member_access_form(ctx, node).name);
+    if(node&&source_form(ctx, node)==AST_MEMBER_SET&&source_member_set_form(ctx, node).name_span.line)
+        return source_query_name_span(ctx,source_member_set_form(ctx, node).name_span,source_member_set_form(ctx, node).member);
+    if(node&&source_form(ctx, node)==AST_COMPOUND_ASSIGNMENT&&source_compound_assignment_form(ctx, node).name_span.line)
+        return source_query_name_span(ctx,source_compound_assignment_form(ctx, node).name_span,source_compound_assignment_form(ctx, node).name);
+    if(node&&source_span(ctx, node).line>0&&source_span(ctx, node).column>0&&
+        (source_form(ctx, node)==AST_ASSIGNMENT||source_form(ctx, node)==AST_VARIABLE||source_form(ctx, node)==AST_THIS_EXPR)) {
+        const char *name=source_form(ctx, node)==AST_ASSIGNMENT?source_assignment_form(ctx, node).name:
+            source_form(ctx, node)==AST_VARIABLE?source_variable_form(ctx, node).name:"this";
+        return source_query_name_span(ctx,(XrNameSpan){source_span(ctx, node).line,source_span(ctx, node).column},name);
     }
     /* Other reference collection sites already carry one spelling node or an
      * explicit type/payload span. Query consumers still validate lexical bounds. */
@@ -124,8 +124,8 @@ static bool source_query_ref_argument(SourceContext *ctx,uint32_t declaration,Xr
     XrXirSourceMarker marker={range,declaration,XR_XIR_SOURCE_MARKER_REF_ARGUMENT};
     return source_copy_bytes(ctx,NULL,&facts[ctx->syntax.marker_count-1],&marker,sizeof(marker));
 }
-static bool source_query_move_value(SourceContext *ctx,uint32_t declaration,AstNode *node) {
-    XrXirSourceRange range=source_query_name_span(ctx,(XrNameSpan){node->line,node->column},"move");
+static bool source_query_move_value(SourceContext *ctx,uint32_t declaration,SourceNode *node) {
+    XrXirSourceRange range=source_query_name_span(ctx,(XrNameSpan){source_span(ctx, node).line,source_span(ctx, node).column},"move");
     if(ctx->diagnostic.status!=XR_XIR_OK)return false;
     XrXirSourceMarker *facts=source_query_append(ctx,ctx->syntax.markers,&ctx->syntax.marker_count,
         &ctx->syntax_marker_capacity,sizeof(*facts));

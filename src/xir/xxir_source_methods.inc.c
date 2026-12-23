@@ -10,7 +10,7 @@
  *   A READ receiver is one ordinary owned parameter. A struct or enum ref receiver is the
  *   caller's mutable cell, like any ref parameter; class methods never take one.
  */
-static bool source_generator_declaration(SourceContext *ctx,AstNode *node,uint32_t index,
+static bool source_generator_declaration(SourceContext *ctx,SourceNode *node,uint32_t index,
     XrXirFunctionIdentity *identity,uint32_t captures);
 static SourceName *source_method_find(SourceContext *ctx, XrXirType type, const char *name) {
     const XrXirTypeNode *node = xr_xir_type_node(&ctx->types, type);
@@ -31,18 +31,18 @@ typedef struct SourceStaticMethod {
     SourceName *method;
     SourceSubstitution substitution;
 } SourceStaticMethod;
-static bool source_static_select(SourceContext *ctx, AstNode *node, SourceName *receiver,
+static bool source_static_select(SourceContext *ctx, SourceNode *node, SourceName *receiver,
     bool ground_only, SourceStaticMethod *selected) {
-    MemberAccessNode *member = &node->as.member_access;
-    AstNode *path = member->object; SourceTypeArguments arguments = {0};
+    SourceMemberAccessForm member = source_member_access_form(ctx, node);
+    SourceNode *path = member.object; SourceTypeArguments arguments = {0};
     /* A resolved value binding shadows a nominal of the same spelling.
      * Imports, type paths and unbound prelude names still need full selection. */
-    if (path->type==AST_VARIABLE && source_name_ready(receiver))
+    if (source_form(ctx, path)==AST_VARIABLE && source_name_ready(receiver))
         return ctx->diagnostic.status==XR_XIR_OK;
     SourceName *owner = NULL, *binding = NULL;
     if (!source_nominal_path(ctx, path, &arguments, &binding, &owner)) return false;
     if (!owner || owner->kind != SOURCE_NOMINAL) return true;
-    SourceName *method = find_name(ctx, ctx->nominal_methods[owner->index], member->name);
+    SourceName *method = find_name(ctx, ctx->nominal_methods[owner->index], member.name);
     if (!method)
         return ground_only || source_fail(ctx, node, XR_XIR_BAD_TYPE, "type-qualified access requires a static method");
     const XrXirFunctionIdentity *identity = source_method_identity(ctx,node,method);
@@ -63,7 +63,7 @@ static bool source_static_select(SourceContext *ctx, AstNode *node, SourceName *
     selected->method = method; selected->substitution = arguments.substitution;
     return true;
 }
-static bool source_static_value(SourceContext *ctx, AstNode *node, SourceStaticMethod *selected,
+static bool source_static_value(SourceContext *ctx, SourceNode *node, SourceStaticMethod *selected,
     SourceExpectedType expected, SourceValue *value) {
     if (!source_unsafe_value(ctx, node, selected->method->index)) return false;
     const XrXirFunction *function = &ctx->functions[selected->method->index];
@@ -107,7 +107,7 @@ static bool source_class_virtual_method(SourceContext *ctx,SourceName *method) {
         if(owner->fields[f].flags&(XR_XIR_FIELD_PRIVATE|XR_XIR_FIELD_PROTECTED))return false;
     return true;
 }
-static bool source_class_method_reference(SourceContext *ctx,AstNode *node,SourceValue receiver,
+static bool source_class_method_reference(SourceContext *ctx,SourceNode *node,SourceValue receiver,
     SourceName *method,SourceValue *value) {
     XrXirFunction function=ctx->functions[method->index];uint32_t count=function.parameter_count-1;
     XrXirCallableParameter *parameters=count?source_alloc(ctx,count,sizeof(*parameters)):NULL;
@@ -136,7 +136,7 @@ static bool source_class_method_reference(SourceContext *ctx,AstNode *node,Sourc
  * export is reachable only inside that module's scope. Report the miss where
  * the source names the method; otherwise it surfaces later as a
  * constructed-module failure without a source position. */
-static bool source_nominal_declaration_imported(SourceContext *ctx, AstNode *node,
+static bool source_nominal_declaration_imported(SourceContext *ctx, SourceNode *node,
     uint32_t ordinal, const char *missing_import, const char *not_exported) {
     const XrXirNominalDeclaration *declaration=&ctx->nominals.declarations[ordinal];
     uint32_t declaring = UINT32_MAX;
@@ -158,7 +158,7 @@ static bool source_nominal_declaration_imported(SourceContext *ctx, AstNode *nod
 }
 /* An inherited method keeps the declaration that owns it, so its module is
  * required in addition to the receiver type's module. */
-static bool source_method_receiver_imported(SourceContext *ctx, AstNode *node, XrXirType type,
+static bool source_method_receiver_imported(SourceContext *ctx, SourceNode *node, XrXirType type,
     const XrXirFunctionIdentity *method) {
     if (xr_xir_type_is_cell(&ctx->types, type)) type = xr_xir_cell_element(&ctx->types, type);
     const XrXirTypeNode *receiver = xr_xir_type_node(&ctx->types, type);
@@ -177,15 +177,15 @@ static bool source_method_receiver_imported(SourceContext *ctx, AstNode *node, X
 }
 /* `reference_receiver` is the receiver's place syntax when the method borrows
  * it as a ref receiver, NULL when the receiver is an ordinary value. */
-static bool source_method_call(SourceContext *ctx, AstNode *node, SourceValue receiver,
-    AstNode *reference_receiver, SourceName *method, SourceExpectedType result_context, SourceValue *value) {
+static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue receiver,
+    SourceNode *reference_receiver, SourceName *method, SourceExpectedType result_context, SourceValue *value) {
     const XrXirFunctionIdentity *identity = source_method_identity(ctx,node,method);
     if (!identity) return false;
     if (!source_method_receiver_imported(ctx, node, receiver.type, identity)) return false;
     if (identity->method_kind == XR_XIR_STATIC_METHOD)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "static method requires type-qualified access");
     if(source_class_virtual_method(ctx,method)) {
-        if(node->as.call_expr.type_arg_count)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"virtual class method requires a closed declaration");
+        if(source_call_expr_form(ctx, node).type_arg_count)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"virtual class method requires a closed declaration");
         if(identity->member_access && ctx->identities[ctx->function].nominal_owner!=identity->nominal_owner)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"method requires its declaration owner");
         SourceDirectRequest direct={.function=method->index,.receiver=&receiver,
@@ -193,22 +193,22 @@ static bool source_method_call(SourceContext *ctx, AstNode *node, SourceValue re
         SourceDirectArguments prepared={0};SourceValue bound;
         /* The dispatch site uses the receiver's static type before ABI argument conversion. */
         if(!source_direct_arguments(ctx,node,&direct,&prepared)||prepared.receiver_count!=1||!prepared.count||
-            !source_class_method_reference(ctx,node->as.call_expr.callee,receiver,method,&bound))return false;
+            !source_class_method_reference(ctx,source_call_expr_form(ctx, node).callee,receiver,method,&bound))return false;
         XrXirStatus status=xr_xir_typed_body_call_method(ctx->typed_body,prepared.signature,bound.type,bound.id,ctx->request);
         if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"method dispatch lost its declared argument owner");
         uint32_t reference_before=ctx->query.reference_count;
-        return source_query_target_token_reference(ctx,node->as.call_expr.callee,method->declaration,XR_XIR_SOURCE_CALL)&&
+        return source_query_target_token_reference(ctx,source_call_expr_form(ctx, node).callee,method->declaration,XR_XIR_SOURCE_CALL)&&
             source_direct_call_signature(ctx,node,method->index,&prepared,reference_before)&&
             source_hir_call_group(ctx,prepared.signature,(XrXirInstruction){.op=XR_XIR_CALL_INDIRECT,
                 .type=prepared.result,.immediate=bound.id},prepared.values+1,value);
     }
-    CallExprNode *call = &node->as.call_expr;
+    SourceCallExprForm call = source_call_expr_form(ctx, node);
     const XrXirTypeNode *returned=xr_xir_type_node(&ctx->types,ctx->functions[method->index].result);
     if (identity->nominal_owner && source_mem_buffer(ctx,identity->nominal_owner-1u) &&
         (xr_xir_type_is_pointer(&ctx->types,ctx->functions[method->index].result) ||
          (returned && returned->kind==XR_XIR_TYPE_SLICE))) {
-        AstNode *object=call->callee->as.member_access.object;
-        SourceName *binding=object && (object->type==AST_VARIABLE || object->type==AST_THIS_EXPR)?source_ref_binding(ctx,object):NULL;
+        SourceNode *object=source_member_access_form(ctx, call.callee).object;
+        SourceName *binding=object && (source_form(ctx, object)==AST_VARIABLE || source_form(ctx, object)==AST_THIS_EXPR)?source_ref_binding(ctx,object):NULL;
         if (!binding || (binding->kind!=SOURCE_LOCAL && binding->kind!=SOURCE_SLOT) || binding->construction)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Buffer borrowing requires one stable receiver binding");
     }
@@ -226,14 +226,14 @@ static bool source_method_call(SourceContext *ctx, AstNode *node, SourceValue re
     XrXirInstruction op = {kind,prepared.result,{0},{0},method->index,{0}};
     uint32_t reference_before=ctx->query.reference_count;
     return source_type_arguments(ctx,node,prepared.substitution.types,prepared.substitution.count,&op) &&
-        source_query_target_token_reference(ctx,call->callee,
+        source_query_target_token_reference(ctx,call.callee,
             method->declaration,XR_XIR_SOURCE_CALL) &&
         source_direct_call_signature(ctx,node,method->index,&prepared,reference_before) &&
         source_hir_call_group(ctx,prepared.signature,op,prepared.values,value);
 }
 /* A direct ref receiver uses the same actual owner/path capability as ref
  * arguments. Bound borrowed function captures remain independently closed. */
-static bool source_ref_method_call(SourceContext *ctx, AstNode *node, AstNode *object,
+static bool source_ref_method_call(SourceContext *ctx, SourceNode *node, SourceNode *object,
     SourceName *method, SourceExpectedType result_context, SourceValue *value) {
     SourceName *symbol=source_ref_binding(ctx,object);
     if (!symbol) return source_fail(ctx,object,XR_XIR_BAD_TYPE,"ref receiver does not name a binding");
@@ -241,7 +241,7 @@ static bool source_ref_method_call(SourceContext *ctx, AstNode *node, AstNode *o
     if (!source_reference_place(ctx,object,&receiver)) return false;
     return source_method_call(ctx,node,receiver,object,method,result_context,value) && source_fact_push(ctx,symbol,0);
 }
-static bool source_member_value(SourceContext *ctx, AstNode *node, SourceName *base,
+static bool source_member_value(SourceContext *ctx, SourceNode *node, SourceName *base,
     SourceTypeArguments *type_arguments, SourceExpectedType expected, SourceValue *value) {
     if (ctx->diagnostic.status != XR_XIR_OK) return false;
     /* The module check already resolved a direct name in this scope. A
@@ -261,19 +261,19 @@ static bool source_member_value(SourceContext *ctx, AstNode *node, SourceName *b
             return source_static_value(ctx, node, &selected, expected, value);
         }
     }
-    if (source_constructor_receiver(ctx, node->as.member_access.object)) {
+    if (source_constructor_receiver(ctx, source_member_access_form(ctx, node).object)) {
         const XrXirNominalDeclaration *decl = &ctx->nominals.declarations[ctx->identities[ctx->function].nominal_owner - 1];
         for (uint32_t f = 0; f < decl->field_count; ++f) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             const XrXirLiteral *name = &decl->fields[f].name;
-            if (source_text_size(ctx, node->as.member_access.name) == name->length && source_span_same(ctx, NULL, node->as.member_access.name, name->bytes, name->length)) {
+            if (source_text_size(ctx, source_member_access_form(ctx, node).name) == name->length && source_span_same(ctx, NULL, source_member_access_form(ctx, node).name, name->bytes, name->length)) {
                 if (type_arguments->count) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "field value has no method type parameters");
-                return source_constructor_field(ctx, node, node->as.member_access.name, value, NULL);
+                return source_constructor_field(ctx, node, source_member_access_form(ctx, node).name, value, NULL);
             }
         }
     }
     SourceValue receiver;
-    if (!expression(ctx, node->as.member_access.object, &receiver)) return false;
+    if (!expression(ctx, source_member_access_form(ctx, node).object, &receiver)) return false;
     if(source_interface_value(ctx,receiver.type))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"interface value requires a declared method call");
     if (xr_xir_type_is_channel(&ctx->types,receiver.type)) {
@@ -287,7 +287,7 @@ static bool source_member_value(SourceContext *ctx, AstNode *node, SourceName *b
     if (xr_xir_type_is_array(&ctx->types, receiver.type)) {
         if (type_arguments->count)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array property has no method type arguments");
-        const XrNativeMemberDeclaration *member = source_array_member(ctx, node, node->as.member_access.name);
+        const XrNativeMemberDeclaration *member = source_array_member(ctx, node, source_member_access_form(ctx, node).name);
         if (!member || member->is_method || member->is_static || member->operation != XR_NATIVE_OPERATION_ARRAY_CAPACITY)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array property requires its governed read contract");
         return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_CAPACITY, XR_XIR_I64,
@@ -300,18 +300,18 @@ static bool source_member_value(SourceContext *ctx, AstNode *node, SourceName *b
         SourceRequirementValueRequest request = {receiver,type_arguments,expected};
         return source_requirement_value(ctx,node,&request,value);
     }
-    if (xr_xir_type_is_enum(&ctx->types, receiver.type) && source_text_same(ctx, NULL, node->as.member_access.name, "name")) {
+    if (xr_xir_type_is_enum(&ctx->types, receiver.type) && source_text_same(ctx, NULL, source_member_access_form(ctx, node).name, "name")) {
         if (type_arguments->count) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "enum name is not generic");
         return source_enum_text(ctx, node, receiver, SOURCE_ENUM_NAME, value);
     }
-    if (xr_xir_type_is_enum(&ctx->types, receiver.type) && source_text_same(ctx, NULL, node->as.member_access.name, "ordinal")) {
+    if (xr_xir_type_is_enum(&ctx->types, receiver.type) && source_text_same(ctx, NULL, source_member_access_form(ctx, node).name, "ordinal")) {
         if (type_arguments->count) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "enum ordinal is not generic");
         uint32_t declaration = xr_xir_type_node(&ctx->types, receiver.type)->nominal.declaration;
         uint32_t member = ctx->nominal_variants[declaration][ctx->nominals.declarations[declaration].variant_count];
         return source_query_target_token_reference(ctx,node, member, XR_XIR_SOURCE_READ) &&
             source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ENUM_TAG, XR_XIR_I64, {receiver.id,0}, {0}, 0, {0}}, value);
     }
-    SourceName *method = source_method_find(ctx, receiver.type, node->as.member_access.name);
+    SourceName *method = source_method_find(ctx, receiver.type, source_member_access_form(ctx, node).name);
     if (!method) {
         if (type_arguments->count) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "field value has no method type parameters");
         return source_struct_get_value(ctx, node, receiver, value);
@@ -357,14 +357,14 @@ static bool source_member_value(SourceContext *ctx, AstNode *node, SourceName *b
         source_recipe_group(ctx, op, &receiver, 1, value);
 }
 /* Builtin collisions are specific to the enum access domain. */
-static bool source_enum_method_name(SourceContext *ctx, SourceName *owner, AstNode *node) {
-    MethodDeclNode *method = &node->as.method_decl;
-    const char *name = method->name;
+static bool source_enum_method_name(SourceContext *ctx, SourceName *owner, SourceNode *node) {
+    SourceMethodDeclForm method = source_method_decl_form(ctx, node);
+    const char *name = method.name;
     if (!((ctx)->diagnostic.status == XR_XIR_OK) || !name) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"enum method name is missing");
     size_t length;
     if (!source_text_length(ctx,node,name,&length)) return false;
-    if ((!method->is_static && (source_text_same(ctx, NULL, name, "name") || source_text_same(ctx, NULL, name, "ordinal") || source_text_same(ctx, NULL, name, "toString"))) ||
-        (method->is_static && source_text_same(ctx, NULL, name, "variants")))
+    if ((!method.is_static && (source_text_same(ctx, NULL, name, "name") || source_text_same(ctx, NULL, name, "ordinal") || source_text_same(ctx, NULL, name, "toString"))) ||
+        (method.is_static && source_text_same(ctx, NULL, name, "variants")))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"method conflicts with enum builtin member");
     const XrXirNominalDeclaration *declaration = &ctx->nominals.declarations[owner->index];
     for (uint32_t v = 0; v < declaration->variant_count; ++v) {
@@ -379,77 +379,77 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
     for (uint32_t d = 0; d < ctx->nominals.count; ++d) {
         SourceName *owner = ctx->nominal_sources[d];
         if (owner->checked_library || xir_native_opaque_storage(ctx->nominals.declarations[d].native.native_id)) continue;
-        bool enumeration = owner->node->type == AST_ENUM_DECL;
+        bool enumeration = source_form(ctx, owner->node) == AST_ENUM_DECL;
         SourceNominalDeclaration declaration;
         if (!source_nominal_declaration(ctx,owner->node,&declaration)) return false;
         ctx->module = owner->module;
         for (int m = 0; m < declaration.method_count; ++m) {
-            AstNode *node = declaration.methods[m];
+            SourceNode *node = declaration.methods[m];
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            if (!node || node->type != AST_METHOD_DECL)
+            if (!node || source_form(ctx, node) != AST_METHOD_DECL)
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"nominal method declaration is malformed");
-            MethodDeclNode *method = &node->as.method_decl;
-            if (xr_function_is_nosuspend(method->modifiers) && (owner->node->type != AST_CLASS_DECL || method->is_constructor))
+            SourceMethodDeclForm method = source_method_decl_form(ctx, node);
+            if (xr_function_is_nosuspend(method.modifiers) && (source_form(ctx, owner->node) != AST_CLASS_DECL || method.is_constructor))
                 return source_fail(ctx, node, XR_XIR_BAD_TYPE, "nosuspend fn requires an ordinary class method");
-            if (method->is_constructor) {
+            if (method.is_constructor) {
                 if (enumeration) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"enum variants provide construction");
                 if (!source_constructor_declare(ctx, owner, node, next)) return false;
                 continue;
             }
-            if (owner->node->type == AST_CLASS_DECL && !method->is_static &&
-                (method->receiver_mode == XR_PARAM_REF || method->receiver_mode == XR_PARAM_MOVE))
-                return source_fail_position(ctx, node, method->receiver_mode_span.line, method->receiver_mode_span.column,
-                    XR_XIR_BAD_TYPE, method->receiver_mode == XR_PARAM_REF ?
+            if (source_form(ctx, owner->node) == AST_CLASS_DECL && !method.is_static &&
+                (method.receiver_mode == XR_PARAM_REF || method.receiver_mode == XR_PARAM_MOVE))
+                return source_fail_position(ctx, node, method.receiver_mode_span.line, method.receiver_mode_span.column,
+                    XR_XIR_BAD_TYPE, method.receiver_mode == XR_PARAM_REF ?
                     "class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)" :
                     "class methods cannot declare a move receiver (remove 'move' to use the object by reference)");
-            bool by_reference = method->receiver_mode == XR_PARAM_REF && !method->is_static &&
-                owner->node->type != AST_CLASS_DECL;
-            if ((method->is_private && method->is_protected) ||
-                (method->is_override && (owner->node->type!=AST_CLASS_DECL || method->is_static || method->type_param_count ||
-                    !ctx->nominals.declarations[d].parent)) || method->is_getter || method->is_setter || method->is_static_constructor ||
-                method->is_variadic || (method->is_operator && !source_mem_method_contract(ctx,owner,method)) ||
-                (method->receiver_mode != XR_PARAM_READ && !by_reference) || method->attr_count ||
-                ((method->borrow_origin_count || method->borrow_origin_syntax) && !source_mem_method_contract(ctx,owner,method)) ||
-                !method->body || method->param_count < 0 || method->param_count >= 65536)
+            bool by_reference = method.receiver_mode == XR_PARAM_REF && !method.is_static &&
+                source_form(ctx, owner->node) != AST_CLASS_DECL;
+            if ((method.is_private && method.is_protected) ||
+                (method.is_override && (source_form(ctx, owner->node)!=AST_CLASS_DECL || method.is_static || method.type_param_count ||
+                    !ctx->nominals.declarations[d].parent)) || method.is_getter || method.is_setter || method.is_static_constructor ||
+                method.is_variadic || (method.is_operator && !source_mem_method_contract(ctx,owner,&method)) ||
+                (method.receiver_mode != XR_PARAM_READ && !by_reference) || method.attr_count ||
+                ((method.borrow_origin_count || method.borrow_origin_syntax) && !source_mem_method_contract(ctx,owner,&method)) ||
+                !method.body || method.param_count < 0 || method.param_count >= 65536)
                 return source_fail(ctx, node, XR_XIR_BAD_TYPE, "method declaration contract is not admitted");
             if (enumeration) {
                 if (!source_enum_method_name(ctx,owner,node)) return false;
             } else {
-                ClassDeclNode *decl = owner->node->type == AST_CLASS_DECL ? &owner->node->as.class_decl : &owner->node->as.struct_decl;
-                for (int f = 0; f < decl->field_count; ++f) {
+                SourceClassDeclForm decl = source_class_decl_form(ctx, owner->node);
+                for (int f = 0; f < decl.field_count; ++f) {
                     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-                    if (source_text_same(ctx, NULL, method->name, decl->fields[f]->as.field_decl.name))
+                    if (source_text_same(ctx, NULL, method.name, source_field_decl_form(ctx, decl.fields[f]).name))
                         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"field and method names must be distinct");
                 }
             }
-            SourceName *symbol = source_member_name(ctx,owner,&ctx->nominal_methods[d],node,method->name);
+            SourceName *symbol = source_member_name(ctx,owner,&ctx->nominal_methods[d],node,method.name);
             if (!symbol) return false;
             if (*next >= ctx->first_closure)
                 return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "method function inventory mismatch");
             uint32_t index = (*next)++; ctx->function = index;
-            uint32_t access = method->is_private ? XR_XIR_MEMBER_PRIVATE :
-                method->is_protected ? XR_XIR_MEMBER_PROTECTED : XR_XIR_MEMBER_PUBLIC;
+            uint32_t access = method.is_private ? XR_XIR_MEMBER_PRIVATE :
+                method.is_protected ? XR_XIR_MEMBER_PROTECTED : XR_XIR_MEMBER_PUBLIC;
             ctx->identities[index] = (XrXirFunctionIdentity) {.module = owner->module,
                 .exported = access ? 0 : ctx->nominals.declarations[d].exported, .nominal_owner = d + 1, .member_access = access,
-                .promises = method->is_override ? XR_XIR_FUNCTION_OVERRIDE : 0,
-                .method_kind = method->is_static ? XR_XIR_STATIC_METHOD : XR_XIR_READ_METHOD};
-            if (xr_function_is_nosuspend(method->modifiers))
+                .promises = method.is_override ? XR_XIR_FUNCTION_OVERRIDE : 0,
+                .method_kind = method.is_static ? XR_XIR_STATIC_METHOD : XR_XIR_READ_METHOD};
+            if (xr_function_is_nosuspend(method.modifiers))
                 ctx->identities[index].promises |= XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND;
-            if (xr_function_is_unsafe(method->modifiers)) ctx->identities[index].promises |= XR_XIR_FUNCTION_UNSAFE;
+            if (xr_function_is_unsafe(method.modifiers)) ctx->identities[index].promises |= XR_XIR_FUNCTION_UNSAFE;
             symbol->kind = SOURCE_FUNCTION; symbol->index = index; symbol->module = owner->module;
             SourceFunction *body = &ctx->bodies[index]; body->node = node; body->module = owner->module;
             if(!source_method_parameter_scope(ctx,node,&body->parameter_scope))return false;
             if (!source_nominal_function_scope(ctx,index,owner)) return false;
             if (!source_query_declare(ctx, symbol, XR_XIR_SOURCE_FUNCTION, owner->declaration,
-                source_query_range(ctx, node, method->name))) return false;
+                source_query_range(ctx, node, method.name))) return false;
             body->declaration = symbol->declaration;
             if (!source_query_syntax_role(ctx, symbol->declaration, XR_XIR_SOURCE_SYNTAX_METHOD,
-                (method->is_static ? XR_XIR_SOURCE_SYNTAX_STATIC : 0) |
-                (xr_function_is_unsafe(method->modifiers) ? XR_XIR_SOURCE_SYNTAX_UNSAFE : 0)) ||
-                !source_query_mode(ctx, symbol->declaration, method->receiver_mode, method->receiver_mode_span)) return false;
+                (method.is_static ? XR_XIR_SOURCE_SYNTAX_STATIC : 0) |
+                (xr_function_is_unsafe(method.modifiers) ? XR_XIR_SOURCE_SYNTAX_UNSAFE : 0)) ||
+                !source_query_mode(ctx, symbol->declaration, method.receiver_mode, method.receiver_mode_span)) return false;
             if (!source_method_scope(ctx, owner, index)) return false;
-            uint32_t offset = method->is_static ? 0 : 1;
-            uint32_t count = (uint32_t)method->param_count + offset;
+            uint32_t offset = method.is_static ? 0 : 1;
+            uint32_t count = (uint32_t)method.param_count + offset;
             body->parameters = count ? source_alloc(ctx, count, sizeof(*body->parameters)) : NULL;
             if (count && !body->parameters) return false;
             if (offset) {
@@ -457,23 +457,23 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
                 if (by_reference && !source_cell_type(ctx, owner->type, &body->parameters[0])) return false;
             }
             XrXirFunction *function = &ctx->functions[index];
-            *function = (XrXirFunction) {method->name, (uint32_t)source_text_size(ctx, method->name), body->parameters,
+            *function = (XrXirFunction) {method.name, (uint32_t)source_text_size(ctx, method.name), body->parameters,
                 count, XR_XIR_UNIT, NULL, 0, NULL, 0, NULL, 0, XR_XIR_NEVER,0,NULL,0,NULL};
-            if (!source_type(ctx, method->return_type, &function->result) ||
-                !source_error_clause_type(ctx,node,&method->throws_clause,&function->error_type)) return false;
-            for (int i = 0; i < method->param_count; ++i) {
-                XrParamNode *param = method->params[i];
-                bool parameter_reference = param->passing_mode == XR_PARAM_REF;
-                if (!param->type || (param->passing_mode != XR_PARAM_READ && param->passing_mode!=XR_PARAM_MOVE && !parameter_reference) ||
-                    (parameter_reference && param->default_value) ||
-                    param->pattern || param->is_rest || source_text_same(ctx, NULL, param->name, "this") ||
-                    !source_type(ctx, param->type, &body->parameters[i + offset]) ||
+            if (!source_type(ctx, method.return_type, &function->result) ||
+                !source_error_clause_type(ctx,node,&method.throws_clause,&function->error_type)) return false;
+            for (int i = 0; i < method.param_count; ++i) {
+                SourceParameter *param = method.params[i];
+                bool parameter_reference = source_parameter_form(ctx, param).passing_mode == XR_PARAM_REF;
+                if (!source_parameter_form(ctx, param).type || (source_parameter_form(ctx, param).passing_mode != XR_PARAM_READ && source_parameter_form(ctx, param).passing_mode!=XR_PARAM_MOVE && !parameter_reference) ||
+                    (parameter_reference && source_parameter_form(ctx, param).default_value) ||
+                    source_parameter_form(ctx, param).pattern || source_parameter_form(ctx, param).is_rest || source_text_same(ctx, NULL, source_parameter_form(ctx, param).name, "this") ||
+                    !source_type(ctx, source_parameter_form(ctx, param).type, &body->parameters[i + offset]) ||
                     (body->parameters[i + offset] == XR_XIR_UNIT && !parameter_reference))
                     return source_fail(ctx, node, XR_XIR_BAD_TYPE, "method parameter contract is not admitted");
                 if (parameter_reference && !source_ref_parameter_type(ctx, param, body->parameters[i + offset], &body->parameters[i + offset]))
                     return false;
             }
-            if (!source_move_parameters(ctx,index,method->params,(uint32_t)method->param_count,offset,NULL) ||
+            if (!source_move_parameters(ctx,index,method.params,(uint32_t)method.param_count,offset,NULL) ||
                 !source_generator_declaration(ctx,node,index,&ctx->identities[index],0) ||
                 !source_query_parameters(ctx, symbol->declaration)) return false;
         }
@@ -482,12 +482,12 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
 }
 static bool source_method_body(SourceContext *ctx) {
     SourceFunction *body = &ctx->bodies[ctx->function];
-    MethodDeclNode *method = &body->node->as.method_decl;
-    uint32_t offset = method->is_static ? 0 : 1;
-    for (uint32_t i = 0; i < (uint32_t)method->param_count + offset; ++i) {
-        const char *name = i >= offset ? method->params[i - offset]->name : "this";
+    SourceMethodDeclForm method = source_method_decl_form(ctx, body->node);
+    uint32_t offset = method.is_static ? 0 : 1;
+    for (uint32_t i = 0; i < (uint32_t)method.param_count + offset; ++i) {
+        const char *name = i >= offset ? source_parameter_form(ctx, method.params[i - offset]).name : "this";
         SourceName *symbol = i>=offset?
-            source_parameter_name(ctx,body->node,method->params[i-offset],body->parameter_scope):
+            source_parameter_name(ctx,body->node,method.params[i-offset],body->parameter_scope):
             add_name(ctx,&ctx->locals,name,body->node);
         if (!symbol) return false;
         symbol->kind = SOURCE_LOCAL; symbol->index = i; symbol->type = body->parameters[i];
@@ -497,22 +497,22 @@ static bool source_method_body(SourceContext *ctx) {
         }
         XrXirSourceRange range = source_query_range(ctx, body->node, NULL);
         if (i >= offset) {
-            const XrParamNode *parameter = method->params[i - offset];
-            range = (XrXirSourceRange) {ctx->module, parameter->line, parameter->column, parameter->line, 0};
-            if (parameter->column > 0 && source_text_size(ctx, name) <= (size_t)(INT_MAX - parameter->column))
-                range.end_column = parameter->column + (int)source_text_size(ctx, name);
+            const SourceParameter *parameter = method.params[i - offset];
+            range = (XrXirSourceRange) {ctx->module, source_parameter_form(ctx, parameter).line, source_parameter_form(ctx, parameter).column, source_parameter_form(ctx, parameter).line, 0};
+            if (source_parameter_form(ctx, parameter).column > 0 && source_text_size(ctx, name) <= (size_t)(INT_MAX - source_parameter_form(ctx, parameter).column))
+                range.end_column = source_parameter_form(ctx, parameter).column + (int)source_text_size(ctx, name);
         }
         if (!source_query_declare(ctx, symbol, XR_XIR_SOURCE_PARAMETER, body->declaration, range)) return false;
         if (i < offset) {
             if (!source_query_syntax_role(ctx, symbol->declaration, XR_XIR_SOURCE_SYNTAX_RECEIVER, 0)) return false;
         } else {
-            const XrParamNode *parameter = method->params[i-offset];
-            if (!source_query_mode(ctx, symbol->declaration, parameter->passing_mode, parameter->mode_span)) return false;
+            const SourceParameter *parameter = method.params[i-offset];
+            if (!source_query_mode(ctx, symbol->declaration, source_parameter_form(ctx, parameter).passing_mode, source_parameter_form(ctx, parameter).mode_span)) return false;
         }
-        symbol->declared_mode=i<offset?method->receiver_mode:method->params[i-offset]->passing_mode;
+        symbol->declared_mode=i<offset?method.receiver_mode:source_parameter_form(ctx, method.params[i-offset]).passing_mode;
         if(symbol->declared_mode==XR_PARAM_MOVE)symbol->mutable=true;
         if(!source_hir_parameter_declared(ctx,symbol))return false;
         source_query_binding_type(ctx, symbol);
     }
-    return statement(ctx, method->body, false);
+    return statement(ctx, method.body, false);
 }

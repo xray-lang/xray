@@ -14,12 +14,12 @@ static XrXirStatus source_calls_publish(SourceContext *ctx,XrXirSourceSnapshot *
     for(uint32_t i=0;i<ctx->function_count;++i) {
         if(!((ctx)->diagnostic.status == XR_XIR_OK))return ctx->diagnostic.status;
         const SourceFunction *body=&ctx->bodies[i];
-        const AstNode *node=body->node;
+        const SourceNode *node=body->node;
         if(!source_query_callable(ctx,body->declaration)||!node)continue;
         /* A generated body's AST borrow is not a second source declaration. */
         if(ctx->syntax.declarations[body->declaration-1].role==XR_XIR_SOURCE_SYNTAX_NONE)continue;
-        if(node->type!=AST_FUNCTION_DECL&&node->type!=AST_FUNCTION_EXPR&&node->type!=AST_METHOD_DECL)continue;
-        XrXirSourceRange range={body->module,node->line,node->column,node->end_line,node->end_column};
+        if(source_form(ctx, node)!=AST_FUNCTION_DECL&&source_form(ctx, node)!=AST_FUNCTION_EXPR&&source_form(ctx, node)!=AST_METHOD_DECL)continue;
+        XrXirSourceRange range={body->module,source_span(ctx, node).line,source_span(ctx, node).column,source_span(ctx, node).end_line,source_span(ctx, node).end_column};
         /* Missing parser bounds remain unknown; no synthetic whole-file range. */
         if(range.line<=0||range.column<=0||range.end_line<range.line||range.end_column<=0||
             (range.end_line==range.line&&range.end_column<=range.column))continue;

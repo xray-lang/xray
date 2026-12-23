@@ -19,7 +19,7 @@ typedef struct SourceRequirementHelper {
     SourceSubstitution substitution;
     XrXirType receiver, signature;
 } SourceRequirementHelper;
-static bool source_requirement_helper_body(SourceContext *ctx, AstNode *site,
+static bool source_requirement_helper_body(SourceContext *ctx, SourceNode *site,
     const SourceRequirementHelper *request) {
     XrXirType signature;
     if (!source_requirement_prove(ctx,site,request->selected.member,
@@ -45,7 +45,7 @@ static bool source_requirement_helper_body(SourceContext *ctx, AstNode *site,
     ctx->returned = true;
     return finish_body(ctx);
 }
-static bool source_requirement_helper(SourceContext *ctx, AstNode *site,
+static bool source_requirement_helper(SourceContext *ctx, SourceNode *site,
     const SourceRequirementHelper *request, uint32_t *output) {
     if (ctx->function_count >= ctx->function_capacity || ctx->function_count >= ctx->compile.limits.functions)
         return source_fail(ctx,site,XR_XIR_BUDGET,"bound requirement function budget exhausted");
@@ -108,10 +108,10 @@ static bool source_requirement_helper(SourceContext *ctx, AstNode *site,
     if (ok) *output = index;
     return ok;
 }
-static bool source_requirement_value(SourceContext *ctx, AstNode *node,
+static bool source_requirement_value(SourceContext *ctx, SourceNode *node,
     const SourceRequirementValueRequest *request, SourceValue *value) {
     SourceRequirementHelper helper = {0}; helper.receiver = request->receiver.type;
-    if (!source_requirement_select(ctx,node,request->receiver,node->as.member_access.name,&helper.selected)) return false;
+    if (!source_requirement_select(ctx,node,request->receiver,source_member_access_form(ctx, node).name,&helper.selected)) return false;
     XrXirInterfaceApplication application = helper.selected.application;
     const XrXirInterfaceMethod *method = &ctx->interfaces.declarations[application.declaration].methods[helper.selected.member];
     uint32_t parent = application.argument_count, own = method->own_parameter_count;

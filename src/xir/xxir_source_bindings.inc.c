@@ -1,36 +1,36 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Binding producers retain declaration order while consuming typed actions. */
 #include "xxir_source_recursive_binding.inc.c"
-static bool source_binding(SourceContext *ctx, AstNode *node, bool top) {
-    VarDeclNode *decl = &node->as.var_decl;
-    if (decl->attr_count || (!decl->initializer && (decl->is_const || !decl->type_annotation)))
+static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
+    SourceVarDeclForm decl = source_var_decl_form(ctx, node);
+    if (decl.attr_count || (!decl.initializer && (decl.is_const || !decl.type_annotation)))
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "binding needs an initializer or explicit mutable type and no attributes");
     SourceValue initial;
     XrXirType annotation = XR_XIR_UNIT;
-    if (decl->type_annotation && !source_type(ctx, decl->type_annotation, &annotation)) return false;
-    if (decl->initializer) {
-        AstNode *saved_initializer=ctx->recursive_initializer;
+    if (decl.type_annotation && !source_type(ctx, decl.type_annotation, &annotation)) return false;
+    if (decl.initializer) {
+        SourceNode *saved_initializer=ctx->recursive_initializer;
         const char *saved_name=ctx->recursive_name;
-        AstNode *saved_binding=ctx->binding_site;ctx->binding_site=node;
+        SourceNode *saved_binding=ctx->binding_site;ctx->binding_site=node;
         bool recursive=!top && source_recursive_binding_readonly(ctx,node);
-        const char *recursive_name=recursive?source_owned_text(ctx,decl->name):NULL;
+        const char *recursive_name=recursive?source_owned_text(ctx,decl.name):NULL;
         if(recursive&&!recursive_name)return false;
-        ctx->recursive_initializer=recursive?decl->initializer:NULL;
+        ctx->recursive_initializer=recursive?decl.initializer:NULL;
         ctx->recursive_name=recursive_name;
         uint32_t saved_constant = ctx->constant_initializer_owner;
-        ctx->constant_initializer_owner = decl->is_const && source_constant_tree(ctx, decl->initializer, 0) ?
+        ctx->constant_initializer_owner = decl.is_const && source_constant_tree(ctx, decl.initializer, 0) ?
             ctx->function + 1 : 0;
-        bool built=source_plan_expression(ctx,decl->initializer,
-            (SourceExpectedType){decl->type_annotation!=NULL,annotation,false,false},&initial);
+        bool built=source_plan_expression(ctx,decl.initializer,
+            (SourceExpectedType){decl.type_annotation!=NULL,annotation,false,false},&initial);
         ctx->constant_initializer_owner = saved_constant;
         ctx->recursive_initializer=saved_initializer;ctx->recursive_name=saved_name;
         ctx->binding_site=saved_binding;
         if(!built)return false;
     } else if (!source_default_value(ctx, node, annotation, &initial)) return false;
-    if (top && decl->type_annotation &&
+    if (top && decl.type_annotation &&
         !source_module_union_storage(ctx, node, annotation,
-            decl->initializer ? initial.static_type : XR_XIR_UNIT)) return false;
-    if (top && !decl->type_annotation) {
+            decl.initializer ? initial.static_type : XR_XIR_UNIT)) return false;
+    if (top && !decl.type_annotation) {
         XrXirType first=XR_XIR_UNIT;
         if (source_class_union_first_member(ctx, initial.type, &first))
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,
@@ -41,25 +41,25 @@ static bool source_binding(SourceContext *ctx, AstNode *node, bool top) {
     SourceConstantObject object = {0};
     SourceStaticInteger integer = {0};
     bool has_static_integer = false;
-    if(decl->is_const && decl->initializer) {
+    if(decl.is_const && decl.initializer) {
         if ((uint32_t)initial.type >= XR_XIR_CONSTRUCTED_TYPE_BASE)
-            object = source_constant_object(ctx, decl->initializer, initial.type);
+            object = source_constant_object(ctx, decl.initializer, initial.type);
         /* Literal bytes and resolved aliases share the Source lifetime.
          * Publishing a slot fact owns a separate copy at that boundary. */
-        if (!source_collection_key(ctx, decl->initializer, initial, &constant)) return false;
+        if (!source_collection_key(ctx, decl.initializer, initial, &constant)) return false;
         if (!constant.kind && xr_xir_type_is_integer(initial.type))
-            has_static_integer = source_fold_integer(ctx, decl->initializer, initial.type, &integer);
+            has_static_integer = source_fold_integer(ctx, decl.initializer, initial.type, &integer);
     }
     SourceName *symbol;
     bool initial_some = false;
     if (top) {
-        symbol = find_name(ctx, ctx->names[ctx->module], decl->name);
+        symbol = find_name(ctx, ctx->names[ctx->module], decl.name);
         if (!symbol || symbol->kind != SOURCE_SLOT) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "binding declaration missing");
         symbol->constant_key=constant;
         symbol->constant_object=object;
         symbol->has_static_integer=has_static_integer;
         symbol->static_integer=integer.value;
-        symbol->inferred=!decl->type_annotation;symbol->annotation=annotation;symbol->has_annotation=decl->type_annotation!=NULL;
+        symbol->inferred=!decl.type_annotation;symbol->annotation=annotation;symbol->has_annotation=decl.type_annotation!=NULL;
         if (symbol->inferred && !source_root_join_record(ctx,&initial)) return false;
         if (!source_binding_prepare(ctx, symbol, &initial)) return false;
         XrXirTypedBindingAction publication;
@@ -71,31 +71,31 @@ static bool source_binding(SourceContext *ctx, AstNode *node, bool top) {
     }
     for (SourceName *p = ctx->locals; p != ctx->scope; p = p->next) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (source_text_same(ctx, NULL, p->name, decl->name)) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "duplicate local name");
+        if (source_text_same(ctx, NULL, p->name, decl.name)) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "duplicate local name");
     }
     symbol = source_name_allocate(ctx);
     if (!symbol) return false;
     XrXirType logical_type=initial.type;
-    *symbol=(SourceName){.node=node,.kind=logical_type==XR_XIR_UNIT&&decl->is_const?SOURCE_UNIT_LOCAL:SOURCE_LOCAL,
+    *symbol=(SourceName){.node=node,.kind=logical_type==XR_XIR_UNIT&&decl.is_const?SOURCE_UNIT_LOCAL:SOURCE_LOCAL,
         /* owned: This AST loan ends with Source construction; HIR/history copy the name. */
-        .name=decl->name,.type=logical_type,.module=ctx->module,.mutable=!decl->is_const,.inferred=!decl->type_annotation,
-        .constant_object=object,.initializer_locals=ctx->locals,.declared_const=decl->is_const,.annotation=annotation,.has_annotation=decl->type_annotation!=NULL,.constant_key=constant,
+        .name=decl.name,.type=logical_type,.module=ctx->module,.mutable=!decl.is_const,.inferred=!decl.type_annotation,
+        .constant_object=object,.initializer_locals=ctx->locals,.declared_const=decl.is_const,.annotation=annotation,.has_annotation=decl.type_annotation!=NULL,.constant_key=constant,
         .has_static_integer=has_static_integer,.static_integer=integer.value};
     bool direct_borrowed=false;
-    if(!decl->is_const&&!source_local_borrowed_storage(ctx,symbol,&direct_borrowed))return false;
+    if(!decl.is_const&&!source_local_borrowed_storage(ctx,symbol,&direct_borrowed))return false;
     symbol->direct_borrowed=direct_borrowed;
     if(!source_query_declare(ctx,symbol,XR_XIR_SOURCE_BINDING,ctx->bodies[ctx->function].declaration,
         source_query_range(ctx,node,symbol->name)))return false;
     XrXirTypedBodyBinding binding={0};if(!source_hir_binding_register(ctx,symbol,&binding))return false;
     XrXirTypedBindingAction initialization;
-    if(!decl->type_annotation&&!decl->is_const&&!source_root_join_record(ctx,&initial))return false;
+    if(!decl.type_annotation&&!decl.is_const&&!source_root_join_record(ctx,&initial))return false;
     if(!source_hir_binding_use(ctx,node,symbol,XR_XIR_TYPED_BINDING_INITIALIZE,initial,&initialization))return false;
     uint32_t before=ctx->bodies[ctx->function].count;
     if(initialization.operation!=XR_XIR_INVALID&&
         !source_recipe_record(ctx,(XrXirInstruction){initialization.operation,initialization.physical,
             {initialization.logical==XR_XIR_UNIT?0:initial.id,0},{0},0,{0}},&initial))return false;
     if(!source_hir_binding_emitted(ctx,&initialization,&initial,before))return false;
-    if(initialization.operation!=XR_XIR_INVALID&&decl->type_annotation&&initial.type!=XR_XIR_UNIT)
+    if(initialization.operation!=XR_XIR_INVALID&&decl.type_annotation&&initial.type!=XR_XIR_UNIT)
         ctx->bodies[ctx->function].recipes[initial.id-ctx->functions[ctx->function].parameter_count].root.kind=1;
     symbol->index=initialization.route==XR_XIR_TYPED_BINDING_UNIT?UINT32_MAX:initial.id;
     symbol->next=ctx->locals;ctx->locals=symbol;
@@ -104,13 +104,13 @@ static bool source_binding(SourceContext *ctx, AstNode *node, bool top) {
 }
 #include "xxir_source_repl.inc.c"
 /* A nested function is a closure value bound immutably from its declaration on. */
-static bool source_nested_function(SourceContext *ctx, AstNode *node) {
-    FunctionDeclNode *decl = &node->as.function_decl;
+static bool source_nested_function(SourceContext *ctx, SourceNode *node) {
+    SourceFunctionDeclForm decl = source_function_decl_form(ctx, node);
     SourceName *symbol = NULL;
     for (SourceName *p = ctx->locals; p != ctx->scope; p = p->next) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (p->kind == SOURCE_PENDING && p->node == node) symbol = p;
-        else if (source_text_same(ctx, NULL, p->name, decl->name))
+        else if (source_text_same(ctx, NULL, p->name, decl.name))
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "duplicate local name");
     }
     SourceValue value;
@@ -119,7 +119,7 @@ static bool source_nested_function(SourceContext *ctx, AstNode *node) {
         symbol = source_alloc(ctx, 1, sizeof(*symbol));
         if (!symbol) return false;
         /* owned: The graph outlives this temporary binding; snapshot publication copies its name. */
-        *symbol = (SourceName){.next=ctx->locals,.name=decl->name,.imported=NULL,.node=node,.kind=SOURCE_PENDING,
+        *symbol = (SourceName){.next=ctx->locals,.name=decl.name,.imported=NULL,.node=node,.kind=SOURCE_PENDING,
             .index=UINT32_MAX,.module=ctx->module,.type=XR_XIR_UNIT,.mutable=false,
             .construction=false,.declaration=0,.inferred=false,.checked_library=false};
         if (!symbol->name) return false;
@@ -134,19 +134,19 @@ static bool source_nested_function(SourceContext *ctx, AstNode *node) {
     return true;
 }
 /* Reserve every nested function name of a block before its first statement runs. */
-static bool source_block_functions(SourceContext *ctx, AstNode *block) {
-    for (int i = 0; i < block->as.block.count; ++i) {
-        AstNode *node = block->as.block.statements[i];
+static bool source_block_functions(SourceContext *ctx, SourceNode *block) {
+    for (int i = 0; i < source_block_form(ctx, block).count; ++i) {
+        SourceNode *node = source_block_form(ctx, block).statements[i];
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (!node || node->type != AST_FUNCTION_DECL) continue;
+        if (!node || source_form(ctx, node) != AST_FUNCTION_DECL) continue;
         for (SourceName *p = ctx->locals; p != ctx->scope; p = p->next) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            if (source_text_same(ctx, NULL, p->name, node->as.function_decl.name))
+            if (source_text_same(ctx, NULL, p->name, source_function_decl_form(ctx, node).name))
                 return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "duplicate local name");
         }
         SourceName *symbol = source_alloc(ctx, 1, sizeof(*symbol));
         if (!symbol) return false;
-        *symbol = (SourceName){.next=ctx->locals,.name=node->as.function_decl.name,.imported=NULL,.node=node,.kind=SOURCE_PENDING,
+        *symbol = (SourceName){.next=ctx->locals,.name=source_function_decl_form(ctx, node).name,.imported=NULL,.node=node,.kind=SOURCE_PENDING,
             .index=UINT32_MAX,.module=ctx->module,.type=XR_XIR_UNIT,.mutable=false,
             .construction=false,.declaration=0,.inferred=false,.checked_library=false};
         ctx->locals = symbol;

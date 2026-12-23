@@ -17,7 +17,7 @@
 #include "xxir_type_arena.h"
 #include "xxir_enum.h"
 #include "xxir_compile_domain.h"
-static bool source_comptime_result_type(SourceContext *ctx,AstNode *node,XrXirType type) {
+static bool source_comptime_result_type(SourceContext *ctx,SourceNode *node,XrXirType type) {
     if (ctx->generics[ctx->function].parameter_count && xr_xir_type_span(&ctx->types,type))
         return true;
     XrXirCtfeStatus status=xr_xir_compile_ctfe_type_admit(&ctx->compile,&ctx->types,type);
@@ -28,7 +28,7 @@ static bool source_comptime_result_type(SourceContext *ctx,AstNode *node,XrXirTy
         return source_comptime_failure(ctx,node,status);
     return false;
 }
-static bool source_comptime_result_value(SourceContext *ctx,AstNode *node,
+static bool source_comptime_result_value(SourceContext *ctx,SourceNode *node,
     const XrXirValue *value,uint32_t arity) {
     if (!source_request_poll(ctx,node) || !value) return false;
     XrXirType type=(XrXirType)value->type;
@@ -69,7 +69,7 @@ static bool source_comptime_result_value(SourceContext *ctx,AstNode *node,
     return status==XR_XIR_VALUE_OK || source_fail(ctx,node,source_comptime_value_status(status),
         "comptime result graph admission failed");
 }
-static bool source_comptime_type_matches(SourceContext *ctx,AstNode *node,
+static bool source_comptime_type_matches(SourceContext *ctx,SourceNode *node,
     const XrXirTypes *source_types,XrXirType source_type,XrXirType target) {
     if ((uint32_t)source_type<XR_XIR_CONSTRUCTED_TYPE_BASE && (uint32_t)target<XR_XIR_CONSTRUCTED_TYPE_BASE)
         return source_type==target;
@@ -93,7 +93,7 @@ typedef struct SourceComptimeTupleFrame {
 #include "xxir_source_comptime_array.inc.c"
 #include "xxir_source_comptime_nominal.inc.c"
 #include "xxir_source_materialization.inc.c"
-static bool source_comptime_constant_leaf(SourceContext *ctx,AstNode *node,
+static bool source_comptime_constant_leaf(SourceContext *ctx,SourceNode *node,
     const XrXirValue *input,XrXirType target,SourceValue *output) {
     if (target==XR_XIR_UNIT) {
         if(input->type||input->reserved||input->payload)return false;
@@ -111,7 +111,7 @@ static bool source_comptime_constant_leaf(SourceContext *ctx,AstNode *node,
     XrXirOp op=target==XR_XIR_BOOL?XR_XIR_CONST_BOOL:target==XR_XIR_RUNE?XR_XIR_CONST_RUNE:xr_xir_float_bits(target)?XR_XIR_CONST_FLOAT:XR_XIR_CONST_INT;
     return source_recipe_record(ctx,(XrXirInstruction){op,target,{0},{0},input->payload,{0}},output);
 }
-static bool source_comptime_constant(SourceContext *ctx,AstNode *node,
+static bool source_comptime_constant(SourceContext *ctx,SourceNode *node,
     const XrXirValue *input,XrXirType target,SourceValue *output) {
     if (xr_xir_type_is_fixed_array(&ctx->types,target)) {
         XrXirType element=xr_xir_fixed_array_element(&ctx->types,target);

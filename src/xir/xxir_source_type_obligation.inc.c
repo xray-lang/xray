@@ -31,7 +31,7 @@ static void source_obligation_type(SourceContext *ctx, XrValueFormatSink sink, X
     if (!source_type_text(ctx, sink, type, 0, true)) source_obligation_text(sink, "?");
     source_obligation_text(sink, "`");
 }
-static bool source_error_bound_failure(SourceContext *ctx, AstNode *node,
+static bool source_error_bound_failure(SourceContext *ctx, SourceNode *node,
     XrXirType error, XrXirType declared) {
     char message[sizeof(ctx->diagnostic.message)];
     SourceObligationText text={message,0,sizeof(message)-1};
@@ -202,7 +202,7 @@ static bool source_obligation_message(SourceContext *ctx, const XrXirProofContex
     return explained && text.used > prefix;
 }
 /* Fails at node, moved to line and column when they are known. */
-static bool source_fail_position(SourceContext *ctx, AstNode *node, int line, int column, XrXirStatus status,
+static bool source_fail_position(SourceContext *ctx, SourceNode *node, int line, int column, XrXirStatus status,
     const char *message) {
     if (ctx->diagnostic.status != XR_XIR_OK) return false;
     source_fail(ctx, node, status, message);
@@ -210,24 +210,24 @@ static bool source_fail_position(SourceContext *ctx, AstNode *node, int line, in
     return false;
 }
 /* The written parameter list of a declared function or method. */
-static XrParamNode **source_obligation_params(AstNode *node, uint32_t *count, XrTypeRef **result) {
+static SourceParameter **source_obligation_params(const SourceContext *ctx, SourceNode *node, uint32_t *count, SourceTypeRef **result) {
     *count = 0; *result = NULL;
-    if (node && node->type == AST_FUNCTION_DECL) {
-        *count = (uint32_t) node->as.function_decl.param_count; *result = node->as.function_decl.return_type;
-        return node->as.function_decl.params;
+    if (node && source_form(ctx, node) == AST_FUNCTION_DECL) {
+        *count = (uint32_t) source_function_decl_form(ctx, node).param_count; *result = source_function_decl_form(ctx, node).return_type;
+        return source_function_decl_form(ctx, node).params;
     }
-    if (node && node->type == AST_METHOD_DECL) {
-        *count = (uint32_t) node->as.method_decl.param_count; *result = node->as.method_decl.return_type;
-        return node->as.method_decl.params;
+    if (node && source_form(ctx, node) == AST_METHOD_DECL) {
+        *count = (uint32_t) source_method_decl_form(ctx, node).param_count; *result = source_method_decl_form(ctx, node).return_type;
+        return source_method_decl_form(ctx, node).params;
     }
     return NULL;
 }
-static AstNode *source_obligation_field(SourceName *owner, XrXirLiteral name) {
-    if (!owner || !owner->node || (owner->node->type != AST_CLASS_DECL && owner->node->type != AST_STRUCT_DECL)) return NULL;
-    ClassDeclNode *syntax = owner->node->type == AST_CLASS_DECL ? &owner->node->as.class_decl : &owner->node->as.struct_decl;
-    for (int f = 0; f < syntax->field_count; ++f) {
-        const char *written = syntax->fields[f]->as.field_decl.name;
-        if (written && strlen(written) == name.length && !memcmp(written, name.bytes, name.length)) return syntax->fields[f];
+static SourceNode *source_obligation_field(const SourceContext *ctx, SourceName *owner, XrXirLiteral name) {
+    if (!owner || !owner->node || (source_form(ctx, owner->node) != AST_CLASS_DECL && source_form(ctx, owner->node) != AST_STRUCT_DECL)) return NULL;
+    SourceClassDeclForm syntax = source_class_decl_form(ctx, owner->node);
+    for (int f = 0; f < syntax.field_count; ++f) {
+        const char *written = source_field_decl_form(ctx, syntax.fields[f]).name;
+        if (written && strlen(written) == name.length && !memcmp(written, name.bytes, name.length)) return syntax.fields[f];
     }
     return NULL;
 }
@@ -235,29 +235,29 @@ static AstNode *source_obligation_field(SourceName *owner, XrXirLiteral name) {
 static bool source_declaration_failure(SourceContext *ctx, const XrXirModule *module, const XrXirConstraintSite *site,
     XrXirStatus status, const char *fallback) {
     char message[sizeof(ctx->diagnostic.message)];
-    AstNode *node = NULL;
+    SourceNode *node = NULL;
     int line = 0, column = 0;
     XrXirProofContext proof = {module, site->owner};
     const char *lead = site->markers == XR_XIR_CONSTRAINT_SENDABLE ? "a field of a Sendable class must be Sendable" : NULL;
     if (status != XR_XIR_BAD_TYPE || site->part == XR_XIR_SITE_NONE) return source_fail(ctx, NULL, status, fallback);
     if (site->owner.kind == XR_XIR_CONTEXT_FUNCTION && site->owner.declaration < ctx->function_count) {
         uint32_t f = site->owner.declaration, count = 0;
-        XrTypeRef *result = NULL;
+        SourceTypeRef *result = NULL;
         node = ctx->bodies[f].node; ctx->module = ctx->bodies[f].module;
-        XrParamNode **params = source_obligation_params(node, &count, &result);
+        SourceParameter **params = source_obligation_params(ctx, node, &count, &result);
         uint32_t offset = ctx->functions[f].parameter_count > count ? ctx->functions[f].parameter_count - count : 0;
         if (site->part == XR_XIR_SITE_PARAMETER && params && site->member >= offset) {
-            XrParamNode *param = params[site->member - offset];
-            line = param->type && param->type->line > 0 ? param->type->line : param->line;
-            column = param->type && param->type->line > 0 ? param->type->column : param->column;
-        } else if (site->part == XR_XIR_SITE_RESULT && result) line = result->line, column = result->column;
+            SourceParameter *param = params[site->member - offset];
+            line = source_parameter_form(ctx, param).type && source_type_ref_form(ctx, source_parameter_form(ctx, param).type).line > 0 ? source_type_ref_form(ctx, source_parameter_form(ctx, param).type).line : source_parameter_form(ctx, param).line;
+            column = source_parameter_form(ctx, param).type && source_type_ref_form(ctx, source_parameter_form(ctx, param).type).line > 0 ? source_type_ref_form(ctx, source_parameter_form(ctx, param).type).column : source_parameter_form(ctx, param).column;
+        } else if (site->part == XR_XIR_SITE_RESULT && result) line = source_type_ref_form(ctx, result).line, column = source_type_ref_form(ctx, result).column;
     } else if (site->owner.kind == XR_XIR_CONTEXT_NOMINAL && site->owner.declaration < ctx->nominals.count &&
                ctx->nominal_sources && ctx->nominal_sources[site->owner.declaration]) {
         SourceName *owner = ctx->nominal_sources[site->owner.declaration];
         const XrXirNominalDeclaration *d = &ctx->nominals.declarations[site->owner.declaration];
         node = owner->node; ctx->module = owner->module;
         if (site->part == XR_XIR_SITE_FIELD && site->member < d->field_count) {
-            AstNode *field = source_obligation_field(owner, d->fields[site->member].name);
+            SourceNode *field = source_obligation_field(ctx, owner, d->fields[site->member].name);
             if (field) node = field;
         }
     } else if (site->owner.kind == XR_XIR_CONTEXT_INTERFACE && site->owner.declaration < ctx->interfaces.count &&
@@ -285,7 +285,7 @@ static bool source_structure_field(SourceContext *ctx, const XrXirModule *module
             XrXirStatus shape = xr_xir_compile_type_expression_shape(&ctx->compile, module->types, d->fields[f].type,
                 d->parameter_count);
             if (shape == XR_XIR_OK) continue;
-            AstNode *field = source_obligation_field(owner, d->fields[f].name);
+            SourceNode *field = source_obligation_field(ctx, owner, d->fields[f].name);
             ctx->module = owner->module;
             return source_fail(ctx, field ? field : owner->node, status, fallback);
         }
@@ -311,7 +311,7 @@ static bool source_structure_failure(SourceContext *ctx, const XrXirModule *modu
     snprintf(message, sizeof(message), "field `%.*s` makes `%.*s` contain itself by value, so it has no finite size; "
         "a class field would end the cycle", (int) field.length, (const char *) field.bytes,
         (int) d->name.length, (const char *) d->name.bytes);
-    AstNode *node = source_obligation_field(owner, field);
+    SourceNode *node = source_obligation_field(ctx, owner, field);
     ctx->module = owner->module;
     return source_fail(ctx, node ? node : owner->node, status, message);
 }
@@ -353,12 +353,12 @@ static bool source_transfer_message(SourceContext *ctx, const XrXirModule *modul
         return snprintf(lead, sizeof(lead), "a %s error must be Sendable", kind) > 0 &&
             source_obligation_message(ctx, &proof, worker->error_type, XR_XIR_CONSTRAINT_SENDABLE, lead, message, capacity);
     uint32_t count = 0;
-    XrTypeRef *result = NULL;
-    XrParamNode **params = source_obligation_params(ctx->bodies[callee].node, &count, &result);
+    SourceTypeRef *result = NULL;
+    SourceParameter **params = source_obligation_params(ctx, ctx->bodies[callee].node, &count, &result);
     uint32_t offset = worker->parameter_count > count ? worker->parameter_count - count : 0;
     for (uint32_t p = 0; p < worker->parameter_count; ++p) {
         if (source_obligation_holds(ctx, &proof, worker->parameters[p], XR_XIR_CONSTRAINT_SENDABLE)) continue;
-        const char *name = params && p >= offset ? params[p - offset]->name : NULL;
+        const char *name = params && p >= offset ? source_parameter_form(ctx, params[p - offset]).name : NULL;
         if (name) snprintf(lead, sizeof(lead), "the %s argument `%s` must be Sendable", kind, name);
         else snprintf(lead, sizeof(lead), "a value the %s captures must be Sendable", kind);
         return source_obligation_message(ctx, &proof, worker->parameters[p], XR_XIR_CONSTRAINT_SENDABLE,

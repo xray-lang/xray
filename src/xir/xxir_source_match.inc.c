@@ -21,9 +21,9 @@ typedef struct SourceMatchPlan {
 static bool source_match_arm_narrow(SourceContext *ctx,const SourceExpressionPlan *scrutinee,
     const SourceMatchArm *arm,const SourceFact **pushed) {
     *pushed=NULL;
-    if (arm->count!=1 || !arm->patterns[0].node || arm->patterns[0].node->type!=AST_PATTERN_TYPE) return true;
+    if (arm->count!=1 || !arm->patterns[0].node || source_form(ctx, arm->patterns[0].node)!=AST_PATTERN_TYPE) return true;
     const SourceExpressionPlan *read=scrutinee;
-    for (uint32_t depth=0;read && read->syntax->type==AST_GROUPING;++depth) {
+    for (uint32_t depth=0;read && source_form(ctx, read->syntax)==AST_GROUPING;++depth) {
         if (depth>=128) return source_fail(ctx,read->syntax,XR_XIR_BUDGET,"match scrutinee grouping depth exhausted");
         read=read->left;
     }
@@ -46,8 +46,8 @@ static bool source_match_arm_unnarrow(SourceContext *ctx,const SourceFact *pushe
 /* Pattern declarations own lexical identity before any runtime payload exists. */
 static bool source_match_prepare(SourceContext *ctx, SourceExpressionPlan *plan) {
     if (plan->match || !plan->left->type_ready) return true;
-    AstNode *node=plan->syntax;MatchExprNode *match=&node->as.match_expr;
-    if (match->arm_count<=0 || (uint32_t)match->arm_count>UINT32_MAX/2)
+    SourceNode *node=plan->syntax;SourceMatchExprForm match = source_match_expr_form(ctx, node);
+    if (match.arm_count<=0 || (uint32_t)match.arm_count>UINT32_MAX/2)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"match requires arms and a scrutinee");
     XrXirType type=plan->left->ground_type;
     if(source_interface_value(ctx,type))
@@ -59,7 +59,7 @@ static bool source_match_prepare(SourceContext *ctx, SourceExpressionPlan *plan)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"match scrutinee family is not admitted");
     SourceMatchPlan *prepared=source_recipe_storage(ctx,1,sizeof(*prepared));
     if (!prepared) return false;
-    prepared->count=(uint32_t)match->arm_count;
+    prepared->count=(uint32_t)match.arm_count;
     prepared->flat=xr_xir_type_is_enum(&ctx->types,type);
     if (!source_match_normalize_arms(ctx,node,type,&prepared->arms,&prepared->exhaustive)) return false;
     prepared->guards=source_recipe_storage(ctx,prepared->count,sizeof(*prepared->guards));
@@ -77,17 +77,17 @@ static bool source_match_prepare(SourceContext *ctx, SourceExpressionPlan *plan)
             if (!bound) return false;
             *bound=*symbol;bound->next=ctx->locals;ctx->locals=bound;
         }
-        MatchArmNode *arm=&match->arms[i]->as.match_arm;
+        SourceMatchArmForm arm = source_match_arm_form(ctx, match.arms[i]);
         /* More general arms may reject their input after binding a payload.
          * They need separate exit edges before we can publish lexical facts. */
-        if (arm->guard || arm->body->type==AST_BLOCK || !source_pattern_flat_variant(&prepared->arms[i]))
+        if (arm.guard || source_form(ctx, arm.body)==AST_BLOCK || !source_pattern_flat_variant(ctx, &prepared->arms[i]))
             prepared->flat=false;
         const SourceFact *narrowed=NULL;
         if (!source_match_arm_narrow(ctx,plan->left,&prepared->arms[i],&narrowed)) return false;
-        if (arm->guard && !(prepared->guards[i]=source_plan_collect(ctx,arm->guard,(SourceExpectedType){false,XR_XIR_UNIT, false, false}))) return false;
+        if (arm.guard && !(prepared->guards[i]=source_plan_collect(ctx,arm.guard,(SourceExpectedType){false,XR_XIR_UNIT, false, false}))) return false;
         /* A block introduces declarations in sequence; collect it at that lexical event. */
-        if (arm->body->type!=AST_BLOCK) {
-            prepared->values[i]=source_plan_collect(ctx,arm->body,(SourceExpectedType){false,XR_XIR_UNIT, false, false});
+        if (source_form(ctx, arm.body)!=AST_BLOCK) {
+            prepared->values[i]=source_plan_collect(ctx,arm.body,(SourceExpectedType){false,XR_XIR_UNIT, false, false});
             if (!prepared->values[i]) return false;
             if (!prepared->values[i]->type_ready) ready=false;
             else if (!i) result=prepared->values[i]->ground_type;
@@ -155,7 +155,7 @@ static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern
     if (pattern->binding) return source_match_bind(ctx,pattern->symbol,receiver);
     if (pattern->any) return true;
     if (pattern->boolean) return !test || source_match_test(ctx,receiver,pattern->truth,failures);
-    if (pattern->node->type==AST_PATTERN_RANGE) {
+    if (source_form(ctx, pattern->node)==AST_PATTERN_RANGE) {
         if (!test) return true;
         SourceValue low,high,condition;
         if (pattern->empty) return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_BOOL,XR_XIR_BOOL,{0},{0},0, {0}},&condition) &&
@@ -190,7 +190,7 @@ static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern
     }
     /* A synthesized-enum member test is one tag comparison; a Class-only member
      * set lowers to one nominal identity read. Both are XR_XIR_DATA_UNION_IS. */
-    if (pattern->node && pattern->node->type==AST_PATTERN_TYPE) {
+    if (pattern->node && source_form(ctx, pattern->node)==AST_PATTERN_TYPE) {
         SourceValue condition;
         if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_DATA_UNION_IS,XR_XIR_BOOL,
             {receiver.id,0},{0},(int64_t)pattern->type,{0}},&condition) ||
@@ -215,24 +215,24 @@ static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern
     return true;
 }
 #include "xxir_source_match_alternatives.inc.c"
-static bool source_match_body(SourceContext *ctx, AstNode *node, SourceExpectedType expected,
+static bool source_match_body(SourceContext *ctx, SourceNode *node, SourceExpectedType expected,
     SourceExpectedType task_context, SourceValue *value) {
-    if (node->type != AST_BLOCK) return source_task_expression(ctx, node, expected, task_context, value);
+    if (source_form(ctx, node) != AST_BLOCK) return source_task_expression(ctx, node, expected, task_context, value);
     *value=(SourceValue){.id=0,.type=XR_XIR_UNIT,.place={0}};
-    for (int i=0;i<node->as.block.count;++i) {
-        AstNode *part=node->as.block.statements[i];
-        if (i+1==node->as.block.count && part->type==AST_EXPR_STMT)
-            return source_task_expression(ctx, part->as.expr_stmt, expected, task_context, value);
+    for (int i=0;i<source_block_form(ctx, node).count;++i) {
+        SourceNode *part=source_block_form(ctx, node).statements[i];
+        if (i+1==source_block_form(ctx, node).count && source_form(ctx, part)==AST_EXPR_STMT)
+            return source_task_expression(ctx, source_expr_stmt_form(ctx, part), expected, task_context, value);
         if (!statement(ctx,part,false)) return false;
         if (ctx->returned) {
-            if (i+1!=node->as.block.count) return source_fail(ctx,part,XR_XIR_BAD_STRUCTURE,"unreachable match statements are not admitted");
+            if (i+1!=source_block_form(ctx, node).count) return source_fail(ctx,part,XR_XIR_BAD_STRUCTURE,"unreachable match statements are not admitted");
             return true;
         }
     }
     return true;
 }
-static bool source_match(SourceContext *ctx, AstNode *node, SourceExpectedType expected, bool result_required, SourceValue *value) {
-    MatchExprNode *match=&node->as.match_expr; SourceValue receiver;
+static bool source_match(SourceContext *ctx, SourceNode *node, SourceExpectedType expected, bool result_required, SourceValue *value) {
+    SourceMatchExprForm match = source_match_expr_form(ctx, node); SourceValue receiver;
     SourceExpressionPlan *plan=ctx->active_expression;
     if (!plan || plan->syntax!=node || !plan->left || !source_plan_complete(ctx,plan->left,&receiver)) return false;
     if (!source_match_prepare(ctx,plan)) return false;
@@ -247,7 +247,7 @@ static bool source_match(SourceContext *ctx, AstNode *node, SourceExpectedType e
     if (!body->block_count && !begin_block(ctx)) return false;
     uint32_t continuing=0;
     for (uint32_t i=0;i<count;++i) {
-        MatchArmNode *arm=&match->arms[i]->as.match_arm; SourceMatchFailure *failures=NULL;
+        SourceMatchArmForm arm = source_match_arm_form(ctx, match.arms[i]); SourceMatchFailure *failures=NULL;
         ctx->locals=saved; ctx->scope=saved;
         bool test=i+1<count || !exhaustive;
         if (prepared->flat) {
@@ -259,10 +259,10 @@ static bool source_match(SourceContext *ctx, AstNode *node, SourceExpectedType e
         if (!source_match_alternatives(ctx,&patterns[i],receiver,test,&failures)) return false;
         const SourceFact *narrowed=NULL;
         if (!source_match_arm_narrow(ctx,plan->left,&patterns[i],&narrowed)) return false;
-        if (arm->guard) {
+        if (arm.guard) {
             SourceValue condition;
             if (!source_plan_complete(ctx,prepared->guards[i],&condition)) return false;
-            if (condition.type!=XR_XIR_BOOL) return source_fail(ctx,arm->guard,XR_XIR_BAD_TYPE,"match guard requires bool");
+            if (condition.type!=XR_XIR_BOOL) return source_fail(ctx,arm.guard,XR_XIR_BAD_TYPE,"match guard requires bool");
             if (!source_match_test(ctx,condition,true,&failures)) return false;
         }
         SourceValue output;
@@ -270,13 +270,13 @@ static bool source_match(SourceContext *ctx, AstNode *node, SourceExpectedType e
             prepared->values[i]->expected=expected;
             if (!source_task_result_hint(ctx,prepared->values[i],plan->task_element_context,0) ||
                 !source_plan_complete(ctx,prepared->values[i],&output)) return false;
-        } else if (!source_match_body(ctx,arm->body,expected,plan->task_element_context,&output)) return false;
+        } else if (!source_match_body(ctx,arm.body,expected,plan->task_element_context,&output)) return false;
         if (prepared->flat || body->frontier!=entry) {
             if (!source_scope_end(ctx,typed_scope,entry)) return false;
         } else body->typed_scope=typed_scope;
         if (!ctx->returned) {
             if (!continuing) result=output.type;
-            else if (result!=output.type) return source_fail(ctx,arm->body,XR_XIR_BAD_TYPE,"match arms need the same admitted type");
+            else if (result!=output.type) return source_fail(ctx,arm.body,XR_XIR_BAD_TYPE,"match arms need the same admitted type");
             inputs[continuing*2]=(SourceValue){.id=body->current_block.identity,.type=XR_XIR_UNIT,.place={0}};
             inputs[continuing*2+1]=output; jumps[continuing++]=body->count;
             if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{0},0, {0}},NULL)) return false;

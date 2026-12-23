@@ -10,15 +10,15 @@
  *   The input Array owns real Tasks. A closed native signature creates an
  *   aggregate handle; the existing await path owns its error continuation.
  */
-static bool source_task_timeout_call(SourceContext *ctx,AstNode *node,
+static bool source_task_timeout_call(SourceContext *ctx,SourceNode *node,
     const XrNativeMemberDeclaration *member,SourceValue *output);
-static bool source_task_aggregate_receiver(SourceContext *ctx,AstNode *callee) {
-    AstNode *object=callee->as.member_access.object;
-    if(!object||object->type!=AST_VARIABLE||source_native_type_shadowed(ctx,object->as.variable.name))return false;
-    const XrNativeTypeDeclaration *native=source_native_find(ctx,object->as.variable.name);
+static bool source_task_aggregate_receiver(SourceContext *ctx,SourceNode *callee) {
+    SourceNode *object=source_member_access_form(ctx, callee).object;
+    if(!object||source_form(ctx, object)!=AST_VARIABLE||source_native_type_shadowed(ctx,source_variable_form(ctx, object).name))return false;
+    const XrNativeTypeDeclaration *native=source_native_find(ctx,source_variable_form(ctx, object).name);
     return native&&native->id==XR_NATIVE_DECLARATION_TASK;
 }
-static bool source_task_aggregate_type(SourceContext *ctx,AstNode *node,SourceValue input,
+static bool source_task_aggregate_type(SourceContext *ctx,SourceNode *node,SourceValue input,
     bool all,XrXirType *result) {
     const XrXirTypeNode *array=xr_xir_type_node(&ctx->types,input.type);
     const XrXirTypeNode *task=array&&array->kind==XR_XIR_TYPE_ARRAY?xr_xir_type_node(&ctx->types,array->element):NULL;
@@ -34,7 +34,7 @@ static bool source_task_aggregate_type(SourceContext *ctx,AstNode *node,SourceVa
 static bool source_task_query(const XrNativeMemberDeclaration *member) {
     return member->operation==XR_NATIVE_OPERATION_TASK_IS_MAIN || member->operation==XR_NATIVE_OPERATION_TASK_IS_CANCELLED;
 }
-static bool source_task_aggregate_reference(SourceContext *ctx,AstNode *node,
+static bool source_task_aggregate_reference(SourceContext *ctx,SourceNode *node,
     const XrNativeMemberDeclaration *member) {
     uint32_t declaration=0;
     for(uint32_t i=0;i<ctx->query.declaration_count;++i) {
@@ -70,10 +70,10 @@ static bool source_task_aggregate_reference(SourceContext *ctx,AstNode *node,
         row->type=(XrXirSourceType){result,ctx->task_declaration,true};row->parameters=parameter;row->parameter_count=member->parameter_count;
         row->generic_parent=ctx->task_declaration;row->generic_parent_count=2;
     }
-    return source_query_target_token_reference(ctx,node->as.member_access.object,ctx->task_declaration,XR_XIR_SOURCE_READ)&&
+    return source_query_target_token_reference(ctx,source_member_access_form(ctx, node).object,ctx->task_declaration,XR_XIR_SOURCE_READ)&&
         source_query_target_token_reference(ctx,node,declaration,XR_XIR_SOURCE_CALL);
 }
-static bool source_task_aggregate_begin(SourceContext *ctx,AstNode *node,uint32_t native,
+static bool source_task_aggregate_begin(SourceContext *ctx,SourceNode *node,uint32_t native,
     SourceValue input,SourceValue *output) {
     bool all=native==XR_NATIVE_OPERATION_TASK_ALL_BEGIN;
     XrXirType result;
@@ -102,53 +102,53 @@ static bool source_task_aggregate_begin(SourceContext *ctx,AstNode *node,uint32_
     }
     return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_CALL,result,{0},{0},target,{0}},&input,1,output);
 }
-static bool source_task_aggregate_call(SourceContext *ctx,AstNode *node,SourceValue *output) {
-    CallExprNode *call=&node->as.call_expr;
+static bool source_task_aggregate_call(SourceContext *ctx,SourceNode *node,SourceValue *output) {
+    SourceCallExprForm call = source_call_expr_form(ctx, node);
     if(!source_native_task_declaration(ctx))return false;
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_TASK);
-    const XrNativeMemberDeclaration *member=source_native_member(ctx,native,call->callee->as.member_access.name);
+    const XrNativeMemberDeclaration *member=source_native_member(ctx,native,source_member_access_form(ctx, call.callee).name);
     if(member && (member->operation==XR_NATIVE_OPERATION_TASK_YIELD ||
         member->operation==XR_NATIVE_OPERATION_TASK_CHECKPOINT)) {
         const bool checkpoint=member->operation==XR_NATIVE_OPERATION_TASK_CHECKPOINT;
         if(!member->is_public || !member->is_static || !member->is_method || member->parameter_count ||
-            call->arg_count || call->type_arg_count || call->default_arg_count)
+            call.arg_count || call.type_arg_count || call.default_arg_count)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,checkpoint ?
                 "Task.checkpoint takes no arguments or type arguments" : "Task.yieldNow takes no arguments or type arguments");
-        return source_task_aggregate_reference(ctx,call->callee,member) &&
+        return source_task_aggregate_reference(ctx,call.callee,member) &&
             source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_TASK_YIELD,.type=XR_XIR_UNIT,.immediate=checkpoint},output);
     }
     if(member&&source_task_query(member)) {
         const bool cancelled=member->operation==XR_NATIVE_OPERATION_TASK_IS_CANCELLED;
-        if(!member->is_public || !member->is_static || !member->is_method || member->parameter_count || call->arg_count ||
-            call->type_arg_count || call->default_arg_count)
+        if(!member->is_public || !member->is_static || !member->is_method || member->parameter_count || call.arg_count ||
+            call.type_arg_count || call.default_arg_count)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,cancelled ?
                 "Task.isCancelled takes no arguments or type arguments" : "Task.isMain takes no arguments or type arguments");
-        return source_task_aggregate_reference(ctx,call->callee,member) &&
+        return source_task_aggregate_reference(ctx,call.callee,member) &&
             source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_TASK_QUERY,.type=XR_XIR_BOOL,.immediate=cancelled},output);
     }
     if(member&&member->operation==XR_NATIVE_OPERATION_TASK_TIMEOUT)
         return source_task_timeout_call(ctx,node,member,output);
     if(!member||!member->is_public||!member->is_static||!member->is_method||
         (member->operation!=XR_NATIVE_OPERATION_TASK_ALL&&member->operation!=XR_NATIVE_OPERATION_TASK_FIRST)||
-        call->arg_count!=1||!call->arguments||call->type_arg_count||call->default_arg_count||
-        (call->arg_accesses&&call->arg_accesses[0]!=XR_CALL_ARG_PLAIN))
+        call.arg_count!=1||!call.arguments||call.type_arg_count||call.default_arg_count||
+        (call.arg_accesses&&call.arg_accesses[0]!=XR_CALL_ARG_PLAIN))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task aggregate requires its governed static recipe");
     uint32_t id=member->operation==XR_NATIVE_OPERATION_TASK_ALL?
         XR_NATIVE_OPERATION_TASK_ALL_BEGIN:XR_NATIVE_OPERATION_TASK_FIRST_BEGIN;
     if(!source_native_admit(ctx,native))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Task aggregate canonical declaration is missing");
-    AstNode *argument=call->arguments[0];
-    for(uint32_t depth=0;argument&&argument->type==AST_GROUPING;++depth) {
+    SourceNode *argument=call.arguments[0];
+    for(uint32_t depth=0;argument&&source_form(ctx, argument)==AST_GROUPING;++depth) {
         if(depth>=128)return source_fail(ctx,node,XR_XIR_BUDGET,"Task aggregate argument nesting exhausted");
         if(!(depth%64u)&&!source_request_poll(ctx,node))return false;
-        argument=argument->as.grouping;
+        argument=source_grouping_form(ctx, argument);
     }
-    if(!argument||argument->type==AST_MOVE_EXPR||
-        (argument->type==AST_VARIABLE&&argument->as.variable.access_marker_span.line>0)||
-        (argument->type==AST_THIS_EXPR&&argument->as.this_expr.access_marker_span.line>0))
+    if(!argument||source_form(ctx, argument)==AST_MOVE_EXPR||
+        (source_form(ctx, argument)==AST_VARIABLE&&source_variable_form(ctx, argument).access_marker_span.line>0)||
+        (source_form(ctx, argument)==AST_THIS_EXPR&&source_this_expr_form(ctx, argument).access_marker_span.line>0))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task aggregate takes an ordinary readonly Array argument");
     SourceValue input,task;
-    return source_plan_expression(ctx,call->arguments[0],(SourceExpectedType){0},&input)&&
+    return source_plan_expression(ctx,call.arguments[0],(SourceExpectedType){0},&input)&&
         source_task_aggregate_begin(ctx,node,id,input,&task)&&
-        source_task_aggregate_reference(ctx,call->callee,member)&&source_task_await_value(ctx,node,task,output);
+        source_task_aggregate_reference(ctx,call.callee,member)&&source_task_await_value(ctx,node,task,output);
 }

@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Written operands and typed provenance feed one strict constructor. */
-static bool source_map_bare_key_failure(SourceContext *ctx,AstNode *key) {
-    if(!key || key->type!=AST_VARIABLE || !key->as.variable.name || ctx->report ||
+static bool source_map_bare_key_failure(SourceContext *ctx,SourceNode *key) {
+    if(!key || source_form(ctx, key)!=AST_VARIABLE || !source_variable_form(ctx, key).name || ctx->report ||
         (ctx->diagnostic.status!=XR_XIR_BAD_VALUE && ctx->diagnostic.status!=XR_XIR_BAD_TYPE))return false;
     XrXirStatus allocation=XR_XIR_OK;
     char *hint=source_map_bare_key_hint(ctx,key,&allocation);
@@ -12,7 +12,7 @@ static bool source_map_bare_key_failure(SourceContext *ctx,AstNode *key) {
     if(allocation==XR_XIR_OK && status==XR_COMPILE_RESOURCE_OK)
         status=xr_frontend_report_source(report,source->source_path,source->source_text,source->source_length,NULL,&id);
     if(allocation==XR_XIR_OK && status==XR_COMPILE_RESOURCE_OK) {
-        XrFrontendLabel label={hint,xr_frontend_report_location(report,id,key->line,key->column,NULL)};
+        XrFrontendLabel label={hint,xr_frontend_report_location(report,id,source_span(ctx, key).line,source_span(ctx, key).column,NULL)};
         status=xr_frontend_report_add(report,0,ctx->diagnostic.message,
             xr_frontend_report_location(report,id,ctx->diagnostic.line,ctx->diagnostic.column,NULL),&label,1);
     }
@@ -25,9 +25,9 @@ static bool source_map_bare_key_failure(SourceContext *ctx,AstNode *key) {
     }
     xr_frontend_report_seal(report,false);ctx->report=report;return false;
 }
-static bool source_map_literal(SourceContext *ctx,AstNode *node,SourceExpectedType expected,SourceValue *value) {
-    MapLiteralNode *map=&node->as.map_literal;
-    if(map->count<0 || map->count>65536 || (map->count && (!map->keys || !map->values)))
+static bool source_map_literal(SourceContext *ctx,SourceNode *node,SourceExpectedType expected,SourceValue *value) {
+    SourceMapLiteralForm map = source_map_literal_form(ctx, node);
+    if(map.count<0 || map.count>65536 || (map.count && (!map.keys || !map.values)))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Map literal has no finite complete entry list");
     if(expected.present && !xr_xir_type_is_map(&ctx->types,expected.type))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Map literal requires a Map context");
@@ -35,21 +35,21 @@ static bool source_map_literal(SourceContext *ctx,AstNode *node,SourceExpectedTy
     if(known) {
         const XrXirTypeNode *type=xr_xir_type_node(&ctx->types,expected.type);key=type->element;element=type->result;
     }
-    uint32_t count=(uint32_t)map->count,used=0;
+    uint32_t count=(uint32_t)map.count,used=0;
     SourceValue *operands=count?source_alloc(ctx,(size_t)count*2,sizeof(*operands)):NULL;
     XrXirTypedCollectionEntry *entries=count?source_alloc(ctx,count,sizeof(*entries)):NULL;
     if(count && (!operands || !entries))return false;
     for(uint32_t n=0;n<count;++n) {
         if(!source_request_poll(ctx,node))return false;
-        bool spread=map->keys[n]==NULL;uint32_t width=spread?1u:2u;
+        bool spread=map.keys[n]==NULL;uint32_t width=spread?1u:2u;
         if(width>65536-used)return source_fail(ctx,node,XR_XIR_BUDGET,"Map literal operands exceed format limit");
         if(spread) {
-            AstNode *expression=map->values[n];
-            if(!expression || expression->type!=AST_SPREAD_EXPR)
+            SourceNode *expression=map.values[n];
+            if(!expression || source_form(ctx, expression)!=AST_SPREAD_EXPR)
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Map spread has no source expression");
             XrXirType context=XR_XIR_UNIT;
             if(known && !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_MAP,.element=key,.result=element},&context))return false;
-            if(!source_collection_expression(ctx,expression->as.spread_expr.expr,
+            if(!source_collection_expression(ctx,source_spread_expr_form(ctx, expression).expr,
                 (SourceExpectedType){known,context,false,expected.inferred},!expected.present || expected.inferred,&operands[used]))return false;
             entries[n]=(XrXirTypedCollectionEntry){.value=operands[used].type,.spread=true};
             const XrXirTypeNode *source=xr_xir_type_node(&ctx->types,operands[used].type);
@@ -59,14 +59,14 @@ static bool source_map_literal(SourceContext *ctx,AstNode *node,SourceExpectedTy
                 if(expected.inferred)expected.present=false;
             }
         } else {
-            if(!map->values[n])return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Map literal entry has no value expression");
-            if(!source_collection_expression(ctx,map->keys[n],
+            if(!map.values[n])return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Map literal entry has no value expression");
+            if(!source_collection_expression(ctx,map.keys[n],
                 (SourceExpectedType){known,key,false,expected.inferred},!expected.present || expected.inferred,&operands[used]))
-                return source_map_bare_key_failure(ctx,map->keys[n]);
+                return source_map_bare_key_failure(ctx,map.keys[n]);
             XrXirConstantKey constant={0};
-            if(!source_collection_key(ctx,map->keys[n],operands[used],&constant))return false;
+            if(!source_collection_key(ctx,map.keys[n],operands[used],&constant))return false;
             if(!known)key=operands[used].type;
-            if(!source_collection_expression(ctx,map->values[n],(SourceExpectedType){known,element,false,expected.inferred},
+            if(!source_collection_expression(ctx,map.values[n],(SourceExpectedType){known,element,false,expected.inferred},
                 !expected.present || expected.inferred,&operands[used+1]))return false;
             if(!known){element=operands[used+1].type;known=true;}
             if(!n && expected.inferred && (key!=operands[used].type || element!=operands[used+1].type)) {

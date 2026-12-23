@@ -10,7 +10,7 @@
  *   Resolution supplies module identity while parser facts supply spellings.
  *   Missing lexical bindings remain explicit rather than inferred from text.
  */
-static XrNameSpan source_import_binding_span(const ImportStmtNode *decl,int index) {
+static XrNameSpan source_import_binding_span(const SourceImportStmtForm *decl,int index) {
     if(decl->member_count)
         return decl->members[index].alias?decl->members[index].alias_span:decl->members[index].name_span;
     return decl->alias_span.line?decl->alias_span:decl->module_name_span;
@@ -24,7 +24,7 @@ static bool source_import_marker(SourceContext *ctx,uint32_t declaration,XrXirSo
     XrXirSourceMarker marker={range,declaration,role};
     return source_copy_bytes(ctx,NULL,&facts[ctx->syntax.marker_count-1],&marker,sizeof(marker));
 }
-static bool source_import_syntax(SourceContext *ctx,const ImportStmtNode *decl,int index,uint32_t declaration,XrXirSourceRange range) {
+static bool source_import_syntax(SourceContext *ctx,const SourceImportStmtForm *decl,int index,uint32_t declaration,XrXirSourceRange range) {
     if(decl->member_count) {
         return decl->members[index].alias||!range.line||
             source_import_marker(ctx,declaration,range,XR_XIR_SOURCE_MARKER_IMPORT_BINDING);
@@ -36,7 +36,7 @@ static bool source_import_syntax(SourceContext *ctx,const ImportStmtNode *decl,i
     XrXirSourceRange insertion={ctx->module,end.line,end.column,end.line,end.column};
     return source_import_marker(ctx,declaration,insertion,XR_XIR_SOURCE_MARKER_IMPORT_IMPLICIT);
 }
-static bool source_import_module(SourceContext *ctx, AstNode *node, const char *path, uint32_t *module) {
+static bool source_import_module(SourceContext *ctx, SourceNode *node, const char *path, uint32_t *module) {
     XrModuleSpec *spec = &ctx->graph->specs[ctx->module];
     XrModuleId id = {0}; char *error = NULL;
     XrModuleStatus resolved = xr_module_resolve_import(ctx->graph->resolver, spec, path, &id, &error);
@@ -56,7 +56,7 @@ static bool source_import_module(SourceContext *ctx, AstNode *node, const char *
 }
 /* HIR decides the binding once. Retain literal ordinals, never pointers
  * into a resizable literal or declaration vector. */
-static bool source_type_binding(SourceContext *ctx,AstNode *node,uint32_t from,
+static bool source_type_binding(SourceContext *ctx,SourceNode *node,uint32_t from,
     const SourceName *target,uint32_t role,const char *name,const char *selector,
     uint32_t upstream,uint32_t *ordinal) {
     uint32_t family=target->kind==SOURCE_INTERFACE?XR_XIR_BIND_INTERFACE:XR_XIR_BIND_NOMINAL;
@@ -101,9 +101,9 @@ static bool source_type_imports(SourceContext *ctx) {
                 continue;
             }
             for (SourceReexport *entry=ctx->reexports[p->module];entry;entry=entry->next) {
-                const ExportStmtNode *decl=&entry->node->as.export_stmt;
-                for (int i=0;i<decl->reexport_count;++i) {
-                    const ReexportMember *member=&decl->reexport_members[i];
+                SourceExportStmtForm decl = source_export_stmt_form(ctx, entry->node);
+                for (int i=0;i<decl.reexport_count;++i) {
+                    const ReexportMember *member=&decl.reexport_members[i];
                     if (!source_request_poll(ctx,p->node) ||
                         !source_select_reexport(ctx,p,member->alias?member->alias:member->name)) return false;
                 }
@@ -125,19 +125,19 @@ static bool source_bind_reexports(SourceContext *ctx) {
         if (ctx->module>=ctx->module_count)
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"invalid re-export owner");
         for (SourceReexport *entry=ctx->reexports[ctx->module];entry;entry=entry->next) {
-            AstNode *node=entry->node;
-            const ExportStmtNode *decl=&node->as.export_stmt;
+            SourceNode *node=entry->node;
+            SourceExportStmtForm decl = source_export_stmt_form(ctx, node);
             uint32_t from;
-            if (!source_import_module(ctx,node,decl->from_path,&from)) return false;
+            if (!source_import_module(ctx,node,decl.from_path,&from)) return false;
             XrXirDeclarations declarations={.modules=ctx->modules,.module_count=ctx->module_count};
             if (from>=ctx->module_count || from==ctx->module || !xr_xir_module_imports(&declarations,ctx->module,from))
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"re-export requires a direct source module");
-            for (int i=0;i<decl->reexport_count;++i) {
+            for (int i=0;i<decl.reexport_count;++i) {
                 if (!source_request_poll(ctx,node)) return false;
-                const char *name=decl->reexport_members[i].name;
+                const char *name=decl.reexport_members[i].name;
                 SourceName *target=find_name(ctx,ctx->names[from],name);
                 uint32_t upstream=0,ordinal=0;
-                const char *alias=decl->reexport_members[i].alias;
+                const char *alias=decl.reexport_members[i].alias;
                 if (!target) target=xr_hir_items_reexport(ctx->items,from,name,&upstream);
                 if (!target || (target->kind!=SOURCE_NOMINAL && target->kind!=SOURCE_INTERFACE) ||
                     !source_declaration_exported(ctx,target) || !target->hir_item ||
@@ -151,23 +151,23 @@ static bool source_bind_reexports(SourceContext *ctx) {
     ctx->module=previous;
     return true;
 }
-static bool declare_import(SourceContext *ctx, AstNode *node) {
-    ImportStmtNode *decl = &node->as.import_stmt;
+static bool declare_import(SourceContext *ctx, SourceNode *node) {
+    SourceImportStmtForm decl = source_import_stmt_form(ctx, node);
     uint32_t target;
-    if (!source_import_module(ctx,node,decl->module_name,&target)) return false;
-    for (int i = 0; i < (decl->member_count ? decl->member_count : 1); ++i) {
-        const char *name = decl->member_count ? (decl->members[i].alias ? decl->members[i].alias : decl->members[i].name) : decl->alias;
+    if (!source_import_module(ctx,node,decl.module_name,&target)) return false;
+    for (int i = 0; i < (decl.member_count ? decl.member_count : 1); ++i) {
+        const char *name = decl.member_count ? (decl.members[i].alias ? decl.members[i].alias : decl.members[i].name) : decl.alias;
         SourceName *symbol = add_module_name(ctx, ctx->module, name, node);
         if (!symbol) return false;
-        symbol->kind = decl->member_count ? SOURCE_IMPORT : SOURCE_MODULE;
+        symbol->kind = decl.member_count ? SOURCE_IMPORT : SOURCE_MODULE;
         symbol->module = (uint32_t) target;
-        symbol->imported = decl->member_count ? decl->members[i].name : NULL;
-        XrNameSpan span=source_import_binding_span(decl,i);
+        symbol->imported = decl.member_count ? decl.members[i].name : NULL;
+        XrNameSpan span=source_import_binding_span(&decl,i);
         XrXirSourceRange range={ctx->module,0,0,0,0};
         if(span.line)range=source_query_name_span(ctx,span,name);
         if(ctx->diagnostic.status!=XR_XIR_OK)return false;
-        if (!source_query_declare(ctx, symbol, decl->member_count ? XR_XIR_SOURCE_IMPORT : XR_XIR_SOURCE_MODULE,0,range)) return false;
-        if(!source_import_syntax(ctx,decl,i,symbol->declaration,range))return false;
+        if (!source_query_declare(ctx, symbol, decl.member_count ? XR_XIR_SOURCE_IMPORT : XR_XIR_SOURCE_MODULE,0,range)) return false;
+        if(!source_import_syntax(ctx,&decl,i,symbol->declaration,range))return false;
     }
     return true;
 }
@@ -177,12 +177,12 @@ static bool source_import_selectors(SourceContext *ctx,SourceName *binding) {
     /* History imports retain the binding and its target. Their parser ranges
      * belong to the original generation, which already recorded the selector. */
     if (ctx->graph->specs[ctx->module].representation == XR_MODULE_CHECKED_HISTORY) return true;
-    if (!binding->node || binding->node->type != AST_IMPORT_STMT)
+    if (!binding->node || source_form(ctx, binding->node) != AST_IMPORT_STMT)
         return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "source import has no parser declaration");
-    const ImportStmtNode *decl=&binding->node->as.import_stmt;
-    for(int i=0;i<decl->member_count;++i) {
+    SourceImportStmtForm decl = source_import_stmt_form(ctx, binding->node);
+    for(int i=0;i<decl.member_count;++i) {
         if(!((ctx)->diagnostic.status == XR_XIR_OK))return false;
-        const ImportMember *member=&decl->members[i];
+        const SourceImportMember *member=&decl.members[i];
         const char *local=member->alias?member->alias:member->name;
         if(!source_text_same(ctx,binding->node,local,binding->name))continue;
         if(!member->name_span.line)return true;

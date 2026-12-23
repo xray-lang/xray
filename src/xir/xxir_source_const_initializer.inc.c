@@ -2,13 +2,13 @@
  * Classify the complete initializer before evaluating any part of it.
  * A call or runtime operand keeps the surrounding expression on the normal path.
  * Explicit comptime sites receive their literal in the ordinary checked replay. */
-static const XrXirValue *source_closed_operand(SourceContext *, AstNode *);
+static const XrXirValue *source_closed_operand(SourceContext *, SourceNode *);
 static bool source_binary_emit(SourceContext *, const XrXirTypedBinary *, SourceValue, SourceValue, SourceValue *);
-static bool source_constant_tree(SourceContext *ctx, AstNode *node, unsigned depth) {
+static bool source_constant_tree(SourceContext *ctx, SourceNode *node, unsigned depth) {
     if (!node || !source_request_poll(ctx, node)) return false;
     if (depth >= 128)
         return source_fail(ctx, node, XR_XIR_BUDGET, "constant expression depth exceeded");
-    switch (node->type) {
+    switch (source_form(ctx, node)) {
     case AST_LITERAL_INT: case AST_LITERAL_FLOAT: case AST_LITERAL_STRING: case AST_LITERAL_RUNE:
     case AST_LITERAL_TRUE: case AST_LITERAL_FALSE:
         return true;
@@ -20,23 +20,23 @@ static bool source_constant_tree(SourceContext *ctx, AstNode *node, unsigned dep
         return types && !xr_xir_type_is_struct(types, (XrXirType)operand->type);
     }
     case AST_TEMPLATE_STRING:
-        for (int i = 0; i < node->as.template_str.part_count; ++i)
-            if (!source_constant_tree(ctx, node->as.template_str.parts[i], depth + 1)) return false;
+        for (int i = 0; i < source_template_str_form(ctx, node).part_count; ++i)
+            if (!source_constant_tree(ctx, source_template_str_form(ctx, node).parts[i], depth + 1)) return false;
         return true;
     case AST_VARIABLE: case AST_MEMBER_ACCESS: {
         SourceName *binding = source_constant_binding(ctx, node);
         if (binding) return !binding->mutable && (binding->constant_key.kind || binding->has_static_integer ||
             (binding->constant_object.value && !xr_xir_type_is_struct(&ctx->types, binding->type)) || binding->constant_object.is_null);
         SourceEnumSelection selected = {0};
-        return node->type == AST_MEMBER_ACCESS && source_enum_select(ctx, node, &selected) && selected.owner;
+        return source_form(ctx, node) == AST_MEMBER_ACCESS && source_enum_select(ctx, node, &selected) && selected.owner;
     }
-    case AST_GROUPING: return source_constant_tree(ctx, node->as.grouping, depth + 1);
+    case AST_GROUPING: return source_constant_tree(ctx, source_grouping_form(ctx, node), depth + 1);
     case AST_UNARY_NEG: case AST_UNARY_BNOT:
-        return source_constant_tree(ctx, node->as.unary.operand, depth + 1);
+        return source_constant_tree(ctx, source_unary_form(ctx, node).operand, depth + 1);
     default:
-        return node->type >= AST_BINARY_ADD && node->type <= AST_BINARY_RSHIFT &&
-            source_constant_tree(ctx, node->as.binary.left, depth + 1) &&
-            source_constant_tree(ctx, node->as.binary.right, depth + 1);
+        return source_form(ctx, node) >= AST_BINARY_ADD && source_form(ctx, node) <= AST_BINARY_RSHIFT &&
+            source_constant_tree(ctx, source_binary_form(ctx, node).left, depth + 1) &&
+            source_constant_tree(ctx, source_binary_form(ctx, node).right, depth + 1);
     }
 }
 
@@ -65,14 +65,14 @@ static bool source_constant_evaluated(SourceContext *ctx) {
     return true;
 }
 
-static bool source_constant_binary(SourceContext *ctx, AstNode *node, const XrXirTypedBinary *binary,
+static bool source_constant_binary(SourceContext *ctx, SourceNode *node, const XrXirTypedBinary *binary,
     SourceValue left, SourceValue right, SourceValue *out, bool *folded) {
     *folded = false;
-    if (node->type < AST_BINARY_ADD || node->type > AST_BINARY_RSHIFT ||
+    if (source_form(ctx, node) < AST_BINARY_ADD || source_form(ctx, node) > AST_BINARY_RSHIFT ||
         (!xr_xir_type_is_number(binary->result) && binary->operation != XR_XIR_CONCAT_STRING)) return true;
     XrXirConstantKey a, b;
-    if (!source_collection_key(ctx, node->as.binary.left, left, &a) ||
-        !source_collection_key(ctx, node->as.binary.right, right, &b)) return false;
+    if (!source_collection_key(ctx, source_binary_form(ctx, node).left, left, &a) ||
+        !source_collection_key(ctx, source_binary_form(ctx, node).right, right, &b)) return false;
     if (binary->operation == XR_XIR_CONCAT_STRING) {
         if (a.kind != XR_XIR_KEY_STRING || b.kind != XR_XIR_KEY_STRING) return true;
         if (b.string.length > UINT32_MAX - a.string.length)
@@ -98,7 +98,7 @@ static bool source_constant_binary(SourceContext *ctx, AstNode *node, const XrXi
         return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_FLOAT,.type=binary->result,.immediate=result}, out);
     }
     XrXirRunStatus status = xr_xir_integer_arithmetic(xr_xir_integer_format(binary->result),
-        source_integer_operator(node->type), xr_integer_signed_from_bits(a.bits), xr_integer_signed_from_bits(b.bits), &result);
+        source_integer_operator(source_form(ctx, node)), xr_integer_signed_from_bits(a.bits), xr_integer_signed_from_bits(b.bits), &result);
     if (status != XR_XIR_RUN_OK)
         return source_fail(ctx, node, XR_XIR_BAD_VALUE, status == XR_XIR_RUN_DIVIDE_BY_ZERO ?
             "division by zero in constant initializer" : "invalid integer operation in constant initializer");
@@ -113,7 +113,7 @@ static bool source_constant_binary(SourceContext *ctx, AstNode *node, const XrXi
 
 /* Use the conversion already selected by HIR, including a declaration's
  * contextual widening. Keep its canonical bits available to later aliases. */
-static bool source_initializer_conversion(SourceContext *ctx, AstNode *node,
+static bool source_initializer_conversion(SourceContext *ctx, SourceNode *node,
     const XrXirTypedConversion *conversion, SourceValue *value) {
     if (source_constant_context(ctx) && conversion->kind == XR_XIR_TYPED_CONVERSION_NUMBER) {
         XrXirConstantKey key;

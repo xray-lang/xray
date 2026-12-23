@@ -5,14 +5,14 @@
  *
  * xxir_source_struct_composition.inc.c - Written values consume HIR suppliers
  */
-static bool source_struct_components(SourceContext *ctx,AstNode *node,SourceName *symbol,
-    XrXirTypedNominalShape shape,XrXirTypedNominalPlan plan,char **names,AstNode **values,uint32_t count) {
+static bool source_struct_components(SourceContext *ctx,SourceNode *node,SourceName *symbol,
+    XrXirTypedNominalShape shape,XrXirTypedNominalPlan plan,char **names,SourceNode **values,uint32_t count) {
     if(count && (!names || !values))return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"struct literal components are missing");
     XrXirTypedNominalComponent *components=count?source_alloc(ctx,count,sizeof(*components)):NULL;
     if(count && !components)return false;
     for(uint32_t c=0;c<count;++c) {
         if(!source_request_poll(ctx,node))return false;
-        AstNode *expression=values[c];SourceValue value={0};XrXirTypedNominalComponent component={0};
+        SourceNode *expression=values[c];SourceValue value={0};XrXirTypedNominalComponent component={0};
         if(names[c]) {
             size_t length=source_text_size(ctx,names[c]);
             if(length>UINT32_MAX)return source_fail(ctx,node,XR_XIR_BUDGET,"field name size exhausted");
@@ -25,9 +25,9 @@ static bool source_struct_components(SourceContext *ctx,AstNode *node,SourceName
                 !source_plan_expression(ctx,expression,(SourceExpectedType){expected.type!=XR_XIR_UNIT,expected.type,false,false},&value))return false;
             component.name=(XrXirLiteral){names[c],(uint32_t)length};component.kind=XR_XIR_TYPED_NOMINAL_EXPLICIT_VALUE;
         } else {
-            if(!expression || expression->type!=AST_SPREAD_EXPR || !expression->as.spread_expr.expr)
+            if(!expression || source_form(ctx, expression)!=AST_SPREAD_EXPR || !source_spread_expr_form(ctx, expression).expr)
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"struct spread expression is missing");
-            if(!source_plan_expression(ctx,expression->as.spread_expr.expr,(SourceExpectedType){0},&value))return false;
+            if(!source_plan_expression(ctx,source_spread_expr_form(ctx, expression).expr,(SourceExpectedType){0},&value))return false;
             const XrXirTypeNode *type=xr_xir_type_node(&ctx->types,value.type);
             if(type && type->kind==XR_XIR_TYPE_NOMINAL &&
                 !source_hir_nominal_shape(ctx,expression,value.type,&component.shape,NULL))return false;
@@ -44,7 +44,7 @@ static bool source_struct_components(SourceContext *ctx,AstNode *node,SourceName
     for(uint32_t f=0;f<info.count;++f) {
         XrXirTypedNominalSupplier supplier=suppliers[f];
         if(supplier.kind==XR_XIR_TYPED_NOMINAL_DEFAULT)continue;
-        AstNode *site=values[supplier.component];XrXirTypedNominalField field={0};uint32_t selected=0;
+        SourceNode *site=values[supplier.component];XrXirTypedNominalField field={0};uint32_t selected=0;
         if(!source_hir_nominal_field(ctx,site,shape,f,&field))return false;
         status=xr_xir_typed_body_nominal_select(ctx->typed_body,plan,field.name,ctx->request,&selected,&reason);
         if(!source_hir_nominal_status(ctx,site,status,reason) || selected!=f)return false;

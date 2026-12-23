@@ -112,7 +112,7 @@ static bool source_generator_named_factories(SourceContext *ctx) {
         for(SourceName *name=ctx->names[m];name;name=name->next) {
             if(!source_request_poll(ctx,NULL))return false;
             if(name->kind!=SOURCE_FUNCTION || name->checked_library || name->module!=m ||
-                !name->node || name->node->type!=AST_FUNCTION_DECL ||
+                !name->node || source_form(ctx, name->node)!=AST_FUNCTION_DECL ||
                 !(ctx->identities[name->index].promises&XR_XIR_FUNCTION_GENERATOR))continue;
             if(ctx->identities[name->index].nominal_owner || 
                 ctx->identities[name->index].method_kind!=XR_XIR_NON_MEMBER)

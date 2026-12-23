@@ -8,8 +8,8 @@
  */
 /* Ref iteration borrows the original mutable path, including its selectors,
  * rather than copying a receiver and then trying to recover write authority. */
-static bool source_iteration_receiver(SourceContext *ctx,AstNode *node,SourceValue *receiver) {
-    AstNode *collection=node->as.for_in_stmt.collection;
+static bool source_iteration_receiver(SourceContext *ctx,SourceNode *node,SourceValue *receiver) {
+    SourceNode *collection=source_for_in_stmt_form(ctx, node).collection;
     SourceName *binding=source_ref_binding(ctx,collection);
     if(binding) {
         XrXirType type;
@@ -29,22 +29,17 @@ static bool source_iteration_receiver(SourceContext *ctx,AstNode *node,SourceVal
 
 /* The receiver has already been evaluated. The implicit call reuses ordinary
  * visibility, generic proof, argument modes, effects and query references. */
-static bool source_iteration_factory(SourceContext *ctx,AstNode *node,
+static bool source_iteration_factory(SourceContext *ctx,SourceNode *node,
     SourceValue receiver,SourceValue *iterator) {
-    XrNameSpan keyword=node->as.for_in_stmt.keyword_span;
+    XrNameSpan keyword=source_for_in_stmt_form(ctx, node).keyword_span;
     if(keyword.line<=0 || keyword.column<=0 || keyword.column>INT_MAX-3)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"implicit iteration requires its actual for token span");
-    AstNode *syntax=source_alloc(ctx,2,sizeof(*syntax));
-    if(!syntax) return false;
-    AstNode *call=&syntax[0],*member=&syntax[1];
-    call->type=AST_CALL_EXPR;call->line=keyword.line;call->column=keyword.column;
     /* The implicit call selects the for keyword, preserving every explicit
      * receiver token for its own declaration and constructor references. */
-    member->type=AST_MEMBER_ACCESS;member->line=keyword.line;member->column=keyword.column;
-    member->end_line=keyword.line;member->end_column=keyword.column+3;
-    member->as.member_access.object=node->as.for_in_stmt.collection;
-    member->as.member_access.name=receiver.type==XR_XIR_STRING ? "runes" : "iterator";
-    call->as.call_expr.callee=member;
+    SourceNode *call=source_make_call(ctx,(SourceSpan){.line=keyword.line,.column=keyword.column},
+        (SourceSpan){keyword.line,keyword.column,keyword.line,keyword.column+3},
+        source_for_in_stmt_form(ctx, node).collection,receiver.type==XR_XIR_STRING ? "runes" : "iterator");
+    if(!call) return false;
     bool parameter=(uint32_t)receiver.type>=XR_XIR_TYPE_PARAMETER_BASE &&
         (uint32_t)receiver.type<XR_XIR_TYPE_PARAMETER_LIMIT;
     if(receiver.type==XR_XIR_STRING) {
@@ -58,7 +53,7 @@ static bool source_iteration_factory(SourceContext *ctx,AstNode *node,
         if(!method) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"for-in requires an iterator method returning Iterator");
         if(!source_method_call(ctx,call,receiver,NULL,method,(SourceExpectedType){0},iterator)) return false;
         if(xr_xir_type_is_cell(&ctx->types,receiver.type) &&
-            !source_fact_push(ctx,source_ref_binding(ctx,node->as.for_in_stmt.collection),0)) return false;
+            !source_fact_push(ctx,source_ref_binding(ctx,source_for_in_stmt_form(ctx, node).collection),0)) return false;
     }
     const XrXirTypeNode *type=xr_xir_type_node(&ctx->types,iterator->type);
     return (type && type->kind==XR_XIR_TYPE_ITERATOR) ||

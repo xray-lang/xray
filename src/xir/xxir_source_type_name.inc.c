@@ -37,16 +37,16 @@ static const char *source_scalar_type_name(XrXirType type) {
     default: return NULL;
     }
 }
-static bool source_type_name_collect(SourceContext *ctx,AstNode *node,XrXirType type,bool top,
+static bool source_type_name_collect(SourceContext *ctx,SourceNode *node,XrXirType type,bool top,
     uint32_t depth,SourceTypeName *name);
-static bool source_type_name_error(SourceContext *ctx,AstNode *node,XrXirType error,uint32_t depth,
+static bool source_type_name_error(SourceContext *ctx,SourceNode *node,XrXirType error,uint32_t depth,
     SourceTypeName *name) {
     const char *builtin=error==XR_XIR_NEVER ? "Never" : error==XR_XIR_ERROR ? "Error" : NULL;
     if (builtin) {source_type_name_append(name,builtin,strlen(builtin));return true;}
     return source_type_name_collect(ctx,node,error,false,depth,name);
 }
 /* `top` is the operand's own type: an Array reports just "Array", while inside arguments it shows its element. */
-static bool source_type_name_collect(SourceContext *ctx, AstNode *node, XrXirType type, bool top, uint32_t depth,
+static bool source_type_name_collect(SourceContext *ctx, SourceNode *node, XrXirType type, bool top, uint32_t depth,
     SourceTypeName *name) {
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (depth > 32) return source_fail(ctx, node, XR_XIR_BUDGET, "type name nesting exhausted");
@@ -172,7 +172,7 @@ static bool source_type_name_collect(SourceContext *ctx, AstNode *node, XrXirTyp
     default: return source_fail(ctx, node, XR_XIR_BAD_TYPE, "typeName operand has no admitted type name");
     }
 }
-static bool source_type_name_literal(SourceContext *ctx, AstNode *node, XrXirType type, SourceValue *value) {
+static bool source_type_name_literal(SourceContext *ctx, SourceNode *node, XrXirType type, SourceValue *value) {
     SourceTypeName name = {{0}, 0, false};
     if (!source_type_name_collect(ctx, node, type, true, 0, &name)) return false;
     if (name.overflow) return source_fail(ctx, node, XR_XIR_BUDGET, "type name length exhausted");
@@ -181,7 +181,7 @@ static bool source_type_name_literal(SourceContext *ctx, AstNode *node, XrXirTyp
     if (!bytes || !source_copy_bytes(ctx, node, bytes, name.bytes, name.length)) return false;
     return source_string_literal(ctx, node, bytes, name.length, value);
 }
-static bool source_type_name(SourceContext *ctx, AstNode *node, SourceValue input, SourceValue *value) {
+static bool source_type_name(SourceContext *ctx, SourceNode *node, SourceValue input, SourceValue *value) {
     if (!xr_xir_type_is_nullable(&ctx->types, input.type)) return source_type_name_literal(ctx, node, input.type, value);
     /* A Nullable operand reports the element's name when present and "null" otherwise. */
     SourceValue some;

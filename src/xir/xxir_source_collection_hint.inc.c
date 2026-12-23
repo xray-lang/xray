@@ -8,7 +8,7 @@ typedef struct SourceCollectionHint {
     const char *name;
     SourceCollectionSnippet *values;
 } SourceCollectionHint;
-static bool source_collection_snippets(SourceContext *ctx,AstNode *node,AstNode **values,uint32_t count,SourceCollectionSnippet *out) {
+static bool source_collection_snippets(SourceContext *ctx,SourceNode *node,SourceNode **values,uint32_t count,SourceCollectionSnippet *out) {
     const XrModuleSpec *source=&ctx->graph->specs[ctx->module];
     if(!source->source_text)return false;
     size_t lines=1;
@@ -23,13 +23,13 @@ static bool source_collection_snippets(SourceContext *ctx,AstNode *node,AstNode 
     starts[lines]=source->source_length;
     for(uint32_t n=0;n<count;++n) {
         if(!source_request_poll(ctx,node))return false;
-        AstNode *value=values[n];if(!value)return false;
-        XrNameSpan first={value->line,value->column};
-        XrNameSpan end={value->end_line,value->end_column};
-        if(node->type==AST_MAP_LITERAL && node->as.map_literal.entry_spans) {
-            first=node->as.map_literal.entry_spans[n].value;end=node->as.map_literal.entry_spans[n].value_end;
-        } else if(node->type==AST_ARRAY_LITERAL && node->as.array_literal.element_spans) {
-            first=node->as.array_literal.element_spans[n].start;end=node->as.array_literal.element_spans[n].end;
+        SourceNode *value=values[n];if(!value)return false;
+        XrNameSpan first={source_span(ctx, value).line,source_span(ctx, value).column};
+        XrNameSpan end={source_span(ctx, value).end_line,source_span(ctx, value).end_column};
+        if(source_form(ctx, node)==AST_MAP_LITERAL && source_map_literal_form(ctx, node).entry_spans) {
+            first=source_map_literal_form(ctx, node).entry_spans[n].value;end=source_map_literal_form(ctx, node).entry_spans[n].value_end;
+        } else if(source_form(ctx, node)==AST_ARRAY_LITERAL && source_array_literal_form(ctx, node).element_spans) {
+            first=source_array_literal_form(ctx, node).element_spans[n].start;end=source_array_literal_form(ctx, node).element_spans[n].end;
         }
         if(first.line<=0 || first.column<=0 || end.line<=0 || end.column<=0 ||
             (size_t)first.line>lines || (size_t)end.line>lines)return false;
@@ -41,7 +41,7 @@ static bool source_collection_snippets(SourceContext *ctx,AstNode *node,AstNode 
     }
     return true;
 }
-static bool source_collection_hint_prepare(SourceContext *ctx,AstNode *node,const XrXirTypedCollectionInput *input,
+static bool source_collection_hint_prepare(SourceContext *ctx,SourceNode *node,const XrXirTypedCollectionInput *input,
     XrXirTypedCollectionError error,SourceCollectionHint *out) {
     *out=(SourceCollectionHint){0};bool map=input->kind==XR_XIR_TYPED_COLLECTION_MAP;
     if(map && error.kind==XR_XIR_TYPED_COLLECTION_KEY_TYPE)return true;
@@ -50,12 +50,12 @@ static bool source_collection_hint_prepare(SourceContext *ctx,AstNode *node,cons
         if(input->entries[n].spread)return true;
     }
     if(map)for(uint32_t n=0;n<input->count;++n) {
-        AstNode *key=node->as.map_literal.keys[n];
-        if(!key || key->type!=AST_LITERAL_STRING || !key->as.literal.string_length ||
-            memchr(key->as.literal.raw_value.string_val,0,key->as.literal.string_length))return true;
-        if(key->as.literal.string_length>UINT32_MAX)return source_fail(ctx,node,XR_XIR_BUDGET,"field spelling exceeds format limit");
-        uint32_t length=(uint32_t)key->as.literal.string_length;
-        char *name=source_library_owned_name(ctx,key->as.literal.raw_value.string_val,length);bool valid=false;
+        SourceNode *key=source_map_literal_form(ctx, node).keys[n];
+        if(!key || source_form(ctx, key)!=AST_LITERAL_STRING || !source_literal_form(ctx, key).string_length ||
+            memchr(source_literal_form(ctx, key).raw_value.string_val,0,source_literal_form(ctx, key).string_length))return true;
+        if(source_literal_form(ctx, key).string_length>UINT32_MAX)return source_fail(ctx,node,XR_XIR_BUDGET,"field spelling exceeds format limit");
+        uint32_t length=(uint32_t)source_literal_form(ctx, key).string_length;
+        char *name=source_library_owned_name(ctx,source_literal_form(ctx, key).raw_value.string_val,length);bool valid=false;
         if(!name || !source_library_source_name(ctx,name,length,&valid))return false;
         if(!valid)return true;
     }
@@ -69,20 +69,20 @@ static bool source_collection_hint_prepare(SourceContext *ctx,AstNode *node,cons
         if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"field spelling uniqueness could not be checked");
     }
     SourceCollectionSnippet *values=source_alloc(ctx,input->count,sizeof(*values));if(!values)return false;
-    if(!source_collection_snippets(ctx,node,map?node->as.map_literal.values:node->as.array_literal.elements,input->count,values))
+    if(!source_collection_snippets(ctx,node,map?source_map_literal_form(ctx, node).values:source_array_literal_form(ctx, node).elements,input->count,values))
         return ctx->diagnostic.status==XR_XIR_OK;
-    const char *name="Record";AstNode *binding=ctx->binding_site;
-    AstNode *initializer=binding?binding->as.var_decl.initializer:NULL;
-    while(initializer && initializer->type==AST_GROUPING)initializer=initializer->as.grouping;
+    const char *name="Record";SourceNode *binding=ctx->binding_site;
+    SourceNode *initializer=binding?source_var_decl_form(ctx, binding).initializer:NULL;
+    while(initializer && source_form(ctx, initializer)==AST_GROUPING)initializer=source_grouping_form(ctx, initializer);
     if(binding && initializer==node) {
-        size_t length=source_text_size(ctx,binding->as.var_decl.name);
-        char *owned=source_alloc(ctx,length+1,1);if(!owned || !source_copy_bytes(ctx,node,owned,binding->as.var_decl.name,length))return false;
+        size_t length=source_text_size(ctx,source_var_decl_form(ctx, binding).name);
+        char *owned=source_alloc(ctx,length+1,1);if(!owned || !source_copy_bytes(ctx,node,owned,source_var_decl_form(ctx, binding).name,length))return false;
         if(length && owned[0]>='a' && owned[0]<='z')owned[0]=(char)(owned[0]-'a'+'A');
         name=owned;
     }
     *out=(SourceCollectionHint){map,!map,name,values};return true;
 }
-static bool source_collection_hint_text(SourceContext *ctx,XrValueFormatSink sink,AstNode *node,
+static bool source_collection_hint_text(SourceContext *ctx,XrValueFormatSink sink,SourceNode *node,
     const XrXirTypedCollectionInput *input,SourceCollectionHint hint) {
     if(hint.tuple) {
         if(!xr_value_format_text(sink,"for a fixed number of elements, use a tuple: ("))return false;
@@ -93,16 +93,16 @@ static bool source_collection_hint_text(SourceContext *ctx,XrValueFormatSink sin
     if(!xr_value_format_text(sink,"for a fixed set of fields, declare a struct: struct ") ||
         !xr_value_format_text(sink,hint.name) || !xr_value_format_text(sink," { "))return false;
     for(uint32_t n=0;n<input->count;++n) {
-        AstNode *key=node->as.map_literal.keys[n];
+        SourceNode *key=source_map_literal_form(ctx, node).keys[n];
         if((n && !xr_value_format_text(sink,"; ")) ||
-            !xr_value_format_write(sink,key->as.literal.raw_value.string_val,key->as.literal.string_length) ||
+            !xr_value_format_write(sink,source_literal_form(ctx, key).raw_value.string_val,source_literal_form(ctx, key).string_length) ||
             !xr_value_format_text(sink,": ") || !source_collection_type_text(ctx,sink,input->entries[n].value,0))return false;
     }
     if(!xr_value_format_text(sink," }, then write ") || !xr_value_format_text(sink,hint.name) || !xr_value_format_text(sink,"{"))return false;
     for(uint32_t n=0;n<input->count;++n) {
-        AstNode *key=node->as.map_literal.keys[n];
+        SourceNode *key=source_map_literal_form(ctx, node).keys[n];
         if((n && !xr_value_format_text(sink,", ")) ||
-            !xr_value_format_write(sink,key->as.literal.raw_value.string_val,key->as.literal.string_length) ||
+            !xr_value_format_write(sink,source_literal_form(ctx, key).raw_value.string_val,source_literal_form(ctx, key).string_length) ||
             !xr_value_format_text(sink,": ") || !xr_value_format_write(sink,hint.values[n].bytes,hint.values[n].length))return false;
     }
     return xr_value_format_text(sink,"}")!=0;

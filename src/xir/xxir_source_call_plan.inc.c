@@ -15,29 +15,29 @@
  * syntax forms expose their authentic argument lists to the same call worker.
  * A ref receiver's place joins the call's exclusive ref places. */
 typedef struct SourceCallSyntax {
-    AstNode **arguments;
+    SourceNode **arguments;
     XrCallArgAccess *arg_accesses;
     int arg_count;
-    XrTypeRef **type_args;
+    SourceTypeRef **type_args;
     int type_arg_count;
     struct SourceCallExpansion *expanded;
-    AstNode *reference_receiver;
+    SourceNode *reference_receiver;
     XrCallArgLabel *arg_labels;
 } SourceCallSyntax;
-static bool source_call_syntax(SourceContext *ctx,AstNode *node,SourceCallSyntax *output) {
+static bool source_call_syntax(SourceContext *ctx,SourceNode *node,SourceCallSyntax *output) {
     *output=(SourceCallSyntax){0};
     if (!node || !((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-    if (node->type==AST_CALL_EXPR) {
-        const CallExprNode *call=&node->as.call_expr;
-        if (call->default_arg_count)
+    if (source_form(ctx, node)==AST_CALL_EXPR) {
+        SourceCallExprForm call = source_call_expr_form(ctx, node);
+        if (call.default_arg_count)
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"call arity or type arguments are not admitted");
-        *output=(SourceCallSyntax){call->arguments,call->arg_accesses,call->arg_count,call->type_args,call->type_arg_count,NULL,NULL,call->arg_labels};
-    } else if (node->type==AST_NEW_EXPR && !node->as.new_expr.is_type_namespace) {
-        const NewExprNode *call=&node->as.new_expr;
-        *output=(SourceCallSyntax){call->arguments,call->arg_accesses,call->arg_count,call->type_args,call->type_arg_count,NULL,NULL,call->arg_labels};
-    } else if(node->type==AST_SUPER_CALL && !node->as.super_call.method_name) {
-        const SuperCallNode *call=&node->as.super_call;
-        *output=(SourceCallSyntax){call->arguments,call->arg_accesses,call->arg_count,NULL,0,NULL,NULL,call->arg_labels};
+        *output=(SourceCallSyntax){call.arguments,call.arg_accesses,call.arg_count,call.type_args,call.type_arg_count,NULL,NULL,call.arg_labels};
+    } else if (source_form(ctx, node)==AST_NEW_EXPR && !source_new_expr_form(ctx, node).is_type_namespace) {
+        SourceNewExprForm call = source_new_expr_form(ctx, node);
+        *output=(SourceCallSyntax){call.arguments,call.arg_accesses,call.arg_count,call.type_args,call.type_arg_count,NULL,NULL,call.arg_labels};
+    } else if(source_form(ctx, node)==AST_SUPER_CALL && !source_super_call_form(ctx, node).method_name) {
+        SourceSuperCallForm call = source_super_call_form(ctx, node);
+        *output=(SourceCallSyntax){call.arguments,call.arg_accesses,call.arg_count,NULL,0,NULL,NULL,call.arg_labels};
     } else return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"direct call requires its authentic syntax");
     if (output->arg_count<0 || output->arg_count>65536 || output->type_arg_count<0 ||
         output->type_arg_count>65536 || (output->arg_count && !output->arguments) ||
@@ -87,18 +87,18 @@ typedef struct SourceMemberPlace {
     uint32_t field;
     bool constructor;
 } SourceMemberPlace;
-static bool source_member_place(SourceContext *, AstNode *, AstNode *, const char *, unsigned, SourceMemberPlace *);
+static bool source_member_place(SourceContext *, SourceNode *, SourceNode *, const char *, unsigned, SourceMemberPlace *);
 static bool source_member_read(SourceContext *, const SourceMemberPlace *, SourceValue *);
 static bool source_member_store(SourceContext *, const SourceMemberPlace *, SourceValue, const char *);
 
 typedef struct SourceJsonEditRoot {
-    AstNode *syntax;
+    SourceNode *syntax;
     SourceName *binding;
     SourceValue container, key;
     SourceMemberPlace member;
     uint32_t argument;
 } SourceJsonEditRoot;
-static bool source_json_edit_capture(SourceContext *, AstNode *, const SourceReferencePlan *, SourceJsonEditRoot *);
+static bool source_json_edit_capture(SourceContext *, SourceNode *, const SourceReferencePlan *, SourceJsonEditRoot *);
 static bool source_json_edit_read(SourceContext *, const SourceJsonEditRoot *, SourceValue *);
 typedef struct SourceCallPlan {
     SourceCallFamily family;
@@ -150,7 +150,7 @@ static bool source_call_caller_parameters(const SourceCallPlan *plan) {
     return plan->family==SOURCE_CALL_INDIRECT || plan->family==SOURCE_CALL_NATIVE_CALLBACK || plan->family==SOURCE_CALL_NATIVE ||
         plan->family==SOURCE_CALL_VARIADIC_READ;
 }
-static bool source_hir_call_prepare(SourceContext *ctx,AstNode *node,SourceCallPlan *plan,uint32_t count) {
+static bool source_hir_call_prepare(SourceContext *ctx,SourceNode *node,SourceCallPlan *plan,uint32_t count) {
     if(plan->signature.owner) {
         if (xr_xir_typed_body_call_binding(ctx->typed_body,plan->signature,&plan->binding)) plan->named_arguments=true;
         (void)xr_xir_typed_body_call_default_owner(ctx->typed_body,plan->signature,&plan->default_owner);
@@ -165,7 +165,7 @@ static bool source_hir_call_prepare(SourceContext *ctx,AstNode *node,SourceCallP
     if(status==XR_XIR_OK)(void)xr_xir_typed_body_call_default_owner(ctx->typed_body,plan->signature,&plan->default_owner);
     return status==XR_XIR_OK||source_fail(ctx,node,status,reason?reason:"call signature has no declaration owner");
 }
-static bool source_hir_call_use(SourceContext *ctx,AstNode *node,const SourceCallPlan *plan,
+static bool source_hir_call_use(SourceContext *ctx,SourceNode *node,const SourceCallPlan *plan,
     XrXirTypedCallUseInput input,SourceValue *value,XrXirTypedBodyAction *output) {
     if(!source_hir_current_scope(ctx,&input.scope))return false;
     input.types=&ctx->types;input.origin=source_hir_origin(ctx,node,0);
@@ -181,8 +181,8 @@ static bool source_hir_call_use(SourceContext *ctx,AstNode *node,const SourceCal
     ctx->bodies[ctx->function].typed_projections->defaulted=input.defaulted;return true;
 }
 #include "xxir_source_call_binding.inc.c"
-static bool source_default_binding_get(SourceContext *,AstNode *,uint32_t,uint32_t,const XrXirDefaultBinding **);
-static bool source_hir_default_input(SourceContext *ctx,AstNode *node,uint32_t function,uint32_t formal,
+static bool source_default_binding_get(SourceContext *,SourceNode *,uint32_t,uint32_t,const XrXirDefaultBinding **);
+static bool source_hir_default_input(SourceContext *ctx,SourceNode *node,uint32_t function,uint32_t formal,
     SourceValue value,XrXirTypedCallUseInput *input) {
     const XrXirDefaultBinding *binding=NULL;
     if(!source_default_binding_get(ctx,node,function,formal,&binding))return false;
@@ -195,8 +195,8 @@ static bool source_hir_default_input(SourceContext *ctx,AstNode *node,uint32_t f
     input->default_value=producer.default_value;input->default_call=producer.default_call;
     input->default_conversion=producer.default_conversion;return true;
 }
-static bool source_call_display_complete(SourceContext *,AstNode *,SourceCallPlan *);
-static bool source_hir_call_commit(SourceContext *ctx,AstNode *node,SourceCallPlan *plan,
+static bool source_call_display_complete(SourceContext *,SourceNode *,SourceCallPlan *);
+static bool source_hir_call_commit(SourceContext *ctx,SourceNode *node,SourceCallPlan *plan,
     SourceValue *values,uint32_t count,uint32_t supplied) {
     uint32_t default_offset=0,target=0;
     if(plan->declaration.declaration_binding.owner&&!xr_xir_typed_body_binding_function_info(ctx->typed_body,
@@ -276,7 +276,7 @@ static bool source_call_evidence_view(SourceContext *ctx,XrXirType formal,XrXirT
     }
     return true;
 }
-static bool source_call_observe(SourceContext *ctx,AstNode *node,XrXirInferenceState *state,
+static bool source_call_observe(SourceContext *ctx,SourceNode *node,XrXirInferenceState *state,
     XrXirType formal,XrXirType actual_type,bool requirement) {
             XrXirType evidence=actual_type;
             if (!source_call_evidence_view(ctx,formal,actual_type,&evidence)) return false;
@@ -295,9 +295,9 @@ static bool source_call_observe(SourceContext *ctx,AstNode *node,XrXirInferenceS
  * its place must not overlap the ref receiver or any earlier ref argument. */
 static bool source_reference_argument_syntax(SourceContext *ctx, uint32_t index,
     const bool *references, const SourceReferencePlan *plan,const SourceCallSyntax *call,SourceValue *value) {
-    AstNode *argument=source_call_argument_syntax(call,index);
-    AstNode *root=source_ref_root_syntax(ctx,argument);
-    if (!root || (root->type!=AST_VARIABLE && root->type!=AST_THIS_EXPR))
+    SourceNode *argument=source_call_argument_syntax(call,index);
+    SourceNode *root=source_ref_root_syntax(ctx,argument);
+    if (!root || (source_form(ctx, root)!=AST_VARIABLE && source_form(ctx, root)!=AST_THIS_EXPR))
         return source_fail(ctx,argument,XR_XIR_BAD_TYPE,"ref argument requires an authentic named place root");
     SourceName *symbol=source_ref_binding(ctx,argument);
     if (!symbol) return source_fail(ctx,argument,XR_XIR_BAD_TYPE,"ref argument does not name a binding");
@@ -308,8 +308,8 @@ static bool source_reference_argument_syntax(SourceContext *ctx, uint32_t index,
         if (references[earlier] &&
             !source_reference_disjoint(ctx,source_call_argument_syntax(call,earlier),argument)) return false;
     }
-    XrNameSpan marker = root->type == AST_THIS_EXPR ? root->as.this_expr.access_marker_span :
-        root->as.variable.access_marker_span;
+    XrNameSpan marker = source_form(ctx, root) == AST_THIS_EXPR ? source_this_expr_form(ctx, root).access_marker_span :
+        source_variable_form(ctx, root).access_marker_span;
     return source_query_ref_argument(ctx,symbol->declaration,marker) &&
         source_reference_place_planned(ctx,argument,plan,value);
 }
@@ -335,7 +335,7 @@ static bool source_call_collect_arguments(SourceContext *ctx,const SourceCallPla
         arguments[a].value=NULL;
         if (plan->json_edit_root && parameter == 0) {
             arguments[a].reference = NULL;
-            if (call->arguments[a]->type == AST_INDEX_GET)
+            if (source_form(ctx, call->arguments[a]) == AST_INDEX_GET)
                 ok = source_reference_effects(ctx, call->arguments[a], &arguments[a].reference);
             continue;
         }
@@ -357,11 +357,11 @@ typedef struct SourceCallArgumentCompletion {
     XrXirInferenceState *state;
 } SourceCallArgumentCompletion;
 
-static bool source_call_open_callback_context(SourceContext *ctx,AstNode *argument,
+static bool source_call_open_callback_context(SourceContext *ctx,SourceNode *argument,
     XrXirInferenceState *state,XrXirType formal,SourceExpectedType *output) {
-    while (argument && argument->type==AST_GROUPING) argument=argument->as.grouping;
-    if (!argument || (argument->type!=AST_FUNCTION_EXPR && argument->type!=AST_VARIABLE &&
-        argument->type!=AST_FUNCTION_REF)) return true;
+    while (argument && source_form(ctx, argument)==AST_GROUPING) argument=source_grouping_form(ctx, argument);
+    if (!argument || (source_form(ctx, argument)!=AST_FUNCTION_EXPR && source_form(ctx, argument)!=AST_VARIABLE &&
+        source_form(ctx, argument)!=AST_FUNCTION_REF)) return true;
     const XrXirTypeNode *callable=xr_xir_callable_signature(&ctx->types,formal);
     if (!callable || (callable->flags & (XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_REST))) return true;
 
@@ -382,7 +382,7 @@ static bool source_call_open_callback_context(SourceContext *ctx,AstNode *argume
     return true;
 }
 
-static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
+static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
     const SourceCallArgumentCompletion *request,uint32_t a) {
     const SourceCallPlan *plan=request->plan;const SourceCallSyntax *call=request->call;
     SourceCallArgumentPlan *arguments=request->arguments;const bool *references=request->references;
@@ -391,7 +391,7 @@ static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
     if (!source_call_spread_events(ctx,node,call,plan,state,a)) return false;
     uint32_t parameter=source_call_argument_parameter(plan,a);
     XrXirType formal=source_call_argument_type(plan,a);
-    AstNode *access_site=references[a]?source_call_argument_syntax(call,a):node;
+    SourceNode *access_site=references[a]?source_call_argument_syntax(call,a):node;
     const char *access_failure=references[a]?"a ref parameter requires a ref argument":requirement?
         "interface method arguments must use their declared modes":"direct call arguments must use the declared READ contract";
     XrXirTypedBodyAction access={0};
@@ -407,7 +407,7 @@ static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
             .formal=parameter,.argument=a,.failure="indirect argument type mismatch"},reference,NULL);
     }
     if (plan->json_edit_root && parameter == 0) {
-        AstNode *root = source_call_argument_syntax(call, a);
+        SourceNode *root = source_call_argument_syntax(call, a);
         plan->json_edit_root->argument = a;
         return source_json_edit_capture(ctx, root, arguments[a].reference, plan->json_edit_root);
     }
@@ -497,7 +497,7 @@ static XrXirStatus source_inference_union(void *owner,const XrXirType *members,u
     source_retire_array(ctx,parameters);
     return completed ? XR_XIR_OK : ctx->diagnostic.status;
 }
-static bool source_call_plan_arguments(SourceContext *ctx, AstNode *node,
+static bool source_call_plan_arguments(SourceContext *ctx, SourceNode *node,
     const SourceCallPlan *plan,const SourceCallSyntax *call,const XrXirConstraint *own_constraints) {
     bool requirement=plan->family==SOURCE_CALL_REQUIREMENT;
     uint32_t prefix=plan->prefix.count, count=plan->substitution.count;
@@ -636,7 +636,7 @@ typedef struct SourceCallConversions {
     uint32_t count, value_offset;
     bool fixed_generic_values;
 } SourceCallConversions;
-static bool source_call_conversions(SourceContext *ctx, AstNode *node, const SourceCallConversions *request) {
+static bool source_call_conversions(SourceContext *ctx, SourceNode *node, const SourceCallConversions *request) {
     if (!request->count) return true;
     uint32_t first=request->count;
     XrXirTypedConversion *recipes=NULL;

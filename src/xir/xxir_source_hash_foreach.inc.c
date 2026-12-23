@@ -6,18 +6,18 @@
  *
  * xxir_source_hash_foreach.inc.c - Snapshot counting loops use ordinary indirect calls
  */
-static bool source_hash_for_each(SourceContext *ctx, AstNode *node, const SourceValue *evaluated,
+static bool source_hash_for_each(SourceContext *ctx, SourceNode *node, const SourceValue *evaluated,
     XrXirType receiver_type, SourceValue *value) {
-    CallExprNode *call = &node->as.call_expr; MemberAccessNode *access = &call->callee->as.member_access;
+    SourceCallExprForm call = source_call_expr_form(ctx, node); SourceMemberAccessForm access = source_member_access_form(ctx, call.callee);
     SourceValue container = {0};
     if (evaluated) container = *evaluated;
-    else if (!source_array_receiver(ctx, access->object, NULL, false, &container)) return false;
+    else if (!source_array_receiver(ctx, access.object, NULL, false, &container)) return false;
     if (container.type != receiver_type) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "hash callback receiver type changed");
     const XrXirTypeNode *type = xr_xir_type_node(&ctx->types, receiver_type);
     bool map = type->kind == XR_XIR_TYPE_MAP;
     XrXirType key = type->element, element = type->result;
     const XrNativeTypeDeclaration *native=source_hash_native(ctx,receiver_type);
-    const XrNativeMemberDeclaration *member=native ? source_native_member(ctx,native,access->name) : NULL;
+    const XrNativeMemberDeclaration *member=native ? source_native_member(ctx,native,access.name) : NULL;
     if (!member || member->operation!=XR_NATIVE_OPERATION_HASH_FOR_EACH)return false;
     SourceArrayCallback callback={0};SourceValue initial={0};
     if(!source_collection_callback_arguments(ctx,node,SOURCE_ARRAY_FOR_EACH,container,&callback,&initial))return false;

@@ -20,7 +20,7 @@ typedef struct SourceTextHelper {
     XrXirType result,error;
     bool (*body)(SourceContext *,const struct SourceTextHelper *);
 } SourceTextHelper;
-static bool source_text_helper(SourceContext *ctx,AstNode *node,const SourceTextHelper *helper,uint32_t *output) {
+static bool source_text_helper(SourceContext *ctx,SourceNode *node,const SourceTextHelper *helper,uint32_t *output) {
     uint32_t **producers=helper->producers,count=helper->parameters;
     XrXirType result=helper->result,error=helper->error;
     uint32_t module=ctx->module;

@@ -14,7 +14,7 @@ static XrXirStatus source_hir_call_names(void *data, const XrXirTypedSignatureIn
                                       XrXirTypedCallDeclarationNames *output) {
     SourceContext *ctx = data;
     if (ctx->diagnostic.status != XR_XIR_OK) return ctx->diagnostic.status;
-    AstNode *node = NULL;
+    SourceNode *node = NULL;
     XrXirLiteral *cached = NULL;
     bool requirement = signature->family == XR_XIR_TYPED_CALL_REQUIREMENT;
     if (requirement) {
@@ -30,9 +30,9 @@ static XrXirStatus source_hir_call_names(void *data, const XrXirTypedSignatureIn
             *output=(XrXirTypedCallDeclarationNames){entry->row.names,entry->row.count};return XR_XIR_OK;
         }
         node = ctx->interface_sources[owner]->node;
-        if (!node || node->type != AST_INTERFACE_DECL || member >= (uint32_t)node->as.interface_decl.method_count)
+        if (!node || source_form(ctx, node) != AST_INTERFACE_DECL || member >= (uint32_t)source_interface_decl_form(ctx, node).method_count)
             return XR_XIR_BAD_STRUCTURE;
-        node = node->as.interface_decl.methods[member];
+        node = source_interface_decl_form(ctx, node).methods[member];
     } else if (signature->family == XR_XIR_TYPED_CALL_FUNCTION || signature->family == XR_XIR_TYPED_CALL_CONSTRUCTOR) {
         if (signature->function >= ctx->function_count) return XR_XIR_BAD_STRUCTURE;
         SourceFunction declaration = ctx->bodies[signature->function];
@@ -47,15 +47,15 @@ static XrXirStatus source_hir_call_names(void *data, const XrXirTypedSignatureIn
         *output = (XrXirTypedCallDeclarationNames){cached, signature->count};
         return XR_XIR_OK;
     }
-    XrParamNode **parameters = NULL;
+    SourceParameter **parameters = NULL;
     int count = 0;
-    if (node && node->type == AST_METHOD_DECL) {
-        parameters = node->as.method_decl.params; count = node->as.method_decl.param_count;
-    } else if (node && node->type == AST_FUNCTION_DECL) {
-        parameters = node->as.function_decl.params; count = node->as.function_decl.param_count;
-    } else if (node && node->type == AST_INTERFACE_METHOD) {
-        parameters = node->as.interface_method.params; count = node->as.interface_method.param_count;
-    } else if (node && node->type == AST_FUNCTION_EXPR) {
+    if (node && source_form(ctx, node) == AST_METHOD_DECL) {
+        parameters = source_method_decl_form(ctx, node).params; count = source_method_decl_form(ctx, node).param_count;
+    } else if (node && source_form(ctx, node) == AST_FUNCTION_DECL) {
+        parameters = source_function_decl_form(ctx, node).params; count = source_function_decl_form(ctx, node).param_count;
+    } else if (node && source_form(ctx, node) == AST_INTERFACE_METHOD) {
+        parameters = source_interface_method_form(ctx, node).params; count = source_interface_method_form(ctx, node).param_count;
+    } else if (node && source_form(ctx, node) == AST_FUNCTION_EXPR) {
         return XR_XIR_BAD_TYPE;
     } else if (signature->count != signature->parameter_offset) {
         return XR_XIR_BAD_STRUCTURE;
@@ -67,14 +67,14 @@ static XrXirStatus source_hir_call_names(void *data, const XrXirTypedSignatureIn
     for (uint32_t p = 0; p < signature->parameter_offset; ++p) names[p] = (XrXirLiteral){0};
     for (int p = 0; p < count; ++p) {
         if (!source_request_poll(ctx, node)) return ctx->diagnostic.status;
-        const XrParamNode *parameter = parameters[p];
+        const SourceParameter *parameter = parameters[p];
         if (!parameter) return XR_XIR_BAD_STRUCTURE;
-        if (parameter->pattern) {
+        if (source_parameter_form(ctx, parameter).pattern) {
             names[(uint32_t)p + signature->parameter_offset] = (XrXirLiteral){0};
             continue;
         }
-        if (!parameter->name || !*parameter->name) return XR_XIR_BAD_STRUCTURE;
-        const char *name = source_owned_text(ctx, parameter->name);
+        if (!source_parameter_form(ctx, parameter).name || !*source_parameter_form(ctx, parameter).name) return XR_XIR_BAD_STRUCTURE;
+        const char *name = source_owned_text(ctx, source_parameter_form(ctx, parameter).name);
         if (!name) return ctx->diagnostic.status;
         size_t length = source_text_size(ctx, name);
         if (length > UINT32_MAX) return XR_XIR_OVERFLOW;

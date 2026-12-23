@@ -9,7 +9,7 @@
  * The receiver is already an owned SSA snapshot before arguments complete.
  * Declaration-query metadata stays in the receiving Source arena.
  */
-static bool source_string_value_reference(SourceContext *ctx,AstNode *node,
+static bool source_string_value_reference(SourceContext *ctx,SourceNode *node,
     const XrNativeMemberDeclaration *member,XrXirType result) {
     uint32_t declaration=0;
     for(uint32_t i=0;i<ctx->query.declaration_count;++i) {
@@ -38,13 +38,13 @@ static bool source_string_value_reference(SourceContext *ctx,AstNode *node,
     }
     return source_query_target_token_reference(ctx,node,declaration,XR_XIR_SOURCE_CALL);
 }
-static bool source_string_copy_bytes_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
+static bool source_string_copy_bytes_call(SourceContext *ctx,SourceNode *node,SourceValue receiver,
     const XrNativeMemberDeclaration *member,SourceValue *value) {
-    const CallExprNode *call=&node->as.call_expr;
-    if(receiver.type!=XR_XIR_STRING || call->type_arg_count || call->default_arg_count || call->arg_count)
+    SourceCallExprForm call = source_call_expr_form(ctx, node);
+    if(receiver.type!=XR_XIR_STRING || call.type_arg_count || call.default_arg_count || call.arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"owned string operation requires its exact ordinary declaration");
     XrXirType result;
     return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_U8},&result) &&
-        source_string_value_reference(ctx,call->callee,member,result) &&
+        source_string_value_reference(ctx,call.callee,member,result) &&
         source_recipe_record(ctx,(XrXirInstruction){XR_XIR_STRING_COPY_BYTES,result,{receiver.id},{0},0,{0}},value);
 }

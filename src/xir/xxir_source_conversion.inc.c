@@ -11,12 +11,12 @@ static XrXirStatus source_conversion_intern(void *owner,const XrXirTypeNode *nod
     SourceContext *ctx=owner;
     return source_intern_type(ctx,*node,type)?XR_XIR_OK:ctx->diagnostic.status;
 }
-static XrXirStatus source_conversion_check_bound(SourceContext *ctx,AstNode *site,XrXirType actual,
+static XrXirStatus source_conversion_check_bound(SourceContext *ctx,SourceNode *site,XrXirType actual,
     SourceExpectedType expected,bool argument_bound,bool explicit_json_value,XrXirTypedConversion *output,const char **reason) {
     const XrXirTypedInterfaceView *view=ctx->interface_values && expected.present && actual!=expected.type?
         source_interface_value(ctx,expected.type):NULL;
     XrXirSourceRange range=source_query_range(ctx,site,NULL);
-    XrXirTypedConversionInput input={.origin={site?site->node_id:0,range.module,range.line,range.column,range.end_line,range.end_column},
+    XrXirTypedConversionInput input={.origin={site?source_origin(ctx, site):0,range.module,range.line,range.column,range.end_line,range.end_column},
         .actual=actual,.expected=expected.type,.has_expected=expected.present,
         .infer_result=expected.infer_result,.inferred=expected.inferred,
         .explicit_json_value=explicit_json_value,.interface_view=view,
@@ -27,12 +27,12 @@ static XrXirStatus source_conversion_check_bound(SourceContext *ctx,AstNode *sit
     XrXirTypedConversionContext context={&ctx->compile,&ctx->types,&proof,ctx->request,ctx,source_conversion_intern};
     return xr_xir_typed_conversion_check(&context,&input,output,reason);
 }
-static bool source_conversion_plan_bound(SourceContext *ctx,AstNode *site,XrXirType actual,
+static bool source_conversion_plan_bound(SourceContext *ctx,SourceNode *site,XrXirType actual,
     SourceExpectedType expected,bool argument_bound,XrXirTypedConversion *output) {
     const char *reason=NULL;XrXirStatus status=source_conversion_check_bound(ctx,site,actual,expected,argument_bound,false,output,&reason);
     return status==XR_XIR_OK || source_fail(ctx,site,status,reason);
 }
-static bool source_conversion_plan(SourceContext *ctx,AstNode *site,XrXirType actual,
+static bool source_conversion_plan(SourceContext *ctx,SourceNode *site,XrXirType actual,
     SourceExpectedType expected,XrXirTypedConversion *output) {
     return source_conversion_plan_bound(ctx,site,actual,expected,false,output);
 }

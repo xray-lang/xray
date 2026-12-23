@@ -5,14 +5,14 @@
 #include <inttypes.h>
 /* This text may be built after a semantic failure. It owns one temporary
  * compiler allocation; the diagnostic receiver copies it before release. */
-static char *source_map_bare_key_hint(SourceContext *ctx,const AstNode *key,XrXirStatus *status) {
+static char *source_map_bare_key_hint(SourceContext *ctx,const SourceNode *key,XrXirStatus *status) {
     const char prefix[]="if you intended a string key, write \"";
-    size_t length=strlen(key->as.variable.name);
+    size_t length=strlen(source_variable_form(ctx, key).name);
     if(length>SIZE_MAX-sizeof(prefix)-1){*status=XR_XIR_OVERFLOW;return NULL;}
     char *hint=xir_compile_alloc(&ctx->compile,length+sizeof(prefix)+1,status);
     if(!hint)return NULL;
     memcpy(hint,prefix,sizeof(prefix)-1);
-    memcpy(hint+sizeof(prefix)-1,key->as.variable.name,length);
+    memcpy(hint+sizeof(prefix)-1,source_variable_form(ctx, key).name,length);
     hint[sizeof(prefix)-1+length]='"';hint[sizeof(prefix)+length]=0;
     return hint;
 }
@@ -25,20 +25,20 @@ static bool source_collection_key_copy(SourceContext *ctx,XrXirConstantKey input
     }
     *output=key;return true;
 }
-static SourceName *source_constant_binding(SourceContext *ctx, AstNode *node) {
+static SourceName *source_constant_binding(SourceContext *ctx, SourceNode *node) {
     SourceName *binding=NULL;
-    if(node->type==AST_VARIABLE) {
-        binding=visible_name(ctx,node->as.variable.name);
+    if(source_form(ctx, node)==AST_VARIABLE) {
+        binding=visible_name(ctx,source_variable_form(ctx, node).name);
         if(binding && binding->kind==SOURCE_IMPORT)binding=imported_declaration(ctx,binding,binding->imported);
-    } else if(node->type==AST_MEMBER_ACCESS && node->as.member_access.object->type==AST_VARIABLE) {
-        SourceName *owner=visible_name(ctx,node->as.member_access.object->as.variable.name);
-        if(owner && owner->kind==SOURCE_MODULE)binding=imported_declaration(ctx,owner,node->as.member_access.name);
+    } else if(source_form(ctx, node)==AST_MEMBER_ACCESS && source_form(ctx, source_member_access_form(ctx, node).object)==AST_VARIABLE) {
+        SourceName *owner=visible_name(ctx,source_variable_form(ctx, source_member_access_form(ctx, node).object).name);
+        if(owner && owner->kind==SOURCE_MODULE)binding=imported_declaration(ctx,owner,source_member_access_form(ctx, node).name);
     }
     return binding && binding->const_origin ? binding->const_origin : binding;
 }
-static bool source_collection_key(SourceContext *ctx,AstNode *node,SourceValue value,XrXirConstantKey *output) {
+static bool source_collection_key(SourceContext *ctx,SourceNode *node,SourceValue value,XrXirConstantKey *output) {
     *output=(XrXirConstantKey){0};
-    while(node && node->type==AST_GROUPING)node=node->as.grouping;
+    while(node && source_form(ctx, node)==AST_GROUPING)node=source_grouping_form(ctx, node);
     if(!node)return true;
     SourceName *binding=source_constant_binding(ctx,node);
     if(ctx->diagnostic.status!=XR_XIR_OK)return false;
@@ -48,13 +48,13 @@ static bool source_collection_key(SourceContext *ctx,AstNode *node,SourceValue v
             *output=(XrXirConstantKey){.kind=XR_XIR_KEY_SCALAR,.bits=(uint64_t)binding->static_integer};
         return true;
     }
-    bool comptime=node->type==AST_COMPTIME_EXPR;
-    bool arithmetic=node->type>=AST_BINARY_ADD && node->type<=AST_BINARY_RSHIFT;
-    bool scalar=(binding && xr_xir_type_is_number(value.type)) || arithmetic || node->type==AST_LITERAL_INT || node->type==AST_LITERAL_FLOAT ||
-        node->type==AST_LITERAL_RUNE || node->type==AST_LITERAL_TRUE || node->type==AST_LITERAL_FALSE ||
-        node->type==AST_UNARY_NEG || node->type==AST_UNARY_BNOT;
-    bool text=node->type==AST_LITERAL_STRING || node->type==AST_BINARY_ADD || node->type==AST_TEMPLATE_STRING;
-    bool variant=node->type==AST_MEMBER_ACCESS || node->type==AST_NEW_EXPR || node->type==AST_CALL_EXPR;
+    bool comptime=source_form(ctx, node)==AST_COMPTIME_EXPR;
+    bool arithmetic=source_form(ctx, node)>=AST_BINARY_ADD && source_form(ctx, node)<=AST_BINARY_RSHIFT;
+    bool scalar=(binding && xr_xir_type_is_number(value.type)) || arithmetic || source_form(ctx, node)==AST_LITERAL_INT || source_form(ctx, node)==AST_LITERAL_FLOAT ||
+        source_form(ctx, node)==AST_LITERAL_RUNE || source_form(ctx, node)==AST_LITERAL_TRUE || source_form(ctx, node)==AST_LITERAL_FALSE ||
+        source_form(ctx, node)==AST_UNARY_NEG || source_form(ctx, node)==AST_UNARY_BNOT;
+    bool text=source_form(ctx, node)==AST_LITERAL_STRING || source_form(ctx, node)==AST_BINARY_ADD || source_form(ctx, node)==AST_TEMPLATE_STRING;
+    bool variant=source_form(ctx, node)==AST_MEMBER_ACCESS || source_form(ctx, node)==AST_NEW_EXPR || source_form(ctx, node)==AST_CALL_EXPR;
     if(!comptime && !scalar && !text && !variant)return true;
     uint32_t parameters=ctx->functions[ctx->function].parameter_count;
     SourceFunction *body=&ctx->bodies[ctx->function];
@@ -106,9 +106,9 @@ static bool source_collection_key_text(SourceContext *ctx,XrValueFormatSink sink
     }
     return count>=0 && (size_t)count<sizeof(buffer) && xr_value_format_write(sink,buffer,(size_t)count);
 }
-static bool source_collection_duplicate(SourceContext *ctx,AstNode *node,const XrXirTypedCollectionEntry *entries,XrXirTypedCollectionError error) {
-    MapLiteralNode *map=&node->as.map_literal;
-    if(error.first>=(uint32_t)map->count || error.second>=(uint32_t)map->count)
+static bool source_collection_duplicate(SourceContext *ctx,SourceNode *node,const XrXirTypedCollectionEntry *entries,XrXirTypedCollectionError error) {
+    SourceMapLiteralForm map = source_map_literal_form(ctx, node);
+    if(error.first>=(uint32_t)map.count || error.second>=(uint32_t)map.count)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"duplicate key has no source item");
     SourceCollectionText text={0};XrValueFormatSink sink={&text,source_collection_write};
     for(unsigned pass=0;pass<2;++pass) {
@@ -119,8 +119,8 @@ static bool source_collection_duplicate(SourceContext *ctx,AstNode *node,const X
             text.capacity=text.used;text.bytes=source_alloc(ctx,text.used+1,1);if(!text.bytes)return false;text.used=0;
         }
     }
-    XrNameSpan first=map->entry_spans?map->entry_spans[error.first].key:(XrNameSpan){map->keys[error.first]->line,map->keys[error.first]->column};
-    XrNameSpan second=map->entry_spans?map->entry_spans[error.second].key:(XrNameSpan){map->keys[error.second]->line,map->keys[error.second]->column};
+    XrNameSpan first=map.entry_spans?map.entry_spans[error.first].key:(XrNameSpan){source_span(ctx, map.keys[error.first]).line,source_span(ctx, map.keys[error.first]).column};
+    XrNameSpan second=map.entry_spans?map.entry_spans[error.second].key:(XrNameSpan){source_span(ctx, map.keys[error.second]).line,source_span(ctx, map.keys[error.second]).column};
     const XrModuleSpec *source=&ctx->graph->specs[ctx->module];
     XrFrontendReport *report=NULL;uint32_t id=0;
     XrCompileResourceStatus status=xr_frontend_report_new(ctx->compile.resources,&report);
@@ -134,6 +134,6 @@ static bool source_collection_duplicate(SourceContext *ctx,AstNode *node,const X
         xr_frontend_report_free(report);return source_fail(ctx,node,xir_compile_resource_status(status),"duplicate key diagnostic allocation failed");
     }
     xr_frontend_report_seal(report,false);xr_frontend_report_free(ctx->report);ctx->report=report;
-    source_fail(ctx,map->keys[error.second],XR_XIR_BAD_TYPE,text.bytes);
+    source_fail(ctx,map.keys[error.second],XR_XIR_BAD_TYPE,text.bytes);
     ctx->diagnostic.line=second.line;ctx->diagnostic.column=second.column;return false;
 }

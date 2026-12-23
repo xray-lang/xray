@@ -34,7 +34,7 @@ static bool source_binding_read(SourceContext *ctx,const SourceName *symbol,Sour
     if(ctx->bodies[ctx->function].infer_initializer&&symbol->kind==SOURCE_SLOT&&symbol->type==XR_XIR_UNIT)
         return source_fail(ctx,symbol->node,XR_XIR_BAD_TYPE,"initializer depends on a binding whose type is not ready");
     XrXirTypedBindingAction action;
-    AstNode *syntax=ctx->active_expression?ctx->active_expression->syntax:symbol->node;
+    SourceNode *syntax=ctx->active_expression?ctx->active_expression->syntax:symbol->node;
     if(!source_hir_binding_use(ctx,syntax,symbol,XR_XIR_TYPED_BINDING_READ,(SourceValue){0},&action))return false;
     uint32_t before=ctx->bodies[ctx->function].count;bool ok;
     if(action.route==XR_XIR_TYPED_BINDING_UNIT){*value=(SourceValue){.id=UINT32_MAX,.type=action.logical,.place={0}};ok=true;}
@@ -68,7 +68,7 @@ static bool source_binding_write(SourceContext *ctx,const SourceName *symbol,Sou
     return source_hir_binding_use(ctx,NULL,symbol,XR_XIR_TYPED_BINDING_WRITE,value,&action)&&
         source_binding_write_checked(ctx,symbol,value,&action);
 }
-static bool source_binding_write_reason(SourceContext *ctx,AstNode *node,const SourceName *symbol,SourceValue value,const char *failure) {
+static bool source_binding_write_reason(SourceContext *ctx,SourceNode *node,const SourceName *symbol,SourceValue value,const char *failure) {
     XrXirTypedBodyBinding binding={0};if(!source_hir_binding_receive(ctx,symbol,&binding))return false;
     XrXirTypedBindingUseInput input={.types=&ctx->types,.scope=ctx->bodies[ctx->function].typed_scope,.origin=source_hir_origin(ctx,node,symbol->declaration),
         .kind=XR_XIR_TYPED_BINDING_WRITE,
@@ -78,7 +78,7 @@ static bool source_binding_write_reason(SourceContext *ctx,AstNode *node,const S
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,reason?reason:"typed assignment failed");
     return source_binding_write_checked(ctx,symbol,value,&action);
 }
-static bool source_binding_assign(SourceContext *ctx,AstNode *node,const SourceName *symbol,SourceValue value) {
+static bool source_binding_assign(SourceContext *ctx,SourceNode *node,const SourceName *symbol,SourceValue value) {
     return source_binding_write_reason(ctx,node,symbol,value,"assignment type mismatch");
 }
 static bool source_binding_prepare(SourceContext *ctx,SourceName *symbol,SourceValue *initial) {
@@ -87,18 +87,18 @@ static bool source_binding_prepare(SourceContext *ctx,SourceName *symbol,SourceV
     if (status != XR_XIR_OK)
         return source_fail(ctx, symbol->node, status, "module binding view type flags failed");
     if (view_flags) {
-        AstNode *origin = symbol->node;
-        AstNode *initializer = NULL;
+        SourceNode *origin = symbol->node;
+        SourceNode *initializer = NULL;
         if (origin) {
-            switch (origin->type) {
+            switch (source_form(ctx, origin)) {
                 case AST_VAR_DECL: case AST_CONST_DECL:
-                    initializer = origin->as.var_decl.initializer;
+                    initializer = source_var_decl_form(ctx, origin).initializer;
                     break;
                 case AST_DESTRUCTURE_DECL:
-                    initializer = origin->as.destructure_decl.initializer;
+                    initializer = source_destructure_decl_form(ctx, origin).initializer;
                     break;
                 case AST_EXPR_STMT:
-                    initializer = origin->as.expr_stmt;
+                    initializer = source_expr_stmt_form(ctx, origin);
                     break;
                 default:
                     break;
@@ -106,18 +106,18 @@ static bool source_binding_prepare(SourceContext *ctx,SourceName *symbol,SourceV
         }
         /* Find a positioned operand through grouping and postfix syntax. */
         while (initializer) {
-            AstNode *operand = NULL;
-            switch (initializer->type) {
-                case AST_GROUPING: operand = initializer->as.grouping; break;
-                case AST_SLICE_EXPR: operand = initializer->as.slice_expr.source; break;
-                case AST_CALL_EXPR: operand = initializer->as.call_expr.callee; break;
-                case AST_MEMBER_ACCESS: operand = initializer->as.member_access.object; break;
+            SourceNode *operand = NULL;
+            switch (source_form(ctx, initializer)) {
+                case AST_GROUPING: operand = source_grouping_form(ctx, initializer); break;
+                case AST_SLICE_EXPR: operand = source_slice_expr_form(ctx, initializer).source; break;
+                case AST_CALL_EXPR: operand = source_call_expr_form(ctx, initializer).callee; break;
+                case AST_MEMBER_ACCESS: operand = source_member_access_form(ctx, initializer).object; break;
                 default: break;
             }
             if (!operand) break;
             initializer = operand;
         }
-        if (!initializer || initializer->line <= 0 || initializer->column <= 0)
+        if (!initializer || source_span(ctx, initializer).line <= 0 || source_span(ctx, initializer).column <= 0)
             initializer = origin;
         const XrXirTypeNode *shape = xr_xir_type_node(&ctx->types, initial->type);
         const char *message = shape && shape->kind == XR_XIR_TYPE_SLICE ?
@@ -133,7 +133,7 @@ static bool source_binding_prepare(SourceContext *ctx,SourceName *symbol,SourceV
         !source_recipe_record(ctx,(XrXirInstruction){action.operation,action.physical,
             {action.logical==XR_XIR_UNIT?0:initial->id,0},{0},0,{0}},initial))return false;
     ctx->slots[symbol->index].type=initial->type;
-    if(!symbol->hidden && symbol->node && symbol->node->is_exported &&
+    if(!symbol->hidden && symbol->node && source_is_exported(ctx, symbol->node) &&
         !ctx->slot_fact_present[symbol->index]) {
         size_t length=source_text_size(ctx,symbol->name);
         if(ctx->diagnostic.status!=XR_XIR_OK || length>UINT32_MAX ||

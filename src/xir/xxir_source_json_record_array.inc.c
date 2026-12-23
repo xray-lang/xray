@@ -14,7 +14,7 @@ static bool source_json_stage_type(SourceContext *ctx, SourceJsonStageLayout *la
     return true;
 }
 
-static bool source_json_stage_layout(SourceContext *ctx, AstNode *node, XrXirType type, unsigned depth,
+static bool source_json_stage_layout(SourceContext *ctx, SourceNode *node, XrXirType type, unsigned depth,
     bool lifted, bool has_default, SourceJsonStageLayout *layout) {
     if (!depth) return source_fail(ctx, node, XR_XIR_BUDGET, "JSON record array schema depth exhausted");
     bool nullable = xr_xir_type_is_nullable(&ctx->types, type);
@@ -58,7 +58,7 @@ typedef struct SourceJsonStageTransfer {
     uint32_t next;
 } SourceJsonStageTransfer;
 
-static bool source_json_stage_transfer_field(SourceContext *ctx, AstNode *node, SourceJsonStageTransfer *stage,
+static bool source_json_stage_transfer_field(SourceContext *ctx, SourceNode *node, SourceJsonStageTransfer *stage,
     SourceValue *field) {
     if (stage->next >= stage->layout->count || stage->layout->fields[stage->next].type != field->type)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record array staged field diverged from its layout");
@@ -68,7 +68,7 @@ static bool source_json_stage_transfer_field(SourceContext *ctx, AstNode *node, 
     return true;
 }
 
-static bool source_json_stage_transfer(SourceContext *ctx, AstNode *node, SourceJsonStageTransfer *stage,
+static bool source_json_stage_transfer(SourceContext *ctx, SourceNode *node, SourceJsonStageTransfer *stage,
     SourceJsonPendingRecord *record) {
     if ((record->nullable && !source_json_stage_transfer_field(ctx, node, stage, &record->is_null)) ||
         (record->missing.type == XR_XIR_BOOL && !source_json_stage_transfer_field(ctx, node, stage, &record->missing)))
@@ -82,7 +82,7 @@ static bool source_json_stage_transfer(SourceContext *ctx, AstNode *node, Source
     return true;
 }
 
-static bool source_json_record_array_storage(SourceContext *ctx, AstNode *node, XrXirType array,
+static bool source_json_record_array_storage(SourceContext *ctx, SourceNode *node, XrXirType array,
     SourceValue *store, SourceValue *place) {
     XrXirTypedCollectionInput literal = {.kind=XR_XIR_TYPED_COLLECTION_ARRAY,.expected=array,.has_expected=true};
     XrXirType cell;
@@ -101,7 +101,7 @@ typedef struct SourceJsonArrayStage {
     bool empty;
 } SourceJsonArrayStage;
 
-static bool source_json_array_stage_open(SourceContext *ctx, AstNode *node, SourceJsonArrayStage *stage,
+static bool source_json_array_stage_open(SourceContext *ctx, SourceNode *node, SourceJsonArrayStage *stage,
     XrXirType element, SourceValue input, unsigned depth) {
     if (!source_json_stage_layout(ctx, node, element, depth, false, false, &stage->layout)) return false;
     stage->empty = !stage->layout.count;
@@ -126,7 +126,7 @@ static bool source_json_record_map_storage(SourceContext *ctx, XrXirType map, So
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_PLACE,.type=map,.args={store->id}}, place);
 }
 
-static bool source_json_record_stage_capture(SourceContext *ctx, AstNode *node, SourceJsonArrayStage *stage,
+static bool source_json_record_stage_capture(SourceContext *ctx, SourceNode *node, SourceJsonArrayStage *stage,
     SourceJsonPendingRecord *pending, SourceValue *staged) {
     if (!pending) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record collection lost its validated row");
     SourceJsonStageTransfer transfer = {.layout=&stage->layout,
@@ -145,7 +145,7 @@ static bool source_json_record_stage_capture(SourceContext *ctx, AstNode *node, 
         .args={stage->store.id}}, staged);
 }
 
-static bool source_json_record_stage_commit(SourceContext *ctx, AstNode *node, const SourceJsonStageLayout *layout,
+static bool source_json_record_stage_commit(SourceContext *ctx, SourceNode *node, const SourceJsonStageLayout *layout,
     XrXirType collection, SourceValue entries, SourceValue staged, SourceValue zero, SourceValue length,
     SourceJsonPendingRecord *pending, SourceValue *value) {
     SourceValue output, destination, record, row;
@@ -175,7 +175,7 @@ static bool source_json_record_stage_commit(SourceContext *ctx, AstNode *node, c
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=collection,.args={output.id}}, value);
 }
 
-static bool source_json_record_stage_publish(SourceContext *ctx, AstNode *node, SourceJsonArrayStage *stage,
+static bool source_json_record_stage_publish(SourceContext *ctx, SourceNode *node, SourceJsonArrayStage *stage,
     XrXirType collection, SourceValue entries, SourceJsonPendingRecord *pending, SourceValue *value) {
     SourceValue staged;
     return source_json_record_stage_capture(ctx, node, stage, pending, &staged) &&
@@ -190,7 +190,7 @@ typedef struct SourceJsonPendingCollection {
     SourceJsonPendingRecord *row;
 } SourceJsonPendingCollection;
 
-static bool source_json_stage_pending_collection(SourceContext *ctx, AstNode *node, SourceJsonArrayStage *stage,
+static bool source_json_stage_pending_collection(SourceContext *ctx, SourceNode *node, SourceJsonArrayStage *stage,
     XrXirType collection, SourceValue entries, SourceJsonPendingRecord *row, SourceJsonPendingRecord **out) {
     SourceJsonPendingRecord *record = source_alloc(ctx, 1, sizeof(*record));
     SourceJsonPendingCollection *plan = source_alloc(ctx, 1, sizeof(*plan));
@@ -205,7 +205,7 @@ static bool source_json_stage_pending_collection(SourceContext *ctx, AstNode *no
     return true;
 }
 
-static bool source_json_finish_pending_collection(SourceContext *ctx, AstNode *node,
+static bool source_json_finish_pending_collection(SourceContext *ctx, SourceNode *node,
     const SourceJsonPendingRecord *record, SourceValue *value) {
     SourceValue zero, length, staged = record->fields[0];
     SourceValue entries = record->count == 2 ? record->fields[1] : (SourceValue){0};
@@ -238,14 +238,14 @@ static const SourceName *source_json_array_document_reader(SourceContext *ctx, c
     return source_json_array_reader(ctx, name, output, error, XR_XIR_STRING);
 }
 
-static const SourceName *source_json_record_array_scanner(SourceContext *ctx, AstNode *node, XrXirType strings) {
+static const SourceName *source_json_record_array_scanner(SourceContext *ctx, SourceNode *node, XrXirType strings) {
     const SourceName *scanner = source_json_array_document_reader(ctx, "jsonParseRecordArrayTokens", strings,
         ctx->functions[ctx->json_parse.caller].error_type);
     if (!scanner) source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.parse requires its exported record array scanner");
     return scanner;
 }
 
-static bool source_json_parse_nested_rows(SourceContext *ctx, AstNode *node, SourceValue input, XrXirType type,
+static bool source_json_parse_nested_rows(SourceContext *ctx, SourceNode *node, SourceValue input, XrXirType type,
     const SourceJsonNestedArrayReader *reader, XrXirTypedBodySignature bound, unsigned depth, SourceValue *value) {
     if (!depth) return source_fail(ctx, node, XR_XIR_BUDGET, "JSON array parsing schema depth exhausted");
     XrXirType element = xr_xir_array_element(&ctx->types, type);
@@ -280,7 +280,7 @@ static bool source_json_parse_nested_rows(SourceContext *ctx, AstNode *node, Sou
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=type,.args={store.id}}, value);
 }
 
-static bool source_json_parse_scalar_map_array(SourceContext *ctx, AstNode *node, const SourceDirectArguments *call,
+static bool source_json_parse_scalar_map_array(SourceContext *ctx, SourceNode *node, const SourceDirectArguments *call,
     XrXirType map, SourceValue *output) {
     XrXirType bytes_type, index_type;
     if (!source_array_element_type(ctx, XR_XIR_U8, &bytes_type) ||
@@ -322,7 +322,7 @@ static bool source_json_parse_scalar_map_array(SourceContext *ctx, AstNode *node
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=call->result,.args={store.id}}, output);
 }
 
-static bool source_json_parse_nested_array(SourceContext *ctx, AstNode *node, const SourceDirectArguments *call,
+static bool source_json_parse_nested_array(SourceContext *ctx, SourceNode *node, const SourceDirectArguments *call,
     SourceValue *value) {
     if (call->count != 2 || !call->values)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON nested array reader lost its arguments");
@@ -347,7 +347,7 @@ static bool source_json_parse_nested_array(SourceContext *ctx, AstNode *node, co
         call->signature, 128, value);
 }
 
-static bool source_json_parse_optional_collection(SourceContext *ctx, AstNode *node, const SourceDirectArguments *call,
+static bool source_json_parse_optional_collection(SourceContext *ctx, SourceNode *node, const SourceDirectArguments *call,
     XrXirType payload, XrXirType record_map, const SourceJsonClassSchema *classes, SourceValue *value) {
     const SourceName *probe = source_json_array_document_reader(ctx, "jsonIsNullDocument", XR_XIR_BOOL, XR_XIR_NEVER);
     if (!probe || call->count != 2 || !call->values)
@@ -369,7 +369,7 @@ static bool source_json_parse_optional_collection(SourceContext *ctx, AstNode *n
     return source_guard_close(ctx, &guard) && source_json_decode_phi(ctx, omitted, absent, supplied, present, value);
 }
 
-static bool source_json_prepare_record_collection(SourceContext *ctx, AstNode *node, const SourceDirectArguments *call,
+static bool source_json_prepare_record_collection(SourceContext *ctx, SourceNode *node, const SourceDirectArguments *call,
     XrXirType element, bool map, unsigned depth, SourceJsonArrayStage *stage, SourceValue *scanned,
     SourceJsonPendingRecord **pending) {
     if (call->count != 2 || !call->values)
@@ -404,7 +404,7 @@ static bool source_json_prepare_record_collection(SourceContext *ctx, AstNode *n
     return source_json_parse_record_value(ctx, node, &decoder, &input, &row);
 }
 
-static bool source_json_parse_record_collection(SourceContext *ctx, AstNode *node, const SourceDirectArguments *call,
+static bool source_json_parse_record_collection(SourceContext *ctx, SourceNode *node, const SourceDirectArguments *call,
     XrXirType element, bool map, const SourceJsonClassSchema *classes, SourceValue *value) {
     SourceJsonArrayStage stage = {.layout={.classes=classes}};
     SourceValue scanned;
@@ -413,7 +413,7 @@ static bool source_json_parse_record_collection(SourceContext *ctx, AstNode *nod
         source_json_record_stage_publish(ctx, node, &stage, call->result, map ? scanned : (SourceValue){0}, pending, value);
 }
 
-static bool source_json_parse_pending_collection(SourceContext *ctx, AstNode *node,
+static bool source_json_parse_pending_collection(SourceContext *ctx, SourceNode *node,
     const SourceJsonRecordDecoder *decoder, const SourceJsonFieldDecoder *field, SourceValue token,
     unsigned depth, SourceJsonPendingRecord **pending) {
     if (!pending) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record collection field lost its deferred result");
@@ -427,7 +427,7 @@ static bool source_json_parse_pending_collection(SourceContext *ctx, AstNode *no
             map ? scanned : (SourceValue){0}, row, pending);
 }
 
-static bool source_json_parse_pending_indexed_collection(SourceContext *ctx, AstNode *node,
+static bool source_json_parse_pending_indexed_collection(SourceContext *ctx, SourceNode *node,
     const SourceJsonRecordDecoder *decoder, const SourceJsonFieldDecoder *field, SourceValue token,
     unsigned depth, SourceJsonPendingRecord **pending) {
     bool map = !xr_xir_type_is_array(&ctx->types, field->payload);

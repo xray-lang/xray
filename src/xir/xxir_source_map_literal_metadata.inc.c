@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Source copies provenance into its receiver before the checked artifact owns it. */
-static bool source_map_literal_append(SourceContext *ctx,AstNode *site,const XrXirMapLiteral *input,uint32_t *ordinal) {
+static bool source_map_literal_append(SourceContext *ctx,SourceNode *site,const XrXirMapLiteral *input,uint32_t *ordinal) {
     XrXirMapLiteral literal=*input;
     if((literal.file.length!=0)!=(literal.file.bytes!=NULL) || literal.count>65536 ||
         (literal.count && !literal.items) || literal.module>=ctx->module_count)
@@ -19,15 +19,15 @@ static bool source_map_literal_append(SourceContext *ctx,AstNode *site,const XrX
     if(!table)return false;
     ctx->map_literals=table;table[index]=literal;*ordinal=index;return true;
 }
-static bool source_map_literal_metadata(SourceContext *ctx,AstNode *node,uint32_t *ordinal) {
-    MapLiteralNode *map=&node->as.map_literal;uint32_t count=(uint32_t)map->count;
+static bool source_map_literal_metadata(SourceContext *ctx,SourceNode *node,uint32_t *ordinal) {
+    SourceMapLiteralForm map = source_map_literal_form(ctx, node);uint32_t count=(uint32_t)map.count;
     XrXirMapLiteralOrigin *items=count?source_alloc(ctx,count,sizeof(*items)):NULL;
     if(count && !items)return false;
     for(uint32_t n=0;n<count;++n) {
-        AstNode *key=map->keys[n]?map->keys[n]:map->values[n];
-        XrNameSpan span=map->entry_spans?map->entry_spans[n].key:(XrNameSpan){key->line,key->column};
+        SourceNode *key=map.keys[n]?map.keys[n]:map.values[n];
+        XrNameSpan span=map.entry_spans?map.entry_spans[n].key:(XrNameSpan){source_span(ctx, key).line,source_span(ctx, key).column};
         if(span.line<=0 || span.column<=0)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Map literal entry has no original source position");
-        items[n]=(XrXirMapLiteralOrigin){map->keys[n]?0u:1u,(uint32_t)span.line,(uint32_t)span.column};
+        items[n]=(XrXirMapLiteralOrigin){map.keys[n]?0u:1u,(uint32_t)span.line,(uint32_t)span.column};
     }
     const char *path=ctx->graph->specs[ctx->module].source_path;
     size_t length=path?source_text_size(ctx,path):0;

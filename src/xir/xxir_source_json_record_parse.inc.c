@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Concrete nominal decoders construct through ordinary HIR after checked token readers. */
-static const SourceName *source_json_record_array_scanner(SourceContext *, AstNode *, XrXirType strings);
+static const SourceName *source_json_record_array_scanner(SourceContext *, SourceNode *, XrXirType strings);
 typedef struct SourceJsonNestedArrayReader {
     uint32_t scanner, scalar;
     XrXirType leaf;
@@ -8,10 +8,10 @@ typedef struct SourceJsonNestedArrayReader {
     bool indexed;
 } SourceJsonNestedArrayReader;
 
-static bool source_json_parse_nested_rows(SourceContext *, AstNode *, SourceValue token, XrXirType type,
+static bool source_json_parse_nested_rows(SourceContext *, SourceNode *, SourceValue token, XrXirType type,
     const SourceJsonNestedArrayReader *, XrXirTypedBodySignature bound, unsigned depth, SourceValue *);
 
-static SourceName *source_json_record_reader(SourceContext *ctx, AstNode *node, XrXirType strings,
+static SourceName *source_json_record_reader(SourceContext *ctx, SourceNode *node, XrXirType strings,
     XrXirType flags, XrXirType unknown) {
     XrXirDeclarations declarations;
     (void)source_module_view(ctx, &declarations);
@@ -33,7 +33,7 @@ static SourceName *source_json_record_reader(SourceContext *ctx, AstNode *node, 
     return NULL;
 }
 
-static bool source_json_record_call(SourceContext *ctx, AstNode *node, uint32_t function,
+static bool source_json_record_call(SourceContext *ctx, SourceNode *node, uint32_t function,
     SourceValue *arguments, uint32_t count, SourceValue *value, XrXirTypedBodySignature *signature) {
     const XrXirFunction declaration = ctx->functions[function];
     SourceCallPlan plan = {.family=SOURCE_CALL_FUNCTION,.function_parameters=declaration.parameters,
@@ -59,7 +59,7 @@ typedef struct SourceJsonRestReader {
     uint32_t *selected;
 } SourceJsonRestReader;
 
-static bool source_json_rest_reader(SourceContext *ctx, AstNode *node, const SourceJsonRestReader *recipe) {
+static bool source_json_rest_reader(SourceContext *ctx, SourceNode *node, const SourceJsonRestReader *recipe) {
     SourceName *target = source_json_declaration(ctx, ctx->json_rest_module, recipe->name);
     if (target && target->kind == SOURCE_FUNCTION && source_declaration_exported(ctx, target)) {
         uint32_t index = target->index;
@@ -109,7 +109,7 @@ static bool source_json_stage_child(const SourceContext *ctx, const SourceJsonRe
         (decoder->defer_structs && xr_xir_type_is_struct(&ctx->types, type));
 }
 
-static bool source_json_record_field_reader(SourceContext *ctx, AstNode *node,
+static bool source_json_record_field_reader(SourceContext *ctx, SourceNode *node,
     const SourceJsonRecordDecoder *decoder, XrXirType type, uint32_t *reader) {
     if (!decoder->indexed) {
         XrXirStatus status = xir_json_codec_select_reader(&ctx->types, &ctx->json_parse, type, reader);
@@ -187,14 +187,14 @@ static XrXirType source_json_collection_element(const XrXirTypes *types, XrXirTy
     return !element && include_arrays ? xir_json_record_array_element(types, payload) : element;
 }
 
-static bool source_json_parse_record_value(SourceContext *, AstNode *, const SourceJsonRecordDecoder *,
+static bool source_json_parse_record_value(SourceContext *, SourceNode *, const SourceJsonRecordDecoder *,
     const SourceJsonRecordInput *, SourceValue *);
-static bool source_json_parse_pending_collection(SourceContext *, AstNode *, const SourceJsonRecordDecoder *,
+static bool source_json_parse_pending_collection(SourceContext *, SourceNode *, const SourceJsonRecordDecoder *,
     const SourceJsonFieldDecoder *, SourceValue, unsigned, SourceJsonPendingRecord **);
-static bool source_json_parse_pending_indexed_collection(SourceContext *, AstNode *, const SourceJsonRecordDecoder *,
+static bool source_json_parse_pending_indexed_collection(SourceContext *, SourceNode *, const SourceJsonRecordDecoder *,
     const SourceJsonFieldDecoder *, SourceValue, unsigned, SourceJsonPendingRecord **);
 
-static bool source_json_parse_field_value(SourceContext *ctx, AstNode *node, const SourceJsonRecordDecoder *decoder,
+static bool source_json_parse_field_value(SourceContext *ctx, SourceNode *node, const SourceJsonRecordDecoder *decoder,
     const SourceJsonFieldDecoder *field, SourceValue token, unsigned depth, SourceValue *value,
     SourceJsonPendingRecord **deferred) {
     if (field->record_element)
@@ -221,7 +221,7 @@ static bool source_json_parse_field_value(SourceContext *ctx, AstNode *node, con
     return source_json_parse_record_value(ctx, node, decoder, &input, value);
 }
 
-static bool source_json_parse_field(SourceContext *ctx, AstNode *node, const SourceJsonRecordDecoder *decoder,
+static bool source_json_parse_field(SourceContext *ctx, SourceNode *node, const SourceJsonRecordDecoder *decoder,
     const SourceJsonFieldDecoder *field, SourceValue token, unsigned depth, SourceValue *value,
     SourceJsonPendingRecord **deferred) {
     if (field->type == field->payload)
@@ -279,7 +279,7 @@ static bool source_json_parse_field(SourceContext *ctx, AstNode *node, const Sou
     return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_PHI,.type=field->type}, inputs, 4, value);
 }
 
-static bool source_json_parse_defaulted_field(SourceContext *ctx, AstNode *node,
+static bool source_json_parse_defaulted_field(SourceContext *ctx, SourceNode *node,
     const SourceJsonRecordDecoder *decoder, const SourceJsonRecordInput *record,
     const SourceJsonFieldDecoder *field, SourceValue token, SourceValue *value, SourceJsonPendingRecord **deferred) {
     SourceValue marker, missing, defaulted, provided;
@@ -347,7 +347,7 @@ static bool source_json_parse_defaulted_field(SourceContext *ctx, AstNode *node,
     return source_json_decode_phi(ctx, default_block, defaulted, provided_block, provided, value);
 }
 
-static bool source_json_scan_fields(SourceContext *ctx, AstNode *node, const SourceJsonRecordDecoder *decoder,
+static bool source_json_scan_fields(SourceContext *ctx, SourceNode *node, const SourceJsonRecordDecoder *decoder,
     const SourceJsonRecordInput *input, SourceValue keys, SourceValue omission, SourceValue *tokens) {
     if (decoder->indexed) {
         if (input->rest) {
@@ -367,7 +367,7 @@ static bool source_json_scan_fields(SourceContext *ctx, AstNode *node, const Sou
     return status == XR_XIR_OK || source_fail(ctx, node, status, "JSON record scanner lost its bound arguments");
 }
 
-static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, const SourceJsonRecordDecoder *decoder,
+static bool source_json_parse_record_value(SourceContext *ctx, SourceNode *node, const SourceJsonRecordDecoder *decoder,
     const SourceJsonRecordInput *input, SourceValue *value) {
     XrXirType type = input->type;
     if (!input->depth)
@@ -482,7 +482,7 @@ typedef struct SourceJsonCollectionSearch {
     size_t capacity;
 } SourceJsonCollectionSearch;
 
-static bool source_json_mark_collection_search(SourceContext *ctx, AstNode *node,
+static bool source_json_mark_collection_search(SourceContext *ctx, SourceNode *node,
     SourceJsonCollectionSearch *search, size_t index) {
     if (index >= search->capacity) {
         /* Resolving a generic nominal field can extend the Source type table. */
@@ -502,7 +502,7 @@ static bool source_json_mark_collection_search(SourceContext *ctx, AstNode *node
     return true;
 }
 
-static bool source_json_find_record_collection(SourceContext *ctx, AstNode *node, XrXirType type,
+static bool source_json_find_record_collection(SourceContext *ctx, SourceNode *node, XrXirType type,
     unsigned depth, bool include_arrays, SourceJsonCollectionSearch *search, bool *found) {
     if (!xr_xir_type_is_struct(&ctx->types, type)) return true;
     size_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
@@ -527,7 +527,7 @@ static bool source_json_find_record_collection(SourceContext *ctx, AstNode *node
     return true;
 }
 
-static bool source_json_has_record_collection(SourceContext *ctx, AstNode *node, XrXirType type,
+static bool source_json_has_record_collection(SourceContext *ctx, SourceNode *node, XrXirType type,
     bool include_arrays, bool *found) {
     /* Collection rows and class schemas have their own construction boundaries. */
     SourceJsonCollectionSearch search = {0};
@@ -537,7 +537,7 @@ static bool source_json_has_record_collection(SourceContext *ctx, AstNode *node,
     return ok;
 }
 
-static bool source_json_read_record(SourceContext *ctx, AstNode *node, const SourceDirectArguments *call,
+static bool source_json_read_record(SourceContext *ctx, SourceNode *node, const SourceDirectArguments *call,
     const SourceJsonClassSchema *classes, bool stage_structs, SourceValue *value) {
     if (call->count != 2) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record reader lost its arguments");
     XrXirType strings, flags;
@@ -558,12 +558,12 @@ static bool source_json_read_record(SourceContext *ctx, AstNode *node, const Sou
         (!pending || source_json_finish_record(ctx, node, pending, value));
 }
 
-static bool source_json_parse_record(SourceContext *ctx, AstNode *node,
+static bool source_json_parse_record(SourceContext *ctx, SourceNode *node,
     const SourceDirectArguments *call, const SourceJsonClassSchema *classes, SourceValue *value) {
     return source_json_read_record(ctx, node, call, classes, false, value);
 }
 
-static bool source_json_parse_optional_record(SourceContext *ctx, AstNode *node,
+static bool source_json_parse_optional_record(SourceContext *ctx, SourceNode *node,
     const SourceDirectArguments *call, const SourceJsonClassSchema *classes, XrXirType payload,
     SourceValue *value) {
     if (call->count != 2 || !call->values)

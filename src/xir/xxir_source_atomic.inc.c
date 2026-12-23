@@ -32,18 +32,18 @@ static bool source_native_atomic_declaration(SourceContext *ctx) {
     record->type=(XrXirSourceType){(XrXirType)XR_XIR_TYPE_PARAMETER_BASE,ctx->atomic_declaration,true};
     return true;
 }
-static bool source_native_atomic_type(SourceContext *ctx,XrTypeRef *ref,XrXirType *type) {
-    const XrNativeTypeDeclaration *native=source_native_find(ctx,ref->name);
-    if (!native || native->id!=XR_NATIVE_DECLARATION_ATOMIC || ref->nchildren!=1 || !ref->children ||
-        source_native_type_shadowed(ctx,ref->name))
+static bool source_native_atomic_type(SourceContext *ctx,SourceTypeRef *ref,XrXirType *type) {
+    const XrNativeTypeDeclaration *native=source_native_find(ctx,source_type_ref_form(ctx, ref).name);
+    if (!native || native->id!=XR_NATIVE_DECLARATION_ATOMIC || source_type_ref_form(ctx, ref).nchildren!=1 || !source_type_ref_form(ctx, ref).children ||
+        source_native_type_shadowed(ctx,source_type_ref_form(ctx, ref).name))
         return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"type name does not bind the governed Atomic declaration");
     if (ctx->depth>=128) return source_fail(ctx,NULL,XR_XIR_BUDGET,"source type depth exhausted");
     ++ctx->depth;XrXirType element;
-    bool ok=source_type(ctx,ref->children[0],&element);--ctx->depth;
+    bool ok=source_type(ctx,source_type_ref_form(ctx, ref).children[0],&element);--ctx->depth;
     if (!ok || !source_native_atomic_declaration(ctx) || !source_intern_type(ctx,
         (XrXirTypeNode){.kind=XR_XIR_TYPE_ATOMIC,.element=element},type)) return false;
     /* The module's authentic definition environment discharges this obligation
      * after all signatures and explicit conformances have been constructed. */
-    XrXirSourceRange range={ctx->module,ref->line,ref->column,ref->line,ref->column};
+    XrXirSourceRange range={ctx->module,source_type_ref_form(ctx, ref).line,source_type_ref_form(ctx, ref).column,source_type_ref_form(ctx, ref).line,source_type_ref_form(ctx, ref).column};
     return source_query_target_reference(ctx,range,ctx->atomic_declaration,XR_XIR_SOURCE_TYPE_USE);
 }

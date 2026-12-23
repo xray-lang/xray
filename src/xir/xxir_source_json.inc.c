@@ -6,11 +6,11 @@
 static bool source_json_namespace_available(SourceContext *ctx) {
     if(source_native_type_shadowed(ctx,"JSON"))return false;
     /* Alias declarations occupy the ordinary type namespace as well. */
-    AstNode *module=ctx->graph->specs[ctx->module].ast;
-    for(int i=0;i<module->as.program.count;++i) {
-        AstNode *item=module->as.program.statements[i];
+    SourceNode *module=source_module_root(ctx, ctx->module);
+    for(int i=0;i<source_program_form(ctx, module).count;++i) {
+        SourceNode *item=source_program_form(ctx, module).statements[i];
         if(!source_request_poll(ctx,item))return false;
-        if(item->type==AST_TYPE_ALIAS && source_text_same(ctx,item,item->as.type_alias.name,"JSON"))return false;
+        if(source_form(ctx, item)==AST_TYPE_ALIAS && source_text_same(ctx,item,source_type_alias_form(ctx, item).name,"JSON"))return false;
     }
     return ctx->diagnostic.status==XR_XIR_OK;
 }
@@ -75,25 +75,25 @@ static const char *source_json_dynamic_declaration(SourceContext *ctx, const cha
     return NULL;
 }
 
-static bool source_json_member(SourceContext *ctx, AstNode *member, const char *name) {
-    if (!member || member->type != AST_MEMBER_ACCESS) return false;
-    AstNode *object = member->as.member_access.object;
-    return object && object->type == AST_VARIABLE &&
-        source_text_same(ctx, object, object->as.variable.name, "JSON") &&
-        source_text_same(ctx, member, member->as.member_access.name, name) &&
+static bool source_json_member(SourceContext *ctx, SourceNode *member, const char *name) {
+    if (!member || source_form(ctx, member) != AST_MEMBER_ACCESS) return false;
+    SourceNode *object = source_member_access_form(ctx, member).object;
+    return object && source_form(ctx, object) == AST_VARIABLE &&
+        source_text_same(ctx, object, source_variable_form(ctx, object).name, "JSON") &&
+        source_text_same(ctx, member, source_member_access_form(ctx, member).name, name) &&
         source_json_namespace_available(ctx);
 }
-static bool source_json_value_arguments(SourceContext *ctx, AstNode *node) {
-    const CallExprNode *call = &node->as.call_expr;
-    if (call->arg_count != 1 || !call->arguments || !call->arguments[0] ||
-        call->default_arg_count || call->type_arg_count < 0 || call->type_arg_count > 1 ||
-        (call->type_arg_count && (!call->type_args || !call->type_args[0])) ||
-        (call->arg_accesses && call->arg_accesses[0] != XR_CALL_ARG_PLAIN))
+static bool source_json_value_arguments(SourceContext *ctx, SourceNode *node) {
+    SourceCallExprForm call = source_call_expr_form(ctx, node);
+    if (call.arg_count != 1 || !call.arguments || !call.arguments[0] ||
+        call.default_arg_count || call.type_arg_count < 0 || call.type_arg_count > 1 ||
+        (call.type_arg_count && (!call.type_args || !call.type_args[0])) ||
+        (call.arg_accesses && call.arg_accesses[0] != XR_CALL_ARG_PLAIN))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.value requires one READ value and at most one type argument");
-    if (call->arg_labels && call->arg_labels[0].name &&
-        !source_text_same(ctx, node, call->arg_labels[0].name, "value"))
+    if (call.arg_labels && call.arg_labels[0].name &&
+        !source_text_same(ctx, node, call.arg_labels[0].name, "value"))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.value has no parameter with this label");
-    if (call->arguments[0]->type == AST_SPREAD_EXPR)
+    if (source_form(ctx, call.arguments[0]) == AST_SPREAD_EXPR)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON.value argument spread is not implemented");
     return ctx->diagnostic.status == XR_XIR_OK;
 }
@@ -104,13 +104,13 @@ static bool source_json_object_type(SourceContext *ctx,XrXirType *output) {
         .element=XR_XIR_STRING,.result=XR_XIR_JSON_VALUE},output);
 }
 /* A literal at an explicit JSON encoding boundary can request the exact carrier. */
-static bool source_json_encoding_hint(SourceContext *ctx, AstNode *node, SourceExpectedType *hint) {
-    while (node && node->type == AST_GROUPING) {
+static bool source_json_encoding_hint(SourceContext *ctx, SourceNode *node, SourceExpectedType *hint) {
+    while (node && source_form(ctx, node) == AST_GROUPING) {
         if (!source_request_poll(ctx, node)) return false;
-        node = node->as.grouping;
+        node = source_grouping_form(ctx, node);
     }
     if (!node) return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON encoding lacks an input expression");
-    switch (node->type) {
+    switch (source_form(ctx, node)) {
     case AST_LITERAL_NULL:
         *hint = (SourceExpectedType){.present=true,.type=XR_XIR_JSON_VALUE};
         return true;
@@ -163,9 +163,9 @@ static bool source_json_test_arm(SourceContext *ctx, SourceValue input,
     return source_json_compare_arm(ctx, input, arm, true, output);
 }
 
-static bool source_json_null(SourceContext *ctx,AstNode *site,SourceValue *output) {
+static bool source_json_null(SourceContext *ctx,SourceNode *site,SourceValue *output) {
     XrXirSourceRange range=source_query_range(ctx,site,NULL);
-    XrXirTypedConversionOrigin origin={site->node_id,range.module,range.line,range.column,range.end_line,range.end_column};
+    XrXirTypedConversionOrigin origin={source_origin(ctx, site),range.module,range.line,range.column,range.end_line,range.end_column};
     XrXirInstruction instruction={0};const char *reason=NULL;
     XrXirStatus status=xr_xir_typed_json_null_check(origin,true,XR_XIR_JSON_VALUE,ctx->request,&instruction,&reason);
     return status==XR_XIR_OK?source_recipe_record(ctx,instruction,output):source_fail(ctx,site,status,reason);

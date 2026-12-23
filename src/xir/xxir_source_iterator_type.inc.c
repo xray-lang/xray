@@ -47,23 +47,23 @@ static bool source_iterator_type(SourceContext *ctx, XrXirType element, XrXirTyp
     return source_native_iterator_declaration(ctx) && source_intern_type(ctx,
         (XrXirTypeNode) {.kind = XR_XIR_TYPE_ITERATOR, .element = element, .result = error}, type);
 }
-static bool source_native_iterator_type(SourceContext *ctx, XrTypeRef *ref, XrXirType *type) {
-    const XrNativeTypeDeclaration *native = source_native_find(ctx, ref->name);
-    if (!native || native->id != XR_NATIVE_DECLARATION_ITERATOR || (ref->nchildren != 1 && ref->nchildren != 2) || !ref->children ||
-        source_native_type_shadowed(ctx, ref->name))
+static bool source_native_iterator_type(SourceContext *ctx, SourceTypeRef *ref, XrXirType *type) {
+    const XrNativeTypeDeclaration *native = source_native_find(ctx, source_type_ref_form(ctx, ref).name);
+    if (!native || native->id != XR_NATIVE_DECLARATION_ITERATOR || (source_type_ref_form(ctx, ref).nchildren != 1 && source_type_ref_form(ctx, ref).nchildren != 2) || !source_type_ref_form(ctx, ref).children ||
+        source_native_type_shadowed(ctx, source_type_ref_form(ctx, ref).name))
         return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "type name does not bind the governed Iterator declaration");
     if (ctx->depth >= 128) return source_fail(ctx, NULL, XR_XIR_BUDGET, "source type depth exhausted");
     ++ctx->depth; XrXirType element,error=XR_XIR_NEVER;
     bool ok = true;
-    if (ref->children[0] && ref->children[0]->kind == XR_TREF_NULL) element = XR_XIR_UNIT;
-    else ok = source_type(ctx, ref->children[0], &element);
-    if (ok && ref->nchildren==2) ok=source_error_type_ref(ctx,ref->children[1],&error);
+    if (source_type_ref_form(ctx, ref).children[0] && source_type_ref_form(ctx, source_type_ref_form(ctx, ref).children[0]).kind == XR_TREF_NULL) element = XR_XIR_UNIT;
+    else ok = source_type(ctx, source_type_ref_form(ctx, ref).children[0], &element);
+    if (ok && source_type_ref_form(ctx, ref).nchildren==2) ok=source_error_type_ref(ctx,source_type_ref_form(ctx, ref).children[1],&error);
     --ctx->depth;
     if (!ok || !source_iterator_type(ctx, element, error, type)) return false;
-    XrXirSourceRange range = {ctx->module, ref->line, ref->column, ref->line, ref->column};
+    XrXirSourceRange range = {ctx->module, source_type_ref_form(ctx, ref).line, source_type_ref_form(ctx, ref).column, source_type_ref_form(ctx, ref).line, source_type_ref_form(ctx, ref).column};
     return source_query_target_reference(ctx, range, ctx->iterator_declaration, XR_XIR_SOURCE_TYPE_USE);
 }
-static const XrNativeMemberDeclaration *source_iterator_member(SourceContext *ctx,AstNode *node,const char *name) {
+static const XrNativeMemberDeclaration *source_iterator_member(SourceContext *ctx,SourceNode *node,const char *name) {
     if(!source_native_iterator_declaration(ctx)) return NULL;
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_ITERATOR);
     const XrNativeMemberDeclaration *member=source_native_member(ctx,native,name);
@@ -76,7 +76,7 @@ static const XrNativeMemberDeclaration *source_iterator_member(SourceContext *ct
     }
     return member;
 }
-static bool source_iterator_member_reference(SourceContext *ctx,AstNode *node,const XrNativeMemberDeclaration *member) {
+static bool source_iterator_member_reference(SourceContext *ctx,SourceNode *node,const XrNativeMemberDeclaration *member) {
     uint32_t index=member->operation==XR_NATIVE_OPERATION_ITERATOR_NTH ? 2u :
         member->operation==XR_NATIVE_OPERATION_ITERATOR_NEXT;
     if(!ctx->iterator_members[index]) {
