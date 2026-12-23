@@ -127,7 +127,8 @@ static bool is_null(HirTyper *t, XrHirId node) {
 }
 
 /* What the left operand is asked for. Digits take the type of what stands
- * beside them, so a right operand of another kind is read first. */
+ * beside them, so a right operand of another kind is read first. It still runs
+ * last, and what it writes is not yet written for the left one. */
 static XrHirTypeId enter_operator(HirTyper *t, HirOperator *op, XrHirTypeId wanted) {
     const XrHirNode *row = node_at(t, op->node);
     uint32_t code = row->data;
@@ -140,8 +141,12 @@ static XrHirTypeId enter_operator(HirTyper *t, HirOperator *op, XrHirTypeId want
     if (code >= XR_HIR_EQUAL)
         wanted = HIR_FREE;
     if (is_null(t, left) || (digits && !beside)) {
+        const uint32_t before = t->here.facts;
+        t->here.facts = without_writes(t, before, left, last_inside(t, left));
         op->right = infer(t, right, HIR_FREE);
+        op->after = t->here.facts;
         op->ready = true;
+        t->here.facts = before;
         return op->right;
     }
     op->hint = digits && beside ? wanted : HIR_FREE;
@@ -174,6 +179,8 @@ static XrHirTypeId leave_operator(HirTyper *t, const HirOperator *op, XrHirTypeI
         beside = beside_null(t, op->node, 1, left);
     else if (!op->ready)
         beside = infer(t, second, is_shift(code) ? HIR_FREE : digits_of(t, second) ? left : op->hint);
+    else
+        t->here.facts = op->after;
     XrHirTypeId type = operand_type(t, code, left, beside);
     bring_operand(t, op->node, 0, left, type);
     if (!is_shift(code))

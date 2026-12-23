@@ -43,6 +43,7 @@ typedef struct HirOperator {
     XrHirId node;
     XrHirTypeId hint;  /* for the right operand */
     XrHirTypeId right; /* its type, once `ready` */
+    uint32_t after;    /* what is known behind it, once `ready` */
     bool ready;
 } HirOperator;
 
