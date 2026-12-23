@@ -21,12 +21,12 @@ typedef enum HostStatPhase {
     HOST_STAT_START,
     HOST_STAT_SCRATCH,
     HOST_STAT_SCRATCH_RELEASED,
-    HOST_STAT_STAGED
+    HOST_STAT_FOUND
 } HostStatPhase;
 
 typedef enum HostStatMode {
     HOST_STAT_RUN,
-    HOST_STAT_WITHDRAW_STAGED,
+    HOST_STAT_WITHDRAW_FOUND,
     HOST_STAT_FAIL_ALLOCATION,
     HOST_PEER_RETRY
 } HostStatMode;
@@ -50,20 +50,22 @@ static bool request_current(void *context) {
         return true;
     }
 
-    /* Both providers release their path scratch before the runtime stages
-       the result class. Observe that transition without counting polls. */
+    /* Both providers release their path scratch before the runtime asks a last
+       time, with the metadata at hand and no result made. Observe that
+       transition without counting polls. */
     size_t blocks = xrt_billing_owner_stats(request->billing).blocks;
     if (request->phase == HOST_STAT_START && blocks > request->baseline) {
         request->phase = HOST_STAT_SCRATCH;
     } else if (request->phase == HOST_STAT_SCRATCH && blocks == request->baseline) {
         request->phase = HOST_STAT_SCRATCH_RELEASED;
     } else if (request->phase == HOST_STAT_SCRATCH_RELEASED) {
-        CHECK(blocks == request->baseline + 1);
-        request->phase = HOST_STAT_STAGED;
+        CHECK(blocks == request->baseline);
+        request->phase = HOST_STAT_FOUND;
+        /* The query still makes the numbers that it answers with. */
         if (request->mode == HOST_STAT_FAIL_ALLOCATION)
-            xrt_billing_owner_fail_after(request->billing, 0);
+            xrt_billing_owner_fail_after(request->billing, 1);
     }
-    return request->mode != HOST_STAT_WITHDRAW_STAGED || request->phase != HOST_STAT_STAGED;
+    return request->mode != HOST_STAT_WITHDRAW_FOUND || request->phase != HOST_STAT_FOUND;
 }
 
 /* Intercept only the hosted file observer. The scheduler and the pipe read
@@ -198,7 +200,7 @@ static XrXirValueStatus run_program(const char *path, const char *stdlib_path, H
 int main(int argc, char **argv) {
     CHECK(argc == 4);
     HostStatMode mode = HOST_STAT_RUN;
-    if (strcmp(argv[3], "withdraw") == 0) mode = HOST_STAT_WITHDRAW_STAGED;
+    if (strcmp(argv[3], "withdraw") == 0) mode = HOST_STAT_WITHDRAW_FOUND;
     else if (strcmp(argv[3], "fail-allocation") == 0) mode = HOST_STAT_FAIL_ALLOCATION;
     else if (strcmp(argv[3], "retry-peer") == 0) mode = HOST_PEER_RETRY;
     else CHECK(strcmp(argv[3], "run") == 0);
@@ -214,7 +216,7 @@ int main(int argc, char **argv) {
     CHECK(status == XR_XIR_VALUE_OK);
     if (mode != HOST_PEER_RETRY) {
         CHECK(request.phase >= HOST_STAT_SCRATCH_RELEASED);
-        CHECK(mode == HOST_STAT_RUN || request.phase == HOST_STAT_STAGED);
+        CHECK(mode == HOST_STAT_RUN || request.phase == HOST_STAT_FOUND);
     }
     return 0;
 }

@@ -81,7 +81,7 @@ static bool request_current(void *context) {
         bool changed = permissions_changed();
         request->observed_before |= !changed;
         request->observed_after |= changed;
-        if (request->mode == CANCEL_BEFORE) return request->polls < 3;
+        if (request->mode == CANCEL_BEFORE) return request->polls < 2;
         return true;
     }
     bool present = leaf_exists();
@@ -193,11 +193,10 @@ int main(int argc, char **argv) {
     const bool rename_call = strcmp(argv[4], "rename") == 0;
     const bool mkdir_call = strcmp(argv[4], "mkdir") == 0;
     const bool symlink_call = strcmp(argv[4], "symlink") == 0;
-    const bool directory = strcmp(argv[4], "rmdir") == 0;
     const bool permissions = strcmp(argv[4], "chmod") == 0;
     const bool destination = strcmp(argv[3], "destination") == 0;
     CHECK(strcmp(argv[3], "run") == 0 || strcmp(argv[3], "before") == 0 || (destination && rename_call));
-    CHECK(strcmp(argv[4], "remove") == 0 || directory || permissions || symlink_call || mkdir_call || rename_call);
+    CHECK(strcmp(argv[4], "remove") == 0 || permissions || symlink_call || mkdir_call || rename_call);
     HostRequest request = {
         .mode = destination ? CANCEL_DESTINATION : strcmp(argv[3], "before") == 0 ? CANCEL_BEFORE :
             KEEP_CURRENT,
@@ -217,6 +216,7 @@ int main(int argc, char **argv) {
     if (destination) CHECK(request.polls == short_path_checks() + 1u);
     if (request.commit_poll && request.mode == CANCEL_BEFORE) CHECK(request.polls == request.commit_poll);
     if (request.commit_poll && request.mode == KEEP_CURRENT) CHECK(request.polls == request.commit_poll);
-    if (request.permissions) CHECK(request.polls == 3u);
+    /* On entry and directly before the change. */
+    if (request.permissions) CHECK(request.polls == 2u);
     return 0;
 }

@@ -68,7 +68,7 @@ def main():
             assert ordinary == (b'11\n7\n22\n', b''), (driver, ordinary)
             refused = invoke(work, [driver, source, stdlib, 'withdraw'])
             assert refused == (b'11\nwithdrawn by the host\n', b''), (driver, refused)
-        print('RBC and emitted C agree on file size and on a refusal before class publication')
+        print('RBC and emitted C agree on file size and on a refusal before a result is made')
 
     # A withdrawal cancels no synchronous caller: the query answers with its
     # ordinary refusal, and every caller returns in the usual order.

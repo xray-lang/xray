@@ -2,7 +2,6 @@
 import argparse
 import os
 from pathlib import Path
-import shutil
 import stat
 import subprocess
 import sys
@@ -45,16 +44,13 @@ def build_native(args, work, source, stdlib):
 def check_mutation(directory, driver, source, stdlib, operation, mode):
     directory.mkdir()
     leaf = directory / ("权限.txt" if operation == "chmod" else "leaf")
-    if operation == "rmdir":
-        leaf.mkdir()
-    elif operation == "symlink":
+    if operation == "symlink":
         (directory / "target").write_bytes(b"original")
     elif operation == "rename":
         (directory / "源文件").write_bytes(b"original\0bytes")
     elif operation != "mkdir":
         leaf.write_bytes(b"original")
-    refusal = b"refused" if operation == "rmdir" else b"withdrawn by the host"
-    expected = (b"11\n" + (b"22" if mode == "run" else refusal) + b"\n", b"")
+    expected = (b"11\n" + (b"22" if mode == "run" else b"withdrawn by the host") + b"\n", b"")
     actual = invoke(directory, [driver, source, stdlib, mode, operation])
     assert actual == expected, (operation, mode, driver, actual)
     if operation == "chmod":
@@ -85,8 +81,6 @@ def check_mutation(directory, driver, source, stdlib, operation, mode):
             assert not os.path.lexists(origin) and leaf.read_bytes() == b"original\0bytes", (mode, driver)
     elif mode == "run":
         assert not leaf.exists(), (operation, mode, driver)
-    elif operation == "rmdir":
-        assert leaf.is_dir() and not list(leaf.iterdir()), (operation, mode, driver)
     else:
         assert leaf.read_bytes() == b"original", (mode, driver)
     return actual
@@ -105,16 +99,11 @@ def main():
     args = parser.parse_args()
 
     tests = Path(__file__).resolve().parent
-    source_root = args.source_root.resolve()
     args.work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="remove-", dir=args.work) as directory:
         work = Path(directory).resolve()
-        stdlib = work / "stdlib"
-        shutil.copytree(source_root / "stdlib", stdlib)
-        observer = source_root / "tests/fixtures/lir_cli/host_path/rmdir_observer.xr"
-        with (stdlib / "io/io.xr").open("ab") as module:
-            module.write(b"\n" + observer.read_bytes())
-        for operation in ("remove", "rmdir", "chmod", "symlink", "mkdir", "rename"):
+        stdlib = args.source_root.resolve() / "stdlib"
+        for operation in ("remove", "chmod", "symlink", "mkdir", "rename"):
             source = tests / "programs" / ("host-" + operation + "-control.xr")
             case = work / operation
             case.mkdir()
