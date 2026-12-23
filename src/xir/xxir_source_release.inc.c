@@ -432,7 +432,7 @@ static bool source_release_loans(SourceReleases *r) {
 }
 
 /* A place and a method of a receiver keep the owner they name. A module variable
- * is the Cell that starts it. */
+ * is the Cell that starts it, and a destructuring starts several at once. */
 static void source_release_names(SourceReleases *r, uint32_t recipe) {
     const XrXirInstruction *op = &r->body->recipes[recipe].instruction;
     const uint32_t *ids = NULL;
@@ -443,7 +443,11 @@ static void source_release_names(SourceReleases *r, uint32_t recipe) {
         if (source) r->owner[r->parameters + recipe] = r->owner[ids[0]];
         return;
     }
-    if (op->op == XR_XIR_SLOT_INIT && source && source->cell) source->untracked = true;
+    if (op->op == XR_XIR_SLOT_INIT || op->op == XR_XIR_SLOT_GROUP_INIT)
+        for (uint32_t a = 0; a < count; ++a) {
+            SourceOwner *variable = source_release_owner(r, ids[a]);
+            if (variable && variable->cell) variable->untracked = true;
+        }
     SourceOwner *value = source_release_owner(r, r->parameters + recipe);
     if (value && value->shared && source && !source->named) {
         value->since = source->shared ? source->since : value->since;

@@ -11,15 +11,16 @@
  *   syntax with the parser's own visitor and requires a node of a fitting kind
  *   for each syntax node. With --names it also asks the compiler which
  *   declaration each written name means and compares the two answers. With
- *   --packets it prints a digest of the checked code of each program, so that
- *   two builds of the compiler can be compared.
+ *   --packets it prints a digest of the checked code of each program, and with
+ *   --functions also of each function in it, so that two builds of the compiler
+ *   can be compared.
  */
+#include "hirdump_checked.h"
 #include "api/xsource_authority.h"
 #include "api/xsource_compile.h"
 #include "api/xsource_paths.h"
 #include "base/xfileio.h"
 #include "base/xmalloc.h"
-#include "base/xsha256.h"
 #include "frontend/parser/xast_api.h"
 #include "frontend/parser/xast_walk.h"
 #include "frontend/parser/xparse.h"
@@ -29,7 +30,6 @@
 #include "toolchain/xcompiler_session.h"
 #include "types/xty_nominal.h"
 #include "types/xty_pool.h"
-#include "xir/xxir_checked.h"
 #include "xir/xxir_prelude_identity.h"
 #include "xir/xxir_prelude_source_internal.h"
 #include "xir/xxir_source.h"
@@ -57,7 +57,7 @@ typedef struct DumpTotals {
 typedef struct DumpOptions {
     const char *stdlib, *list;
     uint32_t repeat;
-    bool print, names, packets, unresolved, waiting, quiet, kinds;
+    bool print, names, packets, functions, unresolved, waiting, quiet, kinds;
 } DumpOptions;
 
 typedef struct DumpProgram {
@@ -300,8 +300,8 @@ static void print_kinds(const DumpTotals *t) {
 }
 
 static int usage(void) {
-    fputs("usage: hirdump [--print] [--names] [--packets] [--unresolved] [--waiting] [--kinds] [--quiet]"
-        " [--repeat N] [--list FILE] [PATH...]\n", stderr);
+    fputs("usage: hirdump [--print] [--names] [--packets] [--functions] [--unresolved] [--waiting] [--kinds]"
+        " [--quiet] [--repeat N] [--list FILE] [PATH...]\n", stderr);
     return 2;
 }
 
@@ -316,6 +316,7 @@ int main(int argc, char **argv) {
         if (!strcmp(name, "--print")) options.print = true;
         else if (!strcmp(name, "--names")) options.names = true;
         else if (!strcmp(name, "--packets")) options.packets = true;
+        else if (!strcmp(name, "--functions")) options.packets = options.functions = true;
         else if (!strcmp(name, "--unresolved")) options.unresolved = true;
         else if (!strcmp(name, "--waiting")) options.names = options.waiting = true;
         else if (!strcmp(name, "--quiet")) options.quiet = true;

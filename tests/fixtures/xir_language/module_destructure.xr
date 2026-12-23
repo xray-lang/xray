@@ -1,0 +1,13 @@
+// A destructuring at module level starts several variables at once. Each of
+// them keeps its value for the whole module.
+var (counter, text) = (0, "seed")
+const (numbers, name) = ([1, 2], "right")
+
+fn grow() {
+    counter = counter + 1
+    text = text + "!"
+}
+
+grow()
+grow()
+print(counter, text, len(numbers), name)
