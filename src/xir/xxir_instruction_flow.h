@@ -22,7 +22,10 @@ typedef enum XirInstructionFlowKind {
     XIR_INSTRUCTION_FLOW_PANIC = 4,
     XIR_INSTRUCTION_FLOW_UNWIND = 8
 } XirInstructionFlowKind;
-enum { XIR_INSTRUCTION_FLOW_ALL = XIR_INSTRUCTION_FLOW_NEXT | XIR_INSTRUCTION_FLOW_TARGET };
+enum {
+    XIR_INSTRUCTION_FLOW_ALL = XIR_INSTRUCTION_FLOW_NEXT | XIR_INSTRUCTION_FLOW_TARGET,
+    XIR_INSTRUCTION_FLOW_ANY = XIR_INSTRUCTION_FLOW_NEXT | XIR_INSTRUCTION_FLOW_TARGET | XIR_INSTRUCTION_FLOW_UNWIND
+};
 
 typedef struct XirInstructionFlowEdge {
     uint32_t source, target, source_block, target_block, ordinal;
@@ -104,7 +107,7 @@ static inline XrXirStatus xr_xir_instruction_flow_point(const XirInstructionFlow
     uint32_t instruction = point->instruction, block = point->block;
     if (!visit || !function->blocks ||
         instruction >= function->instruction_count || block >= function->block_count ||
-        (kinds & ~(XIR_INSTRUCTION_FLOW_ALL | XIR_INSTRUCTION_FLOW_UNWIND))) return XR_XIR_BAD_STRUCTURE;
+        (kinds & ~(uint32_t)XIR_INSTRUCTION_FLOW_ANY)) return XR_XIR_BAD_STRUCTURE;
     const XrXirBlock *source = &function->blocks[block];
     if (instruction < source->first || instruction - source->first >= source->count ||
         !op->op || (uint32_t)op->op >= XR_XIR_OP_COUNT) return XR_XIR_BAD_STRUCTURE;

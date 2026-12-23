@@ -1769,7 +1769,7 @@ XR_FUNC XrXirStatus xir_storage_flow_observe(XirStorageFlow *flow, uint32_t func
     if (storage_execution(op->op) && !storage_record_call(flow, function, instruction)) return flow->status;
     StorageConnect connect = {flow, function};
     XirInstructionFlowPoint point = {body, op, instruction, row->current_block};
-    flow->status = xr_xir_instruction_flow_point(&point, XIR_INSTRUCTION_FLOW_ALL | XIR_INSTRUCTION_FLOW_UNWIND,
+    flow->status = xr_xir_instruction_flow_point(&point, XIR_INSTRUCTION_FLOW_ANY,
         storage_successor, &connect);
     if (flow->status != XR_XIR_OK) return flow->status;
     if (op->op == XR_XIR_RETURN && !storage_predecessor(flow, function, instruction,

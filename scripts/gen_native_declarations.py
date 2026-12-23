@@ -1675,7 +1675,7 @@ NATIVE_VALUES = {
     **{f'Array<{element}>': (value, 'const struct XrtManagedHeader *', 'struct XrtManagedHeader *',
                              'window[%d].array', '.array = %s')
        for element, value in (('u8', 'BYTES'), ('string', 'STRINGS'), ('i64', 'INTS'), ('f64', 'FLOATS'))},
-    **{storage: ('CLASS + XR_NATIVE_DECLARATION_' + identity, 'const struct XrtManagedHeader *',
+    **{storage: ('CLASS + (int)XR_NATIVE_DECLARATION_' + identity, 'const struct XrtManagedHeader *',
                  'struct XrtManagedHeader *', 'window[%d].array', '.array = %s')
        for storage, identity in (('__FileStorage', 'FILE_STORAGE'),)},
 }
