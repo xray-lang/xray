@@ -278,7 +278,7 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
                             with tls.unwrap():
                                 observations.append("close alert")
                         elif mode in ("managed-async-read", "managed-async-eof", "managed-async-truncated",
-                                      "managed-async-read-into"):
+                                      "managed-async-entry-read"):
                             deadline = monotonic() + 5
                             while not notice.is_file() and monotonic() < deadline:
                                 sleep(0.001)
@@ -290,7 +290,7 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
                                 observations.append("send close alert")
                                 with tls.unwrap():
                                     observations.append("peer close alert")
-                            elif mode == "managed-async-read-into":
+                            elif mode == "managed-async-entry-read":
                                 tls.sendall(bytes([255, 128, 0, 65, 66, 0]))
                                 observations.append("payload before close alert")
                                 with tls.unwrap():
@@ -336,7 +336,7 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
             "managed-cancel": ["transport closed"],
             "managed-reject": ["verification failed"],
             "managed-async-read": ["verified", "transport closed"],
-            "managed-async-read-into": ["verified", "payload before close alert", "transport closed"],
+            "managed-async-entry-read": ["verified", "payload before close alert", "transport closed"],
             "managed-async-eof": ["verified", "send close alert", "transport closed"],
             "managed-async-truncated": ["verified", "transport eof without alert"],
             "managed-async-close": ["verified", "transport closed"],
@@ -576,7 +576,7 @@ def main():
                 check_managed_write(binary, workspace, mode, ordinary_workers=ordinary_workers)
             for mode in ("managed-async-read", "managed-async-close", "managed-async-alias-close",
                          "managed-async-abandon-read", "managed-async-register-oom", "managed-async-cancel", "managed-async-timeout",
-                         "managed-async-eof", "managed-async-truncated", "managed-async-read-into"):
+                         "managed-async-eof", "managed-async-truncated", "managed-async-entry-read"):
                 check_managed(binary, workspace, mode, ordinary_workers=ordinary_workers)
             for mode in ("server-exchange", "server-reject", "server-close", "server-alias-close", "server-cancel", "server-timeout"):
                 check_managed_server(binary, workspace, mode, ordinary_workers=ordinary_workers)

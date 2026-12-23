@@ -15,10 +15,10 @@
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_task_record.h"
 #include "runtime/native/xnative_tls_client.h"
-#include "runtime/native/xnative_tls_native.h"
 #include "runtime/native/xnative_tls_task.h"
 #include "runtime/native/xnative_values.h"
 #include "shared/xnative_declaration.h"
+#include "xray_native_entries.h"
 #include "xray_native_values.h"
 #include "slot_support.h"
 #include "proven_rejection.h"
@@ -416,16 +416,10 @@ int main(int argc, char **argv) {
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     if (argc == 2 && argv[1][0] != '-' && rejection_probe(argv[1])) {
         XrNetErrorKind code = XR_NETERR_NONE;
-        XrtNativeStreamReadWait read_wait = {.ready=XRT_TASK_PARKED,.request=true};
-        XrtNativeStreamWriteWait write_wait = {.ready=XRT_TASK_PARKED,.request=true};
-        XrtNetReadResult read = {0};
         XrtTlsWriteTask task = {0};
         REJECT_PROVEN("a TLS handshake delivers only a terminal handshake outcome",
             xrt_tls_handshake_code(XR_OS_TLS_WANT_READ, &code));
-        REJECT_PROVEN("a negotiated TLS protocol has a result", xrt_tls_negotiated_protocol(NULL, NULL, NULL));
-        REJECT_PROVEN("a stream read delivers to an empty result after wake",
-            xrt_net_stream_read_collect(&read_wait, &read));
-        REJECT_PROVEN("a stream write finishes a woken wait", xrt_native_net_stream_write_finish(&write_wait, 1));
+        REJECT_PROVEN("a negotiated TLS protocol has a result", xrt_tls_negotiated_protocol(NULL, NULL));
         REJECT_PROVEN("a TLS write task delivers to a result", xrt_tls_write_task_finish(&task, NULL));
         return 1;
     }

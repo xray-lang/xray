@@ -5,7 +5,7 @@ import shutil
 import sys
 from tempfile import TemporaryDirectory
 
-from test_lir_cli_net_connect import ipv6_loopback_available, proc, run_product, shipped_net
+from test_lir_cli_net_connect import ipv6_loopback_available, run_product, shipped_net
 from test_lir_cli_net_tcp_read import confirm_binary
 
 
@@ -34,20 +34,20 @@ export fn lastErrorExercise() {
     const listener = NetListener(__listenFd(0, 8, true)!)
     assert(lastError(listener) == null)
     assert(listener._setDeadline(time.monotonic() + 40))
-    assert(__accept(listener) == null)
+    assert(listener._accept() == null)
     assert(lastError(listener)! == NetError.Timeout)
     assert(listener._setDeadline(0))
     // Resolving a hostname parks the caller before the connect result is returned.
     const client = try! _dialTcp("localhost", listener._port(), time.monotonic() + 5000)
     assert(lastError(client) == null)
-    const accepted = __accept(listener)!
+    const accepted = listener._accept()!
     assert(lastError(listener) == null)
     NetConn(accepted)._close()
     client._close()
     assert(lastError(client)! == NetError.Closed)
     listener._close()
     assert(lastError(listener) == null)
-    assert(__accept(listener) == null)
+    assert(listener._accept() == null)
     assert(lastError(listener)! == NetError.Closed)
     print("portable Net errors match")
 }
@@ -101,16 +101,6 @@ def main():
         native = run_product([executable], workspace, env)
         assert register.stderr == native.stderr == b"", (register.stderr, native.stderr)
         assert register.stdout == native.stdout == expected, (register.stdout, native.stdout)
-
-        # A same-named wrapper with a writable field cannot authenticate the
-        # listener. No product may execute the altered module.
-        governed_module.write_text(program.replace(
-            "class NetListener implements Sendable {\n    private const _storage",
-            "class NetListener {\n    private _storage"), encoding="utf-8", newline="\n")
-        for command in ([xray, "run", source], [xray, "build", source, "-o", executable]):
-            refused = proc.run(command, cwd=workspace, env=env, timeout=30)
-            assert refused.returncode != 0 and not refused.timed_out, refused
-            assert not refused.stdout and b"net native declaration differs from its contract" in refused.stderr, refused
 
         check_connection_deadlines(xray, root, fixture, governed_module, workspace, env)
         check_public_last_error(xray, root, governed_module, workspace, env)

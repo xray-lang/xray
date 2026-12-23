@@ -33,13 +33,6 @@
 #include "xray_native_overflow.h"
 #include "xray_native_channel.h"
 #include "xray_native_iterator.h"
-#include "xray_native_resolve.h"
-#include "runtime/native/xnative_connect.h"
-#include "runtime/native/xnative_net_listener.h"
-#include "runtime/native/xnative_net_read.h"
-#ifdef XR_PRODUCT_NET_TLS
-#include "runtime/native/xnative_tls_native.h"
-#endif
 #include "runtime/native/xnative_buffer_storage.h"
 #include "base/xplatform.h"
 #include "runtime/native/xnative_channel.h"
@@ -186,20 +179,6 @@ typedef struct {
     XrtChannelI64Wait channel_wait;
     XrtChannelI64Select selection;
     XrtSleepWait sleep;
-    XrtResolveWait resolver;
-    XrtConnectWait connector;
-    XrtAcceptWait acceptor;
-    XrtNativeTcpReadWait tcp_read;
-    XrtNetReadInto net_read_into;
-    XrtNativeTcpWriteWait tcp_write;
-    XrtNativeUdpSendWait udp_send;
-    XrtNativeUdpReceiveWait udp_receive;
-#ifdef XR_PRODUCT_NET_TLS
-    XrtNativeTlsWait tls_handshake;
-    XrtNativeTlsReadWait tls_read;
-    XrtNativeStreamReadWait stream_read;
-    XrtNativeStreamWriteWait stream_write;
-#endif
     XrtNativeWait native_wait;
     RbcTaskGroup *group;
     bool group_wait;
@@ -1062,21 +1041,7 @@ static void rbc_drop_waits(XrRbcStack *stack) {
     xrt_native_channel_i64_wait_drop(&stack->channel_wait);
     xrt_native_channel_i64_select_drop(&stack->selection);
     xrt_native_sleep_drop(&stack->sleep);
-    xrt_native_resolve_drop(&stack->resolver);
     xrt_sched_local_owners_drop(stack->scheduler, stack->task_owners);
-    xrt_native_connect_drop(&stack->connector);
-    xrt_native_accept_drop(&stack->acceptor);
-    xrt_native_net_tcp_read_drop(&stack->tcp_read);
-    xrt_net_read_into_drop(&stack->net_read_into);
-    xrt_native_net_tcp_write_drop(&stack->tcp_write);
-    xrt_native_net_udp_send_drop(&stack->udp_send);
-    xrt_native_net_udp_receive_drop(&stack->udp_receive);
-#ifdef XR_PRODUCT_NET_TLS
-    xrt_native_net_tls_handshake_drop(&stack->tls_handshake);
-    xrt_native_net_tls_read_drop(&stack->tls_read);
-    xrt_native_net_stream_read_drop(&stack->stream_read);
-    xrt_native_net_stream_write_drop(&stack->stream_write);
-#endif
     xrt_native_wait_drop(&stack->native_wait);
     if (stack->timeout_wait) {
         (void)xrt_sched_unwind_release(stack->scheduler,stack->timeout_wait);

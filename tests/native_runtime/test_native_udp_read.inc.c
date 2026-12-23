@@ -10,7 +10,6 @@ typedef struct UdpReadProbe {
     UdpReadMode mode;
     uint8_t workers;
     XrtManagedHeader *connection;
-    const XrtValuePlan *plan;
     XrtDatagram *read;
     XrtTaskHandle consumer;
     XrtDatagramResult result;
@@ -89,7 +88,7 @@ static XrtTaskStep start_udp_control(void *context, uint32_t role, const int64_t
 
 static void udp_receive_again(UdpReadProbe *probe, XrtNetPoller *poller) {
     const uint64_t deadline = xr_time_monotonic_ms() + 3000;
-    CHECK(xrt_udp_receive_begin(&probe->read, poller, probe->connection, probe->plan, sizeof(probe->bytes), deadline) == XRT_MANAGED_OK);
+    CHECK(xrt_udp_receive_begin(&probe->read, poller, probe->connection, sizeof(probe->bytes), deadline) == XRT_MANAGED_OK);
     XrtScheduler *scheduler = xrt_execution_tasks();
     XrtTaskResult wake = {0};
     XrtTaskHandle consumer = NULL;
@@ -107,7 +106,7 @@ static void udp_check_peer(const UdpReadProbe *probe, xr_socket_t peer) {
 static void reject_empty_udp_read(UdpReadProbe *probe, XrtNetPoller *poller) {
     XrtDatagram *empty = NULL;
     XrtDatagramResult invalid = {0};
-    CHECK(xrt_udp_receive_begin(&empty, poller, probe->connection, probe->plan, 0, 0) == XRT_MANAGED_OK);
+    CHECK(xrt_udp_receive_begin(&empty, poller, probe->connection, 0, 0) == XRT_MANAGED_OK);
     CHECK(!xrt_udp_receive_step(empty, NULL, 0, (XrtTaskResult){0}, 1));
     CHECK(xrt_datagram_finish(&empty, &invalid) == XRT_MANAGED_OK && invalid.count == -1 &&
         !invalid.peer.host[0] && !invalid.peer.port);
@@ -132,7 +131,6 @@ static void udp_read_loopback(void *context) {
     CHECK(made);
     slot_keep(frame, 0, made);
     CHECK(xrt_managed_slot_borrow(frame, 0, &probe->connection) == XRT_MANAGED_OK && probe->connection);
-    probe->plan = binding.plan;
     int64_t fd = xrt_net_conn_fd(probe->connection, 1);
     CHECK(fd != -1);
     xr_socket_t socket = (xr_socket_t)fd;
@@ -148,21 +146,21 @@ static void udp_read_loopback(void *context) {
     xrt_billing_owner_drop(foreign);
     XrtTcpRead *wrong_kind = NULL;
     XrtTcpReadResult refused = {0};
-    CHECK(xrt_tcp_read_begin(&wrong_kind, poller, probe->connection, probe->plan, 0) == XRT_MANAGED_OK && wrong_kind);
+    CHECK(xrt_tcp_read_begin(&wrong_kind, poller, probe->connection, 0) == XRT_MANAGED_OK && wrong_kind);
     CHECK(xrt_tcp_read_finish(&wrong_kind, &refused) == XRT_MANAGED_OK && !wrong_kind &&
         refused.outcome == XRT_TCP_READ_INVALID && !refused.count);
     xrt_billing_owner_fail_after(binding.ops->billing, 0);
-    CHECK(xrt_udp_receive_begin(&probe->read, poller, probe->connection, probe->plan, sizeof(probe->bytes), 0) == XRT_MANAGED_OOM && !probe->read);
+    CHECK(xrt_udp_receive_begin(&probe->read, poller, probe->connection, sizeof(probe->bytes), 0) == XRT_MANAGED_OOM && !probe->read);
     xrt_billing_owner_fail_after(binding.ops->billing, SIZE_MAX);
     const uint64_t deadline = xr_time_monotonic_ms() + (probe->mode == UDP_TIMEOUT ? 50u : 3000u);
     if (probe->mode == UDP_TIMEOUT) {
         CHECK(xrt_net_conn_set_deadline(probe->connection, (int64_t)deadline, 0, 1));
     }
-    CHECK(xrt_udp_receive_begin(&probe->read, poller, probe->connection, probe->plan, sizeof(probe->bytes),
+    CHECK(xrt_udp_receive_begin(&probe->read, poller, probe->connection, sizeof(probe->bytes),
         probe->mode == UDP_TIMEOUT ? 0 : deadline) == XRT_MANAGED_OK);
     XrtDatagram *conflict = NULL;
     XrtDatagramResult rejected = {0};
-    CHECK(xrt_udp_receive_begin(&conflict, poller, probe->connection, probe->plan, sizeof(probe->bytes), 0) == XRT_MANAGED_OK);
+    CHECK(xrt_udp_receive_begin(&conflict, poller, probe->connection, sizeof(probe->bytes), 0) == XRT_MANAGED_OK);
     CHECK(xrt_datagram_finish(&conflict, &rejected) == XRT_MANAGED_OK && rejected.count == -1);
     CHECK(!conflict && !rejected.peer.host[0]);
     CHECK(xrt_sched_spawn(scheduler, start_udp_receive, probe, 0, NULL, 0, &probe->consumer) == XRT_MANAGED_OK);

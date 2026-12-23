@@ -88,7 +88,7 @@ typedef struct LirC {
     size_t task_row_bytes;
     /* Leaf waits of this task body detach its managed frame instead of
      * leaving it, so every owner stays in place across the suspension. */
-    bool task_parks_frame, task_parks_aggregates, resolver, connector, tls_handshakes, overflow_checks;
+    bool task_parks_frame, task_parks_aggregates, overflow_checks;
     bool track_live_values;
     bool tasks, channels, atomics, task_timeouts, iterators;
     /* The entry reaches go(main) or a foreign function that must run on the
@@ -659,8 +659,7 @@ static const char *c_execution_flags(const LirC *c) {
 }
 
 static const char *c_task_runtime(const LirC *c) {
-    return c->tasks || c->channels || c->atomics || c->connector ||
-        c->test_deadlines.count ?
+    return c->tasks || c->channels || c->atomics || c->test_deadlines.count ?
         "xrt_task_runtime()" : "NULL";
 }
 
@@ -1107,19 +1106,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             c->runtime = c->arrays = true;
             if (c_located(&v->source)) ++c->location_count;
             break;
-        case XR_LIR_NET_TLS_SERVER_CONTEXT: case XR_LIR_NET_TLS_PROTOCOL:
-#ifdef XR_PRODUCT_NET_TLS
-            c->connector = c->runtime = c->arrays = c->tls_handshakes = true;
-            if (c_located(&v->source)) ++c->location_count;
-            break;
-#else
-            c_error(c, XR_LIR_C_UNSUPPORTED, "TLS protocol provider linkage");
-            return;
-#endif
         case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
-        case XR_LIR_NET_RESOLVE: case XR_LIR_NET_CONNECT: case XR_LIR_NET_ACCEPT:
-        case XR_LIR_NET_TLS_HANDSHAKE: case XR_LIR_NET_TLS_READ_OWNED: case XR_LIR_NET_TCP_READ_OWNED:
-        case XR_LIR_NET_STREAM_READ_OWNED: case XR_LIR_NET_WRITE: case XR_LIR_NET_UDP_SEND: case XR_LIR_NET_READ_INTO:
         case XR_LIR_SLEEP: case XR_LIR_TASK_YIELD: case XR_LIR_CHANNEL_SELECT: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
         case XR_LIR_SCOPE_BEGIN: case XR_LIR_SCOPED_GO: case XR_LIR_SCOPE_JOIN:
         case XR_LIR_TASK_TIMEOUT_UNIT: case XR_LIR_TASK_TIMEOUT_I64: case XR_LIR_TASK_TIMEOUT_ERROR:
@@ -1138,32 +1125,6 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             if (v->op == XR_LIR_CHANNEL_SELECT) {
                 c->channels = true;
                 c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
-            }
-            if (v->op == XR_LIR_NET_RESOLVE) {
-                c->resolver = c->arrays = true;
-                c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
-            }
-            if (v->op == XR_LIR_NET_CONNECT || v->op == XR_LIR_NET_ACCEPT ||
-                v->op == XR_LIR_NET_TCP_READ_OWNED || v->op == XR_LIR_NET_STREAM_READ_OWNED ||
-                v->op == XR_LIR_NET_WRITE || v->op == XR_LIR_NET_UDP_SEND || v->op == XR_LIR_NET_READ_INTO) {
-                c->connector = c->arrays = true;
-                c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
-            }
-#ifdef XR_PRODUCT_NET_TLS
-            if (v->op == XR_LIR_NET_STREAM_READ_OWNED ||
-                (v->op == XR_LIR_NET_READ_INTO && v->bits == XR_NATIVE_CALLABLE_NET_READ_INTO) ||
-                (v->op == XR_LIR_NET_WRITE && v->bits == XR_NATIVE_CALLABLE_NET_STREAM_WRITE))
-                c->tls_handshakes = true;
-#endif
-            if (v->op == XR_LIR_NET_TLS_HANDSHAKE || v->op == XR_LIR_NET_TLS_READ_OWNED) {
-#ifndef XR_PRODUCT_NET_TLS
-                c_error(c, XR_LIR_C_UNSUPPORTED, v->op == XR_LIR_NET_TLS_HANDSHAKE ?
-                    "TLS handshake provider linkage" : "TLS read provider linkage");
-                return;
-#else
-                c->tls_handshakes = c->arrays = true;
-                c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
-#endif
             }
             if (c_channel_wait(v->op)) {
                 c->channels = true;
@@ -3607,10 +3568,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
         if (c->step_staged_results) c_text(c, "void *staged; void (*staged_drop)(void *); ");
         c_text(c, "bool present, ok, ready, discard; } XrlDirectStepResult;\n");
     }
-    if (c->resolver) c_text(c, "#include \"xray_native_resolve.h\"\n");
-    if (c->connector) c_text(c, "#include \"xray_native_connect.h\"\n");
     if (c->overflow_checks) c_text(c, "#include \"xray_native_overflow.h\"\n");
-    if (c->tls_handshakes) c_text(c, "#include \"xray_native_net_tls.h\"\n");
     if (c->iterators) {
         c_text(c, "#include \"xray_native_iterator.h\"\n"
             "struct XrtStringBacking;\n"

@@ -997,17 +997,6 @@ static void c_print(LirC *c, const XrLirInstructionView *v, uint32_t source) {
         v->operand_count, source);
     c_text(c, "    }\n");
 }
-static void c_socket_status(LirC *c) {
-    uint32_t status = c_failure_status(c);
-    if (status) c_format(c, "    v%u = %s->status;\n", status, c_exec(c));
-    else c_status_leave(c, "    ");
-}
-static void c_socket_nullable_close(LirC *c, uint32_t value) {
-    c_socket_status(c);
-    if (c_failure_status(c)) c_format(c, "      if (!v%u) {\n", c_failure_status(c));
-    c_nullable_home_close(c, value);
-    if (c_failure_status(c)) c_text(c, "    }\n");
-}
 /* Find the physical offset of an ordinary String release. A literal
  * borrow and a separately materialized owner never use this storage. */
 static size_t c_string_clear_offset(const LirC *c, const XrLirInstructionView *v) {
@@ -1324,30 +1313,6 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_text(c, ", ");
         c_value(c, v->operands[2]);
         c_format(c, ", %s, %u);\n", v->op == XR_LIR_BUFFER_PTR_MOVE ? "true" : "false", source);
-        return true;
-    }
-    if (v->op == XR_LIR_NET_TLS_SERVER_CONTEXT) {
-        c_values_ensure(c, source);
-        c_nullable_home_open(c);
-        c_format(c, "xrt_native_tls_server_context(&(XrtNativeTlsServerContextCall){.image=&xrl_value_image, "
-            ".result_type=%u", c->homes->values[v->result].type);
-        const char *fields[] = {"cert_file", "key_file", "ca_file", "require_client_certificate", "alpn"};
-        for (uint32_t i = 0; i < 5; ++i) {
-            c_format(c, ", .%s=%s", fields[i], i == 3 ? "" : "(const XrtManagedHeader *)");
-            c_value(c, v->operands[i]);
-        }
-        c_format(c, "}, %u);\n", source);
-        c_socket_nullable_close(c, v->result);
-        return true;
-    }
-    if (v->op == XR_LIR_NET_TLS_PROTOCOL) {
-        c_values_ensure(c, source);
-        c_nullable_home_open(c);
-        c_format(c, "xrt_native_net_tls_negotiated_protocol(&xrl_value_image, %u, ",
-            c->homes->values[v->operands[0]].type);
-        c_value(c, v->operands[0]);
-        c_format(c, ", %u);\n", source);
-        c_socket_nullable_close(c, v->result);
         return true;
     }
     if (v->op == XR_LIR_STRING_INDEX_OF) {

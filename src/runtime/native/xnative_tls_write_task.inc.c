@@ -5,15 +5,15 @@
  */
 
 XR_FUNC XrtManagedStatus xrt_tls_write_task_begin(XrtTlsWriteTask *task, XrtNetPoller *poller,
-    XrtManagedHeader *connection, const XrtValuePlan *plan, size_t length, uint64_t deadline) {
-    XRT_PROVEN(task && !task->connection && connection && connection->ops && plan,
+    XrtManagedHeader *connection, size_t length, uint64_t deadline) {
+    XRT_PROVEN(task && !task->connection && connection && connection->ops,
         "a TLS write task starts empty with a connection");
     XrtBillingOwner *billing = NULL;
-    XrtManagedStatus status = tls_wait_billing(poller, connection, plan, &billing);
+    XrtManagedStatus status = tls_wait_billing(poller, connection, &billing);
     if (status != XRT_MANAGED_OK) return status;
     if (!deadline) deadline = UINT64_MAX;
     XrtManagedHeader *carrier = NULL;
-    status = xrt_connect_secure_write_acquire(connection, plan, &carrier, &deadline);
+    status = xrt_connect_secure_write_acquire(connection, &carrier, &deadline);
     if (status != XRT_MANAGED_OK) return status;
     XrtTlsStream *stream = carrier ? xrt_tls_stream_borrow(carrier) : NULL;
     XRT_PROVEN(!carrier || stream, "an encrypted connection carries a TLS stream");
@@ -22,8 +22,7 @@ XR_FUNC XrtManagedStatus xrt_tls_write_task_begin(XrtTlsWriteTask *task, XrtNetP
         xrt_managed_drop(carrier);
         carrier = NULL;
         stream = NULL;
-        status = xrt_connect_socket_record_invalid(connection, plan);
-        if (status != XRT_MANAGED_OK) return status;
+        xrt_connect_socket_record_invalid(connection);
     }
     if (!xrt_managed_retain(connection)) {
         if (stream) xrt_tls_stream_release_claim(stream);
@@ -36,7 +35,7 @@ XR_FUNC XrtManagedStatus xrt_tls_write_task_begin(XrtTlsWriteTask *task, XrtNetP
         xrt_managed_drop(connection);
         return XRT_MANAGED_REFCOUNT;
     }
-    *task = (XrtTlsWriteTask){.poller=poller,.wait_billing=billing,.connection=connection,.carrier=carrier,.plan=plan,
+    *task = (XrtTlsWriteTask){.poller=poller,.wait_billing=billing,.connection=connection,.carrier=carrier,
         .stream=stream,.deadline=deadline,.length=length};
     return XRT_MANAGED_OK;
 }

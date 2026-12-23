@@ -7,7 +7,7 @@
 #define XRAY_NATIVE_NET_LISTENER_H
 
 #include "xnative_value_image.h"
-#include "xray_native_connect.h"
+#include "xray_native_task.h"
 #include "os/os_net_accept.h"
 
 typedef struct XrtListenerOptions {
@@ -28,7 +28,6 @@ typedef struct XrtListenerAccept {
 
 typedef struct XrtNativeAcceptCall {
     XrtManagedHeader *listener;
-    const XrtValuePlan *listener_plan;
     XrtBoundClass connection;
     uint64_t deadline_ms;
 } XrtNativeAcceptCall;
@@ -41,9 +40,8 @@ XR_FUNC XrtManagedStatus xrt_listener_open(XrtBoundClass, XrtListenerOptions,
 /* The most recent terminal accept decision. Opening, closing and admitting a
  * pending request do not replace it. Before the first decision it is UNUSED. */
 XR_FUNC XrOsAcceptResult xrt_listener_last_result(const XrtManagedHeader *);
-XR_FUNC bool xrt_listener_accept_billing(const XrtManagedHeader *, const XrtValuePlan *, const XrtBillingOwner *);
-XR_FUNC bool xrt_listener_matches(const XrtManagedHeader *, const XrtValuePlan *);
-XR_FUNC XrtManagedStatus xrt_listener_deadline(XrtManagedHeader *, const XrtValuePlan *, uint64_t *);
+XR_FUNC bool xrt_listener_accept_billing(const XrtManagedHeader *, const XrtBillingOwner *);
+XR_FUNC uint64_t xrt_listener_deadline(const XrtManagedHeader *);
 
 /* Start and take run in the same live value root. An admitted request owns
  * its listener and result storage until take or drop. The request can't
@@ -52,7 +50,7 @@ XR_FUNC XrtManagedStatus xrt_listener_deadline(XrtManagedHeader *, const XrtValu
  * concurrent cancel callback before take or drop. Drop may synchronously
  * withdraw an unstarted wait. The request retires before the value root.
  * Zero deadline means unlimited. */
-XR_FUNC XrtManagedStatus xrt_listener_accept_start(XrtManagedHeader *, const XrtValuePlan *, XrtBoundClass,
+XR_FUNC XrtManagedStatus xrt_listener_accept_start(XrtManagedHeader *, XrtBoundClass,
     uint64_t deadline_ms, XrtListenerAccept *empty);
 XR_FUNC void xrt_listener_accept_cancel(XrtListenerAccept *);
 XR_FUNC void xrt_listener_accept_await(XrtListenerAccept *);
@@ -64,8 +62,8 @@ XR_FUNC void xrt_listener_accept_drop(XrtListenerAccept *);
 /* The scheduler wrapper's provider record owns the listener and result
  * independently of the activation. A completed accept fills the empty output
  * with the accepted connection, or leaves it empty for None. */
-XR_FUNC XrtManagedStatus xrt_native_accept_begin(const XrtNativeAcceptCall *, XrtAcceptWait *, XrOsAcceptResult *,
+XR_FUNC XrtManagedStatus xrt_native_accept_begin(const XrtNativeAcceptCall *, XrtNativeWait *, XrOsAcceptResult *,
     XrtManagedHeader **empty);
-XR_FUNC XrtManagedStatus xrt_native_accept_finish(XrtAcceptWait *, XrOsAcceptResult *, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_native_accept_finish(XrtNativeWait *, XrOsAcceptResult *, XrtManagedHeader **empty);
 
 #endif // XRAY_NATIVE_NET_LISTENER_H

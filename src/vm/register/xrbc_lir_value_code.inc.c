@@ -897,10 +897,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = XR_RBC_VALUE_STRING_TEST;
         access.index = (uint32_t)i->bits;
         break;
-    case XR_LIR_NET_RESOLVE:
-        access.operation = XR_RBC_VALUE_NET_RESOLVE;
-        access.index = (uint32_t)i->bits;
-        break;
     case XR_LIR_CALL_NATIVE:
         access.operation = XR_RBC_VALUE_CALL_NATIVE;
         access.index = (uint32_t)i->bits;
@@ -935,57 +931,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         break;
     case XR_LIR_BUFFER_PTR_COPY: case XR_LIR_BUFFER_PTR_MOVE:
         access.operation = i->op == XR_LIR_BUFFER_PTR_COPY ? XR_RBC_VALUE_BUFFER_PTR_COPY : XR_RBC_VALUE_BUFFER_PTR_MOVE;
-        access.window = i->operands[2];
-        break;
-    case XR_LIR_NET_TLS_SERVER_CONTEXT:
-        access.operation = XR_RBC_VALUE_NET_TLS_SERVER_CONTEXT;
-        access.index = (uint32_t)i->bits;
-        access.source = access.other = 0;
-        access.count = i->operand_count;
-        if (!rbc_lir_value_arguments(c, i->operands, access.count, &access.first)) return false;
-        break;
-    case XR_LIR_NET_ACCEPT:
-        access.operation = XR_RBC_VALUE_NET_ACCEPT;
-        access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_NET_TLS_PROTOCOL:
-        access.operation = XR_RBC_VALUE_NET_TLS_PROTOCOL;
-        access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_NET_TCP_READ_OWNED: case XR_LIR_NET_TLS_READ_OWNED: case XR_LIR_NET_STREAM_READ_OWNED:
-        access.operation = i->op == XR_LIR_NET_TCP_READ_OWNED ? XR_RBC_VALUE_NET_TCP_READ_OWNED :
-            i->op == XR_LIR_NET_TLS_READ_OWNED ? XR_RBC_VALUE_NET_TLS_READ_OWNED : XR_RBC_VALUE_NET_STREAM_READ_OWNED;
-        access.index = (uint32_t)i->bits;
-        access.window = i->operands[2];
-        break;
-    case XR_LIR_NET_READ_INTO:
-        access.operation = XR_RBC_VALUE_NET_READ_INTO;
-        access.index = (uint32_t)i->bits;
-        access.window = i->operands[2];
-        break;
-    case XR_LIR_NET_UDP_SEND:
-        access.operation = XR_RBC_VALUE_NET_UDP_SEND;
-        access.index = (uint32_t)i->bits;
-        access.window = i->operands[2];
-        access.count = 2;
-        if (!rbc_lir_value_arguments(c, i->operands + 3, access.count, &access.first)) return false;
-        break;
-    case XR_LIR_NET_WRITE:
-        access.operation = XR_RBC_VALUE_NET_WRITE;
-        access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_NET_TLS_HANDSHAKE:
-        access.operation = XR_RBC_VALUE_NET_TLS_HANDSHAKE;
-        access.index = (uint32_t)i->bits;
-        access.window = i->operands[2];
-        if (i->bits == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE) {
-            access.count = 1;
-            if (!rbc_lir_value_arguments(c, i->operands + 3, access.count, &access.first)) return false;
-        }
-        break;
-    case XR_LIR_NET_CONNECT:
-        access.operation = XR_RBC_VALUE_NET_CONNECT;
-        access.index = (uint32_t)i->bits;
         access.window = i->operands[2];
         break;
     case XR_LIR_ARRAY_EQUAL:

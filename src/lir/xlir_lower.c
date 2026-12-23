@@ -1936,30 +1936,6 @@ static const XrXirInstruction *lower_place_definition(const XrXirFunction *f, ui
     return &f->instructions[value - f->parameter_count];
 }
 
-static bool lower_product_has_tls(void) {
-#ifdef XR_PRODUCT_NET_TLS
-    return true;
-#else
-    return false;
-#endif
-}
-
-/* Without the static provider, the canonical negative capability guard
- * always takes its first edge. Its condition remains ordinary Checked code. */
-static bool lower_missing_tls_guard(const Lower *c, const XrXirFunction *f, const XrXirInstruction *term) {
-    if (lower_product_has_tls() || term->op != XR_XIR_BRANCH) return false;
-    const XrXirInstruction *condition = lower_place_definition(f, term->args[0]);
-    if (!condition || condition->op != XR_XIR_EQUAL || condition->type != XR_XIR_BOOL) return false;
-    const XrXirInstruction *call = lower_place_definition(f, condition->args[0]);
-    const XrXirInstruction *zero = lower_place_definition(f, condition->args[1]);
-    if (!zero || zero->op != XR_XIR_CONST_BOOL || zero->immediate || !call || call->op != XR_XIR_CALL ||
-        call->type != XR_XIR_BOOL || call->args[1] ||
-        call->immediate < 0 || (uint64_t)call->immediate >= c->source->function_count) return false;
-    uint32_t target = (uint32_t)call->immediate;
-    return c->source->declarations->functions[target].native_callable == XR_NATIVE_CALLABLE_NET_HAS_TLS &&
-        xir_native_callable_verify(c->source, target) == XR_XIR_OK;
-}
-
 /* An await of a worker that may throw leaves on its business error too. */
 static uint32_t lower_edge_count(const Lower *c, const XrXirFunction *f, const XrXirInstruction *term) {
     switch (lower_terminator_op(term->op)) {
@@ -1971,7 +1947,7 @@ static uint32_t lower_edge_count(const Lower *c, const XrXirFunction *f, const X
         case XR_LIR_SCOPE_JOIN:
             return lower_task_error(c, xr_xir_operand_type(f, term->args[0])) != XR_XIR_NEVER ? 2 : 1;
         case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_BR: return 1;
-        case XR_LIR_CONDBR: return lower_missing_tls_guard(c, f, term) ? 1 : 2;
+        case XR_LIR_CONDBR: return 2;
         case XR_LIR_INVOKE_INDIRECT: return lower_core_empty_invoke(c,f,term) ? 1 : 2;
         case XR_LIR_INVOKE:
             return lower_empty_error(c->source->functions[term->immediate].error_type) ? 1 : 2;
@@ -1988,27 +1964,11 @@ static XrLirArrayOperation lower_task_aggregate(const Lower *c, const XrXirInstr
     if (native == XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN) return XR_LIR_ARRAY_OP_TASK_FIRST;
     return lower_type(c,op->type) == XR_LIR_TASK_ARRAY_I64 ? XR_LIR_ARRAY_OP_TASK_ALL_I64 : XR_LIR_ARRAY_OP_INVALID;
 }
-static uint32_t lower_net_wait_target(const Lower *c, uint32_t function) {
-    uint32_t id = c->source->declarations->functions[function].native_callable;
-    return (id == XR_NATIVE_CALLABLE_NET_ACCEPT || id == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||
-            id == XR_NATIVE_CALLABLE_NET_TLS_SERVER_HANDSHAKE_CONTEXT ||
-            xir_net_owned_read(id) || xir_net_write(id) || xir_net_udp_send(id) || xir_net_read_into(id)) &&
-        xir_native_callable_verify(c->source, function) == XR_XIR_OK ? id : 0;
-}
-
-static uint32_t lower_net_wait_call(const Lower *c, const XrXirInstruction *op) {
-    if (op->op != XR_XIR_CALL || op->immediate < 0 ||
-        (uint64_t)op->immediate >= c->source->function_count) return 0;
-    return lower_net_wait_target(c, (uint32_t)op->immediate);
-}
-
 static bool lower_mark(Lower *c, uint32_t function) {
     if (function >= c->source->function_count) {
         lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked callee");
         return false;
     }
-    if (lower_net_wait_target(c, function))
-        return lower_unsupported(c, "Net wait requires a direct call");
     if (!c->active[function]) {
         XR_DCHECK(c->queued < c->source->function_count, "each function is queued once");
         c->active[function] = 1;
@@ -3306,33 +3266,6 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (lower_task_aggregate(c,op))
             return op->args[1] == 1 && lower_receive_type(c,c->source->functions[callee].parameters[0]);
         if (!lower_direct_call_valid(c,callee,op->op == XR_XIR_INVOKE)) return false;
-        uint32_t net_wait = lower_net_wait_call(c, op);
-        if (net_wait) {
-            const bool server = net_wait == XR_NATIVE_CALLABLE_NET_TLS_SERVER_HANDSHAKE_CONTEXT;
-            const bool handshake = server || net_wait == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE;
-            const bool into = xir_net_read_into(net_wait);
-            const bool read = xir_net_owned_read(net_wait);
-            const bool datagram = xir_net_udp_send(net_wait);
-            const bool write = xir_net_write(net_wait) || datagram;
-#if !defined(XR_PRODUCT_NET_TLS)
-            if (handshake || net_wait == XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED)
-                return lower_unsupported(c, handshake ? "TLS handshake provider linkage" : "TLS read provider linkage");
-#endif
-            const XrXirTypeNode *wrapper = xr_xir_type_node(c->source->types,
-                c->source->functions[callee].parameters[server ? 1 : 0]);
-            const uint32_t count = datagram ? 5u : server ? 3u : handshake ? 4u : read || into ? 3u : write ? 2u : 1u;
-            if (op->args[1] != count || op->args[0] > f->operand_count ||
-                count > f->operand_count - op->args[0] || !wrapper)
-                return lower_unsupported(c, "Net wait call argument shape");
-            if (into) {
-                const uint32_t buffer = f->operands[op->args[0] + 1];
-                if (buffer >= f->parameter_count && !lower_cell_new(f->instructions[buffer - f->parameter_count].op))
-                    return lower_unsupported(c, "Net readInto requires a local or ref Array<u8> binding");
-            }
-            if (handshake || read || write || into) c->arrays = true;
-            if (write && !lower_receive_type(c, c->source->functions[callee].parameters[1])) return false;
-            return lower_receive_type(c, wrapper->nominal.fields[0]) && lower_receive_type(c, op->type);
-        }
         if (op->op == XR_XIR_CALL && xir_lossy_utf8_callable(c->source, callee)) {
             if (op->args[1] != 1 || op->args[0] >= f->operand_count)
                 return lower_unsupported(c, "lossy UTF-8 call argument shape");
@@ -3361,12 +3294,6 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         }
     }
     return true;
-}
-
-static uint32_t lower_net_native(const Lower *c, uint32_t function) {
-    const XrXirModule *source = c->source;
-    uint32_t id = source->declarations->functions[function].native_callable;
-    return xir_net_native_id(id) && xir_native_callable_verify(source, function) == XR_XIR_OK ? id : 0;
 }
 
 static uint32_t lower_mem_native(const Lower *c, uint32_t function) {
@@ -3530,12 +3457,11 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         return false;
     }
     if (!f->block_count || !f->blocks || !f->instructions) {
-        uint32_t net = lower_net_native(c, function);
         if (xir_strict_utf8_callable(c->source, function)) {
             c->strict_utf8 = true;
             return true;
         }
-        return lower_package_c_i64(c, function) || net || lower_mem_native(c, function) ||
+        return lower_package_c_i64(c, function) || lower_mem_native(c, function) ||
             lower_native_entry(c, function) ||
             lower_unsupported(c, "function without a scalar body");
     }
@@ -5383,38 +5309,6 @@ static bool lower_literal_thunk(const Lower *c, uint32_t callee, uint32_t *liter
     return true;
 }
 
-/* Project canonical storage at the real call site. Its continuation owns
- * the source point, all incoming homes and the exact result shape. */
-static bool lower_net_wait(LowerFunction *f, uint32_t b, uint32_t i, uint32_t native) {
-    Lower *c = f->owner;
-    const XrXirInstruction *op = &f->source->instructions[i];
-    const XrXirFunction *callee = &c->source->functions[op->immediate];
-    const bool server = native == XR_NATIVE_CALLABLE_NET_TLS_SERVER_HANDSHAKE_CONTEXT;
-    const XrXirTypeNode *wrapper = xr_xir_type_node(c->source->types, callee->parameters[server ? 1 : 0]);
-    const uint32_t *inputs = f->source->operands + op->args[0];
-    XrLirValue owner = {0}, operands[5] = {{0}};
-    const XrLirSource source = lower_source_at(c, true);
-    XrLirInstruction project = {.op=XR_LIR_CLASS_FIELD,.type=lower_type(c, wrapper->nominal.fields[0]),
-        .operands=&owner,.operand_count=1,.source=source};
-    XrLirOp operation = XR_LIR_NET_ACCEPT;
-    if (server || native == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE) operation = XR_LIR_NET_TLS_HANDSHAKE;
-    if (native == XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED) operation = XR_LIR_NET_TLS_READ_OWNED;
-    if (native == XR_NATIVE_CALLABLE_NET_TCP_READ_OWNED) operation = XR_LIR_NET_TCP_READ_OWNED;
-    if (native == XR_NATIVE_CALLABLE_NET_STREAM_READ_OWNED) operation = XR_LIR_NET_STREAM_READ_OWNED;
-    if (xir_net_read_into(native)) operation = XR_LIR_NET_READ_INTO;
-    if (xir_net_write(native)) operation = XR_LIR_NET_WRITE;
-    if (xir_net_udp_send(native)) operation = XR_LIR_NET_UDP_SEND;
-    XrLirInstruction wait = {
-        .op=operation,
-        .type=lower_type(c, op->type),.operands=operands,.operand_count=op->args[1],.bits=native,.source=source};
-    if (!lower_value(f, inputs[server ? 1 : 0], &owner) ||
-        !lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &project, &operands[0]))) return false;
-    for (uint32_t p = 1; p < op->args[1]; ++p)
-        if (!lower_value(f, inputs[server && p == 1 ? 0 : p], &operands[p])) return false;
-    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &wait,
-        &f->values[f->source->parameter_count + i]));
-}
-
 /* One PRINT writes the whole line. A value without a PRINT format first
  * becomes its display String, which PRINT borrows like any other String. */
 static bool lower_print(LowerFunction *f, uint32_t b, const XrXirInstruction *op) {
@@ -5500,8 +5394,6 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
                 &f->values[f->source->parameter_count + i]));
         }
     }
-    uint32_t net_wait = lower_net_wait_call(c, op);
-    if (net_wait) return lower_net_wait(f, b, i, net_wait);
     XrLirArrayOperation aggregate = lower_task_aggregate(c,op);
     if (aggregate) {
         XrLirValue array={0};
@@ -7065,7 +6957,6 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
     if (term->op == XR_XIR_TASK_TIMEOUT) return lower_timeout_terminator(f,b,term);
     XrLirOp op = lower_checked_terminator_op(c, term->op);
     if (op == XR_LIR_OP_INVALID) return false;
-    if (op == XR_LIR_CONDBR && lower_edge_count(c, f->source, term) == 1) op = XR_LIR_BR;
     XrLirValue value = {0};
     XrLirInstruction instruction = {.op = op, .type = XR_LIR_UNIT, .source = lower_source(c)};
     bool good = true;
@@ -7255,70 +7146,6 @@ static bool lower_strict_utf8_body(Lower *c, uint32_t index) {
         lower_build(c, xr_lir_set_terminator(c->module, failure, &thrown));
 }
 
-/* Without the TLS library no connection negotiates a protocol. */
-static bool lower_net_protocol_body(Lower *c, uint32_t index) {
-    const XrXirFunction *body = &c->source->functions[index];
-    const XrXirTypeNode *wrapper = xr_xir_type_node(c->source->types, body->parameters[0]);
-    XrLirFunction function = c->functions[index];
-    XrLirBlock block = {0};
-    XrLirValue handle = {0}, storage = {0}, result = {0};
-    XrLirInstruction project = {.op=XR_LIR_CLASS_FIELD,.type=lower_type(c, wrapper->nominal.fields[0]),
-        .operands=&handle,.operand_count=1};
-#ifdef XR_PRODUCT_NET_TLS
-    XrLirInstruction call = {.op=XR_LIR_NET_TLS_PROTOCOL,.type=lower_type(c, body->result),
-        .operands=&storage,.operand_count=1,.bits=XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL};
-#else
-    XrLirInstruction call = {.op=XR_LIR_NULLABLE_NONE,.type=lower_type(c, body->result)};
-#endif
-    XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=&storage,.operand_count=1};
-    XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,.operands=&result,.operand_count=1};
-    return lower_build(c, xr_lir_define_function(c->module, function)) &&
-        lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) &&
-        lower_build(c, xr_lir_set_entry(c->module, function, block)) &&
-        lower_build(c, xr_lir_function_parameter(c->module, function, 0, &handle)) &&
-        lower_build(c, xr_lir_emit_value(c->module, block, &project, &storage)) &&
-        lower_build(c, xr_lir_emit_value(c->module, block, &call, &result)) &&
-        lower_build(c, xr_lir_emit_effect(c->module, block, &drop)) &&
-        lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
-}
-
-static bool lower_net_body(Lower *c, uint32_t index, uint32_t id) {
-    if (id == XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL) return lower_net_protocol_body(c, index);
-    XrLirFunction function = c->functions[index];
-    XrLirBlock block = {0};
-    XrLirValue operands[5] = {{0}}, result = {0};
-    const XrXirFunction *body = &c->source->functions[index];
-    XrLirOp op;
-    uint64_t bits = id;
-    switch (id) {
-    case XR_NATIVE_CALLABLE_NET_HAS_TLS:
-        op = XR_LIR_CONST;
-        bits = lower_product_has_tls();
-        break;
-    case XR_NATIVE_CALLABLE_NET_CONNECT_FD: op = XR_LIR_NET_CONNECT; break;
-    case XR_NATIVE_CALLABLE_NET_TLS_SERVER_CONTEXT:
-#ifdef XR_PRODUCT_NET_TLS
-        op = XR_LIR_NET_TLS_SERVER_CONTEXT;
-        break;
-#else
-        return lower_unsupported(c, "TLS context provider linkage");
-#endif
-    case XR_NATIVE_CALLABLE_NET_RESOLVE_ALL: op = XR_LIR_NET_RESOLVE; break;
-    default: return lower_unsupported(c, "unregistered Net host leaf");
-    }
-    XrLirInstruction call = {.op=op,.type=lower_type(c,body->result),
-        .operands=operands,.operand_count=body->parameter_count,.bits=bits};
-    XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,.operands=&result,.operand_count=1};
-    if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
-        !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) ||
-        !lower_build(c, xr_lir_set_entry(c->module, function, block))) return false;
-    for (uint32_t i = 0; i < body->parameter_count; ++i)
-        if (!lower_build(c, xr_lir_function_parameter(c->module, function, i, &operands[i]))) return false;
-    return lower_build(c, xr_lir_emit_value(c->module, block, &call, &result)) &&
-        (!xr_lir_internal_suspend_point(op) || lower_synthetic_status(c, function, &block, call.type, &result, call.source)) &&
-        lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
-}
-
 static bool lower_mem_body(Lower *c, uint32_t index, uint32_t id) {
     XrLirFunction function = c->functions[index];
     XrLirBlock block = {0};
@@ -7354,8 +7181,6 @@ static bool lower_mem_body(Lower *c, uint32_t index, uint32_t id) {
 static bool lower_host_function(Lower *c, uint32_t index) {
     uint32_t memory = lower_mem_native(c, index);
     if (memory) return lower_mem_body(c, index, memory);
-    uint32_t net = lower_net_native(c, index);
-    if (net) return lower_net_body(c, index, net);
     if (xir_strict_utf8_callable(c->source, index)) return lower_strict_utf8_body(c, index);
     return lower_native_entry(c, index) || lower_unsupported(c, "unregistered host leaf");
 }

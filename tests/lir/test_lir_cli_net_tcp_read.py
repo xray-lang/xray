@@ -18,18 +18,18 @@ export fn bytes(port: i64) {
     const conn = NetConn(storage)
     assert(!conn._isTLS())
     assert(conn._setDeadline(time.monotonic(), 0))
-    assert(__tcpReadOwned(conn, 4, deadline) == null)
+    assert(conn._read(4) == null)
     assert(conn._lastCode() == 1)
     print(__connLastCode(storage))
     assert(conn._setDeadline(0, 0))
     assert(conn._setDeadline(time.monotonic(), 1))
     var bytes = Array<u8>()
-    var read = __tcpReadOwned(conn, 4, 0)
+    var read = readBytes(conn, 4)
     while (read != null) {
         const chunk = read!
         assert(len(chunk) > 0 && len(chunk) <= 4)
         for (var i = 0; i < len(chunk); i++) { bytes.push(chunk[i]) }
-        read = __tcpReadOwned(conn, 4, 0)
+        read = readBytes(conn, 4)
     }
     assert(conn._lastCode() == 0)
     print(__connLastCode(storage))
@@ -43,7 +43,7 @@ export fn bytes(port: i64) {
     assert(!conn._isTLS())
     assert(conn._lastCode() == 2)
     print(__connLastCode(storage))
-    assert(__tcpReadOwned(conn, 4, 0) == null)
+    assert(conn._read(4) == null)
     print(__connLastCode(storage))
     print(runtime.liveHandles())
 }
@@ -52,11 +52,10 @@ fn waitRead(port: i64, timeout: i64, ready: Atomic<i64>) -> i64 {
     const deadline = time.monotonic() + 5000
     const storage = __connectFd("127.0.0.1", port, deadline)
     const conn = NetConn(storage)
+    assert(conn._setDeadline(timeout <= 0 ? deadline : time.monotonic() + timeout, 0))
     if (timeout == 0) {
-        print(__tcpReadOwned(conn, 1, deadline)![0])
+        print(conn._read(1)![0])
         ready.store(1)
-    } else {
-        assert(conn._setDeadline(deadline, 0))
     }
     if (timeout < 0) {
         assert(__connLastCode(storage) == 0)
@@ -65,7 +64,7 @@ fn waitRead(port: i64, timeout: i64, ready: Atomic<i64>) -> i64 {
         const signal = NetConn(__connectFd("127.0.0.1", port, deadline))
         signal._close()
     }
-    const read = __tcpReadOwned(conn, 4, timeout <= 0 ? deadline : time.monotonic() + timeout)
+    const read = conn._read(4)
     assert(read == null)
     assert(conn._lastCode() == __connLastCode(storage))
     print(__connLastCode(storage))
@@ -88,7 +87,7 @@ export fn failure(port: i64, timeout: i64) {
 }
 
 export fn ownedPeek(conn: NetConn) -> Array<u8>? {
-    return __tcpReadOwned(conn, 1, time.monotonic() + 1000)
+    return conn._read(1)
 }
 """
 
@@ -204,24 +203,21 @@ def main():
         env = dict(os.environ, NO_COLOR="1", XRAY_STDLIB_PATH=str(stdlib))
         cases = [("bytes", "1"), ("timeout", "1"), ("reset", "1"), ("cancel", "1"),
                  ("bytes", "4"), ("cancel", "4")]
-        for leaf in ("__tcpReadOwned", "__streamReadOwned"):
-            module.write_text(shipped_net(root, MODULE.replace("__tcpReadOwned", leaf)), encoding="utf-8", newline="\n")
-            for mode, workers in cases:
-                options = dict(env, XRAY_WORKERS=workers)
-                register = paired_peer(xray, workspace, options, mode, native=False)
-                native = paired_peer(xray, workspace, options, mode, native=True)
-                assert register == native, (leaf, mode)
-                print(f"{leaf} {mode} workers={workers} register/native: {register!r}", flush=True)
-            source.write_text(f"import net\nnet.{leaf}(null, 1, 1000)\n", encoding="utf-8", newline="\n")
-            refuse(xray, source, workspace, env, b"import requires an exported declaration")
-            source.write_text("import net\n", encoding="utf-8", newline="\n")
-            module.write_text(shipped_net(root, MODULE.replace("__tcpReadOwned", leaf).replace(
-                "export fn ownedPeek", "export nosuspend fn ownedPeek")), encoding="utf-8", newline="\n")
-            diagnostic = refuse(xray, source, workspace, env, b"declared no_suspend function may suspend")
-            assert leaf.encode("ascii") in diagnostic, diagnostic
         module.write_text(shipped_net(root, MODULE), encoding="utf-8", newline="\n")
-        source.write_text("import net\nnet.__connLastCode(null)\n", encoding="utf-8", newline="\n")
-        refuse(xray, source, workspace, env, b"import requires an exported declaration")
+        for mode, workers in cases:
+            options = dict(env, XRAY_WORKERS=workers)
+            register = paired_peer(xray, workspace, options, mode, native=False)
+            native = paired_peer(xray, workspace, options, mode, native=True)
+            assert register == native, mode
+            print(f"{mode} workers={workers} register/native: {register!r}", flush=True)
+        for call in ("__streamRead(null, 1)", "__connLastCode(null)"):
+            source.write_text(f"import net\nnet.{call}\n", encoding="utf-8", newline="\n")
+            refuse(xray, source, workspace, env, b"import requires an exported declaration")
+        source.write_text("import net\n", encoding="utf-8", newline="\n")
+        module.write_text(shipped_net(root, MODULE.replace("export fn ownedPeek", "export nosuspend fn ownedPeek")),
+                          encoding="utf-8", newline="\n")
+        diagnostic = refuse(xray, source, workspace, env, b"declared no_suspend function may suspend")
+        assert b"__streamRead" in diagnostic, diagnostic
 
         module.write_text(shipped_net(root, MODULE + PUBLIC_READ), encoding="utf-8", newline="\n")
         register = paired_peer(xray, workspace, env, "public", native=False)

@@ -1201,11 +1201,6 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_PARALLEL_PLAN_MAP && a.operation!=XR_RBC_VALUE_PARALLEL_PLAN_MAP_INTO &&
         a.operation!=XR_RBC_VALUE_FUNCTION_ALIAS && a.operation!=XR_RBC_VALUE_SLICE &&
         a.operation!=XR_RBC_VALUE_SUM_NEW && a.operation!=XR_RBC_VALUE_SUM_WIDEN &&
-        a.operation!=XR_RBC_VALUE_NET_CONNECT &&
-        a.operation!=XR_RBC_VALUE_NET_UDP_SEND && a.operation!=XR_RBC_VALUE_NET_TLS_HANDSHAKE && a.operation!=XR_RBC_VALUE_NET_TLS_READ_OWNED &&
-        a.operation!=XR_RBC_VALUE_NET_TCP_READ_OWNED && a.operation!=XR_RBC_VALUE_NET_STREAM_READ_OWNED &&
-        a.operation!=XR_RBC_VALUE_NET_READ_INTO &&
-        a.operation!=XR_RBC_VALUE_NET_TLS_SERVER_CONTEXT &&
         a.operation!=XR_RBC_VALUE_CALL_NATIVE &&
         a.operation!=XR_RBC_VALUE_BUFFER_PTR_STORE &&
         a.operation!=XR_RBC_VALUE_BUFFER_PTR_COPY && a.operation!=XR_RBC_VALUE_BUFFER_PTR_MOVE &&
@@ -1633,10 +1628,6 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
                 rbc_value_host_nullable_backing(module, code, a.result, rbc_native_value_kind(entry->result))) :
             rbc_value_native(module, code, function, a.result, entry->result, true);
     }
-    case XR_RBC_VALUE_NET_RESOLVE:
-        return !a.other && a.index == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL && xr_rbc_module_code_owner(module) &&
-            rbc_value_string(module,code,a.source,false) && rbc_value_array(module,code,a.result,true) &&
-            rbc_value_kind(module,code,a.result) == XRT_VALUE_ARRAY_STRING;
     case XR_RBC_VALUE_BUFFER_BORROW_PTR: {
         if (!xr_rbc_module_code_owner(module) || a.index != XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR || a.other ||
             !rbc_value_inline(module, code, a.source, false) || !rbc_value_inline(module, code, a.result, true))
@@ -1704,155 +1695,6 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return to->kind == XRT_VALUE_CLASS && to->class_storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR &&
             from->kind == XRT_VALUE_CLASS && (from->class_storage == XR_NATIVE_DECLARATION_BUFFER_PTR ||
                 (a.operation == XR_RBC_VALUE_BUFFER_PTR_COPY && from->class_storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR));
-    }
-    case XR_RBC_VALUE_NET_TLS_SERVER_CONTEXT: {
-#ifdef XR_PRODUCT_NET_TLS
-        const XrtValueImageType *type = rbc_value_host_nullable_element(module, code, a.result);
-        if (!owned || a.index != XR_NATIVE_CALLABLE_NET_TLS_SERVER_CONTEXT || !type ||
-            type->kind != XRT_VALUE_CLASS || type->class_storage != XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE ||
-            a.source || a.other || a.window || a.count != 5 || !code->arguments || a.first > code->argument_count ||
-            a.count > code->argument_count - a.first) return false;
-        const uint32_t *args = code->arguments + a.first;
-        return rbc_value_string_borrow_operand(module, code, args[0]) && rbc_value_string_borrow_operand(module, code, args[1]) &&
-            rbc_value_string_borrow_operand(module, code, args[2]) && rbc_value_scalar(code, function, args[3], XR_RBC_BITS) &&
-            rbc_value_kind(module, code, args[4]) == XRT_VALUE_ARRAY_U8 && rbc_value_array(module, code, args[4], false);
-#else
-        return false;
-#endif
-    }
-    case XR_RBC_VALUE_NET_ACCEPT: {
-        if (!xr_rbc_module_code_owner(module) || !rbc_value_inline(module, code, a.source, false))
-            return false;
-        const XrtValueImage *image = xr_rbc_module_value_image(module);
-        const XrtValueImageType *source = &image->types[rbc_value_home(code, a.source)->type - 1];
-        if (source->kind != XRT_VALUE_CLASS || source->class_storage != XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE)
-            return false;
-        const XrtValueImageType *type = rbc_value_host_nullable_element(module, code, a.result);
-        return !a.other && a.index == XR_NATIVE_CALLABLE_NET_ACCEPT && type && type->kind == XRT_VALUE_CLASS &&
-            type->class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE && function->source_ids &&
-            function->source_id_count == function->code_count && function->source_ids[pc];
-    }
-
-#ifndef XR_PRODUCT_NET_TLS
-    case XR_RBC_VALUE_NET_TLS_READ_OWNED:
-        return false;
-#else
-    case XR_RBC_VALUE_NET_TLS_READ_OWNED:
-#endif
-    case XR_RBC_VALUE_NET_TCP_READ_OWNED: case XR_RBC_VALUE_NET_STREAM_READ_OWNED: {
-        const uint32_t callable = a.operation == XR_RBC_VALUE_NET_TCP_READ_OWNED ? XR_NATIVE_CALLABLE_NET_TCP_READ_OWNED :
-            a.operation == XR_RBC_VALUE_NET_TLS_READ_OWNED ? XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED :
-            XR_NATIVE_CALLABLE_NET_STREAM_READ_OWNED;
-        if (!xr_rbc_module_code_owner(module) || a.index != callable ||
-            a.first || a.count || !rbc_value_inline(module, code, a.source, false) ||
-            !function->source_ids || function->source_id_count != function->code_count ||
-            !function->source_ids[pc]) return false;
-        const XrtValueImage *image = xr_rbc_module_value_image(module);
-        const XrtValueImageType *type = &image->types[rbc_value_home(code, a.source)->type - 1];
-        return type->kind == XRT_VALUE_CLASS && type->class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
-            rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
-            rbc_value_scalar(code, function, a.window, XR_RBC_BITS) &&
-            rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_ARRAY_U8);
-    }
-    case XR_RBC_VALUE_NET_UDP_SEND:
-        if (a.index != XR_NATIVE_CALLABLE_NET_UDP_SEND || a.count != 2 || !code->arguments ||
-            a.first > code->argument_count || a.count > code->argument_count - a.first ||
-            !rbc_value_string_borrow_operand(module, code, a.window) ||
-            !rbc_value_scalar(code, function, code->arguments[a.first], XR_RBC_BITS) ||
-            !rbc_value_scalar(code, function, code->arguments[a.first + 1], XR_RBC_BITS)) return false;
-        /* Datagram and stream sends share the connection and payload value homes. */
-        /* fall through */
-    case XR_RBC_VALUE_NET_WRITE: {
-        if (!xr_rbc_module_code_owner(module) ||
-            (a.operation == XR_RBC_VALUE_NET_WRITE && a.index != XR_NATIVE_CALLABLE_NET_TCP_WRITE &&
-             a.index != XR_NATIVE_CALLABLE_NET_STREAM_WRITE) ||
-            !rbc_value_inline(module, code, a.source, false) ||
-            !rbc_value_array(module, code, a.other, false) ||
-            rbc_value_kind(module, code, a.other) != XRT_VALUE_ARRAY_U8 ||
-            !function->source_ids || function->source_id_count != function->code_count ||
-            !function->source_ids[pc]) return false;
-        const XrtValueImage *image = xr_rbc_module_value_image(module);
-        const XrtValueImageType *type = &image->types[rbc_value_home(code, a.source)->type - 1];
-        return type->kind == XRT_VALUE_CLASS && type->class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
-            rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
-    }
-    case XR_RBC_VALUE_NET_READ_INTO: {
-        const XrRbcCodeOwner *owner = xr_rbc_module_code_owner(module);
-        const size_t f = (size_t)(function - module->functions);
-        const XrLirValueHomes *homes = code->homes;
-        const XrLirHomeBinding *binding = rbc_value_binding(code, a.other);
-        if (!owner || f >= owner->function_count || !owner->value_homes || !owner->value_codes ||
-            owner->value_homes[f] != homes || owner->value_codes[f] != code ||
-            (a.index != XR_NATIVE_CALLABLE_NET_READ_INTO && a.index != XR_NATIVE_CALLABLE_NET_UDP_RECEIVE) ||
-            a.count || a.first || !homes || !binding ||
-            (binding->kind != XR_LIR_HOME_BINDING_LOCAL && binding->kind != XR_LIR_HOME_BINDING_PARAMETER) ||
-            !rbc_value_binding_valid(module, code, function, a.other) ||
-            rbc_value_kind(module, code, a.other) != XRT_VALUE_ARRAY_U8 ||
-            !rbc_value_inline(module, code, a.source, false) ||
-            !function->source_ids || function->source_id_count != function->code_count || !function->source_ids[pc])
-            return false;
-        const XrtValueImage *image = xr_rbc_module_value_image(module);
-        const XrLirValueHome *source_home = rbc_value_home(code, a.source);
-        const XrtValueImageType *type = &image->types[source_home->type - 1];
-        return type->kind == XRT_VALUE_CLASS && type->class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
-            binding->first_owner != source_home->first_owner &&
-            rbc_value_scalar(code, function, a.result, XR_RBC_BITS) &&
-            rbc_value_scalar(code, function, a.window, XR_RBC_BITS);
-    }
-    case XR_RBC_VALUE_NET_TLS_HANDSHAKE:
-#ifdef XR_PRODUCT_NET_TLS
-        if (a.index == XR_NATIVE_CALLABLE_NET_TLS_SERVER_HANDSHAKE_CONTEXT) {
-            if (!xr_rbc_module_code_owner(module) || a.count || a.first || !function->source_ids ||
-                function->source_id_count != function->code_count || !function->source_ids[pc] ||
-                !rbc_value_inline(module, code, a.source, false) || !rbc_value_inline(module, code, a.other, false))
-                return false;
-            const XrtValueImage *image = xr_rbc_module_value_image(module);
-            const XrtValueImageType *connection = &image->types[rbc_value_home(code, a.source)->type - 1];
-            const XrtValueImageType *context = &image->types[rbc_value_home(code, a.other)->type - 1];
-            return connection->kind == XRT_VALUE_CLASS && connection->class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
-                context->kind == XRT_VALUE_CLASS && context->class_storage == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE &&
-                rbc_value_scalar(code, function, a.window, XR_RBC_BITS) && rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
-        }
-        if (!xr_rbc_module_code_owner(module) || a.index != XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||
-            a.count != 1 || !code->arguments || a.first >= code->argument_count ||
-            !rbc_value_inline(module, code, a.source, false) ||
-            !function->source_ids || function->source_id_count != function->code_count ||
-            !function->source_ids[pc]) return false;
-        {
-            const uint32_t wire = code->arguments[a.first];
-            const XrtValueImage *image = xr_rbc_module_value_image(module);
-            const XrtValueImageType *type = &image->types[rbc_value_home(code, a.source)->type - 1];
-            return type->kind == XRT_VALUE_CLASS && type->class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
-                rbc_value_string_borrow_operand(module, code, a.other) &&
-                rbc_value_scalar(code, function, a.window, XR_RBC_BITS) &&
-                rbc_value_kind(module, code, wire) == XRT_VALUE_ARRAY_U8 &&
-                rbc_value_array(module, code, wire, false) &&
-                rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
-        }
-#else
-        return false;
-#endif
-    case XR_RBC_VALUE_NET_CONNECT: case XR_RBC_VALUE_NET_TLS_PROTOCOL: {
-        bool connect = a.operation == XR_RBC_VALUE_NET_CONNECT;
-        uint32_t object = connect ? a.result : a.source;
-        if (!xr_rbc_module_code_owner(module) || !rbc_value_inline(module, code, object, connect))
-            return false;
-        const XrtValueImage *image = xr_rbc_module_value_image(module);
-        const XrtValueImageType *type = &image->types[rbc_value_home(code, object)->type - 1];
-        if (type->kind != XRT_VALUE_CLASS || type->class_storage != XR_NATIVE_DECLARATION_NET_CONN_STORAGE)
-            return false;
-        if (!connect) {
-#ifdef XR_PRODUCT_NET_TLS
-            return !a.other && !a.first && !a.count && !a.window && a.index == XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL &&
-                rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_STRING);
-#else
-            return false;
-#endif
-        }
-        return !a.first && !a.count && a.index == XR_NATIVE_CALLABLE_NET_CONNECT_FD &&
-            rbc_value_string(module, code, a.source, false) &&
-            rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
-            rbc_value_scalar(code, function, a.window, XR_RBC_BITS);
     }
     case XR_RBC_VALUE_BOOL_TRY_PARSE:
         return rbc_value_try_parse_valid(module,code,function,a,XRT_VALUE_BOOL,XR_POD_BOOL);

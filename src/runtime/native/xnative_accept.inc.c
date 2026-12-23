@@ -14,6 +14,7 @@ typedef struct XrtAcceptRequest {
     XrtBillingOwner *billing;
     const XrtValuePlan *connection_plan;
     XrtTaskPark park;
+    XrtTaskResult wake;
     _Atomic(unsigned) references;
     AcceptState state;
 } XrtAcceptRequest;
@@ -223,7 +224,21 @@ static XrtManagedStatus accept_publish(XrtAcceptRequest *request, XrOsAcceptResu
     return status;
 }
 
-static XrtManagedStatus accept_register(XrtAcceptRequest *request, XrtAcceptWait *wait) {
+static XrtTaskHandle accept_wait_resume(void *context, XrtTaskResult wake) {
+    ((XrtAcceptRequest *)context)->wake = wake;
+    return NULL;
+}
+
+static void accept_wait_drop(void *context) {
+    XrtAcceptRequest *request = context;
+    xrt_sched_lock(request->scheduler);
+    (void)accept_revoke(request);
+    xrt_sched_unlock(request->scheduler);
+    accept_request_drop(request);
+}
+
+static XrtManagedStatus accept_register(XrtAcceptRequest *request, XrtNativeWait *wait) {
+    static const XrtNativeWaitOps operations = {accept_wait_resume, accept_wait_drop};
     XrtScheduler *s = request->scheduler;
     xrt_sched_lock(s);
     XrtAcceptShard *finished = accept_take_finished(s->core);
@@ -236,8 +251,7 @@ static XrtManagedStatus accept_register(XrtAcceptRequest *request, XrtAcceptWait
         if (status == XRT_MANAGED_OK) status = accept_shard_get(s, &shard);
         if (status == XRT_MANAGED_OK) status = xrt_sched_park_arm(s, accept_revoke, request, &request->park);
         if (status == XRT_MANAGED_OK) {
-            wait->request = request;
-            wait->ready = XRT_TASK_PARKED;
+            *wait = (XrtNativeWait){.request=request,.ready=XRT_TASK_PARKED,.operations=&operations};
             ++s->core->external_waits;
             atomic_store_explicit(&request->references, 2u, memory_order_relaxed);
             shard->requests[shard->count++] = request;
@@ -249,18 +263,17 @@ static XrtManagedStatus accept_register(XrtAcceptRequest *request, XrtAcceptWait
     return status;
 }
 
-XR_FUNC XrtManagedStatus xrt_native_accept_begin(const XrtNativeAcceptCall *call, XrtAcceptWait *wait,
+XR_FUNC XrtManagedStatus xrt_native_accept_begin(const XrtNativeAcceptCall *call, XrtNativeWait *wait,
     XrOsAcceptResult *output, XrtManagedHeader **empty) {
     XrtScheduler *s = xrt_execution_tasks();
     XrtValueRoot *values = xrt_value_root_active();
     XRT_PROVEN(call && s && values && !values->implicit && wait && !wait->request && !wait->ready && output &&
-        empty && !*empty && xrt_connect_socket_binding_matches(call->connection) &&
-        xrt_listener_matches(call->listener, call->listener_plan),
-        "an accept starts from an empty wait into an empty output with a listener and a connection class");
+        empty && !*empty && xrt_connect_socket_binding_matches(call->connection),
+        "an accept starts from an empty wait into an empty output with a connection class");
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(values, &billing);
     if (status != XRT_MANAGED_OK) return status;
-    if (call->connection.ops->billing != billing || !xrt_listener_accept_billing(call->listener, call->listener_plan, billing)) return XRT_MANAGED_ARGUMENT;
+    if (call->connection.ops->billing != billing || !xrt_listener_accept_billing(call->listener, billing)) return XRT_MANAGED_ARGUMENT;
     if (!xrt_billing_owner_retain(billing)) return XRT_MANAGED_REFCOUNT;
     void *memory = NULL;
     status = xrt_managed_metadata_allocate(billing, sizeof(XrtAcceptRequest), &memory);
@@ -272,7 +285,7 @@ XR_FUNC XrtManagedStatus xrt_native_accept_begin(const XrtNativeAcceptCall *call
     XrtAcceptRequest *request = memory;
     *request = (XrtAcceptRequest){.scheduler=s,.billing=billing,.connection_plan=call->connection.plan};
     atomic_init(&request->references, 1u);
-    status = xrt_listener_accept_start(call->listener, call->listener_plan, call->connection,
+    status = xrt_listener_accept_start(call->listener, call->connection,
         call->deadline_ms, &request->accept);
     if (status == XRT_MANAGED_OK && request->accept.result.status == XR_ACCEPT_PENDING) {
         status = accept_register(request, wait);
@@ -285,39 +298,35 @@ XR_FUNC XrtManagedStatus xrt_native_accept_begin(const XrtNativeAcceptCall *call
     return status;
 }
 
-XR_FUNC XrtManagedStatus xrt_native_accept_finish(XrtAcceptWait *wait, XrOsAcceptResult *output,
+XR_FUNC XrtManagedStatus xrt_native_accept_finish(XrtNativeWait *wait, XrOsAcceptResult *output,
     XrtManagedHeader **empty) {
-    XRT_PROVEN(wait && wait->request && wait->ready == XRT_TASK_PARKED && output && empty && !*empty &&
-        wait->request->scheduler == xrt_execution_tasks(),
-        "an accept finishes a parked wait of its own execution into an empty output");
     XrtAcceptRequest *request = wait->request;
+    XRT_PROVEN(request && output && empty && !*empty && request->scheduler == xrt_execution_tasks(),
+        "an accept finishes a wait of its own execution into an empty output");
     xrt_sched_lock(request->scheduler);
-    bool done = request->state == ACCEPT_DONE;
+    const bool done = request->state == ACCEPT_DONE;
     xrt_sched_unlock(request->scheduler);
     XRT_PROVEN(done, "an accept finishes only after its provider completed it");
-    XrtManagedStatus status = accept_publish(request, output, empty);
-    *wait = (XrtAcceptWait){0};
-    accept_request_drop(request);
+    (void)done;
+    const XrtManagedStatus status = accept_publish(request, output, empty);
+    xrt_native_wait_drop(wait);
     return status;
 }
 
-XRAY_API XrtManagedStatus xrt_native_net_accept_park(const XrtAcceptWait *wait, XrtManagedRoot *root,
-    XrtManagedFrame *active, XrtManagedFrame **parked, const XrtManagedFrameCapture *managed, size_t managed_count,
-    const XrtTaskFrameCapture *tasks, size_t task_count) {
-    XRT_PROVEN(wait && wait->request && wait->ready == XRT_TASK_PARKED && active && (tasks || !task_count),
-        "an accept parks a registered wait with its active frame");
-    XRT_PROVEN(wait->request->scheduler == xrt_execution_tasks() && wait->request->accept.root == root &&
-        xrt_managed_frame_root(active) == root, "an accept parks in its own execution and root");
-    const XrtTaskFrameCaptures captures = {managed, managed_count, tasks, task_count};
-    return xrt_native_task_park_captures(root, active, parked, &captures);
-}
-
-XRAY_API void xrt_native_accept_drop(XrtAcceptWait *wait) {
-    if (!wait || !wait->request) return;
+/* Null when the deadline of the listener passed or it was closed. */
+XRAY_API XrtManagedHeader *xrt_net_accept(XrtNativeWait *wait, XrtBoundClass made, const XrtManagedHeader *listener,
+    uint32_t source) {
     XrtAcceptRequest *request = wait->request;
-    xrt_sched_lock(request->scheduler);
-    (void)accept_revoke(request);
-    xrt_sched_unlock(request->scheduler);
-    *wait = (XrtAcceptWait){0};
-    accept_request_drop(request);
+    if (request && xrt_native_wait_cancelled(wait, request->wake, source)) return NULL;
+    XrtManagedHeader *connection = NULL;
+    XrOsAcceptResult result;
+    XrtManagedStatus status;
+    if (request) status = xrt_native_accept_finish(wait, &result, &connection);
+    else {
+        const XrtNativeAcceptCall call = {.listener=(XrtManagedHeader *)listener,.connection=made,
+            .deadline_ms=xrt_listener_deadline(listener)};
+        status = xrt_native_accept_begin(&call, wait, &result, &connection);
+    }
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
+    return connection;
 }

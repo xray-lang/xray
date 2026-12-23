@@ -16,6 +16,7 @@ typedef struct XrtResolveRequest {
     XrtResolveState state;
     XrOsResolveStatus status;
     XrOsResolveRows rows;
+    XrtTaskResult wake;
 } XrtResolveRequest;
 
 static char *resolve_hostname(XrtResolveRequest *request) {
@@ -184,7 +185,22 @@ static XrtManagedStatus resolve_publish(const XrOsResolveRows *rows, XrtManagedH
     return status;
 }
 
-static XrtManagedStatus resolve_submit(XrtScheduler *s, const XrtStringBacking *host, XrtResolveWait *wait) {
+static XrtTaskHandle resolve_wait_resume(void *context, XrtTaskResult wake) {
+    ((XrtResolveRequest *)context)->wake = wake;
+    return NULL;
+}
+
+static void resolve_wait_drop(void *context) {
+    XrtResolveRequest *request = context;
+    XrtScheduler *s = request->scheduler;
+    xrt_sched_lock(s);
+    if (request->state == RESOLVE_PENDING) (void)resolve_revoke(request);
+    xrt_sched_unlock(s);
+    resolve_request_drop(request);
+}
+
+static XrtManagedStatus resolve_submit(XrtScheduler *s, const XrtStringBacking *host, XrtNativeWait *wait) {
+    static const XrtNativeWaitOps operations = {resolve_wait_resume, resolve_wait_drop};
     XrtResolveService *service = NULL;
     XrtManagedStatus status = resolve_service_get(s, &service);
     if (status != XRT_MANAGED_OK) return status;
@@ -207,7 +223,7 @@ static XrtManagedStatus resolve_submit(XrtScheduler *s, const XrtStringBacking *
         return status;
     }
     /* The park and pending-progress mark precede publication. */
-    *wait = (XrtResolveWait){.request=request,.ready=XRT_TASK_PARKED};
+    *wait = (XrtNativeWait){.request=request,.ready=XRT_TASK_PARKED,.operations=&operations};
     ++s->core->external_waits;
     atomic_store_explicit(&request->references, 2u, memory_order_relaxed);
     xr_mutex_lock(&service->lock);
@@ -219,8 +235,8 @@ static XrtManagedStatus resolve_submit(XrtScheduler *s, const XrtStringBacking *
     return XRT_MANAGED_OK;
 }
 
-XRAY_API XrtManagedStatus xrt_native_resolve_begin(const XrtStringBacking *host,
-    XrtResolveWait *wait, XrtManagedHeader **empty) {
+XR_FUNC XrtManagedStatus xrt_resolve_begin(XrtNativeWait *wait, const XrtStringBacking *host,
+    XrtManagedHeader **empty) {
     XrtScheduler *s = xrt_execution_tasks();
     XrtValueRoot *owner = xrt_value_root_active();
     XRT_PROVEN(s && owner && !owner->implicit && wait && !wait->request && !wait->ready &&
@@ -240,33 +256,32 @@ XRAY_API XrtManagedStatus xrt_native_resolve_begin(const XrtStringBacking *host,
     return status;
 }
 
-XRAY_API XrtManagedStatus xrt_native_resolve_finish(XrtResolveWait *wait, XrtManagedHeader **empty) {
-    XRT_PROVEN(wait && wait->request && wait->ready == XRT_TASK_PARKED &&
-        wait->request->scheduler == xrt_execution_tasks(), "a resolve finishes a parked wait of its own execution");
+XR_FUNC XrtManagedStatus xrt_resolve_finish(XrtNativeWait *wait, XrtManagedHeader **empty) {
     XrtResolveRequest *request = wait->request;
+    XRT_PROVEN(request && request->scheduler == xrt_execution_tasks(),
+        "a resolve finishes a wait of its own execution");
     XrtScheduler *s = request->scheduler;
     xrt_sched_lock(s);
-    XrtResolveState state = request->state;
-    XrOsResolveRows rows = {0};
-    XrOsResolveStatus resolved = XR_OS_RESOLVE_DONE;
-    if (state == RESOLVE_DONE) {
-        rows = request->rows;
-        resolved = request->status;
-    }
+    const bool done = request->state == RESOLVE_DONE;
     xrt_sched_unlock(s);
-    xrt_native_resolve_drop(wait);
-    XRT_PROVEN(state == RESOLVE_DONE, "a resolve finishes only after its provider completed it");
+    XRT_PROVEN(done, "a resolve finishes only after its provider completed it");
+    (void)done;
+    /* The provider wrote its answer before the state, and never again. */
+    const XrOsResolveRows rows = request->rows;
+    const XrOsResolveStatus resolved = request->status;
+    xrt_native_wait_drop(wait);
     if (resolved == XR_OS_RESOLVE_MEMORY) return XRT_MANAGED_OOM;
     return resolve_publish(&rows, empty);
 }
 
-XRAY_API void xrt_native_resolve_drop(XrtResolveWait *wait) {
-    if (!wait || !wait->request) return;
+/* The addresses of a host in the order of the provider, none when it knows
+ * no address. */
+XRAY_API XrtManagedHeader *xrt_net_resolve(XrtNativeWait *wait, const XrtStringBacking *host, uint32_t source) {
     XrtResolveRequest *request = wait->request;
-    XrtScheduler *s = request->scheduler;
-    *wait = (XrtResolveWait){0};
-    xrt_sched_lock(s);
-    if (request->state == RESOLVE_PENDING) (void)resolve_revoke(request);
-    xrt_sched_unlock(s);
-    resolve_request_drop(request);
+    if (request && xrt_native_wait_cancelled(wait, request->wake, source)) return NULL;
+    XrtManagedHeader *addresses = NULL;
+    const XrtManagedStatus status = request ? xrt_resolve_finish(wait, &addresses) :
+        xrt_resolve_begin(wait, host, &addresses);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
+    return addresses;
 }

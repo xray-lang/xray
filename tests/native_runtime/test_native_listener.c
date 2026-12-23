@@ -12,7 +12,6 @@
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_net_listener.h"
-#include "runtime/native/xnative_net_read.h"
 #include "runtime/native/xnative_task_record.h"
 #include "runtime/native/xnative_values.h"
 #include "shared/xnative_declaration.h"
@@ -251,13 +250,12 @@ static void expect_listener_code(const XrtManagedHeader *listener, XrNetErrorKin
     CHECK(code == expected);
 }
 
-static void accept_exchange(XrtListenerAccept *request, xr_socket_t peer,
-    XrtBoundClass connection, XrtBillingOwner *billing) {
+static void accept_exchange(XrtListenerAccept *request, xr_socket_t peer, XrtBillingOwner *billing) {
     XrtManagedHeader *accepted = NULL;
     expect_accept(request, XR_ACCEPT_OK, &accepted);
     CHECK(xrt_billing_finalizer_count(billing) == 2);
     xr_socket_t descriptor = XR_INVALID_SOCKET;
-    CHECK(xrt_connect_socket_borrow(accepted, connection.plan, &descriptor));
+    CHECK(xrt_connect_socket_borrow(accepted, &descriptor));
     accept_check_options(descriptor);
     uint8_t marker = 0xd3;
     CHECK(xr_socket_send(peer, &marker, 1) == 1);
@@ -275,14 +273,14 @@ static void accept_exchange(XrtListenerAccept *request, xr_socket_t peer,
     xr_os_connect_close(&peer);
 }
 
-static void accept_waits(XrtManagedHeader *listener, XrtBoundClass binding, XrtBoundClass connection) {
+static void accept_waits(XrtManagedHeader *listener, XrtBoundClass connection) {
     XrtListenerAccept first = {0}, second = {0};
     XrtManagedHeader *absent = NULL;
     expect_listener_result(listener, XR_ACCEPT_UNUSED, 0);
-    CHECK(xrt_listener_accept_start(listener, binding.plan, connection, 1, &first) == XRT_MANAGED_OK);
+    CHECK(xrt_listener_accept_start(listener, connection, 1, &first) == XRT_MANAGED_OK);
     expect_listener_result(listener, XR_ACCEPT_TIMEOUT, 0);
     expect_accept(&first, XR_ACCEPT_TIMEOUT, &absent);
-    CHECK(xrt_listener_accept_start(listener, binding.plan, connection, 0, &first) == XRT_MANAGED_OK &&
+    CHECK(xrt_listener_accept_start(listener, connection, 0, &first) == XRT_MANAGED_OK &&
         first.result.status == XR_ACCEPT_PENDING);
     expect_listener_result(listener, XR_ACCEPT_TIMEOUT, 0);
     /* Set the short test deadline only after admission, before any worker
@@ -292,9 +290,9 @@ static void accept_waits(XrtManagedHeader *listener, XrtBoundClass binding, XrtB
     expect_accept(&first, XR_ACCEPT_TIMEOUT, &absent);
 
     const uint64_t deadline = xr_time_monotonic_ms() + 2000;
-    CHECK(xrt_listener_accept_start(listener, binding.plan, connection, deadline, &first) == XRT_MANAGED_OK &&
+    CHECK(xrt_listener_accept_start(listener, connection, deadline, &first) == XRT_MANAGED_OK &&
         first.result.status == XR_ACCEPT_PENDING);
-    CHECK(xrt_listener_accept_start(listener, binding.plan, connection, deadline, &second) == XRT_MANAGED_OK &&
+    CHECK(xrt_listener_accept_start(listener, connection, deadline, &second) == XRT_MANAGED_OK &&
         second.result.status == XR_ACCEPT_PENDING);
     /* Either accept may release its listener pin on the provider thread. */
     CHECK(xr_signed_rc_read(&listener->references) <= -3);
@@ -310,19 +308,19 @@ static void accept_waits(XrtManagedHeader *listener, XrtBoundClass binding, XrtB
     xrt_listener_accept_drop(&second);
 }
 
-static void accept_close_waits(XrtManagedHeader *listener, XrtBoundClass binding, XrtBoundClass connection,
+static void accept_close_waits(XrtManagedHeader *listener, XrtBoundClass connection,
     XrtBillingOwner *billing, uint16_t port) {
     XrtListenerAccept first = {0}, second = {0}, after = {0};
     XrtManagedHeader *absent = NULL;
-    CHECK(xrt_listener_accept_start(listener, binding.plan, connection, 0, &first) == XRT_MANAGED_OK &&
+    CHECK(xrt_listener_accept_start(listener, connection, 0, &first) == XRT_MANAGED_OK &&
         first.result.status == XR_ACCEPT_PENDING);
-    CHECK(xrt_listener_accept_start(listener, binding.plan, connection, 0, &second) == XRT_MANAGED_OK &&
+    CHECK(xrt_listener_accept_start(listener, connection, 0, &second) == XRT_MANAGED_OK &&
         second.result.status == XR_ACCEPT_PENDING);
     xrt_net_listener_close(listener, 1);
     xrt_net_listener_close(listener, 1);
     expect_listener_result(listener, XR_ACCEPT_UNUSED, 0);
     CHECK(xrt_billing_finalizer_count(billing) == 1);
-    CHECK(xrt_listener_accept_start(listener, binding.plan, connection, 0, &after) == XRT_MANAGED_OK);
+    CHECK(xrt_listener_accept_start(listener, connection, 0, &after) == XRT_MANAGED_OK);
     expect_accept(&after, XR_ACCEPT_CLOSED, &absent);
     expect_listener_result(listener, XR_ACCEPT_CLOSED, 0);
     xrt_listener_accept_await(&first);
@@ -338,10 +336,10 @@ static void accept_close_waits(XrtManagedHeader *listener, XrtBoundClass binding
     xr_os_connect_close(&descriptor);
 }
 
-static void accept_cancel_completed(XrtManagedHeader *listener, XrtBoundClass binding, XrtBoundClass connection,
+static void accept_cancel_completed(XrtManagedHeader *listener, XrtBoundClass connection,
     XrtBillingOwner *billing, bool ipv6, uint16_t port) {
     XrtListenerAccept request = {0};
-    CHECK(xrt_listener_accept_start(listener, binding.plan, connection, xr_time_monotonic_ms() + 3000,
+    CHECK(xrt_listener_accept_start(listener, connection, xr_time_monotonic_ms() + 3000,
         &request) == XRT_MANAGED_OK && request.result.status == XR_ACCEPT_PENDING);
     AcceptCompletionGate gate = {0};
     xr_mutex_init(&gate.lock);
@@ -370,13 +368,13 @@ static void accept_cancel_completed(XrtManagedHeader *listener, XrtBoundClass bi
     xr_os_connect_close(&peer);
 }
 
-static void accept_pair(XrtManagedHeader *listener, XrtBoundClass binding, XrtBoundClass connection,
+static void accept_pair(XrtManagedHeader *listener, XrtBoundClass connection,
     XrtBillingOwner *billing, bool ipv6, uint16_t port) {
     XrtListenerAccept requests[2] = {0};
     xr_thread_t workers[2];
     xr_socket_t peers[2];
     for (size_t i = 0; i < 2; ++i) {
-        CHECK(xrt_listener_accept_start(listener, binding.plan, connection, 0, &requests[i]) == XRT_MANAGED_OK &&
+        CHECK(xrt_listener_accept_start(listener, connection, 0, &requests[i]) == XRT_MANAGED_OK &&
             requests[i].result.status == XR_ACCEPT_PENDING);
     }
     for (size_t i = 0; i < 2; ++i) {
@@ -394,7 +392,7 @@ static void accept_pair(XrtManagedHeader *listener, XrtBoundClass binding, XrtBo
         XrtManagedHeader *accepted = NULL;
         expect_accept(&requests[i], XR_ACCEPT_OK, &accepted);
         xr_socket_t descriptor = XR_INVALID_SOCKET;
-        CHECK(xrt_connect_socket_borrow(accepted, connection.plan, &descriptor));
+        CHECK(xrt_connect_socket_borrow(accepted, &descriptor));
         uint8_t marker = 255;
         CHECK(receive_marker(descriptor, &marker) == 1 && marker < 2);
         const unsigned bit = 1u << marker;
@@ -433,7 +431,7 @@ static void accept_run(void *context) {
         CHECK(port > 0 && port <= UINT16_MAX);
         XrtListenerAccept request = {0};
         xrt_billing_owner_fail_after(billing, 0);
-        CHECK(xrt_listener_accept_start(listener, binding.plan, connection, 0, &request) == XRT_MANAGED_OOM);
+        CHECK(xrt_listener_accept_start(listener, connection, 0, &request) == XRT_MANAGED_OOM);
         xrt_billing_owner_fail_after(billing, SIZE_MAX);
         CHECK(request.result.status == XR_ACCEPT_UNUSED && !request.listener);
         /* An allocation failure never submitted a provider pin. Preparing
@@ -443,18 +441,18 @@ static void accept_run(void *context) {
         CHECK(xrt_managed_publication_add(&publication, listener) == XRT_MANAGED_OK);
         xrt_managed_publication_discard(&publication);
         CHECK(xr_signed_rc_read(&listener->references) == 1);
-        accept_waits(listener, binding, connection);
-        accept_cancel_completed(listener, binding, connection, billing, ipv6, (uint16_t)port);
-        accept_pair(listener, binding, connection, billing, ipv6, (uint16_t)port);
+        accept_waits(listener, connection);
+        accept_cancel_completed(listener, connection, billing, ipv6, (uint16_t)port);
+        accept_pair(listener, connection, billing, ipv6, (uint16_t)port);
         expect_listener_result(listener, XR_ACCEPT_OK, 0);
 
-        CHECK(xrt_listener_accept_start(listener, binding.plan, connection, xr_time_monotonic_ms() + 2000,
+        CHECK(xrt_listener_accept_start(listener, connection, xr_time_monotonic_ms() + 2000,
             &request) == XRT_MANAGED_OK && request.result.status == XR_ACCEPT_PENDING);
         xr_thread_t worker;
         CHECK(xr_thread_create(&worker, drive_accept, &request));
         xr_socket_t peer = loopback_peer(ipv6, (uint16_t)port);
         CHECK(xr_thread_join(worker, NULL) == 0);
-        accept_exchange(&request, peer, connection, billing);
+        accept_exchange(&request, peer, billing);
         xrt_net_listener_close(listener, 1);
         expect_listener_result(listener, XR_ACCEPT_OK, 0);
         CHECK(xrt_billing_finalizer_count(billing) == 0);
@@ -469,7 +467,7 @@ static void accept_run(void *context) {
     CHECK(xrt_managed_slot_borrow(frame, 0, &listener) == XRT_MANAGED_OK && listener);
     port = xrt_net_listener_port(listener, 1);
     CHECK(port > 0 && port <= UINT16_MAX);
-    accept_close_waits(listener, binding, connection, billing, (uint16_t)port);
+    accept_close_waits(listener, connection, billing, (uint16_t)port);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
     xrt_value_image_drop(&plans);
 }
@@ -486,7 +484,7 @@ typedef struct AcceptTaskProbe {
     XrtManagedRoot *root;
     XrtManagedFrame *frame, *owned;
     const XrtManagedHeader *sentinel;
-    XrtAcceptWait wait;
+    XrtNativeWait wait;
 } AcceptTaskProbe;
 
 struct AcceptTaskBatch {
@@ -503,7 +501,7 @@ struct AcceptTaskBatch {
 
 static void accept_task_drop(void *context) {
     AcceptTaskProbe *probe = context;
-    xrt_native_accept_drop(&probe->wait);
+    xrt_native_wait_drop(&probe->wait);
     if (probe->owned) CHECK(xrt_managed_frame_discard(&probe->owned) == XRT_MANAGED_OK);
     else CHECK(xrt_managed_frame_leave(probe->root, probe->frame) == XRT_MANAGED_OK);
     probe->frame = NULL;
@@ -545,9 +543,8 @@ static XrtTaskStep accept_task_resume(void *context, XrtTaskResult ready) {
     accept_task_store(probe->frame, made);
     if (probe->mode == ACCEPT_TASK_PEER) {
         CHECK(accepted.status == XR_ACCEPT_OK && result->present && result->owner);
-        const XrtValuePlan *plan = probe->batch->connection.plan;
         xr_socket_t socket = XR_INVALID_SOCKET;
-        CHECK(xrt_connect_socket_borrow(result->owner, plan, &socket));
+        CHECK(xrt_connect_socket_borrow(result->owner, &socket));
         uint8_t marker = 0;
         CHECK(receive_marker(socket, &marker) == 1 && marker == 0x41);
         marker = 0x72;
@@ -572,8 +569,7 @@ static XrtTaskStep accept_task_begin(void *context, uint32_t role, const int64_t
     CHECK(!count);
     probe->root = xrt_native_managed_root(1);
     CHECK(xrt_managed_frame_enter_layout(probe->root, &listener_layout, &probe->frame) == XRT_MANAGED_OK);
-    const XrtNativeAcceptCall call = {.listener=batch->listener,.listener_plan=batch->binding.plan,
-        .connection=batch->connection,
+    const XrtNativeAcceptCall call = {.listener=batch->listener,.connection=batch->connection,
         .deadline_ms=probe->mode == ACCEPT_TASK_TIMEOUT ? xr_time_monotonic_ms() + 250 : 0};
     if (probe->mode == ACCEPT_TASK_CANCEL) {
         XrtManagedHeader *sentinel = NULL;
@@ -592,7 +588,7 @@ static XrtTaskStep accept_task_begin(void *context, uint32_t role, const int64_t
         CHECK(xrt_billing_owner_new(NULL, SIZE_MAX, &unrelated) == XRT_MANAGED_OK);
         CHECK(xrt_class_backing_bind(unrelated, foreign.connection.plan, &foreign.connection.ops) == XRT_MANAGED_OK);
         XrtListenerAccept rejected = {0};
-        CHECK(xrt_listener_accept_start(foreign.listener, foreign.listener_plan, foreign.connection,
+        CHECK(xrt_listener_accept_start(foreign.listener, foreign.connection,
             0, &rejected) == XRT_MANAGED_ARGUMENT && !rejected.listener);
         XrtManagedHeader *refused = NULL;
         CHECK(xrt_native_accept_begin(&foreign, &probe->wait, &sentinel, &refused) == XRT_MANAGED_ARGUMENT &&
@@ -616,8 +612,7 @@ static XrtTaskStep accept_task_begin(void *context, uint32_t role, const int64_t
         return (XrtTaskStep){0};
     }
     CHECK(probe->wait.ready == XRT_TASK_PARKED && result.status == XR_ACCEPT_PENDING);
-    CHECK(xrt_native_net_accept_park(&probe->wait, probe->root, probe->frame, &probe->owned,
-        NULL, 0, NULL, 0) == XRT_MANAGED_OK);
+    CHECK(xrt_managed_frame_park(probe->root, probe->frame, &probe->owned) == XRT_MANAGED_OK);
     xr_mutex_lock(&batch->lock);
     ++batch->submitted;
     xr_cond_broadcast(&batch->changed);
@@ -743,7 +738,7 @@ static void accept_published_alias(void *context) {
 
 typedef struct NetDomainProbe {
     XrtManagedHeader *listener, *connection;
-    const XrtValuePlan *listener_plan, *connection_plan;
+    const XrtValuePlan *connection_plan;
     XrtScheduler *origin_scheduler;
     XrtValueRoot *origin_values;
     bool shared_billing;
@@ -766,27 +761,21 @@ static void reject_foreign_net_input(void *context) {
     CHECK(xrt_managed_frame_enter_layout(root, &listener_layout, &frame) == XRT_MANAGED_OK);
     XrtBoundClass local_result = {.plan=foreign->connection_plan};
     CHECK(xrt_class_backing_bind(billing, local_result.plan, &local_result.ops) == XRT_MANAGED_OK);
-    const XrtNativeAcceptCall accept = {.listener=foreign->listener,.listener_plan=foreign->listener_plan,
-        .connection=local_result,.deadline_ms=xr_time_monotonic_ms()+1000};
-    XrtAcceptWait accepting = {0};
+    const XrtNativeAcceptCall accept = {.listener=foreign->listener,.connection=local_result,
+        .deadline_ms=xr_time_monotonic_ms()+1000};
+    XrtNativeWait accepting = {0};
     XrOsAcceptResult unchanged = {XR_ACCEPT_IO, 411};
     XrtManagedHeader *refused = NULL;
     CHECK(xrt_native_accept_begin(&accept, &accepting, &unchanged, &refused) == XRT_MANAGED_ARGUMENT);
     CHECK(!accepting.request && !accepting.ready && !refused && unchanged.status == XR_ACCEPT_IO && unchanged.error == 411);
-    XrtNativeTcpReadWait reading = {0};
-    const XrtNativeTcpReadCall read = {.connection=foreign->connection,.maximum=1,.deadline_ms=xr_time_monotonic_ms()+1000};
-    CHECK(xrt_net_tcp_read_begin(&reading, &read, foreign->connection_plan, 1) == XRT_MANAGED_ARGUMENT);
-    CHECK(!reading.request && !reading.ready && !reading.rejected_limit);
+    /* Every read and write of a connection asks this first. */
+    CHECK(!xrt_connect_io_billing(foreign->connection, billing));
     const XrtBackingTypes *types = NULL;
     CHECK(xrt_native_values_backings(xrt_value_root_current(1), &types) == XRT_MANAGED_OK);
     const uint8_t octet = 41;
     CHECK(SLOT_INTO(frame, 0, xrt_array_backing_u8_create(types, &octet, 1, 1, &slot_out)) == XRT_MANAGED_OK);
     XrtManagedHeader *bytes = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &bytes) == XRT_MANAGED_OK && bytes);
-    XrtNetWriteInput capture = {0};
-    CHECK(xrt_net_write_capture(&capture, foreign->connection, bytes,
-        foreign->connection_plan, 1) == XRT_MANAGED_ARGUMENT);
-    CHECK(!capture.bytes && !capture.poller && xr_signed_rc_read(&bytes->references) == 1);
     if (!foreign->shared_billing) {
         CHECK(!foreign->other_bytes && xrt_managed_retain(bytes));
         foreign->other_bytes = bytes;
@@ -813,8 +802,7 @@ static void published_resources_stay_in_execution(void *context) {
     CHECK(xrt_managed_frame_enter_layout(root, &listener_layout, &frame) == XRT_MANAGED_OK);
     CHECK(SLOT_INTO(frame, 0, xrt_listener_open(listener, (XrtListenerOptions){.backlog=4,.force_ipv4=true},
         &slot_out)) == XRT_MANAGED_OK);
-    NetDomainProbe resources = {.listener_plan=listener.plan,.connection_plan=connection.plan,
-        .origin_scheduler=xrt_execution_tasks(),.origin_values=xrt_value_root_current(1)};
+    NetDomainProbe resources = {.connection_plan=connection.plan,.origin_scheduler=xrt_execution_tasks(),.origin_values=xrt_value_root_current(1)};
     CHECK(xrt_managed_slot_borrow(frame, 0, &resources.listener) == XRT_MANAGED_OK);
     int64_t port = xrt_net_listener_port(resources.listener, 1);
     xr_socket_t client = loopback_peer(false, (uint16_t)port);
@@ -827,14 +815,7 @@ static void published_resources_stay_in_execution(void *context) {
     CHECK(xrt_run_embedded_owned(locations, &failure, reject_foreign_net_input, &resources,
         &other) == XRT_EXECUTION_COMPLETED && xrt_value_root_empty(&other));
     CHECK(resources.other_bytes && resources.other_bytes->ops->billing != billing);
-    if (origin) {
-        /* Return a valid byte owner to the local socket's execution. Its
-         * independent budget cannot authorize a write, even at positive RC. */
-        XrtNetWriteInput capture = {0};
-        CHECK(xrt_net_write_capture(&capture, resources.connection, resources.other_bytes,
-            resources.connection_plan, 1) == XRT_MANAGED_ARGUMENT);
-        CHECK(!capture.bytes && !capture.poller && xr_signed_rc_read(&resources.other_bytes->references) == 1);
-    }
+    CHECK(xrt_connect_io_billing(resources.connection, billing));
     xrt_managed_drop(resources.other_bytes);
     resources.other_bytes = NULL;
     resources.shared_billing = true;
@@ -845,7 +826,7 @@ static void published_resources_stay_in_execution(void *context) {
     CHECK(xrt_billing_finalizer_count(billing) == 2);
 
     XrtListenerAccept request = {0};
-    CHECK(xrt_listener_accept_start(resources.listener, listener.plan, connection, xr_time_monotonic_ms()+2000,
+    CHECK(xrt_listener_accept_start(resources.listener, connection, xr_time_monotonic_ms()+2000,
         &request) == XRT_MANAGED_OK);
     if (request.result.status == XR_ACCEPT_PENDING) {
         xr_thread_t waiter;
@@ -855,10 +836,10 @@ static void published_resources_stay_in_execution(void *context) {
     XrtManagedHeader *server = NULL;
     expect_accept(&request, XR_ACCEPT_OK, &server);
     xr_socket_t descriptor = XR_INVALID_SOCKET;
-    CHECK(xrt_connect_socket_borrow(server, connection.plan, &descriptor));
+    CHECK(xrt_connect_socket_borrow(server, &descriptor));
     const uint8_t marker = 73;
     CHECK(xr_socket_send(descriptor, &marker, 1) == 1);
-    CHECK(xrt_connect_socket_borrow(resources.connection, connection.plan, &descriptor));
+    CHECK(xrt_connect_socket_borrow(resources.connection, &descriptor));
     uint8_t received = 0;
     CHECK(receive_marker(descriptor, &received) == 1 && received == marker);
     xrt_net_conn_close(server, 1);

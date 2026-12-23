@@ -128,23 +128,15 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_STRING_RUNES,
     /* source is the Class, other the distance, and first/count names the count operand. */
     XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES,
-    XR_RBC_VALUE_NET_RESOLVE,
     /* Calls the registry entry that index numbers with count arguments from first. */
     XR_RBC_VALUE_CALL_NATIVE,
     XR_RBC_VALUE_CLASS_ARRAY_SET,
-    XR_RBC_VALUE_NET_CONNECT, XR_RBC_VALUE_NET_ACCEPT,
     XR_RBC_VALUE_BUFFER_ALLOC, XR_RBC_VALUE_BUFFER_LENGTH,
     XR_RBC_VALUE_BUFFER_BORROW_PTR, XR_RBC_VALUE_BUFFER_RESIZE,
     XR_RBC_VALUE_BUFFER_PTR_READONLY, XR_RBC_VALUE_BUFFER_PTR_OFFSET,
     XR_RBC_VALUE_BUFFER_PTR_LOAD, XR_RBC_VALUE_BUFFER_PTR_STORE,
     XR_RBC_VALUE_BUFFER_PTR_COPY, XR_RBC_VALUE_BUFFER_PTR_MOVE,
     XR_RBC_VALUE_MEM_FENCE,
-    /* Net TLS borrows source storage and other hostname, reads the deadline
-     * from window and borrows the one ALPN byte array in the argument span. */
-    XR_RBC_VALUE_NET_TLS_HANDSHAKE,
-    /* An owned Net read takes source storage, other is the length bound and
-     * window is the absolute deadline. The result owns a nullable byte Array. */
-    XR_RBC_VALUE_NET_TLS_READ_OWNED, XR_RBC_VALUE_NET_TCP_READ_OWNED,
     /* first/count carries start, count, requested workers and a NoSuspend Fn. */
     XR_RBC_VALUE_PARALLEL_RANGE, XR_RBC_VALUE_PARALLEL_MAP,
     /* Reduce adds its initial i64 before the body and binary merge callable. */
@@ -164,12 +156,8 @@ typedef enum XrRbcValueOperation {
     /* The activation leaves with its failure still pending; the landing
      * released its owners. */
     XR_RBC_VALUE_FAIL_RETURN,
-    XR_RBC_VALUE_NET_STREAM_READ_OWNED, XR_RBC_VALUE_NET_WRITE,
-    XR_RBC_VALUE_NET_READ_INTO,
-    XR_RBC_VALUE_NET_TLS_PROTOCOL,
     XR_RBC_VALUE_TASK_BYTES_RESULT,
-    XR_RBC_VALUE_NET_UDP_SEND,
-    XR_RBC_VALUE_CLASS_REFERENCE_CLEAR, XR_RBC_VALUE_NET_TLS_SERVER_CONTEXT,
+    XR_RBC_VALUE_CLASS_REFERENCE_CLEAR,
     XR_RBC_VALUE_CLASS_I64_REF_CALL,
     XR_RBC_VALUE_PROTECTED_SLOT_NEW, XR_RBC_VALUE_PROTECTED_SLOT_READ,
     XR_RBC_VALUE_PROTECTED_I64_CALL,

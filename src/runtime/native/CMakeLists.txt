@@ -40,6 +40,9 @@ add_library(xray_native_runtime_objects OBJECT xnative_output.c xnative_location
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/random_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/signal_${native_filesystem_platform}.c"
     "${native_output_platform}" "${native_clock_platform}")
+if(NOT XRAY_PRODUCT_NET_TLS)
+    target_sources(xray_native_runtime_objects PRIVATE xnative_net_plain.c)
+endif()
 add_dependencies(xray_native_runtime_objects gen-native-type-defs gen-target-query-registry)
 target_include_directories(xray_native_runtime_objects PUBLIC "${PROJECT_SOURCE_DIR}/include"
     PRIVATE "${PROJECT_SOURCE_DIR}/src")
@@ -86,7 +89,7 @@ else()
 endif()
 
 target_sources(xray_native_runtime_objects PRIVATE xnative_channel.c xnative_channel_task.c xnative_channel_pump.c
-    xnative_sleep.c xnative_net_ready.c xnative_net_read.c xnative_net_write.c)
+    xnative_sleep.c xnative_net_ready.c xnative_net_transfer.c)
 
 
 # Build the private transport only against a real provider. The installed
@@ -108,7 +111,7 @@ if(ENABLE_TLS)
         else()
             target_compile_options(xray_os_tls_client PRIVATE -Wall -Wextra -Werror -pedantic)
         endif()
-        add_library(xray_native_tls_client STATIC xnative_tls_client.c xnative_tls_task.c xnative_tls_native.c)
+        add_library(xray_native_tls_client STATIC xnative_tls_client.c xnative_tls_task.c xnative_net_tls.c)
         target_include_directories(xray_native_tls_client PRIVATE "${PROJECT_SOURCE_DIR}/src")
         target_link_libraries(xray_native_tls_client PUBLIC xray_os_tls_client xray_native_runtime)
         set_target_properties(xray_native_tls_client PROPERTIES

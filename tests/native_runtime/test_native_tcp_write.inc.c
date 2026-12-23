@@ -12,7 +12,6 @@ typedef struct TcpWriteProbe {
     uint16_t port;
     xr_socket_t listener, peer, descriptor;
     XrtManagedHeader *connection;
-    const XrtValuePlan *plan;
     XrtTcpWrite *operation;
     XrtTaskHandle task;
     XrtTcpWriteResult result;
@@ -111,7 +110,7 @@ static XrtTaskStep start_write_peer(void *context, uint32_t role, const int64_t 
 
 static void check_empty_tcp_write(TcpWriteProbe *probe, XrtNetPoller *poller, XrNetErrorKind code) {
     XrtTcpWriteResult result = {.written = SIZE_MAX};
-    CHECK(xrt_tcp_write_begin(&probe->operation, poller, probe->connection, probe->plan, 0, 0) == XRT_MANAGED_OK);
+    CHECK(xrt_tcp_write_begin(&probe->operation, poller, probe->connection, 0, 0) == XRT_MANAGED_OK);
     CHECK(!xrt_tcp_write_step(probe->operation, NULL, 0, (XrtTaskResult){0}, 1));
     CHECK(xrt_tcp_write_finish(&probe->operation, &result) == XRT_MANAGED_OK &&
         !result.written && result.code == code && !result.error);
@@ -124,22 +123,12 @@ static void write_tcp_loopback(void *context) {
     CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root, 2, &frame) == XRT_MANAGED_OK);
-    slot_keep(frame, 0, xrt_native_string_create("127.0.0.1", sizeof("127.0.0.1") - 1, 1));
-    XrtManagedHeader *address = NULL;
-    CHECK(xrt_managed_slot_borrow(frame, 0, &address) == XRT_MANAGED_OK);
-    const XrtNativeConnectCall call = {.image = &socket_image, .type = 2,
-        .address = (const XrtStringBacking *)address, .port = probe->port,
-        .deadline = (int64_t)xr_time_monotonic_ms() + 5000};
-    XrtConnectWait connect = {0};
-    XrtManagedHeader *immediate = NULL;
+    CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
+    XrtBoundClass binding = {0};
+    XrtValueImagePlans *plans = socket_binding(&binding);
+    probe->connection = open_connection(frame, 0, binding, probe->port);
     XrtTaskResult ready = {0};
-    CHECK(xrt_native_net_connect_begin(&connect, &call, &immediate, 1) == XRT_MANAGED_OK && !immediate);
-    CHECK(xrt_sched_await(scheduler, connect.ready, &ready) == XRT_MANAGED_OK);
-    CHECK(SLOT_INTO(frame, 1, xrt_native_net_connect_finish(&connect, &slot_out)) == XRT_MANAGED_OK);
-    CHECK(xrt_managed_slot_borrow(frame, 1, &probe->connection) == XRT_MANAGED_OK);
-    CHECK(xrt_native_net_conn_plan(&socket_image, 2, probe->connection, &probe->plan) == XRT_MANAGED_OK);
-    CHECK(xrt_connect_socket_borrow(probe->connection, probe->plan, &probe->descriptor));
+    CHECK(xrt_connect_socket_borrow(probe->connection, &probe->descriptor));
     probe->peer = accept(probe->listener, NULL, NULL);
     CHECK(probe->peer != XR_INVALID_SOCKET && xr_socket_set_nonblocking(probe->peer) == 0);
 
@@ -151,32 +140,32 @@ static void write_tcp_loopback(void *context) {
     XrtNetPoller *poller = NULL;
     CHECK(xrt_net_poller_for_execution(scheduler, scheduler->billing, &poller) == XRT_MANAGED_OK);
     xrt_billing_owner_fail_after(scheduler->billing, 0);
-    CHECK(xrt_tcp_write_begin(&probe->operation, poller, probe->connection, probe->plan, probe->length, 0) ==
+    CHECK(xrt_tcp_write_begin(&probe->operation, poller, probe->connection, probe->length, 0) ==
         XRT_MANAGED_OOM && !probe->operation);
     xrt_billing_owner_fail_after(scheduler->billing, SIZE_MAX);
     xr_socket_t live = XR_INVALID_SOCKET;
-    CHECK(xrt_connect_socket_borrow(probe->connection, probe->plan, &live) && live == probe->descriptor);
+    CHECK(xrt_connect_socket_borrow(probe->connection, &live) && live == probe->descriptor);
     check_empty_tcp_write(probe, poller, XR_NETERR_NONE);
     const bool shutdown_test = probe->mode == WRITE_SHUT || probe->mode == WRITE_SHUT_BOTH;
     const uint64_t now = xr_time_monotonic_ms(), due = shutdown_test ? 0 : now + (probe->mode == WRITE_EXPIRE ? 500 : 5000);
     CHECK(xrt_net_conn_set_deadline(probe->connection, (int64_t)due, 1, 1));
-    CHECK(xrt_tcp_write_begin(&probe->operation, poller, probe->connection, probe->plan, probe->length,
+    CHECK(xrt_tcp_write_begin(&probe->operation, poller, probe->connection, probe->length,
         shutdown_test ? 0 : now + 8000) == XRT_MANAGED_OK);
     XrtTcpWrite *other = NULL;
     XrtConnectUpgrade upgrade = {0};
     XrtTcpWriteResult refused = {.written = SIZE_MAX};
-    CHECK(xrt_tcp_write_begin(&other, poller, probe->connection, probe->plan, probe->length, 0) ==
+    CHECK(xrt_tcp_write_begin(&other, poller, probe->connection, probe->length, 0) ==
         XRT_MANAGED_OK && other);
     CHECK(xrt_tcp_write_finish(&other, &refused) == XRT_MANAGED_OK && !other &&
         !refused.written && refused.code == XR_NETERR_INVALID);
-    CHECK(xrt_connect_upgrade_begin(probe->connection, probe->plan, &upgrade) == XRT_MANAGED_CLOSED);
+    CHECK(xrt_connect_upgrade_begin(probe->connection, &upgrade) == XRT_MANAGED_CLOSED);
 
     TcpReadProbe reverse = {0};
     if (probe->mode == WRITE_CLOSE || probe->mode == WRITE_CANCEL || probe->mode == WRITE_EXPIRE ||
         probe->mode == WRITE_SHUT || probe->mode == WRITE_SHUT_BOTH) {
         probe->read_side = &reverse;
         atomic_init(&reverse.armed,false);
-        CHECK(xrt_tcp_read_begin(&reverse.operation,poller,probe->connection,probe->plan,shutdown_test ? 0 : now+8000) == XRT_MANAGED_OK);
+        CHECK(xrt_tcp_read_begin(&reverse.operation,poller,probe->connection,shutdown_test ? 0 : now+8000) == XRT_MANAGED_OK);
         CHECK(xrt_sched_spawn(scheduler,start_tcp_reader,&reverse,0,NULL,0,&reverse.consumer) == XRT_MANAGED_OK);
     }
     CHECK(xrt_sched_spawn(scheduler, start_tcp_write, probe, 0, NULL, 0, &probe->task) == XRT_MANAGED_OK);
@@ -224,7 +213,7 @@ static void write_tcp_loopback(void *context) {
         probe->read_side = NULL;
     }
     if (probe->mode == WRITE_EXPIRE || probe->mode == WRITE_CANCEL) {
-        CHECK(xrt_connect_socket_borrow(probe->connection, probe->plan, &live) && live == probe->descriptor);
+        CHECK(xrt_connect_socket_borrow(probe->connection, &live) && live == probe->descriptor);
         CHECK(shutdown(live, XR_SHUT_WR) == 0);
         check_write_prefix(probe);
     }
@@ -240,7 +229,7 @@ static void write_tcp_loopback(void *context) {
     }
     if (probe->mode == WRITE_DRAIN) {
         XrtTcpWriteResult settled = {0};
-        CHECK(xrt_tcp_write_begin(&probe->operation, poller, probe->connection, probe->plan, 1, 0) == XRT_MANAGED_OK);
+        CHECK(xrt_tcp_write_begin(&probe->operation, poller, probe->connection, 1, 0) == XRT_MANAGED_OK);
         CHECK(!xrt_tcp_write_step(probe->operation, probe->bytes, 1, (XrtTaskResult){0}, 1));
         xrt_net_conn_close(probe->connection, 1);
         CHECK(xrt_tcp_write_finish(&probe->operation, &settled) == XRT_MANAGED_OK &&
@@ -252,7 +241,7 @@ static void write_tcp_loopback(void *context) {
         /* Exercise a second send after the reset is consumed. POSIX can now
          * report EPIPE; the embedding process keeps its default signal policy. */
         XrtTcpWriteResult broken = {0};
-        CHECK(xrt_tcp_write_begin(&probe->operation, poller, probe->connection, probe->plan, 1, 0) == XRT_MANAGED_OK);
+        CHECK(xrt_tcp_write_begin(&probe->operation, poller, probe->connection, 1, 0) == XRT_MANAGED_OK);
         CHECK(!xrt_tcp_write_step(probe->operation, probe->bytes, 1, (XrtTaskResult){0}, 1));
         CHECK(xrt_tcp_write_finish(&probe->operation, &broken) == XRT_MANAGED_OK &&
             !broken.written && broken.code != XR_NETERR_NONE);
@@ -263,6 +252,7 @@ static void write_tcp_loopback(void *context) {
     CHECK(!socket_is_open(probe->descriptor) && !xrt_billing_finalizer_count(scheduler->billing));
     if (probe->peer != XR_INVALID_SOCKET) CHECK(xr_closesocket(probe->peer) == 0);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
+    xrt_value_image_drop(&plans);
 }
 
 static void test_tcp_write(const XrtLocationOwner *locations) {

@@ -382,20 +382,6 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return send || (fields[0].type == element && fields[0].array_element == array_element && variants[0].field_count == 1);
         }
         case XR_LIR_SLEEP: return v->type == XR_LIR_UNIT && !v->operand_count && v->bits <= 1;
-        case XR_LIR_NET_RESOLVE: return a == XR_LIR_STRING && v->type == XR_LIR_ARRAY &&
-            v->bits == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL;
-        case XR_LIR_NET_CONNECT:
-            return a == XR_LIR_STRING && b == XR_LIR_I64 &&
-                f->values[v->operands[2] - 1].type == XR_LIR_I64 &&
-                xr_lir_class_storage(m, v->type) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
-                v->bits == XR_NATIVE_CALLABLE_NET_CONNECT_FD;
-        case XR_LIR_NET_TLS_PROTOCOL: {
-            XrLirTypeView result;
-            return v->bits == XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL &&
-                xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
-                xr_lir_type_view(m, v->type, &result) == XR_LIR_OK &&
-                result.kind == XR_LIR_TYPE_NULLABLE && result.element == XR_LIR_STRING;
-        }
         case XR_LIR_BUFFER_ALLOC: {
             bool aligned = v->bits == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ALIGNED;
             return (aligned || v->bits == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE ||
@@ -434,73 +420,6 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 (input == XR_NATIVE_DECLARATION_BUFFER_PTR ||
                     (v->op == XR_LIR_BUFFER_PTR_COPY && input == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR)) &&
                 v->type == XR_LIR_UNIT && f->values[v->operands[2] - 1].type == XR_LIR_I64;
-        }
-        case XR_LIR_NET_TLS_SERVER_CONTEXT: {
-            const XrLirValueData *wire = &f->values[v->operands[4] - 1];
-            XrLirTypeView result;
-            return v->bits == XR_NATIVE_CALLABLE_NET_TLS_SERVER_CONTEXT && a == XR_LIR_STRING && b == XR_LIR_STRING &&
-                f->values[v->operands[2] - 1].type == XR_LIR_STRING && f->values[v->operands[3] - 1].type == XR_LIR_I1 &&
-                wire->type == XR_LIR_ARRAY && wire->array_element == XR_LIR_U8 &&
-                xr_lir_type_view(m, v->type, &result) == XR_LIR_OK && result.kind == XR_LIR_TYPE_NULLABLE &&
-                xr_lir_class_storage(m, result.element) == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE;
-        }
-        case XR_LIR_NET_ACCEPT: {
-            XrLirTypeView result;
-            return v->bits == XR_NATIVE_CALLABLE_NET_ACCEPT && v->source.path &&
-                v->source.line && v->source.column &&
-                xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE &&
-                xr_lir_type_view(m, v->type, &result) == XR_LIR_OK && result.kind == XR_LIR_TYPE_NULLABLE &&
-                xr_lir_class_storage(m, result.element) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE;
-        }
-        case XR_LIR_NET_TLS_HANDSHAKE: {
-            if (v->bits == XR_NATIVE_CALLABLE_NET_TLS_SERVER_HANDSHAKE_CONTEXT)
-                return v->operand_count == 3 && v->type == XR_LIR_I64 && v->source.path && v->source.line &&
-                    v->source.column && xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
-                    xr_lir_class_storage(m, b) == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE &&
-                    f->values[v->operands[2] - 1].type == XR_LIR_I64;
-            if (v->operand_count != 4) return false;
-            const XrLirValueData *wire = &f->values[v->operands[3] - 1];
-            return v->type == XR_LIR_I64 && v->bits == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE &&
-                v->source.path && v->source.line && v->source.column &&
-                xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
-                b == XR_LIR_STRING && f->values[v->operands[2] - 1].type == XR_LIR_I64 &&
-                wire->type == XR_LIR_ARRAY && wire->array_element == XR_LIR_U8;
-        }
-        case XR_LIR_NET_UDP_SEND:
-            return v->bits == XR_NATIVE_CALLABLE_NET_UDP_SEND && v->type == XR_LIR_I64 &&
-                v->source.path && v->source.line && v->source.column &&
-                xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
-                b == XR_LIR_ARRAY && f->values[v->operands[1] - 1].array_element == XR_LIR_U8 &&
-                f->values[v->operands[2] - 1].type == XR_LIR_STRING &&
-                f->values[v->operands[3] - 1].type == XR_LIR_I64 &&
-                f->values[v->operands[4] - 1].type == XR_LIR_I64;
-        case XR_LIR_NET_WRITE:
-            return (v->bits == XR_NATIVE_CALLABLE_NET_TCP_WRITE || v->bits == XR_NATIVE_CALLABLE_NET_STREAM_WRITE) &&
-                v->type == XR_LIR_I64 &&
-                v->source.path && v->source.line && v->source.column &&
-                xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
-                b == XR_LIR_ARRAY && f->values[v->operands[1] - 1].array_element == XR_LIR_U8;
-        case XR_LIR_NET_READ_INTO: {
-            /* The caller's own cell, or the place it was given for one. */
-            const XrLirValueData *cell = &f->values[v->operands[1] - 1];
-            const XrLirInstructionView *origin = xr_lir_internal_value_definition(f, v->operands[1]);
-            return v->type == XR_LIR_I64 && (v->bits == XR_NATIVE_CALLABLE_NET_READ_INTO || v->bits == XR_NATIVE_CALLABLE_NET_UDP_RECEIVE) &&
-                v->source.path && v->source.line && v->source.column &&
-                xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
-                cell->array_element == XR_LIR_U8 &&
-                (b == XR_LIR_ARRAY_REF ? cell->parameter && !cell->block :
-                    b == XR_LIR_ARRAY_CELL && origin && origin->op == XR_LIR_CELL_NEW) &&
-                f->values[v->operands[2] - 1].type == XR_LIR_I64;
-        }
-        case XR_LIR_NET_TCP_READ_OWNED: case XR_LIR_NET_TLS_READ_OWNED: case XR_LIR_NET_STREAM_READ_OWNED: {
-            const uint32_t callable = v->op == XR_LIR_NET_TCP_READ_OWNED ? XR_NATIVE_CALLABLE_NET_TCP_READ_OWNED :
-                v->op == XR_LIR_NET_TLS_READ_OWNED ? XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED :
-                XR_NATIVE_CALLABLE_NET_STREAM_READ_OWNED;
-            return v->bits == callable &&
-                v->source.path && v->source.line && v->source.column &&
-                xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
-                b == XR_LIR_I64 && f->values[v->operands[2] - 1].type == XR_LIR_I64 &&
-                xr_lir_nullable_array_element(m, v->type) == XR_LIR_U8;
         }
         case XR_LIR_CHANNEL_CLOSE: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_UNIT;
         case XR_LIR_CHANNEL_CAPACITY: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_I64;
@@ -1216,12 +1135,6 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_ERROR_SNAPSHOT &&
         v->op != XR_LIR_REPLACED_ERROR_ENTER && v->op != XR_LIR_SUM_NEW && v->op != XR_LIR_SUM_GET && v->op != XR_LIR_SUM_TAKE &&
         v->op != XR_LIR_CALL_NATIVE &&
-        v->op != XR_LIR_NET_RESOLVE && v->op != XR_LIR_NET_CONNECT &&
-        v->op != XR_LIR_NET_TLS_PROTOCOL && v->op != XR_LIR_NET_TLS_SERVER_CONTEXT &&
-        v->op != XR_LIR_NET_ACCEPT && v->op != XR_LIR_NET_TLS_HANDSHAKE &&
-        v->op != XR_LIR_NET_TLS_READ_OWNED && v->op != XR_LIR_NET_TCP_READ_OWNED && v->op != XR_LIR_NET_STREAM_READ_OWNED &&
-        v->op != XR_LIR_NET_READ_INTO &&
-        v->op != XR_LIR_NET_WRITE && v->op != XR_LIR_NET_UDP_SEND &&
         v->op != XR_LIR_BUFFER_ALLOC && v->op != XR_LIR_BUFFER_LENGTH && v->op != XR_LIR_BUFFER_BORROW_PTR &&
         v->op != XR_LIR_BUFFER_RESIZE &&
                v->op != XR_LIR_CLASS_REFERENCE_CLEAR && v->op != XR_LIR_CLASS_I64_REF_CALL &&

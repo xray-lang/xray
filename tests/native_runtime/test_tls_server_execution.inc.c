@@ -23,9 +23,9 @@ static XrtManagedHeader *managed_server_accept(XrtManagedRoot *root, XrtBoundCla
     FILE *notice = fopen("server-port", "wb");
     CHECK(notice && fprintf(notice, "%d\n", (int)port) > 0 && fclose(notice) == 0);
 
-    XrtNativeAcceptCall call = {.listener=listener_owner,.listener_plan=listener.plan,.connection=connection,
+    XrtNativeAcceptCall call = {.listener=listener_owner,.connection=connection,
         .deadline_ms=operation_deadline()};
-    XrtAcceptWait wait = {0};
+    XrtNativeWait wait = {0};
     XrOsAcceptResult result;
     XrtManagedHeader *accepted = NULL;
     CHECK(xrt_native_accept_begin(&call, &wait, &result, &accepted) == XRT_MANAGED_OK);
@@ -76,35 +76,30 @@ static void managed_server_execution(void *userdata) {
 
     const bool timeout = !strcmp(probe->mode, "server-timeout");
     const uint64_t deadline = timeout ? xr_time_monotonic_ms() + 350 : operation_deadline();
-    XrtTlsConnectInput input = {.connection=owner,.connection_plan=connection.plan,.context=policy,
-        .context_plan=certificate.plan,.peer={.deadline_ms=deadline}};
-    XrtNativeTlsWait invalid = {0};
-    XrtNativeTlsServerCall call = {.connection=owner,.context=policy,.deadline_ms=(int64_t)deadline};
-    CHECK(xrt_net_tls_handshake_server_begin(&invalid, &call, connection.plan, connection.plan, 1) == XRT_MANAGED_ARGUMENT);
-    CHECK(!invalid.request && !invalid.ready && xrt_billing_finalizer_count(billing) == 2);
-    xrt_billing_owner_fail_after(billing, 0);
-    CHECK(xrt_net_tls_handshake_server_begin(&invalid, &call, connection.plan, certificate.plan, 1) == XRT_MANAGED_OOM);
-    xrt_billing_owner_fail_after(billing, SIZE_MAX);
-    CHECK(!invalid.request && !invalid.ready && xrt_billing_finalizer_count(billing) == 2);
+    XrtTlsConnectInput input = {.connection=owner,.context=policy,.peer={.deadline_ms=deadline}};
     XrtTlsConnect pending = {0};
+    xrt_billing_owner_fail_after(billing, 0);
+    CHECK(xrt_tls_accept_begin(&input, &pending, &status) == XRT_MANAGED_OOM && !pending.stream);
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    CHECK(xrt_billing_finalizer_count(billing) == 2);
     xr_socket_t raw = XR_INVALID_SOCKET;
-    CHECK(xrt_connect_socket_borrow(owner, connection.plan, &raw) && raw != XR_INVALID_SOCKET);
+    CHECK(xrt_connect_socket_borrow(owner, &raw) && raw != XR_INVALID_SOCKET);
     CHECK(xrt_tls_accept_begin(&input, &pending, &status) == XRT_MANAGED_OK && status == XR_OS_TLS_PREPARED);
     CHECK(xrt_tls_connect_poll_socket(&pending) == raw);
-    CHECK(!xrt_connect_socket_borrow(owner, connection.plan, &raw));
+    CHECK(!xrt_connect_socket_borrow(owner, &raw));
     CHECK(xrt_managed_slot_drop(frame, 0) == XRT_MANAGED_OK && xrt_billing_finalizer_count(billing) == 1);
     XrtNetPoller *poller = NULL;
     CHECK(xrt_net_poller_new(scheduler, billing, &poller) == XRT_MANAGED_OK);
     const TlsHandshakeAction action = !strcmp(probe->mode, "server-close") ? CLOSE_HANDSHAKE :
         !strcmp(probe->mode, "server-alias-close") ? CLOSE_HANDSHAKE_ALIAS :
         !strcmp(probe->mode, "server-cancel") ? CANCEL_HANDSHAKE : KEEP_HANDSHAKE;
-    status = consume_tls_handshake(poller, &pending, connection.plan, action, "server-armed");
-    CHECK(!xrt_connect_socket_borrow(owner, connection.plan, &raw));
+    status = consume_tls_handshake(poller, &pending, action, "server-armed");
+    CHECK(!xrt_connect_socket_borrow(owner, &raw));
     const bool exchange = !strcmp(probe->mode, "server-exchange");
     XrtManagedHeader *encrypted = NULL;
     if (exchange) {
         CHECK(status == XR_OS_TLS_CONNECTED && xrt_billing_finalizer_count(billing) == 1);
-        CHECK(xrt_connect_secure_acquire(owner, connection.plan, &encrypted) == XRT_MANAGED_OK);
+        CHECK(xrt_connect_secure_acquire(owner, &encrypted) == XRT_MANAGED_OK);
         XrtTlsStream *stream = xrt_tls_stream_borrow(encrypted);
         CHECK(stream);
         exchange_managed_stream(stream);
@@ -112,7 +107,7 @@ static void managed_server_execution(void *userdata) {
     } else {
         if (timeout) CHECK(status == XR_OS_TLS_TIMEOUT && xr_time_monotonic_ms() >= deadline);
         else CHECK(status == (action == KEEP_HANDSHAKE ? XR_OS_TLS_VERIFY : XR_OS_TLS_CANCELLED));
-        CHECK(xrt_connect_secure_acquire(owner, connection.plan, &encrypted) == XRT_MANAGED_CLOSED && !encrypted);
+        CHECK(xrt_connect_secure_acquire(owner, &encrypted) == XRT_MANAGED_CLOSED && !encrypted);
     }
     CHECK(!xrt_billing_finalizer_count(billing));
     xrt_net_conn_close(owner, 1);

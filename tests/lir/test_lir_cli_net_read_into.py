@@ -25,7 +25,7 @@ export fn verifyRead(port: i64) {
     assert(readInto(conn, ref buffer) == -1)
     assert(conn._lastCode() == 1 && len(buffer) == 8 && buffer[0] == 9 as u8)
     assert(conn._setDeadline(0, 0))
-    assert(__writeBytes(conn, Array<u8>(1, 33 as u8)) == 1)
+    assert(conn._write(Array<u8>(1, 33 as u8)) == 1)
     var count = readInto(conn, ref buffer, 3)
     assert(count > 0 && count <= 3)
     while (count > 0) {
