@@ -1,0 +1,45 @@
+// A cleanup of a cancelled wait reads what a variable held in front of the
+// write that the task never reached.
+import time
+
+fn text(a: string, b: string) -> string { return [a, b].join("-") }
+
+fn work(c: bool) -> i64 {
+    var s = text("first", "value")
+    defer { print(s) }
+    if (c) { print("go") }
+    time.sleep(200)
+    s = text("second", "value")
+    time.sleep(200)
+    return len(s)
+}
+
+fn rounds(n: i64) -> i64 {
+    var total = 0
+    var s = text("r", "0")
+    defer { print(s) }
+    for (i in 0..n) {
+        time.sleep(30)
+        s = text("r", "x")
+        total += len(s)
+    }
+    return total
+}
+
+var a = go work(true)
+time.sleep(50)
+a.cancel()
+print(a.awaitResult().ordinal)
+var b = go work(false)
+time.sleep(300)
+b.cancel()
+print(b.awaitResult().ordinal)
+var c = go rounds(100)
+time.sleep(10)
+c.cancel()
+print(c.awaitResult().ordinal)
+var d = go rounds(100)
+time.sleep(100)
+d.cancel()
+print(d.awaitResult().ordinal)
+print(work(true))
