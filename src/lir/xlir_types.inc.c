@@ -702,7 +702,7 @@ XR_FUNC bool xr_lir_internal_types_valid(const XrLirModule *m) {
         bool class_payload_only = false;
         if (!lir_shape_layout(m, type.shape, type.fields, type.variants, n,
                 type.record.flags == LIR_SUM_RECURSIVE_ARRAY, &expected, &callback_arm) ||
-            callback_arm != type.callback_arm || lir_plain_shape(m, type.shape, type.fields, lir_row_fields(&type)) != type.plain ||
+            callback_arm != type.callback_arm ||
             !lir_class_parent_valid(m, type.shape, type.class_parent, n) ||
             expected.size != type.layout.size || expected.alignment != type.layout.alignment ||
             expected.scalar_count != type.layout.scalar_count || expected.managed != type.layout.managed ||
@@ -730,7 +730,9 @@ XR_FUNC bool xr_lir_internal_types_valid(const XrLirModule *m) {
             type.local_channel != lir_local_channel_shape(m, type.shape, type.cell_element, type.fields, type.variants) ||
             (type.local_channel && (type.shape.kind == XR_LIR_TYPE_CLASS || type.shape.kind == XR_LIR_TYPE_CELL)) ||
             m->type_index[lir_type_slot(m, type.shape, &type.callable, type.cell_element, type.fields,
-                &type.record, type.variants)] != n + 1) return false;
+                &type.record, type.variants)] != n + 1 ||
+            /* Reads the fields, so it follows the checks that they are there. */
+            lir_plain_shape(m, type.shape, type.fields, lir_row_fields(&type)) != type.plain) return false;
     }
     return lir_record_declarations_valid(m);
 }

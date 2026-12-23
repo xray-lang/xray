@@ -22,16 +22,17 @@ static bool lower_owner_drop(LowerFunction *f, uint32_t b, XrLirValue *held) {
 
 /* What an edge carries for a cell that this way gave up: an owner that holds
  * nothing. The block behind it releases what the other ways bring. */
-static bool lower_owner_empty(LowerFunction *f, XrLirBlock block, uint32_t cell, XrLirValue *output) {
-    Lower *c = f->owner;
-    XrLirType type = f->cell_types[cell];
+static bool lower_empty_value(Lower *c, XrLirBlock block, XrLirType type, XrLirType element, XrLirValue *output) {
     if (!xr_lir_block_owner_type(c->module, type)) {
         lower_error(c, XR_LIR_VERIFY_ERROR, "Cell edge has no SSA state");
         return false;
     }
     const XrLirInstruction empty = {.op=XR_LIR_OWNER_EMPTY, .type=type,
-        .bits=type == XR_LIR_ARRAY ? f->cell_elements[cell] : 0, .source=lower_source(c)};
+        .bits=type == XR_LIR_ARRAY ? element : 0, .source=lower_source(c)};
     return lower_build(c, xr_lir_emit_value(c->module, block, &empty, output));
+}
+static bool lower_owner_empty(LowerFunction *f, XrLirBlock block, uint32_t cell, XrLirValue *output) {
+    return lower_empty_value(f->owner, block, f->cell_types[cell], f->cell_elements[cell], output);
 }
 
 /* An operation that read BINDING for itself ends that snapshot, so the next
@@ -72,18 +73,71 @@ static bool lower_physical_release(LowerFunction *f, uint32_t b, uint32_t value,
     XrLirValue cell = {0}, held = {0};
     if (!lower_released_type(f->owner, element) || lower_module_cell(f->owner, f->owner->function, value) != UINT32_MAX)
         return true;
-    if (perhaps) {
-        /* The edge of a way that made no storage has none to pass on, so each
-         * way that did make it ends it there. */
-        bool before = false;
-        if (!lower_made_before(f, value, b, &before)) return false;
-        if (!before) return true;
-    }
     if (!lower_value(f, value, &cell)) return false;
     XrLirInstruction take = {.op=XR_LIR_CELL_TAKE, .type=lower_type(f->owner, element), .bits=perhaps,
         .operands=&cell, .operand_count=1, .source=lower_source(f->owner)};
     return lower_build(f->owner, xr_lir_emit_value(f->owner->module, f->blocks[b], &take, &held)) &&
         lower_owner_drop(f, b, &held);
+}
+
+/* The storage type of the binding that instruction OP makes, or invalid for
+ * a binding without storage of its own. */
+static XrLirType lower_storage_type(const LowerFunction *f, const XrXirInstruction *op) {
+    Lower *c = f->owner;
+    uint32_t value = f->source->parameter_count + (uint32_t)(op - f->source->instructions);
+    XrLirType type = lower_type(c, op->type);
+    if (!xr_xir_op_makes_cell(op->op)) return XR_LIR_TYPE_INVALID;
+    if (lower_managed_storage(f, op))
+        return lower_array_element(c, xr_xir_cell_element(c->source->types, op->type)) ? XR_LIR_ARRAY_CELL : type;
+    if (!lower_binding_storage(f, op)) return XR_LIR_TYPE_INVALID;
+    return xr_lir_class_ref_payload(c->module, type) ? type :
+        lower_owned_cell(c, c->function, value) ? lower_owned_cell_type(c, op->type) : XR_LIR_I64_CELL;
+}
+
+/* A release can stand where some way in made no storage for its binding. The
+ * function then starts with empty storage, and the binding fills it. */
+static bool lower_early_storage(LowerFunction *f) {
+    Lower *c = f->owner;
+    const XrXirFunction *source = f->source;
+    c->block = 0;
+    c->instruction = UINT32_MAX;
+    for (uint32_t b = 0; b < source->block_count; ++b)
+        for (uint32_t i = source->blocks[b].first; f->reachable[b] && i < source->blocks[b].first + source->blocks[b].count; ++i) {
+            const XrXirInstruction *op = &source->instructions[i];
+            if (op->op != XR_XIR_RELEASE || !op->immediate || op->args[0] < source->parameter_count) continue;
+            uint32_t value = op->args[0];
+            const XrXirInstruction *made = &source->instructions[value - source->parameter_count];
+            XrLirType type = lower_storage_type(f, made);
+            if (!type || f->values[value].id || lower_owned_cell(c, c->function, value) ||
+                lower_module_cell(c, c->function, value) != UINT32_MAX) continue;
+            XrXirType element = xr_xir_cell_element(c->source->types, made->type);
+            bool before = false;
+            if (!lower_released_type(c, element)) continue;
+            if (!lower_made_before(f, value, b, &before)) return false;
+            if (before) continue;
+            XrLirValue empty = {0};
+            if (!lower_empty_value(c, f->blocks[0], lower_type(c, element), lower_array_element(c, element), &empty)) return false;
+            const XrLirInstruction storage = {.op=XR_LIR_CELL_NEW, .type=type, .operands=&empty, .operand_count=1,
+                .source=lower_source(c)};
+            if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[0], &storage, &f->values[value])) ||
+                !lower_owner_drop(f, 0, &empty)) return false;
+        }
+    return true;
+}
+
+/* Makes the storage of a binding from VALUE, or fills what the function
+ * started with. */
+static bool lower_storage_make(LowerFunction *f, uint32_t b, const XrXirInstruction *op, XrLirType type) {
+    Lower *c = f->owner;
+    uint32_t result = f->source->parameter_count + (uint32_t)(op - f->source->instructions);
+    XrLirValue operands[2] = {f->values[result], {0}};
+    if (!lower_stored_owner(f, b, op, 0, &operands[1])) return false;
+    bool fills = operands[0].id != 0;
+    const XrLirInstruction make = {.op=fills ? XR_LIR_CELL_WRITE : XR_LIR_CELL_NEW, .type=fills ? XR_LIR_UNIT : type,
+        .operands=fills ? operands : &operands[1], .operand_count=fills ? 2u : 1u, .source=lower_source(c)};
+    return lower_build(c, fills ? xr_lir_emit_effect(c->module, f->blocks[b], &make) :
+        xr_lir_emit_value(c->module, f->blocks[b], &make, &f->values[result])) &&
+        lower_stored_release(f, b, op, operands[1]);
 }
 
 /* Whether VALUE is released before anything happens behind instruction I. */

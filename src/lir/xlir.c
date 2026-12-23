@@ -904,8 +904,8 @@ XR_FUNC XrLirStatus xr_lir_internal_slice_cleanup_insert(XrLirModule *m, XrLirBl
             ++f->values[n].instruction;
     return XR_LIR_OK;
 }
-XR_FUNC XrLirStatus xr_lir_internal_slice_cleanup_batch(XrLirModule *m, XrLirFunction function,
-    const XrLirSliceCleanupInsertion *items, size_t count) {
+XR_FUNC XrLirStatus xr_lir_internal_cleanup_batch(XrLirModule *m, XrLirFunction function,
+    const XrLirCleanupInsertion *items, size_t count) {
     XrLirStatus status = lir_writable(m);
     if (status != XR_LIR_OK || !count) return status;
     if (!items || function.module != m || !function.id || function.id > m->function_count)
@@ -946,9 +946,12 @@ XR_FUNC XrLirStatus xr_lir_internal_slice_cleanup_batch(XrLirModule *m, XrLirFun
         if (!merged) { status = m->failure; goto done; }
         bool terminated = block->terminated; block->terminated = false;
         for (size_t n = first; n < first + added; ++n) {
-            const XrLirSliceCleanupInsertion *item = &items[order[n]];
-            XrLirInstruction cleanup = {.op=item->formal ? XR_LIR_SLICE_FORMAL_CLEANUP : XR_LIR_SLICE_CLEANUP,
-                .type=XR_LIR_UNIT,.bits=item->target.id,.source=item->source};
+            const XrLirCleanupInsertion *item = &items[order[n]];
+            XrLirInstruction cleanup = {.op=item->op,.type=XR_LIR_UNIT,.source=item->source};
+            if (xr_lir_internal_cell_release(item->op)) {
+                cleanup.operands = &item->target;
+                cleanup.operand_count = 1;
+            } else cleanup.bits = item->target.id;
             status = xr_lir_emit_effect(m, item->block, &cleanup);
             if (status != XR_LIR_OK) break;
         }

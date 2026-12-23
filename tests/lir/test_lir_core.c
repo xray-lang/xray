@@ -2911,9 +2911,10 @@ static void failure_edges(void) {
     }
 }
 
-/* The first poll precedes construction, the second owns the initialized Cell. */
+/* The first poll precedes construction, the second owns the initialized Cell.
+ * Releasing an empty Cell releases nothing, but nothing can read one. */
 static void managed_cell_failure_edges(bool array) {
-    enum { VALID, EARLY_DROP, MISSING_DROP, TWICE, VARIANTS };
+    enum { VALID, EARLY_DROP, MISSING_DROP, READ_AFTER, VARIANTS };
     for (unsigned variant = VALID; variant < VARIANTS; ++variant) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
@@ -2953,7 +2954,15 @@ static void managed_cell_failure_edges(bool array) {
             OK(xr_lir_block_parameter(m, failed, 0, &delivered));
             if (!step) OK(xr_lir_emit_value(m, normal, &make, &cell));
             if (step ? variant != MISSING_DROP : variant == EARLY_DROP) OK(xr_lir_emit_effect(m, failed, &drop));
-            if (step && variant == TWICE) OK(xr_lir_emit_effect(m, failed, &drop));
+            if (step && variant == VALID) OK(xr_lir_emit_effect(m, failed, &drop));
+            if (step && variant == READ_AFTER) {
+                XrLirInstruction load = {.op=XR_LIR_CELL_READ,.type=type,.operands=&cell,.operand_count=1};
+                XrLirValue loaded;
+                OK(xr_lir_emit_value(m, failed, &load, &loaded));
+                XrLirInstruction end = {.op=array ? XR_LIR_ARRAY_DROP : XR_LIR_STRING_DROP,
+                    .type=XR_LIR_UNIT,.operands=&loaded,.operand_count=1};
+                OK(xr_lir_emit_effect(m, failed, &end));
+            }
             XrLirInstruction leave = {.op=XR_LIR_FAIL_RETURN,.type=XR_LIR_UNIT,.operands=&delivered,.operand_count=1};
             OK(xr_lir_set_terminator(m, failed, &leave));
             entry = normal;
@@ -2963,6 +2972,7 @@ static void managed_cell_failure_edges(bool array) {
         XrLirDiagnostic diagnostic = {0};
         XrLirStatus finished = xr_lir_module_finish(m, &diagnostic);
         const char *expected = variant == MISSING_DROP ? "Managed Cell owner requires release on each failure exit" :
+            variant == EARLY_DROP ? "value definition does not dominate its use" :
             "Managed Cell use follows release or precedes initialization";
         bool valid = variant == VALID ? finished == XR_LIR_OK :
             finished == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, expected);

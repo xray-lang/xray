@@ -7,11 +7,13 @@
  * xlir_array_cell_flow.inc.c - Managed Cell availability through actual CFG edges
  *
  * KEY CONCEPT:
- *   A constructor creates one active instance. Synchronous parameters borrow
- *   that instance, and every normal exit or reconstruction consumes its owner.
- *   A take leaves the instance vacant: only a write or its release may follow.
+ *   The storage of a Cell lives as long as its frame. What it holds does not:
+ *   a constructor and a write fill it, a take and a release empty it, and every
+ *   exit or reconstruction needs it empty. Synchronous parameters borrow the
+ *   storage, and an empty Cell admits only a write, a release and a take that
+ *   expects it.
  */
-enum { LIR_ARRAY_CELL_EMPTY = 1, LIR_ARRAY_CELL_OWNED = 2, LIR_ARRAY_CELL_VACANT = 4 };
+enum { LIR_ARRAY_CELL_EMPTY = 1, LIR_ARRAY_CELL_OWNED = 2 };
 static bool lir_cfg_cell(const XrLirModule *m, XrLirType type) {
     return type == XR_LIR_ARRAY_CELL || xr_lir_map_local_cell(m, type) || type==XR_LIR_SET_I64_CELL;
 }
@@ -20,10 +22,6 @@ static bool lir_cfg_cell_value(const XrLirModule *m, const XrLirFunctionData *f,
         xr_lir_internal_value_definition(f, (uint32_t)(value - f->values) + 1) : NULL;
     return lir_cfg_cell(m, value->type) || (value->type == XR_LIR_STRING_CELL && value->block) ||
         (producer && producer->op == XR_LIR_CELL_NEW);
-}
-static bool lir_cfg_cell_release(XrLirOp op) {
-    return op == XR_LIR_ARRAY_CELL_DROP || op == XR_LIR_MAP_CELL_DROP || op == XR_LIR_SET_CELL_DROP ||
-        op == XR_LIR_STRING_CELL_DROP || op == XR_LIR_CLASS_CELL_DROP;
 }
 static bool lir_cfg_reference(const XrLirModule *m, XrLirType type) {
     return type == XR_LIR_ARRAY_REF || type == XR_LIR_MAP_STRING_I64_REF || type==XR_LIR_SET_I64_REF ||
@@ -59,17 +57,20 @@ static void lir_array_cell_input(LirArrayCellFlow *flow, uint32_t block) {
             flow->current[c] |= c + 1 == failed ? LIR_ARRAY_CELL_EMPTY : out[c];
     }
 }
+static uint8_t lir_cfg_cell_filled(const LirArrayCellFlow *flow, const XrLirInstructionView *v) {
+    return xr_lir_internal_cell_fills(flow->function, v) ? LIR_ARRAY_CELL_OWNED : LIR_ARRAY_CELL_EMPTY;
+}
 static void lir_array_cell_transfer(LirArrayCellFlow *flow, uint32_t block) {
     const XrLirBlockData *body = &flow->function->blocks[block];
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
         const XrLirInstructionView *v = &body->instructions[i].view;
         if (v->op == XR_LIR_CELL_NEW && flow->owners[v->result - 1])
-            flow->current[flow->owners[v->result - 1] - 1] = LIR_ARRAY_CELL_OWNED;
-        else if (lir_cfg_cell_release(v->op) && flow->owners[v->operands[0] - 1])
+            flow->current[flow->owners[v->result - 1] - 1] = lir_cfg_cell_filled(flow, v);
+        else if (xr_lir_internal_cell_release(v->op) && flow->owners[v->operands[0] - 1])
             flow->current[flow->owners[v->operands[0] - 1] - 1] = LIR_ARRAY_CELL_EMPTY;
         else if (v->op == XR_LIR_CELL_TAKE || v->op == XR_LIR_CELL_WRITE) {
             uint32_t owner = flow->owners[v->operands[0] - 1];
-            if (owner) flow->current[owner - 1] = v->op == XR_LIR_CELL_TAKE ? LIR_ARRAY_CELL_VACANT : LIR_ARRAY_CELL_OWNED;
+            if (owner) flow->current[owner - 1] = v->op == XR_LIR_CELL_TAKE ? LIR_ARRAY_CELL_EMPTY : lir_cfg_cell_filled(flow, v);
         }
     }
 }
@@ -146,9 +147,9 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
                 (type != XR_LIR_STRING_REF || !owner)) continue;
             /* Only a write, a release and the take that expects it accept a
              * Cell whose owner left. */
-            uint8_t ready = lir_cfg_cell_release(v->op) || (v->op == XR_LIR_CELL_WRITE && !a) ||
+            uint8_t ready = xr_lir_internal_cell_release(v->op) || (v->op == XR_LIR_CELL_WRITE && !a) ||
                     (v->op == XR_LIR_CELL_TAKE && v->bits) ?
-                LIR_ARRAY_CELL_OWNED | LIR_ARRAY_CELL_VACANT : LIR_ARRAY_CELL_OWNED;
+                LIR_ARRAY_CELL_OWNED | LIR_ARRAY_CELL_EMPTY : LIR_ARRAY_CELL_OWNED;
             if (owner && (!flow->current[owner - 1] || (flow->current[owner - 1] & ~ready)))
                 return xr_lir_internal_error(d, "Managed Cell use follows release or precedes initialization",
                     function, block + 1, i + 1, &v->source);
@@ -168,19 +169,19 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
                 (v->op != XR_LIR_CALL || !lir_class_borrow_adjacent(flow, id, block, i)))
                 return xr_lir_internal_error(d, "Class State borrow requires its immediate direct call",
                     function, block + 1, i + 1, &v->source);
-            if (lir_cfg_cell_release(v->op) || v->op == XR_LIR_CELL_TAKE) {
+            if (xr_lir_internal_cell_release(v->op) || v->op == XR_LIR_CELL_TAKE) {
                 if (!owner)
                     return xr_lir_internal_error(d, "incoming Managed Cell borrow cannot be released",
                         function, block + 1, i + 1, &v->source);
-                flow->current[owner - 1] = v->op == XR_LIR_CELL_TAKE ? LIR_ARRAY_CELL_VACANT : LIR_ARRAY_CELL_EMPTY;
-            } else if (v->op == XR_LIR_CELL_WRITE && !a && owner) flow->current[owner - 1] = LIR_ARRAY_CELL_OWNED;
+                flow->current[owner - 1] = LIR_ARRAY_CELL_EMPTY;
+            } else if (v->op == XR_LIR_CELL_WRITE && !a && owner) flow->current[owner - 1] = lir_cfg_cell_filled(flow, v);
         }
         if (v->op == XR_LIR_CELL_NEW && flow->owners[v->result - 1]) {
             uint32_t owner = flow->owners[v->result - 1] - 1;
             if (flow->current[owner] != LIR_ARRAY_CELL_EMPTY)
                 return xr_lir_internal_error(d, "Managed Cell reconstruction requires an empty lifetime",
                     function, block + 1, i + 1, &v->source);
-            flow->current[owner] = LIR_ARRAY_CELL_OWNED;
+            flow->current[owner] = lir_cfg_cell_filled(flow, v);
         }
         for (uint32_t e = 0; e < v->edge_count; ++e)
             for (uint32_t a = 0; a < v->edges[e].argument_count; ++a)
@@ -198,35 +199,13 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
                 if (flow->current[c] != LIR_ARRAY_CELL_EMPTY)
                     return xr_lir_internal_error(d, "Managed Cell owner requires release on each failure exit",
                         function, block + 1, i + 1, &v->source);
-        if (v->op == XR_LIR_RETURN_ERROR) {
-            for (uint32_t id = 0; id < f->value_count; ++id) {
-                if (flow->owners[id] && xr_lir_class_ref_payload(flow->module, f->values[id].type) &&
-                    flow->current[flow->owners[id] - 1] != LIR_ARRAY_CELL_EMPTY)
-                    return xr_lir_internal_error(d, "Class Cell requires release before returning a business error",
+        if (v->op == XR_LIR_RETURN_ERROR)
+            for (uint32_t c = 0; c < flow->count; ++c)
+                if (flow->current[c] != LIR_ARRAY_CELL_EMPTY)
+                    return xr_lir_internal_error(d, "Managed Cell owner requires release before returning a business error",
                         function, block + 1, i + 1, &v->source);
-                if (xr_lir_late_string_cell(f, &f->values[id]) &&
-                    flow->current[flow->owners[id] - 1] != LIR_ARRAY_CELL_EMPTY)
-                    return xr_lir_internal_error(d, "String Cell requires release before returning a business error",
-                        function, block + 1, i + 1, &v->source);
-            }
-        }
     }
     return XR_LIR_OK;
-}
-
-/* A recovered activation may check its initializer before allocating
- * the Class binding. No loop, join or exceptional edge can enter this
- * straight-line continuation of the activation entry. */
-static bool lir_class_cell_entry(const XrLirFunctionData *f, const LirGraph *g, uint32_t block) {
-    while (block != g->entry) {
-        if (!f->may_suspend || g->offsets[block + 1] - g->offsets[block] != 1) return false;
-        uint32_t pred = g->predecessors[g->offsets[block]];
-        if (g->rank[pred] >= g->rank[block]) return false;
-        const XrLirInstructionView *branch = lir_terminator(f, pred);
-        if (branch->op != XR_LIR_FAIL_BR || branch->edges[0].target != block + 1) return false;
-        block = pred;
-    }
-    return true;
 }
 
 static XrLirStatus lir_array_cells(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function,
@@ -237,10 +216,6 @@ static XrLirStatus lir_array_cells(const XrLirModule *m, const XrLirFunctionData
         if (!cell && !lir_cfg_reference(m, f->values[v].type)) continue;
         const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, v + 1);
         if (cell && definition && definition->op == XR_LIR_CELL_NEW) {
-            if (xr_lir_class_ref_payload(m, f->values[v].type) &&
-                !lir_class_cell_entry(f, g, f->values[v].block - 1))
-                return xr_lir_internal_error(d, "Class Cell requires the activation entry or its checked continuation",
-                    function, f->values[v].block, 0, &definition->source);
             ++count;
         } else if (lir_cfg_reference(m, f->values[v].type) && definition &&
             (definition->op == XR_LIR_ARRAY_BORROW || definition->op == XR_LIR_MAP_BORROW ||

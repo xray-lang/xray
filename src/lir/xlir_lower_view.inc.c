@@ -166,24 +166,26 @@ static bool lower_view_cleanups_finish(LowerFunction *f) {
             }
         }
     }
-    XrLirSliceCleanupInsertion *items = lower_alloc(f->owner, count, sizeof(*items));
+    XrLirCleanupInsertion *items = lower_alloc(f->owner, count, sizeof(*items));
     if (!items) return false;
     size_t used = 0;
     for (size_t n = 0; n < views->cleanup_count; ++n) {
         LowerViewCleanup cleanup = views->cleanups[n]; uint32_t cell = f->cell_for[cleanup.owner];
         if (cell == UINT32_MAX) {
             cleanup.insertion.target = f->values[cleanup.owner];
-            cleanup.insertion.formal = cleanup.owner < f->source->parameter_count;
+            cleanup.insertion.op = cleanup.owner < f->source->parameter_count ?
+                XR_LIR_SLICE_FORMAL_CLEANUP : XR_LIR_SLICE_CLEANUP;
             items[used++] = cleanup.insertion;
         } else {
             /* A local place owns its writer incarnations and live-in phis.
              * Independent LOCAL_READ copies retain their own keeper identity. */
             for (size_t store = views->heads[cell]; store != SIZE_MAX; store = views->stores[store].next) {
-                cleanup.insertion.target = views->stores[store].value; items[used++] = cleanup.insertion;
+                cleanup.insertion.target = views->stores[store].value;
+                cleanup.insertion.op = XR_LIR_SLICE_CLEANUP; items[used++] = cleanup.insertion;
             }
         }
     }
-    bool good = lower_build(f->owner, xr_lir_internal_slice_cleanup_batch(f->owner->module, f->function, items, count));
+    bool good = lower_build(f->owner, xr_lir_internal_cleanup_batch(f->owner->module, f->function, items, count));
     xr_free(items); return good;
 }
 static bool lower_buffer_scoped_window(LowerFunction *f, uint32_t block, const XrXirInstruction *op,

@@ -240,19 +240,19 @@ XR_FUNC const XrLirIntrinsic *xr_lir_internal_slice_intrinsic(const XrLirModule 
  * preserves all existing definitions while restoring the intended position. */
 XR_FUNC XrLirStatus xr_lir_internal_slice_cleanup_insert(XrLirModule *, XrLirBlock,
     uint32_t ordinal, XrLirValue target, const XrLirSource *);
-typedef struct XrLirSliceCleanupInsertion {
+typedef struct XrLirCleanupInsertion {
     XrLirBlock block;
     uint32_t ordinal;
     XrLirValue target;
     XrLirSource source;
-    /* Zero retains the local keeper cleanup. Formal cleanup is a distinct
-     * resource effect with no physical keeper or ordinary operand read. */
-    bool formal;
-} XrLirSliceCleanupInsertion;
+    /* A local keeper cleanup, a formal cleanup without a physical keeper or
+     * an ordinary operand read, or the release of a physical Cell. */
+    XrLirOp op;
+} XrLirCleanupInsertion;
 /* Input positions refer to the unchanged body and are ordered within each
  * block. Each block is merged once after the normal emitter owns its effects. */
-XR_FUNC XrLirStatus xr_lir_internal_slice_cleanup_batch(XrLirModule *, XrLirFunction,
-    const XrLirSliceCleanupInsertion *, size_t count);
+XR_FUNC XrLirStatus xr_lir_internal_cleanup_batch(XrLirModule *, XrLirFunction,
+    const XrLirCleanupInsertion *, size_t count);
 XR_FUNC bool xr_lir_internal_slice_type(const XrLirModule *, XrLirType);
 
 /* Operand validation may reach a later block before its shape is checked. */
@@ -301,10 +301,15 @@ static inline const XrLirInstructionView *xr_lir_internal_value_definition(
     const XrLirInstructionView *definition = &block->instructions[value->instruction].view;
     return definition->result == id ? definition : NULL;
 }
-/* Late String bindings and cancellable entry bindings use selected-path
- * retirement. An entry binding without recovery has frame lifetime. */
-static inline bool xr_lir_late_string_cell(const XrLirFunctionData *f, const XrLirValueData *value) {
-    return value->type == XR_LIR_STRING_CELL && value->block && (f->may_suspend || value->block != f->entry);
+/* Whether CELL_NEW or CELL_WRITE V leaves the Cell with something to release:
+ * storage made ahead of its first value holds an empty owner. */
+static inline bool xr_lir_internal_cell_fills(const XrLirFunctionData *f, const XrLirInstructionView *v) {
+    const XrLirInstructionView *held = xr_lir_internal_value_definition(f, v->operands[v->op == XR_LIR_CELL_WRITE]);
+    return !held || held->op != XR_LIR_OWNER_EMPTY;
+}
+static inline bool xr_lir_internal_cell_release(XrLirOp op) {
+    return op == XR_LIR_ARRAY_CELL_DROP || op == XR_LIR_MAP_CELL_DROP || op == XR_LIR_SET_CELL_DROP ||
+        op == XR_LIR_STRING_CELL_DROP || op == XR_LIR_CLASS_CELL_DROP;
 }
 /* A task parameter borrows its caller's owner, or the spawn arguments that
  * retain the handle for a worker, for the whole activation. */
@@ -648,9 +653,6 @@ static inline bool xr_lir_invoke_managed_nullable(const XrLirModule *m,
 static inline bool xr_lir_invoke_array_ref_element(XrLirType element) {
     return xr_lir_internal_array_family(element) < XR_LIR_ARRAY_VALUE_FAMILIES;
 }
-static inline bool xr_lir_byte_array_cell(const XrLirValueData *value) {
-    return value->type == XR_LIR_ARRAY_CELL && value->array_element == XR_LIR_U8;
-}
 /* Whether a failure of OP reaches its caller as the execution context's
  * status, so lowering may end its block with a failure edge. The result is
  * undefined on that edge. */
@@ -671,10 +673,6 @@ static inline bool xr_lir_invoke_dispatch(const XrLirFunctionData *f, uint32_t b
  * any. Both are one-based. */
 static inline uint32_t xr_lir_invoke_handler(const XrLirFunctionData *f, uint32_t block) {
     return xr_lir_invoke_dispatch(f, block) ? f->blocks[block - 1].instructions[1].view.edges[0].target : block;
-}
-static inline bool xr_lir_invoke_landing_cell(const XrLirModule *m, const XrLirValueData *value) {
-    return value->type == XR_LIR_MAP_JSON_CELL || xr_lir_local_map_binding_payload(m, value->type) ||
-        value->type == XR_LIR_ARRAY_CELL;
 }
 
 /* Only anonymous single-payload ordinals can use the checked union ABI. */

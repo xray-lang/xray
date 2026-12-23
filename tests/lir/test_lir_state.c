@@ -218,8 +218,8 @@ static void state_class_ref(void) {
     }
 }
 
-/* An ordinary branch is not the checked continuation of the entry.
- * Even a balanced local owner must be rejected on that path. */
+/* A Cell may be made in any block, such as the body of a loop, as long as
+ * every path out of the function leaves it empty. */
 static void class_cell_after_branch(void) {
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
@@ -241,8 +241,7 @@ static void class_cell_after_branch(void) {
         .type=XR_LIR_UNIT, .operands=&binding, .operand_count=1}));
     OK(xr_lir_set_terminator(m, body, &(XrLirInstruction){.op=XR_LIR_RET, .type=XR_LIR_UNIT}));
     XrLirDiagnostic failure = {0};
-    CHECK(xr_lir_module_finish(m, &failure) == XR_LIR_VERIFY_ERROR &&
-        strstr(failure.message, "Class Cell requires the activation entry"));
+    CHECK(xr_lir_module_finish(m, &failure) == XR_LIR_OK);
     xr_lir_module_destroy(m);
 }
 

@@ -256,11 +256,12 @@ static const XrXirInstruction library_task_local_init_ops[]={
     {XR_XIR_LOCAL_UNINIT,XR_XIR_TYPE_PARAMETER_BASE,{0,0},{0,0},1,{0}},
     {XR_XIR_LOCAL_WRITE,XR_XIR_UNIT,{1,0},{0,0},0,{0}},
     {XR_XIR_LOCAL_READ,XR_XIR_TYPE_PARAMETER_BASE,{1,0},{0,0},0,{0}},
+    {XR_XIR_RELEASE,XR_XIR_UNIT,{1,0},{0,0},0,{0}},
     {XR_XIR_CLASS_NEW,XR_XIR_UNIT,{0,1},{0,0},0,{0}},
     {XR_XIR_RELEASE,XR_XIR_UNIT,{3,0},{0,0},0,{0}},
-    {XR_XIR_RETURN,XR_XIR_UNIT,{4,0},{0,0},0,{0}},
+    {XR_XIR_RETURN,XR_XIR_UNIT,{5,0},{0,0},0,{0}},
 };
-static const XrXirBlock library_task_local_init_blocks[]={{.count=6}};
+static const XrXirBlock library_task_local_init_blocks[]={{.count=7}};
 static const XrXirInstruction library_task_local_get_ops[]={
     {XR_XIR_TASK_LOCAL_LOOKUP,XR_XIR_UNIT,{0,0},{0,0},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_TYPE_PARAMETER_BASE,{1,0},{0,0},0,{0}},

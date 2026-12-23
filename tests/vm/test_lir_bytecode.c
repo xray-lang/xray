@@ -540,10 +540,11 @@ static void test_exact_aggregate_invoke_result(bool recursive, bool wrong_plan) 
         .operands=&input,.operand_count=1},&different));
     OK(xr_lir_emit_value(m,ok,&(XrLirInstruction){.op=get,.type=XR_LIR_I64,
         .operands=&different,.operand_count=1},&second));
-    OK(xr_lir_emit_effect(m,ok,&(XrLirInstruction){.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,
-        .operands=&received,.operand_count=1}));
-    OK(xr_lir_emit_effect(m,ok,&(XrLirInstruction){.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,
-        .operands=&different,.operand_count=1}));
+    /* The record holds only an integer, so there is nothing to release. */
+    XrLirValue owners[]={received,different};
+    for (uint32_t n=0;recursive && n<2;++n)
+        OK(xr_lir_emit_effect(m,ok,&(XrLirInstruction){.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,
+            .operands=&owners[n],.operand_count=1}));
     XrLirValue terms[]={first,second};
     OK(xr_lir_emit_value(m,ok,&(XrLirInstruction){.op=XR_LIR_ADD,.type=XR_LIR_I64,
         .operands=terms,.operand_count=2},&sum));
