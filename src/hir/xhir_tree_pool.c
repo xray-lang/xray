@@ -21,11 +21,18 @@
 
 enum { POOL_BLOCK_BYTES = 4096, POOL_DEPTH_LIMIT = 128 };
 
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4200) /* C11 flexible array member */
+#endif
 struct XrHirPoolBlock {
     XrHirPoolBlock *next;
     size_t used, size;
     uint64_t bytes[]; /* vectors hold 32-bit fields */
 };
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 static bool pool_fail(XrHirTree *tree, XrCompileResourceStatus status) {
     if (xr_hir_tree_healthy(tree))
