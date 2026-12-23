@@ -40,7 +40,8 @@ run('module-syntax-only',['--syntax-only',module],0)
 comptime=a.root/'tests/fixtures/lir_cli/struct_align/align_comptime.xr'
 run('comptime-success',[comptime],0)
 run('syntax-error',['--syntax-only',malformed],1)
-run('nul',['--syntax-only',write('nul.xr',b'const n=1\x00const m=2')],1,('NUL',))
+# Windows reserves the name nul, with any extension, for a device.
+run('nul',['--syntax-only',write('nul-byte.xr',b'const n=1\x00const m=2')],1,('NUL',))
 run('invalid-utf8',['--syntax-only',write('utf8.xr',b'const \xff=1')],1,('source must be valid UTF-8',))
 run('multiple',['--verbose',bad,ok],1,('2 files checked','ok '+str(ok)))
 quiet=run('quiet',['--quiet','--verbose',bad,ok],1);assert not quiet.stdout

@@ -4,7 +4,9 @@ import os
 fn run() {
     defer {
         const result = try! os.runShell("echo hi")
-        print(try! result.text())
+        // The line ends with \r\n on Windows.
+        const text = try! result.text()
+        print(text.startsWith("hi"))
         print(result.status().isSuccess())
     }
     print("body")

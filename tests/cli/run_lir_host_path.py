@@ -331,6 +331,9 @@ def main() -> None:
                 native = run_path_case([output], native_dir, name, limit=limited)
                 assert vm == native, (name, vm, native)
                 collision = "cannot rename source: already exists" if os.name == "nt" else "done"
+                # The link is a directory junction on Windows and leads to the file elsewhere.
+                through_link = ("is a directory: link" if os.name == "nt" else
+                                "cannot copy to sample.txt: source and target are the same file")
                 expected = {
                     "mkdir": ("done", "done", "not a directory: file", "no such file: missing/child",
                               "cannot create must-not-exist\0ignored: path contains a NUL byte"),
@@ -360,7 +363,7 @@ def main() -> None:
                     "file_stat_public": ("8", "-7", "true", "false", "true", "no such file: 不存在", through_file),
                     "file_identity": ("cannot copy to sample.txt: source and target are the same file",
                                       "cannot copy to hard-link: source and target are the same file",
-                                      "cannot copy to sample.txt: source and target are the same file",
+                                      through_link,
                                       "done", "done", "true", "true", "false", "false"),
                 }[name]
                 assert vm == (0, lines(*expected), b""), (name, vm)

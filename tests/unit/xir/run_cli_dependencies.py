@@ -8,7 +8,9 @@ from run_source_dependencies import fixture, expected_reports
 
 binary=Path(sys.argv[1]).resolve();stdlib=Path(sys.argv[2]).resolve()
 with tempfile.TemporaryDirectory(prefix='xray-cli-deps-') as directory:
-    root=Path(directory);checksum,rows=fixture(root)
+    # The expected reports hold resolved paths, and Windows may name the
+    # temporary directory by its short form.
+    root=Path(directory).resolve();checksum,rows=fixture(root)
     (root/'xray.toml').write_text('[project]\nname="fixture"\nversion="1.0.0"\nmain="root.xr"\n',encoding='utf-8')
     (root/'xray.lock').write_text('# Format version: 1\n[package.fixture/math]\nversion="1.0.0"\nresolved=""\nchecksum="'+checksum+'"\n',encoding='utf-8')
     env=dict(os.environ,HOME=str(root),USERPROFILE=str(root),XRAY_STDLIB_PATH=str(stdlib))
