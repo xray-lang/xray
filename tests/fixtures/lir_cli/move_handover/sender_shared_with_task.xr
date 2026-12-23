@@ -1,12 +1,18 @@
+// A task given a sender holds a reference of its own. The caller keeps the
+// named one until its scope ends, so the channel stays open.
 fn producer(out: Sender<i64>) {
     out.send(7)
 }
 
 fn consume() {
     const (tx, rx) = Channel<i64>(1)
-    go producer(tx)
-    for (item in rx) {
-        print(item)
+    const job = go producer(tx)
+    await job
+    print(rx.recvOr(-1))
+    match (rx.tryRecv()) {
+        Recv.Closed => print("closed"),
+        Recv.Empty => print("open"),
+        _ => print("other")
     }
 }
 

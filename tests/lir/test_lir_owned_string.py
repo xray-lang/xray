@@ -556,11 +556,15 @@ def main():
                 assert text.count('xrt_native_literal_keep(') == 101
                 assert text.count('XrtManagedHeader *xrl_owner[269] = {0};') == 1
                 # Each partial text ends with the concat that reads it. The
-                # literals between them stay to the end of the arm.
+                # literals between them stay to the end of the arm, and each
+                # named text ends with the length that reads it last.
                 assert len(re.findall(r'xrt_native_string_concat_create\(xrl_x, xrl_owner\[(\d+)\], [^;]*\);\s+\}\s+'
                                       r'xrt_managed_home_clear\(&xrl_owner\[\1\]\);', text)) == 166
-                assert re.search(r'xrt_managed_home_clear\(&xrl_owner\[196\]\);\s+xrt_managed_home_clear\(&xrl_owner\[198\]\);\s+'
-                                 r'xrt_managed_home_clear\(&xrl_owner\[199\]\);\s+xrt_managed_home_clear\(&xrl_owner\[268\]\);', text)
+                assert re.search(r'xrt_managed_home_clear\(&xrl_owner\[196\]\);\s+'
+                                 r'xrt_managed_home_clear\(&xrl_owner\[198\]\);\s+\{\s+goto', text)
+                for named in (199, 268):
+                    assert re.search(r'\(const XrtStringBacking \*\)xrl_owner\[%d\];[^}]*\}\s+'
+                                     r'xrt_managed_home_clear\(&xrl_owner\[%d\]\);' % (named, named), text)
             if name == 'frame-growth' and mode == 'raw':
                 workers = re.findall(r'^static int64_t xrl_f\d+\(int64_t p0, XrtModuleState \* p1\) \{\n(.*?)^}', text,
                                      re.MULTILINE | re.DOTALL)

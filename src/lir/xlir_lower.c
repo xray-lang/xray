@@ -4088,7 +4088,10 @@ static bool lower_liveness(LowerFunction *f) {
                 if (lower_managed_storage(f, op) || lower_binding_storage(f, op)) continue;
                 if (lower_module_cell(c, c->function, lower_state_new(op->op)
                         ? source->parameter_count + i : op->args[0]) != UINT32_MAX) continue;
-                if (!lower_state_new(op->op) && !lower_state_read(op->op) &&
+                bool released = op->op == XR_XIR_RELEASE &&
+                    xr_xir_type_is_cell(c->source->types, xr_xir_operand_type(source, op->args[0])) &&
+                    f->cell_for[op->args[0]] != UINT32_MAX;
+                if (!lower_state_new(op->op) && !lower_state_read(op->op) && !released &&
                     !lower_state_write(op->op) && op->op != XR_XIR_CELL_STRING_APPEND)
                     continue;
                 if (lower_unit_cell_access(c, source, op) ||
@@ -4101,11 +4104,11 @@ static bool lower_liveness(LowerFunction *f) {
                         &cell))
                     return false;
                 size_t at = (size_t) b * f->cell_count + cell;
-                if (lower_state_read(op->op) || op->op == XR_XIR_CELL_STRING_APPEND) {
+                if (lower_state_read(op->op) || released || op->op == XR_XIR_CELL_STRING_APPEND) {
                     if (!f->define[at])
                         f->use[at] = 1;
                     /* A take reads the incoming owner and kills the binding on this path. */
-                    if (op->op == XR_XIR_CELL_STRING_APPEND || op->op == XR_XIR_CELL_TAKE)
+                    if (op->op == XR_XIR_CELL_STRING_APPEND || released || op->op == XR_XIR_CELL_TAKE)
                         f->define[at] = 1;
                 } else
                     f->define[at] = 1;
@@ -5563,6 +5566,7 @@ static bool lower_script_local_read(LowerFunction *f, uint32_t b, uint32_t cell,
     }
     return lower_managed_copy(f, b, f->current[cell], &f->values[result]);
 }
+static bool lower_read_takes(const LowerFunction *, uint32_t, uint32_t);
 static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, bool *handled) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];
@@ -5687,7 +5691,7 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
             if (payload == XR_XIR_UNIT) instruction.operand_count = 1;
         }
     } else {
-        instruction.op = create ? XR_LIR_CELL_NEW : op->op == XR_XIR_CELL_TAKE ? XR_LIR_CELL_TAKE :
+        instruction.op = create ? XR_LIR_CELL_NEW : read && lower_read_takes(f, b, i) ? XR_LIR_CELL_TAKE :
             read ? XR_LIR_CELL_READ : XR_LIR_CELL_WRITE;
         if (create) {
             XrXirType element = xr_xir_cell_element(c->source->types, op->type);
@@ -5938,7 +5942,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             if (create && !xr_lir_class_ref_payload(c->module, binding_type))
                 binding_type = c->owned_bindings && c->owned_bindings[c->function] &&
                     c->owned_bindings[c->function][result] ? lower_owned_cell_type(c, op->type) : XR_LIR_I64_CELL;
-            bool take = op->op == XR_XIR_CELL_TAKE && lower_managed_type(c, binding_type);
+            bool take = read && lower_read_takes(f, b, i) && lower_managed_type(c, binding_type);
             XrLirInstruction binding = {.op=create ? XR_LIR_CELL_NEW : take ? XR_LIR_CELL_TAKE :
                 read ? XR_LIR_CELL_READ : XR_LIR_CELL_WRITE,
                 .type=create || read ? binding_type : XR_LIR_UNIT, .operands=arguments,
@@ -5961,7 +5965,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                     lower_error(c, XR_LIR_VERIFY_ERROR, "Cell read has no SSA state");
                     return false;
                 }
-                if (op->op == XR_XIR_CELL_TAKE) {
+                if (lower_read_takes(f, b, i)) {
                     f->values[result] = f->current[cell];
                     f->current[cell] = (XrLirValue){0};
                 } else if (lower_managed_type(f->owner, f->cell_types[cell])) {

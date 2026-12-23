@@ -249,7 +249,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
                 here->lexical_parent_statement,false};
             root_values[emitted]=(SourceRootValue){0,XR_XIR_UNIT,UINT32_MAX};
             instructions[emitted++]=(XrXirInstruction){.op=XR_XIR_RELEASE,.type=XR_XIR_UNIT,
-                .args={map[parameters+releases.rows[row].recipe]}};
+                .args={map[releases.rows[row].value]}};
         }
         XrXirInstruction op=body->recipes[i].instruction;
         if (op.op<=XR_XIR_INVALID || op.op>=XR_XIR_OP_COUNT) goto invalid;

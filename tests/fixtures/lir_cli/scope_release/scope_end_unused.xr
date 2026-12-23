@@ -1,0 +1,32 @@
+// A local that is never read again still lives to the end of its block, with or without a branch after it.
+import runtime
+
+// Each Token keeps one channel alive, so the shared storage counts live tokens.
+final class Token {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) { this.tx = tx }
+    size() -> i64 { return this.tx.capacity }
+}
+fn token() -> Token {
+    const (tx, rx) = Channel<i64>(1)
+    return Token(tx)
+}
+fn unit() -> i64 {
+    const base = runtime.sharedBytes()
+    const t = token()
+    const bytes = runtime.sharedBytes() - base
+    return bytes / t.size()
+}
+const UNIT = unit()
+fn live() -> i64 { return runtime.sharedBytes() / UNIT }
+
+fn run(k: i64) {
+    {
+        const t = token()
+        print("body ${live()}")
+        if (k > 5) { print(9) }
+        print("branch ${live()}")
+    }
+    print("after ${live()}")
+}
+run(1)

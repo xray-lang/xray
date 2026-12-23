@@ -110,15 +110,22 @@ XR_FUNC uint32_t xir_json_rest_forwarder_parameter(const XrXirModule *module, ui
     return parameter;
 }
 
+/* What the last instruction returns, when only releases stand between the
+ * two. NULL for any other end. */
+static const XrXirInstruction *json_codec_returned(const XrXirFunction *body) {
+    if (!body->instructions || body->instruction_count < 2) return NULL;
+    const XrXirInstruction *exit = &body->instructions[body->instruction_count - 1], *value = exit - 1;
+    while (value > body->instructions && value->op == XR_XIR_RELEASE) --value;
+    return exit->op == XR_XIR_RETURN &&
+        exit->args[0] == body->parameter_count + (uint32_t)(value - body->instructions) ? value : NULL;
+}
+
 XR_FUNC bool xir_json_rest_forwarder_body(const XrXirModule *module, uint32_t forwarder) {
     if (xir_json_rest_forwarder_parameter(module, forwarder) == UINT32_MAX ||
         xir_json_rest_provider(module, forwarder) == UINT32_MAX) return false;
     const XrXirFunction *body = &module->functions[forwarder];
-    if (!body->instructions || body->instruction_count < 2) return false;
-    uint32_t result = body->instruction_count - 2;
-    const XrXirInstruction *selector = &body->instructions[result], *exit = selector + 1;
-    return selector->op == XR_XIR_JSON_PARSE_WITH_REST && selector->type == body->result &&
-        exit->op == XR_XIR_RETURN && exit->args[0] == result + body->parameter_count;
+    const XrXirInstruction *selector = json_codec_returned(body);
+    return selector && selector->op == XR_XIR_JSON_PARSE_WITH_REST && selector->type == body->result;
 }
 
 static bool json_codec_reader(const XrXirModule *module, uint32_t function, uint32_t owner,
@@ -404,12 +411,8 @@ XR_FUNC uint32_t xir_json_class_materialized_parameter(const XrXirModule *module
 XR_FUNC bool xir_json_class_materialized_forwarder(const XrXirModule *module, uint32_t forwarder) {
     if (xir_json_class_materialized_parameter(module, forwarder) == UINT32_MAX) return false;
     const XrXirFunction *body = &module->functions[forwarder];
-    if (body->block_count != 1 || body->instruction_count < 2 || !body->instructions) return false;
-    const XrXirInstruction *ret = body->instructions + body->instruction_count - 1;
-    const XrXirInstruction *decode = ret - 1;
-    return ret->op == XR_XIR_RETURN && ret->args[0] >= body->parameter_count &&
-        ret->args[0] - body->parameter_count == body->instruction_count - 2 &&
-        decode->op == XR_XIR_JSON_DECODE_VALUE && decode->type == body->result && decode->args[1] == 2 &&
+    const XrXirInstruction *decode = body->block_count == 1 ? json_codec_returned(body) : NULL;
+    return decode && decode->op == XR_XIR_JSON_DECODE_VALUE && decode->type == body->result && decode->args[1] == 2 &&
         body->operands && decode->args[0] <= body->operand_count && body->operand_count - decode->args[0] >= 2 &&
         !body->operands[decode->args[0]];
 }

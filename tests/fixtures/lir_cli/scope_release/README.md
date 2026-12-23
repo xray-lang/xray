@@ -1,0 +1,20 @@
+# When locals end
+
+A local that can reach an identity, here a class object that keeps a channel alive, lives to the end of its block, whether or not anything reads it again. On every way out the cleanups of the block run first, and then its locals go, the newest one first. A local that is plain storage goes after its last use instead, so a later write finds the storage in one hand. The programs count live channels with `runtime.sharedBytes()` and storage with `runtime.liveBytes()`.
+
+| Programs | What they cover |
+|---|---|
+| `scope_end_unused`, `scope_end_used`, `nested_blocks`, `reverse_order` | the end of a block releases its own locals and no others |
+| `cleanup_before_locals`, `cleanup_consumes` | cleanups run while the locals are alive and can hand one over |
+| `loop_iterations`, `loop_break` | `continue` and `break` release what the turn declared |
+| `return_value_first`, `return_from_loop` | the result is ready before the cleanups and the locals go |
+| `throw_to_handler`, `throw_through_call` | an error releases the locals of every block that it leaves |
+| `set_on_one_path`, `moved_then_filled` | a binding that was empty or handed over in between is released once |
+| `two_names_one_value`, `destructured_pair`, `endpoint_tuple_read` | each name holds its own part |
+| `array_of_identities`, `struct_with_identity` | a container of identities counts as one |
+| `consuming_parameter` | a `move` parameter is a local of the callee |
+| `if_condition`, `while_condition`, `match_subject`, `match_payload` | a condition ends before the block, a `match` holds its subject through the arms |
+| `sender_held_over_branch`, `held_over_wait` | a name keeps its value over a branch and a wait |
+| `scope_body_sender`, `scope_outer_owner` | the body of a `scope` ends before the scope waits, what is outside of it after |
+| `generator_left_early` | a consumer that leaves early releases the locals of the generator |
+| `snapshot_kept` | a copy that is read later is a real second owner |

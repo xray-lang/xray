@@ -1,0 +1,34 @@
+// Both names of a destructuring own their part up to the end of the block.
+import runtime
+
+// Each Token keeps one channel alive, so the shared storage counts live tokens.
+final class Token {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) { this.tx = tx }
+    size() -> i64 { return this.tx.capacity }
+}
+fn token() -> Token {
+    const (tx, rx) = Channel<i64>(1)
+    return Token(tx)
+}
+fn unit() -> i64 {
+    const base = runtime.sharedBytes()
+    const t = token()
+    const bytes = runtime.sharedBytes() - base
+    return bytes / t.size()
+}
+const UNIT = unit()
+fn live() -> i64 { return runtime.sharedBytes() / UNIT }
+
+fn pair() -> (Token, Token) { return (token(), token()) }
+fn run(k: i64) {
+    {
+        const (a, b) = pair()
+        print("body ${live()}")
+        print(a.size())
+        if (k > 5) { print(9) }
+        print("branch ${live()}")
+    }
+    print("after ${live()}")
+}
+run(1)

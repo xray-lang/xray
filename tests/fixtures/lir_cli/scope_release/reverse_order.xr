@@ -1,0 +1,29 @@
+// Locals go in reverse order of declaration. Closing two channels by hand in both orders shows how the order reaches the waiting tasks; leaving the block must look like closing the later one first. Run with one worker.
+
+import time
+fn wait(rx: Receiver<i64>, turn: Atomic<i64>, out: Sender<i64>) {
+    rx.recvOr(-1)
+    out.send(turn.fetchAdd(1))
+}
+fn start(mode: i64, turn: Atomic<i64>, first: Sender<i64>, second: Sender<i64>) {
+    const (a, ra) = Channel<i64>(1)
+    const (b, rb) = Channel<i64>(1)
+    go wait(ra, turn, first)
+    go wait(rb, turn, second)
+    time.sleep(5)
+    if (mode == 0) { a.close(); b.close() }
+    if (mode == 1) { b.close(); a.close() }
+}
+fn turnOfFirst(mode: i64) -> i64 {
+    const turn = Atomic<i64>(0)
+    const (first, firsts) = Channel<i64>(1)
+    const (second, seconds) = Channel<i64>(1)
+    start(mode, turn, first, second)
+    const mine = firsts.recvOr(-1)
+    const theirs = seconds.recvOr(-1)
+    return mine * 10 + theirs
+}
+const declared = turnOfFirst(0)
+const reversed = turnOfFirst(1)
+print("orders differ ${declared != reversed}")
+print("reverse ${turnOfFirst(2) == reversed}")

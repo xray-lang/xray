@@ -21,7 +21,8 @@ fn arms(flag: bool, before: i64) -> Iterator<i64> {
     var kept = make(1000)
     yield len(kept) * 10 + live(before)
     kept = make(500)
-    yield len(kept) * 10 + live(before)
+    const held = live(before)
+    yield len(kept) * 10 + held
 }
 fn run(before: i64) {
     for (x in source(before)) { print("source", x) }

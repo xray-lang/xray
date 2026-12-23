@@ -1,0 +1,16 @@
+// A sender in scope keeps its channel open although nothing reads it again.
+fn show(tag: string, rx: Receiver<i64>) {
+    match (rx.tryRecv()) {
+        Recv.Closed => print("${tag} closed"),
+        Recv.Empty => print("${tag} open"),
+        _ => print("${tag} other")
+    }
+}
+
+fn run(k: i64) {
+    const (tx, rx) = Channel<i64>(1)
+    print(tx.capacity)
+    if (k > 5) { print(9) }
+    show("still", rx)
+}
+run(1)

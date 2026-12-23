@@ -11,7 +11,7 @@
   },
   "map_length_then_set": {
     "exit": 0,
-    "stdout": "grown 0\n40000\n",
+    "stdout": "grown 0\n40007\n",
     "stderr": ""
   },
   "read_then_write": {

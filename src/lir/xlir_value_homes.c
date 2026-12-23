@@ -943,6 +943,11 @@ static bool lir_landing_map_change(const XrLirModule *module, const XrLirInstruc
         xr_lir_map_intrinsic_valid(module, &entry) && (entry.operation == XR_LIR_MAP_OP_SET ||
             entry.operation == XR_LIR_MAP_OP_REMOVE || entry.operation == XR_LIR_MAP_OP_CLEAR);
 }
+/* The two ways to have the content of a Cell: the Cell keeps an owner of its
+ * own, or gives up the one it has. */
+static bool lir_landing_map_read(const XrLirInstructionView *i, uint32_t cell) {
+    return (i->op == XR_LIR_CELL_READ || i->op == XR_LIR_CELL_TAKE) && i->operand_count == 1 && i->operands[0] == cell;
+}
 /* A consumed Map's chain: the adopted owner initializes one Cell and is then
  * released; the Cell is only changed by Map operations, read and released;
  * each read feeds only a return via explicit success parameters. Track
@@ -977,7 +982,7 @@ static bool lir_landing_map(const XrLirModule *module, const XrLirFunctionData *
     for (uint32_t b = 0; b < f->block_count; ++b)
         for (uint32_t n = 0; n < f->blocks[b].instruction_count; ++n) {
             const XrLirInstructionView *i = &f->blocks[b].instructions[n].view;
-            if (i->op == XR_LIR_CELL_READ && i->operand_count == 1 && i->operands[0] == cell && i->result)
+            if (lir_landing_map_read(i, cell) && i->result)
                 members[i->result] = true;
         }
     lir_landing_forward(f, members, XR_LIR_OP_INVALID, XR_LIR_OP_INVALID);
@@ -1000,9 +1005,9 @@ static bool lir_landing_map(const XrLirModule *module, const XrLirFunctionData *
                 uint32_t value = i->operands[a];
                 if (members[value] && i->op != XR_LIR_RET) return false;
                 if (value == cell && (a || (i->op != XR_LIR_MAP_CELL_DROP &&
-                    (read || (i->op != XR_LIR_CELL_READ && !lir_landing_map_change(module, i)))))) return false;
+                    (read || (!lir_landing_map_read(i, cell) && !lir_landing_map_change(module, i)))))) return false;
             }
-            if (i->op == XR_LIR_CELL_READ && i->operand_count == 1 && i->operands[0] == cell) read = i->result;
+            if (lir_landing_map_read(i, cell)) read = i->result;
             if (!lir_landing_edges(f, i, members)) return false;
             for (uint32_t e = 0; e < i->edge_count; ++e) {
                 bool sent = false;

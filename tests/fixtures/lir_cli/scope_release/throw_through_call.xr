@@ -1,0 +1,34 @@
+// An error that leaves a function runs its cleanups, then releases its locals.
+import runtime
+
+// Each Token keeps one channel alive, so the shared storage counts live tokens.
+final class Token {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) { this.tx = tx }
+    size() -> i64 { return this.tx.capacity }
+}
+fn token() -> Token {
+    const (tx, rx) = Channel<i64>(1)
+    return Token(tx)
+}
+fn unit() -> i64 {
+    const base = runtime.sharedBytes()
+    const t = token()
+    const bytes = runtime.sharedBytes() - base
+    return bytes / t.size()
+}
+const UNIT = unit()
+fn live() -> i64 { return runtime.sharedBytes() / UNIT }
+
+enum Fail { Bad }
+fn work(k: i64) throws(Fail) -> i64 {
+    const t = token()
+    defer { print("defer ${live()}") }
+    if (k > 0) { throw Fail.Bad }
+    return t.size()
+}
+fn run(k: i64) {
+    try { print(work(k)) } catch (e: Fail) { print("caught ${live()}") }
+}
+run(0)
+run(1)

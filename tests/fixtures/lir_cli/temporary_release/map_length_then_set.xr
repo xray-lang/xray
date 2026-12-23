@@ -11,6 +11,6 @@ fn run() {
     const n = len(m)
     m.set("0", 7)
     print("grown ${grown(base)}")
-    print(n)
+    print(n + m["0"])
 }
 run()

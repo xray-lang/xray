@@ -17,15 +17,21 @@ fn deliver() {
     print(text)
 }
 fn cancel() {
-    const (tx, rx) = Channel<string>(0)
-    const (ready, started) = Channel<i64>(1)
-    var job = go send(tx, 7, ready)
-    // The request finds the send parked or about to park; either way the
-    // pending payload is released and the cleanup runs.
-    started.recv()
-    job.cancel()
-    print(job.awaitResult().ordinal)
-    print(rx.isClosed())
+    const (_, idle) = Channel<string>(1)
+    var held = idle
+    {
+        const (tx, rx) = Channel<string>(0)
+        held = rx
+        const (ready, started) = Channel<i64>(1)
+        var job = go send(tx, 7, ready)
+        // The request finds the send parked or about to park; either way the
+        // pending payload is released and the cleanup runs.
+        started.recv()
+        job.cancel()
+        print(job.awaitResult().ordinal)
+    }
+    // The named sender ended with its block, so a kept one would show here.
+    print(held.isClosed())
 }
 deliver()
 cancel()
