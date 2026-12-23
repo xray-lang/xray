@@ -58,7 +58,7 @@ static XrHirTypeId nominal_type(HirTyper *t, XrHirDefId definition, const XrHirT
     if ((kind != XR_HIR_DEF_CLASS && kind != XR_HIR_DEF_STRUCT && kind != XR_HIR_DEF_ENUM) ||
         count != own_parameters(t, definition) || count > HIR_BINDER_LIMIT)
         return 0;
-    XrXirType types[HIR_BINDER_LIMIT];
+    XrXirType types[HIR_BINDER_LIMIT] = {0};
     for (uint32_t i = 0; i < count; ++i) {
         if (!arguments[i])
             return 0;
@@ -248,7 +248,7 @@ static XrHirTypeId error_type(HirTyper *t, uint32_t clause, XrHirSyntaxId syntax
         return scalar(XR_XIR_ERROR);
     if (!syntax || syntax_at(t, syntax)->kind != XR_HIR_SYNTAX_UNION)
         return syntax ? written_type(t, syntax) : 0;
-    XrXirType members[HIR_BINDER_LIMIT];
+    XrXirType members[HIR_BINDER_LIMIT] = {0};
     uint32_t count = syntax_at(t, syntax)->count;
     for (uint32_t i = 0; i < count && i < HIR_BINDER_LIMIT; ++i) {
         XrHirTypeId member = written_type(t, HIR_ROWS(LINKS, uint32_t)[syntax_at(t, syntax)->first + i]);
@@ -307,7 +307,7 @@ static XrHirTypeId written_function(HirTyper *t, XrHirSyntaxId syntax) {
  * the fields of a tuple. */
 static XrHirTypeId written_members(HirTyper *t, XrHirSyntaxId syntax) {
     XrHirTypeSyntax row = *syntax_at(t, syntax);
-    XrXirType members[HIR_BINDER_LIMIT];
+    XrXirType members[HIR_BINDER_LIMIT] = {0};
     uint32_t count = 0;
     bool nullable = false;
     if (row.count > HIR_BINDER_LIMIT)
