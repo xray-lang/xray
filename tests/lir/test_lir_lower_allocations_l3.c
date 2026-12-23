@@ -13,7 +13,7 @@
 #include <string.h>
 
 static void *allocations[512];
-static size_t attempts, live, fail_at = SIZE_MAX;
+static size_t attempts, outstanding, fail_at = SIZE_MAX;
 
 static void *observed_allocate(size_t bytes) {
     if (attempts++ == fail_at)
@@ -25,7 +25,7 @@ static void *observed_allocate(size_t bytes) {
         ++i;
     CHECK(i < 512);
     allocations[i] = memory;
-    ++live;
+    ++outstanding;
     return memory;
 }
 static void observed_free(void *memory) {
@@ -34,9 +34,9 @@ static void observed_free(void *memory) {
     size_t i = 0;
     while (i < 512 && allocations[i] != memory)
         ++i;
-    CHECK(i < 512 && live);
+    CHECK(i < 512 && outstanding);
     allocations[i] = NULL;
-    --live;
+    --outstanding;
     xr_free(memory);
 }
 
@@ -66,7 +66,7 @@ static XrLirStatus run(const SourceFixture *fixture) {
     }
     xr_lir_lowered_free(&output);
     xr_lir_lower_failure_free(&failure);
-    CHECK(live == 0);
+    CHECK(outstanding == 0);
     return status;
 }
 
