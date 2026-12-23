@@ -248,15 +248,16 @@ static bool lower_argument_ends(LowerFunction *f, uint32_t b, uint32_t value, Xr
     return true;
 }
 
-/* Supply one owner for each formal the callee consumes. */
+/* Supply one owner for each formal the callee consumes. A METHOD has its
+ * receiver as the first of its COUNT arguments. */
 static bool lower_consuming_call(LowerFunction *f, uint32_t b, const XrXirInstruction *call,
-    XrLirValue *arguments, uint32_t count, XrLirFunction *selected) {
+    const LowerClassCall *method, XrLirValue *arguments, uint32_t count, XrLirFunction *selected) {
     Lower *c = f->owner;
-    uint32_t callee = (uint32_t)call->immediate;
-    bool twin = c->consuming && c->consuming[callee].id;
+    uint32_t callee = method ? method->callee - 1 : (uint32_t)call->immediate;
+    bool twin = !method && c->consuming && c->consuming[callee].id;
     if (twin) *selected = c->consuming[callee];
     for (uint32_t p = 0; p < c->source->functions[callee].parameter_count; ++p) {
-        uint32_t operand = lower_operand_at(f->source, call, p);
+        uint32_t operand = lower_invoke_argument(f->source, call, method, p);
         if (lower_moved_ref_argument(c, f->source, call, operand) ||
             !lower_formal_adopted(c, callee, twin, p)) continue;
         bool ends = false;

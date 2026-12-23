@@ -140,9 +140,14 @@ static bool lower_class_target_fits(const Lower *c, const XrXirFunction *body,
             callee->consume_parameters, callee->consume_parameter_count, 0) != XR_PARAM_READ) return false;
     for (uint32_t p = 0; p < signature->parameter_count; ++p) {
         XrXirType expected = callee->parameters[p + 1];
-        if (expected != signature->parameters[p].type ||
+        XrParamMode mode = xr_xir_declared_parameter_mode(c->source->types, expected,
+            callee->consume_parameters, callee->consume_parameter_count, p + 1);
+        if (expected != signature->parameters[p].type || mode != signature->parameters[p].mode ||
             expected != xr_xir_operand_type(body, body->operands[call->args[0] + p])) return false;
-        if (call->op == XR_XIR_INVOKE_INDIRECT && lower_invoke_array_ref(c, expected)) continue;
+        /* The method owns a moved argument, as a function does. */
+        if (mode == XR_PARAM_MOVE || (call->op == XR_XIR_INVOKE_INDIRECT && lower_invoke_array_ref(c, expected)))
+            continue;
+        if (mode != XR_PARAM_READ) return false;
         bool read_json_object = call->op == XR_XIR_INVOKE_INDIRECT &&
             xr_xir_json_object_type(c->source->types, expected);
         /* The checked call itself decides which struct and enum values it can
@@ -151,12 +156,10 @@ static bool lower_class_target_fits(const Lower *c, const XrXirFunction *body,
             (xr_xir_type_is_enum(c->source->types, expected) || xr_xir_type_is_struct(c->source->types, expected));
         bool read_array = call->op != XR_XIR_INVOKE_INDIRECT &&
             xr_xir_type_is_array(c->source->types, expected);
-        if ((expected != XR_XIR_I64 && expected != XR_XIR_BOOL && expected != XR_XIR_STRING &&
+        if (expected != XR_XIR_I64 && expected != XR_XIR_BOOL && expected != XR_XIR_STRING &&
             !xr_xir_type_is_class(c->source->types, expected) && !read_json_object && !read_array && !read_value &&
             !(exact && call->op == XR_XIR_CALL_INDIRECT &&
-                lower_class_payloadless_read(c, target->function, p + 1, expected))) ||
-            xr_xir_declared_parameter_mode(c->source->types, expected, callee->consume_parameters,
-                callee->consume_parameter_count, p + 1) != XR_PARAM_READ) return false;
+                lower_class_payloadless_read(c, target->function, p + 1, expected))) return false;
     }
     return true;
 }

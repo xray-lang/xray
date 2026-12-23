@@ -34,9 +34,24 @@
     "stdout": "3214\n0\n1452\n52\n",
     "stderr": ""
   },
+  "generic_method": {
+    "exit": 0,
+    "stdout": "3\nab3\n1 2\nx2 y2\n",
+    "stderr": ""
+  },
   "into_throwing_call": {
     "exit": 0,
     "stdout": "2\n",
+    "stderr": ""
+  },
+  "method_family_releases": {
+    "exit": 0,
+    "stdout": "2\ntrue\n30\ntrue\n700\ntrue\n",
+    "stderr": ""
+  },
+  "method_releases": {
+    "exit": 0,
+    "stdout": "false\nrelayed 1\ntrue\n1\ntrue\nrefused true\ntrue\nfalse\ngiven true\ntrue\nfalse kept false\ntrue\nfalse\ntrue\n3\ntrue\n",
     "stderr": ""
   },
   "one_branch": {

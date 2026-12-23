@@ -1,0 +1,40 @@
+class Relay {
+    init() {}
+    same<T>(value: move T) -> T {
+        return value
+    }
+    static pair<T>(first: move T, second: move T) -> (T, T) {
+        return (first, second)
+    }
+}
+
+class Slot<T> {
+    value: T?
+    init(value: move T) {
+        this.value = value
+    }
+    swap(next: move T) -> T? {
+        const last = this.value
+        this.value = next
+        return last
+    }
+}
+
+fn work() {
+    const relay = Relay()
+    var items = [1, 2]
+    items = relay.same(move items)
+    items.push(3)
+    print(len(items))
+    var name = "ab" + len(items).toString()
+    print(relay.same(move name))
+    const left = [1]
+    const right = [2, 3]
+    const (a, b) = Relay.pair(move left, move right)
+    print(len(a), len(b))
+    var word = "x" + len(b).toString()
+    const slot = Slot<string>(move word)
+    var next = "y" + len(b).toString()
+    print(slot.swap(move next) ?? "none", slot.value ?? "none")
+}
+work()
