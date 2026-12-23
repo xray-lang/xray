@@ -341,7 +341,7 @@ static bool source_release_inventory(SourceReleases *r) {
             const XrXirInstruction *op = &body->recipes[i].instruction;
             bool cell = xr_xir_op_makes_cell(op->op);
             uint32_t id = r->parameters + i;
-            if (!source_release_defines(r, i) || (cell && r->scope[id] == SOURCE_RELEASE_NONE)) continue;
+            if (!source_release_defines(r, i)) continue;
             XrXirOwnerKind kind = cell && r->captured[id] ? XR_XIR_OWNER_IDENTITY :
                 source_release_kind(r, cell ? xr_xir_cell_element(&r->ctx->types, op->type) : op->type);
             if (kind == XR_XIR_OWNER_NONE) continue;
@@ -352,8 +352,9 @@ static bool source_release_inventory(SourceReleases *r) {
     return r->ctx->diagnostic.status == XR_XIR_OK;
 }
 
-/* A place and a method of a receiver keep the owner they name. Whatever else
- * borrows, or stores a borrow, takes its owner out of this pass. */
+/* A place and a method of a receiver keep the owner they name. A module variable
+ * is the Cell that starts it. Whatever else borrows, or stores a borrow, takes
+ * its owner out of this pass. */
 static void source_release_borrows(SourceReleases *r, uint32_t recipe) {
     const XrXirInstruction *op = &r->body->recipes[recipe].instruction;
     const uint32_t *ids = NULL;
@@ -364,6 +365,7 @@ static void source_release_borrows(SourceReleases *r, uint32_t recipe) {
         if (source) r->owner[r->parameters + recipe] = r->owner[ids[0]];
         return;
     }
+    if (op->op == XR_XIR_SLOT_INIT && source && source->cell) source->untracked = true;
     SourceOwner *value = source_release_owner(r, r->parameters + recipe);
     if (value && value->shared && source && !source->named) {
         value->since = source->shared ? source->since : value->since;
