@@ -5757,7 +5757,7 @@ static bool lower_body_instruction(LowerFunction *f, uint32_t b, uint32_t *at) {
             } else if (!xr_lir_task_handle(f->cell_types[cell]) && lower_ends_behind(f, b, i, stored)) {
                 /* The binding receives the owner instead of one more. */
                 if (!lower_taken_owner(f, b, stored, &next)) return false;
-                *lower_owner_slot(f, stored) = f->values[stored] = (XrLirValue){0};
+                *lower_owner_slot(f, stored) = (XrLirValue){0};
             } else if (lower_managed_type(f->owner, f->cell_types[cell])) {
                 /* The binding changes only after the new owner crossed
                  * the success edge. A landing still sees the old owner. */

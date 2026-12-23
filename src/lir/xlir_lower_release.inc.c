@@ -163,7 +163,7 @@ static bool lower_error_renamed(LowerFunction *f, uint32_t b, uint32_t i, XrLirV
     if (!lower_value(f, value, result)) return false;
     if (!lower_managed_type(f->owner, lower_value_type(f, *result))) return true;
     if (!lower_ends_behind(f, b, i, value)) return lower_managed_copy(f, b, *result, result);
-    *lower_owner_slot(f, value) = f->values[value] = (XrLirValue){0};
+    *lower_owner_slot(f, value) = (XrLirValue){0};
     return true;
 }
 

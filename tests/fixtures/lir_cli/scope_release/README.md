@@ -11,6 +11,7 @@ A local that can reach an identity, here a class object that keeps a channel ali
 | `throw_to_handler`, `throw_through_call` | an error releases the locals of every block that it leaves |
 | `set_on_one_path`, `moved_then_filled` | a binding that was empty or handed over in between is released once |
 | `moved_on_one_path`, `moved_in_loop` | a binding handed over on one way only is released on the others |
+| `given_on_one_branch` | one branch gives a value to a binding while the other still reads it |
 | `perhaps_held_kinds`, `perhaps_held_loops`, `perhaps_held_errors`, `perhaps_held_waits` | the same for every owned kind, in loops, over errors and over waits |
 | `two_names_one_value`, `destructured_pair`, `endpoint_tuple_read` | each name holds its own part |
 | `array_of_identities`, `struct_with_identity` | a container of identities counts as one |

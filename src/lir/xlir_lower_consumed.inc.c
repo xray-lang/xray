@@ -177,7 +177,9 @@ static bool lower_store_takes(XrXirOp op) {
 }
 
 /* Where the owner of VALUE stands: its own name, or the state that carries it
- * from block to block. */
+ * from block to block. Blocks are not made in the order in which they run, so
+ * giving a carried owner away empties the state of this block and keeps the
+ * name, which a block made later still looks up. */
 static XrLirValue *lower_owner_slot(LowerFunction *f, uint32_t value) {
     uint32_t state = f->array_values ? f->array_values[value] : UINT32_MAX;
     return state == UINT32_MAX ? &f->values[value] : &f->current[state];
@@ -238,7 +240,7 @@ static bool lower_owner_leaves(LowerFunction *f, uint32_t value, XrLirValue owne
 static bool lower_ends_here(LowerFunction *f, uint32_t b, uint32_t i, uint32_t value, XrLirValue owner) {
     if (!lower_managed_type(f->owner, lower_value_type(f, owner)) || !lower_owner_leaves(f, value, owner) ||
         (!lower_literal(f, value) && !lower_ends_behind(f, b, i, value))) return false;
-    *lower_owner_slot(f, value) = f->values[value] = (XrLirValue){0};
+    *lower_owner_slot(f, value) = (XrLirValue){0};
     return true;
 }
 

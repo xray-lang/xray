@@ -1,0 +1,80 @@
+// One branch gives the value of the iteration to a binding while the other
+// still reads it.
+class Row {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+
+fn longest(data: string) -> string {
+    var kept = ""
+    var pos = 0
+    while (pos < len(data)) {
+        const piece = data.slice(pos, pos + 1)
+        if (len(kept) > 0) {
+            if (piece == kept) { kept = "" }
+        } else {
+            kept = piece
+        }
+        pos++
+    }
+    return kept
+}
+
+fn arrays(rounds: i64) -> i64 {
+    var kept: Array<i64> = [0]
+    var sum = 0
+    for (n in 0..rounds) {
+        const made = [n, n + 1, n + 2]
+        if (n % 3 == 1) {
+            if (made[0] > kept[0]) { sum += made[2] }
+        } else {
+            kept = made
+        }
+    }
+    return sum * 100 + kept[0]
+}
+
+fn rows(rounds: i64) -> i64 {
+    var kept = Row(0)
+    var sum = 0
+    for (n in 0..rounds) {
+        const made = Row(n)
+        if (n % 2 == 1) {
+            if (made.n > kept.n) { sum += made.n }
+        } else {
+            kept = made
+        }
+    }
+    return sum * 100 + kept.n
+}
+
+fn pushed(rounds: i64) -> i64 {
+    var all: Array<string> = []
+    var skipped = 0
+    for (n in 0..rounds) {
+        const text = "item ${n}"
+        if (n % 2 == 1) {
+            if (len(text) > 6) { skipped += len(text) }
+        } else {
+            all.push(text)
+        }
+    }
+    return skipped * 100 + len(all)
+}
+
+fn later(data: string) -> i64 {
+    const piece = data.slice(0, 2)
+    var kept = ""
+    if (len(data) > 3) {
+        if (piece == "ab") { return len(piece) + 10 }
+    } else {
+        kept = piece
+    }
+    return len(kept)
+}
+
+print(longest("a'bb'ca") + ".", longest("ab"))
+print(arrays(7))
+print(rows(6))
+print(pushed(14))
+print(later("abcd"), later("ab"), later("xyzw"))

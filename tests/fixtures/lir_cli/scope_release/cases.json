@@ -39,6 +39,11 @@
     "stdout": "before 1\nwaited 1\nafter 0\n",
     "stderr": ""
   },
+  "given_on_one_branch": {
+    "exit": 0,
+    "stdout": ". a\n906\n904\n1407\n12 2 0\n",
+    "stderr": ""
+  },
   "if_condition": {
     "exit": 0,
     "stdout": "then 0\nafter 0\n",
