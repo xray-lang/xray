@@ -9,7 +9,7 @@ fn receiveBatches() {
         assert(len(bytes) == 1 && bytes[0] == (i as u8))
         if (i % 64 == 0) { assert(conn.ping()) }
     }
-    conn.close()
+    try! conn.close()
 }
 
 fn bufferedExtendedFrames() {
@@ -37,5 +37,5 @@ fn bufferedExtendedFrames() {
     assert(conn.ping())
     assert(conn.recvTimeout(5000)!.text()! == "ok")
     assert(len(prefix) == 20101 && prefix[8] == 0 && prefix[20100] == 129)
-    conn.close()
+    try! conn.close()
 }

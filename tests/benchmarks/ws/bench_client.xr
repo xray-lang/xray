@@ -48,12 +48,12 @@ fn bench_echo(label, payload, is_binary, count) {
         var r = ws.recv(conn)
         if (r == null || r.error) {
             print("  " + label + "  ERROR at msg " + string(i))
-            ws.close(conn)
+            try! ws.close(conn)
             return
         }
     }
     var elapsed_ms = time.monotonic() - t0
-    ws.close(conn)
+    try! ws.close(conn)
 
     var size = len(payload)
     var elapsed_sec = (elapsed_ms as f64) / 1000.0

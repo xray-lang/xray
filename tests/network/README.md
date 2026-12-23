@@ -56,7 +56,7 @@ import ws
 var conn = ws.connect(url)      // 连接 WebSocket，返回连接对象
 ws.send(conn, message)          // 发送消息
 var msg = ws.recv(conn)         // 接收消息
-ws.close(conn)                  // 关闭连接
+try! ws.close(conn)             // 关闭连接
 ws.ping(conn)                   // 发送 ping
 conn.state                      // 连接创建/关闭写入的状态字段
 conn.error                      // 连接失败时的错误字段

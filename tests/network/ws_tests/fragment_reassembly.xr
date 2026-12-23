@@ -32,7 +32,7 @@ fn fragments() throws(net.NetError) {
     }
     const pong = ws.parseFrame(reply, true, true)!
     assert(pong.fin && pong.opcode == 10 && len(pong.payload) == 1 && pong.payload[0] == 42)
-    client.close()
+    try! client.close()
     net.close(peer)
     print("ok")
 }

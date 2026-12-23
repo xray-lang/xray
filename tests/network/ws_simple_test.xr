@@ -25,7 +25,7 @@ for (server in servers) {
     } else {
         print("  Connected!")
         print("  Open: " + string(conn.isOpen()))
-        conn.close()
+        try! conn.close()
         print("  Closed")
     }
 }

@@ -1,0 +1,74 @@
+// RFC 6455 sections 5.3, 5.5 and 7.4: a control frame carries at most 125
+// bytes, a close code comes from the ranges an endpoint may send, and a mask
+// has four bytes.
+import ws
+import { WsError } from ws
+
+fn name(e: WsError) -> string {
+    return match (e) {
+        WsError.InvalidProtocol => "protocol",
+        WsError.InvalidMaskKey => "mask key",
+        WsError.InvalidOpcode => "opcode",
+        WsError.InvalidCloseCode => "close code",
+        WsError.ControlFrameTooLarge => "too large",
+    }
+}
+
+fn close(label: string, code: i64, reason: string) {
+    try {
+        const built = ws.closeFrame(code, reason, false)
+        print("${label}: ${len(built)} ${built[0]} ${built[1]} ${built[2]} ${built[3]}")
+    } catch (e: WsError) {
+        print("${label}: ${name(e)}")
+    }
+}
+
+fn control(label: string, opcode: i64, size: i64) {
+    try {
+        print("${label}: ${len(ws.frame(Array<u8>(size), opcode, false))}")
+    } catch (e: WsError) {
+        print("${label}: ${name(e)}")
+    }
+}
+
+close("default", 1000, "")
+close("longest", 4000, "x".repeat(123))
+close("one more", 4000, "x".repeat(124))
+close("two bytes each", 4000, "é".repeat(62))
+close("no status", 1005, "")
+close("abnormal", 1006, "")
+close("handshake", 1015, "")
+close("below", 999, "")
+close("above", 5000, "")
+close("two to the sixteenth", 66536, "")
+control("ping", 9, 125)
+control("long ping", 9, 126)
+control("long pong", 10, 126)
+control("long close", 8, 126)
+control("long text", 1, 126)
+control("reserved", 3, 0)
+control("beyond four bits", 17, 0)
+
+fn echoed(label: string, size: i64) {
+    try {
+        print("${label}: ${len(ws.pingFrame(Array<u8>(size), false))} ${len(ws.pongFrame(Array<u8>(size), true))}")
+    } catch (e: WsError) {
+        print("${label}: ${name(e)}")
+    }
+}
+
+echoed("echo", 125)
+echoed("long echo", 200)
+
+fn masked(label: string, key: Array<u8>) {
+    try {
+        print("${label}: ${ws.maskPayload("Hello".copyBytes(), key)}")
+    } catch (e: WsError) {
+        print("${label}: ${name(e)}")
+    }
+}
+
+masked("mask", [0x37, 0xfa, 0x21, 0x3d])
+masked("no key", [])
+masked("short key", [1, 2, 3])
+masked("long key", [1, 2, 3, 4, 5])

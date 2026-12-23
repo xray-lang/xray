@@ -1,0 +1,13 @@
+// ws and wss URLs, RFC 6455 section 3 over RFC 3986.
+import ws
+
+for (text in ["ws://a.test", "WSS://a.test/chat?x=1", "ws://a.test:8080/", "wss://a.test:8443?x=/y", "ws://a.test:/p",
+              "ws://[::1]:9/p", "ws://a.test/é",
+              "ws://a.test/ HTTP/1.1", "ws://a.test/\r\nX: 1", "ws://a.test/\ty", "ws://a.test\r\nX: 1/", "ws://a b/",
+              "ws://a.test/\u{0}x", " ws://a.test/", "ws://user@a.test/", "ws://user:pw@a.test/", "ws://@a.test/",
+              "ws://a.test/#f", "ws://a.test:0/", "ws://a.test:65536/", "ws://a.test:8a/", "ws://a.test:80:90/",
+              "ws://::1/", "ws://[::1", "ws://[::1]x/", "ws://[]/", "ws://", "ws:///p", "ws:a.test", "ws:/a.test",
+              "http://a.test/", "a.test"]) {
+    const url = ws.parseUrl(text)
+    print(url == null ? "null" : "${url!.secure} ${url!.host} ${url!.port} ${url!.path}")
+}

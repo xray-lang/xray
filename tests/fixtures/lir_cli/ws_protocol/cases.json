@@ -1,0 +1,17 @@
+{
+  "handshake": {
+    "exit": 0,
+    "stdout": "none: HTTP/1.1 101 Switching Protocols|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=||\nchat: HTTP/1.1 101 Switching Protocols|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=|Sec-WebSocket-Protocol: chat.v1||\nline break: true\nline feed: true\ntwo names: true\nempty: true\nnot ASCII: true\nplain: GET /x?y=1 HTTP/1.1|Host: a.test|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==|Sec-WebSocket-Version: 13|Sec-WebSocket-Protocol: chat||\npath with break: null\npath with blank: null\npath with tab: null\nhost with break: null\nhost with blank: null\nhost with user: null\nno host: null\ntwo names: null\ntab in name: null\ntarget: true\ntarget with line feed: false\ntarget with tab: false\ntarget without slash: false\n",
+    "stderr": ""
+  },
+  "url": {
+    "exit": 0,
+    "stdout": "false a.test 80 /\ntrue a.test 443 /chat?x=1\nfalse a.test 8080 /\ntrue a.test 8443 /?x=/y\nfalse a.test 80 /p\nfalse ::1 9 /p\nfalse a.test 80 /é\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\n",
+    "stderr": ""
+  },
+  "control_frames": {
+    "exit": 0,
+    "stdout": "default: 4 136 2 3 232\nlongest: 127 136 125 15 160\none more: too large\ntwo bytes each: too large\nno status: close code\nabnormal: close code\nhandshake: close code\nbelow: close code\nabove: close code\ntwo to the sixteenth: close code\nping: 127\nlong ping: too large\nlong pong: too large\nlong close: too large\nlong text: 130\nreserved: opcode\nbeyond four bits: opcode\necho: 127 131\nlong echo: too large\nmask: [127, 159, 77, 81, 88]\nno key: mask key\nshort key: mask key\nlong key: mask key\n",
+    "stderr": ""
+  }
+}

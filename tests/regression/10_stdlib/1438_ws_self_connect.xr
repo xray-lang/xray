@@ -77,7 +77,7 @@ fn test_ws_self_connect() {
         } else {
             failed = failed + 1
         }
-        conn1.close()
+        try! conn1.close()
     }
 
     // I2: 20-message round trip; inner counter read after the loop.
@@ -95,7 +95,7 @@ fn test_ws_self_connect() {
                 success = success + 1
             }
         }
-        conn2.close()
+        try! conn2.close()
         if (success == count) {
             passed = passed + 1
         } else {
@@ -120,7 +120,7 @@ fn test_ws_self_connect() {
                 break
             }
         }
-        conn.close()
+        try! conn.close()
     }
     if (allOk) {
         passed = passed + 1

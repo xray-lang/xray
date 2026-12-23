@@ -42,6 +42,54 @@ def control(sock, opcode, masked):
     return bytes(b ^ key[i % 4] for i, b in enumerate(receive(sock, length)))
 
 
+def served(payload, opcode=8, masked=False):
+    key = b"abcd" if masked else b""
+    body = bytes(b ^ key[i % 4] for i, b in enumerate(payload)) if masked else payload
+    return bytes((0x80 | opcode, (0x80 if masked else 0) | len(body))) + key + body
+
+
+# What the peer sends, the close payload it gets back, and what the program
+# reports. RFC 6455 section 5.5.1 echoes the received code; section 7.4.1 has
+# 1007 for text that is not UTF-8. None stands for the end of the stream.
+ENDINGS = (
+    (served(b"\x03\xe9going"), b"\x03\xe9", "closed: 1001 [going]"),
+    (served(b"\x0f\xa1" + "\N{SNOWMAN}".encode()), b"\x0f\xa1", "closed: 4001 [\N{SNOWMAN}]"),
+    (served(b""), b"", "closed: 1005 []"),
+    (served(b"\x03"), b"\x03\xeaprotocol error", "protocol error: 1002 [protocol error]"),
+    (served(b"\x03\xed"), b"\x03\xeaprotocol error", "protocol error: 1002 [protocol error]"),
+    (served(b"\x03\xe8\xc3\x28"), b"\x03\xefinvalid utf8", "invalid utf8: 1007 [invalid utf8]"),
+    (served(b"\xc3\x28", 1), b"\x03\xefinvalid utf8", "invalid utf8: 1007 [invalid utf8]"),
+    (b"\x01\x01\xe2\x80\x02\x82x", b"\x03\xefinvalid utf8", "invalid utf8: 1007 [invalid utf8]"),
+    (None, None, "closed: 1006 []"),
+)
+
+
+def end_connections(peer):
+    # An odd number of endings, taken twice, meets each one in both roles.
+    for index, (wire, answer, _) in enumerate(ENDINGS * 2):
+        server = index % 2 == 1  # the program takes the server role
+        with peer.accept()[0] as sock:
+            sock.settimeout(8)
+            if not server:
+                upgrade(sock)
+            assert control(sock, 9, not server) == b""
+            if wire is None:
+                sock.shutdown(socket.SHUT_WR)
+                assert sock.recv(1) == b""
+                continue
+            if server and wire[0] & 0x80:
+                wire = served(wire[2:], wire[0] & 15, True)
+            elif server:
+                wire = b"\x01\x81abcd\x83" + b"\x80\x82abcd\xe3\x1a"
+            sock.sendall(wire)
+            assert control(sock, 8, not server) == answer, (index, wire)
+            assert sock.recv(1) == b""
+    with peer.accept()[0] as sock:
+        sock.settimeout(8)
+        upgrade(sock)
+        assert control(sock, 8, True) == b"\x0f\xa0" + b"x" * 123
+
+
 def serve(peer, outcomes):
     # Masking key 'abcd' applied to text 'ok'.
     masked_text = b"\x81\x82abcd\x0e\x09"
@@ -125,6 +173,8 @@ def serve(peer, outcomes):
                 close = control(sock, 8, client)
                 assert close[:2] == expected.to_bytes(2, "big"), close
                 outcomes.append(expected)
+        end_connections(peer)
+        outcomes.append("ended")
     except Exception as exc:
         outcomes.append(repr(exc))
 
@@ -148,7 +198,7 @@ def main():
         workspace = Path(tmp)
         env = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
         program = workspace / "exchange.xr"
-        program.write_bytes(f"const peerPort = {listen(peer, 30)}\n".encode() + fixture)
+        program.write_bytes(f"const peerPort = {listen(peer, 30)}\nconst endings = {2 * len(ENDINGS)}\n".encode() + fixture)
         exe = workspace / ("exchange.exe" if os.name == "nt" else "exchange")
         run_product([cli, "build", "--native", program, "-o", exe], workspace, env)
         confirm_binary(exe)
@@ -158,11 +208,12 @@ def main():
             server.start()
             result = run_product(command, workspace, env)
             server.join(12)
-            assert outcomes == [1000] * 7 + [1002, 1009, 1000, 1002, 1009, 1009, 1002, 1000, 1002], outcomes
+            assert outcomes == [1000] * 7 + [1002, 1009, 1000, 1002, 1009, 1009, 1002, 1000, 1002, "ended"], outcomes
             expected = (b"0 255\nab\ncd\nef\ngh\nok\nhi\n"
                         b"protocol error\nmessage too large\n"
                         b"ok\nprotocol error\nmessage too large\nmessage too large\n"
-                        b"protocol error\nok\nprotocol error\n")
+                        b"protocol error\nok\nprotocol error\n"
+                        + "".join(f"{line}\n" for *_, line in ENDINGS * 2).encode())
             assert result.stdout == expected and not result.stderr, result
 
 

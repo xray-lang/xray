@@ -55,7 +55,7 @@ go fn() {
             print("  FAIL  I1 local echo -- mismatch")
             failed = failed + 1
         }
-        conn1.close()
+        try! conn1.close()
     }
 
     // I2: Multiple messages round-trip (20 messages)
@@ -74,7 +74,7 @@ go fn() {
                 success = success + 1
             }
         }
-        conn2.close()
+        try! conn2.close()
         if (success == count) {
             print("  PASS  I2 multi messages (" + count.toString() + "/" + count.toString() + ")")
             passed = passed + 1
@@ -101,7 +101,7 @@ go fn() {
                 break
             }
         }
-        conn.close()
+        try! conn.close()
     }
     if (allOk) {
         print("  PASS  I3 multi clients (3x5 messages)")

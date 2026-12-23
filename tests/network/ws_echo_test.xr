@@ -44,7 +44,7 @@ if (conn.error != null) {
 
     // Close
     print("Closing...")
-    conn.close()
+    try! conn.close()
     print("Closed!")
 }
 
