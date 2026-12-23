@@ -1,0 +1,3 @@
+// A conversion from a float to an integer narrower than i64 passes the checker.
+fn narrow(value: f64) -> i8 { return value as i8 }
+print(narrow(5.75))

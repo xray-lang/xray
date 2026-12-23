@@ -1,4 +1,24 @@
 {
+  "lir_error_rethrow_reject/error-rethrow-reject": {
+    "diagnostic": ":8:11: INVOKE is not supported by LIR lowering yet",
+    "entry": "tests/lir/programs/error-rethrow-reject.xr",
+    "origin": "entry"
+  },
+  "lir_float_narrowing_reject/float-narrowing-reject": {
+    "diagnostic": ":2:31: numeric conversion involving a narrow scalar is not supported by LIR lowering yet",
+    "entry": "tests/lir/programs/float-narrowing-reject.xr",
+    "origin": "entry"
+  },
+  "lir_module_capture_callback_reject/module-capture-callback-reject": {
+    "diagnostic": ":6:7: instruction type or signature mismatch",
+    "entry": "tests/lir/programs/module-capture-callback-reject.xr",
+    "origin": "entry"
+  },
+  "lir_nullable_callable_reject/nullable-callable-reject": {
+    "diagnostic": ":2:7: invalid LIR construction argument",
+    "entry": "tests/lir/programs/nullable-callable-reject.xr",
+    "origin": "entry"
+  },
   "lir_payloaded_enum_tuple_reject/payloaded-enum-tuple-reject": {
     "diagnostic": ":7:7: Tuple field has no canonical inline value carrier is not supported by LIR lowering yet",
     "entry": "tests/lir/programs/payloaded-enum-tuple-reject.xr",

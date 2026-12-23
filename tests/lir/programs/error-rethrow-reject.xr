@@ -1,0 +1,10 @@
+// Throwing an erased error value again passes the checker.
+enum Failure { Bad { message: string } }
+
+fn fail(value: Error) throws(Error) -> i64 { throw value }
+
+fn answer() -> i64 {
+    const erased: Error = Failure.Bad{message: "owned"}
+    try { return fail(erased) } catch (e: Failure) { return 42 } catch (e) { return -1 }
+}
+print(answer())

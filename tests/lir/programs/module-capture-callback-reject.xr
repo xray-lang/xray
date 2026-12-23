@@ -1,0 +1,7 @@
+// A module function value that reads another module binding passes the checker.
+var state: i64 = 1
+
+fn apply(callback: fn(i64) -> i64) -> i64 { return callback(41) }
+
+const callback = fn(value: i64) { return value + state }
+print(apply(callback))
