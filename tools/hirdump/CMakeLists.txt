@@ -1,4 +1,4 @@
-add_executable(xray_hirdump hirdump.c)
+add_executable(xray_hirdump hirdump.c hirdump_checked.c)
 target_link_libraries(xray_hirdump PRIVATE xray_source_compile xray_hir_tree)
 target_include_directories(xray_hirdump PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_compile_features(xray_hirdump PRIVATE c_std_11)
