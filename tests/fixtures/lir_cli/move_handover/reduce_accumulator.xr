@@ -1,0 +1,11 @@
+fn work() -> i64 {
+    const xs = [1, 2, 3]
+    const seed: Array<i64> = []
+    const out = xs.reduce(fn(acc: move Array<i64>, x: i64) -> Array<i64> {
+        acc.push(x)
+        return acc
+    }, seed)
+    return len(out)
+}
+
+print(work())

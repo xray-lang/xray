@@ -9,6 +9,11 @@
     "stdout": "false\ntrue\nfalse\ntrue\nfalse\ntrue\n",
     "stderr": ""
   },
+  "channel_message_releases": {
+    "exit": 0,
+    "stdout": "false\nfalse\ntrue\nfalse\nfalse\ntrue\nfalse\n2\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\nfalse\ntrue\n",
+    "stderr": ""
+  },
   "class": {
     "exit": 0,
     "stdout": "3\n",
@@ -64,6 +69,11 @@
     "stdout": "11\n18\n64\n46\n",
     "stderr": ""
   },
+  "into_channel": {
+    "exit": 0,
+    "stdout": "2\n",
+    "stderr": ""
+  },
   "into_throwing_call": {
     "exit": 0,
     "stdout": "2\n",
@@ -87,6 +97,11 @@
   "one_branch": {
     "exit": 0,
     "stdout": "2\n2\n2\n0\n",
+    "stderr": ""
+  },
+  "reduce_accumulator": {
+    "exit": 0,
+    "stdout": "3\n",
     "stderr": ""
   },
   "ref_class_array": {

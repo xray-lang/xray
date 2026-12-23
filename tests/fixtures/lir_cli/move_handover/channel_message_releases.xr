@@ -1,0 +1,99 @@
+// A message is the only sender of another channel, so that channel closes when the
+// message ends: with its receiver, with a send that is not completed, or with the
+// channel that still stores it. An accumulator ends in the call that replaces it.
+import time
+
+fn delivered() {
+    const (tx, seen) = Channel<i64>(1)
+    const (out, inbox) = Channel<Sender<i64>>(1)
+    out.send(move tx)
+    print(seen.isClosed())
+    if (true) {
+        match (inbox.recv()) {
+            Recv.Value { value } => print(value.isClosed()),
+            _                    => assert(false),
+        }
+    }
+    print(seen.isClosed())
+}
+
+fn stored() {
+    const (tx, seen) = Channel<i64>(1)
+    if (true) {
+        const (out, inbox) = Channel<Sender<i64>>(1)
+        out.send(move tx)
+        print(seen.isClosed())
+        print(inbox.isClosed())
+    }
+    print(seen.isClosed())
+}
+
+fn waits(out: move Sender<Sender<i64>>, tx: move Sender<i64>) {
+    out.send(move tx)
+    print("not reached")
+}
+
+fn abandoned() {
+    const (tx, seen) = Channel<i64>(1)
+    const (out, inbox) = Channel<Sender<i64>>(0)
+    var task = go waits(move out, move tx)
+    time.sleep(5)
+    print(seen.isClosed())
+    task.cancel()
+    print(task.awaitResult().ordinal)
+    print(seen.isClosed())
+    print(inbox.isClosed())
+}
+
+fn full() {
+    const (ta, first) = Channel<i64>(1)
+    const (out, inbox) = Channel<Sender<i64>>(1)
+    out.send(move ta)
+    const (tb, second) = Channel<i64>(1)
+    if (true) {
+        const kept = move tb
+        print(out.trySend(kept) == SendResult.Full)
+        print(second.isClosed())
+    }
+    print(second.isClosed())
+    print(first.isClosed())
+    print(inbox.isClosed())
+}
+
+fn on_one_path(give: bool) {
+    const (tx, seen) = Channel<i64>(1)
+    const (out, inbox) = Channel<Sender<i64>>(1)
+    if (give) {
+        out.send(move tx)
+    } else {
+        tx.close()
+    }
+    print(seen.isClosed())
+    print(inbox.isClosed())
+}
+
+fn accumulated() {
+    const (ta, first) = Channel<i64>(1)
+    const (tb, second) = Channel<i64>(1)
+    const items = [1, 2, 3]
+    if (true) {
+        const last = items.reduce(fn(acc: move Sender<i64>, x: i64) -> Sender<i64> {
+            if (x == 2) {
+                return tb
+            }
+            return acc
+        }, ta)
+        print(last.isClosed())
+        last.close()
+    }
+    print(first.isClosed())
+    print(second.isClosed())
+}
+
+delivered()
+stored()
+abandoned()
+full()
+on_one_path(true)
+on_one_path(false)
+accumulated()
