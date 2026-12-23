@@ -27,6 +27,9 @@ add_test(NAME lir_bytecode_recursive_invoke COMMAND test_lir_bytecode --recursiv
 set_tests_properties(lir_bytecode_recursive_invoke PROPERTIES LABELS "unit;vm;lir;ownership" TIMEOUT 30)
 add_test(NAME lir_bytecode_alloc COMMAND test_lir_bytecode_alloc)
 set_tests_properties(lir_bytecode lir_bytecode_alloc PROPERTIES LABELS "unit;vm;lir;fast" TIMEOUT 30)
+# It repeats every program once per allocation. That takes 3 s on macOS and more
+# than 30 s on a loaded Windows CI machine.
+set_tests_properties(lir_bytecode_alloc PROPERTIES TIMEOUT 120)
 
 add_executable(test_rbc_code_owner ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_rbc_code_owner.c)
 target_link_libraries(test_rbc_code_owner PRIVATE xray_register_vm xray_lir_value_layout xray_native_runtime)
