@@ -1,0 +1,12 @@
+// A type parameter keeps the storable contract of its value, also when the
+// value is a function: a closure over a borrow is no such value.
+fn one<T, U>(x: T, callback: fn(item: T) -> U) -> U {
+    return callback(x)
+}
+
+fn read(r: ref i64) -> i64 {
+    return one(() => r, (item) => item())
+}
+
+var n = 1
+print(read(ref n))

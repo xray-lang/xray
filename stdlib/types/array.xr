@@ -1,4 +1,4 @@
-// @native-type id=1
+// @native-type id=1 library=prelude/array.xr
 struct Array<T> {
     @native("array_with_capacity", builtin)
     static withCapacity(capacity: i64) -> Array<T>
@@ -28,33 +28,12 @@ struct Array<T> {
     ref resize(length: i64, fill: T) -> Array<T>
     @native("array_concat", builtin)
     concat(...arrays: Array<T>) -> Array<T>
-    @native("array_index_of", builtin)
-    indexOf(value: T) -> i64
-    @native("array_contains", builtin)
-    contains(value: T) -> bool
     @native("array_join", builtin)
     join(separator?: string) -> string
     @native("array_reverse", builtin)
     ref reverse() -> Array<T>
     @native("array_sort", builtin)
     ref sort(compareFn?: fn(a: T, b: T) -> i64) -> Array<T>
-    // U is inferred only from the checked callback signature, not a receiver type parameter.
-    @native("array_map", builtin)
-    map(callback: fn(item: T, index: i64) -> U) -> Array<U>
-    @native("array_filter", builtin)
-    filter(callback: fn(item: T, index: i64) -> bool) -> Array<T>
-    @native("array_reduce", builtin)
-    reduce(callback: fn(acc: move U, item: T) -> U, initial: U) -> U
-    @native("array_for_each", builtin)
-    forEach(callback: fn(item: T, index: i64)) -> ()
-    @native("array_find", builtin)
-    find(callback: fn(item: T) -> bool) -> T?
-    @native("array_find_index", builtin)
-    findIndex(callback: fn(item: T) -> bool) -> i64
-    @native("array_every", builtin)
-    every(callback: fn(item: T) -> bool) -> bool
-    @native("array_some", builtin)
-    some(callback: fn(item: T) -> bool) -> bool
     @native("array_fill", builtin)
     ref fill(value: T, start?: i64, end?: i64) -> Array<T>
     // Byte bulk operations require an exact Array<u8> receiver.

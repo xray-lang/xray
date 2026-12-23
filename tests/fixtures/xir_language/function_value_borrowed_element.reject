@@ -1,0 +1,1 @@
+E0383: borrowed closure capture cannot escape through a generic or stored value parameter

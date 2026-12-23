@@ -131,18 +131,24 @@ static bool source_hash_query_types(SourceContext *ctx) {
     return true;
 }
 static bool source_hash_call(SourceContext *ctx, SourceNode *node, const SourceValue *evaluated,
-    XrXirType receiver_type, SourceValue *value) {
+    XrXirType receiver_type, SourceExpectedType expected, SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     SourceMemberAccessForm access = source_member_access_form(ctx, call.callee);
     const XrNativeTypeDeclaration *native = source_hash_native(ctx, receiver_type);
     const XrNativeMemberDeclaration *member = native ? source_native_member(ctx, native, access.name) : NULL;
+    if (member && member->function) {
+        SourceValue container;
+        if (evaluated) container = *evaluated;
+        else if (!expression(ctx, access.object, &container)) return false;
+        const XrXirTypeNode *type = xr_xir_type_node(&ctx->types, container.type);
+        const XrXirType types[] = {type->element, type->result};
+        return source_library_member_call(ctx, node, &container, (SourceSubstitution){types, native->parameter_count},
+            expected, value);
+    }
     if (!member || member->operation == XR_NATIVE_OPERATION_NONE || !member->is_method || member->is_static || !member->is_public)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "hash member has no admitted operation contract");
     if (call.type_arg_count || call.arg_count < 0 || member->parameter_count>2)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "hash method requires its declared ordinary arguments");
-    if (member->operation == XR_NATIVE_OPERATION_HASH_FOR_EACH)
-        return source_hash_for_each(ctx, node, evaluated, receiver_type, value) &&
-            source_hash_reference(ctx, call.callee, native, member);
     SourceValue operands[3] = {{0}};
     bool write = member->receiver == XR_NATIVE_RECEIVER_REF;
     if (evaluated && !write) operands[0] = *evaluated;

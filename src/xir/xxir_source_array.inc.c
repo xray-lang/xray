@@ -15,7 +15,7 @@ static const XrNativeMemberDeclaration *source_array_member(SourceContext *ctx,
     const XrNativeTypeDeclaration *array = xr_native_declaration_by_id(XR_NATIVE_DECLARATION_ARRAY);
     const XrNativeMemberDeclaration *member = source_native_member(ctx,array,name);
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return NULL;
-    if (!member || !member->is_public || member->operation == XR_NATIVE_OPERATION_NONE) {
+    if (!member || !member->is_public || (member->operation == XR_NATIVE_OPERATION_NONE && !member->function)) {
         source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array member has no admitted value-operation contract");
         return NULL;
     }
@@ -377,13 +377,22 @@ static bool source_array_set_values(SourceContext *ctx,SourceNode *node,SourceVa
     *value=args[2];return true;
 }
 #include "xxir_source_byte_array.inc.c"
-static bool source_array_call(SourceContext *ctx, SourceNode *node, const SourceValue *evaluated, SourceValue *value) {
+#include "xxir_source_library_members.inc.c"
+static bool source_array_call(SourceContext *ctx, SourceNode *node, const SourceValue *evaluated,
+    SourceExpectedType expected, SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     SourceMemberAccessForm access = source_member_access_form(ctx, call.callee);
     const XrNativeMemberDeclaration *member = source_array_member(ctx, call.callee, access.name);
     if (!member) return false;
     if (member->is_static || !member->is_method)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array call requires an instance method");
+    if (member->function) {
+        SourceValue array;
+        if (evaluated) array = *evaluated;
+        else if (!expression(ctx, access.object, &array)) return false;
+        const XrXirType element = xr_xir_array_element(&ctx->types, array.type);
+        return source_library_member_call(ctx, node, &array, (SourceSubstitution){&element, 1}, expected, value);
+    }
     SourceArrayRecipe recipe = source_array_recipe(member->operation);
     if (recipe != SOURCE_ARRAY_NONE)
         return source_array_member_reference(ctx, node, member) &&

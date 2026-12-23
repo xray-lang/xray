@@ -22,6 +22,7 @@ typedef struct SourceDirectRequest {
     const SourceValue *receiver;
     SourceExpectedType expected_result;
     bool fixed_generic_values;
+    bool runs_member; /* a function of the library that a member of a built-in type runs */
     /* The place syntax of a ref receiver, NULL for a value receiver. */
     SourceNode *reference_receiver;
     bool json_encoding, json_path_root, json_path_projection;
@@ -101,9 +102,10 @@ static bool source_direct_arguments(SourceContext *ctx, SourceNode *node,
         (call->arg_count && !call->arguments) || (prefix && !request->prefix.types))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"direct call declaration shape mismatch");
     const XrXirFunctionIdentity *identity = &ctx->identities[index];
-    uint32_t declared_prefix = identity->nominal_owner ?
+    uint32_t declared_prefix = request->runs_member ? prefix : identity->nominal_owner ?
         ctx->nominals.declarations[identity->nominal_owner-1].parameter_count : 0;
-    if (prefix != declared_prefix || (!!request->receiver != (identity->method_kind == XR_XIR_READ_METHOD)))
+    if (prefix != declared_prefix || (request->runs_member && identity->nominal_owner) ||
+        !!request->receiver != (request->runs_member || identity->method_kind == XR_XIR_READ_METHOD))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"direct call parameter owner mismatch");
     uint32_t own = count-prefix, supplied = (uint32_t)call->arg_count+offset;
     const XrXirConstraint *constraints=ctx->generics[index].constraints;
@@ -132,6 +134,7 @@ static bool source_direct_arguments(SourceContext *ctx, SourceNode *node,
         .json_path_root=request->json_path_root,.json_edit_root=request->json_edit_root,
         .json_input=json_input};
     plan.declaration.function=index;
+    plan.declaration.runs_member=request->runs_member;
     plan.caller_coordinates=expectation;
     if(identity->promises&XR_XIR_FUNCTION_REST) {
         plan.rest_count=function.parameter_count;plan.rest_array=UINT32_MAX;

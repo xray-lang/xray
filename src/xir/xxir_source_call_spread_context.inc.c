@@ -38,15 +38,6 @@ static bool source_call_spread_field_plans(SourceContext *ctx,SourceNode *node,
     }
     return true;
 }
-static SourceExpressionPlan *source_call_argument_value_plan(SourceExpressionPlan *argument) {
-    if (source_is(argument->syntax, XR_HIR_NODE_SPREAD) && argument->call_projection) {
-        SourceCallProjection *projection=argument->call_projection;
-        SourceCallSpread *spread=projection->spread;
-        if (spread->field_plans && spread->field_plans[projection->field])
-            return spread->field_plans[projection->field];
-    }
-    return argument;
-}
 static bool source_call_spread_context(SourceContext *ctx,SourceCallSpread *spread,
     SourceExpressionPlan *literal,const SourceCallPlan *formal) {
     SourceExpectedType *fields=source_recipe_storage(ctx,spread->count,sizeof(*fields));

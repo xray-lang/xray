@@ -178,7 +178,11 @@ static XrXirStatus query_call_signature(SourceQueryCopy *copy,const XrXirSourceC
         if(!signature->owner_type.known)return XR_XIR_BAD_TYPE;
         receivers=callee->checked_receiver_count;
     }
-    if(receivers!=signature->receiver_count)return XR_XIR_BAD_STRUCTURE;
+    /* A member of a built-in type may run a function of the library, which declares the receiver by name. */
+    bool runs_member=signature->receiver_count&&!receivers&&callee->kind==XR_XIR_SOURCE_FUNCTION&&
+        !(callee->parent&&callee->parent<=view->declaration_count&&
+            view->declarations[callee->parent-1].kind==XR_XIR_SOURCE_TYPE);
+    if(!runs_member&&receivers!=signature->receiver_count)return XR_XIR_BAD_STRUCTURE;
     if(native) {
         uint32_t owner=view->declarations[callee->parent-1].native_identity;
         bool receiver=owner==XR_NATIVE_DECLARATION_ARRAY?xr_xir_type_is_array(view->types,signature->owner_type.type):

@@ -210,6 +210,9 @@ static XrXirType member_substitute_node(MemberContext *c, const MemberApplicatio
         for (uint32_t p = 0; p < node.parameter_count && c->status == XR_XIR_OK; ++p) {
             parameters[p] = node.parameters[p];
             parameters[p].type = member_remap(c, app, map, parameters[p].type);
+            if (node.kind == XR_XIR_TYPE_CALLABLE && c->status == XR_XIR_OK)
+                parameters[p].escaping = xr_xir_substituted_parameter_escaping(c->source, &node.parameters[p],
+                    &c->types, parameters[p].type);
             member_span(c, &node, parameters[p].type);
         }
         node.parameters = parameters;

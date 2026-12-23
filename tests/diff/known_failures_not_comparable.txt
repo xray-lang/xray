@@ -215,7 +215,7 @@ tests/diff/cases/semantics/stdlib/mem_volatile_shared_core.xr  # error: foreign 
 tests/diff/cases/semantics/stdlib/net_copy_bidirectional_cancel.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `net.NetError`)
 tests/diff/cases/semantics/stdlib/net_copy_bidirectional_error_enum.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `net.NetError`)
 tests/diff/cases/semantics/stdlib/net_copy_bidirectional_transfer.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `net.NetError`)
-tests/diff/cases/semantics/stdlib/net_copy_bidirectional_type_surface.xr  # error: callback argument requires exact shape and an admitted advertised bound
+tests/diff/cases/semantics/stdlib/net_copy_bidirectional_type_surface.xr  # error: the function may throw an error that this place does not accept
 tests/diff/cases/semantics/stdlib/parallel_plan_close_during_dispatch.xr  # error: parallel callback must run on an ordinary worker without suspending, throwing or creating tasks
 tests/diff/cases/semantics/stdlib/parallel_plan_nested_dispatch_cleanup.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `parallel.ParallelError`)
 tests/diff/cases/semantics/stdlib/pointer_foreign_offset_lifetime_shared_core.xr  # error: import requires an exported declaration

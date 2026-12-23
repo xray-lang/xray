@@ -10,7 +10,7 @@
     "stderr": ""
   },
   "callback_mixed_mismatch": {
-    "source_error": ":3:13: error: callback argument requires exact shape and an admitted advertised bound"
+    "source_error": ":3:13: error: a parameter of the function has another type than this place gives it"
   },
   "callback_parameters": {
     "exit": 0,
@@ -18,7 +18,7 @@
     "stderr": ""
   },
   "callback_parameters_mismatch": {
-    "source_error": ":3:12: error: callback argument requires exact shape and an admitted advertised bound"
+    "source_error": ":3:12: error: a parameter of the function has another type than this place gives it"
   },
   "callback_scalars": {
     "exit": 0,
@@ -31,7 +31,7 @@
     "stderr": ""
   },
   "callback_result_mismatch": {
-    "source_error": ":3:12: error: callback argument requires exact shape and an admitted advertised bound"
+    "source_error": ":3:12: error: the function returns another type than this place needs"
   },
   "roundtrip": {
     "exit": 0,

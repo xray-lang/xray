@@ -1,0 +1,36 @@
+// Functions are ordinary values of a type parameter: elements, arguments and
+// what a callback returns.
+fn leaf() -> i64 {
+    return 7
+}
+
+fn one<T, U>(x: T, callback: fn(item: T) -> U) -> U {
+    return callback(x)
+}
+
+fn mapped<T, U>(xs: Array<T>, callback: fn(item: T) -> U) -> Array<U> {
+    var out: Array<U> = []
+    for (x in xs) {
+        out.push(callback(x))
+    }
+    return out
+}
+
+fn same(xs: Array<fn() -> i64>) -> Array<fn() -> i64> {
+    return mapped(xs, (item) => item)
+}
+
+fn main() {
+    print(one(1, (item) => leaf)())
+    print(one(leaf, (item) => item())) // the argument is a function
+    print(same([leaf])[0]())
+    print([1, 2].map((item) => () => item)[1]())
+    var n = 1
+    const got = one(() => {
+        n = n + 1
+        return n
+    }, (step) => step() + step())
+    print(got * 10 + n)
+}
+
+main()

@@ -1,0 +1,5 @@
+// The members of Set that are written in the language. The first parameter is the receiver.
+
+export fn forEach<T: Hashable>(xs: Set<T>, callback: fn(value: T)) -> () {
+    for (value in xs.values()) { callback(value) }
+}

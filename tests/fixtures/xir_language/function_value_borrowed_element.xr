@@ -1,0 +1,13 @@
+// The function that stores its type parameter would keep the borrow.
+fn keep<T>(xs: ref Array<T>, x: T) {
+    xs.push(x)
+}
+
+fn read(r: ref i64) -> i64 {
+    var functions: Array<fn() -> i64> = []
+    keep(ref functions, () => r)
+    return functions[0]()
+}
+
+var n = 1
+print(read(ref n))

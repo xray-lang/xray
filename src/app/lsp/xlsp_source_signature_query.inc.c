@@ -149,8 +149,9 @@ static XrXirStatus signature_parameters(const XlspSourceSnapshot *s,const XrXirS
             parameter->type.known!=declaration->parameters[index].known||parameter->type.type!=declaration->parameters[index].type||
             parameter->type.generic_owner!=declaration->parameters[index].generic_owner)return XR_XIR_BAD_STRUCTURE;
         if(index>=call->parameter_count||!call->parameters[index].known)return XR_XIR_BAD_STRUCTURE;
-        bool receiver=syntax->declarations[i].role==XR_XIR_SOURCE_SYNTAX_RECEIVER;
-        if(receiver!=(index<call->receiver_count))return XR_XIR_BAD_STRUCTURE;
+        /* The function that a member of a built-in type runs declares its receiver by name. */
+        bool receiver=index<call->receiver_count;
+        if(!receiver&&syntax->declarations[i].role==XR_XIR_SOURCE_SYNTAX_RECEIVER)return XR_XIR_BAD_STRUCTURE;
         uint32_t flags=call->parameter_flags?call->parameter_flags[index]:0;
         XrXirSourceType shown=call->parameters[index++];
         if(receiver)continue;

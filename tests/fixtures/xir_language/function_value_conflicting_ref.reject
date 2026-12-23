@@ -1,0 +1,1 @@
+E0382: ref argument lends a variable captured by a closure that is stored, joined or escapes

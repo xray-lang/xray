@@ -1,0 +1,5 @@
+// The members of Map that are written in the language. The first parameter is the receiver.
+
+export fn forEach<K: Hashable, V>(xs: Map<K, V>, callback: fn(key: K, value: V)) -> () {
+    for (key, value in xs) { callback(key, value) }
+}

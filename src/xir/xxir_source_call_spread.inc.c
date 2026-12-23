@@ -189,9 +189,7 @@ static bool source_call_expand_reserve(SourceContext *ctx,SourceNode *node,
 static bool source_call_expand(SourceContext *ctx,SourceNode *node,SourceCallSyntax *call,
     SourceCallPlan *formal,uint32_t parameter_count) {
     formal->display_syntax=call;
-    if(formal->family!=SOURCE_CALL_NATIVE_CALLBACK&&!source_hir_call_prepare(ctx,node,formal,parameter_count))return false;
-    if (call->arg_labels && !formal->signature.owner &&
-        !source_hir_call_prepare(ctx,node,formal,parameter_count)) return false;
+    if(!source_hir_call_prepare(ctx,node,formal,parameter_count))return false;
     if (!source_call_binding_begin(ctx,node,formal,call)) return false;
     bool present=formal->argument_contexts!=NULL||formal->rest_count||formal->named_arguments;
     for (int a=0;a<call->arg_count;++a) {
@@ -273,7 +271,7 @@ append_entry:;
             XrXirTypedBodyAction parameter_action={0};
             /* Array's real native contract classifies expansion as READ. It
              * grants no use; contextual types and actual ACCESS are checked later. */
-            if(!source_call_rest_argument(formal,count-1)&&formal->family!=SOURCE_CALL_NATIVE_CALLBACK&&!source_hir_call_use(ctx,input,formal,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_PLAN,
+            if(!source_call_rest_argument(formal,count-1)&&!source_hir_call_use(ctx,input,formal,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_PLAN,
                 .formal=parameter,.spread=spread!=NULL,.failure="call spread cannot satisfy a ref parameter"},NULL,&parameter_action))goto done;
             entry->reference=parameter_action.reference;
             if(source_call_rest_argument(formal,count-1)&&access!=XR_CALL_ARG_PLAIN) {

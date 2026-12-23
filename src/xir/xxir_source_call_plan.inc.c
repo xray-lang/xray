@@ -44,7 +44,7 @@ static bool source_call_syntax(SourceContext *ctx,SourceNode *node,SourceCallSyn
     return true;
 }
 typedef enum SourceCallFamily { SOURCE_CALL_FUNCTION, SOURCE_CALL_REQUIREMENT, SOURCE_CALL_CONSTRUCTOR,
-    SOURCE_CALL_INDIRECT, SOURCE_CALL_NATIVE, SOURCE_CALL_VARIADIC_READ, SOURCE_CALL_NATIVE_CALLBACK } SourceCallFamily;
+    SOURCE_CALL_INDIRECT, SOURCE_CALL_NATIVE, SOURCE_CALL_VARIADIC_READ } SourceCallFamily;
 typedef struct SourceCallStorage {
     XrXirType *types;
     SourceValue *values;
@@ -145,7 +145,7 @@ static XrXirType source_call_argument_type(const SourceCallPlan *plan,uint32_t a
     return source_call_parameter_type(plan,source_call_argument_parameter(plan,argument));
 }
 static bool source_call_caller_parameters(const SourceCallPlan *plan) {
-    return plan->family==SOURCE_CALL_INDIRECT || plan->family==SOURCE_CALL_NATIVE_CALLBACK || plan->family==SOURCE_CALL_NATIVE ||
+    return plan->family==SOURCE_CALL_INDIRECT || plan->family==SOURCE_CALL_NATIVE ||
         plan->family==SOURCE_CALL_VARIADIC_READ;
 }
 static bool source_hir_call_prepare(SourceContext *ctx,SourceNode *node,SourceCallPlan *plan,uint32_t count) {
@@ -284,8 +284,9 @@ static bool source_call_observe(SourceContext *ctx,SourceNode *node,XrXirInferen
                     "callable inference view is invalid" : "callable inference evidence is invalid"); return false; }
             }
             XrXirStatus status=xr_xir_compile_inference_observe(state, &ctx->types, (XrXirInferencePair){formal,evidence});
-            if (status!=XR_XIR_OK) { source_fail(ctx,node,status,requirement ?
-                "method type evidence is inconsistent" : "direct call type evidence is inconsistent"); return false; }
+            if (status!=XR_XIR_OK) { source_fail(ctx,node,status,xr_xir_callable_signature(&ctx->types,formal) ?
+                xr_xir_callable_mismatch(&ctx->types,evidence,formal,true) :
+                "the arguments give one type parameter different types"); return false; }
     return true;
 }
 /* A ref argument transports the binding's stable Cell owner. The common
@@ -376,7 +377,16 @@ static bool source_call_open_callback_context(SourceContext *ctx,SourceNode *arg
     SourceSubstitution partial={known.arguments,known.argument_count};
     if (!source_substitute(ctx,&partial,header_type,0,&header_type)) return false;
     *output=(SourceExpectedType){.present=true,.type=header_type,.infer_result=true};
-    return true;
+    /* A closure whose result the tree knows is built to that result. */
+    XrXirType inferred;
+    if (!source_is(argument, XR_HIR_NODE_CLOSURE) || !source_tree_type(ctx,argument->row.type,0,&inferred))
+        return ctx->diagnostic.status==XR_XIR_OK;
+    const XrXirTypeNode *known_type=xr_xir_callable_signature(&ctx->types,inferred);
+    if (!known_type || known_type->result==XR_XIR_UNIT) return true;
+    header=*xr_xir_callable_signature(&ctx->types,header_type);
+    header.result=known_type->result;
+    output->infer_result=false;
+    return source_intern_type(ctx,header,&output->type);
 }
 
 static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,

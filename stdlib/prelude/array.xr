@@ -1,0 +1,83 @@
+// The members of Array that are written in the language. The first parameter is
+// the receiver: `xs.map(f)` runs `map(xs, f)`. A callback sees the elements that
+// the receiver has when the call starts.
+
+export fn map<T, U>(xs: Array<T>, callback: fn(item: T, index: i64) -> U) -> Array<U> {
+    var out: Array<U> = []
+    for (i in 0..len(xs)) { out.push(callback(xs[i], i)) }
+    return out
+}
+
+// @brief map
+export fn mapItems<T, U>(xs: Array<T>, callback: fn(item: T) -> U) -> Array<U> {
+    var out: Array<U> = []
+    for (i in 0..len(xs)) { out.push(callback(xs[i])) }
+    return out
+}
+
+export fn filter<T>(xs: Array<T>, callback: fn(item: T, index: i64) -> bool) -> Array<T> {
+    var out: Array<T> = []
+    for (i in 0..len(xs)) {
+        const item = xs[i]
+        if (callback(item, i)) { out.push(item) }
+    }
+    return out
+}
+
+// @brief filter
+export fn filterItems<T>(xs: Array<T>, callback: fn(item: T) -> bool) -> Array<T> {
+    var out: Array<T> = []
+    for (i in 0..len(xs)) {
+        const item = xs[i]
+        if (callback(item)) { out.push(item) }
+    }
+    return out
+}
+
+export fn forEach<T>(xs: Array<T>, callback: fn(item: T, index: i64)) -> () {
+    for (i in 0..len(xs)) { callback(xs[i], i) }
+}
+
+// @brief forEach
+export fn forEachItem<T>(xs: Array<T>, callback: fn(item: T)) -> () {
+    for (i in 0..len(xs)) { callback(xs[i]) }
+}
+
+export fn reduce<T, U>(xs: Array<T>, callback: fn(acc: move U, item: T) -> U, initial: U) -> U {
+    var acc = initial
+    for (i in 0..len(xs)) { acc = callback(move acc, xs[i]) }
+    return acc
+}
+
+export fn find<T>(xs: Array<T>, callback: fn(item: T) -> bool) -> T? {
+    for (i in 0..len(xs)) {
+        const item = xs[i]
+        if (callback(item)) { return item }
+    }
+    return null
+}
+
+export fn findIndex<T>(xs: Array<T>, callback: fn(item: T) -> bool) -> i64 {
+    for (i in 0..len(xs)) { if (callback(xs[i])) { return i } }
+    return -1
+}
+
+export fn every<T>(xs: Array<T>, callback: fn(item: T) -> bool) -> bool {
+    for (i in 0..len(xs)) { if (!callback(xs[i])) { return false } }
+    return true
+}
+
+export fn some<T>(xs: Array<T>, callback: fn(item: T) -> bool) -> bool {
+    for (i in 0..len(xs)) { if (callback(xs[i])) { return true } }
+    return false
+}
+
+export fn indexOf<T: Equal>(xs: Array<T>, value: T) -> i64 {
+    for (i in 0..len(xs)) { if (xs[i] == value) { return i } }
+    return -1
+}
+
+export fn contains<T: Equal>(xs: Array<T>, value: T) -> bool {
+    for (i in 0..len(xs)) { if (xs[i] == value) { return true } }
+    return false
+}

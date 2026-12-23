@@ -1,4 +1,4 @@
-// @native-type id=10
+// @native-type id=10 library=prelude/map.xr
 struct Map<K: Hashable, V> {
     @native("map_get", builtin)
     get(key: K) -> V?
@@ -18,8 +18,6 @@ struct Map<K: Hashable, V> {
     values() -> Array<V>
     @native("map_entries", builtin)
     entries() -> Array<(K, V)>
-    @native("hash_for_each", builtin)
-    forEach(callback: fn(key: K, value: V)) -> ()
     // Iteration protocol — iterator() yields each key K (used by
     // single-variable `for (k in m)`); entriesIterator() yields each
     // (key, value) tuple (used by `for (k, v in m)`).

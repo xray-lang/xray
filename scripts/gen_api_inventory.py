@@ -1012,9 +1012,10 @@ def native_type_items(root: Path, path: Path, text: str, native: gen_native_decl
             signature = normalize_signature(params, result, source_throws_clause(member.signature, 0))
             kind = "static-method" if member.static else "method"
         entry = item(category="native-type", namespace=native.name, name=member.name, kind=kind,
-                     signature=signature, source=rel(root, path), line=member.line, **doc)
+                     signature=signature, line=member.line, **doc,
+                     source=f"stdlib/{native.library}" if member.function else rel(root, path))
         entry.update(native_type_id=native.number, native_member_id=member_id, column=member.column,
-                     operation=member.operation, xir_admitted=member.operation != "NONE")
+                     operation=member.operation, xir_admitted=member.operation != "NONE" or bool(member.function))
         if not member.static:
             entry["receiver"] = member.receiver.lower()
         out.append(entry)
@@ -1027,7 +1028,7 @@ def collect_native_types(root: Path) -> list[dict[str, Any]]:
     for path in sorted((root / "stdlib/types").glob("*.xr")):
         text = path.read_text(encoding="utf-8")
         if gen_native_declarations.TYPE_MARKER.search(text):
-            for native in gen_native_declarations.parse_source(text):
+            for native in gen_native_declarations.read_types(root, path):
                 if native.members:
                     out.extend(native_type_items(root, path, text, native, cards))
             continue

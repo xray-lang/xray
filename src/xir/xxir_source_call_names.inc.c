@@ -60,17 +60,19 @@ static XrXirStatus source_hir_call_names(void *data, const XrXirTypedSignatureIn
     } else if (signature->count != signature->parameter_offset) {
         return XR_XIR_BAD_STRUCTURE;
     }
-    if (count < 0 || (count && !parameters) || signature->parameter_offset > signature->count ||
-        (uint32_t)count != signature->count - signature->parameter_offset) return XR_XIR_BAD_STRUCTURE;
+    /* A function that a member runs declares its receiver as a parameter. */
+    const uint32_t offset = signature->runs_member ? 0 : signature->parameter_offset;
+    if (count < 0 || (count && !parameters) || offset > signature->count ||
+        (uint32_t)count != signature->count - offset) return XR_XIR_BAD_STRUCTURE;
     XrXirLiteral *names = signature->count ? source_alloc(ctx, signature->count, sizeof(*names)) : NULL;
     if (signature->count && !names) return ctx->diagnostic.status;
-    for (uint32_t p = 0; p < signature->parameter_offset; ++p) names[p] = (XrXirLiteral){0};
+    for (uint32_t p = 0; p < offset; ++p) names[p] = (XrXirLiteral){0};
     for (int p = 0; p < count; ++p) {
         if (!source_request_poll(ctx, node)) return ctx->diagnostic.status;
         const SourceParameter *parameter = parameters[p];
         if (!parameter) return XR_XIR_BAD_STRUCTURE;
         if (source_parameter_form(ctx, parameter).pattern) {
-            names[(uint32_t)p + signature->parameter_offset] = (XrXirLiteral){0};
+            names[(uint32_t)p + offset] = (XrXirLiteral){0};
             continue;
         }
         if (!source_parameter_form(ctx, parameter).name || !*source_parameter_form(ctx, parameter).name) return XR_XIR_BAD_STRUCTURE;
@@ -78,7 +80,7 @@ static XrXirStatus source_hir_call_names(void *data, const XrXirTypedSignatureIn
         if (!name) return ctx->diagnostic.status;
         size_t length = source_text_size(ctx, name);
         if (length > UINT32_MAX) return XR_XIR_OVERFLOW;
-        names[(uint32_t)p + signature->parameter_offset] = (XrXirLiteral){name, (uint32_t)length};
+        names[(uint32_t)p + offset] = (XrXirLiteral){name, (uint32_t)length};
     }
     if (!requirement) {
         ctx->bodies[signature->function].call_parameter_names = names;

@@ -29,7 +29,7 @@ REFUSED = (
      'declared no_suspend function may suspend or call an unqualified callable'),
     ('declared-errors', 'enum E{Bad}\nfn use(callback:fn()->i64)->i64{return callback()}\n'
      'print(use(fn() throws(E)->i64{throw E.Bad}))\n',
-     'callback argument requires exact shape and an admitted advertised bound'))
+     'the function may throw an error that this place does not accept'))
 
 
 def main():

@@ -656,8 +656,10 @@ static void check_source_transport(const XrXirCompileContext *work) {
     xr_compile_session_free(session);
     session=NULL;
     source_packet_widen_raw(&packet);
-    XrXirLibraryModuleInput binding={authority,"lib.xr"};
-    XrXirLibraryInput library_input={packet.bytes,packet.length,{0},&binding,1};
+    /* The array members that the text calls bring their module along. */
+    XrXirLibraryModuleInput bindings[]={{authority,"lib.xr"},
+        {{XR_MODULE_IDENTITY_STDLIB,"prelude",absolute},"prelude/array.xr"}};
+    XrXirLibraryInput library_input={packet.bytes,packet.length,{0},bindings,2};
     xr_sha256(packet.bytes,packet.length,library_input.sha256);
     XrXirLibraryCatalog *catalog=NULL;
     CHECK(xr_xir_compile_library_catalog_new_v2(work,&library_input,1,&catalog)==XR_XIR_OK);

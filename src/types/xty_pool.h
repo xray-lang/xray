@@ -182,6 +182,13 @@ static inline bool xr_xir_callable_parameter_storage_valid(const XrXirTypes *typ
     return parameter->mode == XR_PARAM_READ || parameter->mode == XR_PARAM_MOVE ? !cell :
         parameter->mode == XR_PARAM_REF && cell;
 }
+/* A function value given for a type parameter outlives the call. A substituted
+ * parameter is therefore escaping although its declaration names no function. */
+static inline bool xr_xir_substituted_parameter_escaping(const XrXirTypes *source_types,
+    const XrXirCallableParameter *declared, const XrXirTypes *types, XrXirType substituted) {
+    return declared->escaping || (!xr_xir_callable_signature(source_types, declared->type) &&
+        xr_xir_callable_signature(types, substituted) && !xr_xir_type_is_c_callable(types, substituted));
+}
 XR_FUNC bool xr_xir_type_is_nominal(const XrXirTypes *types, XrXirType type);
 /* Classification grants neither descriptor validity nor operation authority. */
 XR_FUNC bool xr_xir_type_is_struct(const XrXirTypes *types, XrXirType type);

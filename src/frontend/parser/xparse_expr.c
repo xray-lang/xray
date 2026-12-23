@@ -1053,11 +1053,17 @@ AstNode *xr_parse_template_string(Parser *parser) {
     return node;
 }
 
+static AstNode *tuple_literal_at(Parser *parser, AstNode **elements, int count, int line, int column) {
+    AstNode *node = xr_ast_tuple_literal(parser->compiler_session, elements, count, line);
+    if (node) node->column = column;
+    return node;
+}
+
 // Parse grouping expression: (expression)
 AstNode *xr_parse_grouping(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     XR_DCHECK(parser != NULL, "parse_grouping: NULL parser");
-    int line = parser->previous.line;
+    int line = parser->previous.line, column = parser->previous.column;
     bool select_operand = parser->select_operand_depth != 0 &&
                           parser->select_operand_depth == parser->recursion_depth;
 
@@ -1087,7 +1093,7 @@ AstNode *xr_parse_grouping(Parser *parser) {
         }
         /* `()` is the unit literal — the unique value of the unit type
          * `()`. Constant-folded to a singleton at lower time. */
-        return xr_ast_tuple_literal(parser->compiler_session, NULL, 0, line);
+        return tuple_literal_at(parser, NULL, 0, line, column);
     }
 
     // Case 2: arrow-function head — `(...) => body`.
@@ -1295,7 +1301,7 @@ AstNode *xr_parse_grouping(Parser *parser) {
     if (has_discard && !xr_parser_check(parser,TK_ASSIGN)) {
         xr_parser_error(parser,"discard is only valid in a Tuple assignment target");return NULL;
     }
-    return xr_ast_tuple_literal(parser->compiler_session, elems, count, line);
+    return tuple_literal_at(parser, elems, count, line, column);
 }
 
 // Parse a bare single-parameter lambda after Pratt consumed `=>`.

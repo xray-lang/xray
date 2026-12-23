@@ -89,6 +89,34 @@ static XrXirStatus conversion_interface(const XrXirTypedConversionContext *conte
     }
     return conversion_failure(reason,XR_XIR_BAD_TYPE,"interface value requires a class already present in the inferred array");
 }
+/* Says in the words of a declaration what keeps a value from a place that takes
+ * a function. An open place still has type parameters, so its types are left out. */
+XR_FUNC const char *xr_xir_callable_mismatch(const XrXirTypes *types, XrXirType actual, XrXirType expected, bool open) {
+    const XrXirTypeNode *from = xr_xir_callable_signature(types, actual), *to = xr_xir_callable_signature(types, expected);
+    if (!from) return "a function is required here";
+    if (!to) return "a function cannot stand here";
+    if (from->parameter_count != to->parameter_count)
+        return "the function takes a different number of parameters than this place gives it";
+    if ((from->flags ^ to->flags) & XR_XIR_CALLABLE_C_ABI) return "a CFn and an ordinary function are different types";
+    if ((from->flags ^ to->flags) & XR_XIR_CALLABLE_REST) return "only one of the two functions takes rest arguments";
+    for (uint32_t p = 0; p < from->parameter_count; ++p) {
+        const XrXirCallableParameter *has = &from->parameters[p], *needs = &to->parameters[p];
+        if (has->mode != needs->mode)
+            return needs->mode == XR_PARAM_MOVE ? "a parameter of the function must be declared 'move': this place hands the value over" :
+                needs->mode == XR_PARAM_REF ? "a parameter of the function must be declared 'ref'" :
+                "a parameter of the function is declared 'move' or 'ref', but this place only lets it read the value";
+        if (!open && has->type != needs->type) return "a parameter of the function has another type than this place gives it";
+        if (!open && has->escaping != needs->escaping)
+            return has->escaping ? "the function keeps a function value that this place only lends to it" :
+                "a function parameter must be declared 'escaping' here";
+    }
+    if (from->result == XR_XIR_UNIT && to->result != XR_XIR_UNIT) return "the function returns nothing, but this place needs a value";
+    if (!open && from->result != to->result) return "the function returns another type than this place needs";
+    if (!open && !xr_xir_error_bound_accepts(types, from->element, to->element))
+        return "the function may throw an error that this place does not accept";
+    if (to->flags & ~from->flags & XR_XIR_CALLABLE_NO_SUSPEND) return "the function may suspend, but this place needs a no_suspend function";
+    return "the function does not fit the function type of this place";
+}
 XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionContext *context,
     const XrXirTypedConversionInput *input,XrXirTypedConversion *output,const char **reason) {
     if(reason)*reason=NULL;
@@ -112,7 +140,7 @@ XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionCont
         if(input->argument_bound && xr_xir_callable_signature(context->types,input->actual) &&
             xr_xir_callable_signature(context->types,expected)) {
             status=xr_xir_compile_callable_weakening(context->compile,context->types,input->actual,expected);
-            if(status!=XR_XIR_OK)return conversion_failure(reason,status,"callback argument requires exact shape and an admitted advertised bound");
+            if(status!=XR_XIR_OK)return conversion_failure(reason,status,xr_xir_callable_mismatch(context->types,input->actual,expected,false));
             node.kind=XR_XIR_TYPED_CONVERSION_COPY;node.root=XR_XIR_TYPED_CONVERSION_ROOT_ARGUMENT;node.declared_bound=expected;
         } else if(input->actual==expected) {
             if(!input->inferred && xr_xir_callable_signature(context->types,input->actual)) {

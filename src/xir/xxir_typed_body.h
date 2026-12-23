@@ -155,26 +155,19 @@ typedef struct XrXirTypedPlaceAction {
 } XrXirTypedPlaceAction;
 typedef enum XrXirTypedCallFamily {
     XR_XIR_TYPED_CALL_FUNCTION,XR_XIR_TYPED_CALL_REQUIREMENT,XR_XIR_TYPED_CALL_CONSTRUCTOR,
-    XR_XIR_TYPED_CALL_INDIRECT,XR_XIR_TYPED_CALL_NATIVE,XR_XIR_TYPED_CALL_VARIADIC_READ,XR_XIR_TYPED_CALL_NATIVE_CALLBACK
+    XR_XIR_TYPED_CALL_INDIRECT,XR_XIR_TYPED_CALL_NATIVE,XR_XIR_TYPED_CALL_VARIADIC_READ
 } XrXirTypedCallFamily;
-typedef struct XrXirTypedNativeCallbackShape {
-    XrXirType parameters[2],result,error;
-    XrParamMode modes[2];
-    uint32_t minimum,maximum;
-    bool has_result;
-} XrXirTypedNativeCallbackShape;
 typedef struct XrXirTypedSignatureInput {
     const XrXirTypes *types;
     XrXirTypedBodyScope scope;
     XrXirTypedBodyOrigin origin;
     XrXirTypedCallFamily family;
     uint32_t function,count,receiver_count,parameter_offset,interface_declaration,interface_member,callee_value;
+    bool runs_member; /* the first argument of the function is the receiver of a built-in type */
     XrXirType callable,receiver_type;
     const XrXirType *native_parameters;
-    XrXirType collection_type,accumulator,callback_error;
     const struct XrNativeMemberDeclaration *native_member;
     uint32_t native_owner;
-    uint32_t collection_value;
     XrXirTypedBodyBinding declaration_binding;
 } XrXirTypedSignatureInput;
 typedef enum XrXirTypedCallBindingFailure {
@@ -200,8 +193,6 @@ XR_FUNC XrXirStatus xr_xir_typed_body_call_bind_seal(XrXirTypedBody *, XrXirType
     XrCompileRequestControl *, XrXirTypedCallBinding *, XrXirTypedCallBindingError *);
 XR_FUNC bool xr_xir_typed_body_call_binding(const XrXirTypedBody *, XrXirTypedBodySignature, XrXirTypedCallBinding *);
 XR_FUNC bool xr_xir_typed_body_call_default_owner(const XrXirTypedBody *, XrXirTypedBodySignature, uint32_t *);
-XR_FUNC XrXirStatus xr_xir_typed_body_array_accumulator(XrXirTypedBody *, XrXirTypedBodySignature,
-    XrXirType, XrCompileRequestControl *);
 
 typedef enum XrXirTypedCallUseKind {XR_XIR_TYPED_CALL_PLAN,XR_XIR_TYPED_CALL_ACCESS,XR_XIR_TYPED_CALL_VALUE,XR_XIR_TYPED_CALL_EXACT,XR_XIR_TYPED_CALL_FINAL,XR_XIR_TYPED_CALL_SPREAD} XrXirTypedCallUseKind;
 typedef struct XrXirTypedCallUseInput {
@@ -241,7 +232,6 @@ XR_FUNC XrXirStatus xr_xir_typed_body_json_record_collection_arguments(XrXirType
     XrXirTypedBodySignature, XrXirTypedBodySignature, XrCompileRequestControl *);
 XR_FUNC XrXirStatus xr_xir_typed_body_call_argument(XrXirTypedBody *,XrXirTypedBodySignature,
     const XrXirTypedCallUseInput *,XrCompileRequestControl *,XrXirTypedBodyUse *,XrXirTypedBodyAction *);
-XR_FUNC XrXirStatus xr_xir_typed_body_callback_context(const XrXirTypedBody *,XrXirTypedBodySignature,XrXirType,uint32_t,XrXirTypedNativeCallbackShape *);
 typedef struct XrXirTypedBodyProjection {
     uint32_t function,instruction,block,argument;
     uint32_t value,source_value,formal,source_operands[2];

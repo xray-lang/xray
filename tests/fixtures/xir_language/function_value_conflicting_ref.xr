@@ -1,0 +1,12 @@
+// The callback may run the function it gets while the variable is lent.
+fn two<T>(x: T, r: ref i64, callback: fn(item: T, r: ref i64)) {
+    callback(x, ref r)
+}
+
+fn run() -> i64 {
+    var n = 1
+    two(() => n, ref n, (item, r) => { r = item() })
+    return n
+}
+
+print(run())

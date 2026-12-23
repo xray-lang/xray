@@ -140,7 +140,7 @@ int main(int argc,char **argv) {
     array_named_receivers();
     native_named_source_receivers();
     collection_projection_receivers();
-    typed_owners();declaration_owners();place_receivers();contextual_call_receivers();default_receivers();tuple_receivers();nominal_receivers();map_literal_metadata_owners();write_bytes("control.xr",body_control,sizeof(body_control)-1);
+    typed_owners();declaration_owners();place_receivers();default_receivers();tuple_receivers();nominal_receivers();map_literal_metadata_owners();write_bytes("control.xr",body_control,sizeof(body_control)-1);
     write_bytes("control.out",body_expected,sizeof(body_expected)-1);
     write_bytes("original.out",body_original_expected,sizeof(body_original_expected)-1);
     write_bytes("uses.xr",body_uses,sizeof(body_uses)-1);write_bytes("uses.out",body_uses_expected,sizeof(body_uses_expected)-1);

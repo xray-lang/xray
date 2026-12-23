@@ -71,6 +71,7 @@ typedef struct XrXirTypedConversionContext {
     XrXirTypedConversionIntern intern;
 } XrXirTypedConversionContext;
 /* Failure preserves output and the first request failure. Reason is static. */
+XR_FUNC const char *xr_xir_callable_mismatch(const XrXirTypes *types, XrXirType actual, XrXirType expected, bool open);
 XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionContext *,
     const XrXirTypedConversionInput *,XrXirTypedConversion *,const char **reason);
 /* JSON null is a distinct typed constructor, never a Unit conversion or outer

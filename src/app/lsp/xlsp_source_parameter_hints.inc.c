@@ -95,8 +95,9 @@ static XrXirStatus parameter_hint_parameters(ParameterHintsContext *ctx,const Xr
                 parameter->type.known!=target->parameters[index].known||parameter->type.type!=target->parameters[index].type||
                 parameter->type.generic_owner!=target->parameters[index].generic_owner){status=XR_XIR_BAD_STRUCTURE;goto done;}
             const XrXirSourceDeclarationSyntax *fact=&ctx->syntax->declarations[i];
-            bool receiver=fact->role==XR_XIR_SOURCE_SYNTAX_RECEIVER;
-            if(receiver!=(index<signature->receiver_count)){status=XR_XIR_BAD_STRUCTURE;goto done;}
+            /* The function that a member of a built-in type runs declares its receiver by name. */
+            bool receiver=index<signature->receiver_count;
+            if(!receiver&&fact->role==XR_XIR_SOURCE_SYNTAX_RECEIVER){status=XR_XIR_BAD_STRUCTURE;goto done;}
             uint32_t physical=index++;
             if(receiver)continue;
             bool governed=fact->role==XR_XIR_SOURCE_SYNTAX_NONE&&target->kind==XR_XIR_SOURCE_MEMBER&&target->native_identity;

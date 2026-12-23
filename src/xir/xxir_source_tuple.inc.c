@@ -135,7 +135,7 @@ static bool source_tuple_literal(SourceContext *ctx,SourceNode *node,SourceExpec
         if(expected.present) {
             XrXirTypedTupleContextInput input={.types=&ctx->types,.type=expected.type,.count=0,.kind=XR_XIR_TYPED_TUPLE_EXACT,.from_type=true};
             XrXirStatus status=xr_xir_typed_body_tuple_context(ctx->typed_body,&input,ctx->request,&context.context,NULL);
-            if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"empty Tuple syntax denotes Unit");
+            if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"() is the value of a function that returns nothing; this place needs another type");
         }
         return source_tuple_construct(ctx,node,XR_XIR_UNIT,NULL,0,expected.present?&context:NULL,value);
     }

@@ -74,7 +74,9 @@ static XrXirStatus inference_match(XrXirInferenceState *s, const XrXirTypes *typ
     XrXirStatus status=xr_xir_compile_error_substitution_accepts(&match,&errors);
     if (status==XR_XIR_OK) status=xr_xir_compile_type_substitution_matches_between(&match,types,types,arguments,count,from->result,to->result);
     for (uint32_t p=0;status==XR_XIR_OK && p<from->parameter_count;++p) {
-        if (from->parameters[p].mode!=to->parameters[p].mode || from->parameters[p].escaping != to->parameters[p].escaping) return XR_XIR_BAD_TYPE;
+        if (from->parameters[p].mode!=to->parameters[p].mode ||
+            xr_xir_substituted_parameter_escaping(types,&from->parameters[p],types,to->parameters[p].type) !=
+                (to->parameters[p].escaping != 0)) return XR_XIR_BAD_TYPE;
         status=xr_xir_compile_type_substitution_matches_between(&match,types,types,arguments,count,from->parameters[p].type,to->parameters[p].type);
     }
     return status;
@@ -173,7 +175,9 @@ static void inference_pair(InferenceWalk *w, const InferenceTask *task) {
             inference_enqueue(w,from->element,to->element,depth);
         }
         for (uint32_t p = 0; p < from->parameter_count && s->status == XR_XIR_OK; ++p) {
-            if (from->parameters[p].mode != to->parameters[p].mode || from->parameters[p].escaping != to->parameters[p].escaping) { s->status = XR_XIR_BAD_TYPE; break; }
+            if (from->parameters[p].mode != to->parameters[p].mode ||
+                (from->kind == XR_XIR_TYPE_CALLABLE && xr_xir_substituted_parameter_escaping(w->types,&from->parameters[p],
+                    w->types,to->parameters[p].type) != (to->parameters[p].escaping != 0))) { s->status = XR_XIR_BAD_TYPE; break; }
             inference_enqueue(w,from->parameters[p].type,to->parameters[p].type,depth);
         }
     } else if (from->kind == XR_XIR_TYPE_MAP || from->kind == XR_XIR_TYPE_TASK || from->kind == XR_XIR_TYPE_ITERATOR) {

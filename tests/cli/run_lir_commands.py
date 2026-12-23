@@ -217,7 +217,7 @@ def main() -> None:
             ("cfn_reject_captured", b"callable conversion may only weaken its outer execution contract"),
             ("cfn_reject_fn_alias", b"callable conversion may only weaken its outer execution contract"),
             ("cfn_reject_signature", b"CFn requires an exact nonthrowing function signature"),
-            ("cfn_reject_ordinary", b"callback argument requires exact shape and an admitted advertised bound"),
+            ("cfn_reject_ordinary", b"a CFn and an ordinary function are different types"),
             ("cfn_reject_ordinary_assignment", b"callable conversion may only weaken its outer execution contract"),
             ("cfn_reject_suspend", b"declared no_suspend function may suspend"),
             ("nosuspend_helper_suspend", b"via invoke parameter `callback`"),

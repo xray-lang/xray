@@ -167,12 +167,10 @@ static XrXirStatus affine_callable_loans(AffineCheck *a,uint32_t instruction,uin
     if (!a->loans || !xr_xir_type_is_callable(types,type) || xr_xir_type_is_c_callable(types,type)) return XR_XIR_OK;
     XirViewLoanUse use={.function=a->location.function,.instruction=instruction,.value=value,
         .frame_bytes=a->frame_bytes,.physical=affine_loan_physical,.context=a};
-    XrXirDiagnosticReason reason=XR_XIR_DIAGNOSTIC_NONE;
-    XrXirStatus status=xir_view_loan_transport_use(a->loans,&use,&reason);
+    XrXirStatus status=xir_view_loan_transport_use(a->loans,&use);
     if (status==XR_XIR_UNRESOLVED) {
-        if (!a->pending_loans && pending && reason!=XR_XIR_DIAGNOSTIC_NONE) {
-            *pending=a->location;pending->instruction=instruction;
-            pending->status=status;pending->reason=reason;
+        if (!a->pending_loans && pending) {
+            *pending=a->location;pending->instruction=instruction;pending->status=status;
         }
         a->pending_loans=true;return XR_XIR_OK;
     }

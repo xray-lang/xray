@@ -40,8 +40,7 @@ static bool source_call_display_complete(SourceContext *ctx,SourceNode *node,Sou
     }
     plan->display_argument_formals=formals;plan->display_argument_count=count;
     plan->display_argument_binding_known=true;
-    if(plan->family!=SOURCE_CALL_NATIVE&&plan->family!=SOURCE_CALL_VARIADIC_READ&&
-        plan->family!=SOURCE_CALL_NATIVE_CALLBACK)return true;
+    if(plan->family!=SOURCE_CALL_NATIVE&&plan->family!=SOURCE_CALL_VARIADIC_READ)return true;
     XrXirSourceRange range=source_query_token_range(ctx,node);
     for(uint32_t c=ctx->calls.count;c;c--) {
         if(!(c%64)&&!source_request_poll(ctx,node))return false;

@@ -47,7 +47,14 @@ static XrXirStatus execution_callback_capture(void *context, const XirExecutionS
     }
     if (capture->kind == XIR_EXECUTION_STORABLE) {
         XirExecutionSite entry = run->entry;
-        entry.remainder = XIR_EXECUTION_REMAINDER_OPAQUE;
+        /* The place that supplied a callable for T was checked to be storable. */
+        entry.invocation_contract = xr_xir_type_is_parameter(capture->signature) &&
+            capture->receiver_function == entry.function && capture->environment == XIR_EXECUTION_CURRENT_ENVIRONMENT;
+        if (entry.invocation_contract) {
+            entry.receiver_function = capture->receiver_function;
+            entry.receiver_value = capture->receiver_value;
+        }
+        entry.remainder = entry.invocation_contract ? 0 : XIR_EXECUTION_REMAINDER_OPAQUE;
         return run->visit(run->context, &entry);
     }
     if (capture->kind != XIR_EXECUTION_CALL || capture->protocol != 1 ||
@@ -70,6 +77,8 @@ static XrXirStatus execution_callback_capture(void *context, const XirExecutionS
         /* Primitive contents keep fixed callable and lifetime properties.
          * Their captured Cell identity still carries its invocation loan. */
         XrXirType payload = xr_xir_cell_element(xir_execution_types(run->owner), run->owner->node[node].type);
+        if (xr_xir_type_is_array(xir_execution_types(run->owner), payload))
+            payload = xr_xir_array_element(xir_execution_types(run->owner), payload);
         if (entry.entry_context != UINT32_MAX && execution_callback_scalar(payload)) continue;
         entry.remainder |= XIR_EXECUTION_REMAINDER_OPAQUE;
     }

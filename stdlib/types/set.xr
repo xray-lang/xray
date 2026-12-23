@@ -1,4 +1,4 @@
-// @native-type id=11
+// @native-type id=11 library=prelude/set.xr
 struct Set<T: Hashable> {
     @native("set_add", builtin)
     ref add(value: T)
@@ -10,8 +10,6 @@ struct Set<T: Hashable> {
     ref clear()
     @native("hash_values", builtin)
     values() -> Array<T>
-    @native("hash_for_each", builtin)
-    forEach(callback: fn(value: T)) -> ()
     @native("set_union", builtin)
     union(other: Set<T>) -> Set<T>
     @native("set_intersection", builtin)

@@ -86,10 +86,9 @@ typedef struct HirBodySignature {
     bool native_variadic;
     unsigned char *accesses;
     unsigned char *native_optional;
-    XrXirTypedNativeCallbackShape callback;
     XrXirTypedScopeArgument group;
-    uint32_t first_argument,last_argument,argument_count,access_count,callback_use;
-    bool finished,callback_ready,callback_received,default_types_ready;
+    uint32_t first_argument,last_argument,argument_count,access_count;
+    bool finished,default_types_ready;
 } HirBodySignature;
 typedef struct HirBodyVector {void *items;uint32_t count,capacity;} HirBodyVector;
 typedef struct HirBodyTuple {

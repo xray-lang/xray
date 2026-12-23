@@ -23,10 +23,6 @@ typedef struct XirRestrictionCarrier { uint32_t function, source, observation; }
 typedef struct XirRestrictionCheck { uint32_t use, carrier, exposure; } XirRestrictionCheck;
 typedef struct XirClosureOccurrence { XirClosurePlacement placement; uint32_t observation; } XirClosureOccurrence;
 
-typedef struct XirRestrictionPending {
-    XirEscapeObservation observation;
-    XrXirDiagnosticReason reason;
-} XirRestrictionPending;
 typedef struct XirRestrictionSolver {
     XrXirEscapeBuilder *builder;
     XirStorageFlow *storage;
@@ -41,7 +37,7 @@ typedef struct XirRestrictionSolver {
     uint32_t check_count, check_capacity, queue_first, queue_count;
     uint32_t observation;
     XirEscapeObservation *base_observations;
-    XirRestrictionPending *pending;
+    XirEscapeObservation *pending;
     uint32_t base_observation_count, base_use_count;
     uint32_t pending_count, pending_capacity;
     uint32_t remainder;
@@ -61,24 +57,19 @@ static XrXirStatus restriction_storage_status(XirRestrictionSolver *solver, XrXi
 
 /* Unknown environments remain obligations, never empty capture proofs. The
  * known restriction equations still diagnose proven escapes immediately. */
-static XrXirStatus restriction_request_reason(XirRestrictionSolver *solver, XrXirStatus status,
-    XirEscapeObservation point, XrXirDiagnosticReason reason) {
+static XrXirStatus restriction_request(XirRestrictionSolver *solver, XrXirStatus status,
+    XirEscapeObservation point) {
     if (status != XR_XIR_UNRESOLVED) return status;
     XirEscape *owner = &solver->builder->graph;
     owner->status = XR_XIR_OK;
     if (solver->pending_count == solver->pending_capacity) {
-        XirRestrictionPending *grown = xir_compile_array_grow(owner->memory, solver->pending,
+        XirEscapeObservation *grown = xir_compile_array_grow(owner->memory, solver->pending,
             solver->pending_count, sizeof(*grown), &solver->pending_capacity, &owner->status);
         if (!grown) return owner->status;
         solver->pending = grown;
     }
-    solver->pending[solver->pending_count++] = (XirRestrictionPending){point,reason};
+    solver->pending[solver->pending_count++] = point;
     return owner->status;
-}
-
-static XrXirStatus restriction_request(XirRestrictionSolver *solver, XrXirStatus status,
-    XirEscapeObservation point) {
-    return restriction_request_reason(solver,status,point,XR_XIR_DIAGNOSTIC_NONE);
 }
 
 static void restriction_free(XirRestrictionSolver *solver) {
@@ -269,15 +260,6 @@ static int restriction_observation_compare(const void *left, const void *right) 
     return 0;
 }
 
-static int restriction_pending_compare(const void *left, const void *right) {
-    const XirRestrictionPending *a=left,*b=right;
-    int order=restriction_observation_compare(&a->observation,&b->observation);
-    if (order) return order;
-    /* An unclassified obligation at the same point must not inherit a more
-     * specific cause from another visit. NONE sorts before any refinement. */
-    return a->reason<b->reason ? -1 : a->reason>b->reason ? 1 : 0;
-}
-
 static XrXirStatus restriction_call_actuals(void *context, const XirExecutionSite *site) {
     XirRestrictionSolver *solver = context;
     XirEscape *owner = &solver->builder->graph;
@@ -346,23 +328,6 @@ static bool restriction_function_use(const XirEscape *owner, XirEscapeUse use) {
         !xr_xir_type_is_c_callable(owner->module->types, type);
 }
 
-/* Refine only this already rejected callback entry. Every physical capture
- * must name an actual local Array Cell constructor; an opaque formal, another
- * payload or a foreign environment retains the original unknown reason. */
-static XrXirDiagnosticReason restriction_callback_reason(const XirRestrictionSolver *solver,
-    const XirExecutionSite *site) {
-    if (site->unresolved || site->remainder!=XIR_EXECUTION_REMAINDER_OPAQUE ||
-        !site->capture_count || site->reference==UINT32_MAX) return XR_XIR_DIAGNOSTIC_NONE;
-    for (uint32_t p=0;p<site->capture_count;++p) {
-        XirExecutionArgument actual;
-        if (xir_execution_argument(solver->execution,site,p,&actual)!=XR_XIR_OK ||
-            actual.environment!=XIR_EXECUTION_CURRENT_ENVIRONMENT ||
-            !xir_view_actual_array_cell(solver->builder->graph.module,actual.function,actual.value))
-            return XR_XIR_DIAGNOSTIC_NONE;
-    }
-    return XR_XIR_DIAGNOSTIC_CAPTURED_ARRAY_TRANSPORT;
-}
-
 static XrXirStatus restriction_callback_entry(void *context, const XirExecutionSite *site) {
     XirRestrictionSolver *solver = context;
     if (site->invocation_contract) {
@@ -377,9 +342,8 @@ static XrXirStatus restriction_callback_entry(void *context, const XirExecutionS
         return XR_XIR_OK;
     }
     if (!site->unresolved && !site->remainder) return XR_XIR_OK;
-    return restriction_request_reason(solver, XR_XIR_UNRESOLVED,
-        (XirEscapeObservation){site->function, site->instruction, site->receiver_value, XIR_STORAGE_BEFORE},
-        restriction_callback_reason(solver,site));
+    return restriction_request(solver, XR_XIR_UNRESOLVED,
+        (XirEscapeObservation){site->function, site->instruction, site->receiver_value, XIR_STORAGE_BEFORE});
 }
 
 static bool restriction_cell_publications(XirRestrictionSolver *solver) {
@@ -636,10 +600,10 @@ static bool restriction_seed(XirRestrictionSolver *solver) {
         uint32_t first = 0, end = solver->pending_count;
         while (first < end) {
             uint32_t middle = first + (end - first) / 2;
-            if (restriction_observation_compare(&solver->pending[middle].observation, &point) < 0) first = middle + 1;
+            if (restriction_observation_compare(&solver->pending[middle], &point) < 0) first = middle + 1;
             else end = middle;
         }
-        if (first < solver->pending_count && !restriction_observation_compare(&point, &solver->pending[first].observation))
+        if (first < solver->pending_count && !restriction_observation_compare(&point, &solver->pending[first]))
             solver->nodes[restriction_node(solver, point.function, solver->point_values[p], false)].incomplete = true;
     }
     for (uint32_t c = 0; c < solver->carrier_count && escape_poll(owner); ++c) {
@@ -791,9 +755,9 @@ static bool restriction_publish(XirRestrictionSolver *solver, XrXirEscapeFacts *
         .formula_count=total, .inputs=inputs, .input_count=(uint32_t)terms, .points=points,
         .point_count=solver->builder->observation_count};
     if (solver->pending_count) {
-        XirEscapeObservation pending = solver->pending[0].observation;
+        XirEscapeObservation pending = solver->pending[0];
         facts->view.pending = (XrXirDiagnostic){XR_XIR_UNRESOLVED, pending.function,
-            UINT32_MAX, pending.instruction, solver->pending[0].reason, 0};
+            UINT32_MAX, pending.instruction, XR_XIR_DIAGNOSTIC_NONE, 0};
     }
     uint32_t cursor = 0;
     for (uint32_t n = 0; n < total && escape_poll(owner); ++n) {
@@ -871,7 +835,7 @@ XR_FUNC XrXirStatus xr_xir_escape_builder_prepare_points(XrXirEscapeBuilder *bui
     solver->placement_count = 0;
     bool complete = restriction_observe_storage(solver, final);
     if (owner->status == XR_XIR_OK && solver->pending_count)
-        qsort(solver->pending, solver->pending_count, sizeof(*solver->pending), restriction_pending_compare);
+        qsort(solver->pending, solver->pending_count, sizeof(*solver->pending), restriction_observation_compare);
     solver->view = (XirStorageFlowView){0};
     if (!complete && owner->status == XR_XIR_UNRESOLVED && solver->remainder == XIR_EXECUTION_REMAINDER_STORAGE) {
         owner->status = XR_XIR_OK; solver->ready = false; *ready = false;

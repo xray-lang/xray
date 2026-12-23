@@ -51,33 +51,6 @@ static void native_named_binding_receivers(void) {
     CHECK(xr_xir_typed_body_call_finish(body,signature,&finish,NULL,&use,&action)==XR_XIR_BAD_STRUCTURE);
     xr_xir_typed_body_free(body);xr_compile_resources_release(resources);CHECK(!physical_live&&!physical_bytes);
 }
-static void native_collection_callback_receivers(void) {
-    XrCompileResources *resources=NULL;XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};
-    CHECK(xr_compile_resources_new(&limits,&resources)==XR_COMPILE_RESOURCE_OK);
-    XrXirTypeNode nodes[]={{.kind=XR_XIR_TYPE_MAP,.element=XR_XIR_STRING,.result=XR_XIR_I64},
-        {.kind=XR_XIR_TYPE_SET,.element=XR_XIR_I64}};XrXirTypes types={.nodes=nodes,.count=2};
-    XrXirTypedBody *body=NULL;CHECK(xr_xir_typed_body_new(resources,&types,&body)==XR_XIR_OK);
-    XrXirTypedBodyScope scope={0};CHECK(xr_xir_typed_body_scope(body,scope,(XrXirTypedBodyOrigin){0},NULL,&scope)==XR_XIR_OK);
-    for(unsigned mode=0;mode<2;++mode) {
-        uint32_t owner=mode?XR_NATIVE_DECLARATION_SET:XR_NATIVE_DECLARATION_MAP;
-        const XrNativeMemberDeclaration *member=xr_native_declaration_member(xr_native_declaration_by_id(owner),"forEach");CHECK(member);
-        XrXirType parameter=XR_XIR_UNIT;
-        XrXirTypedSignatureInput input={.types=&types,.scope=scope,.family=XR_XIR_TYPED_CALL_NATIVE_CALLBACK,.count=1,
-            .native_parameters=&parameter,.native_owner=owner,.native_member=member,
-            .collection_type=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+mode),.collection_value=42,.callback_error=XR_XIR_NEVER};
-        input.native_owner=XR_NATIVE_DECLARATION_ARRAY;XrXirTypedBodySignature rejected={0};
-        CHECK(xr_xir_typed_body_signature(body,&input,NULL,&rejected,NULL)==XR_XIR_BAD_STRUCTURE&&!rejected.owner);
-        input.native_owner=owner;XrXirTypedBodySignature signature=binding_signature(body,input);
-        XrXirTypedNativeCallbackShape shape={0};
-        CHECK(xr_xir_typed_body_callback_context(body,signature,input.collection_type,41,&shape)==XR_XIR_BAD_STRUCTURE);
-        CHECK(xr_xir_typed_body_callback_context(body,signature,input.collection_type,42,&shape)==XR_XIR_OK);
-        CHECK(shape.minimum==(mode?1u:2u)&&shape.maximum==shape.minimum&&shape.has_result&&
-            shape.result==XR_XIR_UNIT&&shape.error==XR_XIR_NEVER&&shape.parameters[0]==(mode?XR_XIR_I64:XR_XIR_STRING));
-        if(!mode)CHECK(shape.parameters[1]==XR_XIR_I64);
-        CHECK(xr_xir_typed_body_array_accumulator(body,signature,XR_XIR_I64,NULL)==XR_XIR_BAD_STRUCTURE);
-    }
-    xr_xir_typed_body_free(body);xr_compile_resources_release(resources);CHECK(!physical_live&&!physical_bytes);
-}
 static void native_named_source_case(const char *original) {
     XrCompileResources *resources=NULL;XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};
     CHECK(xr_compile_resources_new(&limits,&resources)==XR_COMPILE_RESOURCE_OK);
@@ -109,7 +82,7 @@ static void native_named_source_case(const char *original) {
     xr_compile_resources_release(resources);CHECK(!physical_live&&!physical_bytes);
 }
 static void native_named_source_receivers(void) {
-    native_named_binding_receivers();native_collection_callback_receivers();
+    native_named_binding_receivers();
     native_named_source_case("fn main(){var xs=[1,2,3];xs.fill(end:2,value:9);xs.set(value:8,index:0);print(xs[0])}\nmain()\n");
     native_named_source_case("fn main(){var xs={\"a\":1};xs.set(value:2,key:\"b\");xs.forEach(callback:(key,value)=>print(value))}\nmain()\n");
     native_named_source_case("fn main(){const xs=Set([1,2]);xs.forEach(callback:(value)=>print(value))}\nmain()\n");

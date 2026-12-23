@@ -901,12 +901,9 @@ static bool source_substitute(SourceContext *ctx, const SourceSubstitution *sub,
     if (node.parameter_count && !parameters) return false;
     for (uint32_t p = 0; p < node.parameter_count; ++p) {
         parameters[p].mode = node.parameters[p].mode;
-        parameters[p].escaping = node.parameters[p].escaping;
         if (!source_substitute(ctx, sub, node.parameters[p].type, depth + 1, &parameters[p].type)) return false;
-        if (node.kind == XR_XIR_TYPE_CALLABLE &&
-            !xr_xir_callable_signature(&ctx->types,node.parameters[p].type) &&
-            xr_xir_callable_signature(&ctx->types,parameters[p].type) &&
-            !xr_xir_type_is_c_callable(&ctx->types,parameters[p].type)) parameters[p].escaping = 1;
+        parameters[p].escaping = node.kind == XR_XIR_TYPE_CALLABLE &&
+            xr_xir_substituted_parameter_escaping(&ctx->types,&node.parameters[p],&ctx->types,parameters[p].type);
     }
     node.parameters = parameters;
     if(node.kind==XR_XIR_TYPE_TUPLE)return source_hir_tuple_type(ctx,parameters,node.parameter_count,output);
@@ -1496,6 +1493,7 @@ static bool source_instantiation(SourceContext *ctx, SourceNode *node, XrXirDecl
 static bool source_json_encoding_operand(SourceContext *, SourceNode *, SourceValue *);
 static bool source_json_encode_record(SourceContext *, SourceNode *, SourceValue, unsigned, SourceValue *);
 static bool source_json_carrier(SourceContext *, SourceNode *, SourceValue *);
+#include "xxir_source_tree_types.inc.c"
 #include "xxir_source_call_plan.inc.c"
 #include "xxir_source_rest_arguments.inc.c"
 static bool source_unsafe_call(SourceContext *,SourceNode *,uint32_t);
@@ -1505,11 +1503,9 @@ static bool source_unsafe_value(SourceContext *,SourceNode *,uint32_t);
 #include "xxir_source_native_read_arguments.inc.c"
 static bool source_value_place(SourceContext *ctx, SourceNode *node, SourceValue *place);
 typedef enum SourceArrayRecipe {
-    SOURCE_ARRAY_NONE, SOURCE_ARRAY_MAP, SOURCE_ARRAY_FILTER, SOURCE_ARRAY_REDUCE, SOURCE_ARRAY_FOR_EACH,
-    SOURCE_ARRAY_FIND, SOURCE_ARRAY_FIND_INDEX, SOURCE_ARRAY_EVERY, SOURCE_ARRAY_SOME,
-    SOURCE_ARRAY_CONTAINS, SOURCE_ARRAY_INDEX_OF, SOURCE_ARRAY_JOIN, SOURCE_ARRAY_CLEAR,
-    SOURCE_ARRAY_REVERSE, SOURCE_ARRAY_UNSHIFT, SOURCE_ARRAY_POP, SOURCE_ARRAY_SHIFT, SOURCE_ARRAY_RESIZE,
-    SOURCE_ARRAY_ENTRIES, SOURCE_ARRAY_FILL, SOURCE_ARRAY_CONCAT, SOURCE_ARRAY_SORT
+    SOURCE_ARRAY_NONE, SOURCE_ARRAY_JOIN, SOURCE_ARRAY_CLEAR, SOURCE_ARRAY_REVERSE, SOURCE_ARRAY_UNSHIFT,
+    SOURCE_ARRAY_POP, SOURCE_ARRAY_SHIFT, SOURCE_ARRAY_RESIZE, SOURCE_ARRAY_ENTRIES, SOURCE_ARRAY_FILL,
+    SOURCE_ARRAY_CONCAT, SOURCE_ARRAY_SORT
 } SourceArrayRecipe;
 /* A guarded recipe region rejoins the actual current CFG. */
 typedef struct SourceGuard { uint32_t branch, jump; bool jumped, when_false; } SourceGuard;
@@ -1537,8 +1533,6 @@ static bool source_interface_array(SourceContext *,SourceNode *,const XrXirTyped
 static bool source_interface_call(SourceContext *,SourceNode *,SourceValue,const XrXirTypedInterfaceView *,SourceValue *);
 #include "xxir_source_array.inc.c"
 #include "xxir_source_pointer.inc.c"
-static bool source_hash_for_each(SourceContext *ctx, SourceNode *node, const SourceValue *evaluated,
-    XrXirType receiver_type, SourceValue *value);
 #include "xxir_source_map_literal_metadata.inc.c"
 #include "xxir_source_collection_key.inc.c"
 #include "xxir_source_hash.inc.c"
@@ -2404,13 +2398,13 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
             indirect_ready = true;
         } else {
             if (base && (xr_xir_type_is_map(&ctx->types, base->type) || xr_xir_type_is_set(&ctx->types, base->type)))
-                return source_hash_call(ctx, node, NULL, base->type, value);
+                return source_hash_call(ctx, node, NULL, base->type, result_context, value);
             if (base && xr_xir_type_is_array(&ctx->types, base->type))
-                return source_array_call(ctx, node, NULL, value);
+                return source_array_call(ctx, node, NULL, result_context, value);
             XrXirType path_type;
             if (!source_path_type(ctx,member.object,&path_type)) return false;
             if (xr_xir_type_is_map(&ctx->types, path_type) || xr_xir_type_is_set(&ctx->types, path_type))
-                return source_hash_call(ctx, node, NULL, path_type, value);
+                return source_hash_call(ctx, node, NULL, path_type, result_context, value);
             const XrXirTypeNode *task_path=xr_xir_type_node(&ctx->types,path_type);
             if (task_path && task_path->kind==XR_XIR_TYPE_TASK && !xr_xir_type_is_thread(&ctx->types,path_type))
                 return source_task_member_call(ctx,node,value);
@@ -2419,7 +2413,7 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
                 if (!native_member) return false;
                 /* A REF member binds the logical path without evaluating its selectors twice. */
                 if (native_member->receiver == XR_NATIVE_RECEIVER_REF)
-                    return source_array_call(ctx,node,NULL,value);
+                    return source_array_call(ctx, node, NULL, result_context, value);
             }
             if (xr_xir_type_is_nominal(&ctx->types, path_type)) {
                 SourceName *ref_method = source_method_find(ctx, path_type, member.name);
@@ -2459,11 +2453,11 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
             if (iterator && iterator->kind==XR_XIR_TYPE_ITERATOR)
                 return source_iterator_call(ctx,node,receiver,value);
             if (xr_xir_type_is_array(&ctx->types, receiver.type))
-                return source_array_call(ctx, node, &receiver, value);
+                return source_array_call(ctx, node, &receiver, result_context, value);
             if (xr_xir_type_is_channel(&ctx->types,receiver.type))
                 return source_channel_member(ctx,node,receiver,true,value);
             if (xr_xir_type_is_map(&ctx->types, receiver.type) || xr_xir_type_is_set(&ctx->types, receiver.type))
-                return source_hash_call(ctx, node, &receiver, receiver.type, value);
+                return source_hash_call(ctx, node, &receiver, receiver.type, result_context, value);
             if (xr_xir_type_is_atomic(&ctx->types,receiver.type))
                 return source_atomic_call(ctx,node,receiver,value);
             if (xr_xir_type_is_integer(receiver.type)) return source_integer_call(ctx,node,receiver,value);
@@ -4404,7 +4398,7 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
         if (source_item(ctx, node) != XR_HIR_DEF_FUNCTION && (context->flags & XR_XIR_CALLABLE_REST))
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"an ordinary closure cannot satisfy a rest function type");
         if (context->parameter_count != (uint32_t) decl.param_count)
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "closure arity differs from its callable context");
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "the function takes a different number of parameters than this place gives it");
         for (uint32_t p = 0; p < context->parameter_count; ++p) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             if (context->parameters[p].mode != XR_PARAM_READ && context->parameters[p].mode != XR_PARAM_REF &&
@@ -4463,7 +4457,16 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
     ctx->function = index; ctx->locals = ctx->scope = NULL; ctx->loop = NULL; ctx->returned = false;
     ctx->facts = NULL;ctx->epochs=NULL; ctx->flow_alternatives = 0;
     XrXirType type = XR_XIR_UNIT;
-    bool ok = closure_parameters(ctx, node, &scan, parameters, context);
+    /* Where the place of a closure hides its context, the tree still knows its parameters. */
+    XrXirTypeNode inferred = {0};
+    XrXirType known;
+    bool typed = context != NULL;
+    if (!typed && source_tree_type(ctx, node->row.type, 0, &known) && xr_xir_callable_signature(&ctx->types, known)) {
+        inferred = *xr_xir_callable_signature(&ctx->types, known);
+        typed = inferred.parameter_count == (uint32_t)decl.param_count;
+    }
+    bool ok = ctx->diagnostic.status == XR_XIR_OK &&
+        closure_parameters(ctx, node, &scan, parameters, context ? context : typed ? &inferred : NULL);
     if (ok && decl.throws_clause.syntax != XR_THROWS_OMITTED)
         ok = source_error_clause_type(ctx, node, &decl.throws_clause, &ctx->functions[index].error_type);
     else if (ok && source_is(node, XR_HIR_NODE_CLOSURE)) {
@@ -4543,7 +4546,6 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
 #include "xxir_source_text_helper.inc.c"
 #include "xxir_source_string_pattern.inc.c"
 #include "xxir_source_decimal.inc.c"
-#include "xxir_source_hash_foreach.inc.c"
 #include "xxir_source_set_construct.inc.c"
 #include "xxir_source_core_throws.inc.c"
 #include "xxir_source_comptime_expression.inc.c"

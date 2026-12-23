@@ -44,7 +44,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.path = ROOT / "stdlib/types/array.xr"
         cls.source = cls.path.read_text(encoding="utf-8")
-        (cls.native,) = declarations.parse_source(cls.source)
+        (cls.native,) = declarations.read_types(ROOT, cls.path)
         cls.members = cls.native.members
         cls.items = [entry for entry in inventory.collect_native_types(ROOT)
                      if entry["namespace"] == "Array"]
@@ -76,7 +76,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         member = next(m for m in admitted if m["operation"] == "F64_TRY_PARSE")
         self.assertEqual((member["name"], member["kind"]), ("tryParse", "static-method"))
 
-    def test_a_member_is_admitted_by_its_operation(self) -> None:
+    def test_a_member_is_admitted_by_its_operation_or_its_library_function(self) -> None:
         members = [entry for entry in self.items if entry["kind"] != "type"]
         admitted = {entry["name"]: entry for entry in members if entry["xir_admitted"]}
         expected = (
@@ -98,18 +98,18 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             ("reverse", "ARRAY_REVERSE", "ref"),
             ("sort", "ARRAY_SORT", "ref"),
             ("unshift", "ARRAY_UNSHIFT", "ref"),
-            ("contains", "ARRAY_CONTAINS", "read"),
-            ("indexOf", "ARRAY_INDEX_OF", "read"),
+            ("contains", "NONE", "read"),
+            ("indexOf", "NONE", "read"),
             ("join", "ARRAY_JOIN", "read"),
             ("toString", "ARRAY_TO_STRING", "read"),
-            ("map", "ARRAY_MAP", "read"),
-            ("filter", "ARRAY_FILTER", "read"),
-            ("reduce", "ARRAY_REDUCE", "read"),
-            ("forEach", "ARRAY_FOR_EACH", "read"),
-            ("find", "ARRAY_FIND", "read"),
-            ("findIndex", "ARRAY_FIND_INDEX", "read"),
-            ("every", "ARRAY_EVERY", "read"),
-            ("some", "ARRAY_SOME", "read"),
+            ("map", "NONE", "read"),
+            ("filter", "NONE", "read"),
+            ("reduce", "NONE", "read"),
+            ("forEach", "NONE", "read"),
+            ("find", "NONE", "read"),
+            ("findIndex", "NONE", "read"),
+            ("every", "NONE", "read"),
+            ("some", "NONE", "read"),
         )
         self.assertEqual(len(expected), len(admitted))
         self.assertEqual({row[0] for row in expected}, set(admitted))
@@ -133,7 +133,8 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
                 self.assertEqual(member_id, entry["native_member_id"])
                 self.assertEqual(member.line, entry["line"])
                 self.assertEqual(member.column, entry["column"])
-                self.assertEqual("stdlib/types/array.xr", entry["source"])
+                self.assertEqual("stdlib/prelude/array.xr" if member.function else "stdlib/types/array.xr",
+                                 entry["source"])
                 self.assertEqual(None if member.static else member.receiver.lower(), entry.get("receiver"))
         self.assertEqual("(index: i64, value: T): ()", actual["set"]["signature"])
         self.assertEqual("(callback: fn(item: T, index: i64) -> U): Array<U>", actual["map"]["signature"])
@@ -141,9 +142,9 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         self.assertEqual("(): Array<(i64, T)>", actual["entries"]["signature"])
         self.assertEqual("(...arrays: Array<T>): Array<T>", actual["concat"]["signature"])
         self.assertEqual(14, actual["concat"]["native_member_id"])
-        self.assertEqual(19, actual["sort"]["native_member_id"])
+        self.assertEqual(17, actual["sort"]["native_member_id"])
         self.assertEqual("(compareFn?: fn(a: T, b: T) -> i64): Array<T>", actual["sort"]["signature"])
-        self.assertEqual(34, actual["entries"]["native_member_id"])
+        self.assertEqual(24, actual["entries"]["native_member_id"])
         for name, identity, result in (("ptr", 6, "Ptr<T>"), ("mutPtr", 7, "MutPtr<T>")):
             with self.subTest(name=name):
                 self.assertEqual(identity, actual[name]["native_member_id"])
@@ -197,6 +198,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             entries = inventory.collect_native_types(ROOT)
         files = [path.read_text(encoding="utf-8") for path in sorted((ROOT / "stdlib/types").glob("*.xr"))]
         self.assertEqual(parse.call_args_list, [call(text) for text in files if "// @native-type id=" in text])
+        self.assertEqual({row["name"] for row in entries if row["source"] == "stdlib/prelude/map.xr"}, {"forEach"})
         for private in ("__allBegin", "__firstBegin"):
             self.assertNotIn(private, {entry["name"] for entry in entries})
         for source in (self.source.replace("get(index: i64)", "get(index: i64"),
@@ -225,9 +227,9 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
                 self.assertEqual(declaration["native_type_id"], identity)
                 self.assertEqual(declaration["declaration_kind"], kind)
                 self.assertEqual(len(rows), member_count + 1)
-                source = ROOT / "stdlib/types" / (name.lower() + ".xr")
-                self.assertTrue(all(row["source"] == source.relative_to(ROOT).as_posix()
-                                    for row in rows))
+                file = name.lower() + ".xr"
+                self.assertTrue(all(row["source"] == ("stdlib/prelude/" if row["name"] == "forEach" else
+                                                      "stdlib/types/") + file for row in rows))
 
 
 class TaskReceiverInventoryTest(unittest.TestCase):

@@ -12,46 +12,6 @@ static XrXirStatus body_native_member(uint32_t identity,const XrNativeMemberDecl
     }
     return XR_XIR_BAD_STRUCTURE;
 }
-static uint32_t body_callback_owner(const XrXirTypes *types,XrXirType type) {
-    return xr_xir_type_is_array(types,type)?XR_NATIVE_DECLARATION_ARRAY:
-        xr_xir_type_is_map(types,type)?XR_NATIVE_DECLARATION_MAP:
-        xr_xir_type_is_set(types,type)?XR_NATIVE_DECLARATION_SET:0;
-}
-static XrXirStatus body_native_callback_contract(XrXirTypedBody *body,const XrXirTypedSignatureInput *input,
-    XrCompileRequestControl *control,XrXirTypedNativeCallbackShape *output) {
-    uint32_t owner=body_callback_owner(body->types,input->collection_type);
-    if(!owner||input->callback_error!=XR_XIR_NEVER)return XR_XIR_BAD_TYPE;
-    const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(owner);
-    const XrNativeMemberDeclaration *member=NULL;
-    for(uint32_t m=0;native&&m<native->member_count;++m) {
-        XrXirStatus status=body_poll(control);if(status!=XR_XIR_OK)return status;
-        if(&native->members[m]==input->native_member){member=&native->members[m];break;}
-    }
-    if(!member||!member->is_public||!member->is_method||member->is_static||input->count!=member->parameter_count)
-        return XR_XIR_BAD_STRUCTURE;
-    if(owner!=XR_NATIVE_DECLARATION_ARRAY) {
-        if(member->operation!=XR_NATIVE_OPERATION_HASH_FOR_EACH||input->count!=1)return XR_XIR_BAD_STRUCTURE;
-        const XrXirTypeNode *type=xr_xir_type_node(body->types,input->collection_type);
-        uint32_t arity=owner==XR_NATIVE_DECLARATION_MAP?2u:1u;
-        *output=(XrXirTypedNativeCallbackShape){{type->element,type->result},XR_XIR_UNIT,XR_XIR_NEVER,
-            {XR_PARAM_READ,XR_PARAM_READ},arity,arity,true};
-        return XR_XIR_OK;
-    }
-    XrXirType element=xr_xir_array_element(body->types,input->collection_type);
-    XrXirTypedNativeCallbackShape shape={{element,XR_XIR_I64},XR_XIR_BOOL,XR_XIR_NEVER,{XR_PARAM_READ,XR_PARAM_READ},1,1,true};
-    switch(member->operation) {
-    case XR_NATIVE_OPERATION_ARRAY_MAP:shape.has_result=false;shape.maximum=2;break;
-    case XR_NATIVE_OPERATION_ARRAY_FILTER:shape.maximum=2;break;
-    case XR_NATIVE_OPERATION_ARRAY_FOR_EACH:shape.result=XR_XIR_UNIT;shape.maximum=2;break;
-    case XR_NATIVE_OPERATION_ARRAY_REDUCE:
-        shape=(XrXirTypedNativeCallbackShape){{input->accumulator,element},input->accumulator,XR_XIR_NEVER,
-            {XR_PARAM_MOVE,XR_PARAM_READ},2,2,true};break;
-    case XR_NATIVE_OPERATION_ARRAY_FIND:case XR_NATIVE_OPERATION_ARRAY_FIND_INDEX:
-    case XR_NATIVE_OPERATION_ARRAY_EVERY:case XR_NATIVE_OPERATION_ARRAY_SOME:break;
-    default:return XR_XIR_BAD_STRUCTURE;
-    }
-    *output=shape;return XR_XIR_OK;
-}
 XR_FUNC XrXirStatus xr_xir_typed_body_signature(XrXirTypedBody *body,const XrXirTypedSignatureInput *input,
     XrCompileRequestControl *control,XrXirTypedBodySignature *output,const char **reason) {
     if(reason)*reason=NULL;
@@ -74,21 +34,13 @@ XR_FUNC XrXirStatus xr_xir_typed_body_signature(XrXirTypedBody *body,const XrXir
     const XrXirCallableParameter *callable_parameters=NULL;
     uint32_t count=input->count;
     const XrNativeMemberDeclaration *native=NULL;
-    uint32_t native_owner=input->family==XR_XIR_TYPED_CALL_NATIVE_CALLBACK?
-        body_callback_owner(body->types,input->collection_type):input->native_owner;
-    if(input->family==XR_XIR_TYPED_CALL_NATIVE_CALLBACK&&(!native_owner||(input->native_owner&&input->native_owner!=native_owner)))
-        return XR_XIR_BAD_STRUCTURE;
     if(input->native_member) {
-        XrXirStatus status=body_native_member(native_owner,input->native_member,control,&native);
+        XrXirStatus status=body_native_member(input->native_owner,input->native_member,control,&native);
         if(status!=XR_XIR_OK)return status;
         if(native->parameter_count!=count ||
-            (input->family!=XR_XIR_TYPED_CALL_NATIVE&&input->family!=XR_XIR_TYPED_CALL_NATIVE_CALLBACK&&input->family!=XR_XIR_TYPED_CALL_VARIADIC_READ))
+            (input->family!=XR_XIR_TYPED_CALL_NATIVE&&input->family!=XR_XIR_TYPED_CALL_VARIADIC_READ))
             return XR_XIR_BAD_STRUCTURE;
     } else if(input->native_owner)return XR_XIR_BAD_STRUCTURE;
-    XrXirTypedNativeCallbackShape callback={0};
-    if(input->family==XR_XIR_TYPED_CALL_NATIVE_CALLBACK) {
-        XrXirStatus status=body_native_callback_contract(body,input,control,&callback);if(status!=XR_XIR_OK)return status;
-    }
     if(input->family==XR_XIR_TYPED_CALL_FUNCTION||input->family==XR_XIR_TYPED_CALL_CONSTRUCTOR) {
         if(!body->declarations.functions||!*body->declarations.functions||
             input->function>=*body->declarations.function_count)return XR_XIR_BAD_STRUCTURE;
@@ -97,7 +49,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_signature(XrXirTypedBody *body,const XrXir
         if(count!=declaration.parameter_count)return XR_XIR_BAD_STRUCTURE;
         const XrXirFunctionIdentity *identities=*body->declarations.identities;
         if(input->family==XR_XIR_TYPED_CALL_FUNCTION) {
-            uint32_t receiver=identities[input->function].method_kind==XR_XIR_READ_METHOD?1u:0u;
+            uint32_t receiver=input->runs_member||identities[input->function].method_kind==XR_XIR_READ_METHOD?1u:0u;
             if(input->callable!=XR_XIR_UNIT) {
                 const XrXirTypeNode *callable=xr_xir_callable_signature(body->types,input->callable);
                 if(receiver||input->receiver_count||!callable||input->parameter_offset>count||
@@ -117,7 +69,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_signature(XrXirTypedBody *body,const XrXir
         const XrXirTypeNode *type=xr_xir_callable_signature(body->types,input->callable);
         if(!type||type->parameter_count!=count)return XR_XIR_BAD_TYPE;
         callable_parameters=type->parameters;
-    } else if(input->family==XR_XIR_TYPED_CALL_NATIVE||input->family==XR_XIR_TYPED_CALL_VARIADIC_READ||input->family==XR_XIR_TYPED_CALL_NATIVE_CALLBACK) {
+    } else if(input->family==XR_XIR_TYPED_CALL_NATIVE||input->family==XR_XIR_TYPED_CALL_VARIADIC_READ) {
         if(count&&!input->native_parameters)return XR_XIR_BAD_STRUCTURE;
         function_parameters=input->native_parameters;
     } else return XR_XIR_BAD_STRUCTURE;
@@ -131,10 +83,6 @@ XR_FUNC XrXirStatus xr_xir_typed_body_signature(XrXirTypedBody *body,const XrXir
             status = body_poll(control);
         if (status != XR_XIR_OK)
             break;
-        if(input->family==XR_XIR_TYPED_CALL_NATIVE_CALLBACK&&!p) {
-            /* This formal is an owned shape, not a provisional Unit type. */
-            parameters[p]=(XrXirCallableParameter){(XrXirType)UINT32_MAX,XR_PARAM_READ,0};continue;
-        }
         if(callable_parameters) {
             parameters[p]=callable_parameters[p];
             if(!xr_xir_callable_parameter_storage_valid(body->types,&parameters[p]))status=XR_XIR_BAD_TYPE;
@@ -162,77 +110,19 @@ XR_FUNC XrXirStatus xr_xir_typed_body_signature(XrXirTypedBody *body,const XrXir
             input->family==XR_XIR_TYPED_CALL_INDIRECT?"indirect parameter storage and mode disagree":"call parameter storage and mode disagree";
         return status;
     }
-    HirBodySignature row={.declaration=*input,.parameters=parameters,.callback=callback,.accesses=count?(unsigned char *)(parameters+count):NULL,.first_argument=UINT32_MAX,.last_argument=UINT32_MAX};row.declaration.native_parameters=NULL;row.declaration.types=NULL;
+    HirBodySignature row={.declaration=*input,.parameters=parameters,.accesses=count?(unsigned char *)(parameters+count):NULL,.first_argument=UINT32_MAX,.last_argument=UINT32_MAX};row.declaration.native_parameters=NULL;row.declaration.types=NULL;
     row.default_owner=default_owner;
     if(input->declaration_binding.owner)
         row.default_parameter_offset=(*body->declarations.identities)[default_owner].capture_count;
     row.native_optional=count?row.accesses+count:NULL;
     if(native) {
-        row.native_member=native->id;row.native_owner=native_owner;
+        row.native_member=native->id;row.native_owner=input->native_owner;
         for(uint32_t p=0;p<count;++p)row.native_optional[p]=native->parameters[p].optional?1:0;
         row.native_variadic=count&&native->parameters[count-1].variadic;
     }
     row.declaration.native_member=NULL;
     ((HirBodySignature *)body->signatures.items)[body->signatures.count]=row;
     *output=(XrXirTypedBodySignature){body,body->signatures.count++};return XR_XIR_OK;
-}
-XR_FUNC XrXirStatus xr_xir_typed_body_callback_context(const XrXirTypedBody *body,XrXirTypedBodySignature signature,XrXirType type,uint32_t receiver,XrXirTypedNativeCallbackShape *output) {
-    if(!body||body->ended||signature.owner!=body||signature.index>=body->signatures.count||!output)return XR_XIR_BAD_STRUCTURE;
-    HirBodySignature row=((HirBodySignature *)body->signatures.items)[signature.index];
-    if(row.declaration.family!=XR_XIR_TYPED_CALL_NATIVE_CALLBACK||row.finished||type!=row.declaration.collection_type||receiver!=row.declaration.collection_value)return XR_XIR_BAD_STRUCTURE;
-    if(row.declaration.count==2&&row.declaration.accumulator==XR_XIR_UNIT)return XR_XIR_BAD_STRUCTURE;
-    *output=row.callback;return XR_XIR_OK;
-}
-XR_FUNC XrXirStatus xr_xir_typed_body_array_accumulator(XrXirTypedBody *body,XrXirTypedBodySignature signature,
-    XrXirType type,XrCompileRequestControl *control) {
-    if(!body||body->ended||signature.owner!=body||signature.index>=body->signatures.count)
-        return XR_XIR_BAD_STRUCTURE;
-    HirBodySignature *row=&((HirBodySignature *)body->signatures.items)[signature.index];
-    if(row->declaration.family!=XR_XIR_TYPED_CALL_NATIVE_CALLBACK||row->finished||row->access_count||row->argument_count||
-        row->declaration.count!=2||row->declaration.accumulator!=XR_XIR_UNIT||
-        row->callback.parameters[0]!=XR_XIR_UNIT)return XR_XIR_BAD_STRUCTURE;
-    XrXirCallableParameter parameter={type,XR_PARAM_READ,0};
-    if(type==XR_XIR_UNIT||!xr_xir_callable_parameter_storage_valid(body->types,&parameter))return XR_XIR_BAD_TYPE;
-    XrXirStatus status=body_poll(control);if(status!=XR_XIR_OK)return status;
-    XrXirCompileContext context={body->resources,xr_xir_compile_default_limits()};
-    status=xr_xir_compile_type_expression_shape(&context,body->types,type,xr_xir_type_span(body->types,type));
-    if(status!=XR_XIR_OK)return status;
-    status=body_poll(control);if(status!=XR_XIR_OK)return status;
-    row->declaration.accumulator=type;row->parameters[1]=parameter;
-    row->callback.parameters[0]=type;row->callback.result=type;
-    return XR_XIR_OK;
-}
-static XrXirStatus body_native_callback(const XrXirTypedBody *body,const HirBodySignature *call,
-    XrXirType type,XrCompileRequestControl *control,const char **reason) {
-    const XrXirTypeNode *actual=xr_xir_callable_signature(body->types,type);
-    XrXirTypedNativeCallbackShape shape=call->callback;
-    if(!actual||(actual->flags&XR_XIR_CALLABLE_REST)||actual->parameter_count<shape.minimum||actual->parameter_count>shape.maximum) {
-        if (reason)
-            *reason = "collection callback requires a function of the declared shape";
-        return XR_XIR_BAD_TYPE;
-    }
-    if(!xr_xir_error_bound_accepts(body->types,actual->element,shape.error)) {
-        if (reason)
-            *reason = "collection callback error exceeds its declaration";
-        return XR_XIR_BAD_TYPE;
-    }
-    for(uint32_t p=0;p<actual->parameter_count;++p) {
-        XrXirStatus status=body_poll(control);if(status!=XR_XIR_OK)return status;
-        if(actual->parameters[p].type!=shape.parameters[p]||(XrParamMode)actual->parameters[p].mode!=shape.modes[p]) {
-            if (reason)
-                *reason = actual->parameters[p].type!=shape.parameters[p] ?
-                    "collection callback parameter type differs from the element" :
-                    shape.modes[p]==XR_PARAM_MOVE ? "reduce hands its accumulator over: declare the first parameter as 'move'" :
-                    "collection callback reads this argument: declare its parameter without a mode";
-            return XR_XIR_BAD_TYPE;
-        }
-    }
-    if(shape.has_result&&actual->result!=shape.result) {
-        if (reason)
-            *reason = "collection callback result differs from its declared result";
-        return XR_XIR_BAD_TYPE;
-    }
-    return XR_XIR_OK;
 }
 XR_FUNC XrXirStatus xr_xir_typed_body_call_argument_formals(const XrXirTypedBody *body,XrXirTypedBodySignature signature,
     XrCompileRequestControl *control,uint32_t *formals,uint32_t count) {
@@ -279,8 +169,6 @@ XR_FUNC XrXirStatus xr_xir_typed_body_call_argument(XrXirTypedBody *body,XrXirTy
     if(input->defaulted&&input->kind!=XR_XIR_TYPED_CALL_FINAL)return XR_XIR_BAD_STRUCTURE;
     HirBodySignature declaration=((HirBodySignature *)body->signatures.items)[signature.index];
     if(declaration.finished||input->origin.function!=declaration.declaration.origin.function)return XR_XIR_BAD_STRUCTURE;
-    if(declaration.declaration.family==XR_XIR_TYPED_CALL_NATIVE_CALLBACK&&declaration.declaration.count==2&&
-        declaration.declaration.accumulator==XR_XIR_UNIT)return XR_XIR_BAD_STRUCTURE;
     if(declaration.binding_open && !declaration.binding_sealed && input->kind!=XR_XIR_TYPED_CALL_PLAN)
         return XR_XIR_BAD_STRUCTURE;
     bool receiver=input->kind==XR_XIR_TYPED_CALL_FINAL&&input->formal==UINT32_MAX&&declaration.declaration.family==XR_XIR_TYPED_CALL_REQUIREMENT;
@@ -298,29 +186,17 @@ XR_FUNC XrXirStatus xr_xir_typed_body_call_argument(XrXirTypedBody *body,XrXirTy
             return XR_XIR_BAD_STRUCTURE;
     }
     XrXirCallableParameter formal=receiver?(XrXirCallableParameter){declaration.declaration.receiver_type,XR_PARAM_READ,0}:declaration.parameters[parameter];
-    bool callback=declaration.declaration.family==XR_XIR_TYPED_CALL_NATIVE_CALLBACK&&!parameter;
-    if(callback&&input->kind==XR_XIR_TYPED_CALL_VALUE&&declaration.callback_received)return XR_XIR_BAD_STRUCTURE;
     if((input->kind==XR_XIR_TYPED_CALL_VALUE||input->kind==XR_XIR_TYPED_CALL_EXACT||input->kind==XR_XIR_TYPED_CALL_FINAL)&&
         input->type==XR_XIR_UNIT&&declaration.declaration.family!=XR_XIR_TYPED_CALL_REQUIREMENT) {
         if (input->reason)
             *input->reason = "unit argument is not admitted";
         return XR_XIR_BAD_TYPE;
     }
-    bool callback_final=callback&&input->kind==XR_XIR_TYPED_CALL_FINAL;
-    if(callback_final) {
-        if(!declaration.callback_received||declaration.callback_use>=body->count)return XR_XIR_BAD_STRUCTURE;
-        HirBodyUse received=body->uses[declaration.callback_use];
-        if(received.source_value!=input->value||received.action.target!=input->type)return XR_XIR_BAD_STRUCTURE;
-        XrXirStatus status=body_native_callback(body,&declaration,input->type,control,input->reason);if(status!=XR_XIR_OK)return status;
-        formal.type=input->type;
-    } else if(callback&&!declaration.callback_ready)formal.type=XR_XIR_UNIT;
     XrXirTypedBodyAction action={.source=formal.type,.target=formal.type,.formal=input->formal,.argument=input->argument,
         .receiver_count=declaration.declaration.receiver_count,.reference=formal.mode==XR_PARAM_REF,
         .consuming=formal.mode==XR_PARAM_MOVE};
-    if(callback_final)action.argument_count=xr_xir_callable_signature(body->types,input->type)->parameter_count;
     if(input->spread&&action.reference)return XR_XIR_BAD_TYPE;
     if(input->kind==XR_XIR_TYPED_CALL_PLAN) {
-        if(callback&&declaration.callback_ready)action.argument_count=xr_xir_callable_signature(body->types,formal.type)->parameter_count;
         *output=action;*use=(XrXirTypedBodyUse){0};return body_poll(control);
     }
     XrXirTypedTupleShape spread_shape={0};
@@ -363,7 +239,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_call_argument(XrXirTypedBody *body,XrXirTy
                 } else if(input->argument!=input->formal-declaration.declaration.parameter_offset||
                     input->argument>=declaration.access_count)return XR_XIR_BAD_STRUCTURE;
             }
-            if(!receiver&&!callback) {
+            if(!receiver) {
                 XrXirStatus status=body_call_final_type(body,input,formal,control);if(status!=XR_XIR_OK)return status;
             }
             if(input->defaulted) {
@@ -402,14 +278,6 @@ XR_FUNC XrXirStatus xr_xir_typed_body_call_argument(XrXirTypedBody *body,XrXirTy
     body->uses[use->index].default_value=input->default_value;
     body->uses[use->index].default_call=input->default_call;
     body->uses[use->index].default_conversion=input->default_conversion;
-    if(callback&&input->kind==XR_XIR_TYPED_CALL_VALUE) {
-        HirBodySignature *call=&((HirBodySignature *)body->signatures.items)[signature.index];
-        call->callback_received=true;call->callback_use=use->index;
-    }
-    if(callback_final) {
-        HirBodySignature *call=&((HirBodySignature *)body->signatures.items)[signature.index];
-        call->parameters[parameter].type=input->type;call->callback_ready=true;
-    }
     if(input->kind==XR_XIR_TYPED_CALL_SPREAD) {
         body->uses[use->index].tuple=spread_shape;
         body->uses[use->index].required_instruction=true;
@@ -446,9 +314,9 @@ XR_FUNC XrXirStatus xr_xir_typed_body_call_finish(XrXirTypedBody *body,XrXirType
     if(!body||body->ended||signature.owner!=body||signature.index>=body->signatures.count||!instruction||!use||!output)
         return XR_XIR_BAD_STRUCTURE;
     HirBodySignature row=((HirBodySignature *)body->signatures.items)[signature.index];
-    bool native=row.declaration.family==XR_XIR_TYPED_CALL_NATIVE||row.declaration.family==XR_XIR_TYPED_CALL_VARIADIC_READ||row.declaration.family==XR_XIR_TYPED_CALL_NATIVE_CALLBACK;
+    bool native=row.declaration.family==XR_XIR_TYPED_CALL_NATIVE||row.declaration.family==XR_XIR_TYPED_CALL_VARIADIC_READ;
     uint32_t expected=row.declaration.count+(row.declaration.family==XR_XIR_TYPED_CALL_REQUIREMENT?1u:0u);
-    if(row.finished||(row.binding_open&&!row.binding_sealed)||((!native||row.declaration.family==XR_XIR_TYPED_CALL_NATIVE_CALLBACK)&&row.argument_count!=expected)||
+    if(row.finished||(row.binding_open&&!row.binding_sealed)||(!native&&row.argument_count!=expected)||
         (native&&row.declaration.family!=XR_XIR_TYPED_CALL_VARIADIC_READ&&row.argument_count>expected))return XR_XIR_BAD_STRUCTURE;
     if(native&&row.binding_sealed&&row.argument_count!=row.binding_count)return XR_XIR_BAD_STRUCTURE;
     if(native&&row.native_member&&!row.binding_sealed&&row.declaration.family!=XR_XIR_TYPED_CALL_VARIADIC_READ) {

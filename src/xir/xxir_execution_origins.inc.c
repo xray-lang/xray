@@ -417,8 +417,8 @@ static XrXirStatus execution_visit_origins(const EffectCheckedRoots *roots,
                 unresolved |= XIR_EXECUTION_REMAINDER_OPAQUE;
                 continue;
             }
-            if (observe_environment && node->storable_value &&
-                xr_xir_type_is_callable(xir_execution_types(roots), node->type)) {
+            if (observe_environment && (xr_xir_type_is_parameter(node->type) || (node->storable_value &&
+                xr_xir_type_is_callable(xir_execution_types(roots), node->type)))) {
                 XirExecutionSite stored = {.kind = XIR_EXECUTION_STORABLE, .index = origin.value,
                     .function = function.declaration, .instruction = origin.value >= function.parameters ?
                         origin.value - function.parameters : UINT32_MAX, .block = node->block,
@@ -429,6 +429,12 @@ static XrXirStatus execution_visit_origins(const EffectCheckedRoots *roots,
                     .capture_environment = origin.environment, .signature = node->type};
                 walk.status = visit(context, &stored);
                 found = true;
+                /* A value declared as T has the storable contract of T, whatever
+                 * T stands for and wherever the value came from. */
+                if (xr_xir_type_is_parameter(node->type)) {
+                    if (walk.footprint) unresolved |= XIR_EXECUTION_REMAINDER_STORABLE_ENVIRONMENT;
+                    continue;
+                }
                 if (walk.footprint) origin.storable = true;
                 else predecessor = true;
             } else if (node->callable_opaque) unresolved |= origin.storable ?

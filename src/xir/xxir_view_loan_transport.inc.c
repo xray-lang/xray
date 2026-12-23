@@ -19,7 +19,7 @@ typedef struct ViewLoanEdge { uint32_t function, value, application, next; } Vie
 typedef struct ViewLoanState {
     XirStorageReference reference;
     uint32_t head;
-    bool grounded, captured;
+    bool grounded;
 } ViewLoanState;
 typedef struct ViewLoanDependency { uint32_t dependent, next; } ViewLoanDependency;
 typedef struct ViewLoanSlot { uint32_t value, generation; } ViewLoanSlot;
@@ -285,7 +285,7 @@ static bool view_loan_state_index(XirViewLoanTransport *a) {
     a->index = index; a->index_capacity = (uint32_t)next; return true;
 }
 
-static bool view_loan_push(XirViewLoanTransport *a, XirStorageReference reference, uint32_t dependent,bool captured) {
+static bool view_loan_push(XirViewLoanTransport *a, XirStorageReference reference, uint32_t dependent) {
     if (view_loan_value(a, reference.function, reference.value) == UINT32_MAX) return false;
     if (reference.environment == XIR_EXECUTION_UNKNOWN_ENVIRONMENT) { a->status = XR_XIR_UNRESOLVED; return false; }
     if (reference.environment != XIR_EXECUTION_CURRENT_ENVIRONMENT &&
@@ -306,7 +306,6 @@ static bool view_loan_push(XirViewLoanTransport *a, XirStorageReference referenc
         id=a->state_count++; a->states[id]=(ViewLoanState){.reference=reference,.head=UINT32_MAX};
         a->index[slot]=(ViewLoanSlot){id, a->generation};
     }
-    a->states[id].captured|=captured;
     if (dependent == UINT32_MAX) return true;
     if (!view_loan_grow(a, (void **)&a->dependencies, a->dependency_count,
         &a->dependency_capacity, sizeof(*a->dependencies))) return false;
@@ -331,7 +330,7 @@ static bool view_loan_substitute(XirViewLoanTransport *a, uint32_t id, bool *bou
             binding.formal_value == reference.value) {
             *bound=true;
             return view_loan_push(a, (XirStorageReference){binding.actual_function,binding.actual_value,
-                binding.actual_environment == XIR_EXECUTION_CURRENT_ENVIRONMENT ? app.environment : binding.actual_environment}, id,a->states[id].captured);
+                binding.actual_environment == XIR_EXECUTION_CURRENT_ENVIRONMENT ? app.environment : binding.actual_environment}, id);
         }
         slot=(slot+1)&(a->binding_capacity-1);
     }
@@ -353,7 +352,7 @@ static XrXirStatus view_loan_transport_capture(void *context, const XirExecution
         a->status=xir_execution_argument(a->facts->execution,site,p,&actual);
         if (a->status != XR_XIR_OK) return a->status;
         if (!view_loan_push(a,(XirStorageReference){actual.function,actual.value,actual.environment},
-            walk->dependent,true)) return a->status;
+            walk->dependent)) return a->status;
     }
     return a->status;
 }
@@ -367,13 +366,16 @@ static bool view_loan_scalar(XrXirType type) {
     return type==XR_XIR_UNIT || type==XR_XIR_BOOL || type==XR_XIR_RUNE || type==XR_XIR_STRING ||
         xr_xir_type_is_integer(type) || type==XR_XIR_F32 || type==XR_XIR_F64;
 }
-/* An actual scalar Cell constructor has no borrowed descendants. Its storage
- * identity can still conflict with a live loan; the access checker owns that
- * separate obligation. A formal or unknown Cell is not grounded by its type. */
+/* An actual Cell constructor of a scalar or an Array of scalars has no borrowed
+ * descendants. Its storage identity can still conflict with a live loan; the
+ * access checker owns that separate obligation, and a view may not start at a
+ * captured Cell at all. A formal or unknown Cell is not grounded by its type. */
 static bool view_loan_scalar_cell(XirViewLoanTransport *a,XirStorageReference reference,XrXirType type) {
     if (!xr_xir_type_is_cell(a->module->types,type)) return false;
     XrXirType element=xr_xir_cell_element(a->module->types,type);
-    if (element==XR_XIR_STRING || !view_loan_scalar(element)) return false;
+    if (xr_xir_type_is_array(a->module->types,element)) element=xr_xir_array_element(a->module->types,element);
+    else if (element==XR_XIR_STRING) return false;
+    if (!view_loan_scalar(element)) return false;
     const XrXirFunction *function=a->module->functions+reference.function;
     uint32_t value=reference.value;
     while (value>=function->parameter_count && view_loan_transport_step(a)) {
@@ -387,29 +389,7 @@ static bool view_loan_scalar_cell(XirViewLoanTransport *a,XirStorageReference re
     }
     return false;
 }
-/* HIR can already express an actual capture as a predecessor flow, so that
- * path need not visit the environment fallback. Inspect only the rejected
- * constructor's existing immediate dependents and actual capture operands. */
-static bool view_loan_captured_array(XirViewLoanTransport *a,uint32_t id) {
-    const ViewLoanState *state=a->states+id;
-    XirStorageReference reference=state->reference;
-    if (!xir_view_actual_array_cell(a->module,reference.function,reference.value)) return false;
-    if (state->captured) return true;
-    const XrXirFunction *body=a->module->functions+reference.function;
-    for (uint32_t d=state->head;d!=UINT32_MAX && d<a->dependency_count;d=a->dependencies[d].next) {
-        XirStorageReference parent=a->states[a->dependencies[d].dependent].reference;
-        if (parent.function!=reference.function || parent.environment!=reference.environment ||
-            parent.value<body->parameter_count || parent.value-body->parameter_count>=body->instruction_count) continue;
-        const XrXirInstruction *op=body->instructions+parent.value-body->parameter_count;
-        if (op->op!=XR_XIR_FUNCTION_REF || op->args[0]>body->operand_count ||
-            op->args[1]>body->operand_count-op->args[0] || (op->args[1] && !body->operands)) continue;
-        for (uint32_t p=0;p<op->args[1];++p)
-            if (body->operands[op->args[0]+p]==reference.value) return true;
-    }
-    return false;
-}
-static bool view_loan_terminal(XirViewLoanTransport *a, uint32_t id, const XirViewLoanDemand *demand,
-    XrXirDiagnosticReason *reason) {
+static bool view_loan_terminal(XirViewLoanTransport *a, uint32_t id, const XirViewLoanDemand *demand) {
     if (a->states[id].grounded) return true;
     XirStorageReference reference=a->states[id].reference;
     const XrXirFunction *function=&a->module->functions[reference.function];
@@ -428,8 +408,6 @@ static bool view_loan_terminal(XirViewLoanTransport *a, uint32_t id, const XirVi
     bool receiver=xr_xir_type_is_class(a->module->types,type) &&
         reference.function == demand->function && reference.environment == XIR_EXECUTION_CURRENT_ENVIRONMENT;
     if (!borrowed && !callable && !scalar && !cell && !receiver) {
-        if (reason && view_loan_captured_array(a,id))
-            *reason=XR_XIR_DIAGNOSTIC_CAPTURED_ARRAY_TRANSPORT;
         a->status=XR_XIR_UNRESOLVED;return false;
     }
     if (callable && !xr_xir_type_is_c_callable(a->module->types,type)) {
@@ -443,8 +421,7 @@ static bool view_loan_terminal(XirViewLoanTransport *a, uint32_t id, const XirVi
     a->states[id].grounded=true;return true;
 }
 
-static bool view_loan_expand(XirViewLoanTransport *a, uint32_t id, const XirViewLoanDemand *demand,
-    XrXirDiagnosticReason *reason) {
+static bool view_loan_expand(XirViewLoanTransport *a, uint32_t id, const XirViewLoanDemand *demand) {
     XirStorageReference reference=a->states[id].reference;
     bool bound=false;
     if (!view_loan_substitute(a,id,&bound) || bound) return a->status == XR_XIR_OK;
@@ -480,9 +457,9 @@ static bool view_loan_expand(XirViewLoanTransport *a, uint32_t id, const XirView
             }
         } else if (edge.function != reference.function) {a->status=XR_XIR_UNRESOLVED;return false;}
         predecessor=true;
-        if (!view_loan_push(a,(XirStorageReference){edge.function,edge.value,environment},id,a->states[id].captured)) return false;
+        if (!view_loan_push(a,(XirStorageReference){edge.function,edge.value,environment},id)) return false;
     }
-    return a->status == XR_XIR_OK && (predecessor || view_loan_terminal(a,id,demand,reason));
+    return a->status == XR_XIR_OK && (predecessor || view_loan_terminal(a,id,demand));
 }
 
 static bool view_loan_grounded(XirViewLoanTransport *a) {
@@ -504,9 +481,7 @@ static bool view_loan_grounded(XirViewLoanTransport *a) {
     return a->status == XR_XIR_OK;
 }
 
-XR_FUNC XrXirStatus xir_view_loan_transport_demand(XirViewLoanTransport *a, const XirViewLoanDemand *demand,
-    XrXirDiagnosticReason *reason) {
-    if (reason) *reason=XR_XIR_DIAGNOSTIC_NONE;
+XR_FUNC XrXirStatus xir_view_loan_transport_demand(XirViewLoanTransport *a, const XirViewLoanDemand *demand) {
     if (!a || !demand || !demand->physical) return XR_XIR_BAD_STRUCTURE;
     if (a->status != XR_XIR_OK) return a->status;
     if (demand->frame_bytes > a->memory.limits.frame_bytes) return a->status=XR_XIR_BUDGET;
@@ -519,9 +494,9 @@ XR_FUNC XrXirStatus xir_view_loan_transport_demand(XirViewLoanTransport *a, cons
     a->state_count=0;a->dependency_count=0;
     if (++a->generation == 0) {memset(a->index,0,(size_t)a->index_capacity*sizeof(*a->index));++a->generation;}
     if (!view_loan_push(a,(XirStorageReference){demand->function,demand->carrier,
-        XIR_EXECUTION_CURRENT_ENVIRONMENT},UINT32_MAX,false)) return a->status;
+        XIR_EXECUTION_CURRENT_ENVIRONMENT},UINT32_MAX)) return a->status;
     for (uint32_t n=0;n<a->state_count && view_loan_transport_step(a);++n)
-        if (!view_loan_expand(a,n,demand,reason)) return a->status;
+        if (!view_loan_expand(a,n,demand)) return a->status;
     view_loan_grounded(a);return a->status;
 }
 
@@ -529,9 +504,7 @@ XR_FUNC uint64_t xir_view_loan_transport_frame_bytes(const XirViewLoanTransport 
     return a ? a->bytes : 0;
 }
 
-XR_FUNC XrXirStatus xir_view_loan_transport_use(XirViewLoanTransport *a, const XirViewLoanUse *use,
-    XrXirDiagnosticReason *reason) {
-    if (reason) *reason=XR_XIR_DIAGNOSTIC_NONE;
+XR_FUNC XrXirStatus xir_view_loan_transport_use(XirViewLoanTransport *a, const XirViewLoanUse *use) {
     if (!a || !use || !use->physical || use->function >= a->module->function_count ||
         use->instruction >= a->module->functions[use->function].instruction_count)
         return XR_XIR_BAD_STRUCTURE;
@@ -574,7 +547,7 @@ XR_FUNC XrXirStatus xir_view_loan_transport_use(XirViewLoanTransport *a, const X
     }
     XirViewLoanDemand demand = {.function=use->function, .carrier=point.carrier,
         .frame_bytes=use->frame_bytes, .physical=use->physical, .context=use->context};
-    XrXirStatus status = xir_view_loan_transport_demand(a, &demand,reason);
+    XrXirStatus status = xir_view_loan_transport_demand(a, &demand);
     /* A failed demand carries no proof. Retrying another demand still checks
      * every known physical loan before the module's unresolved obligation. */
     if (status == XR_XIR_UNRESOLVED) a->status = XR_XIR_OK;

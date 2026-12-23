@@ -240,6 +240,32 @@ static bool source_prelude_values(SourceContext *ctx) {
     return source_request_poll(ctx, NULL);
 }
 
+/* ---- Members of built-in types ---- */
+
+/* The file with the members of a built-in type that are written in the language. */
+static uint32_t source_member_module(SourceContext *ctx, uint32_t module, const XrNativeTypeDeclaration *native) {
+    const XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, "prelude", NULL};
+    char *canonical = NULL, *error = NULL;
+    int index = -1;
+    XrModuleStatus status = xr_compile_module_identity_from_logical(ctx->compile.resources, &authority,
+        native->library, &canonical);
+    bool ok = status == XR_MODULE_OK &&
+        source_library_find(ctx, canonical, "library of a built-in type is ambiguous", &index);
+    if (ok && index < 0) {
+        status = xr_compile_module_graph_include_catalog_logical(ctx->graph, &authority, native->library, &index);
+        if (status == XR_MODULE_OK && index < 0)
+            status = xr_compile_module_graph_include_stdlib_source(ctx->graph, authority.namespace_id, native->library, &error);
+        if (status == XR_MODULE_OK && index < 0) status = xr_compile_module_graph_find(ctx->graph, canonical, &index);
+    }
+    if (status != XR_MODULE_OK || (ok && index < 0))
+        ok = source_module_fail(ctx, NULL, status == XR_MODULE_OK ? XR_MODULE_INVALID : status,
+            error ? error : "library of a built-in type is missing");
+    xr_compile_resources_free(error);
+    xr_compile_resources_free(canonical);
+    return ok && source_library_use(ctx, module, (uint32_t)index, "library of a built-in type cannot be used here") ?
+        (uint32_t)index + 1 : 0;
+}
+
 /* ---- What the program tree asks ---- */
 
 static bool source_prelude_declares(SourceContext *ctx, const char *name) {
@@ -265,7 +291,9 @@ static uint32_t source_tree_library(void *pointer, uint32_t module, const char *
     if (ctx->diagnostic.status != XR_XIR_OK || ctx->core_factory) return 0;
     const uint32_t outer = ctx->module;
     ctx->module = module;
+    const XrNativeTypeDeclaration *native = space ? xr_native_declaration_by_name(space) : NULL;
     const uint32_t found = !space ? source_language_name(ctx, module, name) :
+        native && native->library ? source_member_module(ctx, module, native) :
         source_text_same(ctx, NULL, space, "JSON") ? source_json_name(ctx, module, name) : 0;
     if (!source_tree_modules(ctx, modules, count)) return 0;
     ctx->module = outer;
