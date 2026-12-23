@@ -242,10 +242,10 @@
   },
   "log_json_typed_fields": {
     "exit": 0,
-    "stdout": "encode rejected\n{\"level\":\"INFO\",\"msg\":\"\\\"quoted\\\" 红\",\"count\":4}\nchild rejected\nfields rejected\n{\"level\":\"INFO\",\"msg\":\"ready\",\"module\":\"网络\",\"elapsed\":2}\n",
+    "stdout": "{\"level\":\"INFO\",\"msg\":\"not finite\",\"value\":\"Infinity\"}\n{\"level\":\"INFO\",\"msg\":\"\\\"quoted\\\" 红\",\"count\":4}\n{\"level\":\"INFO\",\"msg\":\"from a child\",\"bad\":\"Infinity\"}\n{\"level\":\"INFO\",\"msg\":\"ready\",\"module\":\"网络\",\"elapsed\":2}\n",
     "stderr": ""
   },
-  "log_inferred_error": {
+  "log_child_text": {
     "exit": 0,
     "stdout": "WARN slow response module=http ms=42\n",
     "stderr": ""

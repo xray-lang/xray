@@ -1,0 +1,44 @@
+{
+  "handshake_proof": {
+    "exit": 0,
+    "stdout": "ack: [243, 183, 211, 170, 192, 233, 6, 107, 60, 55, 64, 119, 75, 146, 158, 208, 81, 65, 93, 42, 83, 206, 75, 213, 199, 156, 142, 170, 98, 30, 180, 172]\ndone: [71, 97, 135, 47, 47, 167, 10, 54, 240, 53, 234, 99, 138, 113, 180, 23, 59, 151, 60, 68, 251, 56, 73, 34, 248, 20, 240, 152, 164, 107, 116, 84]\nno secret: [154, 223, 99, 98, 45, 160, 52, 135, 206, 29, 141, 217, 109, 104, 76, 166, 54, 233, 205, 232, 101, 59, 120, 228, 60, 243, 165, 138, 168, 239, 112, 172]\ndirection: true\nsecret: true\ndialer name: true\ndialer nonce: true\ndialer flags: true\nacceptor name: true\nacceptor nonce: true\nacceptor flags: true\nparties exchanged: true\nshort nonce: true\nbad name: true\n",
+    "stderr": ""
+  },
+  "discovery": {
+    "exit": 0,
+    "stdout": "wire: 88 82 68 89 3 6 110 111 100 101 45 97 184 97 108 250 229 69 63 191 244 163 237 37 179 167 68 148 9 199 110 164 146 201 26 32 253 179 26 114 178 43 126 144 136 87\nsame secret: node-a 47201\nother secret: null\nno secret: null\nchanged name: null\nchanged port: null\nchanged tag: null\nold version: null\nshort: null\nbad name: true\nbad port: true\njoin new: true\njoin self: false\njoin connected: false\njoin departed: false\n",
+    "stderr": ""
+  },
+  "health": {
+    "exit": 0,
+    "stdout": "on time: 301\n11 ms late: 318\n250 ms late: 817\none interval late: 7450\nover the threshold after: true true\nuneven: 1504\nsure before the timeout: false\nsure after the timeout: true\nunsure after the timeout: false\nunsure for three checks: true\ntwo samples: false\ntwo samples for three checks: true\n",
+    "stderr": ""
+  },
+  "message_ledger": {
+    "stdlib_module": "cluster",
+    "exit": 0,
+    "stdout": "first copy: First\nsame copy: Repeated\nnearer copy: Repeated\nfarther copy: Farther\nfarther copy again: Repeated\nearlier message: First\nearlier message again: Repeated\nsame number of another node: First\none window later: First\nmessage behind the window: Repeated\nlargest number: First\nlargest number again: Repeated\nnodes: 1024\nheard again: Repeated\nforgotten: First\nnodes: 1024\nafter a restart: First\n",
+    "stderr": ""
+  },
+  "message_delivery": {
+    "stdlib_module": "cluster",
+    "exit": 0,
+    "stdout": "one message on four ways: 11\nother messages: 21 13 12\nclosed: true\n",
+    "stderr": ""
+  },
+  "transport_frame": {
+    "exit": 0,
+    "stdout": "wire: 0 0 0 94 7 3 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 0 1 2 3 4 5 6 7 3 97 46 98 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63\n3 true 283686952306183 a.b 64\nhops: true\nnegative hops: true\norigin: true\nnumber zero: true\nnumber too large: true\ntopic: true\nenvelope: true\nnumber with the high bit: true\ntopic past the end: true\nempty topic: true\ncut before the topic: true\n",
+    "stderr": ""
+  },
+  "address": {
+    "exit": 0,
+    "stdout": "name: node.test 9000\nIPv6: ::1 9000\nblank inside: InvalidHost\nblank before: InvalidHost\nblank after: InvalidHost\nline break: InvalidHost\nline feed: InvalidHost\ntab: InvalidHost\ndelete: InvalidHost\nzero byte: InvalidHost\nblank in brackets: InvalidHost\nblank in port: InvalidPort\nline feed in port: InvalidPort\n",
+    "stderr": ""
+  },
+  "start_errors": {
+    "exit": 0,
+    "stdout": "name: InvalidName\nport: InvalidPort\ntimeout below the interval: InvalidHeartbeat\nno checks: InvalidHeartbeat\nsecret of 64 bytes: InvalidSecret\nsecret with a zero byte: InvalidSecret\ncertificate without a key: InvalidTlsOptions\nno certificate: InvalidTlsOptions\nmissing certificate files: TlsFailed\nport in use: ListenFailed\nvalid: started\nsecond: AlreadyStarted\nhops: InvalidHopLimit\nnegative hops: InvalidHopLimit\ntopic: InvalidTopic\nafter stop: started\n",
+    "stderr": ""
+  }
+}

@@ -28,6 +28,10 @@ PROGRAMS: dict[str, str] = {
     _SPAWN: "7dc4d8e4c701f3d74b33073b5a2cb5ae0f965a6dd60c19f04ff903c432c621e4",
 }
 
+# Seconds for a VM run that needs more than every other program. 200 million
+# calls take 25 s on a fast CI machine, and other work there varies by a factor of two.
+VM_SECONDS = {_STORED: 90}
+
 # The input has 400 addresses. Each replacement drops nine bytes and
 # splitting on every comma leaves a final empty part.
 _REGEX_OUTPUT = re.compile(

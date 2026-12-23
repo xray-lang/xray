@@ -1,0 +1,42 @@
+// Cookie lifetime, RFC 6265 sections 5.2.1, 5.2.2 and 5.3: Max-Age decides
+// over Expires in either order, zero and negative ages expire at once, and an
+// attribute that does not parse is as if it were absent.
+import { cookieJar, parseSetCookie } from http
+
+const now = 1700000000
+
+fn show(label: string, header: string) {
+    const cookie = parseSetCookie(header, "a.test", "/", now)
+    if (cookie == null) {
+        print("${label}: refused")
+        return
+    }
+    print("${label}: ${cookie!.isExpired(now)} ${cookie!.isExpired(now + 100)}")
+}
+
+show("session", "a=1")
+show("one minute", "a=1; Max-Age=60")
+show("zero", "a=1; Max-Age=0")
+show("minus one", "a=1; Max-Age=-1")
+show("very old", "a=1; Max-Age=-1700000000")
+show("older than time", "a=1; Max-Age=-99999999999")
+show("huge", "a=1; Max-Age=99999999999999999999999")
+show("largest", "a=1; Max-Age=9223372036854775807")
+show("bad age", "a=1; Max-Age=6x")
+show("signed age", "a=1; Max-Age=+60")
+show("empty age", "a=1; Max-Age=")
+show("epoch", "a=1; Expires=Thu, 01 Jan 1970 00:00:00 GMT")
+show("past", "a=1; Expires=Wed, 21 Oct 2015 07:28:00 GMT")
+show("bad date", "a=1; Expires=yesterday")
+show("bad after good", "a=1; Max-Age=60; Max-Age=never")
+show("age first", "a=1; Max-Age=60; Expires=Thu, 01 Jan 1970 00:00:00 GMT")
+show("age last", "a=1; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=60")
+show("zero over future", "a=1; Max-Age=0; Expires=Fri, 01 Jan 2100 00:00:00 GMT")
+
+// A server deletes a cookie by sending it again with a lifetime in the past.
+var jar = cookieJar()
+jar.addFromResponse(["sid=secret; Path=/"], "a.test", "/", now)
+print(jar.count())
+print(jar.getHeader("a.test", "/", false, now)!)
+jar.addFromResponse(["sid=; Path=/; Max-Age=-1"], "a.test", "/", now)
+print(jar.count())

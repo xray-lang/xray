@@ -1,0 +1,17 @@
+// JSON has no number for these values, and a record is not lost over them.
+import log
+import { LogFormat } from log
+
+fn write() {
+    const infinity = f64.tryParse("1e400")!
+    var nested = try! JSON.parseObject("{\"deep\":[1,{\"x\":2.5}]}")
+    nested["worst"] = -infinity
+    const fields: JSON.Object = {
+        "up": infinity, "down": -infinity, "none": infinity - infinity, "nested": JSON.value(nested), "ok": 2.5,
+    }
+    log.info("text", fields)
+    log.setFormat(LogFormat.JSON)
+    log.info("json", fields)
+    log.child(fields).info("child")
+}
+write()

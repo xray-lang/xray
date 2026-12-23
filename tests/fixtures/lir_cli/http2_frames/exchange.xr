@@ -1,0 +1,22 @@
+// The peer answers each connection with one scripted sequence of frames.
+fn exchange() {
+    const conn = try! net.dial("127.0.0.1", peerPort)
+    net.setDeadline(conn, time.monotonic() + 5000)
+    const target = try! _parseTarget("https://127.0.0.1/test")
+    const none: Array<string> = []
+    const body: Array<u8> = []
+    try {
+        const answer = _exchange(conn, target, "GET", none, none, body)
+        const names = answer[1]
+        const values = answer[2]
+        var bytes = 0
+        for (var i = 0; i < len(values); i++) { bytes += len(values[i]) }
+        const text = answer[3]
+        print(answer[0], names.join(","), bytes, string.fromUtf8Lossy(text[:]))
+    } catch (err: Http2Error) {
+        print(err.name)
+    }
+    net.close(conn)
+}
+
+for (i in 0..exchanges) { exchange() }

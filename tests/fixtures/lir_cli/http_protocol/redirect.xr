@@ -1,0 +1,38 @@
+// What a followed redirect carries. RFC 9110 section 15.4 decides the method
+// and the content fields; RFC 6265 section 8.2 and the Fetch standard keep
+// credentials away from another origin.
+import http
+import { Headers, redirectDecision, requestText } from http
+
+fn show(label: string, status: i64, location: string, method: string) {
+    const next = redirectDecision(status, "http://a.test/start", location, method)
+    if (next == null) {
+        print("${label}: none")
+        return
+    }
+    print("${label}: ${next!.method} ${next!.url} strip=${next!.stripSensitiveHeaders} drop=${next!.dropBody}")
+}
+
+show("301 POST", 301, "/next", "POST")
+show("302 POST", 302, "/next", "POST")
+show("303 POST", 303, "/next", "POST")
+show("303 PUT", 303, "/next", "PUT")
+show("303 HEAD", 303, "/next", "HEAD")
+show("301 PUT", 301, "/next", "PUT")
+show("302 GET", 302, "/next", "GET")
+show("307 POST", 307, "/next", "POST")
+show("308 POST", 308, "/next", "POST")
+show("other host", 307, "http://b.test/next", "GET")
+show("other port", 307, "http://a.test:8080/next", "GET")
+show("other scheme", 307, "https://a.test/next", "GET")
+show("same origin", 307, "http://a.test:80/next", "GET")
+
+var headers = Headers()
+headers.add("Authorization", "Bearer token")
+headers.add("Proxy-Authorization", "Basic cHJveHk=")
+headers.add("Cookie", "sid=secret")
+headers.add("cookie2", "$Version=1")
+headers.add("Host", "a.test")
+headers.add("X-Trace", "kept")
+const sent = requestText("GET", "/next", headers, "", "b.test", true)!
+print(try! sent.replaceAll("\r\n", "|"))

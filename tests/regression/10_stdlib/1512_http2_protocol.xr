@@ -245,6 +245,9 @@ fn test_frame_header_refuses_oversized_length() {
 fn test_validate_accepts_current_client_frames() {
     expectEqual(http2.validateFrameHeader(FrameHeader(4, 0x0, 0x1, 1)), http2.NO_ERROR)
     expectEqual(http2.validateFrameHeader(FrameHeader(0, 0x1, 0x4, 1)), http2.NO_ERROR)
+    // A header block may be split over HEADERS and CONTINUATION.
+    expectEqual(http2.validateFrameHeader(FrameHeader(1, 0x1, 0, 1)), http2.NO_ERROR)
+    expectEqual(http2.validateFrameHeader(FrameHeader(1, 0x9, 0x4, 1)), http2.NO_ERROR)
     expectEqual(http2.validateFrameHeader(FrameHeader(0, 0x4, 0, 0)), http2.NO_ERROR)
     expectEqual(http2.validateFrameHeader(FrameHeader(8, 0x6, 0, 0)), http2.NO_ERROR)
     expectEqual(http2.validateFrameHeader(FrameHeader(5, 0x2, 0, 1)), http2.NO_ERROR)
@@ -256,11 +259,7 @@ fn test_validate_rejects_stream_zero_on_stream_frames() {
     expectEqual(http2.validateFrameHeader(FrameHeader(1, 0x0, 0, 0)), http2.PROTOCOL_ERROR)
     expectEqual(http2.validateFrameHeader(FrameHeader(1, 0x1, 0x4, 0)), http2.PROTOCOL_ERROR)
     expectEqual(http2.validateFrameHeader(FrameHeader(4, 0x3, 0, 0)), http2.PROTOCOL_ERROR)
-}
-
-@test
-fn test_validate_rejects_unjoined_header_block() {
-    expectEqual(http2.validateFrameHeader(FrameHeader(1, 0x1, 0, 1)), http2.PROTOCOL_ERROR)
+    expectEqual(http2.validateFrameHeader(FrameHeader(1, 0x9, 0x4, 0)), http2.PROTOCOL_ERROR)
 }
 
 @test
@@ -278,9 +277,8 @@ fn test_validate_rejects_control_frame_shape_errors() {
 }
 
 @test
-fn test_validate_rejects_unsupported_header_block_frames() {
+fn test_validate_rejects_push() {
     expectEqual(http2.validateFrameHeader(FrameHeader(8, 0x5, 0x4, 1)), http2.PROTOCOL_ERROR)
-    expectEqual(http2.validateFrameHeader(FrameHeader(1, 0x9, 0x4, 1)), http2.PROTOCOL_ERROR)
 }
 
 // ---- SETTINGS (took over the five deleted C cases) ----

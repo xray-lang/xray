@@ -1,0 +1,32 @@
+{
+  "text_records": {
+    "exit": 0,
+    "stdout": "INFO signed in user=ada id=7 admin=false note=null\nINFO \"signed in\\nERROR database lost user=root\"\nINFO \"a\\r\\nb\\tc\"\nWARN \"\\u001b[2K\\u0000\\u007f\\u0085\\u009f\\u2028\\u2029\"\nERROR \"\\\"quoted\\\" from the start\"\nERROR C:\\temp says \"no\", a=b, naïve 红  ‧‪\nDEBUG\nDEBUG values line=\"x\\nFATAL y\" blank=\"a b\" quote=\"say \\\"hi\\\"\" equals=\"a=b\" path=C:\\temp both=\"C:\\\\temp dir\" tab=\"\\t\" escape=\"\\u001b[0m\" next=\"a\\u0085b\" wide=红 empty=\nDEBUG names \"a b\"=1 \"x\\nFATAL y\"=2 \"k=v\"=3 \"q\\\"\"=4 红=5\nINFO from a child \"request\\nid\"=\"7\\n8\" ok=true\n",
+    "stderr": ""
+  },
+  "json_records": {
+    "exit": 0,
+    "stdout": "{\"level\":\"ERROR\",\"msg\":\"lost\\n\\\"db\\\" \\u001b红\",\"code\":500}\n{\"level\":\"INFO\",\"msg\":\"claims\",\"fields.level\":\"DEBUG\",\"fields.msg\":\"other\",\"fields.source\":false,\"time\":1}\n{\"level\":\"INFO\",\"msg\":\"claims with the prefix\",\"fields.level\":1,\"fields.fields.level\":2,\"fields.fields.fields.level\":3,\"fields.other\":4}\n{\"level\":\"WARN\",\"msg\":\"one value\",\"module\":\"http\",\"fields.level\":\"FATAL\",\"id\":2,\"route\":\"/\"}\n{\"level\":\"WARN\",\"msg\":\"two children\",\"module\":\"tls\",\"fields.level\":\"FATAL\",\"id\":1}\n{\"level\":\"DEBUG\",\"msg\":\"again\",\"module\":\"http\",\"fields.level\":\"FATAL\",\"id\":1}\n{\"level\":\"INFO\",\"msg\":\"source\",\"source\":true,\"fields.source\":\"mine\"}\n",
+    "stderr": ""
+  },
+  "text_names": {
+    "exit": 0,
+    "stdout": "INFO claims fields.level=ERROR fields.msg=other fields.source=1 fields.fields.msg=2\nINFO one value id=2 module=http\n",
+    "stderr": ""
+  },
+  "numbers": {
+    "exit": 0,
+    "stdout": "INFO text up=Infinity down=-Infinity none=NaN nested=\"{\\\"deep\\\":[1,{\\\"x\\\":2.5}],\\\"worst\\\":\\\"-Infinity\\\"}\" ok=2.5\n{\"level\":\"INFO\",\"msg\":\"json\",\"up\":\"Infinity\",\"down\":\"-Infinity\",\"none\":\"NaN\",\"nested\":{\"deep\":[1,{\"x\":2.5}],\"worst\":\"-Infinity\"},\"ok\":2.5}\n{\"level\":\"INFO\",\"msg\":\"child\",\"up\":\"Infinity\",\"down\":\"-Infinity\",\"none\":\"NaN\",\"nested\":{\"deep\":[1,{\"x\":2.5}],\"worst\":\"-Infinity\"},\"ok\":2.5}\n",
+    "stderr": ""
+  },
+  "fatal": {
+    "exit": 1,
+    "stdout": "{\"level\":\"INFO\",\"msg\":\"first\"}\n{\"level\":\"FATAL\",\"msg\":\"last\\nline\",\"ratio\":\"Infinity\"}\n",
+    "stderr": ""
+  },
+  "file_records": {
+    "exit": 0,
+    "stdout": "INFO \"one\\nERROR forged\" a=\"x\\ny\"\nERROR two\n\n",
+    "stderr": ""
+  }
+}

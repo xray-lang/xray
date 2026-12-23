@@ -1,0 +1,91 @@
+// Appended to the http module, so a connection to the peer can be handed to the
+// server loop. The peer supplies firstPort and secondPort ahead of the module.
+
+const firstOrigin = "http://127.0.0.1:${firstPort}"
+const secondOrigin = "http://127.0.0.1:${secondPort}"
+
+fn credentials(contentType: string) throws(HttpError) -> Headers {
+    var headers = Headers()
+    headers.add("Cookie", "sid=secret")
+    headers.add("Authorization", "Bearer token")
+    headers.add("X-Trace", "kept")
+    if (len(contentType) > 0) {
+        headers.add("Content-Type", contentType)
+        headers.add("Content-Language", "en")
+    }
+    return headers
+}
+
+// A null content type sends no headers of its own.
+fn show(label: string, path: string, method: string, contentType: string?, body: string) {
+    try {
+        const headers = contentType == null ? Headers() : credentials(contentType!)
+        const answer = request(url: firstOrigin + path, method: HttpMethod(method), headers: headers,
+                               body: body.copyBytes(), timeoutMs: 20000)
+        print("${label}: ${answer.status} [${try! answer.text()}]")
+    } catch (HttpError.ProtocolError { reason }) {
+        print("${label}: ${reason}")
+    } catch (e) {
+        print("${label}: other error")
+    }
+}
+
+fn client() {
+    show("other origin", "/start", "GET", "", "")
+    show("post to page", "/form", "POST", "text/plain", "a=1")
+    show("post again", "/keep", "POST", "text/plain", "a=1")
+    show("plain get", "/plain", "GET", null, "")
+    show("empty post", "/plain", "POST", null, "")
+    show("empty delete", "/plain", "DELETE", null, "")
+    show("interim", "/interim", "GET", null, "")
+    show("switching", "/switching", "GET", null, "")
+    show("head", "/head", "HEAD", null, "")
+    show("no content", "/none", "GET", null, "")
+    show("dribble", "/dribble", "GET", null, "")
+    show("bad size", "/bad-size", "GET", null, "")
+    show("bad end", "/bad-end", "GET", null, "")
+    show("endless size", "/endless", "GET", null, "")
+    show("short", "/short", "GET", null, "")
+    show("short chunk", "/short-chunk", "GET", null, "")
+    show("until close", "/close", "GET", null, "")
+    try {
+        const answer = request(url: firstOrigin + "/many")
+        var sum = 0
+        for (var i = 0; i < len(answer.body); i++) { sum = sum + (answer.body[i] as i64) }
+        print("many: ${answer.status} ${len(answer.body)} ${sum}")
+    } catch (e) {
+        print("many: failed")
+    }
+}
+
+fn hello(request: HttpRequest) -> HttpResponse { return textResponse("hello") }
+fn echo(request: HttpRequest) -> HttpResponse {
+    return HttpResponse(HttpVersion.Http1, 200, "OK", Headers(), request.body)
+}
+fn nothing(request: HttpRequest) -> HttpResponse { return textResponse("ignored", 204) }
+
+fn handled(method: string, path: string, callback: escaping sendable fn(HttpRequest) -> HttpResponse) -> _ServerRouteEntry {
+    return _ServerRouteEntry{method: method, path: path, action: _ServerRouteAction.Handler { callback: callback }}
+}
+
+fn fixed(method: string, path: string, response: _StaticResponse) -> _ServerRouteEntry {
+    return _ServerRouteEntry{method: method, path: path, action: _ServerRouteAction.Static { response: response }}
+}
+
+fn server() {
+    const page = _prepareTextResponse(200, "page", "text/plain", null)!
+    const empty = _prepareTextResponse(204, "", "text/plain", null)!
+    const routes = [
+        handled("get", "/hello", hello), handled("head", "/hello", hello), handled("post", "/echo", echo),
+        handled("get", "/nothing", nothing), fixed("get", "/page", page), fixed("head", "/page", page),
+        fixed("get", "/empty", empty)
+    ]
+    const running: Atomic<bool> = Atomic<bool>(true)
+    for (var i = 0; i < serverRounds; i++) {
+        var conn = try! net.dial("127.0.0.1", secondPort)
+        print("served ${_serveHttpConnection(move conn, routes, running)}")
+    }
+}
+
+client()
+server()

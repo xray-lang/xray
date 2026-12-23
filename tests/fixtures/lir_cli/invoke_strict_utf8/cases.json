@@ -77,10 +77,7 @@
     "stderr": ""
   },
   "ws_message": {
-    "stdlib_class": [
-      "ws",
-      "WsMessage"
-    ],
+    "stdlib_module": "ws",
     "exit": 0,
     "stdout": "true\nA\ntrue\n",
     "stderr": ""

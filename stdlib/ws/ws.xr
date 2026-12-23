@@ -12,6 +12,7 @@ import base64
 import net
 import { DialOptions, NetConn, NetError, NetListener } from net
 import time
+import { parse as parseLocator } from url
 
 const _GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 const _OP_CONTINUATION = 0
@@ -20,6 +21,22 @@ const _OP_BINARY = 2
 const _OP_CLOSE = 8
 const _OP_PING = 9
 const _OP_PONG = 10
+// RFC 6455 section 5.5.
+const _CONTROL_MAX_BYTES = 125
+const _MASK_KEY_BYTES = 4
+
+// Why a handshake or a frame cannot be built from the given arguments.
+export enum WsError {
+    // A subprotocol name is not an HTTP token.
+    InvalidProtocol,
+    // A masking key does not have four bytes.
+    InvalidMaskKey,
+    InvalidOpcode,
+    // The code is not one an endpoint may send.
+    InvalidCloseCode,
+    // The payload of a control frame exceeds 125 bytes.
+    ControlFrameTooLarge
+}
 
 export class ParsedFrame {
     fin: bool
@@ -105,23 +122,20 @@ export class ParsedUpgradeRequest {
 }
 
 fn _trim(s: string) -> string {
+    const bytes = s.bytes()
     var start = 0
-    var end = len(s)
-    while (start < end) {
-        var c = s.runes().nth(start)
-        if (c != ' ' && c != '\t') { break }
-        start = start + 1
-    }
-    while (end > start) {
-        var c = s.runes().nth(end - 1)
-        if (c != ' ' && c != '\t' && c != '\r' && c != '\n') { break }
+    var end = len(bytes)
+    while (start < end && (bytes[start] == 32 || bytes[start] == 9)) { start = start + 1 }
+    while (end > start && (bytes[end - 1] == 32 || bytes[end - 1] == 9 ||
+                           bytes[end - 1] == 13 || bytes[end - 1] == 10)) {
         end = end - 1
     }
-    return s.slice(start, end)
+    if (start == 0 && end == len(bytes)) { return s }
+    // Both ends lie next to ASCII, so the range holds whole characters.
+    return try! string.fromUtf8(bytes[start:end])
 }
 
-fn _hexNibble(c: rune) -> i64 {
-    var n = c.toUInt32()
+fn _hexNibble(n: u8) -> i64 {
     if (n >= 48 && n <= 57) { return (n - 48) as i64 }
     if (n >= 65 && n <= 70) { return (n - 55) as i64 }
     if (n >= 97 && n <= 102) { return (n - 87) as i64 }
@@ -129,37 +143,58 @@ fn _hexNibble(c: rune) -> i64 {
 }
 
 fn _hexBytes(hex: string) -> Array<u8> {
-    if (len(hex) % 2 != 0) { return Array<u8>(0) }
-    var out = Array<u8>(len(hex) / 2)
-    var oi = 0
-    var i = 0
-    while (i + 1 < len(hex)) {
-        var hi = _hexNibble(hex.runes().nth(i))
-        var lo = _hexNibble(hex.runes().nth(i + 1))
+    const digits = hex.bytes()
+    if (len(digits) % 2 != 0) { return Array<u8>(0) }
+    var out = Array<u8>(len(digits) / 2)
+    for (var i = 0; i < len(out); i++) {
+        const hi = _hexNibble(digits[2 * i])
+        const lo = _hexNibble(digits[2 * i + 1])
         if (hi < 0 || lo < 0) { return Array<u8>(0) }
-        out[oi] = (((hi << 4) | lo) & 255) as u8
-        oi = oi + 1
-        i = i + 2
+        out[i] = ((hi << 4) | lo) as u8
     }
     return out
 }
 
-fn _isDigit(c: rune) -> bool {
-    var n = c.toUInt32()
-    return n >= 48 && n <= 57
+// The text of a request element holds no blank or control character: any of
+// them would end the element early and let the rest be read as something else.
+fn _visible(s: string) -> bool {
+    const bytes = s.bytes()
+    for (var i = 0; i < len(bytes); i++) {
+        if (bytes[i] <= 0x20 || bytes[i] == 0x7F) { return false }
+    }
+    return true
 }
 
-fn _parsePort(s: string, start: i64, end: i64) -> i64 {
-    if (start >= end) { return -1 }
-    var n = 0
-    for (var i = start; i < end; i++) {
-        var c = s.runes().nth(i)
-        if (!_isDigit(c)) { return -1 }
-        n = n * 10 + ((c.toUInt32() - 48) as i64)
-        if (n > 65535) { return -1 }
+fn _validHost(host: string) -> bool {
+    if (len(host) == 0 || !_visible(host)) { return false }
+    const bytes = host.bytes()
+    for (var i = 0; i < len(bytes); i++) {
+        const byte = bytes[i]
+        // " # , / ? @ backslash
+        if (byte == 34 || byte == 35 || byte == 44 || byte == 47 || byte == 63 || byte == 64 || byte == 92) {
+            return false
+        }
     }
-    if (n <= 0) { return -1 }
-    return n
+    return true
+}
+
+fn _validPath(path: string) -> bool {
+    return path.startsWith("/") && _visible(path) && path.indexOf("#") < 0
+}
+
+// RFC 9110 section 5.6.2, the grammar of a subprotocol name.
+fn _isToken(s: string) -> bool {
+    const bytes = s.bytes()
+    if (len(bytes) == 0) { return false }
+    for (var i = 0; i < len(bytes); i++) {
+        const o = bytes[i]
+        const letter = (o >= 65 && o <= 90) || (o >= 97 && o <= 122)
+        const digit = o >= 48 && o <= 57
+        const mark = o == 33 || (o >= 35 && o <= 39) || o == 42 || o == 43 || o == 45 || o == 46 ||
+                     (o >= 94 && o <= 96) || o == 124 || o == 126
+        if (!letter && !digit && !mark) { return false }
+    }
+    return true
 }
 
 // The runtime strict decoder is the only UTF-8 implementation in this module.
@@ -232,14 +267,14 @@ fn _headerHasElementToken(value: string, token: string) -> bool {
 }
 
 fn _parseStatusCode(line: string) -> i64 {
-    if (!line.startsWith("HTTP/1.1 ")) { return -1 }
-    if (len(line) < 12) { return -1 }
-    if (len(line) > 12 && line.runes().nth(12) != ' ') { return -1 }
+    const bytes = line.bytes()
+    if (!line.startsWith("HTTP/1.1 ") || len(bytes) < 12) { return -1 }
+    if (len(bytes) > 12 && bytes[12] != 32) { return -1 }
     var code = 0
     for (var i = 9; i < 12; i++) {
-        var c = line.runes().nth(i)
-        if (!_isDigit(c)) { return -1 }
-        code = code * 10 + ((c.toUInt32() - 48) as i64)
+        const digit = (bytes[i] as i64) - 48
+        if (digit < 0 || digit > 9) { return -1 }
+        code = code * 10 + digit
     }
     return code
 }
@@ -271,10 +306,6 @@ fn _validSecKey(secKey: string) -> bool {
     var raw = try? base64.decode(secKey)
     if (raw == null) { return false }
     return len(raw!) == 16
-}
-
-fn _hasCrLf(s: string) -> bool {
-    return s.indexOf("\r") >= 0 || s.indexOf("\n") >= 0
 }
 
 fn _hostHeader(url: WsUrl) -> string {
@@ -327,7 +358,7 @@ export fn parseUpgradeRequest(
     var versionStart = line.indexOf(" ", 4)
     if (versionStart <= 4) { return null }
     var requestTarget = line.slice(4, versionStart)
-    if (len(requestTarget) == 0 || requestTarget.runes().nth(0) != '/') { return null }
+    if (!_validPath(requestTarget)) { return null }
     if (line.slice(versionStart + 1, len(line)) != "HTTP/1.1") { return null }
 
     var upgrade = _header(request, "Upgrade")
@@ -356,7 +387,11 @@ export fn parseUpgradeRequest(
     return ParsedUpgradeRequest(requestTarget, secKey!, protocol, deflate, origin)
 }
 
-export fn upgradeResponse(secKey: string, protocol: string? = null, deflate: bool = false) -> string {
+// Throws InvalidProtocol for a name that is not one token, since anything else
+// could end the field and add others to the response.
+export fn upgradeResponse(secKey: string, protocol: string? = null,
+                          deflate: bool = false) throws(WsError) -> string {
+    if (protocol != null && !_isToken(protocol!)) { throw WsError.InvalidProtocol }
     var out = ""
     out += "HTTP/1.1 101 Switching Protocols\r\n"
     out += "Upgrade: websocket\r\n"
@@ -364,7 +399,7 @@ export fn upgradeResponse(secKey: string, protocol: string? = null, deflate: boo
     out += "Sec-WebSocket-Accept: "
     out += acceptKey(secKey)
     out += "\r\n"
-    if (protocol != null && len(protocol!) > 0) {
+    if (protocol != null) {
         out += "Sec-WebSocket-Protocol: "
         out += protocol!
         out += "\r\n"
@@ -382,9 +417,7 @@ export fn clientHandshakeRequest(
     protocols: Array<string>? = null,
     deflate: bool = true
 ) -> string? {
-    if (!_validSecKey(secKey) || _hasCrLf(secKey)) { return null }
-    if (len(url.path) == 0 || url.path.runes().nth(0) != '/' || _hasCrLf(url.path)) { return null }
-    if (_hasCrLf(url.host)) { return null }
+    if (!_validSecKey(secKey) || !_validPath(url.path) || !_validHost(url.host)) { return null }
 
     var out = ""
     out += "GET "
@@ -408,7 +441,7 @@ export fn clientHandshakeRequest(
     if (protocols != null && len(protocols!) > 0) {
         out += "Sec-WebSocket-Protocol: "
         for (var i = 0; i < len(protocols!); i++) {
-            if (len(protocols![i]) == 0 || _hasCrLf(protocols![i])) { return null }
+            if (!_isToken(protocols![i])) { return null }
             if (i > 0) { out += ", " }
             out += protocols![i]
         }
@@ -456,68 +489,37 @@ export fn parseUpgradeResponse(
     return ParsedUpgradeResponse(statusCode, protocol, deflate)
 }
 
+// The endpoint of a ws or wss URL, or null for any other text. A fragment has
+// no meaning in one, and userinfo is refused rather than dropped.
 export fn parseUrl(url: string) -> WsUrl? {
-    if (url.indexOf("#") >= 0) { return null }
+    if (!_visible(url) || url.indexOf("#") >= 0) { return null }
+    const parsed = try? parseLocator(url)
+    if (parsed == null) { return null }
+    const parts = parsed!
 
-    var secure = false
-    var pos = 0
-    var lower = text.lower(url)
-    if (lower.startsWith("wss://")) {
-        secure = true
-        pos = 6
-    } else if (lower.startsWith("ws://")) {
-        pos = 5
-    } else {
+    const protocol = text.lower(parts.protocol)
+    const secure = protocol == "wss:"
+    if (!secure && protocol != "ws:") { return null }
+    // Without the two slashes the text has no authority. Userinfo may be empty.
+    if (!url.slice(len(protocol)).startsWith("//") || url.slice(len(protocol) + 2).startsWith("@") ||
+        len(parts.username) > 0 || len(parts.password) > 0) {
         return null
     }
 
-    var host = ""
-    if (pos < len(url) && url.runes().nth(pos) == '[') {
-        var endBracket = url.indexOf("]", pos + 1)
-        if (endBracket < 0 || endBracket == pos + 1) { return null }
-        host = url.slice(pos + 1, endBracket)
-        pos = endBracket + 1
-        if (pos < len(url)) {
-            var c = url.runes().nth(pos)
-            if (c != ':' && c != '/' && c != '?') { return null }
-        }
-    } else {
-        var hostStart = pos
-        while (pos < len(url)) {
-            var c = url.runes().nth(pos)
-            if (c == ':' || c == '/' || c == '?') { break }
-            pos = pos + 1
-        }
-        if (pos == hostStart) { return null }
-        host = url.slice(hostStart, pos)
-    }
+    var host = parts.hostname
+    const literal = host.startsWith("[")
+    if (literal) { host = host.slice(1, len(host) - 1) }
+    if (!_validHost(host) || (!literal && host.indexOf(":") >= 0)) { return null }
 
     var port = secure ? 443 : 80
-    if (pos < len(url) && url.runes().nth(pos) == ':') {
-        var portStart = pos + 1
-        pos = portStart
-        while (pos < len(url)) {
-            var c = url.runes().nth(pos)
-            if (c == '/' || c == '?') { break }
-            pos = pos + 1
-        }
-        port = _parsePort(url, portStart, pos)
-        if (port < 0) { return null }
+    if (len(parts.port) > 0) {
+        // The URL parser has already bounded the decimal digits by 65535.
+        port = 0
+        const digits = parts.port
+        for (digit in digits.runes()) { port = port * 10 + (digit.toUInt32() as i64) - 48 }
+        if (port == 0) { return null }
     }
-
-    var path = "/"
-    if (pos < len(url)) {
-        var c = url.runes().nth(pos)
-        if (c == '/') {
-            path = url.slice(pos, len(url))
-        } else if (c == '?') {
-            path = "/" + url.slice(pos, len(url))
-        } else {
-            return null
-        }
-    }
-
-    return WsUrl(secure, host, port, path)
+    return WsUrl(secure, host, port, parts.pathname + parts.search)
 }
 
 export fn isValidCloseCode(code: i64) -> bool {
@@ -527,13 +529,15 @@ export fn isValidCloseCode(code: i64) -> bool {
         (code >= 3000 && code <= 4999)
 }
 
-export fn parseClosePayload(payload: Array<u8>) -> ClosePayload? {
-    if (len(payload) > 125 || len(payload) == 1) { return null }
-    if (len(payload) == 0) { return ClosePayload(1005, "") }
+fn _closeCode(payload: Array<u8>) -> i64 {
+    return ((payload[0] as i64) << 8) | (payload[1] as i64)
+}
 
-    var codeHi: i64 = payload[0] as i64
-    var codeLo: i64 = payload[1] as i64
-    var code = (codeHi << 8) | codeLo
+export fn parseClosePayload(payload: Array<u8>) -> ClosePayload? {
+    if (len(payload) > _CONTROL_MAX_BYTES || len(payload) == 1) { return null }
+    if (len(payload) == 0) { return ClosePayload(_WS_CLOSE_NO_STATUS, "") }
+
+    const code = _closeCode(payload)
     if (!isValidCloseCode(code)) { return null }
     var reason = _bytesToString(payload, 2, len(payload))
     if (reason == null) { return null }
@@ -552,11 +556,12 @@ fn _validOpcode(opcode: i64) -> bool {
         opcode == _OP_CLOSE || opcode == _OP_PING || opcode == _OP_PONG
 }
 
-export fn maskPayload(payload: Array<u8>, key: Array<u8>) -> Array<u8> {
+// XOR with the repeated four-byte key, which both masks and unmasks.
+export fn maskPayload(payload: Array<u8>, key: Array<u8>) throws(WsError) -> Array<u8> {
+    if (len(key) != _MASK_KEY_BYTES) { throw WsError.InvalidMaskKey }
     var out = Array<u8>(len(payload))
-    if (len(key) < 4) { return out }
     for (var i = 0; i < len(payload); i++) {
-        out[i] = (payload[i] ^ key[i % 4]) & 255
+        out[i] = payload[i] ^ key[i % 4]
     }
     return out
 }
@@ -594,7 +599,14 @@ fn _decodeFrame(buffer: Array<u8>, start: i64, span: i64) -> ParsedFrame {
     return ParsedFrame((first & 128) != 0, (first & 64) != 0, first & 15, masked, payload, span)
 }
 
-export fn frame(payload: Array<u8>, opcode: i64 = _OP_TEXT, mask: bool = true) -> Array<u8> {
+// One final frame. A control opcode limits the payload to 125 bytes.
+export fn frame(payload: Array<u8>, opcode: i64 = _OP_TEXT, mask: bool = true) throws(WsError) -> Array<u8> {
+    if (!_validOpcode(opcode)) { throw WsError.InvalidOpcode }
+    if ((opcode & 8) != 0 && len(payload) > _CONTROL_MAX_BYTES) { throw WsError.ControlFrameTooLarge }
+    return _frame(payload, opcode, mask)
+}
+
+fn _frame(payload: Array<u8>, opcode: i64, mask: bool) -> Array<u8> {
     var ext = 0
     if (len(payload) > 65535) { ext = 8 }
     else if (len(payload) > 125) { ext = 2 }
@@ -619,23 +631,25 @@ export fn frame(payload: Array<u8>, opcode: i64 = _OP_TEXT, mask: bool = true) -
 
     var body = payload
     if (mask) {
-        var key = try! _randomBytes(4)
+        var key = try! _randomBytes(_MASK_KEY_BYTES)
         _copyInto(ref out, 2 + ext, key)
-        body = maskPayload(payload, key)
+        body = try! maskPayload(payload, key)
     }
     _copyInto(ref out, headerLen, body)
     return out
 }
 
 export fn textFrame(data: string, mask: bool = true) -> Array<u8> {
-    return frame(data.copyBytes(), _OP_TEXT, mask)
+    return _frame(data.copyBytes(), _OP_TEXT, mask)
 }
 
 export fn binaryFrame(data: Array<u8>, mask: bool = true) -> Array<u8> {
-    return frame(data, _OP_BINARY, mask)
+    return _frame(data, _OP_BINARY, mask)
 }
 
-export fn closeFrame(code: i64 = 1000, reason: string = "", mask: bool = true) -> Array<u8> {
+// The reason can take at most 123 bytes of UTF-8.
+export fn closeFrame(code: i64 = 1000, reason: string = "", mask: bool = true) throws(WsError) -> Array<u8> {
+    if (!isValidCloseCode(code)) { throw WsError.InvalidCloseCode }
     var reasonBytes = reason.copyBytes()
     var payload = Array<u8>(2 + len(reasonBytes))
     payload[0] = ((code >> 8) & 255) as u8
@@ -644,14 +658,12 @@ export fn closeFrame(code: i64 = 1000, reason: string = "", mask: bool = true) -
     return frame(payload, _OP_CLOSE, mask)
 }
 
-export fn pingFrame(data: Array<u8>? = null, mask: bool = true) -> Array<u8> {
-    var payload = data != null ? data! : Array<u8>(0)
-    return frame(payload, _OP_PING, mask)
+export fn pingFrame(data: Array<u8>? = null, mask: bool = true) throws(WsError) -> Array<u8> {
+    return frame(data ?? Array<u8>(0), _OP_PING, mask)
 }
 
-export fn pongFrame(data: Array<u8>? = null, mask: bool = true) -> Array<u8> {
-    var payload = data != null ? data! : Array<u8>(0)
-    return frame(payload, _OP_PONG, mask)
+export fn pongFrame(data: Array<u8>? = null, mask: bool = true) throws(WsError) -> Array<u8> {
+    return frame(data ?? Array<u8>(0), _OP_PONG, mask)
 }
 
 // ========== Connection layer ==========
@@ -669,8 +681,11 @@ const _WS_ACCEPT_POLL_MS = 100
 const _LATEST_DEADLINE: i64 = 9223372036854775807
 const _WS_UPGRADE_MAX_BYTES = 16384
 const _WS_CLOSE_NORMAL = 1000
-const _WS_CLOSE_GOING_AWAY = 1001
 const _WS_CLOSE_PROTOCOL_ERROR = 1002
+// Never on the wire: a close frame without a code, and no close frame at all.
+const _WS_CLOSE_NO_STATUS = 1005
+const _WS_CLOSE_ABNORMAL = 1006
+const _WS_CLOSE_INVALID_DATA = 1007
 const _WS_CLOSE_TOO_LARGE = 1009
 
 export final class WsConnectOptions {
@@ -696,15 +711,22 @@ export final class WsConnectOptions {
 // forced through UTF-8; text() decodes on demand. error is set (with data
 // null) when the peer closed or the stream faulted, so recv callers can loop
 // on `msg.error == null`.
+//
+// A message with an error says in `closed` how the connection ended: the code
+// and reason of the peer's close frame, 1005 when that frame had no code, 1006
+// when the stream ended without one, and after a fault or a close on this side
+// the code sent to the peer.
 export final class WsMessage {
     data: Array<u8>?
     binary: bool
     error: string?
+    closed: ClosePayload?
 
-    init(data: Array<u8>? = null, binary: bool = false, error: string? = null) {
+    init(data: Array<u8>? = null, binary: bool = false, error: string? = null, closed: ClosePayload? = null) {
         this.data = data
         this.binary = binary
         this.error = error
+        this.closed = closed
     }
 
     text() -> string? {
@@ -765,7 +787,8 @@ export final class WsConn {
     private _readAt: i64
     private _fragBuf: Array<u8>
     private _fragOpcode: i64  // Zero while idle, otherwise the initial text or binary opcode.
-    private _closed: bool
+    private _endCode: i64  // How the connection ended; only read once it has.
+    private _endReason: string
     private _maxMessage: i64
     url: string
     error: string?
@@ -784,18 +807,19 @@ export final class WsConn {
         this._readAt = 0
         this._fragBuf = Array<u8>()
         this._fragOpcode = 0
-        this._closed = conn == null
+        this._endCode = _WS_CLOSE_ABNORMAL
+        this._endReason = ""
         this._maxMessage = maxMessage
         this.url = url
         this.error = error
     }
 
-    isOpen() -> bool { return !this._closed && this._conn != null }
+    isOpen() -> bool { return this._conn != null }
 
     // Send one frame; a client masks, a server does not (RFC 6455 5.1).
     private _sendFrame(payload: Array<u8>, opcode: i64) -> bool {
         if (this._conn == null) { return false }
-        var f = frame(payload, opcode, !this._isServer)
+        var f = _frame(payload, opcode, !this._isServer)
         return net.writeBytes(this._conn!, f) == len(f)
     }
 
@@ -828,21 +852,35 @@ export final class WsConn {
         this._readAt = 0
     }
 
-    private _writeClose(code: i64, reason: string) {
-        if (this._conn == null) { return }
-        var f = closeFrame(code, reason, !this._isServer)
-        net.writeBytes(this._conn!, f)
+    // Drop the transport, remember how the connection ended, and report it.
+    private _disconnect(error: string, code: i64, reason: string) -> WsMessage {
+        net.close(this._conn!)
+        this._conn = null
+        this._endCode = code
+        this._endReason = reason
+        return WsMessage(null, false, error, ClosePayload(code, reason))
     }
 
-    // Close the transport after an error and surface it as a WsMessage.
+    // Close the transport after a fault found here. The code is one of the
+    // constants above, so the frame can be built.
     private _fail(code: i64, reason: string) -> WsMessage {
-        if (!this._closed) { this._writeClose(code, reason) }
-        this._closed = true
-        if (this._conn != null) {
-            net.close(this._conn!)
-            this._conn = null
+        const f = try! closeFrame(code, reason, !this._isServer)
+        net.writeBytes(this._conn!, f)
+        return this._disconnect(reason, code, reason)
+    }
+
+    // Answer the peer's close frame with its own code, or with none when it had
+    // none (RFC 6455 section 5.5.1), and report the code and reason.
+    private _closedByPeer(payload: Array<u8>) -> WsMessage {
+        if (len(payload) == 1 || (len(payload) >= 2 && !isValidCloseCode(_closeCode(payload)))) {
+            return this._fail(_WS_CLOSE_PROTOCOL_ERROR, "protocol error")
         }
-        return WsMessage(null, false, reason)
+        const received = parseClosePayload(payload)
+        if (received == null) { return this._fail(_WS_CLOSE_INVALID_DATA, "invalid utf8") }
+        var answer = Array<u8>()
+        if (len(payload) >= 2) { answer.appendFrom(payload[:2]) }
+        this._sendFrame(answer, _OP_CLOSE)
+        return this._disconnect("closed", received!.code, received!.reason)
     }
 
     // Reassemble the next application message. Control frames (ping/pong/close)
@@ -860,23 +898,23 @@ export final class WsConn {
 
     // A zero deadline is none at all, as for one the clock cannot reach.
     private _recvUntil(deadline: i64) -> WsMessage? {
-        if (this._conn == null) { return WsMessage(null, false, "closed") }
+        if (this._conn == null) {
+            return WsMessage(null, false, "closed", ClosePayload(this._endCode, this._endReason))
+        }
         net.setReadDeadline(this._conn!, deadline)
         while (true) {
             // RFC 6455 §§5.1, 5.5: enforce both directions of masking.
             // Control frames have their own limit, independent of messages.
             const start = this._readAt
             const control = len(this._rbuf) > start && (this._rbuf[start] & 8) != 0
-            const limit = control ? 125 : this._maxMessage
+            const limit = control ? _CONTROL_MAX_BYTES : this._maxMessage
             const span = _frameSpan(this._rbuf, start, this._isServer, true, false, limit)
             if (span == -_WS_CLOSE_TOO_LARGE) { return this._fail(_WS_CLOSE_TOO_LARGE, "message too large") }
             if (span < 0) { return this._fail(_WS_CLOSE_PROTOCOL_ERROR, "protocol error") }
             if (span == 0) {
                 if (!this._fill()) {
-                    if (this._conn != null && net.lastError(this._conn!) == NetError.Timeout) {
-                        return null
-                    }
-                    return this._fail(_WS_CLOSE_GOING_AWAY, "closed")
+                    if (net.lastError(this._conn!) == NetError.Timeout) { return null }
+                    return this._disconnect("closed", _WS_CLOSE_ABNORMAL, "")
                 }
                 continue
             }
@@ -886,19 +924,7 @@ export final class WsConn {
             var opcode = parsed.opcode
             var payload = parsed.payload
 
-            if (opcode == _OP_CLOSE) {
-                if (len(payload) == 1) {
-                    return this._fail(_WS_CLOSE_PROTOCOL_ERROR, "protocol error")
-                }
-                if (len(payload) >= 2 && parseClosePayload(payload) == null) {
-                    return this._fail(_WS_CLOSE_PROTOCOL_ERROR, "protocol error")
-                }
-                if (!this._closed) { this._writeClose(_WS_CLOSE_NORMAL, "") }
-                this._closed = true
-                net.close(this._conn!)
-                this._conn = null
-                return WsMessage(null, false, "closed")
-            }
+            if (opcode == _OP_CLOSE) { return this._closedByPeer(payload) }
             if (opcode == _OP_PING) {
                 this._sendFrame(payload, _OP_PONG)
                 continue
@@ -919,7 +945,7 @@ export final class WsConn {
                     this._fragBuf = Array<u8>()
                     this._fragOpcode = 0
                     if (!binary && !_isValidUtf8(whole)) {
-                        return this._fail(_WS_CLOSE_PROTOCOL_ERROR, "invalid utf8")
+                        return this._fail(_WS_CLOSE_INVALID_DATA, "invalid utf8")
                     }
                     return WsMessage(whole, binary, null)
                 }
@@ -936,7 +962,7 @@ export final class WsConn {
                 continue
             }
             if (!binary && !_isValidUtf8(payload)) {
-                return this._fail(_WS_CLOSE_PROTOCOL_ERROR, "invalid utf8")
+                return this._fail(_WS_CLOSE_INVALID_DATA, "invalid utf8")
             }
             return WsMessage(payload, binary, null)
         }
@@ -953,13 +979,12 @@ export final class WsConn {
 
     ping() -> bool { return this._sendFrame(Array<u8>(0), _OP_PING) }
 
-    close(code: i64 = _WS_CLOSE_NORMAL, reason: string = "") -> bool {
-        if (this._closed || this._conn == null) { return true }
-        this._writeClose(code, reason)
-        this._closed = true
-        net.close(this._conn!)
-        this._conn = null
-        return true
+    // Leaves the connection open when the code or the reason cannot be sent.
+    close(code: i64 = _WS_CLOSE_NORMAL, reason: string = "") throws(WsError) {
+        const f = closeFrame(code, reason, !this._isServer)
+        if (this._conn == null) { return }
+        net.writeBytes(this._conn!, f)
+        this._disconnect("closed", code, reason)
     }
 }
 
@@ -1059,7 +1084,8 @@ fn _wsServeConn(conn: move NetConn, handler: escaping sendable fn(ref WsConn), m
         net.close(live)
         return
     }
-    var response = upgradeResponse(request!.secKey, request!.protocol, false)
+    // No subprotocol was offered to the parser, so none is in the response.
+    var response = try! upgradeResponse(request!.secKey, request!.protocol, false)
     var respBytes = response.copyBytes()
     if (net.writeBytes(live, respBytes) != len(respBytes)) {
         net.close(live)
@@ -1067,7 +1093,7 @@ fn _wsServeConn(conn: move NetConn, handler: escaping sendable fn(ref WsConn), m
     }
     var wsconn = WsConn(live, true, request!.requestTarget, null, maxMessage, handshake!.initialBytes)
     handler(ref wsconn)
-    wsconn.close()
+    try! wsconn.close()
 }
 
 // Public delegators over the WsConn methods, so callers may write either
@@ -1088,8 +1114,8 @@ export fn recvTimeout(conn: ref WsConn, timeout: i64) -> WsMessage? {
 
 export fn ping(conn: ref WsConn) -> bool { return conn.ping() }
 
-export fn close(conn: ref WsConn, code: i64 = _WS_CLOSE_NORMAL, reason: string = "") -> bool {
-    return conn.close(code, reason)
+export fn close(conn: ref WsConn, code: i64 = _WS_CLOSE_NORMAL, reason: string = "") throws(WsError) {
+    conn.close(code, reason)
 }
 
 // Listen, returning null instead of throwing so the caller keeps a clean

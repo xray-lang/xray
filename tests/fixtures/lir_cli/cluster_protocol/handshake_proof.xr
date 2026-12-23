@@ -1,0 +1,40 @@
+// The expected proofs are computed with an independent HMAC implementation.
+import { ClusterHandshakeRequest, HandshakeSide, computeHandshakeProof, handshakeProofEqual } from cluster
+
+fn run(first: u8) -> Array<u8> {
+    var out = Array<u8>(16)
+    for (var i = 0; i < 16; i++) { out[i] = first + (i as u8) }
+    return out
+}
+
+fn request(name: string, nonce: Array<u8>, flags: i64) -> ClusterHandshakeRequest {
+    return ClusterHandshakeRequest{ name: name, nonce: nonce, flags: flags }
+}
+
+const dialer = request("node-a", run(16), 1)
+const acceptorNonce = run(64)
+
+fn proof(side: HandshakeSide) -> Array<u8> {
+    return computeHandshakeProof("a shared secret", side, dialer, "node-b", acceptorNonce, 1)!
+}
+print("ack:", proof(HandshakeSide.Acceptor))
+print("done:", proof(HandshakeSide.Dialer))
+print("no secret:", computeHandshakeProof("", HandshakeSide.Dialer, dialer, "node-b", acceptorNonce, 1)!)
+
+// Every value of the exchange changes the proof.
+const own = proof(HandshakeSide.Acceptor)
+fn differs(label: string, other: Array<u8>?) {
+    print(label + ":", other != null && !handshakeProofEqual(own, other!))
+}
+const side = HandshakeSide.Acceptor
+differs("direction", proof(HandshakeSide.Dialer))
+differs("secret", computeHandshakeProof("another secret", side, dialer, "node-b", acceptorNonce, 1))
+differs("dialer name", computeHandshakeProof("a shared secret", side, request("node-c", run(16), 1), "node-b", acceptorNonce, 1))
+differs("dialer nonce", computeHandshakeProof("a shared secret", side, request("node-a", run(17), 1), "node-b", acceptorNonce, 1))
+differs("dialer flags", computeHandshakeProof("a shared secret", side, request("node-a", run(16), 3), "node-b", acceptorNonce, 1))
+differs("acceptor name", computeHandshakeProof("a shared secret", side, dialer, "node-c", acceptorNonce, 1))
+differs("acceptor nonce", computeHandshakeProof("a shared secret", side, dialer, "node-b", run(65), 1))
+differs("acceptor flags", computeHandshakeProof("a shared secret", side, dialer, "node-b", acceptorNonce, 0))
+differs("parties exchanged", computeHandshakeProof("a shared secret", side, request("node-b", acceptorNonce, 1), "node-a", run(16), 1))
+print("short nonce:", computeHandshakeProof("a shared secret", side, dialer, "node-b", [1, 2], 1) == null)
+print("bad name:", computeHandshakeProof("a shared secret", side, dialer, "node\nb", acceptorNonce, 1) == null)

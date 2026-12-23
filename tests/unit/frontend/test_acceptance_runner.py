@@ -185,6 +185,20 @@ class Acceptance(unittest.TestCase):
             self.measure([dict(self.row, sha256=digest(b"changed"))])
         self.assertFalse(self.invoked)
 
+    def test_only_the_vm_run_of_a_listed_program_gets_more_time(self):
+        limits = {}
+
+        def launch(argv, *, timeout, **kwargs):
+            status = self.launch(argv, timeout=min(timeout, 30), **kwargs)
+            limits[self.invoked[-1]] = timeout
+            return status
+
+        for listed, seconds in (({}, 30), ({"other.xr": 90}, 30), ({"one.xr": 90}, 90)):
+            with self.subTest(listed=listed), patch.object(runner, "run_child", side_effect=launch), \
+                    patch.object(runner.semantics.timing, "VM_SECONDS", listed):
+                runner.run_programs(self.root, [self.row], self.compiler, scratch=self.root)
+                self.assertEqual(limits, dict(check=30, run=seconds, build=30, native=30))
+
     def test_serial_timeout_has_separate_usage_and_unchanged_streams(self):
         self.results["run"] = (subprocess.TimeoutExpired("run", 30), b"", b"")
         samples = [dict(usage_usec=100 + 91 * i, nr_periods=9 + 3 * i, nr_throttled=4 + 2 * i,

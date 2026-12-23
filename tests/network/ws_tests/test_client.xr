@@ -29,7 +29,7 @@ fn test_connect() {
         return
     }
     var open = conn.state == "open"
-    ws.close(conn, null, null)
+    try! ws.close(conn, null, null)
     report("C1 connect", open, null)
 }
 
@@ -44,7 +44,7 @@ fn test_text_echo() {
     ws.send(conn, msg, null)
     var resp = ws.recv(conn)
     var ok = resp != null && resp.data == msg
-    ws.close(conn, null, null)
+    try! ws.close(conn, null, null)
     report("C2 text echo", ok, ok ? null : "mismatch")
 }
 
@@ -65,7 +65,7 @@ fn test_multiple_messages() {
             success = success + 1
         }
     }
-    ws.close(conn, null, null)
+    try! ws.close(conn, null, null)
     report("C3 multiple messages", success == count,
            success.toString() + "/" + count.toString())
 }
@@ -79,7 +79,7 @@ fn test_connection_state_field() {
     }
     var s1 = conn.state == "open"
     var s2 = conn.error == null
-    ws.close(conn, null, null)
+    try! ws.close(conn, null, null)
     var ok = s1 && s2
     report("C4 state field", ok, null)
 }
@@ -91,7 +91,7 @@ fn test_close_state() {
         report("C5 close state", false, conn!.error)
         return
     }
-    ws.close(conn, null, null)
+    try! ws.close(conn, null, null)
     var s = conn.state
     var ok = s == "closed"
     report("C5 close state", ok, "state=" + s)
@@ -116,7 +116,7 @@ fn test_ping() {
     ws.send(conn, "after-ping", null)
     var resp = ws.recv(conn)
     var echo_ok = resp != null && resp.data == "after-ping"
-    ws.close(conn, null, null)
+    try! ws.close(conn, null, null)
     report("C7 ping", ok && echo_ok, null)
 }
 

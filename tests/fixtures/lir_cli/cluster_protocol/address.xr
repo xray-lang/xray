@@ -1,0 +1,23 @@
+import { AddressError, parseAddress } from cluster
+
+fn show(label: string, address: string) {
+    try {
+        const at = parseAddress(address)
+        print(label + ":", at.host, at.port)
+    } catch (e: AddressError) {
+        print(label + ":", e.name)
+    }
+}
+show("name", "node.test:9000")
+show("IPv6", "[::1]:9000")
+show("blank inside", "node test:9000")
+show("blank before", " node.test:9000")
+show("blank after", "node.test :9000")
+show("line break", "node.test\r\n:9000")
+show("line feed", "node\n.test:9000")
+show("tab", "node\ttest:9000")
+show("delete", "node\u{7f}:9000")
+show("zero byte", "node\u{0}:9000")
+show("blank in brackets", "[::1 ]:9000")
+show("blank in port", "node.test: 9000")
+show("line feed in port", "node.test:9000\n")

@@ -87,7 +87,7 @@ fn test_headers_set_validates_before_mutation() {
 
 @test
 fn test_malformed_wire_headers_return_null() {
-    expect(http.parseRequestHead("GET / HTTP/1.1\r\nBad Name: v\r\n\r\n") == null)
+    expect(http.parseRequestHead("GET / HTTP/1.1\r\nHost: a.test\r\nBad Name: v\r\n\r\n") == null)
     expect(http.parseResponseHead("HTTP/1.1 200 OK\r\nX-Test: bad\rvalue\r\n\r\n") == null)
     expect(http.parseChunkedBody("0\r\nBad Name: v\r\n\r\n") == null)
 }
@@ -114,7 +114,7 @@ fn test_text_body_utf8() {
 
 @test
 fn test_http_length_bounds() {
-    const request = "POST / HTTP/1.1\r\nContent-Length: "
+    const request = "POST / HTTP/1.1\r\nHost: a.test\r\nContent-Length: "
     const end = "\r\n\r\n"
     const largest = http.parseRequestHead(request + "9223372036854775807" + end)
     expect(largest != null)
@@ -175,7 +175,7 @@ fn test_response_unicode_byte_length() {
 fn test_response_empty_body() {
     var resp = responseText(204)!
     expect(resp.contains("HTTP/1.1 204 No Content\r\n"))
-    expect(resp.contains("Content-Length: 0\r\n"))
+    expect(!resp.contains("Content-Length"))
     expect(resp.endsWith("\r\n\r\n"))
 }
 

@@ -20,6 +20,7 @@
 import net
 import { NetConn, NetError } from net
 import time
+import { parse as parseUrl } from url
 
 // ---- Frame types (RFC 7540 Section 6) ----
 const FRAME_DATA = 0x0
@@ -86,6 +87,11 @@ const PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
 // they are, so both need a bound that does not depend on the peer.
 const MAX_RESPONSE_HEADERS = 128
 const MAX_RESPONSE_HEADER_BYTES = 65536
+
+// How much of one header block to join from HEADERS and CONTINUATION before
+// decoding it. A block is no longer than the fields it holds, apart from a
+// few bytes for each of them.
+const MAX_HEADER_BLOCK_BYTES = MAX_RESPONSE_HEADER_BYTES + 16 * MAX_RESPONSE_HEADERS
 
 // The request-header ceiling. Four pseudo-headers plus this many custom
 // headers is what one HEADERS frame carries here.
@@ -653,6 +659,7 @@ export final class HpackDecoder {
     }
 
     decodeRange(block: Array<u8>, start: i64, limit: i64) -> HeaderList? {
+        if (start < 0 || limit > len(block)) { return null }
         var out = HeaderList()
         var pos = start
         while (pos < limit) {
@@ -677,7 +684,9 @@ export final class HpackDecoder {
                 this.table.add(pair!.name, pair!.value)
                 out.add(pair!.name, pair!.value)
             } else if ((b & 0x20) != 0) {
-                // Dynamic table size update (Section 6.3).
+                // Dynamic table size update (Section 6.3). Section 4.2 allows
+                // it only before the first field of a block.
+                if (out.count() > 0) { return null }
                 var r = _readInt(block, pos, limit, 5)
                 if (r[1] < 0) { return null }
                 pos = r[1]
@@ -739,6 +748,14 @@ final class _NameValue {
 
 // ---- HPACK encoding ----
 
+// Fields whose value is a secret. Section 7.1.3 of RFC 7541 lets an encoder
+// mark them so that no hop on the way puts them into a compression table,
+// where their value could be guessed from the size of later messages.
+fn _secretField(lowerName: string) -> bool {
+    return lowerName == "authorization" || lowerName == "proxy-authorization" ||
+           lowerName == "cookie" || lowerName == "set-cookie"
+}
+
 // The encoding half of an HPACK context.
 //
 // This encoder indexes: it looks a header up in the static table, emits a
@@ -783,15 +800,16 @@ export final class HpackEncoder {
             _writeInt(ref out, 0x80, full, 7)
             return
         }
+        // A literal without indexing (Section 6.2.2), or one that is never
+        // indexed (Section 6.2.3).
+        const form = _secretField(lower) ? 0x10 : 0x00
         var nameIndex = this.staticName(lower)
         if (nameIndex > 0) {
-            // Literal without indexing, indexed name (Section 6.2.2).
-            _writeInt(ref out, 0x00, nameIndex, 4)
+            _writeInt(ref out, form, nameIndex, 4)
             _writeString(ref out, value)
             return
         }
-        // Literal without indexing, new name (Section 6.2.2).
-        out.push(0x00 as u8)
+        out.push(form as u8)
         _writeString(ref out, lower)
         _writeString(ref out, value)
     }
@@ -855,11 +873,10 @@ export fn writeFrameHeader(out: ref Array<u8>, length: i64, kind: i64, flags: i6
     out.push((streamId & 255) as u8)
 }
 
-// Read a nine-byte frame header at `pos`, or null when fewer than nine bytes
-// remain. The C parser read nine bytes without checking that nine were
-// there.
+// Read the nine-byte frame header at `pos`, or null when there are no nine
+// bytes there.
 export fn readFrameHeader(src: Array<u8>, pos: i64) -> FrameHeader? {
-    if (pos + FRAME_HEADER_SIZE > len(src)) { return null }
+    if (pos < 0 || pos > len(src) - FRAME_HEADER_SIZE) { return null }
     var length = ((src[pos] as i64) << 16) | ((src[pos + 1] as i64) << 8) |
                  (src[pos + 2] as i64)
     var kind = src[pos + 3] as i64
@@ -877,19 +894,19 @@ export fn readFrameHeader(src: Array<u8>, pos: i64) -> FrameHeader? {
 export fn validateFrameHeader(header: FrameHeader) -> i64 {
     var kind = header.kind
     if (kind == FRAME_DATA || kind == FRAME_HEADERS || kind == FRAME_PRIORITY ||
-        kind == FRAME_RST_STREAM) {
+        kind == FRAME_RST_STREAM || kind == FRAME_CONTINUATION) {
         if (header.streamId == 0) { return PROTOCOL_ERROR }
     }
     if (kind == FRAME_SETTINGS) {
         if (header.streamId != 0) { return PROTOCOL_ERROR }
         if (header.hasFlag(FLAG_ACK) && header.length != 0) { return FRAME_SIZE_ERROR }
-    } else if (kind == FRAME_HEADERS) {
-        if (!header.hasFlag(FLAG_END_HEADERS)) { return PROTOCOL_ERROR }
+        if (header.length % 6 != 0) { return FRAME_SIZE_ERROR }
     } else if (kind == FRAME_PRIORITY) {
         if (header.length != 5) { return FRAME_SIZE_ERROR }
     } else if (kind == FRAME_RST_STREAM) {
         if (header.length != 4) { return FRAME_SIZE_ERROR }
-    } else if (kind == FRAME_PUSH_PROMISE || kind == FRAME_CONTINUATION) {
+    } else if (kind == FRAME_PUSH_PROMISE) {
+        // This client disables push.
         return PROTOCOL_ERROR
     } else if (kind == FRAME_PING) {
         if (header.streamId != 0) { return PROTOCOL_ERROR }
@@ -1050,9 +1067,16 @@ export enum StreamState {
     Closed
 }
 
-fn _startsWithColon(s: string) -> bool {
-    var b: Slice<u8> = s.bytes()
-    return len(b) > 0 && b[0] == 58
+// RFC 9113 Section 8.2.1: a field name on the wire is a token without
+// capitals.
+fn _wireNameValid(name: string) -> bool {
+    var b: Slice<u8> = name.bytes()
+    if (len(b) == 0) { return false }
+    for (var i = 0; i < len(b); i++) {
+        const c = b[i] as i64
+        if (!_isTokenByte(c) || (c >= 65 && c <= 90)) { return false }
+    }
+    return true
 }
 
 // RFC 7540 Section 8.1.2.4: `:status` is exactly three digits. The C reader
@@ -1086,17 +1110,27 @@ final class Target {
     }
 }
 
-fn _indexOfByte(b: Slice<u8>, needle: i64, from: i64) -> i64 {
-    for (var i = from; i < len(b); i++) {
-        if ((b[i] as i64) == needle) { return i }
+// The text of a request element holds no blank or control character.
+fn _visible(s: string) -> bool {
+    const bytes = s.bytes()
+    for (var i = 0; i < len(bytes); i++) {
+        if (bytes[i] <= 0x20 || bytes[i] == 0x7F) { return false }
     }
-    return -1
+    return true
 }
 
-fn _sliceString(b: Slice<u8>, start: i64, end: i64) -> string {
-    var out = Array<u8>(end - start)
-    for (var i = start; i < end; i++) { out[i - start] = b[i] }
-    return string.fromUtf8Lossy(out[:])
+// A host without any byte that ends or precedes an authority.
+fn _hostValid(host: string) -> bool {
+    const bytes = host.bytes()
+    if (len(bytes) == 0 || !_visible(host)) { return false }
+    for (var i = 0; i < len(bytes); i++) {
+        const byte = bytes[i]
+        // " # , / ? @ backslash
+        if (byte == 34 || byte == 35 || byte == 44 || byte == 47 || byte == 63 || byte == 64 || byte == 92) {
+            return false
+        }
+    }
+    return true
 }
 
 fn _parsePort(text: string) throws(Http2Error) -> i64 {
@@ -1123,72 +1157,31 @@ fn _parsePort(text: string) throws(Http2Error) -> i64 {
 // dance are both out of scope, so anything but https is refused rather than
 // silently downgraded.
 fn _parseTarget(url: string) throws(Http2Error) -> Target {
-    var b: Slice<u8> = url.bytes()
-    var schemeEnd = -1
-    for (var i = 0; i + 2 < len(b); i++) {
-        if ((b[i] as i64) == 58 && (b[i + 1] as i64) == 47 && (b[i + 2] as i64) == 47) {
-            schemeEnd = i
-            break
-        }
+    // The path and the authority go into the request as they are.
+    if (!_visible(url)) {
+        throw Http2Error.ProtocolError { reason: "URL holds a blank or a control character" }
     }
-    if (schemeEnd < 0) {
-        throw Http2Error.ProtocolError { reason: "URL has no scheme: " + url }
+    const parsed = try? parseUrl(url)
+    if (parsed == null) { throw Http2Error.ProtocolError { reason: "invalid URL: " + url } }
+    const parts = parsed!
+    if (_asciiLower(parts.protocol) != "https:") {
+        throw Http2Error.ProtocolError { reason: "HTTP/2 requires https, got: " + parts.protocol }
     }
-    var scheme = _asciiLower(_sliceString(b, 0, schemeEnd))
-    if (scheme != "https") {
-        throw Http2Error.ProtocolError { reason: "HTTP/2 requires https, got: " + scheme }
-    }
-
-    var authStart = schemeEnd + 3
-    var authEnd = len(b)
-    for (var i = authStart; i < len(b); i++) {
-        var c = b[i] as i64
-        if (c == 47 || c == 63 || c == 35) { authEnd = i; break }
-    }
-    var authority = _sliceString(b, authStart, authEnd)
-    var ab: Slice<u8> = authority.bytes()
-    if (len(ab) == 0) {
+    if (parts.origin != parts.protocol + "//" + parts.host) {
         throw Http2Error.ProtocolError { reason: "URL has no authority: " + url }
     }
     // Credentials in the authority are refused rather than forwarded.
-    if (_indexOfByte(ab, 64, 0) >= 0) {
-        throw Http2Error.ProtocolError { reason: "URL must not carry userinfo: " + url }
+    if (len(parts.username) > 0 || len(parts.password) > 0 || url.indexOf("@") == url.indexOf("//") + 2) {
+        throw Http2Error.ProtocolError { reason: "URL must not carry userinfo" }
     }
-
-    var host = authority
-    var port = 443
-    if ((ab[0] as i64) == 91) {
-        // IPv6 literal: the colon that separates the port comes after `]`.
-        var closeAt = _indexOfByte(ab, 93, 0)
-        if (closeAt < 0) {
-            throw Http2Error.ProtocolError { reason: "unterminated IPv6 literal: " + url }
-        }
-        host = _sliceString(ab, 1, closeAt)
-        if (closeAt + 1 < len(ab)) {
-            if ((ab[closeAt + 1] as i64) != 58) {
-                throw Http2Error.ProtocolError { reason: "bad authority: " + authority }
-            }
-            port = _parsePort(_sliceString(ab, closeAt + 2, len(ab)))
-        }
-    } else {
-        var colon = _indexOfByte(ab, 58, 0)
-        if (colon >= 0) {
-            host = _sliceString(ab, 0, colon)
-            port = _parsePort(_sliceString(ab, colon + 1, len(ab)))
-        }
+    var host = parts.hostname
+    const literal = host.startsWith("[")
+    if (literal) { host = host.slice(1, len(host) - 1) }
+    if (!_hostValid(host) || (!literal && host.indexOf(":") >= 0)) {
+        throw Http2Error.ProtocolError { reason: "URL has no valid host: " + url }
     }
-    if (len(host.bytes()) == 0) {
-        throw Http2Error.ProtocolError { reason: "URL has no host: " + url }
-    }
-
-    var path = "/"
-    if (authEnd < len(b)) {
-        var hash = _indexOfByte(b, 35, authEnd)
-        var pathEnd = hash < 0 ? len(b) : hash
-        if (pathEnd > authEnd) { path = _sliceString(b, authEnd, pathEnd) }
-    }
-    if (len(path.bytes()) == 0) { path = "/" }
-    return Target(host, port, path, authority)
+    const port = len(parts.port) > 0 ? _parsePort(parts.port) : 443
+    return Target(host, port, parts.pathname + parts.search, parts.host)
 }
 
 // ---- The exchange ----
@@ -1223,10 +1216,15 @@ final class Exchange {
     state: StreamState
     sendWindow: i64
     recvWindow: i64
+    // 0 until the head of the final response has arrived.
     status: i64
     headers: HeaderList
-    headerBytes: i64
     responseBody: Array<u8>
+    // The parts of a header block that has not ended yet, and the stream it
+    // belongs to, or 0.
+    block: Array<u8>
+    blockStream: i64
+    blockEndsStream: bool
     resetCode: i64
     bodyPos: i64
     bodySent: bool
@@ -1251,8 +1249,10 @@ final class Exchange {
         this.recvWindow = DEFAULT_INITIAL_WINDOW_SIZE
         this.status = 0
         this.headers = HeaderList()
-        this.headerBytes = 0
         this.responseBody = Array<u8>()
+        this.block = Array<u8>()
+        this.blockStream = 0
+        this.blockEndsStream = false
         this.resetCode = -1
         this.bodyPos = 0
         this.bodySent = false
@@ -1283,15 +1283,49 @@ final class Exchange {
         this.pos = 0
     }
 
-    // How many more bytes are needed before a whole frame is buffered, or 0
-    // when one already is. Pure: the answer is a property of the buffer.
-    frameShortfall() -> i64 {
-        if (this.available() < FRAME_HEADER_SIZE) {
-            return FRAME_HEADER_SIZE - this.available()
+    // Refuse the connection: say why to the peer, then to the caller.
+    refuse(code: i64, reason: string) throws(Http2Error) {
+        this.queueGoaway(code)
+        throw Http2Error.FramingError { reason: reason }
+    }
+
+    // Refuse the response, which RFC 9113 Section 8.1.1 makes an error of its
+    // stream alone.
+    refuseResponse(reason: string) throws(Http2Error) {
+        this.queue(encodeRstStream(this.streamId, PROTOCOL_ERROR))
+        throw Http2Error.ProtocolError { reason: reason }
+    }
+
+    // Judge a frame by its header alone, before any of its payload is read.
+    admit(h: FrameHeader) throws(Http2Error) {
+        // A peer may not send a frame larger than this endpoint advertised.
+        if (h.length > this.settings.get(SETTINGS_MAX_FRAME_SIZE)) {
+            this.refuse(FRAME_SIZE_ERROR, "peer frame exceeds the advertised maximum")
         }
-        var header = readFrameHeader(this.buf, this.pos)
+        const shapeError = validateFrameHeader(h)
+        if (shapeError != NO_ERROR) { this.refuse(shapeError, "peer sent a malformed frame") }
+        // Section 4.3: the frames of one header block follow each other with
+        // nothing in between.
+        if ((h.kind == FRAME_CONTINUATION || this.blockStream != 0) &&
+            (h.kind != FRAME_CONTINUATION || h.streamId != this.blockStream)) {
+            this.refuse(PROTOCOL_ERROR, "a header block was interrupted")
+        }
+        // This client opens one stream and disables push, so no other stream
+        // exists. PRIORITY may name one that does not.
+        if ((h.kind == FRAME_DATA || h.kind == FRAME_HEADERS || h.kind == FRAME_RST_STREAM ||
+             (h.kind == FRAME_WINDOW_UPDATE && h.streamId != 0)) && h.streamId != this.streamId) {
+            this.refuse(PROTOCOL_ERROR, "peer named a stream that was never opened")
+        }
+    }
+
+    // How many more bytes are needed before a whole frame is buffered, or 0
+    // when one already is.
+    frameShortfall() throws(Http2Error) -> i64 {
+        const header = readFrameHeader(this.buf, this.pos)
         if (header == null) { return FRAME_HEADER_SIZE - this.available() }
-        var whole = FRAME_HEADER_SIZE + header!.length
+        const h = header!
+        this.admit(h)
+        const whole = FRAME_HEADER_SIZE + h.length
         return this.available() < whole ? whole - this.available() : 0
     }
 
@@ -1373,28 +1407,16 @@ final class Exchange {
         this.state = StreamState.HalfClosedLocal
     }
 
-    // Act on exactly one buffered frame. Pure: the bytes are already here.
+    // Act on exactly one buffered frame, which frameShortfall has admitted.
+    // Pure: the bytes are already here.
     consumeOneFrame() throws(Http2Error) {
-        var header = readFrameHeader(this.buf, this.pos)
+        const header = readFrameHeader(this.buf, this.pos)
         if (header == null) {
             throw Http2Error.FramingError { reason: "truncated frame header" }
         }
-        var h = header!
-        // A peer may not send a frame larger than this endpoint advertised.
-        // The C receiver allocated whatever length the peer claimed, up to
-        // 16 MB, without ever comparing it to its own SETTINGS.
-        if (h.length > this.settings.get(SETTINGS_MAX_FRAME_SIZE)) {
-            this.queueGoaway(FRAME_SIZE_ERROR)
-            throw Http2Error.FramingError { reason: "peer frame exceeds the advertised maximum" }
-        }
-        var payloadStart = this.pos + FRAME_HEADER_SIZE
+        const h = header!
+        const payloadStart = this.pos + FRAME_HEADER_SIZE
         this.pos = payloadStart + h.length
-
-        var shapeError = validateFrameHeader(h)
-        if (shapeError != NO_ERROR) {
-            this.queueGoaway(shapeError)
-            throw Http2Error.FramingError { reason: "peer sent a malformed frame" }
-        }
         this.handleFrame(h, payloadStart)
     }
 
@@ -1403,15 +1425,32 @@ final class Exchange {
         var start = payloadStart
         var end = payloadStart + h.length
         if (!h.hasFlag(FLAG_PADDED)) { return (start, end) }
-        if (h.length < 1) {
-            throw Http2Error.FramingError { reason: "padded frame has no pad length" }
-        }
+        if (h.length < 1) { this.refuse(FRAME_SIZE_ERROR, "padded frame has no pad length") }
         var pad = this.buf[start] as i64
         start = start + 1
-        if (pad > end - start) {
-            throw Http2Error.FramingError { reason: "frame padding exceeds the payload" }
-        }
+        if (pad > end - start) { this.refuse(PROTOCOL_ERROR, "frame padding exceeds the payload") }
         return (start, end - pad)
+    }
+
+    // Add one fragment to the open header block, and act on the block once it
+    // is whole. Both the size and the count of what it holds are bounded.
+    addFragment(start: i64, end: i64, last: bool) throws(Http2Error) {
+        if (len(this.block) + end - start > MAX_HEADER_BLOCK_BYTES) {
+            this.queueGoaway(ENHANCE_YOUR_CALM)
+            throw Http2Error.ProtocolError { reason: "response headers exceed the size ceiling" }
+        }
+        const bytes = this.buf
+        this.block.appendFrom(bytes[start:end])
+        if (!last) { return }
+        const block = this.decoder.decode(this.block)
+        this.block = Array<u8>()
+        this.blockStream = 0
+        if (block == null) {
+            this.queueGoaway(COMPRESSION_ERROR)
+            throw Http2Error.CompressionError { reason: "could not decode the peer's header block" }
+        }
+        this.acceptHeaders(block!, this.blockEndsStream)
+        if (this.blockEndsStream) { this.state = StreamState.HalfClosedRemote }
     }
 
     handleFrame(h: FrameHeader, payloadStart: i64) throws(Http2Error) {
@@ -1432,31 +1471,27 @@ final class Exchange {
             return
         }
         if (h.kind == FRAME_HEADERS) {
-            var bounds = this.stripPadding(h, payloadStart)
-            var blockStart = bounds[0]
-            var blockEnd = bounds[1]
+            const bounds = this.stripPadding(h, payloadStart)
+            var start = bounds[0]
             if (h.hasFlag(FLAG_PRIORITY)) {
-                if (blockEnd - blockStart < 5) {
-                    throw Http2Error.FramingError { reason: "HEADERS priority section is truncated" }
+                if (bounds[1] - start < 5) {
+                    this.refuse(FRAME_SIZE_ERROR, "HEADERS priority section is truncated")
                 }
-                blockStart = blockStart + 5
+                start = start + 5
             }
-            if (h.streamId == this.streamId && blockEnd > blockStart) {
-                var block = this.decoder.decodeRange(this.buf, blockStart, blockEnd)
-                if (block == null) {
-                    this.queueGoaway(COMPRESSION_ERROR)
-                    throw Http2Error.CompressionError { reason: "could not decode the peer's header block" }
-                }
-                this.acceptHeaders(block!)
-            }
-            if (h.hasFlag(FLAG_END_STREAM) && h.streamId == this.streamId) {
-                this.state = StreamState.HalfClosedRemote
-            }
+            this.blockStream = h.streamId
+            this.blockEndsStream = h.hasFlag(FLAG_END_STREAM)
+            this.addFragment(start, bounds[1], h.hasFlag(FLAG_END_HEADERS))
+            return
+        }
+        if (h.kind == FRAME_CONTINUATION) {
+            this.addFragment(payloadStart, payloadStart + h.length, h.hasFlag(FLAG_END_HEADERS))
             return
         }
         if (h.kind == FRAME_DATA) {
-            var bounds = this.stripPadding(h, payloadStart)
-            if (h.streamId == this.streamId && bounds[1] > bounds[0]) {
+            const bounds = this.stripPadding(h, payloadStart)
+            if (this.status == 0) { this.refuseResponse("response content came before its head") }
+            if (bounds[1] > bounds[0]) {
                 if (len(this.responseBody) + (bounds[1] - bounds[0]) > MAX_RESPONSE_BODY_BYTES) {
                     this.queue(encodeRstStream(this.streamId, ENHANCE_YOUR_CALM))
                     throw Http2Error.ProtocolError { reason: "response body exceeds the size ceiling" }
@@ -1471,9 +1506,7 @@ final class Exchange {
                 this.connRecvWindow = this.connRecvWindow - h.length
                 this.replenish()
             }
-            if (h.hasFlag(FLAG_END_STREAM) && h.streamId == this.streamId) {
-                this.state = StreamState.HalfClosedRemote
-            }
+            if (h.hasFlag(FLAG_END_STREAM)) { this.state = StreamState.HalfClosedRemote }
             return
         }
         if (h.kind == FRAME_PING) {
@@ -1481,10 +1514,8 @@ final class Exchange {
             return
         }
         if (h.kind == FRAME_RST_STREAM) {
-            if (h.streamId == this.streamId) {
-                this.resetCode = _readU32(this.buf, payloadStart)
-                this.state = StreamState.Closed
-            }
+            this.resetCode = _readU32(this.buf, payloadStart)
+            this.state = StreamState.Closed
             return
         }
         if (h.kind == FRAME_GOAWAY) {
@@ -1531,8 +1562,7 @@ final class Exchange {
                 throw Http2Error.FramingError { reason: "peer sent a zero connection window update" }
             }
             this.queue(encodeRstStream(h.streamId, PROTOCOL_ERROR))
-            if (h.streamId == this.streamId) { this.state = StreamState.Closed }
-            return
+            throw Http2Error.FramingError { reason: "peer sent a zero stream window update" }
         }
         if (h.streamId == 0) {
             if (this.connSendWindow + inc > MAX_WINDOW) {
@@ -1542,38 +1572,44 @@ final class Exchange {
             this.connSendWindow = this.connSendWindow + inc
             return
         }
-        if (h.streamId == this.streamId) {
-            if (this.sendWindow + inc > MAX_WINDOW) {
-                this.queue(encodeRstStream(this.streamId, FLOW_CONTROL_ERROR))
-                throw Http2Error.FramingError { reason: "stream window overflowed" }
-            }
-            this.sendWindow = this.sendWindow + inc
+        if (this.sendWindow + inc > MAX_WINDOW) {
+            this.queue(encodeRstStream(this.streamId, FLOW_CONTROL_ERROR))
+            throw Http2Error.FramingError { reason: "stream window overflowed" }
         }
+        this.sendWindow = this.sendWindow + inc
     }
 
-    // Take one decoded block onto the stream. `:status` becomes the response
-    // status; the remaining pseudo-headers are not part of the header list a
-    // caller sees. The ceilings bound what one response may cost regardless
-    // of what the peer sends.
-    acceptHeaders(block: HeaderList) throws(Http2Error) {
-        for (var i = 0; i < block.count(); i++) {
-            var name = block.names[i]
-            var value = block.values[i]
-            if (name == ":status") {
-                this.status = _parseStatus(value)
-                continue
+    // Take one decoded block onto the stream (RFC 9113 Section 8.1): any
+    // number of interim responses, which are read past, the head of the final
+    // response, then trailers, which are not part of that head.
+    acceptHeaders(block: HeaderList, endsStream: bool) throws(Http2Error) {
+        const names = block.names
+        const values = block.values
+        const trailers = this.status != 0
+        if (trailers && !endsStream) { this.refuseResponse("trailers do not end the response") }
+        var cost = 0
+        for (var i = trailers ? 0 : 1; i < len(names); i++) {
+            // `:status` stands alone and first, so no other name has a colon.
+            if (!_wireNameValid(names[i]) || !_headerValueValid(values[i])) {
+                this.refuseResponse("response holds an invalid header")
             }
-            if (len(name.bytes()) == 0 || _startsWithColon(name)) { continue }
-            if (this.headers.count() >= MAX_RESPONSE_HEADERS) {
-                throw Http2Error.ProtocolError { reason: "response has too many headers" }
-            }
-            var cost = len(name.bytes()) + len(value.bytes())
-            if (this.headerBytes + cost > MAX_RESPONSE_HEADER_BYTES) {
-                throw Http2Error.ProtocolError { reason: "response headers exceed the size ceiling" }
-            }
-            this.headerBytes = this.headerBytes + cost
-            this.headers.add(name, value)
+            cost = cost + len(names[i].bytes()) + len(values[i].bytes())
         }
+        if (cost > MAX_RESPONSE_HEADER_BYTES) {
+            this.queue(encodeRstStream(this.streamId, ENHANCE_YOUR_CALM))
+            throw Http2Error.ProtocolError { reason: "response headers exceed the size ceiling" }
+        }
+        if (trailers) { return }
+
+        const status = len(names) > 0 && names[0] == ":status" ? _parseStatus(values[0]) : 0
+        if (status < 100) { this.refuseResponse("response carried no valid :status") }
+        if (status < 200) {
+            // Section 8.6 removes 101 from the protocol.
+            if (endsStream || status == 101) { this.refuseResponse("an interim response cannot end here") }
+            return
+        }
+        this.status = status
+        for (var i = 1; i < len(names); i++) { this.headers.add(names[i], values[i]) }
     }
 }
 
@@ -1606,7 +1642,7 @@ fn _exchange(conn: NetConn, requestTarget: Target, method: string, names: Array<
 
     var frames = 0
     while (true) {
-        ex.pushBody(body)
+        if (ex.state != StreamState.Closed && ex.state != StreamState.HalfClosedRemote) { ex.pushBody(body) }
         if (len(ex.outbox) > 0) {
             const pending = ex.outbox
             ex.outbox = Array<u8>()
@@ -1619,35 +1655,36 @@ fn _exchange(conn: NetConn, requestTarget: Target, method: string, names: Array<
             break
         }
         ex.compact()
-        while (ex.frameShortfall() > 0) {
-            var chunk = Array<u8>(DEFAULT_MAX_FRAME_SIZE)
-            var received = net.readInto(conn, ref chunk, DEFAULT_MAX_FRAME_SIZE)
-            if (received < 0) {
-                throw Http2Error.ConnectionFailed { target: "read failed" }
-            }
-            if (received == 0) {
-                throw Http2Error.ConnectionFailed { target: "connection closed before the response ended" }
-            }
-            ex.buf.appendFrom(chunk[:received])
-        }
         try {
+            while (ex.frameShortfall() > 0) {
+                var chunk = Array<u8>(DEFAULT_MAX_FRAME_SIZE)
+                var received = net.readInto(conn, ref chunk, DEFAULT_MAX_FRAME_SIZE)
+                if (received < 0) {
+                    throw Http2Error.ConnectionFailed { target: "read failed" }
+                }
+                if (received == 0) {
+                    throw Http2Error.ConnectionFailed { target: "connection closed before the response ended" }
+                }
+                ex.buf.appendFrom(chunk[:received])
+            }
             ex.consumeOneFrame()
+            frames = frames + 1
+            if (frames > MAX_FRAMES_PER_REQUEST) {
+                ex.queueGoaway(ENHANCE_YOUR_CALM)
+                throw Http2Error.ConnectionFailed { target: "peer never ended the response stream" }
+            }
         } catch (err: Http2Error) {
-            // A frame error terminates the exchange before its next flush.
-            // Send any queued GOAWAY or reset within the original deadline.
+            // An error ends the exchange before its next flush. Tell the peer
+            // the queued reason within the original deadline.
             const pending = ex.outbox
             if (len(pending) > 0) { net.writeBytes(conn, pending) }
             throw err
         }
-        frames = frames + 1
-        if (frames > MAX_FRAMES_PER_REQUEST) {
-            throw Http2Error.ConnectionFailed { target: "peer never ended the response stream" }
-        }
     }
 
-    if (ex.resetCode > 0) {
-        // A reset stream has no response. The C client reported one anyway,
-        // as HTTP 200 with an empty body.
+    if (ex.state == StreamState.Closed) {
+        // Only END_STREAM completes a response. A reset ends it early, also
+        // one that carries NO_ERROR.
         throw Http2Error.ConnectionFailed { target: "stream reset by peer with code " +
                                           string(ex.resetCode) }
     }

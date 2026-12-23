@@ -1,0 +1,32 @@
+// Appended to the http2 module, whose request target is private.
+fn target(url: string) {
+    try {
+        const t = _parseTarget(url)
+        print(t.host, t.port, t.path, t.authority)
+    } catch (e: Http2Error) {
+        print(e.name)
+    }
+}
+target("https://a.test")
+target("HTTPS://a.test:8443/p?q=1#frag")
+target("https://a.test?q=/x")
+target("https://[::1]:9/p")
+target("https://a.test/a b")
+target("https://a.test/a\r\nx-more: 1")
+target("https://a.test/a\tb")
+target("https://a.test/\u{7f}")
+target("https://a b.test/")
+target("https://a.test\n/")
+target(" https://a.test/")
+target("https://user@a.test/")
+target("https://user:secret@a.test/")
+target("https://@a.test/")
+target("https://a.test:0/")
+target("https://a.test:65536/")
+target("https://a.test:1x/")
+target("https://a,b.test/")
+target("https:///p")
+target("https:a.test")
+target("http://a.test/")
+target("a.test/p")
+target("")

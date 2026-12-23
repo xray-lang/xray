@@ -1,0 +1,33 @@
+// A form carries file content as it is on disk: the eight-byte PNG signature
+// is not UTF-8 text and holds both CR LF and a lone LF.
+import http
+import io
+import path
+
+const dir = try! io.createTempDir()
+const image = path.join(dir, path.from("dot.png"))
+const content: Array<u8> = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0xFF]
+try! io.writeFileBytes(image, content[:])
+
+var form = http.formData()
+print(form.append("name", "é"))
+print(try! form.appendFile("image", image))
+const built = form.build()
+print(built.contentType == "multipart/form-data; boundary=" + form.boundary)
+
+const head = "--${form.boundary}\r\n" +
+    "Content-Disposition: form-data; name=\"name\"\r\n\r\n" + "é\r\n" +
+    "--${form.boundary}\r\n" +
+    "Content-Disposition: form-data; name=\"image\"; filename=\"dot.png\"\r\n" +
+    "Content-Type: image/png\r\n\r\n"
+const tail = "\r\n--${form.boundary}--\r\n"
+var expected = head.copyBytes()
+expected.appendFrom(content[:])
+expected.appendFrom(tail.bytes())
+print(built.body == expected)
+print(form.totalSize)
+
+const limited = http.formData(0, 9)
+print(try! limited.appendFile("image", image))
+print(limited.totalSize)
+try! io.removeAll(dir)

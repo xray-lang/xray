@@ -1,0 +1,42 @@
+// One cluster node that the test drives over a control connection: every byte
+// asks for one thing, and every answer is one line.
+import cluster
+import mem
+import net
+import { ClusterConfig } from cluster
+import { NetConn } from net
+
+fn envelope(first: u8) -> mem.Buffer {
+    var out = mem.Buffer(cluster.ENVELOPE_HEADER_SIZE)
+    unsafe {
+        const bytes = out.borrowPtr()
+        bytes[0] = first
+    }
+    return out
+}
+
+fn answer(control: NetConn, line: string) {
+    const bytes = (line + "\n").copyBytes()
+    assert(net.writeBytes(control, bytes) == len(bytes))
+}
+
+fn serve() {
+    const control = try! net.dial("127.0.0.1", controlPort)
+    try! cluster.start(ClusterConfig{
+        name: "node", port: 0, secret: "a shared secret", tls: null,
+        heartbeatIntervalMs: 1000, heartbeatTimeoutMs: 3000, maxMissedHeartbeats: 2,
+    })
+    answer(control, cluster.info()!.port.toString())
+    while (true) {
+        var request = Array<u8>(1)
+        if (net.readInto(control, ref request, 1) != 1) { break }
+        const asked = request[0]
+        if (asked == 78) { answer(control, cluster.nodes()!.join(" ")) }                        // N
+        if (asked == 83) { answer(control, cluster.send("t.own", envelope(99)).name) }          // S
+        if (asked == 74) { answer(control, (try! cluster.join("127.0.0.1:" + peerPort.toString())).toString()) }  // J
+        if (asked == 81) { break }                                                              // Q
+    }
+    cluster.stop()
+    net.close(control)
+    print("ok")
+}

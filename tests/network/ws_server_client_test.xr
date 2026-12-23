@@ -82,7 +82,7 @@ go fn() {
     }
 
     // Close connection
-    conn.close()
+    try! conn.close()
     print("[Client] Disconnected")
 
     // Stop server

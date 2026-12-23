@@ -1,0 +1,43 @@
+import { ClusterTransportFrame, decodeTransportFrame, encodeTransportFrame } from cluster
+
+fn run(count: i64) -> Array<u8> {
+    var out = Array<u8>(count)
+    for (var i = 0; i < count; i++) { out[i] = i as u8 }
+    return out
+}
+
+fn message(hops: i64, id: Array<u8>, sequence: i64, topic: string, size: i64) -> ClusterTransportFrame {
+    return ClusterTransportFrame{ hopLimit: hops, origin: id, sequence: sequence, topic: topic, envelope: run(size) }
+}
+
+const id = run(16)
+const wire = encodeTransportFrame(message(3, id, 72623859790382856 / 256, "a.b", 64))!
+fn show(bytes: Array<u8>) {
+    var line = ""
+    for (var i = 0; i < len(bytes); i++) { line += " " + bytes[i].toString() }
+    print("wire:" + line)
+}
+show(wire)
+const got = decodeTransportFrame(wire)!
+print(got.hopLimit, got.origin == id, got.sequence, got.topic, len(got.envelope))
+
+fn refused(label: string, frame: ClusterTransportFrame) { print(label + ":", encodeTransportFrame(frame) == null) }
+refused("hops", message(256, id, 1, "a", 64))
+refused("negative hops", message(-1, id, 1, "a", 64))
+refused("origin", message(1, run(15), 1, "a", 64))
+refused("number zero", message(1, id, 0, "a", 64))
+refused("number too large", message(1, id, 36028797018963968, "a", 64))
+refused("topic", message(1, id, 1, "a.*", 64))
+refused("envelope", message(1, id, 1, "a", 63))
+
+fn changed(at: i64, value: u8) -> bool {
+    var out = copy wire
+    out[at] = value
+    return decodeTransportFrame(out) == null
+}
+print("number with the high bit:", changed(22, 128))
+print("topic past the end:", changed(30, 200))
+print("empty topic:", changed(30, 0))
+var cut = copy wire[0:30]
+cut[3] = 26
+print("cut before the topic:", decodeTransportFrame(cut) == null)

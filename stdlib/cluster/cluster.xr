@@ -25,7 +25,7 @@
 //   Byte-exact protocol tests pin this source implementation to known answers.
 //
 //     frame     := u32be(1 + len(payload)) u8(type) payload
-//     transport := u8(hopLimit) u8(len(topic)) topic envelope
+//     transport := u8(hopLimit) origin[16] u64be(sequence) u8(len(topic)) topic envelope
 //     hsReq     := u8(version) u8(len(name)) name nonce[16] u32be(flags)
 //     hsAck     := u8(version) u8(len(name)) name nonce[16] proof[32] u32be(flags)
 //     hsDone    := proof[32]
@@ -35,9 +35,25 @@
 //
 //   Every length is one byte, so a node name is at most NODE_NAME_MAX and a
 //   topic at most TOPIC_PATTERN_MAX. Both are checked here before generic
-//   transport I/O. proof is
-//   HMAC-SHA256(secret, nonce): the primitive is a crypto leaf, the
-//   construction is the line above.
+//   transport I/O.
+//
+//   origin and sequence name one published message across every path it takes.
+//   origin is random for each start of a node.
+//
+//   Every authenticator is an HMAC-SHA256 under the shared secret over a label
+//   that names its purpose, and over everything it vouches for:
+//
+//     party      := u8(len(name)) name nonce[16] u32be(flags)
+//     hsAck.proof  := HMAC("xray-cluster-ack" u8(version) dialer acceptor)
+//     hsDone.proof := HMAC("xray-cluster-done" u8(version) dialer acceptor)
+//     announce   := u32be(magic) u8(version) u8(len(name)) name u16be(port) tag[32]
+//     tag        := HMAC("xray-cluster-announce" u8(version) u8(len(name)) name u16be(port))
+//
+//   So neither proof answers for the other direction, for another pair of
+//   nodes or for another exchange. The secret can still be guessed offline from
+//   any authenticator when it is a word or a phrase; use a random one. The
+//   handshake admits a peer. It does not protect what follows, which is what
+//   TLS is for.
 
 import crypto
 import math
@@ -61,7 +77,7 @@ import time
 
 // The handshake version both peers must agree on. Bumping it is a wire break:
 // there is no version negotiation and none is wanted.
-export const HANDSHAKE_VERSION = 6
+export const HANDSHAKE_VERSION = 7
 export const HANDSHAKE_TIMEOUT_MS = 5000
 
 // How many further hops a published envelope may take. Each hop decrements;
@@ -85,6 +101,7 @@ export const FRAME_HEADER_SIZE = 4
 export const FRAME_MAX_PAYLOAD = 16777216
 export const NONCE_SIZE = 16
 export const PROOF_SIZE = 32
+export const ORIGIN_SIZE = 16
 
 // One byte each, matching the type octet on the wire.
 export const FRAME_HANDSHAKE_REQ = 0x01
@@ -128,10 +145,15 @@ export const PHI_THRESHOLD = 8.0
 export const PHI_WINDOW_SIZE = 100
 export const PHI_MIN_SAMPLES = 3
 
+// Heartbeats that arrived with almost no spread say nothing about the next
+// one: a scheduler or a network delays any of them by more than that. The
+// deviation is therefore at least this share of the mean interval.
+const _PHI_MIN_DEVIATION = 0.1
+
 // LAN discovery only announces candidates. Authentication still happens on
-// the TCP connection, so the datagram contains a non-secret cluster selector.
+// the TCP connection; the tag of a datagram selects those of this cluster.
 export const DISCOVERY_MAGIC = 0x58524459
-export const DISCOVERY_VERSION = 2
+export const DISCOVERY_VERSION = 3
 export const DISCOVERY_MULTICAST_GROUP = "239.42.42.42"
 export const DISCOVERY_MULTICAST_PORT = 47200
 export const DISCOVERY_INTERVAL_MS = 3000
@@ -152,6 +174,8 @@ struct _ClusterSourceState {
     heartbeatTimeoutMs: i64
     maxMissedHeartbeats: i64
     tlsEnabled: bool
+    // Names this start of the node in every message it publishes.
+    origin: Array<u8>
 }
 
 struct _SourceListener {
@@ -227,6 +251,82 @@ struct _PeerDirectoryEntry {
 struct _PeerReservation {
     runtimeToken: i64
     generation: i64
+}
+
+// How many sequence numbers of one node are told apart, and for how many nodes.
+const _SEEN_WINDOW = 1024
+const _SEEN_ORIGINS = 1024
+const _SEQUENCE_MAX = 36028797018963967 // 2^55 - 1
+
+enum _Arrival { First, Farther, Repeated }
+
+final class _OriginWindow {
+    origin: Array<u8>
+    usedAt: i64
+    // The latest message of each residue: its sequence number times 256, plus
+    // the most hops a copy of it had left. 0 when none came.
+    seen: Array<i64>
+
+    init(origin: Array<u8>) {
+        this.origin = origin
+        this.usedAt = 0
+        this.seen = Array<i64>(_SEEN_WINDOW)
+    }
+}
+
+// Which published messages this node has already taken. Nodes forward to all
+// their peers, so the same message arrives once for every path between two
+// nodes, and comes back to the node that sent it.
+final class _MessageLedger {
+    windows: Array<_OriginWindow>
+    clock: i64
+
+    init() {
+        this.windows = []
+        this.clock = 0
+    }
+
+    clear() { this.windows.clear() }
+
+    // A message is delivered when its first copy arrives. A later copy that
+    // may travel farther is passed on once more, so that a slow short path
+    // reaches as many nodes as it would alone. A message that is older than
+    // the window counts as repeated: it is never delivered twice.
+    admit(origin: Array<u8>, sequence: i64, hopLimit: i64) -> _Arrival {
+        this.clock = this.clock + 1
+        var at = -1
+        for (var i = 0; i < len(this.windows); i++) {
+            if (this.windows[i].origin == origin) {
+                at = i
+                break
+            }
+        }
+        if (at < 0) {
+            if (len(this.windows) >= _SEEN_ORIGINS) { this.forgetOldest() }
+            this.windows.push(_OriginWindow(origin))
+            at = len(this.windows) - 1
+        }
+        const window = this.windows[at]
+        window.usedAt = this.clock
+        const slot = sequence % _SEEN_WINDOW
+        const last = window.seen[slot]
+        const taken = sequence * 256 + hopLimit
+        if (last / 256 > sequence || taken <= last) { return _Arrival.Repeated }
+        window.seen[slot] = taken
+        return last / 256 == sequence ? _Arrival.Farther : _Arrival.First
+    }
+
+    forgetOldest() {
+        var oldest = 0
+        for (var i = 1; i < len(this.windows); i++) {
+            if (this.windows[i].usedAt < this.windows[oldest].usedAt) { oldest = i }
+        }
+        var kept: Array<_OriginWindow> = []
+        for (var i = 0; i < len(this.windows); i++) {
+            if (i != oldest) { kept.push(this.windows[i]) }
+        }
+        this.windows = kept
+    }
 }
 
 // A peer endpoint is immutable after authentication. Both transport
@@ -307,14 +407,22 @@ const _discoveryNextToken: Atomic<i64> = Atomic<i64>(0)
 const _runtimeNextToken: Atomic<i64> = Atomic<i64>(0)
 const _runtimeActiveToken: Atomic<i64> = Atomic<i64>(0)
 const _peerNextGeneration: Atomic<i64> = Atomic<i64>(0)
+const _messageNextSequence: Atomic<i64> = Atomic<i64>(0)
 // Serializes source generation retirement with non-suspending node-down
 // publication. This closes the check/publish window while keeping generation
 // and notification policy in source.
 const _runtimeDecisionLock: Atomic<bool> = Atomic<bool>(false)
 const _discoveryStateLock: Atomic<bool> = Atomic<bool>(false)
 var _discoveryGeneration: _DiscoveryGeneration? = null
+const _messageLedgerLock: Atomic<bool> = Atomic<bool>(false)
+var _messageLedger = _MessageLedger()
 const _topicStateLock: Atomic<bool> = Atomic<bool>(false)
 var _topicSubscriptions: Array<_TopicSubscription> = []
+// The length of the array above, changed with it under the same lock. Only the
+// root execution may read an array of byte senders, but the tasks that read
+// frames and check health get here too: a node without listeners must neither
+// stop there nor fail to pass a message on.
+var _topicSubscriptionCount: i64 = 0
 const _phiStateLock: Atomic<bool> = Atomic<bool>(false)
 var _phiPeerStates: Array<_PhiPeerState> = []
 const _peerDirectoryLock: Atomic<bool> = Atomic<bool>(false)
@@ -359,6 +467,13 @@ fn _lockDiscoveryState() {
 fn _lockTopicState() {
     while (true) {
         var (_, acquired) = _topicStateLock.compareExchange(false, true)
+        if (acquired) { return }
+    }
+}
+
+fn _lockMessageLedger() {
+    while (true) {
+        var (_, acquired) = _messageLedgerLock.compareExchange(false, true)
         if (acquired) { return }
     }
 }
@@ -558,6 +673,10 @@ fn _peerGeneration(name: string) -> i64 {
 // closing the detached channels afterwards keeps wakeups out of the spinlock.
 fn _closeTopicSubscriptions(runtimeToken: i64) {
     _lockTopicState()
+    if (_topicSubscriptionCount == 0) {
+        _topicStateLock.store(false)
+        return
+    }
     var retired: Array<_TopicSubscription> = []
     var retained: Array<_TopicSubscription> = []
     for (var i = 0; i < len(_topicSubscriptions); i++) {
@@ -566,10 +685,24 @@ fn _closeTopicSubscriptions(runtimeToken: i64) {
         else { retained.push(subscription) }
     }
     _topicSubscriptions = retained
+    _topicSubscriptionCount = len(retained)
     _topicStateLock.store(false)
     for (var i = 0; i < len(retired); i++) {
         retired[i].notifications.close()
     }
+}
+
+fn _admitMessage(origin: Array<u8>, sequence: i64, hopLimit: i64) -> _Arrival {
+    _lockMessageLedger()
+    const arrival = _messageLedger.admit(origin, sequence, hopLimit)
+    _messageLedgerLock.store(false)
+    return arrival
+}
+
+fn _clearMessageLedger() {
+    _lockMessageLedger()
+    _messageLedger.clear()
+    _messageLedgerLock.store(false)
 }
 
 fn _clearPhiPeerStates(runtimeToken: i64) {
@@ -945,6 +1078,8 @@ export struct ClusterFrame {
 
 export struct ClusterTransportFrame {
     hopLimit: i64
+    origin: Array<u8>
+    sequence: i64
     topic: string
     envelope: Array<u8>
 }
@@ -970,7 +1105,6 @@ export struct ClusterCoroExit {
 export struct ClusterDiscoveryAnnouncement {
     name: string
     port: i64
-    clusterHash: u64
 }
 
 struct _RecentDeparture {
@@ -1087,16 +1221,19 @@ export fn decodeFrame(data: Array<u8>) -> ClusterFrame? {
     return frame
 }
 
-export fn encodeTransportFrame(hopLimit: i64, topic: string,
-                               envelope: Array<u8>) -> Array<u8>? {
-    if (hopLimit < 0 || hopLimit > TOPIC_MAX_HOP_LIMIT || !validTopicName(topic) ||
-        len(envelope) < ENVELOPE_HEADER_SIZE) { return null }
-    var topicBytes = _bytes(topic)
+export fn encodeTransportFrame(message: ClusterTransportFrame) -> Array<u8>? {
+    if (message.hopLimit < 0 || message.hopLimit > TOPIC_MAX_HOP_LIMIT ||
+        len(message.origin) != ORIGIN_SIZE ||
+        message.sequence <= 0 || message.sequence > _SEQUENCE_MAX ||
+        !validTopicName(message.topic) || len(message.envelope) < ENVELOPE_HEADER_SIZE) { return null }
+    var topicBytes = _bytes(message.topic)
     var payload: Array<u8> = []
-    payload.push(hopLimit as u8)
+    payload.push(message.hopLimit as u8)
+    _appendBytes(ref payload, message.origin)
+    _writeU64(ref payload, message.sequence as u64)
     payload.push(len(topicBytes) as u8)
     _appendBytes(ref payload, topicBytes)
-    _appendBytes(ref payload, envelope)
+    _appendBytes(ref payload, message.envelope)
     return encodeFrame(FRAME_TRANSPORT_ENVELOPE, payload)
 }
 
@@ -1104,15 +1241,21 @@ export fn decodeTransportFrame(data: Array<u8>) -> ClusterTransportFrame? {
     var frame = decodeFrame(data)
     if (frame == null || frame!.kind != FRAME_TRANSPORT_ENVELOPE) { return null }
     var payload = frame!.payload
-    if (len(payload) < 2) { return null }
-    var topicLen = payload[1] as i64
-    if (topicLen <= 0 || 2 + topicLen + ENVELOPE_HEADER_SIZE > len(payload)) { return null }
-    var topic = _text(payload, 2, 2 + topicLen)
+    const topicStart = 1 + ORIGIN_SIZE + 8 + 1
+    if (len(payload) < topicStart) { return null }
+    const topicEnd = topicStart + (payload[topicStart - 1] as i64)
+    if (topicEnd == topicStart || topicEnd + ENVELOPE_HEADER_SIZE > len(payload)) { return null }
+    const sequence = _readU64(payload, 1 + ORIGIN_SIZE)
+    if (sequence == 0 || sequence > (_SEQUENCE_MAX as u64)) { return null }
+    var topic = _text(payload, topicStart, topicEnd)
     if (topic == null || !validTopicName(topic!)) { return null }
-    var envelope = _copyBytes(payload, 2 + topicLen, len(payload))
-    if (envelope == null) { return null }
+    var origin = _copyBytes(payload, 1, 1 + ORIGIN_SIZE)
+    var envelope = _copyBytes(payload, topicEnd, len(payload))
+    if (origin == null || envelope == null) { return null }
     var result: ClusterTransportFrame = ClusterTransportFrame{
         hopLimit: payload[0] as i64,
+        origin: origin!,
+        sequence: sequence as i64,
         topic: topic!,
         envelope: envelope!,
     }
@@ -1569,23 +1712,39 @@ fn _dispatchInboundFrame(runtimeToken: i64, peerGeneration: i64, receivedAtMs: i
         if (timestamp == null) { return false }
         var response = encodeHeartbeat(FRAME_HEARTBEAT_PONG, timestamp!)
         if (response != null) { _enqueueControlFrame(peerGeneration, response!) }
-        _observeHeartbeat(peerGeneration, receivedAtMs, -1)
+        _observeHeartbeat(peerGeneration, receivedAtMs)
         return true
     }
     if (frame!.kind == FRAME_HEARTBEAT_PONG) {
         var timestamp = decodeHeartbeat(frame!.payload)
         if (timestamp == null) { return false }
+        // An answer measures the round trip. Its arrival is not a beat: the
+        // schedule of the peer is told by its own PING frames alone.
         var rtt = receivedAtMs - timestamp!
-        _observeHeartbeat(peerGeneration, receivedAtMs, rtt < 0 ? 0 : rtt)
+        _recordPeerRoundTrip(runtimeToken, peerGeneration, rtt < 0 ? 0 : rtt)
         return true
     }
     if (frame!.kind == FRAME_TRANSPORT_ENVELOPE) {
-        var transport = decodeTransportFrame(wire)
+        const transport = decodeTransportFrame(wire)
         if (transport == null) { return false }
-        _deliverTopicForRuntime(runtimeToken, transport!.topic, transport!.envelope)
-        if (transport!.hopLimit > 0) {
-            var forward = encodeTransportFrame(transport!.hopLimit - 1, transport!.topic,
-                                               transport!.envelope)
+        const source = _sourceStateSnapshot(runtimeToken)
+        if (source == null) { return false }
+        const message = transport!
+        // What this node published was delivered here when it was sent.
+        if (message.origin == source!.origin) { return true }
+        const arrival = _admitMessage(message.origin, message.sequence, message.hopLimit)
+        if (arrival == _Arrival.Repeated) { return true }
+        if (arrival == _Arrival.First) {
+            _deliverTopicForRuntime(runtimeToken, message.topic, message.envelope)
+        }
+        if (message.hopLimit > 0) {
+            const forward = encodeTransportFrame(ClusterTransportFrame{
+                hopLimit: message.hopLimit - 1,
+                origin: message.origin,
+                sequence: message.sequence,
+                topic: message.topic,
+                envelope: message.envelope,
+            })
             if (forward != null) {
                 _broadcastPeersForRuntime(runtimeToken, peerGeneration, forward!)
             }
@@ -1757,11 +1916,34 @@ fn _installPeerTransport(conn: move NetConn, runtimeToken: i64,
     return endpoint
 }
 
-// HMAC-SHA256 is provided by crypto.xr; cluster owns the proof construction
-// and fixed sizes. No native cluster authentication policy remains.
-export fn computeHandshakeProof(secret: string, nonce: Array<u8>) -> Array<u8>? {
-    if (len(nonce) != NONCE_SIZE) { return null }
-    return crypto.hmacBytes("sha256", _bytes(secret), nonce)
+fn _appendName(out: ref Array<u8>, name: string) {
+    const bytes = _bytes(name)
+    out.push(len(bytes) as u8)
+    _appendBytes(ref out, bytes)
+}
+
+// Which side of a handshake states a proof.
+export enum HandshakeSide { Dialer, Acceptor }
+
+// crypto.xr computes the HMAC-SHA256; this module owns what it covers.
+//
+// The proof that `side` knows the secret, for the one exchange in which the
+// dialer sent `request` and the acceptor answered with the other three values.
+export fn computeHandshakeProof(secret: string, side: HandshakeSide,
+                                request: ClusterHandshakeRequest, acceptorName: string,
+                                acceptorNonce: Array<u8>, acceptorFlags: i64) -> Array<u8>? {
+    if (!validNodeName(request.name) || !validNodeName(acceptorName) ||
+        len(request.nonce) != NONCE_SIZE || len(acceptorNonce) != NONCE_SIZE ||
+        !_validFlags(request.flags) || !_validFlags(acceptorFlags)) { return null }
+    var covered = _bytes(side == HandshakeSide.Acceptor ? "xray-cluster-ack" : "xray-cluster-done")
+    covered.push(HANDSHAKE_VERSION as u8)
+    _appendName(ref covered, request.name)
+    _appendBytes(ref covered, request.nonce)
+    _writeU32(ref covered, request.flags)
+    _appendName(ref covered, acceptorName)
+    _appendBytes(ref covered, acceptorNonce)
+    _writeU32(ref covered, acceptorFlags)
+    return crypto.hmacBytes("sha256", _bytes(secret), covered)
 }
 
 export fn handshakeProofEqual(left: Array<u8>, right: Array<u8>) -> bool {
@@ -1779,6 +1961,7 @@ fn _phiValue(samples: i64, mean: f64, variance: f64,
     var elapsed = (nowMs - lastHeartbeatMs) as f64
     if (elapsed < 0.0) { elapsed = 0.0 }
     var stddev = math.sqrt(variance)
+    if (stddev < mean * _PHI_MIN_DEVIATION) { stddev = mean * _PHI_MIN_DEVIATION }
     if (stddev < 1.0) { stddev = 1.0 }
     var y = (elapsed - mean) / stddev
     var later = 1.0 / (1.0 + math.exp(1.7155 * y))
@@ -1824,7 +2007,7 @@ export final class PhiDetector {
             this.sumSquares = this.sumSquares + interval * interval
             this.mean = this.sum / (this.sampleCount as f64)
             this.variance = this.sumSquares / (this.sampleCount as f64) - this.mean * this.mean
-            if (this.variance < 1.0) { this.variance = 1.0 }
+            if (this.variance < 0.0) { this.variance = 0.0 }
         }
         this.lastHeartbeatMs = nowMs
     }
@@ -1919,7 +2102,7 @@ fn _recordPhiHeartbeat(runtimeToken: i64, peerGeneration: i64,
 }
 
 fn _recordPeerHeartbeat(runtimeToken: i64, peerGeneration: i64,
-                        receivedAtMs: i64, rttMs: i64) -> bool {
+                        receivedAtMs: i64) -> bool {
     _lockPeerTransport()
     var observed = false
     if (_runtimeActiveToken.load() == runtimeToken) {
@@ -1929,7 +2112,6 @@ fn _recordPeerHeartbeat(runtimeToken: i64, peerGeneration: i64,
                 peer.endpoint.generation == peerGeneration && peer.committed) {
                 if (receivedAtMs >= peer.lastReceivedAtMs) {
                     peer.lastReceivedAtMs = receivedAtMs
-                    if (rttMs >= 0) { peer.rttMs = rttMs }
                     _peerTransports[i] = peer
                 }
                 observed = true
@@ -1940,12 +2122,27 @@ fn _recordPeerHeartbeat(runtimeToken: i64, peerGeneration: i64,
     return observed
 }
 
-fn _observeHeartbeat(peerGeneration: i64, receivedAtMs: i64, rttMs: i64) {
+fn _recordPeerRoundTrip(runtimeToken: i64, peerGeneration: i64, rttMs: i64) {
+    _lockPeerTransport()
+    if (_runtimeActiveToken.load() == runtimeToken) {
+        for (var i = 0; i < len(_peerTransports); i++) {
+            var peer = _peerTransports[i]
+            if (peer.endpoint.runtimeToken == runtimeToken &&
+                peer.endpoint.generation == peerGeneration && peer.committed) {
+                peer.rttMs = rttMs
+                _peerTransports[i] = peer
+            }
+        }
+    }
+    _peerTransportLock.store(false)
+}
+
+fn _observeHeartbeat(peerGeneration: i64, receivedAtMs: i64) {
     var runtimeToken = _runtimeActiveToken.load()
     if (runtimeToken == 0) { return }
     var source = _sourceStateSnapshot(runtimeToken)
     if (source == null ||
-        !_recordPeerHeartbeat(runtimeToken, peerGeneration, receivedAtMs, rttMs) ||
+        !_recordPeerHeartbeat(runtimeToken, peerGeneration, receivedAtMs) ||
         !_recordPhiHeartbeat(runtimeToken, peerGeneration, receivedAtMs,
                             source!.heartbeatIntervalMs)) {
         return
@@ -2007,14 +2204,16 @@ fn _advanceMissedHeartbeat(runtimeToken: i64, peerGeneration: i64,
     _phiStateLock.store(false)
     return nextMissedHeartbeats
 }
-// During detector warm-up the fixed timeout is deliberately conservative;
-// once three samples exist, phi alone decides liveness.
+
+// The configured timeout is a promise: no peer is dead before it. After it,
+// a detector that knows the rhythm of the peer decides at once, and the count
+// of missed checks decides when it does not know or is not sure.
 export fn heartbeatIsDead(phi: f64, samples: i64, elapsedMs: i64,
                           missedHeartbeats: i64, timeoutMs: i64,
                           maxMissedHeartbeats: i64) -> bool {
-    if (samples >= PHI_MIN_SAMPLES) { return phi > PHI_THRESHOLD }
     if (elapsedMs <= timeoutMs) { return false }
-    return missedHeartbeats + 1 >= maxMissedHeartbeats
+    return (samples >= PHI_MIN_SAMPLES && phi > PHI_THRESHOLD) ||
+           missedHeartbeats + 1 >= maxMissedHeartbeats
 }
 
 export fn heartbeatTickInterval(intervalMs: i64) -> i64 {
@@ -2029,50 +2228,53 @@ export fn tombstoneIsLive(markedAtMs: i64, nowMs: i64) -> bool {
 
 // ========== Discovery policy ===========
 
-export fn discoveryClusterHash(secret: string) -> u64 {
-    if (len(secret) == 0) { return 0 }
-    var hash: u64 = 14695981039346656037
-    var bytes: Slice<u8> = secret.bytes()
-    for (var i = 0; i < len(bytes); i++) {
-        hash = (hash ^ (bytes[i] as u64)) * (1099511628211 as u64)
-    }
-    return hash
-}
-
-export fn encodeDiscoveryAnnouncement(value: ClusterDiscoveryAnnouncement) -> Array<u8>? {
-    if (!validNodeName(value.name) || value.port <= 0 || value.port > 65535) { return null }
-    var name = _bytes(value.name)
+// What an announcement states, up to its tag.
+fn _announcementHead(value: ClusterDiscoveryAnnouncement) -> Array<u8> {
     var out: Array<u8> = []
     _writeU32(ref out, DISCOVERY_MAGIC)
     out.push(DISCOVERY_VERSION as u8)
-    out.push(len(name) as u8)
-    _appendBytes(ref out, name)
+    _appendName(ref out, value.name)
     _writeU16(ref out, value.port)
-    _writeU64(ref out, value.clusterHash)
     return out
 }
 
-export fn decodeDiscoveryAnnouncement(data: Array<u8>) -> ClusterDiscoveryAnnouncement? {
-    if (len(data) < 16 || _readU32(data, 0) != DISCOVERY_MAGIC ||
+fn _announcementTag(secret: string, value: ClusterDiscoveryAnnouncement) -> Array<u8>? {
+    var covered = _bytes("xray-cluster-announce")
+    covered.push(DISCOVERY_VERSION as u8)
+    _appendName(ref covered, value.name)
+    _writeU16(ref covered, value.port)
+    return crypto.hmacBytes("sha256", _bytes(secret), covered)
+}
+
+export fn encodeDiscoveryAnnouncement(secret: string, value: ClusterDiscoveryAnnouncement) -> Array<u8>? {
+    if (!validNodeName(value.name) || value.port <= 0 || value.port > 65535) { return null }
+    var out = _announcementHead(value)
+    const tag = _announcementTag(secret, value)
+    if (tag == null) { return null }
+    _appendBytes(ref out, tag!)
+    return out
+}
+
+// Answers null for an announcement that another cluster sent.
+export fn decodeDiscoveryAnnouncement(secret: string, data: Array<u8>) -> ClusterDiscoveryAnnouncement? {
+    if (len(data) < 8 + PROOF_SIZE || _readU32(data, 0) != DISCOVERY_MAGIC ||
         data[4] as i64 != DISCOVERY_VERSION) { return null }
     var nameLen = data[5] as i64
-    if (6 + nameLen + 2 + 8 != len(data)) { return null }
+    if (6 + nameLen + 2 + PROOF_SIZE != len(data)) { return null }
     var name = _text(data, 6, 6 + nameLen)
     var port = _readU16(data, 6 + nameLen)
     if (name == null || !validNodeName(name!) || port <= 0) { return null }
-    var result: ClusterDiscoveryAnnouncement = ClusterDiscoveryAnnouncement{
-        name: name!, port: port, clusterHash: _readU64(data, 8 + nameLen),
-    }
+    var result: ClusterDiscoveryAnnouncement = ClusterDiscoveryAnnouncement{ name: name!, port: port }
+    const tag = _copyBytes(data, 8 + nameLen, len(data))
+    const expected = _announcementTag(secret, result)
+    if (tag == null || expected == null || !handshakeProofEqual(tag!, expected!)) { return null }
     return result
 }
 
 export fn shouldJoinDiscoveredNode(selfName: string, connectedNames: Array<string>,
                                    tombstones: Array<string>,
-                                   announcement: ClusterDiscoveryAnnouncement,
-                                   expectedClusterHash: u64) -> bool {
-    if (announcement.clusterHash != expectedClusterHash || announcement.name == selfName) {
-        return false
-    }
+                                   announcement: ClusterDiscoveryAnnouncement) -> bool {
+    if (announcement.name == selfName) { return false }
     for (var i = 0; i < len(tombstones); i++) {
         if (tombstones[i] == announcement.name) { return false }
     }
@@ -2149,25 +2351,25 @@ fn _stopDiscovery(runtimeToken: i64) {
     if (socket != null) { net.close(socket!) }
 }
 
-fn _hexNibble(c: rune) -> i64 {
-    var n = c.toUInt32()
+fn _hexNibble(n: u8) -> i64 {
     if (n >= 48 && n <= 57) { return (n - 48) as i64 }
     if (n >= 65 && n <= 70) { return (n - 55) as i64 }
     if (n >= 97 && n <= 102) { return (n - 87) as i64 }
     return -1
 }
 
-fn _handshakeNonce() -> Array<u8>? {
-    var hex = try! crypto.randomBytes(NONCE_SIZE)
-    if (len(hex) != NONCE_SIZE * 2) { return null }
-    var nonce = Array<u8>(NONCE_SIZE)
-    for (var i = 0; i < NONCE_SIZE; i++) {
-        var hi = _hexNibble(hex.runes().nth(i * 2))
-        var lo = _hexNibble(hex.runes().nth(i * 2 + 1))
+fn _randomId(count: i64) -> Array<u8>? {
+    const hex = try! crypto.randomBytes(count)
+    const digits = hex.bytes()
+    if (len(digits) != count * 2) { return null }
+    var out = Array<u8>(count)
+    for (var i = 0; i < count; i++) {
+        const hi = _hexNibble(digits[i * 2])
+        const lo = _hexNibble(digits[i * 2 + 1])
         if (hi < 0 || lo < 0) { return null }
-        nonce[i] = (((hi << 4) | lo) & 255) as u8
+        out[i] = ((hi << 4) | lo) as u8
     }
-    return nonce
+    return out
 }
 
 fn _readExact(conn: NetConn, count: i64) -> Array<u8>? {
@@ -2281,7 +2483,7 @@ fn _joinPeerForRuntime(runtimeToken: i64, host: string, port: i64) -> bool {
         return false
     }
 
-    var nonce = _handshakeNonce()
+    var nonce = _randomId(NONCE_SIZE)
     if (nonce == null) {
         net.close(live)
         return false
@@ -2305,13 +2507,16 @@ fn _joinPeerForRuntime(runtimeToken: i64, host: string, port: i64) -> bool {
         net.close(live)
         return false
     }
-    var expected = computeHandshakeProof(config.secret, nonce!)
-    if (expected == null || !handshakeProofEqual(expected!, ack!.proof)) {
+    var expected = computeHandshakeProof(config.secret, HandshakeSide.Acceptor, requestValue,
+                                         ack!.name, ack!.nonce, ack!.flags)
+    if (expected == null || !handshakeProofEqual(expected!, ack!.proof) ||
+        !_mayPublishPeer(runtimeToken, ack!.name)) {
         net.close(live)
         return false
     }
 
-    var doneProof = computeHandshakeProof(config.secret, ack!.nonce)
+    var doneProof = computeHandshakeProof(config.secret, HandshakeSide.Dialer, requestValue,
+                                          ack!.name, ack!.nonce, ack!.flags)
     if (doneProof == null) {
         net.close(live)
         return false
@@ -2372,12 +2577,13 @@ fn _serveAcceptedPeer(conn: move NetConn, token: i64, selfName: string, secret: 
         return
     }
 
-    var nonce = _handshakeNonce()
+    var nonce = _randomId(NONCE_SIZE)
     if (nonce == null) {
         net.close(conn)
         return
     }
-    var proof = computeHandshakeProof(secret, request!.nonce)
+    var proof = computeHandshakeProof(secret, HandshakeSide.Acceptor, request!,
+                                      selfName, nonce!, _CLUSTER_PROTOCOL_FLAGS)
     if (proof == null) {
         net.close(conn)
         return
@@ -2397,7 +2603,8 @@ fn _serveAcceptedPeer(conn: move NetConn, token: i64, selfName: string, secret: 
         return
     }
     var done = decodeHandshakeDone(doneFrame!.payload)
-    var expected = computeHandshakeProof(secret, nonce!)
+    var expected = computeHandshakeProof(secret, HandshakeSide.Dialer, request!,
+                                         selfName, nonce!, _CLUSTER_PROTOCOL_FLAGS)
     if (done == null || expected == null || !handshakeProofEqual(done!, expected!)) {
         net.close(conn)
         return
@@ -2450,6 +2657,7 @@ fn _stopFailedHealthGeneration(token: i64) {
     _closeTopicSubscriptions(token)
     _clearPhiPeerStates(token)
     _stopPeerTransports(token)
+    _clearMessageLedger()
     _clearSourceState(token)
 }
 
@@ -2480,12 +2688,10 @@ fn _healthLoop(token: i64, tickMs: i64, heartbeatTimeoutMs: i64,
             var elapsedMs = sentAtMs - sourceLastReceivedAtMs
             var phi = _phiValue(detector.samples, detector.mean, detector.variance,
                                 detector.lastHeartbeatMs, sentAtMs)
-            var expiredDuringWarmup = detector.samples < PHI_MIN_SAMPLES &&
-                                      elapsedMs > heartbeatTimeoutMs
             var dead = heartbeatIsDead(phi, detector.samples, elapsedMs,
                                        detector.missedHeartbeats,
                                        heartbeatTimeoutMs, maxMissedHeartbeats)
-            if (expiredDuringWarmup &&
+            if (elapsedMs > heartbeatTimeoutMs &&
                 _advanceMissedHeartbeat(token, peer.peerGeneration,
                                         sourceLastReceivedAtMs,
                                         detector.missedHeartbeats) < 0) {
@@ -2551,7 +2757,7 @@ fn _receiveDiscoveryDatagram(conn: NetConn, waitMs: i64) -> _DiscoveryDatagram? 
     return datagram
 }
 
-fn _discoveryLoop(socket: move NetConn, selfName: string, expectedHash: u64,
+fn _discoveryLoop(socket: move NetConn, selfName: string, secret: string,
                   announcement: move Array<u8>, runtimeToken: i64,
                   discoveryToken: i64) {
     var live = socket
@@ -2582,12 +2788,12 @@ fn _discoveryLoop(socket: move NetConn, selfName: string, expectedHash: u64,
         }
 
         nowMs = time.monotonic()
-        var candidate = decodeDiscoveryAnnouncement(datagram!.bytes)
+        var candidate = decodeDiscoveryAnnouncement(secret, datagram!.bytes)
         var connected = _nodesForRuntime(runtimeToken)
         if (candidate == null || connected == null) { continue }
         var departed = _recentDepartureSnapshot(runtimeToken, nowMs)
         if (departed == null) { return }
-        if (shouldJoinDiscoveredNode(selfName, connected!, departed!, candidate!, expectedHash)) {
+        if (shouldJoinDiscoveredNode(selfName, connected!, departed!, candidate!)) {
             const sender = datagram!.sender
             const peerHost = copy sender.host
             var peerPort = candidate!.port
@@ -2632,6 +2838,7 @@ export struct ClusterConfig {
 export enum ClusterDelivery {
     Accepted,
     InvalidTopic,
+    InvalidHopLimit,
     InvalidEnvelope,
     Unavailable,
     Overloaded,
@@ -2668,6 +2875,22 @@ export struct ClusterInfo {
     heartbeatTimeoutMs: i64
     maxMissedHeartbeats: i64
     tlsEnabled: bool
+}
+
+// Why a node did not start.
+export enum ClusterStartError {
+    AlreadyStarted,
+    InvalidName,
+    InvalidPort,
+    // A schedule that cannot detect anything: a timeout below the interval, or
+    // no positive interval or count.
+    InvalidHeartbeat,
+    InvalidSecret,
+    InvalidTlsOptions,
+    // The TLS provider is absent, or it refused the certificate files.
+    TlsFailed,
+    // The port could not be opened for listening.
+    ListenFailed,
 }
 
 export enum AddressError {
@@ -2707,10 +2930,19 @@ fn _containsZeroByte(s: string) -> bool {
     return false
 }
 
-fn _fitsCString(s: string, maxBytes: i64, allowEmpty: bool) -> bool {
-    const b: Slice<u8> = s.bytes()
-    if ((!allowEmpty && len(b) == 0) || len(b) > maxBytes) { return false }
-    return !_containsZeroByte(s)
+// Nothing in a host is a blank or a control character.
+fn _validHost(host: string) -> bool {
+    const b: Slice<u8> = host.bytes()
+    if (len(b) == 0 || len(b) > ADDRESS_HOST_MAX_BYTES) { return false }
+    for (var i = 0; i < len(b); i++) {
+        if (b[i] <= 0x20 || b[i] == 0x7F) { return false }
+    }
+    return true
+}
+
+fn _validSecret(secret: string) -> bool {
+    const b: Slice<u8> = secret.bytes()
+    return len(b) <= SHARED_SECRET_MAX_BYTES && !_containsZeroByte(secret)
 }
 
 fn _validName(s: string, maxLen: i64) -> bool {
@@ -2761,7 +2993,7 @@ export fn parseAddress(addr: string) throws(AddressError) -> Endpoint {
     var rawHost = addr.slice(0, colon)
     const bracketed = rawHost.startsWith("[") && rawHost.endsWith("]")
     const host = bracketed ? rawHost.slice(1, len(rawHost) - 1) : rawHost
-    if (!_fitsCString(host, ADDRESS_HOST_MAX_BYTES, false) ||
+    if (!_validHost(host) ||
         host.contains("[") || host.contains("]") || (!bracketed && host.contains(":"))) {
         throw AddressError.InvalidHost { host: rawHost }
     }
@@ -2839,6 +3071,7 @@ fn _registerTopicSubscription(pattern: string, capacity: i64) -> Receiver<Array<
         notifications: notifications,
     }
     _topicSubscriptions.push(subscription)
+    _topicSubscriptionCount += 1
     _topicStateLock.store(false)
     return receiver
 }
@@ -2867,6 +3100,10 @@ fn _deliverTopicForRuntime(runtimeToken: i64, topic: string,
         _topicStateLock.store(false)
         return null
     }
+    if (_topicSubscriptionCount == 0) {
+        _topicStateLock.store(false)
+        return _DeliveryStats{ accepted: 0, full: 0, stopped: 0 }
+    }
     for (var i = 0; i < len(_topicSubscriptions); i++) {
         var subscription = _topicSubscriptions[i]
         if (subscription.runtimeToken != runtimeToken) {
@@ -2888,6 +3125,7 @@ fn _deliverTopicForRuntime(runtimeToken: i64, topic: string,
         targets.push(subscription)
     }
     _topicSubscriptions = retained
+    _topicSubscriptionCount = len(retained)
     _topicStateLock.store(false)
     if (_runtimeActiveToken.load() != runtimeToken) { return null }
 
@@ -2928,6 +3166,7 @@ fn _topicListenerCount(token: i64) -> i64 {
         }
     }
     _topicSubscriptions = retained
+    _topicSubscriptionCount = len(retained)
     _topicStateLock.store(false)
     return count
 }
@@ -2962,13 +3201,11 @@ export fn discover() -> bool {
     if (runtimeToken == 0) { return false }
     var source = _sourceStateSnapshot(runtimeToken)
     if (source == null) { return false }
-    var hash = discoveryClusterHash(source!.secret)
     var value: ClusterDiscoveryAnnouncement = ClusterDiscoveryAnnouncement{
         name: source!.selfName,
         port: source!.port,
-        clusterHash: hash,
     }
-    var announcement = encodeDiscoveryAnnouncement(value)
+    var announcement = encodeDiscoveryAnnouncement(source!.secret, value)
     if (announcement == null) { return false }
 
     var token = _discoveryNextToken.fetchAdd(1) + 1
@@ -2995,7 +3232,7 @@ export fn discover() -> bool {
     }
     var wire: Array<u8> = announcement!
     announcement = null
-    go(main) _discoveryLoop(move live, source!.selfName, hash, move wire, runtimeToken, token)
+    go(main) _discoveryLoop(move live, source!.selfName, source!.secret, move wire, runtimeToken, token)
     return true
 }
 
@@ -3116,20 +3353,20 @@ fn _clusterListener(port: i64) -> NetListener? {
 // A node whose name is not a legal node name cannot start. The listener, TLS
 // contexts, transport state and long-lived loops are ordinary Xray values and
 // coroutines. The generation transition is the single-winner admission point.
-export fn start(config: ClusterConfig) -> bool {
-    if (_currentSourceStateSnapshot() != null) { return false }
-    if (!validNodeName(config.name)) { return false }
-    if (config.port < 0 || config.port > 65535) { return false }
+export fn start(config: ClusterConfig) throws(ClusterStartError) {
+    if (_currentSourceStateSnapshot() != null) { throw ClusterStartError.AlreadyStarted }
+    if (!validNodeName(config.name)) { throw ClusterStartError.InvalidName }
+    if (config.port < 0 || config.port > 65535) { throw ClusterStartError.InvalidPort }
     var interval = config.heartbeatIntervalMs ?? HEARTBEAT_INTERVAL_MS
     var timeout = config.heartbeatTimeoutMs ?? HEARTBEAT_TIMEOUT_MS
     var missed = config.maxMissedHeartbeats ?? MAX_MISSED_HEARTBEATS
     // A schedule that cannot detect anything is a configuration mistake, not a
     // tuning choice: a detector needs at least one interval to elapse before it
     // may call a peer late, and at least one missed beat before it kills it.
-    if (interval <= 0 || timeout < interval || missed <= 0) { return false }
+    if (interval <= 0 || timeout < interval || missed <= 0) { throw ClusterStartError.InvalidHeartbeat }
     var tick = heartbeatTickInterval(interval)
     var secret = config.secret ?? ""
-    if (!_fitsCString(secret, SHARED_SECRET_MAX_BYTES, true)) { return false }
+    if (!_validSecret(secret)) { throw ClusterStartError.InvalidSecret }
     var tlsEnabled = false
     var caFile = ""
     var certFile = ""
@@ -3144,14 +3381,14 @@ export fn start(config: ClusterConfig) -> bool {
         insecure = tls.insecure
         if (_containsZeroByte(caFile) || _containsZeroByte(certFile) ||
             _containsZeroByte(keyFile)) {
-            return false
+            throw ClusterStartError.InvalidTlsOptions
         }
-        if ((len(certFile) == 0) != (len(keyFile) == 0)) { return false }
-        if (tlsEnabled && len(certFile) == 0) { return false }
+        if ((len(certFile) == 0) != (len(keyFile) == 0)) { throw ClusterStartError.InvalidTlsOptions }
+        if (tlsEnabled && len(certFile) == 0) { throw ClusterStartError.InvalidTlsOptions }
     }
 
+    const origin = _randomId(ORIGIN_SIZE)!
     var runtimeToken = _runtimeNextToken.fetchAdd(1) + 1
-    if (runtimeToken <= 0) { return false }
     var tlsResources: _ClusterTlsResources? = null
     if (tlsEnabled) {
         try {
@@ -3164,18 +3401,18 @@ export fn start(config: ClusterConfig) -> bool {
                 server: server,
             }
         } catch (e: NetError) {
-            return false
+            throw ClusterStartError.TlsFailed
         }
     }
 
     var pending = _clusterListener(config.port)
-    if (pending == null) { return false }
+    if (pending == null) { throw ClusterStartError.ListenFailed }
     var listener: NetListener = pending!
     pending = null
     var port = net.port(listener)
     if (port <= 0 || port > 65535) {
         net.close(listener)
-        return false
+        throw ClusterStartError.ListenFailed
     }
     var state: _ClusterSourceState = _ClusterSourceState{
         runtimeToken: runtimeToken,
@@ -3186,8 +3423,12 @@ export fn start(config: ClusterConfig) -> bool {
         heartbeatTimeoutMs: timeout,
         maxMissedHeartbeats: missed,
         tlsEnabled: tlsEnabled,
+        origin: origin,
     }
-    return _activateClusterSource(state, tlsResources, tick, move listener)
+    // Another start took the one place in between.
+    if (!_activateClusterSource(state, tlsResources, tick, move listener)) {
+        throw ClusterStartError.AlreadyStarted
+    }
 }
 
 // The address is parsed here and the generic network API receives a host and a
@@ -3206,6 +3447,7 @@ export fn stop() {
     if (retiredToken != 0) { _closeTopicSubscriptions(retiredToken) }
     if (retiredToken != 0) { _clearPhiPeerStates(retiredToken) }
     if (retiredToken != 0) { _stopPeerTransports(retiredToken) }
+    if (retiredToken != 0) { _clearMessageLedger() }
     if (retiredToken != 0) { _clearSourceState(retiredToken) }
 }
 
@@ -3259,14 +3501,21 @@ fn _combinePublicationDelivery(local: ClusterDelivery,
 export fn send(topic: string, envelope: move Buffer,
                hopLimit: i64 = TOPIC_DEFAULT_HOP_LIMIT) -> ClusterDelivery {
     if (!validTopicName(topic)) { return ClusterDelivery.InvalidTopic }
-    if (hopLimit < 0 || hopLimit > TOPIC_MAX_HOP_LIMIT) { return ClusterDelivery.InvalidTopic }
+    if (hopLimit < 0 || hopLimit > TOPIC_MAX_HOP_LIMIT) { return ClusterDelivery.InvalidHopLimit }
     var envelopeBytes = _materializeBuffer(envelope)
     if (len(envelopeBytes) < ENVELOPE_HEADER_SIZE) {
         return ClusterDelivery.InvalidEnvelope
     }
     var runtimeToken = _runtimeActiveToken.load()
-    if (runtimeToken == 0) { return ClusterDelivery.Unavailable }
-    var remoteWire = encodeTransportFrame(hopLimit, topic, envelopeBytes)
+    const source = _sourceStateSnapshot(runtimeToken)
+    if (runtimeToken == 0 || source == null) { return ClusterDelivery.Unavailable }
+    var remoteWire = encodeTransportFrame(ClusterTransportFrame{
+        hopLimit: hopLimit,
+        origin: source!.origin,
+        sequence: _messageNextSequence.fetchAdd(1) + 1,
+        topic: topic,
+        envelope: envelopeBytes,
+    })
     var local = _deliveryFromStats(
         _deliverTopicForRuntime(runtimeToken, topic, envelopeBytes))
     var remote = remoteWire == null ? ClusterDelivery.InvalidEnvelope

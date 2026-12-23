@@ -36,7 +36,7 @@ fn test_cluster_transports_only_opaque_envelopes() {
         secret: null,
         tls: null
     }
-    expect(cluster.start(config))
+    try! cluster.start(config)
 
     var invalid_topic = envelope(1)
     var invalid_topic_delivery = cluster.send("service.*", move invalid_topic)

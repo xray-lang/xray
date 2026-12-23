@@ -8,7 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "scripts"))
-from acceptance_timing import PROGRAMS, matches
+from acceptance_timing import PROGRAMS, VM_SECONDS, matches
 
 
 CALL = "bench/native/coro/call_abi/product_"
@@ -82,6 +82,7 @@ class TimingTests(unittest.TestCase):
                                          CHAIN, SPAWN})
         for path, digest in PROGRAMS.items():
             self.assertEqual(hashlib.sha256((ROOT / path).read_bytes()).hexdigest(), digest, path)
+        self.assertEqual(set(VM_SECONDS), {STORED})
 
     def test_full_results_and_boundaries(self):
         fib = [0, 1]

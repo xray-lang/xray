@@ -28,7 +28,7 @@ fn test_connect() -> bool {
     print("  URL: " + conn.url)
     print("  Open: " + string(conn.isOpen()))
 
-    conn.close()
+    try! conn.close()
     print("  连接已关闭")
     return true
 }
@@ -49,7 +49,7 @@ fn test_send_recv() -> bool {
     var sent = conn.sendText(testMsg)
     if (!sent) {
         print("  发送失败")
-        conn.close()
+        try! conn.close()
         return false
     }
     print("  已发送: " + testMsg)
@@ -58,14 +58,14 @@ fn test_send_recv() -> bool {
     var msg = conn.recvTimeout(5000)
     if (msg == null || msg!.error != null) {
         print("  接收失败")
-        conn.close()
+        try! conn.close()
         return false
     }
 
     var text = msg!.text()
     if (text == null) {
         print("  接收到空消息")
-        conn.close()
+        try! conn.close()
         return false
     }
     print("  已接收: " + text!)
@@ -78,7 +78,7 @@ fn test_send_recv() -> bool {
         print("  回显不匹配")
     }
 
-    conn.close()
+    try! conn.close()
     return ok
 }
 
@@ -109,7 +109,7 @@ fn test_multiple_messages() -> bool {
 
     print("  发送/接收: " + success.toString() + "/" + len(messages).toString())
 
-    conn.close()
+    try! conn.close()
 
     if (success == len(messages)) {
         print("  所有消息验证通过")
@@ -136,7 +136,7 @@ fn test_state() -> bool {
         print("  isOpen() = true (连接已打开)")
     } else {
         print("  isOpen() 应该为 true")
-        conn.close()
+        try! conn.close()
         return false
     }
 
@@ -145,12 +145,12 @@ fn test_state() -> bool {
         print("  error = null (无错误)")
     } else {
         print("  error 应该为 null")
-        conn.close()
+        try! conn.close()
         return false
     }
 
     // 关闭后检查状态
-    conn.close()
+    try! conn.close()
     print("  关闭后 isOpen(): " + string(conn.isOpen()))
 
     return true
@@ -172,11 +172,11 @@ fn test_ping() -> bool {
         print("  Ping 发送成功")
     } else {
         print("  Ping 发送失败")
-        conn.close()
+        try! conn.close()
         return false
     }
 
-    conn.close()
+    try! conn.close()
     return true
 }
 
@@ -193,7 +193,7 @@ fn test_connection_failure() -> bool {
         return true
     } else {
         print("  应该返回错误")
-        conn.close()
+        try! conn.close()
         return false
     }
 }

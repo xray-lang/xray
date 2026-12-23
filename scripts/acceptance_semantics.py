@@ -46,6 +46,11 @@ def reviewed(row: dict) -> bool:
     return True
 
 
+def vm_limit(key: str, seconds: float) -> float:
+    """Four successful runs are required, so a slow machine must be able to finish them."""
+    return max(seconds, timing.VM_SECONDS.get(key, 0))
+
+
 def _command(key, platform, argv, trace):
     if key in host.TRACED and platform == "linux":
         return ["/usr/bin/strace", "-f", "-qq", "-v", "-e", "trace=sysinfo,clock_gettime,getppid",

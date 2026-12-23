@@ -1,6 +1,6 @@
 import net
 import ws
-import { WsConn, WsConnectOptions } from ws
+import { WsConn, WsConnectOptions, WsError } from ws
 
 fn exchange(conn: WsConn) {
     assert(conn.isOpen())
@@ -12,7 +12,7 @@ fn exchange(conn: WsConn) {
     } else {
         print(message.text()!)
     }
-    conn.close()
+    try! conn.close()
 }
 
 fn client() {
@@ -41,7 +41,7 @@ fn coalesced(count: i64) {
             print(message.text()!)
         }
     }
-    conn.close()
+    try! conn.close()
 }
 
 fn bufferedServer() {
@@ -54,7 +54,7 @@ fn bufferedServer() {
     print(conn.recvTimeout(5000)!.text()!)
     print(conn.recvTimeout(5000)!.text()!)
     assert(len(prefix) == 7 && prefix[0] == 0)
-    conn.close()
+    try! conn.close()
 }
 
 fn invalidPrefix(prefix: Array<u8>) {
@@ -66,10 +66,38 @@ fn upgradeLimit() {
     const url = "ws://127.0.0.1:" + peerPort.toString() + "/proof"
     const ok = ws.connect(url, WsConnectOptions(5000, 0, 0, 2))
     assert(ok.isOpen())
-    ok.close()
+    try! ok.close()
     const oversized = ws.connect(url, WsConnectOptions(5000, 0, 0, 2))
     assert(!oversized.isOpen())
     assert(oversized.error == "Handshake failed")
+}
+
+// How the connection ends is reported once and then remembered.
+fn ending(server: bool) {
+    const url = "ws://127.0.0.1:" + peerPort.toString() + "/proof"
+    const conn = server ? WsConn(try! net.dial("127.0.0.1", peerPort), true, "", null, 200)
+                        : ws.connect(url, WsConnectOptions(5000, 0, 0, 200))
+    assert(conn.isOpen() && conn.ping())
+    const last = conn.recvTimeout(5000)!
+    assert(last.data == null && !conn.isOpen())
+    const closed = last.closed!
+    print("${last.error!}: ${closed.code} [${closed.reason}]")
+    const again = conn.recv()!
+    assert(again.error == "closed" && again.closed!.code == closed.code && !conn.sendText("late"))
+}
+
+fn closing() {
+    const url = "ws://127.0.0.1:" + peerPort.toString() + "/proof"
+    const conn = ws.connect(url, WsConnectOptions(5000, 0, 0, 200))
+    var refused = 0
+    for (code in [0, 1004, 1005, 1006, 1015, 2999, 5000]) {
+        try { conn.close(code) } catch (e: WsError) { if (e == WsError.InvalidCloseCode) { refused += 1 } }
+    }
+    try { conn.close(1000, "x".repeat(124)) }
+    catch (e: WsError) { if (e == WsError.ControlFrameTooLarge) { refused += 1 } }
+    assert(refused == 8 && conn.isOpen())
+    try! conn.close(4000, "x".repeat(123))
+    assert(!conn.isOpen() && conn.recv()!.closed!.code == 4000)
 }
 
 upgradeLimit()
@@ -82,3 +110,5 @@ invalidPrefix([129, 131])         // Masked length already exceeds the limit.
 for (i in 0..5) { client() }
 serverFrames()
 serverFrames()
+for (i in 0..endings) { ending(i % 2 == 1) }
+closing()

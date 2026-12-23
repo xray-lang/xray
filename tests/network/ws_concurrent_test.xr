@@ -71,7 +71,7 @@ fn connectionTask(id: i64, ch: Channel<ConnResult>) {
     }
 
     // 关闭连接
-    conn.close()
+    try! conn.close()
 
     ch.send(result)
 }
@@ -103,7 +103,7 @@ fn runSequentialTest() -> i64 {
             }
         }
 
-        conn.close()
+        try! conn.close()
     }
 
     var elapsed = time.now() - startTime
@@ -191,7 +191,7 @@ fn runStressTest() {
     // 关闭所有连接
     var closeStart = time.now()
     for (var i = 0; i < len(connections); i = i + 1) {
-        connections[i].close()
+        try! connections[i].close()
     }
     var closeTime = time.now() - closeStart
     print("  关闭 " + len(connections).toString() + " 个连接耗时: " + closeTime.toString() + "ms")

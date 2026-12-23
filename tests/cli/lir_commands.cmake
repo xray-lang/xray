@@ -271,6 +271,18 @@ add_test(NAME test_lir_cli_compress_readers
 set_tests_properties(test_lir_cli_compress_readers PROPERTIES
     TIMEOUT 120 PROCESSORS 1 LABELS "cli;lir;native;stdlib;regression")
 
+# Protocol rules of the network modules, with expectations taken from their RFCs,
+# and the form of a log record.
+foreach(module cluster http http2 log ws)
+    add_test(NAME test_lir_cli_${module}_protocol
+        COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+            --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+            --fixtures tests/fixtures/lir_cli/${module}_protocol
+            --output ${PROJECT_BINARY_DIR}/lir-cli-${module}-protocol)
+    set_tests_properties(test_lir_cli_${module}_protocol PROPERTIES
+        TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;stdlib;net;regression")
+endforeach()
+
 add_test(NAME test_lir_cli_cluster_registered_tasks
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}

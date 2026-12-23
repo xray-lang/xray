@@ -27,8 +27,14 @@ import time
 
 const COOKIE_MAX_INPUT_LEN = 8192
 const COOKIE_SECONDS_PER_DAY = 86400
+const COOKIE_EARLIEST_EXPIRY: i64 = -9223372036854775807
+const COOKIE_LATEST_EXPIRY: i64 = 9223372036854775807
 const HTTP_DEFAULT_TIMEOUT_MS = 30000
 const HTTP_MAX_RESPONSE_BYTES = 104857600
+const HTTP_CLIENT_READ_CHUNK_BYTES = 8192
+// One chunk-size line with its extensions, or one trailer field.
+const HTTP_MAX_CHUNK_LINE_BYTES = 8192
+const HTTP_MAX_TRAILER_FIELDS = 50
 const HTTP_SERVER_MAX_BODY_BYTES = 1048576
 const HTTP_SERVER_READ_CHUNK_BYTES = 8192
 const HTTP_SERVER_ACCEPT_POLL_MS = 100
@@ -84,17 +90,15 @@ fn _parseIntStrict(s: string, allowSign: bool = true) -> i64? {
 }
 
 fn _splitWs(s: string) -> Array<string> {
+    const bytes = s.bytes()
     var out: Array<string> = []
     var i = 0
-    while (i < len(s)) {
-        while (i < len(s) && (s.runes().nth(i) == ' ' || s.runes().nth(i) == '\t')) {
-            i = i + 1
-        }
-        var start = i
-        while (i < len(s) && s.runes().nth(i) != ' ' && s.runes().nth(i) != '\t') {
-            i = i + 1
-        }
-        if (i > start) { out.push(s.slice(start, i)) }
+    while (i < len(bytes)) {
+        while (i < len(bytes) && (bytes[i] == 32 || bytes[i] == 9)) { i = i + 1 }
+        const start = i
+        while (i < len(bytes) && bytes[i] != 32 && bytes[i] != 9) { i = i + 1 }
+        // Both ends lie next to ASCII, so the range holds whole characters.
+        if (i > start) { out.push(_byteSlice(s, start, i)!) }
     }
     return out
 }
@@ -145,7 +149,8 @@ fn _twoDigitCookieYear(y: i64) -> i64 {
     return y
 }
 
-fn _parseCookieDate(raw: string) -> i64 {
+// Null when the text is not a date, which leaves the attribute without effect.
+fn _parseCookieDate(raw: string) -> i64? {
     var tokens = _splitWs(text.trim(raw))
     if (len(tokens) >= 5 && tokens[0].endsWith(",")) {
         var day = _parseIntStrict(tokens[1])
@@ -153,7 +158,7 @@ fn _parseCookieDate(raw: string) -> i64 {
         var year = _parseIntStrict(tokens[3])
         if (day != null && year != null && month > 0) {
             var ts = _dateTimestamp(year!, month, day!, tokens[4])
-            if (ts != null) { return ts! }
+            if (ts != null) { return ts }
         }
     }
 
@@ -165,7 +170,7 @@ fn _parseCookieDate(raw: string) -> i64 {
             var year2 = _parseIntStrict(dateParts[2])
             if (day2 != null && year2 != null && month2 > 0) {
                 var ts2 = _dateTimestamp(_twoDigitCookieYear(year2!), month2, day2!, tokens[2])
-                if (ts2 != null) { return ts2! }
+                if (ts2 != null) { return ts2 }
             }
         }
     }
@@ -176,15 +181,33 @@ fn _parseCookieDate(raw: string) -> i64 {
         var year3 = _parseIntStrict(tokens[4])
         if (day3 != null && year3 != null && month3 > 0) {
             var ts3 = _dateTimestamp(year3!, month3, day3!, tokens[3])
-            if (ts3 != null) { return ts3! }
+            if (ts3 != null) { return ts3 }
         }
     }
 
-    return 0
+    return null
+}
+
+// The expiry time a Max-Age value sets, or null for one RFC 6265 section 5.2.2
+// ignores: anything but digits after an optional minus sign. Zero and negative
+// ages have already expired, and an age too large to add stays the latest time.
+fn _maxAgeExpiry(raw: string, now: i64) -> i64? {
+    const bytes = raw.bytes()
+    const negative = len(bytes) > 0 && bytes[0] == 45
+    const first = negative ? 1 : 0
+    if (first == len(bytes)) { return null }
+    var age = 0
+    for (var i = first; i < len(bytes); i++) {
+        const digit = (bytes[i] as i64) - 48
+        if (digit < 0 || digit > 9) { return null }
+        age = age > (COOKIE_LATEST_EXPIRY - digit) / 10 ? COOKIE_LATEST_EXPIRY : age * 10 + digit
+    }
+    if (negative || age == 0) { return COOKIE_EARLIEST_EXPIRY }
+    return now > COOKIE_LATEST_EXPIRY - age ? COOKIE_LATEST_EXPIRY : now + age
 }
 
 fn _defaultCookiePath(requestPath: string) -> string {
-    if (len(requestPath) == 0 || requestPath.runes().nth(0) != '/') { return "/" }
+    if (!requestPath.startsWith("/")) { return "/" }
     var last = requestPath.lastIndexOf("/")
     if (last <= 0) { return "/" }
     return requestPath.slice(0, last)
@@ -202,10 +225,8 @@ fn _domainMatches(cookieDomain: string, requestDomain: string) -> bool {
 
 fn _pathMatches(cookiePath: string, requestPath: string) -> bool {
     if (len(cookiePath) == 0 || len(requestPath) == 0) { return true }
-    if (!requestPath.startsWith(cookiePath)) { return false }
-    if (len(requestPath) == len(cookiePath)) { return true }
-    if (cookiePath.endsWith("/")) { return true }
-    return requestPath.runes().nth(len(cookiePath)) == '/'
+    if (requestPath == cookiePath) { return true }
+    return requestPath.startsWith(cookiePath.endsWith("/") ? cookiePath : cookiePath + "/")
 }
 
 fn _sameCookie(a: Cookie, b: Cookie) -> bool {
@@ -224,7 +245,9 @@ export class Cookie {
     value: string
     domain: string
     path: string
-    expires: i64
+    // Unix seconds, or null for a cookie that lasts as long as its jar. Every
+    // integer is a real time: 0 and earlier are dates long past.
+    expires: i64?
     secure: bool
     httpOnly: bool
     sameSite: string
@@ -235,7 +258,7 @@ export class Cookie {
         value: string,
         domain: string,
         path: string,
-        expires: i64 = 0,
+        expires: i64? = null,
         secure: bool = false,
         httpOnly: bool = false,
         sameSite: string = "",
@@ -253,7 +276,7 @@ export class Cookie {
     }
 
     isExpired(nowSeconds: i64 = 0) -> bool {
-        return this.expires > 0 && this.expires <= _cookieNow(nowSeconds)
+        return this.expires != null && this.expires! <= _cookieNow(nowSeconds)
     }
 
     matches(domain: string, path: string, isSecure: bool = false, nowSeconds: i64 = 0) -> bool {
@@ -370,7 +393,8 @@ export fn parseSetCookie(header: string, requestDomain: string = "", requestPath
 
     var domain = requestDomain
     var path = _defaultCookiePath(requestPath)
-    var expires = 0
+    var expiresAt: i64? = null
+    var maxAgeAt: i64? = null
     var secure = false
     var httpOnly = false
     var sameSite = ""
@@ -395,10 +419,9 @@ export fn parseSetCookie(header: string, requestDomain: string = "", requestPath
         } else if (key == "path" && len(attrValue) > 0) {
             path = attrValue
         } else if (key == "expires" && len(attrValue) > 0) {
-            expires = _parseCookieDate(attrValue)
+            expiresAt = _parseCookieDate(attrValue) ?? expiresAt
         } else if (key == "max-age" && len(attrValue) > 0) {
-            var delta = _parseIntStrict(attrValue)
-            if (delta != null) { expires = now + delta! }
+            maxAgeAt = _maxAgeExpiry(attrValue, now) ?? maxAgeAt
         } else if (key == "secure") {
             secure = true
         } else if (key == "httponly") {
@@ -416,7 +439,8 @@ export fn parseSetCookie(header: string, requestDomain: string = "", requestPath
     }
 
     if (sameSite == "None" && !secure) { return null }
-    return Cookie(name, value, domain, path, expires, secure, httpOnly, sameSite, hostOnly)
+    // RFC 6265 section 5.3: Max-Age decides wherever the two attributes stand.
+    return Cookie(name, value, domain, path, maxAgeAt ?? expiresAt, secure, httpOnly, sameSite, hostOnly)
 }
 
 export fn cookieJar(maxCookies: i64 = 300) -> CookieJar {
@@ -426,14 +450,14 @@ export fn cookieJar(maxCookies: i64 = 300) -> CookieJar {
 class _FormField {
     kind: string
     name: string
-    value: string
+    value: Array<u8>
     filename: string
     contentType: string
 
     init(
         kind: string,
         name: string,
-        value: string,
+        value: Array<u8>,
         filename: string,
         contentType: string
     ) {
@@ -517,18 +541,18 @@ fn _routePathOnly(path: string) -> string {
 }
 
 fn _routeValidPath(path: string) -> bool {
-    return len(path) > 0 && path.runes().nth(0) == '/'
+    return path.startsWith("/")
 }
 
 fn _routeSegments(path: string) -> Array<string> {
     var clean = _routePathOnly(path)
     if (clean == "/" || len(clean) == 0) { return [] }
-    if (clean.runes().nth(0) == '/') { clean = clean.slice(1) }
+    if (clean.startsWith("/")) { clean = clean.slice(1) }
     return try! clean.split("/")
 }
 
 fn _routeWildcardName(seg: string) -> string? {
-    if (len(seg) > 1 && seg.runes().nth(0) == '*') { return seg.slice(1) }
+    if (len(seg) > 1 && seg.startsWith("*")) { return seg.slice(1) }
     if (len(seg) > 3 && seg.startsWith("{*") && seg.endsWith("}")) {
         return seg.slice(2, len(seg) - 1)
     }
@@ -536,7 +560,7 @@ fn _routeWildcardName(seg: string) -> string? {
 }
 
 fn _routeParamName(seg: string) -> string? {
-    if (len(seg) > 1 && seg.runes().nth(0) == ':') { return seg.slice(1) }
+    if (len(seg) > 1 && seg.startsWith(":")) { return seg.slice(1) }
     return null
 }
 
@@ -732,10 +756,8 @@ fn _serverRequest(msg: _HttpRequestBytes, params: Map<string, string>) -> HttpRe
     )
 }
 
-fn _serverStatusResponse(status: i64, body: string, keepAlive: bool = false) -> string {
-    var text = responseText(status, body, "text/plain; charset=utf-8", null, keepAlive)
-    if (text != null) { return text! }
-    return "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 21\r\nConnection: close\r\n\r\nInternal Server Error"
+fn _serverStatusResponse(status: i64, body: string) -> _StaticResponse {
+    return _prepareTextResponse(status, body, "text/plain; charset=utf-8", null)!
 }
 
 fn _tryAddHeader(headers: Headers, name: string, value: string) -> bool {
@@ -817,20 +839,30 @@ fn _serverResponseHead(response: HttpResponse, bodyLength: i64, keepAlive: bool)
         if (_headerKeyEquals(name, "Content-Type")) { hasContentType = true }
         _appendHeader(ref out, name, pairs[i][1])
     }
-    if (!hasContentType) { _appendHeader(ref out, "Content-Type", "application/octet-stream") }
-    _appendHeader(ref out, "Content-Length", string(bodyLength))
+    // A status without content has no length to announce and no type either.
+    if (_responseAllowsBody(response.status)) {
+        if (!hasContentType) { _appendHeader(ref out, "Content-Type", "application/octet-stream") }
+        _appendHeader(ref out, "Content-Length", string(bodyLength))
+    }
     _appendHeader(ref out, "Connection", keepAlive ? "keep-alive" : "close")
     out += "\r\n"
     return out
 }
 
-fn _serverWriteHttpResponse(conn: NetConn, response: HttpResponse, keepAlive: bool) -> bool {
+// Whether the response to this request carries its body. The answer to a HEAD
+// request announces the body that a GET would get and leaves it out.
+fn _responseBodySent(status: i64, method: string) -> bool {
+    return method != "HEAD" && _responseAllowsBody(status)
+}
+
+fn _serverWriteHttpResponse(conn: NetConn, response: HttpResponse, method: string, keepAlive: bool) -> bool {
     // The head promises a length, so one body is taken before the first write.
     // The handler may still hold the response and replace the field meanwhile.
     const body = response.body
+    const status = response.status
     var head = _serverResponseHead(response, len(body), keepAlive)
     if (head == null || !_serverWriteAll(conn, head!)) { return false }
-    if (len(body) > 0 && net.writeBytes(conn, body) != len(body)) {
+    if (len(body) > 0 && _responseBodySent(status, method) && net.writeBytes(conn, body) != len(body)) {
         return false
     }
     return keepAlive
@@ -856,25 +888,34 @@ fn _serverGracefulClose(conn: NetConn) {
 fn _serverDispatch(routes: Array<_ServerRouteEntry>, conn: NetConn, msg: _HttpRequestBytes) -> bool {
     var path = _serverTargetPath(msg.head.requestTarget)
     var found = _findServerRoute(routes, msg.head.method, path)
+    const method = msg.head.method
     if (found == null) {
-        return _serverWriteAll(conn, _serverStatusResponse(404, "Not Found", msg.head.keepAlive)) &&
-               msg.head.keepAlive
+        const missing = _serverStatusResponse(404, "Not Found")
+        return _serverWriteAll(conn, missing.text(method, msg.head.keepAlive)) && msg.head.keepAlive
     }
 
     match (found!.action) {
         _ServerRouteAction.Handler { callback } => {
             const req = _serverRequest(msg, found!.params)
             if (req == null) {
-                _serverWriteAll(conn, _serverStatusResponse(400, "Bad Request", false))
+                _serverWriteAll(conn, _serverStatusResponse(400, "Bad Request").text(method, false))
                 return false
             }
-            return _serverWriteHttpResponse(conn, callback(req!), msg.head.keepAlive)
+            return _serverWriteHttpResponse(conn, callback(req!), method, msg.head.keepAlive)
         },
         _ServerRouteAction.Static { response } => {
             const keep = msg.head.keepAlive && !response.close
-            return _serverWriteAll(conn, response.text(keep)) && keep
+            return _serverWriteAll(conn, response.text(method, keep)) && keep
         },
     }
+}
+
+// Answers a request that cannot be served and ends the connection, since where
+// the next request would begin is unknown.
+fn _serverReject(conn: NetConn, status: i64, body: string) -> bool {
+    _serverWriteAll(conn, _serverStatusResponse(status, body).text("GET", false))
+    _serverGracefulClose(conn)
+    return false
 }
 
 fn _serveHttpConnection(
@@ -886,63 +927,79 @@ fn _serveHttpConnection(
     defer {
         net.close(live)
     }
-    // Byte accumulation with a consumed-offset cursor: chunk pushes are
-    // amortized O(1) and pipelined requests advance `start` without copying
-    // the buffer.  The consumed prefix is dropped once per request boundary,
-    // right before blocking for more input.
+    // Byte accumulation with a consumed-offset cursor: appends are amortized
+    // O(1) and pipelined requests advance `start` without copying the buffer.
+    // The consumed prefix is dropped right before blocking for more input. A
+    // request that arrives in pieces keeps its parsed head and body position,
+    // so no byte is parsed twice.
     var raw = Array<u8>()
+    var chunk = Array<u8>(HTTP_SERVER_READ_CHUNK_BYTES)
     var start = 0
+    var scan = 0
+    var head: RequestHead? = null
+    var chunks: _ChunkDecoder? = null
     while (running.load()) {
-        var headEnd = _byteArrayHeadEnd(raw, start)
-        if (headEnd >= 0) {
-            var headText = _byteArrayText(raw, start, headEnd)
-            var head: RequestHead? = null
-            if (headText != null) { head = parseRequestHead(headText!) }
-            if (head == null) {
-                _serverWriteAll(live, _serverStatusResponse(400, "Bad Request", false))
-                _serverGracefulClose(live)
-                return false
+        if (head == null) {
+            const end = _headEnd(raw[:], scan)
+            if (end < 0) {
+                scan = _headSearchResume(len(raw), start)
+            } else {
+                const headText = _byteArrayText(raw, start, end)
+                head = headText == null ? null : parseRequestHead(headText!)
+                if (head == null) { return _serverReject(live, 400, "Bad Request") }
+                if (head!.contentLength > HTTP_SERVER_MAX_BODY_BYTES) {
+                    return _serverReject(live, 413, "Payload Too Large")
+                }
+                chunks = head!.chunked ?
+                    _ChunkDecoder(end, HTTP_SERVER_MAX_BODY_BYTES, HTTP_MAX_TRAILER_FIELDS) : null
+                start = end
             }
-            if (head!.contentLength > HTTP_SERVER_MAX_BODY_BYTES) {
-                _serverWriteAll(live, _serverStatusResponse(413, "Payload Too Large", false))
-                _serverGracefulClose(live)
-                return false
-            }
+        }
 
-            var msg = _parseRequestBytes(raw, start, headEnd, head!, HTTP_SERVER_MAX_BODY_BYTES)
-            if (msg != null) {
-                var keep = _serverDispatch(routes, live, msg!)
+        if (head != null) {
+            var body: Array<u8>? = null
+            if (chunks != null) {
+                const state = chunks!.advance(raw)
+                if (state == _BodyState.Invalid) { return _serverReject(live, 400, "Bad Request") }
+                if (state == _BodyState.TooLarge) { return _serverReject(live, 413, "Payload Too Large") }
+                start = chunks!.pos
+                if (state == _BodyState.Complete) { body = chunks!.body }
+            } else {
+                const length = head!.contentLength < 0 ? 0 : head!.contentLength
+                body = _byteArrayRange(raw, start, start + length)
+                if (body != null) { start = start + length }
+            }
+            if (body != null) {
+                const keep = _serverDispatch(routes, live, _HttpRequestBytes(head!, body!))
                 if (!keep) {
                     _serverGracefulClose(live)
                     return true
                 }
-                start = start + msg!.consumedBytes
-                if (start < len(raw)) { continue }
-                raw = Array<u8>()
-                start = 0
+                head = null
+                chunks = null
+                scan = start
+                continue
             }
         }
         if (len(raw) - start > HTTP_SERVER_MAX_BODY_BYTES + HTTP_SERVER_READ_CHUNK_BYTES) {
-            _serverWriteAll(live, _serverStatusResponse(413, "Payload Too Large", false))
-            _serverGracefulClose(live)
-            return false
+            return _serverReject(live, 413, "Payload Too Large")
         }
 
         if (start > 0) {
-            var rest = _byteArrayRange(raw, start, len(raw))
-            raw = rest ?? Array<u8>()
+            raw = _byteArrayRange(raw, start, len(raw)) ?? Array<u8>()
+            scan = scan > start ? scan - start : 0
+            if (chunks != null) { chunks!.shift(start) }
             start = 0
         }
         net.setReadDeadline(live, time.monotonic() + HTTP_SERVER_ACCEPT_POLL_MS)
-        var chunk = Array<u8>(HTTP_SERVER_READ_CHUNK_BYTES)
-        var read = net.readInto(live, ref chunk, HTTP_SERVER_READ_CHUNK_BYTES)
+        const read = net.readInto(live, ref chunk, HTTP_SERVER_READ_CHUNK_BYTES)
         if (read < 0) {
             var err = net.lastError(live)
             if (running.load() && err == NetError.Timeout) { continue }
             return true
         }
         if (read == 0) { return true }
-        for (var i = 0; i < read; i++) { raw.push(chunk[i]) }
+        raw.appendFrom(chunk[:])
     }
     return true
 }
@@ -1052,11 +1109,12 @@ export class Server {
 }
 
 // MultipartBody - Built multipart/form-data payload and matching Content-Type.
+// The payload is bytes, since an uploaded file need not be text.
 export class MultipartBody {
-    body: string
+    body: Array<u8>
     contentType: string
 
-    init(body: string, contentType: string) {
+    init(body: Array<u8>, contentType: string) {
         this.body = body
         this.contentType = contentType
     }
@@ -1079,19 +1137,20 @@ export class FormData {
     }
 
     append(name: string, value: string) -> bool {
-        var size = len(value.bytes())
+        const content = value.copyBytes()
+        const size = len(content)
         if (_limitExceeded(this.maxTotalSize, this.totalSize, size)) {
             return false
         }
-        this.fields.push(_FormField("text", name, value, "", ""))
+        this.fields.push(_FormField("text", name, content, "", ""))
         this.totalSize = this.totalSize + size
         return true
     }
 
     // False means a size limit; a file that cannot be read throws.
     appendFile(name: string, path: Path) throws(IoError) -> bool {
-        const content = io.readFile(path)
-        const size = len(content.bytes())
+        const content = io.readFileBytes(path)
+        const size = len(content)
         if (_limitExceeded(this.maxFileSize, 0, size)) { return false }
         if (_limitExceeded(this.maxTotalSize, this.totalSize, size)) { return false }
 
@@ -1103,40 +1162,29 @@ export class FormData {
     }
 
     build() -> MultipartBody {
-        var out = ""
+        const lineEnd = "\r\n"
+        var out = Array<u8>()
         for (var i = 0; i < len(this.fields); i++) {
-            var field = this.fields[i]
-            out += "--"
-            out += this.boundary
-            out += "\r\n"
-
-            if (field.kind == "text") {
-                out += "Content-Disposition: form-data; name=\""
-                out += _headerParam(field.name)
-                out += "\"\r\n\r\n"
-                out += field.value
-            } else {
-                out += "Content-Disposition: form-data; name=\""
-                out += _headerParam(field.name)
-                out += "\"; filename=\""
-                out += _headerParam(field.filename)
-                out += "\"\r\n"
-                out += "Content-Type: "
-                out += field.contentType
-                out += "\r\n\r\n"
-                out += field.value
+            const field = this.fields[i]
+            var head = "--" + this.boundary + "\r\n"
+            head += "Content-Disposition: form-data; name=\""
+            head += _headerParam(field.name)
+            head += "\""
+            if (field.kind == "file") {
+                head += "; filename=\""
+                head += _headerParam(field.filename)
+                head += "\"\r\nContent-Type: "
+                head += field.contentType
             }
-            out += "\r\n"
+            head += "\r\n\r\n"
+            const content = field.value
+            out.appendFrom(head.bytes())
+            out.appendFrom(content[:])
+            out.appendFrom(lineEnd.bytes())
         }
-
-        out += "--"
-        out += this.boundary
-        out += "--\r\n"
-
-        return MultipartBody(
-            out,
-            "multipart/form-data; boundary=" + this.boundary
-        )
+        const close = "--" + this.boundary + "--\r\n"
+        out.appendFrom(close.bytes())
+        return MultipartBody(out, "multipart/form-data; boundary=" + this.boundary)
     }
 }
 
@@ -1148,39 +1196,54 @@ export fn formData(
     return FormData(maxTotalSize, maxFileSize)
 }
 
-fn _hasCtlOr(s: string, extra: string) -> bool {
-    for (var i = 0; i < len(s); i++) {
-        var c = s.runes().nth(i)
-        var o = c.toUInt32()
-        if (o < 0x20 || o == 0x7F || extra.indexOf(c.toString()) >= 0) { return true }
+// A request target, a URL and a host hold no blank or control character: any of
+// them would end the element early and let the rest be read as something else.
+fn _visible(s: string) -> bool {
+    const bytes = s.bytes()
+    for (var i = 0; i < len(bytes); i++) {
+        if (bytes[i] <= 0x20 || bytes[i] == 0x7F) { return false }
     }
-    return false
+    return true
 }
 
-fn _isTokenChar(c: rune) -> bool {
-    var o = c.toUInt32()
+// The host[:port] of a Host field or of a URL, without anything that ends or
+// precedes an authority.
+fn _hostValid(host: string) -> bool {
+    if (!_visible(host)) { return false }
+    const bytes = host.bytes()
+    for (var i = 0; i < len(bytes); i++) {
+        const byte = bytes[i]
+        // " # , / ? @ backslash
+        if (byte == 34 || byte == 35 || byte == 44 || byte == 47 || byte == 63 || byte == 64 || byte == 92) {
+            return false
+        }
+    }
+    return true
+}
+
+fn _isTokenByte(o: u8) -> bool {
     return (o >= 65 && o <= 90) ||
            (o >= 97 && o <= 122) ||
            (o >= 48 && o <= 57) ||
-           c == '!' || c == '#' || c == '$' || c == '%' ||
-           c == '&' || c == '\'' || c == '*' || c == '+' ||
-           c == '-' || c == '.' || c == '^' || c == '_' ||
-           c == '`' || c == '|' || c == '~'
+           o == 33 || (o >= 35 && o <= 39) ||       // ! # $ % & '
+           o == 42 || o == 43 || o == 45 || o == 46 ||  // * + - .
+           (o >= 94 && o <= 96) || o == 124 || o == 126 // ^ _ ` | ~
 }
 
 fn _validHttpToken(name: string) -> bool {
-    if (len(name) == 0) { return false }
-    for (var i = 0; i < len(name); i++) {
-        if (!_isTokenChar(name.runes().nth(i))) { return false }
+    const bytes = name.bytes()
+    if (len(bytes) == 0) { return false }
+    for (var i = 0; i < len(bytes); i++) {
+        if (!_isTokenByte(bytes[i])) { return false }
     }
     return true
 }
 
 fn _headerValueValid(value: string) -> bool {
-    for (var i = 0; i < len(value); i++) {
-        var o = value.runes().nth(i).toUInt32()
-        if (o == 9) { continue }
-        if (o < 0x20 || o == 0x7F) { return false }
+    const bytes = value.bytes()
+    for (var i = 0; i < len(bytes); i++) {
+        const byte = bytes[i]
+        if ((byte < 0x20 && byte != 9) || byte == 0x7F) { return false }
     }
     return true
 }
@@ -1324,20 +1387,19 @@ fn _requestMethod(method: string) -> string? {
 fn _requestPath(path: string) -> string? {
     var p = path
     if (len(p) == 0) { p = "/" }
-    if (p.runes().nth(0) != '/' || _hasCtlOr(p, " \r\n")) { return null }
+    if (!p.startsWith("/") || !_visible(p)) { return null }
     return p
 }
 
 fn _requestTarget(raw: string) -> string? {
     var t = text.trim(raw)
-    if (len(t) == 0 || _hasCtlOr(t, " \t\r\n")) { return null }
+    if (len(t) == 0 || !_visible(t)) { return null }
     return t
 }
 
 fn _hostHeaderValue(host: string) -> string? {
     var h = text.trim(host)
-    if (len(h) == 0) { return null }
-    if (_hasCtlOr(h, " /\r\n")) { return null }
+    if (len(h) == 0 || !_hostValid(h)) { return null }
     return h
 }
 
@@ -1345,9 +1407,30 @@ fn _headerKeyEquals(name: string, expectedName: string) -> bool {
     return text.lower(name) == text.lower(expectedName)
 }
 
-fn _sensitiveHeader(name: string) -> bool {
-    var n = text.lower(name)
-    return n == "authorization" || n == "proxy-authorization"
+// Fields the caller meant for one origin. A redirect to another origin must
+// not carry its credentials there, nor name it as the host.
+fn _originBoundHeader(name: string) -> bool {
+    const n = text.lower(name)
+    return n == "authorization" || n == "proxy-authorization" ||
+           n == "cookie" || n == "cookie2" || n == "host"
+}
+
+// Fields that describe the content of a request, which a redirect that turns
+// the request into a GET leaves behind (RFC 9110 section 15.4).
+fn _contentHeader(name: string) -> bool {
+    const n = text.lower(name)
+    return n.startsWith("content-") || n == "digest" || n == "last-modified" ||
+           n == "trailer" || n == "expect"
+}
+
+fn _withoutContentHeaders(headers: Headers) -> Headers {
+    var out = Headers()
+    const pairs = headers.entries()
+    for (var i = 0; i < len(pairs); i++) {
+        // The pairs were validated when the caller added them.
+        if (!_contentHeader(pairs[i][0])) { try! out.add(pairs[i][0], pairs[i][1]) }
+    }
+    return out
 }
 
 fn _reservedResponseHeader(name: string) -> bool {
@@ -1371,21 +1454,14 @@ fn _trimLineEnd(line: string) -> string {
     return line
 }
 
-fn _responseHeadEnd(raw: string) -> i64 {
-    var crlf = raw.indexOf("\r\n\r\n")
-    if (crlf >= 0) { return crlf + 4 }
-    var lf = raw.indexOf("\n\n")
-    if (lf >= 0) { return lf + 2 }
-    return -1
-}
-
 fn _parseStatusCode(raw: string) -> i64 {
-    if (len(raw) != 3) { return -1 }
+    const bytes = raw.bytes()
+    if (len(bytes) != 3) { return -1 }
     var code = 0
-    for (var i = 0; i < len(raw); i++) {
-        var o = raw.runes().nth(i).toUInt32()
-        if (o < 48 || o > 57) { return -1 }
-        code = code * 10 + ((o - 48) as i64)
+    for (var i = 0; i < 3; i++) {
+        const digit = (bytes[i] as i64) - 48
+        if (digit < 0 || digit > 9) { return -1 }
+        code = code * 10 + digit
     }
     return code
 }
@@ -1415,15 +1491,32 @@ fn _parseChunkSize(line: string) -> i64? {
     return size
 }
 
-// A null destination validates a trailer that the byte decoder discards.
-fn _readHeaderLine(line: string, headers: Headers?) -> bool {
-    if (len(line) == 0 || line.runes().nth(0) == ' ' || line.runes().nth(0) == '\t') { return false }
+fn _readHeaderLine(line: string, headers: Headers) -> bool {
     var colon = line.indexOf(":")
     if (colon <= 0) { return false }
     var name = line.slice(0, colon)
     var value = text.trim(line.slice(colon + 1))
-    if (headers == null) { return _validHttpToken(name) && _headerValueValid(value) }
-    return _tryAddHeader(headers!, name, value)
+    // A folded line starts with a blank, which no field name contains.
+    return _tryAddHeader(headers, name, value)
+}
+
+// The fields after the start line of a head, or null when one is malformed.
+fn _readHeaderLines(lines: Array<string>, maxHeaders: i64) -> Headers? {
+    var headers = Headers()
+    for (var i = 1; i < len(lines); i++) {
+        const line = _trimLineEnd(lines[i])
+        if (len(line) == 0) { break }
+        if ((maxHeaders > 0 && i > maxHeaders) || !_readHeaderLine(line, headers)) { return null }
+    }
+    return headers
+}
+
+// RFC 9112 section 3.2: an HTTP/1.1 request names its host exactly once. The
+// name may be empty, for a target without an authority.
+fn _hostFieldsValid(version: string, headers: Headers) -> bool {
+    const hosts = headers.getAll("Host")
+    if (len(hosts) == 0) { return version != "HTTP/1.1" }
+    return len(hosts) == 1 && _hostValid(hosts[0])
 }
 
 fn _hasHeaderToken(value: string, token: string) -> bool {
@@ -1474,29 +1567,19 @@ fn _contentLengthFrom(headers: Headers) -> i64? {
     return length
 }
 
-fn _byteCrlfIndex(raw: string, start: i64) -> i64 {
-    var bytes: Slice<u8> = raw.bytes()
-    var pos = start
-    while (pos + 1 < len(bytes)) {
-        if (bytes[pos] == 13 && bytes[pos + 1] == 10) {
-            return pos
-        }
-        pos = pos + 1
-    }
-    return -1
-}
-
 fn _byteSlice(raw: string, start: i64, end: i64) -> string? {
     const bytes = raw.bytes()
     if (start < 0 || end < start || end > len(bytes)) { return null }
     return try? string.fromUtf8(bytes[start:end])
 }
 
-fn _byteCrlfAt(raw: string, pos: i64) -> bool {
-    var bytes: Slice<u8> = raw.bytes()
-    return pos + 1 < len(bytes) &&
-           bytes[pos] == 13 &&
-           bytes[pos + 1] == 10
+// The head that ends at byte `end` of a message, as text, and the byte count
+// itself. A message is framed in bytes; string indexes count characters.
+fn _headLines(raw: string) -> (Array<string>, i64) {
+    const end = _headEnd(raw.bytes(), 0)
+    const none: Array<string> = []
+    if (end < 0) { return (none, -1) }
+    return (try! _byteSlice(raw, 0, end)!.split("\n"), end)
 }
 
 fn _responseAllowsBody(status: i64) -> bool {
@@ -1666,6 +1749,20 @@ export class HttpResponse {
     }
 }
 
+// The fields of a response under construction. A builder owns its collection
+// and never changes one the caller may reuse for another response.
+fn _responseHeaders(headers: Headers?, contentType: string) -> Headers {
+    var out = Headers()
+    const given = headers ?? Headers()
+    const pairs = given.entries()
+    for (var i = 0; i < len(pairs); i++) {
+        // The pairs were validated when the caller added them.
+        try! out.add(pairs[i][0], pairs[i][1])
+    }
+    if (!out.contains("Content-Type")) { try! out.add("Content-Type", contentType) }
+    return out
+}
+
 export fn textResponse(
     body: string,
     status: i64 = 200,
@@ -1675,7 +1772,7 @@ export fn textResponse(
         HttpVersion.Http1,
         status,
         _statusReason(status),
-        headers ?? Headers(),
+        _responseHeaders(headers, "text/plain; charset=utf-8"),
         body.copyBytes()
     )
 }
@@ -1686,24 +1783,11 @@ export fn jsonResponse<T: JSON.Encodable>(
     headers: Headers? = null
 ) throws(JSON.EncodeError) -> HttpResponse {
     const body = JSON.stringify(value)
-    // A response builder owns its header map. Never mutate a borrowed map the
-    // caller may reuse for another response.
-    var responseHeaders = Headers()
-    if (headers != null) {
-        var pairs = headers!.entries()
-        for (var i = 0; i < len(pairs); i++) {
-            // Both private arrays contain only previously validated fields.
-            try! responseHeaders.add(pairs[i][0], pairs[i][1])
-        }
-    }
-    if (!responseHeaders.contains("Content-Type")) {
-        try! responseHeaders.add("Content-Type", "application/json; charset=utf-8")
-    }
     return HttpResponse(
         HttpVersion.Http1,
         status,
         _statusReason(status),
-        responseHeaders,
+        _responseHeaders(headers, "application/json; charset=utf-8"),
         body.copyBytes()
     )
 }
@@ -1712,104 +1796,37 @@ export fn json<T: JSON.Encodable>(value: T, status: i64 = 200) throws(JSON.Encod
     return jsonResponse(value, status, null)
 }
 
-fn _firstAuthorityEnd(raw: string, start: i64) -> i64 {
-    var i = start
-    while (i < len(raw)) {
-        var ch = raw.runes().nth(i)
-        if (ch == '/' || ch == '?' || ch == '#') { return i }
-        i = i + 1
-    }
-    return len(raw)
-}
-
-fn _findCharBefore(raw: string, needle: rune, start: i64, end: i64) -> i64 {
-    var i = start
-    while (i < end) {
-        if (raw.runes().nth(i) == needle) { return i }
-        i = i + 1
-    }
-    return -1
-}
-
-fn _parsePortStrict(raw: string) -> i64? {
-    if (len(raw) == 0 || len(raw) > 5) { return null }
-    var port = 0
-    for (var i = 0; i < len(raw); i++) {
-        var c = raw.runes().nth(i).toUInt32()
-        if (c < 48 || c > 57) { return null }
-        port = port * 10 + ((c - 48) as i64)
-    }
-    if (port <= 0 || port > 65535) { return null }
-    return port
-}
-
-fn _httpPathFrom(raw: string, pos: i64) -> string {
-    var path = "/"
-    if (pos < len(raw)) {
-        path = raw.slice(pos)
-        var hash = path.indexOf("#")
-        if (hash >= 0) { path = path.slice(0, hash) }
-        if (len(path) == 0) {
-            path = "/"
-        } else if (path.runes().nth(0) == '?') {
-            path = "/" + path
-        }
-    }
-    return path
-}
-
+// The parts of an http or https URL a request needs; a URL without a scheme is
+// http. Userinfo is refused rather than dropped.
 fn _parseHttpRequestUrl(rawUrl: string) -> _HttpRequestUrl? {
     var raw = text.trim(rawUrl)
-    if (len(raw) == 0) { return null }
+    if (!_visible(raw)) { return null }
+    const schemeEnd = raw.indexOf("://")
+    const pathStart = raw.indexOf("/")
+    if (schemeEnd < 0 || pathStart < schemeEnd) { raw = "http://" + raw }
+    const parsed = try? parseUrl(raw)
+    if (parsed == null) { return null }
+    const parts = parsed!
 
-    var scheme = "http"
-    var isHttps = false
-    var port = 80
-    var pos = 0
-    var schemeEnd = raw.indexOf("://")
-    if (schemeEnd >= 0) {
-        scheme = text.lower(raw.slice(0, schemeEnd))
-        if (scheme != "http" && scheme != "https") { return null }
-        isHttps = scheme == "https"
-        port = isHttps ? 443 : 80
-        pos = schemeEnd + 3
+    const protocol = text.lower(parts.protocol)
+    const isHttps = protocol == "https:"
+    if (!isHttps && protocol != "http:") { return null }
+    if (parts.origin != parts.protocol + "//" + parts.host || raw.indexOf("@") == raw.indexOf("//") + 2 ||
+        len(parts.username) > 0 || len(parts.password) > 0) {
+        return null
     }
 
-    var authorityEnd = _firstAuthorityEnd(raw, pos)
-    if (_findCharBefore(raw, '@', pos, authorityEnd) >= 0) { return null }
+    var host = parts.hostname
+    const literal = host.startsWith("[")
+    if (literal) { host = host.slice(1, len(host) - 1) }
+    if (len(host) == 0 || !_hostValid(host) || (!literal && host.indexOf(":") >= 0)) { return null }
 
-    var host = ""
-    var rawPort = ""
-    if (pos < authorityEnd && raw.runes().nth(pos) == '[') {
-        var close = _findCharBefore(raw, ']', pos + 1, authorityEnd)
-        if (close < 0) { return null }
-        host = raw.slice(pos + 1, close)
-        pos = close + 1
-        if (pos < authorityEnd) {
-            if (raw.runes().nth(pos) != ':') { return null }
-            rawPort = raw.slice(pos + 1, authorityEnd)
-        }
-    } else {
-        var colon = _findCharBefore(raw, ':', pos, authorityEnd)
-        if (colon >= 0) {
-            host = raw.slice(pos, colon)
-            rawPort = raw.slice(colon + 1, authorityEnd)
-        } else {
-            host = raw.slice(pos, authorityEnd)
-        }
-        if (host.indexOf(":") >= 0) { return null }
+    var port = isHttps ? 443 : 80
+    if (len(parts.port) > 0) {
+        port = _parseIntStrict(parts.port, false) ?? 0
+        if (port <= 0) { return null }
     }
-
-    if (len(host) == 0) { return null }
-    if (_hasCtlOr(host, " /\r\n")) { return null }
-
-    if (len(rawPort) > 0) {
-        var parsedPort = _parsePortStrict(rawPort)
-        if (parsedPort == null) { return null }
-        port = parsedPort!
-    }
-
-    return _HttpRequestUrl(scheme, host, port, _httpPathFrom(raw, authorityEnd), isHttps)
+    return _HttpRequestUrl(isHttps ? "https" : "http", host, port, parts.pathname + parts.search, isHttps)
 }
 
 fn _httpRequestHostHeader(url: _HttpRequestUrl) -> string {
@@ -1826,17 +1843,28 @@ fn _httpRequestUrlText(url: _HttpRequestUrl) -> string {
     return url.scheme + "://" + _httpRequestHostHeader(url) + url.path
 }
 
-fn _requestWireHeaders(headers: Headers, stripSensitive: bool = false) throws(HttpError) -> Headers {
+// The fields one request puts on the wire. The client alone frames the message:
+// a length is announced for content, and for a method that anticipates content
+// even when there is none (RFC 9110 section 8.6).
+fn _requestWireHeaders(method: string, headers: Headers, bodyLength: i64,
+                       stripSensitive: bool) throws(HttpError) -> Headers {
     var out = Headers()
     var pairs = headers.entries()
     for (var i = 0; i < len(pairs); i++) {
-        if (stripSensitive && _sensitiveHeader(pairs[i][0])) { continue }
-        out.add(pairs[i][0], pairs[i][1])
+        const name = pairs[i][0]
+        if (stripSensitive && _originBoundHeader(name)) { continue }
+        if (_headerKeyEquals(name, "Content-Length")) { continue }
+        if (_headerKeyEquals(name, "Transfer-Encoding")) {
+            throw HttpError.ProtocolError { reason: "the client frames the request body itself" }
+        }
+        out.add(name, pairs[i][1])
     }
     if (!out.contains("Accept-Encoding")) { out.add("Accept-Encoding", "identity") }
+    if (bodyLength > 0 || method == "POST" || method == "PUT" || method == "PATCH") {
+        out.add("Content-Length", string(bodyLength))
+    }
     return out
 }
-
 
 fn _headersLocation(headers: Headers) -> string? {
     return headers.get("Location")
@@ -1873,7 +1901,9 @@ fn _byteArrayCrlfIndex(raw: Array<u8>, start: i64) -> i64 {
     return -1
 }
 
-fn _byteArrayHeadEnd(raw: Array<u8>, start: i64 = 0) -> i64 {
+// One past the empty line that ends a message head, or -1. The search may
+// resume at any position from which the empty line has not been seen.
+fn _headEnd(raw: Slice<u8>, start: i64) -> i64 {
     var pos = start
     while (pos + 1 < len(raw)) {
         if (pos + 3 < len(raw) && raw[pos] == 13 && raw[pos + 1] == 10 &&
@@ -1886,140 +1916,190 @@ fn _byteArrayHeadEnd(raw: Array<u8>, start: i64 = 0) -> i64 {
     return -1
 }
 
-// _ChunkedBytes - Decoded chunked payload plus the offset one past its
-// terminating trailer block inside the scanned buffer.
-class _ChunkedBytes {
+// Where a search that found no empty line may resume: the last three bytes can
+// still begin one.
+fn _headSearchResume(length: i64, start: i64) -> i64 {
+    return length - 3 > start ? length - 3 : start
+}
+
+enum _ChunkPhase { Size, Data, DataEnd, Trailer }
+
+enum _BodyState {
+    Incomplete,
+    Complete,
+    Invalid,
+    TooLarge
+}
+
+// _ChunkDecoder reads Transfer-Encoding: chunked (RFC 9112 section 7.1) out of
+// a buffer that grows between calls. It keeps its place, so no byte is decoded
+// twice, and it tells a malformed body from one that has not all arrived.
+final class _ChunkDecoder {
     body: Array<u8>
-    endOffset: i64
+    trailers: Headers
+    // The first byte not consumed; one past the body once it is complete.
+    pos: i64
+    private scan: i64
+    private phase: _ChunkPhase
+    private remaining: i64
+    private trailerCount: i64
+    private const maxBodyBytes: i64
+    private const maxTrailers: i64
 
-    init(body: Array<u8>, endOffset: i64) {
-        this.body = body
-        this.endOffset = endOffset
+    init(start: i64, maxBodyBytes: i64, maxTrailers: i64) {
+        this.body = Array<u8>()
+        this.trailers = Headers()
+        this.pos = start
+        this.scan = start
+        this.phase = _ChunkPhase.Size
+        this.remaining = 0
+        this.trailerCount = 0
+        this.maxBodyBytes = maxBodyBytes
+        this.maxTrailers = maxTrailers
     }
-}
 
-fn _parseChunkedBytes(raw: Array<u8>, start: i64, maxBodyBytes: i64) -> _ChunkedBytes? {
-    var pos = start
-    var out = Array<u8>()
+    // The caller dropped `count` consumed bytes from the front of its buffer.
+    shift(count: i64) {
+        this.pos = this.pos - count
+        this.scan = this.scan - count
+    }
 
-    while (true) {
-        var lineEnd = _byteArrayCrlfIndex(raw, pos)
-        if (lineEnd < 0) { return null }
-        var line = _byteArrayText(raw, pos, lineEnd)
-        if (line == null) { return null }
-        var size = _parseChunkSize(line!)
-        if (size == null) { return null }
-        pos = lineEnd + 2
-
-        if (size! == 0) {
-            while (true) {
-                var trailerEnd = _byteArrayCrlfIndex(raw, pos)
-                if (trailerEnd < 0) { return null }
-                var trailer = _byteArrayText(raw, pos, trailerEnd)
-                if (trailer == null) { return null }
-                pos = trailerEnd + 2
-                if (len(trailer!) == 0) { return _ChunkedBytes(out, pos) }
-                if (!_readHeaderLine(trailer!, null)) { return null }
+    advance(raw: Array<u8>) -> _BodyState {
+        while (true) {
+            if (this.phase == _ChunkPhase.Data) {
+                const available = len(raw) - this.pos
+                const take = available < this.remaining ? available : this.remaining
+                this.body.appendFrom(raw[this.pos:this.pos + take])
+                this.pos = this.pos + take
+                this.remaining = this.remaining - take
+                if (this.remaining > 0) { return _BodyState.Incomplete }
+                this.phase = _ChunkPhase.DataEnd
             }
-        }
+            if (this.phase == _ChunkPhase.DataEnd) {
+                if (this.pos < len(raw) && raw[this.pos] != 13) { return _BodyState.Invalid }
+                if (this.pos + 1 >= len(raw)) { return _BodyState.Incomplete }
+                if (raw[this.pos + 1] != 10) { return _BodyState.Invalid }
+                this.pos = this.pos + 2
+                this.scan = this.pos
+                this.phase = _ChunkPhase.Size
+            }
 
-        if (maxBodyBytes > 0 && size! > maxBodyBytes - len(out)) { return null }
-        if (size! > len(raw) - pos - 2) { return null }
-        out.appendFrom(raw[pos:pos + size!])
-        pos = pos + size!
-        if (pos + 1 >= len(raw) || raw[pos] != 13 || raw[pos + 1] != 10) {
-            return null
+            const lineEnd = _byteArrayCrlfIndex(raw, this.scan)
+            if ((lineEnd < 0 ? len(raw) : lineEnd) - this.pos > HTTP_MAX_CHUNK_LINE_BYTES) {
+                return _BodyState.Invalid
+            }
+            if (lineEnd < 0) {
+                this.scan = len(raw) > this.pos ? len(raw) - 1 : this.pos
+                return _BodyState.Incomplete
+            }
+            const line = _byteArrayText(raw, this.pos, lineEnd)
+            if (line == null) { return _BodyState.Invalid }
+            this.pos = lineEnd + 2
+            this.scan = this.pos
+
+            if (this.phase == _ChunkPhase.Trailer) {
+                if (len(line!) == 0) { return _BodyState.Complete }
+                this.trailerCount = this.trailerCount + 1
+                if (this.maxTrailers > 0 && this.trailerCount > this.maxTrailers) { return _BodyState.Invalid }
+                if (!_readHeaderLine(line!, this.trailers)) { return _BodyState.Invalid }
+                continue
+            }
+            const size = _parseChunkSize(line!)
+            if (size == null) { return _BodyState.Invalid }
+            if (size! == 0) {
+                this.phase = _ChunkPhase.Trailer
+                continue
+            }
+            if (this.maxBodyBytes > 0 && size! > this.maxBodyBytes - len(this.body)) { return _BodyState.TooLarge }
+            this.remaining = size!
+            this.phase = _ChunkPhase.Data
         }
-        pos = pos + 2
+        return _BodyState.Invalid
     }
-    return null
 }
 
-// _HttpRequestBytes - Parsed request head plus raw body bytes and the count
-// of buffered bytes the request consumed.  The server loop keeps bodies
-// byte-exact instead of routing them through UTF-8 request text.
+// _HttpRequestBytes - Parsed request head plus the exact body bytes. The server
+// loop never routes a body through text.
 class _HttpRequestBytes {
     head: RequestHead
     body: Array<u8>
-    consumedBytes: i64
 
-    init(head: RequestHead, body: Array<u8>, consumedBytes: i64) {
+    init(head: RequestHead, body: Array<u8>) {
         this.head = head
         this.body = body
-        this.consumedBytes = consumedBytes
     }
 }
 
-// Assemble one request from raw[start:] once its head has been parsed.
-// headEnd is the absolute offset one past the head terminator.  Null means
-// the buffered bytes do not yet hold the complete body (or its chunked
-// framing is invalid), so the caller keeps reading.  Chunked trailers are
-// validated and discarded because HttpRequest does not expose them.
-fn _parseRequestBytes(raw: Array<u8>, start: i64, headEnd: i64, head: RequestHead,
-                      maxBodyBytes: i64) -> _HttpRequestBytes? {
-    if (head.chunked) {
-        var chunked = _parseChunkedBytes(raw, headEnd, maxBodyBytes)
-        if (chunked == null) { return null }
-        return _HttpRequestBytes(head, chunked!.body, chunked!.endOffset - start)
-    }
-    if (head.contentLength >= 0) {
-        if (maxBodyBytes > 0 && head.contentLength > maxBodyBytes) { return null }
-        if (head.contentLength > len(raw) - headEnd) { return null }
-        var bodyEnd = headEnd + head.contentLength
-        var body = _byteArrayRange(raw, headEnd, bodyEnd)
-        if (body == null) { return null }
-        return _HttpRequestBytes(head, body!, bodyEnd - start)
-    }
-    return _HttpRequestBytes(head, Array<u8>(0), headEnd - start)
+fn _isInterimStatus(status: i64) -> bool {
+    // 101 ends the exchange: the connection stops speaking HTTP after it.
+    return status >= 100 && status < 200 && status != 101
 }
 
-fn _readHttpResponse(conn: NetConn, method: string) -> _HttpResponseBytes? {
+// Read the final response of one request. Interim responses before it carry no
+// answer to the request and are passed over (RFC 9110 section 15.2).
+fn _readHttpResponse(conn: NetConn, method: string) throws(HttpError) -> _HttpResponseBytes {
     var raw = Array<u8>()
-    const readSize = 8192
-    var chunk = Array<u8>(readSize)
+    var chunk = Array<u8>(HTTP_CLIENT_READ_CHUNK_BYTES)
+    var headStart = 0
+    var scan = 0
+    var bodyStart = 0
     var head: ResponseHead? = null
-    var scanFrom = 0
-    var headEnd = 0
-    var closeDelimited = false
+    var chunks: _ChunkDecoder? = null
     while (true) {
-        const count = net.readInto(conn, ref chunk, readSize)
-        if (count < 0) { return null }
+        const count = net.readInto(conn, ref chunk, HTTP_CLIENT_READ_CHUNK_BYTES)
+        if (count < 0) { throw HttpError.ProtocolError { reason: "reading the response failed" } }
         if (count == 0) { break }
-        if (count > HTTP_MAX_RESPONSE_BYTES - len(raw)) { return null }
+        if (count > HTTP_MAX_RESPONSE_BYTES - len(raw)) {
+            throw HttpError.ProtocolError { reason: "response exceeds the size limit" }
+        }
         raw.appendFrom(chunk[:])
 
-        if (head == null) {
-            headEnd = _byteArrayHeadEnd(raw, scanFrom)
-            if (headEnd < 0) {
-                // A four-byte delimiter can straddle two reads.
-                scanFrom = len(raw) > 3 ? len(raw) - 3 : 0
-                continue
+        while (head == null) {
+            const end = _headEnd(raw[:], scan)
+            if (end < 0) {
+                scan = _headSearchResume(len(raw), headStart)
+                break
             }
-            const headText = _byteArrayText(raw, 0, headEnd)
-            if (headText == null) { return null }
-            head = parseResponseHead(headText!)
-            if (head == null) { return null }
-            head!.headerBytes = headEnd
+            const headText = _byteArrayText(raw, headStart, end)
+            const parsed = headText == null ? null : parseResponseHead(headText!)
+            if (parsed == null) { throw HttpError.ProtocolError { reason: "invalid response head" } }
+            headStart = end
+            scan = end
+            if (_isInterimStatus(parsed!.status)) { continue }
+            head = parsed
+            bodyStart = end
             // Successful CONNECT switches protocols at the end of its header section.
-            if (!_responseAllowsBody(head!.status) || method == "HEAD" ||
-                (method == "CONNECT" && head!.status >= 200 && head!.status < 300)) {
-                return _HttpResponseBytes(head!, Array<u8>())
+            if (!_responseAllowsBody(parsed!.status) || method == "HEAD" ||
+                (method == "CONNECT" && parsed!.status >= 200 && parsed!.status < 300)) {
+                return _HttpResponseBytes(parsed!, Array<u8>())
             }
-            if (head!.contentLength > HTTP_MAX_RESPONSE_BYTES) { return null }
-            closeDelimited = !head!.chunked && head!.contentLength < 0
+            if (parsed!.contentLength > HTTP_MAX_RESPONSE_BYTES) {
+                throw HttpError.ProtocolError { reason: "response exceeds the size limit" }
+            }
+            if (parsed!.chunked) {
+                chunks = _ChunkDecoder(end, HTTP_MAX_RESPONSE_BYTES, HTTP_MAX_TRAILER_FIELDS)
+            }
         }
+        if (head == null) { continue }
 
-        if (head!.chunked) {
-            const message = _parseChunkedBytes(raw, headEnd, HTTP_MAX_RESPONSE_BYTES)
-            if (message != null) { return _HttpResponseBytes(head!, message!.body) }
-        } else if (head!.contentLength >= 0 && head!.contentLength <= len(raw) - headEnd) {
-            return _HttpResponseBytes(head!, _byteArrayRange(raw, headEnd, headEnd + head!.contentLength)!)
+        if (chunks != null) {
+            match (chunks!.advance(raw)) {
+                _BodyState.Complete => { return _HttpResponseBytes(head!, chunks!.body) },
+                _BodyState.Incomplete => {},
+                _BodyState.Invalid => { throw HttpError.ProtocolError { reason: "invalid chunked body" } },
+                _BodyState.TooLarge => {
+                    throw HttpError.ProtocolError { reason: "response exceeds the size limit" }
+                },
+            }
+        } else if (head!.contentLength >= 0 && head!.contentLength <= len(raw) - bodyStart) {
+            return _HttpResponseBytes(head!, _byteArrayRange(raw, bodyStart, bodyStart + head!.contentLength)!)
         }
     }
-    if (closeDelimited) {
-        return _HttpResponseBytes(head!, _byteArrayRange(raw, headEnd, len(raw))!)
+    // Only a body with neither a length nor chunks ends where the stream does.
+    if (head == null || chunks != null || head!.contentLength >= 0) {
+        throw HttpError.ProtocolError { reason: "connection closed before the response ended" }
     }
-    return null
+    return _HttpResponseBytes(head!, _byteArrayRange(raw, bodyStart, len(raw))!)
 }
 
 // dial throws NetError; the HTTP client folds every setup failure back into
@@ -2038,11 +2118,12 @@ fn _singleRequest(url: _HttpRequestUrl, method: HttpMethod, headers: Headers, bo
     if (opened == null) { throw HttpError.ConnectionFailed { target: _httpRequestUrlText(url) } }
     const conn = opened!
 
-    var deadline = time.monotonic() + timeoutMs
-    net.setDeadline(conn, deadline)
+    defer { net.close(conn) }
+    net.setDeadline(conn, time.monotonic() + timeoutMs)
 
-    var wireHeaders = _requestWireHeaders(headers, stripSensitive)
-    wireHeaders.set("Content-Length", string(len(body)))
+    var wireHeaders = _requestWireHeaders(method.token, headers, len(body), stripSensitive)
+    // This connection carries one request, and the server has to know that.
+    wireHeaders.set("Connection", "close")
     var requestHead = requestText(
         method.token,
         url.path,
@@ -2051,30 +2132,19 @@ fn _singleRequest(url: _HttpRequestUrl, method: HttpMethod, headers: Headers, bo
         _httpRequestHostHeader(url),
         stripSensitive
     )
-    if (requestHead == null) {
-        net.close(conn)
-        throw HttpError.ProtocolError { reason: "invalid request head" }
-    }
+    if (requestHead == null) { throw HttpError.ProtocolError { reason: "invalid request head" } }
 
     var headBytes = requestHead!.copyBytes()
-    if (net.writeBytes(conn, headBytes) != len(headBytes)) {
-        net.close(conn)
-        throw HttpError.WriteFailed
-    }
-    if (len(body) > 0 && net.writeBytes(conn, body) != len(body)) {
-        net.close(conn)
-        throw HttpError.WriteFailed
-    }
+    if (net.writeBytes(conn, headBytes) != len(headBytes)) { throw HttpError.WriteFailed }
+    if (len(body) > 0 && net.writeBytes(conn, body) != len(body)) { throw HttpError.WriteFailed }
 
-    var msg = _readHttpResponse(conn, method.token)
-    net.close(conn)
-    if (msg == null) { throw HttpError.ProtocolError { reason: "invalid response" } }
+    const answer = _readHttpResponse(conn, method.token)
     return HttpResponse(
         HttpVersion.Http1,
-        msg!.head.status,
-        msg!.head.reason,
-        msg!.head.headers,
-        msg!.body
+        answer.head.status,
+        answer.head.reason,
+        answer.head.headers,
+        answer.body
     )
 }
 
@@ -2086,8 +2156,7 @@ fn _singleHttp2Request(url: _HttpRequestUrl, method: HttpMethod, headers: Header
         throw HttpError.ProtocolError { reason: "HTTP/2 requires HTTPS" }
     }
 
-    var wireHeaders = _requestWireHeaders(headers, stripSensitive)
-    wireHeaders.set("Content-Length", string(len(body)))
+    var wireHeaders = _requestWireHeaders(method.token, headers, len(body), stripSensitive)
 
     // The HTTP/2 admission rules -- the header ceiling, the forbidden
     // connection-specific names, the `te: trailers` exception, the method
@@ -2179,7 +2248,10 @@ export fn request(
         current = nextUrl
         currentMethod = HttpMethod(next!.method)
         stripSensitive = next!.stripSensitiveHeaders
-        if (next!.dropBody) { currentBody = Array<u8>(0) }
+        if (next!.dropBody) {
+            currentBody = Array<u8>(0)
+            requestHeaders = _withoutContentHeaders(requestHeaders)
+        }
         redirects = redirects + 1
     }
     throw HttpError.InvalidUrl { url: url }
@@ -2396,49 +2468,12 @@ export fn parseChunkedBody(
     maxBodyBytes: i64 = 67108864,
     maxTrailerHeaders: i64 = 50
 ) -> ChunkedBody? {
-    var pos = 0
-    var total = 0
-    var body = ""
-
-    while (true) {
-        var lineEnd = _byteCrlfIndex(raw, pos)
-        if (lineEnd < 0) { return null }
-        var line = _byteSlice(raw, pos, lineEnd)
-        if (line == null) { return null }
-        var size = _parseChunkSize(line!)
-        if (size == null) { return null }
-        pos = lineEnd + 2
-
-        if (size! == 0) {
-            var trailers = Headers()
-            while (true) {
-                var trailerEnd = _byteCrlfIndex(raw, pos)
-                if (trailerEnd < 0) { return null }
-                var line = _byteSlice(raw, pos, trailerEnd)
-                if (line == null) { return null }
-                pos = trailerEnd + 2
-                if (len(line!) == 0) {
-                    return ChunkedBody(body, trailers, pos)
-                }
-
-                if (!_readHeaderLine(line!, trailers)) { return null }
-                if (maxTrailerHeaders > 0 && len(trailers.entries()) > maxTrailerHeaders) {
-                    return null
-                }
-            }
-        }
-
-        if (maxBodyBytes > 0 && size! > maxBodyBytes - total) { return null }
-        if (size! > len(raw.bytes()) - pos - 2) { return null }
-        var chunk = _byteSlice(raw, pos, pos + size!)
-        if (chunk == null) { return null }
-        body += chunk!
-        pos = pos + size!
-        if (!_byteCrlfAt(raw, pos)) { return null }
-        pos = pos + 2
-        total = total + size!
-    }
-    return null
+    var decoder = _ChunkDecoder(0, maxBodyBytes, maxTrailerHeaders)
+    if (decoder.advance(raw.copyBytes()) != _BodyState.Complete) { return null }
+    const content = decoder.body
+    const body = try? string.fromUtf8(content[:])
+    if (body == null) { return null }
+    return ChunkedBody(body!, decoder.trailers, decoder.pos)
 }
 
 // decodeChunkedBody - Decode a chunked body and discard trailers.
@@ -2450,9 +2485,7 @@ export fn decodeChunkedBody(raw: string, maxBodyBytes: i64 = 67108864) -> string
 
 // parseRequestHead - Parse an HTTP/1.x request head without reading sockets.
 export fn parseRequestHead(raw: string, maxHeaders: i64 = 100) -> RequestHead? {
-    var end = _responseHeadEnd(raw)
-    if (end < 0) { return null }
-    var lines = try! raw.slice(0, end).split("\n")
+    const (lines, end) = _headLines(raw)
     if (len(lines) == 0) { return null }
 
     var requestLine = _trimLineEnd(lines[0])
@@ -2468,27 +2501,23 @@ export fn parseRequestHead(raw: string, maxHeaders: i64 = 100) -> RequestHead? {
     if (method == null || requestTarget == null) { return null }
     if (version != "HTTP/1.0" && version != "HTTP/1.1") { return null }
 
-    var headers = Headers()
-    for (var i = 1; i < len(lines); i++) {
-        var line = _trimLineEnd(lines[i])
-        if (len(line) == 0) { break }
-        if (!_readHeaderLine(line, headers)) { return null }
-        if (maxHeaders > 0 && len(headers.entries()) > maxHeaders) { return null }
-    }
+    const headers = _readHeaderLines(lines, maxHeaders)
+    if (headers == null) { return null }
 
-    var contentLength = _contentLengthFrom(headers)
+    var contentLength = _contentLengthFrom(headers!)
     if (contentLength == null) { return null }
-    var chunked = _chunkedFramingFrom(headers)
+    var chunked = _chunkedFramingFrom(headers!)
     if (chunked == null || (chunked! && contentLength! >= 0)) { return null }
+    if (!_hostFieldsValid(version, headers!)) { return null }
     return RequestHead(
         method!,
         requestTarget!,
         version,
-        headers,
+        headers!,
         end,
         contentLength!,
         chunked!,
-        _keepAlive(version, headers)
+        _keepAlive(version, headers!)
     )
 }
 
@@ -2587,9 +2616,7 @@ export fn parseResponseText(
 
 // parseResponseHead - Parse an HTTP/1.x response head without reading sockets.
 export fn parseResponseHead(raw: string, maxHeaders: i64 = 100) -> ResponseHead? {
-    var end = _responseHeadEnd(raw)
-    if (end < 0) { return null }
-    var lines = try! raw.slice(0, end).split("\n")
+    const (lines, end) = _headLines(raw)
     if (len(lines) == 0) { return null }
 
     var statusLine = _trimLineEnd(lines[0])
@@ -2609,27 +2636,22 @@ export fn parseResponseHead(raw: string, maxHeaders: i64 = 100) -> ResponseHead?
     var status = _parseStatusCode(statusRaw)
     if (status < 100 || status > 999) { return null }
 
-    var headers = Headers()
-    for (var i = 1; i < len(lines); i++) {
-        var line = _trimLineEnd(lines[i])
-        if (len(line) == 0) { break }
-        if (!_readHeaderLine(line, headers)) { return null }
-        if (maxHeaders > 0 && len(headers.entries()) > maxHeaders) { return null }
-    }
+    const headers = _readHeaderLines(lines, maxHeaders)
+    if (headers == null) { return null }
 
-    var contentLength = _contentLengthFrom(headers)
+    var contentLength = _contentLengthFrom(headers!)
     if (contentLength == null) { return null }
-    var chunked = _chunkedFramingFrom(headers)
+    var chunked = _chunkedFramingFrom(headers!)
     if (chunked == null || (chunked! && contentLength! >= 0)) { return null }
     return ResponseHead(
         version,
         status,
         reason,
-        headers,
+        headers!,
         end,
         contentLength!,
         chunked!,
-        _keepAlive(version, headers)
+        _keepAlive(version, headers!)
     )
 }
 
@@ -2663,11 +2685,11 @@ export fn redirectDecision(
 
     var nextMethod = _requestMethod(method)
     if (nextMethod == null) { return null }
-    var dropBody = false
-    if (status == 303 && nextMethod! != "HEAD") {
-        nextMethod = "GET"
-        dropBody = true
-    }
+    // A 303 names a page to fetch. After 301 and 302 a POST also becomes a GET,
+    // which RFC 9110 sections 15.4.2 and 15.4.3 allow and every browser does.
+    const dropBody = (status == 303 && nextMethod! != "HEAD") ||
+                     ((status == 301 || status == 302) && nextMethod! == "POST")
+    if (dropBody) { nextMethod = "GET" }
 
     var strip = alreadyStripped || !_sameOrigin(currentUrl, nextUrl!)
     return RedirectDecision(nextUrl!, nextMethod!, strip, dropBody)
@@ -2699,7 +2721,7 @@ export fn requestText(
         for (var i = 0; i < len(pairs); i++) {
             var name = pairs[i][0]
             var value = pairs[i][1]
-            if (stripSensitive && _sensitiveHeader(name)) { continue }
+            if (stripSensitive && _originBoundHeader(name)) { continue }
 
             if (_headerKeyEquals(name, "Host")) { hasHost = true }
             if (_headerKeyEquals(name, "Content-Length")) { hasContentLength = true }
@@ -2822,16 +2844,19 @@ export fn responseText(
 ) -> string? {
     const response = _prepareTextResponse(status, body, contentType, headers)
     if (response == null) { return null }
-    return response!.text(keepAlive)
+    return response!.text("GET", keepAlive)
 }
 
 struct _StaticResponse {
+    status: i64
     head: string
     body: string
     close: bool
 
-    text(keepAlive: bool) -> string {
-        return this.head + (keepAlive ? "Connection: keep-alive\r\n\r\n" : "Connection: close\r\n\r\n") + this.body
+    // The whole answer to one request of the given method.
+    text(method: string, keepAlive: bool) -> string {
+        const head = this.head + (keepAlive ? "Connection: keep-alive\r\n\r\n" : "Connection: close\r\n\r\n")
+        return _responseBodySent(this.status, method) ? head + this.body : head
     }
 }
 
@@ -2865,10 +2890,12 @@ fn _prepareTextResponse(status: i64, body: string, contentType: string, headers:
     out += " "
     out += _statusReason(status)
     out += "\r\n"
-    _appendHeader(ref out, "Content-Type", ct)
-    _appendHeader(ref out, "Content-Length", string(len(body.bytes())))
+    if (_responseAllowsBody(status)) {
+        _appendHeader(ref out, "Content-Type", ct)
+        _appendHeader(ref out, "Content-Length", string(len(body.bytes())))
+    }
     for (var i = 0; i < len(custom); i++) {
         _appendHeader(ref out, custom[i][0], custom[i][1])
     }
-    return _StaticResponse{head: out, body: body, close: false}
+    return _StaticResponse{status: status, head: out, body: body, close: false}
 }

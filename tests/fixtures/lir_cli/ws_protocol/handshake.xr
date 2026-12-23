@@ -1,0 +1,51 @@
+// Nothing the application passes to a handshake can end a field or the request
+// line: RFC 6455 section 4 makes a subprotocol an HTTP token and the target a
+// resource name.
+import ws
+import { WsError, WsUrl } from ws
+
+const key = "dGhlIHNhbXBsZSBub25jZQ=="
+
+fn respond(label: string, protocol: string?) {
+    try {
+        const response = ws.upgradeResponse(key, protocol)
+        print("${label}: ${try! response.replaceAll("\r\n", "|")}")
+    } catch (e: WsError) {
+        print("${label}: ${e == WsError.InvalidProtocol}")
+    }
+}
+
+respond("none", null)
+respond("chat", "chat.v1")
+respond("line break", "chat\r\nSet-Cookie: admin=1")
+respond("line feed", "chat\nX: 1")
+respond("two names", "chat, admin")
+respond("empty", "")
+respond("not ASCII", "chât")
+
+fn requested(label: string, host: string, path: string, protocol: string) {
+    const request = ws.clientHandshakeRequest(WsUrl(false, host, 80, path), key, [protocol], false)
+    print("${label}: ${request == null ? "null" : try! request!.replaceAll("\r\n", "|")}")
+}
+
+requested("plain", "a.test", "/x?y=1", "chat")
+requested("path with break", "a.test", "/x HTTP/1.1\r\nX: 1\r\n\r\n", "chat")
+requested("path with blank", "a.test", "/x y", "chat")
+requested("path with tab", "a.test", "/x\ty", "chat")
+requested("host with break", "a.test\r\nX: 1", "/", "chat")
+requested("host with blank", "a.test b.test", "/", "chat")
+requested("host with user", "u@a.test", "/", "chat")
+requested("no host", "", "/", "chat")
+requested("two names", "a.test", "/", "chat, admin")
+requested("tab in name", "a.test", "/", "ch\tat")
+
+fn admitted(label: string, target: string) {
+    const request = "GET ${target} HTTP/1.1\r\nHost: a.test\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+        "Sec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    print("${label}: ${ws.parseUpgradeRequest(request) != null}")
+}
+
+admitted("target", "/chat?x=1")
+admitted("target with line feed", "/chat\nX:1")
+admitted("target with tab", "/chat\tx")
+admitted("target without slash", "chat")

@@ -28,8 +28,11 @@ GET
 false
 true
 https://b.test/next
+GET
+true
+true
+false
+true
 POST
-true
 false
-false
-true
+HEAD

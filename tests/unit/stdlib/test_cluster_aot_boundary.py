@@ -216,7 +216,7 @@ class ClusterAotBoundaryTests(unittest.TestCase):
             cluster_xr,
         )
         self.assertIn("if (port <= 0 || port > 65535)", cluster_xr)
-        self.assertIn("if (tlsEnabled && len(certFile) == 0) { return false }", cluster_xr)
+        self.assertIn("if (tlsEnabled && len(certFile) == 0) { throw ClusterStartError.InvalidTlsOptions }", cluster_xr)
         self.assertIn("certFile, keyFile, caFile, !insecure)", cluster_xr)
 
 

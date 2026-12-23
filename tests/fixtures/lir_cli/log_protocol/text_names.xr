@@ -1,0 +1,8 @@
+// Both formats give a field the same name.
+import log
+
+fn write() {
+    log.info("claims", {"level": "ERROR", "msg": "other", "source": 1, "fields.msg": 2})
+    log.child({"id": 1, "module": "http"}).info("one value", {"id": 2})
+}
+write()

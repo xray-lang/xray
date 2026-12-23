@@ -1,0 +1,57 @@
+// Appended to the cluster module. The root execution hands the frames in, as
+// the only one that may read the array of listeners.
+fn wire(first: i64, hops: i64, sequence: i64) -> Array<u8> {
+    var id = Array<u8>(ORIGIN_SIZE)
+    id[0] = first as u8
+    var envelope = Array<u8>(ENVELOPE_HEADER_SIZE)
+    envelope[0] = (first * 10 + sequence) as u8
+    return encodeTransportFrame(ClusterTransportFrame{
+        hopLimit: hops, origin: id, sequence: sequence, topic: "t.x", envelope: envelope,
+    })!
+}
+
+fn taken(inbox: Receiver<Array<u8>>) -> i64 {
+    return match (inbox.tryRecv()) {
+        Recv.Value { value: bytes } => bytes[0] as i64,
+        _ => -1,
+    }
+}
+
+fn received(label: string, inbox: Receiver<Array<u8>>) {
+    var out = label + ":"
+    while (true) {
+        const first = taken(inbox)
+        if (first < 0) { break }
+        out += " " + first.toString()
+    }
+    print(out)
+}
+
+fn arrive(first: i64, hops: i64, sequence: i64) {
+    assert(_dispatchInboundFrame(_runtimeActiveToken.load(), 1, 1000, wire(first, hops, sequence)))
+}
+
+fn deliver() {
+    try! start(ClusterConfig{ name: "node", port: 0, secret: null, tls: null })
+    const (notifications, inbox) = Channel<Array<u8>>(16)
+    var subscriptions: Array<_TopicSubscription> = []
+    subscriptions.push(_TopicSubscription{
+        runtimeToken: _runtimeActiveToken.load(), pattern: "t.*", notifications: notifications,
+    })
+    _topicSubscriptions = subscriptions
+    _topicSubscriptionCount = 1
+
+    arrive(1, 2, 1)
+    arrive(1, 2, 1)
+    arrive(1, 1, 1)
+    arrive(1, 9, 1)
+    received("one message on four ways", inbox)
+    arrive(2, 0, 1)
+    arrive(1, 0, 3)
+    arrive(1, 0, 2)
+    arrive(1, 0, 3)
+    received("other messages", inbox)
+    stop()
+    print("closed:", inbox.isClosed())
+}
+deliver()
