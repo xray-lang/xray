@@ -1,5 +1,5 @@
 // Appended to the http module, so a connection to the peer can be handed to the
-// server loop. The peer supplies firstPort and secondPort ahead of the module.
+// server loop. The peer supplies firstPort, secondPort and requestMs ahead of it.
 
 const firstOrigin = "http://127.0.0.1:${firstPort}"
 const secondOrigin = "http://127.0.0.1:${secondPort}"
@@ -21,7 +21,7 @@ fn show(label: string, path: string, method: string, contentType: string?, body:
     try {
         const headers = contentType == null ? Headers() : credentials(contentType!)
         const answer = request(url: firstOrigin + path, method: HttpMethod(method), headers: headers,
-                               body: body.copyBytes(), timeoutMs: 20000)
+                               body: body.copyBytes(), timeoutMs: requestMs)
         print("${label}: ${answer.status} [${try! answer.text()}]")
     } catch (HttpError.ProtocolError { reason }) {
         print("${label}: ${reason}")
@@ -49,7 +49,7 @@ fn client() {
     show("short chunk", "/short-chunk", "GET", null, "")
     show("until close", "/close", "GET", null, "")
     try {
-        const answer = request(url: firstOrigin + "/many")
+        const answer = request(url: firstOrigin + "/many", timeoutMs: requestMs)
         var sum = 0
         for (var i = 0; i < len(answer.body); i++) { sum = sum + (answer.body[i] as i64) }
         print("many: ${answer.status} ${len(answer.body)} ${sum}")

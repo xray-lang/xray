@@ -169,7 +169,7 @@
   "tests/fixtures/lir_cli/host_path/file_stat_private.xr": {"removed": "795b2716602819ecb4fb90299bab46dedf74e48392a7f6a186117f7a87b1939b"},
   "tests/fixtures/lir_cli/host_path/rmdir.xr": {"removed": "1e90f7798f2cdc6d9e7b261853d902d257aac1cedb2c97b3091337d82d5bc93e"},
   "tests/fixtures/lir_cli/host_path/rmdir_observer.xr": {"removed": "10794b43638f2041b16cb4d5d709164840a711f657d6acaa7392be4c683d5353"},
-  "tests/fixtures/lir_cli/http1_exchange/exchange.xr": {"input": "784e1b398acbef62229295257c606af2ffab45c59b669ca83e21cd1b1eddf669"},
+  "tests/fixtures/lir_cli/http1_exchange/exchange.xr": {"input": "927d2bf5b5b45391d20446af094094cf77ca44f55dd4b7ecbfe8d84e278b07d1"},
   "tests/fixtures/lir_cli/http2_frames/exchange.xr": {"input": "e44dbefeb5659e54cbcc135147d30e6fa67dbb125827ba0f4d453dfc630eaee9"},
   "tests/fixtures/lir_cli/http2_protocol/target.xr": {"input": "b9bf371587c23f519d0bf4fdeb8c3959eee9531a303c96959ae9ad0a40aeff42"},
   "tests/fixtures/lir_cli/integer_bits/integer_casts.xr": {"input": "ad6a95741fa12736576fc8708c8752ec28ed51892231161ad3ed5ab1f7628f95"},

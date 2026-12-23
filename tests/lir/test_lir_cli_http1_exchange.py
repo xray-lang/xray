@@ -11,9 +11,13 @@ from test_lir_cli_net_connect import run_product
 from test_lir_cli_net_tcp_read import confirm_binary
 from test_lir_cli_net_tls_transfer import listen
 from xraytest.build_limits import MODULE_BUILD_SECONDS
+from xraytest.proc import scaled_timeout
 
 PIECES = 40000
 MANY = bytes(i % 251 for i in range(PIECES * 16))
+# What one request of the product may take, and one step of this peer.
+REQUEST_SECONDS = scaled_timeout(20)
+STEP_SECONDS = scaled_timeout(8)
 
 
 def read_message(sock, buffered=b""):
@@ -55,7 +59,7 @@ def closed_by_client(sock):
         assert sock.recv(1) == b""
     except ConnectionResetError:
         pass
-    assert time.monotonic() - start < 6
+    assert time.monotonic() - start < REQUEST_SECONDS * 0.3
 
 
 def ok(body=b"ok"):
@@ -75,7 +79,7 @@ def client_peer(first, second):
 
     def turn(listener, line, body, answer, *, sent, absent=(), after=None):
         with listener.accept()[0] as sock:
-            sock.settimeout(8)
+            sock.settimeout(STEP_SECONDS)
             start, fields, rest = read_message(sock)
             assert start == line + " HTTP/1.1", start
             assert read_body(sock, fields, rest) == (body, b"")
@@ -142,7 +146,7 @@ def server_peer(listener):
     text = "text/plain; charset=utf-8"
     absent = {"content-length": None, "content-type": None}
     with listener.accept()[0] as sock:
-        sock.settimeout(8)
+        sock.settimeout(STEP_SECONDS)
         answers(sock, b"GET /hello HTTP/1.1\r\n" + host + b"\r\n", (200, b"hello", {"content-type": text}))
         # Any body after the answers to HEAD would be read as the next head.
         answers(sock, b"".join(b"HEAD %s HTTP/1.1\r\n%s\r\n" % (path, host) for path in (b"/hello", b"/page", b"/none"))
@@ -167,7 +171,7 @@ def server_peer(listener):
     )
     for status, wire in refused:
         with listener.accept()[0] as sock:
-            sock.settimeout(8)
+            sock.settimeout(STEP_SECONDS)
             answers(sock, wire, (status, b"Bad Request" if status == 400 else b"Payload Too Large",
                                  {"connection": "close"}), closes=True)
     return 1 + len(refused)
@@ -212,7 +216,7 @@ def main():
         workspace = Path(tmp)
         env = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
         ports = (f"\nconst firstPort = {listen(first, 20)}\nconst secondPort = {listen(second, 20)}\n"
-                 f"const serverRounds = {SERVER_ROUNDS}\n")
+                 f"const serverRounds = {SERVER_ROUNDS}\nconst requestMs = {int(REQUEST_SECONDS * 1000)}\n")
         program = workspace / "exchange.xr"
         program.write_bytes(module + ports.encode() + fixture)
         exe = workspace / ("exchange.exe" if os.name == "nt" else "exchange")
