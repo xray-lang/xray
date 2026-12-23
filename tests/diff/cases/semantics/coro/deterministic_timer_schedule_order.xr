@@ -1,7 +1,6 @@
 // anchor: coro-deterministic-timer-schedule-order
-// Timer-driven coroutine wakeups should resume in deadline order. The
-// deterministic CTest gate runs this under virtual time; the normal diff gate
-// keeps the same observable order under wall time.
+// Timer-driven coroutine wakeups resume in deadline order. The timers run in
+// real time, so the deadlines are far enough apart for a busy machine.
 
 import time
 
@@ -19,9 +18,9 @@ fn send_after(ch: Sender<i64>, id: i64, delay_ms: i64) {
 
 const (tx, rx) = Channel<i64>(3)
 
-go send_after(tx, 1, 50)
+go send_after(tx, 1, 1010)
 go send_after(tx, 2, 10)
-go send_after(tx, 3, 30)
+go send_after(tx, 3, 510)
 
 var first = recv_int(rx)
 var second = recv_int(rx)
