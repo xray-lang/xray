@@ -22,16 +22,14 @@ static bool source_root_lock(SourceContext *ctx, uint32_t f) {
         const XrXirInstruction *op = &body->instructions[i];
         if (flow[i].kind == 1 && !xr_xir_type_is_callable(&ctx->types,op->type) && source_root_type(ctx,op->type))
             flow[i].kind = 3;
-        if (op->op == XR_XIR_ARRAY_SET || op->op == XR_XIR_ARRAY_PUSH) {
+        if (op->op == XR_XIR_ARRAY_SET || op->op == XR_XIR_ARRAY_PUSH || op->op == XR_XIR_MAP_SET) {
             bool table = xr_xir_op_uses_operand_table(op->op);
-            uint32_t path = table ? body->operands[op->args[0]] : op->args[0];
-            if (source_root_type(ctx,source_root_operand(ctx,f,path))) {
-                uint32_t count = table ? op->args[1] : 2;
-                for (uint32_t a = 0; a < count; ++a) {
-                    uint32_t input = table ? body->operands[op->args[0] + a] : op->args[a];
-                    if (input >= body->parameter_count && input - body->parameter_count < body->instruction_count)
-                        flow[input - body->parameter_count].kind = 3;
-                }
+            uint32_t count = table ? op->args[1] : 2;
+            for (uint32_t a = 0; a < count; ++a) {
+                uint32_t input = table ? body->operands[op->args[0] + a] : op->args[a];
+                if (input >= body->parameter_count && input - body->parameter_count < body->instruction_count &&
+                    source_root_type(ctx,source_root_operand(ctx,f,input)))
+                    flow[input - body->parameter_count].kind = 3;
             }
         }
     }

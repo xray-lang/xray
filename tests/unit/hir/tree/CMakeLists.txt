@@ -25,3 +25,6 @@ set_tests_properties(hir_tree_corpus PROPERTIES TIMEOUT 600 PROCESSORS 4 LABELS 
 add_test(NAME compare_checked_code COMMAND ${XRAY_PYTHON} -B -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/test_compare_checked_code.py" "$<TARGET_FILE:xray_hirdump>" "${PROJECT_SOURCE_DIR}")
 set_tests_properties(compare_checked_code PROPERTIES TIMEOUT 120 LABELS "unit;hir;frontend;source")
+add_test(NAME constructed_code_check COMMAND ${XRAY_PYTHON} -B -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/run_constructed_check.py" "$<TARGET_FILE:xray_hirdump>" "${PROJECT_SOURCE_DIR}")
+set_tests_properties(constructed_code_check PROPERTIES TIMEOUT 600 PROCESSORS 4 LABELS "unit;xir;frontend;source")
