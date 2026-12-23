@@ -6431,7 +6431,7 @@ static bool lower_edge_arguments(LowerFunction *f, uint32_t from, uint32_t targe
         }
     }
     bool status = lower_unwind_receives(f, target);
-    if (status && !lower_unwind_tasks(f, target, &f->states[(size_t)from * f->cell_count])) return false;
+    if (status && f->cell_count && !lower_unwind_tasks(f, target, &f->states[(size_t)from * f->cell_count])) return false;
     count += status;
     XrLirValue *arguments = lower_alloc(c, count, sizeof(*arguments));
     if (count && !arguments)
