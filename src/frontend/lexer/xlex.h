@@ -284,6 +284,8 @@ typedef struct Scanner {
     const char *line_start;        // start of current line (current scan position)
     int start_line;                // line number where the current token starts (L-02)
     const char *start_line_start;  // line_start at the moment the token began (L-02)
+    int first_line_columns;        // columns before a fragment on its first line
+    int later_line_columns;        // columns removed from every later line of a fragment
     bool had_leading_space;        // tracks if whitespace was skipped before current token
     bool collect_trivia;           // whether to collect comments as trivia
     XrTrivia *pending_trivia;      // collected trivia for next token

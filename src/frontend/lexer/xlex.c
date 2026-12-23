@@ -323,6 +323,14 @@ static XrTrivia *scan_inline_trailing_trivia(Scanner *scanner) {
     return NULL;
 }
 
+// 1-indexed column in the source file. A fragment knows how many columns of
+// its enclosing text stand before each of its lines.
+static int token_column(const Scanner *scanner) {
+    int before = scanner->start_line_start == scanner->source ? scanner->first_line_columns
+                                                              : scanner->later_line_columns;
+    return before + (int) (scanner->start - scanner->start_line_start) + 1;
+}
+
 static Token make_token(Scanner *scanner, XrTokenType type) {
     if (!scanner_healthy(scanner)) return (Token) {.type = TK_EOF};
     Token token = {0};
@@ -334,7 +342,7 @@ static Token make_token(Scanner *scanner, XrTokenType type) {
     // scanner->line/line_start have already advanced to the token's last line,
     // so we use the snapshots captured by scanner_begin_token().
     token.line = scanner->start_line;
-    token.column = (int) (scanner->start - scanner->start_line_start) + 1;  // 1-indexed
+    token.column = token_column(scanner);
     token.has_leading_space = scanner->had_leading_space;
     token.error_message = NULL;
     // Attach pending trivia
@@ -358,7 +366,7 @@ static Token error_token(Scanner *scanner, const char *message) {
     if (token.length < 0)
         token.length = 0;
     token.line = scanner->start_line;
-    token.column = (int) (scanner->start - scanner->start_line_start) + 1;
+    token.column = token_column(scanner);
     token.has_leading_space = scanner->had_leading_space;
     token.error_message = message;
     token.leading_trivia = scanner->pending_trivia;

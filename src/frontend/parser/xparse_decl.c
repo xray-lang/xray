@@ -1331,9 +1331,7 @@ AstNode *xr_parse_labeled_call_argument(Parser *parser, XrCallArgAccess *access,
                                        XrParsedCallLabels *state, int index) {
     if (!xr_parser_healthy(parser)) return NULL;
     XrCallArgLabel label = {0};
-    Token original;
-    if (!xr_parser_source_token(parser, &parser->current, &original)) return NULL;
-    label.span = (XrNameSpan){original.line, original.column};
+    label.span = (XrNameSpan){parser->current.line, parser->current.column};
     if (xr_parser_check(parser, TK_NAME)) {
         Scanner lookahead;
         if (xr_compile_state_copy(parser->state, &lookahead, &parser->scanner,
@@ -1544,15 +1542,14 @@ static AstNode *parse_array_element(Parser *parser) {
 // Parse an Array literal, repetition or positional spread.
 AstNode *xr_parse_array_literal(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
-    Token opening;
-    if (!xr_parser_source_token(parser,&parser->previous,&opening)) return NULL;
+    Token opening=parser->previous;
     AstNode **elements=NULL;XrExpressionSpan *spans=NULL;
     int count=0,capacity=0,span_count=0,span_capacity=0;
     while (!xr_parser_check(parser,TK_RBRACKET) && !xr_parser_check(parser,TK_EOF)) {
-        Token first,last;
-        if (!xr_parser_source_token(parser,&parser->current,&first)) return NULL;
+        Token first=parser->current;
         AstNode *value=parse_array_element(parser);
-        if (!xr_parser_healthy(parser) || !value || !xr_parser_source_token(parser,&parser->previous,&last)) return NULL;
+        if (!xr_parser_healthy(parser) || !value) return NULL;
+        Token last=parser->previous;
         if (!count && value->type!=AST_SPREAD_EXPR && xr_parser_match(parser,TK_SEMICOLON)) {
             AstNode *repeat=xr_parse_expression(parser);
             if (!xr_parser_healthy(parser) || !repeat) return NULL;
@@ -1571,8 +1568,7 @@ AstNode *xr_parse_array_literal(Parser *parser) {
     }
     xr_parser_consume(parser,TK_RBRACKET,"expected ']' at end of array");
     if (!xr_parser_healthy(parser)) return NULL;
-    Token closing;
-    if (!xr_parser_source_token(parser,&parser->previous,&closing)) return NULL;
+    Token closing=parser->previous;
     AstNode *node=xr_ast_array_literal(parser->compiler_session,elements,count,opening.line);
     if (!xr_parser_healthy(parser) || !node) return NULL;
     node->as.array_literal.element_spans=spans;node->column=opening.column;
@@ -1584,15 +1580,13 @@ AstNode *xr_parse_array_literal(Parser *parser) {
  * spread entries preserve their source-order position without a sentinel key. */
 AstNode *xr_parse_map_literal(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
-    Token opening;
-    if (!xr_parser_source_token(parser, &parser->previous, &opening)) return NULL;
+    Token opening = parser->previous;
     AstNode **keys = NULL, **values = NULL;
     XrMapLiteralEntrySpan *spans = NULL;
     int count = 0, capacity = 0, value_count = 0, value_capacity = 0;
     int span_count = 0, span_capacity = 0;
     while (!xr_parser_check(parser, TK_RBRACE) && !xr_parser_check(parser, TK_EOF)) {
-        Token key_token, value_token;
-        if (!xr_parser_source_token(parser, &parser->current, &key_token)) return NULL;
+        Token key_token = parser->current, value_token;
         AstNode *key = NULL, *value = NULL;
         if (xr_parser_match(parser, TK_DOT_DOT_DOT)) {
             AstNode *inner = xr_parse_expression(parser);
@@ -1606,12 +1600,11 @@ AstNode *xr_parse_map_literal(Parser *parser) {
             if (!xr_parser_healthy(parser) || !key) return NULL;
             xr_parser_consume(parser, TK_COLON, "expected ':' after Map key");
             if (!xr_parser_healthy(parser)) return NULL;
-            if (!xr_parser_source_token(parser, &parser->current, &value_token)) return NULL;
+            value_token = parser->current;
             value = xr_parse_expression(parser);
             if (!xr_parser_healthy(parser) || !value) return NULL;
         }
-        Token value_end;
-        if(!xr_parser_source_token(parser,&parser->previous,&value_end))return NULL;
+        Token value_end = parser->previous;
         XrMapLiteralEntrySpan span = {{key_token.line, key_token.column},
             {value_token.line, value_token.column},{value_end.line,value_end.column+value_end.length}};
         XR_PARSE_PUSH(parser, keys, count, capacity, key);
@@ -1622,8 +1615,7 @@ AstNode *xr_parse_map_literal(Parser *parser) {
     }
     xr_parser_consume(parser, TK_RBRACE, "expected '}' at end of Map literal");
     if (!xr_parser_healthy(parser)) return NULL;
-    Token closing;
-    if (!xr_parser_source_token(parser, &parser->previous, &closing)) return NULL;
+    Token closing = parser->previous;
     AstNode *node = xr_ast_map_literal(parser->compiler_session, keys, values, count, opening.line);
     if (!xr_parser_healthy(parser) || !node) return NULL;
     node->column = opening.column;

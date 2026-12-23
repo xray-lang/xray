@@ -208,7 +208,6 @@ typedef struct XrParsedCallLabels {
 } XrParsedCallLabels;
 XR_FUNC AstNode *xr_parse_labeled_call_argument(Parser *parser, XrCallArgAccess *access,
                                                XrParsedCallLabels *labels, int index);
-XR_FUNC bool xr_parser_source_token(Parser *parser, const Token *token, Token *output);
 XR_FUNC AstNode *xr_parse_try_generic_call_after_lt(Parser *parser, AstNode *callee);
 XR_FUNC AstNode *xr_parse_struct_literal_after_type(Parser *parser, AstNode *type_path,
                                                     XrTypeRef **type_args, int type_arg_count);

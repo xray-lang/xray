@@ -1443,6 +1443,46 @@ TEST(parser_call_labels_in_templates_keep_original_positions) {
     teardown();
 }
 
+/* Every interpolated name stands where the file has it. */
+static void check_template_names(const char *source, const AstNode *node, int *seen) {
+    if (node->type == AST_TEMPLATE_STRING) {
+        for (int i = 0; i < node->as.template_str.part_count; ++i)
+            check_template_names(source, node->as.template_str.parts[i], seen);
+    } else if (node->type == AST_BINARY_ADD) {
+        check_template_names(source, node->as.binary.left, seen);
+        check_template_names(source, node->as.binary.right, seen);
+    } else if (node->type == AST_VARIABLE) {
+        const char *name = strstr(source, node->as.variable.name), *line_start = source;
+        ASSERT_NOT_NULL(name);
+        int line = 1;
+        for (const char *p = source; p < name; ++p)
+            if (*p == '\n') { ++line; line_start = p + 1; }
+        ASSERT_EQ_INT(node->line, line);
+        ASSERT_EQ_INT(node->column, (int)(name - line_start) + 1);
+        ++*seen;
+    }
+}
+
+TEST(parser_template_expressions_keep_original_positions) {
+    static const struct { const char *source; int names; } cases[] = {
+        {"var s = \"a ${n1 + n2} b ${ n3 }\"", 3},
+        {"var s = r\"a ${n1}\"", 1},
+        {"var s = \"\xe6\x9d\xad ${n1 +\n    n2} ${n3}\"", 3},
+        {"var s = \"a ${\"b ${n1} ${n2}\"} ${n3}\"", 3},
+        {"  var s = \"\"\"\n    a ${n1}\n\n      ${n2 +\n        n3} ${n4}\n    \"\"\"", 4},
+        {"var s = \"\"\"\r\n\ta ${n1}\r\n\tb ${n2}\r\n\t\"\"\"", 2},
+        {"var s = \"\"\"\"\n  a ${\"\"\"\n      b ${n1}\n    c ${n2 +\n      n3}\n    \"\"\"\n  } ${n4}\n  \"\"\"\"", 4},
+    };
+    setup();
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
+        int seen = 0;
+        AstNode *decl = parse_first(cases[i].source);
+        check_template_names(cases[i].source, decl->as.var_decl.initializer, &seen);
+        ASSERT_EQ_INT(seen, cases[i].names);
+    }
+    teardown();
+}
+
 TEST(parser_retired_builder_name_is_an_ordinary_identifier) {
     setup();
     AstNode *call = parse_expr("StringBuilder(7)");
@@ -2005,6 +2045,7 @@ int main(void) {
     RUN_TEST(parser_force_unwrap_token_ranges);
     RUN_TEST(parser_call_labels_preserve_order_modes_and_positions);
     RUN_TEST(parser_call_labels_in_templates_keep_original_positions);
+    RUN_TEST(parser_template_expressions_keep_original_positions);
     RUN_TEST(parser_retired_builder_name_is_an_ordinary_identifier);
     RUN_TEST(parser_call_arg_access_markers_only_in_direct_argument_slot);
     RUN_TEST(parser_member_access);

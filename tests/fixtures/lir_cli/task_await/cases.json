@@ -95,7 +95,7 @@
   "context_capture_intrinsic": {"source_error": ":1:11: error: name is not an initialized value"},
   "context_chain_field": {"source_error": ":2:9: error: field access is not permitted"},
   "context_extends": {"source_error": ":1:7: error: parent requires an actual visible class declaration"},
-  "context_key_display": {"source_error": ":2:1: error: ContextKey has no display; read its value with .get()"},
+  "context_key_display": {"source_error": ":2:10: error: ContextKey has no display; read its value with .get()"},
   "context_key_set": {"source_error": ":2:7: error: ContextKey has no set; bind a value with provide (key: value) { }"},
   "module_panic_snapshot": {
     "exit": 0,

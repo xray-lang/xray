@@ -828,13 +828,6 @@ static bool template_source_token(XrTemplateArrowSource *map, const Token *token
     return true;
 }
 
-static bool template_metadata_source(void *data, const Token *token, Token *output) {
-    XrTemplateArrowSource *map = data;
-    Token original;
-    return template_source_token(map, token, &original) &&
-           xr_parser_source_token(map->parent, &original, output);
-}
-
 static void template_arrow_error(void *data, const Token *token, bool value_arrow) {
     XrTemplateArrowSource *map = data;
     Token original;
@@ -854,6 +847,34 @@ static void template_arm_source(void *data, const Token *token) {
     Token original;
     if (template_source_token(map, token, &original))
         map->parent->match_arm_syntax_callback(map->parent->match_arm_syntax_data, &original);
+}
+
+/* Columns the block form removes from each line of its text: the indentation
+ * of the line that closes it. The inline form removes none. */
+static int template_margin(Parser *parser, const Token *literal) {
+    if (literal->source_form != XR_LITERAL_BLOCK) return 0;
+    int close = literal->length - literal->quote_count, line = close;
+    while (line > 0 && xr_parser_read_byte(parser, literal->start + line - 1) != '\n') {
+        if (!xr_parser_healthy(parser)) return 0;
+        --line;
+    }
+    return close - line;
+}
+
+/* Tell the scanner of an interpolation where its text stands in the file. */
+static void template_fragment_position(Parser *parser, Scanner *fragment, const Token *literal,
+    const char *text, int offset) {
+    int line = literal->line, line_start = 0;
+    bool block = literal->source_form == XR_LITERAL_BLOCK;
+    for (int p = 0; xr_parser_healthy(parser) && p < offset; p++)
+        if (xr_parser_read_byte(parser, text + p) == '\n') {
+            line++;
+            line_start = p + 1;
+        }
+    fragment->line = fragment->start_line = line + (block ? 1 : 0);
+    fragment->later_line_columns = parser->scanner.later_line_columns + template_margin(parser, literal);
+    fragment->first_line_columns = offset - line_start + (block || line_start ? fragment->later_line_columns :
+        literal->column - 1 + literal->prefix_length + literal->quote_count);
 }
 
 AstNode *xr_parse_template_string(Parser *parser) {
@@ -960,13 +981,8 @@ AstNode *xr_parse_template_string(Parser *parser) {
 
             Scanner expr_scanner;
             if (xr_compile_scanner_open(&expr_scanner, parser->state, parser->arena, expr_code,NULL) != XR_COMPILE_RESOURCE_OK) return NULL;
-            int expr_line = parser->previous.line + (source_form == XR_LITERAL_BLOCK ? 1 : 0);
-            for (int p = 0; xr_parser_healthy(parser) && (xr_parser_healthy(parser) && p < expr_start + 2); p++) {
-                if (xr_parser_read_byte(parser, tmpl + (p)) == '\n')
-                    expr_line++;
-            }
-            expr_scanner.line = expr_line;
-            expr_scanner.start_line = expr_line;
+            template_fragment_position(parser, &expr_scanner, &source_token, tmpl, expr_start + 2);
+            if (!xr_parser_healthy(parser)) return NULL;
 
             Parser expr_parser;
             if (xr_compile_state_copy(parser->state, &expr_parser, parser, sizeof(expr_parser)) != XR_COMPILE_RESOURCE_OK) return NULL;
@@ -982,8 +998,6 @@ AstNode *xr_parse_template_string(Parser *parser) {
             };
             expr_parser.arrow_error_callback = template_arrow_error;
             expr_parser.arrow_error_data = &arrow_source;
-            expr_parser.source_token_callback = template_metadata_source;
-            expr_parser.source_token_data = &arrow_source;
             if (parser->arrow_syntax_callback) {
                 expr_parser.arrow_syntax_callback = template_arrow_source;
                 expr_parser.arrow_syntax_data = &arrow_source;
@@ -1571,8 +1585,7 @@ AstNode *xr_parse_struct_literal_after_type(Parser *parser, AstNode *type_path,
             field_values = grown_values;
         }
 
-        Token original;
-        if (!xr_parser_source_token(parser, &parser->current, &original)) return NULL;
+        Token original = parser->current;
         field_spans[field_count] = (XrNameSpan){original.line, original.column};
         if (xr_parser_match(parser, TK_DOT_DOT_DOT)) {
             AstNode *inner = xr_parse_expression(parser);

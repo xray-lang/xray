@@ -449,15 +449,6 @@ int xr_parser_match(Parser *parser, XrTokenType type) {
     return 1;
 }
 
-// Consume token of specified type, or report error
-bool xr_parser_source_token(Parser *parser, const Token *token, Token *output) {
-    if (!xr_parser_healthy(parser) || !token || !output) return false;
-    if (parser->source_token_callback)
-        return parser->source_token_callback(parser->source_token_data, token, output);
-    *output = *token;
-    return true;
-}
-
 void xr_parser_observe_arrow(Parser *parser, const Token *token, bool value_arrow) {
     if (parser->arrow_syntax_callback)
         parser->arrow_syntax_callback(parser->arrow_syntax_data, token, value_arrow);
@@ -516,6 +507,7 @@ int xr_parser_match_arrow(Parser *parser, bool value_arrow) {
     return xr_parser_healthy(parser);
 }
 
+// Consume token of specified type, or report error
 void xr_parser_consume(Parser *parser, XrTokenType type, const char *message) {
     if (!xr_parser_healthy(parser)) return;
     XR_DCHECK(parser != NULL, "parser_consume: NULL parser");
