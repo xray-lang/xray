@@ -219,7 +219,7 @@ static void checked_implementations(CheckedCursor *c, XrXirDeclarations *d) {
     for (uint32_t i = 0; records && i < count && c->status == XR_XIR_OK; ++i) {
         XrXirImplementation record = records[i];
         record.nominal_declaration = checked_u32(c, record.nominal_declaration);
-        checked_application(c, &record.interface);
+        checked_application(c, &record.application);
         uint32_t bindings_count = checked_u32(c, record.binding_count);
         XrXirImplementationBinding *bindings = checked_array(c, record.bindings,
             bindings_count, sizeof(*bindings), 16);

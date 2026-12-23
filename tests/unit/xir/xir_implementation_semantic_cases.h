@@ -179,8 +179,8 @@ static void implementation_semantic_cross_pool(void) {
     source.nominals[1].constraints = &empty;
     source.generics[1].constraints = &empty;
     for (uint32_t n = 0; n < 2; ++n) {
-        source.records[n].interface = (XrXirInterfaceApplication){0,&source.meter,1};
-        source.bindings[n].requirement = source.records[n].interface;
+        source.records[n].application = (XrXirInterfaceApplication){0,&source.meter,1};
+        source.bindings[n].requirement = source.records[n].application;
     }
     request.application = (XrXirInterfaceApplication){0,&meter,1};
     budget = interface_context_default();
@@ -199,8 +199,8 @@ static void implementation_semantic_cross_pool(void) {
     XrXirInterfaceApplication required = {0,&source.meter,1};
     XrXirConstraint requirement = {0,&required,1};
     source.generics[1].constraints = &requirement;
-    source.records[1].interface.arguments = &source.parameter;
-    source.bindings[1].requirement = source.records[1].interface;
+    source.records[1].application.arguments = &source.parameter;
+    source.bindings[1].requirement = source.records[1].application;
     XrXirConstraintUse use = {&source.module,{XR_XIR_CONTEXT_FUNCTION,1,0},0,&box,1};
     budget = interface_context_default();
     CHECK(xr_xir_compile_constraints_prove(&budget, &context, &use)==XR_XIR_OK);
@@ -218,7 +218,7 @@ static void implementation_semantic_shared_roots(void) {
     XrXirInterfaceDeclaration interfaces[] = {f.interface,f.interface};
     interfaces[1].name = (XrXirLiteral){"AlsoMeasure",11};
     XrXirInterfaceTable table = {interfaces,2}; f.types.interfaces = &table;
-    f.records[1].nominal_declaration = 0; f.records[1].interface.declaration = 1;
+    f.records[1].nominal_declaration = 0; f.records[1].application.declaration = 1;
     f.bindings[1].requirement.declaration = 1; f.bindings[1].function = 0;
     CHECK(implementation_semantic_status(&f)==XR_XIR_OK);
     f.functions[1].parameters = &f.meter; f.identities[1].nominal_owner = 1;

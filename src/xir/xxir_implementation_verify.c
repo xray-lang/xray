@@ -165,10 +165,10 @@ static XrXirStatus implementation_record_shape(const XrXirModule *module,
     if (!nominals || !nominals->declarations || record->nominal_declaration >= nominals->count ||
         (!!record->bindings != !!record->binding_count)) return XR_XIR_BAD_STRUCTURE;
     uint32_t count = nominals->declarations[record->nominal_declaration].parameter_count;
-    XrXirConstraint constraint = {0,&record->interface,1};
+    XrXirConstraint constraint = {0,&record->application,1};
     XrXirStatus status = xr_xir_compile_constraint_structure(budget, module->types, constraint, count);
     if (status != XR_XIR_OK) return status;
-    const XrXirInterfaceDeclaration *interface = &module->types->interfaces->declarations[record->interface.declaration];
+    const XrXirInterfaceDeclaration *interface = &module->types->interfaces->declarations[record->application.declaration];
     const XrXirNominalDeclaration *nominal = &nominals->declarations[record->nominal_declaration];
     if (!interface->exported) {
 
@@ -190,7 +190,7 @@ static XrXirStatus implementation_record_shape(const XrXirModule *module,
 static XrXirStatus implementation_record_prior(const XrXirModule *module,
     const XrXirImplementation *record, XrXirCompileContext *budget, XrXirImplementationSite *site) {
     XrXirInterfaceClosure *closure = NULL;
-    XrXirInterfaceClosureRoots roots = {module->types->interfaces,module->types,&record->interface,1,
+    XrXirInterfaceClosureRoots roots = {module->types->interfaces,module->types,&record->application,1,
         module->types->nominals->declarations[record->nominal_declaration].parameter_count};
     XrXirStatus status = xr_xir_compile_interface_closure_build(budget, &roots, &closure);
     if (status == XR_XIR_OK) status = implementation_bindings(module,record,closure,budget,site);
@@ -200,8 +200,8 @@ static XrXirStatus implementation_record_conditions(const XrXirModule *module,
     const XrXirImplementation *record, XrXirCompileContext *budget, XrXirImplementationSite *site) {
     XrXirProofContext context = {module,{XR_XIR_CONTEXT_NOMINAL,record->nominal_declaration,0}};
     XirConstraintArguments interface_arguments = {module,
-        {XR_XIR_CONTEXT_INTERFACE,record->interface.declaration,0},
-        record->interface.arguments,record->interface.argument_count};
+        {XR_XIR_CONTEXT_INTERFACE,record->application.declaration,0},
+        record->application.arguments,record->application.argument_count};
     XrXirStatus status = xr_xir_compile_constraint_arguments_prove(budget,&context,&interface_arguments);
     for (uint32_t b = 0; status == XR_XIR_OK && b < record->binding_count; ++b) {
         uint32_t function = record->bindings[b].function;
@@ -266,7 +266,7 @@ static XrXirStatus implementation_nominal_roots(const XrXirModule *module,
     if (!roots) {  return allocation_status; }
     uint32_t at = 0;
     for (uint32_t i = 0; i < table->count; ++i)
-        if (table->records[i].nominal_declaration == nominal) roots[at++] = table->records[i].interface;
+        if (table->records[i].nominal_declaration == nominal) roots[at++] = table->records[i].application;
     XrXirInterfaceClosure *closure = NULL;
     XrXirInterfaceClosureRoots request = {module->types->interfaces,module->types,roots,count,
         module->types->nominals->declarations[nominal].parameter_count};

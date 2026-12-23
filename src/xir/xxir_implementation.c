@@ -20,7 +20,7 @@ void xr_xir_compile_implementations_free(XrXirImplementationTable *table) {
     if (!table) return;
     if (table->records) for (uint32_t i = 0; i < table->count; ++i) {
         const XrXirImplementation *record = &table->records[i];
-        xr_compile_resources_free((void *)record->interface.arguments);
+        xr_compile_resources_free((void *)record->application.arguments);
         if (record->bindings) for (uint32_t b = 0; b < record->binding_count; ++b)
             xr_compile_resources_free((void *)record->bindings[b].requirement.arguments);
         xr_compile_resources_free((void *)record->bindings);
@@ -50,7 +50,7 @@ static XrXirStatus implementation_record_copy(const XrXirCompileContext *compile
     uint64_t bytes = (uint64_t)source->binding_count * sizeof(*source->bindings);
     if (bytes > SIZE_MAX) return XR_XIR_BUDGET;
     output->nominal_declaration = source->nominal_declaration;
-    XrXirStatus status = implementation_application_copy(compile_context, &source->interface, control, &output->interface);
+    XrXirStatus status = implementation_application_copy(compile_context, &source->application, control, &output->application);
     if (status != XR_XIR_OK) return status;
 
     XrXirImplementationBinding *bindings = bytes ? xir_compile_calloc(compile_context, source->binding_count, sizeof(*bindings), &allocation_status) : NULL;

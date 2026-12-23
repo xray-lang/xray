@@ -47,7 +47,7 @@ static void implementation_packet_owned(const XrXirArtifact *artifact) {
     const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
     const XrXirImplementationTable *table = module->declarations->implementations;
     CHECK(table && table->count == 1 && table->records[0].nominal_declaration == 0);
-    CHECK(table->records[0].interface.argument_count == 1 && table->records[0].interface.arguments[0] == XR_XIR_I64);
+    CHECK(table->records[0].application.argument_count == 1 && table->records[0].application.arguments[0] == XR_XIR_I64);
     CHECK(table->records[0].binding_count == 1 && table->records[0].bindings[0].function == 2);
     CHECK(table->records[0].bindings[0].requirement.arguments[0] == XR_XIR_I64);
     CHECK(module->declarations->functions[2].method_kind == XR_XIR_READ_METHOD);
