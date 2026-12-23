@@ -1813,6 +1813,12 @@ static bool lower_managed_storage(const LowerFunction *lower, const XrXirInstruc
          lower_set_type(c, xr_xir_cell_element(c->source->types, type)) ||
          xr_xir_cell_element(c->source->types, type) == XR_XIR_STRING);
 }
+/* Whether OP reads or writes the class binding that a caller passed by
+ * reference. The binding is the caller's, so this function has no state of it. */
+static bool lower_class_reference(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    return (lower_cell_read(op->op) || lower_cell_write(op->op)) && op->args[0] < f->parameter_count &&
+        xr_lir_class_ref_payload(c->module, lower_type(c, f->parameters[op->args[0]]));
+}
 /* A module member, a captured binding and a caller's own binding stay
  * readable elsewhere: this function cannot leave them empty. */
 static bool lower_shared_binding(const LowerFunction *lower, const XrXirInstruction *op) {
@@ -3915,7 +3921,8 @@ static bool lower_liveness(LowerFunction *f) {
                         size_t at = (size_t) b * f->cell_count + f->slot_cells[s];
                         if (f->slot_cells[s] != UINT32_MAX && !f->define[at]) f->use[at] = 1;
                     }
-                if (lower_managed_storage(f, op) || lower_binding_storage(f, op)) continue;
+                if (lower_managed_storage(f, op) || lower_binding_storage(f, op) ||
+                    lower_class_reference(c, source, op)) continue;
                 if (lower_module_cell(c, c->function, lower_state_new(op->op)
                         ? source->parameter_count + i : op->args[0]) != UINT32_MAX) continue;
                 bool released = op->op == XR_XIR_RELEASE && lower_released_place(f, op->args[0]) &&
@@ -5466,8 +5473,7 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
     }
     bool create = xr_xir_op_makes_cell(op->op), read = lower_cell_read(op->op), write = lower_cell_write(op->op);
     if (!create && !read && !write) return true;
-    if (!create && op->args[0] < f->source->parameter_count &&
-        xr_lir_class_ref_payload(c->module, lower_type(c, f->source->parameters[op->args[0]]))) {
+    if (lower_class_reference(c, f->source, op)) {
         *handled = true;
         XrLirValue arguments[2] = {{0}};
         if (!lower_value(f, op->args[0], &arguments[0]) ||

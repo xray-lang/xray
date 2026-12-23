@@ -1,0 +1,39 @@
+// A function writes the class binding of its caller. It can give an object of
+// its own away or share it.
+class Holder {
+    n: i64
+    items: Array<i64> = [7]
+    init(n: i64) { this.n = n }
+}
+
+fn shared(h: ref Holder, other: Holder) { h = other }
+fn given(h: ref Holder, other: move Holder) { h = move other }
+fn local(h: ref Holder) {
+    var mine = Holder(4)
+    mine.items.push(8)
+    h = move mine
+}
+fn named_twice(h: ref Holder) {
+    var mine = Holder(5)
+    h = mine
+    mine.n = 6
+}
+fn on_one_way(h: ref Holder, take: bool) {
+    var mine = Holder(8)
+    if (take) { h = move mine } else { print("kept", mine.n) }
+    h.n += 1
+}
+
+var a = Holder(1)
+shared(ref a, Holder(2))
+print(a.n)
+given(ref a, Holder(3))
+print(a.n)
+local(ref a)
+print(a.n, a.items)
+named_twice(ref a)
+print(a.n)
+on_one_way(ref a, false)
+print(a.n)
+on_one_way(ref a, true)
+print(a.n)

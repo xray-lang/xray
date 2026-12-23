@@ -10,4 +10,6 @@ The `function_value` and `interface` programs reach the callee through a value: 
 
 The `task_` programs give values to tasks. `task_holds_parameters` waits in a task after the last use of a parameter: what the parameter names stays until the task ends. The live bytes that these programs print count texts of one size.
 
+`class_reference_written` writes the class binding of a caller, with an object that the function gives away or shares. `name_of_moved_value` reads a constant that a move or `reduce` filled after another variable was made from it.
+
 Two programs are controls that move nothing. `ref_class_array` lends an Array of objects for writing. `sender_shared_with_task` keeps a sender in the parent task and shares it with the child.
