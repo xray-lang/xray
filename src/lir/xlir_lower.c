@@ -274,6 +274,7 @@ typedef struct LowerFunction {
      * Iterator across blocks, UINT32_MAX for any other slot. */
     uint32_t *slot_cells;
     uint8_t *reachable, *use, *define, *live;
+    uint8_t *holds; /* block and cell -> some way into the block can hold it; absent when that is certain */
     uint8_t *deadline_checks;
     uint8_t *local_uses, *string_updates, *scope_reference_uses;
     uint32_t value_count, cell_count, ordered, frame_cell_count, retired_value_count;
@@ -3786,6 +3787,7 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->use);
     xr_free(f->define);
     xr_free(f->live);
+    xr_free(f->holds);
 }
 static bool lower_automatic_test_deadline(const Lower *c, uint32_t function) {
     for (uint32_t i = 0; i < c->deadline_role_count; ++i)
@@ -4019,6 +4021,7 @@ static bool lower_cell_index(LowerFunction *f, uint32_t value, uint32_t *index) 
     return true;
 }
 
+#include "xlir_lower_holds.inc.c"
 static bool lower_liveness(LowerFunction *f) {
     Lower *c = f->owner;
     const XrXirFunction *source = f->source;
@@ -4037,7 +4040,7 @@ static bool lower_liveness(LowerFunction *f) {
     if (f->unwind.targets) f->unwind.defined = lower_alloc(c, pairs, 1);
     if (f->unwind.targets && f->task_predecessors) f->unwind.tasks = lower_alloc(c, pairs, sizeof(*f->unwind.tasks));
     if (!f->use || !f->define || !f->live || !f->states || !f->current ||
-        (f->unwind.targets && (!f->unwind.defined || (f->task_predecessors && !f->unwind.tasks))))
+        (f->unwind.targets && (!f->unwind.defined || (f->task_predecessors && !f->unwind.tasks))) || !lower_holds(f))
         return false;
     for (uint32_t p = 0; f->array_values && p < source->parameter_count; ++p)
         if (f->array_values[p] != UINT32_MAX) f->define[f->array_values[p]] = 1;
@@ -4131,7 +4134,7 @@ static bool lower_liveness(LowerFunction *f) {
                     for (uint32_t e = 0; e < lower_edge_count(f->owner,f->source,term); ++e)
                         needed =
                             needed || f->live[(size_t) term->targets[e] * f->cell_count + cell];
-                if (needed && !f->live[at]) {
+                if (needed && !f->live[at] && (!f->holds || f->holds[at])) {
                     f->live[at] = 1;
                     changed = true;
                 }
@@ -6124,7 +6127,7 @@ static bool lower_edge_arguments(LowerFunction *f, uint32_t from, uint32_t targe
     for (uint32_t cell = 0; cell < f->cell_count; ++cell)
         if (lower_block_state_parameter(f,target,cell)) {
             XrLirValue state = f->states[(size_t) from * f->cell_count + cell];
-            if (!state.id && !lower_owner_empty(f, from, cell, &state)) return false;
+            if (!state.id && !lower_owner_empty(f, f->blocks[from], cell, &state)) return false;
             arguments[position++] = state;
         }
     if (status) arguments[position++] = f->unwind.status[f->unwind.sources[from] - 1];

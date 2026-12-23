@@ -59,6 +59,12 @@ static const ReleaseFlowCase release_flow_table[] = {
         {RELEASE_JOIN(0), RELEASE_PERHAPS(2,1), RELEASE_JOIN(2), RELEASE_RETURN(4)}},
     {"in a form that does not exist", XR_XIR_BAD_STRUCTURE, 1, {{.count=3}},
         {RELEASE_JOIN(0), RELEASE_PERHAPS(2,2), RELEASE_RETURN(0)}},
+    {"perhaps behind a way that made nothing", XR_XIR_OK, 4,
+        {{.count=1}, {.first=1,.count=2}, {.first=3,.count=1}, {.first=4,.count=2}},
+        {RELEASE_SPLIT(1,2), RELEASE_JOIN(0), RELEASE_JUMP(3), RELEASE_JUMP(3), RELEASE_PERHAPS(3,1), RELEASE_RETURN(0)}},
+    {"for sure behind a way that made nothing", XR_XIR_BAD_DOMINANCE, 4,
+        {{.count=1}, {.first=1,.count=2}, {.first=3,.count=1}, {.first=4,.count=2}},
+        {RELEASE_SPLIT(1,2), RELEASE_JOIN(0), RELEASE_JUMP(3), RELEASE_JUMP(3), RELEASE_END(3), RELEASE_RETURN(0)}},
     {"what the caller keeps", XR_XIR_BAD_TYPE, 1, {{.count=2}}, {RELEASE_END(0), RELEASE_RETURN(0)}},
     {"what owns nothing", XR_XIR_BAD_TYPE, 1, {{.count=2}}, {RELEASE_END(1), RELEASE_RETURN(0)}},
 };

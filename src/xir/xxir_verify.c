@@ -1620,6 +1620,8 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
                 function->operands[op->args[0] + a] : op->args[a];
             XrXirStatus status = local_operand(context->module->types, function, op, id, a);
             if (status == XR_XIR_OK) status = value_use(function, graph, i, id, operand_type);
+            /* A way that has not made the value yet holds nothing to release. */
+            if (status == XR_XIR_BAD_DOMINANCE && op->op == XR_XIR_RELEASE && op->immediate) status = XR_XIR_OK;
             if (status != XR_XIR_OK)
                 return status;
         }

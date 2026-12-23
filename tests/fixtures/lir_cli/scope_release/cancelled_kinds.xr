@@ -1,0 +1,127 @@
+// A cancelled wait releases every kind of binding after the cleanups that still read it.
+import runtime
+import time
+
+// Each Token keeps one channel alive, so the shared storage counts live tokens.
+final class Token {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) { this.tx = tx }
+    size() -> i64 { return this.tx.capacity }
+}
+fn token() -> Token {
+    const (tx, rx) = Channel<i64>(1)
+    return Token(tx)
+}
+fn unit() -> i64 {
+    const before = runtime.sharedBytes()
+    const t = token()
+    const bytes = runtime.sharedBytes() - before
+    return bytes / t.size()
+}
+const UNIT = unit()
+fn live() -> i64 { return runtime.sharedBytes() / UNIT }
+fn say(name: string, base: i64) { print("${name} ${live() - base}") }
+// The caller cancels the task when it reports that it goes to sleep.
+fn rest(ready: Sender<i64>) {
+    ready.send(1)
+    time.sleep(60000)
+}
+
+struct Pair {
+    token: Token
+    name: string
+}
+fn touch(list: ref Array<Token>) { list.push(token()) }
+// The binding is passed by reference, so it has storage of its own.
+fn placed(ready: Sender<i64>, base: i64, first: bool) {
+    var a = [token()]
+    defer { say("placed ${len(a)}", base) }
+    touch(ref a)
+    if (first) { rest(ready) }
+    var b = [token()]
+    touch(ref b)
+    rest(ready)
+    say("never", len(b))
+}
+fn grouped(ready: Sender<i64>, base: i64) {
+    const pair = Pair{
+        token: token(),
+        name: "pair" + "1"
+    }
+    const list = [token(), token()]
+    defer { say("${pair.name} ${len(list)}", base) }
+    defer {
+        // A cleanup can wait too and has bindings of its own.
+        const t = token()
+        time.sleep(1)
+        say("waited ${t.size()}", base)
+    }
+    rest(ready)
+    say("never", pair.token.size())
+}
+fn adopted(t: move Token, ready: Sender<i64>, base: i64) {
+    defer { say("adopted", base) }
+    rest(ready)
+    say("never", t.size())
+}
+fn adopts(ready: Sender<i64>, base: i64) { adopted(token(), ready, base) }
+// The cancellation comes while a cleanup of the normal way out waits.
+fn closing(ready: Sender<i64>, base: i64) {
+    const a = token()
+    defer {
+        const t = token()
+        ready.send(t.size())
+        time.sleep(20)
+        say("closed ${a.size()}", base)
+    }
+    const b = token()
+    say("closing ${b.size()}", base)
+}
+fn run() {
+    {
+        const (ready, seen) = Channel<i64>(1)
+        const base = live()
+        var task = go placed(ready, base, true)
+        seen.recv()
+        task.cancel()
+        print(task.awaitResult().ordinal)
+        say("first", base)
+    }
+    {
+        const (ready, seen) = Channel<i64>(1)
+        const base = live()
+        var task = go placed(ready, base, false)
+        seen.recv()
+        task.cancel()
+        print(task.awaitResult().ordinal)
+        say("second", base)
+    }
+    {
+        const (ready, seen) = Channel<i64>(1)
+        const base = live()
+        var task = go grouped(ready, base)
+        seen.recv()
+        task.cancel()
+        print(task.awaitResult().ordinal)
+        say("grouped", base)
+    }
+    {
+        const (ready, seen) = Channel<i64>(1)
+        const base = live()
+        var task = go adopts(ready, base)
+        seen.recv()
+        task.cancel()
+        print(task.awaitResult().ordinal)
+        say("adopts", base)
+    }
+    {
+        const (ready, seen) = Channel<i64>(1)
+        const base = live()
+        var task = go closing(ready, base)
+        seen.recv()
+        task.cancel()
+        print(task.awaitResult().ordinal)
+        say("closing", base)
+    }
+}
+run()

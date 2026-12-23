@@ -180,6 +180,23 @@
     "stdout": "body 0\nafter 0\n",
     "stderr": ""
   },
+  "cancelled_waits": {
+    "set_env": {"XRAY_WORKERS": "1"},
+    "exit": 0,
+    "stdout": "later 1\n2\nfirst 0\nlater 2\n2\nsecond 0\nround 1 2\ninner 3\nouter 1\n2\ninner 0\nmoved 2\n2\nkept 0\nmoved 1\n2\none 0\nmoved 1\n2\nagain 0\nmoved 0\n2\nboth 0\n",
+    "stderr": ""
+  },
+  "cancelled_kinds": {
+    "set_env": {"XRAY_WORKERS": "1"},
+    "exit": 0,
+    "stdout": "placed 2 2\n2\nfirst 0\nplaced 2 4\n2\nsecond 0\nwaited 1 4\npair1 2 3\n2\ngrouped 0\nadopted 1\n2\nadopts 0\nclosing 1 2\nclosed 1 3\n0\nclosing 0\n",
+    "stderr": ""
+  },
+  "shared_way_out": {
+    "exit": 0,
+    "stdout": "shared 0 0\nbehind 0\nshared 1 1\nbehind 0\nlast 1\nshared 2 1\nbehind 0\n",
+    "stderr": ""
+  },
   "argument_place_changes": {
     "exit": 0,
     "stdout": "node0x5\nx5\n17\n1\na1newa1\nm4zm4m4\nl5ql539\nql5\ns6!\nt7t7\nu8321u832u83u8\n",

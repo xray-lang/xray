@@ -30,7 +30,7 @@ static bool lower_owner_drop(LowerFunction *f, uint32_t b, XrLirValue *held) {
 
 /* What an edge carries for a cell that this way gave up: an owner that holds
  * nothing. The block behind it releases what the other ways bring. */
-static bool lower_owner_empty(LowerFunction *f, uint32_t b, uint32_t cell, XrLirValue *output) {
+static bool lower_owner_empty(LowerFunction *f, XrLirBlock block, uint32_t cell, XrLirValue *output) {
     Lower *c = f->owner;
     XrLirType type = f->cell_types[cell];
     if (!xr_lir_block_owner_type(c->module, type)) {
@@ -39,7 +39,7 @@ static bool lower_owner_empty(LowerFunction *f, uint32_t b, uint32_t cell, XrLir
     }
     const XrLirInstruction empty = {.op=XR_LIR_OWNER_EMPTY, .type=type,
         .bits=type == XR_LIR_ARRAY ? f->cell_elements[cell] : 0, .source=lower_source(c)};
-    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &empty, output));
+    return lower_build(c, xr_lir_emit_value(c->module, block, &empty, output));
 }
 
 /* An operation that read BINDING for itself ends that snapshot, so the next
@@ -79,6 +79,13 @@ static bool lower_physical_release(LowerFunction *f, uint32_t b, uint32_t value,
     XrLirValue cell = {0}, held = {0};
     if (!lower_released_type(f->owner, element) || lower_module_cell(f->owner, f->owner->function, value) != UINT32_MAX)
         return true;
+    if (perhaps) {
+        /* The edge of a way that made no storage has none to pass on, so each
+         * way that did make it ends it there. */
+        bool before = false;
+        if (!lower_made_before(f, value, b, &before)) return false;
+        if (!before) return true;
+    }
     if (!lower_value(f, value, &cell)) return false;
     XrLirInstruction take = {.op=XR_LIR_CELL_TAKE, .type=lower_type(f->owner, element), .bits=perhaps,
         .operands=&cell, .operand_count=1, .source=lower_source(f->owner)};

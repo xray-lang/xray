@@ -3220,10 +3220,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_text(c, ";\n");
             break;
         case XR_LIR_OWNER_EMPTY:
-            /* The home of a value holds nothing until the value is made. */
+            /* The home of a value holds nothing until the value is made, but
+             * the release behind this way finds it in the frame. */
             if (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS) {
                 c_text(c, "    "); c_value(c, v->result); c_text(c, " = NULL;\n");
-            }
+            } else c_values_ensure(c, 0);
             break;
         case XR_LIR_RUNE_IS:
         case XR_LIR_RUNE_FROM_I64: {
