@@ -50,7 +50,6 @@ if(WIN32)
 
 endif()
 include(${CMAKE_CURRENT_SOURCE_DIR}/cli/toolchain_config.cmake)
-add_subdirectory(cli/pe_version_owner)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cli/workspace_owner.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cli/source_paths_owner.cmake)
 
@@ -1425,7 +1424,6 @@ include(cli/toolchain_process_owned.cmake)
 include(cli/toolchain_algorithms.cmake)
 if(WIN32)
     add_subdirectory(cli/dependency_facts)
-    add_subdirectory(cli/file_lease_owner)
 endif()
 
 # ============================================================================
