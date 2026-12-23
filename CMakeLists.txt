@@ -3580,20 +3580,18 @@ if(BUILD_TESTS)
         TIMEOUT 30
     )
 
-    if(WIN32)
-        add_test(
-            NAME target_machine_msvc_fast_test_residue
-            COMMAND ${XRAY_PYTHON}
-                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/target-machine/phase0/test_msvc_fast_test_residue.py
-                    $<TARGET_FILE:xray>
-            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        )
-        set_tests_properties(target_machine_msvc_fast_test_residue PROPERTIES
-            LABELS "meta;target-machine;baseline;toolchain"
-            PROCESSORS 1
-            TIMEOUT 180
-        )
-    endif()
+    add_test(
+        NAME native_build_files
+        COMMAND ${XRAY_PYTHON} -X utf8
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/run_native_build_files.py
+                --xray $<TARGET_FILE:xray> --root ${CMAKE_CURRENT_SOURCE_DIR}
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+    set_tests_properties(native_build_files PROPERTIES
+        LABELS "cli;native;toolchain"
+        PROCESSORS 1
+        TIMEOUT 300
+    )
 
     # ========================================================================
     # Test discipline gates
