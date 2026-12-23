@@ -151,8 +151,8 @@ static bool source_hash_call(SourceContext *ctx, AstNode *node, const SourceValu
     const XrXirTypeNode *container = xr_xir_type_node(&ctx->types, receiver_type);
     /* Planning an argument can grow the type pool. Copy both identities first. */
     XrXirType key = container->element, element = container->result;
-    bool binary_set = member->operation >= XR_NATIVE_OPERATION_SET_UNION &&
-        member->operation <= XR_NATIVE_OPERATION_SET_IS_SUPERSET;
+    bool binary_set = member->parameter_count &&
+        xr_native_shape_is(member->parameters[0].type, XR_NATIVE_SHAPE_SET);
     XrXirType parameters[2]={XR_XIR_UNIT,XR_XIR_UNIT};
     for (uint32_t i = 0; i < member->parameter_count; ++i) {
         parameters[i] = binary_set ? receiver_type :

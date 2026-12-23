@@ -1,32 +1,34 @@
 // @native-type id=11
 struct Set<T: Hashable> {
-    // @native-operation SET_ADD allocation=may_heap failures=allocation,retain,limit ownership=unit
+    @native("set_add", builtin)
     ref add(value: T)
-    // @native-operation HASH_CONTAINS allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("hash_contains", builtin)
     contains(value: T) -> bool
-    // @native-operation HASH_DELETE allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("hash_delete", builtin)
     ref delete(value: T) -> bool
-    // @native-operation HASH_CLEAR allocation=may_heap failures=allocation,retain,limit ownership=unit
+    @native("hash_clear", builtin)
     ref clear()
-    // @native-operation HASH_VALUES allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("hash_values", builtin)
     values() -> Array<T>
-    // @native-operation HASH_FOR_EACH allocation=may_heap failures=allocation,retain,limit,callback ownership=unit
+    @native("hash_for_each", builtin)
     forEach(callback: fn(value: T)) -> ()
-    // @native-operation SET_UNION allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("set_union", builtin)
     union(other: Set<T>) -> Set<T>
-    // @native-operation SET_INTERSECTION allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("set_intersection", builtin)
     intersection(other: Set<T>) -> Set<T>
-    // @native-operation SET_DIFFERENCE allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("set_difference", builtin)
     difference(other: Set<T>) -> Set<T>
-    // @native-operation SET_SYMMETRIC_DIFFERENCE allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("set_symmetric_difference", builtin)
     symmetricDifference(other: Set<T>) -> Set<T>
-    // @native-operation SET_IS_SUBSET allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("set_is_subset", builtin)
     isSubset(other: Set<T>) -> bool
-    // @native-operation SET_IS_SUPERSET allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("set_is_superset", builtin)
     isSuperset(other: Set<T>) -> bool
-    // @native-operation HASH_VALUES allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("hash_values", builtin)
     toArray() -> Array<T>
     // Iteration protocol — yields each element T (used by for-in).
+    @native("set_iterator", unimplemented)
     iterator() -> Iterator<T>
+    @native("set_to_string", unimplemented)
     toString() -> string
 }

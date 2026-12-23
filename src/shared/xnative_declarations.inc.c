@@ -676,14 +676,14 @@ static const XrNativeMemberDeclaration xr_native_map_members[] = {
     {8, "values", "() -> Array<V>", 18, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_HASH_VALUES, NULL, 0, 56, 0},
     {9, "entries", "() -> Array<(K, V)>", 20, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_MAP_ENTRIES, NULL, 0, 58, 0},
     {10, "forEach", "(callback: fn(key: K, value: V)) -> ()", 22, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_HASH_FOR_EACH, xr_native_map_parameters_9, 1, 11, 0},
-    {11, "iterator", "() -> Iterator<K>", 26, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 22, 0},
-    {12, "entriesIterator", "() -> Iterator<(K, V)>", 27, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 59, 0},
-    {13, "toString", "() -> string", 28, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 4, 0},
+    {11, "iterator", "() -> Iterator<K>", 27, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 22, 0},
+    {12, "entriesIterator", "() -> Iterator<(K, V)>", 29, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 59, 0},
+    {13, "toString", "() -> string", 31, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 4, 0},
 };
 static const char *const xr_native_map_type_parameters[] = {"K", "V"};
 static const XrNativeTypeDeclaration xr_native_map = {
     10, XR_NATIVE_DECLARATION_VALUE, "Map", xr_native_map_type_parameters, 2,
-    "stdlib/types/map.xr", "xray-native:prelude/Map", {{152, 174, 173, 227, 99, 139, 237, 69, 198, 150, 124, 119, 177, 10, 253, 197, 55, 146, 149, 229, 204, 81, 66, 104, 73, 204, 54, 161, 33, 167, 78, 252}},
+    "stdlib/types/map.xr", "xray-native:prelude/Map", {{107, 111, 131, 77, 42, 157, 14, 76, 38, 122, 116, 44, 131, 170, 84, 246, 3, 130, 11, 191, 147, 117, 100, 233, 168, 113, 63, 49, 180, 17, 102, 116}},
     2, 8, xr_native_map_members, 13
 };
 
@@ -731,13 +731,13 @@ static const XrNativeMemberDeclaration xr_native_set_members[] = {
     {11, "isSubset", "(other: Set<T>) -> bool", 24, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_SET_IS_SUBSET, xr_native_set_parameters_10, 1, 8, 0},
     {12, "isSuperset", "(other: Set<T>) -> bool", 26, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_SET_IS_SUPERSET, xr_native_set_parameters_11, 1, 8, 0},
     {13, "toArray", "() -> Array<T>", 28, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_HASH_VALUES, NULL, 0, 3, 0},
-    {14, "iterator", "() -> Iterator<T>", 30, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 22, 0},
-    {15, "toString", "() -> string", 31, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 4, 0},
+    {14, "iterator", "() -> Iterator<T>", 31, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 22, 0},
+    {15, "toString", "() -> string", 33, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 4, 0},
 };
 static const char *const xr_native_set_type_parameters[] = {"T"};
 static const XrNativeTypeDeclaration xr_native_set = {
     11, XR_NATIVE_DECLARATION_VALUE, "Set", xr_native_set_type_parameters, 1,
-    "stdlib/types/set.xr", "xray-native:prelude/Set", {{249, 114, 41, 96, 14, 174, 192, 182, 48, 182, 202, 94, 153, 82, 97, 198, 198, 200, 168, 12, 171, 26, 137, 211, 165, 171, 116, 179, 18, 122, 44, 59}},
+    "stdlib/types/set.xr", "xray-native:prelude/Set", {{67, 209, 175, 98, 117, 232, 187, 253, 134, 63, 246, 236, 37, 60, 200, 168, 250, 128, 75, 127, 154, 216, 67, 26, 173, 111, 242, 152, 92, 106, 84, 29}},
     2, 8, xr_native_set_members, 15
 };
 
