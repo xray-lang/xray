@@ -89,7 +89,11 @@ def _talk(server: subprocess.Popen, session: dict, port: int, deadline: float) -
 
 
 def run(session: dict, port: int, argv: list, *, cwd: Path, env: dict, timeout: float) -> proc.ProcResult:
-    """Run the server for one session; exit 0 means that every reply matched."""
+    """Run the server for one session; exit 0 means that every reply matched.
+
+    timeout is the limit in an ordinary build for the start and all requests.
+    """
+    timeout = proc.scaled_timeout(timeout)
     group = {} if os.name == "nt" else {"start_new_session": True}
     server = subprocess.Popen([str(arg) for arg in argv], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, **group)

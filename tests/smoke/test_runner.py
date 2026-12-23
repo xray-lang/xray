@@ -254,11 +254,11 @@ class ServerSessionTests(unittest.TestCase):
                          {"method": "GET", "path": "/old", "status": 302, "reply": "moved",
                           "headers": {"Location": "/new"}}]
 
-    def run_session(self, requests, connections=1000):
+    def run_session(self, requests, connections=1000, script=SERVER, timeout=20):
         port = server_session.free_port()
-        argv = [sys.executable, "-c", SERVER, port, connections]
+        argv = [sys.executable, "-c", script, port, connections]
         return server_session.run({"port": 3000, "requests": requests}, port, argv,
-                                  cwd=self.root, env=dict(smoke.os.environ), timeout=20)
+                                  cwd=self.root, env=dict(smoke.os.environ), timeout=timeout)
 
     def test_every_reply_matches_and_the_port_is_the_written_one(self):
         actual = self.run_session(self.requests)
@@ -275,6 +275,13 @@ class ServerSessionTests(unittest.TestCase):
         for connections in (0, 2):
             with self.subTest(connections=connections):
                 self.assertNotEqual(self.run_session(self.requests, connections).returncode, 0)
+
+    def test_an_instrumented_build_stretches_the_limit(self):
+        slow = "import time; time.sleep(1)\n" + SERVER
+        for scale, code in (("1", 1), ("100", 0)):
+            with self.subTest(scale=scale), patch.dict(smoke.os.environ, XRAY_TEST_TIMEOUT_SCALE=scale):
+                actual = self.run_session(self.requests, script=slow, timeout=0.5)
+                self.assertEqual(actual.returncode, code, actual.stderr)
 
     def test_a_session_requires_its_whole_shape(self):
         example = {"id": "server", "session": "session.json"}
