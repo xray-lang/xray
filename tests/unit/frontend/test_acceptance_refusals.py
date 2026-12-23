@@ -163,7 +163,7 @@ class RefusalTests(unittest.TestCase):
         cli = dict(target="synthetic", buildProfile="Release")
         good = program("ok.xr", aliases=[])
         result = dict(id=good["id"], status="pass", bytes=20, normalized_bytes=15,
-                      functions={"body": {"bytes": 12}})
+                      functions={"body": {"offset": 0, "bytes": 12, "shape": "body", "signature": "body"}})
 
         def report(old):
             inputs, rows = [good], [result]

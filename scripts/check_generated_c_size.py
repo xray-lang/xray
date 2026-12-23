@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from difflib import SequenceMatcher
 from functools import partial
 from hashlib import sha256
 import json
@@ -30,6 +31,7 @@ BOUNDARY = re.compile(rb"^[ \t]*#(?:\\\r?\n|[^\n])*|//[^\n]*|/\*.*?\*/|" + STRIN
                       + rb"|'(?:\\.|[^'\\])*'|[{};]", re.MULTILINE | re.DOTALL)
 LOCATION = re.compile(rb'\s*\{\s*(' + STRING + rb'),\s*(\d+),')
 NAME = re.compile(rb'\s*\{\s*\(void \(\*\)\(void\)\)(\w+),\s*((?:' + STRING + rb'\s*)+),\s*(\d+)\s*\},')
+NUMBER = re.compile("[0-9]+")
 DIGEST = re.compile("[0-9a-f]{64}")
 
 
@@ -42,6 +44,11 @@ def unquote(literal: bytes) -> bytes:
     """The emitter quotes backslashes and quotes, and writes other escapes as octal."""
     return re.sub(rb'\\([0-7]{3}|[\\"])',
                   lambda m: bytes([int(m[1], 8)]) if len(m[1]) == 3 else m[1], literal[1:-1])
+
+
+def text_shape(text: bytes) -> str:
+    """Emission ids, location indexes and other numbers move when an earlier function changes."""
+    return sha256(NUMBER.sub("#", text.decode("latin1")).encode("latin1")).hexdigest()
 
 
 def location_delta(body: bytes, roots: tuple[Path, ...]) -> int:
@@ -109,7 +116,8 @@ def inspect_c(raw: bytes, roots: tuple[Path, ...] = ()) -> dict:
                 require(len(declared) == 1, f"unknown top-level declaration: {header[:120]!r}")
                 name = declared[0][0]
                 require(name not in functions, f"duplicate definition: {name}")
-                functions[name] = {"offset": begin, "bytes": end - begin}
+                functions[name] = {"offset": begin, "bytes": end - begin, "shape": text_shape(raw[begin:end]),
+                                   "signature": text_shape(header)}
             start = end
         elif not depth and (value == b";" or value.lstrip().startswith(b"#") or (
                 value.startswith((b"//", b"/*")) and not raw[start:token.start()].strip())):
@@ -426,6 +434,8 @@ def validate(programs: list[dict], rows: list[dict], peers: dict | None = None,
             size, offset = fn["bytes"], fn["offset"]
             require(symbol and type(size) is int and size > 0 and type(offset) is int
                     and offset >= end, f"{key}: invalid function interval: {symbol}")
+            require(all(isinstance(fn.get(field), str) and DIGEST.fullmatch(fn[field])
+                        for field in ("shape", "signature")), f"{key}: invalid function shape: {symbol}")
             end = offset + size
         require(end <= row["bytes"] and sum(f["bytes"] for f in row["functions"].values())
                 <= row["normalized_bytes"], f"{key}: function outside generated C")
@@ -485,41 +495,82 @@ def load(directory: Path) -> tuple[dict, list[dict], list[dict]]:
     return report["compiler"]["identity"], programs, rows
 
 
-def function_groups(row: dict) -> dict:
-    """A source function's numeric emission id can change when other functions move."""
-    groups = defaultdict(dict)
-    for symbol, fn in row["functions"].items():
-        source = fn.get("source_name")
-        role = symbol.rstrip("0123456789") if source is not None else symbol
-        groups[role, source][symbol] = fn["bytes"]
-    return groups
+def match_functions(before: dict, after: dict) -> tuple[dict[str, str], list[tuple]]:
+    """Find the later definition of each function, and the names that fit several.
+
+    A function's number depends on the functions around it, and the compiler
+    names only the functions that a stack report may need. A name that is unique
+    on both sides decides first, then an unchanged text. What is left has changed:
+    equal names or signatures match in emission order between the known pairs.
+    """
+    def by_name(fn):
+        return fn["kind"], fn.get("source_name")
+
+    def by_shape(fn):
+        return fn["kind"], fn["shape"]
+
+    def by_signature(fn):
+        return fn["kind"], fn["signature"]
+
+    old, new = ([dict(fn, symbol=symbol, kind=NUMBER.sub("#", symbol))
+                 for symbol, fn in sorted(functions.items(), key=lambda pair: pair[1]["offset"])]
+                for functions in (before, after))
+    pairs, origin, ambiguous = {}, {}, []
+
+    def join(left, right):
+        for prior, current in zip(left, right):
+            names = {prior.get("source_name"), current.get("source_name")} - {None}
+            if prior["symbol"] not in pairs and current["symbol"] not in origin and len(names) < 2:
+                pairs[prior["symbol"]] = current["symbol"]
+                origin[current["symbol"]] = prior["symbol"]
+
+    def groups(functions, used, key):
+        found = defaultdict(list)
+        for fn in functions:
+            if fn["symbol"] not in used and None not in key(fn):
+                found[key(fn)].append(fn)
+        return found
+
+    def align(key):
+        left = [fn["symbol"] if fn["symbol"] in pairs else key(fn) for fn in old]
+        right = [origin.get(fn["symbol"]) or key(fn) for fn in new]
+        for i, j, n in SequenceMatcher(None, left, right, autojunk=False).get_matching_blocks():
+            join(old[i:i + n], new[j:j + n])
+
+    def anywhere(key):
+        left, right = groups(old, pairs, key), groups(new, origin, key)
+        for group in sorted(left.keys() & right.keys()):
+            yield group, left[group], right[group]
+
+    for _, left, right in anywhere(by_name):
+        if len(left) == len(right) == 1:
+            join(left, right)
+    align(by_shape)
+    for _, left, right in anywhere(by_shape):
+        join(left, right)
+    for group, left, right in anywhere(by_name):
+        if len(left) == len(right):
+            join(left, right)
+        else:
+            ambiguous.append(group)
+    align(by_signature)
+    for _, left, right in anywhere(by_signature):
+        if len(left) == len(right):
+            join(left, right)
+    return pairs, ambiguous
 
 
 def compare_functions(before: dict, after: dict, failures: list[str]) -> Counter:
     key = before["id"]
-    old, new = function_groups(before), function_groups(after)
-    counts = Counter(matched=0, removed=0, added=0)
-    for group in sorted(old.keys() | new.keys(), key=str):
-        left, right = old.get(group, {}), new.get(group, {})
-        if not left or not right:
-            counts["added"] += len(right)
-            counts["removed"] += len(left)
-            continue
-        # A duplicated display name can be matched only if the symbols agree.
-        if len(left) == len(right) == 1:
-            pairs = [(next(iter(left)), next(iter(right)))]
-        elif left.keys() == right.keys():
-            pairs = [(symbol, symbol) for symbol in sorted(left)]
-        else:
-            failures.append(f"{key}: ambiguous function identity: {group}")
-            continue
-        for prior, current in pairs:
-            counts["matched"] += 1
-            if right[current] >= 2 * left[prior]:
-                failures.append(f"{key}: {prior} -> {current}: {left[prior]} -> {right[current]} C bytes")
-    if not counts["matched"]:
+    old, new = before["functions"], after["functions"]
+    pairs, ambiguous = match_functions(old, new)
+    failures.extend(f"{key}: ambiguous function identity: {group}" for group in ambiguous)
+    for prior, current in sorted(pairs.items()):
+        if new[current]["bytes"] >= 2 * old[prior]["bytes"]:
+            failures.append(f"{key}: {prior} -> {current}: {old[prior]['bytes']} -> {new[current]['bytes']} C bytes")
+    if not pairs:
         failures.append(f"{key}: no matching function definitions")
-    return counts
+    return Counter(matched=len(pairs), removed=len(old) - len(pairs), added=len(new) - len(pairs))
 
 
 def reviewed_inputs(before: list[dict], after: list[dict], records: dict[str, dict]) -> dict[str, dict]:

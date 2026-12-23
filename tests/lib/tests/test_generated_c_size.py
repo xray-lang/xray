@@ -43,6 +43,13 @@ def generated(key, raw=C, *, path=None, work=None):
     return dict(id=key, argv=argv, **success(argv[-1]), **size.inspect_c(raw))
 
 
+def program(*definitions):
+    """Definitions as symbol, name in the report list or None, and body."""
+    listed = b"".join(b'    { (void (*)(void))%s, "%s", %d },\n' % (s, n, len(n)) for s, n, _ in definitions if n)
+    return b"".join(b"static int %s(void) { %s }\n" % (s, body) for s, _, body in definitions) + (
+        b"static const XrtFunctionName xrl_functions[] = {\n" + listed + b"};\n")
+
+
 def rejection():
     key = "demo.xr"
     suffix = ":2:4: error[E0331]: unknown name"
@@ -103,7 +110,9 @@ struct Result *g(void (*call)(int)) {
         self.assertEqual(set(report["functions"]), {"f", "g"})
         start = raw.index(b"static int f(void) {")
         end = raw.index(b"\nstruct Result")
-        self.assertEqual(report["functions"]["f"], {"offset": start, "bytes": end - start})
+        self.assertEqual(report["functions"]["f"], {
+            "offset": start, "bytes": end - start, "shape": size.text_shape(raw[start:end]),
+            "signature": size.text_shape(b"static int f(void)")})
         self.assertEqual(report["bytes"], len(raw))
         self.assertEqual(report["normalized_bytes"], len(raw))
         self.assertEqual(report["sha256"], sha256(raw).hexdigest())
@@ -204,16 +213,49 @@ class Comparison(unittest.TestCase):
             if count:
                 self.assertIn("case: f -> f", errors[0])
 
+    def functions(self, before, after):
+        report, errors = size.compare(snapshot(generated("case", program(*before).ljust(4000))),
+                                      snapshot(generated("case", program(*after).ljust(4000))))
+        return report["functions"], errors
+
     def test_identity_survives_renumbering_but_ambiguous_groups_fail(self):
-        before = generated("case")
-        before["functions"] = {"xrl_f7": {"source_name": "main", "bytes": 20}}
-        after = generated("case")
-        after["functions"] = {"xrl_f3": {"source_name": "main", "bytes": 40}}
-        _, errors = size.compare(snapshot(before), snapshot(after))
+        before = [(b"xrl_f7", b"main", b"return 1;")]
+        _, errors = self.functions(before, [(b"xrl_f3", b"main", b"return 1; " * 9)])
         self.assertIn("xrl_f7 -> xrl_f3", errors[0])
-        after["functions"]["xrl_f4"] = {"source_name": "main", "bytes": 2}
-        _, errors = size.compare(snapshot(before), snapshot(after))
-        self.assertIn("ambiguous", errors[0])
+        grown = [(b"xrl_f3", b"main", b"return 1; " * 9), (b"xrl_f4", b"main", b"return;")]
+        _, errors = self.functions(before, grown)
+        self.assertEqual(errors, ["case: ambiguous function identity: ('xrl_f#', 'main')",
+                                  "case: xrl_f7 -> xrl_f3: 37 -> 118 C bytes"])
+        # The same text settles which one is new.
+        counts, errors = self.functions(before, [grown[0], (b"xrl_f4", b"main", b"return 2;")])
+        self.assertEqual((counts, errors), ({"matched": 1, "removed": 0, "added": 1}, []))
+
+    def test_functions_match_after_the_report_list_drops_their_names(self):
+        bodies = (b"init", b"return 1;"), (b"init", b"return f(2);"), (b"init", b"while (g(3)) {}")
+        before = [(b"xrl_f%d" % n, name, body) for n, (name, body) in enumerate(bodies)]
+        for kept in range(3):
+            after = [(symbol, name if n == kept else None, body) for n, (symbol, name, body) in enumerate(before)]
+            with self.subTest(kept=kept):
+                self.assertEqual(self.functions(before, after), ({"matched": 3, "removed": 0, "added": 0}, []))
+
+    def test_nameless_functions_match_by_text_and_order_and_not_by_number(self):
+        before = [(b"xrl_f1", None, b"return 1;"), (b"xrl_f2", None, b"return f(2);"),
+                  (b"xrl_edge_2_1_1", None, b"return e(xrl_f1);"), (b"xrl_f3", None, b"while (g(3)) {}")]
+        # A new function moves every number, and the one after the edge grows.
+        after = [(b"xrl_f1", None, b"for (;;) h(1);"), (b"xrl_f2", None, b"return 1;"),
+                 (b"xrl_f3", None, b"return f(2);"), (b"xrl_edge_3_1_1", None, b"return e(xrl_f2);"),
+                 (b"xrl_f4", None, b"while (g(3)) {}")]
+        self.assertEqual(self.functions(before, after), ({"matched": 4, "removed": 0, "added": 1}, []))
+        after[-1] = (b"xrl_f4", None, b"while (g(3)) {} " * 9)
+        counts, errors = self.functions(before, after)
+        self.assertEqual(counts, {"matched": 4, "removed": 0, "added": 1})
+        self.assertEqual(len(errors), 1)
+        self.assertIn("case: xrl_f3 -> xrl_f4: ", errors[0])
+
+    def test_different_names_never_match(self):
+        counts, errors = self.functions([(b"xrl_f1", b"open", b"return 1;")], [(b"xrl_f1", b"close", b"return 1;")])
+        self.assertEqual(counts, {"matched": 0, "removed": 1, "added": 1})
+        self.assertEqual(errors, ["case: no matching function definitions"])
 
     def test_missing_changed_and_refused_inputs_remain_red(self):
         left = snapshot(generated("same"), generated("other"))
@@ -338,6 +380,12 @@ class Evidence(unittest.TestCase):
             size.validate(self.programs, self.rows[:-1])
         with self.assertRaises(ValueError):
             size.validate(self.programs, self.rows[::-1])
+        for change in ({}, {"shape": "f" * 63}, {"signature": None}):
+            rows = deepcopy(self.rows)
+            fn = rows[0]["functions"]["f"]
+            fn.update(change) if change else fn.pop("shape")
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "function shape"):
+                size.validate(self.programs, rows)
         self.rows[0]["functions"]["f"]["offset"] += 100
         with self.assertRaisesRegex(ValueError, "outside"):
             size.validate(self.programs, self.rows)
