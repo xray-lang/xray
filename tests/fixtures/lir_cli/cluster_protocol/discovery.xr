@@ -1,0 +1,43 @@
+import { ClusterDiscoveryAnnouncement, decodeDiscoveryAnnouncement, encodeDiscoveryAnnouncement, shouldJoinDiscoveredNode } from cluster
+
+const sent = ClusterDiscoveryAnnouncement{ name: "node-a", port: 47201 }
+const packet = encodeDiscoveryAnnouncement("a shared secret", sent)!
+fn show(bytes: Array<u8>) {
+    var line = ""
+    for (var i = 0; i < len(bytes); i++) { line += " " + bytes[i].toString() }
+    print("wire:" + line)
+}
+show(packet)
+
+fn read(label: string, secret: string, data: Array<u8>) {
+    const got = decodeDiscoveryAnnouncement(secret, data)
+    if (got == null) {
+        print(label + ": null")
+        return
+    }
+    print(label + ":", got!.name, got!.port)
+}
+
+fn changed(at: i64) -> Array<u8> {
+    var out = copy packet
+    out[at] = out[at] ^ 1
+    return out
+}
+
+read("same secret", "a shared secret", packet)
+read("other secret", "another secret", packet)
+read("no secret", "", packet)
+read("changed name", "a shared secret", changed(11))
+read("changed port", "a shared secret", changed(13))
+read("changed tag", "a shared secret", changed(45))
+read("old version", "a shared secret", changed(4))
+read("short", "a shared secret", copy packet[0:45])
+print("bad name:", encodeDiscoveryAnnouncement("x", ClusterDiscoveryAnnouncement{ name: "a\nb", port: 1 }) == null)
+print("bad port:", encodeDiscoveryAnnouncement("x", ClusterDiscoveryAnnouncement{ name: "a", port: 65536 }) == null)
+
+const none: Array<string> = []
+const known: Array<string> = ["node-b", "node-a"]
+print("join new:", shouldJoinDiscoveredNode("self", none, none, sent))
+print("join self:", shouldJoinDiscoveredNode("node-a", none, none, sent))
+print("join connected:", shouldJoinDiscoveredNode("self", known, none, sent))
+print("join departed:", shouldJoinDiscoveredNode("self", none, known, sent))

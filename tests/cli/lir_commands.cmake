@@ -272,7 +272,7 @@ set_tests_properties(test_lir_cli_compress_readers PROPERTIES
     TIMEOUT 120 PROCESSORS 1 LABELS "cli;lir;native;stdlib;regression")
 
 # Protocol rules of the network modules, with expectations taken from their RFCs.
-foreach(module http http2 ws)
+foreach(module cluster http http2 ws)
     add_test(NAME test_lir_cli_${module}_protocol
         COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
             --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}

@@ -1,43 +1,53 @@
 import cluster
-import { ClusterConfig, ClusterDiscoveryAnnouncement, ClusterInfo, ClusterTlsOptions } from cluster
+import {
+    ClusterConfig,
+    ClusterDiscoveryAnnouncement,
+    ClusterInfo,
+    ClusterStartError,
+    ClusterTlsOptions,
+} from cluster
+
+fn startError(config: ClusterConfig) -> string {
+    try {
+        cluster.start(config)
+    } catch (error: ClusterStartError) {
+        return error.name
+    }
+    return "started"
+}
 
 @test
 fn test_xray_owned_discovery_protocol_and_admission() {
     var value: ClusterDiscoveryAnnouncement = ClusterDiscoveryAnnouncement{
         name: "node-a",
-        port: 47201,
-        clusterHash: 0x0102030405060708 as u64
+        port: 47201
     }
-    var packet = cluster.encodeDiscoveryAnnouncement(value)
+    var packet = cluster.encodeDiscoveryAnnouncement("shared", value)
     expect(packet != null)
-    expectEqual(len(packet!), 22)
+    expectEqual(len(packet!), 46)
     expectEqual(packet![0], 0x58)
     expectEqual(packet![1], 0x52)
     expectEqual(packet![2], 0x44)
     expectEqual(packet![3], 0x59)
-    expectEqual(packet![4], 2)
+    expectEqual(packet![4], 3)
     expectEqual(packet![5], 6)
     expectEqual(packet![12], 0xB8)
     expectEqual(packet![13], 0x61)
-    for (var i = 0; i < 8; i++) { expectEqual(packet![14 + i], (i + 1) as u8) }
 
-    var decoded = cluster.decodeDiscoveryAnnouncement(packet!)
+    var decoded = cluster.decodeDiscoveryAnnouncement("shared", packet!)
     expect(decoded != null)
     expectEqual(decoded!.name, "node-a")
     expectEqual(decoded!.port, 47201)
-    expectEqual(decoded!.clusterHash, value.clusterHash)
+    expect(cluster.decodeDiscoveryAnnouncement("other", packet!) == null)
 
     var connected: Array<string> = ["node-b"]
     var departed: Array<string> = []
-    expect(cluster.shouldJoinDiscoveredNode("self", connected, departed, decoded!,
-                                            value.clusterHash))
+    expect(cluster.shouldJoinDiscoveredNode("self", connected, departed, decoded!))
     connected.push("node-a")
-    expect(!cluster.shouldJoinDiscoveredNode("self", connected, departed, decoded!,
-                                             value.clusterHash))
+    expect(!cluster.shouldJoinDiscoveredNode("self", connected, departed, decoded!))
     connected.clear()
     departed.push("node-a")
-    expect(!cluster.shouldJoinDiscoveredNode("self", connected, departed, decoded!,
-                                             value.clusterHash))
+    expect(!cluster.shouldJoinDiscoveredNode("self", connected, departed, decoded!))
 }
 
 @test
@@ -56,7 +66,7 @@ fn test_xray_owned_admission_policy() {
         secret: "0123456789012345678901234567890123456789012345678901234567890123",
         tls: null
     }
-    expect(!cluster.start(longSecret))
+    expectEqual(startError(longSecret), "InvalidSecret")
 
     var incompleteTls: ClusterTlsOptions = ClusterTlsOptions{
         enabled: true,
@@ -71,7 +81,7 @@ fn test_xray_owned_admission_policy() {
         secret: null,
         tls: incompleteTls
     }
-    expect(!cluster.start(incompleteTlsConfig))
+    expectEqual(startError(incompleteTlsConfig), "InvalidTlsOptions")
 
     var missingTlsIdentity: ClusterTlsOptions = ClusterTlsOptions{
         enabled: true,
@@ -86,7 +96,7 @@ fn test_xray_owned_admission_policy() {
         secret: null,
         tls: missingTlsIdentity
     }
-    expect(!cluster.start(missingTlsIdentityConfig))
+    expectEqual(startError(missingTlsIdentityConfig), "InvalidTlsOptions")
 }
 
 @test
@@ -108,7 +118,8 @@ fn test_xray_owned_health_and_tombstone_policy() {
     expectEqual(detector.sampleCount, cluster.PHI_WINDOW_SIZE)
 
     expect(!cluster.heartbeatIsDead(99.0, 2, 14999, 2, 15000, 3))
-    expect(cluster.heartbeatIsDead(99.0, 3, 0, 0, 15000, 3))
+    expect(!cluster.heartbeatIsDead(99.0, 3, 15000, 0, 15000, 3))
+    expect(cluster.heartbeatIsDead(99.0, 3, 15001, 0, 15000, 3))
     expect(cluster.heartbeatIsDead(0.0, 2, 15001, 2, 15000, 3))
 
     expect(cluster.tombstoneIsLive(1000, 60999))
@@ -124,7 +135,7 @@ fn test_typed_start_and_info() {
         secret: null,
         tls: null
     }
-    expect(cluster.start(config))
+    try! cluster.start(config)
 
     var info: ClusterInfo = cluster.info()!
     expectEqual(info.self, "typed-control-test")

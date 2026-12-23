@@ -1,8 +1,8 @@
 import cluster
 import { ClusterConfig } from cluster
 
-fn startNode() -> bool {
-    return cluster.start(ClusterConfig{name: "worker", port: 0, secret: null, tls: null})
+fn startNode() {
+    try! cluster.start(ClusterConfig{name: "worker", port: 0, secret: null, tls: null})
 }
 var task = go startNode()
-print(await task)
+await task

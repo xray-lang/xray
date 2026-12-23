@@ -1,0 +1,44 @@
+import cluster
+import mem
+import net
+import { ClusterConfig, ClusterStartError, ClusterTlsOptions } from cluster
+
+fn config(name: string, port: i64) -> ClusterConfig {
+    return ClusterConfig{ name: name, port: port, secret: null, tls: null }
+}
+
+fn starting(label: string, given: ClusterConfig) {
+    try {
+        cluster.start(given)
+        print(label + ": started")
+    } catch (e: ClusterStartError) {
+        print(label + ":", e.name)
+    }
+}
+
+starting("name", config("a\nb", 0))
+starting("port", config("a", 65536))
+starting("timeout below the interval", ClusterConfig{
+    name: "a", port: 0, secret: null, tls: null, heartbeatIntervalMs: 1000, heartbeatTimeoutMs: 999 })
+starting("no checks", ClusterConfig{ name: "a", port: 0, secret: null, tls: null, maxMissedHeartbeats: 0 })
+starting("secret of 64 bytes", ClusterConfig{ name: "a", port: 0, secret: "x".repeat(64), tls: null })
+starting("secret with a zero byte", ClusterConfig{ name: "a", port: 0, secret: "a\u{0}b", tls: null })
+starting("certificate without a key", ClusterConfig{ name: "a", port: 0, secret: null, tls: ClusterTlsOptions{
+    enabled: true, caFile: null, certFile: "server.crt", keyFile: null, insecure: false } })
+starting("no certificate", ClusterConfig{ name: "a", port: 0, secret: null, tls: ClusterTlsOptions{
+    enabled: true, caFile: null, certFile: null, keyFile: null, insecure: true } })
+starting("missing certificate files", ClusterConfig{ name: "a", port: 0, secret: null, tls: ClusterTlsOptions{
+    enabled: true, caFile: null, certFile: "missing.crt", keyFile: "missing.key", insecure: false } })
+
+const taken = try! net.listen(0, 1)
+starting("port in use", config("a", net.port(taken)))
+net.close(taken)
+
+starting("valid", config("a", 0))
+starting("second", config("b", 0))
+print("hops:", cluster.send("a.b", mem.Buffer(64), 256).name)
+print("negative hops:", cluster.send("a.b", mem.Buffer(64), -1).name)
+print("topic:", cluster.send("a.*", mem.Buffer(64), 1).name)
+cluster.stop()
+starting("after stop", config("b", 0))
+cluster.stop()

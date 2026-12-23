@@ -4,10 +4,12 @@ import {
     ClusterCoroExit,
     ClusterHandshakeAck,
     ClusterHandshakeRequest,
+    ClusterTransportFrame,
     FRAME_CORO_EXIT,
     FRAME_CORO_MONITOR,
     FRAME_HANDSHAKE_ERR,
     FRAME_HEARTBEAT_PING,
+    HandshakeSide,
     PHI_WINDOW_SIZE,
     PhiDetector
 } from cluster
@@ -35,23 +37,34 @@ print(cluster.decodeFrame(Array<u8>([0, 0, 0, 1, 0x09])) == null)
 
 var envelope = Array<u8>(64)
 for (var i = 0; i < len(envelope); i++) { envelope[i] = i as u8 }
-var transportWire = cluster.encodeTransportFrame(3, "bench.payload", envelope)
-try! expectEqual(len(transportWire!), 84)
-try! expectEqual(transportWire![3], 80)
+fn message(topic: string, bytes: Array<u8>) -> ClusterTransportFrame {
+    var origin = Array<u8>(16)
+    for (var i = 0; i < len(origin); i++) { origin[i] = (200 + i) as u8 }
+    return ClusterTransportFrame{ hopLimit: 3, origin: origin, sequence: 258, topic: topic, envelope: bytes }
+}
+var transportWire = cluster.encodeTransportFrame(message("bench.payload", envelope))
+try! expectEqual(len(transportWire!), 108)
+try! expectEqual(transportWire![3], 104)
 try! expectEqual(transportWire![4], 7)
 try! expectEqual(transportWire![5], 3)
-try! expectEqual(transportWire![6], 13)
-try! expectEqual(transportWire![20], 0)
-try! expectEqual(transportWire![83], 63)
+try! expectEqual(transportWire![6], 200)
+try! expectEqual(transportWire![21], 215)
+try! expectEqual(transportWire![28], 1)
+try! expectEqual(transportWire![29], 2)
+try! expectEqual(transportWire![30], 13)
+try! expectEqual(transportWire![44], 0)
+try! expectEqual(transportWire![107], 63)
 print(transportWire)
 var transport = cluster.decodeTransportFrame(transportWire!)
 print(transport!.hopLimit)
+print(transport!.origin)
+print(transport!.sequence)
 print(transport!.topic)
 print(len(transport!.envelope))
 print(transport!.envelope[0])
 print(transport!.envelope[63])
-print(cluster.encodeTransportFrame(3, "events.*", Array<u8>(64)) == null)
-print(cluster.encodeTransportFrame(3, "events.user", Array<u8>(63)) == null)
+print(cluster.encodeTransportFrame(message("events.*", Array<u8>(64))) == null)
+print(cluster.encodeTransportFrame(message("events.user", Array<u8>(63))) == null)
 
 var requestNonce = Array<u8>(16)
 for (var i = 0; i < len(requestNonce); i++) { requestNonce[i] = (16 + i) as u8 }
@@ -62,7 +75,7 @@ var requestWire = cluster.encodeHandshakeRequest(requestValue)
 try! expectEqual(len(requestWire!), 37)
 try! expectEqual(requestWire![3], 33)
 try! expectEqual(requestWire![4], 1)
-try! expectEqual(requestWire![5], 6)
+try! expectEqual(requestWire![5], 7)
 try! expectEqual(requestWire![6], 10)
 try! expectEqual(requestWire![33], 1)
 try! expectEqual(requestWire![34], 2)
@@ -75,12 +88,12 @@ print(request!.name)
 print(request!.nonce)
 print(request!.flags)
 var invalidRequest = Array<u8>(23)
-invalidRequest[0] = 5
+invalidRequest[0] = 6
 invalidRequest[1] = 1
 invalidRequest[2] = 97
 print(cluster.decodeHandshakeRequest(invalidRequest) == null)
 var minimumRequest = Array<u8>(23)
-minimumRequest[0] = 6
+minimumRequest[0] = 7
 minimumRequest[1] = 1
 minimumRequest[2] = 97
 print(cluster.decodeHandshakeRequest(minimumRequest) != null)
@@ -96,7 +109,7 @@ var ackWire = cluster.encodeHandshakeAck(ackValue)
 try! expectEqual(len(ackWire!), 68)
 try! expectEqual(ackWire![3], 64)
 try! expectEqual(ackWire![4], 2)
-try! expectEqual(ackWire![5], 6)
+try! expectEqual(ackWire![5], 7)
 try! expectEqual(ackWire![6], 9)
 try! expectEqual(ackWire![64], 10)
 try! expectEqual(ackWire![65], 11)
@@ -110,7 +123,7 @@ print(ack!.nonce)
 print(ack!.proof)
 print(ack!.flags)
 var minimumAck = Array<u8>(55)
-minimumAck[0] = 6
+minimumAck[0] = 7
 minimumAck[1] = 1
 minimumAck[2] = 97
 print(cluster.decodeHandshakeAck(minimumAck) != null)
@@ -163,13 +176,12 @@ print(exited!.name)
 print(exited!.reason)
 print(cluster.decodeCoroExit(Array<u8>([1, 97, 1])) == null)
 
-var proofNonce = Array<u8>(16)
-for (var i = 0; i < len(proofNonce); i++) { proofNonce[i] = (16 + i) as u8 }
-var proof = cluster.computeHandshakeProof("projection-secret", proofNonce)
-var expectedProof = Array<u8>([222, 177, 211, 78, 112, 65, 67, 174,
-                               167, 103, 211, 72, 30, 103, 148, 119,
-                               237, 216, 38, 11, 128, 19, 186, 9,
-                               95, 142, 114, 104, 110, 215, 15, 176])
+var proof = cluster.computeHandshakeProof("projection-secret", HandshakeSide.Acceptor, requestValue,
+                                          "node-beta", ackNonce, 168496141)
+var expectedProof = Array<u8>([194, 191, 133, 179, 152, 205, 154, 199,
+                               249, 205, 15, 35, 159, 149, 204, 80,
+                               100, 168, 244, 202, 155, 229, 103, 140,
+                               211, 252, 133, 118, 145, 139, 184, 153])
 print(proof)
 print(cluster.handshakeProofEqual(proof!, expectedProof))
 print(cluster.handshakeProofEqual(Array<u8>(31), Array<u8>(31)))
@@ -187,9 +199,10 @@ for (var i = 0; i < PHI_WINDOW_SIZE + 20; i++) {
 print(detector.sampleCount)
 print(detector.writeIndex)
 
-// Warm-up uses timeout/missed-heartbeat policy; after enough samples, phi is
-// the sole liveness signal even when the fixed timeout has not elapsed.
+// Nothing is decided before the configured timeout. After it, phi ends the
+// wait when there are enough samples, and the missed checks end it always.
 print(cluster.heartbeatIsDead(99.0, 2, 14999, 2, 15000, 3))
-print(cluster.heartbeatIsDead(99.0, 3, 0, 0, 15000, 3))
+print(cluster.heartbeatIsDead(99.0, 3, 15000, 0, 15000, 3))
+print(cluster.heartbeatIsDead(99.0, 3, 15001, 0, 15000, 3))
 print(cluster.heartbeatIsDead(0.0, 2, 15001, 2, 15000, 3))
 print(cluster.heartbeatIsDead(0.0, 3, 99999, 99, 15000, 3))

@@ -12,7 +12,7 @@ fn score(done: Channel<i64>) {
 
 var done = Channel<i64>(1)
 var result = 0
-assert(cluster.start(ClusterConfig{name: "bundle-preload", port: 0, secret: null, tls: null}))
+try! cluster.start(ClusterConfig{name: "bundle-preload", port: 0, secret: null, tls: null})
 scope {
     go score(done)
     match (done.recv()) {
