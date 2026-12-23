@@ -34,6 +34,7 @@
   "held_rebind": {"exit": 0, "stdout": "0\nleft 0\nrun 0\n0\ncleanup 1 0\n1\ncleanup 3 1\n3\nleft 0\nrun 3\n0\ncleanup 1 0\n1\ncleanup 3 1\n3\ncleanup 6 1\n6\ncleanup 10 2\nend 10 2\nleft 0\nrun 100\n", "stderr": ""},
   "held_drops": {"exit": 0, "stdout": "s1 1 1\n2 0\n1 0\n5 0\n9 0\n11 0\n500500 0\n", "stderr": ""},
   "held_cancel": {"exit": 0, "stdout": "true\nwork cleanup\ntrue\n", "stderr": ""},
+  "held_payload": {"exit": 0, "stdout": "0\nleft 0\n0\n1\n1\nleft 0\n0\n1\n1\none 1 1\n2\nleft 0\n0\nleft 0\n0\n3\n2\nleft 0\n0\n2\nleft 0\n", "stderr": ""},
   "owned_close": {"exit": 0, "stdout": "4\n10\nitem 10\n11\nitem 10\n", "stderr": ""},
   "refuse_iterator_write": {"lowering_error": ":7:1: escaping or writable module Iterator cell is not supported by LIR lowering yet"},
   "refuse_module_state": {"lowering_error": ":4:4: generator body that reads module state is not supported by LIR lowering yet"},

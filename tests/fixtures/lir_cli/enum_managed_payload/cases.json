@@ -14,6 +14,11 @@
   "stdout": "row-a42\nrow-a42\n",
   "stderr": ""
  },
+ "payload_across_wait": {
+  "exit": 0,
+  "stdout": "one 3 3\n3\none 4 4\n4\n0\n",
+  "stderr": ""
+ },
  "string_captures": {
   "exit": 0,
   "stdout": "甲!one。\ntwo?\n甲!three。\nsaved!\nowner!42\nowner!43\n",

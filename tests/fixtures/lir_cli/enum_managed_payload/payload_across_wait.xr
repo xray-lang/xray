@@ -1,0 +1,31 @@
+// The payload a match binds stays valid across a wait inside its arm.
+import time
+
+final class C {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+enum E {
+    One { c: C, name: string },
+    Two
+}
+fn choose(k: i64) -> E {
+    if (k > 5) { return E.Two }
+    return E.One{c: C(k), name: "one " + string(k)}
+}
+
+fn work(k: i64) -> i64 {
+    const e = choose(k)
+    match (e) {
+        E.One { c, name } => {
+            time.sleep(1)
+            print("${name} ${c.n}")
+            time.sleep(1)
+            return c.n
+        },
+        E.Two => { return 0 }
+    }
+}
+print(work(3))
+print(await go work(4))
+print(await go work(6))

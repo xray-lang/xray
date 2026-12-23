@@ -1249,9 +1249,9 @@ static void c_task_frame(LirC *c) {
         if (xr_lir_task_handle(type) && xr_lir_internal_task_owner_slot(f,id)) c->task_live[id].spilled = false;
         const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, id);
         XrLirTypeView shape;
-        bool inline_aggregate = xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
-            (shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_TUPLE ||
-             shape.kind == XR_LIR_TYPE_SUM || shape.kind == XR_LIR_TYPE_NULLABLE);
+        bool plain_local = xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
+            (shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_TUPLE || shape.kind == XR_LIR_TYPE_SUM ||
+             shape.kind == XR_LIR_TYPE_NULLABLE || shape.kind == XR_LIR_TYPE_CLASS);
         bool state_context = definition && definition->op == XR_LIR_FUNCTION_REF &&
             c_callable_state_context(c, definition);
         if (c->step_callables && definition && definition->op == XR_LIR_FUNCTION_REF &&
@@ -1267,7 +1267,7 @@ static void c_task_frame(LirC *c) {
             (!c->task_live[id].spilled && (c_timeout_enum(c,type) || xr_lir_timeout_union(c->request->module,type,NULL)));
         bool local_only = !c->task_live[id].spilled && definition &&
             (type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_STATE_REF ||
-             inline_aggregate || definition->op == XR_LIR_CLASS_REF_STATE ||
+             plain_local || definition->op == XR_LIR_CLASS_REF_STATE ||
              (definition->op == XR_LIR_FUNCTION_REF && (!definition->operand_count || state_context)) ||
              c_task_static_callable_alias(c, f, definition));
         bool managed_leaf = c_task_managed_leaf(c,id) && (!c->task_live[id].spilled ||

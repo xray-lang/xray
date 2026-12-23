@@ -1,0 +1,50 @@
+// The payload a match binds stays valid across the yields of its arm.
+import runtime
+
+final class C {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+enum E {
+    One { c: C, name: string },
+    Two { many: Array<C> },
+    Three
+}
+fn choose(k: i64) -> E {
+    if (k == 1) { return E.One{c: C(k), name: "one " + string(k)} }
+    if (k == 2) { return E.Two{many: [C(k), C(k + 1)]} }
+    return E.Three
+}
+
+fn items(k: i64) -> Iterator<i64> {
+    const e = choose(k)
+    match (e) {
+        E.One { c, name } => {
+            yield 0
+            print(c.n)
+            yield 1
+            print("${name} ${c.n}")
+        },
+        E.Two { many } => {
+            yield 0
+            print(many[1].n)
+        },
+        E.Three => { yield 0 }
+    }
+    yield 2
+}
+
+fn run(k: i64, limit: i64) {
+    const base = runtime.liveObjects()
+    for (n in items(k)) {
+        print(n)
+        if (n == limit) { break }
+    }
+    print("left ${runtime.liveObjects() - base}")
+}
+run(1, 0)
+run(1, 1)
+run(1, 9)
+run(2, 0)
+run(2, 9)
+run(3, 9)
