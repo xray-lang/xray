@@ -252,6 +252,24 @@ class Comparison(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn("case: xrl_f3 -> xrl_f4: ", errors[0])
 
+    def test_a_crowd_of_equal_functions_matches_without_comparing_all_pairs(self):
+        def crowd(first, text, *more):
+            names = [first, *(f"xrl_f{n}" for n in range(size.EXACT_ALIGNMENT)), *more]
+            return {name: {"offset": n, "bytes": 9, "shape": text if name.startswith("xrl_f") else name,
+                           "signature": "f" if name.startswith("xrl_f") else name} for n, name in enumerate(names)}
+
+        class Recorded(size.SequenceMatcher):
+            def get_matching_blocks(self):
+                positions.append(max(map(len, self.b2j.values()), default=0))
+                return super().get_matching_blocks()
+
+        for text in ("same", "changed"):
+            positions = []
+            with self.subTest(text=text), patch.object(size, "SequenceMatcher", Recorded):
+                pairs, ambiguous = size.match_functions(crowd("old", "same"), crowd("new", text, "last"))
+                self.assertEqual((len(pairs), ambiguous), (size.EXACT_ALIGNMENT, []))
+                self.assertLess(max(positions), size.EXACT_ALIGNMENT // 10)
+
     def test_different_names_never_match(self):
         counts, errors = self.functions([(b"xrl_f1", b"open", b"return 1;")], [(b"xrl_f1", b"close", b"return 1;")])
         self.assertEqual(counts, {"matched": 0, "removed": 1, "added": 1})

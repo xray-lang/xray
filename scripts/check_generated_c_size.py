@@ -33,6 +33,9 @@ LOCATION = re.compile(rb'\s*\{\s*(' + STRING + rb'),\s*(\d+),')
 NAME = re.compile(rb'\s*\{\s*\(void \(\*\)\(void\)\)(\w+),\s*((?:' + STRING + rb'\s*)+),\s*(\d+)\s*\},')
 NUMBER = re.compile("[0-9]+")
 DIGEST = re.compile("[0-9a-f]{64}")
+# An exact alignment looks at every pair of equal functions. One input has 80,000
+# functions in four crowds of equal ones; the others have at most 1,500 functions.
+EXACT_ALIGNMENT = 5000
 
 
 def require(ok: bool, message: str) -> None:
@@ -502,6 +505,8 @@ def match_functions(before: dict, after: dict) -> tuple[dict[str, str], list[tup
     names only the functions that a stack report may need. A name that is unique
     on both sides decides first, then an unchanged text. What is left has changed:
     equal names or signatures match in emission order between the known pairs.
+    In a very large program a crowd of equal functions does not start a match
+    there. It extends the matches next to it, and the rest matches as a group.
     """
     def by_name(fn):
         return fn["kind"], fn.get("source_name")
@@ -534,7 +539,8 @@ def match_functions(before: dict, after: dict) -> tuple[dict[str, str], list[tup
     def align(key):
         left = [fn["symbol"] if fn["symbol"] in pairs else key(fn) for fn in old]
         right = [origin.get(fn["symbol"]) or key(fn) for fn in new]
-        for i, j, n in SequenceMatcher(None, left, right, autojunk=False).get_matching_blocks():
+        matcher = SequenceMatcher(None, left, right, autojunk=len(right) > EXACT_ALIGNMENT)
+        for i, j, n in matcher.get_matching_blocks():
             join(old[i:i + n], new[j:j + n])
 
     def anywhere(key):
