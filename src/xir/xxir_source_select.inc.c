@@ -137,11 +137,10 @@ static bool source_select(SourceContext *ctx,SourceNode *node) {
             .immediate=plan.mode},plan.operands,plan.channels+(plan.mode==2?1u:0u),&result)||
         !source_tuple_projection(ctx,node,result,0,&tag))return false;
     SourceFunction *body=ctx->bodies+ctx->function;
-    SourceFact *entry=ctx->facts,*joined=NULL;SourceEpoch *epochs=ctx->epochs,*joined_epochs=NULL;
     SourcePatch *jumps=NULL;uint32_t continuing=0,frontier=body->frontier;
     for(uint32_t a=0;a<plan.count;++a) {
         if(!(a%64u)&&!source_request_poll(ctx,node))return false;
-        ctx->facts=entry;ctx->epochs=epochs;body->frontier=frontier;
+        body->frontier=frontier;
         uint32_t branch=UINT32_MAX;
         if(a+1<plan.count) {
             SourceValue ordinal,condition;
@@ -154,11 +153,6 @@ static bool source_select(SourceContext *ctx,SourceNode *node) {
         }
         if(!source_select_arm(ctx,plan.arms+a,result))return false;
         if(!ctx->returned) {
-            if(!continuing){joined=ctx->facts;joined_epochs=ctx->epochs;}
-            else {
-                if(!source_facts_join(ctx,joined,joined_epochs,ctx->facts,ctx->epochs,&joined))return false;
-                joined_epochs=ctx->epochs;
-            }
             SourcePatch *jump=source_alloc(ctx,1,sizeof(*jump));if(!jump)return false;
             *jump=(SourcePatch){jumps,body->count};jumps=jump;++continuing;
             if(!source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT},NULL))return false;
@@ -169,7 +163,6 @@ static bool source_select(SourceContext *ctx,SourceNode *node) {
         }
     }
     body->frontier=frontier;ctx->returned=continuing==0;
-    ctx->facts=continuing?joined:entry;ctx->epochs=continuing?joined_epochs:epochs;
     if(!continuing)return true;
     uint32_t join=body->block_count;
     return begin_block(ctx)&&patch_exits(ctx,jumps,join);

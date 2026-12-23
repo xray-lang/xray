@@ -381,7 +381,6 @@ class Generator:
         self.in_cleanup = False
         self.types: dict[int, object] = {}
         self.bare: set[int] = set()
-        self.reused: set[str] = set()  # names that more than one binding has
 
     # --- names, types and places --------------------------------------------
 
@@ -396,11 +395,9 @@ class Generator:
         """Bind a new name, sometimes shadowing one from an outer block."""
         taken = {p.x for p in self.places[self.frame :]}
         outer = [p.x for p in self.places[: self.frame] if p.x.isidentifier() and p.x not in taken and not p.captured]
-        narrowed = {p.x for p in self.places if p.narrowed}  # assigning the new one in a loop would undo that
-        outer = [name for name in outer if name not in initial and name != "this" and name not in narrowed]
+        outer = [name for name in outer if name not in initial and name != "this"]
         shadow = bool(outer) and not parameter and self.chance(0.12)
         name = self.rng.choice(outer) if shadow else self.unique("v")
-        self.reused |= {name} if shadow else set()
         place = Place(name, self.unique("t"), ty, writable, self.function, parameter=parameter,
                       repeated=bool(self.loops))
         self.places.append(place)
@@ -1311,8 +1308,9 @@ class Generator:
 
     def counting_closure(self, depth: int) -> list[Statement]:
         """A closure that updates a captured local and returns its new value."""
+        visible = {id(p) for p in self.visible()}
         counter = self.rng.choice([p for p in self.places if p.ty == "i64" and p.writable and not p.parameter
-                                   and p.function is self.function and p.x not in self.reused] or [None])
+                                   and p.function is self.function and id(p) in visible] or [None])
         if not counter:
             return []
         counter.captured = True

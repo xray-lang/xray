@@ -15,13 +15,11 @@ static bool source_json_record_reader_body(SourceContext *ctx, SourceNode *site,
     bool debug_entry = ctx->debug_entry, debug_jump_entry = ctx->debug_jump_entry;
     ctx->function = function;
     ctx->locals = ctx->scope = NULL;
-    ctx->facts = NULL;
-    ctx->epochs = NULL;
     ctx->loop = NULL;
     ctx->task_scope = NULL;
     ctx->effect_argument = NULL;
     ctx->type_scope = (SourceTypeScope){0};
-    ctx->depth = ctx->flow_alternatives = 0;
+    ctx->depth = 0;
     ctx->returned = false;
     ctx->fresh_iterator = 0;
     ctx->debug_point = (XrXirSourceDebugPoint){0};

@@ -97,31 +97,15 @@ static bool source_statement_body(SourceContext *ctx, SourceNode *node, bool top
     if (ctx->returned) return source_unreachable_statement(ctx, node);
     switch (source_kind(node)) {
     case XR_HIR_NODE_TASK_SCOPE: return source_task_scope(ctx,node);
-    case XR_HIR_NODE_SELECT: {
-        ++ctx->flow_alternatives;
-        bool selected=source_facts_kill(ctx,node)&&source_select(ctx,node);
-        --ctx->flow_alternatives;
-        return selected&&source_facts_kill(ctx,node);
-    }
+    case XR_HIR_NODE_SELECT: return source_select(ctx, node);
     case XR_HIR_NODE_DEFER: return source_defer(ctx, node);
-    case XR_HIR_NODE_HANDLE: {
-        /* Handlers are alternative paths: no fact about a binding they write survives, and none is learned inside. */
-        ++ctx->flow_alternatives;
-        bool tried = source_facts_kill(ctx, node) && source_try(ctx, node);
-        --ctx->flow_alternatives;
-        return tried && source_facts_kill(ctx, node);
-    }
+    case XR_HIR_NODE_HANDLE: return source_try(ctx, node);
     case XR_HIR_NODE_IF: return source_if(ctx, node);
     case XR_HIR_NODE_LOOP:
         if (source_is_counted_loop(node)) return source_for(ctx, node);
         if (!source_loop_label_allowed(ctx,node,ctx->loop,source_while_stmt_form(ctx, node).label)) return false;
         return source_loop(ctx, node, source_while_stmt_form(ctx, node).condition, source_while_stmt_form(ctx, node).body, NULL);
-    case XR_HIR_NODE_FOR_IN: {
-        ++ctx->flow_alternatives;
-        bool iterated = source_facts_kill(ctx, node) && source_for_in(ctx, node);
-        --ctx->flow_alternatives;
-        return iterated && source_facts_kill(ctx, node);
-    }
+    case XR_HIR_NODE_FOR_IN: return source_for_in(ctx, node);
     case XR_HIR_NODE_UPDATE:
         return source_is_step(node) ? source_increment(ctx, node) : source_fail_syntax(ctx, node, "statement");
     case XR_HIR_NODE_BREAK: case XR_HIR_NODE_CONTINUE: return source_loop_exit(ctx, node);

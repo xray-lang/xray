@@ -13,7 +13,7 @@ static bool source_ground_depth(SourceContext *ctx,SourceNode *node,uint32_t dep
  * import can name an exported slot; local and module facts use the binding
  * visible at this exact read, including any shadowing. */
 static bool source_ground_binding(SourceContext *ctx,SourceNode *node,SourceName *binding,
-    SourceExpectedType *output,uint32_t *read_claims) {
+    SourceExpectedType *output) {
     if (ctx->diagnostic.status!=XR_XIR_OK) return false;
     if (!binding) return true;
     if (source_is_name(node) && binding->kind==SOURCE_IMPORT)
@@ -21,25 +21,18 @@ static bool source_ground_binding(SourceContext *ctx,SourceNode *node,SourceName
     if (binding->kind==SOURCE_UNIT_LOCAL || binding->kind==SOURCE_UNIT_SLOT) {
         *output=(SourceExpectedType){true,XR_XIR_UNIT,false,false};
     } else if (binding->kind==SOURCE_LOCAL || binding->kind==SOURCE_SLOT) {
-        SourceNarrowing fact=source_symbol_fact(ctx,binding);
-        *output=(SourceExpectedType){true,source_refined_type(ctx,binding,fact),false,false};
-        if (read_claims) *read_claims=fact.prefix;
+        *output=(SourceExpectedType){true,source_read_type(ctx,node,binding),false,false};
     }
     return true;
 }
-static bool source_ground_read_type(SourceContext *ctx, SourceNode *node, uint32_t depth,
-    SourceExpectedType *output, uint32_t *read_claims) {
+static bool source_ground_type(SourceContext *ctx, SourceNode *node, uint32_t depth, SourceExpectedType *output) {
     *output=(SourceExpectedType){false,XR_XIR_UNIT, false, false};
-    if (read_claims) *read_claims = 0;
     if (!node || !((ctx)->diagnostic.status == XR_XIR_OK)) return node==NULL;
     if (!source_ground_depth(ctx,node,depth)) return false;
     if (source_is(node, XR_HIR_NODE_OPTIONAL_FORCE)) {
-        uint32_t claims;
-        if (!source_ground_read_type(ctx, source_only(ctx, node), depth+1, output, &claims)) return false;
-        /* Flow narrowing already removed any layers this read can claim. */
-        if (claims) --claims;
-        else if (output->present) output->type = xr_xir_typed_nullable_force_hint(&ctx->types, output->type);
-        if (read_claims) *read_claims = claims;
+        if (!source_ground_type(ctx, source_only(ctx, node), depth+1, output)) return false;
+        if (output->present && !source_claims(ctx, source_only(ctx, node)).left)
+            output->type = xr_xir_typed_nullable_force_hint(&ctx->types, output->type);
         return true;
     }
     if (source_is(node, XR_HIR_NODE_TYPE_TEST)) {
@@ -99,7 +92,7 @@ static bool source_ground_read_type(SourceContext *ctx, SourceNode *node, uint32
     }
     if (source_is_name(node) || source_is(node, XR_HIR_NODE_THIS)) {
         SourceName *binding=visible_name(ctx,source_is_name(node) ? source_variable_form(ctx, node).name : "this");
-        return source_ground_binding(ctx,node,binding,output,read_claims);
+        return source_ground_binding(ctx,node,binding,output);
     }
     if (source_is_index(ctx, node)) {
         SourceExpectedType receiver;
@@ -205,7 +198,7 @@ static bool source_ground_read_type(SourceContext *ctx, SourceNode *node, uint32
     SourceExpectedType receiver={0};
     if (named) {
         if (!source_ground_depth(ctx,object,depth+1) ||
-            !source_ground_binding(ctx,object,binding,&receiver,NULL)) return false;
+            !source_ground_binding(ctx,object,binding,&receiver)) return false;
     } else if (!source_ground_type(ctx,object,depth+1,&receiver)) return false;
     /* A literal can supply the receiver of a cursor without evaluating it. */
     if (call && !receiver.present) {
@@ -279,8 +272,4 @@ static bool source_ground_read_type(SourceContext *ctx, SourceNode *node, uint32
         output->present=true;break;
     }
     return true;
-}
-
-static bool source_ground_type(SourceContext *ctx, SourceNode *node, uint32_t depth, SourceExpectedType *output) {
-    return source_ground_read_type(ctx, node, depth, output, NULL);
 }

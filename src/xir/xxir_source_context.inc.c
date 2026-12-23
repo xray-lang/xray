@@ -185,10 +185,6 @@ struct SourceContext {
     /* Only the exact operand of the active builtin len can elide a temporary String byte loan. */
     const SourceNode *byte_length_operand;
     const char *recursive_name;
-    SourceFact *facts;
-    SourceEpoch *epochs;
-    uint64_t next_epoch;
-    uint32_t flow_alternatives;
     uint32_t function_count, slot_count, literal_count, literal_capacity;
     uint32_t slot_capacity, function_value_capacity;
     uint32_t module_count, entry_function;
@@ -249,24 +245,22 @@ struct SourceContext {
     SourceHashDeclarations map_declarations, set_declarations;
 };
 typedef struct SourceEmissionScope {
-    uint32_t function,module,depth,alternatives;
+    uint32_t function,module,depth;
     SourceName *locals,*scope;
-    SourceFact *facts;
-    SourceEpoch *epochs;
     SourceExpressionPlan *active,*argument;
     SourceLoop *loop;
     SourceTypeScope types;
     bool returned;
 } SourceEmissionScope;
 static SourceEmissionScope source_emission_scope(const SourceContext *ctx) {
-    return (SourceEmissionScope){ctx->function,ctx->module,ctx->depth,ctx->flow_alternatives,
-        ctx->locals,ctx->scope,ctx->facts,ctx->epochs,ctx->active_expression,ctx->effect_argument,
+    return (SourceEmissionScope){ctx->function,ctx->module,ctx->depth,
+        ctx->locals,ctx->scope,ctx->active_expression,ctx->effect_argument,
         ctx->loop,ctx->type_scope,ctx->returned};
 }
 static void source_emission_restore(SourceContext *ctx,const SourceEmissionScope *scope) {
     ctx->function=scope->function;ctx->module=scope->module;ctx->depth=scope->depth;
-    ctx->flow_alternatives=scope->alternatives;ctx->locals=scope->locals;ctx->scope=scope->scope;
-    ctx->facts=scope->facts;ctx->epochs=scope->epochs;ctx->active_expression=scope->active;
+    ctx->locals=scope->locals;ctx->scope=scope->scope;
+    ctx->active_expression=scope->active;
     ctx->effect_argument=scope->argument;ctx->loop=scope->loop;ctx->type_scope=scope->types;
     ctx->returned=scope->returned;
 }

@@ -52,8 +52,6 @@ static bool source_iteration_factory(SourceContext *ctx,SourceNode *node,
         SourceName *method=source_method_find(ctx,receiver_type,"iterator");
         if(!method) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"for-in requires an iterator method returning Iterator");
         if(!source_method_call(ctx,call,receiver,NULL,method,iterator)) return false;
-        if(xr_xir_type_is_cell(&ctx->types,receiver.type) &&
-            !source_fact_push(ctx,source_ref_binding(ctx,source_for_in_stmt_form(ctx, node).collection),0)) return false;
     }
     const XrXirTypeNode *type=xr_xir_type_node(&ctx->types,iterator->type);
     return (type && type->kind==XR_XIR_TYPE_ITERATOR) ||

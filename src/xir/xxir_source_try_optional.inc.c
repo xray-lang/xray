@@ -19,9 +19,9 @@ static bool source_try_optional(SourceContext *ctx,SourceExpressionPlan *plan,So
     SourceErrorContext handler={.frontier=body->frontier,.route=route};
     SourceErrorContext *outer=body->error_context;
     body->local_handler=local;body->error_context=&handler;
-    bool ok=source_facts_kill(ctx,plan->syntax) && source_plan_complete(ctx,plan->left,value);
+    bool ok=source_plan_complete(ctx,plan->left,value);
     body->local_handler=local->previous;body->error_context=outer;
-    if (!ok || !source_facts_kill(ctx,plan->syntax)) return false;
+    if (!ok) return false;
     XrXirType result=value->type;
     if (!xr_xir_type_is_nullable(&ctx->types,result)) {
         if (!source_nullable_type(ctx,result,&result) || !source_recipe_record(ctx,

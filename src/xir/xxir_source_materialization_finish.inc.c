@@ -61,9 +61,9 @@ static bool source_materialization_finish(SourceContext *ctx) {
     SourceEmissionScope saved=source_emission_scope(ctx);bool ok=true;
     for (SourceMaterialization *request=ctx->materializations;request;request=request->next) {
         if (!source_materialization_birth(ctx,request)) { ok=false;break; }
-        ctx->locals=ctx->scope=NULL;ctx->facts=NULL;ctx->epochs=NULL;ctx->depth=0;
+        ctx->locals=ctx->scope=NULL;ctx->depth=0;
         ctx->active_expression=NULL;ctx->effect_argument=NULL;ctx->loop=NULL;
-        ctx->type_scope=(SourceTypeScope){0};ctx->returned=false;ctx->flow_alternatives=0;
+        ctx->type_scope=(SourceTypeScope){0};ctx->returned=false;
         SourceValue value={0};
         if (!source_comptime_constant(ctx,request->site,&request->value,request->type,&value) ||
             !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RETURN,XR_XIR_UNIT,{value.id},{0},0,{0}},NULL)) { ok=false;break; }

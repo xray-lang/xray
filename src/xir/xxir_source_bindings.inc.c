@@ -51,7 +51,6 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
             has_static_integer = source_fold_integer(ctx, decl.initializer, initial.type, &integer);
     }
     SourceName *symbol;
-    bool initial_some = false;
     if (top) {
         symbol = find_name(ctx, ctx->names[ctx->module], decl.name);
         if (!symbol || symbol->kind != SOURCE_SLOT) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "binding declaration missing");
@@ -100,7 +99,7 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
     symbol->index=initialization.route==XR_XIR_TYPED_BINDING_UNIT?UINT32_MAX:initial.id;
     symbol->next=ctx->locals;ctx->locals=symbol;
     source_query_binding_type(ctx,symbol);
-    return source_facts_assign(ctx, symbol, initial_some);
+    return true;
 }
 #include "xxir_source_repl.inc.c"
 /* A nested function is a closure value bound immutably from its declaration on. */

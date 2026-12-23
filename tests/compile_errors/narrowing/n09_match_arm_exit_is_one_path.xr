@@ -1,0 +1,10 @@
+// Only one arm of a match runs. What an exit in that arm proves does not hold
+// behind the match, where another arm may have led.
+fn probe(k: i64, x: string?) -> string {
+    match (k) {
+        1 => { print("one") },
+        _ => { if (x == null) { return "null" } }
+    }
+    return x + "!"
+}
+print(probe(1, null))

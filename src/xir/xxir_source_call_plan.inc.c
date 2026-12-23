@@ -282,8 +282,7 @@ static bool source_reference_argument_syntax(SourceContext *ctx, uint32_t index,
     return source_query_ref_argument(ctx,symbol->declaration,marker) &&
         source_reference_place_planned(ctx,argument,plan,value);
 }
-/* Earlier argument effects invalidate only later argument planning. Values
- * still complete once in source order, and already read SSA values stay valid. */
+/* Values complete once, in source order. */
 static bool source_call_collect_arguments(SourceContext *ctx,const SourceCallPlan *plan,
     const SourceCallSyntax *call,SourceCallArgumentPlan *arguments,bool *references) {
     if (call->expanded) {
@@ -294,7 +293,7 @@ static bool source_call_collect_arguments(SourceContext *ctx,const SourceCallPla
         }
         return true;
     }
-    SourceFact *facts=ctx->facts;SourceEpoch *epochs=ctx->epochs;bool ok=true;
+    bool ok=true;
     for (uint32_t a=0;ok && a<(uint32_t)call->arg_count;++a) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) {ok=false;break;}
         uint32_t parameter=source_call_argument_parameter(plan,a);
@@ -313,10 +312,10 @@ static bool source_call_collect_arguments(SourceContext *ctx,const SourceCallPla
             ok=source_reference_effects(ctx,call->arguments[a],&arguments[a].reference);
         } else {
             arguments[a].value=source_plan_collect(ctx,call->arguments[a],(SourceExpectedType){false,XR_XIR_UNIT,false, false});
-            ok=arguments[a].value && source_planned_effects(ctx,arguments[a].value,0);
+            ok=arguments[a].value!=NULL;
         }
     }
-    ctx->facts=facts;ctx->epochs=epochs;return ok && ctx->diagnostic.status==XR_XIR_OK;
+    return ok && ctx->diagnostic.status==XR_XIR_OK;
 }
 typedef struct SourceCallArgumentCompletion {
     const SourceCallPlan *plan;
@@ -490,12 +489,6 @@ static bool source_call_plan_arguments(SourceContext *ctx, SourceNode *node,
                 .formal=0,.argument=root->argument}, root_value, NULL)) goto done;
     }
     if (inferred && !source_call_solved(ctx,node,plan,&solution)) goto done;
-    /* The call's borrow begins after every argument value has completed. */
-    for (uint32_t a=0;a<argument_count;++a) if (references[a]) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
-        SourceName *binding=source_ref_binding(ctx,source_call_argument_syntax(call,a));
-        if (!binding || !source_fact_push(ctx,binding,0)) goto done;
-    }
     ok=source_call_binding_values(ctx,node,plan);
 done:
     return ok;

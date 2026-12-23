@@ -62,7 +62,7 @@ static bool source_slice_root(SourceContext *ctx,SourceNode *node,uint32_t view_
     SourceName *binding=visible_name(ctx,source_variable_form(ctx, node).name);
     if (!binding || (binding->kind!=SOURCE_LOCAL && binding->kind!=SOURCE_SLOT))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"borrowed range requires a stable typed binding");
-    XrXirType read_type=source_symbol_type(ctx,binding);
+    XrXirType read_type=source_read_type(ctx,node,binding);
     uint32_t kind=0;XrXirType element=XR_XIR_UNIT;
     *reborrow=source_view_shape(ctx,read_type,&kind,&element);
     if (*reborrow) return expression(ctx,node,root);

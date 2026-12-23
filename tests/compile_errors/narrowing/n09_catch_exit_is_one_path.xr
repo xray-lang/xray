@@ -1,0 +1,18 @@
+// A catch clause runs only when the body fails, so an exit in it proves
+// nothing behind the statement.
+enum Bad { One }
+
+fn fail(yes: bool) throws(Bad) {
+    if (yes) { throw Bad.One }
+}
+
+fn next(x: i64?) -> i64 {
+    try {
+        fail(false)
+    } catch (e) {
+        if (x == null) { return 0 }
+    }
+    return x + 1
+}
+
+print(next(null))

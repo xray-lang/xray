@@ -84,9 +84,6 @@
 
 typedef struct SourceMemory { struct SourceMemory *next; struct SourceMemory **previous; } SourceMemory;
 typedef enum SourceKind { SOURCE_SLOT, SOURCE_UNIT_SLOT, SOURCE_FUNCTION, SOURCE_MODULE, SOURCE_IMPORT, SOURCE_LOCAL, SOURCE_UNIT_LOCAL, SOURCE_NOMINAL, SOURCE_INTERFACE, SOURCE_PENDING } SourceKind;
-typedef struct SourceFact SourceFact;
-typedef struct SourceEpoch SourceEpoch;
-typedef struct SourceConditionFlow SourceConditionFlow;
 /* Borrowed from this Source replay's checked comptime site. */
 typedef struct SourceConstantObject {
     const XrXirValue *value;
@@ -167,15 +164,10 @@ typedef struct SourceExpressionPlan {
     XrXirType ground_type;
     /* One checked read owns the automatic-layer claims. They are never a
      * property of a runtime value and never cross calls, conversions or phi. */
-    XrXirType read_declared, read_member;
-    uint32_t read_prefix, read_claims, present_prefix;
-    SourceName *read_binding;
-    uint64_t read_epoch;
     SourceInteger integer;
     SourceDecimal decimal;
     XrXirTypedLiteral numeric;
     SourceValue value;
-    SourceConditionFlow *condition_flow,*planning_flow;
 } SourceExpressionPlan;
 typedef struct SourceExpressionStorage {
     struct SourceExpressionStorage *next;
@@ -310,7 +302,6 @@ typedef struct SourceFunction {
     /* Unused slots following nestings. A body snapshot restores both. */
     uint8_t nesting_spare;
     SourceNode *node, *type_owner;
-    const SourceNode *no_closure_writes; /* Exact body proved free of closure writes by N-11.4. */
     bool checked_library;
     const XrXirFunctionEffectContract *library_effect;
     SourceGenericParameter **type_parameters;
@@ -504,7 +495,7 @@ static bool source_fail_syntax(SourceContext *ctx, SourceNode *node, const char 
     return source_fail_feature(ctx, node, XR_XIR_BAD_STRUCTURE, feature);
 }
 static XrXirSourceRange source_query_range(SourceContext *,SourceNode *,const char *);
-static XrXirType source_symbol_type(SourceContext *,const SourceName *);
+static XrXirType source_read_type(SourceContext *,const SourceNode *,const SourceName *);
 static bool source_union_member_value(SourceContext *,SourceValue,XrXirType,SourceValue *);
 static bool source_path_prelude_type(SourceContext *,XrXirType *);
 static bool source_hir_binding_receive(SourceContext *,const SourceName *,XrXirTypedBodyBinding *);
@@ -2614,38 +2605,23 @@ static bool source_boolean_check(SourceContext *ctx,SourceNode *node,XrXirTypedB
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,reason);
     operand->type=typed->type;return true;
 }
-static bool source_logic_finish_flow(SourceContext *ctx,SourceExpressionPlan *plan,SourceConditionFlow *right) {
-    SourceConditionFlow *flow=NULL;
-    if (!source_condition_combine(ctx,plan->syntax,plan->left->condition_flow,right,&flow)) return false;
-    plan->condition_flow=flow;
-    SourceFact *continuation=NULL;
-    if (!source_facts_join(ctx,flow->facts[0],flow->epochs[0],flow->facts[1],flow->epochs[1],&continuation)) return false;
-    ctx->facts=continuation;
-    return true;
-}
-
 static bool source_logic(SourceContext *ctx, SourceNode *node, SourceValue *value) {
     SourceValue left, place, right;
     SourceExpressionPlan *plan=ctx->active_expression;
     if (!plan->left || !source_plan_complete(ctx,plan->left,&left)) return false;
     XrXirTypedBoolean typed;
     if (!source_boolean_check(ctx,node,source_boolean_operation(source_operator(node)),&left,&typed)) return false;
-    if (!plan->left->condition_flow) return false;
     if (typed.operation==XR_XIR_TYPED_BOOLEAN_NOT) {
         SourceValue zero;
-        /* Negation has no conditional evaluation. Keep the same directional
-         * facts and construct the result directly from the evaluated value. */
+        /* Negation has no conditional evaluation. */
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_BOOL,typed.type,{0},{0},0,{0}},&zero) &&
-            source_condition_enter(ctx,plan->left,false) && source_logic_finish_flow(ctx,plan,NULL) &&
             source_recipe_record(ctx,(XrXirInstruction){XR_XIR_EQUAL,typed.type,{left.id,zero.id},{0},0,{0}},value);
     }
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_LOCAL_NEW, typed.type, {left.id, 0}, {0}, 0, {0}}, &place)) return false;
     SourceFunction *body = &ctx->bodies[ctx->function];
     uint32_t branch = body->count, rhs = body->block_count;
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_BRANCH, XR_XIR_UNIT, {left.id, 0}, {0}, 0, {0}}, NULL) || !begin_block(ctx)) return false;
-    if (!source_condition_enter(ctx,plan->left,source_operator(node) == XR_HIR_AND) ||
-        !plan->right || !source_plan_complete(ctx,plan->right,&right) ||
-        !source_logic_finish_flow(ctx,plan,plan->right->condition_flow)) return false;
+    if (!plan->right || !source_plan_complete(ctx,plan->right,&right)) return false;
     if (!source_boolean_check(ctx,node,typed.operation,&right,&typed)) return false;
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_LOCAL_WRITE, XR_XIR_UNIT, {place.id, right.id}, {0}, 0, {0}}, NULL)) return false;
     uint32_t join = body->block_count;
@@ -2922,19 +2898,12 @@ static bool source_conditional(SourceContext *ctx, SourceNode *node, SourceExpec
     SourceFunction *body = &ctx->bodies[ctx->function];
     if (!body->block_count && !begin_block(ctx)) return false;
     uint32_t branch = body->count, yes_block = body->block_count;
-    SourceFact *entry_facts = ctx->facts;SourceEpoch *entry_epochs=ctx->epochs;
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_BRANCH, XR_XIR_UNIT, {condition.id}, {0}, 0, {0}}, NULL) ||
-        !begin_block(ctx) || !source_condition_enter(ctx,plan->condition,true) || !source_plan_complete(ctx,plan->left,&yes)) return false;
-    SourceFact *yes_facts=ctx->facts;SourceEpoch *yes_epochs=ctx->epochs;
-    ctx->facts = entry_facts;ctx->epochs=entry_epochs;
+        !begin_block(ctx) || !source_plan_complete(ctx,plan->left,&yes)) return false;
     uint32_t yes_end = body->current_block.identity, yes_jump = body->count;
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {0}, 0, {0}}, NULL)) return false;
     uint32_t no_block = body->block_count;
-    if (!begin_block(ctx) || !source_condition_enter(ctx,plan->condition,false) || !source_plan_complete(ctx,plan->right,&no)) return false;
-    SourceFact *no_facts=ctx->facts;SourceEpoch *no_epochs=ctx->epochs;
-    SourceFact *joined=NULL;
-    if (!source_facts_join(ctx,yes_facts,yes_epochs,no_facts,no_epochs,&joined)) return false;
-    ctx->facts=joined;
+    if (!begin_block(ctx) || !source_plan_complete(ctx,plan->right,&no)) return false;
     XrXirTypedConditional local;
     const XrXirTypedConditional *recipe=plan->conditional;
     if (!recipe) {
@@ -3222,16 +3191,8 @@ static bool source_name_value(SourceContext *ctx, SourceNode *node, SourceExpect
         if (xr_xir_type_is_class(&ctx->types,symbol->type)) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"class this cannot escape before constructor completion");
         return source_constructor_value(ctx,value);
     }
-    if (source_fact_subject(ctx,symbol)) {
-        SourceValue read;
-        if (!source_binding_read(ctx, symbol, &read)) return false;
-        SourceExpressionPlan *plan=ctx->active_expression;
-        for (uint32_t layer=0;layer<plan->read_prefix;++layer)
-            if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_unwrap_value(ctx,node,read,&read)) return false;
-        if (plan->read_member && !source_union_member_value(ctx,read,plan->read_member,&read)) return false;
-        *value=read; return true;
-    }
-    return source_binding_read(ctx, symbol, value);
+    const SourceNarrowing known = source_narrowing(ctx, node, symbol);
+    return source_binding_read(ctx, symbol, value) && source_narrow_value(ctx, node, known, value);
 }
 static bool source_name_assignment(SourceContext *ctx, SourceNode *node, SourceValue *value) {
     SourceName *symbol = visible_name(ctx, source_assignment_form(ctx, node).name);
@@ -3245,9 +3206,6 @@ static bool source_name_assignment(SourceContext *ctx, SourceNode *node, SourceV
     if (!incoming || !source_plan_complete(ctx,incoming,&assigned)) return false;
     if(symbol->kind==SOURCE_SLOT &&
         !source_module_union_storage(ctx,node,symbol->type,assigned.static_type)) return false;
-
-    ctx->active_expression->present_prefix=incoming->present_prefix;
-    if (symbol->kind == SOURCE_LOCAL && !source_facts_assign(ctx, symbol, incoming->present_prefix)) return false;
     if (symbol->kind == SOURCE_UNIT_LOCAL) {
         *value = (SourceValue){.id=UINT32_MAX, .type=XR_XIR_UNIT,.place={0}}; return true;
     }
@@ -3294,13 +3252,7 @@ static bool expression_structural_body(SourceContext *ctx, SourceNode *node, Sou
             return source_try_optional(ctx, ctx->active_expression, value);
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid try expression mode");
     case XR_HIR_NODE_CONDITIONAL: return source_conditional(ctx, node, context, value);
-    case XR_HIR_NODE_MATCH: {
-        ++ctx->flow_alternatives;
-        bool matched = source_facts_kill(ctx, node) &&
-            source_match(ctx, node, context, !ctx->active_expression->statement_match, value);
-        --ctx->flow_alternatives;
-        return matched && source_facts_kill(ctx, node);
-    }
+    case XR_HIR_NODE_MATCH: return source_match(ctx, node, context, !ctx->active_expression->statement_match, value);
     case XR_HIR_NODE_COMPTIME: return source_comptime_expression(ctx,node,context,value);
     case XR_HIR_NODE_COPY: return source_copy(ctx,node,context,value);
     case XR_HIR_NODE_MOVE: return source_move(ctx,node,value);
@@ -3410,9 +3362,7 @@ static bool source_tuple_assignment(SourceContext *ctx,SourceNode *node) {
     for (uint32_t i=0;i<plan.count;++i) {
         if (!(i%64u) && !source_request_poll(ctx,node)) return false;
         SourceDestructureField *field=&plan.fields[i];
-        if (!field->symbol) continue;
-        if ((field->symbol->kind==SOURCE_LOCAL && !source_facts_assign(ctx,field->symbol,0)) ||
-            !source_binding_assign(ctx,node,field->symbol,field->value)) return false;
+        if (field->symbol && !source_binding_assign(ctx,node,field->symbol,field->value)) return false;
     }
     return true;
 }
@@ -3439,11 +3389,8 @@ static bool source_if(SourceContext *ctx, SourceNode *node) {
     SourceFunction *body = &ctx->bodies[ctx->function];
     if (!body->block_count && !begin_block(ctx)) return false;
     uint32_t branch = body->count, yes = body->block_count;
-    SourceFact *entry_facts = ctx->facts;SourceEpoch *entry_epochs=ctx->epochs;
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_BRANCH, XR_XIR_UNIT, {condition.id, 0}, {0}, 0, {0}}, NULL) ||
-        !begin_block(ctx) || !source_condition_enter(ctx,condition_plan,true) ||
-        !scoped_statement(ctx, source_if_stmt_form(ctx, node).then_branch)) return false;
-    SourceFact *yes_end = ctx->facts;SourceEpoch *yes_epochs=ctx->epochs; bool yes_returned = ctx->returned;
+        !begin_block(ctx) || !scoped_statement(ctx, source_if_stmt_form(ctx, node).then_branch)) return false;
     uint32_t yes_jump = UINT32_MAX, no_jump = UINT32_MAX;
     if (!ctx->returned) {
         yes_jump = body->count;
@@ -3451,21 +3398,13 @@ static bool source_if(SourceContext *ctx, SourceNode *node) {
     }
     uint32_t no = body->block_count;
     if (!begin_block(ctx)) return false;
-    ctx->facts = entry_facts;ctx->epochs=entry_epochs;
-    if (!source_condition_enter(ctx,condition_plan,false)) return false;
     if (source_if_stmt_form(ctx, node).else_branch && !scoped_statement(ctx, source_if_stmt_form(ctx, node).else_branch)) return false;
-    SourceFact *no_end = ctx->facts;SourceEpoch *no_epochs=ctx->epochs; bool no_returned = ctx->returned;
     if (!ctx->returned) {
         no_jump = body->count;
         if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {0}, 0, {0}}, NULL)) return false;
     }
     body->recipes[branch].instruction.targets[0] = yes; body->recipes[branch].instruction.targets[1] = no;
     ctx->returned = yes_jump == UINT32_MAX && no_jump == UINT32_MAX;
-    /* A path that exits leaves its opposite's facts behind (N-8); otherwise both paths must agree (N-9). */
-    if (yes_returned && no_returned) {ctx->facts=entry_facts;ctx->epochs=entry_epochs;}
-    else if (yes_returned) {ctx->facts=no_end;ctx->epochs=no_epochs;}
-    else if (no_returned) {ctx->facts=yes_end;ctx->epochs=yes_epochs;}
-    else if (!source_facts_join(ctx,yes_end,yes_epochs,no_end,no_epochs,&ctx->facts)) return false;
     if (!ctx->returned) {
         uint32_t join = body->block_count;
         if (!begin_block(ctx)) return false;
@@ -3504,14 +3443,12 @@ static bool check_dead_step(SourceContext *ctx, SourceNode *node) {
     SourceFunction saved = *body;
     XrXirGeneric generic = ctx->generics[ctx->function];
     bool returned = ctx->returned;
-    SourceFact *facts=ctx->facts;SourceEpoch *epochs=ctx->epochs;
     bool result = begin_block(ctx) && source_step(ctx, node);
     if (result) result=source_plan_discard(ctx,saved.expression_count);
     saved.recipe_storage=body->recipe_storage;
     saved.expressions=body->expressions;saved.expression_count=body->expression_count;
     if(result)result=source_hir_discard_to(ctx,saved.typed_projections);
     *body = saved; ctx->generics[ctx->function] = generic; ctx->returned = returned;
-    ctx->facts=facts;ctx->epochs=epochs;
     return result;
 }
 static bool patch_exits(SourceContext *ctx, SourcePatch *patch, uint32_t target) {
@@ -3550,11 +3487,6 @@ static bool source_loop_exit_failure(SourceContext *ctx, SourceNode *node, bool 
 }
 static bool source_loop(SourceContext *ctx, SourceNode *node, SourceNode *condition_node, SourceNode *loop_body, SourceNode *step) {
     SourceFunction *body = &ctx->bodies[ctx->function];
-    /* The header joins the entry edge and the back edge, so facts about bindings the loop writes are gone. */
-    bool has_break;
-    if ((condition_node && !source_facts_kill(ctx, condition_node)) || (loop_body && !source_facts_kill(ctx, loop_body)) ||
-        (step && !source_facts_kill(ctx, step)) || !source_has_break(ctx, loop_body, &has_break)) return false;
-    SourceFact *header_facts = ctx->facts;SourceEpoch *header_epochs=ctx->epochs;
     if (!body->block_count && !begin_block(ctx)) return false;
     uint32_t condition_block = body->block_count;
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {condition_block, 0}, 0, {0}}, NULL) || !begin_block(ctx)) return false;
@@ -3572,14 +3504,12 @@ static bool source_loop(SourceContext *ctx, SourceNode *node, SourceNode *condit
     if (!source_boolean_check(ctx,node,XR_XIR_TYPED_BOOLEAN_LOOP,&condition,&typed)) return false;
     if (condition_node && !source_full_expression(ctx,condition_node,enclosing,false)) return false;
     uint32_t branch = body->count, entry = body->block_count;
-    if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_BRANCH, XR_XIR_UNIT, {condition.id, 0}, {entry, 0}, 0, {0}}, NULL) || !begin_block(ctx) ||
-        (condition_plan && !source_condition_enter(ctx,condition_plan,true))) return false;
+    if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_BRANCH, XR_XIR_UNIT, {condition.id, 0}, {entry, 0}, 0, {0}}, NULL) || !begin_block(ctx)) return false;
     SourceLoop loop = {.parent=ctx->loop,.frontier=body->frontier,.lexical_scope=body->typed_scope,
         .label=source_loop_label(ctx, node)};
     ctx->loop = &loop;
     bool ok = scoped_statement(ctx, loop_body); ctx->loop = loop.parent;
     if (!ok) return false;
-    ctx->facts = header_facts;ctx->epochs=header_epochs;
     if (!ctx->returned || loop.continues) {
         uint32_t next = step ? body->block_count : condition_block;
         if (!ctx->returned && !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {next, 0}, 0, {0}}, NULL)) return false;
@@ -3590,8 +3520,6 @@ static bool source_loop(SourceContext *ctx, SourceNode *node, SourceNode *condit
     uint32_t exit = body->block_count;
     if (!begin_block(ctx)) return false;
     body->recipes[branch].instruction.targets[1] = exit;
-    ctx->facts = header_facts;ctx->epochs=header_epochs;
-    if (!has_break && condition_plan && !source_condition_enter(ctx,condition_plan,false)) return false;
     return patch_exits(ctx, loop.breaks, exit);
 }
 static bool source_for(SourceContext *ctx, SourceNode *node) {
@@ -4450,9 +4378,7 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
     ctx->identities[index].promises = no_suspend ? XR_XIR_FUNCTION_NO_SUSPEND : 0;
     SourceName *locals = ctx->locals, *scope = ctx->scope;
     SourceLoop *loop = ctx->loop; bool returned = ctx->returned;
-    SourceFact *facts = ctx->facts;SourceEpoch *epochs=ctx->epochs; uint32_t alternatives = ctx->flow_alternatives;
     ctx->function = index; ctx->locals = ctx->scope = NULL; ctx->loop = NULL; ctx->returned = false;
-    ctx->facts = NULL;ctx->epochs=NULL; ctx->flow_alternatives = 0;
     XrXirType type = XR_XIR_UNIT;
     /* Where the place of a closure hides its context, the tree still knows its parameters. */
     XrXirTypeNode inferred = {0};
@@ -4517,7 +4443,6 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
         query_declaration->type_parameter_kinds = ctx->generics[index].parameter_kinds;
     }
     ctx->function = outer; ctx->locals = locals; ctx->scope = scope; ctx->loop = loop; ctx->returned = returned;
-    ctx->facts = facts;ctx->epochs=epochs; ctx->flow_alternatives = alternatives;
     if (!ok) return false;
     for (SourceCapture *p = scan.captures; p; p = p->next) {
         if (p->source->kind == SOURCE_UNIT_LOCAL) continue;
@@ -4566,7 +4491,7 @@ static bool source_initialization_prepare(SourceContext *ctx,uint32_t function) 
     uint32_t debug_function=ctx->debug_function;
     bool debug_entry=ctx->debug_entry,debug_jump_entry=ctx->debug_jump_entry,ok=false;
     ctx->function=function;ctx->module=ctx->bodies[function].module;ctx->depth=0;
-    ctx->locals=ctx->scope=NULL;ctx->facts=NULL;ctx->epochs=NULL;ctx->flow_alternatives=0;
+    ctx->locals=ctx->scope=NULL;
     ctx->loop=NULL;ctx->returned=false;ctx->active_expression=NULL;ctx->effect_argument=NULL;
     ctx->type_scope=(SourceTypeScope){0};ctx->debug_function=UINT32_MAX;
     ctx->debug_entry=ctx->debug_jump_entry=false;
@@ -4692,7 +4617,7 @@ static bool build_bodies(SourceContext *ctx) {
     for (int t = 0; t < ctx->graph->topo_count; ++t) {
         if (!source_request_poll(ctx, NULL)) return false;
         ctx->module = (uint32_t) ctx->graph->topo_order[t]; ctx->function = ctx->module;
-        ctx->locals = ctx->scope = NULL; ctx->returned = false; ctx->facts = NULL;ctx->epochs=NULL; ctx->flow_alternatives = 0;
+        ctx->locals = ctx->scope = NULL; ctx->returned = false;
         SourceNode *ast = source_module_root(ctx, ctx->module);
         if(source_owned_checked(&ctx->graph->specs[ctx->module]))continue;
         for (int i = 0; i < source_program_form(ctx, ast).count; ++i) if (!statement(ctx, source_program_form(ctx, ast).statements[i], true)) return false;
@@ -4706,7 +4631,7 @@ static bool build_bodies(SourceContext *ctx) {
             continue;
         }
         ctx->function = f; ctx->module = ctx->bodies[f].module; ctx->returned = false;
-        ctx->locals = ctx->scope = NULL; ctx->facts = NULL;ctx->epochs=NULL; ctx->flow_alternatives = 0;
+        ctx->locals = ctx->scope = NULL;
         if (source_is_method(ctx, ctx->bodies[f].node)) {
             if (!(source_method_decl_form(ctx, ctx->bodies[f].node).is_constructor ? source_constructor_body(ctx) : source_method_body(ctx)) || !finish_body(ctx)) return false;
             continue;
@@ -4744,8 +4669,8 @@ static bool build_bodies(SourceContext *ctx) {
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"closure declaration was not checked");
     if (ctx->linkage_kind == XR_XIR_LIBRARY) return true;
     ctx->function = ctx->entry_function; ctx->module = (uint32_t) ctx->graph->entry_index;
-    ctx->locals=ctx->scope=NULL;ctx->loop=NULL;ctx->facts=NULL;ctx->epochs=NULL;
-    ctx->flow_alternatives=0;ctx->returned=false;
+    ctx->locals=ctx->scope=NULL;ctx->loop=NULL;
+   ctx->returned=false;
     ctx->bodies[ctx->function].module = ctx->module;
     ctx->identities[ctx->function].module = ctx->module;
     ctx->functions[ctx->function] = (XrXirFunction) {"$entry", 6, NULL, 0, XR_XIR_I64,

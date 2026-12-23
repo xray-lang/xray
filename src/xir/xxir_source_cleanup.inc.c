@@ -8,8 +8,7 @@
  */
 /* What the registering code had in effect. A cleanup body starts without any
  * of it: it cannot leave through an outer loop, handler or task scope, it asks
- * for unsafe operations in an unsafe block of its own, and it runs later, when
- * facts about its bindings no longer hold. */
+ * for unsafe operations in an unsafe block of its own. */
 typedef struct SourceCleanupBody {
     SourceEmissionScope outer;
     SourceErrorContext *errors;
@@ -33,7 +32,7 @@ static bool source_cleanup_begin(SourceContext *ctx, SourceNode *node, SourceCle
     ++body->cleanup_depth;
     body->error_context = NULL; body->local_handler = body->catch_inference_boundary = NULL;
     body->active_try = NULL; ctx->task_scope = NULL; body->unsafe_depth = 0;
-    ctx->loop = NULL; ctx->facts = NULL; ctx->epochs = NULL; ctx->flow_alternatives = 0;
+    ctx->loop = NULL;
     return true;
 }
 static bool source_cleanup_end(SourceContext *ctx, const SourceCleanupBody *saved) {

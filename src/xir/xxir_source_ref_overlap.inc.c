@@ -35,7 +35,7 @@ static bool source_ref_path(SourceContext *ctx, SourceNode *node, SourceRefPath 
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"ref argument requires an authentic named place root");
     XR_CHECK(count <= 128,"source place depth stays within its selector table");
     XrXirType type = path->root->kind == SOURCE_LOCAL || path->root->kind == SOURCE_SLOT ?
-        source_symbol_type(ctx,path->root) : XR_XIR_UNIT;
+        source_read_type(ctx,node,path->root) : XR_XIR_UNIT;
     if (xr_xir_type_is_cell(&ctx->types,type)) type = xr_xir_cell_element(&ctx->types,type);
     path->count = count;
     for (uint32_t level = 0; level < count; ++level) {

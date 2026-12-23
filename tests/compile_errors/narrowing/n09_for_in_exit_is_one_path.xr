@@ -1,0 +1,9 @@
+// The body of a for-in may not run at all, so a null test that leaves the
+// function from inside it proves nothing behind the loop.
+fn probe(items: Array<i64>, x: string?) -> string {
+    for (i in items) {
+        if (x == null) { return "null" }
+    }
+    return x + "!"
+}
+print(probe([], null))

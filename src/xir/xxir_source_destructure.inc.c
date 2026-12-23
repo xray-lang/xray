@@ -195,7 +195,6 @@ static bool source_destructure_binding(SourceContext *ctx,SourceNode *node,bool 
         SourceDestructureField *field=&plan.fields[i];
         field->symbol->next=ctx->locals;ctx->locals=field->symbol;
         source_query_binding_type(ctx,field->symbol);
-        if (!source_facts_assign(ctx,field->symbol,false)) return false;
     }
     return true;
 }

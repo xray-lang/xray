@@ -59,7 +59,7 @@ static bool source_path_type(SourceContext *ctx, SourceNode *node, XrXirType *ty
     *type = XR_XIR_UNIT;
     if (!source_path_nodes(ctx,node,steps,&count,&root)) return false;
     if (!root || (root->kind != SOURCE_LOCAL && root->kind != SOURCE_SLOT)) return true;
-    *type = source_symbol_type(ctx, root);
+    *type = source_read_type(ctx, node, root);
     while (count) {
         if (!source_path_step_type(ctx,steps[--count],type)) return false;
         if (*type == XR_XIR_UNIT) return true;
@@ -78,9 +78,8 @@ static bool source_value_place_mode(SourceContext *ctx, SourceNode *node, Source
         plan->count > count || ctx->bodies[ctx->function].region_sealed))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"reference selector plan has no active owner");
     /* An unrebindable class binding still lets its fields change: the identity roots the path. */
-    SourceNarrowing fact=source_symbol_fact(ctx,root);
-    XrXirType root_type=source_refined_type(ctx,root,fact);
-    bool narrowed = root && root_type != root->type;
+    const SourceNarrowing known=source_narrowing(ctx,node,root);
+    XrXirType root_type=source_narrowed_type(ctx,root,known);
     XrXirTypedBodyBinding binding={0};
     if(root&&!source_hir_binding_receive(ctx,root,&binding))return false;
     XrXirTypedPlaceAction root_action;
@@ -94,18 +93,13 @@ static bool source_value_place_mode(SourceContext *ctx, SourceNode *node, Source
     uint32_t root_before=ctx->bodies[ctx->function].count;
     if (object_root) {
         SourceValue handle;
-        if (!source_binding_read(ctx, &saved, &handle)) return false;
         /* A binding narrowed to hold a value roots the path at that value. */
-        if (narrowed) {
-            for (uint32_t layer=0;layer<fact.prefix;++layer)
-                if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_unwrap_value(ctx,node,handle,&handle)) return false;
-            if (fact.member && !source_union_member_value(ctx,handle,fact.member,&handle)) return false;
-        }
+        if (!source_binding_read(ctx, &saved, &handle) || !source_narrow_value(ctx, node, known, &handle)) return false;
         if (!source_recipe_record(ctx,(XrXirInstruction){root_action.operation,root_action.type,{handle.id,0},{0},0,{0}},place)) return false;
     } else {
         /* A value root is addressed through its storage cell, which holds the
          * whole union; a member-narrowed value root has no such place. */
-        if (narrowed && fact.member)
+        if (known.member)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a place rooted at a narrowed union member is not admitted yet");
         SourceValue cell = {0};
         if (!source_binding_cell(ctx, &saved, &cell) ||
@@ -216,7 +210,7 @@ static bool source_reference_effects(SourceContext *ctx, SourceNode *node, Sourc
         XrXirType key=hint.key;
         SourceExpressionPlan *index=source_plan_collect(ctx,source_index_get_form(ctx, step).index,
             (SourceExpectedType){true,key,false,false});
-        if (!index || !source_planned_effects(ctx,index,0)) return false;
+        if (!index) return false;
         plan->selectors[selector++] = index;
     }
     *output = plan; return true;

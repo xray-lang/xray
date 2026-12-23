@@ -114,17 +114,11 @@ static bool source_literal_hold_arms(SourceContext *ctx,SourceExpressionPlan *pl
     SourceFunction *body=&ctx->bodies[ctx->function];
     if (!body->block_count && !begin_block(ctx)) return false;
     uint32_t branch=body->count,yes_block=body->block_count,yes_jump,no_jump,yes_end,no_end,yes_count=0,no_count=0;
-    SourceFact *facts=ctx->facts;SourceEpoch *epochs=ctx->epochs;
     if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_BRANCH,XR_XIR_UNIT,{condition.id},{0},0,{0}},NULL) ||
-        !begin_block(ctx) || !source_condition_enter(ctx,plan->condition,true) || !source_literal_hold(ctx,plan->left)) return false;
-    SourceFact *yes_facts=ctx->facts;SourceEpoch *yes_epochs=ctx->epochs;
-    ctx->facts=facts;ctx->epochs=epochs;
+        !begin_block(ctx) || !source_literal_hold(ctx,plan->left)) return false;
     if (!source_literal_jump(ctx,&yes_jump,&yes_end)) return false;
     uint32_t no_block=body->block_count;
-    if (!begin_block(ctx) || !source_condition_enter(ctx,plan->condition,false) || !source_literal_hold(ctx,plan->right)) return false;
-    SourceFact *joined=NULL;
-    if (!source_facts_join(ctx,yes_facts,yes_epochs,ctx->facts,ctx->epochs,&joined)) return false;
-    ctx->facts=joined;
+    if (!begin_block(ctx) || !source_literal_hold(ctx,plan->right)) return false;
     SourceValue *none=NULL;
     if (!source_literal_defaults(ctx,plan->left,&none,&yes_count) ||
         !source_literal_defaults(ctx,plan->right,&none,&no_count)) return false;
@@ -166,11 +160,8 @@ static bool source_literal_hold(SourceContext *ctx,SourceExpressionPlan *plan) {
 static bool source_literal_operand_first(SourceContext *ctx,SourceExpressionPlan *first,SourceExpressionPlan *second,
     SourceValue *left,SourceValue *right) {
     if (!source_literal_hold(ctx,first) || !source_plan_complete(ctx,second,right)) return false;
-    /* The kept conditions carry facts from before the second operand ran. */
-    SourceFact *facts=ctx->facts;SourceEpoch *epochs=ctx->epochs;
     if (xr_xir_type_is_number(right->type)) first->expected=(SourceExpectedType){true,right->type,false,false};
     if (!source_plan_complete(ctx,first,left)) return false;
-    ctx->facts=facts;ctx->epochs=epochs;
     if (!xr_xir_type_is_integer(left->type) || !source_literal_traps(ctx, first,left->type)) return true;
     return source_fail(ctx,first->syntax,XR_XIR_BAD_TYPE,
         "a literal divisor that may be zero needs an explicit type beside an operand typed later");

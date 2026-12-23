@@ -79,15 +79,6 @@ static bool source_call_spread_shape_kind(SourceContext *ctx,SourceNode *node,ui
     }
     SourceExpectedType ground;
     if (!source_ground_type(ctx,node,depth,&ground)) return false;
-    if (ground.present && source_is_name(node)) {
-        SourceName *binding=visible_name(ctx,source_variable_form(ctx, node).name);
-        uint32_t claims=source_fact_depth(ctx,binding);
-        if (ctx->diagnostic.status!=XR_XIR_OK) return false;
-        for (uint32_t c=0;c<claims && xr_xir_type_is_nullable(&ctx->types,ground.type);++c) {
-            if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            ground.type=xr_xir_nullable_element(&ctx->types,ground.type);
-        }
-    }
     if (!ground.present && source_is_call(ctx, node)) {
         SourceCallExprForm call = source_call_expr_form(ctx, node);
         SourceName *binding=source_call_spread_function(ctx,call.callee);
@@ -144,10 +135,6 @@ static bool source_call_spread_field_hints(SourceContext *ctx,SourceNode *node,u
                     hint=(SourceExpectedType){true,source_is(child, XR_HIR_NODE_STRING) ? XR_XIR_STRING :
                         source_is(child, XR_HIR_NODE_RUNE) ? XR_XIR_RUNE : XR_XIR_BOOL,false,false};
                 else if (!source_ground_type(ctx,child,depth+1,&hint)) return false;
-                if (hint.present && xr_xir_type_is_nullable(&ctx->types,hint.type) && source_is_name(child)) {
-                    SourceName *binding=visible_name(ctx,source_variable_form(ctx, child).name);
-                    if (source_fact_depth(ctx,binding)) hint.present=false;
-                }
                 if (ctx->diagnostic.status!=XR_XIR_OK) return false;
                 types[at]=hint.type;known[at]=hint.present;
             }
@@ -205,7 +192,7 @@ static bool source_call_expand(SourceContext *ctx,SourceNode *node,SourceCallSyn
     expanded->entries=expanded->entry_capacity ? source_recipe_storage(ctx,expanded->entry_capacity,sizeof(*expanded->entries)) : NULL;
     expanded->spreads=source_recipe_storage(ctx,(uint32_t)call->arg_count,sizeof(*expanded->spreads));
     if ((expanded->entry_capacity && !expanded->entries) || (call->arg_count && !expanded->spreads)) return false;
-    SourceFact *facts=ctx->facts;SourceEpoch *epochs=ctx->epochs;uint32_t count=0;bool ok=false;
+    uint32_t count=0;bool ok=false;
     for (int a=0;a<call->arg_count;++a) {
         SourceNode *input=call->arguments[a];
         if (!input || !((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
@@ -218,10 +205,6 @@ static bool source_call_expand(SourceContext *ctx,SourceNode *node,SourceCallSyn
             spread->source=source_plan_collect(ctx,source_only(ctx, input),(SourceExpectedType){0});
             if (!spread->source) goto done;
             XrXirType ground=spread->source->ground_type;
-            for (uint32_t claim=0;claim<spread->source->read_claims && xr_xir_type_is_nullable(&ctx->types,ground);++claim) {
-                if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
-                ground=xr_xir_nullable_element(&ctx->types,ground);
-            }
             bool array=false;
             bool known=spread->source->type_ready&&xr_xir_typed_tuple_kind(&ctx->types,ground)!=XR_XIR_TYPED_TUPLE_OTHER;
             XrXirTypedTupleView known_shape={0};
@@ -248,13 +231,10 @@ static bool source_call_expand(SourceContext *ctx,SourceNode *node,SourceCallSyn
             if (formal->argument_contexts && arity) {
                 spread->field_plans=source_recipe_storage(ctx,arity,sizeof(*spread->field_plans));
                 if (!spread->field_plans) goto done;
-                SourceFact *field_facts=ctx->facts;SourceEpoch *field_epochs=ctx->epochs;uint32_t at=0;
-                bool prepared=source_call_spread_field_plans(ctx,source_only(ctx, input),
-                    spread->field_plans,arity,&at,0);
-                ctx->facts=field_facts;ctx->epochs=field_epochs;
-                if (!prepared || at!=arity) goto done;
+                uint32_t at=0;
+                if (!source_call_spread_field_plans(ctx,source_only(ctx, input),
+                    spread->field_plans,arity,&at,0) || at!=arity) goto done;
             }
-            if (!source_planned_effects(ctx,spread->source,0)) goto done;
         }
 append_entry:;
         uint32_t bound_parameter = count + formal->parameter_offset;
@@ -287,7 +267,7 @@ append_entry:;
                     goto done;
                 continue;
             }
-            if(array_plan) {entry->plan.value=array_plan;if(!source_planned_effects(ctx,array_plan,0))goto done;}
+            if(array_plan) entry->plan.value=array_plan;
             else if (spread) {
                 SourceCallProjection *projection=source_recipe_storage(ctx,1,sizeof(*projection));
                 SourceExpressionPlan *plan=source_plan_collect(ctx,input,(SourceExpectedType){0});
@@ -299,14 +279,14 @@ append_entry:;
                 if (!source_reference_effects(ctx,input,&entry->plan.reference)) goto done;
             } else {
                 entry->plan.value=source_plan_collect(ctx,input,(SourceExpectedType){0});
-                if (!entry->plan.value || !source_planned_effects(ctx,entry->plan.value,0)) goto done;
+                if (!entry->plan.value) goto done;
             }
         }
     }
     if (!source_call_binding_complete(ctx,node,formal,call,count)) goto done;
     call->arg_count=(int)count;call->expanded=expanded;ok=true;
 done:
-    ctx->facts=facts;ctx->epochs=epochs;return ok;
+    return ok;
 }
 static bool source_call_spread_read(SourceContext *ctx,SourceCallSpread *spread,SourceValue *value) {
     if (!source_plan_complete(ctx,spread->source,value)) return false;

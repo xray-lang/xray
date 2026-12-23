@@ -128,15 +128,7 @@ static bool source_plan_collect_header(SourceContext *ctx,SourceNode *node,Sourc
         if (!plan->binding && source_is_name(node))
             plan->binding = source_builtin_value(ctx, node, source_variable_form(ctx, node).name);
         if (source_name_ready(plan->binding)) {
-            SourceNarrowing fact={0,XR_XIR_UNIT};
-            if (source_fact_subject(ctx,plan->binding)) {
-                plan->read_binding=plan->binding;plan->read_declared=plan->binding->type;
-                plan->read_epoch=source_epoch(ctx,ctx->epochs,plan->binding);
-                fact=source_current_fact(ctx,plan->binding,&plan->read_epoch);
-                plan->read_prefix=plan->read_claims=fact.prefix;
-                plan->read_member=fact.member;
-            }
-            plan->type_ready=true;plan->ground_type=source_refined_type(ctx,plan->binding,fact);
+            plan->type_ready=true;plan->ground_type=source_read_type(ctx,node,plan->binding);
         }
     } else if (source_is(node, XR_HIR_NODE_BOOL) || source_is(node, XR_HIR_NODE_STRING) || source_is(node, XR_HIR_NODE_RUNE)) {
         plan->type_ready=true;plan->ground_type=source_is(node, XR_HIR_NODE_STRING) ? XR_XIR_STRING : source_is(node, XR_HIR_NODE_RUNE) ? XR_XIR_RUNE : XR_XIR_BOOL;
@@ -190,10 +182,7 @@ static SourceExpressionPlan *source_plan_collect_structural(SourceContext *ctx,S
         SourceExpectedType endpoint={true,XR_XIR_I64,false,false};
         ctx->active_expression=plan;++ctx->depth;
         plan->left=source_plan_collect(ctx,source_range_form(ctx, node).start,endpoint);
-        SourceFact *facts=ctx->facts;SourceEpoch *epochs=ctx->epochs;
-        if(plan->left && source_planned_effects(ctx,plan->left,0))
-            plan->right=source_plan_collect(ctx,source_range_form(ctx, node).end,endpoint);
-        ctx->facts=facts;ctx->epochs=epochs;
+        if(plan->left) plan->right=source_plan_collect(ctx,source_range_form(ctx, node).end,endpoint);
         --ctx->depth;ctx->active_expression=parent;
         if(!plan->left || !plan->right) return NULL;
         break;
@@ -211,9 +200,6 @@ static SourceExpressionPlan *source_plan_collect_structural(SourceContext *ctx,S
             XrXirTypedConversion recipe;
             if (!source_conversion_plan(ctx,node,plan->left->ground_type,hint,&recipe)) return NULL;
             plan->type_ready=true;plan->ground_type=binding->type;
-            plan->present_prefix=recipe.kind!=XR_XIR_TYPED_CONVERSION_IDENTITY?0:plan->left->present_prefix;
-            if (recipe.kind==XR_XIR_TYPED_CONVERSION_NULLABLE)
-                plan->present_prefix=plan->left->present_prefix+1;
         }
         break;
     }
@@ -234,22 +220,14 @@ static SourceExpressionPlan *source_plan_collect_structural(SourceContext *ctx,S
         ctx->active_expression=plan;++ctx->depth;
         bool unary=source_is(node, XR_HIR_NODE_OPTIONAL_FORCE) || source_operator(node) == XR_HIR_NOT;
         plan->left=source_plan_collect(ctx,unary?source_only(ctx, node):source_binary_form(ctx, node).left,(SourceExpectedType){0});
-        if (plan->left && (source_operator(node) == XR_HIR_AND || source_operator(node) == XR_HIR_OR)) {
-            SourceFact *saved=ctx->facts;SourceEpoch *saved_epochs=ctx->epochs;
-            if (source_condition_enter(ctx,plan->left,source_operator(node) == XR_HIR_AND))
-                {
-                plan->right=source_plan_collect(ctx,source_binary_form(ctx, node).right,(SourceExpectedType){0});
-                if (plan->right && !source_condition_prepare(ctx,plan->right)) plan->right=NULL;
-            }
-            ctx->facts=saved;ctx->epochs=saved_epochs;
-        }
+        if (plan->left && (source_operator(node) == XR_HIR_AND || source_operator(node) == XR_HIR_OR))
+            plan->right=source_plan_collect(ctx,source_binary_form(ctx, node).right,(SourceExpectedType){0});
         --ctx->depth;ctx->active_expression=parent;
         if (!plan->left || ((source_operator(node) == XR_HIR_AND || source_operator(node) == XR_HIR_OR) && !plan->right)) return NULL;
         if (source_is(node, XR_HIR_NODE_OPTIONAL_FORCE) && plan->left->type_ready) {
-            source_read_forward(plan,plan->left);
             plan->type_ready=true;plan->ground_type=plan->left->ground_type;
-            if (plan->read_claims) --plan->read_claims;
-            else plan->ground_type=xr_xir_typed_nullable_force_hint(&ctx->types,plan->ground_type);
+            if (!source_claims(ctx,plan->left->syntax).left)
+                plan->ground_type=xr_xir_typed_nullable_force_hint(&ctx->types,plan->ground_type);
         }else if (!source_is(node, XR_HIR_NODE_OPTIONAL_ELSE) && !source_is(node, XR_HIR_NODE_OPTIONAL_FORCE)) {
             plan->type_ready=true;plan->ground_type=xr_xir_typed_boolean_result_type(source_boolean_operation(source_operator(node)));
         }
@@ -267,16 +245,8 @@ static SourceExpressionPlan *source_plan_collect_structural(SourceContext *ctx,S
         if (ctx->depth>=128) {source_fail(ctx,node,XR_XIR_BUDGET,"expression collection depth exhausted");return NULL;}
         ctx->active_expression=plan;++ctx->depth;
         plan->condition=source_plan_collect(ctx,source_ternary_form(ctx, node).condition,(SourceExpectedType){false,XR_XIR_UNIT, false, false});
-        {
-            /* Each arm is typed under the facts of its own direction (N-7). */
-            SourceFact *entry_facts=ctx->facts;SourceEpoch *entry_epochs=ctx->epochs;
-            if (plan->condition && source_condition_enter(ctx,plan->condition,true))
-                plan->left=source_plan_collect(ctx,source_ternary_form(ctx, node).true_expr,(SourceExpectedType){false,XR_XIR_UNIT, false, false});
-            ctx->facts=entry_facts;ctx->epochs=entry_epochs;
-            if (plan->left && source_condition_enter(ctx,plan->condition,false))
-                plan->right=source_plan_collect(ctx,source_ternary_form(ctx, node).false_expr,(SourceExpectedType){false,XR_XIR_UNIT, false, false});
-            ctx->facts=entry_facts;ctx->epochs=entry_epochs;
-        }
+        if (plan->condition) plan->left=source_plan_collect(ctx,source_ternary_form(ctx, node).true_expr,(SourceExpectedType){0});
+        if (plan->left) plan->right=source_plan_collect(ctx,source_ternary_form(ctx, node).false_expr,(SourceExpectedType){0});
         --ctx->depth;ctx->active_expression=parent;
         if (!plan->condition || !plan->left || !plan->right || !source_plan_binary_prepare(ctx,plan,(SourceExpectedType){false,XR_XIR_UNIT, false, false},false)) return NULL;
         break;
@@ -327,12 +297,7 @@ static SourceExpressionPlan *source_plan_collect(SourceContext *ctx, SourceNode 
     if (ctx->depth>=128) {source_fail(ctx,node,XR_XIR_BUDGET,"expression collection depth exhausted");return NULL;}
     ctx->active_expression=plan;++ctx->depth;
     plan->left=source_plan_collect(ctx,source_binary_form(ctx, node).left,(SourceExpectedType){false,XR_XIR_UNIT, false, false});
-    if (plan->left) {
-        SourceFact *facts=ctx->facts;SourceEpoch *epochs=ctx->epochs;
-        if (source_planned_effects(ctx,plan->left,0))
-            plan->right=source_plan_collect(ctx,source_binary_form(ctx, node).right,(SourceExpectedType){false,XR_XIR_UNIT,false, false});
-        ctx->facts=facts;ctx->epochs=epochs;
-    }
+    if (plan->left) plan->right=source_plan_collect(ctx,source_binary_form(ctx, node).right,(SourceExpectedType){0});
     --ctx->depth;ctx->active_expression=parent;
     if (!plan->left || !plan->right || !source_plan_binary_prepare(ctx,plan,(SourceExpectedType){false,XR_XIR_UNIT, false, false},false)) return NULL;
     if (source_is_comparison(node)) {plan->type_ready=true;plan->ground_type=XR_XIR_BOOL;}
@@ -355,17 +320,9 @@ static bool source_plan_complete_finish(SourceContext *ctx,SourceExpressionPlan 
             checked_conversion=(XrXirTypedConversion){.source=plan->value.type,.target=plan->value.type};
         } else if(status!=XR_XIR_OK)result=source_fail(ctx,node,status,reason);
     } else if (result) result=source_conversion_plan(ctx,node,plan->value.type,context,&checked_conversion);
-    if (result && checked_conversion.kind!=XR_XIR_TYPED_CONVERSION_IDENTITY) {
-        if (checked_conversion.kind==XR_XIR_TYPED_CONVERSION_NULLABLE) ++plan->present_prefix;
-        else plan->present_prefix=0;
-        plan->read_binding=NULL;plan->read_declared=XR_XIR_UNIT;plan->read_prefix=0;plan->read_claims=0;
-        plan->read_member=XR_XIR_UNIT;
-    }
     result=result && source_initializer_conversion(ctx,node,&checked_conversion,&plan->value) && source_query_expression(ctx,node,plan->value.type);
     if (result && source_root_type(ctx,plan->value.type))
         result = source_root_query_record(ctx,plan->value.id,ctx->query.expression_count - 1,true,false);
-    if (result && plan->value.type==XR_XIR_BOOL && !plan->condition_flow)
-        result=source_condition_capture(ctx,plan);
     if (result) {
         SourceFunction *owner=&ctx->bodies[plan->owner];
         plan->exit=owner->block_count ? owner->current_block : plan->entry;
@@ -383,19 +340,6 @@ static bool source_plan_complete(SourceContext *ctx, SourceExpressionPlan *plan,
     SourceNode *node=plan->syntax;
     if (ctx->depth>=128) return source_fail(ctx,node,XR_XIR_BUDGET,"source expression depth exhausted");
     SourceExpectedType context=plan->expected;
-    if (plan->read_binding && (source_is_name(node) || source_is(node, XR_HIR_NODE_THIS))) {
-        uint64_t epoch=source_epoch(ctx,ctx->epochs,plan->read_binding);
-        if (ctx->diagnostic.status!=XR_XIR_OK) return false;
-        if (plan->read_epoch!=epoch && (plan->read_prefix || plan->read_member)) {
-            SourceNarrowing actual=source_current_fact(ctx,plan->read_binding,&epoch);
-            if (ctx->diagnostic.status!=XR_XIR_OK) return false;
-            if (actual.prefix<plan->read_prefix)
-                return source_fail(ctx,node,XR_XIR_BAD_TYPE,"nullable read facts invalidated by an earlier write");
-            if (plan->read_member && actual.member!=plan->read_member)
-                return source_fail(ctx,node,XR_XIR_BAD_TYPE,"union read facts invalidated by an earlier write");
-        }
-        plan->read_epoch=epoch;
-    }
     SourceExpressionPlan *parent=ctx->active_expression;
     SourceFunction *body=&ctx->bodies[plan->owner];
     SourceTryRegion *region=source_is(node, XR_HIR_NODE_TRY) ? source_try_region_begin(ctx,node) : NULL;

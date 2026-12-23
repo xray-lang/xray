@@ -126,7 +126,6 @@ static bool source_dead_catch(SourceContext *ctx, SourceCatchClause *clause, Sou
     SourceFunction *body = &ctx->bodies[ctx->function], saved = *body;
     XrXirGeneric generic = ctx->generics[ctx->function];
     bool returned = ctx->returned;
-    SourceFact *facts=ctx->facts;SourceEpoch *epochs=ctx->epochs;
     uint32_t count = 0;
     for (SourceLoop *loop = ctx->loop; loop; loop = loop->parent) ++count;
     SourceLoop *loops = count ? source_alloc(ctx,count,sizeof(*loops)) : NULL;
@@ -163,7 +162,6 @@ static bool source_dead_catch(SourceContext *ctx, SourceCatchClause *clause, Sou
     saved.type_capacity=body->type_capacity;
     saved.pending_errors=body->pending_errors;saved.try_regions=body->try_regions;
     *body = saved; ctx->generics[ctx->function] = generic; ctx->returned = returned;
-    ctx->facts=facts;ctx->epochs=epochs;
     return ok;
 }
 static bool source_catch_join(SourceContext *ctx, uint32_t *joins, uint32_t *count) {

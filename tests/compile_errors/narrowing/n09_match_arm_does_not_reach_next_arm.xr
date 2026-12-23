@@ -1,0 +1,9 @@
+// Each arm of a match starts from what was known before the match.
+fn probe(k: i64, x: string?) -> string {
+    match (k) {
+        1 => { if (x == null) { return "null" } },
+        _ => { return x + "!" }
+    }
+    return "zero"
+}
+print(probe(2, null))

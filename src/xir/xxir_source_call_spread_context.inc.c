@@ -20,7 +20,7 @@ static bool source_call_spread_field_plans(SourceContext *ctx,SourceNode *node,
         if (width>limit-*at)
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"call field plans exceed their static Tuple");
         *at+=width;
-        return source_facts_kill(ctx,node);
+        return true;
     }
     SourceTupleLiteralForm tuple = source_tuple_literal_form(ctx, node);
     for (int i=0;i<tuple.count;++i) {
@@ -32,7 +32,7 @@ static bool source_call_spread_field_plans(SourceContext *ctx,SourceNode *node,
             if (*at>=limit)
                 return source_fail(ctx,child,XR_XIR_BAD_STRUCTURE,"call field plan exceeds its static Tuple");
             SourceExpressionPlan *plan=source_plan_collect(ctx,child,(SourceExpectedType){0});
-            if (!plan || !source_planned_effects(ctx,plan,0)) return false;
+            if (!plan) return false;
             plans[(*at)++]=plan;
         }
     }

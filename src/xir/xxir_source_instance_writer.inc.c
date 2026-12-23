@@ -114,9 +114,9 @@ static bool source_instance_literal(SourceContext *ctx,uint32_t index) {
     ctx->bodies[f].declaration=declaration.declaration;
     if (!source_query_syntax_role(ctx,declaration.declaration,XR_XIR_SOURCE_SYNTAX_CLOSURE,0)) return false;
     ((XrXirSourceDeclaration *)ctx->query.declarations)[declaration.declaration-1].type=source_query_type(ctx,result);
-    ctx->locals=ctx->scope=NULL;ctx->facts=NULL;ctx->epochs=NULL;ctx->depth=0;
+    ctx->locals=ctx->scope=NULL;ctx->depth=0;
     ctx->active_expression=NULL;ctx->effect_argument=NULL;ctx->loop=NULL;
-    ctx->type_scope=(SourceTypeScope){0};ctx->returned=false;ctx->flow_alternatives=0;
+    ctx->type_scope=(SourceTypeScope){0};ctx->returned=false;
     SourceValue value={0};
     if (!source_comptime_constant(ctx,node,view->value,result,&value) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RETURN,XR_XIR_UNIT,{result==XR_XIR_UNIT?0:value.id},{0},0,{0}},NULL)) return false;

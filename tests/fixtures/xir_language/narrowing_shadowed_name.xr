@@ -1,0 +1,40 @@
+// A name that a deferred block writes is not narrowed. An inner name with the
+// same spelling is another name, and a null test narrows it.
+var g: i64 = 3
+fn shadowed() {
+    var a: Array<i64> = [1]
+    if (len(a) > 0) { defer { g-- } }
+    const g = a.pop()
+    if (g != null) {
+        const z: i64 = g
+        print(z)
+    }
+}
+shadowed()
+print(g)
+
+// The closure writes the inner `v`, which is declared behind the narrowed one.
+fn closure(a: i64?) {
+    if (true) {
+        const v = a
+        if (v != null) { print(v + 1) }
+    }
+    var v = 1
+    const add = fn(w: i64) { v += w }
+    add(2)
+    print(v)
+}
+closure(3)
+
+// The loop writes the inner `v` and leaves the parameter as it was.
+fn loop(v: i64?) {
+    if (v != null) {
+        if (true) {
+            var v = 0
+            while (v < 2) { v += 1 }
+        }
+        const w: i64 = v
+        print(w)
+    }
+}
+loop(5)

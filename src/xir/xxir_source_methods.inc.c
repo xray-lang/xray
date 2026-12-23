@@ -251,7 +251,7 @@ static bool source_ref_method_call(SourceContext *ctx, SourceNode *node, SourceN
     if (!symbol) return source_fail(ctx,object,XR_XIR_BAD_TYPE,"ref receiver does not name a binding");
     SourceValue receiver;
     if (!source_reference_place(ctx,object,&receiver)) return false;
-    return source_method_call(ctx,node,receiver,object,method,value) && source_fact_push(ctx,symbol,0);
+    return source_method_call(ctx,node,receiver,object,method,value);
 }
 static bool source_member_value(SourceContext *ctx, SourceNode *node, SourceName *base,
     SourceTypeArguments *type_arguments, SourceExpectedType expected, SourceValue *value) {

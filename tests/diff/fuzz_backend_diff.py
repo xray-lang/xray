@@ -108,14 +108,6 @@ KNOWN_DEFECTS = (
     Known("a match statement requires equal types of blocks that end in an assignment or a call",
           'var a = 1\nmatch (a) { 1 => { a = 3 }, _ => { print("z") } }\nprint(a)\n', Outcome("ok", "", b"3\n"),
           "refused", "match arms need the same admitted type"),
-    Known("a closure that assigns a name stops narrowing of every binding with that name",
-          "fn f(a: i64?) {\n    if (true) {\n        const v = a\n        if (v != null) { print(v + 1) }\n    }\n    var v = 1\n"
-          "    const g = fn(w: i64) { v += w }\n    g(2)\n    print(v)\n}\nf(3)\n", Outcome("ok", "", b"4\n3\n"), "refused",
-          "operator requires a declared concrete operand contract"),
-    Known("a loop that assigns an inner name stops narrowing of the outer binding with that name",
-          "fn f(v: i64?) {\n    if (v != null) {\n        if (true) {\n            var v = 0\n            while (v < 2) { v += 1 }\n"
-          "        }\n        const w: i64 = v\n        print(w)\n    }\n}\nf(3)\n", Outcome("ok", "", b"3\n"), "refused",
-          "expression cannot satisfy its declared type"),
     Known("a conditional expression is refused between `?` and `:`",
           "fn f(a: bool, b: bool) -> i64 { return a ? b ? 1 : 2 : 3 }\nprint(f(true, false))\n", Outcome("ok", "", b"2\n"),
           "refused", "expected ':' in ternary expression"),

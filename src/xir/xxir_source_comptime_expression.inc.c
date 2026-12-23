@@ -104,9 +104,9 @@ static bool source_comptime_thunk(SourceContext *ctx,SourceNode *node,SourceExpe
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     ctx->generics[f]=(XrXirGeneric){ctx->generics[outer].constraints,ctx->generics[outer].parameter_count,
         NULL,0,ctx->generics[outer].parameter_kinds};
-    ctx->function=f;ctx->locals=ctx->scope=NULL;ctx->facts=NULL;ctx->epochs=NULL;
+    ctx->function=f;ctx->locals=ctx->scope=NULL;
     ctx->loop=NULL;ctx->type_scope=saved.types;ctx->active_expression=NULL;ctx->effect_argument=NULL;
-    ctx->returned=false;ctx->flow_alternatives=0;
+    ctx->returned=false;
     SourceName declaration={.name=name,.node=node};
     bool ok=source_query_declare(ctx,&declaration,XR_XIR_SOURCE_FUNCTION,ctx->bodies[outer].declaration,source_query_range(ctx,node,NULL));
     ctx->bodies[f].declaration=declaration.declaration;

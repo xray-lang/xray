@@ -15,29 +15,6 @@ typedef struct SourceMatchPlan {
     uint32_t count;
     bool exhaustive, flat;
 } SourceMatchPlan;
-/* An arm whose only pattern is `is T` narrows a scrutinee binding to member T for
- * its guard and body. The fact is pushed before the arm and neutralized after it
- * unless the arm already replaced or invalidated it. */
-static bool source_match_arm_narrow(SourceContext *ctx,const SourceExpressionPlan *scrutinee,
-    const SourceMatchArm *arm,const SourceFact **pushed) {
-    *pushed=NULL;
-    if (arm->count!=1 || !arm->patterns[0].node || !source_is(arm->patterns[0].node, XR_HIR_NODE_TYPE_SHAPE)) return true;
-    SourceFactEvidence matched={0};SourceFact *before=ctx->facts;
-    if (!source_member_fact_collect(ctx,scrutinee,arm->patterns[0].type,&matched,NULL) ||
-        !source_fact_apply(ctx,&matched)) return false;
-    if (ctx->facts!=before) *pushed=ctx->facts;
-    return true;
-}
-static bool source_match_arm_unnarrow(SourceContext *ctx,const SourceFact *pushed) {
-    if (!pushed) return true;
-    for (const SourceFact *fact=ctx->facts;fact;fact=fact->next) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (fact->binding!=pushed->binding) continue;
-        if (fact!=pushed || fact->epoch!=source_epoch(ctx,ctx->epochs,fact->binding)) return true;
-        return source_fact_push_member(ctx,pushed->binding,pushed->prefix,XR_XIR_UNIT);
-    }
-    return true;
-}
 /* Pattern declarations own lexical identity before any runtime payload exists. */
 static bool source_match_prepare(SourceContext *ctx, SourceExpressionPlan *plan) {
     if (plan->match || !plan->left->type_ready) return true;
@@ -77,8 +54,6 @@ static bool source_match_prepare(SourceContext *ctx, SourceExpressionPlan *plan)
          * They need separate exit edges before we can publish lexical facts. */
         if (arm.guard || source_is_block(arm.body) || !source_pattern_flat_variant(&prepared->arms[i]))
             prepared->flat=false;
-        const SourceFact *narrowed=NULL;
-        if (!source_match_arm_narrow(ctx,plan->left,&prepared->arms[i],&narrowed)) return false;
         if (arm.guard && !(prepared->guards[i]=source_plan_collect(ctx,arm.guard,(SourceExpectedType){false,XR_XIR_UNIT, false, false}))) return false;
         /* A block introduces declarations in sequence; collect it at that lexical event. */
         if (!source_is_block(arm.body)) {
@@ -88,7 +63,6 @@ static bool source_match_prepare(SourceContext *ctx, SourceExpressionPlan *plan)
             else if (!i) result=prepared->values[i]->ground_type;
             else if (result!=prepared->values[i]->ground_type) ready=false;
         } else ready=false;
-        if (!source_match_arm_unnarrow(ctx,narrowed)) return false;
     }
     ctx->locals=saved;ctx->scope=scope;
     ctx->bodies[ctx->function].typed_scope=typed_scope;plan->match=prepared;
@@ -251,8 +225,6 @@ static bool source_match(SourceContext *ctx, SourceNode *node, SourceExpectedTyp
             if (!source_hir_scope_activate(ctx,patterns[i].typed_scope,typed_scope)) return false;
         } else body->typed_scope=patterns[i].typed_scope;
         if (!source_match_alternatives(ctx,&patterns[i],receiver,test,&failures)) return false;
-        const SourceFact *narrowed=NULL;
-        if (!source_match_arm_narrow(ctx,plan->left,&patterns[i],&narrowed)) return false;
         if (arm.guard) {
             SourceValue condition;
             if (!source_plan_complete(ctx,prepared->guards[i],&condition)) return false;
@@ -274,7 +246,6 @@ static bool source_match(SourceContext *ctx, SourceNode *node, SourceExpectedTyp
             inputs[continuing*2+1]=output; jumps[continuing++]=body->count;
             if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{0},0, {0}},NULL)) return false;
         }
-        if (!source_match_arm_unnarrow(ctx,narrowed)) return false;
         uint32_t next=body->block_count;
         for (SourceMatchFailure *f=failures;f;f=f->next) body->recipes[f->instruction].instruction.targets[f->target]=next;
         if (i+1<count && !begin_block(ctx)) return false;
