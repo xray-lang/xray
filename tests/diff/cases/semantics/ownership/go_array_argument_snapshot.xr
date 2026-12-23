@@ -1,0 +1,23 @@
+// An owned array handed to a task without a marker is a snapshot taken at the
+// start: later writes of the caller do not reach the task, and the caller
+// keeps its array.
+fn worker(xs: Array<i64>, gate: Receiver<i64>) -> i64 {
+    var sum = gate.recvOr(-1)
+    for (x in xs) {
+        sum += x
+    }
+    return sum
+}
+
+fn main() {
+    const (tx, rx) = Channel<i64>(1)
+    var xs = [1, 2, 3]
+    var task = go worker(xs, rx)
+    xs[0] = 100
+    xs.push(4)
+    tx.send(10)
+    print(await task)
+    print(xs)
+}
+
+main()

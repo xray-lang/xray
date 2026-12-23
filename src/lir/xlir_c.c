@@ -808,15 +808,6 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "scalar export requires a runtime-free call closure");
         return;
     }
-    if (v->op == XR_LIR_SCOPED_GO && !xr_lir_task_mixed_parameters(c->request->module, v->operand_count - 1,
-        c->request->module->functions[v->callee - 1].parameter_types)) {
-        for (uint32_t a = 1; a < v->operand_count; ++a) {
-            if (c_value_type(c, v->operands[a]) == XR_LIR_I64 ||
-                (v->operand_count == 2 && xr_lir_channel_endpoint(c_value_type(c,v->operands[a])))) continue;
-            c_error(c, XR_LIR_C_UNSUPPORTED, "native scope member requires scalar arguments");
-            return;
-        }
-    }
     c_scalar(c, v->type);
     if (c_cell_point(c,v)) {
         c->runtime = c->cells = true;
@@ -1505,8 +1496,7 @@ static void c_signature(LirC *c, bool definition) {
     if (c_task_step(c, c->function.id)) {
         uint32_t count = xr_lir_worker_arguments(c->view.parameter_count, c->view.parameter_types);
         bool state = count != c->view.parameter_count;
-        bool mixed = (c->view.generator && c_generator_string_parameters(count, c->view.parameter_types)) ||
-            xr_lir_task_mixed_parameters(c->request->module, count, c->view.parameter_types);
+        bool mixed = c_tagged_arguments(c, c->view.generator, count, c->view.parameter_types);
         bool typed = c_step_struct_arguments(c, c->function.id);
         char typed_arguments[64];
         if (typed) {
@@ -1524,11 +1514,10 @@ static void c_signature(LirC *c, bool definition) {
             c_format(c,"static XrtTaskStep xrl_start_pair%u(void *context);\n",c->function.id);
         bool split = (c->seen[c->function.id - 1] & LIR_C_TASK_SPLIT) != 0;
         bool body = split || (c->callable_used && c->callable_used[c->function.id - 1]);
-        bool endpoint = !typed && !mixed && count == 1 && xr_lir_channel_endpoint(c->view.parameter_types[0]);
         const char *arguments = typed ? typed_arguments : mixed ? ", const XrtTaskArgument *args" :
-            endpoint ? ", XrtManagedHeader *p0" : count ? ", const int64_t *args" : "";
+            count ? ", const int64_t *args" : "";
         if (body && !definition) {
-            c_task_step_entries(c, arguments, endpoint ? ", p0" : count || typed ? ", args" : "", state ? count : UINT32_MAX);
+            c_task_step_entries(c, arguments, count || typed ? ", args" : "", state ? count : UINT32_MAX);
             return;
         }
         c_format(c, "%s XrtTaskStep %s%" PRIu32 "(void *saved, XrtTaskResult dependency%s",
@@ -1554,7 +1543,6 @@ static void c_signature(LirC *c, bool definition) {
                 XrLirType type = c->view.parameter_types[p];
                 bool owner = xr_lir_channel_endpoint(type) || type == XR_LIR_STRING || xr_lir_task_atomic_argument(type) ||
                     xr_lir_task_class_argument(c->request->module,type);
-                if (owner && !mixed) continue; /* sole endpoint already has a typed parameter */
                 c_format(c, "    %s p%" PRIu32 " = args ? args[%" PRIu32 "]%s : %s; (void)p%" PRIu32 ";\n",
                     owner ? "XrtManagedHeader *" : "int64_t", p, p,
                     mixed ? (owner ? ".as.managed" : ".as.scalar") : "", owner ? "NULL" : "0", p);
@@ -2284,7 +2272,7 @@ static void c_step_call_arguments(LirC *c, const XrLirInstructionView *v, bool s
         c_format(c, "&(XrlStepArgs%" PRIu32 "){", v->callee);
         for (uint32_t p = 0; p < user.operand_count; ++p) {
             if (p) c_text(c, ", ");
-            c_value(c, v->operands[p]);
+            c_passed_argument(c, v, callee->parameter_types[p], p);
         }
         if (separate_result) {
             if (user.operand_count) c_text(c, ", ");
@@ -2292,9 +2280,7 @@ static void c_step_call_arguments(LirC *c, const XrLirInstructionView *v, bool s
         }
         c_text(c, "}");
     } else if (xr_lir_task_mixed_parameters(c->request->module, user.operand_count, callee->parameter_types))
-        c_task_mixed_arguments(c, &user, callee->parameter_types);
-    else if (user.operand_count == 1 && xr_lir_channel_endpoint(c_value_type(c, v->operands[0])))
-        c_value(c, v->operands[0]);
+        c_task_mixed_arguments(c, v, 0, user.operand_count, callee->parameter_types);
     else if (user.operand_count) c_task_arguments(c, &user);
     if (user.operand_count != v->operand_count) {
         if (user.operand_count || separate_result) c_text(c, ", ");
@@ -2713,6 +2699,166 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
     if (invoke) c_edge(c, &v->edges[0], 1, site, produced);
 }
 
+/* A call of a step body, direct or through a function value, whose outcome
+ * needs no error edge of its own. */
+static void c_task_call(LirC *c, const XrLirInstructionView *v) {
+    /* A step's call of a step, direct or through a function value, with
+     * a failure edge takes it where the call would otherwise leave. */
+    if (c->task_live) c->leave_edge = c_failure_status(c);
+    bool forward = (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) != 0;
+    uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
+    if (c_direct_step_result_call(c, v) ||
+        c_indirect_class_step(c, &c->request->module->functions[c->function.id - 1], v)) {
+        c_direct_step_result_call_instruction(c, v, site);
+        return;
+    }
+    const XrLirFunctionData *caller = &c->request->module->functions[c->function.id - 1];
+    if (c->task_live && c_unit_step_site(c, caller, v)) {
+        c_unit_step_call(c, v, site);
+        return;
+    }
+    XrLirType element = v->result ? caller->values[v->result - 1].array_element : XR_LIR_TYPE_INVALID;
+    const char *owner_kind = forward ? NULL : c_step_owner_kind(c, v->type, element);
+    const bool nullable_bytes = xr_lir_nullable_bytes(c->request->module, v->type);
+    if (owner_kind) c_values_ensure(c, site);
+    bool indirect = v->op == XR_LIR_CALL_INDIRECT;
+    if (indirect && nullable_bytes) {
+        c_error(c, XR_LIR_C_UNSUPPORTED, "stored suspending callable with a nullable byte Array result");
+        return;
+    }
+    /* A String callback has either an owned synchronous entry
+     * or a task entry with a checked child result. */
+    bool string_indirect = indirect && v->type == XR_LIR_STRING;
+    bool compact = c_compact_task(c, c->function.id);
+    bool compact_child = !indirect && compact && v->callee == c->function.id;
+    const char *scalar_done = indirect ? "xrl_indirect_done" : "xrl_compact_done";
+    if (string_indirect) {
+        c_text(c, "    if (((const XrlFnEntry *)"); c_value(c,v->operands[0]);
+        c_format(c, ".entry)->s%" PRIu32 ") {\n        ",
+            c_value_type(c,v->operands[0]));
+        c_callable_invocation(c, v, site, false);
+        c_format(c, ");\n        goto xrl_string_done%" PRIu32 ";\n    }\n", v->result);
+    }
+    if ((indirect && !string_indirect) || compact_child) {
+        if (c->task_live) ++c->task_pc;
+        /* A stored callable reports a pending step beside its value. */
+        const char *slow = indirect ? "XRL_STEP_SLOW(got, cold)" : "cold.slow";
+        c_text(c, indirect ? "    { XrlColdStep cold; XRL_STEP_ARM(cold);\n      XrlStepValue got = " :
+            "    { XrlColdStep cold; cold.slow = false;\n      int64_t value = ");
+        if (indirect) c_callable_invocation(c, v, site, true);
+        else {
+            c_format(c, c_compact_ready_leaf(c, v->callee) ? "xrl_fresh%" PRIu32 "(&cold" :
+                "xrl_compact%" PRIu32 "(NULL, NULL, &cold", v->callee);
+            for (uint32_t p = 0; p < v->operand_count; ++p) {
+                c_text(c, ", ");
+                c_value(c, v->operands[p]);
+            }
+        }
+        c_text(c, indirect ? ");\n      int64_t value = XRL_STEP_VALUE(got);\n" : ");\n");
+        if (!c->task_live) {
+            if (forward) c_format(c, "      if (%s) return cold.step;\n"
+                "      return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE, .value=value}};\n", slow);
+            else {
+                c_format(c, "      if (%s) {\n        value = xrt_native_task_drive_step(cold.step, %" PRIu32 ").value;\n",
+                    slow, site);
+                c_root_driven(c, "        ");
+                c_text(c, "      }\n");
+                if (v->result) c_format(c, "      v%" PRIu32 " = value;\n", v->result);
+                else c_text(c, "      (void)value;\n");
+            }
+            c_text(c, "    }\n");
+            return;
+        }
+        c_format(c, indirect ? "      if (XRL_STEP_EXPECT(!%s, 1)) { " : "      if (!%s) { ", slow);
+        if (v->result) c_format(c,"v%" PRIu32 " = value; ",v->result);
+        else c_text(c, "(void)value; ");
+        c_format(c, "goto %s%" PRIu32 "; }\n      XrtTaskStep child = cold.step;\n", scalar_done, c->task_pc);
+    } else {
+        bool driven = !c->task_live && !forward;
+        if (c->task_live || driven) c_text(c, "    { ");
+        if (c->task_live) {
+            ++c->task_pc;
+            c_text(c, "XrtTaskStep child = ");
+        } else if (forward) {
+            c_text(c, "    return ");
+        } else {
+            c_text(c, "XrtTaskResult xrl_driven = xrt_native_task_drive_step(");
+        }
+        if (string_indirect) c_callable_invocation(c, v, site, true);
+        else {
+            c_fresh_step_call(c, v->callee);
+            c_step_call_arguments(c, v, false);
+        }
+        if (!c->task_live) {
+            if (forward) {
+                c_text(c, ");\n");
+                return;
+            }
+            /* The drive's result is read once no failure is pending. */
+            c_format(c, "), %" PRIu32 ");\n", site);
+            c_root_driven(c, "      ");
+            if (nullable_bytes) {
+                c_task_nullable_receive(c, "xrl_driven", false, site);
+                c_status_leave(c, "      ");
+                c_nullable_home_close(c, v->result);
+            } else if (owner_kind) {
+                c_frame_home_store(c, c->homes->values[v->result].first_owner);
+                c_format(c, "xrt_native_task_take_managed(xrl_driven, %s, %u));\n", owner_kind, site);
+            } else {
+                c_text(c, "    ");
+                if (v->result) c_format(c, "v%" PRIu32 " = ", v->result);
+                else c_text(c, "(void)");
+                c_text(c, "xrl_driven.value;\n");
+            }
+            c_text(c, "    }\n");
+            if (string_indirect) c_format(c, "xrl_string_done%" PRIu32 ": ;\n", v->result);
+            return;
+        }
+        c_text(c, ");\n");
+    }
+    c_child_failed(c);
+    c_text(c, "      if (child.wait_for) {\n");
+    c_spill_step_caller(c, site);
+    c_task_save_values(c, site, "previous");
+    c_task_park_caller(c);
+    c_text(c, compact ? "        out->step = child;\n        out->slow = true;\n        return 0;\n" :
+        "        return child;\n");
+    c_text(c, "      }\n      dependency = child.result;\n    }\n");
+    /* A completed direct call normally carries only a value. Avoid passing
+     * the full result to the runtime unless it may propagate a failure. */
+    if (!nullable_bytes) {
+        char guard[96];
+        snprintf(guard, sizeof(guard), "dependency.kind != %s || dependency.failure",
+            owner_kind ? owner_kind : "XRT_TASK_VALUE");
+        c_result_check(c, "    ", guard, "dependency", site);
+    }
+    if (nullable_bytes) {
+        c_task_nullable_receive(c, "dependency", false, site);
+        c_status_leave(c, "      ");
+        c_nullable_home_close(c, v->result);
+    } else if (owner_kind) {
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+        c_format(c, "xrt_native_task_take_managed(dependency, %s, %u));\n", owner_kind, site);
+    }
+    c_format(c, "    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
+    c_task_restore(c, site);
+    if (owner_kind) {
+        c->array_frame_block = 0;
+        c_values_ensure(c, site);
+        if (nullable_bytes) {
+            c_task_nullable_receive(c, "dependency", true, site);
+            c_status_leave(c, "      ");
+            c_nullable_home_close(c, v->result);
+        } else {
+            c_task_copy_result(c, v->result, owner_kind, site);
+        }
+    }
+    c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
+    if (v->result && !owner_kind) c_format(c, "    v%" PRIu32 " = dependency.value;\n", v->result);
+    if (string_indirect) c_format(c, "xrl_string_done%" PRIu32 ": ;\n", v->result);
+    else if (indirect || compact_child) c_format(c, "%s%" PRIu32 ": ;\n", scalar_done, c->task_pc);
+}
+
 static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     c->leave_edge = xr_lir_internal_suspends(v) ? c_failure_status(c) : 0;
     if (!c_request_poll(c))
@@ -2807,168 +2953,18 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (xr_lir_atomic_op(v->op)) { c_atomic_instruction(c, v); return; }
     if (v->op >= XR_LIR_CHANNEL_NEW && v->op <= XR_LIR_CHANNEL_CLOSE) { c_channel_instruction(c, v); return; }
     if (xr_lir_channel_stream(v->op)) { c_channel_stream(c, v); return; }
-    if (c_task_points(v)) { c_task_instruction(c, v); return; }
-    if (xr_lir_generator_op(v->op)) { c_generator_instruction(c, v); return; }
-    if (v->op == XR_LIR_INVOKE && c_task_call_site(c, v) && !c_direct_step_result_call(c, v)) {
-        c_task_invoke(c, v);
+    if (c_task_points(v)) {
+        const bool moved = c_consumed_arguments_begin(c, v);
+        c_task_instruction(c, v);
+        c_consumed_arguments_end(c, moved);
         return;
     }
+    if (xr_lir_generator_op(v->op)) { c_generator_instruction(c, v); return; }
     if (c_task_call_site(c, v)) {
-        /* A step's call of a step, direct or through a function value, with
-         * a failure edge takes it where the call would otherwise leave. */
-        if (c->task_live) c->leave_edge = c_failure_status(c);
-        bool forward = (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) != 0;
-        uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
-        if (c_direct_step_result_call(c, v) ||
-            c_indirect_class_step(c, &c->request->module->functions[c->function.id - 1], v)) {
-            c_direct_step_result_call_instruction(c, v, site);
-            return;
-        }
-        const XrLirFunctionData *caller = &c->request->module->functions[c->function.id - 1];
-        if (c->task_live && c_unit_step_site(c, caller, v)) {
-            c_unit_step_call(c, v, site);
-            return;
-        }
-        XrLirType element = v->result ? caller->values[v->result - 1].array_element : XR_LIR_TYPE_INVALID;
-        const char *owner_kind = forward ? NULL : c_step_owner_kind(c, v->type, element);
-        const bool nullable_bytes = xr_lir_nullable_bytes(c->request->module, v->type);
-        if (owner_kind) c_values_ensure(c, site);
-        bool indirect = v->op == XR_LIR_CALL_INDIRECT;
-        if (indirect && nullable_bytes) {
-            c_error(c, XR_LIR_C_UNSUPPORTED, "stored suspending callable with a nullable byte Array result");
-            return;
-        }
-        /* A String callback has either an owned synchronous entry
-         * or a task entry with a checked child result. */
-        bool string_indirect = indirect && v->type == XR_LIR_STRING;
-        bool compact = c_compact_task(c, c->function.id);
-        bool compact_child = !indirect && compact && v->callee == c->function.id;
-        const char *scalar_done = indirect ? "xrl_indirect_done" : "xrl_compact_done";
-        if (string_indirect) {
-            c_text(c, "    if (((const XrlFnEntry *)"); c_value(c,v->operands[0]);
-            c_format(c, ".entry)->s%" PRIu32 ") {\n        ",
-                c_value_type(c,v->operands[0]));
-            c_callable_invocation(c, v, site, false);
-            c_format(c, ");\n        goto xrl_string_done%" PRIu32 ";\n    }\n", v->result);
-        }
-        if ((indirect && !string_indirect) || compact_child) {
-            if (c->task_live) ++c->task_pc;
-            /* A stored callable reports a pending step beside its value. */
-            const char *slow = indirect ? "XRL_STEP_SLOW(got, cold)" : "cold.slow";
-            c_text(c, indirect ? "    { XrlColdStep cold; XRL_STEP_ARM(cold);\n      XrlStepValue got = " :
-                "    { XrlColdStep cold; cold.slow = false;\n      int64_t value = ");
-            if (indirect) c_callable_invocation(c, v, site, true);
-            else {
-                c_format(c, c_compact_ready_leaf(c, v->callee) ? "xrl_fresh%" PRIu32 "(&cold" :
-                    "xrl_compact%" PRIu32 "(NULL, NULL, &cold", v->callee);
-                for (uint32_t p = 0; p < v->operand_count; ++p) {
-                    c_text(c, ", ");
-                    c_value(c, v->operands[p]);
-                }
-            }
-            c_text(c, indirect ? ");\n      int64_t value = XRL_STEP_VALUE(got);\n" : ");\n");
-            if (!c->task_live) {
-                if (forward) c_format(c, "      if (%s) return cold.step;\n"
-                    "      return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE, .value=value}};\n", slow);
-                else {
-                    c_format(c, "      if (%s) {\n        value = xrt_native_task_drive_step(cold.step, %" PRIu32 ").value;\n",
-                        slow, site);
-                    c_root_driven(c, "        ");
-                    c_text(c, "      }\n");
-                    if (v->result) c_format(c, "      v%" PRIu32 " = value;\n", v->result);
-                    else c_text(c, "      (void)value;\n");
-                }
-                c_text(c, "    }\n");
-                return;
-            }
-            c_format(c, indirect ? "      if (XRL_STEP_EXPECT(!%s, 1)) { " : "      if (!%s) { ", slow);
-            if (v->result) c_format(c,"v%" PRIu32 " = value; ",v->result);
-            else c_text(c, "(void)value; ");
-            c_format(c, "goto %s%" PRIu32 "; }\n      XrtTaskStep child = cold.step;\n", scalar_done, c->task_pc);
-        } else {
-            bool driven = !c->task_live && !forward;
-            if (c->task_live || driven) c_text(c, "    { ");
-            if (c->task_live) {
-                ++c->task_pc;
-                c_text(c, "XrtTaskStep child = ");
-            } else if (forward) {
-                c_text(c, "    return ");
-            } else {
-                c_text(c, "XrtTaskResult xrl_driven = xrt_native_task_drive_step(");
-            }
-            if (string_indirect) c_callable_invocation(c, v, site, true);
-            else {
-                c_fresh_step_call(c, v->callee);
-                c_step_call_arguments(c, v, false);
-            }
-            if (!c->task_live) {
-                if (forward) {
-                    c_text(c, ");\n");
-                    return;
-                }
-                /* The drive's result is read once no failure is pending. */
-                c_format(c, "), %" PRIu32 ");\n", site);
-                c_root_driven(c, "      ");
-                if (nullable_bytes) {
-                    c_task_nullable_receive(c, "xrl_driven", false, site);
-                    c_status_leave(c, "      ");
-                    c_nullable_home_close(c, v->result);
-                } else if (owner_kind) {
-                    c_frame_home_store(c, c->homes->values[v->result].first_owner);
-                    c_format(c, "xrt_native_task_take_managed(xrl_driven, %s, %u));\n", owner_kind, site);
-                } else {
-                    c_text(c, "    ");
-                    if (v->result) c_format(c, "v%" PRIu32 " = ", v->result);
-                    else c_text(c, "(void)");
-                    c_text(c, "xrl_driven.value;\n");
-                }
-                c_text(c, "    }\n");
-                if (string_indirect) c_format(c, "xrl_string_done%" PRIu32 ": ;\n", v->result);
-                return;
-            }
-            c_text(c, ");\n");
-        }
-        c_child_failed(c);
-        c_text(c, "      if (child.wait_for) {\n");
-        c_spill_step_caller(c, site);
-        c_task_save_values(c, site, "previous");
-        c_task_park_caller(c);
-        c_text(c, compact ? "        out->step = child;\n        out->slow = true;\n        return 0;\n" :
-            "        return child;\n");
-        c_text(c, "      }\n      dependency = child.result;\n    }\n");
-        /* A completed direct call normally carries only a value. Avoid passing
-         * the full result to the runtime unless it may propagate a failure. */
-        if (!nullable_bytes) {
-            char guard[96];
-            snprintf(guard, sizeof(guard), "dependency.kind != %s || dependency.failure",
-                owner_kind ? owner_kind : "XRT_TASK_VALUE");
-            c_result_check(c, "    ", guard, "dependency", site);
-        }
-        if (nullable_bytes) {
-            c_task_nullable_receive(c, "dependency", false, site);
-            c_status_leave(c, "      ");
-            c_nullable_home_close(c, v->result);
-        } else if (owner_kind) {
-            c_frame_home_store(c, c->homes->values[v->result].first_owner);
-            c_format(c, "xrt_native_task_take_managed(dependency, %s, %u));\n", owner_kind, site);
-        }
-        c_format(c, "    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
-        c_task_restore(c, site);
-        if (owner_kind) {
-            c->array_frame_block = 0;
-            c_values_ensure(c, site);
-            if (nullable_bytes) {
-                c_task_nullable_receive(c, "dependency", true, site);
-                c_status_leave(c, "      ");
-                c_nullable_home_close(c, v->result);
-            } else {
-                c_task_copy_result(c, v->result, owner_kind, site);
-            }
-        }
-        c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
-        if (v->result && !owner_kind) c_format(c, "    v%" PRIu32 " = dependency.value;\n", v->result);
-        if (string_indirect) c_format(c, "xrl_string_done%" PRIu32 ": ;\n", v->result);
-        else if (indirect || compact_child) c_format(c, "%s%" PRIu32 ": ;\n", scalar_done, c->task_pc);
+        const bool moved = c_consumed_arguments_begin(c, v);
+        if (v->op == XR_LIR_INVOKE && !c_direct_step_result_call(c, v)) c_task_invoke(c, v);
+        else c_task_call(c, v);
+        c_consumed_arguments_end(c, moved);
         return;
     }
     /* A step that may fail and returns an owned value reports through its

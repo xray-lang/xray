@@ -27,10 +27,12 @@ static bool c_net_conn_wrapper(const XrLirModule *module, XrLirType type) {
 }
 static bool c_step_typed_arguments(LirC *c, uint32_t count, const XrLirType *types) {
     for (uint32_t p = 0; p < count; ++p)
-        if (types[p] == XR_LIR_U64 || types[p] == XR_LIR_ARRAY || types[p] == XR_LIR_ARRAY_REF ||
+        if (types[p] == XR_LIR_U64 || types[p] == XR_LIR_ARRAY || types[p] == XR_LIR_ARRAY_REF || types[p] == XR_LIR_SET_I64 ||
+            xr_lir_map_value_type(c->request->module, types[p]) ||
             c_net_conn_wrapper(c->request->module, types[p]) || c_callable_type(c, types[p], NULL)) return true;
     return false;
 }
+static bool c_step_struct_arguments(LirC *c, uint32_t function);
 static bool c_callable_can_step(const LirC *c, XrLirType type) {
     return type >= XR_LIR_TYPE_COUNT && c->constructed_types[type - XR_LIR_TYPE_COUNT].step_callable;
 }
@@ -480,7 +482,7 @@ static void c_callable_step_thunk(LirC *c, XrLirFunction function, XrLirFunction
     c_format(c,"    XrtTaskStep step = xrl_step_body%" PRIu32 "(NULL, (XrtTaskResult){0}",function.id);
     const uint32_t non_state = target.parameter_count - closure.state_capture;
     if (non_state) {
-        if (xr_lir_scoped_class_ref_target(c->request->module, f) || c_step_typed_arguments(c,non_state,target.parameter_types))
+        if (c_step_struct_arguments(c,function.id))
             c_format(c,", &(XrlStepArgs%" PRIu32 "){",function.id);
         else c_text(c,", (const int64_t[]){");
         for (uint32_t p=0; p<non_state; ++p) {

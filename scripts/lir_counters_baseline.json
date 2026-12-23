@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "counts": {
-    "lower_unsupported_calls": 359,
+    "lower_unsupported_calls": 358,
     "lir_operations": 241,
     "stdlib_name_comparisons": 0,
     "other_unsupported_sites": 49
@@ -26,7 +26,6 @@
     "src/lir/xlir_c_source_map.inc.c strcmp(step,worker)",
     "src/lir/xlir_c_tasks.inc.c memcmp(current,entry,width)",
     "src/lir/xlir_c_tasks.inc.c strcmp(prefix,\"xrl_mixed_start\")",
-    "src/lir/xlir_c_tasks.inc.c strcmp(prefix,\"xrl_owned_start\")",
     "src/lir/xlir_cell_verify.inc.c memcmp(out,flow.current,flow.count)",
     "src/lir/xlir_error_metadata.inc.c memcmp(metadata->expected+metadata->count,data,length)",
     "src/lir/xlir_record_identity.inc.c memcmp(a,b,length)",

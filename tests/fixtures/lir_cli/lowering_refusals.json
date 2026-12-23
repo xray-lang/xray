@@ -45,9 +45,9 @@
     "origin": "entry"
   },
   "smoke/demos/06-networking/http_server.xr": {
-    "diagnostic": ":994:21: go worker argument type is not supported by LIR lowering yet",
+    "diagnostic": ":31:1: instruction type or signature mismatch",
     "entry": "demos/06-networking/http_server.xr",
-    "origin": "http/http.xr"
+    "origin": "entry"
   },
   "test_declared_closure_named_arguments/2": {
     "diagnostic": ":1:78: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",

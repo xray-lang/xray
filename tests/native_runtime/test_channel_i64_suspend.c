@@ -310,24 +310,35 @@ static void facade_select_cases(Fixture *f) {
     drop_pair(f);
 }
 typedef struct PairSpawn {
-    XrtTaskEndpointI64Args borrowed;
+    XrtTaskArgument arguments[2];
     XrtTaskHandle child;
 } PairSpawn;
 static XrtTaskStep send_pair_value(void *context) {
-    const XrtTaskEndpointI64Args *pair = context;
-    CHECK(xrt_native_channel_i64_try_send(pair->endpoint, pair->scalar, 1) == 0);
-    return (XrtTaskStep){.result={.value=pair->scalar}};
+    const XrtTaskArgument *a = context;
+    CHECK(xrt_native_channel_i64_try_send(a[0].as.endpoint, a[1].as.scalar, 1) == 0);
+    return (XrtTaskStep){.result={.value=a[1].as.scalar}};
 }
-static void worker_argument_cases(Fixture *f) {
+/* This body adopts the endpoint, so the packet has nothing left to release. */
+static XrtTaskStep take_pair_value(void *context) {
+    XrtTaskArgument *a = context;
+    XrtTaskStep step = send_pair_value(context);
+    XrtManagedHeader *endpoint = xrt_managed_home_take(&a[0].as.endpoint);
+    CHECK(endpoint && !a[0].as.endpoint);
+    xrt_managed_drop(endpoint);
+    return step;
+}
+static void worker_argument_case(Fixture *f, XrtNativeTaskOwnedStart worker, bool moved) {
     new_pair(f, 1);
     XrtBillingOwner *owner = f->scheduler->billing;
     XrtBillingStats before = xrt_billing_owner_stats(owner);
-    PairSpawn attempt = {.borrowed={.endpoint=f->pair.sender, .scalar=INT64_MIN}};
-    CHECK_ALLOCATION_SITES(owner, 8,
-        attempt.child = xrt_native_task_spawn_endpoint_i64_status(send_pair_value, &attempt.borrowed, 1));
+    PairSpawn attempt = {.arguments={
+        {.kind=XRT_TASK_ARGUMENT_SENDER_I64, .moved=moved, .as.endpoint=f->pair.sender},
+        {.kind=XRT_TASK_ARGUMENT_I64, .as.scalar=INT64_MIN}}};
+    CHECK_ALLOCATION_SITES(owner, 8, attempt.child = xrt_native_task_spawn_arguments_status(worker,
+        attempt.arguments, 2, 1, NULL, 0));
     CHECK(attempt.child);
-    attempt.borrowed = (XrtTaskEndpointI64Args){0};
-    xrt_managed_drop(f->pair.sender);
+    attempt.arguments[0] = (XrtTaskArgument){0};
+    if (!moved) xrt_managed_drop(f->pair.sender);
     f->pair.sender = NULL;
     XrtTaskResult outcome = {0};
     OK(xrt_sched_await(f->scheduler, attempt.child, &outcome));
@@ -338,6 +349,11 @@ static void worker_argument_cases(Fixture *f) {
     CHECK(xrt_native_channel_i64_try_recv(f->pair.receiver, &result, 1) == 3);
     check_usage(owner, before);
     drop_pair(f);
+}
+static void worker_argument_cases(Fixture *f) {
+    worker_argument_case(f, send_pair_value, false);
+    worker_argument_case(f, send_pair_value, true);
+    worker_argument_case(f, take_pair_value, true);
 }
 typedef struct MixedSpawn {
     XrtTaskArgument arguments[5];

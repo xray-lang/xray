@@ -615,6 +615,7 @@ static bool lir_home_retires(const XrLirModule *module, const XrLirFunctionData 
     case XR_LIR_RET:
         return a == 0;
     case XR_LIR_CALL: case XR_LIR_INVOKE: case XR_LIR_CALL_INDIRECT: case XR_LIR_INVOKE_INDIRECT:
+    case XR_LIR_GO: case XR_LIR_SCOPED_GO:
         return xr_lir_internal_call_consumes(module, f, v, a);
     default:
         return a == 0 && xr_lir_string_role(module, v) == XR_LIR_STRING_OP_APPEND_OWNED;

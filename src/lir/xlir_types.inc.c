@@ -1244,6 +1244,11 @@ XR_FUNC bool xr_lir_class_protected_slot_field(const XrLirModule *m, XrLirType r
         XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
 }
 
+XR_FUNC bool xr_lir_task_owner_argument(const XrLirModule *m, XrLirType type) {
+    return xr_lir_channel_endpoint(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_SET_I64 ||
+        xr_lir_map_value_type(m, type) || xr_lir_task_atomic_argument(type) || xr_lir_task_class_argument(m, type);
+}
+
 XR_FUNC bool xr_lir_block_owner_type(const XrLirModule *m, XrLirType type) {
     return xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ||
         xr_lir_iterator_handle(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_value_type(m, type) ||

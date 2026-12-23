@@ -195,7 +195,6 @@ static bool c_typed_class_step(const LirC *c, uint32_t function) {
         !(c->seen[function - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER | LIR_C_TIMEOUT_ROOT_STEP)) &&
         !(c->callable_used && c->callable_used[function - 1]) &&
         !f->closure.callable && !f->initializer_module && !f->generator && !f->scope_count &&
-        !f->consumed_parameter_count &&
         xr_lir_worker_arguments(f->parameter_count, f->parameter_types) &&
         xr_lir_fieldless_error(module, f->error, NULL) && xr_lir_class_reference_field_type(module, f->result);
 }
@@ -267,7 +266,7 @@ static bool c_private_direct_step(const LirC *c, uint32_t id) {
     return (c->seen[id - 1] & LIR_C_TASK_BODY) &&
         !(c->seen[id - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER | LIR_C_TIMEOUT_ROOT_STEP)) &&
         !(c->callable_used && c->callable_used[id - 1]) && !f->closure.callable &&
-        !f->scope_count && !f->generator && !f->consumed_parameter_count;
+        !f->scope_count && !f->generator;
 }
 
 /* A private direct caller receives the whole error value in the storage of
@@ -383,7 +382,7 @@ static bool c_direct_step_result_target(const LirC *c, uint32_t function) {
     return (c->seen[function - 1] & LIR_C_TASK_BODY) && !f->error && !f->initializer_module &&
         !f->scope_count && !f->generator && (c_step_class_receiver(c, function) || c_class_callback_target(c, function)) &&
         (xr_lir_internal_optional_i64_field(module, f->result) || c_direct_step_tuple(module, f->result) ||
-            (!f->consumed_parameter_count && c_direct_class_result(module, f->result)));
+            c_direct_class_result(module, f->result));
 }
 static bool c_indirect_class_step(const LirC *c, const XrLirFunctionData *caller, const XrLirInstructionView *v) {
     if (v->op != XR_LIR_CALL_INDIRECT || v->operand_count != 2) return false;
@@ -805,7 +804,7 @@ static bool c_step_class_receiver(const LirC *c, uint32_t function) {
 
 static bool c_direct_read_step(const LirC *c, uint32_t function) {
     const XrLirFunctionData *f = &c->request->module->functions[function - 1];
-    return !f->generator && !f->closure.callable && !f->consumed_parameter_count &&
+    return !f->generator && !f->closure.callable &&
         !(c->seen[function - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER)) &&
         !(c->callable_used && c->callable_used[function - 1]);
 }
@@ -822,7 +821,7 @@ static bool c_step_value_formal(const LirC *c, XrLirType type) {
 static bool c_step_struct_arguments(LirC *c, uint32_t function) {
     const XrLirFunctionData *f = &c->request->module->functions[function - 1];
     uint32_t count = xr_lir_worker_arguments(f->parameter_count, f->parameter_types);
-    if (c_typed_class_step(c, function) || c_typed_pair_step(c,function) || c_step_implicit_result_arg(c, function) ||
+    if (f->consumed_parameter_count || c_typed_class_step(c, function) || c_typed_pair_step(c,function) || c_step_implicit_result_arg(c, function) ||
         c_step_class_receiver(c, function) || c_class_callback_target(c, function) ||
         xr_lir_scoped_class_ref_target(c->request->module, f) ||
         c_step_typed_arguments(c, count, f->parameter_types)) return true;
@@ -835,6 +834,13 @@ static bool c_step_struct_arguments(LirC *c, uint32_t function) {
     return false;
 }
 
+/* A formal whose owner this body adopts on entry. No later turn names it. */
+static bool c_task_consumed_formal(const LirC *c, uint32_t value) {
+    const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
+    const XrLirValueData *data = &f->values[value - 1];
+    return data->parameter && !data->block && xr_lir_internal_consumes(f, data->instruction);
+}
+
 static bool c_task_local_class_ref(const LirC *c, uint32_t value) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     return xr_lir_class_ref_payload(c->request->module, f->values[value - 1].type) && f->values[value - 1].parameter &&
@@ -843,7 +849,7 @@ static bool c_task_local_class_ref(const LirC *c, uint32_t value) {
 
 static bool c_task_class_formal(const LirC *c, uint32_t value) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
-    if (!f->parameter_count || !c->homes) return false;
+    if (!f->parameter_count || !c->homes || c_task_consumed_formal(c, value)) return false;
     const XrLirValueHome *home = &c->homes->values[value];
     if (!home->parameter || home->owner_count != 1 || home->first_owner != SIZE_MAX) return false;
     if (home->parameter == 1 && f->parameters[0] == value && c_step_class_receiver(c, c->function.id)) return true;
@@ -854,7 +860,7 @@ static bool c_task_class_formal(const LirC *c, uint32_t value) {
         f->parameters[home->parameter - 1] == value && c_class_callback_target(c, c->function.id)) return true;
     /* Ordered connections in a direct copy step use the same retain/restore
      * contract as its first Class formal. There is no worker/callable ABI. */
-    return !f->generator && !f->closure.callable && !f->consumed_parameter_count &&
+    return !f->generator && !f->closure.callable &&
         !(c->seen[c->function.id - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER)) &&
         !(c->callable_used && c->callable_used[c->function.id - 1]) &&
         c_net_conn_wrapper(c->request->module, f->values[value - 1].type);
@@ -887,20 +893,23 @@ static bool c_generator_string_parameters(uint32_t count, const XrLirType *types
         if (types[p] == XR_LIR_STRING) return true;
     return false;
 }
+/* Whether the body starts from tagged arguments. A generator takes its
+ * scalars as integers. */
+static bool c_tagged_arguments(const LirC *c, bool generator, uint32_t count, const XrLirType *types) {
+    return generator ? c_generator_string_parameters(count, types) :
+        xr_lir_task_mixed_parameters(c->request->module, count, types);
+}
 
 static bool c_task_borrowed_parameter(LirC *c, uint32_t id) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     const XrLirValueData *value = &f->values[id - 1];
     uint32_t count = xr_lir_worker_arguments(f->parameter_count, f->parameter_types);
-    if (!value->parameter || value->block) return false;
+    if (!value->parameter || value->block || c_task_consumed_formal(c, id)) return false;
     if (xr_lir_channel_endpoint(value->type) || xr_lir_task_atomic_argument(value->type) ||
         xr_lir_task_class_argument(c->request->module,value->type) || c_task_class_formal(c, id)) return true;
     if (!c_managed_leaf(value->type)) return false;
-    bool typed = c_direct_read_step(c, c->function.id) ? c_step_struct_arguments(c, c->function.id) :
-        c_step_typed_arguments(c, count, f->parameter_types);
-    return typed ||
-        (value->type == XR_LIR_STRING && (f->generator ||
-            xr_lir_task_mixed_parameters(c->request->module, count, f->parameter_types)));
+    return c_step_struct_arguments(c, c->function.id) ||
+        (value->type == XR_LIR_STRING && c_tagged_arguments(c, f->generator, count, f->parameter_types));
 }
 
 /* A managed leaf a resumed step reloads from its frame field: a borrowed
@@ -932,7 +941,8 @@ static bool c_task_callable_parameter(LirC *c, uint32_t id) {
  * nullable can be kept across a suspension by retaining that payload. */
 static bool c_task_value_parameter(LirC *c, uint32_t id) {
     const XrLirValueData *v = &c->request->module->functions[c->function.id - 1].values[id - 1];
-    return v->parameter && !v->block && c_direct_read_step(c, c->function.id) && c_step_value_formal(c, v->type);
+    return v->parameter && !v->block && c_direct_read_step(c, c->function.id) && c_step_value_formal(c, v->type) &&
+        !c_task_consumed_formal(c, id);
 }
 static bool c_task_nullable_parameter(LirC *c, uint32_t id) {
     XrLirTypeView shape;
@@ -966,6 +976,27 @@ static uint32_t c_task_held_operand(LirC *c, const XrLirInstructionView *wait, u
     return cell;
 }
 
+/* A formal that a spawned body reads but does not take over, and whose release
+ * others can observe. The task holds it until the body ends: the packet that
+ * brought it is gone after the first turn, so a parked frame keeps it although
+ * no later instruction may name it. A value without identity can go earlier. */
+static bool c_task_kept_formal(LirC *c, uint32_t id) {
+    if (!(c->seen[c->function.id - 1] & LIR_C_STEP_WORKER)) return false;
+    const XrLirValueData *value = &c->request->module->functions[c->function.id - 1].values[id - 1];
+    if (!value->parameter || value->block || c_task_consumed_formal(c, id)) return false;
+    if (xr_lir_task_handle(value->type)) return true;
+    if (!c_task_borrowed_parameter(c, id)) return false;
+    if (value->type == XR_LIR_ARRAY)
+        return value->array_element >= XR_LIR_TYPE_COUNT || xr_lir_task_handle(value->array_element) ||
+            xr_lir_channel_endpoint(value->array_element);
+    XrLirType element = xr_lir_map_value_type(c->request->module, value->type);
+    return xr_lir_channel_endpoint(value->type) || xr_lir_task_class_argument(c->request->module, value->type) ||
+        element >= XR_LIR_TYPE_COUNT;
+}
+static bool c_task_leaves(const XrLirBlockData *block, uint32_t instruction) {
+    return instruction + 1 == block->instruction_count && !block->instructions[instruction].view.edge_count;
+}
+
 /* An SSA result and a successor's block parameters are defined after the
  * boundary. Edge arguments, including await's carried owners, are read on
  * departure. Compute the live set at the exact resume PC for branched CFGs. */
@@ -993,6 +1024,9 @@ static bool c_task_branch_spills(LirC *c, const XrLirFunctionData *f, uint32_t s
         for (uint32_t end = f->block_count; end; --end) {
             const XrLirBlockData *block = &f->blocks[end - 1];
             memset(current, 0, width);
+            if (block->instruction_count && c_task_leaves(block, block->instruction_count - 1))
+                for (uint32_t p = 0; p < f->parameter_count; ++p)
+                    if (c_task_kept_formal(c, f->parameters[p])) c_task_live_operand(current, f->parameters[p], true);
             for (uint32_t i = block->instruction_count; i; --i) {
                 const XrLirInstructionView *v = &block->instructions[i - 1].view;
                 if (!c_request_poll(c)) { xr_compile_resources_free(entries); return false; }
@@ -1065,18 +1099,11 @@ static void c_task_frame(LirC *c) {
     bool accepts_array_ref = !f->generator &&
         !(c->seen[c->function.id - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER));
     bool direct_read = c_direct_read_step(c, c->function.id);
-    uint32_t argument_count = xr_lir_worker_arguments(f->parameter_count, f->parameter_types);
-    bool mixed_parameters = xr_lir_task_mixed_parameters(c->request->module, argument_count, f->parameter_types);
-    bool typed_direct_arguments = direct_read && c_step_struct_arguments(c, c->function.id);
-    bool net_step = false;
-    for (uint32_t p = 0; p < f->parameter_count && !net_step; ++p)
-        net_step = c_net_conn_wrapper(c->request->module, f->parameter_types[p]) &&
-            c_task_class_formal(c, f->parameters[p]);
     for (uint32_t p = 0; p < f->parameter_count; ++p)
-        if (f->parameter_types[p] != XR_LIR_I64 && f->parameter_types[p] != XR_LIR_U64 &&
+        if (f->parameter_types[p] != XR_LIR_I64 && f->parameter_types[p] != XR_LIR_U64 && f->parameter_types[p] != XR_LIR_I1 &&
             !(accepts_array_ref && f->parameter_types[p] == XR_LIR_ARRAY_REF) && !c_task_local_class_ref(c, f->parameters[p]) &&
             !(direct_read && c_step_value_formal(c, f->parameter_types[p])) &&
-            !((f->generator || net_step || mixed_parameters || typed_direct_arguments) && f->parameter_types[p] == XR_LIR_I1) && !c_task_callable_parameter(c, f->parameters[p]) &&
+            !c_task_callable_parameter(c, f->parameters[p]) && !xr_lir_internal_consumes(f, p) &&
             !c_task_borrowed_parameter(c, f->parameters[p]) && !xr_lir_task_handle(f->parameter_types[p]) &&
             !(p + 1 == f->parameter_count && f->parameter_types[p] == XR_LIR_STATE)) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation parameter type"); return;
@@ -1135,6 +1162,8 @@ static void c_task_frame(LirC *c) {
                 uint32_t held = c_task_held_operand(c, v, a);
                 if (held) c_task_use(c, held, epoch);
             }
+            for (uint32_t p = 0; p < f->parameter_count && c_task_leaves(block, i); ++p)
+                if (c_task_kept_formal(c, f->parameters[p])) c_task_use(c, f->parameters[p], epoch);
             if (v->result) c->task_live[v->result].birth = epoch;
             for (uint32_t e = 0; e < v->edge_count; ++e) {
                 if (v->edge_count != 1 || v->edges[e].target != b + 2) branched = true;
@@ -1366,14 +1395,11 @@ static void c_task_dispatch(LirC *c) {
     c_text(c, "    }\n");
 }
 
-/* The function a task of this body starts from: its arguments arrive mixed,
- * as one owned value, or as scalars, and a scalar start may suspend. */
+/* The function a task of this body starts from: its arguments arrive tagged
+ * or as integers, and a start of integers may suspend. */
 static const char *c_task_worker_prefix(const LirC *c, const XrLirFunctionView *view, bool may_suspend) {
     uint32_t count = xr_lir_worker_arguments(view->parameter_count, view->parameter_types);
-    if ((view->generator && c_generator_string_parameters(count, view->parameter_types)) ||
-        xr_lir_task_mixed_parameters(c->request->module, count, view->parameter_types)) return "xrl_mixed_start";
-    if (count == 1 && (view->parameter_types[0] == XR_LIR_ARRAY || xr_lir_channel_endpoint(view->parameter_types[0])))
-        return "xrl_owned_start";
+    if (c_tagged_arguments(c, view->generator, count, view->parameter_types)) return "xrl_mixed_start";
     return may_suspend ? "xrl_start" : "xrl_worker";
 }
 
@@ -1382,9 +1408,13 @@ static const char *c_task_argument_member(XrLirType type) {
     return xr_lir_task_handle(type) ? "task" : "managed";
 }
 
+/* An adopted argument leaves the task's record, which then has nothing left
+ * to release for it. */
 static void c_task_read_mixed_argument(LirC *c, uint32_t index) {
     XrLirType type = c->view.parameter_types[index];
-    if (xr_lir_task_callable_argument(c->request->module, type))
+    if (xr_lir_function_consumes(&c->view, index))
+        c_format(c, "xrt_managed_home_take(&args[%u].as.managed)", index);
+    else if (xr_lir_task_callable_argument(c->request->module, type))
         c_format(c, "*xrt_task_argument_function(&args[%u])", index);
     else c_format(c, "args[%u].as.%s", index, c_task_argument_member(type));
 }
@@ -1409,10 +1439,9 @@ static void c_task_worker(LirC *c, bool may_suspend) {
     bool has_state = count != c->view.parameter_count;
     const char *prefix = c_task_worker_prefix(c, &c->view, may_suspend);
     bool mixed = strcmp(prefix, "xrl_mixed_start") == 0;
-    bool owned = strcmp(prefix, "xrl_owned_start") == 0;
-    if (mixed || owned) {
-        c_format(c, "static XrtTaskStep %s%" PRIu32 "(void *context) {\n%s", prefix, c->function.id,
-            mixed ? "    const XrtTaskArgument *args = context;\n" : "");
+    if (mixed) {
+        c_format(c, "static XrtTaskStep %s%" PRIu32 "(void *context) {\n    %sXrtTaskArgument *args = context;\n", prefix,
+            c->function.id, c->view.consumed_parameter_count ? "" : "const ");
     } else {
         c_format(c, "static %s %s%" PRIu32 "(const int64_t *args, uint32_t count) {\n"
             "    (void)args; (void)count;\n", may_suspend ? "XrtTaskStep" : "XrtTaskResult", prefix, c->function.id);
@@ -1426,7 +1455,7 @@ static void c_task_worker(LirC *c, bool may_suspend) {
                 c_task_read_mixed_argument(c, p);
             }
             c_text(c, "}");
-        } else c_text(c, owned ? ", context" : count ? ", args" : "");
+        } else c_text(c, count ? ", args" : "");
         c_format(c, "%s);\n}\n", has_state ? ", xrt_native_worker_state()" : "");
         return;
     }
@@ -1441,7 +1470,7 @@ static void c_task_worker(LirC *c, bool may_suspend) {
     const char *owner_kind = c_task_owner_kind(c->view.result);
     bool aggregate = xr_lir_internal_task_result(c->request->module, c->view.result);
     bool bytes = xr_lir_nullable_bytes(c->request->module, c->view.result);
-    bool step = may_suspend || owned || mixed;
+    bool step = may_suspend || mixed;
     const char *failed = step ? "return (XrtTaskStep){.failed=true};" : "return (XrtTaskResult){0};";
     if (typed) c_format(c, "    %s worker_error = {0};\n", c_type(c, c->view.error));
     if (aggregate) {
@@ -1482,10 +1511,7 @@ static void c_task_worker(LirC *c, bool may_suspend) {
         c_format(c, "(XrlLanding_%u){landing, 0, slots}", c->function.id);
         separated = true;
     }
-    if (owned) {
-        c_text(c, separated ? ", context" : "context");
-        separated = true;
-    } else for (uint32_t a = 0; a < count; ++a) {
+    for (uint32_t a = 0; a < count; ++a) {
         if (separated) c_text(c, ", ");
         if (mixed) c_task_read_mixed_argument(c, a);
         else c_format(c, "args[%" PRIu32 "]", a);
@@ -1535,15 +1561,18 @@ static void c_task_worker(LirC *c, bool may_suspend) {
     c_text(c, step ? "}};\n}\n" : "};\n}\n");
 }
 
-static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, const XrLirType *types) {
+/* The tagged arguments of V, whose operands from FIRST on have TYPES. */
+static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, uint32_t first, uint32_t count,
+    const XrLirType *types) {
     c_text(c, "(const XrtTaskArgument[]){");
-    for (uint32_t a = 0; a < v->operand_count; ++a) {
+    for (uint32_t a = 0; a < count; ++a) {
+        const uint32_t operand = v->operands[first + a];
         if (a) c_text(c, ", ");
         if (xr_lir_task_callable_argument(c->request->module, types[a])) {
-            bool forwarded = c->homes->values[v->operands[a]].transport == XR_LIR_CALLABLE_TRANSPORT_BORROW;
+            bool forwarded = c->homes->values[operand].transport == XR_LIR_CALLABLE_TRANSPORT_BORROW;
             c_format(c, "{.kind=%s, .as.function=(const XrtFunction[]){", forwarded ?
                 "XRT_TASK_ARGUMENT_FORWARDED_FUNCTION" : "XRT_TASK_ARGUMENT_FUNCTION");
-            c_value(c, v->operands[a]);
+            c_value(c, operand);
             c_text(c, "}}");
             continue;
         }
@@ -1557,15 +1586,17 @@ static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, const
         case XR_LIR_ATOMIC_I64: kind = "ATOMIC_I64"; break;
         case XR_LIR_ATOMIC_BOOL: kind = "ATOMIC_BOOL"; break;
         case XR_LIR_I1: kind = "BOOL"; break;
+        case XR_LIR_I64: kind = "I64"; break;
         default:
             kind = xr_lir_task_handle(types[a]) ? "TASK" :
                 xr_lir_shared_class(c->request->module, types[a]) ? "SHARED_CLASS" :
                 xr_lir_net_argument_storage(c->request->module, types[a]) == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ? "NET_LISTENER" :
-                xr_lir_net_argument_storage(c->request->module, types[a]) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE ? "NET_CONN" : "I64";
+                xr_lir_net_argument_storage(c->request->module, types[a]) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE ? "NET_CONN" : "MANAGED";
             break;
         }
-        c_format(c, "{.kind=XRT_TASK_ARGUMENT_%s, .as.%s=", kind, c_task_argument_member(types[a]));
-        c_value(c, v->operands[a]);
+        c_format(c, "{.kind=XRT_TASK_ARGUMENT_%s, %s.as.%s=", kind, c_argument_consumed(c, v, first + a) ? ".moved=true, " : "",
+            c_task_argument_member(types[a]));
+        c_passed_argument(c, v, types[a], first + a);
         c_text(c, "}");
     }
     c_text(c, "}");
@@ -1741,7 +1772,7 @@ static void c_generator_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c, "xrt_native_generator_%s_new(%s, %s%" PRIu32 ", ",
             typed ? "arguments" : "scalars", body->generator == XR_LIR_RUNE ? "true" : "false",
             typed ? "xrl_mixed_start" : "xrl_start", v->callee);
-        if (typed) c_task_mixed_arguments(c, v, body->parameter_types);
+        if (typed) c_task_mixed_arguments(c, v, 0, v->operand_count, body->parameter_types);
         else if (v->operand_count) {
             c_text(c, "(const int64_t[]){");
             for (uint32_t a = 0; a < v->operand_count; ++a) {
@@ -2175,16 +2206,10 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         ++worker.operands;
         --worker.operand_count;
         const XrLirFunctionData *target = &c->request->module->functions[v->callee - 1];
-        if (worker.operand_count == 1 && xr_lir_channel_endpoint(target->parameter_types[0])) {
-            c_format(c,"    v%u = xrt_native_scope_submit%s_endpoint(v%u, xrl_owned_start%u, ",v->result,affinity,group,v->callee);
-            c_value(c,worker.operands[0]);
-            c_format(c,", %u%s);\n",site,mark);
-            return;
-        }
         if (xr_lir_task_mixed_parameters(c->request->module, worker.operand_count,target->parameter_types)) {
             c_format(c,"    v%" PRIu32 " = xrt_native_scope_submit%s_arguments(v%" PRIu32 ", xrl_mixed_start%" PRIu32 ", ",
                 v->result,affinity,group,v->callee);
-            c_task_mixed_arguments(c,&worker,target->parameter_types);
+            c_task_mixed_arguments(c, v, 1, worker.operand_count, target->parameter_types);
             c_format(c,", %u, %u%s);\n",worker.operand_count,site,mark);
             return;
         }
@@ -2444,21 +2469,10 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             const char *route = v->bits == XR_LIR_GO_SYNC && c_scalar_worker(worker,true) ? "_atomic" : affinity;
             c_format(c, "    v%" PRIu32 " = xrt_native_task_spawn%s_arguments_status(xrl_mixed_start%" PRIu32 ", ",
                 v->result, route, v->callee);
-            c_task_mixed_arguments(c, v, worker->parameter_types);
+            c_task_mixed_arguments(c, v, 0, v->operand_count, worker->parameter_types);
             c_format(c, ", %" PRIu32 ", %" PRIu32 "%s", v->operand_count, site, mark);
             c_task_name_arguments(c, v);
             c_text(c, ");\n");
-        } else if (v->operand_count == 1 && (c_value_type(c, v->operands[0]) == XR_LIR_ARRAY ||
-            xr_lir_channel_endpoint(c_value_type(c, v->operands[0])))) {
-            c_text(c, "    { XrtManagedHeader *argument = ");
-            c_value(c, v->operands[0]);
-            c_format(c, ";\n      v%" PRIu32 " = 0;\n      if (!xrt_managed_retain(argument)) "
-                "xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, %" PRIu32 ");\n      else ", v->result, site);
-            c_format(c, "v%" PRIu32 " = xrt_native_task_spawn%s_owned_status(xrl_owned_start%" PRIu32
-                ", argument, xrt_native_task_drop_managed_argument, %" PRIu32 "%s", v->result,
-                affinity, v->callee, site, mark);
-            c_task_name_arguments(c, v);
-            c_text(c, "); }\n");
         } else {
             bool step = (v->bits & XR_LIR_GO_MAY_SUSPEND) != 0;
             const char *kind = step ? "_step" : !main && !pinned && c_scalar_worker(worker,false) ? "_scalar" : "";

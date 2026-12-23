@@ -273,6 +273,9 @@ typedef struct XrRbcValueCode {
     /* Bit p is set when formal p is a plain scalar; filled after compilation
      * for the first 64 formals, which every register call window covers. */
     uint64_t scalar_formals;
+    /* One per formal: the body takes over the owner that arrives in it. NULL
+     * when it takes over none; filled after compilation. */
+    const uint8_t *adopted_formals;
     uint32_t error_type; /* Exact one-based value image row for a business error. */
     uint32_t task_error_literal; /* One-based resolved metadata for a worker with an error payload. */
     uint32_t task_error_key; /* Nominal error type named by that literal. */
@@ -595,6 +598,10 @@ static inline bool rbc_value_plain_scalar(const XrRbcValueCode *code, uint32_t v
 /* Whether formal p is a plain scalar, from the mask compilation filled. */
 static inline bool rbc_value_scalar_formal(const XrRbcValueCode *code, uint32_t p) {
     return p < 64u ? (code->scalar_formals >> p) & 1u : rbc_value_plain_scalar(code, code->parameters[p]);
+}
+/* Whether the body of CODE takes over the owner in formal p. */
+static inline bool rbc_value_adopted_formal(const XrRbcValueCode *code, uint32_t p) {
+    return code->adopted_formals && p < code->parameter_count && code->adopted_formals[p];
 }
 /* A direct call whose every argument is a plain scalar for a scalar formal or
  * a plain local owner its callee borrows through an owner formal of the same

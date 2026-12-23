@@ -93,16 +93,14 @@ static bool lower_consumed_inventory(Lower *c) {
     for (uint32_t f = 0; f < count; ++f) {
         if (!lower_consuming_candidate(c, f)) continue;
         const XrXirFunction *body = &c->source->functions[f];
-        /* All consuming entries receive a transferred owner through the ordinary
-         * call ABI. Scheduler step arguments are borrowed through the first park. */
-        XrXirFunctionEffects control = {0};
-        if (xr_xir_compile_specialization_control(c->request->closed, f, &control) != XR_XIR_OK ||
-            control.suspend != XR_XIR_EFFECT_NONE) continue;
+        /* An Iterator keeps the arguments of its body and passes them again. */
         if (body->consume_parameter_count) {
-            c->adopting[f] = !lower_generator_body(c, f) && !(c->worker_modes && c->worker_modes[f]);
+            c->adopting[f] = !lower_generator_body(c, f);
             continue;
         }
-        if (lower_function_error(c, f)) continue;
+        XrXirFunctionEffects control = {0};
+        if (xr_xir_compile_specialization_control(c->request->closed, f, &control) != XR_XIR_OK ||
+            control.suspend != XR_XIR_EFFECT_NONE || lower_function_error(c, f)) continue;
         for (uint32_t p = 0; p < body->parameter_count; ++p) {
             if (!lower_consumable_formal(c, f, p)) continue;
             if (!c->consumed[f]) {
@@ -257,7 +255,8 @@ static bool lower_consuming_call(LowerFunction *f, uint32_t b, const XrXirInstru
     const LowerClassCall *method, XrLirValue *arguments, uint32_t count, XrLirFunction *selected) {
     Lower *c = f->owner;
     bool indirect = !method && (call->op == XR_XIR_CALL_INDIRECT || call->op == XR_XIR_INVOKE_INDIRECT);
-    bool twin = !method && !indirect && c->consuming && c->consuming[call->immediate].id;
+    bool twin = !method && !indirect && !xr_xir_op_is_spawn(call->op) && c->consuming &&
+        c->consuming[call->immediate].id;
     if (twin) *selected = c->consuming[call->immediate];
     for (uint32_t p = 0; p < call->args[1] + (method != NULL); ++p) {
         uint32_t operand = lower_invoke_argument(f->source, call, method, p);

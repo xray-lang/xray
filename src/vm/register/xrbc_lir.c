@@ -1065,9 +1065,8 @@ static bool rbc_lir_owned_spawn(RbcLirCompiler *c, const XrLirInstructionView *i
         c->input->functions[i->callee - 1].error) return true;
     for (uint32_t p = i->op == XR_LIR_SCOPED_GO; p < i->operand_count; ++p) {
         XrLirType type = rbc_lir_value_type(c, i->operands[p]);
-        if (xr_lir_task_callable_argument(c->input, type) || xr_lir_task_class_argument(c->input,type) || xr_lir_failure_snapshot(type) || xr_lir_channel_endpoint(type) ||
-            xr_lir_task_handle(type) || type == XR_LIR_ARRAY || type == XR_LIR_STRING ||
-            xr_lir_task_atomic_argument(type)) return true;
+        if (xr_lir_task_callable_argument(c->input, type) || xr_lir_failure_snapshot(type) || xr_lir_task_handle(type) ||
+            xr_lir_task_owner_argument(c->input, type)) return true;
     }
     return false;
 }
@@ -2794,6 +2793,18 @@ static bool rbc_lir_owner_operand(const XrRbcValueCode *code, uint32_t value, Xr
     *out = (XrRbcOwnerOperand){(uint32_t)offset, (uint32_t)slot};
     return true;
 }
+/* Records the formals whose owner the body takes over, for a spawn of it. */
+static bool rbc_lir_adopted_formals(XrRbcValueCode *code) {
+    uint8_t *adopted = NULL;
+    for (size_t a = 0; a < code->access_count; ++a) {
+        const XrRbcValueAccess *access = &code->accesses[a];
+        if (access->operation != XR_RBC_VALUE_PARAMETER_ADOPT) continue;
+        if (!adopted && !(adopted = xr_calloc(code->parameter_count, sizeof(*adopted)))) return false;
+        adopted[code->homes->values[access->source].parameter - 1] = 1;
+        code->adopted_formals = adopted;
+    }
+    return true;
+}
 static bool rbc_lir_owner_operands(XrRbcValueCode *code, const XrRbcFunction *function) {
     XrRbcOwnerPlan *plans = NULL;
     for (size_t pc = 0; pc < function->code_count; ++pc) {
@@ -2965,6 +2976,8 @@ static XrRbcCompileStatus rbc_lir_build(const XrLirModule *input, const uint32_t
         XrRbcValueCode *code = p->value_codes[f];
         for (uint32_t n = 0; code && n < code->parameter_count && n < 64u; ++n)
             if (rbc_value_plain_scalar(code, code->parameters[n])) code->scalar_formals |= UINT64_C(1) << n;
+        if (code && !rbc_lir_adopted_formals(code))
+            return rbc_lir_error(d, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot own adopted formals", (XrLirSource){0});
     }
     rbc_lir_select_calls(p);
     for (size_t f = 0; p->value_codes && f < p->module.function_count; ++f)

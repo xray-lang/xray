@@ -262,11 +262,12 @@ static bool rbc_worker_callback_entry(const XrRbcModule *module, const XrRbcCall
     return true;
 }
 
+static bool rbc_value_owner(const XrRbcModule *,const XrRbcValueCode *,uint32_t,bool);
 static bool rbc_task_argument(const XrRbcModule *module, const XrRbcValueCode *code, uint32_t value) {
     XrtValueKind kind=rbc_value_kind(module,code,value);
     if (kind == XRT_VALUE_FUNCTION) return rbc_value_function(module, code, value, false);
     if (kind==XRT_VALUE_STRING) return rbc_value_string_borrow_operand(module,code,value);
-    if (kind==XRT_VALUE_ARRAY_I64) return rbc_value_array(module,code,value,false);
+    if (rbc_value_container(module,code,value,false)) return true;
     if (kind==XRT_VALUE_CLASS) {
         const XrtValueImage *image=xr_rbc_module_value_image(module);
         uint32_t type=rbc_value_home(code,value)->type;
@@ -377,7 +378,7 @@ static bool rbc_generator_new_valid(const XrRbcModule *module, const XrRbcValueC
     return true;
 }
 
-/* Each formal receives its own retained header, Task owner or complete scalar bits. */
+/* Each formal receives a header of its own, a Task owner or complete scalar bits. */
 /* A spawned worker's captures arrive as its leading arguments, as a closure
  * call copies them in; only by-value captures can. */
 static bool rbc_task_captures_valid(const XrRbcFunction *worker) {
@@ -447,10 +448,9 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
         }
         if (kind == XRT_VALUE_CLASS && (a.window & ~(uint32_t)XR_RBC_SPAWN_MAIN) &&
             xrt_value_image_net_storage(xr_rbc_module_value_image(module), home->type)) return false;
-        if ((kind == XRT_VALUE_ARRAY_I64 && a.count != 1) ||
-            !rbc_task_argument(module, callee, param) || !rbc_task_argument(module, caller, args[p]) ||
-            rbc_value_kind(module, caller, args[p]) != kind ||
-            (kind==XRT_VALUE_CLASS && rbc_value_home(caller,args[p])->type!=home->type)) return false;
+        if (!rbc_task_argument(module, callee, param) || !rbc_task_argument(module, caller, args[p]) ||
+            rbc_value_home(caller,args[p])->type!=home->type ||
+            (rbc_value_adopted_formal(callee,p) && !rbc_value_owner(module,caller,args[p],true))) return false;
         managed = true;
     }
     bool array = worker->result_kind == XR_RBC_ARRAY_I64;

@@ -1,0 +1,99 @@
+// A task takes over the text or the list that it is given.
+// A value without identity goes after its last use, even while the task waits.
+import runtime
+import time
+
+const SIZE = 131072
+
+fn made() -> string {
+    var s = "0123456789abcdef"
+    for (i in 0..12) {
+        s += s
+    }
+    return s
+}
+
+fn held(base: i64) -> i64 {
+    return (runtime.liveBytes() - base + SIZE / 2) / SIZE
+}
+
+// Waits until the count settles on what the rule says, or gives up.
+fn say(name: string, base: i64, expected: i64) {
+    for (var i = 0; i < 5000; i++) {
+        if (held(base) == expected) {
+            break
+        }
+        time.sleep(1)
+    }
+    print("${name} ${held(base)}")
+}
+
+fn measure(text: move string) -> i64 {
+    return len(text)
+}
+
+fn parked(text: move string, go_on: Receiver<i64>) -> i64 {
+    const size = len(text)
+    const seen = go_on.recvOr(0)
+    return size + seen - 1
+}
+
+fn onward(text: move string, go_on: Receiver<i64>) -> i64 {
+    const size = measure(move text)
+    const seen = go_on.recvOr(0)
+    return size + seen - 1
+}
+
+fn items(list: move Array<string>, go_on: Receiver<i64>) -> i64 {
+    var sum = 0
+    for (s in list) {
+        sum += len(s)
+    }
+    const seen = go_on.recvOr(0)
+    return sum + seen - 1
+}
+
+fn finished(base: i64) {
+    var text = made()
+    const t = go measure(move text)
+    print(await t)
+    say("after it ends", base, 0)
+}
+
+fn waiting(base: i64) {
+    const (tx, rx) = Channel<i64>(1)
+    var text = made()
+    const t = go parked(move text, rx)
+    time.sleep(2)
+    say("while it waits", base, 1)
+    tx.send(1)
+    print(await t)
+    say("after it waited", base, 0)
+}
+
+fn handed(base: i64) {
+    const (tx, rx) = Channel<i64>(1)
+    var text = made()
+    const t = go onward(move text, rx)
+    say("after it handed on", base, 0)
+    tx.send(1)
+    print(await t)
+}
+
+fn list(base: i64) {
+    const (tx, rx) = Channel<i64>(1)
+    var all = [made(), made()]
+    const t = go items(move all, rx)
+    all = []
+    say("a list once read", base, 0)
+    tx.send(1)
+    print(await t)
+    say("a list after it", base, 0)
+}
+
+const base = runtime.liveBytes()
+finished(base)
+waiting(base)
+say("waiting", base, 0)
+handed(base)
+list(base)

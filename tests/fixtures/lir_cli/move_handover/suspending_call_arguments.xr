@@ -1,0 +1,27 @@
+// A suspending call hands over one argument and lends the others, also when a
+// bool is among them.
+import time
+
+fn keep(xs: move Array<i64>, by: Array<i64>, flag: bool) -> i64 {
+    time.sleep(1)
+    xs.push(len(by))
+    time.sleep(1)
+    return flag ? len(xs) : -1
+}
+fn choose(flag: bool) -> bool {
+    time.sleep(1)
+    return !flag
+}
+
+fn run(flag: bool) {
+    var xs = [1, 2, 3]
+    const by = [7]
+    print(keep(move xs, by, flag))
+    print(len(by))
+    print(choose(flag))
+    const t = go choose(flag)
+    print(await t)
+}
+
+run(true)
+run(false)

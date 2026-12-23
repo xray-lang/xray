@@ -108,9 +108,9 @@ static void pinned_result_beside_main(void *context) {
     CHECK(test.text && test.elements);
     for (unsigned i = 0; i < SHARED_RESULT_ELEMENTS; ++i) test.elements[i] = test.text;
     for (unsigned round = 0; round < 60; ++round) {
-        XrtTaskHandle task = xrt_native_task_spawn_owned_status(shared_result_task, &test, shared_result_drop,
-            1u | XRT_TASK_SITE_PINNED, NULL, 0);
-        CHECK(task);
+        XrtTaskHandle task = 0;
+        CHECK(xrt_sched_spawn_owned(xrt_execution_tasks(), shared_result_task, &test, shared_result_drop, 0,
+            1u | XRT_TASK_SITE_PINNED, NULL, 0, NULL, &task) == XRT_MANAGED_OK);
         XrtBlockingCall call = {.policy=XRT_BLOCKING_EAGER,.operation="wait",.source_id=1};
         xrt_blocking_enter(&call);
         while (atomic_load_explicit(&task->state, memory_order_acquire) != TASK_DONE) {}

@@ -99,6 +99,31 @@
     "stdout": "17\n",
     "stderr": ""
   },
+  "suspending_call_arguments": {
+    "exit": 0,
+    "stdout": "4\n1\nfalse\nfalse\n-1\n1\ntrue\ntrue\n",
+    "stderr": ""
+  },
+  "task_arguments": {
+    "exit": 0,
+    "stdout": "12\n10\n4\ny 0 2 b 7 true text\n3\n7\n5\n2\nrefused\n",
+    "stderr": ""
+  },
+  "task_holds_parameters": {
+    "exit": 0,
+    "stdout": "1\nwaiting false\n9\nended -2\n2\nwaiting false\n9\nended -2\n3\nwaiting false\n9\nended -2\n4\nwaiting false\n9\nended -2\n5\nwaiting false\n9\nended -2\n65536\ntask waiting 1\n8\ntask ended 0\n65536\ntask waiting 1\n8\ntask ended 0\n",
+    "stderr": ""
+  },
+  "task_sender_releases": {
+    "exit": 0,
+    "stdout": "45\nfalse\n0\n190\n3\n3\n1\nrefused\n1\n0\nfalse\n0\ntrue\nfalse\n3\n10\n9\n3\n7\n",
+    "stderr": ""
+  },
+  "task_value_releases": {
+    "exit": 0,
+    "stdout": "65536\nafter it ends 0\nwhile it waits 0\n65536\nafter it waited 0\nwaiting 0\nafter it handed on 0\n65536\na list once read 0\n131072\na list after it 0\n",
+    "stderr": ""
+  },
   "throwing_callee_releases": {
     "exit": 0,
     "stdout": "1\ntrue\nrefused true\ntrue\n",

@@ -173,7 +173,6 @@ no-diagnostic ownership/024_in_go_capture_escape.xr
 wrong-diagnostic ownership/025_ref_go_capture_escape.xr
 wrong-diagnostic ownership/035_move_channel_rejected.xr
 wrong-diagnostic ownership/039_ref_store_closure_capture_escape.xr
-no-diagnostic ownership/040_go_bare_array_rejected.xr
 wrong-diagnostic ownership/041_go_bare_json_rejected.xr
 wrong-diagnostic ownership/044_go_copy_temp_then_bare_rejected.xr
 wrong-diagnostic ownership/045_channel_send_bare_array_rejected.xr

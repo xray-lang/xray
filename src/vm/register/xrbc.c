@@ -736,7 +736,8 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
             return false;
         for (uint32_t p = 0; p < count; ++p) {
             if (signature && (signature->parameters[p].value.kind != XR_RBC_CALLABLE_SCALAR ||
-                signature->parameters[p].value.type != XR_POD_I64 || signature->parameters[p].mode))
+                (signature->parameters[p].value.type != XR_POD_I64 && signature->parameters[p].value.type != XR_POD_BOOL) ||
+                signature->parameters[p].mode))
                 return false;
             if (rbc_register_kind(worker, p) != XR_RBC_BITS ||
                 function->register_kinds[registers - count + p] != XR_RBC_CALL_WINDOW) return false;
@@ -1655,6 +1656,12 @@ XR_FUNC XrRbcStatus xr_rbc_module_prepare(const XrRbcModule *module, uint32_t en
 static XrtManagedStatus rbc_argument_readonly(void *context, XrtPlaceAction action) {
     (void)context;
     return action==XRT_PLACE_BORROW || action==XRT_PLACE_COPY_FROM ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+}
+
+/* The one owner of a moved argument leaves for the body that adopts it. */
+static XrtManagedStatus rbc_argument_moved(void *context, XrtPlaceAction action) {
+    (void)context; (void)action;
+    return XRT_MANAGED_OK;
 }
 
 static bool xr_rbc_begin(XrRbcExecution *execution) {
@@ -2864,13 +2871,21 @@ static XrtManagedStatus rbc_capture_arguments(XrRbcStack *stack, RbcValueActivat
                 (kind == XRT_VALUE_CLASS &&
                  (net_storage ? net_storage != xrt_class_net_backing_storage(header) : !xrt_class_shared_backing(header))) ||
                 (xrt_value_kind_is_atomic(kind) && !xrt_native_atomic_matches(header, kind)))) status = XRT_MANAGED_ARGUMENT;
-            if (status == XRT_MANAGED_OK && !xrt_managed_retain((XrtManagedHeader *)header)) status = XRT_MANAGED_REFCOUNT;
+            const bool moved = rbc_value_adopted_formal(worker, p);
+            arg->place = (XrtExternalOwner){.owner=&arg->owner, .busy=&arg->busy,
+                .preflight=moved ? rbc_argument_moved : rbc_argument_readonly};
+            if (status == XRT_MANAGED_OK && moved) {
+                status = rbc_value_place(rbc_value_origin(activation, values[p]), 0, &place);
+                if (status == XRT_MANAGED_OK) status = xrt_place_move_replace(
+                    (XrtPlace){.external=&arg->place, .nulls=XRT_PLACE_NULLABLE}, place, NULL);
+            } else if (status == XRT_MANAGED_OK) {
+                if (xrt_managed_retain((XrtManagedHeader *)header)) arg->owner = (XrtManagedHeader *)header;
+                else status = XRT_MANAGED_REFCOUNT;
+            }
             if (status != XRT_MANAGED_OK) {
                 rbc_task_args_drop(args);
                 return status;
             }
-            arg->owner = (XrtManagedHeader *)header;
-            arg->place = (XrtExternalOwner){.owner=&arg->owner, .busy=&arg->busy, .preflight=rbc_argument_readonly};
         } else {
             arg->bits = rbc_value_register(stack, activation, values[p])->bits;
             if (rbc_value_boolean(activation->code, values[p]) && arg->bits > 1u) {

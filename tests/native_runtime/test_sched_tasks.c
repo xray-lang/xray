@@ -867,6 +867,15 @@ static void cancel_task(void *context) {
     (void)xrt_native_task_await(id,1);
     CHECK(xrt_exec_current()->status==XRT_STATUS_CANCEL);
 }
+/* Starts WORKER with a CONTEXT that the task owns and ends with DROP. A refused
+ * start ends the process, as the start of a generated task does. */
+static XrtTaskHandle spawn_owned(XrtNativeTaskOwnedStart worker, void *context, XrtTaskFrameDrop drop) {
+    XrtTaskHandle task=0;
+    XrtManagedStatus status=xrt_sched_spawn_owned(xrt_execution_tasks(),worker,context,drop,0,1,NULL,0,NULL,&task);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, 1);
+    return task;
+}
+
 #include "sched_task_array_cases.h"
 static XrtTaskResult complete_string(const int64_t *args, uint32_t count) {
     (void)args; CHECK(!count);
@@ -1062,10 +1071,11 @@ static void spawn_status_handles(void *context) {
     OwnedArgument worker={0},main_argument={0};
     XrtTaskHandle leaf=xrt_native_task_spawn_status(error,NULL,0,1,NULL,0);
     CHECK(leaf && xrt_exec_current()->status==XRT_STATUS_OK);
-    XrtTaskHandle owned=xrt_native_task_spawn_owned_status(start_argument,&worker,drop_argument,1,NULL,0);
+    XrtTaskHandle owned=spawn_owned(start_argument,&worker,drop_argument);
     CHECK(owned && owned!=leaf && xrt_exec_current()->status==XRT_STATUS_OK);
-    XrtTaskHandle main_task=xrt_native_task_spawn_main_owned_status(start_argument,&main_argument,
-        drop_argument,1,NULL,0);
+    XrtTaskHandle main_task=0;
+    CHECK(xrt_sched_spawn_main_owned(xrt_execution_tasks(),start_argument,&main_argument,drop_argument,0,1,NULL,0,NULL,
+        &main_task)==XRT_MANAGED_OK);
     CHECK(main_task && main_task!=leaf && main_task!=owned && xrt_exec_current()->status==XRT_STATUS_OK);
     CHECK(xrt_native_task_await(leaf,1).kind==XRT_TASK_ERROR);
     CHECK(xrt_native_task_await(owned,1).value==27);
@@ -1079,7 +1089,7 @@ static void spawn_status_handles(void *context) {
 }
 static void submit_argument(void *context) {
     OwnedArgument *argument=context;
-    XrtTaskHandle task=xrt_native_task_spawn_owned_status(start_argument,argument,drop_argument,1,NULL,0);
+    XrtTaskHandle task=spawn_owned(start_argument,argument,drop_argument);
     CHECK(task && !argument->started && !argument->released);
     XrtTaskResult result={0};
     CHECK(xrt_sched_await(xrt_execution_tasks(),task,&result)==XRT_MANAGED_OK);

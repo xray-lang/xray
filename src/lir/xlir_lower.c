@@ -2047,26 +2047,9 @@ static bool lower_literal_valid(Lower *c, const XrXirFunction *f, uint32_t index
     return true;
 }
 
-static bool lower_net_task_argument(Lower *c, XrXirType type, XrLirType formal) {
-    uint32_t storage = xr_lir_net_argument_storage(c->module, formal);
-    return storage && xir_net_wrapper(c->source->types, type,
-        storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE, true);
-}
-
+/* A network handle belongs to the scheduler that polls it. */
 static bool lower_net_task_placement(XrXirOp op) {
     return op == XR_XIR_GO || op == XR_XIR_GO_MAIN || op == XR_XIR_SCOPED_GO || op == XR_XIR_SCOPED_GO_MAIN;
-}
-
-/* The packet retains the exact socket owner taken from this formal's source Cell. */
-static bool lower_net_launch_move(Lower *c, const XrXirInstruction *op, uint32_t parameter,
-    const XrXirInstruction *take) {
-    if ((op->op != XR_XIR_GO && op->op != XR_XIR_GO_MAIN) || !take || take->op != XR_XIR_CELL_TAKE ||
-        op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count) return false;
-    const XrXirFunction *worker = &c->source->functions[(uint32_t)op->immediate];
-    return parameter < worker->parameter_count && worker->parameters[parameter] == take->type &&
-        xr_xir_declared_parameter_mode(c->source->types, take->type, worker->consume_parameters,
-            worker->consume_parameter_count, parameter) == XR_PARAM_MOVE &&
-        lower_net_task_argument(c, take->type, lower_type(c, take->type));
 }
 
 /* Preserve the Checked root value and declaration ordinal through the
@@ -2343,8 +2326,11 @@ static bool lower_call_consumes(const Lower *c, const XrXirFunction *f, const Xr
     const XrXirTypeNode *signature = method ? NULL : lower_invoke_callable(c, f, call);
     if (signature) return signature->parameters[a].mode == XR_PARAM_MOVE &&
         xr_lir_block_owner_type(c->module, lower_type(c, signature->parameters[a].type));
-    return (method || call->op == XR_XIR_CALL || call->op == XR_XIR_INVOKE) &&
-        lower_formal_adopted(c, method ? method->callee - 1 : (uint32_t)call->immediate, false, a);
+    /* A scoped spawn names its group ahead of the arguments. */
+    uint32_t group = !method && xr_xir_op_is_scoped_spawn(call->op);
+    return a >= group &&
+        (method || call->op == XR_XIR_CALL || call->op == XR_XIR_INVOKE || xr_xir_op_is_spawn(call->op)) &&
+        lower_formal_adopted(c, method ? method->callee - 1 : (uint32_t)call->immediate, false, a - group);
 }
 
 static bool lower_invoke_local_owner(const Lower *c, const XrXirFunction *f,
@@ -2925,16 +2911,11 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         }
         if (xr_xir_type_is_thread(c->source->types, op->type) && c->worker_modes[target] != 1 + XR_LIR_GO_SYNC)
             return lower_unsupported(c, "sys.Thread.spawn body that may suspend");
-        bool has_boolean = false, has_managed = false;
         for (uint32_t a = 0; a < worker->parameter_count; ++a) {
             if (worker->parameters[a] == XR_XIR_I64) continue;
             uint32_t value = f->operands[first + a];
             XrLirType formal = lower_type(c, worker->parameters[a]);
-            if (formal == XR_LIR_I1 && xr_xir_operand_type(f, value) == XR_XIR_BOOL) {
-                has_boolean = true;
-                continue;
-            }
-            has_managed = true;
+            if (formal == XR_LIR_I1 && xr_xir_operand_type(f, value) == XR_XIR_BOOL) continue;
             if (xr_lir_channel_byte_array_endpoint(formal))
                 return lower_unsupported(c, "go byte-array channel endpoint argument");
             if (xr_lir_task_callable_argument(c->module, formal)) {
@@ -2962,24 +2943,14 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
                 }
                 continue;
             }
-            if (lower_net_launch_move(c, op, a, lower_place_definition(f, value))) continue;
-            /* A direct go retains each Task argument for its worker. */
+            /* A task holds each handle it receives until it ends. */
             bool task = xr_lir_task_handle(formal) &&
                 (lower_task_error(c, worker->parameters[a]) == XR_XIR_NEVER || op->op == XR_XIR_GO);
-            if (xr_xir_declared_parameter_mode(c->source->types, worker->parameters[a], worker->consume_parameters,
-                    worker->consume_parameter_count, a) == XR_PARAM_READ &&
-                (xr_lir_channel_endpoint(formal) || formal == XR_LIR_STRING ||
-                xr_lir_task_atomic_argument(formal) || task ||
-                (lower_net_task_placement(op->op) && lower_net_task_argument(c, worker->parameters[a], formal)) ||
-                xr_lir_shared_class(c->module, formal)) &&
-                xr_xir_operand_type(f, value) == worker->parameters[a]) continue;
-            const XrXirInstruction *argument = lower_place_definition(f, value);
-            if (worker->parameter_count != 1 || c->worker_modes[target] != 1 + XR_LIR_GO_SYNC || !argument || argument->op != XR_XIR_COPY ||
-                lower_array_element(c, worker->parameters[a]) != XR_LIR_I64 ||
-                argument->type != worker->parameters[a])
+            bool owner = xr_lir_task_owner_argument(c->module, formal) &&
+                (!xr_lir_net_argument_storage(c->module, formal) || lower_net_task_placement(op->op));
+            if (xr_xir_operand_type(f, value) != worker->parameters[a] || (!task && !owner))
                 return lower_unsupported(c, "go worker argument type");
         }
-        if (has_boolean && !has_managed) return lower_unsupported(c, "go worker argument type");
         return lower_direct_call_valid(c, target, typed) && lower_mark(c, target);
     }
     if (op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_AWAIT_RESULT) {
@@ -5448,7 +5419,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
             else if (callee->parameter_types[a] == XR_LIR_STRING_REF)
                 good = lower_string_borrow(f, b, &arguments[a]);
     }
-    if (good && (method || indirect || lower_direct_call(c, c->function, i)))
+    if (good && (method || indirect || spawn || lower_direct_call(c, c->function, i)))
         good = lower_consuming_call(f, b, op, method, arguments, count, &selected);
     if (hidden && good) {
         arguments[parameters] = f->state;
