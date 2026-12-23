@@ -1,0 +1,29 @@
+import { FrameHeader, readFrameHeader, validateFrameHeader } from http2
+
+fn at(label: string, src: Array<u8>, pos: i64) {
+    const header = readFrameHeader(src, pos)
+    if (header == null) {
+        print(label + ": null")
+        return
+    }
+    const h = header!
+    print(label + ":", h.length, h.kind, h.flags, h.streamId)
+}
+
+const src: Array<u8> = [0xFF, 0, 1, 2, 3, 4, 0x80, 0, 0, 5]
+at("inside", src, 1)
+at("too few bytes", src, 2)
+at("at the end", src, 10)
+at("before the start", src, -1)
+at("far before the start", src, -9223372036854775807)
+at("far past the end", src, 9223372036854775807)
+
+fn judge(label: string, length: i64, kind: i64, flags: i64, stream: i64) {
+    print(label + ":", validateFrameHeader(FrameHeader(length, kind, flags, stream)))
+}
+judge("open HEADERS", 1, 0x1, 0, 1)
+judge("CONTINUATION", 1, 0x9, 0, 1)
+judge("CONTINUATION on 0", 1, 0x9, 0, 0)
+judge("PUSH_PROMISE", 8, 0x5, 0x4, 1)
+judge("part of a setting", 7, 0x4, 0, 0)
+judge("unknown type", 7, 0xBE, 0xFF, 9)

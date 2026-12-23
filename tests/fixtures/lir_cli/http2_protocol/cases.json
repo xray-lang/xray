@@ -1,0 +1,18 @@
+{
+  "hpack": {
+    "exit": 0,
+    "stdout": "authorization: [31, 8, 2, 126, 126]\nAuthorization: [31, 8, 2, 126, 126]\nproxy-authorization: [31, 34, 2, 126, 126]\ncookie: [31, 17, 2, 126, 126]\nset-cookie: [31, 40, 2, 126, 126]\naccept: [15, 4, 2, 126, 126]\nx-a: [0, 3, 120, 45, 97, 2, 126, 126]\n:method: [130]\nupdates first: [\":method\"] [\"GET\"]\nupdate after a field: null\nupdate between fields: null\nnever indexed: [\"a\"] [\"b\"]\nempty: [] []\nrange before the block: true\nrange past the block: true\n",
+    "stderr": ""
+  },
+  "frame_header": {
+    "exit": 0,
+    "stdout": "inside: 258 3 4 5\ntoo few bytes: null\nat the end: null\nbefore the start: null\nfar before the start: null\nfar past the end: null\nopen HEADERS: 0\nCONTINUATION: 0\nCONTINUATION on 0: 1\nPUSH_PROMISE: 1\npart of a setting: 6\nunknown type: 0\n",
+    "stderr": ""
+  },
+  "target": {
+    "stdlib_module": "http2",
+    "exit": 0,
+    "stdout": "a.test 443 / a.test\na.test 8443 /p?q=1 a.test:8443\na.test 443 /?q=/x a.test\n::1 9 /p [::1]:9\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\n",
+    "stderr": ""
+  }
+}

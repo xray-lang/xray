@@ -452,6 +452,9 @@ set_tests_properties(test_lir_cli_net_task_transfer PROPERTIES TIMEOUT 480 PROCE
 add_test(NAME test_lir_cli_http2_duplex COMMAND ${XRAY_PYTHON}
     "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_http2_duplex.py" $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
 set_tests_properties(test_lir_cli_http2_duplex PROPERTIES TIMEOUT 100 LABELS "lir;vm;native;net")
+add_test(NAME test_lir_cli_http2_frames COMMAND ${XRAY_PYTHON}
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_http2_frames.py" $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
+set_tests_properties(test_lir_cli_http2_frames PROPERTIES TIMEOUT 100 LABELS "lir;vm;native;net")
 add_test(NAME test_lir_cli_http1_exchange COMMAND ${XRAY_PYTHON}
     "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_http1_exchange.py" $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
 set_tests_properties(test_lir_cli_http1_exchange PROPERTIES TIMEOUT 120 LABELS "lir;vm;native;net")

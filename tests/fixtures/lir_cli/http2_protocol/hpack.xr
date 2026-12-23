@@ -1,0 +1,41 @@
+// Representations are RFC 7541 section 6; the expected bytes are written by
+// hand from its figures.
+import { HpackDecoder, HpackEncoder } from http2
+
+fn encoded(name: string, value: string) {
+    const encoder = HpackEncoder()
+    const names: Array<string> = [name]
+    const values: Array<string> = [value]
+    print(name + ":", encoder.encode(names, values))
+}
+
+fn decoded(label: string, block: Array<u8>) {
+    const decoder = HpackDecoder()
+    const list = decoder.decode(block)
+    if (list == null) {
+        print(label + ": null")
+        return
+    }
+    const fields = list!
+    print(label + ":", fields.names, fields.values)
+}
+
+// Secrets are never indexed, and a proxy has to keep them that way.
+encoded("authorization", "~~")
+encoded("Authorization", "~~")
+encoded("proxy-authorization", "~~")
+encoded("cookie", "~~")
+encoded("set-cookie", "~~")
+encoded("accept", "~~")
+encoded("x-a", "~~")
+encoded(":method", "GET")
+
+decoded("updates first", [0x20, 0x3F, 0xE1, 0x1F, 0x82])
+decoded("update after a field", [0x82, 0x20])
+decoded("update between fields", [0x82, 0x20, 0x84])
+decoded("never indexed", [0x10, 0x01, 0x61, 0x01, 0x62])
+decoded("empty", [])
+
+const block: Array<u8> = [0x82]
+print("range before the block:", HpackDecoder().decodeRange(block, -1, 1) == null)
+print("range past the block:", HpackDecoder().decodeRange(block, 0, 2) == null)
