@@ -16,10 +16,8 @@ add_test(NAME hir_unary COMMAND test_hir_unary)
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/empty-stdlib")
 
 set_tests_properties(hir_unary  PROPERTIES TIMEOUT 60 LABELS "unit;hir;types;ownership;sdk")
-if(WIN32)
-    add_test(NAME hir_unary_cli COMMAND ${XRAY_PYTHON} -X utf8
-        "${CMAKE_CURRENT_SOURCE_DIR}/test_unary_cli.py"
-        --root "${PROJECT_SOURCE_DIR}" --binary $<TARGET_FILE:xray>)
-    set_tests_properties(hir_unary_cli PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE
-        LABELS "unit;hir;types;cli;native")
-endif()
+add_test(NAME hir_unary_cli COMMAND ${XRAY_PYTHON} -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_unary_cli.py"
+    --binary $<TARGET_FILE:xray>)
+set_tests_properties(hir_unary_cli PROPERTIES TIMEOUT 120
+    LABELS "unit;hir;types;cli;native")
