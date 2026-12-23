@@ -166,17 +166,16 @@ static bool source_cleanup_environment(SourceContext *ctx, SourceCleanupShift *s
     return true;
 }
 
-/* Scopes, bindings and full expressions of the function that this code opens.
- * Each copy of them is a declaration of its own, like any other code. */
+/* Scopes and full expressions of the function that this code opens. Each copy
+ * of them is one of its own, like any other code. */
 static bool source_cleanup_names(SourceContext *ctx, SourceCleanupShift *shift) {
     SourceFunction *body = &ctx->bodies[ctx->function];
     const SourceCleanup *from = shift->cleanup;
     uint32_t opened = body->scope_copy_count;
-    for (const SourceLexicalEvent *event = body->lexical_events; event; event = event->next) {
-        bool scope = event->event.kind == XIR_LEXICAL_ENTER;
-        if (event->event.block < from->first_block ||
-            event->event.block - from->first_block >= from->block_count ||
-            (!scope && event->event.kind != XIR_LEXICAL_TEMP_BEGIN)) continue;
+    for (const SourceNesting *nesting = body->nestings; nesting; nesting = nesting->next) {
+        bool scope = nesting->kind == SOURCE_NESTING_SCOPE;
+        if (nesting->kind == SOURCE_NESTING_BINDING || nesting->block < from->first_block ||
+            nesting->block - from->first_block >= from->block_count) continue;
         SourceCleanupName *name = source_alloc(ctx, 1, sizeof(*name));
         if (!name) return false;
         uint32_t index = body->statement_copies;
@@ -189,22 +188,22 @@ static bool source_cleanup_names(SourceContext *ctx, SourceCleanupShift *shift) 
         } else {
             ++body->statement_copies;
         }
-        if (index >= SOURCE_LEXICAL_COPY - 1)
+        if (index >= SOURCE_NAME_COPY - 1)
             return source_fail(ctx, body->node, XR_XIR_BUDGET, "cleanup copy identity exhausted");
-        *name = (SourceCleanupName){shift->names, scope ? event->event.scope : event->event.statement,
-            SOURCE_LEXICAL_COPY | index, scope ? SOURCE_CLEANUP_SCOPE : SOURCE_CLEANUP_STATEMENT};
+        *name = (SourceCleanupName){shift->names, nesting->name, SOURCE_NAME_COPY | index,
+            scope ? SOURCE_CLEANUP_SCOPE : SOURCE_CLEANUP_STATEMENT};
         shift->names = name;
     }
-    /* The events came newest first. A scope follows its parent in the table. */
+    /* The notes came newest first. A scope follows its parent in the table. */
     for (SourceCleanupName *name = shift->names; name; name = name->next)
-        if (name->kind == SOURCE_CLEANUP_SCOPE) name->copy = SOURCE_LEXICAL_COPY | opened++;
+        if (name->kind == SOURCE_CLEANUP_SCOPE) name->copy = SOURCE_NAME_COPY | opened++;
     XR_DCHECK(opened == body->scope_copy_count, "every copied scope has one row");
-    for (const SourceLexicalEvent *event = body->lexical_events; event; event = event->next) {
-        if (event->event.kind != XIR_LEXICAL_ENTER || event->event.block < from->first_block ||
-            event->event.block - from->first_block >= from->block_count) continue;
-        uint32_t copy = source_cleanup_name(shift, event->event.scope, SOURCE_CLEANUP_SCOPE);
-        body->scope_copies[copy & ~SOURCE_LEXICAL_COPY] = (SourceScopeCopy){event->event.scope,
-            source_cleanup_name(shift, event->event.target, SOURCE_CLEANUP_SCOPE)};
+    for (const SourceNesting *nesting = body->nestings; nesting; nesting = nesting->next) {
+        if (nesting->kind != SOURCE_NESTING_SCOPE || nesting->block < from->first_block ||
+            nesting->block - from->first_block >= from->block_count) continue;
+        uint32_t copy = source_cleanup_name(shift, nesting->name, SOURCE_CLEANUP_SCOPE);
+        body->scope_copies[copy & ~SOURCE_NAME_COPY] = (SourceScopeCopy){nesting->name,
+            source_cleanup_name(shift, nesting->within, SOURCE_CLEANUP_SCOPE)};
     }
     return ctx->diagnostic.status == XR_XIR_OK;
 }
@@ -309,50 +308,28 @@ static bool source_handler_recipes_copy(SourceContext *ctx, const SourceCleanupS
     return true;
 }
 
-/* The list runs from the newest event to the oldest. The copies go in front of
+/* The list runs from the newest note to the oldest. The copies go in front of
  * it as one group in the same order. */
-static bool source_lexical_events_copy(SourceContext *ctx, const SourceCleanupShift *shift) {
+static bool source_nestings_copy(SourceContext *ctx, const SourceCleanupShift *shift) {
     SourceFunction *body = &ctx->bodies[ctx->function];
     const SourceCleanup *from = shift->cleanup;
-    SourceLexicalEvent *first = NULL, **tail = &first;
-    uint32_t declared = body->binding_copy_count;
-    for (const SourceLexicalEvent *event = body->lexical_events; event; event = event->next) {
-        if (event->event.block < from->first_block ||
-            event->event.block - from->first_block >= from->block_count) continue;
-        SourceLexicalEvent *copy = source_alloc(ctx, 1, sizeof(*copy));
+    SourceNesting *first = NULL, **tail = &first;
+    for (const SourceNesting *nesting = body->nestings; nesting; nesting = nesting->next) {
+        if (nesting->block < from->first_block || nesting->block - from->first_block >= from->block_count) continue;
+        SourceNesting *copy = source_alloc(ctx, 1, sizeof(*copy));
         if (!copy) return false;
-        *copy = *event;
-        copy->next = NULL;
-        copy->event.block = source_cleanup_block(shift, event->event.block);
-        copy->event.value = source_cleanup_value(shift, event->event.value);
-        copy->event.scope = source_cleanup_name(shift, event->event.scope, SOURCE_CLEANUP_SCOPE);
-        copy->event.target = source_cleanup_name(shift, event->event.target, SOURCE_CLEANUP_SCOPE);
-        copy->event.statement = source_cleanup_name(shift, event->event.statement, SOURCE_CLEANUP_STATEMENT);
-        copy->event.parent_statement = source_cleanup_name(shift, event->event.parent_statement, SOURCE_CLEANUP_STATEMENT);
+        SourceCleanupNameKind kind = nesting->kind == SOURCE_NESTING_EXPRESSION ? SOURCE_CLEANUP_STATEMENT : SOURCE_CLEANUP_SCOPE;
+        *copy = (SourceNesting){NULL, source_cleanup_block(shift, nesting->block),
+            nesting->kind == SOURCE_NESTING_BINDING ? source_cleanup_value(shift, nesting->name) :
+                source_cleanup_name(shift, nesting->name, kind),
+            source_cleanup_name(shift, nesting->within, kind), nesting->kind};
         *tail = copy;
         tail = &copy->next;
-        if (event->event.kind != XIR_LEXICAL_BIND) continue;
-        SourceBindingCopy *bindings = source_query_append(ctx, body->binding_copies,
-            &body->binding_copy_count, &body->binding_copy_capacity, sizeof(*bindings));
-        if (!bindings) return false;
-        body->binding_copies = bindings;
-        bindings[body->binding_copy_count - 1] =
-            (SourceBindingCopy){event->event.binding, copy->event.target, copy->event.value};
-        if (body->binding_copy_count >= SOURCE_LEXICAL_COPY)
-            return source_fail(ctx, body->node, XR_XIR_BUDGET, "cleanup copy identity exhausted");
     }
     if (!first) return true;
-    /* A later change of a binding that this code declared changes its copy. */
-    for (SourceLexicalEvent *event = first; event; event = event->next)
-        if (event->event.binding != UINT32_MAX)
-            for (uint32_t b = declared; b < body->binding_copy_count; ++b)
-                if (body->binding_copies[b].original == event->event.binding) {
-                    event->event.binding = SOURCE_LEXICAL_COPY | b;
-                    break;
-                }
-    *tail = body->lexical_events;
-    body->lexical_events = first;
-    body->lexical_spare = 0;
+    *tail = body->nestings;
+    body->nestings = first;
+    body->nesting_spare = 0;
     return true;
 }
 
@@ -409,7 +386,7 @@ static bool source_cleanup_copy_facts(SourceCleanupExpansion *x, const SourceCle
         ++body->throw_count;
     }
     if (!source_handler_recipes_copy(ctx, shift)) return false;
-    return source_lexical_events_copy(ctx, shift);
+    return source_nestings_copy(ctx, shift);
 }
 
 /* Whether a copy of this cleanup is marked on every exit. A cancellation can end
@@ -439,7 +416,6 @@ static bool source_cleanup_place(SourceCleanupExpansion *x, const SourceCleanup 
     recipe.lexical_scope = cleanup->scope;
     recipe.lexical_statement = recipe.lexical_parent_statement = 0;
     recipe.leave = recipe.error = 0;
-    recipe.crosses = op.op == XR_XIR_JUMP;
     return source_recipe_place(x->ctx, recipe);
 }
 
@@ -472,7 +448,6 @@ static bool source_cleanup_copy(SourceCleanupExpansion *x, SourceCleanup *cleanu
             !source_cleanup_place(x, cleanup, enter) ||
             !source_cleanup_place(x, cleanup, (XrXirInstruction){.op = XR_XIR_JUMP, .type = XR_XIR_UNIT,
                 .targets = {body->block_count}})) return false;
-        body->recipes[body->count - 1].crosses = false;
     }
     SourceCleanupShift shift = {cleanup, x->parameters, body->count, body->block_count, NULL};
     const SourceCleanup *registered = body->cleanups;
@@ -493,12 +468,10 @@ static bool source_cleanup_copy(SourceCleanupExpansion *x, SourceCleanup *cleanu
     if (cleanup->exit != UINT32_MAX) {
         uint32_t last = body->count - 1;
         body->recipes[last].instruction.targets[0] = exit.follow;
-        body->recipes[last].crosses = true;
         /* This jump can close a loop. A timed test then stops at it, behind the
          * cleanup, so it has a block of its own there. */
         if (x->timed && !exit.unwinding) {
             body->recipes[last].instruction.targets[0] = body->block_count;
-            body->recipes[last].crosses = false;
             if (!source_cleanup_open(x, cleanup->within, cleanup->parent, false) ||
                 !source_cleanup_place(x, cleanup, (XrXirInstruction){.op = XR_XIR_JUMP, .type = XR_XIR_UNIT,
                     .targets = {exit.follow}})) return false;
@@ -564,8 +537,8 @@ static bool source_cleanup_unwind(SourceCleanupExpansion *x, SourceCleanupCopy *
             XrHirBodyScope parent = {0};
             XrHirBodyOrigin origin;
             uint32_t scope = from->scope;
-            while (scope & SOURCE_LEXICAL_COPY) scope = body->scope_copies[scope & ~SOURCE_LEXICAL_COPY].original;
-            while (xr_hir_body_lexical_scope(ctx->typed_body, scope, &parent, &origin) && parent.owner)
+            while (scope & SOURCE_NAME_COPY) scope = body->scope_copies[scope & ~SOURCE_NAME_COPY].original;
+            while (xr_hir_body_scope_origin(ctx->typed_body, scope, &parent, &origin) && parent.owner)
                 scope = parent.index;
             end->lexical_scope = scope;
             end->debug.environment = 0;
@@ -583,7 +556,6 @@ static bool source_cleanup_unwind(SourceCleanupExpansion *x, SourceCleanupCopy *
         if (!source_cleanup_unwind(x, cleanup->within, cleanup->parent, cleanup, depth + 1, &exit.follow)) return false;
         if (cleanup->unwind_join != UINT32_MAX) {
             body->recipes[cleanup->unwind_jump].instruction.targets[0] = exit.follow;
-            body->recipes[cleanup->unwind_jump].crosses = true;
             cleanup->unwind = cleanup->unwind_join;
         } else if (!source_cleanup_copy(x, cleanup, exit, &cleanup->unwind)) {
             return false;
@@ -629,8 +601,7 @@ static bool source_cleanup_leave_function(SourceCleanupExpansion *x, uint32_t b,
     SourceCleanup *outer = source_cleanup_at(body, body->blocks[b].frontier);
     while (outer && outer->parent) outer = source_cleanup_at(body, outer->parent);
     if (!outer) return source_fail(ctx, body->node, XR_XIR_BAD_STRUCTURE, "cleanup exit order is invalid");
-    bool leaves = recipe.instruction.op == XR_XIR_RETURN;
-    bool unit = leaves && ctx->functions[ctx->function].result == XR_XIR_UNIT;
+    bool unit = recipe.instruction.op == XR_XIR_RETURN && ctx->functions[ctx->function].result == XR_XIR_UNIT;
     bool shared = unit && x->share && outer->unit_return != UINT32_MAX;
     *follow = shared ? outer->unit_return : body->block_count;
     if (!shared) {
@@ -649,22 +620,6 @@ static bool source_cleanup_leave_function(SourceCleanupExpansion *x, uint32_t b,
         }
     /* A throw site and a handler that passes the error on keep naming the
      * instruction in front of the cleanups, where the error was decided. */
-    if (x->facts && leaves) {
-        for (SourceLexicalEvent **at = &body->lexical_events; *at; at = &(*at)->next) {
-            SourceLexicalEvent *event = *at;
-            if (event->event.kind != XIR_LEXICAL_RETURN || event->event.block != b) continue;
-            if (shared) {
-                *at = event->next;
-                body->lexical_spare = 0;
-            } else {
-                event->event.block = *follow;
-                event->event.scope = outer->scope;
-                event->event.statement = event->event.parent_statement = 0;
-                event->offset = 0;
-            }
-            break;
-        }
-    }
     return true;
 }
 
@@ -689,7 +644,6 @@ static bool source_cleanup_exit(SourceCleanupExpansion *x, uint32_t b) {
     SourceInstructionRecipe *exit = &body->recipes[last];
     exit->instruction = (XrXirInstruction){.op = XR_XIR_JUMP, .type = XR_XIR_UNIT, .targets = {left.follow}};
     exit->leave = exit->error = 0;
-    exit->crosses = true;
     return true;
 }
 
@@ -733,9 +687,9 @@ static bool source_cleanup_prune(SourceContext *ctx) {
         *at = (*at)->next;
         --body->route_count;
     }
-    body->lexical_spare = 0;
-    for (SourceLexicalEvent **at = &body->lexical_events; *at;) {
-        if (!source_cleanup_in_template(body, (*at)->event.block)) at = &(*at)->next;
+    body->nesting_spare = 0;
+    for (SourceNesting **at = &body->nestings; *at;) {
+        if (!source_cleanup_in_template(body, (*at)->block)) at = &(*at)->next;
         else *at = (*at)->next;
     }
     if (!body->handler_count) return true;

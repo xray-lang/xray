@@ -192,6 +192,28 @@ XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *m, XrLirType type, XrLir
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)));
 }
 
+/* Copying a plain value needs no count, and nothing has to release it. */
+static bool lir_plain_type(const XrLirModule *m, XrLirType type) {
+    if (type < XR_LIR_TYPE_COUNT) return type == XR_LIR_UNIT || lir_pod_scalar(type) < XR_POD_SCALAR_COUNT;
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
+    return row && (row->plain || lir_fixed_shape(row->shape));
+}
+
+static uint32_t lir_row_fields(const XrLirTypeData *row) {
+    uint32_t count = 0;
+    if (row->shape.kind == XR_LIR_TYPE_RECORD || row->shape.kind == XR_LIR_TYPE_TUPLE) return row->shape.count;
+    for (uint32_t v = 0; row->shape.kind == XR_LIR_TYPE_SUM && v < row->variant_count; ++v) count += row->variants[v].field_count;
+    return count;
+}
+
+static bool lir_plain_shape(const XrLirModule *m, XrLirTypeView shape, const XrLirRecordField *fields, uint32_t count) {
+    if (shape.kind == XR_LIR_TYPE_NULLABLE) return lir_plain_type(m, shape.element);
+    if (shape.kind != XR_LIR_TYPE_RECORD && shape.kind != XR_LIR_TYPE_TUPLE && shape.kind != XR_LIR_TYPE_SUM) return false;
+    for (uint32_t f = 0; f < count; ++f)
+        if (!lir_plain_type(m, fields[f].type)) return false;
+    return true;
+}
+
 static bool lir_tuple_shape(const XrLirModule *m, XrLirTypeView shape, const XrLirRecordField *fields,
     uint32_t ordinal, XrLirTypeLayout *output) {
     if (shape.element || !fields || !shape.count || shape.count > 65535) return false;
@@ -708,7 +730,9 @@ XR_FUNC bool xr_lir_internal_types_valid(const XrLirModule *m) {
             type.local_channel != lir_local_channel_shape(m, type.shape, type.cell_element, type.fields, type.variants) ||
             (type.local_channel && (type.shape.kind == XR_LIR_TYPE_CLASS || type.shape.kind == XR_LIR_TYPE_CELL)) ||
             m->type_index[lir_type_slot(m, type.shape, &type.callable, type.cell_element, type.fields,
-                &type.record, type.variants)] != n + 1) return false;
+                &type.record, type.variants)] != n + 1 ||
+            /* Reads the fields, so it follows the checks that they are there. */
+            lir_plain_shape(m, type.shape, type.fields, lir_row_fields(&type)) != type.plain) return false;
     }
     return lir_record_declarations_valid(m);
 }
@@ -855,7 +879,8 @@ static XrLirStatus lir_intern_type(XrLirModule *m, XrLirTypeView shape,
             xr_free(owned_variants);
             goto nominal_copy_failed;
         }
-        m->types[m->type_count] = (XrLirTypeData){.shape=shape, .layout=layout, .callable=received,
+        bool plain = lir_plain_shape(m, shape, owned_fields, field_count);
+        m->types[m->type_count] = (XrLirTypeData){.shape=shape, .layout=layout, .callable=received, .plain=plain,
             .cell_element=cell_element, .class_parent=class_parent, .fields=owned_fields,
             .variants=owned_variants, .variant_count=shape.kind==XR_LIR_TYPE_SUM ? shape.count : 0,
             .record=owned_record,.callback_arm=callback_arm,
@@ -1259,7 +1284,7 @@ XR_FUNC bool xr_lir_function_owner_type(const XrLirModule *m, XrLirType type) {
 XR_FUNC bool xr_lir_block_owner_type(const XrLirModule *m, XrLirType type) {
     return xr_lir_function_owner_type(m, type) || xr_lir_cell_value_type(m, type, NULL) || xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ||
         xr_lir_iterator_handle(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_value_type(m, type) ||
-        type == XR_LIR_SET_I64 || xr_lir_boxed_type(m, type);
+        type == XR_LIR_SET_I64 || (xr_lir_boxed_type(m, type) && !xr_lir_internal_constructed_data(m, type)->plain);
 }
 
 /* What an environment can keep: a scalar word, one counted reference, a

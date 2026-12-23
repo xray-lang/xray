@@ -10,7 +10,6 @@
  *   Stable use indices survive growth; closing a construction ends pool access.
  */
 #include "xhir_body.h"
-#include "xhir_lexical.h"
 #include "xhir_tuple.h"
 #include "xhir_nominal.h"
 #include "xhir_nominal_source.h"
@@ -58,8 +57,6 @@ typedef struct HirBodyBinding {
     XrHirBindingInput declaration;
     char *name;
     uint32_t location;
-    uint32_t lexical_value;
-    XirLexicalBindingRole lexical_role;
     bool materialized,is_declaration;
     uint32_t declared_function;
     uint32_t next_at_node;
@@ -285,12 +282,6 @@ XR_FUNC XrXirStatus xr_hir_body_emit(XrHirBody *body,XrHirBodyUse handle,XrXirTy
                 !!declaration.mutable!=binding->declaration.rebindable)return XR_XIR_BAD_STRUCTURE;
         } else binding->location=value;
         binding->materialized=true;
-        if (use->binding_kind == XR_HIR_BINDING_CAPTURE)
-            binding->lexical_role = XIR_LEXICAL_CAPTURE;
-        else if (binding->declaration.is_parameter &&
-            !xr_xir_op_makes_cell(use->action.operation))
-            binding->lexical_role = binding->declaration.mode == XR_PARAM_REF ? XIR_LEXICAL_PARAMETER_REF :
-                binding->declaration.mode == XR_PARAM_MOVE ? XIR_LEXICAL_PARAMETER_MOVE : XIR_LEXICAL_PARAMETER_READ;
     }
     if(use->place.owner) {
         if(use->place.owner!=body||use->place.index>=body->places.count)return XR_XIR_BAD_STRUCTURE;
@@ -610,11 +601,6 @@ XR_FUNC XrXirStatus xr_hir_body_project(XrHirBody *body,XrHirBodyUse handle,cons
                 (*body->declarations.identities)[function].capture_count)
             return body_projection_failure(reason,"named function binding lost its actual closure declaration");
     }
-    if (row->binding.owner && row->initializes) {
-        HirBodyBinding *binding = &body->bindings[row->binding.index];
-        binding->lexical_value = projection->has_value ? projection->value :
-            binding->lexical_role!=XIR_LEXICAL_LOCAL ? binding->location : UINT32_MAX;
-    }
     /* The emission coordinates and borrowed operands are consumed above.
      * Finish only needs proof that this distinct use was projected once. */
     row->projected=true;if(reason)*reason=NULL;return XR_XIR_OK;
@@ -626,4 +612,21 @@ XR_FUNC bool xr_hir_body_origin(const XrHirBody *body,uint32_t use,XrHirBodyOrig
     *out = body->uses[use].origin;
     return true;
 }
-#include "xhir_lexical.inc.c"
+XR_FUNC bool xr_hir_body_scope_origin(const XrHirBody *body, uint32_t scope,
+    XrHirBodyScope *parent, XrHirBodyOrigin *origin) {
+    if (!body || scope >= body->scopes.count || !parent || !origin) return false;
+    const HirBodyScope row = ((const HirBodyScope *)body->scopes.items)[scope];
+    *parent = row.parent;
+    *origin = row.origin;
+    return true;
+}
+XR_FUNC bool xr_hir_body_declared_scope(const XrHirBody *body, XrHirBodyUse use, XrHirBodyScope *scope) {
+    if (!body || use.owner != body || use.index >= body->count || !scope) return false;
+    const HirBodyUse *row = &body->uses[use.index];
+    *scope = (XrHirBodyScope){0};
+    if (!row->binding.owner || !row->initializes) return true;
+    if (row->binding.owner != body || row->binding.index >= body->binding_count) return false;
+    const XrHirBindingInput *declaration = &body->bindings[row->binding.index].declaration;
+    if (declaration->origin.function != UINT32_MAX) *scope = declaration->scope;
+    return true;
+}

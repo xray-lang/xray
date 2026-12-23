@@ -35,10 +35,17 @@ typedef struct SourceOwner {
     SourceExtent extent;
     bool named;         /* A binding of the program. */
     bool cell;          /* A Cell, which a whole write fills again. */
+    bool empty;         /* A field of an object under construction, which its first write fills. */
     bool taken;         /* The last use takes it over. */
     bool shared;        /* A place owned the same object when this one was read. */
-    bool untracked;     /* Something this pass does not follow borrows from it. */
+    bool untracked;     /* The program keeps it. */
+    bool reader;        /* It keeps storage that another value owns, and lends nothing. */
 } SourceOwner;
+
+/* A view reads what another value owns, so each use of the view uses the owner. */
+typedef struct SourceLoan {
+    uint32_t next, owner; /* One plus the row of each, or none. */
+} SourceLoan;
 
 typedef struct SourceReleaseRow {
     uint32_t next, value;
@@ -73,6 +80,10 @@ typedef struct SourceReleases {
     uint32_t *leave; /* The first later recipe outside of the scope, or the end of the block. */
     uint32_t *wait;  /* The first recipe from here on that a cancellation can end, or the end of the block. */
     uint32_t *captured; /* By value: whether a closure captures it. */
+    uint32_t *lent;  /* By value: one plus its first loan, or none. */
+    SourceLoan *loans;
+    uint32_t loan_count, loan_capacity;
+    bool lends;      /* A pass over the function added a loan. */
     SourceReleaseTree statements;
     uint32_t entry;  /* The block that the function starts with. */
     uint32_t *rows_at; /* The first row to release in front of a recipe. */
@@ -83,6 +94,7 @@ typedef struct SourceReleases {
     uint64_t *some;  /* What some way into each block still holds. */
     uint64_t *fills; /* The Cells that each block writes as a whole. */
     uint64_t *fresh; /* Those whose old content it never uses. */
+    uint64_t *early; /* Those of them that it writes behind a wait. */
     uint64_t *need, *joined, *out; /* Behind the block under work: used, merged into a PHI, held. */
     uint64_t *left; /* Perhaps held at its end. */
     uint64_t *stay; /* Held at one of its waits. */
@@ -164,8 +176,6 @@ static bool source_release_takes(const SourceReleases *r, const XrXirInstruction
     case XR_XIR_RETURN: case XR_XIR_THROW: case XR_XIR_GENERATOR_YIELD: case XR_XIR_VALUE_TAKE: case XR_XIR_CELL_NEW_TAKE:
     case XR_XIR_CELL_TAKE:
         return !argument;
-    /* The error keeps its owner when only its static type changes. */
-    case XR_XIR_ERROR_ERASE: case XR_XIR_ERROR_NARROW: return true;
     case XR_XIR_CELL_WRITE_TAKE: return argument == 1;
     default: break;
     }
@@ -189,9 +199,10 @@ static bool source_release_takes(const SourceReleases *r, const XrXirInstruction
             callee->consume_parameter_count, argument - prefix) == XR_PARAM_MOVE;
 }
 
-/* The operands of one operation. A PHI reads its operands on the edges. */
+/* The operands of one operation. A PHI reads its operands on the edges, and a
+ * cleanup retires views without reading them. */
 static uint32_t source_release_operands(const SourceReleases *r, const XrXirInstruction *op, const uint32_t **ids) {
-    if (op->op == XR_XIR_PHI) return 0;
+    if (op->op == XR_XIR_PHI || op->op == XR_XIR_VIEW_CLEANUP) return 0;
     if (!xr_xir_op_uses_operand_table(op->op)) {
         *ids = op->args;
         return source_recipe_value_count(r->ctx, op, r->result);
@@ -210,8 +221,8 @@ static bool source_release_live_block(const SourceReleases *r, uint32_t block) {
 }
 
 static uint32_t *source_release_parent(const SourceReleaseTree *tree, uint32_t name) {
-    uint32_t copy = name & ~SOURCE_LEXICAL_COPY;
-    if (name & SOURCE_LEXICAL_COPY) return copy < tree->total - tree->count ? &tree->parents[tree->count + copy] : NULL;
+    uint32_t copy = name & ~SOURCE_NAME_COPY;
+    if (name & SOURCE_NAME_COPY) return copy < tree->total - tree->count ? &tree->parents[tree->count + copy] : NULL;
     return name - tree->base < tree->count ? &tree->parents[name - tree->base] : NULL;
 }
 
@@ -219,9 +230,9 @@ static uint32_t *source_release_parent(const SourceReleaseTree *tree, uint32_t n
 static bool source_release_tree(SourceReleases *r) {
     SourceReleaseTree *tree = &r->statements;
     uint32_t first = UINT32_MAX, last = 0;
-    for (const SourceLexicalEvent *event = r->body->lexical_events; event; event = event->next) {
-        uint32_t name = event->event.statement;
-        if (event->event.kind != XIR_LEXICAL_TEMP_BEGIN || name & SOURCE_LEXICAL_COPY) continue;
+    for (const SourceNesting *nesting = r->body->nestings; nesting; nesting = nesting->next) {
+        uint32_t name = nesting->name;
+        if (nesting->kind != SOURCE_NESTING_EXPRESSION || name & SOURCE_NAME_COPY) continue;
         if (name < first) first = name;
         if (name > last) last = name;
     }
@@ -230,10 +241,9 @@ static bool source_release_tree(SourceReleases *r) {
     if (!tree->total) return true;
     tree->parents = source_scratch(r->ctx, tree->total, sizeof(*tree->parents), true);
     if (!tree->parents) return false;
-    for (const SourceLexicalEvent *event = r->body->lexical_events; event; event = event->next) {
-        uint32_t *parent = event->event.kind == XIR_LEXICAL_TEMP_BEGIN ?
-            source_release_parent(tree, event->event.statement) : NULL;
-        if (parent) *parent = event->event.parent_statement;
+    for (const SourceNesting *nesting = r->body->nestings; nesting; nesting = nesting->next) {
+        uint32_t *parent = nesting->kind == SOURCE_NESTING_EXPRESSION ? source_release_parent(tree, nesting->name) : NULL;
+        if (parent) *parent = nesting->within;
     }
     return true;
 }
@@ -251,10 +261,10 @@ static bool source_release_in_scope(const SourceReleases *r, uint32_t name, uint
     while (name != UINT32_MAX && name != in) {
         XrHirBodyScope parent = {0};
         XrHirBodyOrigin origin;
-        if (name & SOURCE_LEXICAL_COPY) {
-            name = r->body->scope_copies[name & ~SOURCE_LEXICAL_COPY].parent;
+        if (name & SOURCE_NAME_COPY) {
+            name = r->body->scope_copies[name & ~SOURCE_NAME_COPY].parent;
         } else {
-            name = xr_hir_body_lexical_scope(r->ctx->typed_body, name, &parent, &origin) && parent.owner ?
+            name = xr_hir_body_scope_origin(r->ctx->typed_body, name, &parent, &origin) && parent.owner ?
                 parent.index : UINT32_MAX;
         }
     }
@@ -270,13 +280,11 @@ static bool source_release_within(const SourceReleases *r, uint32_t recipe, cons
         source_release_in_statement(r, here->lexical_parent_statement, value->end);
 }
 
-/* The type of what one owner ends. Iterators follow scopes of their own, and
- * an error follows its handler. */
 static XrXirOwnerKind source_release_kind(const SourceReleases *r, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(&r->ctx->types, type);
-    if (type == XR_XIR_UNIT || type == XR_XIR_BUFFER_STORAGE || type == XR_XIR_ERROR ||
-        (node && (node->kind == XR_XIR_TYPE_CELL || node->kind == XR_XIR_TYPE_ITERATOR ||
-            node->kind == XR_XIR_TYPE_UNION))) return XR_XIR_OWNER_NONE;
+    if (type == XR_XIR_UNIT || (node && node->kind == XR_XIR_TYPE_CELL)) return XR_XIR_OWNER_NONE;
+    /* A pointer reads a buffer and keeps the storage that it points into. */
+    if (node && (node->kind == XR_XIR_TYPE_PTR || node->kind == XR_XIR_TYPE_MUT_PTR)) return XR_XIR_OWNER_STORAGE;
     XrXirOwnerKind kind = source_owner_kind(r->ctx, type);
     return kind == XR_XIR_OWNER_STORAGE || kind == XR_XIR_OWNER_IDENTITY ? kind : XR_XIR_OWNER_NONE;
 }
@@ -285,9 +293,14 @@ static XrXirOwnerKind source_release_kind(const SourceReleases *r, XrXirType typ
 static bool source_release_defines(const SourceReleases *r, uint32_t recipe) {
     XrXirOp op = r->body->recipes[recipe].instruction.op;
     /* The value of a checked call arrives with the marker of its normal edge. */
-    return !source_recipe_roles[op].edges && xr_xir_place_op_kind(op) == XR_XIR_PLACE_NONE &&
-        op != XR_XIR_CONST_STRING && op != XR_XIR_INVOKE_ERROR && op != XR_XIR_ERROR_NARROW && op != XR_XIR_ERROR_ERASE &&
-        op != XR_XIR_LOCAL_UNINIT && op != XR_XIR_SCOPE_BEGIN;
+    return !source_recipe_roles[op].edges && (xr_xir_place_op_kind(op) == XR_XIR_PLACE_NONE || op == XR_XIR_LOCAL_UNINIT) &&
+        op != XR_XIR_CONST_STRING && op != XR_XIR_SCOPE_BEGIN;
+}
+
+/* A view can stay in a binding, and a closure can capture it. */
+static bool source_release_views(const SourceReleases *r, XrXirType type) {
+    XrXirType held = xr_xir_type_is_cell(&r->ctx->types, type) ? xr_xir_cell_element(&r->ctx->types, type) : type;
+    return held != XR_XIR_UNIT && source_owner_kind(r->ctx, held) == XR_XIR_OWNER_BORROWED;
 }
 
 static void source_release_add(SourceReleases *r, SourceOwner value, XrXirOwnerKind kind) {
@@ -303,12 +316,19 @@ static void source_release_add(SourceReleases *r, SourceOwner value, XrXirOwnerK
 }
 
 /* Two names of one value keep it until the outer one ends. */
+static void source_release_name(SourceReleases *r, uint32_t value, uint32_t within) {
+    uint32_t *scope = &r->scope[value];
+    if (*scope == SOURCE_RELEASE_NONE || source_release_in_scope(r, *scope, within)) *scope = within;
+}
+
 static void source_release_bindings(SourceReleases *r) {
-    for (const SourceLexicalEvent *event = r->body->lexical_events; event; event = event->next) {
-        if (event->event.kind != XIR_LEXICAL_BIND || event->event.value == UINT32_MAX) continue;
-        uint32_t *scope = &r->scope[event->event.value];
-        if (*scope == SOURCE_RELEASE_NONE || source_release_in_scope(r, *scope, event->event.target))
-            *scope = event->event.target;
+    for (const SourceNesting *nesting = r->body->nestings; nesting; nesting = nesting->next)
+        if (nesting->kind == SOURCE_NESTING_BINDING) source_release_name(r, nesting->name, nesting->within);
+    /* A method that has a name keeps the receiver it was taken from. */
+    for (uint32_t i = 0; i < r->body->count; ++i) {
+        const XrXirInstruction *op = &r->body->recipes[i].instruction;
+        uint32_t scope = r->scope[r->parameters + i];
+        if (op->op == XR_XIR_CLASS_METHOD_REF && scope != SOURCE_RELEASE_NONE) source_release_name(r, op->args[0], scope);
     }
 }
 
@@ -339,22 +359,82 @@ static bool source_release_inventory(SourceReleases *r) {
         const XrXirBlock *block = &body->blocks[b].block;
         for (uint32_t i = block->first; i < block->first + block->count; ++i) {
             const XrXirInstruction *op = &body->recipes[i].instruction;
-            bool cell = xr_xir_op_makes_cell(op->op);
+            bool cell = xr_xir_op_makes_cell(op->op), empty = op->op == XR_XIR_LOCAL_UNINIT;
             uint32_t id = r->parameters + i;
-            if (!source_release_defines(r, i) || (cell && r->scope[id] == SOURCE_RELEASE_NONE)) continue;
+            if (!source_release_defines(r, i)) continue;
             XrXirOwnerKind kind = cell && r->captured[id] ? XR_XIR_OWNER_IDENTITY :
                 source_release_kind(r, cell ? xr_xir_cell_element(&r->ctx->types, op->type) : op->type);
             if (kind == XR_XIR_OWNER_NONE) continue;
-            source_release_add(r, (SourceOwner) {.id = id, .block = b, .since = i, .cell = cell,
-                .end = body->recipes[i].lexical_statement, .shared = source_release_reads_place(op->op)}, kind);
+            /* A handler gives the error up as soon as it is done with it. */
+            bool caught = op->type == XR_XIR_ERROR || op->op == XR_XIR_ERROR_NARROW;
+            source_release_add(r, (SourceOwner) {.id = id, .block = b, .since = i, .cell = cell || empty, .empty = empty,
+                .end = empty || caught ? 0 : body->recipes[i].lexical_statement, .shared = source_release_reads_place(op->op),
+                .reader = source_release_views(r, op->type)}, kind);
         }
     }
     return r->ctx->diagnostic.status == XR_XIR_OK;
 }
 
-/* A place and a method of a receiver keep the owner they name. Whatever else
- * borrows, or stores a borrow, takes its owner out of this pass. */
-static void source_release_borrows(SourceReleases *r, uint32_t recipe) {
+static bool source_release_loan(SourceReleases *r, uint32_t value, uint32_t owner) {
+    for (uint32_t n = r->lent[value]; n; n = r->loans[n - 1].next) if (r->loans[n - 1].owner == owner) return true;
+    if (r->loan_count == r->loan_capacity) {
+        uint32_t capacity = r->loan_capacity ? r->loan_capacity * 2 : 16;
+        SourceLoan *loans = source_scratch(r->ctx, capacity, sizeof(*loans), false);
+        if (!loans) return false;
+        if (r->loan_count) memcpy(loans, r->loans, r->loan_count * sizeof(*loans));
+        xr_compile_resources_free(r->loans);
+        r->loans = loans;
+        r->loan_capacity = capacity;
+    }
+    r->loans[r->loan_count++] = (SourceLoan) {r->lent[value], owner};
+    r->lent[value] = r->loan_count;
+    return r->lends = true;
+}
+
+/* TO reads what FROM owns or reads itself. */
+static bool source_release_lend(SourceReleases *r, uint32_t from, uint32_t to) {
+    const SourceOwner *owner = source_release_owner(r, from);
+    if (owner && !owner->reader && r->owner[from] != r->owner[to] && !source_release_loan(r, to, r->owner[from])) return false;
+    for (uint32_t n = r->lent[from]; n; n = r->loans[n - 1].next)
+        if (!source_release_loan(r, to, r->loans[n - 1].owner)) return false;
+    return true;
+}
+
+/* Note what one recipe borrows, or stores of a borrow. */
+static bool source_release_lends(SourceReleases *r, uint32_t recipe) {
+    const XrXirInstruction *op = &r->body->recipes[recipe].instruction;
+    const uint32_t *ids = NULL;
+    uint32_t count = source_release_operands(r, op, &ids), result = r->parameters + recipe;
+    if (op->op == XR_XIR_PHI) {
+        for (uint32_t a = 1; source_release_views(r, op->type) && a < op->args[1]; a += 2)
+            if (!source_release_lend(r, r->body->operands[op->args[0] + a], result)) return false;
+        return true;
+    }
+    if (count == 2 && (op->op == XR_XIR_CELL_WRITE || op->op == XR_XIR_LOCAL_WRITE || op->op == XR_XIR_CELL_LOCAL_WRITE))
+        return !r->lent[ids[1]] || source_release_lend(r, ids[1], ids[0]);
+    bool views = source_release_views(r, op->type);
+    for (uint32_t a = 0; a < count; ++a)
+        if ((views || (op->op == XR_XIR_FUNCTION_REF && r->lent[ids[a]])) && !source_release_lend(r, ids[a], result)) return false;
+    return true;
+}
+
+/* A binding of a loop can keep a view that a later recipe makes. */
+static bool source_release_loans(SourceReleases *r) {
+    do {
+        r->lends = false;
+        for (uint32_t b = 0; b < r->body->block_count; ++b) {
+            const XrXirBlock *block = &r->body->blocks[b].block;
+            if (!source_release_live_block(r, b)) continue;
+            for (uint32_t i = block->first; i < block->first + block->count; ++i)
+                if (!source_release_lends(r, i)) return false;
+        }
+    } while (r->lends);
+    return true;
+}
+
+/* A place and a method of a receiver keep the owner they name. A module variable
+ * is the Cell that starts it. */
+static void source_release_names(SourceReleases *r, uint32_t recipe) {
     const XrXirInstruction *op = &r->body->recipes[recipe].instruction;
     const uint32_t *ids = NULL;
     uint32_t count = source_release_operands(r, op, &ids);
@@ -364,15 +444,13 @@ static void source_release_borrows(SourceReleases *r, uint32_t recipe) {
         if (source) r->owner[r->parameters + recipe] = r->owner[ids[0]];
         return;
     }
+    if (op->op == XR_XIR_SLOT_INIT && source && source->cell) source->untracked = true;
     SourceOwner *value = source_release_owner(r, r->parameters + recipe);
     if (value && value->shared && source && !source->named) {
         value->since = source->shared ? source->since : value->since;
         /* A copy can be all that is left of what it copies. */
         value->shared = source->shared || (op->op != XR_XIR_COPY && source->end == value->end);
     }
-    if (op->type == XR_XIR_UNIT || source_owner_kind(r->ctx, op->type) != XR_XIR_OWNER_BORROWED) return;
-    for (uint32_t a = 0; a < count; ++a)
-        if ((source = source_release_owner(r, ids[a]))) source->untracked = true;
 }
 
 static bool source_release_has(const uint64_t *set, uint32_t bit) { return set[bit / 64] >> (bit % 64) & 1; }
@@ -385,22 +463,42 @@ static uint32_t source_release_bit(const SourceReleases *r, const SourceOwner *v
 
 static bool source_release_fills(const SourceOwner *value, const XrXirInstruction *op) {
     return value && value->cell && (op->op == XR_XIR_CELL_WRITE || op->op == XR_XIR_CELL_WRITE_TAKE ||
-        op->op == XR_XIR_CELL_LOCAL_WRITE) && op->args[0] == value->id;
+        op->op == XR_XIR_CELL_LOCAL_WRITE || op->op == XR_XIR_LOCAL_WRITE) && op->args[0] == value->id;
 }
 
-static void source_release_use(const SourceReleases *r, uint32_t b, uint32_t value, uint32_t recipe, bool taken) {
-    SourceOwner *owner = source_release_owner(r, value);
-    if (!owner) return;
+/* Whether block B can stop at a wait while it holds VALUE from recipe FROM on
+ * and up to recipe TO. */
+static bool source_release_waits(const SourceReleases *r, uint32_t b, uint32_t from, uint32_t to) {
+    const XrXirBlock *block = &r->body->blocks[b].block;
+    uint32_t end = block->first + block->count;
+    return block->unwind && from < end && r->wait[from] < (to < end ? to : end);
+}
+
+static void source_release_touch(const SourceReleases *r, uint32_t b, SourceOwner *owner, uint32_t recipe, bool taken) {
     uint32_t bit = source_release_bit(r, owner);
     size_t row = (size_t) b * r->words;
     bool first = owner->last <= r->body->blocks[b].block.first || owner->last > recipe + 1;
     bool fills = source_release_fills(owner, &r->body->recipes[recipe].instruction);
     owner->taken = taken || (owner->taken && owner->last == recipe + 1);
     owner->last = recipe + 1;
-    if (bit == SOURCE_RELEASE_NONE || owner->block == b) return;
+    if (bit == SOURCE_RELEASE_NONE || (owner->block == b && !owner->empty)) return;
     if (fills) source_release_put(&r->fills[row], bit);
-    if (fills && first) source_release_put(&r->fresh[row], bit);
-    else if (!source_release_has(&r->fresh[row], bit)) source_release_put(&r->live[row], bit);
+    if (fills && first) {
+        source_release_put(&r->fresh[row], bit);
+        if (source_release_waits(r, b, r->body->blocks[b].block.first, recipe)) source_release_put(&r->early[row], bit);
+    } else if (!source_release_has(&r->fresh[row], bit)) source_release_put(&r->live[row], bit);
+}
+
+static void source_release_use(const SourceReleases *r, uint32_t b, uint32_t value, uint32_t recipe, bool taken) {
+    SourceOwner *owner = source_release_owner(r, value);
+    if (owner) source_release_touch(r, b, owner, recipe, taken);
+    for (uint32_t n = r->lent[value]; n; n = r->loans[n - 1].next) {
+        SourceOwner *lender = &r->values[r->loans[n - 1].owner - 1];
+        /* The check of the view refuses a use behind the move of its owner,
+         * so nothing is left here to release. */
+        bool moved = lender->taken && lender->last > r->body->blocks[b].block.first && lender->last <= recipe;
+        if (!moved) source_release_touch(r, b, lender, recipe, false);
+    }
 }
 
 /* Note every use in one block, in order. */
@@ -418,11 +516,9 @@ static void source_release_scan(const SourceReleases *r, uint32_t b) {
 
 static void source_release_spread(SourceReleases *r, uint32_t value, uint32_t block) {
     SourceOwner *owner = source_release_owner(r, value);
-    if (!owner || owner->block == block) return;
-    owner->bit = 0;
-    /* A cleanup that names a temporary of the code around it runs on exits
-     * that this value never reached. */
-    owner->untracked |= !owner->named && r->body->blocks[owner->block].copy != r->body->blocks[block].copy;
+    if (owner && owner->block != block) owner->bit = 0;
+    for (uint32_t n = r->lent[value]; n; n = r->loans[n - 1].next)
+        if ((owner = &r->values[r->loans[n - 1].owner - 1])->block != block) owner->bit = 0;
 }
 
 /* A value that another block uses, or that leaves on an edge, needs the flow. */
@@ -431,7 +527,6 @@ static void source_release_locality(SourceReleases *r, uint32_t b) {
     for (uint32_t i = block->first; i < block->first + block->count; ++i) {
         const XrXirInstruction *op = &r->body->recipes[i].instruction;
         const uint32_t *ids = NULL;
-        source_release_borrows(r, i);
         for (uint32_t a = 0, count = source_release_operands(r, op, &ids); a < count; ++a)
             source_release_spread(r, ids[a], b);
         if (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT)
@@ -447,14 +542,6 @@ static void source_release_locality(SourceReleases *r, uint32_t b) {
 
 /* The scope of the binding goes on in the block TARGET. */
 static bool source_release_kept(const SourceReleases *, uint32_t, const SourceOwner *);
-
-/* Whether block B can stop at a wait while it holds VALUE from recipe FROM on
- * and up to recipe TO. */
-static bool source_release_waits(const SourceReleases *r, uint32_t b, uint32_t from, uint32_t to) {
-    const XrXirBlock *block = &r->body->blocks[b].block;
-    uint32_t end = block->first + block->count;
-    return block->unwind && from < end && r->wait[from] < (to < end ? to : end);
-}
 
 static uint32_t source_release_entry(const SourceReleases *r, uint32_t b) {
     const XrXirBlock *block = &r->body->blocks[b].block;
@@ -535,6 +622,7 @@ static bool source_release_own(SourceReleases *r, uint32_t b, SourceOwner *value
     uint32_t from = value->id < r->parameters ? block->first : value->id - r->parameters + 1;
     if (value->untracked || value->bit != SOURCE_RELEASE_NONE) return true;
     bool used = value->last > from;
+    if (value->empty && !used) return true;
     if (used && value->taken) {
         /* The unwind tree of a wait in front of that use needs it too. */
         if (source_release_waits(r, b, from, value->last - 1) &&
@@ -587,6 +675,14 @@ static void source_release_behind(const SourceReleases *r, uint32_t b) {
     }
 }
 
+/* Whether the cleanups of a cancelled wait of block B read what the Cell held
+ * in front of its first write there. */
+static bool source_release_unwinds(const SourceReleases *r, uint32_t b, uint32_t bit) {
+    uint32_t unwind = r->body->blocks[b].block.unwind;
+    return unwind && source_release_has(&r->early[(size_t) b * r->words], bit) &&
+        source_release_has(&r->live[(size_t) (unwind - 1) * r->words], bit);
+}
+
 static void source_release_liveness(SourceReleases *r) {
     for (uint32_t v = 0; v < r->value_count; ++v) r->values[v].last = 0;
     for (uint32_t b = 0; b < r->body->block_count; ++b)
@@ -600,8 +696,8 @@ static void source_release_liveness(SourceReleases *r) {
             for (uint32_t w = 0; w < r->words; ++w)
                 for (uint64_t more = (r->need[w] | r->joined[w]) & ~live[w]; more; more &= more - 1) {
                     uint32_t bit = w * 64 + (uint32_t) __builtin_ctzll(more);
-                    if (r->values[r->bits[bit]].block == b ||
-                        source_release_has(&r->fresh[(size_t) b * r->words], bit)) continue;
+                    if (r->values[r->bits[bit]].block == b || (!source_release_unwinds(r, b, bit) &&
+                        source_release_has(&r->fresh[(size_t) b * r->words], bit))) continue;
                     source_release_put(live, bit);
                     changed = true;
                 }
@@ -657,6 +753,7 @@ static bool source_release_block(SourceReleases *r, uint32_t b, bool record) {
     const XrXirBlock *block = &r->body->blocks[b].block;
     size_t row = (size_t) b * r->words;
     const uint64_t *held = &r->held[row], *some = &r->some[row], *fills = &r->fills[row];
+    const uint64_t *live = &r->live[row], *fresh = &r->fresh[row];
     uint32_t entry = source_release_entry(r, b);
     source_release_scan(r, b);
     source_release_behind(r, b);
@@ -666,12 +763,16 @@ static bool source_release_block(SourceReleases *r, uint32_t b, bool record) {
     for (uint32_t w = 0; w < r->words; ++w)
         for (uint64_t sure = held[w] | fills[w], rest = sure | some[w]; rest; rest &= rest - 1) {
             uint32_t bit = (uint32_t) __builtin_ctzll(rest);
+            const SourceOwner *value = &r->values[r->bits[w * 64 + bit]];
+            /* Nothing reads the old content on this way to the write. */
+            if (record && value->extent == SOURCE_EXTENT_USE && ((held[w] | some[w]) & fresh[w] & ~live[w]) >> bit & 1 &&
+                !source_release_row(r, entry, value, !(held[w] >> bit & 1))) return false;
             if (!source_release_through(r, b, w * 64 + bit, entry, !(sure >> bit & 1), record)) return false;
         }
     for (uint32_t i = block->first; i < block->first + block->count; ++i) {
         const SourceOwner *value = source_release_owner(r, r->parameters + i);
         uint32_t bit = source_release_bit(r, value);
-        if (bit == SOURCE_RELEASE_NONE || value->id != r->parameters + i) continue;
+        if (bit == SOURCE_RELEASE_NONE || value->id != r->parameters + i || value->empty) continue;
         if (!source_release_through(r, b, bit, i < entry ? entry : i + 1, false, record)) return false;
     }
     return !record || source_release_leave(r, b);
@@ -705,7 +806,7 @@ static bool source_release_meet(SourceReleases *r, uint32_t b) {
             uint64_t rest = (e < edges ? arrives | r->left[w] : r->stay[w]) & ~(held[w] | some[w]);
             for (; rest; rest &= rest - 1) {
                 uint32_t bit = w * 64 + (uint32_t) __builtin_ctzll(rest);
-                if ((e == edges ? !(live[w] >> (bit % 64) & 1) : last->op == XR_XIR_JUMP) &&
+                if ((e == edges || last->op == XR_XIR_JUMP) && !(live[w] >> (bit % 64) & 1) &&
                     !source_release_kept(r, target, &r->values[r->bits[bit]])) continue;
                 source_release_put(some, bit);
                 changed = true;
@@ -726,9 +827,9 @@ static bool source_release_flow(SourceReleases *r) {
     if (!r->bit_count) return true;
     r->words = (r->bit_count + 63) / 64;
     size_t cells = (size_t) blocks * r->words;
-    if (cells > SIZE_MAX / 5 - 5 * (size_t) r->words)
+    if (cells > SIZE_MAX / 6 - 5 * (size_t) r->words)
         return source_fail(ctx, NULL, XR_XIR_BUDGET, "owner release flow exhausted");
-    uint64_t *sets = source_scratch(ctx, 5 * cells + 5 * (size_t) r->words, sizeof(*sets), true);
+    uint64_t *sets = source_scratch(ctx, 6 * cells + 5 * (size_t) r->words, sizeof(*sets), true);
     r->reached = source_scratch(ctx, blocks, sizeof(*r->reached), true);
     bool ok = sets && r->reached;
     if (ok) {
@@ -736,7 +837,8 @@ static bool source_release_flow(SourceReleases *r) {
         r->held = sets + cells;
         r->fills = r->held + cells;
         r->fresh = r->fills + cells;
-        r->some = r->fresh + cells;
+        r->early = r->fresh + cells;
+        r->some = r->early + cells;
         r->need = r->some + cells;
         r->joined = r->need + r->words;
         r->out = r->joined + r->words;
@@ -789,7 +891,7 @@ static bool source_release_plan(SourceContext *ctx, SourceReleasePlan *plan) {
         .result = ctx->functions[ctx->function].result,
         .timed = ctx->identities[ctx->function].test_timeout_milliseconds != 0};
     size_t values = (size_t) r.parameters + body->count;
-    uint32_t *rows = source_scratch(ctx, values * 9, sizeof(*rows), true);
+    uint32_t *rows = source_scratch(ctx, values * 10, sizeof(*rows), true);
     r.values = source_scratch(ctx, values, sizeof(*r.values), false);
     bool ok = rows && r.values;
     if (ok) {
@@ -802,11 +904,16 @@ static bool source_release_plan(SourceContext *ctx, SourceReleasePlan *plan) {
         r.leave = r.run + values;
         r.wait = r.leave + values;
         r.captured = r.wait + values;
+        r.lent = r.captured + values;
         memset(r.rows_at, 0xff, body->count * sizeof(*r.rows_at));
         memset(r.scope, 0xff, values * sizeof(*r.scope));
         while (!source_release_live_block(&r, r.entry) || body->blocks[r.entry].runtime) ++r.entry;
         ok = source_release_tree(&r) && source_release_inventory(&r);
     }
+    for (uint32_t b = 0; ok && r.value_count && b < body->block_count; ++b)
+        for (uint32_t i = 0; source_release_live_block(&r, b) && i < body->blocks[b].block.count; ++i)
+            source_release_names(&r, body->blocks[b].block.first + i);
+    ok = ok && (!r.value_count || source_release_loans(&r));
     for (uint32_t b = 0; ok && r.value_count && b < body->block_count; ++b)
         if (source_release_live_block(&r, b)) source_release_locality(&r, b);
     for (uint32_t b = 0; ok && r.value_count && b < body->block_count; ++b)
@@ -817,6 +924,7 @@ static bool source_release_plan(SourceContext *ctx, SourceReleasePlan *plan) {
     if (ok && r.row_count > ctx->remaining_instructions)
         ok = source_fail(ctx, body->node, XR_XIR_BUDGET, "instruction budget exhausted");
     xr_compile_resources_free(r.values);
+    xr_compile_resources_free(r.loans);
     xr_compile_resources_free(r.statements.parents);
     *plan = (SourceReleasePlan) {rows, r.rows, r.row_count};
     if (ok) ctx->remaining_instructions -= r.row_count;

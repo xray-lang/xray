@@ -72,7 +72,6 @@ static bool source_catch_pattern(SourceContext *ctx, AstNode *root, XrXirType *t
         }
     }
     ctx->bodies[ctx->function].typed_scope = previous;
-    if (!source_pattern_flat_variant(arm)) ctx->bodies[ctx->function].lexical_unresolved = true;
     return true;
 }
 /* A handler without an error predecessor is checked but never executed: its
@@ -151,7 +150,6 @@ static bool source_dead_catch(SourceContext *ctx, XrCatchClause *clause, SourceM
     if (ok && region) ok=source_catch_snapshot(ctx,region);
     i = 0;
     for (SourceLoop *loop = ctx->loop; loop; loop = loop->parent) *loop = loops[i++];
-    if (clause->pattern) saved.lexical_unresolved = true;
     saved.saw_return = body->saw_return;
     saved.initialization_regions=body->initialization_regions;
     if (ok) ok=source_plan_discard(ctx,saved.expression_count);

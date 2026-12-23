@@ -183,7 +183,12 @@ static void hold_round_trip(Hold *c, uint32_t block, uint32_t count, uint32_t at
             ++mutations;
             continue;
         }
-        if (!read && mutations && v.op == XR_LIR_CELL_READ && v.type == XR_LIR_ARRAY) { read = n + 1; continue; }
+        if (!read && mutations && xr_lir_cell_load(v.op) && v.type == XR_LIR_ARRAY) {
+            read = n + 1;
+            /* A take ends the binding with the read. */
+            if (v.op == XR_LIR_CELL_TAKE) retire = read;
+            continue;
+        }
         if (read && v.op == XR_LIR_ARRAY_CELL_DROP) { retire = n + 1; continue; }
         return;
     }
@@ -193,8 +198,8 @@ static void hold_round_trip(Hold *c, uint32_t block, uint32_t count, uint32_t at
     size_t base = c->first[block];
     c->role[base + at] = HOLD_ROLE_COPY;
     c->role[base + release - 1] = HOLD_ROLE_RELEASE;
-    c->role[base + read - 1] = HOLD_ROLE_READ;
     c->role[base + retire - 1] = HOLD_ROLE_RETIRE;
+    c->role[base + read - 1] = HOLD_ROLE_READ;
     c->source[base + at] = c->source[base + release - 1] = c->source[base + read - 1] =
         c->source[base + retire - 1] = owner;
     for (uint32_t n = at + 1; n < read - 1; ++n) {

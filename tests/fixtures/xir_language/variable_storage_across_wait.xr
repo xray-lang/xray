@@ -1,0 +1,55 @@
+import time
+
+// What a variable holds outlives the code that a `defer` of its scope runs,
+// also where some ways out of the scope never made the variable.
+class Holder {
+    tx: Sender<i64>
+    init(tx: move Sender<i64>) { this.tx = tx }
+}
+
+fn keep(list: ref Array<Holder>, held: Holder) { list.push(held) }
+
+fn state(rx: Receiver<i64>) -> string {
+    match (rx.tryRecv()) {
+        Recv.Empty => { return "open" },
+        Recv.Closed => { return "closed" },
+        _ => { return "value" },
+    }
+}
+
+fn worker(rx: Receiver<i64>, tx: move Sender<i64>, wait: i64) {
+    defer { print("defer sees", state(rx)) }
+    time.sleep(wait)
+    var list: Array<Holder> = []
+    keep(ref list, Holder(move tx))
+    time.sleep(100000)
+    print("not reached", len(list))
+}
+
+fn run(wait: i64) {
+    const (tx, rx) = Channel<i64>(1)
+    var task = go worker(rx, move tx, wait)
+    time.sleep(30)
+    task.cancel()
+    print(task.awaitResult().ordinal, state(rx))
+}
+
+fn early(rx: Receiver<i64>, tx: move Sender<i64>, stop: bool) -> i64 {
+    defer { print("exit sees", state(rx)) }
+    if (stop) { return 0 }
+    var list: Array<Holder> = []
+    keep(ref list, Holder(move tx))
+    if (len(list) == 1) { return 1 }
+    return 2
+}
+
+run(1)
+run(100000)
+{
+    const (tx, rx) = Channel<i64>(1)
+    print(early(rx, move tx, false), state(rx))
+}
+{
+    const (tx, rx) = Channel<i64>(1)
+    print(early(rx, move tx, true), state(rx))
+}

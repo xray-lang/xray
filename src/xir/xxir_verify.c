@@ -950,6 +950,7 @@ static XrXirStatus local_operand(const XrXirTypes *types, const XrXirFunction *f
                                   uint32_t id, uint32_t operand) {
     XrXirPlaceKind place = xr_xir_place_kind(function, id);
     bool local = operand == 0 && local_access(op->op);
+    if (op->op == XR_XIR_RELEASE && place == XR_XIR_PLACE_LOCAL) return XR_XIR_OK;
     if (local ? place != XR_XIR_PLACE_LOCAL : place != XR_XIR_PLACE_NONE) return XR_XIR_BAD_VALUE;
     if (local) {
         XrXirType type = function->instructions[id - function->parameter_count].type;
@@ -1491,11 +1492,12 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
          * without `move` names. */
         if ((op->args[0] < function->parameter_count && xr_xir_declared_parameter_mode(context->module->types,
                 expected, function->consume_parameters, function->consume_parameter_count, op->args[0]) != XR_PARAM_MOVE) ||
-            xr_xir_place_kind(function, op->args[0]) != XR_XIR_PLACE_NONE ||
+            (xr_xir_place_kind(function, op->args[0]) != XR_XIR_PLACE_NONE &&
+                function->instructions[op->args[0] - function->parameter_count].op != XR_XIR_LOCAL_UNINIT) ||
             (node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE)) ||
             (!xir_effect_evidence_is_closed(context->module) && context->module->stage != XR_XIR_LOWERED &&
-                !xr_xir_type_is_parameter(expected) && !xr_xir_type_is_owned(context->module->types, expected)))
-            return XR_XIR_BAD_TYPE;
+                expected != XR_XIR_ERROR && !xr_xir_type_is_parameter(expected) &&
+                !xr_xir_type_is_owned(context->module->types, expected))) return XR_XIR_BAD_TYPE;
     }
     if (op->op == XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_WRITE_TAKE) {
         expected = xr_xir_operand_type(function, op->args[0]);

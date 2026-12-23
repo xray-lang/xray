@@ -162,6 +162,11 @@ static void c_string_binding_place(LirC *c, uint32_t value) {
         c_format(c,"(XrtPlace){.external=&xrl_array_binding%" PRIu32 ",.nulls=XRT_PLACE_NONNULL}",value);
     else c_value(c,value);
 }
+/* BINDING takes VALUE. A State place has no storage of its own. */
+static void c_string_binding_target(LirC *c, uint32_t binding, uint32_t value) {
+    if (c_value_type(c,binding) == XR_LIR_STATE_REF) c_string_binding_place(c,binding);
+    else c_binding_target(c,binding,value);
+}
 static void c_string_binding_copy(LirC *c, uint32_t binding_value, uint32_t string_value,
     bool read, uint32_t source) {
     const XrLirHomeBinding *binding = c_string_binding_home(c,binding_value);
@@ -183,10 +188,10 @@ static void c_string_binding_copy(LirC *c, uint32_t binding_value, uint32_t stri
     }
     c_text(c,"    { XrtManagedStatus status = xrt_place_copy_replace(");
     if (read) c_format(c,"(XrtPlace){.frame=xrl_frame,.slot=%zu,.nulls=XRT_PLACE_NULLABLE}",home->first_owner);
-    else c_string_binding_place(c,binding_value);
+    else c_string_binding_target(c,binding_value,string_value);
     c_text(c,", ");
     if (read) c_string_binding_place(c,binding_value);
-    else c_format(c,"(XrtPlace){.frame=xrl_frame,.slot=%zu,.nulls=XRT_PLACE_NONNULL}",home->first_owner);
+    else c_binding_source(c,string_value);
     c_text(c,", NULL);\n");
     c_binding_require(c,source);
     c_text(c,"    }\n");

@@ -1,0 +1,17 @@
+// A class variable that each turn of a loop makes anew can be passed by ref.
+class Box {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+fn swap(b: ref Box, n: i64) { b = Box(b.n + n) }
+fn total(count: i64) -> i64 {
+    var sum = 0
+    for (i in 0..count) {
+        var b = Box(i)
+        swap(ref b, 10)
+        if (b.n == 12) { continue }
+        sum += b.n
+    }
+    return sum
+}
+print(total(5))

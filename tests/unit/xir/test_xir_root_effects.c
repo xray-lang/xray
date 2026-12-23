@@ -209,8 +209,7 @@ static XrXirArtifact *root_source(const char *file,XrXirStatus expected) {
 #include "xir_checkpoint_cases.h"
 #include "xir_signal_escaping_cases.h"
 #include "xir_closure_placement_cases.h"
-#include "xir_lexical_owner_cases.h"
-#include "xir_lexical_source_cases.h"
+#include "xir_cleanup_flow_cases.h"
 #include "xir_indirect_callable_binding_cases.h"
 
 #include "xir_storage_anchor_cases.h"
@@ -1767,8 +1766,8 @@ static void control_summary_kernel(void) {
 
 int main(int argc, char **argv) {
     CHECK(argc == 1 || (argc == 2 && (!strcmp(argv[1], "--control-summary") ||
-        !strcmp(argv[1], "--source-storage") || !strcmp(argv[1], "--lexical") ||
-        !strcmp(argv[1], "--lexical-source") || !strcmp(argv[1], "--conversion") ||
+        !strcmp(argv[1], "--source-storage") || !strcmp(argv[1], "--cleanup-flow") ||
+        !strcmp(argv[1], "--conversion") ||
         !strcmp(argv[1], "--module-borrows") || !strcmp(argv[1], "--module-export") ||
         !strcmp(argv[1], "--preparation-locations") || !strcmp(argv[1], "--entry-footprint") ||
         !strcmp(argv[1], "--indirect-bindings"))));
@@ -1788,10 +1787,8 @@ int main(int argc, char **argv) {
     if (argc==2 && !strcmp(argv[1],"--conversion")) {
         conversion_owner_cases(); effect_case_end(); return 0;
     }
-    if (argc==2 && (!strcmp(argv[1],"--lexical") || !strcmp(argv[1],"--lexical-source"))) {
-        lexical_directory_ownership();
-        if (!strcmp(argv[1],"--lexical-source")) lexical_source_ownership();
-        effect_case_end(); return 0;
+    if (argc==2 && !strcmp(argv[1],"--cleanup-flow")) {
+        cleanup_flow_cases(); effect_case_end(); return 0;
     }
     /* The aggregate preserves its original order. Each selected process owns
      * its own ledger and retains every probe's complete failure replay. */
@@ -1801,8 +1798,7 @@ int main(int argc, char **argv) {
     } probes[] = {
         {preparation_failure_locations,false},
         {module_effect_export_cases,false},
-        {lexical_directory_ownership,false},
-        {lexical_source_ownership,false},
+        {cleanup_flow_cases,false},
         {closure_placement_ownership,false},
         {module_interface_lifetime,false},
         {direct_root_equations,true},

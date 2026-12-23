@@ -1,0 +1,33 @@
+// A class variable passed by ref keeps its owner while the task waits. A
+// cancelled wait gives it up behind the cleanups of its scope.
+import time
+
+class Holder {
+    tx: Sender<i64>
+    init(tx: move Sender<i64>) { this.tx = tx }
+}
+fn state(rx: Receiver<i64>) -> string {
+    match (rx.tryRecv()) {
+        Recv.Empty => { return "open" },
+        Recv.Closed => { return "closed" },
+        _ => { return "value" },
+    }
+}
+fn touch(h: ref Holder) -> i64 { const g = h; h = g; return 1 }
+fn worker(rx: Receiver<i64>, tx: move Sender<i64>, wait: i64) {
+    defer { print("defer sees", state(rx)) }
+    time.sleep(wait)
+    var h = Holder(move tx)
+    print(touch(ref h))
+    time.sleep(100000)
+    print("not reached")
+}
+fn run(wait: i64) {
+    const (tx, rx) = Channel<i64>(1)
+    var task = go worker(rx, move tx, wait)
+    time.sleep(30)
+    task.cancel()
+    print(task.awaitResult().ordinal, state(rx))
+}
+run(1)
+run(100000)

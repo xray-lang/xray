@@ -8,6 +8,8 @@
  */
 #include "lir/xlir_array.h"
 
+/* Releasing a Cell that is already empty releases nothing, so a second
+ * release is valid; reading or passing on an empty one is not. */
 static void array_block_cells(void) {
     for (unsigned scenario = 0; scenario < 8; ++scenario) {
         XrLirModule *module = NULL;
@@ -80,9 +82,9 @@ static void array_block_cells(void) {
         OK(xr_lir_set_terminator(module, leave, &ret));
         XrLirDiagnostic diagnostic = {0};
         XrLirStatus status = xr_lir_module_finish(module, &diagnostic);
-        CHECK(status == (scenario && scenario != 6 ? XR_LIR_VERIFY_ERROR : XR_LIR_OK));
+        CHECK(status == (scenario && scenario != 2 && scenario != 6 ? XR_LIR_VERIFY_ERROR : XR_LIR_OK));
         if (scenario == 1) CHECK(strstr(diagnostic.message, "release on each normal exit"));
-        if (scenario == 2 || scenario == 3 || scenario == 5) CHECK(strstr(diagnostic.message, "use follows release"));
+        if (scenario == 3 || scenario == 5) CHECK(strstr(diagnostic.message, "use follows release"));
         if (scenario == 4) CHECK(strstr(diagnostic.message, "use follows release"));
         if (scenario == 7) CHECK(strstr(diagnostic.message, "borrow cannot be released"));
         xr_lir_module_destroy(module);

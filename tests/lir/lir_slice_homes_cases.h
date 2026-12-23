@@ -120,9 +120,9 @@ static void slice_conditional_cleanup(XrLirType element, bool malformed) {
     }
     OK(xr_lir_emit_effect(c.module, join, &cleanup));
     slice_write(&c, join, binding, false); ca_return(&c, join, ca_constant(&c, join, 42));
-    XrLirSliceCleanupInsertion insertions[] = {{.block=join,.ordinal=0,.target=value},
-        {.block=loan,.ordinal=0,.target=value}};
-    OK(xr_lir_internal_slice_cleanup_batch(c.module, fn, insertions, 2));
+    XrLirCleanupInsertion insertions[] = {{.block=join,.ordinal=0,.target=value,.op=XR_LIR_SLICE_CLEANUP},
+        {.block=loan,.ordinal=0,.target=value,.op=XR_LIR_SLICE_CLEANUP}};
+    OK(xr_lir_internal_cleanup_batch(c.module, fn, insertions, 2));
     OK(xr_lir_module_finish(c.module, NULL));
     XrLirInstructionView *sealed = &c.module->functions[fn.id - 1].blocks[join.id - 1].instructions[0].view;
     sealed->edge_count = 1; sealed->edges[0].target = join.id;
@@ -185,9 +185,10 @@ static void slice_homes(void) {
         XrLirModule *empty = NULL; OK(xr_lir_module_create(NULL, &empty)); XrLirFunction function = {0};
         XrLirFunctionSpec spec = {.name="empty",.name_length=5,.result=XR_LIR_UNIT};
         OK(xr_lir_declare_function(empty, &spec, &function)); OK(xr_lir_define_function(empty, function));
-        XrLirSliceCleanupInsertion cleanup = {.block={empty,function.id,1},.target={empty,function.id,1}};
+        XrLirCleanupInsertion cleanup = {.block={empty,function.id,1},.target={empty,function.id,1},
+            .op=XR_LIR_SLICE_CLEANUP};
         if (mode) function.module = NULL;
-        CHECK(xr_lir_internal_slice_cleanup_batch(empty, function, &cleanup, 1) == XR_LIR_INVALID_ARGUMENT);
+        CHECK(xr_lir_internal_cleanup_batch(empty, function, &cleanup, 1) == XR_LIR_INVALID_ARGUMENT);
         xr_lir_module_destroy(empty);
     }
     const XrLirType elements[] = {XR_LIR_I64, XR_LIR_U8};

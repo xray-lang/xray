@@ -42,8 +42,20 @@ static bool lower_edge_owners(LowerFunction *f, XrLirBlock block, XrLirInstructi
 typedef struct LowerEdgeOwners {
     const XrLirValue *values;
     const uint32_t *positions;
-    uint32_t count;
+    uint32_t count, values_end;
 } LowerEdgeOwners;
+
+/* Supplies in BLOCK the owners that this edge has to carry and does not hold. */
+static bool lower_edge_empties(LowerFunction *f, uint32_t from, uint32_t ordinal, XrLirBlock block, XrLirEdge *edge) {
+    uint32_t target = lower_term(f->owner, f->source, from)->targets[ordinal], position = f->phis[target];
+    XrLirValue *arguments = (XrLirValue *)edge->arguments;
+    for (uint32_t cell = 0; cell < f->cell_count; ++cell) {
+        if (!lower_block_state_parameter(f, target, cell)) continue;
+        if (!arguments[position].id && !lower_owner_empty(f, block, cell, &arguments[position])) return false;
+        ++position;
+    }
+    return true;
+}
 
 static bool lower_selected_edge(LowerFunction *f, uint32_t from, uint32_t ordinal,
     const LowerEdgeOwners *owners, XrLirInstruction *term) {
@@ -101,10 +113,12 @@ static bool lower_selected_edge(LowerFunction *f, uint32_t from, uint32_t ordina
             good = lower_build(c, xr_lir_set_array_shape(c->module, parameters[i], &shape));
         }
     }
-    if (good) good = lower_array_cells_release(f, from, term, ordinal, block);
+    if (good && term->op == XR_LIR_CONDBR) good = lower_edge_empties(f, from, ordinal, block, edge);
     for (uint32_t a = 0; a < edge->argument_count && good; ++a) {
         arguments[a + forwarded] = edge->arguments[a];
-        uint32_t position = owners->positions[arguments[a + forwarded].id - 1];
+        /* A value of this very block came after the inventory. */
+        uint32_t position = arguments[a + forwarded].id > owners->values_end ? 0 :
+            owners->positions[arguments[a + forwarded].id - 1];
         if (position) {
             arguments[a + forwarded] = parameters[position - 1];
             transferred[position - 1] = 1;
@@ -145,7 +159,8 @@ static bool lower_invoke_borrowed_owners(LowerFunction *f, uint32_t b, XrLirInst
             uint32_t original = args[a].id;
             if (original > values) continue; /* a forwarded owner */
             const XrLirValueData *value = &c->module->functions[f->function.id - 1].values[original - 1];
-            if (!lower_unowned_value(f, args[a]) || !xr_lir_invoke_edge_owner_type(c->module, value->type))
+            if (!lower_unowned_value(f, args[a]) || xr_lir_internal_plain_type(c->module, value->type) ||
+                !xr_lir_invoke_edge_owner_type(c->module, value->type))
                 continue;
             if (!copies && !(copies = lower_alloc(c, values, sizeof(*copies)))) return false;
             XrLirValue *copy = &copies[original - 1];
@@ -157,23 +172,6 @@ static bool lower_invoke_borrowed_owners(LowerFunction *f, uint32_t b, XrLirInst
     return good;
 }
 
-/* The selected landing retires only a supported local Cell or an actual invoke borrow. */
-static bool lower_invoke_cell_retirement(LowerFunction *f, uint32_t block) {
-    Lower *c = f->owner;
-    const XrXirInstruction *call = lower_term(c, f->source, block);
-    if (!call) return false;
-    const XrLirFunctionData *function = &c->module->functions[f->function.id - 1];
-    for (uint32_t owner = 0; owner < f->array_cells.count; ++owner) {
-        if (lower_invoke_local_cell(f, call, owner) ||
-            xr_lir_invoke_landing_cell(c->module, &function->values[f->array_cells.owners[owner].id - 1]) ||
-            (f->array_cells.use[(size_t)block * f->array_cells.count + owner] & LOWER_CELL_INVOKE_USE))
-            continue;
-        if (lower_array_cell_drop_edge(f, block, call, 0, owner) ||
-            lower_array_cell_drop_edge(f, block, call, 1, owner)) return false;
-    }
-    return true;
-}
-
 /* The state CELL that the cleanup of a cancelled exit reads, if it is an
  * owner that this exit has to keep for it. */
 static bool lower_unwind_owner(const LowerFunction *f, uint32_t tree, uint32_t cell) {
@@ -182,9 +180,8 @@ static bool lower_unwind_owner(const LowerFunction *f, uint32_t tree, uint32_t c
     return lower_managed_type(f->owner, value->type) && !lower_unowned_value(f, f->current[cell]);
 }
 /* Whether an exit with one successor keeps an owner only for its cleanup. */
-static bool lower_unwind_keeps(const LowerFunction *f, uint32_t b, uint32_t tree, const XrLirEdge *edge) {
+static bool lower_unwind_keeps(const LowerFunction *f, uint32_t tree, const XrLirEdge *edge) {
     if (!tree) return false;
-    if (lower_array_cells_edge(f, b, 0)) return true;
     for (uint32_t cell = 0; cell < f->cell_count; ++cell) {
         if (!lower_unwind_owner(f, tree, cell)) continue;
         bool passed = false;
@@ -196,20 +193,17 @@ static bool lower_unwind_keeps(const LowerFunction *f, uint32_t b, uint32_t tree
 
 static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction *term) {
     uint32_t tree = term->edge_count ? lower_unwind_exit(f, b) : 0;
-    if (term->edge_count < 2 && !lower_unwind_keeps(f, b, tree, &term->edges[0]))
+    if (term->edge_count < 2 && !lower_unwind_keeps(f, tree, &term->edges[0]))
         return !term->edge_count || lower_edge_owners(f, f->blocks[b], term);
     Lower *c = f->owner;
     bool invoke = xr_lir_typed_invoke(term->op);
-    bool managed = invoke, cells = false;
-    for (uint32_t e = 0; e < term->edge_count; ++e)
-        cells |= lower_array_cells_edge(f, b, e);
+    bool managed = invoke;
     for (uint32_t cell = 0; cell < f->cell_count && tree; ++cell) managed |= lower_unwind_owner(f, tree, cell);
     for (uint32_t e = 0; e < term->edge_count; ++e)
         for (uint32_t a = 0; a < term->edges[e].argument_count; ++a)
-            managed |= lower_managed_type(f->owner, lower_value_type(f, term->edges[e].arguments[a]));
-    if (!managed && !cells) return true;
-    if (invoke && cells && !lower_invoke_cell_retirement(f, b))
-        return lower_unsupported(c, "managed Cell retirement across invoke successor");
+            managed |= !term->edges[e].arguments[a].id ||
+                lower_managed_type(f->owner, lower_value_type(f, term->edges[e].arguments[a]));
+    if (!managed) return true;
     if (invoke && !lower_invoke_borrowed_owners(f, b, term)) return false;
     size_t capacity = (size_t)term->edges[0].argument_count + term->edges[1].argument_count;
     if (capacity < term->edges[0].argument_count ||
@@ -228,7 +222,8 @@ static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction 
             XrLirValue id = term->operands[a];
             if (lower_operand_consumed(f, term, a)) continue;
             const XrLirValueData *value = &c->module->functions[f->function.id - 1].values[id.id - 1];
-            if (xr_lir_invoke_edge_owner_type(c->module, value->type) && !lower_unowned_value(f, id) &&
+            if (xr_lir_invoke_edge_owner_type(c->module, value->type) &&
+                !xr_lir_internal_plain_type(c->module, value->type) && !lower_unowned_value(f, id) &&
                 !positions[id.id - 1]) {
                 owners[count] = id;
                 positions[id.id - 1] = ++count;
@@ -249,6 +244,7 @@ static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction 
     for (uint32_t e = 0; good && e < term->edge_count; ++e)
         for (uint32_t a = 0; a < term->edges[e].argument_count; ++a) {
             XrLirValue id = term->edges[e].arguments[a];
+            if (!id.id) continue;
             const XrLirValueData *value = &c->module->functions[f->function.id - 1].values[id.id - 1];
             if (!lower_managed_type(f->owner, value->type)) continue;
             if (invoke && !xr_lir_invoke_forward_owner_type(c->module, term->op, value->type)) {
@@ -261,15 +257,11 @@ static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction 
                 positions[id.id - 1] = ++count;
             }
         }
-    if (good && invoke && !count && !cells) good = lower_unsupported(c,"invoke has no local owner");
-    bool array_retirement = term->op == XR_LIR_INVOKE && cells &&
-        lower_array_cells_invoke_retires(f, b, lower_term(c, f->source, b));
-    LowerEdgeOwners map = {owners, positions, count};
+    LowerEdgeOwners map = {owners, positions, count, values};
     /* The invoke receives its result and owners. Existing scalar state
      * reaches the original normal successor on the ordinary branch. */
     for (uint32_t e = 0; e < term->edge_count && good; ++e)
-        if ((managed && (!invoke || count)) || lower_array_cells_edge(f, b, e) ||
-            (!e && array_retirement && term->edges[e].argument_count))
+        if (!invoke || count)
             good = lower_selected_edge(f, b, e, &map, term);
     xr_free(positions); xr_free(owners);
     return good;

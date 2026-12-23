@@ -1,0 +1,19 @@
+enum Fault { Bad }
+fn checked(v: i64) throws(Fault) -> i64 {
+    if (v > 1) { throw Fault.Bad }
+    return v
+}
+fn run(v: i64) {
+    var flag: bool? = false
+    var count: i64? = null
+    try {
+        count = 4
+        print(checked(v))
+        flag = true
+    } catch (e) {
+        print(flag, count)
+    }
+    print(flag, count)
+}
+run(1)
+run(2)

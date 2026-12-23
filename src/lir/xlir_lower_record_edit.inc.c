@@ -138,10 +138,7 @@ static bool lower_record_replace_field(LowerFunction *f, uint32_t block, XrLirTy
 static bool lower_record_publish(LowerFunction *f, uint32_t block, const XrXirInstruction *root,
     XrLirValue reference, XrLirValue value) {
     Lower *c = f->owner;
-    if (!reference.id) {
-        f->current[f->cell_for[root->args[0]]] = value;
-        return true;
-    }
+    if (!reference.id) return lower_state_replace(f, block, f->cell_for[root->args[0]], root->type, value);
     XrLirValue args[] = {reference,value};
     XrLirInstruction write = {.op=XR_LIR_STATE_WRITE,.type=XR_LIR_UNIT,.operands=args,
         .operand_count=2,.source=lower_source(c)};
@@ -227,8 +224,10 @@ static bool lower_record_edit_instruction(LowerFunction *f, uint32_t block, uint
                 lower_record_last_projection(f, block, i, records[0], fields, count, (uint32_t)place->immediate)) {
                 XrLirInstruction field = {.op=XR_LIR_RECORD_FIELD,.type=XR_LIR_ARRAY,
                     .bits=(uint64_t)place->immediate,.operands=records,.operand_count=1,.source=lower_source(c)};
-                return lower_record_replace_field(f, block, parent, field, *leaf, &value, leaf) &&
-                    lower_record_publish(f, block, root, reference, value);
+                if (!lower_record_replace_field(f, block, parent, field, *leaf, &value, leaf)) return false;
+                /* The push ended the record that it took the array from. */
+                f->current[f->cell_for[root->args[0]]] = (XrLirValue){0};
+                return lower_record_publish(f, block, root, reference, value);
             }
         }
         if (!lower_record_array_push(f, block, element, operation, leaf, &value)) return false;

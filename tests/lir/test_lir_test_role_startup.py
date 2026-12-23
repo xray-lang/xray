@@ -11,7 +11,7 @@ from test_lir_pipeline_eval import compile_command
 from xraytest.toolchain import add_native_sanitizers
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest import test_actions
+from xraytest import proc, test_actions
 from xraytest.lir_refusal import paranoid_build, require_refusal
 from xraytest.artifacts import complete_native_artifacts
 
@@ -20,6 +20,8 @@ REJECTED = b"no matching root-module @test declaration"
 
 
 def invoke(root, name, command, *, env=None, timeout=30, stdout=subprocess.PIPE):
+    # The limit is that of an ordinary build.
+    timeout = proc.scaled_timeout(timeout)
     argv = [str(value) for value in command]
     (root / (name + ".command.json")).write_text(json.dumps(argv, indent=2) + "\n", encoding="utf-8")
     completed = subprocess.run(argv, cwd=root, env=env, stdout=stdout, stderr=subprocess.PIPE, timeout=timeout)

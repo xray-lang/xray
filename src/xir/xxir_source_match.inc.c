@@ -95,7 +95,6 @@ static bool source_match_prepare(SourceContext *ctx, SourceExpressionPlan *plan)
         } else ready=false;
         if (!source_match_arm_unnarrow(ctx,narrowed)) return false;
     }
-    if (!prepared->flat) ctx->bodies[ctx->function].lexical_unresolved=true;
     ctx->locals=saved;ctx->scope=scope;
     ctx->bodies[ctx->function].typed_scope=typed_scope;plan->match=prepared;
     if (ready) {plan->type_ready=true;plan->ground_type=result;}
@@ -298,9 +297,6 @@ static bool source_match(SourceContext *ctx, AstNode *node, SourceExpectedType e
     if (!begin_block(ctx)) return false;
     for (uint32_t i=0;i<continuing;++i) body->recipes[jumps[i]].instruction.targets[0]=join;
     if (result==XR_XIR_UNIT) { *value=(SourceValue){.id=0,.type=XR_XIR_UNIT,.place={0}}; return true; }
-    /* The ordinary PHI does not transfer a callable owner across an arm
-     * exit. Keep the same restriction for wrapped and nested callable roots. */
-    if (prepared->flat && source_root_type(ctx,result)) body->lexical_unresolved=true;
     if (ctx->diagnostic.status!=XR_XIR_OK) return false;
     return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_PHI,result,{0},{0},0, {0}},inputs,continuing*2,value);
 }

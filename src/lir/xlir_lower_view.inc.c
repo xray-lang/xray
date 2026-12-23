@@ -166,24 +166,26 @@ static bool lower_view_cleanups_finish(LowerFunction *f) {
             }
         }
     }
-    XrLirSliceCleanupInsertion *items = lower_alloc(f->owner, count, sizeof(*items));
+    XrLirCleanupInsertion *items = lower_alloc(f->owner, count, sizeof(*items));
     if (!items) return false;
     size_t used = 0;
     for (size_t n = 0; n < views->cleanup_count; ++n) {
         LowerViewCleanup cleanup = views->cleanups[n]; uint32_t cell = f->cell_for[cleanup.owner];
         if (cell == UINT32_MAX) {
             cleanup.insertion.target = f->values[cleanup.owner];
-            cleanup.insertion.formal = cleanup.owner < f->source->parameter_count;
+            cleanup.insertion.op = cleanup.owner < f->source->parameter_count ?
+                XR_LIR_SLICE_FORMAL_CLEANUP : XR_LIR_SLICE_CLEANUP;
             items[used++] = cleanup.insertion;
         } else {
             /* A local place owns its writer incarnations and live-in phis.
              * Independent LOCAL_READ copies retain their own keeper identity. */
             for (size_t store = views->heads[cell]; store != SIZE_MAX; store = views->stores[store].next) {
-                cleanup.insertion.target = views->stores[store].value; items[used++] = cleanup.insertion;
+                cleanup.insertion.target = views->stores[store].value;
+                cleanup.insertion.op = XR_LIR_SLICE_CLEANUP; items[used++] = cleanup.insertion;
             }
         }
     }
-    bool good = lower_build(f->owner, xr_lir_internal_slice_cleanup_batch(f->owner->module, f->function, items, count));
+    bool good = lower_build(f->owner, xr_lir_internal_cleanup_batch(f->owner->module, f->function, items, count));
     xr_free(items); return good;
 }
 static bool lower_buffer_scoped_window(LowerFunction *f, uint32_t block, const XrXirInstruction *op,
@@ -214,6 +216,12 @@ static bool lower_buffer_readonly_window(LowerFunction *f, uint32_t block, uint3
         lower_slice_call(f, block, XR_LIR_SLICE_OP_BUFFER_NEW, XR_LIR_U8, &storage, 1, output);
 }
 
+/* Ends what a view of RECEIVER kept until it was read. */
+static bool lower_byte_length_end(LowerFunction *f, uint32_t block, const LowerByteLength *plan, uint32_t receiver) {
+    return (!plan->release || lower_release(f, block, plan->release - 1)) &&
+        (!plan->ends || lower_release_owner(f, block, receiver, false));
+}
+
 static bool lower_view_instruction(LowerFunction *f, uint32_t block, uint32_t index, bool *handled) {
     Lower *c = f->owner; const XrXirInstruction *op = &f->source->instructions[index];
     uint32_t result = f->source->parameter_count + index;
@@ -234,14 +242,14 @@ static bool lower_view_instruction(LowerFunction *f, uint32_t block, uint32_t in
             .operands=&text,.operand_count=1,.source=lower_source(c)};
         uint32_t consumer = f->source->parameter_count + byte_lengths[index].consumer - 1;
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &length, &f->values[consumer])) &&
-            (!byte_lengths[index].release || lower_release(f, block, byte_lengths[index].release - 1));
+            lower_byte_length_end(f, block, &byte_lengths[index], byte_lengths[index].receiver);
     }
     if (op->op == XR_XIR_VIEW_NEW && byte_lengths && byte_lengths[index].receiver) {
         XrLirValue owner = {0};
         *handled = true;
         return lower_value(f, byte_lengths[index].receiver - 1, &owner) &&
             lower_slice_call(f, block, XR_LIR_SLICE_OP_NEW, XR_LIR_U8, &owner, 1, &f->values[result]) &&
-            (!byte_lengths[index].release || lower_release(f, block, byte_lengths[index].release - 1));
+            lower_byte_length_end(f, block, &byte_lengths[index], byte_lengths[index].receiver - 1);
     }
     if (op->op == XR_XIR_CALL && c->lossy_utf8 && xir_lossy_utf8_callable(c->source, (uint32_t)op->immediate)) {
         XR_CHECK(op->args[1] == 1 && op->args[0] < f->source->operand_count,

@@ -658,6 +658,19 @@ static const char *c_task_runtime(const LirC *c) {
 
 static void c_array_require(LirC *c, uint32_t source);
 static void c_binding_require(LirC *c, uint32_t source);
+/* A binding takes VALUE from its own slot. Storage can start empty, and then
+ * both places say so. */
+static void c_binding_source(LirC *c, uint32_t value) {
+    const XrLirValueHome *home = &c->homes->values[value];
+    c_format(c, "(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=%s}", home->first_owner,
+        home->vacant ? "XRT_PLACE_NULLABLE" : "XRT_PLACE_NONNULL");
+}
+static void c_binding_target(LirC *c, uint32_t binding, uint32_t value) {
+    const XrLirHomeBinding *home = &c->homes->bindings[binding];
+    if (c->homes->values[value].vacant && home->kind == XR_LIR_HOME_BINDING_LOCAL)
+        c_format(c, "(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NULLABLE}", home->first_owner);
+    else c_value(c, binding);
+}
 #include "xlir_c_state.inc.c"
 #include "xlir_c_array.inc.c"
 static void c_integer(LirC *c, const XrLirInstructionView *v);

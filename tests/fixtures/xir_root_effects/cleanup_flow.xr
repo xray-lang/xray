@@ -1,0 +1,35 @@
+fn cleanupNested(value: i64) -> i64 {
+    defer { print(value) }
+    { const inner = value + 1; defer { print(inner) }; print(inner) }
+    return value
+}
+
+enum CleanupFailure { Bad }
+
+fn cleanupRequire(seed: i64) throws(CleanupFailure) -> i64 {
+    if (seed < 0) { throw CleanupFailure.Bad }
+    return seed + 1
+}
+
+fn cleanupError(seed: i64) throws(CleanupFailure) -> i64 {
+    defer { print(seed) }
+    try { const inner = cleanupRequire(seed); assert(seed > 0, "seed"); return inner }
+    catch (e: CleanupFailure) { throw e }
+}
+
+fn cleanupEmpty() {}
+
+fn cleanupSiblings(seed: i64) {
+    { const left = seed + 1; defer { print(left) }; cleanupEmpty() }
+    { const right = seed + 2; defer { print(right) }; cleanupEmpty() }
+}
+
+fn cleanupMembers(waits: bool) {
+    if (waits) {
+        scope { go cleanupEmpty(); scope { go cleanupEmpty(); Coro.yield() } }
+    } else {
+        scope { go cleanupEmpty(); { defer { print(waits) }; print(1) } }
+    }
+}
+
+print(cleanupNested(1))

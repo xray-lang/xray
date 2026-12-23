@@ -7,17 +7,9 @@
  * xlir_lower_release.inc.c - An explicit release ends one physical owner
  *
  * KEY CONCEPT:
- *   Checked XIR says where an owner ends. The block end only retires what no
- *   release named. A value that a direct form never made owns nothing here.
+ *   Checked XIR says where an owner ends. The end of a block only checks that
+ *   nothing stays open. A value that a direct form never made owns nothing.
  */
-
-/* The physical owners that an explicit release ends. A Task handle has no
- * storage here and ends with its names; an iterator still follows its scope. */
-static bool lower_released_type(const Lower *c, XrXirType type) {
-    const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
-    return lower_managed_type(c, lower_type(c, type)) &&
-        (!node || (node->kind != XR_XIR_TYPE_TASK && node->kind != XR_XIR_TYPE_ITERATOR));
-}
 
 /* Ends HELD and leaves its slot empty. */
 static bool lower_owner_drop(LowerFunction *f, uint32_t b, XrLirValue *held) {
@@ -30,16 +22,17 @@ static bool lower_owner_drop(LowerFunction *f, uint32_t b, XrLirValue *held) {
 
 /* What an edge carries for a cell that this way gave up: an owner that holds
  * nothing. The block behind it releases what the other ways bring. */
-static bool lower_owner_empty(LowerFunction *f, XrLirBlock block, uint32_t cell, XrLirValue *output) {
-    Lower *c = f->owner;
-    XrLirType type = f->cell_types[cell];
+static bool lower_empty_value(Lower *c, XrLirBlock block, XrLirType type, XrLirType element, XrLirValue *output) {
     if (!xr_lir_block_owner_type(c->module, type)) {
         lower_error(c, XR_LIR_VERIFY_ERROR, "Cell edge has no SSA state");
         return false;
     }
     const XrLirInstruction empty = {.op=XR_LIR_OWNER_EMPTY, .type=type,
-        .bits=type == XR_LIR_ARRAY ? f->cell_elements[cell] : 0, .source=lower_source(c)};
+        .bits=type == XR_LIR_ARRAY ? element : 0, .source=lower_source(c)};
     return lower_build(c, xr_lir_emit_value(c->module, block, &empty, output));
+}
+static bool lower_owner_empty(LowerFunction *f, XrLirBlock block, uint32_t cell, XrLirValue *output) {
+    return lower_empty_value(f->owner, block, f->cell_types[cell], f->cell_elements[cell], output);
 }
 
 /* An operation that read BINDING for itself ends that snapshot, so the next
@@ -64,10 +57,11 @@ static bool lower_state_assign(LowerFunction *f, uint32_t b, uint32_t cell, uint
         lower_state_replace(f, b, cell, xr_xir_operand_type(f->source, value), next);
 }
 
-/* A direct form can read a binding without taking an owner of its own. */
+/* A direct form can read a binding without taking an owner of its own. What
+ * takes the owner has it under a new name. */
 static bool lower_reads_binding(const LowerFunction *f, uint32_t value, uint32_t id) {
     const XrXirInstruction *read = lower_place_definition(f->source, value);
-    if (!read || lower_grouped_operands(read->op)) return false;
+    if (!read || read->op == XR_XIR_VALUE_TAKE || read->op == XR_XIR_CELL_TAKE || lower_grouped_operands(read->op) || !lower_operand_count(f->source, read)) return false;
     uint32_t from = read->args[0], place = lower_state_read(read->op) ? f->cell_for[from] :
         read->op == XR_XIR_PLACE_READ && f->array_places ? f->array_places[from] : UINT32_MAX;
     return (place != UINT32_MAX && f->current[place].id == id) || (from < f->value_count && f->values[from].id == id);
@@ -79,13 +73,6 @@ static bool lower_physical_release(LowerFunction *f, uint32_t b, uint32_t value,
     XrLirValue cell = {0}, held = {0};
     if (!lower_released_type(f->owner, element) || lower_module_cell(f->owner, f->owner->function, value) != UINT32_MAX)
         return true;
-    if (perhaps) {
-        /* The edge of a way that made no storage has none to pass on, so each
-         * way that did make it ends it there. */
-        bool before = false;
-        if (!lower_made_before(f, value, b, &before)) return false;
-        if (!before) return true;
-    }
     if (!lower_value(f, value, &cell)) return false;
     XrLirInstruction take = {.op=XR_LIR_CELL_TAKE, .type=lower_type(f->owner, element), .bits=perhaps,
         .operands=&cell, .operand_count=1, .source=lower_source(f->owner)};
@@ -93,34 +80,95 @@ static bool lower_physical_release(LowerFunction *f, uint32_t b, uint32_t value,
         lower_owner_drop(f, b, &held);
 }
 
-/* Whether the read of a binding at I hands its owner over: it is a take, or
- * the binding is released before anything else happens. */
-static bool lower_read_takes(const LowerFunction *f, uint32_t b, uint32_t i) {
-    const XrXirInstruction *read = &f->source->instructions[i], *next = read + 1;
+/* The storage type of the binding that instruction OP makes, or invalid for
+ * a binding without storage of its own. */
+static XrLirType lower_storage_type(const LowerFunction *f, const XrXirInstruction *op) {
+    Lower *c = f->owner;
+    uint32_t value = f->source->parameter_count + (uint32_t)(op - f->source->instructions);
+    XrLirType type = lower_type(c, op->type);
+    if (!xr_xir_op_makes_cell(op->op)) return XR_LIR_TYPE_INVALID;
+    if (lower_managed_storage(f, op))
+        return lower_array_element(c, xr_xir_cell_element(c->source->types, op->type)) ? XR_LIR_ARRAY_CELL : type;
+    if (!lower_binding_storage(f, op)) return XR_LIR_TYPE_INVALID;
+    return xr_lir_class_ref_payload(c->module, type) ? type :
+        lower_owned_cell(c, c->function, value) ? lower_owned_cell_type(c, op->type) : XR_LIR_I64_CELL;
+}
+
+/* A release can stand where some way in made no storage for its binding. The
+ * function then starts with empty storage, and the binding fills it. */
+static bool lower_early_storage(LowerFunction *f) {
+    Lower *c = f->owner;
+    const XrXirFunction *source = f->source;
+    c->block = 0;
+    c->instruction = UINT32_MAX;
+    for (uint32_t b = 0; b < source->block_count; ++b)
+        for (uint32_t i = source->blocks[b].first; f->reachable[b] && i < source->blocks[b].first + source->blocks[b].count; ++i) {
+            const XrXirInstruction *op = &source->instructions[i];
+            if (op->op != XR_XIR_RELEASE || !op->immediate || op->args[0] < source->parameter_count) continue;
+            uint32_t value = op->args[0];
+            const XrXirInstruction *made = &source->instructions[value - source->parameter_count];
+            XrLirType type = lower_storage_type(f, made);
+            if (!type || f->values[value].id || lower_owned_cell(c, c->function, value) ||
+                lower_module_cell(c, c->function, value) != UINT32_MAX) continue;
+            XrXirType element = xr_xir_cell_element(c->source->types, made->type);
+            bool before = false;
+            if (!lower_released_type(c, element)) continue;
+            if (!lower_made_before(f, value, b, &before)) return false;
+            if (before) continue;
+            XrLirValue empty = {0};
+            if (!lower_empty_value(c, f->blocks[0], lower_type(c, element), lower_array_element(c, element), &empty)) return false;
+            const XrLirInstruction storage = {.op=XR_LIR_CELL_NEW, .type=type, .operands=&empty, .operand_count=1,
+                .source=lower_source(c)};
+            if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[0], &storage, &f->values[value])) ||
+                !lower_owner_drop(f, 0, &empty)) return false;
+        }
+    return true;
+}
+
+/* Makes the storage of a binding from VALUE, or fills what the function
+ * started with. */
+static bool lower_storage_make(LowerFunction *f, uint32_t b, const XrXirInstruction *op, XrLirType type) {
+    Lower *c = f->owner;
+    uint32_t result = f->source->parameter_count + (uint32_t)(op - f->source->instructions);
+    XrLirValue operands[2] = {f->values[result], {0}};
+    if (!lower_stored_owner(f, b, op, 0, &operands[1])) return false;
+    bool fills = operands[0].id != 0;
+    const XrLirInstruction make = {.op=fills ? XR_LIR_CELL_WRITE : XR_LIR_CELL_NEW, .type=fills ? XR_LIR_UNIT : type,
+        .operands=fills ? operands : &operands[1], .operand_count=fills ? 2u : 1u, .source=lower_source(c)};
+    return lower_build(c, fills ? xr_lir_emit_effect(c->module, f->blocks[b], &make) :
+        xr_lir_emit_value(c->module, f->blocks[b], &make, &f->values[result])) &&
+        lower_stored_release(f, b, op, operands[1]);
+}
+
+/* Whether VALUE is released before anything happens behind instruction I. */
+static bool lower_ends_behind(const LowerFunction *f, uint32_t b, uint32_t i, uint32_t value) {
+    const XrXirInstruction *next = &f->source->instructions[i + 1];
     const XrXirInstruction *end = f->source->instructions + f->source->blocks[b].first + f->source->blocks[b].count;
-    if (read->op != XR_XIR_CELL_READ) return read->op == XR_XIR_CELL_TAKE;
-    while (next < end && next->op == XR_XIR_RELEASE && next->args[0] != read->args[0]) ++next;
+    while (next < end && next->op == XR_XIR_RELEASE && next->args[0] != value) ++next;
     return next < end && next->op == XR_XIR_RELEASE;
 }
 
-static bool lower_release(LowerFunction *f, uint32_t b, uint32_t i) {
+/* Whether the read of a binding at I hands its owner over: it is a take, or
+ * the binding is released before anything else happens. */
+static bool lower_read_takes(const LowerFunction *f, uint32_t b, uint32_t i) {
+    const XrXirInstruction *read = &f->source->instructions[i];
+    if (read->op != XR_XIR_CELL_READ && read->op != XR_XIR_LOCAL_READ) return read->op == XR_XIR_CELL_TAKE;
+    return lower_ends_behind(f, b, i, read->args[0]);
+}
+
+/* The error at I keeps its representation under another static type. It takes
+ * the owner over from one that ends here, and is one more owner otherwise. */
+static bool lower_error_renamed(LowerFunction *f, uint32_t b, uint32_t i, XrLirValue *result) {
     uint32_t value = f->source->instructions[i].args[0];
-    const XrXirTypes *types = f->owner->source->types;
-    XrXirType type = xr_xir_operand_type(f->source, value);
-    bool shared = lower_owned_cell(f->owner, f->owner->function, value);
-    if (xr_xir_type_is_cell(types, type) && !shared) {
-        uint32_t cell = f->cell_for[value];
-        XrXirType element = xr_xir_cell_element(types, type);
-        if (cell != UINT32_MAX) return lower_state_replace(f, b, cell, element, (XrLirValue){0});
-        uint32_t first = f->source->blocks[b].first, before = i;
-        while (before > first && f->source->instructions[before - 1].op == XR_XIR_RELEASE) --before;
-        const XrXirInstruction *read = &f->source->instructions[before - (before > first)];
-        /* That read took the owner already. */
-        if (read->op == XR_XIR_CELL_READ && read->args[0] == value) return true;
-        return lower_physical_release(f, b, value, element, f->source->instructions[i].immediate != 0);
-    }
-    /* A Cell that closures share gives up the name of this scope. */
-    if (!shared && !lower_released_type(f->owner, type)) return true;
+    if (!lower_value(f, value, result)) return false;
+    if (!lower_managed_type(f->owner, lower_value_type(f, *result))) return true;
+    if (!lower_ends_behind(f, b, i, value)) return lower_managed_copy(f, b, *result, result);
+    *lower_owner_slot(f, value) = f->values[value] = (XrLirValue){0};
+    return true;
+}
+
+/* Ends the owner that stands for VALUE. SHARED tells the name of a Cell that closures share. */
+static bool lower_release_owner(LowerFunction *f, uint32_t b, uint32_t value, bool shared) {
     XrLirValue *held = lower_owner_slot(f, value);
     /* A borrowed function value has no state of its own, and the end of an
      * earlier block, which is made last, can still name it. */
@@ -130,4 +178,25 @@ static bool lower_release(LowerFunction *f, uint32_t b, uint32_t i) {
         return true;
     }
     return lower_owner_drop(f, b, held);
+}
+
+static bool lower_release(LowerFunction *f, uint32_t b, uint32_t i) {
+    uint32_t value = f->source->instructions[i].args[0];
+    const XrXirTypes *types = f->owner->source->types;
+    XrXirType type = lower_error_operand(f->owner, f->source, value);
+    if (lower_byte_length_elided_root(lower_byte_length_plan(f->owner), f->source, value)) return true;
+    bool shared = lower_owned_cell(f->owner, f->owner->function, value);
+    if (lower_released_place(f, value) && !shared) {
+        uint32_t cell = f->cell_for[value];
+        XrXirType element = xr_xir_type_is_cell(types, type) ? xr_xir_cell_element(types, type) : type;
+        if (cell != UINT32_MAX) return lower_state_replace(f, b, cell, element, (XrLirValue){0});
+        uint32_t first = f->source->blocks[b].first, before = i;
+        while (before > first && f->source->instructions[before - 1].op == XR_XIR_RELEASE) --before;
+        const XrXirInstruction *read = &f->source->instructions[before - (before > first)];
+        /* That read took the owner already. */
+        if (read->op == XR_XIR_CELL_READ && read->args[0] == value) return true;
+        return lower_physical_release(f, b, value, element, f->source->instructions[i].immediate != 0);
+    }
+    /* A Cell that closures share gives up the name of this scope. */
+    return (!shared && !lower_released_type(f->owner, type)) || lower_release_owner(f, b, value, shared);
 }

@@ -393,7 +393,7 @@ static XrLirStatus rebuild_body(Rebuild *c) {
 static XrLirStatus rebuild_cleanups(Rebuild *c) {
     size_t kept = 0;
     for (size_t n = 0; n < c->cleanups.count; ++n) {
-        XrLirSliceCleanupInsertion item = c->cleanups.items[n];
+        XrLirCleanupInsertion item = c->cleanups.items[n];
         uint32_t old = item.target.id;
         if (!old || old > c->view.value_count) return XR_LIR_VERIFY_ERROR;
         if (!c->values[old].id) {

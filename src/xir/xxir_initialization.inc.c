@@ -140,6 +140,7 @@ static XrXirStatus initialization_solve(InitializationGraph *graph, uint32_t dec
                 if (edge->transfer && source->op) {
                     if (!source->region && source->instruction==declaration) incoming=0;
                     if (local_write(source->op->op) && initialization_names(source,source->op->args[0],place)) incoming=3;
+                    if (source->op->op==XR_XIR_RELEASE && initialization_names(source,source->op->args[0],place)) incoming&=2;
                 }
                 state=(uint8_t)((state&incoming&1)|((state|incoming)&2));
             }
@@ -163,7 +164,7 @@ static XrXirStatus initialization_reads(const InitializationGraph *graph, uint32
             }
             continue;
         }
-        if (op->op==XR_XIR_PHI) continue;
+        if (op->op==XR_XIR_PHI || (op->op==XR_XIR_RELEASE && op->immediate)) continue;
         uint32_t count=operand_count(node->function,op,context->module);
 
         for (uint32_t a=0;a<count;++a) {

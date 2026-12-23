@@ -37,6 +37,8 @@ def _load_owned_process_runner():
 
 
 _owned_process = _load_owned_process_runner()
+# For a caller that has to watch its child itself.
+scaled_timeout = _owned_process.scaled_timeout
 
 
 @dataclass(frozen=True)
@@ -255,7 +257,7 @@ def run(
     that are allowed to fail must leave check=False and inspect .ok.
     """
     argv = [str(a) for a in argv]
-    timeout = _owned_process.scaled_timeout(timeout)
+    timeout = scaled_timeout(timeout)
     popen_kwargs = dict(
         cwd=str(cwd) if cwd is not None else None,
         env=dict(env) if env is not None else None,
@@ -326,7 +328,7 @@ def run_passthrough(
     Use run() instead whenever the output has to be inspected.
     """
     argv = [str(a) for a in argv]
-    timeout = _owned_process.scaled_timeout(timeout)
+    timeout = scaled_timeout(timeout)
     popen_kwargs = dict(
         cwd=str(cwd) if cwd is not None else None,
         env=dict(env) if env is not None else None,

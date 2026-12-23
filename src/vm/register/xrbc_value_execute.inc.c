@@ -3564,15 +3564,10 @@ static inline void rbc_value_bytes_copy(uint8_t *to, const uint8_t *from, size_t
         to[0] = from[0]; to[size / 2] = from[size / 2]; to[size - 1] = from[size - 1];
     }
 }
-static inline uint8_t *rbc_value_byte_payload(XrRbcStack *stack, uint32_t index, RbcValueActivation **output) {
-    RbcValueActivation *activation = rbc_value_owner_activation(stack, index);
-    *output = activation;
-    return activation ? activation->payload : NULL;
-}
 static XR_NOINLINE XrRbcStatus xr_rbc_byte_edge_step(const XrRbcModule *module, XrRbcStack *stack,
     uint32_t index, size_t pc) {
-    RbcValueActivation *activation;
-    uint8_t *payload = rbc_value_byte_payload(stack, index, &activation);
+    RbcValueActivation *activation = rbc_value_owner_activation(stack, index);
+    uint8_t *payload = activation ? activation->payload : NULL;
     if (XR_UNLIKELY(!payload)) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
     const XrLirValueHomes *homes = activation->code->homes;
     const XrLirHomeEdge *edge = &homes->edges[activation->code->accesses[index].index];
@@ -3585,26 +3580,6 @@ static XR_NOINLINE XrRbcStatus xr_rbc_byte_edge_step(const XrRbcModule *module, 
             rbc_value_bytes_copy(payload + to->offset + span->offset, payload + from->offset + span->offset,
                 span->size);
     }
-    return XR_RBC_OK;
-}
-static XR_NOINLINE XrRbcStatus xr_rbc_byte_copy_step(const XrRbcModule *module, XrRbcStack *stack,
-    uint32_t index, size_t pc) {
-    RbcValueActivation *activation;
-    uint8_t *payload = rbc_value_byte_payload(stack, index, &activation);
-    if (XR_UNLIKELY(!payload)) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
-    const XrRbcValueAccess *access = &activation->code->accesses[index];
-    const XrLirValueHome *homes = activation->code->homes->values;
-    const XrLirValueHome *to = &homes[access->result];
-    rbc_value_bytes_copy(payload + to->offset, payload + homes[access->source].offset, to->size);
-    return XR_RBC_OK;
-}
-static XR_NOINLINE XrRbcStatus xr_rbc_byte_drop_step(const XrRbcModule *module, XrRbcStack *stack,
-    uint32_t index, size_t pc) {
-    RbcValueActivation *activation;
-    uint8_t *payload = rbc_value_byte_payload(stack, index, &activation);
-    if (XR_UNLIKELY(!payload)) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
-    const XrLirValueHome *home = &activation->code->homes->values[activation->code->accesses[index].source];
-    memset(payload + home->offset, 0, home->size);
     return XR_RBC_OK;
 }
 

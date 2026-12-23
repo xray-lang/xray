@@ -108,24 +108,6 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
     }
     return true;
 }
-/* ERROR_NARROW of an exact enum and ERROR_ERASE lower to their operand's own
- * LIR value, so an alias shares its root's state instead of carrying the owner
- * a second time. Narrowing an error union projects a member: a value of its own. */
-static uint32_t lower_catch_alias_root(const Lower *c, const XrXirFunction *source, uint32_t value) {
-    while (value >= source->parameter_count) {
-        const XrXirInstruction *op = &source->instructions[value - source->parameter_count];
-        if (op->op != XR_XIR_ERROR_NARROW && op->op != XR_XIR_ERROR_ERASE) break;
-        if (op->op == XR_XIR_ERROR_NARROW) {
-            XrXirType caught = lower_catch_type(c, source, op->args[0]);
-            /* Both a union projection and an erased payload copy introduce
-             * an independent owner, not an alias of the incoming error. */
-            if (caught == XR_XIR_ERROR || lower_is_error_union(c, caught)) break;
-        }
-        value = op->args[0];
-    }
-    return value;
-}
-
 static void lower_array_flow_cell(LowerFunction *f, uint32_t value, XrXirType type) {
     XR_DCHECK(f->cell_count < f->value_count, "each managed state has a distinct source value");
     uint32_t cell = f->cell_count++;
@@ -252,7 +234,7 @@ static bool lower_array_flow_values(LowerFunction *f) {
                 uint32_t use_block = op->op == XR_XIR_PHI ? source->operands[op->args[0] + a - 1] : b;
                 bool parameter = value < source->parameter_count;
                 if (f->value_blocks[value] == use_block || (parameter && !use_block)) continue;
-                if (f->array_values[value] != UINT32_MAX) continue;
+                if (f->array_values[value] != UINT32_MAX || lower_literal(f, value)) continue;
                 /* A borrowed formal outlives every block of the call, so blocks
                  * read it in place. */
                 if (parameter && !lower_formal_adopted(c, c->function, f->consuming, value)) continue;
@@ -268,7 +250,7 @@ static bool lower_array_flow_values(LowerFunction *f) {
                      /* A method that is called at once makes no function value. */
                      definition->op == XR_XIR_CLASS_METHOD_REF))) continue;
                 bool cell = lower_owned_cell(c, c->function, value);
-                uint32_t root = cell ? lower_captured_cell(source, value) : lower_catch_alias_root(c, source, value);
+                uint32_t root = cell ? lower_captured_cell(source, value) : value;
                 if (cell && root < source->parameter_count) continue;
                 if (root != value && root >= source->parameter_count) {
                     if (f->array_values[root] == UINT32_MAX)
@@ -284,6 +266,7 @@ static bool lower_array_flow_values(LowerFunction *f) {
     return true;
 }
 
+static bool lower_replaces(const LowerFunction *, const XrXirInstruction *);
 static void lower_array_flow_liveness(LowerFunction *f, uint32_t b, uint32_t i) {
     if (!f->array_values) return;
     const XrXirFunction *source = f->source;
@@ -305,7 +288,8 @@ static void lower_array_flow_liveness(LowerFunction *f, uint32_t b, uint32_t i) 
         uint32_t cell = f->array_places[receiver];
         if (cell == UINT32_MAX) return;
         size_t at = (size_t)b * f->cell_count + cell;
-        if (op->op != XR_XIR_PLACE_WRITE && !f->define[at]) f->use[at] = 1;
+        bool replaces = op->op == XR_XIR_PLACE_WRITE && (!f->holds || !f->holds[at] || !lower_replaces(f, op));
+        if (!replaces && !f->define[at]) f->use[at] = 1;
         if (op->op == XR_XIR_ARRAY_SET || xr_xir_op_appends(op->op) || op->op == XR_XIR_PLACE_WRITE)
             f->define[at] = 1;
     }

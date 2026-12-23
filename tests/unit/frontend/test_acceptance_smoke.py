@@ -85,7 +85,8 @@ def _record(smoke, case, spec, binary, folder, index, directories):
         (logs / f"{stage}.stderr").write_bytes(stderr)
 
     native = case["mode"] == "build-run"
-    source = ROOT / spec.path if spec.text is None else work / "source.xr"
+    copied = spec.text is not None or "session" in case
+    source = work / "source.xr" if copied else ROOT / spec.path
     name = case["path"]
     diagnostic = case.get("gap", {}).get("first_diagnostic", "")
     stderr = (diagnostic + "\n").encode() if diagnostic else b""
@@ -95,7 +96,7 @@ def _record(smoke, case, spec, binary, folder, index, directories):
         invoke("build", [binary, "build", source, "-o", program[0]], b"", stderr, case["exit_code"])
     if not native or case["expect"] == "pass":
         invoke("run", program, expected, stderr, case["exit_code"])
-    data = source.read_bytes() if spec.text is None else spec.text.encode()
+    data = (ROOT / spec.path).read_bytes() if spec.text is None else spec.text.encode()
     row = dict(id=case["id"], source_sha256=inputs.digest(data), log_directory=str(logs), executed=True, commands=commands,
                group="native" if native else spec.group, status=case["expect"], exit_code=case["exit_code"],
                first_diagnostic=diagnostic)
@@ -247,6 +248,22 @@ class ReceiptTests(unittest.TestCase):
         row["commands"][-2]["argv"][1] = "other.c"
         with self.assertRaisesRegex(ValueError, "VM projection"):
             self.read()
+
+    def test_a_server_example_must_run_as_the_copy_of_its_own_case(self):
+        name = "demos/06-networking/http_server.xr"
+        vm, build = self.by_id[name]["commands"][0], self.by_id["native:" + name]["commands"][0]
+        folder = Path(vm["argv"][2]).parent.parent
+        for command, wrong, reason in (
+                (vm, ROOT / name, "wrong generated source"),
+                (vm, folder / "elsewhere/source.xr", "wrong generated source"),
+                (vm, folder / "case-0/other.xr", "wrong generated source"),
+                (build, folder / "case-none/source.xr", "different generated source directory")):
+            with self.subTest(stage=command["stage"], wrong=wrong.name):
+                original, command["argv"][2] = command["argv"][2], str(wrong)
+                with self.assertRaisesRegex(ValueError, reason):
+                    self.read()
+                command["argv"][2] = original
+        self.read()
 
 
 if __name__ == "__main__":

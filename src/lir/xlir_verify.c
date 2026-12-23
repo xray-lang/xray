@@ -280,10 +280,15 @@ static bool lir_slice_formal_cleanup_target(const XrLirModule *m, const XrLirFun
 
 static bool lir_consumed_formal(const XrLirFunctionData *, uint32_t);
 
-static bool lir_cfg_cell(const XrLirModule *m, XrLirType type);
-static bool lir_managed_cell(const XrLirModule *m, XrLirType type) {
-    return type == XR_LIR_STRING_CELL || lir_cfg_cell(m, type);
+/* The values whose references the general retain and drop count. A string, an
+ * array and a map have their own, and a plain value has nothing to count. */
+static bool lir_counted_value(const XrLirModule *m, XrLirType type) {
+    return xr_lir_failure_snapshot(type) || xr_lir_iterator_handle(type) || xr_lir_atomic_handle(type) ||
+        xr_lir_channel_endpoint(type) || (xr_lir_boxed_type(m, type) && xr_lir_block_owner_type(m, type)) ||
+        xr_lir_cell_value_type(m, type, NULL) || xr_lir_function_owner_type(m, type);
 }
+
+static bool lir_cfg_cell(const XrLirModule *m, XrLirType type);
 static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFunctionData *f,
                                          const XrLirInstructionView *v) {
     XrLirType a = v->operand_count ? f->values[v->operands[0] - 1].type : XR_LIR_TYPE_INVALID;
@@ -445,8 +450,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 (xr_lir_fieldless_error(m, v->type, NULL) ? !v->bits :
                     v->bits <= UINT32_MAX && xr_lir_error_literal_matches(m, v->type, (uint32_t)v->bits));
         case XR_LIR_VALUE_RETAIN:
-            return v->type == a && (xr_lir_failure_snapshot(a) || xr_lir_iterator_handle(a) || xr_lir_atomic_handle(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) ||
-                xr_lir_cell_value_type(m, a, NULL) || xr_lir_function_owner_type(m, a));
+            return v->type == a && lir_counted_value(m, a);
         case XR_LIR_TASK_LOCAL_LOOKUP: return a==v->type && xr_lir_class_payload(m,a,NULL);
         case XR_LIR_TASK_LOCAL_PUSH: return a==b && v->type==XR_LIR_UNIT && xr_lir_class_payload(m,a,NULL);
         case XR_LIR_TASK_LOCAL_POP: return v->type==XR_LIR_UNIT;
@@ -470,8 +474,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return xr_lir_block_owner_type(m, v->type) && (v->type == XR_LIR_ARRAY ? v->bits <= UINT32_MAX &&
                 xr_lir_internal_array_element(m, (XrLirType)v->bits) : !v->bits);
         case XR_LIR_VALUE_DROP:
-            return v->type == XR_LIR_UNIT && (xr_lir_failure_snapshot(a) || xr_lir_iterator_handle(a) || xr_lir_atomic_handle(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) ||
-                xr_lir_cell_value_type(m, a, NULL) || xr_lir_function_owner_type(m, a));
+            return v->type == XR_LIR_UNIT && lir_counted_value(m, a);
         case XR_LIR_PROTECTED_I64_CALL:
             return !v->callee && !v->bits && !v->edge_count &&
                 v->source.path && v->source.line && v->source.column && lir_protected_i64_callback(m, a, v->type) &&
@@ -658,7 +661,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 (v->type == XR_LIR_ARRAY_CELL && a == XR_LIR_ARRAY);
         }
         case XR_LIR_CELL_READ: case XR_LIR_CELL_TAKE: {
-            if (v->op == XR_LIR_CELL_TAKE && !lir_managed_cell(m, a) && !xr_lir_class_ref_payload(m, a)) return false;
+            if (v->op == XR_LIR_CELL_TAKE && !lir_cfg_cell(m, a) && !xr_lir_class_ref_payload(m, a)) return false;
             if (v->bits > 1) return false;
             XrLirCellType cell;
             if (xr_lir_cell_type_view(m, a, &cell) == XR_LIR_OK)
@@ -1050,7 +1053,8 @@ static bool lir_invoke_forwarded(const XrLirModule *m, const XrLirFunctionData *
             (size_t)forwarded_count * sizeof(*v->edges[0].arguments)))) return false;
     for (uint32_t a = 0; a < v->operand_count; ++a) {
         uint32_t id = v->operands[a];
-        if (!xr_lir_invoke_edge_owner_type(m, f->values[id - 1].type) || xr_lir_internal_unowned_value(f, id) ||
+        if (!xr_lir_invoke_edge_owner_type(m, f->values[id - 1].type) ||
+            xr_lir_internal_plain_type(m, f->values[id - 1].type) || xr_lir_internal_unowned_value(f, id) ||
             xr_lir_internal_call_consumes(m, f, v, a)) continue;
         bool forwarded = false;
         for (uint32_t p = 0; p < forwarded_count; ++p)
@@ -2262,72 +2266,6 @@ static bool lir_borrowed_set_formal(const XrLirFunctionData *f, uint32_t value) 
     return row->type == XR_LIR_SET_I64 && row->parameter && !row->block;
 }
 
-static bool lir_frame_cell_owner(const XrLirModule *m, const XrLirFunctionData *f, uint32_t id) {
-    const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, id);
-    return definition && definition->op == XR_LIR_CELL_NEW && lir_managed_cell(m, definition->type);
-}
-
-/* Entry String Cells without recovery preserve their frame lifetime. The
- * shared CFG analysis verifies recovered and later constructors. */
-static XrLirStatus lir_frame_cells(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function,
-    uint8_t *released, XrLirDiagnostic *d) {
-    for (uint32_t id = 1; id <= f->value_count; ++id) {
-        const XrLirValueData *value = &f->values[id - 1];
-        if (value->type != XR_LIR_STRING_CELL || xr_lir_late_string_cell(f, value)) continue;
-        if (!lir_frame_cell_owner(m, f, id) && (!value->parameter || value->block))
-            return xr_lir_internal_error(d, "Managed Cell requires an entry owner or incoming borrow",
-                function, value->block, 0, NULL);
-    }
-    for (uint32_t b = 0; b < f->block_count; ++b) {
-        memset(released, 0, f->value_count);
-        const XrLirBlockData *block = &f->blocks[b];
-        const XrLirInstructionView *term = lir_terminator(f, b);
-        for (uint32_t i = 0; i < block->instruction_count; ++i) {
-            const XrLirInstructionView *v = &block->instructions[i].view;
-            for (uint32_t a = 0; a < v->operand_count; ++a) {
-                uint32_t id = v->operands[a];
-                if (f->values[id - 1].type != XR_LIR_STRING_CELL ||
-                    xr_lir_late_string_cell(f, &f->values[id - 1])) continue;
-                if (released[id - 1])
-                    return xr_lir_internal_error(d, "Managed Cell use follows release", function, b+1, i+1, &v->source);
-                XrLirSliceIntrinsic slice;
-                bool bytes = a == 0 && v->op == XR_LIR_CALL_INTRINSIC &&
-                    xr_lir_slice_intrinsic_view(m, v->intrinsic, &slice) == XR_LIR_OK &&
-                    slice.operation == XR_LIR_SLICE_OP_NEW && slice.binding_type == XR_LIR_STRING_CELL;
-                if (!xr_lir_cell_load(v->op) && v->op != XR_LIR_CELL_WRITE &&
-                    v->op != XR_LIR_CALL && v->op != XR_LIR_STRING_CELL_DROP &&
-                    xr_lir_string_role(m, v) != XR_LIR_STRING_OP_APPEND_CELL &&
-                    xr_lir_string_role(m, v) != XR_LIR_STRING_OP_BORROW_CELL && !bytes)
-                    return xr_lir_internal_error(d, "Managed Cell handle cannot escape its frame",
-                        function, b+1, i+1, &v->source);
-            }
-            if (v->op == XR_LIR_STRING_CELL_DROP) {
-                uint32_t id = v->operands[0];
-                if (xr_lir_late_string_cell(f, &f->values[id - 1])) continue;
-                if (!lir_frame_cell_owner(m, f, id))
-                    return xr_lir_internal_error(d, "incoming Managed Cell borrow cannot be released",
-                        function, b+1, i+1, &v->source);
-                if (f->block_count != 1 && !xr_lir_function_exit(term->op))
-                    return xr_lir_internal_error(d, "frame Managed Cell release requires a normal return",
-                        function, b+1, i+1, &v->source);
-                released[id - 1] = 1;
-            }
-        }
-        for (uint32_t e = 0; e < term->edge_count; ++e)
-            for (uint32_t a = 0; a < term->edges[e].argument_count; ++a)
-                if (f->values[term->edges[e].arguments[a] - 1].type == XR_LIR_STRING_CELL)
-                    return xr_lir_internal_error(d, "Managed Cell handle cannot transfer on an edge",
-                        function, b+1, 0, &term->source);
-        if (xr_lir_function_exit(term->op))
-            for (uint32_t id = 1; id <= f->value_count; ++id)
-                if (f->values[id - 1].type == XR_LIR_STRING_CELL &&
-                    !xr_lir_late_string_cell(f, &f->values[id - 1]) &&
-                    lir_frame_cell_owner(m, f, id) && !released[id - 1])
-                    return xr_lir_internal_error(d, "frame Managed Cell requires release on every normal return",
-                        function, b+1, 0, &term->source);
-    }
-    return XR_LIR_OK;
-}
 #include "xlir_array_cell_flow.inc.c"
 #include "xlir_string_verify.inc.c"
 #include "xlir_ownership.inc.c"
@@ -2396,10 +2334,9 @@ static bool lir_map_reference_live(const XrLirModule *m, const XrLirFunctionData
 }
 static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function,
     const LirGraph *g, uint8_t *owned, uint32_t *borrowed, XrLirDiagnostic *d) {
-    bool managed = false, cells = false, array_cells = false, string_references = false;
+    bool managed = false, array_cells = false, string_references = false;
     for (uint32_t i = 0; i < f->value_count; ++i) {
-        managed |= xr_lir_block_owner_type(m, f->values[i].type) || lir_managed_cell(m, f->values[i].type);
-        cells |= f->values[i].type == XR_LIR_STRING_CELL;
+        managed |= xr_lir_block_owner_type(m, f->values[i].type) || lir_cfg_cell(m, f->values[i].type);
         array_cells |= lir_cfg_cell_value(m, f, &f->values[i]) || lir_cfg_reference(m, f->values[i].type);
         string_references |= f->values[i].type == XR_LIR_STRING_REF;
     }
@@ -2412,10 +2349,6 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
         XrLirStatus status = lir_consumed_formals(f, function, d);
         if (status != XR_LIR_OK) return status;
     }
-    if (cells) {
-        XrLirStatus status = lir_frame_cells(m, f, function, owned, d);
-        if (status != XR_LIR_OK) return status;
-    }
     if (array_cells) {
         XrLirStatus status = lir_array_cells(m, f, function, g, d);
         if (status != XR_LIR_OK) return status;
@@ -2426,7 +2359,7 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
             if (g->rank[term->edges[e].target - 1] <= g->rank[b]) {
                 for (uint32_t a = 0; a < term->edges[e].argument_count; ++a) {
                     XrLirType type = f->values[term->edges[e].arguments[a] - 1].type;
-                    if (lir_managed_cell(m, type))
+                    if (lir_cfg_cell(m, type))
                         return xr_lir_internal_error(d, "loop-carried managed transfer is not supported", function, b + 1, 0, &term->source);
                 }
             }

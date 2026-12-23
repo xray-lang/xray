@@ -47,8 +47,9 @@ static void c_class_ref_instruction(LirC *c, const XrLirInstructionView *v, uint
     c_text(c, "    { XrtManagedStatus status = xrt_place_copy_replace(");
     if (read) c_format(c, "(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NULLABLE}, ", value->first_owner);
     if (create) c_format(c, "(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NULLABLE}", home->first_owner);
-    else c_value(c, binding);
-    if (!read) c_format(c, ", (XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}", value->first_owner);
+    else if (read) c_value(c, binding);
+    else c_binding_target(c, binding, v->operands[1]);
+    if (!read) { c_text(c, ", "); c_binding_source(c, v->operands[create ? 0 : 1]); }
     c_text(c, ", NULL);\n"); c_binding_require(c, source); c_text(c, "    }\n");
 }
 

@@ -12,7 +12,7 @@
 #include "base/xmalloc.h"
 
 typedef struct LirSliceCopyCleanups {
-    XrLirSliceCleanupInsertion *items;
+    XrLirCleanupInsertion *items;
     size_t count, capacity;
 } LirSliceCopyCleanups;
 
@@ -27,9 +27,9 @@ static XrLirStatus lir_slice_copy_cleanup_record(LirSliceCopyCleanups *pending, 
         pending->items = grown; pending->capacity = capacity;
     }
     uint32_t ordinal = output->functions[block.function - 1].blocks[block.id - 1].instruction_count;
-    pending->items[pending->count++] = (XrLirSliceCleanupInsertion){.block=block,.ordinal=ordinal,
+    pending->items[pending->count++] = (XrLirCleanupInsertion){.block=block,.ordinal=ordinal,
         .target={output,block.function,(uint32_t)source->bits},.source=source->source,
-        .formal=source->op == XR_LIR_SLICE_FORMAL_CLEANUP};
+        .op=source->op};
     return XR_LIR_OK;
 }
 
@@ -40,6 +40,6 @@ static XrLirStatus lir_slice_copy_cleanup_finish(LirSliceCopyCleanups *pending, 
         if (!old || old > count || !values[old].id) return XR_LIR_VERIFY_ERROR;
         pending->items[n].target = values[old];
     }
-    return xr_lir_internal_slice_cleanup_batch(output, function, pending->items, pending->count);
+    return xr_lir_internal_cleanup_batch(output, function, pending->items, pending->count);
 }
 #endif

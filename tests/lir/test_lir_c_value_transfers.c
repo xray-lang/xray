@@ -53,7 +53,8 @@ static Fixture fixture(bool pod) {
     for (uint32_t p = 0; p < spec.parameter_count; ++p) OK(xr_lir_function_parameter(m, fn, p, &inputs[p]));
     for (unsigned p = 0; p < 2; ++p) {
         XrLirInstruction retain = {.op=XR_LIR_VALUE_RETAIN, .type=record, .operands=&inputs[p], .operand_count=1};
-        OK(xr_lir_emit_value(m, blocks[0], &retain, &copies[p]));
+        copies[p] = inputs[p];
+        if (!pod) OK(xr_lir_emit_value(m, blocks[0], &retain, &copies[p]));
         OK(xr_lir_block_parameter(m, blocks[1], p, &loop[p]));
         OK(xr_lir_block_parameter(m, blocks[2], p, &exit[p]));
         f.copies[p] = copies[p].id; f.loop[p] = loop[p].id; f.exit[p] = exit[p].id;
@@ -63,8 +64,7 @@ static Fixture fixture(bool pod) {
         OK(xr_lir_block_parameter(m, blocks[2], p, &exit[p]));
     }
     if (!pod) {
-        XrLirInstruction retain = {.op=XR_LIR_VALUE_RETAIN, .type=plain, .operands=&inputs[5], .operand_count=1};
-        OK(xr_lir_emit_value(m, blocks[0], &retain, &plain_copy));
+        plain_copy = inputs[5];
         OK(xr_lir_block_parameter(m, blocks[1], 4, &loop[4]));
         OK(xr_lir_block_parameter(m, blocks[2], 4, &exit[4]));
     }
@@ -77,8 +77,7 @@ static Fixture fixture(bool pod) {
         .edge_count=2, .edges={{blocks[1], swapped, pod ? 4 : 5}, {blocks[2], loop, pod ? 4 : 5}}};
     OK(xr_lir_set_terminator(m, blocks[1], &branch));
     XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT, .operands=&exit[1], .operand_count=1};
-    OK(xr_lir_emit_effect(m, blocks[2], &drop));
-    if (!pod) { drop.operands = &exit[4]; OK(xr_lir_emit_effect(m, blocks[2], &drop)); }
+    if (!pod) OK(xr_lir_emit_effect(m, blocks[2], &drop));
     XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&exit[0], .operand_count=1};
     OK(xr_lir_set_terminator(m, blocks[2], &ret));
     XrLirType callable = 0;
@@ -164,7 +163,7 @@ static void run(bool pod, const char *path) {
      * busy or pending read. */
     else {
         CHECK(strstr(output.bytes, "xrl_move_") && !strstr(output.bytes, "xrl_copy_"));
-        CHECK(strstr(output.bytes, "xrl_return_1_3_3") && !strstr(output.bytes, "xrt_place_edge_transfer"));
+        CHECK(strstr(output.bytes, "xrl_return_1_3_2") && !strstr(output.bytes, "xrt_place_edge_transfer"));
         CHECK(!strstr(output.bytes, "xrl_publish_") && !strstr(output.bytes, "busy") && !strstr(output.bytes, "pending"));
     }
     xr_lir_value_homes_destroy(f.homes); xr_lir_value_layouts_destroy(f.layouts);

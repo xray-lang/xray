@@ -531,7 +531,7 @@ static void pod_function(XrLirModule *m,XrLirType type,const char *name) {
     XrLirBlock block={0}; XrLirValue input={0},result={0};
     OK(xr_lir_add_block(m,f,NULL,0,&block)); OK(xr_lir_set_entry(m,f,block)); OK(xr_lir_function_parameter(m,f,0,&input));
     result=input;
-    if (xr_lir_boxed_type(m,type)) {
+    if (xr_lir_block_owner_type(m,type)) {
         XrLirInstruction copy={.op=XR_LIR_VALUE_RETAIN,.type=type,.operands=&input,.operand_count=1};
         OK(xr_lir_emit_value(m,block,&copy,&result));
     }
@@ -554,13 +554,10 @@ static void pod_facts(void) {
     for (uint32_t i=1;i<=3;++i) {
         XrLirOwnershipFunction view; OK(xr_lir_ownership_function_at(plan,i,&view)); CHECK(!view.unmodeled&&!view.fact_count);
     }
-    XrLirInstructionView *ret=&m->functions[0].blocks[0].instructions[1].view;
-    uint32_t *operand=(uint32_t *)ret->operands,saved=*operand; *operand=m->functions[0].parameters[0];
-    XrLirDiagnostic diagnostic;
-    CHECK(xr_lir_verify(m,&diagnostic)==XR_LIR_VERIFY_ERROR&&strstr(diagnostic.message,"Managed transfer requires"));
-    *operand=saved; OK(xr_lir_verify(m,NULL)); xr_lir_module_destroy(m);
+    CHECK(!xr_lir_block_owner_type(m,record)&&!xr_lir_block_owner_type(m,optional)&&!xr_lir_block_owner_type(m,integer_optional));
+    xr_lir_module_destroy(m);
     CHECK(!xr_lir_ownership_fact_count(plan)); xr_lir_ownership_plan_destroy(plan);
-    puts("POD Record and Nullable emit no RC events while boxed IR lifetime remains checked");
+    puts("POD Record and Nullable own nothing and emit no RC events");
 }
 
 static void unmodeled_constructed(void) {

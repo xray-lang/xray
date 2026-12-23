@@ -127,14 +127,6 @@ KNOWN_DEFECTS = (
     Known("an unused product of two equal products cannot be compiled",
           'fn f(v: i64) {\n    const w = (v * v) * (v * v)\n    print("x")\n}\nf(1)\n', Outcome("ok", "", b"x\n"),
           "refused", "value numbering failed", tolerated=True),
-    Known("a Map bound in a loop cannot be changed in an inner loop after a call that may fail",
-          'enum E { A }\nfn g(v: i64) throws(E) -> i64 { return v }\nfor (n in 0..2) {\n'
-          '    var m: Map<string, i64> = {"a": n}\n    for (x in [1, 2]) { print(try! g(x)); m["b"] = 1 }\n}\n',
-          Outcome("ok", "", b"1\n2\n1\n2\n"), "refused", "managed Cell retirement across invoke", tolerated=True),
-    Known("a nullable scalar variable cannot enter the handler of a call that may fail",
-          "enum E { A }\nfn g(v: i64) throws(E) -> i64 {\n    if (v > 1) { throw E.A }\n    return v\n}\n"
-          "fn f() {\n    var k: bool? = false\n    try { print(g(1)) } catch (h) {}\n    print(k)\n}\nf()\n",
-          Outcome("ok", "", b"1\nfalse\n"), "refused", "non-scalar state across a catch predecessor", tolerated=True),
     Known("the VM keeps a register for every variable that a function lends or a closure captures",
           "fn g(a: ref i64) { a += 1 }\nfn f() {\n" +
           "".join(f"    var v{i} = {i}\n    g(ref v{i})\n" for i in range(260)) + "    print(v0)\n}\nf()\n",

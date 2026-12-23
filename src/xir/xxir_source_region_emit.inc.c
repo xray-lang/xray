@@ -57,12 +57,11 @@ typedef struct SourceRegionOutput {
     XrXirBlock *blocks;
     uint32_t *operands;
     XrXirSourceDebugPoint *points;
-    SourceLexicalInstruction *lexical_instructions;
 } SourceRegionOutput;
 static bool source_region_output_allocate(SourceContext *ctx,
     SourceRegionSize body,SourceRegionOutput *output) {
     /* All published arrays share one arena owner and retain distinct views. */
-    size_t output_bytes=0,instruction_offset=0,block_offset=0,operand_offset=0,point_offset=0,scope_offset=0;
+    size_t output_bytes=0,instruction_offset=0,block_offset=0,operand_offset=0,point_offset=0;
     if (!source_region_span(&output_bytes,body.count,sizeof(XrXirInstruction),
             _Alignof(XrXirInstruction),&instruction_offset) ||
         !source_region_span(&output_bytes,body.block_count,sizeof(XrXirBlock),
@@ -70,9 +69,7 @@ static bool source_region_output_allocate(SourceContext *ctx,
         !source_region_span(&output_bytes,body.operand_count,sizeof(uint32_t),
             _Alignof(uint32_t),&operand_offset) ||
         !source_region_span(&output_bytes,body.count,sizeof(XrXirSourceDebugPoint),
-            _Alignof(XrXirSourceDebugPoint),&point_offset) ||
-        !source_region_span(&output_bytes,body.count,sizeof(SourceLexicalInstruction),
-            _Alignof(SourceLexicalInstruction),&scope_offset)) {
+            _Alignof(XrXirSourceDebugPoint),&point_offset)) {
         return source_fail(ctx,NULL,XR_XIR_BUDGET,"source region output size exhausted");
     }
     unsigned char *storage=output_bytes ? source_alloc(ctx,1,output_bytes) : NULL;
@@ -81,7 +78,6 @@ static bool source_region_output_allocate(SourceContext *ctx,
     output->blocks=body.block_count ? (XrXirBlock *)(storage+block_offset) : NULL;
     output->operands=body.operand_count ? (uint32_t *)(storage+operand_offset) : NULL;
     output->points=body.count ? (XrXirSourceDebugPoint *)(storage+point_offset) : NULL;
-    output->lexical_instructions=body.count ? (SourceLexicalInstruction *)(storage+scope_offset) : NULL;
     return true;
 }
 #include "xxir_source_region_seal.inc.c"
@@ -244,9 +240,6 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
         for (uint32_t row=releases.count?releases.first[i]:SOURCE_RELEASE_NONE;row!=SOURCE_RELEASE_NONE;row=releases.rows[row].next) {
             /* No source text wrote it, so its debug point stays empty. */
-            const SourceInstructionRecipe *here=&body->recipes[i];
-            views.lexical_instructions[emitted]=(SourceLexicalInstruction){here->lexical_scope,here->lexical_statement,
-                here->lexical_parent_statement,false};
             root_values[emitted]=(SourceRootValue){0,XR_XIR_UNIT,UINT32_MAX};
             instructions[emitted++]=(XrXirInstruction){.op=XR_XIR_RELEASE,.type=XR_XIR_UNIT,
                 .args={map[releases.rows[row].value]},.immediate=releases.rows[row].perhaps};
@@ -296,9 +289,6 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
                 !source_region_id(map,value_count,root_values[emitted].peer,&root_values[emitted].peer)) goto invalid;
         }
         views.points[emitted]=body->recipes[i].debug;
-        views.lexical_instructions[emitted] = (SourceLexicalInstruction){
-            body->recipes[i].lexical_scope,body->recipes[i].lexical_statement,
-            body->recipes[i].lexical_parent_statement,body->recipes[i].crosses};
         instructions[emitted++]=op;
       }
     }
@@ -309,25 +299,6 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
     if (region && !source_region_detach(ctx,region,map)) goto done;
     if (seal) {
         source_region_attach(body,map,output);
-        body->lexical_instructions = views.lexical_instructions;
-        for (SourceLexicalEvent *record=body->lexical_events;record;record=record->next) {
-            XirLexicalEvent *event=&record->event;
-            uint32_t block;
-            if (!source_region_id(blocks,body->block_count,event->block,&block)) goto invalid;
-            XrXirBlock source=body->blocks[layout[block]].block;
-            if (record->offset>source.count || !source.count) goto invalid;
-            /* A release belongs in front of whatever else happens at its place. */
-            uint32_t at=source.first+(record->offset<source.count ? record->offset : source.count-1);
-            event->block=block;
-            event->instruction=map[parameters+at]-parameters;
-            event->position=!record->offset && event->instruction==emitted_blocks[block].first ? XIR_LEXICAL_BLOCK_ENTRY :
-                record->offset<source.count ? XIR_LEXICAL_BEFORE : XIR_LEXICAL_AFTER;
-            if (event->value!=UINT32_MAX && !source_region_id(map,value_count,event->value,&event->value)) goto invalid;
-        }
-        for (uint32_t b=0;b<body->binding_copy_count;++b) {
-            uint32_t *value=&body->binding_copies[b].value;
-            if (*value!=UINT32_MAX && !source_region_id(map,value_count,*value,value)) goto invalid;
-        }
     }
     if(seal)for(SourceHirProjection *use=body->typed_projections;use;use=use->next) {
         uint32_t value=UINT32_MAX,block=UINT32_MAX,recipe=UINT32_MAX;
