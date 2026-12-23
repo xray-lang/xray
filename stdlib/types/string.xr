@@ -7,42 +7,44 @@ enum StringSliceError {
 }
 // @native-type id=2
 struct string {
-    // @native-operation STRING_FROM_UTF8 allocation=may_heap failures=utf8,allocation,retain,limit ownership=owned
+    @native("string_from_utf8", builtin)
     static fromUtf8(bytes: Slice<u8>) throws(Utf8Error) -> string
+    @native("string_from_utf8_lossy", builtin)
     static fromUtf8Lossy(bytes: Slice<u8>) -> string
-    // @native-operation STRING_FROM_RUNE allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("string_from_rune", builtin)
     static fromRune(value: rune) -> string
-    // @native-operation STRING_JOIN allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("string_join", builtin)
     static join(parts: Array<string>, separator?: string) -> string
-    // @native-operation STRING_CONTAINS allocation=no_heap failures=none ownership=owned
+    @native("string_contains", builtin)
     contains(search: string) -> bool
-    // @native-operation STRING_INDEX_OF allocation=no_heap failures=bounds,limit ownership=owned
+    @native("string_index_of", builtin)
     indexOf(search: string, start?: i64) -> i64
-    // @native-operation STRING_LAST_INDEX_OF allocation=no_heap failures=limit ownership=owned
+    @native("string_last_index_of", builtin)
     lastIndexOf(search: string) -> i64
-    // @native-operation STRING_SLICE allocation=may_heap failures=bounds,allocation,retain,limit ownership=owned
+    @native("string_slice", builtin)
     slice(start: i64, end?: i64) -> string
+    @native("string_slice_bytes", unimplemented)
     sliceBytes(start: i64, end: i64) -> string
-    // @native-operation STRING_TO_STRING allocation=no_heap failures=retain ownership=owned
+    @native("string_to_string", builtin)
     toString() -> string
-    // @native-operation STRING_SPLIT allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("string_split", builtin)
     split(separator: string) throws(StringPatternError) -> Array<string>
-    // @native-operation STRING_REPLACE allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("string_replace", builtin)
     replace(search: string, replacement: string) throws(StringPatternError) -> string
-    // @native-operation STRING_REPLACE_ALL allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("string_replace_all", builtin)
     replaceAll(search: string, replacement: string) throws(StringPatternError) -> string
-    // @native-operation STRING_REPEAT allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("string_repeat", builtin)
     repeat(count: i64) -> string
-    // @native-operation STRING_STARTS_WITH allocation=no_heap failures=none ownership=owned
+    @native("string_starts_with", builtin)
     startsWith(search: string) -> bool
-    // @native-operation STRING_ENDS_WITH allocation=no_heap failures=none ownership=owned
+    @native("string_ends_with", builtin)
     endsWith(search: string) -> bool
     // Owned UTF-8 byte bridge.
-    // @native-operation STRING_COPY_BYTES allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("string_copy_bytes", builtin)
     copyBytes() -> Array<u8>
     // Borrowed UTF-8 bytes; readonly because strings are immutable.
-    // @lowered
+    @native("string_bytes", builtin)
     bytes() -> Slice<u8>
-    // @native-operation STRING_RUNES allocation=may_heap failures=allocation,retain,limit ownership=owned
+    @native("string_runes", builtin)
     runes() -> Iterator<rune>
 }

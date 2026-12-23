@@ -170,9 +170,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             self.assertEqual(entry["column"], member.column)
             self.assertEqual(entry["source"], "stdlib/types/string.xr")
             self.assertEqual(entry["operation"], member.operation)
-            self.assertEqual(entry["xir_admitted"], member.name in {
-                "contains", "startsWith", "endsWith", "indexOf", "lastIndexOf", "toString", "repeat",
-                "copyBytes", "replace", "replaceAll", "fromUtf8", "fromRune", "join", "slice", "split", "runes"})
+            self.assertEqual(entry["xir_admitted"], member.name != "sliceBytes")
         self.assertEqual(actual["fromUtf8"]["operation"], "STRING_FROM_UTF8")
         self.assertEqual(actual["fromUtf8"]["signature"], "(bytes: Slice<u8>) throws(Utf8Error): string")
         self.assertEqual((actual["fromRune"]["native_member_id"], actual["fromRune"]["operation"],
@@ -190,10 +188,8 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         self.assertEqual((actual["runes"]["native_member_id"], actual["runes"]["operation"],
                           actual["runes"]["signature"]),
                          (19, "STRING_RUNES", "(): Iterator<rune>"))
-        unadmitted = {entry["name"] for entry in actual.values() if not entry["xir_admitted"]}
-        self.assertEqual({"fromUtf8Lossy", "sliceBytes", "bytes"}, unadmitted)
         self.assertEqual((actual["bytes"]["native_member_id"], actual["bytes"]["signature"],
-                          actual["bytes"]["operation"]), (18, "(): Slice<u8>", "NONE"))
+                          actual["bytes"]["operation"]), (18, "(): Slice<u8>", "STRING_BYTES"))
 
     def test_native_identity_rejects_relocated_declarations(self) -> None:
         with self.assertRaises(ValueError):

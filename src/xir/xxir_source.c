@@ -2348,14 +2348,15 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
         if (ctx->diagnostic.status != XR_XIR_OK) return false;
         if (source_pointer_namespace(ctx,member->object)) return source_pointer_null_call(ctx,node,value);
         if (source_string_static_receiver(ctx,callee)) {
-            if (source_text_same(ctx,callee,member->name,"fromUtf8"))
-                return source_from_utf8_call(ctx,node,value);
-            if (source_text_same(ctx,callee,member->name,"fromUtf8Lossy"))
-                return source_from_utf8_lossy_call(ctx,node,value);
-            if (source_text_same(ctx,callee,member->name,"fromRune"))
-                return source_string_from_rune_call(ctx,node,value);
-            if (source_text_same(ctx,callee,member->name,"join"))
-                return source_string_join_call(ctx,node,value);
+            const XrNativeMemberDeclaration *made = source_native_member(ctx,
+                xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING), member->name);
+            switch (made ? made->operation : XR_NATIVE_OPERATION_NONE) {
+            case XR_NATIVE_OPERATION_STRING_FROM_UTF8: return source_from_utf8_call(ctx,node,value);
+            case XR_NATIVE_OPERATION_STRING_FROM_UTF8_LOSSY: return source_from_utf8_lossy_call(ctx,node,value);
+            case XR_NATIVE_OPERATION_STRING_FROM_RUNE: return source_string_from_rune_call(ctx,node,value);
+            case XR_NATIVE_OPERATION_STRING_JOIN: return source_string_join_call(ctx,node,value);
+            default: break;
+            }
         }
         if (source_task_aggregate_receiver(ctx,callee))
             return source_task_aggregate_call(ctx,node,value);

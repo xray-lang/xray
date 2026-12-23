@@ -12,8 +12,7 @@
 static bool source_string_bytes_contract(const AstNode *node,XrXirType receiver,
     const XrNativeMemberDeclaration *member) {
     const CallExprNode *call=&node->as.call_expr;
-    return receiver==XR_XIR_STRING && member && member==xr_native_declaration_member(
-            xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING),"bytes") &&
+    return receiver==XR_XIR_STRING && member && member->operation==XR_NATIVE_OPERATION_STRING_BYTES &&
         !call->arg_count && !call->type_arg_count && !call->default_arg_count;
 }
 

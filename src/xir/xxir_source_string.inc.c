@@ -204,7 +204,7 @@ static bool source_string_call(SourceContext *ctx, AstNode *node, SourceValue re
     if (member && (member->operation==XR_NATIVE_OPERATION_STRING_SPLIT ||
         member->operation==XR_NATIVE_OPERATION_STRING_REPLACE || member->operation==XR_NATIVE_OPERATION_STRING_REPLACE_ALL))
         return source_string_pattern_call(ctx,node,receiver,member,value);
-    if (member && member==xr_native_declaration_member(native,"bytes"))
+    if (member && member->operation==XR_NATIVE_OPERATION_STRING_BYTES)
         return source_string_bytes_call(ctx,node,receiver,member,value);
     if (member && member->operation==XR_NATIVE_OPERATION_STRING_COPY_BYTES)
         return source_string_copy_bytes_call(ctx,node,receiver,member,value);

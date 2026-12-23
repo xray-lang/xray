@@ -14,10 +14,10 @@ import embed_native_types as embed
 
 
 TYPES = ('array', 'string', 'map', 'set', 'i64', 'f64', 'bool', 'rune')
-# What no back end can run yet, or what the compiler knows by another way than its operation.
+# What no back end can run yet.
 WITHOUT_OPERATION = {
     'array': {'ptr', 'mutPtr', 'iterator', 'entriesIterator'},
-    'string': {'fromUtf8Lossy', 'sliceBytes', 'bytes'},
+    'string': {'sliceBytes'},
     'map': {'iterator', 'entriesIterator', 'toString'}, 'set': {'iterator', 'toString'},
     'i64': {'toBigInt'}, 'f64': {'toFixed'}, 'bool': set(), 'rune': set(),
 }
