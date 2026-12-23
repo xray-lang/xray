@@ -277,7 +277,8 @@ def _run(root: Path, row: dict, binary: Path, stdlib: Path, timeout: float, scra
         verify_input()
         if stages == STAGES:
             result["check"] = run("check", [binary, "check", source], data=b"")
-            result["vm"] = run("vm", [binary, "run", source, *args], data=data)
+            result["vm"] = run("vm", [binary, "run", source, *args], data=data,
+                               timeout=semantics.vm_limit(key, timeout))
             verify_input()
             # A fresh output name only becomes available after the VM has retired.
             output = Path(tempfile.mkdtemp(prefix="link-", dir=work)) / platform.exe_name("program")
