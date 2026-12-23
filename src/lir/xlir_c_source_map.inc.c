@@ -80,14 +80,14 @@ static void c_calls_walk(LirC *c, uint8_t *marks, LirCCalls *stack) {
                 if (top->id && m->functions[top->id - 1].extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64)
                     *mark |= C_CALLS_RECURSE;
                 *mark = (uint8_t)((*mark & ~C_CALLS_OPEN) | C_CALLS_DONE);
-                if (--depth) marks[stack[depth - 1].id] |= *mark & C_CALLS_RECURSE;
+                if (--depth) marks[stack[depth - 1].id] |= (uint8_t)(*mark & C_CALLS_RECURSE);
                 continue;
             }
             uint8_t *mark = &marks[callee];
             /* Making the function value already counted as the call. */
             if (top->id) *mark |= *mark & C_CALLS_ONCE ? C_CALLS_SHARED : C_CALLS_ONCE;
             if (*mark & C_CALLS_OPEN) marks[top->id] |= C_CALLS_RECURSE;
-            else if (*mark & C_CALLS_DONE) marks[top->id] |= *mark & C_CALLS_RECURSE;
+            else if (*mark & C_CALLS_DONE) marks[top->id] |= (uint8_t)(*mark & C_CALLS_RECURSE);
             else {
                 XR_DCHECK(depth <= c->closure_count, "the walk opens each function once");
                 *mark |= C_CALLS_OPEN;
