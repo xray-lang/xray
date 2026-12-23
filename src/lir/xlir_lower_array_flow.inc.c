@@ -64,7 +64,7 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
             uint32_t value = source->parameter_count + i;
             const XrXirInstruction *op = &source->instructions[i];
             f->value_blocks[value] = b;
-            if (!lower_cell_new(op->op)) continue;
+            if (!xr_xir_op_makes_cell(op->op)) continue;
             XrXirType payload = xr_xir_cell_element(c->source->types, op->type);
             bool promotable = lower_type(c, op->type) == XR_LIR_ARRAY_CELL ||
                 lower_type(c, op->type) == XR_LIR_MAP_STRING_I64_CELL || lower_string_map_type(c, payload) ||

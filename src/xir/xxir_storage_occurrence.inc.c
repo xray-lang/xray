@@ -139,7 +139,7 @@ static bool storage_repeated_cell(XirStorageFlow *flow, uint32_t function, uint3
     if (root < parameters)
         return false;
     XrXirOp operation = flow->rows[function].operations[root - parameters].op;
-    if (operation != XR_XIR_CELL_NEW && operation != XR_XIR_CELL_NEW_TAKE)
+    if (!xr_xir_op_makes_cell(operation))
         return false;
     if (!storage_allocation_repeats(flow, function, root))
         return false;
@@ -426,7 +426,7 @@ static bool storage_temporal_handle(XirStorageFlow *flow, uint32_t function, uin
             continue;
         XrXirOp operation =
             flow->rows[function].operations[root - flow->rows[function].body->parameter_count].op;
-        if ((operation != XR_XIR_CELL_NEW && operation != XR_XIR_CELL_NEW_TAKE) ||
+        if (!xr_xir_op_makes_cell(operation) ||
             !storage_allocation_repeats(flow, function, root))
             continue;
         XirStorageValuePoint point = {

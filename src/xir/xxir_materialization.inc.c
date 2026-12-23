@@ -93,7 +93,7 @@ static bool materialization_opcode(XrXirOp op) {
     case XR_XIR_TUPLE_NEW:case XR_XIR_NULLABLE_NONE:case XR_XIR_NULLABLE_SOME:
     case XR_XIR_STRUCT_NEW:case XR_XIR_ENUM_NEW:case XR_XIR_ARRAY_NEW:
     case XR_XIR_ARRAY_WITH_CAPACITY:case XR_XIR_ARRAY_RESERVE:case XR_XIR_ARRAY_PUSH:
-    case XR_XIR_CELL_NEW:case XR_XIR_CELL_READ:case XR_XIR_CELL_PLACE:
+    case XR_XIR_CELL_NEW:case XR_XIR_CELL_NEW_TAKE:case XR_XIR_CELL_READ:case XR_XIR_CELL_PLACE:
     case XR_XIR_CALL:case XR_XIR_RELEASE:return true;
     default:return false;
     }

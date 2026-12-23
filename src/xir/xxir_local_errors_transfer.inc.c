@@ -42,7 +42,7 @@ static XrXirStatus local_error_instruction(LocalErrorCfg *cfg,uint32_t index) {
     if (op->op==XR_XIR_PHI) return XR_XIR_OK;
     if (out) {
         memset(out,0,(size_t)cfg->words*sizeof(*out));
-        if (local_error_copy(op->op) || op->op==XR_XIR_CELL_NEW ||
+        if (local_error_copy(op->op) || xr_xir_op_makes_cell(op->op) ||
             op->op==XR_XIR_CELL_READ || op->op==XR_XIR_LOCAL_NEW || op->op==XR_XIR_LOCAL_READ ||
             op->op==XR_XIR_OWNED_LOCAL_NEW || op->op==XR_XIR_OWNED_LOCAL_READ ||
             op->op==XR_XIR_SCALAR_LOCAL_NEW || op->op==XR_XIR_SCALAR_LOCAL_READ) {

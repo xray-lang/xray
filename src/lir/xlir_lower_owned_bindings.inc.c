@@ -38,10 +38,10 @@ static bool lower_owned_bindings(Lower *c) {
                         value - body->parameter_count >= body->instruction_count)
                         return lower_unsupported(c, "owned captured binding requires its actual local Cell constructor");
                     const XrXirInstruction *source = &body->instructions[value - body->parameter_count];
-                    if (source->op != XR_XIR_COPY && source->op != XR_XIR_CELL_NEW)
+                    if (source->op != XR_XIR_COPY && !xr_xir_op_makes_cell(source->op))
                         return lower_unsupported(c, "owned captured binding has no local Cell identity");
                     if (!lower_owned_binding_mark(c, f, value)) return false;
-                    if (source->op == XR_XIR_CELL_NEW) break;
+                    if (xr_xir_op_makes_cell(source->op)) break;
                     value = source->args[0];
                 }
                 if (!lower_owned_binding_mark(c, (uint32_t)op->immediate, p)) return false;

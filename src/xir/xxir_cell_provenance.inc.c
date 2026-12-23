@@ -721,7 +721,7 @@ static bool cell_proof_edge_row(CellProofBuild *build,uint32_t f,uint32_t i,
     uint32_t result = begin+function->parameter_count+i;
     bool cell = cell_proof_tracking(proof,f,function->parameter_count+i) == 1;
     if (op->op == XR_XIR_CELL_PROJECT && !cell_proof_project_identity(build,f,op->args[0])) return false;
-    if (cell && (op->op == XR_XIR_CELL_NEW || op->op==XR_XIR_CELL_NEW_TAKE)) {
+    if (cell && xr_xir_op_makes_cell(op->op)) {
         if (!cell_proof_seed(build,result,XR_XIR_CELL_ORIGIN_OWNED)) return false;
     } else if (cell && op->op == XR_XIR_PROTECTED_SLOT_REF) {
         if (!cell_proof_seed(build, result, XR_XIR_CELL_ORIGIN_SCOPED)) return false;
@@ -799,7 +799,7 @@ static bool cell_proof_zero_operands(CellProofBuild *build,uint32_t f,
     if (!build->body->range || run->varying&UINT32_C(1)) return true;
     const XrXirInstruction *op=&run->operation;
     if (!((build)->status == XR_XIR_OK)) return false;
-    if (op->op==XR_XIR_CELL_NEW || op->op==XR_XIR_CELL_READ || op->op==XR_XIR_CELL_WRITE ||
+    if (xr_xir_op_makes_cell(op->op) || op->op==XR_XIR_CELL_READ || op->op==XR_XIR_CELL_WRITE ||
         op->op==XR_XIR_CELL_LOCAL_WRITE || op->op==XR_XIR_SLOT_INIT || op->op==XR_XIR_SLOT_STORE)
         return true;
     if (xr_xir_op_uses_operand_table(op->op) && run->varying&UINT32_C(8)) return true;

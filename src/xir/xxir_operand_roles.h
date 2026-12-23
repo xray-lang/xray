@@ -15,6 +15,10 @@
 #include "xxir_declarations.h"
 #include "../types/xty_pool.h"
 
+/* A new Cell shares its first value with another owner, or takes it over. */
+static inline bool xr_xir_op_makes_cell(XrXirOp op) {
+    return op == XR_XIR_CELL_NEW || op == XR_XIR_CELL_NEW_TAKE;
+}
 /* Classification is not permission or publication evidence. */
 static inline bool xr_xir_op_is_scoped_spawn(XrXirOp op) {
     return op == XR_XIR_SCOPED_GO || op == XR_XIR_SCOPED_GO_MAIN || op == XR_XIR_SCOPED_GO_PINNED;
@@ -53,7 +57,7 @@ static inline bool xr_xir_cell_is_unit(const XrXirTypes *types, XrXirType cell) 
 static inline uint32_t xr_xir_cell_payload_operands(const XrXirTypes *types,
     XrXirType cell, XrXirOp op) {
     bool unit = xr_xir_cell_is_unit(types, cell);
-    return op == XR_XIR_CELL_NEW || op==XR_XIR_CELL_NEW_TAKE ? !unit :
+    return xr_xir_op_makes_cell(op) ? !unit :
         op == XR_XIR_CELL_READ || op==XR_XIR_CELL_TAKE ? 1u : 1u + !unit;
 }
 

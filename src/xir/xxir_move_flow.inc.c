@@ -105,7 +105,7 @@ static XrXirStatus move_source(const XrXirFunction *function,uint32_t value,bool
     if(cell) {
         if(value<function->parameter_count)return XR_XIR_BAD_VALUE;
         XrXirOp producer=function->instructions[value-function->parameter_count].op;
-        if(producer!=XR_XIR_CELL_NEW&&producer!=XR_XIR_CELL_NEW_TAKE)return XR_XIR_BAD_VALUE;
+        if(!xr_xir_op_makes_cell(producer))return XR_XIR_BAD_VALUE;
         type=xr_xir_cell_element(context->module->types,type);
     } else {
         if(xr_xir_type_is_cell(context->module->types,type)||xr_xir_place_kind(function,value)!=XR_XIR_PLACE_NONE)

@@ -72,7 +72,7 @@ static XrXirStatus view_access_class_seed(ViewAccess *a,uint32_t value,bool *fre
             uint32_t cell=op->args[0];bool stable=false;
             status=view_access_class_local_cell(a,cell,&stable);if(status!=XR_XIR_OK || !stable)return status;
             const XrXirInstruction *owner=&a->body->instructions[cell-a->body->parameter_count];
-            if(owner->op!=XR_XIR_CELL_NEW || xr_xir_operand_type(a->body,owner->args[0])!=type)return XR_XIR_OK;
+            if(!xr_xir_op_makes_cell(owner->op) || xr_xir_operand_type(a->body,owner->args[0])!=type)return XR_XIR_OK;
             value=owner->args[0];continue;
         }
         if(op->op!=XR_XIR_CALL || op->immediate<0 || (uint64_t)op->immediate>=module->function_count)

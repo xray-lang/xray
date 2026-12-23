@@ -1221,8 +1221,8 @@ static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, Source
             if (input >= parameters && input - parameters < body->count && body->recipes[input - parameters].root.kind == 2)
                 body->recipes[input - parameters].root.peer = own;
         }
-    } else if (op.op == XR_XIR_CELL_NEW || op.op==XR_XIR_CELL_NEW_TAKE || op.op == XR_XIR_CELL_WRITE || op.op==XR_XIR_CELL_WRITE_TAKE) {
-        bool construct=op.op==XR_XIR_CELL_NEW||op.op==XR_XIR_CELL_NEW_TAKE;
+    } else if (xr_xir_op_makes_cell(op.op) || op.op == XR_XIR_CELL_WRITE || op.op==XR_XIR_CELL_WRITE_TAKE) {
+        bool construct=xr_xir_op_makes_cell(op.op);
         uint32_t input = op.args[construct?0:1], parameters = ctx->functions[ctx->function].parameter_count;
         if (input >= parameters && input - parameters < body->count && body->recipes[input - parameters].root.kind == 2)
             body->recipes[input - parameters].root.peer = construct ? own : op.args[0];

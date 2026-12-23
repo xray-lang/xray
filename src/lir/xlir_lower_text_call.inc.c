@@ -43,7 +43,7 @@ static bool lower_text_call_target(Lower *c, const XrXirFunction *f, const XrXir
     if (target->parameters[0] != XR_XIR_STRING) {
         if (xr_xir_cell_element(c->source->types,target->parameters[0]) != XR_XIR_STRING ||
             captured < f->parameter_count || captured - f->parameter_count >= f->instruction_count ||
-            f->instructions[captured - f->parameter_count].op != XR_XIR_CELL_NEW ||
+            !xr_xir_op_makes_cell(f->instructions[captured - f->parameter_count].op) ||
             lower_module_cell(c,c->function,captured) != UINT32_MAX) return false;
     }
     XirClosureStorage storage;
@@ -74,7 +74,7 @@ static const char *lower_text_call_uses(Lower *c, const XrXirFunction *f, uint32
             uint32_t value = table ? f->operands[op->args[0] + a] : op->args[a];
             uint32_t origin = lower_text_origin(f, plan, value);
             if (!origin) continue;
-            if (count != 1 || (op->op != XR_XIR_COPY && op->op != XR_XIR_CELL_NEW && op->op != XR_XIR_CELL_READ) ||
+            if (count != 1 || (op->op != XR_XIR_COPY && !xr_xir_op_makes_cell(op->op) && op->op != XR_XIR_CELL_READ) ||
                 (!synchronous && value - f->parameter_count + 1 != i))
                 return "String closure binding has an observable use";
             plan[i] = origin;

@@ -42,11 +42,11 @@ static void lower_count_operand_uses(const Lower *c,const XrXirFunction *f,uint8
         } else if (op->op==XR_XIR_SLOT_INIT || op->op==XR_XIR_SLOT_STORE) {
             const XrXirDeclarations *d=c->source->declarations;
             count=xr_xir_slot_payload_operands(d->slots,d->slot_count,op);
-        } else if (op->op==XR_XIR_CELL_NEW || op->op==XR_XIR_CELL_NEW_TAKE ||
+        } else if (xr_xir_op_makes_cell(op->op) ||
                    op->op==XR_XIR_CELL_READ || op->op==XR_XIR_CELL_TAKE ||
                    op->op==XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_WRITE_TAKE ||
                    op->op==XR_XIR_CELL_LOCAL_WRITE) {
-            XrXirType cell=op->op==XR_XIR_CELL_NEW || op->op==XR_XIR_CELL_NEW_TAKE ?
+            XrXirType cell=xr_xir_op_makes_cell(op->op) ?
                 op->type : xr_xir_operand_type(f,args[0]);
             count=xr_xir_cell_payload_operands(c->source->types,cell,op->op);
         }

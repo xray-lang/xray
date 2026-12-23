@@ -16,7 +16,7 @@ typedef struct LowerByteView { uint32_t at[5]; } LowerByteView;
 
 static bool lower_byte_view_shape(const Lower *c, const XrXirFunction *f, uint32_t at, uint32_t end, LowerByteView *shape) {
     const XrXirInstruction *root = &f->instructions[at];
-    if (root->op != XR_XIR_CELL_NEW && root->op != XR_XIR_CELL_READ) return false;
+    if (!xr_xir_op_makes_cell(root->op) && root->op != XR_XIR_CELL_READ) return false;
     for (uint32_t n = 0; n < 5; at = xr_xir_next_operation(f, at + 1), ++n) {
         if (at >= end) return false;
         shape->at[n] = at;
@@ -30,7 +30,7 @@ static bool lower_byte_view_shape(const Lower *c, const XrXirFunction *f, uint32
     if (!slice || slice->kind != XR_XIR_TYPE_SLICE || slice->element != XR_XIR_U8) return false;
     const uint32_t *operands = f->operands + view->args[0];
     if (operands[1] != f->parameter_count + shape->at[1] || operands[2] != f->parameter_count + shape->at[2]) return false;
-    if (root->op == XR_XIR_CELL_NEW)
+    if (xr_xir_op_makes_cell(root->op))
         return operands[0] == value && lower_module_cell(c, c->function, value) == UINT32_MAX &&
             xr_xir_cell_element(c->source->types, root->type) == XR_XIR_STRING;
     return root->op == XR_XIR_CELL_READ && root->type == XR_XIR_STRING && operands[0] == root->args[0];
@@ -54,9 +54,9 @@ static LowerXirReads lower_xir_reads(const Lower *c, const XrXirFunction *f, con
         .count = group ? op->args[1] : arity[op->op], .first = op->op == XR_XIR_PHI ? 1u : 0u};
     reads.step = reads.first + 1;
     if (op->op == XR_XIR_RETURN) reads.count = f->result != XR_XIR_UNIT;
-    if (op->op == XR_XIR_CELL_NEW || op->op == XR_XIR_CELL_READ || op->op == XR_XIR_CELL_WRITE ||
+    if (xr_xir_op_makes_cell(op->op) || op->op == XR_XIR_CELL_READ || op->op == XR_XIR_CELL_WRITE ||
         op->op == XR_XIR_CELL_LOCAL_WRITE) {
-        XrXirType type = op->op == XR_XIR_CELL_NEW ? op->type : xr_xir_operand_type(f, reads.args[0]);
+        XrXirType type = xr_xir_op_makes_cell(op->op) ? op->type : xr_xir_operand_type(f, reads.args[0]);
         reads.count = xr_xir_cell_payload_operands(c->source->types, type, op->op);
     } else if (op->op == XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(c->source->types, op->type)) {
         reads.count = 0;
@@ -103,7 +103,7 @@ static bool lower_byte_lengths(Lower *c, const XrXirFunction *f) {
             if (!lower_byte_view_shape(c, f, at, block->first + block->count, &shape)) continue;
             const XrXirInstruction *root = &f->instructions[at], *next = &f->instructions[shape.at[4]];
             uint32_t view = shape.at[3];
-            bool temporary = root->op == XR_XIR_CELL_NEW;
+            bool temporary = xr_xir_op_makes_cell(root->op);
             bool length = next->op == XR_XIR_VIEW_LEN && next->args[0] == f->parameter_count + view;
             if (!length && (!temporary || !b)) continue;
             if (!plan) {

@@ -83,8 +83,8 @@ static uint32_t buffer_scoped_use_count(const XrXirModule *module,const XrXirFun
     if(op->op==XR_XIR_NULLABLE_SOME&&xr_xir_nullable_is_unit(module->types,op->type))return 0;
     if(op->op==XR_XIR_SLOT_INIT||op->op==XR_XIR_SLOT_STORE)
         return xr_xir_slot_payload_operands(module->declarations->slots,module->declarations->slot_count,op);
-    if(op->op==XR_XIR_CELL_NEW||op->op==XR_XIR_CELL_READ||op->op==XR_XIR_CELL_WRITE||op->op==XR_XIR_CELL_LOCAL_WRITE) {
-        XrXirType type=op->op==XR_XIR_CELL_NEW?op->type:xr_xir_operand_type(body,op->args[0]);
+    if(xr_xir_op_makes_cell(op->op)||op->op==XR_XIR_CELL_READ||op->op==XR_XIR_CELL_WRITE||op->op==XR_XIR_CELL_LOCAL_WRITE) {
+        XrXirType type=xr_xir_op_makes_cell(op->op)?op->type:xr_xir_operand_type(body,op->args[0]);
         return xr_xir_cell_payload_operands(module->types,type,op->op);
     }
     return xr_xir_op_uses_operand_table(op->op)?op->args[1]:buffer_scoped_operands[op->op];
