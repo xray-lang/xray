@@ -189,6 +189,10 @@ static XrHirDefId named_by(HirBuilder *b, XrHirId node) {
         return subject_of(b, row->data);
     if (row->kind == XR_HIR_NODE_TYPE_NAME && row->data)
         return subject_of(b, type_at(b, row->data)->target);
+    if (row->kind == XR_HIR_NODE_SPECIALIZE) {
+        XrHirDefId type = named_by(b, ((const XrHirId *)b->tree->tables[XR_HIR_TABLE_LINKS].rows)[row->first]);
+        return names_type(def_at(b, type)->kind) ? type : 0;
+    }
     return 0;
 }
 
@@ -480,14 +484,15 @@ static XrHirId build_fields(HirBuilder *b, const AstNode *syntax) {
     const EnumConstructNode *made = &syntax->as.enum_construct;
     const StructLiteralNode *value = &syntax->as.struct_literal;
     XrHirId node = open_node(b, variant ? XR_HIR_NODE_VARIANT : XR_HIR_NODE_AGGREGATE, syntax);
+    bool applies = !variant && value->type_arg_count > 0;
+    XrHirId applied = applies ? open_hidden(b, XR_HIR_NODE_SPECIALIZE, value->type_path) : 0;
     XrHirId path = build(b, variant ? made->variant_path : value->type_path);
     int count = variant ? made->field_count : value->field_count;
     uint32_t members = member_rows(b, variant ? made->field_names : value->field_names,
         variant ? made->field_name_spans : value->field_name_spans, count);
     XrHirSyntaxId types = variant ? 0 : type_list(b, value->type_args, value->type_arg_count);
     find_members(b, named_by(b, path), members, count);
-    if (types) {
-        XrHirId applied = open_hidden(b, XR_HIR_NODE_SPECIALIZE, value->type_path);
+    if (applies) {
         node_at(b, applied)->data = types;
         path = close_node(b, applied, path, 0, 0, 1);
     }

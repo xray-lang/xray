@@ -20,7 +20,7 @@
 #include "../shared/xr_link_mode.h"
 #include <string.h>
 
-enum { HIR_DEPTH_LIMIT = 2048, HIR_POLL_INTERVAL = 1024, HIR_LINK_LIMIT = 64 };
+enum { HIR_DEPTH_LIMIT = 2048, HIR_POLL_INTERVAL = 1024 };
 
 typedef struct HirLoop {
     struct HirLoop *parent;
@@ -359,11 +359,8 @@ static void find_members(HirBuilder *b, XrHirDefId owner, uint32_t first, int co
     }
 }
 
-/* What a definition stands for once imports and aliases of names are followed. */
 static XrHirDefId subject_of(HirBuilder *b, XrHirDefId definition) {
-    for (uint32_t step = 0; step < HIR_LINK_LIMIT && def_at(b, definition)->target; ++step)
-        definition = def_at(b, definition)->target;
-    return definition;
+    return xr_hir_tree_subject(b->tree, definition);
 }
 
 static bool is_local_value(const XrHirDefinition *definition) {
@@ -395,7 +392,6 @@ static void refer(HirBuilder *b, XrHirId node, const char *name, XrHirSpan at) {
 #include "xhir_tree_expression.inc.c"
 #include "xhir_tree_statement.inc.c"
 #include "xhir_tree_items.inc.c"
-#include "xhir_tree_calls.inc.c"
 
 static void builder_free(HirBuilder *b) {
     xr_compile_resources_free(b->pending);
@@ -427,12 +423,15 @@ static void publish(XrHirTree *tree) {
     VIEW(unresolved, unresolved_count, XR_HIR_TABLE_UNRESOLVED);
 #undef VIEW
     view->spans = tables[XR_HIR_TABLE_SPANS].rows;
+    view->nominals = tables[XR_HIR_TABLE_NOMINAL_DEFINITIONS].rows;
+    view->pool = &tree->pool;
     XR_CHECK(tables[XR_HIR_TABLE_SPANS].count == view->node_count, "every node has one source range");
 }
 
 XR_FUNC XrCompileResourceStatus xr_hir_tree_build(const XrHirTreeInput *input, XrHirTree **output) {
     if (!input || !input->resources || !output || *output || !input->modules || !input->module_count ||
-        input->module_count >= UINT32_MAX / 2 || input->prelude > input->module_count)
+        input->module_count >= UINT32_MAX / 2 || input->prelude > input->module_count ||
+        input->json > input->module_count)
         return XR_COMPILE_RESOURCE_BAD_ARGUMENT;
     for (uint32_t i = 0; i < input->module_count; ++i)
         if (!input->modules[i].program || input->modules[i].program->type != AST_PROGRAM)
@@ -443,10 +442,12 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_build(const XrHirTreeInput *input, X
     if (status != XR_COMPILE_RESOURCE_OK)
         return status;
     tree->resources = input->resources;
+    tree->prelude = input->prelude;
+    tree->json = input->json;
     HirBuilder builder = {.tree = tree, .input = input};
     build_program(&builder);
-    bind_calls(&builder);
     builder_free(&builder);
+    xr_hir_tree_infer(tree, input->control);
     status = tree->status;
     if (status != XR_COMPILE_RESOURCE_OK) {
         xr_hir_tree_free(tree);

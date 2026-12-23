@@ -8,8 +8,9 @@
 The tool walks the syntax with the parser's own visitor and fails when a syntax
 node has no fitting tree node. With --names it also fails when an accepted
 program has a name the tree cannot resolve, a name that leads elsewhere than in
-the compiler, or an argument that fills another parameter. Programs that do not
-parse are refusal fixtures and are only counted.
+the compiler, an argument that fills another parameter, or an expression of
+another type. An expression whose type depends on code the compiler runs waits
+for it. Programs that do not parse are refusal fixtures and are only counted.
 """
 import re
 import subprocess
@@ -25,7 +26,11 @@ PARTS = 4
 # A constant total would need an edit for each new program. These only catch a
 # run that silently looked at little or nothing.
 LEAST = {"programs": 2000, "expressions": 1_000_000, "operators": 100_000}
-LEAST_NAMES = {"accepted programs": 1000, "names compared": 200_000, "same arguments": 20_000}
+LEAST_NAMES = {"accepted programs": 1000, "names compared": 200_000, "same arguments": 20_000,
+               "types compared": 2_000_000}
+# A type that waits is one the tree does not know yet. The other counts of
+# names and arguments that wait have to be zero.
+MOST_NAMES = {"types waiting": 40, "names waiting": 0, "callees waiting": 0}
 # Kinds that only a refused or a very rare program contains.
 RARE = {"cancelled", "assembly"}
 
@@ -63,11 +68,14 @@ def main() -> int:
     least_of = LEAST | LEAST_NAMES if names else LEAST
     small = [name for name, least in least_of.items() if totals[name] < least]
     absent = [kind for kind, count in kinds.items() if not count and kind not in RARE]
+    many = [name for name, most in MOST_NAMES.items() if names and totals[name] > most]
+    for name in many:
+        print(f"too many {name}: {totals[name]}; hirdump --waiting names them")
     for name in small:
         print(f"too few {name}: {totals[name]}")
     for kind in absent:
         print(f"no program has a {kind} node")
-    return 1 if failed or small or absent or not kinds else 0
+    return 1 if failed or small or many or absent or not kinds else 0
 
 
 if __name__ == "__main__":

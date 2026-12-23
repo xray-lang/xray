@@ -236,8 +236,35 @@ static void check_operators(DumpProgram *program, uint32_t m) {
     xr_compile_resources_free(starts);
 }
 
+/* The nodes under two children of one node do not mix, and all of them come
+ * after that node. */
+static uint32_t count_mixed(DumpProgram *program) {
+    const XrHirTreeView *view = program->view;
+    uint32_t *last = NULL, mixed = 0;
+    if (xr_compile_resources_calloc(program->resources, view->node_count + (size_t)1, sizeof(*last), (void **)&last) !=
+        XR_COMPILE_RESOURCE_OK)
+        return 1;
+    for (uint32_t id = view->node_count; id; --id) {
+        const XrHirNode *node = &view->nodes[id - 1];
+        last[id] = id;
+        for (uint32_t c = 0, before = 0; node->kind != XR_HIR_NODE_CONVERT && c < node->count; ++c) {
+            XrHirId child = view->links[node->first + c];
+            while (child && view->nodes[child - 1].kind == XR_HIR_NODE_CONVERT)
+                child = view->links[view->nodes[child - 1].first];
+            if (!child)
+                continue;
+            mixed += child <= id || (before && child <= last[before] && last[child] >= before);
+            last[id] = last[child] > last[id] ? last[child] : last[id];
+            before = child;
+        }
+    }
+    xr_compile_resources_free(last);
+    return mixed;
+}
+
 /* Each node has one parent, module roots have none, and children come from the
- * same module. A name that `data` holds must exist. */
+ * same module, except for the conversions between them. A name that `data`
+ * holds must exist. */
 static void check_structure(DumpProgram *program) {
     const XrHirTreeView *view = program->view;
     uint8_t *parents = NULL;
@@ -255,6 +282,10 @@ static void check_structure(DumpProgram *program) {
             const XrHirNode *node = &view->nodes[i - 1];
             for (uint32_t c = 0; c < node->count; ++c) {
                 XrHirId child = view->links[node->first + c];
+                /* A conversion stands after all modules, over a node of this one. */
+                for (; child && view->nodes[child - 1].kind == XR_HIR_NODE_CONVERT;
+                     child = view->links[view->nodes[child - 1].first])
+                    ++parents[child];
                 bool inside = child >= module->first_node && child < module->first_node + module->node_count;
                 if (!child)
                     continue;
@@ -281,6 +312,8 @@ static void check_structure(DumpProgram *program) {
         if (!parents[i] && ++wrong <= DUMP_EXAMPLE_LIMIT)
             printf("%s: %s node %u at %u:%u has no parent\n", program->path,
                 xr_hir_node_kind_name(view->nodes[i - 1].kind), i, view->spans[i - 1].line, view->spans[i - 1].column);
+    if (count_mixed(program) && ++wrong)
+        printf("%s: the nodes under one node mix with others\n", program->path);
     program->totals->malformed += wrong != 0;
     xr_compile_resources_free(parents);
 }

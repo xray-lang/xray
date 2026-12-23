@@ -1,0 +1,275 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * https://www.xray-lang.org
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ *
+ * xhir_tree_infer.c - The type of every expression of a built tree
+ *
+ * KEY CONCEPT:
+ *   Runs once the whole tree stands, so a call may precede what it calls. A
+ *   zero type means that nothing here decides it; it is never a guess, and
+ *   what depends on it stays zero as well. A value whose place needs another
+ *   type gets a CONVERT node between the two, so no conversion is implied.
+ */
+#include "xhir_tree_internal.h"
+#include "../base/xchecks.h"
+#include "../shared/xnative_declaration.h"
+#include "../shared/xr_integer_conversion_core.h"
+#include "../shared/xr_integer_division_core.h"
+#include "../shared/xr_param_mode.h"
+#include "../types/xty_pool.h"
+#include "../frontend/parser/xast_nodes.h"
+#include "../frontend/parser/xtype_ref.h"
+#include "../shared/xr_core_intrinsic.h"
+#include <string.h>
+
+enum {
+    HIR_INFER_DEPTH = 2048,
+    HIR_INFER_POLL = 1024,
+    HIR_BINDER_LIMIT = 32,
+    HIR_CONSTANT_DEPTH = 512,
+    HIR_REGION_LIMIT = 256,
+    HIR_LISTED_LIMIT = 8
+};
+
+/* A place that asks for no type, as opposed to one whose type is not known. */
+#define HIR_FREE UINT32_MAX
+
+typedef enum HirState { HIR_STATE_NEW, HIR_STATE_WORKING, HIR_STATE_DONE } HirState;
+
+/* An operator whose left operand is being read. */
+typedef struct HirOperator {
+    XrHirId node;
+    XrHirTypeId hint;  /* for the right operand */
+    XrHirTypeId right; /* its type, once `ready` */
+    bool ready;
+} HirOperator;
+
+/* A place that gives a name a value, and the function or deferred block it is
+ * in. The rows of one name are linked, the latest place first. */
+typedef struct HirWrite {
+    uint32_t earlier;
+    XrHirId node, region;
+} HirWrite;
+
+/* What a place knows beyond the declared type: how many optional layers hold a
+ * value, and which member the union under them is. */
+typedef struct HirKnown {
+    uint32_t layers;
+    XrHirTypeId member;
+} HirKnown;
+
+typedef struct HirFact {
+    uint32_t earlier;
+    XrHirDefId definition;
+    HirKnown known;
+} HirFact;
+
+typedef struct HirOutcomes {
+    uint32_t facts[2]; /* when the condition is false, and when it is true */
+} HirOutcomes;
+
+typedef enum HirPieceState {
+    HIR_PIECE_WAITING,
+    HIR_PIECE_READ,
+    HIR_PIECE_HEARD /* it has said what it says about type parameters */
+} HirPieceState;
+
+/* One value that a call or a tuple is given. */
+typedef struct HirPiece {
+    XrHirId owner;       /* the value is child `at` of this node */
+    uint32_t at;
+    bool element;        /* one element of the tuple that child gives */
+    bool whole;          /* an array that fills a rest parameter as it is */
+    HirPieceState state;
+    uint32_t argument;   /* which argument it came with */
+    uint32_t parameter;  /* one-based; zero when it has none */
+    XrHirTypeId formal;  /* what that parameter asks for, or zero */
+    XrHirTypeId actual;  /* its type once read, and that of its place once settled */
+    uint32_t facts;      /* what is known where it is read */
+    XrHirId passed;      /* the last spread before it that was read ahead of its turn */
+} HirPiece;
+
+/* What surrounds the place being read. */
+typedef struct HirPlace {
+    uint32_t facts;        /* what is known here */
+    bool ended;            /* control does not reach the next statement */
+    uint32_t alternatives; /* regions around this place that may not run, or run again */
+    XrHirId region, region_last; /* the function or deferred block it is in */
+    uint32_t module;
+    XrHirDefId owner;      /* the function whose type parameters are seen here */
+    XrHirTypeId result;    /* what the function returns: HIR_FREE to collect it, zero when not known */
+    XrHirTypeId yielded;   /* what a generator gives one by one, or zero */
+    XrHirTypeId returned;  /* the collected result, or HIR_FREE before the first */
+    XrHirTypeId thrown;    /* every error that leaves this place, or zero when not known */
+    XrHirTypeId children;  /* the same of the calls that the nearest task scope started */
+} HirPlace;
+
+typedef struct HirTyper {
+    XrHirTree *tree;
+    XrCompileRequestControl *control;
+    uint8_t *states;      /* of each definition whose value is asked for on demand */
+    XrHirTypeId *written; /* of each written type */
+    struct HirInteger *constants; /* of each name whose number was asked for */
+    XrHirTypeId *initial_errors; /* what the initial value of a parameter or a field lets out */
+    uint8_t *digits; uint32_t digit_count; /* of each node the source produced */
+    HirOperator *operators; uint32_t operator_count, operator_capacity;
+    HirWrite *writes; uint32_t write_count, write_capacity;
+    uint32_t *last_write; /* of each definition */
+    HirFact *facts; uint32_t fact_count, fact_capacity;
+    HirPiece *pieces; uint32_t piece_count, piece_capacity;
+    XrXirCallableParameter *fields; uint32_t field_capacity; /* of the tuple being made */
+    HirPlace here;
+    XrHirId tested;       /* the last condition that tells its outcomes apart */
+    HirOutcomes outcomes;
+    XrHirId claimed;      /* the last read of a value whose layers are known to hold one */
+    uint32_t claims;
+    XrHirTypeId raised;   /* what the call being read lets out, or zero when not known */
+    XrHirTypeId let_out;  /* the same of the call read last */
+    XrHirId started;      /* the call a `go` starts; its errors stay in the task */
+    bool open_result;     /* the function read next says its result by itself */
+    uint32_t depth, polled;
+    XrHirNode sink;
+    XrHirDefinition absent;
+    HirPiece no_piece;
+} HirTyper;
+
+/* The replacements for the type parameters a declaration sees. */
+typedef struct HirBinder {
+    XrHirTypeId with[HIR_BINDER_LIMIT];
+    uint32_t count;
+} HirBinder;
+
+#define HIR_ROWS(kind, type) ((type *)t->tree->tables[XR_HIR_TABLE_##kind].rows)
+#define HIR_COUNT(kind) (t->tree->tables[XR_HIR_TABLE_##kind].count)
+
+static XrHirTypeId infer(HirTyper *t, XrHirId node, XrHirTypeId wanted);
+static void visit(HirTyper *t, XrHirId node);
+/* A module binding whose value is asked for before the walk reaches it. */
+static XrHirTypeId visit_early(HirTyper *t, XrHirId node);
+/* Reads the initial value of a parameter or a field, and tells what it throws. */
+static XrHirTypeId initial_error(HirTyper *t, XrHirDefId definition);
+static XrHirTypeId with_error(HirTyper *t, XrHirTypeId before, XrHirTypeId error);
+static void throws(HirTyper *t, XrHirTypeId error);
+static HirPlace visit_function(HirTyper *t, XrHirId node, XrHirTypeId result);
+static XrHirTypeId infer_tail(HirTyper *t, XrHirId node, uint32_t at, XrHirTypeId wanted);
+static XrHirTypeId infer_match(HirTyper *t, XrHirId node, XrHirTypeId wanted);
+static XrHirTypeId written_type(HirTyper *t, XrHirSyntaxId syntax);
+static XrHirTypeId value_type(HirTyper *t, XrHirDefId definition);
+
+static bool healthy(const HirTyper *t) {
+    return xr_hir_tree_healthy(t->tree);
+}
+
+static void fail(HirTyper *t, XrCompileResourceStatus status) {
+    if (healthy(t))
+        t->tree->status = status;
+}
+
+/* ---- Rows; an address lasts until the next append ---- */
+
+static XrHirNode *node_at(HirTyper *t, XrHirId node) {
+    return node && node <= HIR_COUNT(NODES) ? HIR_ROWS(NODES, XrHirNode) + node - 1 : &t->sink;
+}
+
+static XrHirDefinition *def_at(HirTyper *t, XrHirDefId definition) {
+    return definition && definition <= HIR_COUNT(DEFINITIONS) ?
+        HIR_ROWS(DEFINITIONS, XrHirDefinition) + definition - 1 : &t->absent;
+}
+
+static const XrHirTypeSyntax *syntax_at(HirTyper *t, XrHirSyntaxId syntax) {
+    XR_DCHECK(syntax && syntax <= HIR_COUNT(TYPES), "a written type has a row");
+    return HIR_ROWS(TYPES, XrHirTypeSyntax) + syntax - 1;
+}
+
+static const XrHirSignature *signature_of(HirTyper *t, XrHirDefId definition) {
+    static const XrHirSignature none = {0};
+    uint32_t row = def_at(t, definition)->signature;
+    return row ? HIR_ROWS(SIGNATURES, XrHirSignature) + row - 1 : &none;
+}
+
+static XrHirId child_of(HirTyper *t, XrHirId node, uint32_t at) {
+    const XrHirNode *row = node_at(t, node);
+    return at < row->count ? HIR_ROWS(LINKS, XrHirId)[row->first + at] : 0;
+}
+
+static const char *text_at(HirTyper *t, XrHirTextId text) {
+    return text ? HIR_ROWS(BYTES, char) + HIR_ROWS(TEXTS, XrHirText)[text - 1].offset : "";
+}
+
+static bool names(HirTyper *t, XrHirTextId text, const char *expected) {
+    return !strcmp(text_at(t, text), expected);
+}
+
+static XrHirDefId subject_of(HirTyper *t, XrHirDefId definition) {
+    return xr_hir_tree_subject(t->tree, definition);
+}
+
+static XrHirTypeId scalar(XrXirType type) {
+    return xr_hir_type_id(type);
+}
+
+static bool is_scalar(XrHirTypeId type, XrXirType expected) {
+    return type == xr_hir_type_id(expected);
+}
+
+static XrHirTypeId set_type(HirTyper *t, XrHirId node, XrHirTypeId type) {
+    node_at(t, node)->type = type;
+    return type;
+}
+
+#include "xhir_tree_infer_constant.inc.c"
+#include "xhir_tree_infer_types.inc.c"
+#include "xhir_tree_calls.inc.c"
+#include "xhir_tree_infer_interface.inc.c"
+#include "xhir_tree_infer_convert.inc.c"
+#include "xhir_tree_infer_flow.inc.c"
+#include "xhir_tree_infer_values.inc.c"
+#include "xhir_tree_infer_pieces.inc.c"
+#include "xhir_tree_infer_members.inc.c"
+#include "xhir_tree_infer_expression.inc.c"
+#include "xhir_tree_infer_statement.inc.c"
+
+XR_FUNC void xr_hir_tree_infer(XrHirTree *tree, XrCompileRequestControl *control) {
+    if (!xr_hir_tree_healthy(tree))
+        return;
+    HirTyper typer = {.tree = tree, .control = control};
+    HirTyper *t = &typer;
+    XrCompileResourceStatus status = xr_compile_resources_calloc(tree->resources, (size_t)HIR_COUNT(DEFINITIONS) + 1,
+        sizeof(*t->states), (void **)&t->states);
+    if (status == XR_COMPILE_RESOURCE_OK)
+        status = xr_compile_resources_calloc(tree->resources, (size_t)HIR_COUNT(TYPES) + 1, sizeof(*t->written),
+            (void **)&t->written);
+    t->digit_count = HIR_COUNT(NODES);
+    if (status == XR_COMPILE_RESOURCE_OK)
+        status = xr_compile_resources_calloc(tree->resources, (size_t)t->digit_count + 1, sizeof(*t->digits),
+            (void **)&t->digits);
+    if (status == XR_COMPILE_RESOURCE_OK)
+        status = xr_compile_resources_calloc(tree->resources, (size_t)HIR_COUNT(DEFINITIONS) + 1,
+            sizeof(*t->last_write), (void **)&t->last_write);
+    if (status == XR_COMPILE_RESOURCE_OK)
+        status = xr_compile_resources_calloc(tree->resources, (size_t)HIR_COUNT(DEFINITIONS) + 1,
+            sizeof(*t->constants), (void **)&t->constants);
+    if (status == XR_COMPILE_RESOURCE_OK)
+        status = xr_compile_resources_calloc(tree->resources, (size_t)HIR_COUNT(DEFINITIONS) + 1,
+            sizeof(*t->initial_errors), (void **)&t->initial_errors);
+    fail(t, status);
+    if (healthy(t))
+        find_digits(t);
+    for (uint32_t m = 0; m < HIR_COUNT(MODULES) && healthy(t); ++m)
+        find_writes(t, m);
+    for (uint32_t m = 0; m < HIR_COUNT(MODULES) && healthy(t); ++m)
+        infer_module(t, m);
+    xr_compile_resources_free(t->states);
+    xr_compile_resources_free(t->written);
+    xr_compile_resources_free(t->constants);
+    xr_compile_resources_free(t->initial_errors);
+    xr_compile_resources_free(t->digits);
+    xr_compile_resources_free(t->operators);
+    xr_compile_resources_free(t->writes);
+    xr_compile_resources_free(t->last_write);
+    xr_compile_resources_free(t->facts);
+    xr_compile_resources_free(t->pieces);
+    xr_compile_resources_free(t->fields);
+}

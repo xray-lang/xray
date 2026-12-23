@@ -300,6 +300,8 @@ typedef struct XrNativeCallableDeclaration {
     XrFingerprint source_fingerprint;
 } XrNativeCallableDeclaration;
 XR_FUNC const XrNativeCallableDeclaration *xr_native_callable_by_id(uint32_t id);
+/* A free function. Its name is unique over all namespaces. */
+XR_FUNC const XrNativeCallableDeclaration *xr_native_callable_by_name(const char *name);
 typedef enum XrNativeIntrinsicImplementation {
     XR_NATIVE_INTRINSIC_IMPLEMENTATION_NONE,
     XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_CONTAINS,
