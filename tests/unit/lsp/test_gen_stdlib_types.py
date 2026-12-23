@@ -21,7 +21,7 @@ class PureFunctionSignatures(unittest.TestCase):
             },
             "encoding": {
                 "hexDecode": "(hex: string) throws(HexError): Array<u8>",
-                "utf16Decode": "(data: Slice<u8>, options?: Utf16DecodeOptions) "
+                "utf16Decode": "(data: Slice<u8>, order?: ByteOrder, bom?: Utf16Bom) "
                                "throws(Utf16Error): string",
             },
             "base64": {

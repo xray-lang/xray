@@ -116,13 +116,11 @@ BASELINES = (
         category="ENCODING_UTF16_TYPED_ERROR_KAT",
         path="tests/regression/10_stdlib/1300_encoding.xr",
         contains=(
-            "Utf16EncodeOptions",
-            "Utf16DecodeOptions",
-            "Utf16Error",
-            "utf16DecodeFails(low[:])",
-            "utf16DecodeFails(missing[:])",
-            "utf16DecodeFails(invalid[:])",
-            "consumeBom",
+            'expectEqual(utf16Outcome(low[:], ByteOrder.LittleEndian), "unexpected 0 56320")',
+            'expectEqual(utf16Outcome(missing[:], ByteOrder.LittleEndian), "missing 0 55296")',
+            'expectEqual(utf16Outcome(invalid[:], ByteOrder.LittleEndian), "invalid 2 65")',
+            'expectEqual(utf16Outcome(data[:], ByteOrder.BigEndian, Utf16Bom.Ignore), "[65534 65]")',
+            "writeBom: true",
         ),
     ),
     Baseline(

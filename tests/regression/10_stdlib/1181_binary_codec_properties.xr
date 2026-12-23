@@ -3,7 +3,7 @@
 import base64
 import encoding
 import { Base64Error } from base64
-import { HexError, Utf16Error, Utf16DecodeOptions, Utf16EncodeOptions } from encoding
+import { ByteOrder, HexError, Utf16Error } from encoding
 
 const ALL_BYTES_HEX = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
 
@@ -31,19 +31,6 @@ fn fuzzBytes(length: i64, seed: i64) -> Array<u8> {
 
 fn encodeText(text: string) -> string {
     return base64.encode(text.bytes())
-}
-
-fn utf16EncodeOptions(order: Endian) -> Utf16EncodeOptions {
-    var options = Utf16EncodeOptions()
-    options.order = order
-    return options
-}
-
-fn utf16DecodeOptions(order: Endian, consumeBom: bool = true) -> Utf16DecodeOptions {
-    var options = Utf16DecodeOptions()
-    options.order = order
-    options.consumeBom = consumeBom
-    return options
 }
 
 @test
@@ -151,7 +138,7 @@ fn test_utf8_scalar_boundaries() {
 @test
 fn test_utf16_supplementary_kat_and_roundtrip() throws(Utf16Error) {
     var text = "A😀𝄞"
-    var le = encoding.utf16Encode(text)
+    var le = encoding.utf16Encode(text, order: ByteOrder.LittleEndian)
     expectEqual(len(le), 10)
     expectEqual(le[0], 0x41)
     expectEqual(le[1], 0x00)
@@ -163,12 +150,12 @@ fn test_utf16_supplementary_kat_and_roundtrip() throws(Utf16Error) {
     expectEqual(le[7], 0xD8)
     expectEqual(le[8], 0x1E)
     expectEqual(le[9], 0xDD)
-    expectEqual(encoding.utf16Decode(le[:]), text)
+    expectEqual(encoding.utf16Decode(le[:], order: ByteOrder.LittleEndian), text)
 
-    var be = encoding.utf16Encode(text, utf16EncodeOptions(Endian.BE))
+    var be = encoding.utf16Encode(text, order: ByteOrder.BigEndian)
     expectEqual(be[0], 0x00)
     expectEqual(be[1], 0x41)
     expectEqual(be[2], 0xD8)
     expectEqual(be[3], 0x3D)
-    expectEqual(encoding.utf16Decode(be[:], utf16DecodeOptions(Endian.BE)), text)
+    expectEqual(encoding.utf16Decode(be[:], order: ByteOrder.BigEndian), text)
 }

@@ -3,10 +3,11 @@
 
 The harness generates one type-correct Xray program from random byte strings,
 then checks both VM and AOT output against Python's independent RFC 4648, hex,
-and strict UTF-8 implementations. Base64 runs under every preset, and a second
-program decodes damaged texts and compares each error with its position. A
-mismatch keeps the generated source when --keep-dir is supplied so the seed is
-directly reproducible.
+strict UTF-8 and UTF-16 implementations. Base64 runs under every preset. Further
+programs decode damaged Base64 texts and UTF-16 data in both byte orders, with
+and without BOM detection, and compare each error with its position. A mismatch
+keeps the generated source when --keep-dir is supplied so the seed is directly
+reproducible.
 """
 
 from __future__ import annotations
@@ -166,6 +167,81 @@ def generate_malformed_program(seed: int, count: int) -> tuple[str, bytes]:
     return "\n".join(lines) + "\n", ("\n".join(expected) + "\n").encode()
 
 
+BYTE_ORDERS = {"BigEndian": "utf-16-be", "LittleEndian": "utf-16-le"}
+
+
+def utf16_outcome(data: bytes, order: str, detect: bool) -> str:
+    """The decoded UTF-8 bytes, or the first ill-formed code unit with its position."""
+    start = 0
+    if detect and data[:2] in (b"\xfe\xff", b"\xff\xfe"):
+        order = "BigEndian" if data[0] == 0xFE else "LittleEndian"
+        start = 2
+    if len(data) % 2:
+        return f"odd {len(data)}"
+    try:
+        return data[start:].decode(BYTE_ORDERS[order], "strict").encode().hex()
+    except UnicodeDecodeError as error:
+        at = start + error.start
+        unit, following = (int.from_bytes(data[i:i + 2], "big" if order == "BigEndian" else "little")
+                           for i in (at, at + 2))
+        if unit >= 0xDC00:
+            return f"unexpected {at} {unit}"
+        return f"missing {at} {unit}" if at + 2 == len(data) else f"invalid {at + 2} {following}"
+
+
+def utf16_data(rng: random.Random) -> bytes:
+    """Well-formed text of all UTF-8 widths, sometimes with a lone surrogate or an odd byte."""
+    order = rng.choice(("big", "little"))
+    points = [0xFEFF] if rng.random() < 0.4 else []
+    for _ in range(rng.randrange(12)):
+        point = rng.randrange(rng.choice((0x80, 0x800, 0x10000, 0x110000)))
+        points.append(point - 0x1000 if 0xD800 <= point < 0xE000 else point)
+    if rng.random() < 0.3:
+        points.insert(rng.randrange(len(points) + 1), rng.randrange(0xD800, 0xE000))
+    data = "".join(map(chr, points)).encode(f"utf-16-{order[0]}e", "surrogatepass")
+    return data + b"\0" if rng.random() < 0.05 else data
+
+
+def generate_utf16_program(seed: int, count: int) -> tuple[str, bytes]:
+    rng = random.Random(seed)
+    lines = [
+        "import encoding",
+        "import { ByteOrder, Utf16Bom, Utf16Error } from encoding",
+        "",
+        "fn check(input: string, order: ByteOrder, bom: Utf16Bom) {",
+        "    var data = try! encoding.hexDecode(input)",
+        "    try {",
+        "        const text = encoding.utf16Decode(data[:], order: order, bom: bom)",
+        "        print(encoding.hexEncode(text.bytes()))",
+        "        var plain = encoding.utf16Encode(text, order: order)",
+        "        print(encoding.hexEncode(plain[:]))",
+        "        var marked = encoding.utf16Encode(text, order: order, writeBom: true)",
+        "        print(encoding.hexEncode(marked[:]))",
+        "    } catch (e: Utf16Error) {",
+        "        print(match (e) {",
+        '            Utf16Error.OddByteLength { length } => "odd ${length}",',
+        '            Utf16Error.UnexpectedLowSurrogate { byteOffset: offset, value } => "unexpected ${offset} ${value}",',
+        '            Utf16Error.MissingLowSurrogate { byteOffset: offset, value } => "missing ${offset} ${value}",',
+        '            Utf16Error.InvalidLowSurrogate { byteOffset: offset, value } => "invalid ${offset} ${value}"',
+        "        })",
+        "    }",
+        "}",
+        "",
+    ]
+    expected = []
+    for _ in range(count):
+        data = utf16_data(rng)
+        order = rng.choice(tuple(BYTE_ORDERS))
+        detect = rng.random() < 0.5
+        lines.append(f'check("{data.hex()}", ByteOrder.{order}, Utf16Bom.{"Detect" if detect else "Ignore"})')
+        result = utf16_outcome(data, order, detect)
+        expected.append(result)
+        if " " not in result:
+            text = bytes.fromhex(result).decode()
+            expected.extend(prefix.encode(BYTE_ORDERS[order]).hex() for prefix in (text, "\ufeff" + text))
+    return "\n".join(lines) + "\n", ("\n".join(expected) + "\n").encode()
+
+
 def generate_invalid_program() -> tuple[str, bytes]:
     lines = [
         "import encoding",
@@ -236,6 +312,7 @@ def main() -> int:
     invalid_source, invalid_expected = generate_invalid_program()
     programs.append(("invalid", invalid_source, invalid_expected))
     programs.append(("malformed", *generate_malformed_program(args.seed, 25 * args.count)))
+    programs.append(("utf16", *generate_utf16_program(args.seed, 25 * args.count)))
 
     ok = True
     for label, source, expected in programs:

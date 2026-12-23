@@ -1,5 +1,5 @@
 import encoding
-import { HexError, Utf16DecodeOptions, Utf16EncodeOptions, Utf16Error } from encoding
+import { ByteOrder, HexError, Utf16Bom, Utf16Error } from encoding
 
 var published = "A\0é€😀"
 var other = "before"
@@ -17,24 +17,24 @@ fn reportModuleBytes() {
 
 fn verify() {
     const input = "A\0é€😀"
-    const le = encoding.utf16Encode(input)
+    const le = encoding.utf16Encode(input, order: ByteOrder.LittleEndian)
     assert(encoding.hexEncode(le[:]) == "41000000e900ac203dd800de")
-    assert(try! encoding.utf16Decode(le[:]) == input)
-    const enc = Utf16EncodeOptions()
-    enc.order = Endian.BE
-    const be = encoding.utf16Encode(input, enc)
+    assert(try! encoding.utf16Decode(le[:], order: ByteOrder.LittleEndian) == input)
+    const be = encoding.utf16Encode(input)
     assert(encoding.hexEncode(be[:]) == "0041000000e920acd83dde00")
-    const dec = Utf16DecodeOptions()
-    dec.order = Endian.BE
-    assert(try! encoding.utf16Decode(be[:], dec) == input)
+    assert(try! encoding.utf16Decode(be[:]) == input)
+    const marked = encoding.utf16Encode(input, order: ByteOrder.LittleEndian, writeBom: true)
+    assert(encoding.hexEncode(marked[:]) == "fffe41000000e900ac203dd800de")
+    assert(try! encoding.utf16Decode(marked[:]) == input)
 
     const leBom = Array<u8>([255, 254, 65, 0])
-    assert(try! encoding.utf16Decode(leBom[:], dec) == "A")
+    assert(try! encoding.utf16Decode(leBom[:], order: ByteOrder.BigEndian) == "A")
     const beBom = Array<u8>([254, 255, 0, 65])
-    assert(try! encoding.utf16Decode(beBom[:]) == "A")
-    dec.consumeBom = false
-    const littleWithBom = Array<u8>([255, 254, 65, 0])
-    const retained = try! encoding.utf16Decode(littleWithBom[:], dec)
+    assert(try! encoding.utf16Decode(beBom[:], order: ByteOrder.LittleEndian) == "A")
+    // Without BOM detection the requested order stays: U+FFFE U+4100, and U+FEFF U+0041.
+    const swapped = try! encoding.utf16Decode(leBom[:], order: ByteOrder.BigEndian, bom: Utf16Bom.Ignore)
+    assert(encoding.hexEncode(swapped.bytes()) == "efbfbee48480")
+    const retained = try! encoding.utf16Decode(leBom[:], order: ByteOrder.LittleEndian, bom: Utf16Bom.Ignore)
     assert(encoding.hexEncode(retained.bytes()) == "efbbbf41")
 
     const invalid = Array<u8>([0xED, 0xA0, 0x80])
@@ -59,7 +59,7 @@ fn rejectHex(text: string) {
 
 fn rejectUtf16(data: Slice<u8>) {
     try {
-        encoding.utf16Decode(data)
+        encoding.utf16Decode(data, order: ByteOrder.LittleEndian)
         assert(false)
     } catch (error: Utf16Error) {
         match (error) {

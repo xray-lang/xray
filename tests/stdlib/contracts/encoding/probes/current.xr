@@ -1,20 +1,8 @@
 import encoding
-import { HexError, Utf16DecodeOptions, Utf16EncodeOptions, Utf16Error } from encoding
+import { ByteOrder, Utf16Bom, Utf16Error } from encoding
 
 fn emit(name: string, ok: bool) {
     print("{\"case\":\"" + name + "\",\"outcome\":\"value\",\"value\":" + string(ok) + ",\"error\":null,\"effects\":{}}")
-}
-
-fn encOpts(order: Endian) -> Utf16EncodeOptions {
-    var out = Utf16EncodeOptions()
-    out.order = order
-    return out
-}
-
-fn decOpts(order: Endian) -> Utf16DecodeOptions {
-    var out = Utf16DecodeOptions()
-    out.order = order
-    return out
 }
 
 var raw = Array<u8>([0, 1, 127, 128, 255])
@@ -24,9 +12,12 @@ emit("hex-byte-roundtrip", hex == "00017f80ff" && len(back) == 5 && back[0] == 0
 var invalid = Array<u8>([0xC0, 0xAF])
 var unicode = "你好"
 emit("strict-utf8-validation", encoding.utf8Valid(unicode.bytes()) && !encoding.utf8Valid(invalid[:]))
-var le = encoding.utf16Encode("A😀", encOpts(Endian.LE))
-var be = encoding.utf16Encode("A😀", encOpts(Endian.BE))
-emit("utf16-endian-bom-roundtrip", encoding.utf16Decode(le[:], decOpts(Endian.LE)) == "A😀" && (encoding.utf16Decode(be[:], decOpts(Endian.BE)) == "A😀"))
+var le = encoding.utf16Encode("A😀", order: ByteOrder.LittleEndian)
+var be = encoding.utf16Encode("A😀")
+var marked = Array<u8>([0xFF, 0xFE, 0x00, 0x41])
+var kept = encoding.utf16Decode(marked[:], bom: Utf16Bom.Ignore)
+emit("utf16-endian-bom-roundtrip", encoding.utf16Decode(le[:], order: ByteOrder.LittleEndian) == "A😀" &&
+     encoding.utf16Decode(be[:]) == "A😀" && encoding.utf16Decode(marked[:]) == "\u{4100}" && kept == "\u{FFFE}A")
 var odd = Array<u8>(1)
 var rejected = false
 try { encoding.utf16Decode(odd[:]) } catch (e: Utf16Error) { rejected = true }

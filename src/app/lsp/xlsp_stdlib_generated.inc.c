@@ -201,12 +201,12 @@ static const XlspSymbolInfo g_xlsp_stdlib_encoding_symbols[] = {
     {"hexDecode", XLSP_SYM_FUNCTION, "fn(hex: string) throws(HexError): Array<u8>", "", NULL, 0},
     {"hexValid", XLSP_SYM_FUNCTION, "fn(hex: string): bool", "", NULL, 0},
     {"utf8Valid", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>): bool", "", NULL, 0},
-    {"utf16Encode", XLSP_SYM_FUNCTION, "fn(data: string, options?: Utf16EncodeOptions): Array<u8>", "", NULL, 0},
-    {"utf16Decode", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>, options?: Utf16DecodeOptions) throws(Utf16Error): string", "", NULL, 0},
+    {"utf16Encode", XLSP_SYM_FUNCTION, "fn(text: string, order?: ByteOrder, writeBom?: bool): Array<u8>", "", NULL, 0},
+    {"utf16Decode", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>, order?: ByteOrder, bom?: Utf16Bom) throws(Utf16Error): string", "", NULL, 0},
     {"HexError", XLSP_SYM_CLASS, "type HexError", "Enum type", NULL, 0},
+    {"ByteOrder", XLSP_SYM_CLASS, "type ByteOrder", "Enum type", NULL, 0},
+    {"Utf16Bom", XLSP_SYM_CLASS, "type Utf16Bom", "Enum type", NULL, 0},
     {"Utf16Error", XLSP_SYM_CLASS, "type Utf16Error", "Enum type", NULL, 0},
-    {"Utf16DecodeOptions", XLSP_SYM_CLASS, "type Utf16DecodeOptions", "Class type", NULL, 0},
-    {"Utf16EncodeOptions", XLSP_SYM_CLASS, "type Utf16EncodeOptions", "Class type", NULL, 0},
 };
 #define GEN_XLSP_STDLIB_ENCODING_SYMBOL_COUNT 10
 
