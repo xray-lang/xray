@@ -63,7 +63,7 @@ static bool lower_view_cell_graph(LowerFunction *f, LowerViewCellGraph *graph) {
             XrLirBlock saved = f->active_entry;
             f->active_entry = f->blocks[b];
             if (f->exits && f->exits[b].id) f->blocks[b] = f->exits[b];
-            bool good = lower_edge_arguments(f, b, term->targets[e], &edge, false);
+            bool good = lower_edge_arguments(f, b, term->targets[e], &edge, LOWER_EDGE_QUERY);
             f->blocks[b] = f->active_entry;
             f->active_entry = saved;
             if (!good) { xr_free((void *)edge.arguments); return false; }

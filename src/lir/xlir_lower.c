@@ -5916,7 +5916,10 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
     return true;
 }
 
-static bool lower_edge_arguments(LowerFunction *f, uint32_t from, uint32_t target, XrLirEdge *edge, bool emit) {
+/* A query makes no owner. One of two edges leaves an owner that this way gave
+ * up without a value, and the block made for that edge supplies an empty one. */
+typedef enum { LOWER_EDGE_QUERY, LOWER_EDGE_WHOLE, LOWER_EDGE_SPLIT } LowerEdgeForm;
+static bool lower_edge_arguments(LowerFunction *f, uint32_t from, uint32_t target, XrLirEdge *edge, LowerEdgeForm emit) {
     Lower *c = f->owner;
     const XrXirBlock *block = &f->source->blocks[target];
     uint32_t count = f->phis[target];
@@ -5977,13 +5980,14 @@ static bool lower_edge_arguments(LowerFunction *f, uint32_t from, uint32_t targe
     for (uint32_t cell = 0; cell < f->cell_count; ++cell)
         if (lower_block_state_parameter(f,target,cell)) {
             XrLirValue state = f->states[(size_t) from * f->cell_count + cell];
-            if (!state.id && emit && !lower_owner_empty(f, f->blocks[from], cell, &state)) return false;
+            if (!state.id && emit == LOWER_EDGE_WHOLE && !lower_owner_empty(f, f->blocks[from], cell, &state)) return false;
             arguments[position++] = state;
         }
     if (status) arguments[position++] = f->unwind.status[f->unwind.sources[from] - 1];
     XR_DCHECK(position == count, "edge argument order matches target parameters");
     if (f->next[target] <= f->next[from])
         for (uint32_t a = 0; a < count; ++a) {
+            if (!arguments[a].id) continue;
             XrLirType type = c->module->functions[f->function.id - 1].values[arguments[a].id - 1].type;
             if (type == XR_LIR_STRING_CELL || type == XR_LIR_ARRAY_CELL)
                 return lower_unsupported(c, "loop-carried managed String transfer");
@@ -5991,7 +5995,7 @@ static bool lower_edge_arguments(LowerFunction *f, uint32_t from, uint32_t targe
     return true;
 }
 static bool lower_edge(LowerFunction *f, uint32_t from, uint32_t target, XrLirEdge *edge) {
-    return lower_edge_arguments(f, from, target, edge, true);
+    return lower_edge_arguments(f, from, target, edge, LOWER_EDGE_WHOLE);
 }
 /* Whether the owner of operand A leaves through this call. */
 static bool lower_operand_consumed(const LowerFunction *f, const XrLirInstruction *call, uint32_t a) {
@@ -6366,7 +6370,8 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         }
         instruction.edge_count = lower_edge_count(c,f->source,term);
         for (uint32_t e = 0; e < instruction.edge_count && good; ++e)
-            good = lower_edge(f, b, term->targets[e], &instruction.edges[e]);
+            good = lower_edge_arguments(f, b, term->targets[e], &instruction.edges[e],
+                op == XR_LIR_CONDBR ? LOWER_EDGE_SPLIT : LOWER_EDGE_WHOLE);
     }
     if (good) good = lower_selected_edges(f, b, &instruction);
     for (uint32_t s = 0; good && f->slot_cells && !instruction.edge_count && s < c->source->declarations->slot_count; ++s)
