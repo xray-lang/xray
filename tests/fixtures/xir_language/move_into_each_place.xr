@@ -1,0 +1,117 @@
+// A move hands its variable to any place that takes a value.
+class Store {
+    items: Array<i64>
+
+    init(items: move Array<i64>) {
+        this.items = move items
+    }
+
+    put(items: move Array<i64>) {
+        this.items = move items
+    }
+}
+
+struct Record {
+    items: Array<i64>
+    label: string
+}
+
+enum Shape {
+    Empty,
+    Points { items: Array<i64> }
+}
+
+class Base {
+    n: i64
+
+    init(n: i64) {
+        this.n = n
+    }
+}
+
+class Leaf extends Base {
+    init(n: i64) {
+        super(n)
+    }
+}
+
+fn numbers() -> Array<i64> {
+    return [1, 2, 3]
+}
+
+fn fields() {
+    var first = numbers()
+    const store = Store(move first)
+    print(len(store.items))
+    var second = numbers()
+    second.push(4)
+    store.put(move second)
+    print(len(store.items))
+    var third = numbers()
+    store.items = move third
+    store.items.push(9)
+    print(store.items)
+}
+
+fn literals() {
+    var items = numbers()
+    var label = "row"
+    var record = Record{items: move items, label: move label}
+    record.items.push(7)
+    print("${record.items} ${record.label}")
+    var points = numbers()
+    const shape = Shape.Points { items: move points }
+    match (shape) {
+        Shape.Points { items: found } => print(len(found)),
+        _                             => assert(false),
+    }
+    var a = numbers()
+    var b = numbers()
+    const rows = [move a, move b]
+    print(len(rows))
+    var c = numbers()
+    const (whole, five) = (move c, 5)
+    print(len(whole) + five)
+}
+
+fn containers() {
+    var items = numbers()
+    print(len(items))
+    var text = "v"
+    text = text + "w"
+    var table: Map<string, string> = {}
+    table["a"] = move text
+    print(table["a"])
+    var rows = [numbers()]
+    var other = [8]
+    rows[0] = move other
+    print(rows[0][0])
+}
+
+fn conversions() {
+    var items = numbers()
+    const maybe: Array<i64>? = move items
+    print(maybe != null)
+    var leaf = Leaf(3)
+    const base: Base = move leaf
+    print(base.n)
+    var other = Leaf(4)
+    const optional: Base? = move other
+    if (optional != null) {
+        print(optional!.n)
+    }
+}
+
+fn chosen(first: bool) {
+    var a = numbers()
+    var b = [5]
+    const picked = first ? move a : move b
+    print(len(picked))
+}
+
+fields()
+literals()
+containers()
+conversions()
+chosen(true)
+chosen(false)

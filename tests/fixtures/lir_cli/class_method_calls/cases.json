@@ -350,7 +350,9 @@
     "source_error": ":6:13: error: interface value requires a class already present in the inferred array"
   },
   "interface_member_move": {
-    "source_error": ":8:17: error: move destination has no owned transfer recipe"
+    "exit": 0,
+    "stdout": "2\n",
+    "stderr": ""
   },
   "interface_member_enum": {
     "source_error": ":8:12: error: expression cannot satisfy its declared type"

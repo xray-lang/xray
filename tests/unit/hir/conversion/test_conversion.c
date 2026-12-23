@@ -155,11 +155,6 @@ static void nullable_ancestor(void) {
     (void)checked(&context,base,child_optional,false,false,XR_XIR_BAD_TYPE);
     (void)checked(&context,leaf,nested,false,false,XR_XIR_BAD_TYPE);
     (void)checked(&context,child_optional,optional,false,false,XR_XIR_BAD_TYPE);
-    XrHirConversionInput input={.actual=leaf,.expected=optional,.has_expected=true,.move_expression=true};
-    XrHirConversion saved=node;
-    CHECK(xr_hir_conversion_check(&context,&input,&node,NULL)==XR_XIR_UNSUPPORTED && !memcmp(&node,&saved,sizeof(node)));
-    input.expected=base;
-    CHECK(xr_hir_conversion_check(&context,&input,&node,NULL)==XR_XIR_UNSUPPORTED && !memcmp(&node,&saved,sizeof(node)));
     xr_compile_resources_release(owner.resources);
 }
 static void closed_interface(void) {

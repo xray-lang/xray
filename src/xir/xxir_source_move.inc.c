@@ -56,28 +56,6 @@ static bool source_move(SourceContext *ctx,AstNode *node,SourceValue *output) {
         return source_fail(ctx,node,status!=XR_XIR_OK?status:XR_XIR_BAD_TYPE,"move cannot consume a borrowed value");
     if(binding->type==XR_XIR_UNIT)
         return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"Unit move has no executable local value yet");
-    if(xr_xir_type_is_owned(&ctx->types,binding->type)) {
-        SourceExpressionPlan *parent=ctx->active_expression->parent;
-        SourceExpectedType expected=ctx->active_expression->expected;
-        AstNode *argument=node;
-        while(parent&&parent->syntax->type==AST_GROUPING) {
-            if(parent->expected.present)expected=parent->expected;
-            argument=parent->syntax;parent=parent->parent;
-        }
-        bool spawn_argument=false;
-        if(parent&&parent->syntax->type==AST_GO_EXPR) {
-            AstNode *call=parent->syntax->as.go_expr.expr;
-            if(call&&call->type==AST_CALL_EXPR)for(int a=0;a<call->as.call_expr.arg_count;++a) {
-                if(!(a&63)&&!source_request_poll(ctx,node))return false;
-                if(call->as.call_expr.arguments[a]==argument){spawn_argument=true;break;}
-            }
-        }
-        if(parent&&parent->syntax->type!=AST_CALL_EXPR&&parent->syntax->type!=AST_SUPER_CALL&&
-            parent->syntax->type!=AST_ASSIGNMENT&&!spawn_argument)
-            return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"move destination has no owned transfer recipe");
-        if(expected.present&&expected.type!=binding->type)
-            return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"move conversion has no owned transfer recipe");
-    }
     XrHirBindingAction action;
     if(!source_hir_binding_use(ctx,node,binding,XR_HIR_BINDING_TAKE,(SourceValue){0},&action)||
         !source_query_reference(ctx,position,binding,binding,XR_XIR_SOURCE_READ_WRITE)||
