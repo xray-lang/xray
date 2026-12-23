@@ -1,4 +1,9 @@
 {
+  "array_to_task": {
+    "exit": 0,
+    "stdout": "3\n",
+    "stderr": ""
+  },
   "callee_releases": {
     "exit": 0,
     "stdout": "false\ntrue\nfalse\ntrue\nfalse\ntrue\n",
@@ -94,6 +99,16 @@
     "stdout": "7\nopen\n",
     "stderr": ""
   },
+  "sender_to_call": {
+    "exit": 0,
+    "stdout": "true\n",
+    "stderr": ""
+  },
+  "sender_to_task": {
+    "exit": 0,
+    "stdout": "7\n",
+    "stderr": ""
+  },
   "suspending_call": {
     "exit": 0,
     "stdout": "17\n",
@@ -102,6 +117,11 @@
   "suspending_call_arguments": {
     "exit": 0,
     "stdout": "4\n1\nfalse\nfalse\n-1\n1\ntrue\ntrue\n",
+    "stderr": ""
+  },
+  "suspending_call_mixed": {
+    "exit": 0,
+    "stdout": "7\n",
     "stderr": ""
   },
   "task_arguments": {
@@ -142,6 +162,11 @@
   "var_map": {
     "exit": 0,
     "stdout": "1\n",
+    "stderr": ""
+  },
+  "var_sender": {
+    "exit": 0,
+    "stdout": "7\n",
     "stderr": ""
   },
   "var_set": {

@@ -1241,7 +1241,8 @@ static void c_task_frame(LirC *c) {
         bool aggregate = type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
             (shape.kind == XR_LIR_TYPE_NULLABLE || shape.kind == XR_LIR_TYPE_SUM ||
              shape.kind == XR_LIR_TYPE_TUPLE || shape.kind == XR_LIR_TYPE_RECORD ||
-             shape.kind == XR_LIR_TYPE_CALLABLE || shape.kind == XR_LIR_TYPE_CLASS);
+             shape.kind == XR_LIR_TYPE_CALLABLE || shape.kind == XR_LIR_TYPE_CLASS ||
+             xr_lir_cell_value_type(c->request->module, type, NULL));
         const XrLirHomeBindingKind binding = c->homes && c->homes->bindings ?
             c->homes->bindings[id].kind : XR_LIR_HOME_BINDING_NONE;
         /* A local cell has a real slot in this activation, which can be

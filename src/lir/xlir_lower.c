@@ -118,6 +118,11 @@ typedef enum LowerErrorKind {
     LOWER_ERROR_STRUCTURED, LOWER_ERROR_UNION,
 } LowerErrorKind;
 
+/* One closure fact that a trial adds. */
+typedef struct LowerClosureMark {
+    uint32_t function, value;
+    uint8_t fact;
+} LowerClosureMark;
 typedef struct Lower {
     const XrLirLowerRequest *request;
     XirViewRootResolver *pointer_roots;
@@ -138,6 +143,9 @@ typedef struct Lower {
     XrLirType *closure_types;
     uint32_t **text_calls;
     uint8_t **closures; /* Per Checked function and value: LOWER_CLOSURE_* facts. */
+    LowerClosureMark *closure_marks; /* What the current trial takes back if it fails. */
+    uint32_t closure_mark_count, closure_mark_capacity;
+    bool closure_trial, closure_refused; /* A refusal ends the trial and is not reported. */
     LowerByteLength **byte_lengths;
     LowerOptionalErrorBlock **optional_errors;
     LowerCatchPlan *catch_errors;
@@ -645,6 +653,10 @@ static XrLirStatus lower_error(Lower *c, XrLirStatus status, const char *message
     return lower_error_source(c, status, message, &source);
 }
 static bool lower_unsupported(Lower *c, const char *feature) {
+    if (c->closure_trial) {
+        c->closure_refused = true;
+        return false;
+    }
     char message[192];
     snprintf(message, sizeof(message), "%s is not supported by LIR lowering yet", feature);
     lower_error(c, XR_LIR_UNSUPPORTED, message);

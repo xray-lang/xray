@@ -1,0 +1,11 @@
+fn total(xs: move Array<i64>) -> i64 {
+    return len(xs)
+}
+
+fn work() -> i64 {
+    var xs = [1, 2, 3]
+    const t = go total(move xs)
+    return await t
+}
+
+print(work())

@@ -1,0 +1,79 @@
+// A captured variable that is in use while its task waits has an owner of its
+// own. One that ends before the wait, or that no wait follows, stays in place.
+import runtime
+import time
+
+fn each(n: i64, f: fn(i64)) {
+    for (i in 0..n) { f(i) }
+}
+
+fn kept() {
+    var v = 1
+    const add = (w: i64) => { v += w }
+    add(3)
+    time.sleep(1)
+    add(4)
+    print(v)
+}
+
+fn between() {
+    var v = 1
+    each(4, (w: i64) => { v += w })
+    time.sleep(1)
+    each(4, (w: i64) => { v += w })
+    print(v)
+}
+
+fn repeated() {
+    for (r in 0..4) {
+        var s = r
+        each(3, (w: i64) => { s += w })
+        if (r == 1) { continue }
+        time.sleep(1)
+        print(s)
+    }
+}
+
+fn counted() {
+    var seen: Map<string, i64> = {}
+    const note = (name: string) => { seen[name] = (seen.get(name) ?? 0) + 1 }
+    note("a")
+    time.sleep(1)
+    note("b")
+    note("a")
+    print(len(seen), seen["a"])
+}
+
+fn before() {
+    {
+        var v = 5
+        each(3, (w: i64) => { v += w })
+        print(v)
+    }
+    time.sleep(1)
+}
+
+fn stopped() -> i64 {
+    var v = 0
+    const add = (w: i64) => { v += w }
+    add(2)
+    time.sleep(60000)
+    add(3)
+    return v
+}
+
+fn round() {
+    kept()
+    between()
+    repeated()
+    counted()
+    before()
+    var task = go stopped()
+    time.sleep(2)
+    task.cancel()
+    print(task.awaitResult().ordinal)
+}
+round()
+const settled = runtime.liveBytes()
+round()
+print(runtime.liveBytes() - settled)
