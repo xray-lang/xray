@@ -1,0 +1,17 @@
+empty path | NotFound | NotFound | NotFound
+key in a number | TypeMismatch | TypeMismatch | TypeMismatch
+key in a string | TypeMismatch | TypeMismatch | TypeMismatch
+key in null | TypeMismatch | TypeMismatch | TypeMismatch
+key in an array | TypeMismatch | TypeMismatch | TypeMismatch
+index in an object | TypeMismatch | TypeMismatch | TypeMismatch
+index at the root | TypeMismatch | TypeMismatch | TypeMismatch
+wrong kind before the end | TypeMismatch | TypeMismatch | TypeMismatch
+wrong kind deeper | TypeMismatch | TypeMismatch | TypeMismatch
+missing parent | NotFound | {"n":42,"s":"x","z":null,"list":[1,{"k":true}],"map":{"0":5},"gone":{"a":1}} | NotFound
+missing parent of an index | NotFound | NotFound | NotFound
+index out of bounds | NotFound | NotFound | absent
+negative index | NotFound | NotFound | absent
+out of bounds before the end | NotFound | NotFound | NotFound
+last key missing | {"n":42,"s":"x","z":null,"list":[1,{"k":true}],"map":{"0":5,"new":1}} | {"n":42,"s":"x","z":null,"list":[1,{"k":true}],"map":{"0":5,"new":1}} | absent
+last key present | {"n":42,"s":"x","z":null,"list":[1,{"k":true}],"map":{"0":1}} | {"n":42,"s":"x","z":null,"list":[1,{"k":true}],"map":{"0":1}} | {"n":42,"s":"x","z":null,"list":[1,{"k":true}],"map":{}}
+item in an array | {"n":42,"s":"x","z":null,"list":[1,{"k":true}],"map":{"0":5}} | {"n":42,"s":"x","z":null,"list":[1,{"k":true}],"map":{"0":5}} | {"n":42,"s":"x","z":null,"list":[{"k":true}],"map":{"0":5}}

@@ -14,7 +14,7 @@ fn reportRejected(root: JSON.Value) {
         failures += 1
     }
     try { JSON.set(current, ["name", "field"], 7, true) } catch (error: JSON.PathError) {
-        assert(error == JSON.PathError.NotFound)
+        assert(error == JSON.PathError.TypeMismatch)
         failures += 1
     }
     try { JSON.remove(current, ["absent", "child"]) } catch (error: JSON.PathError) {
@@ -22,7 +22,7 @@ fn reportRejected(root: JSON.Value) {
         failures += 1
     }
     try { JSON.remove(current, ["items", "wrong key"]) } catch (error: JSON.PathError) {
-        assert(error == JSON.PathError.NotFound)
+        assert(error == JSON.PathError.TypeMismatch)
         failures += 1
     }
     assert(failures == 6)

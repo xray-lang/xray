@@ -28,7 +28,7 @@ fn verify() {
         print(error == JSON.PathError.NotFound)
     }
     try { JSON.remove(alias.payload, ["current", "leaf"]) } catch (error: JSON.PathError) {
-        print(error == JSON.PathError.NotFound)
+        print(error == JSON.PathError.TypeMismatch)
     }
     print(try! JSON.remove(alias.payload, ["absent"]))
     print(box.payload)

@@ -1,3 +1,6 @@
+// The containers from the root down to the one that holds the last segment, or
+// none if the last segment of a removal is absent. A container of the wrong kind
+// for its segment is a type mismatch, also where a parent could be created.
 fn jsonPathParents(root: JSON.Value, path: JSON.Path, createParents: bool,
                    remove: bool) throws(JSON.PathError) -> Array<JSON.Value> {
     const length = len(path)
@@ -10,7 +13,7 @@ fn jsonPathParents(root: JSON.Value, path: JSON.Path, createParents: bool,
         parents.push(current)
         if (segment is string) {
             const object = JSON.asObject(current)
-            if (object == null) { throw JSON.PathError.NotFound }
+            if (object == null) { throw JSON.PathError.TypeMismatch }
             const exists = object!.containsKey(segment)
             if (last) {
                 if (remove && !exists) { return [] }
@@ -23,7 +26,7 @@ fn jsonPathParents(root: JSON.Value, path: JSON.Path, createParents: bool,
             }
         } else {
             const array = JSON.asArray(current)
-            if (array == null) { throw JSON.PathError.NotFound }
+            if (array == null) { throw JSON.PathError.TypeMismatch }
             if (segment < 0 || segment >= len(array!)) {
                 if (last && remove) { return [] }
                 throw JSON.PathError.NotFound

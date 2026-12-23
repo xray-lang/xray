@@ -1,0 +1,48 @@
+// JSON.set and JSON.remove tell a node that is missing from one of the wrong
+// kind: a string segment needs an object, an integer segment an array.
+const text = "{\"n\":42,\"s\":\"x\",\"z\":null,\"list\":[1,{\"k\":true}],\"map\":{\"0\":5}}"
+
+fn errorName(e: JSON.PathError) -> string {
+    return e == JSON.PathError.TypeMismatch ? "TypeMismatch" : "NotFound"
+}
+
+fn setAt(path: JSON.Path, createParents: bool) -> string {
+    var root = try! JSON.parseValue(text)
+    try { JSON.set(root, path, JSON.value(1), createParents) }
+    catch (e: JSON.PathError) {
+        // A failed edit leaves the root as it was.
+        return errorName(e) + ((try! JSON.stringify(root)) == text ? "" : " and changed")
+    }
+    return try! JSON.stringify(root)
+}
+
+fn removeAt(path: JSON.Path) -> string {
+    var root = try! JSON.parseValue(text)
+    try {
+        const removed = JSON.remove(root, path)
+        const after = try! JSON.stringify(root)
+        return removed ? after : (after == text ? "absent" : "absent and changed")
+    } catch (e: JSON.PathError) { return errorName(e) }
+}
+
+fn show(label: string, path: JSON.Path) {
+    print(label, "|", setAt(path, false), "|", setAt(path, true), "|", removeAt(path))
+}
+
+show("empty path", [])
+show("key in a number", ["n", "a"])
+show("key in a string", ["s", "a"])
+show("key in null", ["z", "a"])
+show("key in an array", ["list", "k"])
+show("index in an object", ["map", 0])
+show("index at the root", [0])
+show("wrong kind before the end", ["n", "a", "b"])
+show("wrong kind deeper", ["list", 1, "k", "x"])
+show("missing parent", ["gone", "a"])
+show("missing parent of an index", ["gone", 0])
+show("index out of bounds", ["list", 2])
+show("negative index", ["list", -1])
+show("out of bounds before the end", ["list", 7, "a"])
+show("last key missing", ["map", "new"])
+show("last key present", ["map", "0"])
+show("item in an array", ["list", 0])

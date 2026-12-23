@@ -19,7 +19,8 @@ export enum EncodeError {
     NonFiniteNumber
 }
 
-// Business errors raised when requiring a decoded value at a path.
+// Business errors raised when requiring a decoded value at a path, or when
+// editing at one.
 export enum PathError {
     NotFound,
     TypeMismatch
