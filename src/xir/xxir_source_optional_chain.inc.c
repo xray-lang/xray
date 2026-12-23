@@ -21,6 +21,9 @@ static bool source_optional_receiver_check(SourceContext *ctx,SourceNode *site,
     return true;
 }
 static bool source_optional_chain(SourceContext *ctx,SourceNode *node,SourceValue *value) {
+    /* Only a call reads a link outside the scope its chain opened. */
+    if(node->row.kind!=XR_HIR_NODE_OPTIONAL_SCOPE)
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"optional index and call chains are not implemented");
     uint32_t count=0;SourceNode *root=node;
     while(root && source_form(ctx, root)==AST_OPTIONAL_CHAIN) {
         if(!(count%64) && !source_request_poll(ctx,root))return false;

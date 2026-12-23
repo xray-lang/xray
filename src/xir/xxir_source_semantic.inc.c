@@ -142,13 +142,6 @@ static bool source_semantic_capture(SourceContext *ctx,SourceSemanticEnvironment
                 owned->constant_key.string.bytes=bytes;
                 if(!source_copy_bytes(ctx,NULL,bytes,symbol->constant_key.string.bytes,symbol->constant_key.string.length))goto failed;
             }
-            if (symbol->node) {
-                bool exact=false;
-                XrModuleStatus status=xr_compile_module_graph_owns_top_level_decl(ctx->graph,
-                    &ctx->graph->specs[m],(const AstNode *)symbol->node,&exact);
-                if (status!=XR_MODULE_OK) {source_module_fail(ctx,NULL,status,"Source declaration ownership check failed");goto failed;}
-                if (exact) owned->node=symbol->node;
-            }
             *tail=owned;tail=&owned->next;
         }
     }

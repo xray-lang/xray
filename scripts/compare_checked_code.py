@@ -9,7 +9,9 @@ A change that only moves work inside the compiler must not change what the
 compiler produces. Both builds of the hirdump tool read the same sources, so a
 difference comes from the compiler alone. The report gives the share of programs
 and of functions with the same bytes, and names the first functions that differ.
-A refused program has no code. Its place and message are compared instead.
+A refused program has no code. Its place and message are compared instead. The
+places, declarations and calls that editors and debuggers read are compared as
+one digest for each accepted program; hirdump --facts prints them.
 
     compare_checked_code.py BEFORE AFTER [--root TREE] [--jobs N] [PATH...]
 
@@ -34,6 +36,7 @@ SHOWN = 20
 class Program:
     result: str
     functions: list[tuple[str, str]] = field(default_factory=list)
+    facts: str = ""
 
     @property
     def kind(self) -> str:
@@ -52,6 +55,8 @@ def parse(output: str) -> dict[str, Program]:
         elif kind == "packet":
             digest, size, path = rest.split(" ", 2)
             current = programs[path] = Program(f"accepted {digest} {size}")
+        elif kind == "facts" and current is not None:
+            current.facts = rest.partition(" ")[0]
         elif kind == "refused":
             status, place, text = rest.split(" ", 2)
             path, _, message = text.partition(": ")
@@ -105,7 +110,9 @@ def compare(before: dict[str, Program], after: dict[str, Program]) -> tuple[Coun
         same, total, changed = same_functions(left, right)
         counts["functions"] += total
         counts["same functions"] += same
-        if left.result == right.result:
+        if left.result == right.result and left.facts != right.facts:
+            lines.append(f"{path}: the code is the same, the places or declarations beside it are not")
+        elif left.result == right.result:
             counts[f"same {kind} programs"] += 1
         elif left.kind == right.kind == "accepted":
             where = ", ".join(changed[:3]) + (f" and {len(changed) - 3} more" if len(changed) > 3 else "")

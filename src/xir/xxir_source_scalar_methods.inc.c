@@ -20,7 +20,7 @@ static bool source_scalar_call(SourceContext *ctx,SourceNode *node,SourceValue r
     const XrNativeMemberDeclaration *member=source_native_member(ctx,native,source_member_access_form(ctx, call.callee).name);
     if (!member || !member->is_public || !member->is_method || member->is_static ||
         member->receiver!=XR_NATIVE_RECEIVER_READ || member->operation==XR_NATIVE_OPERATION_NONE ||
-        member->parameter_count || call.type_arg_count || call.default_arg_count)
+        member->parameter_count || call.type_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"scalar method requires its exact admitted ordinary declaration");
     bool text=member->operation==XR_NATIVE_OPERATION_FLOAT_TO_STRING ||
         member->operation==XR_NATIVE_OPERATION_BOOL_TO_STRING || member->operation==XR_NATIVE_OPERATION_RUNE_TO_STRING;

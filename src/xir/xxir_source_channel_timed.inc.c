@@ -12,7 +12,7 @@ static bool source_channel_timed_call(SourceContext *ctx,SourceNode *node,Source
     bool send=member->operation==XR_NATIVE_OPERATION_CHANNEL_SEND_TIMEOUT;
     uint32_t count=send ? 2u : 1u;
     if (!member->is_public || !member->is_method || member->is_static ||
-        call.arg_count!=(int)count || call.type_arg_count || call.default_arg_count || !call.arguments)
+        call.arg_count!=(int)count || call.type_arg_count || !call.arguments)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"timed Channel operation requires its exact ordinary value arguments");
     for (uint32_t a=0;a<count;++a) if (call.arg_accesses && call.arg_accesses[a]!=XR_CALL_ARG_PLAIN)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"timed Channel arguments require ordinary value access");

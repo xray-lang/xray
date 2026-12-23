@@ -138,7 +138,7 @@ static bool source_hash_call(SourceContext *ctx, SourceNode *node, const SourceV
     const XrNativeMemberDeclaration *member = native ? source_native_member(ctx, native, access.name) : NULL;
     if (!member || member->operation == XR_NATIVE_OPERATION_NONE || !member->is_method || member->is_static || !member->is_public)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "hash member has no admitted operation contract");
-    if (call.type_arg_count || call.default_arg_count || call.arg_count < 0 || member->parameter_count>2)
+    if (call.type_arg_count || call.arg_count < 0 || member->parameter_count>2)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "hash method requires its declared ordinary arguments");
     if (member->operation == XR_NATIVE_OPERATION_HASH_FOR_EACH)
         return source_hash_for_each(ctx, node, evaluated, receiver_type, value) &&

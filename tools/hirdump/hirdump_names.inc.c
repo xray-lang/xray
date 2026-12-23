@@ -291,6 +291,8 @@ static void check_names(DumpProgram *program) {
     program->totals->check_ns += xr_time_monotonic_ns() - start;
     if (program->options->packets)
         print_packet(program, result.checked, &diagnostic);
+    if (program->accepted && (program->options->packets || program->options->facts))
+        print_facts(program, result.snapshot);
     if (program->accepted && program->options->names) {
         ++program->totals->accepted;
         program->totals->accepted_unresolved += program->view->unresolved_count;

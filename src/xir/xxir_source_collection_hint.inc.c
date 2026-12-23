@@ -26,11 +26,12 @@ static bool source_collection_snippets(SourceContext *ctx,SourceNode *node,Sourc
         SourceNode *value=values[n];if(!value)return false;
         XrNameSpan first={source_span(ctx, value).line,source_span(ctx, value).column};
         XrNameSpan end={source_span(ctx, value).end_line,source_span(ctx, value).end_column};
-        if(source_form(ctx, node)==AST_MAP_LITERAL && source_map_literal_form(ctx, node).entry_spans) {
-            first=source_map_literal_form(ctx, node).entry_spans[n].value;end=source_map_literal_form(ctx, node).entry_spans[n].value_end;
-        } else if(source_form(ctx, node)==AST_ARRAY_LITERAL && source_array_literal_form(ctx, node).element_spans) {
-            first=source_array_literal_form(ctx, node).element_spans[n].start;end=source_array_literal_form(ctx, node).element_spans[n].end;
-        }
+        const XrHirSpan *extent=NULL;
+        if(source_form(ctx, node)==AST_MAP_LITERAL && source_map_literal_form(ctx, node).entry_spans)
+            extent=&source_map_literal_form(ctx, node).entry_spans[2*n+1];
+        else if(source_form(ctx, node)==AST_ARRAY_LITERAL && source_array_literal_form(ctx, node).element_spans)
+            extent=&source_array_literal_form(ctx, node).element_spans[n];
+        if(extent){first=source_range_start(extent);end=(XrNameSpan){(int)extent->end_line,(int)extent->end_column};}
         if(first.line<=0 || first.column<=0 || end.line<=0 || end.column<=0 ||
             (size_t)first.line>lines || (size_t)end.line>lines)return false;
         size_t a=starts[first.line-1],b=starts[end.line-1];

@@ -132,7 +132,7 @@ static bool source_string_from_rune_signature(SourceContext *ctx,SourceNode *nod
     if (!source_native_admit(ctx,native)) return false;
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     const XrNativeMemberDeclaration *member=source_native_member(ctx,native,source_member_access_form(ctx, call.callee).name);
-    if (!member || member->operation!=XR_NATIVE_OPERATION_STRING_FROM_RUNE || call.type_arg_count || call.default_arg_count)
+    if (!member || member->operation!=XR_NATIVE_OPERATION_STRING_FROM_RUNE || call.type_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"string.fromRune requires its declared static signature");
     if (output) *output=member;
     return true;
@@ -159,7 +159,7 @@ static bool source_string_join_signature(SourceContext *ctx,SourceNode *node,
     if (!source_native_admit(ctx,native)) return false;
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     const XrNativeMemberDeclaration *member=source_native_member(ctx,native,source_member_access_form(ctx, call.callee).name);
-    if (!member || member->operation!=XR_NATIVE_OPERATION_STRING_JOIN || call.type_arg_count || call.default_arg_count)
+    if (!member || member->operation!=XR_NATIVE_OPERATION_STRING_JOIN || call.type_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"string.join requires its declared static signature");
     if (output) *output=member;
     return true;

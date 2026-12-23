@@ -49,6 +49,15 @@ class RealTool(unittest.TestCase):
         self.assertEqual(len(lines), 1)
         self.assertIn("a.xr: refused ", lines[0])
 
+    def test_code_at_another_place_is_a_difference(self):
+        with tempfile.TemporaryDirectory() as directory:
+            before = self.programs(directory, {"a.xr": PROGRAM % 2})
+            after = self.programs(directory, {"a.xr": "\n" + PROGRAM % 2})
+        counts, lines = compare.compare(before, after)
+        self.assertEqual(counts["same functions"], counts["functions"])
+        self.assertEqual(counts["same accepted programs"], 0)
+        self.assertRegex(lines[0], r"a\.xr: the code is the same, the places")
+
     def test_a_program_that_becomes_refused_counts_as_lost(self):
         with tempfile.TemporaryDirectory() as directory:
             before = self.programs(directory, {"a.xr": PROGRAM % 2})

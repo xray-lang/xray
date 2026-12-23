@@ -22,7 +22,7 @@ static XrXirSourceRange source_query_name_span(SourceContext *ctx,XrNameSpan spa
 static XrXirSourceRange source_query_token_range(SourceContext *ctx,SourceNode *node) {
     while(node&&(source_form(ctx, node)==AST_CALL_EXPR||source_form(ctx, node)==AST_ENUM_CONSTRUCT)) {
         if(!((ctx)->diagnostic.status == XR_XIR_OK))return (XrXirSourceRange){ctx->module,0,0,0,0};
-        node=source_form(ctx, node)==AST_CALL_EXPR?source_call_expr_form(ctx, node).callee:source_enum_construct_form(ctx, node).variant_path;
+        node=source_form(ctx, node)==AST_CALL_EXPR?source_call_expr_form(ctx, node).callee:source_enum_construct_form(ctx, node).type_path;
     }
     if(node&&source_form(ctx, node)==AST_MEMBER_ACCESS&&source_member_access_form(ctx, node).name_span.line)
         return source_query_name_span(ctx,source_member_access_form(ctx, node).name_span,source_member_access_form(ctx, node).name);

@@ -12,17 +12,16 @@
 static bool source_method_conditions(SourceContext *ctx, SourceFunction *body,
     SourceGenericParameter **parameters, XrXirConstraint *constraints, uint32_t count) {
     SourceMethodDeclForm method = source_method_decl_form(ctx, body->node);
-    if (method.condition_count < 0 || method.condition_count > 65536 ||
-        (method.condition_count && !method.conditions))
+    if (method.condition_count > 65536)
         return source_fail(ctx, body->node, XR_XIR_BAD_STRUCTURE, "method conditions are malformed");
     for (int i = 0; i < method.condition_count; ++i) {
-        const SourceGenericParameter *condition = method.conditions[i];
+        const SourceGenericParameterForm condition = source_condition_form(ctx, method.conditions[i]);
         uint32_t selected = UINT32_MAX;
         XrXirConstraint requirement = {0};
-        if (!source_parameter_constraints(ctx,body->node,condition,&requirement)) return false;
+        if (!source_written_constraints(ctx,body->node,condition,&requirement)) return false;
         for (uint32_t p = 0; p < count; ++p) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            if (source_text_same(ctx, NULL, source_generic_parameter_form(ctx, condition).name, source_generic_parameter_form(ctx, parameters[p]).name)) { selected = p; break; }
+            if (source_text_same(ctx, NULL, condition.name, source_generic_parameter_form(ctx, parameters[p]).name)) { selected = p; break; }
         }
         if (selected == UINT32_MAX)
             return source_fail(ctx, body->node, XR_XIR_BAD_TYPE, "method condition subject is not a type parameter");

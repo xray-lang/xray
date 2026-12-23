@@ -132,6 +132,7 @@ static XrHirId build_pattern_atom(HirBuilder *b, const AstNode *syntax) {
     if (value && value->type == AST_VARIABLE) {
         XrHirId node = open_node(b, XR_HIR_NODE_NAME, syntax);
         map_syntax(b, value, node);
+        set_span(b, node, span_of(value));
         const char *name = value->as.variable.name;
         return bind_pattern(b, node, name, value, name_span(value->line, value->column, name));
     }
@@ -352,6 +353,7 @@ static XrHirId build_handle(HirBuilder *b, const AstNode *syntax) {
         XrHirSyntaxId type = type_syntax(b, clause->type);
         node_at(b, arm)->data = type;
         node_at(b, arm)->flags |= clause->forbidden_header ? XR_HIR_FLAG_FORBIDDEN : 0u;
+        mark_place(b, arm, NULL, (XrNameSpan){.line = clause->var_line, .column = clause->var_column});
         XrHirId head = 0;
         if (clause->pattern) {
             head = build(b, clause->pattern);

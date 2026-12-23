@@ -125,7 +125,7 @@ static bool source_decimal_static_call(SourceContext *ctx, SourceNode *node, XrX
     const XrNativeMemberDeclaration *member = source_native_member(ctx, native, source_member_access_form(ctx, call.callee).name);
     bool throws = member && member->operation == conversion->parse;
     if (!member || (!throws && member->operation != conversion->try_parse) ||
-        call.arg_count != 1 || !call.arguments || call.type_arg_count || call.default_arg_count ||
+        call.arg_count != 1 || !call.arguments || call.type_arg_count ||
         (call.arg_accesses && call.arg_accesses[0] != XR_CALL_ARG_PLAIN))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, conversion->contract);
     SourceValue input;

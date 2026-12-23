@@ -43,16 +43,16 @@ static bool source_discovery_shadow(SourcePreludeScan *scan,SourceNode *node) {
         if(!import.member_count)return source_discovery_name(scan,import.alias);
         for(int i=0;i<import.member_count;++i) {
             if(!source_request_poll(ctx,node))return true;
-            if(source_discovery_name(scan,import.members[i].alias?import.members[i].alias:import.members[i].name))return true;
+            const SourceImportMember member=source_import_member(ctx,import.row,i);
+            if(source_discovery_name(scan,member.alias?member.alias:member.name))return true;
         }
     }
     return false;
 }
-static bool source_pattern_binding(const SourceContext *ctx, SourceNode *node);
 static bool source_match_shadows(SourcePreludeScan *scan, SourceNode *pattern, unsigned depth) {
     if (!pattern || !source_request_poll(scan->ctx, pattern)) return false;
     if (depth >= 128) return source_fail(scan->ctx, pattern, XR_XIR_BUDGET, "pattern discovery depth exhausted");
-    if (source_pattern_binding(scan->ctx, pattern)) return source_discovery_name(scan, source_variable_form(scan->ctx, source_pattern_literal_form(scan->ctx, pattern).value).name);
+    if (pattern->row.kind == XR_HIR_NODE_NAME) return source_discovery_name(scan, source_variable_form(scan->ctx, pattern).name);
     SourceNode **fields = NULL;
     int count = 0;
     switch (source_form(scan->ctx, pattern)) {
@@ -225,13 +225,14 @@ static bool source_path_owner(SourceContext *ctx,uint32_t module,const char *log
         !source_text_same(ctx,NULL,spec->logical_path,logical))
         return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"Path declaration has a foreign module owner");
     if(source_owned_checked(spec))return true;
-    if(!spec->source_text||!spec->ast||source_form(ctx, source_module_root(ctx, module))!=AST_PROGRAM)
+    if(!spec->source_text)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"Path declaration has no complete source owner");
     XrFingerprint fingerprint;xr_module_source_fingerprint(spec->source_text,&fingerprint);
     return source_span_same(ctx,NULL,&fingerprint,&spec->source_content_fingerprint,sizeof(fingerprint))||
         source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"Path declaration source changed during discovery");
 }
 static bool source_path_discover(SourceContext *ctx) {
+    if(!source_tree_open(ctx))return false;
     bool needed=false;uint32_t saved=ctx->module;
     for(uint32_t m=0;m<(uint32_t)ctx->graph->spec_count&&!needed;++m) {
         if(source_owned_checked(ctx->graph->specs+m))continue;

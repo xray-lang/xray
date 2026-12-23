@@ -271,7 +271,7 @@ static bool source_reexport_items(SourceContext *ctx,SourceNode *node) {
     SourceExportStmtForm decl = source_export_stmt_form(ctx, node);
     if (decl.is_reexport_all || ctx->interactive || ctx->linkage_kind!=XR_XIR_PROGRAM)
         return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"only named re-exports in a source program are admitted");
-    if (!decl.from_path || !*decl.from_path || decl.reexport_count<=0 || !decl.reexport_members)
+    if (!decl.from_path || !*decl.from_path || decl.reexport_count<=0)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"invalid named re-export");
     if (!ctx->reexports) {
         ctx->reexports=source_alloc(ctx,(size_t)ctx->graph->spec_count,sizeof(*ctx->reexports));
@@ -286,9 +286,9 @@ static bool source_reexport_items(SourceContext *ctx,SourceNode *node) {
     ctx->reexports[ctx->module]=entry;
     for (int i=0;i<decl.reexport_count;++i) {
         if (!source_request_poll(ctx,node)) return false;
-        const ReexportMember *member=&decl.reexport_members[i];
-        const char *name=member->alias?member->alias:member->name;
-        if (!member->name || !*member->name || !name || !*name)
+        const SourceImportMember member=source_import_member(ctx,decl.row,i);
+        const char *name=member.alias?member.alias:member.name;
+        if (!member.name || !*member.name || !name || !*name)
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"missing re-export name");
         XrHirItemSpec item={name,ctx->module,0,source_origin(ctx, node),source_span(ctx, node).line,source_span(ctx, node).column,XR_HIR_ITEM_REEXPORT};
         if (!source_item_reserve(ctx,node,item,&entry->items[i])) return false;
@@ -341,13 +341,13 @@ static bool source_items_prepare(SourceContext *ctx) {
             if(source_form(ctx, node)==AST_EXPORT_STMT && !source_reexport_items(ctx,node))return false;
             if(source_form(ctx, node)==AST_IMPORT_STMT) {
                 SourceImportStmtForm import = source_import_stmt_form(ctx, node);
-                XrNameSpan binding=source_import_binding_span(&import,0);
+                XrNameSpan binding=source_import_binding_span(ctx,&import,0);
                 XrHirItemSpec item_spec={import.alias,m,0,source_origin(ctx, node),binding.line,binding.column,XR_HIR_ITEM_DECLARATION};
                 if(!source_item_reserve(ctx,node,item_spec,NULL))return false;
                 for(int p=0;p<import.member_count;++p) {
-                    const SourceImportMember *member=&import.members[p];
-                    XrNameSpan span=member->alias?member->alias_span:member->name_span;
-                    item_spec=(XrHirItemSpec){member->alias?member->alias:member->name,m,0,source_origin(ctx, node),span.line,span.column,XR_HIR_ITEM_DECLARATION};
+                    const SourceImportMember member=source_import_member(ctx,import.row,p);
+                    XrNameSpan span=member.alias?member.alias_span:member.name_span;
+                    item_spec=(XrHirItemSpec){member.alias?member.alias:member.name,m,0,source_origin(ctx, node),span.line,span.column,XR_HIR_ITEM_DECLARATION};
                     if(!source_item_reserve(ctx,node,item_spec,NULL))return false;
                 }
             }

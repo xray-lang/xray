@@ -6,7 +6,7 @@
  * xxir_source_struct_composition.inc.c - Written values consume HIR suppliers
  */
 static bool source_struct_components(SourceContext *ctx,SourceNode *node,SourceName *symbol,
-    XrXirTypedNominalShape shape,XrXirTypedNominalPlan plan,char **names,SourceNode **values,uint32_t count) {
+    XrXirTypedNominalShape shape,XrXirTypedNominalPlan plan,const char *const *names,SourceNode **values,uint32_t count) {
     if(count && (!names || !values))return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"struct literal components are missing");
     XrXirTypedNominalComponent *components=count?source_alloc(ctx,count,sizeof(*components)):NULL;
     if(count && !components)return false;

@@ -72,7 +72,6 @@ typedef struct XrXirSourceGenerationDefinition {
     XrXirType logical_type, stored_type;
     bool mutable;
     const char *name, *imported;
-    const struct AstNode *syntax, *dependency_syntax;
     const XrXirArtifact *checked;
 } XrXirSourceGenerationDefinition;
 /* Copies configuration strings and pins the supplied memory owner.

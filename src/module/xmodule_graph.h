@@ -267,10 +267,4 @@ XR_FUNC XrModuleStatus xr_compile_module_graph_find_source(const XrModuleGraph *
 XR_FUNC XrModuleStatus xr_compile_module_graph_find_named_dependency(const XrModuleGraph *g, const char *importer_path,
     const char *specifier, int *output);
 
-/* True only when `decl` is one exact top-level declaration owned by `spec`.
- * Compiler-private
- * bindings use pointer identity here; names are not authority. */
-XR_FUNC XrModuleStatus xr_compile_module_graph_owns_top_level_decl(const XrModuleGraph *graph,
-    const XrModuleSpec *spec, const struct AstNode *decl, bool *output);
-
 #endif  // XMODULE_GRAPH_H

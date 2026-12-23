@@ -92,6 +92,7 @@ XR_FUNC XrHirTypeId xr_hir_pool_nominal(XrHirTree *tree, XrHirDefId definition, 
 /* A union of values, or of errors for the kind UNION. */
 XR_FUNC XrHirTypeId xr_hir_pool_union(XrHirTree *tree, XrXirTypeKind kind, const XrXirType *members, uint32_t count);
 XR_FUNC XrHirTypeId xr_hir_pool_substitute(XrHirTree *tree, XrHirTypeId type, const XrHirTypeId *with, uint32_t count);
+XR_FUNC bool xr_hir_pool_answers(XrHirTree *tree, XrXirStatus status);
 XR_FUNC const XrXirTypeNode *xr_hir_pool_node(const XrHirTree *tree, XrHirTypeId type);
 XR_FUNC bool xr_hir_pool_is(const XrHirTree *tree, XrHirTypeId type, XrXirTypeKind kind);
 XR_FUNC XrHirTypeId xr_hir_pool_element(const XrHirTree *tree, XrHirTypeId type);

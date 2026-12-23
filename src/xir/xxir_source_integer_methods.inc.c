@@ -342,7 +342,7 @@ static bool source_integer_call(SourceContext *ctx,SourceNode *node,
     if ((!unary && !extreme && !bits && operation == XR_XIR_INVALID) ||
         ((absolute || extreme || hex || control==SOURCE_INTEGER_OVERFLOW) &&
             receiver.type != XR_XIR_I64) ||
-        call.type_arg_count || call.default_arg_count)
+        call.type_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"integer operation requires its exact ordinary declaration");
     if (!bits && !own && !source_primitive_member_reference(ctx,call.callee,native,member)) return false;
     XrXirType parameter=own ? receiver.type : XR_XIR_I64;SourceValue other={0};uint32_t supplied;

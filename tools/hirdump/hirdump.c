@@ -7,13 +7,14 @@
  * hirdump.c - Print and check the program tree of parsed sources
  *
  * KEY CONCEPT:
- *   The tree has no consumer yet, so this tool is its reader. It walks the
- *   syntax with the parser's own visitor and requires a node of a fitting kind
- *   for each syntax node. With --names it also asks the compiler which
- *   declaration each written name means and compares the two answers. With
+ *   The compiler reads only a part of the tree, so this tool reads all of it.
+ *   It walks the syntax with the parser's own visitor and requires a node of a
+ *   fitting kind for each syntax node. With --names it also asks the compiler
+ *   which declaration each written name means and compares the two answers. With
  *   --packets it prints a digest of the checked code of each program, and with
  *   --functions also of each function in it, so that two builds of the compiler
- *   can be compared.
+ *   can be compared. Another digest covers what a check tells editors and
+ *   debuggers; --facts prints that in full.
  */
 #include "hirdump_checked.h"
 #include "api/xsource_authority.h"
@@ -21,6 +22,7 @@
 #include "api/xsource_paths.h"
 #include "base/xfileio.h"
 #include "base/xmalloc.h"
+#include "base/xsha256.h"
 #include "frontend/parser/xast_api.h"
 #include "frontend/parser/xast_walk.h"
 #include "frontend/parser/xparse.h"
@@ -36,6 +38,7 @@
 #include "xir/xxir_source_calls.h"
 #include "xir/xxir_source_corpus.h"
 #include <inttypes.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -57,7 +60,7 @@ typedef struct DumpTotals {
 typedef struct DumpOptions {
     const char *stdlib, *list;
     uint32_t repeat;
-    bool print, names, packets, functions, unresolved, waiting, quiet, kinds;
+    bool print, names, packets, functions, facts, unresolved, waiting, quiet, kinds;
 } DumpOptions;
 
 typedef struct DumpProgram {
@@ -231,6 +234,7 @@ static void dump_release(DumpProgram *program) {
 #include "hirdump_print.inc.c"
 #include "hirdump_coverage.inc.c"
 #include "hirdump_types.inc.c"
+#include "hirdump_facts.inc.c"
 #include "hirdump_names.inc.c"
 
 /* ---- Command line ---- */
@@ -245,7 +249,7 @@ static void dump_program(const DumpOptions *options, DumpTotals *totals, const c
     } else {
         check_structure(&program);
         check_coverage(&program);
-        if ((options->names || options->packets) && !program.alone)
+        if ((options->names || options->packets || options->facts) && !program.alone)
             check_names(&program);
         if (options->unresolved)
             print_unresolved(&program);
@@ -300,8 +304,8 @@ static void print_kinds(const DumpTotals *t) {
 }
 
 static int usage(void) {
-    fputs("usage: hirdump [--print] [--names] [--packets] [--functions] [--unresolved] [--waiting] [--kinds]"
-        " [--quiet] [--repeat N] [--list FILE] [PATH...]\n", stderr);
+    fputs("usage: hirdump [--print] [--names] [--packets] [--functions] [--facts] [--unresolved] [--waiting]"
+        " [--kinds] [--quiet] [--repeat N] [--list FILE] [PATH...]\n", stderr);
     return 2;
 }
 
@@ -317,6 +321,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(name, "--names")) options.names = true;
         else if (!strcmp(name, "--packets")) options.packets = true;
         else if (!strcmp(name, "--functions")) options.packets = options.functions = true;
+        else if (!strcmp(name, "--facts")) options.facts = true;
         else if (!strcmp(name, "--unresolved")) options.unresolved = true;
         else if (!strcmp(name, "--waiting")) options.names = options.waiting = true;
         else if (!strcmp(name, "--quiet")) options.quiet = true;

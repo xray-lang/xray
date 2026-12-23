@@ -25,7 +25,7 @@ static bool source_map_literal_metadata(SourceContext *ctx,SourceNode *node,uint
     if(count && !items)return false;
     for(uint32_t n=0;n<count;++n) {
         SourceNode *key=map.keys[n]?map.keys[n]:map.values[n];
-        XrNameSpan span=map.entry_spans?map.entry_spans[n].key:(XrNameSpan){source_span(ctx, key).line,source_span(ctx, key).column};
+        XrNameSpan span=map.entry_spans?source_range_start(&map.entry_spans[2*n]):(XrNameSpan){source_span(ctx, key).line,source_span(ctx, key).column};
         if(span.line<=0 || span.column<=0)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Map literal entry has no original source position");
         items[n]=(XrXirMapLiteralOrigin){map.keys[n]?0u:1u,(uint32_t)span.line,(uint32_t)span.column};
     }

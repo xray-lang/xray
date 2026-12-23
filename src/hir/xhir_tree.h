@@ -177,7 +177,7 @@ enum {
     XR_HIR_FLAG_PAIR = 1u << 21,         /* FOR_IN: two names are written; `_` is one without a node */
     XR_HIR_FLAG_DECLARES = 1u << 22,     /* DESTRUCTURE: the names are new */
     XR_HIR_FLAG_MUTABLE = 1u << 23,      /* DESTRUCTURE: declared with var */
-    XR_HIR_FLAG_MARKED = 1u << 24,       /* REFERENCE, THIS: the root of a place written after ref or move */
+    XR_HIR_FLAG_MARKED = 1u << 24,       /* REFERENCE, THIS: the root of a place written after ref or move; CATCH: its header */
     XR_HIR_FLAG_COUNTED = 1u << 25,      /* BLOCK, LOOP: written for (a; b; c); the block holds what `a` declares */
     XR_HIR_FLAG_PATH = 1u << 26,         /* VARIANT_SHAPE: written without a list of fields */
     XR_HIR_FLAG_TYPED = 1u << 27         /* FOR_IN: the first name has a written type */

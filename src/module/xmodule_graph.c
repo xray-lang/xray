@@ -71,20 +71,6 @@ XR_FUNC XrModuleStatus xr_compile_module_graph_find_source(const XrModuleGraph *
     if (work.status == XR_MODULE_OK) *output = found;
     return work.status;
 }
-XR_FUNC XrModuleStatus xr_compile_module_graph_owns_top_level_decl(const XrModuleGraph *graph,
-    const XrModuleSpec *spec, const AstNode *decl, bool *output) {
-    if (!graph || !graph->resources || !output) return XR_MODULE_INVALID;
-    ModuleWork work = {graph->resources,XR_MODULE_OK}; bool owned = false; uint32_t matches = 0;
-    for (int i = 0; i < graph->spec_count && ((&work)->status == XR_MODULE_OK); ++i)
-        if (&graph->specs[i] == spec) { owned = true; break; }
-    if (owned && decl && spec->ast && spec->ast->type == AST_PROGRAM) {
-        const ProgramNode *program = &spec->ast->as.program;
-        for (int i = 0; i < program->count && ((&work)->status == XR_MODULE_OK); ++i)
-            if (program->statements[i] == decl) ++matches;
-    }
-    if (work.status == XR_MODULE_OK) *output = matches == 1;
-    return work.status;
-}
 XR_FUNC XrModuleStatus xr_compile_module_graph_find_named_dependency(const XrModuleGraph *graph,
     const char *importer_path, const char *specifier, int *output) {
     if (!graph || !graph->resources || !importer_path || !specifier || !output) return XR_MODULE_INVALID;

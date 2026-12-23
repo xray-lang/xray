@@ -105,7 +105,7 @@ static bool source_array_static_call(SourceContext *ctx, SourceNode *node, XrXir
     SourceMemberAccessForm access = source_member_access_form(ctx, call.callee);
     const XrNativeMemberDeclaration *member = source_array_member(ctx, call.callee, access.name);
     if (!member || member->operation != XR_NATIVE_OPERATION_ARRAY_WITH_CAPACITY ||
-        !member->is_static || !member->is_method || call.type_arg_count || call.default_arg_count)
+        !member->is_static || !member->is_method || call.type_arg_count)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array static member requires its declared ordinary arguments");
     XrXirType type = XR_XIR_UNIT,parameter=XR_XIR_I64; SourceValue capacity;uint32_t supplied;
     if (!source_array_static_type(ctx, access.object, context, &type) ||
@@ -390,7 +390,7 @@ static bool source_array_call(SourceContext *ctx, SourceNode *node, const Source
     if (recipe != SOURCE_ARRAY_NONE)
         return source_array_member_reference(ctx, node, member) &&
             source_array_recipe_call(ctx, node, recipe, evaluated, value);
-    if (call.type_arg_count || call.default_arg_count || call.arg_count<0 ||
+    if (call.type_arg_count || call.arg_count<0 ||
         (call.arg_count && !call.arguments))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array method requires its declared arguments");
     switch (member->operation) {
@@ -475,7 +475,7 @@ static bool source_length(SourceContext *ctx, SourceNode *node,
     const XrCoreIntrinsicDesc *descriptor, SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     if (!descriptor || descriptor->id != XR_CORE_BUILTIN_LEN || !xr_core_intrinsic_descriptor_validate(descriptor) ||
-        call.arg_count != 1 || call.type_arg_count || call.default_arg_count ||
+        call.arg_count != 1 || call.type_arg_count ||
         (call.arg_accesses && call.arg_accesses[0] != XR_CALL_ARG_PLAIN))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "len requires one ordinary value operand");
     SourceValue array;

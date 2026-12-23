@@ -36,7 +36,7 @@ static bool source_from_utf8_call(SourceContext *ctx,SourceNode *node,SourceValu
     const XrNativeTypeDeclaration *failure=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_UTF8_ERROR);
     const XrNativeMemberDeclaration *native=xr_native_declaration_operation(owner,XR_NATIVE_OPERATION_STRING_FROM_UTF8);
     if (!native || !source_native_admit(ctx,owner) || !source_native_admit(ctx,failure) ||
-        call.arg_count!=1 || !call.arguments || call.type_arg_count || call.default_arg_count ||
+        call.arg_count!=1 || !call.arguments || call.type_arg_count ||
         (call.arg_accesses && call.arg_accesses[0]!=XR_CALL_ARG_PLAIN))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"strict UTF-8 conversion requires its canonical static signature");
     SourceName *error=source_prelude_name(ctx,failure->name);

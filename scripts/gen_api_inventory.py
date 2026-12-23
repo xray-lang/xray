@@ -852,9 +852,9 @@ def collect_source_intrinsics(root: Path) -> list[dict[str, Any]]:
     path = root / "src/xir/xxir_source.c"
     text = path.read_text(encoding="utf-8")
     pattern = re.compile(
-        r'source_text_same\(ctx, NULL, member->object->as.variable.name, "([^"]+)"\) &&\s*'
-        r'source_text_same\(ctx, NULL, member->name, "([^"]+)"\)\) \{\s*'
-        r'if \(call->arg_count \|\| call->type_arg_count\).*?'
+        r'source_text_same\(ctx, NULL, [^;{]*?member\.object\)\.name, "([^"]+)"\) &&\s*'
+        r'source_text_same\(ctx, NULL, member\.name, "([^"]+)"\)\) \{\s*'
+        r'if \(call\.arg_count \|\| call\.type_arg_count\).*?'
         r'return source_recipe_record\(ctx, \(XrXirInstruction\) \{XR_XIR_SUSPEND, XR_XIR_UNIT,',
         re.S,
     )

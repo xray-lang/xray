@@ -40,6 +40,21 @@ static bool pool_fail(XrHirTree *tree, XrCompileResourceStatus status) {
     return false;
 }
 
+/* A question about types that was refused is an answer. One that ran out of a
+ * resource is none, and then the tree has none either. */
+XR_FUNC bool xr_hir_pool_answers(XrHirTree *tree, XrXirStatus status) {
+    switch (status) {
+    case XR_XIR_OK: return true;
+    case XR_XIR_OUT_OF_MEMORY: return pool_fail(tree, XR_COMPILE_RESOURCE_OUT_OF_MEMORY);
+    case XR_XIR_MEMORY_LIMIT: return pool_fail(tree, XR_COMPILE_RESOURCE_MEMORY_LIMIT);
+    case XR_XIR_BUDGET: case XR_XIR_OVERFLOW: return pool_fail(tree, XR_COMPILE_RESOURCE_OVERFLOW);
+    case XR_XIR_CANCELLED: return pool_fail(tree, XR_COMPILE_RESOURCE_CANCELLED);
+    case XR_XIR_DEADLINE: return pool_fail(tree, XR_COMPILE_RESOURCE_DEADLINE);
+    case XR_XIR_CLOCK_FAILURE: return pool_fail(tree, XR_COMPILE_RESOURCE_CLOCK_FAILURE);
+    default: return false;
+    }
+}
+
 /* Vector storage that never moves. */
 static void *pool_vector(XrHirTree *tree, uint32_t count, size_t size) {
     size_t bytes = ((size_t)count * size + sizeof(uint64_t) - 1) & ~(sizeof(uint64_t) - 1);
@@ -229,7 +244,7 @@ XR_FUNC XrHirTypeId xr_hir_pool_union(XrHirTree *tree, XrXirTypeKind kind, const
         return 0;
     if (kind == XR_XIR_TYPE_UNION) {
         XrXirErrorUnion errors = {0};
-        if (xr_xir_compile_error_union(&context, &tree->pool, members, count, &errors) != XR_XIR_OK)
+        if (!xr_hir_pool_answers(tree, xr_xir_compile_error_union(&context, &tree->pool, members, count, &errors)))
             return 0;
         node.parameters = errors.members;
         node.parameter_count = errors.count;
@@ -238,7 +253,8 @@ XR_FUNC XrHirTypeId xr_hir_pool_union(XrHirTree *tree, XrXirTypeKind kind, const
         return type;
     }
     XrXirDataUnion values = {0};
-    if (!count || xr_xir_compile_data_union(&context, &tree->pool, members, count, NULL, &values) != XR_XIR_OK)
+    if (!count ||
+        !xr_hir_pool_answers(tree, xr_xir_compile_data_union(&context, &tree->pool, members, count, NULL, &values)))
         return 0;
     if (values.count == 1) {
         type = xr_hir_type_id(values.members[0]);

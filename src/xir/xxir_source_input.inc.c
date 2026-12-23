@@ -229,6 +229,7 @@ static XrXirStatus source_check_input(const XrXirSourceRequest *request, SourceI
     if (input.prelude_factory) ctx.prelude_module=(uint32_t)ctx.graph->entry_index+1;
     if (!source_history_input(&ctx)) goto done;
     if (!input.prelude_factory && (!source_path_discover(&ctx)||!source_json_discover(&ctx)||!source_prelude_discover(&ctx))) goto done;
+    if (!source_tree_open(&ctx)) goto done;
     module_status = xr_compile_module_graph_topological_sort(ctx.graph);
     if (module_status != XR_MODULE_OK) {
         source_module_fail(&ctx, NULL, module_status, "module graph ordering failed"); goto done;
@@ -267,7 +268,7 @@ done:
             capture->inputs = count == 1 ? &capture->single :
                 xir_compile_calloc(&result.checked->context, count, sizeof(*capture->inputs), &capture->status);
             if (capture->inputs)
-                capture->status = xir_module_interface_project(ctx.graph, result.checked,
+                capture->status = xir_module_interface_project(ctx.graph, &ctx.tree->view, result.checked,
                     capture->canonical, count, capture->dependencies, capture->inputs);
         }
     }
@@ -316,6 +317,7 @@ done:
     xr_xir_escape_builder_free(ctx.escape_builder);ctx.escape_builder=NULL;
     source_release_retired_arrays(&ctx);
     while (ctx.memory) { SourceMemory *next = ctx.memory->next; xr_compile_resources_free(ctx.memory); ctx.memory = next; }
+    source_tree_free(ctx.tree);
     xr_compile_module_graph_free(ctx.graph); xr_compile_module_resolver_free(resolver);
     if (ctx.diagnostic.status == XR_XIR_OK && !comptime_instances) {
         *output = result;

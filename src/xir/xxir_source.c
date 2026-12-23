@@ -425,6 +425,7 @@ typedef struct SourceInstanceBatch {
 } SourceInstanceBatch;
 typedef struct SourceMaterialization SourceMaterialization;
 #include "xxir_source_context.inc.c"
+#include "xxir_source_form.inc.c"
 static bool source_semantic_capture(SourceContext *ctx,SourceSemanticEnvironment **output);
 static const XrXirModule *source_history_module(SourceContext *ctx,const SourceHistoryUnit *unit);
 static SourceName *source_history_name(SourceContext *ctx,const char *name);
@@ -471,9 +472,6 @@ static bool source_fail_at(SourceContext *ctx, int line, int column, XrXirStatus
         ctx->diagnostic.column = column;
     }
     return false;
-}
-static SourceNode *source_module_root(const SourceContext *ctx, uint32_t module) {
-    return ctx->roots ? ctx->roots[module] : (SourceNode *)ctx->graph->specs[module].ast;
 }
 /* Poll at declaration, function and bounded traversal boundaries. Memory
  * contexts remain reusable after a failed request and contain no callback. */
@@ -544,6 +542,7 @@ static void *source_alloc(SourceContext *ctx, size_t count, size_t size) {
     ctx->memory = memory;
     return memory + 1;
 }
+#include "xxir_source_tree.inc.c"
 #include "xxir_source_made.inc.c"
 static void source_release_private(void *pointer) {
     SourceMemory *memory=(SourceMemory *)pointer-1;
@@ -917,7 +916,7 @@ static bool source_substitute(SourceContext *ctx, const SourceSubstitution *sub,
 static bool source_error_clause_type(SourceContext *ctx, SourceNode *node,
     const SourceThrowsClause *clause, XrXirType *output);
 static bool source_callable_type(SourceContext *ctx, SourceTypeRef *ref, XrXirType *type) {
-    if (!source_type_ref_form(ctx, ref).nchildren || !source_type_ref_form(ctx, ref).children || source_type_ref_form(ctx, ref).requires_nothrow || source_type_ref_form(ctx, ref).borrow_origin_syntax || source_type_ref_form(ctx, ref).borrow_origin_count)
+    if (!source_type_ref_form(ctx, ref).nchildren || !source_type_ref_form(ctx, ref).children || source_type_ref_form(ctx, ref).lends)
         return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "callable promises require an implemented contract");
     if (ctx->depth >= 128) return source_fail(ctx, NULL, XR_XIR_BUDGET, "source type depth exhausted");
     ++ctx->depth;
@@ -925,7 +924,7 @@ static bool source_callable_type(SourceContext *ctx, SourceTypeRef *ref, XrXirTy
     XrXirCallableParameter *parameters = count ? source_alloc(ctx, count, sizeof(*parameters)) : NULL;
     if (count && !parameters) return false;
     for (uint32_t p = 0; p < count; ++p) {
-        uint32_t mode = source_type_ref_form(ctx, ref).function_param_modes ? source_type_ref_form(ctx, ref).function_param_modes[p] : XR_PARAM_READ;
+        uint32_t mode = source_type_ref_form(ctx, ref).function_params[p].access;
         if (mode != XR_PARAM_READ && mode != XR_PARAM_REF && mode != XR_PARAM_MOVE)
             return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "callable mode requires an implemented contract");
         if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_type(ctx, source_type_ref_form(ctx, ref).children[p], &parameters[p].type)) return false;
@@ -1994,7 +1993,7 @@ static bool source_json_project_optional(SourceContext *ctx, SourceValue input,
 static bool source_json_projection_call(SourceContext *ctx, SourceNode *node,
     XrXirJsonArm arm, SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
-    if (call.arg_count != 1 || !call.arguments || !call.arguments[0] || call.default_arg_count ||
+    if (call.arg_count != 1 || !call.arguments || !call.arguments[0] ||
         call.type_arg_count || (call.arg_accesses && call.arg_accesses[0] != XR_CALL_ARG_PLAIN) ||
         (call.arg_labels && call.arg_labels[0].name &&
             !source_text_same(ctx, node, call.arg_labels[0].name, "value")) ||
@@ -2250,7 +2249,7 @@ static bool source_json_require_call(SourceContext *ctx, SourceNode *node,
 static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType result_context, SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     if (call.arg_count < 0 || call.arg_count > 65536 || call.type_arg_count < 0 ||
-        call.type_arg_count > 65536 || call.default_arg_count)
+        call.type_arg_count > 65536)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "call arity or type arguments are not admitted");
     if (node == ctx->json_parse_call) return source_json_parse_argument(ctx, node, value);
     if (ctx->json_parse_module == ctx->module + 1 && call.callee &&
@@ -2554,7 +2553,7 @@ static bool source_literal(SourceContext *ctx, SourceNode *node, SourceValue *va
         return source_string_literal(ctx, node, source_literal_form(ctx, node).raw_value.string_val,
             source_literal_form(ctx, node).string_length, value);
     return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONST_BOOL, XR_XIR_BOOL, {0, 0}, {0, 0},
-        source_literal_form(ctx, node).raw_value.bool_val, {0}}, value);
+        source_form(ctx, node) == AST_LITERAL_TRUE, {0}}, value);
 }
 #include "xxir_source_const_initializer.inc.c"
 #include "xxir_source_template_constant.inc.c"
@@ -3671,8 +3670,8 @@ static bool source_test_role(SourceContext *ctx, SourceNode *node, XrXirFunction
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "function attributes are malformed");
     for (int a = 0; a < decl.attr_count; ++a) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        const XrAttribute *attribute = decl.attributes[a];
-        if (!attribute || identity->test_role)
+        const XrHirAttribute *attribute = &decl.attributes[a];
+        if (identity->test_role)
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "conflicting test attributes");
         switch (attribute->kind) {
         case ATTR_TEST: case ATTR_TEST_TIMEOUT: case ATTR_TEST_PANICS:
@@ -3685,9 +3684,9 @@ static bool source_test_role(SourceContext *ctx, SourceNode *node, XrXirFunction
         case ATTR_NATIVE: continue;
         default: return source_fail_feature(ctx, node, XR_XIR_BAD_STRUCTURE, "this function attribute");
         }
-        if (attribute->timeout < 0 || (attribute->kind != ATTR_TEST_TIMEOUT && attribute->timeout))
+        if (attribute->kind != ATTR_TEST_TIMEOUT && attribute->timeout)
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid test timeout");
-        identity->test_timeout_milliseconds = (uint32_t)attribute->timeout;
+        identity->test_timeout_milliseconds = attribute->timeout;
         if ((attribute->kind == ATTR_TEST_PANICS) != (attribute->panic_code != 0) ||
             attribute->panic_code > 9999)
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid expected panic code");
@@ -3719,7 +3718,7 @@ static bool source_package_c_declaration(SourceContext *ctx, SourceNode *node, X
     if (decl.extern_flags & XR_EXTERN_REENTERS)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "foreign reentry requires a verified callback bridge");
     if (!source_text_same(ctx, node, decl.extern_abi, "C") || decl.body || decl.type_param_count ||
-        xr_function_is_unsafe(decl.modifiers) || xr_function_is_nosuspend(decl.modifiers) || decl.attr_count ||
+        decl.is_unsafe || decl.is_nosuspend || decl.attr_count ||
         decl.param_count != 1 || !decl.params || !decl.params[0] ||
         source_parameter_form(ctx, decl.params[0]).passing_mode != XR_PARAM_READ || source_parameter_form(ctx, decl.params[0]).is_rest || source_parameter_form(ctx, decl.params[0]).default_value)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "foreign declaration requires the C signature fn(value: i64) -> i64");
@@ -3736,7 +3735,13 @@ static bool source_native_lender(SourceContext *ctx, const SourceFunctionDeclFor
     if (!entry->lender) return !decl->borrow_origin_count;
     return decl->borrow_origin_count == 1 && decl->borrow_origins &&
         decl->borrow_origins[0].kind == AST_BORROW_ORIGIN_PARAM_NAME && entry->lender <= (uint32_t)decl->param_count &&
-        source_text_same(ctx, NULL, decl->borrow_origins[0].name, source_parameter_form(ctx, decl->params[entry->lender - 1]).name);
+        source_text_same(ctx, NULL, source_tree_text(ctx, decl->borrow_origins[0].name), source_parameter_form(ctx, decl->params[entry->lender - 1]).name);
+}
+
+static bool source_any_default(const SourceContext *ctx, SourceParameter **params, int count) {
+    for (int p = 0; p < count; ++p)
+        if (source_parameter_form(ctx, params[p]).default_value) return true;
+    return false;
 }
 
 /* The generated registry already holds every declaration of the library. */
@@ -3745,16 +3750,16 @@ static bool source_native_declaration(SourceContext *ctx, SourceNode *node, XrXi
     if (ctx->graph->specs[ctx->module].authority.kind != XR_MODULE_IDENTITY_STDLIB)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "@native declares only functions of the standard library");
     if (source_is_exported(ctx, node) || decl.attr_count != 1 || decl.type_param_count ||
-        decl.required_count != decl.param_count || decl.throws_clause.syntax != XR_THROWS_OMITTED ||
-        xr_function_is_unsafe(decl.modifiers) || xr_function_is_nosuspend(decl.modifiers))
+        source_any_default(ctx, decl.params, decl.param_count) || decl.throws_clause.syntax != XR_THROWS_OMITTED ||
+        decl.is_unsafe || decl.is_nosuspend)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE,
             "a @native function is private and has no other attribute, modifier or default value");
     const XrXirSourceModule *module = &ctx->modules[ctx->module];
     identity->native_callable = xr_native_entry_declaration(module->name, module->name_length, decl.name);
     if (!xir_native_suspends(identity->native_callable)) identity->promises |= XR_XIR_FUNCTION_NO_SUSPEND;
     const XrNativeEntry *entry = xr_native_entry(identity->native_callable);
-    return (entry && entry->flags == decl.native->native_flags && source_native_lender(ctx, &decl, entry) &&
-        source_text_same(ctx, node, decl.native->str_arg, entry->symbol)) || source_fail(ctx, node, XR_XIR_BAD_TYPE,
+    return (entry && entry->flags == decl.native->native && source_native_lender(ctx, &decl, entry) &&
+        source_text_same(ctx, node, source_tree_text(ctx, decl.native->text), entry->symbol)) || source_fail(ctx, node, XR_XIR_BAD_TYPE,
         "@native declaration differs from the generated native registry");
 }
 
@@ -3764,9 +3769,9 @@ static bool declare_function(SourceContext *ctx, SourceNode *node, uint32_t inde
         (!decl.is_extern && !decl.body) || decl.param_count > 65536 || decl.param_count < 0)
         return source_fail_feature(ctx, node, XR_XIR_BAD_STRUCTURE, "this function declaration syntax");
     XrXirFunctionIdentity identity = {.module = ctx->module, .exported = source_is_exported(ctx, node)};
-    if (xr_function_is_nosuspend(decl.modifiers))
+    if (decl.is_nosuspend)
         identity.promises |= XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND;
-    if (xr_function_is_unsafe(decl.modifiers)) identity.promises |= XR_XIR_FUNCTION_UNSAFE;
+    if (decl.is_unsafe) identity.promises |= XR_XIR_FUNCTION_UNSAFE;
     if (decl.is_extern && !(decl.native ? source_native_declaration(ctx, node, &identity) :
         source_package_c_declaration(ctx, node, &identity))) return false;
     if (!source_test_role(ctx, node, &identity)) return false;
@@ -4162,7 +4167,7 @@ static bool capture_pattern(SourceCaptureScan *scan, SourceNode *node, uint32_t 
         if (source_pattern_multi_form(scan->ctx, node).count<=0) return source_fail(scan->ctx,node,XR_XIR_BAD_STRUCTURE,"empty multi-pattern");
         return capture_pattern(scan,source_pattern_multi_form(scan->ctx, node).patterns[0],depth+1);
     }
-    if (source_pattern_binding(scan->ctx, node)) return capture_bind(scan,source_variable_form(scan->ctx, source_pattern_literal_form(scan->ctx, node).value).name,node);
+    if (node->row.kind==XR_HIR_NODE_NAME) return capture_bind(scan,source_variable_form(scan->ctx, node).name,node);
     if (source_form(scan->ctx, node)==AST_PATTERN_TUPLE) {
         int count=source_pattern_tuple_form(scan->ctx, node).count;
         SourceNode **patterns=source_pattern_tuple_form(scan->ctx, node).patterns;

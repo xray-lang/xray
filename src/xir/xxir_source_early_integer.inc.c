@@ -66,8 +66,7 @@ static bool source_integer_input_node(SourceNode *node, void *opaque) {
     if (!node) return true;
     if (inputs->depth >= 128 || !source_request_poll(inputs->ctx, node))
         return source_fail(inputs->ctx, node, XR_XIR_BUDGET, "static integer dependency depth exceeded");
-    const char *member = source_form(inputs->ctx, node) == AST_MEMBER_ACCESS ? source_member_access_form(inputs->ctx, node).name :
-        source_form(inputs->ctx, node) == AST_ENUM_ACCESS ? source_enum_access_form(inputs->ctx, node).member_name : NULL;
+    const char *member = source_form(inputs->ctx, node) == AST_MEMBER_ACCESS ? source_member_access_form(inputs->ctx, node).name : NULL;
     if (member) {
         for (int i = 0; i < inputs->nominal_methods; ++i) {
             if ((i & 63) == 0 && !source_request_poll(inputs->ctx, node)) return false;
@@ -81,8 +80,12 @@ static bool source_integer_input_node(SourceNode *node, void *opaque) {
     const char *name = NULL;
     switch (source_form(inputs->ctx, node)) {
     case AST_NEW_EXPR: name = source_new_expr_form(inputs->ctx, node).class_name; break;
-    case AST_STRUCT_LITERAL: name = source_struct_literal_form(inputs->ctx, node).struct_name; break;
-    case AST_ENUM_ACCESS: name = source_enum_access_form(inputs->ctx, node).enum_name; break;
+    case AST_STRUCT_LITERAL: {
+        const SourceNode *path = source_struct_literal_form(inputs->ctx, node).type_path;
+        name = path && source_form(inputs->ctx, path) == AST_MEMBER_ACCESS ?
+            source_member_access_form(inputs->ctx, path).name : path ? source_written_name(inputs->ctx, path) : NULL;
+        break;
+    }
     case AST_CLASS_DECL: name = source_class_decl_form(inputs->ctx, node).super_name; break;
     default: break;
     }
@@ -117,10 +120,10 @@ static SourceNode *source_integer_nominal_entry(SourceIntegerInputs *inputs, int
     if (ordinal == nominal.method_count) return decl;
     /* Preserve the real constructor contract. An operand that constructs
      * this type must re-enter the same closed computation. */
-    SourceNode *copy = source_make_class(stage, decl), *body = source_make_block(stage, entry);
+    SourceNode *body = source_make_block(stage, entry);
     SourceNode *helper = body ? source_make_method(stage, owner, method.is_constructor ? NULL : "$integer", body) : NULL;
     SourceNode **methods = source_alloc(stage, (size_t)nominal.method_count, sizeof(*methods));
-    if (!copy || !helper || !methods) return NULL;
+    if (!helper || !methods) return NULL;
     inputs->selected = source_alloc(stage, (size_t)nominal.method_count, sizeof(bool));
     inputs->members = source_alloc(stage, (size_t)nominal.method_count, sizeof(*methods));
     if (!inputs->selected || !inputs->members) return NULL;
@@ -138,8 +141,7 @@ static SourceNode *source_integer_nominal_entry(SourceIntegerInputs *inputs, int
             inputs->selected[i] = true;
         }
     }
-    source_made_methods(copy, methods, count);
-    return copy;
+    return source_make_class(stage, decl, methods, count);
 }
 
 static bool source_integer_program(SourceContext *stage, SourceNode *ast, SourceNode *site, SourceNode *owner,
@@ -179,11 +181,13 @@ static bool source_integer_program(SourceContext *stage, SourceNode *ast, Source
     }
     bool placed = inputs.nominal_methods && inputs.included[inputs.nominal_index];
     if (placed) {
-        SourceNode **methods = source_class_decl_form(stage, statements[inputs.nominal_index]).methods;
+        SourceNode **methods = source_alloc(stage, (size_t)inputs.nominal_methods, sizeof(*methods));
+        if (!methods) return false;
         int kept = 0;
         for (int i = 0; i < inputs.nominal_methods; ++i)
             if (inputs.selected[i]) methods[kept++] = inputs.members[i];
-        source_made_methods(statements[inputs.nominal_index], methods, kept);
+        SourceNode **slot = &statements[inputs.nominal_index];
+        if (!(*slot = source_make_class(stage, *slot, methods, kept))) return false;
     }
     int count = 0;
     for (int i = 0; i < original.count; ++i)
@@ -258,7 +262,7 @@ static bool source_early_integer(SourceContext *ctx, SourceNode *site, XrXirType
     *item = (SourceEarlyInteger){.next=owner->early_integers,.module=module,.site=site,.hint=hint};
     owner->early_integers = item;
     XrModuleGraph graph = *ctx->graph;
-    SourceContext stage = {.graph=&graph,.compile=ctx->compile,.target=ctx->target,.request=ctx->request,
+    SourceContext stage = {.graph=&graph,.tree=ctx->tree,.compile=ctx->compile,.target=ctx->target,.request=ctx->request,
         .integer_parent=ctx,.integer_site=site,.integer_site_type=hint,.linkage_kind=XR_XIR_PROGRAM,.remaining_blocks=ctx->remaining_blocks,
         .remaining_instructions=ctx->remaining_instructions,.native_package=ctx->native_package};
     source_comptime_inherit_module_owners(&stage, ctx);

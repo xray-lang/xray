@@ -6,7 +6,7 @@
  *
  * xxir_module_interface.c - Fingerprint a closed subset of Source interfaces
  *
- * KEY CONCEPT: The live syntax supplies the complete export inventory. The
+ * KEY CONCEPT: The program tree supplies the complete export inventory. The
  * Checked owner supplies the admitted signatures and their observable effects.
  */
 #include "xxir_module_interface.h"
@@ -18,12 +18,14 @@
 #include "xxir_value.h"
 #include "base/xsha256.h"
 #include "frontend/parser/xast.h"
+#include "hir/xhir_tree.h"
 #include "module/xmodule_graph.h"
 #include "toolchain/xcompiler_session.h"
 #include <stdlib.h>
 #include <string.h>
 
 typedef struct ModuleInterface {
+    const XrHirTreeView *tree;
     const XrXirArtifact *checked;
     const XrXirDeclarations *declarations;
     const XrXirSlotFacts *slots;
@@ -83,18 +85,38 @@ static bool interface_signature_type(XrSHA256Context *hash, const XrXirTypes *ty
     return true;
 }
 
-static XrXirStatus interface_declared_function(ModuleInterface *context, const AstNode *node) {
-    if (node->type != AST_FUNCTION_DECL) return XR_XIR_UNSUPPORTED;
-    const FunctionDeclNode *function = &node->as.function_decl;
-    if (function->is_extern || function->is_generator || function->attr_count ||
-        function->type_param_count || function->borrow_origin_count ||
-        function->throws_clause.syntax != XR_THROWS_OMITTED) return XR_XIR_UNSUPPORTED;
-    for (int i = 0; i < function->param_count; ++i) {
+static const XrHirNode *interface_child(const XrHirTreeView *tree, const XrHirNode *node, uint32_t index) {
+    const XrHirId child = index < node->count ? tree->links[node->first + index] : 0;
+    return child ? &tree->nodes[child - 1] : NULL;
+}
+
+static bool interface_exported(const XrHirTreeView *tree, const XrHirNode *node) {
+    if (node->kind == XR_HIR_NODE_DESTRUCTURE) {
+        for (uint32_t i = 1; i < node->count; ++i) {
+            const XrHirNode *part = interface_child(tree, node, i);
+            if (part && interface_exported(tree, part)) return true;
+        }
+        return false;
+    }
+    return (node->kind == XR_HIR_NODE_FUNCTION || node->kind == XR_HIR_NODE_TYPE || node->kind == XR_HIR_NODE_BIND) &&
+        tree->definitions[node->data - 1].flags & XR_HIR_DEF_EXPORTED;
+}
+
+static XrXirStatus interface_declared_function(ModuleInterface *context, const XrHirNode *node) {
+    if (node->kind != XR_HIR_NODE_FUNCTION) return XR_XIR_UNSUPPORTED;
+    const XrHirTreeView *tree = context->tree;
+    const XrHirDefinition *function = &tree->definitions[node->data - 1];
+    const XrHirSignature *signature = &tree->signatures[function->signature - 1];
+    if (function->flags & (XR_HIR_DEF_EXTERN | XR_HIR_DEF_GENERATOR) || signature->attribute_count ||
+        signature->type_parameter_count || signature->origin_count ||
+        signature->throws_syntax != XR_THROWS_OMITTED) return XR_XIR_UNSUPPORTED;
+    for (uint32_t i = 2; i < node->count; ++i) {
         XrXirStatus status = interface_step(context);
         if (status != XR_XIR_OK) return status;
-        const XrParamNode *parameter = function->params[i];
-        if (!parameter || !parameter->name || !parameter->type || parameter->is_rest ||
-            parameter->default_value || parameter->pattern || parameter->passing_mode != XR_PARAM_READ)
+        const XrHirNode *row = interface_child(tree, node, i);
+        const XrHirDefinition *parameter = &tree->definitions[row->data - 1];
+        if (!parameter->name || !parameter->type || parameter->flags & XR_HIR_DEF_REST ||
+            interface_child(tree, row, 0) || interface_child(tree, row, 1) || parameter->mode != XR_PARAM_READ)
             return XR_XIR_UNSUPPORTED;
     }
     return XR_XIR_OK;
@@ -209,20 +231,22 @@ typedef struct InterfaceRow {
 static XrXirStatus interface_inventory(ModuleInterface *context, const XrModuleSpec *spec,
     uint32_t ordinal, InterfaceRow *row, uint32_t *total) {
     if (spec->kind != XR_MOD_FILE || spec->authority.kind != XR_MODULE_IDENTITY_SCRIPT ||
-        !spec->ast || !spec->source_text || spec->ast->type != AST_PROGRAM) return XR_XIR_UNSUPPORTED;
+        !spec->source_text || !context->tree->modules[ordinal].root) return XR_XIR_UNSUPPORTED;
     if (row->selected || ordinal >= context->declarations->module_count) return XR_XIR_BAD_STRUCTURE;
     const XrXirSourceModule *module = &context->declarations->modules[ordinal];
     if (!spec->canonical || module->name_length != strlen(spec->canonical) ||
         memcmp(module->name, spec->canonical, module->name_length)) return XR_XIR_BAD_STRUCTURE;
     row->selected = true;
     row->begin = *total;
-    for (int i = 0; i < spec->ast->as.program.count; ++i) {
+    const XrHirNode *program = &context->tree->nodes[context->tree->modules[ordinal].root - 1];
+    for (uint32_t i = 0; i < program->count; ++i) {
         XrXirStatus status = interface_step(context);
         if (status != XR_XIR_OK) return status;
-        const AstNode *node = spec->ast->as.program.statements[i];
+        const XrHirNode *node = interface_child(context->tree, program, i);
+        if (node->kind == XR_HIR_NODE_DECLARE) node = interface_child(context->tree, node, 0);
         /* Re-exports are public syntax without a declaration visibility flag. */
-        if (node->type == AST_EXPORT_STMT) return XR_XIR_UNSUPPORTED;
-        if (!node->is_exported) continue;
+        if (node->kind == XR_HIR_NODE_EXPORT) return XR_XIR_UNSUPPORTED;
+        if (!interface_exported(context->tree, node)) continue;
         status = interface_declared_function(context, node);
         if (status != XR_XIR_OK) return status;
         if (*total == UINT32_MAX) return XR_XIR_OVERFLOW;
@@ -322,9 +346,9 @@ static XrXirStatus interface_inputs(ModuleInterface *context, const XrModuleGrap
 }
 
 XR_FUNC XrXirStatus xir_module_interface_project(const XrModuleGraph *graph,
-    const XrXirArtifact *checked, const char *const *canonical, size_t module_count,
+    const XrHirTreeView *tree, const XrXirArtifact *checked, const char *const *canonical, size_t module_count,
     bool dependencies, XirModuleInputs *scratch) {
-    if (!graph || !checked || !canonical || !scratch || !checked->checked_effects ||
+    if (!graph || !tree || tree->module_count != (uint32_t)graph->spec_count || !checked || !canonical || !scratch || !checked->checked_effects ||
         checked->module.stage != XR_XIR_CHECKED || checked->context.resources != graph->resources ||
         !checked->module.declarations || graph->spec_count <= 0 || !module_count ||
         module_count > (size_t)graph->spec_count || (!dependencies && module_count != 1))
@@ -334,7 +358,7 @@ XR_FUNC XrXirStatus xir_module_interface_project(const XrModuleGraph *graph,
     XrCompileRequestControl *control = xr_compile_session_request(graph->compiler_session);
     XrXirStatus status = xir_receive_poll(control);
     if (status != XR_XIR_OK) return status;
-    ModuleInterface context = {.checked = checked, .declarations = declarations, .control = control,
+    ModuleInterface context = {.tree = tree, .checked = checked, .declarations = declarations, .control = control,
         .slots = xr_xir_compile_construction_slots(checked->construction)};
     if (!context.slots || context.slots->count != declarations->slot_count) return XR_XIR_BAD_STRUCTURE;
     InterfaceRow single = {0};

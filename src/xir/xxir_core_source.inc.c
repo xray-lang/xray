@@ -90,6 +90,7 @@ static void source_core_dispose(SourceContext *ctx,SourceContext *parent) {
         SourceMemory *next=ctx->memory->next;
         xr_compile_resources_free(ctx->memory); ctx->memory=next;
     }
+    source_tree_free(ctx->tree);ctx->tree=NULL;
     xr_compile_module_graph_free(ctx->graph);
 }
 
@@ -405,7 +406,7 @@ static bool source_core_load(SourceContext *ctx, SourceNode *site) {
             source_module_fail(&core,NULL,status,error ? error : "core source graph is invalid");
         else if (core.graph->has_cycle)
             source_fail(&core,NULL,XR_XIR_BAD_STRUCTURE,"core source graph contains a cycle");
-        else
+        else if (source_tree_open(&core))
             source_construct(&core,&result);
     }
     bool ok=core.diagnostic.status==XR_XIR_OK && result.checked && source_core_install(ctx,&core,result.checked);

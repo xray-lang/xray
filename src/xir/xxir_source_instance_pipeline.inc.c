@@ -45,7 +45,7 @@ static void source_instance_receive(SourceContext *ctx,XrXirSourceResult *output
     }
     if (ctx->diagnostic.status==XR_XIR_OK && ((ctx)->diagnostic.status == XR_XIR_OK)) {
         SourceInstanceBatch batch={views,providers,count};SourceContext received={0};
-        received.request=ctx->request;received.compile=ctx->compile;received.target=ctx->target;received.graph=ctx->graph;received.linkage_kind=ctx->linkage_kind;
+        received.request=ctx->request;received.compile=ctx->compile;received.target=ctx->target;received.graph=ctx->graph;received.tree=ctx->tree;received.linkage_kind=ctx->linkage_kind;
         received.call_observations=ctx->call_observations;
         source_comptime_inherit_module_owners(&received, ctx);
         received.remaining_blocks=ctx->remaining_blocks;received.remaining_instructions=ctx->remaining_instructions;

@@ -86,7 +86,7 @@ static bool source_string_pattern_call(SourceContext *ctx,SourceNode *node,Sourc
         if(source_string_patterns[p].operation==member->operation)pattern=source_string_patterns+p;
     uint32_t count=pattern?pattern->parameters-1:0;
     if(!pattern || receiver.type!=XR_XIR_STRING || member->parameter_count!=count || call.arg_count!=(int)count || !call.arguments ||
-        call.type_arg_count || call.default_arg_count)
+        call.type_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a String pattern operation requires its declared arguments");
     SourceValue arguments[3]={receiver};
     for(uint32_t p=0;p<count;++p) {

@@ -185,7 +185,8 @@ static bool source_native_type_shadowed(SourceContext *ctx, const char *name) {
             if (!import.member_count && import.alias && source_text_same(ctx, NULL, import.alias, name)) return true;
             for (int m = 0; m < import.member_count; ++m) {
                 if (!((ctx)->diagnostic.status == XR_XIR_OK)) return true;
-                const char *alias = import.members[m].alias ? import.members[m].alias : import.members[m].name;
+                const SourceImportMember member = source_import_member(ctx, import.row, m);
+                const char *alias = member.alias ? member.alias : member.name;
                 if (source_text_same(ctx, NULL, alias, name)) return true;
             }
         }

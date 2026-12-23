@@ -373,7 +373,7 @@ XR_FUNC XrXirStatus xr_xir_compile_source_generation_definition(const XrXirSourc
     if (!checked || !checked->declarations || module>=checked->declarations->module_count)
         return XR_XIR_BAD_STRUCTURE;
     XrXirSourceGenerationDefinition definition={.generation=serial,.module=module,
-        .ordinal=symbol->index,.dependency=UINT32_MAX,.reader=UINT32_MAX,.writer=UINT32_MAX,.name=symbol->name,.syntax=(const AstNode *)symbol->node,
+        .ordinal=symbol->index,.dependency=UINT32_MAX,.reader=UINT32_MAX,.writer=UINT32_MAX,.name=symbol->name,
         .checked=record->result.checked,.mutable=symbol->mutable};
     switch (symbol->kind) {
     case SOURCE_UNIT_SLOT:
@@ -418,8 +418,6 @@ XR_FUNC XrXirStatus xr_xir_compile_source_generation_definition(const XrXirSourc
         if (symbol->module>=checked->declarations->module_count) return XR_XIR_BAD_STRUCTURE;
         definition.kind=symbol->kind==SOURCE_MODULE ? XR_XIR_SOURCE_DEFINITION_MODULE : XR_XIR_SOURCE_DEFINITION_IMPORT;
         definition.ordinal=UINT32_MAX;definition.dependency=symbol->module;definition.imported=symbol->imported;
-        if (symbol->module<(uint32_t)environment->graph->spec_count)
-            definition.dependency_syntax=environment->graph->specs[symbol->module].ast;
         break;
     default:return XR_XIR_BAD_STRUCTURE;
     }

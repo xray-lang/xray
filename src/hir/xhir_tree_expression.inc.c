@@ -319,8 +319,8 @@ static XrHirId finish_call(HirBuilder *b, XrHirId node, XrHirId callee, XrHirSyn
             break;
         row->access = arguments->accesses ? (uint32_t)arguments->accesses[i] : XR_CALL_ARG_PLAIN;
         row->label = text;
-        row->line = text && label->span.line > 0 ? (uint32_t)label->span.line : 0;
-        row->column = text && label->span.column > 0 ? (uint32_t)label->span.column : 0;
+        row->line = label && label->span.line > 0 ? (uint32_t)label->span.line : 0;
+        row->column = label && label->span.column > 0 ? (uint32_t)label->span.column : 0;
     }
     XrHirCall *call = xr_hir_tree_append(b->tree, XR_HIR_TABLE_CALLS, 1);
     if (call) {

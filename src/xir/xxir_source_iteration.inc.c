@@ -223,7 +223,7 @@ static bool source_for_in(SourceContext *ctx, SourceNode *node) {
     SourceForInStmtForm syntax = source_for_in_stmt_form(ctx, node);
     if (!source_loop_label_allowed(ctx,node,ctx->loop,syntax.label) ||
         !source_iteration_tuple_head(ctx,node)) return false;
-    if (syntax.item_type || (syntax.is_tuple_head && syntax.is_keyvalue))
+    if (syntax.is_typed || (syntax.is_tuple_head && syntax.is_keyvalue))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,syntax.label ?
             "for-in requires a single or direct pair binding without annotation" :
             "for-in requires an unlabelled single or direct pair binding without annotation");

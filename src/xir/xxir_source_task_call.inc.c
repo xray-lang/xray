@@ -342,7 +342,7 @@ static bool source_task_member_call(SourceContext *ctx,SourceNode *node,SourceVa
         member->receiver!=XR_NATIVE_RECEIVER_REF ||
         (member->operation!=XR_NATIVE_OPERATION_TASK_CANCEL && member->operation!=XR_NATIVE_OPERATION_TASK_POLL &&
          member->operation!=XR_NATIVE_OPERATION_TASK_AWAIT_RESULT) || member->parameter_count ||
-        call.arg_count || call.type_arg_count || call.default_arg_count)
+        call.arg_count || call.type_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task member requires its admitted zero-argument recipe");
     SourceValue cell,task;
     if (!source_reference_place(ctx,source_member_access_form(ctx, callee).object,&cell)) return false;

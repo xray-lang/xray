@@ -136,11 +136,11 @@ static bool source_collection_type_failure(SourceContext *ctx,SourceNode *node,c
     if(!a || !b)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"collection type error lost its source occurrence");
     XrNameSpan first={source_span(ctx, a).line,source_span(ctx, a).column},second={source_span(ctx, b).line,source_span(ctx, b).column};
     if(map && source_map_literal_form(ctx, node).entry_spans) {
-        XrMapLiteralEntrySpan x=source_map_literal_form(ctx, node).entry_spans[error.first],y=source_map_literal_form(ctx, node).entry_spans[error.second];
-        first=key?x.key:x.value;second=key?y.key:y.value;
+        const XrHirSpan *spans=source_map_literal_form(ctx, node).entry_spans;
+        first=source_range_start(&spans[2*error.first+!key]);second=source_range_start(&spans[2*error.second+!key]);
     } else if(!map && source_array_literal_form(ctx, node).element_spans) {
-        first=source_array_literal_form(ctx, node).element_spans[error.first].start;
-        second=source_array_literal_form(ctx, node).element_spans[error.second].start;
+        first=source_range_start(&source_array_literal_form(ctx, node).element_spans[error.first]);
+        second=source_range_start(&source_array_literal_form(ctx, node).element_spans[error.second]);
     }
     XrXirStatus allocation=XR_XIR_OK;
     char *quote=map && key && source_form(ctx, b)==AST_VARIABLE && source_variable_form(ctx, b).name?

@@ -224,12 +224,10 @@ static void topology_retry(void) {
         for (int i = 0; i < 3; ++i) CHECK(topo[i] == graph->specs[i].topo_index && scc[i] == graph->specs[i].scc_id);
         fail_at = SIZE_MAX;
         int found = -1; CHECK(xr_compile_module_graph_find(graph,graph->specs[1].canonical,&found) == XR_MODULE_OK && found == 1);
-        bool owns = false; CHECK(xr_compile_module_graph_owns_top_level_decl(graph,&graph->specs[0],graph->specs[0].ast->as.program.statements[0],&owns) == XR_MODULE_OK && owns);
         size_t query_attempts = attempts;
-        found = 123; owns = true;
+        found = 123;
         CHECK(xr_compile_module_graph_find(graph,"absent",&found) == XR_MODULE_OK && found == -1);
         CHECK(xr_compile_module_graph_find_source(graph,graph->specs[0].source_path,&found) == XR_MODULE_OK && found == 0);
-        CHECK(xr_compile_module_graph_owns_top_level_decl(graph,&graph->specs[0],graph->specs[0].ast,&owns) == XR_MODULE_OK && !owns);
         CHECK(attempts == query_attempts);
         XrModuleGraph *next = (void *)&canary;fail_at=attempts;
         CHECK(xr_compile_module_graph_new(owner,session,resolver,&next) == XR_MODULE_OUT_OF_MEMORY && next == (void *)&canary);

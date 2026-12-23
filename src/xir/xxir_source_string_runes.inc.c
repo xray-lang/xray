@@ -17,7 +17,7 @@ static bool source_string_runes_signature(SourceContext *ctx,SourceNode *node,
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Rune producer requires its actual call");
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     if(!native || !member || receiver!=XR_XIR_STRING || member->operation!=XR_NATIVE_OPERATION_STRING_RUNES ||
-        call.arg_count || call.type_arg_count || call.default_arg_count)
+        call.arg_count || call.type_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Rune producer requires its exact String receiver declaration");
     return source_iterator_type(ctx,XR_XIR_RUNE,XR_XIR_NEVER,type);
 }

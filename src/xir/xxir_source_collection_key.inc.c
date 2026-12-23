@@ -119,8 +119,8 @@ static bool source_collection_duplicate(SourceContext *ctx,SourceNode *node,cons
             text.capacity=text.used;text.bytes=source_alloc(ctx,text.used+1,1);if(!text.bytes)return false;text.used=0;
         }
     }
-    XrNameSpan first=map.entry_spans?map.entry_spans[error.first].key:(XrNameSpan){source_span(ctx, map.keys[error.first]).line,source_span(ctx, map.keys[error.first]).column};
-    XrNameSpan second=map.entry_spans?map.entry_spans[error.second].key:(XrNameSpan){source_span(ctx, map.keys[error.second]).line,source_span(ctx, map.keys[error.second]).column};
+    XrNameSpan first=map.entry_spans?source_range_start(&map.entry_spans[2*error.first]):(XrNameSpan){source_span(ctx, map.keys[error.first]).line,source_span(ctx, map.keys[error.first]).column};
+    XrNameSpan second=map.entry_spans?source_range_start(&map.entry_spans[2*error.second]):(XrNameSpan){source_span(ctx, map.keys[error.second]).line,source_span(ctx, map.keys[error.second]).column};
     const XrModuleSpec *source=&ctx->graph->specs[ctx->module];
     XrFrontendReport *report=NULL;uint32_t id=0;
     XrCompileResourceStatus status=xr_frontend_report_new(ctx->compile.resources,&report);

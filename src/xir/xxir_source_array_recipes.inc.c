@@ -684,7 +684,7 @@ static bool source_array_sort_less(SourceContext *ctx,SourceValue left,SourceVal
 }
 static bool source_array_sort_call(SourceContext *ctx,SourceNode *node,SourceValue *value,SourceNativeCallShape *shape) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
-    if (call.arg_count || call.type_arg_count || call.default_arg_count)
+    if (call.arg_count || call.type_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"sort currently accepts no comparator arguments");
     SourceValue root,array,store,place,length,zero,one;
     XrXirType cell_type;

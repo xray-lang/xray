@@ -34,7 +34,7 @@ static bool source_atomic_construct(SourceContext *ctx,SourceNode *node,SourceNo
 static bool source_atomic_inferred_construct(SourceContext *ctx,SourceNode *node,
     SourceExpectedType context,SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
-    if (call.type_arg_count<0 || call.type_arg_count>1 || call.default_arg_count || call.arg_count!=1 || !call.arguments ||
+    if (call.type_arg_count<0 || call.type_arg_count>1 || call.arg_count!=1 || !call.arguments ||
         (call.arg_accesses && call.arg_accesses[0]!=XR_CALL_ARG_PLAIN))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Atomic construction requires one ordinary initial value");
     SourceExpectedType expected={false,XR_XIR_UNIT,false, false};
@@ -110,7 +110,7 @@ static bool source_atomic_call(SourceContext *ctx,SourceNode *node,SourceValue r
     uint32_t required=xr_xir_atomic_required_operands(operation)-1;
     uint32_t maximum=operation==XR_XIR_ATOMIC_TO_STRING ? required : required+1;
     if (call.arg_count<0 || (uint32_t)call.arg_count<required || (uint32_t)call.arg_count>maximum ||
-        call.type_arg_count || call.default_arg_count || (call.arg_count && !call.arguments))
+        call.type_arg_count || (call.arg_count && !call.arguments))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Atomic method requires its declared value operands and optional ordering");
     XrXirType element=xr_xir_atomic_element(&ctx->types,receiver.type);
     uint32_t marker=operation==XR_XIR_ATOMIC_TOGGLE ? XR_XIR_CONSTRAINT_ATOMIC_BOOLEAN :

@@ -86,7 +86,7 @@ static bool source_json_member(SourceContext *ctx, SourceNode *member, const cha
 static bool source_json_value_arguments(SourceContext *ctx, SourceNode *node) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     if (call.arg_count != 1 || !call.arguments || !call.arguments[0] ||
-        call.default_arg_count || call.type_arg_count < 0 || call.type_arg_count > 1 ||
+        call.type_arg_count < 0 || call.type_arg_count > 1 ||
         (call.type_arg_count && (!call.type_args || !call.type_args[0])) ||
         (call.arg_accesses && call.arg_accesses[0] != XR_CALL_ARG_PLAIN))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.value requires one READ value and at most one type argument");

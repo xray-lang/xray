@@ -45,8 +45,8 @@ static bool promises(HirTyper *t, XrHirTypeId actual, XrHirTypeId wanted) {
     const XrXirCompileContext context = {t->tree->resources, xr_xir_compile_default_limits()};
     return xr_hir_pool_is(t->tree, actual, XR_XIR_TYPE_CALLABLE) &&
         xr_hir_pool_is(t->tree, wanted, XR_XIR_TYPE_CALLABLE) &&
-        xr_xir_compile_callable_weakening(&context, &t->tree->pool, xr_hir_type_of(actual),
-            xr_hir_type_of(wanted)) == XR_XIR_OK;
+        xr_hir_pool_answers(t->tree, xr_xir_compile_callable_weakening(&context, &t->tree->pool,
+            xr_hir_type_of(actual), xr_hir_type_of(wanted)));
 }
 
 /* Whether a value of one type may stand in a place of another. */

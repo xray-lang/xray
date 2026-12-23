@@ -44,10 +44,6 @@ static bool source_pattern_integer_key(SourceContext *ctx, SourceNode *node, XrX
     *key=(bits&source_pattern_integer_max(type))^source_pattern_integer_bias(type);
     return true;
 }
-static bool source_pattern_binding(const SourceContext *ctx, SourceNode *node) {
-    return node && source_form(ctx, node) == AST_PATTERN_LITERAL && source_pattern_literal_form(ctx, node).value &&
-        source_form(ctx, source_pattern_literal_form(ctx, node).value) == AST_VARIABLE;
-}
 static bool source_pattern_array(SourceContext *,SourceNode *,XrXirType,SourceMatchPattern *,uint32_t);
 static bool source_pattern_field_types(SourceContext *ctx, XrXirType type, uint32_t variant,
     XrXirType **output, uint32_t *count) {
@@ -81,9 +77,9 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
         if (!range.inclusive_end && !out->empty) --out->high;
         return true;
     }
-    if (source_form(ctx, node)==AST_PATTERN_WILDCARD || source_pattern_binding(ctx, node)) {
+    if (node->row.kind==XR_HIR_NODE_ANY || node->row.kind==XR_HIR_NODE_NAME) {
         out->any=true;
-        if (source_pattern_binding(ctx, node)) out->binding=source_pattern_literal_form(ctx, node).value;
+        if (node->row.kind==XR_HIR_NODE_NAME) out->binding=node;
         return true;
     }
     if (source_form(ctx, node)==AST_PATTERN_ARRAY) return source_pattern_array(ctx,node,type,out,depth);

@@ -11,6 +11,7 @@
 
 #include "xxir_source.h"
 struct XrModuleGraph;
+struct XrHirTreeView;
 
 /* Uses the normal Source operation, including optional editor overlays. The
  * canonical name must select a file parsed by that operation. On success the
@@ -33,8 +34,9 @@ XR_FUNC XrXirStatus xir_source_module_inputs(const XrXirSourceRequest *,
     XirModuleInputs *output,
     XrXirSourceDiagnostic *);
 
-/* Source calls this before retiring the graph from the same check. */
-XR_FUNC XrXirStatus xir_module_interface_project(const struct XrModuleGraph *, const XrXirArtifact *,
+/* Source calls this before retiring the graph and the program tree from the same check. */
+XR_FUNC XrXirStatus xir_module_interface_project(const struct XrModuleGraph *, const struct XrHirTreeView *,
+    const XrXirArtifact *,
     const char *const *canonical, size_t module_count, bool dependencies, XirModuleInputs *scratch);
 
 #endif // XXIR_MODULE_INTERFACE_H

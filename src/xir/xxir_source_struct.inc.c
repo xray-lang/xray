@@ -285,8 +285,8 @@ static bool source_check_record_alignments(SourceContext *ctx) {
 }
 static bool source_nominal_json_derive(const SourceClassDeclForm *declaration) {
     if (declaration->attr_count != 1 || !declaration->attributes) return false;
-    const XrAttribute *attribute = declaration->attributes[0];
-    return attribute && attribute->kind == ATTR_DERIVE && attribute->derive_flags == XR_DERIVE_JSON;
+    const XrHirAttribute *attribute = &declaration->attributes[0];
+    return attribute->kind == ATTR_DERIVE && attribute->derive == XR_DERIVE_JSON;
 }
 static bool source_struct_declare(SourceContext *ctx, SourceNode *node) {
     SourceClassDeclForm decl = source_class_decl_form(ctx, node);
@@ -429,7 +429,7 @@ static bool source_struct_field(SourceContext *ctx,SourceNode *node,XrXirType ty
 }
 #include "xxir_source_struct_composition.inc.c"
 static bool source_struct_construct(SourceContext *ctx,SourceNode *node,SourceNode *path,
-    char **names,SourceNode **values,int field_count,SourceTypeRef **type_args,int type_arg_count,SourceValue *value) {
+    const char *const *names,SourceNode **values,int field_count,SourceTypeRef **type_args,int type_arg_count,SourceValue *value) {
     SourceName *symbol=NULL,*binding=NULL;
     if(path&&source_form(ctx, path)==AST_VARIABLE) {
         binding=visible_name(ctx,source_variable_form(ctx, path).name);symbol=source_nominal_name(ctx,source_variable_form(ctx, path).name);
@@ -482,7 +482,7 @@ static bool source_struct_literal(SourceContext *ctx, SourceNode *node, SourceVa
             literal.field_values, literal.field_count, literal.type_args, literal.type_arg_count, value);
     }
     SourceEnumConstructForm literal = source_enum_construct_form(ctx, node);
-    return source_struct_construct(ctx, node, literal.variant_path, literal.field_names,
+    return source_struct_construct(ctx, node, literal.type_path, literal.field_names,
         literal.field_values, literal.field_count, NULL, 0, value);
 }
 static bool source_struct_get_value(SourceContext *ctx, SourceNode *node, SourceValue receiver, SourceValue *value) {

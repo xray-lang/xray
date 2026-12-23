@@ -58,7 +58,7 @@ static bool source_channel_explicit_construct(SourceContext *ctx,SourceNode *nod
 static bool source_channel_inferred_construct(SourceContext *ctx,SourceNode *node,
     SourceExpectedType expected,SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
-    if (call.type_arg_count<0 || call.type_arg_count>1 || call.default_arg_count || call.arg_count<0 || call.arg_count>1 ||
+    if (call.type_arg_count<0 || call.type_arg_count>1 || call.arg_count<0 || call.arg_count>1 ||
         (call.arg_count && !call.arguments) || (call.arg_count && call.arg_accesses && call.arg_accesses[0]!=XR_CALL_ARG_PLAIN))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel construction requires an optional ordinary capacity and a known element type");
     XrXirType element=XR_XIR_UNIT;
@@ -120,7 +120,7 @@ static bool source_channel_try_call(SourceContext *ctx,SourceNode *node,SourceVa
     const XrNativeMemberDeclaration *member,SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);bool send=member->operation==XR_NATIVE_OPERATION_CHANNEL_TRY_SEND;
     if (!member->is_public || !member->is_method || member->is_static ||
-        call.arg_count!=(send ? 1 : 0) || call.type_arg_count || call.default_arg_count ||
+        call.arg_count!=(send ? 1 : 0) || call.type_arg_count ||
         (send && (!call.arguments || (call.arg_accesses && call.arg_accesses[0]!=XR_CALL_ARG_PLAIN))))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel operation requires its exact ordinary value arguments");
     XrXirType element=xr_xir_channel_element(&ctx->types,receiver.type),result=XR_XIR_UNIT;
@@ -164,7 +164,7 @@ static bool source_channel_member(SourceContext *ctx,SourceNode *node,SourceValu
     else if (member->operation==XR_NATIVE_OPERATION_CHANNEL_CLOSE) operation=XR_XIR_CHANNEL_CLOSE;
     if (!member->is_public || member->is_static || operation==XR_XIR_INVALID)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel member has no admitted operation contract");
-    if (method && (source_call_expr_form(ctx, node).arg_count || source_call_expr_form(ctx, node).type_arg_count || source_call_expr_form(ctx, node).default_arg_count))
+    if (method && (source_call_expr_form(ctx, node).arg_count || source_call_expr_form(ctx, node).type_arg_count))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"channel endpoint method accepts no arguments");
     return source_recipe_record(ctx,(XrXirInstruction){.op=operation,.type=type,.args={receiver.id,0}},value) &&
         source_channel_member_reference(ctx,node,receiver.type,member);

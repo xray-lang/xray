@@ -46,7 +46,7 @@ static bool source_iterator_consume(SourceContext *ctx,SourceNode *node,SourceVa
 }
 static bool source_iterator_call(SourceContext *ctx,SourceNode *node,SourceValue receiver,SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
-    if(call.type_arg_count || call.default_arg_count)
+    if(call.type_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Iterator pull requires its declared ordinary arguments");
     const XrNativeMemberDeclaration *member=source_iterator_member(ctx,call.callee,source_member_access_form(ctx, call.callee).name);
     if(!member || !source_iterator_member_reference(ctx,call.callee,member)) return false;

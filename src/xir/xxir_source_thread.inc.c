@@ -116,7 +116,7 @@ static bool source_thread_member(SourceContext *ctx, SourceNode *node, SourceVal
     if (member->is_method != method)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, member->is_method ?
             "Thread method must be called with parentheses" : "Thread property cannot be called as a method");
-    if (method && (source_call_expr_form(ctx, node).arg_count || source_call_expr_form(ctx, node).type_arg_count || source_call_expr_form(ctx, node).default_arg_count))
+    if (method && (source_call_expr_form(ctx, node).arg_count || source_call_expr_form(ctx, node).type_arg_count))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Thread method accepts no arguments");
     const XrXirTypeNode *handle = xr_xir_type_node(&ctx->types, receiver.type);
     XrXirInstruction op = {.args = {receiver.id, 0}};
@@ -133,7 +133,7 @@ static bool source_thread_member(SourceContext *ctx, SourceNode *node, SourceVal
  * may not throw; its result crosses to the joiner, so it is Sendable. */
 static bool source_thread_spawn(SourceContext *ctx, SourceNode *node, SourceExpectedType context, SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
-    if (call.type_arg_count || call.default_arg_count || call.arg_count != 1 || !call.arguments ||
+    if (call.type_arg_count || call.arg_count != 1 || !call.arguments ||
         (call.arg_accesses && call.arg_accesses[0] != XR_CALL_ARG_PLAIN))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE,
             "sys.Thread.spawn takes one body: a function value with no parameters or a direct call");

@@ -60,7 +60,7 @@ static bool source_string_owned_call(SourceContext *ctx,SourceNode *node,SourceV
     const XrNativeMemberDeclaration *member,SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     bool repeat=member->operation==XR_NATIVE_OPERATION_STRING_REPEAT;
-    if (receiver.type!=XR_XIR_STRING || call.type_arg_count || call.default_arg_count)
+    if (receiver.type!=XR_XIR_STRING || call.type_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"owned string operation requires its exact ordinary declaration");
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING);
     if (!source_primitive_member_reference(ctx,call.callee,native,member)) return false;

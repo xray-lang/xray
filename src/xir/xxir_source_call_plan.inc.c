@@ -29,8 +29,6 @@ static bool source_call_syntax(SourceContext *ctx,SourceNode *node,SourceCallSyn
     if (!node || !((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (source_form(ctx, node)==AST_CALL_EXPR) {
         SourceCallExprForm call = source_call_expr_form(ctx, node);
-        if (call.default_arg_count)
-            return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"call arity or type arguments are not admitted");
         *output=(SourceCallSyntax){call.arguments,call.arg_accesses,call.arg_count,call.type_args,call.type_arg_count,NULL,NULL,call.arg_labels};
     } else if (source_form(ctx, node)==AST_NEW_EXPR && !source_new_expr_form(ctx, node).is_type_namespace) {
         SourceNewExprForm call = source_new_expr_form(ctx, node);

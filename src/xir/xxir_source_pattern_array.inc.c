@@ -28,7 +28,7 @@ static bool source_pattern_array(SourceContext *ctx,SourceNode *node,XrXirType t
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         SourceNode *syntax=array.patterns[i];
         if (!syntax) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Array pattern element is missing");
-        if (source_form(ctx, syntax)!=AST_PATTERN_WILDCARD && !source_pattern_binding(ctx, syntax))
+        if (source_form(ctx, syntax)!=AST_PATTERN_WILDCARD && syntax->row.kind!=XR_HIR_NODE_NAME)
             return source_fail(ctx,syntax,XR_XIR_BAD_TYPE,"Array element patterns require bindings or wildcards");
         SourceMatchPattern *child=source_alloc(ctx,1,sizeof(*child));
         if (!child || !source_match_pattern(ctx,syntax,element,child,depth+1)) return false;

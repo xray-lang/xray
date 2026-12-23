@@ -16,7 +16,7 @@ static bool source_from_utf8_lossy_call(SourceContext *ctx,SourceNode *node,Sour
     const XrNativeTypeDeclaration *owner=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING);
     const XrNativeMemberDeclaration *native=xr_native_declaration_operation(owner,XR_NATIVE_OPERATION_STRING_FROM_UTF8_LOSSY);
     if (!native || !source_native_admit(ctx,owner) || call.arg_count!=1 || !call.arguments ||
-        call.type_arg_count || call.default_arg_count ||
+        call.type_arg_count ||
         (call.arg_accesses && call.arg_accesses[0]!=XR_CALL_ARG_PLAIN))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"lossy UTF-8 conversion requires its canonical static signature");
     XrXirType slice;

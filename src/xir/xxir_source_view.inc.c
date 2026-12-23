@@ -13,7 +13,7 @@ static bool source_string_bytes_contract(const SourceContext *ctx, const SourceN
     const XrNativeMemberDeclaration *member) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     return receiver==XR_XIR_STRING && member && member->operation==XR_NATIVE_OPERATION_STRING_BYTES &&
-        !call.arg_count && !call.type_arg_count && !call.default_arg_count;
+        !call.arg_count && !call.type_arg_count;
 }
 
 static bool source_string_bytes_type(SourceContext *ctx,XrXirType *result) {

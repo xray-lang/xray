@@ -56,15 +56,15 @@ static bool source_enum_fields(SourceContext *ctx) {
                 source_query_range(ctx, node, member.name))) return false;
             source_query_binding_type(ctx, &variant); variant_ids[v] = variant.declaration;
             for (int f = 0; f < member.payload_count; ++f, ++next) {
-                if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_type(ctx, member.payload_types[f], &types[next]) || types[next] == XR_XIR_UNIT)
+                if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_type(ctx, source_written_type(ctx, member.payload[f].type), &types[next]) || types[next] == XR_XIR_UNIT)
                     return source_fail(ctx, node, XR_XIR_BAD_TYPE, "enum payload requires an admitted value type");
                 XrXirType logical=types[next];
                 if (record->native.native_id==XR_NATIVE_DECLARATION_TASK_RESULT && next==1)
                     types[next]=XR_XIR_ERROR;
-                const char *name = member.payload_names[f];
+                const char *name = source_tree_text(ctx, member.payload[f].name);
                 fields[next] = (XrXirNominalField) {{name,(uint32_t)source_text_size(ctx, name)},types[next],0};
                 SourceName field = {0}; field.name = source_owned_text(ctx, name); field.node = node; field.type = logical;
-                XrNameSpan span = member.payload_name_spans[f];
+                XrNameSpan span = source_range_start(&member.payload[f].range);
                 XrXirSourceRange range = {ctx->module,span.line,span.column,span.line,span.column};
                 if (span.column > 0 && source_text_size(ctx, name) <= (size_t)(INT_MAX - span.column)) range.end_column += (int)source_text_size(ctx, name);
                 if (!field.name || !source_query_declare(ctx, &field, XR_XIR_SOURCE_MEMBER, variant.declaration, range)) return false;
@@ -125,7 +125,7 @@ static bool source_nominal_path(SourceContext *ctx, SourceNode *path, SourceType
     *binding_out = binding; *owner_out = owner; return true;
 }
 typedef struct SourceEnumSelection { SourceName *owner, *binding; SourceNode *path; XrXirType type; uint32_t variant; } SourceEnumSelection;
-typedef struct SourceEnumFields { char **names; SourceNode **values; XrNameSpan *spans; int count; } SourceEnumFields;
+typedef struct SourceEnumFields { const char *const *names; SourceNode **values; const XrNameSpan *spans; int count; } SourceEnumFields;
 static bool source_enum_select(SourceContext *ctx, SourceNode *node, SourceEnumSelection *selected) {
     if (!node || source_form(ctx, node) != AST_MEMBER_ACCESS) return true;
     SourceTypeArguments arguments = {0}; SourceName *owner = NULL, *binding = NULL;
@@ -188,7 +188,7 @@ static bool source_enum_construct(SourceContext *ctx,SourceNode *node,SourceEnum
 }
 static bool source_enum_literal(SourceContext *ctx, SourceNode *node, SourceValue *value) {
     SourceEnumConstructForm literal = source_enum_construct_form(ctx, node); SourceEnumSelection selected = {0};
-    if (!source_enum_select(ctx,literal.variant_path,&selected)) return false;
+    if (!source_enum_select(ctx,literal.type_path,&selected)) return false;
     if (!selected.owner) return source_struct_literal(ctx,node,value);
     SourceEnumFields fields = {literal.field_names,literal.field_values,literal.field_name_spans,literal.field_count};
     return source_enum_construct(ctx,node,&selected,&fields,value);

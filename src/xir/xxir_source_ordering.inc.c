@@ -107,6 +107,14 @@ static bool source_prelude_generics(SourcePreludeScan *scan,SourceGenericParamet
     }
     return true;
 }
+static bool source_prelude_conditions(SourcePreludeScan *scan,SourceNode *node) {
+    const SourceMethodDeclForm method=source_method_decl_form(scan->ctx, node);
+    for (int i=0;i<method.condition_count && !scan->needed;++i) {
+        const SourceGenericParameterForm condition=source_condition_form(scan->ctx,method.conditions[i]);
+        if (!source_prelude_refs(scan,condition.constraints,condition.constraint_count)) return false;
+    }
+    return true;
+}
 static bool source_prelude_signature(SourcePreludeScan *scan,SourceNode *node) {
     switch (source_form(scan->ctx, node)) {
     case AST_VAR_DECL:case AST_CONST_DECL:return source_prelude_ref(scan,source_var_decl_form(scan->ctx, node).type_annotation);
@@ -118,7 +126,7 @@ static bool source_prelude_signature(SourcePreludeScan *scan,SourceNode *node) {
             source_prelude_ref(scan,source_function_decl_form(scan->ctx, node).throws_clause.type);
     case AST_METHOD_DECL:
         return source_prelude_generics(scan,source_method_decl_form(scan->ctx, node).type_params,source_method_decl_form(scan->ctx, node).type_param_count) &&
-            source_prelude_generics(scan,source_method_decl_form(scan->ctx, node).conditions,source_method_decl_form(scan->ctx, node).condition_count) &&
+            source_prelude_conditions(scan,node) &&
             source_prelude_ref(scan,source_method_decl_form(scan->ctx, node).return_type) &&
             source_prelude_params(scan,source_method_decl_form(scan->ctx, node).params,source_method_decl_form(scan->ctx, node).param_count) &&
             source_prelude_ref(scan,source_method_decl_form(scan->ctx, node).throws_clause.type);
@@ -146,11 +154,15 @@ static bool source_prelude_signature(SourcePreludeScan *scan,SourceNode *node) {
     case AST_PATTERN_TYPE:return source_prelude_ref(scan,source_pattern_type_form(scan->ctx, node).type);
     case AST_IS_EXPR:return source_prelude_ref(scan,source_is_expr_form(scan->ctx, node).type);
     case AST_AS_EXPR:return source_prelude_ref(scan,source_as_expr_form(scan->ctx, node).type);
-    case AST_ENUM_MEMBER:return source_prelude_refs(scan,source_enum_member_form(scan->ctx, node).payload_types,source_enum_member_form(scan->ctx, node).payload_count);
+    case AST_ENUM_MEMBER: {
+        const SourceEnumMemberForm variant=source_enum_member_form(scan->ctx, node);
+        for (int i=0;i<variant.payload_count && !scan->needed;++i)
+            if (!source_prelude_ref(scan,source_written_type(scan->ctx,variant.payload[i].type))) return false;
+        return true;
+    }
     case AST_FOR_IN_STMT:return source_prelude_ref(scan,source_for_in_stmt_form(scan->ctx, node).item_type);
     case AST_TYPE_ALIAS:return source_prelude_generics(scan,source_type_alias_form(scan->ctx, node).type_params,source_type_alias_form(scan->ctx, node).type_param_count) &&
-        source_prelude_ref(scan,source_type_alias_form(scan->ctx, node).resolved_type) &&
-        source_prelude_refs(scan,source_type_alias_form(scan->ctx, node).field_types,source_type_alias_form(scan->ctx, node).field_count);
+        source_prelude_ref(scan,source_type_alias_form(scan->ctx, node).resolved_type);
     case AST_TRY_CATCH:
         if (source_try_catch_form(scan->ctx, node).catch_count < 0 ||
             (source_try_catch_form(scan->ctx, node).catch_count && !source_try_catch_form(scan->ctx, node).catch_clauses))
@@ -229,14 +241,14 @@ static bool source_json_enum_syntax(SourceContext *ctx, const SourceNode *declar
 }
 
 static bool source_json_with_rest_field(SourceContext *ctx, const SourceNode *node,
-    const char *name, XrTypeRefKind kind, const char *type) {
+    const char *name, bool parameter, const char *type) {
     if (!node || source_form(ctx, node) != AST_FIELD_DECL) return false;
     SourceFieldDeclForm field = source_field_decl_form(ctx, node);
     const SourceTypeRef *annotation = field.field_type;
     return !field.is_private && !field.is_protected && !field.is_static && !field.is_final &&
         !field.is_const && !field.is_flexible && !field.is_weak && !field.initializer &&
-        source_text_same(ctx, NULL, field.name, name) && annotation && source_type_ref_form(ctx, annotation).kind == kind &&
-        !source_type_ref_form(ctx, annotation).nchildren && source_text_same(ctx, NULL, source_type_ref_form(ctx, annotation).name, type);
+        source_text_same(ctx, NULL, field.name, name) && annotation && annotation->row.kind == XR_HIR_SYNTAX_NAMED &&
+        source_names_parameter(ctx, annotation) == parameter && !annotation->row.count && source_text_same(ctx, NULL, source_type_ref_form(ctx, annotation).name, type);
 }
 
 static bool source_json_with_rest_syntax(SourceContext *ctx, const SourceNode *declaration) {
@@ -249,8 +261,8 @@ static bool source_json_with_rest_syntax(SourceContext *ctx, const SourceNode *d
         record.super_name || record.super_module || record.is_packed ||
         record.explicit_align || record.attr_count)
         return false;
-    return source_json_with_rest_field(ctx, record.fields[0], "value", XR_TREF_TYPE_PARAM, "T") &&
-        source_json_with_rest_field(ctx, record.fields[1], "rest", XR_TREF_NAMED, "JSON.Object");
+    return source_json_with_rest_field(ctx, record.fields[0], "value", true, "T") &&
+        source_json_with_rest_field(ctx, record.fields[1], "rest", false, "JSON.Object");
 }
 
 /* Borrowed AST input owns the syntax; its supplied text is only diagnostic provenance. */
@@ -338,6 +350,7 @@ static bool source_json_history_shadow(SourceContext *ctx, uint32_t module) {
 }
 
 static bool source_json_discover(SourceContext *ctx) {
+    if (!source_tree_open(ctx)) return false;
     uint32_t count = (uint32_t)ctx->graph->spec_count;
     unsigned *consumers = source_alloc(ctx, count, sizeof(*consumers));
     if (!consumers) return false;
@@ -465,6 +478,7 @@ static bool source_prelude_top_level(SourceContext *ctx,SourceNode *program,cons
     return false;
 }
 static bool source_prelude_discover(SourceContext *ctx) {
+    if (!source_tree_open(ctx)) return false;
     uint32_t original=(uint32_t)ctx->graph->spec_count;
     bool *needed=source_alloc(ctx,original,sizeof(*needed));
     if (original && !needed) return false;
@@ -560,9 +574,7 @@ static SourceName *source_prelude_lookup(SourceContext *ctx,const char *name) {
 }
 static bool source_prelude_bind(SourceContext *ctx,SourceName *symbol,XrXirNominalDeclaration *record) {
     if (!ctx->prelude_module || ctx->module!=ctx->prelude_module-1) return true;
-    bool owned=false;
-    XrModuleStatus status=xr_compile_module_graph_owns_top_level_decl(ctx->graph,&ctx->graph->specs[ctx->module],(const AstNode *)symbol->node,&owned);
-    if (status!=XR_MODULE_OK) return source_module_fail(ctx,symbol->node,status,"canonical prelude declaration lookup failed");
+    const bool owned=source_module_declares(ctx,ctx->module,symbol->node);
     if(source_text_same(ctx,symbol->node,symbol->name,"ContextKey")) {
         if (!owned || source_form(ctx, symbol->node) != AST_CLASS_DECL || record->kind != XR_XIR_NOMINAL_CLASS ||
             record->exported != 1 || source_class_decl_form(ctx, symbol->node).type_param_count != 1)

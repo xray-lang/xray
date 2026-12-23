@@ -96,8 +96,9 @@ typedef struct SourceJsonRecordReader {
     uint32_t module, function;
 } SourceJsonRecordReader;
 
-typedef struct SourceContext {
+struct SourceContext {
     XrModuleGraph *graph;
+    SourceTree *tree; /* Of every module that the graph has; a derived context borrows it. */
     SourceNode **roots; /* What each module declares, when a stage reads less than the module says. */
     struct SourceEarlyInteger *early_integers;
     struct SourceLayoutIntegers *layout_integers;
@@ -245,7 +246,7 @@ typedef struct SourceContext {
     uint32_t string_module, string_declaration, string_members[24], string_static_members[4];
     SourceDecimalQuery i64_parse, f64_parse, bool_parse;
     SourceHashDeclarations map_declarations, set_declarations;
-} SourceContext;
+};
 typedef struct SourceEmissionScope {
     uint32_t function,module,depth,alternatives;
     SourceName *locals,*scope;
