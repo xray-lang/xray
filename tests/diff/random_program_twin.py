@@ -17,6 +17,7 @@ from __future__ import annotations
 from collections import namedtuple as record
 from fractions import Fraction
 import math
+import os
 import struct as _struct
 import sys
 
@@ -37,7 +38,14 @@ MAX_LENGTH = 2_000
 
 
 class Panic(Exception):
-    """A language panic, identified by its public error code."""
+    """A language panic, identified by its public error code.
+
+    It ends the program where it happens: no cleanup or handler runs after it.
+    """
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        finish(EXIT_PANIC, code)
 
 
 class TooBig(Exception):
@@ -315,15 +323,16 @@ class Cell:
 def run(program) -> None:
     """Run a twin and exit with the status the harness expects."""
     sys.setrecursionlimit(20_000)
-    status = EXIT_OK
     try:
         program()
-    except Panic as panic:
-        print(panic.args[0], file=sys.stderr)
-        status = EXIT_PANIC
     except TooBig as reason:
-        print(reason.args[0], file=sys.stderr)
-        status = EXIT_TOO_BIG
+        finish(EXIT_TOO_BIG, reason.args[0])
+    finish(EXIT_OK)
+
+
+def finish(status: int, reason: str = "") -> None:
+    sys.stderr.write(reason)
+    sys.stderr.flush()
     sys.stdout.buffer.write("".join(line + "\n" for line in _lines).encode("utf-8"))
     sys.stdout.buffer.flush()
-    sys.exit(status)
+    os._exit(status)

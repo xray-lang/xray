@@ -177,6 +177,7 @@ class Generation(unittest.TestCase):
         self.assertEqual(len(sums), 1)
 
 
+@mock.patch.object(twin, "finish", new=lambda status, reason="": None)  # the panic itself is what these check
 class Semantics(unittest.TestCase):
     """Answers written out from the language rules, not from a run."""
 

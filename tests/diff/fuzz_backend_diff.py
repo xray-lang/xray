@@ -124,19 +124,6 @@ KNOWN_DEFECTS = (
           "refused", "assignment target must be variable"),
     Known("a cast of f64 to itself has no implementation",
           "print(1.5 as f64)\n", Outcome("ok", "", b"1.5\n"), "both-wrong", "has no admitted bytecode implementation: fcast"),
-    Known("a cleanup block directly inside a match arm yields malformed XIR",
-          'fn f(a: i64) {\n    match (a) {\n        1 => {\n            defer { print("d") }\n            print("x")\n        },\n'
-          '        _ => { print("y") }\n    }\n}\nf(1)\n', Outcome("ok", "", b"x\nd\n"), "refused",
-          "constructed XIR failed checking"),
-    Known("a cleanup block cannot read a `var` of the loop body around it",
-          "for (i in 0..2) {\n    var v = i\n    defer { print(v) }\n}\n", Outcome("ok", "", b"0\n1\n"), "refused",
-          "constructed XIR failed checking"),
-    Known("a closure cannot capture a `var` of the loop body around it",
-          "for (i in 0..2) {\n    var v = i\n    print([1, 2].reduce((x, y) => x + v, 0))\n}\n",
-          Outcome("ok", "", b"0\n2\n"), "refused", "constructed XIR failed checking"),
-    Known("a scalar bound in a loop cannot be passed by ref",
-          "fn g(a: ref i64) { a += 1 }\nfor (i in 0..2) {\n    var v = i\n    g(ref v)\n    print(v)\n}\n",
-          Outcome("ok", "", b"1\n2\n"), "refused", "scalar Cell construction may repeat"),
     Known("a store into the array of an object cannot compute its index by a branch",
           "class C { xs: Array<i64> = [1, 2] }\nfn f(c: C, b: bool) { c.xs[b ? 1 : 0] = 7 }\nconst c = C()\nf(c, true)\n"
           "print(c.xs)\n", Outcome("ok", "", b"[1, 7]\n"), "refused", "managed alias across blocks"),
@@ -156,6 +143,11 @@ KNOWN_DEFECTS = (
           "enum E { A }\nfn g(v: i64) throws(E) -> i64 {\n    if (v > 1) { throw E.A }\n    return v\n}\n"
           "fn f() {\n    var k: bool? = false\n    try { print(g(1)) } catch (h) {}\n    print(k)\n}\nf()\n",
           Outcome("ok", "", b"1\nfalse\n"), "refused", "non-scalar state across a catch predecessor", tolerated=True),
+    Known("the VM keeps a register for every variable that a function lends or a closure captures",
+          "fn g(a: ref i64) { a += 1 }\nfn f() {\n" +
+          "".join(f"    var v{i} = {i}\n    g(ref v{i})\n" for i in range(260)) + "    print(v0)\n}\nf()\n",
+          Outcome("ok", "", b"1\n"), "vm-wrong", "resident control values and cell handles exceed register capacity",
+          tolerated=True),
     # Keep the original register-pressure case as a positive control. It must
     # also stop excusing unrelated VM refusals in generated programs.
     Known("spilled module array borrows preserve their address",
@@ -335,7 +327,15 @@ def run_case(harness: Harness, seed: str, index: int) -> Report:
 
 def excuse(report: Report) -> str | None:
     """The recorded defect that accounts for a failure, if one does."""
-    return next((k.name for k in KNOWN_DEFECTS if k.tolerated and k.covers(report.verdict, report.detail)), None)
+    def tolerated(verdict: str, detail: str) -> str | None:
+        return next((k.name for k in KNOWN_DEFECTS if k.tolerated and k.covers(verdict, detail)), None)
+
+    # A large program can meet one defect on each side.
+    vm, apart, native = report.detail.partition("; native ")
+    if report.verdict == "both-wrong" and apart:
+        names = tolerated("vm-wrong", vm), tolerated("native-wrong", native)
+        return "; ".join(names) if all(names) else None
+    return tolerated(report.verdict, report.detail)
 
 
 def group_failures(reports: list[Report]) -> list[list[Report]]:

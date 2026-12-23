@@ -36,7 +36,6 @@ FIELDS = ("i64", "f64", "bool", "string")
 REFERENCED = ("i64", "string")
 CAPTURED = ("i64", "u8", "u64", "f64", "bool")
 CALLBACK = ("i64", "u8", "u64", "f64", "bool", "string")
-GUARDED = ("i64", "string")  # with + - * only, beside a registered cleanup block
 TUPLED = ("i64", "u8", "f64", "bool", "string")
 WIDER = {
     narrow: tuple(t for t in family[i + 1 :])
@@ -153,7 +152,7 @@ class Place:
     parameter: bool = False
     captured: bool = False  # a closure that is still callable holds it
     counter: bool = False  # a `var` that only its loop advances
-    narrowed: bool = False  # nullable outside the branch, and inside a closure
+    narrowed: bool = False  # nullable outside the branch, and inside a closure or cleanup
     repeated: bool = False  # bound once per round of a loop
 
     def store(self, value: str) -> str:
@@ -378,7 +377,7 @@ class Generator:
         self.raising: str | None = None  # error type a call may raise here
         self.loops: list[str | None] = []
         self.barrier: int | None = None  # places below it need capture admission
-        self.guarded = False  # inside a scope that registered a cleanup
+        self.registered = False  # a cleanup of this function may be pending here
         self.in_cleanup = False
         self.types: dict[int, object] = {}
         self.bare: set[int] = set()
@@ -415,16 +414,11 @@ class Generator:
             if place.x in seen:
                 continue
             seen.add(place.x)
+            if place.narrowed and index < max(self.barrier or 0, self.in_cleanup or 0):
+                continue
             if self.barrier is not None and index < self.barrier:
-                if place.narrowed or place.repeated and (place.writable or place.counter):
-                    continue
                 if place.function and (place.ty not in CAPTURED or place.writable and place.ty != "i64"):
                     continue
-            if self.guarded and (not place.function or place.ty not in GUARDED or place.narrowed
-                                 or place.writable and place.ty != "i64"):
-                continue
-            if self.in_cleanup and (place.ty != "i64" or self.loops and (place.writable or place.counter)):
-                continue
             found.append(place)
             found += self.fields_of(place, place, ())
         return found
@@ -464,7 +458,6 @@ class Generator:
         return ty[1]
 
     def scalar(self, allowed=SCALARS) -> str:
-        allowed = GUARDED if self.guarded else allowed
         return "i64" if self.chance(0.3) else self.rng.choice(allowed)
 
     def value_type(self):
@@ -545,7 +538,7 @@ class Generator:
 
     def expr(self, ty, depth: int, typed: bool = False, widen: bool = True) -> Expr:
         """An expression of type `ty`; a declared position also takes a narrower one."""
-        narrower = NARROWER.get(ty) if typed and widen and not self.guarded else None
+        narrower = NARROWER.get(ty) if typed and widen else None
         if narrower and self.chance(0.15):
             # The operation keeps its own width: only its result is widened.
             return self.expr(self.rng.choice(narrower), depth)
@@ -584,11 +577,6 @@ class Generator:
             return self.leaf(ty, typed)
         if ty in SCALARS:
             choices.append(self.default)
-        if self.guarded:
-            # Only steps that cannot stop the program are lowered beside a cleanup.
-            calm = (self.ternary, self.binary, self.unary, self.compare, self.logic, self.concat, self.interpolate,
-                    self.to_text)
-            choices = [c for c in choices if c in calm] or [self.ternary]
         for _ in range(4):
             made = self.rng.choice(choices)(ty, depth - 1)
             if made:
@@ -604,7 +592,7 @@ class Generator:
             made = self.literal(ty, True)
             return Expr(made.x, made.p, made.strength, bare=True)
         steps = ["neg", "ternary", "ternary", "binary", "binary", "binary"]
-        if ty in INT_BITS and not self.guarded:
+        if ty in INT_BITS:
             steps += ["inv", "shift"] + ["divide"] * (ty in DIVIDES)
         step = self.rng.choice(steps)
         if step == "ternary":
@@ -629,7 +617,7 @@ class Generator:
         if step == "divide":
             operator, right = self.rng.choice("/%"), self.number(self.integer(ty) or 1)
         else:
-            operator = self.rng.choice("+-*/" if ty in FLOATS else "+-*" if self.guarded else "+-*&|^")
+            operator = self.rng.choice("+-*/" if ty in FLOATS else "+-*&|^")
             right = self.literals(ty, depth - 1)
         strength = BITWISE.get(operator) or ARITHMETIC[operator][1]
         text = f"{self.wrap(left, strength)} {operator} {self.wrap(right, strength + 1)}"
@@ -653,7 +641,7 @@ class Generator:
             left, right = self.pair(ty, depth)
         else:
             operator = self.rng.choice(("+", "-", "*", "+", "-", "*", "&", "|", "^", "<<", ">>", "/", "%"))
-            if operator in "/%" and ty not in DIVIDES or self.guarded and operator not in "+-*":
+            if operator in "/%" and ty not in DIVIDES:
                 return None
             if operator in ("<<", ">>"):
                 left = self.expr(ty, depth)
@@ -699,7 +687,7 @@ class Generator:
 
     def unary(self, ty, depth: int) -> Expr:
         operand = self.expr(ty, depth)
-        operator = "-" if ty in FLOATS or self.guarded else self.rng.choice("-~")
+        operator = "-" if ty in FLOATS else self.rng.choice("-~")
         inner = self.wrap(operand, PREFIX)
         inner = f"({inner})" if unmarked(inner).startswith("-") else inner
         return Expr(operator + inner, f'{"neg" if operator == "-" else "inv"}("{ty}", {operand.p})', PREFIX)
@@ -722,10 +710,10 @@ class Generator:
         return Expr(f"({self.wrap(operand, PREFIX)} as {ty})", f'conv("{source}", "{ty}", {operand.p})')
 
     def compare(self, ty, depth: int) -> Expr | None:
-        kind = "i64" if self.guarded else self.scalar()
+        kind = self.scalar()
         operators = ("==", "!=") if kind == "bool" else ("==", "!=", "<", "<=", ">", ">=")
         plain = [("enum", n.name) for n in self.enums if n.plain()]
-        if plain and not self.guarded and self.chance(0.15):
+        if plain and self.chance(0.15):
             kind, operators = self.rng.choice(plain), ("==", "!=")
         operator = self.rng.choice(operators)
         left, right = self.pair(kind, depth)
@@ -788,8 +776,6 @@ class Generator:
         return Expr(f"({place.x} ?? {self.wrap(other, OR)})", f"({place.p} if {place.p} is not None else {other.p})")
 
     def ternary(self, ty, depth: int) -> Expr | None:
-        if self.guarded and ty == "string":
-            return None
         condition, yes, no = self.expr("bool", depth), self.expr(ty, depth), self.expr(ty, depth)
         if not plain_branch(ungroup(yes.x)):
             yes = self.leaf(ty, False)
@@ -1096,17 +1082,15 @@ class Generator:
         return block
 
     def statement(self, depth: int) -> list[Statement]:
-        if self.in_cleanup:
-            return self.rng.choice((self.emit, self.assign, self.compound))(depth) or self.emit(depth)
-        if self.guarded:
-            return self.rng.choice((self.emit, self.emit, self.assign, self.compound, self.bind))(depth)
         choices = [self.bind] * 6 + [self.assign] * 3 + [self.compound] * 4 + [self.emit] * 4
         choices += [self.mutate] * 3 + [self.call_with_ref, self.rebind_pair, self.unpack, self.assign_item]
         if self.function and self.function.x == "main" and not self.loops:
             choices += [self.bind_closure, self.counting_closure]
         if depth > 0:
             choices += [self.branch] * 4 + [self.count_loop, self.each_loop, self.while_loop] * 2
-            choices += [self.match_statement] * 2 + [self.attempt] * 2 + [self.when_present, self.cleanup_scope]
+            choices += [self.match_statement] * 2 + [self.attempt] * 2 + [self.when_present, self.cleanup]
+        if self.registered and not self.in_cleanup and self.barrier is None:
+            choices += [self.leave_function] * 3
         if self.loops:
             choices += [self.leave_loop] * 2
         for _ in range(6):
@@ -1116,12 +1100,7 @@ class Generator:
         return self.emit(depth)
 
     def bind(self, depth: int) -> list[Statement]:
-        ty = self.scalar() if self.guarded else self.value_type()
-        if self.guarded:
-            value, writable = self.expr(ty, 2), ty == "i64"
-            place = self.declare(ty, value.x, writable)
-            place.counter = writable  # an unsupported capture, like a counter
-            return [Statement([f"{'var' if writable else 'const'} {place.x} = {value.x}"], [f"{place.p} = {value.p}"])]
+        ty = self.value_type()
         if self.classes and self.chance(0.15):
             kind = ("class", self.rng.choice(self.classes).name)
             other = self.pick(kind) if self.chance(0.5) else None  # a second name for one object
@@ -1147,7 +1126,7 @@ class Generator:
         return self.rng.choice(found) if found else None
 
     def assign(self, depth: int) -> list[Statement]:
-        place = self.writable_place(("i64",) if self.guarded else None)
+        place = self.writable_place()
         if not place or place.ty == ("map",):
             return []
         value = self.expr(place.ty, 2, True)
@@ -1156,7 +1135,7 @@ class Generator:
         return [Statement([f"{place.x} = {value.x}"], [f"_value = {value.p}", place.store("_value")], (place,))]
 
     def compound(self, depth: int) -> list[Statement]:
-        place = self.writable_place(("i64",) if self.guarded else NUMBERS + ("string",))
+        place = self.writable_place(NUMBERS + ("string",))
         if not place:
             return []
         ty = place.ty
@@ -1166,8 +1145,7 @@ class Generator:
             if ty in FLOATS:
                 operator = self.rng.choice("+-*/")
             else:
-                operator = self.rng.choice("+-*" if self.guarded else
-                                           ("+", "-", "*", "+", "-", "&", "|", "^", "<<", ">>", "/", "%"))
+                operator = self.rng.choice(("+", "-", "*", "+", "-", "&", "|", "^", "<<", ">>", "/", "%"))
                 if place.x.isidentifier() and self.chance(0.1):
                     sign = self.rng.choice("+-")
                     step = f'{"add" if sign == "+" else "sub"}("{ty}", {place.p}, 1)'
@@ -1206,7 +1184,7 @@ class Generator:
                 p.append(self.shown(place))
             else:
                 kind = self.scalar()
-                value = self.expr(kind, 1 if self.guarded else 3)
+                value = self.expr(kind, 3)
                 x.append(value.x)
                 p.append(f'text("{kind}", {value.p})')
         return [Statement([f"print({', '.join(x)})"], [f"show({', '.join(p)})"])]
@@ -1293,7 +1271,7 @@ class Generator:
         for parameter in function.parameters:
             if parameter.mode == "ref":
                 choices = [p for p in self.places[self.frame_start() :] if p.ty == parameter.place.ty and p.writable
-                           and not p.captured and not (p.repeated and p.ty in SCALARS) and p not in places and self.is_latest(p)]
+                           and not p.captured and p not in places and self.is_latest(p)]
                 if not choices:
                     return []
                 place, cell = self.rng.choice(choices), self.unique("c")
@@ -1302,6 +1280,9 @@ class Generator:
                 before.append(f"{cell} = Cell({place.p})")
                 after.append(f"    {place.store(f'{cell}.value')}")
         call = self.invoke(function, None, 0, refs)
+        # The call may not also receive a closure over what it borrows.
+        if "=>" in call.x and any(re.search(rf"(?<!ref )\b{p.x}\b", call.x) for p in places):
+            return []
         if function.returns in SCALARS:
             result = self.declare(function.returns, call.x)
             x, p = f"const {result.x} = {call.x}", f"{result.p} = {call.p}"
@@ -1497,25 +1478,25 @@ class Generator:
             p += ["else:", absent]
         return [Statement(x + ["}"], p)]
 
-    def cleanup_scope(self, depth: int) -> list[Statement]:
-        """A branch that registers one or two cleanups and then does some work."""
-        condition = self.expr("bool", 1)
-        before, frame = len(self.places), self.frame
-        self.frame, self.guarded = before, True
-        scope = Block()
-        for _ in range(self.rng.randrange(1, 3)):
-            scope.statements += self.statement(0) if self.chance(0.4) else []
-            self.in_cleanup = True
-            body = self.block(self.rng.randrange(1, 3), 0)
-            self.in_cleanup = False
-            scope.statements.append(Statement(["defer {", body, "}"], [], cleanup=body))
-        scope.statements += [s for _ in range(self.rng.randrange(1, 4)) for s in self.statement(0)]
-        if self.loops and self.chance(0.3):
-            word = self.rng.choice(("break", "continue"))
-            scope.statements.append(Statement([word], [word]))
-        del self.places[before:]
-        self.frame, self.guarded = frame, False
-        return [Statement([f"if ({condition.x}) {{", scope, "}"], [f"if {condition.p}:", scope])]
+    def cleanup(self, depth: int) -> list[Statement]:
+        """Register a cleanup that runs when control leaves this block."""
+        outer = self.loops, self.raising, self.in_cleanup, self.registered
+        # Control cannot leave a cleanup, by a loop, an error or a return.
+        self.loops, self.raising, self.in_cleanup = [], None, len(self.places)
+        body = self.block(self.rng.randrange(1, 4), depth - 1)
+        self.loops, self.raising, self.in_cleanup, _ = outer
+        self.registered = True
+        return [Statement(["defer {", body, "}"], [], cleanup=body)]
+
+    def leave_function(self, depth: int) -> list[Statement]:
+        """A return or a throw past the cleanups registered so far."""
+        function = self.function
+        if function.raises and (not function.returns or self.chance(0.5)):
+            condition, inner = self.expr("bool", 1), Block()
+            error = self.variant(("enum", function.raises), 1)
+            inner.statements = [Statement([f"throw {error.x}"], [f"raise Thrown({error.p})"])]
+            return [Statement([f"if ({condition.x}) {{", inner, "}"], [f"if {condition.p}:", inner])]
+        return self.early_exit(function) if function.returns else []
 
     # --- declarations -------------------------------------------------------
 
@@ -1570,7 +1551,7 @@ class Generator:
 
     def body(self, function: Function, size: int, depth: int, opening: list[Statement] = ()) -> Block:
         before, frame, raising = len(self.places), self.frame, self.raising
-        self.raising = function.raises
+        self.raising, self.registered = function.raises, False
         block = Block(function)
         block.statements += opening
         for _ in range(size):
