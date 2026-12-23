@@ -23,19 +23,26 @@ fn jsonScalarToken(value: JSON.Value) -> string? {
     return jsonFiniteFloatToken(JSON.decode<f64>(value)!)
 }
 
+// Stacks here keep their depth beside the array and overwrite closed entries,
+// as Array.pop costs a pass over the array.
+fn putNumber(numbers: ref Array<i64>, index: i64, value: i64) {
+    if (index == len(numbers)) { numbers.push(value) }
+    else { numbers[index] = value }
+}
+
 export fn jsonWriteDocument(value: JSON.Value, indent: i64 = 0) throws(EncodeError) -> string {
     const width = indent < 0 ? 0 : (indent > 8 ? 8 : indent)
     var output: Array<u8> = []
-    // An explicit stack keeps traversal independent of the guest call depth.
-    // A link resumes its parent after the active child has been emitted.
+    // Explicit stacks keep traversal independent of the guest call depth. Each
+    // holds one entry for every open container, and `keys` the names of all of
+    // them; `depth` and `named` count the entries in use.
     var containers: Array<JSON.Value> = []
-    var keys: Array<string> = []
     var keyStarts: Array<i64> = []
-    var parents: Array<i64> = []
     var offsets: Array<i64> = []
     var counts: Array<i64> = []
+    var keys: Array<string> = []
+    var named = 0
     var depth = 0
-    var frame = -1
     var next = value
     var entering = true
 
@@ -44,20 +51,23 @@ export fn jsonWriteDocument(value: JSON.Value, indent: i64 = 0) throws(EncodeErr
             const array = JSON.asArray(next)
             const object = JSON.asObject(next)
             if (array != null || object != null) {
-                jsonAppend(ref output, array != null ? "[" : "{")
-                parents.push(frame)
-                offsets.push(0)
-                containers.push(next)
+                output.push((array != null ? 91 : 123) as u8)
+                if (depth == len(containers)) { containers.push(next) }
+                else { containers[depth] = next }
+                putNumber(ref offsets, depth, 0)
                 if (object == null) {
-                    keyStarts.push(-1)
-                    counts.push(len(array!))
+                    putNumber(ref keyStarts, depth, -1)
+                    putNumber(ref counts, depth, len(array!))
                 } else {
                     const names = object!.keys()
-                    keyStarts.push(len(keys))
-                    counts.push(len(names))
-                    for (var i = 0; i < len(names); i++) { keys.push(names[i]) }
+                    putNumber(ref keyStarts, depth, named)
+                    putNumber(ref counts, depth, len(names))
+                    for (var i = 0; i < len(names); i++) {
+                        if (named == len(keys)) { keys.push(names[i]) }
+                        else { keys[named] = names[i] }
+                        named++
+                    }
                 }
-                frame = len(parents) - 1
                 depth++
             } else {
                 const token = jsonScalarToken(next)
@@ -67,29 +77,28 @@ export fn jsonWriteDocument(value: JSON.Value, indent: i64 = 0) throws(EncodeErr
             entering = false
             continue
         }
-        if (frame < 0) { break }
-        const container = containers[frame]
-        const keyStart = keyStarts[frame]
-        const count = counts[frame]
-        const offset = offsets[frame]
-        if (offset == count) {
-            depth--
-            if (count != 0) { jsonAppendIndent(ref output, width, depth) }
-            jsonAppend(ref output, keyStart < 0 ? "]" : "}")
-            frame = parents[frame]
+        if (depth == 0) { break }
+        const top = depth - 1
+        const keyStart = keyStarts[top]
+        const offset = offsets[top]
+        if (offset == counts[top]) {
+            if (offset != 0) { jsonAppendIndent(ref output, width, top) }
+            output.push((keyStart < 0 ? 93 : 125) as u8)
+            if (keyStart >= 0) { named = keyStart }
+            depth = top
             continue
         }
         if (offset != 0) { output.push(44 as u8) }
         jsonAppendIndent(ref output, width, depth)
         if (keyStart < 0) {
-            next = JSON.asArray(container)![offset]
+            next = JSON.asArray(containers[top])![offset]
         } else {
             const key = keys[keyStart + offset]
             jsonAppend(ref output, jsonQuote(key))
             jsonAppend(ref output, width == 0 ? ":" : ": ")
-            next = JSON.asObject(container)![key]
+            next = JSON.asObject(containers[top])![key]
         }
-        offsets[frame] = offset + 1
+        offsets[top] = offset + 1
         entering = true
     }
     return try! string.fromUtf8(output[:])

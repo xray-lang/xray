@@ -30,18 +30,22 @@ export fn jsonNumberToken(text:string)->bool {
     const bytes=text.copyBytes()
     return jsonNumberEnd(bytes,0)==len(bytes)
 }
-// Accumulating negatively keeps the minimum signed value representable.
 export fn jsonInteger(text:string)->i64? {
     const bytes=text.copyBytes()
-    const size=len(bytes)
-    if(jsonNumberEnd(bytes,0)!=size){return null}
-    const negative=bytes[0]==45
+    if(jsonNumberEnd(bytes,0)!=len(bytes)){return null}
+    return jsonIntegerAt(bytes,0,len(bytes))
+}
+// The caller has checked the number token at start..end. Null means that it
+// has a fraction or an exponent, or is out of range.
+// Accumulating negatively keeps the minimum signed value representable.
+export fn jsonIntegerAt(bytes:Array<u8>,start:i64,end:i64)->i64? {
+    const negative=bytes[start]==45
     const limit=negative?(-9223372036854775807-1):-9223372036854775807
     const cutoff=limit/10
     const last=-(limit%10)
     var value:i64=0
-    var i:i64=negative?1:0
-    while(i<size) {
+    var i:i64=negative?start+1:start
+    while(i<end) {
         const digit=(bytes[i] as i64)-48
         if(digit<0 || digit>9){return null}
         if(value<cutoff || (value==cutoff && digit>last)){return null}

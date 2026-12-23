@@ -49,3 +49,13 @@ export fn jsonUnquote(text: string) -> string? {
     }
     return try! string.fromUtf8(bytes[:written])
 }
+
+// Decode the string token at start..end, which the scanner has accepted.
+export fn jsonStringAt(bytes: Array<u8>, start: i64, end: i64) -> string {
+    const close = end - 1
+    var at = start + 1
+    if (at == close) { return "" }
+    while (at < close && bytes[at] != 92) { at++ }
+    if (at == close) { return try! string.fromUtf8(bytes[start + 1:close]) }
+    return jsonUnquote(try! string.fromUtf8(bytes[start:end]))!
+}

@@ -1,0 +1,65 @@
+// One pass over a document builds its value and finds its first kind of
+// mistake: the grammar, then a repeated name, then a number out of range,
+// wherever they stand. The work grows with the size of the document.
+@derive(JSON)
+struct Holder {
+    value: JSON.Value
+    members: Map<string, JSON.Value>
+}
+
+fn errorName(e: JSON.ParseError) -> string {
+    return match (e) {
+        JSON.ParseError.InvalidSyntax => "InvalidSyntax",
+        JSON.ParseError.TypeMismatch => "TypeMismatch",
+        JSON.ParseError.OutOfRange => "OutOfRange",
+        JSON.ParseError.DuplicateField => "DuplicateField",
+        _ => "another error",
+    }
+}
+
+fn dynamicText(text: string) -> string {
+    try { return JSON.stringify(JSON.parseValue(text)) }
+    catch (e: JSON.ParseError) { return errorName(e) }
+    catch (e: JSON.EncodeError) { return "EncodeError" }
+}
+
+fn objectText(text: string) -> string {
+    try { return "object of ${len(JSON.parseObject(text))}" }
+    catch (e: JSON.ParseError) { return errorName(e) }
+}
+
+fn typedText(text: string) -> string {
+    try {
+        const holder = JSON.parse<Holder>("{\"members\":{\"m\":" + text + "},\"value\":" + text + "}")
+        return JSON.stringify(holder.value) + " " + JSON.stringify(holder.members)
+    }
+    catch (e: JSON.ParseError) { return errorName(e) }
+    catch (e: JSON.EncodeError) { return "EncodeError" }
+}
+
+for (text in [
+    "[]", "{}", " null ", "[true,false,null,tru]", "[true,false,null]", "fals", "nulll",
+    "{\"a\":[1,{\"b\":[]},\"\"],\"c\":{\"a\":{\"a\":-0.0}},\"\":[[[2]]]}",
+    "[\"\\u0041\\n\\\"\",\"\",\"\\ud834\\udd1e中\"]",
+    "{\"a\":1,\"\\u0061\":2}", "[{\"a\":{\"x\":1}},{\"a\":{\"x\":1,\"y\":2,\"x\":3}}]",
+    "{\"a\":{\"a\":1},\"b\":{\"a\":2}}",
+    "[1e999]", "[9223372036854775808,-9223372036854775808]", "[-9223372036854775808,1e-999,-1e-999]",
+    "{\"n\":1e999,\"a\":1,\"a\":2}", "[{\"a\":1,\"a\":2},1e999,]", "[1e999", "[1]]", "[1 2]",
+]) {
+    print(dynamicText(text), "|", objectText(text), "|", typedText(text))
+}
+
+const size = 20000
+const wide = "[" + "7,".repeat(size - 1) + "7]"
+const values = JSON.asArray(try! JSON.parseValue(wide))!
+print(len(values), (try! JSON.stringify(values)) == wide)
+
+var names: Array<string> = []
+for (var i = 0; i < size; i++) { names.push("\"k${i}\":{\"v\":true}") }
+const members = "{" + names.join(",") + "}"
+const holder = try! JSON.parse<Holder>("{\"value\":" + wide + ",\"members\":" + members + "}")
+print(len(JSON.asArray(holder.value)!), len(holder.members))
+print((try! JSON.stringify(try! JSON.parseValue(members))) == members)
+
+const deep = "[".repeat(size) + "]".repeat(size)
+print((try! JSON.stringify(try! JSON.parseValue(deep))) == deep)

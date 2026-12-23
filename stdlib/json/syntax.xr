@@ -20,15 +20,12 @@ fn jsonStringEnd(bytes: Array<u8>, start: i64) -> i64 {
     }
     return -1
 }
-fn jsonLiteralEnd(bytes:Array<u8>,start:i64,text:string)->i64 {
-    const word=text.copyBytes()
-    if(start>len(bytes)-len(word)){return -1}
-    var i:i64=0
-    while(i<len(word)) {
-        if(bytes[start+i]!=word[i]){return -1}
-        i=i+1
-    }
-    return start+len(word)
+// Whether the four bytes at `start` spell `word`, its first letter highest.
+fn jsonWordAt(bytes: Array<u8>, start: i64, word: i64) -> bool {
+    if (start > len(bytes) - 4) { return false }
+    const high = ((bytes[start] as i64) << 8) | (bytes[start + 1] as i64)
+    const low = ((bytes[start + 2] as i64) << 8) | (bytes[start + 3] as i64)
+    return ((high << 16) | low) == word
 }
 export fn jsonWhitespaceEnd(bytes: Array<u8>, start: i64) -> i64 {
     const size = len(bytes)
@@ -47,9 +44,10 @@ export fn jsonScalarEnd(bytes: Array<u8>, start: i64) -> i64 {
     if (start < 0 || start >= len(bytes)) { return -1 }
     const first = bytes[start]
     if (first == 34) { return jsonStringEnd(bytes, start) }
-    if (first == 116) { return jsonLiteralEnd(bytes, start, "true") }
-    if (first == 102) { return jsonLiteralEnd(bytes, start, "false") }
-    if (first == 110) { return jsonLiteralEnd(bytes, start, "null") }
+    // "true", the "alse" of "false", and "null".
+    if (first == 116) { return jsonWordAt(bytes, start, 0x74727565) ? start + 4 : -1 }
+    if (first == 102) { return jsonWordAt(bytes, start + 1, 0x616C7365) ? start + 5 : -1 }
+    if (first == 110) { return jsonWordAt(bytes, start, 0x6E756C6C) ? start + 4 : -1 }
     return jsonNumberEnd(bytes, start)
 }
 // Each step validates one grammar transition. A nonnegative command stores

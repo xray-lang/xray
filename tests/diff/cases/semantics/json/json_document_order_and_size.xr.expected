@@ -1,0 +1,24 @@
+[] | TypeMismatch | [] {"m":[]}
+{} | object of 0 | {} {"m":{}}
+null | TypeMismatch | null {"m":null}
+InvalidSyntax | InvalidSyntax | InvalidSyntax
+[true,false,null] | TypeMismatch | [true,false,null] {"m":[true,false,null]}
+InvalidSyntax | InvalidSyntax | InvalidSyntax
+InvalidSyntax | InvalidSyntax | InvalidSyntax
+{"a":[1,{"b":[]},""],"c":{"a":{"a":-0.0}},"":[[[2]]]} | object of 3 | {"a":[1,{"b":[]},""],"c":{"a":{"a":-0.0}},"":[[[2]]]} {"m":{"a":[1,{"b":[]},""],"c":{"a":{"a":-0.0}},"":[[[2]]]}}
+["A\n\"","","𝄞中"] | TypeMismatch | ["A\n\"","","𝄞中"] {"m":["A\n\"","","𝄞中"]}
+DuplicateField | DuplicateField | DuplicateField
+DuplicateField | DuplicateField | DuplicateField
+{"a":{"a":1},"b":{"a":2}} | object of 2 | {"a":{"a":1},"b":{"a":2}} {"m":{"a":{"a":1},"b":{"a":2}}}
+OutOfRange | OutOfRange | OutOfRange
+OutOfRange | OutOfRange | OutOfRange
+[-9223372036854775808,0.0,-0.0] | TypeMismatch | [-9223372036854775808,0.0,-0.0] {"m":[-9223372036854775808,0.0,-0.0]}
+DuplicateField | DuplicateField | DuplicateField
+InvalidSyntax | InvalidSyntax | InvalidSyntax
+InvalidSyntax | InvalidSyntax | InvalidSyntax
+InvalidSyntax | InvalidSyntax | InvalidSyntax
+InvalidSyntax | InvalidSyntax | InvalidSyntax
+20000 true
+20000 20000
+true
+true
