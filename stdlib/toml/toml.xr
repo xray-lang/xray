@@ -777,31 +777,100 @@ fn _number(token: Slice<u8>) -> TomlValue? {
     return _float(value!, digits)
 }
 
+// The number that two digits make, or -1.
+fn _twoDigits(token: Slice<u8>, at: i64) -> i64 {
+    const tens = _byteAt(token, at)
+    const ones = _byteAt(token, at + 1)
+    return _isDigit(tens) && _isDigit(ones) ? (tens - 48) * 10 + ones - 48 : -1
+}
+
+fn _startsDate(token: Slice<u8>) -> bool {
+    return _twoDigits(token, 0) >= 0 && _twoDigits(token, 2) >= 0 && _byteAt(token, 4) == 45
+}
+
+fn _startsTime(token: Slice<u8>) -> bool {
+    return _twoDigits(token, 0) >= 0 && _byteAt(token, 2) == 58
+}
+
+// Whether YYYY-MM-DD starts the token and is a day of the calendar.
+fn _isDate(token: Slice<u8>) -> bool {
+    if (!_startsDate(token) || _byteAt(token, 7) != 45) { return false }
+    const year = _twoDigits(token, 0) * 100 + _twoDigits(token, 2)
+    const month = _twoDigits(token, 5)
+    const day = _twoDigits(token, 8)
+    const leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+    const last = match (month) { 2 => leap ? 29 : 28, 4 => 30, 6 => 30, 9 => 30, 11 => 30, _ => 31 }
+    return month >= 1 && month <= 12 && day >= 1 && day <= last
+}
+
+// The offset after HH:MM:SS and a fraction, or -1. The second 60 is a leap one.
+fn _timeEnd(token: Slice<u8>, start: i64) -> i64 {
+    const hour = _twoDigits(token, start)
+    const minute = _twoDigits(token, start + 3)
+    const second = _twoDigits(token, start + 6)
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 60 ||
+        _byteAt(token, start + 2) != 58 || _byteAt(token, start + 5) != 58) {
+        return -1
+    }
+    var end = start + 8
+    if (_byteAt(token, end) != 46) { return end }
+    end++
+    while (_isDigit(_byteAt(token, end))) { end++ }
+    return end == start + 9 ? -1 : end
+}
+
+// Whether the token is one of the four forms of RFC 3339 that TOML takes: a
+// date, a time, or both, and those two with an offset or without.
+fn _isDateTime(token: Slice<u8>) -> bool {
+    const dated = _startsDate(token)
+    if (dated) {
+        if (!_isDate(token)) { return false }
+        if (len(token) == 10) { return true }
+        const between = _byteAt(token, 10)
+        if (between != 84 && between != 116 && between != 32) { return false }
+    }
+    const end = _timeEnd(token, dated ? 11 : 0)
+    if (end < 0 || end == len(token)) { return end >= 0 }
+    const zone = _byteAt(token, end)
+    if (!dated) { return false }
+    if (zone == 90 || zone == 122) { return end + 1 == len(token) }
+    const hour = _twoDigits(token, end + 1)
+    const minute = _twoDigits(token, end + 4)
+    return (zone == 43 || zone == 45) && end + 6 == len(token) && _byteAt(token, end + 3) == 58 &&
+           hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59
+}
+
+// The value of one token without quotes and brackets, or null.
+fn _literal(token: Slice<u8>) -> TomlValue? {
+    const word = _textOf(token, 0, len(token))
+    if (_startsDate(token) || _startsTime(token)) {
+        if (!_isDateTime(token)) { return null }
+        return TomlValue.DateTime { raw: word }
+    }
+    if (word == "true" || word == "false") { return TomlValue.Bool { value: word == "true" } }
+    if (word == "inf" || word == "+inf") { return _float(math.INF, "inf") }
+    if (word == "-inf") { return _float(-math.INF, "-inf") }
+    if (word == "nan" || word == "+nan" || word == "-nan") { return _float(math.NAN, "nan") }
+    return _number(token)
+}
+
 fn _parseLiteral(src: Slice<u8>, parser: TomlParser) throws(TomlError) -> TomlValue {
     const start = parser.pos
     var end = start
     while (_isLiteralByte(_byteAt(src, end))) { end++ }
     if (end == start) { throw _expected(src, parser, "a value") }
-    const digits = _decimalRunEnd(src, start) - start
-    if (digits == 4 && _byteAt(src, start + 4) == 45) {
-        // One space may separate the date from the time.
-        if (end == start + 10 && _byteAt(src, end) == 32 && _isDigit(_byteAt(src, end + 1))) {
-            end++
-            while (_isLiteralByte(_byteAt(src, end))) { end++ }
-        }
-        parser.pos = end
-        return TomlValue.DateTime { raw: _textOf(src, start, end) }
+    const dated = _startsDate(src[start:end])
+    // One space may separate the date from the time.
+    if (dated && end == start + 10 && _byteAt(src, end) == 32 && _isDigit(_byteAt(src, end + 1))) {
+        end++
+        while (_isLiteralByte(_byteAt(src, end))) { end++ }
     }
-
-    const word = _textOf(src, start, end)
-    var value: TomlValue? = null
-    if (word == "true" || word == "false") { value = TomlValue.Bool { value: word == "true" } }
-    else if (word == "inf" || word == "+inf") { value = _float(math.INF, "inf") }
-    else if (word == "-inf") { value = _float(-math.INF, "-inf") }
-    else if (word == "nan" || word == "+nan" || word == "-nan") {
-        value = _float(math.NAN, "nan")
-    } else { value = _number(src[start:end]) }
+    const value = _literal(src[start:end])
     if (value == null) {
+        const word = _textOf(src, start, end)
+        if (dated || _startsTime(src[start:end])) {
+            throw _errorHere(src, parser, TomlErrorKind.InvalidValue, "Invalid date or time '${word}'")
+        }
         const lead = src[start] as i64
         const numeric = _isDigit(lead) || lead == 43 || lead == 45 || lead == 46
         if (numeric) { throw _errorHere(src, parser, TomlErrorKind.InvalidNumber, "Invalid number '${word}'") }
@@ -1036,14 +1105,24 @@ fn _isArrayOfTables(value: TomlValue) -> bool {
     }
 }
 
+fn _isFloat(value: TomlValue?) -> bool {
+    if (value == null) { return false }
+    return match (value!) { TomlValue.Float { value: number } => true, _ => false }
+}
+
+// A caller can put any text into a float or a date. Text that is not one is
+// written in another way, so parse accepts what stringify wrote.
 fn _valueText(value: TomlValue, depth: i64 = 0) -> string {
     if (depth > TOML_MAX_DEPTH) { return "\"\"" }
     match (value) {
         TomlValue.String { value: content } => { return _escapeString(content) },
         TomlValue.Bool { value: flag } => { return string(flag) },
         TomlValue.Int { value: number } => { return string(number) },
-        TomlValue.Float { value: number } => { return number.text },
-        TomlValue.DateTime { raw } => { return raw },
+        TomlValue.Float { value: number } => {
+            const spelled = number.text
+            return _isFloat(_literal(spelled.bytes())) ? spelled : string(number.value)
+        },
+        TomlValue.DateTime { raw } => { return _isDateTime(raw.bytes()) ? raw : _escapeString(raw) },
         TomlValue.Array { items } => {
             var out = "["
             for (var i = 0; i < len(items); i++) {

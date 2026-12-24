@@ -1,5 +1,5 @@
 {
   "module": "toml",
   "summary": "TOML configuration file parsing",
-  "lead": "TOML configuration file parsing."
+  "lead": "TOML configuration file parsing. A date or a time is one of RFC 3339 that exists in the calendar; `1979-02-29` is a mistake."
 }
