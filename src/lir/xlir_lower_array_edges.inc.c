@@ -59,7 +59,7 @@ static bool lower_edge_empties(LowerFunction *f, uint32_t from, uint32_t ordinal
         if (f->loans[cell].id && !(view ? lower_view_loan_take(f, block, view - 1, &owner) :
             lower_loan_take(f, block, cell, &owner))) return false;
         if (!lower_block_state_parameter(f, target, cell)) {
-            if (owner.id && !lower_block_drop(f, block, &owner)) return false;
+            if (owner.id && !lower_path_drop(f, block, &owner)) return false;
             continue;
         }
         if (owner.id) arguments[position] = owner;
@@ -74,7 +74,7 @@ static bool lower_edge_empties(LowerFunction *f, uint32_t from, uint32_t ordinal
  * read ends in BLOCK, and its parts end there alone. */
 static bool lower_edge_parts(LowerFunction *f, const XrXirInstruction *call, uint32_t target, XrLirBlock block,
     const LowerEdgeOwners *owners, const XrLirValue *parameters, uint8_t *transferred, XrLirValue *arguments) {
-    uint32_t count = lower_operand_count(f->source, call);
+    uint32_t count = lower_operand_count(f->owner, f->source, call);
     for (uint32_t a = 0; a < count; ++a) {
         LowerPath path;
         uint32_t part = lower_part(f->owner, f->source, call, a);

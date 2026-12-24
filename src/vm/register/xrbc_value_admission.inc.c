@@ -611,6 +611,7 @@ static bool rbc_value_pod(const XrRbcModule *module,const XrRbcValueCode *code,
 }
 static bool rbc_value_inline_operand(const XrRbcModule *, const XrRbcValueCode *,
     const XrRbcFunction *, uint32_t value, uint32_t type, bool destination);
+#include "xrbc_value_lent_admission.inc.c"
 #include "xrbc_value_array_admission.inc.c"
 #include "xrbc_value_map_admission.inc.c"
 #include "xrbc_value_set_admission.inc.c"
@@ -1140,7 +1141,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_TASK_ERROR && a.operation!=XR_RBC_VALUE_SCOPE_ERROR &&
         a.operation!=XR_RBC_VALUE_GENERATOR_NEW && a.operation!=XR_RBC_VALUE_CHANNEL_MERGE &&
         a.operation!=XR_RBC_VALUE_PRINT &&
-        (a.first || a.count || (a.window && a.operation != XR_RBC_VALUE_CLASS_WRITE))) return false;
+        (a.first || a.count || (a.window && a.operation != XR_RBC_VALUE_CLASS_WRITE && a.operation != XR_RBC_VALUE_FIXED_SET))) return false;
     if (a.operation!=XR_RBC_VALUE_STRING_LITERAL && a.operation!=XR_RBC_VALUE_STATE_CONSTRUCT &&
         a.operation!=XR_RBC_VALUE_STATE_INITIALIZE &&
         a.operation!=XR_RBC_VALUE_CALL && a.operation!=XR_RBC_VALUE_TASK_OWNER_SPAWN &&
@@ -1851,6 +1852,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return rbc_value_binding_access_valid(module,code,function,a) &&
             (!a.index || !code->homes->events[a.index-1].forwarding_mode ||
              rbc_value_binding_forwarding_words(module,function,code,(uint32_t)index,pc));
+    case XR_RBC_VALUE_FIXED_GET: case XR_RBC_VALUE_FIXED_SET:
+        return rbc_value_lent_item_valid(module,code,function,a);
     case XR_RBC_VALUE_EDGE:
         return !a.result && !a.source && !a.other && !a.window && rbc_value_edge_valid(module,code,a);
     default: return false;

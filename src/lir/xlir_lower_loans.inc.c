@@ -19,25 +19,27 @@ static uint32_t lower_lent_binding(const Lower *c, const XrXirFunction *f, const
     if ((op->op != XR_XIR_CALL && op->op != XR_XIR_CALL_INDIRECT && op->op != XR_XIR_INVOKE &&
         op->op != XR_XIR_INVOKE_INDIRECT) || a >= op->args[1]) return UINT32_MAX;
     uint32_t argument = f->operands[op->args[0] + a], value = xr_xir_borrowed_binding(f, argument);
-    return (value == argument && lower_part(c, f, op, a) == UINT32_MAX) || lower_moved_ref_argument(c, f, op, value) ||
+    return (value == argument && lower_part(c, f, op, a) == UINT32_MAX) ||
         xr_xir_type_is_callable(c->source->types, lower_binding_contents(c, f, value)) ? UINT32_MAX : value;
 }
 /* The state whose owner argument A of OP needs in a Cell, or UINT32_MAX. */
 static uint32_t lower_lent_state(const LowerFunction *f, const XrXirInstruction *op, uint32_t a, uint32_t *value) {
-    *value = f->promoted_arrays ? lower_lent_binding(f->owner, f->source, op, a) : UINT32_MAX;
-    return *value != UINT32_MAX && (f->promoted_arrays[*value] || lower_unfinished_field(f->source, *value)) ?
-        f->cell_for[*value] : UINT32_MAX;
+    const Lower *c = f->owner;
+    *value = lower_lent_binding(c, f->source, op, a);
+    return *value != UINT32_MAX && ((f->promoted_arrays && f->promoted_arrays[*value]) ||
+        lower_unfinished_field(f->source, *value) || xr_lir_inline_ref_payload(c->module,
+            lower_cell_type(c, lower_binding_contents(c, f->source, *value)))) ? f->cell_for[*value] : UINT32_MAX;
 }
 static bool lower_lends(const LowerFunction *f, const XrXirInstruction *op) {
     uint32_t value;
-    uint32_t count = lower_operand_count(f->source, op);
+    uint32_t count = lower_operand_count(f->owner, f->source, op);
     for (uint32_t a = 0; a < count; ++a)
         if (lower_lent_state(f, op, a, &value) != UINT32_MAX) return true;
     return false;
 }
 /* A call reads and replaces what it borrows. */
 static void lower_loan_liveness(LowerFunction *f, uint32_t b, const XrXirInstruction *op) {
-    uint32_t value, count = lower_operand_count(f->source, op);
+    uint32_t value, count = lower_operand_count(f->owner, f->source, op);
     for (uint32_t a = 0; a < count; ++a) {
         uint32_t cell = lower_lent_state(f, op, a, &value);
         if (cell == UINT32_MAX) continue;
@@ -61,7 +63,7 @@ static bool lower_loan_open(LowerFunction *f, uint32_t b, uint32_t cell, uint32_
     return true;
 }
 static bool lower_loans_open(LowerFunction *f, uint32_t b, const XrXirInstruction *op) {
-    uint32_t value, count = lower_operand_count(f->source, op);
+    uint32_t value, count = lower_operand_count(f->owner, f->source, op);
     for (uint32_t a = 0; a < count; ++a) {
         uint32_t cell = lower_lent_state(f, op, a, &value);
         if (cell != UINT32_MAX && !lower_loan_open(f, b, cell, value)) return false;
@@ -69,16 +71,16 @@ static bool lower_loans_open(LowerFunction *f, uint32_t b, const XrXirInstructio
     return true;
 }
 /* BLOCK takes the contents of state CELL back from the Cell they were lent in.
- * A number has no owner to move, and its Cell belongs to the frame. */
+ * An integer has no owner to move, and its Cell belongs to the frame. */
 static bool lower_loan_take(LowerFunction *f, XrLirBlock block, uint32_t cell, XrLirValue *owner) {
-    const XrLirInstruction take = {.op=lower_managed_type(f->owner, f->cell_types[cell]) ? XR_LIR_CELL_TAKE :
-            XR_LIR_CELL_READ, .type=f->cell_types[cell],
+    const XrLirInstruction take = {.op=f->cell_types[cell] == XR_LIR_I64 ? XR_LIR_CELL_READ :
+            XR_LIR_CELL_TAKE, .type=f->cell_types[cell],
         .operands=&f->loans[cell], .operand_count=1, .source=lower_source(f->owner)};
     return lower_build(f->owner, xr_lir_emit_value(f->owner->module, block, &take, owner));
 }
 /* Ends the loans of OP. A call that leaves over edges took them back there. */
 static bool lower_loans_close(LowerFunction *f, uint32_t b, const XrXirInstruction *op, bool edges) {
-    uint32_t value, count = lower_operand_count(f->source, op);
+    uint32_t value, count = lower_operand_count(f->owner, f->source, op);
     for (uint32_t a = 0; a < count; ++a) {
         uint32_t cell = lower_lent_state(f, op, a, &value);
         if (cell == UINT32_MAX) continue;

@@ -1,0 +1,19 @@
+// A ref parameter names the caller's place, so an edit before an error stays.
+enum Fault { Bad }
+struct Point { x: i64 }
+
+fn step(p: ref Point) throws(Fault) {
+    p.x = p.x + 1
+    if (p.x > 1) { throw Fault.Bad }
+}
+
+fn run() -> i64 {
+    var point = Point{x: 0}
+    try {
+        step(ref point)
+        step(ref point)
+        point.x = 10
+    } catch (e) { return point.x }
+    return 0
+}
+print(run())

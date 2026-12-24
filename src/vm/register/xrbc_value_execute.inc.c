@@ -2090,6 +2090,7 @@ static XrtManagedStatus rbc_value_native_call(const XrRbcModule *module, XrRbcSt
     if (entry->result != XR_NATIVE_VALUE_UNIT) *rbc_value_register(stack, activation, access.result) = window[0];
     return XRT_MANAGED_OK;
 }
+#include "xrbc_value_lent_execute.inc.c"
 #include "xrbc_value_inline_execute.inc.c"
 #include "xrbc_value_array_execute.inc.c"
 #include "xrbc_value_cell_execute.inc.c"
@@ -3345,6 +3346,10 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if ((access.operation == XR_RBC_VALUE_SUM_NEW || access.operation == XR_RBC_VALUE_NULLABLE_UNWRAP) &&
             xrt_exec_current()->status != XRT_STATUS_OK)
             return rbc_failure_pending;
+        break;
+    case XR_RBC_VALUE_FIXED_GET:
+    case XR_RBC_VALUE_FIXED_SET:
+        status=rbc_value_lent_item(stack,activation,access,source);
         break;
     case XR_RBC_VALUE_DISPLAY:
         status=rbc_value_display(module,stack,activation,access,source);

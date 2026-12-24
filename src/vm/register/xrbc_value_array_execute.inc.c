@@ -165,6 +165,8 @@ static XrtManagedStatus rbc_value_i64_ref_step(const XrRbcModule *module,XrRbcSt
 static XrtManagedStatus rbc_value_binding_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     uint32_t binding=access.operation==XR_RBC_VALUE_BINDING_NEW ? access.result : access.source;
+    if (rbc_value_binding(activation->code, binding)->inline_value)
+        return rbc_value_lent_step(module, stack, activation, access);
     RbcValueOrigin origin=rbc_value_origin(activation,binding);
     if (rbc_value_i64_ref(module,activation->code,binding))
         return rbc_value_i64_ref_step(module,stack,activation,origin,access);
