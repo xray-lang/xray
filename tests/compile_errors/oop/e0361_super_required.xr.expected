@@ -1,3 +1,2 @@
---> 8:1 E0361
-misplaced 8:5
+--> 8:5 E0361
 Constructor must call super() because 'Animal'

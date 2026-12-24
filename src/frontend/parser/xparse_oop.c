@@ -1591,6 +1591,7 @@ AstNode *xr_parse_this_expression(Parser *parser) {
 AstNode *xr_parse_super_expression(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     int line = parser->previous.line;
+    int column = parser->previous.column;
 
     // 'super' keyword already consumed
 
@@ -1658,6 +1659,7 @@ AstNode *xr_parse_super_expression(Parser *parser) {
     AstNode *node = xr_ast_super_call(parser->compiler_session, method_name, arguments, arg_accesses,
                                       arg_count, line);
     if (!xr_parser_healthy(parser) || !node) return NULL;
+    node->column = column;
     node->as.super_call.arg_labels = labels.labels;
     return node;
 }

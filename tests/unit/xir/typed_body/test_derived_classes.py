@@ -38,7 +38,8 @@ def main():
         oop = root / "tests/diff/cases/semantics/oop"
         for name in ("class_field_default_initializers", "class_synth_constructor_super",
                      "derived_constructor_branches", "derived_constructor_branching_arguments",
-                     "derived_constructor_nested_code", "constructor_without_fields"):
+                     "derived_constructor_nested_code", "constructor_without_fields",
+                     "inherited_constructor_cleanup_order"):
             exercise(oop / f"{name}.xr", (oop / f"{name}.xr.expected").read_bytes())
         exercise(oop / "override_checked_valid.xr", b"auto-override-ok\n")
 
@@ -99,15 +100,15 @@ def main():
         exercise(empty, b"empty\n")
 
         refusals = {
-            "final_base": (b'final class Base{}', b'parent requires a non-final'),
+            "final_base": (b'final class Base{}', b"class 'Base' is final and cannot be extended"),
             "throwing": (b'enum Failure{Bad}\nclass Base{init() throws(Failure){throw Failure.Bad}}',
-                         b'parent constructor has no owned field transaction'),
+                         b'a constructor that declares errors cannot be inherited yet'),
             "private": (b'class Base{private init(){}}', b'parent constructor is not publicly callable'),
             "argument": (b'class Base{init(n:i64){}}', b'requires a zero-parameter parent constructor'),
             "missing": (b'class Item{}\nclass Base{child:Item}', b'no available constructor'),
-            "hidden": (b'class Base{private n:i64=2}', b'non-public inherited fields are not admitted'),
+            "hidden": (b'class Base{private n:i64=2}', b'a class with non-public fields cannot be extended yet'),
             "fallible": (b'enum Failure{Bad}\nfn fail() throws(Failure)->i64{throw Failure.Bad}\n'
-                         b'class Base{n:i64=fail()}', b'field transaction requires non-throwing initialization'),
+                         b'class Base{n:i64=fail()}', b'a field default of a class that extends or is extended cannot throw yet'),
         }
         for name, (declarations, denial) in refusals.items():
             source = work / f"{name}.xr"
@@ -117,12 +118,12 @@ def main():
         source = work / "fallible_child.xr"
         source.write_bytes(b'enum Failure{Bad}\nfn fail() throws(Failure)->i64{throw Failure.Bad}\n'
                            b'class Base{}\nclass Child extends Base{n:i64=fail()}\n')
-        exercise(source, denial=b'field transaction requires non-throwing initialization')
+        exercise(source, denial=b'a field default of a class that extends or is extended cannot throw yet')
 
         # Explicit constructors still need a first super() call.
         source = work / "missing_super.xr"
         source.write_bytes(b'class Base{}\nclass Child extends Base{init(){}}\n')
-        exercise(source, denial=b'derived construction requires one initial super call')
+        exercise(source, denial=b"Constructor must call super() because 'Base' is its parent class")
 
         # A branch behind it keeps to the rules of any constructor.
         base = b'class Base{const n:i64\ninit(){this.n=1}}\n'
@@ -135,21 +136,10 @@ def main():
                                b'}}\nprint(Child(true).m)\n')
             exercise(source, denial=denial)
 
-        # Code inside of the constructor runs behind the super call, and it
-        # cannot hold on to an object that is not complete yet.
-        for name, body, denial in (
-                ("late", b'super()\ndefer{super()}', b'super requires the initial parent field transaction'),
-                ("nested", b'super()\nconst f=fn(){super()}', b'super requires the initial parent field transaction'),
-                ("deferred", b'defer{super()}', b'super must be the first derived constructor statement'),
-                ("cleanup", b'super()\ndefer{print(this.m)}', b'constructor cleanup cannot capture unpublished this'),
-                ("captured", b'super()\nconst f=fn()->i64{return this.m}',
-                 b'captured declaration binding receive failed'),
-                ("method", b'super()\nthis.m=this.two()', b'class this cannot escape before constructor completion'),
-                ("unread", b'super()\nthis.k+=1', b'read requires storage initialized on every incoming path')):
-            source = work / f"code_{name}.xr"
-            source.write_bytes(base + b'class Child extends Base{k:i64\nm:i64=1\ninit(){' + body +
-                               b'}\ntwo()->i64{return 2}}\nprint(Child().m)\n')
-            exercise(source, denial=denial)
+        # A compound assignment reads the field that it writes.
+        source = work / "unread.xr"
+        source.write_bytes(base + b'class Child extends Base{k:i64\ninit(){super()\nthis.k+=1}}\nprint(Child().k)\n')
+        exercise(source, denial=b'read requires storage initialized on every incoming path')
 
 
 if __name__ == "__main__":

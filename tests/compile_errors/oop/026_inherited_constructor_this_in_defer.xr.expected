@@ -1,0 +1,2 @@
+--> 7:19
+class constructor cleanup cannot capture unpublished this

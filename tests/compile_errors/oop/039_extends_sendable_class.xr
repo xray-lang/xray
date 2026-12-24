@@ -1,0 +1,9 @@
+// A Sendable class is fixed once it is built.
+class Base implements Sendable {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+class Item extends Base {
+    init(n: i64) { super(n) }
+}
+print(Item(1).n)

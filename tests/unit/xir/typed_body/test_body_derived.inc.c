@@ -97,7 +97,7 @@ static void derived_library(const XrXirCompileContext *compile,const char *owner
         CHECK(xr_xir_compile_checked_write(source.checked,&packet,NULL)==XR_XIR_OK);
     } else {
         CHECK(status==XR_XIR_UNSUPPORTED && !source.checked && !source.snapshot);
-        CHECK(strstr(diagnostic.message,"parent constructor has no owned field transaction"));
+        CHECK(strstr(diagnostic.message,"a class of a compiled library needs an explicit constructor to be extended"));
     }
     xr_xir_compile_source_result_free(&source);
     if(staged)derived_receipt(compile,&packet);

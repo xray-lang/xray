@@ -1,0 +1,38 @@
+middle argument
+base default
+base returns early
+base cleanup 0
+middle default
+middle cleanup runs last in, first out
+middle cleanup 0
+0 base|base cleanup base|base cleanup|middle cleanup
+--
+middle argument
+base default
+base ends 1
+base cleanup 1
+middle default
+middle turn 0
+middle turn 1
+middle ends
+middle cleanup runs last in, first out
+middle cleanup 1
+leaf default
+leaf ends base|base cleanup base|base cleanup|middle cleanup
+leaf cleanup
+2 10 base|base cleanup|middle cleanup
+--
+middle argument
+base default
+base ends 4
+base cleanup 4
+middle default
+middle turn 0
+middle turn 1
+middle ends
+middle cleanup runs last in, first out
+middle cleanup 4
+leaf default
+leaf ends base|base cleanup base|base cleanup|middle cleanup
+leaf cleanup
+-1

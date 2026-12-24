@@ -1,0 +1,17 @@
+// The refusal names the constructor, not its super() call.
+enum Fault { Large }
+fn checked(n: i64) throws(Fault) -> i64 {
+    if (n > 9) { throw Fault.Large }
+    return n
+}
+class Base {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+class Item extends Base {
+    init(n: i64) throws(Fault) {
+        super(n)
+        this.n = checked(n)
+    }
+}
+print((try! Item(1)).n)

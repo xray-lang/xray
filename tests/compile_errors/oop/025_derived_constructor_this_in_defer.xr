@@ -1,0 +1,15 @@
+// Deferred work in the constructor of a derived class runs before the object exists.
+class Base {
+    n: i64
+    init(n: i64) { this.n = n }
+    get() -> i64 { return this.n }
+}
+class Item extends Base {
+    init(n: i64) {
+        super(n)
+        defer {
+            print(this.n)
+        }
+    }
+}
+print(Item(1).n)

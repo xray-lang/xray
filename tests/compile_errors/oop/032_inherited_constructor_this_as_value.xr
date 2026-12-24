@@ -1,0 +1,14 @@
+// The constructor of an inherited class cannot hand the unfinished object on.
+class Base {
+    n: i64
+    init(n: i64) {
+        this.n = n
+        const me = this
+        print(me.n)
+    }
+    get() -> i64 { return this.n }
+}
+class Item extends Base {
+    init(n: i64) { super(n) }
+}
+print(Item(1).n)

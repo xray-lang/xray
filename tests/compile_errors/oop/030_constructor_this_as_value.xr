@@ -1,0 +1,11 @@
+// The constructor of a class on its own cannot hand the unfinished object on.
+class Item {
+    n: i64
+    init(n: i64) {
+        this.n = n
+        const me = this
+        print(me.n)
+    }
+    get() -> i64 { return this.n }
+}
+print(Item(1).n)

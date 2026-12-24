@@ -1,0 +1,14 @@
+// The errors of the parent constructor would have to leave through super().
+enum Fault { Large }
+fn checked(n: i64) throws(Fault) -> i64 {
+    if (n > 9) { throw Fault.Large }
+    return n
+}
+class Base {
+    n: i64
+    init(n: i64) throws(Fault) { this.n = checked(n) }
+}
+class Item extends Base {
+    init(n: i64) { super(n) }
+}
+print(Item(1).n)

@@ -306,7 +306,7 @@
     "stderr": ""
   },
   "implicit_base_super_bad_arity": {
-    "source_error": ":4:0: error: too many call arguments"
+    "source_error": ":4:14: error: too many call arguments"
   },
   "interface_array": {
     "exit": 0,

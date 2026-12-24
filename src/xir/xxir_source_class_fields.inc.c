@@ -19,6 +19,21 @@ typedef struct SourceFieldBuild {
     uint32_t *members;
 } SourceFieldBuild;
 typedef struct SourceFieldFrame { SourceName *symbol,*parent; } SourceFieldFrame;
+/* Say which property of the parent stands against inheritance. */
+static bool source_class_parent_open(SourceContext *ctx,SourceName *symbol,const XrXirNominalDeclaration *base) {
+    char message[256];
+    if(base->flags&XR_XIR_NOMINAL_FINAL) {
+        if(source_format(ctx,message,sizeof(message),"E0350: class '%.*s' is final and cannot be extended",
+            (int)base->name.length,(const char *)base->name.bytes)!=XR_DIAG_OK)
+            return source_fail(ctx,symbol->node,XR_XIR_BUDGET,"class name size exhausted");
+        return source_fail(ctx,symbol->node,XR_XIR_BAD_TYPE,message);
+    }
+    const char *reason=base->kind!=XR_XIR_NOMINAL_CLASS?"a class can only extend another class":
+        base->native.native_id?"a class of the runtime cannot be extended":
+        base->parameter_count?"a generic class cannot be extended yet":
+        base->flags&XR_XIR_NOMINAL_SENDABLE?"a Sendable class cannot be extended yet":NULL;
+    return !reason || source_fail(ctx,symbol->node,XR_XIR_BAD_TYPE,reason);
+}
 static SourceName *source_class_parent(SourceContext *ctx,SourceName *symbol,SourceClassDeclForm *syntax) {
     if(!syntax->super_name)return NULL;
     SourceName *parent=NULL;
@@ -30,11 +45,7 @@ static SourceName *source_class_parent(SourceContext *ctx,SourceName *symbol,Sou
         source_fail(ctx,symbol->node,XR_XIR_BAD_TYPE,"parent requires an actual visible class declaration");return NULL;
     }
     const XrXirNominalDeclaration *base=&ctx->nominals.declarations[parent->index];
-    if(base->kind!=XR_XIR_NOMINAL_CLASS || base->parameter_count || syntax->type_param_count ||
-        base->native.native_id || (base->flags&(XR_XIR_NOMINAL_FINAL|XR_XIR_NOMINAL_SENDABLE))) {
-        source_fail(ctx,symbol->node,XR_XIR_BAD_TYPE,"parent requires a non-final ordinary non-generic public class");return NULL;
-    }
-    return parent;
+    return source_class_parent_open(ctx,symbol,base)?parent:NULL;
 }
 static bool source_field_build_rows(SourceContext *ctx,SourceFieldBuild *build) {
     SourceName *symbol=build->symbol;SourceClassDeclForm *syntax=build->syntax;
@@ -74,7 +85,7 @@ static bool source_nominal_field_rows(SourceContext *ctx,SourceFieldFrame frame,
         XrXirNominalDeclaration base=ctx->nominals.declarations[parent->index];prefix=base.field_count;
         for(uint32_t f=0;f<prefix;++f)
             if(base.fields[f].flags&(XR_XIR_FIELD_PRIVATE|XR_XIR_FIELD_PROTECTED))
-                return source_fail(ctx,symbol->node,XR_XIR_BAD_TYPE,"non-public inherited fields are not admitted");
+                return source_fail(ctx,symbol->node,XR_XIR_BAD_TYPE,"a class with non-public fields cannot be extended yet");
         ((XrXirNominalDeclaration *)ctx->nominals.declarations)[symbol->index].parent=parent->index+1;
     }
     ctx->module=symbol->module;ctx->function=symbol->module;

@@ -3528,6 +3528,10 @@ static bool capture_name(SourceCaptureScan *scan, const char *name, SourceNode *
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (p->source == source) return true;
     }
+    if (source->construction)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, xr_xir_type_is_class(&ctx->types, source->type) ?
+            "class constructor closure cannot capture unpublished this" :
+            "struct constructor closure cannot capture this yet");
     SourceCapture *capture = source_alloc(ctx, 1, sizeof(*capture));
     if (!capture) return false;
     *capture = (SourceCapture) {scan->captures, source,
@@ -3718,7 +3722,7 @@ static bool source_capture_parameters(SourceContext *ctx, SourceNode *node, cons
             continue;
         }
         body->root_capture_names[p->index] = p->source->name;
-        body->root_captures[p->index] = p->source->inferred && !p->source->construction;
+        body->root_captures[p->index] = p->source->inferred;
         /* A closure reaches a mutable binding of the function around it through a Cell. */
         XrXirType type = symbol->type;
         if (symbol->mutable && !symbol->direct_borrowed && !source_cell_type(ctx, type, &type)) return false;
@@ -3740,11 +3744,6 @@ static bool source_capture_parameters(SourceContext *ctx, SourceNode *node, cons
 static bool source_closure_self(SourceContext *ctx, SourceNode *node, const SourceCaptureScan *scan,
     uint32_t index, uint32_t target, XrXirType type) {
     SourceFunction *body = &ctx->bodies[index];
-    for (const SourceCapture *p = scan->captures; p; p = p->next) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (p->source->construction)
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "recursive nested function cannot capture a constructor value");
-    }
     SourceValue *captures = scan->count ? source_alloc(ctx, scan->count, sizeof(*captures)) : NULL;
     uint32_t count = ctx->generics[index].parameter_count;
     XrXirType *types = count ? source_alloc(ctx, count, sizeof(*types)) : NULL;
@@ -3908,10 +3907,7 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
     if (!ok) return false;
     for (SourceCapture *p = scan.captures; p; p = p->next) {
         if (p->source->kind == SOURCE_UNIT_LOCAL) continue;
-        if (p->source->construction) {
-            if (xr_xir_type_is_class(&ctx->types,p->source->type)) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"class this cannot be captured during construction");
-            if (!source_constructor_value(ctx, &captures[p->index])) return false;
-        } else if (!p->source->mutable || p->source->direct_borrowed)
+        if (!p->source->mutable || p->source->direct_borrowed)
             captures[p->index] = (SourceValue) {.id=p->source->index, .type=p->source->type,.place={0}};
         else if (!source_binding_reference(ctx, p->source, &captures[p->index])) return false;
     }

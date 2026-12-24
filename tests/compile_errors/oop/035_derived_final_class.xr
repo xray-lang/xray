@@ -1,0 +1,9 @@
+// A final class may not have a parent yet.
+class Base {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+final class Item extends Base {
+    init(n: i64) { super(n) }
+}
+print(Item(1).n)
