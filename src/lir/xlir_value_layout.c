@@ -128,7 +128,7 @@ static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLir
         if (!set->values[row].needed) continue;
         const XrLirFunctionData *target = &module->functions[row - environments];
         bool assertion = target->kind == XR_LIR_FUNCTION_EXTERNAL && target->extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION;
-        if (!target->closure.callable || (target->kind != XR_LIR_FUNCTION_DEFINITION && !assertion) || target->closure.state_capture)
+        if (!target->closure.callable || (target->kind != XR_LIR_FUNCTION_DEFINITION && !assertion))
             return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
         XrLirType limit = (XrLirType)(XR_LIR_TYPE_COUNT + set->constructed);
         XrLirValueLayoutStatus status = need_type(set,target->closure.callable,limit);

@@ -1,0 +1,35 @@
+// A function literal started by `go` can capture values, take arguments and
+// read the constants of its module at the same time.
+const base = 10
+const words = ["zero", "one", "two"]
+const seen = Atomic<i64>(0)
+
+fn main() {
+    const k = 3
+    const flag = true
+    const name = "abc"
+    const xs = [1, 2, 3]
+
+    const scalar = go fn(x: i64) -> i64 { return x + k }(1)
+    print(await scalar)
+    const mixed = go fn(x: bool, y: i64) -> bool { return x == flag && y == k }(true, 3)
+    print(await mixed)
+    const state = go fn(x: i64) -> i64 { return x + k + base }(1)
+    print(await state)
+    const text = go fn(s: string) -> string { return s + name }("x")
+    print(await text)
+    const textOfNumber = go fn(x: i64) -> i64 { return x + len(name) + base }(1)
+    print(await textOfNumber)
+    const array = go fn(x: i64) -> i64 { return xs[x] + len(name) }(1)
+    print(await array)
+    const joined = go fn(x: i64, s: string) -> string { return "${name}:${words[x]}:${k}:${s}" }(2, "end")
+    print(await joined)
+
+    scope {
+        go fn(x: i64) { seen.fetchAdd(x * k) }(10)
+        go fn(x: i64) { seen.fetchAdd(x + len(name) + base) }(20)
+    }
+    print(seen.load())
+}
+
+main()

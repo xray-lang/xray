@@ -389,7 +389,8 @@ static bool rbc_generator_new_valid(const XrRbcModule *module, const XrRbcValueC
  * call copies them in; only by-value captures can. */
 static bool rbc_task_captures_valid(const XrRbcFunction *worker) {
     for (uint32_t p = 0; p < worker->capture_count; ++p)
-        if (worker->captures[p].kind != XR_RBC_CALLABLE_SCALAR && worker->captures[p].kind != XR_RBC_CALLABLE_HOME) return false;
+        if (worker->captures[p].kind != XR_RBC_CALLABLE_SCALAR && worker->captures[p].kind != XR_RBC_CALLABLE_HOME &&
+            worker->captures[p].kind != XR_RBC_CALLABLE_REFERENCE) return false;
     return true;
 }
 static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode *caller,
@@ -408,7 +409,7 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
     if (!callee) return rbc_task_spawn_handles_valid(module, caller, function, worker, a, logical, hidden);
     if ((hidden && !module->state_spec) || (callee->parameter_count && !callee->parameters) ||
         callee->parameter_count != (uint64_t)a.count + hidden ||
-        !rbc_task_captures_valid(worker) || worker->state_capture ||
+        !rbc_task_captures_valid(worker) || (worker->state_capture && !rbc_state_worker(module, a.index)) ||
         worker->aggregate_parameter_count || worker->aggregate_result_type ||
         logical > a.count || worker->spill_parameter_count != a.count - logical ||
         (worker->result_kind != XR_RBC_BITS && worker->result_kind != XR_RBC_STRING && worker->result_kind != XR_RBC_ARRAY_I64)) return false;
