@@ -1,2 +1,0 @@
-var values: Array<u8> = [2, 1]
-values.sort()

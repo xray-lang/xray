@@ -212,8 +212,9 @@ static XrHirTypeId infer_callback(HirTyper *t, const HirPieces *pieces, uint32_t
 }
 
 /* A member that the language writes runs a function of its library file: the
- * brief one for a callback that leaves out its last parameter. The function
- * sees what the receiver is made of, and then what the call itself decides. */
+ * brief one for a callback that leaves out its last parameter, or for a call
+ * without the callback. The function sees what the receiver is made of, and
+ * then what the call itself decides. */
 static void runs_function(HirTyper *t, XrHirId node, const XrNativeMemberDeclaration *member, bool brief,
     XrHirTypeId self, XrHirTypeId own) {
     XrHirId callee = child_of(t, node, 0);
@@ -253,7 +254,8 @@ static XrHirTypeId call_with_callback(HirTyper *t, XrHirId node, XrHirTypeId sel
     XrHirId value = callback == UINT32_MAX ? 0 : piece_node(t, callback);
     const XrXirTypeNode *taken = callback == UINT32_MAX ? NULL :
         xr_hir_pool_node(t->tree, value ? node_at(t, value)->type : piece_at(t, callback)->actual);
-    bool brief = taken && taken->kind == XR_XIR_TYPE_CALLABLE && taken->parameter_count < shape.count;
+    bool brief = !member->parameters[0].optional && taken && taken->kind == XR_XIR_TYPE_CALLABLE &&
+        taken->parameter_count < shape.count;
     close_pieces(t, &pieces);
     runs_function(t, node, member, brief, self, folds ? shape.result : given);
     if (folds && !shape.result)
@@ -269,8 +271,9 @@ static XrHirTypeId native_error(HirTyper *t, XrHirTypeId self, const XrNativeMem
 
 static XrHirTypeId call_native(HirTyper *t, XrHirId node, XrHirTypeId self, const XrNativeMemberDeclaration *member) {
     HirCallback shape;
-    if (!member->is_static && callback_of(t, self, member, &shape) &&
-        (!member->parameters[0].optional || argument_count(t, node)))
+    const bool calls_back = !member->is_static && callback_of(t, self, member, &shape);
+    const bool brief = calls_back && member->parameters[0].optional && !argument_count(t, node);
+    if (calls_back && !brief)
         return call_with_callback(t, node, self, member, shape);
     HirListed listed = listed_native(member);
     for (uint32_t i = 0; i < listed.count; ++i) {
@@ -281,7 +284,7 @@ static XrHirTypeId call_native(HirTyper *t, XrHirId node, XrHirTypeId self, cons
             listed.types[i] = xr_hir_pool_optional(t->tree, listed.types[i]);
     }
     (void)read_listed(t, node, &listed, 0);
-    runs_function(t, node, member, false, self, 0);
+    runs_function(t, node, member, brief, self, 0);
     if (xr_hir_pool_is(t->tree, self, XR_XIR_TYPE_ARRAY) && !strcmp(member->name, "join"))
         uses_library(t, XR_HIR_LIBRARY_TEXT, xr_hir_pool_element(t->tree, self));
     return gives(t, declared_type(t, self, 0, member->result), native_error(t, self, member));

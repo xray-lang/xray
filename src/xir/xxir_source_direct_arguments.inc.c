@@ -126,15 +126,16 @@ static bool source_direct_arguments(SourceContext *ctx, SourceNode *node,
     plan.caller_coordinates=expectation;
     if(identity->promises&XR_XIR_FUNCTION_REST) {
         plan.rest_count=function.parameter_count;plan.rest_array=UINT32_MAX;
-        if(!plan.rest_count||offset||!xr_xir_type_is_array(&ctx->types,function.parameters[plan.rest_count-1]))
+        if(plan.rest_count<=offset||!xr_xir_type_is_array(&ctx->types,function.parameters[plan.rest_count-1]))
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"rest declaration has no final Array owner");
         plan.rest_element=xr_xir_array_element(&ctx->types,function.parameters[plan.rest_count-1]);
     }
     if (!source_call_expand(ctx,node,&syntax,&plan,function.parameter_count)) return false;
-    supplied=plan.rest_count?source_call_rest_prefix(&plan,&syntax):(uint32_t)syntax.arg_count+offset;
+    supplied=(plan.rest_count?source_call_rest_prefix(&plan,&syntax):(uint32_t)syntax.arg_count)+offset;
     if(plan.rest_count && syntax.arg_count) {
-        plan.values=source_recipe_storage(ctx,(uint32_t)syntax.arg_count,sizeof(*plan.values));
+        plan.values=source_recipe_storage(ctx,(uint32_t)syntax.arg_count+offset,sizeof(*plan.values));
         if(!plan.values)return false;
+        if(offset)plan.values[0]=values[0];
     }
     if ((!plan.named_arguments && !source_argument_arity(ctx,node,index,supplied)) || !source_call_plan_arguments(ctx,node,&plan,&syntax,own_constraints)) return false;
     if (!source_instantiation_prove(ctx,node,(XrXirDeclarationContext){XR_XIR_CONTEXT_FUNCTION,index,0},substitution)) goto done;

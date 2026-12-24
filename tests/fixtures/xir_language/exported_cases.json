@@ -12,7 +12,7 @@
     "fatalDivide": {"call": "fatalDivide()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"}
   },
   "xir_array_resize/matrix7/root.xr": {
-    "checkPayload": {"call": "checkPayload()", "stdout": "", "stderr": "", "lowering_refusal": "producer.xr:4:11: Array repetition for this element is not supported by LIR lowering yet"},
+    "checkPayload": {"call": "checkPayload()", "stdout": "", "stderr": ""},
     "fatalDivide": {"call": "fatalDivide()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"}
   },
   "xir_array_concat/transaction/root.xr": {

@@ -24,7 +24,7 @@ static XrXirStatus body_call_binding_error(XrXirTypedCallBindingError *error,
 }
 
 static bool body_call_binding_rest(const XrXirTypedBody *body, const HirBodySignature *row) {
-    if(row->native_member)return row->native_variadic;
+    if(row->native_member)return false;
     if(row->declaration.declaration_binding.owner)
         return ((*body->declarations.identities)[row->default_owner].promises&XR_XIR_FUNCTION_REST)!=0;
     XrXirTypedCallFamily family = row->declaration.family;

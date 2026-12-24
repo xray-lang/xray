@@ -212,9 +212,13 @@ static void print_pool_type(const DumpProgram *program, const XrXirTypes *pool, 
 }
 
 /* A spread has as many answers as it has elements, and the compiler notes them
- * one by one under the same expression. */
+ * one by one under the same expression. An element that a parameter takes as a
+ * value that may be missing is noted as that. */
 static bool is_element(const DumpTypes *types, XrXirType known, XrXirType found) {
     const XrXirTypeNode *tuple = xr_xir_type_node(types->program->view->pool, found);
+    const XrXirTypeNode *optional = xr_xir_type_node(types->source->types, known);
+    if (optional && optional->kind == XR_XIR_TYPE_NULLABLE && is_element(types, optional->element, found))
+        return true;
     for (uint32_t i = 0; tuple && tuple->kind == XR_XIR_TYPE_TUPLE && i < tuple->parameter_count; ++i)
         if (same_type(types, known, tuple->parameters[i].type, 0))
             return true;

@@ -335,7 +335,7 @@ def parse_source(source):
 
 def optional_defaults(parameters):
     """A parameter with a default value may be left out."""
-    return re.sub(r'(\w+): (\w+) = (?:"[^"]*"|-?\w+)(?=[,)])', r'\1?: \2', parameters)
+    return re.sub(r'(\w+): (\w+\??) = (?:"[^"]*"|-?\w+)(?=[,)])', r'\1?: \2', parameters)
 
 
 def library_members(source, native):
@@ -368,8 +368,8 @@ def library_members(source, native):
         member.column, member.function = match.start(1) + 1, match[1]
         if brief:
             whole = next((other for other in found if other.name == brief), None)
-            if not whole or whole.brief or brief_signature(whole) != (member.parameters, member.result, member.receiver):
-                raise ValueError(f'{match[1]} is not {brief} with a shorter callback')
+            if not whole or whole.brief or not brief_form(whole, member):
+                raise ValueError(f'{match[1]} is not {brief} with a shorter callback or none')
             whole.brief, brief = match[1], None
             continue
         found.append(member)
@@ -378,12 +378,18 @@ def library_members(source, native):
     return found
 
 
-def brief_signature(member):
-    """What a member says when its callback, the first parameter, leaves out its last parameter."""
-    name, term, *rest = member.parameters[0] if member.parameters else ('', ('name', '', ()))
-    if term[0] != 'function' or len(term[1]) < 2:
-        raise ValueError(f'{member.name} takes no callback with a last parameter to leave out')
-    return [(name, ('function', term[1][:-1], term[2]), *rest)] + member.parameters[1:], member.result, member.receiver
+def brief_form(whole, brief):
+    """Whether one function does what the other does without the callback, its first parameter, or for a callback that
+    leaves out its own last parameter. A callback that may be left out is optional from here on."""
+    name, term, *rest = whole.parameters[0] if whole.parameters else ('', ('name', '', ()))
+    if term[0] != 'function' or (whole.result, whole.receiver) != (brief.result, brief.receiver):
+        return False
+    if brief.parameters == whole.parameters[1:]:
+        whole.parameters[0] = (name, term, True, False)
+        whole.signature = whole.signature.replace(f'({name}: ', f'({name}?: ', 1)
+        return True
+    return len(term[1]) > 1 and brief.parameters == \
+        [(name, ('function', term[1][:-1], term[2]), *rest)] + whole.parameters[1:]
 
 
 def read_types(root, path):

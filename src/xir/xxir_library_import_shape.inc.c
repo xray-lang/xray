@@ -62,7 +62,8 @@ static bool library_catalog_local_instruction(const XrXirInstruction *op) {
     case XR_XIR_ERROR_ERASE:
     case XR_XIR_ERROR_NARROW:
     case XR_XIR_THROW:
-    case XR_XIR_INDEX_CHECK: /* two local scalar reads; common verification owns bounds shape */
+    /* Only local scalar reads; common verification owns the shape of the bounds. */
+    case XR_XIR_INDEX_CHECK: case XR_XIR_RANGE_CHECK:
     case XR_XIR_RETURN:
     case XR_XIR_CONST_INT:
     case XR_XIR_CONVERT_NUMBER:

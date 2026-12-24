@@ -72,6 +72,75 @@ export fn swap<T>(xs: ref Array<T>, i: i64, j: i64) -> () {
     xs[j] = first
 }
 
+export fn clear<T>(xs: ref Array<T>) -> () {
+    xs = []
+}
+
+// Each function below takes the elements out and puts them back at the end. In
+// between, the caller's array is empty and `out` is the only owner, so the
+// writes happen in place. None of them runs code of the caller.
+
+export fn unshift<T>(xs: ref Array<T>, value: T) -> () {
+    var out = xs
+    xs = []
+    out.push(value)
+    var at = len(out) - 1
+    while (at > 0) {
+        out[at] = out[at - 1]
+        at -= 1
+    }
+    out[0] = value
+    xs = out
+}
+
+export fn reverse<T>(xs: ref Array<T>) -> Array<T> {
+    var out = xs
+    xs = []
+    var low = 0
+    var high = len(out) - 1
+    while (low < high) {
+        const first = out[low]
+        out[low] = out[high]
+        out[high] = first
+        low += 1
+        high -= 1
+    }
+    xs = out
+    return out
+}
+
+export fn resize<T>(xs: ref Array<T>, length: i64, fill: T) -> Array<T> {
+    const count = len(xs)
+    xs.checkRange(0, length < count ? length : count)
+    if (length <= count) {
+        xs.cut(length, count - length)
+        return xs
+    }
+    var out = xs
+    xs = []
+    for (_ in count..length) { out.push(fill) }
+    xs = out
+    return out
+}
+
+export fn fill<T>(xs: ref Array<T>, value: T, start: i64 = 0, end: i64? = null) -> Array<T> {
+    const stop = end ?? len(xs)
+    xs.checkRange(start, stop)
+    var out = xs
+    xs = []
+    for (i in start..stop) { out[i] = value }
+    xs = out
+    return out
+}
+
+export fn concat<T>(xs: Array<T>, ...arrays: Array<T>) -> Array<T> {
+    var out = xs
+    for (more in arrays) {
+        for (item in more) { out.push(item) }
+    }
+    return out
+}
+
 export fn find<T>(xs: Array<T>, callback: fn(item: T) -> bool) -> T? {
     for (i in 0..len(xs)) {
         const item = xs[i]

@@ -106,7 +106,7 @@ static bool source_call_expand(SourceContext *ctx,SourceNode *node,SourceCallSyn
     if (!present) return true;
     SourceCallExpansion *expanded=source_recipe_storage(ctx,1,sizeof(*expanded));
     if (!expanded) return false;
-    bool variadic=formal->family==SOURCE_CALL_VARIADIC_READ||formal->rest_count;
+    bool variadic=formal->rest_count!=0;
     if(formal->rest_count)parameter_count=65536;
     expanded->entry_capacity=variadic ? 0 : parameter_count;
     expanded->entries=expanded->entry_capacity ? source_recipe_storage(ctx,expanded->entry_capacity,sizeof(*expanded->entries)) : NULL;
